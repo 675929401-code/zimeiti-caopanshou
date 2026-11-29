@@ -119,6 +119,7 @@ const BENIGN_READ_ONLY_API_ABORT_PATHS = new Set([
   "/api/native-operations/studio/bootstrap",
   "/api/native-operations/studio/history",
   "/api/commerce/v1/discover/home",
+  "/api/marketplace-navigation",
 ]);
 const BENIGN_NAVIGATION_ABORT_KEYS = new Set([
   "/admin|/admin/extraction-reconciliation",
@@ -128,6 +129,10 @@ const BENIGN_NAVIGATION_ABORT_KEYS = new Set([
   "/digital-human|/voice-studio/workspace",
   "/help|/",
   "/help|/admin/help",
+  "/register|/",
+  "/register|/login",
+  "/register|/forgot-password",
+  "/tools/text/upload-script|/tools/text",
   "/storyboard-workbench|/",
   "/tools|/",
   "/tools/utility|/",
@@ -414,6 +419,19 @@ async function startCandidateDatabaseFixture(port) {
         updated_by: admin.id,
         reason: "isolated candidate browser acceptance",
       });
+      return;
+    }
+    if (url.pathname === "/rest/v1/rpc/read_marketplace_navigation_state") {
+      if (requestMethod !== "POST") {
+        rejectMethod("POST");
+        return;
+      }
+      sendJson(request, response, 200, { published: null, draft: null, history: [] });
+      return;
+    }
+    if (url.pathname === "/rest/v1/platform_settings" && isReadOnlyTableRequest
+      && (url.searchParams.get("setting_key") || "").includes("credits_per_yuan")) {
+      sendJson(request, response, 200, [{ setting_key: "credits_per_yuan", setting_value: "50" }], 1);
       return;
     }
     if (url.pathname === "/rest/v1/rpc/read_extraction_account_history"
@@ -1092,6 +1110,25 @@ async function runBrowserAcceptance(serviceOrigins, routes, screenshotRoot, auth
     if (publishedPreviewExpected) {
       try { localOnlyEntryChecks.push(await verifyPublishedPreviewProductionDenial(context.request, serviceOrigins.web)); }
       catch { blockingFailures.push({ route: "/published-preview?format=json", code: "BROWSER_LOCAL_PREVIEW_DENIAL_FAILED" }); }
+    }
+    if (routes.includes("/")) {
+      const navigation = await context.request.get(new URL("/api/marketplace-navigation", serviceOrigins.web).toString());
+      try {
+        const projection = await navigation.json();
+        if (navigation.status() !== 200 || projection.revision !== 0 || !Array.isArray(projection.entries)) {
+          blockingFailures.push({ route: "/", code: "BROWSER_MARKETPLACE_NAVIGATION_READBACK_FAILED" });
+        }
+      } finally { await navigation.dispose(); }
+    }
+    if (routes.includes("/voice-studio/imitate")) {
+      const quote = await context.request.get(new URL("/api/voice/imitation-quote", serviceOrigins.web).toString());
+      try {
+        const projection = await quote.json();
+        if (quote.status() !== 200 || projection.success !== true || projection.data?.unit !== "分钟"
+          || projection.data?.reserveCredits !== 100 || projection.data?.creditsPerYuan !== 50) {
+          blockingFailures.push({ route: "/voice-studio/imitate", code: "BROWSER_VOICE_QUOTE_READBACK_FAILED" });
+        }
+      } finally { await quote.dispose(); }
     }
     for (const asset of requiredAssets) {
       const assetUrl = new URL(asset.urlPath, serviceOrigins.web).toString();
