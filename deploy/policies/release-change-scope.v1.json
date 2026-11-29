@@ -59,6 +59,27 @@
     ],
     "routeRules": [
       {
+        "id": "white-label-registration-entry",
+        "patterns": [
+          "^src/app/join/route\\.ts$"
+        ],
+        "routes": [
+          "/register",
+          "/profile",
+          "/admin"
+        ]
+      },
+      {
+        "id": "white-label-partner-workspace",
+        "patterns": [
+          "^src/app/partner/workspace\\.tsx$"
+        ],
+        "routes": [
+          "/partner",
+          "/admin"
+        ]
+      },
+      {
         "id": "local-only-published-preview-entry",
         "patterns": [
           "^src/app/published-preview/route\\.ts$"

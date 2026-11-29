@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "99312204fb59d921f62e5627cd868bc1aa8bbb17a9ffa9c356dd05ff1d3b92a0",
-  "sourceFingerprint": "6e2dc370aea28d04c0d9b7d74a86301eb44a801469f13ea7b0c16c69ffc5370f",
+  "sourceFingerprint": "558ec65e153a7db1ba0c590daf384d09f8d5702280caf8b0367c7c92c50a8374",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "fileCount": 5657,
-  "totalBytes": 114158535,
+  "totalBytes": 114158979,
   "files": [
     {
       "path": ".cnb.yml",
@@ -223,8 +223,8 @@
     },
     {
       "path": "deploy/policies/release-change-scope.v1.json",
-      "bytes": 16154,
-      "sha256": "b5a8901bcc3ccce2d4bd4e98fa93a4dc343fab492ccbb05faa2e3b951816b78d"
+      "bytes": 16598,
+      "sha256": "2984054dcc293e28ef51c1306903adebcf834cf9d28d9f3beb8f2101e12c1b87"
     },
     {
       "path": "deploy/policies/release-policy.json",
