@@ -1949,7 +1949,7 @@ html[data-theme="crystal-aurora"][data-mode="dark"] .marketplace-shell {
 /* Keep the desktop catalog centered within the space beside the sidebar. */
 @media (min-width: 1280px) {
   html[data-theme][data-mode] .marketplace-shell .marketplace-scroll {
-    padding-inline: clamp(12px, 1vw, 18px) !important;
+    padding-inline: clamp(18px, 1.35vw, 36px) !important;
   }
 
   /* Layout zoom scales the configured cap, tracks, card contents and skeletons
@@ -2684,6 +2684,14 @@ html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketp
   grid-template-columns: var(--layout-grid-template) !important;
   gap: var(--layout-grid-gap) !important;
 }
+/* Keep four equal desktop tracks aligned with the catalog scrollport. */
+@media (min-width: 1280px) {
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid {
+    max-width: 100% !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+}
+
 html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid .agent-card-hover {
   height: var(--layout-card-height) !important;
   min-height: var(--layout-card-height) !important;
