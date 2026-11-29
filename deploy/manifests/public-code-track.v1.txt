@@ -1,4 +1,8 @@
 brand/platform-logo-display-256.webp
+brand/zhilan-engine-mark.svg
+commerce-video-families/bytedance.svg
+commerce-video-families/kling.svg
+commerce-video-families/qwen.svg
 commerce/brand.jpg
 commerce/canvas-guide-1.jpg
 commerce/canvas-guide-2.jpg

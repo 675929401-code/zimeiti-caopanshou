@@ -71,6 +71,14 @@ const CANDIDATE_BROWSER_ASSETS = Object.freeze([
     contentType: "text/vtt",
   }),
 ]);
+// These files ship in the Web payload, so acceptance reads them directly from
+// the running candidate without adding them to the external asset fixture.
+const REQUIRED_PACKAGED_WEB_ASSETS = [
+  ["/brand/zhilan-engine-mark.svg", 2092, "32114c883f1efba583067e1266fc2f0abb360a7bd58d7368b09ce12e6a0fa426"],
+  ["/commerce-video-families/bytedance.svg", 902, "9f25c13c0dff75f071e8fa24a9921ca8c3518e01f34357d8b2d1ba57c77406e4"],
+  ["/commerce-video-families/kling.svg", 522, "9bba4a3e840e9c8eb7f8446923a9ce9086bc37b128cfb65a0ccd02dc19c60aa7"],
+  ["/commerce-video-families/qwen.svg", 1790, "dcb3ba2f2b55ccbacbade0ca0bf98921fbaf8a07848972974b4a9bf8077376cf"],
+].map(([urlPath, bytes, sha256]) => ({ path: `public${urlPath}`, urlPath, bytes, sha256, contentType: "image/svg+xml" }));
 // The release scope is shared by the Web and Voice candidates. Keep the
 // user-visible route identity in the signed evidence, while opening each route
 // on the service that actually owns it. Retired bookmarks are accepted only
@@ -1649,7 +1657,7 @@ async function main() {
     browserReport = await runBrowserAcceptance({
       web: `http://127.0.0.1:${ports.web}`,
       voice: ports.voice ? `http://127.0.0.1:${ports.voice}` : null,
-    }, routes, screenshotRoot, authToken, authUser, assets.materialized, publishedPreviewExpected);
+    }, routes, screenshotRoot, authToken, authUser, [...assets.materialized, ...REQUIRED_PACKAGED_WEB_ASSETS], publishedPreviewExpected);
   } finally {
     await Promise.all(Object.values(processes).map((entry) => stopChild(entry.child)));
     await stopFixtureServer(databaseFixture?.server);
