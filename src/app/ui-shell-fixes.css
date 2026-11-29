@@ -1949,7 +1949,7 @@ html[data-theme="crystal-aurora"][data-mode="dark"] .marketplace-shell {
 /* Keep the desktop catalog centered within the space beside the sidebar. */
 @media (min-width: 1280px) {
   html[data-theme][data-mode] .marketplace-shell .marketplace-scroll {
-    padding-inline: clamp(18px, 1.35vw, 36px) !important;
+    padding-inline: clamp(40px, 4.5vw, 104px) !important;
   }
 
   /* Layout zoom scales the configured cap, tracks, card contents and skeletons

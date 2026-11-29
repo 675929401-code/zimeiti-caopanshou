@@ -4,7 +4,7 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "b0ef4277dfc204016aac78dfa47b3e1877b4b7fe2c7eaf24e6e008a074bba588",
+  "sourceFingerprint": "c751d80da23bd6baa2c3ac90c3d5e797b436b34e2461e5427edbbab26e3a78e2",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
@@ -2534,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "155bab26e2b950c646e849a497e67af5b4b121c51e707e5358f951c38fa34e31"
+      "sha256": "0df9d03a2087c4253e00d500e6d06cc7a331cc5ff9988d6865c5231f949d2e93"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -16739,7 +16739,7 @@
     {
       "path": "src/app/ui-shell-fixes.css",
       "bytes": 119527,
-      "sha256": "5ee6472b5690795bcc3a21c1ce96f91981ce4230ad94e858d31042611d8df3b8"
+      "sha256": "b109590fb445e143c085e1a3bf6cb81e34c18b746c949de6ca65301baa6a1644"
     },
     {
       "path": "src/app/video/error.tsx",
