@@ -1,7 +1,15 @@
 "use client";
+import { MemberWalletHistory } from "@/components/admin/member-wallet-history";
+import { RechargeTimelineEntries } from "@/components/admin/recharge-timeline-panel";
+import type { RechargeReconciliationModel } from "@/lib/server/admin-recharge-read-model";
 import { adminPasswordError } from "@/lib/admin-password-policy";
-import { ADMIN_LOGIN_PATH } from "@/lib/admin-entry";
+import { buildHomeLoginPath } from "@/lib/admin-entry";
 
+import memberStyles from "./member-directory.module.css";
+import layoutStyles from "./admin-layout.module.css";
+import walletStyles from "./wallet-layout.module.css";
+import { WalletPresets, WalletPreview } from "./wallet-layout";
+import { AdminWorkspaceProjectNav, AdminWorkspaceProjectSelect } from "./admin-workspace-project-nav";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -12,10 +20,7 @@ import type {
   WorkspaceProjectId,
   WorkspaceSpecializedTarget,
 } from "@/lib/workspace-project-navigation";
-import {
-  WORKSPACE_PROJECT_GROUPS,
-  WORKSPACE_PROJECT_NAVIGATION,
-} from "@/lib/workspace-project-navigation";
+import { WORKSPACE_PROJECT_NAVIGATION } from "@/lib/workspace-project-navigation";
 import {
   AdminMaintenanceModeBanner,
   AdminSensitiveUnlockControl,
@@ -32,12 +37,11 @@ import {
   modeForTheme,
   normalizeTheme,
   normalizeThemeModePreference,
-  resolveRenderedTheme,
-  resolveThemeModeForTheme,
   type ThemeModePreference,
 } from "@/lib/themes";
 import { applyThemeColorSettings } from "@/lib/theme-color-settings";
-import { invalidateClientBootstrapAppearance } from "@/lib/client-bootstrap-cache";
+import { invalidateClientBootstrapAppearance, invalidateClientBootstrapLayout } from "@/lib/client-bootstrap-cache";
+import { MARKETPLACE_LAYOUT_GROUPS, announceMarketplaceLayout, isLegacyMarketplaceGroup, readMarketplaceLayout } from "@/lib/marketplace-layout";
 import {
   DEFAULT_PLATFORM_LOGO_URL,
   platformBrandLogoUrl,
@@ -49,6 +53,9 @@ import type { OutputStyle } from "@/types/coze";
 import type { PresetTemplateField } from "@/components/preset-template-editor";
 import type { PromptVersionHistoryHandle } from "@/components/prompt-version-history";
 import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { WalletReviewDialog, type WalletReview } from "@/components/admin/wallet-review-dialog";
+import { normalizeRechargeAmount, rechargeCreditsForAmount } from "@/lib/recharge-amount";
 import StoryboardDirectorContractEditor from "@/components/admin/StoryboardDirectorContractEditor";
 import StoryboardPromptPushCapabilityToggle from "@/components/admin/StoryboardPromptPushCapabilityToggle";
 import AgentSearchToolbar from "@/components/admin/agent-search-toolbar";
@@ -59,6 +66,7 @@ import { hasActivatedStoryboardDirectorContract, STORYBOARD_DIRECTOR_CONTRACT_FI
 import { normalizeAgentPresetFields, type AgentPresetField } from "@/lib/agent-preset-schema";
 import { readPendingAdminWalletAttempts, submitAdminWalletRequest, type AdminWalletKind, type AdminWalletPayload, type PendingAdminWalletAttempt } from "@/lib/admin-wallet-client";
 import { isQqEmail, normalizeQqEmail } from "@/lib/qq-email";
+import type { MemberEntitlementResources } from "@/lib/server/member-entitlement-resource-catalog";
 import {
   AGENT_NAVIGATION_OPTIONS,
   getAgentCategoryDisplayName,
@@ -81,10 +89,7 @@ const SuperAdminGovernancePanel = dynamic(
   () => import("@/components/admin/super-admin-governance-panel").then((module) => module.SuperAdminGovernancePanel),
   { ssr: false, loading: () => <div className="rounded-2xl border border-[#d0d5dd] bg-white p-8 text-sm text-[#667085]">正在加载授权模块…</div> },
 );
-const OpsPatrolPanel = dynamic(
-  () => import("@/components/admin/OpsPatrolPanel").then((module) => module.OpsPatrolPanel),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载运营巡检…</div> },
-);
+const OperatingDashboard = dynamic(() => import("@/components/admin/operating-dashboard").then(module => module.OperatingDashboard), { ssr: false });
 const WorkspaceModelsAdminTab = dynamic(
   () => import("@/components/admin/WorkspaceModelsAdminTab").then((module) => module.WorkspaceModelsAdminTab),
   { ssr: false, loading: () => <div className="rounded-2xl border border-[#d0d5dd] bg-white p-8 text-sm text-[#667085]">正在加载授权模块…</div> },
@@ -122,18 +127,14 @@ const LoginLogsAdminTab = dynamic(
   () => import("@/components/admin/login-logs-admin-tab").then((module) => module.LoginLogsAdminTab),
   { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
 );
-const SyncAdminTab = dynamic(
-  () => import("@/components/admin/sync-admin-tab").then((module) => module.SyncAdminTab),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
-);
-const BackupAdminTab = dynamic(
-  () => import("@/components/admin/backup-admin-tab").then((module) => module.BackupAdminTab),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
-);
 const PaymentConfigAdminTab = dynamic(
   () => import("@/components/admin/payment-config-admin-tab").then((module) => module.PaymentConfigAdminTab),
   { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
 );
+const LlmOriginalProvenancePanel = dynamic(
+  () => import("@/components/admin/llm-original-provenance-panel").then((module) => module.LlmOriginalProvenancePanel),
+);
+
 const ModelsAdminTab = dynamic(
   () => import("@/components/admin/models-admin-tab").then((module) => module.ModelsAdminTab),
   { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载已授权模型目录…</div> },
@@ -162,6 +163,9 @@ const VoiceStudioAdminTab = dynamic(
   () => import("@/components/admin/VoiceStudioAdminTab").then((module) => module.VoiceStudioAdminTab),
   { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
 );
+const WorkspaceVideoAppearance = dynamic(
+  () => import("@/components/admin/WorkspaceVideoAppearance").then((module) => module.WorkspaceVideoAppearance),
+);
 const PluginManagementTab = dynamic(
   () => import("@/components/admin/PluginManagementTab").then((module) => module.PluginManagementTab),
   { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
@@ -170,6 +174,7 @@ const AnnouncementAdminPanel = dynamic(
   () => import("@/components/admin/announcement-admin-panel").then((module) => module.AnnouncementAdminPanel),
   { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
 );
+const MemberFeedbackPanel = dynamic(() => import("@/components/member-feedback-panel").then(m => m.MemberFeedbackPanel));
 const InvitationAttributionPanel = dynamic(
   () => import("@/components/admin/invitation-attribution-panel").then((module) => module.InvitationAttributionPanel),
   { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
@@ -182,16 +187,12 @@ const MemberPackageTemplateManager = dynamic(
   () => import("@/components/admin/member-package-template-manager").then((module) => module.MemberPackageTemplateManager),
   { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
 );
-const OperationFlightRecorderPanel = dynamic(
-  () => import("@/components/admin/operation-flight-recorder-panel").then((module) => module.OperationFlightRecorderPanel),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
-);
 const PlatformBrandSettingsPanel = dynamic(
   () => import("@/components/admin/platform-brand-settings-panel").then((module) => module.PlatformBrandSettingsPanel),
   { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
 );
 const WhiteLabelReadinessPanel = dynamic(
-  () => import("@/components/admin/WhiteLabelReadinessPanel").then((module) => module.default),
+  () => import("@/components/admin/white-label-console").then((module) => module.default),
   { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
 );
 const LayoutTab = dynamic(
@@ -500,7 +501,7 @@ function createDefaultPlatformSettings(): PlatformSettings {
   };
 }
 
-const LAYOUT_SETTING_FIELDS = ["page_layout", "card_layout"] as const satisfies readonly (keyof PlatformSettings)[];
+const LAYOUT_SETTING_FIELDS = ["page_layout"] as const satisfies readonly (keyof PlatformSettings)[];
 const COZE_CONNECTION_SETTING_FIELDS = ["coze_api_base_url", "coze_api_token", "coze_workspace_id"] as const satisfies readonly (keyof PlatformSettings)[];
 const SMTP_SETTING_FIELDS = ["email_smtp_host", "email_smtp_port", "email_smtp_user", "email_smtp_pass", "email_from"] as const satisfies readonly (keyof PlatformSettings)[];
 const COVER_WORKFLOW_SETTING_FIELDS = ["cover_workflow_api_url", "cover_workflow_app_id", "cover_workflow_token"] as const satisfies readonly (keyof PlatformSettings)[];
@@ -525,12 +526,16 @@ function normalizePlatformThemeMode(themeValue: string, _themeModeValue: string)
   return modeForTheme(normalizeTheme(themeValue));
 }
 
-type Tab = "super-admin" | "workspace-models" | "publishing" | "dashboard" | "agents" | "trash" | "users" | "invitations" | "credits" | "offline-payments" | "general" | "theme" | "connection" | "layout" | "models" | "announcements" | "health" | "security" | "guard-logs" | "login-logs" | "sync" | "backup" | "benefit-packages" | "cami" | "aiweb-import" | "payment" | "billing-audit" | "white-label";
+type Tab = "operating-dashboard" | "super-admin" | "workspace-models" | "publishing" | "agents" | "trash" | "users" | "feedback" | "invitations" | "credits" | "offline-payments" | "general" | "theme" | "connection" | "layout" | "models" | "announcements" | "security" | "guard-logs" | "login-logs" | "benefit-packages" | "cami" | "aiweb-import" | "payment" | "billing-audit" | "white-label";
 type UserSubTab = "members" | "recharge" | "consumption" | "chats";
-type MemberFilter = "all" | "inactive" | "trial" | "active" | "expired" | "test";
+type MemberFilter = "students" | "admins" | "all";
+type MembershipStatusFilter = "any" | "inactive" | "trial" | "active" | "expired";
+const MEMBERS_PER_PAGE = 20;
 
 interface MemberListViewSnapshot {
   filter: MemberFilter;
+  status: MembershipStatusFilter;
+  page: number;
   search: string;
   scrollTop: number;
 }
@@ -543,9 +548,9 @@ interface AdminAgentCategory {
   is_active: boolean;
   agent_count?: number;
   visibility?: string;
+  independent_member_access?: boolean;
 }
 
-const ALL_AGENT_NAVIGATION_KEYS = AGENT_NAVIGATION_OPTIONS.map((option) => option.key);
 const ALL_MEMBER_FEATURE_KEYS = MEMBER_FEATURE_PERMISSION_OPTIONS.map((option) => option.key);
 const MEMBER_PERMISSION_QUICK_PROFILE_KEYS = ["trial_member", "formal_member", "super_vip"] as const;
 const MEMBER_PERMISSION_QUICK_PROFILE_LABELS: Record<(typeof MEMBER_PERMISSION_QUICK_PROFILE_KEYS)[number], string> = {
@@ -575,7 +580,7 @@ function getUserAllowedNavigationKeys(user: UserInfo): string[] {
 }
 
 /** 有效 Tab 列表 — 与 Tab 类型保持同步，用于运行时校验 sessionStorage 脏数据 */
-const VALID_TABS: Tab[] = ["super-admin", "workspace-models", "publishing", "dashboard", "agents", "trash", "users", "invitations", "credits", "offline-payments", "general", "theme", "connection", "layout", "models", "announcements", "health", "security", "guard-logs", "login-logs", "sync", "backup", "benefit-packages", "cami", "aiweb-import", "payment", "billing-audit", "white-label"];
+const VALID_TABS: Tab[] = ["operating-dashboard", "super-admin", "workspace-models", "publishing", "agents", "trash", "users", "feedback", "invitations", "credits", "offline-payments", "general", "theme", "connection", "layout", "models", "announcements", "security", "guard-logs", "login-logs", "benefit-packages", "cami", "aiweb-import", "payment", "billing-audit", "white-label"];
 
 /** 校验 sessionStorage 恢复的 activeTab 是否为合法值 */
 function isValidTab(v: unknown): v is Tab {
@@ -583,11 +588,12 @@ function isValidTab(v: unknown): v is Tab {
 }
 
 const TABS: { key: Tab; label: string; icon: string }[] = [
+  { key: "operating-dashboard", label: "运营仪表台", icon: "M3 3v18h18M7 16v-4m5 4V7m5 9v-6" },
   { key: "super-admin", label: "超级管理", icon: "M12 2.25c-2.25 1.875-5.25 2.25-7.5 2.25v5.625c0 4.875 3.375 9.375 7.5 11.625 4.125-2.25 7.5-6.75 7.5-11.625V4.5c-2.25 0-5.25-.375-7.5-2.25zm0 5.25a2.25 2.25 0 110 4.5 2.25 2.25 0 010-4.5zm-3.375 8.25a3.375 3.375 0 016.75 0" },
-  { key: "dashboard", label: "运营巡检", icon: "M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" },
   { key: "agents", label: "智能体管理", icon: "M9.75 3.104v5.714a2.25 2.25 0 01-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 014.5 0m0 0v5.714c0 .597.237 1.17.659 1.591L19.8 15.3" },
   { key: "trash", label: "回收站", icon: "M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" },
   { key: "users", label: "会员管理", icon: "M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" },
+  { key: "feedback", label: "会员反馈", icon: "M4 4h16v12H8l-4 4V4z" },
   { key: "invitations", label: "邀请关系", icon: "M18 7.5v3m0 0v3m0-3h3m-3 0h-3M9 6.75a3.75 3.75 0 110 7.5 3.75 3.75 0 010-7.5zM3.75 21a5.25 5.25 0 0110.5 0v.75H3.75V21z" },
   { key: "credits", label: "资金与计费", icon: "M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z" },
   { key: "offline-payments", label: "线下收款", icon: "M3.75 6A2.25 2.25 0 016 3.75h12A2.25 2.25 0 0120.25 6v12A2.25 2.25 0 0118 20.25H6A2.25 2.25 0 013.75 18V6zm3 3.75h10.5M6.75 14.25h4.5" },
@@ -599,12 +605,9 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "workspace-models", label: "工作台配置", icon: "M4.5 6.75h15M4.5 12h15m-15 5.25h15M8.25 4.5v4.5m7.5-4.5v4.5m-4.5.75v4.5m-3 0v4.5m7.5-4.5v4.5" },
   { key: "publishing", label: "发布管理", icon: "m3 11 18-7-7 18-3-8-8-3Zm8 3L21 4" },
   { key: "announcements", label: "公告管理", icon: "M10.34 15.84c-.688-.06-1.386-.09-2.09-.09H7.5a4.5 4.5 0 110-9h.75c.704 0 1.402-.03 2.09-.09m0 9.18c.253.962.584 1.892.985 2.783.247.55.06 1.21-.463 1.511l-.657.38c-.551.318-1.26.117-1.527-.461a20.845 20.845 0 01-1.44-4.282m3.102.069a18.03 18.03 0 01-.59-4.59c0-1.586.205-3.124.59-4.59m0 9.18a23.848 23.848 0 018.835 2.535M10.34 6.66a23.847 23.847 0 008.835-2.535m0 0A23.74 23.74 0 0018.795 3m.38 1.125a23.91 23.91 0 011.014 5.395m-1.014 8.855c-.118.38-.245.754-.38 1.125m.38-1.125a23.91 23.91 0 001.014-5.395m0-3.46c.495.413.811 1.035.811 1.73 0 .695-.316 1.317-.811 1.73m0-3.46a24.347 24.347 0 010 3.46" },
-  { key: "health", label: "系统健康", icon: "M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" },
   { key: "security", label: "安全中心", icon: "M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" },
-  { key: "guard-logs", label: "提示词拦截", icon: "M12 9v3.75m0-10.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.75c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" },
+  { key: "guard-logs", label: "提示词防护", icon: "M12 9v3.75m0-10.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.75c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" },
   { key: "login-logs", label: "登录日志", icon: "M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" },
-  { key: "sync", label: "数据同步", icon: "M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" },
-  { key: "backup", label: "数据备份", icon: "M20.25 6.375c0 2.278-3.694 4.125-8.25 4.125S3.75 8.653 3.75 6.375m16.5 0c0-2.278-3.694-4.125-8.25-4.125S3.75 4.097 3.75 6.375m16.5 0v11.25c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V6.375m16.5 0v3.75m-16.5-3.75v3.75m16.5 0v3.75C20.25 16.153 16.556 18 12 18s-8.25-1.847-8.25-4.125v-3.75m16.5 0c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125" },
   { key: "benefit-packages", label: "权益与礼包", icon: "M20 12v8H4v-8m16 0H4m16 0h2V7h-4m-14 5H2V7h4m6 13V7m0 0H8.5A2.5 2.5 0 118 2c2 0 4 5 4 5zm0 0h3.5A2.5 2.5 0 1016 2c-2 0-4 5-4 5z" },
   { key: "cami", label: "卡密管理", icon: "M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z" },
   { key: "payment", label: "支付配置", icon: "M2.25 8.25h15l1.5 10.5H3.75L2.25 8.25zM6.75 8.25V6a2.25 2.25 0 012.25-2.25h0A2.25 2.25 0 0111.25 6v2.25M15 12.75a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0z" },
@@ -614,8 +617,8 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
 ];
 
 const ADMIN_PRIMARY_NAVIGATION: Array<{ root: Tab; title: string; tabs: Tab[] }> = [
-  { root: "dashboard", title: "运营巡检", tabs: ["dashboard", "health", "sync", "backup"] },
-  { root: "users", title: "会员管理", tabs: ["users", "invitations"] },
+  { root: "operating-dashboard", title: "运营仪表台", tabs: ["operating-dashboard"] },
+  { root: "users", title: "会员管理", tabs: ["users", "feedback", "invitations"] },
   { root: "benefit-packages", title: "权益与卡密", tabs: ["benefit-packages", "cami"] },
   { root: "credits", title: "财务与账单", tabs: ["credits", "offline-payments", "billing-audit"] },
   { root: "payment", title: "支付系统", tabs: ["payment"] },
@@ -632,16 +635,39 @@ const ADMIN_PRIMARY_NAVIGATION: Array<{ root: Tab; title: string; tabs: Tab[] }>
 
 const ADMIN_TABS_BY_KEY = new Map(TABS.map((tab) => [tab.key, tab]));
 
+const ADMIN_NAV_SECTIONS: Array<{ label: string; roots: Tab[] }> = [
+  { label: "会员与交易", roots: ["operating-dashboard", "users", "benefit-packages", "credits", "payment"] },
+  { label: "内容运营", roots: ["announcements", "agents", "models", "workspace-models", "publishing"] },
+  { label: "站点设置", roots: ["general", "white-label"] },
+  { label: "安全与权限", roots: ["security", "super-admin"] },
+];
+
+const ADMIN_SETTING_SCOPES_BY_TAB: Partial<Record<Tab, readonly AdminPlatformSettingScope[]>> = {
+  general: ["brand", "models", "payment", "prompts"],
+  credits: ["payment"],
+  theme: ["brand"],
+  layout: ["brand"],
+  connection: ["integrations"],
+  models: ["integrations", "models", "payment"],
+};
+
 const ADMIN_SECONDARY_LABELS: Partial<Record<Tab, string>> = {
   "super-admin": "权限管理",
   users: "会员档案",
   credits: "资金账户",
   connection: "外部服务",
   security: "安全总览",
-  health: "系统健康",
-  backup: "灾备证据",
   "workspace-models": "工作台配置",
 };
+
+const ADMIN_PERMISSION_PREVIEW_TABS = ADMIN_PRIMARY_NAVIGATION.flatMap((module) =>
+  module.tabs.flatMap((key) => {
+    const tab = ADMIN_TABS_BY_KEY.get(key);
+    if (!tab) return [];
+    const label = module.tabs.length === 1 ? module.title : module.title + " / " + (ADMIN_SECONDARY_LABELS[key] || tab.label);
+    return [{ id: key, label }];
+  }),
+);
 
 function canExposeAdminTab(state: AdminAccessClientState | null, tab: Tab): boolean {
   if (!state) return false;
@@ -655,9 +681,11 @@ function canExposeAdminTab(state: AdminAccessClientState | null, tab: Tab): bool
 const BASE_WORKSPACE_PROJECT_IDS: readonly WorkspaceProjectId[] = [
   "cover",
   "storyboard",
+  "free-canvas",
   "video",
   "film",
   "publish-center",
+  "marketplace-navigation",
 ];
 
 // 旧书签仅做一次 URL 迁移，不再作为后台正式 tab 或前端导航项。
@@ -676,11 +704,11 @@ const LEGACY_WORKSPACE_TAB_PROJECT: Readonly<Record<string, WorkspaceProjectId>>
 };
 
 const WORKSPACE_PROJECT_IDS: WorkspaceProjectId[] = [
-  "cover", "storyboard", "video", "film", "publish-center",
+  "cover", "storyboard", "free-canvas", "video", "film", "publish-center", "marketplace-navigation",
   "voice", "commerce", "manju", "tools", "presets", "cover-templates",
 ];
 
-const WORKSPACE_SETTINGS_PROJECT_IDS: readonly WorkspaceProjectId[] = ["presets", "cover-templates"];
+const WORKSPACE_SETTINGS_PROJECT_IDS: readonly WorkspaceProjectId[] = ["marketplace-navigation", "presets", "cover-templates"];
 
 function isWorkspaceProjectId(value: unknown): value is WorkspaceProjectId {
   return typeof value === "string" && WORKSPACE_PROJECT_IDS.includes(value as WorkspaceProjectId);
@@ -703,7 +731,7 @@ const FALLBACK_CATEGORIES = ["通用", "视频生成", "视频带货", "文案/�
 // Dark theme input classes
 const inputCls = "w-full px-3 py-2.5 bg-[var(--card)] border border-[var(--border)] rounded-xl text-sm text-[var(--foreground)] outline-none focus:border-[var(--primary)] transition-colors placeholder-[var(--muted-foreground)]";
 const labelCls = "block text-sm text-[var(--secondary-foreground)] mb-1.5";
-const cardCls = "bg-[var(--card)] rounded-2xl p-6 border border-[var(--border)]";
+const cardCls = "bg-[var(--card)] rounded-lg p-4 border border-[var(--border)]";
 const btnPrimary = "px-4 py-2.5 bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] rounded-xl text-sm font-semibold hover:bg-[var(--accent)] hover:border-[var(--primary)]/30 transition-colors";
 const btnGhost = "px-4 py-2.5 text-[var(--secondary-foreground)] rounded-xl text-sm hover:bg-[var(--border)] transition-colors";
 
@@ -739,10 +767,13 @@ async function downloadAdminReconciliation(url: string, token: string | null, fa
     const payload = await response.json().catch(() => ({}));
     throw new Error(payload.error || "对账文件生成失败");
   }
+  if (!/^text\/csv(?:;|$)/i.test(response.headers.get("content-type") || "")) throw new Error("对账接口暂未返回 CSV 文件");
   const blob = await response.blob();
+  if (!blob.size) throw new Error("对账文件为空");
   const disposition = response.headers.get("content-disposition") || "";
   const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
-  const fileName = encodedName ? decodeURIComponent(encodedName) : fallbackName;
+  let fileName = fallbackName;
+  try { if (encodedName) fileName = decodeURIComponent(encodedName); } catch { /* Keep the local UTF-8 filename. */ }
   const objectUrl = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = objectUrl;
@@ -750,7 +781,7 @@ async function downloadAdminReconciliation(url: string, token: string | null, fa
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(objectUrl);
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
 }
 
 function formatAccountFlagReasons(user: UserInfo): string {
@@ -789,6 +820,7 @@ function OfflinePaymentsTab({
   focusUserLabel = "",
   onClearFocus,
   onMemberChanged,
+  onOpenMember,
   showToast,
   hasWalletAdjustPermission,
   canAdjustWallet,
@@ -801,6 +833,7 @@ function OfflinePaymentsTab({
   focusUserId?: string;
   focusUserLabel?: string;
   onClearFocus?: () => void;
+  onOpenMember?: (userId: string) => void;
   onMemberChanged: () => unknown | Promise<unknown>;
   showToast: (type: "success" | "error", text: string) => void;
   hasWalletAdjustPermission: boolean;
@@ -813,6 +846,8 @@ function OfflinePaymentsTab({
   const [receipts, setReceipts] = useState<OfflinePaymentReceipt[]>([]);
   const [summary, setSummary] = useState({ confirmedCount: 0, confirmedAmount: 0, voidedCount: 0, wechatAmount: 0, truncated: false });
   const [loadingReceipts, setLoadingReceipts] = useState(false);
+  const [receiptReadError, setReceiptReadError] = useState("");
+  const receiptReadRevision = useRef(0);
   const [submitting, setSubmitting] = useState(false);
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -846,7 +881,9 @@ function OfflinePaymentsTab({
 
   const loadReceipts = useCallback(async () => {
     if (!token) return;
+    const read = ++receiptReadRevision.current;
     setLoadingReceipts(true);
+    setReceiptReadError("");
     try {
       const params = new URLSearchParams({ page: String(page), pageSize: "30" });
       if (focusUserId) params.set("userId", focusUserId);
@@ -858,6 +895,7 @@ function OfflinePaymentsTab({
         cache: "no-store",
       });
       const payload = await response.json().catch(() => ({}));
+      if (read !== receiptReadRevision.current) return;
       if (!response.ok) throw new Error(payload.error || "线下收款凭证加载失败");
       setReceipts(payload.receipts || []);
       setSummary({
@@ -869,13 +907,20 @@ function OfflinePaymentsTab({
       });
       setTotalCount(Number(payload.totalCount || 0));
     } catch (error) {
-      showToastRef.current("error", error instanceof Error ? error.message : "线下收款凭证加载失败");
+      if (read === receiptReadRevision.current) {
+        setReceiptReadError(error instanceof Error ? error.message : "线下收款凭证加载失败");
+        setReceipts([]);
+        setTotalCount(0);
+      }
     } finally {
-      setLoadingReceipts(false);
+      if (read === receiptReadRevision.current) setLoadingReceipts(false);
     }
   }, [channelFilter, focusUserId, page, search, statusFilter, token]);
 
-  useEffect(() => { void loadReceipts(); }, [loadReceipts]);
+  useEffect(() => {
+    void loadReceipts();
+    return () => { receiptReadRevision.current += 1; };
+  }, [loadReceipts]);
 
   const submitReceipt = async () => {
     if (!hasWalletAdjustPermission) return;
@@ -1071,12 +1116,12 @@ function OfflinePaymentsTab({
         </aside>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      {!loadingReceipts && !receiptReadError && <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <div className={`${cardCls} p-4`}><p className="text-xs text-[var(--muted-foreground)]">已确认线下收款</p><p className="mt-1 text-2xl font-black text-emerald-600">¥{summary.confirmedAmount.toFixed(2)}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{summary.confirmedCount} 笔</p></div>
         <div className={`${cardCls} p-4`}><p className="text-xs text-[var(--muted-foreground)]">其中微信转账</p><p className="mt-1 text-2xl font-black text-green-600">¥{summary.wechatAmount.toFixed(2)}</p></div>
         <div className={`${cardCls} p-4`}><p className="text-xs text-[var(--muted-foreground)]">已作废凭证</p><p className={`mt-1 text-2xl font-black ${summary.voidedCount ? "text-amber-600" : "text-[var(--foreground)]"}`}>{summary.voidedCount}</p></div>
         <div className={`${cardCls} p-4`}><p className="text-xs text-[var(--muted-foreground)]">当前筛选记录</p><p className="mt-1 text-2xl font-black text-[var(--foreground)]">{totalCount}</p>{summary.truncated && <p className="mt-1 text-xs text-amber-600">汇总超过 10 万条，请使用对账导出</p>}</div>
-      </div>
+      </div>}
 
       <section className={`${cardCls} space-y-4`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1088,6 +1133,8 @@ function OfflinePaymentsTab({
             <button type="button" onClick={() => void loadReceipts()} className={btnGhost}>{loadingReceipts ? "加载中..." : "刷新"}</button>
           </div>
         </div>
+        {receiptReadError ? <p role="alert" className="text-sm">{receiptReadError} <button type="button" className="underline" onClick={() => void loadReceipts()}>重新读取</button></p>
+          : loadingReceipts ? <p role="status" className="py-3 text-sm">正在读取收款凭证…</p> : <>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[980px] text-sm">
             <thead><tr className="border-b border-[var(--border)] text-left text-xs text-[var(--muted-foreground)]"><th className="px-3 py-3">付款时间</th><th className="px-3 py-3">学员</th><th className="px-3 py-3">渠道 / 流水号</th><th className="px-3 py-3 text-right">实收</th><th className="px-3 py-3">凭证状态</th><th className="px-3 py-3">会员激活</th><th className="px-3 py-3 text-right">操作</th></tr></thead>
@@ -1095,7 +1142,7 @@ function OfflinePaymentsTab({
               {receipts.map((receipt) => (
                 <tr key={receipt.id} className="border-b border-[var(--border)]/70 align-top last:border-0">
                   <td className="px-3 py-3 whitespace-nowrap">{formatAdminDate(receipt.paid_at)}</td>
-                  <td className="px-3 py-3"><p className="font-semibold text-[var(--foreground)]">{receipt.user?.display_name || receipt.user?.username || "未知学员"}</p><p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{receipt.user?.phone || receipt.user?.email || receipt.user_id}</p></td>
+                  <td className="px-3 py-3"><p className="font-semibold text-[var(--foreground)]">{receipt.user?.display_name || receipt.user?.username || "未知学员"}</p><p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{receipt.user?.phone || receipt.user?.email || receipt.user_id}</p>{onOpenMember && <button type="button" className="mt-1 text-xs text-[var(--primary)] underline" onClick={() => onOpenMember(receipt.user_id)}>查看会员档案</button>}</td>
                   <td className="px-3 py-3"><p>{channelLabels[receipt.payment_channel] || receipt.payment_channel}</p><p className="mt-0.5 max-w-[260px] break-all font-mono text-xs text-[var(--muted-foreground)]">{receipt.merchant_reference || "无流水号"}</p>{receipt.payer_reference_masked && <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">付款方 {receipt.payer_reference_masked}</p>}</td>
                   <td className="px-3 py-3 text-right font-bold text-[var(--foreground)]">¥{Number(receipt.amount || 0).toFixed(2)}</td>
                   <td className="px-3 py-3"><span className={`rounded-full px-2 py-1 text-xs font-semibold ${receipt.status === "confirmed" ? "bg-emerald-500/10 text-emerald-600" : "bg-amber-500/10 text-amber-600"}`}>{receipt.status === "confirmed" ? "已确认" : "已作废"}</span>{receipt.void_reason && <p className="mt-1 max-w-[220px] text-xs text-amber-600">{receipt.void_reason}</p>}</td>
@@ -1108,6 +1155,7 @@ function OfflinePaymentsTab({
           </table>
         </div>
         <div className="flex items-center justify-between gap-3 border-t border-[var(--border)] pt-4 text-sm"><span className="text-[var(--muted-foreground)]">第 {page} / {totalPages} 页，共 {totalCount} 条</span><div className="flex gap-2"><button type="button" disabled={page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))} className={`${btnGhost} disabled:opacity-40`}>上一页</button><button type="button" disabled={page >= totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))} className={`${btnGhost} disabled:opacity-40`}>下一页</button></div></div>
+        </>}
       </section>
     </div>
   );
@@ -1117,7 +1165,6 @@ function OfflinePaymentsTab({
 function RevenueTab({ token, showToast, allCategories, initialSubTab, hideHeader, hideSubTabs, hasBillingExportPermission, canExportBilling, onRequestUnlock }: { token: string | null; showToast: (type: "success" | "error", text: string) => void; allCategories: { id: string; name: string; icon?: string; visibility?: string }[]; initialSubTab?: "recharge" | "consumption"; hideHeader?: boolean; hideSubTabs?: boolean; hasBillingExportPermission: boolean; canExportBilling: boolean; onRequestUnlock: () => void }) {
   // 子Tab：充值记录 / 消费明细
   const [subTab, setSubTab] = useState<"recharge" | "consumption">(initialSubTab || "recharge");
-  const [loading, setLoading] = useState(false);
   const [startDate, setStartDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 30);
@@ -1126,27 +1173,59 @@ function RevenueTab({ token, showToast, allCategories, initialSubTab, hideHeader
   const [endDate, setEndDate] = useState(() => new Date().toISOString().slice(0, 10));
 
   // ── 充值记录 ──
-  const [rechargeRecords, setRechargeRecords] = useState<Array<{
-    id: string; userId: string; userName: string; phone: string; email: string;
-    amount: number; balanceAfter: number | null; transactionType: string;
-    description: string; category: string; createdAt: string;
-  }>>([]);
-  const [rechargeTotalCount, setRechargeTotalCount] = useState(0);
+  type LedgerRow = {
+    id: string; userName: string; phone: string; email: string;
+    amount: number; description: string; category: "credits" | "cash"; displayAt: string;
+  };
   const [rechargePage, setRechargePage] = useState(1);
-  const [rechargeType, setRechargeType] = useState<string>("");
-  const [rechargeSummary, setRechargeSummary] = useState({ totalCredits: 0, totalCash: 0, count: 0, unmatchedOrders: 0, offlineAmount: 0, offlineCount: 0, offlineVoided: 0 });
-  const [rechargeExporting, setRechargeExporting] = useState(false);
+  const [rechargeType, setRechargeType] = useState("");
+  const ledgerRequest = useRef<AbortController | null>(null);
+  const ledgerSnapshot = useRef<{ filter: string; token: string; at: string } | null>(null);
+  const [rechargeLedger, setRechargeLedger] = useState<{
+    filter: string; token: string; page: number; snapshotAt: string;
+    rows: LedgerRow[]; totalCount: number; loading: boolean; error: string;
+  } | null>(null);
+  const reconciliationRequest = useRef<AbortController | null>(null);
+  const [rechargeEvidence, setRechargeEvidence] = useState<{
+    filter: string;
+    token: string;
+    data: Pick<RechargeReconciliationModel, "summary" | "timeline" | "dataQuality"> | null;
+    error: string;
+    loading: boolean;
+  } | null>(null);
+  const rechargeFilter = JSON.stringify([startDate, endDate, rechargeType]);
+  const currentRechargeEvidence = rechargeEvidence?.filter === rechargeFilter && rechargeEvidence.token === token ? rechargeEvidence : null;
+  const rechargeSummary = currentRechargeEvidence?.data?.summary;
+  const currentLedger = rechargeLedger?.filter === rechargeFilter && rechargeLedger.token === token ? rechargeLedger : null;
+  const rechargeRecords = currentLedger?.page === rechargePage ? currentLedger.rows : [];
+  const rechargeTotalCount = currentLedger?.totalCount ?? 0;
+  const rechargeListLoading = currentLedger?.page !== rechargePage || currentLedger.loading;
+  const [rechargeExporting, setRechargeExporting] = useState<"ledger" | "full" | null>(null);
+
+  const rechargeParams = useCallback(() => {
+    const params = new URLSearchParams();
+    if (startDate) params.set("startDate", startDate);
+    if (endDate) params.set("endDate", endDate);
+    if (rechargeType) params.set("category", rechargeType);
+    return params;
+  }, [endDate, rechargeType, startDate]);
 
   // ── 消费明细 ──
-  const [consumptionRecords, setConsumptionRecords] = useState<Array<{
-    id: string; userId: string; userName: string; modelId: string;
-    costPrice: number; sellingPrice: number; profit: number;
-    recordType: string; taskId: string; createdAt: string;
-    creditsCharged: number; cashCharged: number;
-  }>>([]);
-  const [consumptionTotalCount, setConsumptionTotalCount] = useState(0);
+  type ConsumptionRecord = {
+    id: string; userName: string; modelId: string; costPrice: number; sellingPrice: number; profit: number;
+    recordType: string; createdAt: string; creditsCharged: number; cashCharged: number;
+  };
   const [consumptionPage, setConsumptionPage] = useState(1);
-  const [consumptionType, setConsumptionType] = useState<string>("");
+  const [consumptionType, setConsumptionType] = useState("");
+  const consumptionRequest = useRef<AbortController | null>(null);
+  const [consumptionResult, setConsumptionResult] = useState<{
+    filter: string; token: string; page: number; rows: ConsumptionRecord[]; totalCount: number; loading: boolean; error: string;
+  } | null>(null);
+  const consumptionFilter = JSON.stringify([startDate, endDate, consumptionType]);
+  const currentConsumption = consumptionResult?.filter === consumptionFilter && consumptionResult.token === token ? consumptionResult : null;
+  const consumptionRecords = currentConsumption?.page === consumptionPage ? currentConsumption.rows : [];
+  const consumptionTotalCount = currentConsumption?.totalCount ?? 0;
+  const consumptionLoading = currentConsumption?.page !== consumptionPage || currentConsumption.loading;
 
   const recordTypeLabels: Record<string, string> = {
     chat: "智能体对话", video: "视频生成", image: "封面制作",
@@ -1155,92 +1234,172 @@ function RevenueTab({ token, showToast, allCategories, initialSubTab, hideHeader
 
   // ── 充值记录加载 ──
   const fetchRechargeRecords = useCallback(async () => {
-    setLoading(true);
+    if (!token) return;
+    ledgerRequest.current?.abort();
+    const controller = new AbortController();
+    ledgerRequest.current = controller;
+    const snapshot = ledgerSnapshot.current;
+    const asOf = snapshot?.filter === rechargeFilter && snapshot.token === token ? snapshot.at : "";
+    const params = rechargeParams();
+    params.set("view", "ledger");
+    params.set("page", String(rechargePage));
+    params.set("pageSize", "20");
+    if (asOf) params.set("snapshotAt", asOf);
+    setRechargeLedger((current) => ({
+      filter: rechargeFilter, token, page: rechargePage, snapshotAt: "",
+      totalCount: current?.filter === rechargeFilter && current.token === token ? current.totalCount : 0,
+      rows: [], loading: true, error: "",
+    }));
     try {
-      const params = new URLSearchParams({ page: String(rechargePage), page_size: "20", type: "recharge" });
-      if (startDate) params.set("start_date", startDate);
-      if (endDate) params.set("end_date", endDate);
-      if (rechargeType) params.set("category", rechargeType);
-      const reconciliationParams = new URLSearchParams({ summaryOnly: "1" });
-      if (startDate) reconciliationParams.set("startDate", startDate);
-      if (endDate) reconciliationParams.set("endDate", endDate);
-      if (rechargeType) reconciliationParams.set("category", rechargeType);
-      const [res, summaryResponse] = await Promise.all([
-        fetch(`/api/admin/user-transactions?${params}`, { headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`/api/admin/reconciliation/recharges?${reconciliationParams}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }),
-      ]);
-      if (res.ok) {
-        const data = await res.json();
-        setRechargeRecords(data.transactions || []);
-        setRechargeTotalCount(data.totalCount || 0);
+      const response = await fetch(`/api/admin/reconciliation/recharges?${params}`, {
+        headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
+      });
+      const data = await response.json().catch(() => null);
+      if (controller.signal.aborted) return;
+      if (!response.ok) throw new Error(typeof data?.error === "string" ? data.error : "充值流水暂不可用");
+      if (!Array.isArray(data?.rows) || !Number.isSafeInteger(data.totalCount) || data.totalCount < 0
+        || data.rows.length > 20 || data.page !== rechargePage || data.pageSize !== 20
+        || typeof data.snapshotAt !== "string" || (asOf && data.snapshotAt !== asOf)) throw new Error("充值流水回执不完整");
+      ledgerSnapshot.current = { filter: rechargeFilter, token, at: data.snapshotAt };
+      const lastPage = Math.max(1, Math.ceil(data.totalCount / 20));
+      if (rechargePage > lastPage) {
+        setRechargePage(lastPage);
+        return;
       }
-      if (summaryResponse.ok) {
-        const payload = await summaryResponse.json();
-        setRechargeSummary({
-          totalCredits: Number(payload.summary?.totalCreditsCredited || 0),
-          totalCash: Number(payload.summary?.totalCashCredited || 0),
-          count: Number(payload.summary?.creditedOperationCount || 0),
-          unmatchedOrders: Number(payload.summary?.unmatchedOrderCount || 0),
-          offlineAmount: Number(payload.summary?.offlineConfirmedAmount || 0),
-          offlineCount: Number(payload.summary?.offlineConfirmedCount || 0),
-          offlineVoided: Number(payload.summary?.offlineVoidedCount || 0),
-        });
-      }
-    } catch (err) {
-      console.error("充值记录加载失败:", err);
+      setRechargeLedger({
+        filter: rechargeFilter, token, page: rechargePage, snapshotAt: data.snapshotAt,
+        totalCount: data.totalCount, rows: data.rows, loading: false, error: "",
+      });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setRechargeLedger({
+        filter: rechargeFilter, token, page: rechargePage, snapshotAt: "",
+        totalCount: 0, rows: [], loading: false,
+        error: error instanceof Error ? error.message : "充值流水暂不可用",
+      });
     } finally {
-      setLoading(false);
+      if (ledgerRequest.current === controller) ledgerRequest.current = null;
     }
-  }, [rechargePage, startDate, endDate, rechargeType, token]);
+  }, [rechargeFilter, rechargePage, rechargeParams, token]);
 
-  // ── 学员列表加载 ──
+  const fetchRechargeEvidence = useCallback(async () => {
+    if (!token) return;
+    reconciliationRequest.current?.abort();
+    const controller = new AbortController();
+    reconciliationRequest.current = controller;
+    const previous = (current: typeof rechargeEvidence) => current?.filter === rechargeFilter && current.token === token ? current.data : null;
+    setRechargeEvidence((current) => ({ filter: rechargeFilter, token, data: previous(current), error: "", loading: true }));
+    const params = rechargeParams();
+    params.set("summaryOnly", "1");
+    params.set("timelineKind", "online_payment");
+    params.set("timelineLimit", "30");
+    try {
+      const response = await fetch(`/api/admin/reconciliation/recharges?${params}`, {
+        headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
+      });
+      const data = await response.json().catch(() => null);
+      if (controller.signal.aborted) return;
+      if (!response.ok || !data?.summary || !data?.dataQuality || !Array.isArray(data?.timeline?.events)) throw new Error("充值核对服务暂不可用");
+      setRechargeEvidence({ filter: rechargeFilter, token, data, error: "", loading: false });
+    } catch {
+      if (controller.signal.aborted) return;
+      setRechargeEvidence({ filter: rechargeFilter, token, data: null, error: "充值核对读取失败，请在当前筛选下重新查询。", loading: false });
+    } finally {
+      if (reconciliationRequest.current === controller) reconciliationRequest.current = null;
+    }
+  }, [rechargeFilter, rechargeParams, token]);
+
+  const displayNumber = (value: number | null | undefined) => value == null ? "暂不可用" : value.toLocaleString("zh-CN");
+  const displayCash = (value: number | null | undefined) => value == null ? "暂不可用" : `¥${value.toFixed(2)}`;
 
   // ── 消费明细加载 ──
   const fetchConsumptionRecords = useCallback(async () => {
-    setLoading(true);
+    if (!token) return;
+    consumptionRequest.current?.abort();
+    const controller = new AbortController();
+    consumptionRequest.current = controller;
+    const params = new URLSearchParams({ period: "detail", page: String(consumptionPage), page_size: "20" });
+    if (startDate) params.set("start_date", startDate);
+    if (endDate) params.set("end_date", endDate);
+    if (consumptionType) params.set("record_type", consumptionType);
+    setConsumptionResult((current) => ({
+      filter: consumptionFilter, token, page: consumptionPage, rows: [],
+      totalCount: current?.filter === consumptionFilter && current.token === token ? current.totalCount : 0,
+      loading: true, error: "",
+    }));
     try {
-      const params = new URLSearchParams({ period: "detail", page: String(consumptionPage), page_size: "20" });
-      if (startDate) params.set("start_date", startDate);
-      if (endDate) params.set("end_date", endDate);
-      if (consumptionType) params.set("record_type", consumptionType);
-      const res = await fetch(`/api/admin/revenue?${params}`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const response = await fetch(`/api/admin/revenue?${params}`, {
+        headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
       });
-      if (res.ok) {
-        const data = await res.json();
-        setConsumptionRecords(data.records || []);
-        setConsumptionTotalCount(data.totalCount || 0);
+      const data = await response.json().catch(() => null);
+      if (controller.signal.aborted) return;
+      if (!response.ok) throw new Error(typeof data?.error === "string" ? data.error : "消费明细暂不可用");
+      if (!Array.isArray(data?.records) || !Number.isSafeInteger(data.totalCount) || data.totalCount < 0 || data.records.length > 20) {
+        throw new Error("消费明细回执不完整");
       }
-    } catch (err) {
-      console.error("消费明细加载失败:", err);
+      const lastPage = Math.max(1, Math.ceil(data.totalCount / 20));
+      if (consumptionPage > lastPage) {
+        setConsumptionPage(lastPage);
+        return;
+      }
+      setConsumptionResult({
+        filter: consumptionFilter, token, page: consumptionPage, rows: data.records, totalCount: data.totalCount, loading: false, error: "",
+      });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setConsumptionResult({
+        filter: consumptionFilter, token, page: consumptionPage, rows: [], totalCount: 0, loading: false,
+        error: error instanceof Error ? error.message : "消费明细暂不可用",
+      });
     } finally {
-      setLoading(false);
+      if (consumptionRequest.current === controller) consumptionRequest.current = null;
     }
-  }, [consumptionPage, startDate, endDate, token, consumptionType]);
+  }, [consumptionFilter, consumptionPage, consumptionType, endDate, startDate, token]);
 
-  useEffect(() => { if (subTab === "recharge") fetchRechargeRecords(); }, [fetchRechargeRecords, subTab]);
+  useEffect(() => {
+    if (subTab === "recharge") void fetchRechargeRecords();
+    return () => ledgerRequest.current?.abort();
+  }, [fetchRechargeRecords, subTab]);
+  useEffect(() => {
+    if (subTab === "recharge") void fetchRechargeEvidence();
+    return () => reconciliationRequest.current?.abort();
+  }, [fetchRechargeEvidence, subTab]);
 
-  useEffect(() => { if (subTab === "consumption") fetchConsumptionRecords(); }, [fetchConsumptionRecords, subTab]);
+  useEffect(() => {
+    if (subTab === "consumption") void fetchConsumptionRecords();
+    return () => consumptionRequest.current?.abort();
+  }, [fetchConsumptionRecords, subTab]);
 
-  const exportRechargeReconciliation = async () => {
-    if (!hasBillingExportPermission) return;
+  const refreshRecharge = () => {
+    ledgerRequest.current?.abort();
+    ledgerSnapshot.current = null;
+    if (rechargePage === 1) void fetchRechargeRecords();
+    else setRechargePage(1);
+    void fetchRechargeEvidence();
+  };
+
+  const exportRechargeReconciliation = async (view: "ledger" | "full") => {
+    if (!hasBillingExportPermission || rechargeExporting) return;
     if (!canExportBilling) {
       onRequestUnlock();
       return;
     }
-    if (rechargeExporting) return;
-    setRechargeExporting(true);
+    if (view === "ledger" && !currentLedger?.snapshotAt) return;
+    setRechargeExporting(view);
     try {
-      const params = new URLSearchParams({ format: "csv" });
-      if (startDate) params.set("startDate", startDate);
-      if (endDate) params.set("endDate", endDate);
-      if (rechargeType) params.set("category", rechargeType);
-      await downloadAdminReconciliation(`/api/admin/reconciliation/recharges?${params}`, token, "会员充值对账.csv");
-      showToast("success", "已按当前筛选下载完整会员充值对账表");
+      const params = rechargeParams();
+      params.set("format", "csv");
+      if (view === "ledger" && currentLedger) {
+        params.set("view", "ledger");
+        params.set("snapshotAt", currentLedger.snapshotAt);
+      }
+      await downloadAdminReconciliation(`/api/admin/reconciliation/recharges?${params}`, token,
+        view === "ledger" ? "会员充值流水.csv" : "会员充值对账.csv");
+      showToast("success", view === "ledger" ? "已下载当前筛选下的充值流水" : "已下载完整充值对账表");
     } catch (error) {
       showToast("error", error instanceof Error ? error.message : "对账文件下载失败");
     } finally {
-      setRechargeExporting(false);
+      setRechargeExporting(null);
     }
   };
 
@@ -1277,61 +1436,83 @@ function RevenueTab({ token, showToast, allCategories, initialSubTab, hideHeader
           {/* 汇总卡片 */}
           <div className="grid grid-cols-2 gap-4 xl:grid-cols-6">
             <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">积分充值总额</div>
-              <div className="text-2xl font-bold text-blue-600">{rechargeSummary.totalCredits.toLocaleString()} <span className="text-sm font-normal">积分</span></div>
+              <div className="text-xs text-[var(--muted-foreground)] mb-1">统一钱包积分入账</div>
+              <div className="text-2xl font-bold text-blue-600">{displayNumber(rechargeSummary?.totalCreditsCredited)}{rechargeSummary?.totalCreditsCredited != null && <span className="text-sm font-normal"> 积分</span>}</div>
             </div>
             <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">现金充值总额</div>
-              <div className="text-2xl font-bold text-green-600">¥{rechargeSummary.totalCash.toFixed(2)}</div>
+              <div className="text-xs text-[var(--muted-foreground)] mb-1">统一钱包现金入账</div>
+              <div className="text-2xl font-bold text-green-600">{displayCash(rechargeSummary?.totalCashCredited)}</div>
             </div>
             <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">充值笔数</div>
-              <div className="text-2xl font-bold text-[var(--foreground)]">{rechargeSummary.count}</div>
+              <div className="text-xs text-[var(--muted-foreground)] mb-1">统一钱包入账笔数</div>
+              <div className="text-2xl font-bold text-[var(--foreground)]">{displayNumber(rechargeSummary?.creditedOperationCount)}</div>
             </div>
             <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">未匹配钱包入账订单</div>
-              <div className={`text-2xl font-bold ${rechargeSummary.unmatchedOrders > 0 ? "text-amber-600" : "text-emerald-600"}`}>{rechargeSummary.unmatchedOrders}</div>
+              <div className="text-xs text-[var(--muted-foreground)] mb-1">到账凭证待核对</div>
+              <div className={`text-2xl font-bold ${(rechargeSummary?.paidOrderWalletEvidenceMissingCount ?? 0) > 0 ? "text-amber-600" : "text-[var(--foreground)]"}`}>{displayNumber(rechargeSummary?.paidOrderWalletEvidenceMissingCount)}</div>
             </div>
             <div className={`${cardCls} p-4 text-center`}>
               <div className="text-xs text-[var(--muted-foreground)] mb-1">线下会员学费</div>
-              <div className="text-2xl font-bold text-emerald-600">¥{rechargeSummary.offlineAmount.toFixed(2)}</div>
-              <div className="mt-1 text-[10px] text-[var(--muted-foreground)]">{rechargeSummary.offlineCount} 笔确认</div>
+              <div className="text-2xl font-bold text-emerald-600">{displayCash(rechargeSummary?.offlineConfirmedAmount)}</div>
+              <div className="mt-1 text-[10px] text-[var(--muted-foreground)]">{rechargeSummary?.offlineConfirmedCount != null ? `${displayNumber(rechargeSummary.offlineConfirmedCount)} 笔确认` : "凭证来源暂不可用"}</div>
             </div>
             <div className={`${cardCls} p-4 text-center`}>
               <div className="text-xs text-[var(--muted-foreground)] mb-1">作废线下凭证</div>
-              <div className={`text-2xl font-bold ${rechargeSummary.offlineVoided > 0 ? "text-amber-600" : "text-[var(--foreground)]"}`}>{rechargeSummary.offlineVoided}</div>
+              <div className={`text-2xl font-bold ${(rechargeSummary?.offlineVoidedCount ?? 0) > 0 ? "text-amber-600" : "text-[var(--foreground)]"}`}>{displayNumber(rechargeSummary?.offlineVoidedCount)}</div>
             </div>
           </div>
 
           {/* 筛选栏 */}
           <div className="flex items-center gap-4 flex-wrap">
-            <select value={rechargeType} onChange={e => { setRechargeType(e.target.value); setRechargePage(1); }}
+            <select aria-label="充值类型" value={rechargeType} onChange={e => { setRechargeType(e.target.value); setRechargePage(1); }}
               className="px-3 py-2 rounded-lg border bg-[var(--background)] text-[var(--foreground)] text-sm">
               <option value="">全部类型</option>
               <option value="credits">积分充值</option>
               <option value="cash">现金充值</option>
             </select>
-            <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
+            <input type="date" aria-label="起始日期" value={startDate} onChange={e => { setStartDate(e.target.value); setRechargePage(1); }}
               className="px-3 py-2 rounded-lg border bg-[var(--background)] text-[var(--foreground)] text-sm" />
-            <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)}
+            <input type="date" aria-label="结束日期" value={endDate} onChange={e => { setEndDate(e.target.value); setRechargePage(1); }}
               className="px-3 py-2 rounded-lg border bg-[var(--background)] text-[var(--foreground)] text-sm" />
-            <button onClick={fetchRechargeRecords} disabled={loading}
+            <button onClick={refreshRecharge} disabled={rechargeListLoading || currentRechargeEvidence?.loading}
               className="px-4 py-2 rounded-lg bg-[var(--primary)] text-white text-sm font-medium hover:opacity-90 transition disabled:opacity-50">
-              {loading ? "加载中..." : "查询"}
+              {rechargeListLoading || currentRechargeEvidence?.loading ? "加载中..." : "查询"}
             </button>
             {hasBillingExportPermission && (
               <>
-                <button type="button" onClick={() => void exportRechargeReconciliation()} disabled={rechargeExporting}
-                  className="px-4 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] text-sm font-semibold hover:border-[var(--primary)]/40 transition disabled:opacity-50">
-                  {rechargeExporting ? "正在汇总..." : "下载完整对账表 CSV"}
+                <button type="button" onClick={() => void exportRechargeReconciliation("ledger")} disabled={Boolean(rechargeExporting) || !currentLedger?.snapshotAt}
+                  className="px-4 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] text-sm font-semibold disabled:opacity-50">
+                  {rechargeExporting === "ledger" ? "正在导出流水..." : "下载充值流水 CSV"}
                 </button>
-                <span className="text-xs text-[var(--muted-foreground)]">导出包含当前日期/钱包筛选下的全部记录，不受页面分页限制。</span>
+                <button type="button" onClick={() => void exportRechargeReconciliation("full")} disabled={Boolean(rechargeExporting)}
+                  className="px-4 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] text-sm font-semibold disabled:opacity-50">
+                  {rechargeExporting === "full" ? "正在汇总..." : "下载完整对账表 CSV"}
+                </button>
               </>
             )}
           </div>
 
-          {/* 充值记录表格 */}
-          <div className={`${cardCls} overflow-hidden p-0`}>
+          <div className={`${cardCls} p-4`}>
+            {currentRechargeEvidence?.error && <p role="alert" className="mb-3 text-sm text-amber-700">{currentRechargeEvidence.error}</p>}
+            {currentRechargeEvidence?.data && currentRechargeEvidence.data.dataQuality.status !== "complete" && (
+              <p role="status" className="mb-3 text-sm text-amber-700">部分凭证来源暂不可用，对应记录仍待核对。</p>
+            )}
+            <RechargeTimelineEntries
+              title="在线充值对账时间线"
+              timeline={currentRechargeEvidence?.data?.timeline ?? null}
+              loading={!currentRechargeEvidence || currentRechargeEvidence.loading}
+              error={currentRechargeEvidence?.error}
+            />
+          </div>
+
+          <section className={`${cardCls} overflow-x-auto p-0`} aria-label="充值流水">
+            <div className="border-b border-[var(--border)] px-4 py-3">
+              <h3 className="text-sm font-semibold">充值流水</h3>
+              <p className="mt-1 text-xs text-[var(--muted-foreground)]">按北京时间查看流水。流水导出含当前筛选的全部页，完整对账表还包含订单及其他账务凭证。</p>
+            </div>
+            {currentLedger?.error && <div className="px-4 py-3 text-sm text-amber-700" role="alert">
+              {currentLedger.error} <button type="button" onClick={() => void fetchRechargeRecords()} className="ml-2 underline">重新读取流水</button>
+            </div>}
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[var(--border)] bg-[var(--muted)]/30">
@@ -1345,12 +1526,11 @@ function RevenueTab({ token, showToast, allCategories, initialSubTab, hideHeader
               </thead>
               <tbody>
                 {rechargeRecords.length === 0 ? (
-                  <tr><td colSpan={6} className="text-center py-8 text-[var(--muted-foreground)]">{loading ? "加载中..." : "暂无充值记录"}</td></tr>
+                  <tr><td colSpan={6} className="text-center py-8 text-[var(--muted-foreground)]">{rechargeListLoading ? "正在读取流水…" : currentLedger?.error ? "当前流水未能读取" : "当前筛选没有充值流水"}</td></tr>
                 ) : rechargeRecords.map(r => (
-                  <tr key={r.id} className="border-b border-[var(--border)] hover:bg-[var(--muted)]/20 transition cursor-pointer"
-                    >
+                  <tr key={r.id} className="border-b border-[var(--border)] hover:bg-[var(--muted)]/20 transition">
                     <td className="px-4 py-3 text-[var(--muted-foreground)] text-xs whitespace-nowrap">
-                      {r.createdAt ? new Date(r.createdAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "-"}
+                      {r.displayAt || "-"}
                     </td>
                     <td className="px-4 py-3 font-medium text-[var(--primary)] hover:underline">{r.userName || "未知"}</td>
                     <td className="px-4 py-3 text-[var(--muted-foreground)] text-xs">{r.phone || r.email || "-"}</td>
@@ -1369,15 +1549,15 @@ function RevenueTab({ token, showToast, allCategories, initialSubTab, hideHeader
                 ))}
               </tbody>
             </table>
-          </div>
+          </section>
 
           {/* 分页 */}
           {Math.ceil(rechargeTotalCount / 20) > 1 && (
             <div className="flex items-center justify-center gap-2">
-              <button onClick={() => setRechargePage(p => Math.max(1, p - 1))} disabled={rechargePage <= 1}
+              <button onClick={() => setRechargePage(p => Math.max(1, p - 1))} disabled={rechargeListLoading || rechargePage <= 1}
                 className="px-3 py-1.5 rounded border text-sm hover:bg-[var(--muted)]/20 disabled:opacity-40">上一页</button>
               <span className="text-sm text-[var(--muted-foreground)]">{rechargePage} / {Math.ceil(rechargeTotalCount / 20)}（共{rechargeTotalCount}条）</span>
-              <button onClick={() => setRechargePage(p => Math.min(Math.ceil(rechargeTotalCount / 20), p + 1))} disabled={rechargePage >= Math.ceil(rechargeTotalCount / 20)}
+              <button onClick={() => setRechargePage(p => Math.min(Math.ceil(rechargeTotalCount / 20), p + 1))} disabled={rechargeListLoading || rechargePage >= Math.ceil(rechargeTotalCount / 20)}
                 className="px-3 py-1.5 rounded border text-sm hover:bg-[var(--muted)]/20 disabled:opacity-40">下一页</button>
             </div>
           )}
@@ -1389,7 +1569,7 @@ function RevenueTab({ token, showToast, allCategories, initialSubTab, hideHeader
         <>
           {/* 筛选栏 */}
           <div className="flex items-center gap-4 flex-wrap">
-            <select value={consumptionType} onChange={e => { setConsumptionType(e.target.value); setConsumptionPage(1); }}
+            <select aria-label="消费类型" value={consumptionType} onChange={e => { setConsumptionType(e.target.value); setConsumptionPage(1); }}
               className="px-3 py-2 rounded-lg border bg-[var(--background)] text-[var(--foreground)] text-sm">
               <option value="">全部类型</option>
               <option value="chat">智能体对话</option>
@@ -1398,32 +1578,35 @@ function RevenueTab({ token, showToast, allCategories, initialSubTab, hideHeader
               <option value="deep_thinking">深度思考</option>
               <option value="extract">文案提取</option>
             </select>
-            <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
+            <input type="date" aria-label="起始日期" value={startDate} onChange={e => { setStartDate(e.target.value); setConsumptionPage(1); }}
               className="px-3 py-2 rounded-lg border bg-[var(--background)] text-[var(--foreground)] text-sm" />
-            <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)}
+            <input type="date" aria-label="结束日期" value={endDate} onChange={e => { setEndDate(e.target.value); setConsumptionPage(1); }}
               className="px-3 py-2 rounded-lg border bg-[var(--background)] text-[var(--foreground)] text-sm" />
-            <button onClick={fetchConsumptionRecords} disabled={loading}
+            <button onClick={fetchConsumptionRecords} disabled={consumptionLoading}
               className="px-4 py-2 rounded-lg bg-[var(--primary)] text-white text-sm font-medium hover:opacity-90 transition disabled:opacity-50">
-              {loading ? "加载中..." : "查询"}
+              {consumptionLoading ? "加载中..." : "查询"}
             </button>
           </div>
 
           {/* 消费汇总 */}
           <div className="grid grid-cols-3 gap-4">
             <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">积分消费总额</div>
-              <div className="text-2xl font-bold text-amber-600">{consumptionRecords.reduce((s, r) => s + (r.creditsCharged || 0), 0).toFixed(2)} <span className="text-sm font-normal">积分</span></div>
+              <div className="text-xs text-[var(--muted-foreground)] mb-1">本页积分消耗</div>
+              <div className="text-2xl font-bold text-amber-600">{!consumptionLoading && !currentConsumption?.error ? consumptionRecords.reduce((s, r) => s + r.creditsCharged, 0).toFixed(2) : "暂不可用"} <span className="text-sm font-normal">积分</span></div>
             </div>
             <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">现金消费总额</div>
-              <div className="text-2xl font-bold text-red-500">¥{consumptionRecords.reduce((s, r) => s + (r.cashCharged || 0), 0).toFixed(2)}</div>
+              <div className="text-xs text-[var(--muted-foreground)] mb-1">本页现金消耗</div>
+              <div className="text-2xl font-bold text-red-500">{!consumptionLoading && !currentConsumption?.error ? `¥${consumptionRecords.reduce((s, r) => s + r.cashCharged, 0).toFixed(2)}` : "暂不可用"}</div>
             </div>
             <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">消费笔数</div>
-              <div className="text-2xl font-bold text-[var(--foreground)]">{consumptionTotalCount}</div>
+              <div className="text-xs text-[var(--muted-foreground)] mb-1">筛选范围消费笔数</div>
+              <div className="text-2xl font-bold text-[var(--foreground)]">{currentConsumption?.loading || currentConsumption?.error || !currentConsumption ? "暂不可用" : consumptionTotalCount}</div>
             </div>
           </div>
 
+          {currentConsumption?.error && <div className="text-sm text-amber-700" role="alert">
+            {currentConsumption.error} <button type="button" onClick={fetchConsumptionRecords} className="ml-2 underline">重新读取消费明细</button>
+          </div>}
           {/* 消费明细表格 */}
           <div className={`${cardCls} overflow-hidden p-0`}>
             <table className="w-full text-sm">
@@ -1441,11 +1624,11 @@ function RevenueTab({ token, showToast, allCategories, initialSubTab, hideHeader
               </thead>
               <tbody>
                 {consumptionRecords.length === 0 ? (
-                  <tr><td colSpan={8} className="text-center py-8 text-[var(--muted-foreground)]">{loading ? "加载中..." : "暂无消费数据"}</td></tr>
+                  <tr><td colSpan={8} className="text-center py-8 text-[var(--muted-foreground)]">{consumptionLoading ? "正在读取消费明细…" : currentConsumption?.error ? "当前消费明细未能读取" : "当前筛选没有消费明细"}</td></tr>
                 ) : consumptionRecords.map(r => (
                   <tr key={r.id} className="border-b border-[var(--border)] hover:bg-[var(--muted)]/20 transition">
                     <td className="px-4 py-3 text-[var(--muted-foreground)] text-xs whitespace-nowrap">
-                      {r.createdAt ? new Date(r.createdAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "-"}
+                      {formatAdminDate(r.createdAt)}
                     </td>
                     <td className="px-4 py-3">
                       <span className="text-xs font-medium">{r.userName}</span>
@@ -1484,10 +1667,10 @@ function RevenueTab({ token, showToast, allCategories, initialSubTab, hideHeader
           {/* 分页 */}
           {Math.ceil(consumptionTotalCount / 20) > 1 && (
             <div className="flex items-center justify-center gap-2">
-              <button onClick={() => setConsumptionPage(p => Math.max(1, p - 1))} disabled={consumptionPage <= 1}
+              <button onClick={() => setConsumptionPage(p => Math.max(1, p - 1))} disabled={consumptionLoading || consumptionPage <= 1}
                 className="px-3 py-1.5 rounded border text-sm hover:bg-[var(--muted)]/20 disabled:opacity-40">上一页</button>
               <span className="text-sm text-[var(--muted-foreground)]">{consumptionPage} / {Math.ceil(consumptionTotalCount / 20)}（共{consumptionTotalCount}条）</span>
-              <button onClick={() => setConsumptionPage(p => Math.min(Math.ceil(consumptionTotalCount / 20), p + 1))} disabled={consumptionPage >= Math.ceil(consumptionTotalCount / 20)}
+              <button onClick={() => setConsumptionPage(p => Math.min(Math.ceil(consumptionTotalCount / 20), p + 1))} disabled={consumptionLoading || consumptionPage >= Math.ceil(consumptionTotalCount / 20)}
                 className="px-3 py-1.5 rounded border text-sm hover:bg-[var(--muted)]/20 disabled:opacity-40">下一页</button>
             </div>
           )}
@@ -1512,11 +1695,12 @@ interface TrialPlanInfo {
 }
 
 // ============ AIWeb 导入 Tab ============
-function AIWebImportTab({ token, onImportComplete }: { token: string | null; onImportComplete: () => void }) {
-  const [aiwebUrl, setAiwebUrl] = useState("http://121.40.25.118:9520");
-  const [aiwebUsername, setAiwebUsername] = useState("super");
+function AIWebImportTab({ token, categories, onImportComplete }: { token: string | null; categories: string[]; onImportComplete: () => void }) {
+  const [aiwebUrl, setAiwebUrl] = useState("");
+  const [aiwebUsername, setAiwebUsername] = useState("");
+  const importInFlight = useRef(false);
   const [aiwebPassword, setAiwebPassword] = useState("");
-  const [targetCategory, setTargetCategory] = useState("文案/撰写");
+  const [targetCategory, setTargetCategory] = useState("");
   const [skipExisting, setSkipExisting] = useState(true);
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<{
@@ -1528,10 +1712,13 @@ function AIWebImportTab({ token, onImportComplete }: { token: string | null; onI
   const [error, setError] = useState("");
 
   const handleImport = async () => {
-    if (!aiwebUrl || !aiwebUsername || !aiwebPassword) {
-      setError("请填写AIWeb平台地址、用户名和密码");
+    if (importInFlight.current) return;
+    if (!aiwebUrl.trim().startsWith("https://") || !aiwebUsername.trim() || !aiwebPassword || !categories.includes(targetCategory)) {
+      setError("请填写 HTTPS 平台地址和账号，并选择导入分类。");
       return;
     }
+    if (!window.confirm(`将 AIWeb 智能体导入「${targetCategory}」，新导入的智能体默认停用。继续吗？`)) return;
+    importInFlight.current = true;
     setImporting(true);
     setError("");
     setImportResult(null);
@@ -1547,7 +1734,7 @@ function AIWebImportTab({ token, onImportComplete }: { token: string | null; onI
           aiwebUsername,
           aiwebPassword,
           targetCategory,
-          importOptions: { skipExisting },
+          importOptions: { skipExisting, activate: false },
         }),
       });
       const data = await resp.json();
@@ -1559,9 +1746,11 @@ function AIWebImportTab({ token, onImportComplete }: { token: string | null; onI
           onImportComplete();
         }
       }
-    } catch (err) {
-      setError(`请求失败: ${String(err)}`);
+    } catch {
+      setError("未能确认导入结果，请先到智能体列表核对。");
     } finally {
+      importInFlight.current = false;
+      setAiwebPassword("");
       setImporting(false);
     }
   };
@@ -1569,25 +1758,26 @@ function AIWebImportTab({ token, onImportComplete }: { token: string | null; onI
   return (
     <div className={cardCls}>
       <h3 className="text-lg font-bold text-[var(--foreground)] mb-1">AIWeb 智能体导入</h3>
-      <p className="text-xs text-[var(--muted-foreground)] mb-6">从 AIWeb 平台一键导入所有智能体（含提示词、预设卡片、模型配置等）</p>
+      <p className="text-xs text-[var(--muted-foreground)] mb-6">导入提示词、预设和模型配置。导入后先停用，可在列表中检查配置再启用。</p>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
         <div>
-          <label className={labelCls}>AIWeb 平台地址</label>
-          <input className={inputCls} value={aiwebUrl} onChange={e => setAiwebUrl(e.target.value)} placeholder="http://121.40.25.118:9520" />
+          <label htmlFor="aiweb-import-url" className={labelCls}>AIWeb 平台地址</label>
+          <input className={inputCls} id="aiweb-import-url" type="url" value={aiwebUrl} onChange={e => setAiwebUrl(e.target.value)} placeholder="https://" disabled={importing} />
         </div>
         <div>
           <label className={labelCls}>管理员用户名</label>
-          <input className={inputCls} value={aiwebUsername} onChange={e => setAiwebUsername(e.target.value)} placeholder="super" />
+          <input className={inputCls} value={aiwebUsername} onChange={e => setAiwebUsername(e.target.value)} autoComplete="off" disabled={importing} />
         </div>
         <div>
           <label className={labelCls}>管理员密码</label>
-          <input className={inputCls} type="password" value={aiwebPassword} onChange={e => setAiwebPassword(e.target.value)} placeholder="AIWeb后台登录密码" />
+          <input className={inputCls} type="password" autoComplete="new-password" disabled={importing} value={aiwebPassword} onChange={e => setAiwebPassword(e.target.value)} placeholder="AIWeb后台登录密码" />
         </div>
         <div>
           <label className={labelCls}>导入到分类</label>
           <select className={inputCls} value={targetCategory} onChange={e => setTargetCategory(e.target.value)}>
-            {FALLBACK_CATEGORIES.map((c: string) => <option key={c} value={c}>{c}</option>)}
+            <option value="">选择分类</option>
+            {categories.map(name => <option key={name} value={name}>{name}</option>)}
           </select>
         </div>
       </div>
@@ -1600,7 +1790,7 @@ function AIWebImportTab({ token, onImportComplete }: { token: string | null; onI
       </div>
 
       <div className="flex gap-3 mb-6">
-        <button onClick={handleImport} disabled={importing} className={`${btnPrimary} ${importing ? 'opacity-50 cursor-not-allowed' : ''}`}>
+        <button onClick={handleImport} disabled={importing || !token} className={`${btnPrimary} ${importing ? 'opacity-50 cursor-not-allowed' : ''}`}>
           {importing ? (
             <span className="flex items-center gap-2">
               <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
@@ -1691,10 +1881,11 @@ function AIWebImportTab({ token, onImportComplete }: { token: string | null; onI
 }
 
 // ============ Coze 工作空间导入 Tab ============
-function CozeImportTab({ token, onImportComplete }: { token: string | null; onImportComplete: () => void }) {
+function CozeImportTab({ token, categories, onImportComplete }: { token: string | null; categories: string[]; onImportComplete: () => void }) {
+  const operationInFlight = useRef(false);
   const [workspaceId, setWorkspaceId] = useState("");
   const [botNames, setBotNames] = useState("");
-  const [targetCategory, setTargetCategory] = useState("视频生成");
+  const [targetCategory, setTargetCategory] = useState("");
   const [defaultModel, setDefaultModel] = useState("deepseek-v4-flash");
   const [defaultCost, setDefaultCost] = useState(10);
   const [previewBots, setPreviewBots] = useState<Array<{ bot_id: string; bot_name: string; description: string; icon_url: string; already_imported: boolean; selected?: boolean }>>([]);
@@ -1709,12 +1900,15 @@ function CozeImportTab({ token, onImportComplete }: { token: string | null; onIm
 
   // 预览工作空间中的智能体列表
   const handlePreview = async () => {
+    if (operationInFlight.current) return;
     if (!workspaceId.trim()) {
       setError("请输入 Coze 工作空间 ID");
       return;
     }
+    operationInFlight.current = true;
     setPreviewLoading(true);
     setError("");
+    setImportResult(null);
     setPreviewBots([]);
     try {
       const resp = await fetch(`/api/admin/coze-import?workspace_id=${encodeURIComponent(workspaceId.trim())}`, {
@@ -1735,6 +1929,7 @@ function CozeImportTab({ token, onImportComplete }: { token: string | null; onIm
     } catch (err) {
       setError(`请求失败: ${String(err)}`);
     } finally {
+      operationInFlight.current = false;
       setPreviewLoading(false);
     }
   };
@@ -1752,6 +1947,8 @@ function CozeImportTab({ token, onImportComplete }: { token: string | null; onIm
 
   // 开始导入
   const handleImport = async () => {
+    if (operationInFlight.current) return;
+    if (!workspaceId.trim() || !categories.includes(targetCategory)) { setError("请填写工作空间 ID 并选择导入分类。"); return; }
     const selectedBots = previewBots.filter(b => b.selected && !b.already_imported);
     const nameList = botNames.trim() ? botNames.trim().split(/[,，\n]+/).map(s => s.trim()).filter(Boolean) : [];
 
@@ -1760,6 +1957,7 @@ function CozeImportTab({ token, onImportComplete }: { token: string | null; onIm
       return;
     }
 
+    operationInFlight.current = true;
     setImporting(true);
     setError("");
     setImportResult(null);
@@ -1772,11 +1970,11 @@ function CozeImportTab({ token, onImportComplete }: { token: string | null; onIm
         },
         body: JSON.stringify({
           workspace_id: workspaceId.trim(),
-          bot_names: nameList.length > 0 ? nameList : selectedBots.map(b => b.bot_name),
+          ...(nameList.length > 0 ? { bot_names: nameList } : { bot_ids: selectedBots.map(bot => bot.bot_id) }),
           category: targetCategory,
           model: defaultModel,
           cost_per_message: defaultCost,
-          is_active: true,
+          is_active: false,
         }),
       });
       const data = await resp.json();
@@ -1791,6 +1989,7 @@ function CozeImportTab({ token, onImportComplete }: { token: string | null; onIm
     } catch (err) {
       setError(`请求失败: ${String(err)}`);
     } finally {
+      operationInFlight.current = false;
       setImporting(false);
     }
   };
@@ -1798,14 +1997,15 @@ function CozeImportTab({ token, onImportComplete }: { token: string | null; onIm
   return (
     <div className={cardCls}>
       <h3 className="text-lg font-bold text-[var(--foreground)] mb-1">Coze 工作空间导入</h3>
-      <p className="text-xs text-[var(--muted-foreground)] mb-6">从指定的 Coze 工作空间导入智能体为 LLM 类型（提取提示词，通过平台 LLM API 调用）</p>
+      <p className="text-xs text-[var(--muted-foreground)] mb-6">预览工作空间并选择智能体。导入后先停用，请检查模型、计费和提示词再启用。</p>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
         <div className="md:col-span-2">
-          <label className={labelCls}>Coze 工作空间 ID</label>
+          <label htmlFor="coze-import-workspace" className={labelCls}>Coze 工作空间 ID</label>
           <div className="flex gap-2">
-            <input className={inputCls} value={workspaceId} onChange={e => setWorkspaceId(e.target.value)} placeholder="例如: 7617638254287913001（从 code.coze.cn/w/xxx 地址中提取）" />
-            <button onClick={handlePreview} disabled={previewLoading} className={`${btnPrimary} shrink-0 ${previewLoading ? 'opacity-50 cursor-not-allowed' : ''}`}>
+            <input className={inputCls} id="coze-import-workspace" value={workspaceId} disabled={previewLoading || importing}
+              onChange={event => { setWorkspaceId(event.target.value); setPreviewBots([]); setBotNames(""); setImportResult(null); setError(""); }} placeholder="例如: 7617638254287913001（从 code.coze.cn/w/xxx 地址中提取）" />
+            <button onClick={handlePreview} disabled={previewLoading || importing} className={`${btnPrimary} shrink-0 ${previewLoading ? 'opacity-50 cursor-not-allowed' : ''}`}>
               {previewLoading ? "加载中..." : "预览"}
             </button>
           </div>
@@ -1817,7 +2017,8 @@ function CozeImportTab({ token, onImportComplete }: { token: string | null; onIm
         <div>
           <label className={labelCls}>导入到分类</label>
           <select className={inputCls} value={targetCategory} onChange={e => setTargetCategory(e.target.value)}>
-            {FALLBACK_CATEGORIES.map((c: string) => <option key={c} value={c}>{c}</option>)}
+            <option value="">选择分类</option>
+            {categories.map(name => <option key={name} value={name}>{name}</option>)}
           </select>
         </div>
         <div>
@@ -1878,7 +2079,7 @@ function CozeImportTab({ token, onImportComplete }: { token: string | null; onIm
       )}
 
       <div className="flex gap-3 mb-6">
-        <button onClick={handleImport} disabled={importing} className={`${btnPrimary} ${importing ? 'opacity-50 cursor-not-allowed' : ''}`}>
+        <button onClick={handleImport} disabled={importing || previewLoading || !token} className={`${btnPrimary} ${importing ? 'opacity-50 cursor-not-allowed' : ''}`}>
           {importing ? (
             <span className="flex items-center gap-2">
               <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
@@ -1959,8 +2160,8 @@ function CozeImportTab({ token, onImportComplete }: { token: string | null; onIm
 }
 
 // ============ 卡密管理 Tab ============
-function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearFocus, canManagePackages, canViewMembers }: { token: string | null; users: UserInfo[]; focusUserId?: string; focusUserLabel?: string; onClearFocus?: () => void; canManagePackages: boolean; canViewMembers: boolean }) {
-  type CamiCodeRow = { id: string; code: string; credits: number; cash_balance: number; duration_days: number; plan_name: string; is_used: boolean; used_by: string | null; used_at: string | null; batch_id: string; created_at: string; expires_at: string | null; assigned_to?: string | null; assigned_at?: string | null; delivery_notification_id?: string | null; redemption_notification_id?: string | null; allowed_categories?: string[] | null; allowed_categories_status?: 'none' | 'stable' | 'legacy-resolved' | 'legacy-unresolved'; feature_navigation_keys?: string[] | null; profile_key?: string | null; profile_version?: number | null; package_assignment_id?: string | null };
+function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearFocus, onOpenMember, onRequestUnlock, canManagePackages, canViewMembers, canViewMemberCards }: { token: string | null; users: UserInfo[]; focusUserId?: string; focusUserLabel?: string; onClearFocus?: () => void; onOpenMember?: () => void; onRequestUnlock?: () => void; canManagePackages: boolean; canViewMembers: boolean; canViewMemberCards: boolean }) {
+  type CamiCodeRow = { id: string; code: string; credits: number; cash_balance: number; duration_days: number; plan_name: string; is_used: boolean; used_by: string | null; used_at: string | null; batch_id: string; created_at: string; expires_at: string | null; assigned_to?: string | null; assigned_at?: string | null; delivery_notification_id?: string | null; redemption_notification_id?: string | null; allowed_categories?: string[] | null; allowed_categories_status?: 'none' | 'stable' | 'legacy-resolved' | 'legacy-unresolved'; feature_navigation_keys?: string[] | null; profile_key?: string | null; profile_version?: number | null; package_assignment_id?: string | null; can_copy?: boolean; available_for_copy?: boolean; allowed_category_names?: string[] };
   type CamiPackageOption = { key: string; version: number; name: string; membershipStatus: string; durationDays: number; credits: number; cashAmount: number; featureNavigationKeys: string[]; agentNavigationKeys: string[] };
   type CamiMemberContext = {
     member: { id: string; username?: string | null; display_name?: string | null; phone?: string | null; email?: string | null; member_status?: string | null; member_expires_at?: string | null; created_at?: string | null; last_sign_in_at?: string | null };
@@ -1970,32 +2171,53 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
       trialAssignment?: { package_name?: string; created_at?: string; member_expires_at?: string | null } | null;
       confirmedOfflinePayment?: { amount?: number; paid_at?: string; payment_channel?: string } | null;
       pendingCards: Array<{ id: string; plan_name?: string; assigned_at?: string }>;
+      recentCards: Array<{ id: string; plan_name?: string | null; assigned_at?: string | null; used_at?: string | null; expires_at?: string | null; is_used: boolean }>;
       invitation?: { id: string; invited_at?: string; invitee_activated?: boolean; activated_at?: string | null } | null;
     };
   };
   const [codes, setCodes] = useState<CamiCodeRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [listError, setListError] = useState("");
+  const [cardFilter, setCardFilter] = useState<"all" | "available" | "pending" | "redeemed" | "expired">("all");
+  const [manageCardsError, setManageCardsError] = useState("");
+  const [loadingCards, setLoadingCards] = useState(true);
+  const [focusedHistory, setFocusedHistory] = useState<CamiMemberContext | null>(null);
+  const [historyError, setHistoryError] = useState("");
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [assignmentNotice, setAssignmentNotice] = useState("");
+  const [copyingStock, setCopyingStock] = useState(false);
+  const listRequestRef = useRef<AbortController | null>(null);
+  const stockOnly = canViewMemberCards && Boolean(focusUserId);
   const [showCreate, setShowCreate] = useState(false);
-  const [createForm, setCreateForm] = useState({ count: 10, profileKey: '', profileVersion: 0, expires_days: 30, prefix: 'AH' });
+  const [createConfirm, setCreateConfirm] = useState(false);
+  const createBusy = useRef(false);
+  const [createForm, setCreateForm] = useState({ count: 1, profileKey: '', profileVersion: 0, expires_days: 30, prefix: 'AH' });
   const [camiPackages, setCamiPackages] = useState<CamiPackageOption[]>([]);
   const [creating, setCreating] = useState(false);
   const [createResult, setCreateResult] = useState<{ batch_id: string; codes: string[]; created: number } | null>(null);
   const [revealedCamiIds, setRevealedCamiIds] = useState<Set<string>>(() => new Set());
+  const [revealedStockCodes, setRevealedStockCodes] = useState<Record<string, string>>({});
+  const [revealingStockId, setRevealingStockId] = useState("");
+  const camiRevealRequest = useRef<AbortController | null>(null);
   const [assigningCard, setAssigningCard] = useState<CamiCodeRow | null>(null);
   const [assignmentUserId, setAssignmentUserId] = useState("");
   const [assignmentBusy, setAssignmentBusy] = useState(false);
   const [assignmentPassword, setAssignmentPassword] = useState("");
   const [assignmentConfirmed, setAssignmentConfirmed] = useState(false);
   const [assignmentContext, setAssignmentContext] = useState<CamiMemberContext | null>(null);
+  const assignmentContextRequest = useRef<AbortController | null>(null);
   const [assignmentContextLoading, setAssignmentContextLoading] = useState(false);
   const [assignmentError, setAssignmentError] = useState("");
   const assignableUsers = useMemo(() => canViewMembers ? users.filter((user) => user.role !== "admin" && !isFixtureUser(user)) : [], [canViewMembers, users]);
   const selectedCreatePackage = useMemo(() => camiPackages.find((item) => item.key === createForm.profileKey && item.version === createForm.profileVersion) || null, [camiPackages, createForm.profileKey, createForm.profileVersion]);
-  const camiCategories = useMemo(
-    () => AGENT_NAVIGATION_OPTIONS.map((option) => ({ id: option.key, name: option.label })),
-    [],
-  );
+  const [camiCategoryNames, setCamiCategoryNames] = useState<Record<string, string>>({});
+  const canCreateCards = Boolean(selectedCreatePackage) && Number.isInteger(createForm.count)
+    && createForm.count >= 1 && createForm.count <= 500 && Number.isInteger(createForm.expires_days)
+    && createForm.expires_days >= 0 && createForm.expires_days <= 36500;
+  const canSendCard = (card: CamiCodeRow) => canViewMemberCards && !card.is_used && !card.assigned_to
+    && Boolean(card.profile_key) && Number(card.profile_version) > 0 && Array.isArray(card.feature_navigation_keys)
+    && (!card.expires_at || Date.parse(card.expires_at) > Date.now());
   const maskCamiCode = (value: string) => value.replace(/[A-Za-z0-9]/gu, "•");
   const toggleCamiReveal = (id: string) => {
     setRevealedCamiIds((current) => {
@@ -2006,17 +2228,66 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
     });
   };
 
-  const loadCodes = async (p: number = 1) => {
-    const resp = await fetch(`/api/admin/cami?page=${p}&size=20`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (resp.ok) {
-      const data = await resp.json();
+  const loadCodes = useCallback(async (targetPage = 1) => {
+    if (!token) return;
+    listRequestRef.current?.abort();
+    const controller = new AbortController();
+    listRequestRef.current = controller;
+    camiRevealRequest.current?.abort();
+    setRevealingStockId("");
+    setRevealedStockCodes({});
+    setLoadingCards(true);
+    setListError("");
+    try {
+      const url = new URLSearchParams({ page: String(targetPage), size: "20" });
+      if (stockOnly) url.set("view", "assignable");
+      else if (cardFilter !== "all") url.set("status", cardFilter);
+      const response = await fetch(`/api/admin/cami?${url}`, {
+        headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "卡密读取失败");
+      if (controller.signal.aborted) return;
       setCodes(data.codes || []);
       setTotal(data.total || 0);
-      setPage(p);
+      setPage(targetPage);
+    } catch (error) {
+      if (!controller.signal.aborted) setListError(error instanceof Error ? error.message : "卡密读取失败");
+    } finally {
+      if (!controller.signal.aborted) setLoadingCards(false);
     }
+  }, [stockOnly, cardFilter, canManagePackages, token]);
+
+  const refreshCards = () => {
+    void loadCodes(page);
+    setHistoryRevision((current) => current + 1);
   };
+
+  useEffect(() => {
+    setFocusedHistory(null);
+    setHistoryError("");
+    if (!stockOnly || !token) return;
+    const controller = new AbortController();
+    const readHistory = async () => {
+      try {
+        const response = await fetch(`/api/admin/cami?member_id=${encodeURIComponent(focusUserId)}`, {
+          headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "会员发卡记录读取失败");
+        if (controller.signal.aborted) return;
+        setFocusedHistory(data as CamiMemberContext);
+        setHistoryError("");
+      } catch (error) {
+        if (!controller.signal.aborted) setHistoryError(error instanceof Error ? error.message : "会员发卡记录读取失败");
+      }
+    };
+    void readHistory();
+    const interval = window.setInterval(() => {
+      if (!document.hidden) void readHistory();
+    }, 30000);
+    return () => { controller.abort(); window.clearInterval(interval); };
+  }, [focusUserId, historyRevision, stockOnly, token]);
 
   const loadCamiPackages = useCallback(async () => {
     if (!token || !canManagePackages) {
@@ -2029,9 +2300,10 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
-      setAssignmentError(payload.error || '正式会员套餐模板读取失败');
+      setManageCardsError(payload.error || '正式会员套餐模板读取失败');
       return;
     }
+    setCamiCategoryNames(Object.fromEntries((payload.resources?.agents || []).map((option: { key: string; label: string }) => [option.key, option.label])));
     const activePackages = (Array.isArray(payload.templates) ? payload.templates : [])
       .filter((item: CamiPackageOption) => item.membershipStatus === 'active');
     setCamiPackages(activePackages);
@@ -2047,27 +2319,48 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
       setAssignmentContext(null);
       return;
     }
+    assignmentContextRequest.current?.abort();
+    const controller = new AbortController();
+    assignmentContextRequest.current = controller;
+    setAssignmentContext(null);
     setAssignmentContextLoading(true);
     setAssignmentError('');
     try {
       const response = await fetch(`/api/admin/cami?member_id=${encodeURIComponent(userId)}`, {
         headers: { Authorization: `Bearer ${token}` },
-        cache: 'no-store',
+        cache: 'no-store', signal: controller.signal,
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || '学员状态读取失败');
-      setAssignmentContext(payload as CamiMemberContext);
+      if (!controller.signal.aborted) setAssignmentContext(payload as CamiMemberContext);
     } catch (contextError) {
+      if (controller.signal.aborted) return;
       setAssignmentContext(null);
       setAssignmentError(contextError instanceof Error ? contextError.message : '学员状态读取失败');
     } finally {
-      setAssignmentContextLoading(false);
+      if (!controller.signal.aborted) setAssignmentContextLoading(false);
     }
   }, [canManagePackages, canViewMembers, token]);
 
   useEffect(() => {
     void loadCodes();
+    return () => {
+      listRequestRef.current?.abort();
+      camiRevealRequest.current?.abort();
+    };
+  }, [loadCodes]);
+
+  useEffect(() => {
     if (canManagePackages) void loadCamiPackages();
+    else {
+      setAssigningCard(null);
+      setCreateConfirm(false);
+      setCreateResult(null);
+      setRevealedCamiIds(new Set());
+      camiRevealRequest.current?.abort();
+      setRevealedStockCodes({});
+      setRevealingStockId("");
+    }
   }, [canManagePackages, loadCamiPackages]);
 
   useEffect(() => {
@@ -2080,36 +2373,49 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
       return;
     }
     void loadAssignmentContext(assignmentUserId);
+    return () => assignmentContextRequest.current?.abort();
   }, [assigningCard, assignmentUserId, canManagePackages, canViewMembers, loadAssignmentContext]);
 
   const handleCreate = async () => {
-    if (!canManagePackages) return;
+    if (!canManagePackages || !createConfirm || !canCreateCards || createBusy.current) return;
+    createBusy.current = true;
+    setCreateConfirm(false);
     setCreating(true);
+    setManageCardsError("");
     try {
       const resp = await fetch('/api/admin/cami', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify(createForm),
       });
-      const data = await resp.json();
-      if (resp.ok) {
-        setCreateResult(data);
-        loadCodes();
-      } else {
-        alert(data.error || '创建失败');
-      }
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.success !== true) throw new Error(data.error || "生成结果未确认，请刷新库存核对。");
+      setCreateResult(data);
+      void loadCodes();
+    } catch (error) {
+      setManageCardsError(error instanceof Error ? error.message : "生成结果未确认，请刷新库存核对。");
     } finally {
+      createBusy.current = false;
       setCreating(false);
     }
   };
 
   const handleDeleteBatch = async (batchId: string) => {
-    if (!confirm('确定删除该批次所有未使用的卡密？')) return;
-    const resp = await fetch(`/api/admin/cami?batch_id=${batchId}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (resp.ok) loadCodes();
+    if (!canManagePackages) { onRequestUnlock?.(); return; }
+    if (!confirm('删除本批次尚未绑定的库存卡？删除后不能恢复。')) return;
+    setManageCardsError("");
+    try {
+      const resp = await fetch('/api/admin/cami?batch_id=' + encodeURIComponent(batchId), {
+        method: 'DELETE', headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.success !== true) throw new Error(data.error || "删除结果未确认，请刷新库存核对。");
+      setCreateResult(current => current?.batch_id === batchId ? null : current);
+      setAssignmentNotice("已删除 " + Number(data.deleted || 0) + " 张未绑定卡密。");
+      void loadCodes();
+    } catch (error) {
+      setManageCardsError(error instanceof Error ? error.message : "删除结果未确认，请刷新库存核对。");
+    }
   };
 
   const handleAssignCard = async () => {
@@ -2117,7 +2423,7 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
     if (!assigningCard || !assignmentUserId || assignmentBusy) return;
     const target = assignableUsers.find((user) => user.id === assignmentUserId);
     if (!target) { alert("请选择有效学员"); return; }
-    if (!assignmentContext || assignmentContextLoading) { setAssignmentError("请先等待学员状态核对完成"); return; }
+    if (assignmentContext?.member.id !== assignmentUserId || assignmentContextLoading) { setAssignmentError("请先等待学员状态核对完成"); return; }
     if (!assignmentPassword) { setAssignmentError("请输入管理员操作密码"); return; }
     if (!assignmentConfirmed) { setAssignmentError("请勾选已核对学员和套餐"); return; }
     const idempotencyKey = `cami-assignment:${assigningCard.id}:${crypto.randomUUID()}`;
@@ -2146,13 +2452,17 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "卡密推送失败");
-      alert(`“${assigningCard.plan_name || "会员套餐"}”激活卡已绑定并推送到学员账号；学员在个人中心一键兑换后才会正式生效。`);
+      setAssignmentNotice(`“${assigningCard.plan_name || "会员套餐"}”已发给${target.name || target.displayName || target.username || "该会员"}。`);
+      setShowCreate(false);
+      setCreateResult(null);
+      setRevealedCamiIds(new Set());
+      setHistoryRevision((current) => current + 1);
       setAssigningCard(null);
       setAssignmentUserId("");
       setAssignmentPassword("");
       setAssignmentConfirmed(false);
       setAssignmentContext(null);
-      await loadCodes(page);
+      await loadCodes(codes.length === 1 && stockOnly ? Math.max(1, page - 1) : page);
     } catch (error) {
       setAssignmentError(error instanceof Error ? error.message : "卡密推送失败");
     } finally {
@@ -2179,49 +2489,111 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
     });
   };
 
-  // 按批次复制未使用的卡密
-  const handleCopyBatchUnused = (batchId: string) => {
-    const batchCodes = codes.filter(c => c.batch_id === batchId && !c.is_used && !c.assigned_to).map(c => c.code);
-    if (batchCodes.length === 0) { alert('该批次没有未使用的卡密'); return; }
-    copyToClipboard(batchCodes.join('\n')).then((ok) => alert(ok ? `已复制 ${batchCodes.length} 条未使用卡密` : '复制失败，请选中文本后手动复制'));
+  const requestStockCode = async (id: string, copy: boolean) => {
+    if (!token || !canManagePackages || !codes.some(card => card.id === id && card.available_for_copy)) return;
+    if (!copy && revealedStockCodes[id]) {
+      setRevealedStockCodes(current => Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)));
+      return;
+    }
+    camiRevealRequest.current?.abort();
+    const controller = new AbortController();
+    camiRevealRequest.current = controller;
+    setRevealingStockId(id);
+    setManageCardsError("");
+    try {
+      const params = new URLSearchParams({ card_id: id, reveal: "1" });
+      const response = await fetch("/api/admin/cami?" + params, {
+        headers: { Authorization: "Bearer " + token }, cache: "no-store", signal: controller.signal,
+      });
+      const body = await response.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
+      const card = response.ok ? body.codes?.find((item: CamiCodeRow) => item.id === id && item.can_copy) : null;
+      if (!card || typeof card.code !== "string") throw new Error(body.error || "这张卡已无法显示，请刷新卡密记录。");
+      if (copy) handleCopySingleCode(card.code, id);
+      else setRevealedStockCodes(current => ({ ...current, [id]: card.code }));
+    } catch (error) {
+      if (!controller.signal.aborted) setManageCardsError(error instanceof Error ? error.message : "卡密暂时无法读取。");
+    } finally {
+      if (!controller.signal.aborted) setRevealingStockId("");
+    }
   };
 
-  // 复制所有未使用的卡密
-  const handleCopyAllUnused = () => {
-    const unusedCodes = codes.filter(c => !c.is_used && !c.assigned_to).map(c => c.code);
-    if (unusedCodes.length === 0) { alert('没有未使用的卡密'); return; }
-    copyToClipboard(unusedCodes.join('\n')).then((ok) => alert(ok ? `已复制 ${unusedCodes.length} 条未使用卡密` : '复制失败，请选中文本后手动复制'));
+  const copyStock = async (batchId?: string) => {
+    if (!canManagePackages || !token || copyingStock) return;
+    setCopyingStock(true);
+    try {
+      const stock = new Set<string>();
+      const size = 100;
+      for (let stockPage = 1, totalPages = 1; stockPage <= totalPages; stockPage++) {
+        const params = new URLSearchParams({ view: stockOnly ? "assignable" : "stock", page: String(stockPage), size: String(size), reveal: "1" });
+        if (batchId) params.set("batch_id", batchId);
+        const response = await fetch(`/api/admin/cami?${params}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "库存卡密读取失败");
+        if (stockPage === 1) totalPages = Math.ceil(Number(data.total || 0) / size);
+        for (const card of (data.codes || []) as CamiCodeRow[]) if (card.can_copy) stock.add(card.code);
+      }
+      if (!stock.size) { alert("没有可用的未绑定库存卡"); return; }
+      alert(await copyToClipboard([...stock].join("\n")) ? `已复制 ${stock.size} 张库存卡` : "复制失败，请重试");
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "复制库存失败");
+    } finally {
+      setCopyingStock(false);
+    }
   };
 
   return (
     <div className={cardCls}>
-      <div className="flex items-center justify-between mb-6">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-lg font-bold text-[var(--foreground)]">卡密管理</h3>
-          <p className="text-xs text-[var(--muted-foreground)] mt-1">会员激活凭证中心：选择套餐模板、绑定指定学员并推送到账户；学员在个人中心一键兑换，不需要复制卡密聊天。</p>
+          <h3 className="text-2xl font-bold text-[var(--foreground)]">卡密管理</h3>
+          <p className="mt-1 text-sm text-[var(--muted-foreground)]">生成会员激活卡，查看发放和兑换记录。</p>
         </div>
-        {canManagePackages && (
-          <button onClick={() => setShowCreate(!showCreate)} className={btnPrimary}>
-            {showCreate ? '收起' : '生成激活卡'}
-          </button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={refreshCards} disabled={loadingCards} className={btnGhost}>刷新记录</button>
+          {(canManagePackages || onRequestUnlock) && <button type="button" onClick={() => canManagePackages ? setShowCreate(!showCreate) : onRequestUnlock?.()} className={btnPrimary}>{showCreate && canManagePackages ? "收起生成" : "生成激活卡"}</button>}
+        </div>
       </div>
 
-      {canViewMembers && focusUserId && (
-        <div className="mb-5 flex items-center justify-between rounded-xl border border-blue-500/20 bg-blue-500/8 px-4 py-3 text-sm text-blue-600">
-          <span>发卡对象已锁定为：<strong>{focusUserLabel || focusUserId}</strong>。请选择一张“库存未绑定”激活卡并点击“发送激活卡”。</span>
-          <button type="button" onClick={onClearFocus} className="font-semibold hover:underline">取消学员上下文</button>
-        </div>
+      {manageCardsError && <p role="alert" className="mb-3 text-sm text-rose-700">{manageCardsError}</p>}
+      {assignmentNotice && <p role="status" className="mb-4 rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700">{assignmentNotice}</p>}
+      {stockOnly && (
+        <section data-testid="member-cami-history" className="mb-5 rounded-xl border border-[var(--border)] bg-[var(--card)]">
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border)] px-4 py-3">
+            <div>
+              <h4 className="font-semibold">{focusedHistory?.member.display_name || focusedHistory?.member.username || focusUserLabel || "所选会员"}的发卡记录</h4>
+              <p className="mt-1 text-xs text-[var(--muted-foreground)]">最近 20 张关联卡。下方库存可用于继续发卡。</p>
+            </div>
+            <div className="flex gap-3 text-sm text-[var(--primary)]">
+              {onOpenMember && <button type="button" onClick={onOpenMember} className="hover:underline">返回会员档案</button>}
+              <button type="button" onClick={onClearFocus} className="hover:underline">查看全站卡密</button>
+            </div>
+          </div>
+          {historyError ? <p role="alert" className="px-4 py-3 text-sm text-rose-700">{historyError}</p> : !focusedHistory ? (
+            <p className="px-4 py-3 text-sm text-[var(--muted-foreground)]">正在读取发卡记录…</p>
+          ) : focusedHistory.packageState.recentCards.length ? (
+            <ul className="divide-y divide-[var(--border)]">
+              {focusedHistory.packageState.recentCards.map((card) => (
+                <li key={card.id} className="grid grid-cols-[1fr_7rem_1fr_1fr] gap-2 px-4 py-2 text-sm">
+                  <span>{card.plan_name || "会员卡"}</span>
+                  <span>{card.is_used ? "已兑换" : card.expires_at && Date.parse(card.expires_at) <= Date.now() ? "已过期" : "待兑换"}</span>
+                  <span className="text-xs text-[var(--muted-foreground)]">发放　{card.assigned_at ? formatAdminDate(card.assigned_at) : "未记录"}</span>
+                  <span className="text-xs text-[var(--muted-foreground)]">兑换　{card.used_at ? formatAdminDate(card.used_at) : "—"}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="px-4 py-3 text-sm text-[var(--muted-foreground)]">这位会员还没有发卡或兑换记录。</p>}
+        </section>
       )}
 
       {/* 创建表单 */}
       {canManagePackages && showCreate && (
         <div className="p-4 bg-[var(--border)]/20 rounded-xl mb-6 space-y-4">
-          <div data-testid="cami-package-boundary" className="mb-4 rounded-xl border border-amber-500/20 bg-amber-500/8 px-4 py-3 text-xs leading-relaxed text-amber-700">激活卡只选择正式会员或超级 VIP 套餐模板，并冻结当时的会员期限、积分/现金与访问权限。体验包仍在“邀请关系 / 权益与礼包”派发，不会在这里重复发送；邀请人奖励也始终单独决定。</div>
+          <p data-testid="cami-package-boundary" className="text-xs text-[var(--muted-foreground)]">按所选正式套餐版本冻结权益。体验包可在权益与礼包或邀请关系中发放。</p>
           <div className="grid grid-cols-3 gap-4">
             <div>
               <label className={labelCls}>生成数量</label>
-              <input className={inputCls} type="number" min={1} max={500} value={createForm.count} onChange={e => setCreateForm(f => ({ ...f, count: parseInt(e.target.value) || 1 }))} />
+              <input className={inputCls} type="number" aria-label="生成数量" min={1} max={500} value={Number.isNaN(createForm.count) ? "" : createForm.count} onChange={e => setCreateForm(f => ({ ...f, count: e.target.valueAsNumber }))} />
             </div>
             <div className="col-span-1">
               <label className={labelCls}>绑定套餐模板</label>
@@ -2240,7 +2612,7 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
             </div>
             <div>
               <label className={labelCls}>卡密有效天数 <span className="text-[var(--muted-foreground)] text-[10px]">0=永久</span></label>
-              <input className={inputCls} type="number" min={0} value={createForm.expires_days} onChange={e => setCreateForm(f => ({ ...f, expires_days: parseInt(e.target.value) || 0 }))} placeholder="0=永久" />
+              <input className={inputCls} type="number" aria-label="卡密有效天数" min={0} max={36500} value={Number.isNaN(createForm.expires_days) ? "" : createForm.expires_days} onChange={e => setCreateForm(f => ({ ...f, expires_days: e.target.valueAsNumber }))} placeholder="0=永久" />
             </div>
           </div>
           {selectedCreatePackage ? (
@@ -2248,12 +2620,27 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
               <div><p className="text-[var(--muted-foreground)]">套餐</p><p className="mt-1 font-bold text-[var(--foreground)]">{selectedCreatePackage.name}</p></div>
               <div><p className="text-[var(--muted-foreground)]">会员期限</p><p className="mt-1 font-bold text-[var(--foreground)]">{selectedCreatePackage.durationDays === 0 ? '长期正式会员' : `${selectedCreatePackage.durationDays} 天`}</p></div>
               <div><p className="text-[var(--muted-foreground)]">兑换到账</p><p className="mt-1 font-bold text-[var(--foreground)]">{selectedCreatePackage.credits.toLocaleString()} 积分 · ¥{selectedCreatePackage.cashAmount.toFixed(2)}</p></div>
-              <div><p className="text-[var(--muted-foreground)]">访问权限</p><p className="mt-1 font-bold text-[var(--foreground)]">{selectedCreatePackage.featureNavigationKeys.length} 项业务 · {selectedCreatePackage.agentNavigationKeys.length} 个智能体分类</p></div>
+              <div><p className="text-[var(--muted-foreground)]">访问权限</p><p className="mt-1 font-bold text-[var(--foreground)]">{selectedCreatePackage.featureNavigationKeys.length} 项业务 · {selectedCreatePackage.agentNavigationKeys.length} 个智能体分类</p>
+                {selectedCreatePackage.agentNavigationKeys.length > 0 && <p className="mt-1 break-words text-[var(--muted-foreground)]">{selectedCreatePackage.agentNavigationKeys.map(key => camiCategoryNames[key] || "历史分类").join("、")}</p>}
+              </div>
             </div>
           ) : <p role="alert" className="text-xs font-semibold text-rose-600">暂无可用的正式会员套餐模板，请先到“权益与礼包”配置。</p>}
-          <button onClick={handleCreate} disabled={creating || !selectedCreatePackage} className={`${btnPrimary} disabled:opacity-50`}>
-            {creating ? '生成中...' : '确认生成激活卡'}
+          <button type="button" onClick={() => setCreateConfirm(true)} disabled={creating || !canCreateCards} className={btnPrimary + " disabled:opacity-50"}>
+            {creating ? "生成中…" : "核对并生成"}
           </button>
+          {createConfirm && selectedCreatePackage && (
+            <div className="fixed inset-0 z-[80] grid place-items-center bg-black/45 p-5">
+              <div role="dialog" aria-modal="true" aria-label="核对生成激活卡" className="w-full max-w-lg space-y-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <h4 className="text-lg font-semibold">核对生成激活卡</h4>
+                <p className="text-sm">将生成 <strong>{createForm.count}</strong> 张「{selectedCreatePackage.name}」第 {selectedCreatePackage.version} 版激活卡。</p>
+                <p className="text-sm text-[var(--muted-foreground)]">卡密{createForm.expires_days === 0 ? "长期有效" : createForm.expires_days + " 天后过期"}。生成后可在库存中选择会员发放。</p>
+                <div className="flex justify-end gap-2">
+                  <button type="button" className={btnGhost} onClick={() => setCreateConfirm(false)}>取消</button>
+                  <button type="button" className={btnPrimary} onClick={() => void handleCreate()}>确认生成激活卡</button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {createResult && (
             <div className="mt-4 p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl">
@@ -2286,17 +2673,24 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
       )}
 
       {/* 卡密列表 */}
-      <div className="flex items-center justify-between mb-3">
-        <div className="text-xs text-[var(--muted-foreground)]">
-          共 {total} 条卡密，未使用 {codes.filter(c => !c.is_used).length} 条
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 text-xs text-[var(--muted-foreground)]">
+          {stockOnly ? "可发送库存" : <label className="flex items-center gap-2 whitespace-nowrap">状态
+            <select aria-label="卡密状态" className={inputCls} value={cardFilter} onChange={event => setCardFilter(event.target.value as typeof cardFilter)}>
+              <option value="all">全部卡密</option><option value="available">可用库存</option>
+              <option value="pending">待兑换</option><option value="redeemed">已兑换</option><option value="expired">已过期</option>
+            </select>
+          </label>}
+          <span className="whitespace-nowrap">共 {total} 张</span>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={handleCopyAllUnused} className="text-xs px-3 py-1.5 bg-blue-500/10 text-blue-400 rounded-lg hover:bg-blue-500/20 transition-colors">
-            复制全部未使用
-          </button>
+          {canManagePackages && (stockOnly || cardFilter === "all" || cardFilter === "available") && <button type="button" onClick={() => void copyStock()} disabled={copyingStock || loadingCards || total === 0} className={btnGhost}>
+            复制可用库存
+          </button>}
         </div>
       </div>
-      <div className="rounded-xl border border-[var(--border)] overflow-hidden">
+      {listError && <p role="alert" className="mb-3 text-sm text-rose-700">{listError}。点击「刷新记录」重试。</p>}
+      <div className="rounded-xl border border-[var(--border)] overflow-hidden" aria-busy={loadingCards}>
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-[var(--border)] bg-[var(--border)]/30">
@@ -2304,23 +2698,35 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
               <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium">套餐</th>
               <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium">会员权益</th>
               <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium">套餐权限快照</th>
-              <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium">绑定/兑换状态</th>
-              <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium">有效期</th>
+              <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium">发放与兑换</th>
+              <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium">兑换截止</th>
               <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium">操作</th>
             </tr>
           </thead>
           <tbody>
             {codes.length === 0 ? (
-              <tr><td colSpan={7} className="py-8 text-center text-[var(--muted-foreground)]">暂无卡密</td></tr>
-            ) : codes.map(c => (
+              <tr><td colSpan={7} className="py-8 text-center text-[var(--muted-foreground)]">{loadingCards ? "正在读取卡密…" : stockOnly ? "暂无可发送库存。请先选套餐生成激活卡。" : cardFilter === "all" ? "暂无卡密" : "该状态下暂无卡密"}</td></tr>
+            ) : codes.map(c => {
+              const expired = Boolean(c.expires_at && Date.parse(c.expires_at) <= Date.now());
+              const recipient = canViewMembers ? users.find(user => user.id === (c.is_used ? c.used_by : c.assigned_to)) : undefined;
+              const recipientLabel = recipient?.name || recipient?.displayName || recipient?.username;
+              const statusText = c.is_used ? "已兑换" : c.assigned_to
+                ? (expired ? "已发放 · 已过期" : "已发放 · 待兑换")
+                : expired ? "库存已过期" : "库存未绑定";
+              const statusClass = expired && !c.is_used ? "bg-amber-500/10 text-amber-800"
+                : c.is_used ? "bg-gray-500/10 text-[var(--secondary-foreground)]"
+                : c.assigned_to ? "bg-blue-500/10 text-blue-700" : "bg-emerald-500/10 text-emerald-700";
+              const eventTime = c.is_used ? c.used_at : c.assigned_at;
+              return (
               <tr key={c.id} data-testid={`cami-row-${c.id}`} className="border-b border-[var(--border)]/50 hover:bg-[var(--border)]/10">
                 <td className="py-2 px-3">
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-xs tracking-wider text-[var(--foreground)]">{!c.assigned_to && !c.is_used && revealedCamiIds.has(c.id) ? c.code : maskCamiCode(c.code)}</span>
-                    {!c.assigned_to && !c.is_used ? <>
-                      <button type="button" onClick={() => toggleCamiReveal(c.id)} className="shrink-0 rounded px-1 text-[10px] font-bold text-[var(--muted-foreground)] hover:bg-[var(--border)]/50">{revealedCamiIds.has(c.id) ? "隐藏" : "显示"}</button>
+                    <span className="font-mono text-xs tracking-wider text-[var(--foreground)]">{canManagePackages && c.available_for_copy && revealedStockCodes[c.id] ? revealedStockCodes[c.id] : maskCamiCode(c.code)}</span>
+                    {canManagePackages && c.available_for_copy ? <>
+                      <button type="button" onClick={() => void requestStockCode(c.id, false)} disabled={revealingStockId === c.id} className="shrink-0 rounded px-1 text-[10px] font-bold text-[var(--muted-foreground)] hover:bg-[var(--border)]/50">{revealedStockCodes[c.id] ? "隐藏" : "显示"}</button>
                       <button
-                        onClick={() => handleCopySingleCode(c.code, c.id)}
+                        onClick={() => void requestStockCode(c.id, true)}
+                        disabled={revealingStockId === c.id}
                         className="shrink-0 p-1 rounded hover:bg-[var(--border)]/50 transition-colors"
                         title="复制库存卡密"
                       >
@@ -2330,49 +2736,46 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
                           <svg className="w-3.5 h-3.5 text-[var(--muted-foreground)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
                         )}
                       </button>
-                    </> : <span className="text-[10px] text-[var(--muted-foreground)]">已绑定后永久隐藏</span>}
+                    </> : null}
                   </div>
                 </td>
                 <td className="py-2 px-3 text-[var(--secondary-foreground)]"><p>{c.plan_name || '-'}</p>{c.profile_key ? <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">模板 v{c.profile_version}</p> : <p className="mt-1 text-[10px] text-amber-500">历史卡</p>}</td>
                 <td className="py-2 px-3 text-xs">
-                  {c.duration_days === 0 && <span className="text-amber-400">永久会员</span>}
-                  {c.duration_days > 0 && <span className="text-amber-400">{c.duration_days}天会员</span>}
+                  {c.duration_days === 0 && <span className="font-medium text-[var(--foreground)]">长期会员</span>}
+                  {c.duration_days > 0 && <span className="font-medium text-[var(--foreground)]">{c.duration_days} 天会员</span>}
                   {(c.credits > 0 || c.cash_balance > 0) && <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">{Number(c.credits || 0).toLocaleString()} 积分 · ¥{Number(c.cash_balance || 0).toFixed(2)}</p>}
                 </td>
                 <td className="py-2 px-3 text-xs">
                   {c.profile_key
-                    ? <span>{Array.isArray(c.feature_navigation_keys) ? c.feature_navigation_keys.length : 0} 项业务 · {Array.isArray(c.allowed_categories) ? c.allowed_categories.length : 0} 个智能体分类</span>
+                    ? <details><summary className="cursor-pointer">{c.feature_navigation_keys?.length || 0} 项业务 · {c.allowed_categories?.length || 0} 个智能体分类</summary>
+                      {c.allowed_category_names?.length ? <p className="mt-1 break-words text-[var(--muted-foreground)]">{c.allowed_category_names.join("、")}</p> : null}
+                    </details>
                     : c.allowed_categories_status === 'legacy-unresolved'
                     ? <span className="text-amber-500">历史权限（待重新配置）</span>
                     : Array.isArray(c.allowed_categories) && c.allowed_categories.length > 0
-                      ? c.allowed_categories
-                          .map(id => camiCategories.find(cat => cat.id === id)?.name)
-                          .filter((name) => name !== undefined)
-                          .join('、')
+                      ? c.allowed_category_names?.join('、') || "历史分类"
                       : <span className="text-[var(--muted-foreground)]">不追加智能体权限</span>}
                 </td>
                 <td className="py-2 px-3">
-                  {c.is_used ? (
-                    <div><span className="rounded bg-gray-500/20 px-2 py-0.5 text-xs text-gray-500">已兑换</span>{canViewMembers && <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">{users.find((user) => user.id === c.used_by)?.name || c.used_by || "未知学员"}</p>}</div>
-                  ) : c.assigned_to ? (
-                    <div><span className="rounded bg-blue-500/10 px-2 py-0.5 text-xs text-blue-600">已绑定并推送</span>{canViewMembers && <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">{users.find((user) => user.id === c.assigned_to)?.name || c.assigned_to}</p>}</div>
-                  ) : <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-600">库存未绑定</span>}
+                  <span className={"rounded px-2 py-0.5 text-xs " + statusClass}>{statusText}</span>
+                  {recipientLabel && <p className="mt-1 text-xs text-[var(--secondary-foreground)]">{recipientLabel}</p>}
+                  {eventTime && <time dateTime={eventTime} className="mt-1 block whitespace-nowrap text-[11px] tabular-nums text-[var(--muted-foreground)]">{formatAdminDate(eventTime)}</time>}
                 </td>
-                <td className="py-2 px-3 text-xs text-[var(--muted-foreground)]">
-                  {c.expires_at ? new Date(c.expires_at).toLocaleDateString() : '永久'}
+                <td className="py-2 px-3 text-xs tabular-nums text-[var(--muted-foreground)]">
+                  {c.expires_at ? <time dateTime={c.expires_at} className="whitespace-nowrap">{formatAdminDate(c.expires_at)}</time> : "长期可兑换"}
                 </td>
                 <td className="py-2 px-3">
                   {!c.is_used && (
                     <div className="flex items-center gap-2">
-                      {canManagePackages && canViewMembers && !c.assigned_to && <button onClick={() => { setAssigningCard(c); setAssignmentUserId(focusUserId && assignableUsers.some((user) => user.id === focusUserId) ? focusUserId : ""); setAssignmentPassword(""); setAssignmentConfirmed(false); setAssignmentError(""); setAssignmentContext(null); }} className="text-xs font-semibold text-emerald-600 hover:text-emerald-500">发送激活卡</button>}
-                      {canManagePackages && canViewMembers && !c.assigned_to && <span className="text-[var(--border)]">|</span>}
-                      <button onClick={() => handleCopyBatchUnused(c.batch_id)} className="text-xs text-blue-500 hover:text-blue-400">复制批次</button>
-                      {!c.assigned_to && <><span className="text-[var(--border)]">|</span><button onClick={() => handleDeleteBatch(c.batch_id)} className="text-xs text-red-500 hover:text-red-400">删除批次</button></>}
+                      {canSendCard(c) && <button onClick={() => { if (!canManagePackages) { onRequestUnlock?.(); return; } setAssigningCard(c); setAssignmentUserId(focusUserId && assignableUsers.some((user) => user.id === focusUserId) ? focusUserId : ""); setAssignmentPassword(""); setAssignmentConfirmed(false); setAssignmentError(""); setAssignmentContext(null); }} className="text-xs font-semibold text-emerald-600 hover:text-emerald-500">发送激活卡</button>}
+                      {canManagePackages && c.available_for_copy && <button type="button" onClick={() => void copyStock(c.batch_id)} disabled={copyingStock} className="text-xs text-blue-500 hover:text-blue-400">复制批次</button>}
+                      {canManagePackages && !c.assigned_to && <button type="button" onClick={() => void handleDeleteBatch(c.batch_id)} className="text-xs text-red-500 hover:text-red-400">删除批次库存</button>}
                     </div>
                   )}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -2757,12 +3160,29 @@ export default function AdminPage() {
     };
   }, []);
 
-  const [activeTab, setActiveTab] = useState<Tab>("users");
+  const [activeTab, setActiveTab] = useState<Tab>("operating-dashboard");
   const [moduleExpandOverride, setModuleExpandOverride] = useState<Record<string, boolean>>({});
+  const [hasUnsavedBenefitTemplate, setHasUnsavedBenefitTemplate] = useState(false);
   const [hasUnsavedCoverConfiguration, setHasUnsavedCoverConfiguration] = useState(false);
-  const [hasUnsavedPublishingConfiguration, setHasUnsavedPublishingConfiguration] = useState(false);
+  const [hasUnsavedMarketplaceNavigation, setHasUnsavedMarketplaceNavigation] = useState(false);
+  const [hasUnsavedWorkspaceModelOrder, setHasUnsavedWorkspaceModelOrder] = useState(false);
+  const [hasUnsavedPublishingService, setHasUnsavedPublishingConfiguration] = useState(false);
+  const [hasUnsavedNativePublishing, setHasUnsavedNativePublishing] = useState(false);
+  const [hasUnsavedVideoAppearance, setHasUnsavedVideoAppearance] = useState(false);
+  const [hasUnsavedWorkspacePlugin, setHasUnsavedWorkspacePlugin] = useState(false);
+  const [hasUnsavedPaymentConfig, setHasUnsavedPaymentConfig] = useState(false);
+  const [toolboxRefresh, setToolboxRefresh] = useState(0);
+  const refreshToolbox = useCallback(() => setToolboxRefresh(value => value + 1), []);
+  const hasUnsavedPublishingConfiguration = hasUnsavedPublishingService || hasUnsavedNativePublishing;
+  const [hasUnsavedBrandDraft, setHasUnsavedBrandDraft] = useState(false);
   const [memberContextId, setMemberContextId] = useState("");
+  const [showPaymentAudit, setShowPaymentAudit] = useState(false);
+  const [financeOrder, setFinanceOrder] = useState("");
   const [workspaceProject, setWorkspaceProject] = useState<WorkspaceProjectId>("storyboard");
+  const mainScrollRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (activeTab === "workspace-models") mainScrollRef.current?.scrollTo({ top: 0 });
+  }, [activeTab, workspaceProject]);
   const [importMode, setImportMode] = useState<"aiweb" | "coze">("aiweb");
   const [userSubTab, setUserSubTab] = useState<UserSubTab>("members");
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
@@ -2821,13 +3241,18 @@ export default function AdminPage() {
   const hasWalletAdjustPermission = grantedPermissionKeys.has("wallet.adjust");
   const canViewMembers = grantedPermissionKeys.has("members.view");
   const canViewMemberContent = grantedPermissionKeys.has("member_content.view");
-  const canViewBilling = grantedPermissionKeys.has("billing.view");
+  const hasBillingViewPermission = grantedPermissionKeys.has("billing.view");
+  const canViewBilling = hasBillingViewPermission && sensitiveUnlocked;
+  const financePageLocked = !sensitiveUnlocked && (activeTab === "credits" || activeTab === "offline-payments" || activeTab === "billing-audit");
+  const membershipBillingLocked = hasBillingViewPermission && !canViewBilling && (userSubTab === "recharge" || userSubTab === "consumption");
   const hasBillingExportPermission = grantedPermissionKeys.has("billing.export");
   const canViewMemberSecurity = grantedPermissionKeys.has("security.view");
   const canManageMembers = hasMembersManagePermission && sensitiveUnlocked;
   const canDeleteMembers = hasMembersDeletePermission && sensitiveUnlocked;
   const canManageMemberPermissions = hasMemberPermissionsManagePermission && sensitiveUnlocked;
   const canManagePackages = hasPackagesManagePermission && sensitiveUnlocked;
+  const canViewMemberCards = canViewMembers && hasPackagesManagePermission && grantedPermissionKeys.has("cards.manage");
+
   const canAdjustWallet = hasWalletAdjustPermission && sensitiveUnlocked;
   const canExportBilling = hasBillingExportPermission && sensitiveUnlocked;
   const readableSettingScopes = useMemo(
@@ -2835,6 +3260,11 @@ export default function AdminPage() {
       .filter((scope) => grantedPermissionKeys.has(adminPlatformSettingPermission(scope, "read"))),
     [grantedPermissionKeys],
   );
+  const pageSettingScopes = useMemo(() => {
+    const required = ADMIN_SETTING_SCOPES_BY_TAB[activeTab] || [];
+    return required.filter((scope) => readableSettingScopes.includes(scope));
+  }, [activeTab, readableSettingScopes]);
+  const needsPublicAppearance = pageSettingScopes.includes("brand");
   const hasBrandSettingsPermission = grantedPermissionKeys.has("brand.settings.manage");
   const hasIntegrationSettingsPermission = grantedPermissionKeys.has("integrations.manage");
   const hasModelSettingsPermission = grantedPermissionKeys.has("models.manage");
@@ -2847,12 +3277,26 @@ export default function AdminPage() {
   const canManageSecuritySettings = hasSecuritySettingsPermission && sensitiveUnlocked;
   const [unlockDialogRequested, setUnlockDialogRequested] = useState(false);
   const [users, setUsers] = useState<UserInfo[]>([]);
+  const [memberDirectoryState, setMemberDirectoryState] = useState<"loading" | "ready" | "unavailable">("loading");
   const memberContextUser = useMemo(() => users.find((user) => user.id === memberContextId) || null, [memberContextId, users]);
-  const memberContextLabel = memberContextUser?.name || memberContextUser?.displayName || memberContextUser?.phone || memberContextUser?.email || memberContextId;
-  const [memberFilter, setMemberFilter] = useState<MemberFilter>("all");
+  const memberContextLabel = memberContextUser?.name || memberContextUser?.displayName || memberContextUser?.phone || memberContextUser?.email || "";
+  const [memberFilter, setMemberFilter] = useState<MemberFilter>("students");
+  const [membershipStatusFilter, setMembershipStatusFilter] = useState<MembershipStatusFilter>("any");
+  const [memberPage, setMemberPage] = useState(1);
+  const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
   const [userSearch, setUserSearch] = useState("");
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [viewingPromptAgentId, setViewingPromptAgentId] = useState("");
+  const [viewingAgentPrompt, setViewingAgentPrompt] = useState<string | null>(null);
+  const [agentDetailBusy, setAgentDetailBusy] = useState("");
+  const agentDetailAbort = useRef<AbortController | null>(null);
+  const [agentsReadState, setAgentsReadState] = useState<"loading" | "ready" | "error">("loading");
+  const [trashReadState, setTrashReadState] = useState<"loading" | "ready" | "error">("loading");
+  const agentMutations = useRef(new Set<string>());
+  const [agentRowsBusy, setAgentRowsBusy] = useState<ReadonlySet<string>>(new Set());
+  const agentAddInFlight = useRef(false);
+  const [agentAddBusy, setAgentAddBusy] = useState(false);
+  const agentDraftDirty = useRef(false);
   const [agentDataSource, setAgentDataSource] = useState<{ configuration: string; configurationId?: string | null; businessData: string } | null>(null);
   const [trashedAgents, setTrashedAgents] = useState<AgentInfo[]>([]);
   const agentsRequestSequenceRef = useRef(0);
@@ -2860,10 +3304,15 @@ export default function AdminPage() {
   const trashedAgentsRequestSequenceRef = useRef(0);
   const trashedAgentsAbortControllerRef = useRef<AbortController | null>(null);
   const [settings, setSettings] = useState<PlatformSettings>(createDefaultPlatformSettings);
+  const settingsRead = useRef(0);
+  const [scopeReadStatus, setScopeReadStatus] = useState<Partial<Record<AdminPlatformSettingScope, "loading" | "ready" | "error">>>({});
   const [settingsBaseline, setSettingsBaseline] = useState<PlatformSettings>(createDefaultPlatformSettings);
   const lockedSettings = useMemo(() => createDefaultPlatformSettings(), []);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [themePushing, setThemePushing] = useState(false);
+  const [themeDraft, setThemeDraft] = useState<string | null>(null);
+  const [layoutRead, setLayoutRead] = useState<"loading" | "ready" | "error">("loading");
+  const [layoutCategories, setLayoutCategories] = useState<{ id: string; name: string; icon?: string; independent_member_access?: boolean }[]>([]);
   const [pushedPlatformTheme, setPushedPlatformTheme] = useState<string | null>(null);
   const [pushedPlatformThemeMode, setPushedPlatformThemeMode] = useState<ThemeModePreference | null>(null);
   const visibleSettings = useMemo(() => sensitiveUnlocked ? settings : {
@@ -2871,7 +3320,6 @@ export default function AdminPage() {
     ...(pushedPlatformTheme ? { theme: pushedPlatformTheme } : {}),
     ...(pushedPlatformThemeMode ? { theme_mode: pushedPlatformThemeMode } : {}),
   }, [lockedSettings, pushedPlatformTheme, pushedPlatformThemeMode, sensitiveUnlocked, settings]);
-  const pendingThemePublishRef = useRef<{ theme: string; themeMode: ThemeModePreference } | null>(null);
   const editableSettingKeys = useMemo(() => Array.from(new Set(
     readableSettingScopes.flatMap((scope) => adminPlatformSettingKeysForScope(scope)),
   )) as Array<keyof PlatformSettings>, [readableSettingScopes]);
@@ -2882,55 +3330,82 @@ export default function AdminPage() {
     ))
     : [], [editableSettingKeys, sensitiveUnlocked, settings, settingsBaseline]);
   const hasUnsavedAdminSettings = settingsDirtyKeys.length > 0;
+  const hasUnsavedCozeSettings = COZE_CONNECTION_SETTING_FIELDS.some((key) => settingsDirtyKeys.includes(key));
+  const hasUnsavedLayout = LAYOUT_SETTING_FIELDS.some((key) => settingsDirtyKeys.includes(key));
 
   useEffect(() => {
-    if (!hasUnsavedAdminSettings) return;
+    if (!hasUnsavedAdminSettings && !hasUnsavedMarketplaceNavigation && !hasUnsavedWorkspaceModelOrder
+      && !hasUnsavedBenefitTemplate && !hasUnsavedCoverConfiguration && !hasUnsavedPublishingConfiguration
+      && !hasUnsavedVideoAppearance && !hasUnsavedWorkspacePlugin && !hasUnsavedPaymentConfig && !hasUnsavedBrandDraft && !themeDraft) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [hasUnsavedAdminSettings]);
+  }, [hasUnsavedAdminSettings, hasUnsavedMarketplaceNavigation, hasUnsavedWorkspaceModelOrder, hasUnsavedBenefitTemplate, hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, hasUnsavedVideoAppearance, hasUnsavedWorkspacePlugin, hasUnsavedPaymentConfig, hasUnsavedBrandDraft, themeDraft]);
 
-  const previewPlatformAppearance = useCallback((themeValue: string, themeModeValue: string) => {
-    if (typeof document === "undefined") return;
-    const theme = normalizeTheme(themeValue);
-    const themeMode = normalizePlatformThemeMode(theme, themeModeValue);
-    const systemPrefersDark = typeof window !== "undefined"
-      && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const resolvedMode = resolveThemeModeForTheme(theme, themeMode, systemPrefersDark);
-    const renderedTheme = resolveRenderedTheme(theme, themeMode, resolvedMode);
-    const root = document.documentElement;
-    root.setAttribute("data-theme-selection", theme);
-    root.setAttribute("data-theme", renderedTheme);
-    root.setAttribute("data-mode-preference", themeMode);
-    root.setAttribute("data-mode", resolvedMode);
-  }, []);
+  const confirmLeaveWithChanges = useCallback((leavesWorkspace: boolean) => {
+    if (agentDraftDirty.current && !window.confirm("智能体还有未保存修改。确定离开？")) return false;
+    if (hasUnsavedBrandDraft && (activeTab === "general" || activeTab === "white-label")) {
+      return window.confirm("品牌资料仍有待保存或核对的修改。确定离开？");
+    }
+    if (hasUnsavedLayout && activeTab === "layout" && !window.confirm("布局有未保存修改。确定离开？")) return false;
+    if (hasUnsavedBenefitTemplate) return window.confirm("权益与礼包有未保存或待核对的修改。确定离开？");
+    if (hasUnsavedCoverConfiguration) return window.confirm("封面模板管理有尚未保存的修改，是否离开？");
+    if (hasUnsavedPublishingConfiguration) return window.confirm("发布管理有尚未保存的修改，是否离开？");
+    if (hasUnsavedMarketplaceNavigation) return window.confirm("应用广场导航有未保存修改，确定离开？");
+    if (hasUnsavedVideoAppearance) return window.confirm("视频页面设置有尚未保存的修改，是否离开？");
+    if (hasUnsavedWorkspacePlugin) return window.confirm("工具箱插件有尚未保存或待核对的修改，是否离开？");
+    if (activeTab === "payment" && hasUnsavedPaymentConfig) return window.confirm("商户渠道配置尚未保存。离开将放弃修改，确定离开？");
+    if (leavesWorkspace && hasUnsavedWorkspaceModelOrder) return window.confirm("工作台还有未保存的模型排序，确定离开？");
+    return true;
+  }, [activeTab, hasUnsavedBrandDraft, hasUnsavedLayout, hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, hasUnsavedMarketplaceNavigation, hasUnsavedWorkspaceModelOrder, hasUnsavedBenefitTemplate, hasUnsavedVideoAppearance, hasUnsavedWorkspacePlugin, hasUnsavedPaymentConfig]);
 
   const openAdminTab = useCallback((tab: Tab, historyMode: "push" | "replace" = "push") => {
     const nextTab = visibleAdminTabSet.has(tab) ? tab : firstAllowedTab;
     if (!nextTab) return;
-    if (hasUnsavedCoverConfiguration && !window.confirm("封面模板管理有尚未保存的修改，是否离开？")) return;
-    if (nextTab !== "publishing" && hasUnsavedPublishingConfiguration && !window.confirm("发布管理有尚未保存的修改，是否离开？")) return;
+    if (nextTab !== activeTab && !confirmLeaveWithChanges(nextTab !== "workspace-models")) return;
     setActiveTab(nextTab);
     if (nextTab === "users") setUserSubTab("members");
     const url = new URL(window.location.href);
     url.searchParams.set("tab", nextTab);
     if (nextTab !== "workspace-models") url.searchParams.delete("project");
     url.searchParams.delete("member");
+    url.searchParams.delete("order");
+    url.searchParams.delete("finance");
     setMemberContextId("");
+    setShowPaymentAudit(false);
+    setFinanceOrder("");
     const nextUrl = `${url.pathname}${url.search}${url.hash}`;
     if (historyMode === "replace") {
       window.history.replaceState(null, "", nextUrl);
     } else {
       window.history.pushState(null, "", nextUrl);
     }
-  }, [firstAllowedTab, hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, visibleAdminTabSet]);
+  }, [activeTab, confirmLeaveWithChanges, firstAllowedTab, visibleAdminTabSet]);
 
-  const openMemberModule = useCallback((tab: Extract<Tab, "invitations" | "cami" | "login-logs" | "offline-payments">, userId: string) => {
+  const openPaymentAudit = useCallback((order?: string) => {
+    if (!visibleAdminTabSet.has("billing-audit") || !confirmLeaveWithChanges(true)) return;
+    const id = order && /^[A-Za-z0-9_-]{1,128}$/u.test(order) ? order : "";
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", "billing-audit");
+    url.searchParams.set("finance", "payments");
+    url.searchParams.delete("member");
+    url.searchParams.delete("project");
+    if (id) url.searchParams.set("order", id);
+    else url.searchParams.delete("order");
+    window.history.pushState(null, "", `${url.pathname}${url.search}`);
+    setMemberContextId("");
+    setFinanceOrder(id);
+    setShowPaymentAudit(true);
+    setActiveTab("billing-audit");
+  }, [confirmLeaveWithChanges, visibleAdminTabSet]);
+
+  const openMemberModule = useCallback((tab: Extract<Tab, "users" | "invitations" | "cami" | "login-logs" | "offline-payments">, userId: string) => {
     if (!visibleAdminTabSet.has(tab)) return;
     setActiveTab(tab);
+    if (tab === "users") setUserSubTab("members");
     setMemberContextId(userId);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", tab);
@@ -2948,12 +3423,11 @@ export default function AdminPage() {
 
   const openWorkspaceProject = useCallback((project: WorkspaceProjectId, historyMode: "push" | "replace" = "push") => {
     if (!visibleAdminTabSet.has("workspace-models")) return;
-    if (hasUnsavedCoverConfiguration && !window.confirm("封面模板管理有尚未保存的修改，是否离开？")) return;
-    if (hasUnsavedPublishingConfiguration && !window.confirm("发布管理有尚未保存的修改，是否离开？")) return;
     const requestedProject = normalizeWorkspaceProject(project);
     const nextProject = requestedProject && visibleWorkspaceProjectSet.has(requestedProject)
       ? requestedProject
       : (visibleWorkspaceProjectIds[0] || "storyboard");
+    if ((activeTab !== "workspace-models" || nextProject !== workspaceProject) && !confirmLeaveWithChanges(false)) return;
     setActiveTab("workspace-models");
     setWorkspaceProject(nextProject);
     const url = new URL(window.location.href);
@@ -2962,19 +3436,17 @@ export default function AdminPage() {
     const nextUrl = `${url.pathname}${url.search}${url.hash}`;
     if (historyMode === "replace") window.history.replaceState(null, "", nextUrl);
     else window.history.pushState(null, "", nextUrl);
-  }, [hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, visibleAdminTabSet, visibleWorkspaceProjectIds, visibleWorkspaceProjectSet]);
-
-  const openWorkspaceAdminTarget = useCallback((target: WorkspaceSpecializedTarget) => {
-    const project = LEGACY_WORKSPACE_TAB_PROJECT[target] || "storyboard";
-    if (!visibleWorkspaceProjectSet.has(project)) return;
-    openWorkspaceProject(project);
-  }, [openWorkspaceProject, visibleWorkspaceProjectSet]);
+  }, [activeTab, confirmLeaveWithChanges, visibleAdminTabSet, visibleWorkspaceProjectIds, visibleWorkspaceProjectSet, workspaceProject]);
 
   useEffect(() => {
     if (!adminAccess) return;
     const activateTabFromUrl = () => {
       const url = new URL(window.location.href);
       const requestedTab = url.searchParams.get("tab");
+      if (requestedTab && ["dashboard", "health", "backup", "sync"].includes(requestedTab)) {
+        url.searchParams.delete("trace");
+        url.searchParams.delete("deployment");
+      }
       const legacyProject = requestedTab ? LEGACY_WORKSPACE_TAB_PROJECT[requestedTab] : undefined;
       const validRequestedTab = isValidTab(requestedTab) ? requestedTab : null;
       const requestedProject = url.searchParams.get("project");
@@ -2983,24 +3455,9 @@ export default function AdminPage() {
       const nextTab = candidateTab && visibleAdminTabSet.has(candidateTab)
         ? candidateTab
         : firstAllowedTab;
-      if (hasUnsavedCoverConfiguration && !window.confirm("封面模板管理有尚未保存的修改，是否离开？")) {
-        url.searchParams.set("tab", "workspace-models");
-        url.searchParams.set("project", "cover-templates");
-        url.searchParams.delete("member");
-        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-        return;
-      }
       if (!nextTab) {
         setMemberContextId("");
         url.searchParams.delete("tab");
-        url.searchParams.delete("project");
-        url.searchParams.delete("member");
-        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-        return;
-      }
-      if (nextTab !== "publishing" && hasUnsavedPublishingConfiguration && visibleAdminTabSet.has("publishing")
-        && !window.confirm("发布管理有尚未保存的修改，是否离开？")) {
-        url.searchParams.set("tab", "publishing");
         url.searchParams.delete("project");
         url.searchParams.delete("member");
         window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
@@ -3010,9 +3467,32 @@ export default function AdminPage() {
       const nextProject = projectCandidate && visibleWorkspaceProjectSet.has(projectCandidate)
         ? projectCandidate
         : (visibleWorkspaceProjectIds[0] || "storyboard");
+      const leavingCurrentPage = nextTab !== activeTab || nextTab === "workspace-models" && nextProject !== workspaceProject;
+      const canKeepCurrentPage = visibleAdminTabSet.has(activeTab)
+        && (activeTab !== "workspace-models" || visibleWorkspaceProjectSet.has(workspaceProject));
+      if (leavingCurrentPage && canKeepCurrentPage && !confirmLeaveWithChanges(nextTab !== "workspace-models")) {
+        url.searchParams.set("tab", activeTab);
+        if (activeTab === "workspace-models") url.searchParams.set("project", workspaceProject);
+        else url.searchParams.delete("project");
+        url.searchParams.delete("member");
+        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+        return;
+      }
       setActiveTab(nextTab);
       setWorkspaceProject(nextProject);
-      setMemberContextId(["invitations", "cami", "login-logs", "offline-payments"].includes(nextTab) ? (url.searchParams.get("member") || "") : "");
+      const order = url.searchParams.get("order") || "";
+      const validOrder = /^[A-Za-z0-9_-]{1,128}$/u.test(order);
+      setFinanceOrder(nextTab === "billing-audit" && validOrder ? order : "");
+      setShowPaymentAudit(nextTab === "billing-audit" && (validOrder || url.searchParams.get("finance") === "payments"));
+      const focusedMember = url.searchParams.get("member") || "";
+      setMemberContextId(["users", "invitations", "cami", "login-logs", "offline-payments"].includes(nextTab) ? focusedMember : "");
+      if (nextTab === "users" && focusedMember) {
+        setUserSubTab("members");
+        setMemberFilter("all");
+        setMembershipStatusFilter("any");
+        setUserSearch("");
+        setMemberPage(1);
+      }
 
       // activeTab 已由 URL 和组件状态管理。清掉旧版会话缓存，避免访问裸 /admin
       // 时被上一次停留的功能页（尤其是漫剧工作台）抢占首屏。
@@ -3027,7 +3507,7 @@ export default function AdminPage() {
         url.searchParams.set("tab", nextTab);
         if (nextTab === "workspace-models") url.searchParams.set("project", nextProject);
         else url.searchParams.delete("project");
-        if (!["invitations", "cami", "login-logs", "offline-payments"].includes(nextTab)) {
+        if (!["users", "invitations", "cami", "login-logs", "offline-payments"].includes(nextTab)) {
           url.searchParams.delete("member");
         }
         if (nextTab === "users") setUserSubTab("members");
@@ -3038,7 +3518,7 @@ export default function AdminPage() {
     activateTabFromUrl();
     window.addEventListener("popstate", activateTabFromUrl);
     return () => window.removeEventListener("popstate", activateTabFromUrl);
-  }, [adminAccess, firstAllowedTab, hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, visibleAdminTabSet, visibleWorkspaceProjectIds, visibleWorkspaceProjectSet]);
+  }, [activeTab, adminAccess, confirmLeaveWithChanges, firstAllowedTab, visibleAdminTabSet, visibleWorkspaceProjectIds, visibleWorkspaceProjectSet, workspaceProject]);
 
   // 操作密码相关状态
   const [opPasswordSet, setOpPasswordSet] = useState(false);
@@ -3064,8 +3544,32 @@ export default function AdminPage() {
   const [videoModelsSaving, setVideoModelsSaving] = useState(false);
 
   const [showAddUser, setShowAddUser] = useState(false);
+  const [newMemberAgentOptions, setNewMemberAgentOptions] = useState<NonNullable<MemberEntitlementResources["agents"]>>([]);
+  const [newMemberResourcesError, setNewMemberResourcesError] = useState("");
+  useEffect(() => {
+    if (!showAddUser || !canManageMemberPermissions || !token) return;
+    const controller = new AbortController();
+    setNewMemberAgentOptions([]);
+    setNewMemberResourcesError("");
+    void (async () => {
+      try {
+        const response = await fetch("/api/admin/users/permissions?resources=1", {
+          headers: { Authorization: "Bearer " + token }, cache: "no-store", signal: controller.signal,
+        });
+        const data = await response.json();
+        if (!response.ok || !data.resources?.categoriesRead) throw new Error();
+        if (!controller.signal.aborted) setNewMemberAgentOptions(data.resources.agents.filter((option: { available?: boolean }) => option.available !== false));
+      } catch {
+        if (!controller.signal.aborted) setNewMemberResourcesError("权限目录暂不可用，关闭后重新打开可重试。");
+      }
+    })();
+    return () => controller.abort();
+  }, [showAddUser, canManageMemberPermissions, token]);
   const [editingUserAccess, setEditingUserAccess] = useState<UserInfo | null>(null);
-  const [packageUser, setPackageUser] = useState<UserInfo | null>(null);
+  const [packageAssignment, setPackageAssignment] = useState<{ user: UserInfo; template?: { key: string; version: number } } | null>(null);
+  const packageUser = packageAssignment?.user;
+  const [benefitDelivery, setBenefitDelivery] = useState<{ user: UserInfo; text: string } | null>(null);
+  useEffect(() => { if (!canManagePackages) setPackageAssignment(null); }, [canManagePackages]);
   const [editAccessCategories, setEditAccessCategories] = useState<string[]>([]);
   const [editFeatureNavigationKeys, setEditFeatureNavigationKeys] = useState<string[]>([]);
   const [editAccessRevision, setEditAccessRevision] = useState(0);
@@ -3076,7 +3580,36 @@ export default function AdminPage() {
   const [editAccessSaving, setEditAccessSaving] = useState(false);
   const [editAccessUpdatedAt, setEditAccessUpdatedAt] = useState<string | null>(null);
   const [editAccessIntegrityValid, setEditAccessIntegrityValid] = useState(true);
+  const [editAccessResources, setEditAccessResources] = useState<MemberEntitlementResources | null>(null);
+  const [editAccessInitial, setEditAccessInitial] = useState<{ features: string[]; agents: string[]; profile: typeof editAccessProfile } | null>(null);
+  const [editAccessReview, setEditAccessReview] = useState(false);
+  const [editAccessError, setEditAccessError] = useState("");
+  const editAccessRequestRef = useRef<AbortController | null>(null);
+  const editAccessSaveRef = useRef<{ signature: string; key: string } | null>(null);
+  const editAgentPermissionOptions: { key: string; label: string; available?: boolean }[] =
+    editAccessResources?.agents ?? [...AGENT_NAVIGATION_OPTIONS];
+  const editAccessChanges = editAccessInitial ? [
+    { label: "业务功能", options: MEMBER_FEATURE_PERMISSION_OPTIONS, previous: editAccessInitial.features, next: editFeatureNavigationKeys },
+    { label: "智能体分类", options: editAgentPermissionOptions, previous: editAccessInitial.agents, next: editAccessCategories },
+  ].map(({ label, options, previous, next }) => ({
+    label,
+    enabled: options.filter(option => next.includes(option.key) && !previous.includes(option.key)).map(option => option.label),
+    disabled: options.filter(option => previous.includes(option.key) && !next.includes(option.key)).map(option => option.label),
+  })) : [];
+  const editAccessProfileChanged = JSON.stringify(editAccessInitial?.profile ?? null) !== JSON.stringify(editAccessProfile);
+  const editAccessDirty = Boolean(editAccessInitial)
+    && (editAccessProfileChanged || editAccessChanges.some(change => change.enabled.length || change.disabled.length));
+  useEffect(() => {
+    if (canManageMemberPermissions) return;
+    editAccessRequestRef.current?.abort();
+    setEditingUserAccess(null);
+    setEditAccessInitial(null);
+    setEditAccessResources(null);
+    setEditAccessReview(false);
+  }, [canManageMemberPermissions]);
+  useEffect(() => () => editAccessRequestRef.current?.abort(), []);
   const [viewingUserTransactions, setViewingUserTransactions] = useState<UserInfo | null>(null);
+  const memberDossierRequestRef = useRef<AbortController | null>(null);
   const [transactionData, setTransactionData] = useState<any>(null);
   const [transactionLoading, setTransactionLoading] = useState(false);
   const [transactionTab, setTransactionTab] = useState<"lifecycle" | "all" | "credits" | "cash" | "consumption" | "video" | "daily" | "login">("lifecycle");
@@ -3085,6 +3618,8 @@ export default function AdminPage() {
   const [loginLogsLoading, setLoginLogsLoading] = useState(false);
   const [memberUsageSummary, setMemberUsageSummary] = useState<{ login: { total: number; success: number; failed: number; today: number }; conversationCount: number } | null>(null);
   const [memberLifecycle, setMemberLifecycle] = useState<{ events: Array<{ id: string; kind: string; title: string; detail: string; occurredAt: string; status: string }>; summary?: { memberStatus?: string; invitationCount?: number; receivedRewardCount?: number; cardCount?: number; offlinePaymentCount?: number } } | null>(null);
+  const [memberLifecycleRetrying, setMemberLifecycleRetrying] = useState(false);
+  useEffect(() => () => memberDossierRequestRef.current?.abort(), []);
   const [memberExportingId, setMemberExportingId] = useState("");
   const [showAddAgent, setShowAddAgent] = useState(false);
   const [addPresetFields, setAddPresetFields] = useState<PresetTemplateField[]>([]);
@@ -3118,10 +3653,15 @@ export default function AdminPage() {
   const [chatLoading, setChatLoading] = useState(false);
   const [showChatDialog, setShowChatDialog] = useState(false);
   const [chatMessages, setChatMessages] = useState<Array<{ role: string; content: string; createdAt?: string }>>([]);
+  const [chatMessagesError, setChatMessagesError] = useState("");
+  const chatMessagesRequest = useRef<AbortController | null>(null);
 
   // ── 聊天记录子Tab ──
-  const [chatListFilter, setChatListFilter] = useState<string>("");
   const [chatListSearch, setChatListSearch] = useState("");
+  const [chatAppliedSearch, setChatAppliedSearch] = useState("");
+  const [chatMember, setChatMember] = useState<{ id: string; label: string } | null>(null);
+  const [chatListRevision, setChatListRevision] = useState(0);
+  const [chatListError, setChatListError] = useState("");
   const [userConversations, setUserConversations] = useState<Array<{
     id: string; agentName: string; agentId: string; source: string;
     createdAt: string; updatedAt: string; messageCount: number; lastMessage: string;
@@ -3176,6 +3716,7 @@ export default function AdminPage() {
   const [agentEditSession, setAgentEditSession] = useState(0);
   const [editPromptReading, setEditPromptReading] = useState(false);
   const [agentSaveBusy, setAgentSaveBusy] = useState(false);
+  const [agentEditError, setAgentEditError] = useState("");
   // 候选头像列表：生成的头像供选择，持久化到 localStorage
   const [avatarCandidates, setAvatarCandidates] = useState<string[]>(() => {
     if (typeof window === "undefined") return [];
@@ -3204,6 +3745,8 @@ export default function AdminPage() {
     editOriginalAgentRef.current = null;
     directorContractActionRef.current = null;
     setEditPromptReading(false);
+    setAgentEditError("");
+    agentDraftDirty.current = false;
     setEditingAgentState(null);
     setPendingEditAvatarKey("");
     setPendingEditCoverKey("");
@@ -3236,28 +3779,9 @@ export default function AdminPage() {
   // 提示词版本历史 refs
   const editPromptVersionRef = useRef<PromptVersionHistoryHandle>(null);
   const newPromptVersionRef = useRef<PromptVersionHistoryHandle>(null);
-  const [healthData, setHealthData] = useState<any>(null);
-  const [healthLoading, setHealthLoading] = useState(false);
-  const [healthActionError, setHealthActionError] = useState("");
   const [codingTestResult, setCodingTestResult] = useState<{ok: boolean; msg: string} | null>(null);
   const [codingTestLoading, setCodingTestLoading] = useState(false);
   const codingTestInFlightRef = useRef(false);
-  const [systemLogs, setSystemLogs] = useState<any[]>([]);
-  const [logFilter, setLogFilter] = useState("all");
-  // ── 使用诊断状态 ──
-  const [diagTab, setDiagTab] = useState<"auto" | "manual">("auto");
-  const [diagLogs, setDiagLogs] = useState<any[]>([]);
-  const [diagTotal, setDiagTotal] = useState(0);
-  const [diagPage, setDiagPage] = useState(1);
-  const [diagSummary, setDiagSummary] = useState<any>(null);
-  const [diagFilterType, setDiagFilterType] = useState("");
-  const [diagFilterSeverity, setDiagFilterSeverity] = useState("");
-  const [diagFilterStatus, setDiagFilterStatus] = useState("");
-  const [diagDetailId, setDiagDetailId] = useState<string | null>(null);
-  const [diagDetail, setDiagDetail] = useState<any>(null);
-  const [diagLoading, setDiagLoading] = useState(false);
-  const [diagError, setDiagError] = useState("");
-  const [diagUpdatingId, setDiagUpdatingId] = useState<string | null>(null);
   const [rechargeUserId, setRechargeUserId] = useState("");
   const [rechargeYuan, setRechargeYuan] = useState(100);
   const [bonusCredits, setBonusCredits] = useState(0);
@@ -3269,6 +3793,30 @@ export default function AdminPage() {
   const [cashTopupAmount, setCashTopupAmount] = useState(50);
   const [cashNotifyUser, setCashNotifyUser] = useState(false);
   const [walletBusy, setWalletBusy] = useState(false);
+  const [walletMode, setWalletMode] = useState<AdminWalletKind>("credit_topup");
+  const [walletReview, setWalletReview] = useState<WalletReview | null>(null);
+  const [walletRate, setWalletRate] = useState<number | null>(null);
+  const [walletRateError, setWalletRateError] = useState(false);
+  const [walletRateVersion, setWalletRateVersion] = useState(0);
+  useEffect(() => {
+    if (activeTab !== "credits") return;
+    const controller = new AbortController();
+    setWalletRate(null);
+    setWalletRateError(false);
+    void (async () => {
+      try {
+        const response = await fetch("/api/credits/rules", { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error("RATE_UNAVAILABLE");
+        const data = await response.json();
+        const rate = Number(data.creditsPerYuan ?? data.rules?.creditsPerYuan);
+        if (!Number.isFinite(rate) || rate <= 0) throw new Error("RATE_INVALID");
+        if (!controller.signal.aborted) setWalletRate(rate);
+      } catch {
+        if (!controller.signal.aborted) setWalletRateError(true);
+      }
+    })();
+    return () => controller.abort();
+  }, [activeTab, walletRateVersion, settingsBaseline.credits_per_yuan]);
   const walletBusyRef = useRef(false);
   const usersRequestSequenceRef = useRef(0);
   const memberWorkspaceRef = useRef<HTMLDivElement | null>(null);
@@ -3287,8 +3835,17 @@ export default function AdminPage() {
     return () => window.removeEventListener("storage", restore);
   }, [userInfo?.id]);
   const [cozeTestResult, setCozeTestResult] = useState<{ connected: boolean; botCount?: number; sampleBots?: Array<{ bot_id: string; bot_name: string }>; error?: string } | null>(null);
+  const [cozeTesting, setCozeTesting] = useState(false);
+  useEffect(() => { if (hasUnsavedCozeSettings) setCozeTestResult(null); }, [hasUnsavedCozeSettings]);
   useEffect(() => {
     if (sensitiveUnlocked) return;
+    usersRequestSequenceRef.current += 1;
+    memberDossierRequestRef.current?.abort();
+    memberDossierRequestRef.current = null;
+    setViewingUserTransactions(null);
+    setTransactionData(null);
+    setMemberLifecycle(null);
+    setWalletReview(null);
     agentsRequestSequenceRef.current += 1;
     agentsAbortControllerRef.current?.abort();
     agentsAbortControllerRef.current = null;
@@ -3302,11 +3859,16 @@ export default function AdminPage() {
     // /api/settings/admin, including unknown keys added by a newer server.
     setSettings(createDefaultPlatformSettings());
     setSettingsBaseline(createDefaultPlatformSettings());
+    setScopeReadStatus({});
     setCozeTestResult(null);
     setAgents((current) => current.map(stripAgentSensitiveClientFields));
     setTrashedAgents((current) => current.map(stripAgentSensitiveClientFields));
     setAgentDataSource(null);
+    agentDetailAbort.current?.abort();
+    agentDetailAbort.current = null;
+    setAgentDetailBusy("");
     setViewingPromptAgentId("");
+    setViewingAgentPrompt(null);
     closeAgentEditor();
     setShowAddAgent(false);
     setShowImportCoze(false);
@@ -3380,11 +3942,18 @@ export default function AdminPage() {
   const [selectedDisplayCategory, setSelectedDisplayCategory] = useState<string | null>(null);
   const [agentSearchQuery, setAgentSearchQuery] = useState("");
   const hasAgentSearchQuery = normalizeAdminAgentSearchQuery(agentSearchQuery).length > 0;
+  const [agentStatusFilter, setAgentStatusFilter] = useState<"all" | "available" | "inactive" | "hidden">("all");
+  const [agentListPage, setAgentListPage] = useState(1);
+  const [agentOrderingMode, setAgentOrderingMode] = useState(false);
+  useEffect(() => { setAgentListPage(1); }, [agentSearchQuery, agentStatusFilter, selectedCategoryId, selectedDisplayCategory]);
   const [agentSortSaving, setAgentSortSaving] = useState(false);
   const agentSortSavingRef = useRef(false);
   const pendingAgentRevisionsRef = useRef<Record<string, { revision: number; category: string }>>({});
-  const canDragAgentRows = canManageAgents && !hasAgentSearchQuery && !selectedDisplayCategory && !agentSortSaving;
+  const canDragAgentRows = canManageAgents && agentOrderingMode && agentStatusFilter === "all"
+    && !hasAgentSearchQuery && !selectedDisplayCategory && !agentSortSaving;
   const [pendingSortOrders, setPendingSortOrders] = useState<Record<string, number>>({});
+  const [categorySortSaving, setCategorySortSaving] = useState(false);
+  const [categoryCreating, setCategoryCreating] = useState(false);
   const [pendingAgentSortOrders, setPendingAgentSortOrders] = useState<Record<string, number>>({});
   const [showImportCoding, setShowImportCoding] = useState(false);
   const [importCodingText, setImportCodingText] = useState("");
@@ -3499,8 +4068,16 @@ export default function AdminPage() {
   // ── 批量设置对话模型 ──
   const [batchModelSelectedIds, setBatchModelSelectedIds] = useState<string[]>([]);
   const [batchModelId, setBatchModelId] = useState("");
-  const [batchModelConfirmOpen, setBatchModelConfirmOpen] = useState(false);
+  const [batchModelPlan, setBatchModelPlan] = useState<{ agentIds: string[]; modelId: string; expectedRevisions: Record<string, number> } | null>(null);
+  const batchModelInFlightRef = useRef(false);
   const [batchModelBusy, setBatchModelBusy] = useState(false);
+  useEffect(() => {
+    if (!canManageAgentConfiguration) {
+      setBatchModelPlan(null);
+      setBatchModelSelectedIds([]);
+      setBatchModelId("");
+    }
+  }, [canManageAgentConfiguration]);
   const [batchModelResult, setBatchModelResult] = useState<{
     success: boolean;
     requested: number;
@@ -3525,14 +4102,30 @@ export default function AdminPage() {
     setBatchModelId("");
     setBatchModelResult(null);
   };
+  const openBatchModelConfirmation = () => {
+    if (!batchModelId || agentsReadState !== "ready" || batchModelInFlightRef.current) return;
+    const expectedRevisions: Record<string, number> = Object.create(null);
+    for (const agentId of batchModelSelectedIds) {
+      const agent = agents.find((item) => item.id === agentId);
+      if (!agent || agent.source !== "llm" || !Number.isSafeInteger(agent.config_revision) || Number(agent.config_revision) < 1) {
+        showMessage("error", "选中的智能体或版本已变化，请重新选择。");
+        return;
+      }
+      expectedRevisions[agentId] = Number(agent.config_revision);
+    }
+    if (batchModelSelectedIds.length > 0) {
+      setBatchModelPlan({ agentIds: [...batchModelSelectedIds], modelId: batchModelId, expectedRevisions });
+    }
+  };
   const submitBatchModel = async () => {
-    if (batchModelBusy || !batchModelId || batchModelSelectedIds.length === 0) return;
+    if (!canManageAgentConfiguration || !batchModelPlan || batchModelInFlightRef.current) return;
+    batchModelInFlightRef.current = true;
     setBatchModelBusy(true);
     try {
       const response = await fetch("/api/admin/agents/batch-model", {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ agentIds: batchModelSelectedIds, modelId: batchModelId }),
+        body: JSON.stringify(batchModelPlan),
       });
       const body = await response.json().catch(() => ({})) as {
         success?: boolean;
@@ -3553,17 +4146,19 @@ export default function AdminPage() {
         results: Array.isArray(body.results) ? body.results : [],
       };
       setBatchModelResult(next);
-      setBatchModelConfirmOpen(false);
+      setBatchModelPlan(null);
       await loadAgents();
       if (next.failed === 0) {
         showMessage("success", `已为 ${next.requested} 个智能体设置对话模型`);
         setBatchModelSelectedIds([]);
       } else {
-        showMessage("error", `${next.failed} 个智能体设置失败，请在列表下方查看原因`);
+        setBatchModelSelectedIds(next.results.filter((item) => !item.ok).map((item) => item.agentId));
+        showMessage("error", `${next.failed} 个智能体设置失败，请查看列表上的原因`);
       }
     } catch (error) {
       showMessage("error", error instanceof Error ? error.message : "批量设置失败");
     } finally {
+      batchModelInFlightRef.current = false;
       setBatchModelBusy(false);
     }
   };
@@ -3678,110 +4273,6 @@ export default function AdminPage() {
     }
   };
 
-  // ── 使用诊断数据加载 ──
-  const loadDiagLogs = useCallback(async (page = 1, signal?: AbortSignal) => {
-    setDiagLoading(true);
-    setDiagError("");
-    try {
-      const params = new URLSearchParams({ page: String(page), pageSize: "20" });
-      if (diagFilterType) params.set("problemType", diagFilterType);
-      if (diagFilterSeverity) params.set("severity", diagFilterSeverity);
-      if (diagFilterStatus) params.set("status", diagFilterStatus);
-      const res = await fetch(`/api/admin/diagnostic-logs?${params}`, { headers: authHeaders, signal });
-      const data = await res.json();
-      if (!res.ok || !Array.isArray(data.data)) throw new Error(data.error || "诊断记录读取失败");
-      if (data.data) {
-        setDiagLogs(data.data);
-        setDiagTotal(data.total);
-        setDiagPage(page);
-        setDiagSummary(data.summary);
-      }
-    } catch (e) {
-      if (!signal?.aborted && (!(e instanceof DOMException) || e.name !== "AbortError")) {
-        console.error("[diagnostic] 加载失败:", e);
-        setDiagError(e instanceof Error ? e.message : "诊断记录读取失败，请稍后刷新");
-      }
-    } finally {
-      if (!signal?.aborted) setDiagLoading(false);
-    }
-  }, [diagFilterType, diagFilterSeverity, diagFilterStatus, token]);
-
-  const loadDiagDetail = useCallback(async (id: string) => {
-    try {
-      const res = await fetch(`/api/admin/diagnostic-logs/${id}`, { headers: authHeaders });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "诊断详情读取失败");
-      setDiagDetail(data);
-      setDiagDetailId(id);
-    } catch (e) {
-      console.error("[diagnostic] 详情加载失败:", e);
-      setDiagError(e instanceof Error ? e.message : "诊断详情读取失败");
-    }
-  }, [token]);
-
-  const updateDiagStatus = useCallback(async (id: string, status: string, notes?: string) => {
-    if (diagUpdatingId) return;
-    setDiagUpdatingId(id);
-    setDiagError("");
-    try {
-      const body: Record<string, string> = { status };
-      if (notes !== undefined) body.admin_notes = notes;
-      const response = await fetch(`/api/admin/diagnostic-logs/${id}`, {
-        method: "PUT",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || "诊断状态保存失败");
-      await loadDiagLogs(diagPage);
-      if (diagDetailId === id) {
-        await loadDiagDetail(id);
-      }
-    } catch (e) {
-      console.error("[diagnostic] 更新状态失败:", e);
-      setDiagError(e instanceof Error ? e.message : "诊断状态保存失败，请稍后重试");
-    } finally {
-      setDiagUpdatingId(null);
-    }
-  }, [diagPage, diagDetailId, diagUpdatingId, loadDiagLogs, loadDiagDetail, token]);
-
-  const downloadDiagLog = useCallback((log: any) => {
-    const blob = new Blob([JSON.stringify(log, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `diagnostic-${log.id}-${new Date(log.created_at).toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }, []);
-
-  const handleDownloadDiagLog = useCallback(async (id: string) => {
-    setDiagError("");
-    try {
-      const response = await fetch(`/api/admin/diagnostic-logs/${id}`, { headers: { Authorization: `Bearer ${token || ""}` } });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data?.error || "诊断日志下载失败");
-      if (!data || typeof data !== "object" || Array.isArray(data) || data.id !== id) throw new Error("诊断日志格式不完整，请刷新后重试");
-      downloadDiagLog(data);
-    } catch (error) {
-      setDiagError(error instanceof Error ? error.message : "诊断日志下载失败，请稍后重试");
-    }
-  }, [downloadDiagLog, token]);
-
-  const deleteDiagLogs = useCallback(async (days: number) => {
-    if (!confirm(`确定清理 ${days} 天前的诊断日志？`)) return;
-    try {
-      await fetch("/api/admin/diagnostic-logs", {
-        method: "DELETE",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ days }),
-      });
-      loadDiagLogs(1);
-    } catch (e) {
-      console.error("[diagnostic] 清理失败:", e);
-    }
-  }, [loadDiagLogs]);
-
   const handleImportCoze = async () => {
     setImportCozeLoading(true);
     setImportCozeResult(null);
@@ -3808,35 +4299,56 @@ export default function AdminPage() {
     }
   };
 
+  const adminAccessReadSequence = useRef(0);
   const loadAdminAccess = useCallback(async (): Promise<AdminAccessClientState | null> => {
     if (!token) return null;
+    const readNumber = ++adminAccessReadSequence.current;
     try {
       const response = await fetch("/api/admin/access-control/self", {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
       const payload = await response.json().catch(() => ({}));
+      if (readNumber !== adminAccessReadSequence.current) return null;
       if (!response.ok) {
         setAdminAccess(null);
         setMessage({
           type: "error",
-          text: payload.error || "后台权限档案校验失败，所有受保护功能保持锁定",
+          text: "后台暂时无法加载，请稍后重试。",
         });
         return null;
       }
-      setAdminAccess(payload as AdminAccessClientState);
-      return payload as AdminAccessClientState;
+      const next = payload as AdminAccessClientState;
+      setAdminAccess((current) => current && JSON.stringify(current) === JSON.stringify(next) ? current : next);
+      return next;
     } catch {
+      if (readNumber !== adminAccessReadSequence.current) return null;
       setAdminAccess(null);
-      setMessage({ type: "error", text: "后台权限服务暂不可用，所有受保护功能保持锁定" });
+      setMessage({ type: "error", text: "后台暂时连接不上，请稍后重试。" });
       return null;
     }
   }, [token]);
 
+  useEffect(() => {
+    if (!token || userInfo?.role !== "admin") return;
+    const refreshVisibleAccess = () => {
+      if (document.visibilityState === "visible") void loadAdminAccess();
+    };
+    const interval = window.setInterval(refreshVisibleAccess, 30_000);
+    window.addEventListener("focus", refreshVisibleAccess);
+    document.addEventListener("visibilitychange", refreshVisibleAccess);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshVisibleAccess);
+      document.removeEventListener("visibilitychange", refreshVisibleAccess);
+      adminAccessReadSequence.current += 1;
+    };
+  }, [token, userInfo?.role, loadAdminAccess]);
+
   const checkAuth = useCallback(async () => {
     const redirectToLogin = () => {
       const destination = typeof window === "undefined" ? "/admin" : `${window.location.pathname}${window.location.search}`;
-      router.push(`${ADMIN_LOGIN_PATH}?redirect=${encodeURIComponent(destination)}`);
+      router.push(buildHomeLoginPath(destination));
     };
     if (!token) { redirectToLogin(); return; }
     try {
@@ -3851,7 +4363,8 @@ export default function AdminPage() {
         return;
       }
       const user = data.user || data;
-      if (!user || user.role !== "admin") { redirectToLogin(); return; }
+      if (!user) { redirectToLogin(); return; }
+      if (user.role !== "admin") { router.replace("/"); return; }
       setUserInfo(user);
       await loadAdminAccess();
     } catch {
@@ -3861,80 +4374,151 @@ export default function AdminPage() {
   }, [loadAdminAccess, router, token]);
 
   const loadUsers = useCallback(async (): Promise<boolean> => {
+    if (!token) return false;
     const requestSequence = ++usersRequestSequenceRef.current;
+    setMemberDirectoryState("loading");
     try {
-      // 会员名单始终读取完整目录。单用户编辑只保存在弹窗状态中，不能把 user_id/search
-      // 带回此请求，否则关闭弹窗后“全部会员”会被一次单用户响应污染。
-      const res = await fetch("/api/admin/users?page_size=500", {
-        headers: authHeaders,
-        cache: "no-store",
-      });
-      if (!res.ok) return false;
-      const data = await res.json();
-      if (requestSequence !== usersRequestSequenceRef.current) return false;
-      setUsers(Array.isArray(data.users) ? data.users : []);
+      // Complete directory shared by the member list and the account selectors.
+      const directory = new Map<string, UserInfo>();
+      const pageSize = 500;
+      let total: number | undefined;
+      for (let page = 1; total === undefined || (page - 1) * pageSize < total; page += 1) {
+        const params = new URLSearchParams({ page_size: String(pageSize) });
+        if (page > 1) params.set("page", String(page));
+        const res = await fetch(`/api/admin/users?${params}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        if (!res.ok) throw new Error("MEMBER_DIRECTORY_UNAVAILABLE");
+        const data = await res.json();
+        if (requestSequence !== usersRequestSequenceRef.current || (canViewBilling && !sensitiveUnlockedRef.current)) return false;
+        if (!Number.isInteger(data.totalCount) || data.totalCount < 0 || !Array.isArray(data.users)
+          || (total !== undefined && data.totalCount !== total)) {
+          throw new Error("MEMBER_DIRECTORY_INCOMPLETE");
+        }
+        total = data.totalCount as number;
+        for (const member of data.users as UserInfo[]) directory.set(member.id, member);
+      }
+      if (directory.size !== total) throw new Error("MEMBER_DIRECTORY_INCOMPLETE");
+      const members = Array.from(directory.values());
+      if (members.length > pageSize) {
+        const priority = (member: UserInfo) => member.role === "admin" ? 0 : isFixtureUser(member) ? 3 : member.accountKind === "suspicious" ? 2 : 1;
+        members.sort((a, b) => priority(a) - priority(b));
+      }
+      setUsers(members);
+      setMemberDirectoryState("ready");
       return true;
     } catch {
+      if (requestSequence === usersRequestSequenceRef.current) setMemberDirectoryState("unavailable");
       return false;
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [token, canViewBilling]);
 
   // ── 聊天消息加载（查看单个会话） ──
-  const fetchChatMessages = useCallback(async (conversationId: string, agentName: string, userName?: string) => {
+  const closeChatDialog = useCallback(() => {
+    chatMessagesRequest.current?.abort();
+    chatMessagesRequest.current = null;
+    setShowChatDialog(false);
+    setChatLoading(false);
+    setChatMessages([]);
+    setChatMessagesError("");
+  }, []);
+
+  useEffect(() => {
+    closeChatDialog();
+    return () => chatMessagesRequest.current?.abort();
+  }, [token, closeChatDialog]);
+
+  const fetchChatMessages = useCallback(async (conversationId: string, agentName: string, userName?: string, userId?: string) => {
+    chatMessagesRequest.current?.abort();
+    const controller = new AbortController();
+    chatMessagesRequest.current = controller;
+    setChatMessages([]);
+    setChatMessagesError("");
     setChatLoading(true);
     setChatDialogTitle(userName ? `${userName} ↔ ${agentName}` : agentName);
     setShowChatDialog(true);
     try {
-      const res = await fetch(`/api/admin/user-chats?conversation_id=${conversationId}&messages=true`, {
+      const params = new URLSearchParams({ conversation_id: conversationId, messages: "true" });
+      if (userId) params.set("user_id", userId);
+      const res = await fetch(`/api/admin/user-chats?${params}`, {
         headers: authHeaders,
+        signal: controller.signal,
       });
-      if (res.ok) {
-        const data = await res.json();
-        setChatMessages(data.messages || []);
+      if (!res.ok) {
+        if (!controller.signal.aborted) {
+          setChatMessagesError(res.status === 404 || res.status === 403
+            ? "会话不存在或无权查看。"
+            : "聊天内容暂时无法读取，请稍后重试。");
+        }
+        return;
       }
-    } catch (err) {
-      console.error("聊天消息加载失败:", err);
+      const data = await res.json();
+      if (!controller.signal.aborted) setChatMessages(data.messages || []);
+    } catch {
+      if (!controller.signal.aborted) setChatMessagesError("聊天内容暂时无法读取，请稍后重试。");
     } finally {
-      setChatLoading(false);
+      if (!controller.signal.aborted) setChatLoading(false);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
-  // ── 聊天记录列表加载（全局视图） ──
-  const fetchChatList = useCallback(async (pageNum?: number, searchOverride?: string) => {
+  const applyChatListSearch = (search: string) => {
     setChatListLoading(true);
-    try {
-      const params = new URLSearchParams({
-        page: String(pageNum || chatListPage),
-        pageSize: "20",
-      });
-      const searchVal = searchOverride !== undefined ? searchOverride : chatListSearch;
-      if (searchVal) params.set("user_name", searchVal);
-      const res = await fetch(`/api/admin/user-chats?${params}`, {
-        headers: authHeaders,
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setUserConversations(data.conversations || []);
-        setChatListTotal(data.total || 0);
-        setAgentUsageStats(data.agentUsage || []);
+    setChatMember(null);
+    setChatAppliedSearch(search.trim());
+    setChatListPage(1);
+    setChatListRevision(value => value + 1);
+  };
+
+  const canReadChatList = Boolean(token && userInfo && canViewMemberContent && activeTab === "users" && userSubTab === "chats");
+  useEffect(() => {
+    if (!canReadChatList) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({ page: String(chatListPage), pageSize: "20" });
+    if (chatMember) params.set("user_id", chatMember.id);
+    else if (chatAppliedSearch) params.set("user_name", chatAppliedSearch);
+    setChatListLoading(true);
+    setChatListError("");
+    setUserConversations([]);
+    setAgentUsageStats([]);
+    setChatListTotal(0);
+
+    async function readChatList() {
+      try {
+        const response = await fetch(`/api/admin/user-chats?${params}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
+        });
+        if (!response.ok) throw new Error(response.status === 404 && chatMember ? "该会员的会话资料无法读取。" : "聊天记录暂时无法读取。");
+        const data = await response.json();
+        if (!Array.isArray(data.conversations) || !Number.isFinite(data.total)) {
+          throw new Error("聊天记录返回不完整。");
+        }
+        if (controller.signal.aborted) return;
+        setUserConversations(chatMember ? data.conversations.map((conversation: (typeof userConversations)[number]) => ({
+          ...conversation, userId: chatMember.id, userName: chatMember.label,
+        })) : data.conversations);
+        setChatListTotal(data.total);
+        setAgentUsageStats(Array.isArray(data.agentUsage) ? data.agentUsage : []);
+      } catch (error) {
+        if (!controller.signal.aborted) setChatListError(error instanceof Error ? error.message : "聊天记录暂时无法读取。");
+      } finally {
+        if (!controller.signal.aborted) setChatListLoading(false);
       }
-    } catch (err) {
-      console.error("聊天记录加载失败:", err);
-    } finally {
-      setChatListLoading(false);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, chatListPage, chatListSearch]);
+    void readChatList();
+    return () => controller.abort();
+  }, [canReadChatList, token, chatListPage, chatAppliedSearch, chatMember, chatListRevision]);
 
   const loadAgents = useCallback(async () => {
     const query = new URLSearchParams();
     if (canViewInternalTools) query.set("include_internal", "1");
     if (canManageAgentConfiguration) query.set("include_configuration", "1");
-    if (canReadPrompts) query.set("include_prompt", "1");
     const queryString = query.toString();
-    const requestsSensitiveData = canViewInternalTools || canManageAgentConfiguration || canReadPrompts;
+    const requestsSensitiveData = canViewInternalTools || canManageAgentConfiguration;
+    setAgentsReadState("loading");
     const requestSequence = ++agentsRequestSequenceRef.current;
     agentsAbortControllerRef.current?.abort();
     const controller = new AbortController();
@@ -3949,25 +4533,100 @@ export default function AdminPage() {
         if (controller.signal.aborted
           || requestSequence !== agentsRequestSequenceRef.current
           || (requestsSensitiveData && !sensitiveUnlockedRef.current)) return;
-        setAgents((data.agents || []).map((agent: AgentInfo) => ({
-          ...agent,
-          system_prompt: agent.prompt_access === "visible" ? (agent.system_prompt || "") : undefined,
-        })));
+        if (!Array.isArray(data.agents)) throw new Error("AGENT_LIST_RECEIPT_INVALID");
+        setAgents(data.agents.map((agent: AgentInfo) => ({ ...agent, system_prompt: undefined })));
+        setAgentsReadState("ready");
         setAgentDataSource(data.configurationAccess === "visible" ? (data.dataSource || null) : null);
         return true;
       }
+      if (requestSequence === agentsRequestSequenceRef.current && !controller.signal.aborted) setAgentsReadState("error");
       return false;
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === "AbortError")) console.error("智能体列表加载失败:", error);
+    } catch {
+      if (requestSequence === agentsRequestSequenceRef.current && !controller.signal.aborted) setAgentsReadState("error");
       return false;
     } finally {
       if (requestSequence === agentsRequestSequenceRef.current) agentsAbortControllerRef.current = null;
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canManageAgentConfiguration, canReadPrompts, canViewInternalTools, token]);
+  }, [canManageAgentConfiguration, canViewInternalTools, token]);
+
+  const readAgentDetail = async (agentId: string, includeConfiguration: boolean, includePrompt: boolean): Promise<AgentInfo | null> => {
+    agentDetailAbort.current?.abort();
+    const controller = new AbortController();
+    agentDetailAbort.current = controller;
+    setAgentDetailBusy(agentId);
+    const query = new URLSearchParams({ id: agentId });
+    if (canViewInternalTools) query.set("include_internal", "1");
+    if (includeConfiguration) query.set("include_configuration", "1");
+    if (includePrompt) query.set("include_prompt", "1");
+    try {
+      const response = await fetch(`/api/admin/agents?${query}`, {
+        headers: authHeaders, cache: "no-store",
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
+      });
+      const data = await response.json();
+      if (controller.signal.aborted || !sensitiveUnlockedRef.current) return null;
+      const agent = data.agents?.[0] as AgentInfo | undefined;
+      if (!response.ok || data.agents?.length !== 1 || agent?.id !== agentId
+        || (includeConfiguration && agent.configuration_access !== "visible")
+        || (includePrompt && agent.prompt_access !== "visible")) {
+        throw new Error(response.ok ? "未能确认智能体配置，请重新读取。" : data.error || "智能体读取失败。");
+      }
+      return agent;
+    } catch (error) {
+      if (!controller.signal.aborted) showMessage("error", error instanceof Error ? error.message : "智能体读取失败，请重试。");
+      return null;
+    } finally {
+      if (agentDetailAbort.current === controller) { agentDetailAbort.current = null; setAgentDetailBusy(""); }
+    }
+  };
+
+  const closeAgentPrompt = () => {
+    agentDetailAbort.current?.abort();
+    agentDetailAbort.current = null;
+    setAgentDetailBusy("");
+    setViewingPromptAgentId("");
+    setViewingAgentPrompt(null);
+  };
+
+  const handleViewAgentPrompt = async (agent: AgentInfo) => {
+    if (!canReadPrompts) return;
+    if (viewingPromptAgentId === agent.id) { closeAgentPrompt(); return; }
+    setViewingPromptAgentId(agent.id);
+    setViewingAgentPrompt(null);
+    const detail = await readAgentDetail(agent.id, false, true);
+    if (detail) setViewingAgentPrompt(detail.system_prompt || "");
+  };
+
+  useEffect(() => {
+    if (activeTab !== "agents") {
+      closeAgentPrompt();
+      if (editingAgent && !agentSaveInFlightRef.current) {
+        if (pendingEditAvatarKey) void discardPendingAgentImage(pendingEditAvatarKey);
+        if (pendingEditCoverKey) void discardPendingAgentImage(pendingEditCoverKey);
+        closeAgentEditor();
+      }
+      pendingAgentRevisionsRef.current = {};
+      setPendingAgentSortOrders({});
+      setAgentOrderingMode(false);
+    } else if (!canReadPrompts && viewingPromptAgentId) closeAgentPrompt();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, canReadPrompts]);
+
+  const runAgentRowAction = async (id: string, action: () => Promise<void>) => {
+    if (agentMutations.current.has(id)) return;
+    agentMutations.current.add(id);
+    setAgentRowsBusy(new Set(agentMutations.current));
+    try { await action(); }
+    finally {
+      agentMutations.current.delete(id);
+      setAgentRowsBusy(new Set(agentMutations.current));
+    }
+  };
 
   const loadTrashedAgents = useCallback(async () => {
     const query = new URLSearchParams({ trash: "1" });
+    setTrashReadState("loading");
     if (canViewInternalTools) query.set("include_internal", "1");
     const requestSequence = ++trashedAgentsRequestSequenceRef.current;
     trashedAgentsAbortControllerRef.current?.abort();
@@ -3980,38 +4639,56 @@ export default function AdminPage() {
         if (controller.signal.aborted
           || requestSequence !== trashedAgentsRequestSequenceRef.current
           || (canViewInternalTools && !sensitiveUnlockedRef.current)) return;
-        const nextAgents = (data.agents || []) as AgentInfo[];
+        if (!Array.isArray(data.agents)) throw new Error("AGENT_TRASH_RECEIPT_INVALID");
+        const nextAgents = data.agents as AgentInfo[];
+        setTrashReadState("ready");
         setTrashedAgents(sensitiveUnlockedRef.current
           ? nextAgents
           : nextAgents.map(stripAgentSensitiveClientFields));
+      } else if (requestSequence === trashedAgentsRequestSequenceRef.current && !controller.signal.aborted) {
+        setTrashReadState("error");
       }
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === "AbortError")) console.error("回收站智能体加载失败:", error);
+    } catch {
+      if (requestSequence === trashedAgentsRequestSequenceRef.current && !controller.signal.aborted) setTrashReadState("error");
     } finally {
       if (requestSequence === trashedAgentsRequestSequenceRef.current) trashedAgentsAbortControllerRef.current = null;
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canViewInternalTools]);
+  }, [canViewInternalTools, token]);
+
+  useEffect(() => {
+    if (activeTab === "trash" && token && grantedPermissionKeys.has("agents.manage")) void loadTrashedAgents();
+  }, [activeTab, token, grantedPermissionKeys, loadTrashedAgents]);
 
   const handleRestoreAgent = async (agent: AgentInfo) => {
+    if (!canManageAgents || trashReadState !== "ready") return;
+    await runAgentRowAction(agent.id, async () => {
     try {
       const res = await fetch("/api/admin/agents/restore", { method: "POST", headers: { ...authHeaders, "Content-Type": "application/json" }, body: JSON.stringify(buildAgentMutationPayload(agent, {})) });
       const data = await res.json();
       if (res.ok) { showSuccessAndSync("已恢复"); loadAgents(); loadTrashedAgents(); }
       else if (res.status === 409) { showMessage("error", "该智能体已在另一端更新，请刷新回收站后重试。"); loadTrashedAgents(); }
       else showMessage("error", data.error || "恢复失败");
-    } catch { showMessage("error", "缺少有效配置版本，请刷新回收站后重试。"); loadTrashedAgents(); }
+    } catch { showMessage("error", "未能确认恢复结果，请刷新回收站核对。"); void loadTrashedAgents(); }
+    });
   };
 
   const handlePermanentDelete = (agent: AgentInfo) => {
-    confirmWithPassword("永久删除智能体（此操作无法恢复）", async () => {
-      try {
-        const revision = Number(agent.config_revision);
-        if (!Number.isSafeInteger(revision) || revision < 1) throw new Error("AGENT_EXPECTED_REVISION_REQUIRED");
-        const res = await fetch(`/api/admin/agents?id=${encodeURIComponent(agent.id)}&permanent=1&expected_revision=${revision}`, { method: "DELETE", headers: authHeaders });
-        if (res.ok) { showSuccessAndSync("已永久删除"); loadTrashedAgents(); }
-        else { const data = await res.json(); showMessage("error", res.status === 409 ? "该智能体已在另一端更新，请刷新回收站后重试。" : (data.error || "永久删除失败")); if (res.status === 409) loadTrashedAgents(); }
-      } catch { showMessage("error", "缺少有效配置版本，请刷新回收站后重试。"); loadTrashedAgents(); }
+    if (!canManageAgents || trashReadState !== "ready") return;
+    confirmWithPassword(`永久删除智能体「${agent.name}」（此操作无法恢复）`, async () => {
+      await runAgentRowAction(agent.id, async () => {
+        try {
+          const revision = Number(agent.config_revision);
+          if (!Number.isSafeInteger(revision) || revision < 1) throw new Error("AGENT_EXPECTED_REVISION_REQUIRED");
+          const res = await fetch(`/api/admin/agents?id=${encodeURIComponent(agent.id)}&permanent=1&expected_revision=${revision}`, { method: "DELETE", headers: authHeaders });
+          if (res.ok) { showSuccessAndSync("已永久删除"); void loadTrashedAgents(); }
+          else {
+            const data = await res.json();
+            showMessage("error", res.status === 409 ? "该智能体已在另一端更新，请刷新回收站后重试。" : (data.error || "永久删除失败"));
+            if (res.status === 409) void loadTrashedAgents();
+          }
+        } catch { showMessage("error", "未能确认删除结果，请刷新回收站核对。"); void loadTrashedAgents(); }
+      });
     });
   };
 
@@ -4050,32 +4727,34 @@ export default function AdminPage() {
   }, [authHeaders]);
 
   const loadDrawingModels = useCallback(async () => {
+    if (!token || !canManageModelSettings) return;
     try {
-      // 管理后台需要内部 id / is_active / model_name；公共 DTO 是 pm_* id，
-      // 直接用于后台下拉会把选项渲染成空白。该公开路由在带管理员 token 时
-      // 返回只读内部目录（不含密钥），避免敏感操作的 step-up 拦截。
-      const res = await fetch("/api/cover-models", { headers: authHeaders });
+      const res = await fetch("/api/admin/models", {
+        headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+      });
       if (!res.ok) {
-        setDrawingModelsError(res.status === 403 ? "当前账号没有模型管理权限" : "模型列表读取失败，请稍后重试");
+        setDrawingModelsError(res.status === 403 || res.status === 428 ? "请核对模型管理权限和解锁状态" : "模型列表读取失败，请稍后重试");
         return;
       }
       const data = await res.json();
-      setDrawingModels(Array.isArray(data.models) ? data.models : []);
+      setDrawingModels(Array.isArray(data.models) ? data.models
+        .filter((model: { model_type: string; provider: string }) => model.model_type === "drawing" && model.provider !== "retired_configuration")
+        .map((model: { id: string; name: string; model_name: string; is_active: boolean; sort_order: number; cost_per_use: number }) => ({
+          id: model.id, name: model.name, model_name: model.model_name,
+          is_active: model.is_active, sort_order: model.sort_order, selling_price: model.cost_per_use,
+        })) : []);
       setDrawingModelsError("");
     } catch {
       setDrawingModelsError("模型列表读取失败，请检查网络后重试");
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authHeaders]);
+  }, [canManageModelSettings, token]);
 
   // The avatar model selector lives on the brand/general tab, but the drawing
   // pool used to be loaded only when opening the add-agent dialog. Load it as
   // soon as the settings section is reachable so the select is never blank.
   useEffect(() => {
-    if (!hasModelSettingsPermission) return;
-    if (activeTab !== "general" && activeTab !== "models" && activeTab !== "workspace-models") return;
-    void loadDrawingModels();
-  }, [activeTab, hasModelSettingsPermission, sensitiveUnlocked, loadDrawingModels]);
+    if (activeTab === "general") void loadDrawingModels();
+  }, [activeTab, loadDrawingModels]);
 
   // Sync agent counts when agents change
   useEffect(() => {
@@ -4174,14 +4853,14 @@ export default function AdminPage() {
   };
 
   const loadSettings = useCallback(async () => {
+    const read = ++settingsRead.current;
     try {
       // 品牌外观本身是前台公开启动配置；只有拥有品牌权限的管理员页面才加载它。
-      if (grantedPermissionKeys.has("brand.settings.manage")) {
-        setPushedPlatformTheme(null);
-        setPushedPlatformThemeMode(null);
+      if (needsPublicAppearance) {
         const response = await fetch("/api/settings/appearance", { headers: authHeaders, cache: "no-store" });
         if (response.ok) {
           const data = await response.json();
+          if (read !== settingsRead.current) return;
           if (data.authority?.authoritative === true) {
             setPushedPlatformTheme(normalizeTheme(data.settings?.theme || DEFAULT_THEME));
             setPushedPlatformThemeMode(
@@ -4196,18 +4875,36 @@ export default function AdminPage() {
 
       // 内部设置严格按授权 scope 分开读取。未授权或已过期时不发请求，
       // 且并发中的旧请求不得在重新锁定后把敏感快照写回浏览器状态。
-      if (!sensitiveUnlocked || !sensitiveUnlockedRef.current || readableSettingScopes.length === 0) return;
-      const responses = await Promise.all(readableSettingScopes.map(async (scope) => {
+      if (read !== settingsRead.current || !sensitiveUnlocked || !sensitiveUnlockedRef.current || pageSettingScopes.length === 0) return;
+      if (pageSettingScopes.includes("brand")) setLayoutRead("loading");
+      setScopeReadStatus((current) => ({
+        ...current,
+        ...Object.fromEntries(pageSettingScopes.map((scope) => [scope, "loading"])),
+      }));
+      const responses = await Promise.allSettled(pageSettingScopes.map(async (scope) => {
         const response = await fetch(`/api/settings/admin?scope=${scope}`, {
           headers: authHeaders,
           cache: "no-store",
         });
         if (!response.ok) return null;
         const data = await response.json();
-        return data.settings && typeof data.settings === "object" ? data.settings as Partial<PlatformSettings> : null;
+        if (!data.settings || typeof data.settings !== "object") return null;
+        const scopedSettings = data.settings as Partial<PlatformSettings>;
+        if (activeTab === "credits" && scope === "payment") {
+          const rate = Number(scopedSettings.credits_per_yuan);
+          if (!Number.isFinite(rate) || rate <= 0) return null;
+        }
+        return { scope, settings: scopedSettings };
       }));
-      if (!sensitiveUnlockedRef.current) return;
-      const scopedSettings = Object.assign({}, ...responses.filter(Boolean));
+      if (read !== settingsRead.current || !sensitiveUnlockedRef.current) return;
+      const loaded = responses.flatMap(result => result.status === "fulfilled" && result.value ? [result.value] : []);
+      const scopedSettings = Object.assign({}, ...loaded.map(result => result.settings));
+      const loadedScopes = new Set(loaded.map((result) => result.scope));
+      setScopeReadStatus((current) => ({
+        ...current,
+        ...Object.fromEntries(pageSettingScopes.map((scope) => [scope, loadedScopes.has(scope) ? "ready" : "error"])),
+      }));
+      if (pageSettingScopes.includes("brand")) setLayoutRead(loaded.some(result => result.scope === "brand") ? "ready" : "error");
       setSettings((prev) => {
         const theme = normalizeTheme(scopedSettings.theme || prev.theme);
         const nextSettings = {
@@ -4230,18 +4927,36 @@ export default function AdminPage() {
       });
     } catch {/* */}
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sensitiveUnlocked, token, readableSettingScopes]);
+  }, [activeTab, sensitiveUnlocked, token, pageSettingScopes, needsPublicAppearance]);
 
   const loadOpPasswordStatus = useCallback(async () => {
+    if (!token) return;
     try {
-      const res = await fetch("/api/settings/operation-password", { headers: authHeaders });
+      const res = await fetch("/api/settings/operation-password", { headers: { Authorization: `Bearer ${token}` } });
       if (res.ok) {
         const data = await res.json();
         setOpPasswordSet(data.isSet);
       }
     } catch {/* */}
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [token]);
+
+  useEffect(() => {
+    if (activeTab !== "layout" || !sensitiveUnlocked || !hasBrandSettingsPermission) return;
+    const controller = new AbortController();
+    void fetch("/api/settings/layout?view=categories", { headers: authHeaders, cache: "no-store", signal: controller.signal }).then(async response => {
+      if (!response.ok) return;
+      const data = await response.json();
+      if (Array.isArray(data.categories)) setLayoutCategories(data.categories.filter(
+        (item: { id?: string; name?: string }) => typeof item.id === "string" && typeof item.name === "string",
+      ));
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [activeTab, sensitiveUnlocked, hasBrandSettingsPermission, authHeaders]);
+
+  const canConfigureOpPassword = hasSecuritySettingsPermission && adminAccess?.access.adminLevel === "super_admin";
+  useEffect(() => {
+    if (activeTab === "general" && canConfigureOpPassword && sensitiveUnlocked) void loadOpPasswordStatus();
+  }, [activeTab, canConfigureOpPassword, loadOpPasswordStatus, sensitiveUnlocked]);
 
   const handleOpPasswordAction = async () => {
     const requestSequence = ++opPasswordRequestSequenceRef.current;
@@ -4315,29 +5030,6 @@ export default function AdminPage() {
       }
     }
   };
-
-  const loadHealthData = useCallback(async () => {
-    setHealthLoading(true);
-    setHealthActionError("");
-    try {
-      const res = await fetch("/api/health", { headers: authHeaders });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "健康状态读取失败");
-      setHealthData(data);
-    } catch (error) {
-      setHealthActionError(error instanceof Error ? error.message : "健康状态读取失败");
-    }
-    setHealthLoading(false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
-
-  const loadSystemLogs = useCallback(async () => {
-    try {
-      const res = await fetch("/api/health?logs=true&limit=50", { headers: authHeaders });
-      if (res.ok) { const data = await res.json(); setSystemLogs(data.logs || []); }
-    } catch { /* ignore */ }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
 
   const loadVideoModels = useCallback(async () => {
     try {
@@ -4531,36 +5223,16 @@ export default function AdminPage() {
       void loadAgents();
       void loadCategories();
     }
-    if (permissions.has("agents.manage")) void loadTrashedAgents();
     if (canManageAgentConfiguration) {
       void loadLlmModels();
-      void loadDrawingModels();
     }
-    if (grantedPermissionKeys.has("brand.settings.manage") || (readableSettingScopes.length && sensitiveUnlocked)) {
-      void loadSettings();
-    }
-    if (permissions.has("security.manage") && sensitiveUnlocked) void loadOpPasswordStatus();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userInfo, adminAccess, canManageAgentConfiguration, readableSettingScopes, sensitiveUnlocked]);
+  }, [userInfo, adminAccess, canManageAgentConfiguration, loadUsers]);
 
-  // 健康概览和系统日志只在有权限的管理员实际进入系统监控页时读取。
-  // 普通后台标签初始化不得在服务端触发健康检查或相关依赖读取。
   useEffect(() => {
-    if (!userInfo || activeTab !== "health" || !adminAccess?.access.permissionKeys.includes("logs.view")) return;
-    void loadHealthData();
-    void loadSystemLogs();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, userInfo, adminAccess?.access.permissionKeys]);
-
-  // 诊断日志只在系统监控页读取。离开页面时主动取消请求，避免路由切换把
-  // 浏览器取消请求误报成后台故障，也减少普通后台入口的无关查询。
-  useEffect(() => {
-    if (!userInfo || activeTab !== "health" || !adminAccess?.access.permissionKeys.includes("logs.view")) return;
-    const controller = new AbortController();
-    void loadDiagLogs(1, controller.signal);
-    return () => controller.abort();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, userInfo, adminAccess?.access.permissionKeys]);
+    if (needsPublicAppearance || (pageSettingScopes.length > 0 && sensitiveUnlocked)) void loadSettings();
+    return () => { settingsRead.current += 1; };
+  }, [loadSettings, needsPublicAppearance, pageSettingScopes.length, sensitiveUnlocked]);
 
   // 每10分钟自动刷新用户列表（同步余额等实时数据）
   useEffect(() => {
@@ -4568,22 +5240,16 @@ export default function AdminPage() {
     const interval = setInterval(() => { loadUsers(); }, 10 * 60 * 1000);
     return () => clearInterval(interval);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userInfo, adminAccess?.access.permissionKeys]);
-
-  // 聊天记录子Tab激活时加载
-  useEffect(() => {
-    if (userSubTab === "chats" && userInfo && adminAccess?.access.permissionKeys.includes("member_content.view")) fetchChatList(chatListPage, chatListSearch);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userSubTab, userInfo, chatListPage, adminAccess?.access.permissionKeys]);
+  }, [userInfo, adminAccess?.access.permissionKeys, loadUsers]);
 
   useEffect(() => {
-    if ((userSubTab === "recharge" || userSubTab === "consumption") && !canViewBilling) {
+    if ((userSubTab === "recharge" || userSubTab === "consumption") && !hasBillingViewPermission) {
       setUserSubTab("members");
     }
     if (userSubTab === "chats" && !canViewMemberContent) {
       setUserSubTab("members");
     }
-  }, [canViewBilling, canViewMemberContent, userSubTab]);
+  }, [hasBillingViewPermission, canViewMemberContent, userSubTab]);
 
   const showMessage = (type: "success" | "error", text: string) => { setMessage({ type, text }); setTimeout(() => setMessage(null), 3000); };
   const showSuccessAndSync = (text: string) => { showMessage("success", text); };
@@ -4716,8 +5382,7 @@ export default function AdminPage() {
       // even if an earlier GET finishes after the DELETE.
       usersRequestSequenceRef.current += 1;
       setUsers((current) => current.filter((user) => user.id !== userId));
-      setMemberFilter("all");
-      setUserSearch("");
+      setExpandedMemberId(null);
       showSuccessAndSync(`已删除「${name}」，其他会员已同步显示`);
       await loadUsers();
     } catch {
@@ -4757,6 +5422,8 @@ export default function AdminPage() {
     const scrollContainer = memberWorkspaceRef.current?.closest("main");
     memberListViewSnapshotRef.current = {
       filter: memberFilter,
+      status: membershipStatusFilter,
+      page: memberPage,
       search: userSearch,
       scrollTop: scrollContainer instanceof HTMLElement ? scrollContainer.scrollTop : 0,
     };
@@ -4767,6 +5434,8 @@ export default function AdminPage() {
     if (!snapshot) return;
     setUserSubTab("members");
     setMemberFilter(snapshot.filter);
+    setMembershipStatusFilter(snapshot.status);
+    setMemberPage(snapshot.page);
     setUserSearch(snapshot.search);
     window.requestAnimationFrame(() => {
       const scrollContainer = memberWorkspaceRef.current?.closest("main");
@@ -4786,6 +5455,14 @@ export default function AdminPage() {
       return;
     }
     captureMemberListView();
+    editAccessRequestRef.current?.abort();
+    const controller = new AbortController();
+    editAccessRequestRef.current = controller;
+    editAccessSaveRef.current = null;
+    setEditAccessReview(false);
+    setEditAccessInitial(null);
+    setEditAccessResources(null);
+    setEditAccessError("");
     setEditingUserAccess(user);
     setEditAccessLoading(true);
     setEditAccessProfiles([]);
@@ -4801,33 +5478,42 @@ export default function AdminPage() {
       const response = await fetch(`/api/admin/users/permissions?user_id=${encodeURIComponent(user.id)}`, {
         headers: authHeaders,
         cache: "no-store",
+        signal: controller.signal,
       });
       const data = await response.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
       if (!response.ok) {
-        showMessage("error", data.error || "会员权限读取失败");
+        setEditAccessError(data.error || "会员权限读取失败");
         setEditAccessIntegrityValid(false);
         return;
       }
       const permission = data.permission || {};
-      setEditFeatureNavigationKeys(normalizeFeatureNavigationKeys(permission.featureNavigationKeys));
-      setEditAccessCategories(normalizeAllowedAgentNavigationKeys(permission.agentNavigationKeys));
+      const features = normalizeFeatureNavigationKeys(permission.featureNavigationKeys);
+      const agents = normalizeAllowedAgentNavigationKeys(permission.agentNavigationKeys);
+      const profile = permission.sourceProfileKey && Number(permission.sourceProfileVersion) > 0
+        ? { key: String(permission.sourceProfileKey), version: Number(permission.sourceProfileVersion) } : null;
+      setEditFeatureNavigationKeys(features);
+      setEditAccessCategories(agents);
+      setEditAccessProfile(profile);
+      setEditAccessInitial({ features, agents, profile });
+      setEditAccessResources(data.resources ?? null);
       setEditAccessRevision(Number(permission.revision || 0));
       setEditAccessUpdatedAt(typeof permission.updatedAt === "string" ? permission.updatedAt : null);
       setEditAccessIntegrityValid(permission.integrityValid === true);
       setEditAccessProfiles(Array.isArray(data.profiles) ? data.profiles : []);
-      if (permission.sourceProfileKey && Number(permission.sourceProfileVersion) > 0) {
-        setEditAccessProfile({ key: permission.sourceProfileKey, version: Number(permission.sourceProfileVersion) });
-      }
     } catch {
+      if (controller.signal.aborted) return;
       setEditAccessIntegrityValid(false);
-      showMessage("error", "会员权限读取失败，请检查网络后重试");
+      setEditAccessError("会员权限读取失败，请检查网络后重试。");
     } finally {
-      setEditAccessLoading(false);
+      if (!controller.signal.aborted) setEditAccessLoading(false);
     }
   };
 
   const closeUserAccessEditor = () => {
     if (editAccessSaving) return;
+    if (editAccessDirty && !window.confirm("权限有未保存的修改。放弃修改并关闭？")) return;
+    editAccessRequestRef.current?.abort();
     setEditingUserAccess(null);
     restoreMemberListView();
   };
@@ -4971,37 +5657,41 @@ export default function AdminPage() {
       if (hasMemberPermissionsManagePermission) setUnlockDialogRequested(true);
       return;
     }
-    if (!editingUserAccess || editAccessLoading || editAccessSaving || !editAccessIntegrityValid) return;
+    if (!editingUserAccess || !editAccessReview || !editAccessDirty || editAccessLoading || editAccessSaving || !editAccessIntegrityValid || !editAccessResources?.categoriesRead) return;
+    const body = {
+      userId: editingUserAccess.id,
+      featureNavigationKeys: normalizeFeatureNavigationKeys(editFeatureNavigationKeys),
+      agentNavigationKeys: normalizeAllowedAgentNavigationKeys(editAccessCategories),
+      expectedRevision: editAccessRevision,
+      reason: editAccessReason.trim() || "管理员调整会员功能权限",
+      sourceProfileKey: editAccessProfile?.key || null,
+      sourceProfileVersion: editAccessProfile?.version || null,
+    };
+    const signature = JSON.stringify(body);
+    if (editAccessSaveRef.current?.signature !== signature) {
+      editAccessSaveRef.current = { signature, key: `member-permission:${body.userId}:${crypto.randomUUID()}` };
+    }
+    const idempotencyKey = editAccessSaveRef.current.key;
     setEditAccessSaving(true);
+    setEditAccessError("");
     try {
-      const allowedCategories = normalizeAllowedAgentNavigationKeys(editAccessCategories);
-      const featureNavigationKeys = normalizeFeatureNavigationKeys(editFeatureNavigationKeys);
-      const idempotencyKey = `member-permission:${editingUserAccess.id}:${crypto.randomUUID()}`;
       const res = await fetch("/api/admin/users/permissions", {
         method: "PUT",
         headers: { ...authHeaders, "Idempotency-Key": idempotencyKey },
-        body: JSON.stringify({
-          userId: editingUserAccess.id,
-          featureNavigationKeys,
-          agentNavigationKeys: allowedCategories,
-          expectedRevision: editAccessRevision,
-          idempotencyKey,
-          reason: editAccessReason.trim() || "管理员调整会员功能权限",
-          sourceProfileKey: editAccessProfile?.key || null,
-          sourceProfileVersion: editAccessProfile?.version || null,
-        }),
+        body: JSON.stringify({ ...body, idempotencyKey }),
       });
-      if (res.ok) {
-        showSuccessAndSync(`已更新 ${editingUserAccess.name || editingUserAccess.displayName || editingUserAccess.username} 的功能权限`);
-        setEditingUserAccess(null);
-        await loadUsers();
-        restoreMemberListView();
-      } else {
-        const data = await res.json();
-        showMessage("error", data.error || "更新失败");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success !== true) {
+        setEditAccessError(data.error || "暂未确认保存结果，请重试核对。");
+        return;
       }
+      showSuccessAndSync(`已更新 ${editingUserAccess.name || editingUserAccess.displayName || editingUserAccess.username} 的功能权限`);
+      setEditingUserAccess(null);
+      editAccessSaveRef.current = null;
+      await loadUsers();
+      restoreMemberListView();
     } catch {
-      showMessage("error", "网络错误");
+      setEditAccessError("网络异常，暂未确认是否保存。再次确认会复用本次操作编号。");
     } finally {
       setEditAccessSaving(false);
     }
@@ -5196,7 +5886,10 @@ export default function AdminPage() {
   };
 
   const handleAddAgent = async () => {
-    if (!canManageAgentConfiguration) return;
+    if (!canManageAgentConfiguration || agentAddInFlight.current || avatarUploading || addAgentCoverUploading) return;
+    if (!newAgent.name.trim()) { showMessage("error", "请填写智能体名称。"); return; }
+    agentAddInFlight.current = true;
+    setAgentAddBusy(true);
     try {
       const { modelId, ...rest } = newAgent;
       const convertedPresetFields = templateToPreset(addPresetFields);
@@ -5206,10 +5899,12 @@ export default function AdminPage() {
       const data = await res.json();
       if (res.ok) { showSuccessAndSync(`智能体 ${newAgent.name} 创建成功`); setShowAddAgent(false); setAddShowAdvanced(false); setNewAgent({ name: "", description: "", avatar: "", category: "通用", source: "llm", botId: "", model: "deepseek-v4-flash", systemPrompt: "", costPerMessage: 10, sortOrder: 0, cozeCodingApiUrl: "", cozeCodingApiToken: "", cozeCodingProjectId: "", isActive: true, output_style: undefined, enable_think_tags: false, proxyUrl: "", deepThinkingType: 0, deductDeepThink: 1, maxContextRounds: 0, maxContextTokens: 0, maxReplyTokens: 16384, timeout: 300, enableWebSearch: false, temperature: undefined, response_format: undefined, token_billing_enabled: false, input_cost_per_million: undefined, output_cost_per_million: undefined, cached_cost_per_million: undefined, profit_margin: undefined, token_rounding_unit: 0, modelId: "", frequencyLimit: 50, imageParsing: "none", fileParsing: "none", guide_message: "" }); setAvatarPreview(""); setAddAgentSource("llm"); setAddPresetFields([]); setAddAgentCoverUrl(""); setAddAgentCoverPreview(""); setPendingAddAvatarKey(""); setPendingAddCoverKey(""); loadAgents(); }
       else { showMessage("error", data.error || "创建失败"); }
-    } catch { showMessage("error", "网络错误"); }
+    } catch { showMessage("error", "未能确认新增结果，请先刷新列表核对。"); }
+    finally { agentAddInFlight.current = false; setAgentAddBusy(false); }
   };
 
   const handleCancelAddAgent = () => {
+    if (agentAddInFlight.current) return;
     if (pendingAddAvatarKey) void discardPendingAgentImage(pendingAddAvatarKey);
     if (pendingAddCoverKey) void discardPendingAgentImage(pendingAddCoverKey);
     setPendingAddAvatarKey("");
@@ -5622,7 +6317,8 @@ export default function AdminPage() {
   };
 
   const handleUpdateAgent = async () => {
-    if (!canManageAgentConfiguration || agentSaveBusy || agentSaveInFlightRef.current) return;
+    if (!canManageAgentConfiguration || agentSaveBusy || agentSaveInFlightRef.current || editAvatarUploading || editAgentCoverUploading || (singleAvatarGenerating && singleAvatarMode === "edit")) return;
+    setAgentEditError("");
     if (editPromptReading) { showMessage("error", "提示词文件正在读取，请稍后保存"); return; }
     if (!editingAgent || !editingAgent.name) { showMessage("error", "请填写智能体名称"); return; }
     const saveSession = agentEditSession;
@@ -5685,11 +6381,11 @@ export default function AdminPage() {
         loadAgents();
       }
       else if (res.status === 409 && data.code === "AGENT_CONFIG_REVISION_CONFLICT") {
-        showMessage("error", "该智能体已在另一端更新。为避免覆盖，请关闭编辑窗口并重新打开后再合并修改。");
-        loadAgents();
+        setAgentEditError("另一端已更新该智能体。当前修改保留，请核对后重新打开最新版本。");
+        void loadAgents();
       }
-      else { showMessage("error", data.error || "更新失败"); }
-    } catch { if (isCurrentSession()) showMessage("error", "更新失败"); }
+      else { setAgentEditError(data.error || "保存失败，请核对后重试。"); }
+    } catch { if (isCurrentSession()) setAgentEditError("保存回执未收到。当前修改保留，请刷新列表核对结果。"); }
     finally {
       if (!saved) restoreFailedContractDraft();
       if (isCurrentSession()) directorContractActionRef.current = null;
@@ -5699,20 +6395,37 @@ export default function AdminPage() {
   };
 
   const handleDeleteAgent = (agent: AgentInfo) => {
+    if (!canManageAgents || agentsReadState !== "ready") return;
     confirmWithPassword(`删除智能体「${agent.name}」（删除后将移至回收站）`, async () => {
-      try {
-        const revision = Number(agent.config_revision);
-        if (!Number.isSafeInteger(revision) || revision < 1) throw new Error("AGENT_EXPECTED_REVISION_REQUIRED");
-        const res = await fetch(`/api/admin/agents?id=${encodeURIComponent(agent.id)}&expected_revision=${revision}`, { method: "DELETE", headers: authHeaders });
-        if (res.ok) { showSuccessAndSync("已移至回收站"); loadAgents(); loadTrashedAgents(); }
-        else { const data = await res.json(); showMessage("error", res.status === 409 ? "该智能体已在另一端更新，请刷新后重试。" : (data.error || "删除失败")); if (res.status === 409) loadAgents(); }
-      } catch { showMessage("error", "缺少有效配置版本，请刷新后重试。"); loadAgents(); }
+      await runAgentRowAction(agent.id, async () => {
+        try {
+          const revision = Number(agent.config_revision);
+          if (!Number.isSafeInteger(revision) || revision < 1) throw new Error("AGENT_EXPECTED_REVISION_REQUIRED");
+          const res = await fetch(`/api/admin/agents?id=${encodeURIComponent(agent.id)}&expected_revision=${revision}`, { method: "DELETE", headers: authHeaders });
+          if (res.ok) {
+            await loadAgents();
+            showSuccessAndSync("已移至回收站");
+          } else {
+            const data = await res.json();
+            showMessage("error", res.status === 409 ? "该智能体已在另一端更新，请刷新后重试。" : (data.error || "删除失败"));
+            if (res.status === 409) void loadAgents();
+          }
+        } catch {
+          showMessage("error", "未能确认删除结果，请刷新列表核对。");
+          void loadAgents();
+        }
+      });
     });
   };
 
-  const handleDuplicateAgent = async (agent: AgentInfo) => {
-    if (!canManageAgentConfiguration) return;
-    try {
+  const handleDuplicateAgent = async (listing: AgentInfo) => {
+    if (!canManageAgentConfiguration || agentDetailBusy) return;
+    const canCopyPrompt = canReadPrompts && canEditPrompts;
+    if (!canCopyPrompt && !window.confirm("当前权限可复制配置，提示词需由有权限的管理员补齐。继续吗？")) return;
+    await runAgentRowAction(listing.id, async () => {
+      const agent = await readAgentDetail(listing.id, true, canCopyPrompt);
+      if (!agent) return;
+      try {
       // 副本排到正本后面紧挨着
       const duplicateSortOrder = (agent.sort_order || 0) + 1;
       const body: Record<string, unknown> = {
@@ -5724,7 +6437,7 @@ export default function AdminPage() {
         bot_id: agent.bot_id || '',
         model: agent.model || 'deepseek-v4-flash',
         system_prompt: agent.system_prompt || '',
-        cost_per_message: agent.cost_per_message || 10,
+        cost_per_message: agent.cost_per_message ?? 10,
         base_fee: agent.base_fee || 0,
         is_active: false, // 副本默认禁用，需管理员审核后启用
         coze_coding_api_url: agent.coze_coding_api_url || '',
@@ -5758,7 +6471,7 @@ export default function AdminPage() {
         guide_message: agent.guide_message || '',
         sort_order: duplicateSortOrder,
       };
-      if (!canEditPrompts) delete body.system_prompt;
+      if (!canCopyPrompt) delete body.system_prompt;
       const res = await fetch("/api/admin/agents", { method: "POST", headers: authHeaders, body: JSON.stringify(body) });
       if (res.ok) {
         await loadAgents();
@@ -5767,10 +6480,19 @@ export default function AdminPage() {
         const data = await res.json();
         showMessage("error", data.error || "创建副本失败");
       }
-    } catch { showMessage("error", "网络错误"); }
+      } catch { showMessage("error", "未能确认副本是否创建，请刷新列表核对。"); }
+    });
+  };
+
+  const openAgentEditor = async (listing: AgentInfo) => {
+    if (!canManageAgentConfiguration || agentDetailBusy) return;
+    closeAgentPrompt();
+    const agent = await readAgentDetail(listing.id, true, canReadPrompts);
+    if (agent) handleEditAgent(agent);
   };
 
   const handleEditAgent = (agent: AgentInfo) => {
+    setAgentEditError("");
     const session = ++agentEditSessionRef.current;
     agentPromptReadRef.current += 1;
     setAgentEditSession(session);
@@ -5790,8 +6512,15 @@ export default function AdminPage() {
     void loadDrawingModels();
   };
 
+  const agentEditorHasChanges = Boolean(editingAgent && editOriginalAgentRef.current && (
+    directorContractActionRef.current || Object.keys(buildAgentUpdatePayload(editingAgent, editOriginalAgentRef.current, canEditPrompts))
+      .some(key => key !== "agentId" && key !== "expected_revision")
+  ));
+  agentDraftDirty.current = agentEditorHasChanges || Object.keys(pendingAgentSortOrders).length > 0;
+
   const handleCancelEdit = () => {
-    if (agentEditSessionRef.current !== agentEditSession) return;
+    if (agentEditSessionRef.current !== agentEditSession || agentSaveInFlightRef.current) return;
+    if (agentEditorHasChanges && !window.confirm("放弃这次未保存的智能体修改？")) return;
     if (pendingEditAvatarKey) void discardPendingAgentImage(pendingEditAvatarKey);
     if (pendingEditCoverKey) void discardPendingAgentImage(pendingEditCoverKey);
     setPendingEditAvatarKey("");
@@ -5802,20 +6531,37 @@ export default function AdminPage() {
     setEditShowAdvanced(false);
   };
 
-  const handleToggleAgentActive = async (agent: AgentInfo) => {
-    try {
-      const res = await fetch("/api/admin/agents", { method: "PUT", headers: authHeaders, body: JSON.stringify(buildAgentMutationPayload(agent, { isActive: !agent.is_active })) });
-      if (res.ok) { showSuccessAndSync(agent.is_active ? "已禁用" : "已启用"); loadAgents(); }
-      else if (res.status === 409) { showMessage("error", "该智能体已在另一端更新，请刷新后重试。"); loadAgents(); }
-    } catch { showMessage("error", "缺少有效配置版本，请刷新后重试。"); loadAgents(); }
+  const updateAgentListField = async (agent: AgentInfo, changes: Record<string, unknown>, success: string, failure: string) => {
+    if (!canManageAgents || agentsReadState !== "ready") return;
+    await runAgentRowAction(agent.id, async () => {
+      try {
+        const res = await fetch("/api/admin/agents", { method: "PUT", headers: authHeaders, body: JSON.stringify(buildAgentMutationPayload(agent, changes)) });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.success) {
+          const refreshed = await loadAgents();
+          if (refreshed) showSuccessAndSync(success);
+          else showMessage("error", `${success}，列表刷新失败，请重新读取。`);
+        } else if (res.status === 409) {
+          showMessage("error", "该智能体已在另一端更新，列表将重新读取。");
+          void loadAgents();
+        } else {
+          showMessage("error", data?.error || failure);
+        }
+      } catch {
+        showMessage("error", "未能确认修改，请刷新核对后重试。");
+      }
+    });
   };
 
+  const handleToggleAgentActive = (agent: AgentInfo) => updateAgentListField(
+    agent, { isActive: !agent.is_active }, agent.is_active ? "已停用" : "已启用", "状态更新失败。"
+  );
+
   const handleTestCozeConnection = async () => {
+    if (!canManageIntegrations || settingsSaving || cozeTesting || hasUnsavedCozeSettings) return;
     setCozeTestResult(null);
+    setCozeTesting(true);
     try {
-      // Save first so test uses latest settings
-      const saved = await saveSettings("integrations", false, COZE_CONNECTION_SETTING_FIELDS);
-      if (!saved) return;
       const res = await fetch("/api/coze/test", { method: "POST", headers: authHeaders });
       const data = await res.json();
       setCozeTestResult(data);
@@ -5828,21 +6574,57 @@ export default function AdminPage() {
     } catch {
       setCozeTestResult({ connected: false, error: "网络错误" });
       showMessage("error", "测试连接失败");
+    } finally {
+      setCozeTesting(false);
     }
   };
 
   // ─── Category CRUD ───
   const handleAddCategory = async () => {
+    if (!canManageAgents || categoryCreating) return;
     if (!newCategoryName.trim()) { showMessage("error", "请输入分类名称"); return; }
+    setCategoryCreating(true);
     try {
       const res = await fetch("/api/admin/categories", {
         method: "POST", headers: authHeaders,
         body: JSON.stringify({ name: newCategoryName.trim(), icon: newCategoryIcon.trim(), sortOrder: (categories.length + 1) * 100 }),
       });
       const data = await res.json();
-      if (data.success) { showSuccessAndSync(`分类"${newCategoryName}"创建成功`); setNewCategoryName(""); setNewCategoryIcon(""); loadCategories(); }
-      else { showMessage("error", data.error || "创建失败"); }
-    } catch { showMessage("error", "创建失败"); }
+      if (!res.ok || !data.success || !data.category?.id) {
+        showMessage("error", data.error || "创建失败");
+        return;
+      }
+      setNewCategoryName("");
+      setNewCategoryIcon("");
+      setSelectedDisplayCategory(null);
+      setSelectedCategoryId(data.category.id);
+      await loadCategories();
+      showSuccessAndSync("分类已创建，可在此分类添加智能体");
+    } catch {
+      showMessage("error", "创建结果未确认，请刷新分类列表后再试。");
+    } finally {
+      setCategoryCreating(false);
+    }
+  };
+
+  const enableIndependentCategoryAccess = async (category: AdminAgentCategory) => {
+    if (!canManageAgents || !canManageMemberPermissions || category.independent_member_access) return;
+    if (!window.confirm("让「" + category.name + "」单独授权？原有分组授权将不再覆盖这个分类。之后可在会员档案和权益与礼包中给指定会员开通。")) return;
+    try {
+      const response = await fetch("/api/admin/categories", {
+        method: "PUT", headers: authHeaders,
+        body: JSON.stringify({ categoryId: category.id, enableIndependentMemberAccess: true }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        showMessage("error", body.error || "独立授权设置未保存");
+        return;
+      }
+      await loadCategories();
+      showSuccessAndSync("已启用独立授权，可在会员档案和礼包中单独选择此分类。");
+    } catch {
+      showMessage("error", "设置结果未确认，请刷新分类列表核对。");
+    }
   };
 
   const handleUpdateCategory = async (categoryId: string) => {
@@ -5858,23 +6640,33 @@ export default function AdminPage() {
     } catch { showMessage("error", "更新失败"); }
   };
 
-  // 批量保存分类排序号
   const handleSaveSortOrders = async () => {
+    if (!canManageAgents || categorySortSaving) return;
     const entries = Object.entries(pendingSortOrders);
-    if (entries.length === 0) return;
-    let allOk = true;
-    for (const [categoryId, sortOrder] of entries) {
-      try {
-        const res = await fetch("/api/admin/categories", {
-          method: "PUT", headers: authHeaders,
-          body: JSON.stringify({ categoryId, sortOrder }),
-        });
-        const data = await res.json();
-        if (!data.success) allOk = false;
-      } catch { allOk = false; }
+    if (!entries.length || !window.confirm("保存新的分类显示顺序？")) return;
+    setCategorySortSaving(true);
+    const savedIds: string[] = [];
+    try {
+      for (const [categoryId, sortOrder] of entries) {
+        try {
+          const res = await fetch("/api/admin/categories", {
+            method: "PUT", headers: authHeaders,
+            body: JSON.stringify({ categoryId, sortOrder }),
+          });
+          if (res.ok && (await res.json()).success) savedIds.push(categoryId);
+        } catch {
+          // Preserve the draft for entries without a confirmed response.
+        }
+      }
+      setPendingSortOrders(current => Object.fromEntries(
+        Object.entries(current).filter(([categoryId]) => !savedIds.includes(categoryId)),
+      ));
+      await loadCategories();
+      if (savedIds.length === entries.length) showSuccessAndSync("分类顺序已保存");
+      else showMessage("error", "部分顺序未确认，未确认的修改仍保留，可继续核对或重试。");
+    } finally {
+      setCategorySortSaving(false);
     }
-    if (allOk) { showSuccessAndSync("排序已保存"); setPendingSortOrders({}); loadCategories(); }
-    else { showMessage("error", "部分排序保存失败"); loadCategories(); }
   };
 
   // 保存智能体排序号
@@ -5924,46 +6716,38 @@ export default function AdminPage() {
       showMessage("error", "请先保存或放弃当前排序，再迁移智能体。");
       return;
     }
-    try {
-      const agent = agents.find((item) => item.id === agentId);
-      if (!agent) throw new Error("AGENT_NOT_FOUND");
-      const res = await fetch("/api/admin/agents", {
-        method: "PUT", headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify(buildAgentMutationPayload(agent, { category: targetCategory })),
-      });
-      const data = await res.json();
-      if (data.success) { showSuccessAndSync("智能体已迁移"); loadAgents(); loadCategories(); }
-      else { showMessage("error", data.error || "迁移失败"); }
-    } catch { showMessage("error", "迁移失败"); }
+    const agent = agents.find((item) => item.id === agentId);
+    if (agent) await updateAgentListField(agent, { category: targetCategory }, "智能体已迁移", "迁移分类失败。");
   };
-
 
   // 拖拽排序：在智能体列表中拖拽调整顺序
   // 获取过滤并排序后的智能体列表
-  const getCategoryFilteredAgents = () => {
-    let filtered = agents;
-    if (selectedDisplayCategory) return agents.filter((agent) => displayCategory(agent) === selectedDisplayCategory);
-    if (selectedCategoryId) {
-      const cat = categories.find((c) => c.id === selectedCategoryId);
-      if (cat) {
-        filtered = agents.filter((a) => a.category === cat.name);
-      }
-    }
-    return filtered;
-  };
-  const getFilteredAndSortedAgents = () => {
-    const filtered = filterAdminAgents(getCategoryFilteredAgents(), agentSearchQuery, llmModels);
-    // 按分类排序顺序 + 智能体排序号排序
-    const catOrderMap = new Map(categories.map((c, i) => [c.name, i]));
-    return [...filtered].sort((a, b) => {
-      const catA = catOrderMap.get(a.category) ?? 999;
-      const catB = catOrderMap.get(b.category) ?? 999;
-      if (catA !== catB) return catA - catB;
-      const orderA = pendingAgentSortOrders[a.id] !== undefined ? pendingAgentSortOrders[a.id] : (a.sort_order ?? 0);
-      const orderB = pendingAgentSortOrders[b.id] !== undefined ? pendingAgentSortOrders[b.id] : (b.sort_order ?? 0);
-      return orderA - orderB;
+  const categoryAgentRows = useMemo(() => {
+    if (selectedDisplayCategory) return agents.filter(agent => displayCategory(agent) === selectedDisplayCategory);
+    const category = selectedCategoryId ? categories.find(item => item.id === selectedCategoryId) : null;
+    return category ? agents.filter(agent => agent.category === category.name) : agents;
+  }, [agents, categories, selectedCategoryId, selectedDisplayCategory]);
+
+  const filteredAgentRows = useMemo(() => {
+    const searched = filterAdminAgents(categoryAgentRows, agentSearchQuery, llmModels);
+    const order = new Map(categories.map((category, index) => [category.name, index]));
+    const matchesStatus = (agent: AgentInfo) => agentStatusFilter === "all"
+      || (agentStatusFilter === "hidden" ? agent.user_access === "hidden" : agent.user_access !== "hidden"
+        && (agentStatusFilter === "available" ? agent.is_active : !agent.is_active));
+    return searched.filter(matchesStatus).sort((a, b) => {
+      const categoryDifference = (order.get(a.category) ?? 999) - (order.get(b.category) ?? 999);
+      return categoryDifference || (pendingAgentSortOrders[a.id] ?? a.sort_order ?? 0) - (pendingAgentSortOrders[b.id] ?? b.sort_order ?? 0);
     });
-  };
+  }, [agentSearchQuery, agentStatusFilter, categoryAgentRows, categories, llmModels, pendingAgentSortOrders]);
+
+  const pageSize = 24;
+  const batchSelectableAgents = filteredAgentRows.filter((agent) => agent.source === "llm");
+  const agentPageCount = Math.max(1, Math.ceil(filteredAgentRows.length / pageSize));
+  const displayedAgentPage = Math.min(agentListPage, agentPageCount);
+  const agentPageRows = agentOrderingMode && canManageAgents
+    ? filteredAgentRows : filteredAgentRows.slice((displayedAgentPage - 1) * pageSize, displayedAgentPage * pageSize);
+  const listedAgentModels = useMemo(() => new Map(llmModels.map(model => [model.id, model.model_name])), [llmModels]);
+
   const handleDragReorderAgent = async (draggedId: string, targetId: string, position: "before" | "after") => {
     if (!canDragAgentRows || draggedId === targetId) return;
     const dragged = agents.find((agent) => agent.id === draggedId);
@@ -6045,96 +6829,164 @@ const handleDeleteCategory = async () => {
     }
   };
 
-  const handleRecharge = async () => {
-    if (!rechargeUserId) { showMessage("error", "请选择学员"); return; }
-    const targetUser = users.find((user) => user.id === rechargeUserId);
-    if (isFixtureUser(targetUser)) { showMessage("error", "测试/验收账号禁止充值，请使用隔离测试库"); return; }
-    if (!rechargeYuan || rechargeYuan <= 0) { showMessage("error", "充值金额必须大于0"); return; }
-    const creditsPerYuan = Number(settings.credits_per_yuan) || 50;
-    const creditAmount = rechargeYuan * creditsPerYuan;
-    const totalCredits = creditAmount + bonusCredits;
-    const desc = bonusCredits > 0
-      ? `充值${rechargeYuan}元=${creditAmount}积分 + 赠送${bonusCredits}积分（合计${totalCredits}积分）`
-      : `充值${rechargeYuan}元=${creditAmount}积分`;
-    if (await runAdminWallet("credit_topup", { userId: rechargeUserId, amount: totalCredits, description: desc, notifyUser: rechargeNotifyUser })) {
-      setRechargeUserId(""); setBonusCredits(0); setRechargeNotifyUser(false);
+  const reviewWalletChange = (kind: AdminWalletKind, target: UserInfo, payload: AdminWalletPayload,
+    title: string, change: string, note: string, reset: () => void) => {
+    if (!canAdjustWallet) {
+      if (hasWalletAdjustPermission) setUnlockDialogRequested(true);
+      return;
     }
+    setWalletReview({
+      title,
+      name: target.name || target.displayName || target.username || "所选会员",
+      account: target.username || target.phone || target.email,
+      change,
+      note,
+      notify: payload.notifyUser === true,
+      onConfirm: async () => {
+        if (walletBusyRef.current) return;
+        if (await runAdminWallet(kind, payload)) reset();
+        setWalletReview(null);
+      },
+    });
   };
 
-  const handleAdjustCredits = async () => {
-    if (!adjustUserId) { showMessage("error", "请选择学员"); return; }
-    const targetUser = users.find((user) => user.id === adjustUserId);
-    if (isFixtureUser(targetUser)) { showMessage("error", "测试/验收账号禁止调整积分，请使用隔离测试库"); return; }
-    if (await runAdminWallet("credit_set", { userId: adjustUserId, credits: adjustCredits, notifyUser: adjustNotifyUser })) {
-      setAdjustUserId(""); setAdjustCredits(5000); setAdjustNotifyUser(false);
+  const validWalletCredits = (credits: number) => credits >= 0
+    && Number.isSafeInteger(Math.round(credits * 1_000_000)) && Number(credits.toFixed(6)) === credits;
+  const formatWalletCredits = (credits: number) => credits.toLocaleString("zh-CN", { maximumFractionDigits: 6 });
+
+  const handleRecharge = () => {
+    const target = users.find(user => user.id === rechargeUserId);
+    if (!target || isFixtureUser(target)) { showMessage("error", "请选择可入账的会员"); return; }
+    const amount = normalizeRechargeAmount(rechargeYuan);
+    if (amount === null || !validWalletCredits(bonusCredits)) {
+      showMessage("error", "请填写有效金额和赠送积分，积分最多保留六位小数");
+      return;
     }
+    if (walletRate === null) { showMessage("error", "已发布的积分汇率暂不可读"); return; }
+    const base = rechargeCreditsForAmount(amount, walletRate);
+    const total = base + bonusCredits;
+    if (!validWalletCredits(total) || total <= 0) { showMessage("error", "请核对本次到账积分"); return; }
+    const description = `手工积分入账：¥${amount.toFixed(2)} 按已发布汇率折算 ${base} 积分${bonusCredits > 0 ? `，赠送 ${bonusCredits} 积分` : ""}`;
+    reviewWalletChange("credit_topup", target, { userId: target.id, amount: total, description, notifyUser: rechargeNotifyUser },
+      "核对手工积分入账", `增加 ${formatWalletCredits(total)} 积分`,
+      `折算 ${base.toLocaleString("zh-CN")} 积分，赠送 ${formatWalletCredits(bonusCredits)} 积分。本次按手工入账留痕。`,
+      () => { setRechargeUserId(""); setBonusCredits(0); setRechargeNotifyUser(false); });
   };
 
-  const handleCashTopup = async () => {
-    if (!cashTopupUserId) { showMessage("error", "请选择学员"); return; }
-    const targetUser = users.find((user) => user.id === cashTopupUserId);
-    if (isFixtureUser(targetUser)) { showMessage("error", "测试/验收账号禁止现金充值，请使用隔离测试库"); return; }
-    if (cashTopupAmount <= 0) { showMessage("error", "请输入有效金额"); return; }
-    if (await runAdminWallet("cash_topup", { userId: cashTopupUserId, amount: cashTopupAmount, description: `管理员充值 ¥${cashTopupAmount}`, notifyUser: cashNotifyUser })) {
-      setCashTopupUserId(""); setCashTopupAmount(50); setCashNotifyUser(false);
+  const handleAdjustCredits = () => {
+    const target = users.find(user => user.id === adjustUserId);
+    if (!target || isFixtureUser(target) || target.role === "admin") { showMessage("error", "请选择可调整的会员"); return; }
+    if (!validWalletCredits(adjustCredits)) {
+      showMessage("error", "请填写有效的非负积分，最多保留六位小数");
+      return;
+    }
+    reviewWalletChange("credit_set", target, { userId: target.id, credits: adjustCredits, notifyUser: adjustNotifyUser },
+      "核对积分覆盖", `将积分设为 ${formatWalletCredits(adjustCredits)}`,
+      `页面当前显示 ${formatWalletCredits(Number(target.credits || 0))} 积分。提交后会以填写的积分数作为该会员余额。`,
+      () => { setAdjustUserId(""); setAdjustCredits(5000); setAdjustNotifyUser(false); });
+  };
+
+  const handleCashTopup = () => {
+    const target = users.find(user => user.id === cashTopupUserId);
+    if (!target || isFixtureUser(target) || target.role === "admin") { showMessage("error", "请选择可入账的会员"); return; }
+    const amount = normalizeRechargeAmount(cashTopupAmount);
+    if (amount === null) { showMessage("error", "请输入有效金额，最多两位小数"); return; }
+    reviewWalletChange("cash_topup", target, { userId: target.id, amount, description: `管理员手工现金入账 ¥${amount.toFixed(2)}`, notifyUser: cashNotifyUser },
+      "核对手工现金入账", `增加 ¥${amount.toFixed(2)}`, "本次按手工入账留痕，会员可在资金记录查询。",
+      () => { setCashTopupUserId(""); setCashTopupAmount(50); setCashNotifyUser(false); });
+  };
+
+  const closeMemberDossier = () => {
+    memberDossierRequestRef.current?.abort();
+    memberDossierRequestRef.current = null;
+    setViewingUserTransactions(null);
+  };
+
+  const readMemberLifecycle = async (userId: string, signal: AbortSignal): Promise<NonNullable<typeof memberLifecycle>> => {
+    const response = await fetch(`/api/admin/users/lifecycle?userId=${encodeURIComponent(userId)}`, {
+      headers: authHeaders, cache: "no-store", signal,
+    });
+    const data = await response.json();
+    if (!response.ok || !Array.isArray(data.events) || typeof data.summary?.memberStatus !== "string") {
+      throw new Error("MEMBER_LIFECYCLE_UNAVAILABLE");
+    }
+    return { events: data.events, summary: data.summary };
+  };
+
+  const retryMemberLifecycle = async () => {
+    const signal = memberDossierRequestRef.current?.signal;
+    if (!viewingUserTransactions || !canViewBilling || !signal || signal.aborted || memberLifecycleRetrying) return;
+    setMemberLifecycleRetrying(true);
+    try {
+      const lifecycle = await readMemberLifecycle(viewingUserTransactions.id, signal);
+      if (!signal.aborted) setMemberLifecycle(lifecycle);
+    } catch {
+      if (!signal.aborted) setMemberLifecycle(null);
+    } finally {
+      if (!signal.aborted) setMemberLifecycleRetrying(false);
     }
   };
 
   const loadUserTransactions = async (user: UserInfo) => {
+    memberDossierRequestRef.current?.abort();
+    const controller = new AbortController();
+    memberDossierRequestRef.current = controller;
+    const { signal } = controller;
     setViewingUserTransactions(user);
     setTransactionLoading(true);
     setTransactionData(null);
     setMemberUsageSummary(null);
     setMemberLifecycle(null);
+    setMemberLifecycleRetrying(false);
     setLoginLogs([]);
     setTransactionTab(canViewBilling ? "lifecycle" : canViewMemberSecurity ? "login" : "all");
     setTransactionFilter("all");
     try {
       const billingPromise = canViewBilling
-        ? fetch(`/api/admin/user-transactions?userId=${user.id}`, { headers: authHeaders })
+        ? fetch(`/api/admin/user-transactions?userId=${encodeURIComponent(user.id)}`, { headers: authHeaders, signal })
         : Promise.resolve(null);
       const loginPromise = canViewMemberSecurity
-        ? fetch(`/api/admin/login-logs?userId=${user.id}&pageSize=50`, { headers: authHeaders })
+        ? fetch(`/api/admin/login-logs?userId=${encodeURIComponent(user.id)}&pageSize=50`, { headers: authHeaders, signal })
         : Promise.resolve(null);
       const lifecyclePromise = canViewBilling
-        ? fetch(`/api/admin/users/lifecycle?userId=${user.id}`, { headers: authHeaders, cache: "no-store" })
+        ? readMemberLifecycle(user.id, signal)
         : Promise.resolve(null);
       const chatPromise = canViewMemberContent
-        ? fetch(`/api/admin/user-chats?user_id=${user.id}&pageSize=1`, { headers: authHeaders })
+        ? fetch(`/api/admin/user-chats?user_id=${encodeURIComponent(user.id)}&pageSize=1`, { headers: authHeaders, signal })
         : Promise.resolve(null);
-      const [billingResponse, loginResponse, chatResponse, lifecycleResponse] = await Promise.all([
+      const [billingResult, loginResult, chatResult, lifecycleResult] = await Promise.allSettled([
         billingPromise,
         loginPromise,
         chatPromise,
         lifecyclePromise,
       ]);
-      const [billingData, loginData, chatData, lifecycleData] = await Promise.all([
+      if (signal.aborted) return;
+      const billingResponse = billingResult.status === "fulfilled" ? billingResult.value : null;
+      const loginResponse = loginResult.status === "fulfilled" ? loginResult.value : null;
+      const chatResponse = chatResult.status === "fulfilled" ? chatResult.value : null;
+      const [billingData, loginData, chatData] = await Promise.all([
         billingResponse?.json().catch(() => ({})) || Promise.resolve({}),
         loginResponse?.json().catch(() => ({})) || Promise.resolve({}),
         chatResponse?.json().catch(() => ({})) || Promise.resolve({}),
-        lifecycleResponse?.json().catch(() => ({})) || Promise.resolve({}),
       ]);
-      if (billingResponse && (!billingResponse.ok || !billingData.success)) {
+      if (signal.aborted) return;
+      if (canViewBilling && (!billingResponse?.ok || !billingData.success)) {
         showMessage("error", billingData.error || "资金档案加载失败");
       }
       const nextTransactionData = billingResponse?.ok && billingData.success
         ? billingData.data
         : { summary: {}, transactions: [], revenueSummary: {}, revenueRecords: [], videoRecords: [], dailyStats: [], paymentOrders: [] };
-      if (canViewBilling && nextTransactionData.summary) {
-        nextTransactionData.summary.creditBalance = user.credits;
-        nextTransactionData.summary.cashBalance = user.cashBalance ?? user.cash_balance ?? 0;
-      }
       setTransactionData(nextTransactionData);
       setLoginLogs(loginResponse?.ok ? (loginData.logs || loginData.data || []) : []);
       setMemberUsageSummary({
         login: loginResponse?.ok ? (loginData.summary || { total: 0, success: 0, failed: 0, today: 0 }) : { total: 0, success: 0, failed: 0, today: 0 },
         conversationCount: chatResponse?.ok ? Number(chatData.total || 0) : 0,
       });
-      setMemberLifecycle(lifecycleResponse?.ok ? { events: lifecycleData.events || [], summary: lifecycleData.summary || {} } : { events: [] });
+      setMemberLifecycle(lifecycleResult.status === "fulfilled" ? lifecycleResult.value : null);
     } catch {
-      showMessage("error", "网络错误");
+      if (!signal.aborted) showMessage("error", "档案读取失败，请重试");
     } finally {
-      setTransactionLoading(false);
+      if (!signal.aborted) setTransactionLoading(false);
     }
   };
 
@@ -6185,6 +7037,14 @@ const handleDeleteCategory = async () => {
     showSuccess = true,
     fieldKeys: readonly (keyof PlatformSettings)[] = adminPlatformSettingKeysForScope(scope) as readonly (keyof PlatformSettings)[],
   ): Promise<boolean> => {
+    if (!sensitiveUnlockedRef.current) {
+      setUnlockDialogRequested(true);
+      return false;
+    }
+    if (scopeReadStatus[scope] !== "ready") {
+      showMessage("error", "保存前需要读取当前配置。请先重新读取再试。");
+      return false;
+    }
     const sourceSettings = settings;
     const theme = normalizeTheme(sourceSettings.theme);
     const s = {
@@ -6225,6 +7085,17 @@ const handleDeleteCategory = async () => {
             : "保存回执未通过数据库读回确认，请刷新后重试");
           return false;
         }
+        if (fieldKeys.includes("page_layout")) {
+          const publishedResponse = await fetch("/api/settings/layout", { cache: "no-store" });
+          const published = await publishedResponse.json().catch(() => ({}));
+          const expected = readMarketplaceLayout(s.page_layout, s.card_layout);
+          if (!publishedResponse.ok || !published.layout || JSON.stringify(readMarketplaceLayout(published.layout)) !== JSON.stringify(expected)) {
+            showMessage("error", "布局保存已提交，但会员端读回尚未确认。请重新读取当前布局后核对。");
+            return false;
+          }
+          invalidateClientBootstrapLayout();
+          announceMarketplaceLayout();
+        }
         const savedFieldValues = Object.fromEntries(fieldKeys.map((key) => [
           key,
           ADMIN_SECRET_SETTING_FIELDS.has(key) ? "" : s[key],
@@ -6232,7 +7103,6 @@ const handleDeleteCategory = async () => {
         setSettings((current) => ({
           ...current,
           ...savedFieldValues,
-          ...(scope === "brand" ? { theme: s.theme, theme_mode: s.theme_mode } : {}),
           ...(scope === "integrations" ? {
             ...(fieldKeys.includes("coze_api_token") ? {
               coze_api_token: "",
@@ -6263,15 +7133,9 @@ const handleDeleteCategory = async () => {
           } : {}),
         }));
         setSettingsBaseline((current) => ({ ...current, ...savedFieldValues }));
-        if (scope === "brand") {
-          applyThemeColorSettings(s);
-          safeLocalStorageSet(STORAGE_KEYS.PLATFORM_THEME, s.theme);
-          safeLocalStorageSet(STORAGE_KEYS.PLATFORM_THEME_MODE, s.theme_mode);
-          previewPlatformAppearance(s.theme, s.theme_mode);
-          invalidateClientBootstrapAppearance();
-          window.dispatchEvent(new Event("theme-updated"));
-        }
-        if (showSuccess) showSuccessAndSync("设置已保存，并已完成数据库读回确认");
+        if (showSuccess) showSuccessAndSync(fieldKeys.includes("page_layout")
+          ? "布局已保存并与会员端配置核对一致"
+          : "设置已保存，并已完成数据库读回确认");
         return true;
       } else {
         showMessage("error", receipt.error || "保存失败");
@@ -6284,17 +7148,16 @@ const handleDeleteCategory = async () => {
     finally { setSettingsSaving(false); }
   };
 
-  const pushDefaultTheme = async (pending?: { theme: string; themeMode: ThemeModePreference }) => {
-    const theme = normalizeTheme(pending?.theme || settings.theme);
-    const themeMode = normalizePlatformThemeMode(theme, pending?.themeMode || settings.theme_mode);
+  const pushDefaultTheme = async () => {
+    if (!themeDraft || themeDraft === pushedPlatformTheme || themePushing) return;
+    const theme = normalizeTheme(themeDraft);
+    const themeMode = modeForTheme(theme);
     const themeName = ADMIN_THEME_OPTIONS.find((item) => item.id === theme)?.name || theme;
     if (!canManageBrandSettings) {
-      pendingThemePublishRef.current = { theme, themeMode };
       setUnlockDialogRequested(true);
-      showMessage("success", "完成安全验证后将自动发布所选主题");
       return;
     }
-    pendingThemePublishRef.current = null;
+    if (!window.confirm(`将「${themeName}」发布为前台默认主题？已有有效个人选择的会员继续使用个人主题。`)) return;
     setThemePushing(true);
     try {
       const res = await fetch("/api/settings/admin?scope=brand", {
@@ -6309,9 +7172,9 @@ const handleDeleteCategory = async () => {
         return;
       }
 
-      const receiptTheme = normalizeTheme(data.settings?.theme);
+      const receiptTheme = data.settings?.theme;
       const receiptMode = normalizeThemeModePreference(data.settings?.theme_mode);
-      if (receiptTheme !== theme || receiptMode !== themeMode) {
+      if (data.success !== true || data.verification !== "database-readback" || receiptTheme !== theme || receiptMode !== themeMode) {
         showMessage("error", "主题写入回执不一致，未标记为已发布");
         return;
       }
@@ -6321,7 +7184,7 @@ const handleDeleteCategory = async () => {
         headers: { "Cache-Control": "no-cache" },
       });
       const publicAppearance = await publicResponse.json().catch(() => ({}));
-      const publicTheme = normalizeTheme(publicAppearance.settings?.theme);
+      const publicTheme = publicAppearance.settings?.theme;
       const publicMode = normalizeThemeModePreference(publicAppearance.settings?.theme_mode);
       if (
         !publicResponse.ok
@@ -6337,9 +7200,9 @@ const handleDeleteCategory = async () => {
       setSettingsBaseline((current) => ({ ...current, theme, theme_mode: themeMode }));
       setPushedPlatformTheme(theme);
       setPushedPlatformThemeMode(themeMode);
+      setThemeDraft(null);
       safeLocalStorageSet(STORAGE_KEYS.PLATFORM_THEME, theme);
       safeLocalStorageSet(STORAGE_KEYS.PLATFORM_THEME_MODE, themeMode);
-      previewPlatformAppearance(theme, themeMode);
       invalidateClientBootstrapAppearance();
       window.dispatchEvent(new Event("theme-updated"));
       showSuccessAndSync(`“${themeName}”已发布并通过全站读回校验`);
@@ -6349,20 +7212,16 @@ const handleDeleteCategory = async () => {
       setThemePushing(false);
     }
   };
-  useEffect(() => {
-    const pending = pendingThemePublishRef.current;
-    if (!pending || !sensitiveUnlocked || !canManageBrandSettings || themePushing) return;
-    pendingThemePublishRef.current = null;
-    void pushDefaultTheme(pending);
-  // Run once after the authoritative step-up state changes. Later renders see
-  // a cleared ref, so an unlocked refresh never replays an earlier publish.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canManageBrandSettings, sensitiveUnlocked]);
   const updateSetting = (key: keyof PlatformSettings, value: string) => {
     setSettings({ ...settings, [key]: value });
   };
 
   const activeTabAllowed = visibleAdminTabSet.has(activeTab);
+  const currentModule = ADMIN_PRIMARY_NAVIGATION.find(module => module.tabs.includes(activeTab));
+  const currentPageName = activeTab === "workspace-models"
+    ? WORKSPACE_PROJECT_NAVIGATION.find(project => project.id === workspaceProject)?.label
+    : currentModule?.tabs.length === 1 ? currentModule.title
+      : ADMIN_SECONDARY_LABELS[activeTab] || ADMIN_TABS_BY_KEY.get(activeTab)?.label;
 
   if (loading) {
     return (
@@ -6379,7 +7238,7 @@ const handleDeleteCategory = async () => {
 
   return (
     <div
-      className="admin-light-shell flex h-screen min-w-0 flex-col bg-[#f5f7fa] text-[#172033]"
+      className={`admin-light-shell ${layoutStyles.shell} flex h-screen min-w-0 flex-col bg-[#f5f7fa] text-[#172033]`}
       data-admin-theme="soft-white"
       data-theme="soft-white"
       data-mode="light"
@@ -6392,10 +7251,10 @@ const handleDeleteCategory = async () => {
         />
       )}
       {/* Header */}
-      <header className="shrink-0 border-b border-[#e4e7ec] bg-white px-4 py-3 sm:px-6">
-        <div className="mx-auto flex w-full max-w-[1800px] flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <header className={`${layoutStyles.header} shrink-0 border-b border-[#e4e7ec] bg-white`}>
+        <div className={`${layoutStyles.headerRow} flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between`}>
           <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-lg bg-[#071d58] shadow-sm">
+              <div className={layoutStyles.brandIcon}>
                 <img
                   src={platformLogoUrl}
                   alt=""
@@ -6406,7 +7265,14 @@ const handleDeleteCategory = async () => {
                   }}
                 />
               </div>
-              <div><h1 className="text-lg font-bold text-[#172033]">管理后台</h1><p className="text-xs text-[#667085]">平台配置与业务运营</p></div>
+              <div className={layoutStyles.brandLine}>
+                <span title={platformBranding.brand.name}>{platformBranding.brand.name}</span>
+                <h1>管理后台</h1>
+                {activeTabAllowed && currentModule && <nav aria-label="当前位置" className={layoutStyles.breadcrumb}>
+                  <span>{currentModule.title}</span>
+                  {currentPageName && currentPageName !== currentModule.title && <><i aria-hidden="true">/</i><strong>{currentPageName}</strong></>}
+                </nav>}
+              </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {/* 全局后台操作 */}
@@ -6423,7 +7289,7 @@ const handleDeleteCategory = async () => {
               <AdminSensitiveUnlockControl
                 token={token}
                 state={adminAccess}
-                onChanged={async () => { await loadAdminAccess(); }}
+                onChanged={loadAdminAccess}
                 forceOpen={unlockDialogRequested}
                 onForceOpenHandled={() => setUnlockDialogRequested(false)}
               />
@@ -6453,14 +7319,15 @@ const handleDeleteCategory = async () => {
       )}
 
       <div className="flex min-h-0 flex-1 overflow-hidden bg-[#f5f7fa]">
-        <aside className="hidden w-[236px] shrink-0 flex-col border-r border-[#e4e7ec] bg-white lg:flex">
-          <div className="border-b border-[#eaecf0] px-5 py-4">
-            <p className="text-sm font-bold text-[#172033]">后台功能</p>
-            <p className="mt-1 text-xs text-[#667085]">核心功能直接进入</p>
-          </div>
-          <nav aria-label="管理后台一级导航" className="flex-1 overflow-y-auto px-3 py-4">
+        <aside className={`${layoutStyles.sidebar} hidden shrink-0 flex-col border-r border-[#e4e7ec] bg-white lg:flex`}>
+          <nav aria-label="管理后台一级导航" className={`${layoutStyles.sidebarNav} flex-1 overflow-y-auto`}>
             <div className="space-y-1">
-              {ADMIN_PRIMARY_NAVIGATION.map((module) => {
+              {ADMIN_NAV_SECTIONS.map(section => {
+                const modules = ADMIN_PRIMARY_NAVIGATION.filter(module => section.roots.includes(module.root) && module.tabs.some(key => visibleAdminTabSet.has(key)));
+                if (!modules.length) return null;
+                return <section key={section.label} aria-label={section.label} className={layoutStyles.navSection}>
+                  <h2>{section.label}</h2>
+                  {modules.map((module) => {
                 const allowedTabs = module.tabs.filter((tabKey) => visibleAdminTabSet.has(tabKey));
                 const targetTab = allowedTabs[0];
                 if (!targetTab) return null;
@@ -6483,39 +7350,15 @@ const handleDeleteCategory = async () => {
                         aria-current={selected ? "page" : undefined}
                         title={module.title}
                         data-testid="admin-primary-nav-workspace-models"
-                        className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-colors ${selected ? "bg-[#eaf2ff] text-[#175cd3]" : "text-[#475467] hover:bg-[#f2f4f7] hover:text-[#172033]"}`}
+                        className={layoutStyles.primary}
                       >
                         <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={tab.icon} /></svg>
                         <span className="truncate">{module.title}</span>
                         <svg className={`ml-auto h-3.5 w-3.5 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
                       </button>
                       {expanded && (
-                        <div className="ml-[22px] mt-0.5 space-y-1 border-l border-[#eaecf0] pl-2">
-                          {WORKSPACE_PROJECT_GROUPS.map((group, groupIndex) => {
-                            const items = WORKSPACE_PROJECT_NAVIGATION.filter((entry) => entry.group === group && visibleWorkspaceProjectSet.has(entry.id));
-                            if (items.length === 0) return null;
-                            return (
-                              <div key={group} className={groupIndex > 0 ? "mt-1 border-t border-[#f2f4f7] pt-2" : ""}>
-                                {items.map((entry) => {
-                                  const itemSelected = activeProject === entry.id;
-                                  return (
-                                    <button
-                                      key={entry.id}
-                                      type="button"
-                                      data-testid={`admin-workspace-project-${entry.id}`}
-                                      aria-current={itemSelected ? "page" : undefined}
-                                      title={entry.description}
-                                      onClick={() => openWorkspaceProject(entry.id)}
-                                      className={`flex min-h-9 w-full items-center rounded-md px-3 py-1.5 text-left text-[13px] font-medium transition-colors ${itemSelected ? "bg-[#eaf2ff] text-[#175cd3]" : "text-[#667085] hover:bg-[#f2f4f7] hover:text-[#172033]"}`}
-                                    >
-                                      <span className="truncate">{entry.label}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            );
-                          })}
-                        </div>
+                        <AdminWorkspaceProjectNav project={activeProject ?? undefined}
+                          visibleProjects={visibleWorkspaceProjectSet} onSelect={openWorkspaceProject} />
                       )}
                     </div>
                   );
@@ -6529,7 +7372,7 @@ const handleDeleteCategory = async () => {
                       aria-current={selected ? "page" : undefined}
                       title={module.title}
                       data-testid={`admin-primary-nav-${targetTab}`}
-                      className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-colors ${selected ? "bg-[#eaf2ff] text-[#175cd3]" : "text-[#475467] hover:bg-[#f2f4f7] hover:text-[#172033]"}`}
+                      className={layoutStyles.primary}
                     >
                       <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={tab.icon} /></svg>
                       <span className="truncate">{module.title}</span>
@@ -6548,14 +7391,14 @@ const handleDeleteCategory = async () => {
                       aria-current={selected ? "page" : undefined}
                       title={module.title}
                       data-testid={`admin-primary-nav-${module.root}`}
-                      className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-colors ${selected ? "bg-[#eaf2ff] text-[#175cd3]" : "text-[#475467] hover:bg-[#f2f4f7] hover:text-[#172033]"}`}
+                      className={layoutStyles.primary}
                     >
                       <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={tab.icon} /></svg>
                       <span className="truncate">{module.title}</span>
                       <svg className={`ml-auto h-3.5 w-3.5 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
                     </button>
                     {expanded && (
-                      <div className="ml-[22px] mt-0.5 space-y-0.5 border-l border-[#eaecf0] pl-2">
+                      <div className={`${layoutStyles.branch} space-y-0.5`}>
                         {allowedTabs.map((tabKey) => {
                           const subTab = ADMIN_TABS_BY_KEY.get(tabKey);
                           if (!subTab) return null;
@@ -6567,7 +7410,7 @@ const handleDeleteCategory = async () => {
                               onClick={() => openAdminTab(tabKey)}
                               aria-current={subSelected ? "page" : undefined}
                               data-testid={`admin-subnav-${tabKey}`}
-                              className={`flex min-h-9 w-full items-center rounded-md px-3 py-1.5 text-left text-[13px] font-medium transition-colors ${subSelected ? "bg-[#eaf2ff] text-[#175cd3]" : "text-[#667085] hover:bg-[#f2f4f7] hover:text-[#172033]"}`}
+                              className={layoutStyles.secondary}
                             >
                               <span className="truncate">{ADMIN_SECONDARY_LABELS[tabKey] || subTab.label}</span>
                             </button>
@@ -6577,89 +7420,93 @@ const handleDeleteCategory = async () => {
                     )}
                   </div>
                 );
+                  })}
+                </section>;
               })}
             </div>
           </nav>
         </aside>
 
-        <main className="min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[1680px] px-4 py-4 sm:px-6 sm:py-6 lg:px-8">
-            <nav aria-label="移动端管理后台功能导航" className="mb-4 flex gap-2 overflow-x-auto border-b border-[#e4e7ec] bg-white p-2 lg:hidden">
-              {visibleAdminTabs.map((tabKey) => {
-                const tab = ADMIN_TABS_BY_KEY.get(tabKey);
-                if (!tab) return null;
-                const selected = activeTab === tabKey;
-                return <button key={tabKey} type="button" onClick={() => openAdminTab(tabKey)} aria-current={selected ? "page" : undefined} className={`shrink-0 rounded-md px-3 py-2 text-sm font-semibold ${selected ? "bg-[#eaf2ff] text-[#175cd3]" : "text-[#475467]"}`}>{ADMIN_SECONDARY_LABELS[tabKey] || tab.label}</button>;
-              })}
+        <main ref={mainScrollRef} className={`${layoutStyles.main} min-w-0 flex-1 overflow-y-auto`}>
+          <div className={layoutStyles.content} data-testid="admin-page-content">
+            <nav aria-label="移动端管理后台功能导航" className={layoutStyles.mobileNav}>
+              <label>当前栏目
+                <select value={activeTabAllowed ? activeTab : ""} onChange={event => openAdminTab(event.target.value as Tab)}>
+                  {!activeTabAllowed && <option value="">选择栏目</option>}
+                  {ADMIN_PRIMARY_NAVIGATION.map(module => {
+                    const available = module.tabs.filter(key => visibleAdminTabSet.has(key));
+                    return available.length > 0 && <optgroup key={module.root} label={module.title}>
+                      {available.map(key => <option key={key} value={key}>{ADMIN_SECONDARY_LABELS[key] || ADMIN_TABS_BY_KEY.get(key)?.label}</option>)}
+                    </optgroup>;
+                  })}
+                </select>
+              </label>
             </nav>
 
         {!activeTabAllowed ? (
           <section data-testid="admin-access-empty" className="rounded-2xl border border-[#eaecf0] bg-white p-8 shadow-sm">
             <div className="mx-auto max-w-2xl text-center">
               <p className="text-sm leading-6 text-[#667085]">
-                {firstAllowedTab ? "正在打开可用后台页面…" : "当前账号暂无可用后台页面。"}
+                {firstAllowedTab ? "正在打开可用后台页面…" : "这里暂时没有待处理的后台事项。"}
               </p>
             </div>
           </section>
         ) : (
           <>
+        {activeTab === "operating-dashboard" && token && <OperatingDashboard key={currentUserId} token={token} financeAllowed={hasBillingViewPermission} unlocked={sensitiveUnlocked} onUnlock={() => setUnlockDialogRequested(true)} />}
         {activeTab === "super-admin" && token && adminAccess && (
           <SuperAdminGovernancePanel
             token={token}
             state={adminAccess}
+            navigationTabs={ADMIN_PERMISSION_PREVIEW_TABS}
             onRequestUnlock={() => setUnlockDialogRequested(true)}
             onAccessChanged={async () => { await loadAdminAccess(); }}
           />
         )}
 
-        {/* ========= Ops Patrol ========= */}
-        {activeTab === "dashboard" && (
-          <div className="min-w-0" data-testid="admin-ops-patrol-surface">
-            <OpsPatrolPanel token={token} onRequestUnlock={() => setUnlockDialogRequested(true)} />
-          </div>
-        )}
         {/* ========= Agents Tab ========= */}
         {activeTab === "agents" && (
           <div>
             {grantedPermissionKeys.has("prompts.view") && !canReadPrompts ? (
-              <div data-testid="admin-protected-content-locked" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <div data-testid="admin-protected-content-locked" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
                 <span><span className="font-bold">受保护内容仍处于锁定状态。</span> 完成安全验证后才会读取。</span>
                 <button type="button" onClick={() => setUnlockDialogRequested(true)} className="rounded-lg bg-amber-700 px-3 py-2 text-xs font-bold text-white">验证密码并读取</button>
               </div>
             ) : canReadPrompts ? (
-              <div data-testid={adminAccess?.maintenanceLock.enabled ? "admin-prompt-access-maintenance" : "admin-prompt-access-ready"} className={`mb-5 rounded-xl border px-4 py-3 text-sm ${adminAccess?.maintenanceLock.enabled ? "border-amber-300 bg-amber-50 text-amber-900" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>
-                {adminAccess?.maintenanceLock.enabled
-                  ? "维护模式放行：你仍须具备 prompts.view 权限；本次只暂停二次密码验证，查看行为继续写入审计。"
-                  : "内部提示词已临时解锁；查看与修改会写入管理员审计日志，解锁到期后自动停止返回内容。"}
+              <div data-testid="admin-prompt-access-ready" className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                内部提示词已临时解锁。查看与修改会写入管理员操作审计，验证到期后自动上锁。
               </div>
             ) : null}
             {/* Category Management */}
-            <div className="mb-5">
-              <h2 className="mb-1 text-lg font-semibold text-[var(--foreground)]">前台展示分类</h2>
-              <p className="mb-3 text-xs text-[var(--muted-foreground)]">与应用广场使用同一分类；这里只筛选展示，原始分类和权限不随之改变。前台分类筛选期间暂停排序。</p>
-              <div className="flex flex-wrap gap-2">
+            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+              <h2 className="text-sm font-semibold text-[var(--foreground)]" title="按应用广场展示分类筛选。调整分类归属和权限请打开分类管理。">前台展示分类</h2>
+              <div className="flex flex-wrap gap-1.5">
                 {[BIP_CATEGORY, ...TASK_CATEGORIES.map((category) => category.key), ...new Set(agents.map((agent) => displayCategory(agent)).filter((key) => key !== BIP_CATEGORY && !TASK_CATEGORIES.some((category) => category.key === key)))].map((key) => (
                   <button key={key} type="button" onClick={() => { setSelectedCategoryId(null); setSelectedDisplayCategory((current) => current === key ? null : key); }}
-                    className={`rounded-lg border px-3 py-2 text-sm ${selectedDisplayCategory === key ? "border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--primary)]" : "border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]"}`}>
+                    className={`rounded-md border px-2.5 py-1.5 text-xs ${selectedDisplayCategory === key ? "border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--primary)]" : "border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]"}`}>
                     {adminDisplayCategoryLabel(key)} <span className="text-xs text-[var(--muted-foreground)]">{agents.filter((agent) => displayCategory(agent) === key).length}</span>
                   </button>
                 ))}
               </div>
             </div>
-            <div className="mb-6">
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="text-lg font-semibold text-[var(--foreground)]">原始分类管理 ({categories.length})</h2>
-                {canManageInternalTools && <div className="flex items-center gap-2">
+            <details className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--card)]">
+              <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
+                分类管理 <span className="ml-1 font-normal text-[var(--muted-foreground)]">{categories.length} 个</span>
+                {Object.keys(pendingSortOrders).length > 0 && <span className="ml-2 text-xs text-[var(--primary)]">顺序待保存</span>}
+              </summary>
+              <div className="space-y-3 border-t border-[var(--border)] p-3">
+                {canManageAgents && <div className="flex flex-wrap items-center gap-2">
+                  <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_4rem_auto] items-center gap-2 sm:max-w-sm">
+                    <input value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} className={`${inputCls} min-w-0`} aria-label="新分类名称" placeholder="新分类名称" />
+                    <input value={newCategoryIcon} onChange={(e) => setNewCategoryIcon(e.target.value)} className={`${inputCls} min-w-0`} aria-label="分类图标" placeholder="图标" />
+                    <button type="button" onClick={handleAddCategory} disabled={categoryCreating || !newCategoryName.trim()} className={`${btnPrimary} whitespace-nowrap`}>{categoryCreating ? "正在创建…" : "新增分类"}</button>
+                  </div>
                   {Object.keys(pendingSortOrders).length > 0 && (
-                    <button onClick={handleSaveSortOrders} className="px-4 py-1.5 bg-blue-500 hover:bg-blue-600 text-white rounded-md text-sm font-medium transition-colors shadow-sm">
-                      保存排序
+                    <button type="button" onClick={handleSaveSortOrders} disabled={categorySortSaving} className={btnGhost}>
+                      {categorySortSaving ? "正在保存…" : "保存分类顺序"}
                     </button>
                   )}
-                  <input value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} className={`${inputCls} w-40`} placeholder="新分类名称" />
-                  <input value={newCategoryIcon} onChange={(e) => setNewCategoryIcon(e.target.value)} className={`${inputCls} w-20`} placeholder="图标" />
-                  <button onClick={handleAddCategory} className={btnPrimary}>添加</button>
                 </div>}
-              </div>
               {/* 四宫格分类卡片 — 点击切换过滤智能体列表 + 支持拖拽智能体迁移 */}
               <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
                 {/* "全部"卡片 */}
@@ -6683,6 +7530,8 @@ const handleDeleteCategory = async () => {
                   const isSelected = selectedCategoryId === cat.id;
                   const isDragOver = dragOverCategoryId === cat.id;
                   const catAgentCount = agents.filter(a => a.category === cat.name).length;
+                  const canEditCategory = canManageAgents && (canManageInternalTools
+                    || (cat.visibility !== "private" && cat.name !== "自用"));
                   return (
                     <div
                       key={cat.id}
@@ -6715,14 +7564,15 @@ const handleDeleteCategory = async () => {
                       )}
                       {/* 第一行：排序号 + 图标 + 名称 + 编辑图标 */}
                       <div className="flex items-center gap-1.5 mb-2">
-                        {canManageInternalTools && <div className="flex items-center gap-0.5">
+                        {canEditCategory && <div className="flex items-center gap-0.5">
                           <input
                             type="number"
-                            min={1}
+                            min={0}
+                            disabled={categorySortSaving}
                             value={pendingSortOrders[cat.id] !== undefined ? pendingSortOrders[cat.id] : (cat.sort_order ?? 0)}
                             onChange={(e) => {
-                              const v = parseInt(e.target.value);
-                              if (!isNaN(v)) {
+                              const v = e.currentTarget.valueAsNumber;
+                              if (Number.isSafeInteger(v) && v >= 0) {
                                 setPendingSortOrders(prev => ({ ...prev, [cat.id]: v }));
                               }
                             }}
@@ -6731,7 +7581,7 @@ const handleDeleteCategory = async () => {
                             onClick={(e) => e.stopPropagation()}
                           />
                         </div>}
-                        {canManageInternalTools && editingCategoryId === cat.id ? (
+                        {canEditCategory && editingCategoryId === cat.id ? (
                           <div className="flex items-center gap-1 flex-1 min-w-0">
                             <input value={editingCategoryIcon} onChange={(e) => setEditingCategoryIcon(e.target.value)} className="w-8 text-center bg-[var(--background)] border border-[var(--border)] rounded px-0.5 py-0.5 text-sm text-[var(--foreground)]" onClick={(e) => e.stopPropagation()} />
                             <input value={editingCategoryName} onChange={(e) => setEditingCategoryName(e.target.value)} className="flex-1 min-w-0 bg-[var(--background)] border border-[var(--border)] rounded px-1 py-0.5 text-xs text-[var(--foreground)]" autoFocus onClick={(e) => e.stopPropagation()} />
@@ -6743,10 +7593,10 @@ const handleDeleteCategory = async () => {
                             <span className="text-lg leading-none">{cat.icon || "📌"}</span>
                             <span className="text-sm text-[var(--foreground)] font-medium truncate flex-1">{cat.name}</span>
                             {/* 编辑图标按钮 */}
-                            {canManageInternalTools && <button
+                            {canEditCategory && <button
                               onClick={(e) => { e.stopPropagation(); setEditingCategoryId(cat.id); setEditingCategoryName(cat.name); setEditingCategoryIcon(cat.icon); }}
-                              className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md text-[var(--muted-foreground)] hover:text-[var(--primary)] hover:bg-[var(--primary)]/10 transition-all opacity-0 group-hover:opacity-100"
-                              title="编辑分类"
+                              className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md text-[var(--muted-foreground)] hover:text-[var(--primary)] hover:bg-[var(--primary)]/10 transition-all"
+                              aria-label={`编辑分类 ${cat.name}`} title="编辑分类"
                             >
                               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
                             </button>}
@@ -6757,7 +7607,9 @@ const handleDeleteCategory = async () => {
                       {editingCategoryId !== cat.id && (
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-[var(--muted-foreground)]">{catAgentCount}个</span>
+                            <span className="text-[10px] text-[var(--muted-foreground)]">{catAgentCount} 个</span>
+                            {cat.independent_member_access && cat.name !== "自用" && cat.visibility !== "private" &&
+                              <span className="text-[10px] text-[var(--primary)]">独立授权</span>}
                             {cat.visibility === "view_only" && (
                               <span className="text-[9px] px-1.5 py-0 rounded-full bg-blue-500/15 text-blue-500">展示</span>
                             )}
@@ -6765,25 +7617,34 @@ const handleDeleteCategory = async () => {
                               <span className="text-[9px] px-1.5 py-0 rounded-full bg-gray-500/15 text-gray-500">私有</span>
                             )}
                           </div>
-                          {canManageInternalTools && <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity" onClick={(e) => e.stopPropagation()}>
+                          {canEditCategory && <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
                             <select
                               value={cat.visibility || "normal"}
                               onChange={async (e) => {
-                                const res = await fetch("/api/admin/categories", {
-                                  method: "PUT",
-                                  headers: { "Content-Type": "application/json", ...authHeaders },
-                                  body: JSON.stringify({ categoryId: cat.id, visibility: e.target.value }),
-                                });
-                                if (res.ok) { showSuccessAndSync("可见性已更新"); loadCategories(); }
-                                else { const data = await res.json(); showMessage("error", data.error || "更新失败"); }
+                                const visibility = e.currentTarget.value;
+                                const label = e.currentTarget.selectedOptions[0]?.textContent;
+                                if (!window.confirm(`将「${cat.name}」的可见性改为「${label}」？此操作会影响会员端可见内容。`)) return;
+                                try {
+                                  const res = await fetch("/api/admin/categories", {
+                                    method: "PUT",
+                                    headers: { "Content-Type": "application/json", ...authHeaders },
+                                    body: JSON.stringify({ categoryId: cat.id, visibility }),
+                                  });
+                                  if (res.ok) { await loadCategories(); showSuccessAndSync("可见性已更新"); }
+                                  else { const data = await res.json(); showMessage("error", data.error || "更新失败"); }
+                                } catch {
+                                  showMessage("error", "更新结果未确认，请刷新核对。");
+                                }
                               }}
                               className="text-[9px] border border-[var(--border)] rounded px-0.5 py-0 bg-[var(--background)] text-[var(--foreground)]"
                             >
                               <option value="normal">正常</option>
                               <option value="view_only">仅展示</option>
-                              <option value="private">私有</option>
+                              {canManageInternalTools && <option value="private">私有</option>}
                             </select>
-                            <button onClick={() => setDeleteCategoryId(cat.id)} className="text-[10px] text-[var(--destructive)] hover:underline px-0.5">删除</button>
+                            {!cat.independent_member_access && cat.name !== "自用" && cat.visibility !== "private" && canManageMemberPermissions &&
+                              <button type="button" onClick={() => void enableIndependentCategoryAccess(cat)} className="text-[10px] text-[var(--primary)] hover:underline px-0.5">独立授权</button>}
+                            {canManageInternalTools && <button onClick={() => setDeleteCategoryId(cat.id)} className="text-[10px] text-[var(--destructive)] hover:underline px-0.5">删除</button>}
                           </div>}
                         </div>
                       )}
@@ -6818,12 +7679,17 @@ const handleDeleteCategory = async () => {
                   </div>
                 );
               })()}
-            </div>
+              </div>
+            </details>
 
             {/* Agent List */}
             <div className="flex items-center justify-between mb-2">
-              <h2 className="text-lg font-semibold text-[var(--foreground)]">智能体列表 ({getFilteredAndSortedAgents().length}{selectedCategoryId || selectedDisplayCategory || hasAgentSearchQuery ? ` / ${agents.length}` : ""})</h2>
-              {canManageAgentConfiguration && <div className="flex items-center gap-2">
+              <h2 className="text-lg font-semibold text-[var(--foreground)]">智能体列表 ({filteredAgentRows.length}{selectedCategoryId || selectedDisplayCategory || hasAgentSearchQuery ? ` / ${agents.length}` : ""})</h2>
+              {canManageAgentConfiguration && <div className="flex flex-wrap items-center gap-2">
+                {visibleAdminTabSet.has("aiweb-import") && <button type="button" onClick={() => openAdminTab("aiweb-import")} className={btnGhost}>导入</button>}
+                <details className="relative">
+                  <summary className="cursor-pointer rounded-md border border-[var(--border)] px-3 py-2 text-xs">更多工具</summary>
+                  <div className="absolute right-0 z-20 mt-2 grid w-max gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 shadow-sm">
                 <button
                   onClick={handleImportCoze}
                   disabled={importCozeLoading}
@@ -6838,7 +7704,6 @@ const handleDeleteCategory = async () => {
                 >
                   {healthChecking ? '检测中...' : '一键检测'}
                 </button>
-                <button onClick={() => { setShowAddAgent(true); loadLlmModels(); loadDrawingModels(); }} className={btnPrimary}>+ 添加智能体</button>
                 {/* 明确范围并二次确认的头像生成 */}
                 <div className="flex items-center gap-1.5">
                   <input
@@ -6862,36 +7727,47 @@ const handleDeleteCategory = async () => {
                     {batchAvatarLoading ? (batchAvatarProgress ? `生成中 ${batchAvatarProgress.current}/${batchAvatarProgress.total}...` : '生成中...') : '生成缺失头像（最多20）'}
                   </button>
                 </div>
+                  </div>
+                </details>
+                <button type="button" onClick={() => {
+                  const category = categories.find(item => item.id === selectedCategoryId);
+                  if (category) setNewAgent(current => ({ ...current, category: category.name }));
+                  setShowAddAgent(true);
+                  void loadLlmModels();
+                  void loadDrawingModels();
+                }} className={btnPrimary}>+ 添加智能体</button>
               </div>}
             </div>
-            <div className="mb-4 flex items-center gap-3 text-xs text-[var(--muted-foreground)]">
+            <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)]">
               {selectedCategoryId || selectedDisplayCategory ? (
                 <span className="text-[var(--primary)] font-medium">
                   {selectedDisplayCategory ? `前台分类: ${adminDisplayCategoryLabel(selectedDisplayCategory)}` : `原始分类: ${categories.find(c => c.id === selectedCategoryId)?.name || ''}`}
                   <button onClick={() => { setSelectedCategoryId(null); setSelectedDisplayCategory(null); }} className="ml-2 underline text-[var(--muted-foreground)] hover:text-[var(--foreground)]">查看全部</button>
                 </span>
               ) : null}
-              <span>编程智能体: {getFilteredAndSortedAgents().filter(a => a.source === 'coze_coding').length} 个</span>
-              <span>平台智能体: {getFilteredAndSortedAgents().filter(a => a.source === 'coze').length} 个</span>
-              <span>LLM: {getFilteredAndSortedAgents().filter(a => a.source === 'llm').length} 个</span>
+              {filteredAgentRows.some(agent => agent.source !== "llm") && (
+                <span>LLM {filteredAgentRows.filter(agent => agent.source === "llm").length} · Coze {filteredAgentRows.filter(agent => agent.source !== "llm").length}</span>
+              )}
             </div>
-            {agentDataSource && <div role="status" className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-sm text-[var(--muted-foreground)]">
-              <strong className="text-[var(--foreground)]">智能体配置：{agentDataSource.configuration === 'local-acceptance' ? '本地验收库' : agentDataSource.configuration === 'shared-cloud' ? '云端共享' : agentDataSource.configuration === 'cloud' ? '云端数据库' : '本地数据库'}</strong>
-              {agentDataSource.configurationId && <span className="ml-3 font-mono text-xs">配置身份：{agentDataSource.configurationId}</span>}
-              <span className="ml-3">{agentDataSource.configuration === 'local-acceptance' ? '配置与账号数据均隔离在本机验收库，刷新页面会读取最新配置。' : agentDataSource.configuration === 'shared-cloud' ? '模型绑定与分类配置保存到云端，重新打开卡片读取最新配置。' : '保存修改无需重新部署代码。'}</span>
-              <p className="mt-1">账号、聊天与账单：{agentDataSource.businessData === 'local' ? '本地测试库；未与线上用户数据合并' : '云端数据库'}。</p>
-            </div>}
-            {agentDataSource && adminAccess?.access.adminLevel === "super_admin" && <ConfigurationReadbackPanel
-              key={`${userInfo?.id}:${sensitiveUnlocked}`}
-              token={token}
-              sensitiveUnlocked={sensitiveUnlocked}
-              localPreview={agentDataSource.configuration === "local-acceptance"}
-            />}
+            {agentDataSource && (
+              <details className="mb-2 border-t border-[var(--border)] py-1.5">
+                <summary className="cursor-pointer text-xs font-medium text-[var(--muted-foreground)]">配置核对</summary>
+                <p className="my-3 text-sm text-[var(--muted-foreground)]">
+                  {agentDataSource.configuration === "local-acceptance" ? "智能体配置保存到本地验收库。" : "智能体配置保存到当前运行环境。"}
+                  {agentDataSource.businessData === "local" && " 账号和聊天记录使用本地数据库。"}
+                </p>
+                {agentDataSource.configurationId && <p className="mb-3 break-all text-xs text-[var(--muted-foreground)]">配置标识 {agentDataSource.configurationId}</p>}
+                {adminAccess?.access.adminLevel === "super_admin" && (
+                  <ConfigurationReadbackPanel key={`${userInfo?.id}:${sensitiveUnlocked}`} token={token}
+                    sensitiveUnlocked={sensitiveUnlocked} localPreview={agentDataSource.configuration === "local-acceptance"} />
+                )}
+              </details>
+            )}
             <AgentSearchToolbar
               value={agentSearchQuery}
               onChange={handleAgentSearchChange}
-              matchedCount={getFilteredAndSortedAgents().length}
-              scopeCount={getCategoryFilteredAgents().length}
+              matchedCount={filteredAgentRows.length}
+              scopeCount={categoryAgentRows.length}
               totalCount={agents.length}
               categoryName={selectedDisplayCategory ? adminDisplayCategoryLabel(selectedDisplayCategory) : categories.find((category) => category.id === selectedCategoryId)?.name}
               isSearching={hasAgentSearchQuery}
@@ -6901,20 +7777,32 @@ const handleDeleteCategory = async () => {
                 if (!await loadAgents()) showMessage("error", "智能体列表刷新失败，请检查连接或权限后重试。");
               }}
             />
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-sm">
+                展示状态
+                <select value={agentStatusFilter} className="rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5"
+                  onChange={event => setAgentStatusFilter(event.target.value as typeof agentStatusFilter)}>
+                  <option value="all">全部状态</option><option value="available">已启用且可见</option>
+                  <option value="inactive">已停用</option><option value="hidden">已隐藏</option>
+                </select>
+              </label>
+              {canManageAgents && <button type="button" aria-pressed={agentOrderingMode} onClick={() => { setAgentOrderingMode(value => !value); setAgentListPage(1); }}
+                className={btnGhost}>{agentOrderingMode ? "结束排序" : "排序模式"}</button>}
+            </div>
+            {agentOrderingMode && !canDragAgentRows && !agentSortSaving && <p className="mb-2 text-xs text-[var(--muted-foreground)]">清空搜索，取消前台分类与状态筛选后可拖动排序。</p>}
+            {agentsReadState === "error" && <div role="alert" className="mb-3 text-sm text-[var(--destructive)]">智能体列表刷新失败。请重新读取。</div>}
             {canReadPrompts && viewingPromptAgentId && (() => {
-              const promptAgent = agents.find((agent) => agent.id === viewingPromptAgentId);
+              const promptAgent = agents.find(agent => agent.id === viewingPromptAgentId);
               if (!promptAgent) return null;
               return (
-                <section data-testid="admin-agent-prompt-readonly" className="mb-4 rounded-xl border border-[#b2ddff] bg-[#eff8ff] p-4 text-[#101828]">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className="text-xs font-black text-[#175cd3]">只读系统提示词 · {adminAccess?.maintenanceLock.enabled ? "维护模式放行" : "二次验证放行"}</p>
-                      <h3 className="mt-1 text-base font-black">{promptAgent.name}</h3>
-                    </div>
-                    <button type="button" onClick={() => setViewingPromptAgentId("")} className="rounded-lg border border-[#84caff] bg-white px-3 py-1.5 text-xs font-bold text-[#175cd3]">关闭</button>
-                  </div>
-                  <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-[#b2ddff] bg-white p-4 text-xs leading-6 text-[#344054]">{promptAgent.system_prompt || "该智能体当前没有系统提示词。"}</pre>
-                </section>
+                <Dialog open onOpenChange={next => { if (!next) closeAgentPrompt(); }}>
+                  <DialogContent data-testid="admin-agent-prompt-readonly" className="sm:max-w-[760px]">
+                    <DialogTitle>系统提示词</DialogTitle>
+                    <DialogDescription>{promptAgent.name}</DialogDescription>
+                    {viewingAgentPrompt !== null ? <pre className="max-h-[55vh] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-[var(--border)] p-4 text-sm">{viewingAgentPrompt || "该智能体当前没有系统提示词。"}</pre>
+                      : agentDetailBusy === viewingPromptAgentId ? <p role="status">正在读取提示词…</p> : <p role="alert">提示词读取失败，请关闭后重试。</p>}
+                  </DialogContent>
+                </Dialog>
               );
             })()}
             {/* 一键检测结果 */}
@@ -7381,7 +8269,7 @@ const handleDeleteCategory = async () => {
                   {/* 底部操作按钮 */}
                   <div className="flex justify-end gap-3 pt-3 border-t border-[var(--border)]">
                     <button onClick={handleCancelAddAgent} className={btnGhost}>取消</button>
-                    <button onClick={handleAddAgent} className={btnPrimary}>确认新增</button>
+                    <button type="button" onClick={handleAddAgent} disabled={agentAddBusy || avatarUploading || addAgentCoverUploading} className={`${btnPrimary} disabled:opacity-50`}>{agentAddBusy ? "创建中…" : "确认新增"}</button>
                   </div>
                 </div>
               </div>
@@ -7554,18 +8442,16 @@ const handleDeleteCategory = async () => {
             )}
 
             {editingAgent && canManageAgentConfiguration && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ isolation: 'isolate' }}
-                onClick={(e) => { if (e.target === e.currentTarget) handleCancelEdit(); }}>
-                {/* 遮罩层 */}
-                <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
-                {/* 悬浮编辑框 - will-change防抖动 */}
-                <div data-testid="admin-agent-edit-dialog" className="relative w-full max-w-3xl max-h-[90vh] bg-[var(--card)] rounded-2xl border border-[var(--border)] shadow-2xl flex flex-col" style={{ willChange: 'transform', contain: 'layout style paint' }}>
-                  {/* 头部 - 固定不滚动 */}
-                  <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border)] shrink-0">
-                    <h3 className="font-semibold text-[var(--foreground)] text-lg">编辑智能体</h3>
-                    <button onClick={handleCancelEdit} className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--muted-foreground)] hover:bg-[var(--border)] hover:text-[var(--foreground)] transition-colors cursor-pointer" title="关闭">
-                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
-                    </button>
+              <Dialog open onOpenChange={(nextOpen) => { if (!nextOpen) handleCancelEdit(); }}>
+                <DialogContent data-testid="admin-agent-edit-dialog" showCloseButton={false}
+                  className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[820px]"
+                  onPointerDownOutside={(event) => event.preventDefault()}>
+                  <div className="flex shrink-0 items-center justify-between border-b border-[var(--border)] px-6 py-4">
+                    <div className="min-w-0">
+                      <DialogTitle>编辑智能体</DialogTitle>
+                      <DialogDescription className="mt-1 truncate">{editOriginalAgentRef.current?.name}</DialogDescription>
+                    </div>
+                    <button type="button" onClick={handleCancelEdit} disabled={agentSaveBusy} className={btnGhost} aria-label="关闭编辑">关闭</button>
                   </div>
                   {/* 内容区 - 可滚动 */}
                   <div className="flex-1 overflow-y-auto px-6 py-4" style={{ scrollbarWidth: 'thin' }} inert={agentSaveBusy}>
@@ -7657,7 +8543,7 @@ const handleDeleteCategory = async () => {
                       </div>
                     </div>
                   </div>
-                  <div><label className={labelCls}>名称 *</label><input value={editingAgent.name} onChange={(e) => setEditingAgent({ ...editingAgent, name: e.target.value })} className={inputCls} /></div>
+                  <div><label htmlFor="agent-editor-name" className={labelCls}>名称 *</label><input id="agent-editor-name" value={editingAgent.name} onChange={(e) => setEditingAgent({ ...editingAgent, name: e.target.value })} className={inputCls} /></div>
                   <div><label className={labelCls}>分类 *</label><select value={editingAgent.category} onChange={(e) => setEditingAgent({ ...editingAgent, category: e.target.value })} className={inputCls}>{categories.map((c) => <option key={c.id} value={c.name}>{c.icon} {c.name}</option>)}</select></div>
                   <div><label className={labelCls}>使用权限</label><select value={editingAgent.user_access || "available"} onChange={(e) => setEditingAgent({ ...editingAgent, user_access: e.target.value as "available" | "hidden" })} className={inputCls}>
                     <option value="available">可用（正常显示和使用）</option>
@@ -7665,8 +8551,13 @@ const handleDeleteCategory = async () => {
                   </select>
                   <p className="text-[10px] text-[var(--muted-foreground)] mt-0.5">"隐藏"：非管理员完全看不到该智能体；如需"可见不可用"效果，请在分类中设置可见性为"仅展示"</p>
                   </div>
-                  <div className="col-span-2"><label className={labelCls}>描述</label><input value={editingAgent.description} onChange={(e) => setEditingAgent({ ...editingAgent, description: e.target.value })} className={inputCls} /></div>
-                  <div className="col-span-2"><label className={labelCls}>聊天引导语</label><textarea value={editingAgent.guide_message || ""} onChange={(e) => setEditingAgent({ ...editingAgent, guide_message: e.target.value })} className={inputCls + " min-h-[80px] resize-y"} rows={4} placeholder="用户打开聊天时显示的引导语，介绍智能体功能并引导用户提问。如：我是XXX，我可以帮你…&#10;请告诉我：1. … 2. …" /><p className="text-[10px] text-[var(--muted-foreground)] mt-0.5">支持 **加粗** 标记，换行请直接回车。留空则显示默认引导语</p></div>
+                  <div className="col-span-2"><label htmlFor="agent-editor-description" className={labelCls}>描述</label><input id="agent-editor-description" value={editingAgent.description} onChange={(e) => setEditingAgent({ ...editingAgent, description: e.target.value })} className={inputCls} /></div>
+                  <div className="col-span-2"><label htmlFor="agent-editor-guide" className={labelCls}>聊天引导语</label><textarea id="agent-editor-guide" value={editingAgent.guide_message || ""} onChange={(e) => setEditingAgent({ ...editingAgent, guide_message: e.target.value })} className={inputCls + " min-h-[80px] resize-y"} rows={4} placeholder="用户打开聊天时显示的引导语，介绍智能体功能并引导用户提问。如：我是XXX，我可以帮你…&#10;请告诉我：1. … 2. …" /><p className="text-[10px] text-[var(--muted-foreground)] mt-0.5">支持 **加粗** 标记，换行请直接回车。留空则显示默认引导语</p>
+                    <details className="mt-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm">
+                      <summary className="cursor-pointer">预览对话引导</summary>
+                      <p className="mt-2 whitespace-pre-wrap break-words text-[var(--muted-foreground)]">{editingAgent.guide_message?.trim().split("\n")[0] || "未填写，将使用会员端默认引导。"}</p>
+                    </details>
+                  </div>
                   {/* 智能体类型切换 */}
                   <div className="col-span-2">
                     <label className={labelCls}>智能体类型</label>
@@ -8064,11 +8955,16 @@ const handleDeleteCategory = async () => {
                 </div>
                 {/* 底部按钮 - 固定不滚动 */}
                 <div className="flex gap-3 px-6 py-4 border-t border-[var(--border)] shrink-0">
-                  <button onClick={handleUpdateAgent} disabled={agentSaveBusy || editPromptReading} className={`${btnPrimary} disabled:cursor-not-allowed disabled:opacity-50`}>{agentSaveBusy ? "保存中…" : editPromptReading ? "读取文件中…" : "保存修改"}</button>
-                  <button onClick={handleCancelEdit} className={btnGhost}>取消</button>
+                  <div className="min-w-0 flex-1 self-center text-xs text-[var(--muted-foreground)]" aria-live="polite">
+                    {agentEditError ? <span role="alert" className="text-[var(--destructive)]">{agentEditError}</span> : agentEditorHasChanges ? "有未保存修改" : "配置与已保存版本一致"}
+                  </div>
+                  <button type="button" onClick={handleCancelEdit} disabled={agentSaveBusy} className={btnGhost}>取消</button>
+                  <button type="button" onClick={handleUpdateAgent}
+                    disabled={!agentEditorHasChanges || agentSaveBusy || editPromptReading || editAvatarUploading || editAgentCoverUploading || (singleAvatarGenerating && singleAvatarMode === "edit")}
+                    className={`${btnPrimary} shrink-0 disabled:cursor-not-allowed disabled:opacity-50`}>{agentSaveBusy ? "保存中…" : editPromptReading ? "读取文件中…" : "保存修改"}</button>
                 </div>
-              </div>
-            </div>
+                </DialogContent>
+              </Dialog>
             )}
             <div className="bg-[var(--card)] rounded-2xl border border-[var(--border)] overflow-hidden">
               {/* 拖拽排序保存提示 */}
@@ -8101,8 +8997,8 @@ const handleDeleteCategory = async () => {
                     </select>
                     <button
                       type="button"
-                      disabled={!batchModelId || batchModelBusy}
-                      onClick={() => setBatchModelConfirmOpen(true)}
+                      disabled={!batchModelId || batchModelBusy || agentsReadState !== "ready"}
+                      onClick={openBatchModelConfirmation}
                       data-testid="agent-batch-model-apply"
                       className="rounded-md bg-blue-500 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
                     >批量设置</button>
@@ -8127,45 +9023,46 @@ const handleDeleteCategory = async () => {
                   )}
                 </div>
               )}
-              {batchModelConfirmOpen && (
-                <div className="fixed inset-0 z-[300] flex items-center justify-center bg-[#101828]/45 p-4" role="presentation">
-                  <div role="dialog" aria-modal="true" aria-label="确认批量设置对话模型" className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-xl">
-                    <h3 className="text-lg font-semibold text-[var(--foreground)]">批量设置对话模型</h3>
-                    <p className="mt-2 text-sm text-[var(--muted-foreground)]">将把 <span className="font-bold text-[var(--foreground)]">{batchModelSelectedIds.length}</span> 个智能体的对话模型设置为：</p>
-                    <p className="mt-2 rounded-lg bg-[var(--secondary)] px-3 py-2 text-sm font-semibold text-[var(--foreground)]">{llmModels.find((model) => model.id === batchModelId)?.name || "未选择模型"}</p>
-                    <p className="mt-3 text-xs leading-5 text-[var(--muted-foreground)]">只修改对话模型与模型名称，不改提示词、头像、计费与分类；每个智能体按当前配置版本校验，冲突项会单独失败并列出原因。</p>
+              {canManageAgentConfiguration && batchModelPlan && (
+                <Dialog open onOpenChange={(open) => { if (!open && !batchModelInFlightRef.current) setBatchModelPlan(null); }}>
+                  <DialogContent className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--card)] p-6">
+                    <DialogTitle className="text-lg font-semibold text-[var(--foreground)]">批量设置对话模型</DialogTitle>
+                    <p className="mt-2 text-sm text-[var(--muted-foreground)]">将把 <span className="font-bold text-[var(--foreground)]">{batchModelPlan.agentIds.length}</span> 个智能体的对话模型设置为：</p>
+                    <p className="mt-2 rounded-lg bg-[var(--secondary)] px-3 py-2 text-sm font-semibold text-[var(--foreground)]">{llmModels.find((model) => model.id === batchModelPlan.modelId)?.name || "未选择模型"}</p>
+                    <DialogDescription className="mt-3 text-xs leading-5 text-[var(--muted-foreground)]">仅更新对话模型绑定。配置有变化的智能体会单独提示，可重新核对后再提交。</DialogDescription>
                     <div className="mt-5 flex justify-end gap-2">
-                      <button type="button" onClick={() => setBatchModelConfirmOpen(false)} disabled={batchModelBusy} className={btnGhost}>取消</button>
+                      <button type="button" onClick={() => setBatchModelPlan(null)} disabled={batchModelBusy} className={btnGhost}>取消</button>
                       <button type="button" onClick={() => void submitBatchModel()} disabled={batchModelBusy} data-testid="agent-batch-model-confirm" className={btnPrimary + " disabled:cursor-not-allowed disabled:opacity-50"}>{batchModelBusy ? "设置中…" : "确认设置"}</button>
                     </div>
-                  </div>
-                </div>
+                  </DialogContent>
+                </Dialog>
               )}
               <table className="w-full">
                 <thead className="bg-[var(--card)] border-b border-[var(--border)]">
                   <tr>
-                    <th className="text-left px-2 py-3 text-xs font-medium text-[var(--muted-foreground)] w-20">
+                    <th scope="col" className="w-12 px-2 py-3 text-left text-xs font-medium text-[var(--muted-foreground)]">
                       {canManageAgentConfiguration ? (
-                        <label className="flex items-center gap-1.5" title="全选当前列表中的智能体">
+                        <label className="flex items-center gap-1.5" title="选择所有匹配的 LLM 智能体，包含其他页">
                           <input
                             type="checkbox"
-                            aria-label="全选当前列表智能体"
+                            aria-label="全选所有匹配的 LLM 智能体"
                             data-testid="agent-batch-model-select-all"
-                            checked={getFilteredAndSortedAgents().length > 0 && getFilteredAndSortedAgents().every((agent) => batchModelSelectedIds.includes(agent.id))}
-                            onChange={() => toggleBatchModelSelectAll(getFilteredAndSortedAgents().map((agent) => agent.id))}
+                            disabled={batchSelectableAgents.length === 0}
+                            checked={batchSelectableAgents.length > 0 && batchSelectableAgents.every((agent) => batchModelSelectedIds.includes(agent.id))}
+                            onChange={() => toggleBatchModelSelectAll(batchSelectableAgents.map((agent) => agent.id))}
                             className="rounded border-[var(--border)]"
                           />
                           <span className="text-[10px] font-normal">批量</span>
                         </label>
                       ) : null}
                     </th>
-                    {["头像", "名称", "前台分类 / 原始分类", "来源", "模型", "计费模式", "状态", "操作"].map((h) => (
-                      <th key={h} className={`text-left px-4 py-3 text-xs font-medium text-[var(--muted-foreground)] uppercase ${h === "操作" ? "text-right" : ""}`}>{h}</th>
+                    {["智能体", "分类", "模型与计费", "状态", "操作"].map(label => (
+                      <th scope="col" key={label} className="px-3 py-3 text-left text-xs font-medium text-[var(--muted-foreground)]">{label}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
-                  {getFilteredAndSortedAgents().map((agent, idx) => {
+                  {agentPageRows.map((agent) => {
                     const isDragTarget = dragOverAgentId === agent.id;
                     const isDragged = draggedAgentId === agent.id;
                     return (
@@ -8215,7 +9112,7 @@ const handleDeleteCategory = async () => {
                         {/* 拖拽手柄列 + 插入指示线 */}
                         <td className="px-1 py-3 relative">
                           <div className="flex items-center gap-1.5">
-                            {canManageAgentConfiguration && (
+                            {canManageAgentConfiguration && agent.source === "llm" && (
                               <input
                                 type="checkbox"
                                 aria-label={`选择 ${agent.name}`}
@@ -8235,66 +9132,83 @@ const handleDeleteCategory = async () => {
                             <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--primary)] rounded-full z-20 shadow-[0_0_6px_var(--primary)]" />
                           )}
                         </td>
-                        <td className="px-4 py-3">
-                          <div className="w-11 h-11 rounded-lg bg-[var(--border)] border border-[var(--border)] flex items-center justify-center overflow-hidden flex-shrink-0">
-                            <img key={agent.id + agent.avatar} src={resolveTrashAvatarSrc(agent)} alt={agent.name} className="w-full h-full object-cover" onError={(event) => { const image = event.currentTarget; if (!image.dataset.fallback) { image.dataset.fallback = '1'; image.src = getSemanticAgentAvatarFallback(agent.id, agent.name); } }} />
+                        <td className="min-w-[180px] max-w-[360px] px-3 py-2.5">
+                          <div className="flex items-center gap-2.5">
+                            <img src={resolveTrashAvatarSrc(agent)} alt="" width={36} height={36} loading="lazy" decoding="async"
+                              className="size-9 shrink-0 rounded-lg border border-[var(--border)] object-cover"
+                              onError={event => { const image = event.currentTarget; if (!image.dataset.fallback) { image.dataset.fallback = "1"; image.src = getSemanticAgentAvatarFallback(agent.id, agent.name); } }} />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium" title={agent.name}>{agent.name}</p>
+                              {agent.description && <p className="mt-0.5 truncate text-xs text-[var(--muted-foreground)]" title={agent.description}>{agent.description}</p>}
+                            </div>
                           </div>
                         </td>
-                        <td className="px-4 py-3"><div className="font-medium text-[var(--foreground)] text-sm">{agent.name}</div><div className="text-xs text-[var(--muted-foreground)] mt-0.5">{(agent.description as string)?.slice(0, 40)}</div></td>
-                        <td className="px-4 py-3">
-                          <div className="group relative">
-                            <span className="block text-sm text-[var(--secondary-foreground)]">{adminDisplayCategoryLabel(displayCategory(agent))}</span>
-                            <span className="text-xs text-[var(--muted-foreground)] cursor-pointer hover:text-[var(--primary)]">原始：{agent.category || "未分类"}</span>
-                            {canManageAgents && <div className="absolute left-0 top-full mt-1 bg-[var(--card)] border border-[var(--border)] rounded-lg shadow-xl py-1 z-10 hidden group-hover:block min-w-[120px]">
-                              <div className="text-[10px] text-[var(--muted-foreground)] px-3 py-1">迁移到：</div>
-                              {categoryOptions.filter((c) => c !== agent.category).map((c) => (
-                                <button key={c} onClick={async () => {
-                                  await handleMoveAgentToCategory(agent.id, c);
-                                }} className="block w-full text-left px-3 py-1.5 text-xs text-[var(--secondary-foreground)] hover:bg-[var(--border)] hover:text-[var(--foreground)] transition-colors">{c}</button>
-                              ))}
-                            </div>}
+                        <td className="px-3 py-2.5 text-sm">
+                          <p>{adminDisplayCategoryLabel(displayCategory(agent))}</p>
+                          {agent.category && <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{agent.category}</p>}
+                        </td>
+                        <td className="max-w-[220px] px-3 py-2.5 text-sm">
+                          <p className="break-words">{agent.source === "llm"
+                            ? agent.configuration_access === "visible" ? agent.model_id ? listedAgentModels.get(agent.model_id) || agent.model || "模型待核对" : "待绑定模型" : "大模型"
+                            : agent.source === "coze_coding" ? "扣子编程" : "Coze"}</p>
+                          {agent.configuration_access === "visible" && <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
+                            {agent.model_id && agent.model_billing?.token_billing_enabled ? "按模型计费" : "全局计费"}</p>}
+                        </td>
+                        <td className="min-w-[104px] px-3 py-2.5 text-sm">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {canManageAgents ? <button type="button" aria-label={`${agent.is_active ? "停用" : "启用"} ${agent.name}`}
+                              onClick={() => { void handleToggleAgentActive(agent); }} disabled={agentsReadState !== "ready" || agentRowsBusy.has(agent.id)}
+                              className={`whitespace-nowrap rounded-md border border-[var(--border)] px-2 py-1 text-xs disabled:opacity-50 ${agent.is_active ? "text-[var(--primary)]" : "text-[var(--muted-foreground)]"}`}>
+                              {agent.is_active ? "已启用" : "已停用"}
+                            </button> : <span className="whitespace-nowrap text-xs">{agent.is_active ? "已启用" : "已停用"}</span>}
+                            {canManageAgents && canManageInternalTools ? <select value={agent.user_access || "available"} aria-label={`${agent.name} 前台展示`}
+                              disabled={agentsReadState !== "ready" || agentRowsBusy.has(agent.id)}
+                              onChange={event => { void updateAgentListField(agent, { user_access: event.target.value }, "前台展示已更新", "前台展示更新失败。"); }}
+                              className="rounded-md border border-[var(--border)] bg-[var(--background)] px-1.5 py-1 text-xs disabled:opacity-50">
+                              <option value="available">可见</option><option value="hidden">隐藏</option>
+                            </select> : <span className="text-xs">{agent.user_access === "hidden" ? "隐藏" : "可见"}</span>}
                           </div>
                         </td>
-                        <td className="px-4 py-3"><span className={`px-2 py-0.5 rounded-md text-xs font-medium ${agent.source === "llm" ? "bg-[var(--primary)]/15 text-[var(--primary)]" : agent.source === "coze_coding" ? "bg-emerald-500/15 text-emerald-600" : "bg-amber-500/15 text-amber-600"}`}>{agent.source === "llm" ? "LLM" : agent.source === "coze_coding" ? "编程" : "Coze"}</span></td>
-                        <td className="px-4 py-3 text-sm text-[var(--secondary-foreground)]">{agent.configuration_access === "visible" ? (agent.source === "llm" ? (agent.model_id ? (llmModels.find(m => m.id === agent.model_id)?.model_name || agent.model || "-") : "未绑定模型，请编辑选择") : agent.source === "coze_coding" ? <span title={agent.coze_coding_project_id || agent.bot_id}>Proj: {(agent.coze_coding_project_id || agent.bot_id as string)?.slice(0, 8)}...</span> : <span title={agent.bot_id}>Bot: {(agent.bot_id as string)?.slice(0, 8)}...</span>) : "—"}</td>
-                        <td className="px-4 py-3 text-sm">
-                          {agent.configuration_access === "visible" ? <div className="flex flex-col gap-0.5">
-                            {agent.model_id && agent.model_billing?.token_billing_enabled ? (
-                              <>
-                                <span className="text-emerald-600 font-medium">按模型计费</span>
-                                <span className="text-[10px] text-emerald-600 bg-emerald-500/10 border border-emerald-500/15 rounded px-1 py-0 inline-flex items-center gap-0.5 w-fit">TOKEN</span>
-                              </>
-                            ) : (
-                              <span className="text-[var(--muted-foreground)] text-xs">全局配置</span>
-                            )}
-                          </div> : <span className="text-[var(--muted-foreground)]">—</span>}
-                        </td>
-                        <td className="px-4 py-3">{canManageAgents ? <button onClick={() => handleToggleAgentActive(agent)} className={`px-2 py-0.5 rounded-md text-xs font-medium cursor-pointer ${agent.is_active ? "bg-[var(--primary)]/20 text-[var(--primary)]" : "bg-[var(--border)] text-[var(--muted-foreground)]"}`}>{agent.is_active ? "启用" : "禁用"}</button> : <span className="text-xs text-[var(--secondary-foreground)]">{agent.is_active ? "启用" : "禁用"}</span>}</td>
-                        <td className="px-4 py-3">
-                          {canManageAgents ? <select
-                            value={agent.user_access || "available"}
-                            onChange={async (e) => {
-                              const res = await fetch("/api/admin/agents", { method: "PUT", headers: authHeaders, body: JSON.stringify(buildAgentMutationPayload(agent, { user_access: e.target.value })) });
-                              if (res.ok) { showSuccessAndSync("权限已更新"); loadAgents(); }
-                            }}
-                            className="text-xs border border-[var(--border)] rounded px-1.5 py-0.5 bg-[var(--background)] text-[var(--foreground)]"
-                          >
-                            <option value="available">可用</option>
-                            <option value="hidden">隐藏</option>
-                          </select> : <span className="text-xs text-[var(--secondary-foreground)]">{agent.user_access === "hidden" ? "隐藏" : "可用"}</span>}
-                        </td>
-                        <td className="px-4 py-3 text-right space-x-2">
-                          {canReadPrompts && <button type="button" onClick={() => setViewingPromptAgentId((current) => current === agent.id ? "" : agent.id)} className="text-xs text-[#175cd3] hover:underline">{viewingPromptAgentId === agent.id ? "收起提示词" : "查看提示词"}</button>}
-                          {canManageAgentConfiguration && <button onClick={() => handleEditAgent(agent)} className="text-xs text-[var(--primary)] hover:underline cursor-pointer">编辑</button>}
-                          {canManageAgentConfiguration && <button onClick={() => handleDuplicateAgent(agent)} className="text-xs text-emerald-500 hover:text-emerald-400 cursor-pointer">创建副本</button>}
-                          {canManageAgents && <button type="button" onClick={() => handleDeleteAgent(agent)} className="text-xs text-[var(--destructive)] hover:text-[#FF6B6B] cursor-pointer">删除</button>}
+                        <td className="min-w-[110px] px-3 py-2.5">
+                          <div className="flex items-center gap-2">
+                            {canManageAgentConfiguration && <button type="button" onClick={() => { void openAgentEditor(agent); }}
+                              disabled={Boolean(agentDetailBusy) || agentRowsBusy.has(agent.id)} className="whitespace-nowrap text-xs font-medium text-[var(--primary)] disabled:opacity-50">
+                              {agentDetailBusy === agent.id ? "读取中…" : "编辑"}
+                            </button>}
+                            {(canManageAgents || canReadPrompts) && <details className="text-xs">
+                              <summary className="cursor-pointer whitespace-nowrap text-[var(--muted-foreground)]">更多</summary>
+                              <div className="mt-2 grid justify-items-start gap-2 whitespace-nowrap">
+                                {canReadPrompts && <button type="button" onClick={() => { void handleViewAgentPrompt(agent); }} className="text-[var(--primary)]">查看提示词</button>}
+                                {canManageAgentConfiguration && <button type="button" onClick={() => { void handleDuplicateAgent(agent); }}
+                                  disabled={Boolean(agentDetailBusy) || agentRowsBusy.has(agent.id)} className="disabled:opacity-50">创建副本</button>}
+                                {canManageAgents && categoryOptions.length > 0 && <select aria-label={`迁移 ${agent.name}`} value="" disabled={agentsReadState !== "ready" || agentRowsBusy.has(agent.id)}
+                                  className="max-w-32 rounded border border-[var(--border)] bg-[var(--background)]"
+                                  onChange={event => { if (event.target.value) void handleMoveAgentToCategory(agent.id, event.target.value); }}>
+                                  <option value="">迁移分类</option>
+                                  {categoryOptions.filter(category => category !== agent.category).map(category => <option key={category} value={category}>{category}</option>)}
+                                </select>}
+                                {canManageAgents && <button type="button" onClick={() => handleDeleteAgent(agent)} disabled={agentsReadState !== "ready" || agentRowsBusy.has(agent.id)} className="text-[var(--destructive)] disabled:opacity-50">删除</button>}
+                              </div>
+                            </details>}
+                          </div>
                         </td>
                       </tr>
                     );
                   })}
-                  {getFilteredAndSortedAgents().length === 0 && (<tr><td colSpan={9} className="text-center py-8 text-[var(--muted-foreground)] text-sm">{hasAgentSearchQuery ? "没有找到匹配的智能体，请调整关键词或清空搜索。" : "暂无智能体，点击上方按钮添加"}</td></tr>)}
+                  {agentPageRows.length === 0 && <tr><td colSpan={6} className="py-8 text-center text-sm text-[var(--muted-foreground)]">
+                    {agentsReadState === "loading" ? "正在读取智能体…" : agentsReadState === "error" ? "暂时无法显示列表。" : "没有符合当前条件的智能体。"}
+                  </td></tr>}
                 </tbody>
               </table>
+              {!agentOrderingMode && agentPageCount > 1 && (
+                <nav aria-label="智能体分页" className="flex items-center justify-between gap-3 border-t border-[var(--border)] px-3 py-2.5 text-sm">
+                  <span className="text-[var(--muted-foreground)]">第 {displayedAgentPage} / {agentPageCount} 页</span>
+                  <div className="flex gap-2">
+                    <button type="button" disabled={displayedAgentPage <= 1} onClick={() => setAgentListPage(displayedAgentPage - 1)} className={`${btnGhost} disabled:opacity-40`}>上一页</button>
+                    <button type="button" disabled={displayedAgentPage >= agentPageCount} onClick={() => setAgentListPage(displayedAgentPage + 1)} className={`${btnGhost} disabled:opacity-40`}>下一页</button>
+                  </div>
+                </nav>
+              )}
             </div>
           </div>
         )}
@@ -8304,9 +9218,14 @@ const handleDeleteCategory = async () => {
           <div>
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold text-[var(--foreground)]">回收站 ({trashedAgents.length})</h2>
-              <p className="text-sm text-[var(--muted-foreground)]">删除的智能体可在此恢复</p>
+              <div className="flex items-center gap-2">
+                <button type="button" className={btnGhost} onClick={() => openAdminTab("agents")}>返回智能体列表</button>
+                <button type="button" className={btnGhost} disabled={trashReadState === "loading"} onClick={() => { void loadTrashedAgents(); }}>刷新回收站</button>
+              </div>
             </div>
-            {trashedAgents.length === 0 ? (
+            {trashReadState === "error" ? <p role="alert" className="py-4 text-sm text-[var(--destructive)]">回收站读取失败，请刷新重试。</p>
+              : trashReadState === "loading" && trashedAgents.length === 0 ? <p role="status" className="py-4 text-sm">正在读取回收站…</p>
+              : trashedAgents.length === 0 ? (
               <div className="text-center py-16 text-[var(--muted-foreground)]">
                 <svg className="w-16 h-16 mx-auto mb-4 opacity-30" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" /></svg>
                 <p>回收站为空</p>
@@ -8349,8 +9268,8 @@ const handleDeleteCategory = async () => {
                         <span className="hidden shrink-0 whitespace-nowrap text-xs text-[var(--muted-foreground)] sm:inline">删除于 {deletedLabel}</span>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
-                        <button onClick={() => handleRestoreAgent(agent)} className="rounded-lg bg-[var(--primary)] px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-90">恢复</button>
-                        <button onClick={() => handlePermanentDelete(agent)} className="rounded-lg bg-[var(--destructive)] px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-90">永久删除</button>
+                        <button onClick={() => handleRestoreAgent(agent)} disabled={trashReadState !== "ready" || agentRowsBusy.has(agent.id)} className="rounded-lg bg-[var(--primary)] px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-90">恢复</button>
+                        <button onClick={() => handlePermanentDelete(agent)} disabled={trashReadState !== "ready" || agentRowsBusy.has(agent.id)} className="rounded-lg bg-[var(--destructive)] px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-90">永久删除</button>
                       </div>
                     </div>
                   );
@@ -8372,7 +9291,7 @@ const handleDeleteCategory = async () => {
                 { key: "consumption" as const, label: "消费明细", icon: FileText },
               ].filter((tab) => {
                 if (tab.key === "chats") return canViewMemberContent;
-                if (tab.key === "recharge" || tab.key === "consumption") return canViewBilling;
+                if (tab.key === "recharge" || tab.key === "consumption") return hasBillingViewPermission;
                 return true;
               }).map(tab => (
                 <button key={tab.key} onClick={() => setUserSubTab(tab.key)} aria-current={userSubTab === tab.key ? "page" : undefined}
@@ -8388,84 +9307,73 @@ const handleDeleteCategory = async () => {
             {/* ── 会员名单 ── */}
             {userSubTab === "members" && (
             (() => {
-              const fixtureCount = users.filter(u => u.role !== "admin" && isFixtureUser(u)).length;
-              const realUsers = users.filter(u => u.role !== "admin" && !isFixtureUser(u));
-              const inactiveCount = realUsers.filter(u => !u.memberStatus || u.memberStatus === "inactive").length;
-              const activeCount = realUsers.filter(u => u.memberStatus === "active").length;
-              const expiredCount = realUsers.filter(u => u.memberStatus === "expired").length;
-              const trialCount = realUsers.filter(u => u.memberStatus === "trial").length;
-              const filteredUsers = users.filter(u => {
-                if (u.role === "admin" && memberFilter !== "all") return false;
-                if (memberFilter === "test" && !isFixtureUser(u)) return false;
-                if (isFixtureUser(u) && memberFilter !== "all" && memberFilter !== "test") return false;
-                const membership = u.memberStatus || "inactive";
-                if (memberFilter !== "all" && memberFilter !== "test" && membership !== memberFilter) return false;
-                if (userSearch.trim()) {
-                  const q = userSearch.trim().toLowerCase();
-                  const name = (u.name || u.displayName || "").toLowerCase();
-                  const phone = (u.phone || "").toLowerCase();
-                  const email = (u.email || "").toLowerCase();
-                  if (!name.includes(q) && !phone.includes(q) && !email.includes(q)) return false;
-                }
-                return true;
+              const hasDirectory = memberDirectoryState === "ready" || users.length > 0;
+              const counts = { students: 0, admins: 0, all: 0, formal: 0 };
+              const statusCounts: Record<string, number> = {};
+              const query = userSearch.trim().toLowerCase();
+              const matchesSearch = (user: UserInfo) => !query
+                || [user.name, user.displayName, user.username, user.phone, user.email].some((value) => value?.toLowerCase().includes(query));
+              const filteredUsers = users.filter(user => {
+                if (isFixtureUser(user)) return false;
+                const group = user.role === "admin" ? "admins" : "students";
+                counts.all++;
+                if (group === "students" && user.memberStatus === "active") counts.formal++;
+                counts[group] += 1;
+                if (memberFilter !== "all" && group !== memberFilter) return false;
+                if (memberContextId && user.id !== memberContextId) return false;
+                const status = user.memberStatus || "inactive";
+                if (group !== "admins") statusCounts[status] = (statusCounts[status] || 0) + 1;
+                if (memberFilter !== "admins" && membershipStatusFilter !== "any" && (group === "admins" || status !== membershipStatusFilter)) return false;
+                return matchesSearch(user);
               });
+              const otherGroup = memberFilter === "students" ? "admins" : memberFilter === "admins" ? "students" : null;
+              const matchingOtherGroup = memberDirectoryState === "ready" && filteredUsers.length === 0 && query && !memberContextId && otherGroup
+                && users.some((user) => !isFixtureUser(user) && (user.role === "admin" ? "admins" : "students") === otherGroup && matchesSearch(user))
+                ? otherGroup : null;
+              const selectMemberGroup = (group: MemberFilter) => {
+                if (memberContextId) clearMemberContext();
+                setMemberFilter(group);
+                setMembershipStatusFilter("any");
+                setMemberPage(1);
+                setExpandedMemberId(null);
+              };
+              const pages = Math.max(1, Math.ceil(filteredUsers.length / MEMBERS_PER_PAGE));
+              const page = Math.min(memberPage, pages);
+              const offset = (page - 1) * MEMBERS_PER_PAGE;
+              const visibleMembers = filteredUsers.slice(offset, offset + MEMBERS_PER_PAGE);
+              const groups: { key: MemberFilter, label: string }[] = [
+                { key: "students", label: "学员" },
+                { key: "admins", label: "管理员" }, { key: "all", label: "全部账号" }
+              ];
               return (
-              <>
-              <div className="mb-5 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <h2 className="text-xl font-semibold text-[var(--foreground)]">学员与会员</h2>
-                    <p className="mt-1 text-sm text-[var(--muted-foreground)]">统一查看账号身份、会员权益、资产、智能体导航栏与最近活动。</p>
+              <section aria-label="会员名单" className={memberStyles.directory}>
+                <header className={memberStyles.heading}>
+                  <h2>会员名单{hasDirectory && <small className="ml-3 text-xs font-normal text-[var(--muted-foreground)]">正式会员 {counts.formal}</small>}</h2>
+                  {hasMembersManagePermission && <button type="button" onClick={() => { if (!canManageMembers) { setUnlockDialogRequested(true); return; } loadCategories(); setShowAddUser(true); }} className={btnPrimary}>+ 添加学员</button>}
+                </header>
+                {memberDirectoryState === "unavailable" && (
+                  <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-[var(--card)] px-4 py-3 text-sm text-[var(--foreground)]">
+                    <span>会员名单暂时无法读取。{users.length > 0 && "当前显示上次成功读取的名单。"}</span>
+                    <button type="button" className={btnGhost} onClick={() => void loadUsers()}>重试读取名单</button>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {inactiveCount > 0 && <span className="rounded-xl border border-amber-500/20 bg-amber-500/8 px-3 py-2 text-xs font-semibold text-amber-600">{inactiveCount} 人待逐一核对付款；禁止批量激活</span>}
-                    {hasMembersManagePermission && <button onClick={() => { if (!canManageMembers) { setUnlockDialogRequested(true); return; } loadCategories(); setShowAddUser(true); }} className={btnPrimary}>+ 添加学员</button>}
+                )}
+                {memberDirectoryState === "loading" && <p role="status" className="text-sm text-[var(--muted-foreground)]">正在读取会员名单…</p>}
+                {memberContextId && <p className="mb-2 text-sm">当前定位到{memberContextUser ? `「${memberContextLabel}」` : "指定账号"} <button type="button" className="text-[var(--primary)] underline" onClick={() => { clearMemberContext(); setMemberFilter("students"); }}>返回学员名单</button></p>}
+                <div className={memberStyles.toolbar}>
+                  <div role="group" aria-label="账号范围" className={memberStyles.groups}>
+                    {groups.map(({ key, label }) => <button type="button" key={key} aria-pressed={memberFilter === key}
+                      onClick={() => selectMemberGroup(key)}>
+                      {label}{hasDirectory && <span>{counts[key]}</span>}
+                    </button>)}
                   </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-                  {[
-                    { label: "真实学员", value: realUsers.length, tone: "text-[var(--foreground)]" },
-                    { label: "正式会员", value: activeCount, tone: "text-emerald-500" },
-                    { label: "试用中", value: trialCount, tone: "text-blue-500" },
-                    { label: "未激活", value: inactiveCount, tone: "text-amber-500" },
-                    { label: "已过期", value: expiredCount, tone: "text-orange-500" },
-                  ].map(item => (
-                    <div key={item.label} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 py-3">
-                      <p className="text-sm text-[var(--muted-foreground)]">{item.label}</p>
-                      <p className={`mt-1 text-2xl font-semibold ${item.tone}`}>{item.value}</p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {[
-                      { key: "all" as const, label: "全部", count: users.length },
-                      { key: "inactive" as const, label: "未激活", count: inactiveCount },
-                      { key: "trial" as const, label: "试用", count: trialCount },
-                      { key: "active" as const, label: "正式", count: activeCount },
-                      { key: "expired" as const, label: "过期", count: expiredCount },
-                      ...(fixtureCount > 0 ? [{ key: "test" as const, label: "测试/可疑", count: fixtureCount }] : []),
-                    ].map(f => (
-                      <button key={f.key} type="button" aria-pressed={memberFilter === f.key} onClick={() => setMemberFilter(f.key)}
-                        className={`rounded-lg px-3 py-2 text-sm font-medium transition-colors ${memberFilter === f.key ? "bg-[var(--primary)] text-white" : "text-[var(--secondary-foreground)] hover:bg-[var(--accent)]"}`}>
-                        {f.label} <span className="ml-1 opacity-75">{f.count}</span>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="relative">
-                    <input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="搜索姓名/手机/邮箱..."
-                      className="w-64 rounded-xl border border-[var(--border)] bg-[var(--background)] py-2.5 pl-10 pr-3 text-sm text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)] focus:border-[var(--primary)]" />
-                    <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--muted-foreground)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                  <div className={memberStyles.controls}>
+                    {memberFilter !== "admins" && <select aria-label="筛选会员状态" value={membershipStatusFilter} onChange={e => { setMembershipStatusFilter(e.target.value as MembershipStatusFilter); setMemberPage(1); }}>
+                      <option value="any">全部会员状态</option>
+                      {Object.entries({ active: "正式会员", inactive: "未激活", trial: "试用中", expired: "已过期" }).map(([key,label]) => <option key={key} value={key}>{label}{hasDirectory ? ` (${statusCounts[key] || 0})` : ""}</option>)}
+                    </select>}
+                    <label className={memberStyles.search}><Search size={15} aria-hidden="true" /><input type="search" name="admin-member-directory-search" autoComplete="off" aria-label="搜索会员" placeholder="姓名、账号、手机号或邮箱" value={userSearch} onChange={e => { setUserSearch(e.target.value); setMemberPage(1); }} /></label>
                   </div>
                 </div>
-              </div>
-              {fixtureCount > 0 && (
-                <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-500">
-                  已识别 {fixtureCount} 个测试/验收或可疑账号。它们不可激活为正式会员，也不会出现在充值下拉的默认可选学员中；建议先保留交易与登录证据，再执行隔离或删除。
-                </div>
-              )}
             {/* 添加用户表单 */}
             {canManageMembers && showAddUser && (
               <div className={`${cardCls} mb-4`}>
@@ -8502,19 +9410,20 @@ const handleDeleteCategory = async () => {
                     {/* 智能体导航栏 — 可多选（勾选=可见可用，不勾选=不可见） */}
                     <div>
                       <p className="mb-2 text-sm font-medium text-[var(--secondary-foreground)]">可用导航</p>
+                      {newMemberResourcesError && <p role="alert" className="text-xs text-rose-700">{newMemberResourcesError}</p>}
                       <div className="flex flex-wrap gap-2" data-testid="member-agent-permission-options">
                       <button
                         type="button"
-                        onClick={() => setNewUser({ ...newUser, allowedCategories: [...ALL_AGENT_NAVIGATION_KEYS] })}
+                        onClick={() => setNewUser({ ...newUser, allowedCategories: newMemberAgentOptions.map(option => option.key) })}
                         className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all border ${
-                          newUser.allowedCategories.length === ALL_AGENT_NAVIGATION_KEYS.length
+                          newMemberAgentOptions.length > 0 && newUser.allowedCategories.length === newMemberAgentOptions.length
                             ? "bg-[var(--foreground)] text-[var(--background)] border-[var(--foreground)]"
                             : "bg-[var(--card)] text-[var(--secondary-foreground)] border-[var(--border)] hover:border-[var(--foreground)]"
                         }`}
                       >
                         全选导航
                       </button>
-                      {AGENT_NAVIGATION_OPTIONS.map((option) => (
+                      {newMemberAgentOptions.map((option) => (
                         <button
                           key={option.key}
                           type="button"
@@ -8544,8 +9453,11 @@ const handleDeleteCategory = async () => {
                 </div>
               </div>
             )}
-            <div className="space-y-3">
-              {filteredUsers.map((user) => {
+            {hasDirectory && <>
+            <div className={memberStyles.scroll}>
+            <table className={memberStyles.table} aria-label="会员名单明细">
+              <thead><tr><th scope="col">会员 / 账号</th><th scope="col">会员身份</th><th scope="col">账号状态</th><th scope="col">注册时间</th><th scope="col">操作</th></tr></thead>
+              {visibleMembers.map((user) => {
                 const accountStatus = getUserAccountStatus(user);
                 const membership = user.memberStatus || "inactive";
                 const assignedNavigationKeys = getUserAllowedNavigationKeys(user);
@@ -8564,63 +9476,35 @@ const handleDeleteCategory = async () => {
                 const accountLabel = accountStatus === "active" ? "账号正常" : accountStatus === "suspended" ? "账号暂停" : "账号拉黑";
                 const accountTone = accountStatus === "active" ? "text-emerald-500" : accountStatus === "suspended" ? "text-amber-500" : "text-red-500";
                 return (
-                  <article key={user.id} data-testid="admin-member-card" className={`rounded-2xl border bg-[var(--card)] p-5 ${isFixtureUser(user) ? "border-amber-500/40" : "border-[var(--border)]"}`}>
-                    <div className="grid gap-5 xl:grid-cols-[minmax(240px,1.45fr)_minmax(160px,0.75fr)_minmax(180px,0.9fr)_minmax(190px,0.9fr)]">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="truncate text-base font-semibold text-[var(--foreground)]">{user.name || user.displayName || user.username}</h3>
-                          <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${user.role === "admin" ? "bg-[var(--primary)]/15 text-[var(--primary)]" : "bg-[var(--muted)] text-[var(--secondary-foreground)]"}`}>{user.role === "admin" ? "管理员" : "学员"}</span>
-                          {user.accountFlags?.label && <span className="rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-500" title={formatAccountFlagReasons(user)}>{user.accountFlags.label}</span>}
-                        </div>
-                        <div className="mt-3 space-y-1.5 text-sm text-[var(--secondary-foreground)]">
-                          <p className="truncate"><span className="text-[var(--muted-foreground)]">QQ邮箱：</span>{user.email || "未绑定"}</p>
-                          <p><span className="text-[var(--muted-foreground)]">手机号：</span>{user.phone || "未填写"}</p>
-                        </div>
-                      </div>
-
-                      <div>
-                        <p className="text-sm font-medium text-[var(--foreground)]">会员与账号</p>
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          <span className={`rounded-full px-2.5 py-1 text-sm font-medium ${memberTone}`}>{memberLabel}</span>
-                          <span className={`rounded-full bg-[var(--muted)] px-2.5 py-1 text-sm font-medium ${accountTone}`}>{accountLabel}</span>
-                        </div>
-                      </div>
-
-                      {(canViewBilling || hasMemberPermissionsManagePermission) && <div>
-                        <p className="text-sm font-medium text-[var(--foreground)]">资产与权限</p>
-                        {canViewBilling && <div className="mt-3 flex items-baseline gap-4">
-                          <p className="text-sm text-[var(--muted-foreground)]"><span className="text-lg font-semibold text-[var(--primary)]">{Number(user.credits || 0).toLocaleString()}</span> 积分</p>
-                          <p className="text-sm text-[var(--muted-foreground)]"><span className="text-lg font-semibold text-emerald-500">¥{Number(user.cashBalance ?? user.cash_balance ?? 0).toFixed(2)}</span> 现金</p>
-                        </div>}
-                        {hasMemberPermissionsManagePermission && <p className="mt-2 text-sm text-[var(--secondary-foreground)]" title={resolvedNavigationNames.join("、") || permissionLabel}>{permissionLabel}{resolvedNavigationNames.length > 0 ? ` · ${resolvedNavigationNames.slice(0, 2).join("、")}${resolvedNavigationNames.length > 2 ? "…" : ""}` : ""}</p>}
-                      </div>}
-
-                      <div>
-                        <p className="text-sm font-medium text-[var(--foreground)]">最近活动</p>
-                        <div className="mt-3 space-y-1.5 text-sm text-[var(--secondary-foreground)]">
-                          {canViewMemberSecurity && <p><span className="text-[var(--muted-foreground)]">最近登录：</span>{formatAdminDate(user.last_sign_in_at || user.lastActive)}</p>}
-                          <p><span className="text-[var(--muted-foreground)]">注册时间：</span>{formatAdminDate(user.createdAt || user.created_at)}</p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
-                      <div data-testid="member-primary-actions" className="flex flex-wrap items-start gap-2">
-                        <button type="button" onClick={() => loadUserTransactions(user)} className="rounded-lg bg-blue-500/10 px-3 py-2 text-sm font-medium text-blue-500 transition-colors hover:bg-blue-500/20">运营档案</button>
-                        {hasPackagesManagePermission && user.role !== "admin" && !isFixtureUser(user) && <button data-testid="open-member-package-from-user" type="button" onClick={() => { if (!canManagePackages) { setUnlockDialogRequested(true); return; } setPackageUser(user); }} className="rounded-lg bg-violet-500/10 px-3 py-2 text-sm font-medium text-violet-600 transition-colors hover:bg-violet-500/20">配置会员套餐</button>}
+                  <tbody key={user.id} data-testid="admin-member-card">
+                    <tr>
+                      <td><h3>{user.name || user.displayName || user.username}</h3><small>{user.username || user.email || user.phone}</small></td>
+                      <td><span className={`${memberStyles.badge} ${memberTone}`}>{memberLabel}</span></td>
+                      <td><span className={accountTone}>{accountLabel}</span></td>
+                      <td className={memberStyles.date}>{formatAdminDate(user.createdAt || user.created_at)}</td>
+                      <td><div data-testid="member-primary-actions" className={memberStyles.links}>
+                        <button type="button" onClick={() => loadUserTransactions(user)}>运营档案</button>
+                        {hasPackagesManagePermission && user.role !== "admin" && !isFixtureUser(user) && (
+                          <button data-testid="member-issue-benefit" type="button" onClick={() => { if (!canManagePackages) { setUnlockDialogRequested(true); return; } setPackageAssignment({ user }); }}>发放套餐</button>
+                        )}
+                        {hasMemberPermissionsManagePermission && <button type="button" onClick={() => void openUserAccessEditor(user)}>单独调权限</button>}
+                        <button type="button" data-testid="member-more-actions" aria-expanded={expandedMemberId === user.id} aria-controls={`member-detail-${user.id}`} onClick={() => setExpandedMemberId(expandedMemberId === user.id ? null : user.id)}>{expandedMemberId === user.id ? "收起" : "更多操作"}</button>
+                      </div></td>
+                    </tr>
+                    {expandedMemberId === user.id && <tr id={`member-detail-${user.id}`} className={memberStyles.detail}><td colSpan={5}>
+                      <dl className={memberStyles.facts}>
+                        <div><dt>邮箱</dt><dd>{user.email || "未绑定"}</dd></div><div><dt>手机号</dt><dd>{user.phone || "未填写"}</dd></div>
+                        {canViewMemberSecurity && <div><dt>最近登录</dt><dd>{formatAdminDate(user.last_sign_in_at || user.lastActive)}</dd></div>}
+                        {canViewBilling && <div><dt>资产</dt><dd>{Number(user.credits || 0).toLocaleString()} 积分 · ¥{Number(user.cashBalance ?? user.cash_balance ?? 0).toFixed(2)}</dd></div>}
+                        {hasMemberPermissionsManagePermission && <div><dt>已授权</dt><dd title={resolvedNavigationNames.join("、")}>{permissionLabel}</dd></div>}
+                        {user.accountFlags?.label && <div><dt>{user.accountFlags.label}</dt><dd>{formatAccountFlagReasons(user)}</dd></div>}
+                      </dl>
+                      <div className={memberStyles.actions}>
+                        {hasPackagesManagePermission && user.role !== "admin" && !isFixtureUser(user) && <button data-testid="open-member-package-from-user" type="button" onClick={() => { if (!canManagePackages) { setUnlockDialogRequested(true); return; } setPackageAssignment({ user }); }} className="rounded-lg bg-violet-500/10 px-3 py-2 text-sm font-medium text-violet-600 transition-colors hover:bg-violet-500/20">配置会员套餐</button>}
                         {visibleAdminTabSet.has("invitations") && user.role !== "admin" && <button type="button" onClick={() => openMemberModule("invitations", user.id)} className="rounded-lg bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-600 transition-colors hover:bg-amber-500/20">邀请关系</button>}
-                        {(hasPackagesManagePermission || hasMemberPermissionsManagePermission || hasMembersManagePermission) && <details data-testid="member-more-actions" className="group rounded-lg border border-[var(--border)] bg-[var(--background)]/50">
-                          <summary className="cursor-pointer list-none px-3 py-2 text-sm font-medium text-[var(--secondary-foreground)] marker:hidden">更多账户操作</summary>
-                          <div className="flex max-w-xl flex-wrap gap-2 border-t border-[var(--border)] p-2">
                             {hasPackagesManagePermission && visibleAdminTabSet.has("cami") && user.role !== "admin" && !isFixtureUser(user) && <button type="button" onClick={() => { if (!canManagePackages) { setUnlockDialogRequested(true); return; } openMemberModule("cami", user.id); }} className="rounded-lg bg-emerald-500/10 px-3 py-2 text-sm font-medium text-emerald-600 transition-colors hover:bg-emerald-500/20">发送激活卡</button>}
-                            {hasMemberPermissionsManagePermission && <button type="button" onClick={() => void openUserAccessEditor(user)} className="rounded-lg bg-[var(--primary)]/10 px-3 py-2 text-sm font-medium text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/20">单独调权限</button>}
                             {hasMembersManagePermission && <button type="button" onClick={() => openAccountRecovery(user)} className="rounded-lg bg-[var(--muted)] px-3 py-2 text-sm font-medium text-[var(--secondary-foreground)] transition-colors hover:bg-[var(--accent)]">编辑账号</button>}
                             {hasMembersManagePermission && <button type="button" onClick={() => openPasswordReset(user)} className="rounded-lg bg-[var(--muted)] px-3 py-2 text-sm font-medium text-[var(--secondary-foreground)] transition-colors hover:bg-[var(--accent)]">重置密码</button>}
-                          </div>
-                        </details>}
-                      </div>
-                      <p data-testid="member-activation-paths" className="mt-2 w-full text-xs leading-5 text-[var(--muted-foreground)]">运营档案仅展示当前账号有权查看的会员记录。</p>
-                      <div className="flex flex-wrap gap-2">
                         {hasWalletAdjustPermission && visibleAdminTabSet.has("offline-payments") && user.role !== "admin" && !isFixtureUser(user) && (membership === "inactive" || membership === "expired") && <button onClick={() => handleActivateMember(user)} className="rounded-lg border border-emerald-500/30 px-3 py-2 text-sm font-medium text-emerald-500 hover:bg-emerald-500/10">补录线下收款并激活</button>}
                         {hasMembersManagePermission && user.role !== "admin" && membership === "active" && <button onClick={() => handleDeactivateMember(user)} className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-medium text-[var(--secondary-foreground)] hover:bg-[var(--accent)]">停用会员</button>}
                         {hasMembersManagePermission && user.role !== "admin" && accountStatus === "active" && <button onClick={() => handleUserStatus(user, "suspended")} className="rounded-lg border border-amber-500/30 px-3 py-2 text-sm font-medium text-amber-500 hover:bg-amber-500/10">暂停账号</button>}
@@ -8637,13 +9521,29 @@ const handleDeleteCategory = async () => {
                           </button>
                         )}
                       </div>
-                    </div>
-                  </article>
+                    </td></tr>}
+                  </tbody>
                 );
               })}
-              {filteredUsers.length === 0 && <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)] py-14 text-center text-sm text-[var(--muted-foreground)]">{memberFilter === "all" && !userSearch.trim() ? "暂无用户" : "没有匹配的用户"}</div>}
-            </div>
-            </>
+              {filteredUsers.length === 0 && memberDirectoryState === "ready" && (
+                <tbody><tr><td colSpan={5} className={memberStyles.empty}>
+                  <p>{matchingOtherGroup
+                    ? (matchingOtherGroup === "admins" ? "匹配账号在「管理员」范围" : "匹配账号在「学员」范围")
+                    : query ? "当前范围没有匹配的账号" : "该范围暂无账号"}</p>
+                  {query && (
+                    <div className="mt-2 flex justify-center gap-4">
+                      {matchingOtherGroup && <button type="button" onClick={() => selectMemberGroup(matchingOtherGroup)} className="font-medium text-[var(--primary)] hover:underline">{matchingOtherGroup === "admins" ? "查看匹配的管理员" : "查看匹配的学员"}</button>}
+                      <button type="button" onClick={() => { setUserSearch(""); setMemberPage(1); }} className="text-[var(--primary)] hover:underline">清除搜索</button>
+                    </div>
+                  )}
+                </td></tr></tbody>
+              )}
+            </table></div>
+            <footer className={memberStyles.pagination}>
+              <span>{filteredUsers.length ? `${offset + 1}–${Math.min(offset + MEMBERS_PER_PAGE, filteredUsers.length)} / ${filteredUsers.length} 个账号` : "0 个账号"}</span>
+              <div><button type="button" aria-label="上一页" disabled={page <= 1} onClick={() => { setMemberPage(page - 1); setExpandedMemberId(null); }}>上一页</button><span>{page} / {pages}</span><button type="button" aria-label="下一页" disabled={page >= pages} onClick={() => { setMemberPage(page + 1); setExpandedMemberId(null); }}>下一页</button></div>
+            </footer></>}
+            </section>
             );
             })()
             )}
@@ -8655,9 +9555,9 @@ const handleDeleteCategory = async () => {
               <div className="flex items-center justify-between flex-wrap gap-3">
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg font-semibold text-[var(--foreground)]">聊天记录</h2>
-                  <span className="text-xs text-[var(--muted-foreground)]">共 {chatListTotal} 个会话</span>
+                  {!chatListLoading && !chatListError && <span className="text-xs text-[var(--muted-foreground)]">共 {chatListTotal} 个会话</span>}
                 </div>
-                <div className="flex items-center gap-2">
+                {!chatMember && <div className="flex items-center gap-2">
                   <div className="relative">
                     <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--muted-foreground)]" />
                     <input
@@ -8665,17 +9565,21 @@ const handleDeleteCategory = async () => {
                       placeholder="搜索学员姓名/手机/邮箱"
                       value={chatListSearch}
                       onChange={e => setChatListSearch(e.target.value)}
-                      onKeyDown={e => { if (e.key === "Enter") { setChatListPage(1); fetchChatList(1, chatListSearch); } }}
+                      onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) applyChatListSearch(chatListSearch); }}
                       className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] focus:outline-none focus:ring-1 focus:ring-[var(--primary)] w-[220px]"
                     />
                   </div>
-                  <button onClick={() => { setChatListPage(1); fetchChatList(1, chatListSearch); }} className={btnPrimary + " text-xs px-3 py-1.5"}>搜索</button>
-                  {chatListSearch && <button onClick={() => { setChatListSearch(""); setChatListPage(1); fetchChatList(1, ""); }} className={btnGhost + " text-xs px-3 py-1.5"}>清除</button>}
-                </div>
+                  <button onClick={() => applyChatListSearch(chatListSearch)} className={btnPrimary + " text-xs px-3 py-1.5"}>搜索</button>
+                  {(chatListSearch || chatAppliedSearch) && <button onClick={() => { setChatListSearch(""); applyChatListSearch(""); }} className={btnGhost + " text-xs px-3 py-1.5"}>清除</button>}
+                </div>}
               </div>
 
+              {chatMember && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border bg-[var(--card)] px-4 py-2 text-sm">
+                <span>正在查看 <strong>{chatMember.label}</strong> 的聊天记录</span>
+                <button type="button" className="text-[var(--primary)] underline" onClick={() => { setChatListSearch(""); applyChatListSearch(""); }}>查看全部会员</button>
+              </div>}
               {/* 智能体使用统计 */}
-              {agentUsageStats.length > 0 && (
+              {!chatListLoading && !chatListError && agentUsageStats.length > 0 && (
                 <div className="bg-[var(--card)] rounded-xl border border-[var(--border)] p-4">
                   <h3 className="text-sm font-medium text-[var(--foreground)] mb-3">智能体使用统计</h3>
                   <div className="flex flex-wrap gap-2">
@@ -8694,8 +9598,12 @@ const handleDeleteCategory = async () => {
               <div className="bg-[var(--card)] rounded-2xl border border-[var(--border)] overflow-x-auto">
                 {chatListLoading ? (
                   <div className="text-center py-12 text-[var(--muted-foreground)] text-sm">加载中...</div>
+                ) : chatListError ? (
+                  <div role="alert" className="flex flex-wrap items-center gap-3 p-4 text-sm">
+                    <span>{chatListError}</span><button type="button" onClick={() => setChatListRevision(value => value + 1)} className="text-[var(--primary)] underline">重新读取聊天记录</button>
+                  </div>
                 ) : userConversations.length === 0 ? (
-                  <div className="text-center py-12 text-[var(--muted-foreground)] text-sm">{chatListSearch ? "没有匹配的聊天记录" : "暂无聊天记录"}</div>
+                  <div className="text-center py-12 text-[var(--muted-foreground)] text-sm">{chatMember ? "该会员暂无聊天记录" : chatAppliedSearch ? "没有匹配的聊天记录" : "暂无聊天记录"}</div>
                 ) : (
                   <table className="w-full min-w-[900px]">
                     <thead className="bg-[var(--card)] border-b border-[var(--border)]">
@@ -8721,7 +9629,7 @@ const handleDeleteCategory = async () => {
                             {conv.updatedAt ? new Date(conv.updatedAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "-"}
                           </td>
                           <td className="px-3 py-2 text-right">
-                            <button onClick={() => fetchChatMessages(conv.id, conv.agentName, conv.userName)} className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-600 hover:bg-violet-500/20 transition-colors">查看</button>
+                            <button onClick={() => fetchChatMessages(conv.id, conv.agentName, conv.userName, conv.userId)} className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-600 hover:bg-violet-500/20 transition-colors">查看</button>
                           </td>
                         </tr>
                       ))}
@@ -8731,14 +9639,21 @@ const handleDeleteCategory = async () => {
               </div>
 
               {/* 分页 */}
-              {chatListTotal > 20 && (
+              {!chatListLoading && !chatListError && chatListTotal > 20 && (
                 <div className="flex items-center justify-center gap-2">
-                  <button onClick={() => { const p = Math.max(1, chatListPage - 1); setChatListPage(p); fetchChatList(p, chatListSearch); }} disabled={chatListPage <= 1} className="px-3 py-1 rounded-lg text-xs border border-[var(--border)] disabled:opacity-30 hover:bg-[var(--muted)] transition-colors">上一页</button>
+                  <button onClick={() => { setChatListLoading(true); setChatListPage(page => Math.max(1, page - 1)); }} disabled={chatListPage <= 1} className="px-3 py-1 rounded-lg text-xs border border-[var(--border)] disabled:opacity-30 hover:bg-[var(--muted)] transition-colors">上一页</button>
                   <span className="text-xs text-[var(--muted-foreground)]">第 {chatListPage} 页 / 共 {Math.ceil(chatListTotal / 20)} 页</span>
-                  <button onClick={() => { const p = chatListPage + 1; setChatListPage(p); fetchChatList(p, chatListSearch); }} disabled={chatListPage >= Math.ceil(chatListTotal / 20)} className="px-3 py-1 rounded-lg text-xs border border-[var(--border)] disabled:opacity-30 hover:bg-[var(--muted)] transition-colors">下一页</button>
+                  <button onClick={() => { setChatListLoading(true); setChatListPage(page => page + 1); }} disabled={chatListPage >= Math.ceil(chatListTotal / 20)} className="px-3 py-1 rounded-lg text-xs border border-[var(--border)] disabled:opacity-30 hover:bg-[var(--muted)] transition-colors">下一页</button>
                 </div>
               )}
             </div>
+            )}
+
+            {membershipBillingLocked && (
+              <div className={cardCls} data-testid="admin-billing-password-gate">
+                <h2 className="mb-2 text-base font-semibold">验证管理员密码后查看账单</h2>
+                <button type="button" className={btnPrimary} onClick={() => setUnlockDialogRequested(true)}>解锁并查看</button>
+              </div>
             )}
 
             {/* ── 充值记录 ── */}
@@ -8753,6 +9668,7 @@ const handleDeleteCategory = async () => {
           </div>
         )}
 
+        {activeTab === "feedback" && token && <MemberFeedbackPanel key={currentUserId} token={token} admin canReply={canManageMembers} canViewRecord={canViewMemberContent} onUnlock={hasMembersManagePermission ? () => setUnlockDialogRequested(true) : undefined} />}
         {/* ========= Invitation attribution Tab ========= */}
         {activeTab === "invitations" && token && (
           <InvitationAttributionPanel
@@ -8760,204 +9676,194 @@ const handleDeleteCategory = async () => {
             focusUserId={memberContextId}
             focusUserLabel={memberContextLabel}
             onClearFocus={clearMemberContext}
+            sensitiveUnlocked={sensitiveUnlocked}
+            onRequestUnlock={() => setUnlockDialogRequested(true)}
             canManagePackages={canManagePackages}
             canExportBilling={canExportBilling}
           />
         )}
 
         {/* ========= Credits Tab ========= */}
-        {activeTab === "credits" && (
-          <div>
-            <h2 className="text-lg font-semibold text-[var(--foreground)] mb-4">积分充值</h2>
-            {pendingWalletAttempts.length > 0 && (
-              <div className={`${cardCls} mb-4`} role="status" aria-live="polite">
-                <p className="font-medium mb-2">有余额操作等待确认，原操作已保留</p>
-                {pendingWalletAttempts.map(attempt => (
-                  <div key={attempt.idempotencyKey} className="flex flex-wrap items-center gap-3 mt-2 text-sm">
-                    <span>{users.find(user => user.id === attempt.payload.userId)?.name || "所选学员"} · {attempt.kind === "cash_topup" ? `现金充值 ¥${attempt.payload.amount}` : attempt.kind === "credit_set" ? `积分设为 ${attempt.payload.credits}` : `积分充值 ${attempt.payload.amount}`}</span>
-                    <button type="button" disabled={walletBusy} onClick={() => runAdminWallet(attempt.kind, attempt.payload)} className={btnPrimary}>
-                      {walletBusy ? "正在核对..." : "核对原操作"}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className={cardCls}>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-                <div>
-                  <label className={labelCls}>选择学员</label>
-                  <select value={rechargeUserId} onChange={(e) => setRechargeUserId(e.target.value)} className={inputCls}>
-                    <option value="">请选择</option>
-                    {users.filter((u) => !isFixtureUser(u)).map((u) => (
-                      <option key={u.id} value={u.id}>{u.name || u.phone || u.username}{u.role === "admin" ? "（管理员）" : ""} ({u.phone || '-'}) - {u.credits}积分</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className={labelCls}>充值金额（元）</label>
-                  <div className="flex gap-2 flex-wrap">
-                    {[50, 100, 200, 500].map((amt) => (
-                      <button key={amt} onClick={() => setRechargeYuan(amt)} className={`px-3 py-2 rounded-lg text-xs font-medium transition-colors ${rechargeYuan === amt ? "bg-[var(--primary)] text-[var(--background)]" : "bg-[var(--border)] text-[var(--secondary-foreground)] hover:bg-[var(--border)]"}`}>{amt}元</button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <label className={labelCls}>自定义金额（元）</label>
-                  <input type="number" min="1" value={rechargeYuan} onChange={(e) => setRechargeYuan(Number(e.target.value))} className={inputCls} placeholder="输入金额" />
-                </div>
-              </div>
-              <div className="mt-4 flex items-center gap-4">
-                <button disabled={walletBusy} onClick={handleRecharge} className={btnPrimary}>{walletBusy ? "正在处理..." : "确认充值"}</button>
-                {rechargeUserId && (() => { const u = users.find((u) => u.id === rechargeUserId); return u ? <span className="text-sm text-[var(--secondary-foreground)]">为 <strong className="text-[var(--foreground)]">{u.name || u.phone}</strong> 充值 </span> : null; })()}
-                <span className="text-sm text-[var(--muted-foreground)]">
-                  {rechargeYuan}元 = {(rechargeYuan * (Number(visibleSettings.credits_per_yuan) || 50)).toLocaleString()}积分
-                  {bonusCredits > 0 && (
-                    <span className="text-[var(--success)]"> + 赠送{bonusCredits.toLocaleString()}积分 = <strong className="text-[var(--foreground)]">{((rechargeYuan * (Number(visibleSettings.credits_per_yuan) || 50)) + bonusCredits).toLocaleString()}积分</strong></span>
-                  )}
-                </span>
-              </div>
-              <div className="mt-4 pt-4 border-t border-[var(--border)]">
-                <label className={labelCls}>赠送积分（可选，充多送多）</label>
-                <div className="flex gap-2 flex-wrap mb-2">
-                  {[0, 500, 1000, 2000, 3000, 5000].map((amt) => (
-                    <button key={amt} onClick={() => setBonusCredits(amt)} className={`px-3 py-2 rounded-lg text-xs font-medium transition-colors ${bonusCredits === amt ? "bg-[var(--success)] text-[var(--foreground)]" : "bg-[var(--border)] text-[var(--secondary-foreground)] hover:bg-[var(--border)]"}`}>
-                      {amt === 0 ? "不赠送" : `+${amt.toLocaleString()}`}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-[var(--muted-foreground)]">自定义赠送：</span>
-                  <input type="number" min="0" value={bonusCredits} onChange={(e) => setBonusCredits(Math.max(0, Number(e.target.value)))} className="w-32 bg-[var(--card)] border border-[var(--border)] rounded-lg px-3 py-2 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--success)]" placeholder="输入积分" />
-                  <span className="text-xs text-[var(--muted-foreground)]">积分</span>
-                </div>
-                <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-[var(--secondary-foreground)]">
-                  <input
-                    type="checkbox"
-                    checked={rechargeNotifyUser}
-                    onChange={(event) => setRechargeNotifyUser(event.target.checked)}
-                    className="h-4 w-4 accent-[var(--primary)]"
-                  />
-                  本次入账后通知学员（默认不通知）
-                </label>
-              </div>
-            </div>
-
-            {/* ========= Cash Topup (视频专用现金账户) ========= */}
-            <div className={`${cardCls} mt-6`}>
-              <h3 className="font-semibold text-[var(--foreground)] mb-1">现金充值 <span className="text-xs font-normal text-[var(--muted-foreground)]">（视频生成专用，独立于积分）</span></h3>
-              <p className="text-xs text-[var(--muted-foreground)] mb-4">为学员充值现金余额，视频生成按次扣费，用多少扣多少</p>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className={labelCls}>选择学员</label>
-                  <select value={cashTopupUserId} onChange={(e) => setCashTopupUserId(e.target.value)} className={inputCls}>
-                    <option value="">选择学员</option>
-                    {users.filter((u) => u.role !== "admin" && !isFixtureUser(u)).map((u) => <option key={u.id} value={u.id}>{u.name || u.phone || u.username} ({u.phone || '-'}) - 余额¥{Number(u.cashBalance ?? 0).toFixed(2)}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className={labelCls}>充值金额</label>
-                  <div className="relative">
-                    <input type="number" min="0.01" step="0.01" value={cashTopupAmount} onChange={(e) => setCashTopupAmount(Math.max(0, Number(e.target.value)))} className={inputCls} placeholder="50" />
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[var(--muted-foreground)]">元</span>
-                  </div>
-                </div>
-              </div>
-              <div className="flex gap-2 mt-3">
-                {[10, 30, 50, 100, 200, 500].map(amt => (
-                  <button key={amt} onClick={() => setCashTopupAmount(amt)} className={`px-3 py-2 rounded-lg text-xs font-medium transition-colors ${cashTopupAmount === amt ? "bg-emerald-500 text-white" : "bg-[var(--border)] text-[var(--secondary-foreground)] hover:bg-[var(--border)]"}`}>¥{amt}</button>
-                ))}
-              </div>
-              <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-[var(--secondary-foreground)]">
-                <input
-                  type="checkbox"
-                  checked={cashNotifyUser}
-                  onChange={(event) => setCashNotifyUser(event.target.checked)}
-                  className="h-4 w-4 accent-emerald-500"
-                />
-                本次入账后通知学员（默认不通知）
-              </label>
-              <div className="mt-4 flex items-center gap-4">
-                <button disabled={walletBusy} onClick={handleCashTopup} className="px-4 py-2 rounded-lg text-sm font-medium bg-emerald-500 text-white hover:brightness-110 transition-all">{walletBusy ? "正在处理..." : "确认充值"}</button>
-                {cashTopupUserId && (() => { const u = users.find((u) => u.id === cashTopupUserId); return u ? <span className="text-sm text-[var(--secondary-foreground)]">为 <strong className="text-[var(--foreground)]">{u.name || u.phone}</strong> 充值 <strong className="text-emerald-500">¥{cashTopupAmount}</strong>（当前余额 ¥{Number(u.cashBalance ?? 0).toFixed(2)}）</span> : null; })()}
-              </div>
-            </div>
-
-            {/* ========= 调整积分（放在最下面） ========= */}
-            <div className={`${cardCls} mt-6`}>
-              <h3 className="font-semibold text-[var(--foreground)] mb-1">调整积分</h3>
-              <p className="text-xs text-[var(--muted-foreground)] mb-4">直接设置学员的积分数值（原积分将被覆盖）</p>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-                <div>
-                  <label className={labelCls}>选择学员</label>
-                  <select value={adjustUserId} onChange={(e) => setAdjustUserId(e.target.value)} className={inputCls}>
-                    <option value="">请选择</option>
-                    {users.filter((u) => u.role !== "admin").map((u) => (
-                      <option key={u.id} value={u.id}>{u.name || u.phone || u.username} ({u.phone || '-'}) - 当前{u.credits}积分</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className={labelCls}>设置积分</label>
-                  <div className="flex gap-2 flex-wrap">
-                    {[0, 1000, 3000, 5000, 10000, 20000].map((amt) => (
-                      <button key={amt} onClick={() => setAdjustCredits(amt)} className={`px-3 py-2 rounded-lg text-xs font-medium transition-colors ${adjustCredits === amt ? "bg-[#E8A838] text-[var(--background)]" : "bg-[var(--border)] text-[var(--secondary-foreground)] hover:bg-[var(--border)]"}`}>{amt === 0 ? "清零" : amt.toLocaleString()}</button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <label className={labelCls}>自定义积分数</label>
-                  <input type="number" min="0" value={adjustCredits} onChange={(e) => setAdjustCredits(Math.max(0, Number(e.target.value)))} className={inputCls} placeholder="输入积分数" />
-                </div>
-              </div>
-              <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-[var(--secondary-foreground)]">
-                <input
-                  type="checkbox"
-                  checked={adjustNotifyUser}
-                  onChange={(event) => setAdjustNotifyUser(event.target.checked)}
-                  className="h-4 w-4 accent-[#E8A838]"
-                />
-                本次调整后通知学员（默认不通知）
-              </label>
-              <div className="mt-4 flex items-center gap-4">
-                <button disabled={walletBusy} onClick={handleAdjustCredits} className="px-4 py-2 rounded-lg text-sm font-medium bg-[#E8A838] text-[var(--background)] hover:brightness-110 transition-all">{walletBusy ? "正在处理..." : "确认调整"}</button>
-                {adjustUserId && (() => { const u = users.find((u) => u.id === adjustUserId); return u ? <span className="text-sm text-[var(--secondary-foreground)]">为 <strong className="text-[var(--foreground)]">{u.name || u.phone}</strong> 将积分设为 <strong className="text-[var(--foreground)]">{adjustCredits.toLocaleString()}</strong>（原 {u.credits.toLocaleString()}）</span> : null; })()}
-              </div>
-            </div>
-
-            {/* ========= 积分汇率（模型计费已在"模型管理"中独立配置，此处仅保留汇率） ========= */}
-            {hasPaymentSettingsPermission && (
-            <div className={`${cardCls} mt-6`}>
-              <div className="flex items-center gap-4">
-                <div className="flex items-center gap-2">
-                  <label className="text-sm font-medium text-[var(--foreground)]">积分汇率</label>
-                  <span className="text-[10px] text-[var(--muted-foreground)]">1元 = {Number(visibleSettings.credits_per_yuan || 50)}积分</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-[var(--muted-foreground)]">每元积分数：</span>
-                  <input
-                    value={visibleSettings.credits_per_yuan}
-                    onChange={(e) => updateSetting("credits_per_yuan", e.target.value)}
-                    className="w-20 bg-[var(--card)] border border-[var(--border)] rounded-lg px-3 py-1.5 text-sm text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]"
-                    placeholder="50"
-                    type="number"
-                    min="1"
-                  />
-                  <button onClick={() => void saveSettings("payment", true, CREDIT_EXCHANGE_SETTING_FIELDS)} disabled={settingsSaving || !canManagePaymentSettings}
-                    className="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium text-xs hover:opacity-90 transition disabled:opacity-50">
-                    {settingsSaving ? "保存中..." : "保存"}
-                  </button>
-                </div>
-              </div>
-              <p className="text-[10px] text-[var(--muted-foreground)] mt-2">
-                计费规则（进货价/利润率/Token取整）已迁移至「模型管理」中按模型独立配置，每个模型可设置不同的单价和利润，系统按模型级自动计费扣费。
-              </p>
-            </div>
-            )}
+        {financePageLocked && (
+          <div className={cardCls} data-testid="admin-billing-password-gate">
+            <h2 className="mb-2 text-base font-semibold">验证管理员密码后使用财务功能</h2>
+            <button type="button" className={btnPrimary} onClick={() => setUnlockDialogRequested(true)}>解锁并继续</button>
           </div>
         )}
 
+        {activeTab === "credits" && !financePageLocked && (() => {
+          const eligibleMembers = users.filter(user => !isFixtureUser(user));
+          const learnerAccounts = eligibleMembers.filter(user => user.role !== "admin");
+          const creditMember = eligibleMembers.find(user => user.id === rechargeUserId);
+          const cashMember = learnerAccounts.find(user => user.id === cashTopupUserId);
+          const adjustMember = learnerAccounts.find(user => user.id === adjustUserId);
+          const amount = normalizeRechargeAmount(rechargeYuan);
+          const cashAmount = normalizeRechargeAmount(cashTopupAmount);
+          const baseCredits = amount !== null && walletRate !== null ? rechargeCreditsForAmount(amount, walletRate) : null;
+          const totalCredits = baseCredits === null ? null : baseCredits + bonusCredits;
+          const validTotal = totalCredits !== null && validWalletCredits(bonusCredits) && validWalletCredits(totalCredits) && totalCredits > 0;
+          const memberName = (user: UserInfo) => user.name || user.displayName || user.username || user.phone || "会员";
+          const memberLabel = (user?: UserInfo) => user
+            ? [memberName(user), user.username !== memberName(user) ? user.username : user.phone].filter(Boolean).join(" · ")
+            : "请选择会员";
+          const balance = (user?: UserInfo) => user?.credits != null && Number.isFinite(Number(user.credits))
+            ? formatWalletCredits(Number(user.credits)) + " 积分" : "—";
+          const money = (value: number) => "¥" + value.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          const cashBalance = cashMember?.cashBalance != null && Number.isFinite(Number(cashMember.cashBalance)) ? Number(cashMember.cashBalance) : null;
+          const cannotReview = walletBusy || !canAdjustWallet;
+
+          return <div data-testid="finance-wallet-workspace" className={walletStyles.page}>
+            <header className={walletStyles.heading}>
+              <div>
+                <h2>资金账户</h2>
+                <p>为会员办理积分和现金入账，或调整现有积分余额。</p>
+              </div>
+              {visibleAdminTabSet.has("billing-audit") && <button type="button" className={walletStyles.linkButton}
+                onClick={() => openPaymentAudit()}>查看支付与退款</button>}
+            </header>
+            {!canAdjustWallet && <p className="mb-3 text-sm text-[var(--secondary-foreground)]">当前账号可查看资金配置。提交入账或调整需要钱包操作权限。</p>}
+            <div className={walletStyles.modeTabs} role="group" aria-label="资金操作">
+              {([["credit_topup", "手工积分入账"], ["cash_topup", "手工现金入账"], ["credit_set", "设置积分余额"]] as const).map(([kind, label]) => (
+                <button key={kind} type="button" aria-pressed={walletMode === kind} onClick={() => setWalletMode(kind)}>{label}</button>
+              ))}
+            </div>
+
+            {pendingWalletAttempts.length > 0 && (
+              <div className={`${cardCls} mb-4`} role="status" aria-live="polite">
+                <p className="mb-2 font-medium">有余额操作等待确认，原操作已保留</p>
+                {pendingWalletAttempts.map(attempt => (
+                  <div key={attempt.idempotencyKey} className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+                    <span>{users.find(user => user.id === attempt.payload.userId)?.name || "所选学员"} · {attempt.kind === "cash_topup" ? `现金充值 ¥${attempt.payload.amount}` : attempt.kind === "credit_set" ? `积分设为 ${attempt.payload.credits}` : `积分充值 ${attempt.payload.amount}`}</span>
+                    <button type="button" disabled={walletBusy} onClick={() => runAdminWallet(attempt.kind, attempt.payload)} className={walletStyles.linkButton}>{walletBusy ? "正在核对…" : "核对原操作"}</button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className={walletStyles.workRow} hidden={walletMode !== "credit_topup"}>
+              <section className={walletStyles.form} aria-label="积分入账信息">
+                <header className={walletStyles.formHeader}><h3>入账信息</h3><p>按当前汇率折算积分</p></header>
+                <div className={walletStyles.fields}>
+                  <label className={walletStyles.field}>入账会员
+                    <select value={rechargeUserId} onChange={event => setRechargeUserId(event.target.value)}>
+                      <option value="">请选择会员</option>
+                      {eligibleMembers.map(user => <option key={user.id} value={user.id}>{memberLabel(user)}{user.role === "admin" ? "（管理员）" : ""}</option>)}
+                    </select>
+                  </label>
+                  <label className={walletStyles.field}>入账金额（元）
+                    <input type="number" min="0.01" step="0.01" value={rechargeYuan} aria-invalid={amount === null} onChange={event => setRechargeYuan(Number(event.target.value))} placeholder="输入金额" />
+                    {amount === null && <small className={walletStyles.fieldError}>填写大于 0 的金额，最多两位小数。</small>}
+                  </label>
+                  <div className={`${walletStyles.field} ${walletStyles.fieldFull}`} role="group" aria-label="常用入账金额">
+                    <WalletPresets values={[50, 100, 200, 500]} selected={rechargeYuan} onSelect={setRechargeYuan} format={value => "¥" + value} />
+                  </div>
+                </div>
+                <details className={walletStyles.optionArea}>
+                  <summary>赠送积分{bonusCredits > 0 && " · +" + formatWalletCredits(bonusCredits)}</summary>
+                  <div className={walletStyles.fields}>
+                    <label className={walletStyles.field}>赠送积分数
+                      <input type="number" min="0" step="0.000001" value={bonusCredits} onChange={event => setBonusCredits(Math.max(0, Number(event.target.value)))} placeholder="输入积分" />
+                    </label>
+                    <div className={`${walletStyles.field} ${walletStyles.fieldFull}`} role="group" aria-label="常用赠送积分">
+                      <WalletPresets values={[0, 500, 1000, 2000, 3000, 5000]} selected={bonusCredits} onSelect={setBonusCredits} format={value => value ? "+" + value.toLocaleString("zh-CN") : "不赠送"} />
+                    </div>
+                  </div>
+                </details>
+                <label className={walletStyles.notify}><input type="checkbox" checked={rechargeNotifyUser} onChange={event => setRechargeNotifyUser(event.target.checked)} />入账后通知会员</label>
+              </section>
+              <WalletPreview title="积分预览" heading="本次预计到账"
+                amount={validTotal ? formatWalletCredits(totalCredits) + " 积分" : "—"}
+                lines={[
+                  ["会员", memberLabel(creditMember)],
+                  ["入账金额", amount === null ? "—" : money(amount)],
+                  ["按汇率折算", baseCredits !== null ? formatWalletCredits(baseCredits) + " 积分"
+                    : walletRateError ? <button type="button" className="underline" onClick={() => setWalletRateVersion(value => value + 1)}>汇率暂不可读，重试</button> : walletRate === null ? "正在读取汇率…" : "—"],
+                  ["赠送积分", validWalletCredits(bonusCredits) ? formatWalletCredits(bonusCredits) + " 积分" : "—"],
+                ]} action="核对入账" disabled={cannotReview || !creditMember || !validTotal} onReview={handleRecharge} />
+            </div>
+
+            <div className={walletStyles.workRow} hidden={walletMode !== "cash_topup"}>
+              <section className={walletStyles.form} aria-label="现金入账信息">
+                <header className={walletStyles.formHeader}><h3>入账信息</h3><p>写入会员现金账户</p></header>
+                <div className={walletStyles.fields}>
+                  <label className={walletStyles.field}>入账会员
+                    <select value={cashTopupUserId} onChange={event => setCashTopupUserId(event.target.value)}>
+                      <option value="">请选择会员</option>
+                      {learnerAccounts.map(user => <option key={user.id} value={user.id}>{memberLabel(user)}</option>)}
+                    </select>
+                  </label>
+                  <label className={walletStyles.field}>入账金额（元）
+                    <input type="number" min="0.01" step="0.01" value={cashTopupAmount} aria-invalid={cashAmount === null} onChange={event => setCashTopupAmount(Math.max(0, Number(event.target.value)))} />
+                    {cashAmount === null && <small className={walletStyles.fieldError}>填写大于 0 的金额，最多两位小数。</small>}
+                  </label>
+                  <div className={`${walletStyles.field} ${walletStyles.fieldFull}`} role="group" aria-label="常用入账金额">
+                    <WalletPresets values={[10, 30, 50, 100, 200, 500]} selected={cashTopupAmount} onSelect={setCashTopupAmount} format={value => "¥" + value} />
+                  </div>
+                </div>
+                <label className={walletStyles.notify}><input type="checkbox" checked={cashNotifyUser} onChange={event => setCashNotifyUser(event.target.checked)} />入账后通知会员</label>
+              </section>
+              <WalletPreview title="现金预览" heading="本次入账金额" amount={cashAmount === null ? "—" : money(cashAmount)}
+                lines={[
+                  ["会员", memberLabel(cashMember)],
+                  ["当前现金余额", cashBalance === null ? "—" : money(cashBalance)],
+                  ["预计入账后余额", cashBalance === null || cashAmount === null ? "—" : money(cashBalance + cashAmount)],
+                ]} action="核对入账" disabled={cannotReview || !cashMember || cashAmount === null} onReview={handleCashTopup} />
+            </div>
+
+            <div className={walletStyles.workRow} hidden={walletMode !== "credit_set"}>
+              <section className={walletStyles.form} aria-label="积分调整信息">
+                <header className={walletStyles.formHeader}><h3>调整信息</h3><p>保存后将覆盖当前积分余额</p></header>
+                <div className={walletStyles.fields}>
+                  <label className={walletStyles.field}>调整会员
+                    <select value={adjustUserId} onChange={event => setAdjustUserId(event.target.value)}>
+                      <option value="">请选择会员</option>
+                      {learnerAccounts.map(user => <option key={user.id} value={user.id}>{memberLabel(user)}</option>)}
+                    </select>
+                  </label>
+                  <label className={walletStyles.field}>调整后积分余额
+                    <input type="number" min="0" step="0.000001" value={adjustCredits} onChange={event => setAdjustCredits(Math.max(0, Number(event.target.value)))} placeholder="输入积分数" />
+                  </label>
+                  <div className={`${walletStyles.field} ${walletStyles.fieldFull}`} role="group" aria-label="积分余额快捷值">
+                    <WalletPresets values={[0, 1000, 3000, 5000, 10000, 20000]} selected={adjustCredits} onSelect={setAdjustCredits} format={value => value.toLocaleString("zh-CN")} />
+                  </div>
+                </div>
+                <label className={walletStyles.notify}><input type="checkbox" checked={adjustNotifyUser} onChange={event => setAdjustNotifyUser(event.target.checked)} />调整后通知会员</label>
+              </section>
+              <WalletPreview title="调整预览" heading="调整后积分余额" amount={validWalletCredits(adjustCredits) ? formatWalletCredits(adjustCredits) + " 积分" : "—"}
+                lines={[["会员", memberLabel(adjustMember)], ["当前积分余额", balance(adjustMember)]]}
+                action="核对调整" disabled={cannotReview || !adjustMember || !validWalletCredits(adjustCredits)} onReview={handleAdjustCredits} />
+            </div>
+
+            {walletMode === "credit_topup" && hasPaymentSettingsPermission && (
+              <details className={walletStyles.rate} aria-label="积分汇率">
+                <summary>
+                  <strong>积分汇率</strong>
+                  <span>{walletRate !== null ? `已发布 · 1 元 = ${walletRate} 积分` : "发布汇率暂未读到"} <span aria-hidden="true">⌄</span></span>
+                </summary>
+                {scopeReadStatus.payment === "ready" ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-2 text-sm">每元积分数
+                      <input value={visibleSettings.credits_per_yuan} onChange={event => updateSetting("credits_per_yuan", event.target.value)} type="number" min="0" step="any" />
+                    </label>
+                    <button type="button" onClick={() => void saveSettings("payment", true, CREDIT_EXCHANGE_SETTING_FIELDS)}
+                      disabled={settingsSaving || !canManagePaymentSettings || !settingsDirtyKeys.includes("credits_per_yuan") || !Number.isFinite(Number(visibleSettings.credits_per_yuan)) || Number(visibleSettings.credits_per_yuan) <= 0}
+                      className={walletStyles.linkButton}>{settingsSaving ? "保存中…" : "保存汇率"}</button>
+                  </div>
+                ) : scopeReadStatus.payment === "error" ? (
+                  <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+                    <span>汇率配置暂时无法读取。</span>
+                    <button type="button" className="text-[var(--primary)] underline" onClick={() => void loadSettings()}>重新读取汇率配置</button>
+                  </div>
+                ) : <p role="status" className="text-sm text-[var(--muted-foreground)]">正在读取汇率配置…</p>}
+              </details>
+            )}
+          </div>;
+        })()}
+
+        {activeTab === "credits" && !financePageLocked && walletReview && <WalletReviewDialog review={walletReview} busy={walletBusy} onClose={() => setWalletReview(null)} />}
+
         {/* ========= Offline payment receipts ========= */}
-        {activeTab === "offline-payments" && token && (
+        {activeTab === "offline-payments" && !financePageLocked && token && (
           <OfflinePaymentsTab
             token={token}
             users={users}
@@ -8965,6 +9871,7 @@ const handleDeleteCategory = async () => {
             focusUserLabel={memberContextLabel}
             onClearFocus={clearMemberContext}
             onMemberChanged={loadUsers}
+            onOpenMember={visibleAdminTabSet.has("users") ? id => openMemberModule("users", id) : undefined}
             showToast={showMessage}
             hasWalletAdjustPermission={hasWalletAdjustPermission}
             canAdjustWallet={canAdjustWallet}
@@ -8978,19 +9885,17 @@ const handleDeleteCategory = async () => {
         {activeTab === "general" && hasBrandSettingsPermission && (
           <div>
             <h2 className="text-lg font-semibold text-[var(--foreground)] mb-1">品牌与联系设置</h2>
-            <p className="mb-4 text-xs leading-5 text-[var(--muted-foreground)]">管理平台名称、Logo、联系方式和客服二维码。保存草稿并发布后对访客生效。</p>
+            <p className="mb-4 text-xs leading-5 text-[var(--muted-foreground)]">管理登录、首页、客服入口和搜索分享所使用的品牌资料。</p>
             {hasBrandSettingsPermission && (
               <PlatformBrandSettingsPanel
                 token={token}
                 onRequestUnlock={() => setUnlockDialogRequested(true)}
+                onDirtyChange={setHasUnsavedBrandDraft}
               />
             )}
-            {(grantedPermissionKeys.has("prompts.view") || hasModelSettingsPermission || hasSecuritySettingsPermission) && (
-            <div className={`${cardCls} mt-4`}>
-              <div className="mb-4">
-                <h3 className="font-semibold text-[var(--foreground)]">工作台执行默认</h3>
-                <p className="mt-1 text-xs text-[var(--muted-foreground)]">管理智能体共享规则、自动头像和敏感操作验证。这里的保存不会直接发布品牌版本。</p>
-              </div>
+            {(grantedPermissionKeys.has("prompts.view") || hasModelSettingsPermission || canConfigureOpPassword) && (
+            <details className={`${cardCls} mt-4`}>
+              <summary className="cursor-pointer font-semibold text-[var(--foreground)]">其他平台设置</summary>
               {/* 全局头部预设 */}
               {grantedPermissionKeys.has("prompts.view") && (
               <div className="mt-4 p-3 rounded-lg bg-[var(--primary)]/5 border border-[var(--primary)]/15">
@@ -9035,6 +9940,8 @@ const handleDeleteCategory = async () => {
                   <div>
                     <label className={labelCls}>头像生图模型</label>
                     <select
+                      aria-label="头像生图模型"
+                      disabled={!canManageModelSettings}
                       value={selectedAvatarModelId}
                       onChange={(e) => updateSetting("auto_avatar_model_id", e.target.value)}
                       className={inputCls}
@@ -9058,6 +9965,7 @@ const handleDeleteCategory = async () => {
                   <button
                     type="button"
                     onClick={loadDrawingModels}
+                    disabled={!canManageModelSettings}
                     className="px-3 py-2 rounded-lg text-xs border border-purple-500/20 text-purple-600 hover:bg-purple-500/10 transition font-medium"
                   >
                     刷新模型
@@ -9068,6 +9976,7 @@ const handleDeleteCategory = async () => {
                     id="auto-avatar-enabled"
                     type="checkbox"
                     checked={visibleSettings.auto_avatar_enabled !== "false"}
+                    disabled={!canManageModelSettings}
                     onChange={(e) => updateSetting("auto_avatar_enabled", e.target.checked ? "true" : "false")}
                     className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
                   />
@@ -9086,7 +9995,7 @@ const handleDeleteCategory = async () => {
               )}
 
               {/* 操作密码 */}
-              {hasSecuritySettingsPermission && (
+              {canConfigureOpPassword && (
               <div className="mt-4 p-3 rounded-lg bg-amber-500/5 border border-amber-500/15">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -9140,7 +10049,7 @@ const handleDeleteCategory = async () => {
                 </p>
               </div>
               )}
-            </div>
+            </details>
             )}
           </div>
         )}
@@ -9148,36 +10057,32 @@ const handleDeleteCategory = async () => {
         {/* ========= Theme Tab ========= */}
         {activeTab === "theme" && hasBrandSettingsPermission && (
           <div>
-            <h2 className="text-lg font-semibold text-[var(--foreground)] mb-4">主题风格</h2>
+            <h2 className="text-lg font-semibold text-[var(--foreground)] mb-4">前台默认主题</h2>
             <div className={cardCls}>
-              <label className={labelCls}>全站发布主题</label>
-              <p className="mt-1 text-xs text-[var(--muted-foreground)]">主题发布直接写入运行配置并完成公共启动接口读回校验，不需要重新部署代码。没有有效个人偏好的账号立即采用这里的主题；已有个人选择按七天租约继续生效。</p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm font-semibold text-[var(--foreground)]" role="status">
+                  {pushedPlatformTheme ? `当前前台默认为${ADMIN_THEME_OPTIONS.find(item => item.id === pushedPlatformTheme)?.name || pushedPlatformTheme}` : "正在核对前台主题"}
+                </p>
+                <button type="button" disabled={themePushing} onClick={() => void loadSettings()} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs disabled:opacity-50">重新读取当前主题</button>
+              </div>
+              <p className="mt-2 text-xs text-[var(--muted-foreground)]">访客和没有有效个人选择的会员使用此主题。会员的个人主题按原有七天有效期生效。</p>
               <div className="mt-3 grid max-w-5xl grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {ADMIN_THEME_OPTIONS.map((t) => (
                   <button
                     key={t.id}
                     type="button"
-                    disabled={!sensitiveUnlocked}
-                    title={sensitiveUnlocked ? undefined : "先完成安全验证再选择主题"}
-                    aria-pressed={visibleSettings.theme === t.id}
-                    onClick={() => {
-                      const newSettings = {
-                        ...settings,
-                        theme: t.id,
-                        theme_mode: normalizePlatformThemeMode(t.id, visibleSettings.theme_mode),
-                      };
-                      setSettings(newSettings);
-                      previewPlatformAppearance(t.id, newSettings.theme_mode);
-                    }}
-                    className={`group relative rounded-xl p-4 border-2 transition-all enabled:hover:scale-[1.02] disabled:cursor-not-allowed disabled:opacity-70 ${visibleSettings.theme === t.id ? "border-[var(--primary)] shadow-lg shadow-[var(--primary)]/20" : "border-[var(--border)] hover:border-[var(--border)]"}`}
+                    disabled={themePushing}
+                    aria-pressed={(themeDraft || pushedPlatformTheme) === t.id}
+                    onClick={() => setThemeDraft(t.id === pushedPlatformTheme ? null : t.id)}
+                    className={`relative rounded-xl border p-4 text-left transition-colors disabled:opacity-70 ${(themeDraft || pushedPlatformTheme) === t.id ? "border-[var(--primary)] bg-[var(--primary)]/5" : "border-[var(--border)] hover:bg-[var(--muted)]"}`}
                   >
                     <div className="flex items-center gap-2 mb-2">
                       <span className="w-3.5 h-3.5 rounded-full shrink-0" style={{ backgroundColor: t.accent }} />
                       <span className="text-sm font-semibold text-[var(--foreground)]">{t.name}</span>
                       {pushedPlatformTheme === t.id && pushedPlatformThemeMode === modeForTheme(t.id) ? (
-                        <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)]">全站已发布</span>
-                      ) : visibleSettings.theme === t.id ? (
-                        <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded-full border border-[var(--primary)]/45 text-[var(--primary)]">待推送</span>
+                        <span className="ml-auto text-[11px] text-[var(--primary)]">当前默认</span>
+                      ) : themeDraft === t.id ? (
+                        <span className="ml-auto text-[11px] text-[var(--primary)]">待发布</span>
                       ) : null}
                     </div>
                     <div className="flex gap-1.5 mb-2">
@@ -9189,27 +10094,31 @@ const handleDeleteCategory = async () => {
                   </button>
                 ))}
               </div>
-              <div className="mt-4 flex items-center justify-between">
-                <span className="text-xs text-[var(--muted-foreground)]">后台始终保持柔光白；这里发布的是用户前台默认主题。</span>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs text-[var(--muted-foreground)]">选中卡片可预览配色，发布前需确认。</span>
+                <div className="flex items-center gap-2">
+                {themeDraft && <button type="button" disabled={themePushing} onClick={() => setThemeDraft(null)} className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm">撤销选择</button>}
                 <button
                   type="button"
                   onClick={() => void pushDefaultTheme()}
-                  disabled={themePushing || !hasBrandSettingsPermission || (
-                    visibleSettings.theme === pushedPlatformTheme
-                    && normalizePlatformThemeMode(visibleSettings.theme, visibleSettings.theme_mode) === pushedPlatformThemeMode
-                  )}
+                  disabled={themePushing || !themeDraft || themeDraft === pushedPlatformTheme}
                   data-admin-default-theme-push="true"
                   className="px-5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold text-sm hover:opacity-90 transition disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {themePushing
                     ? "发布并校验中..."
-                    : visibleSettings.theme === pushedPlatformTheme
-                      && normalizePlatformThemeMode(visibleSettings.theme, visibleSettings.theme_mode) === pushedPlatformThemeMode
-                      ? "已全站生效"
-                      : sensitiveUnlocked ? "发布到全站" : "解锁后自动发布"}
+                    : sensitiveUnlocked ? "发布默认主题" : "解锁后确认发布"}
                 </button>
+                </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {sensitiveUnlocked && activeTab !== "layout" && pageSettingScopes.some((scope) => scopeReadStatus[scope] === "error") && (
+          <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-sm">
+            <span>部分配置暂时读取失败。请重新读取后再保存。</span>
+            <button type="button" className="rounded-lg border border-[var(--border)] px-3 py-2" onClick={() => void loadSettings()}>重新读取当前配置</button>
           </div>
         )}
 
@@ -9219,6 +10128,8 @@ const handleDeleteCategory = async () => {
             settings={visibleSettings}
             settingsSaving={settingsSaving}
             canManageIntegrations={canManageIntegrations}
+            cozeDirty={hasUnsavedCozeSettings}
+            cozeTesting={cozeTesting}
             cozeTestResult={cozeTestResult}
             updateSetting={updateSetting}
             testConnection={handleTestCozeConnection}
@@ -9229,14 +10140,26 @@ const handleDeleteCategory = async () => {
 
         {/* ========= Card Layout Tab ========= */}
         {activeTab === "layout" && hasBrandSettingsPermission && (
-          sensitiveUnlocked ? (
+          sensitiveUnlocked && layoutRead === "ready" ? (
             <LayoutTab
               settings={settings}
               setSettings={setSettings}
               saveSettings={() => void saveSettings("brand", true, LAYOUT_SETTING_FIELDS)}
+              onReload={() => void loadSettings()}
               settingsSaving={settingsSaving || !canManageBrandSettings}
-              categories={categories.map(c => ({ id: c.id, name: c.name, icon: c.icon }))}
+              dirty={hasUnsavedLayout}
+              categories={[
+                ...MARKETPLACE_LAYOUT_GROUPS.map(group => ({ id: group.key, name: group.label, icon: group.icon,
+                  legacyId: layoutCategories.find(category => !category.independent_member_access && isLegacyMarketplaceGroup(group, category.name))?.id })),
+                ...layoutCategories.filter(category => category.independent_member_access),
+              ]}
             />
+          ) : sensitiveUnlocked ? (
+            <section className={cardCls} aria-live="polite">
+              <h2 className="text-lg font-semibold">应用广场布局</h2>
+              <p className="mt-2 text-sm text-[var(--muted-foreground)]">{layoutRead === "loading" ? "正在读取已保存的布局…" : "布局暂不可读取，请重新尝试。"}</p>
+              {layoutRead === "error" && <button type="button" onClick={() => void loadSettings()} className="mt-4 rounded-lg border border-[var(--border)] px-3 py-2 text-sm">重新读取布局</button>}
+            </section>
           ) : (
             <div data-testid="layout-step-up-required" className="grid min-h-[420px] place-items-center rounded-3xl border border-[#d0d8d2] bg-[#fffefa] p-8 shadow-sm">
               <div className="max-w-xl text-center">
@@ -9255,321 +10178,37 @@ const handleDeleteCategory = async () => {
           <AnnouncementAdminPanel token={token || ""} />
         )}
         {/* 系统健康监控 Tab */}
-        {activeTab === "health" && (
-          <div className="space-y-4">
-            {/* 健康状态头部 */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
-                {healthData ? (
-                  <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium ${
-                    healthData.status === 'healthy' ? 'bg-green-500/15 text-green-600' :
-                    healthData.status === 'degraded' ? 'bg-yellow-500/15 text-yellow-600' :
-                    'bg-red-500/15 text-red-600'
-                  }`}>
-                    <span className={`w-2 h-2 rounded-full ${
-                      healthData.status === 'healthy' ? 'bg-green-500 animate-pulse' :
-                      healthData.status === 'degraded' ? 'bg-yellow-500' : 'bg-red-500'
-                    }`} />
-                    {healthData.status === 'healthy' ? '系统正常' : healthData.status === 'degraded' ? '部分异常' : '系统异常'}
-                  </span>
-                ) : (
-                  <span className="text-sm text-[var(--muted-foreground)]">加载中...</span>
-                )}
-                <span className="text-xs text-[var(--muted-foreground)]">
-                  上次检查: {healthData?.timestamp ? new Date(healthData.timestamp).toLocaleString("zh-CN") : '-'}
-                </span>
-              </div>
-              <div className="flex gap-2">
-                <button onClick={() => void loadHealthData()} disabled={healthLoading} className={btnGhost}>
-                  {healthLoading ? '检查中...' : '立即检查'}
-                </button>
-              </div>
-            </div>
-
-            {healthActionError && (
-              <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{healthActionError}</div>
-            )}
-
-            {/* 检查项详情 */}
-            {healthData?.checks && (
-              <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-                {Object.entries(healthData.checks).map(([key, check]: [string, any]) => (
-                  <div key={key} className={`${cardCls} flex items-start gap-3`}>
-                    <span className={`mt-0.5 w-3 h-3 rounded-full shrink-0 ${
-                      check.status === 'healthy' ? 'bg-green-500' :
-                      check.status === 'degraded' ? 'bg-yellow-500' : 'bg-red-500'
-                    }`} />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium text-[var(--foreground)]">{check.name || check.label || key}</div>
-                      <div className="text-xs text-[var(--muted-foreground)] mt-0.5">{check.message}</div>
-                      {check.autoFixed && (
-                        <span className="inline-block mt-1 text-xs px-1.5 py-0.5 rounded bg-green-500/15 text-green-600">已自动修复</span>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* 安全维护记录 */}
-            {healthData && (
-              <div data-testid="health-recent-fixes">
-                <h3 className="text-sm font-medium text-[var(--foreground)] mb-2">安全维护结果</h3>
-                {healthData.evidenceAvailability?.recentFixes === 'unavailable' ? (
-                  <div role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                    近期维护记录来源暂不可用，本页不会把读取失败显示成“没有记录”。
-                  </div>
-                ) : Array.isArray(healthData.recentFixes) && healthData.recentFixes.length > 0 ? (
-                  <div className="space-y-2">
-                    {healthData.recentFixes.map((fix: any, i: number) => (
-                      <div key={fix.id || `${fix.created_at || 'fix'}-${i}`} className={`${cardCls} flex items-center gap-3`}>
-                        <span className={`text-sm ${fix.success ? 'text-green-500' : 'text-red-500'}`}>{fix.success ? '✓' : '✗'}</span>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-sm text-[var(--foreground)]">{fix.issue || fix.issue_type || '维护项'}</div>
-                          <div className="text-xs text-[var(--muted-foreground)]">{fix.message || fix.description}</div>
-                          {(fix.action || fix.fix_action) && <div className="text-xs text-blue-600 mt-0.5">操作: {fix.action || fix.fix_action}</div>}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs text-[var(--muted-foreground)]">
-                    当前没有已记录的安全维护结果。
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* 巡检配置 */}
-            <div className={`${cardCls}`}>
-              <h3 className="text-sm font-medium text-[var(--foreground)] mb-2">定时健康检查</h3>
-              <p className="text-xs text-[var(--muted-foreground)] mb-2">
-                确定性探针负责记录数据库、对象存储、模型目录与供应商链路事实；诊断 Agent 只能归纳证据，不会自动重放付费任务或修改模型配置。
-              </p>
-              <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--muted-foreground)]">
-                <span className={healthData?.monitoring?.internalTriggerConfigured ? 'text-green-700' : 'text-amber-700'}>
-                  内部触发鉴权: {healthData?.monitoring?.internalTriggerConfigured ? '已配置' : '未配置'}
-                </span>
-                <span>调度方式: 服务器外部调度</span>
-                <span>自动修复: 关闭</span>
-              </div>
-              <p className="mt-2 text-xs text-[var(--muted-foreground)]">{healthData?.monitoring?.maintenanceScope || '安全维护不会自动修改数据库结构、模型配置或供应商状态。'}</p>
-            </div>
-
-            <OperationFlightRecorderPanel token={token} />
-
-            {/* 近期日志 */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="text-sm font-medium text-[var(--foreground)]">近期日志</h3>
-                <select value={logFilter} onChange={(e) => setLogFilter(e.target.value)} className="text-xs border rounded px-2 py-1 bg-[var(--card)]">
-                  <option value="all">全部</option>
-                  <option value="error">错误</option>
-                  <option value="warn">警告</option>
-                  <option value="info">信息</option>
-                </select>
-              </div>
-              <div className="space-y-1.5 max-h-80 overflow-y-auto">
-                {systemLogs.filter(l => logFilter === 'all' || l.level === logFilter).map((log: any) => (
-                  <div key={log.id} className={`flex items-start gap-2 text-xs px-3 py-2 rounded ${
-                    log.level === 'error' || log.level === 'critical' ? 'bg-red-500/5 border border-red-500/10' :
-                    log.level === 'warn' ? 'bg-yellow-500/5 border border-yellow-500/10' :
-                    'bg-[var(--muted)]/30'
-                  }`}>
-                    <span className={`shrink-0 font-medium ${
-                      log.level === 'error' || log.level === 'critical' ? 'text-red-500' :
-                      log.level === 'warn' ? 'text-yellow-600' : 'text-[var(--muted-foreground)]'
-                    }`}>[{log.level.toUpperCase()}]</span>
-                    <span className="text-[var(--muted-foreground)] shrink-0">{new Date(log.created_at).toLocaleString("zh-CN")}</span>
-                    <span className="text-[var(--foreground)] flex-1">{log.message}</span>
-                    {log.auto_fixed && <span className="shrink-0 text-green-500">已修复</span>}
-                  </div>
-                ))}
-                {systemLogs.length === 0 && (
-                  <div className="text-center py-6 text-[var(--muted-foreground)] text-xs">暂无日志记录</div>
-                )}
-              </div>
-            </div>
-
-            {/* ── 使用诊断 ── */}
-            <div className="border-t border-[var(--border)] pt-4 mt-2">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-3">
-                  <h3 className="text-sm font-semibold text-[var(--foreground)]">使用诊断</h3>
-                  {diagLogs.length > 0 && (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-600 font-medium">
-                      {diagLogs.filter((d: any) => d.status === 'pending').length} 待处理
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <button onClick={() => loadDiagLogs()} disabled={diagLoading} className={btnGhost}>
-                    {diagLoading ? '加载中...' : '刷新'}
-                  </button>
-                </div>
-              </div>
-
-              {/* 诊断子Tab */}
-              {diagError && <p role="alert" className="mb-3 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800">{diagError}</p>}
-              <div className="flex gap-1 mb-3 p-0.5 bg-[var(--muted)]/30 rounded-lg w-fit">
-                <button onClick={() => setDiagTab("auto")} className={`px-3 py-1 text-xs rounded-md transition-colors ${diagTab === "auto" ? "bg-[var(--primary)] text-white" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"}`}>
-                  自动检测
-                </button>
-                <button onClick={() => setDiagTab("manual")} className={`px-3 py-1 text-xs rounded-md transition-colors ${diagTab === "manual" ? "bg-[var(--primary)] text-white" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"}`}>
-                  用户反馈
-                </button>
-              </div>
-
-              {/* 筛选栏 */}
-              <div className="flex flex-wrap gap-2 mb-3">
-                <select value={diagFilterType} onChange={(e) => { setDiagFilterType(e.target.value); }} className="text-xs border rounded px-2 py-1 bg-[var(--card)]">
-                  <option value="">全部类型</option>
-                  <option value="chat_timeout">对话超时</option>
-                  <option value="send_failed">发送失败</option>
-                  <option value="stream_interrupted">流式中断</option>
-                  <option value="api_error">API错误</option>
-                  <option value="page_crash">页面崩溃</option>
-                  <option value="slow_response">响应缓慢</option>
-                  <option value="payment_create_failed">支付创建失败</option>
-                  <option value="payment_callback_missing">支付回调未到账</option>
-                  <option value="balance_not_updated">余额未更新</option>
-                  <option value="payment_timeout">支付超时</option>
-                  <option value="video_submit_failed">视频提交失败</option>
-                  <option value="video_poll_timeout">视频轮询超时</option>
-                  <option value="video_billing_error">视频计费异常</option>
-                  <option value="video_all_channels_down">视频通道全部不可用</option>
-                  <option value="cover_generate_failed">封面生成失败</option>
-                  <option value="cover_workflow_timeout">封面流程超时</option>
-                  <option value="cover_billing_error">封面计费异常</option>
-                  <option value="auth_login_failed">登录失败</option>
-                  <option value="auth_token_expired">登录状态过期</option>
-                  <option value="auth_register_code_failed">注册验证码失败</option>
-                  <option value="network_error">网络错误</option>
-                  <option value="render_error">渲染错误</option>
-                  <option value="manual_report">用户反馈</option>
-                </select>
-                <select value={diagFilterSeverity} onChange={(e) => { setDiagFilterSeverity(e.target.value); }} className="text-xs border rounded px-2 py-1 bg-[var(--card)]">
-                  <option value="">全部级别</option>
-                  <option value="low">低</option>
-                  <option value="medium">中</option>
-                  <option value="high">高</option>
-                  <option value="critical">严重</option>
-                </select>
-                <select value={diagFilterStatus} onChange={(e) => { setDiagFilterStatus(e.target.value); }} className="text-xs border rounded px-2 py-1 bg-[var(--card)]">
-                  <option value="">全部状态</option>
-                  <option value="pending">待处理</option>
-                  <option value="processing">处理中</option>
-                  <option value="resolved">已解决</option>
-                  <option value="ignored">已忽略</option>
-                </select>
-              </div>
-
-              {/* 诊断日志列表 */}
-              {diagLogs.length > 0 ? (
-                <div className="space-y-2 max-h-96 overflow-y-auto">
-                  {diagLogs
-                    .filter((d: any) => {
-                      if (diagTab === "auto" && d.problem_type === "manual_report") return false;
-                      if (diagTab === "manual" && d.problem_type !== "manual_report") return false;
-                      return true;
-                    })
-                    .map((diag: any) => (
-                    <div key={diag.id} className={`${cardCls} space-y-2`}>
-                      <div className="flex items-start gap-2">
-                        <span className={`mt-0.5 shrink-0 text-sm ${
-                          diag.severity === 'critical' ? 'text-red-600' :
-                          diag.severity === 'high' ? 'text-red-500' :
-                          diag.severity === 'medium' ? 'text-yellow-600' :
-                          'text-blue-500'
-                        }`}>
-                          {diag.severity === 'critical' ? '🔴' : diag.severity === 'high' ? '🟠' : diag.severity === 'medium' ? '🟡' : '🔵'}
-                        </span>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs font-medium text-[var(--foreground)]">
-                              {({chat_timeout:'对话超时',send_failed:'发送失败',stream_interrupted:'流式中断',api_error:'API错误',page_crash:'页面崩溃',slow_response:'响应缓慢',payment_create_failed:'支付创建失败',payment_callback_missing:'支付回调未到账',balance_not_updated:'余额未更新',payment_timeout:'支付超时',video_submit_failed:'视频提交失败',video_poll_timeout:'视频轮询超时',video_billing_error:'视频计费异常',video_all_channels_down:'视频通道全部不可用',cover_generate_failed:'封面生成失败',cover_workflow_timeout:'封面流程超时',cover_billing_error:'封面计费异常',auth_login_failed:'登录失败',auth_token_expired:'登录状态过期',auth_register_code_failed:'注册验证码失败',network_error:'网络错误',render_error:'渲染错误',manual_report:'用户反馈'} as Record<string,string>)[diag.problem_type] || diag.problem_type}
-                            </span>
-                            <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
-                              diag.status === 'pending' ? 'bg-yellow-500/15 text-yellow-600' :
-                              diag.status === 'processing' ? 'bg-blue-500/15 text-blue-600' :
-                              diag.status === 'resolved' ? 'bg-green-500/15 text-green-600' :
-                              'bg-gray-500/15 text-gray-500'
-                            }`}>
-                              {({pending:'待处理',processing:'处理中',resolved:'已解决',ignored:'已忽略'} as Record<string,string>)[diag.status] || diag.status}
-                            </span>
-                          </div>
-                          <div className="text-xs text-[var(--muted-foreground)] mt-0.5">
-                            {diag.display_name || diag.username || '未知用户'} · {new Date(diag.created_at).toLocaleString("zh-CN")}
-                            {diag.agent_name && ` · 智能体: ${diag.agent_name}`}
-                          </div>
-                          {diag.description && (
-                            <div className="text-xs text-[var(--foreground)] mt-1 line-clamp-2">{diag.description}</div>
-                          )}
-                        </div>
-                      </div>
-                      {/* 操作按钮 */}
-                      <div className="flex items-center gap-2 pl-6">
-                        <button onClick={() => void handleDownloadDiagLog(diag.id)} className="text-[10px] px-2 py-0.5 rounded border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors">
-                          下载日志
-                        </button>
-                        <button onClick={async () => {
-                          const prompt = `【诊断问题】类型: ${diag.problem_type}\n严重级别: ${diag.severity}\n用户: ${diag.display_name || diag.username}\n描述: ${diag.description || '无'}\n智能体: ${diag.agent_name || '无'}\n时间: ${diag.created_at}\n上下文: ${JSON.stringify(diag.context).substring(0, 500)}\n\n请分析这个问题的根因并给出修复建议。`;
-                          const copied = await copyToClipboard(prompt);
-                          if (!copied) { showMessage("error", "复制失败，请手动复制诊断内容"); return; }
-                          window.open('/', '_blank');
-                        }} className="text-[10px] px-2 py-0.5 rounded bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[var(--primary)]/20 transition-colors">
-                          AI诊断
-                        </button>
-                        {diag.status === 'pending' && (
-                          <>
-                            <button disabled={Boolean(diagUpdatingId)} onClick={() => void updateDiagStatus(diag.id, 'resolved')} className="text-[10px] px-2 py-0.5 rounded border border-green-500/30 text-green-600 hover:bg-green-500/10 transition-colors disabled:opacity-50">
-                              已解决
-                            </button>
-                            <button disabled={Boolean(diagUpdatingId)} onClick={() => void updateDiagStatus(diag.id, 'ignored')} className="text-[10px] px-2 py-0.5 rounded border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors disabled:opacity-50">
-                              忽略
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-8 text-[var(--muted-foreground)] text-xs">
-                  {diagLoading ? '加载中...' : diagError ? '诊断记录暂不可用' : '暂无诊断记录'}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
         {/* ── 安全中心 Tab ── */}
         {activeTab === "security" && (
           <SecurityCenterAdminTab
             token={token}
             canManageSecurity={hasSecuritySettingsPermission}
+            canOpenAdminAuthorizationAudit={adminAccess?.access.adminLevel === "super_admin"}
             sensitiveUnlocked={sensitiveUnlocked}
+            stepUpExpiresAt={adminAccess?.stepUp.expiresAt ?? null}
             onRequestUnlock={() => setUnlockDialogRequested(true)}
           />
         )}
 
         {activeTab === "white-label" && token && grantedPermissionKeys.has("white_label.manage") && (
-          <WhiteLabelReadinessPanel token={token} onRequestUnlock={() => setUnlockDialogRequested(true)} />
+          <WhiteLabelReadinessPanel token={token} rebateWriteAllowed={hasWalletAdjustPermission} financeAllowed={hasBillingViewPermission} unlocked={sensitiveUnlocked} membersAllowed={grantedPermissionKeys.has("members.view")} onRequestUnlock={() => setUnlockDialogRequested(true)} onDirtyChange={setHasUnsavedBrandDraft} />
         )}
 
         {/* ── 计费审计 Tab ── */}
-        {activeTab === "billing-audit" && (
-          <BillingAuditPanel />
+        {activeTab === "billing-audit" && !financePageLocked && (
+          <BillingAuditPanel token={token} actorId={userInfo?.id || ""} canAdjust={hasWalletAdjustPermission}
+            initialPaymentView={showPaymentAudit} initialPaymentOrder={financeOrder} onFocusPaymentOrder={openPaymentAudit}
+            stepUpReady={sensitiveUnlocked} onRequestUnlock={() => setUnlockDialogRequested(true)} />
         )}
 
         {/* ── 防护日志 Tab ── */}
         {activeTab === "guard-logs" && (
-          <GuardLogsAdminTab />
+          <GuardLogsAdminTab token={token || ""} canManage={hasSecuritySettingsPermission} canViewMember={visibleAdminTabSet.has("users")} unlocked={sensitiveUnlocked} onRequestUnlock={() => setUnlockDialogRequested(true)} />
         )}
 
         {/* ── 登录日志 Tab ── */}
         {activeTab === "login-logs" && (
-          <LoginLogsAdminTab focusUserId={memberContextId} focusUserLabel={memberContextLabel} onClearFocus={clearMemberContext} />
+          <LoginLogsAdminTab canReveal={hasSecuritySettingsPermission} unlocked={sensitiveUnlocked} onUnlock={()=>setUnlockDialogRequested(true)} focusUserId={memberContextId} focusUserLabel={memberContextLabel} onClearFocus={clearMemberContext} />
         )}
 
         {/* ── 统一模型管理 Tab ── */}
@@ -9590,20 +10229,39 @@ const handleDeleteCategory = async () => {
           />
         )}
 
+        {activeTab === "models" && token && hasModelSettingsPermission && grantedPermissionKeys.has("prompts.view") && (
+          <LlmOriginalProvenancePanel key={userInfo?.id} token={token} stepUpReady={sensitiveUnlocked} onUnlock={() => setUnlockDialogRequested(true)} />
+        )}
+
         {activeTab === "publishing" && token && grantedPermissionKeys.has("integrations.manage") && grantedPermissionKeys.has("packages.manage") && (
-          <PublishingAdminTab onDirtyChange={setHasUnsavedPublishingConfiguration} accessEpoch={String(adminAccess?.stepUp.expiresAt || "")} />
+          <PublishingAdminTab onDirtyChange={setHasUnsavedPublishingConfiguration} accessEpoch={String(adminAccess?.stepUp.expiresAt || "")} onUnlock={() => setUnlockDialogRequested(true)} locked={!sensitiveUnlocked} />
         )}
 
         {activeTab === "workspace-models" && token && (
-          <div className="space-y-6">
-          {workspaceProject === "publish-center" && <NativeAgentRuntimeAdmin token={token} permissionKeys={adminAccess?.access.permissionKeys || []} stepUpReady={sensitiveUnlocked} onDirtyChange={setHasUnsavedPublishingConfiguration} />}
+          <div>
+          <AdminWorkspaceProjectSelect project={workspaceProject} visibleProjects={visibleWorkspaceProjectSet}
+            onSelect={openWorkspaceProject} />
           <WorkspaceModelsAdminTab
             token={token}
             selectedProject={workspaceProject}
             visibleProjectIds={visibleWorkspaceProjectIds}
             canManage={grantedPermissionKeys.has("models.manage") && sensitiveUnlocked}
+            hasModelWritePermission={grantedPermissionKeys.has("models.manage")}
+            onNavigationDirtyChange={setHasUnsavedMarketplaceNavigation}
+            onModelOrderDirtyChange={setHasUnsavedWorkspaceModelOrder}
+            toolboxRefreshKey={String(toolboxRefresh)}
+            toolboxUnlocked={sensitiveUnlocked}
+            nativePublishingDirty={hasUnsavedNativePublishing}
+            videoAppearance={workspaceProject === "video" ? <WorkspaceVideoAppearance token={token}
+              unlocked={sensitiveUnlocked} canEdit={grantedPermissionKeys.has("brand.settings.manage")}
+              onUnlock={() => setUnlockDialogRequested(true)} onDirtyChange={setHasUnsavedVideoAppearance} /> : undefined}
+            onUnlock={() => setUnlockDialogRequested(true)}
+            publishingSettings={workspaceProject === "publish-center" && grantedPermissionKeys.has("integrations.manage") && grantedPermissionKeys.has("packages.manage")
+              ? <PublishingAdminTab embedded onDirtyChange={setHasUnsavedPublishingConfiguration} accessEpoch={String(adminAccess?.stepUp.expiresAt || "")} onUnlock={() => setUnlockDialogRequested(true)} locked={!sensitiveUnlocked} /> : undefined}
+            nativePublishingSettings={workspaceProject === "publish-center" ? <NativeAgentRuntimeAdmin token={token}
+              permissionKeys={adminAccess?.access.permissionKeys || []} stepUpReady={sensitiveUnlocked}
+              onUnlock={() => setUnlockDialogRequested(true)} onDirtyChange={setHasUnsavedNativePublishing} /> : undefined}
             onProjectChange={openWorkspaceProject}
-            onOpenAdmin={openWorkspaceAdminTarget}
             renderCommerceAdmin={() => {
               if (!grantedPermissionKeys.has("agents.view") || !grantedPermissionKeys.has("prompts.view") || !grantedPermissionKeys.has("models.view")) return null;
               if (!sensitiveUnlocked) {
@@ -9641,8 +10299,9 @@ const handleDeleteCategory = async () => {
             }}
             renderAdminTarget={(target: WorkspaceSpecializedTarget) => {
               const protectedPanel = (
-                <div data-testid="workspace-protected-config" className="rounded-md border border-dashed border-[#d0d5dd] bg-[#f9fafb] px-6 py-12 text-center text-sm text-[#667085]">
-                  受保护配置需要完成安全验证后读取。
+                <div data-testid="workspace-protected-config" className="flex flex-wrap items-center gap-3 rounded-md border border-[var(--border)] bg-[var(--card)] p-4 text-sm text-[var(--muted-foreground)]">
+                  <span>完成管理员验证后可读取和编辑此项配置。</span>
+                  <button type="button" onClick={() => setUnlockDialogRequested(true)} className="rounded-md bg-[var(--primary)] px-3 py-1.5 font-semibold text-[var(--primary-foreground)]">解锁配置</button>
                 </div>
               );
               if (target === "commerce") {
@@ -9661,7 +10320,7 @@ const handleDeleteCategory = async () => {
               }
               if (target === "plugins") {
                 if (!grantedPermissionKeys.has("integrations.manage")) return null;
-                return sensitiveUnlocked ? <PluginManagementTab token={token} /> : protectedPanel;
+                return sensitiveUnlocked ? <PluginManagementTab token={token} onDirtyChange={setHasUnsavedWorkspacePlugin} onCatalogChange={refreshToolbox} /> : protectedPanel;
               }
               if (target === "manju-workbench") {
                 if (!grantedPermissionKeys.has("agents.manage") || !grantedPermissionKeys.has("prompts.view")) return null;
@@ -9679,24 +10338,51 @@ const handleDeleteCategory = async () => {
           </div>
         )}
 
-        {/* 数据同步 */}
-        {activeTab === "sync" && (
-          <SyncAdminTab token={token} />
-        )}
-
-        {/* 数据备份 */}
-        {activeTab === "backup" && (
-          <BackupAdminTab token={token} />
-        )}
-
         {/* 邀请礼包与会员权益模板：不发起支付 */}
         {activeTab === "benefit-packages" && (
-          <MemberPackageTemplateManager token={token} />
+          <MemberPackageTemplateManager
+            token={token}
+            canManage={canManagePackages}
+            onUnlock={() => setUnlockDialogRequested(true)}
+            onOpenInvitations={visibleAdminTabSet.has("invitations") ? () => openAdminTab("invitations") : undefined}
+            onDirtyChange={setHasUnsavedBenefitTemplate}
+            delivery={canViewMembers ? {
+              status: memberDirectoryState,
+              reload: () => void loadUsers(),
+              members: users.filter(user => user.role !== "admin" && !isFixtureUser(user) && getUserAccountStatus(user) === "active").map(user => ({
+                id: user.id,
+                name: user.name || user.displayName || user.username || "会员",
+                account: user.username || user.email || user.phone,
+                search: [user.name, user.displayName, user.username, user.phone, user.email].filter(Boolean).join(" ").toLocaleLowerCase(),
+                membership: user.memberStatus === "active" ? "正式会员" : user.memberStatus === "trial" ? "试用会员" : user.memberStatus === "expired" ? "会员过期" : "未激活",
+              })),
+              onChoose: (id, template) => {
+                if (!canManagePackages || memberDirectoryState !== "ready") return;
+                const user = users.find(item => item.id === id && item.role !== "admin" && !isFixtureUser(item) && getUserAccountStatus(item) === "active");
+                if (user) {
+                  setBenefitDelivery(null);
+                  setPackageAssignment({ user, template });
+                }
+              },
+              result: benefitDelivery && canManagePackages ? {
+                text: benefitDelivery.text,
+                onOpenHistory: canViewBilling ? () => void loadUserTransactions(benefitDelivery.user) : undefined,
+              } : undefined,
+            } : undefined}
+          />
         )}
 
         {/* 智能体导入（AIWeb + Coze 合并） */}
-        {activeTab === "aiweb-import" && (
+        {activeTab === "aiweb-import" && (!canManageAgentConfiguration || !canEditPrompts) && (
+          <div className={cardCls}><h2 className="text-lg font-semibold">智能体导入</h2><p className="my-2 text-sm text-[var(--muted-foreground)]">导入需要智能体、提示词及模型配置权限。</p>
+            {!sensitiveUnlocked && <button type="button" className={btnGhost} onClick={() => setUnlockDialogRequested(true)}>解锁敏感操作</button>}
+          </div>
+        )}
+        {activeTab === "aiweb-import" && canManageAgentConfiguration && canEditPrompts && (
           <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">智能体导入</h2>
+              <button className={btnGhost} type="button" onClick={() => openAdminTab("agents")}>查看智能体列表</button>
+            </div>
             <div className="flex items-center gap-2 border-b border-[var(--border)] pb-3">
               <button
                 onClick={() => setImportMode("aiweb")}
@@ -9712,16 +10398,24 @@ const handleDeleteCategory = async () => {
               </button>
             </div>
             {importMode === "aiweb" ? (
-              <AIWebImportTab token={token} onImportComplete={loadAgents} />
+              <AIWebImportTab token={token} categories={categories.map(category => category.name)} onImportComplete={() => { void loadAgents(); void loadCategories(); }} />
             ) : (
-              <CozeImportTab token={token} onImportComplete={loadAgents} />
+              <CozeImportTab token={token} categories={categories.map(category => category.name)} onImportComplete={() => { void loadAgents(); void loadCategories(); }} />
             )}
           </div>
         )}
 
         {/* 卡密管理 */}
         {activeTab === "cami" && (
-          <CamiTab token={token} users={users} focusUserId={memberContextId} focusUserLabel={memberContextLabel} onClearFocus={clearMemberContext} canManagePackages={canManagePackages} canViewMembers={canViewMembers} />
+          <CamiTab token={token} users={users} focusUserId={memberContextId} focusUserLabel={memberContextLabel}
+            onClearFocus={clearMemberContext}
+            onOpenMember={memberContextUser && canViewMembers ? () => {
+              openMemberModule("users", memberContextUser.id);
+              void loadUserTransactions(memberContextUser);
+            } : undefined}
+            onRequestUnlock={hasPackagesManagePermission ? () => setUnlockDialogRequested(true) : undefined}
+            canManagePackages={canManagePackages} canViewMembers={canViewMembers} canViewMemberCards={canViewMemberCards}
+          />
         )}
 
         {/* 支付配置 */}
@@ -9729,7 +10423,10 @@ const handleDeleteCategory = async () => {
           <PaymentConfigAdminTab
             token={token}
             sensitiveUnlocked={sensitiveUnlocked}
-            canViewBilling={Boolean(adminAccess?.access.permissionKeys.includes("billing.view"))}
+            hasBillingViewPermission={hasBillingViewPermission}
+            canViewBilling={canViewBilling}
+            onOpenReconciliation={visibleAdminTabSet.has("billing-audit") ? openPaymentAudit : undefined}
+            onUnsavedConfigChange={setHasUnsavedPaymentConfig}
             onRequestUnlock={() => setUnlockDialogRequested(true)}
           />
         )}
@@ -9791,26 +10488,29 @@ const handleDeleteCategory = async () => {
           </div>
         )}
 
-        {packageUser && token && (
+        {packageAssignment && packageUser && token && canManagePackages && (
           <MemberPackageAssignmentDialog
             open
             token={token}
             recordId={null}
             userId={packageUser.id}
             userName={packageUser.name || packageUser.displayName || packageUser.username || packageUser.phone || "该会员"}
+            userAccount={packageUser.username || packageUser.email || packageUser.phone}
             existingAssignment={null}
-            onClose={() => setPackageUser(null)}
+            initialTemplate={packageAssignment.template}
+            onClose={() => setPackageAssignment(null)}
             onChanged={async (resultMessage) => {
-              setPackageUser(null);
+              if (packageAssignment.template) setBenefitDelivery({ user: packageUser, text: resultMessage });
               await loadUsers();
+              if (viewingUserTransactions?.id === packageUser.id) await loadUserTransactions(packageUser);
               showSuccessAndSync(resultMessage);
             }}
           />
         )}
 
         {/* ====== 会员功能权限编辑弹窗（全局） ====== */}
-        {editingUserAccess && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={closeUserAccessEditor}>
+        {editingUserAccess && canManageMemberPermissions && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
             <div role="dialog" aria-modal="true" aria-labelledby="member-navigation-dialog-title" data-testid="member-navigation-dialog" className="flex max-h-[88vh] w-[min(920px,calc(100vw-48px))] flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-2xl" onClick={(event) => event.stopPropagation()}>
               <div className="border-b border-[var(--border)] px-6 py-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -9826,17 +10526,31 @@ const handleDeleteCategory = async () => {
                     <p>{editAccessUpdatedAt ? `最近更新 ${formatAdminDate(editAccessUpdatedAt)}` : "尚无人工更新"}</p>
                   </div>
                 </div>
-                <div className="mt-4 rounded-xl border border-blue-500/15 bg-blue-500/7 px-3.5 py-3 text-xs leading-5 text-blue-600">
-                  权限保存在独立数据库快照中。未勾选项目会同时从导航隐藏、阻止直达页面并拒绝对应接口；系统以后新增功能不会自动加入已有会员。模板只是复制起点，不会在后台悄悄改动已分配会员。
-                </div>
+                <p className="mt-3 text-xs leading-5 text-[var(--muted-foreground)]">只修改该会员可使用的功能。保存前先核对开放和收回的项目。</p>
               </div>
 
               <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-                {editAccessLoading ? (
-                  <div className="flex min-h-56 items-center justify-center text-sm text-[var(--muted-foreground)]" role="status">正在读取数据库权限快照…</div>
+                {editAccessReview ? (
+                  <section data-testid="member-permission-review" className="space-y-4">
+                    <div>
+                      <h4 className="text-base font-semibold">确认这位会员的权限变更</h4>
+                      <p className="mt-1 text-sm text-[var(--muted-foreground)]">确认后立即生效。收回的功能会从对应会员的入口移除，并限制直接访问。</p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      {editAccessChanges.map(change => <section key={change.label} className="space-y-2 rounded-xl border border-[var(--border)] p-4">
+                        <h5 className="text-sm font-semibold">{change.label}</h5>
+                        <p className="text-sm text-emerald-700">开放　{change.enabled.join("、") || "无"}</p>
+                        <p className="text-sm text-amber-800">收回　{change.disabled.join("、") || "无"}</p>
+                      </section>)}
+                    </div>
+                    {editAccessProfileChanged && <p className="text-sm">配置来源　{editAccessProfile ? (editAccessProfiles.find(profile => profile.key === editAccessProfile.key)?.name || "所选模板") : "手动设置"}</p>}
+                  </section>
+                ) : editAccessLoading ? (
+                  <div className="flex min-h-40 items-center justify-center text-sm text-[var(--muted-foreground)]" role="status">正在读取会员权限…</div>
                 ) : !editAccessIntegrityValid ? (
                   <div className="rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-4 text-sm text-red-600" role="alert">
-                    权限快照缺失或完整性校验失败。为避免误覆盖，本窗口已锁定保存，请先核查数据库迁移与审计记录。
+                    暂时无法确认这位会员现有的权限，修改已暂停。
+                    <button type="button" className="ml-2 font-semibold underline" onClick={() => void openUserAccessEditor(editingUserAccess)}>重新读取</button>
                   </div>
                 ) : (
                   <div className="space-y-6">
@@ -9877,7 +10591,7 @@ const handleDeleteCategory = async () => {
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <h4 className="text-sm font-semibold text-[var(--foreground)]">业务功能导航</h4>
-                          <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">控制工作台入口、直达页面和该业务接口。</p>
+                          <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">控制工作台入口、直达页面和接口。已发布的入口按所属功能显示。</p>
                         </div>
                         <div className="flex gap-2">
                           <button type="button" onClick={() => { setEditFeatureNavigationKeys([...ALL_MEMBER_FEATURE_KEYS]); setEditAccessProfile(null); }} className="rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs text-[var(--secondary-foreground)] hover:border-[var(--primary)]">全选</button>
@@ -9899,7 +10613,9 @@ const handleDeleteCategory = async () => {
                               aria-pressed={checked}
                             >
                               <span className="flex items-center justify-between gap-2 text-sm font-medium text-[var(--foreground)]"><span>{option.label}</span><span className={checked ? "text-emerald-500" : "text-[var(--muted-foreground)]"}>{checked ? "已开" : "关闭"}</span></span>
-                              <span className="mt-1 block truncate text-[10px] text-[var(--muted-foreground)]">{option.route}</span>
+                              {editAccessResources?.navigationRead && <span className="mt-1 block text-[11px] text-[var(--muted-foreground)]">
+                                {editAccessResources.features.find(feature => feature.key === option.key)?.publishedLabels.join("、") || "当前未在导航展示"}
+                              </span>}
                             </button>
                           );
                         })}
@@ -9912,16 +10628,16 @@ const handleDeleteCategory = async () => {
                     <section>
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <h4 className="text-sm font-semibold text-[var(--foreground)]">智能体分类</h4>
-                          <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">在应用广场权限之内，进一步限制可见卡片与对话调用。</p>
+                          <h4 className="text-sm font-semibold text-[var(--foreground)]">智能体权限分组</h4>
+                          <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">先开放应用广场，再决定会员可见和可用的智能体分组。后台原始分类可展开对照。</p>
                         </div>
                         <div className="flex gap-2">
-                          <button type="button" onClick={() => { setEditAccessCategories([...ALL_AGENT_NAVIGATION_KEYS]); setEditAccessProfile(null); }} className="rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs text-[var(--secondary-foreground)] hover:border-[var(--primary)]">全选</button>
+                          <button type="button" onClick={() => { setEditAccessCategories(editAgentPermissionOptions.filter(option => option.available !== false).map(option => option.key)); setEditAccessProfile(null); }} className="rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs text-[var(--secondary-foreground)] hover:border-[var(--primary)]">全选</button>
                           <button type="button" onClick={() => { setEditAccessCategories([]); setEditAccessProfile(null); }} className="rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs text-[var(--secondary-foreground)] hover:border-amber-500">清空</button>
                         </div>
                       </div>
                       <div className="flex flex-wrap gap-2" data-testid="member-agent-permission-options">
-                        {AGENT_NAVIGATION_OPTIONS.map((option) => {
+                        {editAgentPermissionOptions.filter(option => option.available !== false || editAccessCategories.includes(option.key)).map((option) => {
                           const checked = editAccessCategories.includes(option.key);
                           return (
                             <button
@@ -9935,11 +10651,19 @@ const handleDeleteCategory = async () => {
                               aria-pressed={checked}
                               data-testid={`member-agent-permission-${option.key}`}
                             >
-                              {option.label}
+                              {option.label}{option.available === false ? "（已下架）" : ""}
                             </button>
                           );
                         })}
                       </div>
+                      {editAccessResources?.categoriesRead && <details className="mt-2 text-xs text-[var(--muted-foreground)]">
+                        <summary className="cursor-pointer font-medium">查看原始分类对应关系</summary>
+                        <dl className="mt-2 space-y-1">
+                          {editAccessResources.agents.filter(group => group.categoryNames.length).map(group => <div key={group.key}><dt className="inline font-medium">{group.label}　</dt><dd className="inline">{group.categoryNames.join("、")}</dd></div>)}
+                          {editAccessResources.unlinkedCategoryNames.length > 0 && <div><dt className="inline font-medium">暂无会员可见智能体　</dt><dd className="inline">{editAccessResources.unlinkedCategoryNames.join("、")}</dd></div>}
+                        </dl>
+                      </details>}
+                      {editAccessResources && (!editAccessResources.navigationRead || !editAccessResources.categoriesRead) && <p role="status" className="mt-2 text-xs text-amber-800">部分权限目录暂不可用，请重新读取后再保存。</p>}
                       {editAccessCategories.length === 0 && (
                         <div className="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-600" data-testid="member-navigation-empty-state">该会员不会看到或调用任何智能体。</div>
                       )}
@@ -9954,12 +10678,18 @@ const handleDeleteCategory = async () => {
                 )}
               </div>
 
+              {editAccessError && <p role="alert" className="px-6 py-2 text-sm text-rose-700">{editAccessError}</p>}
               <div className="flex items-center justify-between gap-3 border-t border-[var(--border)] px-6 py-4">
-                <p className="text-xs text-[var(--muted-foreground)]">保存采用版本校验；其他窗口已更新时，本次会拒绝覆盖。</p>
+                <p className="text-xs text-[var(--muted-foreground)]">{editAccessDirty ? "有未保存的修改" : "当前没有权限变更"}</p>
                 <div className="flex gap-3">
-                  <button type="button" disabled={editAccessSaving} onClick={closeUserAccessEditor} className={btnGhost}>取消</button>
-                  <button type="button" disabled={editAccessLoading || editAccessSaving || !editAccessIntegrityValid} onClick={handleSaveUserAccess} className={`${btnPrimary} disabled:cursor-not-allowed disabled:opacity-40`}>
-                    {editAccessSaving ? "保存中…" : "保存功能权限"}
+                  <button type="button" disabled={editAccessSaving} onClick={editAccessReview ? () => { setEditAccessReview(false); setEditAccessError(""); } : closeUserAccessEditor} className={btnGhost}>
+                    {editAccessReview ? "返回编辑" : "取消"}
+                  </button>
+                  <button type="button" data-testid={editAccessReview ? "member-confirm-permission" : "member-review-permission"}
+                    disabled={editAccessLoading || editAccessSaving || !editAccessIntegrityValid || !editAccessDirty || editAccessResources?.categoriesRead !== true}
+                    onClick={editAccessReview ? handleSaveUserAccess : () => { setEditAccessReview(true); setEditAccessError(""); }}
+                    className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-[var(--primary-foreground)] disabled:opacity-45">
+                    {editAccessSaving ? "保存中…" : editAccessReview ? "确认保存权限" : "核对变更"}
                   </button>
                 </div>
               </div>
@@ -9969,24 +10699,25 @@ const handleDeleteCategory = async () => {
 
         {/* ====== 交易明细弹窗（全局） ====== */}
         {viewingUserTransactions && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setViewingUserTransactions(null)}>
-            <div className="bg-[var(--card)] rounded-2xl border border-[var(--border)] w-full max-w-4xl max-h-[85vh] shadow-2xl flex flex-col" onClick={(e) => e.stopPropagation()}>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={closeMemberDossier}>
+            <div role="dialog" aria-modal="true" aria-labelledby="member-dossier-title" className="bg-[var(--card)] rounded-2xl border border-[var(--border)] w-full max-w-4xl max-h-[85vh] shadow-2xl flex flex-col" onClick={(e) => e.stopPropagation()}>
               {/* Header */}
               <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border)] shrink-0">
                 <div>
-                  <h3 className="text-lg font-semibold text-[var(--foreground)]">学员 360° 运营档案</h3>
+                  <h3 id="member-dossier-title" className="text-lg font-semibold text-[var(--foreground)]">学员 360° 运营档案</h3>
                   <p className="text-sm text-[var(--muted-foreground)]">
                     {viewingUserTransactions.name || viewingUserTransactions.displayName || viewingUserTransactions.username}
                     {viewingUserTransactions.phone && <span className="ml-2">({viewingUserTransactions.phone})</span>}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-2">
+                  {hasPackagesManagePermission && viewingUserTransactions.role !== "admin" && !isFixtureUser(viewingUserTransactions) && <button type="button" onClick={() => { if (!canManagePackages) { setUnlockDialogRequested(true); return; } setPackageAssignment({ user: viewingUserTransactions }); }} className={btnGhost}>发放套餐</button>}
                   {hasBillingExportPermission && <button type="button" disabled={memberExportingId === viewingUserTransactions.id} onClick={() => void exportMemberReconciliation(viewingUserTransactions)} className="rounded-lg border border-blue-500/25 bg-blue-500/8 px-3 py-2 text-xs font-semibold text-blue-600 disabled:opacity-50">{memberExportingId === viewingUserTransactions.id ? "导出中..." : "下载全部充值记录"}</button>}
-                  {hasWalletAdjustPermission && visibleAdminTabSet.has("offline-payments") && viewingUserTransactions.role !== "admin" && !isFixtureUser(viewingUserTransactions) && viewingUserTransactions.memberStatus !== "active" && <button type="button" onClick={() => { const user = viewingUserTransactions; setViewingUserTransactions(null); openMemberModule("offline-payments", user.id); }} className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-600">补录收款并激活</button>}
-                  {visibleAdminTabSet.has("invitations") && viewingUserTransactions.role !== "admin" && <button type="button" onClick={() => { const user = viewingUserTransactions; setViewingUserTransactions(null); openMemberModule("invitations", user.id); }} className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-600">邀请礼包</button>}
-                  {hasPackagesManagePermission && visibleAdminTabSet.has("cami") && viewingUserTransactions.role !== "admin" && !isFixtureUser(viewingUserTransactions) && <button type="button" onClick={() => { const user = viewingUserTransactions; setViewingUserTransactions(null); openMemberModule("cami", user.id); }} className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-600">发会员卡</button>}
-                  {visibleAdminTabSet.has("login-logs") && <button type="button" onClick={() => { const user = viewingUserTransactions; setViewingUserTransactions(null); openMemberModule("login-logs", user.id); }} className="rounded-lg bg-slate-500/10 px-3 py-2 text-xs font-semibold text-slate-600">完整登录审计</button>}
-                  <button onClick={() => setViewingUserTransactions(null)} aria-label="关闭运营档案" className="ml-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors">
+                  {hasWalletAdjustPermission && visibleAdminTabSet.has("offline-payments") && viewingUserTransactions.role !== "admin" && !isFixtureUser(viewingUserTransactions) && viewingUserTransactions.memberStatus !== "active" && <button type="button" onClick={() => { const user = viewingUserTransactions; closeMemberDossier(); openMemberModule("offline-payments", user.id); }} className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-600">补录收款并激活</button>}
+                  {visibleAdminTabSet.has("invitations") && viewingUserTransactions.role !== "admin" && <button type="button" onClick={() => { const user = viewingUserTransactions; closeMemberDossier(); openMemberModule("invitations", user.id); }} className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-600">邀请奖励</button>}
+                  {hasPackagesManagePermission && visibleAdminTabSet.has("cami") && viewingUserTransactions.role !== "admin" && !isFixtureUser(viewingUserTransactions) && <button type="button" onClick={() => { const user = viewingUserTransactions; closeMemberDossier(); openMemberModule("cami", user.id); }} className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-600">发卡与兑换记录</button>}
+                  {visibleAdminTabSet.has("login-logs") && <button type="button" onClick={() => { const user = viewingUserTransactions; closeMemberDossier(); openMemberModule("login-logs", user.id); }} className="rounded-lg bg-slate-500/10 px-3 py-2 text-xs font-semibold text-slate-600">完整登录审计</button>}
+                  <button onClick={closeMemberDossier} aria-label="关闭运营档案" className="ml-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors">
                     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                   </button>
                 </div>
@@ -10018,7 +10749,16 @@ const handleDeleteCategory = async () => {
                     {canViewMemberContent && <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">聊天档案</p>
                       <p className="mt-1 text-xl font-black text-violet-600">{memberUsageSummary?.conversationCount ?? 0}<span className="ml-1 text-xs font-medium">个会话</span></p>
-                      <button type="button" onClick={() => { const q = viewingUserTransactions.name || viewingUserTransactions.displayName || viewingUserTransactions.email || viewingUserTransactions.phone || ""; setViewingUserTransactions(null); setChatListSearch(q); setChatListPage(1); setUserSubTab("chats"); }} className="mt-1 text-[10px] font-semibold text-violet-600 hover:underline">查询聊天记录</button>
+                      <button type="button" onClick={() => { const member = viewingUserTransactions;
+                        const name = member.name || member.displayName || member.username || "所选会员";
+                        const label = member.username && member.username !== name ? `${name}（${member.username}）` : name;
+                        closeMemberDossier();
+                        setChatListLoading(true);
+                        setChatMember({ id: member.id, label });
+                        setChatListSearch("");
+                        setChatAppliedSearch("");
+                        setChatListPage(1);
+                        setUserSubTab("chats"); }} className="mt-1 text-[10px] font-semibold text-violet-600 hover:underline">查询聊天记录</button>
                     </div>}
                     {canViewBilling && (
                     <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
@@ -10033,13 +10773,13 @@ const handleDeleteCategory = async () => {
                   <div className="grid grid-cols-3 md:grid-cols-6 gap-3 px-6 py-4 border-b border-[var(--border)] shrink-0">
                     <div className="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3">
                       <p className="text-[10px] text-[var(--muted-foreground)] uppercase tracking-wider mb-1">积分余额</p>
-                      <p className="text-lg font-bold text-[var(--primary)]">{transactionData.summary.creditBalance?.toLocaleString() ?? '-'}</p>
-                      <p className="text-[10px] text-[var(--muted-foreground)] mt-1">充 {transactionData.summary.totalCreditsRecharged?.toLocaleString()} | 耗 {transactionData.summary.totalCreditsConsumed?.toLocaleString()}</p>
+                      <p data-testid="member-dossier-credits" className="text-lg font-bold text-[var(--primary)]">{transactionData.summary.creditBalance?.toLocaleString() ?? '—'}</p>
+                      <p className="text-[10px] text-[var(--muted-foreground)] mt-1">充 {transactionData.summary.totalCreditsRecharged?.toLocaleString()} · 赠 {transactionData.summary.totalCreditsBenefits?.toLocaleString()} · 耗 {transactionData.summary.totalCreditsConsumed?.toLocaleString()}</p>
                     </div>
                     <div className="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3">
                       <p className="text-[10px] text-[var(--muted-foreground)] uppercase tracking-wider mb-1">现金余额</p>
-                      <p className="text-lg font-bold text-emerald-600">¥{Number(transactionData.summary.cashBalance ?? 0).toFixed(2)}</p>
-                      <p className="text-[10px] text-[var(--muted-foreground)] mt-1">充 ¥{transactionData.summary.totalCashRecharged?.toFixed(2)} | 耗 ¥{transactionData.summary.totalCashConsumed?.toFixed(2)}</p>
+                      <p className="text-lg font-bold text-emerald-600">{transactionData.summary.cashBalance == null ? "—" : `¥${Number(transactionData.summary.cashBalance).toFixed(2)}`}</p>
+                      <p className="text-[10px] text-[var(--muted-foreground)] mt-1">充 ¥{transactionData.summary.totalCashRecharged?.toFixed(2)} · 赠 ¥{transactionData.summary.totalCashBenefits?.toFixed(2)} · 耗 ¥{transactionData.summary.totalCashConsumed?.toFixed(2)}</p>
                     </div>
                     <div className="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3">
                       <p className="text-[10px] text-[var(--muted-foreground)] mb-1">💬 对话</p>
@@ -10067,7 +10807,7 @@ const handleDeleteCategory = async () => {
                   {/* Tab切换 */}
                   <div className="flex items-center gap-1 px-6 pt-3 pb-2 border-b border-[var(--border)] shrink-0 flex-wrap">
                     {[
-                      { key: "lifecycle" as const, label: "生命周期" },
+                      { key: "lifecycle" as const, label: "权益与到账记录" },
                       { key: "all" as const, label: "全部记录" },
                       { key: "credits" as const, label: "积分记录" },
                       { key: "cash" as const, label: "现金记录" },
@@ -10120,10 +10860,22 @@ const handleDeleteCategory = async () => {
                   {/* 列表区域 */}
                   <div className="flex-1 overflow-y-auto px-6 py-3">
                     {!canViewBilling && !canViewMemberSecurity && !canViewMemberContent && (
-                      <div data-testid="member-dossier-minimal-view" className="py-10 text-center text-sm text-[var(--muted-foreground)]">当前岗位仅可查看会员基本资料。</div>
+                      <div data-testid="member-dossier-minimal-view" className="py-10 text-center text-sm text-[var(--muted-foreground)]">当前岗位可通过档案上方的已授权入口处理会员业务。</div>
                     )}
-                    {canViewBilling && transactionTab === "lifecycle" && (
-                      <div className="space-y-3">
+                    {canViewBilling && transactionTab === "lifecycle" && !memberLifecycle && (
+                      <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 px-4 py-3 text-sm">
+                        <p>会员生命周期暂时无法读取</p>
+                        <button type="button" className={btnGhost} onClick={() => void retryMemberLifecycle()} disabled={memberLifecycleRetrying}>
+                          {memberLifecycleRetrying ? "正在读取…" : "重试读取生命周期"}
+                        </button>
+                      </div>
+                    )}
+                    {canViewBilling && transactionTab === "lifecycle" && memberLifecycle && (
+                      <div className="space-y-3" data-testid="member-benefit-timeline">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs text-[var(--muted-foreground)]">从会员操作和后台发放记录自动汇总</p>
+                          <button type="button" className={btnGhost} onClick={() => void loadUserTransactions(viewingUserTransactions)} disabled={transactionLoading}>刷新权益记录</button>
+                        </div>
                         <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
                           <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3"><p className="text-[10px] text-[var(--muted-foreground)]">当前会员状态</p><p className="mt-1 text-sm font-bold text-[var(--foreground)]">{memberLifecycle?.summary?.memberStatus === "active" ? "正式会员" : memberLifecycle?.summary?.memberStatus === "trial" ? "试用会员" : memberLifecycle?.summary?.memberStatus === "expired" ? "会员过期" : "未激活"}</p></div>
                           <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3"><p className="text-[10px] text-[var(--muted-foreground)]">成功邀请人数</p><p className="mt-1 text-sm font-bold text-[var(--foreground)]">{memberLifecycle?.summary?.invitationCount ?? 0}</p></div>
@@ -10141,53 +10893,14 @@ const handleDeleteCategory = async () => {
                       </div>
                     )}
                     {/* 全部/积分/现金记录 Tab */}
-                    {canViewBilling && (transactionTab === "all" || transactionTab === "credits" || transactionTab === "cash") && (
-                      <div className="space-y-2">
-                        {transactionData.transactions
-                          ?.filter((t: any) => {
-                            if (transactionTab === "credits") return t.category === "credits";
-                            if (transactionTab === "cash") return t.category === "cash";
-                            return true;
-                          })
-                          .filter((t: any) => {
-                            if (transactionFilter === "recharge") return t.transactionType === "recharge" || t.type === "recharge" || t.type === "topup";
-                            if (transactionFilter === "consume") return t.transactionType === "consumption" || t.type === "consume" || t.type === "consumption";
-                            return true;
-                          })
-                          .map((t: any) => {
-                            const isRecharge = t.transactionType === "recharge" || t.type === "recharge" || t.type === "topup";
-                            const isCredits = t.category === "credits";
-                            const amount = Number(t.amount);
-                            const displayAmount = isRecharge ? `+${Math.abs(amount)}` : `-${Math.abs(amount)}`;
-                            const amountColor = isRecharge ? "text-emerald-600" : "text-red-500";
-                            const categoryLabel = isCredits ? "积分" : "现金";
-                            const categoryBadge = isCredits ? "bg-[var(--primary)]/10 text-[var(--primary)]" : "bg-emerald-500/10 text-emerald-600";
-
-                            return (
-                              <div key={t.id} className="flex items-center justify-between px-4 py-3 rounded-xl bg-[var(--background)] border border-[var(--border)] hover:border-[var(--foreground)]/20 transition-colors">
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex items-center gap-2 mb-0.5">
-                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${categoryBadge}`}>{categoryLabel}</span>
-                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${isRecharge ? "bg-emerald-500/10 text-emerald-600" : "bg-red-500/10 text-red-500"}`}>
-                                      {isRecharge ? "充值" : "消耗"}
-                                    </span>
-                                  </div>
-                                  <p className="text-sm text-[var(--foreground)] truncate">{t.description || (isRecharge ? "充值" : "消耗")}</p>
-                                  <p className="text-[10px] text-[var(--muted-foreground)] mt-0.5">
-                                    {new Date(t.createdAt).toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}
-                                    {t.balanceAfter != null && <span className="ml-2">余额: {isCredits ? Number(t.balanceAfter).toLocaleString() : `¥${Number(t.balanceAfter).toFixed(2)}`}</span>}
-                                  </p>
-                                </div>
-                                <div className={`text-base font-bold ${amountColor} whitespace-nowrap ml-4`}>
-                                  {displayAmount}{isCredits ? " 积分" : " 元"}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        {(!transactionData.transactions || transactionData.transactions.length === 0) && (
-                          <div className="text-center py-8 text-[var(--muted-foreground)] text-sm">暂无记录</div>
-                        )}
-                      </div>
+                    {canViewBilling && token && (transactionTab === "all" || transactionTab === "credits" || transactionTab === "cash") && (
+                      <MemberWalletHistory
+                        key={viewingUserTransactions.id + ":" + transactionTab}
+                        token={token}
+                        userId={viewingUserTransactions.id}
+                        wallet={transactionTab}
+                        filter={transactionFilter}
+                      />
                     )}
 
                     {/* 消费明细 Tab — 所有费用类型汇总 */}
@@ -10222,6 +10935,9 @@ const handleDeleteCategory = async () => {
                         )}
 
                         {/* 消费明细列表 */}
+                        {transactionData.revenueRecords?.length === 200 && (
+                          <p className="text-xs text-[var(--muted-foreground)]">下方显示最近 200 笔消费记录，上方汇总包含全部消费。</p>
+                        )}
                         {transactionData.revenueRecords && transactionData.revenueRecords.length > 0 ? (
                           <div className="space-y-2">
                             {transactionData.revenueRecords.map((r: any) => {
@@ -10330,11 +11046,13 @@ const handleDeleteCategory = async () => {
                         <div className="space-y-2">
                           {transactionData.paymentOrders.map((o: any) => {
                             const statusMap: Record<string, { label: string; cls: string }> = {
-                              paid: { label: "已支付", cls: "bg-emerald-500/10 text-emerald-600" },
+                              paid: { label: "订单记录已支付", cls: "bg-amber-500/10 text-amber-700" },
                               pending: { label: "待支付", cls: "bg-yellow-500/10 text-yellow-600" },
                               expired: { label: "已过期", cls: "bg-[var(--border)] text-[var(--muted-foreground)]" },
+                              failed: { label: "支付失败", cls: "bg-red-500/10 text-red-700" },
+                              refunded: { label: "已退款", cls: "bg-[var(--muted)] text-[var(--foreground)]" },
                             };
-                            const st = statusMap[o.status] || statusMap.pending;
+                            const st = statusMap[o.status] || { label: "状态待核对", cls: "text-[var(--muted-foreground)]" };
                             return (
                               <div key={o.id} className="flex items-center justify-between px-4 py-3 rounded-xl bg-[var(--background)] border border-[var(--border)]">
                                 <div className="flex-1 min-w-0">
@@ -10342,11 +11060,14 @@ const handleDeleteCategory = async () => {
                                     <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${st.cls}`}>{st.label}</span>
                                     <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-600">{o.type === "credits" ? "积分" : "现金"}</span>
                                     {o.paymentProvider && <span className="text-[10px] text-[var(--muted-foreground)]">{o.paymentProvider}</span>}
+                                    {visibleAdminTabSet.has("billing-audit") && o.tradeOrderId && <button type="button"
+                                      onClick={() => { closeMemberDossier(); openPaymentAudit(o.tradeOrderId); }}
+                                      className="text-xs text-[var(--primary)] underline">核对支付原单</button>}
                                   </div>
                                   <p className="text-sm text-[var(--foreground)]">¥{Number(o.amount).toFixed(2)}{o.creditsAmount ? ` = ${o.creditsAmount}积分` : ""}</p>
                                   <p className="text-[10px] text-[var(--muted-foreground)] mt-0.5">
                                     {new Date(o.createdAt).toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}
-                                    {o.paidAt && <span className="ml-2">支付于 {new Date(o.paidAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>}
+                                    {o.paidAt && <span className="ml-2">订单记录时间 {new Date(o.paidAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>}
                                   </p>
                                 </div>
                                 <div className="text-base font-bold text-amber-600 whitespace-nowrap ml-4">¥{Number(o.amount).toFixed(2)}</div>
@@ -10448,18 +11169,18 @@ const handleDeleteCategory = async () => {
 
         {/* ── 聊天内容弹窗 ── */}
         {showChatDialog && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50" onClick={() => setShowChatDialog(false)}>
-            <div className="bg-[var(--background)] rounded-xl shadow-2xl w-[800px] max-w-[92vw] max-h-[85vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50" onClick={closeChatDialog}>
+            <div role="dialog" aria-modal="true" aria-label="聊天详情" className="bg-[var(--background)] rounded-xl shadow-2xl w-[800px] max-w-[92vw] max-h-[85vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
               {/* 头部 */}
               <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--border)] shrink-0">
                 <div className="flex items-center gap-2">
-                  <button onClick={() => setShowChatDialog(false)} className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
+                  <button onClick={closeChatDialog} aria-label="返回聊天列表" className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
                     <ArrowLeft className="h-4 w-4" />
                   </button>
                   <MessageSquare className="h-4 w-4 text-[var(--primary)]" />
                   <span className="font-semibold text-sm text-[var(--foreground)]">{chatDialogTitle}</span>
                 </div>
-                <button onClick={() => setShowChatDialog(false)} className="text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-xl leading-none">&times;</button>
+                <button onClick={closeChatDialog} aria-label="关闭聊天详情" className="text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-xl leading-none">&times;</button>
               </div>
               {/* 聊天内容 */}
               <div className="flex-1 overflow-y-auto p-5 space-y-3">
@@ -10468,6 +11189,8 @@ const handleDeleteCategory = async () => {
                     <div className="w-4 h-4 border-2 border-[var(--primary)]/30 border-t-[var(--primary)] rounded-full animate-spin" />
                     <span className="text-sm">加载中...</span>
                   </div>
+                ) : chatMessagesError ? (
+                  <div role="alert" className="text-center py-12 text-[var(--muted-foreground)] text-sm">{chatMessagesError}</div>
                 ) : chatMessages.length === 0 ? (
                   <div className="text-center py-12 text-[var(--muted-foreground)] text-sm">暂无消息</div>
                 ) : chatMessages.map((m: any, i: number) => (

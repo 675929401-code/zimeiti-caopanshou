@@ -256,7 +256,7 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: Soft
 
     const getFocusable = () => Array.from(dialog.querySelectorAll<HTMLElement>(
       'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    )).filter((element) => element.tabIndex >= 0 && getComputedStyle(element).visibility !== "hidden");
+    )).filter((element) => element.tabIndex >= 0 && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden");
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.target instanceof Element && event.target.closest('.public-contact-dialog')) return;
@@ -274,19 +274,18 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: Soft
       }
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
         event.preventDefault();
         first.focus();
       }
     };
 
-    const focusFrame = window.requestAnimationFrame(() => (getFocusable()[0] || dialog).focus());
+    (getFocusable()[0] || dialog).focus({ preventScroll: true });
     document.addEventListener("keydown", handleKeyDown);
     return () => {
-      window.cancelAnimationFrame(focusFrame);
       document.removeEventListener("keydown", handleKeyDown);
       backgroundRegions.forEach((region) => {
         region.removeAttribute("inert");
@@ -621,10 +620,10 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: Soft
       </main>
 
       {showLogin && <>
-        <button className="swh-login-backdrop" aria-label="关闭登录面板" onClick={onCloseLogin} />
-        <aside ref={dialogRef} className="swh-login-drawer" role="dialog" aria-modal="true" aria-labelledby="swh-login-title" tabIndex={-1}>
-          <button className="swh-login-close" aria-label="关闭登录面板" onClick={onCloseLogin}><X size={19} /></button>
-          <div className="swh-login-intro"><span>WELCOME BACK</span><h2 id="swh-login-title">回到{platformBranding.brand.shortName || platformName}</h2><p>{platformBranding.brand.welcomeMessage || "继续你的项目、任务与作品记录。"}</p></div>
+        <button type="button" className="swh-login-backdrop" aria-hidden="true" tabIndex={-1} onClick={onCloseLogin} />
+        <aside ref={dialogRef} className="swh-login-drawer" data-testid="landing-login-drawer" role="dialog" aria-modal="true" aria-labelledby="swh-login-title" aria-describedby="swh-login-description" tabIndex={-1}>
+          <button type="button" className="swh-login-close" aria-label="关闭登录面板" onClick={onCloseLogin}><X size={19} /></button>
+          <div className="swh-login-intro"><span>WELCOME BACK</span><h2 id="swh-login-title">回到{platformBranding.brand.shortName || platformName}</h2><p id="swh-login-description">{platformBranding.brand.welcomeMessage || "继续你的项目、任务与作品记录。"}</p></div>
           <LoginForm embedded />
         </aside>
       </>}

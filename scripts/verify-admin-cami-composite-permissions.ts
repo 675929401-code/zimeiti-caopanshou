@@ -41,11 +41,10 @@ assert.match(
   /requireAdditionalCamiPermissions\(admin\.userId, \['members\.view', 'packages\.manage'\]\)/u,
   'member detail must require both member visibility and package management',
 );
-assert.doesNotMatch(
-  ordinaryListBranch,
-  /requireAdditionalCamiPermissions/u,
-  'ordinary card inventory GET must remain on the central cards.manage gate',
-);
+assert.match(ordinaryListBranch, /if \(reveal\) \{[\s\S]*?authorizeAdminCapability\(request, 'cards\.manage',[\s\S]*?requireStepUp: true[\s\S]*?requireAdditionalCamiPermissions\(admin\.userId, \["packages\.manage"\]\)/u,
+  'explicit inventory disclosure requires both privileges and step-up');
+assert.match(ordinaryListBranch, /code: canCopy \? code\.code :/u, 'ordinary list reads mask the credential');
+assert.match(ordinaryListBranch, /const canCopy = reveal && availableForCopy/u);
 assert.match(memberBranch, /const canViewBilling = hasAdminPermissionRequirement\(authorization\.access\.permissionKeys, 'billing\.view'\)/u);
 assert.match(
   memberBranch,
@@ -74,12 +73,13 @@ assert.match(
   /requireAdditionalCamiPermissions\(admin\.userId, \['members\.view', 'packages\.manage'\]\)[\s\S]*?ADMIN_CAMI_ASSIGNMENT_REAUTH_HEADER/u,
   'card assignment must verify both permissions while preserving its existing re-auth guard',
 );
-assert.doesNotMatch(deleteHandler, /requireAdditionalCamiPermissions/u, 'DELETE must keep its existing central gate only');
+assert.match(deleteHandler, /requireAdditionalCamiPermissions\(admin\.userId, \['packages\.manage'\]\)/u,
+  'deleting a batch requires both card and package management');
 
 assert.equal(
   route.match(/requireAdditionalCamiPermissions\(admin\.userId,/gu)?.length,
-  3,
-  'only member detail, card generation, and card assignment need the route-local composite gate',
+  5,
+  'member detail, explicit disclosure, creation, assignment, and deletion enforce the route-local composite gate',
 );
 
 console.log('admin cami composite permissions: OK');

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { modelConfigurationId } from "@/lib/server/model-configuration-id";
 import { NextRequest, NextResponse } from "next/server";
 
 import { authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
@@ -72,12 +72,6 @@ const TABLE_META: Record<ModelTable, { kind: "image" | "text" | "video"; purpose
   llm_models: { kind: "text", purpose: "智能体对话与文本生成" },
   video_models: { kind: "video", purpose: "视频生成工作台" },
 };
-
-function credentialId(modelKey: string): string {
-  // This is a configuration identifier derived only from the model identity.
-  // It is deliberately not a hash, suffix or substring of the credential.
-  return `cfg_${createHash("sha256").update(`credential-health:v1:${modelKey}`).digest("hex").slice(0, 12)}`;
-}
 
 function latestBy<T>(rows: T[], key: (row: T) => string, time: (row: T) => string | null): Map<string, T> {
   const result = new Map<string, T>();
@@ -217,7 +211,7 @@ export async function GET(request: NextRequest) {
           ? videoValidation(videoHealthMap.get(model.id))
           : textValidation(model, llmValidationRows, llmEvidenceAvailable, Date.now());
       return {
-        credentialId: credentialId(modelKey),
+        credentialId: modelConfigurationId(modelKey),
         modelId: model.id,
         modelName: model.name || model.model_name || model.id,
         kind: TABLE_META[table].kind,

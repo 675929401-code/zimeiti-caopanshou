@@ -1,0 +1,38 @@
+# Example vhost for one confirmed customer domain on the platform-owned ingress.
+# Substitute the exact hostname, ACME webroot, certificate paths and loopback web
+# upstream using the deployment authority. Validate and reload through the existing
+# gateway workflow. Keep the origin bound to the private/loopback network.
+server {
+    listen 80;
+    server_name __CUSTOMER_HOSTNAME__;
+
+    if ($host != __CUSTOMER_HOSTNAME__) { return 421; }
+    location ^~ /.well-known/acme-challenge/ {
+        root __ACME_WEBROOT__;
+        try_files $uri =404;
+    }
+    location / { return 308 https://__CUSTOMER_HOSTNAME__$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    server_name __CUSTOMER_HOSTNAME__;
+    ssl_certificate __CUSTOMER_CERT_FULLCHAIN__;
+    ssl_certificate_key __CUSTOMER_CERT_PRIVATE_KEY__;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    if ($host != __CUSTOMER_HOSTNAME__) { return 421; }
+
+    proxy_http_version 1.1;
+    proxy_set_header Host __CUSTOMER_HOSTNAME__;
+    proxy_set_header X-Forwarded-Host "";
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header Cookie "";
+    proxy_set_header Authorization "";
+    proxy_cache off;
+
+    location = / { proxy_pass __PLATFORM_PRIVATE_WEB_UPSTREAM__; }
+    location = /api/branding { proxy_pass __PLATFORM_PRIVATE_WEB_UPSTREAM__; }
+    location ~ "^/api/branding/assets/[0-9a-fA-F-]{36}$" { proxy_pass __PLATFORM_PRIVATE_WEB_UPSTREAM__; }
+    location ^~ /_next/static/ { proxy_pass __PLATFORM_PRIVATE_WEB_UPSTREAM__; }
+    location / { return 404; }
+}

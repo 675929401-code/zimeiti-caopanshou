@@ -135,6 +135,66 @@ function cacheStateLabel(value: RechargeTimelineResponse["cacheStatus"]): string
   return "最新有界读取";
 }
 
+export function RechargeTimelineEntries({
+  timeline,
+  loading = false,
+  error = "",
+  title = "时间线",
+}: {
+  timeline: RechargeTimelineResponse["timeline"] | null;
+  loading?: boolean;
+  error?: string;
+  title?: string;
+}) {
+  return (
+    <section className={styles.panel} aria-label={title} data-testid="recharge-timeline-entries">
+      <div className={styles.timelineHeader}>
+        <div><strong>{title}</strong><span>{timeline ? `显示 ${timeline.events.length} / ${timeline.totalCount} 条` : "等待读取"}</span></div>
+        {timeline?.truncated && <span className={styles.boundaryBadge}>已按 {timeline.limit} 条上限截断</span>}
+      </div>
+
+      {loading && !timeline ? (
+        <div className={styles.empty}>正在读取充值事实…</div>
+      ) : timeline?.events.length ? (
+        <ol className={styles.timeline}>
+          {timeline.events.map((event) => (
+            <li key={event.id} className={styles.event} data-evidence={event.evidenceState}>
+              <div className={styles.eventRail}><span /></div>
+              <div className={styles.eventBody}>
+                <div className={styles.eventTopline}>
+                  <span className={styles.kind}>{KIND_LABELS[event.kind]}</span>
+                  <time dateTime={event.occurredAt}>{beijingDate(event.occurredAt)}</time>
+                  <span className={styles.status}>{event.statusLabel}</span>
+                </div>
+                <div className={styles.eventMain}>
+                  <div>
+                    <h3>{event.title}</h3>
+                    <p>{event.detail}</p>
+                  </div>
+                  <strong className={styles.amount}>{eventAmount(event)}</strong>
+                </div>
+                <div className={styles.eventMeta}>
+                  <span>{event.user.displayName}</span>
+                  <code>{event.user.id || "账号 ID 未记录"}</code>
+                  {event.user.identityState === "historical_or_deleted" && <span className={styles.historyBadge}>历史或已删除账号</span>}
+                  {event.status === "paid" && event.kind === "online_payment" && <span>订单记录已支付</span>}
+                  {event.providerConfirmation.state === "unavailable" && <span className={styles.unavailableBadge}>渠道待核对</span>}
+                  {event.providerConfirmation.state === "confirmed" && <span>渠道已确认 {beijingDate(event.providerConfirmation.confirmedAt || event.occurredAt)}</span>}
+                  {event.paidOrderEvidence?.wallet === "credited" && <span>统一钱包已入账</span>}
+                  {event.paidOrderEvidence?.wallet === "historical_credit" && <span>历史流水确认入账</span>}
+                  {event.paidOrderEvidence?.wallet === "unconfirmed" && <span className={styles.unavailableBadge}>到账凭证待核对</span>}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <div className={styles.empty}>{error ? "充值核对暂不可用。" : "当前范围没有符合条件的订单记录。"}</div>
+      )}
+    </section>
+  );
+}
+
 export function RechargeTimelinePanel({
   token,
   userId,
@@ -341,14 +401,14 @@ export function RechargeTimelinePanel({
           <small>只核对 paid / refunded；expired 不计收入</small>
         </article>
         <article className={styles.metricCard}>
-          <span>已支付未入账</span>
-          <strong>{data ? metricNumber(data.summary.paidWithoutWalletCreditCount) : "—"}</strong>
-          <small>必须有 completed 钱包入账凭证</small>
+          <span>到账凭证待核对</span>
+          <strong>{data ? metricNumber(data.summary.paidOrderWalletEvidenceMissingCount) : "—"}</strong>
+          <small>已支付记录中缺少对应钱包账本或精确历史流水</small>
         </article>
         <article className={styles.metricCard}>
           <span>缺渠道确认</span>
           <strong>{data ? metricNumber(data.summary.providerConfirmationMissingCount) : "—"}</strong>
-          <small>确认时间缺失时不推断为已确认</small>
+          <small>核对渠道订单号、交易号、金额及确认时间</small>
         </article>
       </div>
 
@@ -367,45 +427,7 @@ export function RechargeTimelinePanel({
         </details>
       )}
 
-      <div className={styles.timelineHeader}>
-        <div><strong>时间线</strong><span>{data ? `显示 ${data.timeline.events.length} / ${data.timeline.totalCount} 条` : "等待读取"}</span></div>
-        {data?.timeline.truncated && <span className={styles.boundaryBadge}>已按 {data.timeline.limit} 条上限截断</span>}
-      </div>
-
-      {loading && !data ? (
-        <div className={styles.empty}>正在读取充值事实…</div>
-      ) : data?.timeline.events.length ? (
-        <ol className={styles.timeline}>
-          {data.timeline.events.map((event) => (
-            <li key={event.id} className={styles.event} data-evidence={event.evidenceState}>
-              <div className={styles.eventRail}><span /></div>
-              <div className={styles.eventBody}>
-                <div className={styles.eventTopline}>
-                  <span className={styles.kind}>{KIND_LABELS[event.kind]}</span>
-                  <time dateTime={event.occurredAt}>{beijingDate(event.occurredAt)}</time>
-                  <span className={styles.status}>{event.statusLabel}</span>
-                </div>
-                <div className={styles.eventMain}>
-                  <div>
-                    <h3>{event.title}</h3>
-                    <p>{event.detail}</p>
-                  </div>
-                  <strong className={styles.amount}>{eventAmount(event)}</strong>
-                </div>
-                <div className={styles.eventMeta}>
-                  <span>{event.user.displayName}</span>
-                  <code>{event.user.id || "账号 ID 未记录"}</code>
-                  {event.user.identityState === "historical_or_deleted" && <span className={styles.historyBadge}>历史或已删除账号</span>}
-                  {event.providerConfirmation.state === "unavailable" && <span className={styles.unavailableBadge}>渠道确认不可用</span>}
-                  {event.providerConfirmation.state === "confirmed" && <span>渠道确认 {beijingDate(event.providerConfirmation.confirmedAt || event.occurredAt)}</span>}
-                </div>
-              </div>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <div className={styles.empty}>{error ? "读取失败，未生成虚假零值。" : "当前范围没有充值事件。"}</div>
-      )}
+      <RechargeTimelineEntries timeline={data?.timeline ?? null} loading={loading} error={error} />
     </section>
   );
 }

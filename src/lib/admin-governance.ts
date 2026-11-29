@@ -4,7 +4,6 @@ import {
 } from "@/lib/platform-settings-contract";
 import {
   COMMAND_CENTER_ALL_PERMISSION_KEYS,
-  COMMAND_CENTER_ENTRY_PERMISSION_KEYS,
   commandCenterPermissionKeysForView,
   normalizeCommandCenterView,
 } from "@/lib/admin-command-center-domain";
@@ -15,6 +14,13 @@ export {
 } from "@/lib/admin-step-up-contract";
 
 export type AdminLevel = "super_admin" | "admin";
+
+export const ADMIN_OWNER_ONLY_PERMISSION_KEYS = [
+  "admin.accounts.manage", "backups.manage", "deployment.execute",
+] as const;
+const ownerOnlyPermissionSet = new Set<string>(ADMIN_OWNER_ONLY_PERMISSION_KEYS);
+
+export const ADMIN_BILLING_VIEW_PERMISSION = "billing.view";
 
 export const ADMIN_STEP_UP_COOKIE = "zimeiti_admin_step_up";
 export const ADMIN_STEP_UP_TTL_SECONDS = 10 * 60;
@@ -32,16 +38,18 @@ export interface AdminPermissionDefinition {
   granted?: boolean;
 }
 
-/** Public directory projection: capability metadata and this actor's grants only. */
-export function adminPermissionCatalogForSelf(permissionKeys: readonly string[]): AdminPermissionDefinition[] {
+/** The owner receives the policy catalog. Other admins receive only their effective grants. */
+export function adminPermissionCatalogForSelf(permissionKeys: readonly string[], level: AdminLevel | null = "admin"): AdminPermissionDefinition[] {
   const granted = new Set(permissionKeys);
-  return ADMIN_PERMISSION_CATALOG.map((permission) => ({
-    ...permission,
-    grantorRequirement: "super_admin",
-    executorRequirement: permission.key === "admin.accounts.manage" ? "super_admin" : "explicit_grant",
-    isDelegable: permission.key !== "admin.accounts.manage",
-    granted: granted.has(permission.key),
-  }));
+  return ADMIN_PERMISSION_CATALOG
+    .filter((permission) => level === "super_admin" || (granted.has(permission.key) && !ownerOnlyPermissionSet.has(permission.key)))
+    .map((permission) => ({
+      ...permission,
+      grantorRequirement: "super_admin",
+      executorRequirement: ownerOnlyPermissionSet.has(permission.key) ? "super_admin" : "explicit_grant",
+      isDelegable: !ownerOnlyPermissionSet.has(permission.key),
+      granted: granted.has(permission.key),
+    }));
 }
 
 export const ADMIN_PERMISSION_CATALOG: readonly AdminPermissionDefinition[] = [
@@ -54,7 +62,7 @@ export const ADMIN_PERMISSION_CATALOG: readonly AdminPermissionDefinition[] = [
   { key: "invitations.manage", group: "会员与经营", label: "邀请关系与礼包", description: "查看邀请归因并决定、发放注册与正式会员奖励。", risk: "sensitive", stepUpRequired: true },
   { key: "packages.manage", group: "会员与经营", label: "套餐与试用", description: "维护套餐模板、开通套餐和试用策略。", risk: "sensitive", stepUpRequired: true },
   { key: "cards.manage", group: "会员与经营", label: "卡密系统", description: "生成、绑定、推送、兑换管理和作废卡密。", risk: "critical", stepUpRequired: true },
-  { key: "billing.view", group: "资金与对账", label: "查看资金与账单", description: "查看余额、充值、消费、支付和对账记录。", risk: "normal", stepUpRequired: false },
+  { key: "billing.view", group: "资金与对账", label: "查看资金与账单", description: "验证管理员密码后查看余额、充值、消费、支付和对账记录。", risk: "sensitive", stepUpRequired: true },
   { key: "wallet.adjust", group: "资金与对账", label: "充值与调账", description: "给会员增加或扣减积分、现金并补录线下收款。", risk: "critical", stepUpRequired: true },
   { key: "billing.export", group: "资金与对账", label: "导出账单", description: "下载会员、邀请、充值、消费及公司对账数据。", risk: "critical", stepUpRequired: true },
   { key: "agents.view", group: "智能体与模型", label: "查看智能体", description: "查看智能体清单和非敏感运行配置。", risk: "normal", stepUpRequired: false },
@@ -101,8 +109,10 @@ export interface AdminPermissionAnyRequirement {
 export type AdminPermissionRequirement = string | readonly string[] | AdminPermissionAnyRequirement;
 
 export const ADMIN_TAB_PERMISSIONS: Readonly<Record<string, AdminPermissionRequirement>> = {
+  "operating-dashboard": "members.view",
   "super-admin": "admin.accounts.manage",
   users: "members.view",
+  feedback: "members.view",
   invitations: "invitations.manage",
   "benefit-packages": "packages.manage",
   cami: "cards.manage",
@@ -115,22 +125,18 @@ export const ADMIN_TAB_PERMISSIONS: Readonly<Record<string, AdminPermissionRequi
   trash: "agents.manage",
   models: "models.view",
   "workspace-models": "models.view",
-  "storyboard-presets": "platform.settings.manage",
+  "storyboard-presets": "models.manage",
   "cover-styles": "prompts.view",
   publishing: ["integrations.manage", "packages.manage"],
-  "aiweb-import": "agents.manage",
+  "aiweb-import": ["agents.manage", "prompts.edit"],
   general: "brand.settings.manage",
   theme: "brand.settings.manage",
   layout: "brand.settings.manage",
   "white-label": "white_label.manage",
-  connection: "integrations.manage",
+  connection: "models.manage",
   announcements: "announcements.manage",
-  dashboard: { anyOf: COMMAND_CENTER_ENTRY_PERMISSION_KEYS },
   security: "security.view",
   "guard-logs": "security.view",
-  health: "logs.view",
-  sync: "backups.manage",
-  backup: "backups.manage",
 };
 
 export function adminPermissionKeysForTab(tab: string): readonly string[] {
@@ -156,6 +162,14 @@ export function hasAdminPermissionRequirement(
   if (typeof requirement === "string") return granted.has(requirement);
   if ("anyOf" in requirement) return requirement.anyOf.some((permissionKey) => granted.has(permissionKey));
   return requirement.every((permissionKey) => granted.has(permissionKey));
+}
+
+export function canAccessAdminTab(tab: string, level: AdminLevel | null, permissionKeys: readonly string[]): boolean {
+  const requirement = ADMIN_TAB_PERMISSIONS[tab];
+  if (!requirement || !level) return false;
+  if (level === "super_admin") return true;
+  if (tab === "super-admin") return false;
+  return hasAdminPermissionRequirement(permissionKeys.filter((key) => !ownerOnlyPermissionSet.has(key)), requirement);
 }
 
 export interface AdminApiRequirement {
@@ -236,12 +250,13 @@ export function adminRequirementForRequest(
     // Each handler additionally verifies the owner and the scope of its read.
     return { permission: "agents.view", requireStepUp: false, operation: "configuration_readback" };
   }
-  // manju-config resolves its capability from the requested configuration
-  // domain (prompt, skill, agent/workflow, model policy, UI/content/media).
-  // A single proxy permission would either leak a domain or block legitimate
-  // least-privilege roles, so this route owns the fail-closed composite check.
-  if (pathname.startsWith("/api/admin/manju-config")) return null;
+  if (/^\/api\/admin\/(manju-config|manju-workbench)(?:\/|$)/u.test(pathname)) {
+    return { permission: "models.manage", requireStepUp: true, operation: "manju_workbench_configuration" };
+  }
   if (pathname === "/api/deploy") return { permission: "deployment.execute", requireStepUp: true, operation: "deployment" };
+  if (method.toUpperCase() === "GET" && ["/api/cover-models", "/api/bridge/models"].includes(pathname) && searchParams?.get("admin") === "1") {
+    return { permission: "models.manage", requireStepUp: true, operation: "image_model_configuration_read" };
+  }
   if (pathname === "/api/settings/operation-password") return { permission: "security.manage", requireStepUp: write, operation: "operation_password" };
   if (pathname === "/api/settings/admin") {
     const scope = searchParams?.get("scope");
@@ -259,7 +274,15 @@ export function adminRequirementForRequest(
   }
   if (write && pathname === "/api/settings/layout") return { permission: "brand.settings.manage", requireStepUp: true, operation: "brand_layout_settings" };
   if (write && pathname === "/api/settings/ui-preferences") return { permission: "brand.settings.manage", requireStepUp: true, operation: "brand_navigation_preferences" };
-  if (write && pathname === "/api/settings/video-page") return { permission: "brand.settings.manage", requireStepUp: true, operation: "brand_video_page_settings" };
+  if (write && pathname === "/api/settings/video-page") return { permission: "models.manage", requireStepUp: true, operation: "video_workbench_settings" };
+  // The preset manager may read published previews and the operator's own assets.
+  if (method.toUpperCase() === "GET" && searchParams?.get("context") === "platform-presets" && (
+    pathname === "/api/storyboard/presets" || (pathname === "/api/storyboard/visual-assets" && !searchParams.has("recordId") && searchParams.get("includeUnclassified") !== "1")
+    || (pathname === "/api/storyboard/image" && Boolean(searchParams.get("assetId")) && !searchParams.has("storageKey"))
+  )) return { permission: "models.manage", requireStepUp: true, operation: "storyboard_preset_source_read" };
+  if (pathname === "/api/coze/test" || pathname === "/api/coze/test-coding") {
+    return { permission: "models.manage", requireStepUp: true, operation: "coze_connection_configuration" };
+  }
   if (pathname === "/api/storyboard/agent") return {
     permission: write ? "prompts.edit" : "prompts.view",
     requireStepUp: true,
@@ -286,7 +309,7 @@ export function adminRequirementForRequest(
 
   if (pathname.startsWith("/api/admin/access-control")) return { permission: "admin.accounts.manage", requireStepUp: true, operation: "admin_governance" };
   if (pathname === "/api/admin/storyboard-presets") return {
-    permission: "platform.settings.manage", requireStepUp: true,
+    permission: "models.manage", requireStepUp: true,
     operation: write ? "storyboard_preset_manage" : "storyboard_preset_admin_read",
   };
   // A POST can be a read-only draft preview. The route parses one bounded body
@@ -306,7 +329,8 @@ export function adminRequirementForRequest(
     requireStepUp: false,
     operation: write ? "platform_brand_write_dispatch" : "platform_brand_read",
   };
-  if (pathname === "/api/admin/white-label") return {
+  if (pathname === "/api/admin/white-label/rebates") return {permission: write ? "wallet.adjust" : "billing.view", requireStepUp:true, operation:"partner_rebates"};
+  if (pathname === "/api/admin/white-label" || pathname === "/api/admin/white-label/operations" || pathname === "/api/admin/white-label/program") return {
     permission: "white_label.manage",
     requireStepUp: write,
     operation: write ? "white_label_profile_write" : "white_label_profile_read",
@@ -336,6 +360,8 @@ export function adminRequirementForRequest(
     requireStepUp: true,
     operation: "model_connectivity_test",
   };
+  if (pathname === "/api/admin/operating-dashboard") return { permission: "members.view", requireStepUp: false, operation: "operating_dashboard_read" };
+  if (pathname === "/api/admin/member-feedback") return { permission: write ? "members.manage" : "members.view", requireStepUp: write, operation: write ? "member_feedback_reply" : "member_feedback_read" };
   if (pathname.startsWith("/api/admin/users/permissions")) return { permission: write ? "member_permissions.manage" : "members.view", requireStepUp: write, operation: "member_permissions" };
   if (pathname.startsWith("/api/admin/users")) {
     if (method.toUpperCase() === "DELETE") return { permission: "members.delete", requireStepUp: true, operation: "member_delete" };
@@ -343,12 +369,16 @@ export function adminRequirementForRequest(
   }
   if (pathname.startsWith("/api/admin/credits") || pathname.startsWith("/api/admin/cash")) return { permission: write ? "wallet.adjust" : "billing.view", requireStepUp: write, operation: "wallet" };
   if (pathname.startsWith("/api/admin/offline-payments")) return { permission: write ? "wallet.adjust" : "billing.view", requireStepUp: write, operation: "offline_payment" };
+  if (write && (pathname === "/api/admin/payment-reconcile" || pathname === "/api/admin/reconciliation/refunds")) {
+    return { permission: "wallet.adjust", requireStepUp: true, operation: "payment_reconciliation_write" };
+  }
   if (/^\/api\/admin\/(billing-preview|balance-audit|revenue|user-transactions|reconciliation|payment-orders|payment-reconcile)/u.test(pathname)) {
     const exporting = searchParams?.get("format") === "csv" || pathname.includes("export");
     return { permission: exporting ? "billing.export" : "billing.view", requireStepUp: exporting || write, operation: exporting ? "billing_export" : "billing" };
   }
   if (pathname.startsWith("/api/admin/invitations")) {
-    const exporting = searchParams?.get("format") === "csv";
+    const format = searchParams?.get("format");
+    const exporting = format === "csv" || (pathname.startsWith("/api/admin/diagnostic-logs/") && format === "json");
     return { permission: exporting ? "billing.export" : "invitations.manage", requireStepUp: exporting || write, operation: exporting ? "invitation_export" : "invitations" };
   }
   if (/^\/api\/admin\/(member-packages|trial-plans|invitation-benefits)/u.test(pathname)) return { permission: "packages.manage", requireStepUp: write, operation: "packages" };
@@ -363,7 +393,7 @@ export function adminRequirementForRequest(
     return { permission: "models.manage", requireStepUp: true, operation: "commerce_model_canary" };
   }
   if (pathname.startsWith("/api/admin/commerce/cards/canary")) {
-    return { permission: "agents.manage", requireStepUp: true, operation: "commerce_card_canary" };
+    return { permission: "models.manage", requireStepUp: true, operation: "commerce_card_canary" };
   }
   if (pathname.startsWith("/api/admin/commerce/jobs/trace")) {
     return { permission: "logs.view", requireStepUp: false, operation: "commerce_job_trace_view" };
@@ -378,14 +408,16 @@ export function adminRequirementForRequest(
     return { permission: write ? "models.manage" : "models.view", requireStepUp: write, operation: write ? "commerce_model_route_manage" : "commerce_model_route_view" };
   }
   if (pathname.startsWith("/api/admin/commerce/releases")) {
-    return { permission: write ? "agents.manage" : "prompts.view", requireStepUp: true, operation: write ? "commerce_release_manage" : "commerce_release_view" };
+    return { permission: write ? "prompts.edit" : "prompts.view", requireStepUp: true, operation: write ? "commerce_release_manage" : "commerce_release_view" };
   }
   if (pathname.startsWith("/api/admin/commerce/cards")) {
-    return { permission: write ? "agents.manage" : "agents.view", requireStepUp: write, operation: write ? "commerce_card_manage" : "commerce_card_view" };
+    return { permission: "models.manage", requireStepUp: true, operation: write ? "commerce_card_manage" : "commerce_card_view" };
   }
   if (pathname.startsWith("/api/admin/prompt-versions") || pathname.startsWith("/api/admin/commerce/prompts") || pathname.startsWith("/api/admin/manju-workbench/prompts")) {
     return { permission: write ? "prompts.edit" : "prompts.view", requireStepUp: true, operation: write ? "prompt_edit" : "prompt_view" };
   }
+  if (pathname === "/api/admin/agents/health-check") return { permission: "models.manage", requireStepUp: true, operation: "agent_provider_check" };
+  if (pathname === "/api/admin/agents/import-coze") return { permission: "prompts.edit", requireStepUp: true, operation: "agent_import" };
   // Public catalog mutation is an agents.manage capability. The route adds
   // internal_tools.manage only when the target row is private, hidden or
   // inactive, so content staff can maintain public catalogs without learning
@@ -406,8 +438,12 @@ export function adminRequirementForRequest(
     return { permission: "agents.view", requireStepUp: false, operation: "skill_metadata_view" };
   }
   if (pathname.startsWith("/api/admin/agents") || pathname.startsWith("/api/admin/agent-skills")) return { permission: write ? "agents.manage" : "agents.view", requireStepUp: write, operation: "agents" };
-  if (pathname === "/api/admin/llm-reconciliation" && method === "POST") {
-    return { permission: "models.manage", requireStepUp: true, operation: "llm_request_attempt_reconcile" };
+  if (pathname === "/api/admin/llm-reconciliation" && (method === "GET" || method === "POST")) {
+    return {
+      permission: "models.manage",
+      requireStepUp: true,
+      operation: method === "GET" ? "llm_request_attempt_trace" : "llm_request_attempt_reconcile",
+    };
   }
   if (pathname.startsWith("/api/admin/llm-test")) return { permission: "models.manage", requireStepUp: write, operation: "llm_test" };
   if (pathname === "/api/admin/native-agent-runtime" && ["GET", "POST"].includes(method.toUpperCase())) {
@@ -450,7 +486,7 @@ export function adminRequirementForRequest(
     return { permission: exporting ? "logs.export" : "logs.view", requireStepUp: exporting || write, operation: exporting ? "log_export" : "logs" };
   }
   if (pathname.startsWith("/api/admin/consistency-check")) return { permission: "billing.view", requireStepUp: write, operation: "billing_consistency" };
-  if (/^\/api\/admin\/(backup|sync|storage)/u.test(pathname)) return { permission: "backups.manage", requireStepUp: write || pathname.includes("export"), operation: "backup_sync" };
+  if (/^\/api\/admin\/(backup|sync|storage)/u.test(pathname)) return { permission: "backups.manage", requireStepUp: true, operation: "backup_sync" };
   if (/^\/api\/admin\/(payment-config|payment-methods)/u.test(pathname)) return { permission: "payment.settings.manage", requireStepUp: true, operation: "payment_settings" };
   // Publishing handlers enforce the additional package and billing scopes for each view.
   if (pathname === "/api/admin/publishing" || pathname === "/api/admin/publishing/native") {
@@ -459,13 +495,13 @@ export function adminRequirementForRequest(
   if (pathname === "/api/admin/publishing/connection") return { permission: "integrations.manage", requireStepUp: true, operation: "publishing_provider_probe" };
   // The pricing POST also serves quotes. Its save branch requires step-up in the handler.
   if (pathname === "/api/admin/publishing/pricing") return { permission: "integrations.manage", requireStepUp: false, operation: "publishing_pricing" };
-  if (pathname.startsWith("/api/admin/plugins")) return { permission: "integrations.manage", requireStepUp: true, operation: "integrations" };
+  if (pathname.startsWith("/api/admin/plugins")) return { permission: "models.manage", requireStepUp: true, operation: "plugin_connection_settings" };
   if (pathname.startsWith("/api/admin/shortcuts")) return { permission: "brand.settings.manage", requireStepUp: true, operation: "brand_shortcuts" };
   if (/^\/api\/admin\/(config|services)/u.test(pathname)) return { permission: "models.manage", requireStepUp: true, operation: "model_engine_config" };
   if (/^\/api\/admin\/(aiweb-import|coze-import)/u.test(pathname)) return { permission: "prompts.edit", requireStepUp: true, operation: "agent_import" };
   if (pathname.startsWith("/api/admin/help")) return { permission: "platform.settings.manage", requireStepUp: write, operation: "platform_help" };
   if (pathname.startsWith("/api/admin/user-chats")) return { permission: "member_content.view", requireStepUp: false, operation: "member_content" };
-  if (pathname.startsWith("/api/admin/commerce") || pathname.startsWith("/api/admin/manju-workbench")) return { permission: write ? "agents.manage" : "agents.view", requireStepUp: write, operation: "content_workbench" };
+  if (pathname.startsWith("/api/admin/commerce")) return { permission: "models.manage", requireStepUp: true, operation: "commerce_workbench_configuration" };
 
   return { permission: "admin.accounts.manage", requireStepUp: true, operation: "unmapped_admin_api" };
 }

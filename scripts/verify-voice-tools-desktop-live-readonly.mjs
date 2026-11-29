@@ -152,10 +152,10 @@ async function verifyTools(page, screenshotDir, viewport) {
 
   const textGeometry = await pageGeometry(page);
   const textLayout = await page.evaluate(() => {
-    const rail = document.querySelector('aside[aria-label="工具功能"]');
+    const rail = document.querySelector('nav[aria-label="工具功能"]');
     const workbench = document.querySelector('section[aria-label="短视频效率工具工作区"]');
     const activePanel = document.querySelector('[role="tabpanel"]:not([hidden])');
-    const scrollPort = activePanel?.parentElement;
+    const scrollPort = workbench?.closest('main');
     return {
       railWidth: rail?.getBoundingClientRect().width || 0,
       workbenchWidth: workbench?.getBoundingClientRect().width || 0,
@@ -268,8 +268,7 @@ try {
     && item.tools.videoInputAccepted
     && item.tools.extractPanelKeptMounted
     && item.tools.workspaceOverflowY === 'auto'
-    && item.tools.railWidth >= 306
-    && item.tools.railWidth <= 318
+    && Math.abs(item.tools.railWidth - item.tools.workbenchWidth) <= 2
   ));
   const forbiddenRequest = report.blockedRequests.some(item => /\/api\/(?:voice\/tts|extract|video\/generate)/u.test(item.path));
   report.ok = !badGeometry && !badBehavior && !forbiddenRequest

@@ -6,6 +6,7 @@ import {
 } from "@/lib/native-ai-contract";
 import type { getSupabaseClient } from "@/storage/database/supabase-client";
 import { readMemberPermissionSnapshot } from "@/lib/server/member-permission-authority";
+import { billableCacheReadRate, effectiveTokenRoundingUnit } from "@/lib/text-model-pricing";
 
 type Consumer = Extract<NativeAiConsumer, "main_llm" | "main_image" | "main_video">;
 type Db = Pick<ReturnType<typeof getSupabaseClient>, "rpc">;
@@ -78,6 +79,27 @@ export function toNativeAiReservationAmount(amount: number): string {
 }
 export async function buildNativeAiPriceHash(args: { consumer: Consumer; modelPublicId: string; surface: NativeAiSurface; pricing: unknown }): Promise<string> {
   const pricing = { ...object(args.pricing) };
+  if (args.consumer === "main_llm" && ("billableCachedCostPerMillion" in pricing || "effectiveTokenRoundingUnit" in pricing)) {
+    const config = z.object({
+      inputCostPerMillion: z.number(),
+      outputCostPerMillion: z.number(),
+      cachedCostPerMillion: z.number(),
+      profitMargin: z.number(),
+      creditsPerYuan: z.number(),
+      tokenRoundingEnabled: z.boolean(),
+      tokenRoundingUnit: z.number(),
+      tokenRoundingMin: z.number(),
+      tokenRoundingMax: z.number(),
+    }).safeParse(pricing);
+    if (!config.success
+      || ("billableCachedCostPerMillion" in pricing && pricing.billableCachedCostPerMillion !== billableCacheReadRate(config.data.inputCostPerMillion, config.data.cachedCostPerMillion))
+      || ("effectiveTokenRoundingUnit" in pricing && pricing.effectiveTokenRoundingUnit !== effectiveTokenRoundingUnit(config.data))) {
+      return reject("NATIVE_AI_PRICE_INVALID", "原生价格快照与主站计价规则不一致");
+    }
+    // The legacy hash already binds every input from which these values are derived.
+    delete pricing.billableCachedCostPerMillion;
+    delete pricing.effectiveTokenRoundingUnit;
+  }
   const allowed = args.consumer === "main_llm" ? ["schemaVersion", "publicModelId", "internalModelId", "modelName", "inputCostPerMillion", "outputCostPerMillion", "cachedCostPerMillion", "profitMargin", "creditsPerYuan", "tokenRoundingEnabled", "tokenRoundingUnit", "tokenRoundingMin", "tokenRoundingMax"]
     : args.consumer === "main_image" ? ["mode", "resolution", "costPrice", "sellingPrice", "imageCount"] : ["priceYuan", "costPriceYuan", "billingUnit", "billingQuantity", "resolution", "explicitlyFree", "tokenQuote"];
   if (Object.keys(pricing).some(key => !allowed.includes(key))) return reject("NATIVE_AI_PRICE_INVALID", "原生价格快照含未开放字段");

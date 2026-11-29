@@ -109,7 +109,7 @@ function verifyRouteContract(): void {
   const guardColumns = guard.match(/const GUARD_LOG_COLUMNS = "([^"]+)"/u)?.[1]?.split(",") ?? [];
   assert.deepEqual(guardColumns, [
     "id", "user_id", "user_display_name", "agent_name", "agent_source", "message_preview",
-    "risk_level", "reason", "matched_patterns", "blocked_at",
+    "risk_level", "reason", "matched_patterns", "blocked_at", "decision", "review_status",
   ]);
   assert.ok(!guardColumns.includes("full_message"), "guard list must never read full prompt message");
   assert.ok(!/\.\.\.log\b/u.test(guard), "guard response must not spread raw database rows");
@@ -133,7 +133,8 @@ function verifyRouteContract(): void {
   assert.match(adminPage, /import\("@\/components\/admin\/security-center-admin-tab"\)/u, "admin page must load the extracted security center");
   assert.match(adminPage, /<SecurityCenterAdminTab/u, "admin page must mount the extracted security center");
   assert.ok(!securityCenter.includes("event.raw_data"), "security center must not render raw payloads");
-  assert.match(securityCenter, /高\/严重风险关联账号 Top10/u);
+  assert.match(securityCenter, /高风险拦截关联账号/u);
+  assert.match(security, /row\.blocked !== true/u, "only actually blocked events belong in the ranking");
   assert.doesNotMatch(securityCenter, /高\/严重风险用户 Top10/u);
   assert.match(securityCenter, /手机号与 IP 默认脱敏/u);
   assert.match(securityCenter, /data-admin-security-center/u);

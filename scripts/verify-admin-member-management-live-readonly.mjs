@@ -187,7 +187,7 @@ export async function main() {
 
     const routeBeforeMemberActions = page.url();
     const baselineCardCount = await cards.count();
-    const memberSearch = page.getByPlaceholder('搜索姓名/手机/邮箱...');
+    const memberSearch = page.getByRole('textbox', { name: '搜索会员', exact: true });
     const allMembersFilter = page.getByRole('button', { name: /^全部\s+\d+$/u });
     assert.equal(await memberSearch.inputValue(), '', 'MEMBER_SEARCH_NOT_INITIAL_EMPTY');
     assert.equal(await allMembersFilter.getAttribute('aria-pressed'), 'true', 'ALL_MEMBER_FILTER_NOT_SELECTED');

@@ -3,6 +3,10 @@ import { lookup as dnsLookup } from "node:dns/promises";
 type LookupAddress = { address: string; family: number };
 type MediaLookup = (hostname: string) => Promise<LookupAddress[]>;
 
+export type TemporaryExtractMediaNetworkPolicy =
+  | { networkPolicy: "system-dns-pinned" }
+  | { trustedHostnames: [string] };
+
 const TRUSTED_EXTRACT_MEDIA_HOST_SUFFIXES = [
   "douyinvod.com",
   "douyinpic.com",
@@ -65,10 +69,7 @@ async function systemLookup(hostname: string): Promise<LookupAddress[]> {
 export async function temporaryExtractMediaNetworkOptions(
   parsed: URL,
   lookup: MediaLookup = systemLookup,
-): Promise<
-  | { networkPolicy: "system-dns-pinned" }
-  | { trustedHostnames: [string] }
-> {
+): Promise<TemporaryExtractMediaNetworkPolicy> {
   const hostname = normalizedHostname(parsed.hostname);
   if (
     parsed.protocol !== "https:"
@@ -90,4 +91,15 @@ export async function temporaryExtractMediaNetworkOptions(
     return { networkPolicy: "system-dns-pinned" };
   }
   return { trustedHostnames: [hostname] };
+}
+
+export function canRetryTemporaryExtractMediaWithPublicDns(
+  policy: Partial<TemporaryExtractMediaNetworkPolicy>,
+  environment: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  return "trustedHostnames" in policy
+    && Boolean(policy.trustedHostnames?.length)
+    && environment.LOCAL_ACCEPTANCE_PREVIEW === "true"
+    && environment.LOCAL_RUNTIME_PROFILE === "local-acceptance"
+    && environment.COZE_SUPABASE_URL === "http://127.0.0.1:54321";
 }

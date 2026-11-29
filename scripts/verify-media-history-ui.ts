@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { shouldReturnUnauthenticatedVisitorHome } from "../src/lib/auth-route-boundary";
+import { requiresMainSiteSignIn } from "../src/lib/auth-route-boundary";
 import {
   MEDIA_HISTORY_CATEGORY_KEYS,
   mediaHistoryCategoryFromVideoSource,
@@ -73,8 +73,8 @@ async function main() {
     "未登录时不得请求受保护的作品历史接口",
   );
   assert.match(page, /Authorization: `Bearer \$\{token\}`/, "作品历史读取必须携带当前登录凭据");
-  assert.equal(shouldReturnUnauthenticatedVisitorHome("/media-history"), true, "未登录访问作品历史必须沿用统一深链保护");
-  assert.equal(shouldReturnUnauthenticatedVisitorHome("/"), false, "公开首页不得被作品历史保护规则误伤");
+  assert.equal(requiresMainSiteSignIn("/media-history"), true, "未登录访问作品历史必须沿用统一深链保护");
+  assert.equal(requiresMainSiteSignIn("/"), false, "公开首页不得被作品历史保护规则误伤");
 
   assert.match(page, /function LazyMediaPreview\(/, "作品卡必须通过统一惰性预览组件渲染媒体");
   assert.match(

@@ -3,7 +3,7 @@ import type { AuthUser, getSupabase } from "../api-middleware";
 import { PublishingAuthorizationBindingSchema, PublishingAuthorizationPlatformSchema } from "../publishing-authorization-contract";
 import { PublishingError } from "./publishing-service";
 import { readPublishingProviderConfiguration, readPublishingProviderConfigurations } from "./publishing-provider-config";
-import { genericPublishingFieldPolicy } from '../publishing-generic-validation';
+import { genericPublishingFieldPolicy, providerSupportsWeChatPlatformDraft } from '../publishing-generic-validation';
 
 type DB = ReturnType<typeof getSupabase>;
 type Row = Record<string, unknown>;
@@ -101,7 +101,9 @@ export function projectNativeGenericPlatform(item: Row, configuration: { configu
   const oauth = item.authType === "oauth2";
   const authSupported = object(object(item.capabilities).auth).supported === true;
   const connectionAllowed = configuration.configured && item.status === "available" && oauth && authSupported;
-  const executionReason = genericPublishingFieldPolicy(String(item.platform)).executionReason;
+  const executionReason = item.platform === "wxGzh" && !providerSupportsWeChatPlatformDraft(item.optionSchema)
+    ? "当前通道未核实公众号草稿箱能力，可保存本站草稿；群发请在微信公众平台完成"
+    : genericPublishingFieldPolicy(String(item.platform)).executionReason;
   const publish = !executionReason && item.status === "available" && connectionAllowed && configuration.schemaReady === true && configuration.executionEnabled === true && configuration.enabledPlatforms?.includes(String(item.platform)) === true && object(object(item.capabilities).publish).supported === true;
   return {
     ...item, nativeAccountKind: "generic", nativeTransport: "generic-oauth", nativeExecutionBlocked: Boolean(executionReason),

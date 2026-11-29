@@ -36,11 +36,15 @@ interface UploadOptions {
 }
 
 const uploadScope = (environment?: PublishingProviderEnvironment) => environment === 'international' ? 'international:' : ''
+function matchesNativeUpload(asset: NativeAsset, assetId: string, mediaId: string, sha256: string, file: Blob) {
+  return asset.id === assetId && asset.mediaId === mediaId && asset.sha256 === sha256 && asset.size === file.size && asset.mime === file.type
+}
+
 async function confirmNativeAsset(assetId: string) {
   const result = await envelope<{ url: string, asset: unknown }>(`assets/${assetId}/confirm`, 'POST', { id: assetId, requestKey: `native-confirm:${assetId}` })
   const asset = PublishingV3AssetSchema.parse(result.asset)
   if (nativeAssetId(result.url) !== assetId || asset.id !== assetId || asset.state !== 'ready') throw new Error('官方素材仍待确认，请核对原上传')
-  return result.url
+  return { url: result.url, asset }
 }
 
 async function dispatchNativeAsset(blob: Blob, sha256: string, markerKey: string, options: UploadOptions) {
@@ -75,25 +79,37 @@ async function dispatchNativeAsset(blob: Blob, sha256: string, markerKey: string
     })
     assertHostSession(session.user.id, sessionRevision); options.assertCurrent?.()
     localStorage.setItem(markerKey, JSON.stringify({ ...marker, assetId: signed.id, phase: 'confirm' }))
-    const url = await confirmNativeAsset(signed.id)
+    const { url, asset } = await confirmNativeAsset(signed.id)
+    if (!matchesNativeUpload(asset, signed.id, mediaId, sha256, file)) throw new Error('确认回执与原素材不一致，已停止上传')
     options.assertCurrent?.()
     sourceFiles.set(signed.id, file); localStorage.setItem(markerKey, JSON.stringify({ ...marker, assetId: signed.id, phase: 'ready' })); options.onProgress?.(100); return url
   } finally { release(); options.signal?.removeEventListener('abort', abort) }
 }
-export async function readNativeAsset(value: string): Promise<{ asset: NativeAsset, file: File }> {
-  const id = nativeAssetId(value); const session = assertHostSession(); const version = getHostSessionRevision()
+async function readNativeAssetRecord(id: string): Promise<NativeAsset> {
   const parsed = PublishingV3AssetSchema.safeParse(await envelope<unknown>(`assets/${id}`, 'GET'))
   if (!parsed.success) throw new Error('素材确认摘要格式待核对，请重新选择')
   const asset: NativeAsset = parsed.data
-  if (asset.id !== id || !uuid.test(asset.mediaId) || asset.state !== 'ready' || !/^[a-f\d]{64}$/.test(asset.sha256)) throw new Error('素材尚未确认或已失效，请重新选择')
-  let file = sourceFiles.get(id)
-  if (!file) { const response = await nativeBffFetch(`assets/${id}/content`, { cache: 'no-store' }); if (!response.ok) throw new Error('当前会员无法读取该素材，请重新选择'); const blob = await response.blob(); file = new File([blob], asset.fileName, { type: blob.type || asset.mime }) }
-  assertHostSession(session.user.id, version)
-  if (file.size !== asset.size || file.type !== asset.mime || await nativeSha256(file) !== asset.sha256) throw new Error('实际素材与确认摘要不一致，已停止执行')
-  assertHostSession(session.user.id, version); sourceFiles.set(id, file); return { asset, file }
+  if (asset.id !== id || !uuid.test(asset.mediaId) || !/^[a-f\d]{64}$/.test(asset.sha256)) throw new Error('素材确认摘要与原单不一致，请重新选择')
+  return asset
 }
 
-/** Recover a recorded PUT using the original, server-gated confirmation key. */
+async function readNativeAssetFile(asset: NativeAsset, owner: string, revision: number): Promise<{ asset: NativeAsset, file: File }> {
+  if (asset.state !== 'ready') throw new Error('素材尚未确认或已失效，请稍后核对原上传')
+  assertHostSession(owner, revision)
+  const id = asset.id
+  let file = sourceFiles.get(id)
+  if (!file) { const response = await nativeBffFetch(`assets/${id}/content`, { cache: 'no-store' }); if (!response.ok) throw new Error('当前会员无法读取该素材，请重新选择'); const blob = await response.blob(); file = new File([blob], asset.fileName, { type: blob.type || asset.mime }) }
+  assertHostSession(owner, revision)
+  if (file.size !== asset.size || file.type !== asset.mime || await nativeSha256(file) !== asset.sha256) throw new Error('实际素材与确认摘要不一致，已停止执行')
+  assertHostSession(owner, revision); sourceFiles.set(id, file); return { asset, file }
+}
+
+export async function readNativeAsset(value: string): Promise<{ asset: NativeAsset, file: File }> {
+  const id = nativeAssetId(value); const session = assertHostSession(); const version = getHostSessionRevision()
+  return readNativeAssetFile(await readNativeAssetRecord(id), session.user.id, version)
+}
+
+/** Recover the original file and resume confirmation only before the server has accepted it. */
 export async function uploadNativeAsset(blob: Blob, options: UploadOptions = {}) {
   options.assertCurrent?.(); const owner = assertHostSession().user.id, revision = getHostSessionRevision()
   const sha256 = await nativeSha256(blob); assertHostSession(owner, revision); options.assertCurrent?.()
@@ -118,13 +134,18 @@ export async function uploadNativeAsset(blob: Blob, options: UploadOptions = {})
         if (found.asset.state !== 'ready') throw new Error('原素材传输尚未确认，请保留当前页面并联系站方核对原上传；本次尚未发布')
       }
       options.assertCurrent?.()
-      const url = marker.phase === 'confirm' ? await confirmNativeAsset(assetId) : nativeAssetContentUrl(assetId)
+      let asset = await readNativeAssetRecord(assetId)
+      if (!matchesNativeUpload(asset, assetId, marker.mediaId, sha256, blob)) throw new Error('原素材与当前文件不一致，已停止上传')
+      assertHostSession(owner, revision); options.assertCurrent?.()
+      if (marker.phase === 'confirm' && asset.state === 'uploading') {
+        asset = (await confirmNativeAsset(assetId)).asset
+        if (!matchesNativeUpload(asset, assetId, marker.mediaId, sha256, blob)) throw new Error('原素材与当前文件不一致，已停止上传')
+      }
       options.assertCurrent?.()
-      const result = await readNativeAsset(url)
-      if (result.asset.sha256 !== sha256 || result.file.size !== blob.size || result.file.type !== blob.type) throw new Error('原素材与当前文件不一致，已停止上传')
+      await readNativeAssetFile(asset, owner, revision)
       assertHostSession(owner, revision); options.assertCurrent?.()
       localStorage.setItem(key, JSON.stringify({ ...marker, assetId, phase: 'ready' }))
-      return url
+      return nativeAssetContentUrl(assetId)
     }
     return dispatchNativeAsset(blob, sha256, key, options)
   })

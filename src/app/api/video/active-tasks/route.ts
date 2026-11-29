@@ -1,6 +1,6 @@
 /**
  * 视频活跃任务查询 API
- * GET - 返回当前用户所有未完成（pending/queued/processing/generating/finalizing/billing_pending）的视频任务
+ * GET - 返回当前用户在独立视频创作页的活动任务和最近完成的任务
  *
  * 用途：用户离开视频页面再回来时，从云端恢复正在进行的任务状态，
  * 即使 localStorage 缓存过期或被清除，也能继续跟踪任务进度。
@@ -15,12 +15,7 @@ import {
   signAutodlH3OwnedAssetRefForUser,
 } from "@/lib/autodl-h3-assets";
 import { reconcileStaleVideoSubmissionsForUser } from "@/lib/video-submission-reconciliation";
-
-function belongsToGeneralVideoPage(task: Record<string, unknown>) {
-  const taskLabel = String(task.task_label || "");
-  return !taskLabel.startsWith("digital-human:")
-    && !taskLabel.startsWith("分镜工作台");
-}
+import { readShortDramaVideoBatches, videoTaskHistoryCategory } from "@/lib/server/video-workspace-source";
 
 async function resolveOwnedImagePreview(value: unknown, userId: string) {
   const raw = String(value || "").trim();
@@ -57,7 +52,7 @@ export async function GET(request: NextRequest) {
     // 表示上游已完成、正在确认播放源或结算，刷新后仍必须恢复。
     const { data, error } = await supabase
       .from("video_tasks")
-      .select("id, model_id, task_label, prompt, first_frame_url, last_frame_url, reference_image_url, aspect_ratio, duration_seconds, status, batch_id, batch_topic, card_index, created_at, resolution, provider_progress, provider_status_message, provider_last_polled_at, provider_poll_failures")
+      .select("id, model_id, client_request_id, task_label, prompt, first_frame_url, last_frame_url, reference_image_url, aspect_ratio, duration_seconds, status, batch_id, batch_topic, card_index, created_at, resolution, provider_progress, provider_status_message, provider_last_polled_at, provider_poll_failures")
       .eq("user_id", userId)
       .is("history_hidden_at", null)
       .in("status", ["pending", "queued", "processing", "generating", "finalizing", "billing_pending"])
@@ -72,7 +67,7 @@ export async function GET(request: NextRequest) {
     const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
     const { data: recentCompleted, error: completedError } = await supabase
       .from("video_tasks")
-      .select("id, model_id, task_label, prompt, first_frame_url, status, thumbnail_url, batch_id, batch_topic, card_index, completed_at, price_charged")
+      .select("id, model_id, client_request_id, task_label, prompt, first_frame_url, status, thumbnail_url, batch_id, batch_topic, card_index, completed_at, price_charged")
       .eq("user_id", userId)
       .is("history_hidden_at", null)
       .eq("status", "completed")
@@ -84,11 +79,11 @@ export async function GET(request: NextRequest) {
       console.warn("[active-tasks] 查询最近完成任务失败:", completedError.message);
     }
 
-    // 普通视频页只恢复自己的任务。数字人和分镜任务各有独立的状态、参数与重试语义，
-    // 禁止误送到普通视频状态链路，避免模型协议、素材上下文与计费串线。
+    const shortDramaBatches = await readShortDramaVideoBatches(userId, [...(data || []), ...(recentCompleted || [])]);
+    const belongsToPage = (task: Record<string, unknown>) => videoTaskHistoryCategory(task, shortDramaBatches) === "video-production";
     const tasks = await Promise.all(
       (data || [])
-        .filter((t: Record<string, unknown>) => belongsToGeneralVideoPage(t))
+        .filter(belongsToPage)
         .map(async (t: Record<string, unknown>) => {
           const [firstFrameUrl, lastFrameUrl, referenceImageUrl] = await Promise.all([
             resolveOwnedImagePreview(t.first_frame_url, userId),
@@ -122,13 +117,14 @@ export async function GET(request: NextRequest) {
 
     const recentlyCompleted = await Promise.all(
       (recentCompleted || [])
-        .filter((t: Record<string, unknown>) => belongsToGeneralVideoPage(t))
+        .filter(belongsToPage)
         .map(async (t: Record<string, unknown>) => {
           const safeVideoUrl = await createVideoAccessUrl({
             taskId: String(t.id),
             userId,
             role: user.role,
             scope: "playback",
+            videoPage: true,
           });
           const firstFrameUrl = await resolveOwnedImagePreview(t.first_frame_url, userId);
           return {

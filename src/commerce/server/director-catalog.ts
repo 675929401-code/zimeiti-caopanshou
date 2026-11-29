@@ -33,10 +33,11 @@ function overlay():DirectorOverlay{
 function saveOverlay(o:DirectorOverlay){put(BUCKET,ID,OWNER,o);}
 
 /** 后台目录合并：基础卡 − 停用 + 编辑 + 自定义追加。后台未设置时返回与静态基线完全一致。 */
-export function directorCatalog():DirectorCard[]{
+export function directorCatalog(audience:'members'|'admin'='members'):DirectorCard[]{
  const published=currentPublishedCommerceConfiguration();
  if(published){
- return published.cards.filter(card=>card.executorType==='director'&&card.status==='published'&&card.display.visibility!=='hidden')
+ return published.cards.filter(card=>card.executorType==='director'&&card.status==='published'&&
+   (card.display.visibility==='members'||audience==='admin'&&card.display.visibility==='admins'))
    .map(card=>{const value=publicCommerceCard(card);return versioned({key:value.key,name:value.name,description:value.description,category:value.category,recommended:value.recommended,default:value.key==='default-director',icon:value.icon,options:value.inputFields.filter(field=>field.type==='select').flatMap(field=>field.options||[]),inputFields:value.inputFields,sortOrder:value.sortOrder,slots:value.slots.map(slot=>({key:slot.key,label:slot.label,responsibility:slot.responsibility,min:slot.min,max:slot.max,kinds:slot.kinds,maxFileBytes:slot.maxFileBytes,minDurationSeconds:slot.minDurationSeconds,maxDurationSeconds:slot.maxDurationSeconds,cover:slot.cover}))});});
  }
  // Once the shared configuration authority is enabled, a missing published

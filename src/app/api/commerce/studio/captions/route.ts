@@ -10,6 +10,7 @@ import {runtimeDir} from '@/commerce/server/store';
 import {assetBytes,readAsset,publicAsset,storeAsset} from '@/commerce/server/assets';
 import {runFFmpeg} from '@/commerce/server/media-tools';
 import {parseSubtitles,renderSrt,renderAss,type Caption} from '@/commerce/shared/member-captions';
+import {readAssist} from '@/commerce/server/prompt-assist';
 
 export const runtime='nodejs';
 export const maxDuration=300;
@@ -20,29 +21,41 @@ export async function POST(request:Request){
     sameOrigin(request);const user=requireIdentity(request);await authorizeCurrentCommerceIdentity(user);
     if(running.has(user.id)||running.size>=2)return json({error:'字幕任务正在处理，请稍后再试'},429);
     holder=user.id;running.add(holder);
-    const {action,assetId,srt,highlight,language='auto'}=await request.json();
-    if(!['recognize','srt','ass','burn'].includes(action)||!['auto','zh','en','th','vi'].includes(language)||typeof highlight!=='string'||highlight.length>80)throw Error('字幕参数无效');
+    const {action,assetId,srt,highlight,projectId,language='auto'}=await request.json();
+    if(!['recognize','recognize-reference','srt','ass','burn'].includes(action)||!['auto','zh','en','th','vi'].includes(language)||typeof highlight!=='string'||highlight.length>80)throw Error('字幕参数无效');
+    const reference=action==='recognize-reference';
+    const recognize=reference||action==='recognize';
     const asset=assetId&&readAsset(String(assetId),user.id);
     if(assetId&&(!asset||!(/^(audio|video)\//.test(asset.type))))throw Error('请选择自己的音视频素材');
-    if((action==='recognize'||action==='burn')&&!asset)throw Error('请先选择音视频文件');
+    if((recognize||action==='burn')&&!asset)throw Error('请先选择音视频文件');
     if(action==='burn'&&!asset.type.startsWith('video/'))throw Error('硬字幕输出需要视频');
+    const evidence=reference&&typeof projectId==='string'?readAssist(user.id,projectId).preparation?.evidence:undefined;
+    if(reference&&(!evidence||evidence.assetId!==asset.id||evidence.sha256!==asset.sha256||!evidence.hasAudioTrack))throw Error('请先读取当前参考视频的音轨');
     work=await fs.mkdtemp(path.join(runtimeDir(),'caption-work-'));
     const input=path.join(work,'input');
     let duration=0;
-    if(asset&&(action==='recognize'||action==='burn')){
+    if(asset&&(recognize||action==='burn')){
       await fs.writeFile(input,await assetBytes(asset));
       const info=await runFFmpeg(['-hide_banner','-nostdin','-protocol_whitelist','file,pipe','-i','input','-t','0','-f','null','-'],15000,64000,work);
       const stamp=info.match(/Duration:\s*(\d+):(\d+):([\d.]+)/);
       duration=stamp?+stamp[1]*3600 + +stamp[2]*60 + +stamp[3]:0;
       if(!duration||duration>300)throw Error('请选择时长在 5 分钟内的音视频');
     }
-    if(action==='recognize'){
-      await runFFmpeg(['-hide_banner','-nostdin','-protocol_whitelist','file,pipe','-i','input','-vn','-map','0:a:0','-ac','1','-ar','16000','-c:a','pcm_s16le','audio.wav'],45000,2000,work);
+    if(recognize){
+      await runFFmpeg(['-hide_banner','-nostdin','-protocol_whitelist','file,pipe','-i','input','-vn','-map','0:a:0',
+        ...(evidence?['-af','aresample=async=1:first_pts=0','-t',String(evidence.durationSeconds)]:[]),
+        '-ac','1','-ar','16000','-c:a','pcm_s16le','audio.wav'],45000,2000,work);
       const python=process.env.COMMERCE_DOCUMENT_PYTHON||path.join(runtimeDir(),'document-venv',process.platform==='win32'?'Scripts/python.exe':'bin/python');
       const model=process.env.COMMERCE_WHISPER_MODEL||path.join(runtimeDir(),'speech-models','whisper-base');
-      try{await exec(python,['-I','-B',path.resolve('integrations/commerce-captions/recognize.py'),model,language],{cwd:work,windowsHide:true,timeout:220000,maxBuffer:300000,env:{NODE_ENV:process.env.NODE_ENV,...Object.fromEntries(['SystemRoot','WINDIR','PATH','TEMP','TMP','LD_LIBRARY_PATH'].flatMap(k=>process.env[k]?[[k,process.env[k]!]]:[])),OMP_NUM_THREADS:'3'}});}
+      const musicModel=process.env.COMMERCE_REFERENCE_MUSIC_MODEL||path.join(runtimeDir(),'speech-models','reference-audio','yamnet.tflite');
+      try{await exec(python,['-I','-B',path.resolve('integrations/commerce-captions/recognize.py'),model,language,...(reference?[musicModel]:[])],{cwd:work,windowsHide:true,timeout:220000,maxBuffer:300000,env:{NODE_ENV:process.env.NODE_ENV,...Object.fromEntries(['SystemRoot','WINDIR','PATH','TEMP','TMP','LD_LIBRARY_PATH'].flatMap(k=>process.env[k]?[[k,process.env[k]!]]:[])),OMP_NUM_THREADS:'3'}});}
       catch{return json({error:'语音识别未完成，请检查本机模型和音轨，或缩短片段重试'},422);}
-      const report=JSON.parse(await fs.readFile(path.join(work,'segments.json'),'utf8')) as {language:string;rows:Caption[]};
+      const result=JSON.parse(await fs.readFile(path.join(work,'segments.json'),'utf8'));
+      if(reference){
+        if(readAssist(user.id,projectId).preparation?.evidence?.id!==evidence!.id)return json({error:'参考视频已更换，请重新识别当前视频'},409);
+        return json({sourceAssetId:asset.id,...result});
+      }
+      const report=result as {language:string;rows:Caption[]};
       if(!report.rows.length)throw Error('没有识别到可读语音，请确认音轨后重试');
       return json({srt:renderSrt(report.rows),language:report.language,count:report.rows.length});
     }

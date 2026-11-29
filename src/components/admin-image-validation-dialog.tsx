@@ -11,7 +11,7 @@ import {
   type ImageValidationAttempt, type ImageValidationDto, type ImageValidationInputs,
 } from "./admin-image-validation-state";
 
-type Props = { modelId: string; modelName: string; token: string; onClose: () => void; onPublished: () => void };
+type Props = { verificationOnly?: boolean; modelId: string; modelName: string; token: string; onClose: () => void; onPublished: () => void };
 const phases: Record<ImageValidationAttempt["status"], string> = {
   not_submitted: "缺少必填参考图，本次未提交生成", submitting: "正在提交", processing: "正在生成", finalizing: "图片已生成，正在确认保存", unknown: "等待确认原任务",
   rejected: "本次请求已被明确拒绝", completed: "验证图片已完成", published: "已启用此配置",
@@ -65,7 +65,7 @@ function ImageValidationFrame({ title, onClose, children }: { title: string; onC
   </div>;
 }
 
-function ImageValidationContent({ modelId, modelName, token, userId, onClose, onPublished }: Props & { userId: string }) {
+function ImageValidationContent({ verificationOnly, modelId, modelName, token, userId, onClose, onPublished }: Props & { userId: string }) {
   const [dto, setDto] = useState<ImageValidationDto | null>(null), [attempt, setAttempt] = useState<ImageValidationAttempt | null>(null);
   const [inputs, setInputs] = useState<ImageValidationInputs | null>(null), [error, setError] = useState("");
   const [busy, setBusy] = useState(true), [uploading, setUploading] = useState(false), [confirmed, setConfirmed] = useState(false);
@@ -275,7 +275,7 @@ function ImageValidationContent({ modelId, modelName, token, userId, onClose, on
         {attempt.status === "finalizing" && attempt.canRecover && attempt.body && <button type="button" onClick={() => void recover()} disabled={busy} className={buttonClass}>恢复原结果保存</button>}
         {preview && <button type="button" onClick={download} className={buttonClass}>下载验证图片</button>}
         {attempt.status==="completed" && attempt.deliveryReceipt?.deliveryMode==="inline_ephemeral" && !preview && <label className={buttonClass}>选择已下载的原验证图<input type="file" accept="image/png,image/jpeg,image/webp" onChange={event=>{const file=event.target.files?.[0];if(file)void selectPublicationOriginal(file).catch(()=>setError("原图读取未通过，请重新选择同一文件"));event.target.value="";}} /></label>}
-        {attempt.status === "completed" && <button type="button" onClick={() => void publish()} disabled={busy || (!attempt.assetId && !attempt.deliveryReceipt) || !attempt.imageRecordId || (attempt.deliveryReceipt?.deliveryMode!=="provider_url" && (!preview || !dimensions))} className={primaryClass}>{busy ? "正在启用…" : attempt.deliveryReceipt ? "保存验证凭证并发布模型" : "启用此配置"}</button>}
+        {!verificationOnly && attempt.status === "completed" && <button type="button" onClick={() => void publish()} disabled={busy || (!attempt.assetId && !attempt.deliveryReceipt) || !attempt.imageRecordId || (attempt.deliveryReceipt?.deliveryMode!=="provider_url" && (!preview || !dimensions))} className={primaryClass}>{busy ? "正在启用…" : attempt.deliveryReceipt ? "保存验证凭证并发布模型" : "启用此配置"}</button>}
         {attempt.status==="completed" && attempt.deliveryReceipt && <p className="text-xs text-[var(--muted-foreground)]">仅点击发布时保存独立验证凭证；普通生成与刷新不会备份临时图片，也不会再次生成或扣费。</p>}
       </div>
       {!imageValidationIsTerminal(attempt) && <p className="text-xs text-[var(--muted-foreground)]">原任务已保留，关闭后可再次打开查看进度。</p>}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { MediaHistoryVideoNetworkError, requestMediaHistoryVideoUrl } from "@/lib/media-history-video-preview";
+import { MediaHistoryVideoNetworkError, parseMediaHistoryVideoPreviewPath, requestMediaHistoryVideoUrl } from "@/lib/media-history-video-preview";
 import { offlineAccessAllowed, subscribeOfflineAuthRevocation, suspendOfflineTask } from "@/lib/media-history-offline-auth";
 import { StoryboardLocalVideoSession } from "@/lib/storyboard-local-video-cache";
 import { subscribeVideoHistoryRemovals } from "@/lib/video-history-removal-sync";
@@ -38,8 +38,9 @@ export function MediaHistoryVideoPreview({ previewPath, title, token, localVideo
     let session: StoryboardLocalVideoSession | null = null;
     let objectUrl = "";
     const clearTimer = () => { if (timerRef.current !== null) { clearTimeout(timerRef.current); timerRef.current = null; } };
+    const preview = parseMediaHistoryVideoPreviewPath(previewPath);
     const eligible = Boolean(token && userId && (surface === "video-page" || surface === "storyboard-workbench") && TASK_ID.test(taskId)
-      && previewPath === `/api/video/storage/${taskId}`);
+      && preview?.taskId === taskId && (!preview.surface || preview.surface === surface));
     const revokeLocal = () => { if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = ""; } };
     const stop = () => { clearTimer(); controller.abort(); session?.dispose(); revokeLocal(); setSource(""); setFailureMessage("视频访问状态已变化，请联网重新验证。"); setFailed(true); };
     const startTimer = (message: string, duration: number) => {

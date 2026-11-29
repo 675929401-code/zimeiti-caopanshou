@@ -19,7 +19,7 @@ expect(/data-testid="announcement-previous"/u, "详情页必须提供上一条")
 expect(/data-testid="announcement-next"/u, "详情页必须提供下一条");
 expect(/data-testid="announcement-position"/u, "详情页必须显示当前条数和总数");
 expect(/filtered\.some\(item => item\.id === selectedId\)[\s\S]*?filtered\[0\]\?\.id/u, "筛选变化后必须把选中项收敛到过滤集合");
-expect(/if \(loading\) return;[\s\S]*?filtered\.some/u, "加载完成前不得清除 id 深链接");
+expect(/if \(loading \|\| unavailableRequested\) return;[\s\S]*?filtered\.some/u, "加载完成前不得清除 id 深链接");
 expect(/searchParams\.get\("id"\)/u, "详情页必须支持 id 深链接");
 expect(/overflow-y-auto[^\n]*data-testid="announcement-longform-scroll"/u, "长公告正文必须有独立滚动容器");
 

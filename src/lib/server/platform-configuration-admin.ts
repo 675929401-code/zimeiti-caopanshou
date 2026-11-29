@@ -43,12 +43,10 @@ export const PLATFORM_CONFIGURATION_COMPATIBILITY_WRITERS = {
     "src/app/api/admin/video-models/route.ts",
     "src/app/api/admin/cover-models/route.ts",
     "src/app/api/admin/cover-models/[id]/route.ts",
-    "src/app/api/admin/sync/import/route.ts",
   ],
   workspaceModels: [
     "src/app/api/admin/workspace-models/route.ts",
     "src/app/api/admin/models/route.ts",
-    "src/app/api/admin/sync/import/route.ts",
   ],
 } as const;
 
@@ -351,18 +349,20 @@ async function createCandidateRow(input: {
 }
 
 export async function platformConfigurationOverview(kind: PlatformConfigurationKind) {
-  const [result, runtimeEnforcement] = await Promise.all([
+  const [result, current, runtimeEnforcement] = await Promise.all([
     getSupabaseAdminClient().from(table(kind)).select("*")
       .order("release_version", { ascending: false }).limit(200),
+    currentRelease(kind),
     readPlatformConfigurationRuntimeStatus(),
   ]);
   if (result.error) throw new PlatformConfigurationError("PLATFORM_CONFIGURATION_READ_FAILED", `读取配置版本失败：${result.error.message}`);
   const releases = (result.data || []) as Row[];
   for (const row of releases) snapshotFromRow(kind, row);
+  if (current) snapshotFromRow(kind, current);
   return {
     kind,
     releases,
-    current: releases.find((row) => row.is_current === true && row.status === "published") || null,
+    current,
     runtimeEnforcement,
   };
 }
@@ -498,13 +498,14 @@ async function assertWorkspaceDependencyIsCurrent(snapshot: WorkspaceModelSnapsh
 }
 
 /** Gate direct model-pool publication as well as the legacy editor path. */
-async function assertNewVisionCapabilityEvidence(releaseId: string) {
+async function assertNewVisionCapabilityEvidence(releaseId: string, tested: ReadonlySet<string> = new Set()) {
   const [candidate, current, pendingCredentials] = await Promise.all([release("model-pool", releaseId), currentRelease("model-pool"), credentialMetadata(releaseId)]);
   const candidateSnapshot = snapshotFromRow("model-pool", candidate);
-  if (candidateSnapshot.models.some(entry => entry.kind === "agent" && entry.catalogState === "enabled" && String(entry.capabilities.imageParsing || "none") !== "none"
+  if (candidateSnapshot.models.some(entry => !tested.has(String(entry.configuration.legacyId)) && entry.kind === "agent" && entry.catalogState === "enabled" && String(entry.capabilities.imageParsing || "none") !== "none"
     && pendingCredentials.some(change => change.modelKey === `${entry.configuration.legacyTable}:${entry.configuration.legacyId}`))) throw new PlatformConfigurationError("VISION_CAPABILITY_BINDING_CHANGED", "图片能力证据不能同时授权密钥变更，请先单独核验通路");
   const transitions = visionCapabilityTransitions(current ? snapshotFromRow("model-pool", current) : null, candidateSnapshot);
   for (const { before, after } of transitions) {
+    if (tested.has(String(after.configuration.legacyId))) continue;
     if (pendingCredentials.some(change => change.modelKey === `${after.configuration.legacyTable}:${after.configuration.legacyId}`)) throw new PlatformConfigurationError("VISION_CAPABILITY_BINDING_CHANGED", "图片能力单独验证不能同时授权密钥变更，请先独立发布并验证通路");
     const id = String(after.configuration.legacyId ?? "");
     const db = getSupabaseAdminClient();
@@ -562,7 +563,14 @@ export async function publishPlatformConfigurationRelease(
     await assertWorkspaceDependencyIsCurrent(snapshotFromRow("workspace-models", row));
   }
   if (kind === "model-pool") {
-    try { await assertNewVisionCapabilityEvidence(releaseId); }
+    try {
+      if (!options.imageAdditionDryRun) {
+        const { prepareModelPoolAdmission } = await import("@/lib/server/model-pool-admission");
+        const checks = await prepareModelPoolAdmission(actorId, releaseId, expectedPreviewSha256);
+        if (checks.some(check => !check.passed)) throw new PlatformConfigurationError("POOL_ADMISSION_CHECK_REQUIRED", "请先完成候选模型的真实调用检查，再加入模型池。现有配置继续服务。");
+        await assertNewVisionCapabilityEvidence(releaseId, new Set(checks.filter(c => c.needsVision && c.visionPassed && c.passed).map(c => c.targetId)));
+      } else await assertNewVisionCapabilityEvidence(releaseId);
+    }
     catch (error) {
       if (error instanceof LlmModelValidationError) throw new PlatformConfigurationError(error.code, error.message);
       throw error;
@@ -777,6 +785,9 @@ export async function publishLlmVisionCapabilityOnlyRelease(
   }
   await assertPlatformConfigurationPublishReady();
   const db = getSupabaseAdminClient();
+  const { prepareModelPoolAdmission } = await import("@/lib/server/model-pool-admission");
+  const checks = await prepareModelPoolAdmission(actorId, releaseId, expectedPreviewSha256);
+  if (checks.some(check => !check.passed)) throw new PlatformConfigurationError("POOL_ADMISSION_CHECK_REQUIRED", "请先验证候选模型的对话和识图能力。");
   // SERVER-PRIVATE: guard contains the existing physical credential. Never
   // return it, log it, persist it as review evidence, or accept it from HTTP.
   const guarded = await db.rpc("read_llm_vision_publication_guard", {
@@ -857,14 +868,14 @@ export async function publishLlmVisionCapabilityOnlyRelease(
   // visible. Generation remains gated by user_access, not is_active. Compare
   // every other physical value and credential exactly; never serialize this
   // credential-bearing row into an HTTP reply or an evidence file.
-  const expectedPhysical: Row = { ...physical, image_parsing: "gpt_vision", is_active: true, user_access: "pending_model_activation" };
+  const expectedPhysical: Row = { ...physical, image_parsing: "gpt_vision", is_active: true, user_access: "available" };
   const actualPhysical: Row = { ...record(postGuard.physical) };
   delete expectedPhysical.updated_at; delete actualPhysical.updated_at;
   if (visionPublicationPrivateJson(expectedPhysical) !== visionPublicationPrivateJson(actualPhysical)
     || postGuard.credentialRef !== guard.credentialRef || postGuard.bindingRevision !== guard.bindingRevision
     || postGuard.bindingMatches !== true || postGuard.credentialLiteral !== true
     || !Number.isFinite(Date.parse(String(record(postGuard.physical).updated_at || "")))) {
-    throw new PlatformConfigurationError("VISION_PUBLICATION_OUTCOME_UNKNOWN", "模型能力或待激活状态读回不一致，请查询原候选；视觉验证不会自动激活模型");
+    throw new PlatformConfigurationError("VISION_PUBLICATION_OUTCOME_UNKNOWN", "模型能力或启用结果与发布内容不符，请核对当前版本。");
   }
   return readback;
 }

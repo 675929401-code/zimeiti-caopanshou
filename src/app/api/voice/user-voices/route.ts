@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, AuthUser } from '@/lib/api-middleware';
 import { getSupabaseClient } from '@/storage/database/supabase-client';
+import { readCompletedOwnedVoiceBindings } from '@/lib/server/voice-speaker-access';
 import { toUserVoiceDto, type UserVoiceRecord } from '@/lib/vs/user-voice-dto';
 
 const MAX_VOICES_PER_TYPE = 10;
@@ -39,12 +40,18 @@ export async function GET(request: NextRequest) {
       const visibleRecords = voiceType === 'clone' || voiceType === 'design'
         ? allRecords.filter(item => item.voice_type === voiceType)
         : allRecords;
+      const completed = await readCompletedOwnedVoiceBindings(db, user.id, visibleRecords.map(item => ({
+        id: item.id, speakerId: item.speaker_id,
+      })));
       const cloneCount = allRecords.filter(item => item.voice_type === 'clone').length;
       const designCount = allRecords.filter(item => item.voice_type === 'design').length;
 
       return NextResponse.json({
         success: true,
-        voices: visibleRecords.map(toUserVoiceDto),
+        voices: visibleRecords.map(item => ({
+          ...toUserVoiceDto(item),
+          authorizationStatus: completed === null ? 'unknown' : completed.has(String(item.id)) ? 'available' : 'unavailable',
+        })),
         limits: {
           clone: { used: cloneCount, max: MAX_VOICES_PER_TYPE },
           design: { used: designCount, max: MAX_VOICES_PER_TYPE },
@@ -91,11 +98,13 @@ export async function DELETE(request: NextRequest) {
     }
 
     // 软删除
-    const { error } = await db
+    const { data, error } = await db
       .from('user_voices')
       .update({ is_active: false, updated_at: new Date().toISOString() })
       .eq('id', voiceId)
-      .eq('user_id', user.id);
+      .eq('user_id', user.id)
+      .select('id')
+      .maybeSingle();
 
     if (error) {
       return NextResponse.json({
@@ -104,6 +113,9 @@ export async function DELETE(request: NextRequest) {
         code: 'VOICE_USER_DELETE_FAILED',
       }, { status: 503 });
     }
-    return NextResponse.json({ success: true });
+    if (!data) {
+      return privateNoStore(NextResponse.json({ success: false, code: 'VOICE_USER_NOT_FOUND', error: '找不到该音色' }, { status: 404 }));
+    }
+    return privateNoStore(NextResponse.json({ success: true }));
   });
 }

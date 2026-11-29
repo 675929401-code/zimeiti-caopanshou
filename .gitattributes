@@ -18,3 +18,6 @@ scripts/release-preflight.mjs text eol=lf
 public/youcai-media/v1/source-manifest.json -text -diff
 # Preserve migration ledger SHA-256 bytes; still check whitespace in diffs.
 supabase/migrations/*.sql -text whitespace=cr-at-eol
+# These applied migrations retain their registered bytes, including the final blank line.
+supabase/migrations/20261129033000_model_pool_probe_lifecycle.sql -text whitespace=cr-at-eol,-blank-at-eof
+supabase/migrations/20261129110000_platform_registration_rewards.sql -text whitespace=cr-at-eol,-blank-at-eof

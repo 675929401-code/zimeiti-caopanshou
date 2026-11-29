@@ -83,6 +83,7 @@ interface FilmProject {
 type ProjectViewState =
   | { readonly kind: "loading" }
   | { readonly kind: "signed-out"; readonly reason: "missing-session" | "expired-session" }
+  | { readonly kind: "forbidden"; readonly message: string }
   | { readonly kind: "error"; readonly code: string; readonly message: string }
   | { readonly kind: "ready"; readonly projects: readonly FilmProject[] };
 
@@ -288,6 +289,20 @@ function ProjectLibraryState({
     );
   }
 
+  if (state.kind === "forbidden") {
+    return (
+      <div className={styles.emptyPanel} role="status">
+        <Film size={29} aria-hidden="true" />
+        <h3>暂无权限查看项目库</h3>
+        <p>{state.message}</p>
+        <button type="button" className={styles.reloadButton} onClick={onRetry}>
+          <RefreshCw size={15} aria-hidden="true" />
+          重新检查
+        </button>
+      </div>
+    );
+  }
+
   if (state.kind === "error") {
     return (
       <div className={styles.failurePanel} data-error-code={state.code} role="alert">
@@ -440,9 +455,19 @@ export function YoucaiFilmStudioPortal() {
           signal: controller.signal,
         });
         const payload: unknown = await response.json().catch(() => ({}));
+        if (controller.signal.aborted) return;
 
-        if (response.status === 401 || response.status === 403) {
+        if (response.status === 401) {
           setProjectState({ kind: "signed-out", reason: "expired-session" });
+          return;
+        }
+        if (response.status === 403) {
+          setProjectState({
+            kind: "forbidden",
+            message: isRecord(payload) && payload.code === "MEMBER_FEATURE_ACCESS_DENIED"
+              ? "当前账号尚未开通分镜编排。开通后可在这里查看自己的项目。"
+              : "请联系管理员核对当前账号的项目权益。",
+          });
           return;
         }
         if (!response.ok) {

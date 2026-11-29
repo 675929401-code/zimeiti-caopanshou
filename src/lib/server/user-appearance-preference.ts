@@ -5,7 +5,7 @@ import { getClientIP } from "@/lib/security";
 import { requireServerSecret } from "@/lib/server-secrets";
 import {
   USER_APPEARANCE_PREFERENCE_TTL_MS,
-  normalizeTheme,
+  normalizeTheme, modeForTheme, VALID_THEMES,
   normalizeThemeModePreference,
   type ThemeModePreference,
 } from "@/lib/themes";
@@ -25,6 +25,7 @@ export type ActiveUserAppearancePreference = {
 
 export type UserAppearancePreferenceStatus =
   | "active"
+  | "site_default"
   | "none"
   | "expired"
   | "ip_changed"
@@ -74,6 +75,9 @@ export async function readUserAppearancePreference(
   const row = result.data as StoredUserAppearancePreference | null;
   const lease = evaluateUserAppearanceLease(row, fingerprintAppearanceRequestIP(request), now);
   if (lease.status !== "active" || !lease.theme || !lease.modePreference || !lease.expiresAt) {
+    const origin=await client.from("white_label_registrations").select("profile_id").eq("user_id",userId).maybeSingle();
+    if(origin.data){const program=await client.from("white_label_site_programs").select("theme").eq("profile_id",origin.data.profile_id).maybeSingle();
+      const theme=program.data?.theme;if(theme && VALID_THEMES.includes(theme))return {status:"site_default",preference:{theme,modePreference:modeForTheme(theme),expiresAt:new Date(now.getTime()+USER_APPEARANCE_PREFERENCE_TTL_MS).toISOString()}};}
     return { preference: null, status: lease.status };
   }
 

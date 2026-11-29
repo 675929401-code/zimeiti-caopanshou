@@ -28,7 +28,6 @@ const candidateRoutes = [
   "src/app/api/admin/cover-models/route.ts",
   "src/app/api/admin/cover-models/[id]/route.ts",
   "src/app/api/admin/workspace-models/route.ts",
-  "src/app/api/admin/sync/import/route.ts",
 ] as const;
 const protectedGeneralRoutes = [
   "src/app/api/settings/route.ts",
@@ -39,22 +38,22 @@ const guardedRuntimeRoutes = [
   "src/app/api/admin/video-models/validation/publish/route.ts",
   "src/app/api/admin/cover-models/validation/publish/route.ts",
 ] as const;
-const expectedThirteen = [...candidateRoutes, ...protectedGeneralRoutes, ...guardedRuntimeRoutes].sort();
+const expectedRoutes = [...candidateRoutes, ...protectedGeneralRoutes, ...guardedRuntimeRoutes].sort();
 const directModelMutation = (source: string, table: string) => new RegExp(
   `\\.from\\s*\\(\\s*["']${table}["']\\s*\\)(?:(?!;)[\\s\\S])*?\\.(?:insert|update|upsert|delete)\\s*\\(`,
   "u",
 ).test(source);
 
-check("13 条历史入口精确登记", () => {
-  assert.equal(new Set(expectedThirteen).size, 13);
+check("12 条在用入口精确登记", () => {
+  assert.equal(new Set(expectedRoutes).size, 12);
   const registered = new Set([
     ...PLATFORM_CONFIGURATION_COMPATIBILITY_WRITERS.modelPool,
     ...PLATFORM_CONFIGURATION_COMPATIBILITY_WRITERS.workspaceModels,
     ...PLATFORM_CONFIGURATION_PROTECTED_GENERAL_WRITERS,
     ...PLATFORM_CONFIGURATION_RUNTIME_METADATA_WRITERS,
   ]);
-  assert.deepEqual(expectedThirteen.filter((relative) => !registered.has(relative)), []);
-  for (const relative of expectedThirteen) assert.ok(fs.existsSync(path.join(root, relative)), relative);
+  assert.deepEqual(expectedRoutes.filter((relative) => !registered.has(relative)), []);
+  for (const relative of expectedRoutes) assert.ok(fs.existsSync(path.join(root, relative)), relative);
 });
 
 check("旧逻辑配置绕过清单归零", () => {
@@ -70,7 +69,6 @@ check("七条兼容写入口生成候选与差异预览且不声称发布", () =
     [candidateRoutes[4], [/stageLegacyModelPoolUpsert/u]],
     [candidateRoutes[5], [/stageLegacyModelPoolUpsert/u, /stageLegacyModelPoolCatalogState/u]],
     [candidateRoutes[6], [/stageLegacyWorkspaceMutation/u]],
-    [candidateRoutes[7], [/createPlatformConfigurationCandidate/u, /previewPlatformConfigurationRelease/u]],
   ];
   for (const [relative, patterns] of requirements) {
     const source = read(relative);
@@ -106,13 +104,8 @@ check("候选入口不直接改四张物理模型表", () => {
   }
 });
 
-check("通用导入拒绝物理模型表和工作台投影键", () => {
-  const source = read("src/app/api/admin/sync/import/route.ts");
-  const tables = source.match(/const SYNC_TABLES\s*=\s*\[([^\]]*)\]/u)?.[1] || "";
-  assert.doesNotMatch(tables, /(?:video|cover|llm|chat)_models/u);
-  assert.match(source, /VERSIONED_MODEL_TABLE_IMPORT_REQUIRED/u);
-  assert.match(source, /VERSIONED_WORKSPACE_SETTING_IMPORT_REQUIRED/u);
-  assert.match(source, /configurationCandidate\s*=\s*\{\s*kind,\s*release,\s*preview,\s*published:\s*false/u);
+check("旧配置导入路径已下架", () => {
+  assert.equal(fs.existsSync(path.join(root, "src/app/api/admin/sync/import/route.ts")), false);
 });
 
 check("通用设置只保护三个工作台投影键", () => {
@@ -242,7 +235,7 @@ console.log(JSON.stringify({
   databaseWrites: 0,
   walletCalls: 0,
   providerCalls: 0,
-  protectedPathCount: expectedThirteen.length,
+  protectedPathCount: expectedRoutes.length,
   legacyBypassCount: 0,
   runtimePublishReadback: "required",
   requiredArtifacts: PLATFORM_CONFIGURATION_RUNTIME_ENFORCEMENT.requiredArtifacts,

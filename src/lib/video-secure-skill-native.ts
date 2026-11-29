@@ -5,8 +5,8 @@ import { isPublicHttpsVideoAssetUrl } from "./video-public-url";
  * The 1–10 second range is platform admission policy, not an upstream maximum.
  * https://token.secure-skill.com/assets/DocsView-CwwL14Gv.js
  */
-export function isSecureSkillNativeVideoModel(model: unknown): model is "muse-video" | "seedance2.0" {
-  return model === "muse-video" || model === "seedance2.0";
+export function isSecureSkillNativeVideoModel(model: unknown): model is "muse-video" | "seedance2.0" | "magi-2" {
+  return model === "muse-video" || model === "seedance2.0" || model === "magi-2";
 }
 
 function httpsInput(value: unknown): string | undefined {
@@ -40,6 +40,25 @@ export function secureSkillNativeVideoBody(config: VideoModelConfig, params: Vid
   const model = config.model_name;
   if (!isSecureSkillNativeVideoModel(model)) throw new Error("SECURE_SKILL_NATIVE_MODEL_UNSUPPORTED");
   const duration = params.duration ?? config.duration_seconds;
+  if (model === "magi-2") {
+    if (!Number.isInteger(duration) || duration < 5 || duration > 30) throw new Error("Magi-2 支持 5–30 整秒。");
+    if (!params.prompt?.trim()) throw new Error("请填写 Magi-2 视频提示词。");
+    const resolutions = [params.resolutionTier, params.resolution].filter(Boolean);
+    if (resolutions.some(value => value?.toLowerCase() !== "1080p")) throw new Error("Magi-2 仅支持 1080p。");
+    if (params.lastFrameUrl || params.negativePrompt?.trim() || params.seed != null || params.fps != null || params.generateAudio !== undefined) {
+      throw new Error("Magi-2 尚未验证所选附加参数。");
+    }
+    const images = inputs([params.imageUrl, params.referenceImageUrl, ...array(params.imageUrls)]);
+    const videos = inputs([params.sourceVideoUrl]);
+    const audios = inputs([params.audioUrl, ...array(params.audioUrls)]);
+    if (images.length > 10 || audios.length > 5) throw new Error("Magi-2 最多接受 10 张参考图片和 5 段参考音频。");
+    return {
+      model, prompt: params.prompt, duration, resolution: "1080p", aspect_ratio: params.aspectRatio || "16:9",
+      ...(images.length ? { reference_images: images } : {}),
+      ...(videos.length ? { reference_videos: videos } : {}),
+      ...(audios.length ? { reference_audios: audios } : {}),
+    };
+  }
   if (!Number.isInteger(duration) || duration < 1 || duration > 10) throw new Error("SECURE_SKILL_PLATFORM_DURATION_1_10_REQUIRED");
   if (typeof params.prompt !== "string" || !params.prompt.trim()) throw new Error("SECURE_SKILL_NATIVE_PROMPT_REQUIRED");
   const aspect = params.aspectRatio || "16:9";

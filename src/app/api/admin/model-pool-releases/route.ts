@@ -3,6 +3,7 @@ import { requireCommerceAdmin } from "@/lib/commerce-admin-auth";
 import {
   createPlatformConfigurationCandidate,
   createPlatformConfigurationRollbackCandidate,
+  discardPlatformConfigurationCandidate,
   platformConfigurationOverview,
   PlatformConfigurationError,
   PlatformConfigurationImageAdditionError,
@@ -17,6 +18,7 @@ import {
 import { modelPoolMutationFailure } from "@/lib/server/model-pool-mutation-http";
 import { modelPoolCredentialStatus } from "@/lib/server/model-pool-credential-status";
 import { stageInitialModelPoolCandidate } from "@/lib/server/platform-configuration-compatibility";
+import { prepareModelPoolAdmission } from "@/lib/server/model-pool-admission";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,6 +41,9 @@ function failure(error: unknown, fallback: string, status = 409) {
   const classified = modelPoolMutationFailure(error);
   if (classified) return classified;
   const code = error instanceof PlatformConfigurationError ? error.code : "PLATFORM_CONFIGURATION_OPERATION_FAILED";
+  if (error instanceof PlatformConfigurationError && code.startsWith("POOL_ADMISSION_")) {
+    return NextResponse.json({ ok: false, code, error: error.message }, { status, headers: noStore });
+  }
   return NextResponse.json({ ok: false, code, error: fallback }, { status, headers: noStore });
 }
 
@@ -71,6 +76,18 @@ export async function POST(request: NextRequest) {
   try {
     const body = record(await request.json());
     const action = String(body.action || "draft");
+    if (action === "discard") {
+      const manage = await requireCommerceAdmin(request, { mutation: true, requiredPermissions: ["models.manage"], stepUpPermissions: ["models.manage"], operation: "model_pool_candidate_discard" });
+      if ("response" in manage) return manage.response;
+      const release = await discardPlatformConfigurationCandidate(manage.actor.userId, kind, String(body.releaseId || ""));
+      return NextResponse.json({ ok: true, release }, { headers: noStore });
+    }
+    if (action === "prepare-admission") {
+      const manage = await requireCommerceAdmin(request, { mutation: true, requiredPermissions: ["models.manage"], stepUpPermissions: ["models.manage"], operation: "model_pool_candidate_check" });
+      if ("response" in manage) return manage.response;
+      const checks = await prepareModelPoolAdmission(manage.actor.userId, String(body.releaseId || ""), String(body.previewSha256 || ""));
+      return NextResponse.json({ ok: true, checks }, { headers: noStore });
+    }
     if (action === "publish" || action === "preview-image-addition-transaction") {
       const publishAuth = await requireCommerceAdmin(request, { mutation: true,
         requiredPermissions: ["models.manage"], stepUpPermissions: ["models.manage"],

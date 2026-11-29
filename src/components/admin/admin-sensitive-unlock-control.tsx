@@ -104,8 +104,8 @@ export function AdminMaintenanceModeBanner({
         <div className="flex min-w-0 items-start gap-3">
           <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-amber-900 text-amber-50"><Clock3 className="h-4 w-4" /></span>
           <div>
-            <p className="text-sm font-black">超级管理员维护模式：二次验证已临时暂停 · 剩余 {maintenanceRemaining(maintenance.expiresAt, now)}</p>
-            <p className="mt-1 text-xs leading-5">岗位权限、资源作用域、账务门禁和操作审计仍然生效；到期会自动恢复全部二次验证锁。</p>
+            <p className="text-sm font-black">所有者限时维护 · 剩余 {maintenanceRemaining(maintenance.expiresAt, now)}</p>
+            <p className="mt-1 text-xs leading-5">维护放行仅适用于发起人的平台与品牌配置请求。员工和核心操作仍使用本人密码验证。</p>
             {error && <p role="alert" className="mt-1 text-xs font-bold text-rose-700">{error}</p>}
           </div>
         </div>
@@ -128,7 +128,7 @@ export function AdminSensitiveUnlockControl({
 }: {
   token: string;
   state: AdminAccessClientState | null;
-  onChanged: () => Promise<void> | void;
+  onChanged: () => Promise<AdminAccessClientState | null | void> | void;
   forceOpen?: boolean;
   onForceOpenHandled?: () => void;
 }) {
@@ -249,8 +249,11 @@ export function AdminSensitiveUnlockControl({
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "解锁失败");
       setPassword("");
+      const access = await onChanged();
+      if (access === null || (access && access.stepUp.status !== "ready" && access.stepUp.status !== "maintenance")) {
+        throw new Error("暂时无法读回解锁状态，请重试。");
+      }
       setOpen(false);
-      await onChanged();
     } catch (unlockError) {
       setError(unlockError instanceof Error ? unlockError.message : "解锁失败");
     } finally {
@@ -300,7 +303,14 @@ export function AdminSensitiveUnlockControl({
               <div><p className="text-xs font-bold text-[#067647]">后台安全确认</p><h2 id="admin-unlock-title" className="mt-1 text-xl font-black text-[#101828]">解锁敏感操作 {durationMinutes} 分钟</h2></div>
               <button type="button" aria-label="关闭" onClick={() => setOpen(false)} className="grid h-9 w-9 place-items-center rounded-xl border border-[#d0d5dd] text-[#667085]"><X className="h-4 w-4" /></button>
             </div>
-            <div className="space-y-4 p-6">
+            <form
+              autoComplete="off"
+              className="space-y-4 p-6"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void unlock();
+              }}
+            >
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">解锁只保存在 HttpOnly 会话中，不会把密码或解锁令牌暴露给页面。权限修改、充值、卡密、提示词、密钥和下载仍会逐项记录审计。</div>
               <div className={`grid gap-2 text-xs font-bold ${managementPasswordAllowed ? "grid-cols-3" : "grid-cols-1"}`}>
                 {(managementPasswordAllowed ? ([
@@ -325,11 +335,11 @@ export function AdminSensitiveUnlockControl({
                 <p className="mt-2 text-xs leading-5 text-[#667085]">最长 20 分钟；完成修改后可点击顶部挂锁立即结束本次解锁。</p>
               </fieldset>
               <label className="block text-sm font-bold text-[#344054]">{managementPasswordAllowed && mode === "management" ? "平台管理密码" : managementPasswordAllowed && mode === "auto" ? "登录密码或平台管理密码" : "当前管理员登录密码"}
-                <span className="relative mt-2 block"><input autoFocus type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void unlock(); }} className="h-12 w-full rounded-xl border border-[#d0d5dd] px-4 pr-12 outline-none focus:border-[#079455]" /><button type="button" aria-label={showPassword ? "隐藏密码" : "显示密码"} onClick={() => setShowPassword((value) => !value)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#667085]">{showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></span>
+                <span className="relative mt-2 block"><input type={showPassword ? "text" : "password"} name="admin-reauthentication-password" autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} className="h-12 w-full rounded-xl border border-[#d0d5dd] px-4 pr-12 outline-none focus:border-[#079455]" /><button type="button" aria-label={showPassword ? "隐藏密码" : "显示密码"} onClick={() => setShowPassword((value) => !value)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#667085]">{showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></span>
               </label>
               {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-700">{error}</p>}
-              <div className="flex justify-end gap-2"><button type="button" onClick={() => setOpen(false)} className="rounded-xl border border-[#d0d5dd] px-4 py-2.5 text-sm font-bold text-[#475467]">取消</button><button type="button" disabled={!password || busy} onClick={() => void unlock()} className="rounded-xl bg-[#079455] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-40">{busy ? "验证中…" : "验证并解锁"}</button></div>
-            </div>
+              <div className="flex justify-end gap-2"><button type="button" onClick={() => setOpen(false)} className="rounded-xl border border-[#d0d5dd] px-4 py-2.5 text-sm font-bold text-[#475467]">取消</button><button type="submit" disabled={!password || busy} className="rounded-xl bg-[#079455] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-40">{busy ? "验证并加载中…" : "验证并解锁"}</button></div>
+            </form>
           </div>
         </div>,
         document.body,

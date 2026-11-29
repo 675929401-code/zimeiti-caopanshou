@@ -1,5 +1,8 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+import type { GeneralScriptProfileId } from "@/lib/short-drama/general-script-contract";
+
 import {
   MANGA_CREATIVE_AGENT_FALLBACK_PROMPT_ID,
   MANGA_CREATIVE_AGENT_FALLBACK_PROMPT_VERSION,
@@ -21,6 +24,21 @@ export interface PublishedMangaPrompt {
   content: string;
   source: "published-native" | "published-compat" | "source-fallback";
   releaseId: string | null;
+}
+
+interface PublishedPromptRelease {
+  payload: unknown;
+  source: PublishedMangaPrompt["source"];
+  releaseId: string | null;
+  revisionId: string | null;
+}
+
+export interface FilmScriptPromptReceipt {
+  authoredVersion: string;
+  source: PublishedMangaPrompt["source"];
+  releaseId: string | null;
+  revisionId: string | null;
+  runtimeSha256: string;
 }
 
 interface PromptRecord {
@@ -49,7 +67,7 @@ export class ManjuPublishedPromptUnavailableError extends Error {
   }
 }
 
-let cached: { cacheKey: string; expiresAt: number; value: PublishedMangaPrompt } | null = null;
+let cached: { cacheKey: string; expiresAt: number; value: PublishedPromptRelease } | null = null;
 
 function cacheTtlMs(): number {
   const configured = Number(process.env.MANJU_PROMPT_CACHE_TTL_MS ?? "5000");
@@ -57,53 +75,45 @@ function cacheTtlMs(): number {
   return Math.max(0, Math.min(60_000, Math.trunc(configured)));
 }
 
-function readCachedPrompt(cacheKey: string): PublishedMangaPrompt | null {
+function readCachedPrompt(cacheKey: string): PublishedPromptRelease | null {
   if (!cached || cached.cacheKey !== cacheKey || cached.expiresAt <= Date.now()) return null;
   return cached.value;
 }
 
-function rememberPrompt(cacheKey: string, value: PublishedMangaPrompt): PublishedMangaPrompt {
+function rememberPrompt(cacheKey: string, value: PublishedPromptRelease): PublishedPromptRelease {
   cached = { cacheKey, value, expiresAt: Date.now() + cacheTtlMs() };
   return value;
 }
 
-function promptFromPayload(
-  payload: unknown,
-  source: PublishedMangaPrompt["source"],
-  releaseId: string | null,
-): PublishedMangaPrompt | null {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+function runtimePromptMap(payload: unknown): NonNullable<PromptPayload["runtime_prompts"]> | undefined {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
   const runtimePrompts = (payload as PromptPayload).runtime_prompts;
-  if (!runtimePrompts || typeof runtimePrompts !== "object" || Array.isArray(runtimePrompts)) {
-    return null;
-  }
-  const record = runtimePrompts[MANGA_CREATIVE_AGENT_FALLBACK_PROMPT_ID];
+  if (!runtimePrompts || typeof runtimePrompts !== "object" || Array.isArray(runtimePrompts)) return undefined;
+  return runtimePrompts;
+}
+
+function parsePromptRecord(record: unknown): { version: string; content: string } | null {
   if (!record || typeof record !== "object" || Array.isArray(record)) return null;
-  const content = typeof record.content === "string" ? record.content.trim() : "";
-  const version = typeof record.version === "string" ? record.version.trim() : "";
-  if (content.length < 200 || content.length > 240_000 || !version || version.length > 80) {
-    return null;
-  }
-  return {
-    id: MANGA_CREATIVE_AGENT_FALLBACK_PROMPT_ID,
-    version,
-    content,
-    source,
-    releaseId,
-  };
+  const input = record as PromptRecord;
+  const content = typeof input.content === "string" ? input.content.trim() : "";
+  const version = typeof input.version === "string" ? input.version.trim() : "";
+  if (content.length < 200 || content.length > 240_000 || !version || version.length > 80) return null;
+  return { version, content };
 }
 
 async function loadCompatPrompt(
   database: ReturnType<typeof getSupabaseAdminClient>,
   generation: number,
-): Promise<PublishedMangaPrompt> {
+): Promise<PublishedPromptRelease> {
   const view = await loadManjuCompatAdmin(database, "production", "prompt");
   if (!view.active) {
     if (generation !== 0) {
       throw new ManjuPublishedPromptUnavailableError("兼容配置已纳入权威存储，但尚未发布漫剧运行提示词");
     }
     const cacheKey = "compat:0:none";
-    return readCachedPrompt(cacheKey) ?? rememberPrompt(cacheKey, FALLBACK_PROMPT);
+    return readCachedPrompt(cacheKey) ?? rememberPrompt(cacheKey, {
+      payload: null, source: "source-fallback", releaseId: null, revisionId: null,
+    });
   }
   const cacheKey = [
     "compat",
@@ -114,18 +124,15 @@ async function loadCompatPrompt(
   ].join(":");
   const cacheHit = readCachedPrompt(cacheKey);
   if (cacheHit) return cacheHit;
-  const prompt = promptFromPayload(
-    view.active.revision.payload,
-    "published-compat",
-    view.active.release.id,
-  );
-  if (!prompt) {
-    throw new ManjuPublishedPromptUnavailableError("兼容存储中的已发布漫剧提示词结构无效");
-  }
-  return rememberPrompt(cacheKey, prompt);
+  return rememberPrompt(cacheKey, {
+    payload: view.active.revision.payload,
+    source: "published-compat",
+    releaseId: view.active.release.id,
+    revisionId: view.active.revision.id,
+  });
 }
 
-async function loadUncached(): Promise<PublishedMangaPrompt> {
+async function loadUncached(): Promise<PublishedPromptRelease> {
   if (!process.env.COZE_SUPABASE_SERVICE_ROLE_KEY?.trim()) {
     throw new ManjuPublishedPromptUnavailableError("漫剧提示词服务缺少数据库服务凭据");
   }
@@ -206,9 +213,12 @@ async function loadUncached(): Promise<PublishedMangaPrompt> {
     throw new ManjuPublishedPromptUnavailableError("原生漫剧提示词内容哈希不一致");
   }
 
-  const prompt = promptFromPayload(validated.payload, "published-native", release.id);
-  if (!prompt) throw new ManjuPublishedPromptUnavailableError("原生漫剧提示词结构无效");
-  return rememberPrompt(cacheKey, prompt);
+  return rememberPrompt(cacheKey, {
+    payload: validated.payload,
+    source: "published-native",
+    releaseId: release.id,
+    revisionId: revision.id,
+  });
 }
 
 /**
@@ -219,11 +229,47 @@ async function loadUncached(): Promise<PublishedMangaPrompt> {
  */
 export async function loadPublishedMangaPrompt(): Promise<PublishedMangaPrompt> {
   try {
-    return await loadUncached();
+    const loaded = await loadUncached();
+    if (loaded.source === "source-fallback") return FALLBACK_PROMPT;
+    const prompt = parsePromptRecord(runtimePromptMap(loaded.payload)?.[MANGA_CREATIVE_AGENT_FALLBACK_PROMPT_ID]);
+    if (!prompt) throw new ManjuPublishedPromptUnavailableError(loaded.source === "published-native"
+      ? "原生漫剧提示词结构无效"
+      : "兼容存储中的已发布漫剧提示词结构无效");
+    return {
+      id: MANGA_CREATIVE_AGENT_FALLBACK_PROMPT_ID, ...prompt,
+      source: loaded.source, releaseId: loaded.releaseId,
+    };
   } catch (error) {
     if (error instanceof ManjuPublishedPromptUnavailableError) throw error;
     throw new ManjuPublishedPromptUnavailableError();
   }
+}
+
+export async function loadPublishedFilmScriptPrompt(
+  profileId: GeneralScriptProfileId,
+  baseline: { version: string; content: string },
+): Promise<{ content: string; receipt: FilmScriptPromptReceipt }> {
+  let loaded: PublishedPromptRelease;
+  try {
+    loaded = await loadUncached();
+  } catch (error) {
+    if (error instanceof ManjuPublishedPromptUnavailableError) throw error;
+    throw new ManjuPublishedPromptUnavailableError();
+  }
+  const configured = runtimePromptMap(loaded.payload)?.[profileId];
+  const prompt = configured === undefined ? baseline : parsePromptRecord(configured);
+  if (!prompt) throw new ManjuPublishedPromptUnavailableError("已发布影视脚本模板结构无效");
+
+  return {
+    content: prompt.content,
+    receipt: {
+      authoredVersion: prompt.version,
+      source: configured === undefined ? "source-fallback" : loaded.source,
+      releaseId: configured === undefined ? null : loaded.releaseId,
+      revisionId: configured === undefined ? null : loaded.revisionId,
+      runtimeSha256: createHash("sha256").update(prompt.content).digest("hex"),
+    },
+  };
 }
 
 export function clearPublishedMangaPromptCacheForTests(): void {

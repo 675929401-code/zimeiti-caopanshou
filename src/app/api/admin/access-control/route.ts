@@ -9,7 +9,6 @@ import {
 import {
   normalizeDelegableAdminPermissionKeys,
   ownerOnlyAdminPermissionKeys,
-  ADMIN_OWNER_GRANTED_BUSINESS_PERMISSION_KEYS,
 } from "@/lib/admin-permission-design";
 import { expectedAdminPermissionCatalogRows, summarizeAdminPermissionCatalogCoverage } from "@/lib/admin-permission-catalog-coverage";
 import {
@@ -17,20 +16,21 @@ import {
   authorizeAdminCapability,
 } from "@/lib/server/admin-governance-authority";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
+import { readAdminGovernanceAudit } from "@/lib/server/admin-governance-audit-report";
+import { redactSecurityListText } from "@/lib/security-event-display";
 
 function requestKey(request: NextRequest): string {
   return request.headers.get("idempotency-key")?.trim() || crypto.randomUUID();
 }
 
 async function businessDelegationPolicyReady(permissionKeys: readonly string[]): Promise<boolean> {
-  const requested = ADMIN_OWNER_GRANTED_BUSINESS_PERMISSION_KEYS.filter((key) => permissionKeys.includes(key));
-  if (requested.length === 0) return true;
+  if (permissionKeys.length === 0) return true;
   const { data, error } = await getSupabaseAdminClient().from("admin_permission_catalog")
     .select("permission_key,is_active,is_delegable,step_up_required,dependency_keys")
-    .in("permission_key", [...requested, "agents.view"]);
+    .in("permission_key", [...permissionKeys]);
   if (error || !Array.isArray(data)) return false;
   const expected = expectedAdminPermissionCatalogRows();
-  return [...requested, "agents.view"].every((key) => {
+  return permissionKeys.every((key) => {
     const row = data.find((item) => item.permission_key === key);
     const contract = expected.find((item) => item.permission_key === key);
     return row && contract && row.is_active === true && row.is_delegable === true
@@ -62,6 +62,24 @@ async function requireSuperAdmin(request: NextRequest) {
 export async function GET(request: NextRequest) {
   const authorization = await requireSuperAdmin(request);
   if (!authorization.ok) return authorization.response;
+  if (request.nextUrl.searchParams.get("view") === "audit") {
+    const exporting = request.nextUrl.searchParams.get("format") === "csv";
+    if (exporting) {
+      const allowed = await authorizeAdminCapability(request, "logs.export", {
+        requireStepUp: true, operation: "admin_governance_audit_export",
+      });
+      if (!allowed.ok) return allowed.response;
+    }
+    const response = await readAdminGovernanceAudit(request, exporting);
+    if (exporting && response.ok) {
+      await appendAdminGovernanceAudit({
+        actorId: authorization.actor.userId, actorLevel: authorization.access.adminLevel,
+        permissionKey: "logs.export", action: "admin_governance_audit_export", result: "success",
+        reasonCode: "ADMIN_AUDIT_CSV_PREPARED", resource: "admin_governance_audit", request, requestKey: requestKey(request),
+      });
+    }
+    return response;
+  }
   const client = getSupabaseAdminClient();
   const [
     { data: profiles, error: profileError },
@@ -71,12 +89,13 @@ export async function GET(request: NextRequest) {
     { data: databaseCatalog, error: catalogError },
   ] = await Promise.all([
     client.from("admin_access_profiles").select("user_id,admin_level,permission_keys,revision,checksum,is_active,created_at,updated_at,created_by,updated_by").order("created_at", { ascending: true }),
-    client.from("admin_governance_audit").select("id,actor_id,actor_level,target_user_id,permission_key,action,result,reason_code,resource,request_path,request_method,request_ip,metadata,created_at").order("created_at", { ascending: false }).limit(120),
+    client.from("admin_governance_audit").select("id,actor_id,actor_level,target_user_id,permission_key,action,result,reason_code,resource,request_path,request_method,request_ip,created_at").order("created_at", { ascending: false }).limit(120),
     client.rpc("admin_governance_health"),
     client
       .from("users")
       .select("id,username,display_name,phone,email,role,is_active,status,member_status,last_sign_in_at,created_at,password_hash")
       .neq("role", "admin")
+      .or("status.is.null,status.neq.retired_fixture")
       .order("created_at", { ascending: false })
       .limit(300),
     client
@@ -255,6 +274,11 @@ export async function PATCH(request: NextRequest) {
         { status: 400 },
       );
     }
+    const reason = redactSecurityListText(body.reason, { fallback: "", maxLength: 300 }).trim();
+    if (reason.length < 3) return NextResponse.json({ error: "请填写授权变更原因", code: "ADMIN_PERMISSION_REASON_REQUIRED" }, { status: 400 });
+    if (typeof body.isActive !== "boolean" || !Array.isArray(body.permissionKeys)) {
+      return NextResponse.json({ error: "授权选项不完整，请核对后重试", code: "ADMIN_PERMISSION_INPUT_INVALID" }, { status: 400 });
+    }
     const expectedRevision = Number(body.expectedRevision);
     if (!Number.isInteger(expectedRevision) || expectedRevision < 1) return NextResponse.json({ error: "授权版本无效，请刷新后重试" }, { status: 409 });
     if (!await businessDelegationPolicyReady(normalizeDelegableAdminPermissionKeys(body.permissionKeys))) return delegationPolicyNotReady();
@@ -262,15 +286,16 @@ export async function PATCH(request: NextRequest) {
       p_actor_id: authorization.actor.userId,
       p_target_user_id: userId,
       p_permission_keys: normalizeDelegableAdminPermissionKeys(body.permissionKeys),
-      p_is_active: body.isActive !== false,
+      p_is_active: body.isActive,
       p_expected_revision: expectedRevision,
       p_request_key: key,
-      p_reason: String(body.reason || "超级管理员调整后台授权").slice(0, 500),
+      p_reason: reason,
     });
     if (error || !data?.success) {
       const code = data?.code || "ADMIN_PERMISSION_UPDATE_FAILED";
-      const status = code === "ADMIN_PROFILE_REVISION_CONFLICT" ? 409 : code === "SUPER_ADMIN_PROFILE_IMMUTABLE" ? 400 : 500;
-      return NextResponse.json({ error: code === "ADMIN_PROFILE_REVISION_CONFLICT" ? "权限已被其他窗口更新，请刷新后重试" : "管理员权限保存失败", code, revision: data?.revision }, { status });
+      const conflict = ["ADMIN_PROFILE_REVISION_CONFLICT", "ADMIN_PERMISSION_REQUEST_CONFLICT"].includes(code);
+      const status = conflict ? 409 : ["SUPER_ADMIN_PROFILE_IMMUTABLE", "ADMIN_PERMISSION_INPUT_INVALID", "OWNER_PERMISSION_NOT_DELEGABLE"].includes(code) ? 400 : 500;
+      return NextResponse.json({ error: conflict ? "授权状态已变化，请重新读取后核对" : "管理员权限保存失败", code, revision: data?.revision }, { status });
     }
     return NextResponse.json({ success: true, profile: data });
   }

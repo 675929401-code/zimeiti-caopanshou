@@ -283,7 +283,7 @@ async function assertVideoInputMapping(page, model) {
     firstFrame: await visibleCount(card.getByText(/^首帧(?: \*|（可选）)$/u)),
     lastFrame: await visibleCount(card.getByText(/^尾帧(?: \*|（可选）)$/u)),
     referenceImage: await visibleCount(card.getByText(/^参考图(?: \*|（可选）)$/u)),
-    audio: await visibleCount(card.getByText(/^参考音频（最多/u)),
+    audio: await visibleCount(card.getByRole("group", { name: "参考音频", exact: true })),
   };
   assert.equal(observed.sourceVideo > 0, c.requiresSourceVideo || c.supportsSourceVideoInput, `${model.displayName}: source video UI mismatch`);
   assert.equal(observed.firstFrame > 0, c.showFirstFrame, `${model.displayName}: first frame UI mismatch`);
@@ -541,7 +541,7 @@ try {
     let cardsAddedForOverflow = 0;
     while ((!scroll || scroll.after === scroll.before) && cardsAddedForOverflow < 2) {
       const beforeCards = await page.locator(".sbw-shot-card").count();
-      await page.getByRole("button", { name: "添加镜头", exact: true }).click();
+      await page.getByRole("button", { name: "添加分镜", exact: true }).click();
       await page.waitForFunction((expected) => document.querySelectorAll(".sbw-shot-card").length === expected, beforeCards + 1);
       cardsAddedForOverflow += 1;
       scroll = await findScrollable(page, ".sbw-shell");
@@ -551,7 +551,7 @@ try {
     return { ...timing, models: modelResults, selectedAfterRefresh: chosen.displayName, cardsAddedForOverflow, scroll };
   });
 
-  await stage("storyboard idle draft stays local without generation", async () => {
+  await stage("storyboard unsaved prompts clear on reload and ordinary re-entry", async () => {
     const input = page.getByRole("textbox", { name: "分段1视频提示词", exact: true });
     const marker = `只读验收草稿-${runId}`;
     const unexpectedBefore = report.unexpectedMutations.length;
@@ -562,14 +562,14 @@ try {
     await page.reload({ waitUntil: "domcontentloaded", timeout: 60_000 });
     const restored = page.getByRole("textbox", { name: "分段1视频提示词", exact: true });
     await restored.waitFor({ timeout: 30_000 });
-    assert.equal(await restored.inputValue(), marker, "Local prompt draft did not survive refresh");
+    assert.equal(await restored.inputValue(), "", "Reload restored an unsaved storyboard prompt");
     await page.goto(`${ORIGIN}/`, { waitUntil: "domcontentloaded", timeout: 60_000 });
     await page.goto(`${ORIGIN}/storyboard-workbench?acceptance=return`, { waitUntil: "domcontentloaded", timeout: 60_000 });
     await restored.waitFor({ timeout: 30_000 });
-    assert.equal(await restored.inputValue(), marker, "Local prompt draft did not survive route return");
+    assert.equal(await restored.inputValue(), "", "Ordinary entry restored an unsaved storyboard prompt");
     assert.equal(report.unexpectedMutations.length, unexpectedBefore, "Local draft restore attempted a server mutation");
     assert.equal(report.providerGenerationRequests, 0, "Draft persistence submitted a generation request");
-    return { refreshRestored: true, routeReturnRestored: true, serverMutations: 0, providerRequests: 0 };
+    return { refreshCleared: true, routeReturnCleared: true, serverMutations: 0, providerRequests: 0 };
   });
 
   await context.close();

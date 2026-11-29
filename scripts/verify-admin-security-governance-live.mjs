@@ -342,7 +342,7 @@ try {
     headers: { Accept: "text/html", "X-Real-IP": sessionRealIps.anonymous },
   });
   assert.ok([307, 308].includes(guardedPage.status), `ADMIN_PAGE_REDIRECT_REQUIRED:${guardedPage.status}`);
-  assert.match(guardedPage.headers.get("location") || "", /\/admin\/superzhujunguo\?redirect=/u, "ADMIN_LOGIN_REDIRECT_REQUIRED");
+  assert.match(guardedPage.headers.get("location") || "", /\/\?login=1&redirect=/u, "ADMIN_LOGIN_REDIRECT_REQUIRED");
   assertPrivateHeaders(guardedPage, "admin-page");
   report.pageGuard = { status: guardedPage.status, location: new URL(guardedPage.headers.get("location"), origin).pathname };
 
@@ -447,7 +447,7 @@ try {
     "User-Agent": browserUserAgent,
     "X-Real-IP": sessionRealIps.ordinaryAdmin,
     Origin: origin,
-    Referer: `${origin}/admin/superzhujunguo`,
+    Referer: `${origin}/?login=1`,
     "Sec-Fetch-Site": "same-origin",
     "Content-Type": "application/json",
     Accept: "application/json",
@@ -734,10 +734,10 @@ try {
   const anonymousErrors = [];
   anonymousPage.on("console", (message) => { if (message.type() === "error") anonymousErrors.push(message.text()); });
   await anonymousPage.goto(`${origin}/admin?tab=super-admin`, { waitUntil: "domcontentloaded", timeout: 45_000 });
-  await anonymousPage.waitForURL(/\/admin\/superzhujunguo/u, { timeout: 20_000 });
-  await anonymousPage.locator('[data-testid="admin-login-page"]').waitFor({ state: "visible", timeout: 20_000 });
+  await anonymousPage.waitForURL(/\/\?login=1&redirect=/u, { timeout: 20_000 });
+  await anonymousPage.locator('[data-testid="landing-login-drawer"]').waitFor({ state: "visible", timeout: 20_000 });
   await anonymousPage.getByRole("tab", { name: "账号登录" }).waitFor({ state: "visible", timeout: 20_000 });
-  assert.equal(await anonymousPage.locator('[role="tab"]').count(), 1, "ADMIN_LOGIN_MUST_ONLY_SHOW_PASSWORD_MODE");
+  assert.ok((await anonymousPage.locator('[role="tab"]').count()) >= 1, "HOME_LOGIN_DRAWER_MUST_EXPOSE_LOGIN_MODES");
   assert.equal(await anonymousPage.getByText("注册", { exact: true }).count(), 0, "ADMIN_PUBLIC_REGISTRATION_MUST_BE_HIDDEN");
   await anonymousPage.screenshot({ path: path.join(evidenceDir, "admin-login-1440x900.png"), fullPage: true });
   await anonymousContext.close();

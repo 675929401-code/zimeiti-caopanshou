@@ -14,12 +14,17 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react";
-import type {
-  AnnouncementAudience,
-  AnnouncementPriority,
-  AnnouncementRecord,
-  AnnouncementStatus,
+import {
+  CORNER_NOTIFICATION_NAME,
+  MARKETPLACE_POPUP_NAME,
+  safeAnnouncementUrl,
+  type AnnouncementAudience,
+  type AnnouncementPriority,
+  type AnnouncementRecord,
+  type AnnouncementStatus,
 } from "@/lib/announcement-domain";
+import { AnnouncementArticle, focusPushNotificationTitle, PushNotificationHeader } from "@/components/push-notification-card";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 
 interface AnnouncementForm {
   id?: string;
@@ -46,6 +51,8 @@ interface AnnouncementDeliveryStatus {
   error: string | null;
   revision: number;
   pushedAt: string | null;
+  displayed: number | null;
+  opened: number | null;
   targetCount: number;
   readCount: number;
   unreadCount: number;
@@ -98,6 +105,8 @@ function normalizeDeliveryStatus(payload: unknown, announcement: AnnouncementRec
     error: null,
     revision: Math.max(0, Math.trunc(revision)),
     pushedAt: typeof pushedAtValue === "string" && pushedAtValue ? pushedAtValue : null,
+    displayed: isRecord(root.interactions) && typeof root.interactions.impression === "number" ? root.interactions.impression : null,
+    opened: isRecord(root.interactions) && typeof root.interactions.detail_open === "number" ? root.interactions.detail_open : null,
     targetCount: Math.max(0, Math.trunc(targetCount)),
     readCount: Math.max(0, Math.trunc(readCount)),
     unreadCount: Math.max(0, Math.trunc(unreadCount)),
@@ -190,6 +199,10 @@ function fromAnnouncement(item: AnnouncementRecord): AnnouncementForm {
   };
 }
 
+function audienceLabel(audience: AnnouncementAudience) {
+  return { all: "全部有效账号", authenticated: "全部登录账号", admins: "仅管理员账号", selected: "指定账号", guests: "历史访客配置" }[audience];
+}
+
 function statusLabel(status: AnnouncementStatus) {
   return { draft: "草稿", scheduled: "待发布", published: "已发布", withdrawn: "已撤回" }[status];
 }
@@ -203,6 +216,7 @@ export function AnnouncementAdminPanel({ token }: { token: string }) {
   const [form, setForm] = useState<AnnouncementForm>(EMPTY_FORM);
   const [editorOpen, setEditorOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [detailRecord, setDetailRecord] = useState<AnnouncementRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [statusLoading, setStatusLoading] = useState(false);
@@ -398,6 +412,10 @@ export function AnnouncementAdminPanel({ token }: { token: string }) {
     setPreviewOpen(false);
   };
 
+  const detail = detailRecord || (previewOpen ? { ...form, title: form.title.trim() || "公告标题" } : null);
+  const detailLink = safeAnnouncementUrl(detail?.link_url);
+  const closeDetail = () => { setDetailRecord(null); setPreviewOpen(false); };
+
   return (
     <section aria-labelledby="announcement-admin-title" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -405,11 +423,11 @@ export function AnnouncementAdminPanel({ token }: { token: string }) {
           <h2 id="announcement-admin-title" className="flex items-center gap-2 text-lg font-bold text-[var(--foreground)]">
             <Megaphone className="h-5 w-5 text-[var(--primary)]" />公告管理
           </h2>
-          <p className="mt-1 text-xs text-[var(--muted-foreground)]">控制发布时机、目标账号与推送版本；送达与已读按账号回执统计。</p>
+          <p className="mt-1 text-xs text-[var(--muted-foreground)]">发布应用广场弹窗或站内信，查看公告内容与送达情况。</p>
         </div>
-        <button type="button" onClick={() => { setForm(EMPTY_FORM); setEditorOpen(true); }} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[var(--primary)] px-4 text-sm font-bold text-[var(--primary-foreground)] hover:brightness-110">
+        {!editorOpen && <button type="button" onClick={() => { setForm(EMPTY_FORM); setEditorOpen(true); }} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[var(--primary)] px-4 text-sm font-bold text-[var(--primary-foreground)] hover:brightness-110">
           <Plus className="h-4 w-4" />新建公告
-        </button>
+        </button>}
       </div>
 
       {message && (
@@ -420,41 +438,46 @@ export function AnnouncementAdminPanel({ token }: { token: string }) {
       )}
 
       {editorOpen && (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 sm:p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="font-bold text-[var(--foreground)]">{form.id ? "编辑公告" : "新建公告"}</h3>
-              <button type="button" onClick={resetEditor} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs text-[var(--muted-foreground)] hover:bg-[var(--muted)]"><Undo2 className="h-3.5 w-3.5" />取消</button>
-            </div>
+        <div className="mx-auto max-w-3xl rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-7">
+          <div className="mb-5 flex items-center justify-between gap-3">
+            <h3 className="text-base font-semibold text-[var(--foreground)]">{form.id ? "编辑公告" : "新建公告"}</h3>
+            <button type="button" onClick={resetEditor} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm text-[var(--muted-foreground)] hover:bg-[var(--muted)]"><Undo2 className="h-4 w-4" />取消</button>
+          </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="md:col-span-2 rounded-lg border border-[var(--border)] bg-[var(--muted)]/45 px-3.5 py-3 text-xs leading-5 text-[var(--secondary-foreground)]">
-                未读公告会持续停留在右下角；关闭详情后仍返回提醒，只有点击“知道了”且账号回执保存成功后才消失。
-              </div>
-              <label className={`${labelClass} md:col-span-2`}>标题 *
-                <input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} className={inputClass} maxLength={255} placeholder="一句话说明这条公告的重点" />
-              </label>
-              <label className={`${labelClass} md:col-span-2`}>摘要
-                <input value={form.summary} onChange={(event) => setForm({ ...form, summary: event.target.value })} className={inputClass} maxLength={300} placeholder="弹窗首屏显示，建议 30 至 60 字" />
-              </label>
-              <label className={`${labelClass} md:col-span-2`}>正文 *
-                <textarea value={form.content} onChange={(event) => setForm({ ...form, content: event.target.value })} className={`${textAreaClass} min-h-36`} maxLength={20_000} placeholder="说明影响范围、用户需要做什么，以及遇到问题如何处理。" />
-              </label>
-              <label className={labelClass}>级别
-                <select value={form.priority} onChange={(event) => setForm({ ...form, priority: event.target.value as AnnouncementPriority })} className={inputClass}>
-                  <option value="normal">普通通知</option><option value="important">重要通知</option><option value="urgent">紧急通知</option>
-                </select>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className={labelClass + " md:col-span-2"}>标题 *
+              <input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} className={inputClass} maxLength={255} placeholder="一句话说明这条公告的重点" />
+            </label>
+            <label className={labelClass + " md:col-span-2"}>正文 *
+              <textarea value={form.content} onChange={(event) => setForm({ ...form, content: event.target.value })} className={textAreaClass + " min-h-40"} maxLength={20_000} placeholder="写清更新内容、影响范围和用户需要做什么。" />
+            </label>
+            <div>
+              <label htmlFor="announcement-display-mode" className={labelClass}>展示方式</label>
+              <select id="announcement-display-mode" aria-describedby="announcement-display-help" value={form.require_ack ? "login" : "inbox"} onChange={(event) => setForm({ ...form, require_ack: event.target.value === "login" })} className={inputClass}>
+                <option value="inbox">{CORNER_NOTIFICATION_NAME}</option>
+                <option value="login">{MARKETPLACE_POPUP_NAME}</option>
+              </select>
+              <p id="announcement-display-help" className="mt-2 text-xs text-[var(--muted-foreground)]">
+                {form.require_ack ? "适合重大升级。进入应用广场时，最新未确认的弹窗公告会居中提示。" : "在页面右下角提醒，点击查看详情。"}
+              </p>
+            </div>
+            <label className={labelClass}>级别
+              <select value={form.priority} onChange={(event) => setForm({ ...form, priority: event.target.value as AnnouncementPriority })} className={inputClass}>
+                <option value="normal">普通通知</option><option value="important">重要通知</option><option value="urgent">紧急通知</option>
+              </select>
+            </label>
+          </div>
+
+          <details key={form.id || "new"} className="mt-5 rounded-lg border border-[var(--border)] px-4">
+            <summary className="cursor-pointer py-3 text-sm font-semibold text-[var(--foreground)]">发布安排与附加设置</summary>
+            <div className="grid gap-4 pb-4 pt-1 md:grid-cols-2">
+              <label className={labelClass + " md:col-span-2"}>摘要
+                <input value={form.summary} onChange={(event) => setForm({ ...form, summary: event.target.value })} className={inputClass} maxLength={300} placeholder="可选，简述这条消息的重点" />
               </label>
               <label className={labelClass}>状态
                 <select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as AnnouncementStatus })} className={inputClass}>
                   <option value="draft">草稿</option><option value="scheduled">定时发布</option><option value="published">立即发布</option><option value="withdrawn">撤回</option>
                 </select>
-              </label>
-              <label className={labelClass}>发布时间
-                <input type="datetime-local" value={form.publish_at} onChange={(event) => setForm({ ...form, publish_at: event.target.value })} className={inputClass} />
-              </label>
-              <label className={labelClass}>有效期至
-                <input type="datetime-local" value={form.expires_at} onChange={(event) => setForm({ ...form, expires_at: event.target.value })} className={inputClass} />
               </label>
               <label className={labelClass}>目标用户
                 <select value={form.target_audience} onChange={(event) => setForm({ ...form, target_audience: event.target.value as AnnouncementAudience })} className={inputClass}>
@@ -466,43 +489,35 @@ export function AnnouncementAdminPanel({ token }: { token: string }) {
                 </select>
               </label>
               {form.target_audience === "selected" && (
-                <label className={`${labelClass} md:col-span-2`}>用户 ID（换行或逗号分隔）
-                  <textarea value={form.target_user_ids} onChange={(event) => setForm({ ...form, target_user_ids: event.target.value })} className={textAreaClass} placeholder="user-id-1&#10;user-id-2" />
+                <label className={labelClass + " md:col-span-2"}>用户 ID（换行或逗号分隔）
+                  <textarea value={form.target_user_ids} onChange={(event) => setForm({ ...form, target_user_ids: event.target.value })} className={textAreaClass} />
                 </label>
               )}
+              <label className={labelClass}>发布时间
+                <input type="datetime-local" value={form.publish_at} onChange={(event) => setForm({ ...form, publish_at: event.target.value })} className={inputClass} />
+              </label>
+              <label className={labelClass}>有效期至
+                <input type="datetime-local" value={form.expires_at} onChange={(event) => setForm({ ...form, expires_at: event.target.value })} className={inputClass} />
+              </label>
               <label className={labelClass}>图片地址
-                <input value={form.image_url} onChange={(event) => setForm({ ...form, image_url: event.target.value })} className={inputClass} placeholder="https://... 或 /public-path" />
+                <input value={form.image_url} onChange={(event) => setForm({ ...form, image_url: event.target.value })} className={inputClass} placeholder="https://…" />
               </label>
               <label className={labelClass}>操作链接
-                <input value={form.link_url} onChange={(event) => setForm({ ...form, link_url: event.target.value })} className={inputClass} placeholder="/help 或 https://..." />
+                <input value={form.link_url} onChange={(event) => setForm({ ...form, link_url: event.target.value })} className={inputClass} placeholder="/help 或 https://…" />
               </label>
               <label className={labelClass}>按钮文字
-                <input value={form.link_text} onChange={(event) => setForm({ ...form, link_text: event.target.value })} className={inputClass} maxLength={80} placeholder="查看详情" />
+                <input value={form.link_text} onChange={(event) => setForm({ ...form, link_text: event.target.value })} className={inputClass} maxLength={80} placeholder="查看相关内容" />
               </label>
-              <div className="flex flex-wrap items-center gap-5 md:col-span-2">
-                <label className="inline-flex items-center gap-2 text-sm text-[var(--secondary-foreground)]"><input type="checkbox" checked={form.is_pinned} onChange={(event) => setForm({ ...form, is_pinned: event.target.checked })} className="h-4 w-4 accent-[var(--primary)]" />置顶</label>
-              </div>
+              <label className="flex items-center gap-2 text-sm text-[var(--secondary-foreground)]"><input type="checkbox" checked={form.is_pinned} onChange={(event) => setForm({ ...form, is_pinned: event.target.checked })} className="h-4 w-4 accent-[var(--primary)]" />置顶</label>
             </div>
+          </details>
 
-            <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-[var(--border)] pt-4">
-              <button type="button" onClick={() => setPreviewOpen((value) => !value)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-xs font-semibold text-[var(--secondary-foreground)] hover:bg-[var(--muted)]"><Eye className="h-4 w-4" />{previewOpen ? "收起预览" : "预览"}</button>
-              <button type="button" disabled={saving || !form.title.trim() || !form.content.trim()} onClick={() => void save()} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-4 text-xs font-bold text-[var(--primary-foreground)] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"><Send className="h-4 w-4" />{saving ? "保存中..." : form.status === "published" ? "发布" : "保存"}</button>
-            </div>
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+            <button type="button" onClick={() => setPreviewOpen(true)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-sm text-[var(--secondary-foreground)] hover:bg-[var(--muted)]"><Eye className="h-4 w-4" />预览详情</button>
+            <button type="button" disabled={saving || !form.title.trim() || !form.content.trim()} onClick={() => void save()} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-4 text-sm font-semibold text-[var(--primary-foreground)] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">
+              {saving ? "保存中..." : form.status === "published" ? "发布公告" : form.status === "draft" ? "保存草稿" : "保存设置"}
+            </button>
           </div>
-
-          <aside className={`${previewOpen ? "block" : "hidden xl:block"} rounded-lg border border-[var(--border)] bg-[var(--background)]/50 p-4`} aria-label="公告预览">
-            <p className="mb-3 text-xs font-bold text-[var(--muted-foreground)]">用户侧预览</p>
-            <div className={`rounded-lg border p-4 ${form.priority === "urgent" ? "border-rose-500/40 bg-rose-500/10" : form.priority === "important" ? "border-amber-500/35 bg-amber-500/10" : "border-sky-500/30 bg-sky-500/10"}`}>
-              <div className="mb-2 flex items-center justify-between text-[10px] font-bold text-[var(--muted-foreground)]"><span>{priorityLabel(form.priority)}公告</span><span>{statusLabel(form.status)}</span></div>
-              <h4 className="text-base font-bold text-[var(--foreground)]">{form.title || "公告标题"}</h4>
-              <p className="mt-2 text-xs leading-relaxed text-[var(--secondary-foreground)]">{form.summary || form.content || "公告摘要将在这里显示。"}</p>
-            </div>
-            <dl className="mt-4 space-y-2 text-xs text-[var(--muted-foreground)]">
-              <div className="flex justify-between gap-3"><dt>目标</dt><dd>{form.target_audience}</dd></div>
-              <div className="flex justify-between gap-3"><dt>阅读规则</dt><dd>点击“已阅读”后记入账号回执</dd></div>
-              <div className="flex justify-between gap-3"><dt>关闭规则</dt><dd>仅本次登录收起</dd></div>
-            </dl>
-          </aside>
         </div>
       )}
 
@@ -537,25 +552,30 @@ export function AnnouncementAdminPanel({ token }: { token: string }) {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${item.priority === "urgent" ? "border-rose-500/30 bg-rose-500/10 text-rose-400" : item.priority === "important" ? "border-amber-500/30 bg-amber-500/10 text-amber-400" : "border-sky-500/30 bg-sky-500/10 text-sky-400"}`}>{priorityLabel(item.priority)}</span>
+                      <span className="rounded bg-[var(--muted)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--secondary-foreground)]">{item.require_ack ? MARKETPLACE_POPUP_NAME : CORNER_NOTIFICATION_NAME}</span>
                       <span className="rounded bg-[var(--muted)] px-1.5 py-0.5 text-[10px] text-[var(--muted-foreground)]">{statusLabel(item.status)}</span>
                       {item.is_pinned && <span className="text-[10px] font-semibold text-[var(--primary)]">置顶</span>}
                       <h3 className="truncate text-sm font-bold text-[var(--foreground)]">{item.title}</h3>
                     </div>
                     <p className="mt-1 line-clamp-1 text-xs text-[var(--muted-foreground)]">{item.summary || item.content}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-[var(--muted-foreground)]">
-                      <span>{item.target_audience}</span>
+                      <span>{audienceLabel(item.target_audience)}</span>
                       {item.publish_at && <span className="inline-flex items-center gap-1"><CalendarClock className="h-3 w-3" />{new Date(item.publish_at).toLocaleString("zh-CN")}</span>}
                       {item.expires_at && <span>有效至 {new Date(item.expires_at).toLocaleString("zh-CN")}</span>}
                     </div>
                   </div>
 
-                  <dl className="mt-4 grid grid-cols-6 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--background)]/32">
+                  <dl className="mt-4 grid grid-cols-4 xl:grid-cols-8 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--background)]/32">
                     <div className="border-r border-[var(--border)] px-3 py-2.5"><dt className="text-[10px] text-[var(--muted-foreground)]">当前推送版本</dt><dd className="mt-1 text-sm font-black text-[var(--foreground)]">V{deliveryStatus.revision}</dd></div>
                     <div className="border-r border-[var(--border)] px-3 py-2.5"><dt className="text-[10px] text-[var(--muted-foreground)]">最后推送</dt><dd className="mt-1 truncate text-xs font-semibold text-[var(--secondary-foreground)]">{deliveryStatus.pushedAt ? new Date(deliveryStatus.pushedAt).toLocaleString("zh-CN", { hour12: false }) : deliveryStatsLoading ? "读取中..." : "尚未推送"}</dd></div>
                     <div className="border-r border-[var(--border)] px-3 py-2.5"><dt className="text-[10px] text-[var(--muted-foreground)]">目标用户</dt><dd className="mt-1 text-sm font-black text-[var(--foreground)]">{deliveryStatsLoading ? "…" : deliveryStatsUnavailable ? "--" : deliveryStatus.targetCount}</dd></div>
-                    <div className="border-r border-[var(--border)] px-3 py-2.5"><dt className="text-[10px] text-[var(--muted-foreground)]">已读</dt><dd className="mt-1 text-sm font-black text-emerald-500">{deliveryStatsLoading ? "…" : deliveryStatsUnavailable ? "--" : deliveryStatus.readCount}</dd></div>
-                    <div className="border-r border-[var(--border)] px-3 py-2.5"><dt className="text-[10px] text-[var(--muted-foreground)]">未读</dt><dd className="mt-1 text-sm font-black text-amber-500">{deliveryStatsLoading ? "…" : deliveryStatsUnavailable ? "--" : deliveryStatus.unreadCount}</dd></div>
-                    <div className="px-3 py-2.5"><dt className="text-[10px] text-[var(--muted-foreground)]">已读率</dt><dd className="mt-1 text-sm font-black text-[var(--primary)]">{deliveryStatsLoading ? "…" : deliveryStatsUnavailable ? "--" : `${deliveryStatus.readRate.toFixed(1)}%`}</dd></div>
+                    {([["已展示", deliveryStatus.displayed], ["打开详情", deliveryStatus.opened]] as const).map(([label, count]) => (
+                      <div key={label} className="border-r border-[var(--border)] px-3 py-2.5"><dt className="text-[10px] text-[var(--muted-foreground)]">{label}</dt>
+                        <dd className="mt-1 text-sm font-bold">{deliveryStatsLoading ? "…" : count ?? "暂无统计"}</dd></div>
+                    ))}
+                    <div className="border-r border-[var(--border)] px-3 py-2.5"><dt className="text-[10px] text-[var(--muted-foreground)]">已知晓</dt><dd className="mt-1 text-sm font-black text-emerald-500">{deliveryStatsLoading ? "…" : deliveryStatsUnavailable ? "--" : deliveryStatus.readCount}</dd></div>
+                    <div className="border-r border-[var(--border)] px-3 py-2.5"><dt className="text-[10px] text-[var(--muted-foreground)]">待知晓</dt><dd className="mt-1 text-sm font-black text-amber-500">{deliveryStatsLoading ? "…" : deliveryStatsUnavailable ? "--" : deliveryStatus.unreadCount}</dd></div>
+                    <div className="px-3 py-2.5"><dt className="text-[10px] text-[var(--muted-foreground)]">知晓率</dt><dd className="mt-1 text-sm font-black text-[var(--primary)]">{deliveryStatsLoading ? "…" : deliveryStatsUnavailable ? "--" : `${deliveryStatus.readRate.toFixed(1)}%`}</dd></div>
                   </dl>
 
                   {deliveryStatsUnavailable && (
@@ -564,7 +584,8 @@ export function AnnouncementAdminPanel({ token }: { token: string }) {
                     </p>
                   )}
 
-                  <div className="mt-4 flex items-center gap-1 border-t border-[var(--border)] pt-3">
+                  <div className="mt-4 flex flex-wrap items-center gap-1 border-t border-[var(--border)] pt-3">
+                    <button type="button" onClick={() => setDetailRecord(item)} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[var(--secondary-foreground)] hover:bg-[var(--muted)]"><Eye className="h-4 w-4" />查看详情</button>
                     <button type="button" onClick={() => edit(item)} className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]" title="编辑"><Pencil className="h-4 w-4" /></button>
                     <button type="button" onClick={() => duplicate(item)} className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]" title="复制为草稿"><Copy className="h-4 w-4" /></button>
                     {item.status === "published" ? (
@@ -589,6 +610,17 @@ export function AnnouncementAdminPanel({ token }: { token: string }) {
           </div>
         )}
       </div>
+      <Dialog open={Boolean(detail)} onOpenChange={(open) => { if (!open) closeDetail(); }}>
+        {detail && <DialogContent data-testid="announcement-admin-reader" data-platform-popup="announcement-admin-reader" data-tone={detail.priority} showCloseButton={false} onOpenAutoFocus={focusPushNotificationTitle} className="push-notification-surface push-notification-reader">
+          <PushNotificationHeader label={detailRecord ? "公告详情" : "预览详情"} unreadCount={0} icon={Megaphone} tone={detail.priority} closeLabel="关闭公告详情" onClose={closeDetail} />
+          <div className="notice-reader-body announcement-reader-body min-h-0 overflow-y-auto overscroll-contain" role="region" aria-label="公告正文" tabIndex={0}>
+            <AnnouncementArticle announcement={detail} timeLabel={detailRecord?.last_pushed_at ? "推送于 " : "创建于 "} formatDate={(value) => new Date(value).toLocaleString("zh-CN", { hour12: false })} linkAction={detailLink ? <a className="notice-text-link" href={detailLink} target="_blank" rel="noopener noreferrer">{detail.link_text || "查看相关内容"}</a> : null} />
+          </div>
+          <footer className="notice-reader-footer">
+            <button type="button" className="notice-button notice-button-quiet" onClick={closeDetail}>关闭</button>
+          </footer>
+        </DialogContent>}
+      </Dialog>
     </section>
   );
 }

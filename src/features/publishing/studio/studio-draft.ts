@@ -3,7 +3,8 @@ import { PublishingV3OptionsSchema, preparePublishingV3Content, validatePublishi
 import { prepareNativePluginContent, validateNativePublishingMedia } from '@/lib/publishing-native'
 import type { PublishingProviderEnvironment } from '@/lib/publishing-regions'
 import type { PublishingStudioBootstrap } from '@/lib/publishing-studio-contract'
-import { effectiveGenericPublishingContent, validateGenericPublishingContent, validateGenericPublishingPolicy } from '@/lib/publishing-generic-validation'
+import { readPublishingScene } from "@/lib/publishing-platform-scene";
+import { effectiveGenericPublishingOptions, effectiveGenericPublishingContent, validateGenericPublishingContent, validateGenericPublishingPolicy } from '@/lib/publishing-generic-validation'
 import { validatePublishingProviderOptions } from '@/lib/publishing-option-schema'
 import { nativeSha256, uploadNativeAsset } from './native-assets'
 import { probeNativePublishingFile, readNativePublishingMedia } from './native-readable-media'
@@ -99,10 +100,11 @@ export function assertStudioTargetPreflight(draft: StudioDraft, account: StudioA
   if (validateSchedule && publishAt && (!Number.isFinite(Date.parse(publishAt)) || Date.parse(publishAt) <= Date.now())) throw new Error(`${account.name}的计划时间已过，请重新选择`)
   let errors: string[]
   if (account.kind === 'generic') {
+    const effectiveOptions = effectiveGenericPublishingOptions(account.platform, override.providerOptions ?? platform.defaultOption ?? {});
     errors = validateGenericPublishingContent(platform, draft.contentType, { title, body, topics, mediaIds: selectedMedia.map(m => m.id), coverMediaId: cover?.id }, [...selectedMedia, ...(cover ? [cover] : [])].map(m => ({ id: m.id, fileName: m.name, type: m.file?.type ?? '', size: m.size, width: m.width, height: m.height, duration: m.duration })))
-    if (!platform.optionSchema || !validatePublishingProviderOptions(platform.optionSchema, override.providerOptions ?? platform.defaultOption ?? {})) errors.push('请补齐当前平台要求的发布参数')
-    errors.push(...validateGenericPublishingPolicy(account.platform, override.providerOptions ?? platform.defaultOption ?? {}))
-    if (draft.contentType === 'video' && ['KWAI', 'pinterest'].includes(account.platform) && !cover) errors.push('此平台视频发布需要上传封面')
+    if (!platform.optionSchema || !validatePublishingProviderOptions(platform.optionSchema, effectiveOptions)) errors.push('请补齐当前平台要求的发布参数')
+    errors.push(...validateGenericPublishingPolicy(account.platform, effectiveOptions))
+    if (draft.contentType === 'video' && readPublishingScene(account.platform, account.kind, platform).videoCoverRequired && !cover) errors.push('此平台视频发布需要上传封面')
   } else if (draft.contentType === 'text') {
     errors = ['此通道当前不支持纯文字内容']
   } else if (account.platform === 'douyin' && account.kind === 'official') {

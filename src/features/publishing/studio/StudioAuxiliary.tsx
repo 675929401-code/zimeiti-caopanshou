@@ -5,7 +5,7 @@ import { FileImage, FileText, Film, Link2, Loader2, Plug, RefreshCw, Users } fro
 import { AppScopedLink } from "@/components/app-scoped-link";
 import type { PublishingStudioController, StudioPlatform } from "./types";
 import { dateText, StudioDialog } from "./StudioPrimitives";
-import { AccountMark, platformOrder } from "./StudioPresentation";
+import { AccountMark } from "./StudioPresentation";
 import { publishingPluginSetupHints, type PublishingPluginControl, type PublishingPluginState } from "./usePublishingPlugin";
 import styles from "./Studio.module.css";
 
@@ -25,7 +25,7 @@ export function PluginStatusPanel({ state, version, onCheck }: { state: Publishi
 
 export function AccountsPanel({ work, plugin }: { work: PublishingStudioController; plugin: PublishingPluginControl }) {
   const [pluginTarget, setPluginTarget] = useState<{ key: string; name: string } | null>(null);
-  const visiblePlatforms = [...work.platforms].sort((a, b) => platformOrder(a.key, b.key));
+  const visiblePlatforms = work.platforms;
   function connectBrowser(platform: { key: string; name: string }) {
     if (plugin.state !== "present") setPluginTarget(platform);
     else void work.connectAccount(platform.key, "browser_plugin");
@@ -49,7 +49,7 @@ export function AccountsPanel({ work, plugin }: { work: PublishingStudioControll
       </div>
     ) : (
       <div className={styles.emptyView}>
-        <Users size={36} /><h2>暂未读取到可连接的平台</h2><p>重新读取后可查看平台和连接方式。</p>
+        <Users size={36} /><h2>当前没有显示的平台</h2><p>管理员更新平台设置后，可以重新读取。</p>
         <button type="button" className={styles.button} onClick={() => void work.refreshAccounts()} disabled={!!work.busy}>
           <RefreshCw size={15} />重新读取
         </button>

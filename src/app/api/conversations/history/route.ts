@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { authorizeCurrentApiUser } from "@/lib/current-api-user";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { CONVERSATION_CONTENT_RETENTION_DAYS } from "@/lib/media-retention-policy";
+import { readLlmConversationReplyStatus, readLlmConversationReplyStatuses } from "@/lib/llm-conversation-reply-status";
 
 const privateNoStore = <T extends Response>(response: T): T => {
   response.headers.set("Cache-Control", "private, no-store");
@@ -253,14 +254,26 @@ export async function GET(request: NextRequest) {
           ));
         }
 
-        const { data: messages, error: messagesError } = await supabase
-          .from("conversation_messages")
-          .select("id, role, content, reasoning_content, agent_id, created_at")
-          .eq("conversation_id", singleConvId)
-          .eq("user_id", userId)
-          .gt("created_at", retentionCutoff)
-          .order("created_at", { ascending: true });
-        if (messagesError) throw messagesError;
+        const readMessages = async () => {
+          const { data, error } = await supabase
+            .from("conversation_messages")
+            .select("id, role, content, reasoning_content, agent_id, created_at")
+            .eq("conversation_id", singleConvId)
+            .eq("user_id", userId)
+            .gt("created_at", retentionCutoff)
+            .order("created_at", { ascending: true });
+          if (error) throw error;
+          return data;
+        };
+        let replyStatus = await readLlmConversationReplyStatus(userId, singleConvId, retentionCutoff);
+        let messages = await readMessages();
+        if (replyStatus === "running" || replyStatus === "needs_confirmation") {
+          const latestStatus = await readLlmConversationReplyStatus(userId, singleConvId, retentionCutoff);
+          // A reply can settle just after the first message snapshot. Load its
+          // committed history before clearing the original-request notice.
+          if (latestStatus === null) messages = await readMessages();
+          replyStatus = latestStatus;
+        }
 
         const hydratedMessages = await hydrateOwnedImageAttachments(
           supabase,
@@ -269,7 +282,7 @@ export async function GET(request: NextRequest) {
           (messages || []) as ConversationMessageRow[],
         );
 
-        return privateNoStore(NextResponse.json({ conversation: { ...conv, messages: hydratedMessages } }));
+        return privateNoStore(NextResponse.json({ conversation: { ...conv, messages: hydratedMessages, replyStatus } }));
       }
 
       const { data: conversations, error: convError } = await supabase
@@ -284,6 +297,15 @@ export async function GET(request: NextRequest) {
       if (!conversations?.length) return privateNoStore(NextResponse.json({ conversations: [] }));
 
       const convIds = conversations.map((conversation: { id: string }) => conversation.id);
+      // Read original states before message previews. A first reply that
+      // settles during this read still has its stored assistant preview.
+      const replyStatuses = await readLlmConversationReplyStatuses(userId, convIds, retentionCutoff);
+      if (replyStatuses === "unavailable") {
+        return privateNoStore(NextResponse.json(
+          { error: "Realtime conversation data unavailable", code: "CONVERSATION_REPLY_STATUS_UNAVAILABLE" },
+          { status: 503 },
+        ));
+      }
       const lastMessages: Array<{ conversation_id: string; content: string; role: string; created_at: string }> = [];
       const chunkSize = 40;
       let lastMessageQueryFailed = false;
@@ -326,7 +348,9 @@ export async function GET(request: NextRequest) {
 
       return privateNoStore(NextResponse.json({
         conversations: conversations.map((conversation: Record<string, unknown>) => {
-          const lastMessage = lastMsgMap.get(conversation.id as string);
+          const conversationId = conversation.id as string;
+          const lastMessage = lastMsgMap.get(conversationId);
+          const replyStatus = replyStatuses.get(conversationId);
           return {
             id: conversation.id,
             user_id: conversation.user_id,
@@ -335,7 +359,9 @@ export async function GET(request: NextRequest) {
             source: conversation.source,
             created_at: conversation.created_at,
             updated_at: conversation.updated_at,
-            last_message: lastMessage?.content ? lastMessage.content.slice(0, 100) : "",
+            last_message: lastMessage?.content.trim() ? lastMessage.content.slice(0, 100)
+              : replyStatus === "running" ? "回复处理中"
+                : replyStatus === "needs_confirmation" ? "回复结果待确认" : "",
             last_message_role: lastMessage?.role || "",
             messages: [],
           };

@@ -202,6 +202,11 @@ export async function POST(request: NextRequest) {
       const inProgress = object(payload).code === "LLM_ATTEMPT_IN_PROGRESS";
       if (inProgress) return json(project(row), 202);
       const safe = response.headers.get("x-llm-retry-safe") === "true";
+      if (safe && object(payload).code === "COVER_PREPARATION_STALE") {
+        const stale = new CoverPrepareError("COVER_PREPARATION_STALE", "拆解配置已更新，请重新准备并确认费用；本次未调用模型或扣费", 409);
+        await finishCoverAnalysis(row, { state: "failed", error_code: stale.code, billing: { credits_charged: 0, operation_id: null } });
+        return failure(stale);
+      }
       const updated = await finishCoverAnalysis(row, { state: safe ? "failed" : "unknown", analysis_attempt_id: attemptId,
         error_code: safe ? String(object(payload).code || "COVER_ANALYSIS_FAILED") : "COVER_ANALYSIS_RESULT_UNKNOWN" });
       return json(project(updated));

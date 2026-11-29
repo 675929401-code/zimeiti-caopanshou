@@ -32,6 +32,11 @@ import {
 import { assertShortDramaReadyForPaidModelCall } from "@/lib/short-drama/readiness";
 import { requireShortDramaPaidRequestId } from "@/lib/short-drama/paid-request-idempotency";
 import { selectShortDramaTextModel } from "@/lib/short-drama/text-model-selection";
+import {
+  loadPublishedFilmScriptPrompt,
+  ManjuPublishedPromptUnavailableError,
+  type FilmScriptPromptReceipt,
+} from "@/lib/server/manju-published-prompt";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -114,6 +119,9 @@ function parseSettledBilling(payload: unknown): Record<string, unknown> {
 }
 
 function publicError(error: unknown, privateResponse = false): Response {
+  if (error instanceof ManjuPublishedPromptUnavailableError) {
+    return errorResponse("影视编剧模板暂时无法确认，本次未提交生成。", "GENERAL_SCRIPT_PROMPT_UNAVAILABLE", 503, privateResponse);
+  }
   if (error instanceof GeneralScriptHistoryError || error instanceof ShortDramaAccessError) {
     return errorResponse(error.message, error.code, error.status, privateResponse);
   }
@@ -179,11 +187,11 @@ export async function POST(request: Request): Promise<Response> {
   } | null = null;
   let llmDispatchStarted = false;
   let historyTerminalSaved = false;
+  let promptReceipt: FilmScriptPromptReceipt | null = null;
 
   try {
     const body = await request.json();
     const scriptRequest = parseGeneralScriptRequest(body);
-    const promptProfile = getGeneralScriptPromptProfile(scriptRequest.profile.id);
 
     if (fixtureModeEnabled()) {
       const result = validateGeneralScriptResultForRequest(
@@ -203,7 +211,6 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const auth = await authorizeShortDramaRequest(request);
-    await assertShortDramaReadyForPaidModelCall();
     const clientRequestId = requireShortDramaPaidRequestId(request);
     const requestHash = hashShortDramaRequest({
       contractVersion: GENERAL_SCRIPT_CONTRACT_VERSION,
@@ -253,6 +260,22 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
+    if (claim.action === "resume") {
+      return errorResponse(
+        "原请求尚未确认，请从历史记录核对原单。",
+        "GENERAL_SCRIPT_RECONCILIATION_REQUIRED",
+        409,
+      );
+    }
+
+    await assertShortDramaReadyForPaidModelCall();
+    const baseline = getGeneralScriptPromptProfile(scriptRequest.profile.id);
+    const runtimePrompt = await loadPublishedFilmScriptPrompt(baseline.id, {
+      version: baseline.version,
+      content: baseline.systemPrompt,
+    });
+    promptReceipt = runtimePrompt.receipt;
+
     const selectedModel = await selectShortDramaTextModel(
       request.headers.get("x-short-drama-model-id")?.trim() || "",
     );
@@ -269,11 +292,11 @@ export async function POST(request: Request): Promise<Response> {
       body: JSON.stringify({
         // The shared LLM route replaces message-level system entries when it
         // constructs the named agent context; carry the same profile explicitly.
-        system_prompt: promptProfile.systemPrompt,
+        system_prompt: runtimePrompt.content,
         messages: [
           {
             role: "system",
-            content: promptProfile.systemPrompt,
+            content: runtimePrompt.content,
           },
           {
             role: "user",
@@ -301,7 +324,7 @@ export async function POST(request: Request): Promise<Response> {
         await repository.finalize({
           ...historyContext,
           state: retrySafe ? "failed" : "reconciliation_required",
-          billingSnapshot: { state: retrySafe ? "not_charged" : "reconciliation_required" },
+          billingSnapshot: { state: retrySafe ? "not_charged" : "reconciliation_required", promptReceipt },
           errorCode: upstreamCode(upstreamPayload) || "LLM_UPSTREAM_FAILED",
           errorMessage: retrySafe
             ? "本次生成明确未完成且未扣费，可载入参数后手动重新提交。"
@@ -316,7 +339,7 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const billingSnapshot = parseSettledBilling(upstreamPayload);
+    const billingSnapshot = { ...parseSettledBilling(upstreamPayload), promptReceipt };
     let result: GeneralScriptResult;
     try {
       result = validateGeneralScriptResultForRequest(
@@ -327,7 +350,7 @@ export async function POST(request: Request): Promise<Response> {
       await repository.finalize({
         ...historyContext,
         state: "reconciliation_required",
-        billingSnapshot: { state: "reconciliation_required", observedSettlement: billingSnapshot },
+        billingSnapshot: { state: "reconciliation_required", observedSettlement: billingSnapshot, promptReceipt },
         errorCode: "GENERAL_SCRIPT_RESULT_INVALID_AFTER_SETTLEMENT",
         errorMessage: "模型已结算，但返回内容未通过剧本结构校验，请勿重复提交。",
       });
@@ -366,6 +389,7 @@ export async function POST(request: Request): Promise<Response> {
           state: llmDispatchStarted ? "reconciliation_required" : "failed",
           billingSnapshot: {
             state: llmDispatchStarted ? "reconciliation_required" : "not_charged",
+            ...(promptReceipt ? { promptReceipt } : {}),
           },
           errorCode: llmDispatchStarted ? "GENERAL_SCRIPT_DISPATCH_TERMINAL_UNKNOWN" : "GENERAL_SCRIPT_PRE_PROVIDER_FAILURE",
           errorMessage: llmDispatchStarted

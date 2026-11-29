@@ -14,6 +14,8 @@ export type CommerceRollingCandidate={id:string;owner:string;status:Job['status'
 export type CommerceRollingLease={jobId:string;owner:string;workerId:string;token:number;claimedAt:number;expiresAt:number};
 type ProcessOptions={forceRestitch?:boolean;leaseMs?:number;now?:number;skipWorkflowSync?:boolean;processor?:(candidate:CommerceRollingCandidate,permit:RollingExecutionPermit)=>Promise<Job|undefined>};
 
+import {recordCommerceWorkerSettings} from './worker-runtime-observation';
+
 function leaseDuration(value=Number(process.env.COMMERCE_ROLLING_LEASE_MS||DEFAULT_LEASE_MS)){
   return Number.isFinite(value)?Math.max(10_000,Math.min(300_000,Math.trunc(value))):DEFAULT_LEASE_MS;
 }
@@ -127,8 +129,11 @@ export async function reconcileCommerceRollingBatch(options:ProcessOptions={}){
 }
 
 const workerGlobal=globalThis as typeof globalThis&{__commerceRollingWorker?:DurableQueueLoop};
-function loop(){return workerGlobal.__commerceRollingWorker??=new DurableQueueLoop({name:'commerce-rolling-video',intervalMs:5_000,runOnce:reconcileCommerceRollingBatch,onError:()=>console.warn('[CommerceRollingWorker] durable tick deferred')});}
+function loop(){return workerGlobal.__commerceRollingWorker??=new DurableQueueLoop({name:'commerce-rolling-video',intervalMs:5_000,runOnce:async()=>{reportRollingSettings(true);await reconcileCommerceRollingBatch();},onError:()=>console.warn('[CommerceRollingWorker] durable tick deferred')});}
 
-export function startCommerceRollingWorker(){if(process.env.COMMERCE_ROLLING_WORKER==='0')return false;return loop().start();}
+function reportRollingSettings(enabled:boolean){
+ recordCommerceWorkerSettings('rolling',{'commerce.rolling_worker':enabled,'commerce.rolling_lease_ms':leaseDuration()});
+}
+export function startCommerceRollingWorker(){if(process.env.COMMERCE_ROLLING_WORKER==='0'){reportRollingSettings(false);return false;}return loop().start();}
 export function stopCommerceRollingWorker(timeout:number){return loop().stop(timeout);}
 export function commerceRollingWorkerStatus(){return loop().snapshot();}

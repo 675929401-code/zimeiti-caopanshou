@@ -42,9 +42,13 @@ includes(favoritesApi, [
   ".eq('user_id', user.id)", "p_user_id: user.id", ".delete().eq('user_id', user.id)",
 ], "account scoped favorites API");
 includes(previewApi, [
-  "withAuth(req", "findVoiceBySpeakerId", ".eq('user_id',user.id)", "cachedVoicePreview",
+  "withAuth(req", "findVoiceBySpeakerId", "hasActiveOwnedVoice(getSupabaseClient(), user.id, speakerId)", "cachedVoicePreview",
   "cacheHit: cached.cacheHit", "resolveVoicePreviewText(category)",
 ], "fixed-text owned preview API");
+includes(read("src/lib/server/voice-speaker-access.ts"), [
+  ".from('user_voices')", ".eq('user_id', userId)", ".eq('speaker_id', speakerId)",
+  "readCompletedOwnedVoiceBindings(db, userId",
+], "voice owner and completed speaker authorization");
 includes(previewTexts, ["模拟真人", "resolveVoicePreviewText", "__default__"], "shared fixed preview text contract");
 includes(digitalPicker, [
   "useVoiceFavorites(userId,token)", "搜索配音音色", "收藏音色", "VoicePortrait",

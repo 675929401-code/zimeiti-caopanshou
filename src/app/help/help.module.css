@@ -1745,7 +1745,7 @@
 
 .infoCallout {
   padding: 12px 13px;
-  border-left: 3px solid var(--primary);
+  border-left: 1px solid color-mix(in srgb, var(--primary) 48%, var(--border));
   border-radius: 0 6px 6px 0;
   color: var(--secondary-foreground);
   background: var(--help-accent-soft);

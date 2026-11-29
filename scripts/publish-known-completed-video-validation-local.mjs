@@ -22,7 +22,12 @@ const headers = {
 };
 const runtimeFile = 'F:/总项目文件/Skill存储系统/运行数据/自媒体操盘手/local-data-20260902/config/runtime.json';
 const sourceRoot = path.resolve(import.meta.dirname, '..');
-const traceFile = path.join(sourceRoot, '.runtime', 'canvas-video-generation.ndjson');
+const evidenceDirectories = [
+  path.join(sourceRoot, '.runtime'),
+  path.resolve(path.dirname(runtimeFile), '../preview-runtime'),
+];
+const evidenceFiles = ["canvas-video-generation.ndjson", "video-validation-evidence.ndjson"]
+  .flatMap(name => evidenceDirectories.map(directory => path.join(directory, name)));
 const evidenceFile = path.join(sourceRoot, '.codex-evidence', 'model-chain-audit-20261006', `${MODEL_ID}-known-validation-publication.json`);
 
 async function localApi(route, body) {
@@ -55,7 +60,11 @@ assert.ok(Number(task.price_charged) > 0, 'task has no settled charge');
 assert.ok(Number.isFinite(Date.parse(String(task.completed_at || ''))), 'task completion time missing');
 assert.match(String(task.client_request_id || ''), /^vav_[a-f0-9]{64}$/u, 'task is not an admin validation task');
 
-const traceLines = (await fs.readFile(traceFile, 'utf8')).split(/\r?\n/u).filter(Boolean);
+const lines = await Promise.all(evidenceFiles.map(async (file) => {
+  try { return await fs.readFile(file, 'utf8'); }
+  catch (error) { if (error.code === 'ENOENT') return ''; throw error; }
+}));
+const traceLines = lines.join('\n').split(/\r?\n/u).filter(Boolean);
 const trace = traceLines
   .map((line) => { try { return JSON.parse(line); } catch { return null; } })
   .findLast((entry) => entry?.phase === 'admin_validation_authorized'

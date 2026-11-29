@@ -7,10 +7,10 @@ import {
   ADMIN_PERMISSION_KEYS,
   ADMIN_TAB_PERMISSIONS,
   adminRequirementForRequest,
+  canAccessAdminTab,
   hasAdminPermissionRequirement,
 } from "../src/lib/admin-governance";
 import {
-  COMMAND_CENTER_ENTRY_PERMISSION_KEYS,
   commandCenterPermissionKeysForView,
   visibleCommandCenterViews,
 } from "../src/lib/admin-command-center-domain";
@@ -41,7 +41,7 @@ assert.deepEqual(
 );
 assert.deepEqual(
   ownerOnlyAdminPermissionKeys(["prompts.view", "prompts.edit", "internal_tools.manage", "members.view"]),
-  [],
+  ["prompts.view", "prompts.edit", "internal_tools.manage"],
 );
 assert.ok(
   !normalizeDelegableAdminPermissionKeys(ADMIN_PERMISSION_KEYS).includes("admin.accounts.manage"),
@@ -49,13 +49,13 @@ assert.ok(
 );
 assert.deepEqual(
   normalizeDelegableAdminPermissionKeys(["prompts.edit"]),
-  ["agents.view", "prompts.view", "prompts.edit"],
-  "owner-granted prompt editing must retain both read dependencies",
+  [],
+  "private prompt editing is reserved to the owner",
 );
 assert.deepEqual(
   normalizeDelegableAdminPermissionKeys(["models.manage"]),
-  ["models.view", "models.manage"],
-  "model management must include model read access",
+  [],
+  "internal model management is reserved to the owner",
 );
 assert.deepEqual(
   normalizeDelegableAdminPermissionKeys(["members.delete"]),
@@ -121,7 +121,6 @@ const policyExemptions = new Set([
   "/api/admin/access-control/self",
   "/api/admin/access-control/unlock",
   "/api/admin/security-events/internal",
-  "/api/admin/manju-config",
 ]);
 function exportedHttpMethods(file: string, seen = new Set<string>()): string[] {
   if (seen.has(file)) return [];
@@ -191,10 +190,21 @@ assert.equal(ADMIN_TAB_PERMISSIONS.credits, "wallet.adjust");
 assert.equal(ADMIN_TAB_PERMISSIONS.general, "brand.settings.manage");
 assert.equal(ADMIN_TAB_PERMISSIONS.theme, "brand.settings.manage");
 assert.equal(ADMIN_TAB_PERMISSIONS.layout, "brand.settings.manage");
-assert.equal(ADMIN_TAB_PERMISSIONS.connection, "integrations.manage");
-assert.deepEqual(ADMIN_TAB_PERMISSIONS.dashboard, { anyOf: COMMAND_CENTER_ENTRY_PERMISSION_KEYS });
-assert.equal(hasAdminPermissionRequirement(["members.view"], ADMIN_TAB_PERMISSIONS.dashboard), true);
-assert.equal(hasAdminPermissionRequirement(["announcements.manage"], ADMIN_TAB_PERMISSIONS.dashboard), false);
+assert.equal(ADMIN_TAB_PERMISSIONS.connection, "models.manage");
+for (const tab of ["models", "connection", "workspace-models", "storyboard-presets", "cover-styles", "aiweb-import"]) {
+  assert.equal(canAccessAdminTab(tab, "admin", ADMIN_PERMISSION_KEYS), false, tab);
+  assert.equal(canAccessAdminTab(tab, "super_admin", ADMIN_PERMISSION_KEYS), true, tab);
+}
+assert.equal(canAccessAdminTab("publishing", "admin", ["integrations.manage", "packages.manage"]), true);
+assert.equal(canAccessAdminTab("billing-audit", "admin", ["billing.view"]), true);
+assert.equal(ADMIN_PERMISSION_CATALOG.find(({ key }) => key === "billing.view")?.stepUpRequired, true);
+for (const url of ["/api/cover-models", "/api/bridge/models"]) {
+  assert.equal(adminRequirementForRequest(url, "GET"), null);
+  const privateRead = adminRequirementForRequest(url, "GET", new URLSearchParams("admin=1"));
+  assert.equal(privateRead?.permission, "models.manage");
+  assert.equal(privateRead?.requireStepUp, true);
+}
+for (const retired of ["dashboard", "health", "backup", "sync"]) assert.ok(!(retired in ADMIN_TAB_PERMISSIONS));
 assert.deepEqual(visibleCommandCenterViews(["members.view"]), ["members"]);
 assert.deepEqual(visibleCommandCenterViews(["billing.view"]), ["revenue"]);
 assert.deepEqual(visibleCommandCenterViews(["models.view"]), ["production"]);
@@ -238,7 +248,7 @@ assert.equal(adminRequirementForRequest("/api/admin/runtime-telemetry", "GET")?.
 assert.equal(adminRequirementForRequest("/api/admin/payment-config", "GET")?.permission, "payment.settings.manage");
 assert.equal(adminRequirementForRequest("/api/admin/payment-methods", "POST")?.permission, "payment.settings.manage");
 assert.equal(adminRequirementForRequest("/api/admin/branding", "POST")?.permission, "brand.settings.manage");
-assert.equal(adminRequirementForRequest("/api/admin/plugins", "GET")?.permission, "integrations.manage");
+assert.equal(adminRequirementForRequest("/api/admin/plugins", "GET")?.permission, "models.manage");
 assert.equal(adminRequirementForRequest("/api/admin/domain-release/status", "GET")?.permission, "white_label.manage");
 assert.equal(adminRequirementForRequest("/api/admin/multitenant-boundary", "GET")?.permission, "white_label.manage");
 assert.equal(adminRequirementForRequest("/api/admin/consistency-check", "GET")?.permission, "billing.view");
@@ -248,6 +258,18 @@ assert.equal(adminRequirementForRequest("/api/admin/aiweb-import", "POST")?.perm
 assert.equal(adminRequirementForRequest("/api/storyboard/agent", "GET")?.permission, "prompts.view");
 assert.equal(adminRequirementForRequest("/api/storyboard/agent", "PUT")?.permission, "prompts.edit");
 assert.equal(adminRequirementForRequest("/api/storyboard/agent", "GET")?.requireStepUp, true);
+const presetContext = new URLSearchParams({ context: "platform-presets" });
+for (const endpoint of ["/api/storyboard/presets", "/api/storyboard/visual-assets"]) {
+  assert.equal(adminRequirementForRequest(endpoint, "GET", presetContext)?.permission, "models.manage");
+  assert.equal(adminRequirementForRequest(endpoint, "GET", presetContext)?.requireStepUp, true);
+  assert.equal(adminRequirementForRequest(endpoint, "GET"), null);
+  assert.equal(adminRequirementForRequest(endpoint, "POST", presetContext), null);
+}
+const assetContext = new URLSearchParams({ context: "platform-presets", assetId: "fixture-id" });
+assert.equal(adminRequirementForRequest("/api/storyboard/image", "GET", assetContext)?.requireStepUp, true);
+assetContext.set("storageKey", "fixture");
+assert.equal(adminRequirementForRequest("/api/storyboard/image", "GET", assetContext), null);
+assert.equal(adminRequirementForRequest("/api/storyboard/visual-assets", "GET", new URLSearchParams({ context: "platform-presets", recordId: "fixture" })), null);
 assert.equal(adminRequirementForRequest("/api/voice/nest/authorize", "GET")?.permission, "members.view");
 assert.equal(adminRequirementForRequest("/api/voice/nest/authorize", "POST")?.permission, "member_permissions.manage");
 assert.equal(adminRequirementForRequest("/api/extract/reconciliation", "GET")?.permission, "billing.view");
@@ -293,9 +315,9 @@ assert.match(memberContentMigration, /admin_member_content_permission_v4_migrati
 const authoritySource = read("src/lib/server/admin-governance-authority.ts");
 assert.match(authoritySource, /privilegedDenialDetails/u);
 const selfSource = read("src/app/api/admin/access-control/self/route.ts");
-assert.match(selfSource, /catalog: adminPermissionCatalogForSelf\(access.permissionKeys\)/u);
-assert.match(selfSource, /filter\(\(\[, allowed\]\) => allowed === true\)/u);
-assert.match(selfSource, /: isSuperAdmin\s*\? true/u, "super administrators must retain every tab even if a stored permission row drifts");
+assert.match(selfSource, /catalog: adminPermissionCatalogForSelf\(access\.permissionKeys, access\.adminLevel\)/u);
+assert.match(selfSource, /\.filter\(\(tab\) => canAccessAdminTab\(tab, access\.adminLevel, access\.permissionKeys\)\)/u);
+assert.match(read("src/lib/admin-governance.ts"), /if \(level === "super_admin"\) return true/u, "owner tab access is driven by verified role");
 
 console.log(JSON.stringify({
   status: "PASS",

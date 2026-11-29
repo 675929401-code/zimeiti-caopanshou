@@ -8,13 +8,13 @@ import {
   type VideoValidationAttempt, type VideoValidationDto, type VideoValidationInputs,
 } from "./admin-video-validation-state";
 
-type Props = { modelId: string; modelName: string; listedPrice?: number; token: string; onClose: () => void; onPublished: () => void };
+type Props = { verificationOnly?: boolean; modelId: string; modelName: string; listedPrice?: number; token: string; onClose: () => void; onPublished: () => void };
 const emptyInputs: VideoValidationInputs = { prompt: "", firstFrame: "", lastFrame: "", images: [], audios: [], sourceVideo: "" };
 const phaseLabel: Record<VideoValidationAttempt["status"], string> = {
   submitting: "正在提交", processing: "正在生成", finalizing: "生成已完成，正在保存结果", unknown: "等待确认原任务", completed: "验证生成已完成", failed: "本次验证未完成", published: "已启用此配置",
 };
 
-export default function AdminVideoValidationDialog({ modelId, modelName, listedPrice, token, onClose, onPublished }: Props) {
+export default function AdminVideoValidationDialog({ modelId, modelName, listedPrice, token, onClose, onPublished, verificationOnly }: Props) {
   const [dto, setDto] = useState<VideoValidationDto | null>(null);
   const [userId, setUserId] = useState("");
   const [attempt, setAttempt] = useState<VideoValidationAttempt | null>(null);
@@ -238,12 +238,18 @@ export default function AdminVideoValidationDialog({ modelId, modelName, listedP
           {attempt.taskId && <p className="break-all text-xs text-[var(--muted-foreground)]">任务编号：{attempt.businessTaskId || attempt.taskId}</p>}
           {attempt.error && <p className="text-sm text-red-600">{attempt.proof.model.displayName}：{attempt.error}</p>}
           {attempt.errorCode && <p className="break-all text-xs text-[var(--muted-foreground)]">{attempt.errorCode}</p>}
-          {playbackUrl && <video key={playbackUrl} src={playbackUrl} controls preload="metadata" className="max-h-80 w-full rounded-lg bg-black" onError={() => setError("当前验证视频加载失败，可重新检查原任务或下载查看")} />}
+          {playbackUrl && <video key={playbackUrl} src={playbackUrl} controls preload="metadata" className="max-h-80 w-full rounded-lg bg-black" onError={() => {
+            const url = new URL(playbackUrl, location.origin);
+            if (!url.searchParams.has("forCapture")) {
+              url.searchParams.set("forCapture", "1");
+              setPlaybackUrl(url.href);
+            } else setError("当前验证视频加载失败，可重新检查原任务或下载查看");
+          }} />}
           <div className="flex flex-wrap gap-2">
             {attempt.status !== "published" && <button type="button" onClick={() => void checkOriginal()} disabled={busy} className={secondaryClass}>检查原任务</button>}
             {attempt.status === "failed" && <button type="button" onClick={() => void prepareNext()} disabled={busy} className={secondaryClass}>重新检查配置</button>}
             {["completed", "published"].includes(attempt.status) && <button type="button" onClick={() => void download()} className={secondaryClass}>下载验证视频</button>}
-            {attempt.status === "completed" && <button type="button" onClick={() => void publish()} disabled={busy || !attempt.businessTaskId} className="rounded-lg bg-green-600 px-4 py-2 text-sm text-white disabled:opacity-50">{busy ? "正在启用…" : "启用此配置"}</button>}
+            {!verificationOnly && attempt.status === "completed" && <button type="button" onClick={() => void publish()} disabled={busy || !attempt.businessTaskId} className="rounded-lg bg-green-600 px-4 py-2 text-sm text-white disabled:opacity-50">{busy ? "正在启用…" : "启用此配置"}</button>}
           </div>
           {!videoValidationIsTerminal(attempt) && <p className="text-xs text-[var(--muted-foreground)]">原任务已保留，关闭后可再次打开查看进度。</p>}
         </div> : dto && minimum && <div className="space-y-4">

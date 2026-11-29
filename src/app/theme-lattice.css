@@ -251,7 +251,7 @@ html[data-theme="lattice"] .sidebar-shell .sidebar-shortcut-card:hover {
 html[data-theme="lattice"] .sidebar-shell .sidebar-shortcut-card[aria-current="page"] {
   border-color: color-mix(in srgb, var(--shortcut-accent, var(--primary)) 40%, var(--sidebar-border)) !important;
   background: #19302f !important;
-  box-shadow: inset 2px 0 color-mix(in srgb, var(--shortcut-accent, var(--primary)) 70%, transparent) !important;
+  box-shadow: inset 1px 0 color-mix(in srgb, var(--shortcut-accent, var(--primary)) 70%, transparent) !important;
 }
 
 html[data-theme="lattice"] .sidebar-tool-card::before {
@@ -885,7 +885,7 @@ html[data-theme="lattice"][data-mode="dark"] .sidebar-shell :where(.sidebar-shor
 html[data-theme="lattice"][data-mode="dark"] .sidebar-shell :where(.sidebar-shortcut-card[aria-current="page"], .sidebar-tool-card[aria-current="page"], .sidebar-conv-item.active) {
   border-color: rgba(110, 231, 224, .42) !important;
   background: linear-gradient(104deg, rgba(15, 91, 101, .67), rgba(47, 50, 112, .58)) !important;
-  box-shadow: inset 2px 0 #6ee7e0, 0 12px 28px rgba(0, 0, 0, .2) !important;
+  box-shadow: inset 1px 0 #6ee7e0, 0 12px 28px rgba(0, 0, 0, .2) !important;
 }
 
 html[data-theme="lattice"][data-mode="dark"] .marketplace-shell .marketplace-agent-grid .agent-card-hover {

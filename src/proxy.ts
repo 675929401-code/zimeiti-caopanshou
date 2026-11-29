@@ -27,12 +27,14 @@
 import { NextRequest, NextResponse, type NextFetchEvent } from "next/server";
 import { getTokenFromHeaders, verifyTokenSignature } from "@/lib/auth";
 import { authorizeAdminToken } from "@/lib/admin-auth";
-import { ADMIN_LOGIN_PATH, isAdminLoginPath } from "@/lib/admin-entry";
+import { buildHomeLoginPath } from "@/lib/admin-entry";
 import { featurePermissionForApiPath, featurePermissionForPath } from "@/lib/member-permissions";
+import { STORYBOARD_WORKSPACE_HEADER } from "@/lib/storyboard-workspace-access";
 import { readMemberPermissionSnapshot } from "@/lib/server/member-permission-authority";
 import { adminRequirementForRequest } from "@/lib/admin-governance";
 import { authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
 import { resolveDisplayBrand } from "@/lib/server/white-label-runtime";
+import { canServeWhiteLabelPublicRoute } from "@/lib/white-label-appearance";
 import {
   WhiteLabelHostError,
   isPlatformDisplayHost,
@@ -105,7 +107,7 @@ function isBrowserOnlyWritePath(pathname: string, method: string): boolean {
 
 /**
  * 通过 waitUntil 承载有界重试，避免响应返回时终止投递任务。
- * 生产者只接受 SECURITY_INTERNAL_KEY；缺失或内部接收端未给出耐久回执时失败关闭并写入安全日志。
+ * 生产者通过服务端事件密钥投递；缺失或接收端未给出耐久回执时记录投递失败。
  */
 function recordSecurityEvent(
   lifecycle: NextFetchEvent | undefined,
@@ -116,6 +118,9 @@ function recordSecurityEvent(
 
 export async function proxy(request: NextRequest, lifecycle?: NextFetchEvent) {
   const { pathname, search } = request.nextUrl;
+  if (/^\/api\/admin\/(?:ops\/(?:patrol|storage)|sync\/(?:import|export)|backup(?:-restore-control-plane)?|operation-events(?:\/[^/]+)?)\/?$/u.test(pathname)) {
+    return NextResponse.json({ error: "此后台功能已下架" }, { status: 410, headers: { "Cache-Control": "no-store" } });
+  }
   const method = request.method;
 
   // Host selects the public display brand only. It must never be copied into a
@@ -127,7 +132,17 @@ export async function proxy(request: NextRequest, lifecycle?: NextFetchEvent) {
   try {
     const directHost = request.headers.get("host");
     const hostname = normalizeDirectHostHeader(directHost);
-    if (!isPlatformDisplayHost(hostname)) await resolveDisplayBrand(directHost);
+    if (!isPlatformDisplayHost(hostname)) {
+      await resolveDisplayBrand(directHost);
+      const response = canServeWhiteLabelPublicRoute(pathname, method)
+        ? NextResponse.next()
+        : NextResponse.json({ error: "此客户域名仅提供品牌站访问", code: "WHITE_LABEL_PUBLIC_SITE_ONLY" }, { status: 404 });
+      applySecurityHeaders(response, request);
+      response.headers.set("Cache-Control", "private, no-store");
+      response.headers.set("Vary", "Host, Accept-Encoding");
+      return response;
+    }
+    if (pathname === "/_next/image") return NextResponse.next();
   } catch (error) {
     const hostError = error instanceof WhiteLabelHostError
       ? error
@@ -192,8 +207,7 @@ export async function proxy(request: NextRequest, lifecycle?: NextFetchEvent) {
   // console and its data. Anonymous, member, disabled and revoked sessions are
   // redirected before the admin React tree is rendered; every API still has
   // the independent capability gate below.
-  const protectedAdminPage = (pathname === "/admin" || pathname.startsWith("/admin/"))
-    && !isAdminLoginPath(pathname);
+  const protectedAdminPage = pathname === "/admin" || pathname.startsWith("/admin/");
   if (protectedAdminPage) {
     const suppliedToken = getTokenFromHeaders(request.headers);
     const administrator = await authorizeAdminToken(suppliedToken);
@@ -215,10 +229,7 @@ export async function proxy(request: NextRequest, lifecycle?: NextFetchEvent) {
           phone: identity.phone,
         });
       }
-      const loginUrl = request.nextUrl.clone();
-      loginUrl.pathname = ADMIN_LOGIN_PATH;
-      loginUrl.search = "";
-      loginUrl.searchParams.set("redirect", `${pathname}${search}`);
+      const loginUrl = new URL(buildHomeLoginPath(`${pathname}${search}`), request.nextUrl.origin);
       const response = NextResponse.redirect(loginUrl);
       response.headers.set("Vary", "Cookie, Authorization");
       applySecurityHeaders(response, request);
@@ -239,7 +250,10 @@ export async function proxy(request: NextRequest, lifecycle?: NextFetchEvent) {
   // management-console authority, while product features use the same durable
   // per-account grant path as every other authenticated account.
   const requiredFeature = !adminRequirement && pathname.startsWith("/api/")
-    ? featurePermissionForApiPath(pathname)
+    ? featurePermissionForApiPath(pathname, {
+        method,
+        surface: method === "POST" ? request.headers.get(STORYBOARD_WORKSPACE_HEADER) : request.nextUrl.searchParams.get("surface"),
+      })
     : null;
   if (requiredFeature && identity.userId) {
     const permission = await readMemberPermissionSnapshot(identity.userId, { knownRole: identity.role });
@@ -348,7 +362,7 @@ export async function proxy(request: NextRequest, lifecycle?: NextFetchEvent) {
       const shouldBlockBot = botCheck.shouldBlock || blockApiClientOnSensitiveWrite;
       // 记录并累计IP安全事件
       const riskLevel = botCheck.category === "malicious" || blockApiClientOnSensitiveWrite ? "critical" as RiskLevel : "medium" as RiskLevel;
-      trackIPSecurityEvent(ip, riskLevel);
+      if (shouldBlockBot) trackIPSecurityEvent(ip, riskLevel);
       recordSecurityEvent(lifecycle, {
         event_type: "bot_detected",
         risk_level: riskLevel,
@@ -431,7 +445,7 @@ export async function proxy(request: NextRequest, lifecycle?: NextFetchEvent) {
     }
   }
 
-  // ── 6. 可疑请求模式检测（URL参数） → 检测即拦截 ──
+  // URL request signals are recorded separately from enforced blocks.
   if (pathname.startsWith("/api/")) {
     let fullUrl = pathname;
     try {
@@ -444,11 +458,10 @@ export async function proxy(request: NextRequest, lifecycle?: NextFetchEvent) {
       const eventType: SecurityEventType = suspicious.threatType === "sql_injection" ? "sql_injection"
         : suspicious.threatType === "xss" ? "xss_attempt"
         : "path_traversal";
-      // 记录并累计IP安全事件
-      trackIPSecurityEvent(ip, "critical");
+      if (suspicious.enforce) trackIPSecurityEvent(ip, "critical");
       recordSecurityEvent(lifecycle, {
         event_type: eventType,
-        risk_level: "critical",
+        risk_level: suspicious.enforce ? "critical" : "medium",
         ip,
         user_agent: userAgent,
         // Keep the query string available for in-memory threat detection, but
@@ -457,7 +470,7 @@ export async function proxy(request: NextRequest, lifecycle?: NextFetchEvent) {
         path: pathname,
         method,
         details: suspicious.details,
-        blocked: true,
+        blocked: suspicious.enforce,
         source,
         user_id: identity.userId,
         username: identity.username,
@@ -465,12 +478,14 @@ export async function proxy(request: NextRequest, lifecycle?: NextFetchEvent) {
         phone: identity.phone,
       });
 
-      const response = NextResponse.json(
-        { error: "请求包含非法内容", code: "SUSPICIOUS_REQUEST" },
-        { status: 400 },
-      );
-      applySecurityHeaders(response, request);
-      return response;
+      if (suspicious.enforce) {
+        const response = NextResponse.json(
+          { error: "请求被安全规则拒绝", code: "SUSPICIOUS_REQUEST" },
+          { status: 400 },
+        );
+        applySecurityHeaders(response, request);
+        return response;
+      }
     }
   }
 
@@ -517,5 +532,6 @@ export const config = {
     // 否则 Upgrade 请求即使在函数内放行，也会因经过 Proxy 而握手失败，
     // 导致本地代码保存后无法稳定实时同步到沙箱。
     "/((?!_next(?:/|$)).*)",
+    "/_next/image",
   ],
 };

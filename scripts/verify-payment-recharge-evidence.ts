@@ -11,20 +11,20 @@ const status = read("src/app/api/payment/status/route.ts");
 const resultPage = read("src/app/payment/result/page.tsx");
 const settlement = read("src/lib/payment-settlement-status.ts");
 
-const manualStart = dialog.indexOf("const handleManualCheck = async () =>");
-const manualEnd = dialog.indexOf("// 返回充值表单", manualStart);
-assert.ok(manualStart >= 0 && manualEnd > manualStart, "manual payment check block exists");
-const manual = dialog.slice(manualStart, manualEnd);
+const checkStart = dialog.indexOf("async function check(manual = false)");
+const checkEnd = dialog.indexOf("const checkWhenVisible", checkStart);
+assert.ok(checkStart >= 0 && checkEnd > checkStart, "manual and automatic queries share one check");
+const check = dialog.slice(checkStart, checkEnd);
 
 assert.ok(dialog.includes("const createInFlightRef = useRef(false)"), "checkout has a synchronous double-click lock");
 assert.ok(dialog.includes("if (createInFlightRef.current) return"), "duplicate create attempts are blocked before fetch");
 assert.ok(dialog.includes("createInFlightRef.current = true") && dialog.includes("createInFlightRef.current = false"), "checkout lock is acquired and released");
-assert.ok(dialog.includes("reportPaymentCallbackMissing(tradeOrderId, type)"), "polling diagnostics bind to the polled order");
-
-assert.ok(manual.includes('data.order?.status === "paid" && data.order?.balance_credited === true'), "manual confirmation requires paid plus credited evidence");
-assert.ok(!manual.includes("/api/credits?user_id="), "manual confirmation never infers payment from a wallet snapshot");
-assert.ok(!manual.includes("newCredits > oldCredits") && !manual.includes("newCash > oldCash"), "unrelated balance increases cannot mark an order paid");
-assert.ok(manual.includes("startPolling(qrcodeData.tradeOrderId, qrcodeData.payType, qrcodeData.idempotencyKey)"), "pending manual checks resume order polling");
+assert.ok(dialog.includes("checkPaymentRef.current = () => { void check(true); };"), "manual refresh invokes the same order check");
+assert.ok(check.includes("running || (terminal && !manual)") && check.includes("controller.signal"), "check prevents overlapping fetches and cancels on checkout disposal");
+assert.ok(check.includes('data.order?.status === "paid" && data.order?.balance_credited === true'), "confirmation requires paid plus credited evidence");
+assert.ok(!check.includes("/api/credits?user_id="), "confirmation never infers payment from a wallet snapshot");
+assert.ok(!check.includes("newCredits > oldCredits") && !check.includes("newCash > oldCash"), "unrelated balance increases cannot mark an order paid");
+assert.ok(check.includes("setTimeout(() => { void check(); }, paymentPollDelay(startedAt))"), "pending checks resume polling the original order");
 
 assert.ok(status.includes("payment_provider"), "status query reads the order provider");
 assert.ok(status.includes("normalizedProvider === 'xunhupay'"), "active Xunhu reconciliation is provider scoped");

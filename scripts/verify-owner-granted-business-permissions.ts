@@ -39,7 +39,7 @@ const database = {
       catalogReads++;
       return { select: () => ({ in: (_column: string, keys: string[]) => Promise.resolve({
         error: null, data: coverage.expectedAdminPermissionCatalogRows().filter((row) => keys.includes(row.permission_key)).map((row) => ({
-          ...row, is_delegable: catalogMode === "old" && row.permission_key.startsWith("prompts.") ? false : row.is_delegable,
+          ...row, is_delegable: catalogMode === "old" && row.permission_key === "billing.view" ? false : row.is_delegable,
         })),
       }) }) };
     }
@@ -58,6 +58,8 @@ const bindings: Record<string, unknown> = {
     : { ok: false, error: "Forbidden", code: "ADMIN_REQUIRED", status: 403 } },
   "@/lib/auth": { getTokenFromHeaders: () => "fixture-token", hashPassword: () => { throw new Error("No password writes"); }, logPasswordAudit: () => { throw new Error("No password writes"); } },
   "@/lib/admin-password-policy": { adminPasswordError: () => null },
+  "@/lib/server/admin-governance-audit-report": { readAdminGovernanceAudit: () => { throw new Error("Unexpected audit read"); } },
+  "@/lib/security-event-display": { redactSecurityListText: (text: string) => text },
 };
 function load(relativePath: string): Record<string, unknown> {
   const output = ts.transpileModule(readFileSync(relativePath, "utf8"), {
@@ -83,7 +85,7 @@ const self = load("src/app/api/admin/access-control/self/route.ts") as { GET: (r
 const control = load("src/app/api/admin/access-control/route.ts") as Record<"GET" | "POST" | "PATCH", (request: NextRequest) => Promise<NextResponse>>;
 const request = new NextRequest("http://localhost/api/admin/access-control/self", { headers: { "x-admin-step-up": "fixture-unlock" } });
 let cases = 0;
-for (const key of design.ADMIN_OWNER_GRANTED_BUSINESS_PERMISSION_KEYS) {
+for (const key of [governance.ADMIN_BILLING_VIEW_PERMISSION]) {
   grants = [];
   maintenance = true;
   let result = await authority.authorizeAdminCapability(request, key);
@@ -112,7 +114,7 @@ for (const method of ["GET", "POST", "PATCH"] as const) {
   cases++;
 }
 assert.equal(fromCalls, 0, "denial must precede account/audit/config table reads");
-for (const permission of ["admin.accounts.manage", governance.adminRequirementForRequest("/api/admin/unknown-future-route", "POST")!.permission]) {
+for (const permission of [...governance.ADMIN_OWNER_ONLY_PERMISSION_KEYS, governance.adminRequirementForRequest("/api/admin/unknown-future-route", "POST")!.permission]) {
   const result = await authority.authorizeAdminCapability(request, permission);
   assert.equal(result.ok, false, "polluted profile must not grant owner control or unknown API access");
   cases++;
@@ -122,9 +124,9 @@ grants = ["members.view"];
 let response = await self.GET(request);
 assert.equal(response.status, 200);
 let body = await response.json();
-assert.equal(body.catalog.length, 31);
+assert.equal(body.catalog.length, 1);
 assert.equal(body.catalog.filter((item: { granted: boolean }) => item.granted).length, 1);
-assert.equal(body.tabAccess["super-admin"], true);
+assert.equal(Object.hasOwn(body.tabAccess, "super-admin"), false);
 assert.equal(body.managementPasswordSet, false);
 assert.equal(fromCalls, 0);
 for (const forbidden of ["administrators", "audits", "candidates", "checksum", "password"]) assert.equal(Object.hasOwn(body, forbidden), false);
@@ -150,7 +152,7 @@ for (const mode of ["old", "new"] as const) {
   const writesBefore = rpcCalls.filter((call) => call.name === "set_admin_access_profile_atomic").length;
   const saveRequest = new NextRequest("http://localhost/api/admin/access-control", {
     method: "PATCH", headers: { "x-admin-step-up": "fixture-unlock", "Content-Type": "application/json" },
-    body: JSON.stringify({ action: "permissions", userId: "fixture-target", permissionKeys: ["prompts.edit"], expectedRevision: 7 }),
+    body: JSON.stringify({ action: "permissions", userId: "fixture-target", permissionKeys: ["billing.view", "members.view"], expectedRevision: 7, isActive: true, reason: "核对财务岗位授权" }),
   });
   const saveResponse = await control.PATCH(saveRequest);
   assert.equal(saveResponse.status, mode === "old" ? 503 : 200);
@@ -159,7 +161,7 @@ for (const mode of ["old", "new"] as const) {
   if (mode === "new") {
     const write = rpcCalls.findLast((call) => call.name === "set_admin_access_profile_atomic")!;
     assert.equal(write.args?.p_expected_revision, 7);
-    assert.deepEqual(write.args?.p_permission_keys, ["agents.view", "prompts.view", "prompts.edit"]);
+    assert.deepEqual(write.args?.p_permission_keys, ["members.view", "billing.view"]);
   }
   cases++;
 }

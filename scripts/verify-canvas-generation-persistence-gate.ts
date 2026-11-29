@@ -19,12 +19,14 @@ const checkpoint = sliceFunction(
 assert.match(checkpoint, /buildCanvasDocument\(activeSession, nodesRef\.current, edgesRef\.current\)/u);
 assert.match(checkpoint, /await persistCanvasDocument\(snapshot\.session, snapshot\.document\)/u);
 assert.match(checkpoint, /revision <= 0/u);
-assert.match(checkpoint, /未调用上游、未扣费/u);
+assert.match(checkpoint, /画布未保存，未提交生成任务或产生费用/u);
+assert.match(checkpoint, /throw new Error\(message, \{ cause: error \}\)/u);
 
 const batch = sliceFunction(
   "async function executeWorkflowStage(stage: GenerationStage)",
   "async function uploadAsset",
 );
+assert.match(batch, /await ensureActiveCanvasPersistedForGeneration\(\)/u);
 assert.ok(
   batch.indexOf("await ensureActiveCanvasPersistedForGeneration()")
     < batch.indexOf("lockMediaNodeModels("),
@@ -35,6 +37,7 @@ const runNode = sliceFunction(
   "function runNode(nodeId: string, options: NodeExecutionOptions = {})",
   "function regenerateNode",
 );
+assert.match(runNode, /await ensureActiveCanvasPersistedForGeneration\(\)/u);
 assert.match(runNode, /node\.data\.kind === "image" \|\| node\.data\.kind === "video" \|\| generatedAudio/u);
 assert.ok(
   runNode.indexOf("await ensureActiveCanvasPersistedForGeneration()")
@@ -46,6 +49,7 @@ const regenerate = sliceFunction(
   "function regenerateNode(nodeId: string)",
   "function runFirstPendingAsset",
 );
+assert.match(regenerate, /await ensureActiveCanvasPersistedForGeneration\(\)/u);
 assert.ok(
   regenerate.indexOf("await ensureActiveCanvasPersistedForGeneration()")
     < regenerate.indexOf("replaceRuntimeNode(nodesRef.current, nodeId"),

@@ -17,7 +17,6 @@ import {
   type ProductUsageRetentionPoint,
   type ProductUsageValuePathStage,
 } from "@/lib/product-usage-contract";
-import { pseudonymousUserRef } from "@/lib/operation-flight-recorder";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 
 const QUERY_TIMEOUT_MS = 6_000;
@@ -280,36 +279,8 @@ async function readAggregateEvidence(now: string): Promise<ProductUsageAggregate
   }
 }
 
-async function readFallbackEvidence(now: string): Promise<ProductUsageFallbackEvidence> {
-  const since = new Date(Date.parse(now) - 24 * 60 * 60 * 1_000).toISOString();
-  try {
-    const client = getSupabaseAdminClient();
-    const { data, error } = await client
-      .from("operation_flight_events")
-      .select("id,user_id,outcome,occurred_at")
-      .gte("occurred_at", since)
-      .lte("occurred_at", now)
-      .order("occurred_at", { ascending: false })
-      .limit(FALLBACK_ROW_LIMIT + 1)
-      .abortSignal(AbortSignal.timeout(QUERY_TIMEOUT_MS));
-    if (error) {
-      return { state: "unavailable", rows: [], rowLimit: FALLBACK_ROW_LIMIT, truncated: false, errorCode: sourceErrorCode(error, "OPERATION_FLIGHT_FALLBACK_READ_FAILED") };
-    }
-    const sourceRows = Array.isArray(data) ? data : [];
-    const truncated = sourceRows.length > FALLBACK_ROW_LIMIT;
-    const rows = sourceRows.slice(0, FALLBACK_ROW_LIMIT).flatMap((row: unknown) => {
-      if (!isRecord(row) || typeof row.id !== "string") return [];
-      return [{
-        id: row.id,
-        pseudonymousUserRef: pseudonymousUserRef(row.user_id),
-        outcome: stringOrNull(row.outcome),
-        occurredAt: safeTimestamp(row.occurred_at),
-      }];
-    });
-    return { state: "available", rows, rowLimit: FALLBACK_ROW_LIMIT, truncated, errorCode: null };
-  } catch (error) {
-    return { state: "unavailable", rows: [], rowLimit: FALLBACK_ROW_LIMIT, truncated: false, errorCode: sourceErrorCode(error, "OPERATION_FLIGHT_FALLBACK_READ_FAILED") };
-  }
+async function readFallbackEvidence(_now: string): Promise<ProductUsageFallbackEvidence> {
+  return { state: "unavailable", rows: [], rowLimit: FALLBACK_ROW_LIMIT, truncated: false, errorCode: "FAULT_LOG_HAS_NO_ACTIVITY_DENOMINATOR" };
 }
 
 function withCacheStatus(value: ProductUsageAnalyticsResponse, cacheStatus: "hit" | "miss", nowMs = Date.now()): ProductUsageAnalyticsResponse {

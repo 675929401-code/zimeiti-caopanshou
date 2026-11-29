@@ -1,3 +1,5 @@
+import { evaluatePaidOrderSettlement, type PaymentSettlementEvaluation } from "@/lib/payment-settlement-status";
+
 export const RECHARGE_TIMELINE_DEFAULT_LIMIT = 80;
 export const RECHARGE_TIMELINE_MAX_LIMIT = 200;
 
@@ -6,6 +8,7 @@ export type RechargeSourceStateValue = "available" | "partial" | "unavailable" |
 export type RechargeSourceId =
   | "payment_orders"
   | "wallet_operations"
+  | "wallet_ledger_entries"
   | "credit_transactions"
   | "cash_transactions"
   | "payment_refund_attempts"
@@ -36,6 +39,11 @@ export interface RechargeWindow {
   timezone: "Asia/Shanghai";
 }
 
+export interface RechargePaidOrderEvidence {
+  status: "credited" | "reconciliation_required";
+  wallet: "credited" | "historical_credit" | "unconfirmed";
+}
+
 export interface RechargeTimelineEvent {
   id: string;
   dedupeKey: string;
@@ -46,6 +54,7 @@ export interface RechargeTimelineEvent {
   status: string;
   statusLabel: string;
   evidenceState: "available" | "partial" | "unavailable";
+  paidOrderEvidence?: RechargePaidOrderEvidence;
   sourceIds: RechargeSourceId[];
   user: {
     id: string;
@@ -96,6 +105,7 @@ export interface RechargeLegacyRow extends RechargeDatabaseRow {
   wallet: string;
   businessType: string;
   accountingStatus: string;
+  walletCreditEvidence?: string;
   deltaCredits: number;
   deltaCash: number;
   balanceBefore: number | "";
@@ -139,6 +149,7 @@ export interface RechargeReconciliationSummary {
   offlineVoidedCount: number | null;
   paidOrderScopeCount: number | null;
   paidWithoutWalletCreditCount: number | null;
+  paidOrderWalletEvidenceMissingCount: number | null;
   providerConfirmationMissingCount: number | null;
   legacyUnmatchedTopupCount: number | null;
   revenue: {
@@ -184,11 +195,13 @@ export interface BuildRechargeReadModelInput {
   asOf: string;
   window: RechargeWindow;
   timelineLimit?: number;
+  timelineKind?: "online_payment";
 }
 
 const SOURCE_LABELS: Record<RechargeSourceId, string> = {
   payment_orders: "在线支付订单",
   wallet_operations: "统一钱包操作",
+  wallet_ledger_entries: "充值对应钱包账本",
   credit_transactions: "历史积分流水",
   cash_transactions: "历史现金流水",
   payment_refund_attempts: "支付退款",
@@ -323,13 +336,16 @@ export function normalizeRechargeChannel(providerValue: unknown, methodValue: un
   return { provider, providerLabel, method, methodLabel, rawProvider, rawMethod };
 }
 
-function providerConfirmation(order: RechargeDatabaseRow) {
+function providerConfirmation(order: RechargeDatabaseRow, settlement?: PaymentSettlementEvaluation) {
   const orderStatus = text(order.status).toLowerCase();
   if (orderStatus !== "paid" && orderStatus !== "refunded") {
     return { state: "not_applicable" as const, confirmedAt: null, transactionId: nullableText(order.provider_transaction_id) };
   }
   const confirmedAt = isoTimestamp(order.provider_confirmed_at);
-  if (!confirmedAt) return { state: "unavailable" as const, confirmedAt: null, transactionId: nullableText(order.provider_transaction_id) };
+  const proof = settlement ?? evaluatePaidOrderSettlement({ order, walletOperations: [], ledgerEntries: [] });
+  if (!confirmedAt || proof.issueCodes.includes("PROVIDER_CONFIRMATION_INCOMPLETE")) {
+    return { state: "unavailable" as const, confirmedAt: null, transactionId: nullableText(order.provider_transaction_id) };
+  }
   return { state: "confirmed" as const, confirmedAt, transactionId: nullableText(order.provider_transaction_id) };
 }
 
@@ -445,6 +461,76 @@ function legacyTopup(row: RechargeDatabaseRow, wallet: "credits" | "cash"): bool
     : rowType === "topup" || rowType === "recharge";
 }
 
+function paidOrderKey(userId: unknown, tradeOrderId: unknown) {
+  return JSON.stringify([text(userId), text(tradeOrderId)]);
+}
+
+function groupRow(index: Map<string, RechargeDatabaseRow[]>, key: string, row: RechargeDatabaseRow) {
+  const current = index.get(key);
+  if (current) current.push(row);
+  else index.set(key, [row]);
+}
+
+function legacyTopupsByOrder(cash: RechargeDatabaseRow[], credits: RechargeDatabaseRow[]) {
+  const indexed = new Map<string, RechargeDatabaseRow[]>();
+  for (const [wallet, rows] of [["cash", cash], ["credits", credits]] as const) {
+    for (const row of rows) {
+      const metadata = objectValue(row.metadata);
+      if (text(metadata.wallet_operation_id)) continue;
+      const references = wallet === "cash" ? [row.reference_id]
+        : [metadata.trade_order_id, metadata.order_id, metadata.reference_id];
+      const ids = new Set(references.map((value) => text(value).replace(/^payment:/u, "")).filter(Boolean));
+      for (const id of ids) groupRow(indexed, JSON.stringify([wallet, text(row.user_id), id]), row);
+    }
+  }
+  return indexed;
+}
+
+function classifyPaidOrders(
+  orders: RechargeDatabaseRow[],
+  walletOperations: RechargeDatabaseRow[],
+  ledgerEntries: RechargeDatabaseRow[],
+  legacyTopups: Map<string, RechargeDatabaseRow[]>,
+) {
+  const result = new Map<string, { evidence: RechargePaidOrderEvidence; settlement: PaymentSettlementEvaluation; legacyId: string | null }>();
+  const operationsByOrder = new Map<string, RechargeDatabaseRow[]>();
+  const entriesByOperation = new Map<string, RechargeDatabaseRow[]>();
+  for (const row of walletOperations) {
+    const key = text(row.idempotency_key);
+    if (key.startsWith("payment:")) groupRow(operationsByOrder, paidOrderKey(row.user_id, key.slice("payment:".length)), row);
+  }
+  for (const row of ledgerEntries) groupRow(entriesByOperation, text(row.operation_id), row);
+
+  for (const order of orders) {
+    if (text(order.status).toLowerCase() !== "paid" || !text(order.user_id) || !text(order.trade_order_id)) continue;
+    const key = paidOrderKey(order.user_id, order.trade_order_id);
+    const operations = operationsByOrder.get(key) ?? [];
+    const entries = operations.flatMap((operation) => entriesByOperation.get(text(operation.id)) ?? []);
+    const settlement = evaluatePaidOrderSettlement({ order, walletOperations: operations, ledgerEntries: entries });
+    const walletSettled = settlement.issueCodes.every((code) => code === "PROVIDER_CONFIRMATION_INCOMPLETE");
+    const legacy = legacyTopups.get(JSON.stringify([text(order.type), text(order.user_id), text(order.trade_order_id)])) ?? [];
+    const expected = finiteNumber(text(order.type) === "cash" ? order.amount : order.credits_amount);
+    const legacyRow = operations.length === 0 && legacy.length === 1 && expected !== null && expected > 0
+      && finiteNumber(legacy[0].amount) === expected && finiteNumber(legacy[0].balance_after) !== null
+      && text(legacy[0].id) ? legacy[0] : null;
+    result.set(key, {
+      evidence: {
+        status: settlement.balanceCredited && isoTimestamp(order.provider_confirmed_at) ? "credited" : "reconciliation_required",
+        wallet: walletSettled ? "credited" : legacyRow ? "historical_credit" : "unconfirmed",
+      },
+      settlement,
+      legacyId: legacyRow ? text(legacyRow.id) : null,
+    });
+  }
+  return result;
+}
+
+const walletEvidenceLabels: Record<RechargePaidOrderEvidence["wallet"], string> = {
+  credited: "统一钱包已入账",
+  historical_credit: "历史流水确认入账",
+  unconfirmed: "到账凭证待核对",
+};
+
 export function buildRechargeReadModel(input: BuildRechargeReadModelInput): RechargeReconciliationModel {
   const timelineLimit = clampRechargeTimelineLimit(input.timelineLimit);
   const paymentOrders = sourceRows(input.sources.payment_orders);
@@ -457,6 +543,11 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
   const packageAssignments = sourceRows(input.sources.member_package_assignments);
   const allOrders = uniqueRows([...paymentOrders, ...(input.supplementalOrders || [])]);
   const allWalletOperations = uniqueRows([...walletOperations, ...(input.supplementalWalletOperations || [])]);
+  const paidOrders = classifyPaidOrders(allOrders, allWalletOperations, sourceRows(input.sources.wallet_ledger_entries),
+    legacyTopupsByOrder(
+      sourceComplete(input.sources.cash_transactions) ? cashTransactions : [],
+      sourceComplete(input.sources.credit_transactions) ? creditTransactions : [],
+    ));
   const users = new Map<string, RechargeDatabaseRow>();
   for (const row of sourceRows(input.sources.users)) {
     const id = text(row.id);
@@ -481,7 +572,9 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
     const status = text(order.status).toLowerCase() || "unknown";
     const occurredAt = isoTimestamp(order.paid_at) || isoTimestamp(order.refunded_at) || isoTimestamp(order.created_at);
     if (!occurredAt || !withinWindow(occurredAt, input.window)) continue;
-    const confirmation = providerConfirmation(order);
+    const paid = paidOrders.get(paidOrderKey(userId, tradeOrderId));
+    const evidence = paid?.evidence;
+    const confirmation = providerConfirmation(order, paid?.settlement);
     const orderAmount = finiteNumber(order.provider_paid_amount) ?? finiteNumber(order.amount);
     const channel = normalizeRechargeChannel(order.payment_provider, order.payment_method);
     const paidScope = status === "paid" || status === "refunded";
@@ -491,13 +584,19 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
       id: `payment-order:${orderId}`,
       dedupeKey: `payment-order:${orderId}`,
       kind: "online_payment",
-      title: status === "expired" ? "在线充值订单已过期" : status === "refunded" ? "在线充值订单已退款" : status === "paid" ? "在线充值已支付" : "在线充值订单",
+      title: status === "expired" ? "在线充值订单已过期" : status === "refunded" ? "在线充值订单已退款"
+        : status === "paid" ? evidence?.status === "credited" ? "在线充值已到账" : "在线充值待核对" : "在线充值订单",
       detail: `${channel.providerLabel} · ${channel.methodLabel}${tradeOrderId ? ` · ${tradeOrderId}` : ""}`,
       occurredAt,
       status,
-      statusLabel: statusLabel(status),
-      evidenceState: paidScope && confirmation.state !== "confirmed" ? "unavailable" : "available",
-      sourceIds: ["payment_orders"],
+      statusLabel: status === "paid" ? evidence?.status === "credited" ? "已到账" : "待核对" : statusLabel(status),
+      evidenceState: status === "paid" && evidence?.status !== "credited" ? "partial"
+        : paidScope && confirmation.state !== "confirmed" ? "unavailable" : "available",
+      paidOrderEvidence: evidence,
+      sourceIds: ["payment_orders",
+        ...(evidence?.wallet === "credited" ? ["wallet_operations", "wallet_ledger_entries"] as const : []),
+        ...(paid?.legacyId ? [text(order.type) === "cash" ? "cash_transactions" : "credit_transactions"] as const : []),
+      ],
       user: rechargeIdentity(userId, users, input.sources.users),
       wallet: text(order.type) === "cash" ? "cash" : text(order.type) === "credits" ? "credits" : null,
       amount: {
@@ -509,7 +608,7 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
       revenueEffect,
       channel,
       providerConfirmation: confirmation,
-      references: baseReferences({ tradeOrderId: tradeOrderId || null }),
+      references: baseReferences({ tradeOrderId: tradeOrderId || null, legacyTransactionId: paid?.legacyId ?? null }),
     });
   }
 
@@ -522,7 +621,9 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
     const legacy = legacySourceForWallet(operation, creditTransactions, cashTransactions);
     legacy.matchedLegacyKeys.forEach((key) => matchedLegacyKeys.add(key));
     const tradeOrderId = tradeOrderIdFromWallet(operation);
-    const order = tradeOrderId ? orderByTradeId.get(tradeOrderId) : undefined;
+    const relatedOrder = tradeOrderId ? orderByTradeId.get(tradeOrderId) : undefined;
+    const order = text(relatedOrder?.user_id) === userId ? relatedOrder : undefined;
+    const paid = order ? paidOrders.get(paidOrderKey(userId, tradeOrderId)) : undefined;
     const channel = order ? normalizeRechargeChannel(order.payment_provider, order.payment_method) : emptyChannel();
     const status = text(operation.status).toLowerCase() || "unknown";
     const delta = finiteNumber(operation.delta);
@@ -530,12 +631,14 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
       id: `wallet-operation:${operationId}`,
       dedupeKey: `wallet-operation:${operationId}`,
       kind: "wallet_credit",
-      title: wallet === "cash" ? "现金钱包入账" : "积分钱包入账",
+      title: paid?.evidence.wallet === "unconfirmed"
+        ? wallet === "cash" ? "现金充值账本待核对" : "积分充值账本待核对"
+        : wallet === "cash" ? "现金钱包入账" : "积分钱包入账",
       detail: text(operation.description) || (tradeOrderId ? `关联订单 ${tradeOrderId}` : "统一钱包入账"),
       occurredAt,
       status,
-      statusLabel: statusLabel(status),
-      evidenceState: status === "completed" ? "available" : "partial",
+      statusLabel: paid?.evidence.wallet === "unconfirmed" ? "账本待核对" : statusLabel(status),
+      evidenceState: status === "completed" && paid?.evidence.wallet !== "unconfirmed" ? "available" : "partial",
       sourceIds: legacy.sourceIds,
       user: rechargeIdentity(userId, users, input.sources.users),
       wallet,
@@ -707,7 +810,7 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
     });
   }
 
-  const eventList = [...events.values()].sort((left, right) => {
+  const eventList = [...events.values()].filter((event) => !input.timelineKind || event.kind === input.timelineKind).sort((left, right) => {
     const timestampDifference = Date.parse(right.occurredAt) - Date.parse(left.occurredAt);
     return timestampDifference || left.id.localeCompare(right.id);
   });
@@ -716,8 +819,10 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
   for (const operation of walletOperations) {
     const metadata = objectValue(operation.metadata);
     const tradeOrderId = tradeOrderIdFromWallet(operation);
-    const order = tradeOrderId ? orderByTradeId.get(tradeOrderId) : undefined;
     const userId = text(operation.user_id);
+    const relatedOrder = tradeOrderId ? orderByTradeId.get(tradeOrderId) : undefined;
+    const order = text(relatedOrder?.user_id) === userId ? relatedOrder : undefined;
+    const paid = order ? paidOrders.get(paidOrderKey(userId, tradeOrderId)) : undefined;
     const identity = rechargeIdentity(userId, users, input.sources.users);
     const wallet = text(operation.wallet) === "cash" ? "cash" : "credits";
     const completed = text(operation.status).toLowerCase() === "completed";
@@ -733,8 +838,10 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
       email: text(users.get(userId)?.email),
       memberStatus: text(users.get(userId)?.member_status),
       wallet: wallet === "cash" ? "现金" : "积分",
-      businessType: text(metadata.source) === "payment" || order ? "在线支付到账" : text(metadata.source) === "admin_manual" ? "管理员手动充值/调整" : "其他入账",
-      accountingStatus: completed ? "已入账" : "处理中",
+      businessType: text(metadata.source) === "payment" || order ? "在线支付关联钱包流水"
+        : text(metadata.source) === "admin_manual" ? "管理员手动充值/调整" : "其他入账",
+      accountingStatus: paid?.evidence.wallet === "unconfirmed" ? "账本待核对" : completed ? "已入账" : "处理中",
+      walletCreditEvidence: paid ? walletEvidenceLabels[paid.evidence.wallet] : undefined,
       deltaCredits: wallet === "credits" ? amount(operation.delta) : 0,
       deltaCash: wallet === "cash" ? amount(operation.delta) : 0,
       balanceBefore: finiteNumber(operation.balance_before) ?? "",
@@ -766,7 +873,8 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
     if (tradeOrderId && completedWalletTradeIds.has(tradeOrderId)) continue;
     const userId = text(order.user_id);
     const identity = rechargeIdentity(userId, users, input.sources.users);
-    const confirmation = providerConfirmation(order);
+    const paid = paidOrders.get(paidOrderKey(userId, tradeOrderId));
+    const confirmation = providerConfirmation(order, paid?.settlement);
     const channel = normalizeRechargeChannel(order.payment_provider, order.payment_method);
     legacyRows.push({
       accountingScope: "支付订单",
@@ -779,7 +887,9 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
       memberStatus: text(users.get(userId)?.member_status),
       wallet: text(order.type) === "cash" ? "现金" : "积分",
       businessType: "在线支付订单（未匹配已完成钱包入账）",
-      accountingStatus: text(order.status) || "未知",
+      accountingStatus: text(order.status).toLowerCase() === "paid" ? "待核对" : text(order.status) || "未知",
+      walletCreditEvidence: text(order.status).toLowerCase() === "paid"
+        ? walletEvidenceLabels[paid?.evidence.wallet ?? "unconfirmed"] : undefined,
       deltaCredits: 0,
       deltaCash: 0,
       balanceBefore: "",
@@ -796,7 +906,7 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
       providerTransactionId: text(order.provider_transaction_id),
       walletOperationId: "",
       idempotencyKey: "",
-      legacyTransactionId: "",
+      legacyTransactionId: paid?.legacyId ?? "",
       description: "",
       createdAt: text(order.created_at),
       completedAt: "",
@@ -885,6 +995,11 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
   const unmatchedLegacyCount = [...creditTransactions.map((row) => `credit_transactions:${text(row.id) || stableRowKey(row)}`), ...cashTransactions.map((row) => `cash_transactions:${text(row.id) || stableRowKey(row)}`)]
     .filter((key) => !matchedLegacyKeys.has(key)).length;
   const paymentAndWalletComplete = sourceComplete(input.sources.payment_orders) && sourceComplete(input.sources.wallet_operations);
+  const walletEvidenceComplete = paymentAndWalletComplete && sourceComplete(input.sources.wallet_ledger_entries)
+    && [input.sources.credit_transactions, input.sources.cash_transactions].every((source) =>
+      source.state === "not_requested" || sourceComplete(source));
+  const unresolvedWalletEvidenceCount = paymentOrders.filter((order) => text(order.status).toLowerCase() === "paid"
+    && (paidOrders.get(paidOrderKey(order.user_id, order.trade_order_id))?.evidence.wallet ?? "unconfirmed") === "unconfirmed").length;
   const sourceStates: RechargeSourceState[] = SOURCE_ORDER.map((id) => ({
     id,
     label: SOURCE_LABELS[id],
@@ -919,6 +1034,7 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
       offlineVoidedCount: sourceComplete(input.sources.offline_payment_receipts) ? offlineReceipts.filter((row) => text(row.status).toLowerCase() === "voided").length : null,
       paidOrderScopeCount: sourceComplete(input.sources.payment_orders) ? paidScopeOrders.length : null,
       paidWithoutWalletCreditCount: paymentAndWalletComplete ? paidScopeOrders.filter((row) => !completedWalletTradeIds.has(text(row.trade_order_id))).length : null,
+      paidOrderWalletEvidenceMissingCount: walletEvidenceComplete ? unresolvedWalletEvidenceCount : null,
       providerConfirmationMissingCount: sourceComplete(input.sources.payment_orders) ? providerMissingOrders.length : null,
       legacyUnmatchedTopupCount: legacyReadable ? unmatchedLegacyCount : null,
       revenue: {

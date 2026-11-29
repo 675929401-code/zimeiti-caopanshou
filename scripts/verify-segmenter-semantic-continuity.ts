@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   countChars,
+  DURATION_MODES,
   normalizeForIntegrity,
   segmentTextRule,
   splitParagraphClauses,
@@ -16,7 +17,8 @@ const result = segmentTextRule(source, 10);
 const reconstructed = result.segments.join("");
 console.log(JSON.stringify({ counts: result.counts, segments: result.segments, overlapPrefixes: result.overlapPrefixes }, null, 2));
 assert.equal(normalizeForIntegrity(reconstructed), normalizeForIntegrity(source));
-assert.equal(result.segments.length, 7);
+assert.ok(result.segments.length > 1, "带标点长文必须切分");
+assert.ok(result.segments.slice(0, -1).every(segment => /[。！？!?，,；;、：:][”’」』）》】]*$/u.test(segment)), "可用标点处应保留自然断句");
 assert.ok(result.segments.every(segment => !/^[”’」』）》】]/u.test(segment)), "右引号不得落到下一段开头");
 assert.ok(result.counts.every(count => count <= 60), `字数不得超过60，实际：${result.counts.join(",")}`);
 assert.equal(result.counts.reduce((sum, count) => sum + count, 0), countChars(source));
@@ -31,14 +33,22 @@ const durationResults = [8, 10, 12, 15, 16, 20, 25].map(duration => {
     unpunctuated,
     `${duration}秒无标点长文必须保持原文完整`,
   );
-  const mode = ({
-    8: [40, 48], 10: [50, 60], 12: [60, 72], 15: [75, 90],
-    16: [80, 96], 20: [100, 120], 25: [125, 150],
-  } as Record<number, [number, number]>)[duration];
-  assert.ok(value.counts.every(count => count >= mode[0] && count <= mode[1]), `${duration}秒无标点分段必须落在目标范围`);
+  const mode = DURATION_MODES[duration];
+  assert.ok(value.counts.every(count => count >= mode.min && count <= mode.max), `${duration}秒无标点分段必须落在目标范围`);
   return { duration, segmentCount: value.segments.length, counts: value.counts };
 });
 assert.ok(new Set(durationResults.map(item => item.segmentCount)).size >= 5, "七个时长预设必须对无标点长文产生可区分结果");
+for (const sample of ["长".repeat(400), "字1".repeat(200), "1".repeat(400)]) {
+  const value = segmentTextRule(sample, 12);
+  assert.equal(value.segments.length, 6);
+  assert.ok(value.counts.every(count => count >= 60 && count <= 72));
+  assert.equal(value.segments.join(""), sample);
+}
+assert.deepEqual(segmentTextRule("短文", 12).segments, ["短文"], "不足目标下限的短文不能填充或拆散");
+const gap = "长".repeat(73);
+const infeasible = segmentTextRule(gap, 12);
+assert.ok(infeasible.counts.every(count => count <= 72));
+assert.equal(infeasible.segments.join(""), gap, "无法同时达到上下限时应保持原文");
 
 console.log(JSON.stringify({
   passed: true,

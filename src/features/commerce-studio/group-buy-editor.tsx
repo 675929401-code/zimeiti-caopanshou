@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Plus, X } from 'lucide-react';
-import { blankFacts, factKeys, factLabels, groupBuyScene, type Facts, type StoreProject, type StudioVersion } from './group-buy';
+import { blankFacts, factKeys, factLabels, groupBuyScene, groupBuyVersionMatchesProject, type Facts, type StoreProject, type StudioVersion } from './group-buy';
 type Recent = {id:string;title:string;revision:number};
 type Saved = {project:StoreProject;versions:StudioVersion[];canvasId?:string};
 const api='/api/commerce/studio/projects';
@@ -21,12 +21,11 @@ export function GroupBuyEditor({initialId,initialImages=[],initialBrief='',onNav
   const locked=useRef(false),retry=useRef({body:'',key:''}),upload=useRef<HTMLInputElement>(null);
   const [edit,setEdit]=useState<{index:number;field:'visual'|'speech'|'subtitle';text:string}|null>(null);
   const stage=history.find(v=>v.id===selected);
+  const stageMatchesFacts=!stage||groupBuyVersionMatchesProject({brief,facts,imageIds:images},stage);
   function restore(s:Saved){
     setBrief(s.project.brief||'');setFacts(s.project.facts);setImages(s.project.imageIds);setRevision(s.project.revision);
     const version=s.versions.find(v=>v.id===s.project.versionId);
-    const matchesCurrent=version&&factKeys.every(k=>version.facts[k]===s.project.facts[k])&&
-      (version.brief||'')===(s.project.brief||'')&&JSON.stringify(version.imageIds)===JSON.stringify(s.project.imageIds);
-    setEdit(null);setHistory(s.versions);setSelected(version&&(matchesCurrent||version.revision===s.project.revision)?version.id:'');setDirty(false);
+    setEdit(null);setHistory(s.versions);setSelected(version&&groupBuyVersionMatchesProject(s.project,version)?version.id:'');setDirty(false);
   }
   useEffect(()=>{
     const controller=new AbortController(),opts={signal:controller.signal};
@@ -69,9 +68,9 @@ export function GroupBuyEditor({initialId,initialImages=[],initialBrief='',onNav
       <label>创作要求<textarea maxLength={10000} value={brief} disabled={busy||!ready} onChange={e=>{setBrief(e.target.value);update();}}/></label>
       {factKeys.map(key=><label key={key}>{factLabels[key]}<input maxLength={240} disabled={busy||!ready} value={facts[key]} onChange={e=>{setFacts({...facts,[key]:e.target.value});update();}}/></label>)}
       </div><footer>{error&&<p role="alert">{error}</p>}{notice&&<span role="status">{notice}</span>}
-        <button disabled={busy||!ready} onClick={()=>save('save')}>保存团购资料</button><button className="cs-primary" disabled={busy||!ready} onClick={()=>save('plan')}>生成分镜草案</button>{revision>0&&!dirty&&<button disabled={busy} onClick={()=>onNavigate(studioUrl(id)+'&mode=director'+(stage?'&versionId='+encodeURIComponent(stage.id):''))}>带入平台编导{stage?' · v'+stage.revision:''}</button>}</footer>
+        <button disabled={busy||!ready} onClick={()=>save('save')}>保存团购资料</button><button className="cs-primary" disabled={busy||!ready} onClick={()=>save('plan')}>生成分镜草案</button>{revision>0&&!dirty&&<button disabled={busy||!stageMatchesFacts} onClick={()=>onNavigate(studioUrl(id)+'&mode=director'+(stage?'&versionId='+encodeURIComponent(stage.id):''))}>带入平台编导{stage?' · v'+stage.revision:''}</button>}</footer>
     </section><section className="cs-group-preview"><header><h2>分镜预览</h2>{history.length>0&&<select aria-label="脚本版本" value={selected} onChange={e=>{setEdit(null);setSelected(e.target.value);}}><option value="">仅用当前团购资料</option>{history.map(v=><option key={v.id} value={v.id}>v{v.revision} · {v.facts.store}</option>)}</select>}</header>
-    {stage?<><p>{stage.origin==='member-edit'?'会员改稿':'本地资料编排'} · v{stage.revision}</p>{stage.shots.map((shot,i)=><article key={i}><h3>{i+1} · {shot.title}</h3><p>{shot.visual}</p><p>口播　{shot.speech}</p><p>字幕　{shot.subtitle}</p><small>事实依据　{shot.sources.map(k=>factLabels[k]).join('、')}</small> <button disabled={busy||dirty} onClick={()=>setEdit({index:i,field:'speech',text:shot.speech})}>修改本镜</button>{edit?.index===i&&<div className="cs-shot-edit"><select aria-label="改稿字段" value={edit.field} onChange={e=>{const field=e.target.value as typeof edit.field;setEdit({...edit,field,text:shot[field]});}}><option value="speech">口播</option><option value="subtitle">字幕</option><option value="visual">画面提示词</option></select><textarea aria-label="本镜改稿" maxLength={2000} value={edit.text} onChange={e=>setEdit({...edit,text:e.target.value})}/><button disabled={busy||!edit.text.trim()} onClick={()=>save('revise')}>保存独立版本</button><button onClick={()=>setEdit(null)}>取消</button></div>}</article>)}<button disabled={busy||dirty} onClick={()=>save('canvas')}>{stage.canvasId?'打开已保存画布':'存到可编辑画布'}</button></>:<p>填写套餐和核销条件后，可在这里核对逐镜画面、口播与字幕。</p>}
+    {stage?<><p>{stage.origin==='member-edit'?'会员改稿':'本地资料编排'} · v{stage.revision}</p>{!stageMatchesFacts&&<p role="status">此版本使用历史团购资料。可切换到「仅用当前团购资料」，或重新生成分镜后交给编导。</p>}{stage.shots.map((shot,i)=><article key={i}><h3>{i+1} · {shot.title}</h3><p>{shot.visual}</p><p>口播　{shot.speech}</p><p>字幕　{shot.subtitle}</p><small>事实依据　{shot.sources.map(k=>factLabels[k]).join('、')}</small> <button disabled={busy||dirty||!stageMatchesFacts} onClick={()=>setEdit({index:i,field:'speech',text:shot.speech})}>修改本镜</button>{edit?.index===i&&<div className="cs-shot-edit"><select aria-label="改稿字段" value={edit.field} onChange={e=>{const field=e.target.value as typeof edit.field;setEdit({...edit,field,text:shot[field]});}}><option value="speech">口播</option><option value="subtitle">字幕</option><option value="visual">画面提示词</option></select><textarea aria-label="本镜改稿" maxLength={2000} value={edit.text} onChange={e=>setEdit({...edit,text:e.target.value})}/><button disabled={busy||!stageMatchesFacts||!edit.text.trim()} onClick={()=>save('revise')}>保存独立版本</button><button onClick={()=>setEdit(null)}>取消</button></div>}</article>)}<button disabled={busy||dirty} onClick={()=>save('canvas')}>{stage.canvasId?'打开已保存画布':'存到可编辑画布'}</button></>:<p>填写套餐和核销条件后，可在这里核对逐镜画面、口播与字幕。</p>}
     </section><aside className="cs-group-recent"><h2>最近项目</h2>{recent.length?recent.map(p=><button key={p.id} disabled={busy} onClick={()=>go(studioUrl(p.id))}>{p.title}<small>v{p.revision}</small></button>):<p>暂无团购项目</p>}</aside>
   </div>;
 }

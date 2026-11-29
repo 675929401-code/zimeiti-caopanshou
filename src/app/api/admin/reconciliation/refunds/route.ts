@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   parsePaymentRefundReconciliationRequest,
@@ -266,6 +267,7 @@ export async function POST(request: NextRequest) {
   }
 
   const actionId = paymentRefundReconciliationActionId(authorization.actor.userId, parsed.idempotencyKey);
+  const auditRequestId = randomUUID();
   const audit = (result: "allowed" | "success" | "failure", reasonCode: string, metadata: Record<string, unknown> = {}) => (
     appendAdminGovernanceAudit({
       actorId: authorization.actor.userId,
@@ -276,7 +278,7 @@ export async function POST(request: NextRequest) {
       reasonCode,
       resource: "payment_refund_reconciliation",
       request,
-      requestKey: parsed.idempotencyKey,
+      requestKey: `${auditRequestId}:${result === "allowed" ? "intent" : "result"}`,
       metadata: {
         actionId,
         attemptId: parsed.attemptId,

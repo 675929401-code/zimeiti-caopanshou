@@ -1,7 +1,9 @@
 /**
  * 登录日志管理 API — 管理员查看登录日志
  */
-import { verifyAdminToken } from "@/lib/admin-auth";
+import { NextRequest } from "next/server";
+import { isIP } from "node:net";
+import { appendAdminGovernanceAudit, authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { beijingCalendarDayWindowStart } from "@/lib/beijing-history-window";
 import {
@@ -15,7 +17,7 @@ const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
   "Cache-Control": "no-store",
 };
-const LOGIN_LOG_COLUMNS = "id,user_id,username,display_name,ip_address,user_agent,login_method,status,fail_reason,created_at";
+const LOGIN_LOG_COLUMNS = "id,user_id,username,display_name,ip_address,network_source,user_agent,login_method,status,fail_reason,created_at";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
@@ -27,17 +29,10 @@ function boundedInteger(value: string | null, fallback: number, min: number, max
   return Math.min(max, Math.max(min, parsed));
 }
 
-export async function GET(request: Request) {
+export async function GET(request: NextRequest) {
   try {
-    // 验证管理员权限
-    const authHeader = request.headers.get("authorization");
-    if (!authHeader?.startsWith("Bearer ")) {
-      return jsonResponse({ error: "未登录", code: "AUTH_REQUIRED" }, 401);
-    }
-    const payload = await verifyAdminToken(authHeader.slice(7));
-    if (!payload || payload.role !== "admin") {
-      return jsonResponse({ error: "无权限", code: "ADMIN_REQUIRED" }, 403);
-    }
+    const access = await authorizeAdminCapability(request, "security.view", { operation: "security_login_log_list" });
+    if (!access.ok) return access.response;
 
     const url = new URL(request.url);
     const page = boundedInteger(url.searchParams.get("page"), 1, 1, 100_000);
@@ -73,20 +68,21 @@ export async function GET(request: Request) {
     }
 
     // 统计摘要
-    let statsQuery = client
-      .from("login_logs")
-      .select("status, login_method");
-    if (userId) statsQuery = statsQuery.eq("user_id", userId);
-    const { data: stats, error: statsError } = await statsQuery;
-    if (statsError) {
-      console.error("[admin/login-logs] summary query failed", statsError);
+    const countLogs = () => {
+      const q = client.from("login_logs").select("id", { count: "exact", head: true });
+      return userId ? q.eq("user_id", userId) : q;
+    };
+    const [totalLogs, succeeded, failed] = await Promise.all([
+      countLogs(), countLogs().eq("status", "success"), countLogs().eq("status", "failed"),
+    ]);
+    if ([totalLogs, succeeded, failed].some((result) => result.error)) {
       return jsonResponse({ error: "登录日志统计暂时不可用", code: "LOGIN_LOGS_SUMMARY_UNAVAILABLE" }, 503);
     }
 
     const summary = {
-      total: stats?.length || 0,
-      success: stats?.filter((s: { status: string }) => s.status === "success").length || 0,
-      failed: stats?.filter((s: { status: string }) => s.status === "failed").length || 0,
+      total: totalLogs.count || 0,
+      success: succeeded.count || 0,
+      failed: failed.count || 0,
       today: 0,
     };
 
@@ -113,7 +109,8 @@ export async function GET(request: Request) {
         normalizeSecurityEventDisplayText(row.display_name, { fallback: "未知用户", maxLength: 80 }),
         { fallback: "未知用户", maxLength: 80 },
       ),
-      ip_address: maskSecurityIp(row.ip_address),
+      ip_address: typeof row.ip_address === "string" && isIP(row.ip_address) ? maskSecurityIp(row.ip_address) : "",
+      network_source: row.network_source ?? null,
       user_agent: redactSecurityListText(row.user_agent, { fallback: "unknown", maxLength: 240 }),
       login_method: normalizeSecurityEventDisplayText(row.login_method, { fallback: "unknown", maxLength: 40 }),
       status: normalizeSecurityEventDisplayText(row.status, { fallback: "unknown", maxLength: 20 }),
@@ -134,6 +131,31 @@ export async function GET(request: Request) {
     console.error("[admin/login-logs] unexpected failure", error);
     return jsonResponse({ error: "登录日志服务暂时不可用", code: "LOGIN_LOGS_INTERNAL_ERROR" }, 500);
   }
+}
+
+/** A single sensitive read requires the same permission and audit as a security investigation. */
+export async function POST(request: NextRequest) {
+  const access = await authorizeAdminCapability(request,"security.manage",{operation:"login_ip_reveal",requireStepUp:true});
+  const headers = {...JSON_HEADERS,"Cache-Control":"private, no-store, max-age=0",Vary:"Authorization, Cookie"};
+  if (!access.ok) {
+    Object.entries(headers).forEach(([k,v])=>access.response.headers.set(k,v));
+    return access.response;
+  }
+  const reply = (body:unknown,status:number) => Response.json(body,{status,headers});
+  const body = await request.json().catch(()=>null);
+  if (typeof body?.id !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(body.id) ||
+      typeof body.reason !== "string" || body.reason.trim().length < 8 || body.reason.length > 240)
+    return reply({error:"请选择一条登录记录，并填写 8 到 240 字的查看原因。"},400);
+  const row = await getSupabaseClient().from("login_logs").select("ip_address").eq("id",body.id).maybeSingle();
+  if (row.error) return reply({error:"暂时无法读取这条记录。"},503);
+  const address = row.data?.ip_address;
+  if (typeof address !== "string" || !isIP(address)) return reply({error:"这条记录没有可查看的完整 IP。"},404);
+  const audited = await appendAdminGovernanceAudit({
+    actorId:access.actor.userId,actorLevel:access.access.adminLevel,permissionKey:"security.manage",
+    resource:"login_log",action:"login_ip_reveal",result:"success",reasonCode:"LOGIN_IP_REVEALED",request,
+    metadata:{loginLogId:body.id,investigationReason:body.reason.trim(),revealedFields:["raw_ip"]},
+  });
+  return audited ? reply({address},200) : reply({error:"查看操作暂时无法记入审计，请重试。"},503);
 }
 
 /** Audit evidence is retired only by the separately controlled retention job. */

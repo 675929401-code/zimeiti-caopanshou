@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 export type PlatformCredentialChange = { model_key: string; credential_ref: string; secret_value: string };
 export type PlatformCredentialMetadata = {
   modelKey: string; credentialRef: string; pendingRevision: string;
-  expectedExists: boolean; expectedRevision: string | null; state: "pending" | "applied";
+  expectedExists: boolean; expectedRevision: string | null; state: "pending" | "applied" | "discarded";
 };
 export const MODEL_MUTATION_REQUEST_UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
@@ -25,10 +25,10 @@ export function normalizeCredentialMetadata(value: unknown): PlatformCredentialM
     const row = input as Record<string, unknown>;
     const modelKey = String(row.modelKey || ""), credentialRef = String(row.credentialRef || ""), pendingRevision = String(row.pendingRevision || "");
     if (!modelKey || seen.has(modelKey) || !credentialRef || !MODEL_MUTATION_REQUEST_UUID.test(pendingRevision)
-      || typeof row.expectedExists !== "boolean" || !["pending", "applied"].includes(String(row.state))
+      || typeof row.expectedExists !== "boolean" || !["pending", "applied", "discarded"].includes(String(row.state))
       || (row.expectedExists && !MODEL_MUTATION_REQUEST_UUID.test(String(row.expectedRevision || "")))
       || (!row.expectedExists && row.expectedRevision !== null)) throw new Error("PLATFORM_CONFIGURATION_CREDENTIAL_METADATA_INVALID");
     seen.add(modelKey);
-    return { modelKey, credentialRef, pendingRevision, expectedExists: row.expectedExists, expectedRevision: row.expectedRevision as string | null, state: row.state as "pending" | "applied" };
+    return { modelKey, credentialRef, pendingRevision, expectedExists: row.expectedExists, expectedRevision: row.expectedRevision as string | null, state: row.state as PlatformCredentialMetadata["state"] };
   }).sort((left, right) => left.modelKey.localeCompare(right.modelKey));
 }

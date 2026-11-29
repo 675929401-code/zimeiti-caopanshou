@@ -79,7 +79,7 @@ export function SpeechComposer({ userId, token, disabled, maxSeconds, audio, onA
     if (!attempt || processing.current) return;
     processing.current = true;
     try {
-      const response = await fetch('/api/voice/generation-status?' + new URLSearchParams({ clientRequestId: attempt.key, phase: 'tts' }), { headers: headers(), cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      const response = await fetch('/api/voice/generation-status?' + new URLSearchParams({ clientRequestId: attempt.key, phase: 'tts', scope: 'digital-human' }), { headers: headers(), cache: 'no-store', signal: AbortSignal.timeout(15000) });
       const result = await response.json(); if (!alive.current || current.current.attempt?.key !== attempt.key) return;
       if (!response.ok) { setMessage('正在查询原配音任务，无需重复合成'); return; }
       const task = result.data;
@@ -138,7 +138,7 @@ export function SpeechComposer({ userId, token, disabled, maxSeconds, audio, onA
     {error && <p className={styles.inlineError} role="alert">{error}</p>}
     {audio && <div className={styles.audioResult}><audio aria-label="试听生成配音" src={audio.url} controls preload="metadata" /><span>{matched ? '已用于当前数字人' : '文案或音色已改变，请重新合成配音'}</span></div>}
     {draft.attempt && <button type="button" onClick={() => void recover()}>查询原配音</button>}
-    <Link className={styles.subtleLink} href="/voice-studio/workspace">在智音工坊查看全部配音记录 →</Link>
+    <Link className={styles.subtleLink} href="/voice-studio/history/digital-human">查看数字人语音记录 →</Link>
     {rechargeOpen && <RechargeDialog open={rechargeOpen} onOpenChange={setRechargeOpen} mode="credits" credits={credits || 0} cashBalance={state.cashBalance} onCreditsUpdated={value => { setCredits(value); void fetchCredits(); }} />}
   </div>;
 }

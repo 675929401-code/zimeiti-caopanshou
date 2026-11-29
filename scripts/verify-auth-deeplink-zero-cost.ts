@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { shouldReturnUnauthenticatedVisitorHome } from "../src/lib/auth-route-boundary";
+import { MAIN_SITE_LOGIN, requiresMainSiteSignIn, shouldReturnUnauthenticatedVisitorHome } from "../src/lib/auth-route-boundary";
+
+assert.equal(MAIN_SITE_LOGIN, "/?login=1");
+assert.equal(shouldReturnUnauthenticatedVisitorHome("/tools"), false);
+assert.equal(shouldReturnUnauthenticatedVisitorHome("/admin/help"), true);
 
 const projectRoot = process.cwd();
 const appContextSource = fs.readFileSync(path.join(projectRoot, "src/contexts/app-context.tsx"), "utf8");
@@ -11,10 +15,12 @@ for (const pathname of [
   "/tools?tab=text",
   "/voice-studio/workspace",
   "/storyboard-workbench",
-  "/admin",
+  "/profile",
+  "/publish-center",
+  "/commerce",
 ]) {
   assert.equal(
-    shouldReturnUnauthenticatedVisitorHome(pathname),
+    requiresMainSiteSignIn(pathname),
     true,
     `${pathname} 必须在无登录会话时返回首页`,
   );
@@ -22,8 +28,6 @@ for (const pathname of [
 
 for (const pathname of [
   "/",
-  "/admin/login",
-  "/admin/superzhujunguo",
   "/login",
   "/register",
   "/forgot-password",
@@ -39,7 +43,7 @@ for (const pathname of [
   "/commerce/canvas-share/public-token",
 ]) {
   assert.equal(
-    shouldReturnUnauthenticatedVisitorHome(pathname),
+    requiresMainSiteSignIn(pathname),
     false,
     `${pathname} 是明确公开入口，不应被深链边界误伤`,
   );
@@ -63,7 +67,7 @@ assert.match(
 
 console.log(JSON.stringify({
   passed: true,
-  protectedSecondaryRoutes: 5,
+  protectedSecondaryRoutes: 7,
   publicRoutes: 16,
   providerRequests: 0,
   databaseWrites: 0,

@@ -26,6 +26,7 @@ type ToolboxMenuProps = {
   navigate?: (href: string) => void;
   pending?: boolean;
   activeOverride?: boolean;
+  label?: string;
 };
 
 export function ToolboxMenu({
@@ -37,6 +38,7 @@ export function ToolboxMenu({
   navigate,
   pending = false,
   activeOverride,
+  label = "效率工具",
 }: ToolboxMenuProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -58,7 +60,7 @@ export function ToolboxMenu({
     <button
       type="button"
       disabled={disabled}
-      aria-label="打开效率工具"
+      aria-label={"打开" + label}
       aria-current={active ? "page" : undefined}
       aria-busy={pending || undefined}
       data-nav-pending={pending ? "true" : undefined}
@@ -71,14 +73,14 @@ export function ToolboxMenu({
         : `nav-pill toolbox-trigger-navigation select-none flex items-center gap-2 whitespace-nowrap transition-colors duration-200 ${active ? "nav-pill-active" : "nav-pill-default"}`
       } ${className}`}
       style={{ ...style, "--nav-icon-color": "#75a9dc" } as CSSProperties}
-      title="打开效率工具"
+      title={"打开" + label}
     >
       {sidebar ? (
         <span className="toolbox-trigger-icon sidebar-shortcut-icon flex h-[30px] w-[30px] items-center justify-center rounded-[9px]" aria-hidden="true">
           <Wrench className="h-[18px] w-[18px]" />
         </span>
       ) : <Wrench className="nav-pill-icon shrink-0" style={{ color: "var(--nav-icon-color)" }} aria-hidden="true" />}
-      <span className={sidebar ? "max-w-full text-center text-[clamp(13px,calc(13px*var(--sidebar-scale,1)),15px)] font-semibold leading-tight" : undefined}>效率工具</span>
+      <span className={sidebar ? "max-w-full text-center text-[clamp(13px,calc(13px*var(--sidebar-scale,1)),15px)] font-semibold leading-tight" : undefined}>{label}</span>
     </button>
   );
 }

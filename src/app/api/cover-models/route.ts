@@ -1,9 +1,9 @@
 import { catalogRatesForMember, withoutCatalogRates } from "@/lib/server/member-model-catalog";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
-import { verifyAdminToken } from "@/lib/admin-auth";
+import { authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
 import { readImagePublicationStates } from "@/lib/image-model-availability";
 import { cleanImageModelText, publicImageModelCapabilities } from "@/lib/image-admin-validation";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { publicMediaBillingCapabilities, toPublicModelDto } from "@/lib/public-model-dto";
 import { publicImageResolutionPrices, resolveImageResolutionPrice } from "@/lib/image-resolution-pricing";
 import { ImageProviderBindingError, resolveImageProviderContract } from "@/lib/image-provider-contract";
@@ -99,16 +99,17 @@ function publicImageCatalogPriority(model: Record<string, unknown>): number {
 
 export async function GET(request: Request) {
   try {
-    // The admin avatar settings need the internal cover_models id/model_name
-    // and activation flag. The public DTO intentionally exposes only pm_* ids
-    // and display metadata, so an authenticated administrator gets a separate
-    // read-only projection here. This route is outside /api/admin and is not a
-    // step-up mutation endpoint; it never returns api_key values.
-    const surface = new URL(request.url).searchParams.get("surface");
-    const authorization = request.headers.get("authorization") || "";
-    const bearer = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
-    const admin = bearer && !surface ? await verifyAdminToken(bearer) : null;
-    if (admin?.role === "admin") {
+    const params = new URL(request.url).searchParams;
+    const surface = params.get("surface");
+    // An ordinary catalog read always uses the public projection.
+    if (params.get("admin") === "1") {
+      const capabilityRequest = request instanceof NextRequest
+        ? request
+        : new NextRequest(request.url, { headers: request.headers });
+      const access = await authorizeAdminCapability(capabilityRequest, "models.manage", {
+        requireStepUp: true, operation: "image_model_configuration_read",
+      });
+      if (!access.ok) return access.response;
       const { data, error } = await getSupabaseClient()
         .from("cover_models")
         .select("id,name,model_name,provider,is_active,is_hidden,sort_order,api_endpoint,api_key")

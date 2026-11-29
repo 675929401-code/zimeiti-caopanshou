@@ -29,7 +29,6 @@ Object.assign(plan.env, {
   FFMPEG_PATH: localFfmpegPath,
   APP_DATA_DIR: path.join(plan.cwd, 'data'),
   BACKUP_DIR: path.join(LOCAL_PREVIEW_DATA_ROOT, 'acceptance-backups'),
-  VOICE_SQLITE_PATH: path.join(LOCAL_PREVIEW_DATA_ROOT, 'voice', 'voice.db'),
   NEXT_TELEMETRY_DISABLED: '1',
 });
 await access(plan.env.VOICE_SQLITE_PATH);

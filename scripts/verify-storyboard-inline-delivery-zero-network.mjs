@@ -39,6 +39,7 @@ function load(file, dependencies = {}) {
 const refs = load('src/lib/generated-image-reference.ts', { zod: { z } });
 const client = load('src/lib/generated-image-client-delivery.ts', { '@/lib/generated-image-reference': refs });
 const board = load('src/lib/storyboard-board-export.ts', {});
+const { STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE } = load('src/lib/storyboard-workspace-access.ts');
 const resultState = load('src/lib/storyboard-image-result-state.ts', {});
 const helperText = candidate.slice(candidate.indexOf('function storyboardGeneratedReceiptFields('), candidate.indexOf('function isWorkbenchRatio('));
 const helperModule = { exports: {} };
@@ -77,7 +78,7 @@ async function receive(data, failDecode = false, failRatio = false, options = {}
   const imageOperation=Symbol('fixture'),owner={current:'user\0fixture'},runRef={current};
   let posts = 0, dataFetches = 0; const patches = [], originalBlobs=new Map();
   const context={
-    module,requestSnapshot,scopeMountedRef:{current:true},contextReadyRef:{current:true},navigationRef:{current:false},imageDownloadOwnerRef:owner,imageSubmissionOwner:owner.current,imageSubmissionOperationsRef:{current:new Map([['card',imageOperation]])},imageSubmissionsRef:{current:new Set(['card'])},imageOperation,
+    module,STORYBOARD_WORKSPACE_HEADER,STORYBOARD_WORKSPACE_SURFACE,requestSnapshot,scopeMountedRef:{current:true},contextReadyRef:{current:true},navigationRef:{current:false},imageDownloadOwnerRef:owner,imageSubmissionOwner:owner.current,imageSubmissionOperationsRef:{current:new Map([['card',imageOperation]])},imageSubmissionsRef:{current:new Set(['card'])},imageOperation,
     current,runRef,card,cardId:'card',userId:'user',token:'fixture',clientTraceId:'trace',clientIdempotencyKey:'key',imageClientRequestFingerprint:'fingerprint',recovering:false,modelName:'public fixture',AbortSignal,URL:blobUrls,
     effectiveImageRatio:run=>run.ratio,assertPlannedDirectorReferencesCurrent:()=>{if(options.preflightRejected)throw Error('fixture reference preflight changed');},
     fetch: async (url, init) => { if (url !== '/api/image/generate') { dataFetches++; throw Error('CSP: connect-src denies non-HTTP scheme'); } assert.equal(init.method, 'POST'); posts++; if(options.networkFailure)throw Error('fixture transport failed');return { ok:options.responseOk!==false,json:async()=>data }; },

@@ -8,7 +8,7 @@
 .badge { flex-shrink: 0; padding: 6px 10px; border: 1px solid #b2ccff; border-radius: 8px; background: #eff4ff; color: #175cd3; font-size: 12px; font-weight: 600; }
 .button, .primaryButton { display: inline-flex; min-height: 38px; align-items: center; justify-content: center; padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--foreground); font-size: 13px; font-weight: 600; line-height: 1.5; cursor: pointer; }
 .button:hover { background: var(--muted); }
-.primaryButton { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
+.primaryButton { composes: brand-action from global; }
 .button:disabled, .primaryButton:disabled { opacity: .45; cursor: default; }
 .button:focus-visible, .primaryButton:focus-visible, .styleSelect:focus-visible { outline: 3px solid #b2ccff; outline-offset: 2px; }
 .notice, .locked { padding: 13px 16px; border: 1px solid #fecd89; border-radius: 10px; background: #fffaeb; color: #7a2e0e; font-size: 13px; line-height: 1.8; }

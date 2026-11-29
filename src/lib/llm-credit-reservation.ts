@@ -47,7 +47,8 @@ export function quoteLlmStreamReservation(request: ChatRequest, config: BillingC
   const roundingAllowance = config.tokenRoundingEnabled ? Math.max(config.tokenRoundingMin, Math.min(config.tokenRoundingMax, config.tokenRoundingUnit)) * 2 : 0;
   const inputBudget = estimateLlmReservationInputBudget(request.messages, roundingAllowance);
   const outputBudget = maxOutput;
-  const quote = calculateCredits(config, inputBudget, outputBudget, 0);
+  const maximumInputRate = Math.max(config.inputCostPerMillion, config.cacheWriteCostPerMillion ?? 0);
+  const quote = calculateCredits({ ...config, inputCostPerMillion: maximumInputRate }, inputBudget, outputBudget, 0);
   if (!Number.isFinite(quote.creditsCharged) || quote.creditsCharged < 0) return null;
   return { amount: quote.creditsCharged, inputBudget, outputBudget, maxOutput };
 }

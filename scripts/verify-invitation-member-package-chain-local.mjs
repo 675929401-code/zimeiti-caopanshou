@@ -305,14 +305,16 @@ export async function main() {
 
     if (priorAssignment.rowCount === 0) {
       await assignedRow.getByTestId("open-member-package").click();
-      const packageDialog = adminPage.getByRole("dialog", { name: /给 .*配置会员套餐/u });
+      const packageDialog = adminPage.getByRole("dialog", { name: "发放会员套餐", exact: true });
       await packageDialog.waitFor({ state: "visible", timeout: 20_000 });
       await closeOptionalOverlays(adminPage);
       await adminPage.waitForTimeout(1_000);
       await packageDialog.getByRole("button", { name: /超级\s*VIP/u }).click();
-      assert.match(await packageDialog.innerText(), /新增导航或智能体分类会自动出现在这里，但默认不勾选/u);
-      adminPage.once("dialog", async (confirmation) => confirmation.accept());
+      await packageDialog.getByTestId("member-package-review-button").click();
+      await packageDialog.getByTestId("member-package-notice-preview").waitFor();
       await packageDialog.getByTestId("member-package-assign").click();
+      await packageDialog.getByTestId("member-package-delivery-receipt").waitFor();
+      await packageDialog.getByRole("button", { name: "完成", exact: true }).click();
       await packageDialog.waitFor({ state: "hidden", timeout: 30_000 });
       assignedRow = adminPage.getByTestId("invitation-attribution-row").filter({ hasText: demo.assignedInvitee.displayName });
       await assignedRow.getByRole("button", { name: "查看新人套餐回执" }).waitFor({ state: "visible", timeout: 30_000 });
@@ -409,14 +411,14 @@ export async function main() {
     report.assertions.packageReceiptWalletPermissionAndRecipientsAreAtomic = true;
 
     await assignedRow.getByRole("button", { name: "查看新人套餐回执" }).click();
-    const receiptDialog = adminPage.getByRole("dialog", { name: /给 .*配置会员套餐/u });
+    const receiptDialog = adminPage.getByRole("dialog", { name: "发放会员套餐", exact: true });
     await receiptDialog.getByTestId("member-package-receipt").waitFor({ state: "visible", timeout: 20_000 });
     assert.match(await receiptDialog.innerText(), /超级.*VIP/iu);
     assert.match(await receiptDialog.innerText(), new RegExp(`${asNumber(superVipTemplate.credits).toLocaleString("en-US")} 积分`, "u"));
     const receiptShot = path.join(evidenceDir, "02-admin-package-receipt-1440x900.png");
     await adminPage.screenshot({ path: receiptShot, fullPage: true });
     report.screenshots.push(receiptShot);
-    await receiptDialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await receiptDialog.getByRole("button", { name: "完成", exact: true }).click();
 
     if (priorAssignment.rowCount > 0 && priorAssignment.rows[0].notification_id) {
       await client.query(
@@ -823,8 +825,9 @@ export async function main() {
     await adminPage.goto(`${origin}/admin?tab=users&member=${encodeURIComponent(pendingUserId)}`, { waitUntil: "domcontentloaded", timeout: 45_000 });
     await adminPage.getByTestId("admin-member-card").filter({ hasText: pendingProfile.displayName }).waitFor({ state: "visible", timeout: 30_000 });
     const pendingCard = adminPage.getByTestId("admin-member-card").filter({ hasText: pendingProfile.displayName });
+    await pendingCard.getByTestId("member-more-actions").click();
     await pendingCard.getByTestId("open-member-package-from-user").click();
-    const memberPackageDialog = adminPage.getByRole("dialog", { name: /给 .*配置会员套餐/u });
+    const memberPackageDialog = adminPage.getByRole("dialog", { name: "发放会员套餐", exact: true });
     await memberPackageDialog.waitFor({ state: "visible", timeout: 20_000 });
     await memberPackageDialog.getByRole("button", { name: /体验包/u }).first().waitFor({ state: "visible", timeout: 20_000 });
     assert.match(await memberPackageDialog.innerText(), /体验包/u);

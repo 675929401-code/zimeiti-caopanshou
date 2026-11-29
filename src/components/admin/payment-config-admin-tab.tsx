@@ -1,23 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
 const inputCls = "w-full px-3 py-2.5 bg-[var(--card)] border border-[var(--border)] rounded-xl text-sm text-[var(--foreground)] outline-none focus:border-[var(--primary)] transition-colors placeholder-[var(--muted-foreground)]";
 const labelCls = "block text-sm text-[var(--secondary-foreground)] mb-1.5";
-const cardCls = "bg-[var(--card)] rounded-2xl p-6 border border-[var(--border)]";
+const cardCls = "bg-[var(--card)] rounded-lg p-4 border border-[var(--border)]";
 const btnPrimary = "px-4 py-2.5 bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] rounded-xl text-sm font-semibold hover:bg-[var(--accent)] hover:border-[var(--primary)]/30 transition-colors";
 
 export function PaymentConfigAdminTab({
   token,
   sensitiveUnlocked,
+  hasBillingViewPermission,
   canViewBilling,
+  onOpenReconciliation,
   onRequestUnlock,
+  onUnsavedConfigChange,
 }: {
   token: string | null;
   sensitiveUnlocked: boolean;
+  hasBillingViewPermission: boolean;
   canViewBilling: boolean;
+  onOpenReconciliation?: (order?: string) => void;
   onRequestUnlock: () => void;
+  onUnsavedConfigChange: (dirty: boolean) => void;
 }) {
+  const [activeSection, setActiveSection] = useState<"orders" | "methods" | "channels">("orders");
+  const section = !hasBillingViewPermission && activeSection === "orders" ? "channels" : activeSection;
   // 支付方式状态
   const [methods, setMethods] = useState<Array<{
     id: string; name: string; code: string; icon: string; provider: string;
@@ -33,28 +41,11 @@ export function PaymentConfigAdminTab({
 
   // 订单状态
   const orderRead = useRef(0);
-  const [orderInspection, setOrderInspection] = useState<Record<string,string>>({});
-  async function inspectOrder(orderId: string) {
-    if (!token || !canViewBilling) return;
-    const revision = orderRead.current;
-    setOrderInspection(previous => ({...previous,[orderId]: "核对中…"}));
-    let message = "暂时无法核对，请重试";
-    try {
-      const response = await fetch("/api/admin/payment-reconcile?order="+encodeURIComponent(orderId), {
-        headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(15000),
-      });
-      if (!response.ok) throw new Error("ORDER_INSPECTION_FAILED");
-      const data = await response.json();
-      if (data.orderId !== orderId || data.writePerformed !== false) throw new Error("ORDER_INSPECTION_MISMATCH");
-      const channel = data.channel?.amountMatches === false ? "渠道金额不符" : data.channel?.status === "OD" ? "渠道显示已付，需核签名回执" :
-        data.channel?.status === "WP" ? "渠道显示待支付" : data.channel?.status === "CD" ? "渠道显示已关闭，需核实" : "渠道记录未能核实";
-      const legacy = data.legacy === "matched" ? "找到同账户、同订单、同金额的旧入账流水，请勿重复补款" :
-        data.legacy === "missing" ? "未找到关联旧入账流水" : data.legacy === "conflict" ? "旧流水冲突" : "旧流水读取失败";
-      message = channel + "。"+legacy+"。";
-    } catch {}
-    if (revision === orderRead.current) setOrderInspection(previous => ({...previous,[orderId]: message}));
-  }
+  const methodRead = useRef(0);
+  const configRead = useRef(0);
   const [orderError, setOrderError] = useState("");
+  const [copyNotice, setCopyNotice] = useState("");
+  const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
   const [summaryScope, setSummaryScope] = useState("");
   const [orders, setOrders] = useState<Array<{
     id: string; user_id: string; trade_order_id: string; type: string;
@@ -63,6 +54,7 @@ export function PaymentConfigAdminTab({
     payment_url: string | null; expire_at: string | null;
     paid_at: string | null; created_at: string;
     settlementStatus?: string; settlementIssues?: string[];
+    memberName?: string | null; memberAccount?: string | null; memberLookupFailed?: boolean;
   }>>([]);
   const [orderSummary, setOrderSummary] = useState<{
     totalOrders: number; totalAmount: number; successAmount: number;
@@ -90,8 +82,13 @@ export function PaymentConfigAdminTab({
   const [configLoading, setConfigLoading] = useState(false);
   const [configLoaded, setConfigLoaded] = useState(false);
   const [configError, setConfigError] = useState("");
+  const [configDirty, setConfigDirty] = useState({ xunhu: false, epay: false });
+  const unsavedConfig = sensitiveUnlocked && (configDirty.xunhu || configDirty.epay);
+  useEffect(() => { onUnsavedConfigChange(unsavedConfig); }, [onUnsavedConfigChange, unsavedConfig]);
+  useEffect(() => () => onUnsavedConfigChange(false), [onUnsavedConfigChange]);
 
-  const loadMethods = async () => {
+  const loadMethods = useCallback(async () => {
+    const read = ++methodRead.current;
     if (!token || !sensitiveUnlocked) {
       setMethods([]);
       setMethodStats({});
@@ -104,22 +101,23 @@ export function PaymentConfigAdminTab({
       setMethodsLoading(true);
       const res = await fetch("/api/admin/payment-methods", {
         headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
       });
       if (res.ok) {
         const data = await res.json();
+        if (read !== methodRead.current) return;
         setMethods(data.methods || []);
         setMethodStats(data.stats || {});
       }
     } catch (err) {
-      console.error("加载支付方式失败:", err);
+      if (read === methodRead.current) console.error("加载支付方式失败:", err);
     } finally {
-      setMethodsLoading(false);
+      if (read === methodRead.current) setMethodsLoading(false);
     }
-  };
+  }, [sensitiveUnlocked, token]);
 
   const loadOrders = useCallback(async (page = 1, status = "") => {
     const read = ++orderRead.current;
-    setOrderInspection({});
     if (!token || !canViewBilling) {
       setOrdersLoading(false);
       return;
@@ -153,10 +151,13 @@ export function PaymentConfigAdminTab({
   }, [token, canViewBilling]);
 
   // 加载支付渠道配置
-  const loadPaymentConfig = async () => {
+  const loadPaymentConfig = useCallback(async (scope?: "xunhu" | "epay") => {
+    const read = ++configRead.current;
     if (!token || !sensitiveUnlocked) {
+      setConfigLoading(false);
       setConfigLoaded(false);
       setConfigError("");
+      setConfigDirty({ xunhu: false, epay: false });
       setXunhuConfig({
         xunhu_appid: "", xunhu_secret: "", xunhu_gateway: "",
         xunhu_gateway_backup: "", xunhu_wap_url: "",
@@ -174,12 +175,14 @@ export function PaymentConfigAdminTab({
     try {
       const res = await fetch("/api/admin/payment-config", {
         headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
       });
       const data = await res.json().catch(() => ({}));
+      if (read !== configRead.current) return;
       if (!res.ok) {
         throw new Error(data.error || "支付密钥配置读取失败");
       }
-      setXunhuConfig({
+      if (scope !== "epay") setXunhuConfig({
         xunhu_appid: data.settings?.xunhu_appid || "",
         xunhu_secret: "",
         xunhu_gateway: data.settings?.xunhu_gateway || "",
@@ -189,21 +192,23 @@ export function PaymentConfigAdminTab({
         xunhu_refund_gateway_backup: data.settings?.xunhu_refund_gateway_backup || "",
         xunhu_secret_configured: data.settings?.xunhu_secret_configured === true,
       });
-      setEpayConfig({
+      if (scope !== "xunhu") setEpayConfig({
         epay_pid: data.settings?.epay_pid || "",
         epay_key: "",
         epay_gateway: data.settings?.epay_gateway || "",
         epay_key_configured: data.settings?.epay_key_configured === true,
       });
+      setConfigDirty((current) => scope ? { ...current, [scope]: false } : { xunhu: false, epay: false });
       setConfigLoaded(true);
     } catch (err) {
+      if (read !== configRead.current) return;
       console.error("加载支付配置失败:", err);
       setConfigLoaded(false);
       setConfigError(err instanceof Error ? err.message : "支付密钥配置读取失败");
     } finally {
-      setConfigLoading(false);
+      if (read === configRead.current) setConfigLoading(false);
     }
-  };
+  }, [sensitiveUnlocked, token]);
 
   useEffect(() => {
     setOrders([]);
@@ -219,15 +224,13 @@ export function PaymentConfigAdminTab({
 
   useEffect(() => {
     void loadMethods();
-  // Payment methods share the payment.settings.manage step-up boundary. A lock
-  // transition must clear the protected snapshot; an unlock transition reads it.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sensitiveUnlocked, token]);
+    return () => { methodRead.current += 1; };
+  }, [loadMethods]);
 
   useEffect(() => {
     void loadPaymentConfig();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sensitiveUnlocked, token]);
+    return () => { configRead.current += 1; };
+  }, [loadPaymentConfig]);
 
   // 保存支付方式
   const handleSaveMethod = async () => {
@@ -323,6 +326,7 @@ export function PaymentConfigAdminTab({
       setConfigError("支付配置尚未成功读取，请重新读取后再保存");
       return;
     }
+    const read = configRead.current;
     setConfigSaving(true);
     setConfigError("");
     try {
@@ -351,7 +355,9 @@ export function PaymentConfigAdminTab({
         body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => ({}));
+      if (read !== configRead.current) return;
       if (res.ok) {
+        setConfigDirty((current) => ({ ...current, [configType]: false }));
         alert(data.warning || (configType === "xunhu" ? "迅虎支付配置已保存" : "易支付配置已保存"));
         if (configType === "xunhu") {
           setXunhuConfig((current) => ({
@@ -366,7 +372,7 @@ export function PaymentConfigAdminTab({
             epay_key_configured: Boolean(current.epay_key.trim()) || current.epay_key_configured,
           }));
         }
-        await loadPaymentConfig();
+        await loadPaymentConfig(configType);
       } else {
         if (res.status === 428 || data.code === "ADMIN_STEP_UP_REQUIRED") onRequestUnlock();
         throw new Error(data.error || "保存失败");
@@ -392,22 +398,35 @@ export function PaymentConfigAdminTab({
 
   const getStatusBadge = (status: string) => {
     switch (status) {
-      case "paid": return <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-400 rounded text-xs">已支付</span>;
-      case "pending": return <span className="px-2 py-0.5 bg-amber-500/20 text-amber-400 rounded text-xs">待支付</span>;
-      case "failed": return <span className="px-2 py-0.5 bg-red-500/20 text-red-400 rounded text-xs">失败</span>;
-      case "expired": return <span className="px-2 py-0.5 bg-gray-500/20 text-gray-400 rounded text-xs">已过期</span>;
-      default: return <span className="px-2 py-0.5 bg-gray-500/20 text-gray-400 rounded text-xs">{status}</span>;
+      case "paid": return <span className="px-2 py-0.5 bg-emerald-50 text-emerald-800 rounded text-xs">已支付</span>;
+      case "pending": return <span className="px-2 py-0.5 bg-amber-50 text-amber-800 rounded text-xs">待支付</span>;
+      case "failed": return <span className="px-2 py-0.5 bg-red-50 text-red-700 rounded text-xs">失败</span>;
+      case "refunded": return <span className="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-700">已退款</span>;
+      case "expired": return <span className="px-2 py-0.5 bg-gray-100 text-gray-700 rounded text-xs">已过期</span>;
+      default: return <span className="px-2 py-0.5 bg-gray-100 text-gray-700 rounded text-xs">{status}</span>;
     }
   };
 
   return (
     <div className="space-y-6" data-testid="payment-system-control-plane">
-      <section className="rounded-2xl border border-[#d0d5dd] bg-white p-5 shadow-sm" data-testid="payment-key-status">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="text-xl font-semibold">支付系统</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">维护商户渠道、会员支付方式与订单记录。</p></div>
+        {canViewBilling && <div className="flex flex-wrap items-center gap-2">
+          {onOpenReconciliation && <button type="button" className={btnPrimary} onClick={() => onOpenReconciliation()}>支付对账与退款</button>}
+        </div>}
+      </header>
+      <nav aria-label="支付系统栏目" className="flex flex-wrap gap-5 border-b">
+        {([["orders", "支付订单"], ["methods", "支付方式"], ["channels", "商户渠道"]] as const)
+          .filter(([key]) => key !== "orders" || hasBillingViewPermission)
+          .map(([key, label]) => <button key={key} type="button" aria-current={section === key ? "page" : undefined}
+            onClick={() => setActiveSection(key)} className={`border-b-2 pb-2 text-sm ${section === key ? "border-[var(--primary)] font-semibold text-[var(--primary)]" : "border-transparent text-[var(--muted-foreground)]"}`}>{label}</button>)}
+      </nav>
+      {section === "channels" && <>
+      <section className="rounded-lg border border-[#d0d5dd] bg-white p-4" data-testid="payment-key-status">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#175cd3]">Payment Control Plane</p>
-            <h2 className="mt-1 text-xl font-black text-[#172033]">支付系统</h2>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-[#667085]">支付方式、商户密钥、下单接口、异步回调和订单对账使用同一套服务端配置。密钥不会回传到浏览器，只显示是否已配置。</p>
+            <h3 className="text-base font-semibold">商户凭据</h3>
+            <p className="mt-1 text-sm text-[var(--muted-foreground)]">查看各渠道的密钥配置状态，或更新商户凭据。</p>
           </div>
           <div className={`rounded-full px-3 py-1.5 text-xs font-bold ${sensitiveUnlocked ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
             {sensitiveUnlocked ? "密钥配置已临时解锁" : "密钥配置已锁定"}
@@ -424,13 +443,14 @@ export function PaymentConfigAdminTab({
           </div>
         )}
 
+        {unsavedConfig && <p className="mt-3 text-sm text-[var(--muted-foreground)]" role="status">商户渠道有未保存的修改。</p>}
         {sensitiveUnlocked && configLoading && (
           <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-800">正在读取服务端支付配置…</div>
         )}
         {configError && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" data-testid="payment-config-error">
             <span>{configError}</span>
-            {sensitiveUnlocked && <button type="button" onClick={() => void loadPaymentConfig()} className="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-bold">重新读取</button>}
+            {sensitiveUnlocked && <button type="button" onClick={() => { if (!unsavedConfig || window.confirm("重新读取将放弃未保存的商户渠道修改，确定继续？")) void loadPaymentConfig(); }} disabled={configSaving || configLoading} className="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-bold">重新读取</button>}
           </div>
         )}
         {sensitiveUnlocked && configLoaded && !configError && (
@@ -445,42 +465,42 @@ export function PaymentConfigAdminTab({
       <div className={cardCls}>
         <div className="mb-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-lg font-bold text-[var(--foreground)]">迅虎支付（虎皮椒）配置</h3>
+            <h3 className="text-lg font-semibold tabular-nums">迅虎支付（虎皮椒）配置</h3>
             <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${xunhuConfig.xunhu_secret_configured ? "bg-emerald-500/10 text-emerald-600" : "bg-amber-500/10 text-amber-600"}`}>{sensitiveUnlocked ? (xunhuConfig.xunhu_secret_configured ? "密钥已配置" : "密钥未配置") : "解锁后读取状态"}</span>
           </div>
           <p className="text-xs text-[var(--muted-foreground)] mt-1">服务端下单、支付回调和退款共用该配置；保存后立即刷新服务端配置缓存。</p>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <fieldset className="grid grid-cols-1 md:grid-cols-2 gap-4" disabled={configSaving} onChange={() => setConfigDirty((current) => current.xunhu ? current : { ...current, xunhu: true })}>
           <div>
             <label className={labelCls}>App ID</label>
-            <input className={inputCls} value={xunhuConfig.xunhu_appid} onChange={e => setXunhuConfig(c => ({ ...c, xunhu_appid: e.target.value }))} placeholder={sensitiveUnlocked ? "迅虎支付 App ID" : "验证管理员密码后读取"} disabled={!sensitiveUnlocked || configLoading} />
+            <input className={inputCls} value={sensitiveUnlocked ? xunhuConfig.xunhu_appid : ""} onChange={e => setXunhuConfig(c => ({ ...c, xunhu_appid: e.target.value }))} placeholder={sensitiveUnlocked ? "迅虎支付 App ID" : "验证管理员密码后读取"} disabled={!sensitiveUnlocked || configLoading} />
           </div>
           <div>
             <label className={labelCls}>App Secret</label>
-            <input className={inputCls} type="password" value={xunhuConfig.xunhu_secret} onChange={e => setXunhuConfig(c => ({ ...c, xunhu_secret: e.target.value }))} placeholder={!sensitiveUnlocked ? "验证管理员密码后编辑" : xunhuConfig.xunhu_secret_configured ? "已配置；留空保留原密钥" : "输入迅虎支付密钥"} disabled={!sensitiveUnlocked || configLoading} autoComplete="new-password" />
+            <input className={inputCls} type="password" value={sensitiveUnlocked ? xunhuConfig.xunhu_secret : ""} onChange={e => setXunhuConfig(c => ({ ...c, xunhu_secret: e.target.value }))} placeholder={!sensitiveUnlocked ? "验证管理员密码后编辑" : xunhuConfig.xunhu_secret_configured ? "已配置；留空保留原密钥" : "输入迅虎支付密钥"} disabled={!sensitiveUnlocked || configLoading} autoComplete="new-password" />
           </div>
           <div>
             <label className={labelCls}>正式网关</label>
-            <input className={inputCls} value={xunhuConfig.xunhu_gateway} onChange={e => setXunhuConfig(c => ({ ...c, xunhu_gateway: e.target.value }))} placeholder="https://api.xunhupay.com/payment/do.html" disabled={!sensitiveUnlocked || configLoading} />
+            <input className={inputCls} value={sensitiveUnlocked ? xunhuConfig.xunhu_gateway : ""} onChange={e => setXunhuConfig(c => ({ ...c, xunhu_gateway: e.target.value }))} placeholder="https://api.xunhupay.com/payment/do.html" disabled={!sensitiveUnlocked || configLoading} />
           </div>
           <div>
             <label className={labelCls}>备用网关</label>
-            <input className={inputCls} value={xunhuConfig.xunhu_gateway_backup} onChange={e => setXunhuConfig(c => ({ ...c, xunhu_gateway_backup: e.target.value }))} placeholder="https://api.dpweixin.com/payment/do.html" disabled={!sensitiveUnlocked || configLoading} />
+            <input className={inputCls} value={sensitiveUnlocked ? xunhuConfig.xunhu_gateway_backup : ""} onChange={e => setXunhuConfig(c => ({ ...c, xunhu_gateway_backup: e.target.value }))} placeholder="https://api.dpweixin.com/payment/do.html" disabled={!sensitiveUnlocked || configLoading} />
           </div>
           <div>
             <label className={labelCls} htmlFor="xunhu-payment-origin">支付通知与付款返回域名</label>
-            <input id="xunhu-payment-origin" className={inputCls} value={xunhuConfig.xunhu_wap_url} onChange={e => setXunhuConfig(c => ({ ...c, xunhu_wap_url: e.target.value }))} placeholder="https://your-domain.com" disabled={!sensitiveUnlocked || configLoading} aria-describedby="xunhu-payment-origin-help" />
+            <input id="xunhu-payment-origin" className={inputCls} value={sensitiveUnlocked ? xunhuConfig.xunhu_wap_url : ""} onChange={e => setXunhuConfig(c => ({ ...c, xunhu_wap_url: e.target.value }))} placeholder="https://your-domain.com" disabled={!sensitiveUnlocked || configLoading} aria-describedby="xunhu-payment-origin-help" />
             <p id="xunhu-payment-origin-help" className="mt-1 text-xs text-[var(--muted-foreground)]">填写正式网站的 HTTPS 域名。保存后，新订单使用此域名接收付款通知并显示到账结果。</p>
           </div>
           <div>
             <label className={labelCls}>退款网关</label>
-            <input className={inputCls} value={xunhuConfig.xunhu_refund_gateway} onChange={e => setXunhuConfig(c => ({ ...c, xunhu_refund_gateway: e.target.value }))} placeholder="https://api.xunhupay.com/payment/refund.html" disabled={!sensitiveUnlocked || configLoading} />
+            <input className={inputCls} value={sensitiveUnlocked ? xunhuConfig.xunhu_refund_gateway : ""} onChange={e => setXunhuConfig(c => ({ ...c, xunhu_refund_gateway: e.target.value }))} placeholder="https://api.xunhupay.com/payment/refund.html" disabled={!sensitiveUnlocked || configLoading} />
           </div>
           <div>
             <label className={labelCls}>备用退款网关</label>
-            <input className={inputCls} value={xunhuConfig.xunhu_refund_gateway_backup} onChange={e => setXunhuConfig(c => ({ ...c, xunhu_refund_gateway_backup: e.target.value }))} placeholder="可选，仅用于明确的人工灾备配置" disabled={!sensitiveUnlocked || configLoading} />
+            <input className={inputCls} value={sensitiveUnlocked ? xunhuConfig.xunhu_refund_gateway_backup : ""} onChange={e => setXunhuConfig(c => ({ ...c, xunhu_refund_gateway_backup: e.target.value }))} placeholder="可选，仅用于明确的人工灾备配置" disabled={!sensitiveUnlocked || configLoading} />
           </div>
-        </div>
+        </fieldset>
         <button onClick={() => sensitiveUnlocked ? handleSavePaymentConfig("xunhu") : onRequestUnlock()} disabled={configSaving || configLoading || (sensitiveUnlocked && !configLoaded)} className={`${btnPrimary} mt-4 ${(configSaving || configLoading || (sensitiveUnlocked && !configLoaded)) ? 'opacity-50' : ''}`} data-testid="save-xunhu-payment-config">
           {!sensitiveUnlocked ? "验证密码后配置" : !configLoaded ? "读取配置后保存" : configSaving ? "保存中..." : "保存迅虎配置"}
         </button>
@@ -490,35 +510,36 @@ export function PaymentConfigAdminTab({
       <div className={cardCls}>
         <div className="mb-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-lg font-bold text-[var(--foreground)]">易支付（EPay）配置</h3>
+            <h3 className="text-lg font-semibold tabular-nums">易支付（EPay）配置</h3>
             <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${epayConfig.epay_key_configured ? "bg-emerald-500/10 text-emerald-600" : "bg-amber-500/10 text-amber-600"}`}>{sensitiveUnlocked ? (epayConfig.epay_key_configured ? "密钥已配置" : "密钥未配置") : "解锁后读取状态"}</span>
           </div>
           <p className="text-xs text-[var(--muted-foreground)] mt-1">支持微信、支付宝和 QQ 钱包等支付方式；服务端签名和回调验签只读取已保存的密钥。</p>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <fieldset className="grid grid-cols-1 md:grid-cols-2 gap-4" disabled={configSaving} onChange={() => setConfigDirty((current) => current.epay ? current : { ...current, epay: true })}>
           <div>
             <label className={labelCls}>商户PID</label>
-            <input className={inputCls} value={epayConfig.epay_pid} onChange={e => setEpayConfig(c => ({ ...c, epay_pid: e.target.value }))} placeholder={sensitiveUnlocked ? "易支付商户 ID" : "验证管理员密码后读取"} disabled={!sensitiveUnlocked || configLoading} />
+            <input className={inputCls} value={sensitiveUnlocked ? epayConfig.epay_pid : ""} onChange={e => setEpayConfig(c => ({ ...c, epay_pid: e.target.value }))} placeholder={sensitiveUnlocked ? "易支付商户 ID" : "验证管理员密码后读取"} disabled={!sensitiveUnlocked || configLoading} />
           </div>
           <div>
             <label className={labelCls}>商户密钥(Key)</label>
-            <input className={inputCls} type="password" value={epayConfig.epay_key} onChange={e => setEpayConfig(c => ({ ...c, epay_key: e.target.value }))} placeholder={!sensitiveUnlocked ? "验证管理员密码后编辑" : epayConfig.epay_key_configured ? "已配置；留空保留原密钥" : "输入易支付商户密钥"} disabled={!sensitiveUnlocked || configLoading} autoComplete="new-password" />
+            <input className={inputCls} type="password" value={sensitiveUnlocked ? epayConfig.epay_key : ""} onChange={e => setEpayConfig(c => ({ ...c, epay_key: e.target.value }))} placeholder={!sensitiveUnlocked ? "验证管理员密码后编辑" : epayConfig.epay_key_configured ? "已配置；留空保留原密钥" : "输入易支付商户密钥"} disabled={!sensitiveUnlocked || configLoading} autoComplete="new-password" />
           </div>
           <div>
             <label className={labelCls}>网关地址</label>
-            <input className={inputCls} value={epayConfig.epay_gateway} onChange={e => setEpayConfig(c => ({ ...c, epay_gateway: e.target.value }))} placeholder="如：https://pay.example.com" disabled={!sensitiveUnlocked || configLoading} />
+            <input className={inputCls} value={sensitiveUnlocked ? epayConfig.epay_gateway : ""} onChange={e => setEpayConfig(c => ({ ...c, epay_gateway: e.target.value }))} placeholder="如：https://pay.example.com" disabled={!sensitiveUnlocked || configLoading} />
           </div>
-        </div>
+        </fieldset>
         <button onClick={() => sensitiveUnlocked ? handleSavePaymentConfig("epay") : onRequestUnlock()} disabled={configSaving || configLoading || (sensitiveUnlocked && !configLoaded)} className={`${btnPrimary} mt-4 ${(configSaving || configLoading || (sensitiveUnlocked && !configLoaded)) ? 'opacity-50' : ''}`} data-testid="save-epay-payment-config">
           {!sensitiveUnlocked ? "验证密码后配置" : !configLoaded ? "读取配置后保存" : configSaving ? "保存中..." : "保存易支付配置"}
         </button>
       </div>
 
+      </>}
       {/* 支付方式管理 */}
-      <div className={cardCls}>
+      {section === "methods" && <div className={cardCls}>
         <div className="flex items-center justify-between mb-6">
           <div>
-            <h3 className="text-lg font-bold text-[var(--foreground)]">支付方式管理</h3>
+            <h3 className="text-lg font-semibold tabular-nums">支付方式管理</h3>
             <p className="text-xs text-[var(--muted-foreground)] mt-1">管理可用的支付方式，配置支付渠道参数</p>
           </div>
           <button
@@ -653,8 +674,8 @@ export function PaymentConfigAdminTab({
                         onClick={() => handleToggleActive(m)}
                         className={`px-2 py-0.5 rounded text-xs cursor-pointer ${
                           m.is_active
-                            ? "bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30"
-                            : "bg-gray-500/20 text-gray-400 hover:bg-gray-500/30"
+                            ? "bg-emerald-50 text-emerald-800 hover:bg-emerald-500/30"
+                            : "bg-gray-100 text-gray-700 hover:bg-gray-500/30"
                         }`}
                       >
                         {m.is_active ? "已启用" : "已禁用"}
@@ -673,19 +694,20 @@ export function PaymentConfigAdminTab({
             </table>
           </div>
         )}
-      </div>
+      </div>}
 
       {/* 支付订单列表 */}
-      {canViewBilling ? (
-      <div className={cardCls} data-testid="payment-order-ledger">
+      {section === "orders" && canViewBilling ? (
+      <div id="payment-order-ledger" className={cardCls} data-testid="payment-order-ledger">
         <div className="flex items-center justify-between mb-6">
           <div>
-            <h3 className="text-lg font-bold text-[var(--foreground)]">支付订单</h3>
+            <h3 className="text-lg font-semibold tabular-nums">支付订单</h3>
             <p className="text-xs text-[var(--muted-foreground)] mt-1">订单状态来自支付记录，钱包到账状态按渠道回执与钱包流水核对。{summaryScope && ` 统计范围为${summaryScope}。`}</p>
           </div>
           <div className="flex items-center gap-2">
             <select
               className={`${inputCls} !w-auto !py-1.5 text-xs`}
+              aria-label="支付订单状态"
               value={orderStatusFilter}
               onChange={e => { setOrderStatusFilter(e.target.value); loadOrders(1, e.target.value); }}
             >
@@ -694,36 +716,37 @@ export function PaymentConfigAdminTab({
               <option value="paid">已支付</option>
               <option value="failed">失败</option>
               <option value="expired">已过期</option>
+              <option value="refunded">已退款</option>
             </select>
           </div>
         </div>
 
         {orderError && <p role="alert">{orderError} <button type="button" onClick={() => loadOrders(orderPage, orderStatusFilter)}>重新查询</button></p>}
         {/* 统计概览 */}
-        {summaryScope && !ordersLoading && <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
-          <div className="p-3 bg-[var(--border)]/20 rounded-xl text-center">
+        {summaryScope && !ordersLoading && <div className="mb-4 grid grid-cols-2 gap-y-3 border-y border-[var(--border)] py-3 md:grid-cols-5">
+          <div className="px-3 border-l border-[var(--border)] first:border-l-0">
             <div className="text-xs text-[var(--muted-foreground)]">总订单</div>
-            <div className="text-lg font-bold text-[var(--foreground)]">{orderSummary.totalOrders}</div>
+            <div className="text-lg font-semibold tabular-nums">{orderSummary.totalOrders}</div>
           </div>
-          <div className="p-3 bg-[var(--border)]/20 rounded-xl text-center">
-            <div className="text-xs text-[var(--muted-foreground)]">总金额</div>
-            <div className="text-lg font-bold text-[var(--foreground)]">¥{orderSummary.totalAmount.toFixed(2)}</div>
+          <div className="px-3 border-l border-[var(--border)] first:border-l-0">
+            <div className="text-xs text-[var(--muted-foreground)]">订单金额合计</div>
+            <div className="text-lg font-semibold tabular-nums">¥{orderSummary.totalAmount.toFixed(2)}</div>
           </div>
-          <div className="p-3 bg-[var(--border)]/20 rounded-xl text-center">
-            <div className="text-xs text-[var(--muted-foreground)]">成功金额</div>
-            <div className="text-lg font-bold text-emerald-400">¥{orderSummary.successAmount.toFixed(2)}</div>
+          <div className="px-3 border-l border-[var(--border)] first:border-l-0">
+            <div className="text-xs text-[var(--muted-foreground)]">已支付订单金额</div>
+            <div className="text-lg font-semibold tabular-nums">¥{orderSummary.successAmount.toFixed(2)}</div>
           </div>
-          <div className="p-3 bg-[var(--border)]/20 rounded-xl text-center">
+          <div className="px-3 border-l border-[var(--border)] first:border-l-0">
             <div className="text-xs text-[var(--muted-foreground)]">已支付 / 待付</div>
             <div className="text-lg font-bold">
-              <span className="text-emerald-400">{orderSummary.successCount}</span>
+              <span className="font-semibold">{orderSummary.successCount}</span>
               <span className="text-[var(--muted-foreground)]"> / </span>
-              <span className="text-amber-400">{orderSummary.pendingCount}</span>
+              <span className="font-semibold">{orderSummary.pendingCount}</span>
             </div>
           </div>
-          <div className="p-3 bg-[var(--border)]/20 rounded-xl text-center">
+          <div className="px-3 border-l border-[var(--border)] first:border-l-0">
             <div className="text-xs text-[var(--muted-foreground)]">已支付占比</div>
-            <div className="text-lg font-bold text-[var(--foreground)]">
+            <div className="text-lg font-semibold tabular-nums">
               {orderSummary.totalOrders > 0 ? Math.round(orderSummary.successCount / orderSummary.totalOrders * 100) : 0}%
             </div>
           </div>
@@ -737,50 +760,47 @@ export function PaymentConfigAdminTab({
           <div className="text-center py-8 text-[var(--muted-foreground)] text-sm">暂无订单</div>
         ) : (
           <div className="rounded-xl border border-[var(--border)] overflow-x-auto">
-            <table className="w-full text-sm min-w-[800px]">
-              <thead>
-                <tr className="border-b border-[var(--border)] bg-[var(--border)]/30">
-                  <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium whitespace-nowrap">订单号</th>
-                  <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium whitespace-nowrap">类型</th>
-                  <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium whitespace-nowrap">金额</th>
-                  <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium whitespace-nowrap">积分</th>
-                  <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium whitespace-nowrap">支付方式</th>
-                  <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium whitespace-nowrap">状态</th>
-                  <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium whitespace-nowrap">创建时间</th>
-                  <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium whitespace-nowrap">支付时间</th>
-                </tr>
-              </thead>
-              <tbody>
-                {orders.map(o => (
-                  <tr key={o.id} className="border-b border-[var(--border)]/50 hover:bg-[var(--border)]/10">
-                    <td className="py-2 px-3 font-mono text-xs text-[var(--foreground)] whitespace-nowrap">{o.trade_order_id}</td>
-                    <td className="py-2 px-3 text-xs">
-                      {o.type === "credits" ? (
-                        <span className="text-blue-400">积分</span>
-                      ) : (
-                        <span className="text-emerald-400">现金</span>
-                      )}
-                    </td>
-                    <td className="py-2 px-3 text-xs font-medium text-[var(--foreground)]">¥{o.amount?.toFixed(2)}</td>
-                    <td className="py-2 px-3 text-xs text-blue-400">{o.credits_amount || "-"}</td>
-                    <td className="py-2 px-3 text-xs">{getPayMethodLabel(o.payment_method)}</td>
-                    <td className="py-2 px-3">{getStatusBadge(o.status)}
-                      {o.status === "paid" && <span className="block mt-1 text-xs">{o.settlementStatus === "credited" ? "钱包已到账"
-                        : o.settlementStatus === "reconciliation_required" ? "钱包待核对" : "到账证据暂不可读"}</span>}
-                      {o.settlementStatus === "reconciliation_required" && <div>
-                        <button type="button" className="underline" disabled={orderInspection[o.trade_order_id] === "核对中…"} onClick={() => void inspectOrder(o.trade_order_id)}>核对渠道与旧流水</button>
-                        {orderInspection[o.trade_order_id] && <p role="status">{orderInspection[o.trade_order_id]}</p>}
-                      </div>}
-                      {o.settlementIssues?.map(issue => <span className="block text-xs text-[var(--muted-foreground)]" key={issue}>{({
+            <table className="w-full min-w-[800px] text-left text-sm">
+              <caption className="sr-only">会员支付订单</caption>
+              <thead className="bg-[var(--muted)]/40 text-xs text-[var(--muted-foreground)]"><tr>
+                {["会员", "商户订单号", "支付金额", "支付方式", "状态", "创建时间", "操作"].map(label =>
+                  <th scope="col" key={label} className={`whitespace-nowrap px-3 py-2 font-medium ${label === "支付金额" ? "text-right" : ""}`}>{label}</th>)}
+              </tr></thead>
+              <tbody>{orders.map(o => {
+                const open = expandedOrder === o.id;
+                return <Fragment key={o.id}><tr className="border-t hover:bg-[var(--muted)]/25">
+                  <td className="px-3 py-2.5"><strong className="font-semibold">{o.memberName || o.memberAccount || (o.memberLookupFailed ? "会员资料暂不可读" : "缺少会员资料")}</strong>
+                    {o.memberName && o.memberAccount && o.memberName !== o.memberAccount && <small className="block text-[var(--muted-foreground)]">{o.memberAccount}</small>}</td>
+                  <td className="max-w-88 px-3 py-2"><code className="select-all break-all text-xs">{o.trade_order_id}</code></td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">¥{o.amount?.toFixed(2)}</td>
+                  <td className="whitespace-nowrap px-3 py-2">{getPayMethodLabel(o.payment_method)}</td>
+                  <td className="whitespace-nowrap px-3 py-2">{getStatusBadge(o.status)}
+                    {o.status === "paid" && <small className="block text-[var(--muted-foreground)]">{o.settlementStatus === "credited" ? "钱包已到账"
+                      : o.settlementStatus === "reconciliation_required" ? "钱包待核对" : "到账证据暂不可读"}</small>}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums">{new Date(o.created_at).toLocaleString("zh-CN")}</td>
+                  <td className="whitespace-nowrap px-3 py-2"><button type="button" aria-expanded={open} className="text-[var(--primary)]" onClick={() => { setExpandedOrder(open ? null : o.id); setCopyNotice(""); }}>{open ? "收起" : "明细"}</button>
+                    {onOpenReconciliation && <button type="button" className="ml-3 text-[var(--primary)]" onClick={() => onOpenReconciliation(o.trade_order_id)}>核对原单</button>}</td>
+                </tr>{open && <tr><td colSpan={7} className="border-t bg-[var(--muted)]/25 px-4 py-3">
+                  <dl className="grid gap-x-5 gap-y-3 text-xs sm:grid-cols-2 xl:grid-cols-3">
+                    {[
+                      ["会员编号", o.user_id], ["商户订单号", o.trade_order_id], ["渠道订单号", o.platform_order_id || "未记录"],
+                      ["充值内容", o.type === "credits" ? `${o.credits_amount ?? "未记录"} 积分` : "现金余额"],
+                      ["支付时间", o.paid_at ? new Date(o.paid_at).toLocaleString("zh-CN") : "未记录"],
+                      ...(o.settlementIssues?.length ? [["待核对项", o.settlementIssues.map(issue => ({
                         PROVIDER_CONFIRMATION_INCOMPLETE: "渠道收款凭证不完整", PAYMENT_AMOUNT_SNAPSHOT_INVALID: "订单金额需核对",
                         COMPLETED_WALLET_OPERATION_MISSING: "钱包变动需核对", MATCHING_WALLET_LEDGER_MISSING: "入账流水需核对",
-                      } as Record<string, string>)[issue]}</span>)}
-                    </td>
-                    <td className="py-2 px-3 text-xs text-[var(--muted-foreground)] whitespace-nowrap">{new Date(o.created_at).toLocaleString()}</td>
-                    <td className="py-2 px-3 text-xs text-[var(--muted-foreground)] whitespace-nowrap">{o.paid_at ? new Date(o.paid_at).toLocaleString() : "-"}</td>
-                  </tr>
-                ))}
-              </tbody>
+                      } as Record<string,string>)[issue] || issue).join("、")]] : []),
+                    ].map(([label,value]) => <div key={label}><dt className="mb-1 text-[var(--muted-foreground)]">{label}</dt><dd className="select-all break-all">{value}</dd></div>)}
+                  </dl>
+                  <div className="mt-3 flex items-center gap-3 text-xs">
+                    <button type="button" className="text-[var(--primary)]" onClick={async () => {
+                      try { await navigator.clipboard.writeText(o.trade_order_id); setCopyNotice("订单号已复制"); }
+                      catch { setCopyNotice("请选择上方完整订单号复制"); }
+                    }}>复制单号</button>
+                    <span role="status">{copyNotice}</span>
+                  </div>
+                </td></tr>}</Fragment>;
+              })}</tbody>
             </table>
           </div>
         )}
@@ -793,12 +813,12 @@ export function PaymentConfigAdminTab({
           </div>
         )}
       </div>
-      ) : (
+      ) : section === "orders" && hasBillingViewPermission ? (
         <section className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900" data-testid="payment-orders-permission-required">
-          <p className="font-bold">支付订单需要“账务查看”权限</p>
-          <p className="mt-1 text-xs leading-5">当前管理员仍可维护支付渠道；订单流水和金额统计不会在缺少财务权限时读取。</p>
+          <p className="font-semibold">验证管理员身份后可查看支付订单。</p>
+          <button type="button" className="mt-2 underline" onClick={onRequestUnlock}>验证并查看</button>
         </section>
-      )}
+      ) : null}
     </div>
   );
 }

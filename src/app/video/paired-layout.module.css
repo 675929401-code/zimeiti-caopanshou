@@ -20,17 +20,226 @@
   word-break: normal;
 }
 
-/* The public route palette supplies opaque roles without changing task state
-   borders, media proportions, or the existing desktop sizing contract. */
+/* Use one card surface and reserve stronger contrast for editable fields and focus. */
+.creator {
+  --video-surface: var(--studio-toolbar, var(--card));
+  --video-line: color-mix(in srgb, var(--foreground) 14%, var(--video-surface));
+  --video-divider: color-mix(in srgb, var(--foreground) 9%, var(--video-surface));
+  --video-field: color-mix(in srgb, var(--studio-well, var(--background)) 55%, var(--video-surface));
+}
+
 .creator [data-video-model-list],
 .creator [data-video-toolbar] {
-  background: var(--studio-toolbar, var(--card));
+  background: var(--video-surface);
+  border-color: var(--video-line);
+  border-radius: 12px;
+  box-shadow: none;
 }
-.creator [data-video-task-card] { background: var(--studio-card, var(--card)); }
-.creator [data-video-task-card] textarea,
-.creator [data-video-task-card] :global(.video-frame-expanded),
-.creator [data-video-task-card] [class~="aspect-video"] {
-  background: var(--studio-well, var(--background));
+
+.creator [data-video-model-list="creator"] .modelRow {
+  --video-model-tint: color-mix(in srgb, var(--primary) 7%, transparent);
+  --brand-action-fg: var(--creation-nav-text);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.creator [data-video-model-list="creator"] .modelRow[aria-pressed="true"] {
+  --video-model-tint: color-mix(in srgb, var(--primary) 15%, transparent);
+}
+
+.creator [data-video-model-list="creator"] .modelRow:is(:enabled:hover, [aria-pressed="true"]) {
+  background: linear-gradient(90deg, transparent, var(--video-model-tint) 14% 86%, transparent);
+}
+
+.creator [data-video-model-list="creator"] .modelRow:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.creator [data-video-model-list="creator"] .modelRow [data-video-model-avatar][data-selected="true"] {
+  border-color: var(--video-line);
+  box-shadow: none;
+}
+
+.taskCard {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+}
+
+.creator .taskCard {
+  --studio-well: var(--video-field);
+  background: var(--video-surface);
+  box-shadow: 0 2px 8px rgb(10 30 27 / 4%);
+}
+
+.creator .taskCard[data-task-state="idle"] {
+  border-color: var(--video-line);
+}
+
+.creator .taskCard[data-task-state="idle"]:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--video-line));
+}
+
+.cardHeader {
+  min-height: 49px;
+  padding: 8px 13px;
+  border-bottom: 1px solid var(--video-divider, var(--border));
+}
+
+.cardTitle {
+  color: var(--foreground);
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.cardDuration {
+  width: max-content;
+  min-width: 116px;
+  gap: 5px;
+  height: 30px !important;
+  min-height: 30px !important;
+  padding-inline: 7px;
+  font-size: 12px !important;
+  border-radius: 7px;
+  box-shadow: none;
+}
+
+.cardBody,
+.cardFields {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.cardBody {
+  flex: 1;
+  padding: 13px;
+}
+
+.fieldLabel {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.fieldLabel small,
+.fieldMeta {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 450;
+  line-height: 1.4;
+}
+
+.fieldLabel small { margin-inline-start: 5px; }
+
+.prompt {
+  height: 84px;
+  min-height: 84px;
+  max-height: 160px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.creator .taskCard :is(textarea, input:not([type="file"])) {
+  background: var(--video-field) !important;
+  color: var(--foreground) !important;
+  border-color: var(--video-line) !important;
+  box-shadow: none !important;
+}
+
+.creator .taskCard :is(textarea, input)::placeholder {
+  color: var(--text-secondary) !important;
+  opacity: 1;
+}
+
+.creator .taskCard :is(textarea, input:not([type="file"])):focus-visible {
+  border-color: var(--primary) !important;
+  outline: 2px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  outline-offset: 1px;
+}
+
+.materialFields {
+  display: grid;
+  gap: 10px;
+}
+
+.creator .materialFields :global(.video-ref-module) {
+  overflow: visible;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+
+.creator .materialFields :global(.video-ref-module)::before,
+.creator .materialFields :global(.video-ref-module)::after {
+  content: none;
+}
+
+.creator .materialFields > :global(.video-ref-module) {
+  padding-top: 9px;
+  border-top: 1px solid var(--video-divider);
+}
+
+.materialFields :global(.video-ref-module) .fieldLabel { margin-bottom: 0; }
+
+.referenceModule[data-reference-empty="true"] {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px;
+}
+
+.creator .taskCard .referenceModule[data-reference-empty="true"] > * {
+  margin-block: 0;
+}
+
+.creator .materialFields :is(:global(.video-ref-upload), button[class~="border-dashed"]) {
+  width: auto;
+  border: 1px solid var(--video-line) !important;
+  padding-inline: 8px;
+  background: var(--video-field) !important;
+  color: var(--text-secondary) !important;
+  box-shadow: none !important;
+}
+
+.creator .materialFields :is(:global(.video-ref-upload), button[class~="border-dashed"]):hover:not(:disabled) {
+  border-color: var(--primary) !important;
+  color: var(--primary) !important;
+}
+
+.creator .materialFields :is(.referenceModule input, :global(.video-ref-upload), button[class~="border-dashed"]) {
+  height: 32px !important;
+  min-height: 32px !important;
+}
+
+.cardFooter {
+  margin-block-start: auto;
+  padding-block-start: 10px;
+  border-top: 1px solid var(--video-divider, var(--border));
+  display: grid;
+  gap: 7px;
+}
+
+.cardFooter p {
+  font-variant-numeric: tabular-nums;
+}
+
+.cardFooter button:disabled {
+  opacity: 1;
+  background: var(--video-field, var(--muted)) !important;
+  color: var(--text-secondary) !important;
+  border: 1px solid var(--video-line, var(--border));
+  box-shadow: none !important;
 }
 
 .creator .addTaskButton {
@@ -49,6 +258,67 @@
 }
 
 .creator .addTaskButton:focus-visible { outline: 2px solid var(--add-green); outline-offset: 2px; }
+
+:global(html[data-theme][data-mode]) .appearanceHeader:global(.secondary-workbench.vs-workbench) > :global(.sub-page-header) > :global(.sub-page-header-inner) {
+  height: auto !important;
+  min-height: 56px;
+  padding-block: 4px;
+}
+
+:global(html[data-theme][data-mode]) .appearanceHeader > :global(.sub-page-header) :global(.sub-page-title) {
+  font-family: "Microsoft YaHei UI", "PingFang SC", var(--font-sans, system-ui), sans-serif;
+  color: color-mix(in srgb, var(--foreground) 78%, var(--primary)) !important;
+  letter-spacing: .035em !important;
+}
+
+:global(html[data-theme][data-mode]) .appearanceHeader > :global(.sub-page-header) :global(.sub-page-subtitle) {
+  opacity: 1;
+}
+
+.headerMark {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--primary) 8%, var(--card));
+  color: var(--primary);
+}
+
+.appearanceHeader .headerMark svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.65;
+}
+
+@media (min-width: 768px) {
+  .appearanceHeader > :global(.sub-page-header) :global(.sub-page-header-inner) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 45%) minmax(0, 1fr);
+  }
+
+  .appearanceHeader > :global(.sub-page-header) :global(.sub-page-actions) {
+    justify-self: end;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 639px) {
+  .appearanceHeader .headerMark { display: none; }
+
+  :global(html[data-theme][data-mode]) .appearanceHeader > :global(.sub-page-header) :global(.sub-page-title) {
+    font-size: 17px !important;
+  }
+
+  .appearanceHeader :global(.sub-page-actions .sub-page-nav-button span) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 
 /* Both desktop panes share the space left by the header and notices.
    Additional tasks scroll inside the editor; model selection stays visible. */

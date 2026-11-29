@@ -3,7 +3,9 @@ import {
   coerceVideoTargetDuration,
   getVideoDurationCapabilities,
   getVideoResolutionCapabilities,
+  resolveVideoCharge,
   resolveVideoResolution,
+  videoChargeInMinorUnits,
 } from "../src/lib/video-model-capabilities";
 
 const miniMaxH3 = {
@@ -87,5 +89,17 @@ const explicitLegacyName = {
 assert.deepEqual(getVideoResolutionCapabilities(explicitLegacyName).options, ["720p", "1080p"]);
 assert.equal(resolveVideoResolution(explicitLegacyName, "1080p").publicPrice, 0.4);
 assert.deepEqual(getVideoResolutionCapabilities({ name: "服务商自动清晰度模型", model_name: "provider-auto" }).options, []);
+
+const secondBased = {
+  billingUnit: "output_second",
+  pricePerUse: 0.155,
+  resolutionPrices: { "720p": 0.155, "1080p": 0.37 },
+  resolutionOptions: ["720p", "1080p"],
+};
+assert.equal(videoChargeInMinorUnits(resolveVideoCharge(secondBased, "720p", 3).publicPrice), 47);
+assert.equal(videoChargeInMinorUnits(resolveVideoCharge(secondBased, "1080p", 5).publicPrice), 185);
+assert.equal(videoChargeInMinorUnits(resolveVideoCharge({ ...secondBased, billingUnit: "per_use" }, "1080p", 5).publicPrice), 37);
+assert.equal(videoChargeInMinorUnits(0), 0);
+assert.ok(Number.isNaN(videoChargeInMinorUnits(Number.NaN)));
 
 console.log("Video resolution pricing verification passed.");

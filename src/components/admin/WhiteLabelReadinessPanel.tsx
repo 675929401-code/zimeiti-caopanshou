@@ -1,337 +1,416 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, CheckCircle2, Clipboard, Globe2, ImageUp, Loader2, Plus, RefreshCw, Rocket, Save, ServerCog, ShieldAlert, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Check, Clipboard, Globe2, ImageUp, LockKeyhole, RefreshCw, Save } from "lucide-react";
+import { WhiteLabelPublicSite } from "@/components/white-label-public-site";
+import type { PlatformBrandAssetPurpose } from "@/lib/branding/contracts";
+import type { WhiteLabelProfileSummary } from "@/lib/server/white-label-profile";
+import {
+  DEFAULT_WHITE_LABEL_APPEARANCE, parseWhiteLabelAppearance, WHITE_LABEL_FONTS, WHITE_LABEL_LAYOUTS,
+  type WhiteLabelAppearance,
+} from "@/lib/white-label-appearance";
+import "./white-label-readiness.css";
 
-import { refreshPublishedPlatformBranding } from "@/hooks/use-platform-branding";
+const API = "/api/admin/white-label";
+const ASSETS = [
+  ["logo_square", "品牌标志"],
+  ["login_background", "首页封面"],
+  ["favicon", "浏览器标签图标"],
+  ["social_share", "分享预览图"],
+  ["contact_wechat_qr_primary", "微信联系二维码"],
+  ["contact_wechat_qr_secondary", "备用微信二维码"],
+] as const satisfies ReadonlyArray<readonly [PlatformBrandAssetPurpose, string]>;
 
-type DomainStatus = {
-  database?: { asOf?: string; runtimeBoundary?: Record<string, boolean | number | string | null> };
-  integration?: { pendingSources?: Array<{ source?: string; state?: string; fact?: string }> };
+type Assets = Partial<Record<PlatformBrandAssetPurpose, string>>;
+type Form = {
+  profileId: string | null;
+  expectedRevision: number;
+  hostname: string;
+  brandName: string;
+  brandShortName: string;
+  brandSlogan: string;
+  brandDescription: string;
+  contact: WhiteLabelProfileSummary["contact"];
+  appearance: WhiteLabelAppearance;
+  assetIds: Assets;
 };
-type TenantBoundary = {
-  boundaryState?: "unavailable" | "partial" | "verified";
-  consistency?: {
-    coverage?: { resources?: { expected?: number; integrated?: number } };
-    issues?: Array<{ code?: string; severity?: string; message?: string }>;
-  };
-};
-type WechatQrPurpose = "contact_wechat_qr_primary" | "contact_wechat_qr_secondary";
-type DraftAssetIds = Partial<Record<WechatQrPurpose, string>>;
-type WhiteLabelProfile = {
-  profileId: string; brandName: string; brandShortName: string;
-  brandSlogan: string; brandDescription: string; draftAssetIds: DraftAssetIds;
-  contact: { name: string; wechat: string; phone: string; email: string };
-  lifecycleStatus: string; revision: number; hostname: string; claimStatus: string;
-  expectedTxtName: string; expectedTxtValue: string; ownershipStatus: string;
-  routingStatus: string; tlsStatus: string; httpsStatus: string;
-  brandReleaseStatus: string; brandBindingStatus: string; brandGeneration: number;
-  draftReleaseId: string; publishedReleaseId: string; updatedAt: string;
-};
-type WhiteLabelState = { profiles: WhiteLabelProfile[]; asOf?: string };
-type DraftForm = {
-  profileId: string | null; expectedRevision: number; brandName: string;
-  brandShortName: string; brandSlogan: string; brandDescription: string; hostname: string;
-  contact: { name: string; wechat: string; phone: string; email: string };
-  assetIds: DraftAssetIds;
-};
-type LocalQrPreview = { assetId: string; url: string };
+type Action = "save-draft" | "verify-domain" | "publish" | "check-access" | "set-access";
+const sections = {brand:"品牌资料",appearance:"外观预览",contact:"公开联系",assets:"品牌素材",domain:"域名验证",release:"发布与访问"} as const;
+type Section = keyof typeof sections;
+type LocalPreview = { id: string; url: string };
 
-const EMPTY_DRAFT: DraftForm = {
-  profileId: null, expectedRevision: 0, brandName: "", brandShortName: "", hostname: "",
-  brandSlogan: "", brandDescription: "", assetIds: {},
+const EMPTY: Form = {
+  profileId: null, expectedRevision: 0, hostname: "",
+  brandName: "", brandShortName: "", brandSlogan: "", brandDescription: "",
   contact: { name: "", wechat: "", phone: "", email: "" },
+  appearance: DEFAULT_WHITE_LABEL_APPEARANCE,
+  assetIds: {},
 };
 
-function formFromProfile(value: WhiteLabelProfile): DraftForm {
-  return { profileId: value.profileId, expectedRevision: value.revision, brandName: value.brandName,
-    brandShortName: value.brandShortName, brandSlogan: value.brandSlogan || "",
-    brandDescription: value.brandDescription || "", hostname: value.hostname,
-    contact: { ...value.contact }, assetIds: { ...(value.draftAssetIds || {}) } };
+function fromProfile(p: WhiteLabelProfileSummary | null): Form {
+  return p ? {
+    profileId: p.profileId, expectedRevision: p.revision, hostname: p.hostname,
+    brandName: p.brandName, brandShortName: p.brandShortName, brandSlogan: p.brandSlogan, brandDescription: p.brandDescription,
+    contact: p.contact, appearance: p.appearance, assetIds: p.draftAssetIds,
+  } : EMPTY;
 }
 
-export function canSelectWhiteLabelProfile(dirty: boolean): boolean {
-  return !dirty;
+function timeLabel(value?: string | null) {
+  if (!value || !Number.isFinite(Date.parse(value))) return "—";
+  return new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short" }).format(new Date(value));
 }
 
-function dateTime(value?: string) {
-  if (!value) return "暂无";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "暂无" : new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  }).format(date).replaceAll("/", "-");
-}
+const CHECK_MESSAGES: Record<string, string> = {
+  ACCESS_VERIFIED: "客户域名已通过 DNS、证书和当前发布版本核对。",
+  GATEWAY_TARGET_NOT_CONFIGURED: "服务器尚未配置客户域名的接入地址。",
+  DNS_OWNERSHIP_MISMATCH: "暂未查到匹配的 TXT 记录。请核对记录名和值，再检查一次。",
+  DNS_ROUTE_MISMATCH: "客户域名尚未通过 CNAME 指向平台的接入地址。",
+  GATEWAY_CERTIFICATE_INVALID: "网关返回的证书无效或与客户域名不匹配。",
+  GATEWAY_UNREACHABLE: "接入地址暂未响应 HTTPS。请检查网关是否已为此域名启用访问。",
+  GATEWAY_RESPONSE_INVALID: "网关未返回该域名的品牌首页。请检查虚拟主机和反代规则。",
+  GATEWAY_BRAND_MISMATCH: "网关返回的品牌版本与当前发布不一致。请核对转发的域名和服务。",
+  PUBLIC_SITE_PAUSED: "此站点已暂停公开访问。",
+  PUBLISH_BRAND_FIRST: "解析已核对。发布品牌后，可继续检查证书和公开版本。",
+};
 
-function statusLabel(value?: string) {
-  const labels: Record<string, string> = {
-    unavailable: "未接入", partial: "部分接入", verified: "已验证", foundation_only: "基础数据层",
-    pending_verification: "等待域名验证", domain_verified: "域名归属已验证", ready: "可以发布",
-    published: "已发布", draft: "草稿", claimed: "已登记", pending: "待验证", failed: "失败",
-    issued: "已签发", passed: "已通过", blocked: "等待网关接入",
-  };
-  return labels[value || ""] || value || "未知";
-}
-
-const INPUT_CLASS = "mt-1.5 h-11 w-full rounded-xl border border-[#d0d5dd] bg-white px-3 text-sm text-[#172033] outline-none transition focus:border-[#087f6d] focus:ring-2 focus:ring-[#087f6d]/10";
-const TEXTAREA_CLASS = "mt-1.5 w-full resize-y rounded-xl border border-[#d0d5dd] bg-white px-3 py-3 text-sm leading-6 text-[#172033] outline-none transition focus:border-[#087f6d] focus:ring-2 focus:ring-[#087f6d]/10";
-
-export default function WhiteLabelReadinessPanel({ token, onRequestUnlock }: { token: string; onRequestUnlock: () => void }) {
-  const [domain, setDomain] = useState<DomainStatus | null>(null);
-  const [boundary, setBoundary] = useState<TenantBoundary | null>(null);
-  const [whiteLabel, setWhiteLabel] = useState<WhiteLabelState>({ profiles: [] });
+export default function WhiteLabelReadinessPanel({ token, profileId, section, onSectionChange, onSaved, onRequestUnlock, onDirtyChange }: {
+  profileId: string | null; section: Section; onSectionChange: (s:Section) => void; onSaved:(id:string)=>void;
+  token: string;
+  onRequestUnlock: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
+  const [profiles, setProfiles] = useState<WhiteLabelProfileSummary[]>([]);
   const [cnameTarget, setCnameTarget] = useState<string | null>(null);
-  const [form, setForm] = useState<DraftForm>(EMPTY_DRAFT);
-  const [savedSignature, setSavedSignature] = useState(JSON.stringify(EMPTY_DRAFT));
-  const [localQrPreviews, setLocalQrPreviews] = useState<Partial<Record<WechatQrPurpose, LocalQrPreview>>>({});
-  const qrObjectUrls = useRef<Set<string>>(new Set());
+  const [form, setForm] = useState<Form>(EMPTY);
+  const [saved, setSaved] = useState<Form>(EMPTY);
+  const initialId = useRef(profileId);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState("");
+  const [needsReadback, setNeedsReadback] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [copied, setCopied] = useState("");
-  const dirty = JSON.stringify(form) !== savedSignature;
+  const [previews, setPreviews] = useState<Partial<Record<PlatformBrandAssetPurpose, LocalPreview>>>({});
+  const [storedPreviews, setStoredPreviews] = useState<Assets>({});
+  const uploadUrls = useRef(new Set<string>());
+  const active = profiles.find(profile => profile.profileId === form.profileId) ?? null;
+  const dirty = JSON.stringify(form) !== JSON.stringify(saved);
 
-  const selectProfile = useCallback((profile: WhiteLabelProfile | null) => {
-    qrObjectUrls.current.forEach((url) => URL.revokeObjectURL(url));
-    qrObjectUrls.current.clear();
-    setLocalQrPreviews({});
-    const next = profile ? formFromProfile(profile) : {
-      ...EMPTY_DRAFT,
-      contact: { ...EMPTY_DRAFT.contact },
-      assetIds: {},
-    };
-    setForm(next); setSavedSignature(JSON.stringify(next)); setError(""); setNotice("");
+  const readState = useCallback(async () => {
+    const response = await fetch(API, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !Array.isArray(payload.state?.profiles)) throw new Error(payload.error || "贴牌配置暂不可读取");
+    return { profiles: payload.state.profiles as WhiteLabelProfileSummary[], target: typeof payload.cnameTarget === "string" ? payload.cnameTarget : null };
+  }, [token]);
+
+  const select = useCallback((profile: WhiteLabelProfileSummary | null) => {
+    uploadUrls.current.forEach(url => URL.revokeObjectURL(url));
+    uploadUrls.current.clear();
+    setPreviews({});
+    const next = fromProfile(profile);
+    setForm(next);
+    setSaved(next);
   }, []);
 
-  const load = useCallback(async (preferredProfileId?: string) => {
-    setLoading(true); setError("");
-    try {
-      const headers = { Authorization: `Bearer ${token}` };
-      const responses = await Promise.all([
-        fetch("/api/admin/domain-release/status", { headers, cache: "no-store" }),
-        fetch("/api/admin/multitenant-boundary", { headers, cache: "no-store" }),
-        fetch("/api/admin/white-label", { headers, cache: "no-store" }),
-      ]);
-      const payloads = await Promise.all(responses.map((response) => response.json().catch(() => ({}))));
-      if (!responses[0].ok && responses[0].status !== 503) throw new Error(payloads[0].error || "域名发布状态读取失败");
-      if (!responses[1].ok && responses[1].status !== 503) throw new Error(payloads[1].error || "租户边界状态读取失败");
-      if (!responses[2].ok) throw new Error(payloads[2].error || "贴牌配置读取失败");
-      setDomain(payloads[0] as DomainStatus); setBoundary(payloads[1] as TenantBoundary);
-      const nextState = (payloads[2].state || { profiles: [] }) as WhiteLabelState;
-      setWhiteLabel(nextState);
-      setCnameTarget(typeof payloads[2].cnameTarget === "string" ? payloads[2].cnameTarget : null);
-      const selected = nextState.profiles.find((item) => item.profileId === preferredProfileId)
-        || nextState.profiles.find((item) => item.profileId === form.profileId) || nextState.profiles[0] || null;
-      selectProfile(selected);
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "贴牌配置读取失败"); }
-    finally { setLoading(false); }
-  }, [form.profileId, selectProfile, token]);
-
-  useEffect(() => { void load(); /* initial authoritative read */ }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => {
-    qrObjectUrls.current.forEach((url) => URL.revokeObjectURL(url));
-    qrObjectUrls.current.clear();
-  }, []);
   useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+    let live = true;
+    setLoading(true);
+    void readState().then(next => {
+      if (!live) return;
+      setProfiles(next.profiles);
+      setCnameTarget(next.target);
+      const selected = next.profiles.find(item => item.profileId === initialId.current);
+      if (initialId.current && !selected) throw Error("该站点不存在，请返回站点名录。");
+      select(selected ?? null);
+    }).catch(caught => { if (live) setError(caught.message); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [readState, select]);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => { uploadUrls.current.forEach(url => URL.revokeObjectURL(url)); }, []);
+  useEffect(() => {
+    setStoredPreviews({});
+    if (!active) return;
+    const controller = new AbortController();
+    const objectUrls: string[] = [];
+    for (const [purpose, id] of Object.entries(active.draftAssetIds)) {
+      const query = new URLSearchParams({ profileId: active.profileId, assetId: id });
+      void fetch(API + "?" + query, {
+        headers: { Authorization: "Bearer " + token },
+        cache: "no-store",
+        signal: controller.signal,
+      }).then(async response => {
+        if (!response.ok) return;
+        const blob = await response.blob();
+        if (controller.signal.aborted) return;
+        const url = URL.createObjectURL(blob);
+        objectUrls.push(url);
+        setStoredPreviews(value => ({ ...value, [purpose]: url }));
+      }).catch(() => undefined);
+    }
+    return () => {
+      controller.abort();
+      objectUrls.forEach(url => URL.revokeObjectURL(url));
+    };
+  }, [active, token]);
 
-  const activeProfile = useMemo(() => whiteLabel.profiles.find((item) => item.profileId === form.profileId) || null, [form.profileId, whiteLabel.profiles]);
+  const images: Assets = {};
+  for (const [purpose] of ASSETS) {
+    const id = form.assetIds[purpose];
+    if (!id) continue;
+    if (previews[purpose]?.id === id) images[purpose] = previews[purpose]?.url;
+    else if (active?.draftAssetIds[purpose] === id) images[purpose] = storedPreviews[purpose];
+  }
 
-  const write = async (action: "save-draft" | "verify-domain" | "publish") => {
-    if (working) return;
-    setWorking(action === "save-draft" ? "save" : action === "verify-domain" ? "verify" : "publish"); setError(""); setNotice("");
+  const reload = async () => {
+    if (dirty && !window.confirm("用服务器配置替换当前未保存的编辑？")) return;
+    setWorking("reload"); setError(""); setNotice("");
     try {
-      const response = await fetch("/api/admin/white-label", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify(action === "save-draft"
-          ? { action, ...form }
-          : { action, profileId: activeProfile?.profileId, expectedRevision: activeProfile?.revision }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (response.status === 428 || payload.code === "ADMIN_STEP_UP_REQUIRED") {
-        setError("保存、上传、验证或发布前，请先完成敏感操作验证。"); onRequestUnlock(); return;
-      }
-      if (!response.ok) throw new Error(payload.error || "贴牌配置操作失败");
-      const profileId = String(payload.receipt?.profileId || activeProfile?.profileId || "");
-      const successNotice = action === "verify-domain"
-        ? payload.verified ? "DNS 归属验证通过；下一步可发布品牌版本，外网可见仍需 CNAME、网关与 TLS 接入。" : `尚未读取到正确 TXT 值（${payload.errorCode || "DNS_VALUE_MISMATCH"}）。配置生效后可再次验证。`
-        : action === "publish"
-          ? "白标品牌版本已发布并完成服务器读回；这不等于客户域名已经上线，仍需完成 CNAME、网关与 TLS/HTTPS 验证。"
-          : "贴牌草稿已保存并完成数据库读回；草稿尚未发布，不会出现在公开页面。";
-      if (action === "publish") refreshPublishedPlatformBranding();
-      await load(profileId);
-      setNotice(successNotice);
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "贴牌配置操作失败"); }
-    finally { setWorking(""); }
+      const next = await readState();
+      setProfiles(next.profiles); setCnameTarget(next.target);
+      select(next.profiles.find(profile => profile.profileId === form.profileId) ?? null);
+      setNeedsReadback(false);
+      setNotice("已重新读取服务器配置。");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "读取失败");
+    } finally { setWorking(""); }
   };
 
-  const uploadQr = async (purpose: WechatQrPurpose, file: File | null) => {
-    if (!file || !activeProfile || working) return;
-    setWorking(`upload:${purpose}`); setError(""); setNotice("");
+  const write = async (action: Action, paused?: boolean) => {
+    if (working || needsReadback || (action !== "save-draft" && (!active || dirty))) return;
+    if (action === "publish" && !window.confirm("将当前品牌资料发布到 " + active!.hostname + "？")) return;
+    if (action === "set-access" && !window.confirm(paused ? "暂停后访客将无法访问此域名，已发布资料会保留。确认暂停？" : "恢复访问后会公开该域名的最后一个发布版本。确认恢复？")) return;
+    setWorking(action); setError(""); setNotice("");
+    let accepted = false;
+    try {
+      const appearance = action === "save-draft" ? parseWhiteLabelAppearance(form.appearance) : null;
+      const response = await fetch(API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify(action === "save-draft" ? { action, ...form, appearance }
+          : { action, profileId: active?.profileId, expectedRevision: active?.revision, paused }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (response.status === 428) { onRequestUnlock(); setError("解锁后重新确认此操作。"); return; }
+      if (!response.ok) {
+        if (response.status === 409 || response.status >= 500) setNeedsReadback(true);
+        throw new Error(payload.error || "操作未完成");
+      }
+      accepted = true;
+      const next = await readState();
+      const profileId = payload.receipt?.profileId || active?.profileId;
+      const profile = next.profiles.find(item => item.profileId === profileId);
+      if (!profile || (action !== "check-access" && profile.revision !== payload.receipt?.revision)
+        || (action === "publish" && (!profile.publishedReleaseId || profile.publishedReleaseId !== payload.receipt?.publishedReleaseId))
+        || (action === "set-access" && profile.paused !== paused)
+        || (action === "save-draft" && JSON.stringify(profile.appearance) !== JSON.stringify(appearance))
+        || (action === "check-access" && (!payload.check || profile.accessCheck?.checkedAt !== payload.check.checkedAt))) {
+        throw new Error("服务器已收到请求，但读回结果不一致。请重新读取后再操作。");
+      }
+      setProfiles(next.profiles); setCnameTarget(next.target); select(profile);
+      setNeedsReadback(false);
+      onSaved(profile.profileId);
+      if (action === "save-draft") setNotice("草稿已保存。确认预览后，可在「发布与访问」中发布。");
+      if (action === "verify-domain") {
+        if (payload.verified) setNotice("已验证域名归属。");
+        else setError("暂未查到匹配的 TXT 记录。请核对解析后再次验证。");
+      }
+      if (action === "publish") setNotice("品牌版本已发布。请检查公开访问，核对域名解析、证书和发布版本。");
+      if (action === "set-access") setNotice(paused ? "公开访问已暂停。" : "公开访问已恢复。请重新检查域名访问。");
+      if (action === "check-access") {
+        const message = CHECK_MESSAGES[payload.check.code] || "暂未确认公开访问，请检查服务器接入。";
+        if (payload.check.code === "ACCESS_VERIFIED") setNotice(message);
+        else setError(message);
+      }
+    } catch (caught) {
+      if (accepted || caught instanceof TypeError) setNeedsReadback(true);
+      setError(caught instanceof Error ? caught.message : "贴牌配置操作失败");
+    } finally { setWorking(""); }
+  };
+
+  const uploadAsset = async (purpose: PlatformBrandAssetPurpose, file: File | null) => {
+    if (!file || !active || working || needsReadback) return;
+    setWorking(purpose); setError(""); setNotice("");
     try {
       const upload = new FormData();
       upload.set("action", "upload-asset");
-      upload.set("profileId", activeProfile.profileId);
-      upload.set("expectedRevision", String(activeProfile.revision));
+      upload.set("profileId", active.profileId);
+      upload.set("expectedRevision", String(active.revision));
       upload.set("purpose", purpose);
       upload.set("file", file);
-      const response = await fetch("/api/admin/white-label", {
+      const response = await fetch(API, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": crypto.randomUUID() },
+        headers: { Authorization: "Bearer " + token, "Idempotency-Key": crypto.randomUUID() },
         body: upload,
       });
       const payload = await response.json().catch(() => ({}));
-      if (response.status === 428 || payload.code === "ADMIN_STEP_UP_REQUIRED") {
-        setError("上传二维码前，请先完成敏感操作验证。"); onRequestUnlock(); return;
-      }
-      if (!response.ok) throw new Error(payload.error || "微信二维码上传失败");
-      const assetId = typeof payload.asset?.id === "string" ? payload.asset.id : "";
-      if (!assetId || payload.asset?.purpose !== purpose) throw new Error("二维码上传回执缺少有效资产编号");
-      const previous = localQrPreviews[purpose];
-      if (previous?.url) {
-        URL.revokeObjectURL(previous.url);
-        qrObjectUrls.current.delete(previous.url);
-      }
-      const previewUrl = URL.createObjectURL(file);
-      qrObjectUrls.current.add(previewUrl);
-      setLocalQrPreviews((current) => ({ ...current, [purpose]: { assetId, url: previewUrl } }));
-      setForm((current) => ({ ...current, assetIds: { ...current.assetIds, [purpose]: assetId } }));
-      setNotice("二维码已上传到白标专用资产库；请继续保存草稿。只有发布品牌版本后，公开页面才会展示。");
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "微信二维码上传失败"); }
-    finally { setWorking(""); }
+      if (response.status === 428) { onRequestUnlock(); setError("解锁后重新上传素材。"); return; }
+      if (response.status === 409) setNeedsReadback(true);
+      if (!response.ok || !payload.asset?.id || payload.asset.purpose !== purpose) throw new Error(payload.error || "素材上传失败");
+      const old = previews[purpose]?.url;
+      if (old) { URL.revokeObjectURL(old); uploadUrls.current.delete(old); }
+      const url = URL.createObjectURL(file);
+      uploadUrls.current.add(url);
+      setPreviews(current => ({ ...current, [purpose]: { url, id: payload.asset.id } }));
+      setForm(current => ({ ...current, assetIds: { ...current.assetIds, [purpose]: payload.asset.id } }));
+      setNotice("已上传素材。保存草稿后可重新读取预览。");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "上传失败");
+    } finally { setWorking(""); }
   };
 
-  const removeQr = (purpose: WechatQrPurpose) => {
-    const preview = localQrPreviews[purpose];
-    if (preview?.url) {
-      URL.revokeObjectURL(preview.url);
-      qrObjectUrls.current.delete(preview.url);
-    }
-    setLocalQrPreviews((current) => {
-      const next = { ...current };
-      delete next[purpose];
-      return next;
-    });
-    setForm((current) => {
+  const removeAsset = (purpose: PlatformBrandAssetPurpose) => {
+    setForm(current => {
       const assetIds = { ...current.assetIds };
       delete assetIds[purpose];
       return { ...current, assetIds };
     });
-    setNotice("二维码已从当前草稿中移除；保存草稿后生效，已发布版本不会在重新发布前改变。");
+    const url = previews[purpose]?.url;
+    if (url) { URL.revokeObjectURL(url); uploadUrls.current.delete(url); }
+    setPreviews(current => ({ ...current, [purpose]: undefined }));
   };
 
-  const copy = async (label: string, value: string) => {
-    try { await navigator.clipboard.writeText(value); setCopied(label); window.setTimeout(() => setCopied(""), 1_500); }
-    catch { setError("复制失败，请手动选择文本复制。"); }
+  const copy = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(key);
+    } catch { setError("无法自动复制，请选中记录手动复制。"); }
   };
 
-  const runtime = domain?.database?.runtimeBoundary || {};
-  const connectedRuntimeChecks = [runtime.dnsResolverConnected, runtime.tlsIssuerConnected, runtime.httpsProbeWorkerConnected, runtime.gatewayConnectorConnected, runtime.trustedHostResolutionConnected, runtime.unknownHostHardRejectActive, runtime.brandRuntimeBindingConnected].filter((value) => value === true).length;
-  const issues = boundary?.consistency?.issues || [];
-  const resourceCoverage = boundary?.consistency?.coverage?.resources;
-  const pendingSources = domain?.integration?.pendingSources || [];
+  const owned = active?.ownershipStatus === "verified" && active?.claimStatus === "verified";
+  const lastCheck = active?.accessCheck?.hostname === active?.hostname && active?.accessCheck?.publishedReleaseId === active?.publishedReleaseId
+    ? active?.accessCheck : null;
+  const hasGoodCheck = lastCheck?.code === "ACCESS_VERIFIED" && Boolean(lastCheck.certificateExpiresAt &&
+    Date.parse(lastCheck.certificateExpiresAt) > Date.now() && Date.now() - Date.parse(lastCheck.checkedAt) < 86400000);
+  const openWebsite = Boolean(owned && !active?.paused && active?.publishedReleaseId && hasGoodCheck);
+  const actionLocked = Boolean(working || loading || needsReadback);
+  const label = form.profileId ? form.brandName || "客户站点" : "新建客户站点";
+  const setAppearance = (next: Partial<WhiteLabelAppearance>) => setForm(current => ({ ...current, appearance: { ...current.appearance, ...next } }));
 
-  const renderQrCard = (purpose: WechatQrPurpose, label: string) => {
-    const assetId = form.assetIds[purpose] || "";
-    const preview = localQrPreviews[purpose]?.assetId === assetId ? localQrPreviews[purpose]?.url : "";
-    const uploadWorking = working === `upload:${purpose}`;
-    return <article key={purpose} data-testid={`white-label-${purpose}`} className="rounded-2xl border border-[#d0d5dd] bg-[#f9fafb] p-4">
-      <div className="flex items-start gap-3">
-        <div className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-xl border border-[#d0d5dd] bg-white p-1.5">
-          {preview
-            ? <img src={preview} alt={`${label}本地预览`} className="h-full w-full object-contain" />
-            : assetId
-              ? <div className="text-center"><CheckCircle2 className="mx-auto h-5 w-5 text-[#087f6d]" /><p className="mt-1 text-[9px] font-bold text-[#667085]">已有草稿资产</p></div>
-              : <ImageUp className="h-5 w-5 text-[#98a2b3]" />}
+  return <section data-testid="white-label-workspace" className="wl-admin">
+    <div className="wl-site-edit">
+      <div className="wl-admin-editor">
+        <div className="wl-editor-heading">
+          <div><h2>{label}</h2>{active && <p>{active.hostname} · {active.paused ? "已暂停" : active.publishedReleaseId ? "品牌已发布" : "草稿"}</p>}</div>
+          <button type="button" className="wl-action wl-editor-refresh" onClick={() => void reload()} disabled={actionLocked && !needsReadback}><RefreshCw size={15}/>重新读取</button>
+          <button type="button" data-testid="white-label-save-draft" className="wl-action wl-primary"
+            disabled={actionLocked || !dirty || !form.brandName.trim() || !form.hostname.trim()} onClick={() => void write("save-draft")}>
+            <Save size={16} />{working === "save-draft" ? "保存中…" : "保存草稿"}
+          </button>
         </div>
-        <div className="min-w-0 flex-1"><h4 className="text-xs font-black text-[#172033]">{label}</h4><p className="mt-1 text-[11px] leading-5 text-[#667085]">PNG、JPEG 或 WebP；建议使用清晰正方形图片。</p>{assetId && <p className="mt-1 truncate font-mono text-[10px] text-[#667085]" title={assetId}>资产 {assetId.slice(0, 8)}</p>}</div>
-      </div>
-      <div className="mt-3 flex gap-2">
-        <label className={`inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-xl border border-dashed border-[#087f6d] bg-white px-3 text-xs font-black text-[#087f6d] ${!activeProfile || working ? "cursor-not-allowed opacity-40" : "cursor-pointer hover:bg-[#ecfdf7]"}`}>
-          {uploadWorking ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageUp className="h-4 w-4" />}{assetId ? "替换图片" : "上传图片"}
-          <input type="file" className="sr-only" aria-label={`上传${label}`} accept="image/png,image/jpeg,image/webp" disabled={!activeProfile || Boolean(working)} onChange={(event) => { void uploadQr(purpose, event.target.files?.[0] || null); event.currentTarget.value = ""; }} />
-        </label>
-        {assetId && <button type="button" aria-label={`移除${label}`} disabled={Boolean(working)} onClick={() => removeQr(purpose)} className="inline-flex h-9 items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 text-xs font-bold text-rose-700 disabled:opacity-40"><Trash2 className="h-3.5 w-3.5" />移除</button>}
-      </div>
-      {!activeProfile && <p className="mt-2 text-[10px] font-bold text-amber-700">请先保存基本资料，建立白标配置后再上传。</p>}
-    </article>;
-  };
-
-  return <section className="space-y-5" data-testid="white-label-readiness-panel">
-    <div className="flex flex-wrap items-start justify-between gap-4">
-      <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-[#087f6d]">White-label control plane</p><h2 className="mt-1 text-2xl font-black text-[#172033]">域名与贴牌</h2><p className="mt-2 max-w-3xl text-sm leading-6 text-[#667085]">这是白标品牌资料的单一配置入口：品牌文案、联系方式、微信二维码和域名统一填写。保存草稿不会公开；通过域名验证并发布品牌版本后，公开页面才读取已发布资料。</p></div>
-      <button type="button" data-testid="white-label-refresh-authoritative" title={dirty ? "请先保存当前贴牌草稿" : "重新读取数据库与运行链路事实"} onClick={() => void load(form.profileId || undefined)} disabled={loading || Boolean(working) || dirty} className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#d0d5dd] bg-white px-4 text-sm font-bold text-[#344054] disabled:cursor-not-allowed disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />刷新事实回读</button>
-    </div>
-    {error && <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-bold text-rose-800">{error}</div>}
-    {notice && <div role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-bold text-emerald-800">{notice}</div>}
-
-    <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
-      <aside className="rounded-2xl border border-[#d0d5dd] bg-white p-4 shadow-sm">
-        <div className="flex items-center justify-between gap-2"><div><h3 className="font-black text-[#172033]">客户贴牌</h3><p className="mt-1 text-xs text-[#667085]">{whiteLabel.profiles.length} 份已保存配置</p></div><button type="button" disabled={dirty} title={dirty ? "请先保存当前贴牌草稿" : "新建贴牌配置"} onClick={() => selectProfile(null)} className="grid h-9 w-9 place-items-center rounded-xl bg-[#087f6d] text-white disabled:cursor-not-allowed disabled:opacity-40" aria-label="新建贴牌配置"><Plus className="h-4 w-4" /></button></div>
-        <div className="mt-4 space-y-2">{whiteLabel.profiles.map((profile) => <button key={profile.profileId} type="button" disabled={!canSelectWhiteLabelProfile(dirty)} title={dirty ? "请先保存当前贴牌草稿" : undefined} onClick={() => selectProfile(profile)} className={`w-full rounded-xl border p-3 text-left disabled:cursor-not-allowed disabled:opacity-50 ${form.profileId === profile.profileId ? "border-[#087f6d] bg-[#ecfdf7]" : "border-[#eaecf0] bg-[#f9fafb] hover:border-[#98a2b3]"}`}><p className="truncate text-sm font-black text-[#172033]">{profile.brandName}</p><p className="mt-1 truncate font-mono text-[11px] text-[#667085]">{profile.hostname}</p><span className="mt-2 inline-flex rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#087f6d]">{statusLabel(profile.lifecycleStatus)}</span></button>)}{!whiteLabel.profiles.length && <p className="rounded-xl border border-dashed border-[#d0d5dd] p-4 text-xs leading-5 text-[#667085]">还没有客户贴牌配置。点击右上角加号开始。</p>}</div>
-      </aside>
-
-      <div className="rounded-2xl border border-[#d0d5dd] bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#eaecf0] pb-4"><div><h3 className="font-black text-[#172033]">{form.profileId ? "编辑贴牌草稿" : "新建贴牌草稿"}</h3><p className="mt-1 text-xs leading-5 text-[#667085]">保存草稿只写入后台，不代表发布或上线；公开页面永远只读取已发布版本。</p></div><div className="flex items-center gap-2">{dirty && <><span className="rounded-full bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-800">有未保存修改</span><button type="button" disabled={Boolean(working)} onClick={() => selectProfile(activeProfile)} className="h-10 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-800 disabled:opacity-40">撤销修改</button></>}<button type="button" data-testid="white-label-save-draft" disabled={Boolean(working) || !dirty || !form.brandName.trim() || !form.hostname.trim()} onClick={() => void write("save-draft")} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#087f6d] px-4 text-sm font-black text-white disabled:cursor-not-allowed disabled:opacity-40">{working === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{working === "save" ? "保存并读回…" : "保存草稿"}</button></div></div>
-        <div className="mt-5 grid gap-4 md:grid-cols-2">
-          <label className="text-xs font-bold text-[#344054]">客户品牌名<input className={INPUT_CLASS} value={form.brandName} maxLength={120} onChange={(event) => setForm((current) => ({ ...current, brandName: event.target.value }))} placeholder="例如：某某内容科技" /></label>
-          <label className="text-xs font-bold text-[#344054]">品牌简称<input className={INPUT_CLASS} value={form.brandShortName} maxLength={60} onChange={(event) => setForm((current) => ({ ...current, brandShortName: event.target.value }))} placeholder="用于侧栏和窄版标题" /></label>
-          <label className="text-xs font-bold text-[#344054] md:col-span-2">品牌标语<input data-testid="white-label-brand-slogan" className={INPUT_CLASS} value={form.brandSlogan} maxLength={120} onChange={(event) => setForm((current) => ({ ...current, brandSlogan: event.target.value }))} placeholder="例如：让内容经营更简单" /></label>
-          <label className="text-xs font-bold text-[#344054] md:col-span-2">品牌说明<textarea data-testid="white-label-brand-description" className={TEXTAREA_CLASS} value={form.brandDescription} maxLength={500} rows={3} onChange={(event) => setForm((current) => ({ ...current, brandDescription: event.target.value }))} placeholder="简要说明品牌定位、服务对象或核心价值" /></label>
-          <label className="text-xs font-bold text-[#344054] md:col-span-2">客户域名<input className={`${INPUT_CLASS} font-mono`} value={form.hostname} maxLength={253} onChange={(event) => setForm((current) => ({ ...current, hostname: event.target.value }))} placeholder="例如：ai.customer.com（不要填写 https://）" /></label>
-          <label className="text-xs font-bold text-[#344054]">联系人<input className={INPUT_CLASS} value={form.contact.name} maxLength={80} onChange={(event) => setForm((current) => ({ ...current, contact: { ...current.contact, name: event.target.value } }))} placeholder="例如：张经理" /></label>
-          <label className="text-xs font-bold text-[#344054]">微信号<input className={INPUT_CLASS} value={form.contact.wechat} maxLength={80} onChange={(event) => setForm((current) => ({ ...current, contact: { ...current.contact, wechat: event.target.value } }))} placeholder="对方或项目联系人微信" /></label>
-          <label className="text-xs font-bold text-[#344054]">联系电话<input className={INPUT_CLASS} value={form.contact.phone} maxLength={40} onChange={(event) => setForm((current) => ({ ...current, contact: { ...current.contact, phone: event.target.value } }))} placeholder="选填" /></label>
-          <label className="text-xs font-bold text-[#344054]">联系邮箱<input className={INPUT_CLASS} value={form.contact.email} maxLength={254} onChange={(event) => setForm((current) => ({ ...current, contact: { ...current.contact, email: event.target.value } }))} placeholder="选填" /></label>
-        </div>
-
-        <section className="mt-5 border-t border-[#eaecf0] pt-5" data-testid="white-label-wechat-qr-settings">
-          <div><h4 className="text-sm font-black text-[#172033]">微信二维码</h4><p className="mt-1 text-xs leading-5 text-[#667085]">二维码使用白标专用资产库，与默认平台品牌隔离。上传后还要保存草稿并发布品牌版本，访客才会看到。</p></div>
-          <div className="mt-3 grid gap-3 md:grid-cols-2">
-            {renderQrCard("contact_wechat_qr_primary", "微信二维码 1")}
-            {renderQrCard("contact_wechat_qr_secondary", "微信二维码 2")}
+        <nav className="wl-editor-nav" aria-label="贴牌配置">
+          {(Object.keys(sections) as Section[]).map(s => <button key={s} type="button" aria-current={section===s ? "page" : undefined} onClick={()=>onSectionChange(s)}>{sections[s]}</button>)}
+          {dirty && <span>有未保存修改</span>}
+        </nav>
+        {(error || notice || needsReadback) && <div className={error ? "wl-feedback wl-feedback-error" : "wl-feedback"} role={error ? "alert" : "status"}>
+          {error || notice}{needsReadback && <p>请重新读取服务器状态后再提交。</p>}
+        </div>}
+        {section !== "domain" && section !== "release" ? <div className={"wl-brand-columns wl-section-" + section}>
+          <div className="wl-editor-fields">
+            <fieldset hidden={section!=="brand"} disabled={actionLocked}>
+              <legend>品牌资料</legend>
+              <div className="wl-fields-grid">
+                <label>品牌名称<input value={form.brandName} maxLength={120} placeholder="例如 山海内容科技" onChange={event => setForm({ ...form, brandName: event.target.value })} /></label>
+                <label>客户域名<input value={form.hostname} disabled={Boolean(owned || active?.publishedReleaseId)} maxLength={230} placeholder="brand.customer.com" autoCapitalize="none" spellCheck={false} onChange={event => setForm({ ...form, hostname: event.target.value })} /></label>
+                <label>品牌简称<input value={form.brandShortName} maxLength={60} onChange={event => setForm({ ...form, brandShortName: event.target.value })} /></label>
+                <label>公司名称<input value={form.appearance.companyName} maxLength={120} onChange={event => setAppearance({ companyName: event.target.value })} /></label>
+                <label>公开署名<input value={form.appearance.publicName} maxLength={80} placeholder="个人名或团队名" onChange={event => setAppearance({ publicName: event.target.value })} /></label>
+                <label>品牌标语<input data-testid="white-label-brand-slogan" value={form.brandSlogan} maxLength={120} onChange={event => setForm({ ...form, brandSlogan: event.target.value })} /></label>
+              </div>
+              <label>首页导语<input value={form.appearance.welcomeMessage} maxLength={180} onChange={event => setAppearance({ welcomeMessage: event.target.value })} /></label>
+              <label>品牌说明<textarea data-testid="white-label-brand-description" rows={3} value={form.brandDescription} maxLength={500} onChange={event => setForm({ ...form, brandDescription: event.target.value })} /></label>
+            </fieldset>
+            <fieldset hidden={section!=="appearance"} disabled={actionLocked}>
+              <legend>外观</legend>
+              <div className="wl-fields-grid">
+                <label>标题字体<select value={form.appearance.font} onChange={event => setAppearance({ font: event.target.value as WhiteLabelAppearance["font"] })}>
+                  {Object.entries(WHITE_LABEL_FONTS).map(([id, value]) => <option key={id} value={id}>{value.label}</option>)}</select></label>
+                <label>页面版式<select value={form.appearance.layout} onChange={event => setAppearance({ layout: event.target.value as WhiteLabelAppearance["layout"] })}>
+                  {Object.entries(WHITE_LABEL_LAYOUTS).map(([id, value]) => <option key={id} value={id}>{value}</option>)}</select></label>
+                <label>主色<input type="color" value={form.appearance.primary} onChange={event => setAppearance({ primary: event.target.value })} /></label>
+                <label>强调色<input type="color" value={form.appearance.accent} onChange={event => setAppearance({ accent: event.target.value })} /></label>
+              </div>
+            </fieldset>
+            <fieldset hidden={section!=="contact"} disabled={actionLocked}>
+              <legend>公开联系方式</legend>
+              <div className="wl-fields-grid">
+                {([["name", "联系人", 80], ["wechat", "微信号", 80], ["phone", "联系电话", 40], ["email", "联系邮箱", 254]] as const).map(([key, title, max]) =>
+                  <label key={key}>{title}<input value={form.contact[key]} maxLength={max} type={key === "email" ? "email" : key === "phone" ? "tel" : "text"}
+                    onChange={event => setForm({ ...form, contact: { ...form.contact, [key]: event.target.value } })} /></label>
+                )}
+              </div>
+            </fieldset>
+            <details hidden={section!=="assets"} open className="wl-assets" data-testid="white-label-wechat-qr-settings">
+              <summary>品牌素材与二维码 <small>{ASSETS.filter(([key]) => form.assetIds[key]).length} / {ASSETS.length} 已选</small></summary>
+              {!active && <p>先保存草稿，再上传图片。支持不超过 5 MB 的 PNG、JPEG 或 WebP。</p>}
+              <div className="wl-asset-grid">{ASSETS.map(([purpose, title]) =>
+                <div className="wl-asset-row" data-testid={"white-label-" + purpose} key={purpose}>
+                  {images[purpose] ? <img src={images[purpose]} alt={title + "预览"} /> : <ImageUp size={22} aria-hidden="true" />}
+                  <div><strong>{title}</strong>
+                    <label className="wl-upload">{working === purpose ? "上传中…" : form.assetIds[purpose] ? "替换图片" : "上传图片"}
+                      <input type="file" aria-label={"上传" + title} accept="image/png,image/jpeg,image/webp" disabled={!active || actionLocked}
+                        onChange={event => { void uploadAsset(purpose, event.target.files?.[0] ?? null); event.target.value = ""; }} />
+                    </label>
+                    {form.assetIds[purpose] && <button type="button" className="wl-text-action" disabled={actionLocked} onClick={() => removeAsset(purpose)}>移除</button>}
+                  </div>
+                </div>)}</div>
+            </details>
           </div>
-        </section>
-
-        {activeProfile && <div className="mt-5 rounded-2xl border border-[#b7e4d8] bg-[#f2fbf8] p-4" data-testid="white-label-domain-instructions">
-          <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-sm font-black text-[#0b5d50]">域名接入步骤</p><p className="mt-1 text-xs leading-5 text-[#4b6b64]">先在域名服务商添加 TXT 记录。验证通过后，再配置 CNAME；TLS 与 HTTPS 由网关接入后签发。</p></div><button type="button" disabled={Boolean(working) || dirty} onClick={() => void write("verify-domain")} className="inline-flex h-9 items-center gap-2 rounded-xl border border-[#087f6d] bg-white px-3 text-xs font-black text-[#087f6d] disabled:opacity-40">{working === "verify" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}验证 TXT</button></div>
-          <div className="mt-4 grid gap-3 lg:grid-cols-2">{[
-            { label: "TXT 主机记录", value: activeProfile.expectedTxtName },
-            { label: "TXT 记录值", value: `zimeiti-verification=${activeProfile.expectedTxtValue}` },
-            { label: "CNAME 目标", value: cnameTarget || "网关目标尚未配置" },
-          ].map((item) => <div key={item.label} className="rounded-xl border border-[#d5ebe5] bg-white p-3"><p className="text-[11px] font-bold text-[#667085]">{item.label}</p><div className="mt-1 flex items-start gap-2"><code className="min-w-0 flex-1 break-all text-xs font-bold text-[#172033]">{item.value}</code>{!item.value.includes("尚未配置") && <button type="button" onClick={() => void copy(item.label, item.value)} className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-[#d0d5dd] text-[#087f6d]" aria-label={`复制${item.label}`}>{copied === item.label ? <Check className="h-3.5 w-3.5" /> : <Clipboard className="h-3.5 w-3.5" />}</button>}</div></div>)}</div>
-          <div className="mt-4 grid gap-2 sm:grid-cols-4">{[{ label: "归属", value: activeProfile.ownershipStatus }, { label: "路由", value: activeProfile.routingStatus }, { label: "证书", value: activeProfile.tlsStatus }, { label: "HTTPS", value: activeProfile.httpsStatus }].map((item) => <div key={item.label} className="rounded-xl bg-white p-3"><p className="text-[10px] font-bold text-[#667085]">{item.label}</p><p className="mt-1 text-xs font-black text-[#172033]">{statusLabel(item.value)}</p></div>)}</div>
-          <div className="mt-4 border-t border-[#b7e4d8] pt-4" data-testid="white-label-publish-chain">
-            <div className="grid gap-2 lg:grid-cols-4">
-              {[
-                { step: "1", title: "保存草稿", detail: dirty ? "有修改待保存" : "服务器已读回" },
-                { step: "2", title: "验证 TXT", detail: activeProfile.ownershipStatus === "verified" ? "域名归属已验证" : "等待域名验证" },
-                { step: "3", title: "发布品牌版本", detail: activeProfile.publishedReleaseId ? `已发布第 ${activeProfile.brandGeneration || 1} 代` : "尚未发布" },
-                { step: "4", title: "外网接入", detail: activeProfile.httpsStatus === "verified" ? "HTTPS 已验证" : "仍需 CNAME / 网关 / TLS" },
-              ].map((item) => <div key={item.step} className="rounded-xl border border-[#d5ebe5] bg-white p-3"><span className="text-[10px] font-black text-[#087f6d]">步骤 {item.step}</span><p className="mt-1 text-xs font-black text-[#172033]">{item.title}</p><p className="mt-1 text-[10px] leading-4 text-[#667085]">{item.detail}</p></div>)}
-            </div>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-              <p className="max-w-2xl text-xs leading-5 text-[#4b6b64]">“发布品牌版本”只冻结并公开当前白标资料；只有该域名的 CNAME、网关、TLS 与 HTTPS 全部验证后，才能称为正式上线。</p>
-              <button type="button" data-testid="white-label-publish" disabled={Boolean(working) || dirty || activeProfile.ownershipStatus !== "verified"} onClick={() => void write("publish")} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#175cd3] px-4 text-sm font-black text-white disabled:cursor-not-allowed disabled:opacity-40">{working === "publish" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}{working === "publish" ? "正在发布并读回…" : "发布品牌版本"}</button>
-            </div>
+          <div className="wl-preview" hidden={section!=="appearance"}>
+            <div className="wl-preview-label"><strong>首页预览</strong><span>{form.hostname || "尚未填写域名"}</span></div>
+            <WhiteLabelPublicSite preview content={{
+              name: form.brandName, shortName: form.brandShortName, slogan: form.brandSlogan, description: form.brandDescription,
+              contact: form.contact, appearance: form.appearance, images,
+            }} />
           </div>
+        </div> : <div className="wl-domain-body" data-testid="white-label-publish-chain">
+          {!active ? <p>保存品牌名称和客户域名后，系统会生成用于确认归属的 DNS 记录。</p> : <>
+            <div className="wl-domain-overview">
+              <div><Globe2 size={20} /><strong>{active.hostname}</strong><span>{openWebsite ? "公开访问已通过检查" : active.paused ? "公开访问已暂停" : active.publishedReleaseId ? "品牌已发布，查看接入检查" : "待发布"}</span></div>
+              {openWebsite && <a className="wl-action" href={"https://" + active.hostname + "/"} target="_blank" rel="noopener noreferrer">打开品牌站<ArrowUpRight size={16} /></a>}
+            </div>
+            <section className="wl-domain-step" hidden={section!=="domain"}>
+              <h3>配置 DNS</h3>
+              <p>在客户域名的 DNS 管理页面添加记录。TXT 确认归属，CNAME 将访问指向你的服务器。</p>
+              <dl className="wl-dns-list">
+                <div><dt>TXT · 记录名</dt><dd><code>{active.expectedTxtName}</code><button className="wl-action wl-icon" type="button" aria-label="复制 TXT 记录名" onClick={() => void copy("txt-name", active.expectedTxtName)}>{copied === "txt-name" ? <Check size={15} /> : <Clipboard size={15} />}</button></dd></div>
+                <div><dt>TXT · 记录值</dt><dd><code>{"zimeiti-verification=" + active.expectedTxtValue}</code><button className="wl-action wl-icon" type="button" aria-label="复制 TXT 记录值" onClick={() => void copy("txt-value", "zimeiti-verification=" + active.expectedTxtValue)}>{copied === "txt-value" ? <Check size={15} /> : <Clipboard size={15} />}</button></dd></div>
+                <div><dt>CNAME · 记录名</dt><dd><code>{active.hostname}</code><button className="wl-action wl-icon" type="button" aria-label="复制 CNAME 记录名" onClick={() => void copy("cname-name", active.hostname)}>{copied === "cname-name" ? <Check size={15} /> : <Clipboard size={15} />}</button></dd></div>
+                <div><dt>CNAME · 目标</dt><dd><code>{cnameTarget || "等待平台配置接入地址"}</code>{cnameTarget && <button className="wl-action wl-icon" type="button" aria-label="复制 CNAME 目标" onClick={() => void copy("target", cnameTarget)}>{copied === "target" ? <Check size={15} /> : <Clipboard size={15} />}</button>}</dd></div>
+              </dl>
+              <div className="wl-domain-actions"><button className="wl-action" type="button" disabled={actionLocked || dirty}
+                onClick={() => void write("verify-domain")}>{working === "verify-domain" ? "验证中…" : owned ? "重新验证归属" : "验证域名归属"}</button><span>{owned ? "TXT 归属已确认" : "等待归属验证"}</span></div>
+            </section>
+            <section className="wl-domain-step" hidden={section!=="release"}>
+              <h3>发布品牌</h3><p>只发布已保存的草稿。公开页面使用当前发布版本，编辑中的资料保留在后台。</p>
+              <div className="wl-domain-actions">
+                <button type="button" data-testid="white-label-publish" className="wl-action wl-primary" disabled={actionLocked || dirty || !owned || !active.hasPendingDraft}
+                  onClick={() => void write("publish")}>{working === "publish" ? "发布中…" : "发布品牌版本"}</button>
+                {active.publishedReleaseId && <span>已发布第 {active.brandGeneration} 版{active.hasPendingDraft && " · 有新草稿"}</span>}
+              </div>
+            </section>
+            <section className="wl-domain-step" hidden={section!=="release"}>
+              <h3>检查访问与 HTTPS</h3><p>检查 CNAME 是否指向接入地址，证书是否有效，以及对外返回的品牌是否为当前发布版本。</p>
+              <dl className="wl-checks">
+                <div><dt>TXT 归属</dt><dd>{owned ? "已验证" : "待验证"}</dd></div>
+                <div><dt>DNS 指向</dt><dd>{lastCheck?.routing === "passed" ? "检查通过" : lastCheck?.routing === "failed" ? "指向不一致" : "待检查"}</dd></div>
+                <div><dt>HTTPS 与品牌版本</dt><dd>{hasGoodCheck && !active.paused ? "检查通过" : lastCheck?.https === "failed" ? "未通过" : "待检查"}</dd></div>
+              </dl>
+              {lastCheck && <p>最近检查 {timeLabel(lastCheck.checkedAt)}{lastCheck.certificateExpiresAt && " · 证书到期 " + timeLabel(lastCheck.certificateExpiresAt)}</p>}
+              <div className="wl-domain-actions">
+                <button type="button" className="wl-action" disabled={actionLocked || dirty || !owned || !cnameTarget || active.paused}
+                  onClick={() => void write("check-access")}>{working === "check-access" ? "检查中…" : "检查公开访问"}</button>
+                {active.publishedReleaseId && <button type="button" className="wl-action" disabled={actionLocked || dirty || (active.paused && !owned)}
+                  onClick={() => void write("set-access", !active.paused)}>{active.paused ? "恢复公开访问" : "暂停公开访问"}</button>}
+              </div>
+            </section>
+          </>}
+          <div className="wl-safety-note"><LockKeyhole size={17} /><p>品牌站将学员带到平台注册。注册成功后，可在此站点的注册会员和运营数据中查看。</p></div>
         </div>}
       </div>
     </div>
-
-    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-      <article className="rounded-2xl border border-[#d0d5dd] bg-white p-4"><Globe2 className="h-5 w-5 text-[#087f6d]" /><p className="mt-4 text-xs font-bold text-[#667085]">已保存域名</p><p className="mt-1 text-2xl font-black text-[#172033]">{whiteLabel.profiles.length}</p><p className="mt-1 text-xs text-[#667085]">草稿不等于上线</p></article>
-      <article className="rounded-2xl border border-[#d0d5dd] bg-white p-4"><ServerCog className="h-5 w-5 text-[#175cd3]" /><p className="mt-4 text-xs font-bold text-[#667085]">运行时连接</p><p className="mt-1 text-2xl font-black text-[#172033]">{connectedRuntimeChecks}/7</p><p className="mt-1 text-xs text-[#667085]">DNS、证书、网关、Host 与品牌绑定</p></article>
-      <article className="rounded-2xl border border-[#d0d5dd] bg-white p-4"><ShieldAlert className="h-5 w-5 text-amber-600" /><p className="mt-4 text-xs font-bold text-[#667085]">租户隔离</p><p className="mt-1 text-2xl font-black text-[#172033]">{statusLabel(boundary?.boundaryState)}</p><p className="mt-1 text-xs text-[#667085]">{resourceCoverage ? `${resourceCoverage.integrated || 0}/${resourceCoverage.expected || 0} 资源闭环` : "尚无覆盖证据"}</p></article>
-      <article className="rounded-2xl border border-[#d0d5dd] bg-white p-4"><CheckCircle2 className="h-5 w-5 text-violet-600" /><p className="mt-4 text-xs font-bold text-[#667085]">域名归属已验证</p><p className="mt-1 text-2xl font-black text-[#172033]">{whiteLabel.profiles.filter((item) => item.ownershipStatus === "verified").length}</p><p className="mt-1 text-xs text-[#667085]">状态采集于 {dateTime(domain?.database?.asOf || whiteLabel.asOf)}</p></article>
-    </div>
-
-    <details className="rounded-2xl border border-[#d0d5dd] bg-white p-5"><summary className="cursor-pointer font-black text-[#172033]">技术准备度与待接入项（{pendingSources.length + issues.length}）</summary><div className="mt-4 grid gap-5 xl:grid-cols-2"><section><h3 className="text-sm font-black text-[#344054]">运行链路 · {pendingSources.length}</h3><div className="mt-3 space-y-2">{pendingSources.slice(0, 8).map((source, index) => <div key={`${source.source}-${index}`} className="rounded-xl border border-[#eaecf0] bg-[#f9fafb] p-3"><div className="flex items-center justify-between gap-3"><p className="text-xs font-black text-[#344054]">{source.source || "未命名来源"}</p><span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">{statusLabel(source.state)}</span></div>{source.fact && <p className="mt-1 text-xs leading-5 text-[#667085]">{source.fact}</p>}</div>)}</div></section><section><h3 className="text-sm font-black text-[#344054]">租户边界 · {issues.length}</h3><div className="mt-3 space-y-2">{issues.slice(0, 8).map((issue, index) => <div key={`${issue.code}-${index}`} className="rounded-xl border border-[#eaecf0] p-3"><p className="text-xs font-black text-[#344054]">{issue.code || "BOUNDARY_STATUS"}</p>{issue.message && <p className="mt-1 text-xs leading-5 text-[#667085]">{issue.message}</p>}</div>)}</div></section></div></details>
   </section>;
 }

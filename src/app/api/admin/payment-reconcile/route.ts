@@ -1,6 +1,8 @@
+import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { queryOrderStatus, inspectXunhuOrder, XunhuOrderNeedsReview } from "@/lib/xunhupay";
 import { fulfillPaymentOrder } from "@/lib/payment-fulfillment";
+import { evaluatePaidOrderSettlement } from "@/lib/payment-settlement-status";
 import {
   appendAdminGovernanceAudit,
   authorizeAdminCapability,
@@ -70,11 +72,20 @@ export async function GET(request: NextRequest) {
     if (orderId !== null) {
       if (!/^[a-zA-Z0-9_-]{1,128}$/u.test(orderId)) return noStore(NextResponse.json({error: "订单号无效"}, {status: 400}));
       const database = getSupabaseAdminClient();
-      const {data: order, error} = await database.from("payment_orders").select("trade_order_id,payment_provider,user_id,type,amount,credits_amount,status")
+      const { data: order, error } = await database.from("payment_orders")
+        .select("id,trade_order_id,payment_provider,user_id,type,amount,credits_amount,status,provider_trade_order_id,provider_transaction_id,provider_paid_amount,provider_confirmed_at")
         .eq("trade_order_id", orderId).maybeSingle();
       if (error) throw error;
       if (!order) return noStore(NextResponse.json({error: "订单不存在"}, {status: 404}));
-      const channel = order.payment_provider === "xunhupay" ? await inspectXunhuOrder(orderId, Number(order.amount)).catch(() => null) : null;
+      const queryChannel = request.nextUrl.searchParams.get("evidence") !== "local" && order.payment_provider === "xunhupay";
+      const [channel, refundResult] = await Promise.all([
+        queryChannel ? inspectXunhuOrder(orderId, Number(order.amount)).catch(() => null) : null,
+        database.from("payment_refund_attempts")
+          .select("state,updated_at,completed_at,released_at")
+          .eq("trade_order_id", orderId).eq("user_id", order.user_id)
+          .order("created_at", { ascending: false }).order("attempt_id", { ascending: false }).limit(1),
+      ]);
+      const refund = refundResult.data?.[0] ?? null;
       let legacy: "matched" | "missing" | "unavailable" | "conflict" = "unavailable";
       if (order.type === "cash" || order.type === "credits") {
         let query = database.from(order.type === "cash" ? "cash_transactions" : "credit_transactions")
@@ -87,7 +98,30 @@ export async function GET(request: NextRequest) {
           legacy = !result.data.length ? "missing" : result.data.length === 1 && Number(result.data[0].amount) === expected ? "matched" : "conflict";
         }
       }
-      return noStore(NextResponse.json({orderId, channel, legacy, writePerformed: false}));
+      let settlementStatus: "credited" | "reconciliation_required" | "unavailable" | null = null;
+      if (order.status === "paid") {
+        const operation = await database.from("wallet_operations")
+          .select("id,user_id,wallet,operation_kind,idempotency_key,status,amount,delta,balance_before,balance_after")
+          .eq("user_id", order.user_id).eq("idempotency_key", `payment:${orderId}`).limit(2);
+        const rows = operation.data || [];
+        const ledger = !operation.error && rows.length === 1
+          ? await database.from("wallet_ledger_entries")
+            .select("operation_id,user_id,wallet,operation_kind,idempotency_key,delta,balance_before,balance_after")
+            .eq("operation_id", rows[0].id).eq("user_id", order.user_id).limit(2)
+          : { data: [], error: null };
+        settlementStatus = operation.error || ledger.error ? "unavailable"
+          : evaluatePaidOrderSettlement({ order, walletOperations: rows, ledgerEntries: ledger.data || [] }).status;
+      }
+      return noStore(NextResponse.json({
+        orderId, channel, channelChecked: queryChannel, legacy, writePerformed: false,
+        refund: refundResult.error ? { state: "unavailable" } : refund,
+        order: {
+          id: order.id, trade_order_id: order.trade_order_id, type: order.type, status: order.status,
+          payment_provider: order.payment_provider, amount: Number(order.amount),
+          credits_amount: order.credits_amount == null ? null : Number(order.credits_amount),
+          settlementStatus,
+        },
+      }));
     }
     const [xunhu, epay] = await Promise.all([
       readCandidates("xunhupay", DISCOVERY_LIMIT_PER_PROVIDER),
@@ -157,6 +191,8 @@ export async function POST(request: NextRequest) {
   if (!authorization.ok) return noStore(authorization.response);
 
   const requestKey = (request.headers.get("idempotency-key") || request.headers.get("x-request-id") || "").slice(0, 200);
+  const auditRequestId = randomUUID();
+  const businessRequestKeyDigest = requestKey ? createHash("sha256").update(requestKey).digest("hex") : null;
   const audit = (result: "allowed" | "success" | "failure", reasonCode: string, metadata: Record<string, unknown> = {}) => (
     appendAdminGovernanceAudit({
       actorId: authorization.actor.userId,
@@ -167,8 +203,8 @@ export async function POST(request: NextRequest) {
       reasonCode,
       resource: "payment_orders:xunhupay_reconciliation",
       request,
-      requestKey,
-      metadata,
+      requestKey: `${auditRequestId}:${result === "allowed" ? "intent" : "result"}`,
+      metadata: { ...metadata, businessRequestKeyDigest },
     })
   );
 

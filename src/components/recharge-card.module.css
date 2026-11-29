@@ -9,10 +9,6 @@
   --dialog-shadow: 0 16px 48px rgba(8, 18, 30, .24), 0 2px 8px rgba(8, 18, 30, .10);
   border: 1px solid color-mix(in srgb, var(--dialog-border) 60%, var(--dialog-shell)) !important;
 }
-:global(html[data-theme="lattice"]) .cashier::before {
-  height: 1px;
-  opacity: .4;
-}
 .cashier .balance {
   padding: .8rem 1rem;
   border: 1px solid var(--dialog-border);
@@ -48,8 +44,7 @@
 .cashier .denomination:hover { border-color: var(--dialog-accent); }
 .cashier .denomination[aria-pressed="true"] {
   background: color-mix(in srgb, var(--dialog-accent) 9%, var(--dialog-raised));
-  border-color: var(--dialog-accent);
-  box-shadow: inset 0 0 0 1px var(--dialog-accent);
+  border-color: color-mix(in srgb, var(--dialog-accent) 70%, var(--dialog-border));
 }
 .selectedMark { position: absolute; right: .46rem; top: .48rem; width: .84rem; height: .84rem; color: var(--dialog-accent); }
 .amountError { margin-top: .38rem; color: var(--dialog-danger-fg); font-size: .8rem; }

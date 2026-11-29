@@ -374,7 +374,7 @@
 .caseCardActive {
   border-color: rgba(93, 181, 255, 0.8);
   background: linear-gradient(135deg, rgba(26, 70, 115, 0.76), rgba(10, 34, 58, 0.94));
-  box-shadow: inset 3px 0 0 var(--case-cyan), 0 10px 24px rgba(5, 55, 101, 0.2);
+  box-shadow: inset 1px 0 0 var(--case-cyan), 0 10px 24px rgba(5, 55, 101, 0.2);
 }
 
 .caseCardTop {

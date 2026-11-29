@@ -86,7 +86,10 @@ for (const [name, data, ok, expectedStatus, retryable, polls] of [
     patchCard(id, patch) { assert.equal(id, card.id); Object.assign(card, patch); },
     async fetchStoryboardJson(url, options) {
       requests.push({ url, options });
-      assert.equal(url, '/api/video/request-status?clientRequestId=fixture-request-original');
+      const lookup = new URL(url, 'http://fixture.invalid');
+      assert.equal(lookup.pathname, '/api/video/request-status');
+      assert.equal(lookup.searchParams.get('clientRequestId'), 'fixture-request-original');
+      assert.equal(lookup.searchParams.get('surface'), 'storyboard-workbench');
       assert.equal(options.cache, 'no-store');
       assert.equal(options.method, undefined, 'reconciliation remains a read');
       return { response: { ok, status: ok ? 200 : 503 }, data };

@@ -38,12 +38,16 @@ function formatAdminDate(value?: string | null): string {
 export function SecurityCenterAdminTab({
   token,
   canManageSecurity,
+  canOpenAdminAuthorizationAudit,
   sensitiveUnlocked,
+  stepUpExpiresAt,
   onRequestUnlock,
 }: {
   token: string | null;
   canManageSecurity: boolean;
+  canOpenAdminAuthorizationAudit?: boolean;
   sensitiveUnlocked: boolean;
+  stepUpExpiresAt: string | null;
   onRequestUnlock: () => void;
 }) {
   type SecurityWorkspace = "events" | "cases" | "sessions";
@@ -63,7 +67,7 @@ export function SecurityCenterAdminTab({
     path: string;
     method: string;
     details: string;
-    blocked: boolean;
+    blocked: boolean | null;
     created_at: string;
     identity_status?: "current_account" | "historical_or_deleted" | "anonymous" | string;
   }>>([]);
@@ -90,6 +94,9 @@ export function SecurityCenterAdminTab({
   const [filterType, setFilterType] = useState("");
   const [filterRisk, setFilterRisk] = useState("");
   const [filterSource, setFilterSource] = useState("");
+  const [filterDecision, setFilterDecision] = useState("");
+  const [producerState, setProducerState] = useState<string>();
+  const [reliabilityRevision, setReliabilityRevision] = useState(0);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [expandedEvent, setExpandedEvent] = useState<string | null>(null);
@@ -110,7 +117,7 @@ export function SecurityCenterAdminTab({
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   }, []);
 
-  const fetchEvents = useCallback(async (p: number, eventType: string, risk: string, source: string, signal?: AbortSignal) => {
+  const fetchEvents = useCallback(async (p: number, eventType: string, risk: string, source: string, decision: string, signal?: AbortSignal) => {
     setLoading(true);
     setLoadError("");
     try {
@@ -120,6 +127,7 @@ export function SecurityCenterAdminTab({
       if (eventType) params.set("eventType", eventType);
       if (risk) params.set("riskLevel", risk);
       if (source) params.set("source", source);
+      if (decision) params.set("decision", decision);
       const res = await fetch(`/api/admin/security-events?${params}`, {
         headers: { Authorization: `Bearer ${token}` },
         signal,
@@ -143,9 +151,22 @@ export function SecurityCenterAdminTab({
   useEffect(() => {
     if (!workspaceReady || workspace !== "events") return;
     const controller = new AbortController();
-    void fetchEvents(page, filterType, filterRisk, filterSource, controller.signal);
+    void fetchEvents(page, filterType, filterRisk, filterSource, filterDecision, controller.signal);
     return () => controller.abort();
-  }, [page, filterType, filterRisk, filterSource, fetchEvents, workspace, workspaceReady]);
+  }, [page, filterType, filterRisk, filterSource, filterDecision, fetchEvents, workspace, workspaceReady]);
+
+  useEffect(() => {
+    if (!workspaceReady || workspace !== "events" || !token) return;
+    const controller = new AbortController();
+    setProducerState(undefined);
+    void fetch("/api/admin/security-events/reliability", {
+      cache: "no-store", headers: { Authorization: "Bearer " + token }, signal: controller.signal,
+    }).then(async (response) => {
+      const data = await response.json();
+      if (!controller.signal.aborted) setProducerState(response.ok ? data.producerConfiguration?.state || "unknown" : "unknown");
+    }).catch(() => { if (!controller.signal.aborted) setProducerState("unknown"); });
+    return () => controller.abort();
+  }, [token, workspace, workspaceReady, reliabilityRevision]);
 
   const sourceLabel: Record<string, { label: string; color: string }> = {
     user_client: { label: "用户端", color: "bg-blue-500/10 text-blue-600" },
@@ -158,8 +179,8 @@ export function SecurityCenterAdminTab({
     rate_limit: "限流拦截",
     brute_force: "暴力破解",
     bot_detected: "爬虫检测",
-    sql_injection: "SQL注入",
-    xss_attempt: "XSS攻击",
+    sql_injection: "SQL 注入检测",
+    xss_attempt: "XSS 检测",
     path_traversal: "路径遍历",
     prompt_injection: "提示词注入",
     unauthorized_access: "未授权访问",
@@ -193,9 +214,9 @@ export function SecurityCenterAdminTab({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-xl font-semibold text-[var(--foreground)]">安全中心</h3>
-            <p className="mt-1 text-sm leading-6 text-[var(--muted-foreground)]">按工作目标直接进入态势、案件或管理员会话；仅当前目标读取数据，避免后台同时轮询。</p>
+            <p className="mt-1 text-sm leading-6 text-[var(--muted-foreground)]">查看网站防护记录、调查安全事件和管理管理员会话。</p>
           </div>
-          <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700">按需加载 · 页面隐藏与离线时暂停</span>
+          {canOpenAdminAuthorizationAudit && <a href="/admin?tab=super-admin&adminAudit=denied" className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-medium text-[var(--primary)]">核对管理员访问异常 ↗</a>}
         </div>
         <div className="mt-4 grid gap-3 md:grid-cols-3" role="navigation" aria-label="安全中心目标导航" data-testid="security-goal-navigation">
           {([
@@ -240,6 +261,7 @@ export function SecurityCenterAdminTab({
           token={token}
           canManage
           stepUpReady={sensitiveUnlocked}
+          stepUpExpiresAt={stepUpExpiresAt}
           onRequestUnlock={onRequestUnlock}
           autoRefresh
         />
@@ -253,7 +275,7 @@ export function SecurityCenterAdminTab({
         </div>
         <button
           type="button"
-          onClick={() => void fetchEvents(page, filterType, filterRisk, filterSource)}
+          onClick={() => { void fetchEvents(page, filterType, filterRisk, filterSource, filterDecision); setReliabilityRevision((value) => value + 1); }}
           disabled={loading}
           className={btnGhost + " text-xs disabled:opacity-50"}
         >
@@ -264,9 +286,18 @@ export function SecurityCenterAdminTab({
       {loadError && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-600">
           <span>{loadError}</span>
-          <button type="button" onClick={() => void fetchEvents(page, filterType, filterRisk, filterSource)} className="font-semibold hover:underline">重试</button>
+          <button type="button" onClick={() => { void fetchEvents(page, filterType, filterRisk, filterSource, filterDecision); setReliabilityRevision((value) => value + 1); }} className="font-semibold hover:underline">重试</button>
         </div>
       )}
+
+      <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-sm" role="status">
+        <strong>入口事件上报</strong>
+        <span className="ml-3 text-[var(--muted-foreground)]">
+          {producerState === "configured" ? "配置可用。以事件列表的最新入库时间核对接收情况。"
+            : producerState === "missing" || producerState === "invalid_origin" ? "上报配置不完整。这段时间的入口事件可能未入库。"
+            : producerState === "unknown" ? "暂无法确认上报状态。" : "正在检查…"}
+        </span>
+      </div>
 
       {summary.asOf && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-xs text-[var(--muted-foreground)]">
@@ -323,12 +354,12 @@ export function SecurityCenterAdminTab({
         </div>
       </div>
 
-      {/* 高/严重风险关联账号 Top10 */}
+      {/* 高风险拦截关联账号 */}
       {summary.topRiskyUsers.length > 0 && (
         <div className={cardCls} data-security-risk-ranking>
           <div className="mb-3">
-            <h4 className="text-sm font-semibold text-[var(--foreground)]">高/严重风险关联账号 Top10</h4>
-            <p className="mt-1 text-xs text-[var(--muted-foreground)]">仅表示事件关联或指向该账号，不等于账号持有人实施攻击；是否为学员本人必须结合已验证会话、可信网络与设备证据判断。</p>
+            <h4 className="text-sm font-semibold text-[var(--foreground)]">高风险拦截关联账号</h4>
+            <p className="mt-1 text-xs text-[var(--muted-foreground)]">归属判断请核对已验证会话、网络和设备证据。</p>
           </div>
           <div className="space-y-2">
             {summary.topRiskyUsers.map((u: { user_id: string; username: string; display_name: string; phone?: string; count: number; sources?: string[] }, i: number) => (
@@ -347,7 +378,7 @@ export function SecurityCenterAdminTab({
                     </div>
                   )}
                 </div>
-                <span className="text-xs px-2 py-0.5 rounded-full bg-red-500/10 text-red-600 font-medium">{u.count} 次高/严重事件</span>
+                <span className="text-xs px-2 py-0.5 rounded-full bg-red-500/10 text-red-600 font-medium">{u.count} 次高风险拦截</span>
               </div>
             ))}
           </div>
@@ -413,6 +444,9 @@ export function SecurityCenterAdminTab({
           <option value="api_direct">API直连</option>
           <option value="anonymous">未认证请求</option>
         </select>
+        <select aria-label="处置方式" value={filterDecision} onChange={(e) => { setFilterDecision(e.target.value); setPage(1); }} className={inputCls + " !w-auto"}>
+          <option value="">全部处置</option><option value="block">已拦截</option><option value="observe">仅观察</option>
+        </select>
         <span className="text-xs text-[var(--muted-foreground)]">
           共 {total} 条记录 | 严重 <span className="text-red-600 font-semibold">{summary.byRisk?.critical || 0}</span> | 高 <span className="text-orange-600 font-semibold">{summary.byRisk?.high || 0}</span> | 中 <span className="text-yellow-600 font-semibold">{summary.byRisk?.medium || 0}</span>
         </span>
@@ -448,9 +482,9 @@ export function SecurityCenterAdminTab({
                 <span className="text-[var(--muted-foreground)]">
                   {new Date(event.created_at).toLocaleString("zh-CN")}
                 </span>
-                {event.blocked && (
-                  <span className="px-2 py-0.5 rounded-full bg-green-500/10 text-green-600 font-medium">已拦截</span>
-                )}
+                <span className="rounded-md bg-[var(--muted)] px-2 py-0.5 font-medium">
+                  {event.blocked === true ? "已拦截" : event.blocked === false ? "仅观察" : "历史处置未知"}
+                </span>
                 {/* 账号关联标签：关联不等于账号持有人实施攻击 */}
                 {event.display_name && (
                   <span className="px-2 py-0.5 rounded-full bg-[var(--border)] text-[var(--foreground)] font-medium">

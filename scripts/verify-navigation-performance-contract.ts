@@ -6,14 +6,15 @@ const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const readSource = (relativePath: string) => readFileSync(`${projectRoot}/${relativePath}`, "utf8");
 
 const announcement = readSource("src/components/announcement-popup.tsx");
+const announcementStyles = readSource("src/app/dialog-theme.css");
 assert.match(
   announcement,
   /const \[readerOpen, setReaderOpen\] = useState\(false\)/,
   "新版公告必须以独立阅读器状态控制长方形 Dialog",
 );
 assert.match(announcement, /<Dialog open=\{readerOpen\}/, "公告阅读器必须继续使用可访问 Dialog");
-assert.match(announcement, /width: "min\(920px, calc\(100vw - 80px\)\)"/, "公告主弹窗必须保持紧凑桌面长方形宽度");
-assert.match(announcement, /height: "min\(590px, calc\(100vh - 112px\)\)"/, "公告主弹窗必须保持紧凑桌面长方形高度");
+assert.match(announcementStyles, /data-platform-popup="announcement-reader"[\s\S]{0,120}width: min\(48rem, calc\(100vw - 3rem\)\)/u, "公告阅读器必须保留适配窄窗口的宽度上限");
+assert.match(announcement, /announcement-reader-body min-h-0 overflow-y-auto overscroll-contain/u, "公告正文独立滚动，页尾操作应留在阅读器内");
 assert.match(announcement, /fetchInbox\(true\)/, "登录和可见态恢复时必须检查账号未读公告");
 assert.match(
   announcement,
@@ -22,12 +23,12 @@ assert.match(
 );
 assert.match(
   announcement,
-  /if \(allowAutoOpen && backlogLoad && !readerOpenRef\.current\)[\s\S]*?items\.find\(\(announcement\) => !isRead\(announcement\)\)[\s\S]*?openReader\(candidate\.id, \{ automatic: true \}\)/u,
-  "登录后首次读取积压未读必须自动打开阅读器",
+  /if \(pathname !== "\/" \|\| state\.view !== "marketplace"[\s\S]*?const candidate = latestMarketplaceNotice\(items\);[\s\S]*?!isRead\(candidate\) && !readerOpenRef\.current && tryShowLoginNotification\([\s\S]*?openReader\(candidate\.id, \{ automatic: true \}\)/u,
+  "登录自动打开应只在应用广场展示符合条件的未读公告，且受弹窗队列控制",
 );
 assert.match(
   announcement,
-  /else if \(allowAutoOpen && newlyPushed\)[\s\S]*?queueToast\(newlyPushed\)/u,
+  /if \(allowAutoOpen && newlyPushed\)[\s\S]*?queueToast\(newlyPushed\)/u,
   "在线新增公告必须使用右下角轻提示",
 );
 assert.doesNotMatch(announcement, /SESSION_DISMISSALS_KEY|rememberDismissed/u, "未读公告不得被会话关闭态静默隐藏");

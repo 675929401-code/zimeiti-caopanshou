@@ -57,14 +57,28 @@ export async function POST(request: NextRequest) {
       password?: string;
     };
     const action = body.action || "set";
+    if (!["generate", "set", "change", "remove"].includes(action)) {
+      return NextResponse.json({ error: "无效的管理密码操作" }, { status: 400 });
+    }
     const client = getSupabaseAdminClient();
     const currentHash = await readCurrentHash();
     const currentPassword = String(body.oldPassword || body.password || "");
 
+    if (currentHash && (!currentPassword || !await verifyPassword(currentPassword, currentHash))) {
+      await appendAdminGovernanceAudit({
+        actorId: authorization.actor.userId,
+        actorLevel: "super_admin",
+        permissionKey: "security.manage",
+        action: "management_password_verify",
+        result: "failure",
+        reasonCode: "CURRENT_PASSWORD_INVALID",
+        resource: "platform_settings",
+        request,
+      });
+      return NextResponse.json({ error: "当前管理密码错误" }, { status: 401 });
+    }
+
     if (action === "remove") {
-      if (currentHash && (!currentPassword || !await verifyPassword(currentPassword, currentHash))) {
-        return NextResponse.json({ error: "当前管理密码错误" }, { status: 401 });
-      }
       const { error } = await client.from("platform_settings").delete().in("setting_key", ["operation_password", "operation_password_hash"]);
       if (error) throw error;
       await appendAdminGovernanceAudit({
@@ -77,11 +91,6 @@ export async function POST(request: NextRequest) {
         request,
       });
       return NextResponse.json({ success: true });
-    }
-
-    if ((action === "change" || (action === "set" && Boolean(currentHash)))
-      && (!currentPassword || !await verifyPassword(currentPassword, currentHash))) {
-      return NextResponse.json({ error: "当前管理密码错误" }, { status: 401 });
     }
 
     const rawPassword = action === "generate"

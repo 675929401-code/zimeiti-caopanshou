@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { ensureLocalDataReady } from "./local-data-readiness.mjs";
 import { ensureNativePublishingReady } from "./native-publishing-readiness.mjs";
 import { verifyLocalBuildFingerprintReceipt } from "./local-build-fingerprint.mjs";
-import { LOCAL_PREVIEW_DATA_ROOT, LOCAL_PREVIEW_RUNTIME_FILE, validateLocalPreviewRuntime } from "./start-local-data-preview.mjs";
+import { LOCAL_PREVIEW_DATA_ROOT, LOCAL_PREVIEW_RUNTIME_FILE, LOCAL_PREVIEW_VOICE_SQLITE_PATH, validateLocalPreviewRuntime } from "./start-local-data-preview.mjs";
 
 export const LOCAL_RUNTIME_PROFILE_LOCAL_ACCEPTANCE = "local-acceptance";
 export const LOCAL_RUNTIME_PROFILE_FORMAL_SHARED = "formal-local-shared";
@@ -124,10 +124,6 @@ function ensureDirectory(directory) {
   return directory;
 }
 
-function firstExistingFile(paths) {
-  return paths.find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
-}
-
 function ensureLinkedDirectory(source, target) {
   if (!fs.existsSync(source) || fs.existsSync(target)) return;
   fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -236,13 +232,9 @@ function localProductionPreviewEnv(root, runtime, baseEnv = process.env) {
     }
   }
   const runtimeDir = ensureDirectory(path.join(root, ".runtime"));
-  const voiceSqlitePath = baseEnv.VOICE_SQLITE_PATH?.trim()
-    || firstExistingFile([
-      path.join(root, "voice-platform", "prisma", "dev.db"),
-      path.join(root, "voice-platform", "dev.db"),
-    ]);
-  if (!voiceSqlitePath) {
-    throw new Error("[run-start] local production preview requires an existing Voice SQLite database.");
+  const voiceSqlitePath = baseEnv.VOICE_SQLITE_PATH?.trim() || LOCAL_PREVIEW_VOICE_SQLITE_PATH;
+  if (!path.isAbsolute(voiceSqlitePath) || !fs.existsSync(voiceSqlitePath) || !fs.statSync(voiceSqlitePath).isFile()) {
+    throw new Error("[run-start] local production preview requires an existing absolute Voice SQLite path: " + voiceSqlitePath);
   }
   const nodeDirectory = path.dirname(process.execPath);
   const currentPath = baseEnv.Path || baseEnv.PATH || "";

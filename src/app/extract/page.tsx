@@ -828,11 +828,16 @@ function VideoExtractTab({ addHistory, retryDraft, runtimeGate }: { addHistory: 
   const [loading, setLoading] = useState(false);
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
   const [results, setResults] = useState<ExtractResult[]>([]);
+  const selectedLinks = new Set(videoShareInputs(urls));
+  const hasPendingInput = results.some(result => result.pending && selectedLinks.has(result.url));
+  const settleResult = useCallback((id: string) => {
+    setResults(previous => previous.map(result => result.id === id ? { ...result, pending: false } : result));
+  }, []);
 
   useEffect(() => {
     if (retryDraft?.input.requestKind !== 'single' || retryDraft.input.mode !== 'video') return;
     setUrls(retryDraft.input.links.join('\n'));
-    setResults([]);
+    setResults(previous => previous.filter(result => result.pending));
     setClipboardNotice('已载入失败记录的原链接；旧请求号已清除。请核对价格后点击“开始提取”创建新任务。');
     requestAnimationFrame(() => videoInputRef.current?.focus());
   }, [retryDraft]);
@@ -852,7 +857,7 @@ function VideoExtractTab({ addHistory, retryDraft, runtimeGate }: { addHistory: 
     if (extractInFlightRef.current) return;
     if (runtimeGate.loading || runtimeGate.error || !runtimeGate.quote?.available) return;
     const linkList = videoShareInputs(urls);
-    if (linkList.length === 0) return;
+    if (linkList.length === 0 || hasPendingInput) return;
     if (!confirmLoadedRetry(retryDraft, 'video', runtimeGate)) return;
 
     extractInFlightRef.current = true;
@@ -1002,7 +1007,7 @@ function VideoExtractTab({ addHistory, retryDraft, runtimeGate }: { addHistory: 
         return;
       }
       setUrls(text.trim());
-      setResults([]);
+      setResults(previous => previous.filter(result => result.pending));
       setClipboardNotice("已粘贴，可直接开始提取");
       requestAnimationFrame(() => videoInputRef.current?.focus());
     } catch {
@@ -1012,7 +1017,7 @@ function VideoExtractTab({ addHistory, retryDraft, runtimeGate }: { addHistory: 
 
   const handleClear = () => {
     setUrls("");
-    setResults([]);
+    setResults(previous => previous.filter(result => result.pending));
     setClipboardNotice(null);
     requestAnimationFrame(() => videoInputRef.current?.focus());
   };
@@ -1072,14 +1077,14 @@ function VideoExtractTab({ addHistory, retryDraft, runtimeGate }: { addHistory: 
           value={urls}
           onChange={e => {
             setUrls(e.target.value);
-            setResults([]);
+            setResults(previous => previous.filter(result => result.pending));
             setClipboardNotice(null);
           }}
           onKeyDown={e => {
             if ((e.ctrlKey || e.metaKey) && e.key === "Enter") handleExtract();
           }}
           aria-label="视频分享文本或链接"
-          aria-describedby={clipboardNotice ? "video-clipboard-notice" : undefined}
+          aria-describedby={hasPendingInput ? "video-pending-notice" : clipboardNotice ? "video-clipboard-notice" : undefined}
           placeholder={"粘贴完整分享文本或视频链接\n支持抖音 / 小红书 / 快手 / B站 / 微博\n例如：https://v.douyin.com/xxx/"}
           className={`toolbox-extract-textarea toolbox-video-textarea min-h-[96px] max-h-[144px] resize-none overflow-y-auto text-sm ${embedded ? "toolbox-field" : ""}`}
           style={{ background: embedded ? "var(--toolbox-crystal-field)" : "var(--background)", borderColor: embedded ? "var(--toolbox-crystal-line)" : "var(--border)", color: "var(--foreground)" }}
@@ -1088,6 +1093,12 @@ function VideoExtractTab({ addHistory, retryDraft, runtimeGate }: { addHistory: 
         {clipboardNotice && (
           <p id="video-clipboard-notice" className="mt-2 text-xs text-[var(--muted-foreground)]" role="status" aria-live="polite">
             {clipboardNotice}
+          </p>
+        )}
+
+        {hasPendingInput && (
+          <p id="video-pending-notice" role="status" className="mt-2 text-xs text-[var(--muted-foreground)]">
+            所填链接含待确认的任务。请在原结果中刷新状态，其他链接可单独提交。
           </p>
         )}
 
@@ -1111,7 +1122,7 @@ function VideoExtractTab({ addHistory, retryDraft, runtimeGate }: { addHistory: 
 
           <Button
             onClick={handleExtract}
-            disabled={loading || !urls.trim() || runtimeGate.loading || Boolean(runtimeGate.error) || !runtimeGate.quote?.available}
+            disabled={loading || hasPendingInput || !urls.trim() || runtimeGate.loading || Boolean(runtimeGate.error) || !runtimeGate.quote?.available}
             className="flex-1 h-10 font-medium"
             style={{ background: "var(--primary)", color: "var(--primary-foreground)" }}
           >
@@ -1145,7 +1156,7 @@ function VideoExtractTab({ addHistory, retryDraft, runtimeGate }: { addHistory: 
           </h3>
           <div className="toolbox-video-grid">
             {results.map(item => (
-              <VideoResultCard key={item.id} item={item} />
+              <VideoResultCard key={item.id} item={item} onSettled={settleResult} />
             ))}
           </div>
         </div>
@@ -2839,7 +2850,7 @@ function HistoryTab({ history, onRemove, onClear, loading, ready, error, retryRe
    ══════════════════════════════════════════ */
 
 /** Video result card with embedded player */
-function VideoResultCard({ item }: { item: ExtractResult }) {
+function VideoResultCard({ item, onSettled }: { item: ExtractResult; onSettled?: (id: string) => void }) {
   const { state } = useApp();
   const auth = state.auth;
   const attempt = useExtractionAttemptStatus({
@@ -2849,6 +2860,15 @@ function VideoResultCard({ item }: { item: ExtractResult }) {
     userId: auth.user?.id || '',
     mode: item.mode,
   });
+  const attemptState = attempt.data?.state;
+  const originalId = item.id;
+  const wasPending = item.pending;
+  useEffect(() => {
+    if (wasPending && (attemptState === 'failed' || attemptState === 'succeeded')) {
+      onSettled?.(originalId);
+    }
+  }, [wasPending, attemptState, originalId, onSettled]);
+
   if (attempt.data?.state === 'succeeded') {
     if (attempt.data.response) {
       const restored = normalizeResponse(attempt.data.response as ExtractAPIResponse);

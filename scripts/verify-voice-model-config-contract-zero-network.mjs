@@ -21,29 +21,33 @@ function load(relative) {
   modules.set(absolute, module);
   const localRequire = name => {
     if (name === 'next/server') return { NextResponse: { json: (value, options) => Response.json(value, options) } };
+    if (name === 'better-sqlite3') return { default: class FixtureDatabase { constructor() { return db; } } };
+    if (name === '@/lib/voice-studio/database-path') return { resolveVoiceSqlitePath: () => ':memory:' };
     if (name === '@/lib/api-middleware') return { withAdminAuth: auth };
     if (name === '@/lib/voice-studio/db') return {
       queryAll: (sql, params = []) => db.prepare(sql).all(...params),
       queryOne: (sql, params = []) => db.prepare(sql).get(...params),
       execute: (sql, params = []) => db.prepare(sql).run(...params),
       getVoiceDb: () => db,
+      getVoiceReadonlyDb: () => db,
     };
     if (name.startsWith('@/')) return load(`src/${name.slice(2)}.ts`);
     if (name.startsWith('.')) return load(path.relative(root, path.resolve(path.dirname(absolute), name + '.ts')));
     return require(name);
   };
   const output = ts.transpileModule(fs.readFileSync(absolute, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  vm.runInNewContext(output, { require: localRequire, module, exports: module.exports, Request, Response, URL, console, Date, Object, JSON }, { filename: relative });
+  vm.runInNewContext(output, { require: localRequire, module, exports: module.exports, Request, Response, URL, console, Date, Object, JSON, process: { env: {} } }, { filename: relative });
   return module.exports;
 }
 const collection = load('src/app/api/admin/voice-studio/models/route.ts');
 const item = load('src/app/api/admin/voice-studio/models/[id]/route.ts');
+const runtimePricing = load('src/lib/vs/pricing.ts');
 const base = 'http://fixture.local/api/admin/voice-studio/models';
 const body = overrides => ({ name: '验收服务', modelId: 'seed-tts-2.0', resourceId: 'seed-tts-2.0', totalPrice: 28, totalChars: 100000, unit: '千字符', profitMargin: 100, isActive: false, ...overrides });
 const request = (method, input, url = base) => new Request(url, { method, ...(input ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) } : {}) });
 const call = async (handler, method, input, url = base, id = '') => {
   const response = await handler(request(method, input, url), { params: Promise.resolve({ id }) });
-  return { status: response.status, body: await response.json() };
+  return { status: response.status, headers: response.headers, body: await response.json() };
 };
 const cases = [];
 try {
@@ -61,6 +65,13 @@ try {
     fs.mkdirSync(evidence, { recursive: true }); fs.writeFileSync(path.join(evidence, 'baseline-reproduction.json'), JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report, null, 2));
   } else {
+    const historyUrl = base + '?view=history';
+    const initialHistory = await call(collection.GET, 'GET', null, historyUrl);
+    assert.equal(initialHistory.status, 200);
+    assert.equal(initialHistory.headers.get('cache-control'), 'private, no-store');
+    assert.equal(initialHistory.body.data.entries.length, 0);
+    assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name='VoicePriceHistory'").get(), undefined);
+    cases.push('history read is private and does not create a write-side table');
     const unsupported = await call(collection.POST, 'POST', body({ modelId: 'unwired-voice-service', resourceId: 'unwired-voice-service', isActive: true }));
     assert.equal(unsupported.status, 400); assert.equal(unsupported.body.code, 'VOICE_PRICING_SERVICE_UNSUPPORTED');
     assert.equal(db.prepare('SELECT count(*) AS count FROM ModelConfig').get().count, 0); cases.push('unsupported active service rejected before write');
@@ -74,8 +85,21 @@ try {
     const invalid = await call(item.PUT, 'PUT', { totalPrice: -1 }, `${base}/${id}`, id); assert.equal(invalid.status, 400);
     assert.equal(db.prepare('SELECT totalPrice FROM ModelConfig WHERE id=?').get(id).totalPrice, 28); cases.push('item route applies collection numeric validation');
     const directCost = await call(item.PUT, 'PUT', { costPrice: -12 }, `${base}/${id}`, id); assert.equal(directCost.status, 400); cases.push('derived cost cannot be overwritten directly');
-    const validItem = await call(item.PUT, 'PUT', { totalPrice: 14 }, `${base}/${id}`, id); assert.equal(validItem.status, 200);
+    const initialRevision = db.prepare('SELECT updatedAt FROM ModelConfig WHERE id=?').get(id).updatedAt;
+    const validItem = await call(item.PUT, 'PUT', { totalPrice: 14, expectedUpdatedAt: initialRevision }, `${base}/${id}`, id); assert.equal(validItem.status, 200);
     assert.ok(Math.abs(db.prepare('SELECT costPrice FROM ModelConfig WHERE id=?').get(id).costPrice - 0.14) < 1e-12); cases.push('item update recomputes derived cost and reads back');
+    const stale = await call(item.PUT, 'PUT', { totalPrice: 30, expectedUpdatedAt: initialRevision }, base + '/' + id, id);
+    assert.equal(stale.status, 409);
+    assert.equal(stale.body.code, 'VOICE_PRICING_STALE_REVISION');
+    assert.equal(db.prepare('SELECT totalPrice FROM ModelConfig WHERE id=?').get(id).totalPrice, 14);
+    const updateReceipt = (await call(collection.GET, 'GET', null, historyUrl)).body.data.entries[0];
+    assert.equal(updateReceipt.action, 'update');
+    assert.equal(updateReceipt.actorId, 'fixture-admin');
+    assert.equal(updateReceipt.before.totalPrice, 28);
+    assert.equal(updateReceipt.after.totalPrice, 14);
+    assert.ok(!Object.hasOwn(updateReceipt.after, 'apiKey'));
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM VoicePriceHistory WHERE modelId='seed-tts-2.0'").get().n, 2);
+    cases.push('price update and audit share a transaction and stale edits cannot overwrite or create audit events');
     const conflictingId = await call(item.PUT, 'PUT', { id: 'another', name: 'bad' }, `${base}/${id}`, id); assert.equal(conflictingId.status, 400); cases.push('path and body identity mismatch rejected');
     const replaceService = await call(collection.PUT, 'PUT', { id, modelId: 'seed-tts-1.0' }); assert.equal(replaceService.status, 400); cases.push('stable billing identity cannot be renamed into another service');
     const missing = await call(item.PUT, 'PUT', { name: 'missing' }, `${base}/missing`, 'missing'); assert.equal(missing.status, 404); cases.push('missing item update is not acknowledged');
@@ -98,8 +122,29 @@ try {
     const retiredStop = await call(collection.PUT, 'PUT', { id: 'retired', isActive: false }); assert.equal(retiredStop.status, 200);
     const retiredAfter = db.prepare('SELECT * FROM ModelConfig WHERE id=?').get('retired');
     assert.equal(retiredAfter.isActive, 0); for (const key of ['totalPrice','totalChars','costPrice','resourceId','unit']) assert.equal(retiredAfter[key], retiredBefore[key]); cases.push('retired design cannot reenable but explicit stop preserves historical pricing');
-    const perCall = await call(collection.POST, 'POST', body({ modelId: 'seed-audio-1.0', unit: '次', totalPrice: 10, totalChars: 100 })); assert.equal(perCall.status, 200);
-    assert.equal(db.prepare('SELECT costPrice FROM ModelConfig WHERE modelId=?').get('seed-audio-1.0').costPrice, 0.1); cases.push('per-call unit uses the same API and form multiplier');
+    const audioInput = body({ modelId: 'seed-audio-1.0', unit: '分钟', totalPrice: 10, totalChars: 100, isActive: true });
+    const perCall = await call(collection.POST, 'POST', { ...audioInput, unit: '次' });
+    assert.equal(perCall.status, 400);
+    assert.equal(perCall.body.code, 'VOICE_PRICING_UNIT_MISMATCH');
+    const timed = await call(collection.POST, 'POST', audioInput);
+    assert.equal(timed.status, 200);
+    const timedId = timed.body.data.id;
+    const overwriteUnit = await call(item.PUT, 'PUT', { unit: '千字符' }, `${base}/${timedId}`, timedId);
+    assert.equal(overwriteUnit.status, 400);
+    assert.equal(runtimePricing.getModelPricing('seed-audio-1.0').costPrice, 0.1);
+    assert.equal(runtimePricing.calculateVoiceCost(1, 'seed-audio-1.0', 100, 120).creditsToCharge, 40);
+    cases.push('duration service enforces a consistent unit for publication, quoting and settlement');
+    db.prepare("UPDATE ModelConfig SET unit='次',isActive=1 WHERE id=?").run(timedId);
+    db.prepare("UPDATE ModelConfig SET isActive=1 WHERE id='retired'").run();
+    assert.equal(runtimePricing.getModelPricing('seed-audio-1.0'), null);
+    assert.equal(runtimePricing.getModelPricing('seed-icl-2.0-design'), null);
+    assert.deepEqual(Array.from(runtimePricing.getAllModelPricing(), row => row.modelId), ['seed-tts-2.0']);
+    assert.equal(db.prepare('SELECT unit FROM ModelConfig WHERE id=?').get(timedId).unit, '次');
+    cases.push('legacy invalid and retired rows stay persisted but cannot appear in usable pricing or be quoted');
+    const timedRestore = await call(item.PUT, 'PUT', { unit: '分钟', totalPrice: 20, totalChars: 100 }, `${base}/${timedId}`, timedId);
+    assert.equal(timedRestore.status, 200);
+    assert.equal(runtimePricing.getModelPricing('seed-audio-1.0').costPrice, 0.2);
+    cases.push('explicit correction with confirmed values is visible to live pricing on the next read');
     actorAllowed = false;
     for (const [handler, method, input, url, itemId] of [[collection.POST, 'POST', body(), base, ''], [item.PUT, 'PUT', { name: 'forbidden' }, `${base}/${id}`, id], [item.DELETE, 'DELETE', null, `${base}/${id}`, id]]) {
       assert.equal((await call(handler, method, input, url, itemId)).status, 403);
@@ -107,6 +152,17 @@ try {
     actorAllowed = true; cases.push('both paths retain the admin authorization wrapper');
     const removed = await call(item.DELETE, 'DELETE', null, `${base}/${id}`, id); assert.equal(removed.status, 200);
     const removedAgain = await call(item.DELETE, 'DELETE', null, `${base}/${id}`, id); assert.equal(removedAgain.status, 404); cases.push('item delete verifies actual affected row');
+    const removedHistory = (await call(collection.GET, 'GET', null, historyUrl)).body.data.entries[0];
+    assert.equal(removedHistory.action, 'delete');
+    assert.equal(removedHistory.before.totalPrice, 14);
+    assert.equal(removedHistory.after, null);
+    assert.equal((await call(collection.GET, 'GET', null, historyUrl + '&before=-1')).status, 400);
+    const older = await call(collection.GET, 'GET', null, historyUrl + '&before=' + removedHistory.id);
+    assert.ok(older.body.data.entries.every(row => row.id < removedHistory.id));
+    actorAllowed = false;
+    assert.equal((await call(collection.GET, 'GET', null, historyUrl)).status, 403);
+    actorAllowed = true;
+    cases.push('removed pricing stays in restricted, no-store, cursor-bounded history');
     const report = { passed: true, cases, scenarioCount: cases.length, realDatabaseWrites: 0, providerCalls: 0, inMemoryDatabaseOnly: true };
     fs.mkdirSync(evidence, { recursive: true }); fs.writeFileSync(path.join(evidence, 'contract-verification.json'), JSON.stringify(report, null, 2)); console.log(JSON.stringify(report, null, 2));
   }

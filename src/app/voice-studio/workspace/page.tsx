@@ -15,6 +15,8 @@ import AudioDownloadButton from '@/components/vs/AudioDownloadButton';
 import VoiceGenerationHistory from '@/components/vs/VoiceGenerationHistory';
 import type { VoiceGeneration } from '@/lib/types';
 import { canLoadVoiceHistoryForRetry, voiceHistoryRetryUnavailableReason } from '@/lib/voice-history-retry';
+import { isVoiceQuoteRejection, readVoiceQuoteConfirmation, type VoiceQuoteConfirmation } from '@/lib/voice-quote-confirmation';
+import { seedAudioSampleRates } from '@/lib/vs/seed-audio-config';
 import { getGradient } from '@/lib/vs/avatar';
 import type { UserVoiceDto } from '@/lib/vs/user-voice-dto';
 import { useApp } from '@/contexts/app-context';
@@ -53,6 +55,8 @@ const FILE_AUDIO_FORMATS = AUDIO_FORMATS.filter((format) => format.value !== 'pc
 
 interface Voice {
   id: string;
+  recordId?: string;
+  resourceId?: string;
   speakerId: string;
   name: string;
   description: string;
@@ -61,6 +65,10 @@ interface Voice {
   gender: string;
   language?: string;
   engine?: string;
+}
+
+function requiresExistingIclModel(voice: Voice | null) {
+  return Boolean(voice?.recordId) || voice?.resourceId === 'seed-icl-2.0';
 }
 
 interface VoiceResult {
@@ -486,8 +494,10 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   const preloadSpeaker = searchParams.get('speaker');
   const preloadHandledRef = useRef<string | null>(null);
   const [officialVoices, setOfficialVoices] = useState<Voice[]>([]);
-  const [userVoices, setUserVoices] = useState<Voice[]>([]);
-  const voices = useMemo(() => [...officialVoices, ...userVoices], [officialVoices, userVoices]);
+  const [userVoices, setUserVoices] = useState<UserVoiceDto[]>([]);
+  const voices = useMemo(() => [
+    ...officialVoices, ...userVoices.filter(voice => voice.authorizationStatus !== 'unavailable'),
+  ], [officialVoices, userVoices]);
   const [officialLoading, setOfficialLoading] = useState(true);
   const [userVoicesLoading, setUserVoicesLoading] = useState(true);
   const [officialError, setOfficialError] = useState('');
@@ -651,15 +661,21 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
     setAudioGenLinks(audioGenLinks.filter((_, i) => i !== idx));
   };
   const [modelVersion, setModelVersion] = useState<typeof MODEL_VERSIONS[number]['value']>('seed-tts-2.0-expressive');
-  const [voiceQuote, setVoiceQuote] = useState<{ key: string; credits: number; retailPrice: number; adminExempt: boolean; reservationSeconds?: number } | null>(null);
+  const [voiceQuote, setVoiceQuote] = useState<{ key: string; credits: number; retailPrice: number; confirmation: VoiceQuoteConfirmation; reservationSeconds?: number } | null>(null);
   const [quoteError, setQuoteError] = useState('');
   const [quoteRetry, setQuoteRetry] = useState(0);
   const quoteSpeaker = selectedVoice?.speakerId || selectedVoice?.id || '';
-  const quoteModel = modelVersion === 'auto' ? 'seed-tts-2.0-expressive' : modelVersion;
+  const firstRoleUsesIcl = requiresExistingIclModel(selectedVoice);
+  const secondRoleUsesIcl = mode === 'dual' && requiresExistingIclModel(selectedVoice2);
+  const usesIclModel = firstRoleUsesIcl && (mode === 'single' || mode === 'long-text' || secondRoleUsesIcl);
+  const defaultQuoteModel = modelVersion === 'auto' ? 'seed-tts-2.0-expressive' : modelVersion;
+  const quoteModel = usesIclModel || (mode === 'dual' && firstRoleUsesIcl) ? 'seed-icl-2.0' : defaultQuoteModel;
+  const secondQuoteModel = secondRoleUsesIcl ? 'seed-icl-2.0' : defaultQuoteModel;
+  const dualModelOverride = mode === 'dual' && secondQuoteModel !== quoteModel ? { model2: secondQuoteModel } : {};
   const quoteSpeaker2 = selectedVoice2?.speakerId || selectedVoice2?.id || '';
   const canonicalSingleInput = useSsml ? ssml.trim() : text.trim();
   const quotePayload = mode === 'audio-gen' ? { textPrompt: audioGenText.trim(), references: audioGenLinks.map(item => ({ assetId: item.assetId })), model: 'seed-audio-1.0' }
-    : mode === 'dual' ? { mode: 'dual', text: text.trim(), text2: text2.trim(), speaker: quoteSpeaker, speaker2: quoteSpeaker2, model: quoteModel }
+    : mode === 'dual' ? { mode: 'dual', text: text.trim(), text2: text2.trim(), speaker: quoteSpeaker, speaker2: quoteSpeaker2, model: quoteModel, ...dualModelOverride }
     : mode === 'mix' ? { text: text.trim(), mixSpeakers: mixVoices.map(item => ({ speaker: item.voice?.speakerId || item.voice?.id || '', factor: item.factor })), model: 'seed-tts-1.0' }
     : mode === 'single' && useSsml
       ? { mode, ssml: canonicalSingleInput, speaker: quoteSpeaker, model: quoteModel }
@@ -694,7 +710,10 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
       }).then(async response => {
         const result = await response.json();
         if (!response.ok || !result.success || result.data?.quoteOnly !== true) throw new Error(result.message || '费用暂时无法读取');
-        if (!controller.signal.aborted) setVoiceQuote({ key: quoteInputKey, credits: Number(result.data.quotedCredits), retailPrice: Number(result.data.retailPrice), adminExempt: result.data.adminExempt === true, reservationSeconds: result.data.reservationSeconds });
+        const confirmation = readVoiceQuoteConfirmation(result.data.confirmation);
+        if (!confirmation || confirmation.credits !== result.data.quotedCredits) throw new Error('费用暂时无法确认，请重新读取');
+        if (!controller.signal.aborted) setVoiceQuote({ key: quoteInputKey, credits: confirmation.credits,
+          retailPrice: confirmation.credits / confirmation.creditsPerYuan, confirmation, reservationSeconds: result.data.reservationSeconds });
       }).catch(error => { if (!controller.signal.aborted) setQuoteError(error instanceof Error ? error.message : '费用暂时无法读取'); });
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
@@ -704,6 +723,10 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   const [silenceFinal, setSilenceFinal] = useState(0);
   const [audioFormat, setAudioFormat] = useState<'mp3' | 'wav' | 'ogg_opus'>('mp3');
   const [sampleRate, setSampleRate] = useState<typeof SAMPLE_RATES[number]>(24000);
+  const audioGenerationRates = seedAudioSampleRates(audioFormat);
+  const effectiveSampleRate = mode === 'audio-gen' && !audioGenerationRates.some(rate => rate === sampleRate)
+    ? audioFormat === 'ogg_opus' ? 48000 : 24000
+    : sampleRate;
   const [language, setLanguage] = useState('auto');
   const [dialect, setDialect] = useState('mandarin');
 
@@ -803,7 +826,13 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
         });
         const result = await response.json();
         if (!response.ok || result.success !== true || !Array.isArray(result.voices)) throw new Error('USER_VOICE_CATALOG_UNAVAILABLE');
-        if (active) setUserVoices(result.voices as UserVoiceDto[]);
+        if (active) {
+          const personalVoices = result.voices as UserVoiceDto[];
+          setUserVoices(personalVoices);
+          const unavailable = new Set(personalVoices.filter(voice => voice.authorizationStatus === 'unavailable').map(voice => voice.speakerId));
+          setSelectedVoice(current => current && unavailable.has(current.speakerId) ? null : current);
+          setSelectedVoice2(current => current && unavailable.has(current.speakerId) ? null : current);
+        }
       } catch {
         if (active) setUserVoicesError('我的定制音色暂时无法读取。');
       } finally {
@@ -942,7 +971,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
 
   // 通用合成参数构造器（让5个模式共享参数配置）
   const buildBaseParams = () => ({
-    model: modelVersion === 'auto' ? 'seed-tts-2.0-expressive' : modelVersion,
+    model: quoteModel,
     speechRate: speed,
     pitchRate: pitch,
     loudnessRate: volume,
@@ -1023,7 +1052,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   const submitVoiceRequest = async (scope: string, payload: Record<string, unknown>) => {
     setHistoryRestoreNotice('');
     if (!isModeAvailable(scope)) throw new Error('当前模式暂不可用，请选择其他模式');
-    if (!quoteReady) throw new Error('请等待本次费用确认后再合成');
+    if (!quoteReady || !voiceQuote) throw new Error('请等待本次费用确认后再合成');
     const fingerprint = await buildClientRequestFingerprint(payload);
     const storageKey = workbenchUserStorageKey(`voice-workspace:${scope}`, identity.userId);
     const attempt = resolveBrowserClientAttempt({
@@ -1041,9 +1070,14 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
       body: JSON.stringify({
         ...payload,
         client_request_id: attempt.clientRequestId,
+        confirmed_voice_quote: voiceQuote.confirmation,
       }),
     });
     const json = await res.json().catch(() => ({}));
+    if (isVoiceQuoteRejection(json.code)) {
+      setVoiceQuote(null);
+      setQuoteRetry(value => value + 1);
+    }
     if (shouldReleaseVoiceAttempt(res, json)) {
       clearBrowserClientAttempt(storageKey, attempt.clientRequestId);
     }
@@ -1093,6 +1127,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
         speaker: selectedVoice.speakerId || selectedVoice.id,
         speaker2: selectedVoice2.speakerId || selectedVoice2.id,
         ...buildBaseParams(),
+        ...dualModelOverride,
       });
       if (!res.ok || !json.success) throw new Error(customerVoiceError(json.message, '双人合成暂未完成，请稍后重试'));
       const data = json.data || {};
@@ -1206,7 +1241,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
         references: audioGenLinks.map((item) => ({ assetId: item.assetId })),
         model: 'seed-audio-1.0',
         format: audioFormat,
-        sampleRate,
+        sampleRate: effectiveSampleRate,
       });
       if (!res.ok || !json.success) throw new Error(customerVoiceError(json.message, '音频生成暂未完成，请稍后重试'));
       const data = json.data || {};
@@ -1277,6 +1312,10 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
         <div className="vs-pricing-status mb-3 flex min-h-5 items-center text-sm">
           {pricingError && <p role="alert">{pricingError} <button type="button" className="underline" onClick={() => setPricingReload(value => value + 1)}>重新读取</button></p>}
           {!pricingError && enabledPricingModels === null && <p role="status">正在读取可用模型…</p>}
+          {preloadSpeaker && userVoices.some(voice => voice.speakerId === preloadSpeaker && voice.authorizationStatus === 'unavailable')
+            && <p role="status">该定制音色的授权不可用，请选择其他音色。</p>}
+          {userVoices.some(voice => voice.authorizationStatus === 'unknown')
+            && <p role="status">部分定制音色的授权状态暂时无法核对。</p>}
           {enabledPricingModels !== null && !isModeAvailable(mode) && <p role="status">当前模式暂不可用，请选择其他模式；已有历史仍可查看。</p>}
         </div>
         {/* 左侧集中声音配置，右侧设置与文案共享一列。 */}
@@ -1448,7 +1487,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
                   <Settings2 className="h-5 w-5 text-[var(--vs-primary)]" aria-hidden="true" />
                   <span className="text-base font-semibold text-[var(--vs-text)]">高级设置</span>
                   <span className="text-sm text-[var(--vs-text-muted)]">
-                    当前：{mode === 'mix' ? 'TTS 1.0（混音）' : mode === 'audio-gen' ? 'Seed-Audio 1.0' : MODEL_VERSION_LABELS[modelVersion]} · {sampleRate >= 1000 ? `${sampleRate / 1000}kHz` : `${sampleRate}Hz`} {audioFormat.toUpperCase()}
+                    当前：{mode === 'mix' ? 'TTS 1.0（混音）' : mode === 'audio-gen' ? 'Seed-Audio 1.0' : usesIclModel ? '已有授权音色（ICL 2.0）' : MODEL_VERSION_LABELS[modelVersion]} · {effectiveSampleRate / 1000}kHz {audioFormat.toUpperCase()}
                   </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-1 text-sm text-[var(--vs-text-secondary)]">
@@ -1464,11 +1503,11 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
                       <select
                         aria-label="模型版本"
                         className="w-full px-3 py-2 rounded-lg bg-[var(--vs-surface)]/80 border border-[var(--vs-border)] text-[var(--vs-text)] text-[15px] focus:outline-none focus:border-[var(--vs-primary)]/50"
-                        value={mode === 'mix' ? 'seed-tts-1.0' : mode === 'audio-gen' ? 'seed-audio-1.0' : modelVersion}
-                        disabled={synthesizing || mode === 'mix' || mode === 'audio-gen'}
+                        value={mode === 'mix' ? 'seed-tts-1.0' : mode === 'audio-gen' ? 'seed-audio-1.0' : usesIclModel ? 'seed-icl-2.0' : modelVersion}
+                        disabled={synthesizing || mode === 'mix' || mode === 'audio-gen' || usesIclModel}
                         onChange={e => setModelVersion(e.target.value as typeof modelVersion)}
                       >
-                        {mode === 'mix' ? <option value="seed-tts-1.0">TTS 1.0（混音）</option> : mode === 'audio-gen' ? <option value="seed-audio-1.0">Seed-Audio 1.0</option> : MODEL_VERSIONS.map(v => (
+                        {mode === 'mix' ? <option value="seed-tts-1.0">TTS 1.0（混音）</option> : mode === 'audio-gen' ? <option value="seed-audio-1.0">Seed-Audio 1.0</option> : usesIclModel ? <option value="seed-icl-2.0">已有授权音色（ICL 2.0）</option> : MODEL_VERSIONS.map(v => (
                           <option key={v.value} value={v.value}>{MODEL_VERSION_LABELS[v.value]}</option>
                         ))}
                       </select>
@@ -1491,10 +1530,13 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
                       <select
                         aria-label="采样率"
                         className="w-full px-3 py-2 rounded-lg bg-[var(--vs-surface)]/80 border border-[var(--vs-border)] text-[var(--vs-text)] text-[15px] focus:outline-none focus:border-[var(--vs-primary)]/50"
-                        value={sampleRate}
+                        value={effectiveSampleRate}
                         onChange={e => setSampleRate(Number(e.target.value) as typeof sampleRate)}
                       >
-                        {SAMPLE_RATES.filter(r => audioFormat !== 'ogg_opus' || [8000,16000,24000,48000].includes(r)).map(r => (
+                        {(mode === 'audio-gen'
+                          ? audioGenerationRates
+                          : SAMPLE_RATES.filter(rate => audioFormat !== 'ogg_opus' || [8000, 16000, 24000, 48000].includes(rate))
+                        ).map(r => (
                           <option key={r} value={r}>{r}Hz</option>
                         ))}
                       </select>
@@ -1858,11 +1900,15 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
 
           <div data-voice-output-region className="vs-synthesis-actions">
             <div className="vs-action-status">
+            {mode === 'dual' && selectedVoice && selectedVoice2 && <p className="text-xs text-[var(--vs-text-secondary)]">
+              角色一 {firstRoleUsesIcl ? '已有授权音色（ICL 2.0）' : MODEL_VERSION_LABELS[defaultQuoteModel]}
+              {' · '}角色二 {secondRoleUsesIcl ? '已有授权音色（ICL 2.0）' : MODEL_VERSION_LABELS[defaultQuoteModel]}
+            </p>}
             <div id="voice-synthesis-fee" data-voice-fee-state={pricingError ? 'model-error' : enabledPricingModels === null ? 'model-loading' : !isModeAvailable(mode) ? 'mode-unavailable' : !quoteInputsReady ? 'incomplete' : quoteError ? 'quote-error' : !quoteReady ? 'quoting' : 'ready'} aria-live="polite">
               {pricingError ? <span role="alert">模型信息暂时无法读取，恢复后再核算本次费用。 <button type="button" className="text-[var(--vs-primary)] underline" onClick={() => setPricingReload(value => value + 1)}>重新读取模型</button></span>
                 : enabledPricingModels === null ? '正在读取可用模型，读取后核算本次费用…'
                 : !isModeAvailable(mode) ? '当前模式暂不可用，暂不核算费用；已填写的文案和音色会保留。'
-                : !quoteInputsReady ? `请${missingInputs.join('并')}。` : quoteError ? <span role="alert">{quoteError} <button type="button" className="underline" onClick={() => setQuoteRetry(value => value + 1)}>重新读取费用</button></span> : !quoteReady ? '正在核算本次费用…' : <><strong className="text-[var(--vs-text)]">{`${voiceQuote!.reservationSeconds ? '本次预留' : '本次预计'} ${voiceQuote!.credits} 积分（¥${voiceQuote!.retailPrice.toFixed(2)}）`}</strong><p>{voiceQuote!.reservationSeconds ? '先按最长120秒预留积分，完成后按实际音频时长结算，多余积分自动退回。' : mode === 'dual' ? '按两个角色各自的文案计费，失败角色费用自动退回。' : '按本次文案计费，合成失败自动退回积分。'}</p></>}
+                : !quoteInputsReady ? `请${missingInputs.join('并')}。` : quoteError ? <span role="alert">{quoteError} <button type="button" className="underline" onClick={() => setQuoteRetry(value => value + 1)}>重新读取费用</button></span> : !quoteReady ? '正在核算本次费用…' : <><strong className="text-[var(--vs-text)]">{`${voiceQuote!.reservationSeconds ? '本次预留' : '本次预计'} ${voiceQuote!.credits} 积分（¥${voiceQuote!.retailPrice.toFixed(2)}）`}</strong><p>{voiceQuote!.reservationSeconds ? '先按最长120秒预留积分，完成后按原始生成时长结算，多余积分自动退回。' : mode === 'dual' ? '按两个角色各自的文案计费，失败角色费用自动退回。' : '按本次文案计费，合成失败自动退回积分。'}</p></>}
             </div>
               {error && <p className="vs-action-error" role="alert">{error}</p>}
               {result && <a className="vs-result-link" href="#voice-synthesis-result">查看合成结果</a>}

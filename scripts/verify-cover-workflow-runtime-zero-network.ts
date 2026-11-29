@@ -11,6 +11,7 @@ import * as eligibility from "../src/lib/text-model-eligibility";
 import * as activation from "../src/lib/model-activation-gate";
 import * as pricing from "../src/lib/text-model-pricing";
 import * as inputCapability from "../src/lib/llm-input-capability";
+import { coverAnalysisBillingFingerprint } from "../src/lib/server/cover-analysis-authority";
 
 const effects = { network: 0, database: 0, provider: 0, secret: 0 };
 const forbidden = () => { effects.network++; throw new Error("LIVE_EFFECT_FORBIDDEN"); };
@@ -29,10 +30,16 @@ const publicIds = { toPublicModelId: (_kind: string, id: string) => `pm_fixture_
 const modelPolicy = load("src/lib/manga-agent-model-policy.ts", { "@/lib/model-activation-gate": activation,
   "@/lib/public-model-dto": publicIds, "@/lib/text-model-eligibility": eligibility, "@/lib/text-model-pricing": pricing });
 const catalog = defaults.createDefaultCoverStyleCatalog();
+let creditsPerYuan: number | null = 50;
 const runtime = load("src/lib/server/cover-admin-runtime.ts", { "server-only": {}, zod: { z },
   "@/storage/database/supabase-client": { getSupabaseClient: () => { effects.database++; throw new Error("LIVE_DATABASE_FORBIDDEN"); } },
+  "@/lib/llm-billing": { getSelectedModelBillingSnapshot: async (publicId: string, row: Record<string, unknown>) => {
+    assert.equal(publicId, `pm_fixture_${row.id}`);
+    return creditsPerYuan === null ? undefined : { priceSnapshot: { publicId, creditsPerYuan } };
+  } },
   "../manga-agent-model-policy": modelPolicy, "../public-model-dto": publicIds, "../text-model-eligibility": eligibility,
   "../llm-input-capability": inputCapability, "../cover-workbench-prompts": compiler, "./cover-style-config": config,
+  "./cover-analysis-authority": { coverAnalysisBillingFingerprint },
   "./cover-workflow-publication": publication, "./cover-style-defaults": defaults,
   "./cover-style-store": { loadCoverStyleCatalog: async () => ({ catalog }), publishedCoverWorkflow: () => defaults.createDefaultCoverWorkflowRelease() },
 }) as unknown as typeof import("../src/lib/server/cover-admin-runtime");
@@ -58,6 +65,20 @@ async function main() {
   await runtime.validateCoverWorkflowModels(pinned, db, catalog);
   await assert.rejects(() => runtime.validateCoverWorkflowModels({ ...pinned, imageModelId: "text" }, db), /所配置的分析模型/u);
   checks.push("private model DTO is allowlisted and publication accepts complete immutable release targets while enforcing the vision slot");
+  const beforeRateChange = await runtime.resolveCoverAnalysisModel(pinned, false, db);
+  assert.match(beforeRateChange.billingFingerprint || "", /^[a-f0-9]{64}$/u);
+  creditsPerYuan = 100;
+  const afterRateChange = await runtime.resolveCoverAnalysisModel(pinned, false, db);
+  assert.equal(afterRateChange.fingerprint, beforeRateChange.fingerprint);
+  assert.notEqual(afterRateChange.billingFingerprint, beforeRateChange.billingFingerprint);
+  creditsPerYuan = null;
+  await assert.rejects(() => runtime.validateCoverWorkflowModels(pinned, db, catalog), /分析模型的计价暂不可用/u);
+  const workflowDraft = { sharedRules: pinned.sharedRules, textModelId: pinned.textModelId, imageModelId: pinned.imageModelId };
+  const blocked = await runtime.previewCoverAnalysisRuntime({ mode: "product", workflowDraft }, db);
+  assert.equal(blocked.model.available, false);
+  assert.match(blocked.model.reason || "", /分析模型的计价暂不可用/u);
+  creditsPerYuan = 50;
+  checks.push("admin preview, publication and member preparation check the selected settlement price; price changes leave model identity intact");
   const sharedRules = "PRIVATE_GLOBAL_SENTINEL：先按当前文案确定唯一关系，再围绕关系表达标题。";
   for (const mode of ["script", "product", "reference", "compose"] as const) {
     const preview = await runtime.previewCoverAnalysisRuntime({ mode, workflowDraft: { sharedRules, textModelId: "text", imageModelId: "vision" } }, db);

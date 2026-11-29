@@ -1,3 +1,5 @@
+import { STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE } from "./storyboard-workspace-access";
+
 export type StoryboardBoardBlob = { owner: string; runId: string; cardId: string; recordId: string; blob: Blob };
 export function rememberStoryboardBoardBlob(cache: Map<string, StoryboardBoardBlob>, url: string, entry: StoryboardBoardBlob): void {
   if (!url.startsWith("blob:") || !entry.owner || !entry.runId || !entry.cardId || !/^[a-f0-9]{64}$/u.test(entry.recordId) || !(entry.blob instanceof Blob)) throw new Error("原图内存身份无法确认。");
@@ -40,8 +42,13 @@ export async function saveStoryboardBoardOriginal(input: {
   if (!receipt) {
     let binary = ""; for (let start = 0; start < original.bytes.length; start += 32768) binary += String.fromCharCode(...original.bytes.subarray(start, start + 32768));
     const dataUrl = `data:${original.mime};base64,${btoa(binary)}`;
-    const response = await (input.request || fetch)("/api/image-workbench/persist", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${input.token}` },
-      body: JSON.stringify({ url: dataUrl, index: 0, clientTraceId: trace, intent: "user_asset_export", ...(input.chainOriginal ? { chainOriginal: input.chainOriginal } : {}) }) });
+    const response = await (input.request || fetch)("/api/image-workbench/persist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${input.token}`, [STORYBOARD_WORKSPACE_HEADER]: STORYBOARD_WORKSPACE_SURFACE },
+      body: JSON.stringify({ url: dataUrl, index: 0, clientTraceId: trace, intent: "user_asset_export",
+        storyboardOriginal: { projectId: input.runId, cardId: input.cardId, recordId: input.recordId },
+        ...(input.chainOriginal ? { chainOriginal: input.chainOriginal } : {}) }),
+    });
     const result = await response.json() as { assetId?: string; key?: string; error?: string };
     if (!response.ok || !result.assetId || !result.key) throw new Error(result.error || "故事板保存未确认，原图仍保留；可重试同一保存操作。");
     receipt = { assetId: result.assetId, storageKey: result.key }; input.cache.set(cacheKey, receipt);

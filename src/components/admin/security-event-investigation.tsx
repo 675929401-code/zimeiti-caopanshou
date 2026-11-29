@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Fingerprint, KeyRound, MapPin, Network, RefreshCw, ShieldAlert, UserRoundSearch } from "lucide-react";
 
 type Investigation = {
@@ -173,6 +173,7 @@ export function SecurityEventInvestigation({
 }) {
   const [reason, setReason] = useState("");
   const [investigation, setInvestigation] = useState<Investigation | null>(null);
+  const investigationRequest = useRef<AbortController | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -183,9 +184,10 @@ export function SecurityEventInvestigation({
   }, [eventId]);
 
   useEffect(() => {
-    if (sensitiveUnlocked) return;
+    setLoading(false);
     setInvestigation(null);
-  }, [sensitiveUnlocked]);
+    return () => { investigationRequest.current?.abort(); };
+  }, [eventId, sensitiveUnlocked, token]);
 
   const reveal = async () => {
     const normalizedReason = reason.trim();
@@ -197,14 +199,19 @@ export function SecurityEventInvestigation({
       onRequestUnlock();
       return;
     }
+    investigationRequest.current?.abort();
+    const request = new AbortController();
+    investigationRequest.current = request;
     setLoading(true);
     setError("");
     try {
       const response = await fetch(`/api/admin/security-events/${encodeURIComponent(eventId)}/investigation?reason=${encodeURIComponent(normalizedReason)}`, {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
+        signal: request.signal,
       });
       const payload = await response.json().catch(() => ({}));
+      if (request.signal.aborted) return;
       if (response.status === 428 || payload.code === "ADMIN_STEP_UP_REQUIRED") {
         onRequestUnlock();
         throw new Error("请完成管理员再次验证后重试");
@@ -214,14 +221,18 @@ export function SecurityEventInvestigation({
       }
       setInvestigation(payload.investigation as Investigation);
     } catch (reasonError) {
+      if (request.signal.aborted) return;
       setInvestigation(null);
       setError(reasonError instanceof Error ? reasonError.message : "调查证据读取失败");
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) {
+        investigationRequest.current = null;
+        setLoading(false);
+      }
     }
   };
 
-  if (!investigation) {
+  if (!sensitiveUnlocked || !investigation) {
     return (
       <div className="mt-3 rounded-xl border border-dashed border-emerald-600/30 bg-emerald-500/[0.04] p-4" data-security-investigation-gate>
         <div className="flex flex-col gap-3 xl:flex-row xl:items-end">

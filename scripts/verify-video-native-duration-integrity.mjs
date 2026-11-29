@@ -38,6 +38,8 @@ function load(file) {
         "./video-seedance-relay",
         "./api-endpoints",
         "./video-prompt-timing",
+        "./video-secure-skill-native",
+        "./video-public-url",
       ].includes(name)) return load(path.join(path.dirname(absolute), `${name}.ts`));
       if (name === "./video-suanlicheng-material") {
         return { readSuanlichengMaterial: async () => ({ buffer: Buffer.from("fixture"), contentType: "image/png" }) };

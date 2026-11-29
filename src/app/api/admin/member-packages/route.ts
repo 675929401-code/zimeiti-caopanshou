@@ -10,6 +10,7 @@ import {
 } from "@/lib/member-permissions";
 import { readMemberPermissionSnapshot } from "@/lib/server/member-permission-authority";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
+import { readMemberEntitlementResources } from "@/lib/server/member-entitlement-resource-catalog";
 
 async function requireAdmin(request: NextRequest) {
   const token = getTokenFromHeaders(request.headers);
@@ -69,7 +70,10 @@ export async function GET(request: NextRequest) {
     if (error) throw error;
 
     const userId = new URL(request.url).searchParams.get("user_id")?.trim() || "";
-    const permission = userId ? await readMemberPermissionSnapshot(userId) : null;
+    const [permission, resources] = await Promise.all([
+      userId ? readMemberPermissionSnapshot(userId) : null,
+      readMemberEntitlementResources(),
+    ]);
     if (permission?.authorityStatus === "unavailable") {
       return NextResponse.json({ error: "会员权限数据暂不可用" }, { status: 503 });
     }
@@ -88,10 +92,7 @@ export async function GET(request: NextRequest) {
         agentNavigationKeys: normalizeMemberAgentNavigationKeys(profile.agent_navigation_keys),
         updatedAt: profile.updated_at || null,
       })),
-      resources: {
-        features: MEMBER_FEATURE_PERMISSION_OPTIONS,
-        agents: AGENT_NAVIGATION_OPTIONS,
-      },
+      resources,
       permission,
       policy: {
         newResourcesDefaultClosed: true,
@@ -120,6 +121,7 @@ export async function PUT(request: NextRequest) {
     const rawFeatures = body.featureNavigationKeys;
     const rawAgents = body.agentNavigationKeys;
     if (!/^[a-z][a-z0-9_]{2,63}$/u.test(profileKey) || !name
+      || name.length > 120
       || !["trial", "active"].includes(membershipStatus)
       || !Number.isInteger(durationDays) || durationDays < 0 || durationDays > 36_500
       || (membershipStatus === "trial" && durationDays <= 0)
@@ -127,6 +129,12 @@ export async function PUT(request: NextRequest) {
       || !Number.isFinite(cashAmount) || cashAmount < 0 || cashAmount > 100_000_000
       || !Array.isArray(rawFeatures) || !Array.isArray(rawAgents)) {
       return NextResponse.json({ error: "套餐模板参数无效" }, { status: 400 });
+    }
+    if (profileKey === "trial_member" && membershipStatus !== "trial") {
+      return NextResponse.json({
+        error: "新人自动发放使用的体验包模板必须保留试用类型。",
+        code: "MEMBER_PACKAGE_TRIAL_TYPE_REQUIRED",
+      }, { status: 400 });
     }
     const featureNavigationKeys = normalizeFeatureNavigationKeys(rawFeatures);
     const agentNavigationKeys = normalizeAllowedAgentNavigationKeys(rawAgents);

@@ -199,7 +199,7 @@ html[data-theme="crystal-aurora"][data-mode="dark"] .sidebar-shell :where(.sideb
 html[data-theme="crystal-aurora"][data-mode="dark"] .sidebar-shell :where(.sidebar-shortcut-card[aria-current="page"], .sidebar-conv-item.active) {
   border-color: rgba(63, 177, 207, .52) !important;
   background: var(--crystal-brand-gradient-soft) !important;
-  box-shadow: inset 3px 0 #28d5c0, 0 12px 28px rgba(0, 9, 13, .18) !important;
+  box-shadow: inset 1px 0 #28d5c0, 0 12px 28px rgba(0, 9, 13, .18) !important;
 }
 
 html[data-theme="crystal-aurora"][data-mode="dark"] .sidebar-shell .new-chat-btn {
@@ -692,7 +692,7 @@ html[data-theme="crystal-aurora"][data-mode="dark"] .sidebar-shell :where(.sideb
 html[data-theme="crystal-aurora"][data-mode="dark"] .sidebar-shell :where(.sidebar-shortcut-card[aria-current="page"], .sidebar-conv-item.active) {
   border-color: rgba(255, 183, 89, .46) !important;
   background: var(--crystal-brand-gradient-soft) !important;
-  box-shadow: inset 3px 0 #ffad4a, 0 12px 28px rgba(2, 8, 5, .18) !important;
+  box-shadow: inset 1px 0 #ffad4a, 0 12px 28px rgba(2, 8, 5, .18) !important;
 }
 
 html[data-theme="crystal-aurora"][data-mode="dark"] .sidebar-shell .new-chat-btn {

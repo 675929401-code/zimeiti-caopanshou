@@ -47,11 +47,11 @@ const routeContracts = [
   {
     file: "src/app/api/admin/commerce/jobs/route.ts",
     permissions: ["billing.view", "logs.view", "member_content.view", "wallet.adjust"],
-    firstRead: "const values=allJobs()",
+    firstRead: "const latest = decode<Job>",
   },
   {
     file: "src/app/api/admin/commerce/jobs/trace/route.ts",
-    permissions: ["logs.view", "member_content.view", "prompts.view", "models.view"],
+    permissions: ["logs.view", "member_content.view", "billing.view"],
     firstRead: "const value = job(id, owner)",
   },
   {
@@ -98,7 +98,7 @@ assert.match(commercePanel, /canManageCards\?\['发布与回滚'\]/u);
 assert.match(commercePanel, /canEditPrompts&&<button/u);
 assert.match(commercePanel, /canManageModels&&<section[^>]*><h3[^>]*>保存路由新版本/u);
 assert.match(commercePanel, /\.\.\.\(canViewJobs\?\['任务与账务'\]:\[\]\)/u);
-assert.match(commercePanel, /async function loadJobs\(\)\{if\(!canViewJobs\)return;/u);
+assert.match(commercePanel, /async function loadJobs\(offset=0\)\{\s*if\(!canViewJobs\)return;/u);
 assert.match(commercePanel, /\{canViewJobs&&tab==='任务与账务'/u);
 
 console.log(JSON.stringify({

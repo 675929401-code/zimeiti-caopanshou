@@ -9,7 +9,7 @@ import { verifyLocalBuildFingerprintReceipt } from './local-build-fingerprint.mj
 const THEMES = [
   { id: 'lattice', mode: 'dark', primary: '#6ee7e0' },
   { id: 'crystal-aurora', mode: 'dark', primary: '#54e3d2' },
-  { id: 'soft-white', mode: 'light', primary: '#17675a' },
+  { id: 'soft-white', mode: 'light', primary: '#0b7a6b' },
 ];
 const VIEWPORTS = [
   { name: '1440x900', width: 1440, height: 900 },
@@ -105,6 +105,8 @@ async function installFixtures(context, state, theme, token, identity) {
   await context.addInitScript(({ selectedTheme, authToken, user }) => {
     localStorage.setItem('app_theme', selectedTheme);
     localStorage.setItem('user_theme_preference', selectedTheme);
+    localStorage.setItem('user_theme_mode_preference', selectedTheme === 'soft-white' ? 'light' : 'dark');
+    localStorage.setItem('user_theme_preference_expires_at', new Date(Date.now() + 600000).toISOString());
     localStorage.setItem('auth_token', authToken);
     localStorage.setItem('auth_user', JSON.stringify(user));
     sessionStorage.setItem('entered_app', '1');
@@ -131,9 +133,11 @@ async function installFixtures(context, state, theme, token, identity) {
       state.mockedTelemetryPosts.push(requestSignature);
       return json(route, { success: true, accepted: true });
     }
-    if (url.pathname === '/api/auth/me') return json(route, { user: { ...identity, themePreference: theme.id, theme_preference: theme.id } });
+    if (url.pathname === '/api/auth/me') return json(route, { user: { ...identity, themePreference: theme.id,
+      themeModePreference: theme.mode, themePreferenceExpiresAt: new Date(Date.now() + 600000).toISOString() } });
     if (url.pathname === '/api/tools/runtime-catalog') return json(route, { items: { video: { available: true, service: 'fixture-video-extract', provider: 'fixture', model: 'fixture', unitPrice: 0.02, currency: 'CNY', unit: '条' } } });
-    if (url.pathname === '/api/voice/pricing') return json(route, { success: true, data: [{ modelId: 'seed-tts-2.0' }, { modelId: 'seed-tts-1.0' }, { modelId: 'seed-audio-1.0' }] });
+    if (url.pathname === '/api/voice/pricing') return json(route, { success: true,
+      data: ['seed-tts-2.0', 'seed-tts-1.0', 'seed-audio-1.0'].map(modelId => ({ modelId, priceReady: true })) });
     if (url.pathname === '/api/voice/list') return json(route, { success: true, data: { voices: voiceFixture(), total: voiceFixture().length } });
     if (url.pathname === '/api/voice/user-voices' && method === 'GET') return json(route, { success: true, voices: [] });
     if (url.pathname === '/api/voice/favorites' && method === 'GET') {
@@ -157,7 +161,8 @@ async function installFixtures(context, state, theme, token, identity) {
     }
     if (url.pathname === '/api/voice/history') return json(route, { success: true, data: { items: [], total: 0, page: 1, pageSize: 20 } });
     if (url.pathname === '/api/voice/status') return json(route, { success: true, data: { provider: 'volcano', available: true, canSubmit: true, upstreamChecked: false, generationVerified: false, upstreamCalls: 0, creditsCharged: 0 } });
-    if (url.pathname === '/api/voice/imitation-quote') return json(route, { success: true, data: { reserveCredits: 2, unitPrice: 0.02 } });
+    if (url.pathname === '/api/voice/imitation-quote') return json(route, { success: true, data: { reserveCredits: 2,
+      unitPrice: 0.02, confirmation: { credits: 2, creditsPerYuan: 100, unitPriceFen: 2 } } });
     if (url.pathname === '/api/voice/upload' && method === 'GET') return json(route, { success: true, voices: [] });
     if (url.pathname === '/api/voice/upload' && method === 'POST') {
       state.mockedMutations.push(`${method} ${url.pathname}`);
@@ -196,7 +201,8 @@ async function installFixtures(context, state, theme, token, identity) {
       state.providerRiskFixtures.push(`${method} ${url.pathname}`);
       state.mockedMutations.push(`${method} ${url.pathname}`);
       const body = request.postDataJSON?.() || {};
-      if (body.operation === 'quote') return json(route, { success: true, data: { quoteOnly: true, modelId: body.model || 'seed-tts-2.0', charCount: 1, quotedCredits: 1, retailPrice: 0.01 } });
+      if (body.operation === 'quote') return json(route, { success: true, data: { quoteOnly: true, modelId: body.model || 'seed-tts-2.0',
+        charCount: 1, quotedCredits: 1, retailPrice: 0.01, confirmation: { credits: 1, creditsPerYuan: 100, unitPriceFen: 1 } } });
       state.fixtureGenerationPosts += 1;
       return json(route, { success: false, message: 'LIVE_FIXTURE_BLOCKED_GENERATION', data: { upstreamSubmitted: false, creditsCharged: 0 } }, 409);
     }

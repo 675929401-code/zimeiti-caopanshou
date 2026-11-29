@@ -1,5 +1,6 @@
 'use client';
 import VoicePortrait from '@/components/vs/VoicePortrait';
+import { X } from 'lucide-react';
 
 import React, { useState, useRef, useEffect, useCallback, useId } from 'react';
 import { loadPreview, clearCachedPreview } from '@/lib/vs/preview-cache';
@@ -19,12 +20,14 @@ interface FeaturedVoiceCardProps {
   isFavorite?: boolean;
   onToggleFavorite?: () => void;
   onUseInWorkspace?: () => void;
+  onRemove?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   actionLabel?: string;
+  previewDisabled?: boolean;
   compact?: boolean;
 }
 
 // 长卡片（推荐音色/热门音色/全部音色通用）— 横向布局，名字/标签 + 描述全展示，收藏按钮不挡内容
-export default function FeaturedVoiceCard({ voice, isFavorite = false, onToggleFavorite, onUseInWorkspace, actionLabel = '使用', compact = false }: FeaturedVoiceCardProps) {
+export default function FeaturedVoiceCard({ voice, isFavorite = false, onToggleFavorite, onUseInWorkspace, onRemove, actionLabel = '使用', previewDisabled = false, compact = false }: FeaturedVoiceCardProps) {
   const instanceId = useId().replace(/:/g, '');
   const nameId = `voice-name-${instanceId}`;
   const [previewing, setPreviewing] = useState(false);
@@ -54,9 +57,10 @@ export default function FeaturedVoiceCard({ voice, isFavorite = false, onToggleF
       {/* 头像 + 试听按钮 */}
       <button
         onClick={handlePreview}
+        disabled={previewDisabled}
         aria-label={(previewing ? '停止试听 ' : '试听 ')+voice.name}
         className={`relative ${compact ? 'w-14 h-14' : 'w-16 h-16'} self-center rounded-2xl overflow-hidden shrink-0 ring-2 ring-[var(--vs-border)] hover:ring-[var(--vs-accent)]/70 transition-all active:scale-[0.96] shadow-md cursor-pointer`}
-        title={previewing ? '停止试听' : '点击试听'}
+        title={previewDisabled ? '音色授权不可用' : previewing ? '停止试听' : '点击试听'}
       >
         <VoicePortrait speakerId={voice.speakerId} name={voice.name} gender={voice.gender} />
         <div className={`absolute inset-0 bg-[var(--vs-bg)]/80 flex items-center justify-center transition-opacity ${previewing ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
@@ -75,7 +79,7 @@ export default function FeaturedVoiceCard({ voice, isFavorite = false, onToggleF
       </button>
 
       {/* 信息区 - 名字 + 标签 + 描述，预留收藏按钮空间 */}
-      <div className={`min-w-0 flex-1 flex flex-col justify-center ${compact ? 'pr-16' : 'pr-12'}`}>
+      <div className={`min-w-0 flex-1 flex flex-col justify-center ${onRemove ? 'pr-20' : compact ? 'pr-16' : 'pr-12'}`}>
         <div className="flex items-center gap-2 min-w-0">
           <h4 id={nameId} className={`${compact ? 'text-[14px]' : 'text-[15px]'} font-bold text-[var(--vs-text)] truncate leading-5`} title={voice.name}>{voice.name}</h4>
           <div className={`${compact ? 'hidden' : 'hidden md:flex'} items-center gap-1 shrink-0`}>
@@ -117,6 +121,18 @@ export default function FeaturedVoiceCard({ voice, isFavorite = false, onToggleF
           >
             <path strokeLinecap="round" strokeLinejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
           </svg>
+        </button>
+      )}
+
+      {onRemove && (
+        <button
+          type="button"
+          onClick={onRemove}
+          className={`absolute top-2.5 ${onToggleFavorite ? 'right-12' : 'right-2.5'} z-10 rounded-lg border border-[var(--vs-border)] bg-[var(--vs-bg)]/70 p-1.5 text-[var(--vs-text-secondary)] hover:border-rose-300 hover:text-[var(--vs-text)]`}
+          aria-label={`移除 ${voice.name}`}
+          title="移除音色"
+        >
+          <X className="size-4" aria-hidden="true" />
         </button>
       )}
 

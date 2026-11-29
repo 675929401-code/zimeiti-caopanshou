@@ -8,6 +8,7 @@ import {
 } from "@/lib/member-permissions";
 import { readMemberPermissionSnapshot } from "@/lib/server/member-permission-authority";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
+import { readMemberEntitlementResources } from "@/lib/server/member-entitlement-resource-catalog";
 
 async function requireAdmin(request: NextRequest) {
   const token = getTokenFromHeaders(request.headers);
@@ -19,11 +20,16 @@ async function requireAdmin(request: NextRequest) {
 export async function GET(request: NextRequest) {
   const admin = await requireAdmin(request);
   if (!admin) return NextResponse.json({ error: "无管理员权限" }, { status: 403 });
-  const userId = new URL(request.url).searchParams.get("user_id")?.trim() || "";
+  const search = request.nextUrl.searchParams;
+  if (search.get("resources") === "1") {
+    const resources = await readMemberEntitlementResources();
+    return NextResponse.json({ resources }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+  const userId = search.get("user_id")?.trim() || "";
   if (!userId) return NextResponse.json({ error: "用户ID不能为空" }, { status: 400 });
   try {
     const database = getSupabaseAdminClient();
-    const [userResult, snapshot, profilesResult, eventsResult] = await Promise.all([
+    const [userResult, snapshot, profilesResult, eventsResult, resources] = await Promise.all([
       database.from("users").select("id,username,display_name,role,status,is_active").eq("id", userId).maybeSingle(),
       readMemberPermissionSnapshot(userId),
       database
@@ -38,6 +44,7 @@ export async function GET(request: NextRequest) {
         .eq("user_id", userId)
         .order("created_at", { ascending: false })
         .limit(10),
+      readMemberEntitlementResources(),
     ]);
     if (userResult.error) throw userResult.error;
     if (!userResult.data) return NextResponse.json({ error: "用户不存在" }, { status: 404 });
@@ -50,6 +57,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       user: userResult.data,
       permission: snapshot,
+      resources,
       profiles: (profilesResult.data || []).map((profile: Record<string, unknown>) => ({
         key: profile.profile_key,
         version: profile.version,

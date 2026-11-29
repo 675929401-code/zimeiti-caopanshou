@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { BillingConfig } from "@/lib/billing";
+import { calculateCredits, type BillingConfig } from "@/lib/billing";
+import { readChatTokenUsage } from "@/lib/reported-token-usage";
 import { resolveSelectedModelBillingConfig } from "@/lib/llm-billing";
 import { buildMangaAgentModelCatalog } from "@/lib/manga-agent-model-policy";
 import { containsForbiddenPublicModelKey, toPublicModelDto } from "@/lib/public-model-dto";
@@ -24,6 +25,15 @@ const globalBilling: BillingConfig = {
   tokenRoundingMax: 10_000,
 };
 
+// Cache writes and reads are disjoint subsets of the provider's total input.
+const cacheReceipt = readChatTokenUsage({ prompt_tokens: 1000, completion_tokens: 100, prompt_tokens_details: { cached_tokens: 400, cache_write_tokens: 300 } });
+assert.equal(cacheReceipt?.cache_write_tokens, 300);
+assert.equal(readChatTokenUsage({ prompt_tokens: 100, completion_tokens: 8, cached_tokens: 60, cache_write_tokens: 41 }), undefined);
+const testRates = { ...globalBilling, inputCostPerMillion: 2.4, outputCostPerMillion: 12, cachedCostPerMillion: 0.12, cacheWriteCostPerMillion: 3, profitMargin: 100 / 11 };
+const writeBill = calculateCredits(testRates, 1000, 100, 400, 0, 300);
+assert.equal(writeBill.actualCostRmb, 0.002868);
+assert.equal(writeBill.sellPriceRmb, 0.003155);
+assert.equal(calculateCredits(testRates, 1000, 100, 400).actualCostRmb, 0.002688);
 const readyModel: Record<string, unknown> = {
   id: "ready-text-model",
   name: "公开文案模型 · 渠道 A",

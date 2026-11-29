@@ -248,7 +248,7 @@
 .portalIdentity > strong > span { width: 5px; height: 5px; border-radius: 50%; background: #202124; margin-top: 7px; }
 .sideNav { display: flex; flex-direction: column; gap: 8px; }
 .sideNavItem { width: 100%; display: flex; align-items: center; gap: 13px; min-height: 47px; border: 0; border-radius: 9px; padding: 12px 14px; text-align: left; color: #6b7280; background: transparent; font-size: 14px; }
-.sideNavItem[aria-current="page"] { background: #eaf0ff; color: #3159d8; font-weight: 600; box-shadow: inset 3px 0 #3159d8; }
+.sideNavItem[aria-current="page"] { background: #eaf0ff; color: #3159d8; font-weight: 600; box-shadow: inset 0 0 0 1px #b5c5e6; }
 .sideNavItem:hover { background: #f1f4fb; color: #3159d8; }
 .draftDot { width: 5px; height: 5px; background: #202124; border-radius: 50%; margin-left: auto; }
 .sidebarBottom { margin-top: auto; padding-top: 30px; }
@@ -274,7 +274,7 @@
 .startCopy h2 { font-size: 36px; line-height: 1.5; font-weight: 700; letter-spacing: -.8px; margin: 16px 0 20px; color: #1f335c !important; -webkit-text-fill-color: #1f335c !important; }
 .startCopy p { font-size: 15px; color: #5b6472; line-height: 1.9; }
 .startChoices { display: flex; flex-direction: column; gap: 14px; }
-.startChoice { width: 100%; border: 1px solid #e4e7ee; border-left: 4px solid #dbe4f7; border-radius: 13px; padding: 22px 20px; display: flex; align-items: center; gap: 18px; background: #fff; color: var(--studio-ink); text-align: left; transition: border-color .15s, transform .15s, box-shadow .15s; }
+.startChoice { width: 100%; border: 1px solid #e4e7ee; border-radius: 13px; padding: 22px 20px; display: flex; align-items: center; gap: 18px; background: #fff; color: var(--studio-ink); text-align: left; transition: border-color .15s, transform .15s, box-shadow .15s; }
 .startChoice:hover { border-color: #aebfec; transform: translateX(2px); box-shadow: 0 8px 22px #3159d812; }
 .startChoice[data-kind="video"] { border-left-color: #2f6bff; }
 .startChoice[data-kind="image"] { border-left-color: #e8a33d; }
@@ -445,7 +445,7 @@
 .calendarDay[data-today="true"] { background: #f5f8ff; }
 .dayNumber { font-family: "Segoe UI", sans-serif; font-size: 15px; font-weight: 600; display: grid; place-items: center; width: 27px; height: 27px; border-radius: 8px; }
 .calendarDay[data-today="true"] .dayNumber { background: #3159d8; color: #fff; box-shadow: 0 3px 8px #3159d829; }
-.calendarEvent { display: flex; align-items: center; gap: 5px; color: #3e62ad; font-size: 10px !important; min-width: 0; width: 100%; background: #edf2ff; padding: 5px; border: 0; border-left: 2px solid #7495e7; border-radius: 4px; max-width: 100%; text-align: left; }
+.calendarEvent { display: flex; align-items: center; gap: 5px; color: #3e62ad; font-size: 10px !important; min-width: 0; width: 100%; background: #edf2ff; padding: 5px; border: 0; border-left: 1px solid #7495e7; border-radius: 4px; max-width: 100%; text-align: left; }
 .calendarEvent > span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .calendarEvent > i { height: 4px; width: 4px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
 .calendarEvent > i[data-state="failed"] { background: #c7936e; }
@@ -565,7 +565,7 @@ button.dashRow:hover { background: #f5f7fb; }
 .weekColumnHead span { font-size: 14px; font-weight: 700; }
 .weekColumnHead small { font-size: 11px; color: #6b7280; }
 .weekEvents { display: grid; gap: 6px; }
-.weekEvent { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 5px; text-align: left; border: 0; border-left: 3px solid #3159d8; background: #f4f7ff; border-radius: 6px; padding: 6px 7px; color: #33465f; font-size: 11px; }
+.weekEvent { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 5px; text-align: left; border: 0; border-left: 1px solid #3159d8; background: #f4f7ff; border-radius: 6px; padding: 6px 7px; color: #33465f; font-size: 11px; }
 .weekEvent time { font-weight: 700; font-variant-numeric: tabular-nums; }
 .weekEvent em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .weekEventPlatform { width: 16px; height: 16px; display: grid; place-items: center; border-radius: 4px; background: #e3eafc; font-size: 10px; font-weight: 700; color: #3159d8; }
@@ -639,7 +639,7 @@ button.dashRow:hover { background: #f5f7fb; }
 .dashCard:hover { transform: translateY(-2px); border-color: #d8d1c2; box-shadow: 0 2px 4px #18181b0d, 0 20px 40px #18181b1a; }
 .dashHead { margin-bottom: 14px; }
 .dashHead h3 { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: #09090b; letter-spacing: .01em; }
-.dashHead h3::before { content: ""; width: 4px; height: 15px; border-radius: 3px; background: #2563eb; flex-shrink: 0; }
+.dashHead h3::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #2563eb; opacity: .75; flex-shrink: 0; }
 .dashCard:nth-child(2) .dashHead h3::before { background: #059669; }
 .dashCard:nth-child(3) .dashHead h3::before { background: #d97706; }
 .dashCard:nth-child(4) .dashHead h3::before { background: #ec4899; }
@@ -694,7 +694,7 @@ button.dashRow:hover { background: #faf6ef; }
 .calendarDay[data-today="true"] { background: #fff7fb; }
 .calendarDay[data-today="true"] .dayNumber { background: #ec4899; color: #ffffff; box-shadow: 0 4px 10px #ec489959; }
 .dayNumber { font-weight: 700; }
-.calendarEvent { font-size: 10.5px !important; border-left-width: 3px; }
+.calendarEvent { font-size: 10.5px !important; border-left-width: 1px; }
 .calendarMore { color: #be185d; font-weight: 600; }
 .calendarPagination span { color: #57534e; }
 
@@ -713,9 +713,22 @@ button.dashRow:hover { background: #faf6ef; }
 /* Publishing portal surfaces and action hierarchy. */
 .root { background: var(--studio-canvas); }
 .sidebar { overflow-y: auto; background: #fcfdff; border-right-color: var(--studio-line); box-shadow: none; }
-.sideNavItem { color: var(--studio-muted); }
-.sideNavItem[aria-current="page"] { background: var(--studio-accent-tint); color: var(--studio-accent-hover); box-shadow: inset 3px 0 var(--studio-accent); }
-.sideNavItem:not([aria-current="page"]):hover { background: #eff3f9; color: var(--studio-accent-hover); }
+.sideNavItem {
+  --studio-nav-opacity: 0%;
+  --studio-nav-fill: color-mix(in srgb, var(--studio-accent) var(--studio-nav-opacity), transparent);
+  color: var(--studio-muted);
+  background: var(--studio-nav-fill);
+}
+.sideNavItem:not([aria-current="page"]):hover {
+  --studio-nav-opacity: 8%;
+  color: var(--studio-accent-hover);
+}
+.sideNavItem[aria-current="page"] {
+  --studio-nav-opacity: 15%;
+  background: var(--studio-nav-fill);
+  color: var(--studio-accent-hover);
+  box-shadow: none;
+}
 .returnMain { border: 1px solid var(--studio-line); color: var(--studio-muted) !important; }
 .returnMain:hover { background: var(--studio-accent-tint); color: var(--studio-accent-hover) !important; }
 .root .pageHeading h1, .root .startCopy h2, .root .calendarToolbar h2, .root .portalIdentity strong { font-family: var(--studio-font) !important; letter-spacing: -.02em; }
@@ -731,8 +744,16 @@ button.dashRow:hover { background: #faf6ef; }
 
 .button, .smallButton { background: var(--studio-surface); border-color: var(--studio-line); color: var(--studio-ink); }
 .button:hover:not(:disabled), .smallButton:hover:not(:disabled) { border-color: var(--studio-accent); background: var(--studio-accent-tint); color: var(--studio-accent-hover); }
-.primaryButton, .calendarToolbar .primaryButton { background: var(--studio-accent); border-color: var(--studio-accent); color: #fff; }
-.primaryButton:hover:not(:disabled), .calendarToolbar .primaryButton:hover:not(:disabled) { background: var(--studio-accent-hover); border-color: var(--studio-accent-hover); box-shadow: none; }
+.primaryButton, .calendarToolbar .primaryButton {
+  background: color-mix(in srgb, var(--studio-accent) 10%, var(--studio-surface));
+  border-color: color-mix(in srgb, var(--studio-accent) 32%, var(--studio-line));
+  color: var(--studio-accent-hover);
+}
+.primaryButton:hover:not(:disabled), .calendarToolbar .primaryButton:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--studio-accent) 17%, var(--studio-surface));
+  border-color: color-mix(in srgb, var(--studio-accent) 48%, var(--studio-line));
+  box-shadow: none;
+}
 .root .primaryButton:disabled, .dialog .primaryButton:disabled { background: #e6ebf2; border-color: #d4dce8; color: #596a81; opacity: 1; }
 
 .startSurface { background: #172e50; border-color: #172e50; box-shadow: none; }

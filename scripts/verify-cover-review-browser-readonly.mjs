@@ -110,7 +110,7 @@ try {
     if (url.pathname === "/api/cover-models") return respond(route, { models: [{ id: "pm_fixture", displayName: "浏览器验收模型", publicPrice: .1, capabilities: { available: true, priceReady: true, generationReady: true, protocolBindingReady: true, supportsReferenceInput: true, maxReferenceImages: 3, resolutionOptions: ["2K"], defaultResolution: "2K", resolutionPrices: { "2K": .1 } } }] });
     if (url.pathname === "/api/cover/history") return respond(route, { success: true, records: [], history: [], nextPage: null });
     if (url.pathname.startsWith("/api/storage/files/") && url.pathname.endsWith("/content")) return route.fulfill({ status: 200, contentType: "image/png", body: png });
-    if (url.pathname === "/api/media-history/content" && url.searchParams.get("id") === historyId) return route.fulfill({ status: 200, contentType: "image/png", body: png });
+    if (url.pathname === "/api/cover/history/content" && url.searchParams.get("assetId") === assetId) return route.fulfill({ status: 200, contentType: "image/png", body: png });
     if (url.pathname.startsWith("/api/cover-workbench/")) {
       const body = request.method() === "POST" ? request.postDataJSON() : undefined;
       report.requests.push({ path: url.pathname, method: request.method(), ...(body ? { body } : {}) });

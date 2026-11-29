@@ -15,7 +15,7 @@ const payment = read("src/components/admin/payment-config-admin-tab.tsx");
 const integrations = read("src/components/admin/integration-settings-admin-tab.tsx");
 const security = read("src/components/admin/security-center-admin-tab.tsx");
 const guardLogs = read("src/components/admin/guard-logs-admin-tab.tsx");
-const backup = read("src/components/admin/backup-admin-tab.tsx");
+const proxy = read("src/proxy.ts");
 const modelsShell = read("src/components/admin/models-admin-tab.tsx");
 const modelsReadOnly = read("src/components/admin/unified-models-read-only-admin-tab.tsx");
 const modelsManage = read("src/components/unified-models-tab.tsx");
@@ -31,8 +31,6 @@ for (const modulePath of [
   "@/components/admin/security-center-admin-tab",
   "@/components/admin/guard-logs-admin-tab",
   "@/components/admin/login-logs-admin-tab",
-  "@/components/admin/sync-admin-tab",
-  "@/components/admin/backup-admin-tab",
   "@/components/admin/payment-config-admin-tab",
   "@/components/admin/models-admin-tab",
   "@/components/admin/integration-settings-admin-tab",
@@ -42,7 +40,6 @@ for (const modulePath of [
   "@/components/admin/DigitalHumanAdminTab",
   "@/components/admin/VoiceStudioAdminTab",
   "@/components/admin/PluginManagementTab",
-  "@/components/admin/operation-flight-recorder-panel",
 ]) {
   const escaped = modulePath.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
   assert.doesNotMatch(
@@ -57,6 +54,8 @@ for (const modulePath of [
   );
 }
 
+assert.doesNotMatch(page, /(?:backup|sync)-admin-tab/u, "retired backup and sync modules must stay out of the browser");
+assert.match(proxy, /sync\\\/\(\?:import\|export\)\|backup/u, "server retains a retirement gate");
 assert.match(page, /activeTab === "payment"[\s\S]{0,300}<PaymentConfigAdminTab/u, "payment chunk needs an authorized tab gate");
 assert.match(page, /activeTab === "connection" && hasIntegrationSettingsPermission[\s\S]{0,300}<IntegrationSettingsAdminTab/u, "integration chunk needs an explicit self-permission gate");
 assert.match(page, /activeTab === "security"[\s\S]{0,300}<SecurityCenterAdminTab/u, "security chunk needs an authorized tab gate");
@@ -70,9 +69,8 @@ const sensitiveSourceBySentinel = new Map([
   ["迅虎支付（虎皮椒）配置", payment],
   ["SMTP 授权码", integrations],
   ["凭据安全清单", modelsManage],
-  ["高/严重风险关联账号 Top10", security],
-  ["脱敏拦截摘要：", guardLogs],
-  ["灾备与恢复证据", backup],
+  ["高风险拦截关联账号", security],
+  ["打开命中词条", guardLogs],
   ["使用此版本", promptHistory],
 ]);
 for (const [sentinel, protectedSource] of sensitiveSourceBySentinel) {
@@ -88,7 +86,7 @@ assert.match(unlock, /export function useAdminStepUpReady/u);
 assert.doesNotMatch(page, /dggbx5s53w\.coze\.site/u, "real Coze deployment address must not be a client default");
 assert.match(page, /coze_coding_api_url:\s*""/u, "Coze coding URL must start empty and hydrate only from authorized scoped settings");
 
-assert.ok(ADMIN_CONCEALED_BUNDLE_SENTINELS.includes("SUPER ADMIN CONTROL PLANE"));
+assert.ok(ADMIN_CONCEALED_BUNDLE_SENTINELS.includes("核对授权变更"));
 assert.ok(ADMIN_CONCEALED_BUNDLE_SENTINELS.includes("带货 Agent 管理"));
 assert.ok(ADMIN_CONCEALED_BUNDLE_SENTINELS.includes("漫剧 Agent 私有 Prompt 来源"));
 for (const sentinel of sensitiveSourceBySentinel.keys()) {
@@ -100,7 +98,7 @@ assert.match(liveE2e, /SUPER_ADMIN_GOVERNANCE_CHUNK_MUST_LOAD/u, "super-admin E2
 
 console.log(JSON.stringify({
   ok: true,
-  deferredModules: 19,
+  deferredModules: 16,
   sharedUnlockModule: true,
   realClientDefaultRemoved: true,
   projectedReadOnlyModelChunk: true,

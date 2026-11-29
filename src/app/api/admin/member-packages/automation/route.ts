@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
   if (!admin) return NextResponse.json({ error: "无管理员权限" }, { status: 403 });
   try {
     const database = getSupabaseAdminClient();
-    const [settingResult, templateResult, runsResult] = await Promise.all([
+    const [settingResult, templateResult, runsResult, duplicates, unverified] = await Promise.all([
       database
         .from("member_package_automation_settings")
         .select("automation_key,enabled,profile_key,revision,configured_by,updated_at")
@@ -34,6 +34,8 @@ export async function GET(request: NextRequest) {
         .select("id,status", { count: "exact" })
         .order("created_at", { ascending: false })
         .limit(20),
+      database.from("registration_reward_outcomes").select("user_id",{count:"exact",head:true}).eq("state","same_ip"),
+      database.from("registration_reward_outcomes").select("user_id",{count:"exact",head:true}).eq("state","unverified_ip"),
     ]);
     if (settingResult.error || templateResult.error || runsResult.error) {
       return NextResponse.json({
@@ -68,7 +70,10 @@ export async function GET(request: NextRequest) {
         agentCount: Array.isArray(template.agent_navigation_keys) ? template.agent_navigation_keys.length : 0,
       },
       recentRuns: {
+        duplicateIP: duplicates.error ? null : duplicates.count,
+        unverifiedIP: unverified.error ? null : unverified.count,
         total: Number(runsResult.count || 0),
+        sampleSize: runs.length,
         sent: runs.filter((item) => item.status === "sent").length,
         failed: runs.filter((item) => item.status === "failed").length,
       },

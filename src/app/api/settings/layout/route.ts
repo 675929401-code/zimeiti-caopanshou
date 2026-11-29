@@ -1,102 +1,78 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readMarketplaceLayout, serializeMarketplaceLayout } from "@/lib/marketplace-layout";
 import { authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
-import { DEFAULT_PAGE_LAYOUT, PageLayoutConfig } from "@/types/coze";
 
-const SETTINGS_KEY = "page_layout";
+export const dynamic = "force-dynamic";
+const settingsKey = "page_layout";
+const headers = { "Cache-Control": "no-store, max-age=0" };
 
-// GET /api/settings/layout — 获取页面布局配置
-export async function GET() {
+async function readLayoutSettings() {
+  const client = getSupabaseAdminClient();
+  const { data, error } = await client.from("platform_settings").select("setting_key,setting_value")
+    .in("setting_key", [settingsKey, "card_layout"]);
+  if (error) throw error;
+  const rows = (data || []) as { setting_key: string; setting_value: string | null }[];
+  const settings = new Map(rows.map(row => [row.setting_key, row.setting_value]));
+  return { client, page: settings.get(settingsKey), legacy: settings.get("card_layout") };
+}
+
+export async function GET(request: NextRequest) {
   try {
-    const client = getSupabaseAdminClient();
-    const { data, error } = await client
-      .from("platform_settings")
-      .select("setting_value")
-      .eq("setting_key", SETTINGS_KEY)
-      .single();
-
-    if (error && error.code !== "PGRST116") {
-      console.error("[layout] fetch error:", error);
+    if (request.nextUrl.searchParams.get("view") === "categories") {
+      const access = await authorizeAdminCapability(request, "brand.settings.manage", {
+        operation: "brand_layout_categories_read", requireStepUp: true,
+      });
+      if (!access.ok) return access.response;
+      const { data, error } = await getSupabaseAdminClient().from("categories").select("id,name,icon,independent_member_access")
+        .eq("is_active", true).in("visibility", ["normal", "view_only"]).neq("name", "自用").order("sort_order");
+      if (error) throw error;
+      return NextResponse.json({ categories: data || [] }, { headers });
     }
-
-    if (!data?.setting_value) {
-      return NextResponse.json({ layout: DEFAULT_PAGE_LAYOUT });
-    }
-
-    const saved = typeof data.setting_value === "string" ? JSON.parse(data.setting_value) : data.setting_value;
-    // 合并默认值，确保新增字段有值
-    const layout: PageLayoutConfig = {
-      card: { ...DEFAULT_PAGE_LAYOUT.card, ...saved?.card },
-      nav: { ...DEFAULT_PAGE_LAYOUT.nav, ...saved?.nav },
-      category: { ...DEFAULT_PAGE_LAYOUT.category, ...saved?.category },
-    };
-
-    return NextResponse.json({ layout });
-  } catch (err) {
-    console.error("[layout] GET error:", err);
-    return NextResponse.json({ layout: DEFAULT_PAGE_LAYOUT });
+    const { page, legacy } = await readLayoutSettings();
+    return NextResponse.json({ layout: readMarketplaceLayout(page, legacy) }, { headers });
+  } catch (error) {
+    console.error("[layout] public read failed", error);
+    return NextResponse.json({ error: "已发布布局暂不可读取" }, { status: 503, headers });
   }
 }
 
-// PUT /api/settings/layout — 保存页面布局配置（仅管理员）
+async function writeLayout(request: NextRequest, reset: boolean) {
+  const authorization = await authorizeAdminCapability(request, "brand.settings.manage", {
+    operation: reset ? "brand_layout_settings_reset" : "brand_layout_settings_write",
+    requireStepUp: true,
+  });
+  if (!authorization.ok) return authorization.response;
+
+  const body = reset ? null : await request.json().catch(() => null);
+  if (!reset && (!body?.layout || typeof body.layout !== "object" || Array.isArray(body.layout))) {
+    return NextResponse.json({ error: "缺少有效的布局配置" }, { status: 400, headers });
+  }
+
+  try {
+    const { client, page, legacy } = await readLayoutSettings();
+    const desired = readMarketplaceLayout(reset ? undefined : body.layout);
+    const value = serializeMarketplaceLayout(desired, page, legacy);
+    const { error } = await client.from("platform_settings").upsert(
+      { setting_key: settingsKey, setting_value: value, updated_at: new Date().toISOString() },
+      { onConflict: "setting_key" },
+    );
+    if (error) throw error;
+    const persisted = await readLayoutSettings();
+    if (persisted.page !== value) {
+      return NextResponse.json({ error: "布局已提交，读回结果不一致，请重新读取" }, { status: 409, headers });
+    }
+    return NextResponse.json({ success: true, layout: readMarketplaceLayout(persisted.page, persisted.legacy) }, { headers });
+  } catch (error) {
+    console.error("[layout] write failed", error);
+    return NextResponse.json({ error: "布局保存结果暂不可确认，请重新读取" }, { status: 503, headers });
+  }
+}
+
 export async function PUT(request: NextRequest) {
-  const authorization = await authorizeAdminCapability(request, "brand.settings.manage", {
-    operation: "brand_layout_settings_write",
-    requireStepUp: true,
-  });
-  if (!authorization.ok) return authorization.response;
-  try {
-    const body = await request.json();
-    const { layout } = body;
-
-    if (!layout) {
-      return NextResponse.json({ error: "缺少布局配置" }, { status: 400 });
-    }
-
-    const client = getSupabaseAdminClient();
-    const value = typeof layout === "string" ? layout : JSON.stringify(layout);
-
-    const { error } = await client
-      .from("platform_settings")
-      .upsert(
-        { setting_key: SETTINGS_KEY, setting_value: value, updated_at: new Date().toISOString() },
-        { onConflict: "setting_key" }
-      );
-
-    if (error) {
-      console.error("[layout] save error:", error);
-      return NextResponse.json({ error: "保存失败" }, { status: 500 });
-    }
-
-    return NextResponse.json({ success: true, layout });
-  } catch (err) {
-    console.error("[layout] PUT error:", err);
-    return NextResponse.json({ error: "服务器错误" }, { status: 500 });
-  }
+  return writeLayout(request, false);
 }
 
-// DELETE /api/settings/layout — 恢复默认布局（仅管理员）
 export async function DELETE(request: NextRequest) {
-  const authorization = await authorizeAdminCapability(request, "brand.settings.manage", {
-    operation: "brand_layout_settings_reset",
-    requireStepUp: true,
-  });
-  if (!authorization.ok) return authorization.response;
-  try {
-    const client = getSupabaseAdminClient();
-    const { error } = await client
-      .from("platform_settings")
-      .delete()
-      .eq("setting_key", SETTINGS_KEY);
-
-    if (error) {
-      console.error("[layout] delete error:", error);
-      return NextResponse.json({ error: "重置失败" }, { status: 500 });
-    }
-
-    return NextResponse.json({ success: true, layout: DEFAULT_PAGE_LAYOUT });
-  } catch (err) {
-    console.error("[layout] DELETE error:", err);
-    return NextResponse.json({ error: "服务器错误" }, { status: 500 });
-  }
+  return writeLayout(request, true);
 }

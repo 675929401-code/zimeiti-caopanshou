@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { Fragment, useState, useCallback, useEffect, useRef } from "react";
+import { PaymentReconciliationWorkspace } from "@/components/admin/payment-reconciliation-workspace";
 
 import type {
   FinancialIssue,
@@ -91,15 +92,6 @@ const FIELD_LABELS: Record<string, string> = {
   cash_balance: "现金",
 };
 
-const SOURCE_TONE_CLASSES: Record<SourceTone, string> = {
-  green: "bg-green-500/10 text-green-700",
-  blue: "bg-blue-500/10 text-blue-700",
-  orange: "bg-orange-500/10 text-orange-700",
-  purple: "bg-purple-500/10 text-purple-700",
-  cyan: "bg-cyan-500/10 text-cyan-700",
-  red: "bg-red-500/10 text-red-700",
-  gray: "bg-gray-500/10 text-gray-700",
-};
 
 function formatNumber(value: number): string {
   return Number.isFinite(value) ? value.toFixed(2) : "—";
@@ -123,8 +115,18 @@ function stageStatusLabel(status: FinancialReconciliationResponse["coverage"]["s
   return "待扫描";
 }
 
-export function BillingAuditPanel() {
+export function BillingAuditPanel({ token, actorId, canAdjust, stepUpReady, onRequestUnlock, initialPaymentView, initialPaymentOrder, onFocusPaymentOrder }: {
+  token: string | null;
+  actorId: string;
+  initialPaymentView?: boolean;
+  initialPaymentOrder?: string;
+  onFocusPaymentOrder?: (order: string) => void;
+  canAdjust: boolean;
+  stepUpReady: boolean;
+  onRequestUnlock: () => void;
+}) {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [sourceInventory, setSourceInventory] = useState<SourceInventory | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -142,38 +144,47 @@ export function BillingAuditPanel() {
   const [pageVisible, setPageVisible] = useState(true);
   const [online, setOnline] = useState(true);
   const [retryAtMs, setRetryAtMs] = useState(0);
-  const [activeSubTab, setActiveSubTab] = useState<"audit" | "consistency">("audit");
+  const [activeSubTab, setActiveSubTab] = useState<"audit" | "consistency" | "payments">(initialPaymentView ? "payments" : "audit");
+
+  useEffect(() => {
+    if (initialPaymentView) setActiveSubTab("payments");
+  }, [initialPaymentView, initialPaymentOrder]);
   const scanAbortRef = useRef<AbortController | null>(null);
   const scanRequestInFlightRef = useRef(false);
 
-  const fetchAuditLogs = useCallback(async (currentPage: number, field: string, source: string) => {
+  useEffect(() => {
+    if (activeSubTab !== "audit" || !token) return;
+    const controller = new AbortController();
     setLoading(true);
     setErrorMessage("");
-    try {
-      const token = localStorage.getItem("auth_token");
-      const params = new URLSearchParams({ page: String(currentPage), pageSize: "20" });
-      if (field) params.set("field", field);
-      if (source) params.set("source", source);
-      const response = await fetch(`/api/admin/balance-audit?${params}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "余额审计读取失败");
-      setAuditLogs(Array.isArray(data.logs) ? data.logs : []);
-      setTotal(Number(data.total || 0));
-      setSourceInventory(data.sourceInventory || null);
-    } catch (error) {
-      setAuditLogs([]);
-      setErrorMessage(error instanceof Error ? error.message : "余额审计读取失败");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void fetchAuditLogs(page, filterField, filterSource);
-  }, [page, filterField, filterSource, fetchAuditLogs]);
+    setAuditLogs([]);
+    setSourceInventory(null);
+    setExpandedId(null);
+    setTotal(0);
+    void (async () => {
+      try {
+        const params = new URLSearchParams({ page: String(page), pageSize: "20" });
+        if (filterField) params.set("field", filterField);
+        if (filterSource) params.set("source", filterSource);
+        const response = await fetch(`/api/admin/balance-audit?${params}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "余额审计读取失败");
+        if (controller.signal.aborted) return;
+        setAuditLogs(Array.isArray(data.logs) ? data.logs : []);
+        setTotal(Number(data.total || 0));
+        setSourceInventory(data.sourceInventory || null);
+      } catch (error) {
+        if (!controller.signal.aborted) setErrorMessage(error instanceof Error ? error.message : "余额审计读取失败");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [activeSubTab, page, filterField, filterSource, token]);
 
   const loadConsistencyPage = useCallback(async (cursor: string | null) => {
     if (scanRequestInFlightRef.current) return;
@@ -323,41 +334,103 @@ export function BillingAuditPanel() {
 
   return (
     <div className="space-y-4" data-testid="billing-audit-panel">
-      <div className="flex gap-2 border-b pb-2">
-        <button
-          onClick={() => setActiveSubTab("audit")}
-          className={`px-4 py-2 text-sm font-medium rounded-t-lg transition-colors ${
-            activeSubTab === "audit"
-              ? "bg-[var(--primary)] text-white"
-              : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-          }`}
-        >
-          余额变更审计
-        </button>
-        <button
-          onClick={() => setActiveSubTab("consistency")}
-          className={`px-4 py-2 text-sm font-medium rounded-t-lg transition-colors ${
-            activeSubTab === "consistency"
-              ? "bg-[var(--primary)] text-white"
-              : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-          }`}
-        >
-          一致性校验
-        </button>
-      </div>
+      <h2 className="text-xl font-semibold">计费审计</h2>
+      <nav aria-label="审计栏目" className="flex flex-wrap gap-5 border-b">
+        {([["audit", "余额变更审计"], ["consistency", "一致性校验"], ["payments", "支付与退款"]] as const)
+          .filter(([key]) => key !== "payments" || (token && actorId))
+          .map(([key, label]) => <button key={key} type="button" aria-pressed={activeSubTab === key}
+            onClick={() => setActiveSubTab(key)} className={`border-b-2 pb-2 text-sm ${activeSubTab === key ? "border-[var(--primary)] font-semibold text-[var(--primary)]" : "border-transparent text-[var(--muted-foreground)]"}`}>{label}</button>)}
+      </nav>
 
-      {errorMessage && (
+      {activeSubTab === "payments" && token && actorId && <PaymentReconciliationWorkspace
+        key={`${actorId}:${initialPaymentOrder || ""}`} token={token} actorId={actorId} canAdjust={canAdjust} stepUpReady={stepUpReady} onRequestUnlock={onRequestUnlock}
+        initialOrder={initialPaymentOrder}
+      />}
+
+      {activeSubTab !== "payments" && errorMessage && (
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700" role="alert">
           {errorMessage}
         </div>
       )}
 
       {activeSubTab === "audit" && (
-        <>
+        <section aria-label="余额变更审计" className="min-w-0 space-y-3 rounded-lg border bg-[var(--card)] p-4">
+
+          <div className="flex gap-3 items-center flex-wrap">
+            <select
+              aria-label="账户类型"
+              value={filterField}
+              onChange={(event) => { setFilterField(event.target.value); setPage(1); }}
+              className="px-3 py-1.5 text-sm border rounded-lg bg-[var(--card)] text-[var(--foreground)]"
+            >
+              <option value="">全部类型</option>
+              <option value="credits">积分</option>
+              <option value="cash_balance">现金</option>
+            </select>
+            <select
+              value={filterSource}
+              onChange={(event) => { setFilterSource(event.target.value); setPage(1); }}
+              className="px-3 py-1.5 text-sm border rounded-lg bg-[var(--card)] text-[var(--foreground)]"
+              aria-label="按原始来源筛选"
+            >
+              <option value="">全部原始来源</option>
+              {(sourceInventory?.rawSources || []).map((item) => (
+                <option key={item.rawSource} value={item.rawSource}>
+                  {item.label} · {item.rawSource}（{item.recordCount}）
+                </option>
+              ))}
+            </select>
+            {!loading && !errorMessage && <span className="text-xs text-[var(--muted-foreground)]">共 {total} 条记录</span>}
+          </div>
+
+          {loading ? (
+            <div className="text-center py-8 text-[var(--muted-foreground)]">加载中...</div>
+          ) : errorMessage ? null : auditLogs.length === 0 ? (
+            <div className="text-center py-8 text-[var(--muted-foreground)]">暂无审计记录</div>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border" data-testid="billing-audit-table">
+              <table className="w-full min-w-[800px] text-left text-sm">
+                <caption className="sr-only">会员余额变动明细</caption>
+                <thead className="bg-[var(--muted)]/40 text-xs text-[var(--muted-foreground)]">
+                  <tr>{["会员", "变动时间", "账户", "变更前", "变更后", "变动", "来源", "凭证"].map((label, i) =>
+                    <th key={label} scope="col" className={`whitespace-nowrap px-3 py-2 font-medium ${i >= 3 && i <= 5 ? "text-right" : ""}`}>{label}</th>)}</tr>
+                </thead>
+                <tbody>{auditLogs.map(log => {
+                  const open = expandedId === log.id;
+                  return <Fragment key={log.id}><tr className="border-t hover:bg-[var(--muted)]/25">
+                    <td className="px-3 py-2.5"><strong className="font-semibold">{log.identity.displayLabel}</strong>
+                      {log.identity.accountKind !== "normal" && <small className="ml-2">{log.identity.accountKind === "fixture" ? "系统测试" : "需核对"}</small>}
+                      {log.identity.username && log.identity.username !== log.identity.displayLabel && <small className="block text-[var(--muted-foreground)]">{log.identity.username}</small>}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-xs">{new Date(log.createdAt).toLocaleString("zh-CN")}</td>
+                    <td className="whitespace-nowrap px-3 py-2">{FIELD_LABELS[log.field] || log.field}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{formatNumber(log.oldValue)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{formatNumber(log.newValue)}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{log.delta > 0 ? "+" : ""}{formatNumber(log.delta)}</td>
+                    <td className="px-3 py-2">{log.source.label}</td>
+                    <td className="whitespace-nowrap px-3 py-2"><button type="button" aria-expanded={open} onClick={() => setExpandedId(open ? null : log.id)} className="text-[var(--primary)]">{open ? "收起凭证" : "查看凭证"}</button></td>
+                  </tr>{open && <tr><td colSpan={8} className="border-t bg-[var(--muted)]/25 px-4 py-3">
+                    <dl className="grid gap-x-6 gap-y-3 text-xs sm:grid-cols-2 xl:grid-cols-3">
+                      {[
+                        ["会员资料", [log.identity.displayName, contactLine(log), log.userId].filter(Boolean).join(" · ")],
+                        ["本笔请求 IP", [log.network.eventIp || "未记录", log.network.eventIpExplanation].filter(Boolean).join(" · ")],
+                        ["最近登录 IP（非本笔）", log.network.lastLoginIp || "未记录"],
+                        ["原始来源", [log.source.rawSource, log.source.explanation].filter(Boolean).join(" · ")],
+                        ["操作凭证", log.source.sourceId || "未记录"],
+                        ["操作人", log.operator ? `${log.operator.displayName} · ${log.operator.id}` : "未记录"],
+                        ["操作入口", log.context.route || "未记录"],
+                      ].map(([label,value]) => <div key={label}><dt className="mb-1 text-[var(--muted-foreground)]">{label}</dt><dd className="break-all select-text">{value}</dd></div>)}
+                    </dl>
+                  </td></tr>}</Fragment>;
+                })}</tbody>
+              </table>
+            </div>
+          )}
+
           {sourceInventory && (
-            <div className="rounded-xl border bg-[var(--card)]/70 p-4" data-testid="billing-source-inventory">
+            <details className="rounded-lg border bg-[var(--card)] px-4 py-2 text-sm" data-testid="billing-source-inventory">
+              <summary className="cursor-pointer font-medium">来源分布 · {sourceInventory.observedRawSourceCount} 种来源</summary>
               <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-                <strong className="text-sm">来源已核清</strong>
+
                 <span className="text-sm">
                   当前数据出现 <b>{sourceInventory.observedRawSourceCount}</b> 个原始来源值，
                   共 {sourceInventory.observedRecordCount} 条
@@ -380,126 +453,7 @@ export function BillingAuditPanel() {
                   </span>
                 ))}
               </div>
-            </div>
-          )}
-
-          <div className="flex gap-3 items-center flex-wrap">
-            <select
-              value={filterField}
-              onChange={(event) => { setFilterField(event.target.value); setPage(1); }}
-              className="px-3 py-1.5 text-sm border rounded-lg bg-[var(--card)] text-[var(--foreground)]"
-            >
-              <option value="">全部类型</option>
-              <option value="credits">积分</option>
-              <option value="cash_balance">现金</option>
-            </select>
-            <select
-              value={filterSource}
-              onChange={(event) => { setFilterSource(event.target.value); setPage(1); }}
-              className="px-3 py-1.5 text-sm border rounded-lg bg-[var(--card)] text-[var(--foreground)]"
-              aria-label="按原始来源筛选"
-            >
-              <option value="">全部原始来源</option>
-              {(sourceInventory?.rawSources || []).map((item) => (
-                <option key={item.rawSource} value={item.rawSource}>
-                  {item.label} · {item.rawSource}（{item.recordCount}）
-                </option>
-              ))}
-            </select>
-            <span className="text-xs text-[var(--muted-foreground)]">筛选后共 {total} 条记录</span>
-          </div>
-
-          {loading ? (
-            <div className="text-center py-8 text-[var(--muted-foreground)]">加载中...</div>
-          ) : auditLogs.length === 0 ? (
-            <div className="text-center py-8 text-[var(--muted-foreground)]">暂无审计记录</div>
-          ) : (
-            <div className="overflow-x-auto rounded-xl border" data-testid="billing-audit-table">
-              <table className="w-full min-w-[1460px] text-sm">
-                <thead className="bg-[var(--muted)]/30">
-                  <tr className="border-b text-left text-[var(--muted-foreground)]">
-                    <th className="p-3 font-medium">时间</th>
-                    <th className="p-3 font-medium">用户身份</th>
-                    <th className="p-3 font-medium">IP 证据</th>
-                    <th className="p-3 font-medium">类型</th>
-                    <th className="p-3 font-medium text-right">变更前</th>
-                    <th className="p-3 font-medium text-right">变更后</th>
-                    <th className="p-3 font-medium text-right">变动</th>
-                    <th className="p-3 font-medium">标准来源 / 原始代码</th>
-                    <th className="p-3 font-medium">操作凭证</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {auditLogs.map((log) => {
-                    const positive = log.delta > 0;
-                    return (
-                      <tr key={log.id} className="border-b last:border-0 align-top hover:bg-[var(--card)]/50">
-                        <td className="p-3 text-xs text-[var(--muted-foreground)] whitespace-nowrap">
-                          {new Date(log.createdAt).toLocaleString("zh-CN")}
-                        </td>
-                        <td className="p-3 min-w-[220px]">
-                          <div className="flex items-center gap-2">
-                            <span className="font-medium">{log.identity.displayLabel}</span>
-                            {log.identity.accountKind !== "normal" && (
-                              <span className="rounded bg-purple-500/10 px-1.5 py-0.5 text-xs text-purple-700">
-                                {log.identity.accountKind === "fixture" ? "系统测试" : "需核对"}
-                              </span>
-                            )}
-                          </div>
-                          {log.identity.displayLabel !== log.identity.displayName && (
-                            <div className="mt-1 text-xs text-[var(--muted-foreground)]">{log.identity.displayName}</div>
-                          )}
-                          <div className="mt-1 text-xs">{contactLine(log)}</div>
-                          <div className="mt-1 break-all font-mono text-xs text-[var(--muted-foreground)]">{log.userId}</div>
-                        </td>
-                        <td className="p-3 min-w-[220px] text-xs">
-                          <div className={log.network.eventIp ? "font-mono text-[var(--foreground)]" : "text-amber-700"}>
-                            {log.network.eventIp ? `本笔：${log.network.eventIp}` : "本笔：未记录 IP"}
-                          </div>
-                          <div className="mt-1 leading-5 text-[var(--muted-foreground)]">{log.network.eventIpExplanation}</div>
-                          {log.network.lastLoginIp && (
-                            <div className="mt-2 border-t pt-2 text-[var(--muted-foreground)]">
-                              最近登录 IP（非本笔）：
-                              <span className="font-mono text-[var(--foreground)]">{log.network.lastLoginIp}</span>
-                            </div>
-                          )}
-                        </td>
-                        <td className="p-3">
-                          <span className="rounded bg-[var(--muted)]/60 px-1.5 py-0.5 text-xs">
-                            {FIELD_LABELS[log.field] || log.field}
-                          </span>
-                        </td>
-                        <td className="p-3 text-right font-mono text-xs">{formatNumber(log.oldValue)}</td>
-                        <td className="p-3 text-right font-mono text-xs">{formatNumber(log.newValue)}</td>
-                        <td className={`p-3 text-right font-mono text-xs font-semibold ${positive ? "text-green-600" : "text-red-600"}`}>
-                          {positive ? "+" : ""}{formatNumber(log.delta)}
-                        </td>
-                        <td className="p-3 min-w-[260px]">
-                          <span className={`rounded px-1.5 py-0.5 text-xs ${SOURCE_TONE_CLASSES[log.source.tone]}`}>
-                            {log.source.label}
-                          </span>
-                          <div className="mt-1 font-mono text-xs text-[var(--muted-foreground)]">
-                            原始：{log.source.rawSource}
-                          </div>
-                          <div className="mt-1 text-xs leading-5 text-[var(--muted-foreground)]">
-                            {log.source.explanation}
-                          </div>
-                        </td>
-                        <td className="p-3 min-w-[220px] text-xs">
-                          <div className="break-all font-mono">{log.source.sourceId || "无来源标识"}</div>
-                          <div className="mt-1 text-[var(--muted-foreground)]">
-                            操作者：{log.operator ? `${log.operator.displayName}（${log.operator.id}）` : "未记录"}
-                          </div>
-                          {log.context.route && (
-                            <div className="mt-1 break-all text-[var(--muted-foreground)]">入口：{log.context.route}</div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            </details>
           )}
 
           {totalPages > 1 && (
@@ -521,7 +475,7 @@ export function BillingAuditPanel() {
               </button>
             </div>
           )}
-        </>
+        </section>
       )}
 
       {activeSubTab === "consistency" && (
@@ -653,8 +607,10 @@ export function BillingAuditPanel() {
                   共发现 {consistencyResult.summary.totalIssues} 个问题；界面保留最近 {FINANCIAL_RECONCILIATION_DISPLAY_ISSUE_LIMIT} 条，汇总计数来自签名检查点。
                 </p>
               )}
-              {consistencyIssues.map((issue) => (
-                <div key={issue.id} className="rounded-lg border p-3 text-sm">
+              {consistencyIssues.map((issue) => {
+                const orderRef = issue.sourceRefs.find(ref => ref.startsWith("payment_orders:"))?.slice("payment_orders:".length);
+                const orderId = orderRef && /^[A-Za-z0-9_-]{1,128}$/u.test(orderRef) && !["missing", "unknown-order"].includes(orderRef) ? orderRef : "";
+                return <div key={issue.id} className="rounded-lg border p-3 text-sm">
                   <div className="flex flex-wrap gap-2">
                     <span className={issue.severity === "critical" ? "text-red-700" : issue.severity === "warning" ? "text-amber-700" : ""}>
                       {issue.severity === "critical" ? "严重" : issue.severity === "warning" ? "警告" : "信息"}
@@ -666,8 +622,9 @@ export function BillingAuditPanel() {
                   <p className="mt-1 break-all font-mono text-xs text-[var(--muted-foreground)]">
                     {issue.sourceRefs.join(" · ")}
                   </p>
-                </div>
-              ))}
+                  {orderId && onFocusPaymentOrder && <button type="button" className="mt-2 text-sm text-[var(--primary)] underline" onClick={() => onFocusPaymentOrder(orderId)}>核对支付原单</button>}
+                </div>;
+              })}
             </div>
           )}
         </>

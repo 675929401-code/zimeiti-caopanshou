@@ -36,3 +36,14 @@ export function storyboardImageUnavailablePatch(state: StoryboardImageMediaState
     imageError: presentation(state).message,
   };
 }
+
+/** Resolve historic implicit trace IDs the same way the workbench status lookup does. */
+export function storyboardImageReceiptMatchesCard(
+  card: Readonly<Record<string, unknown>>,
+  receipt: { client_idempotency_key?: unknown; client_trace_id?: unknown },
+): boolean {
+  const requestId = String(card.imageClientRequestId || "").trim();
+  const savedTrace = String(card.imageClientTraceId || "").trim();
+  const traceId = savedTrace || (requestId.startsWith("imgkey_") ? "imgtrace_" + requestId.slice("imgkey_".length) : requestId);
+  return Boolean(requestId && requestId === receipt.client_idempotency_key && traceId === receipt.client_trace_id);
+}

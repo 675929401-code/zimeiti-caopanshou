@@ -1,4 +1,5 @@
 import { captureOfflineAuthVersions, recordOfflineSession, recordOfflineTask } from "@/lib/media-history-offline-auth";
+import type { VideoHistorySurface } from "@/lib/video-history-policy";
 
 /** Identifies a transport failure, not a server-side denial or invalid ticket. */
 export class MediaHistoryVideoNetworkError extends Error {
@@ -16,6 +17,11 @@ export class MediaHistoryVideoAccessError extends Error {
   }
 }
 
+export function parseMediaHistoryVideoPreviewPath(previewPath: string) {
+  const match = /^\/api\/video\/storage\/([A-Za-z0-9_.-]+)(?:\?surface=(storyboard-workbench|video-page))?$/u.exec(previewPath);
+  return match ? { taskId: match[1], surface: match[2] as VideoHistorySurface | undefined } : null;
+}
+
 /** Short-lived, task-scoped media tickets; never put the account token in a URL. */
 export async function requestMediaHistoryVideoUrl(
   previewPath: string,
@@ -23,12 +29,14 @@ export async function requestMediaHistoryVideoUrl(
   options: { download?: boolean; filename?: string; signal?: AbortSignal; userId?: string } = {},
 ): Promise<string> {
   if (!token) throw new Error("请先登录后查看视频");
-  const mainVideo = /^\/api\/video\/storage\/([A-Za-z0-9_.-]+)$/.exec(previewPath);
+  const mainVideo = parseMediaHistoryVideoPreviewPath(previewPath);
   if (!mainVideo) throw new Error("视频记录缺少有效的播放入口");
-  const params = new URLSearchParams({taskId: mainVideo[1], scope: options.download ? "download" : "playback"});
+  const { taskId, surface } = mainVideo;
+  const params = new URLSearchParams({ taskId, scope: options.download ? "download" : "playback" });
+  if (surface) params.set("surface", surface);
   if (options.filename) params.set("name", options.filename);
   const ticketEndpoint = "/api/video/access-ticket";
-  const authVersions = options.userId && mainVideo ? captureOfflineAuthVersions(options.userId, token, mainVideo[1]) : null;
+  const authVersions = options.userId ? captureOfflineAuthVersions(options.userId, token, taskId) : null;
   let response: Response;
   try {
     response = await fetch(`${ticketEndpoint}?${params}`, {
@@ -45,9 +53,9 @@ export async function requestMediaHistoryVideoUrl(
   if (!response.ok) {
     // Revoke as soon as authenticated response headers establish a denial.
     // Error bodies can stall or be aborted; they must not keep an older grant alive.
-    if (options.userId && mainVideo && current()) {
+    if (options.userId && current()) {
       if (response.status === 401 || response.status === 403) await recordOfflineSession(options.userId, token, "denied", current);
-      else if (response.status === 404 || response.status === 410) await recordOfflineTask(options.userId, token, mainVideo[1], true, current);
+      else if (response.status === 404 || response.status === 410) await recordOfflineTask(options.userId, token, taskId, true, current);
     }
     const result = await response.json().catch(() => ({}));
     throw new MediaHistoryVideoAccessError(response.status, result.error || "视频暂时无法访问，请稍后重试");
@@ -59,13 +67,14 @@ export async function requestMediaHistoryVideoUrl(
     target.origin !== window.location.origin
     || target.pathname !== expectedPath
     || !target.searchParams.get("media_ticket")
+    || (surface && target.searchParams.get("surface") !== surface)
   ) {
     throw new Error("视频播放入口无效，请刷新后重试");
   }
-  if (options.userId && mainVideo && current()) {
+  if (options.userId && current()) {
     await recordOfflineSession(options.userId, token, "verified", current, authVersions?.session);
-    await recordOfflineTask(options.userId, token, mainVideo[1], false, current, authVersions?.task);
-    const currentVersions = captureOfflineAuthVersions(options.userId, token, mainVideo[1]);
+    await recordOfflineTask(options.userId, token, taskId, false, current, authVersions?.task);
+    const currentVersions = captureOfflineAuthVersions(options.userId, token, taskId);
     if (authVersions && (currentVersions.session !== authVersions.session || currentVersions.task !== authVersions.task)) {
       throw new MediaHistoryVideoAccessError(403, "视频访问状态已更新，请重新验证");
     }

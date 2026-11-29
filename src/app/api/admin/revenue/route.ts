@@ -4,6 +4,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { getTokenFromHeaders } from "@/lib/auth";
+import { beijingDateBoundary } from "@/lib/server/beijing-date-boundary";
 import { verifyAdminToken } from "@/lib/admin-auth";
 import { getRevenueStats, getUserRevenueStats, getRevenueDetails, RevenueReadError } from "@/lib/revenue";
 
@@ -34,7 +35,17 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(await getUserRevenueStats({ startDate, endDate, userId, page, pageSize }));
     }
     if (period === "detail") {
-      return NextResponse.json(await getRevenueDetails({ startDate, endDate, userId, recordType, page, pageSize }));
+      const startAt = beijingDateBoundary(startDate ?? null);
+      const endBefore = beijingDateBoundary(endDate ?? null, true);
+      const detailPage = Number(searchParams.get("page") || "1");
+      const detailPageSize = Number(searchParams.get("page_size") || "20");
+      if ((startDate && !startAt) || (endDate && !endBefore) || (startAt && endBefore && startAt >= endBefore)
+        || !Number.isSafeInteger(detailPage) || detailPage < 1 || !Number.isSafeInteger(detailPageSize)
+        || detailPageSize < 1 || detailPageSize > 200 || !Number.isSafeInteger(detailPage * detailPageSize)) {
+        return NextResponse.json({ error: "请检查日期和页码范围", code: "REVENUE_DETAIL_SCOPE_INVALID" }, { status: 400 });
+      }
+      const details = await getRevenueDetails({ startAt, endBefore, userId, recordType, page: detailPage, pageSize: detailPageSize });
+      return NextResponse.json(details, { headers: { "Cache-Control": "private, no-store" } });
     }
     return NextResponse.json(await getRevenueStats({ period: period as "day" | "month" | "model", startDate, endDate, modelId }));
   } catch (error) {

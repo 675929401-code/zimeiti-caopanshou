@@ -75,7 +75,7 @@ const document = { id: "project-a", title: "initial draft" };
 const success = revision => ({ status: 200, body: { project: { id: document.id, revision } } });
 const rate = harness([
   { status: 429, header: "5", body: { error: "请求过于频繁", code: "RATE_LIMITED" } },
-  success(1), success(2), success(3),
+  success(1), success(2),
 ]);
 let hook = rate.render();
 const results = await Promise.all([hook.save(document), hook.save(document), hook.save(document, true), hook.save({ id: "project-b" })]);
@@ -94,20 +94,32 @@ assert.deepEqual(await Promise.all([
   hook.save({ ...document, title: "latest draft" }),
   hook.save({ ...document, title: "latest draft" }),
   hook.save({ ...document, title: "latest draft" }, true),
-]), [true, true, true], "concurrent automatic/manual recovery serializes the original confirmation and deduplicates latest edits");
+]), [true, true, true], "concurrent automatic/manual recovery saves and deduplicates latest edits");
 assert.equal(rate.calls[1].expectedRevision, 0, "429 must not advance revision");
-assert.deepEqual(rate.calls[1], rate.calls[0], "a transient response must first confirm the exact original body, including its revision");
-assert.equal(rate.wireBodies[1], rate.wireBodies[0], "original confirmation must replay the exact wire body bytes, not a reconstructed equivalent object");
-assert.equal(rate.calls[1].document.title, "initial draft");
-assert.equal(rate.calls[2].document.title, "latest draft", "the second pass must save the latest edits after confirming the original body");
-assert.equal(rate.calls[2].expectedRevision, 1, "latest edits must use the confirmed original revision");
+assert.equal(rate.calls[1].document.title, "latest draft", "a definitive gateway denial must not replay stale content");
 assert.equal(await hook.save({ ...document, title: "latest draft" }), true);
-assert.equal(rate.calls.length, 3, "Only confirmed successful latest content is deduplicated");
+assert.equal(rate.calls.length, 2, "Only confirmed successful latest content is deduplicated");
 assert.equal(await hook.save({ ...document, title: "newer draft" }), true);
-assert.equal(rate.calls[3].expectedRevision, 2, "subsequent edits must advance from the latest confirmed revision");
-assert.equal(rate.calls[3].document.title, "newer draft");
-assert.equal(rate.calls.length, 4, "recovery and concurrent dedup must issue only original replay, latest save and one newer edit");
-assert.deepEqual(rate.calls.map(call => call.expectedRevision), [0, 0, 1, 2]);
+assert.equal(rate.calls[2].expectedRevision, 1, "subsequent edits must advance from the latest confirmed revision");
+assert.equal(rate.calls[2].document.title, "newer draft");
+assert.equal(rate.calls.length, 3);
+assert.deepEqual(rate.calls.map(call => call.expectedRevision), [0, 0, 1]);
+
+const uncertain = harness([
+  { status: 503, header: "1", body: { error: "保存响应丢失" } },
+  { status: 429, header: "1", body: { error: "请求过于频繁", code: "RATE_LIMITED" } },
+  success(1), success(2),
+]);
+hook = uncertain.render();
+assert.equal(await hook.save(document), false);
+uncertain.advance(1000); hook = uncertain.render();
+assert.equal(await hook.save({ ...document, title: "new edits after unknown save" }, true), false);
+uncertain.advance(1000); hook = uncertain.render();
+assert.equal(await hook.save({ ...document, title: "new edits after unknown save" }, true), true);
+assert.equal(uncertain.wireBodies[0], uncertain.wireBodies[1], "the original lost response still needs an exact replay");
+assert.equal(uncertain.wireBodies[0], uncertain.wireBodies[2], "rate limit during replay cannot discard the unknown original");
+assert.equal(uncertain.calls[3].document.title, "new edits after unknown save");
+assert.equal(uncertain.calls[3].expectedRevision, 1);
 
 const conflict = harness([{ status: 409, body: { error: "版本冲突", code: "REVISION_CONFLICT" } }, success(3)]);
 hook = conflict.render();

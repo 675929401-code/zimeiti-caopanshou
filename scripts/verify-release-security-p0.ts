@@ -107,7 +107,11 @@ test("development session is inaccessible in production and off loopback", () =>
 
 test("registration uses an atomic invitation transaction", () => {
   const route = source("src/app/api/auth/register/route.ts");
-  assert.match(route, /register_invited_user_secure_atomic/u);
+  const registration = source("supabase/migrations/20261129110000_platform_registration_rewards.sql");
+  assert.match(route, /client\.rpc\(\s*['"]register_site_member_atomic['"]/u);
+  assert.match(registration, /CREATE FUNCTION public\.register_site_member_atomic\(/u);
+  assert.match(registration, /IF nullif\(trim\(p_invitation_code\),''\) IS NOT NULL THEN[\s\S]*?result:=public\.register_invited_user_secure_atomic\([^;]*p_invitation_code[^;]*\);/u);
+  assert.match(registration, /IF required THEN RETURN jsonb_build_object\('ok',false,'code','INVITATION_REQUIRED'\);/u);
   assert.match(route, /hashPassword\(password\)/u);
   assert.match(route, /PGRST202/u);
   assert.match(route, /status: 503/u);

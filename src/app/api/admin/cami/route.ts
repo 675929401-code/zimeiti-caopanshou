@@ -15,10 +15,13 @@ import {
 } from '@/lib/admin-user-delete-reauth';
 import { normalizeFeatureNavigationKeys } from '@/lib/member-permissions';
 import {
+  authorizeAdminCapability,
   readAdminAccessSnapshot,
+  readAdminStepUpSnapshot,
   type AdminAccessSnapshot,
 } from '@/lib/server/admin-governance-authority';
 import { getSupabaseAdminClient } from '@/storage/database/supabase-client';
+import { readAgentPermissionLabels } from '@/lib/server/member-entitlement-resource-catalog';
 
 async function requireAdmin(request: NextRequest) {
   const token = getTokenFromHeaders(request.headers);
@@ -162,9 +165,13 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const memberId = searchParams.get('member_id')?.trim() || '';
   if (memberId) {
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(memberId)) {
+      return NextResponse.json({ error: '学员账号无效' }, { status: 400 });
+    }
     const authorization = await requireAdditionalCamiPermissions(admin.userId, ['members.view', 'packages.manage']);
     if (!authorization.ok) return authorization.response;
-    const canViewBilling = hasAdminPermissionRequirement(authorization.access.permissionKeys, 'billing.view');
+    const canViewBilling = hasAdminPermissionRequirement(authorization.access.permissionKeys, 'billing.view')
+      && (await readAdminStepUpSnapshot(request, admin.userId, 'billing.view')).status === 'ready';
     const database = getSupabaseAdminClient();
     const paymentResultPromise = canViewBilling
       ? database
@@ -174,7 +181,7 @@ export async function GET(request: NextRequest) {
         .order('paid_at', { ascending: false })
         .limit(20)
       : Promise.resolve(null);
-    const [userResult, packageResult, pendingCardResult, invitationResult, paymentResult] = await Promise.all([
+    const [userResult, packageResult, pendingCardResult, recentCardResult, invitationResult, paymentResult] = await Promise.all([
       database
         .from('users')
         .select('id,username,display_name,phone,email,member_status,member_expires_at,created_at,last_sign_in_at,role,status,is_active')
@@ -191,8 +198,16 @@ export async function GET(request: NextRequest) {
         .select('id,plan_name,profile_key,profile_version,assigned_at,expires_at')
         .eq('assigned_to', memberId)
         .eq('is_used', false)
+        .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
         .order('assigned_at', { ascending: false })
         .limit(10),
+      database
+        .from('cami_codes')
+        .select('id,plan_name,assigned_at,used_at,expires_at,is_used')
+        .or(`assigned_to.eq.${memberId},used_by.eq.${memberId}`)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(20),
       database
         .from('invitation_records')
         .select('id,inviter_id,invited_at,invitee_activated,activated_at')
@@ -203,7 +218,7 @@ export async function GET(request: NextRequest) {
     ]);
     if (userResult.error) return NextResponse.json({ error: '暂时无法读取学员状态' }, { status: 503 });
     if (!userResult.data || userResult.data.role === 'admin') return NextResponse.json({ error: '学员不存在' }, { status: 404 });
-    if (packageResult.error || pendingCardResult.error || invitationResult.error || paymentResult?.error) {
+    if (packageResult.error || pendingCardResult.error || recentCardResult.error || invitationResult.error || paymentResult?.error) {
       return NextResponse.json({ error: '学员套餐闭环数据暂不可用' }, { status: 503 });
     }
     const packages = (packageResult.data || []) as Array<{
@@ -233,41 +248,78 @@ export async function GET(request: NextRequest) {
         trialDelivered: Boolean(trialAssignment),
         trialAssignment,
         pendingCards: pendingCardResult.data || [],
+        recentCards: recentCardResult.data || [],
         invitation: invitationResult.data?.[0] || null,
         ...(canViewBilling ? { confirmedOfflinePayment: confirmedTuition } : {}),
       },
     }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
   }
-  const page = parseInt(searchParams.get('page') || '1');
-  const size = parseInt(searchParams.get('size') || '20');
+  const page = Number(searchParams.get('page') || 1);
+  const size = Number(searchParams.get('size') || 20);
+  if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(size) || size < 1 || size > 100) {
+    return NextResponse.json({ error: '卡密分页参数无效' }, { status: 400 });
+  }
   const batchId = searchParams.get('batch_id');
+  const cardId = searchParams.get('card_id');
+  if (cardId !== null && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(cardId)) {
+    return NextResponse.json({ error: '卡密记录无效' }, { status: 400 });
+  }
   const isUsed = searchParams.get('is_used');
 
-  let path = `cami_codes?select=*&order=created_at.desc&offset=${(page - 1) * size}&limit=${size}`;
-  if (batchId) path += `&batch_id=eq.${encodeURIComponent(batchId)}`;
-  if (isUsed !== null && isUsed !== '') path += `&is_used=eq.${isUsed === 'true'}`;
+  const view = searchParams.get('view');
+  const filter = searchParams.get('status') || 'all';
+  const reveal = searchParams.get('reveal') === '1';
+  if (reveal && !cardId && !view) return NextResponse.json({ error: '请选择要显示的库存卡密' }, { status: 400 });
+  if (!['all', 'available', 'pending', 'redeemed', 'expired'].includes(filter)
+      || (view !== null && !['stock', 'assignable'].includes(view))
+      || (isUsed !== null && !['', 'true', 'false'].includes(isUsed))) {
+    return NextResponse.json({ error: '卡密筛选参数无效' }, { status: 400 });
+  }
+  if (reveal) {
+    const disclosure = await authorizeAdminCapability(request, 'cards.manage', {
+      operation: 'cami_inventory_reveal',
+      requireStepUp: true,
+    });
+    if (!disclosure.ok) return disclosure.response;
+    const packages = await requireAdditionalCamiPermissions(admin.userId, ["packages.manage"]);
+    if (!packages.ok) return packages.response;
+  }
+  const checkedAt = new Date();
+  const expiryCondition = 'expires_at.is.null,expires_at.gt.' + checkedAt.toISOString();
+  const db = getSupabaseAdminClient();
+  let list = db.from('cami_codes').select('*', { count: 'exact' });
+  if (batchId) list = list.eq('batch_id', batchId);
+  if (cardId) list = list.eq('id', cardId);
+  if (isUsed !== null && isUsed !== '') list = list.eq('is_used', isUsed === 'true');
+  if (view === 'stock' || view === 'assignable') {
+    list = list.eq('is_used', false).is('assigned_to', null).or(expiryCondition);
+  }
 
-  // Get count
-  let countPath = 'cami_codes?select=id';
-  if (batchId) countPath += `&batch_id=eq.${encodeURIComponent(batchId)}`;
-  if (isUsed !== null && isUsed !== '') countPath += `&is_used=eq.${isUsed === 'true'}`;
+  if (filter === 'available' && !view) list = list.eq('is_used', false).is('assigned_to', null).or(expiryCondition);
+  if (filter === 'pending') list = list.eq('is_used', false).not('assigned_to', 'is', null).or(expiryCondition);
+  if (filter === 'redeemed') list = list.eq('is_used', true);
+  if (filter === 'expired') list = list.eq('is_used', false).lte('expires_at', checkedAt.toISOString());
 
-  const [dataResult, countResult, categoriesResult, agentsResult] = await Promise.all([
-    camiRestApi('GET', path),
-    camiRestApi('GET', countPath),
-    camiRestApi('GET', 'categories?select=id,name'),
+  if (view === 'assignable') {
+    list = list.not('profile_key', 'is', null).gt('profile_version', 0).not('feature_navigation_keys', 'is', null);
+  }
+
+  const [dataResult, categoriesResult, agentsResult] = await Promise.all([
+    list.order('created_at', { ascending: false }).order('id', { ascending: false }).range((page - 1) * size, page * size - 1),
+    camiRestApi('GET', 'categories?select=id,name,independent_member_access'),
     camiRestApi('GET', 'agents?select=id,name,category&deleted_at=is.null'),
   ]);
 
-  if (dataResult.error) return NextResponse.json({ error: dataResult.error }, { status: 500 });
+  if (dataResult.error) return NextResponse.json({ error: '卡密列表读取失败' }, { status: 503 });
 
   const legacyCategories = Array.isArray(categoriesResult.data)
-    ? categoriesResult.data as Array<{ id: string; name: string }>
+    ? categoriesResult.data as Array<{ id: string; name: string; independent_member_access?: boolean }>
     : [];
   const agents = Array.isArray(agentsResult.data)
     ? agentsResult.data as Array<{ id: string; name: string; category: string | null }>
     : [];
-  const codes = (Array.isArray(dataResult.data) ? dataResult.data : []).map((rawCode) => {
+  const rawCodes: unknown[] = Array.isArray(dataResult.data) ? dataResult.data : [];
+  const codes = rawCodes.map(rawCode => {
     const code = rawCode as Record<string, unknown>;
     const storedGrants = normalizeAllowedAgentCategoryIds(code.allowed_categories);
     const stableGrants = normalizeAllowedAgentNavigationKeys(storedGrants);
@@ -281,20 +333,30 @@ export async function GET(request: NextRequest) {
           ? 'legacy-resolved'
           : 'stable';
 
+    const expired = typeof code.expires_at === 'string' && Date.parse(code.expires_at) <= checkedAt.getTime();
+    const availableForCopy = !code.is_used && !code.assigned_to && !expired;
+    const canCopy = reveal && availableForCopy;
     return {
       ...code,
+      code: canCopy ? code.code : String(code.code || '').replace(/[A-Za-z0-9]/gu, '•'),
+      can_copy: canCopy,
+      available_for_copy: availableForCopy,
       allowed_categories: resolvedGrants.length > 0 ? resolvedGrants : null,
       allowed_categories_status: permissionStatus,
     };
   });
-  const total = Array.isArray(countResult.data) ? countResult.data.length : 0;
+  const total = dataResult.count ?? 0;
+  const labels = await readAgentPermissionLabels([...new Set(codes.flatMap(code => code.allowed_categories || []))]);
 
   return NextResponse.json({
-    codes,
+    codes: codes.map(code => ({
+      ...code,
+      allowed_category_names: (code.allowed_categories || []).map(key => labels.get(key) || "历史分类"),
+    })),
     total,
     page,
     size,
-  });
+  }, { headers: { "Cache-Control": "private, no-store", Vary: "Authorization, Cookie" } });
 }
 
 // POST /api/admin/cami - 批量生成卡密
@@ -317,6 +379,10 @@ export async function POST(request: NextRequest) {
   const numericExpiry = Number(expires_days);
   const normalizedProfileKey = String(profileKey || '').trim().toLowerCase();
   const numericProfileVersion = Number(profileVersion);
+  const codePrefix = typeof prefix === 'string' ? prefix.trim().toUpperCase() : '';
+  if (!/^[A-Z0-9]{2,8}$/u.test(codePrefix)) {
+    return NextResponse.json({ error: '卡密前缀须为 2–8 位字母或数字' }, { status: 400 });
+  }
 
   if (!Number.isInteger(numericCount) || numericCount < 1 || numericCount > 500) {
     return NextResponse.json({ error: '数量须在1-500之间' }, { status: 400 });
@@ -361,7 +427,7 @@ export async function POST(request: NextRequest) {
 
   for (let i = 0; i < numericCount; i++) {
     codes.push({
-      code: generateCamiCode(prefix),
+      code: generateCamiCode(codePrefix),
       credits: Number(profile.credits || 0),
       cash_balance: Number(profile.cash_amount || 0),
       duration_days: Number(profile.duration_days || 0),
@@ -377,9 +443,12 @@ export async function POST(request: NextRequest) {
   }
 
   const { data, error } = await camiRestApi('POST', 'cami_codes', codes as unknown as Record<string, unknown>);
-  if (error) return NextResponse.json({ error }, { status: 500 });
+  if (error) return NextResponse.json({ error: '生成结果未确认，请先刷新库存核对，再决定是否重新生成。' }, { status: 503 });
 
   const insertedCodes = Array.isArray(data) ? data : [];
+  if (insertedCodes.length !== numericCount) {
+    return NextResponse.json({ error: '未收到完整库存回执，请刷新卡密列表核对。' }, { status: 503 });
+  }
   return NextResponse.json({
     success: true,
     batch_id: batchId,
@@ -440,6 +509,7 @@ export async function PATCH(request: NextRequest) {
       .select('id,plan_name,assigned_at')
       .eq('assigned_to', userId)
       .eq('is_used', false)
+      .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
       .neq('id', cardId)
       .limit(1),
     database
@@ -464,7 +534,7 @@ export async function PATCH(request: NextRequest) {
   const pendingCards = pendingCardsResult.data || [];
   if (pendingCards && pendingCards.length > 0) {
     return NextResponse.json({
-      error: `该学员已有待兑换激活卡“${pendingCards[0].plan_name || pendingCards[0].id}”，请先兑换或处理原卡，避免重复推送`,
+      error: `该学员已有仍可兑换的激活卡“${pendingCards[0].plan_name || pendingCards[0].id}”，请先兑换或处理原卡，避免重复推送`,
       code: 'CAMI_ASSIGNMENT_PENDING_EXISTS',
     }, { status: 409 });
   }
@@ -502,7 +572,7 @@ export async function PATCH(request: NextRequest) {
       CAMI_ASSIGNMENT_ALREADY_BOUND: '卡密已绑定其他学员',
       CAMI_ASSIGNMENT_USER_INVALID: '目标学员无效',
       CAMI_ASSIGNMENT_PROFILE_SNAPSHOT_REQUIRED: '这张历史卡没有完整套餐权限快照，请生成新激活卡',
-      CAMI_ASSIGNMENT_PENDING_EXISTS: '该学员已有待兑换激活卡，请先处理原卡',
+      CAMI_ASSIGNMENT_PENDING_EXISTS: '该学员已有仍可兑换的激活卡，请先处理原卡',
       CAMI_ASSIGNMENT_PACKAGE_ALREADY_ACTIVE: '该学员已开通同一版本套餐，本次已阻止重复发卡',
     };
     return NextResponse.json({ error: messages[code] || '卡密推送未通过业务校验', code }, { status: code.includes('BOUND') || code.includes('USED') ? 409 : 400 });
@@ -519,13 +589,14 @@ export async function DELETE(request: NextRequest) {
   const batchId = searchParams.get('batch_id');
 
   if (batchId) {
-    // 删除整批未使用的卡密
-    const { error } = await camiRestApi(
+    const authorization = await requireAdditionalCamiPermissions(admin.userId, ['packages.manage']);
+    if (!authorization.ok) return authorization.response;
+    const { data, error } = await camiRestApi(
       'DELETE',
       `cami_codes?batch_id=eq.${encodeURIComponent(batchId)}&is_used=eq.false&assigned_to=is.null`
     );
-    if (error) return NextResponse.json({ error }, { status: 500 });
-    return NextResponse.json({ success: true });
+    if (error) return NextResponse.json({ error: '删除结果未确认，请刷新库存核对。' }, { status: 503 });
+    return NextResponse.json({ success: true, deleted: Array.isArray(data) ? data.length : 0 });
   }
 
   return NextResponse.json({ error: '请指定 batch_id' }, { status: 400 });

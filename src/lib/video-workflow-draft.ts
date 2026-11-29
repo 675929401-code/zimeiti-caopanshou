@@ -30,6 +30,8 @@ export interface VideoWorkflowSlot {
 export interface VideoWorkflowDraft {
   version: 1;
   ownerUserId?: string;
+  storyboardHandoffId?: string;
+  storyboardImageOmitted?: boolean;
   imageMode: VideoWorkflowImageMode;
   slots: VideoWorkflowSlot[];
   createdAt: number;
@@ -160,8 +162,14 @@ export function readVideoWorkflowDraft(): VideoWorkflowDraft | null {
     }
     if (draft.slots.length > VIDEO_WORKFLOW_MAX_TASKS || ![draft.createdAt, draft.updatedAt, draft.expiresAt].every(Number.isFinite)
       || draft.createdAt > draft.updatedAt || draft.updatedAt > now || draft.expiresAt - draft.updatedAt > VIDEO_WORKFLOW_DRAFT_TTL_MS) throw new Error("VIDEO_DRAFT_TIME_INVALID");
+    const slots = draft.slots.map(projectVideoWorkflowSlot);
+    if (draft.storyboardHandoffId !== undefined && (
+      !isStoryboardVideoHandoffId(draft.storyboardHandoffId) || slots.length !== 1 || draft.imageMode !== "reference"
+      || (!slots[0].prompt?.trim() && !slots[0].referenceImageRef)
+    )) throw new Error("VIDEO_STORYBOARD_HANDOFF_INVALID");
     const projected = { version: 1 as const, ownerUserId: identity.userId, imageMode: draft.imageMode,
-      slots: draft.slots.map(projectVideoWorkflowSlot), createdAt: draft.createdAt, updatedAt: draft.updatedAt, expiresAt: draft.expiresAt };
+      ...(draft.storyboardHandoffId ? { storyboardHandoffId: draft.storyboardHandoffId, storyboardImageOmitted: draft.storyboardImageOmitted === true } : {}),
+      slots, createdAt: draft.createdAt, updatedAt: draft.updatedAt, expiresAt: draft.expiresAt };
     window.sessionStorage.setItem(storageKey, JSON.stringify(projected));
     return projected;
   } catch {
@@ -169,10 +177,53 @@ export function readVideoWorkflowDraft(): VideoWorkflowDraft | null {
   }
 }
 
-export function clearVideoWorkflowDraft() {
+export function isStoryboardVideoHandoffId(value: unknown): value is string {
+  return typeof value === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u.test(value);
+}
+
+export function stageStoryboardVideoWorkflowDraft(input: {
+  ownerUserId: string;
+  prompt: string;
+  label: string;
+  title?: string;
+  imageRef?: GeneratedImageReference;
+  imageOmitted: boolean;
+}): string | null {
+  const identity = readBrowserWorkbenchIdentity();
+  if (!identity || identity.userId !== input.ownerUserId || (!input.prompt.trim() && !input.imageRef)) return null;
+  try {
+    const now = Date.now();
+    const storyboardHandoffId = crypto.randomUUID();
+    const slot = projectVideoWorkflowSlot({
+      order: 1,
+      prompt: input.prompt.trim() || undefined,
+      promptKind: "video",
+      label: input.label,
+      title: input.title,
+      referenceImageRef: input.imageRef,
+      updatedAt: now,
+    });
+    const draft: VideoWorkflowDraft = {
+      version: 1, ownerUserId: identity.userId, storyboardHandoffId, storyboardImageOmitted: input.imageOmitted,
+      imageMode: "reference", slots: [slot], createdAt: now, updatedAt: now, expiresAt: now + VIDEO_WORKFLOW_DRAFT_TTL_MS,
+    };
+    const storageKey = workbenchUserStorageKey(VIDEO_WORKFLOW_DRAFT_KEY, identity.userId);
+    const serialized = JSON.stringify(draft);
+    window.sessionStorage.setItem(storageKey, serialized);
+    return window.sessionStorage.getItem(storageKey) === serialized ? storyboardHandoffId : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearVideoWorkflowDraft(storyboardHandoffId?: string) {
   if (typeof window !== "undefined") {
     const identity = readBrowserWorkbenchIdentity();
-    if (identity) window.sessionStorage.removeItem(workbenchUserStorageKey(VIDEO_WORKFLOW_DRAFT_KEY, identity.userId));
+    if (identity) {
+      const draft = readVideoWorkflowDraft();
+      if (draft?.storyboardHandoffId !== storyboardHandoffId) return;
+      window.sessionStorage.removeItem(workbenchUserStorageKey(VIDEO_WORKFLOW_DRAFT_KEY, identity.userId));
+    }
     clearLegacyVideoWorkflowDraft();
   }
 }
@@ -188,6 +239,7 @@ export function mergeVideoWorkflowDraft(
   if (validUpdates.length === 0) return readVideoWorkflowDraft();
 
   const previous = readVideoWorkflowDraft();
+  if (previous?.storyboardHandoffId) return null;
   const now = Date.now();
   const slots = new Map<number, VideoWorkflowSlot>();
   for (const slot of previous?.slots || []) slots.set(slot.order, { ...slot });

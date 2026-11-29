@@ -2,6 +2,7 @@ export type CommerceTab = 'home' | 'agent' | 'image' | 'video' | 'canvas' | 'ass
 export type MaterialKind = 'image' | 'video' | 'audio';
 export type MaterialSlot = { id: string; label: string; min: number; max: number; kinds: MaterialKind[] };
 export type CommerceSkill = { id: string; name: string; description: string; category: string; slots: MaterialSlot[]; canvasOnly?: boolean; promptRequired?: boolean };
+export type HomeImageSkill = CommerceSkill & { displayOverrides?: { description?: true; category?: true; sortOrder?: true } };
 const slot = (id: string, label: string, min: number, max: number, kinds: MaterialKind[] = ['image']): MaterialSlot => ({ id, label, min, max, kinds });
 
 // Publicly observable input roles are re-expressed here. These are our UI

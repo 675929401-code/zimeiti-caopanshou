@@ -81,7 +81,8 @@ try {
   const credentialArea = models.getByTestId('release-credential-changes'); await credentialArea.waitFor();
   assert.match(await credentialArea.innerText(), /演示视频模型 · 替换凭据 · 发布前尚未生效/u);
   assert.match(await credentialArea.innerText(), /演示对话模型 · 新增凭据 · 发布前尚未生效/u);
-  assert.equal(await candidateCard.getByRole('button', { name: '按预览发布', exact: true }).isDisabled(), false);
+  assert.equal(await candidateCard.getByRole('button', { name: '准备入池检查', exact: true }).isEnabled(), true);
+  assert.equal(await candidateCard.getByRole('button', { name: '按预览发布', exact: true }).isDisabled(), true);
   for (const hidden of ['secret://fixture-private-reference', 'env://FIXTURE_PRIVATE_REFERENCE', pendingRevision, expectedRevision, 'video_models:fixture-video', 'llm_models:fixture-text']) assert.equal((await page.locator('body').innerText()).includes(hidden), false);
   await page.screenshot({ path: path.join(output, 'pending-credentials-neighbor-workspace.png'), fullPage: true });
   const workspaceCard = workspaces.locator(`[data-release-id="${ids.workspace}"]`); await workspaceCard.getByRole('button', { name: '查看差异', exact: true }).click();

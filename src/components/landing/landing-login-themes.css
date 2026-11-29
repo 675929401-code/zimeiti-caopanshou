@@ -316,3 +316,37 @@ html[data-theme="stellar-blue"] .soft-white-home[data-landing-version="v2"] .swh
     transition: none;
   }
 }
+
+/* The embedded form has one visible surface. The wrapper only positions it. */
+html[data-theme] .soft-white-home[data-landing-version="v2"] .swh-login-drawer .login-form-shell {
+  padding-inline: 0;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+html[data-theme] .swh-login-drawer .login-form-shell .login-panel {
+  border-radius: 16px !important;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.swh-login-drawer .login-panel .login-panel-sheen {
+  border-radius: inherit;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .soft-white-home[data-landing-version="v2"] .swh-login-drawer {
+  background: #191c20 !important;
+  border-left-color: #353a40;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .swh-login-drawer .login-form-shell .login-panel {
+  background: #22262b !important;
+  border: 1px solid #3b4249 !important;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, .18) !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .swh-login-drawer .login-panel-sheen {
+  background: none;
+}

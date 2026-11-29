@@ -18,7 +18,7 @@ import { PublishingGenericActionSchema, PublishingGenericQuerySchema } from '@/l
 import { mutatePublishingGeneric, readPublishingGeneric, readPublishingGenericStatus } from './publishing-generic-service';
 import { PublishingStudioDraftSchema,PublishingStudioPlanSchema } from '@/lib/publishing-studio-contract';
 import { mutatePublishingV2,readPublishingV2,projectPublishingV2Mutation } from "./publishing-v2-service";
-import { mutatePublishingV3,readPublishingV3,type PublishingV3Result } from "./publishing-v3-service";
+import { mutatePublishingV3,readPublishingV3,readPublishingV3Status,type PublishingV3Result } from "./publishing-v3-service";
 import { readPublishingProviderConfiguration, readPublishingProviderConfigurations, readStaticPublishingPlatformCatalog, providerEnvironmentForPlatform } from "./publishing-provider-config";
 import { PublishingProvider,validatePublishingProviderOptions } from "./publishing-provider";
 import { parsePublicImageResolutionPrices } from "@/lib/image-resolution-pricing";
@@ -158,6 +158,37 @@ async function publicModelCatalog(kind:"chat"|"image"|"video"){
 }
 function nativeModelFacts(model:Row,kind:"chat"|"image"|"video"){const capabilities=object(model.capabilities),ready=capabilities.priceReady===true;const rate=kind==="chat"?null:ready&&typeof model.publicPrice==="number"&&Number.isFinite(model.publicPrice)?model.publicPrice:null;return {nativeModelId:model.id,displayName:model.displayName,logo:model.avatarUrl,capabilities,priceReady:ready,generationReady:ready&&capabilities.generationReady!==false,nativeBilling:{currency:kind==="chat"?"credits":"CNY",unit:capabilities.billingUnit??(kind==="chat"?"token":"per_use"),price:rate},readinessMessage:capabilities.readinessMessage??capabilities.availabilityMessage??""};}
 /** Closed native HTTP mapping. No provider path, owner or URL passthrough. */
+export async function readNativePublishingPlatformDirectory(db: DB, ownerId: string) {
+  const configurations=readPublishingProviderConfigurations();
+  const environments=[
+   {environment:"domestic" as const,cfg:configurations.domestic},
+   {environment:"international" as const,cfg:configurations.international},
+  ];
+  const catalogs=await Promise.all(environments.map(async entry=>{
+   const catalog = entry.cfg.apiKey ? await new PublishingProvider({environment:entry.environment,apiKey:entry.cfg.apiKey,scope:{ownerId,accountIds:new Set(),flowIds:new Set(),recordIds:new Set(),taskIds:new Set(),authSessionIds:new Set()}}).readDirectoryCapabilities().catch(() => []) : [];
+   return {...entry,catalog};
+  }));
+  const merged=new Map<string,Row>(readStaticPublishingPlatformCatalog().map(item=>[item.platform,{...item,providerEnvironment:providerEnvironmentForPlatform(item.platform)}]));
+  const verifiedPlatforms=new Set<string>();
+  for(const entry of catalogs)for(const item of entry.catalog){const name=String(item.platform);if(!merged.has(name)||providerEnvironmentForPlatform(name)!==entry.environment)continue;verifiedPlatforms.add(name);merged.set(name,{...item,providerEnvironment:entry.environment});}
+  const configuration=await db.from("pub_config_versions").select("execution_enabled,enabled_platforms").order("version",{ascending:false}).limit(1).maybeSingle();if(configuration.error)dbError(configuration.error);const current=object(configuration.data),enabled=publishingRuntimeEnabled()&&current.execution_enabled===true,platforms=Array.isArray(current.enabled_platforms)?current.enabled_platforms:[];
+  const [officialStatus,genericStatus]=await Promise.all([readPublishingV3Status(db,ownerId),readPublishingGenericStatus(db)]);
+  return [...merged.values()].map(item=>{
+   const metadataVerified=verifiedPlatforms.has(String(item.platform));
+   const environment=String(item.providerEnvironment) as "domestic"|"international",cfg=configurations[environment];
+   const generic=projectNativeGenericPlatform(item,{configured:cfg.configured&&Boolean(cfg.apiKey),schemaReady:genericStatus.schemaReady,executionEnabled:enabled,enabledPlatforms:platforms.map(String)});
+   if(generic)return {...generic,providerEnvironment:environment,metadataVerified,
+    ...(!verifiedPlatforms.has(String(item.platform)) && cfg.configured ? {nativeReason:"暂时无法读取该平台的发布能力，请稍后重新读取平台列表"} : {})};
+   const name=String(item.platform),browser=environment==="domestic"&&(name==="xhs"||name==="wxSph"||name==="douyin"),browserReady=name!=="douyin"||genericStatus.schemaReady;
+   const channels=[
+    ...(browser?[{transport:"browser_plugin",connectionAllowed:browserReady,publishAllowed:browserReady&&enabled&&platforms.includes(name),reason:!browserReady?"浏览器发布数据升级尚未部署":name==="xhs"?"插件可以接收排期，但当前官方文档不建议小红书定时；请在平台核对实际结果":"在本浏览器登录平台，插件仅授权本站；实际发布前将再次核对账号"}]:[]),
+    ...(environment==="domestic"&&name==="douyin"?[{transport:"official_api",connectionAllowed:verifiedPlatforms.has(name)&&item.status==="available"&&officialStatus.environment==="domestic"&&officialStatus.authorizationEnabled===true,publishAllowed:metadataVerified&&item.status==="available"&&object(object(item.capabilities).publish).supported===true&&enabled&&platforms.includes(name)&&officialStatus.environment==="domestic"&&officialStatus.configured===true&&officialStatus.schemaReady===true,reason:officialStatus.environment==="domestic"&&officialStatus.configured===true?"官方接口发布受理后仍需手机接力确认":"本站官方接口尚未配置，可选择浏览器仅授权通道"}]:[])
+   ];
+   const connection=channels.some(c=>c.connectionAllowed),publish=channels.some(c=>c.publishAllowed);
+   return {...item,providerEnvironment:environment,metadataVerified,channels,nativeConnectionAllowed:connection,nativePublishAllowed:publish,nativeReason:!connection?"本站账号连接尚未就绪":!publish?"可以先连接账号并整理内容，发布执行尚未开放":"发布前核对账号、素材与主站权益"};
+  });
+}
+
 export async function executeNativeOperation(user:AuthUser,db:DB,method:string,path:string[],query:URLSearchParams,raw:unknown,origin:string,cookies:{get(name:string):string|undefined}):Promise<NativeOperationResult>{
  await assertNativeAccess(user);const route=path.join("/");const queryObject=Object.fromEntries(query);
  const uploadRegion = z.enum(["domestic", "international"]).optional();
@@ -260,35 +291,7 @@ export async function executeNativeOperation(user:AuthUser,db:DB,method:string,p
  }
  if(route==="assets/upload-sign"&&method==="POST"){const { region } = input(z.object({ region: uploadRegion }).strict(), queryObject);const action=PublishingV3ActionSchema.safeParse({...object(raw),action:"upload-sign"});if(!action.success)invalid();const result=await mutatePublishingV3(user,db,action.data,cookies,undefined,region);const body=object(result.body),upload=object(body.upload),asset=object(body.asset);if(!upload.url)throw new PublishingError("NATIVE_UPLOAD_RESULT_UNKNOWN","签名结果未返回，请核对原上传记录，勿重复申请",409,true);return {data:{id:asset.id,url:nativeAssetPath(string(asset.id)),uploadUrl:upload.url}};}
  if(path[0]==="assets"&&id.safeParse(path[1]).success){if(path.length===2&&method==="GET"){const page=object((await readPublishingV3(user,db,PublishingV3QuerySchema.parse({resource:"assets",id:path[1],pageSize:1}))).body);const asset=list(page.items)[0];if(!asset)throw new PublishingError("NATIVE_RECORD_NOT_FOUND","素材不存在或连接已变化",404);return {data:asset};}if(path.length===3&&path[2]==="confirm"&&method==="POST"){const parsed=z.object({id,requestKey:z.string()}).strict().safeParse(raw);if(!parsed.success||parsed.data.id!==path[1])invalid();const result=await mutatePublishingV3(user,db,PublishingV3ActionSchema.parse({action:"upload-confirm",assetId:path[1],requestKey:parsed.data.requestKey}),cookies);const asset=object(object(result.body).asset);if(asset.state!=="ready")throw new PublishingError("NATIVE_UPLOAD_RESULT_UNKNOWN","素材确认仍待回执，请核对原上传",409,true);return {data:{url:nativeAssetPath(path[1]),asset}};}}
- if(route==="v2/channels/platforms"&&method==="GET"){
-  const configurations=readPublishingProviderConfigurations();
-  const environments=[
-   {environment:"domestic" as const,cfg:configurations.domestic},
-   {environment:"international" as const,cfg:configurations.international},
-  ];
-  const catalogs=await Promise.all(environments.map(async entry=>{
-   const catalog = entry.cfg.apiKey ? await new PublishingProvider({environment:entry.environment,apiKey:entry.cfg.apiKey,scope:{ownerId:user.id,accountIds:new Set(),flowIds:new Set(),recordIds:new Set(),taskIds:new Set(),authSessionIds:new Set()}}).readDirectoryCapabilities().catch(() => []) : [];
-   return {...entry,catalog};
-  }));
-  const merged=new Map<string,Row>(readStaticPublishingPlatformCatalog().map(item=>[item.platform,{...item,providerEnvironment:providerEnvironmentForPlatform(item.platform)}]));
-  const verifiedPlatforms=new Set<string>();
-  for(const entry of catalogs)for(const item of entry.catalog){const name=String(item.platform);if(!merged.has(name)||providerEnvironmentForPlatform(name)!==entry.environment)continue;verifiedPlatforms.add(name);merged.set(name,{...item,providerEnvironment:entry.environment});}
-  const configuration=await db.from("pub_config_versions").select("execution_enabled,enabled_platforms").order("version",{ascending:false}).limit(1).maybeSingle();if(configuration.error)dbError(configuration.error);const current=object(configuration.data),enabled=publishingRuntimeEnabled()&&current.execution_enabled===true,platforms=Array.isArray(current.enabled_platforms)?current.enabled_platforms:[];
-  const officialStatus=object((await readPublishingV3(user,db,input(PublishingV3QuerySchema,{resource:"status"}))).body),genericStatus=await readPublishingGenericStatus(db);
-  return {data:[...merged.values()].map(item=>{
-   const environment=String(item.providerEnvironment) as "domestic"|"international",cfg=configurations[environment];
-   const generic=projectNativeGenericPlatform(item,{configured:cfg.configured&&Boolean(cfg.apiKey),schemaReady:genericStatus.schemaReady,executionEnabled:enabled,enabledPlatforms:platforms.map(String)});
-   if(generic)return {...generic,providerEnvironment:environment,
-    ...(!verifiedPlatforms.has(String(item.platform)) && cfg.configured ? {nativeReason:"暂时无法读取该平台的发布能力，请稍后重新读取平台列表"} : {})};
-   const name=String(item.platform),browser=environment==="domestic"&&(name==="xhs"||name==="wxSph"||name==="douyin"),browserReady=name!=="douyin"||genericStatus.schemaReady;
-   const channels=[
-    ...(browser?[{transport:"browser_plugin",connectionAllowed:browserReady,publishAllowed:browserReady&&enabled&&platforms.includes(name),reason:!browserReady?"浏览器发布数据升级尚未部署":name==="xhs"?"插件可以接收排期，但当前官方文档不建议小红书定时；请在平台核对实际结果":"在本浏览器登录平台，插件仅授权本站；实际发布前将再次核对账号"}]:[]),
-    ...(environment==="domestic"&&name==="douyin"?[{transport:"official_api",connectionAllowed:verifiedPlatforms.has(name)&&item.status==="available"&&officialStatus.authorizationEnabled===true,publishAllowed:verifiedPlatforms.has(name)&&item.status==="available"&&enabled&&platforms.includes(name)&&officialStatus.configured===true&&officialStatus.schemaReady===true,reason:officialStatus.configured===true?"官方接口发布受理后仍需手机接力确认":"本站官方接口尚未配置，可选择浏览器仅授权通道"}]:[])
-   ];
-   const connection=channels.some(c=>c.connectionAllowed),publish=channels.some(c=>c.publishAllowed);
-   return {...item,providerEnvironment:environment,channels,nativeConnectionAllowed:connection,nativePublishAllowed:publish,nativeReason:!connection?"本站账号连接尚未就绪":!publish?"可以先连接账号并整理内容，发布执行尚未开放":"发布前核对账号、素材与主站权益"};
-  })};
- }
+ if(route==="v2/channels/platforms"&&method==="GET")return {data:await readNativePublishingPlatformDirectory(db,user.id)};
  if(route==="v2/channels/publish/records"&&method==="GET"){
   const permitted=new Set(["accountId","accountType","status","time","time[]","time[0]","time[1]"]);if([...query.keys()].some(key=>!permitted.has(key)))invalid();let records=await nativeRecords(db,user);
   if(query.has("accountId")){const accountId=input(id,query.get("accountId"));records=records.filter(record=>record.accountId===accountId);}

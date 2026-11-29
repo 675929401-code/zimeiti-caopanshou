@@ -24,6 +24,16 @@ export function matchesFixedWorkflowRequest(id:string,input:WorkflowInput,reques
   return !!turn&&input.purpose==='director'&&turn.operationId===requestId&&turn.conversationId===input.conversationId&&id==='director.'+turn.settings.skillKey;
 }
 
+/**
+ * Project and director admission is a workflow rule. Model identity only
+ * decides which model-pool readiness policy to apply after admission.
+ */
+export function assertCommerceWorkflowEntry(id:string,input:WorkflowInput,taskRequestId?:string){
+  if((assistOperations.has(id)||id.startsWith('director.'))&&!matchesFixedWorkflowRequest(id,input,taskRequestId)){
+    throw Error('请从素材分析、参考视频项目或编导会话中查看费用并确认');
+  }
+}
+
 export function fixedAssistModel(model:Model) {
   return model.kind==='agent' && model.source==='main' && model.id===publicId()
     && model.internalModelId===internalId && model.modelName==='deepseek-v4-flash';

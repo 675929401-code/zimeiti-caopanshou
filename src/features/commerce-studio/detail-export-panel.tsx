@@ -33,7 +33,7 @@ export function DetailExportPanel({ ids, format, width, disabled }: { ids: (stri
   }
   return <section className="detail-export" aria-label="商详交付文件">
     {!files.length && <button type="button" disabled={disabled || loading || !!missing || !ids.length} onClick={prepare}>{loading ? '正在拼接…' : '准备连续长图与编号切片'}</button>}
-    {missing > 0 && <span>当前方案还有 {missing} 屏缺少成图</span>}
+    {missing > 0 && <span>还有 {missing} 屏缺少与当前方案一致的成图。请切换对应版本，或在结果中重新生成该屏。</span>}
     {files.map(file => <a key={file.name} href={file.url} download={file.name}>{file.name} · {file.width}×{file.height}</a>)}
     {error && <span role="alert">{error}</span>}
   </section>;

@@ -212,13 +212,15 @@ async function reconcile(db:DB,user:AuthUser,cfg:Configuration,op:Row){
  const p=provider(user,cfg,db,op);try{if(op.provider_record_id)return storeProviderRecord(db,user,cfg,op,await p.readPublishRecord(str(op.provider_record_id)));const flow=await p.readPublishFlow(str(op.flow_id));if(flow.tasks.length!==1)throw new PublishingV3Error("PUBLISH_API_OUTCOME_UNVERIFIED","官方流水记录尚不完整",503,str(op.id),true);return storeProviderRecord(db,user,cfg,op,flow.tasks[0]);}catch(error){if(error instanceof PublishingV3Error)throw error;throw new PublishingV3Error("PUBLISH_API_RECONCILIATION_UNKNOWN","官方暂未确认原流水；未找到记录不代表未发送，请勿重发",503,str(op.id),true);}
 }
 
+export async function readPublishingV3Status(db: DB, ownerId: string, cfg = readPublishingProviderConfiguration()) {
+  const r=await db.from("pub3_operations").select("id",{head:true}).eq("owner_id",ownerId).limit(1);if(r.error&&!absent.has(r.error.code))dbFailure(r.error);const schemaReady=!r.error;let enabled=false;try{await executionGate(db,cfg);enabled=schemaReady;}catch{/* Explicit unconfigured/closed state only. */}
+  return PublishingV3StatusSchema.parse({schemaReady,configured:cfg.configured,environment:cfg.environment,executionEnabled:enabled,authorizationEnabled:schemaReady&&cfg.configured,platform:"douyin",message:cfg.configured?enabled?"官方发布连接已就绪":"可先连接官方账号并准备素材，发布执行尚未开放":"官方API尚未配置，可通过官方入口了解服务",links:PUBLISHING_OFFICIAL_LINKS});
+}
+
 export async function readPublishingV3(user:AuthUser,db:DB,query:PublishingV3Query):Promise<PublishingV3Result>{
  await access(user);
  const cfg = query.resource === "assets" && query.id ? await assetConfiguration(db, user, query.id) : readPublishingProviderConfiguration();
- if(query.resource==="status"){
-  const r=await db.from("pub3_operations").select("id",{head:true}).eq("owner_id",user.id).limit(1);if(r.error&&!absent.has(r.error.code))dbFailure(r.error);const schemaReady=!r.error;let enabled=false;try{await executionGate(db,cfg);enabled=schemaReady;}catch{/* Explicit unconfigured/closed state only. */}
-  return {body:PublishingV3StatusSchema.parse({schemaReady,configured:cfg.configured,environment:cfg.environment,executionEnabled:enabled,authorizationEnabled:schemaReady&&cfg.configured,platform:"douyin",message:cfg.configured?enabled?"官方发布连接已就绪":"可先连接官方账号并准备素材，发布执行尚未开放":"官方API尚未配置，可通过官方入口了解服务",links:PUBLISHING_OFFICIAL_LINKS})};
- }
+ if(query.resource==="status") return {body:await readPublishingV3Status(db,user.id,cfg)};
  if(query.resource==="capabilities"){if(!cfg.configured)return {body:{configured:false,platforms:[]}};const caps=await provider(user,cfg,db).readCapabilities();return {body:PublishingV3CapabilitiesSchema.parse({configured:true,platforms:caps.filter(c=>c.platform==="douyin").map(c=>({platform:"douyin",name:c.displayName["zh-CN"]||"抖音",publishSupported:rec(c.capabilities.publish).supported===true,contentTypes:["image","video"],maxImages:12,maxImageBytes:20*1024**2,maxVideoBytes:100*1024**2,maxVideoDurationSeconds:900,maxTitle:30,maxBody:1000,maxTotal:1000,maxTopics:5}))})};}
  if(query.resource==="auth-session"&&query.id){const session=await owned(db,"pub3_auth_sessions",user,query.id,cfg.namespace);return {body:sessionDto(await syncAuth(db,user,cfg,session))};}
  if(query.resource==="user-action"){

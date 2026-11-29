@@ -292,8 +292,8 @@ async function resolveShortUrl(shortUrl: string): Promise<string | null> {
     }
 
     return null;
-  } catch (error) {
-    console.error("[Extract] Short URL resolution failed:", error);
+  } catch {
+    console.error("[Extract] Short link resolution failed");
     return null;
   }
 }
@@ -331,7 +331,6 @@ interface DouyinVideoResult {
 async function fetchDouyinVideoViaWtf(awemeId: string): Promise<DouyinVideoResult | null> {
   try {
     const apiUrl = `https://douyin.wtf/api/douyin/web/fetch_one_video?aweme_id=${awemeId}`;
-    console.log(`[Extract] Calling douyin.wtf API: ${apiUrl}`);
     const response = await fetch(apiUrl, {
       method: "GET",
       headers: {
@@ -342,7 +341,7 @@ async function fetchDouyinVideoViaWtf(awemeId: string): Promise<DouyinVideoResul
     });
 
     if (!response.ok) {
-      console.error(`[Extract] douyin.wtf API returned ${response.status}`);
+      console.warn("[Extract] Douyin HTTP failure", response.status);
       return null;
     }
 
@@ -386,9 +385,8 @@ async function fetchDouyinVideoViaWtf(awemeId: string): Promise<DouyinVideoResul
       };
     };
 
-    console.log(`[Extract] douyin.wtf API response: code=${json.code}, has_aweme_detail=${!!json.data?.aweme_detail}, filter_reason=${json.data?.filter_reason}`);
     if (json.code !== 200 || !json.data?.aweme_detail) {
-      console.error(`[Extract] douyin.wtf API failed: code=${json.code}, reason=${json.data?.filter_reason}`);
+      console.error("[Extract] Douyin API did not return a usable result");
       return null;
     }
 
@@ -418,8 +416,8 @@ async function fetchDouyinVideoViaWtf(awemeId: string): Promise<DouyinVideoResul
       musicAuthor: d.music?.author || "",
       musicUrl: d.music?.play_url?.uri || "",
     };
-  } catch (error) {
-    console.error("[Extract] douyin.wtf API error:", error);
+  } catch {
+    console.error("[Extract] Douyin API request failed");
     return null;
   }
 }
@@ -429,7 +427,6 @@ async function fetchDouyinVideoViaWebApi(awemeId: string): Promise<DouyinVideoRe
   try {
     // 抖音移动端 API — 不需要登录即可获取公开视频信息
     const apiUrl = `https://www.douyin.com/aweme/v1/web/aweme/detail/?aweme_id=${awemeId}&aid=6383&cookie_enabled=true`;
-    console.log(`[Extract] Trying Douyin Web API: aweme_id=${awemeId}`);
     const response = await fetch(apiUrl, {
       method: "GET",
       headers: {
@@ -442,7 +439,7 @@ async function fetchDouyinVideoViaWebApi(awemeId: string): Promise<DouyinVideoRe
     });
 
     if (!response.ok) {
-      console.log(`[Extract] Douyin Web API returned ${response.status}`);
+      console.warn("[Extract] Douyin Web HTTP failure", response.status);
       return null;
     }
 
@@ -483,11 +480,10 @@ async function fetchDouyinVideoViaWebApi(awemeId: string): Promise<DouyinVideoRe
 
     const d = json.aweme_detail;
     if (!d) {
-      console.log(`[Extract] Douyin Web API: no aweme_detail in response`);
+      console.warn("[Extract] Douyin Web API returned no video");
       return null;
     }
 
-    console.log(`[Extract] Douyin Web API 成功: desc=${d.desc?.substring(0, 50)}`);
     return {
       success: true,
       desc: d.desc || "",
@@ -513,8 +509,8 @@ async function fetchDouyinVideoViaWebApi(awemeId: string): Promise<DouyinVideoRe
       musicAuthor: d.music?.author || "",
       musicUrl: d.music?.play_url?.uri || "",
     };
-  } catch (error) {
-    console.log(`[Extract] Douyin Web API error:`, error);
+  } catch {
+    console.warn("[Extract] Douyin Web API request failed");
     return null;
   }
 }
@@ -524,7 +520,6 @@ async function fetchDouyinVideoViaTikWM(awemeId: string): Promise<DouyinVideoRes
   try {
     // TikWM 支持通过视频ID直接获取，接口稳定
     const apiUrl = `https://www.tikwm.com/api/?url=${awemeId}&hd=1`;
-    console.log(`[Extract] Trying TikWM API: aweme_id=${awemeId}`);
     const response = await fetch(apiUrl, {
       method: "POST",
       headers: {
@@ -536,7 +531,7 @@ async function fetchDouyinVideoViaTikWM(awemeId: string): Promise<DouyinVideoRes
     });
 
     if (!response.ok) {
-      console.log(`[Extract] TikWM API returned ${response.status}`);
+      console.warn("[Extract] TikWM HTTP failure", response.status);
       return null;
     }
 
@@ -565,12 +560,11 @@ async function fetchDouyinVideoViaTikWM(awemeId: string): Promise<DouyinVideoRes
     };
 
     if (json.code !== 0 || !json.data) {
-      console.log(`[Extract] TikWM API failed: code=${json.code}, msg=${json.msg}`);
+      console.warn("[Extract] TikWM returned no usable video");
       return null;
     }
 
     const d = json.data;
-    console.log(`[Extract] TikWM API 成功: title=${d.title?.substring(0, 50)}`);
     return {
       success: true,
       desc: d.title || "",
@@ -596,8 +590,8 @@ async function fetchDouyinVideoViaTikWM(awemeId: string): Promise<DouyinVideoRes
       musicAuthor: "",
       musicUrl: d.music || "",
     };
-  } catch (error) {
-    console.log(`[Extract] TikWM API error:`, error);
+  } catch {
+    console.warn("[Extract] TikWM request failed");
     return null;
   }
 }
@@ -613,18 +607,16 @@ async function fetchDouyinVideoMultiSource(awemeId: string): Promise<DouyinVideo
 
   for (const source of sources) {
     try {
-      console.log(`[Extract] 尝试视频提取源: ${source.name}`);
       const result = await source.fn();
       if (result && result.success) {
-        console.log(`[Extract] 视频提取源命中: ${source.name}`);
         return result;
       }
-    } catch (error) {
-      console.log(`[Extract] 视频提取源 ${source.name} 异常:`, error);
+    } catch {
+      console.warn("[Extract] Video source request failed");
     }
   }
 
-  console.log(`[Extract] 所有视频提取源均失败`);
+  console.warn("[Extract] All video sources failed");
   return null;
 }
 
@@ -662,7 +654,6 @@ async function transcribeVideoViaLLM(videoUrl: string, requestHeaders: Headers):
     const transcriptionPrompt = "这是一个人在镜头前口播讲述的短视频。请仔细听视频中的语音内容，将口播讲述的每一句话完整转写为文字。注意：只提取语音/配音讲述的实际内容，不要提取视频标题、画面中的装饰文字、搜索关键词等非语音内容。只输出逐句转写的口播原文，不要添加任何解释、总结或格式。";
 
     // 第1优先：Gemini 模型通过 image_url 传视频URL（无需下载，速度最快 ~10秒）
-    console.log(`[Extract] Trying Gemini video understanding with URL (no download)...`);
     const geminiModels = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"];
     for (const model of geminiModels) {
       try {
@@ -690,24 +681,22 @@ async function transcribeVideoViaLLM(videoUrl: string, requestHeaders: Headers):
           const data = await response.json();
           const content = data.choices?.[0]?.message?.content;
           if (content && content.trim().length > 20) {
-            console.log(`[Extract] Gemini ${model} transcription OK, length: ${content.length}`);
             return content;
           }
-          console.log(`[Extract] Gemini ${model} returned too short (${content?.length || 0}), trying next...`);
+          console.warn("[Extract] Gemini returned insufficient text");
         } else {
-          const errText = await response.text();
-          console.log(`[Extract] Gemini ${model} failed: ${response.status}, trying next...`);
+          await response.text();
+          console.warn("[Extract] Gemini HTTP failure", response.status);
         }
-      } catch (e) {
-        console.log(`[Extract] Gemini ${model} error, trying next...`);
+      } catch {
+        console.warn("[Extract] Gemini transcription request failed");
       }
     }
 
     // 第2优先：下载视频后用视觉模型提取（image_url 传本地URL）
-    console.log(`[Extract] Gemini direct URL failed, downloading video for vision model...`);
     const localUrl = await downloadVideoToLocal(videoUrl);
     if (!localUrl) {
-      console.log(`[Extract] Download failed, cannot use vision model`);
+      console.warn("[Extract] Cannot download video for transcription");
       return null;
     }
 
@@ -738,19 +727,18 @@ async function transcribeVideoViaLLM(videoUrl: string, requestHeaders: Headers):
           const data = await response.json();
           const content = data.choices?.[0]?.message?.content;
           if (content && content.trim().length > 20) {
-            console.log(`[Extract] Vision ${model} transcription OK, length: ${content.length}`);
             return content;
           }
         }
-      } catch (e) {
-        console.log(`[Extract] Vision ${model} error, trying next...`);
+      } catch {
+        console.warn("[Extract] Vision transcription request failed");
       }
     }
 
-    console.log(`[Extract] All LLM transcription attempts failed`);
+    console.warn("[Extract] No vision model delivered a transcript");
     return null;
-  } catch (error) {
-    console.error("[Extract] LLM video understanding failed:", error);
+  } catch {
+    console.error("[Extract] Video understanding failed");
     return null;
   }
 }
@@ -760,7 +748,6 @@ async function transcribeVideoViaASR(videoUrl: string, requestHeaders: Headers, 
   try {
     // 使用已有的本地URL或重新下载
     const localUrl = existingLocalUrl || await downloadVideoToLocal(videoUrl);
-    console.log(`[Extract] Using ASR for transcription... (local URL: ${localUrl ? 'ok' : 'failed'})`);
     if (!localUrl) return null;
 
     const customHeaders = HeaderUtils.extractForwardHeaders(requestHeaders);
@@ -772,10 +759,9 @@ async function transcribeVideoViaASR(videoUrl: string, requestHeaders: Headers, 
       url: localUrl,
     });
 
-    console.log(`[Extract] ASR result length: ${result.text?.length || 0}, duration: ${result.duration || 0}ms`);
     return result.text || null;
-  } catch (error) {
-    console.error("[Extract] ASR transcription failed:", error);
+  } catch {
+    console.error("[Extract] Speech recognition failed");
     return null;
   }
 }
@@ -785,11 +771,10 @@ async function transcribeVideo(videoUrl: string, requestHeaders: Headers): Promi
   // 先统一下载视频到本地（只下载一次，两个引擎共享）
   const localUrl = await downloadVideoToLocal(videoUrl);
   if (!localUrl) {
-    console.log("[Extract] 视频下载失败，无法进行语音转文字");
+    console.warn("[Extract] Speech recognition input unavailable");
     return { transcript: null, method: "none" };
   }
 
-  console.log("[Extract] 并行启动 ASR + LLM 双引擎竞速提取口播文案...");
 
   // 并行启动两个引擎，都使用已下载的本地视频
   const asrPromise = (async () => {
@@ -798,13 +783,12 @@ async function transcribeVideo(videoUrl: string, requestHeaders: Headers): Promi
       const config = new Config();
       const client = new ASRClient(config, customHeaders);
       const result = await client.recognize({ uid: "extract-service", url: localUrl });
-      console.log(`[Extract] ASR 完成: length=${result.text?.length || 0}, duration=${result.duration || 0}ms`);
       if (result.text && result.text.trim().length > 5) {
         return { transcript: result.text, method: "asr" };
       }
       return null;
-    } catch (error) {
-      console.error("[Extract] ASR 失败:", error);
+    } catch {
+      console.error("[Extract] Speech recognition failed");
       return null;
     }
   })();
@@ -814,7 +798,6 @@ async function transcribeVideo(videoUrl: string, requestHeaders: Headers): Promi
       const yunwuApiKey = process.env.VISION_API_KEY || process.env.LLM_API_KEY || "";
       const yunwuBaseUrl = process.env.VISION_API_BASE_URL || process.env.LLM_API_BASE_URL || "https://yunwu.ai/v1";
       const visionModel = process.env.VISION_MODEL || "claude-sonnet-4-6";
-      console.log(`[Extract] LLM 引擎启动: model=${visionModel}`);
 
       const prompt = "这是一个人在镜头前口播讲述的短视频。请仔细听视频中的语音内容，将口播讲述的每一句话完整转写为文字。注意：只提取语音/配音讲述的实际内容，不要提取视频标题、画面中的装饰文字、搜索关键词等非语音内容。只输出逐句转写的口播原文，不要添加任何解释、总结或格式。";
 
@@ -838,13 +821,12 @@ async function transcribeVideo(videoUrl: string, requestHeaders: Headers): Promi
         const data = await llmResponse.json();
         const content = data.choices?.[0]?.message?.content;
         if (content && content.trim().length > 5) {
-          console.log(`[Extract] ${visionModel} 成功: length=${content.length}`);
           return { transcript: content, method: "llm" };
         }
       }
 
       // 主模型失败，回退 gpt-4o-mini
-      console.log(`[Extract] ${visionModel} 失败或结果不足，回退 gpt-4o-mini...`);
+      console.warn("[Extract] Primary language model did not deliver a transcript");
       const fbResponse = await fetch(`${yunwuBaseUrl}/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": `Bearer ${yunwuApiKey}` },
@@ -863,13 +845,12 @@ async function transcribeVideo(videoUrl: string, requestHeaders: Headers): Promi
         const fbData = await fbResponse.json();
         const fbContent = fbData.choices?.[0]?.message?.content;
         if (fbContent && fbContent.trim().length > 5) {
-          console.log(`[Extract] gpt-4o-mini 成功: length=${fbContent.length}`);
           return { transcript: fbContent, method: "llm_fallback" };
         }
       }
       return null;
-    } catch (error) {
-      console.error("[Extract] LLM 失败:", error);
+    } catch {
+      console.error("[Extract] Language model transcription failed");
       return null;
     }
   })();
@@ -878,7 +859,6 @@ async function transcribeVideo(videoUrl: string, requestHeaders: Headers): Promi
   try {
     const result = await Promise.any([asrPromise, llmPromise]);
     if (result) {
-      console.log(`[Extract] 竞速胜出: method=${result.method}, length=${result.transcript?.length || 0}`);
       return result;
     }
   } catch {
@@ -886,11 +866,9 @@ async function transcribeVideo(videoUrl: string, requestHeaders: Headers): Promi
   }
 
   // 两个引擎都返回 null，尝试等待另一个完成
-  console.log("[Extract] 竞速结果不足，等待另一个引擎...");
   const [asrResult, llmResult] = await Promise.all([asrPromise, llmPromise]);
   const final = asrResult || llmResult;
   if (final) {
-    console.log(`[Extract] 最终结果: method=${final.method}, length=${final.transcript?.length || 0}`);
     return final;
   }
 
@@ -953,16 +931,15 @@ async function getCozeMultifunctionConfig(): Promise<CozeMultifunctionConfig | n
       }
       return {
         apiUrl,
-        apiToken: String(config.api_token || "").trim(),
+        apiToken: typeof config.api_token === "string" ? config.api_token.trim() : "",
         pricePerUse: requireConfiguredExtractionMoney(pluginData.price_per_use, "扣子提取售价"),
         costPrice: requireConfiguredExtractionMoney(pluginData.cost_price, "扣子提取成本"),
         maxVideosPerBatch: normalizeExtractionCount(Number(config.max_videos_per_batch), 30),
       };
     }
-    console.log("[Extract-Coze] 配置查询: 无激活的三合一插件行");
     return null;
   } catch (error) {
-    console.error("[Extract] 获取扣子多功能提取配置失败:", error);
+    console.error("[Extract] Coze configuration read failed");
     if (error instanceof ExtractionPricingConfigError) throw error;
     throw new ExtractionPricingConfigError("扣子提取价格配置暂时无法读取，本次未调用上游服务");
   }
@@ -1234,8 +1211,8 @@ async function persistAndSettleCozeVideos(input: {
     if (ownedVideos.some(video => !video.temporary_url && !video.images?.length)) {
       throw new Error("EXTRACTION_TEMPORARY_VIDEO_MISSING");
     }
-  } catch (error) {
-    console.error(`[${settlement.logLabel}] 视频转存失败，保留供应商检查点等待补存储:`, error instanceof Error ? error.message : "unknown");
+  } catch {
+    console.error(`[${settlement.logLabel}] Video storage failed`);
     return cozeVideoPersistencePending(input.providerTasks);
   }
 
@@ -1280,8 +1257,8 @@ async function persistAndSettleCozeVideos(input: {
       cashCharged: input.billingExempt ? 0 : totalPrice,
       billingExempt: input.billingExempt,
     });
-  } catch (error) {
-    console.error(`[${settlement.logLabel}] 收入落账失败:`, error instanceof Error ? error.message : "unknown");
+  } catch {
+    console.error(`[${settlement.logLabel}] Revenue posting failed`);
     return NextResponse.json({
       success: false,
       error: "30分钟临时视频已准备好，账务正在确认。请使用原请求再次提交以继续结算；系统不会重复调用视频服务。",
@@ -1399,10 +1376,9 @@ async function handlePost(request: NextRequest) {
     let body: ExtractRequest;
     try {
       const rawBody = await request.text();
-      console.log("[Extract] request_body_chars:", rawBody.length);
       body = JSON.parse(rawBody);
-    } catch (e) {
-      console.error("[Extract] Failed to parse request body:", e);
+    } catch {
+      console.error("[Extract] Request JSON parse failed");
       return NextResponse.json({ error: "请求体解析失败" }, { status: 400 });
     }
     const requestIdentity = resolveClientRequestId(request, body);
@@ -1458,13 +1434,12 @@ async function handlePost(request: NextRequest) {
       const workflowInput = douyin_share_text?.trim() || links[0].trim();
       let workflowOutput: CozeWorkflowOutput;
       try {
-        console.log(`[Extract] provider=coze_multifunction_extract action=video_extract host=${providerLogHost(cozeVideoConfig.apiUrl)} status=request_started`);
         workflowOutput = await callCozeWorkflow(cozeVideoConfig, workflowInput, "video", 0, 1);
         if (workflowOutput.provider_task_id) {
           providerTasks.push({ task_id: workflowOutput.provider_task_id });
         }
       } catch (error) {
-        console.error("[Extract-Coze] 三合一视频提取失败:", error instanceof Error ? error.message : "unknown");
+        console.error("[Extract] Coze video workflow failed");
         const failure = cozeWorkflowFailure(error);
         const terminal = error instanceof CozeWorkflowExecutionError && error.terminal;
         const providerTaskId = error instanceof CozeWorkflowExecutionError ? error.providerTaskId : undefined;
@@ -1688,25 +1663,37 @@ async function handlePost(request: NextRequest) {
     //   3. 方案二（extract_workflow）：douyin.wtf+ASR → 方案一（Coze工作流）兜底
     const textActivePluginRole = await getActiveTextExtractPluginRole();
     
-    if (extraction_mode === "text" || extraction_mode === "batch") {
-      console.log(`[Extract] 文案提取模式：管理后台生效插件role=${textActivePluginRole || "无"} → 决定渠道`);
-    } else {
-      console.log(`[Extract] 视频提取模式：继续走方案二（内置多源解析）`);
-    }
 
     // ============ 渠道-1（最高优先级）：扣子三合一文案提取工作流 ============
     // 当 coze_multifunction_extract 插件激活时，文案提取和批量提取优先走此渠道
     const cozeMultifunctionConfig = (extraction_mode === "text" || extraction_mode === "batch") ? await getCozeMultifunctionConfig() : null;
 
     if ((extraction_mode === "text" || extraction_mode === "batch") && cozeMultifunctionConfig) {
+      const cozePrice = cozeMultifunctionConfig.pricePerUse;
+      const chargeInfo: { price: number; count: number | null; amount: number | null } = {
+        price: cozePrice, count: null, amount: null,
+      };
       const cozeMaxCount = Math.min(10, cozeMultifunctionConfig.maxVideosPerBatch);
       const requestedCount = links.reduce((count, link, index) => {
         const input = (douyin_share_text && index === 0) ? douyin_share_text : link;
         return count + (detectCozeMode(input) === "single_video" ? 1 : cozeMaxCount);
       }, 0);
-      const insufficient = await precheckCash(cozeMultifunctionConfig.pricePerUse, requestedCount, userId);
-      if (insufficient) return insufficient;
-      console.log(`[Extract] 扣子三合一工作流可用，作为最高优先级渠道`);
+      if (!cozeMultifunctionConfig.apiToken) {
+        console.warn("[Extract] Coze text credential is not configured");
+        return NextResponse.json({
+          success: false, error: "文案提取通道配置不完整，请联系管理员。本次未扣费。",
+          error_code: "EXTRACTION_PROVIDER_CONFIG_UNAVAILABLE",
+          provider_call_started: false, charged: false, retry_safe: true,
+          chargeInfo: { price: cozePrice, count: 0, amount: 0 },
+          texts: [], videos: [],
+        }, { status: 503 });
+      }
+      const insufficient = await precheckCash(cozePrice, requestedCount, userId);
+      if (insufficient) {
+        const reason = await insufficient.clone().json();
+        if (reason.error_code === "EXTRACTION_PRICE_INVALID" || reason.error_code === "EXTRACTION_AMOUNT_INVALID") return insufficient;
+        return NextResponse.json({ ...reason, chargeInfo: { price: cozePrice, count: 0, amount: 0 } }, { status: insufficient.status });
+      }
       try {
         const cozeTexts: WorkflowOutput["texts"] = [];
         let cozeAnySuccess = false;
@@ -1717,7 +1704,6 @@ async function handlePost(request: NextRequest) {
         for (let i = 0; i < links.length; i++) {
           // ★ 优先使用完整的抖音分享文本（含描述/标签），工作流识别率更高
           const inputText = (douyin_share_text && i === 0) ? douyin_share_text : links[i];
-          console.log(`[Extract-Coze] 处理第 ${i + 1}/${links.length} 条: ${inputText.substring(0, 80)}`);
 
           try {
             const inputMaxCount = detectCozeMode(inputText) === "single_video" ? 1 : cozeMaxCount;
@@ -1731,9 +1717,13 @@ async function handlePost(request: NextRequest) {
               if (item.success) { cozeAnySuccess = true; cozeSuccessCount++; }
             }
           } catch (cozeErr) {
-            console.error(`[Extract-Coze] 第 ${i + 1} 条提取失败:`, cozeErr);
+            console.error("[Extract] Coze text workflow failed");
+            const failure = cozeWorkflowFailure(cozeErr);
             return NextResponse.json({
-              ...cozeWorkflowFailure(cozeErr), source: "coze_workflow",
+              ...failure, source: "coze_workflow",
+              chargeInfo: "upstream_completed" in failure && failure.upstream_completed
+                ? { price: cozePrice, count: 0, amount: 0 }
+                : chargeInfo,
               provider_tasks: cozeTaskIds.map(task_id => ({ task_id })),
             }, { status: 503 });
           }
@@ -1744,15 +1734,16 @@ async function handlePost(request: NextRequest) {
           const problem = extractionProviderProblem(item.error);
           if (problem) item.error = problem.message;
         }
-        // 扣子工作流有成功结果，直接返回
+        const totalCost = extractionTotalPrice(cozePrice, cozeSuccessCount);
+        chargeInfo.count = cozeSuccessCount;
+        chargeInfo.amount = totalCost;
+        // 计价金额随原单保存，扣费是否到账由钱包回执确认。
         if (cozeAnySuccess) {
           try {
-            await checkpointExtractionProviderResult({ texts: cozeTexts, videos: [], source: "coze_workflow", provider_tasks: cozeTaskIds.map(task_id => ({ task_id })), upstream_completed: true });
+            await checkpointExtractionProviderResult({ texts: cozeTexts, videos: [], source: "coze_workflow", chargeInfo, provider_tasks: cozeTaskIds.map(task_id => ({ task_id })), upstream_completed: true });
           } catch {
-            return NextResponse.json({ success: false, error: "提取正文暂未完成保存，原请求已保留，本次未扣费。", charged: false, billing_unknown: false, retry_safe: false, upstream_completed: true, provider_tasks: cozeTaskIds.map(task_id => ({ task_id })) }, { status: 503 });
+            return NextResponse.json({ success: false, error: "提取正文暂未完成保存，原请求已保留，本次未扣费。", chargeInfo, charged: false, billing_unknown: false, retry_safe: false, upstream_completed: true, provider_tasks: cozeTaskIds.map(task_id => ({ task_id })) }, { status: 503 });
           }
-          const cozePrice = cozeMultifunctionConfig.pricePerUse;
-          const totalCost = extractionTotalPrice(cozePrice, cozeSuccessCount);
           if (cozeSuccessCount > 0) {
             const settlementKey = `extract:${clientRequestId}:coze-charge`;
             if (totalCost > 0) {
@@ -1768,6 +1759,7 @@ async function handlePost(request: NextRequest) {
                 error: "提取已完成，费用正在确认。原请求已保留，请稍后刷新状态。",
                 videos: [],
                 texts: cozeTexts,
+                chargeInfo,
                 provider_tasks: cozeTaskIds.map(task_id => ({ task_id })),
                 upstream_completed: true, provider_call_started: true,
                 charged: null, billing_unknown: true, retry_safe: false,
@@ -1787,11 +1779,12 @@ async function handlePost(request: NextRequest) {
                 recordType: "extract",
                 cashCharged: totalCost,
               });
-            } catch (error) {
-              console.error("[Extract-Coze] 收益落账失败:", error);
+            } catch {
+              console.error("[Extract] Coze revenue posting failed");
               return NextResponse.json({
                 success: false,
                 error: "提取已完成，账务正在确认。原请求已保留，请稍后用相同请求刷新状态。",
+                chargeInfo,
                 videos: [],
                 texts: [],
                 provider_tasks: cozeTaskIds.map(task_id => ({ task_id })),
@@ -1810,6 +1803,7 @@ async function handlePost(request: NextRequest) {
             texts: cozeTexts,
             videos: [],
             summary: `扣子工作流提取成功 ${cozeSuccessCount} 条`,
+            chargeInfo,
             source: "coze_workflow",
             charged: extractCharged,
             billing_replayed: billingReplayed,
@@ -1820,14 +1814,14 @@ async function handlePost(request: NextRequest) {
         return NextResponse.json({
           success: false, message: `${providerProblem?.message || "未提取到口播文案。"}本次未扣费。`, texts: cozeTexts, videos: [],
           ...(providerProblem ? { error: `${providerProblem.message}本次未扣费。`, code: providerProblem.code } : {}),
-          source: "coze_workflow", charged: false, upstream_completed: true,
+          source: "coze_workflow", chargeInfo, charged: false, upstream_completed: true,
           provider_tasks: cozeTaskIds.map(task_id => ({ task_id })),
         });
-      } catch (cozeErr) {
-        console.error(`[Extract-Coze] 工作流或结算状态未确认:`, cozeErr);
+      } catch {
+        console.error("[Extract] Coze settlement unconfirmed");
         return NextResponse.json({
           success: false, error: "这次提取的结算结果暂未确认，原请求已保留。请稍后刷新状态。",
-          source: "coze_workflow", charged: null, billing_unknown: true,
+          source: "coze_workflow", chargeInfo, charged: null, billing_unknown: true,
           provider_call_started: true, retry_safe: false,
         }, { status: 503 });
       }
@@ -1849,7 +1843,6 @@ async function handlePost(request: NextRequest) {
     if ((extraction_mode === "text" || extraction_mode === "batch") && isCyanlisTextChannel) {
       const insufficient = await precheckCash(textThirdPartyConfig!.pricePerUse, undefined, userId);
       if (insufficient) return insufficient;
-      console.log(`[Extract] Cyanlis渠道文案提取：直接调用 video_to_text API`);
       try {
         const cyanlisTextResults: WorkflowOutput["texts"] = [];
         let cyanlisAnySuccess = false;
@@ -1863,7 +1856,6 @@ async function handlePost(request: NextRequest) {
           const effectiveUrl = urlStr || inputText;
 
           try {
-            console.log(`[Extract] Cyanlis video_to_text (${i + 1}/${links.length}): ${effectiveUrl.substring(0, 100)}`);
             const result = await getDouyinVideoToText(cyanlisConfig!, effectiveUrl);
 
             if (result.success && result.text) {
@@ -1874,7 +1866,6 @@ async function handlePost(request: NextRequest) {
               const nickname = result.nickname || "";
 
               if (content.trim().length > 0) {
-                console.log(`[Extract] Cyanlis文案提取成功: length=${content.length}, author=${nickname}`);
                 cyanlisAnySuccess = true;
                 cyanlisTextResults.push({
                   row: i + 1, col: 1, platform: "douyin",
@@ -1902,7 +1893,7 @@ async function handlePost(request: NextRequest) {
               });
             }
           } catch (err) {
-            console.error(`[Extract] Cyanlis文案提取异常:`, err);
+            console.error("[Extract] Cyanlis transcription failed");
             cyanlisTextResults.push({
               row: i + 1, col: 1, platform: "douyin",
               success: false, content: "", corrected_content: "", title: "",
@@ -1915,7 +1906,6 @@ async function handlePost(request: NextRequest) {
         if (cyanlisAnySuccess) {
           const successCount = cyanlisTextResults.filter(r => r.success).length;
           const failedCount = cyanlisTextResults.filter(r => !r.success).length;
-          console.log(`[Extract] Cyanlis渠道结果：${successCount}成功/${failedCount}失败`);
 
           // 扣费
           const cyanlisPrice = textThirdPartyConfig!.pricePerUse;
@@ -1955,7 +1945,6 @@ async function handlePost(request: NextRequest) {
 
           // 全部成功 → 直接返回
           if (failedCount === 0) {
-            console.log(`[Extract] Cyanlis渠道全部成功(${successCount}条)，直接返回`);
             return NextResponse.json({
               success: true,
               texts: cyanlisTextResults,
@@ -1965,7 +1954,6 @@ async function handlePost(request: NextRequest) {
           }
 
           // 部分成功 → 返回Cyanlis成功的结果（失败的由用户重试或继续走方案二）
-          console.log(`[Extract] Cyanlis部分成功(${successCount}/${links.length})，返回成功部分`);
           return NextResponse.json({
             success: true,
             texts: cyanlisTextResults,
@@ -1974,10 +1962,10 @@ async function handlePost(request: NextRequest) {
           });
         }
 
-        console.log(`[Extract] Cyanlis渠道全部失败，继续走方案二`);
-      } catch (cyanlisErr) {
+        console.warn("[Extract] Cyanlis returned no usable result");
+      } catch {
         if (settlementStarted) return unresolvedSettlement();
-        console.error(`[Extract] Cyanlis渠道异常，继续走方案二:`, cyanlisErr);
+        console.error("[Extract] Cyanlis request failed");
       }
     }
 
@@ -1988,7 +1976,6 @@ async function handlePost(request: NextRequest) {
     if ((extraction_mode === "text" || extraction_mode === "batch") && textThirdPartySource && textThirdPartySource.apiUrl && textThirdPartySource.responseFormat === "ppt6") {
       const insufficient = await precheckCash(textThirdPartySource.pricePerUse, undefined, userId);
       if (insufficient) return insufficient;
-      console.log(`[Extract] 尝试第三方差价渠道(${textThirdPartySource.name || "PPT6"})文案提取：PPT6获取视频URL → ASR转写口播文案`);
       try {
         const ppt6TextResults: WorkflowOutput["texts"] = [];
         let ppt6AnySuccess = false;
@@ -2005,7 +1992,6 @@ async function handlePost(request: NextRequest) {
 
             // 第一步：调用 PPT6 API 获取视频信息
             const ppt6Url = `${textThirdPartySource.apiUrl}?clientId=${encodeURIComponent(textThirdPartySource.clientId || "")}&clientSecretKey=${encodeURIComponent(textThirdPartySource.clientSecretKey || "")}&url=${encodeURIComponent(effectiveUrl)}`;
-            console.log(`[Extract] provider=ppt6 action=text_extract host=${providerLogHost(textThirdPartySource.apiUrl)} status=request_started item=${i + 1}/${links.length}`);
 
             const ppt6Response = await fetch(ppt6Url, {
               method: "GET",
@@ -2020,7 +2006,6 @@ async function handlePost(request: NextRequest) {
             }
 
             const ppt6Result = await ppt6Response.json();
-            console.log(`[Extract] provider=ppt6 action=text_extract host=${providerLogHost(textThirdPartySource.apiUrl)} status=response_received provider_code=${String(ppt6Result.code ?? "unknown")}`);
 
             // PPT6 响应格式: {code: 200, msg: "解析成功", data: {type, title, desc, cover, video_mp4, video_url, pics?}}
             // 官方文档: code==200 为成功；兼容 code==0 防止平台侧变更
@@ -2034,14 +2019,12 @@ async function handlePost(request: NextRequest) {
               let transcript: string | null = null;
               let transcriptMethod = "none";
               if (videoUrl) {
-                console.log(`[Extract] PPT6获取到视频URL，开始ASR语音转写...`);
                 try {
                   const transResult = await transcribeVideo(videoUrl, request.headers);
                   transcript = transResult.transcript;
                   transcriptMethod = transResult.method;
-                  console.log(`[Extract] ASR转写完成: length=${transcript?.length || 0}`);
-                } catch (asrErr) {
-                  console.error(`[Extract] ASR转写异常:`, asrErr);
+                } catch {
+                  console.error("[Extract] PPT6 transcription failed");
                 }
               }
 
@@ -2055,7 +2038,7 @@ async function handlePost(request: NextRequest) {
               ppt6TextResults.push({ row: i + 1, col: 1, platform: "douyin", success: false, content: "", corrected_content: "", title: "", error: errMsg, source: "ppt6_third_party" });
             }
           } catch (err) {
-            console.error(`[Extract] provider=ppt6 action=text_extract host=${providerLogHost(textThirdPartySource.apiUrl)} status=request_failed error_type=${err instanceof Error ? err.name : "unknown"}`);
+            console.error(`[Extract] provider=ppt6 action=text_extract host=${providerLogHost(textThirdPartySource.apiUrl)} status=request_failed`);
             ppt6TextResults.push({ row: i + 1, col: 1, platform: "douyin", success: false, content: "", corrected_content: "", title: "", error: readableExtractionError(err instanceof Error ? err.message : String(err), "text"), source: "ppt6_third_party" });
           }
         }
@@ -2067,7 +2050,6 @@ async function handlePost(request: NextRequest) {
 
           // Preserve successful items and return per-item failures without resubmitting the batch.
           {
-            console.log(`[Extract] 第三方差价渠道完成(${ppt6SuccessCount}成功/${ppt6FailedCount}失败)`);
             // 扣费
             const ppt6Price = textThirdPartySource.pricePerUse;
             if (ppt6SuccessCount > 0) {
@@ -2131,9 +2113,9 @@ async function handlePost(request: NextRequest) {
           channel: "ppt6_third_party",
           charged: false,
         });
-      } catch (ppt6Err) {
+      } catch {
         if (settlementStarted) return unresolvedSettlement();
-        console.error(`[Extract] PPT6第三方差价渠道异常，继续走方案二:`, ppt6Err);
+        console.error("[Extract] PPT6 extraction failed");
       }
     }
 
@@ -2151,7 +2133,6 @@ async function handlePost(request: NextRequest) {
     }
     const insufficient = await precheckCash(fallbackPricing.pricePerUse, undefined, userId);
     if (insufficient) return insufficient;
-    console.log(`[Extract] 方案二：使用 douyin.wtf + ASR/LLM 提取`);
 
     const results: Array<{
       input: string;
@@ -2164,7 +2145,6 @@ async function handlePost(request: NextRequest) {
 
     for (const link of links) {
       const parsed = parseDouyinInput(link);
-      console.log(`[Extract] 输入: ${link}, 解析结果:`, JSON.stringify(parsed));
 
       if (!parsed) {
         results.push({
@@ -2200,20 +2180,16 @@ async function handlePost(request: NextRequest) {
       }
 
       // 调用 douyin.wtf API
-      console.log(`[Extract] 视频ID: ${videoId}, 开始调用 douyin.wtf API...`);
       const videoResult = await fetchDouyinVideoMultiSource(videoId);
-      console.log(`[Extract] douyin.wtf 结果:`, videoResult ? `成功 desc=${videoResult.desc?.substring(0, 50)}` : 'null');
 
       if (videoResult) {
         // 文案提取模式：使用 ASR + LLM 双引擎提取视频语音文案
         let transcript: string | null = null;
         let transcriptMethod = "none";
         if (extraction_mode !== "video" && videoResult.videoUrl) {
-          console.log(`[Extract] 文案提取模式，开始语音转文字...`);
           const transResult = await transcribeVideo(videoResult.videoUrl, request.headers);
           transcript = transResult.transcript;
           transcriptMethod = transResult.method;
-          console.log(`[Extract] 语音转文字完成: method=${transcriptMethod}, length=${transcript?.length || 0}`);
         }
 
         results.push({
@@ -2271,19 +2247,17 @@ async function handlePost(request: NextRequest) {
 
     // ★ 方案二文案提取失败 → 尝试方案一（Coze 三合一工作流）作为备选
     if (!hasAnySuccess && extraction_mode !== "video") {
-      console.log(`[Extract] 方案二文案提取全部失败，尝试方案一（Coze 三合一工作流）备选...`);
       try {
         const wfResult = await callCozeWorkflowTextExtract(links);
         if (!wfResult.allFailed) {
           // 方案一成功，合并结果
           texts.splice(0, texts.length, ...wfResult.texts);
           hasAnySuccess = true;
-          console.log(`[Extract] 方案一备选成功，获取 ${wfResult.texts.filter(t => t.success).length} 条文案`);
         } else {
-          console.log(`[Extract] 方案一备选也全部失败`);
+          console.warn("[Extract] Fallback Coze returned no usable text");
         }
-      } catch (wfErr) {
-        console.error(`[Extract] 方案一备选异常:`, wfErr);
+      } catch {
+        console.error("[Extract] Fallback Coze extraction failed");
       }
     }
 
@@ -2291,8 +2265,8 @@ async function handlePost(request: NextRequest) {
     if (hasAnySuccess && extraction_mode === "video") {
       try {
         await attachTemporaryExtractionVideos(videos, userId, clientRequestId);
-      } catch (error) {
-        console.error("[Extract] 回退视频临时交付失败:", error instanceof Error ? error.message : "unknown");
+      } catch {
+        console.error("[Extract] Temporary video delivery failed");
         return NextResponse.json({
           success: false,
           error: "视频已解析，但30分钟临时文件准备失败。本次未扣费，请稍后重新提取。",
@@ -2339,8 +2313,8 @@ async function handlePost(request: NextRequest) {
           recordType: "extract",
           cashCharged: fallbackTotal,
         });
-      } catch (e) {
-        console.error("[Extract] 结算异常:", e);
+      } catch {
+        console.error("[Extract] Settlement failed");
         return NextResponse.json({
           success: false,
           error: "计费服务异常，本次结果未交付",
@@ -2380,7 +2354,7 @@ async function handlePost(request: NextRequest) {
       billing_replayed: billingReplayed,
     } as WorkflowOutput);
   } catch (error) {
-    console.error("[Extract API] Error:", error);
+    console.error("[Extract] Extraction request failed");
     if (error instanceof ExtractionPricingConfigError) {
       return NextResponse.json({
         success: false,

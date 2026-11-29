@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { FeatureComingSoonOverlay } from "@/components/feature-coming-soon-gate";
+import { FeatureComingSoonPage } from "@/components/feature-coming-soon-gate";
 import { useApp } from "@/contexts/app-context";
 import { ShieldAlert } from "lucide-react";
 import {
@@ -11,6 +11,7 @@ import {
   type MemberPermissionSnapshot,
 } from "@/lib/member-permissions";
 import { createClientAccountScope } from "@/lib/client-account-scope";
+import { MAIN_SITE_LOGIN, requiresMainSiteSignIn } from "@/lib/auth-route-boundary";
 
 type ClientPermissionState = {
   status: "idle" | "loading" | "ready" | "anonymous" | "error";
@@ -95,15 +96,16 @@ export function MemberFeatureBoundary({ children }: { children: React.ReactNode 
   const pathname = usePathname();
   const router = useRouter();
   const permission = useMemberPermissions();
-  const { state } = useApp();
-  // 未上线模块优先展示“开发中”玻璃遮罩：先于会员权限判断，否则用户只会看到“此功能尚未开通”
-  const comingSoon = /^\/youcai(?:\/|$)/u.test(pathname || "")
+  const { checkAuth, state } = useApp();
+  const comingSoon = state.auth.user?.role !== "admin" && /^\/youcai(?:\/|$)/u.test(pathname || "")
     ? "漫剧创作"
     : "";
   const requiredFeature = featurePermissionForPath(pathname || "/");
   // AppProvider owns session restoration and anonymous/expired-session redirects.
   // Its initial unverified state is not a completed feature-permission denial.
   const authPending = !state.auth.isAuthenticated;
+  const loginRequired = requiresMainSiteSignIn(pathname);
+  const [checkedPath, setCheckedPath] = useState<string | null>(null);
   const allowed = requiredFeature == null || (
     permission.status === "ready"
     && state.auth.isAuthenticated
@@ -119,12 +121,26 @@ export function MemberFeatureBoundary({ children }: { children: React.ReactNode 
   );
 
   useEffect(() => {
-    if (!requiredFeature || allowed || authPending || permission.status === "idle" || permission.status === "loading") return;
+    if (!loginRequired || !authPending) return;
+    let current = true;
+    void checkAuth().finally(() => {
+      if (current) setCheckedPath(pathname);
+    });
+    return () => { current = false; };
+  }, [authPending, checkAuth, loginRequired, pathname]);
+
+  useEffect(() => {
+    if (loginRequired && authPending && checkedPath === pathname) router.replace(MAIN_SITE_LOGIN);
+  }, [authPending, checkedPath, loginRequired, pathname, router]);
+
+  useEffect(() => {
+    if (comingSoon || !requiredFeature || allowed || authPending || permission.status === "idle" || permission.status === "loading") return;
     const timer = window.setTimeout(() => router.replace("/"), 2500);
     return () => window.clearTimeout(timer);
-  }, [allowed, authPending, permission.status, requiredFeature, router]);
+  }, [allowed, authPending, comingSoon, permission.status, requiredFeature, router]);
 
-  if (comingSoon && state.auth.user?.role !== "admin") return <FeatureComingSoonOverlay title={comingSoon} />;
+  if (loginRequired && authPending) return <div className="grid min-h-screen place-items-center text-sm text-[var(--muted-foreground)]" role="status">正在核对登录状态…</div>;
+  if (comingSoon) return <FeatureComingSoonPage title={comingSoon} />;
   if (!requiredFeature || allowed) return <>{children}</>;
   if (authPending || permission.status === "idle" || permission.status === "loading") {
     return (

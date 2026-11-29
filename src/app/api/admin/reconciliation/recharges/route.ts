@@ -12,6 +12,15 @@ import {
   type RechargeSourceId,
   type RechargeSourceResult,
 } from "@/lib/server/admin-recharge-read-model";
+import { beijingDateBoundary } from "@/lib/server/beijing-date-boundary";
+import { normalizeDisplayText } from "@/lib/display-normalization";
+import {
+  readRechargeLedgerExport,
+  readRechargeLedgerPage,
+  type RechargeLedgerEntry,
+  type RechargeLedgerSource,
+  type RechargeLedgerWallet,
+} from "@/lib/server/recharge-ledger";
 import { authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 
@@ -25,6 +34,7 @@ const SUMMARY_CACHE_TTL_MS = 60_000;
 const SUMMARY_CACHE_MAX_ENTRIES = 256;
 const PAYMENT_COLUMNS = "id,user_id,trade_order_id,type,amount,credits_amount,status,payment_method,payment_provider,provider_trade_order_id,provider_transaction_id,provider_paid_amount,provider_confirmed_at,paid_at,refund_attempt_id,provider_refund_id,provider_refund_amount,provider_refund_status,refunded_at,created_at";
 const WALLET_COLUMNS = "id,user_id,wallet,operation_kind,idempotency_key,amount,delta,status,balance_before,balance_after,description,metadata,legacy_transaction_id,created_at,completed_at";
+const LEDGER_COLUMNS = "id,operation_id,user_id,wallet,delta,balance_before,balance_after,operation_kind,idempotency_key";
 const NO_STORE_HEADERS = {
   "Cache-Control": "private, no-store, max-age=0",
   Pragma: "no-cache",
@@ -43,13 +53,6 @@ const summaryInflight = new Map<string, SummaryInflightEntry>();
 function noStore(response: NextResponse): NextResponse {
   for (const [key, value] of Object.entries(NO_STORE_HEADERS)) response.headers.set(key, value);
   return response;
-}
-
-function dateBoundary(value: string | null, endExclusive = false) {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const timestamp = Date.parse(`${value}T00:00:00+08:00`);
-  if (!Number.isFinite(timestamp)) return null;
-  return new Date(timestamp + (endExclusive ? 24 * 60 * 60 * 1000 : 0)).toISOString();
 }
 
 async function readSource(
@@ -208,13 +211,14 @@ function summaryKey(input: {
   startAt: string | null;
   endBefore: string | null;
   timelineLimit: number;
+  timelineKind?: "online_payment";
 }) {
   return JSON.stringify(input);
 }
 
 function csvCell(value: unknown) {
   let valueText = value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
-  if (/^[=+\-@]/.test(valueText)) valueText = `'${valueText}`;
+  if (/^[\t\r\n]|^[\s\uFEFF]*[=+\-@]/u.test(valueText)) valueText = `'${valueText}`;
   return `"${valueText.replace(/"/g, '""')}"`;
 }
 
@@ -249,23 +253,142 @@ async function readSupplementalRows(
   }
 }
 
+type RechargeLedgerScope = {
+  userId: string;
+  category: RechargeLedgerWallet | "";
+  startAt: string | null;
+  endBefore: string | null;
+  snapshotAt: string;
+};
+
+function ledgerSource(wallet: RechargeLedgerWallet, scope: RechargeLedgerScope): RechargeLedgerSource {
+  if (scope.category && wallet !== scope.category) return { count: async () => 0, read: async () => [] };
+  const db = getSupabaseAdminClient();
+  const table = wallet === "credits" ? "credit_transactions" : "cash_transactions";
+  const columns = "id,user_id,amount,balance_after,description,created_at";
+  const before = scope.endBefore && scope.endBefore < scope.snapshotAt ? scope.endBefore : scope.snapshotAt;
+  const filter = (head: boolean) => {
+    let query = db.from(table).select(head ? "id" : columns, head ? { count: "exact", head: true } : {});
+    query = wallet === "credits"
+      ? query.or("type.in.(recharge,topup),transaction_type.in.(recharge,topup)")
+      : query.in("type", ["topup", "recharge"]);
+    if (scope.userId) query = query.eq("user_id", scope.userId);
+    if (scope.startAt) query = query.gte("created_at", scope.startAt);
+    return scope.startAt || scope.endBefore
+      ? query.lt("created_at", before)
+      : query.or(`created_at.is.null,created_at.lt.${before}`);
+  };
+  return {
+    async count() {
+      const { count, error } = await filter(true);
+      if (error || typeof count !== "number") throw new Error("RECHARGE_LEDGER_COUNT_UNAVAILABLE");
+      return count;
+    },
+    async read(start, limit) {
+      const { data, error } = await filter(false)
+        .order("created_at", { ascending: false, nullsFirst: false })
+        .order("id", { ascending: false })
+        .range(start, start + limit - 1);
+      if (error || !data) throw new Error("RECHARGE_LEDGER_SOURCE_UNAVAILABLE");
+      return (data as unknown as Omit<RechargeLedgerEntry, "wallet">[]).map((row) => ({ ...row, wallet }));
+    },
+  };
+}
+
+async function readLedgerView(scope: RechargeLedgerScope, format: "json" | "csv", page: number, pageSize: number) {
+  const sources: [RechargeLedgerSource, RechargeLedgerSource] = [ledgerSource("credits", scope), ledgerSource("cash", scope)];
+  if (!Number.isSafeInteger((page - 1) * pageSize)) {
+    return noStore(NextResponse.json({ error: "页码超出范围", code: "RECHARGE_LEDGER_PAGE_INVALID" }, { status: 400 }));
+  }
+  const result = format === "csv" ? await readRechargeLedgerExport(sources) : await readRechargeLedgerPage(sources, page, pageSize);
+  if (!result.rows) {
+    return noStore(NextResponse.json({
+      error: "符合条件的流水超过单次导出上限，请缩小日期范围。",
+      code: "RECHARGE_LEDGER_EXPORT_LIMIT",
+    }, { status: 413 }));
+  }
+
+  const db = getSupabaseAdminClient();
+  const userIds = [...new Set(result.rows.map((record) => record.user_id).filter(Boolean))];
+  const members = await readSupplementalRows("users", userIds, (ids) =>
+    db.from("users").select("id,display_name,username,phone,email").in("id", ids) as unknown as PromiseLike<PageResult>);
+  if (members.error || members.truncated) throw new Error("RECHARGE_LEDGER_USERS_UNAVAILABLE");
+  const identities = new Map(members.rows.map((row) => [row.id, row]));
+  const rows = result.rows.map((row) => {
+    const identity = identities.get(row.user_id);
+    return {
+      id: `${row.wallet}:${row.id}`,
+      userId: row.user_id,
+      userName: String(identity?.display_name || identity?.username || "历史或已删除会员"),
+      phone: String(identity?.phone || ""),
+      email: String(identity?.email || ""),
+      category: row.wallet,
+      amount: Number(row.amount),
+      balanceAfter: row.balance_after == null ? null : Number(row.balance_after),
+      description: normalizeDisplayText(row.description, row.wallet === "credits" ? "积分充值" : "现金充值"),
+      createdAt: row.created_at,
+      displayAt: beijingText(row.created_at),
+    };
+  });
+
+  if (format === "json") {
+    return NextResponse.json({ rows, totalCount: result.totalCount, page, pageSize, snapshotAt: scope.snapshotAt }, { headers: NO_STORE_HEADERS });
+  }
+  const columns = ["流水编号", "时间（北京时间）", "学员", "手机号", "邮箱", "钱包", "金额", "到账后余额", "说明"];
+  const csv = [columns.map(csvCell).join(","), ...rows.map((row) => [
+    row.id, row.displayAt, row.userName, row.phone, row.email, row.category === "cash" ? "现金（元）" : "积分", row.amount,
+    row.balanceAfter, row.description,
+  ].map(csvCell).join(","))].join("\r\n");
+  return new NextResponse(`\uFEFF${csv}`, { headers: {
+    ...NO_STORE_HEADERS,
+    "Content-Type": "text/csv; charset=utf-8",
+    "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent("会员充值流水.csv")}`,
+    "X-Reconciliation-Rows": String(rows.length),
+  } });
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const userId = (searchParams.get("userId") || "").trim();
-  const category = searchParams.get("category") === "credits" || searchParams.get("category") === "cash"
-    ? searchParams.get("category") as "credits" | "cash"
-    : "";
-  const startAt = dateBoundary(searchParams.get("startDate") || searchParams.get("start_date"));
-  const endBefore = dateBoundary(searchParams.get("endDate") || searchParams.get("end_date"), true);
+  const requestedCategory = searchParams.get("category");
+  const category = requestedCategory === "credits" || requestedCategory === "cash" ? requestedCategory : "";
+  const startDate = searchParams.get("startDate") || searchParams.get("start_date");
+  const endDate = searchParams.get("endDate") || searchParams.get("end_date");
+  const startAt = beijingDateBoundary(startDate);
+  const endBefore = beijingDateBoundary(endDate, true);
   const format = searchParams.get("format") === "csv" ? "csv" : "json";
   const summaryOnly = format === "json" && searchParams.get("summaryOnly") === "1";
   const bypassCache = summaryOnly && searchParams.get("refresh") === "1";
   const timelineLimit = clampRechargeTimelineLimit(Number.parseInt(searchParams.get("timelineLimit") || "", 10));
+  const timelineKind = searchParams.get("timelineKind") === "online_payment" ? "online_payment" : undefined;
   const authorization = await authorizeAdminCapability(request, format === "csv" ? "billing.export" : "billing.view", {
     requireStepUp: format === "csv",
     operation: format === "csv" ? "member_recharge_timeline_export" : "member_recharge_timeline_read",
   });
   if (!authorization.ok) return noStore(authorization.response);
+  if (requestedCategory && !category) return noStore(NextResponse.json({ error: "充值类型无效" }, { status: 400 }));
+  if ((startDate && !startAt) || (endDate && !endBefore) || (startAt && endBefore && startAt >= endBefore)) {
+    return noStore(NextResponse.json({ error: "请选择有效的日期范围", code: "RECHARGE_DATE_RANGE_INVALID" }, { status: 400 }));
+  }
+  if (searchParams.get("view") === "ledger") {
+    const requestedSnapshot = searchParams.get("snapshotAt");
+    const now = new Date();
+    const snapshot = requestedSnapshot ? new Date(requestedSnapshot) : now;
+    if (!Number.isFinite(snapshot.getTime()) || snapshot > now
+      || (requestedSnapshot && snapshot.toISOString() !== requestedSnapshot)) {
+      return noStore(NextResponse.json({ error: "流水读取时间已失效，请重新查询", code: "RECHARGE_LEDGER_SNAPSHOT_INVALID" }, { status: 400 }));
+    }
+    const page = Math.max(1, Number(searchParams.get("page") || 1));
+    const pageSize = Math.min(200, Math.max(1, Number(searchParams.get("pageSize") || 20)));
+    if (!Number.isSafeInteger(page) || !Number.isSafeInteger(pageSize)) {
+      return noStore(NextResponse.json({ error: "页码格式无效" }, { status: 400 }));
+    }
+    try {
+      return await readLedgerView({ userId, category, startAt, endBefore, snapshotAt: snapshot.toISOString() }, format, page, pageSize);
+    } catch {
+      return noStore(NextResponse.json({ error: "充值流水暂不可用，请重新查询", code: "RECHARGE_LEDGER_UNAVAILABLE" }, { status: 503 }));
+    }
+  }
 
   try {
     const readModel = async (maxRowsPerSource: number): Promise<RechargeReconciliationModel> => {
@@ -377,15 +500,28 @@ export async function GET(request: NextRequest) {
     if (supplementalWalletRead.error) walletSource = makePartial(walletSource, supplementalWalletRead.error);
     if (supplementalWalletRead.truncated) walletSource = makeTruncated(walletSource);
 
+    const paidKeys = new Set([...rowsOf(orderSource), ...supplementalOrderRead.rows]
+      .filter((order) => String(order.status || "").toLowerCase() === "paid" && order.trade_order_id)
+      .map((order) => `payment:${order.trade_order_id}`));
+    const ledgerOperationIds = [...new Set([...rowsOf(walletSource), ...supplementalWalletRead.rows]
+      .filter((operation) => paidKeys.has(String(operation.idempotency_key || "")) && operation.id)
+      .map((operation) => String(operation.id)))];
+    const ledgerReadPromise = readSupplementalRows("wallet_ledger_entries", ledgerOperationIds, (ids) =>
+      db.from("wallet_ledger_entries").select(LEDGER_COLUMNS).in("operation_id", ids) as unknown as PromiseLike<PageResult>, maxRowsPerSource);
+
     const sourcesWithoutUsers = [walletSource, orderSource, creditInitial, cashInitial, refundInitial, offlineInitial, activationInitial, packageInitial];
     const userIds = [...new Set([
       ...sourcesWithoutUsers.flatMap((source) => rowsOf(source)),
       ...supplementalOrderRead.rows,
       ...supplementalWalletRead.rows,
     ].map((row) => String(row.user_id || "")).filter(Boolean))];
-    const usersRead = userIds.length === 0
-      ? { rows: [], error: null, truncated: false }
-      : await readSupplementalRows("users", userIds, (ids) => db.from("users").select("id,username,display_name,phone,email,member_status").in("id", ids) as unknown as PromiseLike<PageResult>, maxRowsPerSource);
+    const usersReadPromise = userIds.length === 0
+      ? Promise.resolve({ rows: [], error: null, truncated: false })
+      : readSupplementalRows("users", userIds, (ids) => db.from("users").select("id,username,display_name,phone,email,member_status").in("id", ids) as unknown as PromiseLike<PageResult>, maxRowsPerSource);
+    const [ledgerRead, usersRead] = await Promise.all([ledgerReadPromise, usersReadPromise]);
+    const ledgerSource = ledgerRead.error
+      ? unavailableRechargeSource("wallet_ledger_entries", rechargeSourceErrorCode(ledgerRead.error))
+      : availableRechargeSource("wallet_ledger_entries", ledgerRead.rows, { asOf, truncated: ledgerRead.truncated, partial: ledgerRead.truncated });
     const usersSource = usersRead.error
       ? unavailableRechargeSource("users", rechargeSourceErrorCode(usersRead.error))
       : availableRechargeSource("users", usersRead.rows, {
@@ -399,6 +535,7 @@ export async function GET(request: NextRequest) {
       sources: {
         payment_orders: orderSource,
         wallet_operations: walletSource,
+        wallet_ledger_entries: ledgerSource,
         credit_transactions: creditInitial,
         cash_transactions: cashInitial,
         payment_refund_attempts: refundInitial,
@@ -412,6 +549,7 @@ export async function GET(request: NextRequest) {
       asOf,
       window: { startAt, endBefore, timezone: "Asia/Shanghai" },
       timelineLimit,
+      timelineKind,
       });
     };
 
@@ -423,6 +561,7 @@ export async function GET(request: NextRequest) {
         startAt,
         endBefore,
         timelineLimit,
+        timelineKind,
       });
       const nowMs = Date.now();
       pruneSummaryCache(nowMs);
@@ -482,10 +621,16 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ rows: model.rows.slice(start, start + pageSize), totalCount: model.rows.length, page, pageSize, ...base }, { headers: NO_STORE_HEADERS });
     }
 
+    if (model.summary.truncated || model.dataQuality.status !== "complete") {
+      return noStore(NextResponse.json({
+        error: model.summary.truncated ? "超出完整对账的读取上限，请缩小日期范围。" : "部分账务来源暂不可用，请稍后导出完整对账表。",
+        code: model.summary.truncated ? "RECHARGE_RECONCILIATION_EXPORT_LIMIT" : "RECHARGE_RECONCILIATION_EXPORT_UNAVAILABLE",
+      }, { status: model.summary.truncated ? 413 : 503 }));
+    }
     const columns: Array<[keyof RechargeLegacyRow, string, boolean?]> = [
       ["accountingScope", "记录层级"], ["includedInCreditedTotal", "纳入到账合计"], ["userId", "学员ID"], ["userName", "学员姓名"],
       ["phone", "手机号"], ["email", "邮箱"], ["memberStatus", "会员状态"], ["wallet", "钱包类型"], ["businessType", "业务类型"],
-      ["accountingStatus", "账务状态"], ["deltaCredits", "入账积分"], ["deltaCash", "入账现金元"], ["balanceBefore", "入账前余额"], ["balanceAfter", "入账后余额"],
+      ["accountingStatus", "账务状态"], ["walletCreditEvidence", "钱包到账依据"], ["deltaCredits", "入账积分"], ["deltaCash", "入账现金元"], ["balanceBefore", "入账前余额"], ["balanceAfter", "入账后余额"],
       ["orderAmount", "支付订单金额元"], ["orderStatus", "支付订单状态"], ["paymentMethod", "支付方式"], ["paymentProvider", "支付渠道"], ["tradeOrderId", "商户订单号"],
       ["providerTradeOrderId", "渠道商户单号"], ["providerTransactionId", "渠道交易号"],
       ["walletOperationId", "钱包操作ID"], ["idempotencyKey", "幂等键"], ["legacyTransactionId", "历史流水ID"], ["offlineReceiptId", "线下收款凭证ID"], ["offlineReference", "线下交易流水号"],

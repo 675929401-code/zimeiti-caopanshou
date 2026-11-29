@@ -1,9 +1,9 @@
 {
   "schemaVersion": "native-publishing-build.v1",
   "upstreamCommit": "47e5a6fa8a5d2d0a52f1b7b5220a2ed3c034c294",
-  "buildId": "nVfJp58xxFT7ixIZzSmAE",
-  "sourceDigest": "e8b8dc586ba24837b48b87552759e89aae50162d8e87869a2a830da87551a290",
+  "buildId": "Svz1QyZkC7_UthdkqgsvM",
+  "sourceDigest": "a3a6d72674e8e1862268666e99de8b8c9a689fb742552fed383e451e7fe92a3f",
   "basePath": "/publish-center/native",
   "framework": "16.4.5",
-  "builtAt": "2026-11-19T21:47:32.665Z"
+  "builtAt": "2026-11-27T20:03:54.091Z"
 }

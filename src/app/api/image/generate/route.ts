@@ -2,6 +2,7 @@ import { resolveNativeAiImageInput } from "@/lib/server/native-main-media";
 import type { NativeAiInvocation } from "@/lib/server/native-ai-admission";
 import { resolveNativeAiConsumer, admitNativeAiConsumer, buildNativeAiPriceHash, toNativeAiReservationAmount, NativeAiAdmissionError, nativeAiAdmissionFailure } from "@/lib/server/native-ai-admission";
 import { resolveStoryboardChainReferences, assertStoryboardChainDispatchCurrent, StoryboardChainReferenceError } from "@/lib/server/storyboard-chain-reference";
+import { STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
 import { storyboardChainFingerprint, buildStoryboardChainReferenceInstruction } from "@/lib/storyboard-chain-contract";
 import { ImageAdminValidationError } from "@/lib/image-admin-validation";
 import { readImagePublicationStates } from "@/lib/image-model-availability";
@@ -1071,9 +1072,9 @@ async function generateLocalImageCandidate(options: {
         continue;
       }
       if (!pollResponse.ok) {
-        const pollError = await readImageUpstreamResponseText(pollResponse, 512 * 1024).catch(() => "");
-        const rejection = explicitImageProviderRejection(pollResponse.status, pollError);
-        if (rejection) throw new ImageRequestRejectedError(rejection);
+        // The provider already assigned a task ID. An HTTP error while
+        // querying that task does not establish a terminal generation result.
+        await pollResponse.body?.cancel().catch(() => undefined);
         if (isRetryableImageUpstreamStatus(pollResponse.status)) continue;
         throw new ImageCandidateFailure({
           message: `${model.name} 图片任务查询失败 (${pollResponse.status})`,
@@ -1302,12 +1303,20 @@ export async function POST(request: NextRequest) {
     }
     const userId = payload.userId;
     const userRole = currentAuthorization.ok ? "admin" : "student";
+    const storyboardOnly = request.headers.get(STORYBOARD_WORKSPACE_HEADER) === STORYBOARD_WORKSPACE_SURFACE;
 
     const dbClient = getSupabaseClient();
     const nativeInput: { invocation: NativeAiInvocation | null; referenceUris: string[]; replay: boolean } = { invocation: null, referenceUris: [], replay: false };
     const body = await readImageGenerationInput(request, { transformWireRequest: async raw => {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
       const wire = raw as Record<string, unknown>;
+      if (storyboardOnly) {
+        if (wire.historySurface !== STORYBOARD_WORKSPACE_SURFACE || (wire.mode !== undefined && wire.mode !== "local")
+          || typeof wire.modelId !== "string" || !wire.modelId.startsWith("pm_") || wire.adminValidation !== undefined) {
+          throw new ImageGenerationInputError("STORYBOARD_IMAGE_SCOPE_INVALID", "请从分镜工作台选择已启用的生图模型并重新确认。");
+        }
+        return raw;
+      }
       nativeInput.invocation = await resolveNativeAiConsumer({ db: dbClient, userId, consumer: "main_image", requestKey: typeof wire.clientIdempotencyKey === "string" ? wire.clientIdempotencyKey : "", wireRequest: raw });
       if (wire.historySurface === "publish-center-image" && !nativeInput.invocation) throw new NativeAiAdmissionError("NATIVE_AI_ACTION_REQUIRED", "发布中心生图需要当前会员的明确动作");
       if (!nativeInput.invocation) return raw;
@@ -1379,7 +1388,6 @@ export async function POST(request: NextRequest) {
       aspectRatio: aspectRatio || "",
       resolution: resolution || "",
       promptHash: tracePromptHash,
-      promptPreview: String(prompt || "").replace(/\s+/g, " ").slice(0, 240),
       referenceCount: referenceImageUrls.length,
     });
 
@@ -1421,6 +1429,9 @@ export async function POST(request: NextRequest) {
     const previousImageRequest = await imageExactlyOnceStore.get({
       userId, clientIdempotencyKey: generationIdempotencyKey, clientTraceId: traceId,
     });
+    if (storyboardOnly && previousImageRequest && previousImageRequest.requestSnapshot?.surface !== STORYBOARD_WORKSPACE_SURFACE) {
+      throw new ImageExactlyOnceError("IMAGE_IDEMPOTENCY_CONFLICT", "当前分镜请求无法复用，请返回分镜工作台核对原任务。", 409);
+    }
     const resumeSnapshot = resumeDeliveryOnly
       ? parseImageFailureRequestSnapshot(previousImageRequest?.requestSnapshot)
       : null;
@@ -1977,10 +1988,17 @@ export async function POST(request: NextRequest) {
     });
     if (!resumingImageDelivery) {
       if (sellingPrice > 0) {
-        const { data: user } = await dbClient.from("users").select("cash_balance").eq("id", userId).single();
-        if (!user || Number(user.cash_balance) < sellingPrice) {
+        // This request has no existing claim and has not reserved funds or contacted a provider.
+        const unsubmitted = { requestAccepted: false, upstreamCalled: false, taskSubmitted: false, billed: false };
+        const { data: user, error: balanceError } = await dbClient.from("users").select("cash_balance").eq("id", userId).single();
+        if (balanceError || !user || user.cash_balance == null || !Number.isFinite(Number(user.cash_balance))) {
+          return NextResponse.json({
+            error: "暂时无法读取余额，请稍后重试", code: "BILLING_LEDGER_UNAVAILABLE", retryable: true, ...unsubmitted,
+          }, { status: 503 });
+        }
+        if (Number(user.cash_balance) < sellingPrice) {
           return NextResponse.json(
-            { error: `现金余额不足，本次生成图片需要 ¥${sellingPrice.toFixed(2)}`, code: "INSUFFICIENT_BALANCE" },
+            { error: `现金余额不足，本次生成图片需要 ¥${sellingPrice.toFixed(2)}`, code: "INSUFFICIENT_BALANCE", ...unsubmitted },
             { status: 402 },
           );
         }
@@ -1988,18 +2006,18 @@ export async function POST(request: NextRequest) {
         if (!debtResult.canProceed && debtResult.failureCode === "DEBT_LEDGER_UNAVAILABLE") {
           return NextResponse.json({
             error: "计费账本暂不可用，本次不会调用图片模型，也不会扣费，请稍后重试",
-            code: "BILLING_LEDGER_UNAVAILABLE", retryable: true,
+            code: "BILLING_LEDGER_UNAVAILABLE", retryable: true, ...unsubmitted,
           }, { status: 503 });
         }
         if (!debtResult.canProceed) {
           return NextResponse.json({
-            error: `您有未缴欠费 ¥${debtResult.remainingDebt.toFixed(2)}，请先充值`, code: "OUTSTANDING_CASH_DEBT",
+            error: `您有未缴欠费 ¥${debtResult.remainingDebt.toFixed(2)}，请先充值`, code: "OUTSTANDING_CASH_DEBT", ...unsubmitted,
           }, { status: 402 });
         }
         if (!Number.isFinite(debtResult.availableBalance) || debtResult.availableBalance < sellingPrice) {
           return NextResponse.json({
             error: `处理历史欠费后的余额不足，生成图片需要 ¥${sellingPrice.toFixed(2)}`,
-            code: "INSUFFICIENT_BALANCE", upstreamCalled: false,
+            code: "INSUFFICIENT_BALANCE", ...unsubmitted,
           }, { status: 402 });
         }
       }

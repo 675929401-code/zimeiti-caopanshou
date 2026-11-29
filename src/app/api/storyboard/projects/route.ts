@@ -17,7 +17,7 @@ import { createVideoAccessUrl } from "@/lib/video-access-ticket";
 import { createStoryboardPersistenceSnapshot } from "@/lib/storyboard-local-persistence";
 import { generatedImagePreviewUrl } from "@/lib/generated-image-reference";
 import { validateOwnedGeneratedImageReceipt } from "@/lib/server/generated-image-reference";
-import { storyboardImageUnavailablePatch } from "@/lib/storyboard-image-result-state";
+import { storyboardImageReceiptMatchesCard, storyboardImageUnavailablePatch } from "@/lib/storyboard-image-result-state";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -214,7 +214,7 @@ function markPlaybackUnavailable(card: Document["cards"][number], message: strin
   delete card.videoMonitoringPaused;
 }
 
-async function hydrate(db: Database, owner: string, input: Document): Promise<HydratedDocument> {
+async function hydrate(db: Database, owner: string, ownerRole: string, input: Document): Promise<HydratedDocument> {
   let document = createStoryboardPersistenceSnapshot(structuredClone(input));
   const verifiedChainOriginals=new Set<string>();
   const unavailableChainOriginals=new Set<string>();
@@ -294,19 +294,38 @@ async function hydrate(db: Database, owner: string, input: Document): Promise<Hy
     });
     card.referenceImageUrls = card.referenceImageUrls.map((url) => String(restore(url))).filter(Boolean);
   }
-  const imageRequestKeys = document.cards.filter(card=>!verifiedChainOriginals.has(card.id) && !unavailableChainOriginals.has(card.id)).map(card => String(card.imageClientRequestId || "")).filter(Boolean);
+  const imageRequestKeys = document.cards.filter(card => !verifiedChainOriginals.has(card.id) && !unavailableChainOriginals.has(card.id))
+    .map(card => String(card.imageClientRequestId || "").trim()).filter(Boolean);
+  let legacyImageAccess: Promise<boolean> | undefined;
   for (let offset = 0; offset < imageRequestKeys.length; offset += 100) {
-    const attempts = await db.from("image_generation_requests").select("record_id,client_idempotency_key,response")
+    const attempts = await db.from("image_generation_requests").select("record_id,client_idempotency_key,client_trace_id,request_surface:request_snapshot->>surface,response")
       .eq("user_id", owner).eq("state", "completed").eq("delivery_state", "delivered")
       .in("client_idempotency_key", imageRequestKeys.slice(offset, offset + 100));
     if (attempts.error) continue; // Unknown read failures must not erase media.
     for (const row of attempts.data || []) {
-      const card = document.cards.find(item => item.imageClientRequestId === row.client_idempotency_key);
-      if (!card || verifiedChainOriginals.has(card.id)) continue;
-      if (row.response?.deliveryMode === "provider_url" && !row.response?.sourceExpiredAt && /^[a-f0-9]{64}$/u.test(String(row.record_id))) {
+      const matchingCards = document.cards.filter(card => storyboardImageReceiptMatchesCard(card, row));
+      if (matchingCards.length !== 1) continue;
+      const [card] = matchingCards;
+      if (verifiedChainOriginals.has(card.id) || unavailableChainOriginals.has(card.id)) continue;
+      const surface = row.request_surface;
+      if (surface === undefined || surface === null) {
+        // Keep legacy untagged records subject to the same permission as the original status route.
+        legacyImageAccess ??= import("@/lib/server/member-permission-authority")
+          .then(({ readMemberPermissionSnapshot }) => readMemberPermissionSnapshot(owner, { knownRole: ownerRole }))
+          .then(permission => permission.featureNavigationKeys.includes("image_workbench"));
+        if (!await legacyImageAccess) continue;
+      } else if (surface !== "storyboard-workbench") {
+        continue;
+      }
+
+      if (row.response?.deliveryMode === "provider_url" && /^[a-f0-9]{64}$/u.test(String(row.record_id))) {
         card.imageRef = { schema: "generated_image_ref.v1", recordId: String(row.record_id) };
-        card.imageRecordId = String(row.record_id);
+        card.imageRecordId = card.imageRef.recordId;
         card.imageDeliveryMode = "provider_url";
+        if (row.response.sourceExpiredAt) {
+          Object.assign(card, storyboardImageUnavailablePatch("expired"));
+          continue;
+        }
         card.imageStatus = "done";
         delete card.imageMediaState;
         delete card.imageValidatedAt;
@@ -325,17 +344,6 @@ async function hydrate(db: Database, owner: string, input: Document): Promise<Hy
         card.imageRecoveryReady = false;
         delete card.imageUrl;
         delete card.imageValidatedAt;
-      }
-    }
-    const expiredKeys = new Set((attempts.data || []).filter(row => row.response?.deliveryMode === "provider_url" && row.response?.sourceExpiredAt)
-      .map(row => String(row.client_idempotency_key)));
-    for (const card of document.cards) if (!verifiedChainOriginals.has(card.id) && expiredKeys.has(String(card.imageClientRequestId || ""))) {
-      Object.assign(card, storyboardImageUnavailablePatch("expired"));
-      const row = (attempts.data || []).find(item => item.client_idempotency_key === card.imageClientRequestId);
-      if (/^[a-f0-9]{64}$/u.test(String(row?.record_id))) {
-        card.imageRef = { schema: "generated_image_ref.v1", recordId: String(row!.record_id) };
-        card.imageRecordId = String(row!.record_id);
-        card.imageDeliveryMode = "provider_url";
       }
     }
   }
@@ -463,7 +471,7 @@ export async function GET(request: Request) {
         const result = await db.from("storyboard_projects").select("*").eq("owner_id", user.id).eq("id", id).eq("deleted", false).maybeSingle();
         if (result.error) throw result.error;
         if (!result.data) return json({ code: "PROJECT_NOT_FOUND", error: "任务不存在或无权访问" }, 404);
-        const hydrated = await hydrate(db, user.id, result.data.document as Document);
+        const hydrated = await hydrate(db, user.id, user.role, result.data.document as Document);
         return json({ project: { ...summary(result.data), document: hydrated.document } });
       }
       const offset = z.coerce.number().int().nonnegative().max(100000).parse(url.searchParams.get("offset") || 0);
@@ -472,6 +480,7 @@ export async function GET(request: Request) {
       const hydrated = await Promise.allSettled(page.map((row) => hydrate(
         db,
         user.id,
+        user.role,
         row.document as Document,
       )));
       const projectSummaries = page.map((row, index) => summaryWithDocument(

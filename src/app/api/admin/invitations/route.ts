@@ -1,6 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { verifyAdminToken } from "@/lib/admin-auth";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
+import { INVITATION_LEDGER_FILTERS, filterInvitationLedger, type InvitationLedgerFilter } from "@/lib/invitation-ledger-scope";
+import { authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
 
 type InvitationRecord = {
   id: string;
@@ -72,6 +74,8 @@ type InvitationUser = {
   cash_balance: number | null;
 };
 
+type InvitationPerson = Partial<InvitationUser> & { accountAvailable: boolean };
+
 type PendingAction = "risk_review" | "invitee_package" | "registration_reward" | "activation_reward";
 
 type InvitationWorkflow = {
@@ -99,8 +103,8 @@ type InvitationViewRecord = {
   risk_reasons: string[];
   risk_review_note: string | null;
   risk_reviewed_at: string | null;
-  inviter: Partial<InvitationUser>;
-  invitee: Partial<InvitationUser>;
+  inviter: InvitationPerson;
+  invitee: InvitationPerson;
   rewards: RewardGrant[];
   package_assignment: PackageAssignment | null;
   workflow: InvitationWorkflow;
@@ -162,6 +166,7 @@ function normalizePackageReward(rewards: RewardGrant[], assignment?: PackageAssi
 function invitationWorkflow(
   row: InvitationRecord,
   rewards: RewardGrant[],
+  accounts: { inviter: boolean; invitee: boolean },
   assignment?: PackageAssignment | null,
 ): InvitationWorkflow {
   const byStage = new Map(rewards.map((reward) => [reward.reward_stage, reward]));
@@ -174,9 +179,9 @@ function invitationWorkflow(
   if (riskStatus === "review") {
     pendingActions.push("risk_review");
   } else if (riskStatus !== "blocked") {
-    if (!packageCompleted) pendingActions.push("invitee_package");
-    if (!registrationCompleted) pendingActions.push("registration_reward");
-    if (Boolean(row.invitee_activated) && !activationCompleted) pendingActions.push("activation_reward");
+    if (accounts.invitee && !packageCompleted) pendingActions.push("invitee_package");
+    if (accounts.inviter && !registrationCompleted && byStage.get("registration")?.eligibility_at) pendingActions.push("registration_reward");
+    if (accounts.inviter && Boolean(row.invitee_activated) && !activationCompleted && byStage.get("activation")?.eligibility_at) pendingActions.push("activation_reward");
   }
 
   const registrationStageCompleted = packageCompleted && registrationCompleted;
@@ -287,12 +292,27 @@ function buildInvitationCsv(records: InvitationViewRecord[], stats: Record<strin
 
 // GET /api/admin/invitations — 管理员查看邀请记录（含邀请人/被邀请人详情+会员状态）
 // 原实现使用 executeSql（PG直连），现改为 Supabase 客户端 + 手动拼合
-export async function GET(request: Request) {
+export async function GET(request: NextRequest) {
   try {
     const supabase = getSupabaseClient();
     const adminUserId = await requireAdminUserId(request);
     if (!adminUserId) {
       return NextResponse.json({ error: "登录已过期" }, { status: 401 });
+    }
+
+    const params = new URL(request.url).searchParams;
+    const exporting = params.get("format") === "csv";
+    const memberId = params.get("member") || "";
+    const query = params.get("q") || "";
+    const filter = params.get("status") || "all";
+    let canManagePackages = false;
+    if (exporting) {
+      const authorization = await authorizeAdminCapability(request, "billing.export", { requireStepUp: true, operation: "invitation_export" });
+      if (!authorization.ok) return authorization.response;
+      if (!INVITATION_LEDGER_FILTERS.some(value => value === filter)) {
+        return NextResponse.json({ error: "邀请账单筛选条件无效" }, { status: 400 });
+      }
+      canManagePackages = authorization.access.permissionKeys.includes("packages.manage");
     }
 
     // verifyAdminToken already checked the current database role and active state.
@@ -432,7 +452,7 @@ export async function GET(request: Request) {
         (rewardsByRecord.get(row.id) || []).sort((left, right) => left.reward_stage.localeCompare(right.reward_stage)),
         packageAssignment,
       );
-      const workflow = invitationWorkflow(row, normalizedRewards, packageAssignment);
+      const workflow = invitationWorkflow(row, normalizedRewards, { inviter: Boolean(inviter.id), invitee: Boolean(invitee.id) }, packageAssignment);
       return {
         record_id: row.id,
         inviter_id: row.inviter_id,
@@ -459,6 +479,7 @@ export async function GET(request: Request) {
         risk_reviewed_by: row.risk_reviewed_by || null,
         risk_review_note: row.risk_review_note || null,
         inviter: {
+          accountAvailable: Boolean(inviter.id),
           username: inviter.username || null,
           display_name: inviter.display_name || null,
           phone: inviter.phone || null,
@@ -468,6 +489,7 @@ export async function GET(request: Request) {
           cash_balance: inviter.cash_balance || null,
         },
         invitee: {
+          accountAvailable: Boolean(invitee.id),
           username: invitee.username || null,
           display_name: invitee.display_name || null,
           phone: invitee.phone || null,
@@ -482,18 +504,20 @@ export async function GET(request: Request) {
       };
     });
 
-    // 6. 统计
-    const totalRecords = records.length;
-    const activatedCount = records.filter(r => r.invitee_activated).length;
-    const totalInviters = new Set(records.map(r => r.inviter_id)).size;
-    const pendingRecords = result.filter((record) => record.workflow.immediatePending);
+    const selected = exporting ? filterInvitationLedger(result, {
+      memberId, query, filter: filter as InvitationLedgerFilter, canManagePackages,
+    }) : result;
+    const totalRecords = selected.length;
+    const activatedCount = selected.filter(record => record.invitee_activated).length;
+    const totalInviters = new Set(selected.map(record => record.inviter_id)).size;
+    const pendingRecords = selected.filter(record => record.workflow.immediatePending);
     const registrationPending = pendingRecords.filter((record) => record.workflow.pendingActions.includes("registration_reward")).length;
     const welcomePending = pendingRecords.filter((record) => record.workflow.pendingActions.includes("invitee_package")).length;
     const activationPending = pendingRecords.filter((record) => record.workflow.pendingActions.includes("activation_reward")).length;
     const pendingRecordCount = pendingRecords.length;
     const pendingActionCount = pendingRecords.reduce((total, record) => total + record.workflow.pendingActions.length, 0);
-    const riskPending = records.filter((record) => record.risk_status === "review").length;
-    const completedCount = result.filter((record) => record.workflow.completed).length;
+    const riskPending = selected.filter(record => record.risk_status === "review").length;
+    const completedCount = selected.filter(record => record.workflow.completed).length;
     const inactiveCount = totalRecords - activatedCount;
     const stats = {
       totalRecords,
@@ -510,8 +534,8 @@ export async function GET(request: Request) {
       riskPending,
     };
 
-    if (new URL(request.url).searchParams.get("format") === "csv") {
-      const csv = buildInvitationCsv(result, stats);
+    if (exporting) {
+      const csv = buildInvitationCsv(selected, stats);
       const fileName = `邀请关系账单-${new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" })}.csv`;
       return new Response(csv, {
         status: 200,

@@ -10,9 +10,15 @@ import FeaturedVoiceCard from '@/components/vs/FeaturedVoiceCard';
 import type { UserVoiceDto } from '@/lib/vs/user-voice-dto';
 import { AudioWaveform, BadgeCheck, Drama, Grid2X2, Heart, Mic2, Sparkles, UserRound, Video } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { clearCachedPreview } from '@/lib/vs/preview-cache';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 interface Voice {
   id: string;
+  recordId?: string;
   speakerId: string;
   name: string;
   description: string;
@@ -24,6 +30,7 @@ interface Voice {
   userId?: string;
   engine?: string;
   language?: string;
+  authorizationStatus?: UserVoiceDto['authorizationStatus'];
 }
 
 let sharedPublicCatalog: { expiresAt: number; promise: Promise<{ voices: Voice[]; total: number }> } | null = null;
@@ -95,6 +102,12 @@ function VoicesLibrary({userId,token}:{userId:string;token?:string|null}) {
   const [loading, setLoading] = useState(true);
   const [listError,setListError]=useState('');
   const [listRevision, setListRevision] = useState(0);
+  const personalTab = useRef<HTMLButtonElement>(null);
+  const removalTrigger = useRef<HTMLButtonElement | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<Voice | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState('');
+  const [removeStatus, setRemoveStatus] = useState('');
   const [searchQuery,setSearchQuery]=useState('');
   useEffect(()=>{const timer=setTimeout(()=>{setSearchQuery(search.trim());setPage(1);},250);return()=>clearTimeout(timer);},[search]);
   const [page, setPage] = useState(1);
@@ -189,6 +202,31 @@ function VoicesLibrary({userId,token}:{userId:string;token?:string|null}) {
     if(voice)void saveFavorite({ ...voice, name:voice.name || voiceId });
   };
 
+  async function removePersonalVoice() {
+    if (!token || !removeTarget?.recordId || removing) return;
+    setRemoving(true);
+    setRemoveError('');
+    try {
+      const response = await fetch('/api/voice/user-voices?id=' + encodeURIComponent(removeTarget.recordId), {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer ' + token },
+        signal: AbortSignal.timeout(15_000),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.success !== true) throw new Error(result?.error || '音色暂时无法移除');
+      void clearCachedPreview(removeTarget.speakerId, userId);
+      setVoices(previous => previous.filter(voice => voice.recordId !== removeTarget.recordId));
+      setTotal(previous => Math.max(0, previous - 1));
+      setRemoveStatus(`已移除${removeTarget.name}`);
+      setRemoveTarget(null);
+      setListRevision(revision => revision + 1);
+    } catch (error) {
+      setRemoveError(error instanceof Error ? error.message : '音色暂时无法移除，请重试');
+    } finally {
+      setRemoving(false);
+    }
+  }
+
   const filteredVoices=voices;
 
   const totalPages = Math.ceil(total / pageSize);
@@ -197,6 +235,7 @@ function VoicesLibrary({userId,token}:{userId:string;token?:string|null}) {
 
   return (
     <div className="vs-page-container">
+      {removeStatus && <p role="status" className="mb-4 text-sm text-[var(--vs-text)]">{removeStatus}</p>}
       {favoriteError && <p role="alert" className="mb-4 rounded-lg border border-amber-400/40 p-3 text-amber-200">{favoriteError}</p>}
       {/* 标题区 */}
       <div className="vs-page-hero">
@@ -236,6 +275,7 @@ function VoicesLibrary({userId,token}:{userId:string;token?:string|null}) {
             return (
               <button
                 key={c.value}
+                ref={c.value === '我的定制' ? personalTab : undefined}
                 data-workbench-control="choice"
                 onClick={() => { setActiveCategory(c.value); setPage(1); }}
                 aria-pressed={isActive}
@@ -454,12 +494,23 @@ function VoicesLibrary({userId,token}:{userId:string;token?:string|null}) {
                   speakerId: voice.speakerId,
                   name: voice.name,
                   tags: voice.tags,
-                  description: voice.description,
+                  description: voice.authorizationStatus === 'unavailable' ? '音色授权不可用'
+                    : voice.authorizationStatus === 'unknown' ? '音色授权状态暂时无法核对' : voice.description,
                   gender: voice.gender,
                 }}
+                previewDisabled={voice.authorizationStatus === 'unavailable'}
                 isFavorite={favorites.has(voice.speakerId)}
                 onToggleFavorite={() => toggleFavorite(voice.speakerId)}
-                onUseInWorkspace={() => router.push(`/voice-studio/workspace?speaker=${encodeURIComponent(voice.speakerId)}&preload=true`)}
+                onRemove={activeCategory === '我的定制' && voice.recordId
+                  ? event => {
+                    removalTrigger.current = event.currentTarget;
+                    setRemoveStatus('');
+                    setRemoveError('');
+                    setRemoveTarget(voice);
+                  }
+                  : undefined}
+                onUseInWorkspace={voice.authorizationStatus !== 'unavailable'
+                  ? () => router.push(`/voice-studio/workspace?speaker=${encodeURIComponent(voice.speakerId)}&preload=true`) : undefined}
                 actionLabel="合成"
                 compact
               />
@@ -488,6 +539,25 @@ function VoicesLibrary({userId,token}:{userId:string;token?:string|null}) {
           )}
         </>
       )}
+      <AlertDialog open={Boolean(removeTarget)} onOpenChange={open => { if (!open && !removing) setRemoveTarget(null); }}>
+        <AlertDialogContent onCloseAutoFocus={event => {
+          event.preventDefault();
+          const originalControl = removalTrigger.current;
+          (originalControl?.isConnected ? originalControl : personalTab.current)?.focus();
+        }}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>移除个人音色</AlertDialogTitle>
+            <AlertDialogDescription>移除「{removeTarget?.name}」后，新的试听和合成将停用。已生成的作品仍可在历史记录中查看。</AlertDialogDescription>
+          </AlertDialogHeader>
+          {removeError && <p role="alert" className="text-sm text-destructive">{removeError}</p>}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removing}>取消</AlertDialogCancel>
+            <AlertDialogAction disabled={removing} onClick={event => { event.preventDefault(); void removePersonalVoice(); }}>
+              {removing ? '正在移除…' : '确认移除'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

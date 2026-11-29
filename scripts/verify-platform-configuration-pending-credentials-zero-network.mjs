@@ -37,6 +37,7 @@ const db = {
     }; return query;
   },
   async rpc(name, p) {
+    if (name === 'prepare_pool_admission') return { data: [], error: null };
     if (name === 'platform_configuration_order_map') return { data: {}, error: null };
     if (name === 'read_platform_model_mutation_receipt') {
       const receipt = state.receipts.find(row => row.actor === p.p_actor_id && row.requestId === p.p_request_id);

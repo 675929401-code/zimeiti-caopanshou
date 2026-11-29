@@ -11,7 +11,9 @@ const typeLabels: Record<AdminPluginType, string> = {
 const fieldClass = "w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)]";
 const buttonClass = "rounded-lg border border-[var(--border)] px-3 py-2 text-sm hover:bg-[var(--accent)] disabled:opacity-50";
 
-export function PluginManagementTab({ token }: { token: string | null }) {
+export function PluginManagementTab({ token, onCatalogChange, onDirtyChange }: {
+  token: string | null; onCatalogChange?: () => void; onDirtyChange?: (dirty: boolean) => void;
+}) {
   const [plugins, setPlugins] = useState<AdminPluginRecord[]>([]);
   const [roles, setRoles] = useState<Record<string, SystemRole>>({});
   const [loading, setLoading] = useState(true);
@@ -23,6 +25,9 @@ export function PluginManagementTab({ token }: { token: string | null }) {
   const [unknownSave, setUnknownSave] = useState(false);
   const mutationLock = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
+  const dirty = unknownSave || Boolean(form && JSON.stringify(form) !== JSON.stringify(createAdminPluginForm(editing)));
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
   const load = useCallback(async () => {
     if (!token) { setLoading(false); setError("请先登录管理员账户"); return false; }
@@ -38,7 +43,7 @@ export function PluginManagementTab({ token }: { token: string | null }) {
   useEffect(() => { void load(); }, [load]);
 
   const open = (plugin?: AdminPluginRecord) => {
-    if (saving || unknownSave) return;
+    if (saving || unknownSave || (dirty && !window.confirm("放弃尚未保存的插件修改？"))) return;
     setEditing(plugin); setForm(createAdminPluginForm(plugin)); setError(""); setNotice("");
     requestAnimationFrame(() => formRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
@@ -62,8 +67,9 @@ export function PluginManagementTab({ token }: { token: string | null }) {
         setError(typeof body.error === "string" ? body.error : "保存未通过，请检查配置"); return;
       }
       if (!body.plugin?.id || (editing && body.plugin.id !== editing.id)) throw new Error("SAVE_RECEIPT_INVALID");
-      setForm(null); setEditing(undefined); setNotice("插件已保存。");
-      await load();
+      setForm(null); setEditing(undefined);
+      onCatalogChange?.();
+      setNotice(await load() ? "插件已保存，列表已重新读取。" : "插件保存已确认，请重新读取插件列表核对。");
     } catch { setUnknownSave(true); setError("保存结果尚未确认，请刷新插件列表核对后再操作。"); }
     finally { mutationLock.current = false; setSaving(false); }
   };
@@ -73,9 +79,11 @@ export function PluginManagementTab({ token }: { token: string | null }) {
     try {
       const response = await fetch(`/api/admin/plugins?id=${encodeURIComponent(plugin.id)}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20000) });
       const body = await response.json();
+      if (!response.ok && response.status < 500) { setError(body.error || "插件删除未获批准"); return; }
       if (!response.ok || body.success !== true) throw new Error("DELETE_UNCONFIRMED");
       if (editing?.id === plugin.id) { setEditing(undefined); setForm(null); }
-      setNotice("插件已删除。"); await load();
+      onCatalogChange?.();
+      setNotice(await load() ? "插件已删除。" : "插件删除已确认，请重新读取列表核对。");
     } catch { setUnknownSave(true); setError("删除结果尚未确认，请刷新插件列表核对。"); }
     finally { mutationLock.current = false; setSaving(false); }
   };
@@ -111,7 +119,7 @@ export function PluginManagementTab({ token }: { token: string | null }) {
           <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={form.isActive} onChange={(event) => patch({ isActive: event.target.checked })} />启用插件</label>
           <p className="text-xs text-[var(--muted-foreground)] sm:col-span-2">新增插件默认未启用。启用有系统用途的插件后，同用途插件按平台规则切换。</p>
         </fieldset>
-        <div className="flex gap-2"><button className={buttonClass} type="submit" disabled={saving || unknownSave}>{saving ? "保存中…" : "保存插件"}</button><button className={buttonClass} type="button" disabled={saving || unknownSave} onClick={() => { setForm(null); setEditing(undefined); }}>取消编辑</button></div>
+        <div className="flex gap-2"><button className={buttonClass} type="submit" disabled={saving || unknownSave}>{saving ? "保存中…" : "保存插件"}</button><button className={buttonClass} type="button" disabled={saving || unknownSave} onClick={() => { if (!dirty || window.confirm("放弃尚未保存的插件修改？")) { setForm(null); setEditing(undefined); } }}>取消编辑</button></div>
       </form>}
       {loading ? <p role="status">正在读取插件…</p> : plugins.length === 0 ? <p className="rounded-xl border border-dashed border-[var(--border)] p-6 text-sm">暂无插件，点击“添加插件”开始配置。</p> : <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">{plugins.map((plugin) => <article key={plugin.id} data-plugin-id={plugin.id} className="min-w-0 space-y-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="break-words font-semibold">{plugin.name}</h4><span className="text-xs text-[var(--muted-foreground)]">{plugin.is_active ? "已启用" : "未启用"}</span></div>

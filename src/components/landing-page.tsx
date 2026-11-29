@@ -7,6 +7,7 @@ import { LpStarfield } from "@/components/landing/lp-starfield";
 import { LpDemo, type LpDemoKind } from "@/components/landing/lp-demos";
 import { LpReveal } from "@/components/landing/lp-reveal";
 import { SoftWhiteLanding } from "@/components/landing/soft-white-landing";
+import { normalizeAuthRedirect } from "@/features/public-auth/safe-auth-redirect";
 import "@/components/landing/landing-fx.css";
 import {
   Sparkles, Bot, Music, Palette, Film,
@@ -41,9 +42,17 @@ interface LandingPageProps {
 export function LandingPage({ onEnterApp }: LandingPageProps) {
   const { checkAuth, dispatch } = useApp();
   const [showLogin, setShowLogin] = useState(false);
+
+  // /login 与 /?login=1 都从这里打开首页登录抽屉。
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("login") === "1") setShowLogin(true);
+  }, []);
   /* SSR 安全初始化：服务端默认 false（浅色），客户端 hydration 后立即同步真实主题 */
   const [isDark, setIsDark] = useState(false);
   const [themeId, setThemeId] = useState("");
+  const standardTheme = !themeId || ["soft-white", "lattice", "crystal-aurora", "stellar-blue"].includes(themeId);
   const [activeSection, setActiveSection] = useState(0);
   const [scrolled, setScrolled] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -52,10 +61,16 @@ export function LandingPage({ onEnterApp }: LandingPageProps) {
   // 监听登录成功事件 — LoginForm 登录成功后 dispatch "auth-state-changed"
   // 此时调用 checkAuth() 更新全局 auth 状态，再通过 onEnterApp 进入应用
   useEffect(() => {
-    const handleAuthChange = () => {
+    const handleAuthChange = async () => {
       // 重置 view 为应用广场，避免上次停留在 chat 状态
       dispatch({ type: "SET_VIEW", payload: "marketplace" });
-      checkAuth();
+      await checkAuth();
+      const token = localStorage.getItem("auth_token")?.trim() || "";
+      const redirectTo = normalizeAuthRedirect(new URLSearchParams(window.location.search).get("redirect") ?? undefined, "");
+      if (token && redirectTo) {
+        window.location.assign(redirectTo);
+        return;
+      }
       // 通知父级进入应用（设置 sessionStorage entered_app 标记）
       onEnterApp?.();
     };
@@ -109,13 +124,24 @@ export function LandingPage({ onEnterApp }: LandingPageProps) {
     setShowLogin(true);
   }, [checkAuth, dispatch, onEnterApp]);
 
-  /* ESC 关闭登录面板 */
+  const closeLogin = useCallback(() => {
+    setShowLogin(false);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("login");
+      url.searchParams.delete("redirect");
+      window.history.replaceState(window.history.state, "", url.toString());
+    }
+  }, []);
+
   useEffect(() => {
-    if (!showLogin) return;
-    const fn = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) setShowLogin(false); };
-    document.addEventListener("keydown", fn);
-    return () => document.removeEventListener("keydown", fn);
-  }, [showLogin]);
+    if (!showLogin || standardTheme) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) closeLogin();
+    };
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
+  }, [closeLogin, showLogin, standardTheme]);
 
   const scrollToSection = useCallback((idx: number) => {
     const target = sectionRefs.current[idx];
@@ -126,8 +152,8 @@ export function LandingPage({ onEnterApp }: LandingPageProps) {
 
   // 四套标准主题共享同一套业务首页结构，仅由主题 token 改变视觉。
   // 首次服务端渲染时 themeId 为空，也直接输出统一首页，避免水合后换页闪烁。
-  if (!themeId || themeId === "soft-white" || themeId === "lattice" || themeId === "crystal-aurora" || themeId === "stellar-blue") {
-    return <SoftWhiteLanding showLogin={showLogin} onLoginClick={handleLoginClick} onCloseLogin={() => setShowLogin(false)} />;
+  if (standardTheme) {
+    return <SoftWhiteLanding showLogin={showLogin} onLoginClick={handleLoginClick} onCloseLogin={closeLogin} />;
   }
 
   // CSS 变量 — 深色：紫青极光 / 浅色：淡蓝渐变（更高级）

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getTokenFromHeaders, verifyToken } from "@/lib/auth";
@@ -94,6 +95,11 @@ function sanitizeContext(value: unknown, depth = 0): unknown {
   return sanitized;
 }
 
+function feedbackReceiptId(userId: string, conversationId: string | null, messageId: string): string {
+  const digest = createHash("sha256").update(JSON.stringify(["chat-reply-feedback-v1", userId, conversationId, messageId])).digest("hex");
+  return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+}
+
 export async function POST(request: Request) {
   const token = getTokenFromHeaders(request.headers);
   if (!token) return NextResponse.json({ error: "未授权" }, { status: 401 });
@@ -108,30 +114,40 @@ export async function POST(request: Request) {
     }
 
     const body = parsed.data;
-    const context = sanitizeContext(body.context) as Record<string, unknown>;
+    const manual = body.problem_type === "manual_report";
+    const conversationId = body.conversation_id && body.conversation_id.length <= 100 ? body.conversation_id : null;
+    const messageId = manual && typeof body.context.message_id === "string" && /^[A-Za-z0-9_-]{1,128}$/u.test(body.context.message_id)
+      ? body.context.message_id : null;
+    const preliminaryOutcome = body.context.outcome === "unknown" ? "unknown" : "failed";
     const client = getSupabaseClient();
-    const { data, error } = await client
-      .from("diagnostic_logs")
-      .insert({
-        user_id: auth.userId,
-        username: auth.username || null,
-        display_name: auth.displayName || auth.username || null,
-        problem_type: body.problem_type,
-        severity: body.severity,
-        description: redactOperationText(body.description, 2000) || "已记录异常",
-        context,
-        conversation_id: body.conversation_id || null,
-        agent_id: body.agent_id || null,
-        agent_name: redactOperationText(body.agent_name, 120),
-        user_agent: (request.headers.get("user-agent") || "").slice(0, 512) || null,
-        page_url: sanitizePageUrl(body.page_url),
-        status: "pending",
-      })
-      .select("id, created_at")
-      .single();
+    const receiptId = messageId ? feedbackReceiptId(auth.userId, conversationId, messageId) : null;
+    const row = {
+      user_id: auth.userId,
+      username: manual ? null : auth.username || null,
+      display_name: manual ? null : auth.displayName || auth.username || null,
+      problem_type: body.problem_type,
+      severity: manual ? "medium" : body.severity,
+      description: manual ? "会员反馈聊天回复故障" : redactOperationText(body.description, 2000) || "已记录异常",
+      context: manual ? { source: "chat_reply", outcome: preliminaryOutcome, ...(messageId ? { message_id: messageId } : {}) }
+        : sanitizeContext(body.context) as Record<string, unknown>,
+      conversation_id: conversationId,
+      agent_id: manual ? null : body.agent_id || null,
+      agent_name: manual ? null : redactOperationText(body.agent_name, 120),
+      user_agent: manual ? null : (request.headers.get("user-agent") || "").slice(0, 512) || null,
+      page_url: manual ? "/" : sanitizePageUrl(body.page_url),
+      status: "pending",
+    };
+    const logs = client.from("diagnostic_logs");
+    let { data, error } = receiptId
+      ? await logs.upsert({ ...row, id: receiptId }, { onConflict: "id", ignoreDuplicates: true }).select("id, created_at").maybeSingle()
+      : await logs.insert(row).select("id, created_at").single();
+    if (receiptId && !error && !data) {
+      ({ data, error } = await client.from("diagnostic_logs").select("id, created_at")
+        .eq("id", receiptId).eq("user_id", auth.userId).eq("problem_type", "manual_report").maybeSingle());
+    }
 
-    if (error) {
-      console.error("[diagnostic-logs] insert failed", { code: error.code });
+    if (error || typeof data?.id !== "string") {
+      console.error("[diagnostic-logs] insert failed", { code: error?.code ?? "RECEIPT_MISSING" });
       return NextResponse.json({ error: "上报失败" }, { status: 500 });
     }
 

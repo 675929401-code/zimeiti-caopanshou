@@ -433,7 +433,7 @@
   display: grid;
   gap: 4px;
   border: 1px solid var(--as-line);
-  border-left: 3px solid var(--as-info);
+  border-left: 1px solid var(--as-info);
   border-radius: 10px;
   padding: 10px;
   background: color-mix(in srgb, var(--as-surface-strong) 88%, transparent);

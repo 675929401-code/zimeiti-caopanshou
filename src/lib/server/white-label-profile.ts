@@ -2,6 +2,7 @@ import "server-only";
 
 import type { PlatformBrandAssetPurpose } from "@/lib/branding/contracts";
 import type { WhiteLabelDraftInput } from "@/lib/white-label-profile-contract";
+import { parseWhiteLabelAppearance, type WhiteLabelAppearance, type WhiteLabelAccessCheck } from "@/lib/white-label-appearance";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 import type { StorageProviderType } from "@/storage/object";
 
@@ -15,6 +16,10 @@ export interface WhiteLabelProfileSummary {
   brandDescription: string;
   contact: { name: string; wechat: string; phone: string; email: string };
   draftAssetIds: Partial<Record<PlatformBrandAssetPurpose, string>>;
+  appearance: WhiteLabelAppearance;
+  paused: boolean;
+  accessCheck: WhiteLabelAccessCheck | null;
+  hasPendingDraft: boolean;
   lifecycleStatus: string;
   revision: number;
   brandGeneration: number;
@@ -36,7 +41,7 @@ export interface WhiteLabelProfileSummary {
 }
 
 export interface WhiteLabelAdminState {
-  schemaVersion: 2;
+  schemaVersion: 3;
   asOf: string;
   runtimePublicationReady: boolean;
   profiles: WhiteLabelProfileSummary[];
@@ -127,6 +132,10 @@ function profile(value: unknown): WhiteLabelProfileSummary {
     draftAssetIds: Object.fromEntries(
       Object.entries(record(row.draftAssetIds)).filter(([, value]) => typeof value === "string"),
     ) as Partial<Record<PlatformBrandAssetPurpose, string>>,
+    appearance: parseWhiteLabelAppearance(row.appearance),
+    paused: row.paused === true,
+    hasPendingDraft: row.hasPendingDraft === true,
+    accessCheck: row.accessCheck && typeof row.accessCheck === "object" ? row.accessCheck as WhiteLabelAccessCheck : null,
     lifecycleStatus: text(row.lifecycleStatus),
     revision: Number(row.revision || 0),
     brandGeneration: Number(row.brandGeneration || 0),
@@ -149,16 +158,16 @@ function profile(value: unknown): WhiteLabelProfileSummary {
 }
 
 export async function readWhiteLabelAdminState(): Promise<WhiteLabelAdminState> {
-  const { data, error } = await (getSupabaseAdminClient() as unknown as RpcClient).rpc("read_white_label_admin_state");
+  const { data, error } = await (getSupabaseAdminClient() as unknown as RpcClient).rpc("read_white_label_site_admin_state");
   if (error) throw databaseError(error);
   const root = record(data);
-  if (![1, 2].includes(Number(root.schemaVersion)) || !Array.isArray(root.profiles)) {
+  if (Number(root.schemaVersion) !== 3 || !Array.isArray(root.profiles)) {
     throw new WhiteLabelAuthorityError("贴牌配置读回格式无效", "WHITE_LABEL_STATE_INVALID");
   }
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     asOf: text(root.asOf),
-    runtimePublicationReady: Number(root.schemaVersion) === 2,
+    runtimePublicationReady: true,
     profiles: root.profiles.map(profile),
   };
 }
@@ -169,25 +178,8 @@ export async function saveWhiteLabelDraft(params: {
   actorId: string;
   requestKey: string;
 }): Promise<Record<string, unknown>> {
-  const { draft } = params;
-  const { data, error } = await (getSupabaseAdminClient() as unknown as RpcClient).rpc("save_white_label_draft_v2_atomic", {
-    p_profile_id: draft.profileId,
-    p_expected_revision: draft.expectedRevision,
-    p_brand_name: draft.brandName,
-    p_brand_short_name: draft.brandShortName,
-    p_contact_name: draft.contact.name,
-    p_contact_wechat: draft.contact.wechat,
-    p_contact_phone: draft.contact.phone,
-    p_contact_email: draft.contact.email,
-    p_requested_hostname: draft.domain.requestedHostname,
-    p_ascii_hostname: draft.domain.asciiHostname,
-    p_unicode_hostname: draft.domain.unicodeHostname,
-    p_expected_txt_name: draft.domain.expectedTxtName,
-    p_verification_token_hash: params.tokenHash,
-    p_verification_token_hint: params.tokenHash.slice(0, 8),
-    p_brand_slogan: draft.brandSlogan,
-    p_brand_description: draft.brandDescription,
-    p_asset_ids: draft.assetIds,
+  const { data, error } = await (getSupabaseAdminClient() as unknown as RpcClient).rpc("save_white_label_site_draft", {
+    p_draft: { ...params.draft, tokenHash: params.tokenHash },
     p_actor_id: params.actorId,
     p_request_key: params.requestKey,
   });
@@ -209,6 +201,47 @@ export async function publishWhiteLabelDraft(params: {
   });
   if (error) throw databaseError(error);
   return record(data);
+}
+
+export async function setWhiteLabelSiteAccess(params: {
+  profileId: string; expectedRevision: number; paused: boolean; actorId: string; requestKey: string;
+}) {
+  const { data, error } = await (getSupabaseAdminClient() as unknown as RpcClient).rpc("set_white_label_site_access", {
+    p_profile_id: params.profileId,
+    p_expected_revision: params.expectedRevision,
+    p_paused: params.paused,
+    p_actor_id: params.actorId,
+    p_request_key: params.requestKey,
+  });
+  if (error) throw databaseError(error);
+  return record(data);
+}
+
+export async function recordWhiteLabelAccessCheck(profileId: string, expectedRevision: number, check: WhiteLabelAccessCheck) {
+  const { error } = await (getSupabaseAdminClient() as unknown as RpcClient).rpc("record_white_label_access_check", {
+    p_profile_id: profileId, p_expected_revision: expectedRevision, p_access_check: check,
+  });
+  if (error) throw databaseError(error);
+}
+
+export async function readWhiteLabelDraftAsset(profileId: string, assetId: string) {
+  const { data, error } = await (getSupabaseAdminClient() as unknown as RpcClient).rpc("read_white_label_draft_asset", {
+    p_profile_id: profileId, p_asset_id: assetId,
+  });
+  if (error) throw databaseError(error);
+  const row = record(Array.isArray(data) ? data[0] : null);
+  if (!row.id) return null;
+  const provider = text(row.storage_provider);
+  const bytes = Number(row.bytes);
+  const sha256 = text(row.sha256);
+  const key = text(row.storage_key);
+  const mimeType = text(row.mime_type);
+  if (!["local", "tencent_cos", "coze_s3"].includes(provider) || !key ||
+      !["image/png", "image/jpeg", "image/webp"].includes(mimeType) ||
+      !/^[a-f0-9]{64}$/u.test(sha256) || !Number.isInteger(bytes) || bytes < 1 || bytes > 5 * 1024 * 1024) {
+    throw new WhiteLabelAuthorityError("贴牌素材记录无效", "WHITE_LABEL_ASSET_INVALID");
+  }
+  return { provider: provider as StorageProviderType, key, bytes, sha256, mimeType };
 }
 
 export async function registerWhiteLabelAsset(params: {
@@ -267,7 +300,7 @@ export async function recordWhiteLabelDomainVerification(params: {
   actorId: string;
   requestKey: string;
 }): Promise<Record<string, unknown>> {
-  const { data, error } = await (getSupabaseAdminClient() as unknown as RpcClient).rpc("record_white_label_domain_verification", {
+  const { data, error } = await (getSupabaseAdminClient() as unknown as RpcClient).rpc("record_white_label_site_verification", {
     p_profile_id: params.profileId,
     p_expected_revision: params.expectedRevision,
     p_passed: params.passed,

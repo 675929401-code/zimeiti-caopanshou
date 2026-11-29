@@ -5,7 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useApp } from "@/contexts/app-context";
 import { bipStep, BIP_STEPS, BIP_CATEGORY, BIP_CATEGORY_LABEL, TASK_CATEGORIES, displayCategory, matchesDisplayCategory } from "@/lib/business-ip/catalog";
-import { getAuthorizedAgentDisplayKeys, isAgentAuthorizedInSnapshot } from "@/lib/agent-category-access";
+import { getAuthorizedAgentDisplayKeys, getIndependentAgentCategoryKey, isAgentAuthorizedInSnapshot, isAgentNavigationKey } from "@/lib/agent-category-access";
+import { MARKETPLACE_LAYOUT_GROUPS, MARKETPLACE_LAYOUT_UPDATE, announceMarketplaceLayout, compactMarketplaceNavigation, isLegacyMarketplaceGroup, resolveMarketplaceCard } from "@/lib/marketplace-layout";
 import { isUnboundCatalogAgent } from "@/lib/agent-catalog-lifecycle";
 import { Search, Sparkles, X, Layout, Pencil, LayoutGrid, AppWindow, UsersRound, Eraser, Scissors, Palette, FileSearch, Film, PenTool, Mic, Bot, UserRound, Video, Image, Music, BookOpen, Globe, ShoppingBag, Megaphone, MessageSquare, Puzzle, Clapperboard, Wrench, Heart, ChevronLeft, ChevronRight } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,13 +18,16 @@ import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import {
   consumeMarketplaceShowAllRequest,
+  getPrimaryNavigationItem,
   getPrimaryNavigationLabel,
   isPrimaryNavigationKey,
   MARKETPLACE_SHOW_ALL_EVENT,
   PRIMARY_NAVIGATION,
   PRIMARY_NAVIGATION_ORDER,
   resolvePrimaryNavigationKey,
+  requestMarketplaceShowAll,
 } from "@/lib/marketplace-navigation";
+import type { MarketplaceNavigationEntry } from "@/lib/marketplace-navigation-version";
 import { useAgentFavorites } from "@/hooks/use-agent-favorites";
 import { useMemberPermissions } from "@/components/member-permission-boundary";
 import { PresetDialog } from "@/components/preset-dialog";
@@ -31,14 +35,18 @@ import { BusinessIpIntake } from "@/components/chat/business-ip-intake";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose,
 } from "@/components/ui/dialog";
-import { DEFAULT_CARD_LAYOUT, type PresetField, type CardLayout, getTitleFontFamily } from "@/types/coze";
-import { getClientBootstrapAgentCatalog } from "@/lib/client-bootstrap-cache";
+import { DEFAULT_CARD_LAYOUT, type Agent, type PresetField, type CardLayout, getTitleFontFamily } from "@/types/coze";
+import { getClientBootstrapAgentCatalog, getClientBootstrapLayout, invalidateClientBootstrapLayout } from "@/lib/client-bootstrap-cache";
 
 // 卡片标题默认字体：无衬线栈（衬线宋体与卡片 UI 风格割裂，仅当布局编辑器显式选字体时才用所选）
 const CARD_TITLE_FONT_FAMILY = "'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
 const MARKETPLACE_EAGER_AVATAR_COUNT = 8;
 const FAVORITES_CATEGORY = "favorites";
 const FAVORITE_HEART_CLEARANCE_PX = 40;
+
+function compareAgentOrder(left: Agent, right: Agent) {
+  return (left.sort_order ?? 0) - (right.sort_order ?? 0) || left.id.localeCompare(right.id);
+}
 const GOOGLE_TITLE_FONT_QUERIES: Record<string, string> = {
   "noto-serif-sc": "family=Noto+Serif+SC:wght@400;600;700;900",
   "noto-sans-sc": "family=Noto+Sans+SC:wght@400;500;600;700",
@@ -58,7 +66,6 @@ const LEARNER_AGENT_NAVIGATION_KEYS = [
   "task:获客转化",
   "自用",
 ] as const;
-const LEARNER_AGENT_NAVIGATION_KEY_SET = new Set<string>(LEARNER_AGENT_NAVIGATION_KEYS);
 
 async function loadAdminAgentRevisions(token: string, agentIds: string[]): Promise<Map<string, number>> {
   const wanted = new Set(agentIds);
@@ -219,8 +226,41 @@ interface CategoryItem {
 export function AgentMarketplace() {
   const router = useRouter();
   const pathname = usePathname();
-  const { state, dispatch, startChat, sendMessage, saveLayoutConfig, resetLayoutConfig, setPendingPresetMessage, selectConversation } = useApp();
+  const { state, dispatch, startChat, sendMessage, setPendingPresetMessage, selectConversation } = useApp();
   const { agents, view, layoutConfig, editMode, auth, isLoadingAgents } = state;
+
+  useEffect(() => {
+    let requestId = 0;
+    const refresh = async () => {
+      const current = ++requestId;
+      invalidateClientBootstrapLayout();
+      try {
+        const response = await getClientBootstrapLayout({ force: true });
+        const data = await response.json();
+        if (current === requestId && response.ok && data.layout) dispatch({ type: "SET_LAYOUT_CONFIG", payload: data.layout });
+      } catch { /* keep the last published layout */ }
+    };
+    const changed = (event: StorageEvent) => { if (event.key === MARKETPLACE_LAYOUT_UPDATE) void refresh(); };
+    window.addEventListener(MARKETPLACE_LAYOUT_UPDATE, refresh);
+    window.addEventListener("storage", changed);
+    return () => {
+      requestId++;
+      window.removeEventListener(MARKETPLACE_LAYOUT_UPDATE, refresh);
+      window.removeEventListener("storage", changed);
+    };
+  }, [dispatch]);
+
+  const writeMarketplaceLayout = async (reset = false) => {
+    const response = await fetch("/api/settings/layout", {
+      method: reset ? "DELETE" : "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth.token || ""}` },
+      ...(reset ? {} : { body: JSON.stringify({ layout: layoutConfig }) }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.success || !data.layout) throw new Error(data.error || "布局保存结果待核对");
+    dispatch({ type: "SET_LAYOUT_CONFIG", payload: data.layout });
+    announceMarketplaceLayout();
+  };
   const isAdmin = auth.user?.role === "admin";
   const memberPermission = useMemberPermissions();
   const grantedFeatureKeys = useMemo(
@@ -238,6 +278,14 @@ export function AgentMarketplace() {
   } = useAgentFavorites(auth.user?.id || "", auth.token);
   const [activeCategory, setActiveCategory] = useState("all");
   const [bipIntakeAgentId, setBipIntakeAgentId] = useState<string | null>(null);
+  const intakeOpener = useRef<HTMLDivElement>(null);
+  const restoreCardFocus = (event: Event) => {
+    const card = intakeOpener.current;
+    if (card?.isConnected && card.getClientRects().length) {
+      event.preventDefault();
+      card.focus({ preventScroll: true });
+    }
+  };
   const [viewFilter, setViewFilter] = useState<"all" | "view_only">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const learnerPermissionIdentityKey = state.auth.isAuthenticated
@@ -316,7 +364,7 @@ export function AgentMarketplace() {
         const navigationKeys = new Set<string>(
           rawNavigationKeys
             .map((key) => String(key || "").trim())
-            .filter((key) => LEARNER_AGENT_NAVIGATION_KEY_SET.has(key)),
+            .filter(isAgentNavigationKey),
         );
 
         setLearnerPermissionSnapshot({ identityKey, status: "ready", agentIds, navigationKeys });
@@ -354,8 +402,28 @@ export function AgentMarketplace() {
     if (consumeMarketplaceShowAllRequest()) applyShowAll();
     return () => window.removeEventListener(MARKETPLACE_SHOW_ALL_EVENT, handleShowAll);
   }, []);
-  const [dbCategories, setDbCategories] = useState<{ id?: string; name: string; icon?: string; description?: string; sort_order?: number; is_active?: boolean; visibility?: string; user_can_use?: boolean }[]>([]);
+  const [dbCategories, setDbCategories] = useState<{ id?: string; name: string; icon?: string; description?: string; sort_order?: number; is_active?: boolean; visibility?: string; user_can_use?: boolean; independent_member_access?: boolean }[]>([]);
+  const categoriesByName = useMemo(() => new Map(dbCategories.map(category => [category.name, category])), [dbCategories]);
+  const independentCategories = useMemo(() => dbCategories.flatMap(category => {
+    const key = getIndependentAgentCategoryKey(category);
+    if (!key || category.name === "自用" || category.visibility === "private") return [];
+    return [{ key, label: category.name, icon: category.icon || "📁", description: category.description || "" }];
+  }), [dbCategories]);
+  const displayCategoryForAgent = useCallback((agent: { id: string; name: string; category?: string }) => (
+    getIndependentAgentCategoryKey(categoriesByName.get(agent.category || "通用")) || displayCategory(agent)
+  ), [categoriesByName]);
   const [dbNavItems, setDbNavItems] = useState<{ id: string; name: string; icon: string; description: string; status: string; sort_order: number }[]>([]);
+  const [navigationProjection, setNavigationProjection] = useState<{
+    token: string; revision: number; entries: MarketplaceNavigationEntry[];
+  } | null>(null);
+  const navigationLoaded = !auth.token || navigationProjection?.token === auth.token;
+  const publishedNavigation = navigationLoaded && navigationProjection && navigationProjection.revision > 0
+    ? navigationProjection.entries : null;
+  const publishedNavigationByKey = useMemo(
+    () => new Map(publishedNavigation?.map((entry) => [entry.key, entry]) ?? []),
+    [publishedNavigation],
+  );
+
   const [presetAgent, setPresetAgent] = useState<{ id: string; name: string; iconUrl: string; presetFields: PresetField[] } | null>(null);
 
   // 自定义导航项
@@ -677,6 +745,29 @@ export function AgentMarketplace() {
       .catch((e: unknown) => { console.error("[agent-marketplace] fetchNavItems failed:", e instanceof Error ? e.message : e); });
   }, []);
 
+  useEffect(() => {
+    const token = auth.token;
+    if (!token) return;
+    const controller = new AbortController();
+    const refreshNavigation = async () => {
+      try {
+        const response = await fetch("/api/marketplace-navigation", {
+          headers: { Authorization: "Bearer " + token }, cache: "no-store", signal: controller.signal,
+        });
+        if (!response.ok || controller.signal.aborted) return;
+        const data = await response.json();
+        if (controller.signal.aborted) return;
+        const revision = Number.isSafeInteger(data.revision) ? Number(data.revision) : 0;
+        const entries = Array.isArray(data.entries) ? data.entries as MarketplaceNavigationEntry[] : [];
+        setNavigationProjection({ token, revision, entries });
+      } catch (error) {
+        if (!controller.signal.aborted) console.error("[agent-marketplace] fetchPublishedNavigation failed:", error);
+      }
+    };
+    void refreshNavigation();
+    return () => controller.abort();
+  }, [auth.token, memberPermission.snapshot?.revision]);
+
   // === 内联编辑处理 ===
   const startInlineEdit = (key: string, field: string, currentValue: string) => {
     setInlineEdit({ key, field, value: currentValue });
@@ -833,8 +924,9 @@ export function AgentMarketplace() {
       && !hiddenNavKeys.includes(key)
     ));
 
-    return [...PRIMARY_NAVIGATION_ORDER, ...Array.from(new Set(supplementalKeys))];
-  }, [builtInNavDefs, customNavItems, hiddenNavKeys, navOrder]);
+    const primaryKeys = !navigationLoaded ? ["marketplace"] : publishedNavigation?.map((entry) => entry.key) ?? PRIMARY_NAVIGATION_ORDER;
+    return [...primaryKeys, ...Array.from(new Set(supplementalKeys))];
+  }, [builtInNavDefs, customNavItems, hiddenNavKeys, navOrder, navigationLoaded, publishedNavigation]);
 
   const restorableHiddenNavKeys = useMemo(
     () => hiddenNavKeys.filter((key) => !isPrimaryNavigationKey(key)),
@@ -869,8 +961,8 @@ export function AgentMarketplace() {
     const fixedKeys = [BIP_CATEGORY, ...TASK_CATEGORIES.map(category => category.key), "自用"];
     const customKeys = customCategories.map(category => category.key).filter(key => !fixedKeys.includes(key as never));
     // 产品分类遵循稳定业务顺序；自定义分类在其后，避免本地旧排序再次把商业IP挤到后面。
-    return ["all", FAVORITES_CATEGORY, ...fixedKeys, ...customKeys];
-  }, [customCategories]);
+    return ["all", FAVORITES_CATEGORY, ...fixedKeys, ...independentCategories.map(category => category.key), ...customKeys];
+  }, [customCategories, independentCategories]);
 
   const learnerPermissionIsCurrent = isPermissionControlledIdentity
     && learnerPermissionSnapshot.identityKey === learnerPermissionIdentityKey;
@@ -898,8 +990,9 @@ export function AgentMarketplace() {
       "all",
       FAVORITES_CATEGORY,
       ...LEARNER_AGENT_NAVIGATION_KEYS.filter((key) => permittedKeys.has(key)),
+      ...independentCategories.filter(category => permittedKeys.has(category.key)).map(category => category.key),
     ];
-  }, [allCatKeys, agents, dbCategories, isPermissionControlledIdentity, learnerPermissionIsCurrent, learnerPermissionSnapshot.agentIds, learnerPermissionSnapshot.navigationKeys, learnerPermissionSnapshot.status]);
+  }, [allCatKeys, agents, dbCategories, isPermissionControlledIdentity, learnerPermissionIsCurrent, learnerPermissionSnapshot.agentIds, learnerPermissionSnapshot.navigationKeys, learnerPermissionSnapshot.status, independentCategories]);
 
   useEffect(() => {
     if (!visibleCatKeys.includes(activeCategory)) {
@@ -939,7 +1032,7 @@ export function AgentMarketplace() {
     if (!dragged || !target || dragged.category !== target.category) return;
     const currentIds = agents
       .filter((agent) => agent.category === dragged.category)
-      .sort((left, right) => (left.sort_order ?? 0) - (right.sort_order ?? 0) || left.id.localeCompare(right.id))
+      .sort(compareAgentOrder)
       .map((agent) => agent.id);
     const newOrder = [...currentIds];
     const fromIdx = newOrder.indexOf(dragAgentKey);
@@ -997,7 +1090,7 @@ export function AgentMarketplace() {
     const catItem = categories.find(c => c.key === catKey);
     const persistedCategory = catKey === "自用"
       ? "自用"
-      : dbCategories.find(category => category.name === catKey || category.id === catKey)?.name || null;
+      : dbCategories.find(category => category.name === catKey || category.id === catKey || getIndependentAgentCategoryKey(category) === catKey)?.name || null;
     if (!persistedCategory) {
       setMoveSuccessMsg(`「${catItem?.label || catKey}」是展示分组，暂无稳定分类值，未移动`);
       setTimeout(() => setMoveSuccessMsg(null), 3500);
@@ -1080,8 +1173,8 @@ export function AgentMarketplace() {
       ...TASK_CATEGORIES,
       { key:"自用", label:"内部工具", icon:"📌" },
     ];
-    return [...base, ...customCategories.filter(category => !base.some(item => item.key === category.key))];
-  }, [customCategories]);
+    return [...base, ...independentCategories, ...customCategories.filter(category => !base.some(item => item.key === category.key))];
+  }, [customCategories, independentCategories]);
 
   // Search must use the same effective values that cards render. Admin display
   // overrides are presentation data and never change the persisted agent row.
@@ -1126,7 +1219,7 @@ export function AgentMarketplace() {
         filtered = [];
       } else {
         filtered = filtered.filter((agent) => {
-          return isAgentAuthorizedInSnapshot(agent, learnerPermissionSnapshot.agentIds, learnerPermissionSnapshot.navigationKeys);
+          return isAgentAuthorizedInSnapshot(agent, learnerPermissionSnapshot.agentIds, learnerPermissionSnapshot.navigationKeys, categoriesByName.get(agent.category || "通用"));
         });
       }
     }
@@ -1154,7 +1247,10 @@ export function AgentMarketplace() {
       filtered = [];
     }
     if (activeCategory !== "all" && activeCategory !== FAVORITES_CATEGORY) {
-      filtered = filtered.filter((a) => matchesDisplayCategory(a, activeCategory));
+      filtered = filtered.filter(agent => {
+        const key = getIndependentAgentCategoryKey(categoriesByName.get(agent.category || "通用"));
+        return key ? key === activeCategory : matchesDisplayCategory(agent, activeCategory);
+      });
     }
     if (viewFilter === "view_only") {
       filtered = filtered.filter((a) => isAgentViewOnlyForUser(a));
@@ -1167,7 +1263,7 @@ export function AgentMarketplace() {
       ));
     }
     return filtered;
-  }, [agents, activeCategory, viewFilter, searchQuery, isAdmin, isPermissionControlledIdentity, learnerPermissionIsCurrent, learnerPermissionSnapshot.agentIds, learnerPermissionSnapshot.navigationKeys, learnerPermissionSnapshot.status, dbCategories, viewOnlyCategoryNames, favoriteAgentIds, favoritesLoaded, getAgentName, getAgentDesc]);
+  }, [agents, activeCategory, viewFilter, searchQuery, isAdmin, isPermissionControlledIdentity, learnerPermissionIsCurrent, learnerPermissionSnapshot.agentIds, learnerPermissionSnapshot.navigationKeys, learnerPermissionSnapshot.status, dbCategories, categoriesByName, viewOnlyCategoryNames, favoriteAgentIds, favoritesLoaded, getAgentName, getAgentDesc]);
 
   // 智能体排序：分类级排序 + 分类内sort_order排序
   // 规则：1) "全部"视图下，按侧边栏分类顺序排列，越靠左的分类其智能体越靠前
@@ -1180,14 +1276,14 @@ export function AgentMarketplace() {
       // 按分类分组
       const grouped = new Map<string, typeof filteredAgents>();
       filteredAgents.forEach(agent => {
-        const cat = displayCategory(agent);
+        const cat = displayCategoryForAgent(agent);
         if (!grouped.has(cat)) grouped.set(cat, []);
         grouped.get(cat)!.push(agent);
       });
 
       // 分类内按 sort_order 排序
       grouped.forEach((agents) => {
-        agents.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+        agents.sort(compareAgentOrder);
       });
 
       // 按分类顺序展平
@@ -1209,9 +1305,9 @@ export function AgentMarketplace() {
       return result;
     } else {
       // 特定分类：按 sort_order 排序
-      return [...filteredAgents].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+      return [...filteredAgents].sort(compareAgentOrder);
     }
-  }, [filteredAgents, visibleCatKeys, activeCategory]);
+  }, [filteredAgents, visibleCatKeys, activeCategory, displayCategoryForAgent]);
 
   const handleSelectAgent = (agentId: string) => {
     const agent = agents.find((a) => a.id === agentId);
@@ -1283,11 +1379,14 @@ export function AgentMarketplace() {
 
   // 动态样式 — 从全局 layoutConfig 读取（支持按分类独立覆盖）
   // 找到当前分类对应的分类对象，获取其 name
-  const activeCategoryObj = activeCategory === "all" ? null : dbCategories.find(c => c.id === activeCategory || c.name === activeCategory);
-  const categoryOverrides = layoutConfig.categoryOverrides;
-  const catOverride = activeCategoryObj?.id && categoryOverrides ? categoryOverrides[activeCategoryObj.id] : undefined;
-  const cl = catOverride ? { ...layoutConfig.card, ...catOverride } : layoutConfig.card;
-  const nl = layoutConfig.nav;
+  const fixedGroup = MARKETPLACE_LAYOUT_GROUPS.find(group => group.key === activeCategory);
+  const matchedCategory = dbCategories.find(c => c.id === activeCategory || c.name === activeCategory
+    || getIndependentAgentCategoryKey(c) === activeCategory
+    || (fixedGroup && !c.independent_member_access && isLegacyMarketplaceGroup(fixedGroup, c.name)));
+  const layoutCategoryKey = fixedGroup?.key || matchedCategory?.id;
+  const storedLayoutKey = layoutCategoryKey && layoutConfig.categoryOverrides?.[layoutCategoryKey] ? layoutCategoryKey : matchedCategory?.id;
+  const cl = resolveMarketplaceCard(layoutConfig, storedLayoutKey);
+  const nl = compactMarketplaceNavigation(layoutConfig.nav);
   const cal = layoutConfig.category;
   const clampUiNumber = (value: unknown, minimum: number, maximum: number, fallback: number) => {
     const numeric = Number(value);
@@ -1296,17 +1395,34 @@ export function AgentMarketplace() {
   const marketplaceShellStyle = {
     minWidth: 0,
     minHeight: 0,
-    "--market-nav-font-size": `${clampUiNumber(nl.fontSize, 14, 16, 15)}px`,
-    "--market-nav-icon-size": `${clampUiNumber(nl.iconSize, 16, 18, 17)}px`,
-    "--market-nav-padding-x": `${clampUiNumber(nl.buttonPaddingX, 7, 9, 8)}px`,
-    "--market-nav-padding-y": `${clampUiNumber(nl.buttonPaddingY, 6, 8, 7)}px`,
-    "--market-nav-gap": `${clampUiNumber(nl.buttonGap, 2, 4, 3)}px`,
-    "--market-nav-radius": `${clampUiNumber(nl.buttonBorderRadius, 8, 14, 10)}px`,
-    "--market-category-font-size": `${clampUiNumber(cal.fontSize, 16, 20, 16)}px`,
-    "--market-category-padding-x": `${clampUiNumber(cal.tagPaddingX, 8, 10, 9)}px`,
-    "--market-category-padding-y": `${clampUiNumber(cal.tagPaddingY, 6, 8, 7)}px`,
-    "--market-category-gap": `${clampUiNumber(cal.tagGap, 4, 6, 5)}px`,
-    "--market-category-radius": `${clampUiNumber(cal.tagBorderRadius, 8, 12, 10)}px`,
+    "--layout-nav-font-size": `${nl.fontSize}px`,
+    "--layout-nav-icon-size": `${nl.iconSize}px`,
+    "--layout-nav-padding-x": `${nl.buttonPaddingX}px`,
+    "--layout-nav-padding-y": `${nl.buttonPaddingY}px`,
+    "--layout-nav-gap": `${nl.buttonGap}px`,
+    "--layout-nav-radius": `${nl.buttonBorderRadius}px`,
+    "--layout-nav-container-x": `${nl.containerPaddingX}px`,
+    "--layout-nav-container-y": `${nl.containerPaddingY}px`,
+    "--layout-category-font-size": `${clampUiNumber(cal.fontSize, 10, 28, 14)}px`,
+    "--layout-category-padding-x": `${clampUiNumber(cal.tagPaddingX, 4, 60, 14)}px`,
+    "--layout-category-padding-y": `${clampUiNumber(cal.tagPaddingY, 0, 32, 7)}px`,
+    "--layout-category-gap": `${clampUiNumber(cal.tagGap, 0, 40, 4)}px`,
+    "--layout-category-radius": `${clampUiNumber(cal.tagBorderRadius, 0, 48, 8)}px`,
+    "--layout-card-height": cl.cardHeight > 0 ? `${cl.cardHeight}px` : "auto",
+    "--layout-card-gap": `${Math.max(0, cl.gapX)}px`,
+    "--layout-card-padding": `${Math.max(0, cl.paddingY)}px ${Math.max(0, cl.paddingX)}px`,
+    "--layout-card-radius": `${Math.max(0, cl.borderRadius)}px`,
+    "--layout-card-bg": `color-mix(in srgb, ${cl.cardBg || "var(--card)"} ${clampUiNumber(cl.opacity, 10, 100, 100)}%, transparent)`,
+    "--layout-avatar-width": `${cl.avatarWidth || cl.avatarSize || 56}px`,
+    "--layout-avatar-height": `${cl.avatarHeight || cl.avatarSize || 56}px`,
+    "--layout-avatar-radius": cl.avatarRadius === 50 ? "50%" : `${cl.avatarRadius}px`,
+    "--layout-title-color": cl.titleColor || undefined,
+    "--layout-description-color": cl.descColor || undefined,
+    "--layout-description-size": `${cl.descFontSize}px`,
+    "--layout-description-lines": cl.descMaxLines > 0 ? String(cl.descMaxLines) : "none",
+    "--layout-description-line-height": cl.descLineHeight,
+    "--layout-title-tracking": `${cl.titleLetterSpacing}px`,
+    "--layout-description-tracking": `${cl.descLetterSpacing}px`,
   } as React.CSSProperties;
 
   // 滑动指示器跟随活动项、容器滚动和桌面窗口尺寸变化。
@@ -1424,30 +1540,27 @@ export function AgentMarketplace() {
     return () => window.removeEventListener("resize", updateColumns);
   }, [cl.columns]);
 
-  const gridStyle: React.CSSProperties & { "--marketplace-grid-template": string } = (() => {
-    const cardMinWidth = (cl as any).cardMinWidth;
-    const gapX = Math.max(Number(cl.gapX) || 0, 16);
-    const gapY = Math.max(Number(cl.gapY) || 0, 16);
-    if (cardMinWidth && cardMinWidth > 0) {
-      // 使用精确卡片最小宽度
-      return {
-        "--marketplace-grid-template": `repeat(auto-fill, minmax(${cardMinWidth}px, 1fr))`,
-        gap: `var(--marketplace-grid-gap, ${gapY}px ${gapX}px)`,
-        justifyContent: "var(--marketplace-grid-justify, flex-start)",
-        gridTemplateColumns: `var(--marketplace-grid-template, repeat(auto-fill, minmax(${cardMinWidth}px, 1fr)))`,
-      };
-    }
-    // 自动均分模式
-    return {
-      "--marketplace-grid-template": `repeat(${responsiveColumns}, minmax(0, 1fr))`,
-      gap: `var(--marketplace-grid-gap, ${gapY}px ${gapX}px)`,
-      justifyContent: "var(--marketplace-grid-justify, flex-start)",
-      gridTemplateColumns: `var(--marketplace-grid-template, repeat(${responsiveColumns}, minmax(0, 1fr)))`,
-    };
-  })();
+  const catalogColumns = Math.round(clampUiNumber(responsiveColumns, 1, 8, 4));
+  const gridGap = Math.max(0, cl.gapX);
+  const inlineAvatar = cl.avatarPosition === "left" || cl.avatarPosition === "right";
+  const avatarSpace = inlineAvatar ? (cl.avatarWidth || cl.avatarSize || 72) + (cl.gapX || 12) : 0;
+  const readableCardWidth = cl.paddingX * 2 + avatarSpace + FAVORITE_HEART_CLEARANCE_PX + cl.titleFontSize * 7;
+  const columnShare = `calc((100% - ${(catalogColumns - 1) * gridGap}px) / ${catalogColumns})`;
+  // A fixed column count should not turn each agent into a horizontal banner on a wide monitor.
+  const gridStyle = {
+    "--layout-grid-max-width": cl.cardMinWidth > 0
+      ? `${Math.max(1624, cl.cardMinWidth)}px`
+      : `${catalogColumns * (cl.cardWidth > 0 ? cl.cardWidth : 328) + (catalogColumns - 1) * Math.max(0, cl.gapX)}px`,
+    "--layout-grid-template": cl.cardMinWidth > 0
+      ? `repeat(auto-fill, minmax(min(100%, ${cl.cardMinWidth}px), 1fr))`
+      : `repeat(auto-fill, minmax(min(100%, max(${Math.min(cl.cardWidth || 328, readableCardWidth)}px, ${columnShare})), 1fr))`,
+    "--layout-grid-gap": `${Math.max(0, cl.gapY)}px ${Math.max(0, cl.gapX)}px`,
+  } as React.CSSProperties;
 
   // 应用覆盖数据的辅助函数
   const getNavLabel = (key: string, defaultLabel: string) => {
+    const label = publishedNavigationByKey.get(key)?.label;
+    if (label) return label;
     if (isPrimaryNavigationKey(key)) return getPrimaryNavigationLabel(key, defaultLabel);
     return navOverrides[key]?.label || defaultLabel;
   };
@@ -1490,7 +1603,9 @@ export function AgentMarketplace() {
   }
 
   return (
-    <div className="marketplace-shell voice-studio-root vs-workbench h-full flex flex-col overflow-hidden bg-[var(--background)]" style={marketplaceShellStyle}>
+    <div data-marketplace-layout={layoutCategoryKey || "global"} data-card-shadow={String(cl.showShadow)}
+      data-card-fill={Boolean(cl.cardBg || cl.opacity !== 100)} data-custom-card-bg={cl.cardBg ? "true" : undefined}
+      className="marketplace-shell voice-studio-root vs-workbench h-full flex flex-col overflow-hidden bg-[var(--background)]" style={marketplaceShellStyle}>
       {/* 编辑模式顶部保存栏 */}
       {isAdmin && editMode && (
         <div className="sticky top-0 z-50 flex items-center justify-between px-6 py-2.5 bg-[var(--primary)] text-[var(--primary-foreground)]">
@@ -1551,10 +1666,20 @@ export function AgentMarketplace() {
             ...dbCategoryNavDefs,
             ...customNavItems.filter(n => !isReplacedLegacyNavLabel(n.label)).map(n => ({ ...n, group: n.group || "自定义" })),
           ];
+          for (const entry of publishedNavigationByKey.values()) {
+            const destination = getPrimaryNavigationItem(entry.featureKey);
+            allNavDefs.push({
+              key: entry.key, label: entry.label, icon: destination?.icon ?? "LayoutGrid",
+              iconType: "lucide", iconImage: "", desc: destination?.description ?? "",
+              group: "", navStatus: "active", navId: entry.key,
+            });
+          }
           const navMap = new Map(allNavDefs.map(n => [n.key, n]));
           const orderedKeys = allNavKeys.filter((key) => (
             navMap.has(key)
-            && (!isPrimaryNavigationKey(key) || grantedFeatureKeys.has(key))
+            && (publishedNavigationByKey.has(key)
+              ? grantedFeatureKeys.has(publishedNavigationByKey.get(key)!.featureKey)
+              : !isPrimaryNavigationKey(key) || grantedFeatureKeys.has(key))
           ));
           let lastGroup = "";
           const flatItems: { navKey: string; showDivider: boolean }[] = [];
@@ -1585,7 +1710,8 @@ export function AgentMarketplace() {
               {flatItems.map(({ navKey, showDivider }) => {
                 const nav = navMap.get(navKey)!;
                 const displayLabel = getNavLabel(nav.key, nav.label);
-                const displayIcon = getNavIcon(nav.key, nav.icon);
+                const published = publishedNavigationByKey.get(nav.key);
+                const displayIcon = published ? nav.icon : getNavIcon(nav.key, nav.icon);
                 const isDragging = dragNavKey === navKey;
                 const isDragOver = dragOverNavKey === navKey;
                 const isPending = pendingNavKey === nav.key;
@@ -1599,12 +1725,13 @@ export function AgentMarketplace() {
                       <div className="shrink-0">
                         <ToolboxMenu
                           variant="navigation"
+                          label={displayLabel}
                           disabled={Boolean(pendingNavKey)}
                           pending={isPending}
                           activeOverride={isActive}
                           navigate={(href) => navigateRoute(nav.key, href)}
                           style={{
-                            fontSize: `${clampUiNumber(nl.fontSize, 14, 16, 15)}px`,
+                            fontSize: `${nl.fontSize}px`,
                             padding: `${nl.buttonPaddingY}px ${nl.buttonPaddingX}px`,
                             borderRadius: `${nl.buttonBorderRadius}px`,
                             touchAction: "manipulation",
@@ -1619,7 +1746,7 @@ export function AgentMarketplace() {
                     {showDivider && <div className="nav-group-divider" />}
                     <div
                       className={`shrink-0 group relative transition-all duration-200 ${isDragging ? "opacity-40 scale-95" : ""} ${isDragOver && editMode ? "ring-2 ring-[var(--primary)] ring-offset-1 rounded-xl" : ""}`}
-                      {...(editMode && isAdmin && !isPrimaryNavigationKey(nav.key) ? {
+                      {...(editMode && isAdmin && !isPrimaryNavigationKey(nav.key) && !published ? {
                         draggable: true,
                         onDragStart: () => handleNavDragStart(navKey),
                         onDragOver: (e: React.DragEvent) => handleNavDragOver(e, navKey),
@@ -1627,12 +1754,12 @@ export function AgentMarketplace() {
                         onDragEnd: handleNavDragEnd,
                       } : {})}
                     >
-                      {editMode && isAdmin && !isPrimaryNavigationKey(nav.key) && (
+                      {editMode && isAdmin && !isPrimaryNavigationKey(nav.key) && !published && (
                         <div className="absolute top-0.5 left-1/2 -translate-x-1/2 cursor-grab active:cursor-grabbing text-[var(--muted-foreground)] opacity-40 hover:opacity-100 transition-opacity z-10">
                           <svg width="14" height="6" viewBox="0 0 14 6" fill="currentColor"><circle cx="3" cy="1.5" r="1.2"/><circle cx="11" cy="1.5" r="1.2"/><circle cx="3" cy="4.5" r="1.2"/><circle cx="11" cy="4.5" r="1.2"/></svg>
                         </div>
                       )}
-                      {editMode && isAdmin && !isPrimaryNavigationKey(nav.key) && (
+                      {editMode && isAdmin && !isPrimaryNavigationKey(nav.key) && !published && (
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1656,7 +1783,12 @@ export function AgentMarketplace() {
                       <button
                         onClick={() => {
                           if (editMode || pendingNavKey) return;
-                          const primaryRoute = PRIMARY_NAVIGATION.find((item) => item.key === nav.key)?.route;
+                          if (published?.route === "/" && nav.key !== "marketplace") {
+                            requestMarketplaceShowAll();
+                            dispatch({ type: "SET_ACTIVE_VIEW", payload: "marketplace" });
+                            return;
+                          }
+                          const primaryRoute = published?.route ?? getPrimaryNavigationItem(nav.key)?.route;
                           if (primaryRoute && nav.key !== "marketplace") {
                             navigateRoute(nav.key, primaryRoute);
                             return;
@@ -1702,6 +1834,7 @@ export function AgentMarketplace() {
                         }}
                         aria-current={isActive ? "page" : undefined}
                         data-nav-key={nav.key}
+                        data-nav-feature={published?.featureKey}
                         aria-disabled={Boolean(pendingNavKey) || undefined}
                         aria-busy={isPending || undefined}
                         data-nav-pending={isPending ? "true" : undefined}
@@ -1712,7 +1845,7 @@ export function AgentMarketplace() {
                         }`}
                         style={{
                           "--nav-icon-color": navIcon?.color || "currentColor",
-                          fontSize: `${clampUiNumber(nl.fontSize, 14, 16, 15)}px`,
+                          fontSize: `${nl.fontSize}px`,
                           padding: `${nl.buttonPaddingY}px ${nl.buttonPaddingX}px`,
                           borderRadius: `${nl.buttonBorderRadius}px`,
                           touchAction: 'manipulation',
@@ -1748,7 +1881,7 @@ export function AgentMarketplace() {
                           >{displayIcon}</span>
                         )}
                         <span
-                          onDoubleClick={(e) => { if (editMode && isAdmin && !isPrimaryNavigationKey(nav.key)) { e.stopPropagation(); startInlineEdit(nav.key, "nav_label", displayLabel); } }}
+                          onDoubleClick={(e) => { if (editMode && isAdmin && !isPrimaryNavigationKey(nav.key) && !published) { e.stopPropagation(); startInlineEdit(nav.key, "nav_label", displayLabel); } }}
                         >
                           {inlineEdit?.key === nav.key && inlineEdit?.field === "nav_label" ? (
                             <input
@@ -1998,15 +2131,15 @@ export function AgentMarketplace() {
           </div>
         )}
         <div className="marketplace-category-inner flex min-w-0 flex-nowrap items-center gap-2 px-3 sm:gap-4 sm:px-5">
-          <ScrollArea className="marketplace-category-scroll min-w-0 flex-1">
-            <div className="flex items-center" style={{ gap: `${cal.tagGap}px` }}>
+          <ScrollArea type="auto" className="marketplace-category-scroll min-w-0 flex-1">
+            <div className="flex items-center pb-1.5" style={{ gap: `${cal.tagGap}px` }}>
               {(() => {
                 const catMap = new Map(categories.map(c => [c.key, c]));
                 return visibleCatKeys.filter(k => catMap.has(k)).map((catKey) => {
                   const cat = catMap.get(catKey)!;
                   const isCustom = cat.key.startsWith("custom_cat_");
                   // 查找分类可见性
-                  const dbCat = dbCategories.find(c => c.name === cat.key);
+                  const dbCat = dbCategories.find(c => c.name === cat.key || getIndependentAgentCategoryKey(c) === cat.key);
                   const catVisibility = dbCat?.visibility || "normal";
                   const displayLabel = getCatLabel(cat.key, cat.label);
                   const displayIcon = getCatIcon(cat.key, cat.icon);
@@ -2111,7 +2244,7 @@ export function AgentMarketplace() {
 
               {/* 分类添加入口已移至后台管理（导航栏分类管理），前端不再展示；后台添加的分类通过 dbCategories 自动呈现 */}
             </div>
-            <ScrollBar orientation="horizontal" className="invisible" />
+            <ScrollBar orientation="horizontal" className="h-1.5 px-0.5 py-px" />
           </ScrollArea>
           <div className="marketplace-category-divider h-6 w-px shrink-0 bg-[var(--border)]" />
           <div className="marketplace-search relative w-60 shrink-0">
@@ -2395,6 +2528,7 @@ export function AgentMarketplace() {
                 }}>
                   <h3
                     className="marketplace-agent-title truncate leading-snug"
+                    title={displayName}
                     style={{
                       fontFamily: cl.titleFontFamily ? (getTitleFontFamily(cl.titleFontFamily) || CARD_TITLE_FONT_FAMILY) : CARD_TITLE_FONT_FAMILY,
                       fontSize: `${cl.titleFontSize}px`,
@@ -2434,20 +2568,21 @@ export function AgentMarketplace() {
               const isInactive = !agent.is_active; // 智能体未启用
               const isViewOnly = isAgentViewOnlyForUser(agent); // 用户可见但不可用（智能体级或分类级）
               const isCardDisabled = isDisabled || isViewOnly;
-              const activateAgent = () => {
+              const activateAgent = (card: HTMLDivElement) => {
                 if (isCardDisabled) {
                   if (needsModel) toast.warning("该智能体尚未配置可用模型");
                   else if (isViewOnly) toast.warning("该智能体仅展示，暂不可用");
                   else if (isDisabled) toast.warning("该智能体正在开发中，暂不可用");
                   return;
                 }
+                intakeOpener.current = card;
                 handleSelectAgent(agent.id);
               };
               return (
                 <div
                   key={agent.id}
                   data-agent-card-id={agent.id}
-                  data-agent-display-category={displayCategory(agent)}
+                  data-agent-display-category={displayCategoryForAgent(agent)}
                   className={`group/agent relative overflow-hidden select-none ${idx < MARKETPLACE_ANIMATED_CARD_COUNT ? "animate-card-enter" : ""} ${isAgentDragging ? "opacity-40 scale-95" : ""} ${isAgentDragOver && editMode && isAdmin ? "ring-2 ring-[var(--primary)] ring-offset-1 rounded-xl" : ""}`}
                   style={{ animationDelay: idx < MARKETPLACE_ANIMATED_CARD_COUNT ? `${idx * 0.04}s` : undefined, touchAction: 'manipulation' }}
                   {...(editMode && isAdmin ? {
@@ -2505,24 +2640,23 @@ export function AgentMarketplace() {
                     data-agent-cover-url={displayCover || undefined}
                     onClick={(e) => {
                       if (editMode && isAdmin) { e.stopPropagation(); return; }
-                      activateAgent();
+                      activateAgent(e.currentTarget);
                     }}
                     onKeyDown={(event) => {
                       if (event.key !== "Enter" && event.key !== " ") return;
                       event.preventDefault();
                       if (editMode && isAdmin) return;
-                      activateAgent();
+                      activateAgent(event.currentTarget);
                     }}
                     role="button"
                     tabIndex={editMode && isAdmin ? -1 : isCardDisabled ? -1 : 0}
                     aria-disabled={isCardDisabled || undefined}
                     aria-label={`打开智能体：${displayName}`}
+                    data-card-flow={isAvatarTop ? "stack" : "row"}
                     className={`${isCardDisabled ? "cursor-not-allowed" : "cursor-pointer"} agent-card-hover select-none flex relative overflow-hidden`}
                     style={{
                       // 固定高度，所有卡片尺寸一致
-                      height: cl.cardHeight > 0
-                        ? `var(--marketplace-card-height, ${cl.cardHeight}px)`
-                        : "var(--marketplace-card-height, auto)",
+                      height: cl.cardHeight > 0 ? cl.cardHeight : "auto",
                       borderRadius: `${cl.borderRadius}px`,
                       padding: `${cl.paddingY}px ${cl.paddingX}px`,
                       flexDirection: isAvatarTop ? "column" : "row",
@@ -2592,7 +2726,7 @@ export function AgentMarketplace() {
       </div>}
 
       {/* 预设配置弹窗 */}
-      {bipIntakeAgentId && <BusinessIpIntake key={bipIntakeAgentId} agentId={bipIntakeAgentId} open onClose={()=>setBipIntakeAgentId(null)} onSkip={()=>{startConversation(bipIntakeAgentId);setBipIntakeAgentId(null);}} onPrepare={async(text,meta)=>{
+      {bipIntakeAgentId && <BusinessIpIntake key={bipIntakeAgentId} agentId={bipIntakeAgentId} open onCloseAutoFocus={restoreCardFocus} onClose={()=>setBipIntakeAgentId(null)} onSkip={()=>{startConversation(bipIntakeAgentId);setBipIntakeAgentId(null);}} onPrepare={async(text,meta)=>{
         const preparedConversationId=`local_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
         if(meta?.businessProfileId){
           if(!auth.token)throw new Error('请先登录，再进入小助理');
@@ -2626,6 +2760,7 @@ export function AgentMarketplace() {
           onStart={handlePresetStart}
           onSkip={handlePresetSkip}
           onClose={handlePresetClose}
+          onCloseAutoFocus={restoreCardFocus}
         />
       )}
 
@@ -2634,8 +2769,8 @@ export function AgentMarketplace() {
         <LayoutEditor
           layout={layoutConfig}
           onChange={(newLayout) => dispatch({ type: "SET_LAYOUT_CONFIG", payload: newLayout })}
-          onSave={async () => { await saveLayoutConfig(layoutConfig); }}
-          onReset={async () => { await resetLayoutConfig(); }}
+          onSave={() => writeMarketplaceLayout()}
+          onReset={() => writeMarketplaceLayout(true)}
           onClose={() => dispatch({ type: "TOGGLE_EDIT_MODE" })}
         />
       )}

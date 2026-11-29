@@ -24,6 +24,12 @@ import {
   createLoadedJavaScriptSentinelAudit,
 } from "./lib/admin-loaded-javascript-audit.mjs";
 
+if (process.argv.includes("--patrol-fixture")) {
+  const { runAdminPatrolBrowserFixture } = await import("./lib/admin-ops-browser-fixture.mjs");
+  await runAdminPatrolBrowserFixture("role");
+  process.exit(0);
+}
+
 const origin = String(process.env.LOCAL_NAV_ORIGIN || "http://127.0.0.1:5000").replace(/\/$/u, "");
 const superToken = String(process.env.LOCAL_NAV_ADMIN_TOKEN || "");
 const localIdentity = JSON.parse(process.env.LOCAL_NAV_READONLY_IDENTITY || "{}");
@@ -52,19 +58,19 @@ const expectedEffectivePermissions = [
   "white_label.manage",
 ];
 const expectedOrdinaryTabs = [
-  "dashboard",
+  "feedback",
   "general",
   "layout",
   "models",
   "storyboard-presets",
-  "super-admin",
   "theme",
   "users",
   "white-label",
   "workspace-models",
 ];
-const expectedVisiblePrimaryTabs = ["dashboard", "users", "models", "workspace-models", "general", "white-label", "super-admin"];
+const expectedVisiblePrimaryTabs = ["users", "models", "workspace-models", "general", "white-label"];
 const expectedHiddenPrimaryTabs = [
+  "super-admin",
   "benefit-packages",
   "credits",
   "payment",
@@ -164,6 +170,8 @@ const sensitiveModelFields = new Set([
   "fail_count",
   "agent_id",
 ]);
+
+const ownerPermissions = ["admin.accounts.manage", "backups.manage", "deployment.execute"];
 
 if (process.argv.includes("--denial-contract-zero-network")) {
   await verifyDenialContractZeroNetwork();
@@ -322,42 +330,21 @@ function collectObjectKeys(value, output = new Set()) {
   return output;
 }
 
-function assertPublicPermissionCatalog(catalog, grantedKeys, allKeys) {
-  assert.ok(Array.isArray(catalog), "PUBLIC_PERMISSION_CATALOG_ARRAY_REQUIRED");
-  assert.equal(catalog.length, 31, "PUBLIC_PERMISSION_CATALOG_31_REQUIRED");
-  assert.equal(new Set(catalog.map((permission) => permission.key)).size, 31, "PUBLIC_PERMISSION_CATALOG_KEYS_MUST_BE_UNIQUE");
-  assert.deepEqual(catalog.map((permission) => permission.key), allKeys, "PUBLIC_COMPLETE_PERMISSION_METADATA_REQUIRED");
-  const fields = ["description", "executorRequirement", "granted", "grantorRequirement", "group", "isDelegable", "key", "label", "risk", "stepUpRequired"];
+function assertScopedPermissionCatalog(catalog, grantedKeys) {
+  assert.deepEqual(catalog.map((permission) => permission.key).sort(), [...grantedKeys].sort(), "ORDINARY_CATALOG_GRANTED_KEYS_EXACT");
   for (const permission of catalog) {
-    assert.deepEqual(Object.keys(permission).sort(), fields, "PUBLIC_PERMISSION_METADATA_ONLY_NO_PRIVATE_FIELDS");
-    for (const key of ["key", "group", "label", "description"]) assert.equal(typeof permission[key], "string", "PUBLIC_PERMISSION_TEXT_METADATA_REQUIRED");
-    assert.ok(["normal", "sensitive", "critical"].includes(permission.risk), "PUBLIC_PERMISSION_RISK_METADATA_REQUIRED");
-    assert.equal(typeof permission.stepUpRequired, "boolean", "PUBLIC_PERMISSION_STEPUP_METADATA_REQUIRED");
-    assert.equal(permission.grantorRequirement, "super_admin", "PERMISSION_GRANTOR_MUST_BE_OWNER_ONLY");
-    assert.equal(permission.executorRequirement, permission.key === "admin.accounts.manage" ? "super_admin" : "explicit_grant", "PERMISSION_EXECUTOR_METADATA_REQUIRED");
-    assert.equal(permission.isDelegable, permission.key !== "admin.accounts.manage", "OWNER_CAPABILITY_MUST_NOT_BE_DELEGABLE");
-    assert.equal(permission.granted, grantedKeys.includes(permission.key), "PUBLIC_CATALOG_GRANTED_MUST_MATCH_EFFECTIVE_AUTHORITY");
+    assert.equal(permission.granted, true);
+    assert.equal(permission.isDelegable, true);
+    assert.equal(permission.grantorRequirement, "super_admin");
+    assert.equal(permission.executorRequirement, "explicit_grant");
+    assert.ok(!ownerPermissions.includes(permission.key));
   }
-  assert.deepEqual(catalog.filter((permission) => permission.granted).map((permission) => permission.key).sort(), [...grantedKeys].sort(), "PUBLIC_CATALOG_GRANTED_KEYS_EXACT");
-  assert.equal(catalog.find((permission) => permission.key === "admin.accounts.manage")?.granted, false, "ORDINARY_ADMIN_OWNER_CAPABILITY_MUST_NOT_BE_GRANTED");
 }
 
-function assertOrdinaryBundleConcealment(loaded, publicCatalog) {
-  // These two exact literals belong to the public readonly directory. The
-  // prompt label must match its canonical public permission, without a grant.
-  const publicPromptPermission = publicCatalog.find((permission) => permission.key === "prompts.view");
-  assert.equal(publicPromptPermission?.label, "查看内部提示词", "PUBLIC_PROMPT_PERMISSION_LABEL_REQUIRED");
-  assert.equal(publicPromptPermission.granted, false, "ORDINARY_PROMPT_PERMISSION_MUST_REMAIN_UNGRANTED");
-  const publicMarkers = [
-    { marker: "SUPER ADMIN CONTROL PLANE", source: "src/components/admin/super-admin-governance-panel.tsx", reason: "public readonly permission directory shares governance module; private profiles and mutation controls remain forbidden" },
-    { marker: "查看内部提示词", source: "src/lib/admin-governance.ts", permissionKey: "prompts.view", reason: "canonical public permission metadata label; granted=false, private prompt API and editor controls remain forbidden" },
-  ];
-  assert.deepEqual(loaded.matchedSentinels.filter((marker) => !publicMarkers.some((entry) => entry.marker === marker)), [], "ORDINARY_ADMIN_CONCEALED_CHUNKS_MUST_NOT_LOAD");
-  return publicMarkers.map((entry) => ({
-    ...entry,
-    actualHit: loaded.matchedSentinels.includes(entry.marker),
-    scripts: loaded.scripts.filter((script) => script.matchedSentinels.includes(entry.marker)).map((script) => ({ path: script.path, bytes: script.bytes })),
-  }));
+function assertOrdinaryBundleConcealment(loaded) {
+  const allowedSharedPolicyText = "查看内部提示词";
+  const forbidden = loaded.matchedSentinels.filter((marker) => marker !== allowedSharedPolicyText);
+  assert.deepEqual(forbidden, [], "ORDINARY_ADMIN_CONCEALED_CHUNKS_MUST_NOT_LOAD");
 }
 
 function denialRequirementForProbe(pathname) {
@@ -386,7 +373,7 @@ function denialRequirementForProbe(pathname) {
 function assertGenericDeny(pathname, response, body) {
   assert.equal(response.status, 403, `${pathname}:GENERIC_DENY_STATUS_REQUIRED:${response.status}`);
   const requiredPermission = denialRequirementForProbe(pathname);
-  const expectedCode = requiredPermission === "admin.accounts.manage" ? "SUPER_ADMIN_REQUIRED" : "ADMIN_PERMISSION_DENIED";
+  const expectedCode = ownerPermissions.includes(requiredPermission) ? "SUPER_ADMIN_REQUIRED" : "ADMIN_PERMISSION_DENIED";
   assert.equal(body.code, expectedCode, `${pathname}:EXACT_DENIAL_CODE_REQUIRED`);
   assert.deepEqual(Object.keys(body).sort(), ["code", "error"], `${pathname}:DENIAL_DETAIL_LEAKED`);
   const serialized = JSON.stringify(body);
@@ -413,26 +400,35 @@ async function verifyDenialContractZeroNetwork() {
     function visit(node) { if (ts.isVariableDeclaration(node) && node.name.getText(tree) === name) initializer = node.initializer; ts.forEachChild(node, visit); }
     visit(tree); assert.ok(initializer); return evaluate(initializer.getText(tree));
   }
-  const ownerOnly = await actualConstant("src/lib/admin-permission-design.ts", "ADMIN_OWNER_ONLY_PERMISSION_KEYS");
-  const ownerGranted = await actualConstant("src/lib/admin-permission-design.ts", "ADMIN_OWNER_GRANTED_BUSINESS_PERMISSION_KEYS");
-  assert.deepEqual([...ownerOnly], ["admin.accounts.manage"]); assert.ok(ownerGranted.includes("internal_tools.manage"));
+  const ownerOnly = await actualConstant("src/lib/admin-governance.ts", "ADMIN_OWNER_ONLY_PERMISSION_KEYS");
+  const maintenancePermissions = new Set(await actualConstant("src/lib/server/admin-governance-authority.ts", "MAINTENANCE_ELIGIBLE_PERMISSIONS"));
+  const billingView = await actualConstant("src/lib/admin-governance.ts", "ADMIN_BILLING_VIEW_PERMISSION");
+  assert.deepEqual([...ownerOnly], ownerPermissions);
   const catalog = await actualConstant("src/lib/admin-governance.ts", "ADMIN_PERMISSION_CATALOG");
   const authoritySource = await actualFunction("src/lib/server/admin-governance-authority.ts", "authorizeAdminCapability");
   const detailsSource = await actualFunction("src/lib/server/admin-governance-authority.ts", "privilegedDenialDetails");
   const cases = [];
   for (const [permissionKeys, stepUpReady, permission, code, status] of [
     [["agents.view", "logs.view"], false, "internal_tools.manage", "ADMIN_PERMISSION_DENIED", 403],
-    [["agents.view", "logs.view"], true, "internal_tools.manage", "ADMIN_PERMISSION_DENIED", 403],
-    [["agents.view", "internal_tools.manage"], false, "internal_tools.manage", "ADMIN_STEP_UP_REQUIRED", 428],
     [["agents.view", "internal_tools.manage"], true, "internal_tools.manage", null, null],
+    [["models.view", "models.manage"], true, "models.manage", null, null],
+    [["prompts.view", "prompts.edit"], true, "prompts.view", null, null],
+    [["agents.view"], true, "prompts.view", "ADMIN_PERMISSION_DENIED", 403],
+    [["prompts.view"], false, "prompts.view", "ADMIN_STEP_UP_REQUIRED", 428],
+    [["billing.view"], false, "billing.view", "ADMIN_STEP_UP_REQUIRED", 428],
+    [["billing.view"], true, "billing.view", null, null],
     [["admin.accounts.manage"], true, "admin.accounts.manage", "SUPER_ADMIN_REQUIRED", 403],
+    [["backups.manage"], true, "backups.manage", "SUPER_ADMIN_REQUIRED", 403],
+    [["deployment.execute"], true, "deployment.execute", "SUPER_ADMIN_REQUIRED", 403],
+    [["brand.settings.manage"], false, "brand.settings.manage", "ADMIN_STEP_UP_REQUIRED", 428],
   ]) {
     let stepUpReads = 0;
     const authorize = evaluate(`(()=>{${detailsSource};return ${authoritySource};})()`, {
-      ADMIN_OWNER_GRANTED_BUSINESS_PERMISSION_KEYS: ownerGranted, OWNER_ONLY_PERMISSION_SET: new Set(ownerOnly), ADMIN_PERMISSION_KEYS: catalog.map(item => item.key),
+      ADMIN_BILLING_VIEW_PERMISSION: billingView, OWNER_ONLY_PERMISSION_SET: new Set(ownerOnly), ADMIN_PERMISSION_KEYS: catalog.map(item => item.key),
+      MAINTENANCE_ELIGIBLE_PERMISSIONS: maintenancePermissions,
       getTokenFromHeaders: () => "fixture", authorizeAdminToken: async () => ({ ok: true, actor: { userId: "fixture-admin" }, user: {} }),
       readAdminAccessSnapshot: async () => ({ authorityStatus: "ready", integrityValid: true, adminLevel: "admin", permissionKeys }),
-      appendAdminGovernanceAudit: async () => true, readAdminMaintenanceLockSnapshot: async () => ({ enabled: false }),
+      appendAdminGovernanceAudit: async () => true, readAdminMaintenanceLockSnapshot: async () => ({ enabled: true, enabledBy: "fixture-admin" }),
       readAdminStepUpSnapshot: async () => { stepUpReads++; return { status: stepUpReady ? "ready" : "missing" }; },
       NextResponse: { json: (body, options) => ({ body, status: options.status }) },
     });
@@ -775,7 +771,7 @@ async function captureFailurePageEvidence(page, phase) {
     url: redactText(page.url()),
     title: redactText(await page.title().catch(() => "")),
     adminShell: await selectorState(".admin-light-shell"),
-    adminLogin: await selectorState('[data-testid="admin-login-page"]'),
+    adminLogin: await selectorState('[data-testid="landing-login-drawer"]'),
     announcementReader: await selectorState('[data-testid="announcement-reader"]'),
     accessEmpty: await selectorState('[data-testid="admin-access-empty"]'),
     screenshot,
@@ -928,7 +924,7 @@ try {
     "User-Agent": browserUserAgent,
     "X-Real-IP": sessionRealIps.ordinaryAdmin,
     Origin: origin,
-    Referer: `${origin}/admin/superzhujunguo`,
+    Referer: `${origin}/?login=1`,
     "Sec-Fetch-Site": "same-origin",
     "Content-Type": "application/json",
     Accept: "application/json",
@@ -983,15 +979,15 @@ try {
   assert.equal(ordinarySelf.access?.adminLevel, "admin", "ORDINARY_ADMIN_LEVEL_REQUIRED");
   assert.equal(ordinarySelf.access?.integrityValid, true, "ORDINARY_ADMIN_INTEGRITY_REQUIRED");
   assert.deepEqual(ordinarySelf.access?.permissionKeys, expectedEffectivePermissions, "ORDINARY_EFFECTIVE_PERMISSIONS_WRONG");
-  assertPublicPermissionCatalog(ordinarySelf.catalog, expectedEffectivePermissions, superSelf.catalog.map((permission) => permission.key));
-  assert.deepEqual(Object.keys(ordinarySelf.tabAccess || {}).sort(), expectedOrdinaryTabs, "ORDINARY_TAB_SELF_PROJECTION_GRANTED_AND_PUBLIC_DIRECTORY_ONLY");
+  assertScopedPermissionCatalog(ordinarySelf.catalog, expectedEffectivePermissions);
+  assert.deepEqual(Object.keys(ordinarySelf.tabAccess || {}).sort(), expectedOrdinaryTabs, "ORDINARY_TAB_SELF_PROJECTION_GRANTED_ONLY");
   assert.equal(ordinarySelf.stepUp?.status, "ready", "ORDINARY_STEP_UP_STATE_REQUIRED");
   report.api.selfProjection = {
     adminLevel: ordinarySelf.access.adminLevel,
     permissionKeys: ordinarySelf.access.permissionKeys,
     catalogKeys: ordinarySelf.catalog.map((permission) => permission.key),
     allowedTabs: Object.keys(ordinarySelf.tabAccess).sort(),
-    publicMetadataCount: ordinarySelf.catalog.length,
+    assignedMetadataCount: ordinarySelf.catalog.length,
     grantedCatalogKeys: ordinarySelf.catalog.filter((permission) => permission.granted).map((permission) => permission.key),
     privateCatalogDataHidden: true,
   };
@@ -1205,37 +1201,28 @@ try {
   attachPageAudit(ordinaryPage, ordinaryAudit);
   ordinaryLoadedJavaScriptAudit = createLoadedJavaScriptSentinelAudit(ordinaryPage, { origin });
 
-  activeBrowserPhase = "ordinary-public-permission-directory";
+  activeBrowserPhase = "ordinary-owner-entry-hidden";
   await ordinaryPage.goto(`${origin}/admin?tab=super-admin`, { waitUntil: "domcontentloaded", timeout: 60_000 });
-  await waitForAdminReady(ordinaryPage, "super-admin");
-  await waitForTabInUrl(ordinaryPage, "super-admin");
+  await waitForAdminReady(ordinaryPage, "users");
+  await waitForTabInUrl(ordinaryPage, "users");
   for (const tab of expectedVisiblePrimaryTabs) {
     await ordinaryPage.locator(`[data-testid="admin-primary-nav-${tab}"]`).waitFor({ state: "visible", timeout: 20_000 });
   }
   for (const tab of expectedHiddenPrimaryTabs) {
     assert.equal(await ordinaryPage.locator(`[data-testid="admin-primary-nav-${tab}"]`).count(), 0, `${tab}:UNGRANTED_PRIMARY_ENTRY_MUST_BE_ABSENT`);
   }
-  assert.equal(await ordinaryPage.locator('[data-testid="super-admin-locked"]').count(), 0, "LOCKED_SUPER_ADMIN_DISCLOSURE_MUST_BE_ABSENT");
+  assert.equal(await ordinaryPage.getByTestId("super-admin-step-up-required").count(), 0, "LOCKED_SUPER_ADMIN_DISCLOSURE_MUST_BE_ABSENT");
   assert.equal(await ordinaryPage.getByText("当前账号暂无可用后台页面。", { exact: true }).count(), 0, "GRANTED_ADMIN_MUST_HAVE_VISIBLE_SURFACES");
 
-  const publicDirectory = ordinaryPage.getByTestId("admin-permission-directory-readonly");
-  await publicDirectory.waitFor({ state: "visible", timeout: 45_000 });
-  assert.equal(await publicDirectory.locator("[data-permission-key]").count(), 31, "ORDINARY_PUBLIC_DIRECTORY_31_METADATA_CARDS_REQUIRED");
-  const visibleGrants = await publicDirectory.locator('[data-permission-key][data-granted="true"]').evaluateAll((cards) => cards.map((card) => card.getAttribute("data-permission-key")).sort());
-  assert.deepEqual(visibleGrants, [...expectedEffectivePermissions].sort(), "ORDINARY_DIRECTORY_GRANTED_CARDS_EXACTLY_FIVE");
-  const ownerCard = publicDirectory.locator('[data-permission-key="admin.accounts.manage"]');
-  assert.equal(await ownerCard.getAttribute("data-granted"), "false", "ORDINARY_OWNER_CARD_MUST_NOT_BE_GRANTED");
-  await ownerCard.getByText("仅所有者执行", { exact: true }).waitFor({ state: "visible" });
-  assert.equal(await publicDirectory.locator("button,textarea,form,input[type=password]").count(), 0, "READONLY_DIRECTORY_MUST_HAVE_NO_MANAGEMENT_CONTROLS");
-  assert.equal(await publicDirectory.getByText("内部人员", { exact: true }).count(), 0, "PRIVATE_PERSONNEL_DIRECTORY_MUST_BE_ABSENT");
+  assert.equal(await ordinaryPage.getByTestId("admin-permission-directory-readonly").count(), 0);
   for (const testId of ["super-admin-governance", "admin-login-entry-card", "admin-governance-health", "admin-permission-catalog-summary", "admin-permission-effect-preview", "admin-job-template-drafts", "admin-maintenance-lock-card", "add-administrator-dialog", "registered-member-admin-picker"]) {
     assert.equal(await ordinaryPage.getByTestId(testId).count(), 0, `${testId}:OWNER_PRIVATE_PANEL_MUST_BE_ABSENT`);
   }
   for (const name of ["添加管理员", "保存管理员资料", "修改资料/密码", "保存权限", "设置管理密码"]) {
     assert.equal(await ordinaryPage.getByRole("button", { name, exact: true }).count(), 0, `${name}:OWNER_MUTATION_BUTTON_MUST_BE_ABSENT`);
   }
-  report.browser.ordinaryPermissionDirectory = { visible: true, metadataCards: 31, grantedKeys: visibleGrants, ownerOnlyGrantDenied: true, privateProfilesVisible: false, managementControls: 0 };
-  await captureScreenshot(ordinaryPage, "ordinary-permission-directory-readonly-1440x900.png");
+  report.browser.ordinaryPermissionDirectory = { visible: false, ownerOnlyGrantDenied: true, privateProfilesVisible: false, managementControls: 0 };
+  await captureScreenshot(ordinaryPage, "ordinary-owner-entry-hidden-1440x900.png");
 
   const initialUsersUiResponse = ordinaryPage.waitForResponse((response) => {
     const url = new URL(response.url());
@@ -1249,49 +1236,16 @@ try {
   assert.equal((await initialUsersUiResponse).status(), 200, "INITIAL_MEMBER_UI_READ_REQUIRED");
   await captureScreenshot(ordinaryPage, "ordinary-granted-hidden-1440x900.png");
 
-  const memberDashboardResponse = ordinaryPage.waitForResponse((response) => {
-    const url = new URL(response.url());
-    return url.pathname === "/api/admin/command-center"
-      && url.searchParams.get("view") === "members"
-      && response.request().method() === "GET";
-  }, { timeout: 45_000 });
-  activeBrowserPhase = "ordinary-command-center-view-concealment";
-  await ordinaryPage.goto(`${origin}/admin?tab=dashboard&view=evidence`, { waitUntil: "domcontentloaded", timeout: 60_000 });
-  await waitForAdminReady(ordinaryPage, "dashboard");
-  await waitForTabInUrl(ordinaryPage, "dashboard");
-  await ordinaryPage.waitForFunction(() => new URL(window.location.href).searchParams.get("view") === "members", undefined, { timeout: 20_000 });
-  assert.equal((await memberDashboardResponse).status(), 200, "MEMBER_COMMAND_CENTER_UI_READ_REQUIRED");
-  await ordinaryPage.locator('[data-testid="admin-command-center"][data-view="members"]').waitFor({ state: "visible", timeout: 45_000 });
-  for (const visibleView of ["members", "production"]) {
-    await ordinaryPage.locator(`[data-testid="command-center-view-${visibleView}"]`).waitFor({ state: "visible", timeout: 20_000 });
-  }
-  for (const concealedView of ["overview", "revenue", "security", "system", "evidence"]) {
-    assert.equal(
-      await ordinaryPage.locator(`[data-testid="command-center-view-${concealedView}"]`).count(),
-      0,
-      `${concealedView}:UNAUTHORIZED_COMMAND_CENTER_NAVIGATION_MUST_BE_ABSENT`,
-    );
-  }
-  for (const forbiddenSupplementalPath of [
-    "/api/admin/revenue",
-    "/api/admin/runtime-telemetry",
-    "/api/admin/external-site-monitor",
-    "/api/admin/slo-metrics/registry",
-  ]) {
-    assert.equal(
-      ordinaryAudit.localRequests.some((entry) => entry.includes(forbiddenSupplementalPath)),
-      false,
-      `${forbiddenSupplementalPath}:UNAUTHORIZED_COMMAND_CENTER_REQUEST_MUST_BE_ZERO`,
-    );
-  }
-  await captureScreenshot(ordinaryPage, "ordinary-command-center-bounded-views-1440x900.png");
+  await ordinaryPage.goto(origin + "/admin?tab=dashboard", { waitUntil: "domcontentloaded" });
+  await waitForTabInUrl(ordinaryPage, "users");
+  assert.equal(await ordinaryPage.getByTestId("ops-patrol-panel").count(), 0);
 
   for (const deniedTab of ["connection", "health"]) {
     activeBrowserPhase = `ordinary-${deniedTab}-fallback`;
     const navigationResponse = await ordinaryPage.goto(`${origin}/admin?tab=${deniedTab}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    await waitForAdminReady(ordinaryPage, "dashboard");
-    await waitForTabInUrl(ordinaryPage, "dashboard");
-    await ordinaryPage.waitForFunction(() => new URL(window.location.href).searchParams.get("view") === "members", undefined, { timeout: 20_000 });
+    await waitForAdminReady(ordinaryPage, "users");
+    await waitForTabInUrl(ordinaryPage, "users");
+    await ordinaryPage.getByTestId("admin-member-workspace").waitFor({ state: "visible", timeout: 45_000 });
     report.evidence.deniedDeepLinkNavigations.push({
       requestedTab: deniedTab,
       responseStatus: navigationResponse?.status() ?? null,
@@ -1377,21 +1331,20 @@ try {
   ordinaryLoadedJavaScriptAudit = null;
   assert.ok(ordinaryLoadedJavaScript.scriptCount > 0, "ORDINARY_ADMIN_JAVASCRIPT_EVIDENCE_REQUIRED");
   assert.deepEqual(ordinaryLoadedJavaScript.failures, [], "ORDINARY_ADMIN_JAVASCRIPT_SOURCE_MUST_BE_READABLE");
-  const publicDirectoryStaticMarker = assertOrdinaryBundleConcealment(ordinaryLoadedJavaScript, ordinarySelf.catalog);
+  assertOrdinaryBundleConcealment(ordinaryLoadedJavaScript);
   report.browser.ordinary = {
     ...summarizeBrowserAudit(ordinaryAudit),
     visiblePrimaryTabs: expectedVisiblePrimaryTabs,
     hiddenPrimaryTabs: expectedHiddenPrimaryTabs,
     deepLinkFallbacks: {
-      connection: "dashboard:members",
-      health: "dashboard:members",
+      connection: "users",
+      health: "users",
       "voice-studio": "workspace-models:image",
-      "dashboard:evidence": "dashboard:members",
+      "dashboard:evidence": "users",
     },
     settingsScopes: [...new Set(settingScopes)].sort(),
     hiddenUiRequests: 0,
     loadedJavaScript: ordinaryLoadedJavaScript,
-    publicDirectoryStaticMarker,
   };
   assertCleanBrowserAudit(ordinaryAudit);
   await ordinaryContext.close();
@@ -1427,6 +1380,7 @@ try {
   await superPage.locator('[data-testid="admin-permission-catalog-summary"]').getByText("31 / 31", { exact: true }).waitFor({ state: "visible", timeout: 20_000 });
   await captureScreenshot(superPage, "super-admin-permission-matrix-31-of-31-1440x900.png");
   await superPage.getByRole("button", { name: /Codex岗位权限隐藏验收临时管理员/u }).click();
+  await superPage.getByRole("button", { name: "调整权限", exact: true }).click();
   await superPage.locator('[data-testid="admin-job-template-drafts"]').waitFor({ state: "visible", timeout: 20_000 });
   await superPage.locator('[data-testid="admin-permission-effect-preview"]').waitFor({ state: "visible", timeout: 20_000 });
   const permissionSearch = superPage.locator('[data-testid="edit-admin-permission-search"]');
@@ -1445,7 +1399,7 @@ try {
   superLoadedJavaScriptAudit = null;
   assert.deepEqual(superLoadedJavaScript.failures, [], "SUPER_ADMIN_JAVASCRIPT_SOURCE_MUST_BE_READABLE");
   assert.ok(
-    superLoadedJavaScript.matchedSentinels.includes("SUPER ADMIN CONTROL PLANE"),
+    superLoadedJavaScript.matchedSentinels.includes("核对授权变更"),
     "SUPER_ADMIN_GOVERNANCE_CHUNK_MUST_LOAD",
   );
   report.browser.superAdmin = {

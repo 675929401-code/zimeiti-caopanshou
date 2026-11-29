@@ -8,12 +8,13 @@ export const videoPickerProfiles = [
   {name:'Wan 3.0', family:'Wan', aliases:['wan3.0-video','wan 3.0'], detail:'质量均衡，适合日常创作与稳定出片'},
   {name:'Wan 3.0 Prime', family:'Wan', aliases:['wan3.0-video-prime','wan 3.0 prime'], detail:'出片更快，质量均衡，适合日常创作'},
   {name:'Kling 4.0', family:'Kling', aliases:['kling-4.0','kling-v4','kling-v4-0','kling 4.0','kling-video-v4'], detail:'质量稳定，视听出色，叙事连贯'},
+  {name:'Magi-2', family:'Magi', aliases:['magi-2'], detail:'支持文字或单张商品图生成视频'},
 ] as const;
 export function videoPickerProfile(identity: string) {
   const key=identity.trim().toLowerCase();
   return videoPickerProfiles.find(profile=>profile.name.toLowerCase()===key || profile.aliases.some(alias=>alias===key));
 }
-export const videoFamilyIcons = {Seedance:'/commerce-video-families/bytedance.svg',Wan:'/commerce-video-families/qwen.svg',Kling:'/commerce-video-families/kling.svg'} as const;
+export const videoFamilyIcons = {Seedance:'/commerce-video-families/bytedance.svg',Wan:'/commerce-video-families/qwen.svg',Kling:'/commerce-video-families/kling.svg',Magi:'/model-brands/generic.svg'} as const;
 
 /** Member rates are denominated in CNY. Supplier costs stay on the server. */
 export type MemberVideoBilling = {

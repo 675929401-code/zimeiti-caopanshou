@@ -13,9 +13,9 @@ const subtitle={id:subtitleId,jobId:'job',assetRole:'subtitle',shotId:null,provi
 let assets,jobs;
 function reset(){owned=true;authenticated=true;bytes=srt;assets=[video,subtitle];jobs=[{id:'job',stage:'final_assembly',state:'succeeded'}];}
 class ProductionError extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code;}}
-const helperContext={exports:{},Buffer,TextDecoder,require(name){
+const helperContext={exports:{},Buffer,Error,TextDecoder,require(name){
  if(name==='node:crypto')return {createHash};
- if(name==='@/storage/object')return {storageManager:{async read(key,provider){assert.equal(provider,'tencent_cos');assert.ok(['owned/final.srt','owned/final.mp4'].includes(key));reads++;return bytes;}}};
+ if(name==='@/storage/object')return {storageManager:{async readBounded(key,maxBytes,timeout,provider){assert.equal(provider,'tencent_cos');assert.equal(timeout,45000);assert.equal(maxBytes,assets.find(asset=>asset.objectKey===key)?.byteSize);assert.ok(['owned/final.srt','owned/final.mp4'].includes(key));reads++;if(!bytes)throw new Error('STORAGE_OBJECT_NOT_FOUND');return bytes;}}};
  if(name==='./repository')return {ShortDramaProjectRepository:class{async getProject(user,project){assert.equal(user,'owner');assert.equal(project,projectId);return owned?{}:null;}}};
  if(name==='./production-repository')return {ShortDramaProductionError:ProductionError,ShortDramaProductionRepository:{fromAuth(){return {async listProduction(user,project){assert.equal(user,'owner');assert.equal(project,projectId);return {assets,jobs};}}}}};
  throw new Error(name);
@@ -52,6 +52,7 @@ vm.runInNewContext(compile('src/app/api/short-drama/projects/[projectId]/product
 const get=assetId=>routeContext.exports.GET(new NextRequest(`http://127.0.0.1:5002/api/short-drama/projects/${projectId}/production/download?assetId=${assetId}`),{params:Promise.resolve({projectId})});
 reset();let response=await get(subtitleId);assert.equal(response.status,200);assert.equal(response.headers.get('content-type'),'application/x-subrip; charset=utf-8');assert.equal(response.headers.get('content-length'),String(srt.length));assert.match(response.headers.get('content-disposition'),/attachment; filename="film-[\w-]+\.srt"/);assert.equal(response.headers.get('cache-control'),'private, no-store');assert.equal(response.headers.get('x-content-type-options'),'nosniff');assert.deepEqual(Buffer.from(await response.arrayBuffer()),srt);checks.push('actual GET handler returns SRT attachment and private/no-sniff headers');
 reset();bytes=Buffer.from('film');response=await get(videoId);assert.equal(response.status,200);assert.equal(response.headers.get('content-type'),'video/mp4');assert.match(response.headers.get('content-disposition'),/\.mp4"$/);checks.push('actual GET handler retains MP4 download contract');
+reset();bytes=null;response=await get(subtitleId);assert.equal(response.status,410);assert.equal(response.headers.get('cache-control'),'private, no-store');assert.equal((await response.json()).code,'FILM_SUBTITLE_SOURCE_MISSING');checks.push('missing original subtitle is distinct and cannot cache a negative private receipt');
 reset();authenticated=false;const before=reads;response=await get(subtitleId);assert.equal(response.status,401);assert.equal(reads,before);checks.push('anonymous handler request fails before any asset storage read');
 reset();response=await get('https://private.invalid');assert.equal(response.status,400);assert.equal(reads,before);checks.push('handler accepts only UUID asset IDs and no arbitrary download URL');
 const report={passed:true,cases:checks.length,checks,actualHelperAndHandler:true,authorizationRepositoryAndStorageMocked:true,authCalls,networkRequests:0,businessWrites:0,providerGenerationCalls:0};

@@ -208,7 +208,7 @@ export function YoucaiAccountPage() {
 
       const [mediaResult, storageResult] = await Promise.allSettled([
         fetchAccountJson<unknown>(
-          "/api/media-history?limit=20&includeTotal=true",
+          "/api/media-history?scope=short-drama&limit=20&includeTotal=true",
           { headers, cache: "no-store" },
           6_000,
         ),

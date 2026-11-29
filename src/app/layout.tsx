@@ -31,6 +31,10 @@ import {
 } from "@/lib/themes";
 import { readPlatformAppearance } from "@/lib/server/platform-appearance";
 import { PlatformBrandingProvider } from "@/hooks/use-platform-branding";
+import { PartnerLoginRedirect } from "@/components/partner-entry";
+import { registrationLink } from "@/lib/server/white-label-registration";
+import { WhiteLabelPublicSite } from "@/components/white-label-public-site";
+import { DEFAULT_WHITE_LABEL_APPEARANCE } from "@/lib/white-label-appearance";
 import { resolveDisplayBrand } from "@/lib/server/white-label-runtime";
 import { isPlatformDisplayHost, normalizeDirectHostHeader } from "@/lib/white-label-host";
 
@@ -57,7 +61,10 @@ const readRequestDisplayBrand = cache(async () => {
 
 export async function generateMetadata(): Promise<Metadata> {
   try {
-    const { branding } = await readRequestDisplayBrand();
+    const { branding, hostname } = await readRequestDisplayBrand();
+    const loopback = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+    const localHost = loopback ? (await headers()).get("host") : null;
+    const metadataBase = new URL(loopback && localHost ? `http://${localHost}` : `https://${hostname}`);
     const name = branding.brand.name || (branding.displayScope === "white_label" ? "品牌服务" : "自媒体操盘手");
     const title = branding.brand.seo.title || name;
     const description = branding.brand.seo.description
@@ -67,6 +74,7 @@ export async function generateMetadata(): Promise<Metadata> {
     const socialImage = branding.assets.social_share?.url || squareLogo;
     const favicon = branding.assets.favicon?.url || squareLogo;
     return {
+      metadataBase,
       title: { default: title, template: `%s | ${name}` },
       description,
       keywords: ["自媒体", "内容经营", "智能体", "AI协作", "多智能体"],
@@ -89,7 +97,7 @@ export async function generateMetadata(): Promise<Metadata> {
         description,
         ...(socialImage ? { images: [socialImage] } : {}),
       },
-      robots: { index: true, follow: true },
+      robots: branding.displayScope === "white_label" ? { index: false, follow: false } : { index: true, follow: true },
     };
   } catch {
     const requestHeaders = await headers();
@@ -121,6 +129,15 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const displayBrand = await readRequestDisplayBrand();
+  if (displayBrand.scope === "white_label") {
+    const { brand, assets, appearance } = displayBrand.branding;
+    const images = Object.fromEntries(Object.entries(assets).map(([purpose, asset]) => [purpose, asset.url]));
+    return (
+      <html lang="zh-CN" data-display-brand-scope="white_label" data-display-brand-hostname={displayBrand.hostname} data-brand-revision={displayBrand.revisionToken}>
+        <body><WhiteLabelPublicSite registrationUrl={registrationLink(displayBrand.hostname, displayBrand.branding.revisionId!)} content={{ ...brand, appearance: appearance ?? DEFAULT_WHITE_LABEL_APPEARANCE, images }} /></body>
+      </html>
+    );
+  }
   const platformAppearance = await readPlatformAppearance();
   const rootTheme = platformAppearance.theme;
   const rootModePreference = platformAppearance.modePreference;
@@ -575,7 +592,7 @@ export default async function RootLayout({
         ` }} />
         <PlatformBrandingProvider initialBranding={displayBrand.branding}>
           <ThemeInit />
-          <RouteProviderBoundary>{children}</RouteProviderBoundary>
+          <PartnerLoginRedirect/><RouteProviderBoundary>{children}</RouteProviderBoundary>
         </PlatformBrandingProvider>
       </body>
     </html>

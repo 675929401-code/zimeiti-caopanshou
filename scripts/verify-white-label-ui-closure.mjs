@@ -19,7 +19,7 @@ assert.match(sidebar, /usePlatformBranding\(\)/u, "侧栏应继续复用公开�
 for (const contract of [
   /brandSlogan/u,
   /brandDescription/u,
-  /contact\.wechat/u,
+  /\["wechat", "微信号", 80\]/u,
   /contact_wechat_qr_primary/u,
   /contact_wechat_qr_secondary/u,
   /draftAssetIds/u,
@@ -32,11 +32,11 @@ for (const contract of [
 }
 
 for (const copy of [
-  "保存草稿不会公开",
-  "草稿尚未发布，不会出现在公开页面",
+  "草稿已保存",
+  "公开页面使用当前发布版本",
   "发布品牌版本",
-  "这不等于客户域名已经上线",
-  "仍需 CNAME / 网关 / TLS",
+  "检查公开访问",
+  "HTTPS 与品牌版本",
 ]) {
   assert.ok(panel.includes(copy), `缺少草稿/发布边界文案：${copy}`);
 }
@@ -48,6 +48,9 @@ assert.match(panel, /data-testid="white-label-publish-chain"/u);
 assert.match(panel, /data-testid="white-label-publish"/u);
 assert.match(panel, /URL\.createObjectURL\(file\)/u, "上传后应提供本地预览");
 assert.match(panel, /delete assetIds\[purpose\]/u, "二维码应支持从草稿移除");
+assert.match(panel, /WhiteLabelPublicSite preview/u);
+assert.match(panel, /暂停公开访问/u);
+assert.match(panel, /继续|恢复公开访问/u);
 assert.doesNotMatch(panel, /\/api\/admin\/branding\/assets/u, "白标二维码不得复用 default 全局品牌资产入口");
 
 console.log("white-label UI closure source verification passed");

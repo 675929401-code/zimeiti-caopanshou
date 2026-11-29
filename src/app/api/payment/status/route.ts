@@ -9,6 +9,56 @@ import { getTokenFromHeaders, verifyToken } from "@/lib/auth";
 import { queryOrderStatus, XunhuOrderNeedsReview } from "@/lib/xunhupay";
 import { fulfillPaymentOrder } from "@/lib/payment-fulfillment";
 import { evaluatePaidOrderSettlement } from "@/lib/payment-settlement-status";
+import { ensureOnlineRechargeNotification } from "@/lib/user-notification-server";
+
+type PublicRefundStatus = "none" | "processing" | "reconciliation_required" | "refunded" | "released" | "unavailable";
+
+type PublicRefundSummary = {
+  status: PublicRefundStatus;
+  paid_amount: number | null;
+  wallet_amount: number | null;
+};
+
+async function readPublicRefundSummary(
+  database: ReturnType<typeof getSupabaseClient>,
+  order: { status: string; type: string; amount: unknown; credits_amount: unknown; payment_provider: unknown },
+  userId: string,
+  tradeOrderId: string,
+): Promise<PublicRefundSummary> {
+  const empty: PublicRefundSummary = { status: "none", paid_amount: null, wallet_amount: null };
+  const recordedRefund = order.status === "refunded";
+  if (!recordedRefund && (order.status !== "paid" || String(order.payment_provider ?? "").trim().toLowerCase() !== "xunhupay")) {
+    return empty;
+  }
+
+  const { data, error } = await database.from("payment_refund_attempts")
+    .select("state,order_type,paid_amount,wallet_amount")
+    .eq("user_id", userId)
+    .eq("trade_order_id", tradeOrderId)
+    .order("created_at", { ascending: false })
+    .order("attempt_id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    return { ...empty, status: recordedRefund ? "refunded" : "unavailable" };
+  }
+  const state = data?.state;
+  const status: PublicRefundStatus = recordedRefund || state === "completed" ? "refunded"
+    : state === "reconciliation_required" ? "reconciliation_required"
+      : state === "reserved" || state === "provider_started" ? "processing"
+        : state === "released" ? "released" : "none";
+  if (status === "none" || !data || data.order_type !== order.type) return { ...empty, status };
+
+  const paidAmount = Number(data.paid_amount);
+  const walletAmount = Number(data.wallet_amount);
+  const expectedWalletAmount = Number(order.type === "credits" ? order.credits_amount : order.amount);
+  if (!Number.isFinite(paidAmount) || paidAmount <= 0 || paidAmount !== Number(order.amount)
+    || !Number.isFinite(walletAmount) || walletAmount <= 0 || walletAmount !== expectedWalletAmount) {
+    return { ...empty, status };
+  }
+  if (status === "refunded" && state !== "completed") return { ...empty, status };
+  return { status, paid_amount: paidAmount, wallet_amount: walletAmount };
+}
 
 // GET /api/payment/status?order=xxx - 查询支付订单状态
 export async function GET(request: NextRequest) {
@@ -186,7 +236,12 @@ export async function GET(request: NextRequest) {
       settlementStatus = "awaiting_payment";
     }
 
-    return NextResponse.json({ 
+    const refund = await readPublicRefundSummary(supabase, order, userId, tradeOrderId);
+    const paidAt = order.paid_at ? Date.parse(order.paid_at) : NaN;
+    if (balanceCredited && refund.status === "none" && paidAt >= Date.now() - 24 * 60 * 60_000) {
+      await ensureOnlineRechargeNotification(order);
+    }
+    return NextResponse.json({
       success: true, 
       order: {
         trade_order_id: order.trade_order_id,
@@ -202,6 +257,7 @@ export async function GET(request: NextRequest) {
         expire_at: order.expire_at,
         settlement_status: settlementStatus,
         balance_credited: balanceCredited,
+        refund,
         settlement_message: settlementStatus === "reconciliation_required"
           ? "支付记录已收到，但余额到账证据不完整，正在人工核对；请勿重复支付"
           : settlementStatus === "credited"

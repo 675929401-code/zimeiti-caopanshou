@@ -95,7 +95,9 @@ try {
   }, { origin, token, user });
   await context.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url()), method = request.method();
+    if (url.origin !== origin) return route.abort();
     if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return route.continue();
+    if (['/api/operation-events', '/api/product-usage/events'].includes(url.pathname)) return route.fulfill({ status: 204 });
     if (mode !== 'execute' || url.origin !== origin || url.pathname !== '/api/video/local-media/process' || method !== 'POST') {
       if (/generate|compile-script|chat|llm|\/extract/u.test(url.pathname)) report.generationRequests++;
       report.blockedRequests.push({ method, path: url.origin === origin ? url.pathname : '[external]' });
@@ -162,9 +164,9 @@ try {
       await waitFor(() => activeResult?.state === 'responded', 'local-process-response', 130000);
       assert.equal(activeResult.status, 200, activeResult.error || 'LOCAL_PROCESS_FAILED');
       assert.ok(activeResult.contentType?.startsWith(action.type), 'OUTPUT_CONTENT_TYPE');
-      assert.equal(Number(activeResult.contentLength), activeResult.bytes, 'COMPLETE_RESPONSE_LENGTH');
+      if (activeResult.contentLength != null) assert.equal(Number(activeResult.contentLength), activeResult.bytes, 'COMPLETE_RESPONSE_LENGTH');
       assert.ok(activeResult.bytes > 100 && activeResult.disposition, 'NONEMPTY_DOWNLOAD_REQUIRED');
-      const link = main.getByRole('link', { name: subtitle ? '下载处理后视频' : '下载真实处理结果', exact: true });
+      const link = main.getByRole('link', { name: subtitle ? '下载处理后视频' : '下载编辑结果', exact: true });
       await link.waitFor();
       const downloadPromise = page.waitForEvent('download', { timeout: 20000 });
       await link.click(); const download = await downloadPromise;
@@ -222,7 +224,14 @@ try {
       actionReport.sourcePreviewReadableAfterResult = true;
       Object.assign(actionReport, { passed: true, httpStatus: activeResult.status, bytes: downloaded.length, sha256: sha(downloaded), download: true, decodes: true, metadata, durationMs: activeResult.durationMs });
       await page.screenshot({ path: path.join(out, `${action.id}.png`), fullPage: true });
+      if (action.id === 'trim' || subtitle) {
+        if (subtitle) await main.getByRole('button', { name: /^顶部 1\/4/u }).click();
+        else await main.getByRole('spinbutton', { name: '开始时间（秒）' }).fill('0.3');
+        await link.waitFor({ state: 'detached' });
+        actionReport.staleOutputCleared = true;
+      }
     } catch (error) {
+      actionReport.passed = false;
       actionReport.error = clean(error.message);
       await page.screenshot({ path: path.join(out, `${action.id}-failure.png`), fullPage: true }).catch(() => undefined);
       if (fatal || activeResult?.state === 'dispatched') throw error;

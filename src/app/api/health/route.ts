@@ -197,9 +197,9 @@ async function checkFlightRecorder(): Promise<HealthCheckResult> {
   try {
     const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1_000).toISOString();
     const [eventResult, errorResult, { data: latest, error: latestError }] = await Promise.all([
-      getSupabase().from('operation_flight_events').select('id', { count: 'exact', head: true }).gte('occurred_at', cutoff),
-      getSupabase().from('operation_flight_events').select('id', { count: 'exact', head: true }).eq('outcome', 'error').gte('occurred_at', cutoff),
-      getSupabase().from('operation_flight_events').select('occurred_at,source,domain,outcome').order('occurred_at', { ascending: false }).limit(1).maybeSingle(),
+      getSupabase().from('operation_flight_events').select('id', { count: 'exact', head: true }).contains('metadata', { capture: 'fault-v1' }).gte('occurred_at', cutoff),
+      getSupabase().from('operation_flight_events').select('id', { count: 'exact', head: true }).contains('metadata', { capture: 'fault-v1' }).eq('outcome', 'error').gte('occurred_at', cutoff),
+      getSupabase().from('operation_flight_events').select('occurred_at,source,domain,outcome').contains('metadata', { capture: 'fault-v1' }).order('occurred_at', { ascending: false }).limit(1).maybeSingle(),
     ]);
     const eventEvidence = readExactCountEvidence(eventResult);
     const errorEvidence = readExactCountEvidence(errorResult);
@@ -222,7 +222,7 @@ async function checkFlightRecorder(): Promise<HealthCheckResult> {
     return {
       name: '运行飞行日志',
       status: 'healthy',
-      message: `独立事件账本可读，24小时 ${eventEvidence.count} 条、异常 ${errorEvidence.count} 条`,
+      message: `故障日志可读，24小时 ${errorEvidence.count} 条故障`,
       latency: Date.now() - start,
       details: {
         availability: 'available',

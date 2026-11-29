@@ -258,7 +258,7 @@ function verifyReadinessContractProbe(): void {
     ok: false,
     migrationStatus: "missing",
     code: "MIGRATION_NOT_READY",
-    error: "影视工坊项目数据库迁移不完整，请管理员完成核心迁移后重试",
+    error: "影视工坊项目服务正在准备中，请稍后重试",
   });
 
   const missingColumn = cloneMock(complete);
@@ -396,16 +396,17 @@ function verifyProjectEntityShotCrudSources(): void {
   assert.match(workbench, /FilmStudioShotPanel/);
   assert.match(workbench, /projectStorageMode === "native"/);
   assert.match(workbench, /CompatProductionGate/);
-  assert.match(workbench, /只开放项目、实体与分镜草稿 CRUD/);
+  assert.match(workbench, /当前仍可编辑和保存项目、角色与分镜草稿/);
+  assert.match(workbench, /页面不会提交图片或视频生成，也不会产生相关费用/);
   assert.doesNotMatch(workbench, /独立编辑 API 尚未接通/);
   assert.match(entityPanel, /\/entities/);
-  assert.match(entityPanel, /兼容持久层/);
+  assert.match(entityPanel, /storageMode === "compat"[\s\S]*图片生成服务正在准备中，暂不会提交生成或产生费用/);
   assert.match(entityPanel, /写后读回校验/);
   assert.match(shotPanel, /\/shots/);
   assert.match(shotPanel, /method:\s*editing \? "PATCH" : "POST"/);
   assert.match(shotPanel, /method:\s*"DELETE"/);
   assert.match(shotPanel, /SHOT_REVISION_CONFLICT/);
-  assert.match(shotPanel, /job、asset 与 settlement/);
+  assert.match(shotPanel, /storageMode === "compat"[\s\S]*成片制作服务正在准备中，暂不会提交生成或产生费用/);
   assert.doesNotMatch(shotPanel, /\/production/);
 }
 

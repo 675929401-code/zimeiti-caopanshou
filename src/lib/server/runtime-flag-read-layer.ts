@@ -10,7 +10,7 @@ import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
  * 不建表、不写迁移；只读 platform_settings 里登记过的键。
  * 只接受整数/开关两种形态，环境变量原值从不回传；形态不对的值记为无效并跳过。
  * 本读层不加缓存，因此不需要在 platform-settings-runtime-cache.ts 里登记失效。
- * 第一批只做读取与管理员查看，worker 仍按启动时的环境变量运行（周期重读不在第一批）。
+ * 同时返回执行进程独立上报的实际值和时效。未上报时保留未知状态。
  */
 export type RuntimeFlagType = "integer" | "switch";
 export type RuntimeFlagSource = "platform_settings" | "env" | "code-default";
@@ -117,16 +117,20 @@ export async function readRuntimeFlagSettingsFromPlatformSettings(settingKeys: s
 type AuthorizationOutcome = { actor: unknown } | { response: Response };
 
 /** 管理员专用只读接口。依赖注入只为本机夹具测试，生产用路由文件里的默认实现。 */
-export function createRuntimeFlagsReadHandler(dependencies: RuntimeFlagReadDependencies & { authorize: (request: Request) => Promise<AuthorizationOutcome> }) {
+export function createRuntimeFlagsReadHandler(dependencies: RuntimeFlagReadDependencies & {
+  authorize: (request: Request) => Promise<AuthorizationOutcome>;
+  readWorkerSettings?: () => Record<string,{value:number|boolean;worker:string;recordedAt:number;recent:boolean}>;
+}) {
   return async function readRuntimeFlagsRoute(request: Request): Promise<Response> {
     const authorization = await dependencies.authorize(request);
     if ("response" in authorization) return authorization.response;
     const result = await readRuntimeFlags(dependencies);
+    const workerSettings = dependencies.readWorkerSettings?.() || {};
     return NextResponse.json({
       ok: true,
       precedence: ["platform_settings", "env", "code-default"],
       settingsAvailable: result.settingsAvailable,
-      flags: result.flags,
+      flags: result.flags.map(flag=>({...flag, effective:workerSettings[flag.key]??null})),
     }, { headers: { "Cache-Control": "no-store" } });
   };
 }

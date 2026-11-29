@@ -106,7 +106,7 @@ async function prepare(name, options = {}) {
     state.queuedAttempts.push({ at: Date.now(), document: structuredClone(body.document) });
     if (state.queuedAttempts.length === 1) {
       state.events.push("queued-save-rate-limited");
-      return route.fulfill({ status: 429, contentType: "application/json", headers: { "Retry-After": "1" }, body: JSON.stringify({ error: "Synthetic project rate limit", code: "RATE_LIMIT_EXCEEDED", retryAfter: 1 }) });
+      return route.fulfill({ status: 429, contentType: "application/json", headers: { "Retry-After": "1" }, body: JSON.stringify({ error: "Synthetic project rate limit", code: "RATE_LIMITED", retryAfter: 1 }) });
     }
     state.events.push("queued-save-accepted");
     return route.fallback();

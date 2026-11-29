@@ -33,7 +33,7 @@ const production = {
   handleSend: initializer(viewFile, "handleSend"),
 };
 const quiet = { log() {}, warn() {}, error() {} };
-type Mode = "success" | "unknown" | "eof" | "network" | "watchdog" | "stop" | "balance" | "site402" | "relay402" | "untyped402";
+type Mode = "success" | "unknown" | "eof" | "network" | "watchdog" | "stop-before-send" | "stop-awaiting-headers" | "stop-after-admission" | "balance" | "site402" | "relay402" | "untyped402";
 const checks: string[] = [];
 async function scenario(mode: Mode) {
   const selectedModelId = "pm_fixture_selected_model";
@@ -46,6 +46,10 @@ async function scenario(mode: Mode) {
   ] };
   const events: string[] = [], warnings: string[] = [], actions: Record<string, unknown>[] = [];
   let submissions = 0, input = "A", editing: string | null = "edit-user";
+  if (mode === "stop-before-send") {
+    userStopped.add(conversation.id);
+    controller.abort();
+  }
   const context = vm.createContext({
     Error, TypeError, Date, Response, ReadableStream, TextEncoder, TextDecoder, AbortController, DOMException,
     crypto: globalThis.crypto, console: quiet, ...recovery, SseEventStreamDecoder,
@@ -78,10 +82,24 @@ async function scenario(mode: Mode) {
       assert.equal(JSON.parse(String(_request.body)).modelId, selectedModelId, `${mode}: transport preserves the explicit scoped selection`);
       assert.equal(retries, 0, "a generation submission cannot retry automatically");
       if (mode === "network") throw new TypeError("Failed to fetch");
-      if (mode === "watchdog" || mode === "stop") {
-        (mode === "stop" ? userStopped : watchdog).add(conversation.id);
+      if (mode === "watchdog" || mode === "stop-awaiting-headers") {
+        (mode === "stop-awaiting-headers" ? userStopped : watchdog).add(conversation.id);
         controller.abort();
         throw new DOMException("Aborted", "AbortError");
+      }
+      if (mode === "stop-after-admission") {
+        const frame = `data: ${JSON.stringify({ choices: [{ delta: { content: "夹具已收正文" } }] })}\n\n`;
+        const body = new ReadableStream<Uint8Array>({
+          start(stream) { stream.enqueue(new TextEncoder().encode(frame)); },
+        });
+        setTimeout(() => {
+          userStopped.add(conversation.id);
+          controller.abort();
+        }, 20);
+        return new Response(body, { headers: {
+          "Content-Type": "text/event-stream",
+          "X-LLM-Continue-After-Disconnect": "true",
+        } });
       }
       if (mode.endsWith("402")) return Response.json({
         error: "Payment Required", ...(mode === "site402" ? { code: "INSUFFICIENT_CREDITS" }
@@ -108,14 +126,24 @@ async function scenario(mode: Mode) {
     return result;
   };
   await context.handleSend();
-  assert.equal(submissions, 1, `${mode}: exactly one submission`);
-  const unknown = ["unknown", "eof", "network", "watchdog"].includes(mode);
+  assert.equal(submissions, mode === "stop-before-send" ? 0 : 1, `${mode}: at most one submission`);
+  const unknown = ["unknown", "eof", "network", "watchdog", "stop-awaiting-headers", "stop-after-admission"].includes(mode);
   assert.equal(result, mode === "success" || unknown, `${mode}: handled does not mean successful`);
   if (unknown) {
     assert.equal(input, "", `${mode}: must not restore submitted text as unsent`);
     assert.equal(editing, null, `${mode}: must not restore the old edit operation`);
     assert.equal(warnings.length, 0, `${mode}: no misleading not-sent warning`);
     assert.ok(actions.some(action => action.type === "MARK_MESSAGE_ERROR" && /最终结果暂未确认/u.test(String((action.payload as { error?: unknown })?.error))), `${mode}: visible unknown error remains`);
+  }
+  if (mode === "stop-before-send" || mode === "site402") {
+    assert.equal(input, "A", `${mode}: preserve the draft after a confirmed local stop or no-credit rejection`);
+  }
+  if (mode === "stop-awaiting-headers") {
+    assert.doesNotMatch(JSON.stringify(actions), /任务完成后按实际用量结算/u);
+  }
+  if (mode === "stop-after-admission") {
+    assert.match(JSON.stringify(actions), /夹具已收正文/u);
+    assert.match(JSON.stringify(actions), /任务完成后按实际用量结算/u);
   }
   if (mode === "balance" || mode === "relay402") {
     assert.ok(actions.some(action => /模型中转账户余额或额度不足/u.test(JSON.stringify(action))), "explicit relay cause remains readable");
@@ -130,7 +158,7 @@ async function scenario(mode: Mode) {
 }
 
 async function main() {
-  for (const mode of ["success", "unknown", "eof", "network", "watchdog", "stop", "balance", "site402", "relay402", "untyped402"] as Mode[]) await scenario(mode);
+  for (const mode of ["success", "unknown", "eof", "network", "watchdog", "stop-before-send", "stop-awaiting-headers", "stop-after-admission", "balance", "site402", "relay402", "untyped402"] as Mode[]) await scenario(mode);
   assert.equal(classifyError({ code: "LLM_UPSTREAM_RESULT_UNKNOWN", message: "balance" }).class, "network");
   assert.equal(classifyError({ code: "LLM_UPSTREAM_BALANCE", message: "LLM_UPSTREAM_RESULT_UNKNOWN" }).class, "network");
   assert.match(knownChatFailureMessage({ code: "LLM_UPSTREAM_BALANCE", error: "LLM_UPSTREAM_RESULT_UNKNOWN" }) || "", /最终结果暂未确认/u);

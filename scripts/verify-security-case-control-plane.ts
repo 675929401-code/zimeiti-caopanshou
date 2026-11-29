@@ -106,7 +106,8 @@ assert.match(sources.actionRoute, /executed: false/u);
 assert.match(sources.actionRoute, /caseId,[\s\n]+actionId: action\.actionId/u);
 
 assert.match(sources.domain, /select\("id,event_type,risk_level,ip_hash,user_id,path,method,blocked,source,created_at"\)/u);
-assert.match(sources.domain, /select\("id,user_id,agent_name,agent_source,risk_level,reason,blocked_at"\)/u);
+assert.match(sources.domain, /select\("id,user_id,agent_name,agent_source,risk_level,reason,blocked_at,decision"\)/u);
+assert.match(sources.domain, /blocked: data\.decision !== "observe"/u, "observations must stay non-blocking in case evidence");
 assert.match(sources.domain, /select\("id,user_id,status,fail_reason,login_method,created_at"\)/u);
 assert.match(sources.domain, /select\("id,trace_id,user_id,source,domain,operation,phase,outcome,route,error_code,error_fingerprint,occurred_at"\)/u);
 assert.match(sources.domain, /executorAvailable: false/u);

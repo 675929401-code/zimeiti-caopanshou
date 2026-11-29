@@ -1,0 +1,41 @@
+.directory { color: var(--foreground); min-width: 0; }
+.heading, .toolbar, .pagination, .controls, .groups, .links, .actions, .pagination div, .search { display: flex; align-items: center; }
+.heading, .toolbar, .pagination { justify-content: space-between; gap: 12px; }
+.heading { margin: 16px 0 12px; }
+.heading h2 { margin: 0; font-size: var(--admin-page-title, 26px); font-weight: 720; line-height: 1.28; letter-spacing: -.025em; }
+.heading button { padding: 6px 13px; font-size: 13px; }
+.toolbar { background: var(--card); border: 1px solid var(--border); border-radius: var(--admin-card-radius, 14px) var(--admin-card-radius, 14px) 0 0; flex-wrap: wrap; padding: 12px 15px; }
+.groups, .controls, .actions { flex-wrap: wrap; gap: 6px; }
+.groups button, .pagination button, .controls select, .search { border-radius: 6px; font-size: 13px; }
+.groups button { display: flex; align-items: baseline; gap: 5px; padding: 5px 8px; color: var(--secondary-foreground); }
+.groups button span { font-size: 11px; font-variant-numeric: tabular-nums; }
+.groups button[aria-pressed="true"] { background: var(--accent); color: var(--primary); font-weight: 650; }
+.groups button:hover, .pagination button:enabled:hover { background: var(--muted); }
+.controls { gap: 8px; }
+.controls select, .search { background: var(--background); border: 1px solid var(--border); min-height: 32px; padding: 4px 8px; }
+.search { gap: 7px; color: var(--muted-foreground); }
+.search input { min-width: 0; width: 160px; background: transparent; color: var(--foreground); outline: none; }
+.search:focus-within, .directory button:focus-visible, .directory select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.scroll { overflow-x: auto; background: var(--card); border-inline: 1px solid var(--border); }
+.table { width: 100%; min-width: 650px; border-collapse: collapse; text-align: left; font-size: 13px; }
+.table th { background: var(--muted); font-size: 12px; font-weight: 550; color: var(--secondary-foreground); }
+.table th, .table td { padding: 7px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.table tbody tr:first-child:hover { background: color-mix(in srgb, var(--accent) 35%, var(--card)); }
+.table h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.table small { display: block; max-width: 32ch; overflow-wrap: anywhere; font-size: 11px; color: var(--muted-foreground); }
+.badge { display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 12px; white-space: nowrap; }
+.links { gap: 12px; white-space: nowrap; }
+.links button { color: var(--primary); font-size: 13px; }
+.links button:hover { text-decoration: underline; }
+.date, .pagination { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.detail td { background: var(--background); padding: 12px 16px 15px; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 10px; }
+.facts dt { font-size: 11px; color: var(--muted-foreground); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.actions button { font-size: 12px; padding: 5px 9px; }
+.empty { text-align: center; height: 100px; color: var(--muted-foreground); }
+.pagination { background: var(--card); border: 1px solid var(--border); border-top: 0; border-radius: 0 0 var(--admin-card-radius, 14px) var(--admin-card-radius, 14px); box-shadow: var(--admin-card-shadow); padding: 9px 15px; color: var(--muted-foreground); font-size: 12px; }
+.pagination div { gap: 12px; }
+.pagination button { padding: 4px 8px; border: 1px solid var(--border); color: var(--secondary-foreground); }
+.pagination button:disabled { opacity: .45; }
+@media (max-width: 640px) { .controls { width: 100%; } .search { flex: 1; } .search input { width: 100%; } .toolbar { padding: 8px; } .table th, .table td { padding-inline: 8px; } }

@@ -59,6 +59,7 @@ export interface BillingConfig {
   outputCostPerMillion: number;
   /** 进货价：缓存（元/百万 token） */
   cachedCostPerMillion: number;
+  cacheWriteCostPerMillion?: number;
   /** 利润率 %（如 50 = 50% 利润） */
   profitMargin: number;
   /** 1 元 = 多少积分（默认 50，即 100元=5000积分） */
@@ -91,6 +92,8 @@ export interface BillingResult {
   /** 明细 */
   breakdown: {
     inputCostRmb: number;
+    cacheWriteTokens?: number;
+    cacheWriteCostRmb?: number;
     outputCostRmb: number;
     cachedCostRmb: number;
     inputSellRmb: number;
@@ -228,12 +231,15 @@ export function calculateCredits(
   completionTokens: number,
   cachedTokens: number,
   baseFeeCredits: number = 0,
+  cacheWriteTokens = 0,
 ): BillingResult {
   // ── 关键：promptTokens 包含 cachedTokens，需拆分避免重复计费 ──
   // API 返回的 prompt_tokens 是总输入 token 数（含缓存命中的部分）
   // cached_tokens 是其中缓存命中的部分，价格更低
   cachedTokens = Math.max(0, Math.min(promptTokens, cachedTokens));
-  const nonCachedInputTokens = Math.max(0, promptTokens - cachedTokens);
+  const writeTokens = config.cacheWriteCostPerMillion === undefined ? 0 : Math.max(0, Math.min(promptTokens - cachedTokens, cacheWriteTokens));
+  const writeRate = config.cacheWriteCostPerMillion ?? config.inputCostPerMillion;
+  const nonCachedInputTokens = Math.max(0, promptTokens - cachedTokens - writeTokens);
 
   // 缓存命中价不得高于普通输入价：模型目录若配反（cached > input），
   // 命中缓存反而更贵，会直接多扣用户积分。此处按输入价封顶，保留成本口径。
@@ -247,27 +253,30 @@ export function calculateCredits(
   const roundedNonCachedInput = roundTokens(nonCachedInputTokens, effectiveRoundingUnit);
   const roundedCompletion = roundTokens(completionTokens, effectiveRoundingUnit);
   const roundedCached = roundTokens(cachedTokens, effectiveRoundingUnit);
+  const roundedWrite = roundTokens(writeTokens, effectiveRoundingUnit);
+  const writeCost = writeTokens * writeRate / 1_000_000;
+  const writeSell = roundedWrite * sellPrice(writeRate, config.profitMargin) / 1_000_000;
 
   // 进货成本（元）：非缓存输入 + 输出 + 缓存输入（用原始值计算成本）
-  const inputCostRmb = (nonCachedInputTokens / 1_000_000) * config.inputCostPerMillion;
+  const inputCostRmb = (nonCachedInputTokens / 1_000_000) * config.inputCostPerMillion + writeCost;
   const outputCostRmb = (completionTokens / 1_000_000) * config.outputCostPerMillion;
   const cachedCostRmb = (cachedTokens / 1_000_000) * config.cachedCostPerMillion;
   const actualCostRmb = inputCostRmb + outputCostRmb + cachedCostRmb;
 
   // 用户售价（元）：用取整后的 token 数计算（用户按取整后数量付费）
-  const inputSellRmb = (roundedNonCachedInput / 1_000_000) * sellPrice(config.inputCostPerMillion, config.profitMargin);
+  const inputSellRmb = (roundedNonCachedInput / 1_000_000) * sellPrice(config.inputCostPerMillion, config.profitMargin) + writeSell;
   const outputSellRmb = (roundedCompletion / 1_000_000) * sellPrice(config.outputCostPerMillion, config.profitMargin);
   const cachedSellRmb = (roundedCached / 1_000_000) * sellPrice(effectiveCachedCostPerMillion, config.profitMargin);
   const sellPriceRmb = inputSellRmb + outputSellRmb + cachedSellRmb;
 
   // 积分：用取整后的 token 数计算
-  const inputCredits = creditsPer1k(config.inputCostPerMillion, config.profitMargin, config.creditsPerYuan) * (roundedNonCachedInput / 1000);
+  const inputCredits = creditsPer1k(config.inputCostPerMillion, config.profitMargin, config.creditsPerYuan) * (roundedNonCachedInput / 1000) + writeSell * config.creditsPerYuan;
   const outputCredits = creditsPer1k(config.outputCostPerMillion, config.profitMargin, config.creditsPerYuan) * (roundedCompletion / 1000);
   const cachedCredits = creditsPer1k(effectiveCachedCostPerMillion, config.profitMargin, config.creditsPerYuan) * (roundedCached / 1000);
   const rawCredits = inputCredits + outputCredits + cachedCredits;
 
   // 同时计算不取整时的积分（用于对比取整带来的额外费用）
-  const inputCreditsRaw = creditsPer1k(config.inputCostPerMillion, config.profitMargin, config.creditsPerYuan) * (nonCachedInputTokens / 1000);
+  const inputCreditsRaw = creditsPer1k(config.inputCostPerMillion, config.profitMargin, config.creditsPerYuan) * (nonCachedInputTokens / 1000) + creditsPer1k(writeRate, config.profitMargin, config.creditsPerYuan) * writeTokens / 1000;
   const outputCreditsRaw = creditsPer1k(config.outputCostPerMillion, config.profitMargin, config.creditsPerYuan) * (completionTokens / 1000);
   const cachedCreditsRaw = creditsPer1k(effectiveCachedCostPerMillion, config.profitMargin, config.creditsPerYuan) * (cachedTokens / 1000);
   const rawCreditsNoRounding = inputCreditsRaw + outputCreditsRaw + cachedCreditsRaw;
@@ -285,7 +294,7 @@ export function calculateCredits(
   const hasRounding = effectiveRoundingUnit > 0 && (
     roundedNonCachedInput !== nonCachedInputTokens ||
     roundedCompletion !== completionTokens ||
-    roundedCached !== cachedTokens
+    roundedCached !== cachedTokens || roundedWrite !== writeTokens
   );
 
   return {
@@ -299,6 +308,7 @@ export function calculateCredits(
     tokenCredits: tokenCreditsVal,
     breakdown: {
       inputCostRmb: Math.round(inputCostRmb * 1_000_000) / 1_000_000,
+      ...(writeTokens ? { cacheWriteTokens: writeTokens, cacheWriteCostRmb: writeCost } : {}),
       outputCostRmb: Math.round(outputCostRmb * 1_000_000) / 1_000_000,
       cachedCostRmb: Math.round(cachedCostRmb * 1_000_000) / 1_000_000,
       inputSellRmb: Math.round(inputSellRmb * 1_000_000) / 1_000_000,
@@ -428,6 +438,7 @@ export async function deductCreditsWithAgentBilling(
   agentId?: string,
   baseFeeCredits: number = 0,
   billingConfigOverride?: BillingConfig,
+  cacheWriteTokens = 0,
 ): Promise<CreditDeductionResult> {
   const operationError = validateBillingOperationContext(operation);
   if (operationError) {
@@ -454,7 +465,7 @@ export async function deductCreditsWithAgentBilling(
     config = await getBillingConfig();
   }
 
-  const billing = calculateCredits(config, promptTokens, completionTokens, cachedTokens, baseFeeCredits);
+  const billing = calculateCredits(config, promptTokens, completionTokens, cachedTokens, baseFeeCredits, cacheWriteTokens);
   if (billing.creditsCharged === 0) {
     return { success: true, billing, operationId: operation.idempotencyKey };
   }

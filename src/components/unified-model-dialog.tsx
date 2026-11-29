@@ -16,7 +16,7 @@ const VIDEO_PROTOCOLS = [
   { value: "secure_skill_doubao_seedance", label: "渠道 A · Seedance 官方 Token", desc: "POST /api/v3/contents/generations/tasks；分组 37 专用密钥；按最终 Token 用量结算" },
   { value: "secure_skill_seedance_video", label: "Secure Skill · Seedance 2.5", desc: "POST /v1/videos；同密钥轮询；图片/视频/音频混合参考" },
   { value: "gaorui_video", label: "渠道 C · 高瑞视频", desc: "POST /v1/videos → GET /v1/videos/{id}" },
-  { value: "secure_skill_video", label: "渠道 A · MiniMax H3", desc: "POST /v1/videos → GET /v1/videos/{id}" },
+  { value: "secure_skill_video", label: "Secure Skill · 原生视频 / MiniMax H3", desc: "POST /v1/videos → GET /v1/videos/{id}，支持 Magi-2" },
   { value: 'dashscope_wan_s2v', label: '阿里万相 · 照片说话', desc: '人像检测 → 照片与配音生成 → 原任务查询' },
   { value: 'dashscope_video_retalk', label: '阿里声动人像 · 视频改口型', desc: '源视频与新配音 → 原任务查询' },
   { value: 'volcengine_digital_human', label: '火山视觉 · 数字人', desc: 'AK/SK 签名；支持视频改口型和即梦 OmniHuman1.5 照片说话' },
@@ -176,6 +176,7 @@ interface UnifiedModelDialogProps {
   model: Record<string, unknown> | null;
   modelType: "drawing" | "text" | "video";
   initialDraft?: Record<string, unknown>;
+  credentialSources?: Record<string, unknown>[];
   onSave: (model: Record<string, unknown>) => void;
   saving?: boolean;
   saveBlocked?: boolean;
@@ -281,9 +282,10 @@ export function preserveUnchangedVideoEditPayload(
 }
 
 export default function UnifiedModelDialog({
-  model, modelType, initialDraft, onSave, onClose, token, saving = false, saveBlocked = false, saveError = "",
+  model, modelType, initialDraft, credentialSources = [], onSave, onClose, token, saving = false, saveBlocked = false, saveError = "",
 }: UnifiedModelDialogProps) {
   const [mediaMarkup, setMediaMarkup] = useState("10");
+  const [reuseSourceId, setReuseSourceId] = useState("");
   const [markupDraft, setMarkupDraft] = useState<string | null>(null);
   const isEdit = !!model?.id;
   const apiKeyConfigured = model?.api_key_configured === true;
@@ -571,7 +573,7 @@ export default function UnifiedModelDialog({
     && form.api_protocol_config?.provider_billing_unit === "token";
   const videoPriceUnit = isProviderTokenBilling
     ? "元/百万Token"
-    : isAutoDLH3 || getVideoBillingUnit(form) === "output_second"
+    : isAutoDLH3 || (form.protocol_type === "secure_skill_video" && form.model_name.trim() === "magi-2") || getVideoBillingUnit(form) === "output_second"
       ? "元/输出秒"
       : "元/次";
   const connection = modelConnectionSummary(form.api_endpoint || form.proxy_url, form.api_protocol_config);
@@ -753,6 +755,7 @@ export default function UnifiedModelDialog({
             autoComplete="new-password"
             spellCheck={false}
             aria-label="API 密钥"
+            disabled={Boolean(reuseSourceId)}
             value={form.api_key}
             onChange={event => setForm({ ...form, api_key: event.target.value })}
             type="password"
@@ -810,6 +813,11 @@ export default function UnifiedModelDialog({
               onChange={event => setForm({ ...form, cached_cost_per_million: event.target.value })}
               placeholder="元/百万缓存命中 Token" className={inputCls} />
           </div>
+          <label className={labelCls}>缓存写入成本
+            <input aria-label="缓存写入成本" type="number" min="0" step="any" value={String(form.api_protocol_config.cache_write_cost_per_million ?? "")}
+              onChange={event => setForm({ ...form, api_protocol_config: { ...form.api_protocol_config, cache_write_cost_per_million: event.target.value === "" ? undefined : Number(event.target.value) } })}
+              placeholder="元/百万写入 Token，留空按输入价" className={inputCls} />
+          </label>
         </div>
 
         <div>
@@ -828,6 +836,7 @@ export default function UnifiedModelDialog({
           <div className="grid grid-cols-3 gap-3 rounded-lg bg-[var(--muted)]/20 p-3 text-xs">
             <div>输入售价：¥{inputSellPerMillion.toFixed(6)} / 百万Token</div>
             <div>输出售价：¥{outputSellPerMillion.toFixed(6)} / 百万Token</div>
+            {form.api_protocol_config.cache_write_cost_per_million != null && <div>缓存写入售价：¥{(Number(form.api_protocol_config.cache_write_cost_per_million) / (1 - calcMargin / 100)).toFixed(6)} / 百万Token</div>}
             <div>缓存命中售价：¥{cachedSellPerMillion.toFixed(6)} / 百万Token{calcCached > calcInput && "（按输入价封顶）"}</div>
           </div>
         )}
@@ -842,7 +851,7 @@ export default function UnifiedModelDialog({
 
         <div>
           <label className={labelCls}>上下文长度(Token) <span className="text-red-500">*</span></label>
-          <input aria-label="上下文长度" type="number" min="1" step="1000" value={form.max_context_tokens}
+          <input aria-label="上下文长度" type="number" min="1" step="1" value={form.max_context_tokens}
             onChange={event => setForm({ ...form, max_context_tokens: parseInt(event.target.value) || 0 })}
             className={inputCls} />
         </div>
@@ -901,10 +910,36 @@ export default function UnifiedModelDialog({
         </div>
 
         <div className="space-y-5">
-          {form.model_type !== "text" && <div data-connection-summary className="rounded-xl border p-3 text-sm space-y-2">
+          {!isEdit && credentialSources.length > 0 && (
+            <label className="grid gap-1.5 text-sm font-medium">
+              渠道凭据
+              <select value={reuseSourceId} aria-label="渠道凭据来源" className={inputCls} onChange={event => {
+                const id = event.target.value;
+                setReuseSourceId(id);
+                const source = credentialSources.find(item => item.credential_source === id);
+                if (!source) return;
+                const endpoint = String(source.api_endpoint || "");
+                const provider = String(source.provider || "");
+                const protocol = String(source.protocol_type || "");
+                const config = asObject(source.api_protocol_config);
+                setForm(current => ({
+                  ...current, api_key: "", api_endpoint: endpoint, proxy_url: endpoint,
+                  provider, protocol_type: protocol, api_protocol_config: { ...current.api_protocol_config,
+                    provider, protocol, auth_scheme: config.auth_scheme || "bearer",
+                    ...(config.connection_group ? { connection_group: config.connection_group } : {}),
+                  },
+                }));
+              }}>
+                <option value="">输入新密钥</option>
+                {credentialSources.map(source => <option key={String(source.credential_source)} value={String(source.credential_source)}>{String(source.name)} · {String(source.protocol_type)}</option>)}
+              </select>
+              {reuseSourceId && <span className="text-xs font-normal text-[var(--muted-foreground)]">沿用所选凭据与接口，请按新模型文档填写能力和成本。</span>}
+            </label>
+          )}
+          {(form.model_type !== "text" || connection.kind === "relay") && <div data-connection-summary className="rounded-xl border p-3 text-sm space-y-2">
             <p className="font-bold">接入来源：{connection.label} · {connection.provider}</p>
             <p className="text-xs text-[var(--muted-foreground)]">密钥由后台独立保存；更换接口站点须填写新站点密钥。模型名称不决定官方或中转身份。</p>
-            {form.model_type === "video" && connection.kind === "relay" && <label className="block text-xs">渠道分组（与密钥所属分组一致）
+            {(form.model_type === "video" || form.model_type === "text") && connection.kind === "relay" && <label className="block text-xs">渠道分组（与密钥所属分组一致）
               <input aria-label="渠道分组" autoComplete="off" value={String(form.api_protocol_config.connection_group || "")} onChange={e => setForm(prev => ({ ...prev, api_protocol_config: { ...prev.api_protocol_config, connection_group: e.target.value } }))} placeholder="例如：Seedance 视频 · 分组42；填写名称不会自动更换密钥权限" className={inputCls} />
             </label>}
           </div>}
@@ -1090,7 +1125,7 @@ export default function UnifiedModelDialog({
                   {form.api_endpoint && modelEndpointError(form.api_endpoint) && <p role="alert" className="text-xs text-red-500">{modelEndpointError(form.api_endpoint)}</p>}
                   <div>
                     <label className={labelCls}>API 密钥 *</label>
-                    <input name="model-provider-secret" autoComplete="new-password" spellCheck={false} aria-label="API 密钥" value={form.api_key} onChange={e => setForm({ ...form, api_key: e.target.value })}
+                    <input name="model-provider-secret" autoComplete="new-password" spellCheck={false} aria-label="API 密钥" disabled={Boolean(reuseSourceId)} value={form.api_key} onChange={e => setForm({ ...form, api_key: e.target.value })}
                       type="password" placeholder={apiKeyConfigured ? "已配置；留空保留原密钥" : "sk-xxxxxxxx"}
                       className={inputCls} />
                     {apiKeyConfigured && <p className="text-xs text-[var(--muted-foreground)] mt-1">原密钥不会返回浏览器；输入新值才会替换</p>}
@@ -1366,7 +1401,7 @@ export default function UnifiedModelDialog({
                         className="w-4 h-4 rounded accent-orange-500" />
                       必须上传图片
                     </label>
-                    <span className="text-sm text-[var(--muted-foreground)]">保存仅建立候选，发布后仍需真实验证</span>
+                    <span className="text-sm text-[var(--muted-foreground)]">候选通过真实验证后可发布入池</span>
                   </div>
                   {form.duration_mode === "discrete" && (
                     <div className="mt-4">
@@ -1402,14 +1437,14 @@ export default function UnifiedModelDialog({
                               {resolution}
                             </label>
                             <label className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
-                              成本 ¥{form.protocol_type === "autodl_comfyui_h3" || form.protocol_type === "autodl_comfyui_workflow" ? "/秒" : ""}
+                              成本 ¥{videoPriceUnit.includes("输出秒") ? "/秒" : ""}
                               <input type="number" min="0" step="any" disabled={!enabled}
                                 value={form.resolution_cost_prices[resolution] ?? ""}
                                 onChange={e => setResolutionPrice("resolution_cost_prices", resolution, e.target.value)}
                                 className={`${inputCls} py-1.5`} />
                             </label>
                             <label className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
-                              售价 ¥{form.protocol_type === "autodl_comfyui_h3" || form.protocol_type === "autodl_comfyui_workflow" ? "/秒" : ""}
+                              售价 ¥{videoPriceUnit.includes("输出秒") ? "/秒" : ""}
                               <input type="number" min="0" step="any" disabled={!enabled}
                                 value={form.resolution_prices[resolution] ?? ""}
                                 onChange={e => setResolutionPrice("resolution_prices", resolution, e.target.value)}
@@ -1463,7 +1498,7 @@ export default function UnifiedModelDialog({
                     <input type="number" min="0" value={form.sort_order}
                       onChange={e => setForm({ ...form, sort_order: parseInt(e.target.value) || 0 })} className={inputCls} />
                   </div>
-                  <div className="flex items-end pb-2 text-sm text-[var(--muted-foreground)]">保存仅建立候选，通过真实验收与工作台分配后才可使用</div>
+                  <div className="flex items-end pb-2 text-sm text-[var(--muted-foreground)]">候选通过真实验证后可发布入池，按工作台分配展示</div>
                 </div>
               )}
             </>
@@ -1477,7 +1512,7 @@ export default function UnifiedModelDialog({
             取消
           </button>
           <div className="flex items-center gap-3">
-            <p className="max-w-xs text-xs text-[var(--muted-foreground)]">保存为候选后，请完成校验、预览和发布，再进行真实验证、启用及工作台分配。</p>
+            <p className="max-w-xs text-xs text-[var(--muted-foreground)]">保存候选后，预览并验证真实调用。发布后模型即启用，可按需分配到工作台。</p>
             <button disabled={saving || avatarUploading || saveBlocked || (form.model_type === "drawing" && Boolean(imageExtraError))} onClick={() => {
               if (saving || avatarUploading || saveBlocked) return;
               const parsedImageExtra = form.model_type === "drawing" ? parseImageModelExtraConfiguration(imageExtraRaw) : null;
@@ -1489,7 +1524,7 @@ export default function UnifiedModelDialog({
                 alert("请填写模型名称");
                 return;
               }
-              if (!form.api_key && !(isEdit && apiKeyConfigured)) {
+              if (!form.api_key && !reuseSourceId && !(isEdit && apiKeyConfigured)) {
                 alert("请填写API密钥");
                 return;
               }
@@ -1564,7 +1599,13 @@ export default function UnifiedModelDialog({
                 resolution_cost_prices: resolutionCostPrices,
                 resolution_prices: resolutionPrices,
               };
-              const protocolSpecificVideoConfig = form.protocol_type === "autodl_comfyui_workflow" ? {
+              const protocolSpecificVideoConfig = form.protocol_type === "secure_skill_video" && modelName === "magi-2" ? {
+                  billing_unit: "output_second",
+                  exact_duration_only: true,
+                  workspace_surfaces: ["ai-video", "storyboard"],
+                  persist_result_immediately: true,
+                  supports_remote_cancel: false,
+                } : form.protocol_type === "autodl_comfyui_workflow" ? {
                   workflow_id: String(form.api_protocol_config.workflow_id || form.model_name),
                   billing_unit: "output_second",
                   persist_result_immediately: true,
@@ -1667,6 +1708,7 @@ export default function UnifiedModelDialog({
                   : (durationOptions.at(-1) || form.max_duration);
                 saveData.api_protocol_config = videoProtocolConfig;
               }
+              if (!isEdit && reuseSourceId) saveData.credential_source = reuseSourceId;
               if (isEdit && model?.id) saveData.id = model.id;
               if (isEdit && model?.agent_id) saveData.agent_id = model.agent_id;
               onSave(preserveUnchangedVideoEditPayload(model, editBaseline.current, form, saveData));

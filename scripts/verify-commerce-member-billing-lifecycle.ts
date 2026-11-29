@@ -21,9 +21,11 @@ async function main(){
 
   try{
     const productionSource=await fs.readFile(path.join(root,'src/commerce/server/billing.ts'),'utf8');
+    const pricingModule = path.join(root, 'src/commerce/server/main-site-model-pricing.ts').replace(/\\/gu, '/');
     const isolatedSource=productionSource
+      .replace("from './main-site-model-pricing'", "from " + JSON.stringify(pricingModule))
       .replace("from '@/lib/billing'","from './wallet-stub.ts'")
-      .replace("import('@/lib/available-cash-for-charge')","import('./wallet-stub.ts')")
+      .replaceAll("import('@/lib/available-cash-for-charge')","import('./wallet-stub.ts')")
       .replace("from '@/lib/revenue'","from './revenue-stub.ts'")
       .replace("from './store'","from './store-stub.ts'");
     assert.notEqual(isolatedSource,productionSource,'隔离模块替换没有生效');

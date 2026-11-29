@@ -17,6 +17,7 @@ export interface ShortDramaProjectSummary {
 export type ShortDramaProjectViewState =
   | { kind: "loading" }
   | { kind: "signed-out" }
+  | { kind: "forbidden"; message: string }
   | { kind: "unavailable"; message: string }
   | { kind: "error"; message: string }
   | { kind: "ready"; projects: ShortDramaProjectSummary[] };

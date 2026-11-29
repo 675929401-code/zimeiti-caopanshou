@@ -20,6 +20,8 @@ const [themes, switcher, popup, dialog, alertDialog, dialogTheme, layout, landin
   read("src/app/theme-lattice.css"),
 ]);
 
+const noticeCard = await read("src/components/push-notification-card.tsx");
+
 const indexOrder = (source, values, label) => {
   const positions = values.map((value) => source.indexOf(value));
   assert.ok(positions.every((position) => position >= 0), `${label}: missing value`);
@@ -36,7 +38,7 @@ indexOrder(
   ['id: "lattice"', 'id: "soft-white"', 'id: "crystal-aurora"'],
   "admin theme order",
 );
-assert.match(themes, /id: "crystal-aurora", label: "黑曜霓彩"/);
+assert.match(themes, /id: "crystal-aurora", label: "黑曜彩"/);
 assert.match(themes, /id: "lattice", label: "深空晶"/);
 assert.match(themes, /id: "soft-white", label: "柔光白"/);
 assert.match(themes, /黑曜底座、青绿与曜蓝双色结构光/);
@@ -49,8 +51,6 @@ assert.doesNotMatch(switcher, /data-theme-mode-option|saveUserThemeModePreferenc
 for (const testId of [
   "announcement-reader",
   "announcement-reader-content",
-  "announcement-previous",
-  "announcement-next",
   "announcement-mark-read",
 ]) {
   assert.match(popup, new RegExp(`data-testid="${testId}"`), `missing ${testId}`);
@@ -60,16 +60,14 @@ assert.match(popup, /overflow-y-auto overscroll-contain/);
 assert.match(popup, /showCloseButton=\{false\}/);
 assert.match(popup, /markRead\(selectedAnnouncement\)/);
 assert.match(popup, /markSelectedRead/);
-assert.match(popup, /知道了/);
-assert.match(popup, /关闭详情不会记为已读/);
-assert.match(popup, /提醒会回到右下角/);
-assert.match(popup, /width: "min\(920px, calc\(100vw - 80px\)\)"/);
-assert.match(popup, /height: "min\(590px, calc\(100vh - 112px\)\)"/);
-assert.match(popup, /selectIndex\(selectedIndex \+ 1\)/);
-assert.match(popup, /selectIndex\(selectedIndex - 1\)/);
+assert.match(popup, /已知晓/u);
+assert.match(noticeCard, /查看详情/u);
+assert.doesNotMatch(noticeCard, /已知晓|知道了/u);
 assert.doesNotMatch(popup, /data-testid="announcement-latest"/);
-assert.match(popup, /data-platform-popup="announcement-toast"/);
 assert.match(popup, /data-platform-popup="announcement-reader"/);
+assert.match(popup, /surface="announcement-toast"/);
+assert.match(noticeCard, /data-platform-popup=\{surface\}/);
+assert.match(noticeCard, /role="status" aria-live="polite"/);
 assert.match(dialog, /platform-dialog-overlay/);
 assert.match(dialog, /platform-dialog-surface/);
 assert.match(alertDialog, /platform-dialog-overlay/);
@@ -83,21 +81,17 @@ assert.match(dialogTheme, /--dialog-shell:/);
 assert.match(dialogTheme, /--dialog-raised:/);
 assert.match(dialogTheme, /--dialog-footer:/);
 assert.match(dialogTheme, /--dialog-text:/);
-assert.match(dialogTheme, /\.announcement-reader-panel/);
-assert.match(dialogTheme, /\.announcement-toast/);
 assert.match(dialogTheme, /04 · 蓝灰编辑部[\s\S]*?html\[data-theme="lattice"\]/u);
 assert.match(dialogTheme, /html\[data-theme="crystal-aurora"\][\s\S]*?--dialog-color-scheme: light/u);
-assert.match(dialogTheme, /html\[data-theme="soft-white"\][\s\S]*?\/\* 01 · 象牙纸墨/u);
+assert.match(dialogTheme, /html\[data-theme="soft-white"\]\s*\{[^}]*--dialog-color-scheme:\s*light/u);
 assert.match(dialogTheme, /02 · 雾青玻璃/u);
-assert.match(dialogTheme, /\.announcement-toast-head/);
-assert.match(dialogTheme, /\.announcement-toast-actions/);
+assert.match(dialogTheme, /\.push-notification-reader\[data-platform-popup\][\s\S]*?width: min\(38rem, calc\(100vw - 3rem\)\)/);
+assert.match(dialogTheme, /inset: auto max\(1\.5rem, env\(safe-area-inset-right, 0px\)\) max\(1\.5rem, env\(safe-area-inset-bottom, 0px\)\) auto/);
 assert.match(dialogTheme, /font-size: 1\.0625rem/);
 assert.match(dialogTheme, /outline: 2px solid color-mix/);
 assert.doesNotMatch(popup, /text-(?:sky|amber|rose)-(?:300|700)/);
 
-assert.match(landing, /themeId === "soft-white"/);
-assert.match(landing, /themeId === "lattice"/);
-assert.match(landing, /themeId === "crystal-aurora"/);
+assert.match(landing, /const standardTheme = !themeId \|\| \[[^\n]*"soft-white"[^\n]*"lattice"[^\n]*"crystal-aurora"[^\n]*\]\.includes\(themeId\)/);
 assert.match(darkNight, /黑曜霓彩 \/ crystal-aurora/);
 assert.match(darkNight, /stable|稳定内部 key/);
 assert.match(darkNight, /@media \(prefers-reduced-motion: reduce\)/);
@@ -112,18 +106,18 @@ console.log(JSON.stringify({
   passed: true,
   assertions: [
     "announcement reader hierarchy and scrolling",
-    "previous/next one-by-one navigation and explicit read action",
+    "single-item detail and explicit acknowledgement",
     "unread reminder persists until the account read receipt succeeds",
-    "compact rectangular 920x590 reader sizing",
+    "content-sized single-column reader and desktop bottom-right placement",
     "theme display order lattice -> soft-white -> crystal-aurora",
-    "stable internal key with 黑曜霓彩 label",
+    "stable internal key with 黑曜彩 label",
     "three fixed Chinese themes without a separate mode switch",
     "graphite-forest dark palette and reduced-motion guard",
     "lattice and soft-white scope protection",
     "shared Dialog and AlertDialog semantic theme surfaces",
     "admin portal restores soft-white dialog tokens",
     "announcement toast and reader use theme-scoped elevated surfaces",
-    "dark workspaces use the selected high-contrast light editorial or glass surfaces",
+    "push notifications use separate light and dark token sets",
     "dialog typography and keyboard focus remain legible",
     "priority icons keep light-surface contrast",
   ],

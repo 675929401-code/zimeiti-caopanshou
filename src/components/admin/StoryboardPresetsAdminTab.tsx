@@ -66,12 +66,15 @@ function PresetSession({ token, actorId, onRequestUnlock }: { token: string; act
     const ownSequence = ++sequence.current;
     try {
       const current = await readCatalog();
+      if (!alive.current || ownSequence !== sequence.current) return;
+      setCatalog(current);
       const [personal, published] = await Promise.all([
-        read("/api/storyboard/visual-assets?limit=60"), read("/api/storyboard/presets?limit=100"),
+        read("/api/storyboard/visual-assets?context=platform-presets&limit=60"),
+        read("/api/storyboard/presets?context=platform-presets&limit=100"),
       ]);
       if (!alive.current || ownSequence !== sequence.current) return;
-      setCatalog(current); setAssets(personal.assets || []); setNextOffset(personal.nextOffset ?? null);
-      setPreviews(Object.fromEntries((published.presets || []).map((entry: { presetId: string; previewUrl: string }) => [entry.presetId, entry.previewUrl])));
+      setAssets(personal?.assets || []); setNextOffset(personal?.nextOffset ?? null);
+      setPreviews(Object.fromEntries((published?.presets || []).map((entry: { presetId: string; previewUrl: string }) => [entry.presetId, entry.previewUrl])));
       const operation = pending.current;
       if (operation) {
         const observed = current.audit.find(item => item.revision === operation.expectedRevision + 1 && item.actorId === actorId && item.action === operation.action && (!operation.presetId || item.presetId === operation.presetId));
@@ -111,7 +114,7 @@ function PresetSession({ token, actorId, onRequestUnlock }: { token: string; act
     if (lock.current || blocked || nextOffset === null) return;
     lock.current = true; setBusy(true); setError("");
     try {
-      const result = await read(`/api/storyboard/visual-assets?limit=60&offset=${nextOffset}`);
+      const result = await read(`/api/storyboard/visual-assets?context=platform-presets&limit=60&offset=${nextOffset}`);
       if (!alive.current) return;
       setAssets(previous => [...new Map([...previous, ...(result.assets || [])].map(item => [item.assetId, item])).values()]);
       setNextOffset(result.nextOffset ?? null);
@@ -122,7 +125,7 @@ function PresetSession({ token, actorId, onRequestUnlock }: { token: string; act
     if (lock.current || blocked) return;
     lock.current = true; setBusy(true); setError("");
     try {
-      const image = await read(`/api/storyboard/image?assetId=${encodeURIComponent(assetId)}`);
+      const image = await read(`/api/storyboard/image?context=platform-presets&assetId=${encodeURIComponent(assetId)}`);
       if (!image.url || image.assetId !== assetId) throw new Error("待审图片身份未确认，不能发布");
       if (alive.current) setDraftPreviews(previous => ({ ...previous, [assetId]: image.url }));
     } catch (failure) { if (alive.current) setError(failure instanceof Error ? failure.message : "待审图片读取失败"); }
@@ -140,7 +143,7 @@ function PresetSession({ token, actorId, onRequestUnlock }: { token: string; act
     {error && <p className={styles.error} role="alert">{error}</p>}
     {notice && <p className={styles.notice} role="status">{notice}</p>}
     {unknown && <p className={styles.notice}>操作结果待确认。请刷新查询，系统不会自动重复发布。</p>}
-    <div className={styles.editor}>
+    <fieldset className={styles.editor}>
       <label>已保存的个人图片<select aria-label="预设来源图片" value={selectedId} disabled={disabled} onChange={event => {
         const asset = assets.find(item => item.assetId === event.target.value); setSelectedId(event.target.value); setName(asset?.name || ""); setRole(asset?.role || "character");
       }}><option value="">选择已保存的角色图片</option>{assets.map(asset => <option key={asset.assetId} value={asset.assetId}>{asset.name} · {roleNames[asset.role]}</option>)}</select></label>
@@ -152,7 +155,7 @@ function PresetSession({ token, actorId, onRequestUnlock }: { token: string; act
         const existing = catalog.entries.find(entry => entry.draft?.assetId === selected.assetId && entry.draft.ownerId === actorId);
         void mutate({ action: "draft", expectedRevision: catalog.revision, ...(existing ? { presetId: existing.presetId } : {}), draft: { assetId: selected.assetId, name: name.trim(), role, prompt: selected.prompt || "", tags: selected.tags || [], customCategory: selected.customCategory || "" } });
       }}>保存待审稿</button>
-    </div>
+    </fieldset>
     {nextOffset !== null && <button type="button" disabled={busy} onClick={() => void loadMore()}>加载更多个人图片</button>}
     {selected && <a className={styles.selectedPreview} href={selected.previewUrl} target="_blank" rel="noreferrer"><img src={selected.previewUrl} alt={`${selected.name} 待审素材`} />查看完整图片</a>}
     <label className={styles.search}>搜索角色<input value={query} onChange={event => setQuery(event.target.value)} placeholder="名称或标签" /></label>

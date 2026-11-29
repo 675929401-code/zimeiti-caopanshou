@@ -136,11 +136,13 @@ const recorderSource = readFileSync("src/lib/operation-flight-recorder.ts", "utf
 const serverRecorderSource = recorderSource.slice(recorderSource.indexOf("export async function recordServerOperationPerformanceEventBestEffort"));
 assert.match(recorderSource, /recordServerOperationPerformanceEventBestEffort/u);
 assert.match(recorderSource, /source:\s*"server"/u);
-assert.match(recorderSource, /user_id:\s*input\.user_ref \|\| input\.account_ref/u);
+assert.match(serverRecorderSource, /user_id:\s*null/u);
+assert.match(serverRecorderSource, /username:\s*null/u);
+assert.match(serverRecorderSource, /if \(!isOperationFault\(input\.outcome/u);
 assert.match(recorderSource, /request_id:\s*input\.request_id/u);
-assert.match(recorderSource, /account_ref:\s*input\.account_ref/u);
+assert.doesNotMatch(serverRecorderSource, /account_ref:\s*input\.account_ref/u);
 assert.match(recorderSource, /task_id:\s*input\.task_id/u);
-assert.match(recorderSource, /agent_id:\s*input\.agent_id/u);
+assert.doesNotMatch(serverRecorderSource, /agent_id:\s*input\.agent_id/u);
 assert.match(recorderSource, /return false/u);
 assert.doesNotMatch(serverRecorderSource, /prompt_text|request_body|response_body|api_key|authorization/iu);
 

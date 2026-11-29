@@ -5,7 +5,7 @@ import {
   ADMIN_PERMISSION_CATALOG,
   ADMIN_TAB_PERMISSIONS,
   adminPermissionCatalogForSelf,
-  hasAdminPermissionRequirement,
+  canAccessAdminTab,
 } from "@/lib/admin-governance";
 import {
   readAdminAccessSnapshot,
@@ -35,14 +35,12 @@ export async function GET(request: NextRequest) {
   }
 
   const isSuperAdmin = access.adminLevel === "super_admin";
-  const maintenanceLock = await readAdminMaintenanceLockSnapshot();
+  const maintenanceLock = isSuperAdmin ? await readAdminMaintenanceLockSnapshot() : null;
   const grantedCatalog = ADMIN_PERMISSION_CATALOG.filter((permission) =>
     access.permissionKeys.includes(permission.key),
   );
   const stepUpPermission = grantedCatalog.find((permission) => permission.stepUpRequired)?.key;
-  const stepUp = maintenanceLock.enabled
-    ? { status: "maintenance" as const, expiresAt: maintenanceLock.expiresAt, authMethod: null, sessionId: null }
-    : stepUpPermission
+  const stepUp = stepUpPermission
     ? await readAdminStepUpSnapshot(request, authorization.actor.userId, stepUpPermission)
     : { status: "missing" as const, expiresAt: null, authMethod: null, sessionId: null };
   let managementPasswordSet = false;
@@ -54,24 +52,11 @@ export async function GET(request: NextRequest) {
     managementPasswordSet = Array.isArray(data) && data.some((row) => Boolean(row.setting_value));
   }
 
-  const completeTabAccess = Object.fromEntries(
-    Object.entries(ADMIN_TAB_PERMISSIONS).map(([tab, requirement]) => [
-      tab,
-      tab === "super-admin"
-        ? true // Authenticated administrators may inspect the public directory only.
-        : isSuperAdmin
-          ? true
-          : tab === "aiweb-import"
-          ? hasAdminPermissionRequirement(access.permissionKeys, requirement)
-            && access.permissionKeys.includes("prompts.edit")
-          : hasAdminPermissionRequirement(access.permissionKeys, requirement),
-    ]),
+  const tabAccess = Object.fromEntries(
+    Object.keys(ADMIN_TAB_PERMISSIONS)
+      .filter((tab) => canAccessAdminTab(tab, access.adminLevel, access.permissionKeys))
+      .map((tab) => [tab, true]),
   );
-  const tabAccess = isSuperAdmin
-    ? completeTabAccess
-    : Object.fromEntries(
-      Object.entries(completeTabAccess).filter(([, allowed]) => allowed === true),
-    );
 
   return NextResponse.json({
     access: {
@@ -83,22 +68,20 @@ export async function GET(request: NextRequest) {
       profileActive: access.profileActive,
       updatedAt: access.updatedAt,
     },
-    stepUp: stepUp.status === "ready" || stepUp.status === "maintenance"
-      ? stepUp
-      : { status: stepUp.status, expiresAt: null, authMethod: null },
+    stepUp: { status: stepUp.status, expiresAt: stepUp.expiresAt, authMethod: stepUp.authMethod },
     maintenanceLock: {
-      status: maintenanceLock.status,
-      enabled: maintenanceLock.enabled,
-      revision: maintenanceLock.revision,
-      enabledAt: maintenanceLock.enabledAt,
-      expiresAt: maintenanceLock.expiresAt,
-      enableReason: maintenanceLock.enableReason,
-      disabledAt: maintenanceLock.disabledAt,
-      disableReason: maintenanceLock.disableReason,
-      maxDurationMinutes: maintenanceLock.maxDurationMinutes,
+      status: maintenanceLock?.status || "inactive",
+      enabled: maintenanceLock?.enabled || false,
+      revision: maintenanceLock?.revision || 0,
+      enabledAt: maintenanceLock?.enabledAt || null,
+      expiresAt: maintenanceLock?.expiresAt || null,
+      enableReason: maintenanceLock?.enableReason || "",
+      disabledAt: maintenanceLock?.disabledAt || null,
+      disableReason: maintenanceLock?.disableReason || "",
+      maxDurationMinutes: maintenanceLock?.maxDurationMinutes || 0,
     },
     tabAccess,
     managementPasswordSet,
-    catalog: adminPermissionCatalogForSelf(access.permissionKeys),
+    catalog: adminPermissionCatalogForSelf(access.permissionKeys, access.adminLevel),
   }, { headers: { "Cache-Control": "no-store" } });
 }

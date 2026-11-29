@@ -46,6 +46,8 @@ function fixture() {
       agentPromptReadRef: promptReadRef,
       agentSaveInFlightRef: inFlight, agentEditorAccessRef: accessRef, editingAgent: draft,
       agentSaveBusy: busy, editPromptReading: reading, canManageAgentConfiguration: accessRef.current.configuration, canEditPrompts: accessRef.current.prompts,
+      editAvatarUploading: avatarBusy, editAgentCoverUploading: coverBusy, singleAvatarGenerating: false, singleAvatarMode: null,
+      setAgentEditError() {}, agentEditorHasChanges: false, agentDraftDirty: { current: false },
       setEditingAgentState: rawSet, setAgentEditSession: (value: number) => { session = value; }, setEditPromptReading: (value: boolean) => { reading = value; },
       setAgentSaveBusy: (value: boolean) => { busy = value; }, setPendingEditAvatarKey: (value: string) => { pendingAvatar = value; }, setPendingEditCoverKey: (value: string) => { pendingCover = value; },
       setEditAvatarPreview: (value: string) => { avatarPreview = value; }, setEditAgentCoverPreview: (value: string) => { coverPreview = value; },
@@ -66,6 +68,7 @@ function fixture() {
     const callback = <T>(name: string) => evaluate<T>(`(${variable(name)});`, context);
     return {
       open: callback<(agent: Row) => void>("handleEditAgent"), close: callback<() => void>("handleCancelEdit"), save: callback<() => Promise<void>>("handleUpdateAgent"),
+      forceClose: context.closeAgentEditor as () => void,
       uploadAvatar: callback<(event: unknown) => Promise<void>>("handleEditAvatarUpload"), uploadCover: callback<(event: unknown) => Promise<void>>("handleEditCoverUpload"),
       generateAvatar: callback<(mode: "edit") => Promise<void>>("generateSingleAvatar"),
       file: evaluate<(event: unknown) => void>(`(${fileChange.expression!.getText(ast)});`, context),
@@ -121,7 +124,7 @@ async function main() {
   await check("late success or failure preserves new same-id and different-id sessions including actions and image ownership", async () => {
     for (const id of [row().id, "agent_B"]) for (const success of [true, false]) {
       const f = fixture(); f.render().open(row()); f.render().update({ ...row(), name: "save A" }); const saving = f.render().save();
-      f.render().close(); f.render().open(row(id)); f.pending(); f.actionRef.current = "rollback"; const baseline = f.originalRef.current;
+      f.render().forceClose(); f.render().open(row(id)); f.pending(); f.actionRef.current = "rollback"; const baseline = f.originalRef.current;
       await f.render().save(); assert.equal(f.requests.length, 1);
       f.respond(0, success); await saving;
       assert.equal(f.state().draft?.id, id); assert.equal(f.state().draft?.name, id); assert.equal(f.originalRef.current, baseline); assert.equal(f.actionRef.current, "rollback");

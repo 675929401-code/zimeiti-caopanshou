@@ -101,6 +101,7 @@ export function buildSelectedModelBillingSnapshot(
       inputCostPerMillion: config.inputCostPerMillion,
       outputCostPerMillion: config.outputCostPerMillion,
       cachedCostPerMillion: config.cachedCostPerMillion,
+      ...(config.cacheWriteCostPerMillion !== undefined ? { cacheWriteCostPerMillion: config.cacheWriteCostPerMillion } : {}),
       billableCachedCostPerMillion: billableCacheReadRate(config.inputCostPerMillion, config.cachedCostPerMillion),
       effectiveTokenRoundingUnit: effectiveTokenRoundingUnit(config),
       profitMargin: config.profitMargin,
@@ -200,6 +201,7 @@ export async function settleLlmUsage(
     isDeepThinking?: boolean;
     baseFeeCredits?: number;
     reservation?: LlmStreamReservation;
+    cacheWriteTokens?: number;
   }
 ): Promise<BillingResult> {
   const operationId = buildLlmBillingIdempotencyKey(options.clientRequestId, options.phase);
@@ -207,11 +209,12 @@ export async function settleLlmUsage(
     const result = options.reservation
       ? await settleLlmStreamCredits(
           options.reservation,
-          calculateCredits(options.billingSnapshot.config, promptTokens, completionTokens, cachedTokens, options.baseFeeCredits || 0),
+          calculateCredits(options.billingSnapshot.config, promptTokens, completionTokens, cachedTokens, options.baseFeeCredits || 0, options.cacheWriteTokens),
           `${agentName} 对话（${model}）`,
           { phase: options.phase, public_model_id: options.billingSnapshot.publicModelId,
             internalModelId: options.billingSnapshot.internalModelId, model, agent_name: agentName,
             prompt_tokens: promptTokens, completion_tokens: completionTokens, cached_tokens: cachedTokens,
+            ...(options.cacheWriteTokens ? { cache_write_tokens: options.cacheWriteTokens } : {}),
             billing_source: "selected_public_model", credits_per_yuan: options.billingSnapshot.config.creditsPerYuan,
             profit_margin: options.billingSnapshot.config.profitMargin },
         )
@@ -231,6 +234,7 @@ export async function settleLlmUsage(
       agentId,
       options.baseFeeCredits || 0,
       options.billingSnapshot.config,
+      options.cacheWriteTokens,
     );
 
     if (!result.success || !result.billing || !result.operationId) {

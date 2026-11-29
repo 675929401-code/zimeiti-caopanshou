@@ -1,4 +1,5 @@
 import { readVoiceCatalog } from '@/lib/voice-studio/catalog';
+import { hasActiveOwnedVoice } from '@/lib/server/voice-speaker-access';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseClient } from '@/storage/database/supabase-client';
 import { withAuth } from '@/lib/api-middleware';
@@ -77,9 +78,8 @@ export const POST = async (req: NextRequest) => withAuth(req, async (user) => {
 
     const catalogVoice = readVoiceCatalog(true).find(v=>v.speakerId===speakerId);
     if(catalogVoice && !catalogVoice.isActive)return NextResponse.json({success:false,error:'该音色已下架，请选择其他音色。'},{status:409});
-    if (!catalogVoice) {
-      const owned = await getSupabaseClient().from('voice_training_authorization_jobs').select('id').eq('user_id',user.id).eq('provider_speaker_id',speakerId).eq('status','completed').limit(1);
-      if(owned.error || !owned.data?.length) return NextResponse.json({success:false,error:'音色不存在或不属于当前账号'},{status:404});
+    if (!catalogVoice && !await hasActiveOwnedVoice(getSupabaseClient(), user.id, speakerId)) {
+      return NextResponse.json({success:false,error:'音色不存在、已移除或不属于当前账号'},{status:404});
     }
     // 只允许服务端固定演示文案；客户端不能借试听入口合成任意文本。
     const previewText = resolveVoicePreviewText(category);

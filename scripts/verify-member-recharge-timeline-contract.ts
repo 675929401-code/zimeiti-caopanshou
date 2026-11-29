@@ -108,6 +108,7 @@ const cashTransactions: RechargeDatabaseRow[] = walletOperations
 const baseSources: Record<RechargeSourceId, RechargeSourceResult> = {
   payment_orders: available("payment_orders", paymentOrders),
   wallet_operations: available("wallet_operations", walletOperations),
+  wallet_ledger_entries: available("wallet_ledger_entries", walletOperations.map(({ id, ...row }) => ({ id, operation_id: id, ...row }))),
   credit_transactions: available("credit_transactions", creditTransactions),
   cash_transactions: available("cash_transactions", cashTransactions),
   payment_refund_attempts: available("payment_refund_attempts", [{
@@ -224,11 +225,92 @@ assert(Array.isArray(model.rows), "必须保留旧消费者 rows 数组");
 assert.equal(typeof model.summary.recordCount, "number", "必须保留旧 summary.recordCount");
 assert.equal(model.rows.some((row) => row.normalizedPaymentMethod === "wechat"), true, "旧 rows 增量返回渠道标准值");
 
+// Seven anonymized counterparts: two original-order cash matches and five unresolved histories.
+const historicalIds = ["L01", "L02", "L03", "L04", "L05", "L06", "L07"];
+const historicalOrders: RechargeDatabaseRow[] = historicalIds.map((id, index) => ({
+  ...order(index + 1),
+  id: `fixture-order-${id}`, trade_order_id: id, status: "paid",
+  type: id === "L04" || id === "L07" ? "credits" : "cash", amount: 10, credits_amount: 100,
+  provider_trade_order_id: null, provider_transaction_id: null, provider_paid_amount: null, provider_confirmed_at: null,
+}));
+const cashProof = (id: string, reference_id: string, overrides: RechargeDatabaseRow = {}) => ({
+  id, user_id: "user-1", type: "topup", reference_id, amount: 10, balance_after: 20,
+  created_at: asOf, ...overrides,
+});
+const historicModel = build({
+  ...baseSources,
+  payment_orders: available("payment_orders", historicalOrders),
+  wallet_operations: available("wallet_operations", []),
+  wallet_ledger_entries: available("wallet_ledger_entries", []),
+  cash_transactions: available("cash_transactions", [
+    cashProof("L01-proof", "L01"), cashProof("L02-proof", "L02"),
+    cashProof("L03-other-owner", "L03", { user_id: "someone-else" }),
+    cashProof("L05-dup-a", "L05"), cashProof("L05-dup-b", "L05"),
+    cashProof("L06-mirror", "L06", { metadata: { wallet_operation_id: "unavailable-op" } }),
+  ]),
+  credit_transactions: available("credit_transactions", [
+    { ...cashProof("L04-wrong-amount", ""), amount: 1, metadata: { trade_order_id: "L04" } },
+    { ...cashProof("L07-amount-and-date-only", ""), amount: 100, created_at: historicalOrders[6].paid_at },
+  ]),
+});
+for (const index of [0, 1]) {
+  const id = historicalIds[index];
+  const event = historicModel.timeline.events.find((item) => item.id === `payment-order:${id}`);
+  assert.equal(event?.status, "paid");
+  assert.equal(event?.statusLabel, "待核对");
+  assert.equal(event?.providerConfirmation.state, "unavailable");
+  assert.deepEqual(event?.paidOrderEvidence, { status: "reconciliation_required", wallet: "historical_credit" });
+  assert.equal(event?.references.legacyTransactionId, `${id}-proof`);
+  assert.equal(historicModel.rows.find((row) => row.tradeOrderId === id)?.walletCreditEvidence, "历史流水确认入账");
+}
+for (const id of historicalIds.slice(2)) {
+  const event = historicModel.timeline.events.find((item) => item.id === `payment-order:${id}`);
+  assert.equal(event?.title, "在线充值待核对");
+  assert.deepEqual(event?.paidOrderEvidence, { status: "reconciliation_required", wallet: "unconfirmed" });
+  assert.equal(event?.references.legacyTransactionId, null);
+}
+assert.equal(historicModel.summary.paidOrderWalletEvidenceMissingCount, 5);
+assert.equal(historicModel.summary.providerConfirmationMissingCount, 7);
+const paidProof = model.timeline.events.find((event) => event.id === "payment-order:order-1");
+assert.equal(paidProof?.title, "在线充值已到账");
+assert.deepEqual(paidProof?.paidOrderEvidence, { status: "credited", wallet: "credited" });
+assert.deepEqual(missingProviderEvent.paidOrderEvidence, { status: "reconciliation_required", wallet: "credited" });
+const channelOnly = model.timeline.events.find((event) => event.id === "payment-order:order-7");
+assert.equal(channelOnly?.providerConfirmation.state, "confirmed");
+assert.deepEqual(channelOnly?.paidOrderEvidence, { status: "reconciliation_required", wallet: "unconfirmed" });
+const unavailableWalletLedger = build({
+  ...baseSources,
+  wallet_ledger_entries: unavailableRechargeSource("wallet_ledger_entries", "SOURCE_TABLE_UNAVAILABLE"),
+});
+assert.equal(unavailableWalletLedger.summary.paidOrderWalletEvidenceMissingCount, null);
+assert.equal(unavailableWalletLedger.timeline.events.find((event) => event.id === "payment-order:order-1")?.statusLabel, "待核对");
+const partialLegacy = build({
+  ...baseSources,
+  payment_orders: available("payment_orders", historicalOrders),
+  wallet_operations: available("wallet_operations", []),
+  wallet_ledger_entries: available("wallet_ledger_entries", []),
+  cash_transactions: availableRechargeSource("cash_transactions", [cashProof("L01-proof", "L01")], { asOf, truncated: true, partial: true }),
+});
+assert.equal(partialLegacy.timeline.events.find((event) => event.id === "payment-order:L01")?.paidOrderEvidence?.wallet, "unconfirmed");
+assert.equal(partialLegacy.summary.paidOrderWalletEvidenceMissingCount, null);
+
+const onlineOnly = buildRechargeReadModel({
+  sources: baseSources, asOf, window, timelineLimit: 2, timelineKind: "online_payment",
+});
+assert.equal(onlineOnly.timeline.totalCount, 44);
+assert.equal(onlineOnly.timeline.events.length, 2);
+assert(onlineOnly.timeline.events.every((event) => event.kind === "online_payment"));
+assert.equal(onlineOnly.timeline.truncated, true);
+assert.deepEqual(onlineOnly.summary, model.summary, "时间线类型筛选不得改变财务汇总");
+
 const root = process.cwd();
 const routeSource = readFileSync(resolve(root, "src/app/api/admin/reconciliation/recharges/route.ts"), "utf8");
 const componentSource = readFileSync(resolve(root, "src/components/admin/recharge-timeline-panel.tsx"), "utf8");
 const componentCss = readFileSync(resolve(root, "src/components/admin/recharge-timeline-panel.module.css"), "utf8");
-for (const table of ["payment_orders", "wallet_operations", "credit_transactions", "cash_transactions", "payment_refund_attempts", "offline_payment_receipts", "member_activation_events", "member_package_assignments"]) {
+const adminPage = readFileSync(resolve(root, "src/app/admin/page.tsx"), "utf8");
+assert(adminPage.includes('<RechargeTimelineEntries') && adminPage.includes('params.set("timelineKind", "online_payment")'), "真实资金页应接入在线订单时间线");
+assert(adminPage.includes("openPaymentAudit(o.tradeOrderId)"), "会员档案原始订单应按原单号直达到账证据");
+for (const table of ["payment_orders", "wallet_operations", "wallet_ledger_entries", "credit_transactions", "cash_transactions", "payment_refund_attempts", "offline_payment_receipts", "member_activation_events", "member_package_assignments"]) {
   assert(routeSource.includes(`\"${table}\"`), `API 缺少只读来源 ${table}`);
 }
 const databaseSurface = routeSource
@@ -249,7 +331,7 @@ for (const field of ["freshness", "nextRefreshAt", "cacheStatus", "rateLimit", "
   assert(routeSource.includes(field), `summaryOnly 缺少低成本元数据 ${field}`);
 }
 assert(componentSource.includes('endpoint = "/api/admin/reconciliation/recharges"'), "组件必须只消费统一充值事实 API");
-assert(componentSource.includes("暂不可用") && componentSource.includes("渠道确认不可用"), "组件缺少 unavailable 展示语义");
+assert(componentSource.includes("暂不可用") && componentSource.includes("渠道待核对"), "组件缺少 unavailable 展示语义");
 assert(componentSource.includes("recharge-timeline-panel.module.css"), "组件必须使用私有 CSS module");
 assert.match(componentSource, /variant\?:\s*"default"\s*\|\s*"command_center"/u, "组件必须暴露可选 command_center 视觉变体");
 assert.match(componentSource, /data-variant=\{variant\}/u, "组件根节点必须标记局部变体");

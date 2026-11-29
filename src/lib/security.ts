@@ -290,18 +290,24 @@ const SQL_INJECTION_PATTERNS: RegExp[] = [
   /(?:'|\")\s*(?:or|and)\s+(?:'|\")?\d+(?:'|\")?\s*=\s*(?:'|\")?\d+/i,
   /union\s+(?:all\s+)?select/i,
   /;\s*(?:drop|alter|truncate|delete|insert|update)\s+/i,
-  /(?:exec|execute)\s*\(/i,
-  /information_schema/i,
-  /(?:char|concat|group_concat)\s*\(/i,
-  /(?:0x[0-9a-f]{6,})/i,
-  /(?:benchmark|sleep|waitfor)\s*\(/i,
-  /(?:load_file|into\s+outfile|into\s+dumpfile)/i,
+  /(?:into\s+outfile|into\s+dumpfile)/i,
   // 移除不带引号的 or/and N=N 模式 — 匹配正常英文文本（"1 or 2 = 2"），
   // 第一个带引号的模式已覆盖真正的 SQL 注入场景
   /(?:or|and)\s+'[^']*'\s*=\s*'/i,
   /'\s*--\s*$/i,
-  /'\s*;\s*$/i,
 ];
+
+const contextualSqlSignatures = new Set([
+  /(?:exec|execute)\s*\(/i,
+  /information_schema/i,
+  /(?:char|concat|group_concat)\s*\(/i,
+  // Six digits establish the signal. Do not consume the rest of an arbitrarily long run.
+  /0x[0-9a-f]{6}/i,
+  /(?:benchmark|sleep|waitfor)\s*\(/i,
+  /load_file/i,
+  /'\s*;\s*$/i,
+]);
+const combinedSqlSignatures = [...SQL_INJECTION_PATTERNS, ...contextualSqlSignatures];
 
 const XSS_PATTERNS: RegExp[] = [
   /<script[\s>]/i,
@@ -337,7 +343,7 @@ export function detectSuspiciousRequest(
   const normalizedUrl = url.replace(/\+/g, " ");
   const checkTarget = `${normalizedUrl} ${body || ""}`;
 
-  for (const pattern of SQL_INJECTION_PATTERNS) {
+  for (const pattern of combinedSqlSignatures) {
     if (pattern.test(checkTarget)) {
       return { suspicious: true, threatType: "sql_injection", details: `SQL注入特征: ${pattern.source}` };
     }
@@ -501,7 +507,7 @@ export async function logSecurityEvent(event: SecurityEvent): Promise<void> {
     const ipHash = await hashIP(event.ip);
     const blocked = event.blocked !== undefined ? event.blocked : (EVENT_DEFAULT_BLOCKED[event.event_type] ?? true);
 
-    await client.from("security_events").insert({
+    const { error } = await client.from("security_events").insert({
       event_type: event.event_type,
       risk_level: riskLevel,
       ip_address: event.ip,
@@ -519,6 +525,7 @@ export async function logSecurityEvent(event: SecurityEvent): Promise<void> {
       source: event.source || "anonymous",
       created_at: new Date().toISOString(),
     });
+    if (error) console.error("[Security] Security event write was rejected", error.code);
   } catch (e) {
     console.error("[Security] Failed to write security event:", e);
   }
@@ -666,10 +673,13 @@ export function getSecurityHeadersForHost(host: string, _pathname = ""): Record<
  * @param scanFields - 需要扫描的字段名列表（默认扫描所有字符串字段）
  * @returns 检测结果
  */
+type BodySecuritySignal = { suspicious: boolean; enforce?: boolean; threatType?: ThreatType; details?: string; field?: string };
+
 export function detectSuspiciousBody(
   body: Record<string, unknown>,
   scanFields?: string[],
-): { suspicious: boolean; threatType?: ThreatType; details?: string; field?: string } {
+  isFreeTextField?: (field: string) => boolean,
+): BodySecuritySignal {
   // 收集需要扫描的字符串值
   const stringsToScan: { value: string; field: string }[] = [];
   
@@ -699,18 +709,20 @@ export function detectSuspiciousBody(
     collectStrings(body, "");
   }
 
-  // 对收集到的字符串逐个检测
+  // Keep a weak result while scanning the remaining fields for stronger evidence.
+  let observation: BodySecuritySignal | undefined;
   for (const { value, field } of stringsToScan) {
     // SQL 注入检测
-    for (const pattern of SQL_INJECTION_PATTERNS) {
-      if (pattern.test(value)) {
-        return {
-          suspicious: true,
-          threatType: "sql_injection",
-          details: `请求体SQL注入特征 [${field}]: ${pattern.source}`,
-          field,
+    for (const pattern of combinedSqlSignatures) {
+      if (!pattern.test(value)) continue;
+      if (isFreeTextField?.(field) && contextualSqlSignatures.has(pattern)) {
+        observation ??= {
+          suspicious: true, enforce: false, threatType: "sql_injection",
+          details: "对话内容匹配低置信 SQL 术语，已放行", field,
         };
+        continue;
       }
+      return { suspicious: true, threatType: "sql_injection", details: "请求体含有高置信 SQL 结构", field };
     }
     // XSS 检测
     for (const pattern of XSS_PATTERNS) {
@@ -718,7 +730,7 @@ export function detectSuspiciousBody(
         return {
           suspicious: true,
           threatType: "xss",
-          details: `请求体XSS攻击特征 [${field}]: ${pattern.source}`,
+          details: "请求体含有可执行脚本特征",
           field,
         };
       }
@@ -729,14 +741,14 @@ export function detectSuspiciousBody(
         return {
           suspicious: true,
           threatType: "path_traversal",
-          details: `请求体路径遍历特征 [${field}]: ${pattern.source}`,
+          details: "请求体含有路径遍历特征",
           field,
         };
       }
     }
   }
 
-  return { suspicious: false };
+  return observation ?? { suspicious: false };
 }
 
 // ────────────────────────────────────────────

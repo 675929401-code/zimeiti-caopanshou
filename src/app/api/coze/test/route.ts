@@ -4,7 +4,7 @@ import { authorizeAdminCapability } from "@/lib/server/admin-governance-authorit
 
 // POST /api/coze/test - Test the platform-level Coze integration.
 export async function POST(request: NextRequest) {
-  const authorization = await authorizeAdminCapability(request, "integrations.manage", {
+  const authorization = await authorizeAdminCapability(request, "models.manage", {
     requireStepUp: true,
     operation: "coze_integration_connection_test",
   });

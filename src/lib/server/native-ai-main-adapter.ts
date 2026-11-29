@@ -35,7 +35,10 @@ async function catalog(kind: "plan_text" | "generate_image" | "generate_video", 
   const payload = object(await response.json()), selected = [...records(payload.models), ...records(payload.unavailableModels)].find(item => item.id === modelId);
   if (!selected) notReady("所选模型不在当前主站目录中，请刷新模型列表");
   const capabilities = object(selected.capabilities);
-  if (capabilities.priceReady !== true || capabilities.generationReady !== true) notReady(String(capabilities.readinessMessage || capabilities.availabilityMessage || "所选模型的价格、场景或生成准入尚未就绪"));
+  const generationReady = kind === "plan_text"
+    ? capabilities.available === true && capabilities.generationReady !== false
+    : capabilities.generationReady === true;
+  if (capabilities.priceReady !== true || !generationReady) notReady(String(capabilities.readinessMessage || capabilities.availabilityMessage || "所选模型的价格、场景或生成准入尚未就绪"));
   return selected;
 }
 async function privateModel(db: DB, kind: "plan_text" | "generate_image" | "generate_video", modelId: string): Promise<Row> {

@@ -6,6 +6,7 @@ import * as policy from '../src/lib/video-history-policy';
 import * as archive from '../src/lib/storyboard-video-archive-policy';
 import * as digitalHuman from '../src/lib/digital-human-task';
 import * as presentation from '../src/lib/video-history-presentation';
+import * as mediaContract from '../src/lib/media-history-contract';
 import { createClient } from '@supabase/supabase-js';
 
 const now = Date.now();
@@ -83,7 +84,11 @@ const evaluateFilter = (row: Row, expression: string): boolean => {
     : actual !== null && (operation === 'lte' ? String(actual) <= expected : String(actual) > expected);
   return not ? actual !== null && !result : result;
 };
+const shortDramaId = 'd40c9617-8722-4672-8f5a-fc92a264c43d';
+const foreignShortDramaId = 'ca70a7b9-f5ef-4b07-9d73-8965fec032df';
+const shortDramaProjects: Row[] = [{ id: shortDramaId, user_id: 'alice' }, { id: foreignShortDramaId, user_id: 'bob' }];
 class Query {
+  constructor(private readonly table: string) {}
   predicates: ((row: Row) => boolean)[] = [];
   start = 0; end = Infinity; single = false; updateValue?: Row;
   selectFields?: string[];
@@ -104,7 +109,7 @@ class Query {
   update(value: Row) { this.updateValue = value; writes.push(value); return this; }
   then(resolve: (value: unknown) => unknown) {
     if (this.updateValue && beforeNextUpdate) { const run = beforeNextUpdate; beforeNextUpdate = undefined; run(); }
-    const found = rows.filter((row) => this.predicates.every((test) => test(row))).slice(this.start, this.end + 1);
+    const found = (this.table === 'short_drama_projects' ? shortDramaProjects : rows).filter((row) => this.predicates.every((test) => test(row))).slice(this.start, this.end + 1);
     if (this.updateValue) affectedUpdates += found.length;
     if (this.updateValue) found.forEach((row) => Object.assign(row, this.updateValue));
     const projected = this.selectFields ? found.map((row) => Object.fromEntries(this.selectFields!.filter((field) => field in row).map((field) => [field, row[field]]))) : found;
@@ -115,7 +120,8 @@ const stubs: Record<string, unknown> = {
   '@/lib/video-manual-retry-eligibility': { canManuallyRetryUnsubmittedVideoTask: async () => false },
   'next/server': { NextResponse: { json: (body: unknown, init?: { status: number }) => ({ body, status: init?.status || 200 }) } },
   '@/lib/digital-human-task': digitalHuman,
-  '@/storage/database/supabase-client': { getSupabaseClient: () => ({ from: () => new Query() }) },
+  '@/storage/database/supabase-client': { getSupabaseClient: () => ({ from: (table: string) => new Query(table) }) },
+  '@/lib/media-history-contract': mediaContract,
   '@/lib/current-api-user': { authorizeCurrentApiUser: async () => ({ ok: true, user: { userId: 'alice' } }) },
   '@/lib/video-error-policy': { classifyVideoProviderError: () => ({ publicMessage: '失败' }), localVideoTaskFailureMessage: () => '' },
   '@/lib/video-access-ticket': { createVideoAccessUrl: async (options: { taskId: string; scope: string }) => { if (options.scope === 'thumbnail') thumbnailCalls++; return `/api/video/proxy?taskId=${options.taskId}`; } },
@@ -130,6 +136,15 @@ const stubs: Record<string, unknown> = {
   '@/lib/storyboard-video-archive-policy': archive,
   '@/lib/video-budget-reservation': { parseVideoGenerationRequestSnapshot: () => null },
 };
+const workspaceSource = fs.readFileSync(new URL('../src/lib/server/video-workspace-source.ts', import.meta.url), 'utf8');
+const workspaceExports = {};
+vm.runInNewContext(ts.transpileModule(workspaceSource, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, {
+  exports: workspaceExports,
+  require: (name: string) => { assert.ok(name in stubs, `unmocked dependency ${name}`); return stubs[name]; },
+});
+stubs['@/lib/server/video-workspace-source'] = workspaceExports;
 const source = fs.readFileSync(new URL('../src/app/api/video/history/route.ts', import.meta.url), 'utf8');
 assert.equal(source.includes('.delete('), false, 'history route must not physically delete tasks');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -140,6 +155,12 @@ const row = (id: string, extra: Row = {}): Row => ({ id, user_id: 'alice', statu
 
 async function main() {
   rows = [row('a'), row('b', { source_expired_at: ago(0.1), history_hidden_at: ago(0.1) }), row('old', { completed_at: ago(121) }), row('protected', { completed_at: ago(200), billing_state: 'usage_pending' }), row('bob', { user_id: 'bob' }), row('video', { task_label: '' })];
+  rows.push(
+    row('native-video', { task_label: '', client_request_id: 'native_109895fb-567c-413d-8f2c-a76ddb243ce9_0' }),
+    row('canvas-video', { task_label: '', batch_id: 'manual-workflow' }),
+    row('drama-video', { task_label: '', batch_id: shortDramaId }),
+    row('generic-batch', { task_label: '', batch_id: foreignShortDramaId }),
+  );
   const first = await exports.GET(request('surface=storyboard-workbench&limit=2'));
   assert.equal(first.body.total, 4);
   assert.equal(first.body.retentionDays, 3);
@@ -172,6 +193,14 @@ async function main() {
   const sync = await exports.GET(request('surface=storyboard-workbench&reconcileTaskIds=b,bob,video,missing'));
   assert.deepEqual(Array.from(sync.body.hiddenTaskIds as string[]), ['bob', 'video', 'missing']);
   assert.equal((await exports.DELETE(request('surface=video-page&taskId=a'))).status, 404);
+  const ordinary = await exports.GET(request('surface=video-page'));
+  assert.deepEqual(Array.from((ordinary.body.tasks as Row[]).map(item => item.id)), ['video', 'generic-batch']);
+  for (const taskId of ['native-video', 'canvas-video', 'drama-video']) {
+    assert.equal((await exports.GET(request('surface=video-page&taskId=' + taskId))).status, 404);
+    assert.equal((await exports.DELETE(request('surface=video-page&taskId=' + taskId))).status, 404);
+  }
+  const sourceSync = await exports.GET(request('surface=video-page&reconcileTaskIds=video,native-video,canvas-video,drama-video,generic-batch'));
+  assert.deepEqual(Array.from(sourceSync.body.hiddenTaskIds as string[]), ['native-video', 'canvas-video', 'drama-video']);
   assert.equal((await exports.DELETE(request('surface=storyboard-workbench&taskId=protected'))).status, 409);
   assert.equal((await exports.DELETE(request('surface=unrecognized&clearAll=true'))).status, 400);
   assert.equal((await exports.DELETE(request(`surface=storyboard-workbench&clearAll=true&cutoff=${encodeURIComponent(new Date(now + 3600000).toISOString())}`))).status, 400);

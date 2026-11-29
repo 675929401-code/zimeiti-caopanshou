@@ -41,6 +41,27 @@ async function main() {
   await assert.rejects(noReceipt.readBounded(key, valid.length, 15), /STORAGE_READ_TIMEOUT/u);
   const networkError = provider((_params, callback) => callback(new Error("fixture network error")));
   await assert.rejects(networkError.readBounded(key, valid.length, 1_000), /STORAGE_OBJECT_READ_FAILED/u);
+  const missing = provider((_params, callback) => callback(Object.assign(new Error("fixture missing object"), { statusCode: 404, code: "NoSuchKey" })));
+  await assert.rejects(missing.readBounded(key, valid.length, 1_000), /STORAGE_OBJECT_NOT_FOUND/u);
+  const missingStreamFirst = provider((params, callback) => {
+    const error = Object.assign(new Error("fixture SDK response body with internal identifiers"), { statusCode: 404, code: "NoSuchKey" });
+    params.Output.emit("error", error);
+    callback(error);
+  });
+  await assert.rejects(missingStreamFirst.readBounded(key, valid.length, 1_000), { message: "STORAGE_OBJECT_NOT_FOUND" });
+  const missingBucket = provider((_params, callback) => callback(Object.assign(new Error("fixture missing bucket"), { statusCode: 404, code: "NoSuchBucket" })));
+  await assert.rejects(missingBucket.readBounded(key, valid.length, 1_000), /STORAGE_OBJECT_READ_FAILED/u);
+  let filmReads = 0;
+  const film = provider((params, callback) => {
+    filmReads++;
+    params.Output.end(Buffer.from("fixture film"));
+    callback(null, { statusCode: 200 });
+  });
+  const filmKey = "short-drama/final/2026/11/26/fixture.mp4";
+  assert.equal((await film.readBounded(filmKey, 128 * 1024 * 1024, 45_000)).toString(), "fixture film");
+  await assert.rejects(film.readBounded(filmKey, 128 * 1024 * 1024 + 1, 45_000), /STORAGE_READ_LIMIT_INVALID/u);
+  await assert.rejects(film.readBounded("videos/fixture.mp4", 26 * 1024 * 1024, 45_000), /STORAGE_READ_LIMIT_INVALID/u);
+  assert.equal(filmReads, 1);
 
   const storage = {
     async head() { return { size: valid.length, contentType: "image/jpeg", lastModified: new Date(0) }; },

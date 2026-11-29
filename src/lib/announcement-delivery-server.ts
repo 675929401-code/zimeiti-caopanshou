@@ -83,6 +83,25 @@ export function announcementRecordFromRow(row: Record<string, unknown>): Announc
   };
 }
 
+export function serializeMemberAnnouncement(record: AnnouncementRecord) {
+  return {
+    id: record.id,
+    title: record.title,
+    summary: record.summary,
+    content: record.content,
+    priority: record.priority,
+    is_pinned: record.is_pinned,
+    created_at: record.created_at,
+    updated_at: record.updated_at,
+    image_url: record.image_url,
+    link_url: record.link_url,
+    link_text: record.link_text,
+    require_ack: record.require_ack,
+    push_revision: record.push_revision,
+    last_pushed_at: record.last_pushed_at,
+  };
+}
+
 export function createAnnouncementInboxCursor(records: AnnouncementInboxRecord[]): string {
   const source = records
     .map((record) => [

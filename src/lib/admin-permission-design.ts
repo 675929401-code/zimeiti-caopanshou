@@ -1,22 +1,13 @@
 import {
   ADMIN_PERMISSION_KEYS,
+  ADMIN_OWNER_ONLY_PERMISSION_KEYS,
   ADMIN_TAB_PERMISSIONS,
   hasAdminPermissionRequirement,
   type AdminPermissionRequirement,
   normalizeAdminPermissionKeys,
 } from "@/lib/admin-governance";
 
-// Granting and executing are separate trust boundaries. Only the owner may
-// grant any administrator permission. The account-control capability itself
-// remains non-delegable, including the fail-closed fallback for unknown APIs.
-export const ADMIN_OWNER_ONLY_PERMISSION_KEYS = [
-  "admin.accounts.manage",
-] as const;
-export const ADMIN_OWNER_GRANTED_BUSINESS_PERMISSION_KEYS = [
-  "prompts.view",
-  "prompts.edit",
-  "internal_tools.manage",
-] as const;
+export { ADMIN_OWNER_ONLY_PERMISSION_KEYS } from "@/lib/admin-governance";
 export const ADMIN_CORE_TECH_PERMISSION_KEYS = [
   "prompts.view",
   "prompts.edit",
@@ -46,7 +37,6 @@ export const ADMIN_PERMISSION_DEPENDENCIES: Readonly<Record<string, readonly str
   "models.manage": ["models.view"],
   "security.manage": ["security.view"],
   "logs.export": ["logs.view"],
-  "deployment.execute": ["logs.view"],
   "payment.settings.manage": ["billing.view"],
   "white_label.manage": ["brand.settings.manage"],
 };
@@ -86,8 +76,8 @@ export const ADMIN_JOB_TEMPLATES: readonly AdminJobTemplate[] = [
   {
     id: "content-operations",
     label: "内容运营",
-    description: "维护智能体产品信息和上下架，只查看模型目录，不读取内部提示词。",
-    permissionKeys: ["agents.view", "agents.manage", "models.view"],
+    description: "维护公开智能体的产品信息、分类和上下架。",
+    permissionKeys: ["agents.view", "agents.manage"],
   },
   {
     id: "security-auditor",
@@ -104,7 +94,6 @@ export interface AdminPermissionSurface {
 }
 
 export const ADMIN_PERMISSION_SURFACES: readonly AdminPermissionSurface[] = [
-  { id: "dashboard", label: "平台指挥中心", requirement: ADMIN_TAB_PERMISSIONS.dashboard },
   { id: "members", label: "会员管理", requirement: "members.view" },
   { id: "member-content", label: "会员聊天与作品", requirement: "member_content.view" },
   { id: "invitations", label: "邀请关系", requirement: "invitations.manage" },
@@ -116,11 +105,9 @@ export const ADMIN_PERMISSION_SURFACES: readonly AdminPermissionSurface[] = [
   { id: "agents", label: "智能体管理", requirement: "agents.view" },
   { id: "models", label: "模型与服务", requirement: "models.view" },
   { id: "branding", label: "品牌与界面", requirement: "brand.settings.manage" },
-  { id: "integrations", label: "外部连接", requirement: "integrations.manage" },
+  { id: "publishing", label: "发布管理", requirement: ["integrations.manage", "packages.manage"] },
   { id: "white-label", label: "域名与贴牌", requirement: "white_label.manage" },
   { id: "security", label: "安全审计", requirement: "security.view" },
-  { id: "operations", label: "系统运维", requirement: "logs.view" },
-  { id: "backup", label: "备份与同步", requirement: "backups.manage" },
 ] as const;
 
 function requirementSatisfied(

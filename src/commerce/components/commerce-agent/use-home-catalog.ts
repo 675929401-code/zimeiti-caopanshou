@@ -1,9 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { HOME_QUICK_TOOLS, IMAGE_SKILLS, SCENARIOS } from './catalog';
+import { HOME_QUICK_TOOLS, IMAGE_SKILLS, SCENARIOS, type HomeImageSkill } from './catalog';
 
 export type HomeScenario = (typeof SCENARIOS)[number];
-export type HomeImageSkill = (typeof IMAGE_SKILLS)[number];
 export type HomeQuickTool = (typeof HOME_QUICK_TOOLS)[number] & { icon: string };
 export type HomeCatalog = { scenarios: HomeScenario[]; imageSkills: HomeImageSkill[]; quickTools: HomeQuickTool[] };
 
@@ -23,7 +22,7 @@ function validCatalog(value: unknown): HomeCatalog | null {
   const scenarios = Array.isArray(catalog.scenarios) ? catalog.scenarios : null;
   const imageSkills = Array.isArray(catalog.imageSkills) ? catalog.imageSkills : null;
   const quickTools = Array.isArray(catalog.quickTools) ? catalog.quickTools : null;
-  if (!scenarios?.length || !imageSkills?.length || !quickTools?.length) return null;
+  if (!scenarios || !imageSkills || !quickTools) return null;
   return { scenarios, imageSkills, quickTools } as HomeCatalog;
 }
 

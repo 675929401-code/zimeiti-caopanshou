@@ -1,6 +1,20 @@
 import type { PublishingPlatformMetadata, PublishingTargetProfile } from './publishing-generic-contract'
 
+export function effectiveGenericPublishingOptions(platform: string, options: Record<string, unknown>) {
+  return platform === 'wxGzh' ? { ...options, draftOnly: true, massSend: false } : options
+}
+
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+
+export function providerSupportsWeChatPlatformDraft(schema: unknown): boolean {
+  const properties = record(record(schema).properties)
+  return ([['draftOnly', true], ['massSend', false]] as const).every(([key, expected]) => {
+    const field = record(properties[key])
+    if (Object.hasOwn(field, 'const')) return field.const === expected
+    if (Array.isArray(field.enum)) return field.enum.includes(expected)
+    return field.type === 'boolean'
+  })
+}
 export const studioProviderContentMode = (mode: 'text' | 'image' | 'video') => ({ text: 'article2', image: 'article', video: 'video' })[mode]
 export interface GenericPublishingFieldPolicy { allowedValues: Record<string, readonly unknown[]>; blockedFields: Record<string, string>; executionReason?: string }
 /** Fixed 47e5a6 execution evidence, additional to dynamic schema validation. */
@@ -40,10 +54,12 @@ export function validateGenericPublishingContent(metadata: PublishingPlatformMet
   if (selected.length !== target.mediaIds.length) errors.push('目标素材未完整读取')
   if (Array.isArray(limits.modes) && !limits.modes.includes(studioProviderContentMode(mode))) errors.push('平台当前不支持此内容类型')
   if (mode === 'text' && (!body.trim() || selected.length)) errors.push('文字稿需要正文且不附带素材')
-  if (mode !== 'text' && !selected.length) errors.push('请选择目标素材')
+  if (mode === 'image' && (!selected.length || selected.some(item => !item.type.startsWith('image/')))) errors.push('图文请选择图片素材')
+  if (mode === 'video' && (selected.length !== 1 || !selected[0].type.startsWith('video/'))) errors.push('视频请选择一条成片，封面单独设置')
   if (Number(limits.maxTitleLength) !== 0) max('maxTitleLength', target.title.length, '标题过长')
   max('maxBodyLength', body.length, '正文过长'); max('maxTotalTextLength', (Number(limits.maxTitleLength) === 0 ? 0 : target.title.length) + body.length, '标题与正文总长度过长')
   max('maxMediaCount', selected.length, '素材数量超限'); max('maxImages', selected.filter(m => m.type.startsWith('image/')).length, '图片数量超限'); max('maxVideos', selected.filter(m => m.type.startsWith('video/')).length, '视频数量超限')
+  if (target.coverMediaId && !media.some(item => item.id === target.coverMediaId && item.type.startsWith('image/'))) errors.push('封面必须是已读取的图片')
   if (topic.supported === false && target.topics.length) errors.push('平台当前不支持话题，请清除该目标话题')
   if (typeof topic.maxCount === 'number' && target.topics.length > topic.maxCount) errors.push(`话题不能超过 ${topic.maxCount} 个`)
   if (typeof topic.maxTotalLength === 'number' && target.topics.join(',').length > topic.maxTotalLength) errors.push('话题总长度超限')

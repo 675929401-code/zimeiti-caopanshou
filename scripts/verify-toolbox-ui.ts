@@ -75,7 +75,7 @@ async function verifySourceContracts() {
   assert.match(page, /ArrowLeft/);
   assert.match(page, /ArrowDown/);
   assert.match(page, /ArrowUp/);
-  assert.match(page, /aria-orientation="vertical"/);
+  assert.match(page, /aria-orientation="horizontal"/);
   assert.match(page, /const DEFAULT_TOOL_TAB: ToolTab = "text"/);
   assert.doesNotMatch(page, /localStorage\.(?:getItem|setItem)\("toolbox_active_tab"/);
   assert.match(page, /mountedPanels\.has\("extract"\)/);
@@ -88,11 +88,12 @@ async function verifySourceContracts() {
   assert.match(menu, /return `\/tools\?tab=\$\{DEFAULT_TOOLBOX_TAB\}`/, "single toolbox entry must always open text extraction");
   assert.match(menu, /const href = preferredToolboxHref\(\)/, "single toolbox entry must open the deterministic text extraction URL");
   assert.match(menu, /if \(navigate\) navigate\(href\);[\s\S]*?else router\.push\(href\)/, "toolbox entry must support the shared route transition and router fallback");
-  assert.match(sidebar, /normalizeShortcuts/);
-  assert.match(sidebar, /TOOLBOX_SHORTCUT/);
-  assert.match(sidebar, /!isSegmentShortcut/);
-  assert.match(sidebar, /!isExtractShortcut/);
-  assert.match(sidebar, /!isFormatterShortcut/);
+  const shortcuts = await read("src/lib/shortcut-layout.ts");
+  assert.match(sidebar, /fetch\("\/api\/shortcuts"/);
+  assert.match(shortcuts, /\["效率工具", "\/tools"/);
+  for (const retired of ["/extract", "/formatter", "/segmenter"]) {
+    assert.ok(shortcuts.split("const retiredTargets = new Set(")[1]?.split(");")[0].includes('"' + retired + '"'));
+  }
   assert.match(marketplace, /new Set\(\["extract", "segment", "format", "formatter", "toolbox"\]\)/);
   assert.match(marketplace, /"文案提取"/);
   assert.match(marketplace, /"视频提取"/);
@@ -142,20 +143,14 @@ async function verifySourceContracts() {
   assert.match(extract, /toolbox-video-grid/);
   assert.match(extract, /data-video-layout=\{hasMedia \? "media" : "stacked"\}/);
   assert.match(extract, /className="w-full h-full object-contain"/);
-  assert.match(extract, /setUrls\(e\.target\.value\);\s*setResults\(\[\]\);/, "editing the source link must invalidate stale video results");
+  assert.match(extract, /setUrls\(e\.target\.value\);\s*setResults\(previous => previous\.filter\(result => result\.pending\)\);/, "editing the source link must invalidate stale video results");
   assert.match(extract, /重新提取/);
 
-  assert.match(styles, /--tools-directory-width:\s*clamp\(184px, 15vw, 240px\)/, "public desktop toolbox uses the compact navigation rail");
-  assert.match(styles, /--tools-editor-width:\s*1040px/, "the reading column remains bounded on wide displays");
-  assert.doesNotMatch(styles, /grid-template-columns:\s*minmax\(0, 6fr\) minmax\(0, 5fr\)/, "tools keep input above output on wide desktops");
+  assert.match(styles, /--tools-frame-width:\s*100%/, "the frame uses the available desktop width");
+  assert.match(styles, /@media \(min-width: 1000px\)[\s\S]*?grid-template-columns:\s*minmax\(0, 5fr\) minmax\(0, 7fr\)/, "wide screens show input beside output");
   assert.match(page, /<ToolsPageHeader title="效率工具"/, "efficiency tools expose the shared secondary header");
   assert.doesNotMatch(page, /<BrandFooter\b/, "the contact action belongs in the header only");
-  assert.match(styles, /\.workspace :global\(\.toolbox-two-column\)[\s\S]*?display:\s*grid[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\)/, "all four tools must use one aligned desktop column");
-  assert.match(styles, /\.workspace :global\(\.toolbox-two-column\)[\s\S]*?grid-template-rows:\s*max-content max-content/, "operation cards must sit above compact result cards without shrinking into overlap");
-  assert.match(styles, /\.workspace :global\(\.toolbox-balanced-layout\)[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/, "formatter and segmenter must share the stacked workbench contract");
-  assert.match(styles, /\.workspace :global\(\.toolbox-extract-layout\)[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/, "extract tools must share the stacked workbench contract");
   assert.match(styles, /\.workspace :global\(\.toolbox-duration-options\)[\s\S]*?grid-template-columns:\s*repeat\(7, minmax\(46px, 1fr\)\)/, "all seven duration presets must share one compact row");
-  assert.match(styles, /\.workspace :global\(\.toolbox-extract-layout\)[^}]*grid-template-rows:\s*max-content max-content/, "extract tools must place one complete operation card above results without shrinking into overlap");
   assert.match(extract, /toolbox-inline-options toolbox-operation-options/, "extract options must remain inside the operation card");
   assert.match(styles, /\.workspace :global\(\.toolbox-card-actions\)[\s\S]*?border-top:\s*1px solid var\(--toolbox-crystal-line\)/, "operation buttons must remain inside their input card");
   assert.match(styles, /font-family:\s*"Microsoft YaHei UI"/, "toolbox must use a legible Windows Chinese UI font stack");
@@ -200,7 +195,7 @@ async function main() {
   if (process.env.TOOLBOX_SKIP_RUNTIME !== "1") {
     await verifyRoutes();
   }
-  console.log(`[toolbox-ui] 12 fixture contracts, public header and rail, persistent mounted panels, clipboard actions, and operation/result workflows passed; runtime routes ${process.env.TOOLBOX_SKIP_RUNTIME === "1" ? "were intentionally not probed" : "also returned HTTP 200"}.`);
+  console.log(`[toolbox-ui] 12 fixture contracts, public header and tabs, persistent mounted panels, clipboard actions, and operation/result workflows passed; runtime routes ${process.env.TOOLBOX_SKIP_RUNTIME === "1" ? "were intentionally not probed" : "also returned HTTP 200"}.`);
 }
 
 main().catch((error) => {

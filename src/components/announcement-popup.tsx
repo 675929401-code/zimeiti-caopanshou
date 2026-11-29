@@ -1,24 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Bell,
   Check,
-  ChevronLeft,
-  ChevronRight,
-  Clock3,
   ExternalLink,
   Info,
   Megaphone,
-  Pin,
   ShieldAlert,
-  X,
 } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { AnnouncementArticle, focusPushNotificationTitle, PushNotificationHeader, PushNotificationReminder } from "@/components/push-notification-card";
 import { useApp } from "@/contexts/app-context";
-import type { AnnouncementEventType, AnnouncementRecord } from "@/lib/announcement-domain";
+import { MARKETPLACE_POPUP_NAME, type AnnouncementEventType, type AnnouncementRecord } from "@/lib/announcement-domain";
 import {
   normalizeAnnouncementDisplayLedger,
   recordAnnouncementImpression,
@@ -37,6 +33,8 @@ import {
   currentAppToastOwner,
   releaseAppDialog,
   releaseAppToast,
+  resetLoginNotificationSession,
+  tryShowLoginNotification,
 } from "@/lib/client-dialog-queue";
 
 const INBOX_ENDPOINT = "/api/announcements/inbox";
@@ -126,6 +124,19 @@ function deliveryKey(announcement: AnnouncementInboxItem): string {
   return `${announcement.id}:${pushRevisionOf(announcement)}`;
 }
 
+function latestMarketplaceNotice(items: AnnouncementInboxItem[]): AnnouncementInboxItem | null {
+  let latest: AnnouncementInboxItem | null = null;
+  let latestTime = -Infinity;
+  for (const item of items) {
+    if (!item.require_ack) continue;
+    const time = Date.parse(item.last_pushed_at || item.created_at) || 0;
+    if (time <= latestTime) continue;
+    latest = item;
+    latestTime = time;
+  }
+  return latest;
+}
+
 function fingerprintToken(token: string): string {
   let hash = 2166136261;
   for (let index = 0; index < token.length; index += 1) {
@@ -195,26 +206,22 @@ function recordAnalytics(
 ) {
   if (!token) return;
   const revision = pushRevisionOf(announcement);
-  void fetch("/api/announcements/events", {
+  const send = () => fetch("/api/announcements/events", {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      id: announcement.id,
-      event,
-      pushRevision: revision,
-      eventKey: announcementEventKey(announcement, event),
-    }),
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: announcement.id, event, pushRevision: revision, eventKey: announcementEventKey(announcement, event) }),
     keepalive: true,
-  }).then((response) => {
-    if (!response.ok) {
-      console.warn(`[announcement-events] ${event} rejected with HTTP ${response.status}`);
-    }
-  }).catch((error) => {
-    console.warn(`[announcement-events] ${event} request failed`, error);
   });
+  void (async () => {
+    // The database deduplicates by account, revision and event, including lost replies.
+    for (const delay of [0, 800, 2500]) {
+      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+      const response = await send().catch(() => null);
+      if (response?.ok) return;
+      if (response && response.status < 500 && response.status !== 429) break;
+    }
+    console.warn(`[announcement-events] ${event} receipt unavailable`);
+  })();
 }
 
 function formatDate(value: string) {
@@ -238,22 +245,16 @@ async function responseMessage(response: Response, fallback: string): Promise<st
 
 const priorityUi = {
   normal: {
-    label: "通知",
+    label: "系统公告",
     icon: Info,
-    className: "announcement-priority",
-    dot: "bg-sky-400",
   },
   important: {
-    label: "重要",
+    label: "重要公告",
     icon: AlertTriangle,
-    className: "announcement-priority announcement-priority-important",
-    dot: "bg-amber-400",
   },
   urgent: {
-    label: "紧急",
+    label: "紧急公告",
     icon: ShieldAlert,
-    className: "announcement-priority announcement-priority-urgent",
-    dot: "bg-rose-400",
   },
 } as const;
 
@@ -278,6 +279,8 @@ export function AnnouncementBell({ onClick, unread }: { onClick: () => void; unr
 
 export function AnnouncementPopup() {
   const router = useRouter();
+  const pathname = usePathname();
+  const onAnnouncementCenter = pathname === "/announcements";
   const { state } = useApp();
   const userId = state.auth.user?.id ? String(state.auth.user.id) : "";
   const token = state.auth.token || "";
@@ -287,24 +290,28 @@ export function AnnouncementPopup() {
   const [announcements, setAnnouncements] = useState<AnnouncementInboxItem[]>([]);
   const [selectedAnnouncementId, setSelectedAnnouncementId] = useState<string | null>(null);
   const [readerOpen, setReaderOpen] = useState(false);
+  const [loginPresentation, setLoginPresentation] = useState(false);
   const [onlineToastKey, setOnlineToastKey] = useState<string | null>(null);
-  const [, refreshDialogQueueState] = useState(0);
+  const [dialogQueueRevision, refreshDialogQueueState] = useState(0);
   const [loading, setLoading] = useState(false);
   const [readingId, setReadingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
   const [loadError, setLoadError] = useState("");
-  const [, refreshToastQueueState] = useState(0);
+  const [toastQueueRevision, refreshToastQueueState] = useState(0);
 
   const announcementsRef = useRef<AnnouncementInboxItem[]>([]);
   const readerOpenRef = useRef(false);
-  const deferredReaderRef = useRef(false);
   const selectedIdRef = useRef<string | null>(null);
+  const readerDeliveryRef = useRef<string | null>(null);
   const onlineToastKeyRef = useRef<string | null>(null);
+  const dismissedRemindersRef = useRef(new Set<string>());
   const channelRef = useRef<BroadcastChannel | null>(null);
   const requestSequenceRef = useRef(0);
+  const confirmedReadsRef = useRef(new Map<string, string>());
   const cursorRef = useRef("");
   const initializedRef = useRef(false);
   const knownDeliveryKeysRef = useRef(new Set<string>());
+  const openedDetailsRef = useRef(new Set<string>());
   const automaticImpressionsRef = useRef(new Set<string>());
   const previousSessionIdentityRef = useRef("");
 
@@ -338,32 +345,69 @@ export function AnnouncementPopup() {
     }
   }, []);
 
+  const nextReminder = useCallback((items: AnnouncementInboxItem[]) => items.find((item) => (
+    !isRead(item) && !dismissedRemindersRef.current.has(deliveryKey(item))
+  )) || null, []);
+
+  const closeReader = useCallback((recordClose = true) => {
+    const available = announcementsRef.current;
+    const selected = available.find((item) => deliveryKey(item) === readerDeliveryRef.current && !isRead(item));
+    if (recordClose && selected) recordAnalytics(selected, "close", token);
+    const pending = available.find((item) => deliveryKey(item) === onlineToastKeyRef.current && !isRead(item));
+    readerDeliveryRef.current = null;
+    readerOpenRef.current = false;
+    setReaderOpen(false);
+    setActionError("");
+    releaseAppDialog("announcement");
+    queueToast(pending || (selected && !dismissedRemindersRef.current.has(deliveryKey(selected)) ? selected : nextReminder(available)));
+  }, [nextReminder, queueToast, token]);
+
   const openReader = useCallback((
     announcementId?: string | null,
     options: { automatic?: boolean } = {},
   ) => {
-    setActionError("");
-    if (announcementId) {
-      selectedIdRef.current = announcementId;
-      setSelectedAnnouncementId(announcementId);
-    }
     const selected = announcementsRef.current.find((announcement) => (
       announcement.id === (announcementId || selectedIdRef.current)
     ));
     const priority = selected?.priority === "urgent"
       ? APP_DIALOG_PRIORITY.announcementUrgent
       : APP_DIALOG_PRIORITY.announcement;
-    if (!claimAppDialog("announcement", priority)) {
-      deferredReaderRef.current = true;
-      return false;
+    if (!claimAppDialog("announcement", priority)) return false;
+    setActionError("");
+    if (announcementId) {
+      selectedIdRef.current = announcementId;
+      setSelectedAnnouncementId(announcementId);
     }
-    deferredReaderRef.current = false;
+    readerDeliveryRef.current = selected ? deliveryKey(selected) : null;
     readerOpenRef.current = true;
+    setLoginPresentation(Boolean(options.automatic));
     setReaderOpen(true);
     queueToast(null);
-    if (options.automatic && selected) recordAutomaticDisplay(selected);
     return true;
-  }, [queueToast, recordAutomaticDisplay]);
+  }, [queueToast]);
+
+  const showLoginNotice = useCallback((items: AnnouncementInboxItem[]) => {
+    if (sessionIdentity !== previousSessionIdentityRef.current) return false;
+    if (pathname !== "/" || state.view !== "marketplace" || sessionStorage.getItem("entered_app") !== "1") return false;
+    const candidate = latestMarketplaceNotice(items);
+    return Boolean(candidate && !isRead(candidate) && !readerOpenRef.current && tryShowLoginNotification(
+      sessionIdentity,
+      deliveryKey(candidate),
+      () => openReader(candidate.id, { automatic: true }),
+    ));
+  }, [openReader, pathname, sessionIdentity, state.view]);
+
+  useEffect(() => {
+    if (isAuthenticated) showLoginNotice(announcementsRef.current);
+  }, [announcements, dialogQueueRevision, isAuthenticated, readerOpen, showLoginNotice]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const onEnterMainSite = () => showLoginNotice(announcementsRef.current);
+    window.addEventListener("main-site-entered", onEnterMainSite);
+    return () => window.removeEventListener("main-site-entered", onEnterMainSite);
+  }, [isAuthenticated, showLoginNotice]);
+
   useEffect(() => { selectedIdRef.current = selectedAnnouncementId; }, [selectedAnnouncementId]);
 
   const authHeaders = useMemo(
@@ -372,6 +416,7 @@ export function AnnouncementPopup() {
   );
 
   const applyReadLocally = useCallback((announcementId: string, revision: number, readAt: string) => {
+    confirmedReadsRef.current.set(`${announcementId}:${revision}`, readAt);
     const next = announcementsRef.current.map((announcement) => (
       announcement.id === announcementId && pushRevisionOf(announcement) === revision
         ? { ...announcement, read_at: readAt, readAt, is_read: true, isRead: true }
@@ -401,7 +446,10 @@ export function AnnouncementPopup() {
       if (isRecord(payload) && typeof payload.cursor === "string") cursorRef.current = payload.cursor;
       if (isRecord(payload) && payload.unchanged === true) return;
 
-      const items = extractInboxItems(payload);
+      const items = extractInboxItems(payload).map((item) => {
+        const confirmedAt = confirmedReadsRef.current.get(deliveryKey(item));
+        return confirmedAt && !isRead(item) ? { ...item, readAt: confirmedAt, isRead: true } : item;
+      });
       const backlogLoad = !initializedRef.current;
       const newlyPushed = backlogLoad
         ? null
@@ -417,21 +465,21 @@ export function AnnouncementPopup() {
 
       const selectedStillExists = selectedIdRef.current
         && items.some((announcement) => announcement.id === selectedIdRef.current);
-      if (!selectedStillExists) {
+      if (!selectedStillExists && (!readerOpenRef.current || !selectedIdRef.current)) {
         const preferred = items.find((announcement) => !isRead(announcement)) || items[0] || null;
         selectedIdRef.current = preferred?.id || null;
         setSelectedAnnouncementId(preferred?.id || null);
       }
 
-      if (allowAutoOpen && backlogLoad && !readerOpenRef.current) {
-        const candidate = items.find((announcement) => !isRead(announcement));
-        if (candidate) {
-          openReader(candidate.id, { automatic: true });
-        }
-      } else if (allowAutoOpen && newlyPushed) {
+      if (readerOpenRef.current && readerDeliveryRef.current
+        && !items.some((item) => deliveryKey(item) === readerDeliveryRef.current)) {
+        closeReader(false);
+      }
+      if (allowAutoOpen && newlyPushed) {
         queueToast(newlyPushed);
-      } else if (allowAutoOpen && !readerOpenRef.current && !onlineToastKeyRef.current) {
-        queueToast(items.find((announcement) => !isRead(announcement)) || null);
+      } else if (allowAutoOpen && !readerOpenRef.current
+        && !items.some((item) => deliveryKey(item) === onlineToastKeyRef.current && !isRead(item))) {
+        queueToast(nextReminder(items));
       }
     } catch (error) {
       console.warn("[announcement-inbox] fetch failed:", error);
@@ -441,13 +489,14 @@ export function AnnouncementPopup() {
     } finally {
       if (requestSequence === requestSequenceRef.current) setLoading(false);
     }
-  }, [authHeaders, isAuthenticated, openReader, queueToast, sessionIdentity]);
+  }, [authHeaders, closeReader, isAuthenticated, nextReminder, queueToast, sessionIdentity]);
 
   useEffect(() => {
     requestSequenceRef.current += 1;
     const previousSessionIdentity = previousSessionIdentityRef.current;
     if (!sessionIdentity && previousSessionIdentity) {
       try { sessionStorage.removeItem(DELIVERY_SESSION_KEY); } catch { /* no-op */ }
+      resetLoginNotificationSession();
     }
     previousSessionIdentityRef.current = sessionIdentity;
     setActionError("");
@@ -456,7 +505,7 @@ export function AnnouncementPopup() {
     announcementsRef.current = [];
     setSelectedAnnouncementId(null);
     selectedIdRef.current = null;
-    deferredReaderRef.current = false;
+    readerDeliveryRef.current = null;
     setReaderOpen(false);
     readerOpenRef.current = false;
     releaseAppDialog("announcement");
@@ -467,7 +516,11 @@ export function AnnouncementPopup() {
     initializedRef.current = deliverySession.initialized;
     knownDeliveryKeysRef.current = deliverySession.knownDeliveryKeys;
     automaticImpressionsRef.current = new Set();
+    openedDetailsRef.current.clear();
+    dismissedRemindersRef.current = new Set();
+    confirmedReadsRef.current.clear();
     cursorRef.current = "";
+    setReadingId(null);
   }, [queueToast, sessionIdentity]);
 
   useEffect(() => {
@@ -513,17 +566,12 @@ export function AnnouncementPopup() {
       refreshDialogQueueState((revision) => revision + 1);
       const owner = (event as CustomEvent<{ owner?: string }>).detail?.owner;
       if (owner === "announcement" || !readerOpenRef.current) return;
-      deferredReaderRef.current = announcementsRef.current.some((announcement) => !isRead(announcement));
+      readerDeliveryRef.current = null;
       readerOpenRef.current = false;
       setReaderOpen(false);
+      queueToast(nextReminder(announcementsRef.current));
     };
-    const onReleased = () => {
-      refreshDialogQueueState((revision) => revision + 1);
-      if (!deferredReaderRef.current || currentAppDialogOwner()) return;
-      const preferred = announcementsRef.current.find((announcement) => !isRead(announcement));
-      if (preferred) openReader(preferred.id);
-      else deferredReaderRef.current = false;
-    };
+    const onReleased = () => refreshDialogQueueState((revision) => revision + 1);
     window.addEventListener(APP_DIALOG_CLAIMED_EVENT, onClaimed);
     window.addEventListener(APP_DIALOG_RELEASED_EVENT, onReleased);
     return () => {
@@ -531,7 +579,7 @@ export function AnnouncementPopup() {
       window.removeEventListener(APP_DIALOG_RELEASED_EVENT, onReleased);
       releaseAppDialog("announcement");
     };
-  }, [openReader]);
+  }, [nextReminder, queueToast]);
 
   useEffect(() => {
     const onToastClaimed = () => refreshToastQueueState((revision) => revision + 1);
@@ -540,7 +588,7 @@ export function AnnouncementPopup() {
       const pending = announcementsRef.current.find((announcement) => (
         onlineToastKeyRef.current === deliveryKey(announcement) && !isRead(announcement)
       ));
-      if (pending && !readerOpenRef.current && !currentAppDialogOwner()) {
+      if (pending) {
         claimAppToast(
           "announcement",
           pending.priority === "urgent"
@@ -564,7 +612,7 @@ export function AnnouncementPopup() {
     channelRef.current = channel;
     channel.onmessage = (event: MessageEvent<InboxChannelMessage>) => {
       const message = event.data;
-      if (!message || (message.userId && message.userId !== userId)) return;
+      if (!message || message.userId !== userId) return;
       if (message.type === "read" && message.announcementId && typeof message.revision === "number") {
         applyReadLocally(message.announcementId, message.revision, new Date().toISOString());
       } else if (message.type === "refresh") {
@@ -595,12 +643,8 @@ export function AnnouncementPopup() {
   }, [unreadCount]);
 
   const selectedAnnouncement = announcements.find((announcement) => announcement.id === selectedAnnouncementId)
-    || announcements.find((announcement) => !isRead(announcement))
-    || announcements[0]
+    || (!readerOpen ? announcements.find((announcement) => !isRead(announcement)) || announcements[0] : null)
     || null;
-  const selectedIndex = selectedAnnouncement
-    ? announcements.findIndex((announcement) => announcement.id === selectedAnnouncement.id)
-    : -1;
   const selectedUi = selectedAnnouncement ? priorityUi[selectedAnnouncement.priority] : priorityUi.normal;
   const SelectedIcon = selectedUi.icon;
   const onlineToastAnnouncement = announcements.find((announcement) => (
@@ -608,9 +652,28 @@ export function AnnouncementPopup() {
   )) || null;
 
   useEffect(() => {
-    if (!onlineToastAnnouncement || readerOpen || currentAppDialogOwner()) return;
-    recordAutomaticDisplay(onlineToastAnnouncement);
-  }, [onlineToastAnnouncement, readerOpen, recordAutomaticDisplay]);
+    if (readerOpen && loginPresentation && selectedAnnouncement && isRead(selectedAnnouncement)) closeReader(false);
+  }, [closeReader, loginPresentation, readerOpen, selectedAnnouncement]);
+
+  useEffect(() => {
+    const trackVisibleSurface = () => {
+      if (document.visibilityState !== "visible" || !sessionIdentity) return;
+      if (readerOpen && selectedAnnouncement && currentAppDialogOwner() === "announcement") {
+        if (loginPresentation) recordAutomaticDisplay(selectedAnnouncement);
+        const key = deliveryKey(selectedAnnouncement);
+        if (openedDetailsRef.current.has(key)) return;
+        openedDetailsRef.current.add(key);
+        recordAnalytics(selectedAnnouncement, "detail_open", token);
+      } else if (!readerOpen && !onAnnouncementCenter && onlineToastAnnouncement
+        && !currentAppDialogOwner() && currentAppToastOwner() === "announcement") {
+        recordAutomaticDisplay(onlineToastAnnouncement);
+      }
+    };
+    trackVisibleSurface();
+    document.addEventListener("visibilitychange", trackVisibleSurface);
+    return () => document.removeEventListener("visibilitychange", trackVisibleSurface);
+  }, [dialogQueueRevision, loginPresentation, onAnnouncementCenter, onlineToastAnnouncement, readerOpen,
+    recordAutomaticDisplay, selectedAnnouncement, sessionIdentity, toastQueueRevision, token]);
 
   const markRead = useCallback(async (announcement: AnnouncementInboxItem) => {
     const revision = pushRevisionOf(announcement);
@@ -638,6 +701,7 @@ export function AnnouncementPopup() {
       || !readAt) {
       throw new Error(typeof receipt?.error === "string" && receipt.error ? receipt.error : "已阅读状态保存失败");
     }
+    if (previousSessionIdentityRef.current !== sessionIdentity) return;
     applyReadLocally(announcement.id, revision, readAt);
     recordAnalytics(announcement, "read", token);
     channelRef.current?.postMessage({
@@ -646,83 +710,33 @@ export function AnnouncementPopup() {
       announcementId: announcement.id,
       revision,
     } satisfies InboxChannelMessage);
-  }, [applyReadLocally, authHeaders, token, userId]);
-
-  const closeReader = useCallback(() => {
-    const unreadForToast = announcementsRef.current.find((announcement) => !isRead(announcement)) || null;
-    const preservedOnlineToast = announcementsRef.current.find((announcement) => (
-      onlineToastKeyRef.current === deliveryKey(announcement) && !isRead(announcement)
-    )) || null;
-    announcementsRef.current
-      .filter((announcement) => !isRead(announcement))
-      .forEach((announcement) => {
-        recordAnalytics(announcement, "close", token);
-      });
-    readerOpenRef.current = false;
-    setReaderOpen(false);
-    setActionError("");
-    releaseAppDialog("announcement");
-    queueToast(preservedOnlineToast || unreadForToast);
-    return true;
-  }, [queueToast, token]);
+  }, [applyReadLocally, authHeaders, sessionIdentity, token, userId]);
 
   const markSelectedRead = async () => {
-    if (!selectedAnnouncement || isRead(selectedAnnouncement) || readingId) return;
+    if (!selectedAnnouncement || isRead(selectedAnnouncement)) return;
+    const delivery = deliveryKey(selectedAnnouncement);
+    if (readingId === delivery) return;
     setActionError("");
-    setReadingId(selectedAnnouncement.id);
+    setReadingId(delivery);
     try {
       await markRead(selectedAnnouncement);
-      const currentIndex = announcementsRef.current.findIndex((announcement) => (
-        announcement.id === selectedAnnouncement.id
-      ));
-      const nextUnread = [
-        ...announcementsRef.current.slice(currentIndex + 1),
-        ...announcementsRef.current.slice(0, Math.max(0, currentIndex)),
-      ].find((announcement) => !isRead(announcement));
-      if (nextUnread) {
-        selectedIdRef.current = nextUnread.id;
-        setSelectedAnnouncementId(nextUnread.id);
-      } else {
-        closeReader();
+      if (previousSessionIdentityRef.current === sessionIdentity && readerDeliveryRef.current === delivery) closeReader(false);
+    } catch (error) {
+      if (previousSessionIdentityRef.current === sessionIdentity && readerDeliveryRef.current === delivery) {
+        setActionError(error instanceof Error ? error.message : "已阅读状态保存失败");
+        void fetchInbox(false);
       }
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : "已阅读状态保存失败");
     } finally {
-      setReadingId(null);
+      if (previousSessionIdentityRef.current === sessionIdentity) {
+        setReadingId((current) => current === delivery ? null : current);
+      }
     }
-  };
-
-  const acknowledgeToast = async (announcement: AnnouncementInboxItem) => {
-    if (readingId) return;
-    setActionError("");
-    setReadingId(announcement.id);
-    try {
-      await markRead(announcement);
-      const currentIndex = announcementsRef.current.findIndex((item) => item.id === announcement.id);
-      const nextUnread = [
-        ...announcementsRef.current.slice(currentIndex + 1),
-        ...announcementsRef.current.slice(0, Math.max(0, currentIndex)),
-      ].find((item) => !isRead(item));
-      queueToast(nextUnread || null);
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : "已阅读状态保存失败");
-    } finally {
-      setReadingId(null);
-    }
-  };
-
-  const selectIndex = (index: number) => {
-    const next = announcements[index];
-    if (!next) return;
-    selectedIdRef.current = next.id;
-    setSelectedAnnouncementId(next.id);
-    setActionError("");
   };
 
   const openLinkedContent = () => {
     if (!selectedAnnouncement?.link_url) return;
     recordAnalytics(selectedAnnouncement, "click", token);
-    if (!closeReader()) return;
+    closeReader(false);
     if (selectedAnnouncement.link_url.startsWith("/")) router.push(selectedAnnouncement.link_url);
     else window.open(selectedAnnouncement.link_url, "_blank", "noopener,noreferrer");
   };
@@ -731,66 +745,43 @@ export function AnnouncementPopup() {
 
   return (
     <>
-      {onlineToastAnnouncement && !readerOpen && !currentAppDialogOwner() && currentAppToastOwner() === "announcement" && (
-        <aside
-          data-testid="announcement-online-toast"
-          data-platform-popup="announcement-toast"
-          role="status"
-          aria-live="polite"
-          className="announcement-toast fixed bottom-7 right-7 z-[118] flex w-[344px] flex-col overflow-hidden rounded-[18px] border"
-        >
-          <div className="announcement-toast-head flex items-start gap-3 px-4 pb-3 pt-4">
-            <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-[12px] border shadow-sm ${priorityUi[onlineToastAnnouncement.priority].className}`}><Megaphone className="h-[18px] w-[18px]" /></span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-extrabold tracking-[0.16em] text-[var(--primary)]">在线推送</p>
-              <h2 className="mt-1 line-clamp-2 text-[15px] font-extrabold leading-[1.45] tracking-[-0.01em]">{onlineToastAnnouncement.title}</h2>
-            </div>
-          </div>
-          <p className="announcement-toast-body line-clamp-2 px-4 py-3 text-[13px] font-medium leading-[1.65] text-[var(--secondary-foreground)]">{onlineToastAnnouncement.summary || onlineToastAnnouncement.content}</p>
-          {actionError && <p role="alert" className="announcement-toast-body border-t border-rose-500/20 px-4 py-2 text-xs font-semibold text-rose-400">{actionError}</p>}
-          <div className="announcement-toast-actions flex items-center justify-end gap-2 px-4 py-3">
-            <button type="button" onClick={() => openReader(onlineToastAnnouncement.id)} className="h-8 rounded-[9px] border border-[var(--border)] px-3 text-xs font-bold transition hover:bg-[var(--muted)]">详情</button>
-            <button type="button" onClick={() => void acknowledgeToast(onlineToastAnnouncement)} disabled={readingId === onlineToastAnnouncement.id} className="h-8 rounded-[9px] bg-[var(--primary)] px-3.5 text-xs font-bold text-[var(--primary-foreground)] shadow-sm transition hover:brightness-105 disabled:cursor-wait disabled:opacity-60">{readingId === onlineToastAnnouncement.id ? "保存中..." : "知道了"}</button>
-          </div>
-        </aside>
+      {!onAnnouncementCenter && onlineToastAnnouncement && !readerOpen && !currentAppDialogOwner() && currentAppToastOwner() === "announcement" && (
+        <PushNotificationReminder
+          testId="announcement-online-toast"
+          surface="announcement-toast"
+          label={priorityUi[onlineToastAnnouncement.priority].label}
+          icon={priorityUi[onlineToastAnnouncement.priority].icon}
+          tone={onlineToastAnnouncement.priority}
+          title={onlineToastAnnouncement.title}
+          description={onlineToastAnnouncement.summary || onlineToastAnnouncement.content}
+          onOpen={() => openReader(onlineToastAnnouncement.id)}
+          onDismiss={() => {
+            dismissedRemindersRef.current.add(deliveryKey(onlineToastAnnouncement));
+            recordAnalytics(onlineToastAnnouncement, "close", token);
+            queueToast(null);
+          }}
+        />
       )}
       <Dialog open={readerOpen} onOpenChange={(open) => { if (!open) closeReader(); }}>
       <DialogContent
         data-testid="announcement-reader"
         data-platform-popup="announcement-reader"
+        data-tone={selectedAnnouncement?.priority || "normal"}
         showCloseButton={false}
-        style={{
-          width: "min(920px, calc(100vw - 80px))",
-          maxWidth: "none",
-          height: "min(590px, calc(100vh - 112px))",
-        }}
-        className="announcement-dialog announcement-reader grid h-[min(590px,calc(100vh-112px))] w-[min(920px,calc(100vw-80px))] max-w-none grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-[20px] border border-[var(--border)] bg-[var(--card)] p-0"
+        onOpenAutoFocus={focusPushNotificationTitle}
+        onPointerDownOutside={(event) => event.preventDefault()}
+        className="push-notification-surface push-notification-reader"
       >
-        <header className="announcement-reader-header relative flex min-h-[82px] items-center gap-4 border-b border-[var(--border)] px-6 py-4 pr-20">
-          <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] border ${selectedUi.className}`} aria-hidden="true">
-            <SelectedIcon className="h-5 w-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <DialogTitle className="text-[20px] font-black tracking-[-0.02em] text-[var(--foreground)]">系统公告</DialogTitle>
-              {unreadCount > 0 && <span className="rounded-full border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-2 py-0.5 text-[11px] font-bold text-[var(--primary)]">{unreadCount} 条未读</span>}
-              {selectedAnnouncement && isRead(selectedAnnouncement) && <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-bold text-emerald-500"><Check className="h-3 w-3" />已阅读</span>}
-            </div>
-            <DialogDescription className="mt-1 flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
-              <Clock3 className="h-3 w-3" />
-              发布时间：{selectedAnnouncement ? new Date(selectedAnnouncement.created_at).toLocaleString("zh-CN", { hour12: false }) : "--"}
-            </DialogDescription>
-          </div>
-          <div className="shrink-0 text-right">
-            <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--muted-foreground)]">Announcement</p>
-            <p className="mt-0.5 font-mono text-xs font-bold text-[var(--primary)]">{selectedIndex >= 0 ? String(selectedIndex + 1).padStart(2, "0") : "00"} / {String(announcements.length).padStart(2, "0")}</p>
-          </div>
-          <button type="button" onClick={closeReader} className="absolute right-5 top-5 grid h-9 w-9 place-items-center rounded-[11px] border border-[var(--border)] bg-[var(--muted)]/45 text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)]/45 hover:text-[var(--foreground)]" aria-label="关闭系统公告">
-            <X className="h-4 w-4" />
-          </button>
-        </header>
+        <PushNotificationHeader
+          label={loginPresentation ? MARKETPLACE_POPUP_NAME : "系统公告"}
+          unreadCount={unreadCount}
+          icon={SelectedIcon}
+          tone={selectedAnnouncement?.priority}
+          closeLabel="暂时关闭公告"
+          onClose={() => closeReader()}
+        />
 
-        <div data-testid="announcement-reader-content" className="announcement-reader-body min-h-0 overflow-y-auto overscroll-contain px-6 py-5" aria-live="polite">
+        <div data-testid="announcement-reader-content" className="notice-reader-body announcement-reader-body min-h-0 overflow-y-auto overscroll-contain" role="region" aria-label="公告正文" tabIndex={0}>
           {loadError && (
             <div role="alert" data-testid="announcement-inbox-error" className="mb-5 flex items-center justify-between gap-4 rounded-xl border border-rose-500/30 bg-rose-500/8 px-4 py-3 text-sm text-rose-500">
               <span>{loadError}</span>
@@ -798,58 +789,24 @@ export function AnnouncementPopup() {
             </div>
           )}
           {loading && announcements.length === 0 && <div className="flex h-full items-center justify-center gap-2 text-sm text-[var(--muted-foreground)]"><span className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--primary)] border-t-transparent" />正在加载公告</div>}
-          {!loading && !loadError && !selectedAnnouncement && <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-[var(--muted-foreground)]"><Megaphone className="h-10 w-10 opacity-45" />暂无公告</div>}
+          {!loading && !loadError && !selectedAnnouncement && <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-[var(--muted-foreground)]"><Megaphone className="h-10 w-10 opacity-45" />{selectedAnnouncementId ? "这条公告已不可查看" : "暂无公告"}</div>}
           {selectedAnnouncement && (
-            <article className="grid min-h-full grid-cols-[minmax(0,1fr)_240px] gap-5">
-              <section className="announcement-reader-panel flex min-w-0 flex-col rounded-[16px] border border-[var(--border)] px-6 py-5">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[var(--primary)]">
-                  <span className={`h-2 w-2 rounded-full ${selectedUi.dot}`} />
-                  <span>{selectedUi.label}公告</span>
-                  {selectedAnnouncement.require_ack && !isRead(selectedAnnouncement) && <span className="rounded-full border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-rose-500">需确认阅读</span>}
-                  {selectedAnnouncement.is_pinned && <span className="inline-flex items-center gap-1 rounded-full border border-current/20 px-2 py-0.5"><Pin className="h-3 w-3" />置顶</span>}
-                  <span className="ml-auto rounded-full bg-[var(--muted)] px-2 py-0.5 font-mono text-[var(--muted-foreground)]">V{pushRevisionOf(selectedAnnouncement)}</span>
-                </div>
-                <h2 className="mt-4 text-[clamp(21px,1.8vw,27px)] font-black leading-[1.25] tracking-[-0.025em] text-[var(--foreground)]">{selectedAnnouncement.title}</h2>
-                {selectedAnnouncement.summary && <p className="mt-3 text-[14px] font-semibold leading-6 text-[var(--secondary-foreground)]">{selectedAnnouncement.summary}</p>}
-                <div className="mt-4 border-t border-[var(--border)] pt-4">
-                  <p className="whitespace-pre-wrap text-[14px] font-medium leading-[1.75] text-[var(--secondary-foreground)]">{selectedAnnouncement.content}</p>
-                </div>
-                <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-5 text-[11px] text-[var(--muted-foreground)]">
-                  <span>更新于 {formatDate(selectedAnnouncement.updated_at || selectedAnnouncement.created_at)}</span>
-                  {selectedAnnouncement.link_url && <button type="button" onClick={openLinkedContent} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 font-bold text-[var(--foreground)] hover:border-[var(--primary)]/45 hover:bg-[var(--muted)]"><span>{selectedAnnouncement.link_text || "查看相关内容"}</span><ExternalLink className="h-3.5 w-3.5" /></button>}
-                </div>
-              </section>
-
-              <aside className="flex min-w-0 flex-col gap-3">
-                {selectedAnnouncement.image_url ? (
-                  <img src={selectedAnnouncement.image_url} alt="" className="min-h-40 max-h-52 w-full rounded-[16px] border border-[var(--border)] object-cover" loading="lazy" />
-                ) : (
-                  <div className="announcement-reader-feature flex min-h-40 flex-col justify-between overflow-hidden rounded-[16px] border p-5">
-                    <Megaphone className="h-7 w-7 text-[var(--primary)]" />
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--primary)]">Platform Update</p>
-                      <p className="mt-2 text-[15px] font-black leading-snug text-[var(--foreground)]">重要变化逐条送达，阅读状态跟随账号保存。</p>
-                    </div>
-                  </div>
-                )}
-                <div className="announcement-reader-note rounded-[16px] border border-[var(--border)] p-4">
-                  <p className="text-[11px] font-bold text-[var(--muted-foreground)]">阅读说明</p>
-                  <p className="mt-1.5 text-xs leading-5 text-[var(--secondary-foreground)]">关闭详情不会记为已读，提醒会回到右下角。只有点击“知道了”并保存成功后，当前推送版本才不再出现。</p>
-                </div>
-              </aside>
-            </article>
+            <AnnouncementArticle
+              announcement={selectedAnnouncement}
+              timeLabel={selectedAnnouncement.last_pushed_at ? "推送于 " : "发布于 "}
+              formatDate={formatDate}
+              linkAction={selectedAnnouncement.link_url ? <button type="button" onClick={openLinkedContent} className="notice-text-link"><span>{selectedAnnouncement.link_text || "查看相关内容"}</span><ExternalLink size={14} aria-hidden="true" /></button> : null}
+            />
           )}
         </div>
 
-        <footer className="announcement-reader-footer flex min-h-[66px] items-center gap-2.5 border-t border-[var(--border)] px-6 py-3.5">
-          {actionError ? <p role="alert" className="mr-auto max-w-72 text-xs font-semibold text-rose-500">{actionError}</p> : <span className="mr-auto text-xs text-[var(--muted-foreground)]">请逐条阅读并确认</span>}
-          <button data-testid="announcement-previous" type="button" onClick={() => selectIndex(selectedIndex + 1)} disabled={selectedIndex < 0 || selectedIndex >= announcements.length - 1} className="inline-flex h-9 min-w-20 items-center justify-center gap-1 rounded-[10px] border border-[var(--border)] px-3 text-xs font-semibold text-[var(--secondary-foreground)] hover:border-[var(--primary)]/45 hover:bg-[var(--muted)] disabled:cursor-not-allowed disabled:opacity-35"><ChevronLeft className="h-3.5 w-3.5" />上一条</button>
-          <button data-testid="announcement-next" type="button" onClick={() => selectIndex(selectedIndex - 1)} disabled={selectedIndex <= 0} className="inline-flex h-9 min-w-20 items-center justify-center gap-1 rounded-[10px] border border-[var(--border)] px-3 text-xs font-semibold text-[var(--secondary-foreground)] hover:border-[var(--primary)]/45 hover:bg-[var(--muted)] disabled:cursor-not-allowed disabled:opacity-35">下一条<ChevronRight className="h-3.5 w-3.5" /></button>
+        <footer className="notice-reader-footer">
+          {actionError && <p role="alert" className="notice-error">{actionError}</p>}
           {selectedAnnouncement && !isRead(selectedAnnouncement) ? (
-            <button data-testid="announcement-mark-read" type="button" onClick={() => void markSelectedRead()} disabled={readingId === selectedAnnouncement.id} className="inline-flex h-9 min-w-32 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--primary)] px-4 text-xs font-bold text-[var(--primary-foreground)] shadow-sm hover:brightness-110 disabled:cursor-wait disabled:opacity-60"><Check className="h-3.5 w-3.5" />{readingId === selectedAnnouncement.id ? "保存中..." : "知道了"}</button>
-          ) : (
-            <span className="inline-flex h-9 min-w-32 items-center justify-center gap-1.5 rounded-[10px] border border-emerald-500/25 bg-emerald-500/10 px-4 text-xs font-bold text-emerald-500"><Check className="h-3.5 w-3.5" />当前已阅读</span>
-          )}
+            <button data-testid="announcement-mark-read" type="button" onClick={() => void markSelectedRead()} disabled={readingId === deliveryKey(selectedAnnouncement)} className="notice-button notice-button-primary notice-footer-action">{readingId === deliveryKey(selectedAnnouncement) ? "保存中..." : "已知晓"}</button>
+          ) : selectedAnnouncement ? (
+            <span className="notice-read-state notice-footer-action"><Check size={16} aria-hidden="true" />已知晓</span>
+          ) : null}
         </footer>
       </DialogContent>
       </Dialog>

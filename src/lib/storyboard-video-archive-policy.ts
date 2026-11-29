@@ -2,13 +2,14 @@
 export const STORYBOARD_ARCHIVE_PREFIX = 'videos/scoped/storyboard-delivery/';
 export const STORYBOARD_ARCHIVE_POLICY = 'storyboard-video-72h-v1';
 export const STORYBOARD_ARCHIVE_RETENTION_MS = 72 * 60 * 60 * 1000;
+export const STORYBOARD_VIDEO_TASK_LABEL_PREFIX = "分镜工作台";
 export type StoryboardArchiveTask = {
   task_label?: unknown; status?: unknown; completed_at?: unknown; created_at?: unknown;
   storage_url?: unknown; source_expired_at?: unknown;
   storyboard_archive_expires_at?: unknown; storyboard_archive_state?: unknown;
 };
 export function isStoryboardVideoTask(task: StoryboardArchiveTask) {
-  return String(task.task_label || '').startsWith('分镜工作台');
+  return String(task.task_label || '').startsWith(STORYBOARD_VIDEO_TASK_LABEL_PREFIX);
 }
 export function storyboardVideoRetainedUntil(task: StoryboardArchiveTask): string | null {
   const explicit = Date.parse(String(task.storyboard_archive_expires_at || ''));

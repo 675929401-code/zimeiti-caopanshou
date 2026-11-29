@@ -83,7 +83,8 @@ const facetCtx = {
   categories: [{ id: 'raw-one', name: 'one' }],
   displayCategory: agent => agent.id === 'c' ? 'display:visual' : 'display:other',
 };
-const filter = run('getCategoryFilteredAgents', facetCtx);
+facetCtx.useMemo = (compute) => compute();
+const filter = () => run('categoryAgentRows', facetCtx);
 assert.deepEqual(Array.from(filter(), agent => agent.id), ['c']);
 facetCtx.selectedDisplayCategory = null;
 facetCtx.selectedCategoryId = 'raw-one';

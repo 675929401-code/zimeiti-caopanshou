@@ -3,7 +3,7 @@
 import { AppScopedLink as Link } from "@/components/app-scoped-link";
 import { RechargeDialog } from "@/components/recharge-dialog";
 import { useApp } from "@/contexts/app-context";
-import { buildInvitationShareText } from "@/lib/invitation-share";
+import { getInvitationShareText } from "@/lib/invitation-share";
 import {
   ArrowRight,
   BadgeCheck,
@@ -436,7 +436,7 @@ export function YoucaiReferralPage() {
 
   const copyCode = async (code: string) => {
     try {
-      await navigator.clipboard.writeText(buildInvitationShareText({ code, origin: window.location.origin }));
+      await navigator.clipboard.writeText(await getInvitationShareText(code));
       setCopied(code);
       window.setTimeout(() => setCopied(null), 1800);
     } catch {

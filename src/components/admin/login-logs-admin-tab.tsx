@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { safeLocalStorageGet } from "@/lib/utils";
+import { LoginAddressCell } from "./login-address-cell";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 
 const inputCls = "w-full px-3 py-2.5 bg-[var(--card)] border border-[var(--border)] rounded-xl text-sm text-[var(--foreground)] outline-none focus:border-[var(--primary)] transition-colors placeholder-[var(--muted-foreground)]";
@@ -24,13 +25,14 @@ function formatAdminDate(value?: string | null): string {
   return `${valueOf("year")}-${valueOf("month")}-${valueOf("day")} ${valueOf("hour")}:${valueOf("minute")}`;
 }
 
-export function LoginLogsAdminTab({ focusUserId = "", focusUserLabel = "", onClearFocus }: { focusUserId?: string; focusUserLabel?: string; onClearFocus?: () => void }) {
+export function LoginLogsAdminTab({ focusUserId = "", focusUserLabel = "", onClearFocus, canReveal, unlocked, onUnlock }: { canReveal:boolean; unlocked:boolean; onUnlock:()=>void; focusUserId?: string; focusUserLabel?: string; onClearFocus?: () => void }) {
   const [logs, setLogs] = useState<Array<{
     id: string;
     user_id: string;
     username: string;
     display_name: string;
     ip_address: string;
+    network_source: string | null;
     user_agent: string;
     login_method: string;
     status: string;
@@ -110,7 +112,7 @@ export function LoginLogsAdminTab({ focusUserId = "", focusUserLabel = "", onCle
       <div className="flex items-center justify-between">
         <div>
           <h3 className="text-lg font-semibold text-[var(--foreground)]">登录日志</h3>
-          <p className="text-xs text-[var(--muted-foreground)] mt-1">记录登录结果与失败原因；历史乱码在展示层修复，账号与 IP 默认脱敏。</p>
+          <p className="text-xs text-[var(--muted-foreground)] mt-1">按会员查看登录结果与失败原因。列表中的账号和 IP 已脱敏。</p>
         </div>
         <button type="button" onClick={() => void fetchLogs(page, filterStatus)} disabled={loading} className={btnGhost + " text-xs disabled:opacity-50"}>{loading ? "刷新中..." : "刷新数据"}</button>
       </div>
@@ -184,12 +186,12 @@ export function LoginLogsAdminTab({ focusUserId = "", focusUserLabel = "", onCle
                     <p className="text-xs text-[var(--muted-foreground)]">{log.username}</p>
                   </div>
                 </td>
-                <td className="px-4 py-3 text-sm text-[var(--secondary-foreground)] font-mono">{log.ip_address || "-"}</td>
+                <td className="px-4 py-3 text-sm text-[var(--secondary-foreground)] "><LoginAddressCell key={[unlocked,canReveal,page,filterStatus,focusUserId].join("-")} id={log.id} masked={log.ip_address} source={log.network_source} canReveal={canReveal} unlocked={unlocked} onUnlock={onUnlock}/></td>
                 <td className="px-4 py-3 text-sm text-[var(--secondary-foreground)]">
                   {parseUA(log.user_agent)}
                   {parseBrowser(log.user_agent) && <span className="text-[var(--muted-foreground)]"> / {parseBrowser(log.user_agent)}</span>}
                 </td>
-                <td className="px-4 py-3 text-sm text-[var(--secondary-foreground)]">{log.login_method === "password" ? "密码" : log.login_method}</td>
+                <td className="px-4 py-3 text-sm text-[var(--secondary-foreground)]">{log.login_method === "password" ? "密码" : log.login_method === "email_code" ? "邮箱验证码" : log.login_method}</td>
                 <td className="px-4 py-3">
                   {log.status === "success" ? (
                     <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-500/10 text-emerald-600">成功</span>

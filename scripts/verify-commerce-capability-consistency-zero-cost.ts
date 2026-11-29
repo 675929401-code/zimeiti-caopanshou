@@ -40,7 +40,9 @@ assert.throws(() => assertCommerceVideoResolution({ resolutionOptions: ["720p", 
 const workspace = readFileSync(new URL("../src/commerce/components/commerce-agent/workspace.tsx", import.meta.url), "utf8");
 const quotes = readFileSync(new URL("../src/commerce/server/quotes.ts", import.meta.url), "utf8");
 const jobs = readFileSync(new URL("../src/commerce/server/jobs.ts", import.meta.url), "utf8");
-assert.match(workspace, /onGenerateAudio=\{videoAudioToggleSupported\?setVideoGenerateAudio:undefined\}/u);
+const parameterControls = readFileSync(new URL("../src/commerce/components/commerce-agent/reference-ui.tsx", import.meta.url), "utf8");
+assert.match(workspace, /onGenerateAudio=\{setVideoGenerateAudio\}/u);
+assert.match(parameterControls, /options\.audioToggle\?<.*?静音.*?模型默认/u);
 assert.match(workspace, /generateAudio:tab==='video'&&videoAudioToggleSupported\?videoGenerateAudio:undefined/u);
 assert.match(quotes, /withValidatedVideoPlan\(input, model\.capabilities\)/u);
 assert.match(quotes, /assertCommerceVideoAudioSetting/u);

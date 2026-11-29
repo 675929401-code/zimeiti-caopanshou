@@ -155,11 +155,22 @@ export function useStoryboardProjects<T extends { id: string }>(userId: string, 
         // when expectedRevision is old. Never adopt a GET revision to overwrite it.
         for (let pass = 0; pass < 2; pass++) {
           if (!alive.current || ownerRef.current !== owner || canSave?.() === false) return false;
-          const attempt = unconfirmed.current.get(document.id) || {
+          const previousAttempt = unconfirmed.current.get(document.id);
+          const attempt = previousAttempt || {
             body: `{"document":${fingerprint},"expectedRevision":${versions.current[document.id] || 0}}`, fingerprint,
           };
           unconfirmed.current.set(document.id, attempt);
-          const result = await request("", { method: "POST", body: attempt.body });
+          const result = await request("", { method: "POST", body: attempt.body }).catch(error => {
+            // The gateway emits RATE_LIMITED before the project handler can
+            // write. Discard this new rejected body, but keep a prior attempt
+            // whose earlier timeout or missing response may have committed.
+            if (!previousAttempt && error instanceof StoryboardProjectRequestError
+              && error.status === 429 && error.code === "RATE_LIMITED"
+              && unconfirmed.current.get(document.id) === attempt) {
+              unconfirmed.current.delete(document.id);
+            }
+            throw error;
+          });
           if (!alive.current || ownerRef.current !== owner) return false;
           const project = result.project as StoryboardProjectSummary;
           if (!project || project.id !== document.id || !Number.isSafeInteger(project.revision) || project.revision < 1) {

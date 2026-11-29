@@ -185,19 +185,23 @@ export async function main() {
     await page.getByRole("button", { name: "待处理", exact: true }).click();
     let row = page.getByTestId("invitation-attribution-row").filter({ hasText: inviteeName });
     await row.waitFor({ state: "visible", timeout: 20_000 });
+    await row.getByRole("button", { name: /^(查看详情|处理奖励)$/u }).click();
     assert.match(await row.getByTestId("invitation-workflow-state").innerText(), /给新人选套餐.*发邀请注册奖励/u);
     const initialShot = path.join(evidenceDir, "01-registration-pending-1440x900.png");
     await page.screenshot({ path: initialShot, fullPage: true });
     report.screenshots.push(initialShot);
 
     await row.getByTestId("open-member-package").click();
-    const packageDialog = page.getByRole("dialog", { name: new RegExp(`给 ${inviteeName} 配置会员套餐`, "u") });
+    const packageDialog = page.getByRole("dialog", { name: "发放会员套餐", exact: true });
     await packageDialog.waitFor({ state: "visible", timeout: 20_000 });
     await packageDialog.getByRole("button").filter({ hasText: /^体验包/u }).first().click();
-    page.once("dialog", (dialog) => void dialog.accept());
+    await packageDialog.getByTestId("member-package-review-button").click();
+    await packageDialog.getByTestId("member-package-notice-preview").waitFor();
     const packageResponse = page.waitForResponse((response) => response.url().endsWith("/api/admin/member-packages/assign") && response.request().method() === "POST", { timeout: 30_000 });
     await packageDialog.getByTestId("member-package-assign").click();
     assert.equal((await packageResponse).status(), 200, "PACKAGE_ASSIGNMENT_FAILED");
+    await packageDialog.getByTestId("member-package-delivery-receipt").waitFor();
+    await packageDialog.getByRole("button", { name: "完成", exact: true }).click();
     await packageDialog.waitFor({ state: "hidden", timeout: 30_000 });
     row = page.getByTestId("invitation-attribution-row").filter({ hasText: inviteeName });
     await row.waitFor({ state: "visible", timeout: 20_000 });
@@ -234,6 +238,7 @@ export async function main() {
     await page.getByRole("button", { name: "注册未激活", exact: true }).click();
     row = page.getByTestId("invitation-attribution-row").filter({ hasText: inviteeName });
     await row.waitFor({ state: "visible", timeout: 20_000 });
+    await row.getByRole("button", { name: /^(查看详情|处理奖励)$/u }).click();
     assert.match(await row.getByTestId("invitation-workflow-state").innerText(), /注册阶段已完成.*正式激活后会自动回到待处理/u);
     assert.match(await row.innerText(), /注册奖励已入账/u);
     report.assertions.inactiveQueueRetainsWaitingRelationWithoutPendingNoise = true;
@@ -244,9 +249,10 @@ export async function main() {
     );
     assert.equal(activation.rows[0]?.result?.success, true, `ACTIVATION_FAILED:${JSON.stringify(activation.rows[0]?.result)}`);
     await page.getByRole("button", { name: "待处理", exact: true }).click();
-    await page.getByRole("button", { name: "刷新真实数据", exact: true }).click();
+    await page.getByRole("button", { name: "刷新", exact: true }).click();
     row = page.getByTestId("invitation-attribution-row").filter({ hasText: inviteeName });
     await row.waitFor({ state: "visible", timeout: 20_000 });
+    await row.getByRole("button", { name: /^(查看详情|处理奖励)$/u }).click();
     assert.match(await row.getByTestId("invitation-workflow-state").innerText(), /^当前待处理：发正式会员邀请奖励/u);
     assert.match(await row.innerText(), /待发正式奖励/u);
     report.assertions.formalActivationReturnsRelationToPending = true;
@@ -265,6 +271,7 @@ export async function main() {
     await page.getByRole("button", { name: "已闭环", exact: true }).click();
     row = page.getByTestId("invitation-attribution-row").filter({ hasText: inviteeName });
     await row.waitFor({ state: "visible", timeout: 20_000 });
+    await row.getByRole("button", { name: /^(查看详情|处理奖励)$/u }).click();
     const closedText = await row.innerText();
     assert.match(closedText, /套餐已开通/u);
     assert.match(closedText, /注册奖励已入账/u);

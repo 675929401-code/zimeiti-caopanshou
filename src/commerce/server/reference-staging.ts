@@ -3,6 +3,10 @@ export const motionPatterns=['hold','hand_enters','grasp','open','close','press'
 type Camera=(typeof cameraPatterns)[number];
 type Motion=(typeof motionPatterns)[number];
 export type ShotStaging={camera:Camera;beats:{frameId:string;action:Motion}[]};
+const neutralMotions: ReadonlySet<Motion> = new Set([
+  'hold', 'hand_enters', 'grasp', 'lift', 'place', 'rotate', 'slide', 'release', 'hand_leaves', 'reveal',
+]);
+const transferableAction = (action: Motion) => neutralMotions.has(action) ? action : 'demonstrate_current_product' as const;
 
 export function parseShotStaging(raw:unknown,frameIds:readonly string[]):ShotStaging|undefined {
   if(raw===undefined)return undefined;
@@ -20,13 +24,15 @@ export function parseShotStaging(raw:unknown,frameIds:readonly string[]):ShotSta
 
 // Old projects have no per-action timestamps. Extract only neutral, observed movement.
 export function transferableStaging(shot:{camera:string;action:string;staging?:ShotStaging},frames:readonly {id:string;timeSeconds:number}[],scale:number){
-  if(shot.staging)return {camera:shot.staging.camera,beats:shot.staging.beats.map(beat=>{
+  const angle=/俯拍|俯视|顶拍/u.test(shot.camera)?'俯拍':/仰拍|仰视|低机位/u.test(shot.camera)?'仰拍':/平视|平拍/u.test(shot.camera)?'平视':undefined;
+  const framing=shot.camera.match(/大特写|中近景|特写|近景|中景|全景|远景/u)?.[0];
+  if(shot.staging)return {camera:shot.staging.camera,angle,framing,beats:shot.staging.beats.map(beat=>{
     const frame=frames.find(f=>f.id===beat.frameId);
     if(!frame)throw Error('镜头引用的原片抽帧已变化，请重新拆解');
-    return {action:beat.action,targetAt:Math.round(frame.timeSeconds*scale*100)/100};
+    return {action:transferableAction(beat.action),targetAt:Math.round(frame.timeSeconds*scale*100)/100};
   })};
   const camera:Camera=/固定|静止机位/.test(shot.camera)?'fixed':'unspecified';
   const patterns:[RegExp,Motion][]=[[/静止|保持不动/,'hold'],[/手(?:从.{0,8})?入画|手进入|入画的手/,'hand_enters'],[/捏住|握住|抓住|持捏/,'grasp'],[/掀起|向上翻开|打开至/,'open'],[/向下压合|合拢|逐渐闭合|直至闭合|完全闭合/,'close'],[/手退出|手离开/,'hand_leaves']];
-  const beats=patterns.map(([re,action])=>({index:shot.action.search(re),action})).filter(b=>b.index>=0).sort((a,b)=>a.index-b.index).map(b=>({action:b.action}));
-  return {camera,beats};
+  const beats=patterns.map(([re,action])=>({index:shot.action.search(re),action})).filter(b=>b.index>=0).sort((a,b)=>a.index-b.index).map(b=>({action:transferableAction(b.action)}));
+  return {camera,angle,framing,beats};
 }

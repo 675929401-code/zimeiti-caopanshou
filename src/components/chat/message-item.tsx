@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import { copyToClipboard, resolveAgentAvatarUrl } from "@/lib/utils";
-import { reportProblem } from "@/lib/diagnostic-sentry";
+import { reportChatReplyIssue } from "@/lib/diagnostic-sentry";
 import { ReasoningBlock } from "@/components/chat/reasoning-block";
 import { StructuredStoryboardHandoff } from "@/components/chat/structured-storyboard-handoff";
 import { storyboardPromptVisibleText } from "@/lib/storyboard-prompt-draft";
@@ -146,6 +146,9 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
   const [copied, setCopied] = useState(false);
   const [showFormatBar, setShowFormatBar] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const feedbackScopeDescription = React.useId();
+  const feedbackInFlight = React.useRef(false);
+  const [feedback, setFeedback] = useState<{ state: "idle" | "sending" | "failed" } | { state: "received"; receipt: string }>({ state: "idle" });
   const isFailed = (message.content?.startsWith("发送失败：") || !!message.error) ?? false;
   const isLongUserPaste = isUser && (message.content || "").replace(/\s/g, "").length >= 180;
   const rawVisibleText = !isUser && officialStoryboardDirectorIdentity(agentId) ? storyboardPromptVisibleText(message.content || "") : message.displayContent ?? message.content ?? "";
@@ -157,6 +160,23 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
   const canRetrySafely = Boolean(onRetry && !isOutcomeUnknown);
   const hasVisibleText = Boolean(visibleText.trim());
   const hasVisibleOutput = Boolean(hasVisibleText || message.images?.length || message.generatedImages?.length);
+  const sendFeedback = async () => {
+    if (feedbackInFlight.current || feedback.state === "received") return;
+    feedbackInFlight.current = true;
+    setFeedback({ state: "sending" });
+    try {
+      const receipt = await reportChatReplyIssue({
+        messageId: message.id,
+        conversationId,
+        outcome: isOutcomeUnknown ? "unknown" : "failed",
+      });
+      setFeedback(receipt ? { state: "received", receipt } : { state: "failed" });
+    } catch {
+      setFeedback({ state: "failed" });
+    } finally {
+      feedbackInFlight.current = false;
+    }
+  };
   const handleCopy = async () => {
     const ok = await copyToClipboard(extractPureText(visibleText));
     if (ok) {
@@ -418,9 +438,32 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
             <VideoPromptHandoff ref={videoHandoffRef} message={message} conversationId={conversationId} ownerUserId={ownerUserId} />
           ) : <span role="status" className="text-[11px] text-[var(--muted-foreground)]">推送目标无效，请管理员重新选择</span>}
           {isFailed && (
-            <button onClick={() => { reportProblem((message.content || "").substring(0, 200), { agent_name: message.agentName }); toast.success("已反馈，管理员将尽快处理"); }} className="chat-message-action px-2 text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors ml-1" aria-label="反馈本次回复问题">
-              反馈此问题
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => void sendFeedback()}
+                disabled={feedback.state === "sending" || feedback.state === "received"}
+                aria-label="反馈本次回复问题"
+                aria-describedby={feedbackScopeDescription}
+                className="chat-message-action ml-1 px-2 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] disabled:opacity-60"
+              >
+                {feedback.state === "sending" ? "反馈发送中" : feedback.state === "received" ? "已收到反馈" : feedback.state === "failed" ? "重试反馈" : "反馈此问题"}
+              </button>
+              <span id={feedbackScopeDescription} className="text-xs text-[var(--muted-foreground)]">
+                仅发送故障状态和定位编号
+              </span>
+              {feedback.state === "failed" && <span role="status" className="text-xs text-[var(--muted-foreground)]">未能确认反馈已送达，可重试。</span>}
+              {feedback.state === "received" && <button
+                type="button"
+                aria-label={`复制回执 ${feedback.receipt.slice(0, 8)}`}
+                title={feedback.receipt}
+                className="chat-message-action text-xs underline underline-offset-2"
+                onClick={async () => {
+                  if (await copyToClipboard(feedback.receipt)) toast.success("已复制反馈回执");
+                  else toast.error("复制失败，请从回执编号手动复制");
+                }}
+              >回执 {feedback.receipt.slice(0, 8)}</button>}
+            </>
           )}
         </div>
       )}

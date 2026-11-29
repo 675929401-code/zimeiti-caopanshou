@@ -28,7 +28,7 @@ export function ImitationComposer({userId,token,disabled,maxSeconds,audio,onAudi
  useEffect(()=>{onReady(matched&&!draft.attempt);},[matched,draft.attempt,onReady]);
  useEffect(()=>{onPending(!!draft.attempt||uploading);},[draft.attempt,uploading,onPending]);
  const recover=useCallback(async()=>{const attempt=current.current.attempt;if(!attempt||processing.current)return;processing.current=true;
-  try{const response=await fetch('/api/voice/generation-status?'+new URLSearchParams({clientRequestId:attempt.key,phase:'seed-audio'}),{headers:headers(),cache:'no-store',signal:AbortSignal.timeout(15000)});const data=await response.json();if(!alive.current||current.current.attempt?.key!==attempt.key)return;
+  try{const response=await fetch('/api/voice/generation-status?'+new URLSearchParams({clientRequestId:attempt.key,phase:'seed-audio',scope:'digital-human'}),{headers:headers(),cache:'no-store',signal:AbortSignal.timeout(15000)});const data=await response.json();if(!alive.current||current.current.attempt?.key!==attempt.key)return;
    if(!response.ok){setMessage('正在确认原配音任务，请稍候');return;}const task=data.data;
    if(task.state==='completed'&&task.assetId){const result=await asset(task.assetId);if(!alive.current)return;if(store({...current.current,attempt:undefined,assetId:result.id,applied:attempt.fingerprint})){setRecoveredAssetId(result.id);apply.current(result);setError('');setMessage('音色模仿完成 · '+result.duration.toFixed(1)+' 秒 · 实扣 '+(task.chargedCredits-task.refundedCredits)+' 积分');}}
    else if(['refunded','failed'].includes(task.state)){store({...current.current,attempt:undefined});setMessage('');setError('本次模仿未成功，已扣积分已退回。可调整素材后重试。');}
@@ -50,9 +50,9 @@ export function ImitationComposer({userId,token,disabled,maxSeconds,audio,onAudi
   {reference&&<AudioPlayer audioUrl={'/api/storage/files/'+reference.id+'/content'}/>}
   <label className={styles.field}>人物台词<textarea aria-label="模仿配音文案" rows={6} maxLength={1500} value={draft.text} disabled={busy||!ready} onChange={event=>store({...draft,text:event.target.value})} placeholder="输入希望人物说出的台词"/></label>
   <p className={styles.hint}>当前视频最长{maxSeconds}秒，请合成后试听确认。</p>
-  <div className={styles.speechActions}><div><strong>{quote?'¥'+quote.unitPrice+'/分钟，按实际秒数折算':'正在读取价格…'}</strong><small>{quote?'预留 '+quote.reserveCredits+' 积分，成功退差额；失败全退。':''}</small></div><button className={styles.secondaryPrimary} disabled={busy||!ready||!reference||!draft.text.trim()||!quote} onClick={()=>void generate()}>{draft.attempt?'模仿中…':'模仿并合成配音'}</button></div>
+  <div className={styles.speechActions}><div><strong>{quote?'¥'+quote.unitPrice+'/分钟，按原始生成时长结算':'正在读取价格…'}</strong><small>{quote?'预留 '+quote.reserveCredits+' 积分，成功退差额，失败全退。':''}</small></div><button className={styles.secondaryPrimary} disabled={busy||!ready||!reference||!draft.text.trim()||!quote} onClick={()=>void generate()}>{draft.attempt?'模仿中…':'模仿并合成配音'}</button></div>
   {error&&<p role="alert" className={styles.inlineError}>{error}</p>}{message&&<p role="status" className={styles.hint}>{message}</p>}
   {audio&&<><AudioPlayer audioUrl={'/api/storage/files/'+audio.id+'/content'}/><p className={styles.hint}>{matched?'已用于当前数字人':'参考声音或台词已改变，请重新合成'}</p></>}
-  <Link className={styles.subtleLink} href="/voice-studio/imitate">在智音工坊查看模仿记录 →</Link>
+  <Link className={styles.subtleLink} href="/voice-studio/history/digital-human">查看数字人语音记录 →</Link>
  </div>;
 }

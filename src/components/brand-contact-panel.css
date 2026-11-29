@@ -11,3 +11,27 @@
 .public-contact-image-error{min-height:184px;padding:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;border:1px dashed var(--contact-border);border-radius:10px;color:var(--contact-muted);font-size:13px}
 .public-contact-feedback{margin:0;font-size:13px;color:var(--contact-ink)}.public-contact-preview>img{display:block;max-width:100%;width:440px;height:auto;max-height:calc(100dvh - 180px);object-fit:contain;margin:auto;background:#fff;padding:16px;border-radius:8px}
 .public-contact-dialog [data-slot=dialog-close]{color:var(--contact-ink);min-width:28px;min-height:28px;display:grid;place-items:center}
+
+html[data-theme] .public-contact-dialog.platform-dialog-surface {
+  --dialog-shell-radius: 16px;
+  --dialog-shadow: 0 16px 52px rgba(9, 20, 36, .22);
+  border: 1px solid color-mix(in srgb, var(--dialog-border) 55%, var(--dialog-shell)) !important;
+  overscroll-behavior: contain;
+}
+
+.platform-dialog-surface.public-contact-dialog::before {
+  content: none;
+}
+
+html[data-theme] .public-contact-dialog .public-contact-qr-button {
+  border-radius: 12px !important;
+  border-color: color-mix(in srgb, var(--contact-border) 40%, white);
+}
+
+@media (max-width: 480px) {
+  .public-contact-dialog[data-slot=dialog-content] {
+    max-width: calc(100vw - 32px);
+    max-height: calc(100dvh - 32px);
+    padding: 20px;
+  }
+}

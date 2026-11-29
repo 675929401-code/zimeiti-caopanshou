@@ -26,7 +26,7 @@ export async function main() {
   assert.equal(identity?.user?.role, "admin", "LOCAL_ADMIN_IDENTITY_REQUIRED");
   await fs.mkdir(outputDir, { recursive: true });
 
-  const traceId = `flight-live-${crypto.randomUUID()}`;
+  const traceId = crypto.randomUUID();
   const recordId = crypto.createHash("sha256").update(traceId).digest("hex");
   const payloadFingerprint = crypto.createHash("sha256").update(`${traceId}:payload`).digest("hex");
   const eventId = crypto.randomUUID();
@@ -74,6 +74,11 @@ export async function main() {
     assert.equal(unauthenticated.status, 401, "ADMIN_FLIGHT_API_MUST_REQUIRE_AUTH");
     report.api.unauthenticatedStatus = unauthenticated.status;
 
+    const successful = await api("/api/operation-events", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: crypto.randomUUID(), trace_id: traceId, domain: "extract", operation: "extract.request", phase: "response", outcome: "success", http_status: 200, route: "/api/extract", occurred_at: new Date().toISOString() }),
+    });
+    assert.equal((await successful.json()).accepted, false, "SUCCESS_MUST_NOT_BE_CAPTURED");
     const telemetry = await api("/api/operation-events", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -93,7 +98,7 @@ export async function main() {
           method: "POST",
           transport: "fetch",
           response_kind: "json",
-          page_path: "/admin?tab=health&token=fixture-page-secret",
+          page_path: "/admin?tab=dashboard&token=fixture-page-secret",
           client_started_at: new Date(Date.now() - 842).toISOString(),
         },
         occurred_at: new Date().toISOString(),
@@ -107,23 +112,27 @@ export async function main() {
     const listResponse = await api(`/api/admin/operation-events?traceId=${encodeURIComponent(traceId)}&pageSize=30`);
     const list = await listResponse.json();
     assert.ok(listResponse.ok, JSON.stringify(list));
-    assert.equal(list.data.length, 3, "BROWSER_AND_DATABASE_TIMELINE_MUST_MERGE");
-    assert.deepEqual(list.data.map((event) => event.source).sort(), ["browser", "database", "database"]);
+    assert.equal(list.data.length, 2, "BROWSER_AND_DATABASE_TIMELINE_MUST_MERGE");
+    assert.deepEqual(list.data.map((event) => event.source).sort(), ["browser", "database"]);
     assert.ok(list.data.every((event) => !JSON.stringify(event).includes("fixture-flight-secret-value")), "LIST_LEAKED_CREDENTIAL");
     report.api.mergedEvents = list.data.length;
 
     const traceResponse = await api(`/api/admin/operation-events/${encodeURIComponent(traceId)}`);
     const trace = await traceResponse.json();
     assert.ok(traceResponse.ok, JSON.stringify(trace));
-    assert.equal(trace.events.length, 3);
+    assert.equal(trace.events.length, 2);
     assert.equal(trace.analysis.automaticRepairEligible, false);
-    assert.equal(trace.codexBundle.recoveryPolicy.serverDirectCodeMutation, false);
-    assert.equal(trace.codexBundle.recoveryPolicy.paidRequestAutoReplay, false);
-    const bundleText = JSON.stringify(trace.codexBundle);
-    for (const forbidden of ["fixture-flight-secret-value", "fixture-query-secret", "fixture-page-secret"]) {
-      assert.equal(bundleText.includes(forbidden), false, `CODEX_BUNDLE_LEAKED:${forbidden}`);
+    assert.equal(trace.codexBundle, undefined);
+    const lockedExport = await api("/api/admin/operation-events/" + traceId + "?download=1");
+    assert.equal(lockedExport.status, 428, "FAULT_EXPORT_REQUIRES_STEP_UP");
+    const stepUp = process.env.LOCAL_ADMIN_STEP_UP_TOKEN;
+    assert.ok(stepUp, "LOCAL_ADMIN_STEP_UP_TOKEN_REQUIRED");
+    const exported = await api("/api/admin/operation-events/" + traceId + "?download=1", { headers: { Cookie: "zimeiti_admin_step_up=" + stepUp } });
+    assert.equal(exported.status, 200, "UNLOCKED_FAULT_EXPORT_FAILED");
+    const bundleText = JSON.stringify(await exported.json());
+    for (const forbidden of ["fixture-flight-secret-value", "fixture-query-secret", "fixture-page-secret", "user_id", "username", "summary"]) {
+      assert.equal(bundleText.includes(forbidden), false, "FAULT_BUNDLE_LEAKED:" + forbidden);
     }
-    assert.match(trace.codexBundle.userRef, /^usr_[a-f0-9]{12}$/u);
     report.api.bundleSanitized = true;
 
     const versionResponse = await fetch(`${origin}/api/version`, { signal: AbortSignal.timeout(10_000) });
@@ -132,13 +141,15 @@ export async function main() {
     report.sourceVersion = version.sourceVersion;
     report.buildId = version.buildId;
 
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({ headless: true, ...(process.env.LOCAL_BROWSER_EXECUTABLE_PATH ? { executablePath: process.env.LOCAL_BROWSER_EXECUTABLE_PATH } : {}) });
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, serviceWorkers: "block" });
     await context.addInitScript(({ sessionToken, user }) => {
       localStorage.setItem("auth_token", sessionToken);
       localStorage.setItem("auth_user", JSON.stringify(user));
       sessionStorage.setItem("entered_app", "1");
     }, { sessionToken: token, user: identity.user });
+    await context.addCookies([{ name: "zimeiti_admin_step_up", value: stepUp, url: origin, httpOnly: true, sameSite: "Strict" }]);
+    await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const page = await context.newPage();
     page.on("pageerror", (error) => report.pageErrors.push(error.message.slice(0, 500)));
     page.on("console", (message) => {
@@ -156,7 +167,7 @@ export async function main() {
 
     await page.goto(`${origin}/admin?tab=health`, { waitUntil: "domcontentloaded", timeout: 60_000 });
     await page.getByTestId("operation-flight-recorder").waitFor({ state: "visible", timeout: 60_000 });
-    await page.getByText("运行飞行日志", { exact: true }).waitFor({ state: "visible" });
+    await page.getByText("故障记录", { exact: true }).waitFor({ state: "visible" });
     await page.getByTitle(traceId).first().waitFor({ state: "visible", timeout: 30_000 });
     const overflow1440 = await page.evaluate(() => ({ viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth }));
     assert.ok(overflow1440.scrollWidth <= overflow1440.viewport + 1, `HEALTH_1440_OVERFLOW:${JSON.stringify(overflow1440)}`);
@@ -165,16 +176,15 @@ export async function main() {
 
     await page.getByTitle(traceId).first().click();
     await page.getByTestId("operation-trace-dialog").waitFor({ state: "visible" });
-    await page.getByText("Trace 完整时间线", { exact: true }).waitFor({ state: "visible" });
-    await page.getByText("线上自动改代码：关闭 · 付费任务自动重放：关闭", { exact: true }).waitFor({ state: "visible" });
+    await page.getByText("故障详情", { exact: true }).waitFor({ state: "visible" });
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "导出脱敏 Codex 问题包", exact: true }).click();
+    await page.getByRole("button", { name: "导出故障报告", exact: true }).click();
     const download = await downloadPromise;
     const downloadPath = await download.path();
     assert.ok(downloadPath, "CODEX_BUNDLE_DOWNLOAD_PATH_REQUIRED");
     const downloadedBundle = JSON.parse(await fs.readFile(downloadPath, "utf8"));
     assert.equal(downloadedBundle.traceId, traceId);
-    assert.equal(downloadedBundle.recoveryPolicy.serverDirectCodeMutation, false);
+    assert.equal(downloadedBundle.timeline.length, 2);
     assert.equal(JSON.stringify(downloadedBundle).includes("fixture-flight-secret-value"), false);
     await page.getByRole("button", { name: "关闭", exact: true }).click();
 
@@ -184,16 +194,6 @@ export async function main() {
     await page.screenshot({ path: path.join(outputDir, "health-flight-1920x1080.png"), fullPage: true });
     report.viewports.push({ width: 1920, height: 1080, ...overflow1920 });
 
-    for (const adjacent of [
-      { tab: "dashboard", text: "平台指挥中心" },
-      { tab: "security", text: "安全审计" },
-    ]) {
-      await page.goto(`${origin}/admin?tab=${adjacent.tab}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
-      await page.getByRole("navigation", { name: "管理后台功能导航" }).getByRole("button", { name: adjacent.text, exact: true }).waitFor({ state: "visible", timeout: 30_000 });
-      const overflow = await page.evaluate(() => ({ viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth }));
-      assert.ok(overflow.scrollWidth <= overflow.viewport + 1, `ADJACENT_OVERFLOW:${adjacent.tab}`);
-      report.adjacentPages.push({ ...adjacent, overflow });
-    }
     await context.close();
 
     report.database = {

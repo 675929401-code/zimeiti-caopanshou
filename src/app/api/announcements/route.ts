@@ -19,6 +19,7 @@ import {
   ANNOUNCEMENT_SELECT,
   announcementBackendError,
   announcementRecordFromRow,
+  serializeMemberAnnouncement,
 } from "@/lib/announcement-delivery-server";
 
 async function getViewer(request: Request): Promise<JWTPayload | null> {
@@ -155,7 +156,10 @@ export async function GET(request: NextRequest) {
         return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
       });
 
-    return NextResponse.json({ announcements }, { headers: ANNOUNCEMENT_PRIVATE_HEADERS });
+    return NextResponse.json(
+      { announcements: adminMode ? announcements : announcements.map(serializeMemberAnnouncement) },
+      { headers: ANNOUNCEMENT_PRIVATE_HEADERS },
+    );
   } catch (error) {
     console.error("Failed to fetch announcements:", error);
     return announcementBackendError(error, "获取公告失败");

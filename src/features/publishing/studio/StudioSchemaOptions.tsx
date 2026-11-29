@@ -45,7 +45,7 @@ export function SchemaOptions({ schema, value, disabled, onChange, forceOpen = f
   const branch = discriminator ? alternatives[selectedBranch < 0 ? 0 : selectedBranch] : undefined;
   const current = mergedSchema(branch || schema, value); const required = requiredOf(current);
   const present = fieldsOf(current);
-  const visible = [...present, ...Object.keys(policy.blockedFields).filter(key => value[key] !== undefined && !present.some(([name]) => name === key)).map(key => [key, { title: fieldTitles[key] || "原有平台设置" }] as [string, unknown])].filter(([key, raw]) => !reserved.has(key) && key !== discriminator && object(raw).readOnly !== true && (!policy.blockedFields[key] || value[key] !== undefined));
+  const visible = [...present, ...Object.keys(policy.blockedFields).filter(key => value[key] !== undefined && !present.some(([name]) => name === key)).map(key => [key, { title: fieldTitles[key] || "原有平台设置" }] as [string, unknown])].filter(([key, raw]) => !reserved.has(key) && !(platform === "wxGzh" && ["draftOnly", "massSend"].includes(key)) && key !== discriminator && object(raw).readOnly !== true && (!policy.blockedFields[key] || value[key] !== undefined));
   const requiredFields = visible.filter(([key]) => required.includes(key));
   const optionalFields = visible.filter(([key]) => !required.includes(key));
   const remove = (key: string) => { const updated = { ...value }; delete updated[key]; onChange(updated); };

@@ -18,9 +18,10 @@ const authSessionClientIp = read("src/lib/auth-session-client-ip.ts");
 // Manually audited against TypeScript-printer-normalized full-file ASTs. These
 // pins are intentionally constants: updating either requires an explicit audit.
 // Reviewed remember-me change: DB session, JWT and cookie share a 3/30-day TTL.
+// Reviewed session address provenance and the shared password / email audit writer.
 // This remains a fixed pin; executable drift still requires explicit review.
-const EXPECTED_LOGIN_FULL_FILE_AST_SHA256 = "16aa97d5e5200f959938dcd25460d1b1b68220cc8ed711b2436501433b2e95bd";
-const EXPECTED_AUTH_SESSION_CLIENT_IP_FULL_FILE_AST_SHA256 = "b82c161cb59c6c6b36685d34640833519f8cceeacf3504a99ae2e6186918299f";
+const EXPECTED_LOGIN_FULL_FILE_AST_SHA256 = "f30abc0299915ca6354654a18fc447b0cbb303e72e8ec512c1826765dd588c71";
+const EXPECTED_AUTH_SESSION_CLIENT_IP_FULL_FILE_AST_SHA256 = "328ce76f2772335bfb368d9b4696099ea629828cd6fa692b759f072a654ab99a";
 
 function parseTypeScript(source: string, fileName: string): ts.SourceFile {
   return ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -258,7 +259,7 @@ function assertStructuralSharedClientIpDelegation(loginSource: string, helperSou
 
   const trustedParserBinding = valueImportBinding(
     helperAst,
-    "@/lib/security",
+    "@/lib/server/auth-request-network",
     "getClientIP",
     "HELPER_TRUSTED_PARSER",
   );
@@ -292,8 +293,8 @@ function assertPinnedSharedClientIpDelegation(loginSource: string, helperSource:
 
 assert.match(page, /import\("@\/components\/admin\/security-center-admin-tab"\)/u, "管理员页必须加载独立安全中心组件");
 assert.match(page, /<SecurityCenterAdminTab[\s\S]*?sensitiveUnlocked=\{sensitiveUnlocked\}/u, "安全中心入口必须传递再次验证状态");
-assert.match(securityCenter, /高\/严重风险关联账号 Top10/u, "风险榜必须表达为关联账号，不能直接归因账号本人");
-assert.match(securityCenter, /不等于账号持有人实施攻击/u, "列表必须声明账号关联的证据边界");
+assert.match(securityCenter, /高风险拦截关联账号/u, "风险榜必须表达为关联账号，不能直接归因账号本人");
+assert.match(securityCenter, /归属判断请核对已验证会话、网络和设备证据/u, "列表必须声明账号关联的证据边界");
 assert.doesNotMatch(securityCenter, /高\/严重风险用户 Top10/u, "风险榜不得退回到直接归因账号本人的旧文案");
 assert.match(securityCenter, /<SecurityEventInvestigation/u, "安全事件展开区必须接入调查组件");
 assert.match(securityCenter, /sensitiveUnlocked=\{sensitiveUnlocked\}/u, "调查入口必须绑定再次验证状态");
@@ -301,7 +302,8 @@ assert.match(securityCenter, /sensitiveUnlocked=\{sensitiveUnlocked\}/u, "调查
 assert.match(panel, /normalizedReason\.length < 8/u, "调查揭示必须要求具体原因");
 assert.match(panel, /ADMIN_STEP_UP_REQUIRED/u, "调查揭示必须处理再次验证门禁");
 assert.match(panel, /cache: "no-store"/u, "调查请求不得使用浏览器缓存");
-assert.match(panel, /if \(sensitiveUnlocked\) return;\s*setInvestigation\(null\)/u, "解锁失效时必须从 DOM 移除调查结果");
+assert.match(panel, /if \(!sensitiveUnlocked \|\| !investigation\)/u, "解锁失效时必须从 DOM 移除调查结果");
+assert.match(panel, /setInvestigation\(null\)[\s\S]*?investigationRequest\.current\?\.abort\(\)[\s\S]*?\[eventId, sensitiveUnlocked, token\]/u, "重新上锁后清除数据并取消调查请求");
 assert.doesNotMatch(panel, /localStorage|sessionStorage/u, "完整 IP 调查组件不得把证据写入浏览器存储");
 for (const label of ["主体归因", "网络线索", "地区与网络情报", "设备与自动化特征", "同网络关联", "同账号关联", "证据缺口与口径"]) {
   assert.ok(panel.includes(label), `调查面板缺少 ${label}`);
@@ -357,7 +359,7 @@ function expectFullFileAstDrift(
 
 const loginImport = 'import { getAuthSessionClientIP } from "@/lib/auth-session-client-ip";';
 const loginCall = "  const clientIP = getAuthSessionClientIP(request);";
-const helperImport = 'import { getClientIP } from "@/lib/security";';
+const helperImport = 'import { getClientIP } from "@/lib/server/auth-request-network";';
 const helperCall = "  const trusted = getClientIP(request).trim().toLowerCase();";
 
 const maliciousFixtures = [
@@ -484,7 +486,7 @@ const maliciousFixtures = [
   {
     label: "helper-duplicate-type-import",
     login: loginRoute,
-    helper: `${authSessionClientIp}\nimport type { getClientIP } from "@/lib/security";`,
+    helper: `${authSessionClientIp}\nimport type { getClientIP } from "@/lib/server/auth-request-network";`,
     expected: /HELPER_TRUSTED_PARSER_DUPLICATE_LOCAL_IMPORT_FORBIDDEN/u,
   },
   {
@@ -673,7 +675,7 @@ const fullFileAstDriftFixtures = [
   {
     label: "helper-duplicate-type-import-before-structure",
     login: loginRoute,
-    helper: `${authSessionClientIp}\nimport type { getClientIP } from "@/lib/security";`,
+    helper: `${authSessionClientIp}\nimport type { getClientIP } from "@/lib/server/auth-request-network";`,
     expected: /HELPER_FULL_FILE_AST_DRIFT/u,
   },
 ];

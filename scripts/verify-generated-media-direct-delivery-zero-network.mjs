@@ -169,6 +169,7 @@ const status = load('src/app/api/image/status/route.ts', {
   '@/lib/api-middleware': { withAuth: (_req, handler) => handler({ id: embedded.input.userId }, {}) },
   '@/lib/image-exactly-once': { ...exact, DatabaseImageExactlyOnceStore: class { get(input) { return embedded.store.get(input); } } },
   '@/lib/image-ephemeral-delivery': ephemeral,
+  '@/lib/server/member-permission-authority': { readMemberPermissionSnapshot() { throw Error('Standard status must not query the legacy storyboard permission'); } },
   '@/lib/image-failure-history': { parseImageFailureRequestSnapshot: () => null },
   '@/lib/cover-durable-attempt': {}, '@/storage/database/supabase-client': { getSupabaseClient() { throw Error('DB forbidden'); } },
   '@/lib/image-provider-request-audit': { imageProviderEvidenceProjection: () => ({}) },

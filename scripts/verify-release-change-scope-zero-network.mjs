@@ -644,6 +644,23 @@ try {
     assert.ok(unresolved.browserAcceptance.unresolvedPaths.includes(inputPath));
     assert.equal(unresolved.gate.releaseReady, false);
   }
+  const retiredAdminLogin = runScenario("retired-admin-login-keeps-home-and-admin", [
+    { status: "D", path: "src/app/admin/login/page.tsx" },
+    { status: "D", path: "src/app/admin/superzhujunguo/page.tsx" },
+  ]);
+  assert.equal(retiredAdminLogin.classification, "FULL");
+  assert.deepEqual(retiredAdminLogin.browserAcceptance.requiredRoutes, ["/", "/admin", "/tools"]);
+  assert.deepEqual(retiredAdminLogin.browserAcceptance.unresolvedPaths, []);
+
+  const historySaveSurfaces = runScenario("formatter-and-voice-history-keep-specific-routes", [
+    { status: "M", path: "src/app/formatter/history-save-receipt.ts", content: "fixture save receipt" },
+    { status: "M", path: "src/app/voice-studio/history/[scope]/page.tsx", content: "fixture voice archive" },
+  ]);
+  assert.deepEqual(historySaveSurfaces.browserAcceptance.requiredRoutes, [
+    "/formatter", "/tools", "/voice-studio/history/digital-human", "/voice-studio/history/legacy",
+  ]);
+  assert.deepEqual(historySaveSurfaces.browserAcceptance.unresolvedPaths, []);
+
   const mappedVoiceDynamic = runScenario("voice-dynamic-keeps-explicit-policy-route",
     [{ status: "M", path: "voice-platform/src/app/[slug]/page.tsx", content: "fixture mapped voice page" }]);
   assert.ok(mappedVoiceDynamic.browserAcceptance.routeRuleIds.includes("voice-surface"));

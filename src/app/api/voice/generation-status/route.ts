@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withAuth, type AuthUser } from "@/lib/api-middleware";
 import { publicVoiceResponse } from '@/lib/public-voice-response';
+import { parseVoiceHistoryScope, voiceHistoryScopeFromRecord } from '@/lib/voice-history-scope';
 import {
   getVoiceGenerationStatus,
   VoiceGenerationLifecycleError,
@@ -10,11 +11,16 @@ import {
 const PHASES = new Set<VoiceGenerationPhase>(["seed-audio", "mix", "dual", "tts"]);
 
 export async function GET(request: NextRequest) {
-  return withAuth(request, async (user: AuthUser) => {
+  const response = await withAuth(request, async (user: AuthUser) => {
     const searchParams = request.nextUrl.searchParams;
     const requestId = searchParams.get("requestId")?.trim() || undefined;
     const clientRequestId = searchParams.get("clientRequestId")?.trim() || undefined;
     const rawPhase = searchParams.get("phase")?.trim() || undefined;
+    const rawScope = searchParams.get("scope");
+    const scope = parseVoiceHistoryScope(rawScope);
+    if (rawScope !== null && scope === null) {
+      return NextResponse.json({ success: false, code: "VOICE_HISTORY_SCOPE_INVALID", message: "历史来源无效" }, { status: 400 });
+    }
     const phase = rawPhase && PHASES.has(rawPhase as VoiceGenerationPhase)
       ? rawPhase as VoiceGenerationPhase
       : undefined;
@@ -34,13 +40,18 @@ export async function GET(request: NextRequest) {
         clientRequestId,
         phase,
       });
-      if (!record) {
+      if (!record || (scope && voiceHistoryScopeFromRecord(record.metadata.history_surface, record.clientRequestId) !== scope)) {
         return NextResponse.json({
           success: false,
           code: "VOICE_LIFECYCLE_REQUEST_NOT_FOUND",
           message: "未找到语音任务",
         }, { status: 404 });
       }
+      const storedResponse = record.response;
+      const storedData = storedResponse?.data;
+      const playableResponse = record.assetId && storedData && typeof storedData === 'object' && !Array.isArray(storedData)
+        ? { ...storedResponse, data: { ...storedData, audioUrl: `/api/storage/files/${encodeURIComponent(record.assetId)}/content` } }
+        : storedResponse;
       return NextResponse.json({
         success: true,
         data: {
@@ -54,11 +65,9 @@ export async function GET(request: NextRequest) {
           refundedCredits: record.refundedCredits,
           assetId: record.assetId,
           generationId: record.generationId,
-          providerTaskId: record.providerTaskId,
-          response: record.state === "completed" ? publicVoiceResponse(record.response) : null,
-          error: record.state === "refunded" || record.state === "failed_unknown"
-            ? record.error
-            : null,
+          response: record.state === "completed" ? publicVoiceResponse(playableResponse, { omitStorageLocator: true }) : null,
+          error: record.state === "failed_unknown" ? { message: "原任务的交付和费用正在核对，请勿重复提交。" }
+            : record.state === "refunded" ? { message: "原语音任务未完成，费用已按原单退回。" } : null,
           startedAt: record.startedAt,
           updatedAt: record.updatedAt,
           completedAt: record.completedAt,
@@ -81,4 +90,6 @@ export async function GET(request: NextRequest) {
       }, { status: 503 });
     }
   });
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
 }

@@ -3198,7 +3198,7 @@ html[data-mode="light"] .sbw-root {
 .sbw-root .sbw-model-list > button.is-active {
   border-color: color-mix(in srgb, var(--primary) 68%, var(--border));
   background: color-mix(in srgb, var(--primary) 10%, var(--card));
-  box-shadow: inset 3px 0 var(--primary);
+  box-shadow: inset 1px 0 var(--primary);
 }
 
 .sbw-root .sbw-guardrail-chip,
@@ -3441,6 +3441,9 @@ html:not([data-mode="dark"]) .sbw-root .sbw-ratio-control button.is-active {
 .sbw-root .sbw-reference-count { color:var(--sbw-subtle); font-size:12px; }
 .sbw-root .sbw-project-heading .sbw-clear-empty-cards { display:inline-flex; align-items:center; gap:5px; min-height:32px; padding:5px 8px; border:1px solid transparent; border-radius:7px; background:transparent; color:var(--sbw-subtle); font-size:12px; }
 .sbw-root .sbw-project-heading .sbw-clear-empty-cards:hover:not(:disabled) { border-color:var(--sbw-stroke-soft); background:var(--card); color:var(--foreground); }
+.sbw-root .sbw-project-heading .sbw-save-project { display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:5px 9px; border:1px solid var(--sbw-stroke-soft); border-radius:7px; background:var(--card); color:var(--foreground); font-size:12px; }
+.sbw-root .sbw-project-heading .sbw-save-project svg { width:14px; height:14px; }
+.sbw-root .sbw-project-heading .sbw-save-project:disabled { opacity:.55; }
 .sbw-root .sbw-clear-empty-cards svg { width:14px; height:14px; }
 .sbw-root .sbw-shot-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; padding:4px 14px 20px; }
 .sbw-root .sbw-shot-card { padding:14px; gap:10px; grid-template-rows:auto auto; border:1px solid var(--sbw-stroke); border-radius:12px; background:var(--card); box-shadow:var(--sbw-shadow); transition:border-color .16s,box-shadow .16s; }
@@ -4665,7 +4668,7 @@ html:not([data-mode="dark"]) .sbw-root .sbw-ratio-control button.is-active {
 .sbw-root .sbw-model-list > button.is-active {
   border-color: rgba(84, 227, 210, .74);
   background: rgba(24, 89, 86, .42);
-  box-shadow: inset 3px 0 var(--sbw-video-primary), 0 0 22px rgba(84, 227, 210, .08);
+  box-shadow: inset 1px 0 var(--sbw-video-primary), 0 0 22px rgba(84, 227, 210, .08);
 }
 
 .sbw-root .sbw-workspace {
@@ -5943,8 +5946,7 @@ html[data-mode="light"] .sbw-root .sbw-model-copy .sbw-model-price {
 }
 .sbw-root .sbw-model-list > button {
   border-style: solid;
-  border-width: 1px 1px 1px 1px;
-  border-left-width: 3px;
+  border-width: 1px;
 }
 .sbw-root .sbw-model-list > button.is-active {
   border-top-style: solid;

@@ -99,7 +99,15 @@ export async function GET(request: NextRequest) {
       .select("operation_id,user_id,wallet,operation_kind,idempotency_key,delta,balance_before,balance_after")
       .in("operation_id", ids) : { data: [], error: null };
     const ledgerRows: Array<Record<string, unknown>> = entries.data || [];
-    const orders = rows.map(order => {
+    const memberIds = [...new Set(rows.map(row => row.user_id).filter((id): id is string => typeof id === "string" && !!id))];
+    const profiles = memberIds.length ? await database.from("users").select("id,display_name,username").in("id", memberIds)
+      : { data: [], error: null };
+    type Profile = { id: string; display_name: string | null; username: string | null };
+    const members = new Map((profiles.data || []).map((profile: Profile) => [profile.id, profile] as const));
+    const orders = rows.map(row => {
+      const profile = members.get(String(row.user_id)) as Profile | undefined;
+      const order = { ...row, memberName: profile?.display_name || null, memberAccount: profile?.username || null,
+        memberLookupFailed: Boolean(profiles.error) } as Record<string, unknown>;
       if (order.status !== "paid") return order;
       if (operations.error || entries.error) return { ...order, settlementStatus: "unavailable" };
       const matches = operationRows.filter(item => item.idempotency_key === `payment:${order.trade_order_id}`);

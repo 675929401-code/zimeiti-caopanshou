@@ -494,67 +494,56 @@ body[data-admin-surface-active="true"] :is(
   [data-sonner-toaster]
 ) {
   color-scheme: light;
-  --background: #f3f4ef;
-  --foreground: #17201d;
-  --card: #fffefa;
-  --card-foreground: #17201d;
+  --background: #f7f8fa;
+  --foreground: #1b2732;
+  --card: #ffffff;
+  --card-foreground: #1b2732;
   --popover: #ffffff;
-  --popover-foreground: #17201d;
-  --primary: #0b7466;
+  --popover-foreground: #1b2732;
+  --primary: #225d4c;
   --primary-foreground: #ffffff;
-  --secondary: #e7ece6;
-  --secondary-foreground: #46534f;
-  --muted: #ebece6;
-  --muted-foreground: #66716d;
-  --accent: #dfece7;
-  --accent-foreground: #125548;
+  --secondary: #eef1f4;
+  --secondary-foreground: #465561;
+  --muted: #f4f6f8;
+  --muted-foreground: #566571;
+  --accent: #eef4f2;
+  --accent-foreground: #245545;
   --destructive: #b42318;
-  --border: #d0d8d2;
-  --input: #adc7bf;
-  --ring: #0b7466;
-  --sidebar: #fbfaf6;
-  --sidebar-foreground: #46534f;
-  --sidebar-border: #d0d8d2;
-  --sidebar-accent: #dfece7;
-  --sidebar-accent-foreground: #125548;
-  --sidebar-primary: #0b7466;
+  --border: #e0e5ea;
+  --input: #bccbd0;
+  --ring: #2d7861;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #50606c;
+  --sidebar-border: #e8ecef;
+  --sidebar-accent: #eff4f3;
+  --sidebar-accent-foreground: #225d4c;
+  --sidebar-primary: #225d4c;
   --sidebar-primary-foreground: #ffffff;
-  --font-title-color: #17201d;
-  --font-body-color: #43534e;
-  --font-aux-color: #62716c;
-  --scrollbar-track: #ebe7df;
-  --scrollbar-thumb: #b8c7c1;
-  --scrollbar-thumb-hover: #8e9f99;
-  --chart-1: #0b7466;
-  --chart-2: #2e6f96;
-  --chart-3: #6c8f47;
-  --chart-4: #b86b2d;
-  --chart-5: #7656a6;
-  --admin-grid-line: rgba(11, 116, 102, .075);
-  --admin-grid-glow: rgba(46, 111, 150, .11);
-  --admin-panel-inset: rgba(255, 255, 255, .94);
-  --admin-card-shadow: rgba(31, 45, 40, .16);
+  --font-title-color: #1b2732;
+  --font-body-color: #465561;
+  --font-aux-color: #566571;
+  --scrollbar-track: #f2f4f6;
+  --scrollbar-thumb: #c8d1d9;
+  --scrollbar-thumb-hover: #a2b0bc;
+  --chart-1: #225d4c;
+  --chart-2: #356b86;
+  --chart-3: #677f43;
+  --chart-4: #9d6232;
+  --chart-5: #765e93;
+  --admin-page-title: clamp(24px, 1.8vw, 30px);
+  --admin-section-title: 17px;
 }
 
 html body .admin-light-shell[data-admin-theme="soft-white"] {
   color: var(--foreground) !important;
   background-color: var(--background) !important;
-  background-image:
-    linear-gradient(var(--admin-grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--admin-grid-line) 1px, transparent 1px),
-    radial-gradient(circle at 88% 4%, var(--admin-grid-glow), transparent 34rem) !important;
-  background-position: 0 0, 0 0, 0 0;
-  background-size: 52px 52px, 52px 52px, 100% 100%;
-  background-attachment: local, local, local;
+  background-image: none !important;
 }
 
 .admin-light-shell[data-admin-theme="soft-white"] > header {
   border-color: var(--border) !important;
   color: var(--foreground);
-  background: color-mix(in srgb, var(--card) 96%, transparent) !important;
-  box-shadow: 0 12px 34px color-mix(in srgb, var(--admin-card-shadow) 52%, transparent);
-  backdrop-filter: blur(18px) saturate(1.04);
-  -webkit-backdrop-filter: blur(18px) saturate(1.04);
+  background: var(--card) !important;
 }
 
 .admin-light-shell[data-admin-theme="soft-white"] > div {
@@ -564,12 +553,7 @@ html body .admin-light-shell[data-admin-theme="soft-white"] {
 .admin-light-shell[data-admin-theme="soft-white"] > div > aside {
   border-color: var(--border) !important;
   color: var(--foreground);
-  background: color-mix(in srgb, var(--card) 96%, transparent) !important;
-  box-shadow:
-    12px 0 34px color-mix(in srgb, var(--admin-card-shadow) 68%, transparent),
-    inset -1px 0 var(--admin-panel-inset);
-  backdrop-filter: blur(18px) saturate(1.04);
-  -webkit-backdrop-filter: blur(18px) saturate(1.04);
+  background: var(--sidebar) !important;
 }
 
 .admin-light-shell[data-admin-theme="soft-white"] main {
@@ -639,8 +623,8 @@ body[data-admin-surface-active="true"] :is(
 
 .admin-light-shell[data-admin-theme="soft-white"] aside button[aria-current="page"] {
   color: var(--primary) !important;
-  background: color-mix(in srgb, var(--primary) 12%, var(--card)) !important;
-  box-shadow: inset 3px 0 var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, var(--card)) !important;
+  box-shadow: inset 2px 0 var(--primary);
 }
 
 .admin-light-shell[data-admin-theme="soft-white"] aside button:not([aria-current="page"]):hover {
@@ -648,14 +632,6 @@ body[data-admin-surface-active="true"] :is(
   background: color-mix(in srgb, var(--primary) 7%, var(--card)) !important;
 }
 
-.admin-light-shell[data-admin-theme="soft-white"] main :where(
-  [class~="bg-white"],
-  [class~="bg-[var(--card)]"]
-) {
-  box-shadow:
-    inset 0 1px var(--admin-panel-inset),
-    0 16px 42px color-mix(in srgb, var(--admin-card-shadow) 52%, transparent);
-}
 
 /* Tailwind dark variants key off the outer html element. Neutralize the
  * finite set used by administration modules so an OS/public dark mode cannot
@@ -1982,11 +1958,6 @@ html[data-theme="crystal-aurora"][data-mode="dark"] .marketplace-shell {
     zoom: 1.085;
     margin-inline: auto;
   }
-
-  /* The dark themes already use taller cards and a wider catalog cap. */
-  html[data-theme][data-mode="dark"] .marketplace-shell .marketplace-agent-grid {
-    zoom: 1.025;
-  }
 }
 
 html[data-theme][data-mode] .marketplace-shell:has(.marketplace-depth) {
@@ -2001,11 +1972,20 @@ html[data-theme][data-mode] .marketplace-shell:has(.marketplace-depth) {
 /* The catalog and its six main workbenches share this field. */
 html[data-theme="soft-white"][data-mode="light"] {
   --creation-nav-accent: var(--brand-action-bg);
-  --marketplace-field: #f7f6f2;
-  --marketplace-field-horizontal: rgba(91, 117, 145, .22);
-  --marketplace-field-vertical: rgba(91, 117, 145, .22);
-  --marketplace-field-glow-one: transparent;
-  --marketplace-field-glow-two: transparent;
+  --marketplace-field: #f4f6f3;
+  --creation-grid-image: none;
+}
+
+/* The member's supporting pages share the catalog field. Embedded editors
+   inside the independent creation suites keep their host's palette. */
+html[data-theme="soft-white"][data-mode="light"] :is(
+  [data-page="creation-center"], .media-history-page, [data-testid="announcement-reading-center"],
+  [data-testid="app-route-content"] > [data-official-tool-directory="true"],
+  [data-testid="app-route-content"] [data-testid="local-video-editor"],
+  [data-testid="app-route-content"] [data-testid="subtitle-remover-workbench"]
+):not(:where(.commerce-root *, [data-testid="manju-content"] *)) {
+  --unified-workbench-grid-image: var(--creation-grid-image);
+  --unified-workbench-field: var(--marketplace-field);
 }
 
 html[data-theme="lattice"][data-mode="dark"] {
@@ -2028,9 +2008,13 @@ html[data-theme="crystal-aurora"][data-mode="dark"] {
   --marketplace-field-glow-two: rgba(47, 112, 232, .30);
 }
 
-/* 带货创作与漫剧创作保留既有主操作色，不参与三主题按钮配色统一。 */
+/* These workbenches use a light canvas under every platform theme. */
 .commerce-root,
 [data-testid="manju-content"] {
+  --workbench-action-accent: #234d83;
+  --workbench-action-surface: #fcfdff;
+  --workbench-action-ink: #182c48;
+  --workbench-action-edge: #dbe3ef;
   --brand-action-bg: #012264;
   --brand-action-fg: #ffffff;
   --brand-action-hover: color-mix(in srgb, #012264 87%, white);
@@ -2038,18 +2022,63 @@ html[data-theme="crystal-aurora"][data-mode="dark"] {
   --brand-action-ring: var(--primary);
 }
 
-/* Match only explicitly solid controls. The exact utility classes exclude
-   tinted options, icons, progress bars and non-interactive theme accents. */
-html[data-theme][data-mode]:not(:has(.admin-light-shell)) :is(
-  .brand-action, .sidebar-shell .new-chat-btn, .login-form-shell .login-primary-action, .toolbox-primary-action:not(:disabled),
-  .chat-send-button:not(:disabled), .voice-studio-root.vs-workbench button[class~="text-[var(--primary-foreground)]"][style],
-  :is(button, a, [role="button"]):is(.bg-primary, [class~="bg-[var(--primary)]"])
-) {
+/* Primary controls share a tinted fill and a single outline, using their
+   own theme and surface colors, including portals under the admin shell. */
+html[data-theme][data-mode] :is(
+  .brand-action,
+  .sidebar-shell .new-chat-btn,
+  .toolbox-primary-action,
+  .chat-send-button,
+  .fb-primary,
+  .sub-page-nav-button[data-variant="primary"],
+  :is(button, a)[data-workbench-action="primary"],
+  .voice-studio-root.vs-workbench button[class~="text-[var(--primary-foreground)]"][style],
+  .sbw-toolbar-actions button.is-primary,
+  :is(.commerce-root button, .commerce-root a):is(.ca-primary, .ca-account-primary, .ca-depth-studio .primary, .detail-studio .primary),
+  .voice-studio-root button.btn-primary,
+  :is(button, a, [role="button"])[class~="bg-primary"][class~="text-primary-foreground"],
+  :is(button, a, [role="button"])[class~="bg-[var(--primary)]"]:is(
+    [class~="text-[var(--primary-foreground)]"],
+    [class~="text-white"]
+  )
+):not(:where(
+  .login-form-shell *, [data-landing-version] *,
+  [data-variant="destructive"], [role="switch"], [role="checkbox"], [role="tab"]
+)) {
+  --action-accent: var(--workbench-action-accent, var(--primary));
+  --action-surface: var(--workbench-action-surface, var(--card));
+  --brand-action-bg: color-mix(in srgb, var(--action-accent) 10%, var(--action-surface));
+  --brand-action-hover: color-mix(in srgb, var(--action-accent) 17%, var(--action-surface));
+  --brand-action-fg: color-mix(in srgb, var(--action-accent) 56%, var(--workbench-action-ink, var(--foreground)));
+  --brand-action-border: color-mix(in srgb, var(--action-accent) 33%, var(--workbench-action-edge, var(--border)));
+  color: var(--brand-action-fg) !important;
+  background: var(--brand-action-bg) !important;
+  border: 1px solid var(--brand-action-border) !important;
+  box-shadow: none !important;
+
+  &:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--brand-action-hover) !important;
+  }
+
+  &:is(:disabled, [aria-disabled="true"]) {
+    background: color-mix(in srgb, var(--brand-action-border) 18%, var(--action-surface)) !important;
+    color: var(--brand-action-fg) !important;
+    border-color: var(--brand-action-border) !important;
+    opacity: .65;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ring, var(--primary)) !important;
+    outline-offset: 2px;
+  }
+}
+
+html[data-theme][data-mode] .login-form-shell .login-primary-action {
   color: var(--brand-action-fg) !important;
   background: var(--brand-action-bg) !important;
   border-color: var(--brand-action-border) !important;
 
-  &:hover:not(:disabled):not([aria-disabled="true"]) {
+  &:hover:not(:disabled) {
     background: var(--brand-action-hover) !important;
   }
 
@@ -2064,10 +2093,6 @@ html[data-theme][data-mode]:not(:has(.admin-light-shell)) :is(
     outline: 2px solid var(--brand-action-ring) !important;
     outline-offset: 2px;
   }
-}
-
-html[data-theme][data-mode] .sidebar-shell .new-chat-btn {
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--brand-action-bg) 24%, transparent), inset 0 1px rgba(255, 255, 255, .14) !important;
 }
 
 html[data-theme][data-mode] :is(.secondary-workbench, .voice-studio-root.vs-workbench:not(.marketplace-shell), .voice-studio-root.vs-studio-shell, .sbw-root:not(.sbw-model-dialog), .cover-rebuild-shell, .cover-studio, .marketplace-shell, [data-page="tools"], [data-page="tools-utility"], [data-page="creation-center"], .help-page, .media-history-page, [data-testid="announcement-reading-center"], [data-testid="local-video-editor"], [data-testid="subtitle-remover-workbench"], [data-testid="app-route-content"] > [data-official-tool-directory="true"]):not(.commerce-root):not(:where(.commerce-root *, [data-testid="manju-content"], [data-testid="manju-content"] *)) {
@@ -2156,9 +2181,9 @@ html[data-theme][data-mode] :is(.secondary-workbench, .voice-studio-root.vs-work
 
 html[data-theme][data-mode] :is(.secondary-workbench, .voice-studio-root.vs-workbench:not(.marketplace-shell), .voice-studio-root.vs-studio-shell, .sbw-root:not(.sbw-model-dialog), .cover-rebuild-shell, .cover-studio, .marketplace-shell, [data-page="tools"], [data-page="tools-utility"], [data-page="creation-center"], .help-page, .media-history-page, [data-testid="announcement-reading-center"], [data-testid="local-video-editor"], [data-testid="subtitle-remover-workbench"], [data-testid="app-route-content"] > [data-official-tool-directory="true"]):not(.commerce-root):not(:where(.commerce-root *, [data-testid="manju-content"], [data-testid="manju-content"] *)) .sub-page-nav-button[data-active="true"],
 html[data-theme][data-mode] :is(.secondary-workbench, .voice-studio-root.vs-workbench:not(.marketplace-shell), .voice-studio-root.vs-studio-shell, .sbw-root:not(.sbw-model-dialog), .cover-rebuild-shell, .cover-studio, .marketplace-shell, [data-page="tools"], [data-page="tools-utility"], [data-page="creation-center"], .help-page, .media-history-page, [data-testid="announcement-reading-center"], [data-testid="local-video-editor"], [data-testid="subtitle-remover-workbench"], [data-testid="app-route-content"] > [data-official-tool-directory="true"]):not(.commerce-root):not(:where(.commerce-root *, [data-testid="manju-content"], [data-testid="manju-content"] *)) .sub-page-nav-button[data-active="true"]:is(:hover, :focus-visible) {
-  background: var(--brand-action-bg) !important;
-  border-color: var(--brand-action-border) !important;
-  color: var(--brand-action-fg) !important;
+  background: color-mix(in srgb, var(--primary) 10%, var(--unified-workbench-control)) !important;
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--unified-workbench-line)) !important;
+  color: var(--unified-workbench-text) !important;
 }
 
 /* Exactly one background layer under each scrollable work area. */
@@ -2584,6 +2609,19 @@ html[data-theme][data-mode] .marketplace-shell [data-primary-nav-style="plain-ta
   box-shadow: none !important;
 }
 
+/* The home tab uses the theme text accent. Keyboard focus keeps its own outline. */
+html[data-theme][data-mode] .marketplace-shell [data-primary-nav-style="plain-tabs"] .nav-pill[data-nav-key="marketplace"]:is([aria-current="page"], .nav-pill-active, :hover) {
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+html[data-theme][data-mode] .marketplace-shell [data-primary-nav-style="plain-tabs"] .nav-pill[data-nav-key="marketplace"]:focus-visible {
+  outline: 2px solid var(--creation-nav-text) !important;
+  outline-offset: 1px;
+}
+
+
+
 /* Desktop shortcut frames follow the theme; per-feature accents belong to
    the icons. The home sidebar owns every shortcut in this grid. */
 @media (min-width: 1024px) {
@@ -2612,4 +2650,83 @@ body:has([data-workbench-actions-scope="main"]) :is([data-cover-workbench], .sbw
   --workbench-surface: var(--unified-workbench-card);
   --border: var(--unified-workbench-line);
   --foreground: var(--unified-workbench-text);
+}
+
+/* Published geometry is scoped to the application catalog; theme palettes and focus states remain in their theme rules. */
+html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .primary-nav-rail .nav-bar-container {
+  padding: var(--layout-nav-container-y) var(--layout-nav-container-x) !important;
+  gap: var(--layout-nav-gap) !important;
+}
+html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] [data-primary-nav-style="plain-tabs"] .nav-pill {
+  min-height: 36px !important;
+  font-size: var(--layout-nav-font-size) !important;
+  padding: var(--layout-nav-padding-y) var(--layout-nav-padding-x) !important;
+  border-radius: var(--layout-nav-radius) !important;
+}
+html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .nav-pill :where(svg, img) {
+  width: var(--layout-nav-icon-size) !important;
+  height: var(--layout-nav-icon-size) !important;
+}
+html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-category-inner {
+  height: auto;
+}
+html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-category-inner > div {
+  gap: var(--layout-category-gap) !important;
+}
+html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .category-tab {
+  min-height: 36px !important;
+  font-size: var(--layout-category-font-size) !important;
+  padding: var(--layout-category-padding-y) var(--layout-category-padding-x) !important;
+  border-radius: var(--layout-category-radius) !important;
+}
+html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid {
+  max-width: var(--layout-grid-max-width) !important;
+  grid-template-columns: var(--layout-grid-template) !important;
+  gap: var(--layout-grid-gap) !important;
+}
+html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid .agent-card-hover {
+  height: var(--layout-card-height) !important;
+  min-height: var(--layout-card-height) !important;
+  padding: var(--layout-card-padding) !important;
+  border-radius: var(--layout-card-radius) !important;
+  gap: var(--layout-card-gap) !important;
+}
+html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid .agent-card-hover[data-card-flow="stack"] {
+  flex-direction: column !important;
+  align-items: stretch !important;
+}
+html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout][data-card-fill="true"] .marketplace-agent-grid .agent-card-hover:not(:is(:hover, :focus-visible)) {
+  background: var(--layout-card-bg) !important;
+}
+/* Keep the grid outside dark cards. The configured tint sits over a solid theme surface. */
+html[data-theme][data-mode="dark"] .marketplace-shell[data-marketplace-layout][data-card-fill="true"]:not([data-custom-card-bg]) .marketplace-agent-grid .agent-card-hover:not(:is(:hover, :focus-visible)) {
+  background: linear-gradient(var(--layout-card-bg), var(--layout-card-bg)) var(--marketplace-field) !important;
+}
+html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout][data-card-shadow="false"] .marketplace-agent-grid .agent-card-hover:not(:is(:hover, :focus-visible)) {
+  box-shadow: none !important;
+}
+html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid .marketplace-agent-avatar {
+  width: var(--layout-avatar-width) !important;
+  height: var(--layout-avatar-height) !important;
+  border-radius: var(--layout-avatar-radius) !important;
+}
+html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-title {
+  display: block !important;
+  white-space: nowrap !important;
+  text-overflow: ellipsis !important;
+  line-height: 1.3 !important;
+  color: var(--layout-title-color, var(--foreground)) !important;
+  letter-spacing: var(--layout-title-tracking) !important;
+}
+html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-description {
+  color: var(--layout-description-color, var(--muted-foreground)) !important;
+  font-size: var(--layout-description-size) !important;
+  line-height: var(--layout-description-line-height) !important;
+  letter-spacing: var(--layout-description-tracking) !important;
+  -webkit-line-clamp: var(--layout-description-lines) !important;
+}
+
+/* Lift dark-theme copy to reading contrast while retaining the configured hue. */
+html[data-theme][data-mode="dark"] .marketplace-shell[data-marketplace-layout]:not([data-custom-card-bg]) .marketplace-agent-description {
+  color: oklch(from var(--layout-description-color, var(--muted-foreground)) max(l, 0.78) c h) !important;
 }

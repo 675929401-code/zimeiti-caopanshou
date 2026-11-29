@@ -65,14 +65,14 @@ export const WORKSPACE_MODEL_SURFACES: ReadonlyArray<{
   {
     id: "free-canvas-image",
     kind: "image",
-    label: "无限画布 · 生图",
+    label: "自由画布 · 生图",
     description: "画布图片节点使用的模型目录和独立排序。",
     storageValue: "free-canvas",
   },
   {
     id: "free-canvas-video",
     kind: "video",
-    label: "无限画布 · 生视频",
+    label: "自由画布 · 生视频",
     description: "支持画布提供的提示词、图片、首尾帧和音频输入；强制源视频模型不进入此槽位。",
     storageValue: "free-canvas",
   },
@@ -318,7 +318,7 @@ export function evaluateWorkspaceModelCompatibility(
     }
   }
   if (surface === "free-canvas-video" && input.requiresSourceVideo) {
-    issues.push({ code: "CANVAS_SOURCE_VIDEO_REQUIRED", message: "该模型强制源视频，当前无限画布视频节点未提供源视频入口" });
+    issues.push({ code: "CANVAS_SOURCE_VIDEO_REQUIRED", message: "该模型强制源视频，当前自由画布视频节点未提供源视频入口" });
   }
   if (surface === "commerce-video") {
     if (input.maxReferenceImages < 5) {

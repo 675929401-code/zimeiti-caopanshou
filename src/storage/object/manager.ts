@@ -287,6 +287,10 @@ class StorageManager {
     }
 
     if (options?.userId && options.requireOwnershipRecord) {
+      if (options.source === "platform-branding" && options.prefix === "platform-branding"
+        && options.category === "image" && options.publicRead === false && !options.storyboardArchiveKey) {
+        options.onPrivateBrandObjectUploaded?.({ key: result.key, provider: result.provider });
+      }
       await this.recordFileMeta(result, options);
     } else {
       this.recordMetaSafe(result, options);
@@ -591,6 +595,20 @@ class StorageManager {
   // ═══════════════════════════════════════════
   //  管理工具
   // ═══════════════════════════════════════════
+
+  async inspectDefaultReadConnection() {
+    await this.ensureInitialized();
+    const type = this.defaultProvider;
+    const provider = this.providers.get(type);
+    if (!provider) return { type, readable: false, localRoot: null };
+    try {
+      if (provider instanceof LocalProvider) return { type, readable: true, localRoot: await provider.inspectReadableRoot() };
+      await provider.list({ maxKeys: 1 });
+      return { type, readable: true, localRoot: null };
+    } catch {
+      return { type, readable: false, localRoot: null };
+    }
+  }
 
   /** 获取当前存储配置信息 */
   async getStatus(): Promise<{

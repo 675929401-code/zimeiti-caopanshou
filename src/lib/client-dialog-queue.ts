@@ -1,6 +1,6 @@
 "use client";
 
-export type AppDialogOwner = "security" | "forced-logout" | "account" | "announcement" | "trial";
+export type AppDialogOwner = "security" | "forced-logout" | "account" | "announcement" | "trial" | "feature-availability";
 export type AppDialogPriority = 0 | 1 | 2 | 3 | 4;
 export type AppToastOwner = "account" | "announcement";
 export type AppToastPriority = 0 | 1 | 2;
@@ -12,6 +12,7 @@ export const APP_DIALOG_PRIORITY = {
   announcementUrgent: 2,
   announcement: 3,
   trial: 4,
+  "feature-availability": 4,
 } as const satisfies Record<string, AppDialogPriority>;
 
 const OWNER_ATTRIBUTE = "data-app-dialog-owner";
@@ -33,13 +34,15 @@ function isAppDialogOwner(value: string | null): value is AppDialogOwner {
     || value === "forced-logout"
     || value === "account"
     || value === "announcement"
-    || value === "trial";
+    || value === "trial"
+    || value === "feature-availability";
 }
 
 export function defaultAppDialogPriority(owner: AppDialogOwner): AppDialogPriority {
   if (owner === "security" || owner === "forced-logout") return APP_DIALOG_PRIORITY.security;
   if (owner === "account") return APP_DIALOG_PRIORITY.account;
   if (owner === "announcement") return APP_DIALOG_PRIORITY.announcement;
+  if (owner === "feature-availability") return APP_DIALOG_PRIORITY["feature-availability"];
   return APP_DIALOG_PRIORITY.trial;
 }
 
@@ -62,7 +65,7 @@ export function currentAppDialogPriority(): AppDialogPriority | null {
 /**
  * Claims the single global dialog surface. Lower numeric priorities win:
  * P0 security/forced logout, P1 account assets, P2 urgent announcement,
- * P3 ordinary announcement, P4 trial guidance. Existing one-argument callers
+ * P3 ordinary announcement, P4 trial guidance and feature availability. Existing one-argument callers
  * retain their previous owner defaults.
  */
 export function claimAppDialog(
@@ -87,6 +90,49 @@ export function claimAppDialog(
     window.dispatchEvent(new CustomEvent(APP_DIALOG_CLAIMED_EVENT, {
       detail: { owner, priority: effectivePriority, previous, previousPriority },
     }));
+  }
+  return true;
+}
+
+const LOGIN_NOTIFICATION_KEY = "app_login_notification_v2";
+let lastLoginNotificationSession = "";
+let shownLoginNotifications = new Set<string>();
+
+export function resetLoginNotificationSession(): void {
+  lastLoginNotificationSession = "";
+  shownLoginNotifications.clear();
+  try {
+    sessionStorage.removeItem(LOGIN_NOTIFICATION_KEY);
+  } catch {
+    // Session storage is optional.
+  }
+}
+
+/** Suppress a repeat of the same delivery during one sign-in in this tab. */
+export function tryShowLoginNotification(sessionIdentity: string, delivery: string, show: () => boolean): boolean {
+  if (!sessionIdentity || typeof window === "undefined") return false;
+  if (lastLoginNotificationSession !== sessionIdentity) {
+    lastLoginNotificationSession = sessionIdentity;
+    shownLoginNotifications = new Set();
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(LOGIN_NOTIFICATION_KEY) || "null");
+      if (saved?.sessionIdentity === sessionIdentity && Array.isArray(saved.deliveries)) {
+        shownLoginNotifications = new Set(saved.deliveries.filter((value: unknown) => typeof value === "string"));
+      }
+    } catch {
+      // The in-memory guard still applies if this browser blocks session storage.
+    }
+  }
+  if (shownLoginNotifications.has(delivery)) return false;
+  if (!show()) return false;
+  shownLoginNotifications.add(delivery);
+  try {
+    sessionStorage.setItem(LOGIN_NOTIFICATION_KEY, JSON.stringify({
+      sessionIdentity,
+      deliveries: [...shownLoginNotifications].slice(-100),
+    }));
+  } catch {
+    // A successful presentation does not depend on storage writes.
   }
   return true;
 }

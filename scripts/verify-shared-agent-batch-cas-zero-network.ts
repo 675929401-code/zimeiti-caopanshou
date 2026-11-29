@@ -135,6 +135,7 @@ const inventory = new Map<string, string>([
   ["src/app/api/admin/agents/reorder/route.ts", "formal-transactional-batch-cas"],
   ["src/app/api/admin/agents/import-coze/route.ts", "formal-transactional-mixed-cas"],
   ["src/app/api/admin/agents/restore/route.ts", "formal-single-row-cas"],
+  ["src/app/api/admin/agents/batch-model/route.ts", "formal-per-row-cas-with-confirmed-revisions"],
   ["src/app/api/auth/setup/route.ts", "bootstrap-create-only"],
   ["src/app/api/admin/agents/import/route.ts", "admin-create-only"],
   ["src/app/api/admin/agents/import-by-ids/route.ts", "admin-create-only"],
@@ -165,7 +166,8 @@ const discovered = new Set<string>();
 for (const absolute of [...filesUnder(resolve(root, "src")), ...filesUnder(resolve(root, "scripts"))]) {
   if (!/\.(?:[cm]?[jt]sx?)$/u.test(absolute)) continue;
   const path = relative(root, absolute).replaceAll("\\", "/");
-  if (path === "scripts/verify-shared-agent-batch-cas-zero-network.ts") continue;
+  // Local evidence fixtures create and mutate their own temporary databases.
+  if (path.startsWith("scripts/.codex-evidence/") || path === "scripts/verify-shared-agent-batch-cas-zero-network.ts") continue;
   const source = readFileSync(absolute, "utf8");
   const directMutation = /\.from\(\s*(["'])agents\1\s*\)[^;]{0,1200}?\.(?:insert|update|delete|upsert)\s*\(/u.test(source);
   const sharedCasMutation = /(?:updateAgentByRevision|deleteAgentByRevision)\s*\(/u.test(source);

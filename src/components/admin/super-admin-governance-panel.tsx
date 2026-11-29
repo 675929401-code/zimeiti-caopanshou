@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AdminPermissionDialog } from "./admin-permission-dialog";
+import { AdminAuthorizationStatus } from "./admin-authorization-status";
+import { AdminGovernanceAuditTable } from "./admin-governance-audit-table";
 import {
-  Activity,
-  CheckCircle2,
   ChevronRight,
   Copy,
   KeyRound,
@@ -15,9 +16,9 @@ import {
   ShieldCheck,
   UserCog,
   Users,
-  X,
 } from "lucide-react";
 import {
+  canAccessAdminTab,
   type AdminAccessClientState,
   type AdminPermissionDefinition,
 } from "@/lib/admin-governance";
@@ -25,12 +26,11 @@ import {
   ADMIN_CORE_TECH_PERMISSION_KEYS,
   ADMIN_JOB_TEMPLATES,
   ADMIN_OWNER_ONLY_PERMISSION_KEYS,
-  ADMIN_OWNER_GRANTED_BUSINESS_PERMISSION_KEYS,
   ADMIN_PERMISSION_DEPENDENCIES,
   normalizeDelegableAdminPermissionKeys,
   visibleAdminPermissionSurfaces,
 } from "@/lib/admin-permission-design";
-import { ADMIN_LOGIN_PATH } from "@/lib/admin-entry";
+import { buildHomeLoginPath } from "@/lib/admin-entry";
 import { useAdminStepUpReady } from "@/components/admin/admin-sensitive-unlock-control";
 
 type AdministratorRow = {
@@ -84,7 +84,7 @@ type RegisteredMemberCandidate = {
   eligible: boolean;
 };
 
-type GovernancePayload = {
+export type GovernancePayload = {
   administrators: AdministratorRow[];
   candidates: RegisteredMemberCandidate[];
   audit: GovernanceAudit[];
@@ -110,6 +110,7 @@ type GovernancePayload = {
     contractMismatchCount: number;
     codeContractMismatchCount: number;
     fieldMismatchCounts: Record<string, number>;
+    affectedPermissions?: { label: string; fields: string[] }[];
   };
 };
 
@@ -119,10 +120,12 @@ const ACTION_LABELS: Record<string, string> = {
   admin_account_promote: "授权已注册会员为管理员",
   admin_account_update: "修改管理员资料",
   admin_permissions_update: "调整管理员权限",
+  admin_infrastructure_grants_restricted: "收口核心运维权限",
   admin_permission_policy_v2_migration: "升级权限策略",
   admin_step_up_unlock: "敏感操作解锁",
   admin_step_up_lock: "主动锁定",
   management_password_generate: "生成管理密码",
+  management_password_verify: "核对当前管理密码",
   management_password_set: "设置管理密码",
   management_password_change: "修改管理密码",
   management_password_remove: "移除管理密码",
@@ -214,7 +217,6 @@ function PermissionCatalogMatrix({
   onSearchChange,
   onGroupFilterChange,
   onToggle,
-  columns,
   testIdPrefix,
 }: {
   catalog: readonly AdminPermissionDefinition[];
@@ -224,24 +226,23 @@ function PermissionCatalogMatrix({
   onSearchChange: (value: string) => void;
   onGroupFilterChange: (value: string) => void;
   onToggle: (permissionKey: string) => void;
-  columns: 2 | 3;
   testIdPrefix: string;
 }) {
   const groupOptions = permissionGroups(catalog).map(([group]) => group);
   const visibleCatalog = filterAdminPermissionCatalog(catalog, search, groupFilter);
-  const selected = new Set(normalizeDelegableAdminPermissionKeys(selectedKeys));
+  const selected = new Set(selectedKeys);
   const dependencies = permissionDependencyKeys(selectedKeys);
 
   return (
     <div data-testid={`${testIdPrefix}-catalog`}>
-      <div className="mb-4 grid grid-cols-[minmax(0,1fr)_220px_auto] items-center gap-3">
+      <div className="sticky top-0 z-10 mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 bg-[var(--card)] pb-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
         <label className="relative block">
           <span className="sr-only">搜索权限</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#98a2b3]" />
           <input
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
-            placeholder="搜索权限名称、说明或内部键"
+            placeholder="搜索权限"
             className="h-10 w-full rounded-xl border border-[#d0d5dd] bg-white pl-10 pr-3 text-sm outline-none focus:border-[#079455]"
             data-testid={`${testIdPrefix}-search`}
           />
@@ -258,7 +259,7 @@ function PermissionCatalogMatrix({
             {groupOptions.map((group) => <option key={group} value={group}>{group}</option>)}
           </select>
         </label>
-        <p className="whitespace-nowrap text-xs font-bold text-[#667085]">显示 {visibleCatalog.length} / {catalog.length}</p>
+        <p className="hidden whitespace-nowrap text-xs text-[var(--muted-foreground)] sm:block">显示 {visibleCatalog.length} / {catalog.length}</p>
       </div>
 
       {visibleCatalog.length === 0 ? (
@@ -268,34 +269,20 @@ function PermissionCatalogMatrix({
           {permissionGroups(visibleCatalog).map(([group, permissions]) => (
             <div key={group}>
               <p className="mb-2 text-xs font-black text-[#475467]">{group} · {permissions.length}</p>
-              <div className={`grid gap-2 ${columns === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
+              <div className="grid gap-x-4 sm:grid-cols-2">
                 {permissions.map((permission) => {
-                  const ownerOnly = ADMIN_OWNER_ONLY_PERMISSION_KEYS.includes(
-                    permission.key as (typeof ADMIN_OWNER_ONLY_PERMISSION_KEYS)[number],
-                  );
                   const checked = selected.has(permission.key);
                   const dependency = dependencies.has(permission.key);
                   return (
-                    <button
-                      key={permission.key}
-                      type="button"
-                      disabled={ownerOnly}
-                      aria-pressed={ownerOnly ? undefined : checked}
-                      onClick={() => onToggle(permission.key)}
-                      className={`rounded-xl border p-3 text-left transition ${ownerOnly ? "cursor-not-allowed border-[#d0d5dd] bg-[#f2f4f7]" : checked ? "border-[#079455] bg-[#ecfdf3]" : "border-[#d0d5dd] bg-white hover:border-[#98a2b3]"}`}
-                      data-permission-key={permission.key}
-                    >
-                      <span className="flex items-start justify-between gap-2">
-                        <span className="text-sm font-black">{permission.label}</span>
-                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${ownerOnly ? "bg-[#101828] text-white" : permission.risk === "critical" ? "bg-rose-50 text-rose-700" : permission.risk === "sensitive" ? "bg-amber-50 text-amber-700" : "bg-[#f2f4f7] text-[#667085]"}`}>
-                          {ownerOnly ? "所有者专属" : dependency ? "依赖保留" : permission.stepUpRequired ? "需密码" : "直接访问"}
-                        </span>
+                    <label key={permission.key} data-permission-key={permission.key}
+                      className="flex cursor-pointer items-start gap-2 border-b border-[var(--border)] px-1 py-2 text-sm">
+                      <input type="checkbox" checked={checked} onChange={() => onToggle(permission.key)}
+                        className="mt-1 h-4 w-4 shrink-0 accent-[var(--primary)]" />
+                      <span className="min-w-0"><span className="font-medium">{permission.label}</span>
+                        <span className="ml-2 text-xs text-[var(--muted-foreground)]">{dependency ? "关联权限" : permission.stepUpRequired ? "需验证" : ""}</span>
+                        <span className="block text-xs leading-5 text-[var(--muted-foreground)]">{permission.description}</span>
                       </span>
-                      <span className="mt-1 block text-xs leading-5 text-[#667085]">{permission.description}</span>
-                      <span className="mt-2 block break-all font-mono text-[10px] text-[#98a2b3]">{permission.key}</span>
-                      {ownerOnly && <span className="mt-2 block text-[11px] font-bold text-[#475467]">已加载用于目录核验，不可委派给普通管理员</span>}
-                      {ADMIN_OWNER_GRANTED_BUSINESS_PERMISSION_KEYS.some((key) => key === permission.key) && <span className="mt-2 block text-[11px] font-bold text-[#475467]">仅所有者可授权；获授权管理员验证密码后执行</span>}
-                    </button>
+                    </label>
                   );
                 })}
               </div>
@@ -310,16 +297,25 @@ function PermissionCatalogMatrix({
 export function SuperAdminGovernancePanel({
   token,
   state,
+  navigationTabs,
   onRequestUnlock,
   onAccessChanged,
 }: {
   token: string;
   state: AdminAccessClientState;
+  navigationTabs?: readonly { id: string; label: string }[];
   onRequestUnlock: () => void;
   onAccessChanged: () => Promise<void> | void;
 }) {
+  const [section, setSection] = useState<"accounts" | "audit" | "settings">("accounts");
+  const [auditFocus, setAuditFocus] = useState<{ targetId?: string; result?: string }>({});
+  const [editingPermissions, setEditingPermissions] = useState(false);
+  const [createStep, setCreateStep] = useState<"account" | "permissions">("account");
+  const [showPermissionReview, setShowPermissionReview] = useState(false);
+  const [changeReason, setChangeReason] = useState("");
   const [payload, setPayload] = useState<GovernancePayload | null>(null);
   const [loading, setLoading] = useState(false);
+  const [readError, setReadError] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [selectedId, setSelectedId] = useState("");
@@ -344,7 +340,14 @@ export function SuperAdminGovernancePanel({
   const [maintenanceDuration, setMaintenanceDuration] = useState(30);
   const [generatedPassword, setGeneratedPassword] = useState("");
   const isSuper = state.access.adminLevel === "super_admin";
-  const unlocked = useAdminStepUpReady(state.stepUp.status, state.stepUp.expiresAt);
+  const unlocked = useAdminStepUpReady(state.stepUp.status === "ready" ? "ready" : "missing", state.stepUp.expiresAt);
+  useEffect(() => {
+    const result = new URL(window.location.href).searchParams.get("adminAudit");
+    if (result === "denied") {
+      setAuditFocus({ result });
+      setSection("audit");
+    }
+  }, []);
   const unlockedRef = useRef(unlocked);
   const loadSequenceRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
@@ -372,12 +375,17 @@ export function SuperAdminGovernancePanel({
       const data = await response.json().catch(() => ({}));
       if (controller.signal.aborted || requestSequence !== loadSequenceRef.current || !unlockedRef.current) return false;
       if (!response.ok) throw new Error(data.error || "超级管理员数据读取失败");
-      setPayload(data);
-      setSelectedId((current) => current || data.administrators?.[0]?.user_id || "");
-      return true;
+      if (!data.health || !data.catalogCoverage || !Array.isArray(data.catalog) || !Array.isArray(data.administrators) || !Array.isArray(data.audit)) throw new Error("返回的权限资料不完整。");
+      const next = data as GovernancePayload;
+      setReadError("");
+      setPayload(next);
+      setSelectedId((current) => next.administrators.some((row) => row.user_id === current) ? current : next.administrators[0]?.user_id || "");
+      return next;
     } catch (loadError) {
       if (loadError instanceof DOMException && loadError.name === "AbortError") return false;
-      setError(loadError instanceof Error ? loadError.message : "超级管理员数据读取失败");
+      if (requestSequence === loadSequenceRef.current && !controller.signal.aborted) {
+        setReadError(loadError instanceof Error ? loadError.message : "请检查网络连接。");
+      }
       return false;
     } finally {
       if (requestSequence === loadSequenceRef.current) {
@@ -396,7 +404,11 @@ export function SuperAdminGovernancePanel({
     managementPasswordAbortRef.current?.abort();
     managementPasswordAbortRef.current = null;
     setPayload(null);
+    setReadError("");
     setSelectedId("");
+    setEditingPermissions(false);
+    setShowPermissionReview(false);
+    setChangeReason("");
     setPermissionDraft([]);
     setPermissionSearch("");
     setPermissionGroupFilter("");
@@ -437,6 +449,8 @@ export function SuperAdminGovernancePanel({
   const selected = payload?.administrators.find((administrator) => administrator.user_id === selectedId) || null;
   useEffect(() => {
     if (!selected) return;
+    setShowPermissionReview(false);
+    setChangeReason("");
     setPermissionDraft(normalizeDelegableAdminPermissionKeys(selected.permission_keys));
     setCoreGrantConfirmation("");
     setActiveDraft(selected.is_active);
@@ -461,16 +475,8 @@ export function SuperAdminGovernancePanel({
     ),
     [catalog],
   );
-  const ownerOnlyCatalog = useMemo(
-    () => catalog.filter((permission) =>
-      ADMIN_OWNER_ONLY_PERMISSION_KEYS.includes(
-        permission.key as (typeof ADMIN_OWNER_ONLY_PERMISSION_KEYS)[number],
-      ),
-    ),
-    [catalog],
-  );
   const catalogReady = Boolean(
-    payload?.catalogCoverage.healthy
+    !readError && !loading && payload?.catalogCoverage.healthy
     && payload.catalogCoverage.codeCount === 31
     && payload.catalogCoverage.databaseCount === 31
     && catalog.length === 31,
@@ -488,8 +494,10 @@ export function SuperAdminGovernancePanel({
     [payload?.candidates, selectedCandidateId],
   );
   const draftVisibleSurfaces = useMemo(
-    () => visibleAdminPermissionSurfaces(permissionDraft),
-    [permissionDraft],
+    () => !activeDraft ? [] : navigationTabs
+      ? navigationTabs.filter((item) => canAccessAdminTab(item.id, "admin", permissionDraft))
+      : visibleAdminPermissionSurfaces(permissionDraft),
+    [activeDraft, navigationTabs, permissionDraft],
   );
   const draftCoreTechnologyPermissions = useMemo(
     () => delegableCatalog.filter((permission) =>
@@ -514,8 +522,10 @@ export function SuperAdminGovernancePanel({
     [permissionDraft],
   );
   const createVisibleSurfaces = useMemo(
-    () => visibleAdminPermissionSurfaces(createForm.permissionKeys),
-    [createForm.permissionKeys],
+    () => navigationTabs
+      ? navigationTabs.filter((item) => canAccessAdminTab(item.id, "admin", createForm.permissionKeys))
+      : visibleAdminPermissionSurfaces(createForm.permissionKeys),
+    [createForm.permissionKeys, navigationTabs],
   );
   const createCoreTechnologyPermissions = useMemo(
     () => delegableCatalog.filter((permission) =>
@@ -548,9 +558,13 @@ export function SuperAdminGovernancePanel({
     || accountForm.newPassword.length > 0
   ));
   const governanceDirty = permissionDirty || accountDirty;
+  const addedPermissions = delegableCatalog.filter((permission) => permissionDraft.includes(permission.key) && !selected?.permission_keys.includes(permission.key));
+  const removedPermissions = delegableCatalog.filter((permission) => !permissionDraft.includes(permission.key) && selected?.permission_keys.includes(permission.key));
 
   const discardGovernanceDraft = () => {
     if (!selected) return;
+    setShowPermissionReview(false);
+    setChangeReason("");
     setPermissionDraft(normalizeDelegableAdminPermissionKeys(selected.permission_keys));
     setActiveDraft(selected.is_active);
     setCoreGrantConfirmation("");
@@ -561,7 +575,7 @@ export function SuperAdminGovernancePanel({
       newPassword: "",
     });
     setError("");
-    setNotice("已撤销当前未保存修改，恢复到最近一次数据库读回状态。");
+    setNotice("已撤销当前未保存修改，恢复到上次保存的状态。");
   };
 
   useEffect(() => {
@@ -587,7 +601,7 @@ export function SuperAdminGovernancePanel({
         setError("");
         setNotice(automaticallyAdded.length > 0
           ? `已自动补齐依赖：${automaticallyAdded.map((permissionKey) => catalog.find((permission) => permission.key === permissionKey)?.label || permissionKey).join("、")}`
-          : "权限草稿已更新，保存前请核对生效入口。"
+          : ""
         );
         return next;
       }
@@ -601,7 +615,7 @@ export function SuperAdminGovernancePanel({
         return current;
       }
       setError("");
-      setNotice("权限草稿已更新，保存前请核对生效入口。");
+      setNotice("");
       return normalizeDelegableAdminPermissionKeys(current.filter((item) => item !== key));
     };
     if (target === "edit") setPermissionDraft(toggle);
@@ -615,17 +629,17 @@ export function SuperAdminGovernancePanel({
     if (target === "edit") setPermissionDraft(permissionKeys);
     else setCreateForm((current) => ({ ...current, permissionKeys }));
     setError("");
-    setNotice(`已载入“${template.label}”岗位草稿（${permissionKeys.length} 项，依赖已自动补齐），请核对生效入口后再保存。`);
+    setNotice(`已选用「${template.label}」，可以继续调整。`);
   };
 
   const savePermissions = async () => {
-    if (!selected || selected.admin_level === "super_admin" || saving) return;
+    if (!selected || selected.admin_level === "super_admin" || saving || !permissionDirty || changeReason.trim().length < 3) return;
     if (!catalogReady) {
-      setError("31 项权限目录尚未完整加载，当前禁止保存授权。");
+      setError("请先检查权限目录，再保存授权。");
       return;
     }
     if (!draftCoreConfirmed) {
-      setError("请先确认本次核心技术权限授权风险。");
+      setError("请先核对并确认本次保存包含的敏感权限。");
       return;
     }
     setSaving(true);
@@ -634,13 +648,17 @@ export function SuperAdminGovernancePanel({
       const response = await fetch("/api/admin/access-control", {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify({ action: "permissions", userId: selected.user_id, permissionKeys: normalizeDelegableAdminPermissionKeys(permissionDraft), isActive: activeDraft, expectedRevision: selected.revision, reason: "超级管理员在权限矩阵中保存" }),
+        body: JSON.stringify({ action: "permissions", userId: selected.user_id, permissionKeys: normalizeDelegableAdminPermissionKeys(permissionDraft), isActive: activeDraft, expectedRevision: selected.revision, reason: changeReason.trim() }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "权限保存失败");
       const reloaded = await load();
-      if (reloaded) setNotice("管理员权限已保存并完成数据库权威读回；旧敏感会话已撤销，新功能不会自动加入其权限。");
-      else setError("保存已返回成功，但数据库权威读回失败；请勿重复保存，先重新刷新核对。");
+      const saved = reloaded && reloaded.administrators.find((row) => row.user_id === selected.user_id);
+      if (saved && saved.revision === data.profile?.revision && saved.is_active === activeDraft
+        && samePermissionKeys(saved.permission_keys, permissionDraft)) {
+        setEditingPermissions(false);
+        setNotice("授权已保存并核对。该账号旧的敏感操作解锁已失效。");
+      } else setError("服务器已接收保存请求。请重新检查该账号的授权结果，再决定是否修改。");
     } catch (saveError) { setError(saveError instanceof Error ? saveError.message : "权限保存失败"); }
     finally { setSaving(false); }
   };
@@ -648,11 +666,11 @@ export function SuperAdminGovernancePanel({
   const createAdministrator = async () => {
     if (saving) return;
     if (!catalogReady) {
-      setError("31 项权限目录尚未完整加载，当前禁止新增管理员。");
+      setError("请先检查权限目录，再添加管理员。");
       return;
     }
     if (!createCoreConfirmed) {
-      setError("请先确认本次核心技术权限授权风险。");
+      setError("请先核对并确认本次保存包含的敏感权限。");
       return;
     }
     if (createMode === "promote" && !selectedCandidateId) {
@@ -686,10 +704,10 @@ export function SuperAdminGovernancePanel({
   };
 
   const copyAdminLoginAddress = async () => {
-    const address = `${window.location.origin}${ADMIN_LOGIN_PATH}`;
+    const address = `${window.location.origin}/?login=1&redirect=%2Fadmin`;
     try {
       await navigator.clipboard.writeText(address);
-      setNotice("后台专用登录地址已复制。已授权管理员可使用本人账号登录。");
+      setNotice("后台专用登录地址已复制。");
     } catch {
       setNotice(`后台专用登录地址：${address}`);
     }
@@ -708,7 +726,7 @@ export function SuperAdminGovernancePanel({
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "管理员资料保存失败");
       setShowAccountEditor(false);
-      if (data.reauthRequired) window.setTimeout(() => window.location.assign(ADMIN_LOGIN_PATH), 1200);
+      if (data.reauthRequired) window.setTimeout(() => window.location.assign(buildHomeLoginPath("/admin")), 1200);
       else {
         const reloaded = await load();
         if (reloaded) setNotice("管理员资料已保存并完成数据库权威读回；如修改密码，旧登录会话已全部撤销。");
@@ -783,8 +801,8 @@ export function SuperAdminGovernancePanel({
       if (!response.ok) throw new Error(data.error || "维护模式状态更新失败");
       setMaintenanceReason("");
       setNotice(enabled
-        ? `已暂停二次验证锁 ${maintenanceDuration} 分钟；岗位权限、账务门禁与审计继续生效。`
-        : "已立即恢复所有二次验证锁；旧解锁会话已撤销。"
+        ? `已开启 ${maintenanceDuration} 分钟限时维护。仅发起人可在品牌和平台配置中免重复验证。`
+        : "限时维护已结束，旧解锁会话已撤销。"
       );
       await onAccessChanged();
     } catch (maintenanceError) {
@@ -794,95 +812,43 @@ export function SuperAdminGovernancePanel({
     }
   };
 
-  if (!isSuper) {
-    const directory = filterAdminPermissionCatalog(state.catalog, permissionSearch, permissionGroupFilter);
-    return (
-      <section data-testid="admin-permission-directory-readonly" className="space-y-5 rounded-3xl border border-[#d0d5dd] bg-white p-6 text-[#101828]">
-        <div><h1 className="text-2xl font-black">权限目录</h1><p className="mt-2 text-sm leading-6 text-[#667085]">查看完整权限说明与自己的授权状态。权限变更请联系平台所有者；敏感业务仍需验证密码。</p></div>
-        <div className="flex flex-wrap gap-3">
-          <input aria-label="搜索权限目录" value={permissionSearch} onChange={(event) => setPermissionSearch(event.target.value)} placeholder="搜索权限名称或说明" className="h-11 min-w-64 rounded-xl border border-[#d0d5dd] px-3 text-sm" />
-          <select aria-label="权限目录分组" value={permissionGroupFilter} onChange={(event) => setPermissionGroupFilter(event.target.value)} className="h-11 rounded-xl border border-[#d0d5dd] px-3 text-sm"><option value="">全部分组</option>{permissionGroups(state.catalog).map(([group]) => <option key={group} value={group}>{group}</option>)}</select>
-          <span className="self-center text-sm text-[#667085]">共 {state.catalog.length} 项 · 当前显示 {directory.length} 项</span>
-        </div>
-        <div className="grid grid-cols-2 gap-3">{directory.map((permission) => {
-          const ownerOnly = ADMIN_OWNER_ONLY_PERMISSION_KEYS.some((key) => key === permission.key);
-          const granted = !ownerOnly && state.access.permissionKeys.includes(permission.key);
-          return <article key={permission.key} data-permission-key={permission.key} data-granted={String(granted)} className="rounded-xl border border-[#eaecf0] p-4"><div className="flex items-start justify-between gap-3"><h2 className="text-sm font-bold">{permission.label}</h2><span className={`shrink-0 rounded-full px-2 py-1 text-xs ${ownerOnly ? "bg-[#f2f4f7] text-[#475467]" : granted ? "bg-emerald-50 text-emerald-800" : "bg-[#f2f4f7] text-[#475467]"}`}>{ownerOnly ? "仅所有者执行" : granted ? "已授权" : "未授权"}</span></div><p className="mt-2 text-sm leading-6 text-[#667085]">{permission.description}</p><p className="mt-2 text-xs leading-5 text-[#475467]">仅所有者可授予或撤销{permission.stepUpRequired ? " · 执行需验证密码" : ""}</p></article>;
-        })}</div>
-        {directory.length === 0 && <p className="py-8 text-center text-sm text-[#667085]">没有匹配的权限，请调整搜索或分组。</p>}
-      </section>
-    );
-  }
+  if (!isSuper) return null;
 
   if (!unlocked) {
     return (
-      <div data-testid="super-admin-step-up-required" className="grid min-h-[560px] place-items-center rounded-3xl border border-[#d0d5dd] bg-white p-8 shadow-sm">
-        <div className="max-w-xl text-center"><div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-emerald-50 text-emerald-700"><ShieldCheck className="h-8 w-8" /></div><h1 className="mt-5 text-2xl font-black text-[#101828]">超级管理员身份已确认</h1><p className="mt-3 text-sm leading-7 text-[#667085]">管理员账号、权限矩阵、操作审计和管理密码属于最高敏感区。请用你的登录密码或平台管理密码二次确认，可选择 10 或 20 分钟，到期自动上锁。</p><button type="button" onClick={onRequestUnlock} className="mt-6 inline-flex h-11 items-center gap-2 rounded-xl bg-[#079455] px-5 text-sm font-bold text-white"><KeyRound className="h-4 w-4" />验证密码并进入</button></div>
+      <div data-testid="super-admin-step-up-required" className="flex items-center rounded-2xl border border-[var(--border)] bg-[var(--card)] px-6 py-6">
+        <div className="max-w-xl"><div className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><ShieldCheck className="h-8 w-8" /></div><h1 className="mt-5 text-2xl font-black text-[#101828]">权限管理</h1><p className="mt-3 text-sm leading-7 text-[#667085]">验证密码后可管理后台账号、调整工作范围并查看操作审计。</p><button type="button" onClick={onRequestUnlock} className="mt-6 inline-flex h-11 items-center gap-2 rounded-xl bg-[#079455] px-5 text-sm font-bold text-white"><KeyRound className="h-4 w-4" />验证密码并进入</button></div>
       </div>
     );
   }
 
   return (
-    <section data-testid="super-admin-governance" className="space-y-5 text-[#101828]">
-      <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-xs font-bold text-[#067647]">SUPER ADMIN CONTROL PLANE</p><h1 className="mt-1 text-2xl font-black">超级管理与内部人员授权</h1><p className="mt-2 text-sm text-[#667085]">一人一账号、一项一授权、敏感操作二次确认；所有成功、失败和拒绝均可追溯。</p>{governanceDirty && <span data-testid="admin-governance-dirty" className="mt-2 inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-black text-amber-800">有未保存修改</span>}</div><div className="flex gap-2">{governanceDirty && <button type="button" onClick={discardGovernanceDraft} className="h-10 rounded-xl border border-amber-300 bg-amber-50 px-3 text-sm font-bold text-amber-800">撤销修改</button>}<button type="button" data-testid="admin-governance-refresh" title={governanceDirty ? "请先保存或撤销当前修改" : "重新读取数据库权威状态"} onClick={() => void load()} disabled={loading || governanceDirty} className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#d0d5dd] px-4 text-sm font-bold text-[#475467] disabled:cursor-not-allowed disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />刷新回读</button><button type="button" onClick={() => { setCreateCoreGrantConfirmation(""); setShowCreate(true); }} disabled={!catalogReady || governanceDirty} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#079455] px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Plus className="h-4 w-4" />添加管理员</button></div></div>
+    <section data-testid="super-admin-governance" className="space-y-3 text-[#101828]">
+      <div className="flex flex-wrap items-start justify-between gap-4"><div><h1 className="text-2xl font-bold">权限管理</h1><p className="mt-2 text-sm text-[#667085]">为每位管理员分配工作范围，并核对授权变更和安全操作。</p>{governanceDirty && <span data-testid="admin-governance-dirty" className="mt-2 inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-black text-amber-800">有未保存修改</span>}</div><div className="flex gap-2">{governanceDirty && <button type="button" onClick={discardGovernanceDraft} className="h-10 rounded-xl border border-amber-300 bg-amber-50 px-3 text-sm font-bold text-amber-800">撤销修改</button>}<button type="button" data-testid="admin-governance-refresh" title={governanceDirty ? "请先保存或撤销当前修改" : "重新检查权限目录和账号状态"} onClick={() => void load()} disabled={loading || governanceDirty} className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#d0d5dd] px-4 text-sm font-bold text-[#475467] disabled:cursor-not-allowed disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />重新检查</button><button type="button" onClick={() => { setError(""); setNotice(""); setCreateStep("account"); setCreatePermissionSearch(""); setCreatePermissionGroupFilter(""); setCreateCoreGrantConfirmation(""); setShowCreate(true); }} disabled={!catalogReady || governanceDirty} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#079455] px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Plus className="h-4 w-4" />添加管理员</button></div></div>
 
-      {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-bold text-rose-700">{error}</div>}
-      {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-bold text-emerald-700">{notice}</div>}
+      {error && !editingPermissions && !showCreate && <div role="alert" className="border-l-2 border-rose-600 py-1 pl-3 text-sm">{error}</div>}
+      {readError && section !== "accounts" && <p role="alert">未能读取权限管理数据。{readError} 请重新检查。</p>}
+      {notice && !editingPermissions && !showCreate && <div role="status" className="py-1 text-sm text-[var(--secondary-foreground)]">{notice}</div>}
 
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#b2ddff] bg-[#eff8ff] p-4" data-testid="admin-login-entry-card">
-        <div>
-          <p className="text-sm font-black text-[#175cd3]">后台专用登录入口</p>
-          <p className="mt-1 font-mono text-sm font-bold text-[#101828]">{ADMIN_LOGIN_PATH}</p>
-          <p className="mt-1 text-xs leading-5 text-[#475467]">已授权管理员可直接打开此地址，使用本人管理账号登录后台。</p>
-        </div>
-        <button type="button" onClick={() => void copyAdminLoginAddress()} className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#84caff] bg-white px-4 text-sm font-bold text-[#175cd3]">
-          <Copy className="h-4 w-4" />复制后台地址
+      <nav className="flex flex-wrap gap-2" aria-label="权限管理分区">
+        {([["accounts", "账号与授权"], ["audit", "操作审计"], ["settings", "安全设置"]] as const).map(([id, label]) => (
+          <button type="button" key={id} aria-pressed={section === id} onClick={() => { if (id === "audit") setAuditFocus({}); setSection(id); }}
+            className={`rounded-lg border px-4 py-2 text-sm font-medium ${section === id ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--primary)]" : "border-[var(--border)] bg-[var(--card)]"}`}>{label}</button>
+        ))}
+      </nav>
+      {section === "accounts" && <>
+      <AdminAuthorizationStatus payload={payload} loading={loading} readError={readError} catalogReady={catalogReady} hasDraft={governanceDirty} />
+      <div data-testid="admin-login-entry-card" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted-foreground)]">
+        <span>管理员登录入口</span>
+        <code>/?login=1&amp;redirect=%2Fadmin</code>
+        <button type="button" onClick={() => void copyAdminLoginAddress()} className="inline-flex items-center gap-1 py-1 text-[var(--primary)] hover:underline">
+          <Copy className="h-3.5 w-3.5" />复制后台地址
         </button>
       </div>
 
-      <div className="grid grid-cols-4 gap-3">
-        <div className="rounded-2xl border border-[#d0d5dd] bg-white p-4"><Users className="h-5 w-5 text-[#175cd3]" /><p className="mt-4 text-2xl font-black">{payload ? payload.administrators.length : "—"}</p><p className="mt-1 text-xs text-[#667085]">后台管理员</p></div>
-        <div className="rounded-2xl border border-[#d0d5dd] bg-white p-4"><ShieldCheck className="h-5 w-5 text-[#067647]" /><p className="mt-4 text-2xl font-black">{payload?.health?.active_super_count ?? "—"}</p><p className="mt-1 text-xs text-[#667085]">有效超级管理员</p></div>
-        <div className="rounded-2xl border border-[#d0d5dd] bg-white p-4"><Activity className="h-5 w-5 text-[#7f56d9]" /><p className="mt-4 text-2xl font-black">{payload ? payload.audit.length : "—"}</p><p className="mt-1 text-xs text-[#667085]">最近审计事件</p></div>
-        <div
-          data-testid="admin-governance-health"
-          data-health={payload ? String(payload.health.healthy && payload.catalogCoverage.healthy) : "loading"}
-          className={`rounded-2xl border p-4 ${!payload ? "border-[#d0d5dd] bg-[#f9fafb]" : payload.health.healthy && payload.catalogCoverage.healthy ? "border-emerald-200 bg-emerald-50" : "border-rose-200 bg-rose-50"}`}
-        ><ShieldAlert className={`h-5 w-5 ${!payload ? "text-[#667085]" : payload.health.healthy && payload.catalogCoverage.healthy ? "text-emerald-700" : "text-rose-700"}`} /><p className="mt-4 text-lg font-black">{!payload ? "正在核验" : payload.health.healthy && payload.catalogCoverage.healthy ? "权限链正常" : "需要立即处理"}</p><p className="mt-1 text-xs text-[#667085]">{payload ? `目录 ${payload.catalogCoverage.databaseCount}/${payload.catalogCoverage.codeCount} · 档案/校验和/API 门禁` : "核对代码、数据库目录与授权档案"}</p></div>
-      </div>
-
-      <div
-        data-testid="admin-permission-catalog-summary"
-        data-catalog-ready={String(catalogReady)}
-        className={`grid grid-cols-4 gap-3 rounded-2xl border p-4 ${catalogReady ? "border-emerald-200 bg-emerald-50" : "border-rose-200 bg-rose-50"}`}
-      >
-        <div><p className="text-xs font-bold text-[#667085]">完整权限目录</p><p className="mt-1 text-lg font-black">{catalog.length} / 31</p></div>
-        <div><p className="text-xs font-bold text-[#667085]">可委派权限</p><p className="mt-1 text-lg font-black">{delegableCatalog.length}</p></div>
-        <div><p className="text-xs font-bold text-[#667085]">所有者专属</p><p className="mt-1 text-lg font-black">{ownerOnlyCatalog.length}</p></div>
-        <div><p className="text-xs font-bold text-[#667085]">分组 / 岗位模板</p><p className="mt-1 text-lg font-black">{permissionGroups(catalog).length} / {ADMIN_JOB_TEMPLATES.length}</p></div>
-      </div>
-
-      {payload && !payload.catalogCoverage.healthy && (
-        <div role="alert" data-testid="admin-permission-catalog-drift" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
-          <p className="font-black">权限目录未完整加载，已禁止把当前界面视为可发布状态</p>
-          <p className="mt-1 text-xs leading-5">
-            缺失 {payload.catalogCoverage.missingCount} · 停用 {payload.catalogCoverage.inactiveCount} · 未知 {payload.catalogCoverage.unknownCount} · 合同不一致 {payload.catalogCoverage.contractMismatchCount + payload.catalogCoverage.codeContractMismatchCount}
-          </p>
-        </div>
-      )}
-
-      {payload && !payload.health.healthy && (
-        <div role="alert" data-testid="admin-permission-profile-drift" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
-          <p className="font-black">授权档案或依赖图异常，普通管理员权限已按失败关闭处理</p>
-          <p className="mt-1 text-xs leading-5">
-            缺档 {payload.health.missing_profile_count} · 校验和异常 {payload.health.invalid_checksum_count} · 非规范档案 {payload.health.noncanonical_profile_count || 0} · 孤立档案 {payload.health.orphan_profile_count} · 无效依赖 {payload.health.catalog_invalid_dependency_count || 0} · 循环依赖 {payload.health.catalog_cycle_count || 0}
-          </p>
-        </div>
-      )}
-
-      <div className="grid grid-cols-[340px_minmax(0,1fr)] gap-5">
+      {payload && <div className="grid gap-4 lg:grid-cols-[minmax(180px,240px)_minmax(0,1fr)]">
         <div className="overflow-hidden rounded-2xl border border-[#d0d5dd] bg-white">
-          <div className="border-b border-[#eaecf0] px-4 py-3"><p className="font-black">内部人员</p><p className="mt-1 text-xs text-[#667085]">选择一人编辑；超级管理员档案不可降级。</p></div>
+          <div className="border-b border-[#eaecf0] px-4 py-3"><p className="font-black">管理员名单</p><p className="mt-1 text-xs text-[#667085]">选择账号以查看或调整工作范围。</p></div>
           <div className="divide-y divide-[#eaecf0]">
             {(payload?.administrators || []).map((administrator) => (
               <button key={administrator.user_id} type="button" disabled={governanceDirty && selectedId !== administrator.user_id} title={governanceDirty && selectedId !== administrator.user_id ? "请先保存或撤销当前修改" : undefined} onClick={() => setSelectedId(administrator.user_id)} className={`flex w-full items-center gap-3 px-4 py-4 text-left disabled:cursor-not-allowed disabled:opacity-40 ${selectedId === administrator.user_id ? "bg-[#ecfdf3]" : "hover:bg-[#f9fafb]"}`}>
@@ -897,99 +863,75 @@ export function SuperAdminGovernancePanel({
           {!selected ? <div className="grid min-h-80 place-items-center text-sm text-[#667085]">请选择一位管理员</div> : <>
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#eaecf0] pb-4"><div><div className="flex items-center gap-2"><h2 className="text-xl font-black">{selected.user?.display_name || selected.user?.username}</h2><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${selected.admin_level === "super_admin" ? "bg-[#101828] text-white" : "bg-[#ecfdf3] text-[#067647]"}`}>{selected.admin_level === "super_admin" ? "超级管理员" : "管理员"}</span></div><p className="mt-2 text-xs text-[#667085]">账号 {selected.user?.username} · 最近登录 {formatDate(selected.user?.last_sign_in_at)} · 权限版本 R{selected.revision}</p></div><button type="button" onClick={() => setShowAccountEditor((value) => !value)} className="rounded-xl border border-[#d0d5dd] px-3 py-2 text-sm font-bold text-[#475467]">修改资料/密码</button></div>
 
-            {showAccountEditor && <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl border border-[#d0d5dd] bg-[#f9fafb] p-4"><label className="text-xs font-bold text-[#475467]">姓名<input value={accountForm.displayName} onChange={(event) => setAccountForm((current) => ({ ...current, displayName: event.target.value }))} className="mt-1.5 h-10 w-full rounded-xl border border-[#d0d5dd] bg-white px-3 text-sm" /></label><label className="text-xs font-bold text-[#475467]">手机号（需本人邮箱验证）<input value={accountForm.phone} readOnly aria-readonly="true" className="mt-1.5 h-10 w-full cursor-not-allowed rounded-xl border border-[#d0d5dd] bg-[#eef2f6] px-3 text-sm text-[#667085]" /></label><label className="text-xs font-bold text-[#475467]">安全邮箱（不可更改）<input value={accountForm.email} readOnly aria-readonly="true" className="mt-1.5 h-10 w-full cursor-not-allowed rounded-xl border border-[#d0d5dd] bg-[#eef2f6] px-3 text-sm text-[#667085]" /></label><label className="text-xs font-bold text-[#475467]">新密码（不修改请留空）<input type="password" value={accountForm.newPassword} onChange={(event) => setAccountForm((current) => ({ ...current, newPassword: event.target.value }))} className="mt-1.5 h-10 w-full rounded-xl border border-[#d0d5dd] bg-white px-3 text-sm" /></label><p className="col-span-2 rounded-xl border border-[#b2ddff] bg-[#eff8ff] px-3 py-2 text-xs leading-5 text-[#175cd3]">管理员如需更换手机号，请登录本人个人中心，并使用当前QQ安全邮箱验证码完成。</p><div className="col-span-2 flex items-center justify-between gap-3">{accountDirty ? <span className="text-xs font-bold text-amber-700">资料有未保存修改</span> : <span className="text-xs text-[#667085]">当前内容与数据库读回一致</span>}<button type="button" disabled={saving || !accountDirty} onClick={() => void saveAccount()} className="inline-flex items-center gap-2 rounded-xl bg-[#101828] px-4 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Save className="h-4 w-4" />保存管理员资料</button></div></div>}
+            {showAccountEditor && <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl border border-[#d0d5dd] bg-[#f9fafb] p-4"><label className="text-xs font-bold text-[#475467]">姓名<input value={accountForm.displayName} onChange={(event) => setAccountForm((current) => ({ ...current, displayName: event.target.value }))} className="mt-1.5 h-10 w-full rounded-xl border border-[#d0d5dd] bg-white px-3 text-sm" /></label><label className="text-xs font-bold text-[#475467]">手机号（需本人邮箱验证）<input value={accountForm.phone} readOnly aria-readonly="true" className="mt-1.5 h-10 w-full cursor-not-allowed rounded-xl border border-[#d0d5dd] bg-[#eef2f6] px-3 text-sm text-[#667085]" /></label><label className="text-xs font-bold text-[#475467]">安全邮箱（不可更改）<input value={accountForm.email} readOnly aria-readonly="true" className="mt-1.5 h-10 w-full cursor-not-allowed rounded-xl border border-[#d0d5dd] bg-[#eef2f6] px-3 text-sm text-[#667085]" /></label><label className="text-xs font-bold text-[#475467]">新密码（不修改请留空）<input type="password" value={accountForm.newPassword} onChange={(event) => setAccountForm((current) => ({ ...current, newPassword: event.target.value }))} className="mt-1.5 h-10 w-full rounded-xl border border-[#d0d5dd] bg-white px-3 text-sm" /></label><p className="col-span-2 rounded-xl border border-[#b2ddff] bg-[#eff8ff] px-3 py-2 text-xs leading-5 text-[#175cd3]">管理员如需更换手机号，请登录本人个人中心，并使用当前QQ安全邮箱验证码完成。</p><div className="col-span-2 flex items-center justify-between gap-3">{accountDirty ? <span className="text-xs font-bold text-amber-700">资料有未保存修改</span> : <span className="text-xs text-[#667085]">资料已保存</span>}<button type="button" disabled={saving || !accountDirty} onClick={() => void saveAccount()} className="inline-flex items-center gap-2 rounded-xl bg-[#101828] px-4 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Save className="h-4 w-4" />保存管理员资料</button></div></div>}
 
             {selected.admin_level === "super_admin" ? <div className="mt-5 rounded-2xl border border-[#d0d5dd] bg-[#f9fafb] p-5"><p className="font-black">超级管理员拥有全部当前及未来后台权限</p><p className="mt-2 text-sm leading-6 text-[#667085]">权限来自唯一超级管理员身份，不依赖前端勾选项。该身份不能在页面中降级或停用，避免误操作导致整个平台失去所有者。</p></div> : <>
-              <div className="mt-5 flex items-center justify-between"><div><h3 className="font-black">后台权限矩阵</h3><p className="mt-1 text-xs text-[#667085]">新增功能默认不授权；保存后会撤销该管理员旧的敏感操作解锁。</p></div><label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={activeDraft} onChange={(event) => setActiveDraft(event.target.checked)} className="h-4 w-4 accent-[#079455]" />账号启用</label></div>
-              <div className="mt-4 rounded-2xl border border-[#d0d5dd] bg-[#f9fafb] p-4" data-testid="admin-job-template-drafts">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-black">岗位模板</p>
-                    <p className="mt-1 text-xs text-[#667085]">模板只生成可审阅草稿，不会自动保存或授予核心技术权限。</p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {ADMIN_JOB_TEMPLATES.map((template) => (
-                      <button
-                        key={template.id}
-                        type="button"
-                        title={template.description}
-                        onClick={() => applyJobTemplate(template.id, "edit")}
-                        className={`rounded-lg border px-3 py-2 text-xs font-bold ${activeDraftTemplate === template.id ? "border-[#079455] bg-[#ecfdf3] text-[#067647]" : "border-[#d0d5dd] bg-white text-[#344054] hover:border-[#079455] hover:text-[#067647]"}`}
-                      >
-                        {template.label} · {normalizeDelegableAdminPermissionKeys(template.permissionKeys).length}
-                      </button>
-                    ))}
-                  </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+                <div><h3 className="font-semibold">账号授权</h3>
+                  <p className="mt-1 text-sm text-[var(--muted-foreground)]">{selected.is_active ? "已启用" : "已停用"} · 已授予 {selected.permission_keys.length} 项权限</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <button type="button" onClick={() => { setAuditFocus({ targetId: selected.user_id }); setSection("audit"); }} className="text-[var(--muted-foreground)] hover:underline">授权记录</button>
+                  <button type="button" disabled={!catalogReady || accountDirty} onClick={() => {
+                    setPermissionSearch(""); setPermissionGroupFilter(""); setShowPermissionReview(false);
+                    setError(""); setNotice(""); setEditingPermissions(true);
+                  }} className="rounded-md bg-[var(--primary)] px-4 py-2 font-medium text-[var(--primary-foreground)] disabled:opacity-50">调整权限</button>
                 </div>
               </div>
-              <div className="mt-4 grid grid-cols-3 gap-3" data-testid="admin-permission-effect-preview">
-                <div className="rounded-2xl border border-[#b2ddff] bg-[#eff8ff] p-4">
-                  <p className="text-xs font-black text-[#175cd3]">保存后可见入口 · {draftVisibleSurfaces.length}</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {draftVisibleSurfaces.length > 0
-                      ? draftVisibleSurfaces.map((surface) => (
-                        <span key={surface.id} className="rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-[#175cd3]">{surface.label}</span>
-                      ))
-                      : <span className="text-xs text-[#475467]">暂无后台入口；该账号登录后只能看到未分配提示。</span>}
+              {editingPermissions && <AdminPermissionDialog title={showPermissionReview ? "核对授权变更" : "调整权限"}
+                subtitle={selected.user?.display_name || selected.user?.username} testId="edit-admin-authorization"
+                dirty={permissionDirty} busy={saving} step={showPermissionReview ? "review" : "choose"} message={error || readError || notice} error={Boolean(error || readError)}
+                onClose={() => { if (permissionDirty) discardGovernanceDraft(); setEditingPermissions(false); }}
+                footer={<><span>已选 {permissionDraft.length} 项权限</span>
+                  {showPermissionReview ? <>
+                    <button type="button" disabled={saving} onClick={() => setShowPermissionReview(false)}>返回调整</button>
+                    <button type="button" disabled={saving || !catalogReady || !draftCoreConfirmed || changeReason.trim().length < 3}
+                      onClick={() => void savePermissions()}>{saving ? "保存中…" : "确认保存授权"}</button>
+                  </> : <button type="button" disabled={!catalogReady || !permissionDirty} onClick={() => { setNotice(""); setShowPermissionReview(true); }}>下一步：核对变更</button>}
+                </>}>
+                {showPermissionReview ? <div className="space-y-4 text-sm">
+                  <p>新增权限　{addedPermissions.length ? addedPermissions.map(p => p.label).join("、") : "无"}</p>
+                  <p>收回权限　{removedPermissions.length ? removedPermissions.map(p => p.label).join("、") : "无"}</p>
+                  {activeDraft !== selected.is_active && <p>{activeDraft ? "此账号将恢复使用。" : "此账号将停用，现有登录将失效。"}</p>}
+                  {draftCoreTechnologyPermissions.length > 0 && <label className="flex items-start gap-2" data-testid="admin-core-technology-warning">
+                    <input type="checkbox" checked={draftCoreConfirmed} onChange={event => setCoreGrantConfirmation(event.target.checked ? draftCoreFingerprint : "")} />
+                    我已核对本次保存包含的敏感权限：{draftCoreTechnologyPermissions.map(p => p.label).join("、")}
+                  </label>}
+                  <label className="grid gap-1">变更原因（至少 3 个字）
+                    <input required minLength={3} maxLength={300} value={changeReason} onChange={event => setChangeReason(event.target.value)} className="rounded-md border px-3 py-2" />
+                  </label>
+                </div> : <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <label data-testid="admin-job-template-drafts">岗位模板　<select aria-label="岗位模板" value={activeDraftTemplate} onChange={event => applyJobTemplate(event.target.value, "edit")} className="rounded-md border px-2 py-1">
+                      <option value="">自定义权限</option>{ADMIN_JOB_TEMPLATES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+                    </select></label>
+                    <label className="flex items-center gap-2"><input type="checkbox" checked={activeDraft} onChange={event => setActiveDraft(event.target.checked)} />账号启用</label>
                   </div>
-                </div>
-                <div className={`rounded-2xl border p-4 ${draftCoreTechnologyPermissions.length > 0 ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50"}`}>
-                  <p className={`text-xs font-black ${draftCoreTechnologyPermissions.length > 0 ? "text-amber-800" : "text-emerald-800"}`}>核心技术与密钥可见性</p>
-                  <p className="mt-2 text-sm font-black">{draftCoreTechnologyPermissions.length > 0 ? "已开放部分核心能力" : "完全隐藏"}</p>
-                  <p className="mt-1 text-xs leading-5 text-[#667085]">
-                    {draftCoreTechnologyPermissions.length > 0
-                      ? draftCoreTechnologyPermissions.map((permission) => permission.label).join("、")
-                      : "内部提示词、Skill 源、工具定义和模型密钥入口均不显示，也不会预加载。"}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-[#d0d5dd] bg-[#f9fafb] p-4" data-testid="admin-permission-dependency-preview">
-                  <p className="text-xs font-black text-[#475467]">依赖自动补齐 · {draftDependencyPermissions.length}</p>
-                  <p className="mt-2 text-xs leading-5 text-[#667085]">
-                    {draftDependencyPermissions.length > 0
-                      ? draftDependencyPermissions.map((permission) => permission.label).join("、")
-                      : "当前草稿没有附加依赖；选择高级权限时会自动补齐基础查看能力。"}
-                  </p>
-                </div>
-              </div>
-              {draftCoreTechnologyPermissions.length > 0 && (
-                <label role="alert" className="mt-4 flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900" data-testid="admin-core-technology-warning">
-                  <input
-                    type="checkbox"
-                    checked={draftCoreConfirmed}
-                    onChange={(event) => setCoreGrantConfirmation(event.target.checked ? draftCoreFingerprint : "")}
-                    className="mt-0.5 h-4 w-4 shrink-0 accent-rose-700"
-                  />
-                  <span><strong className="block">确认开放核心技术权限</strong><span className="mt-1 block text-xs leading-5">该账号将获得：{draftCoreTechnologyPermissions.map((permission) => permission.label).join("、")}。这可能允许查看或修改平台内部资产、连接配置或发布控制；未确认前不能保存。</span></span>
-                </label>
-              )}
-              <div className="mt-4">
-                <PermissionCatalogMatrix
-                  catalog={catalog}
-                  selectedKeys={permissionDraft}
-                  search={permissionSearch}
-                  groupFilter={permissionGroupFilter}
-                  onSearchChange={setPermissionSearch}
-                  onGroupFilterChange={setPermissionGroupFilter}
-                  onToggle={(permissionKey) => togglePermission(permissionKey, "edit")}
-                  columns={2}
-                  testIdPrefix="edit-admin-permission"
-                />
-              </div>
-              <div className="mt-5 flex items-center justify-between gap-3">{permissionDirty ? <span className="text-xs font-bold text-amber-700">权限或账号状态有未保存修改</span> : <span className="text-xs text-[#667085]">当前权限与数据库读回一致</span>}<button type="button" disabled={saving || !catalogReady || !draftCoreConfirmed || !permissionDirty} onClick={() => void savePermissions()} className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#079455] px-5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"><Save className="h-4 w-4" />保存权限与账号状态</button></div>
+                  <PermissionCatalogMatrix catalog={delegableCatalog} selectedKeys={permissionDraft} search={permissionSearch} groupFilter={permissionGroupFilter}
+                    onSearchChange={setPermissionSearch} onGroupFilterChange={setPermissionGroupFilter} onToggle={key => togglePermission(key, "edit")}
+                    testIdPrefix="edit-admin-permission" />
+                  <details data-testid="admin-permission-effect-preview" className="border-t py-2 text-sm text-[var(--muted-foreground)]">
+                    <summary>查看授权后的菜单（{draftVisibleSurfaces.length}）</summary>
+                    <p>{draftVisibleSurfaces.map(item => item.label).join("、") || "无"}</p>
+                    <p data-testid="admin-permission-dependency-preview">关联权限：{draftDependencyPermissions.map(item => item.label).join("、") || "无"}</p>
+                  </details>
+                </div>}
+              </AdminPermissionDialog>}
             </>}
           </>}
         </div>
-      </div>
+      </div>}
 
-      <div className="grid grid-cols-2 gap-5">
+      </>}
+      {section === "settings" && <div className="grid grid-cols-2 gap-5">
         <div className={`col-span-2 rounded-2xl border p-5 ${state.maintenanceLock.enabled ? "border-amber-300 bg-amber-50" : "border-[#d0d5dd] bg-white"}`} data-testid="admin-maintenance-lock-card">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="max-w-3xl">
               <div className="flex items-center gap-3">
                 <span className={`grid h-10 w-10 place-items-center rounded-xl ${state.maintenanceLock.enabled ? "bg-amber-900 text-white" : "bg-[#f2f4f7] text-[#475467]"}`}><ShieldAlert className="h-5 w-5" /></span>
                 <div>
-                  <h2 className="font-black">超级管理员维护模式：暂停二次验证锁</h2>
-                  <p className="mt-1 text-xs leading-5 text-[#667085]">只暂停登录密码/管理密码的二次确认；岗位权限、资源作用域、账务规则、业务状态机和审计一项不减。</p>
+                  <h2 className="font-black">所有者限时维护</h2>
+                  <p className="mt-1 text-xs leading-5 text-[#667085]">只对发起人的平台与品牌配置请求生效。账号授权、核心运维和普通管理员的敏感操作始终要验证密码。</p>
                 </div>
               </div>
               {state.maintenanceLock.enabled && (
@@ -999,7 +941,7 @@ export function SuperAdminGovernancePanel({
                 </div>
               )}
             </div>
-            <span className={`rounded-full px-3 py-1.5 text-xs font-black ${state.maintenanceLock.enabled ? "bg-amber-900 text-white" : "bg-emerald-50 text-emerald-700"}`}>{state.maintenanceLock.enabled ? "二次验证已暂停" : "所有锁正常"}</span>
+            <span className={`rounded-full px-3 py-1.5 text-xs font-black ${state.maintenanceLock.enabled ? "bg-amber-900 text-white" : "bg-emerald-50 text-emerald-700"}`}>{state.maintenanceLock.enabled ? "限时维护中" : "验证正常"}</span>
           </div>
           <div className="mt-4 grid grid-cols-[minmax(0,1fr)_140px_auto] gap-3">
             <input
@@ -1022,44 +964,36 @@ export function SuperAdminGovernancePanel({
               onClick={() => void updateMaintenanceLock(!state.maintenanceLock.enabled)}
               className={`h-10 rounded-xl px-4 text-sm font-black text-white disabled:cursor-not-allowed disabled:opacity-50 ${state.maintenanceLock.enabled ? "bg-amber-950" : "bg-[#079455]"}`}
             >
-              {saving ? "处理中…" : state.maintenanceLock.enabled ? "立即恢复所有锁" : "限时暂停二次验证"}
+              {saving ? "处理中…" : state.maintenanceLock.enabled ? "立即恢复所有锁" : "开启限时维护"}
             </button>
           </div>
           {!state.maintenanceLock.enabled && <p className="mt-2 text-xs text-[#667085]">首次开启必须已完成当前有效的二次验证，最长 30 分钟；不能永久绕过。</p>}
         </div>
-        <div className="rounded-2xl border border-[#d0d5dd] bg-white p-5"><div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-amber-50 text-amber-700"><KeyRound className="h-5 w-5" /></span><div><h2 className="font-black">平台管理密码</h2><p className="text-xs text-[#667085]">可与管理员自己的登录密码二选一完成敏感操作确认。</p></div></div><div className="mt-4 grid grid-cols-2 gap-3"><select value={managementForm.action} onChange={(event) => setManagementForm((current) => ({ ...current, action: event.target.value as typeof current.action }))} className="h-10 rounded-xl border border-[#d0d5dd] px-3 text-sm"><option value="generate">生成随机管理密码</option><option value={state.managementPasswordSet ? "change" : "set"}>{state.managementPasswordSet ? "修改管理密码" : "设置管理密码"}</option>{state.managementPasswordSet && <option value="remove">移除管理密码</option>}</select>{managementForm.action !== "generate" && <input type="password" placeholder={state.managementPasswordSet ? "当前管理密码" : "当前无需填写"} value={managementForm.currentPassword} onChange={(event) => setManagementForm((current) => ({ ...current, currentPassword: event.target.value }))} className="h-10 rounded-xl border border-[#d0d5dd] px-3 text-sm" />}{managementForm.action !== "generate" && managementForm.action !== "remove" && <input type="password" placeholder="新管理密码（字母+数字，至少8位）" value={managementForm.newPassword} onChange={(event) => setManagementForm((current) => ({ ...current, newPassword: event.target.value }))} className="col-span-2 h-10 rounded-xl border border-[#d0d5dd] px-3 text-sm" />}</div>{generatedPassword && <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3"><p className="text-xs font-bold text-amber-800">仅显示一次</p><p className="mt-1 select-all break-all font-mono text-base font-black text-[#101828]">{generatedPassword}</p></div>}<button type="button" onClick={() => void updateManagementPassword()} disabled={saving} className="mt-4 rounded-xl bg-[#101828] px-4 py-2.5 text-sm font-bold text-white">确认管理密码操作</button></div>
-        <div className="rounded-2xl border border-[#d0d5dd] bg-white p-5"><div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><CheckCircle2 className="h-5 w-5" /></span><div><h2 className="font-black">升级后权限体检</h2><p className="text-xs text-[#667085]">数据库独立保存，不随代码覆盖；每次读取都重新校验。</p></div></div><div className="mt-4 grid grid-cols-2 gap-2 text-xs"><div className="rounded-xl bg-[#f9fafb] p-3">授权档案缺失 <strong className="float-right">{payload?.health?.missing_profile_count ?? "—"}</strong></div><div className="rounded-xl bg-[#f9fafb] p-3">校验和异常 <strong className="float-right">{payload?.health?.invalid_checksum_count ?? "—"}</strong></div><div className="rounded-xl bg-[#f9fafb] p-3">孤儿档案 <strong className="float-right">{payload?.health?.orphan_profile_count ?? "—"}</strong></div><div className="rounded-xl bg-[#f9fafb] p-3">过期解锁会话 <strong className="float-right">{payload?.health?.expired_session_count ?? "—"}</strong></div></div></div>
-      </div>
+        <div className="rounded-2xl border border-[#d0d5dd] bg-white p-5"><div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-amber-50 text-amber-700"><KeyRound className="h-5 w-5" /></span><div><h2 className="font-black">平台管理密码</h2><p className="text-xs text-[#667085]">超级管理员可以在本人的登录密码和平台管理密码中任选一种验证。</p></div></div><div className="mt-4 grid grid-cols-2 gap-3"><select value={managementForm.action} onChange={(event) => setManagementForm((current) => ({ ...current, action: event.target.value as typeof current.action }))} className="h-10 rounded-xl border border-[#d0d5dd] px-3 text-sm"><option value="generate">生成随机管理密码</option><option value={state.managementPasswordSet ? "change" : "set"}>{state.managementPasswordSet ? "修改管理密码" : "设置管理密码"}</option>{state.managementPasswordSet && <option value="remove">移除管理密码</option>}</select>{state.managementPasswordSet && <input type="password" placeholder="当前管理密码" autoComplete="current-password" value={managementForm.currentPassword} onChange={(event) => setManagementForm((current) => ({ ...current, currentPassword: event.target.value }))} className="h-10 rounded-xl border border-[#d0d5dd] px-3 text-sm" />}{managementForm.action !== "generate" && managementForm.action !== "remove" && <input type="password" placeholder="新管理密码（字母+数字，至少8位）" value={managementForm.newPassword} onChange={(event) => setManagementForm((current) => ({ ...current, newPassword: event.target.value }))} className="col-span-2 h-10 rounded-xl border border-[#d0d5dd] px-3 text-sm" />}</div>{generatedPassword && <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3"><p className="text-xs font-bold text-amber-800">仅显示一次</p><p className="mt-1 select-all break-all font-mono text-base font-black text-[#101828]">{generatedPassword}</p></div>}<button type="button" onClick={() => void updateManagementPassword()} disabled={saving || (state.managementPasswordSet && !managementForm.currentPassword)} className="mt-4 rounded-xl bg-[#101828] px-4 py-2.5 text-sm font-bold text-white">确认管理密码操作</button></div>
+        <section className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
+          <h2 className="font-semibold">账号与权限检查</h2>
+          <p className="text-sm text-[var(--muted-foreground)]">查看已启用的权限和账号授权记录。</p>
+          <button type="button" className="text-sm font-medium text-[var(--primary)] hover:underline" onClick={() => setSection("accounts")}>查看检查结果</button>
+        </section>
+      </div>}
+      {section === "audit" && <AdminGovernanceAuditTable token={token} administratorNames={administratorNames} actionLabels={ACTION_LABELS}
+        permissionLabels={new Map(catalog.map(({key,label}) => [key,label]))} initialFocus={auditFocus} />}
 
-      <div className="overflow-hidden rounded-2xl border border-[#d0d5dd] bg-white"><div className="border-b border-[#eaecf0] px-5 py-4"><h2 className="font-black">管理员操作审计</h2><p className="mt-1 text-xs text-[#667085]">允许、拒绝、密码失败、资料与权限变更均只追加不可修改；不记录密码、密钥或提示词正文。</p></div><div className="max-h-[430px] overflow-auto"><table className="w-full text-left text-xs"><thead className="sticky top-0 bg-[#f9fafb] text-[#667085]"><tr><th className="px-4 py-3">时间</th><th className="px-4 py-3">操作者</th><th className="px-4 py-3">动作</th><th className="px-4 py-3">结果</th><th className="px-4 py-3">权限/原因</th><th className="px-4 py-3">IP</th></tr></thead><tbody className="divide-y divide-[#eaecf0]">{(payload?.audit || []).map((audit) => <tr key={audit.id} className="hover:bg-[#f9fafb]"><td className="whitespace-nowrap px-4 py-3">{formatDate(audit.created_at)}</td><td className="px-4 py-3 font-bold">{administratorNames.get(audit.actor_id || "") || audit.actor_id || "系统"}</td><td className="px-4 py-3">{ACTION_LABELS[audit.action] || audit.action}</td><td className="px-4 py-3"><span className={`rounded-full px-2 py-1 font-bold ${audit.result === "success" || audit.result === "allowed" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>{audit.result === "success" ? "成功" : audit.result === "allowed" ? "放行" : audit.result === "denied" ? "拒绝" : "失败"}</span></td><td className="px-4 py-3 text-[#667085]">{audit.permission_key || audit.reason_code || "—"}</td><td className="px-4 py-3 font-mono text-[#667085]">{audit.request_ip || "—"}</td></tr>)}</tbody></table></div></div>
-
-      {showCreate && (
-        <div
-          className="fixed inset-0 z-[170] grid place-items-center bg-black/45 p-6 backdrop-blur-[2px]"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setShowCreate(false);
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="create-admin-title"
-            className="max-h-[calc(100vh-48px)] w-full max-w-5xl overflow-y-auto rounded-2xl bg-white shadow-2xl"
-            data-testid="add-administrator-dialog"
-          >
-            <div className="sticky top-0 z-10 flex items-start justify-between border-b border-[#eaecf0] bg-white px-6 py-5">
-              <div>
-                <p className="text-xs font-bold text-[#067647]">内部人员账号</p>
-                <h2 id="create-admin-title" className="mt-1 text-xl font-black">添加管理员并一次性授权</h2>
-                <p className="mt-1 text-xs text-[#667085]">优先从已注册会员中选择；也可为尚未注册的内部人员新建独立账号。</p>
-              </div>
-              <button type="button" aria-label="关闭" onClick={() => setShowCreate(false)} className="grid h-9 w-9 place-items-center rounded-xl border border-[#d0d5dd]">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="space-y-5 p-6">
+      {showCreate && <AdminPermissionDialog title={createStep === "account" ? "添加管理员" : "选择授权"}
+        subtitle={createStep === "permissions" ? (createMode === "promote" ? selectedCandidate?.display_name || selectedCandidate?.username : createForm.displayName || createForm.username) : undefined}
+        testId="add-administrator-dialog" step={createStep} busy={saving}
+        dirty={Boolean(selectedCandidateId || createForm.username || createForm.displayName || createForm.phone || createForm.email || createForm.password || createForm.permissionKeys.length)}
+        message={error || notice} error={Boolean(error)}
+        onClose={() => { setShowCreate(false); setError(""); setNotice(""); setSelectedCandidateId(""); setCandidateSearch(""); setCreatePermissionSearch(""); setCreatePermissionGroupFilter(""); setCreateCoreGrantConfirmation(""); setCreateForm({ username: "", displayName: "", phone: "", email: "", password: "", permissionKeys: [] }); }}
+        footer={createStep === "account" ? <button type="button"
+          disabled={createMode === "promote" ? !selectedCandidate?.eligible : !createForm.username.trim() || !createForm.displayName.trim() || !createForm.password}
+          onClick={() => { setError(""); setCreateStep("permissions"); }}>下一步：选择权限</button> : <>
+            <span>已选 {createForm.permissionKeys.length} 项权限</span>
+            <button type="button" disabled={saving} onClick={() => setCreateStep("account")}>返回账号</button>
+            <button type="button" disabled={saving || !catalogReady || !createCoreConfirmed || (createMode === "promote" && !selectedCandidate?.eligible)}
+              data-testid="confirm-add-administrator" onClick={() => void createAdministrator()}>{saving ? "保存中…" : createMode === "promote" ? "确认授权" : "确认创建"}</button>
+          </>}>
+        {createStep === "account" ? <div className="space-y-3">
               <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f2f4f7] p-1" role="tablist" aria-label="添加管理员方式">
                 <button
                   type="button"
@@ -1142,81 +1076,38 @@ export function SuperAdminGovernancePanel({
                 </div>
               )}
 
-              <div>
-                <div className="mb-3">
-                  <h3 className="text-sm font-black">勾选后台权限</h3>
-                  <p className="mt-1 text-xs text-[#667085]">不勾选即不授权；以后新增的后台能力不会自动加入。</p>
-                </div>
-                <div className="mb-4 rounded-2xl border border-[#d0d5dd] bg-[#f9fafb] p-4">
-                  <p className="text-xs font-black text-[#475467]">从岗位草稿开始</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {ADMIN_JOB_TEMPLATES.map((template) => (
-                      <button
-                        key={template.id}
-                        type="button"
-                        title={template.description}
-                        onClick={() => applyJobTemplate(template.id, "create")}
-                        className={`rounded-lg border px-3 py-2 text-xs font-bold ${activeCreateTemplate === template.id ? "border-[#079455] bg-[#ecfdf3] text-[#067647]" : "border-[#d0d5dd] bg-white text-[#344054] hover:border-[#079455] hover:text-[#067647]"}`}
-                      >
-                        {template.label} · {normalizeDelegableAdminPermissionKeys(template.permissionKeys).length}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
-                    <div className="rounded-xl bg-[#eff8ff] p-3 text-[#175cd3]">
-                      <p className="font-black">生效入口 · {createVisibleSurfaces.length}</p>
-                      <p className="mt-1 leading-5 text-[#475467]">{createVisibleSurfaces.length > 0 ? createVisibleSurfaces.map((surface) => surface.label).join("、") : "暂无后台入口"}</p>
-                    </div>
-                    <div className={`rounded-xl p-3 ${createCoreTechnologyPermissions.length > 0 ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>
-                      <p className="font-black">核心技术 · {createCoreTechnologyPermissions.length > 0 ? "部分开放" : "完全隐藏"}</p>
-                      <p className="mt-1 leading-5 text-[#475467]">{createCoreTechnologyPermissions.length > 0 ? createCoreTechnologyPermissions.map((permission) => permission.label).join("、") : "不加载受保护能力"}</p>
-                    </div>
-                    <div className="rounded-xl bg-white p-3 text-[#475467]" data-testid="create-admin-permission-dependency-preview">
-                      <p className="font-black">依赖自动补齐 · {createDependencyPermissions.length}</p>
-                      <p className="mt-1 leading-5">{createDependencyPermissions.length > 0 ? createDependencyPermissions.map((permission) => permission.label).join("、") : "选择高级权限后自动显示"}</p>
-                    </div>
-                  </div>
-                </div>
+        </div> : <div className="space-y-3">
+          <label className="text-sm">岗位模板　<select aria-label="岗位模板" value={activeCreateTemplate} onChange={event => applyJobTemplate(event.target.value, "create")} className="rounded-md border px-2 py-1">
+            <option value="">自定义权限</option>{ADMIN_JOB_TEMPLATES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+          </select></label>
                 {createCoreTechnologyPermissions.length > 0 && (
-                  <label role="alert" className="mb-4 flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900" data-testid="create-admin-core-technology-warning">
+                  <label className="mb-4 flex items-start gap-3 rounded-md border border-[var(--border)] p-3 text-sm" data-testid="create-admin-core-technology-warning">
                     <input
                       type="checkbox"
                       checked={createCoreConfirmed}
                       onChange={(event) => setCreateCoreGrantConfirmation(event.target.checked ? createCoreFingerprint : "")}
-                      className="mt-0.5 h-4 w-4 shrink-0 accent-rose-700"
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--primary)]"
                     />
-                    <span><strong className="block">确认向新管理员开放核心技术权限</strong><span className="mt-1 block text-xs leading-5">将开放：{createCoreTechnologyPermissions.map((permission) => permission.label).join("、")}。确认前不能创建或授权管理员。</span></span>
+                    <span><strong className="block">确认向新管理员授予敏感权限</strong><span className="mt-1 block text-xs leading-5">将开放：{createCoreTechnologyPermissions.map((permission) => permission.label).join("、")}。确认前不能创建或授权管理员。</span></span>
                   </label>
                 )}
                 <PermissionCatalogMatrix
-                  catalog={catalog}
+                  catalog={delegableCatalog}
                   selectedKeys={createForm.permissionKeys}
                   search={createPermissionSearch}
                   groupFilter={createPermissionGroupFilter}
                   onSearchChange={setCreatePermissionSearch}
                   onGroupFilterChange={setCreatePermissionGroupFilter}
                   onToggle={(permissionKey) => togglePermission(permissionKey, "create")}
-                  columns={3}
                   testIdPrefix="create-admin-permission"
                 />
-              </div>
-
-              <div className="flex justify-end gap-2 border-t border-[#eaecf0] pt-4">
-                <button type="button" onClick={() => setShowCreate(false)} className="rounded-xl border border-[#d0d5dd] px-4 py-2.5 text-sm font-bold">取消</button>
-                <button
-                  type="button"
-                  disabled={saving || !catalogReady || !createCoreConfirmed || (createMode === "promote" && !selectedCandidateId)}
-                  onClick={() => void createAdministrator()}
-                  className="rounded-xl bg-[#079455] px-5 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
-                  data-testid="confirm-add-administrator"
-                >
-                  {saving ? "处理中…" : createMode === "promote" ? "授权为管理员" : "创建管理员"}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+            <details data-testid="create-admin-permission-dependency-preview" className="border-t py-2 text-sm">
+              <summary>查看授权后的菜单（{createVisibleSurfaces.length}）</summary>
+              <p>{createVisibleSurfaces.map(item => item.label).join("、") || "无"}</p>
+              <p>关联权限：{createDependencyPermissions.map(item => item.label).join("、") || "无"}</p>
+            </details>
+        </div>}
+      </AdminPermissionDialog>}
     </section>
   );
 }

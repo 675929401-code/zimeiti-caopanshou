@@ -66,7 +66,7 @@ import { resolveChatReplyLimit } from "@/lib/llm-reply-limit";
 import { readFileSync as readQuotePinFile } from "node:fs";
 import { join as quotePinPath } from "node:path";
 import { composeLlmRequestMessages, resolveLinkedModelRuntime, isStoryboardTextOnlyAgent, shouldAutoEnableRuntimeWebSearch, buildLlmChatRequest, readStandardSnapshot, prepareStandardLlmRequest, assertQuoteExpectation, LlmQuotePreparationError, STANDARD_AGENT_FIELDS, STANDARD_MODEL_FIELDS, STANDARD_SETTING_KEYS } from "@/lib/server/llm-standard-request-preparation";
-import { authorizeCoverAnalysisWorkflow, CoverAnalysisAuthorityError, COVER_ANALYSIS_RUNTIME_FIELDS, type AuthorizedCoverAnalysisWorkflow } from "@/lib/server/cover-analysis-authority";
+import { authorizeCoverAnalysisWorkflow, coverAnalysisBillingMatches, CoverAnalysisAuthorityError, COVER_ANALYSIS_RUNTIME_FIELDS, type AuthorizedCoverAnalysisWorkflow } from "@/lib/server/cover-analysis-authority";
 import { prepareCoverAnalysisMessages } from "@/lib/server/cover-analysis-message-preparation";
 import { quoteLlmStreamReservation, reserveLlmStreamCredits, releaseLlmStreamCredits, recoverLlmCreditReservations, LlmCreditReservationError, type LlmStreamReservation } from "@/lib/llm-credit-reservation";
 import { getProductionLlmModelById, getProductionLlmModelByName } from "@/lib/production-data-source";
@@ -109,6 +109,7 @@ import {
   resolveLlmRequestLeaseSeconds,
   type LlmRequestAttemptExecution,
   validateLlmClientRequestId,
+  type LlmDispatchProvenance,
 } from "@/lib/llm-request-idempotency";
 import { handleSkillChat } from "@/lib/skill-chat-handler";
 import {
@@ -132,7 +133,7 @@ import {
   ProviderAdmissionUnavailableError,
   type ProviderAdmissionLease,
 } from "@/lib/provider-admission-control";
-import { NextRequest } from "next/server";
+import { after, NextRequest } from "next/server";
 import { currentTextModelGenerationAdmission, TextModelGenerationAdmissionError } from "@/lib/server/text-model-generation-admission";
 
 // ⚡ 流式路由强制动态渲染 — 防止 Next.js 静态优化缓冲 SSE
@@ -470,6 +471,7 @@ export async function POST(request: Request) {
         userId,
         skipFields: ["agentName", "agent_name"],
         preVerifiedUser: _preVerifiedUser,
+        scheduleAudit: after,
       });
       if (securityBlock) return securityBlock;
     }
@@ -480,8 +482,9 @@ export async function POST(request: Request) {
     // 模型调用、请求占位或计费链，避免前端把 HTTP 400 误显示为“网络异常”。
     const lastGuardUser = [...messages].reverse().find((m: { role: string }) => m.role === "user");
     const lastGuardText = messageText(lastGuardUser?.content);
-    const respondToPromptGuard = (guard: GuardResult) => {
-      logGuardBlock({
+    const auditPromptGuard = (guard: GuardResult) => {
+      if (!guard.blocked && !_preVerifiedUser?.userId) return;
+      after(() => logGuardBlock({
         user_id: _preVerifiedUser?.userId || "unknown",
         user_display_name: _preVerifiedUser?.displayName || _preVerifiedUser?.username,
         user_ip: request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "api",
@@ -492,7 +495,15 @@ export async function POST(request: Request) {
         reason: guard.reason || "提示词注入拦截",
         matched_patterns: guard.matchedPatterns,
         blocked_at: new Date().toISOString(),
-      }).catch(() => {});
+        decision: guard.blocked ? "block" : "observe",
+        trace_ref: performanceTrace?.correlation.trace_id,
+        agent_ref: agentId,
+        conversation_ref: conversationId,
+        rule_ids: guard.ruleIds,
+      }));
+    };
+    const respondToPromptGuard = (guard: GuardResult) => {
+      auditPromptGuard(guard);
       return promptGuardAssistantResponse(getBlockMessage(guard.reason, agentName), stream !== false);
     };
 
@@ -506,9 +517,8 @@ export async function POST(request: Request) {
     }
     if (!bipStep(agentId) && !_preSecurityBypassAuthorized && lastGuardText) {
         const guard = await checkPromptInjectionAsync(lastGuardText, { isAdmin: false });
-        if (guard.blocked) {
-          return respondToPromptGuard(guard);
-        }
+        if (guard.blocked) return respondToPromptGuard(guard);
+        if (guard.riskLevel !== "safe") auditPromptGuard(guard);
     }
 
 
@@ -841,7 +851,7 @@ export async function POST(request: Request) {
       isCanvasInternalWorkflow ? Promise.resolve("") : getGlobalSystemPrefix(client),
       // 5. 用户分类权限（async IIFE 包装，防止 .single() 返回的 PromiseLike 无 .catch() 方法）
       // 6. 全部分类列表（v4：并入并行，省去串行等待）
-      client.from("categories").select("id, name, visibility, is_active"),
+      client.from("categories").select("id, name, visibility, is_active,independent_member_access"),
     ]);
 
     const __t2 = Date.now();
@@ -870,7 +880,7 @@ export async function POST(request: Request) {
         { status: 403, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } },
       );
     }
-    const dispatchCategory = uniqueAgentCategory(allCategoriesResult?.data as {name:string;visibility?:string}[] | null,agentRow?.category);
+    const dispatchCategory = uniqueAgentCategory(allCategoriesResult?.data as {id:string;name:string;visibility?:string;is_active?:boolean;independent_member_access?:boolean}[] | null,agentRow?.category);
     if (agentRow && (allCategoriesResult?.error || !dispatchCategory)) {
       return new Response(JSON.stringify({ error: "无法核实智能体所属分类", code: "AGENT_CATEGORY_AUTHORITY_UNAVAILABLE", retryable: true }),
         { status: 503, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -912,7 +922,7 @@ export async function POST(request: Request) {
         id: String(agentId || ""),
         name: String(agentRow.name || ""),
         category: agentRow.category == null ? null : String(agentRow.category),
-      });
+      }, dispatchCategory);
       if (!navigationKey || !permission.agentNavigationKeys.includes(navigationKey) || (agentRow.category === "自用" && !hasCurrentSelfUseGrant(permission))) {
         return new Response(
           JSON.stringify({
@@ -950,7 +960,7 @@ export async function POST(request: Request) {
         );
       }
       if (agentCategory) {
-        const allCats = (allCategoriesResult?.data as { id: string; name: string; visibility?: string; is_active?: boolean }[] | null) || [];
+        const allCats = (allCategoriesResult?.data as { id: string; name: string; visibility?: string; is_active?: boolean; independent_member_access?: boolean }[] | null) || [];
         const agentCat = allCats.find((c: { name: string }) => c.name === agentCategory);
         if (!agentCat || agentCat.is_active === false || agentCat.visibility === "private") {
           return new Response(
@@ -970,7 +980,7 @@ export async function POST(request: Request) {
           id: String(agentId || ""),
           name: String(agentRow.name || ""),
           category: agentCategory,
-        });
+        }, agentCat);
         if (!navigationKey || !allowedNavigationKeys.includes(navigationKey)) {
           return new Response(
             JSON.stringify({ error: "您暂无该智能体导航栏的使用权限，请联系管理员开通", code: "CATEGORY_ACCESS_DENIED" }),
@@ -1427,6 +1437,14 @@ export async function POST(request: Request) {
         { status: 503, headers: { "Content-Type": "application/json" } },
       );
     }
+    if (authorizedCoverWorkflow && !coverAnalysisBillingMatches(authorizedCoverWorkflow, selectedModelBillingSnapshot.priceSnapshot)) {
+      return new Response(JSON.stringify({
+        error: "拆解计价已更新，请重新准备并确认费用；本次未调用模型或扣费",
+        code: "COVER_PREPARATION_STALE",
+        retryable: false,
+        retry_safe: true,
+      }), { status: 409, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "X-LLM-Retry-Safe": "true" } });
+    }
     publicModelId = selectedModelBillingSnapshot.publicModelId;
     if (userRole !== "admin") {
       await recoverLlmCreditReservations(verifiedUserId!);
@@ -1443,6 +1461,23 @@ export async function POST(request: Request) {
 
     console.log(`[LLM] Model selection: model_overridden=${!!model_overridden}, requestModel=${model}, agentModel=${agentModel || "none"}, presetModelName=${modelPresetConfig?.model_name || "none"}, useModel=${useModel}, agentId=${agentId || "none"}`);
     
+    const boundedMetadata = (value: unknown, maximumLength: number): string | null =>
+      typeof value === "string" && value.trim() && Array.from(value).length <= maximumLength
+        ? value
+        : null;
+    const cardId = agentRow?.source === "llm" && !authorizedCoverWorkflow
+      && !mangaSkillOrchestration && !isCanvasInternalWorkflow
+      ? boundedMetadata(agentRow.id, 128)
+      : null;
+    const revision = Number(agentRow?.config_revision);
+    const dispatchProvenance: LlmDispatchProvenance = {
+      cardId,
+      cardName: cardId ? boundedMetadata(agentRow?.name, 128) : null,
+      cardRevision: cardId && Number.isSafeInteger(revision) && revision > 0 ? revision : null,
+      promptSha256: null,
+      modelPublicId: toPublicModelId("chat", selectedModelBillingSnapshot.internalModelId),
+      modelName: boundedMetadata(useModel, 200),
+    };
     let composed;
     try {
       if (authorizedCoverWorkflow) {
@@ -1455,10 +1490,16 @@ export async function POST(request: Request) {
       agentEnableWebSearch, agentTemperature, agentResponseFormat, beginPreparationStage, logger: console,
       loadProfileContext: () => buildBusinessIpConsultationProfileContext({ client, userId: verifiedUserId, agentId, conversationId }),
       loadSkills: async () => (await import("@/lib/skill-registry")).injectSkillsForAgent(agentId),
-      onBasePrompt: (prompt: string, revision: unknown) => console.info("[LLM_PROMPT_AUTHORITY]", JSON.stringify({
-        requestId: performanceTrace!.correlation.request_id, traceId: performanceTrace!.correlation.trace_id,
-        agentId: performanceTrace!.correlation.agent_id, ...agentPromptAuditIdentity(prompt, revision),
-      })),
+      onBasePrompt: (prompt: string, revision: unknown) => {
+        const identity = agentPromptAuditIdentity(prompt, revision);
+        if (cardId && prompt.trim()) dispatchProvenance.promptSha256 = identity.promptDigest;
+        console.info("[LLM_PROMPT_AUTHORITY]", JSON.stringify({
+          requestId: performanceTrace!.correlation.request_id,
+          traceId: performanceTrace!.correlation.trace_id,
+          agentId: performanceTrace!.correlation.agent_id,
+          ...identity,
+        }));
+      },
     });
     } catch (error) {
       if (error instanceof CoverAnalysisAuthorityError) return new Response(JSON.stringify({ error: error.message, code: error.code, retryable: false, retry_safe: true }), {
@@ -1522,6 +1563,7 @@ export async function POST(request: Request) {
         payloadFingerprint: fingerprintLlmRequest(requestFingerprintPayload),
         leaseOwner: createLlmAttemptLeaseOwner(),
         leaseSeconds: resolveLlmRequestLeaseSeconds(agentRow),
+        conversationId: typeof conversationId === "string" ? conversationId : undefined,
       });
       if (claim.action !== "execute") return responseForLlmAttemptClaim(claim);
       activeLlmAttempt = claim.execution;
@@ -1679,7 +1721,7 @@ export async function POST(request: Request) {
     const markLlmProviderStarted = async () => {
       if (!activeLlmAttempt) throw new Error("LLM_ATTEMPT_NOT_CLAIMED");
       if (!llmProviderCallStarted) {
-        activeLlmAttempt = await llmRequestAttemptStore.markProviderCallStarted(activeLlmAttempt);
+        activeLlmAttempt = await llmRequestAttemptStore.markProviderCallStarted(activeLlmAttempt, dispatchProvenance);
         llmProviderCallStarted = true;
       }
       return activeLlmAttempt;

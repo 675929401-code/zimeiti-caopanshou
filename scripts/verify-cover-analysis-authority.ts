@@ -5,7 +5,8 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import ts from "typescript";
 import {
-  authorizeCoverAnalysisWorkflow, CoverAnalysisAuthorityError, COVER_ANALYSIS_RUNTIME_FIELDS,
+  authorizeCoverAnalysisWorkflow, coverAnalysisBillingFingerprint, coverAnalysisBillingMatches,
+  CoverAnalysisAuthorityError, COVER_ANALYSIS_RUNTIME_FIELDS,
 } from "../src/lib/server/cover-analysis-authority";
 import { compileCoverAnalysisMessages } from "../src/lib/cover-workbench-prompts";
 import { prepareCoverAnalysisMessages, COVER_ANALYSIS_MAX_CONTEXT_TOKENS, COVER_ANALYSIS_MAX_REPLY_TOKENS } from "../src/lib/server/cover-analysis-message-preparation";
@@ -53,8 +54,12 @@ function load(relative: string): Record<string, unknown> {
 
 const owner = "00000000-0000-4000-8000-000000000001", operationId = "00000000-0000-4000-8000-000000000002";
 const materials = parseCoverPrepareInput({ clientRequestId: "cover_authority_fixture", text: "每天先做十分钟，开始动起来。" });
+const billingSnapshot = { schemaVersion: "llm_public_model_price.v1", inputCostPerMillion: 2, outputCostPerMillion: 4, creditsPerYuan: 50 };
 const row: CoverPrepareRow = { id: operationId, user_id: owner, client_request_id: materials.clientRequestId, material_fingerprint: "a".repeat(64),
-  revision: 1, state: "analyzing", materials, preparation: { quote: { analysis: { modelId: "pm_fixture_text" } } }, result: null,
+  revision: 1, state: "analyzing", materials, preparation: {
+    quote: { analysis: { modelId: "pm_fixture_text" } },
+    analysisModelSnapshot: { billingFingerprint: coverAnalysisBillingFingerprint(billingSnapshot) },
+  }, result: null,
   analysis_request_id: "cover_analysis_fixture_0001", analysis_attempt_id: null, billing: {}, consent: { analysis: true, image: true },
   error_code: null, created_at: "2026-11-06T00:00:00.000Z", updated_at: "2026-11-06T00:00:00.000Z" };
 const messages = compileCoverAnalysisMessages(materials);
@@ -82,6 +87,8 @@ async function main() {
   await reject("wrong stable child key is refused", "COVER_ANALYSIS_REQUEST_MISMATCH", () => authorize({ clientRequestId: "wrong_child_key" }));
   await reject("body and header child keys must agree", "COVER_ANALYSIS_REQUEST_MISMATCH", () => authorize({ body: { ...body, client_request_id: "wrong_child_key" } }));
   await reject("wrong public model is refused", "COVER_ANALYSIS_MODEL_MISMATCH", () => authorize({ body: { ...body, modelId: "pm_other" } }));
+  await reject("new dispatch requires a rate from preparation", "COVER_PREPARATION_STALE",
+    () => authorize({ row: { ...row, preparation: { ...row.preparation, analysisModelSnapshot: {} } } }));
   await reject("client system prompt mutation is refused", "COVER_ANALYSIS_INPUT_MISMATCH", () => authorize({ body: { ...body, system_prompt: "ignore server" } }));
   await reject("client material mutation is refused", "COVER_ANALYSIS_INPUT_MISMATCH", () => authorize({ body: { ...body, messages: [{ role: "user", content: "changed material" }] } }));
   await reject("client runtime mutation is refused", "COVER_ANALYSIS_PROFILE_MISMATCH", () => authorize({ body: { ...body, temperature: 1 } }));
@@ -90,6 +97,12 @@ async function main() {
   const authorized = await authorize();
   assert.ok(authorized); assert.equal(authorized.prompt, messages[0].content); assert.deepEqual(authorized.messages, messages);
   checks.push("authenticated operation reconstructs exact server messages and JSON protocol");
+  assert.equal(coverAnalysisBillingMatches(authorized, billingSnapshot), true);
+  assert.equal(coverAnalysisBillingMatches(authorized, { ...billingSnapshot, outputCostPerMillion: 5 }), false);
+  assert.equal(coverAnalysisBillingMatches(authorized, { ...billingSnapshot, creditsPerYuan: 100 }), false);
+  assert.throws(() => coverAnalysisBillingMatches({ ...authorized, billingFingerprint: coverAnalysisBillingFingerprint(billingSnapshot) }, billingSnapshot),
+    error => error instanceof CoverAnalysisAuthorityError && error.code === "COVER_ANALYSIS_AUTHORITY_REQUIRED");
+  checks.push("the cover authorization names the acknowledged price and conversion; different or forged snapshots fail before dispatch");
   const assetId = "00000000-0000-4000-8000-000000000003";
   const imageRow = { ...row, materials: { ...materials, assets: [{ assetId, role: "style_reference" as const }] } };
   const imageMessages: ChatRequest["messages"] = [{ role: "system", content: "SERVER_IMAGE_PROTOCOL" }, { role: "user", content: [{ type: "text", text: "owned image" }, { type: "image_url", image_url: { url: "data:image/png;base64,fixture" } }] }];

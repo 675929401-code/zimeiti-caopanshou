@@ -17,7 +17,9 @@ import { resolveProviderSecret } from "@/lib/provider-secret";
 import { isAutodlComfyuiHostedProtocol } from "@/lib/video-autodl-comfyui-workflow";
 import { markVideoUpstreamSourceExpired } from "@/lib/video-source-expiry";
 import { resolveVideoStreamContentType } from "@/lib/video-stream-prefix";
-import { isStoryboardArchiveExpired, usableStoryboardArchive } from "@/lib/storyboard-video-archive-policy";
+import { isStoryboardArchiveExpired, isStoryboardVideoTask, usableStoryboardArchive } from "@/lib/storyboard-video-archive-policy";
+import { isOwnedVideoPageTask } from "@/lib/server/video-workspace-source";
+import { STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
 import { isVideoHistoryExplicitlyHidden } from "@/lib/video-history-policy";
 import {
   AUTODL_H3_SELFHOST_GATEWAY_ORIGIN,
@@ -55,6 +57,8 @@ function videoDownloadDisposition(name: string, contentType: string) {
 export async function GET(request: NextRequest) {
   const name = request.nextUrl.searchParams.get("name") || "video.mp4";
   const taskId = request.nextUrl.searchParams.get("taskId") || request.nextUrl.searchParams.get("id");
+  const storyboardOnly = request.nextUrl.searchParams.get("surface") === STORYBOARD_WORKSPACE_SURFACE;
+  const videoPageOnly = request.nextUrl.searchParams.get("surface") === "video-page";
   if (!taskId) {
     return NextResponse.json({ error: "下载必须绑定已完成的视频任务" }, { status: 400 });
   }
@@ -79,7 +83,7 @@ export async function GET(request: NextRequest) {
     try {
       const supabase = getSupabaseClient();
 
-      const taskFields = "id, video_url, storage_url, provider_result_url, model_id, user_id, task_id_external, status, source_expired_at, history_hidden_at, task_label, completed_at, storyboard_archive_expires_at";
+      const taskFields = "id, video_url, storage_url, provider_result_url, model_id, user_id, task_id_external, status, source_expired_at, history_hidden_at, task_label, completed_at, storyboard_archive_expires_at, batch_id, client_request_id";
       const readTask = async (allowCrossMember: boolean) => {
         let localQuery = supabase
           .from("video_tasks")
@@ -106,7 +110,7 @@ export async function GET(request: NextRequest) {
       // pass the capability and step-up gate before any cross-member lookup, so
       // 403/404 differences cannot be used to probe whether another task exists.
       let task = await readTask(false);
-      if (!task && isAdmin) {
+      if (!task && !storyboardOnly && !videoPageOnly && isAdmin) {
         const discovery = await authorizeMemberContentDiscovery(
           request,
           identity,
@@ -116,6 +120,12 @@ export async function GET(request: NextRequest) {
         task = await readTask(true);
       }
 
+      if (storyboardOnly && (!task || !isStoryboardVideoTask(task))) {
+        return NextResponse.json({ error: "任务不存在" }, { status: 404 });
+      }
+      if (videoPageOnly && (!task || !await isOwnedVideoPageTask(currentUserId, task))) {
+        return NextResponse.json({ error: "任务不存在" }, { status: 404 });
+      }
       if (task) {
         const contentAccess = await authorizeMemberContentAccess(
           request,

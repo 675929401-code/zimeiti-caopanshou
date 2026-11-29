@@ -10,6 +10,11 @@ export function voicePricingService(modelId: string) {
   return VOICE_PRICING_SERVICES.find(service => service.modelId === modelId);
 }
 
+export function hasVoiceServiceBillingUnit(modelId: string, unit: unknown): boolean {
+  const service = voicePricingService(modelId);
+  return Boolean(service && unit === service.unit);
+}
+
 export function voicePricingSupport(modelId: string) {
   const service = voicePricingService(modelId);
   if (service) return { status: 'supported', description: service.description };
@@ -42,6 +47,10 @@ export function normalizeVoiceModelInput(body: Record<string, unknown>, previous
   if (!Number.isFinite(profitMargin) || profitMargin < 0 || profitMargin > 10000) throw new VoiceModelInputError('加价率必须在0%到10000%之间');
   if (!Number.isSafeInteger(sort) || Math.abs(sort) > 100000) throw new VoiceModelInputError('排序数值无效');
   if (!['千字符', '分钟', '次'].includes(String(value.unit))) throw new VoiceModelInputError('计费单位请选择千字符、分钟或次');
+  const service = voicePricingService(modelId);
+  if (service && (active || !previous.modelId) && !hasVoiceServiceBillingUnit(modelId, value.unit)) {
+    throw new VoiceModelInputError(`该服务的计费单位为${service.unit}，请核对套餐计费数量后保存`, 'VOICE_PRICING_UNIT_MISMATCH');
+  }
   const costPrice = totalPrice / totalChars * voicePricingUnitMultiplier(value.unit);
   if (!Number.isFinite(costPrice) || costPrice <= 0) throw new VoiceModelInputError('模型成本无效');
   return { name, modelId, resourceId, totalPrice, totalChars, costPrice, unit: value.unit, profitMargin, isActive: active ? 1 : 0, sort };

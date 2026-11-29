@@ -8,6 +8,7 @@ import { PublishingCashFundingSchema } from './publishing-cash-contract'
 
 const id = z.string().uuid()
 const revision = z.number().int().positive().max(2147483647)
+const queryRevision = z.preprocess(value => typeof value === 'string' && /^[1-9][0-9]{0,9}$/u.test(value) ? Number(value) : value, revision)
 const requestKey = z.string().min(8).max(160).regex(/^[A-Za-z0-9_.:-]+$/)
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const stamp = z.string().datetime({ offset: true })
@@ -80,7 +81,7 @@ export const PublishingGenericQuerySchema = z.discriminatedUnion('resource', [
   z.object({ resource: z.literal('operation'), id: id.optional(), requestKey: requestKey.optional() }).strict().refine(value => (value.id !== undefined) !== (value.requestKey !== undefined)),
   z.object({ resource: z.literal('records'), page: z.coerce.number().int().min(1).max(1000000).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(30), from: stamp.optional(), to: stamp.optional(), platform: PublishingAuthorizationPlatformSchema.optional() }).strict(),
   z.object({ resource: z.literal('record'), id }).strict(),
-  z.object({ resource: z.literal('profile'), draftId: id, draftVersion: revision }).strict(),
+  z.object({ resource: z.literal('profile'), draftId: id, draftVersion: queryRevision }).strict(),
   z.object({ resource: z.literal('drafts'), page: z.coerce.number().int().min(1).max(1000000).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(30) }).strict(),
   z.object({ resource: z.literal('options'), bindingId: id, option: z.string().min(1).max(100).optional(), query: z.string().max(500).optional(), keyword: z.string().max(100).optional(), regionCode: z.string().max(2).optional() }).strict(),
 ])

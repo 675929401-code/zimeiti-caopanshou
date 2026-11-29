@@ -156,7 +156,7 @@ function ChoiceGroup({title,choices,value,onChange,testId}:{title:string;choices
  </fieldset>;
 }
 
-export function BusinessIpIntake({agentId,conversationId,open,onClose,onPrepare,onSkip,supplement=false}:{agentId:string;conversationId?:string;open:boolean;onClose:()=>void;onPrepare:(text:string,meta?:{businessProfileId?:string})=>void|Promise<void>;onSkip?:()=>void;supplement?:boolean}) {
+export function BusinessIpIntake({agentId,conversationId,open,onClose,onCloseAutoFocus,onPrepare,onSkip,supplement=false}:{agentId:string;conversationId?:string;open:boolean;onClose:()=>void;onCloseAutoFocus?:(event:Event)=>void;onPrepare:(text:string,meta?:{businessProfileId?:string})=>void|Promise<void>;onSkip?:()=>void;supplement?:boolean}) {
  const {state}=useApp();
  const [description,setDescription]=useState('');
  const [values,setValues]=useState<Record<string,string>>({});
@@ -445,7 +445,7 @@ export function BusinessIpIntake({agentId,conversationId,open,onClose,onPrepare,
      ? '例如：已发过30条，但来的人很杂；想保留现有昵称，重新理清人群和内容。'
      : '例如：做过8年幼师，朋友常问亲子沟通，不想让孩子出镜，每周能拍3条。';
   const submit=()=>onPrepare(buildPositioningIntakeText({situation:positioningSituation,goal:positioningGoal,profile:positioningProfile,supplement}));
-  return <Dialog open={open} onOpenChange={value=>{if(!value)onClose();}}><DialogContent className={`${styles.surface} ${styles.businessSurface} flex max-h-[88dvh] flex-col overflow-hidden sm:max-w-xl`} data-testid="business-ip-intake">
+  return <Dialog open={open} onOpenChange={value=>{if(!value)onClose();}}><DialogContent onCloseAutoFocus={onCloseAutoFocus} className={`${styles.surface} ${styles.businessSurface} flex max-h-[88dvh] flex-col overflow-hidden sm:max-w-xl`} data-testid="business-ip-intake">
    <DialogHeader>
     <DialogTitle>{supplement?'补充你的经历或想法':'商业IP定位 · 帮你找到方向'}</DialogTitle>
     <DialogDescription>先选你的起点，下面会换成对应模板。从零个人不用先有产品；实体商家则从真实生意、顾客问题和可拍现场开始。不会的地方可以空着。</DialogDescription>
@@ -519,7 +519,7 @@ export function BusinessIpIntake({agentId,conversationId,open,onClose,onPrepare,
    <span>{field.label} <span className="text-xs text-[var(--text-secondary)]">选填</span></span>
    <textarea value={values[field.id]||''} disabled={isConsultation&&profileControlsDisabled} onChange={e=>{setValues(v=>({...v,[field.id]:e.target.value}));if(isConsultation)setProfileDirty(true);}} aria-label={field.label} rows={field.id==='businessData'?8:field.id==='industryKnowledge'||field.id==='offerAndDelivery'||field.id==='customerEvidence'?4:2} maxLength={field.id==='businessData'?BUSINESS_IP_PROFILE_MAX_DATA:12000} placeholder={field.hint} className="w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm outline-none focus:border-[var(--primary)] disabled:opacity-60" />
  </label>;
- return <Dialog open={open} onOpenChange={value=>{if(!value)onClose();}}><DialogContent className={`${styles.surface} ${styles.businessSurface} flex max-h-[88dvh] flex-col overflow-hidden sm:max-w-2xl`} data-testid="business-ip-intake">
+ return <Dialog open={open} onOpenChange={value=>{if(!value)onClose();}}><DialogContent onCloseAutoFocus={onCloseAutoFocus} className={`${styles.surface} ${styles.businessSurface} flex max-h-[88dvh] flex-col overflow-hidden sm:max-w-2xl`} data-testid="business-ip-intake">
   <DialogHeader><DialogTitle>{supplement?'补充本项目资料':config.title}</DialogTitle><DialogDescription>{supplement?'已有资料不用重填，只写新增或更正；不会的地方可以留空。':config.description} 填写后先进入草稿，发送才开始分析。</DialogDescription></DialogHeader>
   <div className={`${styles.body} min-h-0 space-y-4 overflow-y-auto pr-1`}>
    {isConsultation&&<section className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--muted)]/40 p-3" data-testid="business-profile-manager">

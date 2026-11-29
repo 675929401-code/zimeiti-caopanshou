@@ -67,14 +67,14 @@ export function generateRequestId(): string {
 async function volcRequest(
   endpoint: string,
   body: Record<string, unknown>,
-  options: { resourceId?: string; raw?: boolean } = {}
+  options: { resourceId?: string; raw?: boolean; requestId?: string } = {}
 ) {
   const apiKey = await getActiveApiKey();
   if (!apiKey || !apiKey.trim()) {
     throw new Error('火山引擎未配置 API Key，未调用上游');
   }
   return withVoiceProviderSlot(apiKey, async () => {
-  const requestId = generateRequestId();
+  const requestId = options.requestId || generateRequestId();
   const resourceId = options.resourceId || 'seed-tts-2.0';
 
   const headers: Record<string, string> = {
@@ -342,6 +342,7 @@ export async function synthesizeSpeech(params: {
 // ============ 音频生成 (seed-audio-1.0) ============
 export async function generateAudio(params: {
   textPrompt: string;
+  requestId?: string;
   model?: string;
   references?: Array<{ speaker?: string; audioData?: string; audioUrl?: string }>;
   format?: string;
@@ -349,7 +350,7 @@ export async function generateAudio(params: {
   pitchRate?: number;
   speechRate?: number;
   loudnessRate?: number;
-}): Promise<{ audioUrl: string; duration: number; originalDuration: number }> {
+}): Promise<{ audioUrl: string; duration: number; originalDuration: number; logId?: string }> {
   const {
     textPrompt,
     model = 'seed-audio-1.0',
@@ -381,12 +382,26 @@ export async function generateAudio(params: {
     }));
   }
 
-  const { data } = await volcRequest('/api/v3/tts/create', body);
+  const { data, logId } = await volcRequest('/api/v3/tts/create', body, { requestId: params.requestId });
+  const originalDuration = data?.original_duration;
+  if (typeof originalDuration !== 'number' || !Number.isFinite(originalDuration)
+    || originalDuration <= 0 || originalDuration > 120) {
+    throw new Error('VOICE_PROVIDER_ORIGINAL_DURATION_INVALID');
+  }
+  const mediaType = format === 'wav' ? 'audio/wav'
+    : format === 'ogg_opus' ? 'audio/ogg' : 'audio/mpeg';
+  // The inline result is part of the provider response. It avoids another
+  // network hop and stays usable when a temporary CDN URL is unavailable.
+  const audioUrl = typeof data.audio === 'string' && data.audio
+    ? `data:${mediaType};base64,${data.audio}`
+    : typeof data.url === 'string' ? data.url : '';
+  if (!audioUrl) throw new Error('VOICE_PROVIDER_AUDIO_MISSING');
 
   return {
-    audioUrl: (data as any).url || '',
-    duration: (data as any).duration || 0,
-    originalDuration: (data as any).original_duration || 0,
+    audioUrl,
+    duration: typeof data.duration === 'number' ? data.duration : 0,
+    originalDuration,
+    logId: typeof logId === 'string' && /^[A-Za-z0-9_-]{1,128}$/u.test(logId) ? logId : undefined,
   };
 }
 

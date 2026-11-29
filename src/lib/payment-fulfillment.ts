@@ -1,4 +1,5 @@
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
+import { ensureOnlineRechargeNotification } from "@/lib/user-notification-server";
 
 export type PaymentFulfillmentEvidence = {
   tradeOrderId: string;
@@ -106,6 +107,20 @@ export async function fulfillPaymentOrder(
     || result.provider_transaction_id !== normalizedProviderTransactionId
     || returnedAmount !== normalizedPaidAmount) {
     return { success: false, error: "Atomic payment fulfillment evidence was not confirmed" };
+  }
+
+  try {
+    const { data: order, error: notificationOrderError } = await db.from("payment_orders")
+      .select("trade_order_id,user_id,type,amount,credits_amount")
+      .eq("trade_order_id", normalizedTradeOrderId)
+      .eq("provider_transaction_id", normalizedProviderTransactionId)
+      .eq("status", "paid")
+      .maybeSingle();
+    if (notificationOrderError) console.warn("[充值通知] 到账订单读取失败");
+    if (order) await ensureOnlineRechargeNotification(order);
+  } catch {
+    // Notification delivery must never change the verified financial receipt.
+    console.warn("[充值通知] 到账回执已确认，通知送达待补发");
   }
 
   return {

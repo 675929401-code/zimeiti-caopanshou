@@ -3,9 +3,9 @@ import { mkdir, readdir, rename, stat, unlink, utimes, writeFile } from "node:fs
 import path from "node:path";
 import { getJwtSecretString } from "@/lib/auth";
 import { createSignedExtractLocalVideoParams, createSignedExtractTemporaryVideoParams } from "@/lib/extract-download-signature";
-import { temporaryExtractMediaNetworkOptions } from "@/lib/extract-media-network";
+import { canRetryTemporaryExtractMediaWithPublicDns, temporaryExtractMediaNetworkOptions } from "@/lib/extract-media-network";
 import { resolveAppRuntimeDir } from "@/lib/runtime-paths";
-import { safeFetch } from "@/lib/safe-fetch";
+import { safeFetch, SafeFetchError, type SafeFetchOptions } from "@/lib/safe-fetch";
 
 const FILE_HASH_PATTERN = /^[a-f\d]{24}$/u;
 const CACHE_FILE_PATTERN = /^video_[a-f\d]{24}\.mp4$/u;
@@ -115,8 +115,7 @@ async function ensureCachedVideoFile(
   const networkOptions = options.systemDnsPinned
     ? await temporaryExtractMediaNetworkOptions(parsed)
     : {};
-  const downloaded = await safeFetch(parsed, {
-    ...networkOptions,
+  const downloadOptions: SafeFetchOptions = {
     timeoutMs: 120_000,
     maxBytes: MAX_VIDEO_BYTES,
     maxRedirects: 4,
@@ -127,6 +126,13 @@ async function ensureCachedVideoFile(
       Accept: "video/*,application/octet-stream;q=0.9,*/*;q=0.5",
       "Accept-Encoding": "identity",
     },
+  };
+  const downloaded = await safeFetch(parsed, { ...downloadOptions, ...networkOptions }).catch(error => {
+    if (!(error instanceof SafeFetchError) || error.code !== "IP_FORBIDDEN"
+      || !canRetryTemporaryExtractMediaWithPublicDns(networkOptions)) throw error;
+    // A local proxy can synthesize the address of a redirected CDN. Resolve
+    // every hop through the public resolver and keep the socket IP pinned.
+    return safeFetch(parsed, { ...downloadOptions, networkPolicy: "fixed-public-dns-pinned" });
   });
   if (downloaded.buffer.byteLength < 1_000) throw new Error("EXTRACTION_VIDEO_CACHE_EMPTY");
 

@@ -100,6 +100,10 @@ export async function assertCoverStyleReleaseCurrent(row: CoverPrepareRow) {
       if (current.releaseId !== workflow.releaseId || current.snapshotSha256 !== workflow.snapshotSha256
         || !frozenModel || selected.id !== frozenModel.id || selected.fingerprint !== frozenModel.fingerprint)
         throw new CoverPrepareError("COVER_PREPARATION_STALE", "共用规则或分析模型已有变化，请保留输入重新准备；本次未调用模型或扣费");
+      if (!row.preparation.reuseAnalysisOperationId &&
+        (!frozenModel.billingFingerprint || selected.billingFingerprint !== frozenModel.billingFingerprint)) {
+        throw new CoverPrepareError("COVER_PREPARATION_STALE", "拆解计价已更新，请重新准备并确认费用；本次未调用模型或扣费");
+      }
     } catch (error) {
       if (error instanceof CoverPrepareError) throw error;
       throw new CoverPrepareError("COVER_PREPARATION_STALE", "当前拆解配置暂不可用，请保留输入并核对配置；本次未调用模型或扣费");

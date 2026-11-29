@@ -20,6 +20,23 @@ const AGENT_NAVIGATION_KEYS = new Set<string>(
   AGENT_NAVIGATION_OPTIONS.map((item) => item.key),
 );
 
+const INDEPENDENT_AGENT_CATEGORY_KEY = /^category:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
+
+export type AgentCategoryAuthority = {
+  id?: string;
+  independent_member_access?: boolean | null;
+};
+
+export function isIndependentAgentCategoryKey(value: unknown): value is string {
+  return typeof value === "string" && INDEPENDENT_AGENT_CATEGORY_KEY.test(value);
+}
+
+export function getIndependentAgentCategoryKey(category?: AgentCategoryAuthority | null): string | null {
+  if (!category?.independent_member_access || !category.id) return null;
+  const key = "category:" + category.id;
+  return isIndependentAgentCategoryKey(key) ? key : null;
+}
+
 type NavigationAgent = {
   id: string;
   name: string;
@@ -42,14 +59,17 @@ export function normalizeAllowedAgentCategoryIds(value: unknown): string[] {
 }
 
 export function normalizeAllowedAgentNavigationKeys(value: unknown): string[] {
-  return normalizeAllowedAgentCategoryIds(value).filter((key) => AGENT_NAVIGATION_KEYS.has(key));
+  return normalizeAllowedAgentCategoryIds(value).filter(isAgentNavigationKey);
 }
 
 export function isAgentNavigationKey(value: unknown): value is string {
-  return typeof value === "string" && AGENT_NAVIGATION_KEYS.has(value);
+  return isIndependentAgentCategoryKey(value) || (typeof value === "string" && AGENT_NAVIGATION_KEYS.has(value));
 }
 
-export function getAgentNavigationKey(agent: NavigationAgent): string | null {
+export function getAgentNavigationKey(agent: NavigationAgent, category?: AgentCategoryAuthority | null): string | null {
+  if (category?.independent_member_access && agent.category !== "自用") {
+    return getIndependentAgentCategoryKey(category);
+  }
   const key = authorizationCategory({
     id: String(agent.id || ""),
     name: String(agent.name || ""),
@@ -63,8 +83,9 @@ export function isAgentAuthorizedInSnapshot(
   agent: NavigationAgent,
   agentIds: ReadonlySet<string>,
   navigationKeys: ReadonlySet<string>,
+  category?: AgentCategoryAuthority | null,
 ): boolean {
-  const key = getAgentNavigationKey(agent);
+  const key = getAgentNavigationKey(agent, category);
   return Boolean(key && agentIds.has(agent.id) && navigationKeys.has(key));
 }
 
@@ -90,17 +111,17 @@ export function getAuthorizedAgentDisplayKeys(
  */
 export function resolveAllowedAgentNavigationKeys(
   value: unknown,
-  legacyCategories: ReadonlyArray<{ id: unknown; name: unknown }> = [],
+  legacyCategories: ReadonlyArray<{ id: unknown; name: unknown; independent_member_access?: boolean | null }> = [],
   agents: ReadonlyArray<NavigationAgent> = [],
 ): string[] {
   const stored = normalizeAllowedAgentCategoryIds(value);
-  const stable = stored.filter((key) => AGENT_NAVIGATION_KEYS.has(key));
+  const stable = stored.filter(isAgentNavigationKey);
   if (stable.length > 0) return stable;
   if (stored.length === 0) return [];
 
   const allowedLegacyNames = new Set(
     legacyCategories
-      .filter((category) => stored.includes(String(category.id || "")))
+      .filter((category) => stored.includes(String(category.id || "")) && !category.independent_member_access)
       .map((category) => String(category.name || ""))
       .filter(Boolean),
   );

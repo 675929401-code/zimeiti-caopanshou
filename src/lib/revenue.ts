@@ -297,8 +297,8 @@ export async function getUserRevenueStats(options: {
  * 每条记录含用户/模型/类型/金额/时间
  */
 export async function getRevenueDetails(options: {
-  startDate?: string;
-  endDate?: string;
+  startAt?: string | null;
+  endBefore?: string | null;
   userId?: string;
   recordType?: string;
   page?: number;
@@ -313,10 +313,11 @@ export async function getRevenueDetails(options: {
     .from("revenue_records")
     .select("id, user_id, model_id, cost_price, selling_price, profit, is_admin, billing_exempt, record_type, task_id, created_at, credits_charged, cash_charged", { count: "exact" })
     .eq("billing_exempt", false)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
 
-  if (options.startDate) query = query.gte("created_at", options.startDate);
-  if (options.endDate) query = query.lte("created_at", `${options.endDate} 23:59:59`);
+  if (options.startAt) query = query.gte("created_at", options.startAt);
+  if (options.endBefore) query = query.lt("created_at", options.endBefore);
   if (options.userId) query = query.eq("user_id", options.userId);
   if (options.recordType) query = query.eq("record_type", options.recordType);
 

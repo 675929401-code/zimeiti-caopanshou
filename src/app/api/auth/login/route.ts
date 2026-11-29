@@ -1,3 +1,4 @@
+import { writeLoginLog } from "@/lib/server/login-log";
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, randomBytes } from "crypto";
 import { createToken, verifyPassword } from "@/lib/auth";
@@ -38,33 +39,6 @@ function hashUserAgent(userAgent: string): string {
   return createHash("sha256").update(userAgent).digest("hex").substring(0, 32);
 }
 
-async function writeLoginLog(params: {
-  userId: string;
-  username: string;
-  displayName: string;
-  ip: string;
-  userAgent: string;
-  method: string;
-  status: "success" | "failed";
-  failReason?: string;
-}) {
-  try {
-    const client = getSupabaseClient();
-    await client.from("login_logs").insert({
-      user_id: params.userId,
-      username: params.username,
-      display_name: params.displayName,
-      ip_address: params.ip,
-      user_agent: params.userAgent,
-      login_method: params.method,
-      status: params.status,
-      fail_reason: params.failReason || null,
-    });
-  } catch (err) {
-    console.error("[auth/login] Write login log error:", err);
-  }
-}
-
 async function findSupabaseUserByInput(input: string): Promise<UserRow | null> {
   const client = getSupabaseClient();
   const selectFields =
@@ -88,7 +62,7 @@ async function findSupabaseUserByInput(input: string): Promise<UserRow | null> {
   );
 }
 
-async function rejectLogin(params: {
+async function rejectLogin(request: NextRequest, params: {
   input: string;
   clientIP: string;
   userAgent: string;
@@ -97,12 +71,10 @@ async function rejectLogin(params: {
   status?: number;
   code?: string;
 }) {
-  await writeLoginLog({
+  await writeLoginLog(request, {
     userId: params.user?.id || "unknown",
     username: params.user?.username || params.input,
     displayName: params.user?.display_name || "",
-    ip: params.clientIP,
-    userAgent: params.userAgent,
     method: "password",
     status: "failed",
     failReason: params.reason,
@@ -136,6 +108,7 @@ async function rejectLogin(params: {
 export async function POST(request: NextRequest) {
   const clientIP = getAuthSessionClientIP(request);
   if (!clientIP) {
+    await writeLoginLog(request,{method:"password",status:"failed",failReason:"登录网络地址未能核验"});
     return NextResponse.json(
       { error: "登录入口暂未获得可信网络地址，请稍后重试", code: "CLIENT_IP_UNAVAILABLE" },
       { status: 503 },
@@ -170,7 +143,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!user) {
-      return rejectLogin({
+      return rejectLogin(request, {
         input,
         clientIP,
         userAgent,
@@ -180,7 +153,7 @@ export async function POST(request: NextRequest) {
 
     const userStatus = user.status || (user.is_active ? "active" : "blocked");
     if (userStatus === "blocked") {
-      return rejectLogin({
+      return rejectLogin(request, {
         input,
         clientIP,
         userAgent,
@@ -191,7 +164,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (userStatus === "suspended") {
-      return rejectLogin({
+      return rejectLogin(request, {
         input,
         clientIP,
         userAgent,
@@ -202,7 +175,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!user.is_active || userStatus !== "active") {
-      return rejectLogin({
+      return rejectLogin(request, {
         input,
         clientIP,
         userAgent,
@@ -213,7 +186,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!user.password_hash) {
-      return rejectLogin({
+      return rejectLogin(request, {
         input,
         clientIP,
         userAgent,
@@ -225,7 +198,7 @@ export async function POST(request: NextRequest) {
 
     const valid = await verifyPassword(password, user.password_hash);
     if (!valid) {
-      return rejectLogin({
+      return rejectLogin(request, {
         input,
         clientIP,
         userAgent,
@@ -259,12 +232,10 @@ export async function POST(request: NextRequest) {
       sessionId,
     }, { expiresIn: `${sessionTtlDays}d` });
 
-    void writeLoginLog({
+    await writeLoginLog(request, {
       userId: user.id,
       username: user.username,
       displayName: user.display_name,
-      ip: clientIP,
-      userAgent,
       method: "password",
       status: "success",
     });

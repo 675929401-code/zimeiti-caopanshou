@@ -8,10 +8,38 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { CheckCircle, XCircle, Loader2 } from "lucide-react";
 
+type RefundSummary = {
+  status: "none" | "processing" | "reconciliation_required" | "refunded" | "released" | "unavailable";
+  paid_amount: number | null;
+  wallet_amount: number | null;
+};
+
+type PaymentResultStatus = "loading" | "login" | "unavailable" | "success" | "failed" | "pending"
+  | "checking" | "invalid" | "expired" | "reconciliation" | "refund_processing"
+  | "refund_reconciliation" | "refunded" | "refund_released" | "retrying";
+
+const REFUND_LABELS = {
+  refund_processing: { title: "退款处理中", description: "钱包中的对应金额或积分已冻结，正在等待渠道处理。" },
+  refund_reconciliation: { title: "退款核对中", description: "退款结果尚未核实，原单对应的钱包金额或积分保持冻结。" },
+  refunded: { title: "已退款", description: "本次充值已退款。可在收支记录中查看对应的钱包变动。" },
+  refund_released: { title: "退款未完成", description: "渠道已明确拒绝退款，先前冻结的金额或积分已退回钱包。" },
+} as const;
+
+const PAYMENT_STATUS_COPY: Partial<Record<PaymentResultStatus, { title: string; body: string; auto?: boolean }>> = {
+  loading: { title: "正在核对订单", body: "正在读取本单支付与到账状态。", auto: true },
+  checking: { title: "正在核对订单", body: "正在读取本单支付与到账状态。", auto: true },
+  pending: { title: "等待支付确认", body: "页面会自动查询。若已付款，请勿重复支付。", auto: true },
+  retrying: { title: "暂时无法确认到账", body: "系统会继续核对原订单。已付款请勿重复支付。", auto: true },
+  reconciliation: { title: "到账核对中", body: "到账凭证正在核对，请勿重复支付。", auto: true },
+  expired: { title: "二维码已过期", body: "若已付款，请保留订单号并核对原单。" },
+  failed: { title: "订单支付未完成", body: "若已付款，请保留订单号并核对原单。" },
+};
+
 function PaymentResultContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [status, setStatus] = useState<"loading" | "login" | "unavailable" | "success" | "failed" | "pending" | "checking" | "invalid" | "expired" | "reconciliation">("loading");
+  const [status, setStatus] = useState<PaymentResultStatus>("loading");
+  const [refund, setRefund] = useState<RefundSummary | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [wallet, setWallet] = useState<PaymentWallet | null>(null);
   const [walletPending, setWalletPending] = useState(false);
@@ -23,6 +51,7 @@ function PaymentResultContent() {
   const actorId = auth.user?.id;
   useEffect(() => {
     setOrderInfo(null);
+    setRefund(null);
     setWallet(null);
     setWalletPending(false);
     if (!tradeOrderId) { setStatus("invalid"); return; }
@@ -33,6 +62,14 @@ function PaymentResultContent() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
     const current = () => active && localStorage.getItem("auth_token") === actorToken;
+    const refreshWallet = async () => {
+      setWalletPending(true);
+      const balance = await readPaymentWallet(actorToken);
+      if (current()) {
+        setWallet(balance);
+        setWalletPending(false);
+      }
+    };
     const check = async () => {
       if (!current()) return;
       try {
@@ -47,22 +84,34 @@ function PaymentResultContent() {
         if (response.status === 401) { setStatus("login"); return; }
         if (!response.ok || order?.trade_order_id !== tradeOrderId) { setStatus("unavailable"); return; }
         setOrderInfo({ amount: Number(order.amount), type: order.type, tradeOrderId });
-        if (order?.status === "paid" && order?.balance_credited === true) {
-          setStatus("success");
-          setWalletPending(true);
-          notifyPaymentCredited(actorToken);
-          const balance = await readPaymentWallet(actorToken);
-          if (current()) { setWallet(balance); setWalletPending(false); }
+        const currentRefund = (order.refund ?? null) as RefundSummary | null;
+        setRefund(currentRefund);
+        if (order.status === "refunded" || currentRefund?.status === "refunded") {
+          setStatus("refunded");
+          await refreshWallet();
           return;
         }
-        if (order.status === "reconciliation_required" || order.settlement_status === "reconciliation_required") {
+        if (currentRefund?.status === "released") {
+          setStatus("refund_released");
+          await refreshWallet();
+          return;
+        }
+        if (currentRefund?.status === "processing" || currentRefund?.status === "reconciliation_required") {
+          setStatus(currentRefund.status === "processing" ? "refund_processing" : "refund_reconciliation");
+        } else if (order?.status === "paid" && order?.balance_credited === true) {
+          setStatus("success");
+          notifyPaymentCredited(actorToken);
+          await refreshWallet();
+          return;
+        } else if (order.status === "reconciliation_required" || order.settlement_status === "reconciliation_required") {
           setStatus("reconciliation");
         } else if (order.status === "expired") { setStatus("expired"); return; }
         else if (order.status === "pending") setStatus("pending");
         else { setStatus("failed"); return; }
       } catch {
         if (!current()) return;
-        setStatus(previous => previous === "reconciliation" ? previous : "pending");
+        setStatus(previous => previous === "reconciliation"
+          || previous === "refund_processing" || previous === "refund_reconciliation" ? previous : "retrying");
       }
       if (current()) timer = setTimeout(check, paymentPollDelay(startedAt));
     };
@@ -71,16 +120,29 @@ function PaymentResultContent() {
   }, [tradeOrderId, attempt, actorToken, actorId]);
 
   const handleManualCheck = () => setAttempt(value => value + 1);
+  const statusCopy = PAYMENT_STATUS_COPY[status];
+  const canCheck = status !== "loading" && status !== "checking";
+  const refundDisplay = status === "refund_processing" || status === "refund_reconciliation"
+    || status === "refunded" || status === "refund_released" ? REFUND_LABELS[status] : null;
+  const refundInProgress = status === "refund_processing" || status === "refund_reconciliation";
+  const balanceLabel = wallet
+    ? orderInfo?.type === "credits" ? `当前可用积分 ${wallet.credits.toLocaleString("zh-CN")}` : `当前现金余额 ¥${wallet.cashBalance.toFixed(2)}`
+    : null;
 
   return (
     <div className="min-h-screen bg-[var(--background)] flex items-center justify-center p-4">
       <Card className="bg-[var(--card)] border-[var(--border)] w-full max-w-md">
         <CardContent className="p-8 text-center">
-          {status === "loading" && (
+          {statusCopy && (
             <>
-              <Loader2 className="w-16 h-16 text-[var(--primary)] mx-auto mb-4 animate-spin" />
-              <h2 className="text-xl font-semibold text-[var(--foreground)] mb-2">支付结果确认中</h2>
-              <p className="text-[var(--muted-foreground)] text-sm">正在查询支付结果，请稍候...</p>
+              {statusCopy.auto && <Loader2 aria-hidden="true" className="mx-auto mb-4 size-8 animate-spin text-[var(--primary)]" />}
+              <h1 className="mb-2 text-xl font-semibold">{statusCopy.title}</h1>
+              <p role="status" className="mb-3 text-sm text-[var(--muted-foreground)]">{statusCopy.body}</p>
+              {orderInfo && <p className="mb-4 break-all text-xs text-[var(--muted-foreground)]">订单号 {orderInfo.tradeOrderId}</p>}
+              {canCheck && <div className="flex flex-wrap justify-center gap-2">
+                <Button onClick={handleManualCheck}>刷新支付结果</Button>
+                <Button variant="outline" onClick={() => router.push("/profile?tab=records")}>查看收支记录</Button>
+              </div>}
             </>
           )}
           {status === "login" && tradeOrderId && (
@@ -109,16 +171,15 @@ function PaymentResultContent() {
                 </p>
               )}
               <p className="text-sm mb-2 text-[var(--foreground)]" aria-live="polite">{walletPending ? "正在刷新钱包余额…" : wallet
-                ? orderInfo?.type === "credits" ? `当前可用积分 ${wallet.credits.toLocaleString("zh-CN")}` : `当前现金余额 ¥${wallet.cashBalance.toFixed(2)}`
-                : "订单已到账，钱包余额暂未读取。"}</p>
+                ? balanceLabel : "订单已到账，钱包余额暂未读取。"}</p>
+              {refund?.status === "unavailable" && <p role="status" className="text-sm mb-2">暂时无法核对退款记录。</p>}
               {!walletPending && !wallet && <Button variant="outline" onClick={handleManualCheck}>重新读取余额</Button>}
               <p className="text-[var(--muted-foreground)] text-xs mb-6">订单号：{orderInfo?.tradeOrderId}</p>
               <div className="flex gap-3 justify-center">
                 <Button
-                  onClick={() => router.push("/")}
-                  className="bg-[var(--primary)] text-white hover:opacity-90"
+                  onClick={() => router.push("/recharge")}
                 >
-                  返回主页
+                  查看钱包
                 </Button>
                 <Button
                   variant="outline"
@@ -130,35 +191,36 @@ function PaymentResultContent() {
               </div>
             </>
           )}
-          {status === "failed" && (
+          {refundDisplay && (
             <>
-              <XCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
-              <h2 className="text-xl font-semibold text-[var(--foreground)] mb-2">暂未确认订单</h2>
-              <p className="text-[var(--muted-foreground)] text-sm mb-2">请使用下单时的账号查询；如已付款，请勿重复支付。</p>
-              <p className="text-[var(--muted-foreground)] text-xs mb-6">可点击下方按钮手动确认支付结果</p>
-              <div className="flex flex-col gap-3 justify-center">
-                <Button
-                  onClick={handleManualCheck}
-                  className="bg-[var(--primary)] text-white hover:opacity-90"
-                >
-                  刷新支付结果
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => router.push("/")}
-                  className="border-[var(--border)] text-[var(--foreground)]"
-                >
-                  返回首页
-                </Button>
+              {refundInProgress
+                ? <Loader2 aria-hidden="true" className="w-12 h-12 text-amber-500 mx-auto mb-4 animate-spin" />
+                : status === "refunded"
+                  ? <CheckCircle aria-hidden="true" className="w-12 h-12 text-green-500 mx-auto mb-4" />
+                  : <XCircle aria-hidden="true" className="w-12 h-12 text-amber-500 mx-auto mb-4" />}
+              <h2 className="text-xl font-semibold text-[var(--foreground)] mb-2">{refundDisplay.title}</h2>
+              <p role="status" className="text-sm text-[var(--muted-foreground)] mb-3">{refundDisplay.description}</p>
+              {refund?.paid_amount != null && (
+                <p className="text-sm mb-1">原支付金额 ¥{refund.paid_amount.toFixed(2)}</p>
+              )}
+              {refund?.wallet_amount != null && (
+                <p className="text-sm mb-1">
+                  {refundInProgress ? "已冻结" : status === "refund_released" ? "已恢复" : "钱包已冲回"}{" "}
+                  {orderInfo?.type === "credits" ? `${refund.wallet_amount.toLocaleString("zh-CN")} 积分` : `¥${refund.wallet_amount.toFixed(2)}`}
+                </p>
+              )}
+              {!refundInProgress && (
+                <p className="text-sm mb-2" aria-live="polite">
+                  {walletPending ? "正在读取钱包余额…" : balanceLabel || "暂时无法读取钱包余额。"}
+                </p>
+              )}
+              <p className="text-xs text-[var(--muted-foreground)] mb-5">订单号：{orderInfo?.tradeOrderId}</p>
+              <div className="flex flex-wrap gap-3 justify-center">
+                <Button onClick={handleManualCheck} disabled={walletPending}>刷新退款结果</Button>
+                <Button variant="outline" onClick={() => router.push("/profile?tab=records")}>查看收支记录</Button>
               </div>
             </>
           )}
-          {status === "expired" && <>
-            <h2 className="text-xl font-semibold mb-2">订单已过期</h2>
-            <p className="text-sm mb-4">如已付款，请保留订单号联系管理员核对。</p>
-            <p className="text-xs mb-4">{orderInfo?.tradeOrderId}</p>
-            <Button variant="outline" onClick={() => router.push("/profile")}>返回个人中心</Button>
-          </>}
           {status === "invalid" && (
             <>
               <XCircle className="w-16 h-16 text-amber-500 mx-auto mb-4" />
@@ -171,61 +233,6 @@ function PaymentResultContent() {
               >
                 返回首页
               </Button>
-            </>
-          )}
-          {status === "pending" && (
-            <>
-              <Loader2 className="w-16 h-16 text-yellow-500 mx-auto mb-4 animate-spin" />
-              <h2 className="text-xl font-semibold text-[var(--foreground)] mb-2">支付处理中</h2>
-              <p className="text-[var(--muted-foreground)] text-sm mb-4">支付正在处理，如已支付成功，余额会自动到账</p>
-              <Button
-                onClick={handleManualCheck}
-                className="bg-[var(--primary)] text-white hover:opacity-90 mb-3"
-              >
-                刷新支付结果
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => router.push("/")}
-                className="border-[var(--border)] text-[var(--foreground)]"
-              >
-                返回首页
-              </Button>
-            </>
-          )}
-          {status === "reconciliation" && (
-            <>
-              <Loader2 className="w-16 h-16 text-amber-500 mx-auto mb-4 animate-spin" />
-              <h2 className="text-xl font-semibold text-[var(--foreground)] mb-2">到账核对中</h2>
-              {orderInfo && (
-                <p className="text-[var(--muted-foreground)] text-sm mb-2">
-                  {orderInfo.type === "credits" ? "积分充值" : "现金充值"} ¥{orderInfo.amount}
-                </p>
-              )}
-              <p role="status" className="text-amber-600 text-sm mb-2">正在查询本单的到账结果，请勿重复支付。</p>
-              <p className="text-[var(--muted-foreground)] text-xs mb-6">订单号：{orderInfo?.tradeOrderId}</p>
-              <div className="flex flex-col gap-3 justify-center">
-                <Button
-                  onClick={handleManualCheck}
-                  className="bg-[var(--primary)] text-white hover:opacity-90"
-                >
-                  刷新到账结果
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => router.push("/")}
-                  className="border-[var(--border)] text-[var(--foreground)]"
-                >
-                  返回首页
-                </Button>
-              </div>
-            </>
-          )}
-          {status === "checking" && (
-            <>
-              <Loader2 className="w-16 h-16 text-[var(--primary)] mx-auto mb-4 animate-spin" />
-              <h2 className="text-xl font-semibold text-[var(--foreground)] mb-2">正在查询支付结果</h2>
-              <p className="text-[var(--muted-foreground)] text-sm">请稍候...</p>
             </>
           )}
         </CardContent>

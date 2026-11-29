@@ -73,6 +73,8 @@ function announcement(id, title, createdAt) {
     updated_at: createdAt,
     published_at: createdAt,
     push_revision: 1,
+    revision: 1,
+    isRead: false,
     is_read: false,
     read_at: null,
   };
@@ -187,6 +189,13 @@ async function captureThemeSurface(page, surface, kind, theme) {
   assert.ok(metrics.contrast >= 4.5, `TEXT_CONTRAST_BELOW_4_5:${kind}:${theme.id}:${metrics.contrast}`);
   assert.ok(metrics.box.left >= 0 && metrics.box.top >= 0, `SURFACE_CLIPPED_START:${kind}:${theme.id}`);
   assert.ok(metrics.box.right <= metrics.viewport.width + 1 && metrics.box.bottom <= metrics.viewport.height + 1, `SURFACE_CLIPPED_END:${kind}:${theme.id}`);
+  if (kind === "toast") {
+    assert.ok(Math.abs(metrics.viewport.width - metrics.box.right - 24) <= 1, "REMINDER_NOT_AT_RIGHT_EDGE");
+    assert.ok(Math.abs(metrics.viewport.height - metrics.box.bottom - 24) <= 1, "REMINDER_NOT_AT_BOTTOM_EDGE");
+  } else {
+    assert.ok(Math.abs((metrics.box.left + metrics.box.right) / 2 - metrics.viewport.width / 2) <= 1, "READER_NOT_CENTERED_X");
+    assert.ok(Math.abs((metrics.box.top + metrics.box.bottom) / 2 - metrics.viewport.height / 2) <= 1, "READER_NOT_CENTERED_Y");
+  }
   assert.ok(metrics.horizontalOverflow <= 1, `PAGE_HORIZONTAL_OVERFLOW:${kind}:${theme.id}:${metrics.horizontalOverflow}`);
   const screenshot = path.join(evidenceDir, `theme-${theme.id}-${kind}.png`);
   await page.screenshot({ path: screenshot, fullPage: false });
@@ -234,7 +243,7 @@ try {
 
   await context.addInitScript(({ origin, token, user }) => {
     if (location.origin !== origin) return;
-    localStorage.clear();
+    // Keep the other tab signed in while this tab creates its own session state.
     sessionStorage.clear();
     localStorage.setItem("auth_token", token);
     localStorage.setItem("auth_user", JSON.stringify(user));
@@ -306,7 +315,7 @@ try {
         return json(route, { success: false, error: "验收夹具模拟公告无效业务回执" }, 200);
       }
       announcementInbox = announcementInbox.map((item) => item.id === id
-        ? { ...item, is_read: true, read_at: "2026-10-09T02:04:00.000Z" }
+        ? { ...item, isRead: true, readAt: "2026-10-09T02:04:00.000Z", is_read: true, read_at: "2026-10-09T02:04:00.000Z" }
         : item);
       return json(route, {
         success: true,
@@ -362,6 +371,7 @@ try {
       report.escapedMutations.push({ method, pathname: url.pathname });
       return json(route, { error: "UNEXPECTED_MUTATION_BLOCKED_BY_FIXTURE" }, 409);
     }
+    if (url.pathname.startsWith("/api/")) return json(route, {});
     return route.continue();
   });
 
@@ -383,203 +393,207 @@ try {
   assert.equal(navigation?.status(), 200, `HOME_HTTP_${navigation?.status() ?? "NO_RESPONSE"}`);
   await page.waitForSelector(".marketplace-shell", { state: "visible", timeout: 30_000 });
 
-  const dialog = page.getByTestId("account-notification-dialog");
-  await dialog.waitFor({ state: "visible", timeout: 30_000 });
-  await assertTitle(dialog, offlineNewest.title, "FIRST_BACKLOG_ITEM_NOT_SELECTED");
-  await dialog.getByText("2 条未读", { exact: true }).waitFor({ state: "visible" });
-  assert.equal(await page.getByTestId("account-notification-toast").isVisible(), false, "BACKLOG_MUST_NOT_START_AS_TOAST");
-  report.assertions.firstOfflineUnreadOpensReader = true;
-
-  const previous = dialog.getByRole("button", { name: "上一条", exact: true });
-  const next = dialog.getByRole("button", { name: "下一条", exact: true });
-  assert.equal(await previous.isEnabled(), true, "PREVIOUS_ITEM_SHOULD_BE_AVAILABLE");
-  assert.equal(await next.isDisabled(), true, "NEXT_ITEM_SHOULD_START_DISABLED");
-  await previous.click();
-  await assertTitle(dialog, offlineOlder.title, "PREVIOUS_ITEM_DID_NOT_NAVIGATE");
-  assert.equal(await next.isEnabled(), true, "NEXT_ITEM_SHOULD_ENABLE_AFTER_PREVIOUS");
-  await next.click();
-  await assertTitle(dialog, offlineNewest.title, "NEXT_ITEM_DID_NOT_RETURN");
-  report.assertions.previousAndNextNavigateMultipleItems = true;
-
-  await dialog.getByRole("button", { name: "关闭账号消息", exact: true }).click();
-  await dialog.waitFor({ state: "hidden", timeout: 10_000 });
-  const toast = page.getByTestId("account-notification-toast");
-  await toast.waitFor({ state: "visible", timeout: 10_000 });
-  await assertTitle(toast, offlineNewest.title, "CLOSE_DID_NOT_PRESERVE_UNREAD_TOAST");
-  assert.equal(report.readAttempts.length, 0, "CLOSE_MUST_NOT_WRITE_READ_RECEIPT");
-  report.assertions.closeKeepsUnreadAndCompactReminder = true;
-
-  await toast.getByRole("button", { name: "详情", exact: true }).click();
-  await dialog.waitFor({ state: "visible", timeout: 10_000 });
-  await assertTitle(dialog, offlineNewest.title, "DETAIL_DID_NOT_REOPEN_SAME_ITEM");
-  report.assertions.detailsReturnToSameItem = true;
-
-  await dialog.getByRole("button", { name: "关闭账号消息", exact: true }).click();
-  await dialog.waitFor({ state: "hidden", timeout: 10_000 });
-  inbox = [onlineNewest, ...inbox];
-  await page.evaluate(() => window.dispatchEvent(new Event("refresh-account-notifications")));
-  await toast.waitFor({ state: "visible", timeout: 10_000 });
-  await assertTitle(toast, onlineNewest.title, "ONLINE_ITEM_DID_NOT_USE_TOAST");
-  assert.equal(await dialog.isVisible(), false, "ONLINE_ITEM_MUST_NOT_AUTO_OPEN_READER");
-  report.assertions.onlineArrivalOnlyShowsCompactReminder = true;
-
-  await toast.getByRole("button", { name: "详情", exact: true }).click();
-  await dialog.waitFor({ state: "visible", timeout: 10_000 });
-  await assertTitle(dialog, onlineNewest.title, "ONLINE_DETAIL_LOST_SELECTED_ID");
-  await dialog.getByRole("button", { name: "知道了", exact: true }).click();
-  await dialog.getByRole("alert").getByText(/保存失败/u).waitFor({ state: "visible", timeout: 10_000 });
-  await dialog.getByText("3 条未读", { exact: true }).waitFor({ state: "visible" });
-  await assertTitle(dialog, onlineNewest.title, "FAILED_ACK_ADVANCED_SELECTION");
-  assert.equal(inbox.find((item) => item.id === onlineNewest.id)?.is_read, false, "FAILED_ACK_MUTATED_FIXTURE_STATE");
-  report.assertions.failedAcknowledgementKeepsUnreadAndSelection = true;
-
-  await dialog.getByRole("button", { name: "知道了", exact: true }).click();
-  await dialog.getByRole("alert").getByText(/无效业务回执/u).waitFor({ state: "visible", timeout: 10_000 });
-  await dialog.getByText("3 条未读", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  await assertTitle(dialog, onlineNewest.title, "INVALID_200_ACK_ADVANCED_SELECTION");
-  assert.equal(inbox.find((item) => item.id === onlineNewest.id)?.is_read, false, "INVALID_200_ACK_MUTATED_FIXTURE_STATE");
-  report.assertions.invalid200AcknowledgementKeepsUnreadAndSelection = true;
-
-  await dialog.getByRole("button", { name: "知道了", exact: true }).click();
-  await dialog.getByText("2 条未读", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  await assertTitle(dialog, offlineNewest.title, "SUCCESSFUL_ACK_DID_NOT_ADVANCE_TO_NEXT_UNREAD");
-  assert.equal(inbox.find((item) => item.id === onlineNewest.id)?.is_read, true, "SUCCESSFUL_ACK_DID_NOT_MARK_FIXTURE_READ");
-  assert.deepEqual(report.readAttempts.slice(0, 3), [
-    { id: onlineNewest.id, outcome: "http-failure" },
-    { id: onlineNewest.id, outcome: "invalid-200" },
-    { id: onlineNewest.id, outcome: "success" },
-  ], "ACK_RETRY_SEQUENCE_MISMATCH");
-  report.assertions.successfulAcknowledgementDecrementsAndAdvances = true;
-
-  const accountScreenshot = path.join(evidenceDir, "account-notification-policy-after-success.png");
-  await page.screenshot({ path: accountScreenshot, fullPage: false });
-  report.screenshots.push(path.relative(ROOT, accountScreenshot).split(path.sep).join("/"));
-
-  // Run the same delivery contract through the platform-announcement surface
-  // in a fresh tab session. Account fixtures are now read so the P1 account
-  // dialog cannot mask the P3 announcement reader.
+  const accountToast = page.getByTestId("account-notification-toast");
+  const accountReader = page.getByTestId("account-notification-dialog");
+  await assertTitle(accountToast, offlineNewest.title, "LOGIN_ACCOUNT_USES_CORNER");
+  assert.equal(await accountReader.isVisible(), false);
+  assert.equal(await accountToast.getByRole("button", { name: "已知晓" }).count(), 0);
+  await captureThemeSurface(page, accountToast, "toast", { id: "soft-white", mode: "light", style: "account" });
+  await accountToast.getByRole("button", { name: "查看详情" }).click();
+  await assertTitle(accountReader, offlineNewest.title, "ACCOUNT_DETAIL_LOST_ID");
+  await accountReader.getByRole("button", { name: "关闭账号消息" }).click();
+  await assertTitle(accountToast, offlineNewest.title, "ACCOUNT_CLOSE_LOST_UNREAD");
+  assert.equal(report.readAttempts.length, 0);
+  await accountToast.getByRole("button", { name: "查看详情" }).click();
+  for (const message of [/保存失败/u, /无效业务回执/u]) {
+    await accountReader.getByRole("button", { name: "已知晓" }).click();
+    await accountReader.getByRole("alert").getByText(message).waitFor({ state: "visible" });
+    await assertTitle(accountReader, offlineNewest.title, "ACCOUNT_FAILURE_CHANGED_DETAIL");
+  }
+  await accountReader.getByRole("button", { name: "已知晓" }).click();
+  await accountReader.waitFor({ state: "hidden" });
+  await assertTitle(accountToast, offlineOlder.title, "ACCOUNT_REMAINDER_LOST");
+  assert.equal(inbox.find(item => item.id === offlineNewest.id)?.is_read, true);
+  const accountReadCount = report.readAttempts.length;
+  await accountToast.getByRole("button", { name: "暂时关闭站内信" }).click();
+  await accountToast.waitFor({ state: "hidden" });
+  assert.equal(report.readAttempts.length, accountReadCount);
+  assert.equal(inbox.find(item => item.id === offlineOlder.id)?.is_read, false);
+  report.assertions.accountCornerDetailAndReceipt = true;
   await page.close();
-  inbox = inbox.map((item) => ({ ...item, is_read: true, read_at: "2026-10-09T01:05:00.000Z" }));
-  announcementInbox = [announcementOfflineNewest, announcementOfflineOlder];
-  const announcementPage = await context.newPage();
-  announcementPage.on("pageerror", (error) => report.pageErrors.push(error.message));
-  announcementPage.on("console", (message) => {
-    if (message.type() !== "error") return;
-    const text = message.text();
-    if (/ERR_BLOCKED_BY_CLIENT|Failed to load resource/iu.test(text)) return;
-    report.consoleErrors.push(text);
+
+  inbox = [];
+  const urgentLogin = { ...announcementOfflineNewest, priority: "urgent" };
+  const normalInbox = { ...announcementOfflineOlder, require_ack: false };
+  announcementInbox = [normalInbox, urgentLogin];
+  const systemPage = await context.newPage();
+  systemPage.on("pageerror", error => report.pageErrors.push(error.message));
+  await systemPage.goto(ORIGIN, { waitUntil: "domcontentloaded" });
+  await systemPage.locator(".marketplace-shell").waitFor({ state: "visible" });
+  const reader = systemPage.getByTestId("announcement-reader");
+  const toast = systemPage.getByTestId("announcement-online-toast");
+  await assertTitle(reader, urgentLogin.title, "LOGIN_MUST_SELECT_CONFIGURED_PRESENTATION");
+  await reader.getByRole("heading", { name: "应用广场弹窗" }).waitFor({ state: "visible" });
+  const modalBox = await reader.boundingBox();
+  assert.ok(modalBox && modalBox.width >= 760 && Math.abs(modalBox.x + modalBox.width / 2 - VIEWPORT.width / 2) <= 1, "MARKETPLACE_POPUP_MUST_BE_WIDE_AND_CENTERED");
+  await systemPage.screenshot({ path: path.join(evidenceDir, "marketplace-popup.png") });
+  assert.equal(await reader.getAttribute("data-tone"), "urgent");
+  assert.equal(await reader.getByRole("button", { name: "下一条" }).count(), 0);
+  for (const theme of THEME_VISUALS) await captureThemeSurface(systemPage, reader, "reader", theme);
+  await systemPage.mouse.click(20, 20);
+  assert.equal(await reader.isVisible(), true, "MODAL_MUST_SURVIVE_CLICK_OUTSIDE");
+  await reader.getByRole("button", { name: "暂时关闭公告" }).click();
+  await reader.waitFor({ state: "hidden" });
+  assert.equal(report.announcementReadAttempts.length, 0);
+  await assertTitle(toast, urgentLogin.title, "CLOSE_DID_NOT_KEEP_PENDING_UNREAD");
+  assert.equal(await toast.getByRole("button", { name: "已知晓" }).count(), 0);
+  const reloginPage = await context.newPage();
+  await reloginPage.goto(ORIGIN, { waitUntil: "domcontentloaded" });
+  const reloginReader = reloginPage.getByTestId("announcement-reader");
+  await assertTitle(reloginReader, urgentLogin.title, "DISMISSED_UNREAD_MUST_RETURN_ON_NEW_LOGIN");
+  await reloginPage.keyboard.press("Escape");
+  await reloginReader.waitFor({ state: "hidden" });
+  assert.equal(report.announcementReadAttempts.length, 0);
+  const reloginToast = reloginPage.getByTestId("announcement-online-toast");
+  await assertTitle(reloginToast, urgentLogin.title, "ESCAPE_MUST_KEEP_CORNER_PENDING");
+  await reloginToast.getByRole("button", { name: "暂时关闭站内信" }).click();
+  await reloginToast.waitFor({ state: "hidden" });
+  assert.equal(report.announcementReadAttempts.length, 0);
+  await reloginPage.close();
+  await toast.getByRole("button", { name: "查看详情" }).click();
+  await assertTitle(reader, urgentLogin.title, "TOAST_TO_WRONG_DETAIL");
+  for (const message of [/保存失败/u, /无效业务回执/u]) {
+    await reader.getByTestId("announcement-mark-read").click();
+    await reader.getByRole("alert").getByText(message).waitFor({ state: "visible" });
+    await assertTitle(reader, urgentLogin.title, "ANNOUNCEMENT_FAILURE_CHANGED_DETAIL");
+  }
+  await reader.getByTestId("announcement-mark-read").click();
+  await reader.waitFor({ state: "hidden" });
+  await assertTitle(toast, normalInbox.title, "ANNOUNCEMENT_REMAINDER_LOST");
+  report.assertions.configuredLoginAndClosePreserveUnread = true;
+  report.assertions.systemSingleReadAndReceiptRetries = true;
+
+  const long = {
+    ...announcementOnlineNewest,
+    require_ack: false,
+    priority: "important",
+    title: "工作台功能使用指南" + "完整说明与常见问题".repeat(7),
+    summary: "这里先读本次通知摘要。",
+    content: Array.from({ length: 42 }, (_, index) => "第 " + (index + 1) + " 段。" + "工作台本次维护安排、注意事项和草稿保存说明。".repeat(3)).join("\n\n") + "\n\n最后一段可以在弹窗里直接读到。",
+  };
+  announcementInbox = [long, ...announcementInbox];
+  await systemPage.evaluate(() => window.dispatchEvent(new Event("refresh-announcements")));
+  await assertTitle(toast, long.title, "ONLINE_ARRIVAL_NOT_IN_CORNER");
+  assert.equal(await toast.getAttribute("aria-label"), "站内信");
+  for (const theme of THEME_VISUALS) await captureThemeSurface(systemPage, toast, "toast", theme);
+  await toast.getByRole("button", { name: "查看详情" }).click();
+  await assertTitle(reader, long.title, "LONG_POPUP_LOST_ID");
+  assert.equal(await reader.getByRole("button", { name: "公告中心", exact: true }).count(), 0);
+  assert.equal(await reader.getByRole("button", { name: "查看完整公告", exact: true }).count(), 0);
+  const articleBody = reader.getByRole("region", { name: "公告正文" });
+  const fullCopy = articleBody.locator(".notice-copy");
+  assert.equal(await fullCopy.textContent(), long.content);
+  const initialUrl = systemPage.url();
+  const readButton = reader.getByTestId("announcement-mark-read");
+  const originalReadBox = await readButton.boundingBox();
+  assert.ok(originalReadBox && originalReadBox.y + originalReadBox.height <= VIEWPORT.height);
+  await systemPage.screenshot({ path: path.join(evidenceDir, "announcement-fulltext-top.png") });
+  await articleBody.focus();
+  await systemPage.keyboard.press("End");
+  await articleBody.evaluate(element => new Promise(resolve => {
+    const reachedEnd = () => element.scrollTop + element.clientHeight >= element.scrollHeight - 3;
+    if (reachedEnd()) { resolve(); return; }
+    const check = () => { if (reachedEnd()) { element.removeEventListener("scroll", check); resolve(); } };
+    element.addEventListener("scroll", check);
+    setTimeout(() => { element.removeEventListener("scroll", check); resolve(); }, 800);
+  }));
+  const geometry = await articleBody.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(element.querySelector(".notice-copy"));
+    return { scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight,
+      textBottom: range.getBoundingClientRect().bottom, visibleBottom: rect.bottom };
   });
-  announcementPage.on("response", (response) => {
-    const pathname = new URL(response.url()).pathname;
-    if (response.status() >= 500 && !/^\/api\/announcements\/[^/]+\/read$/u.test(pathname)) {
-      report.serverErrors.push({ status: response.status(), pathname });
+  assert.ok(geometry.scrollHeight > geometry.clientHeight + 100 && geometry.scrollTop > 0, "LONG_ARTICLE_MUST_SCROLL");
+  assert.ok(geometry.textBottom <= geometry.visibleBottom + 1, "LAST_LINE_MUST_BE_VISIBLE");
+  assert.deepEqual(await readButton.boundingBox(), originalReadBox, "READ_ACTION_MOVED_DURING_SCROLL");
+  await systemPage.screenshot({ path: path.join(evidenceDir, "announcement-fulltext-bottom.png") });
+  const originalReadCount = report.announcementReadAttempts.length;
+  await readButton.click();
+  await reader.waitFor({ state: "hidden" });
+  assert.equal(systemPage.url(), initialUrl, "READ_ACTION_MUST_STAY_ON_ORIGINAL_PAGE");
+  assert.deepEqual(report.announcementReadAttempts.slice(originalReadCount), [{ id: long.id, revision: 1, outcome: "success" }]);
+  await systemPage.goto(ORIGIN + "/announcements?id=" + encodeURIComponent(long.id), { waitUntil: "domcontentloaded" });
+  const archived = systemPage.getByTestId("announcement-reading-center");
+  await archived.getByTestId("announcement-read-status").filter({ hasText: "已知晓" }).waitFor({ state: "visible" });
+  report.assertions.longAnnouncementFullTextScrollAndExactReceipt = true;
+  await systemPage.close();
+
+  const olderPinned = { ...announcement("fixture-old-marketplace", "旧置顶升级公告", "2026-10-09T01:00:00.000Z"), priority: "urgent", is_pinned: true };
+  const currentMajor = announcement("fixture-current-marketplace", "最新平台升级公告", "2026-10-09T03:30:00.000Z");
+  announcementInbox = [olderPinned, currentMajor];
+  const updatesPage = await context.newPage();
+  await updatesPage.goto(ORIGIN, { waitUntil: "domcontentloaded" });
+  const updatesReader = updatesPage.getByTestId("announcement-reader");
+  await assertTitle(updatesReader, currentMajor.title, "OLDER_PINNED_MUST_NOT_BLOCK_LATEST_MARKETPLACE_NOTICE");
+  const newestMajor = announcement("fixture-next-marketplace", "新一条平台升级公告", "2026-10-09T03:31:00.000Z");
+  announcementInbox.unshift(newestMajor);
+  await Promise.all([
+    updatesPage.waitForResponse((response) => new URL(response.url()).pathname === "/api/announcements/inbox"),
+    updatesPage.evaluate(() => window.dispatchEvent(new Event("refresh-announcements"))),
+  ]);
+  await assertTitle(updatesReader, currentMajor.title, "NEW_NOTICE_MUST_NOT_REPLACE_A_DIFFERENT_OPEN_ARTICLE");
+  await updatesReader.getByRole("button", { name: "暂时关闭公告" }).click();
+  await assertTitle(updatesReader, newestMajor.title, "NEW_NOTICE_MUST_OPEN_AFTER_OLD_DIALOG_CLOSES");
+  const revisionTwo = { ...newestMajor, title: "新一条平台升级公告 V2", revision: 2, push_revision: 2, last_pushed_at: "2026-10-09T03:32:00.000Z" };
+  announcementInbox[0] = revisionTwo;
+  await updatesPage.evaluate(() => window.dispatchEvent(new Event("refresh-announcements")));
+  await assertTitle(updatesReader, revisionTwo.title, "REPUSH_MUST_DISPLAY_NEW_REVISION");
+  const beforeRevisionRead = report.announcementReadAttempts.length;
+  await updatesReader.getByTestId("announcement-mark-read").click();
+  await updatesReader.waitFor({ state: "hidden" });
+  assert.deepEqual(report.announcementReadAttempts.slice(beforeRevisionRead), [{ id: newestMajor.id, revision: 2, outcome: "success" }]);
+  await updatesPage.reload({ waitUntil: "domcontentloaded" });
+  await updatesPage.locator(".marketplace-shell").waitFor({ state: "visible" });
+  await updatesPage.getByTestId("announcement-online-toast").waitFor({ state: "visible" });
+  assert.equal(await updatesReader.isVisible(), false, "ACKED_LATEST_MUST_NOT_REPLAY_OR_PROMOTE_OLD_BACKLOG");
+  await updatesPage.close();
+  report.assertions.newestWinsNextDialogAndRepushSavesExactRevision = true;
+
+  inbox = [concurrentAccount];
+  announcementInbox = [{ ...concurrentAnnouncement, require_ack: false }];
+  const overlapPage = await context.newPage();
+  await overlapPage.goto(ORIGIN, { waitUntil: "domcontentloaded" });
+  const accountReminder = overlapPage.getByTestId("account-notification-toast");
+  const announcementReminder = overlapPage.getByTestId("announcement-online-toast");
+  await assertTitle(accountReminder, concurrentAccount.title, "ACCOUNT_REMINDER_MUST_USE_SHARED_CORNER_FIRST");
+  assert.equal(await announcementReminder.isVisible(), false, "CORNER_REMINDERS_MUST_NOT_OVERLAP");
+  const readsBeforeDismissal = report.readAttempts.length + report.announcementReadAttempts.length;
+  await accountReminder.getByRole("button", { name: "暂时关闭站内信" }).click();
+  await assertTitle(announcementReminder, concurrentAnnouncement.title, "SHARED_CORNER_MUST_RELEASE_PENDING_NOTICE");
+  assert.equal(report.readAttempts.length + report.announcementReadAttempts.length, readsBeforeDismissal);
+  await overlapPage.close();
+  report.assertions.concurrentCornerRemindersUseOneSurfaceAndKeepUnread = true;
+
+  const anonymous = await browser.newContext({ viewport: VIEWPORT, locale: "zh-CN", serviceWorkers: "block" });
+  try {
+    await anonymous.route("**/*", route => {
+      const u = new URL(route.request().url());
+      if (u.origin !== ORIGIN) return route.abort("blockedbyclient");
+      if (!["GET", "HEAD"].includes(route.request().method())) return json(route, { accepted: true }, 202);
+      return route.continue();
+    });
+    const guest = await anonymous.newPage();
+    for (const route of ["/tools?tab=segment", "/cover", "/profile?tab=notifications", "/publish-center", "/commerce"]) {
+      await guest.goto(ORIGIN + route, { waitUntil: "domcontentloaded" });
+      await guest.waitForURL(url => url.pathname === "/" && url.searchParams.get("login") === "1", { timeout: 15_000 });
+      await guest.locator("#login-account").waitFor({ state: "visible" });
     }
-  });
-  const announcementNavigation = await announcementPage.goto(ORIGIN, { waitUntil: "domcontentloaded", timeout: 60_000 });
-  assert.equal(announcementNavigation?.status(), 200, `ANNOUNCEMENT_HOME_HTTP_${announcementNavigation?.status() ?? "NO_RESPONSE"}`);
-  await announcementPage.waitForSelector(".marketplace-shell", { state: "visible", timeout: 30_000 });
+    await guest.goto(ORIGIN + "/help", { waitUntil: "domcontentloaded" });
+    assert.equal(new URL(guest.url()).pathname, "/help");
+    report.assertions.anonymousBookmarksUseHomepageLogin = true;
+  } finally { await anonymous.close(); }
 
-  const reader = announcementPage.getByTestId("announcement-reader");
-  await reader.waitFor({ state: "visible", timeout: 30_000 });
-  await assertTitle(reader, announcementOfflineNewest.title, "ANNOUNCEMENT_FIRST_BACKLOG_ITEM_NOT_SELECTED");
-  await reader.getByText("2 条未读", { exact: true }).waitFor({ state: "visible" });
-  assert.equal(await announcementPage.getByTestId("announcement-online-toast").isVisible(), false, "ANNOUNCEMENT_BACKLOG_MUST_NOT_START_AS_TOAST");
-  report.assertions.announcementFirstOfflineUnreadOpensReader = true;
-  for (const theme of THEME_VISUALS) await captureThemeSurface(announcementPage, reader, "reader", theme);
-
-  const announcementPrevious = reader.getByTestId("announcement-previous");
-  const announcementNext = reader.getByTestId("announcement-next");
-  assert.equal(await announcementPrevious.isEnabled(), true, "ANNOUNCEMENT_PREVIOUS_SHOULD_BE_AVAILABLE");
-  assert.equal(await announcementNext.isDisabled(), true, "ANNOUNCEMENT_NEXT_SHOULD_START_DISABLED");
-  await announcementPrevious.click();
-  await assertTitle(reader, announcementOfflineOlder.title, "ANNOUNCEMENT_PREVIOUS_DID_NOT_NAVIGATE");
-  await announcementNext.click();
-  await assertTitle(reader, announcementOfflineNewest.title, "ANNOUNCEMENT_NEXT_DID_NOT_RETURN");
-  report.assertions.announcementPreviousAndNextNavigateMultipleItems = true;
-
-  await reader.getByRole("button", { name: "关闭系统公告", exact: true }).click();
-  await reader.waitFor({ state: "hidden", timeout: 10_000 });
-  const announcementToast = announcementPage.getByTestId("announcement-online-toast");
-  await announcementToast.waitFor({ state: "visible", timeout: 10_000 });
-  await assertTitle(announcementToast, announcementOfflineNewest.title, "ANNOUNCEMENT_CLOSE_DID_NOT_KEEP_TOAST");
-  assert.equal(report.announcementReadAttempts.length, 0, "ANNOUNCEMENT_CLOSE_MUST_NOT_WRITE_READ_RECEIPT");
-  report.assertions.announcementCloseKeepsUnreadAndCompactReminder = true;
-
-  await announcementToast.getByRole("button", { name: "详情", exact: true }).click();
-  await reader.waitFor({ state: "visible", timeout: 10_000 });
-  await assertTitle(reader, announcementOfflineNewest.title, "ANNOUNCEMENT_DETAIL_DID_NOT_REOPEN_SAME_ITEM");
-  report.assertions.announcementDetailsReturnToSameItem = true;
-
-  await reader.getByRole("button", { name: "关闭系统公告", exact: true }).click();
-  await reader.waitFor({ state: "hidden", timeout: 10_000 });
-  announcementInbox = [announcementOnlineNewest, ...announcementInbox];
-  await announcementPage.evaluate(() => window.dispatchEvent(new Event("refresh-announcements")));
-  await announcementToast.waitFor({ state: "visible", timeout: 10_000 });
-  await assertTitle(announcementToast, announcementOnlineNewest.title, "ONLINE_ANNOUNCEMENT_DID_NOT_USE_TOAST");
-  assert.equal(await reader.isVisible(), false, "ONLINE_ANNOUNCEMENT_MUST_NOT_AUTO_OPEN_READER");
-  report.assertions.announcementOnlineArrivalOnlyShowsCompactReminder = true;
-
-  await announcementToast.getByRole("button", { name: "详情", exact: true }).click();
-  await reader.waitFor({ state: "visible", timeout: 10_000 });
-  await assertTitle(reader, announcementOnlineNewest.title, "ONLINE_ANNOUNCEMENT_DETAIL_LOST_ID");
-  await reader.getByTestId("announcement-mark-read").click();
-  await reader.getByRole("alert").getByText("验收夹具模拟公告保存失败", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  await reader.getByText("3 条未读", { exact: true }).waitFor({ state: "visible" });
-  await assertTitle(reader, announcementOnlineNewest.title, "FAILED_ANNOUNCEMENT_ACK_ADVANCED_SELECTION");
-  report.assertions.announcementFailedAcknowledgementKeepsUnreadAndSelection = true;
-
-  await reader.getByTestId("announcement-mark-read").click();
-  await reader.getByRole("alert").getByText(/无效业务回执/u).waitFor({ state: "visible", timeout: 10_000 });
-  await reader.getByText("3 条未读", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  await assertTitle(reader, announcementOnlineNewest.title, "INVALID_200_ANNOUNCEMENT_ACK_ADVANCED_SELECTION");
-  assert.equal(announcementInbox.find((item) => item.id === announcementOnlineNewest.id)?.is_read, false, "INVALID_200_ANNOUNCEMENT_ACK_MUTATED_FIXTURE_STATE");
-  report.assertions.announcementInvalid200AcknowledgementKeepsUnreadAndSelection = true;
-
-  await reader.getByTestId("announcement-mark-read").click();
-  await reader.getByText("2 条未读", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
-  await assertTitle(reader, announcementOfflineNewest.title, "SUCCESSFUL_ANNOUNCEMENT_ACK_DID_NOT_ADVANCE");
-  assert.equal(announcementInbox.find((item) => item.id === announcementOnlineNewest.id)?.is_read, true, "SUCCESSFUL_ANNOUNCEMENT_ACK_DID_NOT_MARK_FIXTURE_READ");
-  assert.deepEqual(report.announcementReadAttempts.slice(0, 3), [
-    { id: announcementOnlineNewest.id, revision: 1, outcome: "http-failure" },
-    { id: announcementOnlineNewest.id, revision: 1, outcome: "invalid-200" },
-    { id: announcementOnlineNewest.id, revision: 1, outcome: "success" },
-  ], "ANNOUNCEMENT_ACK_RETRY_SEQUENCE_MISMATCH");
-  report.assertions.announcementSuccessfulAcknowledgementDecrementsAndAdvances = true;
-
-  // Concurrent delivery must arbitrate to one compact surface and then resume
-  // the suppressed item after the visible winner is acknowledged. A later
-  // claim may hide a toast, but it must never discard the underlying unread.
-  await reader.getByRole("button", { name: "关闭系统公告", exact: true }).click();
-  await reader.waitFor({ state: "hidden", timeout: 10_000 });
-  announcementInbox = announcementInbox.map((item) => ({ ...item, is_read: true, read_at: "2026-10-09T02:05:00.000Z" }));
-  inbox = [concurrentAccount, ...inbox];
-  await announcementPage.evaluate(() => window.dispatchEvent(new Event("refresh-account-notifications")));
-  const accountToast = announcementPage.getByTestId("account-notification-toast");
-  await accountToast.waitFor({ state: "visible", timeout: 10_000 });
-  await assertTitle(accountToast, concurrentAccount.title, "CONCURRENT_ACCOUNT_TOAST_NOT_READY");
-
-  announcementInbox = [concurrentAnnouncement, ...announcementInbox];
-  await announcementPage.evaluate(() => window.dispatchEvent(new Event("refresh-announcements")));
-  await announcementPage.waitForTimeout(250);
-  await assertTitle(accountToast, concurrentAccount.title, "ACCOUNT_PRIORITY_TOAST_WAS_PREMATURELY_REPLACED");
-  assert.equal(await announcementToast.isVisible(), false, "ACCOUNT_AND_ANNOUNCEMENT_TOASTS_OVERLAPPED");
-  assert.equal(
-    await announcementPage.locator('[data-testid="account-notification-toast"]:visible, [data-testid="announcement-online-toast"]:visible').count(),
-    1,
-    "CONCURRENT_DELIVERY_MUST_HAVE_EXACTLY_ONE_VISIBLE_TOAST",
-  );
-  report.assertions.concurrentDeliveryHasSingleVisibleToast = true;
-
-  await accountToast.getByRole("button", { name: "知道了", exact: true }).click();
-  await announcementToast.waitFor({ state: "visible", timeout: 10_000 });
-  await assertTitle(announcementToast, concurrentAnnouncement.title, "SUPPRESSED_ANNOUNCEMENT_TOAST_WAS_DROPPED");
-  assert.equal(await accountToast.isVisible(), false, "ACKNOWLEDGED_ACCOUNT_TOAST_REMAINED_VISIBLE");
-  report.assertions.concurrentDeliveryResumesSuppressedToast = true;
-  for (const theme of THEME_VISUALS) await captureThemeSurface(announcementPage, announcementToast, "toast", theme);
-
-  const announcementScreenshot = path.join(evidenceDir, "announcement-policy-after-success.png");
-  await announcementPage.screenshot({ path: announcementScreenshot, fullPage: false });
-  report.screenshots.push(path.relative(ROOT, announcementScreenshot).split(path.sep).join("/"));
   assert.deepEqual(report.escapedMutations, [], "UNEXPECTED_BROWSER_MUTATIONS");
   assert.deepEqual(report.paidRequests, [], "PAID_REQUESTS_DURING_NOTIFICATION_FIXTURE");
   assert.deepEqual(report.pageErrors, [], "BROWSER_PAGE_ERRORS");

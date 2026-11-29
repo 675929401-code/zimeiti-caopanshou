@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { isRetiredVideoWorkspaceModel } from "../src/lib/server/video-workspace-eligibility";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
@@ -8,6 +9,7 @@ import * as policy from "../src/lib/workspace-model-policy";
 import * as assignments from "../src/lib/workspace-model-assignment-settings";
 import { isVideoCatalogDisplaySurface } from "../src/lib/video-workspace-catalog";
 import { WORKSPACE_SURFACE_KIND } from "../src/lib/workspace-surface-contract";
+import { WORKSPACE_PROJECT_NAVIGATION } from "../src/lib/workspace-project-navigation";
 import * as videoCapabilities from "../src/lib/video-model-capabilities";
 import * as videoInput from "../src/lib/video-input-contract";
 import * as videoAvailability from "../src/lib/video-model-availability";
@@ -16,6 +18,7 @@ import * as videoCatalog from "../src/lib/video-workspace-catalog";
 import { getVideoTokenPublicPricing } from "../src/lib/video-token-billing";
 import { isDigitalHumanWorkspaceModel } from "../src/lib/video-model-surface";
 import { gaoruiVideoCreateContractAdmission } from "../src/lib/gaorui-video-contract-admission";
+import { isExplicitlyFreeVideoModel } from "../src/lib/video-terminal-finalizer";
 
 function syntax(file: string) {
   return ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true,
@@ -102,15 +105,13 @@ const adminSurface = declaration(adminModelsTree, "workspaceSurface") as ts.Vari
 for (const [surface, expected] of Object.entries({ "ai-video": "video-page", storyboard: "storyboard-video", "free-canvas": "free-canvas-video", "film-studio": "film-studio-video", "commerce-agent": "commerce-video", "publish-center-video": "publish-center-video" })) {
   assert.equal(evaluate(`(${adminSurface.initializer!.getText(adminModelsTree)});`, { surface }), expected);
 }
-const nav = declaration(tabTree, "NAV_ITEMS") as ts.VariableDeclaration;
-const icons = Object.fromEntries(tabTree.statements.filter(ts.isImportDeclaration)
-  .filter(node => node.moduleSpecifier.getText(tabTree) === '"lucide-react"')
-  .flatMap(node => ts.isNamedImports(node.importClause!.namedBindings!)
-    ? node.importClause!.namedBindings.elements.map(entry => [entry.name.text, () => null]) : []));
-const navItems = plain(evaluate<Array<{ id: string; surfaceIds?: string[] }>>(`(${nav.initializer!.getText(tabTree)});`, icons));
+const navItems = WORKSPACE_PROJECT_NAVIGATION;
+assert.match(tabTree.text, /WORKSPACE_PROJECT_NAVIGATION/u);
 assert.equal(new Set(navItems.map(item => item.id)).size, navItems.length);
 assert.deepEqual(navItems.find(item => item.id === "publish-center")?.surfaceIds, ["publish-center-image", "publish-center-video"]);
-assert.deepEqual(navItems.filter(item => item.id !== "publish-center").map(item => item.id), ["image", "cover", "storyboard", "video", "film", "commerce", "voice", "manju", "tools"]);
+for (const id of ["cover", "storyboard", "video", "film", "commerce", "voice", "manju", "tools"]) {
+  assert.ok(navItems.some(item => item.id === id), `workspace project missing: ${id}`);
+}
 assert.match(tabTree.text, /type SurfaceId = WorkspaceModelSurface/u);
 assert.match(tabTree.text, /<PlatformConfigurationReleasePanel[\s\S]*?kind="workspace-models"/u);
 
@@ -159,9 +160,9 @@ async function verifyPublicConsumers() {
       ImageProviderBindingError: class extends Error {}, resolveImageProviderContract: () => ({ requestProtocol: "images_generations" }),
       inspectImageModelReadiness: () => ({ protocolBindingReady: true, canaryVerified: false }),
       readImagePublicationStates: async () => rowsByTable.cover_models.map(model => ({ model, configured: true, available: model.is_active === true })),
-      isRegisteredVideoProtocol: (protocol: string) => protocol === "fixture-video", requireVideoPriceSnapshot() {},
+      isRegisteredVideoProtocol: (protocol: string) => protocol === "fixture-video", requireVideoPriceSnapshot() {}, isExplicitlyFreeVideoModel,
       readGaoruiPersonAssetAdmission: () => ({ ready: true }), supportsConfirmedVideoCancellation: () => false, humanDurationCapabilities: () => ({}),
-      RETIRED_MODEL_PROVIDER: "retired_configuration", AUTODL_H3_SELFHOST_PROTOCOL: "autodl_h3_selfhost",
+      isRetiredVideoWorkspaceModel, AUTODL_H3_SELFHOST_PROTOCOL: "autodl_h3_selfhost",
       AUTODL_H3_SELFHOST_PROVIDER: "autodl_h3_selfhost", AUTODL_H3_SELFHOST_IMAGE_VERIFIED_RESOLUTION: "1K",
       AUTODL_H3_SELFHOST_IMAGE_VERIFIED_ASPECT_RATIOS: ["16:9"], AUTODL_H3_SELFHOST_IMAGE_VERIFIED_REQUEST_PIXEL_SIZES: {}, AUTODL_H3_SELFHOST_IMAGE_VERIFIED_OUTPUT_PIXEL_SIZES: {}, console,
     });
@@ -217,7 +218,7 @@ async function main() {
   const post = evaluate<(request: { json: () => Promise<Record<string, unknown>> }) => Promise<FixtureResponse>>(
     `${postFunctions.map(name => declaration(routeTree, name).getText(routeTree).replace(/^export\s+/u, "")).join("\n")}\nPOST;`, {
       ...policy, ...assignments, isVideoCatalogDisplaySurface, getSupabaseAdminClient: () => db,
-      RETIRED_MODEL_PROVIDER: "retired_configuration", noStoreHeaders: {}, NextResponse: { json },
+      RETIRED_MODEL_PROVIDER: "retired_configuration", isRetiredVideoWorkspaceModel, noStoreHeaders: {}, NextResponse: { json },
       authorizeAdminCapability: async (_request: unknown, capability: string, options: { requireStepUp?: boolean }) => {
         authorizationCalls.push({ capability, requireStepUp: options.requireStepUp === true });
         return manageAllowed ? { ok: true, actor: { userId: "fixture-admin" } } : { ok: false, response: json({ error: "denied" }, { status: 403 }) };

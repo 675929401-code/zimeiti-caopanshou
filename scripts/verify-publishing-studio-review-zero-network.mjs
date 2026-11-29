@@ -26,7 +26,13 @@ const moduleFrom = (source, dependencies, extras = {}) => {
 };
 const stop = label => async () => { forbiddenCalls.push(label); throw new Error(`MUTATION_BOUNDARY_REACHED_${label}`); };
 const parse = value => value;
+const routing = moduleFrom(await fs.readFile(path.join(root, 'studio-routing.ts'), 'utf8'), {
+  '@/lib/publishing-regions': moduleFrom(await fs.readFile('src/lib/publishing-regions.ts', 'utf8'), {}),
+});
 const draftDependencies = {
+  '@/lib/publishing-platform-scene': moduleFrom(await fs.readFile('src/lib/publishing-platform-scene.ts', 'utf8'), {
+    './publishing-native': moduleFrom(await fs.readFile('src/lib/publishing-native.ts', 'utf8'), {}),
+  }),
   '@/lib/publishing-v2-contract': { PublishingV2WxOptionsSchema: { parse }, PublishingV2XhsOptionsSchema: { parse } },
   '@/lib/publishing-v3-contract': { PublishingV3OptionsSchema: { parse }, preparePublishingV3Content: () => ({ errors: [] }), validatePublishingV3Media: () => [] },
   '@/lib/publishing-native': { prepareNativePluginContent: () => ({ errors: [] }), validateNativePublishingMedia: () => [] },
@@ -34,6 +40,7 @@ const draftDependencies = {
   '@/lib/publishing-option-schema': { validatePublishingProviderOptions: stop('unexpected-generic-options') },
   './native-assets': { nativeSha256: sha, uploadNativeAsset: stop('upload') },
   './native-readable-media': { probeNativePublishingFile: async file => { observedProbes.push(file.name); return { width: 640, height: 360, duration: 2 }; }, readNativePublishingMedia: stop('unexpected-remote-media-read') },
+  './studio-routing': routing,
 };
 const draftImplementation = moduleFrom(draftSource, draftDependencies);
 function harness() {
@@ -42,7 +49,7 @@ function harness() {
   const slots = [], effects = [], listeners = new Set(), cleanups = [];
   const sampleFile = new File(['explicit local fixture'], 'review-fixture.mp4', { type: 'video/mp4' });
   const account = { id: id(2), platform: 'xhs', name: 'RAM review account', status: 'ready', selected: false, kind: 'browser', revision: 1, metadataRevision: 0, uid: 'fixture-uid' };
-  const workspace = { accounts: [account], platforms: [{ key: 'xhs', name: '小红书', available: true, connectionAllowed: true, reason: 'RAM fixture' }], bootstrap: { schemaReady: true, access: { allowed: true, code: 'FIXTURE', message: 'fixture' }, config: { executionEnabled: true }, entitlements: [{ platforms: ['xhs'], quota: 9, used: 0, expiresAt: new Date(Date.now() + 3600000).toISOString() }] } };
+  const workspace = { accounts: [account], platforms: [{ key: 'xhs', name: '小红书', available: true, connectionAllowed: true, reason: 'RAM fixture' }], bootstrap: { schemaReady: true, access: { allowed: true, code: 'FIXTURE', message: 'fixture' }, config: { executionEnabled: true, enabledPlatforms: ['xhs'] }, entitlements: [{ platforms: ['xhs'], quota: 9, used: 0, expiresAt: new Date(Date.now() + 3600000).toISOString() }] } };
   const host = { assertHostSession: (expected, expectedRevision) => { if (!owner || expected && owner !== expected || expectedRevision !== undefined && expectedRevision !== revision) throw new Error('OWNER_OR_SESSION_CHANGED'); return { user: { id: owner, displayName: 'fixture', username: 'fixture' }, wallet: { cashCents: 0 } }; }, getHostSessionRevision: () => revision,
     getHostSession: () => owner ? { user: { id: owner } } : null,
     loadHostSession: async () => host.assertHostSession(), subscribeHostSession: fn => { listeners.add(fn); return () => listeners.delete(fn); } };
@@ -54,6 +61,7 @@ function harness() {
   };
   const dependencies = {
     react: fakeReact, zod: { z }, '@/lib/native-operations-contract': { nativePreparePlanCanonical: stop('canonical-after-confirm') },
+    '@/lib/payment-wallet-client': { subscribePaymentWallet: () => () => {} },
     '@/lib/publishing-studio-contract': { PublishingStudioDraftSchema: { parse } },
     '@/lib/publishing-generic-contract': { PublishingGenericMutationSchema: { parse } },
     '@/lib/native-main-media-contract': { nativeMainMediaPath: stop('unexpected-import-path') },
@@ -66,6 +74,18 @@ function harness() {
     './native-auth': { selectNativeAuthorization: stop('auth-selection'), startNativeAuthorization: stop('auth-start') },
     './studio-api': { readStudioHistory: async () => { historyReads++; return []; }, readStudioHistoryPage: async () => { historyReads++; return { items: [], page: 1, pageSize: 30, total: 0, hasMore: false }; }, readStudioImport: async () => { importReads++; return []; }, readStudioWorkspace: async () => { workspaceReads++; if (pauseWorkspace) { const pause = pauseWorkspace; pauseWorkspace = null; await pause; } return clone(workspace); }, studioRequest: stop('API') },
     './studio-draft': draftImplementation, './studio-save': { saveStudioDraft: stop('save') },
+    './studio-routing': routing,
+    './studio-plan-recovery': { reselectStudioPlanFiles: stop('unexpected-plan-reselection') },
+    './studio-browser-local': { readBrowserLocalPending: () => null, subscribeBrowserLocalPending: () => () => {},
+      buildStudioBrowserLocalPlan: stop('browser-plan'), prepareStudioBrowserLocal: stop('browser-prepare') },
+    './studio-legacy-plan': { readStudioLegacyPending: () => null, subscribeStudioLegacyPending: () => () => {}, prepareStudioLegacyPlan: stop('legacy-prepare') },
+    '@/lib/publishing-cash-contract': { publishingCashQuoteProof: stop('execution-proof') },
+    './studio-cash': { buildStudioCashInput: async (_draft, accounts, _platforms, contentHash, current) => {
+      current(); return { contentHash, accounts: accounts.map(account => account.id) };
+    }, readStudioCashQuote: async (input, current) => { current(); return { canExecute: input.accounts.length > 0, estimatedChargeCents: 125 }; },
+    assertStudioCashFresh: stop('execution-price-check') },
+    './studio-cash-legacy': { legacyStudioCashInput: stop('legacy-execution-quote-input') },
+    './studio-cash-recovery': { readStudioCashPending: () => null, rememberStudioCashPending: stop('cash-pending') },
     './studio-generic': { readStudioGenericPending: () => null, completeStudioGeneric: stop('generic-complete'), executeStudioGeneric: stop('generic-execute'), prepareStudioGeneric: stop('generic-prepare'), recoverStudioGeneric: stop('generic-recover') },
   };
   const hook = moduleFrom(hookSource, dependencies, {
@@ -94,7 +114,8 @@ try {
   }
   {
     const h = harness(); let c = await h.populate(); await c.checkDraft(); c = h.render();
-    verify('checkDraft creates a review without upload prepare save bridge or plugin', Boolean(c.review?.id) && forbiddenCalls.length === 0);
+    verify('checkDraft creates a review and fee preview without upload prepare save bridge or plugin', Boolean(c.review?.id)
+      && c.review.cashQuote.estimatedChargeCents === 125 && forbiddenCalls.length === 0);
     const reviewId = c.review.id; c.cancelReview(); c = h.render(); await c.publish(reviewId); c = h.render();
     verify('cancelled review ID cannot be reused for publication', c.review === null && /失效/u.test(c.error || '') && forbiddenCalls.length === 0);
     h.close();

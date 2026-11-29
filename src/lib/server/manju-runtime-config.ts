@@ -1,5 +1,6 @@
 import { createHash } from "crypto";
 import { z } from "zod";
+import { GENERAL_SCRIPT_PROFILE_IDS } from "@/lib/short-drama/general-script-contract";
 import {
   getPublicInspirationCatalog,
   getPublicSiteConfig,
@@ -975,6 +976,23 @@ export function validateManjuDomainContract(
       "漫剧运行提示词正文长度必须在 200 至 240000 字符之间",
       "$.runtime_prompts.manga_virtual_agent_prompt.content",
     );
+  }
+
+  for (const profileId of GENERAL_SCRIPT_PROFILE_IDS) {
+    const record = runtimePrompts[profileId];
+    if (record === undefined) continue;
+    if (!isPlainObject(record)
+      || typeof record.version !== "string"
+      || !/^[A-Za-z0-9][A-Za-z0-9._+-]{0,79}$/u.test(record.version.trim())
+      || typeof record.content !== "string"
+      || record.content.trim().length < 200
+      || record.content.length > 240_000) {
+      throw new ManjuConfigPayloadError(
+        "FILM_SCRIPT_RUNTIME_PROMPT_INVALID",
+        "影视编剧模板需要合法版本号和 200 至 240000 字符的完整正文",
+        pathFor("$.runtime_prompts", profileId),
+      );
+    }
   }
 }
 

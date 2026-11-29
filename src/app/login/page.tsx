@@ -1,13 +1,10 @@
-import type { Metadata } from "next";
-import { AppRouteShell } from "@/components/app-route-shell";
-import { PublicAuthPage } from "@/features/public-auth/public-auth-page";
+import { redirect } from "next/navigation";
 import { normalizeAuthRedirect } from "@/features/public-auth/safe-auth-redirect";
 
-export const metadata: Metadata = {
-  title: "登录",
-  description: "登录自媒体操盘手并安全返回原创作页面。",
-};
-
+/**
+ * 普通用户与管理员统一在首页登录抽屉完成登录。
+ * /login 仅作为兼容入口，保留 redirect 参数后回到首页并自动打开登录抽屉。
+ */
 export default async function LoginPage({
   searchParams,
 }: {
@@ -15,10 +12,8 @@ export default async function LoginPage({
 }) {
   const params = await searchParams;
   const redirectTo = normalizeAuthRedirect(params.redirect);
-
-  return (
-    <AppRouteShell>
-      <PublicAuthPage kind="login" redirectTo={redirectTo} />
-    </AppRouteShell>
-  );
+  const query = redirectTo && redirectTo !== "/"
+    ? `?login=1&redirect=${encodeURIComponent(redirectTo)}`
+    : "?login=1";
+  redirect(`/${query}`);
 }

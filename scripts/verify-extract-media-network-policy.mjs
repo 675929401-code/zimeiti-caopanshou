@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import {
+  canRetryTemporaryExtractMediaWithPublicDns,
   isSyntheticProxyAddress,
   isTrustedExtractMediaHostname,
   temporaryExtractMediaNetworkOptions,
@@ -43,6 +44,18 @@ const trusted = await temporaryExtractMediaNetworkOptions(
 );
 assert.deepEqual(trusted, { trustedHostnames: ["v5-coldm.douyinvod.com"] });
 assert.equal(lookups, 1);
+
+const localPreview = {
+  LOCAL_ACCEPTANCE_PREVIEW: "true",
+  LOCAL_RUNTIME_PROFILE: "local-acceptance",
+  COZE_SUPABASE_URL: "http://127.0.0.1:54321",
+};
+assert.equal(canRetryTemporaryExtractMediaWithPublicDns(trusted, localPreview), true);
+assert.equal(canRetryTemporaryExtractMediaWithPublicDns(systemPinned, localPreview), false);
+assert.equal(canRetryTemporaryExtractMediaWithPublicDns({}, localPreview), false);
+for (const key of Object.keys(localPreview)) {
+  assert.equal(canRetryTemporaryExtractMediaWithPublicDns(trusted, { ...localPreview, [key]: undefined }), false);
+}
 
 for (const hostname of ["v5-dy-ov-experiment.zjcdn.com", "v5-hl-zenl-ov.zjcdn.com"]) {
   assert.deepEqual(
@@ -92,7 +105,7 @@ assert.deepEqual(
 const report = {
   passed: true,
   checkedAt: new Date().toISOString(),
-  cases: 36,
+  cases: 42,
   exactApprovedHostnameRequired: true,
   httpsDefaultPortRequired: true,
   allDnsAnswersMustBeSyntheticProxyAddresses: true,

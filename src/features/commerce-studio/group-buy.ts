@@ -10,7 +10,16 @@ export const blankFacts: Facts = {store:'', meal:'', guests:'', price:'', dates:
 export type Shot = { title: string; visual: string; speech: string; subtitle: string; sources: FactKey[]; imageIds: string[] };
 export type StudioVersion = { brief?:string; id: string; revision: number; facts: Facts; imageIds: string[]; shots: Shot[]; createdAt: number; parentId?: string; origin?: 'local-plan'|'member-edit'; canvasId?: string };
 export type StoreProject = { brief?:string; id: string; revision: number; facts: Facts; imageIds: string[]; versionId?: string; updatedAt: number; scene: typeof groupBuyScene };
+export function groupBuyVersionMatchesProject(project: Pick<StoreProject, 'facts' | 'brief' | 'imageIds'>, version: StudioVersion) {
+  return factKeys.every(key => project.facts[key] === version.facts[key])
+    && (project.brief || '') === (version.brief || '')
+    && project.imageIds.length === version.imageIds.length
+    && project.imageIds.every((id, index) => id === version.imageIds[index]);
+}
 export function groupBuyDirectorDraft(project:StoreProject,version?:StudioVersion) {
+  if (version && !groupBuyVersionMatchesProject(project, version)) {
+    throw Error('所选分镜的团购资料已过期，请按当前资料重新编排，或仅带入当前资料。');
+  }
   const source=version||project;
   const lines=factKeys.map(key=>factLabels[key]+'：'+source.facts[key]);
   if(source.brief)lines.push('创作要求：'+source.brief);

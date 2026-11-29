@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import vm from "node:vm";
+import { NextRequest, NextResponse } from "next/server";
+import ts from "typescript";
 
 import {
   COMMAND_CENTER_DEFINITION_VERSION,
   COMMAND_CENTER_ALL_PERMISSION_KEYS,
-  COMMAND_CENTER_ENTRY_PERMISSION_KEYS,
   COMMAND_CENTER_POLL_INTERVAL_MS,
   COMMAND_CENTER_SCHEMA_VERSION,
   COMMAND_CENTER_VIEW_PERMISSION_KEYS,
@@ -237,10 +239,7 @@ async function main(): Promise<void> {
   ];
   assert.deepEqual([...ADMIN_COMMAND_CENTER_PERMISSION_KEYS], expectedPermissions, "COMMAND_CENTER_PERMISSION_SET_INVALID");
   assert.deepEqual([...COMMAND_CENTER_ALL_PERMISSION_KEYS], expectedPermissions, "COMMAND_CENTER_ALL_PERMISSION_SET_INVALID");
-  assert.deepEqual([...adminPermissionKeysForTab("dashboard")], [...COMMAND_CENTER_ENTRY_PERMISSION_KEYS], "COMMAND_CENTER_ENTRY_PERMISSION_DRIFT");
-  assert.deepEqual(ADMIN_TAB_PERMISSIONS.dashboard, { anyOf: COMMAND_CENTER_ENTRY_PERMISSION_KEYS }, "COMMAND_CENTER_TAB_ANY_OF_REQUIREMENT_MISSING");
-  assert.equal(hasAdminPermissionRequirement(["members.view"], ADMIN_TAB_PERMISSIONS.dashboard), true, "COMMAND_CENTER_SINGLE_VIEW_ENTRY_REJECTED");
-  assert.equal(hasAdminPermissionRequirement(["announcements.manage"], ADMIN_TAB_PERMISSIONS.dashboard), false, "COMMAND_CENTER_EMPTY_ENTRY_PERMISSION_ACCEPTED");
+  assert.deepEqual([...adminPermissionKeysForTab("dashboard")], [], "RETIRED_DASHBOARD_MUST_NOT_GRANT_ENTRY");
   assert.equal(hasAdminPermissionRequirement(expectedPermissions, ADMIN_COMMAND_CENTER_PERMISSION_KEYS), true, "COMMAND_CENTER_FULL_PERMISSION_SET_REJECTED");
   assert.equal(hasAdminPermissionRequirement(["logs.view", "security.view"], ADMIN_COMMAND_CENTER_PERMISSION_KEYS), false, "COMMAND_CENTER_PARTIAL_PERMISSION_SET_ACCEPTED");
   assert.deepEqual(
@@ -306,12 +305,10 @@ async function main(): Promise<void> {
     "PAYMENT_REFUND_MUST_BE_MAPPED_BEFORE_NON_ADMIN_API_EARLY_RETURN",
   );
 
-  const [serverSource, routeSource, routeHandlerSource, panelSource, panelCssSource, adminPageSource, governanceSource, selfAccessSource] = await Promise.all([
+  const [serverSource, routeSource, routeHandlerSource, adminPageSource, governanceSource, selfAccessSource] = await Promise.all([
     readFile(path.join(root, "src/lib/server/admin-command-center.ts"), "utf8"),
     readFile(path.join(root, "src/app/api/admin/command-center/route.ts"), "utf8"),
     readFile(path.join(root, "src/lib/server/admin-command-center-route-handler.ts"), "utf8"),
-    readFile(path.join(root, "src/components/admin/command-center-panel.tsx"), "utf8"),
-    readFile(path.join(root, "src/components/admin/command-center-panel.module.css"), "utf8"),
     readFile(path.join(root, "src/app/admin/page.tsx"), "utf8"),
     readFile(path.join(root, "src/lib/admin-governance.ts"), "utf8"),
     readFile(path.join(root, "src/app/api/admin/access-control/self/route.ts"), "utf8"),
@@ -443,106 +440,37 @@ async function main(): Promise<void> {
   assert.doesNotMatch(routeSource, /export (?:interface|type|function|class) (?!GET)/u, "COMMAND_CENTER_NEXT_ROUTE_EXTRA_EXPORT_FORBIDDEN");
   assert.doesNotMatch(routeSource, /export async function (?:POST|PUT|PATCH|DELETE)/u, "COMMAND_CENTER_MUTATING_ROUTE_FORBIDDEN");
 
-  assert.match(governanceSource, /dashboard:\s*\{\s*anyOf:\s*COMMAND_CENTER_ENTRY_PERMISSION_KEYS\s*\}/u, "COMMAND_CENTER_TAB_ANY_OF_PERMISSION_MISSING");
   assert.match(governanceSource, /pathname\.startsWith\("\/api\/admin\/command-center"\)[\s\S]*commandCenterPermissionKeysForView\(view\)\[0\]/u, "COMMAND_CENTER_VIEW_PROXY_POLICY_MISSING");
   assert.match(governanceSource, /pathname === "\/api\/admin\/runtime-telemetry"[^\n]+permission:\s*"logs\.view"/u, "RUNTIME_TELEMETRY_CENTRAL_POLICY_MISSING");
   assert.match(selfAccessSource, /hasAdminPermissionRequirement\(access\.permissionKeys, requirement\)/u, "COMMAND_CENTER_ENTRY_PERMISSION_SET_CHECK_MISSING");
   assert.match(selfAccessSource, /isSuperAdmin[\s\S]*\? true/u, "COMMAND_CENTER_SUPER_ADMIN_TAB_ACCESS_MISSING");
   assert.match(adminPageSource, /function canExposeAdminTab[\s\S]*state\.tabAccess\[tab\] === true/u, "COMMAND_CENTER_CLIENT_PERMISSION_SET_CHECK_MISSING");
   assert.match(adminPageSource, /\.filter\(\(tab, index, tabs\)[\s\S]*canExposeAdminTab\(adminAccess, tab\)/u, "COMMAND_CENTER_CLIENT_PARTIAL_ACCESS_NOT_HIDDEN");
-  assert.match(adminPageSource, /visibleCommandCenterViews\([\s\S]*adminAccess\?\.access\.permissionKeys[\s\S]*adminLevel === "super_admin"/u, "COMMAND_CENTER_ALLOWED_VIEW_DERIVATION_MISSING");
-  assert.match(adminPageSource, /<CommandCenterPanel\s+token=\{token\}\s+allowedViews=\{allowedCommandCenterViews\}\s+allowedAdminTabs=\{visibleAdminTabs\}/u, "COMMAND_CENTER_ALLOWED_VIEW_PROP_MISSING");
-
-  assert.match(panelSource, /COMMAND_CENTER_VIEW_DEFINITIONS/u, "COMMAND_CENTER_GOAL_NAVIGATION_MISSING");
-  assert.match(panelSource, /normalizeVisibleCommandCenterView\(requestedView, allowedViews\)/u, "COMMAND_CENTER_UNAUTHORIZED_DEEP_LINK_NORMALIZATION_MISSING");
-  assert.match(panelSource, /window\.history\.replaceState\(\{\}, "", url\)/u, "COMMAND_CENTER_UNAUTHORIZED_DEEP_LINK_REPLACEMENT_MISSING");
-  assert.match(panelSource, /visibleViewDefinitions\.map\(\(definition\)/u, "COMMAND_CENTER_UNAUTHORIZED_VIEW_NAVIGATION_FILTER_MISSING");
-  assert.match(panelSource, /!allowedViewSet\.has\(nextView\)/u, "COMMAND_CENTER_UNAUTHORIZED_CLIENT_SELECTION_GUARD_MISSING");
-  assert.match(panelSource, /!allowedViewSet\.has\(view\)/u, "COMMAND_CENTER_UNAUTHORIZED_CLIENT_READ_GUARD_MISSING");
-  assert.match(panelSource, /commandCenterAuthorizedDrilldownUrl/u, "COMMAND_CENTER_DRILLDOWN_PERMISSION_GATE_MISSING");
-  assert.match(panelSource, /data-drilldown-authorized="false"/u, "COMMAND_CENTER_RESTRICTED_DRILLDOWN_DISCLOSURE_MISSING");
-  assert.match(panelSource, /dynamic\([\s\S]*member-region-readiness-panel/u, "COMMAND_CENTER_SUPPLEMENTS_MUST_BE_CODE_SPLIT");
-  assert.doesNotMatch(panelSource, /import\s+\{\s*MemberRegionReadinessPanel\s*\}/u, "COMMAND_CENTER_SUPPLEMENTS_MUST_NOT_BE_STATIC_IMPORTS");
-  assert.match(panelSource, /command-center-goal-navigation/u, "COMMAND_CENTER_GOAL_NAVIGATION_TEST_ID_MISSING");
-  assert.match(panelSource, /new URLSearchParams\(\{ hours: String\(windowHours\), view \}\)/u, "COMMAND_CENTER_VIEW_QUERY_MISSING");
-  assert.match(panelSource, /viewDefinition\.pollIntervalMs/u, "COMMAND_CENTER_VIEW_POLL_INTERVAL_MISSING");
-  assert.match(panelSource, /document\.visibilityState === "visible"/u, "COMMAND_CENTER_HIDDEN_PAGE_PAUSE_MISSING");
-  assert.match(panelSource, /navigator\.onLine/u, "COMMAND_CENTER_OFFLINE_PAUSE_MISSING");
-  assert.match(panelSource, /暂停轮询/u, "COMMAND_CENTER_PANEL_PAUSE_CONTROL_MISSING");
-  assert.match(panelSource, /立即刷新/u, "COMMAND_CENTER_PANEL_MANUAL_REFRESH_MISSING");
-  assert.match(panelSource, /cache:\s*"no-store"/u, "COMMAND_CENTER_PANEL_NO_STORE_FETCH_MISSING");
-  assert.match(panelSource, /params\.set\("refresh",\s*"1"\)/u, "COMMAND_CENTER_PANEL_CACHE_BYPASS_MISSING");
-  assert.match(panelSource, /window\.setTimeout/u, "COMMAND_CENTER_ONE_SHOT_REFRESH_SCHEDULER_MISSING");
-  assert.doesNotMatch(panelSource, /window\.setInterval/u, "COMMAND_CENTER_FIXED_INTERVAL_OVERLAP_REGRESSION");
-  assert.match(panelSource, /0\.9 \+ Math\.random\(\) \* 0\.2/u, "COMMAND_CENTER_REFRESH_JITTER_MISSING");
-  assert.match(panelSource, /30_000 \* \(2 \*\* Math\.min\(2,/u, "COMMAND_CENTER_EXPONENTIAL_BACKOFF_MISSING");
-  assert.match(panelSource, /response\.headers\.get\("retry-after"\)/u, "COMMAND_CENTER_RETRY_AFTER_CLIENT_SUPPORT_MISSING");
-  assert.match(panelSource, /manualRefreshAvailableAtMs/u, "COMMAND_CENTER_MANUAL_REFRESH_CLIENT_GATE_MISSING");
-  assert.match(panelSource, /刷新冷却中/u, "COMMAND_CENTER_MANUAL_REFRESH_COOLDOWN_DISCLOSURE_MISSING");
-  assert.match(panelSource, /const resumed = active && !wasAutoRefreshActiveRef\.current/u, "COMMAND_CENTER_RESUME_STALENESS_CHECK_MISSING");
-  assert.match(panelSource, /role="status" aria-live="polite"/u, "COMMAND_CENTER_SCOPED_LIVE_REGION_MISSING");
-  assert.doesNotMatch(panelSource, /className=\{styles\.snapshotBar\}[^>]*aria-live/u, "COMMAND_CENTER_WHOLE_SNAPSHOT_LIVE_REGION_REGRESSION");
-  assert.match(panelSource, /已保留上一份快照，未将指标清零/u, "COMMAND_CENTER_PANEL_STALE_SNAPSHOT_DISCLOSURE_MISSING");
-  assert.match(panelSource, /degraded:\s*"性能下降"/u, "COMMAND_CENTER_RAW_DEGRADED_STATE_TRANSLATION_MISSING");
-  assert.match(panelSource, /部分样本 \/ 覆盖/u, "COMMAND_CENTER_PARTIAL_SAMPLE_DISCLOSURE_MISSING");
-  assert.match(panelSource, /不可按精确总量解读/u, "COMMAND_CENTER_PARTIAL_NOT_EXACT_DISCLOSURE_MISSING");
-  assert.match(panelSource, /需关注来源/u, "COMMAND_CENTER_ABNORMAL_SOURCE_GROUP_MISSING");
-  assert.match(panelSource, /正常来源（默认收起）/u, "COMMAND_CENTER_NORMAL_SOURCE_SUMMARY_MISSING");
-  assert.match(panelSource, /按目标只读轮询 · 非实时流/u, "COMMAND_CENTER_NEAR_REALTIME_DISCLOSURE_MISSING");
-  assert.match(panelSource, /新鲜度 \$\{snapshot\.freshnessSeconds\} 秒/u, "COMMAND_CENTER_SNAPSHOT_FRESHNESS_UI_MISSING");
-  assert.match(panelSource, /metric\.freshnessSeconds != null/u, "COMMAND_CENTER_NULL_FRESHNESS_UI_COMPATIBILITY_MISSING");
-  assert.match(panelSource, /证据链 \{evidenceSources\.length\} 项/u, "COMMAND_CENTER_METRIC_EVIDENCE_CHAIN_MISSING");
-  assert.match(panelSource, /command-center-data-quality/u, "COMMAND_CENTER_DATA_QUALITY_UI_MISSING");
-  assert.match(panelSource, /data-snapshot-id=\{snapshot\?\.snapshotId \|\| ""\}/u, "COMMAND_CENTER_DOM_SNAPSHOT_ID_EVIDENCE_MISSING");
-  assert.match(panelSource, /data-window-hours=\{snapshot\?\.window\.hours \?\? ""\}/u, "COMMAND_CENTER_DOM_WINDOW_EVIDENCE_MISSING");
-  assert.match(panelSource, /data-testid=\{`command-center-section-\$\{section\.id\}`\}/u, "COMMAND_CENTER_SECTION_DOM_EVIDENCE_MISSING");
-  assert.match(panelSource, /view === "members"[\s\S]*<MemberRegionReadinessPanel[\s\S]*variant="command_center"[\s\S]*autoRefresh/u, "COMMAND_CENTER_MEMBER_REGION_LAZY_VIEW_MISSING");
-  assert.match(panelSource, /view === "members"[\s\S]*<ProductUsagePanel[\s\S]*variant="command_center"[\s\S]*autoRefresh/u, "COMMAND_CENTER_PRODUCT_USAGE_LAZY_VIEW_MISSING");
-  assert.match(panelSource, /view === "revenue"[\s\S]*<RechargeTimelinePanel[\s\S]*token=\{token\}[\s\S]*variant="command_center"[\s\S]*autoRefresh/u, "COMMAND_CENTER_RECHARGE_TIMELINE_LAZY_VIEW_MISSING");
-  assert.match(panelSource, /view === "system"[\s\S]*<RuntimeTelemetryPanel token=\{token\}/u, "COMMAND_CENTER_RUNTIME_TELEMETRY_LAZY_VIEW_MISSING");
-  assert.match(panelSource, /view === "system"[\s\S]*<ExternalSiteMonitorPanel[\s\S]*token=\{token\}[\s\S]*autoRefresh/u, "COMMAND_CENTER_EXTERNAL_SITE_MONITOR_LAZY_VIEW_MISSING");
-  assert.match(panelSource, /showEvidencePanel[\s\S]*<SloMetricRegistryPanel[\s\S]*windowHours=\{windowHours\}[\s\S]*variant="command_center"[\s\S]*autoRefresh=\{!paused\}/u, "COMMAND_CENTER_SLO_REGISTRY_LAZY_VIEW_MISSING");
-  for (const component of ["MemberRegionReadinessPanel", "ProductUsagePanel", "RechargeTimelinePanel", "RuntimeTelemetryPanel", "ExternalSiteMonitorPanel", "SloMetricRegistryPanel"]) {
-    assert.match(panelSource, new RegExp(`<${component}[\\s\\S]*?autoRefresh=\\{!paused\\}`, "u"), `COMMAND_CENTER_PAUSE_NOT_PROPAGATED:${component}`);
+  for (const key of ["dashboard", "health", "sync", "backup"]) {
+    assert.ok(!(key in ADMIN_TAB_PERMISSIONS));
+    assert.ok(!adminPageSource.includes('activeTab === "' + key + '"'));
   }
-  assert.doesNotMatch(panelSource, /showOverviewDeck[\s\S]{0,160}<RechargeTimelinePanel/u, "COMMAND_CENTER_OVERVIEW_MUST_NOT_EAGER_LOAD_RECHARGE");
-  const pixelFontSizes = Array.from(panelCssSource.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/gu), (match) => Number(match[1]));
-  assert(pixelFontSizes.length > 0, "COMMAND_CENTER_FONT_SIZE_EVIDENCE_MISSING");
-  assert.equal(pixelFontSizes.every((size) => size >= 12), true, "COMMAND_CENTER_AUXILIARY_FONT_BELOW_12PX");
-  assert.match(panelCssSource, /\.headlinePlaceholder small\s*\{[^}]*font-size:\s*12px/u, "COMMAND_CENTER_PLACEHOLDER_FONT_FLOOR_MISSING");
-  assert.match(panelCssSource, /\.sourceLegendRow small\s*\{[^}]*font-size:\s*12px/u, "COMMAND_CENTER_SOURCE_LEGEND_FONT_FLOOR_MISSING");
-  assert.match(panelSource, /key=\{snapshot\?\.snapshotId \|\| "idle"\}/u, "COMMAND_CENTER_REAL_SNAPSHOT_MOTION_KEY_MISSING");
-  assert.match(panelCssSource, /\.snapshotPulse\[data-active="true"\]\s*\{\s*animation:\s*command-center-snapshot-confirm[^;]*1;/u, "COMMAND_CENTER_ONE_SHOT_SNAPSHOT_MOTION_MISSING");
-  assert.match(panelSource, /function AnimatedMetricValue/u, "COMMAND_CENTER_NUMERIC_TRANSITION_MISSING");
-  assert.match(panelSource, /requestAnimationFrame\(renderFrame\)/u, "COMMAND_CENTER_NUMERIC_TRANSITION_FRAME_MISSING");
-  assert.match(panelSource, /function MetricTrend/u, "COMMAND_CENTER_REAL_SNAPSHOT_TREND_MISSING");
-  assert.match(panelSource, /points\.at\(-1\)\?\.snapshotId === snapshot\.snapshotId/u, "COMMAND_CENTER_TREND_SNAPSHOT_DEDUP_MISSING");
-  assert.match(panelSource, /slice\(-8\)/u, "COMMAND_CENTER_TREND_HISTORY_BOUND_MISSING");
-  assert.match(panelSource, /等待下一份真实快照后显示本页会话趋势/u, "COMMAND_CENTER_TREND_HONEST_EMPTY_STATE_MISSING");
-  assert.match(panelSource, /className=\{styles\.alertPulse\}/u, "COMMAND_CENTER_ALERT_CHANGE_SIGNAL_MISSING");
-  assert.match(panelSource, /className=\{styles\.headlineSkeleton\}/u, "COMMAND_CENTER_LOADING_SKELETON_MISSING");
-  assert.match(panelCssSource, /\.alertPulse\[data-status="critical"\][^}]*animation:[^;]*1;/u, "COMMAND_CENTER_ALERT_MOTION_MUST_BE_ONE_SHOT");
-  assert.match(panelCssSource, /\.metricTrend polyline[\s\S]*?animation:\s*command-center-trend-update[^;]*1;/u, "COMMAND_CENTER_TREND_MOTION_MUST_BE_ONE_SHOT");
-  assert.match(panelCssSource, /@media \(prefers-reduced-motion:\s*reduce\)/u, "COMMAND_CENTER_REDUCED_MOTION_SUPPORT_MISSING");
-  assert.match(panelCssSource, /prefers-reduced-motion:[\s\S]*?\.alertPulse[\s\S]*?\.metricTrend polyline[\s\S]*?\.headlineSkeleton i\s*\{\s*animation:\s*none;/u, "COMMAND_CENTER_REDUCED_MOTION_COVERAGE_MISSING");
-  assert.doesNotMatch(panelSource, /method:\s*"(?:POST|PUT|PATCH|DELETE)"/u, "COMMAND_CENTER_PANEL_BUSINESS_WRITE_FORBIDDEN");
-  assert.match(adminPageSource, /<CommandCenterPanel\s+token=\{token\}\s+allowedViews=\{allowedCommandCenterViews\}\s+allowedAdminTabs=\{visibleAdminTabs\}/u, "COMMAND_CENTER_ADMIN_INTEGRATION_MISSING");
+  assert.doesNotMatch(adminPageSource, /OpsPatrolPanel|admin-ops-patrol-surface/);
+  await assert.rejects(readFile(path.join(root, "src/app/api/admin/ops/patrol/route.ts")), { code: "ENOENT" });
 
   console.log(JSON.stringify({
     verifier: "admin-command-center-contract",
-    schemaVersion: COMMAND_CENTER_SCHEMA_VERSION,
-    realSources: 33,
-    sections: 7,
-    views: COMMAND_CENTER_VIEW_DEFINITIONS.length,
-    pollIntervalMs: COMMAND_CENTER_POLL_INTERVAL_MS,
-    boundedQueries: true,
-    noStore: true,
-    requiredCapabilities: expectedPermissions,
+    compatibilityApi: {
+      reservedRoute: "/api/admin/command-center",
+      schemaVersion: COMMAND_CENTER_SCHEMA_VERSION,
+      views: COMMAND_CENTER_VIEW_DEFINITIONS.length,
+      sourceDefinitionsChecked: true,
+      financialFixturesChecked: true,
+      permissionAndIsolationContractsChecked: true,
+      boundedQueriesAndNoStoreChecked: true,
+    },
+    retiredUi: "seven-view panel, component CSS and client polling/presentation contract retired in 8dc2fae",
+    opsPatrolRetired: true,
     providerCalls: 0,
     businessWrites: 0,
-    adminPageIntegrated: true,
     ok: true,
   }, null, 2));
+
 }
 
 main().catch((error) => {

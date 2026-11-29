@@ -93,6 +93,15 @@ releaseAppDialog("forced-logout");
 assert.ok(events.some((event) => event.type === "app-dialog-claimed"));
 assert.ok(events.some((event) => event.type === "app-dialog-released"));
 
+assert.equal(claimAppDialog("feature-availability"), true);
+assert.equal(currentAppDialogOwner(), "feature-availability");
+assert.equal(currentAppDialogPriority(), APP_DIALOG_PRIORITY["feature-availability"]);
+assert.equal(claimAppDialog("announcement"), true, "an announcement takes priority over a feature notice");
+assert.equal(claimAppDialog("feature-availability"), false);
+releaseAppDialog("feature-availability");
+assert.equal(currentAppDialogOwner(), "announcement", "closing the old notice leaves the current announcement intact");
+releaseAppDialog("announcement");
+
 assert.equal(claimAppToast("announcement", APP_TOAST_PRIORITY.announcement), true);
 assert.equal(currentAppToastOwner(), "announcement");
 assert.equal(currentAppToastPriority(), APP_TOAST_PRIORITY.announcement);

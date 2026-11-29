@@ -5,7 +5,13 @@ export const beatRoles = {
 
 export const rewriteAngles = { problem: '从用户困扰切入', demonstration: '从商品演示切入' } as const;
 export type RewriteAngle = keyof typeof rewriteAngles;
-export type CopyCue = { id: string; start: number; end: number; text: string; source: 'spoken' | 'subtitle' };
+export const copyCueLabels = { spoken: '口播', subtitle: '字幕', music: '配乐', effect: '音效' } as const;
+export type CopyCue = { id: string; start: number; end: number; text: string; source: keyof typeof copyCueLabels };
+export type ReferenceAudioSuggestion = {
+  sourceAssetId: string;
+  speech: {status: 'suggested' | 'uncertain' | 'unavailable'; rows: {start: number; end: number; text: string}[]};
+  music: {status: 'suggested' | 'uncertain' | 'unavailable'; ranges: {start: number; end: number}[]};
+};
 export type SemanticBeat = {
   shotIndex: number;
   role: keyof typeof beatRoles;
@@ -21,11 +27,33 @@ export function parseCopyCues(input: string, duration: number): CopyCue[] {
   const rows = input.split(/\r?\n/).filter(line => line.trim());
   if (rows.length > 80) throw Error('每段视频最多保存 80 条原文');
   return rows.map((line, index) => {
-    const match = /^\s*(\d+(?:\.\d{1,3})?)\s*[-–—]\s*(\d+(?:\.\d{1,3})?)\s*[|｜]\s*(口播|字幕)\s*[|｜]\s*(.+?)\s*$/u.exec(line);
+    const match = /^\s*(\d+(?:\.\d{1,3})?)\s*[-–—]\s*(\d+(?:\.\d{1,3})?)\s*[|｜]\s*(口播|字幕|配乐|音效)\s*[|｜]\s*(.+?)\s*$/u.exec(line);
     const start = Number(match?.[1]), end = Number(match?.[2]);
     if (!match || end <= start || end > duration + 0.001 || !match[4].trim()) throw Error(`第 ${index + 1} 行需要有效的起止秒数、来源和原文，时间不能超过原片`);
-    return { id: `c${index + 1}`, start, end, source: match[3] === '口播' ? 'spoken' : 'subtitle', text: match[4].trim() };
+    const source = (Object.keys(copyCueLabels) as CopyCue['source'][]).find(key => copyCueLabels[key] === match[3])!;
+    return { id: `c${index + 1}`, start, end, source, text: match[4].trim() };
   });
+}
+
+export function draftAudioCues(suggestion: ReferenceAudioSuggestion, duration: number) {
+  const endOfVideo = Math.floor(duration * 1000) / 1000;
+  const rows = [
+    ...suggestion.speech.rows.map(row => ({...row, label: copyCueLabels.spoken})),
+    ...suggestion.music.ranges.map(row => ({...row, label: copyCueLabels.music, text: '此段有配乐'})),
+  ].sort((a, b) => a.start - b.start);
+  const draft: string[] = [];
+  let length = 0;
+  for (const row of rows) {
+    const start = Math.max(0, Number(row.start.toFixed(3)));
+    const end = Math.min(endOfVideo, Number(row.end.toFixed(3)));
+    const body = row.text.replace(/\s+/gu, ' ').trim();
+    if (!(end > start) || !body) continue;
+    const cue = `${start}-${end} | ${row.label} | ${body}`;
+    if (length + cue.length + 1 > 6000 || draft.length >= 80) break;
+    draft.push(cue);
+    length += cue.length + 1;
+  }
+  return draft.join('\n');
 }
 
 export function validateSemanticBeats(raw: unknown, shots: Shot[], cues: CopyCue[]): SemanticBeat[] {

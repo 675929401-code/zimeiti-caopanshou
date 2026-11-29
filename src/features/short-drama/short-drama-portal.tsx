@@ -188,6 +188,22 @@ function ProjectLibraryState({
     );
   }
 
+  if (state.kind === "forbidden") {
+    return (
+      <div className={styles.statePanel} data-tone="notice" role="status">
+        <LockKeyhole size={28} aria-hidden="true" />
+        <div>
+          <h3>暂无权限查看项目库</h3>
+          <p>{state.message}</p>
+        </div>
+        <button type="button" className={styles.secondaryButton} onClick={onRetry}>
+          <RefreshCw size={15} aria-hidden="true" />
+          重新检查
+        </button>
+      </div>
+    );
+  }
+
   if (state.kind === "signed-out") {
     return (
       <div className={styles.statePanel} data-tone="neutral">
@@ -320,9 +336,19 @@ export function ShortDramaPortal() {
           signal: controller.signal,
         });
         const payload: unknown = await response.json().catch(() => ({}));
+        if (controller.signal.aborted) return;
 
-        if (response.status === 401 || response.status === 403) {
+        if (response.status === 401) {
           setProjectState({ kind: "signed-out" });
+          return;
+        }
+        if (response.status === 403) {
+          setProjectState({
+            kind: "forbidden",
+            message: isRecord(payload) && payload.code === "MEMBER_FEATURE_ACCESS_DENIED"
+              ? "当前账号尚未开通分镜编排。开通后可在这里查看自己的项目。"
+              : "请联系管理员核对当前账号的项目权益。",
+          });
           return;
         }
         if (response.status === 404 || response.status === 501) {

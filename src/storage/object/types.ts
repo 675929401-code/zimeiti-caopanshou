@@ -50,6 +50,8 @@ export interface StorageUploadOptions {
    * 只用于后续会进入异步队列的私有输入资产；写入失败时整个请求 fail-closed。
    */
   requireOwnershipRecord?: boolean;
+  /** Internal brand upload callback, after the private object write and before its required ownership insert. */
+  onPrivateBrandObjectUploaded?: (object: Pick<StorageUploadResult, "key" | "provider">) => void;
 }
 
 // ── 上传结果 ──

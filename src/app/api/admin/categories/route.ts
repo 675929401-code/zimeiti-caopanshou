@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
     const client = getSupabaseClient();
     const { data, error } = await client
       .from("categories")
-      .select("id,name,icon,description,sort_order,visibility,is_active")
+      .select("id,name,icon,description,sort_order,visibility,is_active,independent_member_access")
       .order("sort_order", { ascending: true });
 
     if (error) return NextResponse.json({ error: "获取分类失败" }, { status: 500 });
@@ -107,7 +107,7 @@ export async function PUT(request: NextRequest) {
     const client = getSupabaseClient();
     const { data: previousCategory, error: previousError } = await client
       .from("categories")
-      .select("id, name, icon, description, sort_order, is_active, visibility")
+      .select("id, name, icon, description, sort_order, is_active, visibility, independent_member_access")
       .eq("id", categoryId)
       .maybeSingle();
     if (previousError) return NextResponse.json({ error: `读取分类失败: ${previousError.message}` }, { status: 500 });
@@ -141,6 +141,18 @@ export async function PUT(request: NextRequest) {
     }
 
     const fields: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (body.enableIndependentMemberAccess === true && !previousCategory.independent_member_access) {
+      if (previousCategory.name === "自用" || previousCategory.visibility === "private"
+          || name === "自用" || body.visibility === "private") {
+        return NextResponse.json({ error: "仅公开分类可以启用独立会员授权" }, { status: 400 });
+      }
+      const access = await authorizeAdminCapability(request, "member_permissions.manage", {
+        operation: "agent_category_enable_independent_access",
+        requireStepUp: true,
+      });
+      if (!access.ok) return access.response;
+      fields.independent_member_access = true;
+    }
     if (name !== undefined) fields.name = name;
     if (icon !== undefined) fields.icon = icon;
     if (description !== undefined) fields.description = description;

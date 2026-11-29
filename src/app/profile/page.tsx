@@ -1,6 +1,9 @@
 "use client";
 
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, Suspense } from "react";
+import { MemberFeedbackPanel } from "@/components/member-feedback-panel";
+import { feedbackNoticeHref } from "@/lib/member-feedback";
+import { onlineRechargeNoticeHref, subscribePaymentWallet } from "@/lib/payment-wallet-client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -14,7 +17,7 @@ import { CASH_RECHARGE_STEP_YUAN, RECHARGE_MIN_YUAN } from "@/lib/recharge-amoun
 import { TransactionBillingExplanation } from "@/components/transaction-billing-explanation";
 import { useApp } from "@/contexts/app-context";
 import { normalizeDisplayText } from "@/lib/display-normalization";
-import { buildInvitationShareText } from "@/lib/invitation-share";
+import { getInvitationShareText, type WelcomeOffer, type WelcomeReceipt } from "@/lib/invitation-share";
 import { isQqEmail, normalizeQqEmail } from "@/lib/qq-email";
 import { USER_PROFILE_AVATAR_PRESETS } from "@/lib/user-profile-avatar";
 import { createClientAccountScope, type ClientAccountScope } from "@/lib/client-account-scope";
@@ -258,7 +261,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
   const [assets, setAssets] = useState<UserAssets | null>(null);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"overview" | "cami" | "records" | "password" | "phone" | "email" | "announcements" | "invitation" | "notifications">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "cami" | "records" | "password" | "phone" | "email" | "announcements" | "invitation" | "notifications" | "feedback">("overview");
 
   // 监听 URL 参数变化，同步 activeTab
   useEffect(() => {
@@ -270,6 +273,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
     else if (tab === 'email') setActiveTab('email');
     else if (tab === 'announcements') setActiveTab('announcements');
     else if (tab === 'invitation') setActiveTab('invitation');
+    else if (tab === 'feedback') setActiveTab('feedback');
     else if (tab === 'notifications') setActiveTab('notifications');
   }, [searchParams]);
 
@@ -379,6 +383,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
     resetsAt: "",
     canGenerate: true,
   });
+  const [welcome,setWelcome]=useState<{offer:WelcomeOffer;receipt:WelcomeReceipt|null} | null>(null);
   const [inviteBenefits, setInviteBenefits] = useState<Array<{ id: string; title: string; content: string; created_at: string }>>([]);
   const [generatingCode, setGeneratingCode] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
@@ -387,7 +392,8 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
   // 通知中心
   const [userNotifications, setUserNotifications] = useState<Array<{
     id: string; type: string; title: string; content: string;
-    has_cami_code: boolean; is_read: boolean; created_at: string;
+    has_cami_code: boolean; is_read: boolean; created_at: string; metadata?: Record<string, unknown>;
+    cami_status?: "redeemed" | "expired" | "unavailable" | null;
   }>>([]);
 
   const getToken = () => scope.token;
@@ -535,6 +541,15 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, txType, txDirection]);
 
+  useEffect(() => subscribePaymentWallet(id => {
+    if (id !== scope.userId) return;
+    void refreshAssets();
+    if (activeTab === "records") void loadTransactions(1, false);
+    if (activeTab === "notifications") void loadUserNotifications();
+    // The active tab and filters decide which live member view to refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [activeTab, refreshAssets, scope.userId, txType, txDirection]);
+
   // 加载邀请码数据
   const loadInvitationData = async () => {
     const isCurrent = beginRead("invitations");
@@ -545,7 +560,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
       const [codesRes, recordsRes, benefitsRes] = await Promise.all([
         fetch("/api/invitation/my-codes", { headers }),
         fetch("/api/invitation/records", { headers }),
-        fetch("/api/invitation/benefits"),
+        fetch("/api/invitation/benefits",{headers,cache:"no-store"}),
       ]);
       if (!isCurrent()) return;
       if (codesRes.ok) {
@@ -567,7 +582,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
       if (benefitsRes.ok) {
         const benefitsData = await benefitsRes.json();
         if (!isCurrent()) return;
-        if (benefitsData.success) setInviteBenefits(benefitsData.benefits);
+        if (benefitsData.success) { setInviteBenefits(benefitsData.benefits); setWelcome({offer:benefitsData.offer,receipt:benefitsData.receipt}); }
       }
     } catch (err) {
       if (!isCurrent()) return;
@@ -614,7 +629,10 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
       const data = await res.json();
       if (!isCurrent()) return;
       if (data.success) {
-        alert("会员激活成功！");
+        setUserNotifications(current => current.map(notification => notification.id === notificationId
+          ? { ...notification, cami_status: "redeemed" }
+          : notification));
+        alert(data.message || "会员激活成功！");
         // 标记通知已读
         await fetch("/api/notifications/user", {
           method: "PUT",
@@ -622,7 +640,8 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
           body: JSON.stringify({ notificationId }),
         });
         if (!isCurrent()) return;
-        loadUserNotifications();
+        void loadUserNotifications();
+        window.dispatchEvent(new Event("refresh-account-notifications"));
         refreshAssets();
       } else {
         alert(data.error || "卡密兑换失败");
@@ -693,18 +712,18 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
   };
 
   // 复制完整邀请说明，好友打开链接后邀请码会自动填入注册表单。
-  const handleCopyCode = (code: string) => {
+  const handleCopyCode = async (code: string) => {
     if (!isScopeCurrent()) return;
-    const origin = typeof window === "undefined" ? "" : window.location.origin;
-    const shareText = buildInvitationShareText({ code, origin });
-    navigator.clipboard.writeText(shareText).then(() => {
+    try {
+      const shareText = await getInvitationShareText(code);
+      if (!isScopeCurrent()) return;
+      await navigator.clipboard.writeText(shareText);
       if (!isScopeCurrent()) return;
       setCopiedCode(code);
       setTimeout(() => { if (isScopeCurrent()) setCopiedCode(null); }, 2000);
-    }).catch(() => {
-      if (!isScopeCurrent()) return;
-      alert("复制失败，请检查浏览器剪贴板权限");
-    });
+    } catch {
+      if (isScopeCurrent()) alert("未能复制邀请说明，请检查网络和剪贴板权限后重试。");
+    }
   };
 
   const handleSendPasswordCode = async () => {
@@ -1137,6 +1156,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
     { key: "email" as const, label: "安全邮箱" },
     { key: "announcements" as const, label: "公告中心" },
     { key: "notifications" as const, label: "通知中心" },
+    { key: "feedback" as const, label: "我的反馈" },
   ];
 
   if (loading) {
@@ -1218,7 +1238,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="truncate text-xl font-bold text-[var(--foreground)]">{user.display_name || user.username}</h2>
+                        <h2 data-testid="profile-display-name" className="max-w-full min-w-0 [overflow-wrap:anywhere] text-xl font-bold text-[var(--foreground)]">{user.display_name || user.username}</h2>
                         <span className="rounded-full bg-[var(--primary)]/10 px-2.5 py-1 text-xs font-semibold text-[var(--primary)]">
                           {user.role === "admin" ? "管理员" : "学员"}
                         </span>
@@ -1549,7 +1569,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
                     <p className="text-[var(--text-secondary)] text-xs leading-relaxed">兑换后开通指定智能体导航栏，对应智能体可见可用</p>
                   </div>
                   <div className="col-span-2 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs leading-relaxed text-amber-600">
-                    新卡密不捆绑积分或现金。邀请注册礼包、正式会员礼包均由管理员在邀请关系中分别确认，兑换卡密不会自动发礼包。
+                    会员卡密按发放时确认的套餐开通权益。若套餐包含积分或现金，兑换成功后会一并到账。
                   </div>
                 </div>
               </CardContent>
@@ -2090,6 +2110,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
           </Card>
         )}
 
+        {activeTab === "feedback" && <MemberFeedbackPanel key={scope.userId} token={scope.token} initialTicket={searchParams.get("ticket")}/>}
         {/* 通知中心 */}
         {activeTab === "notifications" && (
           <Card className="bg-[var(--sidebar)] border-[var(--border)]">
@@ -2108,10 +2129,17 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
                         <span className="text-[var(--foreground)] font-medium text-sm">{n.title}</span>
                         <span className="text-[var(--text-secondary)] text-xs ml-auto">{formatTime(n.created_at)}</span>
                       </div>
+                      {onlineRechargeNoticeHref(n) && <button type="button" className="fb-secondary" onClick={() => { if (!n.is_read) void handleMarkUserNotificationRead(n.id); router.push(onlineRechargeNoticeHref(n)!); }}>查看到账详情</button>}
+                      {feedbackNoticeHref(n) && <button type="button" className="fb-secondary" onClick={() => { if (!n.is_read) void handleMarkUserNotificationRead(n.id); router.push(feedbackNoticeHref(n)!); }}>查看反馈</button>}
                       {n.content && (
                         <p className="text-[var(--text-secondary)] text-sm leading-relaxed mb-2">{n.content}</p>
                       )}
-                      {n.has_cami_code && (
+                      {n.has_cami_code && n.cami_status && (
+                        <p className="mt-2 text-xs font-medium text-[var(--text-secondary)]">
+                          {n.cami_status === "redeemed" ? "已兑换" : n.cami_status === "expired" ? "卡密已过期" : "凭证不可用"}
+                        </p>
+                      )}
+                      {n.has_cami_code && !n.cami_status && (
                         <div className="mt-3 pt-3 border-t border-[var(--border)]">
                           <div className="flex items-center gap-3">
                             <div className="flex items-center gap-2">
@@ -2131,7 +2159,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
                           </div>
                         </div>
                       )}
-                      {!n.is_read && !n.has_cami_code && (
+                      {!n.is_read && (!n.has_cami_code || n.cami_status) && (
                         <div className="mt-3 flex justify-end border-t border-[var(--border)] pt-3">
                           <Button size="sm" variant="outline" className="h-7 px-3 text-xs" onClick={() => void handleMarkUserNotificationRead(n.id)}>
                             标记已读
@@ -2149,6 +2177,13 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
         {/* 邀请码 */}
         {activeTab === "invitation" && (
           <div className="space-y-6">
+            <Card><CardContent className="space-y-2 p-5"><h2 className="font-semibold">邀请好友领体验包</h2>
+              {welcome ? <>
+                <p>好友用你的邀请码注册，可获 {welcome.offer.credits} 体验积分。{welcome.offer.durationDays>0 && "体验权益有效 "+welcome.offer.durationDays+" 天。"}{welcome.offer.automatic?"主站自动发放，需复核的记录由管理员处理。":"主站审核后发放。"}</p>
+                <p>自主注册自动赠送 {welcome.offer.directCredits} 积分。两种新人福利每个公网 IP 合计限领一份，共用同一网络的账号共用这一次资格。</p>
+                <p className="text-sm">我的领取记录　{welcome.receipt?.state==="sent" ? "已到账 "+welcome.receipt.amount+" 积分" : welcome.receipt?.state==="same_ip" ? "该网络已使用新人领取资格" : welcome.receipt?.state==="unverified_ip" ? "注册网络未能核验，未发放" : welcome.receipt?.state==="reserved" ? "资格已保留，待主站发放" : "暂无领取记录"}</p>
+              </> : <button type="button" onClick={()=>void loadInvitationData()}>读取新人福利</button>}
+            </CardContent></Card>
             {/* 邀请福利推送 */}
             {inviteBenefits.length > 0 && (
               <Card className="bg-[var(--card)] border-[var(--border)] overflow-hidden">

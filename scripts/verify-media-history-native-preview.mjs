@@ -25,7 +25,7 @@ const bundle = await build({
     import {MediaHistoryVideoPreview} from './src/components/media-history-video-preview';
     import {requestMediaHistoryVideoUrl} from './src/lib/media-history-video-preview';
     window.requestPreview = requestMediaHistoryVideoUrl;
-    createRoot(document.getElementById('root')).render(<MediaHistoryVideoPreview previewPath="/api/video/storage/fixture-task" title="测试视频" token="fixture-account-token"/>);`,
+    createRoot(document.getElementById('root')).render(<MediaHistoryVideoPreview previewPath="/api/video/storage/fixture-task?surface=storyboard-workbench" title="测试视频" token="fixture-account-token"/>);`,
     resolveDir: root, loader: 'tsx' },
   bundle: true, write: false, platform: 'browser', format: 'iife', define: { 'process.env.NODE_ENV': '"production"' },
 });
@@ -43,12 +43,15 @@ try {
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<div id="root" style="width:640px;height:360px"></div><style>video{width:640px;height:360px}button{padding:12px}</style><script src="/fixture.js"></script>' });
     if (url.pathname === '/fixture.js') return route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text });
     const headers = await request.allHeaders();
-    requests.push({ path: url.pathname, resourceType: request.resourceType(), range: headers.range || '', hasAccountTokenInUrl: url.href.includes('fixture-account-token') });
+    requests.push({ path: url.pathname, resourceType: request.resourceType(), range: headers.range || '',
+      surface: url.searchParams.get('surface'), hasAccountTokenInUrl: url.href.includes('fixture-account-token') });
     if (url.pathname === '/api/video/access-ticket') {
       assert.equal(headers.authorization, 'Bearer fixture-account-token');
       assert.equal(url.searchParams.get('taskId'), 'fixture-task'); ticketCount++;
       const target = url.searchParams.get('scope') === 'download' ? '/api/video/proxy-download' : '/api/video/proxy';
-      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ url: `${target}?id=fixture-task&media_ticket=fixture-${ticketCount}` }) });
+      const surface = url.searchParams.get('surface');
+      const scope = surface && url.searchParams.get('name') !== 'wrong-ticket.mp4' ? `&surface=${surface}` : '';
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ url: `${target}?id=fixture-task&media_ticket=fixture-${ticketCount}${scope}` }) });
     }
     assert.equal(url.pathname, '/api/video/proxy');
     assert.equal(request.resourceType(), 'media', 'video bytes must be loaded by the native media element');
@@ -70,13 +73,27 @@ try {
   assert.equal(ticketCount, 2, 'retry must refresh the short-lived ticket once');
   const downloadUrl = await page.evaluate(() => window.requestPreview('/api/video/storage/fixture-task', 'fixture-account-token', { download: true, filename: '测试.mp4' }));
   assert.ok(downloadUrl.startsWith('/api/video/proxy-download?'));
+  const scopedDownloadUrl = await page.evaluate(() => window.requestPreview('/api/video/storage/fixture-task?surface=storyboard-workbench',
+    'fixture-account-token', { download: true, filename: '分镜.mp4' }));
+  assert.equal(new URL(scopedDownloadUrl, origin).searchParams.get('surface'), 'storyboard-workbench');
+  const invalidTicket = await page.evaluate(async () => {
+    try {
+      await window.requestPreview('/api/video/storage/fixture-task?surface=storyboard-workbench', 'fixture-account-token',
+        { download: true, filename: 'wrong-ticket.mp4' });
+      return false;
+    } catch { return true; }
+  });
+  assert.equal(invalidTicket, true);
   const countBeforeInvalid = ticketCount;
-  for (const [source, token] of [['https://untrusted.invalid/video', 'fixture-account-token'], ['/api/video/storage/fixture-task', null]]) {
+  for (const [source, token] of [['https://untrusted.invalid/video', 'fixture-account-token'], ['/api/video/storage/fixture-task', null],
+    ['/api/video/storage/fixture-task?surface=unrelated', 'fixture-account-token'],
+    ['/api/video/storage/fixture-task?surface=storyboard-workbench&next=extra', 'fixture-account-token']]) {
     const rejected = await page.evaluate(async ([source, token]) => { try { await window.requestPreview(source, token); return false; } catch { return true; } }, [source, token]);
     assert.equal(rejected, true);
   }
   assert.equal(ticketCount, countBeforeInvalid);
   assert.ok(requests.some(value => value.resourceType === 'media' && value.range));
+  assert.ok(requests.some(value => value.path === '/api/video/proxy' && value.surface === 'storyboard-workbench'));
   assert.ok(requests.every(value => !value.hasAccountTokenInUrl));
   assert.deepEqual(errors, []);
   const report = { ok: true, mode: 'actual source bundled into isolated browser; every HTTP response is a fixture', checks: ['native decoded frame before play', 'metadata preload', 'no autoplay', 'Range media requests', 'no whole-file blob fetch', 'account token remains in ticket request header', 'retry refreshes ticket', 'download-scoped URL', 'invalid path/login rejected before request'], requests, pageErrors: errors, supplierRequests: 0, databaseWrites: 0, productBuilds: 0 };

@@ -6,8 +6,10 @@ import {
 } from "@/lib/marketplace-navigation";
 import {
   AGENT_NAVIGATION_OPTIONS,
+  isIndependentAgentCategoryKey,
   normalizeAllowedAgentNavigationKeys,
 } from "@/lib/agent-category-access";
+import { STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
 
 export type MemberPermissionSnapshot = {
   userId: string;
@@ -51,7 +53,8 @@ export function normalizeFeatureNavigationKeys(value: unknown): MemberFeatureKey
 
 export function normalizeMemberAgentNavigationKeys(value: unknown): string[] {
   const requested = new Set(normalizeAllowedAgentNavigationKeys(value));
-  return AGENT_NAVIGATION_OPTIONS.map((item) => item.key).filter((key) => requested.has(key));
+  const builtIn = AGENT_NAVIGATION_OPTIONS.map((item) => item.key).filter((key) => requested.has(key));
+  return [...builtIn, ...[...requested].filter(isIndependentAgentCategoryKey).sort()];
 }
 
 export function hasFeaturePermission(
@@ -83,11 +86,11 @@ export function featurePermissionForPath(pathname: string): PrimaryNavigationKey
   if (path === "/" || PUBLIC_OR_ACCOUNT_PATHS.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) {
     return null;
   }
+  if (["/video", "/tools/video"].some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) return "create";
   if (["/tools", "/extract", "/formatter", "/segmenter"].some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) return "toolbox";
   if (["/storyboard-workbench", "/short-drama"].some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) return "storyboard_workbench";
   if (path === "/digital-human" || path.startsWith("/digital-human/")) return "toolbox";
   if (path === "/creation-center" || path.startsWith("/creation-center/")) return "marketplace";
-  if (path === "/video" || path.startsWith("/video/")) return "create";
   if (path === "/voice-studio" || path.startsWith("/voice-studio/")) return "voice";
   if (path === "/cover" || path.startsWith("/cover/")) return "cover";
   if (path === "/publish-center" || path.startsWith("/publish-center/")) return "publish_center";
@@ -112,6 +115,7 @@ const API_FEATURE_PREFIXES: ReadonlyArray<readonly [string, MemberFeatureKey]> =
   ["/api/video", "create"],
   ["/api/voice", "voice"],
   ["/api/cover-models", "cover"],
+  ["/api/cover-workbench", "cover"],
   ["/api/cover", "cover"],
   ["/api/publish-center", "publish_center"],
   ["/api/youcai", "youcai"],
@@ -126,7 +130,36 @@ const API_FEATURE_PREFIXES: ReadonlyArray<readonly [string, MemberFeatureKey]> =
   ["/api/llm", "marketplace"],
 ] as const;
 
-export function featurePermissionForApiPath(pathname: string): MemberFeatureKey | null {
+export function featurePermissionForApiPath(
+  pathname: string,
+  request?: { method: string; surface: string | null },
+): MemberFeatureKey | null {
   const path = pathname.split("?")[0].replace(/\/+$/u, "") || "/";
+  // Digital human models and history are scoped by the tools workspace.
+  if (request?.method === "GET" && request.surface === "digital-human"
+    && (path === "/api/video/models" || path === "/api/video/history")) {
+    return "toolbox";
+  }
+  // The film storyboard reads these catalogs from its own workspace.
+  if (request?.method === "GET" && request.surface === "film-studio"
+    && (path === "/api/cover-models" || path === "/api/video/models")) {
+    return "storyboard_workbench";
+  }
+  // These routes apply the same surface filter to their model/history query.
+  // Requests that can submit or change a task require their own authorization.
+  if (request?.method === "GET" && request.surface === STORYBOARD_WORKSPACE_SURFACE
+    && ["/api/cover-models", "/api/video/models", "/api/video/history", "/api/video/status", "/api/video/stream",
+      "/api/video/request-status", "/api/image/status"].includes(path)) {
+    return "storyboard_workbench";
+  }
+  if (request?.surface === STORYBOARD_WORKSPACE_SURFACE && ["GET", "HEAD"].includes(request.method)
+    && (["/api/video/access-ticket", "/api/video/proxy", "/api/video/proxy-download"].includes(path)
+      || /^\/api\/video\/(?:storage|thumbnail)\/[A-Za-z0-9_.-]+$/u.test(path))) {
+    return "storyboard_workbench";
+  }
+  if (request?.method === "POST" && request.surface === STORYBOARD_WORKSPACE_SURFACE
+    && ["/api/image/generate", "/api/video/generate", "/api/video/cancel", "/api/image-workbench/persist"].includes(path)) {
+    return "storyboard_workbench";
+  }
   return API_FEATURE_PREFIXES.find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`))?.[1] || null;
 }

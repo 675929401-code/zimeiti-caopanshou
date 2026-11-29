@@ -24,12 +24,13 @@ export function SubtitleRemoverWorkbench(){
   useEffect(()=>()=>{if(resultUrl)URL.revokeObjectURL(resultUrl);},[resultUrl]);
 
   function select(next:File|null){
-    setFile(next);setSourceUrl(next?URL.createObjectURL(next):"");setError("");
+    setFile(next);setSourceUrl(next?URL.createObjectURL(next):"");setResultUrl("");setError("");
   }
 
   async function process(){
+    if(busy)return;
     if(!file)return setError("请先选择带固定字幕的视频");
-    setBusy(true);setError("");
+    setBusy(true);setResultUrl("");setError("");
     try{
       const form=new FormData();form.set("action","subtitle-region");form.set("subtitleRegion",region);form.append("videos",file);
       const token=localStorage.getItem("auth_token")||"";
@@ -46,11 +47,16 @@ export function SubtitleRemoverWorkbench(){
     <div className={styles.workspace}>
       <section className={styles.panel}>
         <div className={styles.panelTitle}><span className={styles.icon}><Brush size={18}/></span>去字幕设置</div>
-        <label className={styles.upload}><Upload size={34}/><strong>{file?file.name:"点击或拖拽上传带字幕的视频"}</strong><span>支持 MP4 / WebM / MOV / AVI，单文件最大 100MB</span><input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-msvideo" onChange={e=>select(e.target.files?.[0]||null)}/></label>
+        <label className={styles.upload}><Upload size={34}/><strong>{file?file.name:"点击或拖拽上传带字幕的视频"}</strong><span>支持 MP4 / WebM / MOV / AVI，单文件最大 100MB</span><input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-msvideo" disabled={busy} onChange={e=>select(e.target.files?.[0]||null)}/></label>
         {sourceUrl?<video className={styles.preview} src={sourceUrl} controls/>:null}
-        <div className={styles.controls}><div className={styles.field}><label>🎯 字幕擦除区域</label><span style={{fontSize:12,color:"#718198"}}>选择字幕所在的纵向区域，处理该区域的全部画面</span></div><div className={styles.regionGrid}>{REGIONS.map(item=><button type="button" key={item.id} className={`${styles.region} ${region===item.id?styles.regionActive:""}`} onClick={()=>setRegion(item.id)}><strong>{item.label}</strong><span>{item.hint}</span></button>)}</div></div>
+        <div className={styles.controls}><div className={styles.field}><label>🎯 字幕擦除区域</label><span style={{fontSize:12,color:"#718198"}}>选择字幕所在的纵向区域，处理该区域的全部画面</span></div><div className={styles.regionGrid}>{REGIONS.map(item=><button type="button" key={item.id} className={`${styles.region} ${region===item.id?styles.regionActive:""}`} aria-pressed={region === item.id} disabled={busy} onClick={() => {
+          if (region === item.id) return;
+          setRegion(item.id);
+          setResultUrl("");
+          setError("");
+        }}><strong>{item.label}</strong><span>{item.hint}</span></button>)}</div></div>
         <div className={styles.notice}>当前版本使用主站 FFmpeg 对所选固定区域逐帧模糊覆盖，不会调用外部 AI。适合字幕位置固定的视频；移动字幕或复杂背景可能留下涂抹痕迹。</div>
-        {error?<p className={styles.error}>{error}</p>:null}<button className={styles.primary} type="button" onClick={process} disabled={!file||busy}>{busy?"正在逐帧处理…":"🧹 开始去除固定区域字幕"}</button>
+        {error && <p className={styles.error} role="alert">{error}</p>}<button className={styles.primary} type="button" onClick={process} disabled={!file||busy}>{busy?"正在逐帧处理…":"🧹 开始去除固定区域字幕"}</button>
       </section>
       <section className={styles.panel}>
         <div className={styles.panelTitle}><span className={styles.icon}><Film size={18}/></span>去字幕结果</div>

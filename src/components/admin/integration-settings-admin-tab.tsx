@@ -34,6 +34,8 @@ interface IntegrationSettingsAdminTabProps {
   settings: IntegrationSettingsSnapshot;
   settingsSaving: boolean;
   canManageIntegrations: boolean;
+  cozeDirty: boolean;
+  cozeTesting: boolean;
   cozeTestResult: CozeConnectionResult | null;
   updateSetting: (key: IntegrationSettingKey, value: string) => void;
   testConnection: () => void | Promise<void>;
@@ -50,6 +52,8 @@ export function IntegrationSettingsAdminTab({
   settings,
   settingsSaving,
   canManageIntegrations,
+  cozeDirty,
+  cozeTesting,
   cozeTestResult,
   updateSetting,
   testConnection,
@@ -87,7 +91,7 @@ export function IntegrationSettingsAdminTab({
                     </div>
                   </div>
     
-                  <div className="grid grid-cols-1 gap-4">
+                  <fieldset disabled={!canManageIntegrations || settingsSaving || cozeTesting} className="grid min-w-0 grid-cols-1 gap-4">
                     <div>
                       <label className={labelCls}>API 地址</label>
                       <input value={settings.coze_api_base_url} onChange={(e) => updateSetting("coze_api_base_url", e.target.value)} className={inputCls} placeholder="https://api.coze.cn" />
@@ -115,15 +119,15 @@ export function IntegrationSettingsAdminTab({
                         如需限定空间：打开 <a href="https://www.coze.cn/space" target="_blank" rel="noopener" className="text-[var(--brand)] underline">智能体工作空间</a>，地址栏 <code className="text-[var(--brand)]">/space/</code> 后的数字。留空则搜索全部
                       </p>
                     </div>
-                  </div>
+                  </fieldset>
                   <div className="flex flex-col gap-3 mt-4">
                     <div className="flex items-center gap-4">
-                      <button onClick={testConnection} disabled={!canManageIntegrations || settingsSaving} className={`${btnPrimary} disabled:opacity-50`}>测试连接</button>
-                      <span className="text-xs text-[var(--muted-foreground)]">修改后需手动保存</span>
-                    <button onClick={saveCozeSettings} disabled={settingsSaving || !canManageIntegrations} className="px-4 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold text-xs hover:opacity-90 transition disabled:opacity-50">
-                      {settingsSaving ? "保存中..." : "保存"}
-                    </button>
-                      {cozeTestResult && (
+                      <button onClick={saveCozeSettings} disabled={settingsSaving || cozeTesting || !canManageIntegrations || !cozeDirty} className="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold text-sm disabled:opacity-50">
+                        {settingsSaving ? "保存中…" : "保存扣子配置"}
+                      </button>
+                      <button onClick={testConnection} disabled={!canManageIntegrations || settingsSaving || cozeTesting || cozeDirty} className={`${btnPrimary} disabled:opacity-50`}>{cozeTesting ? "测试中…" : "测试已保存连接"}</button>
+                      {cozeDirty && <span className="text-xs text-[var(--muted-foreground)]">有未保存修改。保存后即可测试。</span>}
+                      {!cozeDirty && cozeTestResult && (
                         <div className={`text-sm flex items-center gap-2 ${cozeTestResult.connected ? "text-[var(--success)]" : "text-[var(--destructive)]"}`}>
                           <span className={`w-2 h-2 rounded-full ${cozeTestResult.connected ? "bg-[var(--success)]" : "bg-[var(--destructive)]"}`}></span>
                           {cozeTestResult.connected
@@ -132,7 +136,7 @@ export function IntegrationSettingsAdminTab({
                         </div>
                       )}
                     </div>
-                    {cozeTestResult && cozeTestResult.connected && (cozeTestResult.botCount ?? 0) > 0 && cozeTestResult.sampleBots && (
+                    {!cozeDirty && cozeTestResult && cozeTestResult.connected && (cozeTestResult.botCount ?? 0) > 0 && cozeTestResult.sampleBots && (
                       <div className="p-2.5 rounded-lg border border-[var(--brand)]/20 bg-[var(--brand)]/5 text-xs text-[var(--secondary-foreground)]">
                         <p className="font-medium text-[var(--foreground)] mb-1.5">发现智能体预览（前 {cozeTestResult.sampleBots.length} 个）：</p>
                         <div className="space-y-1.5">

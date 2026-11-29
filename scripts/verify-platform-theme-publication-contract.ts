@@ -40,7 +40,6 @@ assert.match(cache, /invalidateClientBootstrapAppearance/u);
 assert.match(context, /getClientBootstrapAppearance\(\{ force \}\)/u);
 assert.match(context, /getClientBootstrapAppearance\(\{ force: true \}\)/u);
 assert.match(context, /handleThemeUpdate[\s\S]{0,240}fetchTheme\(true\)/u);
-assert.doesNotMatch(context, /invalidateClientBootstrapAppearance/u);
 assert.doesNotMatch(context, /getClientBootstrapSettings/u);
 assert.match(themeInit, /getClientBootstrapAppearance/u);
 assert.doesNotMatch(themeInit, /invalidateClientBootstrapAppearance/u);
@@ -70,15 +69,16 @@ assert.match(adminPage, /if \(data\.authority\?\.authoritative === true\)[\s\S]*
 assert.match(adminPage, /if \(!canManageBrandSettings\)[\s\S]*setUnlockDialogRequested\(true\)/u);
 assert.match(adminPage, /"Idempotency-Key": crypto\.randomUUID\(\)/u);
 assert.match(adminPage, /publicAppearance\.authority\?\.authoritative !== true/u);
-assert.match(adminPage, /receiptTheme !== theme \|\| receiptMode !== themeMode/u);
+assert.match(adminPage, /data\.verification !== "database-readback" \|\| receiptTheme !== theme \|\| receiptMode !== themeMode/u);
 assert.equal(
   adminPage.match(/invalidateClientBootstrapAppearance\(\);\s*window\.dispatchEvent\(new Event\("theme-updated"\)\);/gu)?.length,
-  2,
-  "主题发布的两条保存路径都必须先失效一次缓存再广播，监听器不得重复失效请求",
+  1,
+  "只有已核对的主题发布才触发前台外观刷新",
 );
 assert.match(adminPage, /“\$\{themeName\}”已发布并通过全站读回校验/u);
-assert.match(adminPage, /后台始终保持柔光白；这里发布的是用户前台默认主题/u);
-assert.match(adminPage, /发布直接写入运行配置并完成公共启动接口读回校验，不需要重新部署代码/u);
+assert.match(adminPage, /window\.confirm\(`将「\$\{themeName\}」发布为前台默认主题/u);
+assert.doesNotMatch(adminPage, /pendingThemePublishRef|解锁后自动发布|previewPlatformAppearance/u);
+assert.match(adminPage, /会员的个人主题按原有七天有效期生效/u);
 
 console.log(JSON.stringify({
   status: "PASS",

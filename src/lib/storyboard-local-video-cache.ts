@@ -1,6 +1,7 @@
 "use client";
 
 import { VIDEO_HISTORY_RETENTION_MS, videoHistoryTerminalTime, type VideoHistorySurface } from "./video-history-policy";
+import { STORYBOARD_WORKSPACE_SURFACE } from "./storyboard-workspace-access";
 
 /** This namespace stores completed storyboard media only; it never submits jobs. */
 export interface StoryboardHistoryItem {
@@ -328,6 +329,7 @@ export class StoryboardLocalVideoSession {
       let bytesKey = "", posterBytesKey = "", committed = false;
       try {
         const url = new URL("/api/video/proxy-download", window.location.origin); url.searchParams.set("taskId", item.taskId); url.searchParams.set("name", "storyboard-video");
+        if (this.surface === STORYBOARD_WORKSPACE_SURFACE) url.searchParams.set("surface", STORYBOARD_WORKSPACE_SURFACE);
         const fetcher = this.fetcher;
         const response = await fetcher(url.toString(), { headers: { Authorization: `Bearer ${this.token}` }, method: "GET", cache: "no-store", redirect: "error", signal: localAbort.signal });
         const { declared } = assertCompleteStoryboardVideoResponse(response);

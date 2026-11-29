@@ -252,6 +252,7 @@ assert.equal(videoModelInputLabel({ id: "first-last", requiresFirstFrame: true, 
 assert.equal(videoModelInputLabel({ id: "source", requiresSourceVideo: true }), "视频编辑");
 
 const videoRoute = read("src/app/api/video/models/route.ts");
+const videoGenerateRoute = read("src/app/api/video/generate/route.ts");
 const imageRoute = read("src/app/api/cover-models/route.ts");
 const storyboardWorkbench = read("src/components/storyboard-workbench.tsx");
 assert.match(videoRoute, /\.\.\.publicMediaBillingCapabilities\(model\.billingUnit\)/u);
@@ -260,6 +261,12 @@ assert.match(imageRoute, /function disabledImageModelMessage/u);
 assert.match(imageRoute, /model\.is_active !== true\s*\? disabledImageModelMessage\(model\)/u);
 assert.doesNotMatch(imageRoute, /成本价或销售价缺失/u);
 assert.match(storyboardWorkbench, /!model\.available \|\| !model\.priceReady/u);
+assert.match(storyboardWorkbench, /quoted_video_charge_fen: videoChargeInMinorUnits\(quotedPrice\)/u);
+assert.match(storyboardWorkbench, /本次生成 ¥\$\{activeVideoPrice\.toFixed\(2\)\}/u);
+const quoteAdmission = videoGenerateRoute.indexOf("confirmedQuote !== videoChargeInMinorUnits(");
+assert.ok(quoteAdmission > 0 && quoteAdmission < videoGenerateRoute.indexOf("await bridgeGeneratedImageForVideoProvider("));
+assert.ok(quoteAdmission < videoGenerateRoute.indexOf("await reserveVideoGenerationTask("));
+assert.match(videoGenerateRoute, /task_submitted: hasPriorWorkspaceRequest \? null : false/u);
 
 const surfaces = [
   "/api/video/models?surface=video-page",
@@ -283,7 +290,7 @@ for (const [consumer, endpoint] of consumers) {
 
 console.log(JSON.stringify({
   passed: true,
-  checks: 30,
+  checks: 35,
   publicDisplayCases: displayCases.length + 1,
   routingSuffixCases: routingSuffixCases.length,
   operationalNameCases: operationalNameCases.length,

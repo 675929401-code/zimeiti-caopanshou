@@ -356,6 +356,10 @@ export function resolveVideoCharge(
   };
 }
 
+export function videoChargeInMinorUnits(yuan: number): number {
+  return Math.round((yuan + Number.EPSILON) * 100);
+}
+
 function positiveDuration(value: unknown, fallback: number) {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 10) / 10 : fallback;

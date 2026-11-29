@@ -98,7 +98,7 @@ async function verifyRetentionManagedDeletes(): Promise<void> {
     const response = await route.DELETE();
     const body = await response.json() as { code?: string; managedRetention?: boolean; error?: string };
     assert.equal(response.status, 405, `${name} DELETE must be disabled`);
-    assert.equal(response.headers.get("allow"), "GET");
+    assert.equal(response.headers.get("allow"), name === "guard-logs" ? "GET, POST, PATCH" : "GET");
     assert.equal(body.code, "AUDIT_EVIDENCE_RETENTION_MANAGED");
     assert.equal(body.managedRetention, true);
     assert.match(body.error || "", /受控保留策略/u);

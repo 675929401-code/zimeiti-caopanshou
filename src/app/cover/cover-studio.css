@@ -724,7 +724,7 @@
 
 .cover-ai-section {
   background: #fbfdfc;
-  box-shadow: inset 3px 0 0 var(--cover-accent);
+  box-shadow: inset 1px 0 0 var(--cover-accent);
 }
 
 .cover-field {

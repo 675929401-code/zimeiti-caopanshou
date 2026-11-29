@@ -65,7 +65,7 @@ assert.doesNotMatch(thinkingIndicator, /Avatar|agentName|agentIconUrl/u, "FIRST_
 // Execute the actual TS helpers and queue callbacks with a controlled RAF clock.
 // This catches scheduling/prefix/terminal bugs that a copied formula cannot.
 const helpers = appContext.slice(appContext.indexOf('const TYPEWRITER_MIN_STEP'), appContext.indexOf('type ChatStreamLifecyclePhase'));
-const scheduler = appContext.slice(appContext.indexOf('  const streamingRafRef ='), appContext.indexOf('  // ── 生图意图交接'));
+const scheduler = appContext.slice(appContext.indexOf('  const streamingRafRef ='), appContext.indexOf('  const sendImageGenMessage ='));
 const stopCallback = appContext.slice(appContext.indexOf('  const abortCurrentStream ='), appContext.indexOf('  // ---- LLM (OpenAI-compatible) message sending ----'));
 assert.equal([...appContext.matchAll(/await settleTypewriterUpdate\([^\n]+, controller\.signal\);/gu)].length, 3, 'ALL_THREE_STREAM_CALLERS_MUST_PASS_SIGNAL');
 function harness() {
@@ -86,7 +86,7 @@ function harness() {
   });
   const code = ts.transpileModule(helpers + scheduler + stopCallback + '\n globalThis.api = { throttledDispatchUpdate, settleTypewriterUpdate, resetTypewriterState, takeTypewriterSlice, estimateTypewriterDrainWaitMs, abortCurrentStream, queueSizes: () => [typewriterEntriesRef.current.size, typewriterDrainResolversRef.current.size, typewriterDisplayedRef.current.size] };', { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
   vm.runInContext(code, context);
-  const frame = () => { now += 1000 / 60; const callbacks = [...raf.values()]; raf.clear(); callbacks.forEach(callback => callback(now)); };
+  const frame = (elapsedMs = 1000 / 60) => { now += elapsedMs; const callbacks = [...raf.values()]; raf.clear(); callbacks.forEach(callback => callback(now)); };
   const drain = () => { let frames = 0; while (raf.size && frames < 2000) { frame(); frames++; } assert.equal(raf.size, 0); return frames; };
   return { api: context.api, paints, actions, controllers, state, raf, timers, frame, drain, advanceTimeout: () => { for (const timer of [...timers.values()]) timer.callback(); } };
 }
@@ -113,6 +113,15 @@ const samples = Object.fromEntries([12, 40, 240, 960, 12000].map(length => [leng
 assert.ok(samples[40].frames >= 13 && samples[40].frames <= 21, 'ORDINARY_CJK_MUST_ADVANCE_TWO_TO_THREE_GLYPHS_PER_FRAME');
 assert.ok(samples[240].durationMs > 100 && samples[240].durationMs <= 1500, 'COARSE_CHUNK_MUST_STAY_PROGRESSIVE_WITHOUT_A_SLOW_TAIL');
 assert.ok(samples[12000].durationMs < 12000, 'LARGE_BACKLOG_MUST_HAVE_BOUNDED_TAIL');
+const slowBrowser = harness();
+const longResponse = "中".repeat(22625);
+slowBrowser.api.throttledDispatchUpdate(payload(longResponse));
+let busyFrames = 0;
+while (slowBrowser.raf.size && busyFrames < 450) { slowBrowser.frame(65); busyFrames++; }
+assert.equal(slowBrowser.raf.size, 0, "BUSY_BROWSER_MUST_DRAIN_LONG_RESPONSE_WITHIN_30_SECONDS");
+assert.equal(slowBrowser.paints.at(-1).content, longResponse);
+assert.equal(slowBrowser.paints[0].content, "中", "BUSY_BROWSER_KEEPS_FIRST_GLYPH");
+assert.ok(slowBrowser.paints.every((paint, index) => index === 0 || paint.content.startsWith(slowBrowser.paints[index - 1].content)));
 const h = harness();
 for (const text of ['中文🇨🇳👍🏽👩‍👩‍👧‍👦e\u0301क्ष', '😀中文']) {
   let current = '';

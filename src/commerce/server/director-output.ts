@@ -1,5 +1,6 @@
 import {DIRECTOR_REFERENCE_LIMIT,type DirectorReply,type DirectorScript,type DirectorReference,type DirectorSettings,type DirectorOutputProtocol} from './director-conversation-schema';
 import {assertDirectorVisibleOutputFormat} from './director-prompt-compiler';
+import {spokenUnitLimit,spokenUnits} from '../shared/spoken-timing';
 /** Old instructions retained as source documentation; saved jobs retain their own compiled version. */
 export const legacyDirectorOutputContract=`按以下层次输出可直接应用的视频脚本，内容必须服务于本次选中的编导类型，不要只给一张泛泛的镜头表。
 1. 素材分析：逐个参考编号记录可见的商品/人物/环境。商品列出能看清的品牌类别、外观、配色、结构与包装文字；辨认不出的文字和规格标为待确认。人物列出外观、服装与可见姿态；场景列出空间、光线、物件和风格。
@@ -152,13 +153,6 @@ export function parseDirectorOutput(raw:string,settings:DirectorSettings,referen
  return reply;
 }
 
-function spokenUnits(value:string){
- const body=value.replace(/^[^：:\n]{0,40}[：:]\s*/u,'').trim();
- const han=body.match(/[\u3400-\u9fff]/gu)?.length||0;
- const words=body.replace(/[\u3400-\u9fff]/gu,' ').match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/gu)?.length||0;
- return han+words;
-}
-
 /** Deterministic quality blockers used before a director canary can be accepted. */
 export function directorCanaryQualityIssues(reply:DirectorReply){
  if(reply.replyType!=='script'||!reply.script)return ['编导没有返回可应用完整脚本'];
@@ -175,7 +169,7 @@ export function directorCanaryQualityIssues(reply:DirectorReply){
  for(const shot of reply.script.shots){
   const seconds=shot.end-shot.start;
   const units=spokenUnits(shot.speech);
-  if(units>Math.max(1,Math.floor(seconds*5)))issues.push(`${shot.id}口播约${units}个音节，超过${seconds}秒镜头的自然口播上限`);
+  if(units>spokenUnitLimit(seconds))issues.push(`${shot.id}口播约${units}个音节，超过${seconds}秒镜头的自然口播上限`);
   if(hasBranching(shot.visual,true)||hasBranching(shot.camera,true))issues.push(`${shot.id}含二选一或待确认的生成动作`);
   for(const [label,value] of [['台词',shot.speech],['环境声',shot.ambient],['拟音',shot.foley],['背景音乐',shot.music]] as const){
    if(value.trim()&&emptyAudioPlaceholder.test(value))issues.push(`${shot.id}${label}使用无内容占位词，必须改为空字符串`);

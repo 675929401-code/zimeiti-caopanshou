@@ -17,6 +17,7 @@ export interface AdminAccountSecurityPanelProps {
   token: string | null;
   canManage?: boolean;
   stepUpReady?: boolean;
+  stepUpExpiresAt?: string | null;
   onRequestUnlock?: () => void;
   endpoint?: string;
   autoRefresh?: boolean;
@@ -66,6 +67,7 @@ export function AdminAccountSecurityPanel({
   token,
   canManage = true,
   stepUpReady,
+  stepUpExpiresAt,
   onRequestUnlock,
   endpoint = "/api/admin/login-logs/sessions",
   autoRefresh = true,
@@ -217,7 +219,7 @@ export function AdminAccountSecurityPanel({
         localStorage.removeItem("auth_token");
         localStorage.removeItem("auth_user");
         sessionStorage.removeItem("entered_app");
-        window.location.assign("/admin/superzhujunguo");
+        window.location.assign(new URL("/?login=1&redirect=%2Fadmin", window.location.origin).toString());
         return;
       }
       setNotice(result.alreadyInactive ? "该会话此前已经失效，未重复撤销。" : "其他设备会话已撤销。" );
@@ -240,6 +242,7 @@ export function AdminAccountSecurityPanel({
   );
   const coolingDown = nextRefreshAtMs > clockMs;
   const effectiveStepUpReady = stepUpReady ?? snapshot?.stepUp.status === "ready";
+  const effectiveStepUpExpiresAt = stepUpExpiresAt === undefined ? snapshot?.stepUp.expiresAt : stepUpExpiresAt;
   const pauseReason = !token
     ? "缺少管理员会话，读取已暂停"
     : !availabilityReady
@@ -299,7 +302,7 @@ export function AdminAccountSecurityPanel({
         <article className={styles.summaryCard}>
           <span>二次验证</span>
           <strong>{effectiveStepUpReady ? "已解锁" : "未解锁"}</strong>
-          <small>{snapshot?.stepUp.expiresAt ? `有效至 ${formatTime(snapshot.stepUp.expiresAt)}` : "写操作需要管理员密码复核"}</small>
+          <small>{effectiveStepUpReady && effectiveStepUpExpiresAt ? `有效至 ${formatTime(effectiveStepUpExpiresAt)}` : "写操作需要管理员密码复核"}</small>
         </article>
         <article className={`${styles.summaryCard} ${snapshot?.risk.level === "high" ? styles.dangerCard : ""}`}>
           <span>异常线索</span>

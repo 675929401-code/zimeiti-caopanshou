@@ -1,4 +1,5 @@
 import { normalizeDomainClaim, type NormalizedDomainClaim } from "@/lib/domain-tls-brand-release-control-plane";
+import { parseWhiteLabelAppearance, type WhiteLabelAppearance } from "@/lib/white-label-appearance";
 import {
   isPlatformBrandAssetPurpose,
   type PlatformBrandAssetPurpose,
@@ -20,6 +21,7 @@ export interface WhiteLabelDraftInput {
   brandDescription: string;
   contact: WhiteLabelContact;
   assetIds: Partial<Record<PlatformBrandAssetPurpose, string>>;
+  appearance: WhiteLabelAppearance;
   domain: NormalizedDomainClaim;
 }
 
@@ -80,6 +82,12 @@ export function parseWhiteLabelDraftInput(input: unknown): WhiteLabelDraftInput 
     }
     assetIds[purpose] = rawId.toLowerCase();
   }
+  let appearance: WhiteLabelAppearance;
+  try {
+    appearance = parseWhiteLabelAppearance(root.appearance);
+  } catch (error) {
+    throw new WhiteLabelValidationError(error instanceof Error ? error.message : "站点外观无效", "WHITE_LABEL_APPEARANCE_INVALID");
+  }
   return {
     profileId: profileId?.toLowerCase() || null,
     expectedRevision,
@@ -94,6 +102,7 @@ export function parseWhiteLabelDraftInput(input: unknown): WhiteLabelDraftInput 
       email,
     },
     assetIds,
+    appearance,
     domain: normalizeDomainClaim(root.hostname),
   };
 }

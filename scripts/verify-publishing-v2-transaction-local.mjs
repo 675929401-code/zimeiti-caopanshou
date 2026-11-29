@@ -21,6 +21,7 @@ await db.connect(); let open = false;
 try {
  const identity = (await db.query("SELECT current_database() AS db,host(inet_server_addr()) AS host,inet_server_port() AS port")).rows[0]; assert.deepEqual(identity, { db: "zimeiti_local", host: "127.0.0.1", port: 54322 });
  await db.query("BEGIN"); open = true; await db.query("SET LOCAL lock_timeout='5s'"); await db.query("SELECT set_config('app.member_permission_write','on',true)");
+ await db.query("ALTER TABLE public.pub2_attempts ADD CONSTRAINT pub2_fixture_attempt_failure CHECK(request_key <> 'v2-forced-insert-failure') NOT VALID");
  for (const [index, owner] of [user, other].entries()) {
   const suffix = owner.replaceAll("-", "");
   await db.query("INSERT INTO public.users(id,username,email,phone,password_hash,display_name,role,is_active,status,cash_balance,credits) VALUES($1::text,$2,$3,$4,'local-unusable-password-hash','发布V2回滚验收','student',true,'active',100,0)", [owner, `pub2-${suffix}`, `pub2-${suffix}@fixture.invalid`, `17${suffix.replace(/\D/g, "").padEnd(9, String(index)).slice(0,9)}`]);
@@ -58,10 +59,8 @@ try {
  check("claim freezes original version and native options without a second permit", first.shouldExecute === true && replay.shouldExecute === false && first.row.id === replay.row.id && first.row.snapshot.draft.title === "原始标题" && first.row.snapshot.target.options.declaration === 3 && /^[a-f0-9]{64}$/.test(first.row.snapshot_hash));
  check("quota debited exactly once", Number((await db.query("SELECT used FROM public.pub_entitlements WHERE id=$1::uuid", [purchase.entitlement.id])).rows[0].used) === 1);
  const failureBatch=(await mutate(user,{...batchInput,idempotencyKey:"v2-attempt-failure-batch"})).row;
- await db.query("ALTER TABLE public.pub2_attempts ADD CONSTRAINT pub2_fixture_attempt_failure CHECK(request_key <> 'v2-forced-insert-failure')");
  await rejects("attempt insert failure rejects after quota update", "pub2_fixture_attempt_failure", ()=>mutate(user,{...claimInput,batchId:failureBatch.id,idempotencyKey:"v2-forced-insert-failure"}));
  check("attempt insertion failure rolls back quota and leaves no attempt",Number((await db.query("SELECT used FROM public.pub_entitlements WHERE id=$1::uuid",[purchase.entitlement.id])).rows[0].used)===1 && Number((await db.query("SELECT count(*) FROM public.pub2_attempts WHERE user_id=$1::text AND request_key='v2-forced-insert-failure'",[user])).rows[0].count)===0);
- await db.query("ALTER TABLE public.pub2_attempts DROP CONSTRAINT pub2_fixture_attempt_failure");
  const secondAccount = (await db.query("SELECT public.save_publish_account_atomic($1::text,'xhs','v2-account-2','回滚账号乙',NULL) AS result", [user])).rows[0].result;
  const clipA={...payload.media[0],id:randomUUID(),role:"video",type:"video/mp4"},clipB={...clipA,id:randomUUID()},coverA={...payload.media[0],id:randomUUID(),role:"cover"},coverB={...coverA,id:randomUUID()};
  const videoTargets=[{...payload.targets[0],id:randomUUID(),mediaIds:[clipA.id],coverMediaId:coverA.id,topicsOverride:["甲"]},{...payload.targets[0],id:randomUUID(),accountId:secondAccount.id,mediaIds:[clipB.id],coverMediaId:coverB.id,topicsOverride:["乙"]}];

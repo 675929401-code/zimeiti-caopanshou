@@ -72,7 +72,7 @@ assert.match(
 );
 assert.match(
   source,
-  /\{canManagePackages && packageRecord && \([\s\S]*data-testid="invitation-package-assignment-dialog"[\s\S]*<MemberPackageAssignmentDialog/u,
+  /\{canManagePackages && packageRecord\?\.invitee_id && \([\s\S]*data-testid="invitation-package-assignment-dialog"[\s\S]*<MemberPackageAssignmentDialog/u,
   "the package assignment dialog must be absent without packages.manage",
 );
 
@@ -86,6 +86,13 @@ assert.match(
   panelMount,
   /canExportBilling=\{canExportBilling\}/u,
   "the admin page must pass its billing.export plus step-up capability to the panel",
+);
+
+assert.match(panelMount, /sensitiveUnlocked=\{sensitiveUnlocked\}/u);
+assert.match(
+  section("const startReward", "const saveMonthlyLimit"),
+  /if \(!sensitiveUnlocked\) \{\s*onRequestUnlock\(\);\s*return;/u,
+  "opening the reward editor requires a current step-up session",
 );
 
 console.log("invitation attribution permission gates: passed");

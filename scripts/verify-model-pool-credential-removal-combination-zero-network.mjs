@@ -55,6 +55,8 @@ async function actualPublish(message, { kind = 'model-pool', row = existing, suc
   const preview = { previewSha256: 'preview', candidate: { snapshotSha256: 'a'.repeat(64) }, current: { releaseId: 'previous', snapshotSha256: 'b'.repeat(64) } };
   const publish = evaluate(declaration(adminPath, 'publishPlatformConfigurationRelease'), {
     PlatformConfigurationError, requireUuid: value => value, release: async () => row,
+    require: name => { assert.equal(name, '@/lib/server/model-pool-admission'); return { prepareModelPoolAdmission: async () => [] }; },
+    assertNewVisionCapabilityEvidence: async () => {}, LlmModelValidationError: class extends Error {},
     previewPlatformConfigurationRelease: async () => { counters.preview++; return preview; },
     assertPlatformConfigurationPublishReady: async () => {}, validatePlatformConfigurationCandidate: async () => { counters.validation++; },
     assertWorkspaceDependencyIsCurrent: async () => {}, snapshotFromRow: () => ({}),

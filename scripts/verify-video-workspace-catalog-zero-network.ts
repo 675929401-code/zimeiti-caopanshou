@@ -17,6 +17,7 @@ import * as availability from "../src/lib/video-model-availability";
 import { getVideoTokenPublicPricing } from "../src/lib/video-token-billing";
 import { isDigitalHumanWorkspaceModel } from "../src/lib/video-model-surface";
 import { RETIRED_MODEL_PROVIDER } from "../src/lib/model-retirement";
+import { isRetiredVideoWorkspaceModel } from "../src/lib/server/video-workspace-eligibility";
 
 const common = {
   provider: "fixture-private-provider", protocol_type: "fixture-video", api_endpoint: "https://fixture-private.invalid/video",
@@ -79,8 +80,10 @@ const context = {
   isRegisteredVideoProtocol: (protocol: unknown) => protocol === "fixture-video" || protocol === "gaorui_video",
   readGaoruiPersonAssetAdmission: () => ({ ready: true }), supportsConfirmedVideoCancellation: () => false,
   humanDurationCapabilities: () => ({}), requireVideoPriceSnapshot: () => ({}),
+  isExplicitlyFreeVideoModel: () => false, // Every model in this fixture uses paid billing.
   AUTODL_H3_SELFHOST_PROTOCOL: "autodl_h3_selfhost",
-  RETIRED_MODEL_PROVIDER,
+  isRetiredVideoWorkspaceModel,
+  catalogRatesForMember: async () => true,
   NextResponse: { json: (body: unknown, options?: { status?: number }) => ({ status: options?.status || 200, json: async () => body }) },
   exports: {} as { GET?: (request: Request) => Promise<{ status: number; json: () => Promise<{ models: publicDto.PublicModelDto[] }> }> },
   console, URL,

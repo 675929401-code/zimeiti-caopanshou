@@ -25,17 +25,48 @@ const invalidPayload = (result: { code: string; message: string }) => privateNoS
 }, { status: result.code.endsWith("TOO_LARGE") ? 413 : result.code === "SEMANTIC_FALLBACK_NOT_SUCCESS_HISTORY" ? 409 : 400 }));
 const allowedModes = new Set(["分段8秒", "分段10秒", "分段12秒", "分段15秒", "分段16秒", "分段20秒", "分段25秒"]);
 
+async function saveOperation(userId: string, operationId: unknown, draft?: Record<string, unknown>) {
+  if (typeof operationId !== "string" || !/^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(operationId)) {
+    return invalidPayload({ code: "INVALID_OPERATION", message: "保存编号无效" });
+  }
+  const { data, error } = await getSupabaseAdminClient().rpc("segmenter_save_operation", {
+    p_user_id: userId, p_operation_id: operationId, ...(draft ? { p_draft: draft } : {}),
+  });
+  if (error?.code === "PGRST202" && error.message.includes("segmenter_save_operation")) {
+    return privateNoStore(NextResponse.json({ operation_id: operationId, state: "legacy_only" }, { status: 501 }));
+  }
+  const statuses: Record<string, number> = { saved: 200, not_written: 200, expired: 410, deleted: 410, conflict: 409 };
+  if (error || data?.operation_id !== operationId || !Object.hasOwn(statuses, data.state)) return storageUnavailable();
+  return privateNoStore(NextResponse.json(data, { status: statuses[data.state] }));
+}
+
 /* GET /api/segmenter/history — 获取当前用户的分段历史 */
 export async function GET(req: NextRequest) {
   const authorization = await authorizeCurrentApiUser(req);
   if (!authorization.ok) return privateNoStore(authorization.response);
   const auth = authorization.user;
   const userId = auth.userId as string;
+  const legacyId = req.nextUrl.searchParams.get("legacy_operation_id");
+  if (legacyId !== null) {
+    if (!/^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(legacyId)) {
+      return invalidPayload({ code: "INVALID_OPERATION", message: "保存编号无效" });
+    }
+    const { data: record, error } = await getSupabaseAdminClient().from("segmenter_history")
+      .select("id, title, mode, char_count, segment_count, created_at")
+      .eq("user_id", userId).contains("rules", { save_operation_id: legacyId })
+      .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`).maybeSingle();
+    if (error) return storageUnavailable();
+    return privateNoStore(NextResponse.json({ operation_id: legacyId, state: record ? "saved" : "unconfirmed", record }));
+  }
+  if (req.nextUrl.searchParams.has("operation_id")) {
+    return saveOperation(userId, req.nextUrl.searchParams.get("operation_id"));
+  }
   const supabase = getSupabaseAdminClient();
   const { data, error } = await supabase
     .from("segmenter_history")
     .select("id, title, mode, char_count, segment_count, created_at")
     .eq("user_id", userId)
+    .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
     .order("created_at", { ascending: false })
     .limit(100);
 
@@ -73,19 +104,19 @@ export async function POST(req: NextRequest) {
   const stats = getSegmenterHistoryStats(originalText.value, resultText.value);
   if (!stats.ok) return invalidPayload(stats);
 
-  const supabase = getSupabaseAdminClient();
-  const { data, error } = await supabase
+  const draft = {
+    title: title.value,
+    original_text: originalText.value,
+    result_text: resultText.value,
+    mode,
+    rules: rules.value,
+    char_count: stats.value.charCount,
+    segment_count: stats.value.segmentCount,
+  };
+  if (payload.operation_id !== undefined) return saveOperation(auth.userId as string, payload.operation_id, draft);
+  const { data, error } = await getSupabaseAdminClient()
     .from("segmenter_history")
-    .insert({
-      user_id: auth.userId as string,
-      title: title.value,
-      original_text: originalText.value,
-      result_text: resultText.value,
-      mode,
-      rules: rules.value,
-      char_count: stats.value.charCount,
-      segment_count: stats.value.segmentCount,
-    })
+    .insert({ ...draft, user_id: auth.userId as string })
     .select("id, title, mode, char_count, segment_count, created_at")
     .single();
 

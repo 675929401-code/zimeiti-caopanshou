@@ -123,6 +123,8 @@ export async function requestVideoTaskCancellation(input: {
   userId: string;
   taskId?: string;
   clientRequestId?: string;
+  storyboard?: { projectId?: string };
+  videoPage?: boolean;
 }): Promise<VideoCancellationResult> {
   const userId = String(input.userId || "").trim();
   const requestedTaskId = String(input.taskId || "").trim();
@@ -177,10 +179,14 @@ export async function requestVideoTaskCancellation(input: {
     }
   }
 
-  const { data: intentData, error: intentError } = await supabase.rpc(
-    "request_video_task_cancellation_atomic",
-    { p_user_id: userId, p_client_request_id: clientRequestId },
-  );
+  const requestIdentity = { p_user_id: userId, p_client_request_id: clientRequestId };
+  const { data: intentData, error: intentError } = input.storyboard
+    ? await supabase.rpc("request_storyboard_video_task_cancellation_atomic", {
+        ...requestIdentity, p_task_id: requestedTaskId || null, p_project_id: String(input.storyboard.projectId || "").trim() || null,
+      })
+    : input.videoPage
+      ? await supabase.rpc("request_video_page_task_cancellation_atomic", { ...requestIdentity, p_task_id: requestedTaskId || null })
+      : await supabase.rpc("request_video_task_cancellation_atomic", requestIdentity);
   if (intentError) {
     return response(503, {
       success: false,
@@ -194,6 +200,13 @@ export async function requestVideoTaskCancellation(input: {
   const intent = objectValue(intentData);
   const intentStatus = String(intent.status || "");
   const cancellationState = String(intent.cancellation_state || "");
+  if (cancellationState === "workspace_not_found") {
+    return response(404, {
+      success: false,
+      error: input.storyboard ? "当前分镜的原任务不存在或无权访问。" : "当前视频创作页没有对应的原任务。",
+      upstreamCancellationRequested: false,
+    });
+  }
   const upstreamRequired = intent.upstream_required === true;
   if (intentStatus === "cancelled" && cancellationState === "terminal_conflict") {
     return response(409, {

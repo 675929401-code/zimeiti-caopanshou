@@ -11,7 +11,9 @@ import { isRetryableImageUpstreamStatus } from "@/lib/image-model-fallback";
 import { buildSecureSkillImagePayload } from "@/lib/secure-skill-image-adapter";
 import {
   buildSecureSkillAsyncImagePayload,
+  buildToApisStandardImagePayload,
   parseSecureSkillAsyncImageTask,
+  TOAPIS_STANDARD_IMAGE_CONTRACT,
 } from "@/lib/secure-skill-async-image-adapter";
 import { imageReferenceContractIssue, resolveImageProviderContract } from "@/lib/image-provider-contract";
 import { resolveImageResolutionPrice } from "@/lib/image-resolution-pricing";
@@ -65,27 +67,36 @@ const executable = ts.transpileModule(`${definitions.join("\n")}\n({ submitCallb
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-type Scenario = "disconnect" | "timeout" | "502" | "503" | "504" | "invalid-json" | "empty-result" | "queued-result" | "success";
+type Scenario = "disconnect" | "timeout" | "502" | "503" | "504" | "invalid-json" | "empty-result" | "queued-result"
+  | "poll-401" | "poll-403" | "poll-404" | "success";
 async function exercise(scenario: Scenario, strict: boolean) {
   let posts = 0;
+  let polls = 0;
   let persists = 0;
   let admissionClaims = 0;
   let admissionReleases = 0;
   const traces: Array<Record<string, unknown>> = [];
   const store = new MemoryImageExactlyOnceStore();
+  const acceptedAsyncTask = scenario.startsWith("poll-");
   const primary = {
     id: "fixture-primary", name: "Fixture image model", model_name: "fixture-image", provider: "openai_compat",
     api_endpoint: "https://fixture-primary.invalid/v1", api_key: "fixture-key", cost_price: 0.01,
     supports_image_input: false,
-    api_protocol_config: { protocol: "images_generations", reference_transport: "none" },
+    api_protocol_config: { protocol: acceptedAsyncTask ? "images_generations_async" : "images_generations", reference_transport: "none" },
   };
   const runtime = runInNewContext(executable, {
     URL, Error, TypeError, Response, Request, Blob, FormData, Buffer, Uint8Array, TextDecoder, AbortSignal,
     createHash, prepareImageProviderRequest, createImageProviderSubmissionReceipt,
+    synchronousImageProviderTimeoutMs: () => undefined,
     console: { error() {}, warn() {} },
     setTimeout: (handler: () => void) => { handler(); return 0; },
     fetch: async (input: string | Request, init: RequestInit = {}) => {
       const request = input instanceof Request ? input : new Request(input, init);
+      if (request.method === "GET" && acceptedAsyncTask) {
+        polls++;
+        assert.match(request.url, /^https:\/\/fixture-primary\.invalid\/v1\/images\/generations\/fixture-accepted-task$/u);
+        return Response.json({ error: { message: "fixture could not read already accepted task" } }, { status: Number(scenario.slice(5)) });
+      }
       assert.equal(request.method, "POST");
       posts++;
       assert.match(request.url, /^https:\/\/fixture-primary\.invalid\//u, "fallback channel must not receive an uncertain task");
@@ -94,6 +105,7 @@ async function exercise(scenario: Scenario, strict: boolean) {
       if (["502", "503", "504"].includes(scenario)) return Response.json({ error: { message: "fixture gateway failure" } }, { status: Number(scenario) });
       if (scenario === "invalid-json") return new Response("{broken response", { status: 200 });
       if (scenario === "queued-result") return Response.json({ id: "fixture-queued", status: "queued" });
+      if (acceptedAsyncTask) return Response.json({ task_id: "fixture-accepted-task", status: "queued" });
       if (scenario === "empty-result") return Response.json({ data: [] });
       return Response.json({ data: [{ url: "https://fixture-media.invalid/image.png" }] });
     },
@@ -102,7 +114,7 @@ async function exercise(scenario: Scenario, strict: boolean) {
     resolveImageResolutionPrice,
     imageReferenceContractIssue,
     buildSecureSkillImagePayload,
-    buildSecureSkillAsyncImagePayload,
+    buildSecureSkillAsyncImagePayload, buildToApisStandardImagePayload, TOAPIS_STANDARD_IMAGE_CONTRACT,
     parseSecureSkillAsyncImageTask,
     buildApiRootEndpoint,
     validateUploadBuffer,
@@ -123,6 +135,7 @@ async function exercise(scenario: Scenario, strict: boolean) {
     isRetryableImageUpstreamStatus,
     AUTODL_H3_SELFHOST_PROVIDER: "autodl_h3_selfhost",
     effectiveMode: "local", ratio: "1:1", effectiveResolution: "1K", references: [], prompt: "offline fixture",
+    assertChainCurrent: async () => {}, resumeDeliveryOnly: false,
     identityReferenceOnly: false, fullPrompt: "offline fixture", h3OperationId: "fixture-operation",
     strictImageRequest: strict, userId: "fixture-user", traceId: "fixture-trace", traceNodeId: "", traceNodeTitle: "",
     // The production route intentionally pins one provider candidate per user
@@ -162,15 +175,17 @@ async function exercise(scenario: Scenario, strict: boolean) {
     });
     const record = await store.get(request);
     assert.equal(record?.state, "failed_unknown", "uncertain supplier outcome must remain recorded");
+    assert.equal(record?.response, undefined, "uncertain supplier outcome must not create a rejection receipt");
     await assert.rejects(runImageExactlyOnce(request), (error: unknown) => error instanceof ImageExactlyOnceError
       && error.code === "IMAGE_IDEMPOTENCY_FAIL_CLOSED");
     assert.equal(persists, 0);
     assert.equal(traces.some((trace) => trace.phase === "channel_fallback_started"), false);
   }
   assert.equal(posts, 1, `${scenario}/${strict}: transport + candidate loop + replay must produce exactly one POST; firstFailure=${firstFailure || "none"}`);
+  assert.equal(polls, acceptedAsyncTask ? 1 : 0, "an accepted task uses its original status URL without redispatch");
   assert.equal(admissionClaims, 1, `${scenario}/${strict}: the single provider POST must claim exactly one admission lease`);
   assert.equal(admissionReleases, 1, `${scenario}/${strict}: the admission lease must be released exactly once`);
-  return { scenario, strict, upstreamPostCount: posts, storedState: (await store.get(request))?.state };
+  return { scenario, strict, upstreamPostCount: posts, upstreamPollCount: polls, storedState: (await store.get(request))?.state };
 }
 
 type AuditedRuntime = {
@@ -185,11 +200,12 @@ function auditedRuntime(fetchImpl: typeof fetch) {
   return runInNewContext(executable, {
     URL, Error, TypeError, Response, Request, Blob, FormData, Buffer, Uint8Array, TextDecoder, AbortSignal,
     createHash, prepareImageProviderRequest, createImageProviderSubmissionReceipt,
+    synchronousImageProviderTimeoutMs: () => undefined,
     console: { error() {}, warn() {} }, fetch: fetchImpl,
     setTimeout: (handler: () => void) => { handler(); return 0; },
     resolveProviderSecret: () => "fixture-key",
     resolveImageProviderContract, imageReferenceContractIssue,
-    buildSecureSkillImagePayload, buildSecureSkillAsyncImagePayload, parseSecureSkillAsyncImageTask,
+    buildSecureSkillImagePayload, buildSecureSkillAsyncImagePayload, buildToApisStandardImagePayload, TOAPIS_STANDARD_IMAGE_CONTRACT, parseSecureSkillAsyncImageTask,
     buildApiRootEndpoint, buildOpenAIEndpoint, validateUploadBuffer,
     readImageUpstreamResponseText, parseImageUpstreamResponse, ImageUpstreamResponseTooLargeError,
     ImageRequestRejectedError, ImageGenerationInputError,
@@ -376,7 +392,7 @@ async function exerciseAuditedProtocols() {
 
 async function main() {
   const results = [];
-  for (const scenario of ["disconnect", "timeout", "502", "503", "504", "invalid-json", "empty-result", "queued-result", "success"] as Scenario[]) {
+  for (const scenario of ["disconnect", "timeout", "502", "503", "504", "invalid-json", "empty-result", "queued-result", "poll-401", "poll-403", "poll-404", "success"] as Scenario[]) {
     for (const strict of [false, true]) results.push(await exercise(scenario, strict));
   }
   const protocolCoverage = await exerciseAuditedProtocols();

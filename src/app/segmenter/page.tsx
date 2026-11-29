@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useRef, useEffect } from "react";
+import { v7 as uuidV7 } from "uuid";
 import { usePathname, useRouter } from "next/navigation";
 import { copyToClipboard } from "@/lib/utils";
 import { Zap, Trash2, Copy, Check, ClipboardPaste, Type, AlignLeft, Sparkles, History, X, ChevronRight, Clock, Home } from "lucide-react";
@@ -69,6 +70,21 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
   const [segmentNotice, setSegmentNotice] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saveState, setSaveState] = useState<"ready" | "busy" | "uncertain" | "closed">("ready");
+  const saveTask = useRef<{ id: string; busy: boolean; legacy: boolean } | null>(null);
+  const detailRequest = useRef({ version: 0, id: "" });
+  const listRequest = useRef(0);
+  const invalidateDraft = useCallback(() => {
+    saveTask.current = null;
+    detailRequest.current = { version: detailRequest.current.version + 1, id: "" };
+    setSaveState("ready");
+    setSaved(false);
+  }, []);
+  useEffect(() => () => {
+    saveTask.current = null;
+    detailRequest.current = { version: detailRequest.current.version + 1, id: "" };
+    listRequest.current++;
+  }, []);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const inputInitializedRef = useRef(false);
 
@@ -77,6 +93,8 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
   const [historyList, setHistoryList] = useState<HistoryRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
+  const [listUnavailable, setListUnavailable] = useState(false);
+  const deleting = useRef(new Set<string>());
   const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -123,7 +141,9 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
   /* 加载历史记录 */
   const loadHistory = useCallback(async () => {
     if (!auth?.user?.id) return;
+    const version = ++listRequest.current;
     setHistoryLoading(true);
+    setListUnavailable(false);
     setHistoryError("");
     try {
       const res = await fetch("/api/segmenter/history", {
@@ -132,10 +152,13 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !Array.isArray(data.history)) throw new Error(data.error || '分段历史暂时无法读取');
-      setHistoryList(data.history);
+      if (version === listRequest.current) setHistoryList(data.history);
     } catch (error) {
-      setHistoryError(error instanceof Error ? error.message : '分段历史暂时无法读取');
-    } finally { setHistoryLoading(false); }
+      if (version === listRequest.current) {
+        setListUnavailable(true);
+        setHistoryError(error instanceof Error ? error.message : '分段历史暂时无法读取');
+      }
+    } finally { if (version === listRequest.current) setHistoryLoading(false); }
   }, [auth]);
 
   /* 打开/关闭历史面板 */
@@ -144,13 +167,21 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
       setSegmentNotice('登录后可查看个人分段历史。');
       return;
     }
-    if (!showHistory) loadHistory();
+    detailRequest.current = { version: detailRequest.current.version + 1, id: "" };
+    setSelectedHistoryId(null);
+    if (!showHistory) void loadHistory();
+    else {
+      listRequest.current++;
+      setHistoryError("");
+    }
     setShowHistory(prev => !prev);
   }, [auth, showHistory, loadHistory]);
 
   /* 查看历史详情 */
   const viewHistoryDetail = useCallback(async (id: string) => {
-    if (!auth?.user?.id) return;
+    if (!auth?.user?.id || deleting.current.has(id)) return;
+    const request = { version: detailRequest.current.version + 1, id };
+    detailRequest.current = request;
     setSelectedHistoryId(id);
     setHistoryError("");
     try {
@@ -158,35 +189,36 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
         headers: auth.token ? { Authorization: `Bearer ${auth.token}` } : {},
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.record) throw new Error(data.error || '分段历史详情暂时无法读取');
-        if (data.record) {
-        const originalText = typeof data.record.original_text === "string" ? data.record.original_text : "";
-        if (!originalText.trim()) throw new Error("分段历史原文不完整");
-        try {
-          const parsed = data.record.result_text ? JSON.parse(data.record.result_text) : null;
-          const restoredModeEntry = Object.entries(DURATION_MODES).find(([, value]) => value.label === data.record.mode);
-          const restoredDuration = restoredModeEntry ? Number(restoredModeEntry[0]) : duration;
-          const restored = restoreSegmentResult(parsed, originalText, restoredDuration);
-          setInputText(originalText);
-          setResult(restored);
-        } catch (error) {
-          throw error instanceof Error ? error : new Error("分段历史结果无法读取");
-        }
-        if (data.record.mode) {
-          const sec = Object.entries(DURATION_MODES).find(([, value]) => value.label === data.record.mode);
-          if (sec) setDuration(Number(sec[0]));
-        }
-        setSaved(true);
-        setShowHistory(false);
-      }
+      if (detailRequest.current !== request) return;
+      if (!res.ok || data.record?.id !== id) throw new Error(data.error || "分段历史详情与所选记录不一致，请重新读取。");
+      const record = data.record;
+      if (typeof record.original_text !== "string" || !record.original_text.trim()) throw new Error("分段历史原文不完整");
+      const modeEntry = Object.entries(DURATION_MODES).find(([, value]) => value.label === record.mode);
+      const seconds = modeEntry ? Number(modeEntry[0]) : duration;
+      const restored = restoreSegmentResult(record.result_text ? JSON.parse(record.result_text) : null, record.original_text, seconds);
+      invalidateDraft();
+      setInputText(record.original_text);
+      setResult(restored);
+      setDuration(seconds);
+      setSaved(true);
+      setCopied(false);
+      setSegmentNotice(null);
+      setShowHistory(false);
     } catch (error) {
+      if (detailRequest.current !== request) return;
       setHistoryError(error instanceof Error ? error.message : '分段历史详情暂时无法读取');
     }
-  }, [auth.user, auth.token, duration]);
+  }, [auth.user, auth.token, duration, invalidateDraft]);
 
   /* 删除历史记录 */
   const deleteHistory = useCallback(async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (deleting.current.has(id)) return;
+    deleting.current.add(id);
+    if (detailRequest.current.id === id) {
+      detailRequest.current = { version: detailRequest.current.version + 1, id: "" };
+      setSelectedHistoryId(null);
+    }
     setHistoryError("");
     try {
       const response = await fetch(`/api/segmenter/history?id=${id}`, {
@@ -195,52 +227,96 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || data.success !== true) throw new Error(data.error || '分段历史删除失败');
+      listRequest.current++;
+      setHistoryLoading(false);
       setHistoryList(prev => prev.filter(h => h.id !== id));
     } catch (error) {
       setHistoryError(error instanceof Error ? error.message : '分段历史删除失败');
-    }
+    } finally { deleting.current.delete(id); }
   }, [auth]);
 
-  const saveResultToHistory = useCallback(async (nextResult: SegmentResult) => {
-    if (!auth?.user?.id) return false;
+  const saveResultToHistory = useCallback(async (nextResult: SegmentResult, verifyOnly = false) => {
+    if (!auth.token || !auth.user?.id) return;
+    const task = saveTask.current ?? { id: uuidV7(), busy: false, legacy: false };
+    if (task.busy) return;
+    task.busy = true;
+    saveTask.current = task;
+    setSaveState("busy");
+    const title = inputText.slice(0, 30) + (inputText.length > 30 ? "..." : "");
+    const endpoint = "/api/segmenter/history";
+    const headers = { Authorization: `Bearer ${auth.token}`, "Content-Type": "application/json" };
     try {
-      const res = await fetch('/api/segmenter/history', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(auth.token ? { Authorization: `Bearer ${auth.token}` } : {}) },
-        body: JSON.stringify({
-          title: inputText.slice(0, 30) + (inputText.length > 30 ? '...' : ''),
-          original_text: inputText,
-          result_text: JSON.stringify(nextResult),
-          mode: mode.label,
-          rules: {
-            engine: 'local_rule_v2',
-            duration,
-            min: mode.min,
-            max: mode.max,
-          },
-          char_count: inputCharCount,
-          segment_count: nextResult.segments.length,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || '分段结果未保存到历史');
-      setSaved(true);
-      void loadHistory();
-      return true;
-    } catch (error) {
-      setSegmentNotice(error instanceof Error ? `结果已生成，但${error.message}` : '结果已生成，但分段历史保存失败');
-      return false;
+      const submit = (legacy: boolean) => fetch(endpoint, {
+          method: "POST", headers,
+          body: JSON.stringify({
+            ...(legacy ? {} : { operation_id: task.id }), title, original_text: inputText, result_text: JSON.stringify(nextResult),
+            mode: mode.label, rules: { engine: "local_rule_v2", duration, min: mode.min, max: mode.max,
+              ...(legacy ? { save_operation_id: task.id } : {}) },
+            char_count: inputCharCount, segment_count: nextResult.segments.length,
+          }),
+        });
+      let response = verifyOnly
+        ? await fetch(`${endpoint}?${task.legacy ? "legacy_operation_id" : "operation_id"}=${encodeURIComponent(task.id)}`, { headers, cache: "no-store" })
+        : await submit(false);
+      let data = await response.json().catch(() => null);
+      if (saveTask.current !== task) return;
+      // Only a confirmed missing RPC can take the original pre-migration write path.
+      // Later checks on that path only read the owner's history, including after a lost response.
+      if (!verifyOnly && response.status === 501 && data?.state === "legacy_only" && data.operation_id === task.id) {
+        task.legacy = true;
+        response = await submit(true);
+        const legacy = await response.json().catch(() => null);
+        data = response.ok ? { operation_id: task.id, state: "saved", record: legacy?.record } : legacy;
+      }
+      if (saveTask.current !== task) return;
+      if ([400, 413].includes(response.status) && typeof data?.code === "string" && data.code.startsWith("HISTORY_")) {
+        setSaveState("closed");
+        setSegmentNotice(`分段已完成。个人历史未保存：${data.error}。可复制结果或调整原文。`);
+        return;
+      }
+      if (data?.operation_id === task.id) {
+        if (verifyOnly && !task.legacy && response.ok && data.state === "not_written") {
+          setSaveState("ready");
+          setSegmentNotice("个人历史尚无这条记录，可用同一编号重新保存。");
+          return;
+        }
+        if (response.status === 410 || response.status === 409) {
+          setSaveState("closed");
+          setSegmentNotice(data.state === "deleted" ? "这条历史已删除。分段结果仍可复制。" :
+            data.state === "expired" ? "保存编号已过期，请先查看个人历史。当前结果仍可复制。" :
+            "该保存编号对应其他稿件。当前结果仍可复制。");
+          return;
+        }
+        const record = data.record;
+        if (response.ok && data.state === "saved" && typeof record?.id === "string"
+          && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(record.id)
+          && record.mode === mode.label && record.title === (title.trim() || null)
+          && record.char_count === inputCharCount && record.segment_count === nextResult.segments.length
+          && typeof record.created_at === "string" && Number.isFinite(Date.parse(record.created_at))) {
+          setSaved(true);
+          setSaveState("ready");
+          setSegmentNotice("分段结果已保存到个人历史。");
+          return;
+        }
+      }
+      throw new Error("unconfirmed");
+    } catch {
+      if (saveTask.current === task) {
+        setSaveState("uncertain");
+        setSegmentNotice("分段已完成，保存状态待确认。可查询这次保存，原文和结果均可继续使用。");
+      }
+    } finally {
+      task.busy = false;
     }
-  }, [auth, duration, inputText, mode, inputCharCount, loadHistory]);
+  }, [auth.token, auth.user?.id, duration, inputText, mode, inputCharCount]);
 
-  /* 保存到历史记录 */
-  const saveToHistory = useCallback(async () => {
-    if (!result || saved) return;
-    await saveResultToHistory(result);
-  }, [result, saved, saveResultToHistory]);
+  const saveToHistory = useCallback(() => {
+    if (result && !saved && saveState !== "closed") void saveResultToHistory(result, saveState === "uncertain");
+  }, [result, saved, saveState, saveResultToHistory]);
 
   const handleSegment = useCallback(async () => {
-    if (!inputText.trim() || segmenting) return;
+    if (!inputText.trim() || segmenting || saveTask.current?.busy) return;
+    if (result && (saved || saveTask.current)) return;
     if (!inputReady) {
       setSegmentNotice('正在恢复文案输入，请稍后再分段');
       return;
@@ -252,41 +328,43 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
       const nextResult = segmentTextRule(inputText, duration);
       setResult(nextResult);
       if (auth?.isAuthenticated && auth.user?.id && auth.token) {
-        const historySaved = await saveResultToHistory(nextResult);
-        if (historySaved) setSegmentNotice('已按所选时长、字数范围和标点规则完成分段，并保存到个人历史。');
+        void saveResultToHistory(nextResult);
       } else {
         setSegmentNotice('已按所选时长、字数范围和标点规则完成分段；登录后可保存到个人历史。');
       }
     } finally {
       setSegmenting(false);
     }
-  }, [inputText, inputReady, duration, auth, segmenting, saveResultToHistory]);
+  }, [inputText, inputReady, duration, auth, segmenting, result, saved, saveResultToHistory]);
 
   const handleClear = useCallback(() => {
+    invalidateDraft();
     setInputText('');
     setResult(null);
     setCopied(false);
     setSaved(false);
     setSegmentNotice(null);
     textareaRef.current?.focus();
-  }, [setInputText, setResult]);
+  }, [invalidateDraft]);
 
   const handleInputChange = useCallback((value: string) => {
+    invalidateDraft();
     setInputText(value);
     setResult(null);
     setCopied(false);
     setSaved(false);
     setSegmentNotice(null);
-  }, []);
+  }, [invalidateDraft]);
 
   const handleDurationChange = useCallback((nextDuration: number) => {
     if (nextDuration === duration) return;
+    invalidateDraft();
     setDuration(nextDuration);
     setResult(null);
     setCopied(false);
     setSaved(false);
     setSegmentNotice(inputText.trim() ? '分段时长已更新，请点击开始分段。' : null);
-  }, [duration, inputText]);
+  }, [duration, inputText, invalidateDraft]);
 
   const handleCopy = useCallback(() => {
     if (!result) return;
@@ -306,15 +384,12 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
   const handlePaste = useCallback(async () => {
     try {
       const text = await navigator.clipboard.readText();
-      setInputText(text);
-      setResult(null);
-      setCopied(false);
-      setSaved(false);
+      handleInputChange(text);
       setSegmentNotice(text ? '已从剪贴板粘贴文案。' : '剪贴板中没有可粘贴的文字。');
     } catch {
       setSegmentNotice('浏览器未授予剪贴板读取权限，请使用 Ctrl+V 粘贴。');
     }
-  }, [setInputText, setResult]);
+  }, [handleInputChange]);
 
   const totalSegments = result?.segments.length ?? 0;
   const totalChars = result ? result.counts.reduce((a, b) => a + b, 0) : 0;
@@ -411,7 +486,7 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
 
       <main className={`flex-1 w-full ${embedded ? "min-h-0 overflow-hidden" : "overflow-y-auto"}`}>
         <div className={`max-w-[1400px] mx-auto w-full flex flex-col ${embedded ? "toolbox-segment-shell h-full min-h-0 px-4 py-4 gap-3" : "px-4 sm:px-6 py-6 gap-5"}`}>
-        {historyError && (
+        {historyError && !listUnavailable && (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-red-400/30 bg-red-400/10 px-3 py-2 text-xs text-[var(--error)]">
             <span>{historyError}</span>
             <button type="button" className="underline" onClick={() => setHistoryError("")}>关闭</button>
@@ -438,7 +513,7 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
                 <div className="w-8 h-8 border-2 border-t-transparent rounded-full animate-spin mx-auto mb-3" style={{ borderColor: "var(--primary)", borderTopColor: "transparent" }} />
                 <p className="text-sm" style={{ color: "var(--muted-foreground)" }}>加载中...</p>
               </div>
-            ) : historyError ? (
+            ) : listUnavailable ? (
               <div role="alert" className={`text-center text-[var(--error)] ${embedded ? "py-8" : "py-16"}`}>
                 <p className="text-sm">{historyError}</p>
                 <button type="button" className="mt-2 text-xs underline" onClick={() => void loadHistory()}>重新读取</button>
@@ -462,27 +537,26 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
                       {records.map((rec) => (
                         <div
                           key={rec.id}
-                          data-segmenter-history-id={rec.id}
-                          onClick={() => { void viewHistoryDetail(rec.id); }}
                           className="group flex items-center justify-between px-4 py-3.5 rounded-xl border cursor-pointer transition-all duration-200 hover:shadow-md"
                           style={{
                             background: "var(--card)",
                             borderColor: selectedHistoryId === rec.id ? "var(--primary)" : "var(--border)",
                           }}
                         >
-                          <div className="flex-1 min-w-0 mr-3">
-                            <p className="text-sm font-semibold truncate" style={{ color: "var(--foreground)" }}>
+                          <button type="button" className="flex-1 min-w-0 mr-3 text-left"
+                            data-segmenter-history-id={rec.id} onClick={() => void viewHistoryDetail(rec.id)}>
+                            <span className="block text-sm font-semibold truncate" style={{ color: "var(--foreground)" }}>
                               {rec.title || '未命名分段'}
-                            </p>
-                            <div className="flex items-center gap-3 mt-1">
+                            </span>
+                            <span className="flex items-center gap-3 mt-1">
                               <span className="text-xs font-medium" style={{ color: "var(--muted-foreground)" }}>
                                 {rec.mode}
                               </span>
                               <span className="text-xs" style={{ color: "var(--muted-foreground)" }}>
                                 {rec.char_count}字 · {rec.segment_count}段
                               </span>
-                            </div>
-                          </div>
+                            </span>
+                          </button>
                           <div className="flex items-center gap-2">
                             <span className="text-xs" style={{ color: "var(--muted-foreground)" }}>
                               {new Date(rec.created_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
@@ -491,7 +565,7 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
                             <button
                               aria-label={`删除分段历史 ${rec.id}`}
                               onClick={(e) => deleteHistory(rec.id, e)}
-                              className="opacity-0 group-hover:opacity-100 p-1 rounded-lg transition-all hover:bg-red-500/10"
+                              className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-lg transition-all hover:bg-red-500/10"
                             >
                               <X className="w-3.5 h-3.5 text-[var(--error)]" />
                             </button>
@@ -595,7 +669,7 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
 
                   <button
                     onClick={handleSegment}
-                    disabled={!inputReady || !inputText.trim() || segmenting}
+                    disabled={!inputReady || !inputText.trim() || segmenting || Boolean(result)}
                     className="toolbox-primary-action flex items-center gap-1.5 px-8 py-2 rounded-lg text-sm font-bold transition-all active:scale-[0.98] disabled:cursor-not-allowed btn-ripple"
                     style={{
                       background: !inputReady || !inputText.trim() || segmenting ? "var(--muted)" : "var(--primary)",
@@ -604,7 +678,7 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
                     }}
                   >
                     <Zap className="w-4 h-4" />
-                    {segmenting ? '正在分段...' : '开始分段'}
+                    {segmenting ? '正在分段...' : result ? '已完成分段' : '开始分段'}
                   </button>
                 </div>
 
@@ -667,12 +741,13 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
                       {copied ? <Check className="h-3.5 w-3.5 text-[var(--success)]" /> : <Copy className="h-3.5 w-3.5" />}
                       {copied ? '已复制' : '复制结果'}
                     </button>
-                    {!saved && auth.isAuthenticated && auth.user?.id && auth.token && (
+                    {!saved && saveState !== "closed" && auth.isAuthenticated && auth.user?.id && auth.token && (
                       <button
+                        disabled={saveState === "busy"}
                         onClick={saveToHistory}
                         className="brand-action text-xs px-3 py-1.5 rounded-lg font-semibold transition-colors hover:opacity-90"
                       >
-                        保存记录
+                        {saveState === "busy" ? "保存状态确认中…" : saveState === "uncertain" ? "查询保存状态" : "保存记录"}
                       </button>
                     )}
                     {!saved && (!auth.isAuthenticated || !auth.user?.id || !auth.token) && (

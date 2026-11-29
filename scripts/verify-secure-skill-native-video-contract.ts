@@ -11,6 +11,7 @@ const base: VideoModelConfig = {
 const muse: VideoModelConfig = { ...base, api_protocol_config: { ...base.api_protocol_config, provider_resolution_policy: "omit-model-default", public_default_resolution_alias: "720p", native_resolution: "default" } };
 const sd: VideoModelConfig = { ...base, model_name: "seedance2.0" };
 const wan: VideoModelConfig = { ...base, protocol_type: "secure_skill_wan3_video", model_name: "wan3.0-video", api_protocol_config: { min_duration: 2, max_duration: 30, max_reference_images: 1, max_reference_audios: 0, supports_audio_input: false, supports_source_video: false } };
+const magi: VideoModelConfig = { ...base, model_name: "magi-2", api_protocol_config: { min_duration: 5, max_duration: 30, billing_unit: "output_second" } };
 const saved = globalThis.fetch;
 const requests: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
 let checks = 0, mode: "normal" | "lost" | "no-id" | "wrong-id" | "no-url" | "temporary" = "normal";
@@ -36,6 +37,12 @@ async function main() {
     return Response.json({ id: mode === "wrong-id" ? "different-task" : "original-task", status: "completed", ...(mode === "no-url" ? {} : { output: [{ url: "https://media.fixture.invalid/original.mp4" }] }) });
   };
   try {
+    const magiSubmission = await submitted(magi, { prompt: "A white ball", duration: 5, aspectRatio: "16:9", resolutionTier: "1080p" });
+    assert.equal(new URL(magiSubmission.request.url).pathname, "/v1/videos");
+    assert.deepEqual(magiSubmission.request.body, { model: "magi-2", prompt: "A white ball", duration: 5, resolution: "1080p", aspect_ratio: "16:9" });
+    await blocked(magi, { duration: 4 });
+    await blocked(magi, { duration: 31 });
+    await blocked(magi, { resolution: "720p" });
     let result = await submitted(muse, { prompt: "Offline Muse", duration: 1, aspectRatio: "16:9", resolutionTier: "720p" });
     assert.equal(result.request.url, "https://fixture.invalid/v1/videos");
     assert.deepEqual(result.request.body, { model: "muse-video", prompt: "Offline Muse", duration: 1, aspect_ratio: "16:9" }); checks += 2;

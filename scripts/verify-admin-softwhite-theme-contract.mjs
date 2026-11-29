@@ -6,7 +6,6 @@ import { readFile } from "node:fs/promises";
 const adminPagePath = new URL("../src/app/admin/page.tsx", import.meta.url);
 const adminHelpPagePath = new URL("../src/app/admin/help/page.tsx", import.meta.url);
 const adminHelpCssPath = new URL("../src/app/admin/help/help-admin.module.css", import.meta.url);
-const commandCenterCssPath = new URL("../src/components/admin/command-center-panel.module.css", import.meta.url);
 const liveVerifierPath = new URL("./verify-admin-softwhite-theme-live.mjs", import.meta.url);
 const shellCssPath = new URL("../src/app/ui-shell-fixes.css", import.meta.url);
 const commandCenterSubpanelPaths = [
@@ -18,11 +17,10 @@ const commandCenterSubpanelPaths = [
   ["EXTERNAL_SITE_MONITOR", new URL("../src/components/admin/external-site-monitor-panel.module.css", import.meta.url)],
 ];
 
-const [adminPage, adminHelpPage, adminHelpCss, commandCenterCss, liveVerifier, shellCss] = await Promise.all([
+const [adminPage, adminHelpPage, adminHelpCss, liveVerifier, shellCss] = await Promise.all([
   readFile(adminPagePath, "utf8"),
   readFile(adminHelpPagePath, "utf8"),
   readFile(adminHelpCssPath, "utf8"),
-  readFile(commandCenterCssPath, "utf8"),
   readFile(liveVerifierPath, "utf8"),
   readFile(shellCssPath, "utf8"),
 ]);
@@ -52,14 +50,7 @@ check(adminHelpCss.includes("color-scheme: light"), "ADMIN_HELP_COLOR_SCHEME_FIX
 check(adminHelpCss.includes("var(--background, #f3f4ef)"), "ADMIN_HELP_BACKGROUND_FALLBACK_SOFTWHITE");
 check(adminHelpCss.includes("var(--card, #fffefa)"), "ADMIN_HELP_CARD_FALLBACK_SOFTWHITE");
 check(!adminHelpCss.includes("var(--background, #080d16)"), "ADMIN_HELP_DARK_BACKGROUND_FALLBACK_REMOVED");
-const commandCenterSoftwhiteStart = commandCenterCss.indexOf("The administrator command center is part of the fixed soft-white workspace.");
-check(commandCenterSoftwhiteStart >= 0, "ADMIN_COMMAND_CENTER_SOFTWHITE_OVERRIDE_PRESENT");
-const commandCenterSoftwhite = commandCenterCss.slice(commandCenterSoftwhiteStart);
-check(commandCenterSoftwhite.includes("--cc-bg: #f3f4ef"), "ADMIN_COMMAND_CENTER_BACKGROUND_SOFTWHITE");
-check(commandCenterSoftwhite.includes("--cc-panel: #fffefa"), "ADMIN_COMMAND_CENTER_PANEL_SOFTWHITE");
-check(commandCenterSoftwhite.includes("--cc-text: #17201d"), "ADMIN_COMMAND_CENTER_TEXT_SOFTWHITE");
-check(commandCenterSoftwhite.includes("--cc-blue: #0b7466"), "ADMIN_COMMAND_CENTER_ACCENT_SOFTWHITE");
-check(commandCenterSoftwhite.includes("color-scheme: light"), "ADMIN_COMMAND_CENTER_LIGHT_SCHEME_FIXED");
+check(!adminPage.includes("admin-ops-patrol-surface"), "ADMIN_PATROL_RETIRED");
 
 const requiredSubpanelTokens = [
   ["TEXT", "#17201d"],
@@ -88,12 +79,12 @@ for (const { name, css } of commandCenterSubpanels.filter(({ name }) => name !==
 const shellWaitIndex = liveVerifier.indexOf('await shell.waitFor({ state: "visible"');
 const headerWaitIndex = liveVerifier.indexOf('shell.locator(":scope > header").waitFor');
 const asideWaitIndex = liveVerifier.indexOf('shell.locator(":scope > div > aside").waitFor');
-const navigationWaitIndex = liveVerifier.indexOf('getByTestId("admin-primary-nav-dashboard").waitFor');
+const navigationWaitIndex = liveVerifier.indexOf('getByTestId("admin-primary-nav-users").waitFor');
 const scenarioIndex = liveVerifier.indexOf("const rootScenarios = [");
 check(shellWaitIndex >= 0 && headerWaitIndex > shellWaitIndex, "ADMIN_THEME_LIVE_WAITS_FOR_READY_HEADER");
 check(asideWaitIndex > headerWaitIndex, "ADMIN_THEME_LIVE_WAITS_FOR_READY_ASIDE");
 check(navigationWaitIndex > asideWaitIndex, "ADMIN_THEME_LIVE_WAITS_FOR_READY_NAVIGATION");
-check(liveVerifier.includes('getByTestId("admin-command-center").waitFor'), "ADMIN_THEME_LIVE_WAITS_FOR_COMMAND_CENTER");
+check(liveVerifier.includes('getByTestId("admin-member-workspace").waitFor'), "ADMIN_THEME_LIVE_WAITS_FOR_PATROL");
 check(scenarioIndex > navigationWaitIndex, "ADMIN_THEME_BASELINE_AFTER_READY_LAYOUT");
 check(liveVerifier.includes('getByRole("button", { name: "解锁敏感操作", exact: true })'), "ADMIN_THEME_LIVE_USES_VISIBLE_STEP_UP_ENTRY");
 check(liveVerifier.includes('getByRole("dialog", { name: "解锁敏感操作 10 分钟", exact: true })'), "ADMIN_THEME_LIVE_CHECKS_STEP_UP_DIALOG");
@@ -102,14 +93,9 @@ check(liveVerifier.includes('page.goto(`${origin}/admin/help`'), "ADMIN_HELP_LIV
 check(liveVerifier.includes('root.setAttribute("data-theme", "crystal-aurora")'), "ADMIN_HELP_LIVE_PUBLIC_DARK_THEME_INCLUDED");
 check(liveVerifier.includes('assert.equal(report.help.theme, "soft-white"'), "ADMIN_HELP_LIVE_FIXED_THEME_ASSERTED");
 check(liveVerifier.includes('assert.equal(report.help.colorScheme, "light"'), "ADMIN_HELP_LIVE_LIGHT_SCHEME_ASSERTED");
-check(liveVerifier.includes('assert.equal(report.help.backgroundToken, "#f3f4ef"'), "ADMIN_HELP_LIVE_SOFTWHITE_TOKEN_ASSERTED");
-check(liveVerifier.includes('assert.equal(baseline.commandCenter?.variables.background, "#f3f4ef"'), "ADMIN_COMMAND_CENTER_LIVE_BACKGROUND_ASSERTED");
-check(liveVerifier.includes('assert.equal(baseline.commandCenter?.variables.panel, "#fffefa"'), "ADMIN_COMMAND_CENTER_LIVE_PANEL_ASSERTED");
-for (const view of ["overview", "members", "revenue", "production", "security", "system", "evidence"]) {
-  check(liveVerifier.includes(`"${view}"`), `ADMIN_COMMAND_CENTER_LIVE_${view.toUpperCase()}_VIEW_INCLUDED`);
-}
-check(liveVerifier.includes('root?.getAttribute("aria-busy") === "false"'), "ADMIN_COMMAND_CENTER_LIVE_WAITS_FOR_IDLE");
-check(liveVerifier.includes('root?.getAttribute("data-snapshot-id")'), "ADMIN_COMMAND_CENTER_LIVE_REQUIRES_SNAPSHOT");
+check(liveVerifier.includes('assert.equal(report.help.backgroundToken, "#f7f8fa"'), "ADMIN_HELP_LIVE_SOFTWHITE_TOKEN_ASSERTED");
+check(liveVerifier.includes('assert.equal(baseline.workspace?.variables.background, "#f7f8fa"'), "ADMIN_PATROL_LIVE_BACKGROUND_ASSERTED");
+check(liveVerifier.includes('assert.equal(baseline.workspace?.variables.card, "#ffffff"'), "ADMIN_PATROL_LIVE_PANEL_ASSERTED");
 check(liveVerifier.includes('url.pathname === "/api/settings/appearance"'), "ADMIN_THEME_LIVE_READS_PUBLIC_APPEARANCE");
 check(liveVerifier.includes('url.pathname === "/api/settings/admin"'), "ADMIN_THEME_LIVE_OBSERVES_SENSITIVE_BOUNDARY");
 check(liveVerifier.includes('getByText("全站已发布"'), "ADMIN_THEME_LIVE_ASSERTS_PUBLISHED_BADGE");
@@ -120,7 +106,6 @@ check(shellCss.includes('body[data-admin-surface-active="true"]'), "ADMIN_PORTAL
 check(shellCss.includes('[data-slot="dialog-content"]'), "ADMIN_DIALOG_PORTAL_STYLED");
 check(shellCss.includes('[data-slot="select-content"]'), "ADMIN_SELECT_PORTAL_STYLED");
 check(shellCss.includes('[data-sonner-toaster]'), "ADMIN_TOASTER_PORTAL_STYLED");
-check(shellCss.includes('--chart-1: #0b7466'), "ADMIN_CHART_PALETTE_FIXED");
 check(shellCss.includes('.recharts-cartesian-axis-tick text'), "ADMIN_CHART_TEXT_CONTRAST_STYLED");
 check(!/html(?:\[[^\]]+\]|:is\([^)]*\))\s+\.admin-light-shell/u.test(shellCss), "ADMIN_SHELL_NO_LONGER_BINDS_TO_HTML_THEME");
 
@@ -150,13 +135,22 @@ function contrast(foreground, background) {
   return (values[0] + 0.05) / (values[1] + 0.05);
 }
 
+function adminToken(name) {
+  const entry = adminBlock.match(new RegExp("--" + name + ": (#[\\da-f]{6});", "iu"));
+  assert.ok(entry, "Missing admin color: " + name);
+  return entry[1];
+}
+
+const chart = [1, 2, 3, 4, 5].map((index) => adminToken("chart-" + index));
+check(new Set(chart).size === chart.length, "ADMIN_CHART_PALETTE_DISTINCT");
+
 const contrastPairs = [
-  ["body", "#17201d", "#f3f4ef", 4.5],
-  ["card", "#17201d", "#fffefa", 4.5],
-  ["muted", "#66716d", "#fffefa", 4.5],
-  ["primary", "#ffffff", "#0b7466", 4.5],
-  ["accent", "#125548", "#dfece7", 4.5],
-  ["destructive", "#b42318", "#fffefa", 4.5],
+  ["body", adminToken("foreground"), adminToken("background"), 4.5],
+  ["card", adminToken("foreground"), adminToken("card"), 4.5],
+  ["muted", adminToken("muted-foreground"), adminToken("card"), 4.5],
+  ["primary", adminToken("primary-foreground"), adminToken("primary"), 4.5],
+  ["accent", adminToken("accent-foreground"), adminToken("accent"), 4.5],
+  ["destructive", adminToken("destructive"), adminToken("card"), 4.5],
 ];
 
 const contrasts = contrastPairs.map(([name, foreground, background, minimum]) => {

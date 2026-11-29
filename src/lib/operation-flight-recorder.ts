@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 import type { OperationPerformanceEvent } from "@/lib/operation-performance-trace";
+import { isOperationFault, safeFaultCode, safeFaultMetadata, safeFaultOperation, safeFaultRoute } from "@/lib/operation-fault-policy";
 
 export const operationDomains = [
   "chat", "image", "video", "voice", "extract", "payment", "auth", "storage", "admin", "system", "other",
@@ -119,6 +120,11 @@ export function readFlightRuntimeIdentity(): RuntimeIdentity {
   return value;
 }
 
+export function faultTraceId(value: string): string {
+  if (/^(?:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}|[a-f0-9]{64}|trace_[a-f0-9]{32})$/iu.test(value)) return value;
+  return "trace_" + createHash("md5").update("operation-trace:" + value).digest("hex");
+}
+
 function errorFingerprint(input: BrowserOperationFlightEvent, route: string, summary: string | null): string | null {
   if (input.outcome !== "error" && !input.error_code && !(input.http_status && input.http_status >= 400)) return null;
   return createHash("sha256")
@@ -128,35 +134,34 @@ function errorFingerprint(input: BrowserOperationFlightEvent, route: string, sum
 
 export async function recordBrowserOperationFlightEvent(
   input: BrowserOperationFlightEvent,
-  actor: { userId: string; username?: string | null; displayName?: string | null },
-): Promise<{ id: string; duplicate: boolean }> {
+  _actor: { userId: string },
+): Promise<{ id: string; duplicate: boolean; ignored?: boolean }> {
   const route = normalizeOperationPath(input.route);
   if (!route || route === "/api/operation-events" || route.startsWith("/api/admin/operation-events")) {
     throw new Error("OPERATION_ROUTE_INVALID");
   }
-  const pagePath = normalizeOperationPath(input.metadata.page_path);
-  const summary = redactOperationText(input.summary);
+  if (!isOperationFault(input.outcome, input.http_status, input.error_code)) return { id: input.id, duplicate: false, ignored: true };
+  const safeRoute = safeFaultRoute(route);
+  if (!safeRoute) throw new Error("OPERATION_ROUTE_INVALID");
+  const code = safeFaultCode(input.error_code);
   const runtime = readFlightRuntimeIdentity();
-  const metadata = {
-    ...input.metadata,
-    ...(pagePath ? { page_path: pagePath } : {}),
-  };
+  const metadata = { ...safeFaultMetadata(input.metadata), capture: "fault-v1" };
   const row = {
     id: input.id,
-    trace_id: input.trace_id,
-    user_id: actor.userId,
-    username: redactOperationText(actor.displayName || actor.username, 120),
+    trace_id: faultTraceId(input.trace_id),
+    user_id: null,
+    username: null,
     source: "browser",
     domain: input.domain,
-    operation: input.operation,
-    phase: input.phase,
-    outcome: input.outcome,
+    operation: safeRoute.slice("/api/".length) + ".request",
+    phase: input.phase === "transport_error" ? "transport_error" : "response",
+    outcome: "error",
     duration_ms: input.duration_ms ?? null,
     http_status: input.http_status ?? null,
-    route,
-    error_code: input.error_code || null,
-    error_fingerprint: errorFingerprint(input, route, summary),
-    summary,
+    route: safeRoute,
+    error_code: code,
+    error_fingerprint: errorFingerprint(input, safeRoute, null),
+    summary: null,
     metadata,
     source_version: runtime.sourceVersion,
     build_id: runtime.buildId,
@@ -182,38 +187,30 @@ export async function recordServerOperationPerformanceEventBestEffort(
   input: OperationPerformanceEvent,
 ): Promise<boolean> {
   try {
+    if (!isOperationFault(input.outcome, input.http_status, input.error_code)) return false;
     const runtime = readFlightRuntimeIdentity();
-    const route = normalizeOperationPath(input.route);
+    const route = safeFaultRoute(normalizeOperationPath(input.route));
     if (!route || route === "/api/operation-events" || route.startsWith("/api/admin/operation-events")) return false;
     const row = {
-      trace_id: input.trace_id,
-      // The existing column is reused for indexed correlation, but only a
-      // one-way reference enters it; raw user/account identifiers never do.
-      user_id: input.user_ref || input.account_ref,
+      trace_id: faultTraceId(input.trace_id),
+      user_id: null,
       username: null,
       source: "server",
       domain: input.domain,
-      operation: input.operation,
+      operation: safeFaultOperation(input.operation, "server.request"),
       phase: input.phase,
       outcome: input.outcome,
       duration_ms: input.duration_ms,
       http_status: input.http_status,
       route,
-      error_code: input.error_code,
+      error_code: safeFaultCode(input.error_code),
       error_fingerprint: input.outcome === "error" || input.error_code
         ? createHash("sha256")
           .update([input.domain, input.operation, input.phase, route, input.http_status || "", input.error_code || ""].join("|"))
           .digest("hex")
         : null,
       summary: null,
-      metadata: {
-        request_id: input.request_id,
-        user_ref: input.user_ref,
-        account_ref: input.account_ref,
-        task_id: input.task_id,
-        agent_id: input.agent_id,
-        elapsed_ms: input.elapsed_ms,
-      },
+      metadata: { ...safeFaultMetadata({ request_id: input.request_id, task_id: input.task_id, elapsed_ms: input.elapsed_ms }), capture: "fault-v1" },
       source_version: runtime.sourceVersion,
       build_id: runtime.buildId,
       occurred_at: input.occurred_at,

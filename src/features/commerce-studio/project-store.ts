@@ -3,7 +3,7 @@ import { get, list, put, transaction } from '@/commerce/server/store';
 import { readAsset } from '@/commerce/server/assets';
 import { saveCanvasWithinTransaction } from '@/commerce/server/canvas-storage';
 import type { CanvasNode, CanvasEdge } from '@/commerce/shared/canvas-schema';
-import { groupBuyScene, blankFacts, factKeys, factLabels, planOffer, type StoreProject, type StudioVersion } from './group-buy';
+import { groupBuyScene, blankFacts, factKeys, factLabels, groupBuyVersionMatchesProject, planOffer, type StoreProject, type StudioVersion } from './group-buy';
 
 const projects='studio-group-projects', versions='studio-group-versions', writes='studio-group-requests';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -57,7 +57,7 @@ export function changeProject(owner:string,input:Record<string,unknown>) {
       const original=get<StudioVersion>(versions,input.versionId,owner)!;
       const edit=input.edit as Record<string,unknown>|undefined;
       if(!edit||!Number.isInteger(edit.index)||!original.shots[Number(edit.index)]||!['visual','speech','subtitle'].includes(String(edit.field))||typeof edit.text!=='string'||!edit.text.trim()||edit.text.length>2000)throw Error('请选择镜头并填写 1–2000 字的改稿');
-      if((original.brief||'')!==(project.brief||'')||JSON.stringify(original.facts)!==JSON.stringify(project.facts)||JSON.stringify(original.imageIds)!==JSON.stringify(project.imageIds))throw Error('项目资料已变化，请先按新资料编排再改稿');
+      if(!groupBuyVersionMatchesProject(project,original))throw Error('项目资料已变化，请先按新资料编排再改稿');
       const id=randomUUID(),shots=original.shots.map((shot,i)=>i===edit.index?{...shot,[String(edit.field)]:String(edit.text).trim()}:shot);
       const version:StudioVersion={id,revision:project.revision+1,createdAt:Date.now(),parentId:original.id,origin:'member-edit',brief:original.brief,facts:original.facts,imageIds:original.imageIds,shots};
       put(versions,id,owner,version);put('studio-group-history',project.id,owner,[id,...history]);project.versionId=id;

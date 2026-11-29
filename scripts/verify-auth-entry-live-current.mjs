@@ -9,10 +9,13 @@ const origin = String(process.env.LOCAL_APP_ORIGIN || 'http://127.0.0.1:5000').r
 assert.equal(origin, 'http://127.0.0.1:5000', 'LOCAL_PREVIEW_ORIGIN_REQUIRED');
 
 const outputDir = path.resolve('.codex-evidence/auth-entry-live-current');
+const appearanceResponse = await fetch(origin + '/api/settings/appearance', { signal: AbortSignal.timeout(10_000) });
+assert.equal(appearanceResponse.ok, true, 'PUBLIC_APPEARANCE_UNAVAILABLE');
+const { settings } = await appearanceResponse.json();
 const viewports = [
-  { name: '1440x900', width: 1440, height: 900, theme: 'lattice', mode: 'dark' },
-  { name: '1920x1080', width: 1920, height: 1080, theme: 'soft-white', mode: 'light' },
-];
+  { name: '1440x900', width: 1440, height: 900 },
+  { name: '1920x1080', width: 1920, height: 1080 },
+].map(viewport => ({ ...viewport, theme: settings.theme, mode: settings.theme_mode }));
 const report = {
   passed: false,
   checkedAt: new Date().toISOString(),
@@ -26,7 +29,8 @@ const report = {
 };
 
 await fs.mkdir(outputDir, { recursive: true });
-const browser = await chromium.launch({ headless: true });
+const browserChannel = process.env.PLAYWRIGHT_BROWSER_CHANNEL;
+const browser = await chromium.launch({ headless: true, ...(browserChannel ? { channel: browserChannel } : {}) });
 try {
   for (const viewport of viewports) {
     const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
@@ -84,6 +88,11 @@ try {
       'LOGIN_TABS_MISMATCH',
     );
     assert.equal(await drawer.locator('.login-form-footer').count(), 0, 'REGISTRATION_TERMS_VISIBLE_ON_ACCOUNT_LOGIN');
+
+    const accountBox = await drawer.boundingBox();
+    assert.ok(accountBox && Math.abs(accountBox.x + accountBox.width - viewport.width) <= 1, 'ACCOUNT_DRAWER_NOT_RIGHT_ALIGNED');
+    const accountScreenshot = path.join(outputDir, 'account-login-drawer-' + viewport.name + '.png');
+    await page.screenshot({ path: accountScreenshot, fullPage: false });
 
     const loginPassword = drawer.locator('#login-password');
     const loginToggle = drawer.locator('[aria-controls="login-password"]');
@@ -194,7 +203,7 @@ try {
       loginPasswordToggle: true,
       registrationPasswordToggle: true,
       horizontalOverflow: 0,
-      screenshots: [drawerScreenshot, pageScreenshot],
+      screenshots: [accountScreenshot, drawerScreenshot, pageScreenshot],
     });
     await context.close();
   }

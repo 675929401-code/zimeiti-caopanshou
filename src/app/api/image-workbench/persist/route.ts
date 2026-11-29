@@ -16,6 +16,8 @@ import {
 } from "@/lib/autodl-h3-selfhost";
 import { parseAutodlH3AssetRef, stabilizeAutodlH3InputAssets } from "@/lib/autodl-h3-assets";
 import { cropDimensionsForAspectRatio, imageDimensionsMatchAspectRatio } from "@/lib/image-output-contract";
+import { STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
+import { StoryboardBoardExportBinding, StoryboardBoardExportError, verifyStoryboardInlineBoardExport } from "@/lib/server/storyboard-board-export-access";
 
 export const runtime = "nodejs";
 
@@ -170,8 +172,23 @@ export async function POST(request: NextRequest) {
       transform?: "first_storyboard_panel";
       targetAspectRatio?: string;
       intent?: "user_asset_export";
+      storyboardOriginal?: unknown;
       chainOriginal?: StoryboardChainOriginalBinding;
     } | null;
+    const storyboardExport = request.headers.get(STORYBOARD_WORKSPACE_HEADER) === STORYBOARD_WORKSPACE_SURFACE;
+    const binding = StoryboardBoardExportBinding.safeParse(body?.storyboardOriginal);
+    if (storyboardExport
+      ? !binding.success || body?.intent !== "user_asset_export" || typeof body.url !== "string"
+        || !body.url.startsWith("data:") || body.assetId || body.storageKey || body.transform
+      : body?.storyboardOriginal !== undefined) {
+      return NextResponse.json({ code: "STORYBOARD_BOARD_BINDING_INVALID", error: "请从分镜工作台保存当前分段的完整原图。" }, { status: 422 });
+    }
+    const storyboardOriginal = storyboardExport && binding.success ? binding.data : null;
+    if (storyboardOriginal && body?.chainOriginal &&
+      (body.chainOriginal.projectId !== storyboardOriginal.projectId || body.chainOriginal.cardId !== storyboardOriginal.cardId
+        || body.chainOriginal.recordId !== storyboardOriginal.recordId)) {
+      return NextResponse.json({ code: "STORYBOARD_BOARD_BINDING_INVALID", error: "串联原图与当前分段不一致。" }, { status: 422 });
+    }
     if(body?.chainOriginal && (body.transform || body.assetId || body.storageKey || body.intent!=="user_asset_export")) return NextResponse.json({code:"STORYBOARD_CHAIN_ORIGINAL_INVALID",error:"串联原图保存不能裁剪或复用其他资产"},{status:422});
     const clientTraceId = body?.clientTraceId?.trim() || "";
     if (clientTraceId && !/^[A-Za-z0-9_-]{8,128}$/u.test(clientTraceId)) {
@@ -419,9 +436,18 @@ export async function POST(request: NextRequest) {
     }
 
     const chainOriginalMeta = body?.chainOriginal ? await verifyStoryboardChainOriginalExport({userId:payload.userId,binding:body.chainOriginal,buffer:bytes}) : undefined;
-    if(chainOriginalMeta) {
-      const expectedTrace="storyboard-board-export-"+createHash("sha256").update(JSON.stringify([payload.userId,body!.chainOriginal!.projectId,body!.chainOriginal!.cardId,body!.chainOriginal!.recordId,chainOriginalMeta.chain_original_sha256])).digest("hex");
-      if(clientTraceId!==expectedTrace || Math.max(1,Number(body?.index || 1))!==1) return NextResponse.json({code:"STORYBOARD_CHAIN_ORIGINAL_INVALID",error:"串联原图保存幂等标识不一致"},{status:422});
+    const originalChecksum = chainOriginalMeta?.chain_original_sha256 || (storyboardOriginal
+      ? await verifyStoryboardInlineBoardExport({ userId: payload.userId, binding: storyboardOriginal, bytes, mimeType })
+      : "");
+    const originalBinding = storyboardOriginal || body?.chainOriginal;
+    if (originalBinding && originalChecksum) {
+      const { projectId, cardId, recordId } = originalBinding;
+      const expectedTrace = "storyboard-board-export-" + createHash("sha256").update(
+        JSON.stringify([payload.userId, projectId, cardId, recordId, originalChecksum])
+      ).digest("hex");
+      if (clientTraceId !== expectedTrace || Math.max(1, Number(body?.index || 1)) !== 1) {
+        return NextResponse.json({ code: "STORYBOARD_BOARD_TRACE_INVALID", error: "原图保存编号不一致，请重新打开分镜后重试。" }, { status: 422 });
+      }
     }
     const outputMetadata = await sharp(bytes, { failOn: "error", limitInputPixels: 80_000_000 }).metadata();
     const outputWidth = Number(outputMetadata.width || 0);
@@ -440,8 +466,9 @@ export async function POST(request: NextRequest) {
     const stableName = clientTraceId
       ? createHash("sha256").update(`${payload.userId}\0${clientTraceId}`, "utf8").digest("hex").slice(0, 48)
       : `${Date.now()}`;
+    const storageSource = storyboardOriginal ? STORYBOARD_WORKSPACE_SURFACE : "image-workbench";
     const key = clientTraceId
-      ? `image-workbench/by-trace/${stableName}-${sequence}.${extension}`
+      ? `${storageSource}/by-trace/${stableName}-${sequence}.${extension}`
       : `image-workbench/${date}/${stableName}-${sequence}.${extension}`;
     // Video providers fetch the image themselves. A local /uploads URL works in
     // the browser but is unreachable from the provider, so keep bridge assets on COS.
@@ -456,7 +483,7 @@ export async function POST(request: NextRequest) {
         .eq("storage_key", key)
         .eq("storage_provider", VIDEO_READY_IMAGE_PROVIDER)
         .eq("file_category", "image")
-        .eq("source", "image-workbench")
+        .eq("source", storageSource)
         .maybeSingle();
       if (existing.error) throw existing.error;
       if (existing.data?.storage_key && await storageManager.exists(key, VIDEO_READY_IMAGE_PROVIDER)) {
@@ -474,17 +501,21 @@ export async function POST(request: NextRequest) {
         strictProvider: true,
         category: "image",
         userId: payload.userId,
-        source: "image-workbench",
-        meta: { index: String(sequence), clientTraceId, ...(chainOriginalMeta || {}) },
+        source: storageSource,
+        meta: { index: String(sequence), clientTraceId, ...(chainOriginalMeta || {}),
+          ...(storyboardOriginal ? { storyboardProjectId: storyboardOriginal.projectId, storyboardCardId: storyboardOriginal.cardId,
+            storyboardImageRecordId: storyboardOriginal.recordId, storyboardOriginalSha256: originalChecksum } : {}) },
         requireOwnershipRecord: true,
       });
     }
     if (stored.provider !== VIDEO_READY_IMAGE_PROVIDER) {
       throw new Error("图片未能保存到视频可访问的对象存储");
     }
-    if(chainOriginalMeta) {
-      const storedBytes=await storageManager.readBounded(stored.key,MAX_IMAGE_BYTES,20_000,VIDEO_READY_IMAGE_PROVIDER);
-      if(createHash("sha256").update(storedBytes).digest("hex")!==chainOriginalMeta.chain_original_sha256) throw new StoryboardChainReferenceError("STORYBOARD_CHAIN_ORIGINAL_MISMATCH","已保存对象与原图字节不一致，未绑定其他资产");
+    if (originalChecksum) {
+      const storedBytes = await storageManager.readBounded(stored.key, MAX_IMAGE_BYTES, 20_000, VIDEO_READY_IMAGE_PROVIDER);
+      if (createHash("sha256").update(storedBytes).digest("hex") !== originalChecksum) {
+        throw new StoryboardBoardExportError("STORYBOARD_BOARD_STORAGE_MISMATCH", "已保存对象与原图不一致，未绑定分镜。", 409);
+      }
     }
     stage = "sign_image";
     const signedUrl = await storageManager.getSignedUrl(
@@ -492,12 +523,16 @@ export async function POST(request: NextRequest) {
       { expireTime: VIDEO_READY_IMAGE_URL_TTL },
       VIDEO_READY_IMAGE_PROVIDER,
     );
-    const history = await ensureImageWorkbenchHistory({
-      userId: payload.userId,
-      storageKey: stored.key,
-      signedUrl,
-      index: sequence,
-    });
+    let history: { assetId: string; historyRecorded: boolean; historyRecordId?: string };
+    if (storyboardOriginal) {
+      const asset = await getSupabaseClient().from("user_files").select("id")
+        .eq("user_id", payload.userId).eq("storage_key", stored.key).eq("storage_provider", VIDEO_READY_IMAGE_PROVIDER)
+        .eq("file_category", "image").eq("source", storageSource).maybeSingle();
+      if (asset.error || !asset.data?.id) throw new Error("STORYBOARD_BOARD_OWNERSHIP_UNAVAILABLE");
+      history = { assetId: asset.data.id, historyRecorded: false };
+    } else {
+      history = await ensureImageWorkbenchHistory({ userId: payload.userId, storageKey: stored.key, signedUrl, index: sequence });
+    }
 
     if(chainOriginalMeta) {
       const db=getSupabaseClient();
@@ -523,6 +558,7 @@ export async function POST(request: NextRequest) {
       ...(history.historyRecordId ? { historyRecordId: history.historyRecordId } : {}),
     });
   } catch (error) {
+    if (error instanceof StoryboardBoardExportError) return NextResponse.json({ code: error.code, error: error.message }, { status: error.status });
     if (error instanceof StoryboardChainReferenceError) return NextResponse.json({code:error.code,error:error.message},{status:error.status});
     if (error instanceof ImageHistoryProjectionPendingError) {
       return NextResponse.json({

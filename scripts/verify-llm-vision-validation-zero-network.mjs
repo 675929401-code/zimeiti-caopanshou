@@ -65,6 +65,7 @@ function harness(options = {}) {
     "@/lib/llm-proxy/proxy": { LLMProxy }, "@/lib/llm-model-validation-gate": ordinary,
     "@/lib/model-probe-result": { modelProbeFailure: () => ({ diagnosticCode: "fixture" }) },
     "@/lib/llm-provider-contract": { resolveLlmProviderBinding: () => ({}), llmProxyBindingConfig: () => ({ provider: "fixture", protocol: "openai_chat", authScheme: "bearer" }) },
+    "@/lib/server/model-pool-admission": { isPrivatePoolTextProbe: async () => false },
     "@/lib/server/platform-configuration-compatibility": { assertPublishedModelPoolEntry: async () => { state.publishedChecks++; if (options.notPublished) throw new PlatformConfigurationError("MODEL_NOT_IN_CURRENT_POOL", "fixture unpublished"); } },
     "@/lib/server/platform-configuration-admin": { PlatformConfigurationError },
     "@/lib/server/llm-vision-validation": { ...vision, buildVisionChallenge: async () => (state.challenge = await vision.buildVisionChallenge()) },

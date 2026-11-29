@@ -15,6 +15,7 @@ const allowedEvents = new Set<AnnouncementEventType>([
   "impression",
   "read",
   "click",
+  "detail_open",
   "close",
   "remind_later",
 ]);

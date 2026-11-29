@@ -1,8 +1,11 @@
 /**
  * 防护日志管理 API — 管理员查看提示词拦截统计
  */
-import { verifyAdminToken } from "@/lib/admin-auth";
-import { getSupabaseClient } from "@/storage/database/supabase-client";
+import { NextRequest } from "next/server";
+import { appendAdminGovernanceAudit, authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
+import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
+
+const memberIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu;
 import { AGENT_NAVIGATION_OPTIONS } from "@/lib/agent-category-access";
 import {
   maskSecurityUserId,
@@ -14,7 +17,7 @@ const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
   "Cache-Control": "no-store",
 };
-const GUARD_LOG_COLUMNS = "id,user_id,user_display_name,agent_name,agent_source,message_preview,risk_level,reason,matched_patterns,blocked_at";
+const GUARD_LOG_COLUMNS = "id,user_id,user_display_name,agent_name,agent_source,message_preview,risk_level,reason,matched_patterns,blocked_at,decision,review_status";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
@@ -26,17 +29,10 @@ function boundedInteger(value: string | null, fallback: number, min: number, max
   return Math.min(max, Math.max(min, parsed));
 }
 
-export async function GET(request: Request) {
+export async function GET(request: NextRequest) {
   try {
-    // 验证管理员权限
-    const authHeader = request.headers.get("authorization");
-    if (!authHeader?.startsWith("Bearer ")) {
-      return jsonResponse({ error: "未登录", code: "AUTH_REQUIRED" }, 401);
-    }
-    const payload = await verifyAdminToken(authHeader.slice(7));
-    if (!payload || payload.role !== "admin") {
-      return jsonResponse({ error: "无权限", code: "ADMIN_REQUIRED" }, 403);
-    }
+    const access = await authorizeAdminCapability(request, "security.view", { operation: "prompt_guard_log_list" });
+    if (!access.ok) return access.response;
 
     const url = new URL(request.url);
     const page = boundedInteger(url.searchParams.get("page"), 1, 1, 100_000);
@@ -51,7 +47,13 @@ export async function GET(request: Request) {
       return jsonResponse({ error: "风险等级筛选值无效", code: "INVALID_RISK_LEVEL" }, 400);
     }
 
-    const client = getSupabaseClient();
+    const decision = url.searchParams.get("decision");
+    const review = url.searchParams.get("review");
+    if ((decision && !["block", "observe"].includes(decision))
+        || (review && !["pending", "confirmed", "false_positive"].includes(review))) {
+      return jsonResponse({ error: "筛选条件无效" }, 400);
+    }
+    const client = getSupabaseAdminClient();
 
     // 构建查询
     let query = client
@@ -63,6 +65,9 @@ export async function GET(request: Request) {
     if (source) query = query.eq("agent_source", source);
     if (riskLevel) query = query.eq("risk_level", riskLevel);
 
+    if (decision) query = query.eq("decision", decision);
+    if (review) query = query.eq("review_status", review);
+
     const { data, count, error } = await query;
 
     if (error) {
@@ -71,53 +76,47 @@ export async function GET(request: Request) {
     }
 
     // 统计摘要
-    const { data: stats, error: statsError } = await client
-      .from("prompt_guard_logs")
-      .select("agent_source, risk_level");
-    if (statsError) {
-      console.error("[admin/guard-logs] summary query failed", statsError);
+    const countLogs = () => client.from("prompt_guard_logs").select("id", { count: "exact", head: true });
+    const [observed, blocked, pending, falsePositive] = await Promise.all([
+      countLogs().eq("decision", "observe"), countLogs().eq("decision", "block"),
+      countLogs().eq("review_status", "pending"), countLogs().eq("review_status", "false_positive"),
+    ]);
+    if ([observed, blocked, pending, falsePositive].some((result) => result.error)) {
       return jsonResponse({ error: "防护日志统计暂时不可用", code: "GUARD_LOGS_SUMMARY_UNAVAILABLE" }, 503);
     }
 
     // ── 关联用户学院信息 ──
     // 收集所有日志中的 user_id，从 users 表查 allowed_categories，再映射到分类名称
-    const userIds = [...new Set((data || []).map((l: { user_id: string }) => l.user_id).filter(Boolean))];
+    const userIds = [...new Set<string>((data || []).map((l: { user_id: string }) => l.user_id).filter(Boolean))];
     const userAcademyMap: Record<string, string> = {}; // user_id → 学院名称
     const userDisplayNameMap: Record<string, string> = {}; // user_id / username → 当前权威展示名
 
     if (userIds.length > 0) {
       try {
         // 按用户ID（可能是UUID）和用户名两种方式查找
-        const { data: usersById } = await client
-          .from("users")
-          .select("id, username, display_name, allowed_categories")
-          .in("id", userIds);
-        const { data: usersByName } = await client
-          .from("users")
-          .select("id, username, display_name, allowed_categories")
-          .in("username", userIds);
+        const idValues = userIds.filter((id) => memberIdPattern.test(id));
+        const names = userIds.filter((id) => !memberIdPattern.test(id));
+        const userColumns = "id, username, display_name, allowed_categories";
+        const [byId, byName, categoryList] = await Promise.all([
+          idValues.length ? client.from("users").select(userColumns).in("id", idValues) : null,
+          names.length ? client.from("users").select(userColumns).in("username", names) : null,
+          client.from("categories").select("id, name"),
+        ]);
 
         // 合并去重
         type UserLookup = { display_name: string | null; allowed_categories: string[] | null };
         const userMap = new Map<string, UserLookup>();
-        for (const u of (usersById || []) as Array<{ id: string; username: string; display_name: string | null; allowed_categories: string[] | null }>) {
+        for (const u of (byId?.data || []) as Array<{ id: string; username: string; display_name: string | null; allowed_categories: string[] | null }>) {
           const lookup = { display_name: u.display_name, allowed_categories: u.allowed_categories };
           userMap.set(u.id, lookup);
-          if (u.username) userMap.set(u.username, lookup);
         }
-        for (const u of (usersByName || []) as Array<{ id: string; username: string; display_name: string | null; allowed_categories: string[] | null }>) {
+        for (const u of (byName?.data || []) as Array<{ id: string; username: string; display_name: string | null; allowed_categories: string[] | null }>) {
           const lookup = { display_name: u.display_name, allowed_categories: u.allowed_categories };
-          userMap.set(u.id, lookup);
-          if (u.username) userMap.set(u.username, lookup);
+          if (u.username && !memberIdPattern.test(u.username)) userMap.set(u.username, lookup);
         }
-
-        // 获取所有分类
-        const { data: categories } = await client
-          .from("categories")
-          .select("id, name");
 
         const catNameMap: Record<string, string> = {};
-        for (const c of (categories || []) as Array<{ id: string; name: string }>) {
+        for (const c of (categoryList.data || []) as Array<{ id: string; name: string }>) {
           catNameMap[c.id] = c.name;
         }
         for (const navigation of AGENT_NAVIGATION_OPTIONS) {
@@ -172,20 +171,14 @@ export async function GET(request: Request) {
         reason: redactSecurityListText(log.reason, { fallback: "风险规则命中", maxLength: 160 }),
         matched_patterns: matchedPatterns,
         blocked_at: String(log.blocked_at ?? ""),
+        decision: log.decision,
+        review_status: log.review_status,
       };
     });
 
     const summary = {
-      total: stats?.length || 0,
-      bySource: {
-        llm: stats?.filter((s: { agent_source: string }) => s.agent_source === "llm").length || 0,
-        coze: stats?.filter((s: { agent_source: string }) => s.agent_source === "coze").length || 0,
-        coding: stats?.filter((s: { agent_source: string }) => s.agent_source === "coding").length || 0,
-      },
-      byRisk: {
-        high: stats?.filter((s: { risk_level: string }) => s.risk_level === "high").length || 0,
-        medium: stats?.filter((s: { risk_level: string }) => s.risk_level === "medium").length || 0,
-      },
+      observed: observed.count || 0, blocked: blocked.count || 0,
+      pending: pending.count || 0, falsePositive: falsePositive.count || 0,
     };
 
     return jsonResponse({
@@ -201,6 +194,87 @@ export async function GET(request: Request) {
   }
 }
 
+async function investigation(request: NextRequest, review: boolean) {
+  const operation = review ? "prompt_guard_review" : "prompt_guard_investigation";
+  const access = await authorizeAdminCapability(request, "security.manage", { operation: operation + "_authority", requireStepUp: true });
+  if (!access.ok) return access.response;
+  if (Number(request.headers.get("content-length")) > 8192) return jsonResponse({ error: "请求过长" }, 400);
+  const raw = await request.text();
+  if (raw.length > 8192) return jsonResponse({ error: "请求过长" }, 400);
+  let body;
+  try { body = JSON.parse(raw); } catch { return jsonResponse({ error: "请求格式无效" }, 400); }
+  const id = body?.id;
+  const note = redactSecurityListText(body?.reason, { fallback: "", maxLength: 240 }).trim();
+  if (typeof id !== "string" || !memberIdPattern.test(id) || note.length < 4) {
+    return jsonResponse({ error: "请输入至少 4 个字的复核说明" }, 400);
+  }
+  const client = getSupabaseAdminClient();
+  const { data: row, error } = await client.from("prompt_guard_logs")
+    .select("id,user_id,agent_ref,trace_ref,conversation_ref,rule_ids,blocked_at,decision,review_status,review_note,reviewed_at")
+    .eq("id", id).maybeSingle();
+  if (error) return jsonResponse({ error: "记录暂时无法读取" }, 503);
+  if (!row) return jsonResponse({ error: "记录不存在" }, 404);
+  const memberId = memberIdPattern.test(row.user_id || "") ? String(row.user_id) : "";
+  const audit = {
+    actorId: access.actor.userId, actorLevel: access.access.adminLevel,
+    permissionKey: "security.manage", action: operation, request,
+    targetUserId: memberId || null, resource: "prompt_guard_logs", metadata: { id, reason: note },
+  };
+  if (review) {
+    if (!["confirmed", "false_positive"].includes(body.status)) return jsonResponse({ error: "请选择复核结论" }, 400);
+    const { data, error: reviewError } = await client.rpc("review_prompt_guard_log", {
+      p_log_id: id, p_status: body.status, p_note: note, p_actor_id: access.actor.userId,
+    });
+    if (reviewError?.code === "40001") return jsonResponse({ error: "已完成复核，请刷新记录" }, 409);
+    if (reviewError || !data) return jsonResponse({ error: "复核未确认，请刷新记录" }, 503);
+    await appendAdminGovernanceAudit({ ...audit, result: "success", metadata: { id, status: body.status } });
+    return jsonResponse({ review: { ...data, reviewNote: note } });
+  }
+  if (!await appendAdminGovernanceAudit({ ...audit, result: "allowed" })) {
+    return jsonResponse({ error: "调查访问记录暂时无法保存，请稍后再试" }, 503);
+  }
+
+  const occurredAt = Date.parse(row.blocked_at);
+  const [member, conversation, attempts] = await Promise.all([
+    memberId ? client.from("users").select("id,username,display_name").eq("id", memberId).maybeSingle() : null,
+    memberId && row.conversation_ref ? client.from("conversations").select("id").eq("user_id", memberId)
+      .eq("id", row.conversation_ref).maybeSingle() : null,
+    memberId && Number.isFinite(occurredAt) ? client.from("llm_request_attempts")
+      .select("client_request_id,state,updated_at")
+      .eq("user_id", memberId)
+      .gte("updated_at", new Date(occurredAt - 30 * 60 * 1000).toISOString())
+      .lte("updated_at", new Date(occurredAt + 30 * 60 * 1000).toISOString())
+      .order("updated_at", { ascending: false }).limit(11) : null,
+  ]);
+  return jsonResponse({ investigation: {
+    member: member?.data ? { id: member.data.id, name: redactSecurityListText(member.data.display_name, { fallback: "会员", maxLength: 80 }), username: redactSecurityListText(member.data.username, { fallback: "", maxLength: 80 }) } : null,
+    conversationRef: conversation?.data?.id || null,
+    traceRef: redactSecurityListText(row.trace_ref, { fallback: "", maxLength: 100 }),
+    agentRef: redactSecurityListText(row.agent_ref, { fallback: "", maxLength: 100 }),
+    ruleIds: Array.isArray(row.rule_ids) ? row.rule_ids.filter((ruleId: unknown) => typeof ruleId === "string" && memberIdPattern.test(ruleId)).slice(0, 12) : [],
+    reviewStatus: row.review_status,
+    reviewNote: redactSecurityListText(row.review_note, { fallback: "", maxLength: 240 }),
+    reviewedAt: row.reviewed_at,
+    operations: [
+      { operation: "本次对话", phase: "提示词防护", outcome: row.decision === "observe" ? "仅观察" : "已拦截", sameRequest: true, occurredAt: row.blocked_at },
+      ...(attempts?.data || []).map((entry: { client_request_id: string; state: string; updated_at: string }) => {
+        const stateLabels: Record<string, string> = {
+          running: "处理中", succeeded: "已完成", failed: "失败", failed_unknown: "结果待确认", reconciliation_required: "待核对",
+        };
+        return {
+          operation: "对话请求", phase: "处理记录", outcome: stateLabels[entry.state] || "状态待确认",
+          sameRequest: !!row.trace_ref && entry.client_request_id === row.trace_ref,
+          occurredAt: entry.updated_at,
+        };
+      }),
+    ].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt)),
+    partial: Boolean(member?.error || conversation?.error || attempts?.error),
+  } });
+}
+
+export async function POST(request: NextRequest) { return investigation(request, false); }
+export async function PATCH(request: NextRequest) { return investigation(request, true); }
+
 /** Audit evidence is retired only by the separately controlled retention job. */
 export async function DELETE() {
   return new Response(JSON.stringify({
@@ -210,6 +284,6 @@ export async function DELETE() {
     managedRetention: true,
   }), {
     status: 405,
-    headers: { ...JSON_HEADERS, Allow: "GET" },
+    headers: { ...JSON_HEADERS, Allow: "GET, POST, PATCH" },
   });
 }

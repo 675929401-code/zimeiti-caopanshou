@@ -1,5 +1,6 @@
 import { getSupabaseAdminClient } from '@/storage/database/supabase-client';
-import { HOME_QUICK_TOOLS, IMAGE_SKILLS, SCENARIOS } from '../components/commerce-agent/catalog';
+import { HOME_QUICK_TOOLS, IMAGE_SKILLS, SCENARIOS, type HomeImageSkill } from '../components/commerce-agent/catalog';
+import { stableJson } from './configuration-platform';
 
 type Row = Record<string, unknown>;
 type CacheState = { value?: PublishedHomeCatalog; checkedAt: number; error?: string };
@@ -9,7 +10,6 @@ const CACHE_MS = 15_000;
 
 export type HomeCatalogKind = 'scenario' | 'image_skill' | 'quick_tool';
 export type HomeScenario = (typeof SCENARIOS)[number];
-export type HomeImageSkill = (typeof IMAGE_SKILLS)[number];
 export type HomeQuickTool = (typeof HOME_QUICK_TOOLS)[number] & { icon: string };
 export type PublishedHomeCatalog = {
   scenarios: HomeScenario[];
@@ -29,6 +29,18 @@ export type HomeCatalogEntryRow = {
   updatedAt: string;
   publishedAt: string | null;
 };
+
+type PublicationAction = 'publish' | 'restore' | 'reset';
+type PublicationRecord = {
+  version: number;
+  payload: unknown;
+  action: 'legacy' | PublicationAction;
+  source_version: number | null;
+  change_note: string;
+  published_at: string;
+};
+const PUBLICATION_TABLE = 'commerce_home_catalog_publications';
+const HISTORY_PAGE_SIZE = 20;
 
 const QUICK_TOOL_ICONS = ['canvas', 'editor', 'enhance', 'watermark', 'subtitle', 'character'];
 const BASELINE_KEYS: Record<HomeCatalogKind, readonly string[]> = {
@@ -114,11 +126,13 @@ type EntryRecord = {
 };
 
 function rowToEntry(row: EntryRecord): HomeCatalogEntryRow {
+  const draft = row.draft_payload ? object(row.draft_payload) : null;
+  const published = row.published_payload ? object(row.published_payload) : null;
   return {
     entryKind: row.entry_kind,
     entryKey: row.entry_key,
-    draftPayload: row.draft_payload ? object(row.draft_payload) : null,
-    publishedPayload: row.published_payload ? object(row.published_payload) : null,
+    draftPayload: draft && (!published || stableJson(draft) !== stableJson(published)) ? draft : null,
+    publishedPayload: published,
     publishedVersion: Number(row.published_version) || 0,
     status: row.status === 'disabled' ? 'disabled' : 'active',
     changeNote: String(row.change_note || ''),
@@ -162,7 +176,12 @@ function buildPublished(entries: HomeCatalogEntryRow[], checkedAt: number): Publ
   const imageSkills = ordered(
     IMAGE_SKILLS.map((value, index) => {
       const payload = published.get(`image_skill:${value.id}`) || null;
-      return { value: overlay(value as unknown as Record<string, unknown>, payload) as unknown as HomeImageSkill, index, payload };
+      const skill: HomeImageSkill = overlay(value, payload);
+      const displayOverrides: HomeImageSkill['displayOverrides'] = {};
+      if (typeof payload?.description === 'string' && payload.description !== value.description) displayOverrides.description = true;
+      if (typeof payload?.category === 'string' && payload.category !== value.category) displayOverrides.category = true;
+      if (typeof payload?.sortOrder === 'number') displayOverrides.sortOrder = true;
+      return { value: payload ? { ...skill, displayOverrides } : skill, index, payload };
     }),
   );
   const quickTools = ordered(
@@ -196,8 +215,7 @@ export async function primePublishedHomeCatalog(options: { force?: boolean } = {
   } catch (error) {
     cache.checkedAt = Date.now();
     cache.error = error instanceof Error ? error.message : 'HOME_CATALOG_UNAVAILABLE';
-    // Fail open to the code baseline: display config must not block creation.
-    return buildPublished([], Date.now());
+    return cache.value || buildPublished([], Date.now());
   }
 }
 export function invalidateHomeCatalog(): void {
@@ -205,7 +223,13 @@ export function invalidateHomeCatalog(): void {
 }
 
 export async function homeCatalogAdminOverview() {
-  const entries = await loadEntries();
+  const [entries, history] = await Promise.all([
+    loadEntries(),
+    getSupabaseAdminClient().from(PUBLICATION_TABLE).select('version').limit(1),
+  ]);
+  if (history.error && !['42P01', 'PGRST205'].includes(history.error.code)) {
+    throw Error('读取首页发布历史状态失败');
+  }
   const byKey = new Map(entries.map((entry) => [`${entry.entryKind}:${entry.entryKey}`, entry]));
   const groups = (Object.keys(BASELINE_KEYS) as HomeCatalogKind[]).map((kind) => ({
     kind,
@@ -219,11 +243,51 @@ export async function homeCatalogAdminOverview() {
       entry: byKey.get(`${kind}:${key}`) || null,
     })),
   }));
-  return { groups, unknownEntries: entries.filter((entry) => !BASELINE_KEYS[entry.entryKind].includes(entry.entryKey)) };
+  return {
+    groups,
+    historyAvailable: !history.error,
+    unknownEntries: entries.filter((entry) => !BASELINE_KEYS[entry.entryKind].includes(entry.entryKey)),
+  };
 }
 
 function assertBaselineKey(kind: HomeCatalogKind, key: string): void {
   if (!BASELINE_KEYS[kind]?.includes(key)) throw Error('条目键不在基线目录中；新增功能卡片请走卡片中心');
+}
+
+function versionNumber(value: unknown, minimum: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < minimum || value > 2147483647) {
+    throw Error('配置版本无效，请重新读取条目');
+  }
+  return value;
+}
+
+export async function homeCatalogPublicationHistory(raw: Row) {
+  const kind = String(raw.kind || '') as HomeCatalogKind;
+  const key = String(raw.key || '').trim();
+  assertBaselineKey(kind, key);
+  const beforeVersion = raw.beforeVersion === undefined ? null : versionNumber(raw.beforeVersion, 1);
+  let query = getSupabaseAdminClient().from(PUBLICATION_TABLE)
+    .select('version,payload,action,source_version,change_note,published_at')
+    .eq('entry_kind', kind)
+    .eq('entry_key', key)
+    .order('version', { ascending: false })
+    .limit(HISTORY_PAGE_SIZE + 1);
+  if (beforeVersion !== null) query = query.lt('version', beforeVersion);
+  const result = await query;
+  if (result.error) throw Error('读取首页发布历史失败');
+  const versions = (result.data || []) as PublicationRecord[];
+  const page = versions.slice(0, HISTORY_PAGE_SIZE);
+  return {
+    versions: page.map(record => ({
+      version: Number(record.version),
+      payload: record.payload ? object(record.payload) : null,
+      action: record.action,
+      sourceVersion: record.source_version,
+      changeNote: record.change_note,
+      publishedAt: record.published_at,
+    })),
+    nextBeforeVersion: versions.length > HISTORY_PAGE_SIZE ? page.at(-1)?.version ?? null : null,
+  };
 }
 
 export async function saveHomeCatalogDraft(actorId: string, raw: Row) {
@@ -235,46 +299,56 @@ export async function saveHomeCatalogDraft(actorId: string, raw: Row) {
   const db = getSupabaseAdminClient();
   const existing = await db.from('commerce_home_catalog_entries').select('*').eq('entry_kind', kind).eq('entry_key', key).maybeSingle();
   if (existing.error) throw Error(`读取条目失败：${existing.error.message}`);
-  const now = new Date().toISOString();
   const changeNote = String(raw.changeNote || '').trim().slice(0, 200);
+  const stale = '条目已被更新，请重新打开编辑并核对后再保存';
   if (existing.data) {
+    const source = existing.data as EntryRecord;
+    if (source.updated_at !== raw.expectedUpdatedAt) throw Error(stale);
+    const now = new Date(Math.max(Date.now(), Date.parse(source.updated_at) + 1)).toISOString();
     const updated = await db.from('commerce_home_catalog_entries')
       .update({ draft_payload: payload, change_note: changeNote, updated_by: actorId, updated_at: now })
-      .eq('entry_kind', kind).eq('entry_key', key).select('*').single();
+      .eq('entry_kind', kind).eq('entry_key', key).eq('updated_at', source.updated_at).select('*').maybeSingle();
     if (updated.error) throw Error(`保存草稿失败：${updated.error.message}`);
+    if (!updated.data) throw Error(stale);
     return rowToEntry(updated.data as EntryRecord);
   }
+  if (raw.expectedUpdatedAt != null) throw Error(stale);
   const inserted = await db.from('commerce_home_catalog_entries')
-    .insert({ entry_kind: kind, entry_key: key, draft_payload: payload, change_note: changeNote, updated_by: actorId, updated_at: now })
+    .insert({ entry_kind: kind, entry_key: key, draft_payload: payload, change_note: changeNote, updated_by: actorId })
     .select('*').single();
+  if (inserted.error?.code === '23505') throw Error(stale);
   if (inserted.error) throw Error(`保存草稿失败：${inserted.error.message}`);
   return rowToEntry(inserted.data as EntryRecord);
 }
 
-export async function publishHomeCatalogEntry(actorId: string, raw: Row) {
+export async function applyHomeCatalogPublication(actorId: string, action: PublicationAction, raw: Row) {
   const kind = String(raw.kind || '') as HomeCatalogKind;
   const key = String(raw.key || '').trim();
-  if (!PAYLOAD_KEYS[kind]) throw Error('条目类型无效');
   assertBaselineKey(kind, key);
-  const db = getSupabaseAdminClient();
-  const existing = await db.from('commerce_home_catalog_entries').select('*').eq('entry_kind', kind).eq('entry_key', key).maybeSingle();
-  if (existing.error || !existing.data) throw Error('条目还没有草稿，请先保存草稿');
-  const record = existing.data as EntryRecord;
-  if (!record.draft_payload) throw Error('条目还没有草稿，请先保存草稿');
-  const now = new Date().toISOString();
-  const updated = await db.from('commerce_home_catalog_entries')
-    .update({
-      published_payload: record.draft_payload,
-      published_version: Number(record.published_version) + 1,
-      published_at: now,
-      status: 'active',
-      updated_by: actorId,
-      updated_at: now,
-    })
-    .eq('entry_kind', kind).eq('entry_key', key)
-    .eq('published_version', Number(record.published_version))
-    .select('*').maybeSingle();
-  if (updated.error || !updated.data) throw Error('条目在发布期间已变化，请重新读取');
+  const expectedVersion = versionNumber(raw.expectedVersion, 0);
+  const expectedUpdatedAt = String(raw.expectedUpdatedAt || '');
+  if (!expectedUpdatedAt || expectedUpdatedAt.length > 64 || !Number.isFinite(Date.parse(expectedUpdatedAt))) {
+    throw Error('配置状态已失效，请重新读取条目');
+  }
+  const expectedDraft = action === 'publish' ? validateHomeCatalogPayload(kind, raw.expectedDraft) : null;
+  const targetVersion = action === 'restore' ? versionNumber(raw.targetVersion, 1) : null;
+  const changeNote = text(raw.changeNote, 200) || '';
+  const updated = await getSupabaseAdminClient().rpc('apply_commerce_home_catalog_publication', {
+    p_entry_kind: kind, p_entry_key: key, p_actor_id: actorId, p_action: action,
+    p_expected_version: expectedVersion, p_expected_updated_at: expectedUpdatedAt, p_expected_draft: expectedDraft,
+    p_target_version: targetVersion, p_change_note: changeNote,
+  });
+  if (updated.error || !updated.data) {
+    const messages: Record<string, string> = {
+      COMMERCE_HOME_ENTRY_MISSING: '配置条目已不存在，请重新读取',
+      COMMERCE_HOME_PUBLICATION_CHANGED: '条目已被更新，请重新读取并核对后再操作',
+      COMMERCE_HOME_DRAFT_MISSING: '没有待发布的更改，请先保存草稿',
+      COMMERCE_HOME_HISTORY_MISSING: '所选历史版本已失效，请重新读取发布记录',
+      COMMERCE_HOME_ALREADY_DEFAULT: '当前已使用默认展示',
+    };
+    throw Error(messages[String(updated.error?.message)] ||
+      (updated.error?.code === 'PGRST202' ? '首页发布历史尚未就绪' : '保存首页发布版本失败，请重新读取当前状态'));
+  }
   invalidateHomeCatalog();
   return rowToEntry(updated.data as EntryRecord);
 }
@@ -287,32 +361,17 @@ export async function setHomeCatalogEntryStatus(actorId: string, raw: Row) {
   assertBaselineKey(kind, key);
   if (!['active', 'disabled'].includes(status)) throw Error('状态无效');
   const db = getSupabaseAdminClient();
-  const existing = await db.from('commerce_home_catalog_entries').select('entry_kind').eq('entry_kind', kind).eq('entry_key', key).maybeSingle();
+  const existing = await db.from('commerce_home_catalog_entries').select('updated_at,published_payload').eq('entry_kind', kind).eq('entry_key', key).maybeSingle();
   if (existing.error) throw Error(`读取条目失败：${existing.error.message}`);
-  if (!existing.data) {
-    if (status === 'active') throw Error('条目仍使用基线展示，无需恢复');
-    const inserted = await db.from('commerce_home_catalog_entries')
-      .insert({ entry_kind: kind, entry_key: key, status: 'disabled', updated_by: actorId, updated_at: new Date().toISOString() })
-      .select('*').single();
-    if (inserted.error) throw Error(`停用失败：${inserted.error.message}`);
-    invalidateHomeCatalog();
-    return rowToEntry(inserted.data as EntryRecord);
-  }
+  if (!existing.data?.published_payload) throw Error('当前使用默认展示，无需切换覆盖状态');
+  const sourceUpdatedAt = String(existing.data.updated_at);
+  const stale = '条目已被更新，请重新读取后再切换覆盖状态';
+  if (sourceUpdatedAt !== raw.expectedUpdatedAt) throw Error(stale);
   const updated = await db.from('commerce_home_catalog_entries')
-    .update({ status, updated_by: actorId, updated_at: new Date().toISOString() })
-    .eq('entry_kind', kind).eq('entry_key', key).select('*').single();
+    .update({ status, updated_by: actorId, updated_at: new Date(Math.max(Date.now(), Date.parse(sourceUpdatedAt) + 1)).toISOString() })
+    .eq('entry_kind', kind).eq('entry_key', key).eq('updated_at', sourceUpdatedAt).select('*').maybeSingle();
   if (updated.error) throw Error(`更新状态失败：${updated.error.message}`);
+  if (!updated.data) throw Error(stale);
   invalidateHomeCatalog();
   return rowToEntry(updated.data as EntryRecord);
-}
-
-export async function resetHomeCatalogEntry(actorId: string, raw: Row) {
-  const kind = String(raw.kind || '') as HomeCatalogKind;
-  const key = String(raw.key || '').trim();
-  if (!PAYLOAD_KEYS[kind]) throw Error('条目类型无效');
-  assertBaselineKey(kind, key);
-  const removed = await getSupabaseAdminClient().from('commerce_home_catalog_entries').delete().eq('entry_kind', kind).eq('entry_key', key);
-  if (removed.error) throw Error(`恢复默认失败：${removed.error.message}`);
-  invalidateHomeCatalog();
-  return { entryKind: kind, entryKey: key, reset: true, updatedBy: actorId };
 }

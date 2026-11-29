@@ -8,7 +8,7 @@ import { computeLocalBuildFingerprint } from './local-build-fingerprint.mjs';
 import { createEvidenceDirectory, createUsersRouteHarness, projectRoot, sourceIdentity } from './verify-admin-self-concealment-zero-network.mjs';
 
 const origin = 'http://127.0.0.1:5000';
-const adminLoginPath = '/admin/superzhujunguo';
+const adminLoginPath = '/?login=1';
 const protectedHtmlPaths = new Set(['/admin', '/admin/extraction-reconciliation']);
 
 function protectedHtmlHeaders(request, actorKey, token) {
@@ -225,8 +225,14 @@ export async function executeBrowser() {
         await page.goto(`${origin}/admin`, { waitUntil: 'domcontentloaded' });
         assert.equal(new URL(page.url()).pathname, '/admin', 'PROTECTED_HTML_SESSION_REJECTED');
         const expected = await fixture.harness.get(actorKey);
-        try { await page.waitForFunction(count => document.querySelectorAll('[data-testid="admin-member-card"]').length === count, expected.body.users.length); } catch(error) { scenario.failureDOM = await page.locator('body').innerText(); scenario.failureURL = page.url(); await page.screenshot({path: path.join(output, actorKey+'-failure.png')}); throw error; }
-        const names = await page.getByTestId('admin-member-card').locator('h3').allTextContents();
+        await page.getByRole('button', {name: /^全部账号/}).click();
+        const names = [];
+        for (let offset = 0; offset < expected.body.users.length; offset += 20) {
+          const rows = page.getByTestId('admin-member-card').locator('h3');
+          await rows.nth(Math.min(20, expected.body.users.length - offset) - 1).waitFor();
+          names.push(...await rows.allTextContents());
+          if (offset + 20 < expected.body.users.length) await page.getByRole('button', {name: '下一页'}).click();
+        }
         assert.deepEqual(names.map(name => name.trim()).sort(), expected.body.users.map(user => user.name).sort(), 'MEMBER_ROWS_DIFFER_FROM_FILTERED_REAL_ROUTE');
         scenario.memberNames = names;
         await page.screenshot({ path: path.join(output, `${actorKey}-member-list.png`), fullPage: false });
