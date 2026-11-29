@@ -680,7 +680,7 @@ const codeTrackManifest = read("deploy/manifests/public-code-track.v1.txt")
   .split(/\r?\n/u)
   .map((line) => line.trim())
   .filter((line) => line && !line.startsWith("#"));
-assert.equal(codeTrackManifest.length, 174, "public code-track manifest count drifted");
+assert.equal(codeTrackManifest.length, 178, "public code-track manifest count drifted");
 assert.equal(new Set(codeTrackManifest).size, codeTrackManifest.length, "public code-track manifest contains duplicates");
 function assertGitPathNotIgnored(relativePath, label) {
   const result = spawnSync("git", ["check-ignore", "--quiet", "--no-index", "--", relativePath], {
@@ -1247,6 +1247,19 @@ assert.ok(
   "artifact deployer launcher validation must not trust stat's locale/version-specific file description",
 );
 const browserAcceptanceRunner = read("scripts/run-release-browser-acceptance.mjs");
+for (const file of [
+  "public/brand/zhilan-engine-mark.svg",
+  "public/commerce-video-families/bytedance.svg",
+  "public/commerce-video-families/kling.svg",
+  "public/commerce-video-families/qwen.svg",
+]) {
+  const bytes = fs.readFileSync(path.join(root, file));
+  const digest = crypto.createHash("sha256").update(bytes).digest("hex");
+  assert.ok(policy.source.requiredBuildPaths.includes(file), `${file} must ship in the Web payload`);
+  assert.ok(browserAcceptanceRunner.includes(JSON.stringify([file.slice("public".length), bytes.length, digest]).replaceAll(",", ", ")),
+    `${file} must pass the exact HTTP byte check without a fixture copy`);
+}
+assert.ok(browserAcceptanceRunner.includes("[...assets.materialized, ...REQUIRED_PACKAGED_WEB_ASSETS]"));
 const diagnosticsStart = browserAcceptanceRunner.indexOf("function cleanUrl(raw) {");
 const diagnosticsEnd = browserAcceptanceRunner.indexOf("function resolveBrowserRouteTarget(", diagnosticsStart);
 assert.ok(diagnosticsStart >= 0 && diagnosticsEnd > diagnosticsStart);

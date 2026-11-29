@@ -3,13 +3,13 @@
   "projectId": "zimeiti-caopanshou",
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
-  "policySha256": "9679e5c063ed8356e89c2542128960222ca39b95ac13e4035c5bba343a80d1aa",
-  "sourceFingerprint": "56127e5d1b2612ffdbb18f19c63e1d43913cf415eeae1e900dedc8a8f7ffa31b",
+  "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
+  "sourceFingerprint": "cc086bf4df686f4230063fc90e8f2596279063c9b3d09ed7e6fa8179f4cfa148",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
-  "fileCount": 5775,
-  "totalBytes": 114993562,
+  "fileCount": 5779,
+  "totalBytes": 115000973,
   "files": [
     {
       "path": ".cnb.yml",
@@ -158,8 +158,8 @@
     },
     {
       "path": "deploy/manifests/public-code-track.v1.txt",
-      "bytes": 7997,
-      "sha256": "5be79e7e6312cb4b9dad44b229d255838b7e3a414bebe64b7faf6bc1f1a0314e"
+      "bytes": 8131,
+      "sha256": "0673467e87730ad77b8622c3022dcb847a3dacff81a1796bb339f81d7e5634f7"
     },
     {
       "path": "deploy/manifests/release-candidate-plan.v1.json",
@@ -228,8 +228,8 @@
     },
     {
       "path": "deploy/policies/release-policy.json",
-      "bytes": 48110,
-      "sha256": "9679e5c063ed8356e89c2542128960222ca39b95ac13e4035c5bba343a80d1aa"
+      "bytes": 48506,
+      "sha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd"
     },
     {
       "path": "deploy/rollback/20261109010000_publish_center_membership_and_execution.sql",
@@ -1652,6 +1652,26 @@
       "sha256": "e6e0a25eeba140e0e86f2de2bd2ed5e2fbfa697f6733e13c858d9b3aaa443a2e"
     },
     {
+      "path": "public/brand/zhilan-engine-mark.svg",
+      "bytes": 2092,
+      "sha256": "32114c883f1efba583067e1266fc2f0abb360a7bd58d7368b09ce12e6a0fa426"
+    },
+    {
+      "path": "public/commerce-video-families/bytedance.svg",
+      "bytes": 902,
+      "sha256": "9f25c13c0dff75f071e8fa24a9921ca8c3518e01f34357d8b2d1ba57c77406e4"
+    },
+    {
+      "path": "public/commerce-video-families/kling.svg",
+      "bytes": 522,
+      "sha256": "9bba4a3e840e9c8eb7f8446923a9ce9086bc37b128cfb65a0ccd02dc19c60aa7"
+    },
+    {
+      "path": "public/commerce-video-families/qwen.svg",
+      "bytes": 1790,
+      "sha256": "dcb3ba2f2b55ccbacbade0ca0bf98921fbaf8a07848972974b4a9bf8077376cf"
+    },
+    {
       "path": "public/commerce/brand.jpg",
       "bytes": 114861,
       "sha256": "c7e287ccd4828acb4864d3c8b0a62969558ee88b1b2fb4b0ce512351b0b51001"
@@ -2514,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "069213b583053b91631df180ed4816829c998b79bec63795188864c3572d5be4"
+      "sha256": "325430ab6197f05cce5c79c9817ae398cb6f1ee4ec9733611cbfd7d05af52427"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -5848,8 +5868,8 @@
     },
     {
       "path": "scripts/run-release-browser-acceptance.mjs",
-      "bytes": 87220,
-      "sha256": "bc4092596ab094b7ae4783069e08105ad425f3f2372c2b047a95063da7dfd96f"
+      "bytes": 88035,
+      "sha256": "1ea541dbb560f8c6742a207724291fc19d0fb5d5a84d9f32fc52b68bb238d7f9"
     },
     {
       "path": "scripts/run-release-targeted-regressions.mjs",
@@ -10763,8 +10783,8 @@
     },
     {
       "path": "scripts/verify-release-workflow.mjs",
-      "bytes": 135874,
-      "sha256": "ef7f7333f0475c2761f807bd68597ee75ca87ca5c81842c7bf2b9d826787b8aa"
+      "bytes": 136634,
+      "sha256": "5a1501b08f5c5902986944f6b1ae545eaf726a03e53645af18d4385c750db282"
     },
     {
       "path": "scripts/verify-render-nginx-config-vnext.mjs",

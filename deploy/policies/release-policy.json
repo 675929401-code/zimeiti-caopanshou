@@ -89,6 +89,10 @@
     ],
     "publicSourcePaths": [
       "public/brand/platform-logo-display-256.webp",
+      "public/brand/zhilan-engine-mark.svg",
+      "public/commerce-video-families/bytedance.svg",
+      "public/commerce-video-families/kling.svg",
+      "public/commerce-video-families/qwen.svg",
       "public/commerce/brand.jpg",
       "public/commerce/canvas-guide-1.jpg",
       "public/commerce/canvas-guide-2.jpg",
@@ -266,6 +270,10 @@
     ],
     "requiredBuildPaths": [
       "public/brand/platform-logo-display-256.webp",
+      "public/brand/zhilan-engine-mark.svg",
+      "public/commerce-video-families/bytedance.svg",
+      "public/commerce-video-families/kling.svg",
+      "public/commerce-video-families/qwen.svg",
       "public/commerce/brand.jpg",
       "public/commerce/canvas-guide-1.jpg",
       "public/commerce/canvas-guide-2.jpg",
