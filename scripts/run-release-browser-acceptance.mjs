@@ -132,6 +132,9 @@ const BENIGN_NAVIGATION_ABORT_KEYS = new Set([
   "/register|/",
   "/register|/login",
   "/register|/forgot-password",
+  "/tools/text/general-script|/",
+  "/tools/text/general-script|/tools/text",
+  "/tools/text/upload-script|/",
   "/tools/text/upload-script|/tools/text",
   "/storyboard-workbench|/",
   "/tools|/",
@@ -1017,6 +1020,23 @@ function resolveBenignNavigationSourceRoute(route) {
     : route;
 }
 
+async function verifyScriptBookmark(page, response, route, target) {
+  const heading = {
+    "/tools/film-studio/create/general-script": "通用短剧创作",
+    "/tools/film-studio/create/upload-script": "上传剧本",
+  }[route];
+  if (!heading) return;
+
+  const original = response?.request().redirectedFrom();
+  const redirect = await original?.response();
+  const location = redirect?.headers().location;
+  if (redirect?.status() !== 307 || original?.url() !== target.navigationUrl.href
+    || !location || new URL(location, target.baseUrl).href !== target.expectedUrl.href) {
+    fail("BROWSER_SCRIPT_BOOKMARK_REDIRECT_INVALID", route);
+  }
+  await page.getByRole("heading", { name: heading, exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+}
+
 // Only the two reviewed legacy/default entries below get a tool-specific
 // smoke check.  Filling a synthetic value exercises hydration and input state;
 // it does not submit a request or invoke a paid provider.
@@ -1304,6 +1324,7 @@ async function runBrowserAcceptance(serviceOrigins, routes, screenshotRoot, auth
         if (!finalUrlMatches) {
           routeFailures.push({ code: "BROWSER_ROUTE_REDIRECTED", detail: `${route}:${finalPath}${finalSearch}` });
         } else {
+          await verifyScriptBookmark(page, response, route, target);
           await verifyReviewedTool(page, target.expectedTool);
           if (route === "/tools/utility") toolVerified = target.expectedTool === "text";
           if (route === "/help") await verifyHelpCaptions(page);
