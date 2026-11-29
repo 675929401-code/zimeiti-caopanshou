@@ -29,7 +29,6 @@ export async function runCozeCaptionWorkflow(
   if (!taskId || !/^[A-Za-z0-9_-]{1,128}$/.test(taskId)) throw new CozeWorkflowExecutionError('工作流未返回有效任务编号');
   try { await checkpointExtractionProviderTask(taskId); }
   catch { throw new CozeWorkflowExecutionError('原工作流任务编号的保存结果暂未确认', false, taskId); }
-  console.log('[Extract-Coze] original task:', taskId);
   const startedAt = Date.now();
   try {
     while (Date.now() - startedAt < 300000) {

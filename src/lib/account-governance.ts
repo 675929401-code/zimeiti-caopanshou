@@ -41,6 +41,20 @@ function hasFixtureName(value: unknown): boolean {
     || text.includes("e2e");
 }
 
+// Older local acceptance scripts created these identities without the shared E2E prefix.
+function isLegacyAcceptanceAccount(account: AccountLike): boolean {
+  const username = normalized(account.username);
+  const name = String(account.display_name ?? account.displayName ?? account.name ?? "").trim();
+  const closureId = /^mc_([0-9a-f]{20,32})$/u.exec(username)?.[1];
+  const closureName = closureId ? `清风旅人${closureId.slice(0, 8)}` : null;
+  return (closureName !== null && (name === closureName || name === `${closureName}·已核对`))
+    || (/^local_credit_[a-f0-9]{8,12}$/u.test(username) && name === "本地对话计费验收")
+    || (/^zz_sess_[a-z0-9]{8}$/u.test(username) && name === "会话测试")
+    || (/^studioqa[0-9a-f]{8}$/u.test(username) && ["带货本机验收", "本机验收建号"].includes(name))
+    || (/^pub-ui-[0-9a-f]{32}$/u.test(username) && name === "发布中心本地验收")
+    || (/^final-ui-admin-[0-9a-f-]+$/u.test(username) && name === "最终界面验收管理员");
+}
+
 function hasNeverLoggedIn(account: AccountLike): boolean {
   return !account.last_sign_in_at && !account.lastActive;
 }
@@ -54,13 +68,14 @@ export function getAccountGovernanceInfo(account: AccountLike): AccountGovernanc
   const reasons: string[] = [];
   const displayName = account.displayName ?? account.display_name ?? account.name ?? "";
 
+  if (isLegacyAcceptanceAccount(account)) reasons.push("本地验收专用账号格式");
   if (isReservedFixtureEmail(account.email)) reasons.push("测试邮箱域");
   if (hasFixtureName(account.username) || hasFixtureName(displayName)) reasons.push("E2E/测试命名");
   if (isLikelyMojibake(displayName)) reasons.push("显示名乱码");
   if (hasNeverLoggedIn(account)) reasons.push("从未登录");
   if (hasNoUserScope(account)) reasons.push("无功能权限");
 
-  const isFixture = isReservedFixtureEmail(account.email)
+  const isFixture = isLegacyAcceptanceAccount(account) || isReservedFixtureEmail(account.email)
     || hasFixtureName(account.username)
     || hasFixtureName(displayName);
   const isSuspicious = isFixture || reasons.length >= 3;
@@ -74,7 +89,7 @@ export function getAccountGovernanceInfo(account: AccountLike): AccountGovernanc
 }
 
 export function shouldRejectReservedFixtureIdentity(account: AccountLike): boolean {
-  return isReservedFixtureEmail(account.email)
+  return isLegacyAcceptanceAccount(account) || isReservedFixtureEmail(account.email)
     || hasFixtureName(account.username)
     || hasFixtureName(account.displayName ?? account.display_name ?? account.name);
 }

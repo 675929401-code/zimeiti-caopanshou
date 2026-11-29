@@ -8,8 +8,9 @@ export async function authorizeVideoMediaRequest(request: Request, taskId: strin
     if (!authorization.ok) return authorization;
     return { ok: true, user: { userId: authorization.user.userId, role: authorization.user.role } };
   }
-  const ticket = new URL(request.url).searchParams.get('media_ticket');
-  const user = ticket ? await verifyVideoAccessTicket(ticket, { taskId, scope }) : null;
+  const params = new URL(request.url).searchParams;
+  const ticket = params.get('media_ticket');
+  const user = ticket ? await verifyVideoAccessTicket(ticket, { taskId, scope, videoPage: params.get('surface') === 'video-page' }) : null;
   if (!user) return { ok: false, response: Response.json({ error: '播放或下载凭据已失效，请重新登录后打开', code: 'MEDIA_ACCESS_EXPIRED' }, { status: 401 }) };
   return { ok: true, user };
 }

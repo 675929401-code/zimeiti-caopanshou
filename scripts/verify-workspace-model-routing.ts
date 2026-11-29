@@ -16,6 +16,7 @@ import {
   serializeImageModelSurfaceOrders,
 } from "../src/lib/image-model-surface-order";
 import { containsForbiddenPublicModelKey, toPublicModelDto } from "../src/lib/public-model-dto";
+import { WORKSPACE_PROJECT_NAVIGATION } from "../src/lib/workspace-project-navigation";
 
 const baseVideo = {
   id: "fixture-i2v",
@@ -66,6 +67,7 @@ assert.equal(videoWorkspaceSurfaceFromRequest("video-page"), "video-page");
 assert.equal(videoWorkspaceSurfaceFromRequest("commerce-agent"), "commerce-video");
 assert.equal(videoWorkspaceSurfaceFromRequest("commerce-generation-video"), "commerce-generation-video");
 assert.equal(videoWorkspaceSurfaceFromRequest("free-canvas"), "free-canvas-video");
+assert.deepEqual(WORKSPACE_PROJECT_NAVIGATION.find((item) => item.id === "free-canvas")?.surfaceIds, ["free-canvas-image", "free-canvas-video"]);
 assert.equal(videoWorkspaceSurfaceFromRequest("short-drama-film-studio"), "film-studio-video");
 assert.deepEqual(normalizeWorkspaceModelAssignments("video", ["video-page", "storyboard-workbench", "storyboard"]), ["ai-video", "storyboard"]);
 

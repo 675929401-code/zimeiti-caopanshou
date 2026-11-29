@@ -5,7 +5,7 @@ import vm from "node:vm";
 import ts from "typescript";
 
 type ScopeCall = {
-  method: "in" | "eq";
+  method: "in" | "eq" | "gt";
   column: string;
   value: readonly string[] | string;
 };
@@ -13,7 +13,7 @@ type ScopeCall = {
 type AdminUserChatHelpers = {
   escapeAdminUserSearchLiteral: (value: string) => string;
   buildAdminUserSearchFilter: (value: string) => string;
-  applyAdminConversationScope: <T>(query: T, userIds: readonly string[], agentId: string) => T;
+  applyAdminConversationScope: <T>(query: T, agentId: string, retentionCutoff: string) => T;
   createAdminAgentUsageBuckets: (
     conversations: ReadonlyArray<{ id: string; agent_id: string | null; updated_at: string | null }>,
     agentNameMap: Readonly<Record<string, string>>,
@@ -97,23 +97,28 @@ const makeScopeQuery = (calls: ScopeCall[]) => ({
     calls.push({ method: "eq", column, value });
     return this;
   },
+  gt(column: string, value: string) {
+    calls.push({ method: "gt", column, value });
+    return this;
+  },
 });
 
+const cutoff = "2026-09-01T00:00:00.000Z";
 const filteredCalls: ScopeCall[] = [];
 const filteredQuery = makeScopeQuery(filteredCalls);
 assert.equal(
-  helpers.applyAdminConversationScope(filteredQuery, ["student-1", "student-2"], "agent-7"),
+  helpers.applyAdminConversationScope(filteredQuery, "agent-7", cutoff),
   filteredQuery,
 );
 assert.deepEqual(filteredCalls, [
-  { method: "in", column: "user_id", value: ["student-1", "student-2"] },
+  { method: "gt", column: "updated_at", value: cutoff },
   { method: "eq", column: "agent_id", value: "agent-7" },
 ]);
 
 const unfilteredCalls: ScopeCall[] = [];
-helpers.applyAdminConversationScope(makeScopeQuery(unfilteredCalls), ["student-1"], "");
+helpers.applyAdminConversationScope(makeScopeQuery(unfilteredCalls), "", cutoff);
 assert.deepEqual(unfilteredCalls, [
-  { method: "in", column: "user_id", value: ["student-1"] },
+  { method: "gt", column: "updated_at", value: cutoff },
 ]);
 
 const usageBuckets = helpers.createAdminAgentUsageBuckets([
@@ -157,13 +162,12 @@ assert.deepEqual(finalizedUsage, [
 ]);
 
 const routeBody = routeSource.slice(helperEnd);
-assert.match(routeBody, /userQuery = userQuery\.or\(buildAdminUserSearchFilter\(userName\)\)/);
-assert.equal(
-  routeBody.match(/applyAdminConversationScope\(/gu)?.length,
-  2,
-  "conversation list and agent usage queries must share the same scope helper",
-);
-assert.match(routeBody, /\.range\(statsOffset, statsOffset \+ ADMIN_CONVERSATION_STATS_BATCH_SIZE - 1\)/);
+assert.match(routeBody, /accounts = accounts\.or\(buildAdminUserSearchFilter\(userName\)\)/);
+assert.match(routeBody, /memberChatAccounts\(supabase, [^\n]+\)\.in\("id", ownerIds\)/);
+assert.match(routeBody, /\.range\(offset, offset \+ ADMIN_CONVERSATION_BATCH_SIZE - 1\)/);
+assert.match(routeBody, /if \(!conversation\.user_id \|\| !ownerLabels\.get\(conversation\.user_id\)\) continue/);
+assert.match(routeBody, /convCount \+= 1/);
+assert.match(routeBody, /allAgentStats\.push\(/);
 assert.match(routeBody, /\.select\("id", \{ count: "exact", head: true \}\)/);
 assert.match(routeBody, /\.in\("conversation_id", conversationIdBatch\)/);
 assert.match(routeBody, /finalizeAdminAgentUsage\(agentUsageBuckets, agentMessageCountMap\)/);

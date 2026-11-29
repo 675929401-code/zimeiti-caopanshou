@@ -7,14 +7,21 @@ import ts from "typescript";
 import { createStoryboardPersistenceSnapshot, sanitizeStoryboardPersistenceValue } from "../src/lib/storyboard-local-persistence";
 import { parseStoryboardCanvasImport } from "../src/lib/storyboard-canvas-bridge";
 import { StoryboardProjectDocument } from "../src/lib/storyboard-project-contract";
-import { storyboardRecoveryStorageKey, readStoryboardRecovery, writeStoryboardRecovery, storyboardRecoveryContentFingerprint, inspectStoryboardRecoveryEdits, preserveStoryboardRecoveryConflict } from "../src/lib/storyboard-workspace-recovery";
+import { storyboardRecoveryStorageKey, readStoryboardRecovery, readStoryboardRecoveryConflicts, clearStoryboardWorkspaceRecovery, writeStoryboardRecovery, storyboardRecoveryContentFingerprint, inspectStoryboardRecoveryEdits, preserveStoryboardRecoveryConflict } from "../src/lib/storyboard-workspace-recovery";
 import { collectStoryboardVideoTaskIds } from "../src/lib/storyboard-project-video-state";
+import { readStoryboardPreferences, writeStoryboardPreferences } from "../src/lib/storyboard-preferences";
+import { storyboardProjectAutosaveFingerprint } from "../src/lib/storyboard-project-autosave";
 
 const componentPath = "src/components/storyboard-workbench.tsx";
 const source = readFileSync(componentPath, "utf8");
 const projectHook = readFileSync("src/hooks/use-storyboard-projects.ts", "utf8");
 const projectApi = readFileSync("src/app/api/storyboard/projects/route.ts", "utf8");
 const tree = ts.createSourceFile(componentPath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const projectDefaults = tree.statements.filter(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(
+  declaration => ts.isIdentifier(declaration.name) && ["DEFAULT_STORYBOARD_PROJECT_TITLE", "DEFAULT_STORYBOARD_CARD_COUNT"].includes(declaration.name.text),
+));
+assert.equal(projectDefaults.length, 2);
+const projectDefaultsSource = projectDefaults.map(node => node.getText(tree)).join("\n");
 const transpile = (text: string) => ts.transpileModule(text, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
@@ -238,7 +245,7 @@ sessionStorage.setItem(keyC, "{malformed");
 assert.equal(readStoryboardRecovery(sessionStorage, keyC), null);
 const initializationContext = {
   view: "workbench", requestedProjectId: "", userId: "account-a", token: "session-a-secret",
-  sessionStorage, storyboardRecoveryStorageKey, readStoryboardRecovery,
+  sessionStorage, storyboardRecoveryStorageKey, readStoryboardRecovery, readStoryboardRecoveryConflicts, clearStoryboardWorkspaceRecovery,
   recoveryKeyRef: { current: "" }, initialProjectIdRef: { current: "" },
   workspaceGenerationRef: { current: 0 }, discardedRecoveryRunIdsRef: { current: new Set<string>() },
   initialRecoveryRef: { current: null as unknown }, confirmedRecoveryBaseRef: { current: "" },
@@ -257,7 +264,7 @@ const freshDeclarations = ["createId", "createCard", "createRun"].map(name => {
   assert.ok(declaration, name);
   return declaration.getText(tree);
 }).join("\n");
-vm.runInNewContext(transpile(`${freshDeclarations}\nrun = createRun(); runRef.current = run;\nglobalThis.initializeStoryboard = ${firstCallback("useEffect", "storyboardRecoveryStorageKey(userId, token)")};`), initializationContext);
+vm.runInNewContext(transpile(`${projectDefaultsSource}\n${freshDeclarations}\nrun = createRun(); runRef.current = run;\nglobalThis.initializeStoryboard = ${firstCallback("useEffect", "storyboardRecoveryStorageKey(userId, token)")};`), initializationContext);
 (initializationContext as typeof initializationContext & { initializeStoryboard: () => () => void }).initializeStoryboard();
 assert.equal(initializationContext.storageReady, false, "blank initial state cannot persist before async hydration");
 for (let tries = 0; tries < 20 && !initializationContext.storageReady; tries++) await new Promise(resolve => setTimeout(resolve, 5));
@@ -270,6 +277,7 @@ assert.equal(initializationContext.submittedRunIdsRef.current.has(recoveryRun.id
 const writeProbe = { storageReady: false, view: "workbench", contextReadyRef: { current: true },
   recoveryOverwriteBlockedRef: { current: false }, runRef: { current: recoveryRun },
   recoveryKeyRef: { current: keyA }, confirmedRecoveryBaseRef: { current: "" }, run: recoveryRun, writes: 0, sessionStorage,
+  confirmedProjectSnapshot: "", submittedRunIdsRef: { current: new Set<string>() }, hasSubmittedWork: () => false,
   createStoryboardPersistenceSnapshot, setNotice: () => {},
   writeStoryboardRecovery() { writeProbe.writes++; } };
 vm.runInNewContext(transpile(`globalThis.persistStoryboard = ${firstCallback("useEffect", "writeStoryboardRecovery(sessionStorage")};`), writeProbe);
@@ -277,17 +285,20 @@ vm.runInNewContext(transpile(`globalThis.persistStoryboard = ${firstCallback("us
 assert.equal(writeProbe.writes, 0, "initial blank state must never overwrite recovery");
 writeProbe.storageReady = true;
 (writeProbe as typeof writeProbe & { persistStoryboard: () => void }).persistStoryboard();
-assert.equal(writeProbe.writes, 1);
+assert.equal(writeProbe.writes, 0, "ordinary unsaved edits never create a recovery snapshot");
+writeProbe.submittedRunIdsRef.current.add(recoveryRun.id);
+(writeProbe as typeof writeProbe & { persistStoryboard: () => void }).persistStoryboard();
+assert.equal(writeProbe.writes, 1, "submitted runs still checkpoint their receipts");
 const hostSource = readFileSync("src/components/storyboard-workbench-route-host.tsx", "utf8");
 assert.ok(hostSource.includes("<StoryboardWorkbench historyPage={historyPage}"));
 assert.equal(hostSource.includes("key={pathname}") || hostSource.includes("key={historyPage}"), false, "history navigation retains the same mounted workbench");
 assert.match(source, /<div\b[^>]*\bhidden=\{historyPage\}/u, "workbench DOM survives while history is visible");
 assert.match(source, /\{historyOpen && <MediaHistoryWorkspace\b/u, "history renders the independent media history workspace");
-assert.match(source, /initialCategory="storyboard-workbench"/u, "history starts in the storyboard category");
+assert.match(source, /workspaceCategory="storyboard-workbench"/u, "history is restricted to the storyboard category");
 
 }
 
-const autosaveEffect = firstCallback("useEffect", "const shouldPersist = submittedRunIdsRef.current.has(run.id)");
+const autosaveEffect = firstCallback("useEffect", "const shouldPersist =");
 const hasSubmittedWorkDeclaration = tree.statements
   .filter((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "hasSubmittedWork")
   .map((node) => node.getText(tree)).join("\n");
@@ -300,22 +311,22 @@ const recoveryNoticeDeclarations = tree.statements.filter(node =>
 assert.ok(recoveryNoticeDeclarations, "recovery notice helpers must exist");
 
 type SaveProbe = { timers: Array<() => void>; saves: Array<{ document: unknown; manual: boolean }> };
-function autosaveFixture(run: Record<string, unknown>, submitted = false) {
+function autosaveFixture(run: Record<string, unknown>, confirmedProjectSnapshot = "") {
   const probe: SaveProbe = { timers: [], saves: [] };
   const context = {
     exports: {}, run, storageReady: true,
     view: "workbench", contextReadyRef: { current: true }, navigating: false, visualAssetSaving: false, exportingBoardIds: new Set(),
     cloudReady: true, userId: "offline-user", token: "offline-session",
-    initialReferenceBlockedRef: { current: new Set() }, confirmedProjectSnapshot: "",
+    initialReferenceBlockedRef: { current: new Set() }, confirmedProjectSnapshot,
     projectAutosaveRef: { current: null }, lastProjectSaveAtRef: { current: new Map() },
     STORYBOARD_MONITOR_CHECKPOINT_MS: 60000, STORYBOARD_AUTOSAVE_MIN_INTERVAL_MS: 10000,
-    storyboardProjectSnapshotMatches: () => false, cloud: { saveRetryAt: 0 },
+    storyboardProjectSnapshotMatches: () => false, storyboardProjectAutosaveFingerprint, cloud: { saveRetryAt: 0 },
     scopeMountedRef: { current: true }, navigationRef: { current: false },
     imageDownloadOwnerRef: { current: "offline-user\0offline-session" },
     runRef: { current: run }, boardExportLocksRef: { current: new Set() },
     visualAssetMutationRef: { current: false }, setVisualAssetError: () => {},
     saveStoryboardProject: (document: unknown, manual = false) => { probe.saves.push({ document, manual }); return Promise.resolve(true); },
-    submittedRunIdsRef: { current: new Set(submitted ? [String(run.id)] : []) },
+    submittedRunIdsRef: { current: new Set() },
     createStoryboardPersistenceSnapshot,
     window: {
       setTimeout(callback: () => void) { probe.timers.push(callback); return 1; },
@@ -334,6 +345,17 @@ const blankRun = {
     imageStatus: "idle", videoStatus: "idle",
   }],
 };
+const contentCheckSource = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "hasStoryboardProjectContent");
+assert.ok(contentCheckSource);
+const recognizedContent = vm.runInNewContext(transpile(`${projectDefaultsSource}\n${contentCheckSource.getText(tree)}\nhasStoryboardProjectContent;`)) as (run: unknown) => boolean;
+const pristine = {
+  ...blankRun, title: "未命名分镜项目", createdAt: 100, updatedAt: 200, imageModelId: "catalog-default",
+  cards: [blankRun.cards[0], blankRun.cards[0], blankRun.cards[0]],
+};
+assert.equal(recognizedContent(pristine), false, "自动更新的时间和默认模型不能把空白项目加入历史");
+assert.equal(recognizedContent({ ...pristine, title: "自定义项目" }), true);
+assert.equal(recognizedContent({ ...pristine, cards: [...pristine.cards, blankRun.cards[0]] }), true);
+assert.equal(recognizedContent({ ...pristine, cards: [{ ...pristine.cards[0], videoPrompt: "分镜内容" }, ...pristine.cards.slice(1)] }), true);
 const blankProbe = autosaveFixture(blankRun);
 assert.equal(blankProbe.timers.length, 0, "未提交空白工程不得安排账号自动保存");
 assert.equal(blankProbe.saves.length, 0, "未提交空白工程不得写入账号工程");
@@ -346,11 +368,33 @@ const submittedProbe = autosaveFixture({
 assert.equal(submittedProbe.saves.length, 1, "已提交任务必须同步到账户工程");
 assert.equal(submittedProbe.saves[0]?.manual, false);
 
+const editedRun = { ...blankRun, title: "已经保存后继续编辑" };
+assert.equal(autosaveFixture(editedRun).saves.length, 0, "未明确保存的草稿不会自动生成账号项目");
+const confirmedSnapshot = blankRun.id + ":" + JSON.stringify(createStoryboardPersistenceSnapshot(blankRun));
+assert.equal(autosaveFixture(editedRun, confirmedSnapshot).saves.length, 1, "修改已有项目应自动同步");
+assert.equal(autosaveFixture({ ...editedRun, id: "separate-project" }, confirmedSnapshot).saves.length, 0, "旧项目的保存确认不能带入新项目");
+
+const preferences = { imageModelId: "image", videoModelId: "video", ratio: "9:16" as const, imageResolution: "2K", videoResolution: "720p", videoDuration: 15 };
+const browserValues = new Map<string, string>();
+Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+  getItem: (key: string) => browserValues.get(key) ?? null,
+  setItem: (key: string, value: string) => browserValues.set(key, value),
+} });
+try {
+  const extraFields = { ...preferences, title: "未保存", cards: [{ imagePrompt: "长文".repeat(20_000) }] };
+  writeStoryboardPreferences("owner", extraFields);
+  assert.deepEqual(readStoryboardPreferences("owner"), preferences);
+  assert.deepEqual(JSON.parse(browserValues.get("storyboard:preferences:v1:owner")!), preferences);
+  assert.deepEqual(readStoryboardPreferences("other"), {});
+  browserValues.set("storyboard:preferences:v1:owner", "{");
+  assert.deepEqual(readStoryboardPreferences("owner"), {});
+} finally { Reflect.deleteProperty(globalThis, "localStorage"); }
+
 async function runAccountBehaviorChecks() {
 await runWorkspaceRecoveryChecks();
 const nativeRoundtrip = await nativePackageRoundtrip();
-assert.doesNotMatch(source, /saveCurrentProject/u, "工作台不应保留无效的手动保存工程回调");
-assert.doesNotMatch(source, />\s*保存工程\s*</u, "工作台不应展示手动保存工程按钮");
+assert.match(source, /onClick=\{\(\) => void saveCurrentProjectDraft\(\)\}/u, "工作台必须提供可用的明确保存入口");
+assert.match(firstCallback("useCallback", "const unconfirmedNotice ="), /saveStoryboardProject\(createStoryboardPersistenceSnapshot\(current\), true\)/u);
 
 const restoredRun = {
   ...blankRun,
@@ -369,6 +413,8 @@ const restoreContext = {
   setStorageReady(value: boolean) { restoreContext.storageReady = value; },
   visualAssetGenerationRef: { current: false }, visualAssetMutationRef: { current: false }, navigationRef: { current: false },
   navigatedTo: "", leaveAssetProject: async (url: string) => { restoreContext.navigatedTo = url; },
+  setVisualAssetError() {}, confirmedProjectSnapshot: "", storyboardProjectSnapshotMatches: () => false,
+  hasStoryboardProjectContent: () => false, hasSubmittedWork: () => false,
   contextReadyRef: { current: false }, projectContext: "", projectContextError: "", confirmedSnapshot: "",
   setProjectContext(value: string) { restoreContext.projectContext = value; },
   setProjectContextError(value: string) { restoreContext.projectContextError = value; },
@@ -452,7 +498,6 @@ assert.equal(restoreContext.projectContext, "error");
 
 assert.doesNotMatch(source, /localStorage\.setItem\((?:currentStorageKey|historyStorageKey)/u, "旧浏览器草稿键不得再写入");
 assert.doesNotMatch(source, /sessionStorage\.setItem\((?:currentStorageKey|historyStorageKey)/u, "旧会话草稿键不得再写入");
-assert.match(source, /const shouldPersist = submittedRunIdsRef.current.has\(run.id\) \|\| hasSubmittedWork\(run\)/u, "已提交账号工程保持自动保存门禁");
 assert.match(projectHook, /request\(`\?id=\$\{encodeURIComponent\(id\)\}`\)/u, "账户恢复必须读取项目 API");
 assert.match(projectApi, /\.eq\("owner_id", user\.id\)\.eq\("id", id\)/u, "账户恢复必须校验工程归属");
 
@@ -466,7 +511,7 @@ console.log(JSON.stringify({
     unrelatedBrowserStoragePreserved: true,
     unsubmittedBlankProjectAutosaveBlocked: true,
     submittedProjectAccountAutosave: true,
-    noManualSaveControl: true,
+    explicitSaveAndPreferencesOnlyStorage: true,
     ownedAccountRestore: true,
     embeddedMediaStripped: true,
     existingMetadataArraysPreserved: true,

@@ -43,12 +43,10 @@ export const PLATFORM_CONFIGURATION_COMPATIBILITY_WRITERS = {
     "src/app/api/admin/video-models/route.ts",
     "src/app/api/admin/cover-models/route.ts",
     "src/app/api/admin/cover-models/[id]/route.ts",
-    "src/app/api/admin/sync/import/route.ts",
   ],
   workspaceModels: [
     "src/app/api/admin/workspace-models/route.ts",
     "src/app/api/admin/models/route.ts",
-    "src/app/api/admin/sync/import/route.ts",
   ],
 } as const;
 

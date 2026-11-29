@@ -436,7 +436,7 @@ export function FreeCanvasShell({ expectedShowcaseId }: { expectedShowcaseId?: s
         </div>
         <nav className="mode-switch" aria-label="创作模式">
           <Link href="/"><PanelLeft size={15} />智能工程</Link>
-          <Link className="active" href="/free-canvas"><CopyPlus size={15} />自由画布</Link>
+          <Link className="active" href="/youcai/free-canvas"><CopyPlus size={15} />自由画布</Link>
         </nav>
         <div className="account-actions">
           <div className="balance"><CircleDollarSign size={16} /><span>{balance === null ? "--" : `¥${balance.toFixed(2)}`}</span></div>

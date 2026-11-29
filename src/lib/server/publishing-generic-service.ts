@@ -8,7 +8,8 @@ import { PublishingError, publishingRuntimeEnabled } from './publishing-service'
 import { activePublishingProviderForNamespace, readPublishingProviderConfiguration, readPublishingProviderConfigurationForNamespace, providerEnvironmentForPlatform } from './publishing-provider-config'
 import { PublishingProvider, PublishingProviderError, publishingProviderPayloadHash, projectProviderStatus, validatePublishingProviderOptions, type PublishingProviderFlowInput, type PublishingProviderGrant } from './publishing-provider'
 import { readNativeMediaSource } from './native-main-media'
-import { effectiveGenericPublishingContent, validateGenericPublishingContent, validateGenericPublishingPolicy, validateGenericReservedOptions } from '../publishing-generic-validation'
+import { readPublishingScene } from "../publishing-platform-scene";
+import { providerSupportsWeChatPlatformDraft, effectiveGenericPublishingOptions, effectiveGenericPublishingContent, validateGenericPublishingContent, validateGenericPublishingPolicy, validateGenericReservedOptions } from '../publishing-generic-validation'
 import { publishingCashContentProof, publishingCashFailure } from './publishing-cash-service'
 import { publishingCashGenericContent } from '../publishing-cash-content'
 import type { PublishingCashFunding } from '../publishing-cash-contract'
@@ -173,16 +174,20 @@ async function prepare(db: DB, user: AuthUser, cfg: Config, action: Extract<Publ
       PublishingAuthorizationPlatformSchema.parse(target.platform)
       const binding = await owned(db, user, 'pub4_account_bindings', target.accountId)
       if (binding.connection_id !== cfg.namespace || binding.status !== 'active' || binding.revision !== target.accountRevision || binding.platform !== target.platform) fail('NATIVE_OFFICIAL_BINDING_CHANGED', '账号绑定或版本已变化')
-      const cap = caps.find(c => c.platform === target.platform)!, assets = await targetAssets(db, user, cfg, draft, target)
+      const cap = caps.find(c => c.platform === target.platform)!
+      if (target.platform === 'wxGzh' && !providerSupportsWeChatPlatformDraft(cap.optionSchema)) {
+        fail('NATIVE_OFFICIAL_CAPABILITIES_CHANGED', '当前无法核实公众号草稿箱能力，暂不提交')
+      }
+      const assets = await targetAssets(db, user, cfg, draft, target)
       const metadata = assets.map(a => ({ ...draft.media.find(m => m.id === a.mediaId)!, ...row(a.asset.metadata) }))
       const effective = effectiveGenericPublishingContent(target.platform, target.title, target.body, target.topics, target.options)
       const errors = [...validateGenericPublishingContent(cap, draft.contentType, { ...target, ...effective }, metadata), ...validateGenericPublishingPolicy(target.platform, target.options)]
-      if (draft.contentType === 'video' && ['KWAI', 'pinterest'].includes(target.platform) && !target.coverMediaId) errors.push('此平台视频发布必须有封面')
+      if (draft.contentType === 'video' && readPublishingScene(target.platform, 'generic', cap).videoCoverRequired && !target.coverMediaId) errors.push('此平台视频发布必须有封面')
       const ownedUrls = new Set(assets.map(a => str(a.asset.public_url)))
       if (!validateGenericReservedOptions(target.options, str(binding.platform_uid), ownedUrls)) fail('NATIVE_OFFICIAL_OPTIONS_SCOPE_INVALID', '平台选项中的身份或素材地址不属于此次已确认目标')
       const url = (id: string) => ({ url: str(assets.find(a => a.mediaId === id)!.asset.public_url) })
-      const options = { ...target.options, ...(target.platform === 'pinterest' && draft.contentType === 'video' && target.coverMediaId ? { coverImageUrl: url(target.coverMediaId).url } : {}), // 公众号只进草稿箱：无论界面选项如何，服务端强制草稿模式，群发由客户在公众号后台完成
-        ...(target.platform === 'wxGzh' ? { draftOnly: true, massSend: false } : {}) }
+      const options = effectiveGenericPublishingOptions(target.platform, { ...target.options,
+        ...(target.platform === 'pinterest' && draft.contentType === 'video' && target.coverMediaId ? { coverImageUrl: url(target.coverMediaId).url } : {}) });
       if (errors.length || !validatePublishingProviderOptions(cap.optionSchema, options)) fail('NATIVE_OFFICIAL_OPTIONS_INVALID', `${target.platform}：${errors.join('；') || '发布参数未通过当前平台规则校验'}`)
       const content = { ...(Number(row(cap.contentLimits).maxTitleLength) === 0 ? {} : { title: effective.title }), body: effective.body, media: target.mediaIds.map(url), ...(target.coverMediaId ? { cover: url(target.coverMediaId) } : {}) }
       if (!wire.items.length) wire.content = content

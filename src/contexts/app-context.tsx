@@ -23,7 +23,8 @@
  * - 流结束后立即 cancelAnimationFrame + flush，确保无残留
  */
 
-import React, { createContext, useContext, useReducer, useEffect, useCallback, useRef } from "react";
+import React, { createContext, useContext, useReducer, useEffect, useCallback, useRef, useState } from "react";
+import type { LlmConversationReplyStatus } from "@/lib/llm-conversation-reply-status";
 import { flushSync } from "react-dom";
 import type { Agent, Conversation, Message, CreditsInfo, AuthUser, PresetField, PageLayoutConfig, OutputStyle } from "@/types/coze";
 import { toast } from "sonner";
@@ -105,7 +106,9 @@ interface AppContextValue {
   abortCurrentStream: (convId?: string) => void;
   isConvStreaming: (convId: string) => boolean;
   selectConversation: (conversationId: string) => void;
-  loadMessagesForConversation: (conversationId: string) => Promise<void>;
+  loadMessagesForConversation: (conversationId: string) => Promise<boolean>;
+  checkConversationReply: (conversationId: string) => Promise<boolean>;
+  recoveredReplyStatus: LlmConversationReplyStatus | null;
   deleteMessage: (conversationId: string, messageId: string) => Promise<boolean>;
   deleteConversation: (conversationId: string) => void;
   togglePinAgent: (agentId: string) => void;
@@ -144,6 +147,9 @@ const SAFE_INLINE_CHAT_IMAGE = /^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0
 // three glyphs per frame. Larger backlogs accelerate with a bounded step.
 const TYPEWRITER_MIN_STEP = 2;
 const TYPEWRITER_MAX_STEP = 64;
+const TYPEWRITER_LONG_RESPONSE_LENGTH = 4096;
+const TYPEWRITER_EXPECTED_FRAME_MS = 1000 / 60;
+const TYPEWRITER_MAX_CATCH_UP_FRAMES = 4;
 const TYPEWRITER_SETTLE_FRAME_BUDGET_MS = 34;
 const TYPEWRITER_SETTLE_SAFETY_FRAMES = 6;
 const TYPEWRITER_SETTLE_MIN_WAIT_MS = 750;
@@ -198,11 +204,17 @@ function safeTypewriterBoundary(target: string, requestedEnd: number, start = 0)
   return end;
 }
 
-function takeTypewriterSlice(current: string, target: string, firstPaint = false): string {
+function takeTypewriterSlice(current: string, target: string, firstPaint = false, elapsedMs = 0): string {
   if (current === target) return current;
   if (!target.startsWith(current)) return target;
   const remaining = target.length - current.length;
-  const step = firstPaint ? 1 : typewriterStep(remaining);
+  // On long responses, a busy render can skip several RAF frames. Apply a
+  // bounded amount of the missed cadence so the already-received tail keeps moving.
+  const frames = target.length < TYPEWRITER_LONG_RESPONSE_LENGTH ? 1 : Math.min(
+    TYPEWRITER_MAX_CATCH_UP_FRAMES,
+    Math.max(1, Math.round(elapsedMs / TYPEWRITER_EXPECTED_FRAME_MS)),
+  );
+  const step = firstPaint ? 1 : typewriterStep(remaining) * frames;
   const requestedEnd = current.length + Math.min(step, remaining);
   return target.slice(0, safeTypewriterBoundary(target, requestedEnd, current.length));
 }
@@ -499,6 +511,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // conversation list or message view.
   const historyRequestGenerationRef = useRef(0);
   const messageLoadGenerationRef = useRef(new Map<string, number>());
+  const [recoveredReplies, setRecoveredReplies] = useState<{
+    token: string; conversations: ReadonlyMap<string, LlmConversationReplyStatus>;
+  } | null>(null);
+  const saveRecoveredReply = useCallback((token: string | null, conversationId: string, status: unknown) => {
+    if (!token || (status !== null && status !== "running" && status !== "needs_confirmation" && status !== "unavailable")) return;
+    setRecoveredReplies((current) => {
+      if (safeGet(STORAGE_KEYS.AUTH_TOKEN) !== token) return current;
+      const source = current?.token === token ? current.conversations : undefined;
+      if ((source?.get(conversationId) ?? null) === status) return current;
+      const conversations = new Map(source);
+      if (status === null) conversations.delete(conversationId);
+      else conversations.set(conversationId, status);
+      return { token, conversations };
+    });
+  }, []);
+  const recoveredReplyStatus = recoveredReplies && recoveredReplies.token === state.auth.token && state.activeConversationId
+    ? (recoveredReplies.conversations.get(state.activeConversationId) ?? null)
+    : null;
 
   const rememberPendingLocalConversation = useCallback((conversation: Conversation) => {
     pendingLocalConversationsRef.current.set(conversation.id, conversation);
@@ -562,9 +592,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const loadFromServer = async (signal?: AbortSignal) => {
     const requestGeneration = ++historyRequestGenerationRef.current;
-    const isCurrentRequest = () => requestGeneration === historyRequestGenerationRef.current && !signal?.aborted;
+    const token = safeGet(STORAGE_KEYS.AUTH_TOKEN);
+    const isCurrentRequest = () => requestGeneration === historyRequestGenerationRef.current && !signal?.aborted
+      && safeGet(STORAGE_KEYS.AUTH_TOKEN) === token;
     try {
-      const token = safeGet(STORAGE_KEYS.AUTH_TOKEN);
       const headers: Record<string, string> = {};
       if (token) headers["Authorization"] = `Bearer ${token}`;
 
@@ -739,7 +770,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           fetch(`/api/conversations/history?id=${savedActiveId}`, { headers, signal })
             .then(r => r.ok ? r.json() : null)
             .then(msgData => {
-              if (!msgData) return;
+              if (!msgData || !isCurrentRequest()) return;
+              saveRecoveredReply(token, savedActiveId, msgData.conversation?.replyStatus);
               const serverMessages = mapHistoryMessagesWithAttemptStatus(msgData.conversation?.messages || msgData.messages || []);
               if (serverMessages.length > 0) {
                 dispatch({ type: "SET_MESSAGES_FOR_CONVERSATION", payload: { conversationId: savedActiveId, messages: serverMessages } });
@@ -751,6 +783,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const msgRes = await fetch(`/api/conversations/history?id=${savedActiveId}`, { headers, signal });
           if (msgRes.ok) {
             const msgData = await msgRes.json();
+            if (!isCurrentRequest()) return;
+            saveRecoveredReply(token, savedActiveId, msgData.conversation?.replyStatus);
             const loadedMessages = mapHistoryMessagesWithAttemptStatus(msgData.conversation?.messages || msgData.messages || []);
             if (loadedMessages.length) {
               dispatch({ type: "SET_MESSAGES_FOR_CONVERSATION", payload: { conversationId: savedActiveId, messages: loadedMessages } });
@@ -858,10 +892,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Like AIWeb's queryActiveChatLogList — called when user opens a conversation
   // 增强：服务端失败或无消息时，从本地缓存恢复（中断恢复场景）
   // 增强：合并而非替换 — 保留内存中尚未持久化的流式消息
-  const loadMessagesForConversation = useCallback(async (conversationId: string) => {
+  const loadMessagesForConversation = useCallback(async (conversationId: string, checkReply = false) => {
     const conv = conversationsRef.current.find(c => c.id === conversationId);
-    // Skip if already loaded
-    if (!conv || conv.messagesLoaded) return;
+    const hasActiveSend = () => pendingSendConversationIdsRef.current.has(conversationId)
+      || streamingConvIdsRef.current.has(conversationId);
+    if (!conv || (!checkReply && conv.messagesLoaded) || (checkReply && hasActiveSend())) return false;
 
     const generation = (messageLoadGenerationRef.current.get(conversationId) || 0) + 1;
     messageLoadGenerationRef.current.set(conversationId, generation);
@@ -882,41 +917,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch(`/api/conversations/history?id=${encodeURIComponent(conversationId)}`, { headers });
       if (res.ok) {
         const data = await res.json();
-        if (!isCurrentRequest()) return;
+        if (!isCurrentRequest() || (checkReply && hasActiveSend())) return false;
+        const latestConversation = conversationsRef.current.find((item) => item.id === conversationId);
+        if (!latestConversation) return false;
+        const replyStatus = data.conversation?.replyStatus;
+        saveRecoveredReply(requestToken, conversationId, replyStatus);
         const messagesData = data.conversation?.messages || data.messages || [];
         if (messagesData.length) {
           const dbMessages = mapHistoryMessagesWithAttemptStatus(messagesData);
-          // 合并：DB消息为主 + 内存中DB没有的消息（正在流式输出的消息）
           const dbMsgIds = new Set(dbMessages.map(m => m.id));
-          const extraInMemory = inMemoryMessages.filter(
-            m => !dbMsgIds.has(m.id) && m.content
+          const localMessages = latestConversation.messages || [];
+          const priorServerIds = new Set(inMemoryMessages.map(m => persistedChatMessageId(m) || m.id));
+          const hasNewStoredReply = dbMessages.some(m => m.role === "assistant" && !priorServerIds.has(m.id));
+          // On an explicit recheck a newly stored reply replaces the same
+          // recovered snapshot. A newer local send must keep its own messages.
+          const confirmedHistory = checkReply && replyStatus === null && hasNewStoredReply
+            && localMessages === inMemoryMessages;
+          const extraInMemory = confirmedHistory ? [] : localMessages.filter(
+            m => !dbMsgIds.has(persistedChatMessageId(m) || m.id) && m.content
           );
-          const merged = extraInMemory.length > 0
-            ? [...dbMessages, ...extraInMemory]
-            : dbMessages;
-          dispatch({ type: "SET_MESSAGES_FOR_CONVERSATION", payload: { conversationId, messages: merged } });
-          return;
+          dispatch({ type: "SET_MESSAGES_FOR_CONVERSATION", payload: { conversationId, messages: [...dbMessages, ...extraInMemory] } });
+          return replyStatus !== "unavailable";
         }
 
-        // An authoritative empty history is safe only when there are no
-        // pending local messages. Otherwise leave the local draft untouched
-        // and keep the conversation eligible for a later retry.
-        if (inMemoryMessages.length > 0 || conv.dirty || pendingSendConversationIdsRef.current.has(conversationId)) {
-          return;
+        if (!latestConversation.messages.length && !latestConversation.dirty && !hasActiveSend()) {
+          dispatch({ type: "MARK_CONVERSATION_LOADED", payload: conversationId });
         }
-        dispatch({ type: "MARK_CONVERSATION_LOADED", payload: conversationId });
-        return;
+        return replyStatus !== "unavailable";
       }
-
-      // A failed history read is not an empty conversation. Keep the current
-      // messages and messagesLoaded=false so the next selection can retry.
-      return;
+      // A failed history read leaves the user's current messages and notice intact.
+      return false;
     } catch (err) {
       console.error("[loadMessagesForConversation] Error:", err);
-      // Do not turn a transient error into an empty ready state. This also
-      // prevents a late failure from erasing a newly sent local message.
+      return false;
     }
-  }, []);
+  }, [saveRecoveredReply]);
+
+  const checkConversationReply = useCallback((conversationId: string) =>
+    loadMessagesForConversation(conversationId, true), [loadMessagesForConversation]);
 
   // Sync the independent theme key, mode preference and resolved mode.
   // layout.tsx has already applied all three before hydration, so the first
@@ -1626,6 +1664,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     displayedContent: string;
     displayedReasoning: string;
     firstPaint: boolean;
+    previousFrameAt?: number;
   };
   type StreamPerfRecord = {
     startedAt: number;
@@ -1767,14 +1806,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     cancelAnimationFrame(streamingRafRef.current);
     streamingRafRef.current = null;
   }, []);
-  const flushStreamingUpdate = useCallback(function flushStreamingUpdate() {
+  const flushStreamingUpdate = useCallback(function flushStreamingUpdate(frameAt = performance.now()) {
     streamingRafRef.current = null;
     let hasMore = false;
     for (const [key, entry] of typewriterEntriesRef.current) {
       const targetReasoning = entry.target.reasoningContent ?? "";
       const previousContent = entry.displayedContent;
       const previousReasoning = entry.displayedReasoning;
-      const nextContent = takeTypewriterSlice(entry.displayedContent, entry.target.content || "", entry.firstPaint);
+      const elapsedMs = entry.previousFrameAt === undefined ? 0 : frameAt - entry.previousFrameAt;
+      const nextContent = takeTypewriterSlice(entry.displayedContent, entry.target.content || "", entry.firstPaint, elapsedMs);
+      entry.previousFrameAt = frameAt;
       const nextReasoning = entry.target.reasoningContent !== undefined
         ? targetReasoning
         : undefined;
@@ -1860,6 +1901,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       displayedContent,
       displayedReasoning,
       firstPaint: !instantlyPaintedStreamKeysRef.current.has(key) || firstBodyPaint,
+      previousFrameAt: existing?.previousFrameAt,
     });
     // Every message paints its first glyph immediately. Later network targets
     // coalesce into the next animation frame.
@@ -2010,6 +2052,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ) => {
       let fullContent = "";
       let continueAfterDisconnect = false;
+      let awaitingResponseHeaders = false;
       let responseErrorMessage: string | null = null;
       let completedSuccessfully = false;
       // true return means the submission is handled, including an unknown
@@ -2108,7 +2151,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // chooses to retry. Keep the stable key for this submitted request, but
         // never let the generic fetch helper automatically re-send an LLM call.
         const clientRequestId = `llm_${crypto.randomUUID()}`;
+        controller.signal.throwIfAborted();
         markChatStreamLifecycle(assistantMsgId, "requestStart");
+        awaitingResponseHeaders = true;
         const res = await fetchWithRetry("/api/llm", {
           method: "POST",
           signal: controller.signal,
@@ -2145,6 +2190,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             responseFormat: agent.responseFormat ?? agent.response_format ?? undefined,
           }),
         }, 0);
+        awaitingResponseHeaders = false;
 
         console.log(`[sendLLMMessage] 🔵 FETCH RETURNED: status=${res.status}, ok=${res.ok}, contentType=${res.headers.get("content-type")}, signal.aborted=${controller.signal.aborted}`);
 
@@ -2461,8 +2507,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         if (failureKind === "user_stopped") {
           // 用户主动终止 — 保留已接收的内容
-          const stoppedText = continueAfterDisconnect
-            ? "[已停止接收；任务完成后按实际用量结算，可在历史查看结果]"
+          const stoppedWithUnconfirmedResult = awaitingResponseHeaders || continueAfterDisconnect
+            || (expectsSseCompletion && !receivedDoneSignal);
+          if (stoppedWithUnconfirmedResult) resultUnknown = true;
+          const stoppedText = stoppedWithUnconfirmedResult
+            ? `[已停止接收。${continueAfterDisconnect ? "任务完成后按实际用量结算。" : ""}最终结果暂未确认，请先查看聊天记录，避免重复发送]`
             : "[已终止]";
           dispatch({ type: "MARK_MESSAGE_ERROR", payload: { conversationId: convId, messageId: assistantMsgId, error: stoppedText } });
           if (fullContent) {
@@ -3827,6 +3876,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         },
         selectConversation,
         loadMessagesForConversation,
+        checkConversationReply,
+        recoveredReplyStatus,
         deleteMessage,
         deleteConversation,
         togglePinAgent,

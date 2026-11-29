@@ -141,7 +141,7 @@ export async function main() {
     await page.goto(`${origin}/admin?tab=users`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
     await page.getByText('测试删除甲', { exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
-    const search = page.getByPlaceholder('搜索姓名/手机/邮箱...');
+    const search = page.getByRole('textbox', { name: '搜索会员', exact: true });
     await search.fill('测试删除甲');
     await page.getByText('测试删除乙', { exact: true }).waitFor({ state: 'hidden' });
     const firstCard = page.locator('article').filter({ hasText: '测试删除甲' });

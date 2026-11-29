@@ -53,7 +53,11 @@ async function main() {
   ok(totalShotDuration(shots) === 2.5, "total duration must be deterministic");
   ok(resolveAssemblyFrameSize("9:16").height > resolveAssemblyFrameSize("9:16").width, "vertical projects must not be flattened to 16:9");
 
-  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "verify-final-assembly-"));
+  const fixtureRoot = process.platform === "win32" ? path.join(workspace, ".codex-temp", "short-drama-assembly") : os.tmpdir();
+  await fs.mkdir(fixtureRoot, { recursive: true });
+  const resolvedFixtureRoot = await fs.realpath(fixtureRoot);
+  const fixturePrefix = "verify-final-assembly-";
+  const tempDir = await fs.mkdtemp(path.join(resolvedFixtureRoot, fixturePrefix));
   try {
     const withAudioPath = path.join(tempDir, "with-audio.mp4");
     const silentPath = path.join(tempDir, "silent.mp4");
@@ -99,7 +103,10 @@ async function main() {
     ], 30_000);
     checks += 1;
   } finally {
-    await fs.rm(tempDir, { recursive: true, force: true });
+    const resolvedTempDir = await fs.realpath(tempDir);
+    assert.equal(path.dirname(resolvedTempDir), resolvedFixtureRoot, "Unexpected assembly fixture location");
+    assert.ok(path.basename(resolvedTempDir).startsWith(fixturePrefix), "Unexpected assembly fixture name");
+    await fs.rm(resolvedTempDir, { recursive: true, force: true });
   }
 
   console.log(`PASS verify-short-drama-final-assembly (${checks} checks)`);

@@ -88,16 +88,17 @@
 
     :global(:is(
       [data-workbench-action="primary"],
+      [data-workbench-action="generate"],
       .toolbox-primary-action,
       .toolbox-extract-card .toolbox-card-actions > button[data-slot="button"][data-variant="default"],
       .sbw-toolbar-actions > .sbw-batch-action,
       .sbw-media-actions > .is-command:not(.is-stop-command),
       .cover-primary-button
     )) {
-      --brand-action-bg: var(--workbench-action-bg);
-      --brand-action-fg: #fff;
-      --brand-action-hover: var(--workbench-action-hover);
-      --brand-action-border: color-mix(in srgb, var(--workbench-action-bg) 76%, var(--primary));
+      --brand-action-bg: var(--workbench-generation-bg, var(--workbench-action-bg));
+      --brand-action-fg: var(--workbench-generation-fg, #fff);
+      --brand-action-hover: var(--workbench-generation-hover, var(--workbench-action-hover));
+      --brand-action-border: var(--workbench-generation-border, color-mix(in srgb, var(--workbench-action-bg) 76%, var(--primary)));
       --brand-action-ring: var(--primary);
       background: var(--brand-action-bg) !important;
       border-color: var(--brand-action-border) !important;
@@ -117,12 +118,31 @@
     }
 
     :global(:is(
+      [data-workbench-action="generate"],
+      [data-storyboard-editor-page] .sbw-toolbar-actions > .sbw-batch-action,
+      [data-storyboard-editor-page] .sbw-media-actions > .is-command:not(.is-stop-command)
+    )) {
+      --workbench-generation-bg: color-mix(in srgb, var(--primary) 8%, transparent);
+      --workbench-generation-hover: color-mix(in srgb, var(--primary) 14%, transparent);
+      --workbench-generation-fg: color-mix(in srgb, var(--primary) 58%, var(--foreground));
+      --workbench-generation-border: color-mix(in srgb, var(--primary) 34%, var(--border));
+      border-width: 1px !important;
+      border-style: solid;
+
+      &:disabled {
+        --workbench-generation-bg: var(--muted);
+        --workbench-generation-fg: var(--muted-foreground);
+        --workbench-generation-border: var(--border);
+      }
+    }
+
+    :global(:is(
       [data-workbench-action="secondary"],
       .sub-page-back,
       .sub-page-open,
       .sub-page-nav-button,
       .vs-studio-home,
-      .vs-studio-nav-link,
+      .vs-studio-nav-link:where(:not([data-primary-voice-studio] *)),
       .toolbox-toolbar-action,
       .toolbox-heading-actions > button,
       .toolbox-extract-paste-button,
@@ -204,7 +224,7 @@
       cursor: not-allowed;
     }
 
-    :global(:is(.vs-studio-nav-link, .sub-page-nav-button)[data-active="true"]:not(:disabled)) {
+    :global(:is(.vs-studio-nav-link:where(:not([data-primary-voice-studio] *)), .sub-page-nav-button)[data-active="true"]:not(:disabled)) {
       border: 1px solid var(--creation-nav-edge) !important;
       background: var(--creation-nav-fill) !important;
       color: var(--creation-nav-text) !important;
@@ -229,6 +249,7 @@
 @layer base {
   :global(html[data-theme][data-mode] body):has(.scopeMarker) :global(:is(
     [data-workbench-action="primary"],
+    [data-workbench-action="generate"],
     [data-workbench-action="secondary"],
     [data-workbench-action="ghost"],
     [data-workbench-control="choice"],

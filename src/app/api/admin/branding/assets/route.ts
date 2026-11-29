@@ -20,8 +20,9 @@ import {
   safeUploadFileName,
   validateUploadBuffer,
 } from "@/lib/file-upload-security";
+import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { storageManager } from "@/storage/object";
-import type { StorageProviderType } from "@/storage/object";
+import type { StorageUploadResult } from "@/storage/object";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,6 +32,15 @@ const MAX_REQUEST_BYTES = MAX_FILE_BYTES + 1024 * 1024;
 const MAX_DIMENSION = 8192;
 const MAX_PIXELS = 40_000_000;
 const ACCEPTED_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const BRAND_SOURCE = "platform-branding";
+const OUTCOME_UNKNOWN = "BRAND_ASSET_UPLOAD_OUTCOME_UNKNOWN";
+const DEFINITE_WRITE_REJECTIONS = new Set([
+  "PGRST202", "PGRST204", "PGRST205", "22023", "22P02", "23502", "23503", "23514",
+  "42501", "42703", "42883", "42P01",
+]);
+
+type BrandObject = Pick<StorageUploadResult, "key" | "provider">;
+type UploadStage = "before-object" | "writing-ownership" | "recorded-ownership" | "registering" | "registered";
 
 function json(body: unknown, status = 200): NextResponse {
   return NextResponse.json(body, {
@@ -62,6 +72,29 @@ function errorResponse(error: unknown): NextResponse {
     );
   }
   return json({ ok: false, error: "品牌资产上传失败", code: "BRAND_ASSET_UPLOAD_FAILED" }, 500);
+}
+
+function definitelyRejectedWrite(error: unknown): boolean {
+  const cause = error instanceof PlatformBrandAuthorityError ? error.cause : error;
+  if (!cause || typeof cause !== "object" || !("code" in cause) || typeof cause.code !== "string") return false;
+  return DEFINITE_WRITE_REJECTIONS.has(cause.code)
+    || (cause.code === "P0001" && "message" in cause && cause.message === "PLATFORM_BRAND_PROFILE_MISSING");
+}
+
+async function discardRejectedBrandObject(object: BrandObject, actorId: string, hasOwnershipRecord: boolean): Promise<void> {
+  try {
+    if (!await storageManager.deleteObjectOnly(object.key, object.provider)) {
+      console.error("[branding] rejected brand object deletion was unconfirmed");
+      return;
+    }
+    if (hasOwnershipRecord) {
+      const { error } = await getSupabaseClient().from("user_files").delete()
+        .eq("user_id", actorId).eq("storage_key", object.key).eq("storage_provider", object.provider).eq("source", BRAND_SOURCE);
+      if (error) console.error("[branding] rejected brand ownership cleanup failed", { code: error.code });
+    }
+  } catch {
+    console.error("[branding] rejected brand cleanup failed");
+  }
 }
 
 async function normalizedBrandImage(
@@ -113,7 +146,7 @@ export async function POST(request: NextRequest) {
   });
   if (!authorization.ok) return authorization.response;
   const key = requestKey(request);
-  let uploaded: { key: string; provider: StorageProviderType } | null = null;
+  const upload: { object?: BrandObject; stage: UploadStage } = { stage: "before-object" };
 
   try {
     const contentType = request.headers.get("content-type") || "";
@@ -151,12 +184,16 @@ export async function POST(request: NextRequest) {
 
     const storage = await storageManager.upload(normalized.bytes, safeName, validated.contentType, {
       category: "image",
-      prefix: "platform-branding",
+      prefix: BRAND_SOURCE,
       fileName: safeName,
       publicRead: false,
       userId: authorization.actor.userId,
-      source: "platform-branding",
+      source: BRAND_SOURCE,
       requireOwnershipRecord: true,
+      onPrivateBrandObjectUploaded: (object) => {
+        upload.object = object;
+        upload.stage = "writing-ownership";
+      },
       meta: {
         purpose,
         sha256: digest,
@@ -164,11 +201,12 @@ export async function POST(request: NextRequest) {
         height: String(normalized.height),
       },
     });
-    uploaded = { key: storage.key, provider: storage.provider };
-    if (storage.size !== normalized.bytes.byteLength || storage.contentType !== validated.contentType) {
+    upload.stage = "recorded-ownership";
+    if (storage.isPublic || storage.size !== normalized.bytes.byteLength || storage.contentType !== validated.contentType) {
       throw new PlatformBrandValidationError("对象存储返回的品牌图元数据不一致", "BRAND_ASSET_STORAGE_MISMATCH");
     }
 
+    upload.stage = "registering";
     const asset = await registerPlatformBrandAsset({
       purpose,
       storageProvider: storage.provider,
@@ -181,6 +219,7 @@ export async function POST(request: NextRequest) {
       actorId: authorization.actor.userId,
       requestKey: key,
     });
+    upload.stage = "registered";
     await appendAdminGovernanceAudit({
       actorId: authorization.actor.userId,
       actorLevel: authorization.access.adminLevel,
@@ -199,14 +238,14 @@ export async function POST(request: NextRequest) {
       requestKey: key,
     }, 201);
   } catch (error) {
-    if (uploaded) {
-      await storageManager.delete(uploaded.key, uploaded.provider).catch((cleanupError) => {
-        console.error("[branding] orphan cleanup failed", cleanupError instanceof Error ? cleanupError.message : cleanupError);
-      });
+    const writePending = upload.stage === "writing-ownership" || upload.stage === "registering";
+    const rejected = writePending && definitelyRejectedWrite(error);
+    if (upload.object && (upload.stage === "recorded-ownership" || rejected)) {
+      await discardRejectedBrandObject(upload.object, authorization.actor.userId, upload.stage !== "writing-ownership");
     }
-    const code = error instanceof PlatformBrandValidationError || error instanceof UploadValidationError
-      ? error.code
-      : platformBrandErrorCode(error);
+    const outcomeUnknown = writePending && !rejected;
+    const code = outcomeUnknown ? OUTCOME_UNKNOWN
+      : error instanceof PlatformBrandValidationError || error instanceof UploadValidationError ? error.code : platformBrandErrorCode(error);
     await appendPlatformBrandFailureEvent({
       action: "asset_upload",
       actorId: authorization.actor.userId,
@@ -226,6 +265,9 @@ export async function POST(request: NextRequest) {
       metadata: {},
     });
     console.error("[branding] asset upload failed", { code });
+    if (outcomeUnknown) {
+      return json({ ok: false, error: `品牌资产登记结果待核对。请按请求编号 ${key} 查询。`, code, requestKey: key, retryable: false }, 503);
+    }
     return errorResponse(error);
   }
 }

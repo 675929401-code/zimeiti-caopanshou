@@ -8,6 +8,7 @@ export const MEDIA_HISTORY_CATEGORY_KEYS = [
   "free-canvas",
   "agent-output",
   "commerce-agent",
+  "publish-center",
   "other-tools",
 ] as const;
 
@@ -102,6 +103,7 @@ export function mediaHistoryCategoryFromImageSurface(input: {
   if (input.surface === "storyboard-workbench") return "storyboard-workbench";
   if (input.surface === "short-drama-film-studio") return "short-drama";
   if (input.surface === "free-canvas") return "free-canvas";
+  if (input.surface === "publish-center-image") return "publish-center";
   if (input.surface === "image-workbench" || input.agentId === "image-workbench") return "image-workbench";
   return "agent-output";
 }
@@ -111,7 +113,10 @@ export function mediaHistoryCategoryFromVideoSource(input: {
   storyboard?: boolean;
   shortDrama?: boolean;
   batchId?: string | null;
+  clientRequestId?: string | null;
 }): MediaHistoryCategoryKey {
+  // Video admission reserves this exact request-key namespace for confirmed publishing actions.
+  if (typeof input.clientRequestId === "string" && /^native_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}_[0-8]$/iu.test(input.clientRequestId)) return "publish-center";
   if (input.digitalHuman) return "digital-human";
   if (input.shortDrama) return "short-drama";
   if (input.storyboard) return "storyboard-workbench";

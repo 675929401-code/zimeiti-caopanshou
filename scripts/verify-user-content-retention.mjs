@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import pg from "pg";
+import { buildPlan, desiredRules } from "./reconcile-cos-media-lifecycle.mjs";
 
 const root = process.cwd();
 const sourceOnly = process.argv.includes("--source-only");
@@ -31,6 +32,7 @@ async function readSources() {
     "src/app/api/video/proxy-download/route.ts",
     "src/app/api/media-history/route.ts",
     "deploy/policies/media-object-retention.v2.json",
+    "scripts/reconcile-cos-media-lifecycle.mjs",
   ];
   const entries = await Promise.all(names.map(async (name) => [name, await readFile(path.join(root, name), "utf8")]));
   return Object.fromEntries(entries);
@@ -92,6 +94,30 @@ function verifySourceContracts(files) {
       && policy.contentRetention?.extractionHistoryDays === 10
       && policy.contentRetention?.conversationContentDays === 30,
     { version: policy.version });
+  const desired = desiredRules(policy);
+  const plan = currentRules => buildPlan({ bucket: "fixture", region: "fixture", currentRules, desired,
+    protectedPrefixes: policy.protectedObjectPrefixes });
+  check("live lifecycle must exactly include intended rules and protect saved images",
+    plan(desired).livePolicy.aligned && !plan(desired.slice(1)).livePolicy.aligned, { requiredRules: desired.length });
+  const unsafeLegacy = { ID: "zimeiti-media-retention-v1-known", Status: "Enabled", Filter: { Prefix: "images/" }, Expiration: { Days: 30 } };
+  const legacyPlan = plan([...desired, unsafeLegacy]);
+  check("a managed legacy rule can be removed by a valid plan while live readiness still fails",
+    !legacyPlan.livePolicy.aligned && legacyPlan.livePolicy.protectedExpiry[0]?.affectedPrefixes.includes("images/")
+      && legacyPlan.plannedPolicy.aligned && !legacyPlan.plannedRules.some(rule => rule.ID === unsafeLegacy.ID),
+    { liveAligned: false, plannedAligned: true });
+  const unsafeForeign = [
+    { ID: "custom-parent", Status: "Enabled", Filter: { Prefix: "" }, Expiration: { Days: 30 } },
+    { ID: "custom-child", Status: "Enabled", Filter: { And: { Prefix: "images/saved/", Tag: { Key: "purpose", Value: "draft" } } }, Expiration: { Date: "2027-03-01" } },
+    { ID: "custom-versions", Status: "Enabled", Filter: { Prefix: "business-data/" }, NoncurrentVersionExpiration: { NoncurrentDays: 7 } },
+  ];
+  for (const rule of unsafeForeign) {
+    const result = plan([...desired, rule]);
+    check("unsafe foreign lifecycle prevents signoff without silently removing a rule", !result.plannedPolicy.aligned
+      && result.plannedRules.includes(rule) && result.plannedPolicy.protectedExpiry.some(item => item.ruleId === rule.ID), { ruleId: rule.ID });
+  }
+  const unrelated = { ID: "custom-cache", Status: "Enabled", Filter: { Prefix: "another-cache/" }, Expiration: { Days: 7 } };
+  check("unrelated lifecycle rules remain eligible and unchanged", plan([...desired, unrelated]).livePolicy.aligned
+    && plan([...desired, unrelated]).plannedRules.includes(unrelated), { untouched: unrelated.ID });
   check("rollback removes the transient scrub trigger before restoring compatibility",
     /DROP TRIGGER IF EXISTS extraction_attempts_scrub_transient_video_content/u.test(rollback)
       && /DROP FUNCTION IF EXISTS public\.scrub_transient_video_extraction_content/u.test(rollback),

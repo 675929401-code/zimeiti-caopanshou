@@ -20,6 +20,7 @@ const clone = value => structuredClone(value);
 const fields = ["topic", "primaryTitle", "secondaryTitle", "visualBrief.subject", "visualBrief.action", "visualBrief.scene", "visualBrief.emotion"];
 const checks = [];
 class NextRequest extends Request { get nextUrl() { return new URL(this.url); } }
+class BillingCatalogRequest extends Request {}
 
 function harness() {
   const state = { owner: ownerA, gatewayCalls: 0, gatewayBodies: [], storageReads: 0, signedUrls: 0, mode: "success", tableReads: [], parents: [], children: [], settings: [], modelRevision: 0, modelResolutions: 0 };
@@ -118,13 +119,19 @@ function harness() {
         getSignedUrl: async () => { state.signedUrls += 1; return `https://fixture.invalid/reference.png?ticket=${state.signedUrls}`; },
       } },
       "@/lib/manga-agent-model-policy": { buildMangaAgentModelCatalog: () => ({ models: [{ id: "pm_fixture_text", displayName: "Fixture text", capabilities: { imageParsing: true } }] }) },
+      "@/lib/server/member-model-catalog": { BillingCatalogRequest },
       "./cover-admin-runtime": { resolveCoverAnalysisModel: async (workflow, vision) => {
         state.modelResolutions++; state.onModelResolve?.(state.modelResolutions);
         const internalId = (vision ? workflow.imageModelId : workflow.textModelId) || "fixture-text";
         return { id: internalId === "fixture-text" ? "pm_fixture_text" : `pm_${internalId.replaceAll("-", "_")}`, internalId, displayName: "Fixture text",
-          imageParsing: true, maxContextTokens: 0, maxReplyTokens: 0, fingerprint: sha(`${internalId}:${state.modelRevision}`) };
+          imageParsing: true, maxContextTokens: 0, maxReplyTokens: 0, fingerprint: sha(`${internalId}:${state.modelRevision}`),
+          billingFingerprint: sha(`fixture-settlement:${internalId}`) };
       } },
-      "@/app/api/cover-models/route": { GET: async () => Response.json({ models: imageModels }) },
+      "@/app/api/cover-models/route": { GET: async request => {
+        assert.ok(request instanceof BillingCatalogRequest);
+        assert.equal(new URL(request.url).searchParams.get("surface"), "cover-studio");
+        return Response.json({ models: imageModels });
+      } },
       "@/app/api/llm/route": { POST: async request => gateway(request.url, { body: await request.text(), headers: { "Idempotency-Key": request.headers.get("idempotency-key") } }) },
       "./story-director-overtime-gate": { STORY_DIRECTOR_MOVIE_AGENT_ID: "fixture-movie", STORY_DIRECTOR_HIGH_ENERGY_AGENT_ID: "fixture-energy" },
     };

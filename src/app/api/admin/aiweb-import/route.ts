@@ -3,6 +3,10 @@ import { getSupabaseClient } from '@/storage/database/supabase-client';
 import { authorizeAdminCapability } from '@/lib/server/admin-governance-authority';
 import { persistAvatar } from '@/lib/storage';
 import { randomUUID } from 'crypto';
+import { safeFetchJsonPost } from '@/lib/safe-fetch';
+import { fetchAgentImportJson } from '@/lib/server/agent-import-network';
+import { visibleAdminCategoryRows } from '@/lib/admin-agent-catalog-visibility';
+import { invalidateBotsCache } from '@/lib/bots-cache';
 
 // AIWeb preset field format → our PresetField format
 function convertAIWebPreset(aiwebPreset: Array<{ type: string; title: string; placeholder?: string; options?: string[] }>) {
@@ -54,61 +58,60 @@ export async function POST(request: NextRequest) {
     operation: 'aiweb_agent_import',
   });
   if (!agentAccess.ok) return agentAccess.response;
+  for (const permission of ['prompts.edit', 'models.manage'] as const) {
+    const access = await authorizeAdminCapability(request, permission, { requireStepUp: true, operation: 'aiweb_agent_import' });
+    if (!access.ok) return access.response;
+  }
 
   try {
     const body = await request.json();
     const { aiwebUrl, aiwebUsername, aiwebPassword, targetCategory, importOptions } = body;
 
-    if (!aiwebUrl || !aiwebUsername || !aiwebPassword) {
-      return NextResponse.json({ error: '请提供AIWeb平台地址、用户名和密码' }, { status: 400 });
+    if (typeof aiwebUrl !== 'string' || aiwebUrl.length > 512
+      || typeof aiwebUsername !== 'string' || !aiwebUsername.trim() || aiwebUsername.length > 240
+      || typeof aiwebPassword !== 'string' || !aiwebPassword || aiwebPassword.length > 1024) {
+      return NextResponse.json({ error: '请提供有效的 AIWeb 平台地址、用户名和密码。' }, { status: 400 });
+    }
+    let baseUrl: string;
+    try {
+      const url = new URL(aiwebUrl.trim());
+      if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error();
+      baseUrl = url.href.replace(/\/+$/, '');
+    } catch {
+      return NextResponse.json({ error: '请填写提供 HTTPS 的 AIWeb 平台地址。' }, { status: 400 });
     }
 
-    // Normalize URL
-    let baseUrl = aiwebUrl.replace(/\/+$/, '');
-    if (!baseUrl.startsWith('http')) baseUrl = `http://${baseUrl}`;
-
-    // Step 1: Login to AIWeb
-    console.log(`[aiweb-import] Logging in to ${baseUrl}...`);
-    const loginResp = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: aiwebUsername, password: aiwebPassword }),
-    });
-    const loginData = await loginResp.json();
-
-    if (loginData.code !== 200 || !loginData.data) {
-      return NextResponse.json({ error: `AIWeb登录失败: ${loginData.message || '用户名或密码错误'}` }, { status: 400 });
+    const login = await safeFetchJsonPost<{ code?: number; data?: unknown }>(
+      `${baseUrl}/api/auth/login`, JSON.stringify({ username: aiwebUsername.trim(), password: aiwebPassword }),
+      { maxBytes: 128 * 1024, maxRequestBytes: 4096, timeoutMs: 10_000, signal: request.signal },
+    );
+    const token = login.json.data;
+    if (login.json.code !== 200 || typeof token !== 'string' || !token) {
+      return NextResponse.json({ error: 'AIWeb 登录失败，请核对用户名和密码。' }, { status: 400 });
     }
 
-    const token = loginData.data;
-    console.log('[aiweb-import] Login successful');
+    const categoryPayload = await fetchAgentImportJson<{ data?: { rows?: unknown[] } | unknown[] }>(`${baseUrl}/api/app/queryAppCats`, token, request.signal);
+    const categories = Array.isArray(categoryPayload.data) ? categoryPayload.data : categoryPayload.data?.rows || [];
 
-    // Step 2: Fetch app categories
-    console.log('[aiweb-import] Fetching categories...');
-    const catsResp = await fetch(`${baseUrl}/api/app/queryAppCats`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const catsData = await catsResp.json();
-    const categories = catsData.data?.rows || catsData.data || [];
-
-    // Step 3: Fetch all apps (paginated)
-    console.log('[aiweb-import] Fetching apps...');
-    let allApps: Record<string, unknown>[] = [];
-    let page = 1;
+    const allApps: Record<string, unknown>[] = [];
     const pageSize = 50;
-    let hasMore = true;
-
-    while (hasMore) {
-      const appsResp = await fetch(`${baseUrl}/api/app/queryApp?page=${page}&size=${pageSize}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const appsData = await appsResp.json();
-      const rows = appsData.data?.rows || appsData.data || [];
-      const count = appsData.data?.count || rows.length;
-      allApps = allApps.concat(rows);
-      hasMore = allApps.length < count;
-      page++;
+    let complete = false;
+    for (let page = 1; page <= 20; page++) {
+      const payload = await fetchAgentImportJson<{ data?: { rows?: Record<string, unknown>[]; count?: number } | Record<string, unknown>[] }>(
+        `${baseUrl}/api/app/queryApp?page=${page}&size=${pageSize}`, token, request.signal,
+      );
+      const data = payload.data;
+      const rows = Array.isArray(data) ? data : data?.rows;
+      if (!Array.isArray(rows) || rows.length > pageSize) throw new Error('AIWEB_LIST_INVALID');
+      allApps.push(...rows);
+      const count = Array.isArray(data) ? NaN : Number(data?.count);
+      if ((Number.isSafeInteger(count) && allApps.length >= count) || (!Number.isSafeInteger(count) && rows.length < pageSize)) {
+        complete = true;
+        break;
+      }
+      if (!rows.length) break;
     }
+    if (!complete) return NextResponse.json({ error: '远端列表未能完整读取，请缩小导入范围后重试。' }, { status: 502 });
 
     console.log(`[aiweb-import] Found ${allApps.length} apps in ${categories.length} categories`);
 
@@ -119,15 +122,18 @@ export async function POST(request: NextRequest) {
 
     // Resolve target category
     const targetCategoryName = targetCategory || '文案/撰写';
-    let { data: catData } = await client.from('categories').select('id, name').eq('name', targetCategoryName).single();
-    if (!catData) {
+    let { data: catData, error: categoryError } = await client.from('categories').select('id,name,visibility,is_active').eq('name', targetCategoryName).maybeSingle();
+    if (categoryError) return NextResponse.json({ error: '目标分类暂时无法读取。' }, { status: 503 });
+    if (!catData || visibleAdminCategoryRows([catData], false).length === 0) {
       const categoryAccess = await authorizeAdminCapability(request, 'internal_tools.manage', {
         requireStepUp: true,
         operation: 'aiweb_import_category_create',
       });
       if (!categoryAccess.ok) return categoryAccess.response;
 
-      // Try to create the category
+    }
+
+    if (!catData) {
       const catId = randomUUID();
       const { data: newCat } = await client.from('categories').insert({
         id: catId,
@@ -236,7 +242,7 @@ export async function POST(request: NextRequest) {
           system_prompt: finalSystemPrompt,
           cost_per_message: mapDeductToCost(deductType, deduct),
           sort_order: appOrder,
-          is_active: appStatus === 1,
+          is_active: importOptions?.activate === true && appStatus === 1,
           preset_fields: presetFields,
           deep_thinking_type: deepThinkingType,
           max_context_rounds: maxRounds,
@@ -266,17 +272,18 @@ export async function POST(request: NextRequest) {
     const created = results.filter(r => r.status === 'created').length;
     const skipped = results.filter(r => r.status === 'skipped').length;
     const errors = results.filter(r => r.status === 'error').length;
+    if (created > 0) invalidateBotsCache();
 
     console.log(`[aiweb-import] Done: ${created} created, ${skipped} skipped, ${errors} errors`);
 
     return NextResponse.json({
       success: true,
       summary: { total: allApps.length, created, skipped, errors },
-      categories: categories.map((c: Record<string, unknown>) => ({ id: c.id, name: c.name })),
+      categories: categories.flatMap(category => category && typeof category === 'object' && 'id' in category && 'name' in category ? [{ id: category.id, name: category.name }] : []),
       results,
     });
   } catch (err) {
-    console.error('[aiweb-import] Error:', err);
-    return NextResponse.json({ error: `导入失败: ${String(err)}` }, { status: 500 });
+    console.warn('[aiweb-import] request failed', { name: err instanceof Error ? err.name : 'unknown' });
+    return NextResponse.json({ error: 'AIWeb 导入未完成。请核对 HTTPS 地址、远端服务及导入记录。' }, { status: 502 });
   }
 }

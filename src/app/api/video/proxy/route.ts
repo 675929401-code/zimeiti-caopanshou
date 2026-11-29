@@ -32,7 +32,9 @@ import { safeMediaFetch, trustedRelayHostnamesFromEnv, type SafeMediaAuthorizati
 import { resolveProviderSecret } from "@/lib/provider-secret";
 import { markVideoUpstreamSourceExpired } from "@/lib/video-source-expiry";
 import { scheduleVideoDeliveryPersistence } from "@/lib/video-delivery-persistence";
-import { isStoryboardArchiveExpired, usableStoryboardArchive } from "@/lib/storyboard-video-archive-policy";
+import { isStoryboardArchiveExpired, isStoryboardVideoTask, usableStoryboardArchive } from "@/lib/storyboard-video-archive-policy";
+import { isOwnedVideoPageTask } from "@/lib/server/video-workspace-source";
+import { STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
 import { isVideoHistoryExplicitlyHidden } from "@/lib/video-history-policy";
 import { resolveVideoStreamContentType } from "@/lib/video-stream-prefix";
 import {
@@ -157,7 +159,7 @@ async function getCompletedVideoTask(taskId: string, userId: string, isAdmin: bo
   // Re-read the task on every delivery rather than trusting a cached snapshot.
 
   const supabase = getSupabaseClient();
-  const fields = "id, video_url, storage_url, provider_result_url, model_id, status, user_id, task_id_external, source_expired_at, history_hidden_at, task_label, completed_at, storyboard_archive_expires_at";
+  const fields = "id, video_url, storage_url, provider_result_url, model_id, status, user_id, task_id_external, source_expired_at, history_hidden_at, task_label, completed_at, storyboard_archive_expires_at, batch_id, client_request_id";
   let localQuery = supabase
     .from("video_tasks")
     .select(fields)
@@ -188,6 +190,8 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const taskId = searchParams.get("id");
   const forceOrigin = searchParams.get("source") === "origin";
+  const storyboardOnly = searchParams.get("surface") === STORYBOARD_WORKSPACE_SURFACE;
+  const videoPageOnly = searchParams.get("surface") === "video-page";
 
   if (!taskId) {
     return NextResponse.json({ error: "缺少 id 参数" }, { status: 400 });
@@ -207,7 +211,7 @@ export async function GET(request: NextRequest) {
 
     // 优先用 task_id_external（上游ID）查询，fallback 到本地 id
     let task = await getCompletedVideoTask(taskId, currentUserId, false);
-    if (!task && isAdmin) {
+    if (!task && !storyboardOnly && !videoPageOnly && isAdmin) {
       const discovery = await authorizeMemberContentDiscovery(
         request,
         identity,
@@ -217,7 +221,7 @@ export async function GET(request: NextRequest) {
       task = await getCompletedVideoTask(taskId, currentUserId, true);
     }
 
-    if (!task) {
+    if (!task || (storyboardOnly && !isStoryboardVideoTask(task)) || (videoPageOnly && !await isOwnedVideoPageTask(currentUserId, task))) {
       return NextResponse.json({ error: "任务不存在" }, { status: 404 });
     }
 

@@ -259,7 +259,6 @@ export async function GET(request: NextRequest) {
     .select("*")
     .eq("user_id", userId)
     .is("hidden_at", null)
-    .gte("created_at", windowStart)
     .order("created_at", { ascending: false })
     .order("asset_id")
     .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE);

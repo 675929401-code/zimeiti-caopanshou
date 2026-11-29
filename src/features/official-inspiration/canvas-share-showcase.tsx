@@ -26,7 +26,6 @@ import {
   Minus,
   Music2,
   Plus,
-  Save,
   Type,
 } from "lucide-react";
 import { saveCanvasShowcaseReference } from "./canvas-handoff";
@@ -225,14 +224,10 @@ function ShowcaseNodeCard({
   node,
   list,
   position,
-  editable,
-  onBodyChange,
 }: {
   node: CanvasShowcaseNode;
   list?: boolean;
   position?: { x: number; y: number };
-  editable?: boolean;
-  onBodyChange?: (value: string) => void;
 }) {
   const style = !list && position
     ? ({
@@ -275,16 +270,7 @@ function ShowcaseNodeCard({
         </span>
       </header>
       <MediaPreview node={node} />
-      {editable ? (
-        <label className={styles.editableBody}>
-          <span>节点内容 / 提示词</span>
-          <textarea
-            aria-label={`${node.title}节点内容`}
-            value={node.body}
-            onChange={(event) => onBodyChange?.(event.target.value)}
-          />
-        </label>
-      ) : <p>{node.body}</p>}
+      <p>{node.body}</p>
       {node.toolLabel ? <small className={styles.toolLabel}>{node.toolLabel}</small> : null}
       {!list ? <span className={styles.outputPort} aria-hidden="true" /> : null}
     </article>
@@ -337,10 +323,8 @@ export function CanvasShowcaseEditorEntry({ showcase }: { showcase: CanvasShareS
 
 export function CanvasShareShowcase({
   showcase,
-  mode = "preview",
 }: {
   showcase: CanvasShareShowcaseData;
-  mode?: "preview" | "workspace";
 }) {
   const router = useAppScopedRouter();
   const viewportRef = useRef<HTMLElement | null>(null);
@@ -369,17 +353,8 @@ export function CanvasShareShowcase({
     height: MIN_BOARD_HEIGHT,
   });
   const [statusMessage, setStatusMessage] = useState("");
-  const [statusSuccess, setStatusSuccess] = useState(false);
-  const [nodeBodies, setNodeBodies] = useState<Record<string, string>>(() => (
-    Object.fromEntries(showcase.nodes.map((node) => [node.id, node.body]))
-  ));
   const editorHref = `/youcai/free-canvas?showcase=${encodeURIComponent(showcase.id)}`;
-  const editable = mode === "workspace";
-  const draftKey = `youcai_canvas_workspace_draft:${showcase.id}`;
-  const nodes = useMemo(() => showcase.nodes.map((node) => ({
-    ...node,
-    body: nodeBodies[node.id] ?? node.body,
-  })), [nodeBodies, showcase.nodes]);
+  const nodes = showcase.nodes;
   const edges = useMemo(
     () => showcase.edges && showcase.edges.length > 0 ? showcase.edges : buildFallbackEdges(nodes),
     [nodes, showcase.edges],
@@ -571,33 +546,6 @@ export function CanvasShareShowcase({
 
   const zoomButtonStep = zoom <= 25 ? 2 : zoom <= 50 ? 5 : 10;
 
-  useEffect(() => {
-    const defaults = Object.fromEntries(showcase.nodes.map((node) => [node.id, node.body]));
-    if (!editable) {
-      setNodeBodies(defaults);
-      return;
-    }
-    try {
-      const raw = window.sessionStorage.getItem(draftKey);
-      if (!raw) {
-        setNodeBodies(defaults);
-        return;
-      }
-      const parsed = JSON.parse(raw) as { nodeBodies?: unknown };
-      if (!parsed.nodeBodies || typeof parsed.nodeBodies !== "object" || Array.isArray(parsed.nodeBodies)) {
-        setNodeBodies(defaults);
-        return;
-      }
-      const restored = Object.fromEntries(showcase.nodes.map((node) => {
-        const candidate = (parsed.nodeBodies as Record<string, unknown>)[node.id];
-        return [node.id, typeof candidate === "string" ? candidate : node.body];
-      }));
-      setNodeBodies(restored);
-    } catch {
-      setNodeBodies(defaults);
-    }
-  }, [draftKey, editable, showcase.nodes]);
-
   const prefetchEditor = useCallback(() => {
     router.prefetch(editorHref);
   }, [editorHref, router]);
@@ -606,33 +554,16 @@ export function CanvasShareShowcase({
     prefetchEditor();
     const saved = saveCanvasShowcaseReference(showcase);
     if (!saved) {
-      setStatusSuccess(false);
       setStatusMessage("无法保存复制蓝图，请确认浏览器允许会话存储后重试。");
       return;
     }
     router.push(`/youcai/free-canvas?showcase=${encodeURIComponent(showcase.id)}`);
   };
 
-  const saveWorkspaceDraft = () => {
-    try {
-      window.sessionStorage.setItem(draftKey, JSON.stringify({
-        schemaVersion: 1,
-        showcaseId: showcase.id,
-        nodeBodies,
-        savedAt: new Date().toISOString(),
-      }));
-      setStatusSuccess(true);
-      setStatusMessage("当前画布草稿已保存在本次浏览器会话中。");
-    } catch {
-      setStatusSuccess(false);
-      setStatusMessage("草稿保存失败，请确认浏览器允许会话存储后重试。");
-    }
-  };
-
   return (
     <div
       className={styles.page}
-      data-canvas-shell={editable ? "showcase-workspace" : "showcase-preview"}
+      data-canvas-shell="showcase-preview"
       data-showcase-id={showcase.id}
     >
       <header className={styles.toolbar}>
@@ -641,7 +572,7 @@ export function CanvasShareShowcase({
           <div className={styles.titleGroup}>
             <span>示例</span>
             <h1>{showcase.title}</h1>
-            <small>{editable ? "独立可编辑工作区" : "只读预览 · 复制后可编辑"}</small>
+            <small>只读预览 · 复制后可编辑</small>
           </div>
         </div>
 
@@ -657,18 +588,17 @@ export function CanvasShareShowcase({
           <button
             type="button"
             className={styles.continueButton}
-            onClick={editable ? saveWorkspaceDraft : continueCreating}
-            onPointerEnter={editable ? undefined : prefetchEditor}
-            onFocus={editable ? undefined : prefetchEditor}
+            onClick={continueCreating}
+            onPointerEnter={prefetchEditor}
+            onFocus={prefetchEditor}
           >
-            {editable ? <Save size={15} /> : <Copy size={15} />}
-            {editable ? "保存当前草稿" : "复制并继续创作"}
+            <Copy size={15} />复制并继续创作
           </button>
         </div>
       </header>
 
       {statusMessage ? (
-        <p role="status" className={styles.handoffError} data-success={statusSuccess || undefined}>
+        <p role="status" className={styles.handoffError}>
           {statusMessage}
         </p>
       ) : null}
@@ -711,8 +641,6 @@ export function CanvasShareShowcase({
                 <ShowcaseNodeCard
                   node={node}
                   position={layout.positions.get(node.id)}
-                  editable={editable}
-                  onBodyChange={(value) => setNodeBodies((current) => ({ ...current, [node.id]: value }))}
                   key={node.id}
                 />
               ))}
@@ -813,8 +741,6 @@ export function CanvasShareShowcase({
             <ShowcaseNodeCard
               node={node}
               list
-              editable={editable}
-              onBodyChange={(value) => setNodeBodies((current) => ({ ...current, [node.id]: value }))}
               key={node.id}
             />
           ))}

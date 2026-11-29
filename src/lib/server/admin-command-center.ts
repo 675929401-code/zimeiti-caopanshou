@@ -144,7 +144,7 @@ async function readRows(input: {
   id: string;
   label: string;
   source: string;
-  drilldownUrl: string;
+  drilldownUrl: string | null;
   staleAfterSeconds?: number | null;
   read: () => PromiseLike<ReadResult>;
 }): Promise<SourceDataset> {
@@ -203,7 +203,7 @@ async function readCount(input: {
   id: string;
   label: string;
   source: string;
-  drilldownUrl: string;
+  drilldownUrl: string | null;
   read: () => PromiseLike<ReadResult>;
 }): Promise<SourceDataset> {
   try {
@@ -265,7 +265,7 @@ function controlPlaneSource(input: {
   returnedRows: number;
   totalRows: number | null;
   errorCode?: string | null;
-  drilldownUrl: string;
+  drilldownUrl: string | null;
   staleAfterSeconds?: number | null;
 }): CommandCenterSourceStatus {
   return {
@@ -290,7 +290,7 @@ function unavailableControlPlaneSource(input: {
   id: string;
   label: string;
   source: string;
-  drilldownUrl: string;
+  drilldownUrl: string | null;
   errorCode: string;
 }): CommandCenterSourceStatus {
   return controlPlaneSource({
@@ -387,7 +387,7 @@ function skippedDataset(input: {
   id: string;
   label: string;
   source: string;
-  drilldownUrl: string;
+  drilldownUrl: string | null;
   staleAfterSeconds?: number | null;
 }): SourceDataset {
   return {
@@ -546,7 +546,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
       id: "tasks.llm",
       label: "对话任务",
       source: "llm_request_attempts",
-      drilldownUrl: "/admin?tab=health",
+      drilldownUrl: null,
       read: () => db.from("llm_request_attempts")
         .select("record_id,state,created_at,updated_at", { count: "exact" })
         .gte("created_at", from)
@@ -558,7 +558,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
       id: "tasks.image",
       label: "生图任务",
       source: "image_generation_requests",
-      drilldownUrl: "/admin?tab=health",
+      drilldownUrl: null,
       read: () => db.from("image_generation_requests")
         .select("record_id,state,delivery_state,created_at,updated_at", { count: "exact" })
         .gte("created_at", from)
@@ -570,7 +570,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
       id: "tasks.video",
       label: "视频任务",
       source: "video_tasks",
-      drilldownUrl: "/admin?tab=health",
+      drilldownUrl: null,
       read: () => db.from("video_tasks")
         .select("id,status,billing_state,created_at,completed_at", { count: "exact" })
         .gte("created_at", from)
@@ -582,7 +582,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
       id: "tasks.voice",
       label: "语音任务",
       source: "voice_generation_requests",
-      drilldownUrl: "/admin?tab=health",
+      drilldownUrl: null,
       read: () => db.from("voice_generation_requests")
         .select("id,state,started_at,updated_at,completed_at", { count: "exact" })
         .gte("started_at", from)
@@ -594,7 +594,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
       id: "tasks.extraction",
       label: "提取任务",
       source: "extraction_attempts",
-      drilldownUrl: "/admin?tab=health",
+      drilldownUrl: null,
       read: () => db.from("extraction_attempts")
         .select("record_id,state,created_at,updated_at", { count: "exact" })
         .gte("created_at", from)
@@ -699,11 +699,12 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
     }),
     readRowsFor("operations", {
       id: "operations.flight",
-      label: "运行飞行事件",
+      label: "故障记录",
       source: "operation_flight_events",
-      drilldownUrl: "/admin?tab=health",
+      drilldownUrl: null,
       read: () => db.from("operation_flight_events")
         .select("outcome,duration_ms,domain,source,occurred_at", { count: "exact" })
+        .eq("outcome", "error").contains("metadata", { capture: "fault-v1" })
         .gte("occurred_at", from)
         .order("occurred_at", { ascending: false })
         .limit(MAX_OPERATION_ROWS)
@@ -713,7 +714,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
       id: "operations.system-errors",
       label: "系统错误日志",
       source: "system_logs",
-      drilldownUrl: "/admin?tab=health",
+      drilldownUrl: null,
       read: () => db.from("system_logs")
         .select("level,created_at", { count: "exact" })
         .in("level", ["error", "critical"])
@@ -726,7 +727,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
       id: "operations.health",
       label: "持久化健康检查",
       source: "health_checks",
-      drilldownUrl: "/admin?tab=health",
+      drilldownUrl: null,
       staleAfterSeconds: 60 * 60,
       read: () => db.from("health_checks")
         .select("status,error_count,warning_count,created_at")
@@ -773,7 +774,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
     coverageRatio: horizontalScalePartialDimensions / horizontalScale.dimensions.length,
     returnedRows: horizontalScale.dimensions.length,
     totalRows: horizontalScale.dimensions.length,
-    drilldownUrl: "/admin?tab=health",
+    drilldownUrl: null,
   });
 
   const businessSources = [totalUsers.status, newUsers.status, activeUsers.status];
@@ -918,7 +919,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         unit: "count",
         definition: `最近 ${hours} 小时有界读取到的对话、生图、视频、语音和提取任务记录数。`,
         sources: taskSources,
-        drilldownUrl: "/admin?tab=health",
+        drilldownUrl: null,
       }),
       commandCenterMetric({
         id: "tasks.success-rate",
@@ -928,7 +929,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         definition: "明确成功任务 ÷（明确成功 + 明确失败）；未知、需对账和待交付不进入分母。",
         sources: taskSources,
         status: rateStatus(successRate, 98, 90),
-        drilldownUrl: "/admin?tab=health",
+        drilldownUrl: null,
       }),
       commandCenterMetric({
         id: "tasks.failed",
@@ -938,7 +939,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         definition: "耐久任务状态为 failed 或 error 的记录数。",
         sources: taskSources,
         status: countStatus(failed, 10),
-        drilldownUrl: "/admin?tab=health",
+        drilldownUrl: null,
       }),
       commandCenterMetric({
         id: "tasks.needs-attention",
@@ -948,7 +949,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         definition: "failed_unknown、reconciliation_required、recovery_required、unknown，以及生成完成但交付仍 held 的记录数。",
         sources: taskSources,
         status: countStatus(needsAttention, 5),
-        drilldownUrl: "/admin?tab=health",
+        drilldownUrl: null,
       }),
     ],
   };
@@ -1071,9 +1072,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
     ],
   };
 
-  const flightErrors = flightEvents.rows.filter((row) => row.outcome === "error").length;
-  const flightTotal = flightEvents.rows.length;
-  const flightErrorRate = commandCenterPercentage(flightErrors, flightTotal);
+  const flightErrors = sourceCount(flightEvents);
   const durations = flightEvents.rows.map((row) => finiteNumber(row.duration_ms)).filter((value): value is number => value != null && value >= 0);
   const p95 = percentile(durations, 0.95);
   const systemErrorCount = sourceCount(systemErrors);
@@ -1092,24 +1091,24 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
     description: "飞行日志、系统错误与持久化健康检查互相独立，任一缺源都会明确显示。",
     metrics: [
       commandCenterMetric({
-        id: "operations.error-rate",
-        label: "运行错误率",
-        value: flightErrorRate,
-        unit: "percent",
-        definition: `最近 ${hours} 小时有界 operation_flight_events 中 outcome=error 的占比。`,
+        id: "operations.fault-count",
+        label: "已记录故障",
+        value: flightErrors,
+        unit: "count",
+        definition: `最近 ${hours} 小时的故障记录数。`,
         sources: [flightEvents.status],
-        status: flightErrorRate == null ? "unknown" : flightErrorRate >= 5 ? "critical" : flightErrorRate >= 1 ? "warning" : "healthy",
-        drilldownUrl: "/admin?tab=health",
+        status: flightErrors == null ? "unknown" : flightErrors > 0 ? "warning" : "healthy",
+        drilldownUrl: null,
       }),
       commandCenterMetric({
         id: "operations.p95-duration",
-        label: "P95 业务耗时",
+        label: "故障耗时 P95",
         value: p95,
         unit: "milliseconds",
-        definition: "有 duration_ms 的飞行事件 P95；不含缺少耗时证据的事件。",
+        definition: "有耗时记录的故障样本 P95。",
         sources: [flightEvents.status],
         status: p95 == null ? "unknown" : p95 >= 10_000 ? "critical" : p95 >= 3_000 ? "warning" : "healthy",
-        drilldownUrl: "/admin?tab=health",
+        drilldownUrl: null,
       }),
       commandCenterMetric({
         id: "operations.system-errors",
@@ -1119,7 +1118,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         definition: `最近 ${hours} 小时 system_logs 中 error 或 critical 的精确记录数。`,
         sources: [systemErrors.status],
         status: countStatus(systemErrorCount, 10),
-        drilldownUrl: "/admin?tab=health",
+        drilldownUrl: null,
       }),
       commandCenterMetric({
         id: "operations.health-state",
@@ -1129,7 +1128,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         definition: "health_checks 最近一条持久化诊断状态；不是当前请求临时生成的假健康值。",
         sources: [latestHealth.status],
         status: healthStatus,
-        drilldownUrl: "/admin?tab=health",
+        drilldownUrl: null,
       }),
       commandCenterMetric({
         id: "operations.horizontal-scale-readiness",
@@ -1139,7 +1138,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         definition: "源码审计中仅部分具备基础的扩展维度数；当前仍是单 Web，容量目标尚未压测，不能解释为可扩容实例数或吞吐能力。",
         sources: [horizontalScaleSource],
         status: "warning",
-        drilldownUrl: "/admin?tab=health",
+        drilldownUrl: null,
       }),
     ],
   };
@@ -1159,13 +1158,13 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         coverageRatio: projectCoverageRatio,
         returnedRows: projectRegistry.projects.length + projectRegistry.workspaces.length + projectRegistry.sourceMappings.length,
         totalRows: projectRegistry.projects.length + projectRegistry.workspaces.length + projectRegistry.sourceMappings.length,
-        drilldownUrl: "/admin?tab=dashboard",
+        drilldownUrl: null,
       })
     : unavailableControlPlaneSource({
         id: "governance.project-registry",
         label: "项目注册表",
         source: "project_registry_control_plane",
-        drilldownUrl: "/admin?tab=dashboard",
+        drilldownUrl: null,
         errorCode: "PROJECT_REGISTRY_READ_FAILED",
       });
 
@@ -1207,13 +1206,13 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         coverageRatio: sloCoverageRatio,
         returnedRows: Object.values(incidentSlo.database.tableCounts).reduce((total, value) => total + value, 0),
         totalRows: null,
-        drilldownUrl: "/admin?tab=health",
+        drilldownUrl: null,
       })
     : unavailableControlPlaneSource({
         id: "governance.incident-slo",
         label: "事故与 SLO 控制平面",
         source: "incident_slo_control_plane",
-        drilldownUrl: "/admin?tab=health",
+        drilldownUrl: null,
         errorCode: "INCIDENT_SLO_STATUS_UNAVAILABLE",
       });
 
@@ -1232,13 +1231,13 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         coverageRatio: backupCoverageRatio,
         returnedRows: backupRestore.targets.length + backupRestore.runs.length + backupRestore.drills.length,
         totalRows: null,
-        drilldownUrl: "/admin?tab=backup",
+        drilldownUrl: null,
       })
     : unavailableControlPlaneSource({
         id: "governance.backup-restore",
         label: "备份与恢复证据",
         source: "backup_restore_control_plane",
-        drilldownUrl: "/admin?tab=backup",
+        drilldownUrl: null,
         errorCode: "BACKUP_RESTORE_STATUS_UNAVAILABLE",
       });
 
@@ -1360,7 +1359,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         definition: "已验证工作区路由映射数 ÷ 目录中应登记工作区数。",
         sources: [projectControlSource],
         status: projectRegistry?.consistency.workspaceCoverage.unavailable === 0 ? "healthy" : "warning",
-        drilldownUrl: "/admin?tab=dashboard",
+        drilldownUrl: null,
       }),
       commandCenterMetric({
         id: "governance.unregistered-sources",
@@ -1370,7 +1369,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         definition: "任务、账单或通知来源缺少可验证 project_key 的数量；不会按表名猜测归属。",
         sources: [projectControlSource],
         status: countStatus(projectSourceCoverage?.unregistered ?? null, 1),
-        drilldownUrl: "/admin?tab=dashboard",
+        drilldownUrl: null,
       }),
       commandCenterMetric({
         id: "governance.message-integration",
@@ -1464,7 +1463,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         definition: "SLO 采集器接入后才显示活动事故；当前仅有控制面时不以 0 冒充无事故。",
         sources: [incidentControlSource],
         status: incidentCollectorsConnected ? countStatus(incidentSlo?.database.incidents.active ?? null, 1) : "warning",
-        drilldownUrl: "/admin?tab=health",
+        drilldownUrl: null,
       }),
       commandCenterMetric({
         id: "governance.slo-coverage",
@@ -1474,7 +1473,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         definition: "有可用测量窗口的 SLO 定义 ÷ 全部 SLO 定义；未接采集器时显示不可用。",
         sources: [incidentControlSource],
         status: incidentCollectorsConnected ? rateStatus(sloCoverageRatio == null ? null : sloCoverageRatio * 100, 100, 80) : "warning",
-        drilldownUrl: "/admin?tab=health",
+        drilldownUrl: null,
       }),
       commandCenterMetric({
         id: "governance.verified-backups",
@@ -1484,7 +1483,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         definition: "具有恢复点、manifest、校验和和产物回执的目标数；政策目标不计为完成。",
         sources: [backupControlSource],
         status: verifiedBackups === backupCoverage?.expectedTargets && verifiedBackups !== null ? "healthy" : "warning",
-        drilldownUrl: "/admin?tab=backup",
+        drilldownUrl: null,
       }),
       commandCenterMetric({
         id: "governance.verified-restore-drills",
@@ -1494,7 +1493,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
         definition: "完成隔离、零生产写入、关键数据检查和 RPO/RTO 回执的目标数。",
         sources: [backupControlSource],
         status: verifiedRestoreDrills === backupRestore?.consistency.restoreDrillCoverage.expectedTargets && verifiedRestoreDrills !== null ? "healthy" : "warning",
-        drilldownUrl: "/admin?tab=backup",
+        drilldownUrl: null,
       }),
     ],
   };

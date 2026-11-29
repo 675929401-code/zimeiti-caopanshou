@@ -23,7 +23,7 @@ const videoLesson='智能编导第 2 课，00:16 观察素材，00:33 拆解，0
 const imageLesson='图片创作第 3 课，文字、参考图和原图分别用于生成、图生图或局部替换。按当前卡片单独检查参考职责与结果。';
 
 export function scenePromptWorkbench():ScenePromptEntry[]{
- const config=currentPublishedCommerceConfiguration(), catalog=directorCatalog(), routes=operations(), base=baselinePromptTemplates();
+ const config=currentPublishedCommerceConfiguration(), catalog=directorCatalog('admin'), routes=operations(), base=baselinePromptTemplates();
  const rows:ScenePromptEntry[]=[], used=new Set<string>();
  function add(id:string,name:string,group:ScenePromptEntry['group'],category:string,operation:string,ruleId:string,observation?:string,scene?:DirectorScene){
   const route=routes.find(r=>r.id===operation);

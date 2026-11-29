@@ -11,7 +11,7 @@ const DEFAULT_MAX_VIDEO_BYTES = 512 * 1024 * 1024;
  * ffmpeg 在本机写不进 Windows 的 %TEMP%（Image2 I/O error），
  * 临时目录默认放在应用运行目录下，可用 VIDEO_TEMP_DIR 覆盖。
  */
-async function createMediaTempDir(prefix: string): Promise<string> {
+export async function createMediaTempDir(prefix: string): Promise<string> {
   const configured = process.env.VIDEO_TEMP_DIR?.trim();
   const root = configured || path.join(resolveAppRuntimeDir(), "tmp");
   await fs.mkdir(/* turbopackIgnore: true */ root, { recursive: true });

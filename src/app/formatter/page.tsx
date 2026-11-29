@@ -1,7 +1,9 @@
 "use client";
 
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useState, useCallback, useRef, useEffect, useLayoutEffect } from "react";
 import { useRouter } from "next/navigation";
+import { v7 as uuidV7 } from "uuid";
+import { readFormatterRecord, type FormatterRecord } from "./history-save-receipt";
 import { copyToClipboard } from "@/lib/utils";
 import { Trash2, Zap, Copy, Check, Sparkles, ClipboardPaste, History, X, Clock, FileText } from "lucide-react";
 import { SubPageHeader, NavButton } from "@/components/sub-page-header";
@@ -27,7 +29,9 @@ function formatText(input: string): string {
     .split("\n")
     .map((line) => line.replace(/^[\s\t　]+/, "").trim())
     .filter(Boolean)
-    .join("")
+    .join("\n")
+    .replace(/([\p{Script=Latin}\p{Decimal_Number}])\n(?=[\p{Script=Latin}\p{Decimal_Number}])/gu, "$1 ")
+    .replace(/\n/g, "")
     .replace(/[^\S\r\n]+/g, " ")
     .replace(/([\u4e00-\u9fff])[^\S\r\n]+(?=[\u4e00-\u9fff])/g, "$1")
     .replace(/([\u4e00-\u9fff])[^\S\r\n]+([，。！？、；：“”‘’「」『』（）【】《》〈〉])/g, "$1$2")
@@ -44,23 +48,20 @@ function getTextStats(text: string) {
   return { chars, lines, paragraphs };
 }
 
-/* ───────── 历史记录类型 ───────── */
-interface FormatterRecord {
-  id: string;
-  title: string;
-  original_text?: string;
-  result_text?: string;
-  char_count: number;
-  line_count: number;
-  created_at: string;
-}
-
-type FormatterHistorySaveStatus = "idle" | "saving" | "saved" | "failed";
+type FormatterHistorySaveStatus = "idle" | "saving" | "saved" | "unconfirmed" | "legacy_unconfirmed" | "failed";
 
 type FormatterHistorySaveDraft = {
+  operationId: string;
   original: string;
   result: string;
   rules: Record<string, boolean>;
+};
+
+const terminalSaveMessages: Record<string, string> = {
+  deleted: "该记录已删除，当前排版结果仍可复制。",
+  expired: "已超过保存确认时限。结果仍可复制，也可以打开历史核对。",
+  clock_skew: "设备时间偏差较大。请校准时间后再保存，当前结果仍可复制。",
+  conflict: "本次保存编号已用于另一份内容。当前结果仍可复制。",
 };
 
 function formatTime(iso: string): string {
@@ -109,6 +110,11 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
   const [historySaveMessage, setHistorySaveMessage] = useState("");
   const [pendingHistorySave, setPendingHistorySave] = useState<FormatterHistorySaveDraft | null>(null);
   const historySaveRequestRef = useRef(0);
+
+  useLayoutEffect(() => () => {
+    // Account or route changes retire pending replies before a follow-up write.
+    historySaveRequestRef.current += 1;
+  }, []);
 
   useEffect(() => {
     const keys = [
@@ -165,52 +171,92 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
     if (showHistory && authToken) loadHistory();
   }, [showHistory, authToken, loadHistory]);
 
+  const openHistory = useCallback(() => {
+    if (showHistory) void loadHistory();
+    else setShowHistory(true);
+  }, [loadHistory, showHistory]);
+
   /* ─── 保存记录 ─── */
-  const saveRecord = useCallback(async (draft: FormatterHistorySaveDraft) => {
-    if (!draft.result.trim()) return false;
+  const saveRecord = useCallback(async (draft: FormatterHistorySaveDraft, confirmOnly = false) => {
+    if (!draft.result.trim()) return;
     const requestId = ++historySaveRequestRef.current;
-    if (!authToken) {
+    if (!authToken || !ownerUserId) {
       setPendingHistorySave(null);
       setHistorySaveStatus("failed");
       setHistorySaveMessage("当前未登录，排版结果仅保留在本页。");
-      return false;
+      return;
     }
+    const isCurrent = () => historySaveRequestRef.current === requestId;
     setPendingHistorySave(draft);
     setHistorySaveStatus("saving");
-    setHistorySaveMessage("正在保存到账号历史…");
+    setHistorySaveMessage(confirmOnly ? "正在确认保存状态…" : "正在保存到账号历史…");
+    const endpoint = "/api/formatter/history";
+    const authorization = { Authorization: `Bearer ${authToken}` };
+    const postRecord = (legacy = false) => fetch(endpoint, {
+      method: "POST",
+      headers: { ...authorization, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...(!legacy ? { operation_id: draft.operationId } : {}),
+        title: getPreview(draft.original, 30),
+        original_text: draft.original,
+        result_text: draft.result,
+        rules: draft.rules,
+      }),
+    });
+    let legacyAttempt = false;
     try {
-      const response = await fetch("/api/formatter/history", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
-        body: JSON.stringify({
-          title: getPreview(draft.original, 30),
-          original_text: draft.original,
-          result_text: draft.result,
-          char_count: draft.result.length,
-          line_count: draft.result.split("\n").length,
-          rules: draft.rules,
-        }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "排版结果未保存到历史");
-      if (historySaveRequestRef.current !== requestId) return false;
-      if (data.record?.id) {
-        setHistoryList((current) => [
-          data.record as FormatterRecord,
-          ...current.filter((record) => record.id !== data.record.id),
-        ].slice(0, 100));
+      let response = confirmOnly
+        ? await fetch(`${endpoint}?operation_id=${encodeURIComponent(draft.operationId)}`, { headers: authorization, cache: "no-store" })
+        : await postRecord();
+      let data = await response.json().catch(() => ({}));
+      if (!isCurrent()) return;
+
+      if (confirmOnly && response.ok && data.operation_id === draft.operationId && data.state === "not_written") {
+        response = await postRecord();
+        data = await response.json().catch(() => ({}));
+        if (!isCurrent()) return;
       }
-      setPendingHistorySave(null);
-      setHistorySaveStatus("saved");
-      setHistorySaveMessage("已保存到账号历史");
-      return true;
-    } catch (error) {
-      if (historySaveRequestRef.current !== requestId) return false;
-      setHistorySaveStatus("failed");
-      setHistorySaveMessage(error instanceof Error ? error.message : "排版结果未保存到历史");
-      return false;
+      if (response.status === 501 && data.operation_id === draft.operationId && data.state === "legacy_only") {
+        // Only allow the legacy write after a fresh first attempt confirms the RPC was absent.
+        legacyAttempt = true;
+        if (!confirmOnly) {
+          response = await postRecord(true);
+          data = await response.json().catch(() => ({}));
+          if (!isCurrent()) return;
+        }
+      }
+
+      const receiptMatches = data.operation_id === draft.operationId;
+      const record = response.ok && (legacyAttempt || (receiptMatches && data.state === "saved"))
+        ? readFormatterRecord(data.record)
+        : null;
+      if (record) {
+        setHistoryList(current => [record, ...current.filter(item => item.id !== record.id)].slice(0, 100));
+        setPendingHistorySave(null);
+        setHistorySaveStatus("saved");
+        setHistorySaveMessage("已保存到账号历史");
+        return;
+      }
+      const terminalMessage = receiptMatches && typeof data.state === "string"
+        && Object.hasOwn(terminalSaveMessages, data.state) ? terminalSaveMessages[data.state] : "";
+      const validationMessage = [400, 413].includes(response.status)
+        && typeof data.code === "string" && data.code.startsWith("HISTORY_")
+        && typeof data.error === "string" ? data.error : "";
+      if (terminalMessage || validationMessage) {
+        setPendingHistorySave(null);
+        setHistorySaveStatus("failed");
+        setHistorySaveMessage(terminalMessage || validationMessage);
+        return;
+      }
+    } catch {
+      // A lost or unreadable response may follow a committed write.
     }
-  }, [authToken]);
+    if (!isCurrent()) return;
+    setHistorySaveStatus(legacyAttempt ? "legacy_unconfirmed" : "unconfirmed");
+    setHistorySaveMessage(legacyAttempt
+      ? "未收到可确认的保存结果。请先查看账号历史，当前排版结果仍可复制。"
+      : "未能确认是否已保存。当前结果仍可复制，可重新核对保存状态。");
+  }, [authToken, ownerUserId]);
 
   /* ─── 删除记录 ─── */
   const deleteRecord = useCallback(async (id: string) => {
@@ -231,15 +277,16 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
 
   const handleFormat = useCallback(async () => {
     const result = formatText(inputText);
+    if (!result || historySaveStatus === "saving") return;
+    if (pendingHistorySave?.original === inputText && pendingHistorySave.result === result) {
+      if (historySaveStatus === "legacy_unconfirmed") openHistory();
+      else await saveRecord(pendingHistorySave, true);
+      return;
+    }
     setOutputText(result);
     setFormatterNotice("已完成去空格、去空行、去缩进并合并段落。");
-    await saveRecord({ original: inputText, result, rules: { ...FIXED_FORMAT_RULES } });
-  }, [inputText, saveRecord]);
-
-  const retryHistorySave = useCallback(async () => {
-    if (!pendingHistorySave || historySaveStatus === "saving") return;
-    await saveRecord(pendingHistorySave);
-  }, [historySaveStatus, pendingHistorySave, saveRecord]);
+    await saveRecord({ operationId: uuidV7(), original: inputText, result, rules: { ...FIXED_FORMAT_RULES } });
+  }, [historySaveStatus, inputText, openHistory, pendingHistorySave, saveRecord]);
 
   const handleClear = useCallback(() => {
     historySaveRequestRef.current += 1;
@@ -383,15 +430,18 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
       )}
       {historySaveStatus !== "idle" && (
         <div
-          role={historySaveStatus === "failed" ? "alert" : "status"}
+          role={historySaveStatus === "saving" || historySaveStatus === "saved" ? "status" : "alert"}
           aria-live="polite"
-          className={`mx-auto mt-2 flex w-[calc(100%-1.5rem)] max-w-[1400px] items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${historySaveStatus === "failed" ? "border-red-400/30 bg-red-400/10 text-[var(--error)]" : historySaveStatus === "saved" ? "border-emerald-400/30 bg-emerald-400/10 text-[var(--success)]" : "border-[var(--border)] bg-[var(--accent)]/40 text-[var(--muted-foreground)]"}`}
+          className={`mx-auto mt-2 flex w-[calc(100%-1.5rem)] max-w-[1400px] items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${historySaveStatus === "saved" ? "border-emerald-400/30 bg-emerald-400/10 text-[var(--success)]" : historySaveStatus === "saving" ? "border-[var(--border)] bg-[var(--accent)]/40 text-[var(--muted-foreground)]" : "border-red-400/30 bg-red-400/10 text-[var(--error)]"}`}
         >
           <span>{historySaveMessage}</span>
-          {historySaveStatus === "failed" && pendingHistorySave && (
-            <button type="button" className="shrink-0 font-semibold underline" onClick={() => void retryHistorySave()}>
-              重新保存
+          {historySaveStatus === "unconfirmed" && pendingHistorySave && (
+            <button type="button" className="shrink-0 font-semibold underline" onClick={() => void saveRecord(pendingHistorySave, true)}>
+              确认保存状态
             </button>
+          )}
+          {historySaveStatus === "legacy_unconfirmed" && (
+            <button type="button" className="shrink-0 font-semibold underline" onClick={openHistory}>查看历史</button>
           )}
         </div>
       )}

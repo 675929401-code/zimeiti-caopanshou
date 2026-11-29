@@ -817,6 +817,7 @@ export class DatabaseImageExactlyOnceStore implements ImageExactlyOnceStore {
     userId: string;
     clientIdempotencyKey: string;
     clientTraceId: string;
+    acceptRecord?: (record: ImageExactlyOnceRecord) => boolean | Promise<boolean>;
   }) {
     validateStrictImageClientKeys(input.clientIdempotencyKey, input.clientTraceId);
     const recordId = sha256(`${input.userId}\u0000${input.clientIdempotencyKey}`);
@@ -831,6 +832,7 @@ export class DatabaseImageExactlyOnceStore implements ImageExactlyOnceStore {
       if (!data) return null;
       const record = databaseRowToRecord(data as DatabaseImageExactlyOnceRow);
       if (record.userHash !== sha256(input.userId)) return null;
+      if (input.acceptRecord && !await input.acceptRecord(record)) return null;
       if (record.clientTraceId !== input.clientTraceId) {
         throw new ImageExactlyOnceError(
           "IMAGE_IDEMPOTENCY_TRACE_CONFLICT",

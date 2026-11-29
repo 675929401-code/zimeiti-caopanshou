@@ -1,6 +1,6 @@
 "use client";
-import { PartnerMenuLink } from "@/components/partner-entry";
 
+import { PartnerMenuLink } from "@/components/partner-entry";
 import { useApp } from "@/contexts/app-context";
 import { FeatureComingSoonOverlay } from "@/components/feature-coming-soon-gate";
 import { toast } from "sonner";
@@ -24,9 +24,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { UserThemeSwitcher } from "@/components/user-theme-switcher";
-import { ToolboxMenu } from "@/components/toolbox-menu";
+import { FeedbackComposer, feedbackOrigin, type FeedbackOrigin } from "@/components/member-feedback-composer";
 import { resolveAgentAvatarUrl, resolveAvatarUrl } from "@/lib/utils";
 import { getSemanticAgentAvatarFallback } from "@/lib/agent-avatar-aliases";
+import { SHORTCUT_LAYOUT_UPDATE, hasValidShortcutDestination, safeShortcutSvg } from "@/lib/shortcut-layout";
 import {
   handlePlatformBrandLogoError,
   platformBrandLogoUrl,
@@ -43,7 +44,7 @@ import { PresetDialog } from "@/components/preset-dialog";
 import type { PresetField } from "@/types/coze";
 import { useRouter, usePathname } from "next/navigation";
 import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties, type SyntheticEvent } from "react";
-import { getPrimaryNavigationLabelForRoute, requestMarketplaceShowAll } from "@/lib/marketplace-navigation";
+import { requestMarketplaceShowAll } from "@/lib/marketplace-navigation";
 import { featurePermissionForPath } from "@/lib/member-permissions";
 import { useMemberPermissions } from "@/components/member-permission-boundary";
 import { MANGA_WORKBENCH_AGENT_ID } from "@/lib/virtual-chat-agents";
@@ -162,6 +163,8 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
 
   const { agents, conversations, activeConversationId, pinnedAgentIds, auth, view } = state;
   const user = auth?.user;
+  const [feedbackSource,setFeedbackSource] = useState<{ owner: string; origin: FeedbackOrigin } | null>(null);
+  useEffect(() => { setFeedbackSource(null); }, [user?.id]);
   const isAdmin = user?.role === 'admin';
   const grantedFeatureKeys = useMemo(
     () => new Set(memberPermission.snapshot?.featureNavigationKeys || []),
@@ -221,179 +224,12 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
     link_type: string;
     link_value: string;
   }
-  // 作品历史已从快捷导航移除；后台遗留的同名快捷项只做过滤，不再渲染入口。
-  const TOOLBOX_SHORTCUT: ShortcutItem = {
-    id: "toolbox",
-    title: "效率工具",
-    icon_svg: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9l-3.8 3.8z"/>',
-    icon_color: "#22c55e",
-    link_type: "internal",
-    link_value: "/tools",
-  };
-  const STORYBOARD_WORKBENCH_SHORTCUT: ShortcutItem = {
-    id: "storyboard-workbench",
-    title: "分镜编排",
-    icon_svg: '<path d="M4 11h16v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 11 6.5 5H10l-2.5 6M10 11l2.5-6H16l-2.5 6M16 11l2.5-6H20"/><path d="M4 5h16"/>',
-    icon_color: "#f59e0b",
-    link_type: "internal",
-    link_value: "/storyboard-workbench",
-  };
-  const YOUCAI_STUDIO_SHORTCUT: ShortcutItem = {
-    id: "youcai-studio",
-    title: "漫剧创作",
-    icon_svg: '<path d="m12 3-1.2 3.5a3 3 0 0 1-1.9 1.9L5.4 9.6l3.5 1.2a3 3 0 0 1 1.9 1.9L12 16.2l1.2-3.5a3 3 0 0 1 1.9-1.9l3.5-1.2-3.5-1.2a3 3 0 0 1-1.9-1.9z"/><path d="m18.5 15-.7 2a2 2 0 0 1-1.3 1.3l-2 .7 2 .7a2 2 0 0 1 1.3 1.3l.7 2 .7-2a2 2 0 0 1 1.3-1.3l2-.7-2-.7a2 2 0 0 1-1.3-1.3z"/>',
-    icon_color: "#8b5cf6",
-    link_type: "internal",
-    link_value: "/youcai",
-  };
-  const COVER_STUDIO_SHORTCUT: ShortcutItem = {
-    id: "cover-studio",
-    title: "封面设计",
-    icon_svg: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
-    icon_color: "#ec4899",
-    link_type: "internal",
-    link_value: "/cover",
-  };
-  const COMMERCE_AGENT_SHORTCUT: ShortcutItem = {
-    id: "commerce-agent",
-    title: "带货创作",
-    icon_svg: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
-    icon_color: "#f97316",
-    link_type: "internal",
-    link_value: "/commerce",
-  };
-  const PUBLISH_CENTER_SHORTCUT: ShortcutItem = {
-    id: "publish-center",
-    title: "发布中心",
-    icon_svg: '<path d="m3 11 18-7-7 18-3-8-8-3Z"/><path d="m11 14 10-10"/>',
-    icon_color: "#a855f7",
-    link_type: "internal",
-    link_value: "/publish-center",
-  };
-  const isFormatterShortcut = (item: ShortcutItem) => {
-    const title = repairMojibake(item.title);
-    return item.link_value === "/formatter" || title === "格式" || title === "格式去除";
-  };
-  const isSegmentShortcut = (item: ShortcutItem) => {
-    const title = repairMojibake(item.title);
-    return item.link_value === "/segmenter" || title === "智能分段" || title === "分段工具";
-  };
-  const isExtractShortcut = (item: ShortcutItem) => {
-    const title = repairMojibake(item.title);
-    return item.id === "copy-extract" || item.link_value === "/tools?tab=text" || item.link_value === "/extract" || title === "文案提取" || title === "视频提取" || title === "视频文案提取" || title === "网页提取";
-  };
-  const isToolboxShortcut = (item: ShortcutItem) =>
-    item.id === "toolbox" || item.link_value === "/tools" || ["工具箱", "效率工具"].includes(repairMojibake(item.title));
-  const isVideoShortcut = (item: ShortcutItem) => {
-    const title = repairMojibake(item.title);
-    return item.link_value === "/video" || title === "视频制作" || title === "视频工坊" || title === "视频创作";
-  };
-  const isShortDramaShortcut = (item: ShortcutItem) => {
-    const title = repairMojibake(item.title);
-    return item.id === "short-drama" || item.link_value === "/short-drama" || title === "影视工坊" || title === "短剧工坊";
-  };
-  const isYoucaiStudioShortcut = (item: ShortcutItem) => {
-    const title = repairMojibake(item.title);
-    return item.id === "youcai-studio" || item.link_value === "/youcai" || title === "漫剧工作台" || title === "漫剧创作" || title === "有彩创作" || title === "有彩视界";
-  };
-  const isImageWorkbenchShortcut = (item: ShortcutItem) => {
-    const title = repairMojibake(item.title);
-    return (
-    item.link_value === "/image-workbench" ||
-      title === "AI生图工作台" ||
-      title === "3D动画工作流" ||
-      title === "3D动画"
-    );
-  };
-  const isStoryboardWorkbenchShortcut = (item: ShortcutItem) => {
-    const title = repairMojibake(item.title);
-    return item.id === "storyboard-workbench" || item.link_value === "/storyboard-workbench" || title === "分镜工作台" || title === "分镜编排";
-  };
-  const isLegacyFreeCanvasShortcut = (item: ShortcutItem) => {
-    const title = repairMojibake(item.title);
-    return item.link_value === "/free-canvas" || title === "自由画布";
-  };
-  const isDigitalHumanShortcut = (item: ShortcutItem) => {
-    const title = repairMojibake(item.title);
-    return item.link_value === "/digital-human" || title === "AI数字人" || title === "Users AI数字人";
-  };
-  const isRetiredExternalWorkbenchShortcut = (item: ShortcutItem) => {
-    const title = repairMojibake(item.title);
-    const compactTitle = title.replace(/\s+/g, "").toLowerCase();
-    const legacyCode = ["a", "i", "d"].join("");
-    const manju = ["漫", "剧"].join("");
-    return (
-      item.id === `${legacyCode}-studio` ||
-      item.link_value === `/${legacyCode}` ||
-      item.link_value === `${legacyCode}-launch` ||
-      compactTitle.includes(legacyCode) ||
-      compactTitle.includes(`ai${manju}`) ||
-      compactTitle.includes(`${manju}工作台`) ||
-      compactTitle.includes(`${manju}平台`)
-    );
-  };
-  const isMediaHistoryShortcut = (item: ShortcutItem) =>
-    item.id === "media-history" || item.link_value === "/media-history" || repairMojibake(item.title) === "作品历史";
-  const isCoverStudioShortcut = (item: ShortcutItem) =>
-    item.id === "cover-studio" || item.link_value === "/cover" || ["封面制作", "封面设计"].includes(repairMojibake(item.title));
-  const isCommerceAgentShortcut = (item: ShortcutItem) =>
-    item.id === "commerce-agent" || item.link_value === "/commerce" || ["带货agent", "带货创作"].includes(repairMojibake(item.title).replace(/\s+/g, "").toLowerCase());
-  const isPublishCenterShortcut = (item: ShortcutItem) =>
-    item.id === "publish-center" || item.link_value.split("?")[0] === "/publish-center" || repairMojibake(item.title) === "发布中心";
-  const isAgentShortcut = (item: ShortcutItem) =>
-    item.id === "fb4" ||
-    item.link_value === "/agents" ||
-    item.link_value === "agents" ||
-    item.title.toLowerCase() === "agent" ||
-    item.title.includes("\u667a\u80fd\u4f53");
-  const normalizeShortcuts = (items: ShortcutItem[]) => {
-    const next = items.filter((item) =>
-      !isFormatterShortcut(item) &&
-      !isSegmentShortcut(item) &&
-      !isExtractShortcut(item) &&
-      !isToolboxShortcut(item) &&
-      !isShortDramaShortcut(item) &&
-      !isYoucaiStudioShortcut(item) &&
-      !isAgentShortcut(item) &&
-      !isImageWorkbenchShortcut(item) &&
-      !isStoryboardWorkbenchShortcut(item) &&
-      !isDigitalHumanShortcut(item) &&
-      !isRetiredExternalWorkbenchShortcut(item) &&
-      !isLegacyFreeCanvasShortcut(item) &&
-      !isMediaHistoryShortcut(item) &&
-      !isCoverStudioShortcut(item) &&
-      !isPublishCenterShortcut(item) &&
-      !isCommerceAgentShortcut(item)
-    );
-    // 作品历史不再插入快捷导航；应用广场由后台记录或兜底列表保持首位。
-    const imageInsertAfter = next.findIndex(isVideoShortcut);
-    const creativeInsertIndex = imageInsertAfter >= 0 ? imageInsertAfter + 1 : next.length;
-    next.splice(
-      creativeInsertIndex,
-      0,
-      YOUCAI_STUDIO_SHORTCUT,
-      TOOLBOX_SHORTCUT,
-    );
-    next.push(STORYBOARD_WORKBENCH_SHORTCUT, COVER_STUDIO_SHORTCUT, PUBLISH_CENTER_SHORTCUT, COMMERCE_AGENT_SHORTCUT);
-    return next;
-  };
-
-  // 兜底默认图标（API 失败时使用，保持原有体验）
-  const FALLBACK_SHORTCUTS: ShortcutItem[] = [
-    { id: "fb1", title: "应用广场", icon_svg: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>', icon_color: "#68c7b4", link_type: "action", link_value: "marketplace" },
-    { id: "fb5", title: "视频创作", icon_svg: '<rect x="2" y="3" width="20" height="14" rx="2.5"/><path d="m10 9 5 3-5 3z"/><path d="M2 21h20"/>', icon_color: "#68c7b4", link_type: "internal", link_value: "/video" },
-    YOUCAI_STUDIO_SHORTCUT,
-    STORYBOARD_WORKBENCH_SHORTCUT,
-    COVER_STUDIO_SHORTCUT,
-    PUBLISH_CENTER_SHORTCUT,
-    COMMERCE_AGENT_SHORTCUT,
-    { id: "fb6", title: "声音制作", icon_svg: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>', icon_color: "#68c7b4", link_type: "internal", link_value: "/voice-studio/workspace" },
-  ];
-  const [shortcuts, setShortcuts] = useState<ShortcutItem[]>(normalizeShortcuts(FALLBACK_SHORTCUTS));
+  const [shortcuts, setShortcuts] = useState<ShortcutItem[]>([]);
 
   const visibleShortcuts = useMemo(() => {
     if (memberPermission.status !== "ready") return [];
     return shortcuts.filter((item) => {
+      if (!hasValidShortcutDestination(item.link_type, item.link_value)) return false;
       const isMarketplace = item.link_value === "marketplace" || repairMojibake(item.title) === "应用广场";
       const required = isMarketplace
         ? "marketplace"
@@ -403,19 +239,29 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
   }, [grantedFeatureKeys, memberPermission.status, shortcuts]);
 
   useEffect(() => {
-    let cancelled = false;
-    fetch("/api/shortcuts").then((response) => response.json()).catch(() => ({})).then((shortcutData) => {
-      if (cancelled) return;
-      const source = Array.isArray(shortcutData?.shortcuts) && shortcutData.shortcuts.length > 0
-        ? shortcutData.shortcuts
-        : FALLBACK_SHORTCUTS;
-      setShortcuts(normalizeShortcuts(source));
-    });
-    return () => { cancelled = true; };
+    let sequence = 0;
+    const refresh = async () => {
+      const request = ++sequence;
+      try {
+        const response = await fetch("/api/shortcuts", { cache: "no-store" });
+        const data = await response.json();
+        if (response.ok && request === sequence && Array.isArray(data.shortcuts)) setShortcuts(data.shortcuts);
+      } catch { /* keep the last published shortcuts */ }
+    };
+    void refresh();
+    const onStorage = (event: StorageEvent) => { if (event.key === SHORTCUT_LAYOUT_UPDATE) void refresh(); };
+    window.addEventListener(SHORTCUT_LAYOUT_UPDATE, refresh);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      sequence++;
+      window.removeEventListener(SHORTCUT_LAYOUT_UPDATE, refresh);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   // 快捷图标点击处理
   const [comingSoonFeature, setComingSoonFeature] = useState<string | null>(null);
+  const closeComingSoonFeature = useCallback(() => setComingSoonFeature(null), []);
   const handleShortcutClick = useCallback((item: ShortcutItem) => {
     // 后台快捷项可能把“应用广场”保存成 internal；按标题也统一走主视图并重置筛选。
     if (item.link_value === "marketplace" || repairMojibake(item.title) === "应用广场") {
@@ -436,7 +282,7 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
       else router.push(item.link_value);
       onNavigate?.();
     } else if (item.link_type === "external") {
-      window.open(item.link_value, "_blank");
+      window.open(item.link_value, "_blank", "noopener");
     }
   }, [dispatch, onNavigate, router, state.auth.user?.role]);
 
@@ -599,6 +445,7 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
     >
       {/* 个人信息模块 */}
       <SidebarProfile />
+      {feedbackSource && feedbackSource.owner === user?.id && auth.token && <FeedbackComposer key={user.id} token={auth.token} origin={feedbackSource.origin} close={()=>setFeedbackSource(null)}/>}
       {/* 快捷导航入口 — 工具功能收拢到单一工具箱，其他业务保持独立入口 */}
       <div className="sidebar-shortcut-section px-3 pb-2.5 pt-2 border-b border-[var(--border)]/40">
         <div className="sidebar-tool-heading mb-2 flex items-center gap-1.5 px-1 text-[clamp(13px,calc(13px*var(--sidebar-scale,1)),15px)] font-bold text-[var(--muted-foreground)]">
@@ -608,25 +455,18 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
         </div>
         <div className="sidebar-shortcut-grid grid grid-cols-3 gap-2">
           {visibleShortcuts.map((item) => {
-            const displayTitle = getPrimaryNavigationLabelForRoute(item.link_value, item.title);
+            const displayTitle = repairMojibake(item.title);
             const isShortcutActive = item.link_value === "marketplace"
               ? pathname === "/" && state.view === "marketplace"
               : item.link_type === "internal" && item.link_value.startsWith("/")
                 ? pathname === item.link_value || pathname.startsWith(`${item.link_value}/`)
                 : false;
-            return item.id === "toolbox" ? (
-              <ToolboxMenu
-                key={item.id}
-                variant="sidebar"
-                style={{ "--shortcut-accent": item.icon_color } as CSSProperties}
-                onNavigate={() => {
-                  onNavigate?.();
-                }}
-              />
-            ) : (
+            return (
               <button
                 key={item.id}
-                onClick={() => handleShortcutClick(item)}
+                data-shortcut-id={item.id}
+                onClick={() => handleShortcutClick(item.link_value === "/tools" && item.link_type === "internal"
+                  ? { ...item, link_value: "/tools?tab=text" } : item)}
                 aria-current={isShortcutActive ? "page" : undefined}
                 className="sidebar-tool-card sidebar-shortcut-card group flex min-h-16 flex-col items-center justify-center gap-1 rounded-[10px] border border-[var(--border)] bg-[var(--card)] px-1 py-1 text-[var(--text-secondary)] transition-[transform,background-color,border-color,box-shadow] duration-200 hover:-translate-y-px hover:border-[var(--primary)]/35 hover:bg-[var(--accent)] hover:text-[var(--primary)] hover:shadow-sm"
                 style={{ "--shortcut-accent": item.icon_color } as CSSProperties}
@@ -641,7 +481,7 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
                     strokeWidth="1.8"
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    dangerouslySetInnerHTML={{ __html: item.icon_svg }}
+                    dangerouslySetInnerHTML={{ __html: safeShortcutSvg(item.icon_svg) }}
                   />
                 </span>
                 <span className="max-w-full text-center text-[clamp(13px,calc(13px*var(--sidebar-scale,1)),15px)] font-semibold leading-tight text-[var(--foreground)]">{displayTitle}</span>
@@ -867,6 +707,10 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
               <User className="w-4 h-4 mr-2" />
               个人中心
             </DropdownMenuItem>
+            {user && !isAdmin && <PartnerMenuLink id={user.id}/>}
+            <DropdownMenuItem onClick={()=>user && setFeedbackSource({ owner: user.id, origin: feedbackOrigin(view === "chat" ? activeConversationId : null) })} className="cursor-pointer">
+              <MessageSquare className="w-4 h-4 mr-2" />反馈问题
+            </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => router.push("/profile?tab=password")}
               className="cursor-pointer hover:bg-[var(--accent)] focus:bg-[var(--accent)]"
@@ -889,7 +733,6 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
               交易记录
             </DropdownMenuItem>
             <DropdownMenuSeparator className="bg-[var(--border)]" />
-            {user && !isAdmin && <PartnerMenuLink id={user.id}/>}
             {isAdmin && (
               <>
                 <DropdownMenuItem
@@ -939,7 +782,7 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
         </div>
       </div>
 
-      {comingSoonFeature && <FeatureComingSoonOverlay title={comingSoonFeature} onClose={() => setComingSoonFeature(null)} />}
+      {comingSoonFeature && <FeatureComingSoonOverlay title={comingSoonFeature} onClose={closeComingSoonFeature} />}
 
       {/* 预设配置弹窗 */}
       {presetAgent && (

@@ -1,4 +1,5 @@
 export const videoPath='/toolbox/video-generation',imagePath='/toolbox/image-generation';
+export const referenceRemixPath='/toolbox/hot-video-remix?mode=shots';
 export const groupKeys:Record<string,string>={'创意带货':'creative-selling','电商带货':'ecommerce','同城到店':'local-store','品牌广告':'brand','剧情短片':'drama','短剧编导':'short-drama','个人IP':'personal-ip'};
 export const sceneKeys:Record<string,string>={
   'ecommerce-spoken-selling':'spoken-product','ecommerce-promotion-conversion':'promotion','ecommerce-scene-seeding':'scenario-seeding',
@@ -20,4 +21,4 @@ export const imageKeys:Record<string,string>={
   'change-cloth':'virtual-try-on','product-use':'product-in-use','white-background':'white-background','clothing-redesign':'garment-variation',
   'background-change':'person-in-scene','portrait-realism':'photoreal-person','image-refine':'retouch'
 };
-export const scenarioPath:Record<string,string>={replicate:'/toolbox/hot-video-remix',detail:'/toolbox/ecommerce-image-set',ecommerce:videoPath+'?group=ecommerce',local:videoPath+'?group=local-store',brand:videoPath+'?group=brand',drama:videoPath+'?group=drama','image-create':imagePath};
+export const scenarioPath:Record<string,string>={replicate:referenceRemixPath,detail:'/toolbox/ecommerce-image-set',ecommerce:videoPath+'?group=ecommerce',local:videoPath+'?group=local-store',brand:videoPath+'?group=brand',drama:videoPath+'?group=drama','image-create':imagePath};

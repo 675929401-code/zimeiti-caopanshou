@@ -12,13 +12,11 @@
 }
 
 :global(html[data-theme="soft-white"][data-mode="light"]):has(.surfaceScope) {
-  --studio-toolbar: #fffefa;
-  --studio-card: #f4f8f8;
-  --studio-well: #eaf2f5;
-  --studio-edge: #c8dce0;
-  --marketplace-field: #f7faf9;
-  --marketplace-field-horizontal: rgba(32, 148, 137, .25);
-  --marketplace-field-vertical: rgba(59, 131, 185, .25);
+  --studio-toolbar: #fdfefb;
+  --studio-card: #ffffff;
+  --studio-well: #f2f6f3;
+  --studio-edge: #d7e1db;
+  --unified-workbench-shadow: 0 2px 8px -6px rgb(34 61 50 / 18%);
 }
 
 :global(html[data-theme="lattice"][data-mode="dark"]):has(.surfaceScope) {

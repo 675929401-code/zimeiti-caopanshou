@@ -8,12 +8,14 @@ import {
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { isVideoHistoryExpired, isVideoHistoryExplicitlyHidden } from "@/lib/video-history-policy";
 import { isStoryboardArchiveExpired, isStoryboardVideoTask, usableStoryboardArchive } from "@/lib/storyboard-video-archive-policy";
+import { STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
+import { isOwnedVideoPageTask } from "@/lib/server/video-workspace-source";
 
 export const dynamic = "force-dynamic";
 
 async function findTask(taskId: string, userId: string, isAdmin: boolean) {
   const supabase = getSupabaseClient();
-  const fields = "id, user_id, status, history_hidden_at, source_expired_at, storage_url, storyboard_archive_expires_at, task_label, billing_state, created_at, completed_at";
+  const fields = "id, user_id, status, history_hidden_at, source_expired_at, storage_url, storyboard_archive_expires_at, task_label, billing_state, created_at, completed_at, batch_id, client_request_id";
   let localQuery = supabase
     .from("video_tasks")
     .select(fields)
@@ -35,12 +37,14 @@ async function findTask(taskId: string, userId: string, isAdmin: boolean) {
   return (byExternal?.[0] as TicketTask | undefined) || null;
 }
 
-type TicketTask = { id: string; user_id: string; status: string; history_hidden_at?: string | null; source_expired_at?: string | null; storage_url?: string | null; storyboard_archive_expires_at?: string | null; task_label?: string | null; billing_state?: string | null; created_at?: string; completed_at?: string | null };
+type TicketTask = { id: string; user_id: string; status: string; history_hidden_at?: string | null; source_expired_at?: string | null; storage_url?: string | null; storyboard_archive_expires_at?: string | null; task_label?: string | null; billing_state?: string | null; created_at?: string; completed_at?: string | null; batch_id?: string | null; client_request_id?: string | null };
 
 export async function GET(request: NextRequest) {
   const authorization = await authorizeCurrentApiUser(request);
   if (!authorization.ok) return authorization.response;
   const user = authorization.user;
+  const storyboard = request.nextUrl.searchParams.get("surface") === STORYBOARD_WORKSPACE_SURFACE;
+  const videoPage = request.nextUrl.searchParams.get("surface") === "video-page";
 
   const taskId = request.nextUrl.searchParams.get("taskId") || "";
   const requestedScope = request.nextUrl.searchParams.get("scope");
@@ -56,7 +60,7 @@ export async function GET(request: NextRequest) {
   let task: Awaited<ReturnType<typeof findTask>>;
   try {
     task = await findTask(taskId, user.userId, false);
-    if (!task && user.role === "admin") {
+    if (!task && !storyboard && !videoPage && user.role === "admin") {
       const discovery = await authorizeMemberContentDiscovery(
         request,
         user,
@@ -70,10 +74,11 @@ export async function GET(request: NextRequest) {
       if (!discovery.ok) return discovery.response;
       task = await findTask(taskId, user.userId, true);
     }
+    if (videoPage && task && !await isOwnedVideoPageTask(user.userId, task)) task = null;
   } catch {
     return NextResponse.json({ error: "视频任务暂时无法读取" }, { status: 503 });
   }
-  if (!task) return NextResponse.json({ error: "任务不存在" }, { status: 404 });
+  if (!task || (storyboard && !isStoryboardVideoTask(task))) return NextResponse.json({ error: "任务不存在" }, { status: 404 });
   const contentAccess = await authorizeMemberContentAccess(
     request,
     { userId: user.userId, role: user.role },
@@ -103,6 +108,8 @@ export async function GET(request: NextRequest) {
     filename,
     source,
     forCapture,
+    storyboard,
+    videoPage,
   });
   return NextResponse.json({ url, expiresInSeconds: 15 * 60 });
 }

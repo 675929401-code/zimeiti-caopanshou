@@ -7,7 +7,7 @@ import { normalizeDisplayText } from '@/lib/display-normalization';
 import { adminPasswordError } from '@/lib/admin-password-policy';
 import { adminUserFieldsError, checkAdminUserIdentity } from '@/lib/admin-user-identity';
 import { adminUserVerificationKey } from '@/lib/admin-user-verification';
-import { authorizeAdminCapability, readAdminAccessSnapshot } from '@/lib/server/admin-governance-authority';
+import { authorizeAdminCapability, readAdminAccessSnapshot, readAdminStepUpSnapshot } from '@/lib/server/admin-governance-authority';
 import { verifyCode } from '@/lib/email-code-store';
 import { normalizeQqEmail, qqEmailError } from '@/lib/qq-email';
 import {
@@ -84,12 +84,15 @@ export async function GET(request: NextRequest) {
     }
 
     const adminAccess = await readAdminAccessSnapshot(admin.userId);
-    const canViewBilling = canViewAdminMemberBilling(adminAccess);
+    const canViewBilling = canViewAdminMemberBilling(adminAccess)
+      && (await readAdminStepUpSnapshot(request, admin.userId, 'billing.view')).status === 'ready';
     const buildUsersQuery = (columns: string) => {
       let query = client
         .from('users')
         .select(columns, { count: 'exact' })
-        .order('created_at', { ascending: false });
+        .or('status.is.null,status.neq.retired_fixture')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false });
 
       // Filter by role if specified
       if (role) {
@@ -203,6 +206,7 @@ export async function GET(request: NextRequest) {
       });
       const member = {
       id: u.id,
+      username: u.username || '',
       name: normalizeAccountDisplayName({
         username: u.username,
         display_name: u.display_name,
@@ -253,7 +257,7 @@ export async function GET(request: NextRequest) {
       return 0;
     });
 
-    return NextResponse.json({ users, totalCount: count || 0, page, pageSize });
+    return NextResponse.json({ users, totalCount: count || 0, page, pageSize }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
     console.error('List users error:', err);
     return NextResponse.json({ error: '实时用户数据暂不可用', code: 'REALTIME_DATA_UNAVAILABLE' }, { status: 503 });
@@ -428,7 +432,7 @@ export async function PUT(request: NextRequest) {
       .eq('id', userId)
       .maybeSingle();
     if (targetError) return NextResponse.json({ error: '暂时无法读取用户，请稍后重试' }, { status: 503 });
-    if (!targetUser) return NextResponse.json({ error: '用户不存在' }, { status: 404 });
+    if (!targetUser || targetUser.status === 'retired_fixture') return NextResponse.json({ error: '用户不存在' }, { status: 404 });
     if (targetUser.role === 'admin' || role === 'admin') {
       return NextResponse.json({
         error: '管理员资料与授权只能在“超级管理”中修改',
@@ -638,11 +642,14 @@ export async function DELETE(request: NextRequest) {
 
     // 🔒 管理员账号不可删除
     const client = getSupabaseAdminClient();
-    const { data: targetUser } = await client
+    const { data: targetUser, error: lookupError } = await client
       .from('users')
-      .select('role')
+      .select('role,status')
       .eq('id', userId)
       .maybeSingle();
+
+    if (lookupError) return NextResponse.json({ error: '读取账号失败' }, { status: 503 });
+    if (!targetUser || targetUser.status === 'retired_fixture') return NextResponse.json({ error: '账号不存在' }, { status: 404 });
 
     if (targetUser?.role === 'admin') {
       return NextResponse.json({ error: '管理员账号不可删除' }, { status: 403 });

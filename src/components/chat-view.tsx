@@ -23,7 +23,6 @@ import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { Bot, Copy, Check, RotateCw, Sparkles, Search, Maximize2, Minimize2, ChevronDown, ChevronUp, ChevronRight, ClipboardCopy, Home, Film, X, ImagePlus, Palette, Save, Type, AlignLeft, AlignCenter, AlignJustify, Minus, Tag, Loader2, CheckCircle2, Volume2, VolumeX, Trash2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { cn, extractPureText, copyToClipboard } from "@/lib/utils";
-import { reportProblem } from "@/lib/diagnostic-sentry";
 import scrollBehavior from "./chat/chat-scroll-behavior.module.css";
 
 // Extracted sub-components
@@ -124,7 +123,9 @@ function findNearestVideoTaskOrderContext(text: string): string {
 }
 
 export function ChatView() {
-  const { state, sendMessage, abortCurrentStream, isConvStreaming, dispatch, setPendingPresetMessage, deleteMessage } = useApp();
+  const { state, sendMessage, abortCurrentStream, isConvStreaming, dispatch, setPendingPresetMessage, deleteMessage,
+    checkConversationReply, recoveredReplyStatus } = useApp();
+  const [checkingReplyConversation, setCheckingReplyConversation] = useState<string | null>(null);
   const router = useRouter();
   const isAdmin = state.auth.user?.role === "admin";
   const canSwitchAssistant = isAdmin;
@@ -1292,6 +1293,33 @@ export function ChatView() {
           onResume={resumeAutoFollow}
         />
         <div className={`chat-composer-rail chat-shared-rail relative ${contentWidthClass} mx-auto`}>
+          {recoveredReplyStatus && !isConvStreaming(activeConv.id) && (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-[var(--border)] bg-[var(--card)] mb-3 px-3 py-2 text-sm">
+              <span className="text-[var(--foreground)]">
+                {recoveredReplyStatus === "running" ? "本会话有回复正在后台处理。"
+                  : recoveredReplyStatus === "needs_confirmation" ? "本会话有回复结果待确认，请查询原单。"
+                    : "暂时无法读取本会话的回复状态。"}
+              </span>
+              <button type="button"
+                className="rounded px-2 py-1 text-[var(--foreground)] underline underline-offset-4 focus-visible:outline focus-visible:outline-2 disabled:opacity-60"
+                disabled={checkingReplyConversation === activeConv.id}
+                onClick={async () => {
+                  const conversationId = activeConv.id;
+                  setCheckingReplyConversation(conversationId);
+                  try {
+                    const available = await checkConversationReply(conversationId);
+                    if (!available && composerScopeRef.current === composerScopeKey) {
+                      toast.error("暂时无法读取这条会话，请稍后再查。");
+                    }
+                  } finally {
+                    setCheckingReplyConversation(current => current === conversationId ? null : current);
+                  }
+                }}
+              >
+                {checkingReplyConversation === activeConv.id ? "正在查询…" : "查询原单"}
+              </button>
+            </div>
+          )}
           {/* Mention Dropdown */}
           {showMentionDropdown && (
             <div className="absolute bottom-full left-0 mb-2 w-80 max-h-72 overflow-hidden bg-[var(--card)]/90 backdrop-blur-md rounded-xl shadow-2xl border border-[var(--border)]/60 z-50 flex flex-col animate-fade-scale" role="dialog" aria-label="选择智能体">

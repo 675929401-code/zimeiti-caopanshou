@@ -70,6 +70,7 @@ export function usePublishingStudio(): PublishingStudioController {
   const authorizationVisible = useRef(false)
   const authorizationGeneration = useRef(0)
   const importRevision = useRef(0), historyRequest = useRef(0)
+  const historyQuery = useRef<StudioHistoryQuery>({})
   const resumePlan = useRef<z.infer<typeof PublishingStudioPlanSchema> | null>(null)
   draftRef.current = draft; accountsRef.current = accounts; bootstrapRef.current = bootstrap; platformsRef.current = platforms
 
@@ -100,7 +101,8 @@ export function usePublishingStudio(): PublishingStudioController {
   }
   function installWorkspace(value: Awaited<ReturnType<typeof readStudioWorkspace>>) {
     const selected = new Set(accountsRef.current.filter(value => value.selected).map(value => value.id))
-    const next = value.accounts.map(account => ({ ...account, selected: selected.has(account.id) }))
+    const visiblePlatforms = new Set(value.platforms.map(platform => platform.key))
+    const next = value.accounts.map(account => ({ ...account, selected: selected.has(account.id) && visiblePlatforms.has(account.platform) }))
     accountsRef.current = next; bootstrapRef.current = value.bootstrap; platformsRef.current = value.platforms
     setAccounts(next); setPlatforms(value.platforms); setBootstrap(value.bootstrap)
     setWorkspace({ loading: false, ready: true })
@@ -274,7 +276,7 @@ export function usePublishingStudio(): PublishingStudioController {
           const files = context.local ? await cashLocalFiles(readBrowserLocalPending()!.plan.draft.media, draftRef.current, current) : await readNativePlanFiles(context.plan!, current)
           await executeNativePublishing(prepared, files, () => {}, current, { funding, continueAfterKnownFailure: true })
         }
-        current(); completeBrowserLocalPlan(current); completeStudioLegacyPlan(current); completeStudioGeneric(); setNotice('已继续原发布中的剩余账号，请核对平台结果'); await loadHistory(); await refreshWorkspace(); return
+        current(); completeBrowserLocalPlan(current); completeStudioLegacyPlan(current); completeStudioGeneric(); setNotice('已继续原发布中的剩余账号，请核对平台结果'); await loadHistory(historyQuery.current); await refreshWorkspace(); return
       }
       const live = await readStudioWorkspace(); current(); assertSameAccounts(approved.accounts.filter(a => approved.remainingIds.includes(a.id)), live.accounts); installWorkspace(live)
       assertStudioPreflight(approved.draft, approved.accounts.filter(a => approved.remainingIds.includes(a.id)), live.platforms, live.bootstrap)
@@ -286,7 +288,7 @@ export function usePublishingStudio(): PublishingStudioController {
         const actual = PublishingStudioPlanSchema.parse(await studioRequest(`studio/plans/${approved.resume.schedule.id}`)); current()
         if (actual.schedule.revision !== approved.resume.schedule.revision || actual.schedule.state !== 'planned' || JSON.stringify(actual.content) !== JSON.stringify(approved.resume.content)) throw new Error('原计划或内容已变化，请重新恢复')
         await executeNativeScheduledPublish(actual, { files: new Map(allDraftMedia(approved.draft).map(m => [m.id, m.file!])), assets: new Map() }, current, funding); current(); completeStudioCashPending()
-        resumePlan.current = null; setNotice('原本地计划已领取并保存浏览器报告，请到平台核对作品'); await loadHistory(); await refreshWorkspace(); return
+        resumePlan.current = null; setNotice('原本地计划已领取并保存浏览器报告，请到平台核对作品'); await loadHistory(historyQuery.current); await refreshWorkspace(); return
       }
       if (approved.accounts.every(a => a.kind === 'browser')) {
         const old = readBrowserLocalPending()
@@ -294,14 +296,14 @@ export function usePublishingStudio(): PublishingStudioController {
         const prepared = old ? await recoverBrowserLocalPending(current) : await prepareStudioBrowserLocal(local.plan, current); current()
         if (!prepared) throw new Error('原发布准备尚未确认')
         await executeNativePublishing(prepared, local.files, () => {}, current, { funding, continueAfterKnownFailure: approved.recovery }); current(); completeBrowserLocalPlan(current); completeStudioCashPending()
-        setNotice('已保存浏览器发布报告，请在平台核对实际作品'); await loadHistory(); await refreshWorkspace(); return
+        setNotice('已保存浏览器发布报告，请在平台核对实际作品'); await loadHistory(historyQuery.current); await refreshWorkspace(); return
       }
       if (approved.recovery && (readStudioGenericPending() || readStudioLegacyPending())) {
         const generic = await observeStudioGeneric(current, true), legacy = await recoverStudioLegacyPending(current); current()
         if (generic) await executeStudioGeneric(generic.batches, current, funding)
         if (legacy) await executeNativePublishing(legacy.prepared, await readNativePlanFiles(legacy.plan, current), () => {}, current, { funding, continueAfterKnownFailure: true })
         else if (generic?.legacyPlan) { const prepared = verifyStudioLegacyPrepared(generic.legacyPlan, await prepareNativePublishing(generic.legacyPlan, current)); await executeNativePublishing(prepared, await readNativePlanFiles(generic.legacyPlan, current), () => {}, current, { funding, continueAfterKnownFailure: true }) }
-        current(); completeStudioLegacyPlan(current); completeStudioGeneric(); completeStudioCashPending(); setNotice('已继续原提交中的剩余账号，请到发布记录核对结果'); await loadHistory(); await refreshWorkspace(); return
+        current(); completeStudioLegacyPlan(current); completeStudioGeneric(); completeStudioCashPending(); setNotice('已继续原提交中的剩余账号，请到发布记录核对结果'); await loadHistory(historyQuery.current); await refreshWorkspace(); return
       }
       const routes = groupStudioPublishingAccounts(approved.accounts).filter(group => group.accounts.length)
       const profiles: Parameters<typeof prepareStudioGeneric>[0] = []
@@ -332,7 +334,7 @@ export function usePublishingStudio(): PublishingStudioController {
           completeStudioGeneric(); completeStudioCashPending()
           const failed = results.filter(target => ['failed_known', 'blocked', 'cancelled'].includes(target.state)).length
           setNotice(failed ? `已取得 ${results.length} 个账号的回执，其中 ${failed} 个未能发布。请到发布记录查看原因。` : `已取得 ${results.length} 个账号的提交回执，平台处理状态见发布记录。`)
-          await loadHistory(); await refreshWorkspace(); return
+          await loadHistory(historyQuery.current); await refreshWorkspace(); return
         }
       }
       if (!built) throw new Error('原浏览器计划缺失')
@@ -343,13 +345,11 @@ export function usePublishingStudio(): PublishingStudioController {
       current()
       const latest = await readStudioWorkspace(); current(); assertSameAccounts(approved.accounts, latest.accounts); assertStudioPreflight(approved.draft, legacyAccounts, latest.platforms, latest.bootstrap)
       const prepared = profiles.length ? verifyStudioLegacyPrepared(built.plan, await prepareNativePublishing(built.plan, current)) : await prepareStudioLegacyPlan(built.plan, current); current()
-      await executeNativePublishing(prepared, built.files, value => {
-        current()
-        setHistory(previous => [{ id: value.recordId || value.targetId, title: approved.draft.title || '当前发布', platform: '', state: value.state, url: value.receipt?.shareLink, message: value.message, evidence: value.state === 'browser_reported' ? 'browser_reported' : 'provider_reported' }, ...previous.filter(item => item.id !== value.recordId && item.id !== value.targetId)])
-      }, current, { funding, continueAfterKnownFailure: approved.recovery }); current()
+      await executeNativePublishing(prepared, built.files, current, current, { funding, continueAfterKnownFailure: approved.recovery }); current()
       setNotice('已保存本次提交记录。浏览器报告和官方手机接力结果，请在发布记录中继续核对。')
       if (!profiles.length) completeStudioLegacyPlan(current)
       if (!readNativePending()) { completeStudioGeneric(); completeStudioCashPending() }
+      await loadHistory(historyQuery.current)
       await refreshWorkspace()
     }) } catch (reason) {
       if (!approved.recovery && reason instanceof Error && 'prepareNotCreated' in reason && reason.prepareNotCreated === true && getHostSession()?.user.id === approved.owner && getHostSessionRevision() === approved.sessionRevision && !readNativePending() && !readStudioGenericPending() && !readBrowserLocalPending() && !readStudioLegacyPending() && readStudioCashPending()?.contentHash === approved.contentHash) completeStudioCashPending()
@@ -375,6 +375,7 @@ export function usePublishingStudio(): PublishingStudioController {
   const loadHistory = useCallback(async (query: StudioHistoryQuery = {}) => {
     const sequence = ++historyRequest.current, actor = assertHostSession(), revision = getHostSessionRevision()
     const current = () => mounted.current && sequence === historyRequest.current && getHostSession()?.user.id === actor.user.id && getHostSessionRevision() === revision
+    historyQuery.current = query
     setHistoryLoading(true); setError(null)
     const range = query.completeRange ? `${query.from}/${query.to}` : undefined
     try {
@@ -390,7 +391,15 @@ export function usePublishingStudio(): PublishingStudioController {
     }
     finally { if (current()) setHistoryLoading(false) }
   }, [])
-  function installRecord(value: StudioHistoryItem) { setRecordDetail(value); setHistory(previous => [value, ...previous.filter(item => item.id !== value.id)]) }
+  async function installRecord(value: StudioHistoryItem) {
+    setRecordDetail(value)
+    const original = history.find(item => item.id === value.id) ?? (recordDetail?.id === value.id ? recordDetail : undefined)
+    if (original && (original.publishAt !== value.publishAt || original.createdAt !== value.createdAt)) {
+      await loadHistory(historyQuery.current)
+      return
+    }
+    setHistory(previous => previous.map(item => item.id === value.id ? value : item))
+  }
   async function resumeRecord(id: string, expectedRevision: number) { let restoredSuccessfully = false; await run('恢复原本地计划', async () => {
     const owner = assertHostSession().user.id, revision = getHostSessionRevision(), value = PublishingStudioPlanSchema.parse(await studioRequest(`studio/plans/${z.string().uuid().parse(id)}`)); guard(owner, revision)
     if (value.schedule.revision !== expectedRevision || value.schedule.state !== 'planned' || Date.parse(value.schedule.scheduledAt) > Date.now()) throw new Error('原计划状态已变化或尚未到期')
@@ -417,7 +426,7 @@ export function usePublishingStudio(): PublishingStudioController {
         const latest = PublishingGenericMutationSchema.parse(await studioRequest(`publishing/generic?resource=operation&${parameters}`)); guard(owner, revision)
         if (markerRaw && latest.operations.some(op => op.kind === 'task_change' && op.requestKey === recordMarkerSchema.parse(JSON.parse(markerRaw)).requestKey && op.targetIds.includes(id) && ['succeeded', 'blocked'].includes(op.state))) localStorage.removeItem(key)
       }
-      target = projectStudioGenericRecord(await studioRequest(`publishing/generic?resource=record&id=${id}`)); guard(owner, revision); installRecord(target); return
+      target = projectStudioGenericRecord(await studioRequest(`publishing/generic?resource=record&id=${id}`)); guard(owner, revision); await installRecord(target); return
     }
     // The existing record refresh may reconcile the original provider task; never run on mount.
     const value = projectStudioHistory(await studioRequest(`v2/channels/publish/records/${id}`)); guard(owner, revision)
@@ -432,7 +441,7 @@ export function usePublishingStudio(): PublishingStudioController {
         if (operation && operation.kind === 'task_change' && operation.subjectId === id && ['settled', 'blocked'].includes(operation.dispatchState) && operation.outcome !== 'unknown') localStorage.removeItem(key)
       }
     }
-    installRecord(value)
+    await installRecord(value)
   }) }
   async function readUserAction(id: string) { await run('读取官方手机接力', async () => {
     const original = history.find(item => item.id === id)
@@ -457,7 +466,7 @@ export function usePublishingStudio(): PublishingStudioController {
         const confirmed = result.operations.find(op => op.requestKey === marker.requestKey && op.kind === 'task_change' && op.targetIds.includes(id))
         if (!confirmed || !['succeeded', 'blocked'].includes(confirmed.state)) throw new Error('原任务操作结果尚待核对，已保留原标识')
         localStorage.removeItem(key)
-        const updated = result.targets.find(target => target.id === id); if (updated) installRecord(projectStudioGenericRecord(updated))
+        const updated = result.targets.find(target => target.id === id); if (updated) await installRecord(projectStudioGenericRecord(updated))
         setNotice('已核对原任务状态；已发起发布的执行额度不会因取消而退回'); return
       }
       const current = (await readStudioHistory()).find(item => item.id === id); guard(owner, revision)
@@ -478,7 +487,7 @@ export function usePublishingStudio(): PublishingStudioController {
       }
       localStorage.removeItem(key); setUserAction(null)
       const updated = (await readStudioHistory()).find(item => item.id === id); guard(owner, revision)
-      if (updated) installRecord(updated)
+      if (updated) await installRecord(updated)
       setNotice('已读取原任务操作回执，请以平台实际状态为准')
     })
   }) }
@@ -553,7 +562,7 @@ export function usePublishingStudio(): PublishingStudioController {
       remainingIds = [...observed.remainingIds]
       if (observed.legacyPlan) { const raw = NativePreparedPublishSchema.nullable().parse(await studioRequest(`publishing/prepare?requestKey=${encodeURIComponent(observed.legacyPlan.requestKey)}`)); current(); remainingIds.push(...(raw ? await readNativeUnclaimedAccountIds(verifyStudioLegacyPrepared(observed.legacyPlan, raw), current) : marker.accounts.filter(a => a.kind !== 'generic').map(a => a.id))) }
     } else if (legacy) { const original = await recoverStudioLegacyPending(current); if (!original) throw new Error('原发布准备尚未查询到'); remainingIds = await readNativeUnclaimedAccountIds(original.prepared, current) }
-    if (!remainingIds.length) { completeBrowserLocalPlan(current); completeStudioLegacyPlan(current); completeStudioGeneric(); completeStudioCashPending(); setNotice('原账号均已有明确记录，没有新的执行费用或重复提交'); await loadHistory(); await refreshWorkspace(); return true }
+    if (!remainingIds.length) { completeBrowserLocalPlan(current); completeStudioLegacyPlan(current); completeStudioGeneric(); completeStudioCashPending(); setNotice('原账号均已有明确记录，没有新的执行费用或重复提交'); await loadHistory(historyQuery.current); await refreshWorkspace(); return true }
     const restored = await restoreStudioCashPending(marker, draftRef.current, current), live = await readStudioWorkspace(); current()
     assertSameAccounts(restored.accounts.filter(a => remainingIds.includes(a.id)), live.accounts); installWorkspace(live)
     assertStudioPreflight(restored.draft, restored.accounts.filter(a => remainingIds.includes(a.id)), live.platforms, live.bootstrap)
@@ -572,7 +581,7 @@ export function usePublishingStudio(): PublishingStudioController {
       if (generic && (generic.batches.length > 1 || generic.batches.length === 0 && generic.remainingIds.length)) throw new Error('原跨区发布缺少费用快照，请保留原任务和账号回执核对')
       const genericPayload = generic?.remainingIds.length ? await readStudioGenericOriginalDraft(generic.batches[0], current) : undefined
       const remainingIds = [...(generic?.remainingIds ?? []), ...(prepared ? await readNativeUnclaimedAccountIds(prepared, current) : plan ? plan.groups.flatMap(group => [...group.draft.targets.map(t => t.accountId), ...group.officialTargets.map(t => t.bindingId)]) : [])]
-      if (!remainingIds.length) { completeBrowserLocalPlan(current); completeStudioLegacyPlan(current); completeStudioGeneric(); setNotice('原账号均已有明确记录，没有新的执行费用或重复提交'); await loadHistory(); await refreshWorkspace(); return }
+      if (!remainingIds.length) { completeBrowserLocalPlan(current); completeStudioLegacyPlan(current); completeStudioGeneric(); setNotice('原账号均已有明确记录，没有新的执行费用或重复提交'); await loadHistory(historyQuery.current); await refreshWorkspace(); return }
       const live = await readStudioWorkspace(); current(); installWorkspace(live)
       const original = await legacyStudioCashInput({ prepared: prepared ?? undefined, plan, generic: genericPayload, remainingIds, accounts: live.accounts }, current)
       const cashQuote = await readStudioCashQuote(original.input, current); current(); const id = crypto.randomUUID()

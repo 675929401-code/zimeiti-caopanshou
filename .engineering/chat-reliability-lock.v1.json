@@ -3,6 +3,9 @@
   "locked": true,
   "createdAt": "2026-10-29T10:43:38.934Z",
   "approval": {
+    "reviewedPoolAdmission20261129": "835d90aa: reviewed two user-facing configuration error messages in chat-customer-failure.ts. Chat reliability and submitted-outcome regression checks passed. Verified admin conversations on all nine assigned default model channels.",
+    "reviewedSecureSkillGptPricing20261129": "988d2e6e: reviewed the two receipt forwarding fields in handle-stream.ts required for the requested GPT-6.2 cache-write pricing. The provider stream, text pricing with disjoint input categories, and reservation margin regressions passed. No dispatch or recovery logic changed.",
+    "reviewedDispatchProvenance20261127": "The user directed implementation and repair by original checklist item, including A-07.3. Reviewed only the dispatch marker argument and deterministic rollout compatibility path in llm-request-idempotency.ts. The native PostgreSQL regression verified lease, single event, original unknown preservation, atomic rollback, role boundary and immutable revision receipt. The other 51 protected hashes remain unchanged. Evidence A07-聊天原单溯源/native-postgresql.json. This does not authorize production or paid activity.",
     "reviewedUsageSettlement20261119": "8af3a5c3: reviewed changes to three paths for user-requested settlement from supplier usage. Stream missing-usage, terminal, exactly-once, and submitted-outcome regressions passed locally. All other 49 paths verified against their original digest.",
     "reviewedUpdate20261110NativeIntegration": "Session afb7f0d4: after the prior response disclosed the reviewed package dependency candidate, nine passing chat regression groups, the unchanged other 51 protected paths and the single-package baseline gate, the user replied: 源代码里面的功能有了吗？我们的计费逻辑接入了吗。UI主题对齐了吗？功能链路是否形成闭环，能够正常交付使用，如果没有请继续推进任务. Root records this as a contextual continuation of that disclosed dependency scope, not an item-by-item user version approval or reviewer-granted authority. Independent Astra rechecked the exact 11 dependency deltas, candidate SHA 18c8020771aaf7884afcfd62a171be26a87da9b97785974a47b17af48cfD3fce (case-insensitive hex), sealed baseline and the other 51 hashes. Manual package.json hash replacement only; all 52 paths, other hashes and checker remain unchanged. Evidence: .codex-evidence/publish-center-closure-afb7f0d4/reviewed-single-package-gate.json; original user/context record is in 续接上下文/用户需求记录/publish-center-closure-continuation-20261110.json. No future protected change, production, remote write or paid call authorization is inferred. Normal build and browser acceptance still required.",
     "reference": "User correction 2026-10-30: only the existing reply-footer icon pushes into corresponding storyboard cards; remove code-header whole-reply actions. Fix the actual original chained intake versus visible ordinary-mode reply without generating again.",
@@ -13,7 +16,11 @@
     "reviewedUpdate20261102": "User explicitly requested ordinary-user model selection shared by new chat and compatible agent conversations, including the existing DeepSeek 4.1 Flash catalog option. Session 1dd66160-98dd-4136-b525-44d7e5884437: independent Astra review accepted exact client/server changes, scoped account/conversation/agent selection, trusted LLM eligibility and existing MANGA workflow exception; fixed-director/Coze boundaries and public-model/member/owner/billing guards remain. Manual reseal of app-context, chat-view and the submitted-outcome test only; all other 49 protected paths unchanged. The test harness now extracts the real selection helper and preserves all 10 UNKNOWN/error/success cases, with model forwarding assertions. Two business files normalized to LF. Typecheck, focused lint, policy/catalog tests and isolated component checks passed; local full-build browser verification follows. No provider call, database write, push or deployment is authorized by this reseal. Prior snapshots: work/chat-switch-client-1dd6/unknown-harness-before in the session workspace.",
     "reviewedUpdate20261103": "User requested the chat header retain Home only and preserve the default reading width. Independent review of session d8733d21-c502-45ba-85a6-0ba3fc9c0fac confirmed only chat-view layout and header changed in the 52 protected paths. All ten zero-network chat outcome checks, focused lint and typecheck passed. Full-build browser acceptance is recorded separately in the release evidence.",
     "reviewedUpdate20261109": "User requested investigation and repair of errors caused by retiring the navigation image workbench. Session 14833fc0-6f7b-43ed-ac6d-e47bdf0c6098: independent Astra review approved only the retired sendImageGenMessage callback and unused queue import in app-context. The local refusal preserves the current user message, clears only its typewriter and streaming state, and makes no queue, navigation, provider or billing call. Five real-routing/reducer cases, ten submitted-outcome cases, focused lint and full TypeScript check passed. Manual single-file hash replacement; other 51 hashes unchanged. Evidence and prior baseline: .codex-evidence/chunk-recovery-20261109/retired-image-before. Browser/build acceptance follows separately; current in-memory refusal is not claimed durable after refresh.",
-    "reviewedPoolAdmission20261129": "835d90aa: reviewed two user-facing configuration error messages in chat-customer-failure.ts. Chat reliability and submitted-outcome regression checks passed. Verified admin conversations on all nine assigned default model channels."
+    "reviewedMinimalChatFeedback20261126": "User requested verified feedback delivery and fault-only diagnostics. The message view changes only failure feedback UI, receipt display and copy. The chat screen removes one unused legacy import. No reply text is supplied. Other protected digests remain as reviewed. Browser and local service receipts are tracked in G-09.4.7.",
+    "reviewedLongResponseRendering20261126": "User asked to continue the disclosed application-plaza long-response playback repair. Reviewed scope is client playback cadence for long responses only, plus the zero-network verifier's scheduler anchor and slow-frame regression. First glyph, ordinary text cadence, Unicode boundaries, cancellation and settled content pass existing checks. Only two protected hashes updated. Full-build browser evidence tracked in the current acceptance ledger.",
+    "reviewedSubmittedClientStop20261127": "User requested ordinary chat stop, network recovery and no duplicate paid submission. Root reviewed the exact admitted LLM stop branch in app-context: preserve received content and show a pending original outcome with the existing history action. Eleven client outcome cases, three production stream and durable receipt fixtures, and focused lint pass. Only the app-context digest was manually replaced. Browser evidence is tracked in F-01.3.",
+    "reviewedOwnedOriginalHistory20261127": "Root reviewed the three exact digests after 45 isolated route, original-claim and client-history cases, native PostgreSQL concurrency and older-schema checks, and existing submitted-outcome and exactly-once regressions. Member history reads only owned open original states; checked history does not resubmit, reserve or charge. Only three listed digests changed. Runtime browser and database application evidence are recorded separately in F-01.3.",
+    "reviewedPreResponseClientStop20261127": "Root reviewed the requested LLM stop behavior before response headers: an already handed-off request stays pending, a confirmed local cancellation or rejection keeps its draft, and an admitted stream still explains actual-usage billing. Twelve client outcome cases, three durable server fixtures, TypeScript and focused lint passed. Only app-context and the submitted-outcome verifier digests were manually replaced, with fifty other paths verified. F-01.3 records the browser acceptance."
   },
   "basis": {
     "channelProbeReceipt": ".codex-evidence/chat-reliability-20261029/channel-once.json",
@@ -73,7 +80,7 @@
     },
     {
       "path": "src/contexts/app-context.tsx",
-      "sha256": "7e6aba7960a5751056d8a6e65c43aa778520af940388214695fa8f2ccc159645"
+      "sha256": "9ded3a72fc5185b303c2fdf499601172aa96a2b78d641a51b03b785e0ffa988e"
     },
     {
       "path": "src/contexts/chat-utils.ts",
@@ -85,7 +92,7 @@
     },
     {
       "path": "scripts/verify-chat-submitted-outcome-zero-network.ts",
-      "sha256": "511a7c8d1ae29e89919f2cc926d38357424176c3984bebf5e6b4955941541ccd"
+      "sha256": "c2667ad596a748997f83bee356867a628b6ff773ff77d6d34f179476c283f043"
     },
     {
       "path": "scripts/verify-llm-provider-stream.mjs",
@@ -97,11 +104,11 @@
     },
     {
       "path": "src/components/chat-view.tsx",
-      "sha256": "47988b8f503e23bfb2d7d4eebed97c981bbf75b7a90fde78e294841fca11d699"
+      "sha256": "7a530f13d2e267185f054afa3c02b8f9aa8a43c63e37e9636fb48bf4987cef32"
     },
     {
       "path": "src/components/chat/message-item.tsx",
-      "sha256": "107f690d8fbc1e3ae6565d8bdd645e276c58ca6d94db500b2da624d99a879d6e"
+      "sha256": "4d059805e217dba025e453a0b221ec600b90b7179c661483e083d5691bd52e50"
     },
     {
       "path": "scripts/run-build.mjs",
@@ -117,7 +124,7 @@
     },
     {
       "path": "scripts/verify-chat-typewriter-premium-lock.mjs",
-      "sha256": "45bf15fe4172601484e94dd0167b40969bcd26c89167466cd77e5fa9805f4d8a"
+      "sha256": "8524670d2c5a4386dea7fc4fba4351fb1f4ef91ae0ccad10a26d9df9d8b0876d"
     },
     {
       "path": "src/components/chat/reasoning-block.tsx",

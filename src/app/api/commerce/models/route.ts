@@ -2,6 +2,7 @@ import {compareVideoChannels,comparableVideoCost,videoInputBillingIssue} from '.
 import {commerceProductInputIssue,videoReferenceIssue} from '../../../../commerce/server/video-reference-capabilities';
 import {videoPickerProfile,videoPickerProfiles} from '../../../../commerce/shared/video-picker-catalog';
 import {operationFor} from '../../../../commerce/server/operation-routing';
+import {directorCatalog} from '../../../../commerce/server/director-catalog';
 import {agentPreferenceModelRank} from '@/features/commerce-studio/agent-preferences';
 import {fixedAssistBinding,fixedAssistModel} from '../../../../commerce/server/fixed-assist-model';
 import {modelsInRouteOrder,priceReadiness} from '../../../../commerce/server/prequote-model-selection';
@@ -56,10 +57,13 @@ export async function GET(request:Request){try{requireIdentity(request);
   // Commerce release must stop paid generation, but must not make every
   // configured main-site model disappear from the selector.
   await primePublishedCommerceConfiguration({required:false});
+  const operationId=q.get('operationId')||null;
+  if(operationId?.startsWith('director.')&&!directorCatalog().some(card=>'director.'+card.key===operationId)){
+    return json({models:[],error:'编导不存在'},404);
+  }
   const published=currentPublishedCommerceConfiguration();
   const configurationStatus=commerceConfigurationStatus();
   const values=await models(kind);
-  const operationId=q.get('operationId')||null;
   const policy=operationId?published?.routes.find(route=>route.operationId===operationId&&route.modelKind===kind):undefined;
   const fixedAssist=!!policy&&fixedAssistBinding({id:policy.operationId,kind:policy.modelKind,modelId:policy.primaryModelId,userSelectable:policy.userSelectable,fallbackModelIds:policy.fallbackModelIds},published?.cards);
   let acceptance=new Map<string,CommerceModelAcceptanceEvidence>();

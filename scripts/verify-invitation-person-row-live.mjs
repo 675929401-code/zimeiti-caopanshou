@@ -75,80 +75,44 @@ try {
 
   const first = rows.nth(0);
   const second = rows.nth(1);
-  assert.equal(await first.getAttribute("data-expanded"), "true", "FIRST_INVITEE_SHOULD_OPEN_BY_DEFAULT");
-  assert.equal(await page.getByTestId("invitation-row-details").count(), 1, "EXACTLY_ONE_PERSON_CHAIN_SHOULD_BE_OPEN");
-
-  const layout = await page.evaluate(() => {
-    const cards = [...document.querySelectorAll('[data-testid="invitation-attribution-row"]')];
-    const styles = cards.map((card) => {
-      const style = getComputedStyle(card);
-      const rect = card.getBoundingClientRect();
-      return {
-        top: rect.top,
-        bottom: rect.bottom,
-        width: rect.width,
-        borderTopWidth: Number.parseFloat(style.borderTopWidth),
-        borderStyle: style.borderTopStyle,
-        borderRadius: Number.parseFloat(style.borderTopLeftRadius),
-        backgroundColor: style.backgroundColor,
-        boxShadow: style.boxShadow,
-      };
-    });
-    return {
-      styles,
-      gap: styles.length > 1 ? styles[1].top - styles[0].bottom : 0,
-      horizontalOverflow: document.documentElement.scrollWidth > innerWidth + 2,
-    };
-  });
-  assert.equal(layout.horizontalOverflow, false, "INVITATION_PAGE_MUST_NOT_OVERFLOW_DESKTOP_VIEWPORT");
-  assert.ok(layout.styles[0].borderTopWidth >= 1 && layout.styles[0].borderStyle !== "none", "PERSON_ROW_REQUIRES_VISIBLE_BOUNDARY");
-  assert.ok(layout.styles[0].borderRadius >= 12, "PERSON_ROW_REQUIRES_COHESIVE_CARD_RADIUS");
-  assert.notEqual(layout.styles[0].backgroundColor, "rgba(0, 0, 0, 0)", "PERSON_ROW_REQUIRES_OWN_SURFACE");
-  assert.ok(layout.gap >= 8, "ADJACENT_PEOPLE_REQUIRE_VISIBLE_SEPARATION");
-
-  const visualBefore = await second.evaluate((node) => {
-    const style = getComputedStyle(node);
-    return {
-      shadow: style.boxShadow,
-      transform: style.transform,
-      borderColor: style.borderTopColor,
-      backgroundColor: style.backgroundColor,
-    };
-  });
-  await second.hover();
-  await page.waitForTimeout(250);
-  const hoverState = await second.evaluate((node) => ({
-    shadow: getComputedStyle(node).boxShadow,
-    transform: getComputedStyle(node).transform,
-    borderColor: getComputedStyle(node).borderTopColor,
-    backgroundColor: getComputedStyle(node).backgroundColor,
-    cursor: getComputedStyle(node).cursor,
-    hovered: node.matches(":hover"),
-  }));
-  assert.equal(hoverState.hovered, true, "WHOLE_PERSON_ROW_MUST_RECEIVE_POINTER_HOVER");
-  assert.equal(hoverState.cursor, "pointer", "WHOLE_PERSON_ROW_REQUIRES_POINTER_CURSOR");
-  assert.ok(
-    hoverState.shadow !== visualBefore.shadow
-      || hoverState.transform !== visualBefore.transform
-      || hoverState.borderColor !== visualBefore.borderColor
-      || hoverState.backgroundColor !== visualBefore.backgroundColor,
-    "WHOLE_PERSON_ROW_REQUIRES_VISIBLE_HOVER_FEEDBACK",
+  assert.equal(await first.getAttribute("data-expanded"), "false", "FIRST_RELATION_STARTS_COLLAPSED");
+  assert.equal(await page.getByTestId("invitation-row-details").count(), 0);
+  assert.equal(await page.getByTestId("invitation-security-policy").isVisible(), false);
+  assert.doesNotMatch(
+    await page.getByTestId("admin-invitation-attribution").innerText(),
+    /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/iu,
+    "INTERNAL_IDS_ARE_HIDDEN_IN_THE_LIST",
   );
 
-  await second.click({ position: { x: 26, y: 28 } });
-  assert.equal(await first.getAttribute("data-expanded"), "false", "OPENING_NEXT_PERSON_MUST_CLOSE_PREVIOUS_PERSON");
-  assert.equal(await second.getAttribute("data-expanded"), "true", "CLICKING_WHOLE_ROW_MUST_OPEN_THAT_PERSON");
-  assert.equal(await page.getByTestId("invitation-row-details").count(), 1, "ONLY_ONE_PERSON_DETAILS_SHOULD_REMAIN_OPEN");
+  const layout = await page.evaluate(() => ({
+    backgroundImage: getComputedStyle(document.querySelector(".admin-light-shell")).backgroundImage,
+    horizontalOverflow: document.documentElement.scrollWidth > innerWidth + 2,
+    collapsedRowHeight: document.querySelector('[data-testid="invitation-attribution-row"]').getBoundingClientRect().height,
+  }));
+  assert.equal(layout.horizontalOverflow, false, "INVITATION_PAGE_MUST_NOT_OVERFLOW_DESKTOP_VIEWPORT");
+  assert.equal(layout.backgroundImage, "none", "ADMIN_BACKGROUND_HAS_NO_GRID");
+  assert.ok(layout.collapsedRowHeight < 100, "INVITATION_LIST_ROWS_ARE_COMPACT");
 
-  const nestedPackageButton = second.getByTestId("open-member-package");
-  await nestedPackageButton.scrollIntoViewIfNeeded();
-  await nestedPackageButton.click();
-  await page.getByRole("dialog", { name: /会员|套餐/u }).waitFor({ state: "visible", timeout: 15_000 });
-  assert.equal(await second.getAttribute("data-expanded"), "true", "NESTED_ACTION_MUST_NOT_COLLAPSE_PERSON_ROW");
-  await page.getByRole("button", { name: "关闭套餐窗口" }).click();
+  const firstDetail = first.getByRole("button", { name: /^(查看详情|处理奖励)$/u });
+  await firstDetail.focus();
+  await firstDetail.press("Enter");
+  assert.equal(await first.getAttribute("data-expanded"), "true");
+  assert.equal(await first.getByTestId("invitation-row-details").count(), 1);
+  await second.getByRole("button", { name: /^(查看详情|处理奖励)$/u }).click();
+  assert.equal(await first.getAttribute("data-expanded"), "false", "OPENING_NEXT_PERSON_MUST_CLOSE_PREVIOUS_PERSON");
+  assert.equal(await second.getAttribute("data-expanded"), "true");
+  assert.equal(await page.getByTestId("invitation-row-details").count(), 1);
+  const detail = second.getByTestId("invitation-row-details");
+  const verification = detail.getByText("核对信息", { exact: true });
+  assert.equal(await detail.getByText("邀请人账号编号", { exact: true }).isVisible(), false);
+  await verification.click();
+  await detail.getByText("邀请人账号编号", { exact: true }).waitFor();
+  assert.equal(await second.getAttribute("data-expanded"), "true", "NESTED_CONTROL_MUST_NOT_COLLAPSE_ROW");
+  await second.getByRole("button", { name: "收起详情", exact: true }).click();
+  assert.equal(await page.getByTestId("invitation-row-details").count(), 0);
 
   await page.screenshot({ path: path.join(evidenceDir, "invitations-1440x900.png"), fullPage: true });
-  report.invitations = { rowCount, layout, hoverState, wholeRowToggle: true, oneOpenAtATime: true, nestedActionIsolation: true };
+  report.invitations = { rowCount, layout, keyboardToggle: true, oneOpenAtATime: true, nestedActionIsolation: true };
 
   for (const target of ["users", "credits"]) {
     const adjacentResponse = await page.goto(`${origin}/admin?tab=${target}`, { waitUntil: "domcontentloaded", timeout: 45_000 });
@@ -177,7 +141,7 @@ await fs.writeFile(path.join(evidenceDir, "report.json"), `${JSON.stringify(repo
 console.log(JSON.stringify({
   ok: true,
   rowCount: report.invitations.rowCount,
-  gap: report.invitations.layout.gap,
+  collapsedRowHeight: report.invitations.layout.collapsedRowHeight,
   oneOpenAtATime: report.invitations.oneOpenAtATime,
   adjacentPages: report.adjacentPages.map((entry) => entry.target),
   businessWrites: report.policy.businessWrites,

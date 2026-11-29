@@ -14,6 +14,7 @@ import { wholeWalletCredits } from "../wallet-credit-conversion";
 
 import Database from 'better-sqlite3';
 import { resolveVoiceSqlitePath } from '@/lib/voice-studio/database-path';
+import { hasVoiceServiceBillingUnit } from './model-config';
 
 // ─── 类型 ───────────────────────────────────────────
 
@@ -76,6 +77,14 @@ function getVoicePlatformDb(): Database.Database {
   return _db;
 }
 
+function canUseVoicePricingRow(row: Record<string, unknown>): boolean {
+  const cost = Number(row.costPrice);
+  const markup = Number(row.profitMargin);
+  return hasVoiceServiceBillingUnit(String(row.modelId), row.unit)
+    && Number.isFinite(cost) && cost > 0
+    && Number.isFinite(markup) && markup >= 0 && markup <= 10000;
+}
+
 // ─── 读取模型定价 ─────────────────────────────────
 
 /**
@@ -89,7 +98,7 @@ export function getModelPricing(modelId: string): VoiceModelPricing | null {
       'SELECT id, name, modelId, totalPrice, totalChars, costPrice, unit, profitMargin, isActive FROM ModelConfig WHERE modelId = ? AND isActive = 1 ORDER BY sort ASC LIMIT 1'
     ).get(modelId) as Record<string, unknown> | undefined;
 
-    if (!row) return null;
+    if (!row || !canUseVoicePricingRow(row)) return null;
 
     return {
       id: row.id as string,
@@ -118,7 +127,7 @@ export function getAllModelPricing(): VoiceModelPricing[] {
       'SELECT id, name, modelId, totalPrice, totalChars, costPrice, unit, profitMargin, isActive FROM ModelConfig WHERE isActive = 1 ORDER BY sort ASC'
     ).all() as Record<string, unknown>[];
 
-    return rows.map(row => ({
+    return rows.filter(canUseVoicePricingRow).map(row => ({
       id: row.id as string,
       name: row.name as string,
       modelId: row.modelId as string,

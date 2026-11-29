@@ -180,7 +180,7 @@ async function normalizedPromptGuardEvent(sourceEventId: string): Promise<Normal
   const client = getSupabaseAdminClient();
   const { data, error } = await client
     .from("prompt_guard_logs")
-    .select("id,user_id,agent_name,agent_source,risk_level,reason,blocked_at")
+    .select("id,user_id,agent_name,agent_source,risk_level,reason,blocked_at,decision")
     .eq("id", sourceEventId)
     .maybeSingle();
   if (error) throw new SecurityCaseControlError("提示词防护事件读取失败", "SECURITY_CASE_SOURCE_READ_FAILED", error);
@@ -197,6 +197,7 @@ async function normalizedPromptGuardEvent(sourceEventId: string): Promise<Normal
     agentName,
     reason: reason.toLowerCase(),
     userRef,
+    ...(data.decision === "observe" ? { decision: "observe" } : {}),
   });
   const entities: SecurityEntity[] = [];
   if (text(data.user_id)) entities.push({ type: "user", ref: text(data.user_id), label: "关联账号" });
@@ -215,7 +216,7 @@ async function normalizedPromptGuardEvent(sourceEventId: string): Promise<Normal
       sourceLabel,
       sourceTable: "prompt_guard_logs",
       agentName,
-      blocked: true,
+      blocked: data.decision !== "observe",
     },
     entities,
   };

@@ -40,3 +40,4 @@ create constraint trigger zz_clear_finished_pool_probe_credentials after update 
  deferrable initially deferred for each row when (new.status in ('published','failed') and old.status is distinct from new.status)
  execute function public.clear_finished_pool_probe_credentials();
 revoke all on function public.clear_finished_pool_probe_credentials() from public,anon,authenticated,service_role;
+

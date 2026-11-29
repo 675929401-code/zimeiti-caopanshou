@@ -54,7 +54,7 @@ export async function POST(request: Request) {
     const parsed = browserOperationFlightEventSchema.safeParse(input);
     if (!parsed.success) return NextResponse.json({ error: "运行事件格式无效" }, { status: 400 });
     const result = await recordBrowserOperationFlightEvent(parsed.data, actor);
-    return NextResponse.json({ accepted: true, ...result }, { status: result.duplicate ? 200 : 201 });
+    return NextResponse.json({ accepted: !result.ignored, ...result }, { status: result.ignored || result.duplicate ? 200 : 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const code = error instanceof Error ? error.message.split(":", 1)[0] : "OPERATION_FLIGHT_FAILED";
     if (code === "OPERATION_ROUTE_INVALID") {

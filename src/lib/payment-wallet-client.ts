@@ -1,7 +1,31 @@
 const signalKey = "wallet-settlement-refresh.v1";
 const checkoutReloadKey = "payment-checkout-on-reload.v1";
+const recentCheckoutPrefix = "payment-recent-checkout.v1";
+const recentCheckoutMaxAge = 35 * 60_000;
 
 export type PaymentWallet = { userId: string; credits: number; cashBalance: number };
+export type RechargeCheckoutType = "credits" | "cash";
+
+export function rememberRechargeCheckout(token: string, type: RechargeCheckoutType, orderId: string): boolean {
+  const userId = currentUserId(token);
+  if (!userId || !/^[A-Za-z0-9_-]{1,160}$/u.test(orderId)) return false;
+  try {
+    sessionStorage.setItem(`${recentCheckoutPrefix}:${userId}:${type}`, JSON.stringify({ orderId, time: Date.now() }));
+  } catch { /* The current dialog can still show the original order. */ }
+  return true;
+}
+
+export function readRecentRechargeCheckout(token: string, type: RechargeCheckoutType): string | null {
+  const userId = currentUserId(token);
+  if (!userId) return null;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(`${recentCheckoutPrefix}:${userId}:${type}`) || "null");
+    const age = Date.now() - saved?.time;
+    if (typeof saved?.orderId === "string" && /^[A-Za-z0-9_-]{1,160}$/u.test(saved.orderId) && Number.isFinite(saved.time)
+      && age >= 0 && age < recentCheckoutMaxAge) return saved.orderId;
+  } catch { /* An invalid local reference does not affect the payment ledger. */ }
+  return null;
+}
 
 // Keep an open checkout watching its order even when payment or delivery is slow.
 export function paymentPollDelay(startedAt: number) {
@@ -45,38 +69,64 @@ function currentUserId(token: string): string | null {
   catch { return null; }
 }
 
-let pending: { token: string; userId: string; request: Promise<PaymentWallet | null> } | undefined;
+let walletRevision = 0;
+let pending: { token: string; userId: string; revision: number; request: Promise<PaymentWallet | null> } | undefined;
+const handledWalletStorageEvents = new WeakSet<StorageEvent>();
 
 export function readPaymentWallet(token: string): Promise<PaymentWallet | null> {
   const userId = currentUserId(token);
   if (!userId) return Promise.resolve(null);
-  if (pending?.token === token && pending.userId === userId) return pending.request;
+  const revision = walletRevision;
+  if (pending?.token === token && pending.userId === userId && pending.revision === revision) return pending.request;
   const request = (async () => {
     const response = await fetch(`/api/credits?user_id=${encodeURIComponent(userId)}&include_transactions=0`, {
       cache: "no-store", headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000),
     });
     if (!response.ok) return null;
     const data = await response.json();
-    if (currentUserId(token) !== userId || !Number.isFinite(data.credits) || !Number.isFinite(data.cashBalance)) return null;
+    if (revision !== walletRevision || currentUserId(token) !== userId || !Number.isFinite(data.credits) || !Number.isFinite(data.cashBalance)) return null;
     return { userId, credits: data.credits as number, cashBalance: data.cashBalance as number };
   })().catch(() => null).finally(() => { if (pending?.request === request) pending = undefined; });
-  pending = { token, userId, request };
+  pending = { token, userId, revision, request };
   return request;
 }
 
 // Only an invalidation crosses tabs. Each tab reads the authenticated user's own wallet.
-export function notifyPaymentCredited(token: string) {
+export function invalidatePaymentWallet(token: string) {
   const userId = currentUserId(token);
   if (!userId) return;
+  walletRevision++;
   window.dispatchEvent(new CustomEvent(signalKey, { detail: userId }));
   try { localStorage.setItem(signalKey, JSON.stringify([userId, Date.now(), Math.random()])); } catch { /* Same-tab refresh remains available. */ }
+}
+
+export function notifyPaymentCredited(token: string) {
+  if (!currentUserId(token)) return;
+  invalidatePaymentWallet(token);
+  window.dispatchEvent(new Event("refresh-account-notifications"));
+}
+
+export function onlineRechargeNoticeHref(notice: { type: string; metadata?: Record<string, unknown> }): string | null {
+  const orderId = notice.metadata?.trade_order_id;
+  return notice.type === "wallet_recharge" && notice.metadata?.source === "online_recharge"
+    && typeof orderId === "string" && /^[A-Za-z0-9_-]{1,128}$/u.test(orderId)
+    ? `/payment/result?order=${encodeURIComponent(orderId)}` : null;
 }
 
 export function subscribePaymentWallet(callback: (userId: string) => void) {
   const local = (e: Event) => { const id = (e as CustomEvent).detail; if (typeof id === "string") callback(id); };
   const storage = (e: StorageEvent) => {
     if (e.key !== signalKey || !e.newValue) return;
-    try { const [id] = JSON.parse(e.newValue); if (typeof id === "string") callback(id); } catch { /* Ignore invalid notifications. */ }
+    try {
+      const [id] = JSON.parse(e.newValue);
+      const token = localStorage.getItem("auth_token") || "";
+      if (typeof id !== "string" || currentUserId(token) !== id) return;
+      if (!handledWalletStorageEvents.has(e)) {
+        handledWalletStorageEvents.add(e);
+        walletRevision++;
+      }
+      callback(id);
+    } catch { /* Ignore invalid notifications. */ }
   };
   window.addEventListener(signalKey, local);
   window.addEventListener("storage", storage);

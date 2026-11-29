@@ -160,13 +160,14 @@ includesAll("status-route:authenticated-query-and-safe-output", statusRoute, [
   "userId: user.id",
   "VOICE_LIFECYCLE_STATUS_INPUT_INVALID",
   "VOICE_LIFECYCLE_REQUEST_NOT_FOUND",
-  'record.state === "completed" ? publicVoiceResponse(record.response) : null',
+  'record.state === "completed" ? publicVoiceResponse(record.response, { omitStorageLocator: true }) : null',
 ]);
 excludesAll("status-route:no-sensitive-task-fields", statusRoute, [
   "payloadFingerprint:",
   "billingIdempotencyKey:",
   "priceSnapshot:",
   "walletOperationId:",
+  "providerTaskId:",
 ]);
 
 includesAll("route:durable-helpers-and-stable-keys", route, [
@@ -183,8 +184,9 @@ count("route:four-completed-finalizations", route, /finalizedResponse = await fi
 const deduct = functionSlice(route, "async function deductCredits", "async function refundCredits");
 count("route:one-unified-atomic-begin", deduct, /await beginVoiceGenerationAtomic\(\{/gu, 1);
 includesAll("route:unified-zero-cost-exemption", deduct, [
-  "const effectiveExemption = quotedAmount <= 0",
-  "const chargeCredits = effectiveExemption ? 0 : quotedAmount",
+  "const confirmedCredits = prior?.quotedCredits ?? quotedAmount",
+  "const effectiveExemption = prior?.billingExempt ?? confirmedCredits <= 0",
+  "const chargeCredits = prior?.chargeCredits ?? (effectiveExemption ? 0 : confirmedCredits)",
   "billingExempt: effectiveExemption",
   "userRole,",
 ]);

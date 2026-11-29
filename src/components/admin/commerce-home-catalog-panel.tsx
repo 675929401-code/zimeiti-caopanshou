@@ -15,7 +15,16 @@ type EntryRow = {
 };
 type OverviewItem = { key: string; baseline: Row; entry: EntryRow | null };
 type OverviewGroup = { kind: EntryRow['entryKind']; items: OverviewItem[] };
-type Overview = { groups: OverviewGroup[]; unknownEntries: EntryRow[] };
+type Overview = { groups: OverviewGroup[]; unknownEntries: EntryRow[]; historyAvailable: boolean };
+type PublishedVersion = {
+  version: number;
+  payload: Row | null;
+  action: 'legacy' | 'publish' | 'restore' | 'reset';
+  sourceVersion: number | null;
+  changeNote: string;
+  publishedAt: string;
+};
+type PublicationPage = { versions: PublishedVersion[]; nextBeforeVersion: number | null };
 
 type DraftForm = {
   name: string; description: string; image: string; prompt: string;
@@ -71,17 +80,89 @@ function payloadOf(kind: EntryRow['entryKind'], form: DraftForm): Row {
 function entryStatus(item: OverviewItem): { label: string; tone: string } {
   const entry = item.entry;
   if (!entry) return { label: '基线展示', tone: 'text-[var(--muted-foreground)]' };
-  if (entry.status === 'disabled') return { label: '已停用', tone: 'text-red-500' };
+  if (entry.status === 'disabled') return { label: '已暂停覆盖', tone: 'text-amber-600' };
   if (entry.draftPayload) return { label: entry.publishedPayload ? `已发布 v${entry.publishedVersion} · 有新草稿` : '草稿待发布', tone: 'text-amber-600' };
-  if (entry.publishedPayload) return { label: `已发布 v${entry.publishedVersion}`, tone: 'text-emerald-600' };
+  if (entry.publishedPayload) return { label: `已发布 v${entry.publishedVersion}${entry.publishedPayload.hidden === true ? ' · 会员入口已隐藏' : ''}`, tone: 'text-emerald-600' };
+  if (entry.publishedVersion > 0) return { label: `默认展示 · v${entry.publishedVersion}`, tone: 'text-[var(--muted-foreground)]' };
   return { label: '基线展示', tone: 'text-[var(--muted-foreground)]' };
+}
+
+const PUBLICATION_LABEL = { legacy: '迁移保留', publish: '发布草稿', restore: '恢复历史', reset: '恢复默认' };
+const FIELD_LABEL: Record<string, string> = {
+  name: '名称', description: '简介', image: '图片', prompt: '提示语', stages: '创作步骤',
+  category: '分类', sortOrder: '排序', hidden: '对会员隐藏',
+};
+
+function PublicationHistory({ token, entry, canManage, busy, restore }: {
+  token: string; entry: EntryRow; canManage: boolean; busy: boolean; restore: (version: number) => void;
+}) {
+  const [beforeVersion, setBeforeVersion] = useState<number | null>(null);
+  const [page, setPage] = useState<PublicationPage | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = new URLSearchParams({ view: 'history', kind: entry.entryKind, key: entry.entryKey });
+    if (beforeVersion !== null) query.set('beforeVersion', String(beforeVersion));
+    async function read() {
+      try {
+        const response = await fetch(`/api/admin/commerce/home-catalog?${query}`, {
+          headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: controller.signal,
+        });
+        const result = await response.json();
+        if (!response.ok) throw Error(result.error || '读取发布历史失败');
+        if (!controller.signal.aborted) setPage(result.history as PublicationPage);
+      } catch (cause) {
+        if (!controller.signal.aborted) setError((cause as Error).message);
+      }
+    }
+    void read();
+    return () => controller.abort();
+  }, [token, entry.entryKind, entry.entryKey, beforeVersion]);
+
+  function goTo(cursor: number | null) {
+    setPage(null);
+    setError('');
+    setBeforeVersion(cursor);
+  }
+
+  return <div className="mt-3 space-y-2 border-t border-[var(--border)] pt-3 text-sm">
+    <h5 className="font-semibold">发布历史</h5>
+    {error && <p role="alert">{error}。可收起后重新读取。</p>}
+    {!page && !error && <p role="status">正在读取发布历史…</p>}
+    {page?.versions.length === 0 && <p>此条目还没有发布记录。</p>}
+    {page?.versions.map(version => <div className="rounded-lg border border-[var(--border)] p-2" key={version.version}>
+      <div className="flex flex-wrap items-center gap-2">
+        <strong>v{version.version}</strong>
+        <span>{PUBLICATION_LABEL[version.action]}{version.sourceVersion !== null ? ` · 来源 v${version.sourceVersion}` : ''}</span>
+        {version.version === entry.publishedVersion && <span>{entry.status === 'active' ? '当前版本' : '当前版本 · 已暂停覆盖'}</span>}
+        <time className="text-xs text-[var(--muted-foreground)]" dateTime={version.publishedAt}>{new Date(version.publishedAt).toLocaleString('zh-CN')}</time>
+        {canManage && version.version < entry.publishedVersion && <button className={button} disabled={busy} onClick={() => restore(version.version)}>恢复 v{version.version}</button>}
+      </div>
+      {version.changeNote && <p className="mt-1 break-words text-[var(--muted-foreground)]">{version.changeNote}</p>}
+      {version.payload ? <details className="mt-1">
+        <summary className="cursor-pointer">查看版本内容</summary>
+        <dl className="mt-1 space-y-1">
+          {Object.entries(version.payload).map(([field, value]) => <div key={field} className="flex flex-wrap gap-x-2">
+            <dt className="font-medium">{FIELD_LABEL[field] ?? field}</dt>
+            <dd className="min-w-0 whitespace-pre-wrap break-words">{Array.isArray(value) ? value.join('\n') : typeof value === 'boolean' ? (value ? '是' : '否') : String(value)}</dd>
+          </div>)}
+        </dl>
+      </details> : <p className="mt-1 text-[var(--muted-foreground)]">使用默认展示</p>}
+    </div>)}
+    {page && <div className="flex gap-2">
+      {beforeVersion !== null && <button className={button} onClick={() => goTo(null)}>回到最新版本</button>}
+      {page.nextBeforeVersion !== null && <button className={button} onClick={() => goTo(page.nextBeforeVersion)}>更早的版本</button>}
+    </div>}
+  </div>;
 }
 
 export function CommerceHomeCatalogPanel({ token, canManage }: { token: string; canManage: boolean }) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState<{ kind: EntryRow['entryKind']; key: string; form: DraftForm } | null>(null);
+  const [editing, setEditing] = useState<{ kind: EntryRow['entryKind']; key: string; form: DraftForm; updatedAt: string | null } | null>(null);
+  const [historyKey, setHistoryKey] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const response = await fetch('/api/admin/commerce/home-catalog', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
@@ -102,9 +183,13 @@ export function CommerceHomeCatalogPanel({ token, canManage }: { token: string; 
       });
       const data = await response.json();
       if (!response.ok) throw Error(data.error || '操作失败');
-      setNotice(success);
-      setEditing(null);
-      await load();
+      if (body.action === 'saveDraft') setEditing(null);
+      const version = ['publish', 'restore', 'reset'].includes(String(body.action)) ? data.entry?.publishedVersion : null;
+      const confirmation = version ? `${success} 当前版本 v${version}。` : success;
+      await load().then(
+        () => setNotice(confirmation),
+        () => setNotice(`${confirmation} 配置读回失败，请重新读取。`),
+      );
     } catch (error) {
       setNotice((error as Error).message);
     } finally {
@@ -112,16 +197,24 @@ export function CommerceHomeCatalogPanel({ token, canManage }: { token: string; 
     }
   }
 
-  if (!overview) return <section className={box}><p className="text-sm text-[var(--muted-foreground)]">正在读取首页配置…</p></section>;
+  if (!overview) return <section className={box}>
+    {notice ? <><p role="alert" className="text-sm">{notice}</p><button className={button} onClick={() => {
+      setNotice('');
+      void load().catch(error => setNotice((error as Error).message));
+    }}>重新读取</button></> : <p role="status" className="text-sm text-[var(--muted-foreground)]">正在读取首页配置…</p>}
+  </section>;
 
   return (
     <div className="grid gap-4">
       <section className={box}>
         <h3 className="font-semibold">首页配置</h3>
-        <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-          场景卡、图片技能卡、快捷工具的名称、简介、图片、提示语与排序在这里改；先存草稿再发布，发布后约 15 秒内对会员生效。功能合同（入口、素材槽、路由）仍由平台代码保证，新增功能卡片请走卡片中心。
-        </p>
+        <p className="mt-1 text-xs text-[var(--muted-foreground)]">保存草稿后再发布。会员端刷新时读取已发布版本，最多可能有约 15 秒缓存延迟。</p>
+        {!overview.historyAvailable && <p role="status" className="mt-2 text-sm text-amber-600">首页发布服务尚未就绪。可以保存草稿，发布、恢复历史和恢复默认暂不可用。</p>}
         {notice && <p role="status" className="mt-3 rounded-xl bg-amber-500/10 px-3 py-2 text-sm text-amber-600">{notice}</p>}
+        <button className={`${button} mt-2`} disabled={busy} onClick={() => {
+          setNotice('');
+          void load().catch(error => setNotice((error as Error).message));
+        }}>重新读取</button>
       </section>
       {overview.groups.map((group) => (
         <section key={group.kind} className={box}>
@@ -130,20 +223,39 @@ export function CommerceHomeCatalogPanel({ token, canManage }: { token: string; 
             {group.items.map((item) => {
               const status = entryStatus(item);
               const open = editing?.kind === group.kind && editing.key === item.key;
+              const entry = item.entry;
+              const identity = { kind: group.kind, key: item.key };
+              const activeName = String((entry?.status === 'active' && entry.publishedPayload?.name) || item.baseline.name || item.key);
+              const historyId = `${group.kind}:${item.key}`;
+              const historyOpen = historyKey === historyId;
+              const revision = entry && { ...identity, expectedVersion: entry.publishedVersion, expectedUpdatedAt: entry.updatedAt };
               return (
                 <div key={item.key} className="rounded-xl border border-[var(--border)] p-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <strong className="text-sm">{String(item.entry?.publishedPayload?.name || item.baseline.name || item.key)}</strong>
+                    <strong className="text-sm">{activeName}</strong>
                     <code className="text-xs text-[var(--muted-foreground)]">{item.key}</code>
                     <span className={`text-xs ${status.tone}`}>{status.label}</span>
                     <span style={{ flex: 1 }} />
-                    {canManage && <button className={button} disabled={busy} onClick={() => setEditing(open ? null : { kind: group.kind, key: item.key, form: emptyForm(group.kind, item.baseline, item.entry) })}>{open ? '收起' : '编辑'}</button>}
-                    {canManage && item.entry?.draftPayload && <button className={primary} disabled={busy} onClick={() => void mutate({ action: 'publish', kind: group.kind, key: item.key }, `「${item.key}」已发布，会员端约 15 秒内生效。`)}>发布</button>}
-                    {canManage && item.entry && (item.entry.status === 'active'
-                      ? <button className={button} disabled={busy} onClick={() => void mutate({ action: 'setStatus', kind: group.kind, key: item.key, status: 'disabled' }, `「${item.key}」已停用，会员端回退为基线展示。`)}>停用</button>
-                      : <button className={button} disabled={busy} onClick={() => void mutate({ action: 'setStatus', kind: group.kind, key: item.key, status: 'active' }, `「${item.key}」已恢复启用。`)}>启用</button>)}
-                    {canManage && item.entry && <button className={button} disabled={busy} onClick={() => { if (window.confirm(`确认把「${item.key}」恢复为代码基线展示？草稿与已发布内容都会被清除。`)) void mutate({ action: 'reset', kind: group.kind, key: item.key }, `「${item.key}」已恢复默认。`); }}>恢复默认</button>}
+                    {canManage && <button className={button} disabled={busy} onClick={() => setEditing(open ? null : { ...identity, updatedAt: entry?.updatedAt ?? null, form: emptyForm(group.kind, item.baseline, entry) })}>{open ? '收起' : '编辑'}</button>}
+                    {canManage && entry?.draftPayload && <button className={primary} disabled={busy || !overview.historyAvailable} onClick={() => void mutate({ ...revision, action: 'publish', expectedDraft: entry.draftPayload }, `「${activeName}」草稿已发布。`)}>发布</button>}
+                    {canManage && entry?.publishedPayload && (entry.status === 'active'
+                      ? <button className={button} disabled={busy} onClick={() => void mutate({ ...revision, action: 'setStatus', status: 'disabled' }, `「${item.key}」已暂停覆盖，会员端显示默认内容。`)}>暂停覆盖</button>
+                      : <button className={button} disabled={busy} onClick={() => void mutate({ ...revision, action: 'setStatus', status: 'active' }, `「${item.key}」已恢复已发布配置。`)}>恢复覆盖</button>)}
+                    {canManage && entry?.publishedPayload && <button className={button} disabled={busy || !overview.historyAvailable} onClick={() => {
+                      if (window.confirm(`将「${activeName}」恢复默认展示并创建新版本？现有草稿和历史会保留。`)) {
+                        void mutate({ ...revision, action: 'reset' }, `「${activeName}」已恢复默认展示。`);
+                      }
+                    }}>恢复默认</button>}
+                    {overview.historyAvailable && !!entry?.publishedVersion && <button className={button} aria-expanded={historyOpen} onClick={() => setHistoryKey(historyOpen ? null : historyId)}>{historyOpen ? '收起历史' : '发布历史'}</button>}
                   </div>
+                  {overview.historyAvailable && historyOpen && entry && <PublicationHistory
+                    key={`${historyId}:${entry.publishedVersion}`} token={token} entry={entry} canManage={canManage} busy={busy}
+                    restore={(targetVersion) => {
+                      if (window.confirm(`将「${activeName}」的 v${targetVersion} 发布为新版本？现有草稿会保留。`)) {
+                        void mutate({ ...revision, action: 'restore', targetVersion }, `「${activeName}」已恢复 v${targetVersion} 的内容。`);
+                      }
+                    }}
+                  />}
                   {open && editing && (
                     <div className="mt-3 grid gap-3 md:grid-cols-2">
                       <label className="text-sm">名称<input className={input} value={editing.form.name} onChange={(e) => setEditing({ ...editing, form: { ...editing.form, name: e.target.value } })} /></label>
@@ -158,7 +270,7 @@ export function CommerceHomeCatalogPanel({ token, canManage }: { token: string; 
                       <div className="md:col-span-2">
                         <button className={primary} disabled={busy} onClick={() => {
                           try {
-                            void mutate({ action: 'saveDraft', kind: group.kind, key: item.key, payload: payloadOf(group.kind, editing.form), changeNote: editing.form.changeNote }, `「${item.key}」草稿已保存，发布后才会对会员生效。`);
+                            void mutate({ ...identity, action: 'saveDraft', expectedUpdatedAt: editing.updatedAt, payload: payloadOf(group.kind, editing.form), changeNote: editing.form.changeNote }, `「${item.key}」草稿已保存，发布后才会对会员生效。`);
                           } catch (error) { setNotice((error as Error).message); }
                         }}>保存草稿</button>
                       </div>
@@ -173,7 +285,7 @@ export function CommerceHomeCatalogPanel({ token, canManage }: { token: string; 
       {overview.unknownEntries.length > 0 && (
         <section className={box}>
           <h4 className="font-semibold text-amber-600">已失效的配置项</h4>
-          <p className="mt-1 text-xs text-[var(--muted-foreground)]">这些条目已不在代码基线中，不会再影响前台；可忽略，恢复默认会清除它们。</p>
+          <p className="mt-1 text-xs text-[var(--muted-foreground)]">这些条目已退出前台目录，记录仍可供排查。</p>
           <div className="mt-2 space-y-1 text-xs">
             {overview.unknownEntries.map((entry) => <p key={`${entry.entryKind}:${entry.entryKey}`}><code>{entry.entryKind}:{entry.entryKey}</code></p>)}
           </div>

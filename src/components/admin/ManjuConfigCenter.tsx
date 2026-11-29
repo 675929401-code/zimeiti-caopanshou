@@ -67,7 +67,7 @@ interface ConfigResponse {
 const ENVIRONMENTS = ["production", "staging", "development"] as const;
 
 const DOMAIN_OPTIONS = [
-  { value: "prompt", label: "漫剧私有运行提示词", visibility: "仅服务端", effect: "发布后由漫剧创作 Agent 读取，控制漫剧自己的真实基础提示词；不读取主站智能体卡片 Prompt。" },
+  { value: "prompt", label: "漫剧私有运行提示词", visibility: "仅服务端", effect: "发布后由漫剧创作 Agent 与影视编剧读取各自的模板。" },
   { value: "skill", label: "漫剧内部 Skill 调度策略", visibility: "服务端管理", effect: "只保存漫剧工作台内部技能编排/路由治理元数据；不是主站 Skill 应用广场的上架清单。" },
   { value: "agent", label: "漫剧创作 Agent 治理策略", visibility: "服务端管理", effect: "只保存漫剧创作 Agent 的模式、入口与治理元数据；不是主站应用广场智能体卡片后台。" },
   { value: "workflow", label: "漫剧工作流治理", visibility: "服务端管理", effect: "保存脚本、角色、场景、分镜、生成与归档阶段的治理配置；当前不直接下发浏览器。" },
@@ -477,7 +477,7 @@ export function ManjuConfigCenter({ token }: Props) {
             漫剧配置中心
           </div>
           <p className="mt-1 max-w-3xl text-xs leading-5 text-[var(--muted-foreground)]">
-            这是漫剧工作台自己的配置后台，不是主站应用广场、主站智能体卡片或通用画布 Prompt 后台。草稿与线上版本隔离；prompt 仅进入漫剧服务端 Agent 链路，前台匿名接口只发布 content、media、feature_flags 三个受控域。
+            这是漫剧工作台自己的配置后台，不是主站应用广场、主站智能体卡片或通用画布 Prompt 后台。草稿保存后可校验和发布。影视编剧与漫剧 Agent 读取各自的已发布模板。
           </p>
         </div>
         <button
@@ -602,6 +602,18 @@ export function ManjuConfigCenter({ token }: Props) {
                 </button>
               </div>
             </div>
+
+            {domain === "prompt" ? (
+              <details className="rounded-md border border-[var(--border)] bg-[var(--background)] p-3 text-sm" data-testid="film-script-prompt-config-help">
+                <summary className="cursor-pointer font-medium">影视编剧模板</summary>
+                <p className="mt-2">在 <code>runtime_prompts</code> 下添加对应键，每项填写版本 <code>version</code> 和完整正文 <code>content</code>。校验并发布后生效，可从发布历史回滚。</p>
+                <ul className="mt-2 space-y-1 text-xs text-[var(--muted-foreground)]">
+                  <li><code>general-script</code> 通用短剧</li>
+                  <li><code>drama-script</code> 爽剧</li>
+                  <li><code>pet-silent-narration</code> 宠物无对白旁白</li>
+                </ul>
+              </details>
+            ) : null}
 
             <label className="block rounded-md border border-[var(--border)] bg-[var(--background)] p-3">
               <span className="flex flex-wrap items-center justify-between gap-2">

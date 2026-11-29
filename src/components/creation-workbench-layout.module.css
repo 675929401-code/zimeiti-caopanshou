@@ -70,7 +70,7 @@
   :global(.sbw-editor .sbw-model-list > button.is-active) {
     border-color: var(--workbench-choice-border) !important;
     background: var(--workbench-choice-bg) !important;
-    box-shadow: inset 3px 0 var(--primary) !important;
+    box-shadow: inset 1px 0 var(--primary) !important;
   }
   :global(.sbw-editor .sbw-model-list > button:not(.is-active)::before) {
     opacity: 0;
@@ -198,7 +198,7 @@
     border-color: var(--primary) !important;
   }
   :global(.sbw-editor .sbw-shot-card:focus-within > .sbw-card-header) {
-    box-shadow: inset 3px 0 var(--primary) !important;
+    box-shadow: inset 1px 0 var(--primary) !important;
   }
 }
 

@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { resolveStoryboardExecutionMode } from "../src/lib/storyboard-chain-contract";
 import { imageDimensionsMatchAspectRatio } from "../src/lib/image-output-contract";
 import { isUnavailableCompletedStoryboardImage } from "../src/lib/storyboard-image-result-state";
+import { needsStoryboardBoardExport } from "../src/lib/storyboard-board-export";
 
 globalThis.fetch = async () => { throw new Error("NETWORK_FORBIDDEN"); };
 const source = readFileSync(new URL("../src/components/storyboard-workbench.tsx", import.meta.url), "utf8");
@@ -22,7 +23,7 @@ const declarations = names.map(name => {
 }).join("\n");
 const harnessModule = { exports: {} as Record<string, (...args: any[]) => any> };
 runInNewContext(ts.transpileModule(`${declarations}\nmodule.exports = {${names.join(",")}};`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
-  module: harnessModule, resolveAiVideoInputAspectRatio, resolveStoryboardAutomaticVideoInputs, resolveStoryboardVideoInputs, normalizeStoryboardVideoInputs, isStoryboardImageWorkflow, resolveStoryboardExecutionMode, imageDimensionsMatchAspectRatio, isUnavailableCompletedStoryboardImage,
+  module: harnessModule, resolveAiVideoInputAspectRatio, resolveStoryboardAutomaticVideoInputs, resolveStoryboardVideoInputs, normalizeStoryboardVideoInputs, isStoryboardImageWorkflow, resolveStoryboardExecutionMode, imageDimensionsMatchAspectRatio, isUnavailableCompletedStoryboardImage, needsStoryboardBoardExport,
 });
 const gate = harnessModule.exports.storyboardCardVideoInputIssue;
 const run = { id: "fixture-project", executionMode: "ordinary", ratio: "16:9", imageRatio: "16:9", videoModelId: "model", videoDuration: 8, videoResolution: "720p", cards: [] as any[] };
@@ -38,6 +39,10 @@ assert.match(gate(imageModel, card, run), /分镜图/u);
 assert.match(gate(imageModel, { ...card, videoInputs: { useStoryboardImage: false, firstFrameUrl: image } }, run), /本段分镜图/u, "hidden custom first frame cannot substitute the current image");
 const valid = { ...card, imageStatus: "done", imageUrl: image, imageValidatedAt: Date.now(), imageWidth: 1600, imageHeight: 900 };
 assert.equal(gate(imageModel, valid, run), "");
+const unsaved = { ...valid, imageUrl: "blob:http://127.0.0.1:5000/inline-original", imageDeliveryMode: "inline_ephemeral" };
+assert.equal(gate(imageModel, unsaved, run), "", "validated inline image can enter the explicit save-and-submit flow");
+assert.equal(resolveStoryboardAutomaticVideoInputs(imageModel, unsaved).requestFields.image_url, undefined);
+assert.match(gate(imageModel, { ...unsaved, imageValidatedAt: undefined }, run), /验证|加载/u);
 const portrait = { ...valid, imageWidth: 900, imageHeight: 1600, imageRequestSnapshot: { aspectRatio: "9:16" } };
 assert.match(gate(imageModel, portrait, run), /同(?:比例|画幅)|同/u, "ordinary same-ratio input must remain protected");
 assert.equal(gate({ ...imageModel, firstFrameRatioPolicy: "adaptive" }, portrait, run), "", "adaptive output follows the valid portrait first frame rather than the landscape toolbar");

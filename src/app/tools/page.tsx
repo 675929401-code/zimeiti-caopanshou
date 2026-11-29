@@ -125,24 +125,14 @@ function ToolboxWorkspace() {
 
   const activeTool = TOOL_TABS.find((tab) => tab.id === activeTab) || TOOL_TABS[0];
   const activePanel = panelForTab(activeTab);
-  const [compactNav, setCompactNav] = useState(false);
-  useEffect(() => {
-    const media = window.matchMedia("(max-width: 760px)");
-    const update = () => setCompactNav(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
 
   return (
     <div className={styles.page} data-page="tools">
       <ToolsPageHeader title="效率工具" />
       <main className={styles.main}>
         <section className={styles.workbenchFrame} aria-label="短视频效率工具工作区">
-          <aside className={styles.toolRail} aria-label="工具功能">
-            <span className={styles.railLabel}>工具目录</span>
-
-            <div className={navigation.tabs} role="tablist" aria-label="工具箱功能" aria-orientation={compactNav ? "horizontal" : "vertical"}>
+          <nav className={styles.toolRail} aria-label="工具功能">
+            <div className={navigation.tabs} role="tablist" aria-label="工具箱功能" aria-orientation="horizontal">
               {TOOL_TABS.map(({ id, label, Icon }) => (
                 <button
                   key={id}
@@ -173,7 +163,7 @@ function ToolboxWorkspace() {
                 </button>
               ))}
             </div>
-          </aside>
+          </nav>
 
           <section className={styles.stage}>
             {activePanel === "extract"

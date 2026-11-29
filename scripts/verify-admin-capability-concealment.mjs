@@ -59,22 +59,25 @@ for (const mojibake of ["鏃犵", "绠＄", "鍒涘", "鏇存", "鏅鸿", "鈹�
 }
 
 assert.match(selfRoute, /const grantedCatalog = ADMIN_PERMISSION_CATALOG\.filter/u, "SELF_GRANTED_CATALOG_FILTER_MISSING");
-assert.match(selfRoute, /catalog: adminPermissionCatalogForSelf\(access.permissionKeys\)/u, "SELF_CATALOG_PROJECTION_MISSING");
-// Execute the exact source helper. The public directory describes all capabilities,
-// while granted flags must describe only this actor; metadata never grants authority.
+assert.match(selfRoute, /catalog: adminPermissionCatalogForSelf\(access\.permissionKeys, access\.adminLevel\)/u, "SELF_CATALOG_PROJECTION_MISSING");
+// Execute the actual projection with a legacy owner-only grant in the fixture.
 const syntax = ts.createSourceFile("governance.ts", governance, ts.ScriptTarget.Latest, true);
 const declarations = syntax.statements.filter(statement =>
   (ts.isFunctionDeclaration(statement) && statement.name?.text === "adminPermissionCatalogForSelf") ||
-  (ts.isVariableStatement(statement) && statement.declarationList.declarations.some(declaration => ts.isIdentifier(declaration.name) && declaration.name.text === "ADMIN_PERMISSION_CATALOG")));
-assert.equal(declarations.length, 2);
+  (ts.isVariableStatement(statement) && statement.declarationList.declarations.some(declaration => ts.isIdentifier(declaration.name) && ["ADMIN_PERMISSION_CATALOG", "ADMIN_OWNER_ONLY_PERMISSION_KEYS", "ownerOnlyPermissionSet"].includes(declaration.name.text))));
+assert.equal(declarations.length, 4);
 const projectionJs = ts.transpileModule(declarations.map(statement => statement.getText(syntax)).join("\n"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
 const projectionModule = { exports: {} };
 vm.runInNewContext(projectionJs, { exports: projectionModule.exports, module: projectionModule, Set });
-const catalog = projectionModule.exports.adminPermissionCatalogForSelf(["members.view", "not-a-real-permission"]);
-assert.equal(catalog.length, 31);
+const catalog = projectionModule.exports.adminPermissionCatalogForSelf(["members.view", "backups.manage", "not-a-real-permission"], "admin");
+assert.deepEqual(Array.from(catalog, item => item.key), ["members.view"]);
 assert.deepEqual(Array.from(catalog.filter(item => item.granted), item => item.key), ["members.view"]);
 assert.ok(catalog.every(item => item.grantorRequirement === "super_admin"));
-assert.equal(catalog.find(item => item.key === "admin.accounts.manage").isDelegable, false);
+const ownerCatalog = projectionModule.exports.adminPermissionCatalogForSelf([], "super_admin");
+assert.equal(ownerCatalog.length, 31);
+for (const key of ["admin.accounts.manage", "backups.manage", "deployment.execute"]) {
+  assert.equal(ownerCatalog.find(item => item.key === key).isDelegable, false);
+}
 const accessControl = read("src/app/api/admin/access-control/route.ts");
 const controlSyntax = ts.createSourceFile("control.ts", accessControl, ts.ScriptTarget.Latest, true);
 const ownerGuard = controlSyntax.statements.find(statement => ts.isFunctionDeclaration(statement) && statement.name?.text === "requireSuperAdmin");
@@ -87,12 +90,12 @@ assert.equal(deniedDirectoryActor.ok, false);
 assert.equal(deniedDirectoryActor.response.status, 403, "public directory must not authorize owner management");
 ownerContext.authorizeAdminCapability = async () => ({ ok: false, response: Response.json({}, { status: 403 }) });
 assert.equal((await ownerContext.requireSuperAdmin(new Request("http://fixture.local"))).ok, false, "missing capability or step-up must deny even before level check");
-assert.match(selfRoute, /Object\.entries\(completeTabAccess\)\.filter\(\(\[, allowed\]\) => allowed === true\)/u, "SELF_ALLOWED_TABS_ONLY_MISSING");
-assert.match(selfRoute, /tab === "super-admin"[\s\S]*?\? true/u, "PUBLIC_PERMISSION_DIRECTORY_TAB_MISSING");
+assert.match(selfRoute, /\.filter\(\(tab\) => canAccessAdminTab\(tab, access\.adminLevel, access\.permissionKeys\)\)/u, "SELF_ALLOWED_TABS_ONLY_MISSING");
+assert.match(governance, /tab === "super-admin"[\s\S]*?return false/u, "ORDINARY_ADMIN_GOVERNANCE_TAB_MUST_BE_HIDDEN");
 const ownerPanel = read("src/components/admin/super-admin-governance-panel.tsx");
 assert.match(ownerPanel, /if \(!isSuper \|\| !unlocked\) return false/u, "OWNER_MANAGEMENT_FETCH_LEVEL_AND_STEPUP_REQUIRED");
-assert.match(ownerPanel, /if \(!isSuper\)[\s\S]*?admin-permission-directory-readonly/u, "NON_OWNER_DIRECTORY_MUST_STAY_READONLY");
-assert.match(selfRoute, /tab === "aiweb-import"[\s\S]*?permissionKeys\.includes\("prompts\.edit"\)/u, "IMPORT_PROMPT_PERMISSION_MISSING");
+assert.match(ownerPanel, /if \(!isSuper\) return null/u, "NON_OWNER_DIRECTORY_MUST_BE_HIDDEN");
+assert.match(governance, /"aiweb-import": \["agents\.manage", "prompts\.edit"\]/u, "IMPORT_PROMPT_PERMISSION_MISSING");
 assert.doesNotMatch(selfRoute, /checksum:\s*access\.checksum/u, "SELF_CHECKSUM_EXPOSURE_FORBIDDEN");
 
 assert.match(authority, /access\.adminLevel === "super_admin" \? \{ requiredPermission: permissionKey \} : \{\}/u, "DENIAL_DETAILS_LEVEL_GATE_MISSING");
@@ -104,7 +107,7 @@ assert.match(page, /window\.history\.replaceState\(null, "", `\$\{url\.pathname\
 assert.match(page, /token && adminAccess && hasGrantedStepUpCapability &&/u, "GLOBAL_UNLOCK_CAPABILITY_GATE_MISSING");
 assert.doesNotMatch(page, /admin-tab-locked|尚缺权限|activeTabMissingPermissions|activeTabPermissionDefinitions|· 锁定/u, "UNAUTHORIZED_FEATURE_DISCLOSURE_COPY_PRESENT");
 assert.match(page, /allowedTabs = module\.tabs\.filter\(\(tabKey\) => visibleAdminTabSet\.has\(tabKey\)\)/u, "PRIMARY_NAV_CONCEALMENT_MISSING");
-assert.match(page, /const allowedTabs = activeModule\?\.tabs\.filter\(\(tabKey\) => visibleAdminTabSet\.has\(tabKey\)\)/u, "SECONDARY_NAV_CONCEALMENT_MISSING");
+assert.match(page, /\{allowedTabs\.map\(\(tabKey\) =>/u, "SECONDARY_NAV_CONCEALMENT_MISSING");
 assert.match(page, /hasMemberPermissionsManagePermission && <button[^\n]+openUserAccessEditor/u, "ADMIN_ACCOUNT_ENTRY_PERMISSION_GATE_MISSING");
 assert.match(page, /canEditPrompts && <PromptVersionHistory/u, "PROMPT_HISTORY_EDIT_GATE_MISSING");
 assert.match(page, /editingAgent\.source !== "llm" && canReadPrompts/u, "NON_LLM_PROMPT_READ_GATE_MISSING");
@@ -121,7 +124,7 @@ assert.match(page, /target === "voice-studio"[\s\S]*?grantedPermissionKeys\.has\
 assert.match(page, /<ModelsAdminTab[\s\S]*?canManageModelsPermission=\{hasModelSettingsPermission\}[\s\S]*?sensitiveUnlocked=\{sensitiveUnlocked\}/u, "MODEL_SELF_PERMISSION_PROP_GATE_MISSING");
 assert.match(modelsAdminTab, /const canManageModels = canManageModelsPermission && sensitiveUnlocked/u, "MODEL_WRITE_PROP_GATE_MISSING");
 assert.match(modelsAdminTab, /canManageModelsPermission \? \([\s\S]*?<UnifiedModelsTab[\s\S]*?: \([\s\S]*?<UnifiedModelsReadOnlyAdminTab/u, "MODEL_MANAGEMENT_CHUNK_SELECTION_GATE_MISSING");
-assert.match(page, /if \(canManageAgentConfiguration\) \{\s*void loadLlmModels\(\);\s*void loadDrawingModels\(\);\s*\}/u, "AGENT_MODEL_CATALOG_PREFETCH_GATE_MISSING");
+assert.match(page, /if \(canManageAgentConfiguration\) \{\s*void loadLlmModels\(\);\s*\}/u, "AGENT_MODEL_CATALOG_PREFETCH_GATE_MISSING");
 assert.doesNotMatch(page, /if \(permissions\.has\("models\.view"\)\) \{\s*void loadLlmModels\(\);\s*void loadDrawingModels\(\);\s*\}/u, "MODEL_READ_MUST_NOT_PREFETCH_MEMBER_CATALOGS");
 assert.match(unifiedModelsTab, /fetch\("\/api\/admin\/models", \{ headers: authHeaders \}\)/u, "MODEL_READ_MUST_USE_SANITIZED_ADMIN_DTO");
 assert.match(unifiedModelsTab, /canManageModels \? fetch\("\/api\/video\/channel-health"/u, "MODEL_HEALTH_PREFETCH_MANAGE_GATE_MISSING");
@@ -134,11 +137,11 @@ assert.match(readOnlyModelsTab, /fetch\("\/api\/admin\/models"/u, "MODEL_READ_ON
 assert.match(page, /<WorkspaceModelsAdminTab[\s\S]*?canManage=\{grantedPermissionKeys\.has\("models\.manage"\) && sensitiveUnlocked\}/u, "WORKSPACE_MODEL_WRITE_PROP_GATE_MISSING");
 assert.match(governance, /payment-config\|payment-methods[\s\S]*?permission: "payment\.settings\.manage", requireStepUp: true/u, "PAYMENT_STEP_UP_API_GATE_MUST_REMAIN_STRICT");
 assert.match(governance, /pathname\.startsWith\("\/api\/admin\/shortcuts"\)[\s\S]*?permission: "brand\.settings\.manage", requireStepUp: true/u, "SHORTCUT_STEP_UP_API_GATE_MUST_REMAIN_STRICT");
-assert.match(paymentTab, /const loadMethods = async \(\) => \{\s*if \(!token \|\| !sensitiveUnlocked\)[\s\S]*?fetch\("\/api\/admin\/payment-methods"/u, "PAYMENT_METHOD_READ_STEP_UP_PREFETCH_GATE_MISSING");
-assert.match(paymentTab, /useEffect\(\(\) => \{\s*void loadMethods\(\);[\s\S]*?\}, \[sensitiveUnlocked, token\]\);/u, "PAYMENT_METHOD_UNLOCK_REFRESH_MISSING");
+assert.match(paymentTab, /const loadMethods = useCallback\(async \(\) => \{[\s\S]*?if \(!token \|\| !sensitiveUnlocked\)[\s\S]*?fetch\("\/api\/admin\/payment-methods"/u, "PAYMENT_METHOD_READ_STEP_UP_PREFETCH_GATE_MISSING");
+assert.match(paymentTab, /useEffect\(\(\) => \{\s*void loadMethods\(\);[\s\S]*?\}, \[loadMethods\]\);/u, "PAYMENT_METHOD_UNLOCK_REFRESH_MISSING");
 assert.match(paymentTab, /data-testid="payment-methods-step-up-required"[\s\S]*?验证密码后读取/u, "PAYMENT_METHOD_LOCKED_STATE_MISSING");
 assert.match(paymentTab, /\{sensitiveUnlocked && showMethodForm && \(/u, "PAYMENT_METHOD_WRITE_FORM_LOCK_GATE_MISSING");
-assert.match(page, /activeTab === "layout" && hasBrandSettingsPermission[\s\S]*?sensitiveUnlocked \? \([\s\S]*?<LayoutTab[\s\S]*?: \([\s\S]*?data-testid="layout-step-up-required"/u, "LAYOUT_STEP_UP_RENDER_GATE_MISSING");
+assert.match(page, /activeTab === "layout" && hasBrandSettingsPermission[\s\S]*?sensitiveUnlocked && layoutRead === "ready" \? \([\s\S]*?<LayoutTab[\s\S]*?: \([\s\S]*?data-testid="layout-step-up-required"/u, "LAYOUT_STEP_UP_RENDER_GATE_MISSING");
 assert.match(page, /data-testid="layout-step-up-required"[\s\S]*?setUnlockDialogRequested\(true\)[\s\S]*?验证密码后读取/u, "LAYOUT_UNLOCK_ACTION_MISSING");
 assert.match(layoutTab, /<ShortcutIconsManager \/>/u, "LAYOUT_SHORTCUT_MANAGER_MISSING");
 assert.match(shortcutsManager, /const loadShortcuts = useCallback\(async \(\) => \{[\s\S]*?fetch\("\/api\/admin\/shortcuts"[\s\S]*?useEffect\(\(\) => \{ loadShortcuts\(\); \}, \[loadShortcuts\]\);/u, "SHORTCUT_UNLOCKED_MOUNT_GET_MISSING");
@@ -149,13 +152,15 @@ assert.match(navigationVerifier, /if \(report\.lockedSensitive428Responses\.leng
 assert.match(navigationVerifier, /if \(report\.lockedSensitiveConsole428\.length\) addIssue\("LOCKED_SENSITIVE_CONSOLE_428"/u, "LOCKED_SENSITIVE_ZERO_CONSOLE_428_CONTRACT_MISSING");
 const loadSettingsSource = page.slice(page.indexOf("const loadSettings = useCallback"), page.indexOf("const loadOpPasswordStatus"));
 assert.ok(loadSettingsSource.includes('fetch("/api/settings/appearance"'), "PLATFORM_APPEARANCE_PUBLIC_READ_MISSING");
-assert.ok(loadSettingsSource.includes("if (!sensitiveUnlocked || !sensitiveUnlockedRef.current || readableSettingScopes.length === 0) return;"), "PLATFORM_SETTINGS_REALTIME_STEP_UP_GATE_MISSING");
-assert.ok(loadSettingsSource.indexOf('fetch("/api/settings/appearance"') < loadSettingsSource.indexOf("if (!sensitiveUnlocked || !sensitiveUnlockedRef.current"), "PLATFORM_APPEARANCE_MUST_LOAD_BEFORE_STEP_UP_GATE");
-assert.ok(loadSettingsSource.indexOf("if (!sensitiveUnlocked || !sensitiveUnlockedRef.current") < loadSettingsSource.indexOf("/api/settings/admin?scope="), "PLATFORM_INTERNAL_SETTINGS_MUST_REMAIN_BEHIND_STEP_UP_GATE");
+assert.ok(loadSettingsSource.includes("if (read !== settingsRead.current || !sensitiveUnlocked || !sensitiveUnlockedRef.current || pageSettingScopes.length === 0) return;"), "PLATFORM_SETTINGS_REALTIME_STEP_UP_GATE_MISSING");
+assert.ok(loadSettingsSource.indexOf('fetch("/api/settings/appearance"') < loadSettingsSource.indexOf("if (read !== settingsRead.current || !sensitiveUnlocked || !sensitiveUnlockedRef.current"), "PLATFORM_APPEARANCE_MUST_LOAD_BEFORE_STEP_UP_GATE");
+assert.ok(loadSettingsSource.indexOf("if (read !== settingsRead.current || !sensitiveUnlocked || !sensitiveUnlockedRef.current") < loadSettingsSource.indexOf("/api/settings/admin?scope="), "PLATFORM_INTERNAL_SETTINGS_MUST_REMAIN_BEHIND_STEP_UP_GATE");
 assert.doesNotMatch(page, /adminAccess\?\.stepUp\.status !== "ready"/u, "PLATFORM_SETTINGS_STALE_STEP_UP_GATE_FORBIDDEN");
-assert.match(page, /if \(!sensitiveUnlockedRef\.current\) return;\s*const scopedSettings/u, "PLATFORM_SETTINGS_INFLIGHT_RELOCK_GUARD_MISSING");
+assert.match(page, /if \(read !== settingsRead\.current \|\| !sensitiveUnlockedRef\.current\) return;[\s\S]{0,140}const scopedSettings/u, "PLATFORM_SETTINGS_INFLIGHT_RELOCK_GUARD_MISSING");
 assert.match(page, /if \(sensitiveUnlocked\) return;[\s\S]*?setSettings\(createDefaultPlatformSettings\(\)\);[\s\S]*?setCozeTestResult\(null\);[\s\S]*?\}, \[sensitiveUnlocked\]\);/u, "PLATFORM_SETTINGS_LOCK_SNAPSHOT_CLEAR_MISSING");
-assert.match(page, /grantedPermissionKeys\.has\("brand\.settings\.manage"\) \|\| \(readableSettingScopes\.length && sensitiveUnlocked\)[\s\S]*?void loadSettings\(\);/u, "PLATFORM_APPEARANCE_LOCKED_PUBLIC_READ_EFFECT_MISSING");
+assert.match(page, /if \(needsPublicAppearance \|\| \(pageSettingScopes\.length > 0 && sensitiveUnlocked\)\) void loadSettings\(\);/u, "PLATFORM_APPEARANCE_READ_MUST_FOLLOW_ACTIVE_PAGE");
+assert.match(page, /required\.filter\(\(scope\) => readableSettingScopes\.includes\(scope\)\)/u, "PLATFORM_SETTINGS_SCOPES_MUST_INTERSECT_WITH_GRANTS");
+assert.match(page, /if \(scopeReadStatus\[scope\] !== "ready"\)[\s\S]{0,180}return false;/u, "PLATFORM_SETTINGS_SAVE_REQUIRES_READBACK");
 assert.match(page, /const visibleSettings = useMemo\(\(\) => sensitiveUnlocked \? settings : \{[\s\S]*?pushedPlatformTheme[\s\S]*?pushedPlatformThemeMode/u, "PLATFORM_SETTINGS_LOCKED_DOM_MASK_MISSING");
 assert.match(page, /value=\{visibleSettings\.global_system_prefix\}/u, "PROMPT_SETTINGS_LOCKED_DOM_MASK_MISSING");
 assert.ok((page.match(/settings=\{visibleSettings\}/gu) || []).length >= 2, "INTEGRATION_AND_MODEL_SETTINGS_LOCKED_DOM_MASK_MISSING");
@@ -167,9 +172,9 @@ assert.match(navigationVerifier, /entry\.resourceType === "image"[\s\S]*?brandin
 assert.match(navigationVerifier, /report\.benignNavigationAborts = report\.networkErrors\.filter\(isBenignNavigationAbort\)/u, "BENIGN_NAVIGATION_ABORT_REPORT_MISSING");
 assert.match(navigationVerifier, /!entry\.blockedByPolicy && !isBenignNavigationAbort\(entry\)/u, "UNEXPECTED_NETWORK_ERRORS_MUST_EXCLUDE_ONLY_CLASSIFIED_NAVIGATION_ABORTS");
 assert.match(workspaceTab, /visibleProjectIds\?: readonly WorkspaceProjectId\[\]/u, "WORKSPACE_VISIBLE_PROJECT_PROP_MISSING");
-assert.match(workspaceTab, /return NAV_ITEMS\.filter\(\(item\) => allowedProjects\.has\(item\.id\)\)/u, "WORKSPACE_NAV_FILTER_MISSING");
-assert.match(workspaceTab, /visibleNavItems\.find\(\(item\) => item\.id === navItem\) \|\| visibleNavItems\[0\] \|\| null/u, "WORKSPACE_SELECTED_PROJECT_FALLBACK_MISSING");
-assert.match(workspaceTab, /const groupItems = visibleNavItems\.filter/u, "WORKSPACE_GROUP_FILTER_MISSING");
+assert.match(workspaceTab, /return WORKSPACE_PROJECT_NAVIGATION\.filter\(\(item\) => allowedProjects\.has\(item\.id\)\)/u, "WORKSPACE_NAV_FILTER_MISSING");
+assert.match(workspaceTab, /visibleNavItems\.find\(\(item\) => item\.id === selectedProject\) \|\| visibleNavItems\[0\] \|\| null/u, "WORKSPACE_SELECTED_PROJECT_FALLBACK_MISSING");
+assert.match(workspaceTab, /visibleProjects=\{visibleNavItems\.map\(item => item\.id\)\}/u, "WORKSPACE_GROUP_FILTER_MISSING");
 
 assert.match(modelsRoute, /function readOnlyModel\(model: UnifiedModel\)/u, "MODEL_READ_ONLY_DTO_MISSING");
 assert.match(modelsRoute, /models: canManageModels \? currentModels : currentModels\.map\(readOnlyModel\)/u, "MODEL_SERVER_PROJECTION_MISSING");
@@ -190,8 +195,8 @@ assert.equal((proxy.match(/const adminRequirement = adminRequirementForRequest/g
 assert.match(governance, /chat-models\|video-models\|cover-models\|workspace-model-releases\|model-pool-releases\|model-health\|credential-health[\s\S]*?permission: "models\.manage"[\s\S]*?requireStepUp: true/u, "RAW_MODEL_CONTROL_PLANE_GATE_MISSING");
 assert.match(governance, /"white-label": "white_label\.manage"/u, "WHITE_LABEL_TAB_PERMISSION_MISSING");
 assert.match(page, /activeTab === "white-label"[\s\S]*?grantedPermissionKeys\.has\("white_label\.manage"\)[\s\S]*?<WhiteLabelReadinessPanel/u, "WHITE_LABEL_ENTRY_GATE_MISSING");
-assert.match(whiteLabelPanel, /fetch\("\/api\/admin\/domain-release\/status"/u, "WHITE_LABEL_DOMAIN_STATUS_SOURCE_MISSING");
-assert.match(whiteLabelPanel, /fetch\("\/api\/admin\/multitenant-boundary"/u, "WHITE_LABEL_TENANT_BOUNDARY_SOURCE_MISSING");
-assert.match(whiteLabelPanel, /只有该域名的 CNAME、网关、TLS 与 HTTPS 全部验证后，才能称为正式上线/u, "WHITE_LABEL_TRUTHFULNESS_COPY_MISSING");
+assert.match(whiteLabelPanel, /fetch\(API,[\s\S]*?check-access/u, "WHITE_LABEL_DOMAIN_STATUS_SOURCE_MISSING");
+assert.match(whiteLabelPanel, /lastCheck\?\.code === "ACCESS_VERIFIED"[\s\S]*?certificateExpiresAt/u, "WHITE_LABEL_ACCESS_EVIDENCE_REQUIRED");
+assert.match(whiteLabelPanel, /openWebsite = Boolean\(owned && !active\?\.paused && active\?\.publishedReleaseId && hasGoodCheck\)/u, "WHITE_LABEL_TRUTHFULNESS_GATE_MISSING");
 
 console.log("admin capability concealment contract: ok");

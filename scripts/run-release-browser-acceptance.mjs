@@ -76,7 +76,11 @@ const CANDIDATE_BROWSER_ASSETS = Object.freeze([
 // on the service that actually owns it. Retired bookmarks are accepted only
 // when they land on their reviewed canonical destination.
 const BROWSER_ROUTE_TARGETS = Object.freeze({
-  "/admin": Object.freeze({ service: "web", expectedRoute: "/admin?tab=dashboard" }),
+  "/admin": Object.freeze({ service: "web", expectedRoute: "/admin?tab=operating-dashboard" }),
+  "/login": Object.freeze({ service: "web", expectedRoute: "/?login=1", anonymous: true }),
+  "/register": Object.freeze({ service: "web", expectedRoute: "/register", anonymous: true }),
+  "/tools/film-studio/create/general-script": Object.freeze({ service: "web", expectedRoute: "/tools/text/general-script" }),
+  "/tools/film-studio/create/upload-script": Object.freeze({ service: "web", expectedRoute: "/tools/text/upload-script" }),
   "/commerce/settings": Object.freeze({ service: "web", expectedRoute: "/commerce" }),
   "/commerce/toolbox/digital-human": Object.freeze({ service: "web", expectedRoute: "/commerce/toolbox/video-generation" }),
   "/extract": Object.freeze({ service: "web", expectedRoute: "/tools?tab=text" }),
@@ -978,6 +982,7 @@ function resolveBrowserRouteTarget(route, serviceOrigins) {
     navigationUrl: baseUrl ? new URL(reviewed.navigationRoute || route, baseUrl) : null,
     expectedUrl: baseUrl ? new URL(reviewed.expectedRoute, baseUrl) : null,
     expectedTool: reviewed.expectedTool || null,
+    anonymous: reviewed.anonymous === true,
   };
 }
 
@@ -1058,6 +1063,7 @@ async function verifyPublishedPreviewProductionDenial(request, webOrigin) {
 async function runBrowserAcceptance(serviceOrigins, routes, screenshotRoot, authToken, authUser, requiredAssets, publishedPreviewExpected) {
   const browser = await chromium.launch({ headless: true, args: ["--disable-dev-shm-usage"] });
   const context = await browser.newContext({ viewport: VIEWPORT, serviceWorkers: "block", reducedMotion: "reduce" });
+  const anonymousContext = await browser.newContext({ viewport: VIEWPORT, serviceWorkers: "block", reducedMotion: "reduce" });
   const cookieOrigins = [...new Set(Object.values(serviceOrigins).filter(Boolean))];
   await context.addCookies(cookieOrigins.map((url) => ({
     name: "auth_token",
@@ -1114,8 +1120,8 @@ async function runBrowserAcceptance(serviceOrigins, routes, screenshotRoot, auth
       }
     }
     for (const [index, route] of routes.entries()) {
-      const page = await context.newPage();
       const target = resolveBrowserRouteTarget(route, serviceOrigins);
+      const page = await (target.anonymous ? anonymousContext : context).newPage();
       const routeFailures = [];
       let responseStatus = null;
       let finalPath = "";
@@ -1230,12 +1236,6 @@ async function runBrowserAcceptance(serviceOrigins, routes, screenshotRoot, auth
           sameOrigin,
           url: cleanUrl(response.url()),
         };
-        // A step-up-required read (428) is the reviewed locked state for the
-        // operations patrol panel, not a candidate failure.
-        if (sameOrigin && response.status() === 428 && pathname === "/api/admin/ops/patrol") {
-          nonBlockingHttpErrors.push(item);
-          return;
-        }
         // The optional digital-human voice catalog may be unavailable in an
         // isolated candidate fixture; the page must still render its fallback.
         if (sameOrigin && response.status() === 503 && pathname === "/api/digital-human/voices") {
@@ -1323,6 +1323,7 @@ async function runBrowserAcceptance(serviceOrigins, routes, screenshotRoot, auth
       }
     }
   } finally {
+    await anonymousContext.close();
     await context.close();
     await browser.close();
   }

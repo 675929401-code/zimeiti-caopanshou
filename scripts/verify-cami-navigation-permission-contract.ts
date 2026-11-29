@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   AGENT_NAVIGATION_OPTIONS,
+  getAgentNavigationKey,
+  normalizeAllowedAgentNavigationKeys,
   resolveAllowedAgentNavigationKeys,
 } from "../src/lib/agent-category-access";
 
@@ -30,6 +32,15 @@ assert.deepEqual(
   "legacy category ids must resolve to stable navigation keys",
 );
 
+const categoryId = "b67685da-ee93-462b-8b23-67db67a5bbcf";
+const independentKey = "category:" + categoryId;
+const category = { id: categoryId, name: "独立分类", independent_member_access: true };
+const independentAgent = { id: "fixture", name: "文案助手", category: category.name };
+assert.equal(getAgentNavigationKey(independentAgent, category), independentKey);
+assert.deepEqual(normalizeAllowedAgentNavigationKeys([independentKey, "category:invalid"]), [independentKey]);
+assert.deepEqual(resolveAllowedAgentNavigationKeys([categoryId], [category], [independentAgent]), []);
+assert.deepEqual(resolveAllowedAgentNavigationKeys([independentKey], [category], [independentAgent]), [independentKey]);
+
 const adminRoute = readFileSync(resolve("src/app/api/admin/cami/route.ts"), "utf8");
 assert.match(adminRoute, /resolveAllowedAgentNavigationKeys\(storedGrants, legacyCategories, agents\)/u);
 assert.match(adminRoute, /allowed_categories_status: permissionStatus/u);
@@ -38,7 +49,7 @@ assert.match(adminRoute, /'legacy-unresolved'/u);
 const adminPage = readFileSync(resolve("src/app/admin/page.tsx"), "utf8");
 assert.match(adminPage, /不追加智能体权限/u);
 assert.match(adminPage, /历史权限（待重新配置）/u);
-assert.match(adminPage, />智能体导航栏<\/th>/u);
+assert.match(adminPage, />套餐权限快照<\/th>/u);
 assert.doesNotMatch(adminPage, />分类权限<\/th>/u);
 assert.doesNotMatch(adminPage, /空=全部/u);
 assert.doesNotMatch(

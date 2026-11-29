@@ -1,3 +1,4 @@
+import { readVideoDispatchEvidence } from "./lib/video-dispatch-evidence.mjs";
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -309,20 +310,17 @@ export async function main(argv = process.argv.slice(2)) {
     path.resolve(path.dirname(LOCAL_RUNTIME), '../preview-runtime/canvas-video-generation.ndjson'),
   ];
   const routing = async plan => {
-    const chunks = [];
-    for (const receiptPath of receiptPaths) {
-      try { chunks.push(await fs.readFile(receiptPath, 'utf8')); }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
-    }
-    const raw = chunks.join('\n');
-    if (!raw) return [];
-    return raw.split(/\r?\n/u).flatMap(line => {
-      let row; try { row = JSON.parse(line); } catch { return []; }
-      if (row.phase !== 'provider_dispatch' || row.clientRequestId !== plan.validation.validationKey) return [];
-      const matched = row.modelId === plan.validation.model.id && row.protocol === plan.validation.model.protocol
-        && row.endpointHost === plan.validation.model.endpointHost && (row.submittedWorkflow || row.submittedModel) === (plan.validation.model.workflowId || plan.validation.model.upstreamModel);
-      return [{ modelId: row.modelId, protocol: row.protocol, submittedModel: row.submittedModel || null, submittedWorkflow: row.submittedWorkflow || null, endpointHost: row.endpointHost, matchesInspectedModel: matched }];
+    const receipts = await readVideoDispatchEvidence({
+      readRows: rows, ownerId: userId,
+      requestId: plan.validation.validationKey, legacyPaths: receiptPaths,
     });
+    return receipts.map(receipt => ({
+      ...receipt,
+      matchesInspectedModel: receipt.modelId === plan.validation.model.id
+        && receipt.protocol === plan.validation.model.protocol
+        && receipt.endpointHost === plan.validation.model.endpointHost
+        && (receipt.submittedWorkflow || receipt.submittedModel) === (plan.validation.model.workflowId || plan.validation.model.upstreamModel),
+    }));
   };
   const outcomes = [];
   const work = async plan => {
@@ -408,7 +406,12 @@ export async function main(argv = process.argv.slice(2)) {
       if (state.state === 'processing') state.state = 'unknown-poll-window';
     } catch (error) { state.error = clean(error.message); state.state = state.business?.status === 'completed' ? 'delivery-verification-failed' : state.posts > 0 ? 'unknown-verification-error' : 'blocked-preflight'; }
     finally {
-      const receipts = await routing(plan);
+      let receipts = [];
+      try { receipts = await routing(plan); }
+      catch (error) {
+        state.routingEvidenceError = clean(error.message);
+        unresolved = unresolved || state.posts > 0;
+      }
       state.providerRequests = receipts; state.routingVerified = receipts.length > 0 && receipts.every(item => item.matchesInspectedModel);
       // No additional diagnostic writes or balance requests can turn a known
       // terminal result into an instruction to resubmit a generation.

@@ -58,9 +58,11 @@ function load(id){if(virtual[id])return virtual[id];if(cache[id])return cache[id
 window.React=load('${react}');window.ReactDOM=load('${dom}');window.flushSync=load('${flush}').flushSync;
 window.AuthContext=React.createContext(null);window.testPath='/video';window.redirects=[];
 window.testRouter={replace:path=>redirects.push(path)};
-virtual['@/contexts/app-context']={useApp:()=>({state:{auth:React.useContext(AuthContext)}})};
+window.finishInitialAuth=undefined;
+const checkBoundaryAuth=()=>new Promise(resolve=>window.finishInitialAuth=resolve);
+virtual['@/contexts/app-context']={useApp:()=>({checkAuth:checkBoundaryAuth,state:{auth:React.useContext(AuthContext)}})};
 virtual['next/navigation']={usePathname:()=>testPath,useRouter:()=>testRouter};
-virtual['@/components/feature-coming-soon-gate']={FeatureComingSoonOverlay:props=>React.createElement('div',{'data-testid':'coming-soon'},props.title)};
+virtual['@/components/feature-coming-soon-gate']={FeatureComingSoonPage:props=>React.createElement('div',{'data-testid':'coming-soon'},props.title)};
 virtual['lucide-react']={ShieldAlert:()=>null};window.ActualBoundary=load('${boundary}');
 `;
 const channel = process.env.PLAYWRIGHT_BROWSER_CHANNEL;
@@ -137,6 +139,12 @@ try {
     const allowedAfterDelayedAuth = visible('[data-testid="protected-content"]') && !visible('[data-testid="member-feature-access-denied"]');
     unmount();
 
+    await mount();
+    if (typeof window.finishInitialAuth === 'function') window.finishInitialAuth();
+    await sleep();
+    const verifiedAnonymousUsesHomeLogin = redirects.length === 1 && redirects[0] === '/?login=1';
+    unmount();
+
     const deniedCases = [];
     for (const value of [
       { name: 'missing-feature', body: { permission: snapshot('owner-A', []) }, status: 200 },
@@ -159,7 +167,7 @@ try {
     await finish({ permission: snapshot('owner-B', []) });
     const crossAccountDenied = !visible('[data-testid="protected-content"]') && visible('[data-testid="member-feature-access-denied"]');
     unmount();
-    return { pendingAuth, pendingPermissions, allowedAfterDelayedAuth, deniedCases, logoutImmediatelyHidesContent, crossAccountPendingHidesContent, crossAccountDenied, pendingTimersAfterUnmount: timers.size };
+    return { pendingAuth, verifiedAnonymousUsesHomeLogin, pendingPermissions, allowedAfterDelayedAuth, deniedCases, logoutImmediatelyHidesContent, crossAccountPendingHidesContent, crossAccountDenied, pendingTimersAfterUnmount: timers.size };
   });
 } finally {
   await browser.close();
@@ -219,7 +227,7 @@ for (const { name, token, status, code, pathname = '/video', keep = false, html 
   sandbox.getClientBootstrapAuthMe = sandbox.exports.getClientBootstrapAuthMe;
   vm.runInContext(compile('globalThis.runAuth=' + authCallback + ';'), sandbox);
   await sandbox.runAuth(false);
-  assert.equal(redirects.length, pathname === '/' || keep ? 0 : 1, name);
+  assert.equal(redirects.length, pathname === '/' || keep || name === 'no-token-private' ? 0 : 1, name);
   assert.equal(stored.has('AUTH_TOKEN'), keep, name);
   assert.equal(actions.some(action => action.type === 'FORCED_LOGOUT'), Boolean(token && !keep), name);
   if (keep) assert.ok(actions.some(action => action.type === 'SET_AUTH' && action.payload.user.id === 'owner'), name);
@@ -242,6 +250,7 @@ try {
     assert.equal(component.pendingAuth.denied, false, 'AUTH_RESTORATION_IS_NOT_PERMISSION_DENIAL');
     assert.equal(component.pendingAuth.loading, true, 'AUTH_RESTORATION_MUST_RENDER_PENDING');
     assert.deepEqual(component.pendingAuth.redirects, [], 'DELAYED_AUTH_MUST_NOT_REDIRECT');
+    assert.equal(component.verifiedAnonymousUsesHomeLogin, true, 'CONFIRMED_GUEST_USES_HOME_LOGIN');
   }
   for (const key of ['pendingPermissions', 'allowedAfterDelayedAuth', 'logoutImmediatelyHidesContent', 'crossAccountPendingHidesContent', 'crossAccountDenied']) assert.equal(component[key], true, key);
   for (const item of component.deniedCases) { assert.equal(item.denied, true, item.name); assert.equal(item.redirected, true, item.name); }

@@ -265,7 +265,7 @@ export interface CommandCenterSourceStatus {
   totalRows: number | null;
   partial: boolean;
   errorCode: string | null;
-  drilldownUrl: string;
+  drilldownUrl: string | null;
   staleAfterSeconds: number | null;
 }
 
@@ -282,7 +282,7 @@ export interface CommandCenterMetric {
   coverageRatio: number | null;
   partial: boolean;
   status: CommandCenterMetricStatus;
-  drilldownUrl: string;
+  drilldownUrl: string | null;
 }
 
 export interface CommandCenterDataQuality {
@@ -309,7 +309,7 @@ export interface CommandCenterSourceAnomaly {
   title: string;
   description: string;
   detectedAt: string;
-  drilldownUrl: string;
+  drilldownUrl: string | null;
 }
 
 export interface CommandCenterSnapshot {
@@ -473,7 +473,7 @@ export function commandCenterMetric(input: {
   definition: string;
   sources: CommandCenterSourceStatus[];
   status?: Exclude<CommandCenterMetricStatus, "unavailable">;
-  drilldownUrl: string;
+  drilldownUrl: string | null;
   partial?: boolean;
 }): CommandCenterMetric {
   const availableSources = input.sources.filter((source) => source.state !== "unavailable");

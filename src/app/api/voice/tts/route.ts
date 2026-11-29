@@ -31,21 +31,26 @@ import { publicVoiceResponse } from '@/lib/public-voice-response';
 import {
   beginVoiceGenerationAtomic,
   finalizeVoiceGenerationAtomic,
+  getVoiceGenerationStatus,
   refundVoiceGenerationAtomic,
   VoiceGenerationLifecycleError,
   type VoiceGenerationRecord,
 } from '@/lib/voice-generation-lifecycle';
 import { createVoiceHistorySnapshot } from '@/lib/voice-generation-history-mapper';
+import { voiceHistorySourceFromRequestId } from '@/lib/voice-history-scope';
+import { isVoiceQuoteRejection, readVoiceQuoteConfirmation, voiceQuoteConfirmation } from '@/lib/voice-quote-confirmation';
 import { translateForEngine } from '@/lib/tts/markers';
 import { recordRevenue } from '@/lib/revenue';
 import { readOwnedCustomVoiceAudio } from '@/lib/server/custom-voice-assets';
 import { MAX_SEED_AUDIO_REFERENCES } from '@/lib/vs/reference-audio-contract';
 import { resolveAuthorizedVoiceSpeaker } from '@/lib/vs/speaker-authorization';
+import { seedAudioSampleRates } from '@/lib/vs/seed-audio-config';
+import { hasActiveOwnedVoice } from '@/lib/server/voice-speaker-access';
 
 type PersistedAudio = {
   duration: number;
   assetId: string;
-  signedUrl: string;
+  playbackUrl: string;
   objectUri: string;
   storageKey: string;
   storageProvider: StorageProviderType;
@@ -55,6 +60,10 @@ type PersistedAudio = {
 
 function toAudioObjectUri(provider: StorageProviderType, key: string) {
   return `object://${provider}/${encodeURIComponent(key)}`;
+}
+
+function ownedAudioPlaybackUrl(assetId: string) {
+  return `/api/storage/files/${encodeURIComponent(assetId)}/content`;
 }
 
 async function persistGeneratedAudio(
@@ -97,15 +106,6 @@ async function persistGeneratedAudio(
     requireOwnershipRecord: true,
     meta: { taskId, duration: String(duration) },
   });
-  const signedUrl = await storageManager.getSignedUrl(
-    stored.key,
-    {
-      expireTime: 3600,
-      responseFileName: fileName,
-      responseContentType: stored.contentType,
-    },
-    stored.provider,
-  );
   const ownedAsset = (await storageManager.listUserFiles(userId, {
     category: 'audio',
     limit: 100,
@@ -115,7 +115,7 @@ async function persistGeneratedAudio(
   return {
     duration,
     assetId: ownedAsset.id,
-    signedUrl,
+    playbackUrl: ownedAudioPlaybackUrl(ownedAsset.id),
     objectUri: toAudioObjectUri(stored.provider, stored.key),
     storageKey: stored.key,
     storageProvider: stored.provider,
@@ -125,6 +125,7 @@ async function persistGeneratedAudio(
 }
 
 const CLIENT_REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/u;
+const VOLCANO_TTS_MODELS = ['auto', 'seed-tts-2.0-standard', 'seed-tts-2.0-expressive', 'seed-icl-2.0'];
 
 type VoiceBillingPhase = 'seed-audio' | 'mix' | 'dual' | 'tts';
 type VoiceCostBreakdown = NonNullable<ReturnType<typeof calculateVoiceCost>>;
@@ -135,6 +136,7 @@ type VoiceBillingOperation = {
   modelId: string;
   creditsPerYuan: number;
   payloadFingerprint: string;
+  confirmedQuote?: unknown;
   costBreakdown?: VoiceCostBreakdown | null;
   providerCandidates?: string[];
   historySnapshot: Record<string, unknown>;
@@ -150,6 +152,7 @@ type VoiceLifecycleContext = {
   quotedCredits: number;
   chargeCredits: number;
   refundedCredits: number;
+  assetId: string | null;
   billingExempt: boolean;
   userRole: AuthUser['role'];
   costPriceRmb: number;
@@ -214,7 +217,7 @@ function canonicalizeVoicePayload(value: unknown): unknown {
   if (value && typeof value === 'object') {
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>)
-        .filter(([key]) => key !== 'client_request_id')
+        .filter(([key]) => key !== 'client_request_id' && key !== 'confirmed_voice_quote')
         .sort(([left], [right]) => left.localeCompare(right))
         .map(([key, nested]) => [key, canonicalizeVoicePayload(nested)]),
     );
@@ -279,6 +282,7 @@ function replayCompletedVoiceResponse(
     replayed: true,
     data: {
       ...originalData,
+      ...(lifecycle.assetId ? { audioUrl: ownedAudioPlaybackUrl(lifecycle.assetId) } : {}),
       requestId: lifecycle.requestId,
       clientRequestId: lifecycle.clientRequestId,
       lifecycleState: 'completed',
@@ -331,9 +335,47 @@ async function deductCredits(
 ): Promise<VoiceLifecycleClaim> {
   try {
     const breakdown = operation.costBreakdown;
+    const historySurface = voiceHistorySourceFromRequestId(operation.clientRequestId);
+    const requiresConfirmation = historySurface === 'workspace' || historySurface === 'imitate' || operation.confirmedQuote !== undefined;
+    const prior = requiresConfirmation
+      ? await getVoiceGenerationStatus({ userId, clientRequestId: operation.clientRequestId, phase: operation.phase })
+      : null;
+    if (prior && prior.payloadFingerprint !== operation.payloadFingerprint) {
+      return { success: false, remaining: 0, code: 'VOICE_REQUEST_CONFLICT', status: 409,
+        error: '原请求参数与当前内容不一致，请先查询原语音任务。' };
+    }
+    const publishedUnitPrice = breakdown ? breakdown.pricing.costPrice * (1 + breakdown.pricing.profitMargin / 100) : null;
+    const expected = publishedUnitPrice !== null
+      ? voiceQuoteConfirmation(quotedAmount, operation.creditsPerYuan, publishedUnitPrice)
+      : null;
+    if (requiresConfirmation && !prior) {
+      const confirmed = readVoiceQuoteConfirmation(operation.confirmedQuote);
+      if (!confirmed || !expected || confirmed.credits !== expected.credits
+        || confirmed.creditsPerYuan !== expected.creditsPerYuan || confirmed.unitPriceFen !== expected.unitPriceFen) {
+        return {
+          success: false,
+          remaining: 0,
+          code: confirmed ? 'VOICE_QUOTE_CHANGED' : 'VOICE_QUOTE_REQUIRED',
+          status: 409,
+          error: confirmed ? '本次费用已变化，请核对新的报价后再提交。' : '请重新读取并确认费用后再提交。',
+        };
+      }
+    }
     const requestId = buildVoiceTraceId(operation.clientRequestId, operation.phase);
-    const effectiveExemption = quotedAmount <= 0;
-    const chargeCredits = effectiveExemption ? 0 : quotedAmount;
+    // The atomic claim verifies the existing price and amount as part of idempotency.
+    // Replay the original values even when the published quote has changed.
+    const confirmedCredits = prior?.quotedCredits ?? quotedAmount;
+    const effectiveExemption = prior?.billingExempt ?? confirmedCredits <= 0;
+    const chargeCredits = prior?.chargeCredits ?? (effectiveExemption ? 0 : confirmedCredits);
+    const priceSnapshot = prior?.priceSnapshot ?? (breakdown ? {
+      creditsToCharge: breakdown.creditsToCharge,
+      costPriceRmb: breakdown.costPriceRmb,
+      sellPriceRmb: breakdown.sellPriceRmb,
+      profitRmb: breakdown.profitRmb,
+      profitMargin: breakdown.pricing.profitMargin,
+      creditsPerYuan: operation.creditsPerYuan,
+      ...(expected ? { unitPriceFen: expected.unitPriceFen } : {}),
+    } : {});
     const result = await beginVoiceGenerationAtomic({
       requestId,
       userId,
@@ -342,23 +384,17 @@ async function deductCredits(
       payloadFingerprint: operation.payloadFingerprint,
       modelId: operation.modelId,
       billingIdempotencyKey: `voice:${operation.clientRequestId}:${operation.phase}:charge`,
-      quotedCredits: quotedAmount,
+      quotedCredits: confirmedCredits,
       chargeCredits,
       billingExempt: effectiveExemption,
-      priceSnapshot: breakdown ? {
-        creditsToCharge: breakdown.creditsToCharge,
-        costPriceRmb: breakdown.costPriceRmb,
-        sellPriceRmb: breakdown.sellPriceRmb,
-        profitRmb: breakdown.profitRmb,
-        profitMargin: breakdown.pricing.profitMargin,
-        creditsPerYuan: operation.creditsPerYuan,
-      } : {},
+      priceSnapshot,
       metadata: {
         route: '/api/voice/tts',
         client_request_id: operation.clientRequestId,
         billing_phase: operation.phase,
         provider_candidates: operation.providerCandidates || [],
         history_snapshot: operation.historySnapshot,
+        ...(historySurface ? { history_surface: historySurface } : {}),
       },
     });
     const walletBalance = Number(result.wallet?.balance_after);
@@ -372,6 +408,7 @@ async function deductCredits(
       quotedCredits: result.record.quotedCredits,
       chargeCredits: result.record.chargeCredits,
       refundedCredits: result.record.refundedCredits,
+      assetId: result.record.assetId,
       billingExempt: result.record.billingExempt,
       userRole,
       costPriceRmb: Number(result.record.priceSnapshot.costPriceRmb || breakdown?.costPriceRmb || 0),
@@ -471,15 +508,16 @@ function voiceClaimFailureResponse(
   const message = claim.code === 'INSUFFICIENT_CREDITS' && insufficientMessage
     ? insufficientMessage
     : claim.error || '语音任务未能安全进入原子执行状态';
+  const quoteRejected = isVoiceQuoteRejection(claim.code);
   return NextResponse.json({
     success: false,
     code: claim.code || 'VOICE_LIFECYCLE_UNAVAILABLE',
     message,
     data: {
-      terminalStatus: claim.status === 409 ? 'in_progress_or_unknown' : 'blocked',
+      terminalStatus: claim.status === 409 && !quoteRejected ? 'in_progress_or_unknown' : 'blocked',
       upstreamSubmitted: false,
       creditsChargedThisAttempt: 0,
-      remainingCredits: claim.remaining,
+      ...(quoteRejected ? {} : { remainingCredits: claim.remaining }),
     },
   }, { status: claim.status || 503 });
 }
@@ -582,16 +620,7 @@ async function isAuthorizedSpeaker(
     userId,
     speakerId,
     publicCatalog: readVoiceCatalog(true).map((voice) => ({ speakerId: voice.speakerId, isActive: voice.isActive === true })),
-    findCompletedOwnedSpeaker: async (ownerId, providerSpeakerId) => {
-      const owned = await supabase
-        .from('voice_training_authorization_jobs')
-        .select('id')
-        .eq('user_id', ownerId)
-        .eq('provider_speaker_id', providerSpeakerId)
-        .eq('status', 'completed')
-        .limit(1);
-      return !owned.error && Array.isArray(owned.data) && owned.data.length > 0;
-    },
+    findCompletedOwnedSpeaker: (ownerId, providerSpeakerId) => hasActiveOwnedVoice(supabase, ownerId, providerSpeakerId),
   });
   return resolved === speakerId;
 }
@@ -709,14 +738,22 @@ async function handleSeedAudio(
   body: Record<string, any>,
   clientRequestId: string,
 ): Promise<Response> {
-  const { textPrompt, format, sampleRate, pitchRate, speechRate, loudnessRate } = body;
+  const { textPrompt, format = 'mp3', sampleRate = 48000, pitchRate, speechRate, loudnessRate } = body;
 
   // 1. 校验
-  if (!textPrompt || textPrompt.trim().length === 0) {
+  if (typeof textPrompt !== 'string' || textPrompt.trim().length === 0) {
     return NextResponse.json({ success: false, message: '提示词不能为空' }, { status: 400 });
   }
   if (textPrompt.length > 3000) {
     return NextResponse.json({ success: false, message: '提示词长度不能超过3000字符' }, { status: 400 });
+  }
+  if (!['mp3', 'wav', 'ogg_opus'].includes(format) || !seedAudioSampleRates(format).includes(sampleRate)) {
+    return NextResponse.json({
+      success: false,
+      code: 'VOICE_OUTPUT_CONFIG_INVALID',
+      message: '请选择支持的音频格式与采样率。OGG 音频生成仅支持 48 kHz。本次未扣费。',
+      data: { upstreamSubmitted: false, creditsCharged: 0 },
+    }, { status: 400 });
   }
   let preparedReferences: PreparedSeedAudioReference[];
   try {
@@ -753,6 +790,7 @@ async function handleSeedAudio(
     modelId,
     creditsPerYuan,
     payloadFingerprint,
+    confirmedQuote: body.confirmed_voice_quote,
     costBreakdown,
     historySnapshot: createVoiceHistorySnapshot({
       voiceModelName: '音频生成 1.0',
@@ -777,18 +815,21 @@ async function handleSeedAudio(
   let deducted = lifecycle.chargeCredits > 0;
 
   // 4. 调用 Seed-Audio-1.0 生成
-  let audioResult: { audioUrl: string; duration: number; originalDuration: number; subtitles?: any[] } | null = null;
+  let audioResult: { audioUrl: string; duration: number; originalDuration: number; logId?: string; subtitles?: any[] } | null = null;
   let persistedAudio: PersistedAudio | null = null;
   let errorMsg = '';
+  let failedStage: 'generation' | 'storage' = 'generation';
+  let providerLogId: string | undefined;
 
   try {
     const { generateAudio } = await import('@/lib/vs/volcengine');
 
     audioResult = await generateAudio({
       textPrompt,
+      requestId: createHash('sha256').update(user.id).update(':').update(taskId).digest('hex').slice(0, 32),
       references: preparedReferences.length > 0 ? preparedReferences : undefined,
-      format: format || 'mp3',
-      sampleRate: sampleRate || 48000,
+      format,
+      sampleRate,
       pitchRate: pitchRate || 0,
       speechRate: speechRate || 0,
       loudnessRate: loudnessRate || 0,
@@ -798,20 +839,30 @@ async function handleSeedAudio(
   }
 
   if (audioResult) {
+    providerLogId = audioResult.logId;
     try {
       persistedAudio = await persistGeneratedAudio(audioResult.audioUrl, taskId, user.id);
-      audioResult.audioUrl = persistedAudio.signedUrl;
+      audioResult.audioUrl = persistedAudio.playbackUrl;
       audioResult.duration = persistedAudio.duration;
-      audioResult.originalDuration = audioResult.originalDuration || persistedAudio.duration;
-    } catch (e: any) {
-      errorMsg = `音频结果入库失败: ${e.message || 'unknown error'}`;
+    } catch {
+      failedStage = 'storage';
       audioResult = null;
     }
   }
 
   if(!audioResult) {
-    console.error('[voice-imitation] generation failed', {taskId, error: errorMsg.slice(0,500)});
-    errorMsg = /MultilingualAUCRecognizeFailed|clone speaker register|invalid.*audio|audio.*invalid/i.test(errorMsg) ? '参考音频未能识别，请换一段清晰的人声录音后重试。本次未扣费。' : /401|403|unauthoriz|not granted/i.test(errorMsg) ? '语音服务授权暂不可用，请联系管理员。本次未扣费。' : '音色模仿暂未完成，请稍后重试。本次未扣费。';
+    const invalidReference = /MultilingualAUCRecognizeFailed|clone speaker register|invalid.*audio|audio.*invalid/i.test(errorMsg);
+    const unauthorized = /(?:HTTP错误: |HTTP\s+)(?:401|403)\b|unauthoriz|not granted/i.test(errorMsg);
+    console.error('[voice-imitation] generation failed', {
+      taskId,
+      providerLogId: providerLogId || /logid:\s*([A-Za-z0-9_-]{1,128})[),]/iu.exec(errorMsg)?.[1],
+      stage: failedStage,
+      reason: invalidReference ? 'invalid_reference' : unauthorized ? 'authorization' : 'result_unavailable',
+    });
+    errorMsg = failedStage === 'storage' ? '音频已生成，但保存失败。本次费用已退回。'
+      : invalidReference ? '参考音频未能识别，请换一段清晰的人声录音后重试。本次未扣费。'
+      : unauthorized ? '语音服务授权暂不可用，请联系管理员。本次未扣费。'
+      : '音频生成暂未完成，请稍后重试。本次未扣费。';
   }
   // 5. 生成或资产持久化失败：原子写失败终态并退回本任务全部实扣。
   if (!audioResult) {
@@ -830,7 +881,7 @@ async function handleSeedAudio(
   }
   let actualCreditsCharged = deducted ? lifecycle.chargeCredits-lifecycle.refundedCredits : 0;
   if (audioResult) {
-    const seconds=Math.min(120,Math.max(1,Number(audioResult.duration)||0));
+    const seconds = audioResult.originalDuration;
     const actualRmb=Math.max(0.01,Math.round(costBreakdown.pricing.costPrice*(1+costBreakdown.pricing.profitMargin/100)*seconds/60*100)/100);
     const actualCredits=Math.min(creditsToCharge,wholeWalletCredits(actualRmb, creditsPerYuan, "ceil"));
     costPrice=roundVoiceAccounting(costBreakdown.pricing.costPrice*seconds/60);retailPrice=actualCredits/creditsPerYuan;
@@ -1003,6 +1054,7 @@ async function handleMixSynthesize(
     modelId,
     creditsPerYuan,
     payloadFingerprint,
+    confirmedQuote: body.confirmed_voice_quote,
     costBreakdown,
     historySnapshot: createVoiceHistorySnapshot({
       voiceModelName: '混音合成',
@@ -1053,7 +1105,7 @@ async function handleMixSynthesize(
   if (mixResult) {
     try {
       persistedAudio = await persistGeneratedAudio(mixResult.audioUrl, requestTraceId, user.id);
-      mixResult.audioUrl = persistedAudio.signedUrl;
+      mixResult.audioUrl = persistedAudio.playbackUrl;
     } catch (error) {
       errorMsg = `混音结果入库失败: ${error instanceof Error ? error.message : 'unknown error'}`;
       mixResult = null;
@@ -1200,7 +1252,7 @@ async function handleDualTTS(
     text, speaker, text2, speaker2,
     speechRate, loudnessRate, pitchRate,
     speed: bodySpeed, volume: bodyVolume, pitch: bodyPitch,
-    emotion, format, sampleRate, model: modelVersion, resourceId,
+    emotion, format, sampleRate, model: modelVersion, model2: modelVersion2, resourceId,
     subtitle: bodySubtitle, enableSubtitle,
     emotionIntensity, silenceFinal, language, dialect,
     voiceInstruction, subtitleTimestamp, aigcTag,
@@ -1228,7 +1280,15 @@ async function handleDualTTS(
   // 2. 调用前冻结两个角色各自的实际上游模型与公开计价模型。
   // 禁止在扣费后跨计价产品降级，避免“按 A 价格、由 B 模型交付”。
   const target1 = freezeVolcanoVoiceTarget(speaker, modelVersion, resourceId);
-  const target2 = freezeVolcanoVoiceTarget(speaker2, modelVersion, resourceId);
+  const target2 = freezeVolcanoVoiceTarget(speaker2, modelVersion2 ?? modelVersion, modelVersion2 === undefined ? resourceId : undefined);
+  if (modelVersion2 !== undefined && resourceId && resolvePublishedVoiceModelId(resourceId) !== target1.billingModelId) {
+    return NextResponse.json({
+      success: false,
+      code: 'VOICE_MODEL_RESOURCE_CONFLICT',
+      message: '角色一的语音资源与所选计价模型不一致，请重新确认音色；未调用上游、未扣费。',
+      data: { upstreamSubmitted: false, creditsCharged: 0 },
+    }, { status: 400 });
+  }
   const quote1 = await resolveVoiceBillingQuote(text.length, target1.billingModelId);
   if ('errorResponse' in quote1) return quote1.errorResponse;
   const quote2 = await resolveVoiceBillingQuote(text2.length, target2.billingModelId, undefined, quote1.creditsPerYuan);
@@ -1264,6 +1324,7 @@ async function handleDualTTS(
     modelId,
     creditsPerYuan,
     payloadFingerprint,
+    confirmedQuote: body.confirmed_voice_quote,
     costBreakdown,
     providerCandidates: [target1.providerModelId, target2.providerModelId],
     historySnapshot: createVoiceHistorySnapshot({
@@ -1508,7 +1569,7 @@ async function handleDualTTS(
         persisted: true,
         requestTraceId,
         generationId,
-        audioUrl: persistedAudio.signedUrl,
+        audioUrl: persistedAudio.playbackUrl,
         duration: combinedDuration,
         subtitles: finalSubtitle && combinedSubtitles.length > 0 ? combinedSubtitles : undefined,
         duration1: r1Final ? joined.partDurations[0] : 0,
@@ -1636,6 +1697,8 @@ function voiceQuoteResponse(user: AuthUser, modelId: string, charCount: number, 
     quoteOnly: true, modelId, charCount, unit: breakdown.pricing.unit,
     quotedCredits: breakdown.creditsToCharge,
     retailPrice: breakdown.creditsToCharge / creditsPerYuan,
+    confirmation: voiceQuoteConfirmation(breakdown.creditsToCharge, creditsPerYuan,
+      breakdown.pricing.costPrice * (1 + breakdown.pricing.profitMargin / 100)),
     ...(reservationSeconds ? { reservationSeconds, settlement: 'actual_output_seconds' } : {}),
   } }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
@@ -1646,7 +1709,15 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
   try {
     const body = await req.json() as Record<string, any>;
     const quoteOnly = body.operation === 'quote';
-    if (!body.textPrompt && body.mixSpeakers === undefined && (!body.engine || body.engine === 'volcano') && body.model !== undefined && !['auto', 'seed-tts-2.0-standard', 'seed-tts-2.0-expressive', 'seed-icl-2.0'].includes(body.model)) return NextResponse.json({ success: false, code: 'VOICE_MODEL_VERSION_INVALID', message: '请选择语音模型的具体版本（标准版或表现力增强版），当前参数未调用上游、未扣费。', data: { upstreamSubmitted: false, creditsCharged: 0 } }, { status: 400 });
+    if (!body.textPrompt && body.mixSpeakers === undefined && (!body.engine || body.engine === 'volcano') && body.model !== undefined && !VOLCANO_TTS_MODELS.includes(body.model)) return NextResponse.json({ success: false, code: 'VOICE_MODEL_VERSION_INVALID', message: '请选择语音模型的具体版本（标准版或表现力增强版），当前参数未调用上游、未扣费。', data: { upstreamSubmitted: false, creditsCharged: 0 } }, { status: 400 });
+    if (body.model2 !== undefined && (body.mode !== 'dual' || !VOLCANO_TTS_MODELS.includes(body.model2))) {
+      return NextResponse.json({
+        success: false,
+        code: 'VOICE_MODEL_VERSION_INVALID',
+        message: '角色二的语音模型无效，请重新选择音色；未调用上游、未扣费。',
+        data: { upstreamSubmitted: false, creditsCharged: 0 },
+      }, { status: 400 });
+    }
     if (body.format !== undefined && !['mp3', 'wav', 'ogg_opus'].includes(body.format)) return NextResponse.json({ success: false, message: '请选择MP3、WAV或OGG音频格式' }, { status: 400 });
     if (body.sampleRate !== undefined && ![8000,16000,22050,24000,32000,44100,48000].includes(body.sampleRate)) return NextResponse.json({ success: false, message: '音频采样率不受支持' }, { status: 400 });
     if (body.format === 'ogg_opus' && body.sampleRate !== undefined && ![8000,16000,24000,48000].includes(body.sampleRate)) return NextResponse.json({ success: false, message: 'OGG音频请选择8、16、24或48kHz采样率' }, { status: 400 });
@@ -1775,6 +1846,7 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
       modelId,
       creditsPerYuan,
       payloadFingerprint,
+      confirmedQuote: body.confirmed_voice_quote,
       costBreakdown,
       providerCandidates: frozenVolcanoTarget ? [frozenVolcanoTarget.providerModelId] : [modelId],
       historySnapshot: createVoiceHistorySnapshot({
@@ -1970,7 +2042,7 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
             ...ttsResult.data,
             duration: persistedAudio.duration,
             originalDuration: Number(ttsResult.data?.originalDuration) || persistedAudio.duration,
-            audioUrl: persistedAudio.signedUrl,
+            audioUrl: persistedAudio.playbackUrl,
             providerTaskId,
             asset: {
               id: persistedAudio.assetId,

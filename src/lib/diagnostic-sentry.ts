@@ -1,9 +1,9 @@
 /**
- * 前端健康哨兵 — 全链路自动检测异常 + 循环日志缓冲区 + 上报
+ * 前端健康哨兵 — 自动检测异常和故障上报
  *
  * 覆盖模块：对话 / 充值 / 视频 / 封面 / 认证 / 通用
  * 设计原则：
- * - 有界开销：健康日志使用内存循环缓冲区；白名单产品事件由独立限流链异步上报
+ * - 有界开销：健康记录只发送故障，白名单产品事件由独立限流链异步上报
  * - 自动检测：监听 fetch 错误、超时、流式中断、JS 运行时错误
  * - 按模块节流：同类型问题10秒内不重复上报
  * - 数据脱敏：不上报对话内容正文，只记录时序、状态、错误信息
@@ -14,32 +14,11 @@ import type { ProductUsageFeatureKey } from "@/lib/product-usage-contract";
 
 // ── 类型定义 ──
 
-interface LogEntry {
-  timestamp: number;
-  type: "api" | "stream" | "error" | "user_action" | "navigation" | "payment" | "video" | "image" | "voice" | "extract" | "auth" | "system";
-  action: string;
-  traceId?: string;
-  detail?: string;
-  duration?: number;
-  status?: number;
-  error?: string;
-}
-
-interface DiagnosticReport {
-  problem_type: string;
-  severity: string;
+interface ChatReplyFeedbackReport {
+  problem_type: "manual_report";
   description: string;
-  context: {
-    logs: LogEntry[];
-    browser: Record<string, string>;
-    network: string;
-    timestamp: string;
-    [key: string]: unknown;
-  };
+  context: { message_id: string; outcome: "failed" | "unknown" };
   conversation_id?: string;
-  agent_id?: string;
-  agent_name?: string;
-  page_url?: string;
 }
 
 // ── 问题类型清单 ──
@@ -55,37 +34,6 @@ interface DiagnosticReport {
 // auth_login_failed / auth_token_expired / auth_register_code_failed
 // 通用类
 // network_error / page_crash / slow_response / render_error / manual_report
-
-// ── 循环日志缓冲区 ──
-
-const MAX_LOG_ENTRIES = 150;
-const logBuffer: LogEntry[] = [];
-
-function pushLog(entry: LogEntry) {
-  if (logBuffer.length >= MAX_LOG_ENTRIES) {
-    logBuffer.shift();
-  }
-  logBuffer.push(entry);
-}
-
-function getLogSnapshot(): LogEntry[] {
-  return [...logBuffer];
-}
-
-// ── 浏览器信息收集 ──
-
-function collectBrowserInfo(): Record<string, string> {
-  if (typeof window === "undefined") return {};
-  return {
-    userAgent: navigator.userAgent,
-    language: navigator.language,
-    platform: navigator.platform,
-    viewport: `${window.innerWidth}x${window.innerHeight}`,
-    screen: `${screen.width}x${screen.height}`,
-    cookieEnabled: String(navigator.cookieEnabled),
-    onLine: String(navigator.onLine),
-  };
-}
 
 // ── 自动监测 ──
 
@@ -121,6 +69,7 @@ function operationDescriptor(path: string): OperationDescriptor | null {
   if (path.startsWith("/api/auth")) return { domain: "auth", operation: "auth.request" };
   if (path.startsWith("/api/storage") || path.startsWith("/api/media-history")) return { domain: "storage", operation: "storage.request" };
   if (path.startsWith("/api/admin")) return { domain: "admin", operation: "admin.request" };
+  if (/^\/api\/(commerce|storyboard|youcai|publishing|digital-human|publish-center)(?:\/|$)/u.test(path)) return { domain: "other", operation: "workspace.request" };
   return null;
 }
 
@@ -222,30 +171,13 @@ export function startDiagnosticMonitoring() {
 
   // 1. 监听 JS 运行时错误
   window.addEventListener("error", (event) => {
-    pushLog({
-      timestamp: Date.now(),
-      type: "error",
-      action: "runtime_error",
-      error: `${event.message} (${event.filename}:${event.lineno}:${event.colno})`,
-    });
     // 页面崩溃级别错误自动上报（忽略 ResizeObserver 等无害错误）
     if (event.message && !event.message.includes("ResizeObserver") && !event.message.includes("Non-Error promise rejection")) {
       autoReport("page_crash", "high", `JS运行时错误: ${event.message}`);
     }
   });
 
-  // 2. 监听未捕获的 Promise 异常
-  window.addEventListener("unhandledrejection", (event) => {
-    const reason = event.reason instanceof Error ? event.reason.message : String(event.reason);
-    pushLog({
-      timestamp: Date.now(),
-      type: "error",
-      action: "unhandled_rejection",
-      error: reason,
-    });
-  });
-
-  // 3. 拦截 fetch 请求，监测关键 API 调用。每个请求独立跟踪；不使用全局
+  // 2. 拦截 fetch 请求，监测关键 API 调用。每个请求独立跟踪；不使用全局
   // in-flight 锁，否则任意一个长流式请求都会让同期请求绕过监控。
   const originalFetch = window.fetch;
   window.fetch = async function (...args: Parameters<typeof fetch>) {
@@ -279,28 +211,20 @@ export function startDiagnosticMonitoring() {
       if (isPageRequestObsolete(signal, startedPageUrl)) return response;
       const duration = Date.now() - startTime;
 
-      pushLog({
-        timestamp: startTime,
-        type: categorizeApiType(path),
-        action: path,
-        traceId: prepared.traceId,
-        duration,
-        status: response.status,
-      });
 
-      if ((method !== "GET" && method !== "HEAD") || !response.ok || duration > 5_000) {
+      if (!response.ok && response.status >= 500) {
         submitFlightEvent({
           id: makeTraceId(),
           trace_id: prepared.traceId,
           domain: descriptor.domain,
           operation: descriptor.operation,
           phase: method === "GET" || method === "HEAD" ? "read_response" : "response",
-          outcome: response.ok ? (duration > 10_000 ? "warning" : "success") : "error",
+          outcome: "error",
           duration_ms: duration,
           http_status: response.status,
           route: path,
-          error_code: response.ok ? null : `HTTP_${response.status}`,
-          summary: response.ok ? null : "关键业务请求返回错误状态",
+          error_code: `HTTP_${response.status}`,
+          summary: "关键业务请求返回错误状态",
           metadata: {
             method,
             transport: "fetch",
@@ -331,29 +255,6 @@ export function startDiagnosticMonitoring() {
         });
       }
 
-      // API 返回错误状态码 → 自动上报
-      if (!response.ok && response.status >= 400) {
-        const problemType = mapApiToProblemType(path);
-        if (problemType) {
-          autoReport(
-            problemType,
-            response.status >= 500 ? "high" : "medium",
-            `API错误: ${path} → ${response.status} (${duration}ms)`,
-            { api_url: path, status: response.status, duration, trace_id: prepared.traceId }
-          );
-      }
-      }
-
-      // 响应慢（>10s）
-      if (duration > 10000 && !path.includes("/api/diagnostic-logs")) {
-        autoReport(
-          "slow_response",
-          "low",
-          `响应慢: ${path} → ${duration}ms`,
-          { api_url: path, duration, trace_id: prepared.traceId }
-        );
-      }
-
       return response;
     } catch (err) {
       // Route changes routinely cancel obsolete reads. They are neither an
@@ -361,16 +262,6 @@ export function startDiagnosticMonitoring() {
       // diagnostics while preserving the original fetch rejection.
       if (isObsoleteNavigationRequest(err, signal, startedPageUrl)) throw err;
       const duration = Date.now() - startTime;
-      const errorMsg = err instanceof Error ? err.message : String(err);
-
-      pushLog({
-        timestamp: startTime,
-        type: categorizeApiType(path),
-        action: path,
-        traceId: prepared.traceId,
-        duration,
-        error: errorMsg,
-      });
 
       submitFlightEvent({
         id: makeTraceId(),
@@ -404,60 +295,15 @@ export function startDiagnosticMonitoring() {
         });
       }
 
-      // 网络错误自动上报（关键路径）
-      const problemType = mapApiToProblemType(path);
-      if (problemType) {
-        autoReport(
-          "network_error",
-          "high",
-          `网络错误: ${path} → ${errorMsg}`,
-          { api_url: path, error: errorMsg, duration, trace_id: prepared.traceId }
-        );
-      }
-
       throw err;
     }
   };
 
-  // 4. 监听网络状态
-  window.addEventListener("offline", () => {
-    pushLog({ timestamp: Date.now(), type: "error", action: "network_offline", error: "网络断开" });
-  });
-
-  window.addEventListener("online", () => {
-    pushLog({ timestamp: Date.now(), type: "user_action", action: "network_online" });
-  });
-}
-
-/** 根据 API 路径分类日志类型 */
-function categorizeApiType(path: string): LogEntry["type"] {
-  if (path.includes("/api/payment")) return "payment";
-  if (path.includes("/api/video")) return "video";
-  if (path.includes("/api/image") || path.includes("/api/cover")) return "image";
-  if (path.includes("/api/voice")) return "voice";
-  if (path.includes("/api/extract") || path.includes("/api/segmenter")) return "extract";
-  if (path.includes("/api/llm") || path.includes("/api/chat")) return "stream";
-  if (path.includes("/api/auth")) return "auth";
-  return "api";
-}
-
-/** 根据 API 路径映射问题类型（只关注关键路径） */
-function mapApiToProblemType(path: string): string | null {
-  if (path.includes("/api/llm") || path.includes("/api/chat")) return "api_error";
-  if (path.includes("/api/payment/create")) return "payment_create_failed";
-  if (path.includes("/api/payment/notify")) return "payment_callback_missing";
-  if (path.includes("/api/video/generate")) return "video_submit_failed";
-  if (path.includes("/api/video/poll") || path.includes("/api/video/status")) return "video_poll_timeout";
-  if (path.includes("/api/image/generate")) return "cover_generate_failed";
-  if (path.includes("/api/auth/login") || path.includes("/api/auth/login-email")) return "auth_login_failed";
-  if (path.includes("/api/auth/register")) return "auth_register_code_failed";
-  if (path.includes("/api/credits")) return "api_error";
-  return null;
 }
 
 // ── 对话超时检测 ──
 
-const chatTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; startTime: number; agentId?: string; agentName?: string; conversationId?: string }>();
+const chatTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 const CHAT_TIMEOUT_MS = 30000;
 
@@ -477,20 +323,13 @@ export function startChatTimeoutWatch(
     chatTimers.delete(messageId);
   }, CHAT_TIMEOUT_MS);
 
-  chatTimers.set(messageId, { timer, startTime: Date.now(), agentId, agentName, conversationId });
+  chatTimers.set(messageId, timer);
 }
 
 export function clearChatTimeoutWatch(messageId: string) {
   const entry = chatTimers.get(messageId);
   if (entry) {
-    clearTimeout(entry.timer);
-    const duration = Date.now() - entry.startTime;
-    pushLog({
-      timestamp: entry.startTime,
-      type: "stream",
-      action: "chat_first_token",
-      duration,
-    });
+    clearTimeout(entry);
     chatTimers.delete(messageId);
   }
 }
@@ -688,33 +527,20 @@ export function reportAuthRegisterCodeFailed(email: string, error: string) {
 
 // ── 用户手动反馈 ──
 
-export async function reportProblem(
-  description: string,
-  extra?: {
-    problem_type?: string;
-    agent_id?: string;
-    agent_name?: string;
-    conversation_id?: string;
-  }
-): Promise<{ success: boolean; id?: string }> {
-  const report: DiagnosticReport = {
-    problem_type: extra?.problem_type || "manual_report",
-    severity: "medium",
-    description,
-    context: {
-      logs: getLogSnapshot(),
-      browser: collectBrowserInfo(),
-      network: navigator.onLine ? "online" : "offline",
-      timestamp: new Date().toISOString(),
-      ...extra,
-    },
-    agent_id: extra?.agent_id,
-    agent_name: extra?.agent_name,
-    conversation_id: extra?.conversation_id,
-    page_url: typeof window !== "undefined" ? window.location.href : undefined,
-  };
-
-  return submitReport(report);
+export function reportChatReplyIssue(input: {
+  messageId: string;
+  conversationId?: string;
+  outcome: "failed" | "unknown";
+}): Promise<string | null> {
+  if (!/^[A-Za-z0-9_-]{1,128}$/u.test(input.messageId)) return Promise.resolve(null);
+  const conversationId = input.conversationId && /^[A-Za-z0-9_-]{1,100}$/u.test(input.conversationId)
+    ? input.conversationId : undefined;
+  return submitReport({
+    problem_type: "manual_report",
+    description: "会员反馈聊天回复故障",
+    context: { message_id: input.messageId, outcome: input.outcome },
+    conversation_id: conversationId,
+  });
 }
 
 // ── 自动上报（内部，按类型节流） ──
@@ -724,8 +550,8 @@ const THROTTLE_MS = 10000; // 同类型10秒内不重复上报
 
 async function autoReport(
   problemType: string,
-  severity: string,
-  description: string,
+  _severity: string,
+  _description: string,
   extraContext?: Record<string, unknown>
 ) {
   // 按问题类型节流（不同类型互不影响）
@@ -734,67 +560,50 @@ async function autoReport(
   if (now - lastReport < THROTTLE_MS) return;
   throttleMap.set(problemType, now);
 
-  const report: DiagnosticReport = {
-    problem_type: problemType,
-    severity,
-    description,
-    context: {
-      logs: getLogSnapshot(),
-      browser: collectBrowserInfo(),
-      network: typeof navigator !== "undefined" ? (navigator.onLine ? "online" : "offline") : "unknown",
-      timestamp: new Date().toISOString(),
-      ...extraContext,
-    },
-    page_url: typeof window !== "undefined" ? window.location.href : undefined,
-  };
-
-  // 自动上报不阻塞，fire-and-forget
-  submitReport(report).catch(() => {});
+  const route = typeof extraContext?.api_url === "string" ? normalizePath(extraContext.api_url) : "/api/system";
+  const descriptor = operationDescriptor(route) || { domain: "system", operation: "system.request" };
+  const trace = extraContext?.trace_id;
+  submitFlightEvent({
+    id: makeTraceId(),
+    trace_id: typeof trace === "string" && TRACE_PATTERN.test(trace) ? trace : makeTraceId(),
+    domain: descriptor.domain,
+    operation: descriptor.operation,
+    phase: "response",
+    outcome: "error",
+    route,
+    error_code: problemType.toUpperCase(),
+  });
 }
 
-async function submitReport(report: DiagnosticReport): Promise<{ success: boolean; id?: string }> {
+async function submitReport(report: ChatReplyFeedbackReport): Promise<string | null> {
   try {
-    const token = typeof window !== "undefined" ? localStorage.getItem("auth_token") : null;
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
+    const token = localStorage.getItem("auth_token");
+    if (!token) return null;
 
     // 使用 XMLHttpRequest 发送诊断日志，绕过 fetch 拦截器，彻底避免递归风险
-    return new Promise((resolve) => {
+    return await new Promise((resolve) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", "/api/diagnostic-logs");
-      for (const [key, value] of Object.entries(headers)) {
-        xhr.setRequestHeader(key, value);
-      }
+      xhr.setRequestHeader("Content-Type", "application/json");
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
       xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          try {
-            const data = JSON.parse(xhr.responseText);
-            resolve({ success: true, id: data.id });
-          } catch {
-            resolve({ success: true });
+        try {
+          if (xhr.status !== 201 || localStorage.getItem("auth_token") !== token) {
+            resolve(null);
+            return;
           }
-        } else {
-          resolve({ success: false });
+          const data = JSON.parse(xhr.responseText);
+          resolve(data.success === true && typeof data.id === "string"
+            && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(data.id) ? data.id : null);
+        } catch {
+          resolve(null);
         }
       };
-      xhr.onerror = () => resolve({ success: false });
-      xhr.ontimeout = () => resolve({ success: false });
+      xhr.onerror = xhr.ontimeout = xhr.onabort = () => resolve(null);
       xhr.timeout = 5000;
       xhr.send(JSON.stringify(report));
     });
   } catch {
-    return { success: false };
+    return null;
   }
-}
-
-// ── 通用日志记录（供外部调用） ──
-
-export function logUserAction(action: string, detail?: string) {
-  pushLog({ timestamp: Date.now(), type: "user_action", action, detail });
-}
-
-export function logNavigation(from: string, to: string) {
-  pushLog({ timestamp: Date.now(), type: "navigation", action: `navigate: ${from} → ${to}` });
 }

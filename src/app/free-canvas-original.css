@@ -1276,7 +1276,7 @@ a.icon-button {
   gap: 3px;
   padding: 9px 11px;
   border: 1px solid #e4e8f2;
-  border-left: 3px solid #a78bfa;
+  border-left: 1px solid #c4b5fd;
   border-radius: 12px;
   background: white;
   color: #394150;
@@ -1874,7 +1874,7 @@ a.icon-button {
   display: flex;
   align-items: stretch;
   border: 1px solid rgba(180, 188, 220, 0.15);
-  border-left: 3px solid #7f89a3;
+  border-left: 1px solid #7f89a3;
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.04);
   overflow: hidden;
@@ -2847,7 +2847,7 @@ a.icon-button {
 .free-pro-panel.tab-setup > .free-pro-section:nth-of-type(3),
 .free-pro-panel.tab-setup > .free-pro-section:nth-of-type(4),
 .free-pro-panel.tab-history > .free-pro-section:nth-of-type(5),
-.free-pro-panel.tab-quality > .free-pro-section:nth-of-type(6),
+.free-pro-panel.tab-history > .canvas-generation-faults,
 .free-pro-panel.tab-quality > .free-pro-section:nth-of-type(7),
 .free-pro-panel.tab-quality > .free-pro-section:nth-of-type(8) {
   display: flex;
@@ -3131,6 +3131,15 @@ a.icon-button {
 .free-pro-panel.tab-quality > .free-pro-tools {
   display: grid;
   gap: 10px;
+}
+
+.canvas-generation-faults .free-pro-tools {
+  display: block;
+}
+
+.canvas-generation-faults .free-pro-tools > div:last-child {
+  display: flex;
+  justify-content: flex-start;
 }
 
 .free-pro-tools > div:last-child {

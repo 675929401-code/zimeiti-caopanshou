@@ -41,10 +41,27 @@ import {
 } from "@/lib/workspace-model-assignment-settings";
 import { stageLegacyWorkspaceMutation } from "@/lib/server/platform-configuration-compatibility";
 import { isVideoCatalogDisplaySurface } from "@/lib/video-workspace-catalog";
+import { isRetiredVideoWorkspaceModel } from "@/lib/server/video-workspace-eligibility";
 import { publicVideoModelCompatibilityMessage, publicVideoModelInputCompatibilityCode } from "@/lib/video-model-public-status";
 import { videoModelInputLabel } from "@/lib/video-model-selection-state";
 import { getVideoInputContract } from "@/lib/video-input-contract";
 import { videoBillingAdapterAdmission, videoOperatorSubmissionAdmission } from "@/lib/video-model-availability";
+
+import { workspaceCatalogReadbackSource, type WorkspaceCatalogReadbackModel } from "@/lib/workspace-catalog-readback";
+import { readCurrentPlatformConfiguration } from "@/lib/server/platform-configuration-admin";
+
+async function readWorkspacePublication() {
+  try {
+    const current = await readCurrentPlatformConfiguration("workspace-models");
+    if (!current) return { status: "unversioned" };
+    const version = Number(current.release.release_version);
+    return Number.isSafeInteger(version) && version > 0
+      ? { status: "published", version }
+      : { status: "unavailable" };
+  } catch {
+    return { status: "unavailable" };
+  }
+}
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -261,7 +278,7 @@ async function readCatalog() {
     return { model: mergedModel, state };
   });
   const videos = ((videoResult.data || []) as Record<string, unknown>[])
-    .filter((model) => model.provider !== RETIRED_MODEL_PROVIDER);
+    .filter((model) => !isRetiredVideoWorkspaceModel(model));
 
   const surfaces = WORKSPACE_MODEL_SURFACES.map((surface) => {
     const source = surface.kind === "image" ? images.map((entry) => entry.model) : videos;
@@ -397,15 +414,46 @@ function readOnlyCatalog(catalog: Awaited<ReturnType<typeof readCatalog>>) {
   };
 }
 
+async function readPublicWorkspaceCatalog(request: NextRequest, surface: string) {
+  const source = workspaceCatalogReadbackSource(surface);
+  if (!source) return NextResponse.json({ error: "该页面暂未接入前台目录回读" }, { status: 400, headers: noStoreHeaders });
+
+  try {
+    const kind = source.kind;
+    const route = kind === "image" ? "/api/cover-models" : "/api/video/models";
+    const url = new URL(route, request.url);
+    url.searchParams.set("surface", source.surface);
+    // Use the same public projection as the workbench. This read is governed
+    // by the admin catalog permission, without forwarding a member identity.
+    const read = kind === "image" ? (await import("@/app/api/cover-models/route")).GET : (await import("@/app/api/video/models/route")).GET;
+    const response = await read(new Request(url));
+    const body = await response.json();
+    if (!response.ok || body.error || !Array.isArray(body.models)) throw new Error("PUBLIC_WORKSPACE_CATALOG_UNAVAILABLE");
+    const models: WorkspaceCatalogReadbackModel[] = body.models.map((model: Record<string, unknown>) => {
+      const { id, displayName, variantLabel, capabilities } = model || {};
+      if (typeof id !== "string" || typeof displayName !== "string") throw new Error("PUBLIC_WORKSPACE_MODEL_INVALID");
+      const flags = capabilities as { available?: boolean; generationReady?: boolean } | undefined;
+      return { id, displayName, variantLabel: typeof variantLabel === "string" ? variantLabel : "",
+        selectable: flags?.available !== false && flags?.generationReady !== false };
+    });
+    return NextResponse.json({ models }, { headers: noStoreHeaders });
+  } catch {
+    return NextResponse.json({ error: "前台目录暂时无法核对" }, { status: 503, headers: noStoreHeaders });
+  }
+}
+
 export async function GET(request: NextRequest) {
   const authorization = await authorizeWorkspaceRead(request);
   if (!authorization.ok) return authorization.response;
+  const requestedReadback = request.nextUrl.searchParams.get("readback");
+  if (requestedReadback !== null) return readPublicWorkspaceCatalog(request, requestedReadback);
   const canManageModels = authorization.access.permissionKeys.includes("models.manage")
     && (await readAdminStepUpSnapshot(request, authorization.actor.userId, "models.manage")).status === "ready";
   try {
-    const catalog = await readCatalog();
+    const [catalog, publication] = await Promise.all([readCatalog(), readWorkspacePublication()]);
     return NextResponse.json({
       ...(canManageModels ? catalog : readOnlyCatalog(catalog)),
+      publication,
       access: { mode: canManageModels ? "manage" : "read" },
     }, { headers: noStoreHeaders });
   } catch (error) {
@@ -428,7 +476,8 @@ async function updateAssignment(input: {
   const result = await db.from(table).select("*").eq("id", input.modelId).maybeSingle();
   if (result.error || !result.data) throw new Error("模型不存在或资源池暂不可读取");
   const model = result.data as Record<string, unknown>;
-  if (model.provider === RETIRED_MODEL_PROVIDER) throw new Error("已退役模型不能发布到工作台");
+  const retired = input.kind === "video" ? isRetiredVideoWorkspaceModel(model) : model.provider === RETIRED_MODEL_PROVIDER;
+  if (retired) throw new Error("已退役模型不能发布到工作台");
   if (input.enabled && model.is_hidden === true) throw new Error("请先在模型资源池显示模型，再添加到工作台");
   if (input.enabled) {
     const blocked = await db.from("platform_settings").select("setting_value")
@@ -465,6 +514,9 @@ async function updateOrder(input: {
     : "id,name,model_name,provider,protocol_type,duration_seconds,max_duration,supports_image_input,requires_image,is_active,is_hidden,sort_order,api_protocol_config")
     .in("id", input.modelIds);
   if (result.error || (result.data || []).length !== input.modelIds.length) throw new Error("排序模型读取不完整");
+  if (input.kind === "video" && result.data?.some(isRetiredVideoWorkspaceModel)) {
+    throw new Error("已退役视频模型不能加入工作台排序");
+  }
   return stageLegacyWorkspaceMutation({
     actorId: input.actorId,
     mutation: { action: "reorder", surface: input.surface, orderedModelIds: input.modelIds },

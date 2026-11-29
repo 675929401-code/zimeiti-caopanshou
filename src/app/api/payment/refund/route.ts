@@ -9,6 +9,7 @@ import {
   claimPaymentRefund,
   finalizePaymentRefund,
   markPaymentRefundProviderStarted,
+  paymentRefundAttemptId,
   paymentRefundFingerprint,
   PaymentRefundLifecycleError,
   validatePaymentRefundInput,
@@ -76,7 +77,7 @@ async function appendRefundOutcomeAudit(params: {
   request: NextRequest;
   actorId: string;
   actorLevel: string | null;
-  requestKey: string;
+  auditRequestId: string;
   requestFingerprint: string;
   result: "success" | "failure";
   reasonCode: string;
@@ -93,7 +94,7 @@ async function appendRefundOutcomeAudit(params: {
     reasonCode: params.reasonCode,
     resource: "payment_refund",
     request: params.request,
-    requestKey: params.requestKey,
+    requestKey: `${params.auditRequestId}:result`,
     metadata: {
       requestFingerprint: params.requestFingerprint,
       attemptId: params.attemptId || null,
@@ -149,6 +150,8 @@ export async function POST(request: NextRequest) {
   }
 
   const requestFingerprint = paymentRefundFingerprint(validated);
+  const auditRequestId = randomUUID();
+  const attemptId = paymentRefundAttemptId(authorization.actor.userId, validated.idempotencyKey);
   const intentRecorded = await appendAdminGovernanceAudit({
     actorId: authorization.actor.userId,
     actorLevel: authorization.access.adminLevel,
@@ -158,8 +161,9 @@ export async function POST(request: NextRequest) {
     reasonCode: "REFUND_INTENT_RECORDED",
     resource: "payment_refund",
     request,
-    requestKey: idempotencyKey,
+    requestKey: `${auditRequestId}:intent`,
     metadata: {
+      attemptId,
       requestFingerprint,
       reasonLength: validated.reason.length,
     },
@@ -181,9 +185,10 @@ export async function POST(request: NextRequest) {
     request,
     actorId: authorization.actor.userId,
     actorLevel: authorization.access.adminLevel,
-    requestKey: idempotencyKey,
+    auditRequestId,
     requestFingerprint,
     ...params,
+    attemptId: params.attemptId ?? attemptId,
   });
 
   let claim;
@@ -194,9 +199,10 @@ export async function POST(request: NextRequest) {
       leaseOwner: randomUUID(),
     });
   } catch (error) {
-    return error instanceof PaymentRefundLifecycleError
-      ? lifecycleErrorResponse(error)
-      : lifecycleErrorResponse(new PaymentRefundLifecycleError("PAYMENT_REFUND_STORE_UNAVAILABLE", "原子退款服务暂不可用", 503));
+    const failure = error instanceof PaymentRefundLifecycleError
+      ? error : new PaymentRefundLifecycleError("PAYMENT_REFUND_STORE_UNAVAILABLE", "原子退款服务暂不可用", 503);
+    await auditOutcome({ result: "failure", reasonCode: failure.code, lifecycleState: "claim_failed", providerCallStarted: false });
+    return lifecycleErrorResponse(failure);
   }
 
   if (claim.action === "replay") {
@@ -229,9 +235,11 @@ export async function POST(request: NextRequest) {
   try {
     started = await markPaymentRefundProviderStarted({ record: claim.record, requestFingerprint });
   } catch (error) {
-    return error instanceof PaymentRefundLifecycleError
-      ? lifecycleErrorResponse(error)
-      : lifecycleErrorResponse(new PaymentRefundLifecycleError("PAYMENT_REFUND_STORE_UNAVAILABLE", "退款调用占位未能确认，未调用供应商", 503));
+    const failure = error instanceof PaymentRefundLifecycleError
+      ? error : new PaymentRefundLifecycleError("PAYMENT_REFUND_STORE_UNAVAILABLE", "退款调用占位未能确认，未调用供应商", 503);
+    await auditOutcome({ result: "failure", reasonCode: failure.code, attemptId: claim.record.attemptId,
+      lifecycleState: "provider_start_unconfirmed", providerCallStarted: false });
+    return lifecycleErrorResponse(failure);
   }
   if (started.action !== "execute") {
     await auditOutcome({ result: "failure", reasonCode: "REFUND_PROVIDER_START_UNCONFIRMED", attemptId: started.record.attemptId, lifecycleState: started.record.state, providerCallStarted: false });

@@ -1,10 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { CONVERSATION_CONTENT_RETENTION_DAYS } from "@/lib/media-retention-policy";
+import { appendAdminGovernanceAudit, authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
 
 const ADMIN_USER_SEARCH_COLUMNS = ["display_name", "username", "phone", "email"] as const;
-const ADMIN_CONVERSATION_STATS_BATCH_SIZE = 1000;
+const ADMIN_CONVERSATION_BATCH_SIZE = 150;
 const ADMIN_MESSAGE_COUNT_CONVERSATION_BATCH_SIZE = 100;
+const MEMBER_CONTENT_PERMISSION = "member_content.view";
+const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
+
+function memberChatAccounts(db: ReturnType<typeof getSupabaseClient>, columns = "id") {
+  return db.from("users").select(columns).neq("role", "admin");
+}
 
 /**
  * Escape a literal value for a PostgreSQL ILIKE pattern embedded in a
@@ -32,7 +39,6 @@ function buildAdminUserSearchFilter(value: string): string {
 }
 
 type AdminConversationScopeQuery = {
-  in: (column: string, values: readonly string[]) => AdminConversationScopeQuery;
   eq: (column: string, value: string) => AdminConversationScopeQuery;
   gt: (column: string, value: string) => AdminConversationScopeQuery;
 };
@@ -41,14 +47,13 @@ function adminChatRetentionCutoff(now = Date.now()) {
   return new Date(now - CONVERSATION_CONTENT_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
 }
 
-/** Apply the same user and agent scope to list and aggregate queries. */
+/** Apply retention and the agent filter before resolving member ownership. */
 function applyAdminConversationScope<T extends AdminConversationScopeQuery>(
   query: T,
-  userIds: readonly string[],
   agentId: string,
   retentionCutoff: string,
 ): T {
-  let scopedQuery = query.in("user_id", userIds).gt("updated_at", retentionCutoff) as T;
+  let scopedQuery = query.gt("updated_at", retentionCutoff) as T;
   if (agentId) {
     scopedQuery = scopedQuery.eq("agent_id", agentId) as T;
   }
@@ -59,6 +64,12 @@ type AdminConversationUsageRow = {
   id: string;
   agent_id: string | null;
   updated_at: string | null;
+};
+
+type AdminConversationListRow = AdminConversationUsageRow & {
+  user_id: string | null;
+  source: string | null;
+  created_at: string | null;
 };
 
 type AdminAgentUsageBucket = {
@@ -124,107 +135,90 @@ function finalizeAdminAgentUsage(
  */
 export async function GET(req: NextRequest) {
   try {
+    const authorization = await authorizeAdminCapability(req, MEMBER_CONTENT_PERMISSION, {
+      operation: "member_content",
+    });
+    if (!authorization.ok) {
+      authorization.response.headers.set("Cache-Control", PRIVATE_HEADERS["Cache-Control"]);
+      return authorization.response;
+    }
+
     const supabase = getSupabaseClient();
-    // 验证管理员权限
-    const authHeader = req.headers.get("authorization");
-    const cookieToken = req.cookies.get("auth_token")?.value;
-    const token = authHeader?.replace("Bearer ", "") || cookieToken;
-
-    if (!token) {
-      return NextResponse.json({ error: "未登录" }, { status: 401 });
-    }
-
-    const { verifyAdminToken } = await import("@/lib/admin-auth");
-    const payload = await verifyAdminToken(token);
-    if (!payload || payload.role !== "admin") {
-      return NextResponse.json({ error: "无权限" }, { status: 403 });
-    }
-
     const { searchParams } = new URL(req.url);
     const userId = searchParams.get("user_id");
     const agentId = searchParams.get("agent_id");
     const conversationId = searchParams.get("conversation_id");
-    const page = parseInt(searchParams.get("page") || "1");
-    const pageSize = parseInt(searchParams.get("pageSize") || "20");
+    const page = Number(searchParams.get("page") ?? 1);
+    const pageSize = Number(searchParams.get("pageSize") ?? 20);
+    if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(pageSize)
+      || pageSize < 1 || pageSize > 100 || !Number.isSafeInteger(page * pageSize)) {
+      return NextResponse.json({ error: "分页参数无效" }, { status: 400, headers: PRIVATE_HEADERS });
+    }
     const retentionCutoff = adminChatRetentionCutoff();
+    const notFound = () => NextResponse.json(
+      { error: "记录不存在或无权限", code: "MEMBER_CHAT_NOT_FOUND" },
+      { status: 404, headers: PRIVATE_HEADERS },
+    );
 
     // 模式0：列出所有学员的会话（管理员全局视图）
     if (!userId && !conversationId) {
       const userName = searchParams.get("user_name") || "";
       const agentFilter = searchParams.get("agent_id") || "";
 
-      // 先获取非管理员用户列表（支持按名称搜索）
-      let userQuery = supabase
-        .from("users")
-        .select("id, display_name, username, phone, email, role")
-        .neq("role", "admin")
-        .limit(500);
-
-      if (userName) {
-        userQuery = userQuery.or(buildAdminUserSearchFilter(userName));
-      }
-
-      const { data: userList, error: userErr } = await userQuery;
-      if (userErr) {
-        return NextResponse.json({ error: userErr.message }, { status: 500 });
-      }
-
-      const scopedUserIds = (userList || []).map((u: any) => u.id as string);
-
-      // 获取当前学员、搜索和智能体范围内的会话
-      const convQuery = applyAdminConversationScope(
-        supabase
-          .from("conversations")
-          .select("id, user_id, agent_id, source, created_at, updated_at", { count: "exact" }),
-        scopedUserIds,
-        agentFilter,
-        retentionCutoff,
-      )
-        .order("updated_at", { ascending: false })
-        .range((page - 1) * pageSize, page * pageSize - 1);
-
-      const { data: convData, count: convCount, error: convErr } = await convQuery;
-      if (convErr) {
-        return NextResponse.json({ error: convErr.message }, { status: 500 });
-      }
-
-      // 分批读取同范围内的全部会话，避免 PostgREST 行数上限截断统计。
+      const ownerLabels = new Map<string, string | null>();
+      const convData: Array<AdminConversationListRow & { user_id: string }> = [];
       const allAgentStats: AdminConversationUsageRow[] = [];
-      let statsOffset = 0;
-      let statsTotal: number | null = null;
-      while (true) {
-        const statsQuery = applyAdminConversationScope(
-          supabase
-            .from("conversations")
-            .select("id, agent_id, updated_at", { count: "exact" }),
-          scopedUserIds,
+      const firstOnPage = (page - 1) * pageSize;
+      let convCount = 0;
+
+      // Scan retained conversations in display order and resolve only their owners.
+      // Bounded batches keep both result sizes and the owner filter URL small.
+      for (let offset = 0; ; offset += ADMIN_CONVERSATION_BATCH_SIZE) {
+        const { data, error } = await applyAdminConversationScope(
+          supabase.from("conversations").select("id, user_id, agent_id, source, created_at, updated_at"),
           agentFilter,
           retentionCutoff,
         )
-          .not("agent_id", "is", null)
-          .order("id", { ascending: true })
-          .range(statsOffset, statsOffset + ADMIN_CONVERSATION_STATS_BATCH_SIZE - 1);
-        const { data: statsBatch, count: statsCount, error: statsError } = await statsQuery;
-        if (statsError) {
-          return NextResponse.json({ error: statsError.message }, { status: 500 });
+          .order("updated_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(offset, offset + ADMIN_CONVERSATION_BATCH_SIZE - 1);
+        if (error) throw error;
+
+        const batch = (data || []) as AdminConversationListRow[];
+        const ownerIds = [...new Set(batch.flatMap(({ user_id }) =>
+          user_id && !ownerLabels.has(user_id) ? [user_id] : []))];
+        if (ownerIds.length) {
+          let accounts = memberChatAccounts(supabase, "id, display_name, username, phone, email").in("id", ownerIds);
+          if (userName) accounts = accounts.or(buildAdminUserSearchFilter(userName));
+          const owners = await accounts;
+          if (owners.error) throw owners.error;
+          // A failed search, missing user or administrator must never appear in the member list.
+          for (const id of ownerIds) ownerLabels.set(id, null);
+          for (const owner of owners.data || []) {
+            ownerLabels.set(owner.id, owner.display_name || owner.username || owner.phone || owner.email || "未知");
+          }
         }
 
-        const normalizedBatch = (statsBatch || []) as AdminConversationUsageRow[];
-        if (statsTotal === null && typeof statsCount === "number") {
-          statsTotal = statsCount;
+        for (const conversation of batch) {
+          if (!conversation.user_id || !ownerLabels.get(conversation.user_id)) continue;
+          if (convCount >= firstOnPage && convData.length < pageSize) {
+            convData.push({ ...conversation, user_id: conversation.user_id });
+          }
+          convCount += 1;
+          if (conversation.agent_id) {
+            allAgentStats.push({
+              id: conversation.id,
+              agent_id: conversation.agent_id,
+              updated_at: conversation.updated_at,
+            });
+          }
         }
-        allAgentStats.push(...normalizedBatch);
-        if (
-          normalizedBatch.length === 0
-          || (statsTotal !== null && allAgentStats.length >= statsTotal)
-          || (statsTotal === null && normalizedBatch.length < ADMIN_CONVERSATION_STATS_BATCH_SIZE)
-        ) break;
-        statsOffset += normalizedBatch.length;
+        if (batch.length < ADMIN_CONVERSATION_BATCH_SIZE) break;
       }
 
       // 名称映射同时覆盖当前页和统计范围内的全部智能体。
       const agentIds = [...new Set([
-        ...(convData || []).map((conversation: any) => conversation.agent_id),
+        ...convData.map((conversation) => conversation.agent_id),
         ...allAgentStats.map((conversation) => conversation.agent_id),
       ].filter((agentId): agentId is string => typeof agentId === "string" && agentId.length > 0))];
       const agentNameMap: Record<string, string> = {};
@@ -239,14 +233,11 @@ export async function GET(req: NextRequest) {
         (agents || []).forEach((a: any) => { agentNameMap[a.id] = a.name; });
       }
 
-      // 用户ID→名称映射
-      const userNameMap: Record<string, string> = {};
-      (userList || []).forEach((u: any) => {
-        userNameMap[u.id] = u.display_name || u.username || u.phone || u.email || "未知";
-      });
-
       // 批量获取消息数和最后消息（通过单次查询优化）
-      const convIds = (convData || []).map((c: any) => c.id);
+      const conversationOwners = new Map<string, string>(
+        convData.map((conversation) => [conversation.id, conversation.user_id] as const),
+      );
+      const convIds = [...conversationOwners.keys()];
       const msgCountMap: Record<string, number> = {};
       const lastMsgMap: Record<string, string> = {};
 
@@ -254,33 +245,35 @@ export async function GET(req: NextRequest) {
         // 消息计数
         const { data: msgCounts } = await supabase
           .from("conversation_messages")
-          .select("conversation_id")
+          .select("conversation_id, user_id")
           .in("conversation_id", convIds)
           .gt("created_at", retentionCutoff);
         (msgCounts || []).forEach((m: any) => {
+          if (conversationOwners.get(m.conversation_id) !== m.user_id) return;
           msgCountMap[m.conversation_id] = (msgCountMap[m.conversation_id] || 0) + 1;
         });
 
         // 每个会话最后一条用户消息
         const { data: lastMsgs } = await supabase
           .from("conversation_messages")
-          .select("conversation_id, content")
+          .select("conversation_id, user_id, content")
           .in("conversation_id", convIds)
           .eq("role", "user")
           .gt("created_at", retentionCutoff)
           .order("created_at", { ascending: false });
         (lastMsgs || []).forEach((m: any) => {
+          if (conversationOwners.get(m.conversation_id) !== m.user_id) return;
           if (!lastMsgMap[m.conversation_id] && m.content) {
             lastMsgMap[m.conversation_id] = typeof m.content === "string" ? m.content.slice(0, 60) : "";
           }
         });
       }
 
-      const conversations = (convData || []).map((conv: any) => ({
+      const conversations = convData.map((conv) => ({
         id: conv.id,
         userId: conv.user_id,
-        userName: userNameMap[conv.user_id] || "未知",
-        agentName: agentNameMap[conv.agent_id] || "未知智能体",
+        userName: ownerLabels.get(conv.user_id) || "未知",
+        agentName: (conv.agent_id && agentNameMap[conv.agent_id]) || "未知智能体",
         agentId: conv.agent_id || "",
         source: conv.source || "llm",
         createdAt: conv.created_at,
@@ -327,15 +320,19 @@ export async function GET(req: NextRequest) {
 
       return NextResponse.json({
         conversations,
-        total: convCount || 0,
+        total: convCount,
         page,
         pageSize,
         agentUsage,
-      });
+      }, { headers: PRIVATE_HEADERS });
     }
 
     // 模式1：查看学员的会话列表
     if (userId && !conversationId) {
+      const account = await memberChatAccounts(supabase).eq("id", userId).maybeSingle();
+      if (account.error) throw account.error;
+      if (!account.data) return notFound();
+
       let query = supabase
         .from("conversations")
         .select("id, agent_id, source, created_at, updated_at", { count: "exact" })
@@ -369,8 +366,9 @@ export async function GET(req: NextRequest) {
         // Get message count
         const { count: msgCount } = await supabase
           .from("conversation_messages")
-          .select("*", { count: "exact", head: true })
+          .select("id", { count: "exact", head: true })
           .eq("conversation_id", conv.id)
+          .eq("user_id", userId)
           .gt("created_at", retentionCutoff);
 
         // Get last user message
@@ -378,6 +376,7 @@ export async function GET(req: NextRequest) {
           .from("conversation_messages")
           .select("content")
           .eq("conversation_id", conv.id)
+          .eq("user_id", userId)
           .eq("role", "user")
           .gt("created_at", retentionCutoff)
           .order("created_at", { ascending: false })
@@ -408,20 +407,50 @@ export async function GET(req: NextRequest) {
 
     // 模式2：查看某个会话的消息内容
     if (conversationId) {
+      let scopedConversation = supabase
+        .from("conversations")
+        .select("user_id")
+        .eq("id", conversationId)
+        .gt("updated_at", retentionCutoff);
+      if (userId) scopedConversation = scopedConversation.eq("user_id", userId);
+      if (agentId) scopedConversation = scopedConversation.eq("agent_id", agentId);
+      const conversation = await scopedConversation.maybeSingle();
+      if (conversation.error) throw conversation.error;
+      const ownerId: string | undefined = conversation.data?.user_id;
+      if (!ownerId) return notFound();
+      const account = await memberChatAccounts(supabase).eq("id", ownerId).maybeSingle();
+      if (account.error) throw account.error;
+      if (!account.data) return notFound();
+
       const { data: messages, error } = await supabase
         .from("conversation_messages")
         .select("id, role, content, created_at")
         .eq("conversation_id", conversationId)
+        .eq("user_id", ownerId)
         .gt("created_at", retentionCutoff)
         .order("created_at", { ascending: true });
 
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+      if (error) throw error;
+      const logged = await appendAdminGovernanceAudit({
+        actorId: authorization.actor.userId,
+        actorLevel: authorization.access.adminLevel,
+        targetUserId: ownerId,
+        permissionKey: MEMBER_CONTENT_PERMISSION,
+        action: "member_chat_detail_read",
+        resource: "member_chat",
+        result: "success",
+        request: req,
+        metadata: { conversationId },
+      });
+      if (!logged) {
+        return NextResponse.json(
+          { error: "聊天查阅记录暂无法保存，请稍后再试", code: "MEMBER_CHAT_AUDIT_UNAVAILABLE" },
+          { status: 503, headers: PRIVATE_HEADERS },
+        );
       }
-
       return NextResponse.json({
         messages: messages || [],
-      });
+      }, { headers: PRIVATE_HEADERS });
     }
 
     return NextResponse.json({ error: "缺少参数" }, { status: 400 });

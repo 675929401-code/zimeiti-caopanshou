@@ -34,7 +34,10 @@ function harness(options = {}) {
   const host = { assertHostSession: assertOwner, getHostSession: session, getHostSessionRevision: () => revision, hostStorageKey: key => owner ? `fixture:${owner}:${key}` : null,
     subscribeHostSession: fn => { listeners.add(fn); return () => listeners.delete(fn); }, trackHostRequest: controller => { controllers.add(controller); return () => controllers.delete(controller); } };
   const ownerChange = () => { owner = actorB; revision++; for (const controller of controllers) controller.abort(); for (const listener of listeners) listener(); };
-  let signKey, signMediaId;
+  let signKey, signMediaId, confirmationStored = false;
+  const confirmKeys = [];
+  const assetRecord = (state, mediaId = signMediaId) => ({ id: assetId, mediaId, fileName: 'explicit-ram-fixture.png', mime: 'image/png', size: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex'), state, metadata: {} });
   const transport = async (url, init = {}) => {
     const method = init.method || 'GET';
     if (url === 'assets/upload-sign' && method === 'POST') {
@@ -49,12 +52,16 @@ function harness(options = {}) {
       return { json: async () => ({ code: 0, data: { operation: { kind: 'asset_sign', requestKey: signKey }, asset, uploadUrlRecoverable: false }, message: '' }) };
     }
     if (url === `assets/${assetId}/confirm` && method === 'POST') {
-      confirms++; if (options.confirmUnknown) throw new Error('CONFIRM_RESPONSE_LOST_FIXTURE');
-      return { json: async () => ({ code: 0, data: { url: canonicalUrl }, message: '' }) };
+      confirms++;
+      confirmKeys.push(JSON.parse(init.body).requestKey);
+      if (options.confirmUnknown || options.confirmNotObserved && confirms === 1) throw new Error('CONFIRM_RESPONSE_LOST_FIXTURE');
+      confirmationStored = true;
+      return { json: async () => ({ code: 0, data: { url: canonicalUrl, asset: assetRecord('ready') }, message: '' }) };
     }
     if (url === `assets/${assetId}` && method === 'GET') {
-      reads++; const phaseReady = options.remoteReady || !options.putUnknown && !options.confirmUnknown;
-      return { json: async () => ({ code: 0, data: { id: assetId, mediaId: signMediaId, fileName: 'explicit-ram-fixture.png', mime: 'image/png', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), state: phaseReady ? 'ready' : 'signed', metadata: {} }, message: '' }) };
+      reads++;
+      const state = options.remoteReady || confirmationStored ? 'ready' : options.confirmUnknown ? 'confirming' : 'uploading';
+      return { json: async () => ({ code: 0, data: assetRecord(state, options.wrongMediaBinding ? actorB : signMediaId), message: '' }) };
     }
     if (url === `assets/${assetId}/content` && method === 'GET') return { ok: true, blob: async () => new Blob([bytes], { type: 'image/png' }) };
     throw new Error(`UNEXPECTED_RAM_TRANSPORT_${method}_${url}`);
@@ -76,12 +83,12 @@ function harness(options = {}) {
       if (name === 'zod') return { z };
       // Provider DTO schema details are not under test here. Marker parsing
       // still uses real zod; state/hash/owner checks run in production code.
-      if (name === '@/lib/publishing-v3-contract') return { PublishingV3AssetSchema: z.any(), PublishingV3OperationSchema: z.any() };
+      if (name === '@/lib/publishing-v3-contract') return { PublishingV3ActionSchema: z.any(), PublishingV3AssetSchema: z.any(), PublishingV3OperationSchema: z.any() };
       throw new Error(`UNEXPECTED_IMPORT_${name}`);
     },
   });
   new vm.Script(compiled, { filename: sourcePath }).runInContext(context);
-  return { implementation: exports, storage, ownerChange, counts: () => ({ signed, puts, confirms, reads, signKey }) };
+  return { implementation: exports, storage, ownerChange, counts: () => ({ signed, puts, confirms, reads, signKey, confirmKeys }) };
 }
 
 const report = { passed: false, scope: 'Actual migrated native-assets implementation; RAM transport/XHR, lock and asset-schema dependencies; no real provider/database/browser publication', sourceSha256: createHash('sha256').update(source).digest('hex'), checks, actualNetworkCalls: 0 };
@@ -118,6 +125,20 @@ try {
     await assert.rejects(h.implementation.uploadNativeAsset(blob), /CONFIRM_RESPONSE_LOST/);
     const recovered = await h.implementation.uploadNativeAsset(blob);
     check('lost confirmation can reuse exact ready asset through GET-only readback', recovered === canonicalUrl && h.counts().signed === 1 && h.counts().puts === 1 && h.counts().confirms === 1 && h.counts().reads === 1);
+  }
+  {
+    const h = harness({ confirmNotObserved: true }), blob = file();
+    await assert.rejects(h.implementation.uploadNativeAsset(blob), /CONFIRM_RESPONSE_LOST/);
+    const recovered = await h.implementation.uploadNativeAsset(blob);
+    check('GET reports an exact uploading asset, so recovery resumes only the original confirmation key', recovered === canonicalUrl
+      && h.counts().signed === 1 && h.counts().puts === 1 && h.counts().reads === 1 && h.counts().confirms === 2
+      && h.counts().confirmKeys.every(key => key === `native-confirm:${assetId}`));
+  }
+  {
+    const h = harness({ confirmNotObserved: true, wrongMediaBinding: true }), blob = file();
+    await assert.rejects(h.implementation.uploadNativeAsset(blob), /CONFIRM_RESPONSE_LOST/);
+    await assert.rejects(h.implementation.uploadNativeAsset(blob), /原素材与当前文件不一致/);
+    check('an unrelated media binding cannot resume confirmation', h.counts().reads === 1 && h.counts().confirms === 1);
   }
   {
     const h = harness(), blob = file();

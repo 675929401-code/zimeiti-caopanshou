@@ -2,6 +2,7 @@ import { resolveNativeAiImageInput } from "@/lib/server/native-main-media";
 import type { NativeAiInvocation } from "@/lib/server/native-ai-admission";
 import { resolveNativeAiConsumer, admitNativeAiConsumer, buildNativeAiPriceHash, toNativeAiReservationAmount, NativeAiAdmissionError, nativeAiAdmissionFailure } from "@/lib/server/native-ai-admission";
 import { resolveStoryboardChainReferences, assertStoryboardChainDispatchCurrent, StoryboardChainReferenceError } from "@/lib/server/storyboard-chain-reference";
+import { STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
 import { storyboardChainFingerprint, buildStoryboardChainReferenceInstruction } from "@/lib/storyboard-chain-contract";
 import { ImageAdminValidationError } from "@/lib/image-admin-validation";
 import { readImagePublicationStates } from "@/lib/image-model-availability";
@@ -1071,9 +1072,9 @@ async function generateLocalImageCandidate(options: {
         continue;
       }
       if (!pollResponse.ok) {
-        const pollError = await readImageUpstreamResponseText(pollResponse, 512 * 1024).catch(() => "");
-        const rejection = explicitImageProviderRejection(pollResponse.status, pollError);
-        if (rejection) throw new ImageRequestRejectedError(rejection);
+        // The provider already assigned a task ID. An HTTP error while
+        // querying that task does not establish a terminal generation result.
+        await pollResponse.body?.cancel().catch(() => undefined);
         if (isRetryableImageUpstreamStatus(pollResponse.status)) continue;
         throw new ImageCandidateFailure({
           message: `${model.name} 图片任务查询失败 (${pollResponse.status})`,
@@ -1302,12 +1303,20 @@ export async function POST(request: NextRequest) {
     }
     const userId = payload.userId;
     const userRole = currentAuthorization.ok ? "admin" : "student";
+    const storyboardOnly = request.headers.get(STORYBOARD_WORKSPACE_HEADER) === STORYBOARD_WORKSPACE_SURFACE;
 
     const dbClient = getSupabaseClient();
     const nativeInput: { invocation: NativeAiInvocation | null; referenceUris: string[]; replay: boolean } = { invocation: null, referenceUris: [], replay: false };
     const body = await readImageGenerationInput(request, { transformWireRequest: async raw => {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
       const wire = raw as Record<string, unknown>;
+      if (storyboardOnly) {
+        if (wire.historySurface !== STORYBOARD_WORKSPACE_SURFACE || (wire.mode !== undefined && wire.mode !== "local")
+          || typeof wire.modelId !== "string" || !wire.modelId.startsWith("pm_") || wire.adminValidation !== undefined) {
+          throw new ImageGenerationInputError("STORYBOARD_IMAGE_SCOPE_INVALID", "请从分镜工作台选择已启用的生图模型并重新确认。");
+        }
+        return raw;
+      }
       nativeInput.invocation = await resolveNativeAiConsumer({ db: dbClient, userId, consumer: "main_image", requestKey: typeof wire.clientIdempotencyKey === "string" ? wire.clientIdempotencyKey : "", wireRequest: raw });
       if (wire.historySurface === "publish-center-image" && !nativeInput.invocation) throw new NativeAiAdmissionError("NATIVE_AI_ACTION_REQUIRED", "发布中心生图需要当前会员的明确动作");
       if (!nativeInput.invocation) return raw;
@@ -1379,7 +1388,6 @@ export async function POST(request: NextRequest) {
       aspectRatio: aspectRatio || "",
       resolution: resolution || "",
       promptHash: tracePromptHash,
-      promptPreview: String(prompt || "").replace(/\s+/g, " ").slice(0, 240),
       referenceCount: referenceImageUrls.length,
     });
 
@@ -1421,6 +1429,9 @@ export async function POST(request: NextRequest) {
     const previousImageRequest = await imageExactlyOnceStore.get({
       userId, clientIdempotencyKey: generationIdempotencyKey, clientTraceId: traceId,
     });
+    if (storyboardOnly && previousImageRequest && previousImageRequest.requestSnapshot?.surface !== STORYBOARD_WORKSPACE_SURFACE) {
+      throw new ImageExactlyOnceError("IMAGE_IDEMPOTENCY_CONFLICT", "当前分镜请求无法复用，请返回分镜工作台核对原任务。", 409);
+    }
     const resumeSnapshot = resumeDeliveryOnly
       ? parseImageFailureRequestSnapshot(previousImageRequest?.requestSnapshot)
       : null;

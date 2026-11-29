@@ -45,6 +45,33 @@ export async function enqueueUserNotificationOnce(input: {
   }
 }
 
+export async function ensureOnlineRechargeNotification(order: {
+  trade_order_id: string;
+  user_id: string;
+  type: string;
+  amount: unknown;
+  credits_amount: unknown;
+}) {
+  const amount = Number(order.amount);
+  const credits = Number(order.credits_amount);
+  if (!order.user_id || !order.trade_order_id || !Number.isFinite(amount) || amount <= 0
+    || (order.type !== "credits" && order.type !== "cash")
+    || (order.type === "credits" && (!Number.isSafeInteger(credits) || credits <= 0))) return;
+
+  const isCredits = order.type === "credits";
+  const delivery = await enqueueUserNotificationOnce({
+    userId: order.user_id,
+    type: "wallet_recharge",
+    title: isCredits ? "积分充值已到账" : "现金充值已到账",
+    content: isCredits
+      ? `本次充值 ¥${amount.toFixed(2)}，已到账 ${credits.toLocaleString("zh-CN")} 积分。`
+      : `本次充值 ¥${amount.toFixed(2)}，已到账现金钱包。`,
+    dedupeKey: `online-recharge:${order.trade_order_id}`,
+    metadata: { source: "online_recharge", trade_order_id: order.trade_order_id },
+  });
+  if (!delivery.ok) console.warn("[充值通知] 送达待补发", { code: delivery.code });
+}
+
 export function walletNotificationCopy(input: {
   kind: "cash_topup" | "credit_topup" | "credit_set";
   delta: number;

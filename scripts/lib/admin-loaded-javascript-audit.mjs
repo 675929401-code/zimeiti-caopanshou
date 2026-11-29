@@ -1,13 +1,13 @@
 export const ADMIN_CONCEALED_BUNDLE_SENTINELS = Object.freeze([
-  "SUPER ADMIN CONTROL PLANE",
+  "核对授权变更",
   "查看内部提示词",
   "带货 Agent 管理",
   "漫剧 Agent 私有 Prompt 来源",
   "迅虎支付（虎皮椒）配置",
   "SMTP 授权码",
   "凭据安全清单",
-  "高/严重风险关联账号 Top10",
-  "脱敏拦截摘要：",
+  "高风险拦截关联账号",
+  "打开命中词条",
   "灾备与恢复证据",
   "使用此版本",
 ]);

@@ -259,13 +259,14 @@ export async function main() {
     });
 
     await page.goto(`${origin}/admin?tab=users`, { waitUntil: "domcontentloaded", timeout: 45_000 });
-    await page.getByRole("heading", { name: "学员与会员", exact: true }).waitFor({ state: "visible", timeout: 30_000 });
+    await page.getByRole("heading", { name: "会员名单", exact: true }).waitFor({ state: "visible", timeout: 30_000 });
     await closeOptionalOverlays(page);
-    const memberSearch = page.getByPlaceholder("搜索姓名/手机/邮箱...");
+    const memberSearch = page.getByLabel("搜索会员", { exact: true });
     const cardSearch = String(targetUser.email || targetUser.phone || targetUser.name || targetUser.displayName || targetUser.username || "").trim();
     assert.ok(cardSearch, "MEMBER_CARD_SEARCH_VALUE_REQUIRED");
+    await page.getByRole("button", { name: /^全部账号/u }).click();
     await memberSearch.fill(cardSearch);
-    const targetCard = page.getByTestId("admin-member-card").filter({ hasText: cardSearch }).first();
+    const targetCard = page.getByTestId("admin-member-card").filter({ has: page.getByRole("heading", { name: targetUser.name || targetUser.displayName || targetUser.username, exact: true }) }).first();
     await targetCard.waitFor({ state: "visible", timeout: 20_000 });
 
     await targetCard.getByRole("button", { name: "运营档案", exact: true }).click();

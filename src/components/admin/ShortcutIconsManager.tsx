@@ -4,18 +4,10 @@ import { useState, useCallback, useEffect } from "react";
 import { ChevronDown, ChevronRight, Plus, Trash2, GripVertical, Eye, EyeOff, ArrowUp, ArrowDown, Pencil, Zap } from "lucide-react";
 import { safeLocalStorageGet } from "@/lib/utils";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
+import { announceShortcutLayout, safeShortcutSvg, type ShortcutLayoutRow } from "@/lib/shortcut-layout";
 
 // ── 类型 ──
-interface ShortcutIcon {
-  id: string;
-  title: string;
-  icon_svg: string;
-  icon_color: string;
-  link_type: string;
-  link_value: string;
-  sort_order: number;
-  is_active: boolean;
-}
+type ShortcutIcon = ShortcutLayoutRow & { builtIn?: boolean };
 
 // ── 预设图标库（常用 Lucide 风格 SVG 内部内容）──
 const PRESET_ICONS: { label: string; svg: string }[] = [
@@ -50,18 +42,21 @@ const PRESET_COLORS = [
 // ── 预览渲染 ──
 function IconPreview({ svg, color, size = 16 }: { svg: string; color: string; size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: svg }} />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: safeShortcutSvg(svg) }} />
   );
 }
 
 // ── 编辑对话框 ──
 function EditDialog({
-  open, onClose, onSave, editing,
+  open, onClose, onSave, editing, working, error, waitingForRead,
 }: {
   open: boolean;
   onClose: () => void;
-  onSave: (data: Partial<ShortcutIcon>) => void;
+  onSave: (data: Partial<ShortcutIcon>) => Promise<boolean>;
   editing: ShortcutIcon | null;
+  working: boolean;
+  error: string;
+  waitingForRead: boolean;
 }) {
   const [title, setTitle] = useState("");
   const [iconSvg, setIconSvg] = useState("");
@@ -92,16 +87,16 @@ function EditDialog({
 
   if (!open) return null;
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!title.trim()) return;
     if (!iconSvg.trim()) return;
     if (!linkValue.trim()) return;
-    onSave({ title, icon_svg: iconSvg, icon_color: iconColor, link_type: linkType, link_value: linkValue });
-    onClose();
+    const saved = await onSave({ title, icon_svg: iconSvg, icon_color: iconColor, link_type: linkType, link_value: linkValue });
+    if (saved) onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50" onClick={onClose}>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50" onClick={working ? undefined : onClose}>
       <div
         className="w-[480px] max-h-[90vh] overflow-y-auto bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 shadow-2xl"
         onClick={e => e.stopPropagation()}
@@ -109,6 +104,8 @@ function EditDialog({
         <h3 className="text-sm font-bold text-[var(--foreground)] mb-4">
           {editing ? "编辑快捷图标" : "添加快捷图标"}
         </h3>
+        {editing?.builtIn && <p className="mb-2 text-xs text-[var(--muted-foreground)]">默认功能可修改名称、图标、顺序和显示状态，目标地址固定。</p>}
+        {error && <p role="alert" className="mb-2 text-sm text-[var(--destructive)]">{error}</p>}
 
         {/* 标题 */}
         <div className="mb-3">
@@ -181,15 +178,15 @@ function EditDialog({
         <div className="mb-3">
           <label className="block text-xs text-[var(--secondary-foreground)] mb-1">链接类型</label>
           <div className="flex gap-2">
-            <button onClick={() => setLinkType("internal")}
+            <button disabled={editing?.builtIn} onClick={() => setLinkType("internal")}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium ${linkType === "internal" ? "bg-[var(--primary)] text-white" : "bg-[var(--border)] text-[var(--secondary-foreground)]"}`}>
               内部页面
             </button>
-            <button onClick={() => setLinkType("external")}
+            <button disabled={editing?.builtIn} onClick={() => setLinkType("external")}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium ${linkType === "external" ? "bg-[var(--primary)] text-white" : "bg-[var(--border)] text-[var(--secondary-foreground)]"}`}>
               外部链接
             </button>
-            <button onClick={() => setLinkType("action")}
+            <button disabled={editing?.builtIn} onClick={() => setLinkType("action")}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium ${linkType === "action" ? "bg-[var(--primary)] text-white" : "bg-[var(--border)] text-[var(--secondary-foreground)]"}`}>
               站内动作
             </button>
@@ -199,11 +196,11 @@ function EditDialog({
         {/* 链接值 */}
         <div className="mb-4">
           <label className="block text-xs text-[var(--secondary-foreground)] mb-1">
-            {linkType === "internal" ? "页面路径（如 /extract）" : linkType === "external" ? "完整URL（如 https://...）" : "动作名称（如 marketplace）"}
+            {linkType === "internal" ? "页面路径（如 /cover）" : linkType === "external" ? "完整网址（如 https://…）" : "动作名称（如 marketplace）"}
           </label>
           <input
-            type="text" value={linkValue} onChange={e => setLinkValue(e.target.value)}
-            placeholder={linkType === "internal" ? "/extract" : linkType === "external" ? "https://example.com" : "marketplace"}
+            type="text" value={linkValue} onChange={e => setLinkValue(e.target.value)} disabled={editing?.builtIn || working}
+            placeholder={linkType === "internal" ? "/cover" : linkType === "external" ? "https://example.com" : "marketplace"}
             className="w-full px-3 py-2 bg-[var(--background)] border border-[var(--border)] rounded-lg text-sm text-[var(--foreground)] outline-none focus:border-[var(--primary)] font-mono"
           />
         </div>
@@ -221,11 +218,11 @@ function EditDialog({
 
         {/* 操作按钮 */}
         <div className="flex justify-end gap-2">
-          <button onClick={onClose} className="px-4 py-1.5 text-sm text-[var(--secondary-foreground)] rounded-lg hover:bg-[var(--border)] transition-colors">
+          <button onClick={onClose} disabled={working} className="px-4 py-1.5 text-sm text-[var(--secondary-foreground)] rounded-lg hover:bg-[var(--border)] transition-colors">
             取消
           </button>
-          <button onClick={handleSave} className="px-4 py-1.5 text-sm font-bold text-white rounded-lg bg-[var(--primary)] hover:opacity-90 transition-opacity">
-            保存
+          <button onClick={handleSave} disabled={working || waitingForRead} className="px-4 py-1.5 text-sm font-bold text-white rounded-lg bg-[var(--primary)] hover:opacity-90 transition-opacity disabled:opacity-50">
+            {working ? "保存并核对中…" : "保存"}
           </button>
         </div>
       </div>
@@ -240,6 +237,10 @@ export function ShortcutIconsManager() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ShortcutIcon | null>(null);
   const [sectionOpen, setSectionOpen] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [waitingForRead, setWaitingForRead] = useState(false);
 
   // 获取 admin token
   const getAuthHeaders = (): Record<string, string> => {
@@ -250,54 +251,61 @@ export function ShortcutIconsManager() {
   // 加载快捷图标列表
   const loadShortcuts = useCallback(async () => {
     setLoading(true);
+    setError("");
     try {
       const res = await fetch("/api/admin/shortcuts", { headers: getAuthHeaders() });
       const data = await res.json();
-      if (data.shortcuts) setShortcuts(data.shortcuts);
-    } catch { /* ignore */ }
+      if (!res.ok || !Array.isArray(data.shortcuts)) throw new Error(data.error || "快捷入口暂不可读取");
+      setShortcuts(data.shortcuts);
+      setWaitingForRead(false);
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "快捷入口暂不可读取"); }
     setLoading(false);
   }, []);
 
   useEffect(() => { loadShortcuts(); }, [loadShortcuts]);
 
-  // 添加 / 编辑保存
-  const handleSave = async (data: Partial<ShortcutIcon>) => {
-    const headers = getAuthHeaders();
-    if (editingItem) {
-      // 编辑
-      await fetch("/api/admin/shortcuts", {
-        method: "PUT",
-        headers,
-        body: JSON.stringify({ id: editingItem.id, ...data }),
+  const mutate = async (method: string, data: Record<string, unknown>, check: (rows: ShortcutIcon[], savedId: string) => boolean, query = "") => {
+    if (working || waitingForRead) return false;
+    setWorking(true); setError(""); setNotice("");
+    let accepted = false;
+    try {
+      const response = await fetch("/api/admin/shortcuts" + query, {
+        method, headers: getAuthHeaders(), body: method === "DELETE" ? undefined : JSON.stringify(data),
       });
-    } else {
-      // 添加
-      await fetch("/api/admin/shortcuts", {
-        method: "POST",
-        headers,
-        body: JSON.stringify(data),
-      });
-    }
-    setEditingItem(null);
-    loadShortcuts();
+      const result = await response.json().catch(() => ({}));
+      accepted = response.ok || response.status >= 500 || response.status === 409;
+      if (!response.ok || result.success !== true || !Array.isArray(result.shortcuts)) throw new Error(result.error || "快捷入口操作失败");
+      const rows = result.shortcuts as ShortcutIcon[];
+      setShortcuts(rows);
+      const publishedResponse = await fetch("/api/shortcuts", { cache: "no-store" });
+      const published = await publishedResponse.json().catch(() => ({}));
+      const publicFields = ({ id, title, icon_svg, icon_color, link_type, link_value, sort_order }: ShortcutIcon) =>
+        ({ id, title, icon_svg: safeShortcutSvg(icon_svg), icon_color, link_type, link_value, sort_order });
+      if (!publishedResponse.ok || !Array.isArray(published.shortcuts) || !check(rows, result.savedId)
+        || JSON.stringify(published.shortcuts.map(publicFields)) !== JSON.stringify(rows.filter(row => row.is_active).map(publicFields))) {
+        throw new Error("操作已提交，前台读回暂不一致。请重新读取后核对。");
+      }
+      announceShortcutLayout();
+      setNotice("已与前台快捷入口核对一致");
+      return true;
+    } catch (caught) {
+      if (accepted || caught instanceof TypeError) setWaitingForRead(true);
+      setError(caught instanceof Error ? caught.message : "快捷入口操作结果待核对");
+      return false;
+    } finally { setWorking(false); }
   };
 
-  // 删除
+  const handleSave = (data: Partial<ShortcutIcon>) => mutate(editingItem ? "PUT" : "POST",
+    { ...data, ...(editingItem ? { id: editingItem.id } : {}) },
+    (rows, savedId) => rows.some(row => row.id === savedId && row.title === data.title?.trim() && row.link_value === data.link_value?.trim()));
+
   const handleDelete = async (id: string) => {
     if (!confirm("确定删除这个快捷图标？")) return;
-    await fetch(`/api/admin/shortcuts?id=${id}`, { method: "DELETE", headers: getAuthHeaders() });
-    loadShortcuts();
+    await mutate("DELETE", {}, rows => !rows.some(row => row.id === id), `?id=${encodeURIComponent(id)}`);
   };
 
-  // 切换启用/禁用
-  const toggleActive = async (item: ShortcutIcon) => {
-    await fetch("/api/admin/shortcuts", {
-      method: "PUT",
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ id: item.id, is_active: !item.is_active }),
-    });
-    loadShortcuts();
-  };
+  const toggleActive = (item: ShortcutIcon) => mutate("PUT", { id: item.id, is_active: !item.is_active },
+    rows => rows.some(row => row.id === item.id && row.is_active === !item.is_active));
 
   // 上移 / 下移
   const moveItem = async (index: number, direction: "up" | "down") => {
@@ -305,19 +313,16 @@ export function ShortcutIconsManager() {
     if (targetIndex < 0 || targetIndex >= shortcuts.length) return;
     const current = shortcuts[index];
     const target = shortcuts[targetIndex];
-    // 交换 sort_order
-    const headers = getAuthHeaders();
-    await Promise.all([
-      fetch("/api/admin/shortcuts", { method: "PUT", headers, body: JSON.stringify({ id: current.id, sort_order: target.sort_order }) }),
-      fetch("/api/admin/shortcuts", { method: "PUT", headers, body: JSON.stringify({ id: target.id, sort_order: current.sort_order }) }),
-    ]);
-    loadShortcuts();
+    await mutate("PATCH", { id: current.id, neighborId: target.id, direction },
+      rows => rows[targetIndex]?.id === current.id && rows[index]?.id === target.id);
   };
 
   return (
     <div className="mt-4 border border-[var(--border)] rounded-lg overflow-hidden">
       {/* 折叠头部 */}
       <button
+        type="button"
+        aria-expanded={sectionOpen}
         onClick={() => setSectionOpen(!sectionOpen)}
         className="w-full flex items-center gap-2 px-3 py-2 bg-[var(--muted)] hover:bg-[var(--accent)] transition-colors"
       >
@@ -330,8 +335,12 @@ export function ShortcutIconsManager() {
       {sectionOpen && (
         <div className="px-3 py-3 space-y-3">
           <p className="text-[10px] text-[var(--muted-foreground)]">
-            管理侧边栏左上角的快捷导航图标，支持添加、编辑、删除、排序和启用/禁用。修改后前台侧边栏自动更新。
+            管理侧栏快捷入口。每次操作单独保存，核对后更新会员侧栏。
           </p>
+          <button type="button" disabled={working || loading} onClick={() => void loadShortcuts()} className="rounded-md border border-[var(--border)] px-3 py-1.5 text-xs">重新读取快捷入口</button>
+          {error && !dialogOpen && <p role="alert" className="text-sm text-[var(--destructive)]">{error}</p>}
+          {notice && <p role="status" className="text-sm text-[var(--primary)]">{notice}</p>}
+          <fieldset disabled={working || waitingForRead} className="min-w-0 space-y-3">
 
           {/* 快捷图标列表 */}
           {loading ? (
@@ -343,6 +352,7 @@ export function ShortcutIconsManager() {
               {shortcuts.map((item, index) => (
                 <div
                   key={item.id}
+                  data-shortcut-row={item.id}
                   className={`flex items-center gap-2 p-2 rounded-lg border transition-all ${item.is_active ? "border-[var(--border)] bg-[var(--card)]" : "border-[var(--border)] bg-[var(--muted)] opacity-50"}`}
                 >
                   {/* 拖拽手柄 */}
@@ -366,6 +376,7 @@ export function ShortcutIconsManager() {
                   <div className="flex flex-col gap-0.5">
                     <button
                       onClick={() => moveItem(index, "up")}
+                      aria-label={`上移${item.title}`}
                       disabled={index === 0}
                       className="p-0.5 rounded hover:bg-[var(--accent)] disabled:opacity-30 transition-colors"
                     >
@@ -373,6 +384,7 @@ export function ShortcutIconsManager() {
                     </button>
                     <button
                       onClick={() => moveItem(index, "down")}
+                      aria-label={`下移${item.title}`}
                       disabled={index === shortcuts.length - 1}
                       className="p-0.5 rounded hover:bg-[var(--accent)] disabled:opacity-30 transition-colors"
                     >
@@ -395,13 +407,13 @@ export function ShortcutIconsManager() {
                   >
                     <Pencil className="w-3.5 h-3.5 text-[var(--secondary-foreground)]" />
                   </button>
-                  <button
+                  {!item.builtIn && <button
                     onClick={() => handleDelete(item.id)}
                     className="p-1 rounded hover:bg-red-500/10 transition-colors"
                     title="删除"
                   >
                     <Trash2 className="w-3.5 h-3.5 text-red-500" />
-                  </button>
+                  </button>}
                 </div>
               ))}
             </div>
@@ -415,6 +427,7 @@ export function ShortcutIconsManager() {
             <Plus className="w-3.5 h-3.5" />
             添加快捷图标
           </button>
+          </fieldset>
         </div>
       )}
 
@@ -424,6 +437,9 @@ export function ShortcutIconsManager() {
         onClose={() => { setDialogOpen(false); setEditingItem(null); }}
         onSave={handleSave}
         editing={editingItem}
+        working={working}
+        error={error}
+        waitingForRead={waitingForRead}
       />
     </div>
   );

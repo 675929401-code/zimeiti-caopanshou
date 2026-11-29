@@ -6,6 +6,7 @@ import { publicVariantLabel } from "@/lib/public-model-dto";
 import { classifyVideoProviderError } from "@/lib/video-error-policy";
 import { canRetryVideoHistoryTask, videoTokenBillingMessage } from "@/lib/video-history-presentation";
 import { correctVideoModelBindingDisplayName, stripVideoModelOperationalAnnotation } from "@/lib/video-model-display-name";
+import { videoTaskHistoryCategory } from "@/lib/server/video-workspace-source";
 
 import {
   type MediaHistoryCommerceRole,
@@ -19,7 +20,6 @@ import {
   MEDIA_HISTORY_CATEGORY_KEYS,
   MEDIA_HISTORY_FALLBACK_DAYS,
   mediaHistoryCategoryFromImageSurface,
-  mediaHistoryCategoryFromVideoSource,
   mediaHistoryProjectUuid,
   resolveMediaHistoryRetention,
   upstreamMediaExpiry,
@@ -442,7 +442,8 @@ function imageHistoryPresentation(
   if (categoryKey === "cover-studio") return { project: "封面制作", source: "封面制作", sourcePath: "/cover" };
   if (categoryKey === "storyboard-workbench") return { project: "分镜工作台", source: "分镜工作台", sourcePath: "/storyboard-workbench" };
   if (categoryKey === "short-drama") return { project: "影视工坊", source: "影视工坊", sourcePath: "/short-drama" };
-  if (categoryKey === "free-canvas") return { project: "自由画布", source: "自由画布", sourcePath: "/free-canvas" };
+  if (categoryKey === "publish-center") return { project: "发布中心", source: "发布中心", sourcePath: "/publish-center" };
+  if (categoryKey === "free-canvas") return { project: "自由画布", source: "自由画布", sourcePath: "/youcai/free-canvas" };
   if (categoryKey === "image-workbench") {
     return { project: conversation?.title || "AI 生图", source: "AI 生图工作台", sourcePath: "/image-workbench" };
   }
@@ -617,20 +618,19 @@ async function buildMediaHistoryAccountSnapshot(
   const shortDramaImageLookupFailed = shortDramaImageLookup.failed;
 
   // 已下线功能的历史任务不再暴露到媒体库，避免出现失效入口。
-  const videoRows = videoPage.rows;
+  const videoRows = shortDramaLookupFailed ? videoPage.rows.filter(row => {
+    const projectId = mediaHistoryProjectUuid(row.batch_id);
+    return !projectId || shortDramaProjects.has(projectId.toLowerCase());
+  }) : videoPage.rows;
   const retainedVideos = videoRows.map((row) => {
     const recordId = String(row.id || "");
-    const human = isCurrentDigitalHumanTask(row);
-    const storyboard = String(row.task_label || "").startsWith("分镜工作台");
-    const shortDramaTitle = shortDramaProjects.get(String(row.batch_id || ""));
-    const shortDrama = Boolean(shortDramaTitle);
-    const freeCanvas = String(row.batch_id || "").trim() === "manual-workflow";
-    const categoryKey = mediaHistoryCategoryFromVideoSource({
-      digitalHuman: human,
-      storyboard,
-      shortDrama,
-      batchId: String(row.batch_id || ""),
-    });
+    const categoryKey = videoTaskHistoryCategory(row, shortDramaProjects);
+    const human = categoryKey === "digital-human";
+    const storyboard = categoryKey === "storyboard-workbench";
+    const shortDrama = categoryKey === "short-drama";
+    const shortDramaTitle = shortDramaProjects.get(mediaHistoryProjectUuid(row.batch_id)?.toLowerCase() || "");
+    const freeCanvas = categoryKey === "free-canvas";
+    const publishing = categoryKey === "publish-center";
     const humanTitle = row.task_label === "digital-human:video" ? "视频改口型" : "照片说话";
     const cardIndex = Number(row.card_index || 0);
     const configuredModel = relationModel(row.video_models);
@@ -657,10 +657,10 @@ async function buildMediaHistoryAccountSnapshot(
       id: `video:${recordId}`,
       kind: "video",
       title: human ? humanTitle : String(row.task_label || (cardIndex ? `分镜 ${String(cardIndex).padStart(2, "0")}` : "视频任务")),
-      project: human ? "AI 数字人" : shortDrama ? shortDramaTitle! : freeCanvas ? "自由画布" : String(row.batch_topic || (storyboard ? "分镜工作台" : "视频制作")),
+      project: publishing ? "发布中心" : human ? "AI 数字人" : shortDrama ? shortDramaTitle! : freeCanvas ? "自由画布" : String(row.batch_topic || (storyboard ? "分镜工作台" : "视频制作")),
       segment: human ? humanTitle : cardIndex ? `分镜 ${String(cardIndex).padStart(2, "0")}` : String(row.task_label || "未标注分镜"),
-      source: human ? "AI 数字人" : shortDrama ? "影视工坊" : storyboard ? "分镜工作台" : freeCanvas ? "自由画布" : "视频制作",
-      sourcePath: human ? "/digital-human" : shortDrama ? "/short-drama" : storyboard ? "/storyboard-workbench" : freeCanvas ? "/free-canvas" : "/video",
+      source: publishing ? "发布中心" : human ? "AI 数字人" : shortDrama ? "影视工坊" : storyboard ? "分镜工作台" : freeCanvas ? "自由画布" : "视频制作",
+      sourcePath: publishing ? "/publish-center" : human ? "/digital-human" : shortDrama ? "/short-drama" : storyboard ? "/storyboard-workbench" : freeCanvas ? "/youcai/free-canvas" : "/video",
       retryPath: categoryKey === "video-production" && canRetryVideoHistoryTask(row)
         ? `/video?retryTask=${encodeURIComponent(recordId)}`
         : "",
@@ -923,7 +923,11 @@ export async function GET(request: NextRequest) {
     0,
     Number.MAX_SAFE_INTEGER - 100,
   );
-  const rawCategory = String(request.nextUrl.searchParams.get("category") || "all").trim();
+  const requestedScope = request.nextUrl.searchParams.get("scope");
+  if (requestedScope !== null && !CATEGORY_KEYS.has(requestedScope as CategoryKey)) return NextResponse.json({ error: "历史来源无效" }, { status: 400 });
+  const scope = requestedScope as CategoryKey | null;
+  const rawCategory = String(request.nextUrl.searchParams.get("category") || scope || "all").trim();
+  if (scope && rawCategory !== scope) return NextResponse.json({ error: "当前页面只能读取所属历史" }, { status: 400 });
   const rawKind = String(request.nextUrl.searchParams.get("kind") || "all").trim();
   const queryText = String(request.nextUrl.searchParams.get("q") || "").trim();
   if (rawCategory !== "all" && !CATEGORY_KEYS.has(rawCategory as CategoryKey)) {
@@ -953,15 +957,36 @@ export async function GET(request: NextRequest) {
   }
 
   const normalizedQuery = queryText.toLocaleLowerCase("zh-CN");
-  const filtered = snapshot.rows.filter(row => (
+  const scopedRows = scope ? snapshot.rows.filter(row => row.item.categoryKey === scope) : snapshot.rows;
+  const filtered = scopedRows.filter(row => (
     (rawCategory === "all" || row.item.categoryKey === rawCategory)
     && (rawKind === "all" || row.item.kind === rawKind)
     && (!normalizedQuery || row.searchText.includes(normalizedQuery))
   ));
-  const items = filtered.slice(offset, offset + limit).map(row => row.item);
-  const hasMore = snapshot.enumerationFailed ? null : filtered.length > offset + limit;
-  const totalCount = snapshot.enumerationFailed ? null : filtered.length;
-  const facets = snapshot.facets;
+  const items = filtered.slice(offset, offset + limit).map(({ item }) => {
+    const videoSurface = scope === "video-production" ? "video-page" : scope === "storyboard-workbench" ? scope : null;
+    if (!videoSurface || item.kind !== "video") return item;
+    const scopedPath = (path: string) => path ? `${path}?surface=${videoSurface}` : "";
+    const previewPath = scopedPath(item.previewPath);
+    const thumbnailPath = scopedPath(item.thumbnailPath);
+    return { ...item, previewPath, thumbnailPath, downloadPath: scopedPath(item.downloadPath), preview: previewContract("video", previewPath, thumbnailPath) };
+  });
+  const hasVideo = scope === "video-production" || scope === "digital-human" || scope === "storyboard-workbench" || scope === "short-drama" || scope === "free-canvas" || scope === "publish-center";
+  const hasImage = scope !== "video-production" && scope !== "digital-human";
+  const relevantFailure = (failure: string) => {
+    if (!scope) return true;
+    if (failure === "视频任务") return hasVideo;
+    if (failure === "视频已确认过期统计") return false;
+    if (failure === "影视工坊视频来源") return hasVideo;
+    if (failure === "影视工坊图片来源") return hasImage;
+    return hasImage;
+  };
+  const sourceFailures = snapshot.sourceFailures.filter(relevantFailure);
+  const countFailures = snapshot.countFailures.filter(relevantFailure);
+  const totalUnavailable = scope ? sourceFailures.length > 0 : snapshot.enumerationFailed;
+  const hasMore = totalUnavailable ? null : filtered.length > offset + limit;
+  const totalCount = totalUnavailable ? null : filtered.length;
+  const facets = scope ? (totalUnavailable ? unavailableFacets() : exactFacets(scopedRows.map(row => row.item))) : snapshot.facets;
 
   return NextResponse.json({
     items,
@@ -985,9 +1010,9 @@ export async function GET(request: NextRequest) {
       nextOffset: hasMore === true ? offset + items.length : null,
       totalKnown: totalCount !== null,
     },
-    sourceFailures: snapshot.sourceFailures,
-    countFailures: snapshot.countFailures,
-    expiredCount: snapshot.expiredCount,
+    sourceFailures,
+    countFailures,
+    expiredCount: scope ? null : snapshot.expiredCount,
     retention: {
       imageFallbackDays: MEDIA_HISTORY_FALLBACK_DAYS.image,
       videoFallbackDays: MEDIA_HISTORY_FALLBACK_DAYS.video,
@@ -1002,13 +1027,27 @@ export async function DELETE(request: NextRequest) {
   const authorization = await authorizeCurrentApiUser(request);
   if (!authorization.ok) return authorization.response;
   const user = authorization.user;
-  const body = await request.json().catch(() => null) as { id?: string; confirmation?: string } | null;
-  if (!body?.id || !["REMOVE_HISTORY", "DELETE_SERVER_RECORD"].includes(body.confirmation || "")) {
+  const body = await request.json().catch(() => null) as { id?: string; confirmation?: string; scope?: string } | null;
+  if (typeof body?.id !== "string" || !body.id || !["REMOVE_HISTORY", "DELETE_SERVER_RECORD"].includes(body.confirmation || "")) {
     return NextResponse.json({ error: "请确认移除这条历史记录" }, { status: 400 });
   }
 
   const [kind, rawId, rawIndex, extra] = body.id.split(":");
   if (extra !== undefined) return NextResponse.json({ error: "历史记录无效" }, { status: 400 });
+  if (body.scope !== undefined) {
+    if (!CATEGORY_KEYS.has(body.scope as CategoryKey)) return NextResponse.json({ error: "历史来源无效" }, { status: 400 });
+    let snapshot: MediaHistoryAccountSnapshot;
+    try {
+      snapshot = await loadMediaHistoryAccountSnapshot(getSupabaseClient(), user.userId, user.role);
+    } catch (error) {
+      if (error instanceof MediaHistoryBusyError) return mediaHistoryBusyResponse();
+      throw error;
+    }
+    if (snapshot.allSourcesFailed) return NextResponse.json({ error: "历史来源暂不可核验" }, { status: 503 });
+    if (!snapshot.rows.some(row => row.item.id === body.id && row.item.categoryKey === body.scope && row.item.removable)) {
+      return NextResponse.json({ error: "记录不存在或不属于当前页面" }, { status: 404 });
+    }
+  }
   let response: Response;
   if (kind === "video" && rawId && rawIndex === undefined) {
     response = await hideMediaHistoryItem(user.userId, "video", rawId);

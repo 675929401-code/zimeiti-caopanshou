@@ -176,6 +176,7 @@ interface UnifiedModelDialogProps {
   model: Record<string, unknown> | null;
   modelType: "drawing" | "text" | "video";
   initialDraft?: Record<string, unknown>;
+  credentialSources?: Record<string, unknown>[];
   onSave: (model: Record<string, unknown>) => void;
   saving?: boolean;
   saveBlocked?: boolean;
@@ -281,9 +282,10 @@ export function preserveUnchangedVideoEditPayload(
 }
 
 export default function UnifiedModelDialog({
-  model, modelType, initialDraft, onSave, onClose, token, saving = false, saveBlocked = false, saveError = "",
+  model, modelType, initialDraft, credentialSources = [], onSave, onClose, token, saving = false, saveBlocked = false, saveError = "",
 }: UnifiedModelDialogProps) {
   const [mediaMarkup, setMediaMarkup] = useState("10");
+  const [reuseSourceId, setReuseSourceId] = useState("");
   const [markupDraft, setMarkupDraft] = useState<string | null>(null);
   const isEdit = !!model?.id;
   const apiKeyConfigured = model?.api_key_configured === true;
@@ -753,6 +755,7 @@ export default function UnifiedModelDialog({
             autoComplete="new-password"
             spellCheck={false}
             aria-label="API 密钥"
+            disabled={Boolean(reuseSourceId)}
             value={form.api_key}
             onChange={event => setForm({ ...form, api_key: event.target.value })}
             type="password"
@@ -907,6 +910,32 @@ export default function UnifiedModelDialog({
         </div>
 
         <div className="space-y-5">
+          {!isEdit && credentialSources.length > 0 && (
+            <label className="grid gap-1.5 text-sm font-medium">
+              渠道凭据
+              <select value={reuseSourceId} aria-label="渠道凭据来源" className={inputCls} onChange={event => {
+                const id = event.target.value;
+                setReuseSourceId(id);
+                const source = credentialSources.find(item => item.credential_source === id);
+                if (!source) return;
+                const endpoint = String(source.api_endpoint || "");
+                const provider = String(source.provider || "");
+                const protocol = String(source.protocol_type || "");
+                const config = asObject(source.api_protocol_config);
+                setForm(current => ({
+                  ...current, api_key: "", api_endpoint: endpoint, proxy_url: endpoint,
+                  provider, protocol_type: protocol, api_protocol_config: { ...current.api_protocol_config,
+                    provider, protocol, auth_scheme: config.auth_scheme || "bearer",
+                    ...(config.connection_group ? { connection_group: config.connection_group } : {}),
+                  },
+                }));
+              }}>
+                <option value="">输入新密钥</option>
+                {credentialSources.map(source => <option key={String(source.credential_source)} value={String(source.credential_source)}>{String(source.name)} · {String(source.protocol_type)}</option>)}
+              </select>
+              {reuseSourceId && <span className="text-xs font-normal text-[var(--muted-foreground)]">沿用所选凭据与接口，请按新模型文档填写能力和成本。</span>}
+            </label>
+          )}
           {(form.model_type !== "text" || connection.kind === "relay") && <div data-connection-summary className="rounded-xl border p-3 text-sm space-y-2">
             <p className="font-bold">接入来源：{connection.label} · {connection.provider}</p>
             <p className="text-xs text-[var(--muted-foreground)]">密钥由后台独立保存；更换接口站点须填写新站点密钥。模型名称不决定官方或中转身份。</p>
@@ -1096,7 +1125,7 @@ export default function UnifiedModelDialog({
                   {form.api_endpoint && modelEndpointError(form.api_endpoint) && <p role="alert" className="text-xs text-red-500">{modelEndpointError(form.api_endpoint)}</p>}
                   <div>
                     <label className={labelCls}>API 密钥 *</label>
-                    <input name="model-provider-secret" autoComplete="new-password" spellCheck={false} aria-label="API 密钥" value={form.api_key} onChange={e => setForm({ ...form, api_key: e.target.value })}
+                    <input name="model-provider-secret" autoComplete="new-password" spellCheck={false} aria-label="API 密钥" disabled={Boolean(reuseSourceId)} value={form.api_key} onChange={e => setForm({ ...form, api_key: e.target.value })}
                       type="password" placeholder={apiKeyConfigured ? "已配置；留空保留原密钥" : "sk-xxxxxxxx"}
                       className={inputCls} />
                     {apiKeyConfigured && <p className="text-xs text-[var(--muted-foreground)] mt-1">原密钥不会返回浏览器；输入新值才会替换</p>}
@@ -1372,7 +1401,7 @@ export default function UnifiedModelDialog({
                         className="w-4 h-4 rounded accent-orange-500" />
                       必须上传图片
                     </label>
-                    <span className="text-sm text-[var(--muted-foreground)]">保存仅建立候选，发布后仍需真实验证</span>
+                    <span className="text-sm text-[var(--muted-foreground)]">候选通过真实验证后可发布入池</span>
                   </div>
                   {form.duration_mode === "discrete" && (
                     <div className="mt-4">
@@ -1469,7 +1498,7 @@ export default function UnifiedModelDialog({
                     <input type="number" min="0" value={form.sort_order}
                       onChange={e => setForm({ ...form, sort_order: parseInt(e.target.value) || 0 })} className={inputCls} />
                   </div>
-                  <div className="flex items-end pb-2 text-sm text-[var(--muted-foreground)]">保存仅建立候选，通过真实验收与工作台分配后才可使用</div>
+                  <div className="flex items-end pb-2 text-sm text-[var(--muted-foreground)]">候选通过真实验证后可发布入池，按工作台分配展示</div>
                 </div>
               )}
             </>
@@ -1483,7 +1512,7 @@ export default function UnifiedModelDialog({
             取消
           </button>
           <div className="flex items-center gap-3">
-            <p className="max-w-xs text-xs text-[var(--muted-foreground)]">保存为候选后，请完成校验、预览和发布，再进行真实验证、启用及工作台分配。</p>
+            <p className="max-w-xs text-xs text-[var(--muted-foreground)]">保存候选后，预览并验证真实调用。发布后模型即启用，可按需分配到工作台。</p>
             <button disabled={saving || avatarUploading || saveBlocked || (form.model_type === "drawing" && Boolean(imageExtraError))} onClick={() => {
               if (saving || avatarUploading || saveBlocked) return;
               const parsedImageExtra = form.model_type === "drawing" ? parseImageModelExtraConfiguration(imageExtraRaw) : null;
@@ -1495,7 +1524,7 @@ export default function UnifiedModelDialog({
                 alert("请填写模型名称");
                 return;
               }
-              if (!form.api_key && !(isEdit && apiKeyConfigured)) {
+              if (!form.api_key && !reuseSourceId && !(isEdit && apiKeyConfigured)) {
                 alert("请填写API密钥");
                 return;
               }
@@ -1679,6 +1708,7 @@ export default function UnifiedModelDialog({
                   : (durationOptions.at(-1) || form.max_duration);
                 saveData.api_protocol_config = videoProtocolConfig;
               }
+              if (!isEdit && reuseSourceId) saveData.credential_source = reuseSourceId;
               if (isEdit && model?.id) saveData.id = model.id;
               if (isEdit && model?.agent_id) saveData.agent_id = model.agent_id;
               onSave(preserveUnchangedVideoEditPayload(model, editBaseline.current, form, saveData));

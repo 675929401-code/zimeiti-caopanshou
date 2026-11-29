@@ -47,7 +47,13 @@ const CATEGORY_OPTIONS: ReadonlyArray<{ key: CategoryFilter; label: string }> = 
   { key: "video-production", label: getPrimaryNavigationLabel("create", "视频创作") },
   { key: "storyboard-workbench", label: getPrimaryNavigationLabel("storyboard_workbench", "分镜编排") },
   { key: "cover-studio", label: getPrimaryNavigationLabel("cover", "封面设计") },
+  { key: "digital-human", label: "数字人" },
+  { key: "short-drama", label: "影视工坊" },
+  { key: "free-canvas", label: "自由画布" },
+  { key: "image-workbench", label: "AI 生图" },
   { key: "agent-output", label: "智能体图片" },
+  { key: "commerce-agent", label: "带货创作" },
+  { key: "publish-center", label: getPrimaryNavigationLabel("publish_center", "发布中心") },
   { key: "other-tools", label: "其他工具" },
 ];
 
@@ -170,6 +176,7 @@ const EMPTY_FACETS: FacetCounts = {
     "free-canvas": null,
     "agent-output": null,
     "commerce-agent": null,
+    "publish-center": null,
     "other-tools": null,
   },
   kinds: { all: null, image: null, video: null },
@@ -355,7 +362,7 @@ async function readOfflineVideos(userId: string, token: string, signal: AbortSig
         const category: CategoryKey = surface === "storyboard-workbench" ? "storyboard-workbench" : "video-production";
         const taskId = record.taskId;
         if (!await offlineAccessAllowed(userId, token, taskId) || signal.aborted) continue;
-        const path = `/api/video/storage/${taskId}`;
+        const path = `/api/video/storage/${taskId}?surface=${surface}`;
         entries.push({
           id: `video:${taskId}`, kind: "video", title: record.batchTopic || "本机视频副本",
           project: record.batchTopic || "本机作品", segment: record.cardIndex ? `任务 ${record.cardIndex}` : "本机副本",
@@ -612,20 +619,21 @@ function LazyMediaPreview({ item, token, imageResource, onOpen }: { item: MediaH
 
 export interface MediaHistoryWorkspaceProps {
   onBack?: () => void;
-  initialCategory?: "storyboard-workbench" | "video-production";
+  workspaceCategory?: CategoryKey;
   recoveryContent?: ReactNode;
   onRecoveryToggle?: (open: boolean) => void;
   onRetryVideo?: (taskId: string) => void;
 }
 
-export function MediaHistoryWorkspace({ onBack, initialCategory, recoveryContent, onRecoveryToggle, onRetryVideo }: MediaHistoryWorkspaceProps = {}) {
+export function MediaHistoryWorkspace({ onBack, workspaceCategory, recoveryContent, onRecoveryToggle, onRetryVideo }: MediaHistoryWorkspaceProps = {}) {
   const router = useAppScopedRouter();
   const { state } = useApp();
-  const compactStoryboardHeader = Boolean(onBack && initialCategory === "storyboard-workbench");
+  const compactStoryboardHeader = Boolean(onBack && workspaceCategory === "storyboard-workbench");
   const [items, setItems] = useState<MediaHistoryItem[]>([]);
   const [offlineHistory, setOfflineHistory] = useState<{ scope: string; items: MediaHistoryItem[] } | null>(null);
   const [kind, setKind] = useState<MediaKindFilter>("all");
-  const [category, setCategory] = useState<CategoryFilter>(initialCategory || "all");
+  const [categoryFilter, setCategory] = useState<CategoryFilter>("all");
+  const category = workspaceCategory || categoryFilter;
   const [historyScope, setHistoryScope] = useState<string | null>(null);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -776,6 +784,7 @@ export function MediaHistoryWorkspace({ onBack, initialCategory, recoveryContent
         limit: "60",
         offset: String(offset),
         category,
+        ...(workspaceCategory ? { scope: workspaceCategory } : {}),
         kind,
         q: serverQuery,
         includeTotal: "true",
@@ -805,7 +814,7 @@ export function MediaHistoryWorkspace({ onBack, initialCategory, recoveryContent
         throw new Error(String(data.error || "媒体历史加载失败，请稍后重试"));
       }
       if (!Array.isArray(data.items)) throw new Error("历史记录返回异常，请刷新重试");
-      const incoming = data.items.map(normalizeItem).filter((item): item is MediaHistoryItem => Boolean(item));
+      const incoming = data.items.map(normalizeItem).filter((item): item is MediaHistoryItem => !!item && (!workspaceCategory || item.categoryKey === workspaceCategory));
       if (currentUserId && token) await recordOfflineSession(currentUserId, token, "verified", current, authVersion);
       if (!current() || controller.signal.aborted) return;
       if (currentUserId && token && captureOfflineAuthVersions(currentUserId, token).session !== authVersion) {
@@ -887,7 +896,7 @@ export function MediaHistoryWorkspace({ onBack, initialCategory, recoveryContent
       if (historyAbort.current === controller) historyAbort.current = null;
       if (current() && !background) { setLoading(false); setLoadingMore(false); }
     }
-  }, [accountScope, category, currentUserId, isAuthenticated, kind, serverQuery, token]);
+  }, [accountScope, category, currentUserId, isAuthenticated, kind, serverQuery, token, workspaceCategory]);
 
   const latestLoadHistory = useRef(loadHistory);
   useLayoutEffect(() => { latestLoadHistory.current = loadHistory; }, [loadHistory]);
@@ -907,8 +916,8 @@ export function MediaHistoryWorkspace({ onBack, initialCategory, recoveryContent
         && (kind === "all" || item.kind === kind)
         && (!term || [item.id, item.title, item.project, item.segment, item.source, item.publicModelName, item.categoryKey].join("\n").toLocaleLowerCase("zh-CN").includes(term)));
     }
-    return items.filter((item) => item.id);
-  }, [accountScope, category, currentUserId, items, historyScope, kind, offlineHistory, offlineMode, serverQuery]);
+    return items.filter((item) => item.id && (!workspaceCategory || item.categoryKey === workspaceCategory));
+  }, [accountScope, category, currentUserId, items, historyScope, kind, offlineHistory, offlineMode, serverQuery, workspaceCategory]);
 
   const hasActiveItems = useMemo(() => scopedItems.some((item) => (
     item.status === "queued" || item.status === "processing"
@@ -1077,7 +1086,7 @@ export function MediaHistoryWorkspace({ onBack, initialCategory, recoveryContent
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ id: item.id, confirmation: "REMOVE_HISTORY" }),
+        body: JSON.stringify({ id: item.id, confirmation: "REMOVE_HISTORY", ...(workspaceCategory ? { scope: workspaceCategory } : {}) }),
         signal: controller.signal,
       });
       const data = await response.json().catch(() => ({}));
@@ -1119,7 +1128,7 @@ export function MediaHistoryWorkspace({ onBack, initialCategory, recoveryContent
       if (current()) setOpeningId(null);
       if (deleteAbort.current === controller) deleteAbort.current = null;
     }
-  }, [accountScope, currentUserId, imageResource, token]);
+  }, [accountScope, currentUserId, imageResource, token, workspaceCategory]);
 
   return (
     <div className={`${styles.page} ${compactStoryboardHeader ? styles.storyboardHistory : ""} media-history-page`} style={onBack ? { minHeight: 0 } : undefined}>
@@ -1128,10 +1137,10 @@ export function MediaHistoryWorkspace({ onBack, initialCategory, recoveryContent
           <div className={compactStoryboardHeader ? styles.compactHeading : undefined}>
             <button type="button" className={styles.headerButton} onClick={onBack}>
               <ArrowLeft aria-hidden="true" />
-              返回{initialCategory === "storyboard-workbench" ? getPrimaryNavigationLabel("storyboard_workbench", "分镜编排") : initialCategory === "video-production" ? getPrimaryNavigationLabel("create", "视频创作") : "工作台"}
+              返回{workspaceCategory === "storyboard-workbench" ? getPrimaryNavigationLabel("storyboard_workbench", "分镜编排") : workspaceCategory === "video-production" ? getPrimaryNavigationLabel("create", "视频创作") : "工作台"}
             </button>
             <div className={compactStoryboardHeader ? styles.compactTitle : undefined}>
-              <h1 style={compactStoryboardHeader ? undefined : { marginTop: 16, fontSize: 20, fontWeight: 700 }}>作品历史</h1>
+              <h1 style={compactStoryboardHeader ? undefined : { marginTop: 16, fontSize: 20, fontWeight: 700 }}>{workspaceCategory ? categoryLabel(workspaceCategory) + " · 作品历史" : "作品历史"}</h1>
               {compactStoryboardHeader && <p>查看与管理已生成的图片和视频</p>}
             </div>
           </div>
@@ -1143,7 +1152,7 @@ export function MediaHistoryWorkspace({ onBack, initialCategory, recoveryContent
           ) : null}
         </div>
       ) : (
-        <SubPageHeader title="作品历史" subtitle="集中查看图片与视频作品，筛选来源、预览并下载保存" />
+        <SubPageHeader title={workspaceCategory ? categoryLabel(workspaceCategory) + " · 作品历史" : "作品历史"} subtitle={workspaceCategory ? "查看、预览并下载此来源的作品" : "查看图片与视频作品"} />
       )}
 
       <main className={styles.main}>
@@ -1156,7 +1165,7 @@ export function MediaHistoryWorkspace({ onBack, initialCategory, recoveryContent
         <section className={styles.filterPanel} aria-label="作品历史筛选">
           <div className={styles.filterTop}>
             <div className={styles.filterGroups}>
-              <div className={styles.filterGroup}>
+              {!workspaceCategory && <div className={styles.filterGroup}>
                 <span className={styles.filterLabel}>生产来源</span>
                 <div className={styles.filterButtons} aria-label="生产来源筛选">
                   {CATEGORY_OPTIONS.map((option) => {
@@ -1179,7 +1188,7 @@ export function MediaHistoryWorkspace({ onBack, initialCategory, recoveryContent
                     );
                   })}
                 </div>
-              </div>
+              </div>}
               <div className={styles.filterGroup}>
                 <span className={styles.filterLabel}>媒体类型</span>
                 <div className={styles.filterButtons} aria-label="媒体类型筛选">
@@ -1348,7 +1357,7 @@ export function MediaHistoryWorkspace({ onBack, initialCategory, recoveryContent
                     {item.errorMessage && <p className={styles.errorMessage}>{item.errorMessage}</p>}
 
                     <div className={styles.actions}>
-                      <button type="button" className={styles.secondaryAction} disabled={RETIRED_CATEGORIES.has(item.categoryKey) || Boolean(onBack && item.categoryKey !== initialCategory)} title={RETIRED_CATEGORIES.has(item.categoryKey) ? "该来源入口已停用，历史作品仍可查看" : onBack && item.categoryKey !== initialCategory ? "请先返回当前工作台，再前往其他来源" : undefined} onClick={() => onBack ? onBack() : router.push(item.sourcePath)}>
+                      <button type="button" className={styles.secondaryAction} disabled={RETIRED_CATEGORIES.has(item.categoryKey) || Boolean(onBack && item.categoryKey !== workspaceCategory)} title={RETIRED_CATEGORIES.has(item.categoryKey) ? "该来源入口已停用，历史作品仍可查看" : onBack && item.categoryKey !== workspaceCategory ? "请先返回当前工作台，再前往其他来源" : undefined} onClick={() => onBack ? onBack() : router.push(item.sourcePath)}>
                         <ExternalLink aria-hidden="true" /><span>查看来源</span>
                       </button>
                       {item.status === "failed" && item.retryPath && !RETIRED_CATEGORIES.has(item.categoryKey) && (!onBack || (onRetryVideo && item.categoryKey === "video-production" && /^video:[A-Za-z0-9_.-]+$/u.test(item.id))) && (

@@ -168,7 +168,7 @@ export async function commerceAdminOverview() {
     primePublishedCommerceConfiguration({ force: true, required: false }),
   ]);
   for (const result of [cards, cardVersions, prompts, knowledge, routes, releases]) if (result.error) throw Error(`共享配置表不可用：${result.error.message}`);
-  return { cards: cards.data || [], cardVersions: cardVersions.data || [], prompts: prompts.data || [], knowledge: knowledge.data || [], routes: routes.data || [], releases: releases.data || [], current: current ? { releaseId: current.releaseId, releaseVersion: current.releaseVersion, manifestSha256: current.manifestSha256, publishedAt: current.publishedAt } : null };
+  return { cards: cards.data || [], cardVersions: cardVersions.data || [], prompts: prompts.data || [], knowledge: knowledge.data || [], routes: routes.data || [], releases: releases.data || [], current: current ? { releaseId: current.releaseId, releaseVersion: current.releaseVersion, manifestSha256: current.manifestSha256, publishedAt: current.publishedAt, manifest: {schema:'commerce-config/v1',cardVersionIds:current.cards.map(row=>row.id),promptVersionIds:current.prompts.map(row=>row.id),knowledgeDocumentIds:current.knowledge.map(row=>row.id),operationRouteIds:current.routes.map(row=>row.id),defaultModels:current.defaultModels} } : null };
 }
 
 export async function saveCardDraft(actorId: string, raw: Row) {
@@ -330,13 +330,73 @@ export async function validateReleaseManifest(manifest: CommerceReleaseManifest,
   return { ok: issues.length === 0, issues, warnings: [...new Set(warnings)], counts: { cards: cards.length, prompts: prompts.length, knowledge: knowledge.length, routes: routes.length }, migrationBaseline, checkedAt: new Date().toISOString() };
 }
 
-export async function createReleaseDraft(actorId: string, raw: Row) {
+export async function createReleaseDraft(actorId: string, raw: Row, scopedBase?: { releaseId: string | null; manifestSha256: string | null }) {
   const manifest: CommerceReleaseManifest = { schema: 'commerce-config/v1', cardVersionIds: ids(raw.cardVersionIds), promptVersionIds: ids(raw.promptVersionIds), knowledgeDocumentIds: ids(raw.knowledgeDocumentIds), operationRouteIds: ids(raw.operationRouteIds), defaultModels: object(raw.defaultModels) as CommerceReleaseManifest['defaultModels'] };
   const validation = await validateReleaseManifest(manifest, false);
   const { data: latest, error: latestError } = await getSupabaseAdminClient().from('commerce_config_releases').select('release_version').order('release_version', { ascending: false }).limit(1);
   if (latestError) throw Error('读取发布序号失败');
-  const result = await getSupabaseAdminClient().from('commerce_config_releases').insert({ release_version: Number(latest?.[0]?.release_version || 0) + 1, status: validation.ok ? 'validated' : 'draft', is_current: false, manifest, validation_result: validation, manifest_sha256: manifestHash(manifest), created_by: actorId }).select('*').single();
+  const result = await getSupabaseAdminClient().from('commerce_config_releases').insert({ release_version: Number(latest?.[0]?.release_version || 0) + 1, status: validation.ok ? 'validated' : 'draft', is_current: false, manifest, validation_result: scopedBase ? {...validation, scopedBase} : validation, manifest_sha256: manifestHash(manifest), created_by: actorId }).select('*').single();
   if (result.error) throw Error(`创建发布候选失败：${result.error.message}`); return result.data;
+}
+
+const SCOPED_COLLECTIONS = [
+  { field: 'cardVersionIds', table: 'commerce_card_versions', key: 'card_id' },
+  { field: 'promptVersionIds', table: 'commerce_prompt_versions', key: 'prompt_key' },
+  { field: 'knowledgeDocumentIds', table: 'commerce_knowledge_documents', key: 'knowledge_key' },
+  { field: 'operationRouteIds', table: 'commerce_operation_routes', key: 'operation_id' },
+] as const;
+
+export function applySelectedCommerceVersions(
+  base: string[],
+  selected: Row[],
+  baseRows: Row[],
+  key: string,
+  omitDisabled = false,
+) {
+  const chosenKeys = new Set<string>();
+  const identityByVersionId = new Map(baseRows.map(row => [String(row.id), String(row[key] || '')]));
+  const result = new Map<string, string>();
+  for (const versionId of base) {
+    const identity = identityByVersionId.get(versionId);
+    if (!identity || result.has(identity)) throw Error('当前配置中的版本记录不完整');
+    result.set(identity, versionId);
+  }
+  for (const row of selected) {
+    const identity = String(row[key] || '');
+    if (!identity || chosenKeys.has(identity)) throw Error('同一个功能只能选择一个版本');
+    if (!['draft', 'pending_validation', 'validated'].includes(String(row.status))) throw Error('所选版本不是可发布草稿');
+    chosenKeys.add(identity);
+    if (omitDisabled && row.enabled === false) result.delete(identity);
+    else result.set(identity, String(row.id));
+  }
+  return [...result.values()];
+}
+
+export async function createScopedReleaseDraft(actorId: string, raw: Row) {
+  const current = await getSupabaseAdminClient().from('commerce_config_releases')
+    .select('id,manifest,manifest_sha256').eq('is_current',true).eq('status','published').maybeSingle();
+  if (current.error) throw Error('无法读取当前发布版本');
+  const currentId = current.data ? String(current.data.id) : null;
+  if ((raw.baseReleaseId ?? null) !== currentId) throw Error('当前发布版本已变化，请刷新后重选');
+  const base = current.data?.manifest as CommerceReleaseManifest | undefined;
+  const changes = object(raw.versions);
+  const allowed = new Set<string>(SCOPED_COLLECTIONS.map(item=>item.field));
+  if (Object.keys(changes).some(key=>!allowed.has(key))) throw Error('配置范围包含无效版本类型');
+  const selectedIds = SCOPED_COLLECTIONS.map(item=>ids(changes[item.field]));
+  if (!selectedIds.some(values=>values.length)) throw Error('请选择本次要发布的草稿');
+  const collections = await Promise.all(SCOPED_COLLECTIONS.map(async (item,index)=>{
+    const before = ids(base?.[item.field]);
+    if (!selectedIds[index].length) return [item.field,before] as const;
+    const [currentRows,selected] = await Promise.all([rows(item.table,before),rows(item.table,selectedIds[index])]);
+    return [item.field,applySelectedCommerceVersions(before,selected,currentRows,item.key,item.field==='knowledgeDocumentIds')] as const;
+  }));
+  return createReleaseDraft(actorId,{...Object.fromEntries(collections),defaultModels:base?.defaultModels??raw.defaultModels},
+    {releaseId:currentId,manifestSha256:current.data ? String(current.data.manifest_sha256) : null});
+}
+
+function scopedBaseMetadata(row: Row) {
+  const scopedBase = object(row.validation_result).scopedBase;
+  return scopedBase ? {scopedBase} : {};
 }
 
 export async function validateReleaseCandidate(releaseId:string){
@@ -346,7 +406,7 @@ export async function validateReleaseCandidate(releaseId:string){
   if(existing.data.is_current===true||!['draft','validated'].includes(String(existing.data.status)))throw Error('只能重新校验未发布候选');
   if(object(existing.data.validation_result).migrationBaseline===true)throw Error('迁移基线使用专门的只读发布门禁');
   const validation=await validateReleaseManifest(existing.data.manifest as CommerceReleaseManifest,false);
-  const updated=await db.from('commerce_config_releases').update({status:validation.ok?'validated':'draft',validation_result:validation}).eq('id',releaseId).eq('is_current',false).select('*').maybeSingle();
+  const updated=await db.from('commerce_config_releases').update({status:validation.ok?'validated':'draft',validation_result:{...validation,...scopedBaseMetadata(existing.data)}}).eq('id',releaseId).eq('is_current',false).select('*').maybeSingle();
   if(updated.error||!updated.data)throw Error('发布候选在校验期间已经变化，请重新读取');
   return updated.data;
 }
@@ -391,6 +451,13 @@ export async function previewReleaseDifference(releaseId:string):Promise<Commerc
   if(candidate.error||!candidate.data)throw Error('发布候选不存在');
   if(current.error)throw Error(`读取当前发布失败：${current.error.message}`);
   if(candidate.data.is_current===true||!['draft','validated'].includes(String(candidate.data.status)))throw Error('只能预览未发布候选');
+  const scopedBase = scopedBaseMetadata(candidate.data).scopedBase;
+  if(scopedBase){
+    const base=object(scopedBase);
+    if(base.releaseId!==(current.data?.id??null)||base.manifestSha256!==(current.data?.manifest_sha256??null)){
+      throw Error('此候选所基于的已发布版本已经变化，请刷新后重新组装');
+    }
+  }
   const candidateManifest=candidate.data.manifest as CommerceReleaseManifest;
   const currentManifest=current.data?.manifest as CommerceReleaseManifest|undefined;
   const value:Omit<CommerceReleasePreview,'previewSha256'>={
@@ -411,7 +478,7 @@ export async function publishRelease(actorId: string, releaseId: string, migrati
   if(String(existing.data.manifest_sha256)!==preview.candidate.manifestSha256)throw Error('发布候选在预览后已经变化，请重新预览');
   if (migrationBaseline && object(existing.data.validation_result).migrationBaseline !== true) throw Error('只有迁移脚本生成的首个基线候选可以使用迁移发布门禁');
   const manifest = existing.data.manifest as CommerceReleaseManifest; const validation = await validateReleaseManifest(manifest, migrationBaseline);const priorValidation=object(existing.data.validation_result);
-  const publishedValidation=migrationBaseline?{...validation,migrationBaseline:true,productionCanaryComplete:false,...(priorValidation.migrationSha256?{migrationSha256:priorValidation.migrationSha256}:{}),...(priorValidation.sourceReleaseId?{sourceReleaseId:priorValidation.sourceReleaseId}:{}),...(priorValidation.migrationBaselinePatch?{migrationBaselinePatch:true}:{}),...(priorValidation.migrationProvenanceRecoveredFrom?{migrationProvenanceRecoveredFrom:priorValidation.migrationProvenanceRecoveredFrom}:{})}:validation;
+  const publishedValidation=migrationBaseline?{...validation,migrationBaseline:true,productionCanaryComplete:false,...(priorValidation.migrationSha256?{migrationSha256:priorValidation.migrationSha256}:{}),...(priorValidation.sourceReleaseId?{sourceReleaseId:priorValidation.sourceReleaseId}:{}),...(priorValidation.migrationBaselinePatch?{migrationBaselinePatch:true}:{}),...(priorValidation.migrationProvenanceRecoveredFrom?{migrationProvenanceRecoveredFrom:priorValidation.migrationProvenanceRecoveredFrom}:{})}:{...validation,...scopedBaseMetadata(existing.data)};
   if (!validation.ok) { await db.from('commerce_config_releases').update({ status: 'draft', validation_result: publishedValidation }).eq('id', releaseId); throw Error(`发布校验未通过：${validation.issues.join('；')}`); }
   const staged=await db.from('commerce_config_releases').update({ status: 'validated', validation_result: publishedValidation }).eq('id', releaseId).eq('is_current',false).in('status',['draft','validated']).select('id,manifest_sha256').maybeSingle();
   if(staged.error||!staged.data||String(staged.data.manifest_sha256)!==preview.candidate.manifestSha256)throw Error('发布候选在校验后已经变化，请重新预览');

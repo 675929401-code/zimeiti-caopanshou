@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { AGENT_NAVIGATION_OPTIONS, normalizeAllowedAgentNavigationKeys } from "@/lib/agent-category-access";
+import { normalizeAllowedAgentNavigationKeys } from "@/lib/agent-category-access";
 import { getTokenFromHeaders, verifyToken } from "@/lib/auth";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
+import { readAgentPermissionLabels } from "@/lib/server/member-entitlement-resource-catalog";
 
 const CLIENT_REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/u;
 
@@ -84,7 +85,7 @@ export async function POST(request: NextRequest) {
     }
 
     const navigationKeys = normalizeAllowedAgentNavigationKeys(receipt.allowed_categories);
-    const nameMap = new Map<string, string>(AGENT_NAVIGATION_OPTIONS.map((option) => [option.key, option.label]));
+    const nameMap = await readAgentPermissionLabels(navigationKeys);
     return NextResponse.json({
       success: true,
       alreadyRedeemed: receipt.already_redeemed === true,

@@ -1,3 +1,13 @@
+import { createHash } from "node:crypto";
+import { isRegisteredVideoProtocol } from "@/lib/video-adapter";
+import {
+  completeModelExchangeConnection, exchangeRecord, isExchangeType, MODEL_EXCHANGE_BYTES,
+  parseModelExchangeRow, readModelExchangeManifest,
+} from "@/lib/model-exchange";
+import {
+  readModelExchangeCredential, readCurrentModelExchangePool, modelExchangeCurrentKeys, modelExchangeDuplicateKey,
+  stageModelExchange, type ModelExchangePrepared,
+} from "@/lib/server/model-exchange";
 import { modelPoolMutationRequest, modelPoolMutationFailure, resumeModelPoolMutationResponse } from "@/lib/server/model-pool-mutation-http";
 import { imageModelAdminMetadata } from "@/lib/image-model-admin-fields";
 import { RETIRED_MODEL_PROVIDER, isPermanentlyRetiredModel, modelRetirementPatch } from "@/lib/model-retirement";
@@ -55,6 +65,7 @@ import {
   stageLegacyModelPoolCatalogState,
   stageLegacyModelPoolOrder,
   stageLegacyModelPoolUpsert,
+  entryFromLegacyRow,
   stageLegacyWorkspaceMutation,
   type LegacyModelTable,
 } from "@/lib/server/platform-configuration-compatibility";
@@ -583,7 +594,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Group stats
-    const currentModels = models.filter(model => model.provider !== RETIRED_MODEL_PROVIDER);
+    const currentModels = models.filter(model => model.provider !== RETIRED_MODEL_PROVIDER && !String(model.id).startsWith("ad17cafe-"));
     const stats = unifiedStats(currentModels);
 
     return NextResponse.json({
@@ -600,6 +611,347 @@ export async function GET(req: NextRequest) {
   }
 }
 
+type PreparedModelCreate = { table: "cover_models" | "llm_models" | "video_models"; id?: string; values: Record<string, unknown>; changeNote: string; detectedProtocol?: string };
+
+function prepareModelCreate(model_type: unknown, fields: Record<string, unknown>): PreparedModelCreate | NextResponse {
+  if (!model_type || !isExchangeType(model_type)) {
+    return NextResponse.json({ error: "模型类型无效" }, { status: 400 });
+  }
+  if (String(fields.provider || "") === RETIRED_MODEL_PROVIDER || isPermanentlyRetiredModel(fields)) {
+    return NextResponse.json({ error: "该模型或渠道已永久退役，不能重新添加", code: "MODEL_PERMANENTLY_RETIRED" }, { status: 409 });
+  }
+
+  if (model_type === "drawing") {
+    const drawingFields: Record<string, unknown> = fields.provider === AUTODL_H3_SELFHOST_PROVIDER
+      ? normalizeAutodlH3SelfhostImageFields(fields)
+      : fields;
+    if (!String(drawingFields.name || drawingFields.model_name || "").trim()
+      || !String(drawingFields.api_endpoint || "").trim()
+      || !String(drawingFields.api_key || "").trim()) {
+      return NextResponse.json({ error: "名称、模型名、API地址和密钥为必填" }, { status: 400 });
+    }
+    assertAdminAutodlH3SelfhostBinding("drawing", {
+      ...drawingFields,
+      provider: drawingFields.provider || "vectorengine",
+    });
+    try {
+      resolveImageProviderContract({
+        provider: String(drawingFields.provider || ""),
+        model_name: String(drawingFields.model_name || drawingFields.name || ""),
+        api_endpoint: String(drawingFields.api_endpoint || ""),
+        supports_image_input: drawingFields.supports_image_input !== false,
+        api_protocol_config: exchangeRecord(drawingFields.api_protocol_config),
+      });
+    } catch (error) {
+      if (error instanceof ImageProviderBindingError) {
+        return NextResponse.json({ error: error.message, code: error.code }, { status: 400 });
+      }
+      throw error;
+    }
+    const id = newPendingImageModelId();
+    if (explicitNonNegativePrice(drawingFields.cost_price) === null || explicitNonNegativePrice(drawingFields.cost_per_use) === null) {
+      return NextResponse.json({ error: "请填写明确的非负生图成本与售价", code: "IMAGE_PRICE_CONFIGURATION_REQUIRED" }, { status: 400 });
+    }
+    const metadata = imageModelAdminMetadata(drawingFields);
+    if (!metadata.ok) return NextResponse.json({ error: metadata.error, code: metadata.code }, { status: 400 });
+    return {
+      table: "cover_models",
+      id,
+      changeNote: `新增生图模型 ${drawingFields.model_name || drawingFields.name}`,
+      values: {
+        id,
+        name: drawingFields.name,
+        model_name: drawingFields.model_name || drawingFields.name,
+        provider: drawingFields.provider || "vectorengine",
+        api_endpoint: drawingFields.api_endpoint || "https://api.vectorengine.ai/",
+        api_key: drawingFields.api_key || "",
+        cost_price: Number(drawingFields.cost_price),
+        selling_price: Number(drawingFields.cost_per_use),
+        is_active: true,
+        is_hidden: false,
+        supports_image_input: drawingFields.supports_image_input !== false,
+        api_protocol_config: drawingFields.api_protocol_config || {},
+        ...metadata.fields,
+      },
+    };
+
+  } else if (model_type === "text") {
+    if (/\/responses\/?$/iu.test(String(fields.api_endpoint || ""))) {
+      return NextResponse.json({ error: "此地址使用 Responses 协议，当前对话运行链尚未接入", code: "TEXT_RESPONSES_PROTOCOL_UNSUPPORTED" }, { status: 400 });
+    }
+    assertAdminAutodlH3SelfhostBinding("text", fields);
+    if (!String(fields.name || fields.model_name || "").trim()
+      || !String(fields.api_endpoint || "").trim()
+      || !String(fields.api_key || "").trim()) {
+      return NextResponse.json({ error: "名称、模型名、API地址和密钥为必填" }, { status: 400 });
+    }
+    const tokenConfigurationError = textTokenConfigurationError(fields);
+    if (tokenConfigurationError) {
+      return NextResponse.json({ error: tokenConfigurationError, code: "TEXT_TOKEN_CONFIGURATION_REQUIRED" }, { status: 400 });
+    }
+    let textProtocolConfig: Record<string, unknown>;
+    try {
+      textProtocolConfig = canonicalLlmProtocolConfig(fields);
+    } catch (error) {
+      if (error instanceof LlmProviderBindingError) {
+        return NextResponse.json({ error: error.message, code: error.code }, { status: 400 });
+      }
+      throw error;
+    }
+    // 鈹€鈹€鈹€ 鑷姩妫€娴嬫帹鐞嗘ā鍨嬪苟璁剧疆鏈€浣冲弬鏁帮紙娣诲姞鍗崇敤锛屾棤闇€鎵嬪姩璋冨弬锛夆攢鈹€鈹€
+    const modelName = String(fields.model_name || fields.name || "").toLowerCase();
+    const REASONING_PATTERNS = [
+      /\bdeepseek-r\b/, /\bdeepseek-reasoner\b/, /\bdeepseek-v4-pro\b/, /\bdeepseek-v4-flash\b/,
+      /\bo1\b/, /\bo1-mini\b/, /\bo1-preview\b/, /\bo3\b/, /\bo3-mini\b/, /\bo4-mini\b/,
+      /\bqwq\b/, /\bqwen-qwq\b/,
+      /\bglm-5\b/, /\bglm-5\.1\b/, /\bglm-5\.2\b/,
+      /\bgpt-5\.4-pro\b/, /\bgpt-5\.4\b/,
+      /\bqwen3\b/,  // qwen3 绯诲垪鎺ㄧ悊妯″瀷
+      /\bthink\b/, /\breasoning\b/, /\bthinker\b/,
+    ];
+    const isReasoningModel = REASONING_PATTERNS.some(p => p.test(modelName));
+
+    // 鑷姩濉厖锛氬鏋滅敤鎴锋湭鎸囧畾锛屽垯鏍规嵁妯″瀷绫诲瀷璁剧疆鏈€浣抽粯璁ゅ€?
+    const autoDeepThinkingType = fields.deep_thinking_type != null ? fields.deep_thinking_type : (isReasoningModel ? 2 : 0);
+    const autoTimeout = fields.timeout != null && Number(fields.timeout) > 0 ? fields.timeout : (isReasoningModel ? 300 : 120);
+    const autoMaxReplyTokens = fields.max_reply_tokens != null && Number(fields.max_reply_tokens) > 0 ? fields.max_reply_tokens : (isReasoningModel ? 65536 : 4096);
+    const autoMaxContextTokens = fields.max_context_tokens != null && Number(fields.max_context_tokens) > 0 ? fields.max_context_tokens : 64000;
+    const autoMaxContextRounds = fields.max_context_rounds != null && Number(fields.max_context_rounds) > 0 ? fields.max_context_rounds : 20;
+    const autoDeductDeepThink = fields.deduct_deep_think != null ? fields.deduct_deep_think : 1;
+    if (!Number.isInteger(Number(autoMaxContextTokens)) || !Number.isInteger(Number(autoMaxReplyTokens)) || Number(autoMaxReplyTokens) > Number(autoMaxContextTokens)) {
+      return NextResponse.json({ error: "上下文和最大回复须为正整数，回复不得超过上下文长度" }, { status: 400 });
+    }
+
+    return {
+      table: "llm_models",
+      changeNote: `新增对话模型 ${fields.model_name || fields.name}`,
+      values: {
+        name: fields.name,
+        description: fields.description || "",
+        category: fields.category || "通用",
+        model_name: fields.model_name || fields.name,
+        api_endpoint: fields.api_endpoint || "",
+        api_key: fields.api_key || "",
+        proxy_url: fields.api_endpoint || fields.proxy_url || "",
+        billing_mode: "token",
+        cost_per_use: 0,
+        cost_price: 0,
+        token_billing_enabled: true,
+        input_cost_per_million: Number(fields.input_cost_per_million),
+        output_cost_per_million: Number(fields.output_cost_per_million),
+        cached_cost_per_million: Number(fields.cached_cost_per_million),
+        profit_margin: Number(fields.profit_margin),
+        token_rounding_unit: 0,
+        max_context_rounds: autoMaxContextRounds,
+        max_context_tokens: autoMaxContextTokens,
+        max_reply_tokens: autoMaxReplyTokens,
+        timeout: autoTimeout,
+        enable_web_search: fields.enable_web_search || false,
+        deep_thinking_type: autoDeepThinkingType,
+        deduct_deep_think: autoDeductDeepThink,
+        temperature: fields.temperature || null,
+        response_format: fields.response_format || null,
+        user_access: PENDING_TEXT_USER_ACCESS,
+        is_active: false,
+        is_hidden: false,
+        sort_order: Number(fields.sort_order) || 0,
+        admin_notes: fields.admin_notes || "",
+        frequency_limit: Number.isFinite(Number(fields.frequency_limit)) && Number(fields.frequency_limit) > 0 ? Number(fields.frequency_limit) : 50,
+        image_parsing: fields.image_parsing || "none",
+        file_parsing: fields.file_parsing || "none",
+        icon_url: fields.icon_url || "",
+        api_protocol_config: textProtocolConfig,
+      },
+    };
+
+  } else if (model_type === "video") {
+    // 鍐欏叆 video_models 琛?
+    const generateModelId = (name: string, endpoint: string): string => {
+      const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      let platform = "";
+      try {
+        const host = new URL(endpoint).hostname;
+        if (host.includes("yunwu")) platform = "ch1";
+        else if (host.includes("vectorengine")) platform = "ch2";
+        else if (host.includes("openclaw")) platform = "ch3";
+        else if (host.includes("pro.nat6.net")) platform = "lc";
+        else if (host.includes("secure-skill")) platform = "ssa";
+        else if (host.includes("siliconflow")) platform = "sf";
+        else platform = host.replace(/^api\./, "").split(".")[0];
+      } catch { platform = "custom"; }
+      return `${base}-${platform}`;
+    };
+
+    const usesAutodlH3Selfhost = fields.provider === AUTODL_H3_SELFHOST_PROVIDER
+      || fields.protocol_type === AUTODL_H3_SELFHOST_PROTOCOL;
+    const protocolType = usesAutodlH3Selfhost
+      ? AUTODL_H3_SELFHOST_PROTOCOL
+      : String(fields.protocol_type || "").trim();
+    const videoFields: Record<string, unknown> = protocolType === AUTODL_H3_SELFHOST_PROTOCOL
+      ? normalizeAutodlH3SelfhostVideoFields(fields)
+      : fields;
+    if (!String(videoFields.name || videoFields.model_name || "").trim()
+      || !String(videoFields.api_endpoint || "").trim()
+      || !String(videoFields.api_key || "").trim()
+      || !String(videoFields.provider || "").trim()
+      || !protocolType) {
+      return NextResponse.json({ error: "名称、模型名、渠道、接口协议、API地址和密钥为必填", code: "VIDEO_PROTOCOL_BINDING_REQUIRED" }, { status: 400 });
+    }
+    assertAdminAutodlH3SelfhostBinding("video", {
+      ...videoFields,
+      provider: videoFields.provider || protocolType,
+    });
+    if (!isRegisteredVideoProtocol(protocolType)) return NextResponse.json({ error: "未注册的视频接口协议，请选择已接入协议", code: "VIDEO_PROTOCOL_UNSUPPORTED" }, { status: 400 });
+    const protocolConfig = protocolType === "autodl_comfyui_h3"
+      ? autoDLH3ProtocolConfig(videoFields.api_protocol_config)
+      : protocolType === AUTODL_H3_SELFHOST_PROTOCOL
+        ? autoDLH3SelfhostProtocolConfig(videoFields.api_protocol_config)
+        : (videoFields.api_protocol_config || {});
+    const priceError = videoPriceConfigurationError({
+      costPrice: videoFields.cost_price,
+      sellingPrice: videoFields.cost_per_use ?? videoFields.price_per_use,
+      protocolConfig,
+    });
+    if (priceError) return NextResponse.json({ error: priceError, code: "VIDEO_PRICE_CONFIGURATION_REQUIRED" }, { status: 400 });
+    const modelId = videoFields.id?.toString().startsWith("temp-")
+      ? generateModelId(String(videoFields.model_name || videoFields.name || ""), String(videoFields.api_endpoint || ""))
+      : (videoFields.id || generateModelId(String(videoFields.model_name || videoFields.name || ""), String(videoFields.api_endpoint || "")));
+
+    const pendingVideoRecord = forceNewVideoModelPending({
+      id: modelId,
+      icon_url: String(videoFields.icon_url || "").trim(),
+      name: videoFields.name,
+      model_name: videoFields.model_name || videoFields.name,
+      provider: videoFields.provider,
+      admin_notes: videoFields.admin_notes || (protocolType === "autodl_comfyui_h3"
+        ? AUTODL_H3_ADMIN_NOTES
+        : protocolType === AUTODL_COMFYUI_WORKFLOW_PROTOCOL
+          ? "AutoDL.Art 官方 ComfyUI 工作流；按 workflow_id 精确执行。"
+        : protocolType === AUTODL_H3_SELFHOST_PROTOCOL ? AUTODL_H3_SELFHOST_ADMIN_NOTES : ""),
+      api_endpoint: videoFields.api_endpoint || "",
+      api_key: videoFields.api_key || "",
+      protocol_type: protocolType,
+      price_per_use: (videoFields.cost_per_use ?? videoFields.price_per_use) != null
+        ? Number(videoFields.cost_per_use ?? videoFields.price_per_use) || 0
+        : (protocolType === "autodl_comfyui_h3" ? 0.07 : protocolType === AUTODL_COMFYUI_WORKFLOW_PROTOCOL ? 0.01 : 0),
+      cost_price: videoFields.cost_price != null
+        ? Number(videoFields.cost_price) || 0
+        : (protocolType === "autodl_comfyui_h3" ? 0.07 : protocolType === AUTODL_COMFYUI_WORKFLOW_PROTOCOL ? 0.01 : 0),
+      currency: "CNY",
+      duration_seconds: Number(videoFields.duration_seconds) || (protocolType === "autodl_comfyui_h3" || protocolType === AUTODL_H3_SELFHOST_PROTOCOL ? 10 : 5),
+      max_duration: Number(videoFields.max_duration) || (protocolType === AUTODL_H3_SELFHOST_PROTOCOL || protocolType === AUTODL_COMFYUI_WORKFLOW_PROTOCOL ? 15 : 10),
+      api_protocol_config: protocolConfig,
+      supports_image_input: videoFields.supports_image_input !== false,
+      requires_image: videoFields.requires_image === true,
+      sort_order: Number(videoFields.sort_order) || 100,
+    });
+    return {
+      table: "video_models",
+      id: String(modelId),
+      values: pendingVideoRecord,
+      changeNote: `新增视频模型 ${videoFields.model_name || videoFields.name}`,
+      detectedProtocol: protocolType,
+    };
+  }
+
+  return NextResponse.json({ error: "未知模型类型" }, { status: 400 });
+}
+
+const EXCHANGE_RESPONSE_HEADERS = { "Cache-Control": "no-store" };
+
+async function readExchangeRequest(request: NextRequest): Promise<Record<string, unknown>> {
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error("请上传模型模板");
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      length += part.value.length;
+      if (length > MODEL_EXCHANGE_BYTES) {
+        await reader.cancel();
+        throw new Error("文件超过 256 KB");
+      }
+      chunks.push(part.value);
+    }
+    const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const body = exchangeRecord(parsed);
+    if (!Object.keys(body).length) throw new Error("请使用模型配置模板");
+    return body;
+  } finally { reader.releaseLock(); }
+}
+
+async function handleModelExchange(req: NextRequest, actorId: string) {
+  let body;
+  try { body = await readExchangeRequest(req); }
+  catch { return NextResponse.json({ error: "文件格式无效或超过 256 KB" }, { status: 400, headers: EXCHANGE_RESPONSE_HEADERS }); }
+  const action = body.action;
+  if (action !== "preview" && action !== "stage") return NextResponse.json({ error: "未知批量操作" }, { status: 400, headers: EXCHANGE_RESPONSE_HEADERS });
+  let rows: unknown[];
+  try { rows = readModelExchangeManifest(body.manifest); }
+  catch (error) { return NextResponse.json({ error: (error as Error).message }, { status: 400, headers: EXCHANGE_RESPONSE_HEADERS }); }
+  const request = action === "stage" ? modelPoolMutationRequest(req, body) : null;
+  if (request) {
+    const resumed = await resumeModelPoolMutationResponse(actorId, request);
+    if (resumed) return resumed;
+  }
+  const current = await readCurrentModelExchangePool();
+  if (!current) return NextResponse.json({ error: "需先建立已发布模型池基线" }, { status: 409, headers: EXCHANGE_RESPONSE_HEADERS });
+  const existing = modelExchangeCurrentKeys(current.snapshot);
+  const seen = new Set<string>();
+  const prepared: ModelExchangePrepared[] = [];
+  const preview: Array<Record<string, unknown>> = [];
+  const credentials = new Map<string, ReturnType<typeof readModelExchangeCredential>>();
+  const signatures: string[] = [];
+
+  for (const [index, row] of rows.entries()) {
+    const rowNo = index + 1;
+    try {
+      const input = parseModelExchangeRow(row);
+      const boundRequest = credentials.get(input.credentialSource) || readModelExchangeCredential(input.type, input.credentialSource);
+      credentials.set(input.credentialSource, boundRequest);
+      const credential = await boundRequest;
+      const fields = completeModelExchangeConnection(input, credential);
+      const identity = modelExchangeDuplicateKey(input.type, fields);
+      const short = { row: rowNo, name: fields.name, type: input.type, endpoint: fields.api_endpoint, protocol: fields.protocol_type };
+      if (seen.has(identity)) throw new Error("本批存在重复部署");
+      seen.add(identity);
+      if (existing.has(identity)) {
+        preview.push({ ...short, status: "exists", message: "已存在，本批跳过" });
+        continue;
+      }
+      const newModel = prepareModelCreate(input.type, { ...fields, api_key: credential.apiKey });
+      if (newModel instanceof NextResponse) {
+        const err = await newModel.json();
+        throw new Error(typeof err.error === "string" ? err.error : "模型配置校验失败");
+      }
+      const protocol = exchangeRecord(fields.api_protocol_config);
+      const pricing = input.type === "text"
+        ? { input: fields.input_cost_per_million, output: fields.output_cost_per_million, cache: fields.cached_cost_per_million, margin: fields.profit_margin }
+        : { cost: fields.cost_price, sell: fields.cost_per_use, unit: protocol.billing_unit || "per_use", resolutionPrices: protocol.resolution_prices };
+      preview.push({ ...short, status: "ready", pricing });
+      signatures.push(credential.digest);
+      prepared.push({ row: rowNo, type: input.type, values: newModel.values });
+    } catch (error) {
+      preview.push({ row: rowNo, status: "invalid", message: error instanceof Error ? error.message : "此条目未通过校验" });
+    }
+  }
+
+  // Bind the preview to the exact input and release. Credential hashes stay
+  // server-side and contribute only to an opaque digest.
+  const digest = createHash("sha256").update(JSON.stringify([current.release.id, current.release.snapshot_sha256, rows, signatures])).digest("hex");
+  const invalid = preview.some(row => row.status === "invalid");
+  if (!request) return NextResponse.json({ rows: preview, ready: prepared.length, previewSha256: digest, canStage: !invalid && prepared.length > 0 },
+    { headers: EXCHANGE_RESPONSE_HEADERS });
+  if (invalid || !prepared.length || body.previewSha256 !== digest) {
+    return NextResponse.json({ error: "清单、模型池版本或渠道凭据已变化，请重新预检" }, { status: 409, headers: EXCHANGE_RESPONSE_HEADERS });
+  }
+  const release = await stageModelExchange(actorId, request.requestId, request.requestPayload, current, prepared, entryFromLegacyRow);
+  return NextResponse.json({ success: true, staged: true, published: false, result: { release }, added: prepared.length },
+    { status: 202, headers: EXCHANGE_RESPONSE_HEADERS });
+}
+
 // POST - 鏂板妯″瀷锛堟牴鎹?model_type 鍐欏叆涓嶅悓琛級
 export async function POST(req: NextRequest) {
   const authorization = await authorizeModelWrite(req);
@@ -607,263 +959,35 @@ export async function POST(req: NextRequest) {
   const admin = authorization.actor;
 
   try {
+    if (req.nextUrl.searchParams.get("mode") === "exchange") return await handleModelExchange(req, admin.userId);
     const body = await req.json();
     const mutationRequest = modelPoolMutationRequest(req, body);
     const resumedMutation = await resumeModelPoolMutationResponse(admin.userId, mutationRequest);
     if (resumedMutation) return resumedMutation;
     const { model_type, ...fields } = body;
 
-    if (!model_type || !["drawing", "text", "video"].includes(model_type)) {
-      return NextResponse.json({ error: "模型类型无效" }, { status: 400 });
-    }
-    if (String(fields.provider || "") === RETIRED_MODEL_PROVIDER || isPermanentlyRetiredModel(fields)) {
-      return NextResponse.json({ error: "该模型或渠道已永久退役，不能重新添加", code: "MODEL_PERMANENTLY_RETIRED" }, { status: 409 });
-    }
-
-    const dbClient = getSupabaseClient();
-
-    if (model_type === "drawing") {
-      const drawingFields = fields.provider === AUTODL_H3_SELFHOST_PROVIDER
-        ? normalizeAutodlH3SelfhostImageFields(fields)
-        : fields;
-      if (!String(drawingFields.name || drawingFields.model_name || "").trim()
-        || !String(drawingFields.api_endpoint || "").trim()
-        || !String(drawingFields.api_key || "").trim()) {
-        return NextResponse.json({ error: "名称、模型名、API地址和密钥为必填" }, { status: 400 });
-      }
-      assertAdminAutodlH3SelfhostBinding("drawing", {
-        ...drawingFields,
-        provider: drawingFields.provider || "vectorengine",
-      });
+    if (typeof fields.credential_source === "string" && fields.credential_source) {
+      if (!isExchangeType(model_type) || fields.api_key) return NextResponse.json({ error: "复用渠道凭据时无需填写密钥" }, { status: 400 });
       try {
-        resolveImageProviderContract({
-          provider: drawingFields.provider,
-          model_name: drawingFields.model_name || drawingFields.name,
-          api_endpoint: drawingFields.api_endpoint,
-          supports_image_input: drawingFields.supports_image_input !== false,
-          api_protocol_config: drawingFields.api_protocol_config,
-        });
+        const source = await readModelExchangeCredential(model_type, fields.credential_source);
+        const connection = completeModelExchangeConnection(
+          { type: model_type, fields, credentialSource: fields.credential_source, preset: undefined }, source,
+        );
+        Object.assign(fields, connection, { api_key: source.apiKey });
       } catch (error) {
-        if (error instanceof ImageProviderBindingError) {
-          return NextResponse.json({ error: error.message, code: error.code }, { status: 400 });
-        }
-        throw error;
+        return NextResponse.json({ error: error instanceof Error ? error.message : "读取渠道凭据失败" }, { status: 400 });
       }
-      const id = newPendingImageModelId();
-      if (explicitNonNegativePrice(drawingFields.cost_price) === null || explicitNonNegativePrice(drawingFields.cost_per_use) === null) {
-        return NextResponse.json({ error: "请填写明确的非负生图成本与售价", code: "IMAGE_PRICE_CONFIGURATION_REQUIRED" }, { status: 400 });
-      }
-      const metadata = imageModelAdminMetadata(drawingFields);
-      if (!metadata.ok) return NextResponse.json({ error: metadata.error, code: metadata.code }, { status: 400 });
-      const result = await stageLegacyModelPoolUpsert({
-        ...mutationRequest,
-        actorId: admin.userId,
-        table: "cover_models",
-        id,
-        changeNote: `新增生图模型 ${drawingFields.model_name || drawingFields.name}`,
-        values: {
-          id,
-          name: drawingFields.name,
-          model_name: drawingFields.model_name || drawingFields.name,
-          provider: drawingFields.provider || "vectorengine",
-          api_endpoint: drawingFields.api_endpoint || "https://api.vectorengine.ai/",
-          api_key: drawingFields.api_key || "",
-          cost_price: Number(drawingFields.cost_price),
-          selling_price: Number(drawingFields.cost_per_use),
-          is_active: true,
-          is_hidden: false,
-          supports_image_input: drawingFields.supports_image_input !== false,
-          api_protocol_config: drawingFields.api_protocol_config || {},
-          ...metadata.fields,
-        },
-      });
-      return NextResponse.json({ success: true, staged: true, published: false, result, model_type }, { status: 202 });
-
-    } else if (model_type === "text") {
-      assertAdminAutodlH3SelfhostBinding("text", fields);
-      if (!String(fields.name || fields.model_name || "").trim()
-        || !String(fields.api_endpoint || "").trim()
-        || !String(fields.api_key || "").trim()) {
-        return NextResponse.json({ error: "名称、模型名、API地址和密钥为必填" }, { status: 400 });
-      }
-      const tokenConfigurationError = textTokenConfigurationError(fields);
-      if (tokenConfigurationError) {
-        return NextResponse.json({ error: tokenConfigurationError, code: "TEXT_TOKEN_CONFIGURATION_REQUIRED" }, { status: 400 });
-      }
-      let textProtocolConfig: Record<string, unknown>;
-      try {
-        textProtocolConfig = canonicalLlmProtocolConfig(fields);
-      } catch (error) {
-        if (error instanceof LlmProviderBindingError) {
-          return NextResponse.json({ error: error.message, code: error.code }, { status: 400 });
-        }
-        throw error;
-      }
-      // 鈹€鈹€鈹€ 鑷姩妫€娴嬫帹鐞嗘ā鍨嬪苟璁剧疆鏈€浣冲弬鏁帮紙娣诲姞鍗崇敤锛屾棤闇€鎵嬪姩璋冨弬锛夆攢鈹€鈹€
-      const modelName = (fields.model_name || fields.name || "").toLowerCase();
-      const REASONING_PATTERNS = [
-        /\bdeepseek-r\b/, /\bdeepseek-reasoner\b/, /\bdeepseek-v4-pro\b/, /\bdeepseek-v4-flash\b/,
-        /\bo1\b/, /\bo1-mini\b/, /\bo1-preview\b/, /\bo3\b/, /\bo3-mini\b/, /\bo4-mini\b/,
-        /\bqwq\b/, /\bqwen-qwq\b/,
-        /\bglm-5\b/, /\bglm-5\.1\b/, /\bglm-5\.2\b/,
-        /\bgpt-5\.4-pro\b/, /\bgpt-5\.4\b/,
-        /\bqwen3\b/,  // qwen3 绯诲垪鎺ㄧ悊妯″瀷
-        /\bthink\b/, /\breasoning\b/, /\bthinker\b/,
-      ];
-      const isReasoningModel = REASONING_PATTERNS.some(p => p.test(modelName));
-
-      // 鑷姩濉厖锛氬鏋滅敤鎴锋湭鎸囧畾锛屽垯鏍规嵁妯″瀷绫诲瀷璁剧疆鏈€浣抽粯璁ゅ€?
-      const autoDeepThinkingType = fields.deep_thinking_type != null ? fields.deep_thinking_type : (isReasoningModel ? 2 : 0);
-      const autoTimeout = fields.timeout != null && fields.timeout > 0 ? fields.timeout : (isReasoningModel ? 300 : 120);
-      const autoMaxReplyTokens = fields.max_reply_tokens != null && fields.max_reply_tokens > 0 ? fields.max_reply_tokens : (isReasoningModel ? 65536 : 4096);
-      const autoMaxContextTokens = fields.max_context_tokens != null && fields.max_context_tokens > 0 ? fields.max_context_tokens : 64000;
-      const autoMaxContextRounds = fields.max_context_rounds != null && fields.max_context_rounds > 0 ? fields.max_context_rounds : 20;
-      const autoDeductDeepThink = fields.deduct_deep_think != null ? fields.deduct_deep_think : 1;
-
-      const result = await stageLegacyModelPoolUpsert({
-        ...mutationRequest,
-        actorId: admin.userId,
-        table: "llm_models",
-        changeNote: `新增对话模型 ${fields.model_name || fields.name}`,
-        values: {
-          name: fields.name,
-          description: fields.description || "",
-          category: fields.category || "通用",
-          model_name: fields.model_name || fields.name,
-          api_endpoint: fields.api_endpoint || "",
-          api_key: fields.api_key || "",
-          proxy_url: fields.api_endpoint || fields.proxy_url || "",
-          billing_mode: "token",
-          cost_per_use: 0,
-          cost_price: 0,
-          token_billing_enabled: true,
-          input_cost_per_million: Number(fields.input_cost_per_million),
-          output_cost_per_million: Number(fields.output_cost_per_million),
-          cached_cost_per_million: Number(fields.cached_cost_per_million),
-          profit_margin: Number(fields.profit_margin),
-          token_rounding_unit: 0,
-          max_context_rounds: autoMaxContextRounds,
-          max_context_tokens: autoMaxContextTokens,
-          max_reply_tokens: autoMaxReplyTokens,
-          timeout: autoTimeout,
-          enable_web_search: fields.enable_web_search || false,
-          deep_thinking_type: autoDeepThinkingType,
-          deduct_deep_think: autoDeductDeepThink,
-          temperature: fields.temperature || null,
-          response_format: fields.response_format || null,
-          user_access: PENDING_TEXT_USER_ACCESS,
-          is_active: false,
-          is_hidden: false,
-          sort_order: Number(fields.sort_order) || 0,
-          admin_notes: fields.admin_notes || "",
-          frequency_limit: Number(fields.frequency_limit) ?? 50,
-          image_parsing: fields.image_parsing || "none",
-          file_parsing: fields.file_parsing || "none",
-          icon_url: fields.icon_url || "",
-          api_protocol_config: textProtocolConfig,
-        },
-      });
-      return NextResponse.json({ success: true, staged: true, published: false, result, model_type }, { status: 202 });
-
-    } else if (model_type === "video") {
-      // 鍐欏叆 video_models 琛?
-      const generateModelId = (name: string, endpoint: string): string => {
-        const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-        let platform = "";
-        try {
-          const host = new URL(endpoint).hostname;
-          if (host.includes("yunwu")) platform = "ch1";
-          else if (host.includes("vectorengine")) platform = "ch2";
-          else if (host.includes("openclaw")) platform = "ch3";
-          else if (host.includes("pro.nat6.net")) platform = "lc";
-          else if (host.includes("secure-skill")) platform = "ssa";
-          else if (host.includes("siliconflow")) platform = "sf";
-          else platform = host.replace(/^api\./, "").split(".")[0];
-        } catch { platform = "custom"; }
-        return `${base}-${platform}`;
-      };
-
-      const usesAutodlH3Selfhost = fields.provider === AUTODL_H3_SELFHOST_PROVIDER
-        || fields.protocol_type === AUTODL_H3_SELFHOST_PROTOCOL;
-      const protocolType = usesAutodlH3Selfhost
-        ? AUTODL_H3_SELFHOST_PROTOCOL
-        : String(fields.protocol_type || "").trim();
-      const videoFields = protocolType === AUTODL_H3_SELFHOST_PROTOCOL
-        ? normalizeAutodlH3SelfhostVideoFields(fields)
-        : fields;
-      if (!String(videoFields.name || videoFields.model_name || "").trim()
-        || !String(videoFields.api_endpoint || "").trim()
-        || !String(videoFields.api_key || "").trim()
-        || !String(videoFields.provider || "").trim()
-        || !protocolType) {
-        return NextResponse.json({ error: "名称、模型名、渠道、接口协议、API地址和密钥为必填", code: "VIDEO_PROTOCOL_BINDING_REQUIRED" }, { status: 400 });
-      }
-      assertAdminAutodlH3SelfhostBinding("video", {
-        ...videoFields,
-        provider: videoFields.provider || protocolType,
-      });
-      const protocolConfig = protocolType === "autodl_comfyui_h3"
-        ? autoDLH3ProtocolConfig(videoFields.api_protocol_config)
-        : protocolType === AUTODL_H3_SELFHOST_PROTOCOL
-          ? autoDLH3SelfhostProtocolConfig(videoFields.api_protocol_config)
-          : (videoFields.api_protocol_config || {});
-      const priceError = videoPriceConfigurationError({
-        costPrice: videoFields.cost_price,
-        sellingPrice: videoFields.cost_per_use ?? videoFields.price_per_use,
-        protocolConfig,
-      });
-      if (priceError) return NextResponse.json({ error: priceError, code: "VIDEO_PRICE_CONFIGURATION_REQUIRED" }, { status: 400 });
-      const modelId = videoFields.id?.toString().startsWith("temp-")
-        ? generateModelId(videoFields.model_name || videoFields.name, videoFields.api_endpoint || "")
-        : (videoFields.id || generateModelId(videoFields.model_name || videoFields.name, videoFields.api_endpoint || ""));
-
-      const pendingVideoRecord = forceNewVideoModelPending({
-        id: modelId,
-        icon_url: String(videoFields.icon_url || "").trim(),
-        name: videoFields.name,
-        model_name: videoFields.model_name || videoFields.name,
-        provider: videoFields.provider,
-        admin_notes: videoFields.admin_notes || (protocolType === "autodl_comfyui_h3"
-          ? AUTODL_H3_ADMIN_NOTES
-          : protocolType === AUTODL_COMFYUI_WORKFLOW_PROTOCOL
-            ? "AutoDL.Art 官方 ComfyUI 工作流；按 workflow_id 精确执行。"
-          : protocolType === AUTODL_H3_SELFHOST_PROTOCOL ? AUTODL_H3_SELFHOST_ADMIN_NOTES : ""),
-        api_endpoint: videoFields.api_endpoint || "",
-        api_key: videoFields.api_key || "",
-        protocol_type: protocolType,
-        price_per_use: videoFields.cost_per_use != null
-          ? Number(videoFields.cost_per_use) || 0
-          : (protocolType === "autodl_comfyui_h3" ? 0.07 : protocolType === AUTODL_COMFYUI_WORKFLOW_PROTOCOL ? 0.01 : 0),
-        cost_price: videoFields.cost_price != null
-          ? Number(videoFields.cost_price) || 0
-          : (protocolType === "autodl_comfyui_h3" ? 0.07 : protocolType === AUTODL_COMFYUI_WORKFLOW_PROTOCOL ? 0.01 : 0),
-        currency: "CNY",
-        duration_seconds: Number(videoFields.duration_seconds) || (protocolType === "autodl_comfyui_h3" || protocolType === AUTODL_H3_SELFHOST_PROTOCOL ? 10 : 5),
-        max_duration: Number(videoFields.max_duration) || (protocolType === AUTODL_H3_SELFHOST_PROTOCOL || protocolType === AUTODL_COMFYUI_WORKFLOW_PROTOCOL ? 15 : 10),
-        api_protocol_config: protocolConfig,
-        supports_image_input: videoFields.supports_image_input !== false,
-        requires_image: videoFields.requires_image === true,
-        sort_order: Number(videoFields.sort_order) || 100,
-      });
-      const result = await stageLegacyModelPoolUpsert({
-        ...mutationRequest,
-        actorId: admin.userId,
-        table: "video_models",
-        id: String(modelId),
-        values: pendingVideoRecord,
-        changeNote: `新增视频模型 ${videoFields.model_name || videoFields.name}`,
-      });
-      return NextResponse.json({
-        success: true,
-        staged: true,
-        published: false,
-        result,
-        model_type,
-        detected_protocol: protocolType,
-      }, { status: 202 });
     }
-
-    return NextResponse.json({ error: "未知模型类型" }, { status: 400 });
+    const prepared = prepareModelCreate(model_type, fields);
+    if (prepared instanceof NextResponse) return prepared;
+    if (prepared.table === "video_models" && prepared.id) {
+      const existing = await getSupabaseClient().from("video_models").select("id").eq("id", prepared.id).maybeSingle();
+      if (existing.error) return NextResponse.json({ error: "暂时无法核对模型标识" }, { status: 503 });
+      if (existing.data) return NextResponse.json({ error: "当前视频部署已存在，请从列表编辑，或使用批量入口添加不同分组的部署", code: "VIDEO_MODEL_ALREADY_EXISTS" }, { status: 409 });
+    }
+    const result = await stageLegacyModelPoolUpsert({ ...mutationRequest, actorId: admin.userId, ...prepared });
+    return NextResponse.json({ success: true, staged: true, published: false, result, model_type,
+      ...(prepared.detectedProtocol ? { detected_protocol: prepared.detectedProtocol } : {}) }, { status: 202 });
   } catch (error) {
     const configurationFailure = modelPoolMutationFailure(error);
     if (configurationFailure) return configurationFailure;

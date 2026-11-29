@@ -6,6 +6,7 @@ import { ShortDramaProductionError, ShortDramaProductionRepository } from "./pro
 
 const MAX_DOWNLOAD_BYTES = 128 * 1024 * 1024;
 const MAX_SUBTITLE_BYTES = 1024 * 1024;
+const STORAGE_READ_TIMEOUT_MS = 45_000;
 
 export interface OwnedFilmDownload {
   bytes: Buffer;
@@ -53,7 +54,18 @@ export async function readOwnedFilmDownload(
     throw new ShortDramaProductionError(404, "FILM_EXPORT_UNAVAILABLE", "整片文件暂不可用");
   }
   if (expectedSize > maximumBytes) throw new ShortDramaProductionError(413, "FILM_EXPORT_TOO_LARGE", "文件超过当前下载大小限制");
-  const bytes = await storageManager.read(asset.objectKey, "tencent_cos");
+  let bytes: Buffer;
+  try {
+    bytes = await storageManager.readBounded(asset.objectKey, expectedSize, STORAGE_READ_TIMEOUT_MS, "tencent_cos");
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    if (code === "STORAGE_OBJECT_NOT_FOUND") {
+      if (isSubtitle) throw new ShortDramaProductionError(410, "FILM_SUBTITLE_SOURCE_MISSING", "原字幕文件已无法取回。可以查看原项目和制作记录。");
+      throw new ShortDramaProductionError(410, "FILM_EXPORT_SOURCE_MISSING", "原成片文件已无法取回。项目和制作记录仍可查看，可凭项目编号联系管理员核对原件。");
+    }
+    if (code === "STORAGE_OBJECT_TOO_LARGE") throw new ShortDramaProductionError(502, "FILM_EXPORT_SIZE_MISMATCH", "文件与原记录的大小不符，请联系管理员核对原件。");
+    throw new ShortDramaProductionError(503, "FILM_EXPORT_STORAGE_UNAVAILABLE", "文件暂时无法读取，请稍后重新核对原件。");
+  }
   if (bytes.length !== expectedSize || bytes.length > maximumBytes) {
     throw new ShortDramaProductionError(502, "FILM_EXPORT_SIZE_MISMATCH", "整片文件读取不完整，请稍后重试");
   }

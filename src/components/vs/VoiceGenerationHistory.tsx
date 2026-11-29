@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import type { VoiceGeneration } from '@/lib/types';
+import type { VoiceHistoryScope } from '@/lib/voice-history-scope';
+import Link from 'next/link';
 import AudioDownloadButton from '@/components/vs/AudioDownloadButton';
 import { canLoadVoiceHistoryForRetry, voiceHistoryRetryUnavailableReason } from '@/lib/voice-history-retry';
 
@@ -29,8 +31,14 @@ function playableUrl(value: unknown): string | undefined {
   }
 }
 
-export default function VoiceGenerationHistory({ token, refreshKey, onRestore }: { token?: string | null; refreshKey?: string; onRestore?: (item: VoiceGeneration) => void }) {
-  const [open, setOpen] = useState(false);
+export default function VoiceGenerationHistory({ token, refreshKey, onRestore, scope = 'workspace', initiallyOpen = false }: {
+  token?: string | null;
+  refreshKey?: string;
+  onRestore?: (item: VoiceGeneration) => void;
+  scope?: VoiceHistoryScope;
+  initiallyOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(initiallyOpen);
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [items, setItems] = useState<VoiceGeneration[]>([]);
@@ -55,7 +63,7 @@ export default function VoiceGenerationHistory({ token, refreshKey, onRestore }:
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
         readStage = 'request';
-        const response = await fetch(`/api/voice/history?page=${page}&pageSize=${PAGE_SIZE}`, {
+        const response = await fetch(`/api/voice/history?scope=${scope}&page=${page}&pageSize=${PAGE_SIZE}`, {
           headers: { Authorization: `Bearer ${token}` },
           cache: 'no-store',
           signal,
@@ -86,7 +94,7 @@ export default function VoiceGenerationHistory({ token, refreshKey, onRestore }:
       }
     })();
     return () => controller.abort();
-  }, [open, token, page, revision, refreshKey]);
+  }, [open, token, page, revision, refreshKey, scope]);
 
   useEffect(() => {
     if (!open || !token || loadedToken !== token || !items.some((item) => item.status === 'pending' || item.status === 'processing')) return;
@@ -114,7 +122,10 @@ export default function VoiceGenerationHistory({ token, refreshKey, onRestore }:
         <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} aria-controls="voice-generation-history-content" className="rounded-lg px-2 py-1 text-base font-semibold">
           {open ? '收起生成历史' : '生成历史'}
         </button>
-        {open && token && <button type="button" className={buttonClass} disabled={status === 'loading'} onClick={refresh}>刷新历史</button>}
+        <div className="flex flex-wrap items-center gap-2">
+          {scope === 'workspace' && <Link className={buttonClass} href="/voice-studio/history/legacy">查看旧记录</Link>}
+          {open && token && <button type="button" className={buttonClass} disabled={status === 'loading'} onClick={refresh}>刷新历史</button>}
+        </div>
       </div>
       {open && <div id="voice-generation-history-content" className="mt-4" aria-busy={status === 'loading'}>
         {!token ? <p role="status" className="text-sm text-[var(--vs-text-muted)]">登录后可查看自己的生成历史。</p>

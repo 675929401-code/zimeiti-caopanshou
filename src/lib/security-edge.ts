@@ -211,14 +211,15 @@ const SQL_INJECTION_PATTERNS: RegExp[] = [
   /(?:'|\")\s*(?:or|and)\s+(?:'|\")?\d+(?:'|\")?\s*=\s*(?:'|\")?\d+/i,
   /union\s+(?:all\s+)?select/i,
   /;\s*(?:drop|alter|truncate|delete|insert|update)\s+/i,
-  /(?:exec|execute)\s*\(/i,
-  /information_schema/i,
-  /(?:char|concat|group_concat)\s*\(/i,
-  /(?:0x[0-9a-f]{6,})/i,
-  /(?:benchmark|sleep|waitfor)\s*\(/i,
-  /(?:load_file|into\s+outfile|into\s+dumpfile)/i,
+  /(?:into\s+outfile|into\s+dumpfile)/i,
   /(?:or|and)\s+'[^']*'\s*=\s*'/i,
   /'\s*--\s*$/i,
+];
+
+const SQL_OBSERVATION_PATTERNS = [
+  /(?:exec|execute|char|concat|group_concat|benchmark|sleep|waitfor|load_file)\s*\(/i,
+  /\binformation_schema\b/i,
+  /\b0x[0-9a-f]{6,}\b/i,
   /'\s*;\s*$/i,
 ];
 
@@ -250,26 +251,29 @@ export type ThreatType = "sql_injection" | "xss" | "path_traversal" | "unknown";
 export function detectSuspiciousRequest(
   url: string,
   body?: string,
-): { suspicious: boolean; threatType?: ThreatType; details?: string } {
+): { suspicious: boolean; enforce: boolean; threatType?: ThreatType; details?: string } {
   const normalizedUrl = url.replace(/\+/g, " ");
-  const checkTarget = `${normalizedUrl} ${body || ""}`;
+  const checkTarget = [normalizedUrl, body].filter(Boolean).join(" ").trim();
 
   for (const pattern of SQL_INJECTION_PATTERNS) {
     if (pattern.test(checkTarget)) {
-      return { suspicious: true, threatType: "sql_injection", details: `SQL注入特征: ${pattern.source}` };
+      return { suspicious: true, enforce: true, threatType: "sql_injection", details: "URL 参数含有高置信 SQL 结构" };
     }
   }
   for (const pattern of XSS_PATTERNS) {
     if (pattern.test(checkTarget)) {
-      return { suspicious: true, threatType: "xss", details: `XSS攻击特征: ${pattern.source}` };
+      return { suspicious: true, enforce: true, threatType: "xss", details: "URL 参数含有可执行脚本特征" };
     }
   }
   for (const pattern of PATH_TRAVERSAL_PATTERNS) {
     if (pattern.test(checkTarget)) {
-      return { suspicious: true, threatType: "path_traversal", details: `路径遍历特征: ${pattern.source}` };
+      return { suspicious: true, enforce: true, threatType: "path_traversal", details: "URL 参数含有路径遍历特征" };
     }
   }
-  return { suspicious: false };
+  if (SQL_OBSERVATION_PATTERNS.some((pattern) => pattern.test(checkTarget))) {
+    return { suspicious: true, enforce: false, threatType: "sql_injection", details: "URL 参数匹配低置信 SQL 术语，已放行" };
+  }
+  return { suspicious: false, enforce: false };
 }
 
 export function detectSource(request: Request): RequestSource {

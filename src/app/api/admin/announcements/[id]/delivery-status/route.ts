@@ -70,8 +70,14 @@ export async function GET(request: NextRequest, context: RouteContext) {
           "公告送达统计暂时无法读取",
         );
       }
+      const delivery = data as AnnouncementDeliveryStatusResponse;
+      const totals = delivery.revision > 0
+        ? await announcementDb.rpc("get_announcement_event_totals", { p_announcement_id: announcementId, p_revision: delivery.revision })
+        : null;
+      const events = totals?.data as { revision?: number; counts?: Record<string, number> } | null;
+      const interactions = !totals?.error && events?.revision === delivery.revision ? events.counts : null;
       return NextResponse.json(
-        data as AnnouncementDeliveryStatusResponse,
+        { ...delivery, interactions: interactions ?? null },
         { headers: ANNOUNCEMENT_PRIVATE_HEADERS },
       );
     } catch (error) {

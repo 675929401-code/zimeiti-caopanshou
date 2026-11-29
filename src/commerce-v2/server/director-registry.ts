@@ -7,7 +7,7 @@ import { resolveOperationPrompt } from "../../commerce/server/prompts";
 import { commerceV2Sha256 } from "./hash";
 
 export async function commerceV2DirectorRegistry() {
-  const published = await primePublishedCommerceConfiguration();
+  const published = await primePublishedCommerceConfiguration({ verifyCurrent: true });
   const cards = directorCatalog();
   const routes = new Map(operations().map(route => [route.id, route]));
   const seen = new Set<string>();

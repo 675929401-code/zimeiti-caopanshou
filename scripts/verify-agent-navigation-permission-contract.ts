@@ -8,6 +8,12 @@ import {
   normalizeAllowedAgentNavigationKeys,
   resolveAllowedAgentNavigationKeys,
 } from "../src/lib/agent-category-access";
+import {
+  hasCurrentSelfUseGrant,
+  isViewOnlyAgentAccess,
+  requiresOwnerAgentAccess,
+  uniqueAgentCategory,
+} from "../src/lib/agent-catalog-lifecycle";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const read = (path: string) => readFileSync(resolve(root, path), "utf8");
@@ -64,7 +70,29 @@ assert.match(bots, /readMemberPermissionSnapshot/);
 assert.match(bots, /permission\.authorityStatus !== "ready" \|\| !permission\.integrityValid/);
 assert.match(bots, /new Set\(permission\.agentNavigationKeys\)/);
 assert.match(bots, /categoryRecord\.is_active === false/);
-assert.match(bots, /internalCategoryNames\.has/);
+assert.match(bots, /uniqueAgentCategory\(categories,\s*category\)/);
+assert.match(bots, /requiresOwnerAgentAccess\(\{ category, user_access: agent\.user_access \}, categoryRecord\)/);
+assert.match(bots, /isAdmin = await canReadOwnerInternalAgentCatalog\(request\)/);
+assert.match(bots, /ownerSelfUse = isAdmin && hasCurrentSelfUseGrant\(permission\)/);
+assert.match(bots, /category === "自用" && !ownerSelfUse/);
+
+const publicCategory = { name: "引流带货", visibility: "normal" };
+const privateCategory = { name: "受限业务", visibility: "private" };
+const showcaseCategory = { name: "仅展示业务", visibility: "view_only" };
+assert.equal(uniqueAgentCategory([publicCategory, privateCategory], "引流带货"), publicCategory);
+assert.equal(uniqueAgentCategory([publicCategory, publicCategory], "引流带货"), undefined);
+assert.equal(requiresOwnerAgentAccess({ category: publicCategory.name, user_access: "available" }, publicCategory), false);
+assert.equal(requiresOwnerAgentAccess({ category: publicCategory.name, user_access: "hidden" }, publicCategory), true);
+assert.equal(requiresOwnerAgentAccess({ category: privateCategory.name, user_access: "available" }, privateCategory), true);
+assert.equal(requiresOwnerAgentAccess({ category: "自用", user_access: "available" }, undefined), true);
+assert.equal(requiresOwnerAgentAccess({ category: showcaseCategory.name, user_access: "available" }, showcaseCategory), false);
+assert.equal(isViewOnlyAgentAccess({ category: showcaseCategory.name, user_access: "available" }, showcaseCategory), true);
+assert.equal(isViewOnlyAgentAccess({ category: publicCategory.name, user_access: "view_only" }, publicCategory), true);
+const ownerGrant = { revision: 2, checksum: "verified", integrityValid: true, authorityStatus: "ready", agentNavigationKeys: ["自用"] };
+assert.equal(hasCurrentSelfUseGrant(ownerGrant), true);
+assert.equal(hasCurrentSelfUseGrant({ ...ownerGrant, checksum: "legacy-schema-absent" }), false);
+assert.equal(hasCurrentSelfUseGrant({ ...ownerGrant, integrityValid: false }), false);
+assert.equal(hasCurrentSelfUseGrant({ ...ownerGrant, agentNavigationKeys: ["task:文案创作"] }), false);
 
 for (const route of ["src/app/api/chat/route.ts", "src/app/api/llm/route.ts"]) {
   const source = read(route);
@@ -75,7 +103,10 @@ for (const route of ["src/app/api/chat/route.ts", "src/app/api/llm/route.ts"]) {
   assert.match(source, /MEMBER_PERMISSION_AUTHORITY_UNAVAILABLE/);
   assert.match(source, /resolveAllowedAgentNavigationKeys/);
   assert.match(source, /agentCat\.is_active === false/);
-  assert.match(source, /agentCat\.visibility === "private"/);
+  assert.match(source, /const ownerScopeRequired = requiresOwnerAgentAccess\((?:serverAgent|agentRow), dispatchCategory\)/);
+  assert.match(source, /ownerScopeRequired && await canUseOwnerInternalAgent\(request\)/);
+  assert.match(source, /ownerScopeRequired && !ownerScopeVerified/);
+  assert.match(source, /isViewOnlyAgentAccess\((?:serverAgent|agentRow), dispatchCategory, ownerScopeVerified\)/);
   assert.match(source, /尚未配置可用导航栏/);
   assert.match(source, /CATEGORY_ACCESS_DENIED/);
 }

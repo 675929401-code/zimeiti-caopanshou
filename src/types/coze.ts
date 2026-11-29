@@ -649,7 +649,7 @@ export interface AuthUser {
   themePreference?: string | null; // 通过 user + IP + 七天租约验证后的主题；null=跟随平台默认
   themeModePreference?: "system" | "light" | "dark" | null;
   themePreferenceExpiresAt?: string | null;
-  themePreferenceStatus?: "active" | "none" | "expired" | "ip_changed" | "storage_unavailable";
+  themePreferenceStatus?: "active" | "site_default" | "none" | "expired" | "ip_changed" | "storage_unavailable";
   hasPassword?: boolean; // 是否已设置密码（无密码用户需引导设置）
 }
 

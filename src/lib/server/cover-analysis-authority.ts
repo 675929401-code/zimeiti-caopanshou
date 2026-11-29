@@ -19,9 +19,11 @@ function canonical(value: unknown): unknown {
   return value;
 }
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex");
+export const coverAnalysisBillingFingerprint = (priceSnapshot: Record<string, unknown>) => digest(priceSnapshot);
 type Messages = ChatRequest["messages"];
 export type AuthorizedCoverAnalysisWorkflow = {
   operationId: string;
+  billingFingerprint: string;
   prompt: string;
   messages: Messages;
 };
@@ -30,6 +32,11 @@ const authorizations = new WeakMap<AuthorizedCoverAnalysisWorkflow, string>();
 export function assertAuthorizedCoverAnalysisWorkflow(value: AuthorizedCoverAnalysisWorkflow): void {
   const expected = value && authorizations.get(value);
   if (!expected || expected !== digest(value)) refuse("COVER_ANALYSIS_AUTHORITY_REQUIRED", "封面分析缺少有效服务器授权");
+}
+
+export function coverAnalysisBillingMatches(workflow: AuthorizedCoverAnalysisWorkflow, priceSnapshot: Record<string, unknown>): boolean {
+  assertAuthorizedCoverAnalysisWorkflow(workflow);
+  return workflow.billingFingerprint === coverAnalysisBillingFingerprint(priceSnapshot);
 }
 
 /**
@@ -58,6 +65,10 @@ export async function authorizeCoverAnalysisWorkflow(input: {
   if (!input.clientRequestId || row.analysis_request_id !== input.clientRequestId || input.body.client_request_id !== input.clientRequestId) return refuse("COVER_ANALYSIS_REQUEST_MISMATCH", "分析请求标识与原任务不一致");
   const selectedModel = object(object(row.preparation.quote).analysis).modelId;
   if (typeof selectedModel !== "string" || !/^pm_[A-Za-z0-9_-]+$/u.test(selectedModel) || input.body.modelId !== selectedModel) return refuse("COVER_ANALYSIS_MODEL_MISMATCH", "分析模型与已确认方案不一致");
+  const billingFingerprint = object(row.preparation.analysisModelSnapshot).billingFingerprint;
+  if (typeof billingFingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(billingFingerprint)) {
+    return refuse("COVER_PREPARATION_STALE", "原拆解未保存计价版本，请重新准备并确认费用", 409);
+  }
   const expectedKeys = new Set(["cover_operation_id", "client_request_id", "modelId", "system_prompt", "messages", ...Object.keys(COVER_ANALYSIS_RUNTIME_FIELDS)]);
   if (Object.keys(input.body).some(key => !expectedKeys.has(key)) || Object.entries(COVER_ANALYSIS_RUNTIME_FIELDS).some(([key, value]) => input.body[key] !== value)) return refuse("COVER_ANALYSIS_PROFILE_MISMATCH", "封面分析参数与平台固定协议不一致");
   const build = input.buildMessages || (async operation => (await import("./cover-prepare-service")).coverAnalysisRequest(operation));
@@ -75,7 +86,7 @@ export async function authorizeCoverAnalysisWorkflow(input: {
   if (references.length !== row.materials.assets.length) return refuse("COVER_ANALYSIS_REFERENCE_MISMATCH", "图片输入数量与原任务不一致", 503);
   // The existing LLM attempt stores only the request SHA, never this body or
   // its image bytes. Keep its canonical payload identical to the parent bind.
-  const authorized = { operationId, prompt, messages };
+  const authorized = { operationId, billingFingerprint, prompt, messages };
   authorizations.set(authorized, digest(authorized));
   return authorized;
 }

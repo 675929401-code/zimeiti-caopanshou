@@ -76,6 +76,38 @@ export async function purgeExpiredUserContentBatch() {
   return totals;
 }
 
+export async function purgeExpiredFormatterSaveReceiptsBatch() {
+  const db = getSupabaseAdminClient();
+  let removed = 0;
+  for (let batch = 0; batch < RETENTION_MAX_BATCHES_PER_TICK; batch += 1) {
+    const { data, error } = await db.rpc('purge_formatter_save_receipts', { p_limit: RETENTION_BATCH_LIMIT });
+    if (error?.code === 'PGRST202' && error.message.includes('purge_formatter_save_receipts')) return removed;
+    if (error || typeof data !== 'number' || !Number.isInteger(data) || data < 0 || data > RETENTION_BATCH_LIMIT) {
+      throw new Error('FORMATTER_SAVE_RECEIPT_PURGE_RPC_FAILED');
+    }
+    removed += data;
+    if (data < RETENTION_BATCH_LIMIT) break;
+  }
+  if (removed > 0) console.info('[FormatterSaveReceiptPurge] expired receipts removed', { removed });
+  return removed;
+}
+
+export async function purgeExpiredOperationFaultEventsBatch() {
+  if (process.env.OPERATION_FAULT_RETENTION_ENABLED !== '1') return 0;
+  const db = getSupabaseAdminClient();
+  let removed = 0;
+  for (let batch = 0; batch < RETENTION_MAX_BATCHES_PER_TICK; batch += 1) {
+    const { data, error } = await db.rpc('purge_expired_operation_fault_events', { p_limit: RETENTION_BATCH_LIMIT });
+    if (error?.code === 'PGRST202' || error?.code === '42883') return removed;
+    if (error || typeof data !== 'number' || !Number.isInteger(data) || data < 0 || data > RETENTION_BATCH_LIMIT) {
+      throw new Error('OPERATION_FAULT_RETENTION_RPC_FAILED');
+    }
+    removed += data;
+    if (data < RETENTION_BATCH_LIMIT) break;
+  }
+  return removed;
+}
+
 /**
  * 过期视频历史真实删除（不是隐藏）：删除数据库行并同步清理派生封面文件。
  * 保护规则由数据库函数维持——进行中、未知计费、数字人任务不会被删。
@@ -116,6 +148,8 @@ function loop() {
     runOnce: async () => {
       // Source checks have independent failure semantics from content cleanup.
       await checkImageProviderSourcesBatch().catch(() => console.warn('[UserContentRetention] image source check deferred'));
+      await purgeExpiredFormatterSaveReceiptsBatch().catch(() => console.warn('[FormatterSaveReceiptPurge] cleanup deferred'));
+      await purgeExpiredOperationFaultEventsBatch().catch(() => console.warn('[OperationFaultRetention] cleanup deferred'));
       await purgeExpiredUserContentBatch();
       await purgeExpiredVideoHistoryBatch().catch(() => console.warn('[VideoHistoryPurge] cleanup deferred'));
     },

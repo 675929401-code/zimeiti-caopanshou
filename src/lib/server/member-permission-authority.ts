@@ -6,7 +6,7 @@ import {
   type MemberPermissionSnapshot,
 } from "@/lib/member-permissions";
 import { PRIMARY_NAVIGATION_ORDER } from "@/lib/marketplace-navigation";
-import { AGENT_NAVIGATION_OPTIONS } from "@/lib/agent-category-access";
+import { AGENT_NAVIGATION_OPTIONS, isIndependentAgentCategoryKey } from "@/lib/agent-category-access";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 
 type PermissionAuthorityOptions = {
@@ -27,7 +27,8 @@ const permissionInFlight = new Map<string, Promise<MemberPermissionSnapshot>>();
 
 function fallbackPermissionSnapshot(userId: string) {
   const cached = permissionSnapshotCache.get(userId);
-  return cached && cached.expiresAt > Date.now() ? cached.value : undefined;
+  return cached && cached.expiresAt > Date.now() && !cached.value.agentNavigationKeys.some(isIndependentAgentCategoryKey)
+    ? cached.value : undefined;
 }
 
 /** One retry for transient network failures; successful snapshots are kept only for fallback. */

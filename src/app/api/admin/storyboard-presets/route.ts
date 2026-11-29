@@ -30,13 +30,13 @@ async function readBody(request: NextRequest) {
   return Buffer.concat(chunks).toString("utf8");
 }
 export async function GET(request: NextRequest) {
-  const auth = await authorizeAdminCapability(request, "platform.settings.manage", { requireStepUp: true, operation: "storyboard_presets_read", auditAllowed: true });
+  const auth = await authorizeAdminCapability(request, "models.manage", { requireStepUp: true, operation: "storyboard_presets_read", auditAllowed: true });
   if (!auth.ok) return auth.response;
   try { return NextResponse.json({ catalog: (await loadStoryboardPresetCatalog(getSupabaseAdminClient())).catalog }, { headers }); }
   catch (error) { return failure(error); }
 }
 export async function POST(request: NextRequest) {
-  const auth = await authorizeAdminCapability(request, "platform.settings.manage", { requireStepUp: true, operation: "storyboard_presets_mutate", auditAllowed: true });
+  const auth = await authorizeAdminCapability(request, "models.manage", { requireStepUp: true, operation: "storyboard_presets_mutate", auditAllowed: true });
   if (!auth.ok) return auth.response;
   try {
     const text = await readBody(request);

@@ -1,15 +1,24 @@
 'use client';
 import {useEffect, useState, type FormEvent} from 'react';
 import {CommerceAgentAdminTab} from '@/components/admin/CommerceAgentAdminTab';
+import {useRailAccount} from '@/commerce/components/commerce-agent/rail-account';
 
 type Access = {token: string; permissions: string[]; expiresAt: string | null};
 const required = ['agents.view', 'prompts.view', 'models.view'];
 
 export function CommerceManagement() {
+  const { status: accountStatus, user } = useRailAccount();
   const [access,setAccess]=useState<Access|null>(null), [unlock,setUnlock]=useState(false);
   const [status,setStatus]=useState('正在核对管理员权限…'), [revision,setRevision]=useState(0);
   const [password,setPassword]=useState(''), [busy,setBusy]=useState(false);
   useEffect(()=>{
+    if (accountStatus === 'loading') return;
+    if (user?.role !== 'admin') {
+      setAccess(null);
+      setUnlock(false);
+      setStatus(accountStatus === 'anonymous' ? '请先登录管理员账号' : '此入口暂不可用');
+      return;
+    }
     const controller=new AbortController();
     let expiry:ReturnType<typeof setTimeout>|undefined;
     async function check(){
@@ -20,7 +29,7 @@ export function CommerceManagement() {
         const body=await response.json();
         if(controller.signal.aborted)return;
         if(!response.ok || !required.every(key=>body.access?.permissionKeys?.includes(key))){setAccess(null);setUnlock(false);setStatus('此账号没有带货编导管理权限');return;}
-        if(!['ready','maintenance'].includes(body.stepUp?.status)){setAccess(null);setUnlock(true);setStatus('查看编导正文需要验证管理员身份');return;}
+        if(body.stepUp?.status!=='ready'){setAccess(null);setUnlock(true);setStatus('查看编导正文需要验证管理员身份');return;}
         setUnlock(false);setAccess({token,permissions:body.access.permissionKeys,expiresAt:body.stepUp.expiresAt});
         clearTimeout(expiry);if(body.stepUp.expiresAt){const remaining=Date.parse(body.stepUp.expiresAt)-Date.now();if(Number.isFinite(remaining))expiry=setTimeout(recheck,Math.max(1,remaining));}
       }catch(e){if(!controller.signal.aborted)setStatus('权限读取失败，请重试');}
@@ -29,7 +38,7 @@ export function CommerceManagement() {
     function storage(event:StorageEvent){if(!event.key || event.key==='auth_token')recheck();}
     void check();window.addEventListener('storage',storage);window.addEventListener('focus',check);
     return ()=>{controller.abort();clearTimeout(expiry);window.removeEventListener('storage',storage);window.removeEventListener('focus',check);};
-  },[revision]);
+  },[accountStatus, user?.id, user?.role, revision]);
   async function verify(event:FormEvent){
     event.preventDefault();if(busy)return;
     setBusy(true);

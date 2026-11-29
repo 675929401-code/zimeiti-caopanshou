@@ -1,3 +1,5 @@
+import { STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
+
 export interface StoryboardVideoAccessOptions {
   scope?: "playback" | "download";
   filename?: string;
@@ -12,7 +14,7 @@ export async function requestVideoAccessUrl(taskId: string, token: string, optio
   if (scope !== "playback" && scope !== "download") throw new Error("视频访问用途无效");
   if (options.source !== undefined && options.source !== "origin") throw new Error("视频来源选项无效");
   if (options.filename !== undefined && (typeof options.filename !== "string" || /[\r\n\0]/u.test(options.filename))) throw new Error("视频下载文件名无效");
-  const params = new URLSearchParams({ taskId, scope });
+  const params = new URLSearchParams({ taskId, scope, surface: STORYBOARD_WORKSPACE_SURFACE });
   if (options.filename) params.set("name", options.filename);
   if (options.source) params.set("source", options.source);
   const controller = new AbortController();

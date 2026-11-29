@@ -26,27 +26,23 @@ for (const [name, source] of [["account", account], ["announcement", announcemen
   match(source, /APP_TOAST_RELEASED_EVENT/u, `${name}: TOAST_QUEUE_RELEASE_EVENT_REQUIRED`);
   match(source, /currentAppToastOwner\(\)/u, `${name}: TOAST_QUEUE_OWNER_GUARD_REQUIRED`);
   match(source, /sessionStorage\.removeItem\(DELIVERY_SESSION_KEY\)/u, `${name}: EXPLICIT_LOGOUT_MUST_RESET_DELIVERY_SESSION`);
-  match(source, /上一条/u, `${name}: PREVIOUS_NAVIGATION_REQUIRED`);
-  match(source, /下一条/u, `${name}: NEXT_NAVIGATION_REQUIRED`);
 }
 
-match(account, /backlogLoad && unreadItems\.length > 0[\s\S]*?openDialog\(unreadItems\[0\]\.id\)/u, "account: BACKLOG_MUST_OPEN_READER");
-match(account, /else if \(newlyArrived\)[\s\S]*?queueToast\(newlyArrived\.id\)/u, "account: ONLINE_DELIVERY_MUST_USE_TOAST");
+match(account, /if \(newlyArrived\)[\s\S]*?queueToast\(newlyArrived\.id\)/u, "account: ONLINE_DELIVERY_MUST_USE_TOAST");
 match(account, /unreadItems\.length > 0 && !toastIdRef\.current[\s\S]*?queueToast\(unreadItems\[0\]\.id\)/u, "account: REFRESHED_UNREAD_MUST_KEEP_REMINDER");
-match(account, /onClick=\{\(\) => openDialog\(toastItem\.id\)\}/u, "account: TOAST_DETAILS_MUST_KEEP_ID");
-match(account, /const nextUnread = \[[\s\S]*?\.find\(\(item\) => !item\.is_read\)/u, "account: ACK_SUCCESS_MUST_ADVANCE_TO_UNREAD");
+match(account, /onOpen=\{\(\) => openDialog\(toastItem\.id\)\}/u, "account: TOAST_DETAILS_MUST_KEEP_ID");
+match(account, /itemsRef\.current = next;\s*setItems\(next\);\s*closeDialog\(\)/u, "account: ACK_SUCCESS_USES_REFRESHED_INBOX");
 match(account, /receipt\?\.success !== true[\s\S]*?receipt\.status !== "read"[\s\S]*?receipt\.notificationId !== notification\.id/u, "account: ACK_MUST_VALIDATE_BUSINESS_RECEIPT");
 const accountClose = account.slice(account.indexOf("const closeDialog"), account.indexOf("const headers"));
 noMatch(accountClose, /markRead|method:\s*"PUT"/u, "account: CLOSE_MUST_NOT_MARK_READ");
 
-match(announcement, /backlogLoad && !readerOpenRef\.current[\s\S]*?openReader\(candidate\.id, \{ automatic: true \}\)/u, "announcement: BACKLOG_MUST_OPEN_READER");
-match(announcement, /else if \(allowAutoOpen && newlyPushed\)[\s\S]*?queueToast\(newlyPushed\)/u, "announcement: ONLINE_DELIVERY_MUST_USE_TOAST");
-match(announcement, /!readerOpenRef\.current && !onlineToastKeyRef\.current[\s\S]*?queueToast\(items\.find/u, "announcement: REFRESHED_UNREAD_MUST_KEEP_REMINDER");
-match(announcement, /onClick=\{\(\) => openReader\(onlineToastAnnouncement\.id\)\}/u, "announcement: TOAST_DETAILS_MUST_KEEP_ID");
-match(announcement, /const nextUnread = \[[\s\S]*?\.find\(\(announcement\) => !isRead\(announcement\)\)/u, "announcement: ACK_SUCCESS_MUST_ADVANCE_TO_UNREAD");
+match(announcement, /latestMarketplaceNotice\(items\)[\s\S]*?deliveryKey\(candidate\),[\s\S]*?openReader\(candidate\.id, \{ automatic: true \}\)/u, "announcement: LATEST_DELIVERY_MUST_OPEN_READER");
+match(announcement, /if \(allowAutoOpen && newlyPushed\)[\s\S]*?queueToast\(newlyPushed\)/u, "announcement: ONLINE_DELIVERY_MUST_ENTER_QUEUE");
+match(announcement, /queueToast\(nextReminder\(items\)\)/u, "announcement: REFRESHED_UNREAD_MUST_KEEP_REMINDER");
+match(announcement, /onOpen=\{\(\) => openReader\(onlineToastAnnouncement\.id\)\}/u, "announcement: TOAST_DETAILS_MUST_KEEP_ID");
 match(announcement, /APP_DIALOG_PRIORITY\.announcementUrgent[\s\S]*?APP_DIALOG_PRIORITY\.announcement/u, "announcement: PRIORITY_POLICY_REQUIRED");
 match(announcement, /receipt\?\.success !== true[\s\S]*?receipt\.announcementId !== announcement\.id[\s\S]*?receipt\.revision !== revision[\s\S]*?receipt\.status !== "read"/u, "announcement: ACK_MUST_VALIDATE_BUSINESS_RECEIPT");
-const announcementClose = announcement.slice(announcement.indexOf("const closeReader"), announcement.indexOf("const markSelectedRead"));
+const announcementClose = announcement.slice(announcement.indexOf("const closeReader"), announcement.indexOf("const openReader"));
 noMatch(announcementClose, /markRead|\/read/u, "announcement: CLOSE_MUST_NOT_MARK_READ");
 
 console.log(JSON.stringify({

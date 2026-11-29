@@ -53,6 +53,52 @@
       "previousSha256": "928e99fcd5fed26f464ab708473d7fd333f743add3f2f52c9d043b7bfc1d1759",
       "newSha256": "4e10de15af10b39ac88b813da734990578b929fdbf3fce59303773deea18edd8",
       "review": "Reviewed exact UI diff. Existing handlers, submission and retry consent retained; commercial closure checks passed."
+    },
+    {
+      "date": "2026-11-26",
+      "session": "01a2130e-3d36-7e93-b0cd-485eed4fce79",
+      "userRequest": "允许本地修复并复验扣子文案原单的当次售价、计价数量及金额，并更新该文件的保护摘要。",
+      "scope": "src/app/api/extract/route.ts, Coze text branch. Attach the unit selling price, billable result count and quoted amount to the original receipt and completed-result checkpoint.",
+      "previousSha256": "20f8b48eeaaf3fbe3589f3262a32cd0e2aea405bffcb9b2f3eb3d0f201419d49",
+      "newSha256": "615a9a7e572d724284d235879f3620f3e093d9d7ff0eb657137a05645b054f4e",
+      "review": "Reviewed the protected route diff and financial calculation. Offline route, persistence, same-key replay and status checks cover successful, failed and uncertain outcomes. Local build and member readbacks are recorded in the F-02.3 acceptance ledger."
+    },
+    {
+      "date": "2026-11-26",
+      "session": "01a2130e-3d36-7e93-b0cd-485eed4fce79",
+      "userRequest": "允许本地修复提取接口记录会员输入和扣子缺少密钥仍向上游提交这两处，并复验和更新保护摘要。",
+      "scope": "Remove routine console output and private diagnostic fields in the extraction entry and Coze client. Reject missing or malformed text credentials before wallet checks or provider dispatch. Preserve order checkpoints and quote evidence.",
+      "files": [
+        {
+          "path": "src/app/api/extract/route.ts",
+          "previousSha256": "615a9a7e572d724284d235879f3620f3e093d9d7ff0eb657137a05645b054f4e",
+          "newSha256": "f3d46907e7f583e3d9b2309924fae258f3338e69c7efb2e85307816712164642"
+        },
+        {
+          "path": "src/lib/coze-workflow-client.ts",
+          "previousSha256": "eadfd026b1a66d9d8aa25de9a43cd64c23ded37d2351ccd91e8716c59e27b165",
+          "newSha256": "e5d7c1294f22898554b938a7cb026d420a0c0204352190ddc37d7d712dbc02ec"
+        }
+      ],
+      "review": "Synthetic inputs through actual request handlers, 16 quote cases, 5 missing or invalid credential variants, negative-lock check and existing extraction regressions. All other source hashes independently compared."
+    },
+    {
+      "date": "2026-11-26",
+      "session": "01a2130e-3d36-7e93-b0cd-485eed4fce79",
+      "userRequest": "继续同次已授权的本地报价修复与复验。",
+      "scope": "src/app/api/extract/route.ts: narrow the typed Coze failure union before reading the terminal marker for the saved quote.",
+      "previousSha256": "f3d46907e7f583e3d9b2309924fae258f3338e69c7efb2e85307816712164642",
+      "newSha256": "a740969bf4299fb010ecd909a77f64a9f9f907be310c9042e30ff833edbd5ce4",
+      "review": "Full tsc exit 0; same 16 quote cases and five invalid credential cases pass, including unknown and terminal results."
+    },
+    {
+      "date": "2026-11-27",
+      "session": "c386de5f-74bc-4a6b-bd3a-7b5d1545192e",
+      "userRequest": "在提出 src/app/extract/page.tsx 单文件范围和保护锁更新选项后，用户明确交由当前 Codex 决定并继续。",
+      "scope": "Video extraction tab and its result card. Keep pending results visible, block duplicate submission for the selected unresolved links, and allow rechecking the original. Restore retry after terminal status.",
+      "previousSha256": "4e10de15af10b39ac88b813da734990578b929fdbf3fce59303773deea18edd8",
+      "newSha256": "43bc4ddd52804111fcbb5b55e13437978f76e69455a2a55bcc8540b704006b7d",
+      "review": "Compared against the checked pre-edit page. Existing request, status endpoint and pricing contracts were preserved. Current-build browser evidence is tracked in F-02.3."
     }
   ],
   "configurationBaseline": {
@@ -121,7 +167,7 @@
     },
     {
       "path": "src/app/api/extract/route.ts",
-      "sha256": "20f8b48eeaaf3fbe3589f3262a32cd0e2aea405bffcb9b2f3eb3d0f201419d49"
+      "sha256": "a740969bf4299fb010ecd909a77f64a9f9f907be310c9042e30ff833edbd5ce4"
     },
     {
       "path": "src/app/api/extract/search/route.ts",
@@ -137,7 +183,7 @@
     },
     {
       "path": "src/app/extract/page.tsx",
-      "sha256": "4e10de15af10b39ac88b813da734990578b929fdbf3fce59303773deea18edd8"
+      "sha256": "43bc4ddd52804111fcbb5b55e13437978f76e69455a2a55bcc8540b704006b7d"
     },
     {
       "path": "src/hooks/use-extraction-attempt-status.ts",
@@ -161,7 +207,7 @@
     },
     {
       "path": "src/lib/coze-workflow-client.ts",
-      "sha256": "eadfd026b1a66d9d8aa25de9a43cd64c23ded37d2351ccd91e8716c59e27b165"
+      "sha256": "e5d7c1294f22898554b938a7cb026d420a0c0204352190ddc37d7d712dbc02ec"
     },
     {
       "path": "src/lib/extract-client-attempt.ts",

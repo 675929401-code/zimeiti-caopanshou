@@ -212,6 +212,24 @@ export async function GET(request: Request) {
     const data = (listResult.data || []) as Record<string, unknown>[];
     const hasMore = data.length > pageSize;
     const page = hasMore ? data.slice(0, pageSize) : data;
+    const activationStatus = new Map<string, "redeemed" | "expired" | "unavailable">();
+    const deliveryIds = page.filter(row => row.type === "membership_card" && row.cami_code)
+      .map(row => String(row.id)).filter(id => CURSOR_ID_PATTERN.test(id));
+    if (deliveryIds.length > 0) {
+      const cards = await database.from("cami_codes")
+        .select("delivery_notification_id,is_used,used_by,expires_at")
+        .eq("assigned_to", userId).in("delivery_notification_id", deliveryIds);
+      if (!cards.error) {
+        const now = Date.now();
+        for (const card of cards.data || []) {
+          if (card.is_used === true) {
+            activationStatus.set(card.delivery_notification_id, card.used_by === userId ? "redeemed" : "unavailable");
+          } else if (card.expires_at && Date.parse(card.expires_at) <= now) {
+            activationStatus.set(card.delivery_notification_id, "expired");
+          }
+        }
+      }
+    }
     const notifications = page.map((row) => ({
       id: String(row.id || ""),
       type: String(row.type || "system"),
@@ -220,6 +238,7 @@ export async function GET(request: Request) {
       // Activation secrets never cross the user API boundary. The browser
       // receives only an account-bound capability flag and redeems by notice id.
       has_cami_code: Boolean(row.cami_code),
+      cami_status: activationStatus.get(String(row.id)) ?? null,
       is_read: row.is_read === true,
       created_at: String(row.created_at || ""),
       read_at: row.read_at ? String(row.read_at) : null,
@@ -234,7 +253,7 @@ export async function GET(request: Request) {
       pageSize,
       hasMore,
       nextCursor,
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("[Notifications] GET error:", error instanceof Error ? error.message : "unknown");
     return NextResponse.json({ error: "获取通知失败" }, { status: 500 });

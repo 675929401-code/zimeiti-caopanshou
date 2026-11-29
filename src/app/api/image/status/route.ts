@@ -8,6 +8,7 @@ import {
   getImageRequestRejection,
   getImageRejectionBillingRelease,
   ImageRequestRejectedError,
+  type ImageExactlyOnceRecord,
 } from "@/lib/image-exactly-once";
 import {
   imageFailureBillingReferenceId,
@@ -21,6 +22,7 @@ import { COVER_ATTEMPT_ACTIVE_STATES, coverAttemptProjection, isCoverAttemptRow 
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { imageProviderEvidenceProjection } from "@/lib/image-provider-request-audit";
 import { imageEphemeralStatus, isImageEphemeralReceipt } from "@/lib/image-ephemeral-delivery";
+import { readMemberPermissionSnapshot } from "@/lib/server/member-permission-authority";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -70,16 +72,26 @@ export async function GET(request: NextRequest) {
 
   const clientIdempotencyKey = request.nextUrl.searchParams.get("clientIdempotencyKey")?.trim() || "";
   const clientTraceId = request.nextUrl.searchParams.get("clientTraceId")?.trim() || "";
+  const storyboardOnly = request.nextUrl.searchParams.get("surface") === "storyboard-workbench";
 
   try {
     let record = await store.get({
       userId: user.id,
       clientIdempotencyKey,
       clientTraceId,
+      ...(storyboardOnly ? {
+        acceptRecord: async (candidate: ImageExactlyOnceRecord) => {
+          const savedSurface = candidate.requestSnapshot?.surface;
+          if (savedSurface !== undefined && savedSurface !== null) return savedSurface === "storyboard-workbench";
+          // Older receipts without a source are covered by their existing image permission.
+          const permission = await readMemberPermissionSnapshot(user.id, { knownRole: user.role });
+          return permission.featureNavigationKeys.includes("image_workbench");
+        },
+      } : {}),
     });
 
     if (!record) {
-      if (clientIdempotencyKey.startsWith("cover_") && clientTraceId.startsWith("cover_")) {
+      if (!storyboardOnly && clientIdempotencyKey.startsWith("cover_") && clientTraceId.startsWith("cover_")) {
         const attempt = await getSupabaseClient().from("cover_generation_attempts")
           .select("id,user_id,surface,client_idempotency_key,client_trace_id,state,task,generation_input,requires_reference_reupload,background_asset_id,result_asset_id,history_record_id,error_code,created_at,updated_at,dispatched_at,completed_at")
           .eq("user_id", user.id).eq("surface", "cover-studio")

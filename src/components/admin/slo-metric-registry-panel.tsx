@@ -354,7 +354,7 @@ export function SloMetricRegistryPanel({
                 <div><dt>当前证据</dt><dd>覆盖率 {entry.current.coverageRatio == null ? "不可用" : `${(entry.current.coverageRatio * 100).toFixed(1)}%`}；业务记录新鲜度 {entry.current.freshnessSeconds == null ? "不可用" : `${entry.current.freshnessSeconds} 秒`}</dd></div>
                 <div><dt>历史趋势</dt><dd>{entry.history.state === "available" ? `${entry.history.points.length} 个已保存点` : "不可用；不会显示空折线或 0"}</dd></div>
               </dl>
-              <a href={entry.drilldownUrl}>打开业务下钻</a>
+              {entry.drilldownUrl && <a href={entry.drilldownUrl}>打开业务下钻</a>}
             </div>
           </details>
         ))}

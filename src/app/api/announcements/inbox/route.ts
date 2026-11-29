@@ -12,6 +12,7 @@ import {
   announcementBackendError,
   announcementRecordFromRow,
   createAnnouncementInboxCursor,
+  serializeMemberAnnouncement,
 } from "@/lib/announcement-delivery-server";
 
 export const dynamic = "force-dynamic";
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest) {
           const priority = announcementPriorityWeight(b.priority) - announcementPriorityWeight(a.priority);
           if (priority) return priority;
           if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1;
-          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+          return Date.parse(b.last_pushed_at || b.created_at) - Date.parse(a.last_pushed_at || a.created_at);
         });
 
       const readByRevision = new Map<string, string>();
@@ -74,7 +75,12 @@ export async function GET(request: NextRequest) {
 
       return NextResponse.json(
         {
-          announcements,
+          announcements: announcements.map((record) => ({
+            ...serializeMemberAnnouncement(record),
+            revision: record.revision,
+            readAt: record.readAt,
+            isRead: record.isRead,
+          })),
           cursor,
           serverTime: new Date().toISOString(),
           unchanged: Boolean(requestedCursor && requestedCursor === cursor),

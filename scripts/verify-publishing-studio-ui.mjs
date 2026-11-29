@@ -89,13 +89,13 @@ export async function main(args = process.argv.slice(2)) {
   ];
   for (const [platform, name] of Object.entries(platformNames).filter(([key]) => !['xhs', 'wxSph', 'douyin'].includes(key))) fixtureAccounts.push({ id: accountIds[platform], type: platform, uid: `fixture-${platform}-only`, nickname: `验收夹具${name}`, avatar: '', status: 1, rank: fixtureAccounts.length, groupId: '', clientType: 'web', createdAt: stamp, updatedAt: stamp, nativeAccountKind: 'generic', nativeConnectionState: 'official_bound', nativeDisconnected: false, nativeRevision: 1, nativeMetadataRevision: 0 });
   const fixturePlatforms = ready => Object.entries(platformNames).map(([platform, name]) => ({
-    platform, name, nativeConnectionAllowed: platform !== 'youtube', nativePublishAllowed: ready && !['youtube', 'wxGzh'].includes(platform), nativeReason: platform === 'wxGzh' ? '仅验收夹具：公众号发布身份适配尚待核实' : ready && platform !== 'youtube' ? '仅验收夹具可用状态' : '仅验收夹具：发布服务未开放',
+    platform, name, nativeConnectionAllowed: platform !== 'youtube', nativePublishAllowed: ready && !['youtube', 'wxGzh'].includes(platform), nativeExecutionBlocked: platform === 'wxGzh', nativeReason: platform === 'wxGzh' ? '仅验收夹具：公众号草稿箱能力尚待核实' : ready && platform !== 'youtube' ? '仅验收夹具可用状态' : '仅验收夹具：发布服务未开放',
     ...(platform === 'douyin' ? { channels: ['browser_plugin', 'official_api'].map(transport => ({ transport, connectionAllowed: true, publishAllowed: ready, reason: '仅界面夹具；实际通道未执行' })) } : {}),
     ...(!['xhs', 'wxSph', 'douyin'].includes(platform) ? {
       editor: 'text', contentLimits: { modes: ['linkedin', 'facebook', 'twitter', 'threads'].includes(platform) ? ['article2', 'article', 'video'] : ['article', 'video'], maxTitleLength: platform === 'twitter' ? 0 : 100, maxBodyLength: platform === 'twitter' ? 280 : 5000, maxImages: platform === 'tiktok' ? 35 : 10, maxVideos: 1 },
       mediaRules: { imageFormats: ['png', 'jpg', 'jpeg'], videoFormats: ['mp4'], maxImageSize: 20 * 1024 * 1024, maxVideoSize: 100 * 1024 * 1024 }, topic: { supported: true },
       optionSchema: optionFixtures.platforms.find(item => item.platform === platform).optionSchema,
-    } : {}),
+    } : { editor: 'none', topic: { supported: false } }),
   }));
   const fixtureBootstrap = (ready, membership = false) => ({
     config: { version: 1, mode: 'browser_plugin', executionEnabled: ready, salesEnabled: false, cloudEnabled: false, enabledPlatforms: Object.keys(platformNames), pluginUrl: null, announcement: ready ? '' : '[FIXTURE] 发布执行已开启（故意冲突，不得展示）', usageNotice: '显式只读界面验收夹具' },
@@ -142,12 +142,15 @@ export async function main(args = process.argv.slice(2)) {
       const request = route.request(), url = new URL(request.url()), method = request.method();
       const entry = { scenario, method, path: url.pathname, ...(/\/(?:publishing|publish-center)\/(?:v2|generic)$|\/studio\/history$/u.test(url.pathname) ? { resource: url.searchParams.get('resource'), page: url.searchParams.get('page'), from: url.searchParams.get('from'), to: url.searchParams.get('to') } : {}), delivery: 'pending' };
       if (url.pathname.startsWith('/api/')) report.requests.push(entry);
-      if (scenario === 'fixture-ready' && mode === 'ready' && method === 'POST' && url.origin === origin && url.pathname === API + '/studio/cash-quote') {
+      if (['fixture-ready', 'fixture-options'].includes(scenario) && mode === 'ready' && method === 'POST' && url.origin === origin && url.pathname === API + '/studio/cash-quote') {
         const payload = request.postDataJSON();
         const validDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value);
         const target = payload?.targets?.[0];
+        const platform = scenario === 'fixture-ready' ? 'xhs' : 'twitter';
+        const accountKind = platform === 'xhs' ? 'browser' : 'generic';
+        const transport = accountKind === 'browser' ? 'browser_plugin' : 'official_api';
         if (payload?.schemaVersion !== 1 || !validDigest(payload.reviewHash) || payload.targets?.length !== 1
-          || target?.accountId !== accountIds.xhs || target.accountKind !== 'browser' || target.accountRevision !== 1 || !validDigest(target.contentDigest)) {
+          || target?.accountId !== accountIds[platform] || target.accountKind !== accountKind || target.accountRevision !== 1 || !validDigest(target.contentDigest)) {
           entry.delivery = 'invalid-quote-fixture-input';
           return json(route, { code: 'FIXTURE_QUOTE_INPUT_MISMATCH', data: null, message: 'Unexpected quote shape' }, 400);
         }
@@ -158,7 +161,7 @@ export async function main(args = process.argv.slice(2)) {
           schemaVersion: 1, currency: 'CNY', pricingRevision: 1, quoteHash: hash(JSON.stringify(payload)),
           windowStart, expiresAt: new Date((windowStart + 300) * 1000).toISOString(), reviewHash: payload.reviewHash,
           availableBalanceCents: 500, estimatedChargeCents: 7, canExecute: true, reasonCode: 'ready',
-          targets: [{ ...target, platform: 'xhs', transport: 'browser_plugin', priceVersionId: uid(940), chargeCents: 7 }],
+          targets: [{ ...target, platform, transport, priceVersionId: uid(940), chargeCents: 7 }],
         } }));
       }
       if (!['GET', 'HEAD'].includes(method)) { entry.delivery = 'blocked-write'; report.blockedWrites.push({ scenario, method, path: url.pathname }); return route.abort('blockedbyclient'); }
@@ -521,7 +524,9 @@ export async function main(args = process.argv.slice(2)) {
       await page.getByTestId('studio-title').fill('中文长标题用于验证不同平台限制与布局换行'.repeat(12));
       await page.getByTestId('studio-body').fill(('这是一段较长的中文正文，用于检查连续文字换行、内容编辑与右侧真实预览。\n').repeat(12));
       await layout(page, 'long Chinese content');
-      await step(page, 2); await page.getByTestId(`studio-account-${accountIds.xhs}`).click(); await step(page, 3);
+      await step(page, 2); await page.getByTestId(`studio-account-${accountIds.xhs}`).click();
+      check('browser account keeps its own text and topics with restrictive official metadata', await page.getByTestId('studio-target-body').isVisible() && await page.getByTestId('studio-target-topics').isVisible());
+      await step(page, 3);
       if (!await page.getByTestId('studio-publish-button').isDisabled()) await page.getByTestId('studio-publish-button').click();
       await poll(() => studio(page).innerText().then(text => /标题.*(?:最多|超过|长度)|(?:最多|超过).*标题/u.test(text)), 'Long title must show platform rule failure');
       check('oversized title cannot open final review', await page.getByTestId('studio-confirm-dialog').count() === 0);
@@ -607,15 +612,19 @@ export async function main(args = process.argv.slice(2)) {
       await page.getByTestId('studio-option-boardId').selectOption('board-1');
       check('Pinterest board uses platform choices and disables unavailable entries', await page.getByTestId('studio-option-boardId').inputValue() === 'board-1' && await page.getByTestId('studio-option-boardId').locator('option[value="blocked"]').isDisabled());
       await choose('linkedin'); await advanced();
-      check('unverified private audience cannot be selected', await page.getByTestId('studio-option-visibility').locator('option[value="0"]').isDisabled());
-      check('unverified non-feed distribution cannot be selected', await page.getByTestId('studio-option-distribution').locator('option[value="1"]').isDisabled());
+      const optionStates = field => page.getByTestId(`studio-option-${field}`).evaluate(select =>
+        Object.fromEntries([...select.options].map(option => [option.textContent.trim(), option.disabled])));
+      const visibility = await optionStates('visibility');
+      const distribution = await optionStates('distribution');
+      check('unverified private audience cannot be selected', visibility['我的联系人'] === true && visibility['公开'] === false);
+      check('unverified non-feed distribution cannot be selected', distribution['不进入动态'] === true && distribution['主要动态'] === false);
       await choose('facebook'); await advanced();
-      check('unverified Facebook audience restriction is explicitly blocked', await page.getByTestId('studio-option-blocked-feed_targeting').isVisible());
-      check('unverified Facebook draft state cannot be selected', await page.getByTestId('studio-option-video_state').locator('option[value="0"]').isDisabled());
+      check('Facebook audience restriction cannot be added through the studio', await page.getByTestId('studio-option-feed_targeting').count() === 0);
+      check('unverified Facebook draft state cannot be selected', (await optionStates('video_state'))['草稿'] === true);
       await choose('instagram'); await advanced();
-      check('unverified collaborator setting is visibly blocked', await page.getByTestId('studio-option-blocked-collaborators').isVisible());
+      check('Instagram collaborators cannot be added through the studio', await page.getByTestId('studio-option-collaborators').count() === 0);
       await choose('wxGzh');
-      check('unverified official-account identity is explained before execution', /发布身份.*(?:核实|确认)/u.test(await page.getByTestId('studio-target-editor').innerText()));
+      check('unverified official-account draft delivery is explained before execution', /草稿箱能力.*(?:核实|确认)/u.test(await page.getByTestId('studio-target-editor').innerText()));
       for (const platform of ['bilibili', 'youtube', 'threads', 'pinterest', 'linkedin', 'facebook', 'instagram', 'wxGzh']) await page.getByTestId(`studio-account-${accountIds[platform]}`).click();
       await page.getByTestId(`studio-target-tab-${accountIds.twitter}`).click(); await advanced();
       check('switching target tabs preserves typed options and false values', await page.getByTestId('studio-option-poll-options-0').inputValue() === '选项甲' && await page.getByTestId('studio-option-made_with_ai').inputValue() === 'false');

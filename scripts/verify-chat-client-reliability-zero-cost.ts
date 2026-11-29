@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { isListedShortcut, projectShortcutLayout } from "@/lib/shortcut-layout";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { enrichHistoryMessageIdentity, mapHistoryMessages } from "@/contexts/history-message-mapper";
@@ -157,9 +158,13 @@ async function main() {
   const presetSkipStart = sidebar.indexOf("const handlePresetSkip");
   const presetSkipEnd = sidebar.indexOf("const handlePresetClose", presetSkipStart);
   assert.match(sidebar.slice(presetSkipStart, presetSkipEnd), /createConversationAndChat\(presetAgent\.id\)/u);
-  for (const route of ["/cover", "/commerce", "/storyboard-workbench", "/media-history"]) {
-    assert.ok(sidebar.includes(`link_value: "${route}"`), `missing fixed shortcut ${route}`);
+  const shortcuts = projectShortcutLayout([]);
+  for (const route of ["/cover", "/commerce", "/storyboard-workbench"]) {
+    assert.ok(shortcuts.some((item) => item.link_value === route && item.is_active), `missing default shortcut ${route}`);
   }
+  assert.ok(!isListedShortcut({ title: "作品历史", link_value: "/media-history" }), "retired media-history shortcut must be filtered");
+  assert.match(sidebar, /fetch\("\/api\/shortcuts"/u, "sidebar must consume the published shortcuts");
+  assert.match(source("src/app/media-history/page.tsx"), /MediaHistoryWorkspace/u, "dedicated work history route must remain available");
 
   const appContext = source("src/contexts/app-context.tsx");
   const recoveryPolicy = source("src/contexts/chat-recovery-policy.ts");
@@ -229,7 +234,7 @@ async function main() {
     "history loads need a monotonic request generation");
   assert.match(appContext, /messageLoadGenerationRef\.current/iu,
     "per-conversation message loads need their own generation");
-  assert.match(appContext, /if \(inMemoryMessages\.length > 0 \|\| conv\.dirty \|\| pendingSendConversationIdsRef\.current\.has\(conversationId\)\)/u,
+  assert.match(appContext, /if \(!latestConversation\.messages\.length && !latestConversation\.dirty && !hasActiveSend\(\)\)/u,
     "an empty history response must preserve pending local messages");
   assert.match(appContext, /method:\s*"DELETE"[\s\S]*?\/messages/u,
     "message deletion must use the authenticated message endpoint");

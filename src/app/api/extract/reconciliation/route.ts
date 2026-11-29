@@ -3,6 +3,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 
+import { extractionBillingPrefix } from "@/lib/extraction-status-billing";
+import { extractionRetryInputFromSnapshot } from "@/lib/extraction-history";
+import { extractionBillCsv, type ExtractionBill } from "@/lib/extraction-bill";
+
 export const runtime = "nodejs";
 
 const RECORD_ID_PATTERN = /^[a-f0-9]{64}$/u;
@@ -96,6 +100,50 @@ function reconciliationStoreError(error: unknown) {
   return NextResponse.json({ error: "提取对账服务暂不可用", error_code: "RECONCILIATION_STORE_UNAVAILABLE" }, { status: 503 });
 }
 
+function describeInput(snapshot: unknown, purged: string | null) {
+  if (purged) return "原始内容已清理";
+  const input = extractionRetryInputFromSnapshot(snapshot);
+  if (!input) return "未留存提交内容";
+  if (input.requestKind === "search") return "关键词 · " + input.keyword.slice(0, 120);
+  if (input.requestKind === "single") {
+    let host = "";
+    try { host = new URL(input.links[0]).hostname; } catch { /* Older share text may not be a URL. */ }
+    return [input.mode === "video" ? "视频" : "文案", input.links.length + " 条链接", host].filter(Boolean).join(" · ");
+  }
+  return input.requestKind === "batch" ? "创作者主页 · 最多 " + input.maxCount + " 条" : "工作流分享内容";
+}
+
+async function readBill(recordId: string, exportCsv: boolean) {
+  if (!RECORD_ID_PATTERN.test(recordId)) return NextResponse.json({ error: "对账记录号无效" }, { status: 400 });
+  const db = getSupabaseAdminClient();
+  const fields = "record_id,user_id,request_kind,client_request_id,state,created_at";
+  const result = await db.from("extraction_attempts").select(fields + ",request_snapshot,content_purged_at").eq("record_id", recordId).maybeSingle();
+  const legacy = result.error && /request_snapshot|content_purged_at/i.test(result.error.message)
+    ? await db.from("extraction_attempts").select(fields).eq("record_id", recordId).maybeSingle() : null;
+  if ((legacy || result).error) throw new Error("账单读取失败");
+  const row = (legacy || result).data as unknown as {
+    record_id: string; user_id: string; request_kind: string; client_request_id: string; state: string;
+    created_at: string; request_snapshot?: unknown; content_purged_at?: string | null;
+  } | null;
+  if (!row) return NextResponse.json({ error: "这条任务已不存在，请刷新列表" }, { status: 404 });
+  const prefix = extractionBillingPrefix(row.request_kind, row.client_request_id);
+  // The suffix is a single settlement operation. A longer colon-delimited request ID can share the prefix.
+  const [member, operations] = await Promise.all([
+    db.from("users").select("display_name,username").eq("id", row.user_id).maybeSingle(),
+    db.from("wallet_operations").select("id,operation_kind,status,amount,balance_after,description,created_at,completed_at")
+      .eq("user_id", row.user_id).eq("wallet", "cash").in("operation_kind", ["cash_charge", "cash_refund"])
+      .like("idempotency_key", prefix).not("idempotency_key", "like", prefix + ":%")
+      .order("created_at").order("id"),
+  ]);
+  if (member.error || operations.error) throw new Error("会员与钱包流水暂时无法读取");
+  const bill: ExtractionBill = { recordId, requestId: row.client_request_id, memberId: row.user_id, member: member.data,
+    kind: row.request_kind, state: row.state, createdAt: row.created_at, subject: describeInput(row.request_snapshot, row.content_purged_at ?? null), entries: operations.data || [] };
+  const headers = { "Cache-Control": "private, no-store" };
+  if (!exportCsv) return NextResponse.json({ bill }, { headers });
+  const name = encodeURIComponent("提取任务账单-" + recordId + ".csv");
+  return new NextResponse(extractionBillCsv(bill), { headers: { ...headers, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": "attachment; filename*=UTF-8''" + name } });
+}
+
 /**
  * List unresolved attempts. This route never contacts an extraction provider.
  * Browser/admin credentials only authorize the request; all database access is
@@ -105,6 +153,16 @@ function reconciliationStoreError(error: unknown) {
 export async function GET(request: NextRequest) {
   const guard = await requireReconciliationAccess(request, "billing.view", false);
   if ("response" in guard) return guard.response;
+  const recordId = request.nextUrl.searchParams.get("record_id");
+  const exportCsv = request.nextUrl.searchParams.get("format") === "csv";
+  if (exportCsv) {
+    const auth = await authorizeAdminCapability(request, "billing.export", { requireStepUp: true, operation: "extraction_bill_export" });
+    if (!auth.ok) return auth.response;
+  }
+  if (recordId !== null || exportCsv) {
+    try { return await readBill(recordId || "", exportCsv); }
+    catch { return NextResponse.json({ error: "账单读取失败，请重新读取" }, { status: 503, headers: { "Cache-Control": "no-store" } }); }
+  }
   const requestedLimit = Number(request.nextUrl.searchParams.get("limit") || 50);
   const limit = Number.isInteger(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 100)) : 50;
   try {
@@ -114,7 +172,10 @@ export async function GET(request: NextRequest) {
     });
     if (error) return reconciliationStoreError(error);
     const records = isPlainObject(data) && Array.isArray(data.records) ? data.records : [];
-    return NextResponse.json({ records, provider_calls: 0 }, { headers: { "Cache-Control": "no-store" } });
+    const ids = [...new Set(records.map(row => row.user_id).filter(Boolean))];
+    const profiles = ids.length ? await db.from("users").select("id,display_name,username").in("id", ids) : { data: [], error: null };
+    const byId = new Map((profiles.data || []).map((profile: { id: string; display_name: string | null; username: string | null }) => [profile.id, profile] as const));
+    return NextResponse.json({ records: records.map(row => ({ ...row, member: byId.get(row.user_id) || null })), member_lookup_failed: Boolean(profiles.error), provider_calls: 0 }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return reconciliationStoreError(error);
   }

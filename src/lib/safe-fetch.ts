@@ -26,6 +26,7 @@ export interface SafeFetchOptions {
   allowedPorts?: number[];
   trustedHostnames?: string[];
   headers?: HeadersInit;
+  authorization?: { origin: string; value: string };
   signal?: AbortSignal;
 }
 
@@ -510,6 +511,10 @@ export async function safeFetch(
   if (pinnedTransport && options.signal?.aborted) throw new SafeFetchError("远程请求超时或已取消", "FETCH_ABORTED", 504);
   let target = await resolveSafeTarget(input, targetOptions, dependencies, fixedPublicDns);
   let current = target.url;
+  const authorization = options.authorization;
+  if (authorization && (!pinnedTransport || maxRedirects !== 0 || current.protocol !== "https:" || current.origin !== authorization.origin)) {
+    throw new SafeFetchError("凭据请求必须使用固定的 HTTPS 来源", "AUTHENTICATED_ORIGIN_REQUIRED");
+  }
 
   for (let redirectCount = 0; redirectCount <= maxRedirects; redirectCount += 1) {
     const controller = new AbortController();
@@ -520,9 +525,11 @@ export async function safeFetch(
 
     let response: Response;
     try {
+      const headers = sanitizedHeaders(options.headers);
+      if (authorization) headers.set("authorization", authorization.value);
       const init: RequestInit = {
         method: "GET",
-        headers: sanitizedHeaders(options.headers),
+        headers,
         redirect: "manual",
         signal: controller.signal,
       };

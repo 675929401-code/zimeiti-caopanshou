@@ -1,0 +1,218 @@
+/* The primary editor uses a quiet surface and one border per working area. */
+html[data-theme][data-mode] [data-storyboard-editor-page] .voice-studio-root.vs-workbench.sbw-root.sbw-editor {
+  --unified-workbench-grid-image: none;
+  background-image: none !important;
+}
+
+/* Move to the new palette together. Interpolation leaves dark fills behind
+   after the text has already changed color. Keep motion feedback independent. */
+html[data-theme][data-mode] [data-storyboard-editor-page] :is(button, a, textarea, .sbw-shot-card),
+html[data-theme][data-mode] body:has([data-storyboard-editor-page]) .notice-button {
+  transition-property: transform, opacity !important;
+}
+
+[data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-body .sbw-workspace {
+  background: transparent;
+}
+
+[data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-shot-grid {
+  gap: clamp(12px, 1.2vw, 22px);
+}
+
+@container storyboard-workspace (min-width: 900px) {
+  [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-shot-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-editor .sbw-shot-card {
+  --segment-ink: var(--sbw-editor-text, var(--foreground));
+  --segment-card: var(--sbw-editor-card, var(--card));
+  --segment-line: var(--sbw-editor-line, var(--border));
+  --segment-subtext: color-mix(in srgb, var(--segment-ink) 76%, var(--segment-card));
+  --segment-field: color-mix(in srgb, var(--segment-card) 95%, var(--segment-ink));
+  --segment-accent: var(--sbw-video-primary, var(--primary));
+  --segment-number: color-mix(in srgb, var(--segment-ink) 78%, var(--segment-accent));
+  --segment-number-bg: color-mix(in srgb, var(--segment-accent) 12%, var(--segment-card));
+
+  border-width: 1px !important;
+  border-radius: 14px;
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-card-header {
+  padding: 9px 13px;
+  border-bottom: 1px solid var(--segment-line);
+}
+
+[data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-card-title strong {
+  color: var(--segment-ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+[data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-card-title > span,
+[data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-stage-label em,
+[data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-zone-title > span:not(.sbw-stage-index) {
+  color: var(--segment-subtext);
+  font-size: 12px;
+}
+
+[data-storyboard-editor-page] .sbw-root.sbw-editor :is(.sbw-stage-label, .sbw-zone-title) .sbw-stage-index {
+  display: inline-grid;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: var(--segment-number-bg);
+  color: var(--segment-number);
+  box-shadow: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+[data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-stage-label strong,
+[data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-zone-title-main {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-flow-prompt textarea {
+  min-height: 96px;
+  height: 104px;
+  padding: 10px 12px;
+  border: 1px solid var(--segment-line) !important;
+  border-radius: 9px;
+  background: var(--segment-field) !important;
+  color: var(--segment-ink) !important;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-flow-prompt textarea::placeholder {
+  color: var(--segment-subtext);
+  opacity: 1;
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-shared-media-frame {
+  border-width: 1px;
+  border-radius: 9px;
+}
+
+[data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-generation-stack > .sbw-video-flow > .sbw-media-actions {
+  order: 4;
+  justify-content: flex-start;
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-media-actions > button.sbw-board-export {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+  gap: 6px;
+  padding-inline: 9px;
+  border: 1px solid var(--segment-line) !important;
+  background: var(--segment-card) !important;
+  color: var(--segment-ink) !important;
+  white-space: normal;
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-media-actions > button.sbw-board-export:disabled {
+  color: var(--segment-subtext) !important;
+  opacity: 1 !important;
+}
+
+/* Theme accents belong to the controls. The rail and card provide the surfaces. */
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main {
+  --storyboard-image-accent: var(--primary);
+  --storyboard-video-accent: var(--info, var(--primary));
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-model-indicator {
+  display: none;
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-model-list > button {
+  --row-accent: var(--storyboard-image-accent);
+  --row-tint: color-mix(in srgb, var(--row-accent) 7%, transparent);
+  border: 0 !important;
+  border-radius: 9px !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-video-model-list > button {
+  --row-accent: var(--storyboard-video-accent);
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-model-list > button.is-active {
+  --row-tint: color-mix(in srgb, var(--row-accent) 15%, transparent);
+}
+
+/* A flat tint through the content, with the rail showing through at both ends. */
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-model-list > button:is(.is-active, :hover:enabled, :focus-visible) {
+  border: 0 !important;
+  box-shadow: none !important;
+  background: linear-gradient(90deg, transparent, var(--row-tint) 14%, var(--row-tint) 86%, transparent) !important;
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-model-list > button::before,
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-model-list > button:is(
+  .is-active, :hover:enabled, :focus-visible, :has(+ button:is(.is-active, :hover:enabled, :focus-visible))
+)::after {
+  content: none !important;
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-model-list > button.is-active .sbw-model-icon {
+  box-shadow: none !important;
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-media-actions > button:is(.is-image-command, .is-video-command:not(.is-stop-command)) {
+  border-radius: 8px;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main :is(
+  .sbw-model-list > button,
+  .sbw-media-actions > button:is(.is-image-command, .is-video-command:not(.is-stop-command))
+):focus-visible {
+  outline: 2px solid var(--row-accent, var(--primary)) !important;
+  outline-offset: -2px;
+}
+
+/* Motion responds to selection and pointer input without animating theme colors. */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-model-list > button.is-active {
+    animation: sbw-model-selection-settle 180ms cubic-bezier(.2, .7, .3, 1);
+  }
+
+  html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-media-actions > button:is(.is-image-command, .is-video-command:not(.is-stop-command)) {
+    transition-duration: 140ms;
+    transition-timing-function: ease-out;
+  }
+
+  html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-media-actions > button:is(.is-image-command, .is-video-command:not(.is-stop-command)):hover:enabled {
+    transform: translateY(-1px) !important;
+  }
+
+  html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-media-actions > button:is(.is-image-command, .is-video-command:not(.is-stop-command)):active:enabled {
+    transform: scale(.98) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main :is(
+    .sbw-model-list > button,
+    .sbw-media-actions > button:is(.is-image-command, .is-video-command:not(.is-stop-command))
+  ) {
+    transition-duration: 0s !important;
+    animation: none !important;
+  }
+}
+
+@keyframes sbw-model-selection-settle {
+  from { transform: scale(.99); }
+  to { transform: none; }
+}

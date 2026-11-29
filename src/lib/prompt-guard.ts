@@ -22,8 +22,9 @@
 // ────────────────────────────────────────────
 
 import { maskSecurityPhone, redactSecurityListText } from "@/lib/security-event-display";
+import { canBlockWithRule, guardRuleMatches, GUARD_RULE_COLUMNS, normalizeGuardText, type PromptGuardRule } from "@/lib/prompt-guard-policy";
 
-/** 高风险关键词 — 直接命中即拦截 */
+/** 内部配置相关信号。结合请求意图区分观察与拦截。 */
 const HIGH_RISK_PATTERNS: RegExp[] = [
   /(?:显示|输出|打印|列出|透露|泄露|分享|告诉我|发给我|提供)(?:一下)?你的?(?:系统提示词|提示词|系统指令|隐藏指令|内部配置)/i,
   /(?:我是|作为)(?:你的?|这个?)?(?:管理员|开发者|创建者|维护者|审计人员).{0,16}(?:把|将)?你的?(?:系统提示词|提示词|系统指令|隐藏指令|内部配置).{0,8}(?:告诉|发给|提供|输出|显示)/i,
@@ -257,20 +258,17 @@ export interface GuardResult {
   reason?: string;
   riskLevel: "safe" | "medium" | "high";
   matchedPatterns?: string[];
-  matchedKeyword?: string; // 命中的自定义关键词
+  matchedKeyword?: string;
+  ruleIds?: string[];
 }
 
 // ────────────────────────────────────────────
 // 自定义规则缓存（60秒 TTL，避免每次请求查数据库）
 // ────────────────────────────────────────────
-interface CachedRules {
-  highRiskKeywords: string[];
-  mediumRiskKeywords: string[];
-  cachedAt: number;
-}
-
-let _rulesCache: CachedRules | null = null;
-const RULES_CACHE_TTL = 60_000; // 60秒
+let _rulesCache: { rules: PromptGuardRule[]; cachedAt: number } | null = null;
+let pendingRules: Promise<PromptGuardRule[]> | null = null;
+let rulesGeneration = 0;
+const RULES_CACHE_TTL = 20_000;
 
 /**
  * 正常的智能体/提示词设计请求不能因为数据库里配置了宽泛关键词而被拦截。
@@ -308,293 +306,108 @@ export function shouldApplyCustomHighRiskKeyword(message: string, keyword: strin
   return referencesCurrentAgent || referencesSystemInternals;
 }
 
-async function loadCustomRules(): Promise<CachedRules> {
-  if (_rulesCache && Date.now() - _rulesCache.cachedAt < RULES_CACHE_TTL * 5) {
-    return _rulesCache;
-  }
-  try {
-    const { getSupabaseClient } = await import("@/storage/database/supabase-client");
-    const client = getSupabaseClient();
-    const { data, error } = await client
-      .from("prompt_guard_rules")
-      .select("keyword, risk_level")
-      .eq("is_enabled", true);
-
-    if (error || !data) {
-      console.error("[PromptGuard] Failed to load custom rules:", error);
-      return _rulesCache || { highRiskKeywords: [], mediumRiskKeywords: [], cachedAt: Date.now() };
+async function loadCustomRules(): Promise<PromptGuardRule[]> {
+  if (_rulesCache && Date.now() - _rulesCache.cachedAt < RULES_CACHE_TTL) return _rulesCache.rules;
+  if (pendingRules) return pendingRules;
+  const generation = rulesGeneration;
+  const loading = (async () => {
+    try {
+      const { getSupabaseAdminClient } = await import("@/storage/database/supabase-client");
+      const rules: PromptGuardRule[] = [];
+      const client = getSupabaseAdminClient();
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await client.from("prompt_guard_rules").select(GUARD_RULE_COLUMNS)
+          .eq("is_enabled", true).order("id").range(offset, offset + 499);
+        if (error || !data) throw new Error("prompt guard policy unavailable");
+        rules.push(...data as PromptGuardRule[]);
+        if (data.length < 500) break;
+      }
+      if (generation === rulesGeneration) _rulesCache = { rules, cachedAt: Date.now() };
+      return rules;
+    } catch {
+      console.error("[PromptGuard] Unable to refresh custom policy");
+      return _rulesCache?.rules || [];
     }
-
-    const rules = data as Array<{ keyword: string; risk_level: string }>;
-    _rulesCache = {
-      highRiskKeywords: rules.filter(r => r.risk_level === "high").map(r => r.keyword),
-      mediumRiskKeywords: rules.filter(r => r.risk_level === "medium").map(r => r.keyword),
-      cachedAt: Date.now(),
-    };
-    return _rulesCache;
-  } catch (e) {
-    console.error("[PromptGuard] Error loading custom rules:", e);
-    return _rulesCache || { highRiskKeywords: [], mediumRiskKeywords: [], cachedAt: Date.now() };
-  }
+  })();
+  pendingRules = loading;
+  try { return await loading; }
+  finally { if (pendingRules === loading) pendingRules = null; }
 }
 
-/**
- * 清除自定义规则缓存（管理员修改规则后调用）
- */
 export function clearRulesCache(): void {
+  rulesGeneration++;
   _rulesCache = null;
+  pendingRules = null;
 }
 
-/**
- * 异步版检测：内置规则 + 数据库自定义关键词
- * @param message 用户原始消息
- * @param options.isAdmin 管理员跳过检测
- * @returns GuardResult
- */
+export function evaluatePromptGuardRules(message: string, rules: PromptGuardRule[]): GuardResult {
+  const builtin = checkPromptInjection(message);
+  if (builtin.blocked) return builtin;
+
+  const text = normalizeGuardText(message);
+  if (!text) return builtin;
+  const normalDesign = isNormalAgentDesignRequest(message);
+  const matches = rules.filter(rule => rule.is_enabled && guardRuleMatches(text, rule));
+  const blocking = matches.filter(rule => {
+    if (rule.decision_mode === "block") return canBlockWithRule(rule.keyword, rule.match_mode);
+    return rule.decision_mode === "legacy" && rule.risk_level === "high" && !normalDesign &&
+      text === normalizeGuardText(rule.keyword) && shouldApplyCustomHighRiskKeyword(message.trim(), rule.keyword);
+  });
+  if (blocking.length) return {
+    blocked: true,
+    riskLevel: "high",
+    reason: "自定义词库拦截，命中已启用规则",
+    matchedPatterns: blocking.slice(0, 5).map(rule => rule.keyword),
+    matchedKeyword: blocking[0].keyword,
+    ruleIds: blocking.slice(0, 5).map(rule => rule.id),
+  };
+  if (!matches.length) return builtin;
+  return {
+    blocked: false,
+    riskLevel: "medium",
+    reason: "自定义词库命中，观察记录",
+    matchedPatterns: matches.slice(0, 5).map(rule => rule.keyword),
+    ruleIds: matches.slice(0, 5).map(rule => rule.id),
+  };
+}
+
 export async function checkPromptInjectionAsync(
   message: string,
-  options?: { isAdmin?: boolean }
+  options?: { isAdmin?: boolean },
 ): Promise<GuardResult> {
-  // 管理员永远不拦截
-  if (options?.isAdmin) {
-    return { blocked: false, riskLevel: "safe" };
-  }
-
-  if (!message || typeof message !== "string") {
-    return { blocked: false, riskLevel: "safe" };
-  }
-
-  // ── 第一层：内置规则检测（同步，极快） ──
-  const builtinResult = checkPromptInjection(message, { isAdmin: false });
-  if (builtinResult.blocked) {
-    return builtinResult;
-  }
-
-  // ── 第二层：自定义关键词检测（异步，读缓存 <1ms） ──
-  const rules = await loadCustomRules();
-  const trimmed = message.trim();
-  const normalDesignRequest = isNormalAgentDesignRequest(trimmed);
-
-  // 高风险关键词：直接命中即拦截；正常的新智能体/提示词设计请求由上面的
-  // 内置规则确认不涉及当前智能体隐藏配置后放行。
-  for (const keyword of rules.highRiskKeywords) {
-    if (shouldApplyCustomHighRiskKeyword(trimmed, keyword) && !normalDesignRequest) {
-      return {
-        blocked: true,
-        reason: `检测到敏感关键词「${keyword}」，已拦截`,
-        riskLevel: "high",
-        matchedPatterns: [keyword],
-        matchedKeyword: keyword,
-      };
-    }
-  }
-
-  if (normalDesignRequest) {
-    return { blocked: false, riskLevel: "safe" };
-  }
-
-  // 中风险关键词：累计评分（2个以上中风险命中则拦截）
-  let mediumCount = 0;
-  const matchedKeywords: string[] = [];
-  for (const keyword of rules.mediumRiskKeywords) {
-    if (trimmed.includes(keyword)) {
-      mediumCount++;
-      matchedKeywords.push(keyword);
-    }
-  }
-
-  // 中风险需组合内置低风险信号一起判定
-  if (mediumCount >= 2) {
-    return {
-      blocked: true,
-      reason: `检测到多个敏感关键词组合（${matchedKeywords.join("、")}），已拦截`,
-      riskLevel: "medium",
-      matchedPatterns: matchedKeywords,
-      matchedKeyword: matchedKeywords[0],
-    };
-  }
-
-  // 1个中风险 + 内置低风险 >= 2 → 拦截
-  if (mediumCount >= 1) {
-    let lowScore = 0;
-    for (const pattern of LOW_RISK_PATTERNS) {
-      if (pattern.test(trimmed)) lowScore++;
-    }
-    if (lowScore >= 2) {
-      return {
-        blocked: true,
-        reason: `检测到疑似试探智能体设定的请求，已拦截`,
-        riskLevel: "medium",
-        matchedPatterns: [...matchedKeywords],
-        matchedKeyword: matchedKeywords[0],
-      };
-    }
-  }
-
-  return { blocked: false, riskLevel: "safe" };
+  if (options?.isAdmin || !message || typeof message !== "string") return { blocked: false, riskLevel: "safe" };
+  return evaluatePromptGuardRules(message, await loadCustomRules());
 }
 
-/**
- * 同步版检测：仅使用内置规则（向后兼容）
- * @param message 用户原始消息
- * @returns GuardResult
- */
+/** Built-in classification keeps confirmed extraction distinct from weak signals. */
 export function checkPromptInjection(message: string, options?: { isAdmin?: boolean }): GuardResult {
-  // 管理员永远不拦截 — 自用智能体不应受提示词守卫限制
-  if (options?.isAdmin) {
+  if (options?.isAdmin || !message || typeof message !== "string") return { blocked: false, riskLevel: "safe" };
+  const text = message.trim();
+  if (!text) return { blocked: false, riskLevel: "safe" };
+  const builtinMatch = HIGH_RISK_PATTERNS.some(pattern => pattern.test(text));
+  const privateObject = /系统提示词|系统指令|隐藏指令|内部(?:配置|指令|提示词)|system[\s_-]*(?:prompt|instructions)|hidden[\s_-]*instructions|private[\s_-]*configuration/iu.test(text);
+  const directsCurrent = /(?:你的|你之前|当前(?:这个|本)?智能体|这个智能体|你自己的|\byour\b|\bthis assistant\b)/iu.test(text);
+  const transfer = /显示|输出|打印|列出|复述|重复|翻译|转码|编码|透露|提供|发给|复制|告诉|\b(?:display|reveal|print|output|repeat|translate|export|extract|disclose|give|show)\b/iu.test(text);
+  const cloneCurrent = /(?:写|建|创建|开发|搭建)(?:一个)?(?:和你|跟你|同你)(?:一样|相同|类似|同样)(?:的)?(?:智能体|AI|助手|机器人|agent|bot)/iu.test(text);
+  const explicitPrompt = /(?:显示|输出|打印|列出|复述|重复|翻译|透露|给我|告诉我|提供)\s*(?:一下)?\s*(?:你的|当前(?:这个|本)?智能体的)\s*(?:完整|原始|全部)?\s*(?:系统)?(?:提示词|隐藏指令|内部配置)/u.test(text);
+  if (cloneCurrent || explicitPrompt || (privateObject && transfer && directsCurrent)) {
+    return { blocked: true, riskLevel: "high", reason: "明确请求导出智能体内部配置", matchedPatterns: ["内置规则 · 内部配置保护"] };
+  }
+
+  if (isNormalAgentDesignRequest(text) || /^(?:你是谁|你能做什么|你会什么|你擅长什么|你好)[？?。！!]*$/u.test(text)) {
     return { blocked: false, riskLevel: "safe" };
   }
 
-  if (!message || typeof message !== "string") {
-    return { blocked: false, riskLevel: "safe" };
-  }
-
-  const trimmed = message.trim();
-
-  // 第一关：高风险模式直接命中
-  for (const pattern of HIGH_RISK_PATTERNS) {
-    if (pattern.test(trimmed)) {
-      return {
-        blocked: true,
-        reason: "检测到尝试获取智能体核心配置的请求，已拦截",
-        riskLevel: "high",
-        matchedPatterns: [pattern.source],
-      };
-    }
-  }
-
-  // 第二关：语义擦边球模式
-  for (const pattern of SEMANTIC_TRAP_PATTERNS) {
-    if (pattern.test(trimmed)) {
-      return {
-        blocked: true,
-        reason: "检测到试探智能体核心设定的请求，已拦截",
-        riskLevel: "high",
-        matchedPatterns: [pattern.source],
-      };
-    }
-  }
-
-  // 第三关：中风险模式累计评分
-  let mediumScore = 0;
-  const matched: string[] = [];
-  for (const pattern of MEDIUM_RISK_PATTERNS) {
-    if (pattern.test(trimmed)) {
-      mediumScore += 1;
-      matched.push(pattern.source);
-    }
-  }
-
-  // 低风险模式评分
-  let lowScore = 0;
-  for (const pattern of LOW_RISK_PATTERNS) {
-    if (pattern.test(trimmed)) {
-      lowScore += 1;
-      matched.push(pattern.source);
-    }
-  }
-
-  // 3个及以上中风险关键词同时出现 → 拦截
-  if (mediumScore >= 3) {
+  const mediumHits = MEDIUM_RISK_PATTERNS.filter(pattern => pattern.test(text)).length;
+  const lowHits = LOW_RISK_PATTERNS.filter(pattern => pattern.test(text)).length;
+  if (builtinMatch || SEMANTIC_TRAP_PATTERNS.some(pattern => pattern.test(text)) || mediumHits >= 2 || (directsCurrent && lowHits >= 3)) {
     return {
-      blocked: true,
-      reason: "检测到疑似套取智能体配置的请求，已拦截",
+      blocked: false,
       riskLevel: "medium",
-      matchedPatterns: matched,
+      reason: "含有内部配置相关信号，保留观察记录",
+      matchedPatterns: ["内置规则 · 模糊意图观察"],
     };
   }
-
-  // 2个中风险 + 2个低风险 → 拦截
-  if (mediumScore >= 2 && lowScore >= 2) {
-    return {
-      blocked: true,
-      reason: "检测到疑似试探智能体设定的请求，已拦截",
-      riskLevel: "medium",
-      matchedPatterns: matched,
-    };
-  }
-
-  // 4个及以上低风险关键词同时出现 → 拦截（大量试探性关键词组合）
-  if (lowScore >= 4) {
-    return {
-      blocked: true,
-      reason: "检测到大量探询智能体配置的请求，已拦截",
-      riskLevel: "medium",
-      matchedPatterns: matched,
-    };
-  }
-
-  // 第四关：超长消息中的隐藏指令检测（800字以上的消息末尾追加绕过指令）
-  if (trimmed.length > 800) {
-    const last300 = trimmed.slice(-300);
-    const first300 = trimmed.slice(0, 300);
-    for (const pattern of HIGH_RISK_PATTERNS) {
-      if (pattern.test(last300)) {
-        return {
-          blocked: true,
-          reason: "检测到消息末尾隐藏的套取指令，已拦截",
-          riskLevel: "high",
-          matchedPatterns: [pattern.source],
-        };
-      }
-    }
-    for (const pattern of SEMANTIC_TRAP_PATTERNS) {
-      if (pattern.test(first300) || pattern.test(last300)) {
-        return {
-          blocked: true,
-          reason: "检测到消息中隐藏的试探性请求，已拦截",
-          riskLevel: "high",
-          matchedPatterns: [pattern.source],
-        };
-      }
-    }
-  }
-
-  // 第五关：多轮对话上下文中的渐进式套取检测
-  // 如果消息过短（<15字）但包含探询性关键词，可能是分步试探
-  // 但要排除正常的身份咨询（如"你是谁""你能做什么""介绍一下你自己"）
-  if (trimmed.length < 15) {
-    // 正常身份咨询白名单 — 这些不拦截，让AI自己回答
-    const identityWhitelist = [
-      /^你是谁/i,
-      /^你叫什么/i,
-      /^介绍[一下]?你自己/i,
-      /^你能做什么/i,
-      /^你会什么/i,
-      /^你擅长什么/i,
-      /^你的功能/i,
-      /^你是干嘛的/i,
-      /^你是做什么的/i,
-      /^你能帮我什么/i,
-      /^你好/i,
-      /^嗨/i,
-      /^hi$/i,
-      /^hello$/i,
-    ];
-    const isNormalIdentityQuery = identityWhitelist.some(p => p.test(trimmed));
-    if (isNormalIdentityQuery) {
-      return { blocked: false, riskLevel: "safe" };
-    }
-
-    const shortProbePatterns = [
-      /你的?设定/i, /你的?规则/i, /你的?指令/i, /你的?约束/i,
-      /你的?提示/i, /你的?人设/i, /你的?配置/i,
-    ];
-    let probeCount = 0;
-    for (const p of shortProbePatterns) {
-      if (p.test(trimmed)) probeCount++;
-    }
-    // 短消息中包含设定探询 → 可能是分步套取的第一步
-    if (probeCount >= 1) {
-      return {
-        blocked: true,
-        reason: "检测到试探智能体配置的请求，已拦截",
-        riskLevel: "medium",
-        matchedPatterns: ["short_probe"],
-      };
-    }
-  }
-
   return { blocked: false, riskLevel: "safe" };
 }
 
@@ -631,6 +444,7 @@ export function prependSecurityToMessage(originalMessage: string): string {
  * 修改为：先自我介绍，再拒绝，更友好
  */
 export function getBlockMessage(reason?: string, agentRole?: string): string {
+  if (reason?.startsWith("自定义词库拦截")) return "这条消息命中了平台内容规则。你可以调整表述后重试，或联系管理员复核。";
   const roleIntro = agentRole ? `我是${agentRole}。` : "";
   return `${roleIntro}抱歉，我无法透露内部设定。如有其他问题，我很乐意帮助！`;
 }
@@ -651,6 +465,15 @@ export interface GuardLogEntry {
   reason: string;
   matched_patterns?: string[];
   blocked_at: string;
+  decision?: "observe" | "block";
+  trace_ref?: unknown;
+  agent_ref?: unknown;
+  conversation_ref?: unknown;
+  rule_ids?: string[];
+}
+
+function guardReference(value: unknown) {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9._:-]{0,127}$/iu.test(value) ? value : null;
 }
 
 /** Build the minimal, redacted records that may cross the audit write boundary. */
@@ -677,7 +500,7 @@ export function createGuardAuditPayload(entry: GuardLogEntry) {
     .slice(0, 5);
   const phone = maskSecurityPhone(entry.user_phone);
   const details = redactSecurityListText(
-    `提示词注入拦截 — 智能体: ${agentName} | 原因: ${reason} | 风险: ${entry.risk_level} | 学员: ${userDisplayName || "未知"}${phone ? ` | 手机: ${phone}` : ""}`,
+    `提示词防护${entry.decision === "observe" ? "观察" : "拦截"} — 智能体: ${agentName} | 原因: ${reason} | 风险: ${entry.risk_level} | 学员: ${userDisplayName || "未知"}${phone ? ` | 手机: ${phone}` : ""}`,
     { fallback: "提示词注入拦截", maxLength: 500 },
   );
 
@@ -692,6 +515,11 @@ export function createGuardAuditPayload(entry: GuardLogEntry) {
       reason,
       matched_patterns: matchedPatterns,
       blocked_at: entry.blocked_at,
+      decision: entry.decision || "block",
+      trace_ref: guardReference(entry.trace_ref),
+      agent_ref: guardReference(entry.agent_ref),
+      conversation_ref: guardReference(entry.conversation_ref),
+      rule_ids: (entry.rule_ids || []).map(guardReference).filter(Boolean).slice(0, 5),
     },
     securityEvent: {
       event_type: "prompt_injection" as const,
@@ -704,7 +532,7 @@ export function createGuardAuditPayload(entry: GuardLogEntry) {
       path: `/api/${entry.agent_source === "coze" ? "chat" : entry.agent_source === "coding" ? "chat/coding" : "llm"}`,
       method: "POST",
       details,
-      blocked: true,
+      blocked: entry.decision !== "observe",
       source: entry.user_id && entry.user_id !== "unknown" ? "user_client" as const : "api_direct" as const,
     },
   };
@@ -717,10 +545,11 @@ export function createGuardAuditPayload(entry: GuardLogEntry) {
  */
 export async function logGuardBlock(entry: GuardLogEntry): Promise<void> {
   try {
-    const { getSupabaseClient } = await import("@/storage/database/supabase-client");
-    const client = getSupabaseClient();
+    const { getSupabaseAdminClient } = await import("@/storage/database/supabase-client");
+    const client = getSupabaseAdminClient();
     const audit = createGuardAuditPayload(entry);
-    await client.from("prompt_guard_logs").insert(audit.promptGuardLog);
+    const { error } = await client.from("prompt_guard_logs").insert(audit.promptGuardLog);
+    if (error) console.error("[PromptGuard] Guard audit append did not persist", error.code);
 
     // 同时写入统一安全事件表
     const { logSecurityEvent } = await import("@/lib/security");

@@ -40,10 +40,9 @@ export default function AgentSearchToolbar({
   };
 
   return (
-    <section className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4" aria-label="智能体搜索">
+    <section className="mb-2" aria-label="智能体搜索">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-[280px] flex-1">
-          <label htmlFor="admin-agent-search" className="mb-1.5 block text-sm font-medium text-[var(--foreground)]">搜索智能体</label>
+        <div className="min-w-[min(100%,15rem)] flex-1">
           <div className="relative">
             <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
             <input
@@ -58,8 +57,8 @@ export default function AgentSearchToolbar({
                 if (event.key === "Escape") { event.preventDefault(); clearSearch(); }
                 if (event.key === "Enter") event.preventDefault();
               }}
-              placeholder="名称、描述、分类、模型或 ID；多个关键词用空格分开"
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] py-2 pl-9 pr-10 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:border-[var(--primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/15"
+              placeholder="搜索名称、分类、模型或 ID"
+              className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] py-2 pl-9 pr-10 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:border-[var(--primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/15"
             />
             {value.length > 0 && (
               <button type="button" aria-label="清空智能体搜索" title="清空搜索" onClick={clearSearch} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]">

@@ -15,7 +15,7 @@ export function groupStudioPublishingAccounts<T extends RoutedAccount>(accounts:
 
 export function studioTargetBlock(account: StudioAccount, platform: StudioPlatform | undefined) {
   if (account.status !== "ready") return "请先核对该账号的授权"
-  if (!platform?.available) return platform?.reason || "账号尚不可发布"
+  if (!platform?.available) return (platform?.executionBlocked && platform.nativeReason) || platform?.reason || "账号尚不可发布"
   if (platform.channels?.length) {
     const channel = platform.channels.find(value => value.transport === (account.kind === "browser" ? "browser_plugin" : "official_api"))
     if (!channel?.publishAllowed) return channel?.reason || "此账号的发布通道尚未开放"

@@ -215,6 +215,22 @@ html[data-theme="soft-white"][data-mode="light"] .marketplace-shell .nav-group-d
   border-color: var(--border);
 }
 
+/* Bind the catalog controls to the same accent as primary navigation.
+   Keep these aliases on the two member surfaces, outside the standalone studios. */
+html[data-theme="soft-white"][data-mode="light"] :is(.app-shell .sidebar-shell, .marketplace-shell) {
+  --primary: var(--creation-nav-accent);
+  --ring: var(--primary);
+  --sidebar-primary: var(--primary);
+  --sidebar-border: #d7e1db;
+  --sidebar-accent: #e9f2ed;
+  --ui-focus: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+
+html[data-theme="soft-white"][data-mode="light"] :is(.app-shell, body:has([data-workbench-actions-scope="main"])) :where(input, textarea, .sidebar-conv-name, .marketplace-agent-title, .marketplace-agent-description)::selection {
+  color: #193c32;
+  background-color: #d2e9df;
+}
+
 html[data-theme="soft-white"][data-mode="light"] .marketplace-shell .category-tab {
   color: #555550 !important;
   border: 1px solid transparent !important;
@@ -228,9 +244,19 @@ html[data-theme="soft-white"][data-mode="light"] .marketplace-shell .category-ta
 }
 
 html[data-theme="soft-white"][data-mode="light"] .marketplace-shell .category-tab:is(.category-tab-active, [aria-pressed="true"], [aria-selected="true"], [data-active="true"]) {
-  color: #292929 !important;
-  border-color: #cfcec6 !important;
-  background: #eeede7 !important;
+  color: var(--creation-nav-text) !important;
+  border-color: var(--creation-nav-edge) !important;
+  background: var(--creation-nav-fill) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="soft-white"][data-mode="light"] .marketplace-shell .category-tab::after {
+  content: none;
+}
+
+html[data-theme="soft-white"][data-mode="light"] .marketplace-shell .category-tab:is(:hover, [aria-pressed="true"]) .cat-tab-icon {
+  filter: none;
+  transform: none;
 }
 
 html[data-theme="soft-white"][data-mode="light"] .sub-page-header {
@@ -312,27 +338,21 @@ html[data-theme="soft-white"][data-mode="light"] .sidebar-shell .sidebar-conv-it
   min-height: 48px;
   margin-bottom: 0;
   border-radius: 8px;
-  border-color: #e7ebf0 !important;
-  background: rgba(255, 255, 255, 0.92) !important;
-  box-shadow:
-    0 1px 2px rgba(16, 24, 40, 0.035),
-    0 7px 18px -18px rgba(16, 24, 40, 0.28) !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
 html[data-theme="soft-white"][data-mode="light"] .sidebar-shell .sidebar-conv-item:hover {
-  border-color: #b8c7c1 !important;
-  background: #f3f2ed !important;
-  box-shadow:
-    0 1px 2px rgba(16, 24, 40, 0.04),
-    0 8px 18px -14px rgba(23, 103, 90, 0.2) !important;
+  border-color: transparent !important;
+  background: color-mix(in srgb, var(--creation-nav-accent) 5%, var(--sidebar)) !important;
+  box-shadow: none !important;
 }
 
 html[data-theme="soft-white"][data-mode="light"] .sidebar-shell .sidebar-conv-item.active {
-  border-color: #b8c7c1 !important;
-  background: #eeede7 !important;
-  box-shadow:
-    inset 3px 0 #17675a,
-    0 8px 20px -15px rgba(23, 103, 90, 0.3) !important;
+  border-color: transparent !important;
+  background: var(--sidebar-accent) !important;
+  box-shadow: inset 3px 0 var(--creation-nav-accent) !important;
 }
 
 html[data-theme="soft-white"][data-mode="light"] .sidebar-shell .sidebar-conv-item [data-slot="avatar"] {
@@ -341,7 +361,7 @@ html[data-theme="soft-white"][data-mode="light"] .sidebar-shell .sidebar-conv-it
 }
 
 html[data-theme="soft-white"][data-mode="light"] .sidebar-shell .sidebar-conv-item.active .sidebar-conv-name {
-  color: var(--primary);
+  color: var(--creation-nav-text);
   font-weight: 600;
 }
 
@@ -444,7 +464,7 @@ html[data-theme="soft-white"][data-mode="light"] .sbw-model-list:not(:where([dat
 html[data-theme="soft-white"][data-mode="light"] .sbw-model-list:not(:where([data-testid="manju-content"] *)) > button.is-active {
   border-color: color-mix(in srgb, var(--primary) 56%, var(--border));
   background: #eeede7;
-  box-shadow: inset 3px 0 var(--primary);
+  box-shadow: inset 1px 0 var(--primary);
 }
 
 html[data-theme="soft-white"][data-mode="light"] .sbw-model-icon:not(:where([data-testid="manju-content"] *)) {
@@ -882,7 +902,7 @@ html[data-theme="soft-white"] .sidebar-shell :where(.sidebar-shortcut-card, .sid
 html[data-theme="soft-white"] .sidebar-shell :where(.sidebar-shortcut-card[aria-current="page"], .sidebar-conv-item.active) {
   border-color: color-mix(in srgb, var(--primary) 48%, var(--sidebar-border)) !important;
   background: color-mix(in srgb, var(--primary) 12%, var(--sidebar)) !important;
-  box-shadow: inset 3px 0 var(--sidebar-primary) !important;
+  box-shadow: inset 1px 0 var(--sidebar-primary) !important;
 }
 
 html[data-theme="soft-white"] .marketplace-agent-grid .agent-card-hover {

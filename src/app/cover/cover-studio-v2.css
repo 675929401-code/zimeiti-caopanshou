@@ -3008,7 +3008,7 @@
 
 .cover-rebuild-shell .cover-decomposition-editor.is-ready {
   border-color: color-mix(in srgb, var(--cover-ui-accent, #17675a) 46%, var(--cover-ui-line, #d8d3c9));
-  box-shadow: inset 3px 0 0 var(--cover-ui-accent, #17675a);
+  box-shadow: inset 1px 0 0 var(--cover-ui-accent, #17675a);
 }
 
 .cover-rebuild-shell .cover-decomposition-heading {
@@ -6991,7 +6991,7 @@ html[data-theme="lattice"][data-mode="dark"] .cover-rebuild-shell .cover-decompo
 
 html[data-theme="lattice"][data-mode="dark"] .cover-rebuild-shell .cover-decomposition-editor.is-ready {
   border-color: rgba(110, 231, 224, .5);
-  box-shadow: inset 3px 0 #6ee7e0, 0 12px 28px rgba(0, 0, 0, .13);
+  box-shadow: inset 1px 0 #6ee7e0, 0 12px 28px rgba(0, 0, 0, .13);
 }
 
 html[data-theme="lattice"][data-mode="dark"] .cover-rebuild-shell .cover-generate-submit {
@@ -7689,7 +7689,7 @@ html[data-theme="soft-white"][data-mode="light"] .cover-rebuild-shell .cover-reb
 
 .cover-rebuild-shell .cover-director-panel .cover-decomposition-editor.is-ready {
   border-color: color-mix(in srgb, var(--cover-ui-accent) 45%, var(--cover-ui-line));
-  box-shadow: inset 3px 0 var(--cover-ui-accent);
+  box-shadow: inset 1px 0 var(--cover-ui-accent);
 }
 
 .cover-rebuild-shell .cover-decomposition-heading strong {
@@ -8333,7 +8333,7 @@ html:is(
   [data-theme="soft-white"][data-mode="light"]
 ) .cover-rebuild-shell .cover-decomposition-editor.is-ready {
   border-color: color-mix(in srgb, var(--cover-ui-accent) 45%, var(--cover-ui-line));
-  box-shadow: inset 3px 0 var(--cover-ui-accent);
+  box-shadow: inset 1px 0 var(--cover-ui-accent);
 }
 
 html:is(

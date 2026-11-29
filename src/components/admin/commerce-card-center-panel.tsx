@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { CommerceReleaseManifest } from '@/commerce/shared/configuration-types';
 
 type Row = Record<string, unknown>;
 type Model = { id: string; displayName: string; kind: 'agent' | 'image' | 'video'; publicPrice: number; costPrice: number | null; available: boolean };
@@ -296,16 +297,24 @@ export function CommerceCardCenterPanel({ token, data, canManageCards, canEditPr
 
   const rows = useMemo(() => {
     const versions = latestBy(data.cardVersions, 'card_id');
+    const manifest = data.current?.manifest as CommerceReleaseManifest | undefined;
+    const publishedCards = new Set(manifest?.cardVersionIds || []);
+    const publishedRoutes = new Set(manifest?.operationRouteIds || []);
+    const activeByCard = new Map(data.cardVersions.filter(row => publishedCards.has(String(row.id))).map(row => [row.card_id, row]));
+    const activeByOperation = new Map(data.routes.filter(row => publishedRoutes.has(String(row.id))).map(row => [row.operation_id, row]));
     return data.cards.map(card => {
       const version = versions.find(item => item.card_id === card.id);
+      const active = activeByCard.get(card.id);
       const display = (version?.display || {}) as Row;
+      const visibleDisplay = (active?.display || display) as Row;
+      const activePrompt = data.prompts.find(item => item.id === active?.prompt_version_id);
       const executorType = String(version?.executor_type || 'director');
       const promptRow = data.prompts.find(item => item.id === version?.prompt_version_id);
       const routes = routeOperationIds(String(card.stable_key || ''), executorType).map(candidate => {
         const route = latestRoutes.find(item => item.operation_id === candidate.operationId);
-        return { ...candidate, route };
+        return { ...candidate, route, active: activeByOperation.get(candidate.operationId) };
       });
-      return { card, version, display, executorType, promptRow, routes };
+      return { card, version, active, display, visibleDisplay, executorType, promptRow, activePrompt, routes };
     }).filter(row => {
       if (!filter.trim()) return true;
       const haystack = `${row.display.name || ''} ${row.display.category || ''} ${row.card.stable_key || ''}`;
@@ -427,8 +436,8 @@ export function CommerceCardCenterPanel({ token, data, canManageCards, canEditPr
       {rows.map(row => {
         const stableKey = String(row.card.stable_key || '');
         const open = openKey === stableKey;
-        const status = String(row.version?.status || row.card.status || '');
-        const visibility = String(row.display.visibility || 'admins');
+        const draft = row.version?.id !== row.active?.id && ['draft', 'pending_validation', 'validated'].includes(String(row.version?.status));
+        const visibility = String(row.visibleDisplay.visibility || 'admins');
         return <div key={String(row.card.id)} className={`rounded-xl border transition-colors ${selectedKeys.includes(stableKey) ? 'border-[#c7d7fe] bg-[#f8faff]' : 'border-[var(--border)]'}`}>
           <div className="flex items-center gap-3 px-3 py-2">
             <input
@@ -442,22 +451,26 @@ export function CommerceCardCenterPanel({ token, data, canManageCards, canEditPr
               className="shrink-0 rounded border-[var(--border)] disabled:opacity-30"
             />
             <button type="button" className="flex min-w-0 flex-1 flex-wrap items-center gap-3 py-1 text-left" onClick={() => setOpenKey(open ? '' : stableKey)}>
-            <img src={String(row.display.icon || '/commerce/reference/director-custom.png')} alt="" className="h-10 w-10 rounded-lg object-cover" />
+            <img src={String(row.visibleDisplay.icon || '/commerce/reference/director-custom.png')} alt="" className="h-10 w-10 rounded-lg object-cover" />
             <span className="min-w-40 flex-1">
-              <b className="text-sm">{String(row.display.name || stableKey)}</b>
-              <span className="ml-2 text-xs text-[var(--muted-foreground)]">{String(row.display.category || '')} · {VISIBILITY_LABEL[visibility] || visibility} · {status === 'published' ? '已发布' : `草稿 v${String(row.version?.version || '-')}`}</span>
-              <span className="mt-0.5 block truncate text-xs text-[var(--muted-foreground)]">{String(row.display.description || '')}</span>
+              <b className="text-sm">{String(row.visibleDisplay.name || stableKey)}</b>
+              <span className="ml-2 text-xs text-[var(--muted-foreground)]">{String(row.visibleDisplay.category || '')} · {VISIBILITY_LABEL[visibility] || visibility} · {row.active ? '生效 v' + row.active.version : '尚未发布'}{draft ? ' · 待发布 v' + row.version?.version : ''}</span>
+              <span className="mt-0.5 block truncate text-xs text-[var(--muted-foreground)]">{String(row.visibleDisplay.description || '')}</span>
             </span>
             <span className="text-xs text-[var(--muted-foreground)]">
-              提示词：{row.promptRow ? `${String(row.promptRow.name)} · v${String(row.promptRow.version)}` : '未绑定'}
+              生效提示词 {row.activePrompt ? 'v' + row.activePrompt.version : '未绑定'}
             </span>
             <span className="text-xs text-[var(--muted-foreground)]">
-              {row.routes.map(item => `${KIND_LABEL[item.kind]}：${item.route ? (modelById.get(String(item.route.primary_model_id))?.displayName || String(item.route.primary_model_id)) : '走发布默认'}`).join('　') || '模型走发布默认'}
+              {row.routes.map(item => {
+                const active = item.active ? modelById.get(String(item.active.primary_model_id))?.displayName || String(item.active.primary_model_id) : '未发布';
+                const pending = item.route && item.route.id !== item.active?.id && ['draft', 'pending_validation', 'validated'].includes(String(item.route.status));
+                return KIND_LABEL[item.kind] + ' ' + active + (pending ? ' · 待发布 v' + item.route?.version : '');
+              }).join('　') || (row.active ? '使用发布配置' : '尚未发布')}
             </span>
             <span className="text-xs text-[var(--muted-foreground)]">{open ? '收起 ▲' : '配置 ▼'}</span>
           </button>
           </div>
-          {open && <CardEditor row={row} token={token} models={data.models} latestPrompts={latestPrompts} latestRoutes={latestRoutes} modelById={modelById}
+          {open && <CardEditor key={String(row.version?.id || stableKey)} row={row} token={token} models={data.models} latestPrompts={latestPrompts} latestRoutes={latestRoutes} modelById={modelById}
             canManageCards={canManageCards} canEditPrompts={canEditPrompts} canManageModels={canManageModels} busy={busy} run={run} />}
         </div>;
       })}

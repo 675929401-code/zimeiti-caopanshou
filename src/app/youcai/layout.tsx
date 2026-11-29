@@ -1,5 +1,4 @@
 import { ManjuPersistentLayout } from "@/components/manju-persistent-layout";
-import { FeatureComingSoonGate } from "@/components/feature-coming-soon-gate";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import {
@@ -17,10 +16,6 @@ export const metadata: Metadata = {
 };
 
 export default function ManjuWorkbenchLayout({ children }: { children: ReactNode }) {
-  return (
-    <FeatureComingSoonGate title="漫剧创作">
-      <ManjuPersistentLayout>{children}</ManjuPersistentLayout>
-    </FeatureComingSoonGate>
-  );
+  return <ManjuPersistentLayout>{children}</ManjuPersistentLayout>;
 }
 

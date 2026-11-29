@@ -28,6 +28,8 @@ import {
 } from "@/lib/video-terminal-finalizer";
 import { reconcileStaleVideoSubmissionsForUser } from "@/lib/video-submission-reconciliation";
 import { confirmObservedVideoTaskCancellation } from "@/lib/video-cancellation-runtime";
+import { STORYBOARD_VIDEO_TASK_LABEL_PREFIX } from "@/lib/storyboard-video-archive-policy";
+import { isOwnedVideoPageTask } from "@/lib/server/video-workspace-source";
 import {
   parseVideoRoutingSnapshot,
   resolveVideoRoutingCredential,
@@ -262,6 +264,8 @@ async function readLocalVideoTaskSnapshot(input: {
   taskId: string;
   userId: string;
   userRole: "admin" | "student";
+  storyboard?: boolean;
+  videoPage?: boolean;
 }) {
   const status = String(input.task.status || "pending");
   const taskIdInternal = String(input.task.id || "");
@@ -287,6 +291,8 @@ async function readLocalVideoTaskSnapshot(input: {
         userId: input.userId,
         role: input.userRole,
         scope: "playback",
+        storyboard: input.storyboard,
+        videoPage: input.videoPage,
       }),
       storageUrl: "",
       thumbnailUrl: "",
@@ -383,6 +389,18 @@ async function readLocalVideoTaskSnapshot(input: {
 
 // GET /api/video/status?taskId=xxx&modelId=xxx&contentUrl=xxx&prompt=xxx
 // 浏览器读取本地快照；只有独立媒体 worker 可以把 advanceProvider 设为 true。
+async function readOwnedVideoStatusRow(supabase: ReturnType<typeof getSupabaseClient>, userId: string, taskId: string, storyboardOnly: boolean) {
+  const owned = () => {
+    const query = supabase.from("video_tasks").select("*").eq("user_id", userId);
+    return storyboardOnly ? query.like("task_label", STORYBOARD_VIDEO_TASK_LABEL_PREFIX + "%") : query;
+  };
+  const external = await owned().eq("task_id_external", taskId).order("created_at", { ascending: false }).limit(1);
+  const task = external.data?.[0] || null;
+  if (external.error || task || !/^vt_[a-f0-9]{40}$/u.test(taskId)) return { task, error: external.error };
+  const internal = await owned().eq("id", taskId).maybeSingle();
+  return { task: internal.data, error: internal.error };
+}
+
 async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'admin' | 'student' }, searchParams: URLSearchParams, advanceProvider: boolean) {
   const requestStartedAt = Date.now();
   let providerPollFailureContext: {
@@ -402,6 +420,16 @@ async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'adm
 
     if (!modelId) {
       return NextResponse.json({ error: "缺少modelId" }, { status: 400 });
+    }
+
+    const storyboardOnly = !advanceProvider && searchParams.get("surface") === "storyboard-workbench";
+    const videoPageOnly = !advanceProvider && searchParams.get("surface") === "video-page";
+    // Scope the row before checking any queue, job or storage details.
+    const scopedLookup = storyboardOnly || videoPageOnly
+      ? await readOwnedVideoStatusRow(getSupabaseClient(), userId, taskId, storyboardOnly) : null;
+    if (scopedLookup?.error) return NextResponse.json({ error: "任务状态暂时无法读取，请稍后重试" }, { status: 503 });
+    if (scopedLookup && (!scopedLookup.task || (videoPageOnly && !await isOwnedVideoPageTask(userId, scopedLookup.task)))) {
+      return NextResponse.json({ error: "视频任务不存在" }, { status: 404 });
     }
 
     // 公开 taskId 是本地业务任务 ID，不是 H3 网关 ID。必须先查生命周期队列；
@@ -478,22 +506,9 @@ async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'adm
     // 先查DB是否已有此任务的记录（可能是之前轮询成功写入的）
     // 使用 maybeSingle 避免重复记录导致 .single() 报错
     const supabase = getSupabaseClient();
-    await reconcileStaleVideoSubmissionsForUser({ userId, supabase });
-    const { data: existingTasks, error: taskLookupError } = await supabase
-      .from("video_tasks")
-      .select("*")
-      .eq("task_id_external", taskId)
-      .eq("user_id", userId)
-      .order("created_at", { ascending: false })
-      .limit(1);
-
+    if (!scopedLookup) await reconcileStaleVideoSubmissionsForUser({ userId, supabase });
+    const { task: existingTask, error: taskLookupError } = scopedLookup ?? await readOwnedVideoStatusRow(supabase, userId, taskId, false);
     if (taskLookupError) return NextResponse.json({error:'任务状态暂时无法读取，请稍后重试'},{status:503});
-    let existingTask = existingTasks?.[0] || null;
-    if (!existingTask && /^vt_[a-f0-9]{40}$/u.test(taskId)) {
-      const { data, error } = await supabase.from("video_tasks").select("*").eq("id", taskId).eq("user_id", userId).maybeSingle();
-      if (error) return NextResponse.json({error:'任务状态暂时无法读取，请稍后重试'},{status:503});
-      existingTask = data;
-    }
     // Ownership must be established before any provider lookup, including legacy task IDs.
     if (!existingTask) return NextResponse.json({error:'视频任务不存在'},{status:404});
     contentUrl = String(existingTask.content_url || '');
@@ -518,6 +533,8 @@ async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'adm
         taskId,
         userId,
         userRole,
+        storyboard: storyboardOnly,
+        videoPage: videoPageOnly,
       });
     }
     // The browser receives an opaque public model ID. The task row keeps the

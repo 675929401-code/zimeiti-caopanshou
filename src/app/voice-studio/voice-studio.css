@@ -910,6 +910,42 @@
 .voice-studio-root .vs-studio-nav-link[data-active="true"] svg { color: var(--brand-action-fg); }
 .voice-studio-root .vs-studio-nav-link[data-active="true"]::after { content: ''; position: absolute; right: 14px; bottom: -5px; left: 14px; height: 2px; border-radius: 999px; background: var(--brand-action-ring); }
 
+html[data-theme][data-mode] [data-primary-voice-studio] .vs-studio-nav-link {
+  --voice-nav-opacity: 0%;
+  --voice-nav-fill: color-mix(in srgb, var(--creation-nav-accent) var(--voice-nav-opacity), transparent);
+  border: 0 !important;
+  box-shadow: none !important;
+  background: var(--voice-nav-fill) !important;
+}
+
+html[data-theme][data-mode] [data-primary-voice-studio] .vs-studio-nav-link:hover {
+  --voice-nav-opacity: 8%;
+}
+
+html[data-theme][data-mode] [data-primary-voice-studio] .vs-studio-nav-link[aria-current="page"] {
+  --voice-nav-opacity: 14%;
+  color: var(--creation-nav-text) !important;
+}
+
+html[data-theme][data-mode] [data-primary-voice-studio] .vs-studio-nav-link[aria-current="page"] svg {
+  color: currentColor !important;
+}
+
+html[data-theme][data-mode] [data-primary-voice-studio] .vs-studio-nav-link[aria-current="page"]::after {
+  content: none !important;
+}
+
+html[data-theme][data-mode] [data-primary-voice-studio] .vs-studio-nav-link:focus-visible {
+  outline: 2px solid var(--creation-nav-accent) !important;
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme][data-mode] [data-primary-voice-studio] .vs-studio-nav-link {
+    transition: none !important;
+  }
+}
+
 .voice-studio-root .vs-studio-footer {
   border-top: 1px solid var(--vs-divider);
   background: color-mix(in srgb, var(--vs-surface) 92%, var(--vs-bg));

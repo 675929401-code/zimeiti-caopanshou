@@ -164,25 +164,25 @@ function verifyProjectChainCrudAlignment(): void {
   ]) assert.ok(workbench.includes(marker), `missing project-chain marker: ${marker}`);
   assert.match(workbench, /projectStorageMode === "native"/);
   assert.match(workbench, /CompatProductionGate/);
-  assert.match(workbench, /付费生产链保持关闭/);
-  assert.match(workbench, /不会请求图片\/视频模型或伪装成已生成成片/);
+  assert.match(workbench, /当前仍可编辑和保存项目、角色与分镜草稿/);
+  assert.match(workbench, /页面不会提交图片或视频生成，也不会产生相关费用/);
   assert.doesNotMatch(workbench, /独立编辑 API 尚未接通/);
 
   assert.match(entityPanel, /\/api\/short-drama\/projects\/\$\{encodeURIComponent\(projectId\)\}\/entities/);
   assert.match(entityPanel, /method:\s*editing \? "PATCH" : "POST"/);
   assert.match(entityPanel, /method:\s*"DELETE"/);
   assert.match(entityPanel, /剧本来源 · 尚未独立持久化/);
-  assert.match(entityPanel, /namespaced platform_settings 兼容层/);
-  assert.match(entityPanel, /付费生成、任务、资产、结算仍保持关闭/);
+  assert.match(entityPanel, /storageMode === "compat"[\s\S]*图片生成服务正在准备中，暂不会提交生成或产生费用/);
+  assert.match(entityPanel, /已创建并完成写后读回校验/);
 
   assert.match(shotPanel, /\/api\/short-drama\/projects\/\$\{encodeURIComponent\(projectId\)\}\/shots/);
-  assert.match(shotPanel, /STEP 05 · SHOT CRUD/);
+  assert.match(shotPanel, /第 5 步 · 分镜管理/);
   assert.match(shotPanel, /新建镜头/);
   assert.match(shotPanel, /保存分镜/);
   assert.match(shotPanel, /移除无生产历史的镜头/);
   assert.match(shotPanel, /SHOT_REVISION_CONFLICT/);
   assert.match(shotPanel, /客户端不能改写 status、revision、userId 或生产历史/);
-  assert.match(shotPanel, /付费生产、job、asset 与 settlement 不会写入兼容层/);
+  assert.match(shotPanel, /storageMode === "compat"[\s\S]*成片制作服务正在准备中，暂不会提交生成或产生费用/);
   assert.doesNotMatch(shotPanel, /\/production/);
 
   assert.match(health, /storageMode:\s*"compat"/);

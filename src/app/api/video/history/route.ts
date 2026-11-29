@@ -9,6 +9,7 @@ import { publicModelDisplayName, toPublicModelId } from "@/lib/public-model-dto"
 import { getVideoInputContract } from "@/lib/video-input-contract";
 import { supportsConfirmedVideoCancellation } from "@/lib/video-cancellation";
 
+import { readShortDramaVideoBatches, videoTaskHistoryCategory } from "@/lib/server/video-workspace-source";
 import { hideMediaHistoryItem } from "@/lib/media-history-visibility";
 import { removeVideoHistoryThumbnails } from "@/lib/video-history-cleanup";
 import { canRetryVideoHistoryTask, sortVideoHistoryBySubmission, videoTokenBillingMessage } from '@/lib/video-history-presentation';
@@ -211,6 +212,7 @@ async function attachPlaybackAccess(
   task: VideoTaskRow,
   userId: string,
   upstreamOnly = false,
+  surface?: VideoHistorySurface,
 ): Promise<VideoTaskRow> {
   const signInput = async (assetRef: string, category: "image" | "audio" | "video") => {
     if (!assetRef.startsWith("object://tencent_cos/")) return assetRef;
@@ -267,12 +269,16 @@ async function attachPlaybackAccess(
       userId,
       role: "student",
       scope: "playback",
+      storyboard: surface === "storyboard-workbench",
+      videoPage: surface === "video-page",
     }),
     upstreamOnly ? Promise.resolve([inputAccess.firstFrameUrl, inputAccess.referenceImageUrl].find((url) => url && !url.includes('/api/video/thumbnail')) || "") : createVideoAccessUrl({
       taskId: task.id,
       userId,
       role: "student",
       scope: "thumbnail",
+      storyboard: surface === "storyboard-workbench",
+      videoPage: surface === "video-page",
     }),
   ]);
   return {
@@ -287,9 +293,10 @@ async function attachPlaybackAccessSafe(
   task: VideoTaskRow,
   userId: string,
   upstreamOnly = false,
+  surface?: VideoHistorySurface,
 ): Promise<VideoTaskRow> {
   try {
-    return await attachPlaybackAccess(task, userId, upstreamOnly);
+    return await attachPlaybackAccess(task, userId, upstreamOnly, surface);
   } catch (error) {
     console.warn("[VideoHistory] media ticket creation failed", {
       taskId: task.id,
@@ -372,13 +379,12 @@ function historySurface(value: string | null): VideoHistorySurface | null {
   return null;
 }
 
-function belongsToHistorySurface(task: Record<string, unknown>, surface: VideoHistorySurface): boolean {
-  const label = String(task.task_label || '');
-  return surface === 'storyboard-workbench' ? label.startsWith('分镜工作台')
-    : !label.startsWith('分镜工作台') && !label.startsWith('digital-human:');
+function belongsToHistorySurface(task: Record<string, unknown>, surface: VideoHistorySurface, shortDrama: ReadonlySet<string>): boolean {
+  const category = videoTaskHistoryCategory(task, shortDrama);
+  return surface === 'storyboard-workbench' ? category === 'storyboard-workbench' : category === 'video-production';
 }
 
-const POLICY_FIELDS = 'id,user_id,client_request_id,status,billing_state,created_at,completed_at,history_hidden_at,source_expired_at,task_label';
+const POLICY_FIELDS = 'id,user_id,client_request_id,status,billing_state,created_at,completed_at,history_hidden_at,source_expired_at,task_label,batch_id';
 
 /** Read policy metadata before pagination: protected old/unknown tasks must not vanish. */
 async function readHistoryPolicyRows(userId: string, surface: VideoHistorySurface, options: { taskId?: string | null; now?: number; clear?: boolean } = {}): Promise<Record<string, unknown>[]> {
@@ -400,8 +406,10 @@ async function readHistoryPolicyRows(userId: string, surface: VideoHistorySurfac
     query = query.or(`and(${filters.join(',')})`);
     const { data, error } = await query;
     if (error) throw new Error('VIDEO_HISTORY_POLICY_READ_FAILED');
-    rows.push(...((data || []) as Record<string, unknown>[]).filter((row) => belongsToHistorySurface(row, surface)));
-    if (!data || data.length < pageSize) return rows;
+    const candidates = (data || []) as Record<string, unknown>[];
+    const batches = await readShortDramaVideoBatches(userId, candidates);
+    rows.push(...candidates.filter((row) => belongsToHistorySurface(row, surface, batches)));
+    if (candidates.length < pageSize) return rows;
   }
 }
 
@@ -419,10 +427,12 @@ async function getScopedHistory(request: NextRequest, userId: string, surface: V
     if (!ids.length) return NextResponse.json({ hiddenTaskIds: [], retentionDays, serverTime });
     const { data, error } = await getSupabaseClient().from('video_tasks').select(POLICY_FIELDS).eq('user_id', userId).in('id', ids);
     if (error) return NextResponse.json({ error: '历史同步暂时不可用' }, { status: 503 });
-    const known = new Map(((data || []) as Record<string, unknown>[]).map((row) => [String(row.id), row]));
+    const candidates = (data || []) as Record<string, unknown>[];
+    const batches = await readShortDramaVideoBatches(userId, candidates);
+    const known = new Map(candidates.map((row) => [String(row.id), row]));
     return NextResponse.json({ hiddenTaskIds: ids.filter((id) => {
       const row = known.get(id);
-      return !row || !belongsToHistorySurface(row, surface) || isVideoHistoryExplicitlyHidden(row) || isVideoHistoryExpired(row, now);
+      return !row || !belongsToHistorySurface(row, surface, batches) || isVideoHistoryExplicitlyHidden(row) || isVideoHistoryExpired(row, now);
     }), retentionDays, serverTime });
   }
   const taskId = params.get('taskId');
@@ -439,10 +449,12 @@ async function getScopedHistory(request: NextRequest, userId: string, surface: V
   const { data, error } = await getSupabaseClient().from('video_tasks').select(selectFields + ',history_hidden_at')
     .eq('user_id', userId).in('id', ids);
   if (error) return NextResponse.json({ error: '视频历史暂时无法读取' }, { status: 503 });
-  const found = new Map(((data || []) as Record<string, unknown>[]).filter((row) => belongsToHistorySurface(row, surface) && !isVideoHistoryExplicitlyHidden(row) && !isVideoHistoryExpired(row, now)).map((row) => [String(row.id), row]));
+  const candidates = (data || []) as Record<string, unknown>[];
+  const batches = await readShortDramaVideoBatches(userId, candidates);
+  const found = new Map(candidates.filter((row) => belongsToHistorySurface(row, surface, batches) && !isVideoHistoryExplicitlyHidden(row) && !isVideoHistoryExpired(row, now)).map((row) => [String(row.id), row]));
   const tasks = await Promise.all(ids.flatMap((id) => {
     const row = found.get(id);
-    return row ? [mapTaskRowWithManualRetry(row, userId).then(task => attachPlaybackAccessSafe(task, userId))] : [];
+    return row ? [mapTaskRowWithManualRetry(row, userId).then(task => attachPlaybackAccessSafe(task, userId, false, surface))] : [];
   }));
   return NextResponse.json({ tasks, total: selected.length, retentionDays, serverTime, nextOffset: offset + limit < selected.length ? offset + limit : null });
 }
@@ -624,7 +636,9 @@ export async function DELETE(request: NextRequest) {
     updatedCount += (data || []).length;
     const { data: confirmed, error: confirmError } = await getSupabaseClient().from('video_tasks').select(POLICY_FIELDS).eq('user_id', userId).in('id', chunkIds);
     if (confirmError) return NextResponse.json({ error: '清空结果暂时无法确认，请使用同一时间重试', cutoff, clearedTaskIds, clearedCount: clearedTaskIds.length, protectedCount }, { status: 503 });
-    clearedTaskIds.push(...((confirmed || []) as Record<string, unknown>[]).filter((row) => belongsToHistorySurface(row, surface) && isVideoHistoryExplicitlyHidden(row)).map((row) => String(row.id)));
+    const confirmedRows = (confirmed || []) as Record<string, unknown>[];
+    const batches = await readShortDramaVideoBatches(userId, confirmedRows);
+    clearedTaskIds.push(...confirmedRows.filter((row) => belongsToHistorySurface(row, surface, batches) && isVideoHistoryExplicitlyHidden(row)).map((row) => String(row.id)));
   }
   // Covers are derived files: once the history entry is hidden they must not
   // linger on the runtime disk as orphans.

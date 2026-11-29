@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isLlmConversationRpcNotInstalled } from "@/lib/llm-conversation-reply-status";
 import { NextRequest, NextResponse } from "next/server";
 import {
   appendAdminGovernanceAudit,
@@ -189,6 +190,67 @@ function migrationMissing(error: unknown): boolean {
   return /schema cache|does not exist|reconcile_llm_request_attempt_atomic/iu.test(
     String((error as { message?: unknown } | null)?.message || ""),
   );
+}
+
+export async function GET(request: NextRequest) {
+  const authorization = await authorizeAdminCapability(request, "models.manage", {
+    requireStepUp: true,
+    operation: "llm_request_attempt_trace",
+  });
+  if (!authorization.ok) return noStore(authorization.response);
+  const promptAuthorization = await authorizeAdminCapability(request, "prompts.view", {
+    requireStepUp: true,
+    operation: "llm_request_prompt_version_trace",
+  });
+  if (!promptAuthorization.ok) return noStore(promptAuthorization.response);
+
+  const ids = request.nextUrl.searchParams.getAll("recordId");
+  const recordId = ids[0] || "";
+  if (ids.length !== 1 || !RECORD_ID_PATTERN.test(recordId)) {
+    return errorResponse("LLM_TRACE_RECORD_ID_INVALID", "请填写聊天回执中的原单编号", 400);
+  }
+
+  try {
+    const { data, error } = await getSupabaseAdminClient().rpc("read_llm_dispatch_provenance", {
+      p_record_id: recordId,
+    });
+    if (isLlmConversationRpcNotInstalled(error, "read_llm_dispatch_provenance")) {
+      return errorResponse("LLM_TRACE_MIGRATION_NOT_READY", "原单版本数据库迁移尚未完成，请联系管理员", 503);
+    }
+    if (error) throw error;
+    if (data === null) return errorResponse("LLM_TRACE_RECORD_NOT_FOUND", "未找到这笔聊天原单", 404);
+    if (!isObject(data) || !Number.isSafeInteger(data.attemptNo) || typeof data.state !== "string"
+        || (data.dispatch !== null && !isObject(data.dispatch))) {
+      return errorResponse("LLM_TRACE_READ_UNAVAILABLE", "原单版本暂时无法核对，请稍后重查", 503);
+    }
+
+    const stored = data.dispatch;
+    const dispatch = stored === null ? null : {
+      cardId: typeof stored.cardId === "string" ? stored.cardId : null,
+      cardName: typeof stored.cardName === "string" ? stored.cardName : null,
+      cardRevision: Number.isSafeInteger(stored.cardRevision) ? stored.cardRevision : null,
+      promptRevision: Number.isSafeInteger(stored.promptRevision) ? stored.promptRevision : null,
+      modelPublicId: typeof stored.modelPublicId === "string" ? stored.modelPublicId : null,
+      modelName: typeof stored.modelName === "string" ? stored.modelName : null,
+      recordedAt: typeof stored.recordedAt === "string" ? stored.recordedAt : null,
+    };
+    const audited = await appendAdminGovernanceAudit({
+      actorId: authorization.actor.userId,
+      actorLevel: authorization.access.adminLevel,
+      permissionKey: "prompts.view",
+      action: "llm_request_attempt_trace_result",
+      result: "success",
+      reasonCode: dispatch ? "LLM_TRACE_DISPATCH_RECORDED" : "LLM_TRACE_DISPATCH_UNKNOWN",
+      resource: "llm_request_attempts",
+      request,
+      metadata: { originalReference: shortHash(recordId), attemptNo: data.attemptNo },
+    });
+    if (!audited) return errorResponse("LLM_TRACE_AUDIT_UNAVAILABLE", "无法保存查看审计，请稍后重查", 503);
+
+    return noStore(NextResponse.json({ attemptNo: data.attemptNo, state: data.state, dispatch }));
+  } catch {
+    return errorResponse("LLM_TRACE_READ_UNAVAILABLE", "原单版本暂时无法核对，请稍后重查", 503);
+  }
 }
 
 export async function POST(request: NextRequest) {

@@ -183,5 +183,12 @@ export class LocalProvider implements IStorageProvider {
     } catch { return null; }
   }
 
+  async inspectReadableRoot(): Promise<string> {
+    const { opendir } = await import("node:fs/promises");
+    const directory = await opendir(/* turbopackIgnore: true */ this.basePath);
+    try { await directory.read(); } finally { await directory.close(); }
+    return this.basePath;
+  }
+
   async dispose(): Promise<void> { /* no-op */ }
 }

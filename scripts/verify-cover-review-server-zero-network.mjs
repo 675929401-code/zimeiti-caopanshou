@@ -78,6 +78,9 @@ function fixture(options = {}) {
     "node:path": { default: path }, "@/lib/runtime-paths": { resolveAppRuntimeDir: forbidden },
     "@/storage/object": { storageManager: { getSignedUrl: async () => { state.referenceReads++; return "https://fixture.invalid/owned-reference"; } } },
     "@/lib/current-api-user": { authorizeCurrentApiUser: async () => ({ ok: true, user: { userId: state.userId } }) },
+    "@/lib/auth": { getTokenFromHeaders: headers => headers.get("authorization")?.replace(/^Bearer /u, ""),
+      verifyToken: async token => token === "fixture" ? { userId: state.userId } : null },
+    "@/lib/llm-billing": { getSelectedModelBillingSnapshot: forbidden },
     "@/app/api/cover-models/route": { GET: forbidden },
     "@/lib/manga-agent-model-policy": { buildMangaAgentModelCatalog: forbidden },
     "@/app/api/cover/prepare/route": {

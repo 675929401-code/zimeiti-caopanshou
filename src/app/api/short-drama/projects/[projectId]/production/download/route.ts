@@ -25,6 +25,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pro
       },
     });
   } catch (error) {
-    return shortDramaErrorResponse(error, "projects:production:download");
+    const response = shortDramaErrorResponse(error, "projects:production:download");
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   }
 }

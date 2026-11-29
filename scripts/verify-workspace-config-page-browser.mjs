@@ -405,25 +405,11 @@ try {
   await page.waitForTimeout(500);
   await shot("09-agents-batch-model");
 
-  // ── 4. 运营巡检：渠道聚合 + 一键检测 ──────────────────────────────────
-  await page.goto(`${origin}/admin?tab=dashboard`, { waitUntil: "domcontentloaded" });
-  await page.locator('[data-testid="ops-patrol-panel"]').waitFor({ state: "visible", timeout: 45_000 });
-  await page.locator('[data-testid="ops-patrol-run"]').click();
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="ops-patrol-channel"]').length > 0, null, { timeout: 120_000 });
-  const patrolRows = page.locator('[data-testid="ops-patrol-channel"]');
-  report.checks.opsPatrol = {
-    channels: await patrolRows.count(),
-    statuses: (await page.locator('[data-testid="ops-patrol-status"]').allInnerTexts()).map((text) => text.trim()),
-    panelText: clean(await page.locator('[data-testid="ops-patrol-panel"]').innerText()).slice(0, 600),
-  };
-  assert.ok(report.checks.opsPatrol.channels >= 3, "OPS_PATROL_CHANNELS_REQUIRED");
-  assert.ok(report.checks.opsPatrol.panelText.includes("secure-skill"), "OPS_PATROL_RELAY_CHANNEL_REQUIRED");
-  await page.waitForFunction(() => document.querySelector('[data-testid="ops-patrol-panel"]')?.textContent?.includes("巡检历史"), null, { timeout: 30_000 });
-  await page.waitForFunction(() => {
-    const nodes = [...document.querySelectorAll("[data-testid='ops-patrol-status']")];
-    return nodes.length > 0 && nodes.some((node) => /正常|不可用|降级/u.test(node.textContent || ""));
-  }, null, { timeout: 120_000 });
-  await shot("10-ops-patrol");
+  // Old patrol bookmarks must return to the administrator's first available tab.
+  await page.goto(origin + "/admin?tab=dashboard", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => new URL(location.href).searchParams.get("tab") !== "dashboard");
+  assert.equal(await page.getByTestId("ops-patrol-panel").count(), 0);
+  await shot("10-retired-bookmark");
 
   // The admin shell refetches /api/cover-models on every render (~11 GETs),
   // including on unmodified tabs; long sessions therefore hit the global

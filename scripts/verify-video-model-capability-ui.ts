@@ -69,7 +69,7 @@ async function video(p: Page, models: Model[]) {
     if (c.supportsSourceVideoInput) {
       assert.equal(await card.getByText(c.requiresSourceVideo ? /^源视频 \*/u : /^源视频（可选）/u).count(), 1, m.displayName + ": source-video requirement label mismatch");
     }
-    assert.equal(await card.getByText(/^参考音频（最多/u).count(), c.supportsAudioInput ? 1 : 0);
+    assert.equal(await card.getByRole("group", { name: "参考音频", exact: true }).count(), c.supportsAudioInput ? 1 : 0);
     if (!c.supportsImageInput) assert.equal(await card.getByText(/^参考图|^首帧|^尾帧/u).count(), 0, m.displayName + ": image controls leaked");
     if (c.requiresFirstFrame) assert.equal(await card.getByText("首帧 *", { exact: true }).count(), 1, `${m.displayName}: required first-frame control missing; card=${(await card.innerText()).slice(0, 500)}`);
     if (c.requiresLastFrame) assert.equal(await card.getByText("尾帧 *", { exact: true }).count(), 1, `${m.displayName}: required last-frame control missing; card=${(await card.innerText()).slice(0, 500)}`);

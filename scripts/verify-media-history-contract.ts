@@ -26,6 +26,9 @@ assert.equal(mediaHistoryCategoryFromImageSurface({ cover: true }), "cover-studi
 assert.equal(mediaHistoryCategoryFromImageSurface({ agentId: "image-workbench" }), "image-workbench");
 assert.equal(mediaHistoryCategoryFromImageSurface({}), "agent-output");
 assert.equal(mediaHistoryCategoryFromVideoSource({ batchId: "manual-workflow" }), "free-canvas");
+assert.equal(mediaHistoryCategoryFromVideoSource({ clientRequestId: "native_42fcd326-204c-4099-973d-3a03519e75e7_0" }), "publish-center");
+assert.equal(mediaHistoryCategoryFromVideoSource({ clientRequestId: "native-not-a-publishing-key" }), "video-production");
+assert.equal(mediaHistoryCategoryFromImageSurface({ surface: "publish-center-image" }), "publish-center");
 assert.equal(mediaHistoryCategoryFromVideoSource({ storyboard: true, batchId: "manual-workflow" }), "storyboard-workbench");
 assert.equal(mediaHistoryCategoryFromVideoSource({ shortDrama: true }), "short-drama");
 assert.equal(mediaHistoryProjectUuid("batch_1785509647596"), null);
@@ -114,8 +117,9 @@ async function verifySourceContracts() {
   for (const token of [
     '.from("short_drama_projects")',
     "mediaHistoryCategoryFromVideoSource",
-    'freeCanvas ? "/free-canvas"',
-    "expiredCount: snapshot.expiredCount",
+    'source: "自由画布", sourcePath: "/youcai/free-canvas"',
+    'freeCanvas ? "/youcai/free-canvas"',
+    "expiredCount: scope ? null : snapshot.expiredCount",
     'strategy: "image-fallback-video-upstream-lifetime"',
   ]) assert(route.includes(token), `media history route missing ${token}`);
 

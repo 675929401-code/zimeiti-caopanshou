@@ -42,6 +42,18 @@ const CATEGORY_PREFIX: Record<FileCategory, string> = {
   other: "misc/",
 };
 
+function boundedReadMaximum(key: string): number {
+  if (key.startsWith("short-drama/final/") && key.toLowerCase().endsWith(".mp4")) return 128 * 1024 * 1024;
+  if (/^admin-image-publication\/[a-f0-9]{64}\/ivc_[a-f0-9]{64}\/[a-f0-9]{64}\/[a-f0-9]{64}$/u.test(key)) return 30 * 1024 * 1024;
+  return 25 * 1024 * 1024;
+}
+
+function boundedReadError(error?: { statusCode?: number; code?: string; message?: string } | null): Error {
+  if (error?.statusCode === 404 && error.code === "NoSuchKey") return new Error("STORAGE_OBJECT_NOT_FOUND");
+  if (error?.message === "STORAGE_OBJECT_TOO_LARGE" || error?.message === "STORAGE_READ_TIMEOUT") return new Error(error.message);
+  return new Error("STORAGE_OBJECT_READ_FAILED");
+}
+
 export class TencentCOSProvider implements IStorageProvider {
   readonly type: StorageProviderType = "tencent_cos";
 
@@ -225,7 +237,7 @@ export class TencentCOSProvider implements IStorageProvider {
     if (!key || key.startsWith("/") || key.includes("://") || /[\u0000\r\n\\]/u.test(key) || key.split("/").includes("..")) {
       throw new Error("STORAGE_OBJECT_KEY_INVALID");
     }
-    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > (new RegExp("^admin-image-publication/[a-f0-9]{64}/ivc_[a-f0-9]{64}/[a-f0-9]{64}/[a-f0-9]{64}$").test(key)?30:25) * 1024 * 1024
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > boundedReadMaximum(key)
       || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) {
       throw new Error("STORAGE_READ_LIMIT_INVALID");
     }
@@ -256,15 +268,16 @@ export class TencentCOSProvider implements IStorageProvider {
         if (error) { chunks.length = 0; reject(error); }
         else resolve(Buffer.concat(chunks, total));
       };
-      output.on("error", finish);
+      // The SDK emits the transport failure on Output before invoking the callback.
+      output.on("error", (error) => finish(boundedReadError(error)));
       output.once("finish", () => { outputFinished = true; finish(null); });
       try {
         // The SDK aborts its network request when Output emits an error. The
         // authenticated bucket/key read works with COS private cloud DNS too.
         this.cos.getObject({ Bucket: this.bucket, Region: this.region, Key: key, Output: output },
-          (error: Error | null, data: { statusCode?: number } | undefined) => {
+          (error: (Error & { statusCode?: number; code?: string }) | null, data: { statusCode?: number } | undefined) => {
             if (error || data?.statusCode !== 200) {
-              const failure = new Error("STORAGE_OBJECT_READ_FAILED");
+              const failure = boundedReadError(error);
               finish(failure);
               output.destroy(failure);
             } else { requestSucceeded = true; finish(null); }

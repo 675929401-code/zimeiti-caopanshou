@@ -5,7 +5,8 @@ import { authorizeAdminCapability } from "@/lib/server/admin-governance-authorit
 import { appendAdminGovernanceAudit } from "@/lib/server/admin-governance-authority";
 import { invalidateAgentConfigCache } from "@/app/api/llm/llm-state";
 import { invalidateBotsCache } from "@/lib/bots-cache";
-import { updateAgentByRevision } from "@/lib/server/agent-config-cas";
+import { parseExpectedAgentRevision, updateAgentByRevision } from "@/lib/server/agent-config-cas";
+import { visibleAdminAgentRows } from "@/lib/admin-agent-catalog-visibility";
 
 const MODEL_BINDING_COLUMNS = [
   "id",
@@ -97,8 +98,15 @@ export async function POST(request: NextRequest) {
     if (rowsError) throw new Error("读取智能体失败，请稍后重试");
     const agentRows = (rows || []) as AgentRow[];
     const byId = new Map(agentRows.map((row) => [row.id, row]));
+    const { data: categories, error: categoryError } = await client
+      .from("categories")
+      .select("name,visibility,is_active");
+    if (categoryError) {
+      return noStoreJson({ error: "暂时无法核对分类权限，请稍后重试", code: "CATEGORY_ACCESS_UNAVAILABLE" }, 503);
+    }
+    const publicAgentIds = new Set(visibleAdminAgentRows(agentRows, categories || [], false).map((row) => row.id));
     let canManageInternal = true;
-    if (agentRows.some((row) => row.user_access === "hidden")) {
+    if (agentRows.some((row) => !publicAgentIds.has(row.id))) {
       canManageInternal = (await authorizeAdminCapability(request, "internal_tools.manage", {
         requireStepUp: true,
         operation: "agent_batch_model_internal_check",
@@ -119,22 +127,34 @@ export async function POST(request: NextRequest) {
         results.push({ agentId, name: agentId, ok: false, code: "AGENT_NOT_FOUND", error: "智能体不存在或已删除" });
         continue;
       }
-      if (row.user_access === "hidden" && !canManageInternal) {
+      if (!publicAgentIds.has(row.id) && !canManageInternal) {
         failedCount += 1;
-        results.push({ agentId, name: row.name, ok: false, code: "INTERNAL_ACCESS_REQUIRED", error: "该智能体属于内部范围，需要内部工具权限" });
+        results.push({ agentId, name: agentId, ok: false, code: "INTERNAL_ACCESS_REQUIRED", error: "该智能体属于内部范围，需要内部工具权限" });
+        continue;
+      }
+      if (row.source !== "llm") {
+        failedCount += 1;
+        results.push({ agentId, name: row.name, ok: false, code: "UNSUPPORTED_AGENT_SOURCE", error: "仅 LLM 智能体支持批量设置对话模型" });
+        continue;
+      }
+      const expectedRevision = parseExpectedAgentRevision({ expected_revision: expectedRevisions[agentId] });
+      if (expectedRevision === null || expectedRevision !== Number(row.config_revision)) {
+        failedCount += 1;
+        results.push({
+          agentId, name: row.name, ok: false,
+          code: expectedRevision === null ? "EXPECTED_REVISION_REQUIRED" : "REVISION_CONFLICT",
+          error: "配置版本缺失或已变化，请刷新列表后重新确认",
+        });
         continue;
       }
       if (row.model_id === binding.model_id) {
-        results.push({ agentId, name: row.name, ok: true, changed: false, revision: Number(row.config_revision) });
+        results.push({ agentId, name: row.name, ok: true, changed: false, revision: expectedRevision });
         continue;
       }
-      const requestedRevision = Number(expectedRevisions[agentId]);
-      const expectedRevision = Number.isSafeInteger(requestedRevision) && requestedRevision > 0
-        ? requestedRevision
-        : Number(row.config_revision);
       const mutation = await updateAgentByRevision({
         agentId,
         expectedRevision,
+        deletedScope: "active",
         fields: {
           model_id: binding.model_id,
           model: binding.model,

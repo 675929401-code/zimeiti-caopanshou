@@ -4,6 +4,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import path from "node:path";
 import { memberContentAccessDecision } from "../src/lib/member-content-access";
+import { STORYBOARD_WORKSPACE_SURFACE } from "../src/lib/storyboard-workspace-access";
 
 const root = process.cwd();
 const read = (relativePath: string) => fs.readFileSync(path.join(root, relativePath), "utf8");
@@ -151,14 +152,17 @@ async function verifyStorageDiscoveryExecution() {
       async limit() { events.push(filters.user_id ? "own" : "broad"); return { data: result(), error: null }; } };
     return query;
   } };
-  const context = { Response, NextResponse: { json: Response.json },
+  const context = { Response, NextResponse: { json: Response.json }, STORYBOARD_WORKSPACE_SURFACE,
     authorizeVideoMediaRequest: async () => ({ ok: true, user: { userId: "actor", role } }),
     getSupabaseClient: () => client,
     authorizeMemberContentDiscovery: async () => { events.push("discovery"); return discoveryAllowed ? { ok: true } : { ok: false, response: Response.json({}, { status: 403 }) }; },
     authorizeMemberContentAccess: async (_request: Request, identity: unknown, owner: string) => { events.push(`content:${owner}`); return contentAllowed ? { ok: true, deliveryIdentity: identity } : { ok: false, response: Response.json({}, { status: 403 }) }; },
   };
   vm.createContext(context); vm.runInContext(js, context);
-  const execute = (context as typeof context & { canAccessVideoTask: (request: Request, id: string) => Promise<{ task?: { id: string; user_id: string }; status?: number } | null> }).canAccessVideoTask;
+  const { canAccessVideoTask } = context as typeof context & {
+    canAccessVideoTask: (request: Request, id: string, surface: null) => Promise<{ task?: { id: string; user_id: string }; status?: number } | null>;
+  };
+  const execute = (request: Request, id: string) => canAccessVideoTask(request, id, null);
   const request = new Request("http://fixture.local/api/video/storage/task");
   rows = [{ id: "task", user_id: "actor" }];
   assert.equal((await execute(request, "task"))?.task?.id, "task"); assert.deepEqual(events, ["own", "content:actor"]);

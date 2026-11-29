@@ -12,20 +12,25 @@ import {
 } from "@/lib/server/member-content-authority";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { isPersistentVideoUri, resolvePersistentVideoUri } from "@/lib/video-persistence";
-import { isStoryboardArchiveExpired, usableStoryboardArchive, type StoryboardArchiveTask } from "@/lib/storyboard-video-archive-policy";
+import { isStoryboardArchiveExpired, isStoryboardVideoTask, usableStoryboardArchive, type StoryboardArchiveTask } from "@/lib/storyboard-video-archive-policy";
+import { isOwnedVideoPageTask } from "@/lib/server/video-workspace-source";
+import type { VideoHistorySurface } from "@/lib/video-history-policy";
+import { STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
 import { isVideoHistoryExplicitlyHidden, type VideoHistoryPolicyItem } from "@/lib/video-history-policy";
 import {
   createVideoAccessTicket,
   type VideoAccessIdentity,
 } from "@/lib/video-access-ticket";
 
-async function redirectToOriginProxy(_req: NextRequest, taskId: string, identity: VideoAccessIdentity) {
+async function redirectToOriginProxy(taskId: string, identity: VideoAccessIdentity, surface: VideoHistorySurface | null) {
   const params = new URLSearchParams({ id: taskId, source: "origin" });
+  if (surface) params.set("surface", surface);
   params.set("media_ticket", await createVideoAccessTicket({
     taskId,
     userId: identity.userId,
     role: identity.role,
     scope: "playback",
+    videoPage: surface === "video-page",
   }));
   // Keep the redirect same-origin without trusting Host/X-Forwarded-* input.
   // A relative Location is valid for HTTP redirects and cannot be turned into
@@ -45,18 +50,20 @@ type StorageTask = StoryboardArchiveTask & VideoHistoryPolicyItem & {
   user_id: string;
   storage_url?: string | null;
   source_expired_at?: string | null;
+  batch_id?: string | null;
+  client_request_id?: string | null;
 };
 
 type AuthorizedStorageTask = { task: StorageTask; identity: VideoAccessIdentity };
 
-async function canAccessVideoTask(req: NextRequest, taskId: string): Promise<AuthorizedStorageTask | Response | null> {
+async function canAccessVideoTask(req: NextRequest, taskId: string, surface: VideoHistorySurface | null): Promise<AuthorizedStorageTask | Response | null> {
   const authorization = await authorizeVideoMediaRequest(req, taskId, "playback");
   if (!authorization.ok) return authorization.response;
   const identity = authorization.user;
 
   const supabase = getSupabaseClient();
   const findTask = async (allowCrossMember: boolean): Promise<StorageTask | null> => {
-    const fields = "id,user_id,storage_url,task_label,status,completed_at,created_at,source_expired_at,history_hidden_at,storyboard_archive_expires_at,storyboard_archive_state";
+    const fields = "id,user_id,storage_url,task_label,status,completed_at,created_at,source_expired_at,history_hidden_at,storyboard_archive_expires_at,storyboard_archive_state,batch_id,client_request_id";
     let byLocalQuery = supabase
       .from("video_tasks")
       .select(fields)
@@ -86,7 +93,7 @@ async function canAccessVideoTask(req: NextRequest, taskId: string): Promise<Aut
   let task: StorageTask | null;
   try {
     task = await findTask(false);
-    if (!task && identity.role === "admin") {
+    if (!task && !surface && identity.role === "admin") {
       const discovery = await authorizeMemberContentDiscovery(
         req,
         identity,
@@ -95,11 +102,12 @@ async function canAccessVideoTask(req: NextRequest, taskId: string): Promise<Aut
       if (!discovery.ok) return discovery.response;
       task = await findTask(true);
     }
+    if (surface === "video-page" && task && !await isOwnedVideoPageTask(identity.userId, task)) task = null;
   } catch {
     return NextResponse.json({ error: "视频权限暂时无法核验" }, { status: 503 });
   }
 
-  if (!task) return null;
+  if (!task || (surface === STORYBOARD_WORKSPACE_SURFACE && !isStoryboardVideoTask(task))) return null;
   const contentAccess = await authorizeMemberContentAccess(
     req,
     identity,
@@ -120,12 +128,15 @@ export async function GET(
     return NextResponse.json({ error: "无效的任务 ID" }, { status: 400 });
   }
 
-  const access = await canAccessVideoTask(req, taskId);
+  const requestedSurface = req.nextUrl.searchParams.get("surface");
+  const surface = requestedSurface === STORYBOARD_WORKSPACE_SURFACE || requestedSurface === "video-page" ? requestedSurface : null;
+  const access = await canAccessVideoTask(req, taskId, surface);
   if (access instanceof Response) return access;
   if (!access) {
-    return NextResponse.json({ error: "无权访问该视频" }, { status: 403 });
+    return NextResponse.json({ error: "无权访问该视频" }, { status: surface ? 404 : 403 });
   }
   const { task, identity } = access;
+  if (surface && task.status !== "completed") return NextResponse.json({ error: "任务尚未完成" }, { status: 409 });
   if (isVideoHistoryExplicitlyHidden(task) || isStoryboardArchiveExpired(task)
     || (task.source_expired_at && !usableStoryboardArchive(task))) {
     return NextResponse.json({ error: isVideoHistoryExplicitlyHidden(task)
@@ -142,5 +153,5 @@ export async function GET(
     response.headers.set("Vary", "Cookie, Authorization");
     return response;
   }
-  return redirectToOriginProxy(req, String(task.id), identity);
+  return redirectToOriginProxy(String(task.id), identity, surface);
 }

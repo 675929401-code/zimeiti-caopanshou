@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  PUBLISHING_COMMERCIAL_PLATFORMS as PUBLISHING_PLATFORMS,
+  PUBLISHING_COMMERCIAL_PLATFORMS as PUBLISHING_COMMERCIAL_PLATFORMS,
   PublishingAdminActionSchema,
   PublishingAdminStateSchema,
   PublishingConfigInputSchema,
@@ -12,17 +12,18 @@ import {
 import { safeLocalStorageGet } from "@/lib/utils";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import styles from "./PublishingAdminTab.module.css";
+import { PublishingPlatformDirectory } from "./PublishingPlatformDirectory";
 import PublishingNativeReadiness from "./PublishingNativeReadiness";
 import PublishingCashPricing from "./PublishingCashPricing";
 
 type ConfigInput = Extract<PublishingAdminAction, { action: "save-config" }>["config"];
-type Props = { onDirtyChange?: (dirty: boolean) => void; accessEpoch?: string };
-type ReadOptions = { replaceConfig?: boolean };
+type Props = { onDirtyChange?: (dirty: boolean) => void; accessEpoch?: string; locked?: boolean; onUnlock?: () => void; embedded?: boolean };
+type ReadOptions = { replaceConfig?: boolean; expectedConfig?: ConfigInput };
 
 const linkLabels: Record<keyof ConfigInput["operatorLinks"], string> = {
   officialUrl: "服务官网", apiKeyUrl: "官方 API Key 与用量页", docsUrl: "发布流程与计费说明", contactUrl: "官方联系入口", pluginUrl: "官方插件安装入口",
 };
-const platformName = (key: string) => PUBLISHING_PLATFORMS.find((platform) => platform.key === key)?.name ?? key;
+const platformName = (key: string) => PUBLISHING_COMMERCIAL_PLATFORMS.find((platform) => platform.key === key)?.name ?? key;
 const dateText = (value: string | null | undefined) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString("zh-CN") : "尚未登记";
 const moneyText = (cents: number) => (cents / 100).toLocaleString("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: 2 });
 const toLocalTime = (value: string | null) => {
@@ -35,6 +36,18 @@ const configEditor = (config: PublishingAdminState["config"]): ConfigInput => ({
   enabledPlatforms: [...config.enabledPlatforms], announcement: config.announcement, operatorLinks: { ...config.operatorLinks },
   procurementNotes: config.procurementNotes, procurementVerifiedAt: config.procurementVerifiedAt,
 });
+function sameSavedPublishingConfig(latest: PublishingAdminState["config"], expected: ConfigInput) {
+  return latest.version > expected.expectedVersion
+    && latest.executionEnabled === expected.executionEnabled
+    && latest.salesEnabled === expected.salesEnabled
+    && latest.announcement === expected.announcement
+    && latest.procurementNotes === expected.procurementNotes
+    && (latest.procurementVerifiedAt ? Date.parse(latest.procurementVerifiedAt) : null)
+      === (expected.procurementVerifiedAt ? Date.parse(expected.procurementVerifiedAt) : null)
+    && latest.enabledPlatforms.length === expected.enabledPlatforms.length
+    && latest.enabledPlatforms.every((key, index) => key === expected.enabledPlatforms[index])
+    && (Object.keys(linkLabels) as (keyof ConfigInput["operatorLinks"])[]).every(key => latest.operatorLinks[key] === expected.operatorLinks[key]);
+}
 const record = (value: unknown): Record<string, unknown> | null => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
 
 class PublishingRequestError extends Error {
@@ -63,7 +76,7 @@ async function requestPublishing(action?: PublishingAdminAction): Promise<unknow
   } finally { window.clearTimeout(timer); }
 }
 
-export default function PublishingAdminTab({ onDirtyChange, accessEpoch = "" }: Props = {}) {
+export default function PublishingAdminTab({ onDirtyChange, accessEpoch = "", locked = false, onUnlock, embedded = false }: Props = {}) {
   const [snapshot, setSnapshot] = useState<PublishingAdminState | null>(null);
   const [config, setConfig] = useState<ConfigInput | null>(null);
   const [configDirty, setConfigDirty] = useState(false);
@@ -101,6 +114,10 @@ export default function PublishingAdminTab({ onDirtyChange, accessEpoch = "" }: 
       if (!result.success) throw new Error("发布管理响应未通过共享合同校验，请检查服务端版本后重新读取。");
       if (sequence !== readSequence.current) return false;
       const latest = result.data; setSnapshot(latest); setFailed(false); setUncertain(false);
+      if (options.expectedConfig && !sameSavedPublishingConfig(latest.config, options.expectedConfig)) {
+        setConflict({ config: true });
+        return false;
+      }
       if (options.replaceConfig || !dirtyRef.current.config) {
         replaceConfig(configEditor(latest.config)); setConflict((current) => ({ ...current, config: false }));
       } else if (configRef.current?.expectedVersion !== latest.config.version) {
@@ -120,11 +137,11 @@ export default function PublishingAdminTab({ onDirtyChange, accessEpoch = "" }: 
   useEffect(() => { invalidateAccess(); setSaving(null); setSnapshot(null); setConfig(null); configRef.current = null; dirtyRef.current.config = false; setConfigDirty(false); setNotice(""); setConflict({ config: false }); void load({ replaceConfig: true }); return invalidateAccess; }, [load, accessEpoch, invalidateAccess]);
 
   const save = async (action: Extract<PublishingAdminAction, { action: "save-config" }>) => {
-    if (writeLock.current || !snapshot || reading || uncertain) return;
+    if (locked || writeLock.current || !snapshot || reading || uncertain) return;
     const generation = accessGeneration.current;
     const parsed = PublishingAdminActionSchema.safeParse(action);
-    if (!parsed.success) {
-      setFailed(true); setNotice(`请检查填写内容：${parsed.error.issues.map((issue) => issue.message).join("；")}`); return;
+    if (!parsed.success || parsed.data.action !== "save-config") {
+      setFailed(true); setNotice(`请检查填写内容：${parsed.success ? "操作类型不匹配" : parsed.error.issues.map((issue) => issue.message).join("；")}`); return;
     }
     const confirmation = `确认保存发布服务配置？\n外部执行：${action.config.executionEnabled ? "申请启用" : "关闭"}\n开放平台：${action.config.enabledPlatforms.map(platformName).join("、") || "无"}\n旧套餐销售设置保持不变；本操作不会设置现金单价或扣款。\n运行环境的执行准入仍由服务器控制。`;
     if (!window.confirm(confirmation)) return;
@@ -132,10 +149,10 @@ export default function PublishingAdminTab({ onDirtyChange, accessEpoch = "" }: 
     let accepted = false;
     try {
       await requestPublishing(parsed.data); if (generation !== accessGeneration.current) return; accepted = true;
-      const verified = await load({ replaceConfig: true });
+      const verified = await load({ replaceConfig: true, expectedConfig: parsed.data.config });
       if (generation !== accessGeneration.current) return;
       if (!verified) { setUncertain(true); setNotice("服务器已接受保存，但最新状态未能读回。编辑内容已保留，请读取最新状态核对后再继续。"); }
-      else setNotice("服务配置已保存并读回；实际执行仍受运行环境准入控制。");
+      else setNotice("平台设置已保存并读回。会员刷新发布中心后可看到新的名单和顺序。");
     } catch (error) {
       if (generation !== accessGeneration.current) return;
       setFailed(true);
@@ -154,26 +171,38 @@ export default function PublishingAdminTab({ onDirtyChange, accessEpoch = "" }: 
     } finally { writeLock.current = false; if (generation === accessGeneration.current) setSaving(null); }
   };
 
+  const movePlatform = (index: number, delta: number) => {
+    if (!config || index + delta < 0 || index + delta >= config.enabledPlatforms.length) return;
+    const next = [...config.enabledPlatforms];
+    [next[index], next[index + delta]] = [next[index + delta], next[index]];
+    updateConfig({ enabledPlatforms: next });
+  };
+  const hiddenPlatforms = PUBLISHING_COMMERCIAL_PLATFORMS.filter(platform => !config?.enabledPlatforms.includes(platform.key));
+
   const resetConfig = () => {
     if (!snapshot || (configDirty && !window.confirm("确认放弃当前服务配置的未保存修改，并载入最新已保存配置？"))) return;
     replaceConfig(configEditor(snapshot.config)); setConflict((current) => ({ ...current, config: false }));
   };
-  const disabled = reading || Boolean(saving) || !snapshot || !snapshot.schemaReady || uncertain;
+  const disabled = locked || reading || Boolean(saving) || !snapshot || !snapshot.schemaReady || uncertain;
   const runtimeReady = Boolean(snapshot?.config.runtimeExecutionEnabled);
   const taskStatus = (task: PublishingAdminState["tasks"][number]) => task.status === "awaiting_receipt" ? "等待浏览器回执" : task.status === "unknown" ? "结果未知，待核对" : task.reportedSuccess === true ? "浏览器报告成功" : task.reportedSuccess === false ? "浏览器报告失败" : "浏览器已回报";
 
   return <div className={styles.root} data-testid="publishing-admin">
-    <header className={styles.header}><div><span className={styles.eyebrow}>发布服务 · 平台运营</span><h2>发布中心管理</h2><p>站方统一配置发布通道、采购与账号授权。供应商凭据、用量和运营诊断仅在管理端维护，会员工作台只显示自身现金余额。</p></div><button type="button" className={styles.button} disabled={reading || Boolean(saving)} onClick={() => { setNotice(""); void load(); }}>{reading ? "读取中…" : "读取最新状态"}</button></header>
+    <header className={styles.header}>
+      {embedded ? <h3>发布平台管理</h3> : <h2>发布平台管理</h2>}
+      <div className={styles.headerActions}>
+        <button type="button" className={styles.button} disabled={reading || Boolean(saving)} onClick={() => { setNotice(""); void load(); }}>{reading ? "读取中…" : "读取最新状态"}</button>
+        {locked && onUnlock && <button type="button" className={styles.primaryButton} onClick={onUnlock}>解锁后编辑平台设置</button>}
+      </div>
+    </header>
     {notice && <p role={failed ? "alert" : "status"} className={styles.notice} data-error={failed}>{notice}</p>}
     {uncertain && <p className={styles.notice}>当前写入结果尚待核对，保存按钮已暂停。读取最新状态会保留未保存输入；涉及版本变化时，需要明确载入最新版本。</p>}
-
-    <PublishingNativeReadiness accessEpoch={accessEpoch} />
 
     <section className={styles.panel} data-testid="publishing-service-config">
       <div className={styles.sectionHeading}><div><h3>服务状态与渠道</h3><p>发布执行与运行环境分别控制。此处管理通道准入，不创建会员套餐或发放额度。</p></div><span className={styles.badge}>配置 v{snapshot?.config.version ?? "—"}</span></div>
       <div className={styles.statusGrid}>
         <div className={styles.statusCard}><span>运行环境准入</span><strong>{snapshot ? runtimeReady ? "执行门禁已开放" : "执行门禁未开放" : "等待授权读取"}</strong><small>{snapshot ? runtimeReady ? "仍需管理员开启执行，并完成平台与插件配置。" : "需要服务端配置 PUBLISHING_EXTERNAL_EXECUTION_ENABLED。管理页开关不能改变此状态。" : "使用主站当前管理员身份读取真实状态。"}</small></div>
-        <div className={styles.statusCard}><span>当前已保存配置</span><strong>{snapshot ? snapshot.config.executionEnabled ? "外部执行已启用" : "外部执行已关闭" : "等待授权读取"}</strong><small>{snapshot ? `开放平台：${snapshot.config.enabledPlatforms.map(platformName).join("、") || "无"}。` : "执行状态从主站实际配置读取。"}</small></div>
+        <div className={styles.statusCard}><span>当前已保存配置</span><strong>{snapshot ? snapshot.config.executionEnabled ? "外部执行已启用" : "外部执行已关闭" : "等待授权读取"}</strong><small>{snapshot ? `已开放 ${snapshot.config.enabledPlatforms.length} 个平台，显示顺序见下方名单。` : "执行状态从主站实际配置读取。"}</small></div>
         <div className={styles.statusCard}><span>会员与发布通道</span><strong>按账号与通道逐次核验</strong><small>插件授权与官方 API 使用各自的连接准入。目录已列出不代表账号已授权或真实发布已验收。</small></div>
       </div>
       {!snapshot && <p className={styles.quietNotice}>{reading ? "正在读取管理员权限与发布配置…" : "配置暂不可读取。请按上方返回的实际原因处理后，读取最新状态。"}</p>}
@@ -182,15 +211,40 @@ export default function PublishingAdminTab({ onDirtyChange, accessEpoch = "" }: 
         <div className={styles.switchGrid}>
           <label className={styles.switch}><input data-testid="publishing-execution-toggle" type="checkbox" checked={config.executionEnabled} disabled={disabled || conflict.config} onChange={(event) => updateConfig({ executionEnabled: event.target.checked })} /><span><strong>允许外部执行</strong><small>管理员保存后仍需运行环境与平台授权共同放行。</small></span></label>
         </div>
-        <fieldset className={styles.fieldset} disabled={disabled || conflict.config}><legend>开放发布平台</legend><div className={styles.platforms}>{PUBLISHING_PLATFORMS.map((platform) => <label key={platform.key} className={styles.platform} data-selected={config.enabledPlatforms.includes(platform.key)}><input type="checkbox" checked={config.enabledPlatforms.includes(platform.key)} onChange={(event) => updateConfig({ enabledPlatforms: event.target.checked ? [...config.enabledPlatforms, platform.key] : config.enabledPlatforms.filter((key) => key !== platform.key) })} />{platform.name}</label>)}</div></fieldset>
+        <fieldset className={styles.fieldset} disabled={disabled || conflict.config} data-testid="publishing-platform-directory">
+          <legend>会员端平台卡片</legend>
+          {config.expectedVersion === 0 && <p className={styles.help}>首次保存后，会员页开始使用此处的显示名单和顺序。</p>}
+          <p className={styles.help}>勾选后显示，顺序从上到下。保存后会员重新打开或刷新发布中心可见。隐藏的平台仍可从历史记录查到已有原单。</p>
+          <ol aria-label="已显示平台顺序" className={styles.platformOrder}>
+            {config.enabledPlatforms.map((key, index) => <li key={key} className={styles.platformRow}>
+              <label className="flex flex-1 items-center gap-2"><input type="checkbox" checked aria-label={"显示" + platformName(key)}
+                onChange={() => updateConfig({ enabledPlatforms: config.enabledPlatforms.filter(item => item !== key) })} />
+                <span>{platformName(key)}</span></label>
+              <button type="button" className="px-2 disabled:opacity-35" aria-label={"上移" + platformName(key)} disabled={index === 0} onClick={() => movePlatform(index, -1)}>↑</button>
+              <button type="button" className="px-2 disabled:opacity-35" aria-label={"下移" + platformName(key)} disabled={index === config.enabledPlatforms.length - 1} onClick={() => movePlatform(index, 1)}>↓</button>
+            </li>)}
+          </ol>
+          {hiddenPlatforms.length > 0 && <div className="flex flex-wrap gap-2" aria-label="隐藏的平台">
+            {hiddenPlatforms.map(platform => <label key={platform.key} className="flex items-center gap-2 rounded-md border border-[var(--border)] px-2.5 py-1.5">
+              <input type="checkbox" checked={false} aria-label={"显示" + platform.name} onChange={() => updateConfig({ enabledPlatforms: [...config.enabledPlatforms, platform.key] })} />
+              {platform.name}
+            </label>)}
+          </div>}
+        </fieldset>
         <label className={styles.label}>会员可见服务说明<textarea rows={3} maxLength={2000} value={config.announcement} disabled={disabled || conflict.config} onChange={(event) => updateConfig({ announcement: event.target.value })} /><small>请说明当前开放状态、适用渠道和使用要求，避免承诺尚未接通的云端能力。</small></label>
-        <div className={styles.actions}><button data-testid="publishing-config-save" type="submit" className={styles.primaryButton} disabled={disabled || !configDirty || conflict.config}>{saving === "config" ? "保存并核对中…" : "保存服务配置"}</button><button type="button" className={styles.button} disabled={reading || Boolean(saving) || !snapshot} onClick={resetConfig}>载入最新配置</button><span>{conflict.config ? "版本已变化，请核对后载入最新配置。" : configDirty ? "配置有未保存修改" : "编辑区与已读取配置一致"}</span></div>
+        <div className={styles.actions}><button data-testid="publishing-config-save" type="submit" className={styles.primaryButton} disabled={disabled || !configDirty || conflict.config}>{saving === "config" ? "保存并核对中…" : "保存平台设置"}</button><button type="button" className={styles.button} disabled={reading || Boolean(saving) || !snapshot} onClick={resetConfig}>载入最新配置</button><span>{conflict.config ? "版本已变化，请核对后载入最新配置。" : configDirty ? "配置有未保存修改" : "编辑区与已读取配置一致"}</span></div>
       </form>}
     </section>
+
+    {snapshot && <PublishingPlatformDirectory visible={snapshot.config.enabledPlatforms} version={snapshot.config.version} accessEpoch={accessEpoch} />}
 
     <PublishingCashPricing accessEpoch={accessEpoch} onDirtyChange={setPricingDirty} />
 
     <details className={styles.panel} data-testid="publishing-plan-history"><summary>历史发布套餐记录 · 只读</summary><p className={styles.help}>保留旧方案及购买记录用于核对。本页不再新建、修改或销售次数套餐；现有账务记录保持原样。</p>{snapshot?.plans.length ? <div className={styles.planList}>{snapshot.plans.map(entry => <div className={styles.resource} key={entry.id}><strong>{entry.name}</strong><p>v{entry.version} · {moneyText(entry.priceCents)} · {entry.quota} 次 · {entry.validDays} 天</p><p>{entry.platforms.map(platformName).join("、")}</p><span className={styles.badge}>{entry.enabled ? "历史配置为启用" : "已停用"}</span></div>)}</div> : <p className={styles.empty}>{snapshot ? "没有历史套餐记录。" : "读取管理状态后显示。"}</p>}</details>
+
+    <details className={styles.details}><summary>查看渠道连接与执行状态</summary>
+      <PublishingNativeReadiness accessEpoch={accessEpoch} />
+    </details>
 
     <section className={styles.panel} data-testid="publishing-procurement">
       <div className={styles.sectionHeading}><div><h3>站方采购与官方资料</h3><p>三类资源分别核验；公开文档不等于已采购、已开通或已取得白标许可。本页不读取供应商余额，也不代发采购订单。</p></div><span className={styles.badge} data-tone="pending">商业条件需站方确认</span></div>

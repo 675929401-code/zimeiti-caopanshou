@@ -110,7 +110,6 @@ Object.defineProperty(globalThis, "window", {
   configurable: true,
   value: { localStorage: storage },
 });
-let observedCoverPointer = "";
 await runCoverGeneration({
   userId: "new-cover-user",
   token: "fixture-token",
@@ -128,6 +127,7 @@ await runCoverGeneration({
   },
   task: {
     id: "cover-task-fixture",
+    renderPlan: { title: "敏感标题", subtitle: "", aspectRatio: "3:4", layoutTemplateId: "gaoding-012", animationStyleId: "photo-real" },
     ratio: "3:4",
     title: "敏感标题",
     subtitle: "",
@@ -140,17 +140,10 @@ await runCoverGeneration({
   },
   storage,
   onState: () => {},
-  fetcher: async () => {
-    observedCoverPointer = storage.getItem("cover-generation:v1:new-cover-user") || "";
-    return new Response(JSON.stringify({
-      code: "IMAGE_MODEL_PUBLICATION_REQUIRED",
-      error: "模型未发布",
-      upstreamCalled: false,
-      billed: false,
-      taskSubmitted: false,
-    }), { status: 409, headers: { "Content-Type": "application/json" } });
-  },
+  fetcher: async () => { throw new Error("fixture: server claim response interrupted"); },
 });
+const observedCoverPointer = storage.getItem("cover-generation:v1:new-cover-user") || "";
+assert.ok(observedCoverPointer.includes("cover_"), "an interrupted claim must retain its opaque recovery key");
 for (const forbidden of [sensitiveText, "敏感标题", "prompt", "briefText", "referenceImageUrls", "data:image", "blob:"]) {
   assert.equal(observedCoverPointer.includes(forbidden), false, "new cover attempt pointer retained sensitive field: " + forbidden);
 }
@@ -185,7 +178,7 @@ const [officialScript, youcaiScript, legacyScript, filmStudio, submissionStorage
   source("src/lib/image-workbench-transfer.ts"),
   source("src/components/storyboard-workbench.tsx"),
   source("src/lib/cover-generation-attempt.ts"),
-  source("src/components/image-workbench.tsx"),
+  source("src/app/api/image-workbench/persist/route.ts"),
   source("src/contexts/app-context.tsx"),
 ]);
 
@@ -209,12 +202,12 @@ assert.equal(transfer.includes("window.localStorage.setItem(workbenchUserStorage
 assert.match(transfer, /IMAGE_WORKBENCH_TRANSFER_TTL_MS/u);
 assert.ok(storyboard.includes("createStoryboardPersistenceSnapshot(run)"));
 assert.match(cover, /history: \[\]/u);
-assert.ok(cover.includes("serializedAttemptState(reference)"));
+assert.ok(cover.includes("serializedAttemptState(reference, state.history)"));
 assert.ok(cover.includes("inMemoryPendingCoverRequests"));
 assert.equal(cover.includes("JSON.stringify(browserState)"), false);
-assert.ok(imageWorkbench.includes("createBrowserImageAttemptReferences(jobs)"));
-assert.ok(imageWorkbench.includes("parseBrowserImageAttemptReferences(parsed)"));
-assert.equal(imageWorkbench.includes("JSON.stringify(unresolved)"), false);
+assert.ok(imageWorkbench.includes("authorizeCurrentApiUser("));
+assert.ok(imageWorkbench.includes('.eq("user_id", payload.userId)'));
+assert.ok(imageWorkbench.includes("ensureImageWorkbenchHistory("));
 assert.equal(appContext.includes("getCachedConversation(conversationId"), false);
 
 console.log(JSON.stringify({

@@ -8,16 +8,13 @@ import {
   SecurityEventReliabilityError,
   securityEventReliabilityErrorStatus,
 } from "@/lib/server/security-event-reliability";
-import { getServerSecret, safeCompareSecret } from "@/lib/server-secrets";
+import { safeCompareSecret } from "@/lib/server-secrets";
+import { getSecurityEventDeliveryKey } from "@/lib/server/security-event-producer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_BODY_BYTES = 16_384;
-
-function getInternalSecret(): string | null {
-  return getServerSecret("SECURITY_INTERNAL_KEY");
-}
 
 function jsonResponse(body: Record<string, unknown>, status: number) {
   return new Response(JSON.stringify(body), {
@@ -39,7 +36,7 @@ function parseContentLength(value: string | null): number | null {
 export async function POST(request: Request) {
   try {
     const internalKey = request.headers.get("x-internal-key");
-    const expectedKey = getInternalSecret();
+    const expectedKey = getSecurityEventDeliveryKey();
     if (!expectedKey || !safeCompareSecret(internalKey, expectedKey)) {
       return jsonResponse({ accepted: false, durable: false, error: "Forbidden" }, 403);
     }

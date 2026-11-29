@@ -36,7 +36,7 @@ export interface SloMetricDefinition {
   queryVersion: string;
   alertThreshold: SloMetricAlertThreshold;
   freshnessTargetSeconds: number;
-  drilldownUrl: string;
+  drilldownUrl: string | null;
 }
 
 export interface SloMetricCurrentValue {
@@ -159,8 +159,8 @@ function isRegistryItem(value: unknown): value is SloMetricRegistryItem {
     value.denominator,
     value.grain,
     value.queryVersion,
-    value.drilldownUrl,
   ].every((entry) => typeof entry === "string")
+    && (value.drilldownUrl === null || typeof value.drilldownUrl === "string")
     && typeof value.section === "string" && sections.has(value.section)
     && typeof value.unit === "string" && units.has(value.unit)
     && isStringArray(value.exclusions)
@@ -314,22 +314,22 @@ export const SLO_METRIC_REGISTRY: readonly SloMetricDefinition[] = [
   metric({
     id: "tasks.observed", section: "tasks", name: "任务记录", businessObjective: "掌握五类生产任务的可观测覆盖", owner: "AI 生产运维",
     formula: "五类耐久任务表窗口内有界记录数之和", numerator: "有界读取到的任务记录数", denominator: "不适用", unit: "count", grain: "统计窗口/任务",
-    exclusions: ["窗口外任务", "未耐久落库的浏览器状态"], dataSources: TASK_SOURCES, alertThreshold: { warning: "任一任务源部分覆盖", critical: "任一关键任务源全部不可用" }, freshnessTargetSeconds: 180, drilldownUrl: "/admin?tab=health",
+    exclusions: ["窗口外任务", "未耐久落库的浏览器状态"], dataSources: TASK_SOURCES, alertThreshold: { warning: "任一任务源部分覆盖", critical: "任一关键任务源全部不可用" }, freshnessTargetSeconds: 180, drilldownUrl: null,
   }),
   metric({
     id: "tasks.success-rate", section: "tasks", name: "明确终态成功率", businessObjective: "衡量已有明确终态的交付成功率", owner: "AI 生产运维",
     formula: "明确成功 ÷（明确成功 + 明确失败）×100%", numerator: "succeeded/completed/delivered/success 且未 held 的任务", denominator: "明确成功 + failed/error", unit: "percent", grain: "统计窗口/任务终态",
-    exclusions: ["unknown", "failed_unknown", "reconciliation_required", "recovery_required", "completed+held"], dataSources: TASK_SOURCES, alertThreshold: { warning: "<98%", critical: "<90% 或关键来源不可用" }, freshnessTargetSeconds: 180, drilldownUrl: "/admin?tab=health",
+    exclusions: ["unknown", "failed_unknown", "reconciliation_required", "recovery_required", "completed+held"], dataSources: TASK_SOURCES, alertThreshold: { warning: "<98%", critical: "<90% 或关键来源不可用" }, freshnessTargetSeconds: 180, drilldownUrl: null,
   }),
   metric({
     id: "tasks.failed", section: "tasks", name: "明确失败任务", businessObjective: "发现可确认失败的交付", owner: "AI 生产运维",
     formula: "state/status 为 failed 或 error 的任务数", numerator: "明确失败任务数", denominator: "不适用", unit: "count", grain: "统计窗口/任务",
-    exclusions: ["未知终态", "需对账或恢复的任务"], dataSources: TASK_SOURCES, alertThreshold: { warning: ">=1", critical: ">=10" }, freshnessTargetSeconds: 180, drilldownUrl: "/admin?tab=health",
+    exclusions: ["未知终态", "需对账或恢复的任务"], dataSources: TASK_SOURCES, alertThreshold: { warning: ">=1", critical: ">=10" }, freshnessTargetSeconds: 180, drilldownUrl: null,
   }),
   metric({
     id: "tasks.needs-attention", section: "tasks", name: "待核对/待交付", businessObjective: "聚合必须人工跟进的任务", owner: "AI 生产运维",
     formula: "特殊未知态 + completed 且 delivery_state=held", numerator: "需人工跟进任务数", denominator: "不适用", unit: "count", grain: "统计窗口/任务",
-    exclusions: ["明确成功且已交付", "明确失败"], dataSources: TASK_SOURCES, alertThreshold: { warning: ">=1", critical: ">=5" }, freshnessTargetSeconds: 180, drilldownUrl: "/admin?tab=health",
+    exclusions: ["明确成功且已交付", "明确失败"], dataSources: TASK_SOURCES, alertThreshold: { warning: ">=1", critical: ">=5" }, freshnessTargetSeconds: 180, drilldownUrl: null,
   }),
 
   metric({
@@ -375,40 +375,40 @@ export const SLO_METRIC_REGISTRY: readonly SloMetricDefinition[] = [
   }),
 
   metric({
-    id: "operations.error-rate", section: "operations", name: "运行错误率", businessObjective: "监测跨业务请求错误比例", owner: "平台运维",
-    formula: "outcome=error 的飞行事件 ÷ 有界飞行事件 ×100%", numerator: "错误飞行事件数", denominator: "有界飞行事件总数", unit: "percent", grain: "统计窗口/飞行事件",
-    exclusions: ["无耐久飞行事件的请求", ...WINDOW_EXCLUSIONS], dataSources: ["operation_flight_events"], alertThreshold: { warning: ">=1%", critical: ">=5% 或来源不可用" }, freshnessTargetSeconds: 60, drilldownUrl: "/admin?tab=health",
+    id: "operations.fault-count", section: "operations", name: "故障记录数", businessObjective: "跟踪已经采集的跨业务故障", owner: "平台运维",
+    formula: "统计窗口内 capture=fault-v1 的故障记录计数", numerator: "故障记录数", denominator: "不适用", unit: "count", grain: "统计窗口/故障事件",
+    exclusions: ["正常操作、主动取消及记录器启用前的旧事件", ...WINDOW_EXCLUSIONS], dataSources: ["operation_flight_events"], alertThreshold: { warning: "按业务观察基线", critical: "来源不可用" }, freshnessTargetSeconds: 60, drilldownUrl: null,
   }),
   metric({
-    id: "operations.p95-duration", section: "operations", name: "P95 业务耗时", businessObjective: "发现影响用户感知的慢请求", owner: "平台运维",
-    formula: "有 duration_ms 飞行事件的 95 分位", numerator: "排序后的第 95 百分位耗时", denominator: "有 duration_ms 的事件集合", unit: "milliseconds", grain: "统计窗口/飞行事件",
-    exclusions: ["缺少 duration_ms 的事件", ...WINDOW_EXCLUSIONS], dataSources: ["operation_flight_events"], alertThreshold: { warning: ">=3000ms", critical: ">=10000ms 或来源不可用" }, freshnessTargetSeconds: 60, drilldownUrl: "/admin?tab=health",
+    id: "operations.p95-duration", section: "operations", name: "故障耗时 P95", businessObjective: "识别长耗时故障", owner: "平台运维",
+    formula: "有 duration_ms 的故障事件耗时的 95 分位", numerator: "排序后的第 95 百分位耗时", denominator: "有 duration_ms 的事件集合", unit: "milliseconds", grain: "统计窗口/飞行事件",
+    exclusions: ["缺少 duration_ms 的事件", ...WINDOW_EXCLUSIONS], dataSources: ["operation_flight_events"], alertThreshold: { warning: ">=3000ms", critical: ">=10000ms 或来源不可用" }, freshnessTargetSeconds: 60, drilldownUrl: null,
   }),
   metric({
     id: "operations.system-errors", section: "operations", name: "系统错误日志", businessObjective: "监测服务端 error/critical 日志", owner: "平台运维",
     formula: "窗口内 level in (error,critical) 的 system_logs 精确计数", numerator: "系统错误日志数", denominator: "不适用", unit: "count", grain: "统计窗口/日志",
-    exclusions: ["info/warn 日志", ...WINDOW_EXCLUSIONS], dataSources: ["system_logs"], alertThreshold: { warning: ">=1", critical: ">=10 或来源不可用" }, freshnessTargetSeconds: 60, drilldownUrl: "/admin?tab=health",
+    exclusions: ["info/warn 日志", ...WINDOW_EXCLUSIONS], dataSources: ["system_logs"], alertThreshold: { warning: ">=1", critical: ">=10 或来源不可用" }, freshnessTargetSeconds: 60, drilldownUrl: null,
   }),
   metric({
     id: "operations.health-state", section: "operations", name: "最近健康检查", businessObjective: "展示最近一次耐久健康诊断", owner: "平台运维",
     formula: "health_checks 按 checked_at 倒序的首条状态", numerator: "最近健康状态", denominator: "不适用", unit: "text", grain: "最近一条耐久检查",
-    exclusions: ["当前请求临时探针", "未持久化健康判断"], dataSources: ["health_checks"], alertThreshold: { warning: "状态非 healthy/ok", critical: "状态=unhealthy 或来源不可用" }, freshnessTargetSeconds: 300, drilldownUrl: "/admin?tab=health",
+    exclusions: ["当前请求临时探针", "未持久化健康判断"], dataSources: ["health_checks"], alertThreshold: { warning: "状态非 healthy/ok", critical: "状态=unhealthy 或来源不可用" }, freshnessTargetSeconds: 300, drilldownUrl: null,
   }),
   metric({
     id: "operations.horizontal-scale-readiness", section: "operations", name: "横向扩展就绪度", businessObjective: "明确扩展基础与未验证边界", owner: "平台架构",
     formula: "源码审计中 partial 维度数/总维度数，仅作就绪度文本", numerator: "具备局部基础的扩展维度数", denominator: "审计维度总数", unit: "text", grain: "版本化源码审计",
-    exclusions: ["未经压测的容量", "实例数与吞吐量推断"], dataSources: ["horizontal_scale_readiness_source_audit"], alertThreshold: { warning: "任何维度仍为 partial", critical: "审计源不可用" }, freshnessTargetSeconds: 86_400, drilldownUrl: "/admin?tab=health",
+    exclusions: ["未经压测的容量", "实例数与吞吐量推断"], dataSources: ["horizontal_scale_readiness_source_audit"], alertThreshold: { warning: "任何维度仍为 partial", critical: "审计源不可用" }, freshnessTargetSeconds: 86_400, drilldownUrl: null,
   }),
 
   metric({
     id: "governance.project-workspaces", section: "governance", name: "工作区项目归属", businessObjective: "保证业务数据能追溯到项目", owner: "平台治理",
     formula: "已映射工作区数/应登记工作区数", numerator: "已验证映射工作区数", denominator: "应登记工作区数", unit: "text", grain: "当前控制平面",
-    exclusions: ["无法核验的推测映射"], dataSources: ["project_registry_control_plane"], alertThreshold: { warning: "存在未映射工作区", critical: SOURCE_UNAVAILABLE_CRITICAL }, freshnessTargetSeconds: 900, drilldownUrl: "/admin?tab=dashboard",
+    exclusions: ["无法核验的推测映射"], dataSources: ["project_registry_control_plane"], alertThreshold: { warning: "存在未映射工作区", critical: SOURCE_UNAVAILABLE_CRITICAL }, freshnessTargetSeconds: 900, drilldownUrl: null,
   }),
   metric({
     id: "governance.unregistered-sources", section: "governance", name: "未登记项目来源", businessObjective: "阻止无法归属的任务、账单与通知", owner: "平台治理",
     formula: "缺少可验证 project_key 的来源计数", numerator: "未登记来源数", denominator: "不适用", unit: "count", grain: "当前控制平面",
-    exclusions: ["仅按表名推断的来源"], dataSources: ["project_registry_control_plane"], alertThreshold: { warning: ">=1", critical: "来源不可用或未登记规模超过治理阈值" }, freshnessTargetSeconds: 900, drilldownUrl: "/admin?tab=dashboard",
+    exclusions: ["仅按表名推断的来源"], dataSources: ["project_registry_control_plane"], alertThreshold: { warning: ">=1", critical: "来源不可用或未登记规模超过治理阈值" }, freshnessTargetSeconds: 900, drilldownUrl: null,
   }),
   metric({
     id: "governance.message-integration", section: "governance", name: "消息链统一进度", businessObjective: "把公告、账单与会员通知纳入统一投递证据链", owner: "消息平台主管",
@@ -453,22 +453,22 @@ export const SLO_METRIC_REGISTRY: readonly SloMetricDefinition[] = [
   metric({
     id: "governance.active-incidents", section: "governance", name: "活动事故", businessObjective: "掌握尚未关闭的平台事故", owner: "可靠性工程",
     formula: "采集器接入后 incident_slo 活动事故计数", numerator: "活动事故数", denominator: "不适用", unit: "count", grain: "当前事故状态",
-    exclusions: ["采集器未接入时的推测值"], dataSources: ["incident_slo_control_plane"], alertThreshold: { warning: ">=1", critical: "达到严重级别事故或控制面不可用" }, freshnessTargetSeconds: 60, drilldownUrl: "/admin?tab=health",
+    exclusions: ["采集器未接入时的推测值"], dataSources: ["incident_slo_control_plane"], alertThreshold: { warning: ">=1", critical: "达到严重级别事故或控制面不可用" }, freshnessTargetSeconds: 60, drilldownUrl: null,
   }),
   metric({
     id: "governance.slo-coverage", section: "governance", name: "可用 SLO 覆盖率", businessObjective: "衡量 SLO 是否有真实测量窗口", owner: "可靠性工程",
     formula: "有可用测量窗口的 SLO 定义 ÷ 全部 SLO 定义 ×100%", numerator: "可用测量 SLO 数", denominator: "全部 SLO 定义数", unit: "percent", grain: "当前控制平面",
-    exclusions: ["仅有定义但无采集器的 SLO"], dataSources: ["incident_slo_control_plane"], alertThreshold: { warning: "<100%", critical: "<80% 或控制面不可用" }, freshnessTargetSeconds: 60, drilldownUrl: "/admin?tab=health",
+    exclusions: ["仅有定义但无采集器的 SLO"], dataSources: ["incident_slo_control_plane"], alertThreshold: { warning: "<100%", critical: "<80% 或控制面不可用" }, freshnessTargetSeconds: 60, drilldownUrl: null,
   }),
   metric({
     id: "governance.verified-backups", section: "governance", name: "已核验备份目标", businessObjective: "确认关键数据具备可核验备份", owner: "灾备负责人",
     formula: "有恢复点、manifest、校验和与产物回执的目标数/应备份目标数", numerator: "已核验备份目标数", denominator: "应备份目标数", unit: "text", grain: "当前灾备证据",
-    exclusions: ["只有政策目标而无产物证据的备份"], dataSources: ["backup_restore_control_plane"], alertThreshold: { warning: "已核验数<目标数", critical: SOURCE_UNAVAILABLE_CRITICAL }, freshnessTargetSeconds: 86_400, drilldownUrl: "/admin?tab=backup",
+    exclusions: ["只有政策目标而无产物证据的备份"], dataSources: ["backup_restore_control_plane"], alertThreshold: { warning: "已核验数<目标数", critical: SOURCE_UNAVAILABLE_CRITICAL }, freshnessTargetSeconds: 86_400, drilldownUrl: null,
   }),
   metric({
     id: "governance.verified-restore-drills", section: "governance", name: "已核验隔离恢复", businessObjective: "用隔离恢复演练证明备份可用", owner: "灾备负责人",
     formula: "满足隔离、零生产写入、关键数据与 RPO/RTO 回执的目标数/应演练目标数", numerator: "已核验恢复演练目标数", denominator: "应演练目标数", unit: "text", grain: "当前灾备证据",
-    exclusions: ["未隔离演练", "缺少 RPO/RTO 回执的演练"], dataSources: ["backup_restore_control_plane"], alertThreshold: { warning: "已核验数<目标数", critical: SOURCE_UNAVAILABLE_CRITICAL }, freshnessTargetSeconds: 86_400, drilldownUrl: "/admin?tab=backup",
+    exclusions: ["未隔离演练", "缺少 RPO/RTO 回执的演练"], dataSources: ["backup_restore_control_plane"], alertThreshold: { warning: "已核验数<目标数", critical: SOURCE_UNAVAILABLE_CRITICAL }, freshnessTargetSeconds: 86_400, drilldownUrl: null,
   }),
 ] as const;
 

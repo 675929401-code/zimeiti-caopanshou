@@ -34,6 +34,7 @@
       ]
     }
   ],
+  "protectedObjectPrefixes": ["images/", "business-data/"],
   "contentRetention": {
     "extractionHistoryDays": 10,
     "conversationContentDays": 30,

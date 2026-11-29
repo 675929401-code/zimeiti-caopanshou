@@ -148,8 +148,9 @@ async function endSessionAndCapture(session, mode) {
     assert.ok(await dialog.isVisible());
   }
   await button.click();
-  await session.page.waitForURL(url => url.pathname === "/login");
+  await session.page.waitForURL(url => url.pathname === "/" && url.searchParams.get("login") === "1");
   await dialog.waitFor({ state: "hidden" });
+  await session.page.getByTestId("landing-login-drawer").waitFor({ state: "visible" });
   assert.equal(await session.page.evaluate(() => localStorage.getItem("auth_token")), null);
   report.screenshots.push({ mode, ...measurements, loginButtonOpensForm: true });
 }

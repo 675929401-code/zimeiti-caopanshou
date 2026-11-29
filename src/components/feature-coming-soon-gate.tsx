@@ -1,50 +1,82 @@
 "use client";
 
-import { useApp } from "@/contexts/app-context";
-import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { ArrowLeft, Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  APP_DIALOG_CLAIMED_EVENT,
+  claimAppDialog,
+  currentAppDialogOwner,
+  releaseAppDialog,
+} from "@/lib/client-dialog-queue";
 
-/** 独立的玻璃遮罩层，可被路由守卫或入口点击复用。 */
-export function FeatureComingSoonOverlay({ title, onClose }: { title: string; onClose?: () => void }) {
-  const router = useRouter();
+const description = "此功能还在开发，开放后可以从应用广场进入。";
+const actionClass = "h-11 rounded-[10px] motion-reduce:transition-none motion-reduce:active:scale-100";
+
+function AvailabilityIcon() {
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[color-mix(in_srgb,var(--background)_55%,transparent)] backdrop-blur-md p-6" data-testid="feature-coming-soon">
-      <section className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[color-mix(in_srgb,var(--card)_88%,transparent)] p-7 shadow-2xl">
-        <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--primary)]/12 text-[var(--primary)]">
-          <Sparkles className="h-5 w-5" />
-        </div>
-        <h1 className="text-lg font-semibold text-[var(--foreground)]">{title} 正在开发中</h1>
-        <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
-          该模块还在打磨，暂不对普通账号开放。上线后会在这里直接可用，不需要重新申请。
-        </p>
-        <div className="mt-6 flex items-center gap-2">
-          <button type="button" onClick={() => { onClose?.(); router.push("/?view=marketplace"); }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 py-2 text-sm font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90">
-            <ArrowLeft className="h-4 w-4" />返回应用广场
-          </button>
-          <button type="button" onClick={() => { onClose?.(); router.back(); }}
-            className="rounded-lg border border-[var(--border)] px-3.5 py-2 text-sm text-[var(--text-secondary)] transition-colors hover:text-[var(--foreground)]">
-            回到上一页
-          </button>
-        </div>
-      </section>
-    </div>
+    <span aria-hidden="true" className="grid size-10 place-items-center rounded-[12px] bg-[var(--primary)]/12 text-[var(--primary)]">
+      <Sparkles className="size-5" strokeWidth={1.7} />
+    </span>
   );
 }
 
-/**
- * 用户端“开发中”玻璃遮罩：管理员可直接进入，普通用户看到提示。
- * 只做展示层拦截，不改变路由与权限合同。
- */
-export function FeatureComingSoonGate({ title, children }: { title: string; children: React.ReactNode }) {
-  const { state } = useApp();
-  const isAdmin = state.auth.user?.role === "admin";
-  if (isAdmin) return <>{children}</>;
+export function FeatureComingSoonPage({ title }: { title: string }) {
+  return (
+    <main className="grid min-h-dvh place-items-center bg-[var(--background)] px-4 py-10" data-testid="feature-coming-soon">
+      <section aria-labelledby="feature-availability-title" className="w-full max-w-sm rounded-[18px] border border-[var(--border)] bg-[var(--card)] p-6 shadow-sm sm:p-7">
+        <AvailabilityIcon />
+        <h1 id="feature-availability-title" className="mt-4 text-xl font-semibold tracking-tight text-[var(--foreground)]">{title} 正在开发中</h1>
+        <p className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">{description}</p>
+        <Button asChild className={`mt-5 ${actionClass}`}>
+          <Link href="/?view=marketplace" replace>
+            <ArrowLeft aria-hidden="true" />返回应用广场
+          </Link>
+        </Button>
+      </section>
+    </main>
+  );
+}
+
+export function FeatureComingSoonOverlay({ title, onClose }: { title: string; onClose: () => void }) {
+  const [claimed, setClaimed] = useState(false);
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const active = document.activeElement;
+    opener.current = active instanceof HTMLElement ? active : null;
+    if (!claimAppDialog("feature-availability")) {
+      onClose();
+      return;
+    }
+    const onClaimed = () => {
+      if (currentAppDialogOwner() !== "feature-availability") onClose();
+    };
+    window.addEventListener(APP_DIALOG_CLAIMED_EVENT, onClaimed);
+    setClaimed(true);
+    return () => {
+      window.removeEventListener(APP_DIALOG_CLAIMED_EVENT, onClaimed);
+      releaseAppDialog("feature-availability");
+    };
+  }, [onClose]);
 
   return (
-    <div className="relative min-h-screen">
-      <div aria-hidden="true" className="pointer-events-none select-none blur-[2px] opacity-60">{children}</div>
-      <FeatureComingSoonOverlay title={title} />
-    </div>
+    <Dialog open={claimed} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        data-testid="feature-coming-soon"
+        showCloseButton={false}
+        className="gap-0 rounded-[18px] p-6 sm:max-w-sm motion-reduce:animate-none!"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (!currentAppDialogOwner() && opener.current?.isConnected) opener.current.focus();
+        }}
+      >
+        <AvailabilityIcon />
+        <DialogTitle className="mt-4">{title} 正在开发中</DialogTitle>
+        <DialogDescription className="mt-2">{description}</DialogDescription>
+        <Button className={`mt-5 justify-self-start ${actionClass}`} type="button" onClick={onClose}>关闭提示</Button>
+      </DialogContent>
+    </Dialog>
   );
 }

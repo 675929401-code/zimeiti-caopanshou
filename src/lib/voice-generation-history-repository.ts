@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { VoiceGeneration } from "@/lib/types";
+import { voiceHistoryScopeFilter, type VoiceHistoryScope } from "@/lib/voice-history-scope";
 import { getAllGenerations } from "@/lib/voice-store";
 import {
   mapDurableVoiceHistoryRow,
@@ -59,10 +60,10 @@ function loadLegacyHistory(userId: string, modelId?: string): VoiceGeneration[] 
   }
 }
 
-function addScope<T>(query: T, userId: string, modelId?: string): T {
+function addScope<T>(query: T, userId: string, modelId?: string, historyScope?: VoiceHistoryScope): T {
   let scoped = (query as T & { eq: (column: string, value: string) => T }).eq("user_id", userId);
   if (modelId) scoped = (scoped as T & { eq: (column: string, value: string) => T }).eq("model_id", modelId);
-  return scoped;
+  return historyScope ? (scoped as T & { or: (filters: string) => T }).or(voiceHistoryScopeFilter(historyScope)) : scoped;
 }
 
 function safeCount(value: number | null): number {
@@ -74,15 +75,17 @@ export async function getVoiceGenerationAccountHistory(input: {
   page: number;
   pageSize: number;
   modelId?: string;
+  scope?: VoiceHistoryScope;
 }) {
   const db = getSupabaseAdminClient();
   const offset = (input.page - 1) * input.pageSize;
-  const localHistory = loadLegacyHistory(input.userId, input.modelId);
+  const localHistory = !input.scope || input.scope === "legacy" ? loadLegacyHistory(input.userId, input.modelId) : [];
 
   const pageQuery = addScope(
     db.from("voice_generation_requests").select(HISTORY_COLUMNS, { count: "exact" }),
     input.userId,
     input.modelId,
+    input.scope,
   )
     .order("started_at", { ascending: false })
     .order("id", { ascending: false })
@@ -96,16 +99,19 @@ export async function getVoiceGenerationAccountHistory(input: {
     db.from("voice_generation_requests").select("id", { count: "exact", head: true }),
     input.userId,
     input.modelId,
+    input.scope,
   ).eq("state", "completed");
   const failedQuery = addScope(
     db.from("voice_generation_requests").select("id", { count: "exact", head: true }),
     input.userId,
     input.modelId,
+    input.scope,
   ).in("state", ["refunded", "failed_unknown"]);
   const processingQuery = addScope(
     db.from("voice_generation_requests").select("id", { count: "exact", head: true }),
     input.userId,
     input.modelId,
+    input.scope,
   ).in("state", ["submitting", "recovery_required"]);
 
   const [pageResult, oldestResult, completedResult, failedResult, processingResult] = await Promise.all([
@@ -124,11 +130,9 @@ export async function getVoiceGenerationAccountHistory(input: {
 
   const durableTotal = safeCount(pageResult.count);
   const oldestDurableTime = Date.parse(String(oldestResult.data?.started_at || ""));
-  const legacyHistory = durableTotal === 0
-    ? localHistory
-    : Number.isFinite(oldestDurableTime)
-      ? localHistory.filter((item) => Date.parse(item.createdAt || "") < oldestDurableTime)
-      : [];
+  const legacyHistory = Number.isFinite(oldestDurableTime)
+    ? localHistory.filter((item) => Date.parse(item.createdAt || "") < oldestDurableTime)
+    : localHistory;
   const durableRows = offset < durableTotal
     ? (pageResult.data || []) as DurableVoiceHistoryRow[]
     : [];

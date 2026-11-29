@@ -4,7 +4,9 @@ import { resolveAppRuntimeDir } from "@/lib/runtime-paths";
 import { createVideoAccessUrl } from "@/lib/video-access-ticket";
 import { authorizeVideoMediaRequest } from "@/lib/video-media-auth";
 import { extractVideoThumbnail } from "@/lib/video-postprocess";
-import { isStoryboardArchiveExpired, usableStoryboardArchive } from "@/lib/storyboard-video-archive-policy";
+import { isStoryboardArchiveExpired, isStoryboardVideoTask, usableStoryboardArchive } from "@/lib/storyboard-video-archive-policy";
+import { isOwnedVideoPageTask } from "@/lib/server/video-workspace-source";
+import { STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
 import { isVideoHistoryExplicitlyHidden } from "@/lib/video-history-policy";
 import {
   readVideoThumbnailCacheFile,
@@ -89,12 +91,14 @@ export async function GET(
   const authorization = await authorizeVideoMediaRequest(request, taskId, "thumbnail");
   if (!authorization.ok) return authorization.response;
   const user = authorization.user;
+  const storyboardOnly = request.nextUrl.searchParams.get("surface") === STORYBOARD_WORKSPACE_SURFACE;
+  const videoPageOnly = request.nextUrl.searchParams.get("surface") === "video-page";
 
   const db = getSupabaseAdminClient();
   const findTask = async (allowCrossMember: boolean) => {
     let taskQuery = db
       .from("video_tasks")
-      .select("id,user_id,status,task_label,completed_at,storage_url,source_expired_at,history_hidden_at,storyboard_archive_expires_at")
+      .select("id,user_id,status,task_label,completed_at,storage_url,source_expired_at,history_hidden_at,storyboard_archive_expires_at,batch_id,client_request_id")
       .or(`id.eq.${taskId},task_id_external.eq.${taskId}`);
     if (!allowCrossMember) taskQuery = taskQuery.eq("user_id", user.userId);
     const { data: rows, error } = await taskQuery.limit(2);
@@ -105,7 +109,7 @@ export async function GET(
   let task;
   try {
     task = await findTask(false);
-    if (!task && user.role === "admin") {
+    if (!task && !storyboardOnly && !videoPageOnly && user.role === "admin") {
       const discovery = await authorizeMemberContentDiscovery(
         request,
         user,
@@ -114,10 +118,11 @@ export async function GET(
       if (!discovery.ok) return discovery.response;
       task = await findTask(true);
     }
+    if (videoPageOnly && task && !await isOwnedVideoPageTask(user.userId, task)) task = undefined;
   } catch {
     return NextResponse.json({ error: "视频封面暂时无法读取" }, { status: 503 });
   }
-  if (!task || task.status !== "completed") {
+  if (!task || task.status !== "completed" || (storyboardOnly && !isStoryboardVideoTask(task))) {
     return NextResponse.json({ error: "Thumbnail not found" }, { status: 404 });
   }
   const contentAccess = await authorizeMemberContentAccess(
@@ -165,6 +170,8 @@ export async function GET(
         role: contentAccess.deliveryIdentity.role,
         scope: "playback",
         forCapture: true,
+        storyboard: storyboardOnly,
+        videoPage: videoPageOnly,
       });
       const thumbnail = await extractVideoThumbnail(new URL(relativeVideoUrl, origin).toString(), {
         trustedInternalOrigin: origin,

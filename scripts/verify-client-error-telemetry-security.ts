@@ -85,7 +85,8 @@ for (const requiredPattern of [
 check("scoped", !/getSupabaseClient|[.]from\("security_events"\)|appendFile|writeFile|\bfs\b/u.test(telemetryRoute), "anonymous telemetry must not write the authoritative security table or local files");
 check("scoped", !/request[.]json\(\)/u.test(telemetryRoute), "client telemetry must enforce a byte limit before JSON parsing");
 
-check("scoped", /getServerSecret\("SECURITY_INTERNAL_KEY"\)/u.test(internalRoute), "internal route must use the dedicated server secret");
+check("scoped", /getSecurityEventDeliveryKey\(\)/u.test(internalRoute)
+  && /getServerSecret\("SECURITY_EVENT_DELIVERY_KEY"\)/u.test(reliableEventProducer), "producer and receiver must share the dedicated server secret");
 check("scoped", !/JWT_SECRET|agent-hub-(?:internal|secret)-key-2024/u.test(internalRoute), "internal route must not reuse JWT or development fallback secrets");
 check("scoped", /safeCompareSecret\(internalKey, expectedKey\)/u.test(internalRoute), "internal route must compare credentials in constant time");
 check("scoped", /request[.]headers[.]has\("origin"\)/u.test(internalRoute), "internal route must reject browser-originated requests");
@@ -134,8 +135,8 @@ const bodyReadIndex = internalRoute.indexOf("request.text()");
 check("scoped", credentialCheckIndex >= 0 && bodyReadIndex > credentialCheckIndex, "internal credentials must be verified before the body is read");
 
 check("scoped", !/export async function POST/u.test(adminRoute), "admin security-events API must not expose a public POST");
-check("scoped", countMatches(adminRoute, /startsWith\("Bearer "\)/gu) >= 1, "admin GET must independently require Bearer authentication");
-check("scoped", countMatches(adminRoute, /payload[.]role !== "admin"/gu) >= 1, "admin GET must independently require the admin role");
+check("scoped", /authorizeAdminCapability\(request, "security\.view"/u.test(adminRoute)
+  && /if \(!access\.ok\) return access\.response/u.test(adminRoute), "admin GET must independently require authenticated security.view access");
 check(
   "scoped",
   /\^\\\/api\\\/admin\\\/\(security-events\|guard-logs\|guard-rules\|login-logs\|password-audit\)/u.test(adminGovernance)

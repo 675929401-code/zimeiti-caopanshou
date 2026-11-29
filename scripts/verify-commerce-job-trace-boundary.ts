@@ -217,6 +217,7 @@ async function main() {
         ? { actor: { userId: 'main-admin', role: 'admin' } }
         : { response: Response.json({ code: 'AUTH_REQUIRED' }, { status: 401 }) },
     },
+    '@/commerce/server/public-job-trace': { publicJobTrace },
     '@/commerce/server/jobs': {
       job(id: string, owner: string) {
         adminJobCalls += 1;
@@ -234,9 +235,10 @@ async function main() {
   assert.equal(adminResponse.status, 200);
   const adminPayload = await adminResponse.json() as { ok: boolean; trace: Record<string, unknown> };
   assert.equal(adminPayload.ok, true);
-  assert.equal((adminPayload.trace.prompt as Record<string, unknown>).compiled, value.compiledPrompt);
-  assert.equal((adminPayload.trace.model as Record<string, unknown>).protocol, value.model.protocol);
-  assert.equal(adminPayload.trace.providerTaskId, value.providerTaskId);
+  assert.equal(adminPayload.trace.promptVersion, value.configurationSnapshot?.promptVersion ?? value.promptVersion);
+  assert.equal((adminPayload.trace.model as Record<string, unknown>).name, value.model.displayName);
+  assert.equal(adminPayload.trace.hasProviderTask, Boolean(value.providerTaskId));
+  for (const field of ['input','prompt','owner','providerTaskId','usage','assetIds']) assert.ok(!(field in adminPayload.trace));
 
   console.log(JSON.stringify({
     passed: 46,

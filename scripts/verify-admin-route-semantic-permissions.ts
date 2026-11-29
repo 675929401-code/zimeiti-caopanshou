@@ -44,7 +44,7 @@ assert.match(
 for (const routeName of ["aiweb-import", "coze-import"] as const) {
   const source = read(`src/app/api/admin/${routeName}/route.ts`);
   assert.match(source, /authorizeAdminCapability\(request, ['"]agents\.manage['"]/u, `${routeName} must require agents.manage`);
-  assert.match(source, /if \(!catData\) \{[\s\S]*authorizeAdminCapability\(request, ['"]internal_tools\.manage['"]/u, `${routeName} must guard category creation`);
+  assert.match(source, /if \(!catData \|\| visibleAdminCategoryRows\(\[catData\], false\)\.length === 0\) \{[\s\S]{0,160}?authorizeAdminCapability\(request, ['"]internal_tools\.manage['"]/u, `${routeName} must guard category creation`);
   assert.doesNotMatch(source, /requiredPermission/u, `${routeName} must not expose raw permission keys`);
   assert.doesNotMatch(source, /verifyAdminToken/u, `${routeName} must not fall back to role-only authorization`);
 }

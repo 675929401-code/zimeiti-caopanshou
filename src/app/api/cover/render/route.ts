@@ -40,9 +40,9 @@ const inputSchema = z.object({
   authoring: z.object({ briefText: z.string().max(20000), prompt: z.string().max(50000) }).strict().optional(),
 }).strict();
 
-export async function GET(request?: Request) {
+export async function GET(request: Request) {
   const history = await getSupabaseClient().from("cover_generation_history").select("asset_id").limit(0);
-  const native = request && new URL(request.url).searchParams.get("textMode") === "native";
+  const native = new URL(request.url).searchParams.get("textMode") === "native";
   return NextResponse.json({ ready: Boolean(native || coverCompositionFont()) && !history.error, version: COVER_COMPOSITION_VERSION }, { headers: { "Cache-Control": "no-store" } });
 }
 

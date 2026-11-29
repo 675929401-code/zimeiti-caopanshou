@@ -18,7 +18,7 @@ type AgentFavoritesDatabase = {
         Relationships: [];
       };
       categories: {
-        Row: { id: string; name: string; visibility: string | null; is_active: boolean | null };
+        Row: { id: string; name: string; visibility: string | null; is_active: boolean | null; independent_member_access: boolean };
         Insert: Record<string, never>;
         Update: Record<string, never>;
         Relationships: [];
@@ -68,13 +68,13 @@ async function canUseAgent(
 
   const { data: category, error: categoryError } = await supabase
     .from("categories")
-    .select("id,name,visibility,is_active")
+    .select("id,name,visibility,is_active,independent_member_access")
     .eq("name", agent.category)
     .maybeSingle();
   if (categoryError) throw categoryError;
   if (!category) return false;
   if (!ownerInternalCatalog && (category.is_active === false || category.visibility === "private")) return false;
-  const navigationKey = getAgentNavigationKey(agent);
+  const navigationKey = getAgentNavigationKey(agent, category);
   if (!navigationKey) return false;
   return allowedNavigationKeys.has(navigationKey);
 }

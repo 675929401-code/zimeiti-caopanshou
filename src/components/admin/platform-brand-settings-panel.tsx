@@ -6,11 +6,12 @@ import { CheckCircle2, History, ImageUp, Loader2, RefreshCw, RotateCcw, Save } f
 import {
   PLATFORM_BRAND_ASSET_PURPOSES,
   PLATFORM_BRAND_SCHEMA,
+  parsePlatformBrandPayload,
   type PlatformBrandAssetPurpose,
   type PlatformBrandPayload,
   type PublicPlatformBranding,
 } from "@/lib/branding/contracts";
-import { DEFAULT_PLATFORM_LOGO_URL, refreshPublishedPlatformBranding } from "@/hooks/use-platform-branding";
+import { DEFAULT_PLATFORM_LOGO_URL, platformBrandLogoUrl, refreshPublishedPlatformBranding } from "@/hooks/use-platform-branding";
 
 interface BrandRevision {
   id: string;
@@ -46,6 +47,22 @@ interface BrandAdminState {
 interface LocalAssetPreview {
   assetId: string;
   url: string;
+}
+
+interface BrandWriteCheck {
+  action: "save-draft" | "publish" | "rollback";
+  generation: number;
+  revisionId: string;
+  brand: PlatformBrandPayload;
+}
+
+function sameBrand(left: PlatformBrandPayload, right: PlatformBrandPayload) {
+  const normalize = (value: PlatformBrandPayload) => parsePlatformBrandPayload({
+    ...value,
+    assetIds: Object.fromEntries(PLATFORM_BRAND_ASSET_PURPOSES.flatMap(purpose =>
+      value.assetIds[purpose] ? [[purpose, value.assetIds[purpose]]] : [])),
+  });
+  return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
 }
 
 const PURPOSE_LABELS: Record<PlatformBrandAssetPurpose, { title: string; hint: string }> = {
@@ -145,9 +162,11 @@ function isHexColor(value: string): boolean {
 export function PlatformBrandSettingsPanel({
   token,
   onRequestUnlock,
+  onDirtyChange,
 }: {
   token: string | null;
   onRequestUnlock: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [state, setState] = useState<BrandAdminState | null>(null);
   const [brand, setBrand] = useState<PlatformBrandPayload>(cloneBrand(DEFAULT_PLATFORM_BRAND));
@@ -155,6 +174,7 @@ export function PlatformBrandSettingsPanel({
   const [working, setWorking] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [needsRefresh, setNeedsRefresh] = useState(false);
   const [localPreviews, setLocalPreviews] = useState<Partial<Record<PlatformBrandAssetPurpose, LocalAssetPreview>>>({});
   const localPreviewsRef = useRef<Partial<Record<PlatformBrandAssetPurpose, LocalAssetPreview>>>({});
   const objectPreviewUrls = useRef<Set<string>>(new Set());
@@ -168,7 +188,7 @@ export function PlatformBrandSettingsPanel({
 
   const headers = useMemo(() => ({ Authorization: `Bearer ${token || ""}` }), [token]);
 
-  const load = useCallback(async (): Promise<BrandAdminState | null> => {
+  const load = useCallback(async (expected?: BrandWriteCheck): Promise<BrandAdminState | null> => {
     if (!token) {
       setError("缺少管理员登录凭据，无法读取品牌中心。");
       setLoading(false);
@@ -181,7 +201,26 @@ export function PlatformBrandSettingsPanel({
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(String(body.error || "品牌中心读取失败"));
       const next = body.state as BrandAdminState;
+      if (!next?.publicBranding || !Number.isSafeInteger(next.generation)) throw new Error("品牌配置回执不完整");
+      if (expected) {
+        const updated = expected.action === "save-draft" ? next.draft : next.published;
+        if (next.generation !== expected.generation || updated?.id !== expected.revisionId || !sameBrand(updated.brand, expected.brand)) {
+          throw new Error("服务器读回与本次品牌版本不一致");
+        }
+        if (expected.action !== "save-draft") {
+          const publicResponse = await fetch(`/api/branding?revision=${encodeURIComponent(expected.revisionId)}`, { cache: "no-store" });
+          const publicBody = await publicResponse.json().catch(() => null);
+          const published: PublicPlatformBranding | undefined = publicBody?.branding;
+          if (!publicResponse.ok || published?.displayScope !== "platform" || published.source !== "published"
+            || published.revisionId !== expected.revisionId || published.generation !== expected.generation
+            || !sameBrand(published.brand, expected.brand)
+            || PLATFORM_BRAND_ASSET_PURPOSES.some(purpose => published.assets[purpose]?.id !== expected.brand.assetIds[purpose])) {
+            throw new Error("前台公开品牌与本次发布版本不一致");
+          }
+        }
+      }
       setState(next);
+      setNeedsRefresh(false);
       const storedBrand = next.draft?.brand || next.published?.brand || next.publicBranding.brand || DEFAULT_PLATFORM_BRAND;
       // 首次启用品牌中心时补齐旧配置缺失的文案，避免管理员面对一片空表单。
       // 一旦已有草稿或发布版本，空值视为管理员的明确选择，不再擅自覆盖。
@@ -265,6 +304,11 @@ export function PlatformBrandSettingsPanel({
       : "";
 
   useEffect(() => {
+    onDirtyChange?.(dirty || needsRefresh);
+    return () => onDirtyChange?.(false);
+  }, [dirty, needsRefresh, onDirtyChange]);
+
+  useEffect(() => {
     if (!dirty) return;
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
@@ -306,7 +350,13 @@ export function PlatformBrandSettingsPanel({
   };
 
   const write = async (action: "save-draft" | "publish" | "rollback", revisionId?: string) => {
-    if (!state || !token) return;
+    if (!state || !token || working || loading || needsRefresh) return;
+    const target = action === "save-draft" ? brand
+      : action === "publish" ? state.draft?.brand
+      : state.revisions.find(revision => revision.id === revisionId)?.brand;
+    if (!target) return;
+    if (action === "publish" && !window.confirm(`将「${target.name}」的品牌资料、素材和联系方式发布到公开页面？`)) return;
+    if (action === "rollback" && !window.confirm(`将「${target.name}」的历史资料发布为新版本？当前已保存的待发布草稿会退出待发布状态。`)) return;
     setWorking(action);
     setError("");
     setNotice("");
@@ -322,22 +372,33 @@ export function PlatformBrandSettingsPanel({
       });
       const body = await response.json().catch(() => ({})) as Record<string, unknown>;
       if (handleStepUp(response, body)) return;
-      if (!response.ok) throw new Error(String(body.error || "品牌配置操作失败"));
-      if (action === "publish" || action === "rollback") {
-        clearLocalPreviews();
-        refreshPublishedPlatformBranding();
+      if (!response.ok) {
+        if (response.status === 409 || response.status >= 500) setNeedsRefresh(true);
+        setError(String(body.error || "品牌配置操作失败"));
+        return;
       }
-      const reloaded = await load();
+      const result = body.result as { generation?: number; revisionId?: string } | undefined;
+      if (body.ok !== true || !result?.revisionId || result.generation !== state.generation + 1
+        || (action === "publish" && result.revisionId !== revisionId)) {
+        throw new Error("品牌写入回执待核对，请先重新读取");
+      }
+      const reloaded = await load({ action, generation: result.generation, revisionId: result.revisionId, brand: target });
       if (!reloaded) {
-        setError("操作已返回成功，但服务器权威状态读回失败；请勿重复提交，先刷新核对。");
+        setNeedsRefresh(true);
+        setError("服务器已接受操作，本次版本暂未确认。当前输入已保留，请重新读取核对。");
       } else {
+        if (action !== "save-draft") {
+          clearLocalPreviews();
+          refreshPublishedPlatformBranding();
+        }
         setNotice(action === "save-draft"
           ? `品牌草稿已保存并完成服务器读回（配置代次 ${reloaded.generation}）；刷新页面不会丢失。`
           : action === "publish"
-            ? `品牌版本已发布并完成服务器读回（配置代次 ${reloaded.generation}）。`
-            : `已从历史版本生成回滚版本并完成服务器读回（配置代次 ${reloaded.generation}）。`);
+            ? `品牌版本已发布，公开页面读回已确认（配置代次 ${reloaded.generation}）。`
+            : `历史资料已发布为新版本，公开页面读回已确认（配置代次 ${reloaded.generation}）。`);
       }
     } catch (caught) {
+      setNeedsRefresh(true);
       setError(caught instanceof Error ? caught.message : "品牌配置操作失败");
     } finally {
       setWorking("");
@@ -404,7 +465,7 @@ export function PlatformBrandSettingsPanel({
   }
 
   const publicAssets = state.publicBranding.assets;
-  const writesDisabled = state.migrationRequired;
+  const writesDisabled = state.migrationRequired || needsRefresh || loading;
   const assetPreview = (purpose: PlatformBrandAssetPurpose): string => {
     const selectedId = brand.assetIds[purpose];
     if (!selectedId) return "";
@@ -415,7 +476,9 @@ export function PlatformBrandSettingsPanel({
     const published = publicAssets[purpose];
     return published?.id === selectedId ? published.url : "";
   };
-  const currentSquarePreview = assetPreview("logo_square") || DEFAULT_PLATFORM_LOGO_URL;
+  const currentSquarePreview = assetPreview("logo_square")
+    || (!state.published && !state.draft ? platformBrandLogoUrl(state.publicBranding, "square") : "")
+    || DEFAULT_PLATFORM_LOGO_URL;
   const previewForPurpose = (purpose: PlatformBrandAssetPurpose): string => {
     const explicit = assetPreview(purpose);
     if (explicit) return explicit;
@@ -424,7 +487,7 @@ export function PlatformBrandSettingsPanel({
   const previewPrimary = isHexColor(brand.colors.primary) ? brand.colors.primary : "#168D7A";
   const previewAccent = isHexColor(brand.colors.accent) ? brand.colors.accent : "#2F80FF";
   const hasSavedBrand = Boolean(state.draft || state.published);
-  const actionStatus = writesDisabled
+  const actionStatus = needsRefresh ? "待核对服务器版本" : state.migrationRequired
     ? "品牌数据库尚未就绪"
     : dirty
       ? "有未保存修改"
@@ -448,16 +511,15 @@ export function PlatformBrandSettingsPanel({
         <button
           type="button"
           data-testid="brand-refresh-authoritative"
-          title={dirty ? "请先保存或撤销当前修改" : "重新读取服务器权威品牌版本"}
-          disabled={Boolean(working) || loading || dirty}
-          onClick={() => void load().then((next) => {
+          disabled={Boolean(working) || loading}
+          onClick={() => { if (dirty && !window.confirm("用服务器版本替换当前输入？未保存的改动将被丢弃。")) return; void load().then((next) => {
             if (next) setNotice(`已刷新并读回服务器品牌状态（配置代次 ${next.generation}）。`);
-          })}
+          }); }}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-2 text-xs font-bold text-[var(--muted-foreground)] disabled:cursor-not-allowed disabled:opacity-40"
         >
           <RefreshCw size={14} className={loading ? "animate-spin" : ""} />刷新回读
         </button>
-        {dirty && hasSavedBrand && (
+        {dirty && (hasSavedBrand || baseline) && (
           <button type="button" disabled={Boolean(working)} onClick={restoreSavedBrand} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs font-bold text-[var(--muted-foreground)] disabled:opacity-40">
             撤销修改
           </button>
@@ -510,7 +572,7 @@ export function PlatformBrandSettingsPanel({
           </div>
           <div className="min-w-0"><h4 className="text-xs font-bold text-[var(--foreground)]">{PURPOSE_LABELS[purpose].title}</h4><p className="mt-1 text-[10px] leading-4 text-[var(--muted-foreground)]">{PURPOSE_LABELS[purpose].hint}</p></div>
         </div>
-        <select aria-label={`选择${PURPOSE_LABELS[purpose].title}`} value={selectedId} onChange={(event) => { setBrand((current) => ({ ...current, assetIds: { ...current.assetIds, [purpose]: event.target.value || undefined } })); setNotice(""); }} className="mt-3 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 py-2 text-xs text-[var(--foreground)]">
+        <select aria-label={`选择${PURPOSE_LABELS[purpose].title}`} disabled={Boolean(working)} value={selectedId} onChange={(event) => { setBrand((current) => ({ ...current, assetIds: { ...current.assetIds, [purpose]: event.target.value || undefined } })); setNotice(""); }} className="mt-3 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 py-2 text-xs text-[var(--foreground)]">
           <option value="">{automaticLabel}</option>
           {matchingAssets.map((asset) => <option key={asset.id} value={asset.id}>{asset.width}×{asset.height} · {formatBytes(asset.bytes)}{asset.published ? " · 已发布" : " · 草稿资产"}</option>)}
         </select>
@@ -518,29 +580,31 @@ export function PlatformBrandSettingsPanel({
           {working === `upload:${purpose}` ? <Loader2 size={14} className="animate-spin" /> : <ImageUp size={14} />}选择本地图片
           <input type="file" className="sr-only" aria-label={`上传${PURPOSE_LABELS[purpose].title}`} accept="image/png,image/jpeg,image/webp" disabled={Boolean(working) || writesDisabled} onChange={(event) => { void onFile(purpose, event.target.files?.[0] || null); event.currentTarget.value = ""; }} />
         </label>
-        {selected && <p className="mt-2 truncate text-[10px] text-[var(--muted-foreground)]" title={selected.id}>资产 {selected.id.slice(0, 8)} · {selected.mimeType}</p>}
+        {selected && <p className="mt-2 text-xs text-[var(--muted-foreground)]">{selected.width} × {selected.height} · {formatBytes(selected.bytes)}</p>}
       </article>
     );
   };
 
   return (
     <section className="space-y-4" data-testid="platform-brand-settings">
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">
+      <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 items-start gap-4">
-            <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-2xl border border-[var(--border)] bg-white shadow-sm">
+            <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-lg border border-[var(--border)] bg-white shadow-sm">
               <img src={currentSquarePreview} alt="当前平台 Logo" className="h-full w-full scale-[1.025] object-cover" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-black text-[var(--foreground)]">平台品牌中心</h3>
-                <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-700">草稿与发布</span>
+                <h3 className="text-base font-semibold text-[var(--foreground)]">{state.publicBranding.brand.name}</h3>
               </div>
-              <p className="mt-1 max-w-3xl text-xs leading-5 text-[var(--muted-foreground)]">维护品牌、联系方式和二维码，保存草稿后发布到全站。</p>
               <p className="mt-2 text-[11px] text-[var(--muted-foreground)]">当前发布：{state.published ? `v${state.published.revisionVersion} · ${formatDate(state.published.publishedAt)}` : "尚无新品牌版本，前台继续读取兼容配置"} · 配置代次 {state.generation}</p>
             </div>
           </div>
-          <button type="button" onClick={() => patchBrand({ ...cloneBrand(DEFAULT_PLATFORM_BRAND), assetIds: brand.assetIds })} className="rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800">填入平台默认文案</button>
+          <button type="button" disabled={Boolean(working)} onClick={() => {
+            if (window.confirm("填入默认品牌资料？现有图片会保留，文案、品牌色和联系信息将替换为默认值。")) {
+              patchBrand({ ...cloneBrand(DEFAULT_PLATFORM_BRAND), assetIds: brand.assetIds });
+            }
+          }} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs font-semibold text-[var(--foreground)]">填入默认资料</button>
         </div>
       </div>
 
@@ -561,7 +625,8 @@ export function PlatformBrandSettingsPanel({
         <span className="text-xs text-[var(--muted-foreground)]">首页、登录页和工具页共用已发布的联系方式</span>
       </nav>
 
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">
+      <fieldset disabled={Boolean(working) || loading} className="min-w-0 space-y-4">
+      <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div><h3 className="font-bold text-[var(--foreground)]">品牌信息</h3><p className="mt-1 text-xs text-[var(--muted-foreground)]">设置平台名称、欢迎语和搜索展示信息。</p></div>
           {dirty && <span className="rounded-full bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-700">有未保存修改</span>}
@@ -578,9 +643,10 @@ export function PlatformBrandSettingsPanel({
           <label className="text-xs font-semibold text-[var(--foreground)]">品牌强调色<span className="mt-1.5 flex items-center gap-2"><input aria-label="选择品牌强调色" type="color" value={isHexColor(brand.colors.accent) ? brand.colors.accent : "#2F80FF"} onChange={(event) => patchNested("colors", { accent: event.target.value.toUpperCase() })} className="h-10 w-12 rounded-lg border border-[var(--border)] bg-transparent p-1" /><input aria-label="品牌强调色十六进制值" value={brand.colors.accent} maxLength={7} onChange={(event) => patchNested("colors", { accent: event.target.value.toUpperCase() })} className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 font-mono text-sm" /></span></label>
         </div>
         {validationIssue && <p role="alert" className="mt-3 text-xs font-semibold text-red-700">{validationIssue}</p>}
+        <p className="mt-3 text-xs leading-5 text-[var(--muted-foreground)]">品牌主色和强调色用于公开首页。会员工作台使用「界面设置」里的主题。</p>
       </div>
 
-      <div ref={contactSettingsRef} tabIndex={-1} className="scroll-mt-28 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm focus-visible:outline-2 focus-visible:outline-[var(--primary)]" data-testid="platform-brand-contact-settings">
+      <div ref={contactSettingsRef} tabIndex={-1} className="scroll-mt-28 rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 focus-visible:outline-2 focus-visible:outline-[var(--primary)]" data-testid="platform-brand-contact-settings">
         <div className="mb-4">
           <h3 className="font-bold text-[var(--foreground)]">联系方式与客服二维码</h3>
           <p className="mt-1 text-xs leading-5 text-[var(--muted-foreground)]">填写需要公开的联系方式，留空的项目不展示。</p>
@@ -602,7 +668,7 @@ export function PlatformBrandSettingsPanel({
 
       <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-sm" aria-labelledby="brand-preview-title">
         <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] px-5 py-3">
-          <div><h3 id="brand-preview-title" className="font-bold text-[var(--foreground)]">发布前预览</h3><p className="mt-1 text-xs text-[var(--muted-foreground)]">查看当前编辑效果。</p></div>
+          <div><h3 id="brand-preview-title" className="font-bold text-[var(--foreground)]">发布前预览</h3><p className="mt-1 text-xs text-[var(--muted-foreground)]">当前编辑内容将在公开页面使用。</p></div>
           <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${dirty ? "bg-amber-500/10 text-amber-700" : "bg-emerald-500/10 text-emerald-700"}`}>{dirty ? "本地未保存" : state.draft ? "草稿已保存" : "当前兼容版本"}</span>
         </div>
         <div className="p-5">
@@ -614,10 +680,15 @@ export function PlatformBrandSettingsPanel({
             </div>
             <p className="relative mt-4 max-w-3xl text-xs leading-5 text-white/80">{brand.welcomeMessage || brand.description || "发布后，用户将在登录页和主站看到这里的品牌信息。"}</p>
           </div>
+          <dl className="mt-4 grid gap-3 text-sm md:grid-cols-3" data-testid="brand-placement-preview">
+            <div className="min-w-0 rounded-xl border border-[var(--border)] p-3"><dt className="mb-1 text-xs font-semibold text-[var(--muted-foreground)]">登录欢迎语</dt><dd className="break-words font-semibold">回到{brand.shortName || brand.name || "工作台"}</dd><dd className="mt-1 break-words text-xs">{brand.welcomeMessage || "继续你的项目、任务与作品记录。"}</dd></div>
+            <div className="min-w-0 rounded-xl border border-[var(--border)] p-3"><dt className="mb-1 text-xs font-semibold text-[var(--muted-foreground)]">搜索和分享</dt><dd className="break-words font-semibold">{brand.seo.title || brand.name}</dd><dd className="mt-1 break-words text-xs">{brand.seo.description || brand.description || "AI 内容经营系统"}</dd></div>
+            <div className="min-w-0 rounded-xl border border-[var(--border)] p-3"><dt className="mb-1 text-xs font-semibold text-[var(--muted-foreground)]">联系客服</dt><dd className="break-words font-semibold">{brand.contact.name || "平台客服"}</dd><dd className="mt-1 break-words text-xs">{[brand.contact.wechat, brand.contact.phone, brand.contact.email].filter(Boolean).join(" · ") || "未填写联系账号"}</dd><dd className="mt-1 text-xs">{PLATFORM_BRAND_ASSET_PURPOSES.filter(purpose => purpose.startsWith("contact_wechat_qr_") && brand.assetIds[purpose]).length} 张二维码</dd></div>
+          </dl>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">
+      <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
         <div className="mb-4"><h3 className="font-bold text-[var(--foreground)]">主 Logo</h3><p className="mt-1 text-xs text-[var(--muted-foreground)]">全站默认只需维护这一张 Logo。上传后先保存草稿；刷新后台仍可预览，发布后才对访客可见。</p></div>
         <div className="max-w-xl">{renderAssetCard("logo_square")}</div>
 
@@ -631,6 +702,7 @@ export function PlatformBrandSettingsPanel({
 
         <p className="mt-4 text-xs leading-5 text-[var(--muted-foreground)]"><strong className="text-[var(--foreground)]">发布流程：</strong>上传图片 → 保存草稿 → 检查版本 → 发布。页面顶部保留唯一操作栏，发布和回滚均写入管理员审计。</p>
       </div>
+      </fieldset>
 
       {state.revisions.some((revision) => revision.status === "published" && revision.id !== state.published?.id) && (
         <details className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-sm">
@@ -639,7 +711,7 @@ export function PlatformBrandSettingsPanel({
             {state.revisions.filter((revision) => revision.status === "published" && revision.id !== state.published?.id).map((revision) => (
               <div key={revision.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2">
                 <div><p className="text-xs font-bold text-[var(--foreground)]">v{revision.revisionVersion} · {revision.brand.name}</p><p className="mt-0.5 text-[10px] text-[var(--muted-foreground)]">发布于 {formatDate(revision.publishedAt)}</p></div>
-                <button type="button" disabled={Boolean(working) || writesDisabled} onClick={() => void write("rollback", revision.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 disabled:opacity-40"><RotateCcw size={13} />回滚到此版本</button>
+                <button type="button" disabled={Boolean(working) || writesDisabled || dirty} onClick={() => void write("rollback", revision.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 disabled:opacity-40"><RotateCcw size={13} />回滚到此版本</button>
               </div>
             ))}
           </div>

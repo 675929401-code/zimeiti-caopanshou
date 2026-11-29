@@ -309,7 +309,7 @@ function SignedOutState() {
           <LogIn size={16} />
           前往登录
         </Link>
-        <Link className={styles.secondaryButton} href="/youcai/tools/film-studio#projects">
+        <Link className={styles.secondaryButton} href="/tools/film-studio#projects">
           返回影视工坊
         </Link>
       </div>
@@ -1368,7 +1368,7 @@ export function FilmStudioProjectWorkbench({
               <RefreshCw size={16} />
               重试
             </button>
-            <Link className={styles.secondaryButton} href="/youcai/tools/film-studio#projects">返回项目库</Link>
+            <Link className={styles.secondaryButton} href="/tools/film-studio#projects">返回项目库</Link>
           </div>
         </div>
       </div>
@@ -1378,7 +1378,7 @@ export function FilmStudioProjectWorkbench({
   return (
     <div className={styles.root} data-testid="film-project-workbench">
       <header className={styles.topbar}>
-        <Link className={styles.backLink} href="/youcai/tools/film-studio#projects">
+        <Link className={styles.backLink} href="/tools/film-studio#projects">
           <ArrowLeft size={16} />
           返回项目库
         </Link>

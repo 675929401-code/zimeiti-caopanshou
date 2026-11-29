@@ -171,7 +171,7 @@ async function verifyRouteComposition(): Promise<void> {
   );
   assert.match(
     route,
-    /countFailures: snapshot\.countFailures/u,
+    /const countFailures = snapshot\.countFailures\.filter\(relevantFailure\)/u,
     "统计失败必须独立暴露，不能污染可见列表分页结果",
   );
 }

@@ -3,7 +3,7 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 // Node 24 built-in SQLite, with transactions and WAL; no business database sharing.
 type Statement = { run(...args: unknown[]): unknown; get(...args: unknown[]): Record<string, unknown>|undefined; all(...args: unknown[]): Record<string, unknown>[] };
-type Database = { exec(sql:string):void; prepare(sql:string):Statement };
+type Database = { exec(sql:string):void; prepare(sql:string):Statement; close():void };
 const globalStore=globalThis as unknown as {commerceDatabase?:Database};
 export const runtimeDir=()=>{
  const configured=process.env.COMMERCE_DATA_DIR?.trim();

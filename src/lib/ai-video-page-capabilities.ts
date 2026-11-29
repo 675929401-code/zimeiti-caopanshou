@@ -62,6 +62,16 @@ export const AI_VIDEO_PAGE_ASPECT_RATIOS = [
   { label: "方形 1:1", value: "1:1" },
 ] as const;
 
+type AiVideoPageAspectRatio = { label: string; value: string };
+
+export function getAiVideoPageAspectRatios(values?: readonly string[]): readonly AiVideoPageAspectRatio[] {
+  const published = [...new Set(values?.filter((value) => /^(?:[1-9]\d{0,2}:[1-9]\d{0,2}|adaptive)$/u.test(value)))];
+  if (!published.length) return AI_VIDEO_PAGE_ASPECT_RATIOS;
+  const standard = AI_VIDEO_PAGE_ASPECT_RATIOS.filter((ratio) => published.includes(ratio.value));
+  const extra = published.filter((value) => !standard.some((ratio) => ratio.value === value));
+  return [...standard, ...extra.map((value) => ({ value, label: value === "adaptive" ? "自动" : value }))];
+}
+
 const RESOLUTION_RANK: Readonly<Record<string, number>> = {
   "480p": 480,
   "720p": 720,

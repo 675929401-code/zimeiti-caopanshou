@@ -9,6 +9,7 @@ import { parse as parseDotenv } from 'dotenv';
 export const LOCAL_PREVIEW_PROJECT_ROOT = 'F:\\总项目文件\\Skill存储系统\\01_网页开发项目\\自媒体操盘手\\当前版本';
 export const LOCAL_PREVIEW_DATA_ROOT = 'F:\\总项目文件\\Skill存储系统\\运行数据\\自媒体操盘手\\local-data-20260902';
 export const LOCAL_PREVIEW_RUNTIME_FILE = path.win32.join(LOCAL_PREVIEW_DATA_ROOT, 'config', 'runtime.json');
+export const LOCAL_PREVIEW_VOICE_SQLITE_PATH = path.win32.join(LOCAL_PREVIEW_DATA_ROOT, 'voice', 'preview.sqlite');
 const DEFAULT_PREVIEW_PORT = 5002;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', '[::1]', 'localhost']);
 
@@ -81,6 +82,7 @@ export function createLocalPreviewLaunchPlan(runtime, baseEnv, inheritedEnv = pr
     SAFE_FETCH_PUBLIC_DNS: 'cloudflare-doh-v1',
     AUTODL_H3_LIFECYCLE_ENABLED: 'false',
     DIGITAL_VIDEO_QUEUE_WORKER: '1',
+    VOICE_SQLITE_PATH: baseEnv.VOICE_SQLITE_PATH?.trim() || inheritedEnv.VOICE_SQLITE_PATH?.trim() || LOCAL_PREVIEW_VOICE_SQLITE_PATH,
     APP_RUNTIME_DIR: path.win32.join(LOCAL_PREVIEW_DATA_ROOT, 'preview-runtime'),
     COMMERCE_DATA_DIR: path.win32.join(LOCAL_PREVIEW_DATA_ROOT, 'preview-runtime', 'commerce-agent'),
     COMMERCE_DISCOVERY_CATALOG: path.win32.join(LOCAL_PREVIEW_DATA_ROOT, 'preview-runtime', 'commerce-discovery', 'catalog.json'),

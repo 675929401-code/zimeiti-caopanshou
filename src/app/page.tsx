@@ -157,7 +157,9 @@ export default function Home() {
       dispatch({ type: "SET_ACTIVE_VIEW", payload: "marketplace" });
       setReturnedFromSecondaryPage(true);
     }
-    setEnteredApp(shouldShowMarketplace || sessionStorage.getItem("entered_app") === "1");
+    const showingLogin = new URLSearchParams(window.location.search).get("login") === "1";
+    if (showingLogin) sessionStorage.removeItem("entered_app");
+    setEnteredApp(!showingLogin && (shouldShowMarketplace || sessionStorage.getItem("entered_app") === "1"));
     setHasHydrated(true);
   }, [dispatch]);
 
@@ -172,7 +174,13 @@ export default function Home() {
 
   const handleEnterApp = useCallback(() => {
     sessionStorage.setItem("entered_app", "1");
+    const currentUrl = new URL(window.location.href);
+    if (currentUrl.searchParams.has("login")) {
+      currentUrl.searchParams.delete("login");
+      window.history.replaceState(window.history.state, "", currentUrl.toString());
+    }
     setEnteredApp(true);
+    window.dispatchEvent(new Event("main-site-entered"));
     dispatch({ type: "SET_VIEW", payload: "marketplace" });
   }, [dispatch]);
 

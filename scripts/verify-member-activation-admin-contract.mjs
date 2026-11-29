@@ -172,7 +172,7 @@ check("permission quick profiles are limited to three business packages", /MEMBE
   && /正式会员/u.test(adminPage)
   && /超级 VIP/u.test(adminPage)
   && /member-permission-profile-\$\{profile\.key\}/u.test(adminPage));
-check("activation paths distinguish direct package trial and card redemption", /member-activation-paths/u.test(adminPage)
+check("activation paths distinguish direct package trial and card redemption", /open-member-package-from-user/u.test(adminPage)
   && /member-package-activation-rules/u.test(packageDialog)
   && /体验包仅进入试用/u.test(packageDialog)
   && /激活卡需学员兑换后才激活/u.test(adminPage));

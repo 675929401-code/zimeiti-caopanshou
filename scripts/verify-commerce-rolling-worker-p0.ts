@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 
 async function main(){
-  const fixture=await fs.mkdtemp(path.join(os.tmpdir(),'commerce-rolling-worker-'));
+  const fixtureRoot = path.resolve('.codex-evidence', 'commerce-rolling-worker-fixtures');
+  await fs.mkdir(fixtureRoot, { recursive: true });
+  const resolvedFixtureRoot = await fs.realpath(fixtureRoot);
+  const fixture = await fs.mkdtemp(path.join(resolvedFixtureRoot, 'run-'));
   process.env.COMMERCE_DATA_DIR=fixture;
   process.env.SHARED_CONFIGURATION_ENABLED='0';
   let closeDatabase:(()=>void)|undefined;
@@ -164,7 +166,9 @@ async function main(){
     console.log(JSON.stringify({passed:true,checks:39,doubleWorkerAdvanceCount:entered,doubleWorkerRecoveryClaims:recoveryClaims.filter(Boolean).length,unknownChildId:unknownChild.id,savingChildId:savingChild.id,restitchParentId:restitchParent.id,finalAssetId,temporaryTailRemoteDeleteAttempts:remoteDeletes.length,providerSubmissions:0,walletWrites:0,databaseSchemaChanges:0}));
   }finally{
     closeDatabase?.();
-    await fs.rm(fixture,{recursive:true,force:true});
+    const cleanupPath = await fs.realpath(fixture);
+    assert.equal(path.dirname(cleanupPath), resolvedFixtureRoot, 'Fixture cleanup must stay within its evidence directory');
+    await fs.rm(cleanupPath, { recursive: true, force: true });
   }
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { ExternalLink, Home, type LucideIcon } from "lucide-react";
-import { useCallback } from "react";
+import { useCallback, type CSSProperties } from "react";
 import { useAppScopedRouter } from "@/hooks/use-app-scoped-router";
 
 /**
@@ -54,6 +54,10 @@ export function NavButton({
 interface SubPageHeaderProps {
   title: string;
   subtitle?: string;
+  workspaceHeader?: boolean;
+  headingStyle?: CSSProperties;
+  titleStyle?: CSSProperties;
+  subtitleStyle?: CSSProperties;
   icon?: React.ReactNode;
   rightSlot?: React.ReactNode;
   backHref?: string; // 自定义返回路径，默认 "/"
@@ -68,7 +72,7 @@ interface SubPageHeaderProps {
  * - 中间：页面标题 + 副标题
  * - 右侧：自定义内容（可选）
  */
-export function SubPageHeader({ title, subtitle, icon, rightSlot, backHref = "/", onBack }: SubPageHeaderProps) {
+export function SubPageHeader({ title, subtitle, workspaceHeader, headingStyle, titleStyle, subtitleStyle, icon, rightSlot, backHref = "/", onBack }: SubPageHeaderProps) {
   const router = useAppScopedRouter();
 
   const handleBack = useCallback(() => {
@@ -88,6 +92,7 @@ export function SubPageHeader({ title, subtitle, icon, rightSlot, backHref = "/"
   return (
     <header
       className="sub-page-header shrink-0 z-30 border-b"
+      data-workspace-header={workspaceHeader || undefined}
     >
       <div className="sub-page-header-inner max-w-7xl mx-auto flex items-center justify-between">
         {/* 左侧：返回 + 新窗口 */}
@@ -118,17 +123,19 @@ export function SubPageHeader({ title, subtitle, icon, rightSlot, backHref = "/"
         {/* 中间：标题 + 副标题 */}
         <div className="sub-page-heading flex items-center flex-1 justify-center min-w-0">
           {icon && <span className="shrink-0">{icon}</span>}
-          <div className="flex flex-col items-center">
+          <div className="flex flex-col items-center" style={headingStyle}>
             <h1
-            className="sub-page-title font-bold truncate"
+            className={"sub-page-title font-bold truncate" + (headingStyle ? " max-w-full" : "")}
+            style={titleStyle}
             >
-              {title}
+              {titleStyle?.color ? <span style={{ color: titleStyle.color }}>{title}</span> : title}
             </h1>
             {subtitle && (
               <p
-                className="sub-page-subtitle truncate"
+                className={"sub-page-subtitle truncate" + (headingStyle ? " max-w-full" : "")}
+                style={subtitleStyle}
               >
-                {subtitle}
+                {subtitleStyle?.color ? <span style={{ color: subtitleStyle.color }}>{subtitle}</span> : subtitle}
               </p>
             )}
           </div>

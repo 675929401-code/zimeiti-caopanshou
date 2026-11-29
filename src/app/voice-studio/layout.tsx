@@ -10,7 +10,7 @@ export default function VoiceStudioLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="voice-studio-root vs-studio-shell">
+    <div className="voice-studio-root vs-studio-shell" data-primary-voice-studio>
       <VoiceStudioHeader />
       <main className="vs-studio-main">{children}</main>
     </div>

@@ -20,7 +20,9 @@ const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime", "vide
 const AUDIO_TYPES = new Set(["audio/mpeg", "audio/wav", "audio/ogg", "audio/aac", "audio/webm", "audio/flac", "audio/x-flac"]);
 
 function numberField(form: FormData, key: string) {
-  const value = Number(form.get(key));
+  const raw = form.get(key);
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  const value = Number(raw);
   return Number.isFinite(value) ? value : undefined;
 }
 
@@ -36,8 +38,6 @@ export async function POST(request: NextRequest) {
   try {
     const authorization = await authorizeCurrentApiUser(request);
     if (!authorization.ok) return authorization.response;
-    const user = authorization.user;
-
     const contentType = request.headers.get("content-type") || "";
     const contentLength = Number(request.headers.get("content-length") || 0);
     if (!contentType.includes("multipart/form-data")) return NextResponse.json({ error: "请使用文件表单提交" }, { status: 415 });
@@ -50,11 +50,17 @@ export async function POST(request: NextRequest) {
 
     const videoFiles = form.getAll("videos").filter((item): item is File => item instanceof File);
     if (!videoFiles.length || videoFiles.length > 8) return NextResponse.json({ error: "请选择 1 到 8 个视频" }, { status: 400 });
+    if (action === "concat" && videoFiles.length < 2) {
+      return NextResponse.json({ error: "拼接至少需要两个视频文件" }, { status: 400 });
+    }
     const total = videoFiles.reduce((sum, item) => sum + item.size, 0);
     if (total > MAX_TOTAL_BYTES) return NextResponse.json({ error: "视频总大小超过 220MB" }, { status: 413 });
     const inputs = await Promise.all(videoFiles.map((file) => validatedFile(file, VIDEO_TYPES)));
 
     const audioFile = form.get("audio");
+    if (action === "replace-audio" && !(audioFile instanceof File)) {
+      return NextResponse.json({ error: "音视频合成需要一个音频文件" }, { status: 400 });
+    }
     const audio = audioFile instanceof File ? await validatedFile(audioFile, AUDIO_TYPES) : undefined;
     const subtitleRegion = String(form.get("subtitleRegion") || "bottom") as SubtitleRegion;
     if (!["bottom", "middle-bottom", "middle-top", "top"].includes(subtitleRegion)) {
@@ -85,6 +91,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.message, code: error.code }, { status: 415 });
     }
     console.error("[LocalMedia] processing failed", error instanceof Error ? error.message : "unknown");
-    return NextResponse.json({ error: error instanceof Error ? error.message : "媒体处理失败" }, { status: 500 });
+    return NextResponse.json({
+      error: "媒体处理失败，请检查文件能否正常播放，再重试或选择其他文件。",
+      code: "LOCAL_MEDIA_PROCESS_FAILED",
+    }, { status: 500 });
   }
 }

@@ -80,8 +80,8 @@ function routeAdmissionHarness() {
   visit(catalogTree);
   for (const name of names) assert.equal(declarations.get(name)?.length, 1, `catalog declaration ${name} must be unique`);
   const projection = names.map(name => declarations.get(name)![0].getText(catalogTree)).join('\n');
-  const catalogModule = { exports: {} as { inspect: (m: Row) => { available: boolean; generationReady: boolean; capabilitiesVerified: boolean } } };
-  const catalogCode = `exports.inspect = function(m) {
+  const catalogModule = { exports: {} as { inspect: (m: Row, nativeWorkspaceAssigned?: boolean) => { available: boolean; generationReady: boolean; capabilitiesVerified: boolean } } };
+  const catalogCode = `exports.inspect = function(m, nativeWorkspaceAssigned = true) {
     const configuredForSubmission = true, priceReady = true, billingAdmission = {ready:true};
     const surfaceCompatibility = {compatible:true}, requestedSurface = 'digital-human';
     const protocolConfig = m.api_protocol_config;
@@ -275,6 +275,7 @@ async function main() {
     assert.equal(preflightAdmitted.fee, 'verified');
     assert.equal(preflightAdmitted.generationAuthorized, false, 'read-only preflight never grants generation');
     const computedAdmitted = routeHarness.catalog(admitted.state.model);
+    assert.equal(routeHarness.catalog(admitted.state.model, false).available, false);
     const admittedDto = toPublicModelDto('video', admitted.state.model, 0, computedAdmitted);
     assert.equal(admittedDto.capabilities.supportsPersonAssetPreflight, true);
     assert.equal(admittedDto.capabilities.capabilitiesVerified, false);

@@ -3,9 +3,11 @@ import os from 'node:os';
 
 import {DurableQueueLoop} from '../../lib/durable-queue-loop';
 import {runDepthPreparation} from './depth-video-clones';
+import {referencePreparationLeaseBucket,runAssistPreparation} from './prompt-assist-reference';
 import {runFrameExtraction} from './frame-extraction';
 import {recoverStaleHotVideoRemix,runHotVideoRemix,sweepHotVideoRemixWorkdirs} from './hot-video-remix';
-import {claimStaleUndispatchedCommerceJob,job,reconcileJobBilling,recoverSavingJob,refreshJob,runJob} from './jobs';
+import {claimStaleUndispatchedCommerceJob,job,jobExecutionLeaseMs,reconcileJobBilling,recoverSavingJob,refreshJob,runJob,undispatchedRecoveryLeaseMs} from './jobs';
+import {recordCommerceWorkerSettings} from './worker-runtime-observation';
 import {recoverStaleEdit,runEdit,type EditJob} from './media-tools';
 import {sweepAssetOrphans} from './assets';
 import {sweepProviderReferenceIntents} from './media-reference';
@@ -23,7 +25,7 @@ const HOT_VIDEO_CONCURRENCY=2;
 const DEFAULT_PROVIDER_CONCURRENCY=4;
 
 export type CommerceOrdinaryCandidate={
- kind:'job'|'media-edit'|'frame-extraction'|'depth-preparation'|'hot-video-remix'|'voice-synthesis'|'voice-replacement';
+ kind:'job'|'media-edit'|'frame-extraction'|'depth-preparation'|'reference-preparation'|'hot-video-remix'|'voice-synthesis'|'voice-replacement';
  id:string;
  owner:string;
  updatedAt:number;
@@ -120,6 +122,13 @@ export function commerceOrdinaryCandidates(limit=DEFAULT_BATCH_LIMIT,now=Date.no
      OR (json_extract(value,'$.preparation.status')='running' AND COALESCE(json_extract(value,'$.preparation.leaseUntil'),0)<=?))
    ORDER BY updated ASC LIMIT ?`).all(now,cap);
  for(const row of depth)if(row.subId)rows.push({kind:'depth-preparation',id:String(row.id),owner:String(row.owner),updatedAt:Number(row.updated||0),subId:String(row.subId)});
+ const references=db().prepare(`SELECT id,owner,updated,json_extract(value,'$.preparation.id') AS subId FROM records
+   WHERE bucket='prompt-assists' AND json_extract(value,'$.preparation.status') IN ('queued','running')
+   AND NOT EXISTS(
+     SELECT 1 FROM records lease WHERE lease.bucket=? AND lease.owner=records.owner
+       AND lease.id=json_extract(records.value,'$.preparation.id') AND json_extract(lease.value,'$.expiresAt')>?
+   ) ORDER BY updated ASC LIMIT ?`).all(referencePreparationLeaseBucket,now,cap);
+ for(const row of references)if(row.subId)rows.push({kind:'reference-preparation',id:String(row.id),owner:String(row.owner),updatedAt:Number(row.updated||0),subId:String(row.subId)});
  const hotRemixes=db().prepare(`SELECT id,owner,updated FROM records WHERE bucket='hot-video-remix-jobs'
    AND (json_extract(value,'$.status')='queued'
      OR (json_extract(value,'$.status')='running' AND updated<=?))
@@ -163,6 +172,10 @@ async function processCommerceOrdinaryCandidate(candidate:CommerceOrdinaryCandid
   if(candidate.subId)await runDepthPreparation(candidate.owner,candidate.id,candidate.subId);
   return;
  }
+ if(candidate.kind==='reference-preparation'){
+  if(candidate.subId)await runAssistPreparation(candidate.owner,candidate.id,candidate.subId);
+  return;
+ }
  if(candidate.kind==='hot-video-remix'){
   recoverStaleHotVideoRemix(candidate.id,candidate.owner,now,STALE_MEDIA_EDIT_MS);
   await runHotVideoRemix(candidate.id,candidate.owner);return;
@@ -194,8 +207,18 @@ export async function reconcileCommerceOrdinaryBatch(options:ReconcileOptions={}
  await Promise.allSettled(bounded.map(candidate=>withLease(candidate,processor,now,durationMs)));
 }
 
+function reportOrdinarySettings(enabled:boolean){
+ recordCommerceWorkerSettings('ordinary',{
+  'commerce.ordinary_worker':enabled,
+  'commerce.provider_concurrency':commerceProviderConcurrencyLimit(),
+  'commerce.ordinary_lease_ms':leaseDuration(),
+  'commerce.job_execution_lease_ms':jobExecutionLeaseMs(),
+  'commerce.undispatched_recovery_ms':undispatchedRecoveryLeaseMs(),
+ });
+}
+
 const globalWorker=globalThis as typeof globalThis&{__commerceOrdinaryWorker?:DurableQueueLoop};
-function loop(){return globalWorker.__commerceOrdinaryWorker??=new DurableQueueLoop({name:'commerce-ordinary-coordinator',intervalMs:2_000,runOnce:reconcileCommerceOrdinaryBatch,onError:()=>console.warn('[CommerceOrdinaryWorker] durable tick deferred')});}
-export function startCommerceOrdinaryWorker(){if(process.env.COMMERCE_ORDINARY_WORKER==='0')return false;return loop().start();}
+function loop(){return globalWorker.__commerceOrdinaryWorker??=new DurableQueueLoop({name:'commerce-ordinary-coordinator',intervalMs:2_000,runOnce:async()=>{reportOrdinarySettings(true);await reconcileCommerceOrdinaryBatch();},onError:()=>console.warn('[CommerceOrdinaryWorker] durable tick deferred')});}
+export function startCommerceOrdinaryWorker(){if(process.env.COMMERCE_ORDINARY_WORKER==='0'){reportOrdinarySettings(false);return false;}return loop().start();}
 export function stopCommerceOrdinaryWorker(timeout:number){return loop().stop(timeout);}
 export function commerceOrdinaryWorkerStatus(){return loop().snapshot();}

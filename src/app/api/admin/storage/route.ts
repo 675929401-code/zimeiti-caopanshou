@@ -5,8 +5,7 @@
  * DELETE /api/admin/storage — 清理孤立文件（数据库有记录但存储已不存在的）
  */
 import { NextRequest, NextResponse } from "next/server";
-import { getTokenFromHeaders } from "@/lib/auth";
-import { verifyAdminToken } from "@/lib/admin-auth";
+import { authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
 import { storageManager } from "@/storage/object";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 
@@ -16,14 +15,11 @@ function isSensitiveStorageKey(key: string): boolean {
 
 export async function GET(request: NextRequest) {
   try {
-    const token = getTokenFromHeaders(request.headers);
-    if (!token) {
-      return NextResponse.json({ error: "需要管理员权限" }, { status: 401 });
-    }
-    const payload = await verifyAdminToken(token);
-    if (!payload || payload.role !== "admin") {
-      return NextResponse.json({ error: "需要管理员权限" }, { status: 403 });
-    }
+    const authorization = await authorizeAdminCapability(request, "backups.manage", {
+      requireStepUp: true,
+      operation: "backup_sync",
+    });
+    if (!authorization.ok) return authorization.response;
 
     // 并行获取：存储状态 + 全局统计 + 数据库配置
     const [status, stats] = await Promise.all([
@@ -58,14 +54,11 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const token = getTokenFromHeaders(request.headers);
-    if (!token) {
-      return NextResponse.json({ error: "需要管理员权限" }, { status: 401 });
-    }
-    const payload = await verifyAdminToken(token);
-    if (!payload || payload.role !== "admin") {
-      return NextResponse.json({ error: "需要管理员权限" }, { status: 403 });
-    }
+    const authorization = await authorizeAdminCapability(request, "backups.manage", {
+      requireStepUp: true,
+      operation: "backup_sync",
+    });
+    if (!authorization.ok) return authorization.response;
 
     const body = await request.json();
     const { settings } = body as { settings: Record<string, string> };
@@ -111,14 +104,11 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const token = getTokenFromHeaders(request.headers);
-    if (!token) {
-      return NextResponse.json({ error: "需要管理员权限" }, { status: 401 });
-    }
-    const payload = await verifyAdminToken(token);
-    if (!payload || payload.role !== "admin") {
-      return NextResponse.json({ error: "需要管理员权限" }, { status: 403 });
-    }
+    const authorization = await authorizeAdminCapability(request, "backups.manage", {
+      requireStepUp: true,
+      operation: "backup_sync",
+    });
+    if (!authorization.ok) return authorization.response;
 
     // 清理孤立记录：数据库有记录但存储文件不存在的
     const db = getSupabaseClient();

@@ -5,6 +5,7 @@
  * DELETE: 清理指定天数前的诊断日志
  */
 import { authorizeAdminToken } from "@/lib/admin-auth";
+import { diagnosticSummary, diagnosticSummaryColumns } from "@/lib/admin-diagnostic-dto";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 
 const problemTypes = new Set([
@@ -41,25 +42,28 @@ export async function GET(request: Request) {
     const severity = url.searchParams.get("severity");
     const status = url.searchParams.get("status");
     const searchUser = url.searchParams.get("searchUser")?.trim() || null;
+    const receipt = url.searchParams.get("receipt")?.trim() || null;
     const startDate = parseDate(url.searchParams.get("startDate"));
     const endDate = parseDate(url.searchParams.get("endDate"));
     if (problemType && !problemTypes.has(problemType)) return Response.json({ error: "问题类型无效" }, { status: 400 });
     if (severity && !severities.has(severity)) return Response.json({ error: "严重级别无效" }, { status: 400 });
     if (status && !statuses.has(status)) return Response.json({ error: "处理状态无效" }, { status: 400 });
     if (searchUser && (!/^[A-Za-z0-9@._\-\u3400-\u9FFF]{1,80}$/u.test(searchUser))) return Response.json({ error: "用户检索条件无效" }, { status: 400 });
+    if (receipt && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(receipt)) return Response.json({ error: "请输入完整的反馈回执编号" }, { status: 400 });
 
     const client = getSupabaseClient();
 
     // 构建查询
     let query = client
       .from("diagnostic_logs")
-      .select("*", { count: "exact" })
+      .select(diagnosticSummaryColumns, { count: "exact" })
       .order("created_at", { ascending: false })
       .range((page - 1) * pageSize, page * pageSize - 1);
 
     if (problemType) query = query.eq("problem_type", problemType);
     if (severity) query = query.eq("severity", severity);
     if (status) query = query.eq("status", status);
+    if (receipt) query = query.eq("id", receipt);
     if (searchUser) query = query.or(`username.ilike.%${searchUser}%,display_name.ilike.%${searchUser}%`);
     if (startDate) query = query.gte("created_at", startDate);
     if (endDate) query = query.lte("created_at", endDate);
@@ -105,7 +109,7 @@ export async function GET(request: Request) {
 
     return new Response(
       JSON.stringify({
-        data,
+        data: (data || []).map((entry: Record<string, unknown>) => diagnosticSummary(entry)),
         total: count,
         page,
         pageSize,
@@ -117,7 +121,7 @@ export async function GET(request: Request) {
           bySeverity,
         },
       }),
-      { headers: { "Content-Type": "application/json" } }
+      { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" } }
     );
   } catch (err) {
     console.error("[admin/diagnostic-logs] 查询异常:", err);

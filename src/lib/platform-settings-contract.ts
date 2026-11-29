@@ -184,7 +184,7 @@ const ADMIN_SCOPE_PERMISSIONS: Readonly<Record<
   Readonly<Record<AdminPlatformSettingAccessMode, string>>
 >> = {
   brand: { read: "brand.settings.manage", write: "brand.settings.manage" },
-  integrations: { read: "integrations.manage", write: "integrations.manage" },
+  integrations: { read: "models.manage", write: "models.manage" },
   models: { read: "models.manage", write: "models.manage" },
   payment: { read: "payment.settings.manage", write: "payment.settings.manage" },
   prompts: { read: "prompts.view", write: "prompts.edit" },

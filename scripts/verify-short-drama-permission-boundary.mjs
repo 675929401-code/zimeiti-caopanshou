@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
+import * as categoryCatalog from "../src/lib/business-ip/catalog.ts";
 
 const sourcePath = "src/lib/short-drama/permissions.ts";
 const source = fs.readFileSync(sourcePath, "utf8");
@@ -9,6 +10,17 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   fileName: sourcePath,
 }).outputText;
+
+const categoryModule = { exports: {} };
+vm.runInNewContext(ts.transpileModule(fs.readFileSync("src/lib/agent-category-access.ts", "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, {
+  exports: categoryModule.exports,
+  require(name) {
+    assert.equal(name, "@/lib/business-ip/catalog");
+    return categoryCatalog;
+  },
+});
 
 function harness(user) {
   let categoryReads = 0;
@@ -41,6 +53,7 @@ function harness(user) {
         verifyToken: async (token) => token === "valid" ? { userId: user.id, role: user.role, displayName: "Fixture" } : null,
       };
       if (name === "@/storage/database/supabase-client") return { getSupabaseClient: () => database };
+      if (name === "@/lib/agent-category-access") return categoryModule.exports;
       throw new Error(`unexpected import ${name}`);
     },
   });

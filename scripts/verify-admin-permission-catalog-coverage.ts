@@ -37,6 +37,7 @@ assert.equal(healthy.codeCount, 31);
 assert.equal(healthy.databaseCount, 31);
 assert.equal(healthy.codeContractMismatchCount, 0);
 assert.equal(healthy.contractMismatchCount, 0);
+assert.deepEqual(healthy.affectedPermissions, []);
 
 const fieldCases: Array<{
   column: keyof AdminPermissionCatalogDatabaseRow;
@@ -59,6 +60,7 @@ for (const testCase of fieldCases) {
     : row);
   const summary = summarizeAdminPermissionCatalogCoverage(changed);
   assert.equal(summary.healthy, false, `${String(testCase.column)} drift must fail health`);
+  assert.deepEqual(summary.affectedPermissions, [{ label: canonicalRows[0].label, fields: [testCase.summaryField] }]);
   assert.equal(summary.contractMismatchCount, 1, `${String(testCase.column)} drift must count one row`);
   assert.equal(summary.fieldMismatchCounts[testCase.summaryField], 1, `${String(testCase.column)} drift must identify field`);
   assert.equal(JSON.stringify(summary).includes("admin.accounts.manage"), false, "health summary must not disclose permission keys");
@@ -68,6 +70,7 @@ for (const testCase of fieldCases) {
 const missing = summarizeAdminPermissionCatalogCoverage(canonicalRows.slice(1));
 assert.equal(missing.healthy, false);
 assert.equal(missing.missingCount, 1);
+assert.deepEqual(missing.affectedPermissions, [{ label: canonicalRows[0].label, fields: ["missing"] }]);
 
 const inactive = summarizeAdminPermissionCatalogCoverage([
   { ...canonicalRows[0], is_active: false },
@@ -104,7 +107,7 @@ assert.ok(
 );
 
 const selfRoute = read("src/app/api/admin/access-control/self/route.ts");
-assert.match(selfRoute, /catalog: adminPermissionCatalogForSelf\(access.permissionKeys\)/u);
+assert.match(selfRoute, /catalog: adminPermissionCatalogForSelf\(access\.permissionKeys, access\.adminLevel\)/u);
 
 const panel = read("src/components/admin/super-admin-governance-panel.tsx");
 assert.match(panel, /missingCount: number/u);

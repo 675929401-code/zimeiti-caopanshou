@@ -78,10 +78,12 @@ const popup = read("src/components/announcement-popup.tsx");
 const account = read("src/components/account-notification-center.tsx");
 const p0 = read("src/components/security-interruption-dialog.tsx");
 const layout = read("src/app/layout.tsx");
+const boundary = read("src/components/route-provider-boundary.tsx");
 
 assert.doesNotMatch(popup, /announcementAutoDisplayDecision/u);
 assert.doesNotMatch(popup, /announcement\.require_ack && !isRead\(announcement\)/u);
-assert.match(popup, /queueToast\(preservedOnlineToast \|\| unreadForToast\)/u);
+assert.match(popup, /if \(allowAutoOpen && newlyPushed\) \{\s*queueToast\(newlyPushed\)/u);
+assert.match(popup, /!items\.some\(\(item\) => deliveryKey\(item\) === onlineToastKeyRef\.current && !isRead\(item\)\)\) \{\s*queueToast\(nextReminder\(items\)\)/u);
 assert.match(popup, /claimAppToast\(/u);
 assert.match(popup, /receipt\?\.success !== true/u);
 assert.match(popup, /announcement-inbox-error/u);
@@ -90,7 +92,8 @@ assert.match(account, /sessionStorage\.getItem\(DELIVERY_SESSION_KEY\)/u);
 assert.match(account, /claimAppToast\(/u);
 assert.match(account, /receipt\?\.success !== true/u);
 assert.match(p0, /claimAppDialog\(active\.owner, APP_DIALOG_PRIORITY\.security\)/u);
-assert.match(layout, /<SecurityInterruptionDialog \/>/u);
+assert.match(boundary, /<SecurityInterruptionDialog \/>/u);
+assert.match(layout, /<RouteProviderBoundary>\{children\}<\/RouteProviderBoundary>/u);
 
 console.log(JSON.stringify({
   passed: true,

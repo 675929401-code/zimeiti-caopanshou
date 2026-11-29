@@ -5,6 +5,6 @@ export const runtime='nodejs';export const dynamic='force-dynamic';
 export async function GET(){try{
  // The baseline director cards remain useful for drafting when no shared
  // release is current. Quote and dispatch routes keep their fail-closed gates.
- await primePublishedCommerceConfiguration({required:false});
+ await primePublishedCommerceConfiguration({required:false,verifyCurrent:true});
  return json({directors:directorCatalog()});
 }catch(e){return errorResponse(e);}}

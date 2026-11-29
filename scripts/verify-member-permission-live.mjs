@@ -118,11 +118,12 @@ export async function main() {
 
     await page.goto(`${origin}/admin?tab=users`, { waitUntil: "domcontentloaded", timeout: 60_000 });
     await page.getByTestId("admin-member-workspace").waitFor({ timeout: 60_000 });
-    const search = page.getByPlaceholder("搜索姓名/手机/邮箱...");
+    const search = page.getByLabel("搜索会员", { exact: true });
+    await page.getByRole("button", { name: /^全部账号/u }).click();
     await search.fill(displayName);
     const memberCard = page.getByTestId("admin-member-card").filter({ hasText: displayName });
     await memberCard.waitFor({ timeout: 30_000 });
-    await memberCard.getByTestId("member-more-actions").locator("summary").click();
+    await memberCard.getByTestId("member-more-actions").click();
     await memberCard.getByRole("button", { name: "单独调权限" }).click();
     const dialog = page.getByTestId("member-navigation-dialog");
     await dialog.waitFor({ state: "visible", timeout: 30_000 });
@@ -157,7 +158,7 @@ export async function main() {
     await search.fill(adminDisplayName);
     const adminCard = page.getByTestId("admin-member-card").filter({ hasText: adminDisplayName });
     await adminCard.waitFor({ timeout: 30_000 });
-    await adminCard.getByTestId("member-more-actions").locator("summary").click();
+    await adminCard.getByTestId("member-more-actions").click();
     await adminCard.getByRole("button", { name: "单独调权限" }).click();
     await dialog.waitFor({ state: "visible", timeout: 30_000 });
     await dialog.getByText(/后台管理权由角色保留/u).waitFor();

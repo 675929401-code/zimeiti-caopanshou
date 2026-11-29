@@ -29,6 +29,7 @@ export async function GET(req: NextRequest) {
     .select("id, title, original_text, result_text, mode, rules, char_count, segment_count, created_at")
     .eq("id", id)
     .eq("user_id", auth.userId as string)
+    .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
     .maybeSingle();
 
   if (error) {

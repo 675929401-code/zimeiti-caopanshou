@@ -102,6 +102,9 @@ function segmentParagraphRule(text: string, min: number, max: number, ideal: num
   const symbols = Array.from(text);
   if (!symbols.length) return [];
   const total = countChars(text);
+  // The displayed range measures Han characters and digits. For a paragraph
+  // made entirely of those characters, use the range as the first criterion.
+  const allTextIsCounted = total === text.replace(/\s/gu, "").length;
 
   const offsets = [0];
   const counts = [0];
@@ -120,7 +123,7 @@ function segmentParagraphRule(text: string, min: number, max: number, ideal: num
       : /[，,、：:]/u.test(symbol) ? 0.12 : 0;
     speechSeconds.push(speechSeconds[speechSeconds.length - 1] + durationCost);
   }
-  if (total <= max && speechSeconds[symbols.length] <= duration + 0.001) return [text];
+  if (total <= max && (allTextIsCounted || speechSeconds[symbols.length] <= duration + 0.001)) return [text];
 
   // Prefer complete sentences and condition + consequence where each unit can
   // fit. The protection is soft so there is always an in-limit path.
@@ -221,10 +224,12 @@ function segmentParagraphRule(text: string, min: number, max: number, ideal: num
 
   const best = Array<number>(symbols.length + 1).fill(Number.POSITIVE_INFINITY);
   const previous = Array<number>(symbols.length + 1).fill(-1);
+  const shortSegmentCounts = new Int32Array(symbols.length + 1).fill(symbols.length + 1);
   const boundaryCosts = Array.from({ length: symbols.length + 1 }, (_, index) =>
     index === 0 ? 0 : boundaryCost(index),
   );
   best[0] = 0;
+  shortSegmentCounts[0] = 0;
   // Bounded scan protects against quadratic work on long Latin/emoji runs. A
   // conservative streaming fallback below handles extreme zero-count spans.
   const maxLookahead = Math.max(1024, max * 8);
@@ -247,7 +252,10 @@ function segmentParagraphRule(text: string, min: number, max: number, ideal: num
       // another feasible, shorter segment normally wins.
       const overtimeCost = over > 0.001 ? 1500 + over ** 2 * 200 : 0;
       const cost = best[start] + 220 + lengthCost + overtimeCost + boundaryCosts[end];
-      if (cost < best[end]) {
+      const shortSegments = shortSegmentCounts[start] + Number(allTextIsCounted && length < min);
+      if (shortSegments < shortSegmentCounts[end]
+        || (shortSegments === shortSegmentCounts[end] && cost < best[end])) {
+        shortSegmentCounts[end] = shortSegments;
         best[end] = cost;
         previous[end] = start;
       }

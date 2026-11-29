@@ -6,11 +6,12 @@ import { authorizeAdminToken, type CurrentAdminUser } from "@/lib/admin-auth";
 import { getTokenFromHeaders, type JWTPayload } from "@/lib/auth";
 import {
   ADMIN_PERMISSION_KEYS,
+  ADMIN_BILLING_VIEW_PERMISSION,
   ADMIN_STEP_UP_COOKIE,
   normalizeAdminPermissionKeys,
   type AdminLevel,
 } from "@/lib/admin-governance";
-import { ADMIN_OWNER_ONLY_PERMISSION_KEYS, ADMIN_OWNER_GRANTED_BUSINESS_PERMISSION_KEYS } from "@/lib/admin-permission-design";
+import { ADMIN_OWNER_ONLY_PERMISSION_KEYS } from "@/lib/admin-permission-design";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 
 export interface AdminAccessSnapshot {
@@ -73,44 +74,8 @@ function privilegedDenialDetails(access: AdminAccessSnapshot, permissionKey: str
 
 const OWNER_ONLY_PERMISSION_SET = new Set<string>(ADMIN_OWNER_ONLY_PERMISSION_KEYS);
 
-const ADMIN_AUTHORITY_SCHEMA_ABSENT_CODES = new Set(["42P01", "PGRST202", "PGRST204", "PGRST205"]);
-
-function isAdminAuthoritySchemaAbsent(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const value = error as { code?: string; message?: string; details?: string };
-  const message = `${value.message || ""} ${value.details || ""}`;
-  return ADMIN_AUTHORITY_SCHEMA_ABSENT_CODES.has(String(value.code || ""))
-    || /read_admin_access_snapshot|admin_access|admin_permission/iu.test(message);
-}
-
-async function legacyAdminAccessSnapshot(userId: string): Promise<AdminAccessSnapshot | null> {
-  try {
-    const { data, error } = await getSupabaseAdminClient()
-      .from("users")
-      .select("role,is_active")
-      .eq("id", userId)
-      .maybeSingle();
-    if (error || !data || data.is_active === false || data.role !== "admin") return null;
-    // Fail closed unless an operator explicitly opts into the pre-migration
-    // legacy behavior for a staged rollout. A missing governance schema must
-    // never silently promote every administrator to super_admin.
-    if (process.env.ADMIN_GOVERNANCE_LEGACY_SUPER_ACCESS !== "1") {
-      return null;
-    }
-    return {
-      authorityStatus: "ready",
-      integrityValid: true,
-      adminLevel: "super_admin",
-      permissionKeys: [...ADMIN_PERMISSION_KEYS],
-      revision: 0,
-      checksum: "legacy-schema-absent",
-      profileActive: true,
-      updatedAt: null,
-    };
-  } catch {
-    return null;
-  }
-}
+// Maintenance is a short owner-only exception for platform and brand work.
+const MAINTENANCE_ELIGIBLE_PERMISSIONS = new Set(["brand.settings.manage", "platform.settings.manage"]);
 
 export function permissionKeysForAdminLevel(adminLevel: AdminLevel | null, value: unknown): string[] {
   const normalized = normalizeAdminPermissionKeys(value);
@@ -134,16 +99,7 @@ export async function readAdminAccessSnapshot(userId: string): Promise<AdminAcce
     const { data, error } = await getSupabaseAdminClient().rpc("read_admin_access_snapshot", {
       p_user_id: userId,
     });
-    if (error) {
-      if (isAdminAuthoritySchemaAbsent(error)) {
-        const legacy = await legacyAdminAccessSnapshot(userId);
-        if (legacy) {
-          console.warn("[admin-governance] schema absent; using legacy admin access until migrations are applied");
-          return legacy;
-        }
-      }
-      throw error;
-    }
+    if (error) throw error;
     const row = (data || {}) as Record<string, unknown>;
     const status = text(row.authority_status);
     const adminLevel = row.admin_level === "super_admin" || row.admin_level === "admin" ? row.admin_level : null;
@@ -163,13 +119,6 @@ export async function readAdminAccessSnapshot(userId: string): Promise<AdminAcce
       updatedAt: text(row.updated_at) || null,
     };
   } catch (error) {
-    if (isAdminAuthoritySchemaAbsent(error)) {
-      const legacy = await legacyAdminAccessSnapshot(userId);
-      if (legacy) {
-        console.warn("[admin-governance] schema absent (thrown); using legacy admin access until migrations are applied");
-        return legacy;
-      }
-    }
     console.error("[admin-governance] access snapshot unavailable", error);
     return {
       authorityStatus: "unavailable",
@@ -296,9 +245,9 @@ export async function authorizeAdminCapability(
   permissionKey: string,
   options: { requireStepUp?: boolean; operation?: string; auditAllowed?: boolean } = {},
 ): Promise<AdminCapabilityResult> {
-  // Prompt/internal-tool grants never waive password re-verification, even if
-  // a future route omits the option. This does not grant account administration.
-  if (ADMIN_OWNER_GRANTED_BUSINESS_PERMISSION_KEYS.some((key) => key === permissionKey)) {
+  // Sensitive finance reads and private prompt grants always require password verification.
+  if (permissionKey === ADMIN_BILLING_VIEW_PERMISSION
+    || permissionKey === "prompts.view" || permissionKey === "prompts.edit" || permissionKey === "internal_tools.manage") {
     options = { ...options, requireStepUp: true };
   }
   const token = getTokenFromHeaders(request.headers);
@@ -345,7 +294,7 @@ export async function authorizeAdminCapability(
     return {
       ok: false,
       response: NextResponse.json(
-        { error: "该内容仅限超级管理员访问", code: "SUPER_ADMIN_REQUIRED" },
+        { error: "该入口暂时不可用", code: "SUPER_ADMIN_REQUIRED" },
         { status: 403, headers: { "Cache-Control": "private, no-store" } },
       ),
     };
@@ -366,7 +315,7 @@ export async function authorizeAdminCapability(
       ok: false,
       response: NextResponse.json(
         {
-          error: "当前管理员未获此项后台权限",
+          error: access.adminLevel === "super_admin" ? "当前权限配置无法执行此操作" : "该入口暂时不可用",
           code: "ADMIN_PERMISSION_DENIED",
           ...privilegedDenialDetails(access, permissionKey),
         },
@@ -377,12 +326,16 @@ export async function authorizeAdminCapability(
 
   let stepUp: AdminStepUpSnapshot | null = null;
   let maintenanceLock: AdminMaintenanceLockSnapshot | null = null;
+  let maintenanceBypass = false;
   if (options.requireStepUp) {
     maintenanceLock = await readAdminMaintenanceLockSnapshot();
-    if (!maintenanceLock.enabled) {
-      stepUp = await readAdminStepUpSnapshot(request, admin.actor.userId, permissionKey);
-    }
-    if (!maintenanceLock.enabled && stepUp?.status !== "ready") {
+    maintenanceBypass = access.adminLevel === "super_admin"
+      && maintenanceLock.enabled
+      && maintenanceLock.enabledBy === admin.actor.userId
+      && MAINTENANCE_ELIGIBLE_PERMISSIONS.has(permissionKey);
+    stepUp = await readAdminStepUpSnapshot(request, admin.actor.userId, permissionKey);
+    maintenanceBypass &&= stepUp.status !== "ready";
+    if (!maintenanceBypass && stepUp.status !== "ready") {
       await appendAdminGovernanceAudit({
         actorId: admin.actor.userId,
         actorLevel: access.adminLevel,
@@ -415,11 +368,11 @@ export async function authorizeAdminCapability(
       action: options.operation || "admin_capability_check",
       result: "allowed",
       reasonCode: options.requireStepUp
-        ? maintenanceLock?.enabled ? "MAINTENANCE_STEP_UP_BYPASS" : "STEP_UP_VALID"
+        ? maintenanceBypass ? "MAINTENANCE_STEP_UP_BYPASS" : "STEP_UP_VALID"
         : "PERMISSION_VALID",
       resource: request.nextUrl.pathname,
       request,
-      metadata: maintenanceLock?.enabled
+      metadata: maintenanceBypass && maintenanceLock
         ? { maintenanceRevision: maintenanceLock.revision, maintenanceExpiresAt: maintenanceLock.expiresAt }
         : {},
     });

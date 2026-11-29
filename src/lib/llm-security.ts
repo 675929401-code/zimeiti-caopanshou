@@ -43,7 +43,10 @@ export interface PreVerifiedAuthUser {
 }
 
 /** 安全检查选项 */
+type ScheduleSecurityAudit = (callback: () => Promise<void>) => void;
+
 export interface SecurityCheckOptions {
+  scheduleAudit?: ScheduleSecurityAudit;
   agentId?: string;
   userId?: string;
   skipFields?: string[];
@@ -142,22 +145,21 @@ export async function checkBodyInjection(
   body: Record<string, unknown>,
   request: Request,
   skipFields: string[] = [],
-  fallbackUserId?: string,
-  preVerifiedUser?: PreVerifiedAuthUser
+  _fallbackUserId?: string,
+  preVerifiedUser?: PreVerifiedAuthUser,
+  scheduleAudit?: ScheduleSecurityAudit,
 ): Promise<SecurityCheckResult> {
-  const suspicious = detectSuspiciousBody(prepareSecurityScanBody(body, skipFields));
+  const suspicious = detectSuspiciousBody(prepareSecurityScanBody(body, skipFields), undefined,
+    (field) => /^messages\[\d+\]\.content(?:\[\d+\]\.text)?$/u.test(field));
   if (!suspicious.suspicious) return null;
 
   const secIP = getSecIP(request);
-  const riskLevel = suspicious.threatType === "sql_injection" ? "critical" as const : "high" as const;
-  trackIPSecurityEvent(secIP, riskLevel);
+  const enforced = suspicious.enforce !== false;
+  const riskLevel = !enforced ? "medium" as const : suspicious.threatType === "sql_injection" ? "critical" as const : "high" as const;
+  if (enforced) trackIPSecurityEvent(secIP, riskLevel);
 
-  // fire-and-forget：不 await，立即返回拦截响应
-  // 优先使用外部已验证用户信息，避免重复 JWT 解码
-  const userPromise = preVerifiedUser
-    ? Promise.resolve({ userId: preVerifiedUser.userId || fallbackUserId, username: preVerifiedUser.username, displayName: preVerifiedUser.displayName })
-    : extractAuthUser(request, fallbackUserId);
-  userPromise.then(user => {
+  const writeAudit = async () => {
+    const user: PreVerifiedAuthUser = preVerifiedUser || await extractAuthUser(request);
     const eventType = suspicious.threatType === "sql_injection" ? "sql_injection"
       : suspicious.threatType === "xss" ? "xss_attempt"
       : "path_traversal";
@@ -169,12 +171,17 @@ export async function checkBodyInjection(
       path: "/api/llm",
       method: "POST",
       details: suspicious.details,
-      blocked: true,
+      blocked: enforced,
       user_id: user.userId,
+      source: user.userId ? "user_client" : "anonymous",
       username: user.username,
       display_name: user.displayName,
     });
-  }).catch(() => {});
+  };
+  if (scheduleAudit) scheduleAudit(writeAudit);
+  else void writeAudit().catch(() => {});
+
+  if (!enforced) return null;
 
   return new Response(
     JSON.stringify({ error: "请求包含非法内容", code: "SUSPICIOUS_BODY" }),
@@ -279,7 +286,7 @@ export async function runSecurityChecks(
 ): Promise<SecurityCheckResult> {
   // 并行执行三项安全检查，减少串行等待
   const [injectionResult, switchResult, abuseResult] = await Promise.all([
-    checkBodyInjection(body, request, options.skipFields, options.userId, options.preVerifiedUser),
+    checkBodyInjection(body, request, options.skipFields, options.userId, options.preVerifiedUser, options.scheduleAudit),
     checkAgentSwitchAbuse(request, options.agentId, options.userId, options.preVerifiedUser),
     checkApiAbuse(request, options.userId, options.preVerifiedUser),
   ]);

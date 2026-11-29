@@ -12,6 +12,107 @@ async function requireAdmin(request: NextRequest) {
   return payload;
 }
 
+const benefitSources = new Set(["cami_redeem", "member_package", "invitation_reward", "trial_plan", "trial_activation"]);
+
+function describeWalletMovement(wallet: "credits" | "cash", row: {
+  amount: unknown; type?: string | null; transaction_type?: string | null; metadata?: unknown;
+}) {
+  const amount = Number(row.amount);
+  const type = String(row.type || row.transaction_type || "");
+  const metadata = row.metadata as { source?: string; signed_delta?: string | number } | null;
+  const isUsage = ["consume", "consumption"].includes(type);
+  const recordedDelta = metadata?.signed_delta;
+  const signedAmount = wallet === "credits" ? (isUsage ? -Math.abs(amount) : amount)
+    : recordedDelta != null && Number.isFinite(Number(recordedDelta)) ? Number(recordedDelta)
+    : isUsage ? -Math.abs(amount) : amount;
+  const flow: "refund" | "consumption" | "benefit" | "recharge" | "adjustment" = type === "refund" || metadata?.source === "refund" ? "refund"
+    : isUsage ? "consumption"
+    : signedAmount > 0 && benefitSources.has(metadata?.source || "") ? "benefit"
+    : signedAmount > 0 && ["recharge", "topup", "admin_adjust"].includes(type) ? "recharge"
+    : "adjustment";
+  return { signedAmount, flow };
+}
+
+function walletMovementForDisplay(wallet: "credits" | "cash", row: {
+  amount: unknown; description?: string | null; type?: string | null; transaction_type?: string | null; metadata?: unknown;
+}) {
+  const movement = describeWalletMovement(wallet, row);
+  const labels = { recharge: "充值", benefit: "权益入账", refund: "退款", consumption: "消耗", adjustment: "调整" };
+  const asset = wallet === "credits" ? "积分" : "现金";
+  return { ...movement, description: normalizeDisplayText(row.description, asset + labels[movement.flow]) };
+}
+
+type WalletHistoryRow = {
+  id: string;
+  type: string;
+  amount: number | string;
+  description: string | null;
+  balance_after: number | string;
+  created_at: string | null;
+  metadata: unknown;
+};
+
+async function readWalletPage(
+  client: ReturnType<typeof getSupabaseAdminClient>,
+  userId: string,
+  params: URLSearchParams,
+) {
+  const wallet = params.get('type') || 'all';
+  const pageSize = Number(params.get('pageSize') ?? 20);
+  const creditOffset = Number(params.get('creditOffset') ?? 0);
+  const cashOffset = Number(params.get('cashOffset') ?? 0);
+  const snapshot = params.get('before') ?? new Date().toISOString();
+  if (!['all', 'credits', 'cash'].includes(wallet)
+    || ![pageSize, creditOffset, cashOffset].every(Number.isSafeInteger)
+    || pageSize < 1 || pageSize > 100 || creditOffset < 0 || cashOffset < 0
+    || creditOffset > Number.MAX_SAFE_INTEGER - pageSize || cashOffset > Number.MAX_SAFE_INTEGER - pageSize
+    || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(snapshot)
+    || !Number.isFinite(Date.parse(snapshot))) {
+    return NextResponse.json({ error: '分页参数无效' }, { status: 400 });
+  }
+
+  const read = async (category: 'credits' | 'cash', offset: number) => {
+    if (wallet !== 'all' && wallet !== category) return [];
+    const table = category === 'credits' ? 'credit_transactions' : 'cash_transactions';
+    const { data, error } = await client.from(table)
+      .select('id,type,amount,description,balance_after,created_at,metadata')
+      .eq('user_id', userId)
+      .or(`created_at.lte.${snapshot},created_at.is.null`)
+      .order('created_at', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: false })
+      .range(offset, offset + pageSize);
+    if (error) throw error;
+    return (data || []) as WalletHistoryRow[];
+  };
+
+  const [credit, cash] = await Promise.all([read('credits', creditOffset), read('cash', cashOffset)]);
+  const transactions = [];
+  let ci = 0;
+  let ca = 0;
+  // Merge sorted prefixes. Advance only the offsets of the rows returned.
+  while (transactions.length < pageSize && (ci < credit.length || ca < cash.length)) {
+    const creditDate = credit[ci]?.created_at || '';
+    const cashDate = cash[ca]?.created_at || '';
+    const isCredit = ci < credit.length && (ca === cash.length || creditDate >= cashDate);
+    const category = isCredit ? 'credits' : 'cash';
+    const row = isCredit ? credit[ci++] : cash[ca++];
+    transactions.push({
+      id: row.id,
+      category,
+      balanceAfter: Number(row.balance_after),
+      createdAt: row.created_at,
+      ...walletMovementForDisplay(category, row),
+    });
+  }
+
+  const next = ci < credit.length || ca < cash.length
+    ? { before: snapshot, creditOffset: creditOffset + ci, cashOffset: cashOffset + ca }
+    : null;
+  return NextResponse.json({ success: true, data: { transactions, next } }, {
+    headers: { 'Cache-Control': 'private, no-store' },
+  });
+}
+
 // GET /api/admin/user-transactions?userId=xxx&type=all|credits|cash&page=1&pageSize=20&dateFrom=xxx&dateTo=xxx
 export async function GET(request: NextRequest) {
   const admin = await requireAdmin(request);
@@ -30,6 +131,15 @@ export async function GET(request: NextRequest) {
   const category = searchParams.get('category'); // credits | cash (for recharge filtering)
 
   const client = getSupabaseAdminClient();
+  if (searchParams.get('view') === 'wallet') {
+    if (!userId) return NextResponse.json({ error: '请选择会员' }, { status: 400 });
+    try {
+      return await readWalletPage(client, userId, searchParams);
+    } catch (error) {
+      console.error('读取会员资金流水失败:', error);
+      return NextResponse.json({ error: '读取资金流水失败，请重试' }, { status: 503 });
+    }
+  }
 
   // ── 全局充值记录模式（无 userId 时） ──
   if (!userId) {
@@ -115,38 +225,28 @@ export async function GET(request: NextRequest) {
 
       // Filter by transaction type
       if (transactionType === 'recharge') {
-        creditQuery = creditQuery.in('type', ['recharge']);
+        creditQuery = creditQuery.in('type', ['recharge', 'topup']);
       } else if (transactionType === 'consume') {
         creditQuery = creditQuery.in('type', ['consume', 'consumption']);
       }
 
       creditQuery = buildDateFilter(creditQuery);
 
-      // Get total count first
-      const { count: cTotal } = await client
-        .from('credit_transactions')
-        .select('*', { count: 'exact', head: true })
-        .eq('user_id', userId);
+      const { data: cData, count: cCount, error: cError } = await creditQuery.range(from, to);
 
-      // Get paginated data
-      const { data: cData, error: cError } = await creditQuery.range(from, to);
-
-      if (cError) {
-        console.error('查询积分记录失败:', cError);
-      } else {
-        creditTransactions = (cData || []).map((t: any) => ({
-          id: t.id,
-          category: 'credits' as const,
-          type: t.type, // recharge / consume / consumption / admin_adjust
-          transactionType: t.transaction_type, // recharge / consumption / admin_adjust
-          amount: Number(t.amount),
-          balanceAfter: t.balance_after,
-          description: normalizeDisplayText(t.description, t.type === 'recharge' ? '积分充值' : '积分消耗'),
-          metadata: t.metadata,
-          createdAt: t.created_at,
-        }));
-        creditTotal = cTotal || 0;
-      }
+      if (cError) throw cError;
+      creditTransactions = (cData || []).map((t: any) => ({
+        id: t.id,
+        category: 'credits' as const,
+        type: t.type, // recharge / consume / consumption / admin_adjust
+        transactionType: t.transaction_type, // recharge / consumption / admin_adjust
+        amount: Number(t.amount),
+        balanceAfter: t.balance_after,
+        metadata: t.metadata,
+        ...walletMovementForDisplay('credits', t),
+        createdAt: t.created_at,
+      }));
+      creditTotal = cCount || 0;
     }
 
     // === 现金交易记录 ===
@@ -170,29 +270,21 @@ export async function GET(request: NextRequest) {
       cashQuery = buildDateFilter(cashQuery);
 
       // Get total count first
-      const { count: chTotal } = await client
-        .from('cash_transactions')
-        .select('*', { count: 'exact', head: true })
-        .eq('user_id', userId);
+      const { data: chData, count: chCount, error: chError } = await cashQuery.range(from, to);
 
-      const { data: chData, error: chError } = await cashQuery.range(from, to);
-
-      if (chError) {
-        console.error('查询现金记录失败:', chError);
-      } else {
-        cashTransactions = (chData || []).map((t: any) => ({
-          id: t.id,
-          category: 'cash' as const,
-          type: t.type, // topup / consume
-          transactionType: t.type === 'topup' ? 'recharge' : 'consumption',
-          amount: Number(t.amount),
-          balanceAfter: Number(t.balance_after),
-          description: normalizeDisplayText(t.description, t.type === 'topup' ? '现金充值' : '现金消耗'),
-          referenceId: t.reference_id || null,
-          createdAt: t.created_at,
-        }));
-        cashTotal = chTotal || 0;
-      }
+      if (chError) throw chError;
+      cashTransactions = (chData || []).map((t: any) => ({
+        id: t.id,
+        category: 'cash' as const,
+        type: t.type, // topup / consume
+        transactionType: t.type === 'topup' ? 'recharge' : 'consumption',
+        amount: Number(t.amount),
+        balanceAfter: Number(t.balance_after),
+        referenceId: t.reference_id || null,
+        ...walletMovementForDisplay('cash', t),
+        createdAt: t.created_at,
+      }));
+      cashTotal = chCount || 0;
     }
 
     // === 支付订单记录（在线充值） ===
@@ -254,146 +346,74 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // === 每日消耗统计 ===
-    // 积分每日消耗
-    const { data: creditDailyData } = await client
-      .from('credit_transactions')
-      .select('amount, created_at, type')
-      .eq('user_id', userId)
-      .in('type', ['consume', 'consumption']);
-
-    // 现金每日消耗
-    const { data: cashDailyData } = await client
-      .from('cash_transactions')
-      .select('amount, created_at, type')
-      .eq('user_id', userId)
-      .eq('type', 'consume');
-
-    // Aggregate daily stats
-    const dailyStatsMap: Record<string, { date: string; creditsConsumed: number; creditsRecharged: number; cashConsumed: number; cashRecharged: number; videoCount: number }> = {};
-
-    // Process credit daily consumption
-    (creditDailyData || []).forEach((t: any) => {
-      const date = new Date(t.created_at).toISOString().split('T')[0];
-      if (!dailyStatsMap[date]) dailyStatsMap[date] = { date, creditsConsumed: 0, creditsRecharged: 0, cashConsumed: 0, cashRecharged: 0, videoCount: 0 };
-      dailyStatsMap[date].creditsConsumed += Math.abs(Number(t.amount));
-    });
-
-    // Process credit daily recharge
-    const { data: creditRechargeData } = await client
-      .from('credit_transactions')
-      .select('amount, created_at, type')
-      .eq('user_id', userId)
-      .eq('type', 'recharge');
-
-    (creditRechargeData || []).forEach((t: any) => {
-      const date = new Date(t.created_at).toISOString().split('T')[0];
-      if (!dailyStatsMap[date]) dailyStatsMap[date] = { date, creditsConsumed: 0, creditsRecharged: 0, cashConsumed: 0, cashRecharged: 0, videoCount: 0 };
-      dailyStatsMap[date].creditsRecharged += Number(t.amount);
-    });
-
-    // Process cash daily consumption
-    (cashDailyData || []).forEach((t: any) => {
-      const date = new Date(t.created_at).toISOString().split('T')[0];
-      if (!dailyStatsMap[date]) dailyStatsMap[date] = { date, creditsConsumed: 0, creditsRecharged: 0, cashConsumed: 0, cashRecharged: 0, videoCount: 0 };
-      dailyStatsMap[date].cashConsumed += Math.abs(Number(t.amount));
-    });
-
-    // Process cash daily recharge
-    const { data: cashRechargeData } = await client
-      .from('cash_transactions')
-      .select('amount, created_at, type')
-      .eq('user_id', userId)
-      .eq('type', 'topup');
-
-    (cashRechargeData || []).forEach((t: any) => {
-      const date = new Date(t.created_at).toISOString().split('T')[0];
-      if (!dailyStatsMap[date]) dailyStatsMap[date] = { date, creditsConsumed: 0, creditsRecharged: 0, cashConsumed: 0, cashRecharged: 0, videoCount: 0 };
-      dailyStatsMap[date].cashRecharged += Number(t.amount);
-    });
-
-    // Process video daily count
-    videoTasks.forEach((v) => {
-      const date = new Date(v.createdAt).toISOString().split('T')[0];
-      if (!dailyStatsMap[date]) dailyStatsMap[date] = { date, creditsConsumed: 0, creditsRecharged: 0, cashConsumed: 0, cashRecharged: 0, videoCount: 0 };
-      if (v.status === 'completed') dailyStatsMap[date].videoCount++;
-    });
-
-    const dailyStats = Object.values(dailyStatsMap).sort((a, b) => b.date.localeCompare(a.date));
-
-    // === 总计统计 ===
-    const { data: creditSummary } = await client
-      .from('credit_transactions')
-      .select('amount, type')
-      .eq('user_id', userId);
-
-    const { data: cashSummary } = await client
-      .from('cash_transactions')
-      .select('amount, type')
-      .eq('user_id', userId);
-
+    // Use the same signed wallet movement and source for the archive and its aggregates.
+    const readWalletHistory = async (table: "credit_transactions" | "cash_transactions") => {
+      const rows: Array<{ amount: number; type: string; metadata: unknown; created_at: string | null }> = [];
+      const batchSize = 500;
+      for (let offset = 0; ; offset += batchSize) {
+        const result = await client.from(table).select('amount,type,metadata,created_at')
+          .eq('user_id', userId).order('id', { ascending: true }).range(offset, offset + batchSize - 1);
+        if (result.error) throw result.error;
+        const batch = result.data || [];
+        rows.push(...batch);
+        if (batch.length < batchSize) return rows;
+      }
+    };
+    const [creditHistory, cashHistory, walletResult] = await Promise.all([
+      readWalletHistory('credit_transactions'),
+      readWalletHistory('cash_transactions'),
+      client.from('users').select('credits,cash_balance').eq('id', userId).maybeSingle(),
+    ]);
+    if (walletResult.error) {
+      return NextResponse.json({ error: '会员余额读取失败' }, { status: 503 });
+    }
+    const dailyStatsMap = new Map<string, { date: string; creditsConsumed: number; creditsRecharged: number; cashConsumed: number; cashRecharged: number; videoCount: number }>();
+    const statsFor = (timestamp: string) => {
+      const date = timestamp.slice(0, 10);
+      let stats = dailyStatsMap.get(date);
+      if (!stats) {
+        stats = { date, creditsConsumed: 0, creditsRecharged: 0, cashConsumed: 0, cashRecharged: 0, videoCount: 0 };
+        dailyStatsMap.set(date, stats);
+      }
+      return stats;
+    };
     let totalCreditsRecharged = 0;
     let totalCreditsConsumed = 0;
+    let totalCreditsBenefits = 0;
     let totalCashRecharged = 0;
     let totalCashConsumed = 0;
-
-    (creditSummary || []).forEach((t: any) => {
-      const amt = Number(t.amount);
-      if (t.type === 'recharge' || t.type === 'admin_adjust') {
-        if (amt > 0) totalCreditsRecharged += amt;
-        else totalCreditsConsumed += Math.abs(amt);
-      } else {
-        totalCreditsConsumed += Math.abs(amt);
+    let totalCashBenefits = 0;
+    for (const row of creditHistory) {
+      const { signedAmount, flow } = describeWalletMovement('credits', row);
+      if (flow === 'recharge') {
+        totalCreditsRecharged += signedAmount;
+        if (row.created_at) statsFor(row.created_at).creditsRecharged += signedAmount;
+      } else if (flow === 'consumption') {
+        totalCreditsConsumed += Math.abs(signedAmount);
+        if (row.created_at) statsFor(row.created_at).creditsConsumed += Math.abs(signedAmount);
+      } else if (flow === 'benefit') {
+        totalCreditsBenefits += signedAmount;
       }
-    });
-
-    (cashSummary || []).forEach((t: any) => {
-      const amt = Number(t.amount);
-      if (t.type === 'topup') totalCashRecharged += amt;
-      else totalCashConsumed += Math.abs(amt);
-    });
+    }
+    for (const row of cashHistory) {
+      const { signedAmount, flow } = describeWalletMovement('cash', row);
+      if (flow === 'recharge') {
+        totalCashRecharged += signedAmount;
+        if (row.created_at) statsFor(row.created_at).cashRecharged += signedAmount;
+      } else if (flow === 'consumption') {
+        totalCashConsumed += Math.abs(signedAmount);
+        if (row.created_at) statsFor(row.created_at).cashConsumed += Math.abs(signedAmount);
+      } else if (flow === 'benefit') {
+        totalCashBenefits += signedAmount;
+      }
+    }
+    for (const video of videoTasks) {
+      if (video.status === 'completed' && video.createdAt) statsFor(video.createdAt).videoCount++;
+    }
+    const dailyStats = [...dailyStatsMap.values()].sort((a, b) => b.date.localeCompare(a.date));
 
     const completedVideoCount = videoTasks.filter(v => v.status === 'completed').length;
 
-    // === 收益记录（全类型消费明细：视频/封面/对话/提取/深度思考） ===
-    let revenueRecords: any[] = [];
-    if (type === 'all' || type === 'cash') {
-      let revenueQuery = client
-        .from('revenue_records')
-        .select('id, model_id, cost_price, selling_price, profit, record_type, task_id, created_at')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
-
-      if (dateFrom) revenueQuery = revenueQuery.gte('created_at', dateFrom);
-      if (dateTo) revenueQuery = revenueQuery.lte('created_at', dateTo + 'T23:59:59');
-      if (transactionType === 'consume') {
-        // revenue_records are all consumption records
-      } else if (transactionType === 'recharge') {
-        // revenue_records have no recharge type, skip
-        revenueQuery = revenueQuery.eq('id', '__none__');
-      }
-
-      const { data: rData, error: rError } = await revenueQuery.limit(200);
-      if (!rError && rData) {
-        revenueRecords = rData.map((r: any) => ({
-          id: r.id,
-          category: 'revenue' as const,
-          modelId: r.model_id,
-          costPrice: Number(r.cost_price) || 0,
-          sellingPrice: Number(r.selling_price) || 0,
-          profit: Number(r.profit) || 0,
-          recordType: r.record_type, // video | chat | image | deep_thinking | extract
-          taskId: r.task_id,
-          createdAt: r.created_at,
-        }));
-      }
-    }
-
-    // Merge and sort all transactions for unified view
-    const allTransactions = [...creditTransactions, ...cashTransactions]
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-
-    // 收益记录按类型汇总
     const revenueSummary = {
       video: { count: 0, totalSelling: 0, totalCost: 0 },
       chat: { count: 0, totalSelling: 0, totalCost: 0 },
@@ -401,15 +421,53 @@ export async function GET(request: NextRequest) {
       extract: { count: 0, totalSelling: 0, totalCost: 0 },
       deep_thinking: { count: 0, totalSelling: 0, totalCost: 0 },
     };
-    for (const r of revenueRecords) {
-      const rt = r.recordType as string;
-      if (revenueSummary[rt as keyof typeof revenueSummary]) {
-        const s = revenueSummary[rt as keyof typeof revenueSummary];
-        s.count++;
-        s.totalSelling += r.sellingPrice;
-        s.totalCost += r.costPrice;
+    let revenueRecords: Array<{
+      id: string; category: 'revenue'; modelId: string; costPrice: number; sellingPrice: number;
+      profit: number; recordType: string; taskId: string | null; createdAt: string;
+    }> = [];
+    if ((type === 'all' || type === 'cash') && transactionType !== 'recharge') {
+      const scopedRevenue = (columns: string) => buildDateFilter(
+        client.from('revenue_records').select(columns).eq('user_id', userId),
+      );
+      const detail = await scopedRevenue('id,model_id,cost_price,selling_price,profit,record_type,task_id,created_at')
+        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(200);
+      if (detail.error) throw detail.error;
+      revenueRecords = (detail.data || []).map((row: any) => ({
+        id: row.id,
+        category: 'revenue',
+        modelId: row.model_id,
+        costPrice: Number(row.cost_price) || 0,
+        sellingPrice: Number(row.selling_price) || 0,
+        profit: Number(row.profit) || 0,
+        recordType: row.record_type,
+        taskId: row.task_id,
+        createdAt: row.created_at,
+      }));
+
+      // Aggregate the complete date-filtered history with a stable keyset.
+      // The detail preview and the totals have different data needs.
+      const batchSize = 500;
+      let afterId: string | null = null;
+      for (;;) {
+        let query = scopedRevenue('id,record_type,selling_price,cost_price');
+        if (afterId !== null) query = query.gt('id', afterId);
+        const result = await query.order('id', { ascending: true }).limit(batchSize);
+        if (result.error) throw result.error;
+        const rows = result.data || [];
+        for (const row of rows) {
+          if (!Object.hasOwn(revenueSummary, row.record_type)) continue;
+          const summary = revenueSummary[row.record_type as keyof typeof revenueSummary];
+          summary.count += 1;
+          summary.totalSelling += Number(row.selling_price) || 0;
+          summary.totalCost += Number(row.cost_price) || 0;
+        }
+        if (rows.length < batchSize) break;
+        afterId = rows[rows.length - 1].id;
       }
     }
+
+    const allTransactions = [...creditTransactions, ...cashTransactions]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
     return NextResponse.json({
       success: true,
@@ -425,9 +483,11 @@ export async function GET(request: NextRequest) {
           totalCreditsConsumed,
           totalCashRecharged,
           totalCashConsumed,
+          totalCreditsBenefits,
+          totalCashBenefits,
           totalVideoCount: completedVideoCount,
-          creditBalance: null, // Will be filled from users table
-          cashBalance: null,
+          creditBalance: walletResult.data ? Number(walletResult.data.credits ?? 0) : null,
+          cashBalance: walletResult.data ? Number(walletResult.data.cash_balance ?? 0) : null,
         },
         pagination: {
           page,

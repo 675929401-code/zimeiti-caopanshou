@@ -94,7 +94,7 @@ const cos = new COS({
   SecretKey: process.env.COS_SECRET_KEY,
 });
 
-async function uploadJson(key, value) {
+async function uploadPrimary(key, value) {
   const body = JSON.stringify(value, null, 2);
   if (dryRun) {
     console.log(`[dry-run] upload cos://${process.env.COS_BUCKET}/${key} (${Buffer.byteLength(body)} bytes)`);
@@ -107,6 +107,7 @@ async function uploadJson(key, value) {
     Body: body,
     ContentType: "application/json; charset=utf-8",
   });
+
   console.log(`uploaded cos://${process.env.COS_BUCKET}/${key}`);
 }
 
@@ -123,7 +124,8 @@ async function exportTable(table) {
     rows.push(...(data || []));
     if (!data || data.length < pageSize) break;
   }
-  await uploadJson(`${prefix}/tables/${table}.json`, rows);
+  const key = `${prefix}/tables/${table}.json`;
+  await uploadPrimary(key, rows);
   return { table, ok: true, count: rows.length };
 }
 
@@ -140,5 +142,7 @@ for (const table of tables) {
   manifest.tables.push(await exportTable(table));
 }
 
-await uploadJson(`${prefix}/manifest.json`, manifest);
+const manifestKey = `${prefix}/manifest.json`;
+await uploadPrimary(manifestKey, manifest);
 console.log(JSON.stringify(manifest, null, 2));
+if (manifest.tables.some(table => !table.ok)) process.exitCode = 1;

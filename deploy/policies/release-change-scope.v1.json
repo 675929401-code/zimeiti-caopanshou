@@ -35,6 +35,8 @@
       "/video"
     ],
     "retiredPageRoutes": [
+      "/admin/login",
+      "/admin/superzhujunguo",
       "/image-workbench",
       "/tools/image/image-chat",
       "/youcai/image-workbench",
@@ -58,6 +60,26 @@
       "^integrations/"
     ],
     "routeRules": [
+      {
+        "id": "formatter-save-receipt-surface",
+        "patterns": [
+          "^src/app/formatter/history-save-receipt\\.ts$"
+        ],
+        "routes": [
+          "/tools",
+          "/formatter"
+        ]
+      },
+      {
+        "id": "voice-studio-archive-scopes",
+        "patterns": [
+          "^src/app/voice-studio/history/\\[scope\\]/(?:page|voice-history-archive)\\.tsx$"
+        ],
+        "routes": [
+          "/voice-studio/history/legacy",
+          "/voice-studio/history/digital-human"
+        ]
+      },
       {
         "id": "white-label-registration-entry",
         "patterns": [

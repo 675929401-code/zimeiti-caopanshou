@@ -1,245 +1,368 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { safeLocalStorageGet } from "@/lib/utils";
-import { STORAGE_KEYS } from "@/lib/storage-keys";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowDownToLine, ChevronRight, FlaskConical, LockKeyhole, Plus, RefreshCw, Search } from "lucide-react";
+import { parseGuardImport, GUARD_TEXT_BYTES, type GuardMatchMode, type GuardReviewState, type GuardRuleMode, type PromptGuardRule } from "@/lib/prompt-guard-policy";
 
-const inputCls = "w-full px-3 py-2.5 bg-[var(--card)] border border-[var(--border)] rounded-xl text-sm text-[var(--foreground)] outline-none focus:border-[var(--primary)] transition-colors placeholder-[var(--muted-foreground)]";
-const cardCls = "bg-[var(--card)] rounded-2xl p-6 border border-[var(--border)]";
-const btnGhost = "px-4 py-2.5 text-[var(--secondary-foreground)] rounded-xl text-sm hover:bg-[var(--border)] transition-colors";
+const panel = "rounded-lg border border-[var(--border)] bg-[var(--card)]";
+const input = "rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:outline-2 focus:outline-[var(--primary)]";
+const button = input + " inline-flex min-h-10 items-center justify-center gap-2 font-medium hover:bg-[var(--muted)] disabled:cursor-not-allowed disabled:opacity-50";
+const primary = button + " !border-[var(--primary)] text-[var(--primary)]";
+const muted = "text-sm text-[var(--muted-foreground)]";
+const reviewLabel = { pending: "待复核", confirmed: "确认风险", false_positive: "已标误判" };
+const decisionLabel = { observe: "仅观察", block: "已拦截", pass: "通过", legacy: "原有策略" };
+const sourceLabel: Record<string,string> = { llm: "对话", coze: "Coze", coding: "编程" };
+const time = (value: string) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false, timeZone: "Asia/Shanghai" }) : "—";
 
-export function GuardLogsAdminTab() {
-  const [logs, setLogs] = useState<Array<{
-    id: string;
-    user_id: string;
-    user_display_name: string;
-    user_academy: string;
-    agent_name: string;
-    agent_source: string;
-    message_preview: string;
-    risk_level: string;
-    reason: string;
-    matched_patterns: string[];
-    blocked_at: string;
-  }>>([]);
-  const [summary, setSummary] = useState<{ total: number; bySource: Record<string, number>; byRisk: Record<string, number> }>({ total: 0, bySource: {}, byRisk: {} });
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [filterSource, setFilterSource] = useState("");
-  const [filterRisk, setFilterRisk] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [guardLoadError, setGuardLoadError] = useState("");
-  const [expandedLog, setExpandedLog] = useState<string | null>(null);
+type Log = {
+  id: string; user_id: string; user_display_name: string; user_academy: string; agent_name: string; agent_source: string;
+  message_preview: string; reason: string; matched_patterns: string[]; blocked_at: string;
+  risk_level: string; decision: GuardRuleMode; review_status: GuardReviewState;
+};
+type Investigation = {
+  member: { id: string; name: string; username: string } | null;
+  conversationRef: string | null; traceRef: string; agentRef: string; partial: boolean;
+  ruleIds: string[]; reviewStatus: GuardReviewState; reviewNote: string; reviewedAt: string;
+  operations: { operation: string; phase: string; outcome: string; occurredAt: string; sameRequest: boolean }[];
+};
+type LogPage = { logs: Log[]; total: number; summary: { observed: number; blocked: number; pending: number; falsePositive: number } };
+type RulePage = { rules: PromptGuardRule[]; total: number };
+type Preview = { decision: "block" | "observe" | "pass"; reason: string; matchedPatterns: string[] };
+type Draft = { id?: string; updated_at?: string; keyword: string; match_mode: GuardMatchMode; decision_mode: GuardRuleMode | "legacy"; is_enabled: boolean; description: string };
+const newDraft: Draft = { keyword: "", match_mode: "contains", decision_mode: "observe", is_enabled: true, description: "" };
 
-  const fetchLogs = useCallback(async (p: number, source: string, risk: string) => {
-    setLoading(true);
-    setGuardLoadError("");
-    try {
-      const token = safeLocalStorageGet(STORAGE_KEYS.AUTH_TOKEN);
-      if (!token) throw new Error("管理员登录已失效，请重新登录");
-      const params = new URLSearchParams({ page: String(p), pageSize: "20" });
-      if (source) params.set("source", source);
-      if (risk) params.set("riskLevel", risk);
-      const res = await fetch(`/api/admin/guard-logs?${params}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "防护日志加载失败");
-      if (data.logs) {
-        setLogs(data.logs);
-        setTotal(data.total);
-        setSummary(data.summary);
-      }
-    } catch (e) {
-      console.error("Failed to fetch guard logs:", e);
-      setGuardLoadError(e instanceof Error ? e.message : "防护日志加载失败");
-    } finally {
-      setLoading(false);
+type Props = { token: string; canManage: boolean; canViewMember: boolean; unlocked: boolean; onRequestUnlock: () => void };
+
+function Badge({ decision, children }: { decision?: string; children: React.ReactNode }) {
+  return <span className={("inline-flex w-fit whitespace-nowrap rounded-md px-2 py-1 text-xs font-semibold ") + (decision === "block" ? "bg-rose-500/10 text-rose-700 dark:text-rose-300" : "bg-[var(--muted)] text-[var(--foreground)]")}>{children}</span>;
+}
+
+function Pagination({ page, size, total, onChange }: { page: number; size: number; total: number; onChange: (p: number) => void }) {
+  const pages = Math.max(1, Math.ceil(total / size));
+  return <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] px-5 py-3">
+    <span className={muted}>共 {total} 条 · 第 {page} / {pages} 页</span>
+    <div className="flex gap-2">
+      <button type="button" className={button} disabled={page <= 1} onClick={() => onChange(page - 1)}>上一页</button>
+      <button type="button" className={button} disabled={page >= pages} onClick={() => onChange(page + 1)}>下一页</button>
+    </div>
+  </div>;
+}
+
+export function GuardLogsAdminTab({ token, canManage, canViewMember, unlocked, onRequestUnlock }: Props) {
+  const [view, setView] = useState<"events" | "rules">("events");
+  const [logs, setLogs] = useState<LogPage>();
+  const [rules, setRules] = useState<RulePage>();
+  const [eventPage, setEventPage] = useState(1);
+  const [rulePage, setRulePage] = useState(1);
+  const [source, setSource] = useState("");
+  const [risk, setRisk] = useState("");
+  const [decision, setDecision] = useState("");
+  const [reviewFilter, setReviewFilter] = useState("");
+  const [searchDraft, setSearchDraft] = useState("");
+  const [search, setSearch] = useState("");
+  const [activeId, setActiveId] = useState("");
+  const [investigation, setInvestigation] = useState<{ id: string; data: Investigation }>();
+  const detail = investigation?.id === activeId ? investigation.data : undefined;
+  const unlockedRef = useRef(unlocked);
+  const requestUnlockRef = useRef(onRequestUnlock);
+  useEffect(() => { requestUnlockRef.current = onRequestUnlock; }, [onRequestUnlock]);
+  const [reason, setReason] = useState("");
+  const [verdict, setVerdict] = useState("");
+  const [draft, setDraft] = useState<Draft>();
+  const [importText, setImportText] = useState<string>();
+  const [testText, setTestText] = useState("");
+  const [showTest, setShowTest] = useState(false);
+  const [preview, setPreview] = useState<Preview>();
+  const [receipt, setReceipt] = useState("");
+  const [readError, setReadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const refresh = () => setRevision((r) => r + 1);
+  const request = useCallback(async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
+    const response = await fetch(path, { ...init, cache: "no-store", headers: {
+      Authorization: "Bearer " + token, ...(init.body ? { "Content-Type": "application/json" } : {}),
+    } });
+    const data = await response.json();
+    if (response.status === 428) {
+      if (init.body) requestUnlockRef.current();
+      throw new Error("请先验证管理员密码，再提交本次操作。");
     }
-  }, []);
+    if (!response.ok) throw new Error(data.error || "操作暂不可用，请重试。");
+    return data;
+  }, [token]);
 
   useEffect(() => {
-    fetchLogs(page, filterSource, filterRisk);
-  }, [page, filterSource, filterRisk, fetchLogs]);
+    if (!token) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const params = view === "events"
+      ? new URLSearchParams({ page: String(eventPage), source, riskLevel: risk, decision, review: reviewFilter })
+      : new URLSearchParams({ page: String(rulePage), keyword: search });
+    setReadError("");
+    const report = (error: unknown) => {
+      if (!signal.aborted) setReadError(error instanceof Error ? error.message : "读取失败");
+    };
+    if (view === "events") {
+      request<LogPage>("/api/admin/guard-logs?" + params, { signal }).then((data) => {
+        if (!signal.aborted) setLogs(data);
+      }).catch(report);
+    } else {
+      request<RulePage>("/api/admin/guard-rules?" + params, { signal }).then((data) => {
+        if (!signal.aborted) setRules(data);
+      }).catch(report);
+    }
+    return () => controller.abort();
+  }, [token, view, eventPage, source, risk, decision, reviewFilter, rulePage, search, revision, request]);
 
-  const sourceLabel = (s: string) => s === "llm" ? "LLM" : s === "coze" ? "Coze" : "编程";
-  const riskLabel = (r: string) => r === "high" ? "高风险" : "中风险";
+  useEffect(() => {
+    unlockedRef.current = unlocked;
+    if (!unlocked) { setInvestigation(undefined); setVerdict(""); }
+  }, [unlocked]);
 
-  /** 高亮匹配的关键词 */
-  const highlightPatterns = (text: string, patterns: string[]): React.ReactNode => {
-    if (!patterns || patterns.length === 0) return <>{text}</>;
-    // 构建正则，将所有 pattern 作为关键词高亮
-    const escaped = patterns.map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).filter(p => p.length > 0);
-    if (escaped.length === 0) return <>{text}</>;
-    const regex = new RegExp(`(${escaped.join('|')})`, 'gi');
-    const parts = text.split(regex);
-    return <>{parts.map((part, i) => 
-      escaped.some(e => part.toLowerCase() === e.toLowerCase()) 
-        ? <mark key={i} className="bg-red-500/20 text-red-600 dark:text-red-400 px-0.5 rounded font-semibold">{part}</mark>
-        : part
-    )}</>;
-  };
+  function changeSection(next: typeof view) {
+    setView(next);
+    setReceipt("");
+    setActionError("");
+  }
 
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-lg font-semibold text-[var(--foreground)]">安全预警</h3>
-          <p className="text-xs text-[var(--muted-foreground)] mt-1">检测提示词套取行为；列表只展示经过乱码修复、敏感信息遮罩和长度限制的审计摘要。</p>
-        </div>
-        <button type="button" onClick={() => void fetchLogs(page, filterSource, filterRisk)} disabled={loading} className={btnGhost + " text-xs disabled:opacity-50"}>{loading ? "刷新中..." : "刷新数据"}</button>
+  async function mutate(operation: () => Promise<void>) {
+    if (!canManage || busy) return;
+    if (!unlocked) { onRequestUnlock(); return; }
+    setActionError("");
+    setReceipt("");
+    setBusy(true);
+    try { await operation(); }
+    catch (error) { setActionError(error instanceof Error ? error.message : "操作失败"); }
+    finally { setBusy(false); }
+  }
+
+  function openRecord(id: string) {
+    setActiveId(id === activeId ? "" : id);
+    setInvestigation(undefined);
+    setReason("");
+    setVerdict("");
+    setActionError("");
+  }
+
+  function submitRule() {
+    if (!draft) return;
+    if (unlocked && draft.decision_mode === "block" && draft.is_enabled
+      && !window.confirm("保存后，这条规则匹配时会中止会员请求。确认启用拦截？")) return;
+    void mutate(async () => {
+      await request("/api/admin/guard-rules", { method: draft.id ? "PUT" : "POST", body: JSON.stringify({
+        id: draft.id, expectedUpdatedAt: draft.updated_at, keyword: draft.keyword, match_mode: draft.match_mode,
+        decision_mode: draft.decision_mode === "legacy" ? undefined : draft.decision_mode,
+        is_enabled: draft.is_enabled, description: draft.description,
+      }) });
+      setDraft(undefined);
+      setRulePage(1);
+      setSearch("");
+      setSearchDraft("");
+      setReceipt("规则已保存");
+      refresh();
+    });
+  }
+
+  let batch: ReturnType<typeof parseGuardImport> | undefined;
+  let batchError: string | undefined;
+  if (importText?.trim()) {
+    try { batch = parseGuardImport(importText); }
+    catch (error) { batchError = error instanceof Error ? error.message : "文本无法读取"; }
+  }
+  const active = logs?.logs.find((log) => log.id === activeId);
+
+  return <section className="mx-auto max-w-[1640px] space-y-5">
+    <header className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 className="text-[22px] font-semibold">提示词防护</h1>
+        <p className={muted + " mt-2"}>查看命中原因、复核误判，并管理自定义敏感词。</p>
       </div>
-
-      {guardLoadError && (
-        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-600">
-          <span>{guardLoadError}</span>
-          <button type="button" onClick={() => void fetchLogs(page, filterSource, filterRisk)} className="font-semibold hover:underline">重试</button>
-        </div>
-      )}
-
-      {/* 统计概览 */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className={cardCls + " !p-4"}>
-          <div className="text-xs text-[var(--muted-foreground)]">总拦截次数</div>
-          <div className="text-2xl font-bold text-[var(--foreground)]">{summary.total}</div>
-        </div>
-        <div className={cardCls + " !p-4"}>
-          <div className="text-xs text-[var(--muted-foreground)]">LLM 拦截</div>
-          <div className="text-2xl font-bold text-blue-500">{summary.bySource?.llm || 0}</div>
-        </div>
-        <div className={cardCls + " !p-4"}>
-          <div className="text-xs text-[var(--muted-foreground)]">Coze 拦截</div>
-          <div className="text-2xl font-bold text-purple-500">{summary.bySource?.coze || 0}</div>
-        </div>
-        <div className={cardCls + " !p-4"}>
-          <div className="text-xs text-[var(--muted-foreground)]">编程智能体拦截</div>
-          <div className="text-2xl font-bold text-orange-500">{summary.bySource?.coding || 0}</div>
-        </div>
-      </div>
-
-      {/* 筛选 */}
-      <div className="flex gap-3 items-center flex-wrap">
-        <select
-          value={filterSource}
-          onChange={(e) => { setFilterSource(e.target.value); setPage(1); }}
-          className={inputCls + " !w-auto"}
-        >
-          <option value="">全部来源</option>
-          <option value="llm">LLM</option>
-          <option value="coze">Coze</option>
-          <option value="coding">编程</option>
-        </select>
-        <select
-          value={filterRisk}
-          onChange={(e) => { setFilterRisk(e.target.value); setPage(1); }}
-          className={inputCls + " !w-auto"}
-        >
-          <option value="">全部风险</option>
-          <option value="high">高风险</option>
-          <option value="medium">中风险</option>
-        </select>
-        <span className="text-xs text-[var(--muted-foreground)]">
-          共 {total} 条记录 | 高风险 <span className="text-red-500 font-semibold">{summary.byRisk?.high || 0}</span> | 中风险 <span className="text-yellow-600 font-semibold">{summary.byRisk?.medium || 0}</span>
-        </span>
-      </div>
-
-      {/* 日志列表 - 增强版 */}
-      <div className="space-y-3">
-        {loading && <div className="text-center py-4 text-[var(--muted-foreground)] text-sm">加载中...</div>}
-        {!loading && logs.map((log) => {
-          const isExpanded = expandedLog === log.id;
-          const displayMsg = log.message_preview;
-          const previewMsg = displayMsg.slice(0, 120);
-          return (
-            <div key={log.id} className={`bg-[var(--card)] rounded-xl border space-y-2 transition-colors ${log.risk_level === "high" ? "border-red-500/40" : "border-yellow-500/30"}`}>
-              {/* Header */}
-              <div className="flex items-center gap-3 text-xs p-4 pb-0">
-                <span className="px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-500 font-medium">
-                  {sourceLabel(log.agent_source)}
-                </span>
-                <span className={`px-2 py-0.5 rounded-full font-medium ${log.risk_level === "high" ? "bg-red-500/10 text-red-500" : "bg-yellow-500/10 text-yellow-600"}`}>
-                  {riskLabel(log.risk_level)}
-                </span>
-                <span className="text-[var(--muted-foreground)]">
-                  {new Date(log.blocked_at).toLocaleString("zh-CN")}
-                </span>
-                {log.user_display_name && (
-                  <span className="px-2 py-0.5 rounded-full bg-[var(--border)] text-[var(--foreground)] font-medium">
-                    {log.user_display_name}
-                  </span>
-                )}
-                {log.user_academy && (
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium">
-                    {log.user_academy}
-                  </span>
-                )}
-                <span className="text-[var(--foreground)] font-medium ml-auto">
-                  智能体: {log.agent_name}
-                </span>
-              </div>
-
-              {/* 高亮套取文案 - 核心区域 */}
-              <div className="px-4">
-                <div className={`rounded-lg p-3 text-sm leading-relaxed ${log.risk_level === "high" ? "bg-red-500/5 border border-red-500/20" : "bg-yellow-500/5 border border-yellow-500/20"}`}>
-                  <div className="flex items-center gap-2 mb-2">
-                    <svg className="w-4 h-4 text-red-500 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" /></svg>
-                    <span className="text-xs font-semibold text-red-600 dark:text-red-400">脱敏拦截摘要：</span>
-                  </div>
-                  <div className="text-[var(--foreground)]">
-                    {isExpanded 
-                      ? highlightPatterns(displayMsg, log.matched_patterns)
-                      : highlightPatterns(previewMsg, log.matched_patterns)
-                    }
-                    {displayMsg.length > 120 && !isExpanded && <span className="text-[var(--muted-foreground)]">...</span>}
-                  </div>
-                  {displayMsg.length > 120 && (
-                    <button onClick={() => setExpandedLog(isExpanded ? null : log.id)} className="text-xs text-[var(--primary)] mt-2 hover:underline">
-                      {isExpanded ? "收起" : "展开摘要"}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* 匹配模式标签 */}
-              <div className="px-4 pb-4 flex items-center gap-2 flex-wrap">
-                <span className="text-xs text-[var(--muted-foreground)]">匹配规则:</span>
-                {log.matched_patterns?.map((pattern, i) => (
-                  <span key={i} className="px-2 py-0.5 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 text-xs font-medium border border-red-500/20">
-                    {pattern}
-                  </span>
-                ))}
-                <span className="text-xs text-[var(--muted-foreground)] ml-2">原因: {log.reason}</span>
-              </div>
-            </div>
-          );
-        })}
-        {!loading && logs.length === 0 && (
-          <div className="text-center py-8 text-[var(--muted-foreground)] text-sm">暂无安全预警记录</div>
-        )}
-      </div>
-
-      {/* 分页 */}
-      {total > 20 && (
-        <div className="flex justify-center gap-2">
-          <button
-            onClick={() => setPage(Math.max(1, page - 1))}
-            disabled={page === 1}
-            className={btnGhost + " disabled:opacity-50"}
-          >
-            上一页
-          </button>
-          <span className="px-3 py-2 text-sm text-[var(--muted-foreground)]">
-            第 {page} 页
-          </span>
-          <button
-            onClick={() => setPage(page + 1)}
-            disabled={page * 20 >= total}
-            className={btnGhost + " disabled:opacity-50"}
-          >
-            下一页
-          </button>
-        </div>
-      )}
+      <button type="button" className={button} onClick={refresh}><RefreshCw size={16} /> 刷新</button>
+    </header>
+    <div className="flex gap-2" aria-label="提示词防护页面">
+      <button type="button" className={view === "events" ? primary : button} aria-pressed={view === "events"} onClick={() => changeSection("events")}>命中记录</button>
+      <button type="button" className={view === "rules" ? primary : button} aria-pressed={view === "rules"} onClick={() => changeSection("rules")}>规则词库</button>
     </div>
-  );
+    {(readError || actionError) && <p role="alert" className="rounded-lg border border-rose-500/25 bg-rose-500/5 p-3 text-sm text-rose-700 dark:text-rose-300">{actionError || readError}</p>}
+    {receipt && <p role="status" className="rounded-lg bg-[var(--muted)] p-3 text-sm font-medium">{receipt}</p>}
+
+    {view === "events" ? <>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {([["待复核", "pending"], ["仅观察", "observed"], ["已拦截", "blocked"], ["已标误判", "falsePositive"]] as const).map(([label, key]) => <div key={key} className={panel + " px-5 py-4"}>
+          <div className={muted}>{label}</div><strong className="mt-1 block text-2xl tabular-nums">{logs?.summary[key] ?? "—"}</strong>
+        </div>)}
+      </div>
+      <div className={panel}>
+        <div className="flex flex-wrap gap-2 border-b border-[var(--border)] p-4">
+          <select aria-label="处置方式" className={input} value={decision} onChange={(e) => { setDecision(e.target.value); setEventPage(1); }}>
+            <option value="">全部处置</option><option value="observe">仅观察</option><option value="block">已拦截</option>
+          </select>
+          <select aria-label="复核状态" className={input} value={reviewFilter} onChange={(e) => { setReviewFilter(e.target.value); setEventPage(1); }}>
+            <option value="">全部复核状态</option>{Object.entries(reviewLabel).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+          <select aria-label="来源" className={input} value={source} onChange={(e) => { setSource(e.target.value); setEventPage(1); }}>
+            <option value="">全部来源</option>{Object.entries(sourceLabel).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+          <select aria-label="风险等级" className={input} value={risk} onChange={(e) => { setRisk(e.target.value); setEventPage(1); }}>
+            <option value="">全部等级</option><option value="high">高风险</option><option value="medium">中风险</option>
+          </select>
+        </div>
+        <div className="divide-y divide-[var(--border)]">
+          {logs?.logs.map((log) => <div key={log.id}>
+            <button type="button" disabled={busy} aria-expanded={activeId === log.id} onClick={() => openRecord(log.id)} className="grid min-h-[68px] w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-3 text-left hover:bg-[var(--muted)] sm:grid-cols-[minmax(120px,0.8fr)_minmax(0,1.7fr)_auto_16px]">
+              <div className="min-w-0"><div className="truncate text-sm font-semibold">{log.user_display_name}</div><span className="text-xs text-[var(--muted-foreground)]">{log.user_id}</span></div>
+              <div className="col-start-1 row-start-2 min-w-0 sm:col-start-auto sm:row-start-auto"><div className="truncate text-sm">{log.agent_name}</div><div className="truncate text-xs text-[var(--muted-foreground)]">{log.reason}</div></div>
+              <div className="col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 sm:col-start-auto sm:row-start-auto"><Badge decision={log.decision}>{decisionLabel[log.decision]}</Badge><Badge>{reviewLabel[log.review_status]}</Badge></div>
+              <ChevronRight size={16} className={"hidden sm:block " + (activeId === log.id ? "rotate-90" : "")} />
+            </button>
+            {active === log && <div className="space-y-4 bg-[var(--muted)] px-5 py-4">
+              <div className="grid gap-4 lg:grid-cols-2">
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+                  <dt className={muted}>记录时间</dt><dd>{time(log.blocked_at)}</dd>
+                  <dt className={muted}>来源 / 等级</dt><dd>{sourceLabel[log.agent_source] || log.agent_source} · {log.risk_level === "high" ? "高" : "中"}</dd>
+                  <dt className={muted}>会员分类</dt><dd>{log.user_academy}</dd>
+                  <dt className={muted}>命中规则</dt><dd>{log.matched_patterns.join("、") || "无可用词条"}</dd>
+                </dl>
+                <div><h3 className="text-sm font-semibold">输入摘要</h3><p className={muted + " mt-2 break-words"}>{log.message_preview}</p></div>
+              </div>
+              {canManage && <div className="border-t border-[var(--border)] pt-4">
+                {unlocked && detail ? <>
+                  <div className="grid gap-x-6 gap-y-2 text-sm md:grid-cols-2">
+                    <div>会员 {detail.member ? <><strong>{detail.member.name}</strong> · {detail.member.username}</> : "未关联"}</div>
+                    <div className="break-all">请求编号 {detail.traceRef || "历史记录未采集"}</div>
+                    <div className="break-all">智能体编号 {detail.agentRef || "历史记录未采集"}</div>
+                    <div className="break-all">会话编号 {detail.conversationRef || "无已核对归属的会话"}</div>
+                  </div>
+                  {detail.ruleIds.length > 0 && log.matched_patterns[0] && <button type="button" className={button + " mt-3"} onClick={() => {
+                    const keyword = log.matched_patterns[0];
+                    setSearch(keyword); setSearchDraft(keyword); setRulePage(1); changeSection("rules");
+                  }}>打开命中词条</button>}
+                  {detail.member && <div className="mt-3 flex flex-wrap gap-4 text-sm font-medium text-[var(--primary)]">
+                    {canViewMember && <a href={"/admin?tab=users&member=" + encodeURIComponent(detail.member.id)}>查看会员档案 ↗</a>}
+                    <a href={"/admin?tab=login-logs&member=" + encodeURIComponent(detail.member.id)}>查看该会员登录日志 ↗</a>
+                  </div>}
+                  <h3 className="mt-4 text-sm font-semibold">会员近期操作</h3>
+                  <p className={muted + " mt-1"}>包含本次防护判定和命中前后 30 分钟内可关联的对话记录。</p>
+                  {detail.partial && <p className={muted + " mt-2"}>部分关联信息暂不可用，可稍后重新调查。</p>}
+                  <ul className="mt-2 space-y-1 text-sm">
+                    {detail.operations.map((entry, index) => <li key={entry.occurredAt + index} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className={muted}>{time(entry.occurredAt)}</span><span>{entry.operation} · {entry.phase} · {entry.outcome}</span>{entry.sameRequest && <Badge>同一请求</Badge>}
+                    </li>)}
+                  </ul>
+                  {!detail.operations.length && <p className={muted + " mt-2"}>当前没有可关联的操作摘要。</p>}
+                  {detail.reviewStatus === "pending" ? <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={(e) => {
+                    e.preventDefault();
+                    void mutate(async () => {
+                      const result = await request<{ review: { reviewStatus: GuardReviewState; reviewedAt: string; reviewNote: string } }>("/api/admin/guard-logs", {
+                        method: "PATCH", body: JSON.stringify({ id: log.id, status: verdict, reason }),
+                      });
+                      if (unlockedRef.current) setInvestigation({ id: log.id, data: { ...detail, reviewStatus: result.review.reviewStatus, reviewedAt: result.review.reviewedAt, reviewNote: result.review.reviewNote } });
+                      setReceipt("复核已保存"); refresh();
+                    });
+                  }}>
+                    <label className="grid gap-1 text-sm">复核结论<select required className={input} value={verdict} onChange={(e) => setVerdict(e.target.value)}><option value="">请选择</option><option value="false_positive">标记误判</option><option value="confirmed">确认风险</option></select></label>
+                    <label className="grid min-w-56 flex-1 gap-1 text-sm">复核说明<input required minLength={4} maxLength={240} className={input} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+                    <button className={primary} disabled={busy}>保存复核</button>
+                  </form> : <p className={muted + " mt-4"}>{reviewLabel[detail.reviewStatus]} · {time(detail.reviewedAt)} · {detail.reviewNote}</p>}
+                </> : unlocked ? <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
+                  e.preventDefault();
+                  void mutate(async () => {
+                    const data = await request<{ investigation: Investigation }>("/api/admin/guard-logs", { method: "POST", body: JSON.stringify({ id: log.id, reason }) });
+                    if (unlockedRef.current) setInvestigation({ id: log.id, data: data.investigation });
+                  });
+                }}>
+                  <label className="grid min-w-56 flex-1 gap-1 text-sm">调查原因<input required minLength={4} maxLength={240} value={reason} className={input} onChange={(e) => setReason(e.target.value)} placeholder="例如，核对会员正常使用时的拦截" /></label>
+                  <button className={primary} disabled={busy}>读取关联操作</button>
+                </form> : <button type="button" className={button} onClick={onRequestUnlock}><LockKeyhole size={15} /> 解锁调查</button>}
+              </div>}
+            </div>}
+          </div>)}
+          {!logs && !readError && <p className={muted + " p-5"}>正在读取命中记录…</p>}
+          {logs && !logs.logs.length && <p className={muted + " p-5"}>没有符合条件的命中记录。</p>}
+        </div>
+        {logs && <Pagination page={eventPage} size={20} total={logs.total} onChange={setEventPage} />}
+      </div>
+    </> : <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,1fr)]">
+      <section className={panel}>
+        <div className="flex flex-wrap gap-2 border-b border-[var(--border)] p-4">
+          <form className="flex flex-1 items-center gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(searchDraft.trim()); setRulePage(1); }}>
+            <input aria-label="搜索词条" className={input + " min-w-32 flex-1"} value={searchDraft} onChange={(e) => setSearchDraft(e.target.value)} placeholder="搜索词条" maxLength={80} />
+            <button type="submit" className={button} aria-label="查询词条"><Search size={16} /></button>
+          </form>
+          {canManage && <>
+            <button type="button" className={primary} onClick={() => { setDraft(newDraft); setImportText(undefined); setActionError(""); }}><Plus size={16} /> 手动添加</button>
+            <button type="button" className={button} onClick={() => { setImportText(""); setDraft(undefined); setActionError(""); }}><ArrowDownToLine size={16} /> 导入 TXT</button>
+          </>}
+        </div>
+        <div className="divide-y divide-[var(--border)]">
+          {rules?.rules.map((rule) => <div key={rule.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+            <div className="min-w-0 flex-1"><strong className="block break-words text-sm">{rule.keyword}</strong>{rule.description && <p className={muted + " mt-1 break-words"}>{rule.description}</p>}</div>
+            <Badge>{rule.decision_mode === "block" ? "拦截" : decisionLabel[rule.decision_mode]}</Badge>
+            <span className={muted}>{rule.match_mode === "exact" ? "整条匹配" : "包含匹配"} · {rule.is_enabled ? "启用" : "停用"}</span>
+            {canManage && <button type="button" className={button} onClick={() => {
+              setDraft({ ...rule, description: rule.description || "" }); setImportText(undefined); setActionError("");
+            }}>编辑<span className="sr-only"> {rule.keyword}</span></button>}
+          </div>)}
+          {!rules && !readError && <p className={muted + " p-5"}>正在读取词库…</p>}
+          {rules && !rules.rules.length && <p className={muted + " p-5"}>没有符合条件的词条。</p>}
+        </div>
+        {rules && <Pagination page={rulePage} size={25} total={rules.total} onChange={setRulePage} />}
+      </section>
+      <div className="space-y-4">
+        {canManage && draft && <form className={panel + " space-y-3 p-5"} onSubmit={(e) => { e.preventDefault(); submitRule(); }}>
+          <h2 className="font-semibold">{draft.id ? "编辑词条" : "添加词条"}</h2>
+          <label className="grid gap-1 text-sm">词条<input required aria-label="词条" maxLength={80} className={input} value={draft.keyword} onChange={(e) => setDraft({ ...draft, keyword: e.target.value })} /></label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="grid gap-1 text-sm">匹配方式<select className={input} value={draft.match_mode} onChange={(e) => setDraft({ ...draft, match_mode: e.target.value as GuardMatchMode })}><option value="contains">包含匹配</option><option value="exact">整条匹配</option></select></label>
+            <label className="grid gap-1 text-sm">匹配后<select className={input} value={draft.decision_mode} onChange={(e) => setDraft({ ...draft, decision_mode: e.target.value as Draft["decision_mode"] })}>{draft.decision_mode === "legacy" && <option value="legacy">原有策略</option>}<option value="observe">仅观察</option><option value="block">拦截请求</option></select></label>
+          </div>
+          <label className="grid gap-1 text-sm">管理备注<input className={input} maxLength={160} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.is_enabled} onChange={(e) => setDraft({ ...draft, is_enabled: e.target.checked })} />启用规则</label>
+          <div className="flex gap-2"><button className={primary} disabled={busy}>{unlocked ? "保存规则" : "解锁后保存"}</button><button type="button" className={button} onClick={() => setDraft(undefined)} disabled={busy}>取消</button></div>
+        </form>}
+        {canManage && importText !== undefined && <form className={panel + " space-y-3 p-5"} onSubmit={(e) => {
+          e.preventDefault();
+          void mutate(async () => {
+            const data = await request<{ summary: { added: number; skipped: number } }>("/api/admin/guard-rules", { method: "POST", body: JSON.stringify({ operation: "import", text: importText }) });
+            setReceipt("导入完成。新增 " + data.summary.added + " 条，跳过重复 " + data.summary.skipped + " 条。");
+            setImportText(undefined); setRulePage(1); setSearch(""); setSearchDraft(""); refresh();
+          });
+        }}>
+          <h2 className="font-semibold">导入词库</h2>
+          <p className={muted}>UTF-8 文本，每行一个词条。每批最多 300 条，新增词条仅观察。</p>
+          <input aria-label="选择 TXT 文件" type="file" accept=".txt,text/plain" className="block max-w-full text-sm" onChange={async (e) => {
+            const file = e.currentTarget.files?.[0];
+            if (!file) return;
+            setActionError("");
+            try {
+              if (!file.name.toLowerCase().endsWith(".txt") || file.size > GUARD_TEXT_BYTES) throw new Error();
+              setImportText(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()));
+            } catch { setActionError("请选择 64 KB 以内的 UTF-8 .txt 文件。"); }
+          }} />
+          <textarea aria-label="待导入词条" placeholder="也可直接粘贴词条" rows={5} className={input + " block w-full"} value={importText} onChange={(e) => setImportText(e.target.value)} />
+          {batch && <p className={muted}>有效 {batch.keywords.length} 条 · 文本内重复 {batch.duplicates} 条{batch.invalidLines.length ? " · 请检查第 " + batch.invalidLines.slice(0, 10).join("、") + " 行" : ""}</p>}
+          {batchError && <p role="alert" className={muted}>{batchError}</p>}
+          <div className="flex gap-2"><button className={primary} disabled={busy || !batch?.keywords.length || Boolean(batch.invalidLines.length)}>{unlocked ? "确认导入" : "解锁后导入"}</button><button type="button" className={button} onClick={() => setImportText(undefined)} disabled={busy}>取消</button></div>
+        </form>}
+        {canManage && <section className={panel + " p-5"}>
+          <button type="button" className="flex w-full items-center gap-2 text-left text-sm font-semibold" onClick={() => setShowTest((open) => !open)} aria-expanded={showTest}><FlaskConical size={17} /> 试跑规则 <ChevronRight size={15} className={"ml-auto " + (showTest ? "rotate-90" : "")} /></button>
+          {showTest && <div className="mt-3 space-y-3">
+            <label className="grid gap-1 text-sm">待测内容<textarea rows={4} maxLength={4000} className={input} value={testText} onChange={(e) => { setTestText(e.target.value); setPreview(undefined); }} /></label>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={button} disabled={busy || !testText.trim()} onClick={() => void mutate(async () => {
+                const data = await request<{ preview: Preview }>("/api/admin/guard-rules", { method: "POST", body: JSON.stringify({ operation: "preview", text: testText }) });
+                setPreview(data.preview);
+              })}>试跑已保存规则</button>
+              {draft && draft.decision_mode !== "legacy" && <button type="button" className={button} disabled={busy || !testText.trim()} onClick={() => void mutate(async () => {
+                const data = await request<{ preview: Preview }>("/api/admin/guard-rules", { method: "POST", body: JSON.stringify({ operation: "preview", text: testText, rule: draft }) });
+                setPreview(data.preview);
+              })}>试跑当前草稿</button>}
+            </div>
+            {preview && <p role="status" className={muted}><Badge decision={preview.decision}>{decisionLabel[preview.decision]}</Badge> {preview.reason} {preview.matchedPatterns.join("、")}</p>}
+          </div>}
+        </section>}
+      </div>
+    </div>}
+  </section>;
 }

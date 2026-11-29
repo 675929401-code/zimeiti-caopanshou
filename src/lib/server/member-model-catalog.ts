@@ -12,6 +12,6 @@ export async function catalogRatesForMember(request?: Request) {
 }
 
 export function withoutCatalogRates({publicPrice, tokenPricing, capabilities, ...model}: PublicModelDto) {
-  const {resolutionPrices, referenceImageUnitPrice, ...publicCapabilities} = capabilities;
+  const {resolutionPrices, referenceImageUnitPrice, explicitlyFree, ...publicCapabilities} = capabilities;
   return {...model, capabilities: publicCapabilities};
 }

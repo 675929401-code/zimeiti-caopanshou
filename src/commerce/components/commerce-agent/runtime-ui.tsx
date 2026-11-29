@@ -61,7 +61,7 @@ export function useRuntime(onNotice:(text:string)=>void){
   inFlight.current++;
   try {
    await Promise.allSettled([
-    api<{jobs:UIJob[]}>('/api/commerce/jobs').then(data=>{if(sequence===refreshSequence.current)setJobs(data.jobs);}),
+    api<{jobs:UIJob[]}>('/api/commerce/jobs?view=workspace').then(data=>{if(sequence===refreshSequence.current)setJobs(data.jobs);}),
     api<{conversations:Conversation[]}>('/api/commerce/conversations').then(data=>{if(sequence===refreshSequence.current)setConversations(data.conversations);}),
     api<{assets:UIAsset[]}>('/api/commerce/assets').then(data=>{if(sequence===refreshSequence.current)setAssets(data.assets);}),
    ]);
@@ -82,8 +82,15 @@ export function useRuntime(onNotice:(text:string)=>void){
   try{
    if(!requestKey.current.quote){
     const response=await api<{quote:PendingQuote}>('/api/commerce/quotes',input);
-    if(response.quote.submissionHold){requestKey.current=null;throw Error(response.quote.submissionHold);}
-    requestKey.current.quote=response.quote;
+    const quote=response.quote;
+    if(quote.submissionHold){requestKey.current=null;throw Error(quote.submissionHold);}
+    if(input.kind==='image'||input.kind==='video'){
+     const action=input.kind==='image'?'生成图片':'生成视频';
+     const accepted=window.confirm(`${action}\n模型：${quote.model.displayName}\n本次应付 ¥${quote.payableTotal.toFixed(4)}\n确认后按此报价从主站现金钱包扣费并提交任务。`);
+     if(!accepted){requestKey.current=null;throw Error('已取消，未提交生成任务。');}
+     if(quote.expiresAt<=Date.now()){requestKey.current=null;throw Error('报价已过期，请重新报价。');}
+    }
+    requestKey.current.quote=quote;
    }
    const quote=requestKey.current.quote;
    const result=await api<{job:UIJob}>('/api/commerce/jobs',{quoteId:quote.id,clientRequestId:requestKey.current.key,inputFingerprint:quote.inputFingerprint});

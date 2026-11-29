@@ -312,6 +312,10 @@ export async function GET(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url);
+    const agentId = searchParams.get('id');
+    if (agentId !== null && !/^[A-Za-z0-9_-]{1,160}$/u.test(agentId)) {
+      return NextResponse.json({ error: '智能体编号无效' }, { status: 400 });
+    }
     const includeInternal = searchParams.get('include_internal') === '1';
     if (includeInternal) {
       const internalAccess = await authorizeAdminCapability(request, 'internal_tools.manage', {
@@ -322,7 +326,7 @@ export async function GET(request: NextRequest) {
     }
     const includeConfiguration = searchParams.get('include_configuration') === '1';
     const includePrompt = searchParams.get('include_prompt') === '1';
-    let promptAuthorizationMode: 'protected' | 'step_up' | 'maintenance' = 'protected';
+    let promptAuthorizationMode: 'protected' | 'step_up' = 'protected';
     if (includeConfiguration) {
       const agentManagementAccess = await authorizeAdminCapability(request, 'agents.manage', {
         requireStepUp: true,
@@ -341,7 +345,7 @@ export async function GET(request: NextRequest) {
         operation: 'agent_prompt_view',
       });
       if (!promptAccess.ok) return promptAccess.response;
-      promptAuthorizationMode = promptAccess.maintenanceLock?.enabled ? 'maintenance' : 'step_up';
+      promptAuthorizationMode = 'step_up';
     }
     const trash = searchParams.get('trash');
     const showTrash = trash === '1' || trash === 'true' || searchParams.get('trashed') === 'true';
@@ -360,6 +364,7 @@ export async function GET(request: NextRequest) {
       // 正常列表排除已删除记录。
       query = query.is('deleted_at', null);
     }
+    if (agentId !== null) query = query.eq('id', agentId);
     query = query.order('sort_order', { ascending: true });
 
     let categoryRows: Array<{ name: string; visibility?: string | null; is_active?: boolean | null }> = [];
@@ -383,6 +388,7 @@ export async function GET(request: NextRequest) {
       legacyQuery = showTrash
         ? legacyQuery.not('deleted_at', 'is', null)
         : legacyQuery.is('deleted_at', null);
+      if (agentId !== null) legacyQuery = legacyQuery.eq('id', agentId);
       queryResult = await legacyQuery.order('sort_order', { ascending: true });
     }
     const { data, error } = queryResult;
@@ -393,6 +399,9 @@ export async function GET(request: NextRequest) {
     }
 
     const visibleAgents = visibleAdminAgentRows(data || [], categoryRows, includeInternal);
+    if (agentId !== null && visibleAgents.length !== 1) {
+      return NextResponse.json({ error: '智能体已移除或当前权限无法查看' }, { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
+    }
     return NextResponse.json({
       agents: visibleAgents.map((agent: Record<string, unknown>) => publicAgent(agent, {
         includeConfiguration,

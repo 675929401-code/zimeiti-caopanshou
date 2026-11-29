@@ -61,10 +61,13 @@ for (const entry of SLO_METRIC_REGISTRY) {
     "unit",
     "grain",
     "queryVersion",
-    "drilldownUrl",
   ] as const) {
     assert.equal(typeof entry[field], "string", `${entry.id}.${field} must be a string`);
     assert.ok(entry[field].trim().length > 0, `${entry.id}.${field} must not be empty`);
+  }
+  if (entry.drilldownUrl !== null) {
+    assert.ok(entry.drilldownUrl.startsWith("/admin?tab="));
+    assert.ok(!["dashboard", "health", "backup", "sync"].includes(new URL(entry.drilldownUrl, "http://localhost").searchParams.get("tab") || ""));
   }
   assert.ok(entry.queryVersion.includes(entry.id), `${entry.id} query version must be metric-specific`);
   assert.ok(entry.dataSources.length > 0, `${entry.id} must list at least one data source`);

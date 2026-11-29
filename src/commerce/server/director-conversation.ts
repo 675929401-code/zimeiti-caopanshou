@@ -1,5 +1,5 @@
 import {db,get,put,transaction} from './store';
-import {createJob,type JobInput,type Job,type Conversation} from './jobs';
+import type {JobInput,Job,Conversation} from './jobs';
 import {createCommerceJobQuote} from './quotes';
 import {findDirectorCard} from './director-catalog';
 import {directorScenes,isDirectorScene} from '../shared/director-scenarios';
@@ -81,7 +81,6 @@ export function prepareDirectorScene(owner:string,body:Record<string,unknown>){
 }
 export async function quoteDirectorTurn(owner:string,body:Record<string,unknown>){const input=directorTurnInput(owner,body,true);await verifyDirectorAudioReferences(owner,input.directorTurn.settings,input.directorTurn.references);return createCommerceJobQuote(owner,input);}
 /** Legacy server-only compatibility. New browser clients must quote and confirm through /api/commerce/jobs. */
-export async function submitDirectorTurn(owner:string,body:Record<string,unknown>) {const input=directorTurnInput(owner,body);await verifyDirectorAudioReferences(owner,input.directorTurn.settings,input.directorTurn.references);return createJob(owner,input);}
 export function applyDirector(owner:string,body:Record<string,unknown>):DirectorApplication {
   return transaction(()=>{
     const value=synchronizeDirector(owner,requireDirector(owner,String(body.id||'')));

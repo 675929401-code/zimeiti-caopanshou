@@ -113,6 +113,7 @@ export type CoverGenerationTask = {
 };
 
 type PendingCoverGeneration = {
+  claimUnconfirmed?: boolean;
   payload?: CoverGenerationPayload;
   clientIdempotencyKey: string;
   clientTraceId: string;
@@ -148,7 +149,7 @@ export type CoverGenerationState = {
 
 /** Read an already-owned history asset through the same-origin authenticated route. */
 export async function fetchCoverResultBlob(
-  task: Pick<CoverGenerationTask, "historyRecordId" | "url" | "imageDeliveryReceipt" | "readPreviewBlob">,
+  task: Pick<CoverGenerationTask, "assetId" | "historyRecordId" | "url" | "imageDeliveryReceipt" | "readPreviewBlob">,
   token: string,
   fetcher: typeof fetch = fetch,
 ): Promise<Blob> {
@@ -160,7 +161,9 @@ export async function fetchCoverResultBlob(
     return blob;
   } else if (task.historyRecordId && /^[a-zA-Z0-9_.-]+$/u.test(task.historyRecordId)) {
     if (!token.trim()) throw new Error("请先登录后下载封面");
-    path = `/api/media-history/content?${new URLSearchParams({ id: task.historyRecordId, index: "0", download: "1" })}`;
+    path = task.assetId
+      ? `/api/cover/history/content?${new URLSearchParams({ assetId: task.assetId, download: "1" })}`
+      : `/api/media-history/content?${new URLSearchParams({ id: task.historyRecordId, index: "0", download: "1" })}`;
     headers = { Authorization: `Bearer ${token}` };
   } else if (task.url?.startsWith("/cover-generated-samples/") && !task.url.includes("..") && !/[?#\\]/u.test(task.url)) {
     path = task.url;
@@ -168,7 +171,9 @@ export async function fetchCoverResultBlob(
     throw new Error("封面历史凭据不完整，请从图片历史中下载");
   }
   const response = await fetcher(path, { headers, cache: "no-store" });
-  if (!response.ok) throw new Error("封面下载失败，请稍后重试");
+  if (!response.ok) {
+    throw new Error(response.status === 503 ? "封面原件暂不可读取，历史记录仍保留" : "封面下载失败，请稍后重试");
+  }
   const contentType = (response.headers.get("content-type") || "").split(";")[0].toLowerCase();
   if (!/^image\/(?:png|jpeg|webp)$/u.test(contentType)) throw new Error("封面下载没有返回有效图片");
   const maximumBytes = 30 * 1024 * 1024;
@@ -309,6 +314,12 @@ function serverCoverAttempt(value: unknown): ServerCoverAttempt | null {
 }
 
 function persistedReference(pending: PendingCoverGeneration): PersistedCoverAttemptReference {
+  const reference = {
+    clientIdempotencyKey: pending.clientIdempotencyKey,
+    clientTraceId: pending.clientTraceId,
+    updatedAt: Number.isFinite(pending.updatedAt) ? pending.updatedAt : Date.now(),
+  };
+  if (pending.claimUnconfirmed) return reference;
   const task = persistedCoverTask(pending.task);
   const resumePayload = pending.payload ? persistedCoverResumePayload({
     ...pending.payload,
@@ -316,9 +327,7 @@ function persistedReference(pending: PendingCoverGeneration): PersistedCoverAtte
     resumeDeliveryOnly: true,
   }) : undefined;
   return {
-    clientIdempotencyKey: pending.clientIdempotencyKey,
-    clientTraceId: pending.clientTraceId,
-    updatedAt: Number.isFinite(pending.updatedAt) ? pending.updatedAt : Date.now(),
+    ...reference,
     ...(task ? { task } : {}),
     ...(resumePayload ? { resumePayload } : {}),
   };
@@ -683,7 +692,7 @@ export async function runCoverGeneration(input: {
           referenceCount: input.payload.referenceImageUrls.length,
         }));
       } catch {
-        const pending: PendingCoverGeneration = { payload: input.payload, task: { ...input.task, status: "unknown",
+        const pending: PendingCoverGeneration = { claimUnconfirmed: true, payload: input.payload, task: { ...input.task, status: "unknown",
           error: "账号认领结果暂时无法确认；稳定请求号已保留，系统将先查询原任务" },
         clientIdempotencyKey: proposedKey, clientTraceId: proposedTrace, updatedAt: Date.now() };
         publish({ ...current, pending });

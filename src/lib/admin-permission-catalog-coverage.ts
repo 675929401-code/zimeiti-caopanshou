@@ -26,6 +26,7 @@ export interface AdminPermissionCatalogCoverageSummary {
   unknownCount: number;
   contractMismatchCount: number;
   codeContractMismatchCount: number;
+  affectedPermissions: { label: string; fields: string[] }[];
   fieldMismatchCounts: {
     groupKey: number;
     label: number;
@@ -143,6 +144,8 @@ export function summarizeAdminPermissionCatalogCoverage(
     dependencies: 0,
   };
   const mismatchedKeys = new Set<string>();
+  // Return only code-owned display names and field names, never database values.
+  const affectedPermissions: AdminPermissionCatalogCoverageSummary["affectedPermissions"] = [];
 
   for (const row of databaseRows) {
     const permissionKey = typeof row.permission_key === "string" ? row.permission_key : "";
@@ -158,14 +161,20 @@ export function summarizeAdminPermissionCatalogCoverage(
       delegable: row.is_delegable !== expected.is_delegable,
       dependencies: !dependencyKeysMatch(row.dependency_keys, expected.dependency_keys),
     };
+    const fields: string[] = [];
+    if (row.is_active !== true) fields.push("inactive");
     for (const [field, mismatched] of Object.entries(mismatches)) {
       if (!mismatched) continue;
       fieldMismatchCounts[field as keyof typeof fieldMismatchCounts] += 1;
       mismatchedKeys.add(permissionKey);
+      fields.push(field);
     }
+    if (fields.length) affectedPermissions.push({ label: expected.label, fields });
   }
 
-  const missingCount = expectedRows.filter((row) => !databaseByKey.has(row.permission_key)).length;
+  const missing = expectedRows.filter((row) => !databaseByKey.has(row.permission_key));
+  const missingCount = missing.length;
+  for (const row of missing) affectedPermissions.push({ label: row.label, fields: ["missing"] });
   const inactiveCount = databaseRows.filter((row) => row.is_active !== true).length;
   const unknownCount = databaseRows.filter(
     (row) => typeof row.permission_key !== "string" || !expectedByKey.has(row.permission_key),
@@ -187,5 +196,6 @@ export function summarizeAdminPermissionCatalogCoverage(
     contractMismatchCount,
     codeContractMismatchCount: currentCodeContractMismatchCount,
     fieldMismatchCounts,
+    affectedPermissions,
   };
 }

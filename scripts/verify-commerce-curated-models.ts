@@ -25,6 +25,7 @@ async function main(){
   const check=(name:string,work:()=>void)=>{work();passed+=1;console.log(`PASS ${name}`);};
   const claude=fixture('agent','3a998bfc-aab4-4f8f-9128-b27498894a7b','Claude Sonnet 4.6','claude-sonnet-4-6');
   const sol=fixture('agent','9b177ccc-4afc-4d49-96bb-fdd01f09bf89','GPT-5.6-Sol','gpt-5.6-sol');
+  const sol61=fixture('agent','76b48548-6542-4908-a9f7-10835d2528bb','GPT-6.1 Sol','gpt-6.1-sol');
   const seedream=fixture('image','cover-model-seedream-5-pro','豆包 Seedream 5.0 Pro','doubao-seedream-5-0-pro-260628','volcengine');
   const seedream55=fixture('image','pending-cover-model-7066e4fb-d986-4d6d-a173-3a7e94c34abc','豆包 Seedream 5.5','doubao-seedream-5-5-261028','lconai');
   check('豆包 5.5 绑定到经过参考图实调的主站渠道，且保留与 5.0 分开的模型身份',()=>{
@@ -38,9 +39,12 @@ async function main(){
   const flare=fixture('image','pending-cover-model-1789125219296-147da9a502d5','GPT Image 2.5 Flare','gpt-image-2.5-flare','openai_compat');
   const banana=fixture('image','gemini-3-1-flash-image-chA','Nano Banana 2','gemini-3.1-flash-image','secure_skill_chat');
 
-  check('只识别标准 Claude 与 GPT-5.6-Sol 稳定身份',()=>{
+  check('Claude 与 GPT 文本渠道按稳定身份匹配',()=>{
     assert.equal(classifyCommerceCuratedModel(claude),'agent-claude-sonnet-4-6');
     assert.equal(classifyCommerceCuratedModel(sol),'agent-gpt-5-6-sol');
+    assert.equal(classifyCommerceCuratedModel(sol61),'agent-gpt-6-1-sol');
+    assert.equal(isCuratedConfigurationSelectable('agent',toPublicModelId('llm',sol61.id)),true);
+    assert.equal(classifyCommerceCuratedModel({...sol61,id:'b2d69050-308f-4aa0-bc98-418a0c2a3f5f',internalModelId:'b2d69050-308f-4aa0-bc98-418a0c2a3f5f'}),null);
     assert.equal(classifyCommerceCuratedModel(fixture('agent','different-max-channel','Claude Max','claude-sonnet-4-6')),null);
     assert.equal(classifyCommerceCuratedModel(fixture('agent','different-story-channel','Sol 长输出','gpt-5.6-sol')),null);
   });

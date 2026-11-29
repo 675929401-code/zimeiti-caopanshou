@@ -2,7 +2,7 @@ import {videoInputBillingIssue} from './video-channel-policy';
 import {commerceUnitRate} from './main-site-model-pricing';
 import {validateVideoReferenceDimensions} from './video-reference-dimensions';
 import {assertWorkspaceImageQuality} from '../shared/detail-image-quality';
-import {fixedAssistBinding,fixedAssistModel,matchesFixedWorkflowRequest} from './fixed-assist-model';
+import {assertCommerceWorkflowEntry,fixedAssistBinding,fixedAssistModel,matchesFixedWorkflowRequest} from './fixed-assist-model';
 import crypto from 'node:crypto';
 import { stableJson, currentPublishedCommerceConfiguration, primePublishedCommerceConfiguration, assertPublishedCommercePaidJobsReady } from './configuration-platform';
 import { resolveOperation } from './operation-routing';
@@ -24,6 +24,7 @@ import {assertCommerceVideoAudioSetting,assertCommerceVideoResolution,COMMERCE_V
 import {assertFrozenPrequoteSelection,selectPrequoteModel,type PrequoteModelSelectionSnapshot} from './prequote-model-selection';
 import {resolveOperationPrompt} from './prompts';
 import {resolveCommercePromptPackageIdentity,sameCommercePromptPackageIdentity} from './prompt-package-identity';
+import { verifyAssistApplication } from './prompt-assist-claim';
 
 type QuoteInput = Omit<JobInput, 'requestId'>;
 type StoredQuote = CommerceQuoteSnapshot & { input: QuoteInput; taskRequestId?: string; routeVersion?: number; promptVersionId?: string; promptPackage:CommercePromptPackageIdentity; modelSelection: PrequoteModelSelectionSnapshot };
@@ -103,10 +104,12 @@ async function publicQuote(quote: StoredQuote, options: { skipHold?: boolean } =
 export async function createCommerceQuote(owner: string, raw: unknown, internal: { taskRequestId?: string } = {}, options: { persist?: boolean } = {}) {
   const persist = options.persist !== false;
   let input = parseInput(raw);
+  verifyAssistApplication(owner, input);
   const sharedConfigurationRequired=process.env.SHARED_CONFIGURATION_ENABLED === '1';
   await primePublishedCommerceConfiguration({ required: sharedConfigurationRequired });
   if(sharedConfigurationRequired)assertPublishedCommercePaidJobsReady();
   const route = resolveOperation(internal.taskRequestId ? { ...input, modelId: undefined } : input);
+  assertCommerceWorkflowEntry(route.id,input,internal.taskRequestId);
   const fixedAssist=!!currentPublishedCommerceConfiguration()&&fixedAssistBinding(route,currentPublishedCommerceConfiguration()?.cards);
   if(fixedAssist&&!matchesFixedWorkflowRequest(route.id,input,internal.taskRequestId))throw Error('请从素材分析、参考视频项目或编导会话中报价');
   const catalogDirect=!fixedAssist&&usesCuratedMainCatalogDirectExecution(input.kind);
@@ -156,6 +159,7 @@ export async function createCommerceQuote(owner: string, raw: unknown, internal:
     ...(publishedRoute ? { routeVersion: publishedRoute.version } : {}), ...(publishedPrompt ? { promptVersionId: publishedPrompt.id } : {}), promptPackage,
     createdAt: now, expiresAt: now + 10 * 60_000, status: 'quoted',
   };
+  verifyAssistApplication(owner, input);
   if (persist) put('commerce-quotes', quote.id, owner, quote);
   return publicQuote(quote, { skipHold: !persist });
 }
@@ -203,6 +207,7 @@ export async function confirmCommerceQuote(owner: string, raw: { quoteId?: unkno
   if(!quote.modelSelection)throw Error('报价缺少服务端模型选择快照，请重新报价');
   if(!quote.promptPackage)throw Error('报价缺少提示词技能版本快照，请重新报价');
   const route = resolveOperation({...quote.input,modelId:quote.modelSelection.selectionSource==='user-selection'?quote.modelSelection.selectedConfiguredId:undefined});
+  assertCommerceWorkflowEntry(route.id,quote.input,quote.taskRequestId);
   const fixedAssist=!!quote.releaseId&&matchesFixedWorkflowRequest(route.id,quote.input,quote.taskRequestId)&&fixedAssistBinding(route,currentPublishedCommerceConfiguration()?.cards);
   const catalogDirect=!fixedAssist&&usesCuratedMainCatalogDirectExecution(quote.input.kind);
   const model = await selectedModel(quote.input.kind, quote.modelId);

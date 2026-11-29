@@ -293,8 +293,8 @@ function assertPinnedSharedClientIpDelegation(loginSource: string, helperSource:
 
 assert.match(page, /import\("@\/components\/admin\/security-center-admin-tab"\)/u, "管理员页必须加载独立安全中心组件");
 assert.match(page, /<SecurityCenterAdminTab[\s\S]*?sensitiveUnlocked=\{sensitiveUnlocked\}/u, "安全中心入口必须传递再次验证状态");
-assert.match(securityCenter, /高\/严重风险关联账号 Top10/u, "风险榜必须表达为关联账号，不能直接归因账号本人");
-assert.match(securityCenter, /不等于账号持有人实施攻击/u, "列表必须声明账号关联的证据边界");
+assert.match(securityCenter, /高风险拦截关联账号/u, "风险榜必须表达为关联账号，不能直接归因账号本人");
+assert.match(securityCenter, /归属判断请核对已验证会话、网络和设备证据/u, "列表必须声明账号关联的证据边界");
 assert.doesNotMatch(securityCenter, /高\/严重风险用户 Top10/u, "风险榜不得退回到直接归因账号本人的旧文案");
 assert.match(securityCenter, /<SecurityEventInvestigation/u, "安全事件展开区必须接入调查组件");
 assert.match(securityCenter, /sensitiveUnlocked=\{sensitiveUnlocked\}/u, "调查入口必须绑定再次验证状态");
@@ -302,7 +302,8 @@ assert.match(securityCenter, /sensitiveUnlocked=\{sensitiveUnlocked\}/u, "调查
 assert.match(panel, /normalizedReason\.length < 8/u, "调查揭示必须要求具体原因");
 assert.match(panel, /ADMIN_STEP_UP_REQUIRED/u, "调查揭示必须处理再次验证门禁");
 assert.match(panel, /cache: "no-store"/u, "调查请求不得使用浏览器缓存");
-assert.match(panel, /if \(sensitiveUnlocked\) return;\s*setInvestigation\(null\)/u, "解锁失效时必须从 DOM 移除调查结果");
+assert.match(panel, /if \(!sensitiveUnlocked \|\| !investigation\)/u, "解锁失效时必须从 DOM 移除调查结果");
+assert.match(panel, /setInvestigation\(null\)[\s\S]*?investigationRequest\.current\?\.abort\(\)[\s\S]*?\[eventId, sensitiveUnlocked, token\]/u, "重新上锁后清除数据并取消调查请求");
 assert.doesNotMatch(panel, /localStorage|sessionStorage/u, "完整 IP 调查组件不得把证据写入浏览器存储");
 for (const label of ["主体归因", "网络线索", "地区与网络情报", "设备与自动化特征", "同网络关联", "同账号关联", "证据缺口与口径"]) {
   assert.ok(panel.includes(label), `调查面板缺少 ${label}`);

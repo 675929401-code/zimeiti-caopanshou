@@ -150,6 +150,8 @@ import {
 } from "@/lib/canvas-session-lifecycle";
 import {
   canvasScopedStorageKey,
+  canvasUserIdFromToken,
+  userCanvasStorageScope,
   type CanvasStorageScope,
 } from "@/lib/canvas-storage-scope";
 
@@ -312,30 +314,6 @@ type WorkflowFlowEdge = Edge;
 const LAYOUT_COLUMN_GAP = 560;
 const LAYOUT_ROW_GAP = 430;
 
-const NON_EXECUTABLE_ANIME_DECORATION_PATTERN = /(?:保持干净|可加入|可以使用|例如|根据语义|按语义选择)/u;
-
-function hasConcreteAnimeSemanticDesign(prompt: string) {
-  const semanticDesign = prompt.match(/(?:必画语义证据（优先执行）|语义强化（表演 \/ 道具 \/ 环境 \/ 特效）|语义强化（剧情道具 \/ 装饰）|视觉装饰)：([^\r\n]+)/u)?.[1]?.trim() || "";
-  if (semanticDesign) {
-    if (semanticDesign.length < 36 || NON_EXECUTABLE_ANIME_DECORATION_PATTERN.test(semanticDesign)) return false;
-    const hasCurrentLayers = ["语义重点", "剧情表演", "叙事道具", "环境反馈", "图形特效"]
-      .every((layer) => semanticDesign.includes(`【${layer}】`));
-    if (hasCurrentLayers) return true;
-    const hasLegacyLayers = ["剧情表演", "叙事道具", "环境反馈", "图形特效"]
-      .every((layer) => semanticDesign.includes(`【${layer}】`));
-    if (hasLegacyLayers) return true;
-    return /(?:剧情表演|角色表演|角色反应|动作前势)/u.test(semanticDesign)
-      && /(?:叙事道具|剧情道具|环境证据|环境反馈)/u.test(semanticDesign);
-  }
-
-  const directPrompt = prompt.trim();
-  if (directPrompt.length < 80 || NON_EXECUTABLE_ANIME_DECORATION_PATTERN.test(directPrompt)) return false;
-  const hasSubjectAndPerformance = /(?:人物|女性|男性|主人|女孩|男孩|金毛|哈士奇|泰迪|比熊|柯基|边牧|狗|猫|宠物)/u.test(directPrompt)
-    && /(?:站|坐|趴|蹲|跑|跳|扑|咬|叼|抬|低|转|望|盯|躲|缩|僵|发抖|前倾|后仰|侧身|伸爪|摇尾|竖耳|皱眉|睁大|张嘴)/u.test(directPrompt);
-  const hasCameraComposition = /(?:近景|中景|远景|特写|机位|视角|构图|前景|中景|后景|景深|俯拍|仰拍|平视)/u.test(directPrompt);
-  const hasVisualRendering = /(?:光|阴影|色彩|色调|材质|毛发|轮廓|体积|渲染|3D|动画|卡通|场景|环境)/u.test(directPrompt);
-  return hasSubjectAndPerformance && hasCameraComposition && hasVisualRendering;
-}
 
 function selectReferenceImageModel(selected?: CoverModel) {
   if (!selected || !getImageModelCapabilities(selected).supportsReferenceInput) return undefined;
@@ -541,6 +519,13 @@ export type ManualCanvasDraftSnapshot = {
 
 type CanvasViewport = { x: number; y: number; zoom: number };
 type CanvasPersistenceState = "loading" | "saved" | "saving" | "blocked" | "failed";
+
+type CanvasSaveAttempt = {
+  session: CanvasSession;
+  hash: string;
+  expectedRevision: number;
+  body: string;
+};
 type AgentCanvasHandoffState =
   | { status: "hidden" }
   | { status: "ready"; handoff: AgentWorkbenchHandoffEnvelope; plan: StoryboardCanvasImportPlan }
@@ -747,6 +732,33 @@ type GenerationDiagnosticEntry = {
   durationMs: number;
   detail?: string;
 };
+
+const generationDiagnosticPhaseLabels: Record<GenerationDiagnosticEntry["phase"], string> = {
+  "image-generate": "图像生成",
+  "image-persist": "图像保存",
+  "video-submit": "视频提交",
+  "video-poll": "视频状态查询",
+  "video-preview": "视频预览",
+  "node-total": "节点运行",
+};
+
+function projectCanvasFailure(entry: GenerationDiagnosticEntry): GenerationDiagnosticEntry {
+  const kind = entry.kind === "image" || entry.kind === "video" || entry.kind === "upload" ? entry.kind : "text";
+  const phase = Object.hasOwn(generationDiagnosticPhaseLabels, entry.phase) ? entry.phase : "node-total";
+  return {
+    id: entry.id,
+    canvasId: entry.canvasId,
+    nodeId: /^[a-z0-9_.:-]{1,96}$/iu.test(entry.nodeId) ? entry.nodeId : "",
+    title: kind === "image" ? "图像节点" : kind === "video" ? "视频节点" : "画布节点",
+    kind,
+    ...(entry.modelId && /^[a-z0-9_.:-]{1,120}$/iu.test(entry.modelId) ? { modelId: entry.modelId } : {}),
+    ...(entry.trigger === "manual" || entry.trigger === "batch" ? { trigger: entry.trigger } : {}),
+    phase,
+    status: "failed",
+    startedAt: new Date(entry.startedAt).toISOString(),
+    durationMs: Number.isFinite(entry.durationMs) ? Math.max(0, Math.min(86_400_000, entry.durationMs)) : 0,
+  };
+}
 
 const FreeNodeContext = createContext<FreeNodeContextValue | null>(null);
 
@@ -2143,6 +2155,13 @@ export function ManualCanvas({
   const lastCanvasSaveHashRef = useRef(new Map<string, string>());
   const canvasSavePromiseRef = useRef(new Map<string, Promise<void>>());
   const canvasSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const unresolvedCanvasSaveRef = useRef(new Map<string, CanvasSaveAttempt>());
+  const canvasSaveMountedRef = useRef(false);
+  const loadedCanvasTokenRef = useRef<string | null>(null);
+  useEffect(() => {
+    canvasSaveMountedRef.current = true;
+    return () => { canvasSaveMountedRef.current = false; };
+  }, []);
   const currentModelCatalogRef = useRef({ imageModels, videoModels });
   currentModelCatalogRef.current = { imageModels, videoModels };
   const selectedCanvasImageModel = useMemo(
@@ -2330,17 +2349,13 @@ export function ManualCanvas({
   }, [persistRunHistory]);
 
   function recordGenerationDiagnostic(entry: Omit<GenerationDiagnosticEntry, "id" | "canvasId">) {
-    const nextEntry: GenerationDiagnosticEntry = {
+    if (entry.status !== "failed") return;
+    const nextEntry = projectCanvasFailure({
       ...entry,
       id: crypto.randomUUID(),
       canvasId: activeCanvasId,
-    };
+    });
     setGenerationDiagnostics((current) => [nextEntry, ...current].slice(0, 300));
-    if (nextEntry.status === "failed") {
-      console.error("[free-canvas:diagnostic]", nextEntry);
-    } else {
-      console.info("[free-canvas:diagnostic]", nextEntry);
-    }
   }
 
   useEffect(() => {
@@ -2511,7 +2526,8 @@ export function ManualCanvas({
           remoteCanvases.push(...(page.canvases || []));
           nextOffset = page.pagination?.nextOffset ?? null;
         }
-        if (cancelled) return;
+        if (cancelled || window.localStorage.getItem(TOKEN_KEY) !== token) return;
+        loadedCanvasTokenRef.current = token;
         let sessions = remoteCanvases.map((record): CanvasSession => ({
           ...record.document.session,
           id: record.id,
@@ -2657,12 +2673,29 @@ export function ManualCanvas({
     };
   }, [currentStoryboardSettings, generationDiagnostics, runHistory]);
 
-  const persistCanvasDocument = useCallback(async (session: CanvasSession, document: CanvasServerDocument) => {
+  const persistCanvasDocument = useCallback(async (session: CanvasSession, document: CanvasServerDocument, retryUnconfirmed = false) => {
     const canvasId = session.id;
+    const token = window.localStorage.getItem(TOKEN_KEY);
+    if (!token) throw new CanvasPersistenceError("请先登录", 401, "UNAUTHORIZED");
+    const userId = canvasUserIdFromToken(token);
+    const ownerMatches = userId
+      ? userCanvasStorageScope(userId) === storageScope
+      : storageScope.startsWith("user-") && loadedCanvasTokenRef.current === token;
+    const assertCurrentAccount = () => {
+      if (!canvasSaveMountedRef.current || !ownerMatches || window.localStorage.getItem(TOKEN_KEY) !== token) {
+        throw new CanvasPersistenceError("账号已变化，请从当前账号重新打开画布", 409, "CANVAS_SAVE_SCOPE_CHANGED");
+      }
+    };
+    assertCurrentAccount();
     document=projectGeneratedImageDocument(document);
     const hash = await canvasDocumentDigest(document);
+    assertCurrentAccount();
     const existingPromise = canvasSavePromiseRef.current.get(canvasId);
-    if (lastCanvasSaveHashRef.current.get(canvasId) === hash) {
+    if (retryUnconfirmed && existingPromise) {
+      await existingPromise;
+      return;
+    }
+    if (!retryUnconfirmed && lastCanvasSaveHashRef.current.get(canvasId) === hash) {
       if (existingPromise) await existingPromise;
       return;
     }
@@ -2670,12 +2703,16 @@ export function ManualCanvas({
     setPersistenceState("saving");
     setPersistenceMessage("正在保存到账号…");
     const queued = canvasSaveQueueRef.current.then(async () => {
-      const token = window.localStorage.getItem(TOKEN_KEY);
-      if (!token) throw new CanvasPersistenceError("请先登录", 401, "UNAUTHORIZED");
+      assertCurrentAccount();
+      const unresolved = unresolvedCanvasSaveRef.current.get(canvasId);
+      if (unresolved && !retryUnconfirmed) {
+        throw new CanvasPersistenceError("原保存结果待核对，请重试原保存后再继续", 409, "CANVAS_SAVE_OUTCOME_UNKNOWN");
+      }
       const expectedRevision = canvasRevisionRef.current.get(canvasId) || 0;
-      const response = await fetch("/api/canvas", {
-        method: "POST",
-        headers: canvasAuthHeaders(token),
+      const attempt = unresolved ?? {
+        session,
+        hash,
+        expectedRevision,
         body: JSON.stringify({
           action: "save",
           canvasId,
@@ -2683,20 +2720,39 @@ export function ManualCanvas({
           idempotencyKey: `canvas-save:${canvasId.slice(7)}:${expectedRevision}:${hash.slice(0, 24)}`,
           document,
         }),
+      };
+      unresolvedCanvasSaveRef.current.set(canvasId, attempt);
+      const response = await fetch("/api/canvas", {
+        method: "POST",
+        headers: canvasAuthHeaders(token),
+        body: attempt.body,
+        signal: AbortSignal.timeout(30_000),
       });
+      assertCurrentAccount();
+      if (response.status >= 400 && response.status < 500 && response.status !== 408) {
+        unresolvedCanvasSaveRef.current.delete(canvasId);
+      }
       const payload = await canvasResponseJson<{ canvas: Omit<CanvasServerRecord, "document"> }>(response);
+      assertCurrentAccount();
+      if (payload.canvas?.id !== canvasId || payload.canvas.revision !== attempt.expectedRevision + 1) {
+        throw new CanvasPersistenceError("原保存回执不完整，请重试原保存后再继续", 503, "CANVAS_SAVE_RECEIPT_INVALID");
+      }
+      unresolvedCanvasSaveRef.current.delete(canvasId);
+      lastCanvasSaveHashRef.current.set(canvasId, attempt.hash);
       canvasRevisionRef.current.set(canvasId, payload.canvas.revision);
       setCanvasSessions((current) => current.map((item) => item.id === canvasId
-        ? { ...session, revision: payload.canvas.revision, updatedAt: payload.canvas.updatedAt }
+        ? { ...attempt.session, name: item.name, revision: payload.canvas.revision, updatedAt: payload.canvas.updatedAt }
         : item));
       setPersistenceState("saved");
       setPersistenceMessage(`已保存到账号 · R${payload.canvas.revision}`);
-      if (session.sourceReferenceId) onReferencePersisted?.(session.sourceReferenceId);
+      if (attempt.session.sourceReferenceId) onReferencePersisted?.(attempt.session.sourceReferenceId);
     });
     canvasSaveQueueRef.current = queued.catch(() => undefined);
     const handled = queued.catch((error) => {
       lastCanvasSaveHashRef.current.delete(canvasId);
-      if (error instanceof CanvasPersistenceError && error.code === "REVISION_CONFLICT") {
+      if (!canvasSaveMountedRef.current || window.localStorage.getItem(TOKEN_KEY) !== token
+        || error instanceof CanvasPersistenceError && error.code === "CANVAS_SAVE_SCOPE_CHANGED") throw error;
+      if (error instanceof CanvasPersistenceError && ["REVISION_CONFLICT", "IDEMPOTENCY_CONFLICT"].includes(error.code || "")) {
         setPersistenceState("blocked");
         setPersistenceMessage(`云端已有更新${error.currentRevision ? `（R${error.currentRevision}）` : ""}，请刷新后继续`);
         onNotice("画布保存已停止：检测到其他页面的新版本，请刷新恢复后再编辑");
@@ -2707,7 +2763,9 @@ export function ManualCanvas({
         } else {
           setPersistenceState("failed");
         }
-        setPersistenceMessage(error instanceof Error ? `${error.message}；当前更改未确认保存` : "画布保存失败；当前更改未确认保存");
+        setPersistenceMessage(unresolvedCanvasSaveRef.current.has(canvasId)
+          ? "原保存结果待核对。可以重试这次保存，请保留当前页面。"
+          : error instanceof Error ? `${error.message}；当前更改未确认保存` : "画布保存失败；当前更改未确认保存");
       }
       throw error;
     }).finally(() => {
@@ -2715,7 +2773,7 @@ export function ManualCanvas({
     });
     canvasSavePromiseRef.current.set(canvasId, handled);
     await handled;
-  }, [onNotice, onReferencePersisted, onRequireLogin]);
+  }, [onNotice, onReferencePersisted, onRequireLogin, storageScope]);
 
   async function ensureActiveCanvasPersistedForGeneration() {
     const activeSession = canvasSessions.find((session) => session.id === activeCanvasId);
@@ -2745,7 +2803,7 @@ export function ManualCanvas({
   }
 
   useEffect(() => {
-    if (!hydrated || !activeCanvasId || persistenceState === "blocked") return;
+    if (!hydrated || !activeCanvasId || persistenceState !== "saved") return;
     const activeSession = canvasSessions.find((session) => session.id === activeCanvasId);
     if (!activeSession) return;
     const timer = window.setTimeout(() => {
@@ -2811,8 +2869,8 @@ export function ManualCanvas({
           },
         };
       }));
-    })).catch((error) => {
-      console.warn("[free-canvas] persisted asset URL refresh failed", error instanceof Error ? error.message : "unknown");
+    })).catch(() => {
+      if (!cancelled) console.warn("[free-canvas] persisted asset URL refresh failed");
     });
     return () => {
       cancelled = true;
@@ -3425,29 +3483,9 @@ export function ManualCanvas({
       .join("\n");
   }
 
-  function animeDecorationPreflightError(node: WorkflowFlowNode, currentNodes: WorkflowFlowNode[]) {
-    if (productionModeId !== "anime-story" || effectsLevelDraft === "none") return "";
-    const validateImageNode = (imageNode: WorkflowFlowNode) => {
-      if (imageNode.data.kind !== "image" || !/(?:自动关键帧|故事板参考图)/u.test(imageNode.data.title)) return "";
-      const imagePrompt = upstreamTextPrompt(currentNodes, imageNode.id);
-      return hasConcreteAnimeSemanticDesign(imagePrompt)
-        ? ""
-        : `${imageNode.data.title}仍是旧版提示词，缺少完整的剧情表演、叙事道具、环境反馈和特效决策；请重新点击“镜头拆分”后再生图`;
-    };
-
-    if (node.data.kind === "image") return validateImageNode(node);
-    if (node.data.kind !== "video" || !/关键帧生成视频/u.test(node.data.title)) return "";
-    const imageSourceIds = new Set(edgesRef.current.filter((edge) => edge.target === node.id).map((edge) => edge.source));
-    const imageSources = currentNodes.filter((source) => imageSourceIds.has(source.id) && source.data.kind === "image");
-    return imageSources.map(validateImageNode).find(Boolean) || "";
-  }
-
   async function pollVideo(
     node: WorkflowFlowNode,
     taskId: string,
-    contentUrl: string,
-    imageUrl: string,
-    prompt: string,
     token: string,
   ) {
     let transientErrors = 0;
@@ -3460,10 +3498,7 @@ export function ManualCanvas({
       const params = new URLSearchParams({
         taskId,
         modelId: node.data.modelId,
-        prompt,
-        imageUrl,
       });
-      if (contentUrl) params.set("contentUrl", contentUrl);
       await waitForVideoPollSlot();
       const response = await fetch(`/api/bridge/video/status?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -3538,21 +3573,7 @@ export function ManualCanvas({
     if (!node) return runtime;
     const nodeStartedAtMs = Date.now();
     const imageRunCanvasId=activeCanvasId;
-    const rejectBeforeRun = (detail: string): never => {
-      recordGenerationDiagnostic({
-        nodeId,
-        title: node!.data.title,
-        kind: node!.data.kind,
-        modelId: node!.data.modelId || undefined,
-        trigger: options.trigger,
-        phase: "node-total",
-        status: "failed",
-        startedAt: new Date(nodeStartedAtMs).toISOString(),
-        durationMs: Date.now() - nodeStartedAtMs,
-        detail,
-      });
-      throw new Error(detail);
-    };
+    const rejectBeforeRun = (detail: string): never => { throw new Error(detail); };
     const recoveringAcceptedMedia = (node.data.kind === "video" && Boolean(node.data.taskId) && !options.forceVideoResubmit)
       || (node.data.kind === "image" && Boolean(node.data.pendingPersistUrl || node.data.imageClientTraceId && node.data.imageClientIdempotencyKey));
     if (!recoveringAcceptedMedia && (node.data.kind === "image" || node.data.kind === "video")) {
@@ -3569,14 +3590,6 @@ export function ManualCanvas({
       && node.data.generationBlockedReason
       && !isDirectorQualityAdvisory(node.data.generationBlockedReason)) {
       rejectBeforeRun(node.data.generationBlockedReason);
-    }
-    const decorationPreflightError = animeDecorationPreflightError(node, runtime);
-    if (decorationPreflightError) {
-      console.warn("[free-canvas:quality-advisory]", {
-        nodeId,
-        title: node.data.title,
-        detail: decorationPreflightError,
-      });
     }
     if(node.data.kind==="image" && node.data.imageDeliveryReceipt?.deliveryMode==="inline_ephemeral" && node.data.imageDeliveryReceipt.generationCompleted) {
       onNotice("图片已生成且费用收据已保留；临时图片仅原页面可用，不会自动重新生成");return runtime;
@@ -3618,7 +3631,6 @@ export function ManualCanvas({
       let outputUrl = node.data.outputUrl;
       let outputText = node.data.outputText;
       let taskId = shouldResubmitFailedVideo ? "" : node.data.taskId;
-      let providerContentUrl = shouldResubmitFailedVideo ? "" : node.data.providerContentUrl;
       const generatedHistory: WorkflowNodeData["history"] = [];
       let publicModelName = node.data.publicModelName;
       let estimatedCost = node.data.estimatedCost;
@@ -3926,12 +3938,10 @@ export function ManualCanvas({
               pendingPersistCharge: generatedCharge,
               pendingPersistCashRemaining: cashRemaining,
             });
-            console.info("[canvas-batch] image response received", { nodeId, title: node.data.title, clientTraceId });
             runtime = replaceRuntimeNode(runtime, nodeId, { progressMessage: `图片 ${index + 1}/${imageCount} 已返回，正在检查 ${node.data.aspectRatio} 画幅` });
             if(generatedDelivery?.receipt) {generatedUrl=generatedDelivery.url;generatedTraceId=returnedTraceId;generatedBillingReferenceId=returnedBillingReferenceId;break;}
             try {
               await validateImageAspectRatio(candidateUrl, node.data.aspectRatio, { width: candidateWidth, height: candidateHeight });
-              console.info("[canvas-batch] image aspect accepted", { nodeId, title: node.data.title, clientTraceId });
               generatedUrl = candidateUrl;
               generatedTraceId = returnedTraceId;
               generatedBillingReferenceId = returnedBillingReferenceId;
@@ -4004,7 +4014,6 @@ export function ManualCanvas({
             ...persistedResponse,
             storageKey: persistedResponse.storageKey || persistedResponse.key,
           };
-          console.info("[canvas-batch] image persisted", { nodeId, title: node.data.title, hasUrl: Boolean(persisted.url) });
           recordGenerationDiagnostic({
             nodeId,
             title: node.data.title,
@@ -4215,7 +4224,7 @@ export function ManualCanvas({
           });
           if (!submitted.task_id) throw new Error("视频任务没有返回任务 ID");
           taskId = submitted.task_id;
-          providerContentUrl = submitted.content_url || "";
+          const providerContentUrl = submitted.content_url || "";
           publicModelName = submitted.model_name || publicModelName || model.name;
           // The public price is the estimate. A synchronous admin response may
           // legitimately return price=0 because it represents the actual
@@ -4245,7 +4254,7 @@ export function ManualCanvas({
         }
         if (!outputUrl || (taskId && node.data.playbackStatus === "failed")) {
           const pollStartedAtMs = Date.now();
-          const polled = await pollVideo(node, taskId, providerContentUrl, imageUrl, prompt, token!);
+          const polled = await pollVideo(node, taskId, token!);
           outputUrl = polled.videoUrl;
           actualCost = polled.priceCharged;
           billingReferenceId = `video:${taskId}`;
@@ -4360,7 +4369,6 @@ export function ManualCanvas({
           ? node.data.history.slice(0, 20)
           : [...(generatedHistory.length > 0 ? generatedHistory : [historyItem]), ...node.data.history].slice(0, 20),
       });
-      console.info("[canvas-batch] node completed", { nodeId, title: node.data.title, kind: node.data.kind });
       if (requiresCandidateSelection) {
         onNotice(node.data.characterName
           ? `${node.data.characterName}定妆图已生成 ${generatedHistory.length} 张，请确认后再生成关联镜头`
@@ -4558,11 +4566,6 @@ export function ManualCanvas({
     const preflightErrors = validateBatchWorkflow(nodesRef.current, stage);
     if (preflightErrors.length > 0) {
       const stageLabel = stage === "images" ? "开始生图" : stage === "videos" ? "开始生成视频" : "全部生成";
-      console.warn(`[canvas-batch] preflight rejected ${JSON.stringify({
-        stage,
-        nodeCount: nodesRef.current.length,
-        errors: preflightErrors,
-      })}`);
       onNotice(`${stageLabel}前检查未通过：${preflightErrors.slice(0, 3).join("；")}${preflightErrors.length > 3 ? `；另有${preflightErrors.length - 3}项` : ""}`);
       return;
     }
@@ -4642,12 +4645,6 @@ export function ManualCanvas({
         const hasAcceptedMedia = hasPersistedMedia
           && (node.data.kind !== "video" || node.data.playbackStatus === "ready");
         if (node.data.status === "succeeded" && hasAcceptedMedia) {
-          console.info("[canvas-batch] skip completed node", {
-            nodeId: id,
-            title: node.data.title,
-            hasOutputUrl: Boolean(node.data.outputUrl),
-            hasSelectedCandidate: Boolean(node.data.selectedCandidateId),
-          });
           updateRunRecord(runId, (record) => ({ ...record, events: record.events.map((event) => event.nodeId === id ? { ...event, status: "succeeded", completedAt: new Date().toISOString(), outputUrl: node.data.outputUrl || undefined } : event) }));
           return;
         }
@@ -4719,16 +4716,8 @@ export function ManualCanvas({
           remaining.delete(id);
           const task = (async () => {
             await waitForImageSubmissionSlot();
-            const queuedNode = nodesRef.current.find((item) => item.id === id);
-            console.info("[canvas-batch] image submit", {
-              nodeId: id,
-              title: queuedNode?.data.title,
-              inFlight: inFlight.size,
-              remaining: remaining.size,
-            });
             await executeStageNode(id);
             runtime = nodesRef.current;
-            console.info("[canvas-batch] image slot released", { nodeId: id });
           })();
           inFlight.add(task);
           task.then(() => inFlight.delete(task), () => inFlight.delete(task));
@@ -6665,9 +6654,9 @@ export function ManualCanvas({
   }
 
   function exportDiagnostics() {
-    const entries = generationDiagnostics;
+    const entries = currentCanvasFailures;
     if (entries.length === 0) {
-      onNotice("还没有生成耗时记录；运行生图或视频后再导出");
+      onNotice("当前画布没有生成故障记录");
       return;
     }
     const url = URL.createObjectURL(new Blob([JSON.stringify(entries, null, 2)], { type: "application/json" }));
@@ -6676,7 +6665,7 @@ export function ManualCanvas({
     anchor.download = `自由画布生成诊断-${new Date().toISOString().slice(0, 10)}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
-    onNotice(`已导出 ${entries.length} 条生成耗时记录`);
+    onNotice(`已导出当前画布的 ${entries.length} 条故障记录`);
   }
 
   async function importGraph(file: File) {
@@ -6923,9 +6912,12 @@ export function ManualCanvas({
   const selectedNode = selectedId ? nodes.find((node) => node.id === selectedId) || null : null;
   const previewNode = previewNodeId ? nodes.find((node) => node.id === previewNodeId) || null : null;
   const recentRunHistory = runHistory.slice(0, CANVAS_HISTORY_MAX_RECORDS);
-  const recentGenerationDiagnostics = generationDiagnostics
-    .filter((entry) => entry.canvasId === activeCanvasId)
-    .slice(0, 12);
+  const currentCanvasFailures = generationDiagnostics
+    .filter((entry) => entry?.canvasId === activeCanvasId && entry.status === "failed"
+      && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(entry.id)
+      && typeof entry.startedAt === "string" && Number.isFinite(Date.parse(entry.startedAt)))
+    .map(projectCanvasFailure);
+  const recentGenerationDiagnostics = currentCanvasFailures.slice(0, 12);
   const latestRunRecord = recentRunHistory[0];
   const restoreRunRecord = useCallback((record: CanvasRunRecord) => {
     const restoredNodes = snapshotRunNodes(record.nodes);
@@ -7702,9 +7694,10 @@ export function ManualCanvas({
                 <button type="button" className="free-canvas-clear" onClick={clearCurrentCanvas} disabled={runningAll || nodes.length === 0}><Trash2 size={17} />清空当前</button>
                 {persistenceState === "failed" && (
                   <button type="button" onClick={() => {
-                    lastCanvasSaveHashRef.current.delete(activeCanvasId);
-                    setPersistenceState("saving");
-                    setViewportSaveTick((value) => value + 1);
+                    const active = canvasSessions.find((session) => session.id === activeCanvasId);
+                    if (!active) return;
+                    const snapshot = buildCanvasDocument(active, nodesRef.current, edgesRef.current);
+                    void persistCanvasDocument(snapshot.session, snapshot.document, true).catch(() => undefined);
                   }}><RefreshCw size={17} />重试保存</button>
                 )}
               </div>
@@ -8148,22 +8141,22 @@ export function ManualCanvas({
                 </div>
               </section>
 
-              <section className="free-pro-section">
-                <div className="free-pro-title"><FileJson size={15} />运行日志</div>
-                <p className="free-run-history-help">记录卡片、模型、触发入口、请求阶段、耗时和完整错误；失败项会同时写入浏览器控制台。</p>
+              <section className="free-pro-section canvas-generation-faults">
+                <div className="free-pro-title"><FileJson size={15} />生成故障</div>
+                <p className="free-run-history-help">查看当前画布的失败阶段和耗时。打开对应节点可核对原任务状态。</p>
                 <div className="free-run-history-list">
-                  {recentGenerationDiagnostics.length === 0 && <div className="free-run-history-empty">还没有生成日志</div>}
+                  {recentGenerationDiagnostics.length === 0 && <div className="free-run-history-empty">当前画布没有生成故障记录</div>}
                   {recentGenerationDiagnostics.map((entry) => (
-                    <article key={entry.id} className={`free-run-history-item ${entry.status === "failed" ? "failed" : "completed"}`}>
+                    <article key={entry.id} className="free-run-history-item failed">
                       <div className="free-run-history-main">
-                        <span><strong>{entry.title}</strong><em>{entry.status === "failed" ? "失败" : "成功"}</em></span>
-                        <small>{formatHistoryTimestamp(entry.startedAt)} · {entry.trigger === "manual" ? "手动单张" : entry.trigger === "batch" ? "批量队列" : "系统"} · {entry.phase} · {(entry.durationMs / 1000).toFixed(1)}s</small>
-                        <small>模型：{entry.modelId || "-"}{entry.detail ? ` · ${entry.detail}` : ""}</small>
+                        <span><strong>{entry.title}</strong><em>失败</em></span>
+                        <small>{formatHistoryTimestamp(entry.startedAt)} · {entry.trigger === "manual" ? "手动单张" : entry.trigger === "batch" ? "批量队列" : "系统"} · {generationDiagnosticPhaseLabels[entry.phase]} · {(entry.durationMs / 1000).toFixed(1)}s</small>
+                        {entry.modelId && <small>模型 {entry.modelId}</small>}
                       </div>
                     </article>
                   ))}
                 </div>
-                <div className="free-pro-tools"><div><button type="button" onClick={exportDiagnostics}><Download size={15} />导出完整日志</button></div></div>
+                <div className="free-pro-tools"><div><button type="button" onClick={exportDiagnostics}><Download size={15} />导出故障记录</button></div></div>
               </section>
 
               <section className="free-pro-section">

@@ -1,0 +1,33 @@
+.admin-permission-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(52rem, calc(100vw - 2rem));
+  max-width: 100%;
+  max-height: min(48rem, calc(100dvh - 2rem));
+  padding: 0;
+  border: 1px solid var(--border, #cfd8d3);
+  border-radius: 14px;
+  background: var(--card, #fff);
+  color: var(--foreground, #19251f);
+  box-shadow: 0 18px 70px #142b232e;
+}
+.admin-permission-dialog[open] { display: flex; flex-direction: column; }
+.admin-permission-dialog::backdrop { background: rgb(18 32 28 / 42%); }
+.admin-permission-header, .admin-permission-footer { flex: none; display: flex; align-items: center; gap: .65rem; padding: .85rem 1.25rem; }
+.admin-permission-header { justify-content: space-between; border-bottom: 1px solid var(--border); }
+.admin-permission-header h2 { font-size: 1.12rem; font-weight: 650; outline: 0; }
+.admin-permission-header p, .admin-permission-message { font-size: .82rem; color: var(--muted-foreground); }
+.admin-permission-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 1rem 1.25rem; }
+.admin-permission-message { margin: 0; padding: .35rem 1.25rem; }
+.admin-permission-message[role=alert] { color: var(--destructive, #a33232); }
+.admin-permission-footer { justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--border); }
+.admin-permission-footer > span { margin-inline-end: auto; color: var(--muted-foreground); font-size: .85rem; }
+.admin-permission-footer button, .admin-permission-close { border: 1px solid var(--border); border-radius: 6px; padding: .38rem .85rem; min-height: 34px; font-size: .875rem; }
+.admin-permission-footer button:last-child { color: var(--primary-foreground); background: var(--primary); border-color: var(--primary); }
+.admin-permission-footer button:disabled { opacity: .5; cursor: not-allowed; }
+.admin-permission-close { display: grid; place-items: center; padding: .35rem; min-width: 34px; }
+@media (max-width: 600px) {
+  .admin-permission-dialog { width: calc(100vw - 1rem); max-height: calc(100dvh - 1rem); }
+  .admin-permission-body, .admin-permission-header, .admin-permission-footer { padding: .75rem; }
+}

@@ -4,6 +4,7 @@ import { authorizeCurrentCommerceIdentity } from '../../../../commerce/server/ma
 import {
   job,
   jobs,
+  workspaceJobs,
   publicJob,
   retrySave,
   reconcileJobBilling,
@@ -19,6 +20,9 @@ export const maxDuration = 300;
 export async function GET(request: Request) {
   try {
     const user = requireIdentity(request);
+    if (new URL(request.url).searchParams.get('view') === 'workspace') {
+      return json({ jobs: workspaceJobs(user.id).map(publicJob) });
+    }
     const values = jobs(user.id).filter(({ input }) =>
       input.purpose !== 'commerce-canary' && input.purpose !== 'commerce-card-canary'
     );

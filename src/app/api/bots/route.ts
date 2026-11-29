@@ -13,7 +13,7 @@ import { canReadOwnerInternalAgentCatalog } from "@/lib/server/internal-agent-ca
 import { publicStoryboardDirectorOutputStyle } from "@/lib/storyboard-director-public-output-style";
 
 type AgentRecord = Record<string, unknown>;
-type CategoryRecord = { id: string; name: string; visibility?: string | null; is_active?: boolean | null };
+type CategoryRecord = { id: string; name: string; visibility?: string | null; is_active?: boolean | null; independent_member_access?: boolean };
 
 const AGENT_SELECT =
   "id,name,description,avatar,source,bot_id,model,category,sort_order,cost_per_message,base_fee,is_active,preset_fields,user_access,model_id,cover_url,enable_think_tags,deep_thinking_type,enable_web_search,guide_message,response_format,token_billing_enabled,output_style";
@@ -29,7 +29,8 @@ async function getData() {
 
     if (agentResult.error) throw agentResult.error;
 
-    const categoryResult = await supabase.from("categories").select("id, name, visibility, is_active");
+    const categoryResult = await supabase.from("categories").select("id, name, visibility, is_active, independent_member_access");
+    if (categoryResult.error) throw categoryResult.error;
     return {
       agents: (agentResult.data || []) as AgentRecord[],
       categories: (categoryResult.data || []) as CategoryRecord[],
@@ -110,12 +111,13 @@ export async function GET(request: NextRequest) {
       const categoryRecord = uniqueAgentCategory(categories,category);
       if (category === "自用" && !ownerSelfUse) return false;
       if (!categoryRecord || (!isAdmin && (categoryRecord.is_active === false || requiresOwnerAgentAccess({ category, user_access: agent.user_access }, categoryRecord)))) return false;
+      if (!allowedNavigationKeys && categoryRecord.independent_member_access) return false;
       if (allowedNavigationKeys !== null) {
         const navigationKey = getAgentNavigationKey({
           id: String(agent.id || ""),
           name: String(agent.name || ""),
           category,
-        });
+        }, categoryRecord);
         if (!navigationKey || !allowedNavigationKeys.has(navigationKey)) return false;
       }
       return true;

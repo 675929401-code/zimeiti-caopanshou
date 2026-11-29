@@ -134,6 +134,9 @@ function AccountCoverWorkbench({ identity, mainWorkspace }: { identity: Workbenc
   const originalOrder = workbench.originalOrderDisplay;
   const analysisPrice = originalOrder ? workbench.confirmed?.originalAnalysisBilling?.creditsCharged
     : workbench.freshBinding?.result.analysisBilling?.creditsCharged ?? (workbench.confirmed?.quote || workbench.freshBinding?.result.quote)?.analysis?.amount;
+  const showPreparedUsagePricing = !originalOrder && !workbench.confirmed && analysisPrice == null
+    && workbench.freshBinding?.result.status === "prepared"
+    && workbench.freshBinding.result.quote?.analysis?.policy === "actual_usage";
   const queryInsteadOfPreparing = mainWorkspace && !originalOrder && workbench.uncertain && Boolean(workbench.pending);
   const visibleScenario = originalOrder?.scenario || workbench.scenario;
   const uploading = workbench.materials.some(asset => asset.status === "uploading");
@@ -166,10 +169,11 @@ function AccountCoverWorkbench({ identity, mainWorkspace }: { identity: Workbenc
         : "先理解完整口播，提炼有依据的标题，再按所选风格制作画面与文字融合的完整封面。成品中的中文需要核对。";
 
   return (
-    <div data-cover-workbench="" className={`secondary-workbench ${styles.root}`} onPaste={(event) => {
+    <div data-cover-workbench="" data-main-cover-workbench={mainWorkspace || undefined} className={`secondary-workbench ${styles.root}`} onPaste={(event) => {
       if (event.clipboardData.files.length) { event.preventDefault(); if (canAddImages) void workbench.addFiles(event.clipboardData.files); }
     }}>
       <SubPageHeader
+        workspaceHeader={mainWorkspace}
         title="封面工作台"
         subtitle="先拆解内容，编辑确认方案，再生成封面。"
         icon={<ImagePlus className="h-5 w-5" />}
@@ -323,6 +327,7 @@ function AccountCoverWorkbench({ identity, mainWorkspace }: { identity: Workbenc
             </div>
             <div className={styles.cost} data-testid="cover-image-fee"><span>{originalOrder ? "原单图片报价" : "图片费用"}</span><strong>{originalOrder?.imageFeeText || workbench.feeText}</strong></div>
             {typeof analysisPrice === "number" && analysisPrice > 0 && <p className={styles.analysisFee} data-testid="cover-analysis-fee">{originalOrder ? "原单分析已计费" : "分析费用"}：{analysisPrice} 积分</p>}
+            {showPreparedUsagePricing && <p className={styles.analysisFee} data-testid="cover-analysis-fee-policy">{workbench.analysisFeeText}</p>}
             {(originalOrder ? originalOrder.analysisModelName : workbench.analysisModelName) && <p className={styles.analysisFee} data-testid="cover-analysis-model-name">分析模型：{originalOrder?.analysisModelName || workbench.analysisModelName}</p>}
             {workbench.blockedReason && workbench.blockedReason !== analysisIssue?.message && (!originalOrder || workbench.uncertain) && <p className={styles.blockingReason} role="status">{workbench.blockedReason}</p>}
             {queryInsteadOfPreparing ? <button type="button" data-workbench-action="primary" className={styles.primary} disabled={processing} onClick={() => void workbench.recover(workbench.pending?.workflowVersion === 3)}>

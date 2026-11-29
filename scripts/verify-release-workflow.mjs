@@ -1415,6 +1415,8 @@ const reviewedRouteHelpers = runInNewContext(`${routeContractSource}\n${routeHel
 });
 const origins = { web: "http://127.0.0.1:4011", voice: "http://127.0.0.1:4012" };
 for (const [route, expected, tool] of [
+  ["/admin", "/admin?tab=operating-dashboard", null],
+  ["/login", "/?login=1", null],
   ["/formatter", "/tools?tab=format", null],
   ["/segmenter", "/tools?tab=segment", "segment"],
   ["/tools/utility", "/tools/utility?tab=text", "text"],
@@ -1424,6 +1426,7 @@ for (const [route, expected, tool] of [
   assert.equal(target.expectedUrl.pathname + target.expectedUrl.search, expected);
   assert.equal(target.expectedTool, tool);
   assert.equal(reviewedRouteHelpers.matchesReviewedRoute(new URL(expected, origins.web), target.expectedUrl), true);
+  assert.equal(target.anonymous, route === "/login");
   const wrongTab = new URL(expected, origins.web);
   wrongTab.searchParams.set("tab", "unreviewed");
   assert.equal(reviewedRouteHelpers.matchesReviewedRoute(wrongTab, target.expectedUrl), false);
@@ -1431,6 +1434,7 @@ for (const [route, expected, tool] of [
   assert.equal(reviewedRouteHelpers.matchesReviewedRoute(new URL("/unreviewed?tab=text", origins.web), target.expectedUrl), false);
   assert.equal(reviewedRouteHelpers.matchesReviewedRoute(new URL(expected + "&unexpected=1", origins.web), target.expectedUrl), false);
 }
+assert.equal(reviewedRouteHelpers.resolveBrowserRouteTarget("/register", origins).anonymous, true);
 assert.equal(reviewedRouteHelpers.resolveBrowserRouteTarget("/unreviewed", origins).expectedUrl.pathname, "/unreviewed");
 const nextConfiguration = read("next.config.ts");
 assert.match(nextConfiguration, /source:\s*['"]\/formatter['"][\s\S]{0,100}destination:\s*['"]\/tools\?tab=format['"]/u);
@@ -1499,7 +1503,7 @@ for (const tool of ["segment", "text"]) {
   await assert.rejects(reviewedRouteHelpers.verifyReviewedTool(reviewedToolPage(tool, { lostInput: true }), tool), /BROWSER_TOOL_INPUT_INVALID/u);
 }
 await assert.rejects(reviewedRouteHelpers.verifyReviewedTool({}, "unreviewed"), /BROWSER_TOOL_CONTRACT_INVALID/u);
-assert.match(browserAcceptanceRunner, /"\/admin": Object\.freeze\(\{ service: "web", expectedRoute: "\/admin\?tab=dashboard" \}\)/u,
+assert.match(browserAcceptanceRunner, /"\/admin": Object\.freeze\(\{ service: "web", expectedRoute: "\/admin\?tab=operating-dashboard" \}\)/u,
   "browser acceptance must validate the admin shell against its reviewed default view");
 assert.match(browserAcceptanceRunner, /"\/workspace": Object\.freeze\(\{[\s\S]*service: "voice"[\s\S]*navigationRoute: "\/voice-platform\/workspace"[\s\S]*expectedRoute: "\/voice-platform\/workspace"/u,
   "browser acceptance must open the Voice workspace on the Voice candidate rather than the Web candidate");

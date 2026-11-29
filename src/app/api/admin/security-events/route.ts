@@ -4,7 +4,8 @@
  * GET: 查询安全事件列表（分页+筛选+统计摘要）
  * DELETE: 清理指定天数前的安全事件
  */
-import { verifyAdminToken } from "@/lib/admin-auth";
+import { NextRequest } from "next/server";
+import { authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
 import {
   maskSecurityIp,
   maskSecurityPhone,
@@ -43,6 +44,7 @@ type CurrentUserRow = {
 };
 
 function boundedInteger(raw: string | null, fallback: number, minimum: number, maximum: number): number {
+  if (!raw) return fallback;
   const parsed = Number(raw);
   return Number.isInteger(parsed) ? Math.min(maximum, Math.max(minimum, parsed)) : fallback;
 }
@@ -57,21 +59,16 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-export async function GET(request: Request) {
+export async function GET(request: NextRequest) {
   try {
-    // 验证管理员权限
-    const authHeader = request.headers.get("authorization");
-    if (!authHeader?.startsWith("Bearer ")) {
-      return json({ error: "未登录", code: "ADMIN_AUTH_REQUIRED" }, 401);
-    }
-    const payload = await verifyAdminToken(authHeader.slice(7));
-    if (!payload || payload.role !== "admin") {
-      return json({ error: "无权限", code: "ADMIN_PERMISSION_REQUIRED" }, 403);
-    }
+    const access = await authorizeAdminCapability(request, "security.view", { operation: "security_event_list" });
+    if (!access.ok) return access.response;
 
     const url = new URL(request.url);
     const page = boundedInteger(url.searchParams.get("page"), 1, 1, 100_000);
     const pageSize = boundedInteger(url.searchParams.get("pageSize"), 20, 10, 100);
+    const decision = url.searchParams.get("decision");
+    if (decision && !["observe", "block"].includes(decision)) return json({ error: "处置方式无效" }, 400);
     const eventType = url.searchParams.get("eventType");
     const riskLevel = url.searchParams.get("riskLevel");
     const userId = url.searchParams.get("userId");
@@ -89,6 +86,7 @@ export async function GET(request: Request) {
       .order("created_at", { ascending: false })
       .range((page - 1) * pageSize, page * pageSize - 1);
 
+    if (decision) query = query.eq("blocked", decision === "block");
     if (eventType) query = query.eq("event_type", eventType);
     if (riskLevel) query = query.eq("risk_level", riskLevel);
     if (userId) query = query.eq("user_id", userId);
@@ -109,7 +107,7 @@ export async function GET(request: Request) {
     // presented as exact totals.
     const summaryResult = await client
       .from("security_events")
-      .select("event_type,risk_level,source,created_at,user_id,username,display_name,phone,details", { count: "exact" })
+      .select("event_type,risk_level,source,created_at,user_id,username,display_name,phone,details,blocked", { count: "exact" })
       .order("created_at", { ascending: false })
       .limit(SUMMARY_ROW_LIMIT);
     if (summaryResult.error) {
@@ -145,7 +143,7 @@ export async function GET(request: Request) {
     // read separately and used only as the present-day display label.
     const userCounts: Record<string, { count: number; username: string; display_name: string; phone: string; sources: string[] }> = {};
     for (const row of summaryRows) {
-      if (!row.user_id || !["high", "critical"].includes(row.risk_level)) continue;
+      if (row.blocked !== true || !row.user_id || !["high", "critical"].includes(row.risk_level)) continue;
       if (!userCounts[row.user_id]) {
         userCounts[row.user_id] = {
           count: 0,

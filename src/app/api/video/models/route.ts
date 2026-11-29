@@ -19,9 +19,9 @@ import { supportsConfirmedVideoCancellation } from "@/lib/video-cancellation";
 import { publicMediaBillingCapabilities, toPublicModelDto } from "@/lib/public-model-dto";
 import { publicVideoModelCompatibilityMessage, publicVideoModelInputCompatibilityCode } from "@/lib/video-model-public-status";
 import { commerceVideoCatalogSurface, isVisibleInPublicWorkspace } from "@/lib/video-workspace-catalog";
-import { RETIRED_MODEL_PROVIDER } from "@/lib/model-retirement";
+import { isRetiredVideoWorkspaceModel } from "@/lib/server/video-workspace-eligibility";
 import { AUTODL_H3_SELFHOST_PROTOCOL } from "@/lib/autodl-h3-selfhost";
-import { requireVideoPriceSnapshot } from "@/lib/video-terminal-finalizer";
+import { isExplicitlyFreeVideoModel, requireVideoPriceSnapshot } from "@/lib/video-terminal-finalizer";
 import {
   videoBillingAdapterAdmission,
   videoModelAvailabilityMessage,
@@ -157,10 +157,6 @@ function videoChannelKey(row: Record<string, unknown>): string {
 }
 
 function modelMatchesSurface(row: Record<string, unknown>, requestedSurface: string): boolean {
-  if (row.provider === RETIRED_MODEL_PROVIDER) return false;
-  // AutoDL 托管工作流（autodl.art）已废弃：既不在目录展示，也不进入任何工作区。
-  const protocol = String(row.protocol_type || "");
-  if (protocol === AUTODL_H3_SELFHOST_PROTOCOL || protocol === "autodl_comfyui_workflow") return false;
   if (!requestedSurface) return true;
   const isDigitalHuman = isDigitalHumanWorkspaceModel(row);
   if (requestedSurface === "digital-human") return isDigitalHuman;
@@ -254,6 +250,7 @@ export async function GET(request: Request) {
     }
 
     const rows = ((Array.isArray(data) ? data : []) as Record<string, unknown>[])
+      .filter((row) => !isRetiredVideoWorkspaceModel(row))
       .filter((row) => nativeCatalog || modelMatchesSurface(row, requestedSurface))
       .filter((row) => commerceLibrary ? Boolean(commerceVideoCatalogSurface(assignmentOverrides, row)) : nativeCatalog || !workspaceSurface || isWorkspaceModelAssigned(
         assignmentOverrides,
@@ -480,6 +477,7 @@ export async function GET(request: Request) {
       showReferenceImages: model.showReferenceImages,
       showAudioInputs: model.showAudioInputs,
       ...publicMediaBillingCapabilities(model.billingUnit),
+      ...(["storyboard-workbench", "video-page"].includes(requestedSurface) ? { explicitlyFree: isExplicitlyFreeVideoModel(model.row) } : {}),
       workspaceSurfaces: model.workspaceSurfaces,
       ...(nativeCatalog ? { workspaceAssigned: isWorkspaceModelAssigned(assignmentOverrides, "video", model.row, "publish-center-video") } : {}),
       supportsRemoteCancel: model.supportsRemoteCancel,

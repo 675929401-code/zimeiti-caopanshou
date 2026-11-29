@@ -1,4 +1,10 @@
 import { resolveNativeAiImageInput } from "@/lib/server/native-main-media";
+import { STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
+import { authorizeStoryboardVideoSubmission } from "@/lib/server/storyboard-video-submission-access";
+import { readMemberPermissionSnapshot } from "@/lib/server/member-permission-authority";
+import { isRetiredVideoWorkspaceModel } from "@/lib/server/video-workspace-eligibility";
+import { isStoryboardVideoTask } from "@/lib/storyboard-video-archive-policy";
+import { isOwnedVideoPageTask } from "@/lib/server/video-workspace-source";
 import { resolveNativeAiConsumer, admitNativeAiConsumer, buildNativeAiPriceHash, toNativeAiReservationAmount, NativeAiAdmissionError, nativeAiAdmissionFailure } from "@/lib/server/native-ai-admission";
 import { generatedImageReferenceUri, parseGeneratedImageReferenceUri, parseGeneratedVideoImageInputs } from "@/lib/generated-image-reference";
 import { GeneratedImageReferenceError, resolveGeneratedImageReference, readGeneratedImageMaterial } from "@/lib/server/generated-image-reference";
@@ -17,6 +23,7 @@ import { probeAutodlH3ProviderDeliveryReadiness } from "@/lib/autodl-h3-provider
 import { after, NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import { appendFile, mkdir } from "node:fs/promises";
+import { recordServerOperationPerformanceEventBestEffort } from "@/lib/operation-flight-recorder";
 import path from "node:path";
 import { resolveAppRuntimeDir } from "@/lib/runtime-paths";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
@@ -39,6 +46,7 @@ import { detectSuspiciousBody, trackIPSecurityEvent, logSecurityEvent, getClient
 import {
   resolveVideoDuration,
   resolveVideoResolution,
+  videoChargeInMinorUnits,
 } from "@/lib/video-model-capabilities";
 import { getVideoInputContract, validateVideoInputContract } from "@/lib/video-input-contract";
 import { isDigitalHumanWorkspaceModel } from "@/lib/video-model-surface";
@@ -111,27 +119,21 @@ import {
   type ProviderAdmissionLease,
 } from "@/lib/provider-admission-control";
 
-function sanitizeVideoTraceValue(value: unknown, depth = 0): unknown {
-  if (depth > 12) return "[depth-redacted]";
-  if (typeof value === "string") return sanitizeVideoProviderDiagnostic(value);
-  if (typeof value === "number" || typeof value === "boolean" || value === null) return value;
-  if (Array.isArray(value)) return value.slice(0, 128).map(item => sanitizeVideoTraceValue(item, depth + 1));
-  if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value as Record<string, unknown>).slice(0, 256)
-      .filter(([key]) => !/(?:authorization|api.?key|access.?key|secret|token|password|cookie|signature)/iu.test(key))
-      .map(([key, item]) => [key, sanitizeVideoTraceValue(item, depth + 1)]));
-  }
-  return sanitizeVideoProviderDiagnostic(value);
-}
+type VideoValidationProof =
+  | { phase: "admin_validation_authorized"; modelId: string; clientRequestId: string; configurationHash: string; healthEpoch: string }
+  | { phase: "channel_validation_authorized"; modelId: string; clientRequestId: string; operatorRetest: boolean };
 
-async function writeVideoTrace(event: Record<string, unknown>) {
+async function writeVideoValidationProof(proof: VideoValidationProof) {
+  if (typeof proof.modelId !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/u.test(proof.modelId)
+    || typeof proof.clientRequestId !== "string" || !/^[A-Za-z0-9._:-]{8,160}$/u.test(proof.clientRequestId)) return;
+  if (proof.phase === "admin_validation_authorized"
+    && (!/^[a-f0-9]{64}$/u.test(proof.configurationHash) || !/^[a-f0-9]{64}$/u.test(proof.healthEpoch))) return;
   try {
-    const traceDirectory = resolveAppRuntimeDir();
-    await mkdir(traceDirectory, { recursive: true });
-    const safeEvent = sanitizeVideoTraceValue(event) as Record<string, unknown>;
-    await appendFile(path.join(traceDirectory, "canvas-video-generation.ndjson"), `${JSON.stringify({ at: new Date().toISOString(), ...safeEvent })}\n`, "utf8");
-  } catch (error) {
-    console.warn("[Video/Trace] Failed to persist trace:", sanitizeVideoProviderDiagnostic(error));
+    const directory = resolveAppRuntimeDir();
+    await mkdir(directory, { recursive: true });
+    await appendFile(path.join(directory, "video-validation-evidence.ndjson"), `${JSON.stringify({ at: new Date().toISOString(), ...proof })}\n`, { encoding: "utf8", mode: 0o600 });
+  } catch {
+    console.warn("[Video/Validation] Failed to preserve validation proof.");
   }
 }
 
@@ -420,9 +422,29 @@ function buildVideoRequestAssetRefs(input: {
 export async function POST(req: NextRequest) {
   const submitStart = Date.now();
   const traceId = crypto.randomUUID();
-  let traceModelId = "";
-  let traceTaskLabel = "";
-  let tracePromptHash = "";
+  const recordFailure = (code: string, httpStatus: number | null, taskId: string | null = null) => {
+    const elapsedMs = Math.max(0, Math.min(Date.now() - submitStart, 86_400_000));
+    after(async () => {
+      await recordServerOperationPerformanceEventBestEffort({
+        request_id: traceId,
+        trace_id: traceId,
+        user_ref: null,
+        account_ref: null,
+        task_id: taskId,
+        agent_id: null,
+        domain: "video",
+        operation: "video.submit",
+        route: "/api/video/generate",
+        phase: "response.terminal",
+        outcome: "error",
+        duration_ms: elapsedMs,
+        elapsed_ms: elapsedMs,
+        http_status: httpStatus,
+        error_code: code,
+        occurred_at: new Date().toISOString(),
+      });
+    });
+  };
   let acceptedReceipt: { taskId: string; businessTaskId: string; modelId: unknown } | null = null;
   let tokenPendingFinancials: { price: number; reserved_amount: number; billing_unit: "token" } | undefined;
   try {
@@ -443,8 +465,28 @@ export async function POST(req: NextRequest) {
     let userRole: "admin" | "student" = currentAuthorization.ok ? "admin" : "student";
 
     let body = await req.json();
+    const storyboardHeader = req.headers.get(STORYBOARD_WORKSPACE_HEADER) === STORYBOARD_WORKSPACE_SURFACE;
+    const storyboardOnly = storyboardHeader || body?.surface === STORYBOARD_WORKSPACE_SURFACE
+      || (typeof body?.task_label === "string" && isStoryboardVideoTask(body))
+      || (typeof body?.client_request_id === "string" && body.client_request_id.startsWith("sbw-video-"));
+    const videoPageOnly = !storyboardOnly && body?.surface === "video-page"
+      && body?.admin_validation !== true && body?.health_recovery_canary !== true && body?.health_operator_retest !== true;
+    const needsWorkspaceQuote = storyboardOnly || videoPageOnly;
+    if (storyboardOnly) {
+      if (!storyboardHeader) {
+        const permission = await readMemberPermissionSnapshot(userId, { knownRole: userRole });
+        if (permission.authorityStatus !== "ready" || !permission.featureNavigationKeys.includes("storyboard_workbench")) {
+          return NextResponse.json({ error: "当前无法使用分镜视频生成", task_submitted: false },
+            { status: permission.authorityStatus === "ready" ? 403 : 503 });
+        }
+      }
+      const admission = await authorizeStoryboardVideoSubmission(userId, body, req.headers.get("idempotency-key"));
+      if (!admission.ok) {
+        return NextResponse.json({ error: admission.error, error_code: admission.code, task_submitted: false }, { status: admission.status });
+      }
+    }
     const nativeRawWire = body;
-    const nativeInvocation = await resolveNativeAiConsumer({ db: getSupabaseAdminClient(), userId, consumer: "main_video", requestKey: typeof body?.client_request_id === "string" ? body.client_request_id : "", wireRequest: body });
+    const nativeInvocation = storyboardOnly ? null : await resolveNativeAiConsumer({ db: getSupabaseAdminClient(), userId, consumer: "main_video", requestKey: typeof body?.client_request_id === "string" ? body.client_request_id : "", wireRequest: body });
     if (body?.surface === "publish-center-video" && !nativeInvocation) throw new NativeAiAdmissionError("NATIVE_AI_ACTION_REQUIRED", "发布中心视频需要当前会员的明确动作");
     if (nativeInvocation) {
       const prior = await getSupabaseAdminClient().from("video_tasks").select("id,model_id,task_id_external,status,billing_state,billing_reserved_yuan,price_charged,resolution,duration_seconds").eq("user_id", userId).eq("client_request_id", nativeInvocation.requestKey).maybeSingle();
@@ -526,15 +568,23 @@ export async function POST(req: NextRequest) {
     // prices or wallet availability change. Only an identical original body
     // may reuse the client request key; no provider submission occurs here.
     const tokenRequestPayloadHash = buildVideoRequestFingerprint({ tokenRequestBody: nativeInvocation ? nativeRawWire : body });
+    let hasPriorWorkspaceRequest = false;
     if (typeof client_request_id === "string" && client_request_id.trim()) {
       const { data: prior, error: priorError } = await getSupabaseAdminClient().from("video_tasks")
-        .select("id,model_id,task_id_external,status,billing_state,billing_unit,billing_token_quote,billing_reserved_yuan,price_charged,resolution,duration_seconds")
+        .select("id,model_id,task_id_external,status,billing_state,billing_unit,billing_token_quote,billing_reserved_yuan,price_charged,resolution,duration_seconds,task_label,batch_id,client_request_id")
         .eq("user_id", userId).eq("client_request_id", client_request_id.trim()).maybeSingle();
       if (priorError) return NextResponse.json({ error: "原请求状态暂时无法确认，请保留原任务", task_submitted: false }, { status: 503 });
+      if (storyboardOnly && prior && (!isStoryboardVideoTask(prior) || prior.batch_id !== batch_id)) {
+        return NextResponse.json({ error: "原请求与当前分镜项目不一致", error_code: "VIDEO_REQUEST_IDEMPOTENCY_CONFLICT", task_submitted: false }, { status: 409 });
+      }
+      if (videoPageOnly && prior && !await isOwnedVideoPageTask(userId, prior)) {
+        return NextResponse.json({ error: "该原请求属于其他工作台，请从原入口查询", error_code: "VIDEO_REQUEST_IDEMPOTENCY_CONFLICT", task_submitted: null }, { status: 409 });
+      }
+      hasPriorWorkspaceRequest = needsWorkspaceQuote && Boolean(prior);
       if (prior?.billing_unit === "token") {
         const quote = prior.billing_token_quote as Record<string, unknown> | null;
         if (!quote?.requestPayloadHash || quote.requestPayloadHash !== tokenRequestPayloadHash) {
-          return NextResponse.json({ error: "该请求编号已绑定不同参数，请查询原任务", error_code: "VIDEO_REQUEST_IDEMPOTENCY_CONFLICT", task_submitted: false }, { status: 409 });
+          return NextResponse.json({ error: "该请求编号已绑定不同参数，请查询原任务", error_code: "VIDEO_REQUEST_IDEMPOTENCY_CONFLICT", task_submitted: needsWorkspaceQuote ? null : false }, { status: 409 });
         }
         const completed = prior.status === "completed" ? await finalizeVideoGenerationSuccess({
           taskIdInternal: String(prior.id), userId, userRole, providerTaskId: String(prior.task_id_external || ""),
@@ -565,27 +615,6 @@ export async function POST(req: NextRequest) {
     }
     const referenceImageUrls: string[] = (rawReferenceImageUrls || []).map((value: string) => value.trim());
     const referenceAudioUrls: string[] = (rawReferenceAudioUrls || []).map((value: string) => value.trim());
-    traceModelId = typeof model_id === "string" ? model_id : "";
-    traceTaskLabel = typeof task_label === "string" ? task_label : "";
-    tracePromptHash = createHash("sha256").update(typeof prompt === "string" ? prompt : "").digest("hex").slice(0, 16);
-    await writeVideoTrace({
-      phase: "requested",
-      traceId,
-      modelId: traceModelId,
-      taskLabel: traceTaskLabel,
-      duration,
-      aspectRatio: aspect_ratio || "",
-      resolution: resolution_tier || resolution || "",
-      promptHash: tracePromptHash,
-      promptPreview: String(prompt || "").replace(/\s+/g, " ").slice(0, 240),
-      hasImageUrl: Boolean(image_url),
-      hasLastFrameUrl: Boolean(last_frame_url),
-      hasReferenceImageUrl: Boolean(reference_image_url),
-      hasAudioUrl: Boolean(audio_url),
-      referenceImageCount: referenceImageUrls.length,
-      referenceAudioCount: referenceAudioUrls.length,
-    });
-
     // Prompt requirements depend on the selected model; image/audio-driven
     // workflows can deliberately omit it. The model input contract checks it below.
     if (!model_id || !userId) {
@@ -686,7 +715,10 @@ export async function POST(req: NextRequest) {
         adminValidation = authorization;
         validationClaimKey = buildVideoAdminValidationClaimKey(context);
         dbSelectedModel = context.model;
-        await writeVideoTrace({ phase: "admin_validation_authorized", traceId, modelId: context.model.id, userId, clientRequestId: client_request_id, configurationHash: authorization.configurationHash, healthEpoch: authorization.healthEpoch });
+        await writeVideoValidationProof({
+          phase: "admin_validation_authorized", modelId: context.model.id, clientRequestId: client_request_id,
+          configurationHash: authorization.configurationHash, healthEpoch: authorization.healthEpoch,
+        });
       } catch (error) {
         return NextResponse.json({ error: error instanceof VideoAdminValidationError ? error.message : "暂时无法读取本地验证配置", error_code: error instanceof VideoAdminValidationError ? error.code : "VIDEO_VALIDATION_UNAVAILABLE", task_submitted: false }, { status: error instanceof VideoAdminValidationError ? error.status : 503 });
       }
@@ -724,6 +756,13 @@ export async function POST(req: NextRequest) {
 
     if (!selectedModel) {
       return NextResponse.json({ error: "模型不存在或已停用" }, { status: 404 });
+    }
+    if (needsWorkspaceQuote && isRetiredVideoWorkspaceModel(selectedModel)) {
+      return NextResponse.json({
+        error: "该模型已退役，请重新选择可用模型。已有任务可从历史查询。",
+        error_code: storyboardOnly ? "STORYBOARD_VIDEO_MODEL_RETIRED" : "VIDEO_MODEL_RETIRED",
+        task_submitted: hasPriorWorkspaceRequest ? null : false,
+      }, { status: 410 });
     }
 
     const selectedProtocolConfig = selectedModel.api_protocol_config && typeof selectedModel.api_protocol_config === "object"
@@ -959,11 +998,9 @@ export async function POST(req: NextRequest) {
           circuitState: circuit.state,
           recoveryKeyPrefix: String(circuit.recoveryKey || "").slice(0, 8),
         });
-        await writeVideoTrace({
-          phase: "channel_validation_authorized", traceId, modelId: selectedModel.id,
-          userId, clientRequestId: client_request_id,
-          operatorRetest: healthOperatorRetest,
-          reason: healthOperatorRetest ? healthOperatorRetestReason : "管理员单次渠道验证",
+        await writeVideoValidationProof({
+          phase: "channel_validation_authorized", modelId: selectedModel.id,
+          clientRequestId: client_request_id, operatorRetest: healthOperatorRetest,
         });
       } else if (circuit.blocksProduction) {
         console.warn("[Video/HealthGate] Historical circuit is advisory; ordinary submission continues", {
@@ -1110,6 +1147,28 @@ export async function POST(req: NextRequest) {
     }
     const selectedResolution = videoResolution.resolution;
 
+    // Compare the displayed quote with the current reservation before any
+    // connection check, asset transfer or wallet operation.
+    const workspaceBilling = needsWorkspaceQuote ? requireVideoPriceSnapshot(selectedModel, selectedResolution, videoTiming.target, {
+      hasReferenceVideo: Boolean(source_video_url),
+      maxChargeYuan: body.tokenBilling?.maxChargeYuan,
+      priceVersion: body.tokenBilling?.priceVersion,
+    }) : null;
+    if (workspaceBilling && !workspaceBilling.tokenQuote) {
+      const confirmedQuote = body.quoted_video_charge_fen;
+      const validQuote = Number.isSafeInteger(confirmedQuote) && confirmedQuote >= 0;
+      if (!validQuote || confirmedQuote !== videoChargeInMinorUnits(workspaceBilling.priceYuan)) {
+        const errorPrefix = storyboardOnly ? "STORYBOARD_VIDEO" : "VIDEO";
+        return NextResponse.json({
+          error: hasPriorWorkspaceRequest ? "该原请求已有任务，请刷新原单状态。"
+            : validQuote ? "视频报价已更新，本次未提交。请核对刷新后的价格再生成。"
+            : "未收到有效的视频报价，请刷新模型后重新确认。",
+          error_code: `${errorPrefix}_QUOTE_${validQuote ? "CHANGED" : "REQUIRED"}`,
+          task_submitted: hasPriorWorkspaceRequest ? null : false,
+        }, { status: 409 });
+      }
+    }
+
     // The lifecycle controller is the only component allowed to wake a stopped
     // AutoDL instance. When it is disabled, require the exact loopback gateway
     // to be ready before any direct submission. This turns a generic `fetch
@@ -1118,17 +1177,7 @@ export async function POST(req: NextRequest) {
       const gateway = await probeAutodlH3SelfhostGateway(String(selectedModel.api_endpoint || ""));
       if (!gateway.ready) {
         const publicMessage = "自租 H3 实例未开机或网关未就绪，且自动唤醒尚未启用；本次任务未提交。请先启动 AutoDL 实例，或由管理员配置 Developer Token 后启用自动唤醒";
-        await writeVideoTrace({
-          phase: "blocked",
-          traceId,
-          modelId: traceModelId,
-          taskLabel: traceTaskLabel,
-          promptHash: tracePromptHash,
-          errorCode: "H3_SELFHOST_NOT_READY",
-          errorCategory: "configuration",
-          gatewayReason: gateway.reason,
-          durationMs: Date.now() - submitStart,
-        });
+        recordFailure("H3_SELFHOST_NOT_READY", 503);
         return NextResponse.json({
           error: publicMessage,
           error_code: "H3_SELFHOST_NOT_READY",
@@ -1208,8 +1257,8 @@ export async function POST(req: NextRequest) {
         effectiveReferenceImageUrls = await Promise.all(effectiveReferenceImageUrls.map((url, index) => hostedBridgedImageSlots.has(`reference_image_urls[${index}]`) ? url : bridgeVideoProviderAsset(url, userId, "image")));
         if (effectiveAudioUrl) effectiveAudioUrl = await bridgeVideoProviderAsset(effectiveAudioUrl, userId, "audio");
         effectiveReferenceAudioUrls = await Promise.all(effectiveReferenceAudioUrls.map((url) => bridgeVideoProviderAsset(url, userId, "audio")));
-      } catch (bridgeError) {
-        await writeVideoTrace({ phase: "blocked", traceId, modelId: traceModelId, taskLabel: traceTaskLabel, promptHash: tracePromptHash, errorCode: "VIDEO_H3_REFERENCE_BRIDGE_FAILED", errorCategory: "configuration", detail: bridgeError instanceof Error ? bridgeError.message : String(bridgeError), durationMs: Date.now() - submitStart });
+      } catch {
+        recordFailure("VIDEO_H3_REFERENCE_BRIDGE_FAILED", 502);
         return NextResponse.json({
           error: "AutoDL H3 无法读取参考素材，平台未提交任务；请重新上传故事板图片后重试",
           error_code: "VIDEO_H3_REFERENCE_BRIDGE_FAILED",
@@ -1244,8 +1293,7 @@ export async function POST(req: NextRequest) {
         if (effectiveSourceVideoUrl && isTencentCosAssetUrl(effectiveSourceVideoUrl)) {
           effectiveSourceVideoUrl = await bridgeVideoProviderAsset(effectiveSourceVideoUrl, userId, "video");
         }
-      } catch (bridgeError) {
-        await writeVideoTrace({ phase: "blocked", traceId, modelId: traceModelId, taskLabel: traceTaskLabel, promptHash: tracePromptHash, errorCode: "VIDEO_PROVIDER_REFERENCE_BRIDGE_FAILED", errorCategory: "asset_input", detail: bridgeError instanceof Error ? bridgeError.message : String(bridgeError), durationMs: Date.now() - submitStart });
+      } catch {
         return NextResponse.json({
           error: "当前模型无法读取所选素材，请通过上传按钮重新添加后重试；本次未提交上游",
           error_code: "VIDEO_PROVIDER_REFERENCE_BRIDGE_FAILED",
@@ -1293,7 +1341,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const billing = nativeBilling ?? requireVideoPriceSnapshot(selectedModel, selectedResolution, videoTiming.target, {
+    const billing = workspaceBilling ?? nativeBilling ?? requireVideoPriceSnapshot(selectedModel, selectedResolution, videoTiming.target, {
       hasReferenceVideo: Boolean(effectiveSourceVideoUrl),
       maxChargeYuan: body.tokenBilling?.maxChargeYuan,
       priceVersion: body.tokenBilling?.priceVersion,
@@ -1366,9 +1414,12 @@ export async function POST(req: NextRequest) {
       if (pendingSum + price > cashAvailable) {
         return NextResponse.json(
           {
-            error: `有 ${pendingSum.toFixed(2)} 元未结算任务在途，加上本单将超过现金余额 ${cashAvailable.toFixed(2)} 元。请等待任务完成或先充值`,
+            error: needsWorkspaceQuote && pendingSum === 0
+              ? `现金余额不足，本次需 ¥${price.toFixed(2)}，当前余额 ¥${cashAvailable.toFixed(2)}`
+              : `有 ${pendingSum.toFixed(2)} 元未结算任务在途，加上本单将超过现金余额 ${cashAvailable.toFixed(2)} 元。请等待任务完成或先充值`,
             error_code: "PENDING_EXCEEDS_BALANCE",
             pending_sum: pendingSum,
+            ...(needsWorkspaceQuote ? { task_submitted: hasPriorWorkspaceRequest ? null : false } : {}),
           },
           { status: 402 }
         );
@@ -1382,6 +1433,7 @@ export async function POST(req: NextRequest) {
             error_code: "INSUFFICIENT_CASH_BALANCE",
             required_cash: required,
             current_balance: currentBalance,
+            ...(needsWorkspaceQuote ? { task_submitted: hasPriorWorkspaceRequest ? null : false } : {}),
           },
           { status: 402 }
         );
@@ -1564,17 +1616,6 @@ export async function POST(req: NextRequest) {
             .catch((error) => console.warn("[Video/Accounting] Failed to record H3 lifecycle submission", sanitizeVideoProviderDiagnostic(error)));
         }
         const totalMs = Date.now() - submitStart;
-        await writeVideoTrace({
-          phase: "submitted",
-          traceId,
-          modelId: channelConfig.id,
-          taskLabel: traceTaskLabel,
-          promptHash: tracePromptHash,
-          taskId: publicTaskId,
-          status: "pending",
-          lifecycleState: queued.state,
-          durationMs: totalMs,
-        });
         return NextResponse.json({
           task_id: publicTaskId,
           content_url: null,
@@ -1608,18 +1649,6 @@ export async function POST(req: NextRequest) {
             completed_at: null,
           }).eq("id", videoTaskInternalId).eq("user_id", userId).in("status", ["pending", "failed"]);
           const totalMs = Date.now() - submitStart;
-          await writeVideoTrace({
-            phase: "submitted",
-            traceId,
-            modelId: channelConfig.id,
-            taskLabel: traceTaskLabel,
-            promptHash: tracePromptHash,
-            taskId: publicTaskId,
-            status: "pending",
-            lifecycleState: recoveredJob.state,
-            recoveredAfterAmbiguousEnqueue: true,
-            durationMs: totalMs,
-          });
           return NextResponse.json({
             task_id: publicTaskId,
             content_url: recoveredJob.contentUrl || null,
@@ -1854,7 +1883,6 @@ export async function POST(req: NextRequest) {
             receipt,
           });
           providerRequestDispatched = true;
-          await writeVideoTrace({ phase: "provider_dispatch", traceId, clientRequestId: normalizedClientRequestId, modelId: selectedModel.id, protocol: selectedModel.protocol_type, ...receipt });
         },
       });
     } catch (submitError) {
@@ -1939,17 +1967,7 @@ export async function POST(req: NextRequest) {
       if (!preservationConfirmed) {
         return NextResponse.json({ task_id: taskIdInternal, business_task_id: taskIdInternal, model_id, status: "pending", submission_outcome: "unknown", error_code: "VIDEO_SUBMISSION_RECONCILIATION_STATE_UNAVAILABLE", message, task_submitted: null, retryable: false, ...tokenPendingFinancials }, { status: 503 });
       }
-      await writeVideoTrace({
-        phase: "submission_unknown",
-        traceId,
-        modelId: selectedModel.id,
-        clientRequestId: normalizedClientRequestId,
-        businessTaskId: taskIdInternal,
-        submissionReceipt: result.submissionReceipt || {
-          schemaVersion: 1,
-          receiptState: "adapter_exception",
-        },
-      });
+      recordFailure("VIDEO_SUBMIT_OUTCOME_UNKNOWN", null, taskIdInternal);
       return NextResponse.json({ task_id: taskIdInternal, business_task_id: taskIdInternal, model_id,
         status: "pending", submission_outcome: "unknown", error_code: "VIDEO_SUBMIT_OUTCOME_UNKNOWN",
         message, task_submitted: null, retryable: false,
@@ -1966,15 +1984,11 @@ export async function POST(req: NextRequest) {
           errorMessage: providerAdmissionError.message,
         });
         const manuallyRetryable = !tokenPendingFinancials && failurePersisted && await canManuallyRetryUnsubmittedVideoTask({ taskId: taskIdInternal, userId, db });
-        await writeVideoTrace({
-          phase: "blocked",
-          traceId,
-          modelId: traceModelId,
-          taskLabel: traceTaskLabel,
-          promptHash: tracePromptHash,
-          durationMs: Date.now() - submitStart,
-          errorCode: manuallyRetryable ? providerAdmissionError.code : "VIDEO_ADMISSION_RELEASE_UNCONFIRMED",
-        });
+        recordFailure(
+          manuallyRetryable ? providerAdmissionError.code : "VIDEO_ADMISSION_RELEASE_UNCONFIRMED",
+          manuallyRetryable ? providerAdmissionError.status : 503,
+          taskIdInternal,
+        );
         if (!manuallyRetryable) {
           return NextResponse.json({
             error: providerAdmissionError.message,
@@ -2008,17 +2022,7 @@ export async function POST(req: NextRequest) {
       }
       const modelDisplayName = publicModelDisplayName(selectedModel as Record<string, unknown>);
       const classifiedError = classifyVideoProviderError(result.error, modelDisplayName);
-      await writeVideoTrace({
-        phase: "failed",
-        traceId,
-        modelId: traceModelId,
-        taskLabel: traceTaskLabel,
-        promptHash: tracePromptHash,
-        durationMs: Date.now() - submitStart,
-        errorCode: classifiedError.code,
-        errorCategory: classifiedError.category,
-        detail: classifiedError.operatorMessage,
-      });
+      recordFailure(classifiedError.code, classifiedError.category === "asset_input" ? 400 : 502, taskIdInternal);
       console.error("[Video/ProviderDiagnostic] submit failed", {
         traceId,
         modelId: selectedModel.id,
@@ -2029,7 +2033,6 @@ export async function POST(req: NextRequest) {
         })(),
         category: classifiedError.category,
         code: classifiedError.code,
-        rawError: classifiedError.operatorMessage,
       });
       let manuallyRetryable = false;
       if (result.taskId) {
@@ -2171,16 +2174,6 @@ export async function POST(req: NextRequest) {
         }, { status: 503 });
       }
 
-      await writeVideoTrace({
-        phase: "submitted",
-        traceId,
-        modelId: channelConfig.id,
-        taskLabel: traceTaskLabel,
-        promptHash: tracePromptHash,
-        taskId: taskIdInternal,
-        status: "completed",
-        durationMs: totalMs,
-      });
       return NextResponse.json({
         task_id: taskIdInternal,
         provider_task_id: providerTaskId,
@@ -2203,25 +2196,9 @@ export async function POST(req: NextRequest) {
     // 6. The reservation is already the durable pending task. Bind has stored
     // the provider id, so the API must not issue a second insert after submit.
     after(async () => {
-      const [accountingResult, traceResult] = await Promise.allSettled([
-        recordVideoSubmission(channelConfig.id),
-        writeVideoTrace({
-          phase: "submitted",
-          traceId,
-          modelId: channelConfig.id,
-          taskLabel: traceTaskLabel,
-          promptHash: tracePromptHash,
-          taskId: providerTaskId,
-          status: "pending",
-          durationMs: totalMs,
-        }),
-      ]);
-      if (accountingResult.status === "rejected") {
-        console.warn("[Video/Accounting] Failed to record async submission", sanitizeVideoProviderDiagnostic(accountingResult.reason));
-      }
-      if (traceResult.status === "rejected") {
-        console.warn("[Video/Trace] Failed to persist accepted submission trace", sanitizeVideoProviderDiagnostic(traceResult.reason));
-      }
+      await recordVideoSubmission(channelConfig.id).catch(error => {
+        console.warn("[Video/Accounting] Failed to record async submission", sanitizeVideoProviderDiagnostic(error));
+      });
     });
     return NextResponse.json({
       task_id: providerTaskId,
@@ -2245,37 +2222,20 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: unknown) {
     if (acceptedReceipt) {
+      recordFailure("VIDEO_ACCEPTED_RESULT_PENDING", 503, acceptedReceipt.businessTaskId);
       return NextResponse.json({ task_id: acceptedReceipt.taskId, business_task_id: acceptedReceipt.businessTaskId, model_id: acceptedReceipt.modelId, status: "processing", error_code: "VIDEO_ACCEPTED_RESULT_PENDING", message: "上游已受理，任务结果正在保存，请继续追踪原任务", task_submitted: true, retryable: false, ...tokenPendingFinancials }, { status: 503 });
     }
     const nativeFailure = nativeAiAdmissionFailure(error);
     if (nativeFailure) return NextResponse.json(nativeFailure.body, { status: nativeFailure.status });
     const terminalError = videoTerminalErrorResponse(error);
     if (terminalError) {
-      await writeVideoTrace({
-        phase: "blocked",
-        traceId,
-        modelId: traceModelId,
-        taskLabel: traceTaskLabel,
-        promptHash: tracePromptHash,
-        durationMs: Date.now() - submitStart,
-        errorCode: terminalError.body.error_code,
-      });
+      recordFailure(terminalError.body.error_code, terminalError.status);
       return NextResponse.json(terminalError.body, { status: terminalError.status });
     }
     const message = error instanceof Error ? error.message : "视频生成失败";
     const classifiedError = classifyVideoProviderError(message);
-    await writeVideoTrace({
-      phase: "failed",
-      traceId,
-      modelId: traceModelId,
-      taskLabel: traceTaskLabel,
-      promptHash: tracePromptHash,
-      durationMs: Date.now() - submitStart,
-      errorCode: classifiedError.code,
-      errorCategory: classifiedError.category,
-      detail: classifiedError.operatorMessage,
-    });
-    console.error("视频生成错误:", classifiedError.operatorMessage);
+    recordFailure(classifiedError.code, 500);
+    console.error("[Video] Submission failed.", { traceId, code: classifiedError.code });
     return NextResponse.json({
       error: classifiedError.publicMessage,
       error_code: classifiedError.code,

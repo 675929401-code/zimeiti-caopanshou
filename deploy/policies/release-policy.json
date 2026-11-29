@@ -70,6 +70,7 @@
       "voice-platform/*.txt"
     ],
     "excludeDirectoryNames": [
+      ".codex-evidence",
       ".git",
       ".next",
       ".secure",

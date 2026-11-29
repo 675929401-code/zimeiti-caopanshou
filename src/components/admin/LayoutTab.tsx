@@ -1,20 +1,10 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { ChevronDown, ChevronRight, Grid3X3, Navigation, Tag, Type, Image } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, Grid3X3, Navigation, Tag, Type, Image } from "lucide-react";
 import type { PageLayoutConfig, CardLayoutConfig, NavLayoutConfig, CategoryLayoutConfig } from "@/types/coze";
-import { DEFAULT_PAGE_LAYOUT, DEFAULT_CARD_LAYOUT, DEFAULT_NAV_LAYOUT, DEFAULT_CATEGORY_LAYOUT } from "@/types/coze";
+import { MARKETPLACE_PRIMARY_NAV_LIMITS, readMarketplaceLayout, resolveMarketplaceCard, serializeMarketplaceLayout } from "@/lib/marketplace-layout";
 import { ShortcutIconsManager } from "@/components/admin/ShortcutIconsManager";
-
-// ── 辅助：深度合并默认值 ──
-function mergeDefaults(saved: Partial<PageLayoutConfig>): PageLayoutConfig {
-  return {
-    card: { ...DEFAULT_CARD_LAYOUT, ...(saved.card || {}) },
-    nav: { ...DEFAULT_NAV_LAYOUT, ...(saved.nav || {}) },
-    category: { ...DEFAULT_CATEGORY_LAYOUT, ...(saved.category || {}) },
-    categoryOverrides: saved.categoryOverrides || undefined,
-  };
-}
 
 // ── 折叠面板 ──
 function Section({
@@ -24,6 +14,8 @@ function Section({
   return (
     <div className="border border-[var(--border)] rounded-lg overflow-hidden">
       <button
+        type="button"
+        aria-expanded={open}
         onClick={() => setOpen(!open)}
         className="w-full flex items-center gap-2 px-3 py-2 bg-[var(--muted)] hover:bg-[var(--accent)] transition-colors"
       >
@@ -46,6 +38,7 @@ function SliderNum({
     <div className="flex items-center gap-2 py-1.5">
       <span className="text-[12px] text-[var(--foreground)] opacity-70 w-[90px] shrink-0 truncate" title={label}>{label}</span>
       <input
+        aria-label={`${label}滑块`}
         type="range" min={min} max={max} step={step}
         value={value} onChange={e => onChange(Number(e.target.value))}
         className="flex-1 h-1.5 rounded-full appearance-none cursor-pointer
@@ -56,6 +49,7 @@ function SliderNum({
           [&::-webkit-slider-thumb]:shadow-sm [&::-webkit-slider-thumb]:cursor-pointer"
       />
       <input
+        aria-label={label}
         type="number" min={min} max={max} step={step}
         value={value} onChange={e => {
           const v = Number(e.target.value);
@@ -73,9 +67,9 @@ function ColorPick({ label, value, onChange }: { label: string; value: string; o
   return (
     <div className="flex items-center gap-2 py-1.5">
       <span className="text-[12px] text-[var(--foreground)] opacity-70 w-[90px] shrink-0 truncate" title={label}>{label}</span>
-      <input type="color" value={value || "#000000"} onChange={e => onChange(e.target.value)}
+      <input type="color" aria-label={`选择${label}`} value={/^#[0-9a-f]{6}$/iu.test(value) ? value : "#000000"} onChange={e => onChange(e.target.value)}
         className="w-8 h-7 rounded-md border border-[var(--border)] cursor-pointer p-0.5" />
-      <input type="text" value={value} onChange={e => onChange(e.target.value)}
+      <input type="text" aria-label={label} value={value} pattern="#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3}" maxLength={7} onChange={e => onChange(e.target.value)}
         className="flex-1 h-7 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] text-xs px-2 focus:outline-none focus:ring-1 focus:ring-[var(--primary)] font-mono" />
     </div>
   );
@@ -88,7 +82,7 @@ function SelectField({ label, value, options, onChange }: {
   return (
     <div className="flex items-center gap-2 py-1.5">
       <span className="text-[12px] text-[var(--foreground)] opacity-70 w-[90px] shrink-0 truncate" title={label}>{label}</span>
-      <select value={value} onChange={e => onChange(e.target.value)}
+      <select aria-label={label} value={value} onChange={e => onChange(e.target.value)}
         className="flex-1 h-7 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] text-xs px-2 focus:outline-none focus:ring-1 focus:ring-[var(--primary)]">
         {options.map(o => <option key={String(o.value)} value={String(o.value)}>{o.label}</option>)}
       </select>
@@ -103,59 +97,53 @@ interface LayoutTabProps {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   setSettings: (s: any | ((prev: Record<string, any>) => Record<string, any>)) => void;
   saveSettings: () => void;
+  onReload: () => void;
   settingsSaving: boolean;
-  categories?: { id: string; name: string; icon?: string }[];
+  dirty: boolean;
+  categories?: { id: string; name: string; icon?: string; legacyId?: string }[];
 }
 
-export default function LayoutTab({ settings, setSettings, saveSettings, settingsSaving, categories = [] }: LayoutTabProps) {
-  const [editMode, setEditMode] = useState<"global" | string>("global");
+export default function LayoutTab({ settings, setSettings, saveSettings, onReload, settingsSaving, dirty, categories = [] }: LayoutTabProps) {
+  const [editMode, setEditMode] = useState("global");
 
-  // ── 解析 page_layout → PageLayoutConfig ──
-  // page_layout 由父页面通过 brand scope + Authorization + step-up 读取，
-  // 这里不再绕过权限单独请求旧 layout 接口。
-  const parseLayout = useCallback((): PageLayoutConfig => {
+  const pl = readMarketplaceLayout(settings.page_layout, settings.card_layout);
+  const legacyId = categories.find(category => category.id === editMode)?.legacyId;
+  const editKey = pl.categoryOverrides?.[editMode] || !legacyId ? editMode : legacyId;
+  const activeOverrides = editMode === "global" ? undefined : pl.categoryOverrides?.[editKey];
+  const rawCard = (() => {
     try {
-      if (settings.page_layout) {
-        const parsed = typeof settings.page_layout === "string" ? JSON.parse(settings.page_layout) : settings.page_layout;
-        return mergeDefaults(parsed);
-      }
-      if (settings.card_layout) {
-        const parsed = typeof settings.card_layout === "string" ? JSON.parse(settings.card_layout) : settings.card_layout;
-        return { ...DEFAULT_PAGE_LAYOUT, card: { ...DEFAULT_CARD_LAYOUT, ...(parsed.card || parsed) } };
-      }
-    } catch { /* ignore */ }
-    return DEFAULT_PAGE_LAYOUT;
-  }, [settings.page_layout, settings.card_layout]);
-
-  const pl = parseLayout();
-
-  // ── 获取当前分类的覆盖配置 ──
-  const getActiveOverrides = (): Partial<CardLayoutConfig> => {
-    if (editMode !== "global" && pl.categoryOverrides?.[editMode]) {
-      return pl.categoryOverrides[editMode];
-    }
-    return {};
-  };
+      const raw = JSON.parse(settings.page_layout || "{}");
+      return editMode === "global" ? raw.card : raw.categoryOverrides?.[editKey];
+    } catch { return undefined; }
+  })() || {};
+  const card = { ...resolveMarketplaceCard(pl, editMode === "global" ? undefined : editKey),
+    ...Object.fromEntries(["cardBg", "titleColor", "descColor"].flatMap(key => typeof rawCard[key] === "string" ? [[key, rawCard[key]]] : [])) };
+  const invalidColor = ["cardBg", "titleColor", "descColor"].some(key =>
+    typeof rawCard[key] === "string" && rawCard[key] && !/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/iu.test(rawCard[key]));
 
   // ── 更新配置并同步到 settings ──
   const updateLayout = useCallback((newPl: PageLayoutConfig) => {
-    setSettings({ ...settings, page_layout: JSON.stringify(newPl) });
-  }, [settings, setSettings]);
+    setSettings((previous: Record<string, unknown>) => ({
+      ...previous, page_layout: serializeMarketplaceLayout(newPl, previous.page_layout, previous.card_layout),
+    }));
+  }, [setSettings]);
 
   // ── 更新 card ──
   const updateCard = (key: keyof CardLayoutConfig, value: number | string | boolean) => {
     if (editMode !== "global") {
       // 分类独立覆盖
-      const existing = pl.categoryOverrides?.[editMode] || {};
-      if (DEFAULT_CARD_LAYOUT[key] === value) {
-        // 与默认值一致，从覆盖中移除
+      const existing = activeOverrides || {};
+      if (pl.card[key] === value) {
+        // 与当前全局值一致时继承全局设置。
         const { [key]: _, ...rest } = existing;
         const newOverrides = { ...(pl.categoryOverrides || {}), [editMode]: rest };
+        if (legacyId) delete newOverrides[legacyId];
         if (Object.keys(rest).length === 0) delete newOverrides[editMode];
         updateLayout({ ...pl, categoryOverrides: Object.keys(newOverrides).length > 0 ? newOverrides : undefined });
         return;
       }
       const newOverrides = { ...(pl.categoryOverrides || {}), [editMode]: { ...existing, [key]: value } };
+      if (legacyId) delete newOverrides[legacyId];
       updateLayout({ ...pl, categoryOverrides: newOverrides });
     } else {
       updateLayout({ ...pl, card: { ...pl.card, [key]: value } });
@@ -173,26 +161,47 @@ export default function LayoutTab({ settings, setSettings, saveSettings, setting
   };
 
   // ── 是否有独立配置 ──
-  const hasOverride = (catId: string) => !!pl.categoryOverrides?.[catId] && Object.keys(pl.categoryOverrides[catId]).length > 0;
+  const hasOverride = (catId: string) => {
+    const alias = categories.find(category => category.id === catId)?.legacyId;
+    return Boolean(pl.categoryOverrides?.[catId] || (alias && pl.categoryOverrides?.[alias]));
+  };
 
   // ── 恢复默认 ──
   const resetLayout = () => {
     if (editMode !== "global") {
       const overrides = { ...(pl.categoryOverrides || {}) };
       delete overrides[editMode];
+      if (legacyId) delete overrides[legacyId];
       updateLayout({ ...pl, categoryOverrides: Object.keys(overrides).length > 0 ? overrides : undefined });
     } else {
-      updateLayout(DEFAULT_PAGE_LAYOUT);
+      if (window.confirm("恢复应用广场的默认布局，并清除各分类的独立布局？保存后生效。")) {
+        updateLayout(readMarketplaceLayout());
+      }
     }
   };
 
   return (
-    <div>
-      <h2 className="text-lg font-semibold text-[var(--foreground)] mb-4">布局编辑器</h2>
+    <div data-testid="marketplace-layout-settings">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-[var(--foreground)]">应用广场布局</h2>
+          <p className="mt-1 text-xs text-[var(--muted-foreground)]">应用广场的卡片、一级导航和分类标签。{dirty ? "有未保存修改。" : "已读取当前配置。"}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <a href="/" target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] px-3 py-1.5 text-sm"><ExternalLink size={14} />查看应用广场</a>
+          <button type="button" disabled={settingsSaving} onClick={() => { if (!dirty || window.confirm("放弃当前编辑并读取服务器布局？")) onReload(); }} className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm">重新读取</button>
+          <button type="button" onClick={resetLayout} disabled={settingsSaving} className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm disabled:opacity-50">{editMode === "global" ? "恢复默认" : "恢复跟随全局"}</button>
+          <button type="button" onClick={saveSettings} disabled={settingsSaving || !dirty || invalidColor} className="rounded-md bg-[var(--primary)] px-4 py-1.5 text-sm font-semibold text-[var(--primary-foreground)] disabled:opacity-50">
+            {settingsSaving ? "保存中…" : "保存布局"}
+          </button>
+        </div>
+      </div>
 
+      {invalidColor && <p role="alert" className="mb-3 text-sm text-[var(--destructive)]">颜色请使用十六进制值，例如 #17675A，或清空后使用主题色。</p>}
+      <fieldset disabled={settingsSaving} className="min-w-0">
       {/* ── 分类筛选栏 ── */}
       {categories.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 mb-4">
+        <div className="flex flex-wrap gap-1.5 mb-4" aria-label="选择应用广场布局范围">
           <button
             onClick={() => setEditMode("global")}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
@@ -206,6 +215,7 @@ export default function LayoutTab({ settings, setSettings, saveSettings, setting
           {categories.map((cat) => (
             <button
               key={cat.id}
+              aria-pressed={editMode === cat.id}
               onClick={() => setEditMode(cat.id)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
                 editMode === cat.id
@@ -237,23 +247,23 @@ export default function LayoutTab({ settings, setSettings, saveSettings, setting
           {/* ═══ ① 卡片尺寸 ═══ */}
           <Section title="卡片尺寸" icon={<Grid3X3 className="w-4 h-4 text-[var(--primary)]" />}>
             {editMode === "global" && (
-              <SliderNum label="每行列数" value={pl.card.columns} min={1} max={8} unit="列" onChange={v => updateCard("columns", v)} />
+              <SliderNum label="每行列数" value={card.columns} min={1} max={8} unit="列" onChange={v => updateCard("columns", v)} />
             )}
-            <SliderNum label="卡片最小宽度" value={pl.card.cardMinWidth ?? 0} min={0} max={600} step={10} unit="px" onChange={v => updateCard("cardMinWidth", v)} />
+            <SliderNum label="卡片最小宽度" value={card.cardMinWidth ?? 0} min={0} max={600} step={10} unit="px" onChange={v => updateCard("cardMinWidth", v)} />
             <span className="block text-[10px] text-[var(--muted-foreground)] -mt-1 ml-[98px]">0=自动均分, 设值后精确控制每张卡片宽度</span>
-            <SliderNum label="卡片高度" value={pl.card.cardHeight} min={0} max={500} step={5} unit="px" onChange={v => updateCard("cardHeight", v)} />
+            <SliderNum label="卡片高度" value={card.cardHeight} min={0} max={500} step={5} unit="px" onChange={v => updateCard("cardHeight", v)} />
             <span className="block text-[10px] text-[var(--muted-foreground)] -mt-1 ml-[98px]">0=自适应内容高度</span>
-            <SliderNum label="水平间距" value={pl.card.gapX} min={0} max={200} unit="px" onChange={v => updateCard("gapX", v)} />
-            <SliderNum label="垂直间距" value={pl.card.gapY} min={0} max={200} unit="px" onChange={v => updateCard("gapY", v)} />
-            <SliderNum label="卡片圆角" value={pl.card.borderRadius} min={0} max={96} unit="px" onChange={v => updateCard("borderRadius", v)} />
-            <SliderNum label="内边距-左右" value={pl.card.paddingX} min={0} max={80} unit="px" onChange={v => updateCard("paddingX", v)} />
-            <SliderNum label="内边距-上下" value={pl.card.paddingY} min={0} max={80} unit="px" onChange={v => updateCard("paddingY", v)} />
-            <SliderNum label="透明度" value={pl.card.opacity ?? 100} min={10} max={100} step={1} unit="%" onChange={v => updateCard("opacity", v)} />
-            <ColorPick label="卡片背景色" value={pl.card.cardBg || ""} onChange={v => updateCard("cardBg", v)} />
+            <SliderNum label="水平间距" value={card.gapX} min={0} max={200} unit="px" onChange={v => updateCard("gapX", v)} />
+            <SliderNum label="垂直间距" value={card.gapY} min={0} max={200} unit="px" onChange={v => updateCard("gapY", v)} />
+            <SliderNum label="卡片圆角" value={card.borderRadius} min={0} max={96} unit="px" onChange={v => updateCard("borderRadius", v)} />
+            <SliderNum label="内边距-左右" value={card.paddingX} min={0} max={80} unit="px" onChange={v => updateCard("paddingX", v)} />
+            <SliderNum label="内边距-上下" value={card.paddingY} min={0} max={80} unit="px" onChange={v => updateCard("paddingY", v)} />
+            <SliderNum label="透明度" value={card.opacity ?? 100} min={10} max={100} step={1} unit="%" onChange={v => updateCard("opacity", v)} />
+            <ColorPick label="卡片背景色" value={card.cardBg || ""} onChange={v => updateCard("cardBg", v)} />
             {editMode === "global" && (
               <div className="flex items-center gap-2 py-1.5">
                 <span className="text-[12px] text-[var(--foreground)] opacity-70 w-[90px] shrink-0">显示阴影</span>
-                <input type="checkbox" checked={pl.card.showShadow} onChange={e => updateCard("showShadow", e.target.checked)}
+                <input type="checkbox" checked={card.showShadow} onChange={e => updateCard("showShadow", e.target.checked)}
                   className="w-4 h-4 accent-[var(--primary)]" />
               </div>
             )}
@@ -261,10 +271,10 @@ export default function LayoutTab({ settings, setSettings, saveSettings, setting
 
           {/* ═══ ② 头像设置 ═══ */}
           <Section title="头像设置" icon={<Image className="w-4 h-4 text-[var(--primary)]" />} defaultOpen={false}>
-            <SliderNum label="头像宽度" value={pl.card.avatarWidth || pl.card.avatarSize} min={16} max={260} unit="px" onChange={v => updateCard("avatarWidth", v)} />
-            <SliderNum label="头像高度" value={pl.card.avatarHeight || pl.card.avatarSize} min={16} max={260} unit="px" onChange={v => updateCard("avatarHeight", v)} />
-            <SliderNum label="头像圆角" value={pl.card.avatarRadius} min={0} max={80} unit="px" onChange={v => updateCard("avatarRadius", v)} />
-            <SelectField label="头像位置" value={pl.card.avatarPosition} onChange={v => updateCard("avatarPosition", v as CardLayoutConfig["avatarPosition"])}
+            <SliderNum label="头像宽度" value={card.avatarWidth || card.avatarSize} min={16} max={260} unit="px" onChange={v => updateCard("avatarWidth", v)} />
+            <SliderNum label="头像高度" value={card.avatarHeight || card.avatarSize} min={16} max={260} unit="px" onChange={v => updateCard("avatarHeight", v)} />
+            <SliderNum label="头像圆角" value={card.avatarRadius} min={0} max={80} unit="px" onChange={v => updateCard("avatarRadius", v)} />
+            <SelectField label="头像位置" value={card.avatarPosition} onChange={v => updateCard("avatarPosition", v as CardLayoutConfig["avatarPosition"])}
               options={[
                 { value: "left", label: "左侧" }, { value: "right", label: "右侧" },
                 { value: "top", label: "顶部" }, { value: "top-center", label: "顶部居中" },
@@ -275,37 +285,38 @@ export default function LayoutTab({ settings, setSettings, saveSettings, setting
 
           {/* ═══ ③ 标题样式 ═══ */}
           <Section title="标题样式" icon={<Type className="w-4 h-4 text-[var(--primary)]" />} defaultOpen={false}>
-            <SliderNum label="标题字号" value={pl.card.titleFontSize} min={10} max={64} unit="px" onChange={v => updateCard("titleFontSize", v)} />
-            <SliderNum label="标题粗细" value={pl.card.titleFontWeight} min={100} max={900} step={100} unit="" onChange={v => updateCard("titleFontWeight", v)} />
-            <SliderNum label="标题字距" value={pl.card.titleLetterSpacing ?? 0} min={-5} max={8} step={0.1} unit="px" onChange={v => updateCard("titleLetterSpacing", v)} />
-            <SliderNum label="标题水平偏移" value={pl.card.titleOffsetX ?? 0} min={-60} max={60} unit="px" onChange={v => updateCard("titleOffsetX", v)} />
-            <SliderNum label="标题垂直偏移" value={pl.card.titleOffsetY ?? 0} min={-60} max={60} unit="px" onChange={v => updateCard("titleOffsetY", v)} />
-            <ColorPick label="标题颜色" value={pl.card.titleColor || ""} onChange={v => updateCard("titleColor", v)} />
+            <SliderNum label="标题字号" value={card.titleFontSize} min={10} max={64} unit="px" onChange={v => updateCard("titleFontSize", v)} />
+            <SliderNum label="标题粗细" value={card.titleFontWeight} min={100} max={900} step={100} unit="" onChange={v => updateCard("titleFontWeight", v)} />
+            <SliderNum label="标题字距" value={card.titleLetterSpacing ?? 0} min={-5} max={8} step={0.1} unit="px" onChange={v => updateCard("titleLetterSpacing", v)} />
+            <SliderNum label="标题水平偏移" value={card.titleOffsetX ?? 0} min={-60} max={60} unit="px" onChange={v => updateCard("titleOffsetX", v)} />
+            <SliderNum label="标题垂直偏移" value={card.titleOffsetY ?? 0} min={-60} max={60} unit="px" onChange={v => updateCard("titleOffsetY", v)} />
+            <ColorPick label="标题颜色" value={card.titleColor || ""} onChange={v => updateCard("titleColor", v)} />
           </Section>
 
           {/* ═══ ④ 描述样式 ═══ */}
           <Section title="描述样式" icon={<Type className="w-4 h-4 text-[var(--primary)]" />} defaultOpen={false}>
-            <SliderNum label="描述字号" value={pl.card.descFontSize} min={8} max={48} unit="px" onChange={v => updateCard("descFontSize", v)} />
-            <SliderNum label="描述粗细" value={pl.card.descFontWeight} min={100} max={900} step={100} unit="" onChange={v => updateCard("descFontWeight", v)} />
-            <SliderNum label="描述字距" value={pl.card.descLetterSpacing ?? 0} min={-1} max={8} step={0.5} unit="px" onChange={v => updateCard("descLetterSpacing", v)} />
-            <SliderNum label="描述行高" value={pl.card.descLineHeight ?? 1.5} min={1} max={3} step={0.1} unit="倍" onChange={v => updateCard("descLineHeight", v)} />
-            <SliderNum label="描述最大行数" value={pl.card.descMaxLines} min={0} max={8} unit={pl.card.descMaxLines === 0 ? "不限" : "行"} onChange={v => updateCard("descMaxLines", v)} />
-            <SliderNum label="文字水平偏移" value={pl.card.textOffsetX ?? 0} min={-60} max={60} unit="px" onChange={v => updateCard("textOffsetX", v)} />
-            <SliderNum label="文字垂直偏移" value={pl.card.textOffsetY ?? 0} min={-60} max={60} unit="px" onChange={v => updateCard("textOffsetY", v)} />
-            <ColorPick label="描述颜色" value={pl.card.descColor || ""} onChange={v => updateCard("descColor", v)} />
+            <SliderNum label="描述字号" value={card.descFontSize} min={8} max={48} unit="px" onChange={v => updateCard("descFontSize", v)} />
+            <SliderNum label="描述粗细" value={card.descFontWeight} min={100} max={900} step={100} unit="" onChange={v => updateCard("descFontWeight", v)} />
+            <SliderNum label="描述字距" value={card.descLetterSpacing ?? 0} min={-1} max={8} step={0.5} unit="px" onChange={v => updateCard("descLetterSpacing", v)} />
+            <SliderNum label="描述行高" value={card.descLineHeight ?? 1.5} min={1} max={3} step={0.1} unit="倍" onChange={v => updateCard("descLineHeight", v)} />
+            <SliderNum label="描述最大行数" value={card.descMaxLines} min={0} max={8} unit={card.descMaxLines === 0 ? "不限" : "行"} onChange={v => updateCard("descMaxLines", v)} />
+            <SliderNum label="文字水平偏移" value={card.textOffsetX ?? 0} min={-60} max={60} unit="px" onChange={v => updateCard("textOffsetX", v)} />
+            <SliderNum label="文字垂直偏移" value={card.textOffsetY ?? 0} min={-60} max={60} unit="px" onChange={v => updateCard("textOffsetY", v)} />
+            <ColorPick label="描述颜色" value={card.descColor || ""} onChange={v => updateCard("descColor", v)} />
           </Section>
 
+          {editMode === "global" && <>
           {/* ═══ ⑤ 导航栏 ═══ */}
           <Section title="导航栏" icon={<Navigation className="w-4 h-4 text-[var(--primary)]" />} defaultOpen={true}>
-            <p className="text-[10px] text-[var(--muted-foreground)] mb-1 ml-[98px]">控制顶部一级导航按钮的样式</p>
-            <SliderNum label="导航字号" value={pl.nav.fontSize} min={10} max={32} unit="px" onChange={v => updateNav("fontSize", v)} />
-            <SliderNum label="描述/副标题字号" value={pl.nav.descFontSize} min={8} max={20} unit="px" onChange={v => updateNav("descFontSize", v)} />
-            <SliderNum label="图标大小" value={pl.nav.iconSize} min={12} max={48} unit="px" onChange={v => updateNav("iconSize", v)} />
-            <SliderNum label="按钮水平内距" value={pl.nav.buttonPaddingX} min={2} max={60} unit="px" onChange={v => updateNav("buttonPaddingX", v)} />
-            <SliderNum label="按钮垂直内距" value={pl.nav.buttonPaddingY} min={0} max={40} unit="px" onChange={v => updateNav("buttonPaddingY", v)} />
-            <span className="block text-[10px] text-[var(--muted-foreground)] -mt-1 ml-[98px]">控制导航栏高度, 0=最紧凑模式</span>
-            <SliderNum label="按钮间距" value={pl.nav.buttonGap} min={0} max={40} unit="px" onChange={v => updateNav("buttonGap", v)} />
-            <SliderNum label="按钮圆角" value={pl.nav.buttonBorderRadius} min={0} max={48} unit="px" onChange={v => updateNav("buttonBorderRadius", v)} />
+            <p className="text-[10px] text-[var(--muted-foreground)] mb-1 ml-[98px]">调整首页一级导航的字号、图标和间距。</p>
+            <SliderNum label="导航字号" value={pl.nav.fontSize} {...MARKETPLACE_PRIMARY_NAV_LIMITS.fontSize} unit="px" onChange={v => updateNav("fontSize", v)} />
+            <SliderNum label="导航容器水平内距" value={pl.nav.containerPaddingX} {...MARKETPLACE_PRIMARY_NAV_LIMITS.containerPaddingX} unit="px" onChange={v => updateNav("containerPaddingX", v)} />
+            <SliderNum label="导航容器垂直内距" value={pl.nav.containerPaddingY} {...MARKETPLACE_PRIMARY_NAV_LIMITS.containerPaddingY} unit="px" onChange={v => updateNav("containerPaddingY", v)} />
+            <SliderNum label="图标大小" value={pl.nav.iconSize} {...MARKETPLACE_PRIMARY_NAV_LIMITS.iconSize} unit="px" onChange={v => updateNav("iconSize", v)} />
+            <SliderNum label="按钮水平内距" value={pl.nav.buttonPaddingX} {...MARKETPLACE_PRIMARY_NAV_LIMITS.buttonPaddingX} unit="px" onChange={v => updateNav("buttonPaddingX", v)} />
+            <SliderNum label="按钮垂直内距" value={pl.nav.buttonPaddingY} {...MARKETPLACE_PRIMARY_NAV_LIMITS.buttonPaddingY} unit="px" onChange={v => updateNav("buttonPaddingY", v)} />
+            <SliderNum label="按钮间距" value={pl.nav.buttonGap} {...MARKETPLACE_PRIMARY_NAV_LIMITS.buttonGap} unit="px" onChange={v => updateNav("buttonGap", v)} />
+            <SliderNum label="按钮圆角" value={pl.nav.buttonBorderRadius} {...MARKETPLACE_PRIMARY_NAV_LIMITS.buttonBorderRadius} unit="px" onChange={v => updateNav("buttonBorderRadius", v)} />
           </Section>
 
           {/* ═══ ⑥ 分类栏 ═══ */}
@@ -318,16 +329,11 @@ export default function LayoutTab({ settings, setSettings, saveSettings, setting
             <SliderNum label="标签间距" value={pl.category.tagGap} min={0} max={40} unit="px" onChange={v => updateCategory("tagGap", v)} />
             <SliderNum label="标签圆角" value={pl.category.tagBorderRadius} min={0} max={48} unit="px" onChange={v => updateCategory("tagBorderRadius", v)} />
           </Section>
+          </>}
         </div>
 
-        <div className="flex items-center gap-3 pt-3 mt-3 border-t border-[var(--border)]">
-          <button onClick={saveSettings} disabled={settingsSaving} className="px-4 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold text-xs hover:opacity-90 transition disabled:opacity-50">
-            {settingsSaving ? "保存中..." : "保存"}
-          </button>
-          <button onClick={resetLayout} className="px-4 py-1.5 text-[var(--secondary-foreground)] rounded-xl text-sm hover:bg-[var(--border)] transition-colors">恢复默认</button>
-          {editMode !== "global" && <span className="text-[10px] text-amber-500 ml-auto">仅影响「{categories.find(c => c.id === editMode)?.name || editMode}」分类</span>}
-        </div>
       </div>
+      </fieldset>
 
       {/* ── 快捷图标管理 ── */}
       <ShortcutIconsManager />

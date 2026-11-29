@@ -123,7 +123,8 @@ const eslintConfig = defineConfig([
     // Local verification / Codex scratch artifacts:
     '.codex-temp/**',
     '.codex-artifacts/**',
-    '.codex-evidence/**',
+    '**/.codex-evidence/**',
+    'snapshots/**',
     '.codex-runtime/**',
     '.codex-snapshots/**',
     '.codex-task-snapshots/**',

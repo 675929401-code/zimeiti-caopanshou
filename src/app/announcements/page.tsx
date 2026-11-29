@@ -153,8 +153,8 @@ function AnnouncementsPageContent() {
 
       setAnnouncements(items);
       setSelectedId(current => {
+        if (requestedId) return items.some(item => item.id === requestedId) ? requestedId : "";
         if (current && items.some(item => item.id === current)) return current;
-        if (requestedId && items.some(item => item.id === requestedId)) return requestedId;
         return items.find(item => item.is_pinned)?.id || items[0]?.id || "";
       });
     } catch {
@@ -167,6 +167,8 @@ function AnnouncementsPageContent() {
 
   useEffect(() => { void fetchAnnouncements(); }, [fetchAnnouncements]);
 
+  const unavailableRequested = Boolean(!loading && !error && requestedId && !announcements.some(item => item.id === requestedId));
+
   const filtered = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return announcements.filter(item => {
@@ -177,7 +179,7 @@ function AnnouncementsPageContent() {
   }, [announcements, filter, query]);
 
   useEffect(() => {
-    if (loading) return;
+    if (loading || unavailableRequested) return;
     const validSelectedId = filtered.some(item => item.id === selectedId)
       ? selectedId
       : filtered[0]?.id || "";
@@ -187,9 +189,9 @@ function AnnouncementsPageContent() {
     if (validSelectedId) url.searchParams.set("id", validSelectedId);
     else url.searchParams.delete("id");
     window.history.replaceState({}, "", url);
-  }, [filtered, loading, selectedId]);
+  }, [filtered, loading, selectedId, unavailableRequested]);
 
-  const selected = filtered.find(item => item.id === selectedId) || filtered[0] || null;
+  const selected = unavailableRequested ? null : filtered.find(item => item.id === selectedId) || filtered[0] || null;
   const selectedIndex = selected ? filtered.findIndex(item => item.id === selected.id) : -1;
   const pinnedCount = announcements.filter(item => item.is_pinned).length;
   const importantCount = announcements.filter(item => ["important", "urgent"].includes(item.priority)).length;
@@ -237,6 +239,7 @@ function AnnouncementsPageContent() {
           ? { ...item, isRead: true, readAt: receipt.readAt }
           : item
       )));
+      window.dispatchEvent(new Event("refresh-announcements"));
       if (typeof BroadcastChannel !== "undefined") {
         const channel = new BroadcastChannel("announcement-inbox-v1");
         channel.postMessage({
@@ -325,6 +328,7 @@ function AnnouncementsPageContent() {
               </aside>
 
               <article className="flex min-h-0 flex-col overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--card)] shadow-sm" data-testid="announcement-reading-pane">
+                {unavailableRequested && <p role="status" className="p-6 text-sm text-[var(--muted-foreground)]">这条公告已撤回、过期或当前账号无权查看。你可以从左侧打开其他公告。</p>}
                 {selected && (
                   <>
                     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="announcement-longform-scroll">
@@ -340,13 +344,13 @@ function AnnouncementsPageContent() {
                           {selected.is_pinned && <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-amber-500"><Pin className="h-3 w-3" /> 置顶</span>}
                           {readerMode === "authenticated" && (
                             <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold ${selected.isRead ? "bg-emerald-500/10 text-emerald-500" : "bg-[var(--primary)]/10 text-[var(--primary)]"}`} data-testid="announcement-read-status">
-                              {selected.isRead && <Check className="h-3 w-3" />}{selected.isRead ? "已阅读" : "尚未确认"}
+                              {selected.isRead && <Check className="h-3 w-3" />}{selected.isRead ? "已知晓" : "尚未确认"}
                             </span>
                           )}
                         </div>
                         <h2 className="mt-5 text-3xl font-bold leading-tight text-[var(--foreground)]">{selected.title}</h2>
                         <div className="mt-4 flex items-center gap-5 border-b border-[var(--border)] pb-5 text-xs text-[var(--muted-foreground)]">
-                          <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" /> {formatFullDate(selected.created_at)}</span>
+                          <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" /> {selected.last_pushed_at ? "推送于" : "发布于"} {formatFullDate(selected.last_pushed_at || selected.created_at)}</span>
                           {selected.updated_at && selected.updated_at !== selected.created_at && <span className="inline-flex items-center gap-1.5"><Clock3 className="h-3.5 w-3.5" /> 已更新</span>}
                           {readerMode === "authenticated" && selected.readAt && <span>确认于 {formatFullDate(selected.readAt)}</span>}
                         </div>
@@ -366,9 +370,9 @@ function AnnouncementsPageContent() {
                       <button data-testid="announcement-previous" type="button" onClick={() => { const previous = filtered[selectedIndex - 1]; if (previous) chooseAnnouncement(previous.id); }} disabled={selectedIndex <= 0} className="inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--border)] px-3 font-semibold text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-30"><ChevronLeft className="h-4 w-4" /> 上一条</button>
                       <button data-testid="announcement-next" type="button" onClick={() => { const next = filtered[selectedIndex + 1]; if (next) chooseAnnouncement(next.id); }} disabled={selectedIndex < 0 || selectedIndex >= filtered.length - 1} className="inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--border)] px-3 font-semibold text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-30">下一条 <ChevronRight className="h-4 w-4" /></button>
                       {readerMode === "authenticated" && !selected.isRead ? (
-                        <button data-testid="announcement-center-mark-read" type="button" onClick={() => void markSelectedRead()} disabled={readingId === selected.id} className="inline-flex h-9 min-w-28 items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 font-bold text-[var(--primary-foreground)] shadow-sm disabled:cursor-wait disabled:opacity-60"><Check className="h-4 w-4" />{readingId === selected.id ? "保存中..." : "知道了"}</button>
+                        <button data-testid="announcement-center-mark-read" type="button" onClick={() => void markSelectedRead()} disabled={readingId === selected.id} className="inline-flex h-9 min-w-28 items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 font-bold text-[var(--primary-foreground)] shadow-sm disabled:cursor-wait disabled:opacity-60"><Check className="h-4 w-4" />{readingId === selected.id ? "保存中..." : "已知晓"}</button>
                       ) : readerMode === "authenticated" ? (
-                        <span className="inline-flex h-9 min-w-28 items-center justify-center gap-1.5 rounded-xl bg-emerald-500/10 px-4 font-bold text-emerald-500"><Check className="h-4 w-4" />已阅读</span>
+                        <span className="inline-flex h-9 min-w-28 items-center justify-center gap-1.5 rounded-xl bg-emerald-500/10 px-4 font-bold text-emerald-500"><Check className="h-4 w-4" />已知晓</span>
                       ) : null}
                     </div>
                     {actionError && <div className="shrink-0 border-t border-rose-500/20 bg-rose-500/8 px-6 py-2.5 text-xs font-semibold text-rose-500" role="alert" data-testid="announcement-read-error">{actionError}</div>}

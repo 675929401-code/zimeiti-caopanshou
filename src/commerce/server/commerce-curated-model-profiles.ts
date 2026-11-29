@@ -4,6 +4,7 @@ import type {Kind,Model} from './models';
 export type CommerceCuratedProfileId=
   |'agent-claude-sonnet-4-6'
   |'agent-gpt-5-6-sol'
+  |'agent-gpt-6-1-sol'
   |'image-gpt-image-2-6'
   |'image-nano-banana-2-1'
   |'image-seedream-5-5'
@@ -65,6 +66,10 @@ const SPECS:readonly CuratedSpec[]=[
   {
     id:'agent-gpt-5-6-sol',kind:'agent',label:'GPT-5.6-Sol',role:'standard',userVisible:true,configurationSelectable:true,
     identity:{internalModelIds:['9b177ccc-4afc-4d49-96bb-fdd01f09bf89'],modelNames:['gpt-5.6-sol']},
+  },
+  {
+    id:'agent-gpt-6-1-sol',kind:'agent',label:'GPT-6.1 Sol',role:'standard',userVisible:true,configurationSelectable:true,
+    identity:{internalModelIds:['76b48548-6542-4908-a9f7-10835d2528bb'],modelNames:['gpt-6.1-sol']},
   },
   {
     id:'image-seedream-5-5',kind:'image',label:'豆包 Seedream 5.5',role:'flagship',userVisible:true,configurationSelectable:true,

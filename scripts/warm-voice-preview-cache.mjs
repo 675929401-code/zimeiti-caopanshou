@@ -2,13 +2,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
-import { readLocalPreviewLaunchPlan, LOCAL_PREVIEW_DATA_ROOT } from './start-local-data-preview.mjs';
+import { readLocalPreviewLaunchPlan } from './start-local-data-preview.mjs';
 
 // Administrative local batch. Warm only fixed public samples; no private voice,
 // wallet change or user text. Re-running reuses complete cached samples.
 if (!process.argv.includes('--confirm-provider-cost')) throw new Error('Pass --confirm-provider-cost to authorize uncached provider synthesis');
 const plan = await readLocalPreviewLaunchPlan(5002);
-Object.assign(process.env, plan.env, { NODE_ENV: 'production', LOCAL_ACCEPTANCE_PREVIEW: 'true', VOICE_SQLITE_PATH: path.join(LOCAL_PREVIEW_DATA_ROOT, 'voice', 'voice.db'), APP_DATA_DIR: path.join(plan.cwd, 'data') });
+Object.assign(process.env, plan.env, { NODE_ENV: 'production', LOCAL_ACCEPTANCE_PREVIEW: 'true', APP_DATA_DIR: path.join(plan.cwd, 'data') });
 const require = createRequire(import.meta.url);
 require('tsx/cjs');
 const { cachedVoicePreview, voicePreviewProviderIdentity } = require('../src/lib/server/voice-preview-cache.ts');

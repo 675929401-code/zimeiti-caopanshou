@@ -1,10 +1,13 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useAppScopedRouter } from '@/hooks/use-app-scoped-router';
 import { useApp } from '@/contexts/app-context';
 import { resolveWorkbenchIdentity, workbenchUserStorageKey } from '@/lib/workbench-user-storage';
 import { downloadOwnedAudio } from '@/lib/vs/owned-audio';
+import { seedAudioSampleRates, type SeedAudioSampleRate } from '@/lib/vs/seed-audio-config';
+import { isVoiceQuoteRejection, readVoiceQuoteConfirmation, type VoiceQuoteConfirmation } from '@/lib/voice-quote-confirmation';
 import AudioPlayer from '@/components/vs/AudioPlayer';
 import ReferenceAudioSelector from '@/components/vs/ReferenceAudioSelector';
 import { PencilLine, Settings2 } from 'lucide-react';
@@ -26,7 +29,7 @@ interface AudioRef {
 
 interface AudioConfig {
   format: 'wav' | 'mp3' | 'ogg_opus';
-  sampleRate: 8000 | 16000 | 24000 | 32000 | 44100 | 48000;
+  sampleRate: SeedAudioSampleRate;
   speechRate: number;   // [-50, 100]
   loudnessRate: number;  // [-50, 100]
   pitchRate: number;     // [-12, 12]
@@ -51,7 +54,6 @@ function customerVoiceError(value: unknown, fallback = '音色模仿暂未完成
   return detail || fallback;
 }
 
-const SAMPLE_RATE_OPTIONS: Array<AudioConfig['sampleRate']> = [8000, 16000, 24000, 32000, 44100, 48000];
 const FORMAT_OPTIONS: Array<{ value: AudioConfig['format']; label: string; desc: string }> = [
   { value: 'mp3', label: 'MP3', desc: '通用·压缩' },
   { value: 'wav', label: 'WAV', desc: '无损·大文件' },
@@ -64,13 +66,37 @@ export default function ImitatePage() {
 }
 function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
  const attemptKey=workbenchUserStorageKey('voice-imitate:generate',userId);
- const [quote,setQuote]=useState<{reserveCredits:number;unitPrice:number}|null>(null);
+ const [quote,setQuote]=useState<{reserveCredits:number;unitPrice:number;confirmation:VoiceQuoteConfirmation}|null>(null);
  const [quoteError,setQuoteError]=useState('');
  const [quoteRevision,setQuoteRevision]=useState(0);
  const [recovering,setRecovering]=useState(false);
  const [recoveryRevision,setRecoveryRevision]=useState(0);
  const [recoveryError,setRecoveryError]=useState('');
- useEffect(()=>{const controller=new AbortController();setQuote(null);setQuoteError('');void (async()=>{try{const response=await fetch('/api/voice/imitation-quote',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])});const data=await response.json();if(!response.ok||!data.data||!Number.isFinite(Number(data.data.unitPrice)))throw new Error(customerVoiceError(data.message,'音色模仿价格暂时无法读取'));if(!controller.signal.aborted)setQuote(data.data);}catch(error){if(!controller.signal.aborted)setQuoteError(customerVoiceError(error instanceof Error?error.message:'','音色模仿价格暂时无法读取'));}})();return()=>controller.abort();},[token,quoteRevision]);
+ useEffect(() => {
+   const controller = new AbortController();
+   setQuote(null);
+   setQuoteError('');
+   void (async () => {
+     try {
+       const response = await fetch('/api/voice/imitation-quote', {
+         headers: { Authorization: 'Bearer ' + token },
+         cache: 'no-store',
+         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+       });
+       const data = await response.json();
+       const confirmation = readVoiceQuoteConfirmation(data.data?.confirmation);
+       if (!response.ok || !confirmation || confirmation.credits !== data.data.reserveCredits) {
+         throw new Error(customerVoiceError(data.message, '音色模仿价格暂时无法读取'));
+       }
+       if (!controller.signal.aborted) setQuote({
+         reserveCredits: confirmation.credits, unitPrice: confirmation.unitPriceFen / 100, confirmation,
+       });
+     } catch (error) {
+       if (!controller.signal.aborted) setQuoteError(customerVoiceError(error instanceof Error ? error.message : '', '音色模仿价格暂时无法读取'));
+     }
+   })();
+   return () => controller.abort();
+ }, [token, quoteRevision]);
  useEffect(()=>{try{localStorage.removeItem(workbenchUserStorageKey('imitate_history',userId));}catch{}},[userId]);
   const router = useAppScopedRouter();
   const [references, setReferences] = useState<AudioRef[]>([]);
@@ -109,7 +135,7 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
 
   const refreshHistory=useCallback(async()=>{
    setHistoryError('');
-   try {const response=await fetch('/api/voice/history?modelId=seed-audio-1.0&pageSize=100',{headers:{Authorization:'Bearer '+token},cache:'no-store'});const payload=await response.json();if(!response.ok)throw new Error('历史记录暂时无法读取');
+   try {const response=await fetch('/api/voice/history?scope=imitate&pageSize=100',{headers:{Authorization:'Bearer '+token},cache:'no-store'});const payload=await response.json();if(!response.ok)throw new Error('历史记录暂时无法读取');
     const records=(payload.data?.items||[]).filter((item:any)=>item.status==='failed'||item.status==='processing'||(item.status==='success'&&item.outputAssetId)).map((item:any)=>({text:item.inputText,refNames:[],audioUrl:item.outputAssetId?'/api/storage/files/'+item.outputAssetId+'/content':undefined,duration:Number(item.outputDuration||0),time:new Date(item.createdAt).toLocaleString('zh-CN'),assetId:item.outputAssetId||undefined,generationId:item.id,status:item.status,errorMessage:item.errorMessage,terminalState:item.terminalState,billingState:item.billingState,retryEligible:item.retryEligible,retryUnavailableReason:item.retryUnavailableReason}));
     setHistory(records);
    }catch(error){setHistoryError(error instanceof Error?error.message:'历史暂时无法读取');}
@@ -235,9 +261,16 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
         body: JSON.stringify({
           ...body,
           client_request_id: attempt.clientRequestId,
+          confirmed_voice_quote: quote.confirmation,
         }),
       });
       const d = await res.json().catch(() => ({}));
+      if (isVoiceQuoteRejection(d.code)) {
+        setQuote(null);
+        setQuoteRevision(value => value + 1);
+        setError(customerVoiceError(d.message));
+        return;
+      }
       const assetId = String(d.data?.asset?.id || '');
       const generationId = String(d.data?.generationId || '');
       const isDeliverable = res.ok
@@ -269,13 +302,64 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
     }
   };
 
-  useEffect(()=>{
-   if(generating)return;const attempt=readBrowserClientAttempt(attemptKey);if(!attempt){setRecovering(false);setRecoveryError('');return;}let alive=true;let timer:number|undefined;setRecovering(true);setRecoveryError('');
-   const recover=async()=>{try{const response=await fetch('/api/voice/generation-status?'+new URLSearchParams({clientRequestId:attempt.clientRequestId,phase:'seed-audio'}),{headers:{Authorization:'Bearer '+token},cache:'no-store'});const data=await response.json();if(!response.ok)throw new Error(data.message||'原任务状态暂时无法读取');if(!alive)return;const task=data.data;
-    if(task?.state==='completed'&&task.assetId){setResult({audioUrl:'/api/storage/files/'+task.assetId+'/content',assetId:task.assetId,generationId:task.generationId,duration:task.response?.data?.duration||0,originalDuration:task.response?.data?.originalDuration||0});clearBrowserClientAttempt(attemptKey,attempt.clientRequestId);setRecovering(false);setError('');void refreshHistory();}
-    else if(['failed','refunded'].includes(task?.state)){clearBrowserClientAttempt(attemptKey,attempt.clientRequestId);setRecovering(false);setError(customerVoiceError(task.error?.message,'原任务未完成，已退回扣费'));}
-   }catch(error){if(!alive)return;if(timer)window.clearInterval(timer);setRecovering(false);setRecoveryError(customerVoiceError(error instanceof Error?error.message:'','原任务状态暂时无法读取，请手动重试。'));}};void recover();timer=window.setInterval(()=>void recover(),4000);return()=>{alive=false;if(timer)window.clearInterval(timer);};
-  },[generating,attemptKey,token,refreshHistory,recoveryRevision]);
+  useEffect(() => {
+    if (generating) return;
+    const attempt = readBrowserClientAttempt(attemptKey);
+    setRecoveryError('');
+    setRecovering(Boolean(attempt));
+    if (!attempt) return;
+    let alive = true;
+    let timer: number | undefined;
+    const stopPolling = () => {
+      alive = false;
+      if (timer !== undefined) window.clearInterval(timer);
+    };
+    const recover = async () => {
+      try {
+        const query = new URLSearchParams({ clientRequestId: attempt.clientRequestId, phase: 'seed-audio', scope: 'imitate' });
+        const response = await fetch('/api/voice/generation-status?' + query, {
+          headers: { Authorization: 'Bearer ' + token }, cache: 'no-store',
+        });
+        const data = await response.json();
+        if (!alive) return;
+        if (response.status === 404 && data.code === 'VOICE_LIFECYCLE_REQUEST_NOT_FOUND') {
+          // Keep the original key for an explicit retry of this input.
+          stopPolling();
+          setRecovering(false);
+          return;
+        }
+        if (!response.ok) throw new Error(data.message || '原任务状态暂时无法读取');
+        const task = data.data;
+        if (task?.state === 'completed' && task.assetId) {
+          stopPolling();
+          setResult({
+            audioUrl: '/api/storage/files/' + task.assetId + '/content',
+            assetId: task.assetId,
+            generationId: task.generationId,
+            duration: task.response?.data?.duration || 0,
+            originalDuration: task.response?.data?.originalDuration || 0,
+          });
+          clearBrowserClientAttempt(attemptKey, attempt.clientRequestId);
+          setRecovering(false);
+          setError('');
+          void refreshHistory();
+        } else if (['failed', 'refunded'].includes(task?.state)) {
+          stopPolling();
+          clearBrowserClientAttempt(attemptKey, attempt.clientRequestId);
+          setRecovering(false);
+          setError(customerVoiceError(task.error?.message, '原任务未完成，已退回扣费'));
+        }
+      } catch (error) {
+        if (!alive) return;
+        stopPolling();
+        setRecovering(false);
+        setRecoveryError(customerVoiceError(error instanceof Error ? error.message : '', '原任务状态暂时无法读取，请手动重试。'));
+      }
+    };
+    void recover();
+    timer = window.setInterval(() => void recover(), 4000);
+    return stopPolling;
+  }, [generating, attemptKey, token, refreshHistory, recoveryRevision]);
   return (
     <div className="voice-studio-root bg-[var(--vs-bg)] text-[var(--vs-text)]">
       <div className="vs-page-container">
@@ -294,7 +378,7 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
           {providerStatus === 'checking'
             ? '正在检查音色模仿服务；确认前不会提交生成或产生费用。'
             : providerStatus === 'available'
-              ? '音色模仿服务可用。'
+              ? '可以提交音色模仿。生成结果以本次任务回执为准。'
               : '音色模仿服务暂时不可用，本次不会提交生成或产生费用。'}
         </div>
 
@@ -495,7 +579,11 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
                         key={opt.value}
                         data-workbench-control="choice"
                         aria-pressed={audioConfig.format === opt.value}
-                        onClick={() => setAudioConfig((c) => ({ ...c, format: opt.value }))}
+                        onClick={() => setAudioConfig((c) => ({
+                          ...c,
+                          format: opt.value,
+                          sampleRate: opt.value === 'ogg_opus' ? 48000 : c.sampleRate,
+                        }))}
                         className={`px-3 py-2 rounded-lg text-sm font-medium border transition-colors ${
                           audioConfig.format === opt.value
                             ? 'brand-action'
@@ -515,7 +603,7 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
                     onChange={(e) => setAudioConfig((c) => ({ ...c, sampleRate: Number(e.target.value) as AudioConfig['sampleRate'] }))}
                     className="w-full px-3 py-2.5 rounded-lg bg-[var(--vs-surface)] border border-[var(--vs-border)] text-base text-[var(--vs-text)] focus:outline-none focus:border-[var(--vs-primary)]/50"
                   >
-                    {SAMPLE_RATE_OPTIONS.map((sr) => (
+                    {seedAudioSampleRates(audioConfig.format).map((sr) => (
                       <option key={sr} value={sr}>
                         {sr / 1000}k Hz
                       </option>
@@ -577,7 +665,7 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
 
         {/* 第 3 行：生成按钮 + 结果 */}
         <div className="mt-5 flex flex-col gap-5 min-w-0">
-          <p className="text-sm text-[var(--vs-text-muted)]" role={quoteError||recoveryError?'alert':'status'}>{recovering?'正在确认原模仿任务，请勿重复提交。':recoveryError?<>{recoveryError}，为避免重复扣费已关闭新提交。 <button type="button" className="underline" onClick={()=>setRecoveryRevision(value=>value+1)}>重新确认原任务</button></>:quoteError?<>{quoteError}，已关闭提交。 <button type="button" className="underline" onClick={()=>setQuoteRevision(value=>value+1)}>重新读取价格</button></>:quote ? '当前模型：Seed-Audio 1.0 · ¥'+quote.unitPrice+'/分钟，按实际秒数折算。预留 '+quote.reserveCredits+' 积分（最长120秒），完成退差额，失败全退。':'正在读取音色模仿价格…'}</p>
+          <p className="text-sm text-[var(--vs-text-muted)]" role={quoteError||recoveryError?'alert':'status'}>{recovering?'正在确认原模仿任务，请勿重复提交。':recoveryError?<>{recoveryError}，为避免重复扣费已关闭新提交。 <button type="button" className="underline" onClick={()=>setRecoveryRevision(value=>value+1)}>重新确认原任务</button></>:quoteError?<>{quoteError}，已关闭提交。 <button type="button" className="underline" onClick={()=>setQuoteRevision(value=>value+1)}>重新读取价格</button></>:quote ? '当前模型：Seed-Audio 1.0 · ¥'+quote.unitPrice+'/分钟，按原始生成时长结算。预留 '+quote.reserveCredits+' 积分（最长120秒），完成退差额，失败全退。':'正在读取音色模仿价格…'}</p>
           <div className="flex justify-center">
             <button
               data-workbench-action="primary"
@@ -621,7 +709,7 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
 
                 </div>
                 <div className="flex items-center gap-2 ml-auto">
-                  <button type="button" data-workbench-action="secondary" onClick={() => void downloadOwnedAudio(result.audioUrl, `模仿配音.${audioConfig.format}`).catch(error=>setError(customerVoiceError(error.message,'音频下载暂时不可用')))}
+                  <button type="button" data-workbench-action="secondary" onClick={() => void downloadOwnedAudio(result.audioUrl, '模仿配音').catch(error=>setError(customerVoiceError(error.message,'音频下载暂时不可用')))}
                     className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--vs-primary)]/15 text-[var(--vs-primary)] border border-[var(--vs-primary)]/30 hover:bg-[var(--vs-primary)]/25 text-sm font-medium transition-colors"
                   >
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -642,6 +730,8 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
               </div>
             </div>
           )}
+
+          <Link href="/voice-studio/history/legacy" className="inline-flex text-sm text-[var(--vs-text-muted)] hover:underline">查看旧记录</Link>
 
           {/* 生成历史记录 */}
           {(history.length > 0 || historyError) && (

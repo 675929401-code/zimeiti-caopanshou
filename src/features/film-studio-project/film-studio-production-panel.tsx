@@ -398,6 +398,7 @@ export function FilmStudioProductionPanel({
   const [error, setError] = useState<ProductionApiError | null>(null);
   const [notice, setNotice] = useState("");
   const [pendingKey, setPendingKey] = useState("");
+  const [finalPreviewIssue, setFinalPreviewIssue] = useState<{ assetId: string; sourceMissing: boolean } | null>(null);
   const [imageModels, setImageModels] = useState<PublicModel[]>([]);
   const [videoModels, setVideoModels] = useState<PublicModel[]>([]);
   const [imageModelId, setImageModelId] = useState("");
@@ -589,6 +590,7 @@ export function FilmStudioProductionPanel({
       && snapshot.jobs.some((job) => job.id === asset.jobId && job.stage === "final_assembly" && job.state === "succeeded"))),
     [snapshot.assets, snapshot.jobs],
   );
+  const finalSourceMissing = finalPreviewIssue?.assetId === finalExportAsset?.id && finalPreviewIssue?.sourceMissing === true;
 
   const finalSubtitleAsset = useMemo(
     () => finalExportAsset ? snapshot.assets.find((asset) => asset.id === finalExportAsset.metadata.subtitleAssetId
@@ -944,6 +946,7 @@ export function FilmStudioProductionPanel({
     const key = `download-${asset.id}`;
     setPendingKey(key);
     setError(null);
+    setNotice("");
     try {
       const response = await fetch(`${endpoint}/download?assetId=${encodeURIComponent(asset.id)}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -963,8 +966,12 @@ export function FilmStudioProductionPanel({
       anchor.click();
       anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+      if (!isSubtitle) setFinalPreviewIssue((current) => current?.assetId === asset.id ? null : current);
       setNotice(isSubtitle ? "已下载这份成片对应的 SRT 字幕。" : "统一成片已从当前项目的稳定资产下载。");
     } catch (downloadError: unknown) {
+      if (!isSubtitle && downloadError instanceof ProductionApiError && downloadError.code === "FILM_EXPORT_SOURCE_MISSING") {
+        setFinalPreviewIssue({ assetId: asset.id, sourceMissing: true });
+      }
       setError(downloadError instanceof ProductionApiError
         ? downloadError
         : new ProductionApiError(downloadError instanceof Error ? downloadError.message : `${label}下载失败`));
@@ -1634,17 +1641,22 @@ export function FilmStudioProductionPanel({
           </div>
           {finalExportAsset && (
             <article className={styles.finalMaster} data-testid="film-studio-final-master">
-              {finalExportAsset.previewUrl ? (
-                <video controls preload="metadata" src={finalExportAsset.previewUrl} />
+              {finalExportAsset.previewUrl && finalPreviewIssue?.assetId !== finalExportAsset.id ? (
+                <video controls preload="metadata" src={finalExportAsset.previewUrl} onError={() => setFinalPreviewIssue((current) => (
+                  current?.assetId === finalExportAsset.id ? current : { assetId: finalExportAsset.id, sourceMissing: false }
+                ))} />
               ) : (
                 <div className={styles.finalMediaUnavailable}>
-                  <AlertTriangle size={24} />
-                  <span>统一成片已登记，但本次预览签名暂不可用；刷新后可恢复。</span>
+                  <AlertTriangle size={24} aria-hidden="true" />
+                  <span>{finalSourceMissing
+                    ? "原文件已无法取回。可凭项目编号联系管理员核对。"
+                    : "预览暂不可用，可以下载并核对原文件。"}</span>
                 </div>
               )}
               <div className={styles.finalCopy}>
                 <div>
-                  <span>统一成片 · 已持久化</span>
+                  <span>{finalSourceMissing
+                    ? "统一成片 · 原文件缺失" : "统一成片"}</span>
                   <h3>项目最终 MP4</h3>
                   <small>
                     {finiteNumber(finalExportAsset.metadata.shotCount, snapshot.shots.length)} 个镜头 · {finiteNumber(finalExportAsset.metadata.totalDurationSeconds, 0).toFixed(1)} 秒 · {fileSizeLabel(finalExportAsset.byteSize)}
@@ -1658,7 +1670,7 @@ export function FilmStudioProductionPanel({
                   {pendingKey === `download-${finalExportAsset.id}`
                     ? <LoaderCircle className={styles.spin} size={15} />
                     : <Download size={15} />}
-                  下载整片
+                  {finalSourceMissing ? "重新核对原文件" : "下载整片"}
                 </button>
                 {finalSubtitleAsset && (
                   <button

@@ -35,7 +35,7 @@ export interface SecurityEventProducerPayload {
 export interface SecurityEventProducerConfigurationStatus {
   state: "configured" | "missing" | "invalid_origin";
   credentialConfigured: boolean;
-  credentialSource: "SECURITY_INTERNAL_KEY";
+  credentialSource: "SECURITY_INTERNAL_KEY" | "SECURITY_EVENT_DELIVERY_KEY";
   failClosed: true;
   receiverOriginConfigured: boolean;
   maxAttempts: number;
@@ -68,8 +68,12 @@ interface SecurityEventReceipt {
   durable?: unknown;
 }
 
+export function getSecurityEventDeliveryKey(): string | null {
+  return getServerSecret("SECURITY_EVENT_DELIVERY_KEY") || getServerSecret("SECURITY_INTERNAL_KEY");
+}
+
 function configuredInternalKey(explicit: string | null | undefined): string | null {
-  const value = explicit === undefined ? getServerSecret("SECURITY_INTERNAL_KEY") : explicit;
+  const value = explicit === undefined ? getSecurityEventDeliveryKey() : explicit;
   return value?.trim() || null;
 }
 
@@ -100,10 +104,11 @@ export function getSecurityEventProducerConfigurationStatus(
   internalKey: string | null | undefined = undefined,
   receiverOrigin: string | null | undefined = undefined,
 ): SecurityEventProducerConfigurationStatus {
-  return producerConfiguration(
-    configuredInternalKey(internalKey),
-    configuredReceiverOrigin(receiverOrigin),
-  );
+  const status = producerConfiguration(configuredInternalKey(internalKey), configuredReceiverOrigin(receiverOrigin));
+  if (internalKey === undefined && getServerSecret("SECURITY_EVENT_DELIVERY_KEY")) {
+    return { ...status, credentialSource: "SECURITY_EVENT_DELIVERY_KEY" };
+  }
+  return status;
 }
 
 function isRetryableStatus(status: number): boolean {

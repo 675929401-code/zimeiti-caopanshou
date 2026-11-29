@@ -57,7 +57,7 @@ function delegatedHandlerImports(source: string, ownerFile: string): Array<{ loc
       const specifier = rawSpecifier.trim();
       if (!specifier || specifier.startsWith("type ")) continue;
       const [importedName, localName = importedName] = specifier.split(/\s+as\s+/u);
-      if (!/^(?:create.*Handler|.*RouteHandler|withAdminAuth|authorizeAdminToken|authorizeAdminCapability|verifyAdminToken|requireCommerceAdmin)$/u.test(importedName)) continue;
+      if (!/^(?:create.*Handler|.*RouteHandler|withAdminAuth|authorizeAdminToken|authorizeAdminCapability|verifyAdminToken|requireCommerceAdmin|memberFeedback)$/u.test(importedName)) continue;
       if (!new RegExp(`\\b${localName}\\s*\\(`, "u").test(source)) continue;
       imports.push({ localName, file: moduleFile });
     }

@@ -5,6 +5,12 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright";
 
+if (process.argv.includes("--patrol-fixture")) {
+  const { runAdminPatrolBrowserFixture } = await import("./lib/admin-ops-browser-fixture.mjs");
+  await runAdminPatrolBrowserFixture("brand");
+  process.exit(0);
+}
+
 const origin = String(process.env.LOCAL_NAV_ORIGIN || "http://127.0.0.1:5000").replace(/\/+$/u, "");
 const token = String(process.env.LOCAL_NAV_ADMIN_TOKEN || "").trim();
 const viewport = { width: 1440, height: 900 };
@@ -26,7 +32,7 @@ const report = {
   origin,
   viewport,
   runtime: null,
-  commandCenter: {},
+  opsPatrol: null,
   brandCenter: null,
   adjacentPages: [],
   screenshots: [],
@@ -89,89 +95,11 @@ try {
     }
   });
 
-  async function waitForCommandView(view) {
-    await page.goto(`${origin}/admin?tab=dashboard&view=${view}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    await page.getByTestId("admin-command-center").waitFor({ state: "visible", timeout: 45_000 });
-    await page.waitForFunction((expected) => {
-      const root = document.querySelector('[data-testid="admin-command-center"]');
-      const active = document.querySelector(`[data-testid="command-center-view-${expected}"]`);
-      return root?.getAttribute("data-view") === expected
-        && root?.getAttribute("aria-busy") === "false"
-        && Boolean(root?.getAttribute("data-snapshot-id"))
-        && active?.getAttribute("aria-current") === "page";
-    }, view, { timeout: 60_000 });
-  }
-
-  async function inspectCommandView(view) {
-    await waitForCommandView(view);
-    const metrics = await page.evaluate(() => {
-      const nav = document.querySelector('[data-testid="command-center-goal-navigation"]');
-      const sections = document.querySelector('[data-testid="command-center-sections"]');
-      if (!(nav instanceof HTMLElement) || !(sections instanceof HTMLElement)) throw new Error("COMMAND_CENTER_LAYOUT_MISSING");
-      const navStyle = getComputedStyle(nav);
-      const navRect = nav.getBoundingClientRect();
-      const buttons = [...nav.querySelectorAll(":scope > button")].map((button) => {
-        const rect = button.getBoundingClientRect();
-        return { top: rect.top, left: rect.left, width: rect.width, height: rect.height };
-      });
-      const panels = [...sections.querySelectorAll(':scope > [data-testid^="command-center-section-"]')];
-      const sectionRect = sections.getBoundingClientRect();
-      const panelRects = panels.map((panel) => {
-        const rect = panel.getBoundingClientRect();
-        const cards = [...panel.querySelectorAll('[data-testid^="command-center-metric-"]')].map((card) => {
-          const cardRect = card.getBoundingClientRect();
-          return { top: cardRect.top, left: cardRect.left, right: cardRect.right, width: cardRect.width };
-        });
-        return {
-          testId: panel.getAttribute("data-testid"),
-          left: rect.left,
-          right: rect.right,
-          width: rect.width,
-          cards,
-          metricColumns: getComputedStyle(panel.querySelector(':scope [data-testid^="command-center-metric-"]')?.parentElement || panel).gridTemplateColumns,
-        };
-      });
-      return {
-        pageOverflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
-        navigation: {
-          display: navStyle.display,
-          gridAutoFlow: navStyle.gridAutoFlow,
-          overflowX: navStyle.overflowX,
-          borderTopWidth: navStyle.borderTopWidth,
-          borderRadius: navStyle.borderRadius,
-          backgroundColor: navStyle.backgroundColor,
-          clientWidth: nav.clientWidth,
-          scrollWidth: nav.scrollWidth,
-          rect: { left: navRect.left, right: navRect.right, width: navRect.width },
-          buttons,
-        },
-        sections: { left: sectionRect.left, right: sectionRect.right, width: sectionRect.width, panelRects },
-      };
-    });
-
-    assert.equal(metrics.pageOverflowX, 0, `${view}:PAGE_HORIZONTAL_OVERFLOW`);
-    assert.equal(metrics.navigation.display, "grid", `${view}:NAV_NOT_GRID`);
-    assert.match(metrics.navigation.gridAutoFlow, /column/u, `${view}:NAV_NOT_HORIZONTAL`);
-    assert.equal(metrics.navigation.buttons.length, 7, `${view}:NAV_BUTTON_COUNT`);
-    assert.ok(Number.parseFloat(metrics.navigation.borderTopWidth) >= 1, `${view}:NAV_CONTAINER_BORDER_MISSING`);
-    assert.ok(Number.parseFloat(metrics.navigation.borderRadius) >= 10, `${view}:NAV_CONTAINER_RADIUS_MISSING`);
-    assert.equal(new Set(metrics.navigation.buttons.map((button) => Math.round(button.top))).size, 1, `${view}:NAV_WRAPPED_TO_MULTIPLE_ROWS`);
-    assert.equal(metrics.sections.panelRects.length, 1, `${view}:EXPECTED_ONE_EVIDENCE_DOMAIN`);
-    const panel = metrics.sections.panelRects[0];
-    assert.ok(panel.width / metrics.sections.width >= 0.985, `${view}:EVIDENCE_DOMAIN_NOT_FULL_WIDTH`);
-    assert.ok(Math.abs(panel.right - metrics.sections.right) <= 2, `${view}:EVIDENCE_DOMAIN_RIGHT_GAP`);
-    const firstRowTop = Math.min(...panel.cards.map((card) => card.top));
-    const firstRow = panel.cards.filter((card) => Math.abs(card.top - firstRowTop) <= 2);
-    assert.ok(firstRow.length >= Math.min(3, panel.cards.length), `${view}:METRICS_NOT_LAID_OUT_HORIZONTALLY`);
-
-    const screenshot = path.join(evidenceDir, `command-center-${view}-1440x900.png`);
-    await page.screenshot({ path: screenshot, fullPage: false });
-    report.screenshots.push(screenshot);
-    report.commandCenter[view] = { ...metrics, screenshot };
-  }
-
-  await inspectCommandView("members");
-  await inspectCommandView("revenue");
+  await page.goto(origin + "/admin?tab=dashboard", { waitUntil: "domcontentloaded" });
+  await page.getByTestId("admin-primary-nav-users").waitFor();
+  await page.waitForFunction(() => new URL(location.href).searchParams.get("tab") === "users");
+  assert.equal(await page.getByTestId("ops-patrol-panel").count(), 0);
+  report.opsPatrol = { retired: true };
 
   await page.goto(`${origin}/admin?tab=general`, { waitUntil: "domcontentloaded", timeout: 60_000 });
   const brandCenter = page.getByTestId("platform-brand-settings");
@@ -228,4 +156,4 @@ try {
   await writeFile(path.join(evidenceDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`, "utf8");
 }
 
-console.log(JSON.stringify({ ok: report.ok, evidenceDir, runtime: report.runtime, commandViews: Object.keys(report.commandCenter), adjacentPages: report.adjacentPages.map((entry) => entry.tab) }, null, 2));
+console.log(JSON.stringify({ ok: report.ok, evidenceDir, runtime: report.runtime, opsPatrol: report.opsPatrol, adjacentPages: report.adjacentPages.map((entry) => entry.tab) }, null, 2));

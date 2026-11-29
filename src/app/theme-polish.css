@@ -508,3 +508,36 @@
     transform: none;
   }
 }
+
+/* Equal side columns anchor the title to the work area on desktop. */
+@media (min-width: 1024px) {
+  [data-theme] .sub-page-header[data-workspace-header] .sub-page-header-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 44%) minmax(0, 1fr);
+  }
+
+  [data-theme] .sub-page-header[data-workspace-header] .sub-page-left {
+    justify-self: start;
+  }
+
+  [data-theme] .sub-page-header[data-workspace-header] .sub-page-heading > div {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  [data-theme] .sub-page-header[data-workspace-header] .sub-page-actions {
+    justify-self: end;
+    max-width: 100%;
+  }
+}
+
+[data-theme] .sub-page-header[data-workspace-header] .sub-page-title {
+  font-weight: 650;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme] .sub-page-header[data-workspace-header] :is(.sub-page-back, .sub-page-open, .sub-page-nav-button) {
+    transition: none;
+    transform: none;
+  }
+}

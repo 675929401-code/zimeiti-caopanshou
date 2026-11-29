@@ -1,3 +1,4 @@
+import { readVideoDispatchEvidence } from "./lib/video-dispatch-evidence.mjs";
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -220,20 +221,15 @@ if (mode === 'inspect') { console.log(JSON.stringify({ phase: 'assets-ready', ..
 let stopNewDispatches = false;
 const outcomes = [];
 async function routingReceipts(clientRequestId, plan) {
-  const texts = [];
-  for (const receiptPath of providerReceiptPaths) {
-    try { texts.push(await fs.readFile(receiptPath, 'utf8')); }
-    catch (error) { if (error.code !== 'ENOENT') throw error; }
-  }
-  return texts.join('\n').split(/\r?\n/).flatMap(line => {
-    let row; try { row = JSON.parse(line); } catch { return []; }
-    if (row.phase !== 'provider_dispatch' || row.clientRequestId !== clientRequestId) return [];
-    const receipt = { modelId: row.modelId, protocol: row.protocol, submittedModel: row.submittedModel || null, submittedWorkflow: row.submittedWorkflow || null, endpointHost: row.endpointHost };
-    receipt.selectedModelMatches = receipt.modelId === plan.internalId && receipt.protocol === plan.protocol;
-    receipt.upstreamModelMatches = (receipt.submittedWorkflow || receipt.submittedModel) === plan.upstreamModel;
-    receipt.endpointMatches = receipt.endpointHost === plan.endpointHost;
-    return [receipt];
+  const receipts = await readVideoDispatchEvidence({
+    readRows: rows, ownerId: userId, requestId: clientRequestId, legacyPaths: providerReceiptPaths,
   });
+  return receipts.map(receipt => ({
+    ...receipt,
+    selectedModelMatches: receipt.modelId === plan.internalId && receipt.protocol === plan.protocol,
+    upstreamModelMatches: (receipt.submittedWorkflow || receipt.submittedModel) === plan.upstreamModel,
+    endpointMatches: receipt.endpointHost === plan.endpointHost,
+  }));
 }
 async function work(plan) {
   const dir = path.join(out, plan.internalId.replace(/[^a-zA-Z0-9_-]/g, '_')); await fs.mkdir(dir, { recursive: true });
@@ -365,7 +361,13 @@ async function work(plan) {
   }
   finally {
     if (entry.clientRequestId) {
-      entry.providerRequests = await routingReceipts(entry.clientRequestId, plan);
+      try {
+        entry.providerRequests = await routingReceipts(entry.clientRequestId, plan);
+      } catch (error) {
+        entry.providerRequests = [];
+        entry.routingEvidenceError = clean(error.message);
+        stopNewDispatches = true;
+      }
       entry.routingVerified = entry.providerRequests.length > 0 && entry.providerRequests.every(x => x.selectedModelMatches && x.upstreamModelMatches && x.endpointMatches);
       if (entry.providerRequests.some(x => !x.selectedModelMatches || !x.upstreamModelMatches || !x.endpointMatches)) { stopNewDispatches = true; entry.routingMismatch = true; }
     }

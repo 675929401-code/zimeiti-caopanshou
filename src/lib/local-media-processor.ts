@@ -1,7 +1,6 @@
 import { promises as fs } from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { runFfmpeg } from "@/lib/video-postprocess";
+import { createMediaTempDir, runFfmpeg } from "@/lib/video-postprocess";
 
 export type LocalMediaAction =
   | "trim"
@@ -82,7 +81,7 @@ async function writeInput(directory: string, input: LocalMediaInput, index: numb
 
 export async function processLocalMedia(options: LocalMediaProcessOptions): Promise<LocalMediaProcessResult> {
   if (!options.inputs.length) throw new Error("至少需要一个视频文件");
-  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "local-media-"));
+  const tempDir = await createMediaTempDir("local-media-");
 
   try {
     const inputPaths = await Promise.all(options.inputs.map((input, index) => writeInput(tempDir, input, index)));
@@ -169,11 +168,11 @@ export async function processLocalMedia(options: LocalMediaProcessOptions): Prom
             "-map", "0:v:0", "-map", "1:a:0", ...commonOutput,
           ]);
         }
-        normalized.push(segment);
+        normalized.push(path.basename(segment));
       }
       const concatList = path.join(tempDir, "concat.txt");
-      await fs.writeFile(concatList, normalized.map((item) => `file '${item.replace(/'/g, "'\\''")}'`).join("\n"), "utf8");
-      await runFfmpeg(["-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", "-movflags", "+faststart", outputPath]);
+      await fs.writeFile(concatList, normalized.map((item) => `file '${item}'`).join("\n"), "utf8");
+      await runFfmpeg(["-y", "-f", "concat", "-i", concatList, "-c", "copy", "-movflags", "+faststart", outputPath]);
       filename = `拼接视频-${Date.now()}.mp4`;
     } else {
       throw new Error("不支持的媒体操作");
@@ -193,7 +192,7 @@ export async function burnSrtSubtitles(
 ): Promise<LocalMediaProcessResult> {
   if (!video.bytes.length) throw new Error("字幕合成需要有效视频");
   if (!subtitles.trim()) throw new Error("字幕内容不能为空");
-  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "local-subtitle-"));
+  const tempDir = await createMediaTempDir("local-subtitle-");
   const inputPath = path.join(tempDir, `input${/^\.[a-z0-9]{1,10}$/i.test(video.extension) ? video.extension : ".mp4"}`);
   const subtitlePath = path.join(tempDir, "captions.srt");
   const outputPath = path.join(tempDir, "output.mp4");

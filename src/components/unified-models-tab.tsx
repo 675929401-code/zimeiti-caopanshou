@@ -3,6 +3,8 @@ import { costMarkupFromMargin } from "@/lib/text-model-pricing";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { modelMutationAttempt, type ModelMutationAttempt } from "@/components/admin/model-mutation-request";
 import UnifiedModelDialog from "./unified-model-dialog";
+import { ModelExchangePanel } from "@/components/admin/model-exchange-panel";
+import { isExchangeType, portableExchangeRow } from "@/lib/model-exchange";
 import AdminVideoValidationDialog from "./admin-video-validation-dialog";
 import AdminImageValidationDialog from "./admin-image-validation-dialog";
 import PlatformConfigurationReleasePanel from "./admin/PlatformConfigurationReleasePanel";
@@ -217,6 +219,7 @@ export default function UnifiedModelsTab({
   const [loading, setLoading] = useState(true);
   const [activeType, setActiveType] = useState<ModelType>("video");
   const [showDialog, setShowDialog] = useState(false);
+  const [showExchange, setShowExchange] = useState(false);
   const [editingModel, setEditingModel] = useState<UnifiedModel | null>(null);
   const [modelDraft, setModelDraft] = useState<Record<string, unknown> | null>(null);
   const [dialogModelType, setDialogModelType] = useState<ModelType>("video");
@@ -231,6 +234,7 @@ export default function UnifiedModelsTab({
   const [showCredentialDetails, setShowCredentialDetails] = useState(false);
   const [modelPoolReleaseRefreshKey, setModelPoolReleaseRefreshKey] = useState(0);
   const [focusReleaseId, setFocusReleaseId] = useState<string | null>(null);
+  const [focusConfigurationId, setFocusConfigurationId] = useState("");
   const [candidateNotice, setCandidateNotice] = useState<ModelCandidateNoticeState | null>(null);
   const [candidateSaving, setCandidateSaving] = useState(false);
   const [candidateUncertain, setCandidateUncertain] = useState(false);
@@ -238,7 +242,10 @@ export default function UnifiedModelsTab({
   const candidateWriteLock = useRef(false);
   const saveAttempt = useRef<ModelMutationAttempt | null>(null);
   useEffect(() => {
-    const candidateId = new URLSearchParams(window.location.search).get("candidateId");
+    const params = new URLSearchParams(window.location.search);
+    const configurationId = params.get("deployment");
+    if (configurationId && /^cfg_[0-9a-f]{12}$/u.test(configurationId)) setFocusConfigurationId(configurationId);
+    const candidateId = params.get("candidateId");
     if (candidateId && /^[a-f0-9-]{36}$/iu.test(candidateId)) setFocusReleaseId(candidateId);
   }, []);
   const [textActions, setTextActions] = useState<Record<string, { busy?: "validate" | "activate"; message?: string; failed?: boolean }>>({});
@@ -274,13 +281,18 @@ export default function UnifiedModelsTab({
     [token],
   );
 
+  const modelRead = useRef(0);
+  const pluginRead = useRef(0);
+
   // ── 加载模型列表 ──
   const loadModels = useCallback(async () => {
+    const read = ++modelRead.current;
     if (!token) return;
     setLoading(true);
     setVideoHealthError("");
     setCredentialHealthError("");
     if (!canManageModels) {
+      setModels(current => current.map(toReadOnlyModel));
       setVideoChannelHealth({});
       setCredentialHealth(null);
       setShowCredentialDetails(false);
@@ -291,42 +303,46 @@ export default function UnifiedModelsTab({
         canManageModels ? fetch("/api/video/channel-health", { headers: authHeaders }) : Promise.resolve(null),
         canManageModels ? fetch("/api/admin/credential-health", { headers: authHeaders }) : Promise.resolve(null),
       ]);
-      if (res.ok) {
-        const data = await res.json();
-        const nextModels = ((data.models || []) as UnifiedModel[]).map(withoutModelSecret);
+      const [modelData, videoData, credentialData] = await Promise.all([
+        res.ok ? res.json() : null,
+        healthRes?.ok ? healthRes.json() : healthRes?.json().catch(() => ({})),
+        credentialRes?.ok ? credentialRes.json() : credentialRes?.json().catch(() => ({})),
+      ]);
+      if (read !== modelRead.current) return;
+      if (modelData) {
+        const nextModels = ((modelData.models || []) as UnifiedModel[]).map(withoutModelSecret);
         setModels(canManageModels ? nextModels : nextModels.map(toReadOnlyModel));
       }
       if (healthRes?.ok) {
-        const data = await healthRes.json();
         const healthMap: Record<string, VideoChannelHealthView> = {};
-        for (const channel of (data.channels || []) as VideoChannelHealthView[]) {
+        for (const channel of (videoData.channels || []) as VideoChannelHealthView[]) {
           if (channel.channelId) healthMap[channel.channelId] = channel;
         }
         setVideoChannelHealth(healthMap);
       } else if (healthRes) {
-        const data = await healthRes.json().catch(() => ({}));
-        setVideoHealthError(data.error || "通道健康状态读取失败");
+        setVideoHealthError(videoData?.error || "通道健康状态读取失败");
       }
       if (credentialRes?.ok) {
-        setCredentialHealth(await credentialRes.json());
+        setCredentialHealth(credentialData);
         setCredentialHealthError("");
       } else if (credentialRes) {
-        const data = await credentialRes.json().catch(() => ({}));
         setCredentialHealth(null);
-        setCredentialHealthError(data.error || "凭据安全状态读取失败");
+        setCredentialHealthError(credentialData?.error || "凭据安全状态读取失败");
       }
     } catch (error) {
-      if (canManageModels) {
+      if (read === modelRead.current && canManageModels) {
         setVideoHealthError(error instanceof Error ? error.message : "通道健康状态读取失败");
         setCredentialHealthError(error instanceof Error ? error.message : "凭据安全状态读取失败");
       }
     } finally {
-      setLoading(false);
+      if (read === modelRead.current) setLoading(false);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, canManageModels]);
+  }, [authHeaders, token, canManageModels]);
 
-  useEffect(() => { loadModels(); }, [loadModels]);
+  useEffect(() => {
+    void loadModels();
+    return () => { modelRead.current += 1; };
+  }, [loadModels]);
 
   useEffect(() => {
     const changed = new Set<string>();
@@ -360,7 +376,9 @@ export default function UnifiedModelsTab({
   // 视频、单条文案、批量与搜索共用 active coze_multifunction_extract。
   // 仅统一配置区负责激活；其余能力只展示同一运行状态，避免角色漂移。
   const loadPlugins = useCallback(async () => {
+    const read = ++pluginRead.current;
     if (!token || !canManagePlugins) {
+      setPluginsLoading(false);
       setSingleTextPlugins([]);
       setBatchTextPlugins([]);
       setVideoPlugins([]);
@@ -374,9 +392,13 @@ export default function UnifiedModelsTab({
         fetch("/api/admin/plugins?role=coze_multifunction_extract", { headers: authHeaders }),
         fetch("/api/admin/plugins?role=cover_workflow", { headers: authHeaders }),
       ]);
-      if (sharedExtractRes.ok) {
-        const data = await sharedExtractRes.json();
-        const plugins = (data.plugins || []) as PluginItem[];
+      const [sharedExtract, cover] = await Promise.all([
+        sharedExtractRes.ok ? sharedExtractRes.json() : null,
+        coverRes.ok ? coverRes.json() : null,
+      ]);
+      if (read !== pluginRead.current) return;
+      if (sharedExtract) {
+        const plugins = (sharedExtract.plugins || []) as PluginItem[];
         setSingleTextPlugins(plugins);
         setBatchTextPlugins(plugins);
         setVideoPlugins(plugins);
@@ -384,16 +406,17 @@ export default function UnifiedModelsTab({
         const activePlugin = plugins.find(p => p.is_active);
         setSelectedSingleTextPluginId(activePlugin?.id || plugins[0]?.id || "");
       }
-      if (coverRes.ok) {
-        const data = await coverRes.json();
-        setCoverPlugins((data.plugins || []) as PluginItem[]);
-      }
+      if (cover) setCoverPlugins((cover.plugins || []) as PluginItem[]);
     } catch { /* ignore */ }
-    finally { setPluginsLoading(false); }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, canManagePlugins]);
+    finally {
+      if (read === pluginRead.current) setPluginsLoading(false);
+    }
+  }, [authHeaders, token, canManagePlugins]);
 
-  useEffect(() => { loadPlugins(); }, [loadPlugins]);
+  useEffect(() => {
+    void loadPlugins();
+    return () => { pluginRead.current += 1; };
+  }, [loadPlugins]);
 
   // ── 保存插件切换（带role，确保互斥逻辑正确） ──
   const handleSavePlugin = async (pluginId: string, role: string, savingKey: string) => {
@@ -563,7 +586,7 @@ export default function UnifiedModelsTab({
     const orders = reordered.map((m, i) => ({ id: String(m.id), sort_order: (i + 1) * 10 }));
 
     setModels((prev) => prev.map((m) => {
-      const order = orders.find((o) => o.id === String(m.id));
+      const order = m.model_type === activeType ? orders.find((o) => o.id === String(m.id)) : undefined;
       return order ? { ...m, sort_order: order.sort_order } : m;
     }));
     setPendingOrderType(activeType);
@@ -1047,7 +1070,7 @@ export default function UnifiedModelsTab({
           setDragOverModelId(null);
           setDragOverPosition("before");
         }}
-        className={`relative rounded-xl border p-4 flex flex-wrap items-center gap-4 transition-all select-none bg-[var(--card)]/95 backdrop-blur-sm shadow-sm ${canManageModels ? "cursor-grab active:cursor-grabbing" : "cursor-default"} ${
+        className={`relative rounded-lg border px-3 py-3 flex flex-wrap items-center gap-3 transition-colors bg-[var(--card)] ${canManageModels ? "cursor-grab active:cursor-grabbing" : "cursor-default"} ${
           isDragging ? "opacity-40 scale-[0.98]" : ""
         } ${
           isDraggedOver && dragOverPosition === "before" ? "border-t-2 border-t-[var(--primary)]" : ""
@@ -1084,7 +1107,7 @@ export default function UnifiedModelsTab({
         }}
       >
         {/* 排序控制：拖拽手柄 + 序号输入 + 置顶 + 上下移动按钮 */}
-        {canManageModels && <div className="flex flex-col items-center gap-0.5 shrink-0 py-1 px-1.5 rounded-lg bg-[var(--muted)]/30 select-none">
+        {canManageModels && !searchQuery.trim() && <div className="flex items-center gap-0.5 shrink-0 rounded-md border border-[var(--border)] px-1 py-0.5 select-none">
           {/* 置顶按钮 */}
           <button
             onClick={() => {
@@ -1103,7 +1126,7 @@ export default function UnifiedModelsTab({
             min={1}
             max={999}
             defaultValue={filteredModels.findIndex((fm) => String(fm.id) === modelId) + 1}
-            key={`order-${modelId}-${filteredModels.length}`}
+            key={`order-${modelId}-${m.sort_order}`}
             className="w-10 text-center text-xs rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] py-0.5 focus:border-[var(--primary)] focus:outline-none"
             title="输入序号（第几位）后回车调整，再点击保存排序"
             onKeyDown={(e) => {
@@ -1205,11 +1228,11 @@ export default function UnifiedModelsTab({
             {/* 协议标签(视频) */}
             {mt === "video" && m.protocol_type && (
               <span className="text-xs px-2 py-0.5 rounded-full bg-gray-500/10 text-gray-500 font-medium">
-                {String(m.protocol_type).toUpperCase()}
+                {m.protocol_type}
               </span>
             )}
           </div>
-          <div className="text-xs text-[var(--muted-foreground)] mt-1 break-all">
+          <div className="text-xs text-[var(--muted-foreground)] mt-1 break-words">
             {canManageModels && modelName && <span className="mr-2">{modelName}</span>}
             {mt === "text" && description && <span className="mr-2">· {description}</span>}
             {mt === "text" && category && category !== "通用" && <span className="mr-2">· {category}</span>}
@@ -1298,6 +1321,13 @@ export default function UnifiedModelsTab({
     );
   };
 
+  const focusCredential = canManageModels && focusConfigurationId
+    ? credentialHealth?.credentials.find(item => item.credentialId === focusConfigurationId)
+    : undefined;
+  const focusedModel = focusCredential && models.find(model =>
+    String(model.id) === focusCredential.modelId &&
+    model.model_type === (focusCredential.kind === "image" ? "drawing" : focusCredential.kind));
+
   const tc = MODEL_TYPE_CONFIG[activeType];
   const ModelHelpContainer = isExtractTab ? "div" : "details";
   const ModelHelpHeading = isExtractTab ? "p" : "summary";
@@ -1305,17 +1335,20 @@ export default function UnifiedModelsTab({
   return (
     <div className="space-y-4">
       {/* ── 标题区 ── */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-lg font-bold">模型资源池</h3>
+          <h3 className="text-xl font-semibold">模型资源池</h3>
           <p className="text-sm text-[var(--muted-foreground)] mt-1">
             {canManageModels
-              ? "管理模型接口、凭据、价格、能力声明和真实验收，不在这里配置工作台展示"
+              ? "添加模型并核对接口与报价。发布后的模型可分配到工作台。"
               : "查看已开放模型的名称、类型、启用状态、公开能力和用户售价"}
           </p>
         </div>
         {isExtractTab && canManagePlugins && <a href="/admin?tab=workspace-models&project=tools" className="px-4 py-2 rounded-lg border border-[var(--border)] text-sm font-medium hover:bg-[var(--accent)]">添加与管理插件</a>}
         {!isExtractTab && canManageModels && (
+          <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setShowExchange(true)} disabled={candidateSaving || candidateUncertain || pendingOrders.length > 0}
+            className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm font-medium hover:bg-[var(--accent)] disabled:opacity-50">批量导入与导出</button>
           <button
             onClick={() => handleAdd(activeType)}
             disabled={candidateSaving || candidateUncertain}
@@ -1326,8 +1359,26 @@ export default function UnifiedModelsTab({
             </svg>
             添加{activeType === "drawing" ? "绘图模型" : activeType === "text" ? "对话模型" : activeType === "video" ? "视频模型" : "语音模型"}
           </button>
+          </div>
         )}
       </div>
+
+      {canManageModels && focusConfigurationId && (
+        <section aria-label="模型部署配置" className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-sm">
+          <h4 className="font-semibold">模型部署配置</h4>
+          <p className="mt-1 break-all font-mono text-xs text-[var(--muted-foreground)]">{focusConfigurationId}</p>
+          {focusedModel ? (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="break-words font-semibold">{focusedModel.name || focusedModel.display_name}</p>
+                <p className="break-all text-xs text-[var(--muted-foreground)]">{focusedModel.model_name}</p>
+              </div>
+              <button type="button" disabled={candidateSaving || candidateUncertain} onClick={() => handleEdit(focusedModel)}
+                className="font-semibold text-[var(--primary)] underline disabled:opacity-50">编辑此部署</button>
+            </div>
+          ) : <p className="mt-2">{loading ? "正在查找配置…" : credentialHealthError || "当前模型池中找不到此部署。请刷新模型列表后重新打开。"}</p>}
+        </section>
+      )}
 
       {canManageModels && !isExtractTab && <ModelCandidateNotice
         state={candidateNotice}
@@ -2031,10 +2082,27 @@ export default function UnifiedModelsTab({
           onPublished={() => { void loadModels(); onModelsChange?.(); }}
         />
       )}
+      {canManageModels && token && showExchange && isExchangeType(activeType) && (
+        <ModelExchangePanel token={token} models={models.map(model => ({ ...model }))} activeType={activeType}
+          onClose={() => setShowExchange(false)}
+          onStaged={(id) => {
+            setShowExchange(false);
+            setFocusReleaseId(id);
+            setCandidateNotice({ kind: "staged", receipt: { id, version: null }, message: "批量候选已保存，请核对发布差异。" });
+            setModelPoolReleaseRefreshKey(value => value + 1);
+          }}
+        />
+      )}
       {canManageModels && showDialog && (
         <UnifiedModelDialog
           model={editingModel as Record<string, unknown> | null}
           initialDraft={modelDraft || undefined}
+          credentialSources={editingModel ? [] : models.flatMap(model => {
+            if (model.model_type !== dialogModelType || model.is_active === false || model.is_hidden === true) return [];
+            if (!isExchangeType(model.model_type)) return [];
+            const row = portableExchangeRow(model.model_type, { ...model });
+            return row?.credential_source ? [row] : [];
+          })}
           modelType={dialogModelType as "drawing" | "text" | "video"}
           onSave={handleSave}
           onClose={() => { if (!candidateWriteLock.current) { setShowDialog(false); setEditingModel(null); } }}

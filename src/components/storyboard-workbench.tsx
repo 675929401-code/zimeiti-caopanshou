@@ -13,6 +13,7 @@ import { updateVideoConfirmationMap } from "@/lib/video-task-progress";
 import { publicVideoModelCompatibilityCode } from "@/lib/video-model-public-status";
 import { buildStoryboardThreeViewPrompt, storyboardFirstThreeViewInput } from "@/lib/storyboard-visual-asset-three-view";
 import { prepareStoryboardVideo } from "@/lib/storyboard-video-preparation";
+import { STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
 import { resolveStoryboardVideoSameKeyRetryAttempt } from "@/lib/storyboard-video-retry";
 import { storyboardProjectAutosaveFingerprint, STORYBOARD_AUTOSAVE_MIN_INTERVAL_MS, STORYBOARD_MONITOR_CHECKPOINT_MS } from "@/lib/storyboard-project-autosave";
 import { removeStoryboardReference } from "@/lib/storyboard-reference-removal";
@@ -35,6 +36,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Save,
   Square,
   Sparkles,
   Trash2,
@@ -52,7 +54,9 @@ import "@/app/storyboard-workbench/visual-assets/visual-assets-page.css";
 import { GeneratedImageReferenceSchema, generatedImageReferenceUri, generatedImagePreviewUrl, type GeneratedImageReference } from "@/lib/generated-image-reference";
 import { useApp } from "@/contexts/app-context";
 import { resolveWorkbenchIdentity, workbenchUserStorageKey, type WorkbenchIdentity } from "@/lib/workbench-user-storage";
+import { stageStoryboardVideoWorkflowDraft } from "@/lib/video-workflow-draft";
 import { NavButton, SubPageHeader } from "@/components/sub-page-header";
+import { FeedbackEntry } from "@/components/member-feedback-composer";
 import { StoryboardEditorViewport } from "./storyboard-editor-viewport";
 import { StoryboardVisualAssetsDrawer, type DrawerVisualAsset, type DrawerVisualAssetMutation, type DrawerVisualAssetInput, type ImportReferenceImage } from "@/components/storyboard-visual-assets-drawer";
 import type { StoryboardPresetPublic } from "@/lib/storyboard-preset-assets";
@@ -88,7 +92,7 @@ import { MEDIA_CANCEL_DEADLINE_MS, providerMediaUrl, readMediaStreamWithDeadline
 import { storyboardRecoveryStorageKey, readStoryboardRecovery, readStoryboardRecoveryConflicts, clearStoryboardWorkspaceRecovery, writeStoryboardRecovery, storyboardRecoveryContentFingerprint, inspectStoryboardRecoveryEdits, preserveStoryboardRecoveryConflict } from "@/lib/storyboard-workspace-recovery";
 import { useStoryboardProjects } from "@/hooks/use-storyboard-projects";
 import { useUnsavedWorkWarning } from "@/hooks/use-unsaved-work-warning";
-import { readStoryboardPageDraft, writeStoryboardPageDraft } from "@/lib/storyboard-page-draft";
+import { readStoryboardPreferences, writeStoryboardPreferences } from "@/lib/storyboard-preferences";
 import type { StoryboardAgentOutputSegment } from "@/lib/storyboard-agent-output";
 import {
   StoryboardWardrobePlanSchema,
@@ -145,7 +149,8 @@ import {
   type VideoTokenPublicPricing,
   getVideoResolutionCapabilities,
   getVideoTargetDurationOptions,
-  resolveVideoResolution,
+  resolveVideoCharge,
+  videoChargeInMinorUnits,
 } from "@/lib/video-model-capabilities";
 import { compactPublicVideoModelName } from "@/lib/video-history-presentation";
 import { MediaHistoryWorkspace } from "@/components/media-history-workspace";
@@ -532,6 +537,7 @@ type VideoModel = {
   resolutionLabels?: Record<string, string>;
   aspectRatios: WorkbenchRatio[];
   billingUnit: "per_use" | "output_second" | "token";
+  explicitlyFree?: boolean;
   tokenPricing?: VideoTokenPublicPricing;
   workspaceSurfaces: string[];
   supportsRemoteCancel: boolean;
@@ -757,6 +763,7 @@ function normalizeVideoModel(record: ModelApiRecord): VideoModel {
     resolutionLabels: resolutionCapabilities.labels,
     aspectRatios: ratios.length > 0 ? ratios : ["16:9", "9:16"],
     billingUnit,
+    explicitlyFree: capabilities.explicitlyFree === true,
     tokenPricing,
     workspaceSurfaces: stringList(capabilities.workspaceSurfaces, record.workspaceSurfaces),
     supportsRemoteCancel: firstBoolean(false, capabilities.supportsRemoteCancel, record.supportsRemoteCancel, record.supports_remote_cancel),
@@ -1146,6 +1153,11 @@ function hasValidatedImage(card: WorkbenchCard) {
   return !card.imageMediaState && card.imageStatus === "done" && Boolean(card.imageUrl) && Boolean(card.imageValidatedAt);
 }
 
+function storyboardVideoHandoffImage(card: WorkbenchCard) {
+  return hasValidatedImage(card) && card.imageDeliveryMode === "provider_url" && card.imageRef?.recordId === card.imageRecordId
+    && !card.imageRecoveryReady && !card.imageRetryBlocked && card.imageReferenceState !== "stale" ? card.imageRef : undefined;
+}
+
 /** Cloud hydrate can preserve done/receipt IDs while explicitly rejecting media. */
 function isStoryboardChainHydratedReadback(card: WorkbenchCard | undefined, owned: boolean) {
   if (!card || card.imageError || card.imageRetryBlocked || card.imageMediaState) return false;
@@ -1191,6 +1203,34 @@ function imageAttemptNeedsResolution(card: WorkbenchCard) {
     || card.imageRetryBlocked === true;
 }
 
+function summarizeImageBatchOutcome(cards: WorkbenchCard[], cardIds: string[]) {
+  const counts = { done: 0, failed: 0, generating: 0, delivering: 0, uncertain: 0, unavailable: 0, notSubmitted: 0 };
+  const cardsById = new Map(cards.map((card) => [card.id, card]));
+  for (const id of cardIds) {
+    const card = cardsById.get(id);
+    if (!card) { counts.notSubmitted += 1; continue; }
+    if (isUnavailableCompletedInlineImage(card) || isUnavailableCompletedStoryboardImage(card)) counts.unavailable += 1;
+    else if (card.imageRetryBlocked) counts.uncertain += 1;
+    else if (card.imageRecoveryReady || isImageValidationPending(card)) counts.delivering += 1;
+    else if (hasValidatedImage(card)) counts.done += 1;
+    else if (card.imageStatus === "queued" || card.imageStatus === "running") counts.generating += 1;
+    else if (card.imageStatus === "failed") counts.failed += 1;
+    else if (card.imageStatus === "done") counts.uncertain += 1;
+    else counts.notSubmitted += 1;
+  }
+  const parts = [`成功${counts.done}个`, `失败${counts.failed}个`];
+  if (counts.generating) parts.push(`生成中${counts.generating}个`);
+  if (counts.delivering) parts.push(`待交付${counts.delivering}个`);
+  if (counts.uncertain) parts.push(`待核对${counts.uncertain}个`);
+  if (counts.unavailable) parts.push(`已生成但原图不可用${counts.unavailable}个`);
+  if (counts.notSubmitted) parts.push(`未提交${counts.notSubmitted}个`);
+  const ongoing = counts.generating + counts.delivering + counts.uncertain > 0;
+  let guidance = "";
+  if (counts.uncertain || counts.unavailable) guidance = "。请打开对应分段核对原任务与费用，勿重复提交";
+  else if (ongoing) guidance = "。可在对应分段查看后续进度，勿重复提交";
+  return `批量生图${ongoing ? "进度" : "结束"}：${parts.join("，")}${guidance}`;
+}
+
 function storyboardCardVideoInputIssue(model: VideoModel | undefined, card: WorkbenchCard, run: WorkbenchRun) {
   if (!model) return "视频模型尚未加载";
   const resolved = resolveStoryboardAutomaticVideoInputs(model, card);
@@ -1199,9 +1239,9 @@ function storyboardCardVideoInputIssue(model: VideoModel | undefined, card: Work
   if (resolved.usesStoryboardImage || resolved.requiresStoryboardImage) {
     if (card.imageReferenceState === "stale") return "参考已更换，请先重新生成分镜；旧图和旧视频仍保留。";
     if (!hasValidatedImage(card)) return isImageValidationPending(card) ? "正在加载/验证本段分镜图，验证完成后将自动解锁视频。" : imageAttemptNeedsResolution(card) ? "原分镜请求或费用尚未确认，请先查询原任务。" : "请先生成并加载本段分镜图。";
-    if (card.imageDeliveryMode === "inline_ephemeral") return "请先保存本段分镜图，再生成视频。";
     const ratioIssue = storyboardImageRatioIssue(card, effectiveImageRatio(run), run.ratio, model);
     if (ratioIssue) return ratioIssue;
+    if (resolved.requiresStoryboardImage && needsStoryboardBoardExport(card)) return "";
   }
   return resolved.issue;
 }
@@ -1219,7 +1259,10 @@ async function mediaUrlToDataUrl(url: string) {
   });
 }
 
-function createRun(cardCount = 3): WorkbenchRun {
+const DEFAULT_STORYBOARD_PROJECT_TITLE = "未命名分镜项目";
+const DEFAULT_STORYBOARD_CARD_COUNT = 3;
+
+function createRun(cardCount = DEFAULT_STORYBOARD_CARD_COUNT): WorkbenchRun {
   const now = Date.now();
   return {
     id: createId("storyboard-run"),
@@ -1234,10 +1277,18 @@ function createRun(cardCount = 3): WorkbenchRun {
     wardrobePlan: undefined,
     visualAssetPlan: { mode: "off", assets: [] },
     cards: Array.from({ length: cardCount }, (_, index) => createCard(index + 1)),
-    title: "未命名分镜项目",
+    title: DEFAULT_STORYBOARD_PROJECT_TITLE,
   };
 }
 
+function hasStoryboardProjectContent(run: WorkbenchRun): boolean {
+  return run.title !== DEFAULT_STORYBOARD_PROJECT_TITLE
+    || run.cards.length !== DEFAULT_STORYBOARD_CARD_COUNT
+    || Boolean(run.directorIntake || run.wardrobePlan || run.environmentGroups?.length || run.visualAssetPlan?.assets?.length
+      || run.visualAssetWorkspace?.drafts?.length || run.visualAssetWorkspace?.candidates?.length)
+    || run.cards.some(card => Boolean(card.narration || card.imagePrompt || card.videoPrompt
+      || card.imageExactText || card.videoInputs || card.referenceImageUrls.length || card.visualAssetRefs?.length));
+}
 
 function normalizeVideoContract(value: unknown): WorkbenchVideoContract | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -1263,6 +1314,7 @@ function normalizeLegacyImageError(value: unknown, recoveryPending: boolean) {
 }
 
 function storyboardProjectSnapshotMatches(run: WorkbenchRun, confirmed: string): boolean {
+  if (!confirmed.startsWith(run.id + ":")) return false;
   try {
     return confirmed === run.id + ":" + JSON.stringify(createStoryboardPersistenceSnapshot(run));
   } catch {
@@ -1270,6 +1322,10 @@ function storyboardProjectSnapshotMatches(run: WorkbenchRun, confirmed: string):
     return false;
   }
 }
+
+// Only the source history entry can resume an explicit same-tab video handoff.
+// A document reload releases this reference along with the unsaved text.
+let videoHandoffSource: { entryId: string; owner: string; run: WorkbenchRun } | undefined;
 
 function isUnsubmittedReferencePreflightFailure(card: Partial<WorkbenchCard>): boolean {
   if (card.imageStatus !== "failed" || card.videoStatus !== "idle"
@@ -1646,18 +1702,12 @@ function effectiveImageResolution(model?: ImageModel, requested = "") {
   return capabilities.resolutionOptions.find((value) => value === requested) || preferredStoryboardImageResolution(model);
 }
 
-function effectiveVideoPrice(model?: VideoModel, requested = "") {
-  if (!model) return 0;
-  return resolveVideoResolution(model, requested).publicPrice;
-}
-
 function effectiveVideoCharge(model?: VideoModel, requested = "", duration?: number) {
   if (!model) return 0;
   if (model.billingUnit === "token") return Number.NaN;
-  const unitPrice = effectiveVideoPrice(model, requested);
-  return model.billingUnit === "output_second"
-    ? unitPrice * effectiveVideoDuration(model, duration)
-    : unitPrice;
+  if (model.explicitlyFree) return 0;
+  const charge = resolveVideoCharge(model, requested, effectiveVideoDuration(model, duration)).publicPrice;
+  return videoChargeInMinorUnits(charge) / 100;
 }
 
 function videoResolutionDisplayLabel(model: VideoModel | undefined, resolution: string) {
@@ -1709,7 +1759,6 @@ function UserStoryboardWorkbench({
   const [freshWorkspace, setFreshWorkspace] = useState(false);
   const requestedProjectId = freshWorkspace ? "" : requestedEntryProjectId;
   const { token, userId } = identity;
-  const storyboardDraftKey = `storyboard:page-draft:v1:${userId}`;
   const initialReferenceBlockedRef = useRef(new Set<string>());
   const initialReferenceAdoptionRef = useRef(false);
   const [tokenChargeConsent, setTokenChargeConsent] = useState<{ modelId: string; priceVersion: string; amount: string } | null>(null);
@@ -1749,27 +1798,10 @@ function UserStoryboardWorkbench({
   const cloudReady = cloud.ready;
   const [run, setRun] = useState<WorkbenchRun>(() => {
     const base = createRun();
-    if (requestedEntryProjectId || historyPage) return base;
-    const draft = readStoryboardPageDraft(typeof window === "undefined" ? null : localStorage, storyboardDraftKey);
-    if (!draft) return base;
-    const count = Math.min(40, Math.max(base.cards.length, ...draft.cards.map(card => card.order)));
-    const cards = Array.from({ length: count }, (_, index) => {
-      const order = index + 1;
-      const card = base.cards[index] ?? createCard(order);
-      const saved = draft.cards.find(item => item.order === order);
-      return saved ? { ...card, ...saved } : card;
-    });
-    const ratio = draft.ratio === "16:9" || draft.ratio === "9:16" || draft.ratio === "1:1" ? draft.ratio : undefined;
-    return {
-      ...base,
-      cards,
-      ...(ratio ? { ratio } : {}),
-      ...(draft.imageResolution ? { imageResolution: draft.imageResolution } : {}),
-      ...(draft.videoResolution ? { videoResolution: draft.videoResolution } : {}),
-      ...(draft.videoDuration ? { videoDuration: draft.videoDuration } : {}),
-      ...(draft.imageModelId ? { imageModelId: draft.imageModelId } : {}),
-      ...(draft.videoModelId ? { videoModelId: draft.videoModelId } : {}),
-    };
+    if (view !== "workbench" || requestedEntryProjectId || historyPage || typeof window === "undefined") return base;
+    if (videoHandoffSource?.entryId && window.history.state?.storyboardReturnId === videoHandoffSource.entryId
+      && videoHandoffSource.owner === userId + "\0" + token) return videoHandoffSource.run;
+    return { ...base, ...readStoryboardPreferences(userId) };
   });
   const [referenceDisplayMode, setReferenceDisplayMode] = useState<"normal" | "reference" | "chained">("normal");
   const referenceDisplayContextRef = useRef("");
@@ -1784,6 +1816,7 @@ function UserStoryboardWorkbench({
   const [modelCatalogReloadKey, setModelCatalogReloadKey] = useState(0);
   const [batchMode, setBatchMode] = useState<BatchMode>("");
   const [videoBatchOutcome, setVideoBatchOutcome] = useState<{ workspaceGeneration: number; runId: string; owner: string; cardIds: string[] } | null>(null);
+  const [imageBatchOutcome, setImageBatchOutcome] = useState<{ workspaceGeneration: number; runId: string; owner: string; cardIds: string[] } | null>(null);
   const batchAuthorizationRef = useRef<StoryboardBatchAuthorization | null>(null);
   const continuousAuthorizationRef = useRef<ContinuousProductionAuthorization | null>(null);
   const continuousBusyRef = useRef(false);
@@ -2010,6 +2043,20 @@ function UserStoryboardWorkbench({
     }
     return saved;
   }, [cloud.save, token, userId]);
+
+  const saveCurrentProjectDraft = useCallback(async () => {
+    const current = runRef.current;
+    const owner = userId + "\0" + token;
+    if (!current.title.trim() || !contextReadyRef.current || navigationRef.current) return;
+    const stillCurrent = () => scopeMountedRef.current && runRef.current.id === current.id && imageDownloadOwnerRef.current === owner;
+    const unconfirmedNotice = "项目保存未确认，当前编辑仍在页面，请重试。";
+    try {
+      const saved = await saveStoryboardProject(createStoryboardPersistenceSnapshot(current), true);
+      if (stillCurrent()) setNotice(previous => saved ? (previous === unconfirmedNotice ? "" : previous) : unconfirmedNotice);
+    } catch (error) {
+      if (stillCurrent()) setNotice(error instanceof Error ? error.message : "项目保存失败，请重试。");
+    }
+  }, [saveStoryboardProject, token, userId]);
   const imageDownloadOperationsRef = useRef(new ImageDownloadOperations(() => scopeMountedRef.current ? imageDownloadOwnerRef.current : null));
   useEffect(() => () => imageDownloadOperationsRef.current.cancelAll(), [userId, token]);
 
@@ -2182,6 +2229,7 @@ function UserStoryboardWorkbench({
   useEffect(() => {
     if (view !== "workbench" || !storageReady || !contextReadyRef.current || !recoveryKeyRef.current || recoveryOverwriteBlockedRef.current) return;
     if (run.id !== runRef.current.id) return;
+    if (!confirmedProjectSnapshot.startsWith(run.id + ":") && !submittedRunIdsRef.current.has(run.id) && !hasSubmittedWork(run)) return;
     try {
       writeStoryboardRecovery(sessionStorage, recoveryKeyRef.current, createStoryboardPersistenceSnapshot(run), confirmedRecoveryBaseRef.current);
     } catch { setNotice("当前内容仍在页面中，但浏览器恢复存储已满或不可用，请保存项目。"); }
@@ -2204,7 +2252,7 @@ function UserStoryboardWorkbench({
     // the user explicitly saves or starts a generation attempt. Previously any
     // input created an account project after 1.2s and brought stale drafts back
     // on the next visit.
-    const shouldPersist = submittedRunIdsRef.current.has(run.id) || hasSubmittedWork(run);
+    const shouldPersist = confirmedProjectSnapshot.startsWith(run.id + ":") || submittedRunIdsRef.current.has(run.id) || hasSubmittedWork(run);
     if (!shouldPersist || storyboardProjectSnapshotMatches(run, confirmedProjectSnapshot)) { clearPending(); return; }
     let monitorOnly = false;
     try {
@@ -2237,18 +2285,16 @@ function UserStoryboardWorkbench({
 
   useEffect(() => () => { if (projectAutosaveRef.current) window.clearTimeout(projectAutosaveRef.current.timer); projectAutosaveRef.current = null; }, []);
   useEffect(() => {
-    if (requestedEntryProjectId || historyPage) return;
-    const timer = window.setTimeout(() => writeStoryboardPageDraft(typeof window === "undefined" ? null : localStorage, storyboardDraftKey, {
-      ratio: run.ratio,
-      imageResolution: run.imageResolution,
-      videoResolution: run.videoResolution,
-      videoDuration: run.videoDuration,
-      imageModelId: run.imageModelId,
-      videoModelId: run.videoModelId,
-      cards: run.cards.map(card => ({ order: card.order, narration: card.narration, imagePrompt: card.imagePrompt, videoPrompt: card.videoPrompt })),
-    }), 300);
-    return () => window.clearTimeout(timer);
-  }, [requestedEntryProjectId, historyPage, run, storyboardDraftKey]);
+    if (view !== "workbench") return;
+    try { localStorage.removeItem(`storyboard:page-draft:v1:${userId}`); } catch { /* Legacy content is never loaded. */ }
+    videoHandoffSource = undefined;
+  }, [view, userId, token]);
+
+  const { imageModelId, videoModelId, ratio, imageResolution, videoResolution, videoDuration } = run;
+  useEffect(() => {
+    if (view !== "workbench" || requestedEntryProjectId || historyPage || !storageReady) return;
+    writeStoryboardPreferences(userId, { imageModelId, videoModelId, ratio, imageResolution, videoResolution, videoDuration });
+  }, [view, requestedEntryProjectId, historyPage, storageReady, userId, imageModelId, videoModelId, ratio, imageResolution, videoResolution, videoDuration]);
 
   useEffect(() => {
     if (!storageReady) return;
@@ -2812,7 +2858,7 @@ function UserStoryboardWorkbench({
     const clientIdempotencyKey = String(card.imageClientRequestId || "").trim();
     const clientTraceId = deriveStoryboardImageTraceId(card);
     if (!token || !clientIdempotencyKey || !clientTraceId) return null;
-    const query = new URLSearchParams({ clientIdempotencyKey, clientTraceId });
+    const query = new URLSearchParams({ clientIdempotencyKey, clientTraceId, surface: "storyboard-workbench" });
     const { response, data } = await fetchStoryboardJson<StoryboardImageAttemptStatus>(`/api/image/status?${query.toString()}`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
@@ -2871,7 +2917,7 @@ function UserStoryboardWorkbench({
     if (!token || !scopeMountedRef.current || !contextReadyRef.current || navigationRef.current || boardExportLocksRef.current.has(cardId) || imageSubmissionsRef.current.has(cardId) || videoSubmissionsRef.current.has(cardId) && !ownsVideoPreparation) return false;
     const beforeRun = runRef.current;
     const before = beforeRun.cards.find(card => card.id === cardId);
-    if (!before || !needsStoryboardBoardExport(before) || !hasValidatedImage(before) || isActiveVideoStatus(before.videoStatus)) return false;
+    if (!before?.imageRecordId || !needsStoryboardBoardExport(before) || !hasValidatedImage(before) || isActiveVideoStatus(before.videoStatus)) return false;
     const originalUrl = before.imageUrl!;
     const owner = userId + "\0" + token;
     if (originalUrl.startsWith("blob:") && !ephemeralImageUrlsRef.current.has(originalUrl)) { setNotice("原临时分镜图不属于当前页面，未保存。"); return false; }
@@ -2880,6 +2926,10 @@ function UserStoryboardWorkbench({
     boardExportLocksRef.current.add(cardId); setExportingBoardIds(new Set(boardExportLocksRef.current));
     let attemptedPatch: Partial<WorkbenchCard> | undefined;
     try {
+      if (!await saveStoryboardProject(createStoryboardPersistenceSnapshot(beforeRun), true)) {
+        throw new Error("分镜记录尚未保存，原图仍保留，请重试。");
+      }
+      if (!stillCurrent()) return false;
       const owned = await saveStoryboardBoardOriginal({ userId, runId: beforeRun.id, cardId, recordId: before.imageRecordId || "", url: originalUrl,
         width: before.imageWidth || 0, height: before.imageHeight || 0, token, cache: boardExportCacheRef.current, stillCurrent,
         readOriginal: async url => readStoryboardBoardBlob(originalBoardBlobsRef.current, url, { owner, runId: beforeRun.id, cardId, recordId: before.imageRecordId || "" }),
@@ -3063,7 +3113,7 @@ function UserStoryboardWorkbench({
       for (const attempt of attempts) {
         if (!stillOwned()) return;
         const originalContextId = attempt.referenceSessionId || attempt.projectId!;
-        const query = new URLSearchParams({ clientIdempotencyKey: attempt.clientIdempotencyKey, clientTraceId: attempt.clientTraceId });
+        const query = new URLSearchParams({ clientIdempotencyKey: attempt.clientIdempotencyKey, clientTraceId: attempt.clientTraceId, surface: "storyboard-workbench" });
         const readReceipt = async (): Promise<ImageDeliveryRecoveryStatus> => {
           const response = await fetch(`/api/image/status?${query}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(20_000) });
           const receipt = await response.json() as ImageDeliveryRecoveryStatus;
@@ -3079,7 +3129,7 @@ function UserStoryboardWorkbench({
           // This is the original key's persistence recovery, never a fresh
           // provider submission. The server rechecks checkpoint and lease.
           const resumed = await fetch("/api/image/generate", { method: "POST",
-            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", [STORYBOARD_WORKSPACE_HEADER]: STORYBOARD_WORKSPACE_SURFACE },
             body: JSON.stringify(body), signal: AbortSignal.timeout(240_000) });
           const result = await resumed.json() as { error?: string; message?: string };
           if (!stillOwned()) return;
@@ -3261,7 +3311,7 @@ function UserStoryboardWorkbench({
       // Persist and read back before dispatch. Timeout, parsing errors and reload retain this exact request.
       updateAssetAttempts([attempt]);
       const response = await fetch("/api/image/generate", {
-        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(320_000),
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, [STORYBOARD_WORKSPACE_HEADER]: STORYBOARD_WORKSPACE_SURFACE }, signal: AbortSignal.timeout(320_000),
         body: JSON.stringify({ prompt: input.threeView ? generationPrompt : buildVisualAssetPrompt(input.role, generationPrompt), mode: "local", modelId: model.id,
           style: "", aspectRatio: attempt.ratio, resolution: attempt.resolution, referenceImageUrls: referenceUrls.map(item => item.previewUrl),
           referenceUsage: input.role === "character" || input.role === "pet" ? "character-identity" : "general",
@@ -5010,7 +5060,7 @@ function UserStoryboardWorkbench({
           imageProviderDispatched = true;
           const response = await fetch("/api/image/generate", {
             method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, [STORYBOARD_WORKSPACE_HEADER]: STORYBOARD_WORKSPACE_SURFACE },
             signal: AbortSignal.timeout(320_000),
             body: JSON.stringify({
               prompt: requestSnapshot.prompt,
@@ -5315,7 +5365,7 @@ function UserStoryboardWorkbench({
     imageAutoResumeTimersRef.current.clear();
   }, []);
 
-  const pollVideo = useCallback(async (cardId: string, taskId: string, modelId: string, contentUrl: string, signal: AbortSignal) => {
+  const pollVideo = useCallback(async (cardId: string, taskId: string, modelId: string, signal: AbortSignal) => {
     type StatusPayload = {
       status?: string;
       videoUrl?: string;
@@ -5460,7 +5510,7 @@ function UserStoryboardWorkbench({
     const streamParams = new URLSearchParams({
       taskId,
       modelId,
-      contentUrl,
+      surface: "storyboard-workbench",
     });
     let closeStream: (() => void) | undefined;
     try {
@@ -5530,7 +5580,7 @@ function UserStoryboardWorkbench({
       if (attempt > 0) await abortableDelay(VIDEO_POLL_INTERVAL_MS, signal);
       if (!isCurrentVideoTask()) return null;
       try {
-        const params = new URLSearchParams({ taskId, modelId, contentUrl });
+        const params = new URLSearchParams({ taskId, modelId, surface: "storyboard-workbench" });
         const { response, data } = await fetchStoryboardJson<StatusPayload>(`/api/video/status?${params.toString()}`, {
           headers: { Authorization: `Bearer ${token}` },
           signal,
@@ -5557,14 +5607,14 @@ function UserStoryboardWorkbench({
     throw new Error("已停止自动查询：长时间未取得任务最终状态，可继续查询或终止任务");
   }, [cacheCompletedStoryboardVideo, patchCard, rememberVideoConfirmation, token, userId]);
 
-  const startPolling = useCallback(async (cardId: string, taskId: string, modelId: string, contentUrl = "") => {
+  const startPolling = useCallback(async (cardId: string, taskId: string, modelId: string) => {
     if (pollingTasksRef.current.has(taskId)) return null;
     pollingTasksRef.current.add(taskId);
     patchCard(cardId, { videoMonitoringPaused: undefined });
     const controller = new AbortController();
     videoPollControllersRef.current.set(taskId, controller);
     try {
-      return await pollVideo(cardId, taskId, modelId, contentUrl, controller.signal);
+      return await pollVideo(cardId, taskId, modelId, controller.signal);
     } finally {
       pollingTasksRef.current.delete(taskId);
       if (videoPollControllersRef.current.get(taskId) === controller) videoPollControllersRef.current.delete(taskId);
@@ -5612,10 +5662,11 @@ function UserStoryboardWorkbench({
       const response = await fetch("/api/video/cancel", {
         method: "POST",
         signal: AbortSignal.timeout(MEDIA_CANCEL_DEADLINE_MS),
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, [STORYBOARD_WORKSPACE_HEADER]: STORYBOARD_WORKSPACE_SURFACE },
         body: JSON.stringify({
           taskId: card.videoTaskId,
           clientRequestId: card.videoClientRequestId,
+          projectId: cancellingRunId,
         }),
       });
       const data = await response.json().catch(() => ({})) as {
@@ -5691,7 +5742,7 @@ function UserStoryboardWorkbench({
     const card = current.cards.find((item) => item.id === cardId);
     const model = videoModels.find((item) => item.id === current.videoModelId);
     const resolvedVideoInputs = model && card ? resolveStoryboardAutomaticVideoInputs(model, card) : null;
-    if (boardExportLocksRef.current.has(cardId) || card && resolvedVideoInputs?.usesStoryboardImage && needsStoryboardBoardExport(card)) { setNotice("请先保存分镜图后再生成视频。"); return null; }
+    if (boardExportLocksRef.current.has(cardId) || card && resolvedVideoInputs?.requiresStoryboardImage && needsStoryboardBoardExport(card)) { setNotice("请先保存分镜图后再生成视频。"); return null; }
     if (videoSubmissionsRef.current.has(cardId) && !ownsVideoPreparation) {
       setNotice(`分段${card?.order || ""}的视频请求已经提交，请勿重复点击`);
       return null;
@@ -5904,11 +5955,13 @@ function UserStoryboardWorkbench({
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
           "Idempotency-Key": stableVideoClientRequestId,
+          [STORYBOARD_WORKSPACE_HEADER]: STORYBOARD_WORKSPACE_SURFACE,
         },
         signal: submissionController.signal,
         body: JSON.stringify({
           model_id: model.id,
           ...(tokenBilling ? { tokenBilling } : {}),
+          ...(!tokenBilling ? { quoted_video_charge_fen: videoChargeInMinorUnits(quotedPrice) } : {}),
           prompt: executionPrompt,
           ...submissionVideoInputs.requestFields,
           duration,
@@ -5932,6 +5985,7 @@ function UserStoryboardWorkbench({
         status?: string;
         video_url?: string;
         error?: string;
+        error_code?: string;
         message?: string;
         task_submitted?: boolean | null;
         retryable?: boolean;
@@ -5971,9 +6025,12 @@ function UserStoryboardWorkbench({
           videoBillingState: data.billing_state || "pending",
         });
         setNotice(`分段${card.order}上游已受理，正在继续追踪原任务，不会重复提交`);
-        return await startPolling(cardId, trackingTaskId, model.id, data.content_url || "");
+        return await startPolling(cardId, trackingTaskId, model.id);
       }
       if (!response.ok) {
+        if (["STORYBOARD_VIDEO_QUOTE_REQUIRED", "STORYBOARD_VIDEO_QUOTE_CHANGED", "VIDEO_TOKEN_PRICE_VERSION_CHANGED", "STORYBOARD_VIDEO_MODEL_RETIRED"].includes(data.error_code || "")) {
+          setModelCatalogReloadKey(value => value + 1);
+        }
         confirmedUnsubmitted = data.task_submitted === false;
         throw new Error(friendlyVideoError(data.error || data.message || `视频任务提交失败（${response.status}）`, response.status));
       }
@@ -6027,7 +6084,7 @@ function UserStoryboardWorkbench({
         videoRetryable: false,
         videoBillingState: data.billing_state || "pending",
       });
-      return await startPolling(cardId, trackingTaskId, submittedModelId, contentUrl);
+      return await startPolling(cardId, trackingTaskId, submittedModelId);
     } catch (error) {
       const rawMessage = error instanceof Error ? error.message : "视频生成失败";
       const message = rawMessage.startsWith("VIDEO_RETRY_")
@@ -6088,6 +6145,7 @@ function UserStoryboardWorkbench({
     const resolvedVideoInputs = resolveStoryboardAutomaticVideoInputs(model, card);
     const cardInputIssue = storyboardCardVideoInputIssue(model, card, current);
     if (cardInputIssue) { setNotice(cardInputIssue); return null; }
+    const needsBoardSave = resolvedVideoInputs.requiresStoryboardImage && needsStoryboardBoardExport(card);
     const issue = storyboardVideoModelSelectionIssue(model, { ratio: current.ratio, duration: effectiveVideoDuration(model, current.videoDuration), resolution: current.videoResolution })
       || (resolvedVideoInputs.usesStoryboardImage ? storyboardImageRatioIssue(card, effectiveImageRatio(current), current.ratio, model) : "")
       || (model.supportsPrompt && !card.videoPrompt.trim() ? "请先填写本段视频提示词。" : "")
@@ -6100,12 +6158,14 @@ function UserStoryboardWorkbench({
       if (!scopeMountedRef.current || !contextReadyRef.current || navigationRef.current || imageDownloadOwnerRef.current !== owner || latest.id !== current.id || !item) return null;
       return JSON.stringify([owner, latest.id, item.id, item.imageRecordId, item.imageWidth, item.imageHeight, item.imageRequestSnapshot,
         item.imageReferenceState, item.visualAssetRefs, item.referenceImageUrls, item.videoPrompt, item.videoStatus, item.videoTaskId,
-        item.videoClientRequestId, item.videoClientRequestFingerprint, resolveStoryboardAutomaticVideoInputs(model, item).identity, latest.videoModelId, latest.ratio, latest.videoDuration,
+        item.videoClientRequestId, item.videoClientRequestFingerprint,
+        needsBoardSave ? resolvedVideoInputs.identity : resolveStoryboardAutomaticVideoInputs(model, item).identity,
+        latest.videoModelId, latest.ratio, latest.videoDuration,
         latest.videoResolution, latest.videoContract, tokenChargeConsentRef.current]);
     };
     try {
       assertBatchSnapshotCurrent(current, cardId, "videos", batchAuthorization);
-      return await prepareStoryboardVideo({ cardId, locks: videoSubmissionsRef.current, identity, needsSave: resolvedVideoInputs.usesStoryboardImage && needsStoryboardBoardExport(card),
+      return await prepareStoryboardVideo({ cardId, locks: videoSubmissionsRef.current, identity, needsSave: needsBoardSave,
         save: () => saveBoardForVideo(cardId, true), submit: () => {
           if (batchAuthorization) {
             if (runRef.current.id !== batchAuthorization.runId || batchSettings(runRef.current, "videos") !== batchAuthorization.settings) throw new Error("批量视频参数已改变，本段未提交。");
@@ -6136,7 +6196,7 @@ function UserStoryboardWorkbench({
       videoLastCheckedAt: Date.now(),
     });
     try {
-      const params = new URLSearchParams({ clientRequestId });
+      const params = new URLSearchParams({ clientRequestId, surface: "storyboard-workbench" });
       const result = await fetchStoryboardJson(`/api/video/request-status?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
@@ -6178,7 +6238,7 @@ function UserStoryboardWorkbench({
           videoLastCheckedAt: Date.now(),
         });
         setNotice(`分段${latest.order}已找回原视频任务，不会重复提交`);
-        return await startPolling(cardId, taskId, modelId, latest.videoContentUrl || "");
+        return await startPolling(cardId, taskId, modelId);
       }
       if (data.canResubmit && data.sameRequestKeyRequired) {
         patchCard(cardId, {
@@ -6233,7 +6293,7 @@ function UserStoryboardWorkbench({
     if (card.videoTaskId && card.videoTaskModelId) {
       setNotice(`分段${card.order}正在继续查询原视频任务`);
       try {
-        return await startPolling(cardId, card.videoTaskId, card.videoTaskModelId, card.videoContentUrl || "");
+        return await startPolling(cardId, card.videoTaskId, card.videoTaskModelId);
       } catch (error) {
         if (isAbortError(error)) return null;
         const message = friendlyVideoError(error instanceof Error ? error.message : "视频状态读取失败");
@@ -6275,7 +6335,7 @@ function UserStoryboardWorkbench({
       if ((card.videoStatus === "queued" || card.videoStatus === "running") && card.videoTaskId) {
         const modelId = card.videoTaskModelId;
         if (!modelId) continue;
-        void startPolling(card.id, card.videoTaskId, modelId, card.videoContentUrl || "")
+        void startPolling(card.id, card.videoTaskId, modelId)
           .catch((error) => {
             if (isAbortError(error) || runRef.current.cards.find((item) => item.id === card.id)?.videoStatus === "cancelled") return;
             const message = friendlyVideoError(error instanceof Error ? error.message : "视频状态读取失败");
@@ -6387,14 +6447,27 @@ function UserStoryboardWorkbench({
     setBatchMode("images");
     setNotice(`批量生图已开始，每10秒提交1个，共${cardIds.length}个`);
     try {
-      const results = await runImageBatch(cardIds, authorization);
-      if (workspaceGeneration === workspaceGenerationRef.current) setNotice(`批量生图结束：成功${results.filter(Boolean).length}个，失败${results.filter((item) => !item).length}个`);
+      await runImageBatch(cardIds, authorization);
+      // A handler may return null while the original job is still being recovered.
+      if (workspaceGeneration === workspaceGenerationRef.current) {
+        setImageBatchOutcome({ workspaceGeneration, runId: authorization.runId, owner: userId + "\0" + token, cardIds });
+      }
     } catch (error) {
       if (workspaceGeneration === workspaceGenerationRef.current) setNotice(error instanceof Error ? `批量生图异常：${error.message}` : "批量生图异常中断");
     } finally {
       if (batchAuthorizationRef.current === authorization) { batchAuthorizationRef.current = null; setBatchMode(""); }
     }
-  }, [ensureInitialReferencesAdopted, activeImageSelectionIssue, activeImageRatioIssue, batchMode, buildBatchAuthorization, imageCapabilities.maxReferenceImages, runImageBatch]);
+  }, [ensureInitialReferencesAdopted, activeImageSelectionIssue, activeImageRatioIssue, batchMode, buildBatchAuthorization, imageCapabilities.maxReferenceImages, runImageBatch, token, userId]);
+
+  useEffect(() => {
+    if (!imageBatchOutcome) return;
+    if (!historyPage && view === "workbench" && scopeMountedRef.current && contextReadyRef.current && !navigationRef.current
+      && imageBatchOutcome.workspaceGeneration === workspaceGenerationRef.current
+      && imageBatchOutcome.owner === imageDownloadOwnerRef.current && imageBatchOutcome.runId === run.id) {
+      setNotice(summarizeImageBatchOutcome(run.cards, imageBatchOutcome.cardIds));
+    }
+    setImageBatchOutcome(null);
+  }, [historyPage, imageBatchOutcome, run.id, run.cards, view]);
 
   // This authorization exists only in memory: refresh never resumes paid dispatches.
   const chainDelivered = (card: WorkbenchCard | undefined) => Boolean(card && card.imageStatus === "done" && hasValidatedImage(card)
@@ -7072,11 +7145,44 @@ function UserStoryboardWorkbench({
   });
 
 
-  const leaveAssetProject = async (destination: string, replace = false) => {
+  const openVideoDraftWithStoryboard = (cardId: string) => {
+    if (!scopeMountedRef.current || !contextReadyRef.current || navigationRef.current || batchAuthorizationRef.current
+      || imageSubmissionsRef.current.size || videoSubmissionsRef.current.size) {
+      setNotice("请等待当前分镜操作结束后再发送。");
+      return;
+    }
+    const current = runRef.current;
+    const card = current.cards.find(item => item.id === cardId);
+    if (!card) return;
+    const imageRef = storyboardVideoHandoffImage(card);
+    if (!card.videoPrompt.trim() && !imageRef) return;
+    if (card.videoPrompt.length > 20_000) { setNotice("视频提示词超过草稿字数上限，请精简后再发送。"); return; }
+    try {
+      const accountProject = Boolean(requestedEntryProjectId || confirmedProjectSnapshot.startsWith(current.id + ":") || submittedRunIdsRef.current.has(current.id) || hasSubmittedWork(current));
+      if (accountProject && !storyboardProjectSnapshotMatches(current, confirmedProjectSnapshot)) {
+        setNotice("请先保存当前分镜项目，再发送到视频草稿。");
+        return;
+      }
+      const handoffId = stageStoryboardVideoWorkflowDraft({
+        ownerUserId: userId, prompt: card.videoPrompt, label: `分镜 ${card.order}`, title: current.title,
+        imageRef, imageOmitted: !imageRef && Boolean(card.imageUrl || card.imageRecordId),
+      });
+      if (!handoffId) { setNotice("未能准备交接草稿，请确认当前账号及浏览器存储后重试。"); return; }
+      if (!accountProject) {
+        window.history.replaceState({ ...window.history.state, storyboardReturnId: handoffId }, "");
+        videoHandoffSource = { entryId: handoffId, owner: userId + "\0" + token, run: current };
+      }
+      router.push(`/video?storyboardHandoff=${encodeURIComponent(handoffId)}`);
+    } catch {
+      setNotice("暂时无法打开视频草稿，当前分镜已保留。");
+    }
+  };
+
+  const leaveAssetProject = async (destination: string, { replace = false, saveProject = true } = {}) => {
     if (navigationRef.current || visualAssetGenerationRef.current || visualAssetMutationRef.current || pendingAssetAttempts.length) { setVisualAssetError("请先确认当前生成或保存结果。"); return; }
     navigationRef.current = true; setNavigating(true);
     try {
-      if (projectContext === "ready" && (!referenceOnly || Boolean(runRef.current.visualAssetWorkspace?.drafts.length || runRef.current.visualAssetWorkspace?.candidates.length))) {
+      if (saveProject && projectContext === "ready" && (!referenceOnly || Boolean(runRef.current.visualAssetWorkspace?.drafts.length || runRef.current.visualAssetWorkspace?.candidates.length))) {
         const snapshot = createStoryboardPersistenceSnapshot(runRef.current);
         const fingerprint = JSON.stringify(snapshot);
         if (!await saveVisualAssetContext(snapshot, true)) throw new Error("项目未保存成功，已保留当前页面，请重试。");
@@ -7180,10 +7286,11 @@ function UserStoryboardWorkbench({
       <div className="sbw-main" hidden={historyPage} aria-hidden={historyPage || undefined}>
       <StoryboardEditorViewport enabled={compactEditor}>
       <SubPageHeader
+        workspaceHeader={compactEditor}
         title="分镜工作台"
         icon={<Sparkles className="h-5 w-5" />}
         showThemeSwitcher={false}
-        rightSlot={null}
+        rightSlot={<FeedbackEntry key={userId} token={token} reference={run.id} />}
       />
 
       <fieldset className="sbw-body" disabled={navigating || visualAssetSaving}><main className="sbw-shell">
@@ -7223,6 +7330,7 @@ function UserStoryboardWorkbench({
                     data-model-selectable={selectionIssue ? "false" : "true"}
                     data-reference-limit={capabilities.maxReferenceImages}
                     className={run.imageModelId === model.id ? "is-active" : ""}
+                    aria-pressed={run.imageModelId === model.id}
                     aria-label={selectionIssue ? `${displayName} 当前未开放` : `选择生图模型：${displayName}`}
                     aria-disabled={Boolean(selectionIssue)}
                     title={displayName}
@@ -7313,6 +7421,7 @@ function UserStoryboardWorkbench({
                     data-model-id={model.id}
                     data-model-selectable={selectionIssue ? "false" : "true"}
                     className={run.videoModelId === model.id ? "is-active" : ""}
+                    aria-pressed={run.videoModelId === model.id}
                     aria-label={`选择视频模型：${fullDisplayName}`}
                     aria-disabled={Boolean(selectionIssue)}
                     title={fullDisplayName}
@@ -7575,6 +7684,8 @@ function UserStoryboardWorkbench({
                 <div className="sbw-parameter-info-panel">
                   {activeImageRatioIssue && <p role="status" className="sbw-image-ratio-notice">{activeImageRatioIssue}</p>}
                   <p>视频清晰度：{activeVideoModel?.resolutionOptions.length ? videoResolutionDisplayLabel(activeVideoModel, activeVideoResolution) : "由模型自动确定"} · {activeVideoDurationOptions.length <= 1 ? "固定 " : "所选 "}{activeVideoDuration} 秒</p>
+                  {activeVideoModel?.generationReady && activeVideoModel.priceReady && Number.isFinite(activeVideoPrice) &&
+                    <p aria-live="polite">{activeVideoModel.explicitlyFree ? "本次生成免费" : `本次生成 ¥${activeVideoPrice.toFixed(2)}，成功后扣费`}</p>}
 
                   <VideoDurationBehaviorNotice durationBehavior={activeVideoModel?.durationBehavior} />
                   {activeVideoModel?.billingUnit === "token" && <label className="sbw-token-budget-label">
@@ -7613,7 +7724,15 @@ function UserStoryboardWorkbench({
             <h2 className="sbw-task-step-heading">{referenceDisplayMode === "reference" ? "第二步 · 分段分镜" : "分段分镜"}</h2>
             {referenceDisplayMode === "reference" && <span className="sbw-segment-purpose">每张卡制作一段图片和视频；“添加分镜”增加分段，参考图按需选择。</span>}
             <input aria-label="项目名称" value={run.title} onChange={event => patchRun({ title: event.target.value.slice(0, 120) })} />
-            <small role="status">{storyboardProjectSnapshotMatches(run, confirmedProjectSnapshot) ? "项目已保存" : cloud.message && cloud.message !== "任务已保存" && cloud.message !== "已读取任务" ? cloud.message : "有未保存更改"}</small>
+            <small role="status">{storyboardProjectSnapshotMatches(run, confirmedProjectSnapshot) ? "项目已保存" : cloud.message && cloud.message !== "任务已保存" && cloud.message !== "已读取任务" ? cloud.message : !confirmedProjectSnapshot && !hasSubmittedWork(run) && hasStoryboardProjectContent(run) ? "未保存，刷新将清空" : "有未保存更改"}</small>
+            <button
+              type="button"
+              className="sbw-save-project"
+              onClick={() => void saveCurrentProjectDraft()}
+              disabled={!cloudReady || !run.title.trim() || navigating || visualAssetSaving || exportingBoardIds.size > 0 || cloud.message === "正在保存任务…" || storyboardProjectSnapshotMatches(run, confirmedProjectSnapshot)}
+            >
+              <Save />{cloud.message === "正在保存任务…" ? "保存中…" : "保存项目"}
+            </button>
             {recoveryConflictDraft && <button type="button" className="sbw-clear-empty-cards" onClick={() => downloadRecoveryDraft()}>下载本地未保存稿</button>}
             {recoveryExtraDraft && <button type="button" className="sbw-clear-empty-cards" onClick={() => downloadRecoveryDraft(recoveryExtraDraft)}>下载另一份本地稿</button>}
             {savedRecoveryDrafts.length > 2 && <select aria-label="下载其他本地未保存稿" value="" onChange={event => { const draft = savedRecoveryDrafts.find(item => item.key === event.target.value); if (draft) downloadRecoveryDraft(draft.run); }}><option value="">下载其他本地稿（{savedRecoveryDrafts.length}）</option>{savedRecoveryDrafts.map((draft, index) => <option key={draft.key} value={draft.key}>{index + 1}. {draft.run.title || "未命名项目"}</option>)}</select>}
@@ -7638,9 +7757,10 @@ function UserStoryboardWorkbench({
               const resolvedPreviousReferenceError = bindingSummary?.complete && !card.imageClientRequestId && !card.imageRequestSnapshot
                 && /^参考尚未落实或已失效：/u.test(card.imageError || "");
               const cardVideoInputs = activeVideoModel ? resolveStoryboardAutomaticVideoInputs(activeVideoModel, card) : null;
+              const videoRequiresBoardSave = cardVideoInputs?.requiresStoryboardImage && needsStoryboardBoardExport(card);
               const videoStartIssue = publicModelSelectionNotice(activeVideoSelectionIssue, "视频模型")
                 || storyboardCardVideoInputIssue(activeVideoModel, card, run)
-                || (cardVideoInputs?.usesStoryboardImage && needsStoryboardBoardExport(card) ? "生成前将保存并确认当前分镜原图；保存失败不会提交视频。" : "");
+                || (videoRequiresBoardSave ? "生成前将保存并确认当前分镜原图；保存失败不会提交视频。" : "");
               const showVideoStartIssue = Boolean(videoStartIssue);
               const showInlineVideoStartIssue = compactEditor && videoStartIssue === "请先生成并加载本段分镜图。"
                 && !videoViewOnly && !isActiveVideoStatus(card.videoStatus) && !videoNeedsRequestReconciliation(card);
@@ -7796,7 +7916,7 @@ function UserStoryboardWorkbench({
                         onClick={() => { if (switchExistingCardMedia(card, "video", showVideoMedia ? "video" : "image")) return; void (videoNeedsRequestReconciliation(card) ? reconcileVideoRequest(card.id, "manual") : isActiveVideoStatus(card.videoStatus) && card.videoMonitoringPaused === true ? resumeVideoMonitoring(card.id) : isActiveVideoStatus(card.videoStatus) ? (card.videoTaskId && !canRemotelyCancelVideoTask(card) ? pauseVideoMonitoring(card.id) : cancelVideo(card.id)) : prepareAndGenerateVideo(card.id)); }}
                       >
                         {videoNeedsRequestReconciliation(card) || isActiveVideoStatus(card.videoStatus) && card.videoMonitoringPaused === true ? <RefreshCw /> : isActiveVideoStatus(card.videoStatus) ? (canRequestVideoTermination(card) ? <Square /> : <Loader2 className="animate-spin" />) : card.videoStatus === "done" || card.videoStatus === "failed" || card.videoStatus === "cancelled" ? <RotateCcw /> : <Film />}
-                        {preparingVideoIds.has(card.id) ? "正在准备视频…" : videoViewOnly ? "查看视频" : videoNeedsRequestReconciliation(card) ? "刷新视频" : isActiveVideoStatus(card.videoStatus) && card.videoMonitoringPaused === true ? "继续查询" : isActiveVideoStatus(card.videoStatus) ? (canRequestVideoTermination(card) ? (card.videoTaskId && !canRemotelyCancelVideoTask(card) ? "停止等待" : "终止生成") : confirmingVideoSubmission ? "确认中" : "生成中") : cardVideoInputs?.usesStoryboardImage && needsStoryboardBoardExport(card) ? "保存分镜并生成视频" : card.videoStatus === "done" || card.videoStatus === "cancelled" ? "重新生成视频" : card.videoStatus === "failed" ? card.videoRetryable === true ? "重试视频" : "状态待确认" : "生成视频"}
+                        {preparingVideoIds.has(card.id) ? "正在准备视频…" : videoViewOnly ? "查看视频" : videoNeedsRequestReconciliation(card) ? "刷新视频" : isActiveVideoStatus(card.videoStatus) && card.videoMonitoringPaused === true ? "继续查询" : isActiveVideoStatus(card.videoStatus) ? (canRequestVideoTermination(card) ? (card.videoTaskId && !canRemotelyCancelVideoTask(card) ? "停止等待" : "终止生成") : confirmingVideoSubmission ? "确认中" : "生成中") : videoRequiresBoardSave ? "保存分镜并生成视频" : card.videoStatus === "done" || card.videoStatus === "cancelled" ? "重新生成视频" : card.videoStatus === "failed" ? card.videoRetryable === true ? "重试视频" : "状态待确认" : "生成视频"}
                       </button>
                     </div>
                   </section>
@@ -7810,6 +7930,13 @@ function UserStoryboardWorkbench({
                     </div>
                     <div className="sbw-flow-prompt">
                       <textarea aria-label={`分段${card.order}视频提示词`} rows={6} disabled={card.videoStatus === "running" || card.videoStatus === "queued"} value={card.videoPrompt} onChange={(event) => patchCard(card.id, { videoPrompt: event.target.value })} placeholder="描述动作、镜头运动和节奏…" />
+                    </div>
+                    <div className="sbw-media-actions">
+                      <button type="button" className="sbw-board-export" aria-label={`将分段${card.order}送入视频草稿`}
+                        disabled={Boolean(batchMode) || navigating || (!card.videoPrompt.trim() && !storyboardVideoHandoffImage(card))}
+                        onClick={() => openVideoDraftWithStoryboard(card.id)}>
+                        <Film aria-hidden="true" />送入视频草稿
+                      </button>
                     </div>
                     {activeVideoModel?.firstFrameRatioPolicy === "adaptive" && cardVideoInputs?.input.imageUrl && <p className="sbw-note">视频比例：跟随首帧比例</p>}
                     {cardVideoInputs && <div className="sbw-video-reference-summary"><Film aria-hidden="true" /><span>{cardVideoInputs.requiresStoryboardImage ? "使用当前分镜图" : "仅使用当前视频提示词"}</span></div>}
@@ -7854,7 +7981,7 @@ function UserStoryboardWorkbench({
         <button type="button" onClick={() => setHistoryOpen(historyNavigationIssue.open)}>重试切换</button>
       </div>}
       {historyOpen && <MediaHistoryWorkspace
-        initialCategory="storyboard-workbench"
+        workspaceCategory="storyboard-workbench"
         onBack={() => setHistoryOpen(false)}
         recoveryContent={<>
             {videoHistoryLoading && <p role="status">正在同步分镜任务状态…</p>}
@@ -7882,14 +8009,18 @@ function UserStoryboardWorkbench({
             <section className="sbw-history-list" aria-label="未完成项目恢复">
               <div className="flex items-center justify-between gap-2"><strong>未完成项目</strong><button type="button" disabled={cloud.loading} onClick={() => void cloud.refresh()}>{cloud.loading ? "读取中…" : "刷新"}</button></div>
               {cloud.message && <p role="status">{cloud.message}</p>}
+              {visualAssetError && <p role="alert">{visualAssetError}</p>}
               {cloud.projects.filter((project) => !project.cards?.length || project.cards.some((card) => card.videoStatus !== "done" || card.imageStatus !== "done")).map((project) => (
                 <article key={`cloud-${project.id}`} data-storyboard-project-id={project.id} className="sbw-history-project">
                   <div><strong>{project.title}</strong><span>{new Date(project.updatedAt).toLocaleString("zh-CN")}</span></div>
                   <p>{project.cardCount} 个段落</p>
                   <div className="sbw-history-actions"><button type="button" disabled={handoffImportBlocked} onClick={async () => {
                     if (!window.confirm("打开任务会替换当前工作台内容。确认继续？")) return;
-                    if (visualAssetGenerationRef.current || visualAssetMutationRef.current || navigationRef.current) { setNotice("请等待当前资产操作完成后再打开其他项目。"); return; }
-                    await leaveAssetProject('/storyboard-workbench?projectId=' + encodeURIComponent(project.id));
+                    setVisualAssetError("");
+                    const current = runRef.current;
+                    const saveProject = !storyboardProjectSnapshotMatches(current, confirmedProjectSnapshot)
+                      && (confirmedProjectSnapshot.startsWith(current.id + ":") || hasStoryboardProjectContent(current) || hasSubmittedWork(current));
+                    await leaveAssetProject('/storyboard-workbench?projectId=' + encodeURIComponent(project.id), { saveProject });
                   }}>打开任务</button></div>
                 </article>
               ))}

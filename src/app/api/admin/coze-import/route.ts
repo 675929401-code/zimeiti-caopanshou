@@ -3,6 +3,13 @@ import { getSupabaseClient } from '@/storage/database/supabase-client';
 import { authorizeAdminCapability } from '@/lib/server/admin-governance-authority';
 import { persistAvatar } from '@/lib/storage';
 import { randomUUID } from 'crypto';
+import { fetchAgentImportJson } from '@/lib/server/agent-import-network';
+import { visibleAdminCategoryRows } from '@/lib/admin-agent-catalog-visibility';
+import { invalidateBotsCache } from '@/lib/bots-cache';
+
+type CozeBot = Record<string, unknown>;
+type CozeBotList = { data?: CozeBot[] | { items?: CozeBot[] } };
+const workspacePattern = /^[A-Za-z0-9_-]{1,128}$/u;
 
 /**
  * POST /api/admin/coze-import
@@ -30,13 +37,19 @@ export async function POST(request: NextRequest) {
     operation: 'coze_agent_import',
   });
   if (!agentAccess.ok) return agentAccess.response;
+  for (const permission of ['prompts.edit', 'models.manage'] as const) {
+    const access = await authorizeAdminCapability(request, permission, { requireStepUp: true, operation: 'coze_agent_import' });
+    if (!access.ok) return access.response;
+  }
 
   try {
     const body = await request.json();
-    const { workspace_id, bot_names, category, model, cost_per_message, is_active } = body;
+    const { workspace_id, bot_names, bot_ids, category, model, cost_per_message, is_active } = body;
 
-    if (!workspace_id) {
-      return NextResponse.json({ error: '请提供目标工作空间 ID' }, { status: 400 });
+    if (typeof workspace_id !== 'string' || !workspacePattern.test(workspace_id)
+      || (bot_ids !== undefined && (!Array.isArray(bot_ids) || bot_ids.length > 100 || bot_ids.some(id => typeof id !== 'string' || !workspacePattern.test(id))))
+      || (bot_names !== undefined && (!Array.isArray(bot_names) || bot_names.length > 100 || bot_names.some(name => typeof name !== 'string' || !name.trim() || name.length > 240)))) {
+      return NextResponse.json({ error: '请核对工作空间 ID 和要导入的智能体。' }, { status: 400 });
     }
 
     // 读取 Coze API 配置（从数据库或环境变量）
@@ -66,23 +79,10 @@ export async function POST(request: NextRequest) {
 
     // Step 1: 列出目标工作空间的所有 Bot
     console.log(`[coze-import] Listing bots from workspace ${workspace_id}...`);
-    const listUrl = `${apiBase}/v1/bots?page_num=1&page_size=100&workspace_id=${workspace_id}`;
-    const listResp = await fetch(listUrl, {
-      headers: {
-        Authorization: `Bearer ${apiToken}`,
-        'Content-Type': 'application/json',
-      },
-    });
-
-    if (!listResp.ok) {
-      const errText = await listResp.text();
-      return NextResponse.json({ error: `获取工作空间智能体列表失败: ${listResp.status} ${errText}` }, { status: 400 });
-    }
-
-    const listData = await listResp.json();
-    const botList: Array<Record<string, unknown>> = Array.isArray(listData?.data)
-      ? listData.data
-      : listData?.data?.items || [];
+    const listUrl = `${apiBase.replace(/\/+$/, '')}/v1/bots?page_num=1&page_size=100&workspace_id=${encodeURIComponent(workspace_id)}`;
+    const listData = await fetchAgentImportJson<CozeBotList>(listUrl, apiToken, request.signal);
+    const botList = Array.isArray(listData.data) ? listData.data : listData.data?.items || [];
+    if (!Array.isArray(botList)) throw new Error('COZE_LIST_INVALID');
 
     if (botList.length === 0) {
       return NextResponse.json({ error: '该工作空间中没有找到智能体' }, { status: 404 });
@@ -91,31 +91,28 @@ export async function POST(request: NextRequest) {
     console.log(`[coze-import] Found ${botList.length} bots in workspace`);
 
     // Step 2: 按名称筛选
-    const targetNames = bot_names && bot_names.length > 0 ? bot_names : null;
-    const filteredBots = targetNames
-      ? botList.filter((bot) => {
-          const name = (bot.bot_name as string) || '';
-          return targetNames.some((target: string) => name.includes(target) || target.includes(name));
-        })
-      : botList;
-
-    if (targetNames && filteredBots.length === 0) {
-      return NextResponse.json({ 
-        error: '未找到匹配的智能体', 
-        available: botList.map((b) => b.bot_name) 
-      }, { status: 404 });
+    const targetIds = new Set<string>(bot_ids ?? []);
+    const targetNames = new Set<string>((bot_names ?? []).map((name: string) => name.trim()));
+    const filteredBots = botList.filter(bot => targetIds.size > 0
+      ? targetIds.has(String(bot.bot_id || ''))
+      : targetNames.size === 0 || targetNames.has(String(bot.bot_name || '').trim()));
+    if (filteredBots.length === 0 || (targetIds.size > 0 && filteredBots.length !== targetIds.size)
+      || (targetIds.size === 0 && targetNames.size > 0 && new Set(filteredBots.map(bot => String(bot.bot_name || '').trim())).size !== targetNames.size)) {
+      return NextResponse.json({ error: '部分智能体不在当前工作空间，请重新预览并选择。' }, { status: 400 });
     }
 
     // Step 3: 获取或创建目标分类
     const targetCategoryName = category || '视频生成';
-    let { data: catData } = await supabase.from('categories').select('id, name').eq('name', targetCategoryName).single();
-    if (!catData) {
+    let { data: catData, error: categoryError } = await supabase.from('categories').select('id,name,visibility,is_active').eq('name', targetCategoryName).maybeSingle();
+    if (categoryError) return NextResponse.json({ error: '目标分类暂时无法读取。' }, { status: 503 });
+    if (!catData || visibleAdminCategoryRows([catData], false).length === 0) {
       const categoryAccess = await authorizeAdminCapability(request, 'internal_tools.manage', {
         requireStepUp: true,
         operation: 'coze_import_category_create',
       });
       if (!categoryAccess.ok) return categoryAccess.response;
-
+    }
+    if (!catData) {
       const catId = randomUUID();
       const { data: newCat } = await supabase.from('categories').insert({
         id: catId,
@@ -126,12 +123,12 @@ export async function POST(request: NextRequest) {
       }).select().single();
       catData = newCat;
     }
+    if (!catData) return NextResponse.json({ error: '目标分类未保存，导入尚未开始。' }, { status: 503 });
 
     // Step 4: 获取已有的 bot_id 列表用于去重
-    const { data: existingAgents } = await supabase
-      .from('agents')
-      .select('id, bot_id, name')
-      .is('deleted_at', null);
+    const { data: existingAgents, error: existingError } = await supabase
+      .from('agents').select('id,bot_id,name,sort_order').is('deleted_at', null);
+    if (existingError) return NextResponse.json({ error: '现有智能体暂时无法核对，导入尚未开始。' }, { status: 503 });
     
     const existingBotIds = new Set<string>();
     const existingNames = new Set<string>();
@@ -142,8 +139,11 @@ export async function POST(request: NextRequest) {
 
     // Step 5: 逐个获取详情并导入
     const defaultModel = model || 'deepseek-v4-flash';
-    const defaultCost = cost_per_message || 10;
-    const defaultActive = is_active !== undefined ? is_active : true;
+    const defaultCost = cost_per_message ?? 10;
+    if (typeof defaultCost !== 'number' || !Number.isFinite(defaultCost) || defaultCost < 0) {
+      return NextResponse.json({ error: '每次对话积分必须为非负金额。' }, { status: 400 });
+    }
+    const defaultActive = is_active === true;
 
     const results: Array<{ name: string; status: 'created' | 'skipped' | 'error'; error?: string }> = [];
     let sortOrder = (existingAgents || []).length > 0 
@@ -167,21 +167,10 @@ export async function POST(request: NextRequest) {
 
         // 获取 Bot 详情（含 prompt_info）
         console.log(`[coze-import] Fetching detail for bot: ${botName} (${botId})`);
-        const detailUrl = `${apiBase}/v1/bots/${botId}`;
-        const detailResp = await fetch(detailUrl, {
-          headers: {
-            Authorization: `Bearer ${apiToken}`,
-            'Content-Type': 'application/json',
-          },
-        });
-
-        let botDetail: Record<string, unknown> = bot;
-        if (detailResp.ok) {
-          const detailData = await detailResp.json();
-          botDetail = detailData?.data || detailData || bot;
-        } else {
-          console.warn(`[coze-import] Failed to fetch detail for ${botId}, using list data`);
-        }
+        if (!workspacePattern.test(botId)) throw new Error('COZE_BOT_ID_INVALID');
+        const detailUrl = `${apiBase.replace(/\/+$/, '')}/v1/bots/${encodeURIComponent(botId)}`;
+        const detail = await fetchAgentImportJson<{ data?: CozeBot } & CozeBot>(detailUrl, apiToken, request.signal);
+        const botDetail = detail.data ?? detail;
 
         // 提取字段
         const name = ((botDetail.bot_name as string) || botName || '').trim();
@@ -258,6 +247,7 @@ export async function POST(request: NextRequest) {
     const created = results.filter(r => r.status === 'created').length;
     const skipped = results.filter(r => r.status === 'skipped').length;
     const errors = results.filter(r => r.status === 'error').length;
+    if (created > 0) invalidateBotsCache();
 
     console.log(`[coze-import] Done: created=${created}, skipped=${skipped}, errors=${errors}`);
 
@@ -268,10 +258,8 @@ export async function POST(request: NextRequest) {
     });
 
   } catch (err) {
-    console.error('[coze-import] Error:', err);
-    return NextResponse.json({ 
-      error: `导入失败: ${err instanceof Error ? err.message : '未知错误'}` 
-    }, { status: 500 });
+    console.warn('[coze-import] request failed', { name: err instanceof Error ? err.name : 'unknown' });
+    return NextResponse.json({ error: '导入未完成，请核对工作空间和平台连接后重新读取。' }, { status: 502 });
   }
 }
 
@@ -291,7 +279,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const workspaceId = searchParams.get('workspace_id');
 
-    if (!workspaceId) {
+    if (!workspaceId || !workspacePattern.test(workspaceId)) {
       return NextResponse.json({ error: '请提供 workspace_id 参数' }, { status: 400 });
     }
 
@@ -321,23 +309,10 @@ export async function GET(request: NextRequest) {
     }
 
     // 列出 Bot
-    const listUrl = `${apiBase}/v1/bots?page_num=1&page_size=100&workspace_id=${workspaceId}`;
-    const listResp = await fetch(listUrl, {
-      headers: {
-        Authorization: `Bearer ${apiToken}`,
-        'Content-Type': 'application/json',
-      },
-    });
-
-    if (!listResp.ok) {
-      const errText = await listResp.text();
-      return NextResponse.json({ error: `获取工作空间智能体列表失败: ${listResp.status} ${errText}` }, { status: 400 });
-    }
-
-    const listData = await listResp.json();
-    const botList: Array<Record<string, unknown>> = Array.isArray(listData?.data)
-      ? listData.data
-      : listData?.data?.items || [];
+    const listUrl = `${apiBase.replace(/\/+$/, '')}/v1/bots?page_num=1&page_size=100&workspace_id=${encodeURIComponent(workspaceId)}`;
+    const listData = await fetchAgentImportJson<CozeBotList>(listUrl, apiToken, request.signal);
+    const botList = Array.isArray(listData.data) ? listData.data : listData.data?.items || [];
+    if (!Array.isArray(botList)) throw new Error('COZE_LIST_INVALID');
 
     // 获取本地已有 bot_id 用于标记
     const { data: existingAgents } = await supabase
@@ -365,9 +340,7 @@ export async function GET(request: NextRequest) {
     });
 
   } catch (err) {
-    console.error('[coze-import] List error:', err);
-    return NextResponse.json({ 
-      error: `获取列表失败: ${err instanceof Error ? err.message : '未知错误'}` 
-    }, { status: 500 });
+    console.warn('[coze-import] preview failed', { name: err instanceof Error ? err.name : 'unknown' });
+    return NextResponse.json({ error: '无法读取工作空间，请核对 ID 和平台连接。' }, { status: 502 });
   }
 }

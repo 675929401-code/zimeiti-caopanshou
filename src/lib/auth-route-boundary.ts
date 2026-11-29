@@ -1,8 +1,8 @@
+export const MAIN_SITE_LOGIN = "/?login=1";
+
 const PUBLIC_UNAUTHENTICATED_PATHS = new Set([
   "/",
   "/about",
-  "/admin/login",
-  "/admin/superzhujunguo",
   "/announcements",
   "/articles",
   "/demo/experience",
@@ -13,6 +13,8 @@ const PUBLIC_UNAUTHENTICATED_PATHS = new Set([
   "/payment/result",
   "/plugin-guide",
   "/register",
+  "/youcai/about",
+  "/youcai/articles",
 ]);
 
 const PUBLIC_UNAUTHENTICATED_PREFIXES = [
@@ -20,6 +22,8 @@ const PUBLIC_UNAUTHENTICATED_PREFIXES = [
   "/commerce/canvas-share/",
   "/help/",
   "/share/canvas/",
+  "/youcai/articles/",
+  "/youcai/share/",
 ];
 
 function normalizePathname(pathname: string): string {
@@ -28,13 +32,20 @@ function normalizePathname(pathname: string): string {
   return clean.replace(/\/+$/u, "") || "/";
 }
 
-/**
- * Product workbenches are account-owned. A browser without a session returns
- * to the public home instead of exposing a half-mounted secondary shell.
- * Explicit public/auth/share routes remain reachable without a session.
- */
-export function shouldReturnUnauthenticatedVisitorHome(pathname: string): boolean {
+function isAdminPage(pathname: string): boolean {
+  return pathname === "/admin" || pathname.startsWith("/admin/");
+}
+
+/** The page login boundary owns product entrances; public and shared pages stay open. */
+export function requiresMainSiteSignIn(pathname: string | null): boolean {
+  if (!pathname) return false;
   const normalized = normalizePathname(pathname);
-  if (PUBLIC_UNAUTHENTICATED_PATHS.has(normalized)) return false;
-  return !PUBLIC_UNAUTHENTICATED_PREFIXES.some((prefix) => normalized.startsWith(prefix));
+  return !isAdminPage(normalized)
+    && !PUBLIC_UNAUTHENTICATED_PATHS.has(normalized)
+    && !PUBLIC_UNAUTHENTICATED_PREFIXES.some((prefix) => normalized.startsWith(prefix));
+}
+
+/** Preserve the legacy safety fallback only for the separately protected admin shell. */
+export function shouldReturnUnauthenticatedVisitorHome(pathname: string): boolean {
+  return isAdminPage(normalizePathname(pathname));
 }

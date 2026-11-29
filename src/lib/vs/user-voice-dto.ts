@@ -1,4 +1,5 @@
 export type UserVoiceKind = 'clone' | 'design';
+export type UserVoiceAuthorizationStatus = 'available' | 'unavailable' | 'unknown';
 
 export interface UserVoiceDto {
   /** Runtime voice identifier used by TTS and preview APIs. */
@@ -17,6 +18,7 @@ export interface UserVoiceDto {
   language: string;
   demoAudioUrl?: string;
   createdAt?: string;
+  authorizationStatus?: UserVoiceAuthorizationStatus;
 }
 
 export interface UserVoiceRecord {

@@ -8,7 +8,7 @@ const local = new Map(), session = new Map(), events = [];
 const storage = map=>({getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,value),removeItem:key=>map.delete(key)});
 const window = {localStorage:storage(local),sessionStorage:storage(session),dispatchEvent:event=>events.push({type:event.type,owner:event.detail?.ownerUserId})};
 const module={exports:{}};
-vm.runInNewContext(built.outputFiles[0].text,{module,exports:module.exports,require,window,atob,CustomEvent:class {constructor(type,options){this.type=type;this.detail=options.detail}},BroadcastChannel:class {postMessage(){}close(){}}});
+vm.runInNewContext(built.outputFiles[0].text,{module,exports:module.exports,require,window,atob,URL,CustomEvent:class {constructor(type,options){this.type=type;this.detail=options.detail}},BroadcastChannel:class {postMessage(){}close(){}}});
 const {scope,image,video,workflow,agent,general}=module.exports;
 const keys=[image.IMAGE_WORKBENCH_TRANSFER_KEY,image.IMAGE_WORKBENCH_TRANSFER_SESSION_KEY,video.VIDEO_TASK_TRANSFER_KEY,video.VIDEO_SMART_IMPORT_KEY,workflow.VIDEO_WORKFLOW_DRAFT_KEY,'short_drama_general_script_handoff_v1',agent.agentWorkbenchHandoffStorageKey('storyboard-workbench')];
 for(const key of keys){local.set(key,'LEGACY_UNOWNED_BYTES');session.set(key,'LEGACY_UNOWNED_BYTES');}

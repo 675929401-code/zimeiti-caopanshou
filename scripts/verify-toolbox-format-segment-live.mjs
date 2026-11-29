@@ -233,12 +233,10 @@ async function visualAudit(browser, theme, viewport, tab) {
   const panelEdges = await assertToolboxPanelAlignment(page);
   report.visual.push({ theme, viewport, tab, metrics, panelEdges, screenshot: shot });
   assert.ok(metrics.primary && metrics.result, `${tab} panes missing`);
-  assert.ok(Math.abs(metrics.primary.width - metrics.result.width) <= 2, `${tab} operation and result cards do not share one width: ${JSON.stringify(metrics)}`);
-  assert.ok(metrics.result.top >= metrics.primary.bottom + 8, `${tab} result must start below the operation card: ${JSON.stringify(metrics)}`);
-  // Extraction includes the quote status row plus its platform or correction
-  // controls; 350px keeps the complete card compact without hiding a control.
-  assert.ok(metrics.primary.height <= 350, `${tab} operation card is too tall: ${JSON.stringify(metrics)}`);
-  assert.ok(metrics.result.height >= 220, `${tab} result card is too short: ${JSON.stringify(metrics)}`);
+  assert.ok(metrics.result.width > metrics.primary.width, `${tab} reading column must have more width than the input: ${JSON.stringify(metrics)}`);
+  assert.ok(Math.abs(metrics.result.top - metrics.primary.top) <= 2, `${tab} result heading must align with the input column: ${JSON.stringify(metrics)}`);
+  assert.ok(metrics.primary.height >= viewport.height * 0.55, `${tab} editor must use the available height: ${JSON.stringify(metrics)}`);
+  assert.ok(metrics.result.height >= metrics.primary.height - 2, `${tab} result card is too short: ${JSON.stringify(metrics)}`);
   assert.equal(metrics.actionInsideSurface, true, `${tab} primary action must stay inside the operation card`);
   assert.ok(metrics.textFontSize >= 16, `${tab} input type is too small: ${JSON.stringify(metrics)}`);
   assert.ok(metrics.pageOverflow <= 1 && metrics.panelOverflow <= 1, `${tab} has horizontal overflow: ${JSON.stringify(metrics)}`);
@@ -446,7 +444,7 @@ async function verifyVideoWorkbench(browser, theme, viewport) {
       pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       panelOverflow: root.scrollWidth - root.clientWidth,
       resultHeaderTop: rect('.toolbox-video-results-heading')?.top || 0,
-      actionInsideSurface: Boolean(root.querySelector('.toolbox-input-surface')?.contains(root.querySelector('.toolbox-primary-actions button:nth-child(2)'))),
+      actionInsideSurface: Boolean(root.querySelector('.toolbox-input-surface')?.contains(root.querySelector('.toolbox-primary-actions button:last-child'))),
       inputFontSize: Number.parseFloat(getComputedStyle(root.querySelector('textarea')).fontSize),
       platformSummary: root.querySelector('.toolbox-platform-summary')?.textContent?.trim() || '',
       actionLabels: [...root.querySelectorAll('.toolbox-video-actions button')].map(button => button.textContent?.trim()),
@@ -455,9 +453,9 @@ async function verifyVideoWorkbench(browser, theme, viewport) {
   const screenshot = `tools-video-${theme.id}-${viewport.width}.png`;
   await page.screenshot({ path: path.join(outputDir, screenshot), fullPage: false });
   assert.ok(metrics.primary && metrics.result);
-  assert.ok(Math.abs(metrics.primary.width - metrics.result.width) <= 2, `video operation and result cards do not share one width: ${JSON.stringify(metrics)}`);
-  assert.ok(metrics.result.top >= metrics.primary.bottom + 8, `video result must start below the operation card: ${JSON.stringify(metrics)}`);
-  assert.ok(metrics.primary.height <= 350, `video operation card is too tall: ${JSON.stringify(metrics)}`);
+  assert.ok(metrics.result.width > metrics.primary.width, `video reading column must have more width than the input: ${JSON.stringify(metrics)}`);
+  assert.ok(Math.abs(metrics.result.top - metrics.primary.top) <= 2, `video result heading must align with the input column: ${JSON.stringify(metrics)}`);
+  assert.ok(metrics.primary.height >= viewport.height * 0.55, `video editor must use the available height: ${JSON.stringify(metrics)}`);
   assert.equal(metrics.actionInsideSurface, true, 'video primary action must stay inside the operation card');
   assert.ok(metrics.inputFontSize >= 16, `video input type is too small: ${JSON.stringify(metrics)}`);
   assert.ok(metrics.cardWidth / metrics.gridWidth >= 0.9, `single video result must use the result width: ${JSON.stringify(metrics)}`);

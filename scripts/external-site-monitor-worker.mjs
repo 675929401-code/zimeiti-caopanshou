@@ -11,7 +11,7 @@ const MAX_HTML_BYTES = 524_288;
 const MAX_ASSET_BYTES = 65_536;
 const MAX_STATIC_ASSETS = 8;
 const TIMEOUT_MS = 8_000;
-const DEFAULT_LOGIN_PATH = "/admin/superzhujunguo";
+const DEFAULT_LOGIN_PATH = "/?login=1";
 
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");

@@ -292,7 +292,9 @@ export const COMMERCE_TUTORIAL_ADJUNCT_MAP:readonly AdjunctCapability[]=[
         /未知终态不会自动轮询/u,
       ])],
       api:[contract('src/app/api/admin/commerce/voice-reconciliation/route.ts','管理员鉴权后按证据明确成功或失败终态',[
-        /requireCommerceAdmin\(request,true\)/u,
+        /requireCommerceAdmin\(request,\s*\{\s*mutation:\s*true/u,
+        /requiredPermissions:\s*\['wallet\.adjust','member_content\.view'\]/u,
+        /stepUpPermissions:\s*\['wallet.adjust'\]/u,
         /'resolve-success','resolve-failed'/u,
         /resolveVoiceReconciliation/u,
         /providerTaskId/u,

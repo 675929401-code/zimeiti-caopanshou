@@ -72,6 +72,10 @@ export function appendPublishingTopics(description: string, topics: readonly str
   return additions ? `${description}\n${additions}`.trim() : description.trim();
 }
 
+export function publishingPluginTitleLimit(platform: PublishingPlatform) {
+  return platform === "xhs" ? 20 : platform === "wxSph" ? 16 : 30;
+}
+
 /** Native parseTopicString + plugin/store.ts text projection; limits from fixed platform constants. */
 export function prepareNativePluginContent(platform: PublishingPlatform, title: string, description: string, topics: readonly string[]) {
   const errors: string[] = [];
@@ -84,7 +88,7 @@ export function prepareNativePluginContent(platform: PublishingPlatform, title: 
     if (new Set(normalized).size !== normalized.length) errors.push("同一组话题中存在重复项，请调整后再发布");
   }
   const merged = normalizePublishingTopics([...bodyTopics, ...topics]);
-  const titleLimit = platform === "xhs" ? 20 : platform === "wxSph" ? 16 : 30;
+  const titleLimit = publishingPluginTitleLimit(platform);
   if (title.length > titleLimit) errors.push(`${platform === "xhs" ? "小红书" : platform === "wxSph" ? "视频号" : "抖音"}标题最多 ${titleLimit} 字符（表情按实际字符单元计算）`);
   if (desc.length > 1000) errors.push("去除话题后的正文最多 1000 字符，请调整此账号正文");
   if ((platform === "xhs" || platform === "douyin") && merged.length > 5) errors.push("正文与标签合计最多 5 个不同话题");
@@ -95,7 +99,7 @@ export function validateNativePublishingMedia(platform: PublishingPlatform, cont
   const errors: string[] = [];
   const images = media.filter(item => item.role === "image"), videos = media.filter(item => item.role === "video");
   if (contentType === "image" && (platform === "wxSph" || images.length < 1 || images.length > (platform === "douyin" ? 35 : 9) || videos.length)) errors.push(platform === "douyin" ? "抖音图文请选择 1 至 35 张图片" : "小红书图文请选择 1 至 9 张图片，视频号仅支持视频");
-  if (contentType === "video" && videos.length !== 1) errors.push("请为此账号选择且仅选择一条成片");
+  if (contentType === "video" && (videos.length !== 1 || media.length !== 1)) errors.push("请为此账号选择且仅选择一条成片");
   if (contentType === "video" && platform !== "douyin" && !cover) errors.push("此平台的视频发布需要封面");
   for (const item of [...media, ...(cover ? [cover] : [])]) {
     if (!Number.isSafeInteger(item.size) || item.size <= 0) errors.push("素材文件为空或尚未读取");

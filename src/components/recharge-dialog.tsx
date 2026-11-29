@@ -10,18 +10,19 @@
  * 锁定原因：充值链路涉及资金安全，积分/现金双模式必须隔离
  */
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { notifyPaymentCredited, paymentPollDelay, readPaymentWallet, watchCheckoutReload } from "@/lib/payment-wallet-client";
+import { notifyPaymentCredited, paymentPollDelay, readPaymentWallet, readRecentRechargeCheckout, rememberRechargeCheckout, watchCheckoutReload, type PaymentWallet, type RechargeCheckoutType } from "@/lib/payment-wallet-client";
 import { CASH_RECHARGE_STEP_YUAN, RECHARGE_MAX_YUAN, RECHARGE_MIN_YUAN, rechargeAmountError, rechargeCreditsForAmount, normalizeRechargeAmount } from "@/lib/recharge-amount";
 import styles from "./recharge-card.module.css";
-import { reportPaymentCreateFailed, reportPaymentCallbackMissing } from "@/lib/diagnostic-sentry";
+import { reportPaymentCreateFailed } from "@/lib/diagnostic-sentry";
 import { Input } from "@/components/ui/input";
 import { Coins, Wallet, CreditCard, Loader2, CheckCircle2, XCircle, ArrowLeft, RefreshCw } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -120,16 +121,6 @@ function clearPaymentIdempotencyKey(idempotencyKey: string): void {
   }
 }
 
-function currentPaymentIdempotencyKey(): string | undefined {
-  try {
-    const raw = sessionStorage.getItem(PAYMENT_CREATE_ATTEMPT_STORAGE_KEY);
-    const stored = raw ? JSON.parse(raw) as Partial<StoredPaymentCreateAttempt> : null;
-    return typeof stored?.idempotencyKey === "string" ? stored.idempotencyKey : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function shouldClosePaymentCode(order: { status?: string; settlement_status?: string; expire_at?: string | null }) {
   return order.status === "reconciliation_required" || order.settlement_status === "reconciliation_required"
     || order.status === "expired" || order.status === "failed"
@@ -189,17 +180,24 @@ export function RechargeDialog({
     methodLabel: string;
     idempotencyKey: string;
   } | null>(null);
-  const [pollingStatus, setPollingStatus] = useState<"polling" | "paid" | "expired" | "timeout" | "reconciliation">("polling");
+  const [pollingStatus, setPollingStatus] = useState<"polling" | "expired" | "failed" | "unavailable" | "reconciliation" | "refund">("polling");
   const [paymentCodeClosed, setPaymentCodeClosed] = useState(false);
-  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pollStoppedRef = useRef(false);
+  const checkPaymentRef = useRef<(() => void) | null>(null);
   const checkoutEpoch = useRef(0);
+  const confirmedToken = useRef("");
+  const [settledWallet, setSettledWallet] = useState<PaymentWallet | null>(null);
+  const [walletLoading, setWalletLoading] = useState(true);
+  const [walletRead, setWalletRead] = useState(0);
+  const balanceCallbacks = useRef({ onCreditsUpdated, onCashUpdated });
+  balanceCallbacks.current = { onCreditsUpdated, onCashUpdated };
+  const focusReturnRef = useRef<HTMLElement | null>(null);
+  const [recentCheckout, setRecentCheckout] = useState<{ type: RechargeCheckoutType; orderId: string } | null>(null);
   // React state alone cannot stop two clicks in the same render frame. Keep a
   // synchronous lock so one user action can create at most one provider order.
   const createInFlightRef = useRef(false);
 
   useEffect(() => {
-    if (open && paymentView !== "form" && qrcodeData) return watchCheckoutReload(qrcodeData.tradeOrderId);
+    if (open && paymentView === "qrcode" && qrcodeData) return watchCheckoutReload(qrcodeData.tradeOrderId);
   }, [open, paymentView, qrcodeData]);
 
   // Read the same public exchange rate and payment configuration as checkout.
@@ -240,29 +238,38 @@ export function RechargeDialog({
     }
   }, [paymentMethods, paymentMethod]);
 
-  // 弹窗关闭时重置状态
   useEffect(() => {
     if (!open) {
-      checkoutEpoch.current++;
       setCheckingBalance(false);
       setPaymentView("form");
       setQrcodeData(null);
       setResult(null);
       setPollingStatus("polling");
-      pollStoppedRef.current = true;
-      if (pollTimerRef.current) {
-        clearTimeout(pollTimerRef.current);
-        pollTimerRef.current = null;
-      }
+      setSettledWallet(null);
+      confirmedToken.current = "";
     }
-    return () => {
-      checkoutEpoch.current++;
-      pollStoppedRef.current = true;
-      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
-    };
+    return () => { checkoutEpoch.current++; };
   }, [open]);
 
   const activeTab = mode === "both" ? tab : mode;
+  useEffect(() => {
+    if (!open) return;
+    const readOrder = () => {
+      const token = localStorage.getItem("auth_token") || "";
+      const orderId = readRecentRechargeCheckout(token, activeTab);
+      setRecentCheckout(orderId ? { type: activeTab, orderId } : null);
+    };
+    const accountChanged = (event: StorageEvent) => {
+      if (event.key === null || event.key === "auth_token" || event.key === "auth_user") readOrder();
+    };
+    readOrder();
+    window.addEventListener("auth-state-changed", readOrder);
+    window.addEventListener("storage", accountChanged);
+    return () => {
+      window.removeEventListener("auth-state-changed", readOrder);
+      window.removeEventListener("storage", accountChanged);
+    };
+  }, [activeTab, open]);
 
   // 积分充值：金额选项（元），100元=5000积分
   const creditPresets = [100, 200, 500, 1000];
@@ -289,77 +296,145 @@ export function RechargeDialog({
     setResult(null);
   };
 
-  const refreshBalance = useCallback(async (type: string, token: string) => {
-    notifyPaymentCredited(token);
-    for (let attempt = 0; attempt < 3; attempt++) {
-      if (localStorage.getItem("auth_token") !== token) return;
-      const balance = await readPaymentWallet(token);
-      if (balance) {
-        if (type === "credits") onCreditsUpdated?.(balance.credits);
-        if (type === "cash") onCashUpdated?.(balance.cashBalance);
-        return;
+  useEffect(() => {
+    if (!open || paymentView !== "success" || !qrcodeData || !confirmedToken.current) return;
+    const token = confirmedToken.current;
+    let active = true;
+    const current = () => active && localStorage.getItem("auth_token") === token;
+    setWalletLoading(true);
+
+    async function refreshWallet() {
+      for (let attempt = 0; attempt < 3 && current(); attempt++) {
+        const wallet = await readPaymentWallet(token);
+        if (!current()) return;
+        if (wallet) {
+          setSettledWallet(wallet);
+          setWalletLoading(false);
+          if (qrcodeData?.payType === "credits") balanceCallbacks.current.onCreditsUpdated?.(wallet.credits);
+          else balanceCallbacks.current.onCashUpdated?.(wallet.cashBalance);
+          return;
+        }
+        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
       }
-      if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
+      if (current()) setWalletLoading(false);
     }
-  }, [onCreditsUpdated, onCashUpdated]);
+    void refreshWallet();
+    const resetOnAccountChange = () => {
+      if (current()) return;
+      setSettledWallet(null);
+      setQrcodeData(null);
+      setPaymentView("form");
+    };
+    window.addEventListener("auth-state-changed", resetOnAccountChange);
+    window.addEventListener("storage", resetOnAccountChange);
+    return () => {
+      active = false;
+      window.removeEventListener("auth-state-changed", resetOnAccountChange);
+      window.removeEventListener("storage", resetOnAccountChange);
+    };
+  }, [open, paymentView, qrcodeData, walletRead]);
 
-  // 轮询订单状态
-  const startPolling = useCallback((tradeOrderId: string, type: string, idempotencyKey?: string) => {
-    const stableIdempotencyKey = idempotencyKey || currentPaymentIdempotencyKey();
-    const epoch = ++checkoutEpoch.current;
-    const token = localStorage.getItem("auth_token");
-    const current = () => epoch === checkoutEpoch.current && Boolean(token) && localStorage.getItem("auth_token") === token;
+  useEffect(() => {
+    if (!open || paymentView !== "qrcode" || !qrcodeData) return;
+    const checkout = qrcodeData;
+    const token = localStorage.getItem("auth_token") || "";
+    if (!token) return;
+    const controller = new AbortController();
     const startedAt = Date.now();
-    pollStoppedRef.current = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let terminal = false;
+    let running = false;
+    const current = () => !controller.signal.aborted && localStorage.getItem("auth_token") === token;
 
-    const poll = async () => {
-      if (!current() || pollStoppedRef.current) return;
-
+    async function check(manual = false) {
+      if (!current() || running || (terminal && !manual)) return;
+      clearTimeout(timer);
+      running = true;
+      if (manual) setCheckingBalance(true);
       try {
-        const res = await fetch(
-          `/api/payment/status?order=${tradeOrderId}`,
-          { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(12_000) }
-        );
+        const res = await fetch(`/api/payment/status?order=${encodeURIComponent(checkout.tradeOrderId)}`, {
+          headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
+        });
+        if (!current()) return;
+        if ([401, 403, 404].includes(res.status)) {
+          setPaymentCodeClosed(true);
+          setPollingStatus("unavailable");
+          terminal = true;
+          return;
+        }
         const data = await res.json();
-
-        if (!current() || !token || pollStoppedRef.current) return;
-        if (!res.ok || data.order?.trade_order_id !== tradeOrderId || data.order.type !== type) throw new Error("ORDER_STATUS_UNAVAILABLE");
+        if (!current()) return;
+        if (!res.ok || data.order?.trade_order_id !== checkout.tradeOrderId || data.order.type !== checkout.payType) {
+          throw new Error("ORDER_STATUS_UNAVAILABLE");
+        }
         if (shouldClosePaymentCode(data.order)) setPaymentCodeClosed(true);
+        const refund = data.order.refund?.status;
+        if (data.order.status === "refunded" || refund === "refunded" || refund === "processing" || refund === "reconciliation_required" || refund === "released") {
+          terminal = true;
+          clearPaymentIdempotencyKey(checkout.idempotencyKey);
+          setPaymentCodeClosed(true);
+          setPollingStatus("refund");
+          return;
+        }
         if (data.order?.status === "paid" && data.order?.balance_credited === true) {
-          pollStoppedRef.current = true;
-          if (stableIdempotencyKey) clearPaymentIdempotencyKey(stableIdempotencyKey);
-          setPollingStatus("paid");
+          terminal = true;
+          clearPaymentIdempotencyKey(checkout.idempotencyKey);
+          confirmedToken.current = token;
+          setWalletLoading(true);
           setPaymentView("success");
-          void refreshBalance(type, token);
-          // 2秒后自动关闭弹窗返回主界面
-          pollTimerRef.current = setTimeout(() => {
-            if (current()) onOpenChange(false);
-          }, 2000);
+          notifyPaymentCredited(token);
           return;
         }
-
-        if (data.order?.status === "reconciliation_required"
-          || data.order?.settlement_status === "reconciliation_required") {
+        if (data.order.status === "failed" || data.order.status === "expired") {
+          terminal = true;
+          clearPaymentIdempotencyKey(checkout.idempotencyKey);
+          setPollingStatus(data.order.status);
+          return;
+        }
+        terminal = false;
+        if (data.order.status === "reconciliation_required" || data.order.settlement_status === "reconciliation_required"
+          || data.order.status === "paid") {
+          setPaymentCodeClosed(true);
           setPollingStatus("reconciliation");
-        }
-
-        if (data.order?.status === "failed" || data.order?.status === "expired") {
-          pollStoppedRef.current = true;
-          if (stableIdempotencyKey) clearPaymentIdempotencyKey(stableIdempotencyKey);
-          setPollingStatus("expired");
-          reportPaymentCallbackMissing(tradeOrderId, type);
-          return;
+        } else {
+          setPollingStatus("polling");
         }
       } catch {
-        // 轮询出错继续
+        if (current()) setPollingStatus(previous => previous === "reconciliation" || terminal ? previous : "unavailable");
+      } finally {
+        running = false;
+        if (current()) {
+          if (manual) setCheckingBalance(false);
+          if (!terminal) timer = setTimeout(() => { void check(); }, paymentPollDelay(startedAt));
+        }
       }
+    }
 
-      if (current() && !pollStoppedRef.current) pollTimerRef.current = setTimeout(poll, paymentPollDelay(startedAt));
+    const checkWhenVisible = () => {
+      if (document.visibilityState === "visible") void check();
     };
-
-    // 首次两秒后查单，核对中继续等待同一订单的到账流水。
-    pollTimerRef.current = setTimeout(poll, 2000);
-  }, [refreshBalance, onOpenChange]);
+    const resetOnAccountChange = () => {
+      if (current()) return;
+      controller.abort();
+      setCheckingBalance(false);
+      setQrcodeData(null);
+      setPaymentView("form");
+    };
+    checkPaymentRef.current = () => { void check(true); };
+    timer = setTimeout(() => { void check(); }, 2000);
+    document.addEventListener("visibilitychange", checkWhenVisible);
+    window.addEventListener("auth-state-changed", resetOnAccountChange);
+    window.addEventListener("storage", resetOnAccountChange);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      checkPaymentRef.current = null;
+      document.removeEventListener("visibilitychange", checkWhenVisible);
+      window.removeEventListener("auth-state-changed", resetOnAccountChange);
+      window.removeEventListener("storage", resetOnAccountChange);
+    };
+  }, [open, paymentView, qrcodeData]);
 
   const handleRecharge = async () => {
     if (createInFlightRef.current) return;
@@ -418,13 +493,19 @@ export function RechargeDialog({
 
       const data = await res.json();
 
-      if (epoch !== checkoutEpoch.current || !token || localStorage.getItem("auth_token") !== token) return;
+      if (localStorage.getItem("auth_token") !== token) return;
       if (res.ok && typeof data.tradeOrderId === "string" && data.tradeOrderId && (data.paymentUrl || data.qrcodeUrl)) {
         if (data.type !== activeTab || Number(data.amount) !== payAmount ||
           (activeTab === "credits" ? !Number.isSafeInteger(data.creditsAmount) || data.creditsAmount <= 0 : data.creditsAmount != null)) {
-          setResult({ success: false, message: "订单与所选充值账户或金额不一致。请在个人中心的充值记录核对本单。" });
+          if (epoch === checkoutEpoch.current) {
+            setResult({ success: false, message: "订单与所选充值账户或金额不一致。请在个人中心的充值记录核对本单。" });
+          }
           return;
         }
+        if (rememberRechargeCheckout(token, activeTab, data.tradeOrderId)) {
+          setRecentCheckout({ type: activeTab, orderId: data.tradeOrderId });
+        }
+        if (epoch !== checkoutEpoch.current) return;
         // 切换到二维码支付视图
         setPaymentCodeClosed(false);
         setQrcodeData({
@@ -439,9 +520,8 @@ export function RechargeDialog({
         });
         setPaymentView("qrcode");
         setPollingStatus("polling");
-        // 开始轮询订单状态
-        startPolling(data.tradeOrderId, activeTab, idempotencyKey);
       } else {
+        if (epoch !== checkoutEpoch.current) return;
         if (data.code === "PAYMENT_CREATE_IDEMPOTENCY_CONFLICT") {
           clearPaymentIdempotencyKey(idempotencyKey);
         }
@@ -461,92 +541,37 @@ export function RechargeDialog({
     }
   };
 
-  // 手动刷新余额检查（二维码页面的刷新按钮）
-  const handleManualCheck = async () => {
-    if (!qrcodeData) return;
-    const epoch = ++checkoutEpoch.current;
-    if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
-    setCheckingBalance(true);
-    try {
-      const token = localStorage.getItem("auth_token");
-      // 先查订单状态；后端按支付渠道核验回调或平台订单证据。
-      const res = await fetch(`/api/payment/status?order=${qrcodeData.tradeOrderId}`, {
-        signal: AbortSignal.timeout(12_000),
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (epoch !== checkoutEpoch.current || !token || localStorage.getItem("auth_token") !== token) return;
-      if (!res.ok || data.order?.trade_order_id !== qrcodeData.tradeOrderId || data.order.type !== qrcodeData.payType) throw new Error("ORDER_STATUS_UNAVAILABLE");
-      if (shouldClosePaymentCode(data.order)) setPaymentCodeClosed(true);
-      if (data.order?.status === "paid" && data.order?.balance_credited === true) {
-        clearPaymentIdempotencyKey(qrcodeData.idempotencyKey);
-        setPollingStatus("paid");
-        setPaymentView("success");
-        pollStoppedRef.current = true;
-        void refreshBalance(qrcodeData.payType, token);
-        pollTimerRef.current = setTimeout(() => {
-          if (epoch === checkoutEpoch.current && localStorage.getItem("auth_token") === token) onOpenChange(false);
-        }, 2000);
-        return;
-      }
-      if (data.order?.status === "reconciliation_required"
-        || data.order?.settlement_status === "reconciliation_required") {
-        setPollingStatus("reconciliation");
-        setCheckingBalance(false);
-        startPolling(qrcodeData.tradeOrderId, qrcodeData.payType, qrcodeData.idempotencyKey);
-        return;
-      }
-      // 订单证据是唯一成功依据。不能用“余额增加”推断当前订单成功，
-      // 因为管理员加款或另一笔充值也会改变余额并造成错误归因。
-      if (data.order?.status === "expired" || data.order?.status === "failed") {
-        clearPaymentIdempotencyKey(qrcodeData.idempotencyKey);
-        pollStoppedRef.current = true;
-        setPollingStatus("expired");
-        return;
-      }
-      setPollingStatus("timeout");
-      if (data.order?.status === "pending") {
-        if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
-        setCheckingBalance(false);
-        setPollingStatus("polling");
-        startPolling(qrcodeData.tradeOrderId, qrcodeData.payType, qrcodeData.idempotencyKey);
-      }
-    } catch {
-      if (epoch === checkoutEpoch.current) {
-        setPollingStatus("polling");
-        setCheckingBalance(false);
-        startPolling(qrcodeData.tradeOrderId, qrcodeData.payType, qrcodeData.idempotencyKey);
-      }
-    } finally {
-      if (epoch === checkoutEpoch.current) setCheckingBalance(false);
-    }
-  };
-
-  // 返回充值表单
   const handleBackToForm = () => {
     checkoutEpoch.current++;
     setCheckingBalance(false);
-    pollStoppedRef.current = true;
-    if (pollTimerRef.current) {
-      clearTimeout(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
     setPaymentView("form");
     setQrcodeData(null);
     setPollingStatus("polling");
   };
 
-
-  // 获取当前选中支付方式的标签
   const selectedMethodObj = paymentMethods.find(m => m.id === paymentMethod);
-  const currentMethodIcon = selectedMethodObj?.icon || "wechat";
   const canCreatePayment = paymentConfigReady
     && Boolean(selectedMethodObj?.available)
     && (activeTab === "cash" || creditsConfigReady);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={`sm:max-w-[460px] p-0 gap-0 overflow-y-auto ${styles.cashier}`}>
+      <DialogContent
+        className={`sm:max-w-[460px] p-0 gap-0 overflow-y-auto ${styles.cashier}`}
+        onOpenAutoFocus={(event) => {
+          const active = document.activeElement;
+          focusReturnRef.current = active instanceof HTMLElement && active !== document.body
+            && !(event.target instanceof HTMLElement && event.target.contains(active)) ? active : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          const target = focusReturnRef.current;
+          focusReturnRef.current = null;
+          if (target?.isConnected && !target.closest("[inert]")) {
+            event.preventDefault();
+            target.focus({ preventScroll: true });
+          }
+        }}
+      >
         {/* ========== 表单视图 ========== */}
         {paymentView === "form" && (
           <>
@@ -556,7 +581,18 @@ export function RechargeDialog({
                 <CreditCard className="w-5 h-5 text-[var(--primary)]" />
                 {mode === "both" ? "充值中心" : activeTab === "cash" ? "现金充值" : "积分充值"}
               </DialogTitle>
+              <DialogDescription className="sr-only">选择充值金额和支付方式，也可以查询最近创建的订单。</DialogDescription>
             </DialogHeader>
+
+            {recentCheckout?.type === activeTab && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-6 pt-4 text-sm">
+                <span className="text-[var(--muted-foreground)]">已创建最近一笔充值订单</span>
+                <a className="font-medium text-[var(--primary)] underline underline-offset-4"
+                  href={`/payment/result?order=${encodeURIComponent(recentCheckout.orderId)}`}>
+                  查看原订单
+                </a>
+              </div>
+            )}
 
             {/* Tab 切换 - 积分/现金 */}
             {showCreditsTab && showCashTab && (
@@ -777,15 +813,18 @@ export function RechargeDialog({
           <>
             {/* Header with back button */}
             <DialogHeader className="px-6 pt-6 pb-0">
-              <DialogTitle className="flex items-center gap-2 text-lg">
+              <div className="flex items-center gap-2">
                 <button
+                  type="button"
+                  aria-label="返回充值表单"
                   onClick={handleBackToForm}
                   className="p-1 rounded-md hover:bg-[var(--border)] transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
-                {qrcodeData.methodLabel}
-              </DialogTitle>
+                <DialogTitle className="text-lg">{qrcodeData.methodLabel}</DialogTitle>
+              </div>
+              <DialogDescription className="sr-only">按所选支付方式完成付款，再核对本单是否到账。</DialogDescription>
             </DialogHeader>
 
             <div className="px-6 pt-4 pb-6">
@@ -802,127 +841,74 @@ export function RechargeDialog({
                   : `到账 ${qrcodeData.creditsAmount?.toLocaleString("zh-CN")} 积分`}</p>
               </div>
 
-              {!paymentCodeClosed && <section aria-label="扫码支付">
-              <div className="flex justify-center mb-4">
-                <div className="relative bg-white rounded-xl p-4 shadow-sm">
-                  <CheckoutQr key={qrcodeData.tradeOrderId} paymentUrl={qrcodeData.paymentUrl} imageUrl={qrcodeData.qrcodeUrl} />
-                </div>
+              {!paymentCodeClosed && (
+                <section aria-label="扫码支付" className="mb-4 flex flex-col items-center gap-3">
+                  <div className="rounded-lg border border-[var(--border)] bg-white p-2">
+                    <CheckoutQr key={qrcodeData.tradeOrderId} paymentUrl={qrcodeData.paymentUrl} imageUrl={qrcodeData.qrcodeUrl} />
+                  </div>
+                  <p className="text-sm text-[var(--text-secondary)]">打开{qrcodeData.methodLabel}扫码，付款后自动核对到账。</p>
+                </section>
+              )}
+
+              <div role="status" className="mb-4 flex items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2.5 text-center text-sm">
+                {pollingStatus === "polling" || pollingStatus === "reconciliation"
+                  ? <Loader2 aria-hidden="true" className="size-4 shrink-0 animate-spin text-[var(--primary)]" /> : null}
+                {pollingStatus === "polling" && (paymentCodeClosed ? "正在核对本单，请勿重复支付" : "等待支付确认 · 自动查询中")}
+                {pollingStatus === "expired" && "二维码已过期。已付款请先核对原单。"}
+                {pollingStatus === "failed" && "订单支付未完成。已付款请先核对原单。"}
+                {pollingStatus === "unavailable" && "暂时无法确认到账，已付款请勿重复支付。"}
+                {pollingStatus === "reconciliation" && "正在核对本单到账，请勿重复支付。"}
+                {pollingStatus === "refund" && "本单有退款记录，请查看订单详情。"}
               </div>
 
-              {/* 扫码提示 */}
-              <div className="text-center mb-3">
-                <p className="text-sm font-medium text-[var(--foreground)]">
-                  请使用{qrcodeData.methodLabel === "微信支付" ? "微信" : "支付宝"}扫描二维码完成支付
-                </p>
-              </div>
-
-              {/* 扫码说明 */}
-              <div className="bg-[var(--muted)]/50 rounded-lg p-3 mb-3">
-                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                  {currentMethodIcon === "wechat" ? (
-                    <>
-                      请打开微信 → 右上角「+」→ 扫一扫，扫描上方二维码完成支付。
-                      微信不支持长按识别相册二维码，请直接扫码或在微信内打开本站。
-                    </>
-                  ) : (
-                    <>
-                      请打开支付宝 → 首页「扫一扫」，扫描上方二维码完成支付。
-                    </>
-                  )}
-                </p>
-              </div>
-
-              </section>}
-
-              {/* 轮询状态 */}
-              <div className="flex items-center justify-center gap-2 mb-3">
-                {pollingStatus === "polling" && (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--primary)]" />
-                    <span className="text-xs text-[var(--text-secondary)]">{paymentCodeClosed ? "正在核对本单到账结果，请勿重复支付" : "等待支付确认中..."}</span>
-                  </>
-                )}
-                {pollingStatus === "expired" && (
-                  <>
-                    <XCircle className="w-3.5 h-3.5 text-red-500" />
-                    <span className="text-xs text-red-500">订单已过期，请重新创建</span>
-                  </>
-                )}
-                {pollingStatus === "timeout" && (
-                  <>
-                    <XCircle className="w-3.5 h-3.5 text-yellow-500" />
-                    <span role="status" className="text-xs text-yellow-600">暂未确认到账。可刷新本单或稍后在个人中心查看，请勿重复支付。</span>
-                  </>
-                )}
-                {pollingStatus === "reconciliation" && (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-500" />
-                    <span role="status" className="text-xs text-amber-600">正在核对{qrcodeData.payType === "credits" ? "积分" : "现金"}到账结果，请勿重复支付</span>
-                  </>
-                )}
-              </div>
-
-              {/* 操作按钮 */}
-              <div className="flex gap-2">
-                {pollingStatus === "expired" && (
-                  <Button
-                    variant="outline"
-                    className="flex-1 h-9 text-sm"
-                    onClick={handleBackToForm}
-                  >
-                    重新充值
-                  </Button>
-                )}
-                <Button
-                  className="flex-1 h-9 text-sm"
-                  onClick={handleManualCheck}
-                  disabled={checkingBalance || pollingStatus === "paid"}
-                  variant={pollingStatus === "polling" ? "outline" : "default"}
-                >
-                  {checkingBalance ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                      查询中...
-                    </>
-                  ) : (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-                      刷新支付结果
-                    </>
-                  )}
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button variant="outline" onClick={() => checkPaymentRef.current?.()} disabled={checkingBalance}>
+                  {checkingBalance ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+                  {checkingBalance ? "查询中…" : "刷新支付结果"}
+                </Button>
+                <Button variant="ghost" asChild>
+                  <a href={`/payment/result?order=${encodeURIComponent(qrcodeData.tradeOrderId)}`}>查看原订单</a>
                 </Button>
               </div>
-
-              {/* 客服联系方式 */}
-              <div className="mt-4 pt-3 border-t border-[var(--border)] text-center">
-                <p className="text-xs text-[var(--text-secondary)]">
-                  充值遇到问题请联系管理员
-                </p>
-                <p className="text-xs text-[var(--text-secondary)] mt-1">
-                  微信：<span className="text-[var(--primary)] font-medium">Yuange1991xx</span>
-                </p>
-              </div>
+              <details className="mt-4 border-t border-[var(--border)] pt-3 text-xs text-[var(--text-secondary)]">
+                <summary className="cursor-pointer">支付遇到问题</summary>
+                <p className="mt-2">联系管理员时请提供订单号。微信 <span className="font-medium">Yuange1991xx</span></p>
+                <p className="mt-1 break-all">订单号 {qrcodeData.tradeOrderId}</p>
+              </details>
             </div>
           </>
         )}
 
         {/* ========== 支付成功视图 ========== */}
-        {paymentView === "success" && (
-          <div className="px-6 py-10 text-center">
-            <CheckCircle2 className="w-16 h-16 text-green-500 mx-auto mb-4" />
-            <h2 className="text-xl font-semibold text-[var(--foreground)] mb-2">充值成功</h2>
-            {qrcodeData && (
-              <p className="text-[var(--text-secondary)] text-sm mb-1">
-                {qrcodeData.payType === "credits" ? "积分充值" : "现金充值"} ¥{qrcodeData.payAmount.toFixed(2)}
-              </p>
+        {paymentView === "success" && qrcodeData && (
+          <div className="px-6 py-7">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-lg">
+                <CheckCircle2 aria-hidden="true" className="size-5 text-emerald-600" />充值成功
+              </DialogTitle>
+              <DialogDescription>到账已确认，可在收支记录或站内通知核对。</DialogDescription>
+            </DialogHeader>
+            <dl className="mt-5 grid grid-cols-2 gap-3 rounded-lg border border-[var(--border)] p-4 text-sm">
+              <div>
+                <dt className="text-[var(--muted-foreground)]">本次到账</dt>
+                <dd className="mt-1 font-semibold">{qrcodeData.payType === "credits"
+                  ? `${qrcodeData.creditsAmount?.toLocaleString("zh-CN")} 积分`
+                  : `¥${qrcodeData.payAmount.toFixed(2)}`}</dd>
+              </div>
+              <div>
+                <dt className="text-[var(--muted-foreground)]">{qrcodeData.payType === "credits" ? "当前可用积分" : "当前现金余额"}</dt>
+                <dd className="mt-1 font-semibold" aria-live="polite">{walletLoading ? "读取中…" : settledWallet
+                  ? qrcodeData.payType === "credits" ? settledWallet.credits.toLocaleString("zh-CN") : `¥${settledWallet.cashBalance.toFixed(2)}`
+                  : "暂时无法读取"}</dd>
+              </div>
+            </dl>
+            {!walletLoading && !settledWallet && (
+              <Button variant="ghost" size="sm" className="mt-2" onClick={() => setWalletRead(value => value + 1)}>重新读取余额</Button>
             )}
-            <p role="status" className="text-green-600 text-sm mb-4">{qrcodeData?.payType === "credits" ? "积分已到账" : "现金已到账"}，即将关闭。</p>
-            <Button
-              className="bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90"
-              onClick={() => onOpenChange(false)}
-            >
-              返回
-            </Button>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <Button variant="outline" asChild><a href={`/payment/result?order=${encodeURIComponent(qrcodeData.tradeOrderId)}`}>查看到账详情</a></Button>
+              <Button onClick={() => onOpenChange(false)}>完成</Button>
+            </div>
           </div>
         )}
       </DialogContent>

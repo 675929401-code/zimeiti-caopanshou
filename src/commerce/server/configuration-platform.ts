@@ -13,7 +13,13 @@ import type {
 import {isCuratedConfigurationSelectable} from './commerce-curated-model-profiles';
 
 type Row = Record<string, unknown>;
-type CacheState = { value?: PublishedCommerceConfiguration; checkedAt: number; error?: string };
+type CacheState = {
+  value?: PublishedCommerceConfiguration;
+  checkedAt: number;
+  error?: string;
+  nextRead?: number;
+  settledRead?: number;
+};
 const globalState = globalThis as unknown as { commerceConfigurationCache?: CacheState };
 const cache = globalState.commerceConfigurationCache ||= { checkedAt: 0 };
 const CACHE_MS = 15_000;
@@ -98,18 +104,27 @@ async function rowsByIds(table: string, ids: string[]): Promise<Row[]> {
   return rows.sort((a, b) => Number(order.get(String(a.id))) - Number(order.get(String(b.id))));
 }
 
-export async function primePublishedCommerceConfiguration(options: { force?: boolean; required?: boolean } = {}): Promise<PublishedCommerceConfiguration | null> {
+export async function primePublishedCommerceConfiguration(options: { force?: boolean; required?: boolean; verifyCurrent?: boolean } = {}): Promise<PublishedCommerceConfiguration | null> {
   const required = options.required ?? sharedConfigurationEnabled();
   if (!sharedConfigurationEnabled() && !required && !options.force) return cache.value || null;
-  if (!options.force && cache.value && !cache.error && Date.now() - cache.checkedAt < CACHE_MS) return cache.value;
+  if (!options.force && !options.verifyCurrent && cache.value && !cache.error && Date.now() - cache.checkedAt < CACHE_MS) return cache.value;
+  const read = (cache.nextRead ?? 0) + 1;
+  cache.nextRead = read;
+  const superseded = () => read < (cache.settledRead ?? 0);
+  const latestSettledValue = () => {
+    if (required && cache.error) throw Error(cache.error);
+    return cache.value || null;
+  };
   try {
     const { data: release, error } = await getSupabaseAdminClient().from('commerce_config_releases').select('*').eq('is_current', true).eq('status', 'published').limit(1).maybeSingle();
+    if (superseded()) return latestSettledValue();
     if (error) throw Error('COMMERCE_CONFIG_RELEASE_UNAVAILABLE');
-    if (!release) {
-      cache.value = undefined;
-      cache.checkedAt = Date.now(); cache.error = 'COMMERCE_CONFIG_RELEASE_MISSING';
-      if (required) throw Error(cache.error);
-      return null;
+    if (!release) throw Error('COMMERCE_CONFIG_RELEASE_MISSING');
+    if (!options.force && options.verifyCurrent && cache.value && !cache.error
+      && cache.value.releaseId === String(release.id) && cache.value.manifestSha256 === release.manifest_sha256) {
+      cache.settledRead = read;
+      cache.checkedAt = Date.now();
+      return cache.value;
     }
     const manifest = parseManifest(release.manifest);
     const calculated = manifestHash(manifest);
@@ -139,9 +154,13 @@ export async function primePublishedCommerceConfiguration(options: { force?: boo
     };
     const invalidSelectableRoute=value.routes.some((item)=>item.userSelectable&&item.modelKind!=='video'&&![item.primaryModelId,...item.fallbackModelIds].every(modelId=>isCuratedConfigurationSelectable(item.modelKind,modelId)));
     if (value.cards.some((item) => !item.stableKey) || invalidSelectableRoute) throw Error('COMMERCE_CONFIG_RELEASE_INVALID');
+    if (superseded()) return latestSettledValue();
+    cache.settledRead = read;
     cache.value = value; cache.checkedAt = Date.now(); cache.error = undefined;
     return value;
   } catch (error) {
+    if (superseded()) return latestSettledValue();
+    cache.settledRead = read;
     cache.value = undefined;
     cache.checkedAt = Date.now(); cache.error = error instanceof Error ? error.message : 'COMMERCE_CONFIG_UNAVAILABLE';
     if (required) throw error;
@@ -158,6 +177,9 @@ export function assertPublishedCommercePaidJobsReady(): void {
 }
 
 export function invalidatePublishedCommerceConfiguration(): void {
+  // In-flight readers started before this invalidation may no longer cache a version.
+  cache.settledRead = (cache.nextRead ?? 0) + 1;
+  cache.nextRead = cache.settledRead;
   cache.checkedAt = 0;
 }
 

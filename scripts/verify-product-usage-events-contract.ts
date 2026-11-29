@@ -651,15 +651,13 @@ async function main(): Promise<void> {
 
   for (const required of [
     "read_admin_product_usage_snapshot_v1",
-    '.from("operation_flight_events")',
-    '.select("id,user_id,outcome,occurred_at")',
-    `.limit(FALLBACK_ROW_LIMIT + 1)`,
+    "FAULT_LOG_HAS_NO_ACTIVITY_DENOMINATOR",
     "AbortSignal.timeout(QUERY_TIMEOUT_MS)",
     "__agentHubProductUsageAnalyticsCacheV1",
     "__agentHubProductUsageReadInFlightV1",
     "ProductUsageAdmissionGate",
   ]) assert(serverSource.includes(required), `PRODUCT_USAGE_READ_MODEL_BOUNDARY_MISSING:${required}`);
-  assert.doesNotMatch(serverSource, /operation_flight_events[\s\S]{0,400}(?:dau|activation|retention|adoption)/iu, "FLIGHT_FALLBACK_MUST_NOT_FEED_PRODUCT_KPIS");
+  assert.doesNotMatch(serverSource, /\.from\("operation_flight_events"\)/u, "FAULT_LOG_MUST_NOT_FEED_PRODUCT_ACTIVITY");
 
   for (const required of [
     "sameOrigin(request)",

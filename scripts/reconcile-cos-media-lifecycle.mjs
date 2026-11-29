@@ -5,19 +5,20 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { pathToFileURL } from "node:url";
 import COS from "cos-nodejs-sdk-v5";
 import dotenv from "dotenv";
 
 const root = process.cwd();
 const args = process.argv.slice(2);
 const apply = args.includes("--apply");
+const checkOnly = args.includes("--check");
 const confirmPlanSha256 = valueOf("--confirm-plan-sha256").toLowerCase();
 const policyPath = path.join(root, "deploy", "policies", "media-object-retention.v2.json");
 const evidenceRoot = path.join(root, ".codex-evidence", "cos-media-lifecycle");
 const ownedRulePrefix = "zimeiti-media-retention-v2-";
 const ownedRulePrefixes = ["zimeiti-media-retention-v1-", ownedRulePrefix];
-
-dotenv.config({ path: path.join(root, ".env.local"), quiet: true });
+let externalWriteState = "not_started";
 
 function valueOf(name) {
   const exact = args.find((argument) => argument.startsWith(`${name}=`));
@@ -48,14 +49,14 @@ function scalar(value) {
 }
 
 function rulePrefix(rule) {
-  return scalar(rule?.Filter?.Prefix ?? rule?.Prefix);
+  return scalar(rule?.Filter?.Prefix ?? rule?.Filter?.And?.Prefix ?? rule?.Prefix);
 }
 
 function ruleDays(rule) {
   return Number(scalar(rule?.Expiration?.Days));
 }
 
-function desiredRules(policy) {
+export function desiredRules(policy) {
   return policy.rules.flatMap((policyRule) => policyRule.prefixes.map((prefix, index) => ({
     ID: `${ownedRulePrefix}${policyRule.id}-${String(index + 1).padStart(2, "0")}`,
     Status: "Enabled",
@@ -64,7 +65,33 @@ function desiredRules(policy) {
   })));
 }
 
-function buildPlan({ bucket, region, currentRules, desired }) {
+function protectedExpiryRules(rules, protectedPrefixes) {
+  return rules.flatMap((rule) => {
+    if (scalar(rule.Status) !== "Enabled" || !(ruleDays(rule) > 0 || scalar(rule.Expiration?.Date)
+      || Number(scalar(rule.NoncurrentVersionExpiration?.NoncurrentDays)) > 0)) return [];
+    const filter = rulePrefix(rule);
+    const affectedPrefixes = protectedPrefixes.filter(prefix => prefix.startsWith(filter) || filter.startsWith(prefix));
+    return affectedPrefixes.length ? [{ ruleId: scalar(rule.ID) || null, affectedPrefixes,
+      expiryDays: ruleDays(rule) || null, expiresByDate: Boolean(scalar(rule.Expiration?.Date)),
+      noncurrentExpiryDays: Number(scalar(rule.NoncurrentVersionExpiration?.NoncurrentDays)) || null }] : [];
+  });
+}
+
+function inspectLifecycle(rules, desired, protectedPrefixes) {
+  const byId = new Map(rules.map(rule => [scalar(rule.ID), rule]));
+  const desiredIds = new Set(desired.map(rule => rule.ID));
+  const incorrectRuleIds = desired.flatMap(expected => {
+    const actual = byId.get(expected.ID);
+    return actual && scalar(actual.Status) === "Enabled" && rulePrefix(actual) === rulePrefix(expected)
+      && ruleDays(actual) === ruleDays(expected) && !actual.Filter?.And && !actual.Filter?.Tag ? [] : [expected.ID];
+  });
+  const obsoleteRuleIds = [...byId.keys()].filter(id => ownedRulePrefixes.some(prefix => id.startsWith(prefix)) && !desiredIds.has(id));
+  const protectedExpiry = protectedExpiryRules(rules, protectedPrefixes);
+  return { aligned: !incorrectRuleIds.length && !obsoleteRuleIds.length && !protectedExpiry.length,
+    incorrectRuleIds, obsoleteRuleIds, protectedExpiry };
+}
+
+export function buildPlan({ bucket, region, currentRules, desired, protectedPrefixes }) {
   const foreignRules = currentRules.filter((rule) => !ownedRulePrefixes.some((prefix) => scalar(rule.ID).startsWith(prefix)));
   const conflicts = foreignRules.flatMap((rule) => {
     const target = desired.find((candidate) => rulePrefix(candidate) === rulePrefix(rule));
@@ -78,6 +105,8 @@ function buildPlan({ bucket, region, currentRules, desired }) {
     }];
   });
   const plannedRules = [...foreignRules, ...desired];
+  const livePolicy = inspectLifecycle(currentRules, desired, protectedPrefixes);
+  const plannedPolicy = inspectLifecycle(plannedRules, desired, protectedPrefixes);
   const core = {
     schemaVersion: 1,
     policyVersion: "media-object-retention.v2",
@@ -89,6 +118,8 @@ function buildPlan({ bucket, region, currentRules, desired }) {
     preservedForeignRuleCount: foreignRules.length,
     desiredRuleCount: desired.length,
     conflicts,
+    livePolicy,
+    plannedPolicy,
     desired: desired.map((rule) => ({ id: rule.ID, prefix: rulePrefix(rule), expirationDays: ruleDays(rule) })),
   };
   return { ...core, planSha256: sha256(core), plannedRules };
@@ -96,25 +127,11 @@ function buildPlan({ bucket, region, currentRules, desired }) {
 
 async function readLifecycle(cos, bucket, region) {
   const result = await cos.getBucketLifecycle({ Bucket: bucket, Region: region, Headers: {} });
+  assert.ok(Number(result.statusCode) === 200 && Array.isArray(result.Rules), "COS_LIFECYCLE_READ_UNCONFIRMED");
   return {
-    statusCode: Number(result.statusCode || 0),
-    rules: Array.isArray(result.Rules) ? result.Rules : [],
+    statusCode: 200,
+    rules: result.Rules,
   };
-}
-
-function verifyReadback(readbackRules, desired) {
-  const byId = new Map(readbackRules.map((rule) => [scalar(rule.ID), rule]));
-  const failures = [];
-  for (const expected of desired) {
-    const actual = byId.get(expected.ID);
-    if (!actual
-      || scalar(actual.Status) !== "Enabled"
-      || rulePrefix(actual) !== rulePrefix(expected)
-      || ruleDays(actual) !== ruleDays(expected)) {
-      failures.push(expected.ID);
-    }
-  }
-  assert.deepEqual(failures, [], `COS_LIFECYCLE_READBACK_MISMATCH:${failures.join(",")}`);
 }
 
 function writeEvidence(name, report) {
@@ -125,8 +142,13 @@ function writeEvidence(name, report) {
 }
 
 async function main() {
+  assert.ok(!(apply && checkOnly), "COS_LIFECYCLE_MODE_CONFLICT");
+  dotenv.config({ path: path.join(root, ".env.local"), quiet: true });
   const policy = JSON.parse(fs.readFileSync(policyPath, "utf8"));
   assert.equal(policy.version, "media-object-retention.v2", "MEDIA_RETENTION_POLICY_VERSION_INVALID");
+  const protectedPrefixes = policy.protectedObjectPrefixes;
+  assert.ok(Array.isArray(protectedPrefixes) && protectedPrefixes.includes("images/")
+    && protectedPrefixes.every(prefix => typeof prefix === "string" && /^[a-z0-9-]+\/$/u.test(prefix)), "COS_PROTECTED_PREFIXES_INVALID");
   const bucket = requiredEnvironment("COS_BUCKET");
   const region = requiredEnvironment("COS_REGION");
   const cos = new COS({
@@ -137,36 +159,41 @@ async function main() {
   });
   const desired = desiredRules(policy);
   const before = await readLifecycle(cos, bucket, region);
-  const plan = buildPlan({ bucket, region, currentRules: before.rules, desired });
+  const plan = buildPlan({ bucket, region, currentRules: before.rules, desired, protectedPrefixes });
   const publicPlan = Object.fromEntries(Object.entries(plan).filter(([key]) => key !== "plannedRules"));
 
   if (!apply) {
+    const ok = checkOnly ? plan.livePolicy.aligned : plan.conflicts.length === 0 && plan.plannedPolicy.aligned;
     const report = {
-      ok: plan.conflicts.length === 0,
-      mode: "plan",
+      ok,
+      mode: checkOnly ? "check" : "plan",
       observedAt: new Date().toISOString(),
       ...publicPlan,
       externalWrites: 0,
       credentialsPrinted: false,
-      applyRequires: `--apply --confirm-plan-sha256=${plan.planSha256}`,
+      ...(!checkOnly && ok ? { applyRequires: `--apply --confirm-plan-sha256=${plan.planSha256}` } : {}),
     };
-    const output = writeEvidence("latest-plan.json", report);
+    const output = writeEvidence(checkOnly ? "latest-check.json" : "latest-plan.json", report);
     console.log(JSON.stringify({ ...report, output }, null, 2));
-    if (plan.conflicts.length > 0) process.exitCode = 1;
+    if (!ok) process.exitCode = 1;
     return;
   }
 
   assert.match(confirmPlanSha256, /^[a-f0-9]{64}$/u, "COS_LIFECYCLE_PLAN_CONFIRMATION_REQUIRED");
   assert.equal(confirmPlanSha256, plan.planSha256, "COS_LIFECYCLE_PLAN_CHANGED");
   assert.deepEqual(plan.conflicts, [], "COS_LIFECYCLE_CONFLICT_REQUIRES_REVIEW");
+  assert.ok(plan.plannedPolicy.aligned, "COS_LIFECYCLE_PROTECTED_SCOPE_REQUIRES_REVIEW");
+  externalWriteState = "outcome_unknown";
   const result = await cos.putBucketLifecycle({
     Bucket: bucket,
     Region: region,
     Rules: plan.plannedRules,
     Headers: {},
   });
+  externalWriteState = "acknowledged";
   const after = await readLifecycle(cos, bucket, region);
-  verifyReadback(after.rules, desired);
+  const readbackPolicy = inspectLifecycle(after.rules, desired, protectedPrefixes);
+  assert.ok(readbackPolicy.aligned, "COS_LIFECYCLE_READBACK_MISMATCH");
   const report = {
     ok: true,
     mode: "apply-and-readback",
@@ -176,6 +203,7 @@ async function main() {
     readbackStatusCode: after.statusCode,
     readbackLifecycleSha256: sha256(after.rules),
     readbackRuleCount: after.rules.length,
+    readbackPolicy,
     verifiedDesiredRuleCount: desired.length,
     externalWrites: 1,
     credentialsPrinted: false,
@@ -185,12 +213,14 @@ async function main() {
   console.log(JSON.stringify({ ...report, output }, null, 2));
 }
 
-main().catch((error) => {
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) main().catch((error) => {
+  const machineCode = error?.code === "ERR_ASSERTION" ? error.message : error?.code;
   console.error(JSON.stringify({
     ok: false,
-    mode: apply ? "apply" : "plan",
-    code: error instanceof Error ? error.message.slice(0, 300) : "UNKNOWN_ERROR",
-    externalWrites: 0,
+    mode: apply ? "apply" : checkOnly ? "check" : "plan",
+    code: typeof machineCode === "string" && /^[a-zA-Z0-9_]{1,100}$/u.test(machineCode) ? machineCode : "COS_LIFECYCLE_OPERATION_FAILED",
+    externalWrites: externalWriteState === "not_started" ? 0 : externalWriteState === "acknowledged" ? 1 : null,
+    externalWriteState,
     credentialsPrinted: false,
   }, null, 2));
   process.exitCode = 1;

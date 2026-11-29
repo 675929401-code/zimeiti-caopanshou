@@ -29,23 +29,36 @@ const platformSchema = z.object({ platform: NativePlatformSchema, name: z.string
 function memberPlatformStatus(connection: boolean, publishing: boolean) {
   return !connection ? { reasonCode: 'connection_unavailable' as const, reason: '此通道暂时无法连接账号，请稍后重试或联系管理员' } : !publishing ? { reasonCode: 'execution_unavailable' as const, reason: '可以先连接账号和整理作品，发布服务开放后即可提交' } : { reasonCode: 'ready' as const, reason: '请核对发布账号、作品内容和发布时间' }
 }
-let workspaceInFlight: ReturnType<typeof loadStudioWorkspace> | null = null;
+let workspaceInFlight: { owner: string; revision: number; promise: ReturnType<typeof loadStudioWorkspace> } | null = null;
 
 async function loadStudioWorkspace() {
   const [bootstrap, accountData, platformData] = await Promise.all([studioRequest('studio/bootstrap'), studioRequest('v2/channels/accounts'), studioRequest('v2/channels/platforms')])
+  const state = PublishingStudioBootstrapSchema.parse(bootstrap)
+  const platformRows = z.array(platformSchema).parse(platformData)
+  const byPlatform = new Map(platformRows.map(row => [row.platform, row]))
+  const defaultOrder = ['douyin', 'KWAI', 'wxSph', 'xhs', 'bilibili']
+  const rank = (key: string) => defaultOrder.includes(key) ? defaultOrder.indexOf(key) : defaultOrder.length
+  const visiblePlatforms = state.config.version > 0
+    ? [...new Set(state.config.enabledPlatforms)].flatMap(key => {
+      const row = byPlatform.get(key)
+      return row ? [row] : []
+    })
+    : [...platformRows].sort((a, b) => rank(a.platform) - rank(b.platform))
   return {
-    bootstrap: PublishingStudioBootstrapSchema.parse(bootstrap),
+    bootstrap: state,
     accounts: z.object({ list: z.array(accountSchema) }).parse(accountData).list.map((item): StudioAccount => ({ id: item.id, platform: item.type, name: item.nickname, avatar: item.avatar, status: item.status === 1 ? 'ready' : 'unavailable', selected: false, kind: item.nativeAccountKind, revision: item.nativeRevision, metadataRevision: item.nativeMetadataRevision ?? 0, uid: item.uid })),
-    platforms: z.array(platformSchema).parse(platformData).map((item): StudioPlatform => ({ ...PublishingPlatformMetadataSchema.parse(item), channels: item.channels?.map(channel => ({ ...channel, ...memberPlatformStatus(channel.connectionAllowed, channel.publishAllowed), ...(channel.transport === 'browser_plugin' && item.platform === 'xhs' && channel.publishAllowed ? { reason: '小红书插件定时尚不稳定，建议立即发布，并在平台核对作品' } : {}) })), transport: item.platform === 'xhs' || item.platform === 'wxSph' ? 'browser_plugin' : 'official_api', key: item.platform, name: item.name?.trim() && item.name.trim() !== item.platform ? item.name.trim() : NATIVE_OFFICIAL_API_PLATFORMS.find(platform => platform.platform === item.platform)?.name || item.platform, available: item.nativePublishAllowed, connectionAllowed: item.nativeConnectionAllowed, executionBlocked: item.nativeExecutionBlocked === true, nativeReason: typeof item.nativeReason === 'string' && item.nativeReason.trim() ? item.nativeReason.trim() : undefined, ...memberPlatformStatus(item.nativeConnectionAllowed, item.nativePublishAllowed) })),
+    platforms: visiblePlatforms.map((item): StudioPlatform => ({ ...PublishingPlatformMetadataSchema.parse(item), channels: item.channels?.map(channel => ({ ...channel, ...memberPlatformStatus(channel.connectionAllowed, channel.publishAllowed), ...(channel.transport === 'browser_plugin' && item.platform === 'xhs' && channel.publishAllowed ? { reason: '小红书插件定时尚不稳定，建议立即发布，并在平台核对作品' } : {}) })), transport: item.platform === 'xhs' || item.platform === 'wxSph' ? 'browser_plugin' : 'official_api', key: item.platform, name: item.name?.trim() && item.name.trim() !== item.platform ? item.name.trim() : NATIVE_OFFICIAL_API_PLATFORMS.find(platform => platform.platform === item.platform)?.name || item.platform, available: item.nativePublishAllowed, connectionAllowed: item.nativeConnectionAllowed, executionBlocked: item.nativeExecutionBlocked === true, nativeReason: typeof item.nativeReason === 'string' && item.nativeReason.trim() ? item.nativeReason.trim() : undefined, ...memberPlatformStatus(item.nativeConnectionAllowed, item.nativePublishAllowed) })),
   }
 }
 
 /** Coalesce the strict-mode/double-mount initial reads into one request pair. */
 export function readStudioWorkspace() {
-  if (workspaceInFlight) return workspaceInFlight
+  const owner = assertHostSession().user.id, revision = getHostSessionRevision()
+  if (workspaceInFlight?.owner === owner && workspaceInFlight.revision === revision) return workspaceInFlight.promise
   const request = loadStudioWorkspace()
-  workspaceInFlight = request
-  const clear = () => { if (workspaceInFlight === request) workspaceInFlight = null }
+  const inFlight = { owner, revision, promise: request }
+  workspaceInFlight = inFlight
+  const clear = () => { if (workspaceInFlight === inFlight) workspaceInFlight = null }
   void request.then(clear, clear)
   return request
 }

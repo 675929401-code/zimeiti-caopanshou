@@ -75,8 +75,8 @@ for (const permission of ADMIN_PERMISSION_CATALOG) {
 assert.equal(ADMIN_JOB_TEMPLATES.length, 5, "the five least-privilege job templates must remain available");
 assert.deepEqual(
   [...ADMIN_OWNER_ONLY_PERMISSION_KEYS],
-  ["admin.accounts.manage"],
-  "account control must remain owner-only; explicit business grants are separate",
+  ["admin.accounts.manage", "backups.manage", "deployment.execute"],
+  "owner administration and infrastructure are owner-only",
 );
 for (const permissionKey of ADMIN_OWNER_ONLY_PERMISSION_KEYS) {
   assert.deepEqual(
@@ -129,8 +129,8 @@ assert.match(source, /data-testid="admin-core-technology-warning"/u, "core techn
 assert.match(source, /!draftCoreConfirmed/u, "saving must fail closed until core access is confirmed");
 assert.match(source, /!createCoreConfirmed/u, "creation must fail closed until core access is confirmed");
 assert.match(source, /catalog\.length === 31/u, "authorization must fail closed on a partial catalog");
-assert.match(selfRoute, /catalog: adminPermissionCatalogForSelf\(access.permissionKeys\)/u, "ordinary administrators receive public directory metadata and their own grants only");
-assert.match(selfRoute, /filter\(\(\[, allowed\]\) => allowed === true\)/u, "ordinary administrators must receive only allowed tab names");
+assert.match(selfRoute, /catalog: adminPermissionCatalogForSelf\(access\.permissionKeys, access\.adminLevel\)/u, "ordinary administrators receive only their own grants");
+assert.match(selfRoute, /\.filter\(\(tab\) => canAccessAdminTab\(tab, access\.adminLevel, access\.permissionKeys\)\)/u, "ordinary administrators must receive only allowed tab names");
 assert.match(authoritySource, /permissionKeysForAdminLevel\(adminLevel, row\.permission_keys\)/u, "database snapshots must strip stale owner-only grants for ordinary admins");
 assert.match(authoritySource, /access\.adminLevel !== "super_admin" && OWNER_ONLY_PERMISSION_SET\.has\(permissionKey\)/u, "every centralized capability check must reject owner-only access for ordinary admins");
 assert.match(authoritySource, /reasonCode: "SUPER_ADMIN_REQUIRED"/u, "owner-only denial must be auditable");
@@ -183,7 +183,7 @@ const ordinaryState: AdminAccessClientState = {
     disableReason: "",
     maxDurationMinutes: 30,
   },
-  tabAccess: { users: true, "super-admin": true },
+  tabAccess: { users: true },
   managementPasswordSet: false,
   catalog: adminPermissionCatalogForSelf([grantedPermission.key]),
 };
@@ -193,19 +193,18 @@ const ordinaryMarkup = renderToStaticMarkup(createElement(SuperAdminGovernancePa
   onRequestUnlock: () => undefined,
   onAccessChanged: () => undefined,
 }));
-assert.match(ordinaryMarkup, /data-testid="admin-permission-directory-readonly"/u, "ordinary administrators must receive a read-only public directory");
-for (const permission of ADMIN_PERMISSION_CATALOG) {
-  assert.ok(ordinaryMarkup.includes(permission.label), `${permission.key}: directory must explain every capability`);
-}
-assert.doesNotMatch(ordinaryMarkup, /添加管理员|保存权限与账号状态|管理密码|admin-governance-refresh/u, "ordinary directory must not include sensitive governance controls");
-assert.match(ordinaryMarkup, /data-permission-key="members.view" data-granted="true"/u);
-assert.match(ordinaryMarkup, /data-permission-key="prompts.edit" data-granted="false"/u);
+assert.equal(ordinaryMarkup, "", "ordinary administrators cannot render the governance directory");
+assert.deepEqual(
+  adminPermissionCatalogForSelf(["members.view", "backups.manage", "deployment.execute"])
+    .map((permission) => permission.key),
+  ["members.view"],
+);
 
 console.log(JSON.stringify({
   status: "PASS",
   permissionCount: ADMIN_PERMISSION_CATALOG.length,
   groupCount: groups.length,
   templateCount: ADMIN_JOB_TEMPLATES.length,
-  readonlyDirectoryContainsPermissionNames: true,
+  ordinaryDirectoryHidden: true,
   catalogMutationGate: "31/31",
 }, null, 2));

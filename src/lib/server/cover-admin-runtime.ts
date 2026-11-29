@@ -6,7 +6,9 @@ import { buildMangaAgentModelCatalog } from "../manga-agent-model-policy";
 import { publicModelDisplayName, toPublicModelId } from "../public-model-dto";
 import { isTextModelEligible } from "../text-model-eligibility";
 import { isImageParsingEnabled } from "../llm-input-capability";
+import { getSelectedModelBillingSnapshot } from "@/lib/llm-billing";
 import { COVER_ANALYSIS_PROMPT_VERSION } from "../cover-workbench-prompts";
+import { coverAnalysisBillingFingerprint } from "./cover-analysis-authority";
 import { CoverStyleDraftInputSchema, CoverWorkflowDraftInputSchema, CoverStyleStoreError, coverStyleHash, coverStyleReleaseHash,
   coverWorkflowReleaseHash, runtimeCoverStyle, type CoverStyleCatalog, type CoverWorkflowDraftInput, type CoverWorkflowRelease } from "./cover-style-config";
 import { compileCoverAdminPreview, coverAdminPreviewMaterials, type CoverAdminPreviewMode } from "./cover-workflow-publication";
@@ -19,7 +21,7 @@ export type CoverAdminRuntimePreview = { systemPrompt: string; userMessage: stri
   model: { id: string | null; displayName: string; source: "automatic" | "configured"; available: boolean; reason?: string };
   styleApplied: boolean; readonlyProtocolVersion: string; textUnits: number; syntheticImages: boolean };
 export type CoverAnalysisModelSelection = { internalId: string; id: string; displayName: string; imageParsing: boolean;
-  maxContextTokens: number; maxReplyTokens: number; fingerprint: string };
+  maxContextTokens: number; maxReplyTokens: number; fingerprint: string; billingFingerprint?: string };
 type ModelRow = Record<string, unknown>;
 const MODEL_FIELDS = "id,name,model_name,description,category,icon_url,deep_thinking_type,enable_web_search,image_parsing,file_parsing,is_active,is_hidden,sort_order,user_access,token_billing_enabled,input_cost_per_million,output_cost_per_million,cached_cost_per_million,profit_margin,token_rounding_unit,max_context_tokens,max_reply_tokens";
 const previewSchema = z.object({ mode: z.enum(["script", "product", "reference", "compose"]),
@@ -54,8 +56,17 @@ export function selectCoverAnalysisModel(rows: ModelRow[], workflow: CoverWorkfl
     maxContextTokens: identity.maxContextTokens, maxReplyTokens: identity.maxReplyTokens, fingerprint: coverStyleHash(identity) };
 }
 
-export async function resolveCoverAnalysisModel(workflow: CoverWorkflowDraftInput, needsVision: boolean, db: SupabaseClient = getSupabaseClient()) {
-  return selectCoverAnalysisModel(await readModelRows(db), workflow, needsVision);
+async function resolvePricedCoverAnalysisModel(rows: ModelRow[], workflow: CoverWorkflowDraftInput, needsVision: boolean): Promise<CoverAnalysisModelSelection> {
+  const selected = selectCoverAnalysisModel(rows, workflow, needsVision);
+  const billing = await getSelectedModelBillingSnapshot(selected.id, rows.find(row => String(row.id) === selected.internalId));
+  if (!billing) {
+    throw new CoverStyleStoreError("COVER_ANALYSIS_PRICE_UNAVAILABLE", "分析模型的计价暂不可用，请管理员核对", 503);
+  }
+  return { ...selected, billingFingerprint: coverAnalysisBillingFingerprint(billing.priceSnapshot) };
+}
+
+export async function resolveCoverAnalysisModel(workflow: CoverWorkflowDraftInput, needsVision: boolean, db: SupabaseClient = getSupabaseClient()): Promise<CoverAnalysisModelSelection> {
+  return resolvePricedCoverAnalysisModel(await readModelRows(db), workflow, needsVision);
 }
 
 export async function readCoverAnalysisModelOptions(db: SupabaseClient = getSupabaseClient()): Promise<CoverAnalysisModelOption[]> {
@@ -72,8 +83,10 @@ export async function validateCoverWorkflowModels(input: CoverWorkflowDraftInput
   const parsed = CoverWorkflowDraftInputSchema.safeParse({ sharedRules: input.sharedRules, textModelId: input.textModelId, imageModelId: input.imageModelId });
   if (!parsed.success) throw new CoverStyleStoreError("COVER_WORKFLOW_INPUT_INVALID", "共用拆解规则或模型选择无效", 422);
   const rows = input.textModelId === null && input.imageModelId === null ? [] : await readModelRows(db);
-  const text = input.textModelId !== null ? selectCoverAnalysisModel(rows, input, false) : undefined;
-  const image = input.imageModelId !== null ? selectCoverAnalysisModel(rows, input, true) : undefined;
+  const [text, image] = await Promise.all([
+    input.textModelId !== null ? resolvePricedCoverAnalysisModel(rows, input, false) : undefined,
+    input.imageModelId !== null ? resolvePricedCoverAnalysisModel(rows, input, true) : undefined,
+  ]);
   const payload = { ...createDefaultCoverWorkflowRelease(), ...parsed.data };
   const workflow = { ...payload, snapshotSha256: coverWorkflowReleaseHash(payload) };
   for (const mode of ["product", "reference", "compose"] as const)

@@ -228,7 +228,8 @@ try {
           contentType: 'application/json',
           body: JSON.stringify({
             success: true,
-            data: { quoteOnly: true, quotedCredits: 1, retailPrice: 0.01, adminExempt: true, reservationSeconds: 0 },
+            data: { quoteOnly: true, quotedCredits: 1, retailPrice: 0.01, reservationSeconds: 0,
+              confirmation: { credits: 1, creditsPerYuan: 100, unitPriceFen: 1 } },
           }),
         });
       } else {

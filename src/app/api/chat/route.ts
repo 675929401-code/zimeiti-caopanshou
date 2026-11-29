@@ -46,6 +46,7 @@ import {
 import { detectSuspiciousBody, trackAgentSwitch, detectApiAbuse, trackIPSecurityEvent, logSecurityEvent, getClientIP as getSecIP, getUserAgent as getSecUA } from "@/lib/security";
 
 import { getSupabaseClient } from "@/storage/database/supabase-client";
+import { after } from "next/server";
 import { checkPromptInjectionAsync, logGuardBlock, getBlockMessage } from "@/lib/prompt-guard";
 import { toPublicModelId } from "@/lib/public-model-dto";
 import {
@@ -770,9 +771,8 @@ export async function POST(request: Request) {
     // ── 提示词注入检测（内置规则 + 管理员自定义关键词） ──
     const cozeConfigPromise = getCozeConfig();
     const guardResult = await checkPromptInjectionAsync(message, { isAdmin: false });
-    if (guardResult.blocked) {
-      // 记录拦截日志（异步不阻塞）
-      logGuardBlock({
+    if (guardResult.blocked || (guardResult.riskLevel !== "safe" && verifiedUserId)) {
+      after(() => logGuardBlock({
         user_id: verifiedUserId || "pending_verify",
         agent_name: botId,
         agent_source: "coze",
@@ -781,8 +781,14 @@ export async function POST(request: Request) {
         reason: guardResult.reason || "提示词注入拦截",
         matched_patterns: guardResult.matchedPatterns,
         blocked_at: new Date().toISOString(),
-      }).catch(() => {});
-
+        decision: guardResult.blocked ? "block" : "observe",
+        trace_ref: performanceTrace?.correlation.trace_id,
+        agent_ref: botId,
+        conversation_ref: safeConversationId,
+        rule_ids: guardResult.ruleIds,
+      }));
+    }
+    if (guardResult.blocked) {
       // 返回拦截响应（使用 SSE 格式，让前端正常处理）
       const blockMsg = getBlockMessage(guardResult.reason);
       const deliveryEvent = `data: ${JSON.stringify({ type: "stream_delivery", stream_delivery: "buffered", stream_delivery_reason: "server_guard_response" })}\n\n`;
@@ -817,8 +823,8 @@ export async function POST(request: Request) {
     }
     const serverAgent = agentResult.data as CozeAgentRow;
 
-    const allCatsResult = await dataClient.from("categories").select("id,name,visibility,is_active");
-    const dispatchCategory = uniqueAgentCategory(allCatsResult.data as {name:string;visibility?:string}[] | null,serverAgent.category);
+    const allCatsResult = await dataClient.from("categories").select("id,name,visibility,is_active,independent_member_access");
+    const dispatchCategory = uniqueAgentCategory(allCatsResult.data as {id:string;name:string;visibility?:string;is_active?:boolean;independent_member_access?:boolean}[] | null,serverAgent.category);
     if (allCatsResult.error || !dispatchCategory) {
       return new Response(JSON.stringify({ error: "无法核实智能体所属分类", code: "AGENT_CATEGORY_AUTHORITY_UNAVAILABLE", retryable: true }),
         { status: 503, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -861,7 +867,7 @@ export async function POST(request: Request) {
       id: String(serverAgent.id || ""),
       name: String(serverAgent.name || ""),
       category: serverAgent.category,
-    });
+    }, dispatchCategory);
     if (!permissionNavigationKey || !permission.agentNavigationKeys.includes(permissionNavigationKey) || (serverAgent.category === "自用" && !hasCurrentSelfUseGrant(permission))) {
       return new Response(
         JSON.stringify({
@@ -986,7 +992,7 @@ export async function POST(request: Request) {
         );
       }
       if (agentRow?.category) {
-        const allCats = (allCatsResult?.data || []) as { id: string; name: string; visibility?: string; is_active?: boolean }[];
+        const allCats = (allCatsResult?.data || []) as { id: string; name: string; visibility?: string; is_active?: boolean; independent_member_access?: boolean }[];
         const agentCat = allCats.find((c) => c.name === agentRow.category);
         if (!agentCat || agentCat.is_active === false) {
           return new Response(
@@ -1003,7 +1009,7 @@ export async function POST(request: Request) {
           id: String(agentRow.id || ""),
           name: String(agentRow.name || ""),
           category: agentRow.category,
-        });
+        }, agentCat);
         if (!navigationKey || !allowedNavigationKeys.includes(navigationKey)) {
           return new Response(
             JSON.stringify({ error: "您暂无该智能体导航栏的使用权限，请联系管理员开通", code: "CATEGORY_ACCESS_DENIED" }),

@@ -1,7 +1,10 @@
+export const CORNER_NOTIFICATION_NAME = "站内信";
+export const MARKETPLACE_POPUP_NAME = "应用广场弹窗";
+
 export type AnnouncementPriority = "normal" | "important" | "urgent";
 export type AnnouncementStatus = "draft" | "scheduled" | "published" | "withdrawn";
 export type AnnouncementAudience = "all" | "guests" | "authenticated" | "admins" | "selected";
-export type AnnouncementEventType = "impression" | "read" | "click" | "close" | "remind_later";
+export type AnnouncementEventType = "impression" | "read" | "click" | "detail_open" | "close" | "remind_later";
 
 export interface AnnouncementDelivery {
   priority: AnnouncementPriority;

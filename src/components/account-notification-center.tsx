@@ -1,9 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BellRing, Check, ChevronLeft, ChevronRight, Gift, WalletCards, X } from "lucide-react";
+import { Bell, Check, WalletCards } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { feedbackNoticeHref } from "@/lib/member-feedback";
+import { invalidatePaymentWallet, onlineRechargeNoticeHref } from "@/lib/payment-wallet-client";
+import { focusPushNotificationTitle, PushNotificationHeader, PushNotificationReminder } from "@/components/push-notification-card";
 import { useApp } from "@/contexts/app-context";
 import {
   APP_DIALOG_CLAIMED_EVENT,
@@ -33,6 +36,7 @@ type AccountNotification = {
   title: string;
   content: string;
   has_cami_code: boolean;
+  cami_status?: "redeemed" | "expired" | "unavailable" | null;
   is_read: boolean;
   created_at: string;
   read_at: string | null;
@@ -140,10 +144,10 @@ export function AccountNotificationCenter() {
 
   const itemsRef = useRef<AccountNotification[]>([]);
   const dialogOpenRef = useRef(false);
-  const deferredDialogRef = useRef(false);
   const initializedRef = useRef(false);
   const knownIdsRef = useRef(new Set<string>());
   const toastIdRef = useRef<string | null>(null);
+  const dismissedRemindersRef = useRef(new Set<string>());
   const previousSessionIdentityRef = useRef("");
   const requestRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
@@ -163,11 +167,7 @@ export function AccountNotificationCenter() {
   const openDialog = useCallback((notificationId?: string | null) => {
     setError("");
     if (notificationId) setSelectedId(notificationId);
-    if (!claimAppDialog("account")) {
-      deferredDialogRef.current = true;
-      return false;
-    }
-    deferredDialogRef.current = false;
+    if (!claimAppDialog("account")) return false;
     dialogOpenRef.current = true;
     setDialogOpen(true);
     queueToast(null);
@@ -175,7 +175,7 @@ export function AccountNotificationCenter() {
   }, [queueToast]);
 
   const closeDialog = useCallback(() => {
-    const unread = itemsRef.current.find((item) => !item.is_read) || null;
+    const unread = itemsRef.current.find((item) => !item.is_read && !dismissedRemindersRef.current.has(item.id)) || null;
     dialogOpenRef.current = false;
     setDialogOpen(false);
     releaseAppDialog("account");
@@ -293,20 +293,20 @@ export function AccountNotificationCenter() {
       if (next.filter((item) => !item.is_read).length !== authoritativeUnreadCount) {
         throw new Error("未读消息数量校验失败，请重试");
       }
-      const unreadItems = next.filter((item) => !item.is_read);
+      const unreadItems = next.filter((item) => !item.is_read && !dismissedRemindersRef.current.has(item.id));
       const backlogLoad = !initializedRef.current;
       const newlyArrived = backlogLoad
         ? null
-        : recent.find((item) => !item.is_read && !knownIdsRef.current.has(item.id)) || null;
+        : recent.find((item) => !item.is_read && !knownIdsRef.current.has(item.id) && !dismissedRemindersRef.current.has(item.id)) || null;
 
+      const hasNewRecharge = next.some(item => !item.is_read && !knownIdsRef.current.has(item.id) && onlineRechargeNoticeHref(item));
       initializedRef.current = true;
       knownIdsRef.current = new Set(next.map((item) => item.id));
       writeDeliverySession(sessionIdentity, knownIdsRef.current);
       itemsRef.current = next;
       setItems(next);
-      if (backlogLoad && unreadItems.length > 0) {
-        openDialog(unreadItems[0].id);
-      } else if (newlyArrived) {
+      if (hasNewRecharge) invalidatePaymentWallet(token);
+      if (newlyArrived) {
         queueToast(newlyArrived.id);
       } else if (!dialogOpenRef.current && unreadItems.length > 0 && !toastIdRef.current) {
         queueToast(unreadItems[0].id);
@@ -323,7 +323,7 @@ export function AccountNotificationCenter() {
         setLoading(false);
       }
     }
-  }, [authenticated, fetchAllUnread, fetchPage, openDialog, queueToast, sessionIdentity]);
+  }, [authenticated, fetchAllUnread, fetchPage, queueToast, sessionIdentity, token]);
 
   useEffect(() => {
     loadAbortRef.current?.abort();
@@ -339,10 +339,10 @@ export function AccountNotificationCenter() {
       : { initialized: false, knownIds: new Set<string>() };
     initializedRef.current = deliverySession.initialized;
     knownIdsRef.current = deliverySession.knownIds;
+    dismissedRemindersRef.current = new Set();
     itemsRef.current = [];
     setItems([]);
     dialogOpenRef.current = false;
-    deferredDialogRef.current = false;
     setDialogOpen(false);
     releaseAppDialog("account");
     setSelectedId(null);
@@ -383,17 +383,11 @@ export function AccountNotificationCenter() {
       refreshDialogQueueState((revision) => revision + 1);
       const owner = (event as CustomEvent<{ owner?: string }>).detail?.owner;
       if (owner === "account" || !dialogOpenRef.current) return;
-      deferredDialogRef.current = itemsRef.current.some((item) => !item.is_read);
       dialogOpenRef.current = false;
       setDialogOpen(false);
+      queueToast(itemsRef.current.find((item) => !item.is_read && !dismissedRemindersRef.current.has(item.id))?.id || null);
     };
-    const onReleased = () => {
-      refreshDialogQueueState((revision) => revision + 1);
-      if (!deferredDialogRef.current || currentAppDialogOwner()) return;
-      const preferred = itemsRef.current.find((item) => !item.is_read);
-      if (preferred) openDialog(preferred.id);
-      else deferredDialogRef.current = false;
-    };
+    const onReleased = () => refreshDialogQueueState((revision) => revision + 1);
     window.addEventListener(APP_DIALOG_CLAIMED_EVENT, onClaimed);
     window.addEventListener(APP_DIALOG_RELEASED_EVENT, onReleased);
     return () => {
@@ -401,13 +395,13 @@ export function AccountNotificationCenter() {
       window.removeEventListener(APP_DIALOG_RELEASED_EVENT, onReleased);
       releaseAppDialog("account");
     };
-  }, [openDialog]);
+  }, [queueToast]);
 
   useEffect(() => {
     const onToastClaimed = () => refreshToastQueueState((revision) => revision + 1);
     const onToastReleased = () => {
       refreshToastQueueState((revision) => revision + 1);
-      if (toastIdRef.current && !dialogOpenRef.current && !currentAppDialogOwner()) {
+      if (toastIdRef.current) {
         claimAppToast("account", APP_TOAST_PRIORITY.account);
       }
     };
@@ -445,7 +439,6 @@ export function AccountNotificationCenter() {
     || items.find((item) => !item.is_read)
     || items[0]
     || null;
-  const selectedIndex = selected ? items.findIndex((item) => item.id === selected.id) : -1;
   const toastItem = items.find((item) => item.id === toastId && !item.is_read) || null;
 
   const markRead = useCallback(async (notification: AccountNotification) => {
@@ -482,73 +475,40 @@ export function AccountNotificationCenter() {
         : item);
       itemsRef.current = next;
       setItems(next);
-      const currentIndex = next.findIndex((item) => item.id === notification.id);
-      const nextUnread = [
-        ...next.slice(currentIndex + 1),
-        ...next.slice(0, Math.max(0, currentIndex)),
-      ].find((item) => !item.is_read) || null;
-      if (dialogOpenRef.current) {
-        if (nextUnread) setSelectedId(nextUnread.id);
-        else closeDialog();
-      } else if (toastId === notification.id) {
-        queueToast(nextUnread?.id || null);
-      }
+      closeDialog();
       channelRef.current?.postMessage({ type: "read", id: notification.id });
     } catch (markError) {
       setError(markError instanceof Error ? markError.message : "已读状态保存失败");
     } finally {
       setSaving(false);
     }
-  }, [closeDialog, headers, queueToast, saving, toastId]);
-
-  const selectOffset = (offset: number) => {
-    const next = items[selectedIndex + offset];
-    if (next) setSelectedId(next.id);
-  };
+  }, [closeDialog, headers, saving]);
 
   if (!authenticated) return null;
 
   return (
     <>
       {toastItem && !dialogOpen && !currentAppDialogOwner() && currentAppToastOwner() === "account" && (
-        <aside
-          data-testid="account-notification-toast"
-          data-platform-popup="account-toast"
-          role="status"
-          aria-live="polite"
-          className="announcement-toast fixed bottom-7 right-7 z-[120] flex w-[344px] flex-col overflow-hidden rounded-[18px] border"
-        >
-          <div className="announcement-toast-head flex items-start gap-3 px-4 pb-3 pt-4">
-            <span className="announcement-priority grid h-10 w-10 shrink-0 place-items-center rounded-[12px] border shadow-sm"><Gift className="h-[18px] w-[18px]" /></span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-extrabold tracking-[0.16em] text-[var(--primary)]">新消息已送达</p>
-              <h2 className="mt-1 line-clamp-2 text-[15px] font-extrabold leading-[1.45] tracking-[-0.01em]">{toastItem.title}</h2>
-            </div>
-          </div>
-          <p className="announcement-toast-body line-clamp-2 px-4 py-3 text-[13px] font-medium leading-[1.65] text-[var(--secondary-foreground)]">{toastItem.content}</p>
-          {error && <p role="alert" className="announcement-toast-body border-t border-rose-500/20 px-4 py-2 text-xs font-semibold text-rose-400">{error}</p>}
-          <div className="announcement-toast-actions flex items-center justify-end gap-2 px-4 py-3">
-            <button type="button" onClick={() => openDialog(toastItem.id)} className="h-8 rounded-[9px] border border-[var(--border)] px-3 text-xs font-bold transition hover:bg-[var(--muted)]">详情</button>
-            <button type="button" onClick={() => void markRead(toastItem)} disabled={saving} className="h-8 rounded-[9px] bg-[var(--primary)] px-3.5 text-xs font-bold text-[var(--primary-foreground)] shadow-sm transition hover:brightness-105 disabled:cursor-wait disabled:opacity-60">{saving ? "保存中..." : "知道了"}</button>
-          </div>
-        </aside>
+        <PushNotificationReminder
+          testId="account-notification-toast"
+          surface="account-toast"
+          label={toastItem.type.startsWith("wallet_") ? "资产到账" : "账号通知"}
+          icon={toastItem.type.startsWith("wallet_") ? WalletCards : Bell}
+          title={toastItem.title}
+          description={toastItem.content}
+          onOpen={() => openDialog(toastItem.id)}
+          onDismiss={() => {
+            dismissedRemindersRef.current.add(toastItem.id);
+            queueToast(null);
+          }}
+        />
       )}
 
       <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) closeDialog(); }}>
-        <DialogContent data-testid="account-notification-dialog" data-platform-popup="account-reader" showCloseButton={false} className="account-notification-reader grid max-h-[min(640px,calc(100vh-96px))] w-[min(620px,calc(100vw-80px))] max-w-none grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-[20px] border border-[var(--border)] bg-[var(--card)] p-0">
-          <header className="platform-message-header flex items-center gap-3.5 border-b border-[var(--border)] px-6 py-4">
-            <span className="announcement-priority grid h-11 w-11 place-items-center rounded-[13px] border shadow-sm"><BellRing className="h-5 w-5" /></span>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <DialogTitle className="text-[19px] font-black tracking-[-0.02em] text-[var(--foreground)]">账号消息</DialogTitle>
-                {unreadCount > 0 && <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[11px] font-bold text-white">{unreadCount} 条未读</span>}
-              </div>
-              <DialogDescription className="mt-1 text-xs text-[var(--muted-foreground)]">离线期间的礼包与系统通知会在登录后优先展示。</DialogDescription>
-            </div>
-            <button type="button" onClick={closeDialog} className="grid h-9 w-9 place-items-center rounded-[11px] border border-[var(--border)] bg-[var(--muted)]/45 text-[var(--muted-foreground)] hover:text-[var(--foreground)]" aria-label="关闭账号消息"><X className="h-4 w-4" /></button>
-          </header>
+        <DialogContent data-testid="account-notification-dialog" data-platform-popup="account-reader" data-tone="normal" showCloseButton={false} onOpenAutoFocus={focusPushNotificationTitle} className="push-notification-surface push-notification-reader">
+          <PushNotificationHeader label="账号消息" unreadCount={unreadCount} icon={Bell} closeLabel="关闭账号消息" onClose={closeDialog} />
 
-          <div className="platform-message-body min-h-0 overflow-y-auto overscroll-contain px-6 py-5">
+          <div className="notice-reader-body min-h-0 overflow-y-auto overscroll-contain">
             {loadError && (
               <div role="alert" data-testid="account-notification-inbox-error" className="mb-4 flex items-center justify-between gap-4 rounded-xl border border-rose-500/30 bg-rose-500/8 px-4 py-3 text-sm text-rose-500">
                 <span>{loadError}</span>
@@ -556,14 +516,21 @@ export function AccountNotificationCenter() {
               </div>
             )}
             {selected ? (
-              <article className="platform-message-panel rounded-[16px] border border-[var(--border)] p-5">
-                <div className="flex items-center justify-between gap-3 text-xs text-[var(--muted-foreground)]">
-                  <span className="inline-flex items-center gap-1.5 font-bold text-[var(--primary)]"><WalletCards className="h-4 w-4" />{selected.type.startsWith("wallet_") ? "资产到账" : "账号通知"}</span>
-                  <span>{formatBeijing(selected.created_at)}</span>
+              <article className="notice-article">
+                <div className="notice-meta">
+                  {selected.type.startsWith("wallet_") && <span className="notice-category">资产到账</span>}
+                  <time dateTime={selected.created_at}>{formatBeijing(selected.created_at)}</time>
                 </div>
-                <h2 className="mt-4 text-[22px] font-black leading-tight tracking-[-0.02em] text-[var(--foreground)]">{selected.title}</h2>
-                <p className="mt-3 whitespace-pre-wrap break-words text-[14px] font-medium leading-7 text-[var(--secondary-foreground)]">{selected.content}</p>
-                {selected.has_cami_code && (
+                <h2 tabIndex={-1}>{selected.title}</h2>
+                <p className="notice-copy">{selected.content}</p>
+                {onlineRechargeNoticeHref(selected) && <button className="notice-button notice-button-accent" type="button" onClick={() => { void markRead(selected); closeDialog(); router.push(onlineRechargeNoticeHref(selected)!); }}>查看到账详情</button>}
+                {feedbackNoticeHref(selected) && <button className="notice-button notice-button-accent" type="button" onClick={()=>{ void markRead(selected); closeDialog(); router.push(feedbackNoticeHref(selected)!); }}>查看反馈</button>}
+                {selected.has_cami_code && selected.cami_status && (
+                  <p className="mt-5 text-xs font-medium text-[var(--secondary-foreground)]">
+                    {selected.cami_status === "redeemed" ? "已兑换" : selected.cami_status === "expired" ? "卡密已过期" : "凭证不可用"}
+                  </p>
+                )}
+                {selected.has_cami_code && !selected.cami_status && (
                   <div className="mt-5 rounded-xl border border-amber-500/25 bg-amber-500/8 p-3">
                     <p className="font-mono text-sm font-bold tracking-[0.22em] text-amber-600">激活凭证：••••••••</p>
                     <p className="mt-2 text-xs leading-relaxed text-[var(--secondary-foreground)]">凭证已安全绑定当前账号，明文不会显示、复制或进入剪贴板。前往个人中心一键激活后，套餐与权限才会正式生效。</p>
@@ -578,16 +545,14 @@ export function AccountNotificationCenter() {
                 {selected.is_read && <p className="mt-5 inline-flex items-center gap-1.5 text-xs font-bold text-emerald-500"><Check className="h-4 w-4" />已阅读</p>}
               </article>
             ) : !loadError ? (
-              <div className="grid min-h-[300px] place-items-center text-sm text-[var(--muted-foreground)]">暂无账号消息</div>
+              <div className="notice-empty">暂无账号消息</div>
             ) : null}
             {error && <p role="alert" className="mt-3 text-xs font-semibold text-rose-500">{error}</p>}
           </div>
 
-          <footer className="platform-message-footer flex items-center gap-2 border-t border-[var(--border)] px-6 py-3.5">
-            <button type="button" onClick={() => { closeDialog(); router.push("/profile?tab=notifications"); }} className="mr-auto h-9 rounded-lg border border-[var(--border)] px-3 text-xs font-bold text-[var(--foreground)] hover:bg-[var(--muted)]">去个人中心查看</button>
-            <button type="button" onClick={() => selectOffset(1)} disabled={selectedIndex < 0 || selectedIndex >= items.length - 1} className="grid h-9 w-9 place-items-center rounded-lg border border-[var(--border)] disabled:opacity-30" aria-label="上一条"><ChevronLeft className="h-4 w-4" /></button>
-            <button type="button" onClick={() => selectOffset(-1)} disabled={selectedIndex <= 0} className="grid h-9 w-9 place-items-center rounded-lg border border-[var(--border)] disabled:opacity-30" aria-label="下一条"><ChevronRight className="h-4 w-4" /></button>
-            {selected && !selected.is_read && <button type="button" onClick={() => void markRead(selected)} disabled={saving} className="h-9 rounded-lg bg-[var(--primary)] px-4 text-xs font-bold text-[var(--primary-foreground)] disabled:opacity-60">{saving ? "保存中..." : "知道了"}</button>}
+          <footer className="notice-reader-footer">
+            <button type="button" onClick={() => { closeDialog(); router.push("/profile?tab=notifications"); }} className="notice-button notice-button-quiet notice-footer-action">消息中心</button>
+            {selected && !selected.is_read && <button type="button" onClick={() => void markRead(selected)} disabled={saving} className="notice-button notice-button-primary">{saving ? "保存中..." : "已知晓"}</button>}
           </footer>
         </DialogContent>
       </Dialog>

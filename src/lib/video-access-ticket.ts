@@ -4,6 +4,7 @@ import { getJwtSecretString } from "@/lib/auth";
 
 import { getSupabaseClient } from '@/storage/database/supabase-client';
 import { isUserAccountDisabled } from '@/lib/user-account-status';
+import { STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
 
 export type VideoAccessScope = "playback" | "download" | "thumbnail";
 
@@ -16,6 +17,7 @@ type VideoAccessTicketPayload = VideoAccessIdentity & {
   purpose: "video-access";
   taskId: string;
   scope: VideoAccessScope;
+  videoPage?: true;
 };
 
 const DEFAULT_TTL_SECONDS = 15 * 60;
@@ -32,6 +34,7 @@ export async function createVideoAccessTicket(input: {
   userId: string;
   role: "admin" | "student";
   scope: VideoAccessScope;
+  videoPage?: boolean;
   ttlSeconds?: number;
 }) {
   const ttlSeconds = Math.max(60, Math.min(input.ttlSeconds || DEFAULT_TTL_SECONDS, 30 * 60));
@@ -41,6 +44,7 @@ export async function createVideoAccessTicket(input: {
     userId: input.userId,
     role: input.role,
     scope: input.scope,
+    ...(input.videoPage ? { videoPage: true as const } : {}),
   } satisfies VideoAccessTicketPayload)
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -50,7 +54,7 @@ export async function createVideoAccessTicket(input: {
 
 export async function verifyVideoAccessTicket(
   ticket: string,
-  expected: { taskId: string; scope: VideoAccessScope },
+  expected: { taskId: string; scope: VideoAccessScope; videoPage?: boolean },
 ): Promise<VideoAccessIdentity | null> {
   try {
     const { payload } = await jwtVerify(ticket, ticketSecret());
@@ -58,6 +62,7 @@ export async function verifyVideoAccessTicket(
       payload.purpose !== "video-access"
       || payload.taskId !== expected.taskId
       || payload.scope !== expected.scope
+      || (payload.videoPage === true && !expected.videoPage)
       || typeof payload.userId !== "string"
       || (payload.role !== "admin" && payload.role !== "student")
     ) {
@@ -80,16 +85,18 @@ export async function createVideoAccessUrl(input: {
   filename?: string;
   source?: "origin";
   forCapture?: boolean;
+  storyboard?: boolean;
+  videoPage?: boolean;
 }) {
   const ticket = await createVideoAccessTicket(input);
+  const params = new URLSearchParams({ media_ticket: ticket });
+  if (input.storyboard) params.set("surface", STORYBOARD_WORKSPACE_SURFACE);
+  if (input.videoPage) params.set("surface", "video-page");
   if (input.scope === "thumbnail") {
-    return `/api/video/thumbnail/${encodeURIComponent(input.taskId)}?${new URLSearchParams({ media_ticket: ticket }).toString()}`;
+    return `/api/video/thumbnail/${encodeURIComponent(input.taskId)}?${params.toString()}`;
   }
   const pathname = input.scope === "download" ? "/api/video/proxy-download" : "/api/video/proxy";
-  const params = new URLSearchParams({
-    [input.scope === "download" ? "taskId" : "id"]: input.taskId,
-    media_ticket: ticket,
-  });
+  params.set(input.scope === "download" ? "taskId" : "id", input.taskId);
   if (input.filename) params.set("name", input.filename);
   if (input.source) params.set("source", input.source);
   if (input.forCapture) params.set("forCapture", "1");
