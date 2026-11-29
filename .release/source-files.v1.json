@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "9679e5c063ed8356e89c2542128960222ca39b95ac13e4035c5bba343a80d1aa",
-  "sourceFingerprint": "4b3fd60d7c96eaa40555be5dfaa7d30834a0cf452132caf05589459c8fb7dd57",
+  "sourceFingerprint": "56127e5d1b2612ffdbb18f19c63e1d43913cf415eeae1e900dedc8a8f7ffa31b",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "fileCount": 5775,
-  "totalBytes": 114991820,
+  "totalBytes": 114993562,
   "files": [
     {
       "path": ".cnb.yml",
@@ -1208,8 +1208,8 @@
     },
     {
       "path": "next.config.ts",
-      "bytes": 13811,
-      "sha256": "c0e55436b4e9faa3785ddaefae614711ded044d76b208ce8098d8ba88d7b6fce"
+      "bytes": 14097,
+      "sha256": "a256309fb20f835510f96e66d80a75914481e865d8dba451ed0c481e249d8613"
     },
     {
       "path": "package.json",
@@ -2514,7 +2514,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "a0648b2050964392d65cd72e7492a13d3aa640a099718bede8d1e587657b7c43"
+      "sha256": "069213b583053b91631df180ed4816829c998b79bec63795188864c3572d5be4"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -5848,8 +5848,8 @@
     },
     {
       "path": "scripts/run-release-browser-acceptance.mjs",
-      "bytes": 86274,
-      "sha256": "600a9656065063b1d3d2d1ddbd58e339043dd28e2811badee6dead1f0866cc27"
+      "bytes": 87220,
+      "sha256": "bc4092596ab094b7ae4783069e08105ad425f3f2372c2b047a95063da7dfd96f"
     },
     {
       "path": "scripts/run-release-targeted-regressions.mjs",
@@ -10763,8 +10763,8 @@
     },
     {
       "path": "scripts/verify-release-workflow.mjs",
-      "bytes": 135364,
-      "sha256": "2c3ec46dc5dd5753c501ac2eef00aff036bbece5af933198e3629b4eb6c6d67f"
+      "bytes": 135874,
+      "sha256": "ef7f7333f0475c2761f807bd68597ee75ca87ca5c81842c7bf2b9d826787b8aa"
     },
     {
       "path": "scripts/verify-render-nginx-config-vnext.mjs",

@@ -1646,7 +1646,8 @@ const reviewedAbortPairs = [
   ["/digital-human", "/"], ["/digital-human", "/voice-studio/workspace"],
   ["/help", "/"], ["/help", "/admin/help"], ["/segmenter", "/"],
   ["/register", "/"], ["/register", "/login"], ["/register", "/forgot-password"],
-  ["/tools/film-studio/create/upload-script", "/tools/text"],
+  ["/tools/film-studio/create/general-script", "/"], ["/tools/film-studio/create/general-script", "/tools/text"],
+  ["/tools/film-studio/create/upload-script", "/"], ["/tools/film-studio/create/upload-script", "/tools/text"],
   ["/voice-studio/imitate", "/voice-studio/imitate"],
   ["/voice-studio/imitate", "/voice-studio/voices"],
   ["/voice-studio/imitate", "/voice-studio/workspace"],
@@ -1685,6 +1686,9 @@ for (const [route, pathname] of reviewedAbortPairs) {
   }
 }
 assert.equal(classifyAbort({ route: "/workspace", pathname: "/", sameOrigin: true, method: "GET", resourceType: "fetch", error: "net::ERR_ABORTED", nextRouterPrefetch: true }), false);
+assert.match(browserAcceptanceRunner, /verifyScriptBookmark[\s\S]*redirectedFrom\(\)[\s\S]*status\(\) !== 307[\s\S]*getByRole\("heading"/u,
+  "the legacy script bookmarks require a genuine 307 redirect and the intended workspace heading");
+assert.ok(browserAcceptanceRunner.includes("await verifyScriptBookmark(page, response, route, target)"));
 const captionFixture = "scripts/fixtures/release-browser-assets/storyboard-video-captions.vtt";
 const captionBytes = fs.readFileSync(path.join(root, captionFixture));
 const captionSha256 = "c44f2c33a2bb064b7dc60e5ddda7db9a9f8d58182fbf46cced73bcda0861902c";

@@ -158,6 +158,16 @@ const nextConfig: NextConfig = {
       permanent: false,
     },
     {
+      source: '/tools/film-studio/create/general-script',
+      destination: '/tools/text/general-script',
+      permanent: false,
+    },
+    {
+      source: '/tools/film-studio/create/upload-script',
+      destination: '/tools/text/upload-script',
+      permanent: false,
+    },
+    {
       source: '/tools/canvas',
       destination: '/storyboard-workbench?legacy=canvas-entry',
       permanent: false,
