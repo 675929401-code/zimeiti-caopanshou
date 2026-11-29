@@ -1977,10 +1977,17 @@ export async function POST(request: NextRequest) {
     });
     if (!resumingImageDelivery) {
       if (sellingPrice > 0) {
-        const { data: user } = await dbClient.from("users").select("cash_balance").eq("id", userId).single();
-        if (!user || Number(user.cash_balance) < sellingPrice) {
+        // This request has no existing claim and has not reserved funds or contacted a provider.
+        const unsubmitted = { requestAccepted: false, upstreamCalled: false, taskSubmitted: false, billed: false };
+        const { data: user, error: balanceError } = await dbClient.from("users").select("cash_balance").eq("id", userId).single();
+        if (balanceError || !user || user.cash_balance == null || !Number.isFinite(Number(user.cash_balance))) {
+          return NextResponse.json({
+            error: "暂时无法读取余额，请稍后重试", code: "BILLING_LEDGER_UNAVAILABLE", retryable: true, ...unsubmitted,
+          }, { status: 503 });
+        }
+        if (Number(user.cash_balance) < sellingPrice) {
           return NextResponse.json(
-            { error: `现金余额不足，本次生成图片需要 ¥${sellingPrice.toFixed(2)}`, code: "INSUFFICIENT_BALANCE" },
+            { error: `现金余额不足，本次生成图片需要 ¥${sellingPrice.toFixed(2)}`, code: "INSUFFICIENT_BALANCE", ...unsubmitted },
             { status: 402 },
           );
         }
@@ -1988,18 +1995,18 @@ export async function POST(request: NextRequest) {
         if (!debtResult.canProceed && debtResult.failureCode === "DEBT_LEDGER_UNAVAILABLE") {
           return NextResponse.json({
             error: "计费账本暂不可用，本次不会调用图片模型，也不会扣费，请稍后重试",
-            code: "BILLING_LEDGER_UNAVAILABLE", retryable: true,
+            code: "BILLING_LEDGER_UNAVAILABLE", retryable: true, ...unsubmitted,
           }, { status: 503 });
         }
         if (!debtResult.canProceed) {
           return NextResponse.json({
-            error: `您有未缴欠费 ¥${debtResult.remainingDebt.toFixed(2)}，请先充值`, code: "OUTSTANDING_CASH_DEBT",
+            error: `您有未缴欠费 ¥${debtResult.remainingDebt.toFixed(2)}，请先充值`, code: "OUTSTANDING_CASH_DEBT", ...unsubmitted,
           }, { status: 402 });
         }
         if (!Number.isFinite(debtResult.availableBalance) || debtResult.availableBalance < sellingPrice) {
           return NextResponse.json({
             error: `处理历史欠费后的余额不足，生成图片需要 ¥${sellingPrice.toFixed(2)}`,
-            code: "INSUFFICIENT_BALANCE", upstreamCalled: false,
+            code: "INSUFFICIENT_BALANCE", ...unsubmitted,
           }, { status: 402 });
         }
       }

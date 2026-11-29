@@ -7,7 +7,7 @@ import {
   parseWhiteLabelDraftInput,
   parseWhiteLabelVerificationInput,
 } from "../src/lib/white-label-profile-contract";
-import { canSelectWhiteLabelProfile } from "../src/components/admin/WhiteLabelReadinessPanel";
+import { canServeWhiteLabelPublicRoute, parseWhiteLabelAppearance, whiteLabelButtonInk } from "../src/lib/white-label-appearance";
 
 const root = path.resolve(import.meta.dirname, "..");
 const read = (relativePath: string) => readFileSync(path.join(root, relativePath), "utf8");
@@ -34,8 +34,15 @@ assert.throws(
   (error: unknown) => error instanceof Error,
   "domain input must not accept a URL",
 );
-assert.equal(canSelectWhiteLabelProfile(false), true, "a clean draft may select a saved profile");
-assert.equal(canSelectWhiteLabelProfile(true), false, "a dirty draft must block even the currently selected profile");
+assert.equal(canServeWhiteLabelPublicRoute("/", "GET"), true);
+assert.equal(canServeWhiteLabelPublicRoute("/api/auth/login", "POST"), false);
+assert.equal(canServeWhiteLabelPublicRoute("/_next/image", "GET"), false);
+assert.equal(canServeWhiteLabelPublicRoute("/api/branding", "POST"), false);
+assert.throws(() => parseWhiteLabelAppearance({ font: "custom-css" }));
+assert.throws(() => parseWhiteLabelAppearance({ primary: "url(https://example.test)" }));
+assert.throws(() => parseWhiteLabelAppearance({ html: "<script>" }));
+assert.equal(whiteLabelButtonInk("#111111"), "#FFFFFF");
+assert.equal(whiteLabelButtonInk("#EEEEEE"), "#000000");
 assert.throws(
   () => parseWhiteLabelVerificationInput({ profileId: "not-a-uuid", expectedRevision: 1 }),
   (error: unknown) => error instanceof WhiteLabelValidationError
@@ -44,6 +51,8 @@ assert.throws(
 
 const api = read("src/app/api/admin/white-label/route.ts");
 const panel = read("src/components/admin/WhiteLabelReadinessPanel.tsx");
+const ingress = read("src/lib/server/white-label-ingress.ts");
+const siteMigration = read("supabase/migrations/20261128010000_white_label_public_site_closure.sql");
 const migration = read("supabase/migrations/20261009051000_white_label_draft_control_plane.sql");
 const shaCompatMigration = read("supabase/migrations/20261009052000_white_label_dns_sha256_compat.sql");
 const environment = read("deploy/environments/production.env.example");
@@ -51,15 +60,17 @@ const environment = read("deploy/environments/production.env.example");
 assert.match(api, /authorizeAdminCapability\(request, "white_label\.manage", \{[\s\S]*requireStepUp: true/u);
 assert.match(api, /resolveTxt\(target\.expectedTxtName\)/u, "TXT ownership must use a real DNS resolver");
 assert.match(api, /observedValuesHash/u, "raw DNS answers must be reduced to evidence hashes before persistence");
-assert.match(api, /WHITE_LABEL_CNAME_TARGET/u, "runtime must expose only a configured gateway target");
-assert.match(panel, /客户品牌名/u);
+assert.match(ingress, /normalizeDomainClaim\(process\.env\.WHITE_LABEL_CNAME_TARGET\)/u);
+assert.match(ingress, /hostname: target,[\s\S]*?servername: hostname,/u);
+assert.match(ingress, /rejectUnauthorized: true/u);
+assert.match(panel, /品牌名称/u);
 assert.match(panel, /微信号/u);
 assert.match(panel, /客户域名/u);
-assert.match(panel, /beforeunload/u, "unsaved white-label drafts must warn before leaving");
-assert.match(panel, /草稿不等于上线/u, "draft persistence must not be presented as live routing");
-assert.match(panel, /数据库读回/u, "save success must describe its durability proof");
-assert.match(panel, /data-testid="white-label-refresh-authoritative"/u, "white-label settings need an explicit authoritative refresh");
-assert.match(panel, /disabled=\{!canSelectWhiteLabelProfile\(dirty\)\}/u, "profile buttons must use the tested dirty-state gate");
+assert.match(panel, /onDirtyChange\?\.\(dirty\)/u, "unsaved draft must notify the shared navigation guard");
+assert.match(panel, /if \(dirty && !window\.confirm/u);
+assert.match(panel, /读回结果不一致/u, "operations must be read back");
+assert.match(panel, /检查公开访问/u);
+assert.match(siteMigration, /site_paused/u);
 assert.doesNotMatch(panel, /dirty && form\.profileId !== profile\.profileId/u, "the current profile must not retain a dirty-state reset loophole");
 assert.match(migration, /CREATE TABLE IF NOT EXISTS public\.white_label_profiles/u);
 assert.match(migration, /CREATE TABLE IF NOT EXISTS public\.white_label_profile_events/u);
@@ -80,5 +91,5 @@ console.log(JSON.stringify({
   status: "PASS",
   domainNormalization: draft.domain.asciiHostname,
   saveBoundary: "revision + idempotency + immutable event",
-  runtimeBoundary: "dns ownership only; gateway and tls remain blocked",
+  runtimeBoundary: "public brand only; checks bind DNS, TLS and exact release",
 }, null, 2));

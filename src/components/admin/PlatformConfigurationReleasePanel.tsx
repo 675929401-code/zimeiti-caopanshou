@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WORKSPACE_SURFACE_KIND } from "@/lib/workspace-surface-contract";
 
+import ModelPoolAdmissionChecks from "./ModelPoolAdmissionChecks";
 type ReleaseKind = "model-pool" | "workspace-models";
 type Row = Record<string, unknown>;
-type CredentialChange = { modelKey: string; expectedExists: boolean; state: "pending" | "applied" };
+type CredentialChange = { modelKey: string; expectedExists: boolean; state: "pending" | "applied" | "discarded" };
 
 type RuntimeStatus = {
   ready: boolean;
@@ -86,7 +87,7 @@ function credentialChangeRows(preview: Pick<Preview, "kind" | "credentialChanges
     const historical = release.is_current !== true && ["published", "superseded"].includes(String(release.status));
     const state = change.state === "pending" ? "发布前尚未生效"
       : change.state === "applied" ? historical ? "已随历史版本生效，当前运行凭据以当前环境为准" : "已随该版本生效"
-        : "状态待核对";
+        : change.state === "discarded" ? "候选已丢弃，临时凭据已清除" : "状态待核对";
     // Only display-safe fields leave this projection. Never spread server metadata.
     return { name, operation: change.expectedExists === true ? "替换凭据" : "新增凭据", state };
   });
@@ -132,6 +133,7 @@ export default function PlatformConfigurationReleasePanel({
   const label = kind === "model-pool" ? "模型资源池" : "工作台模型";
   const [overview, setOverview] = useState<Overview | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [verifiedPreview, setVerifiedPreview] = useState("");
   const [historyCredentials, setHistoryCredentials] = useState<Record<string, CredentialChange[]>>({});
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -251,7 +253,7 @@ export default function PlatformConfigurationReleasePanel({
       });
       const data = await json<{ releaseId: string; credentialChanges: CredentialChange[] }>(response);
       if (data.releaseId !== releaseId || !Array.isArray(data.credentialChanges) || data.credentialChanges.some(change =>
-        !change || typeof change.modelKey !== "string" || !change.modelKey || typeof change.expectedExists !== "boolean" || !["pending", "applied"].includes(change.state))) {
+        !change || typeof change.modelKey !== "string" || !change.modelKey || typeof change.expectedExists !== "boolean" || !["pending", "applied", "discarded"].includes(change.state))) {
         throw new Error("凭据状态返回格式无效，请刷新后重试。");
       }
       setHistoryCredentials(current => ({ ...current, [releaseId]: data.credentialChanges }));
@@ -426,12 +428,13 @@ export default function PlatformConfigurationReleasePanel({
                   <div className="flex flex-wrap gap-2">
                     <button type="button" disabled={Boolean(busy)} onClick={() => void mutate("validate", row)} className="rounded-md border border-[#d0d5dd] px-3 py-1.5 text-xs font-semibold text-[#344054] disabled:opacity-50">重新校验</button>
                     <button type="button" disabled={Boolean(busy)} onClick={() => void previewRelease(releaseId)} className="rounded-md border border-[#84adff] px-3 py-1.5 text-xs font-semibold text-[#175cd3] disabled:opacity-50">查看差异</button>
-                    <button type="button" disabled={Boolean(busy) || row.status !== "validated" || !isPreviewed || runtime?.ready !== true} onClick={() => void mutate("publish", row)} className="rounded-md bg-[#2563eb] px-3 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">按预览发布</button>
+                    <button type="button" disabled={Boolean(busy) || row.status !== "validated" || !isPreviewed || (kind === "model-pool" && verifiedPreview !== preview?.previewSha256) || runtime?.ready !== true} onClick={() => void mutate("publish", row)} className="rounded-md bg-[#2563eb] px-3 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">按预览发布</button>
                     <button type="button" disabled={Boolean(busy)} onClick={() => void discard(row)} className="rounded-md border border-[#fecdca] px-3 py-1.5 text-xs font-semibold text-[#b42318] disabled:opacity-50">丢弃</button>
                   </div>
                 </div>
                 {issues.length > 0 && <p className="mt-2 text-xs text-[#b42318]">阻断：{issues.join("；")}</p>}
                 {warnings.length > 0 && <p className="mt-1 text-xs text-[#93370d]">提醒：{warnings.join("；")}</p>}
+                {kind === "model-pool" && isPreviewed && preview && <ModelPoolAdmissionChecks key={preview.previewSha256} token={token} releaseId={releaseId} previewHash={preview.previewSha256} onReady={setVerifiedPreview} />}
                 {isPreviewed && renderPreview(row)}
               </article>
             );

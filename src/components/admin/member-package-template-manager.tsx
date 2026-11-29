@@ -102,7 +102,7 @@ export function MemberPackageTemplateManager({ token }: { token: string | null }
   const [draft, setDraft] = useState<TemplateDraft | null>(null);
   const [creating, setCreating] = useState(false);
   const [automation, setAutomation] = useState<RegistrationAutomation | null>(null);
-  const [automationRuns, setAutomationRuns] = useState({ total: 0, sent: 0, failed: 0 });
+  const [automationRuns, setAutomationRuns] = useState<{total:number;sent:number;failed:number;duplicateIP?:number;unverifiedIP?:number}>({ total: 0, sent: 0, failed: 0 });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [automationBusy, setAutomationBusy] = useState(false);
@@ -347,7 +347,7 @@ export function MemberPackageTemplateManager({ token }: { token: string | null }
               </div>
               <p className="mt-1 text-sm leading-6 text-[var(--muted-foreground)]">只有这一枚开关：关闭时新人进入待派发列表；开启时邀请码注册成功后立即发放当前体验包。正式会员、超级 VIP 和邀请人奖励始终另行确认。</p>
               <p className="mt-2 text-xs font-semibold text-[var(--secondary-foreground)]">当前体验包：{automation.packageName} V{automation.profileVersion} · {automation.durationDays} 天 · {automation.credits.toLocaleString()} 积分 · ¥{automation.cashAmount.toFixed(2)} · {automation.featureCount} 项业务功能 · {automation.agentCount} 个智能体分类</p>
-              <p className="mt-1 text-[11px] text-[var(--muted-foreground)]">开关版本 R{automation.revision} · 已执行 {automationRuns.total} 次{automationRuns.failed > 0 ? `（最近失败 ${automationRuns.failed} 次，仍可手动补发）` : ""}。修改“试用套餐”并保存新版后，下一位新人使用最新版本。</p>
+              <p className="mt-1 text-[11px] text-[var(--muted-foreground)]">{automationRuns.duplicateIP != null && <>同 IP 重复 {automationRuns.duplicateIP} 次 · </>}{automationRuns.unverifiedIP != null && <>注册 IP 未核验 {automationRuns.unverifiedIP} 次 · </>}开关版本 R{automation.revision} · 已执行 {automationRuns.total} 次{automationRuns.failed > 0 ? `（最近失败 ${automationRuns.failed} 次，仍可手动补发）` : ""}。修改“试用套餐”并保存新版后，下一位新人使用最新版本。</p>
             </div>
             <button
               type="button"

@@ -18,9 +18,10 @@ const authSessionClientIp = read("src/lib/auth-session-client-ip.ts");
 // Manually audited against TypeScript-printer-normalized full-file ASTs. These
 // pins are intentionally constants: updating either requires an explicit audit.
 // Reviewed remember-me change: DB session, JWT and cookie share a 3/30-day TTL.
+// Reviewed session address provenance and the shared password / email audit writer.
 // This remains a fixed pin; executable drift still requires explicit review.
-const EXPECTED_LOGIN_FULL_FILE_AST_SHA256 = "16aa97d5e5200f959938dcd25460d1b1b68220cc8ed711b2436501433b2e95bd";
-const EXPECTED_AUTH_SESSION_CLIENT_IP_FULL_FILE_AST_SHA256 = "b82c161cb59c6c6b36685d34640833519f8cceeacf3504a99ae2e6186918299f";
+const EXPECTED_LOGIN_FULL_FILE_AST_SHA256 = "f30abc0299915ca6354654a18fc447b0cbb303e72e8ec512c1826765dd588c71";
+const EXPECTED_AUTH_SESSION_CLIENT_IP_FULL_FILE_AST_SHA256 = "328ce76f2772335bfb368d9b4696099ea629828cd6fa692b759f072a654ab99a";
 
 function parseTypeScript(source: string, fileName: string): ts.SourceFile {
   return ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -258,7 +259,7 @@ function assertStructuralSharedClientIpDelegation(loginSource: string, helperSou
 
   const trustedParserBinding = valueImportBinding(
     helperAst,
-    "@/lib/security",
+    "@/lib/server/auth-request-network",
     "getClientIP",
     "HELPER_TRUSTED_PARSER",
   );
@@ -357,7 +358,7 @@ function expectFullFileAstDrift(
 
 const loginImport = 'import { getAuthSessionClientIP } from "@/lib/auth-session-client-ip";';
 const loginCall = "  const clientIP = getAuthSessionClientIP(request);";
-const helperImport = 'import { getClientIP } from "@/lib/security";';
+const helperImport = 'import { getClientIP } from "@/lib/server/auth-request-network";';
 const helperCall = "  const trusted = getClientIP(request).trim().toLowerCase();";
 
 const maliciousFixtures = [
@@ -484,7 +485,7 @@ const maliciousFixtures = [
   {
     label: "helper-duplicate-type-import",
     login: loginRoute,
-    helper: `${authSessionClientIp}\nimport type { getClientIP } from "@/lib/security";`,
+    helper: `${authSessionClientIp}\nimport type { getClientIP } from "@/lib/server/auth-request-network";`,
     expected: /HELPER_TRUSTED_PARSER_DUPLICATE_LOCAL_IMPORT_FORBIDDEN/u,
   },
   {
@@ -673,7 +674,7 @@ const fullFileAstDriftFixtures = [
   {
     label: "helper-duplicate-type-import-before-structure",
     login: loginRoute,
-    helper: `${authSessionClientIp}\nimport type { getClientIP } from "@/lib/security";`,
+    helper: `${authSessionClientIp}\nimport type { getClientIP } from "@/lib/server/auth-request-network";`,
     expected: /HELPER_FULL_FILE_AST_DRIFT/u,
   },
 ];

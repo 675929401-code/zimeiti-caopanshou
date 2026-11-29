@@ -109,6 +109,7 @@ import {
   resolveLlmRequestLeaseSeconds,
   type LlmRequestAttemptExecution,
   validateLlmClientRequestId,
+  type LlmDispatchProvenance,
 } from "@/lib/llm-request-idempotency";
 import { handleSkillChat } from "@/lib/skill-chat-handler";
 import {
@@ -1443,6 +1444,23 @@ export async function POST(request: Request) {
 
     console.log(`[LLM] Model selection: model_overridden=${!!model_overridden}, requestModel=${model}, agentModel=${agentModel || "none"}, presetModelName=${modelPresetConfig?.model_name || "none"}, useModel=${useModel}, agentId=${agentId || "none"}`);
     
+    const boundedMetadata = (value: unknown, maximumLength: number): string | null =>
+      typeof value === "string" && value.trim() && Array.from(value).length <= maximumLength
+        ? value
+        : null;
+    const cardId = agentRow?.source === "llm" && !authorizedCoverWorkflow
+      && !mangaSkillOrchestration && !isCanvasInternalWorkflow
+      ? boundedMetadata(agentRow.id, 128)
+      : null;
+    const revision = Number(agentRow?.config_revision);
+    const dispatchProvenance: LlmDispatchProvenance = {
+      cardId,
+      cardName: cardId ? boundedMetadata(agentRow?.name, 128) : null,
+      cardRevision: cardId && Number.isSafeInteger(revision) && revision > 0 ? revision : null,
+      promptSha256: null,
+      modelPublicId: toPublicModelId("chat", selectedModelBillingSnapshot.internalModelId),
+      modelName: boundedMetadata(useModel, 200),
+    };
     let composed;
     try {
       if (authorizedCoverWorkflow) {
@@ -1455,10 +1473,16 @@ export async function POST(request: Request) {
       agentEnableWebSearch, agentTemperature, agentResponseFormat, beginPreparationStage, logger: console,
       loadProfileContext: () => buildBusinessIpConsultationProfileContext({ client, userId: verifiedUserId, agentId, conversationId }),
       loadSkills: async () => (await import("@/lib/skill-registry")).injectSkillsForAgent(agentId),
-      onBasePrompt: (prompt: string, revision: unknown) => console.info("[LLM_PROMPT_AUTHORITY]", JSON.stringify({
-        requestId: performanceTrace!.correlation.request_id, traceId: performanceTrace!.correlation.trace_id,
-        agentId: performanceTrace!.correlation.agent_id, ...agentPromptAuditIdentity(prompt, revision),
-      })),
+      onBasePrompt: (prompt: string, revision: unknown) => {
+        const identity = agentPromptAuditIdentity(prompt, revision);
+        if (cardId && prompt.trim()) dispatchProvenance.promptSha256 = identity.promptDigest;
+        console.info("[LLM_PROMPT_AUTHORITY]", JSON.stringify({
+          requestId: performanceTrace!.correlation.request_id,
+          traceId: performanceTrace!.correlation.trace_id,
+          agentId: performanceTrace!.correlation.agent_id,
+          ...identity,
+        }));
+      },
     });
     } catch (error) {
       if (error instanceof CoverAnalysisAuthorityError) return new Response(JSON.stringify({ error: error.message, code: error.code, retryable: false, retry_safe: true }), {
@@ -1679,7 +1703,7 @@ export async function POST(request: Request) {
     const markLlmProviderStarted = async () => {
       if (!activeLlmAttempt) throw new Error("LLM_ATTEMPT_NOT_CLAIMED");
       if (!llmProviderCallStarted) {
-        activeLlmAttempt = await llmRequestAttemptStore.markProviderCallStarted(activeLlmAttempt);
+        activeLlmAttempt = await llmRequestAttemptStore.markProviderCallStarted(activeLlmAttempt, dispatchProvenance);
         llmProviderCallStarted = true;
       }
       return activeLlmAttempt;

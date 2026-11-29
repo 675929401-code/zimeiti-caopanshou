@@ -28,9 +28,11 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LoginForm } from "@/components/login-form";
+import { RechargeDialog } from "@/components/recharge-dialog";
+import { Button } from "@/components/ui/button";
 import { readPaymentWallet, subscribePaymentWallet, type PaymentWallet } from "@/lib/payment-wallet-client";
 import { useApp } from "@/contexts/app-context";
-import { buildInvitationShareText } from "@/lib/invitation-share";
+import { getInvitationShareText } from "@/lib/invitation-share";
 import styles from "./official-compat.module.css";
 
 type ComingSoonKind = "tv" | "horizon";
@@ -292,6 +294,8 @@ export function RechargeCompatPage() {
   const { token, user } = state.auth;
   const [wallet, setWallet] = useState<PaymentWallet | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  const [rechargeOpen, setRechargeOpen] = useState(false);
+  const [walletRefresh, setWalletRefresh] = useState(0);
   useEffect(() => {
     if (!token || !user?.id) return;
     let active = true;
@@ -305,7 +309,7 @@ export function RechargeCompatPage() {
     const unsubscribe = subscribePaymentWallet(id => { if (id === user.id) void refresh(); });
     window.addEventListener("focus", refresh);
     return () => { active = false; unsubscribe(); window.removeEventListener("focus", refresh); };
-  }, [token, user?.id]);
+  }, [token, user?.id, walletRefresh]);
 
   const current = token && wallet?.userId === user?.id ? wallet : null;
   const placeholder = !checked ? "查询中…" : !token ? "登录后查看" : unavailable ? "暂时无法读取" : "查询中…";
@@ -319,6 +323,15 @@ export function RechargeCompatPage() {
         <div><span>当前积分</span><strong>{current ? current.credits.toLocaleString("zh-CN") : placeholder}</strong></div>
         <div><span>现金余额</span><strong>{current ? `¥${current.cashBalance.toFixed(2)}` : placeholder}</strong></div>
       </section>
+      {token && user?.id && (
+        <nav aria-label="钱包操作" className="mt-4 flex flex-wrap gap-2">
+          <Button onClick={() => setRechargeOpen(true)} disabled={!current}>充值</Button>
+          <Button variant="outline" asChild><Link href="/profile?tab=records">查看收支记录</Link></Button>
+          {unavailable && <Button variant="ghost" onClick={() => setWalletRefresh(value => value + 1)}>重新读取余额</Button>}
+        </nav>
+      )}
+      {current && <RechargeDialog open={rechargeOpen} onOpenChange={setRechargeOpen}
+        credits={current.credits} cashBalance={current.cashBalance} />}
     </div>
   );
 }
@@ -444,7 +457,7 @@ export function ReferralCompatPage() {
 
   const copyCode = async (code: string) => {
     try {
-      await navigator.clipboard.writeText(buildInvitationShareText({ code, origin: window.location.origin }));
+      await navigator.clipboard.writeText(await getInvitationShareText(code));
       setCopied(code);
       window.setTimeout(() => setCopied(null), 1800);
     } catch {

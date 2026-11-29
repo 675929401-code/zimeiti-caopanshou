@@ -1492,11 +1492,14 @@ function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function cleanVideoPlaybackUrl(value: string) {
+function cleanVideoPlaybackUrl(value: string, streamThroughSite = false) {
   try {
     const parsed = new URL(value, window.location.origin);
     if (parsed.origin !== window.location.origin || !parsed.pathname.startsWith("/api/video/")) return value;
     parsed.searchParams.delete("token");
+    // The canvas probes byte ranges before playing. Keep those reads on the
+    // signed platform proxy when the archived file lives on another origin.
+    if (streamThroughSite && parsed.pathname === "/api/video/proxy") parsed.searchParams.set("forCapture", "1");
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return value;
@@ -1504,7 +1507,7 @@ function cleanVideoPlaybackUrl(value: string) {
 }
 
 function videoPlaybackSrc(value: string) {
-  return cleanVideoPlaybackUrl(value);
+  return cleanVideoPlaybackUrl(value, true);
 }
 
 async function probeVideoSource(url: string, timeoutMs: number) {
@@ -4240,7 +4243,7 @@ export function ManualCanvas({
             outputUrl = submitted.video_url;
           }
         }
-        if (!outputUrl) {
+        if (!outputUrl || (taskId && node.data.playbackStatus === "failed")) {
           const pollStartedAtMs = Date.now();
           const polled = await pollVideo(node, taskId, providerContentUrl, imageUrl, prompt, token!);
           outputUrl = polled.videoUrl;

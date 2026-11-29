@@ -1,4 +1,5 @@
 "use client";
+import { PartnerMenuLink } from "@/components/partner-entry";
 
 import { useApp } from "@/contexts/app-context";
 import { FeatureComingSoonOverlay } from "@/components/feature-coming-soon-gate";
@@ -888,6 +889,7 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
               交易记录
             </DropdownMenuItem>
             <DropdownMenuSeparator className="bg-[var(--border)]" />
+            {user && !isAdmin && <PartnerMenuLink id={user.id}/>}
             {isAdmin && (
               <>
                 <DropdownMenuItem

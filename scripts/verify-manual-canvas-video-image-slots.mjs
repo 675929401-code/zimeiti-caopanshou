@@ -13,6 +13,7 @@ function load(file, dependencies) {
   return module.exports;
 }
 const refs = load("src/lib/generated-image-reference.ts", { zod: { z } });
+const { canvasModelAdmissionIssue } = load("src/lib/canvas-public-catalog-loader.ts", {});
 const draft = load("src/lib/video-workflow-draft.ts", { "@/lib/generated-image-reference": refs, "@/lib/workbench-user-storage": {} });
 const source = readFileSync("src/components/manual-canvas.tsx", "utf8");
 const start = source.indexOf('      } else if (node.data.kind === "video") {') + '      } else if (node.data.kind === "video") {'.length;
@@ -32,14 +33,15 @@ const image = (id, url, imageRef, extra = {}) => ({ id, data: { kind: "image", o
 let checks = 0;
 async function execute(images, imageUrls, options = {}) {
   const model = { id: "video-model", name: "Video", provider: "autodl_h3_selfhost", supportsImageInput: true,
-    requiresImage: true, maxReferenceImages: 8, supportsAudioInput: true, ...options.model };
+    requiresImage: true, maxReferenceImages: 8, supportsAudioInput: true, pricePerUse: 1, ...options.model };
   const node = { id: "video-node", data: { kind: "video", title: "Video", history: [], modelId: model.id, videoMode: "multimodal",
     aspectRatio: "16:9", durationSeconds: 5, resolution: "720p", ...options.node } };
   const requests = [], counts = { slots: 0, cost: 0, attempt: 0 };
   const module = { exports: {} };
   runInNewContext(actual, { module, initialRuntime: [...images, node], edgesRef: { current: images.map(item => ({ source: item.id, target: node.id })) },
     nodeId: node.id, node, inputs: { imageUrls, audioUrls: options.audioUrls || [] }, prompt: "Animate metadata: value", token: "synthetic-only",
-    videoModels: [model], resolveVideoDuration: () => ({ supported: true, maxDuration: 10, target: 5, ...options.timing }),
+    videoModels: [model], currentModelCatalogRef: { current: { videoModels: [model] } }, canvasModelAdmissionIssue,
+    resolveVideoDuration: () => ({ supported: true, maxDuration: 10, target: 5, ...options.timing }),
     isCanvasStoryboardVideoModelCompatible: () => true, getVideoAudioReferenceLimits: () => ({ min: 0, max: 2 }),
     resolveVideoCharge: () => { counts.cost++; return { publicPrice: 1 }; },
     coerceCanvasVideoResolution: (_model, resolution) => resolution,

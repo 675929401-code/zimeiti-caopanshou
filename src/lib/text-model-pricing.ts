@@ -24,6 +24,7 @@ export interface TextModelTokenPricing {
   inputCostPerMillion: number;
   outputCostPerMillion: number;
   cachedCostPerMillion: number;
+  cacheWriteCostPerMillion?: number;
   profitMargin: number;
   tokenRoundingUnit: number;
 }
@@ -87,6 +88,8 @@ export function inspectTextModelPricing(
   const inputCostPerMillion = finiteNonNegative(modelRow.input_cost_per_million);
   const outputCostPerMillion = finiteNonNegative(modelRow.output_cost_per_million);
   const cachedCostPerMillion = finiteNonNegative(modelRow.cached_cost_per_million);
+  const writeRate = (modelRow.api_protocol_config as Record<string, unknown> | null)?.cache_write_cost_per_million;
+  const cacheWriteCostPerMillion = isExplicit(writeRate) ? finiteNonNegative(writeRate) : undefined;
   const profitMargin = finiteNonNegative(modelRow.profit_margin);
   const tokenRoundingUnit = isExplicit(modelRow.token_rounding_unit)
     ? finiteNonNegative(modelRow.token_rounding_unit)
@@ -96,6 +99,7 @@ export function inspectTextModelPricing(
     inputCostPerMillion === null
     || outputCostPerMillion === null
     || cachedCostPerMillion === null
+    || cacheWriteCostPerMillion === null
     || profitMargin === null
     || profitMargin >= 100
     || tokenRoundingUnit === null
@@ -115,6 +119,7 @@ export function inspectTextModelPricing(
       inputCostPerMillion,
       outputCostPerMillion,
       cachedCostPerMillion,
+      ...(cacheWriteCostPerMillion !== undefined ? { cacheWriteCostPerMillion } : {}),
       profitMargin,
       tokenRoundingUnit,
     },
@@ -132,7 +137,7 @@ export function publicTextModelBillingCapabilities(
   const explicitlyFree = readiness.priceReady
     && readiness.pricing.inputCostPerMillion === 0
     && readiness.pricing.outputCostPerMillion === 0
-    && readiness.pricing.cachedCostPerMillion === 0;
+    && readiness.pricing.cachedCostPerMillion === 0 && !readiness.pricing.cacheWriteCostPerMillion;
   return {
     billingUnit: "token",
     pricingMode: "token_usage",
@@ -153,6 +158,7 @@ export function toSelectedModelBillingConfig(
     inputCostPerMillion: readiness.pricing.inputCostPerMillion,
     outputCostPerMillion: readiness.pricing.outputCostPerMillion,
     cachedCostPerMillion: readiness.pricing.cachedCostPerMillion,
+    ...(readiness.pricing.cacheWriteCostPerMillion !== undefined ? { cacheWriteCostPerMillion: readiness.pricing.cacheWriteCostPerMillion } : {}),
     profitMargin: readiness.pricing.profitMargin,
     creditsPerYuan: globalConfig.creditsPerYuan,
     tokenRoundingEnabled: readiness.pricing.tokenRoundingUnit > 0,

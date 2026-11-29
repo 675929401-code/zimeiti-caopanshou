@@ -205,10 +205,6 @@ function withoutModelSecret(model: UnifiedModel): UnifiedModel {
   return next;
 }
 
-function isOperationalActive(model: UnifiedModel): boolean {
-  return model.is_active !== false && (model.model_type !== "text" || model.user_access === "available");
-}
-
 export default function UnifiedModelsTab({
   token,
   onModelsChange,
@@ -780,33 +776,35 @@ export default function UnifiedModelsTab({
     }
   };
 
-  const handleTextAction = async (model: UnifiedModel, action: "validate" | "activate") => {
+  const handleTextAction = async (model: UnifiedModel) => {
     if (!token || !canManageModels || textActionLocks.current.has(model.id)) return;
-    if (action === "validate" && !window.confirm(`对「${model.name || model.model_name}」执行一次真实文字验证？将调用已发布配置的供应商接口，产生供应商 Token 费用；不会自动重试。`)) return;
-    if (action === "activate" && !(model.validation?.passed === true && model.validation.fingerprint_current === true)) return;
+    if (!window.confirm(`对「${model.name || model.model_name}」执行一次真实文字验证？将调用已发布配置的供应商接口，产生供应商 Token 费用；不会自动重试。`)) return;
     textActionLocks.current.add(model.id);
-    setTextActions(prev => ({ ...prev, [model.id]: { busy: action } }));
+    setTextActions(prev => ({ ...prev, [model.id]: { busy: "validate" } }));
     try {
-      const response = await fetch(action === "validate" ? "/api/admin/llm-test" : "/api/admin/models/activate", {
+      const response = await fetch("/api/admin/llm-test", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders },
-        body: JSON.stringify(action === "validate"
-          ? { scope: "saved", model_id: model.id, model_type: "text" }
-          : { id: model.id, model_type: "text" }),
+        body: JSON.stringify({ scope: "saved", model_id: model.id, model_type: "text" }),
       });
       const result = await response.json().catch(() => ({}));
-      const passed = response.ok && (action === "validate" ? result.success === true && result.evidence?.evidenceRecorded === true : result.activated === true);
-      const evidence = action === "validate" ? [
+      const passed = response.ok && result.success === true && result.evidence?.evidenceRecorded === true;
+      if (passed && model.user_access === "pending_model_activation") {
+        const activation = await fetch("/api/admin/models/activate", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders }, body: JSON.stringify({ id: model.id, model_type: "text" }) });
+        const outcome = await activation.json();
+        if (!activation.ok || outcome.activated !== true) throw new Error(outcome.error || "验证通过，启用结果尚未确认，请刷新。");
+        onModelsChange?.();
+      }
+      const evidence = [
         result.latency != null ? `${result.latency}ms` : "",
         result.usage ? `输入 ${result.usage.prompt_tokens ?? "未知"} / 输出 ${result.usage.completion_tokens ?? "未知"} Token` : "",
         result.evidence?.checkedAt ? new Date(result.evidence.checkedAt).toLocaleString("zh-CN") : "",
-      ].filter(Boolean).join(" · ") : "";
+      ].filter(Boolean).join(" · ");
       setTextActions(prev => ({ ...prev, [model.id]: {
         failed: !passed,
-        message: `${result.message || result.error || (passed ? "已启用，正在读回" : "操作未通过")}${evidence ? ` · ${evidence}` : ""}`,
+        message: `${result.message || result.error || (passed ? "对话验证通过" : "操作未通过")}${evidence ? ` · ${evidence}` : ""}`,
       } }));
       await loadModels();
-      if (action === "activate" && passed) onModelsChange?.();
     } catch (error) {
       setTextActions(prev => ({ ...prev, [model.id]: { failed: true, message: error instanceof Error ? error.message : "请求失败；未自动重试" } }));
     } finally {
@@ -997,10 +995,6 @@ export default function UnifiedModelsTab({
   const renderModelCard = (m: UnifiedModel) => {
     const mt = String(m.model_type || "") as ModelType;
     const tc = MODEL_TYPE_CONFIG[mt] || MODEL_TYPE_CONFIG.text;
-    const isActive = isOperationalActive(m);
-    const activationLabel = isActive ? "已启用" : mt === "text" && m.user_access === "pending_model_activation"
-      ? m.validation?.passed === true && m.validation.fingerprint_current === true ? "已发布，待启用" : "已发布，待验证"
-      : "已暂停";
     const name = normalizeDisplayText(m.name || m.display_name, "未命名");
     // Keep the internal model id unchanged for requests/forms, but repair a
     // mojibake display value in the administrator card.
@@ -1160,12 +1154,6 @@ export default function UnifiedModelsTab({
             </button>
           </div>
         </div>}
-        {/* 状态指示灯 */}
-        <div
-          className={`w-2.5 h-2.5 rounded-full shrink-0 ${isActive ? "bg-green-500" : "bg-gray-400"}`}
-          title={activationLabel}
-        />
-
         {/* 模型信息 */}
         <div className="flex-1 min-w-0 basis-52">
           <div className="flex items-center gap-2 flex-wrap">
@@ -1240,12 +1228,8 @@ export default function UnifiedModelsTab({
           </div>}
           {canManageModels && <div className="text-xs text-[var(--muted-foreground)] mt-1">{connection.label} · {connection.kind === "relay" ? "渠道分组：" : "权限："}{connection.group}</div>}
           {canManageModels && mt === "text" && <div className="mt-2 space-y-1 text-xs text-[var(--muted-foreground)]" data-text-validation>
-            <p>调用状态：{activationLabel}</p>
-            <p>真实文字验证：{(m.validation?.passed === true && m.validation.fingerprint_current === true) ? "当前配置已通过" : m.validation?.reason || "尚无当前配置的有效证据"}</p>
-            {m.validation?.validated_at && <p>证据时间 {new Date(m.validation.validated_at).toLocaleString("zh-CN")} · {m.validation.latency_ms ?? "未知"}ms · 输入 {m.validation.input_tokens ?? "未知"} / 输出 {m.validation.output_tokens ?? "未知"} Token</p>}
             {textActions[modelId]?.message && <p role="status" className={textActions[modelId].failed ? "text-red-600" : "text-emerald-700"}>{textActions[modelId].message}</p>}
             {visionActions[modelId]?.message && <p role="status" data-vision-validation className={visionActions[modelId].failed ? "text-red-600" : "text-emerald-700"}>{visionActions[modelId].message}</p>}
-            <p>目录显示与调用启用分别管理；验证失败不会隐藏或删除模型。</p>
           </div>}
           {canManageModels && (adminNotes || (channelHealth && mt === "video")) && <details className="mt-2 text-xs text-[var(--muted-foreground)]">
             <summary className="cursor-pointer">维护记录与检测详情</summary>
@@ -1271,9 +1255,8 @@ export default function UnifiedModelsTab({
         {/* 操作按钮 */}
         {canManageModels && <div className={mt === "video" || mt === "drawing" || mt === "text" ? "flex flex-wrap items-center justify-end gap-2 shrink-0 max-w-md" : "flex items-center gap-2 shrink-0"} onPointerDown={(e) => e.stopPropagation()}>
           {mt === "text" && <>
-            <button type="button" disabled={Boolean(textActions[modelId]?.busy || visionActions[modelId]?.busy)} onClick={() => void handleTextAction(m, "validate")} className="px-3 py-1.5 text-xs rounded-lg border border-orange-400 text-orange-600 disabled:opacity-50">{textActions[modelId]?.busy === "validate" ? "验证中…" : "真实文字验证（付费）"}</button>
+            <button type="button" disabled={Boolean(textActions[modelId]?.busy || visionActions[modelId]?.busy)} onClick={() => void handleTextAction(m)} className="px-3 py-1.5 text-xs rounded-lg border border-orange-400 text-orange-600 disabled:opacity-50">{textActions[modelId]?.busy === "validate" ? "验证中…" : "真实文字验证（付费）"}</button>
             <button type="button" data-testid={`vision-validate-${modelId}`} disabled={Boolean(textActions[modelId]?.busy || visionActions[modelId]?.busy || visionActions[modelId]?.unknown)} onClick={() => void handleVisionValidation(m)} className="px-3 py-1.5 text-xs rounded-lg border border-orange-400 text-orange-600 disabled:opacity-50">{visionActions[modelId]?.busy ? "三图验证中…" : visionActions[modelId]?.unknown ? "结果待核对" : "真实图片验证（付费）"}</button>
-            <button type="button" disabled={Boolean(textActions[modelId]?.busy || visionActions[modelId]?.busy) || (m.validation?.passed === true && m.validation.fingerprint_current === true) !== true || isActive} onClick={() => void handleTextAction(m, "activate")} className="px-3 py-1.5 text-xs rounded-lg border border-emerald-500 text-emerald-700 disabled:opacity-40">{textActions[modelId]?.busy === "activate" ? "启用中…" : isActive ? "已启用" : "启用当前配置"}</button>
           </>}
           {mt === "video" && (
             <button
@@ -1999,7 +1982,6 @@ export default function UnifiedModelsTab({
           {visibleModelTypes.map((type) => {
             const cfg = MODEL_TYPE_CONFIG[type];
             const count = typeCounts[type] || 0;
-            const activeCount = models.filter(m => String(m.model_type) === type && isOperationalActive(m)).length;
             return (
               <div key={type} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-center">
                 <span className="text-xl">{cfg.icon}</span>
@@ -2019,7 +2001,6 @@ export default function UnifiedModelsTab({
                   <>
                     <div className={`text-lg font-bold ${cfg.color}`}>{count}</div>
                     <div className="text-xs text-[var(--muted-foreground)]">{cfg.label}</div>
-                    <div className="text-[10px] text-green-500 mt-0.5">{activeCount} 启用中</div>
                   </>
                 )}
               </div>

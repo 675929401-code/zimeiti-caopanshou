@@ -1,3 +1,4 @@
+import { writeLoginLog } from "@/lib/server/login-log";
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseClient } from '@/storage/database/supabase-client';
 import { createToken } from '@/lib/auth';
@@ -35,6 +36,7 @@ export async function POST(request: NextRequest) {
 
     const clientIP = getAuthSessionClientIP(request);
     if (!clientIP) {
+      await writeLoginLog(request,{method:"email_code",status:"failed",failReason:"登录网络地址未能核验"});
       return NextResponse.json(
         { error: '登录入口暂未获得可信网络地址，请稍后重试', code: 'CLIENT_IP_UNAVAILABLE' },
         { status: 503 },
@@ -44,6 +46,7 @@ export async function POST(request: NextRequest) {
     // 验证验证码
     const codeResult = verifyCode(email, code, 'login');
     if (!codeResult.ok) {
+      await writeLoginLog(request,{method:"email_code",status:"failed",username:email,failReason:"邮箱验证码校验失败"});
       return NextResponse.json({ error: codeResult.error }, { status: 400 });
     }
 
@@ -61,18 +64,22 @@ export async function POST(request: NextRequest) {
     }
 
     if (!user) {
+      await writeLoginLog(request,{method:"email_code",status:"failed",username:email,failReason:"该邮箱未注册"});
       return NextResponse.json({ error: '该邮箱未注册' }, { status: 401 });
     }
 
     // 检查用户状态 (status 优先于 is_active)
     const userStatus = user.status || (user.is_active ? 'active' : 'blocked');
     if (userStatus === 'blocked') {
+      await writeLoginLog(request,{method:"email_code",status:"failed",userId:user.id,username:user.username,displayName:user.display_name,failReason:"账号已被拉黑"});
       return NextResponse.json({ error: '账号已被拉黑，禁止登录，请联系管理员' }, { status: 403 });
     }
     if (userStatus === 'suspended') {
+      await writeLoginLog(request,{method:"email_code",status:"failed",userId:user.id,username:user.username,displayName:user.display_name,failReason:"账号已暂停"});
       return NextResponse.json({ error: '账号已被暂停，请联系管理员恢复' }, { status: 403 });
     }
     if (!user.is_active || userStatus !== 'active') {
+      await writeLoginLog(request,{method:"email_code",status:"failed",userId:user.id,username:user.username,displayName:user.display_name,failReason:"账号已禁用"});
       return NextResponse.json({ error: '账号已被禁用，请联系管理员' }, { status: 403 });
     }
 
@@ -103,6 +110,7 @@ export async function POST(request: NextRequest) {
       sessionId,
     });
 
+    await writeLoginLog(request,{method:"email_code",status:"success",userId:user.id,username:user.username,displayName:user.display_name});
     let appearance = { preference: null, status: 'storage_unavailable' } as Awaited<ReturnType<typeof readUserAppearancePreference>>;
     try {
       appearance = await readUserAppearancePreference(user.id, request as unknown as Request);

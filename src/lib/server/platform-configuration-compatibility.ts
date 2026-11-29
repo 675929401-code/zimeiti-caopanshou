@@ -107,7 +107,7 @@ function compactObject(entries: Array<[string, unknown]>): JsonObject {
   return Object.fromEntries(entries.filter(([, value]) => value !== undefined && value !== null && value !== "")) as JsonObject;
 }
 
-function entryFromLegacyRow(table: LegacyModelTable, raw: Row): ModelPoolEntry {
+export function entryFromLegacyRow(table: LegacyModelTable, raw: Row): ModelPoolEntry {
   const legacyId = string(raw.id) || randomUUID();
   // Catalog intent and operational readiness are separate. Image/video
   // validation may keep is_active=false while the published pool still owns
@@ -204,7 +204,7 @@ function entryFromLegacyRow(table: LegacyModelTable, raw: Row): ModelPoolEntry {
 async function legacyRows(table: LegacyModelTable): Promise<Row[]> {
   const result = await getSupabaseAdminClient().from(table).select("*");
   if (result.error) throw new PlatformConfigurationError("PLATFORM_CONFIGURATION_LEGACY_READ_FAILED", `读取 ${table} 失败：${result.error.message}`);
-  return (result.data || []) as Row[];
+  return ((result.data || []) as Row[]).filter(row => !String(row.id).startsWith("ad17cafe-"));
 }
 
 async function bootstrapModelPoolSnapshot(): Promise<ModelPoolSnapshot> {
@@ -458,11 +458,12 @@ export async function stageLegacyModelPoolUpsert(input: {
   let entry = entryFromLegacyRow(input.table, merged);
   if (string(merged.provider) !== "retired_configuration") entry.catalogState = "enabled";
   if (string(input.values.api_key) && !entry.credentialRef) entry.credentialRef = credentialRef(input.table, legacyId);
-  // Image/video upserts own exactly one entry. Keep all other published
-  // entries unchanged. Published image targets receive only actual edit intent.
-  const scopedUpsert = input.table === "cover_models" || input.table === "video_models";
-  const scopedBase = scopedUpsert ? await readCurrentPlatformConfiguration("model-pool") : null;
-  if (scopedUpsert && !scopedBase) throw new PlatformConfigurationError("MODEL_POOL_CURRENT_RELEASE_REQUIRED", "图片和视频变更需要已发布的模型池基础版本");
+  // A model edit owns only its target. Use the published snapshot so live
+  // validation metadata on other rows cannot become unrelated release changes.
+  const mediaUpsert = input.table === "cover_models" || input.table === "video_models";
+  const textUpsert = input.table === "llm_models";
+  const scopedBase = mediaUpsert || textUpsert ? await readCurrentPlatformConfiguration("model-pool") : null;
+  if (mediaUpsert && !scopedBase) throw new PlatformConfigurationError("MODEL_POOL_CURRENT_RELEASE_REQUIRED", "图片和视频变更需要已发布的模型池基础版本");
   const previous = scopedBase?.snapshot.models.find((model) => model.kind === entry.kind && model.id === entry.id);
   if (input.table === "cover_models" && !imageCreate && previous) {
     if (string(existing.id) !== legacyId) throw new PlatformConfigurationError("PLATFORM_CONFIGURATION_IMAGE_PHYSICAL_BASE_NOT_FOUND", "无法读取已发布图片目标的物理基线");

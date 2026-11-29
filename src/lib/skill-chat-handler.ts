@@ -173,6 +173,7 @@ export async function handleSkillChat(
             isAdmin: ctx.userRole === "admin",
             clientRequestId: ctx.clientRequestId,
             phase: "skill-detect",
+            cacheWriteTokens: firstUsage.cache_write_tokens,
             billingSnapshot: ctx.selectedModelBillingSnapshot,
           },
         );
@@ -290,7 +291,7 @@ export async function handleSkillChat(
 
         // 最终回答必须在结算成功前继续缓冲；心跳和进度事件负责保活。
         let secondContent = "";
-        let secondUsage: { prompt_tokens: number; completion_tokens: number; cached_tokens: number } | null = null;
+        let secondUsage: { prompt_tokens: number; completion_tokens: number; cached_tokens: number; cache_write_tokens?: number } | null = null;
         const bufferedAnswerChunks: Uint8Array[] = [];
         const secondStream = await proxy.chatStream(secondRequest, {
           onContent: (text) => {
@@ -347,6 +348,7 @@ export async function handleSkillChat(
                   isAdmin: ctx.userRole === "admin",
                   clientRequestId: ctx.clientRequestId,
                   phase: "skill-answer",
+                  cacheWriteTokens: measured.cache_write_tokens,
                   billingSnapshot: ctx.selectedModelBillingSnapshot,
                 },
               );

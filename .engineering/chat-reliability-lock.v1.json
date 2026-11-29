@@ -12,7 +12,8 @@
     "reviewedUpdate20261031": "User authorized global bug repairs including agents. Manual single-file update for sendCozeMessage terminal handling only; partial EOF remains unknown, no automatic replay. Independent Astra review matched exact callback-only diff and reran 37/37 zero-network cases. Evidence: .codex-evidence/global-release-20261031-a417dfa5/audit-review/scoped-final-review.json; prior baseline preserved in homepage-theme-restore/chat-lock.before.json. Other 51 file hashes unchanged.",
     "reviewedUpdate20261102": "User explicitly requested ordinary-user model selection shared by new chat and compatible agent conversations, including the existing DeepSeek 4.1 Flash catalog option. Session 1dd66160-98dd-4136-b525-44d7e5884437: independent Astra review accepted exact client/server changes, scoped account/conversation/agent selection, trusted LLM eligibility and existing MANGA workflow exception; fixed-director/Coze boundaries and public-model/member/owner/billing guards remain. Manual reseal of app-context, chat-view and the submitted-outcome test only; all other 49 protected paths unchanged. The test harness now extracts the real selection helper and preserves all 10 UNKNOWN/error/success cases, with model forwarding assertions. Two business files normalized to LF. Typecheck, focused lint, policy/catalog tests and isolated component checks passed; local full-build browser verification follows. No provider call, database write, push or deployment is authorized by this reseal. Prior snapshots: work/chat-switch-client-1dd6/unknown-harness-before in the session workspace.",
     "reviewedUpdate20261103": "User requested the chat header retain Home only and preserve the default reading width. Independent review of session d8733d21-c502-45ba-85a6-0ba3fc9c0fac confirmed only chat-view layout and header changed in the 52 protected paths. All ten zero-network chat outcome checks, focused lint and typecheck passed. Full-build browser acceptance is recorded separately in the release evidence.",
-    "reviewedUpdate20261109": "User requested investigation and repair of errors caused by retiring the navigation image workbench. Session 14833fc0-6f7b-43ed-ac6d-e47bdf0c6098: independent Astra review approved only the retired sendImageGenMessage callback and unused queue import in app-context. The local refusal preserves the current user message, clears only its typewriter and streaming state, and makes no queue, navigation, provider or billing call. Five real-routing/reducer cases, ten submitted-outcome cases, focused lint and full TypeScript check passed. Manual single-file hash replacement; other 51 hashes unchanged. Evidence and prior baseline: .codex-evidence/chunk-recovery-20261109/retired-image-before. Browser/build acceptance follows separately; current in-memory refusal is not claimed durable after refresh."
+    "reviewedUpdate20261109": "User requested investigation and repair of errors caused by retiring the navigation image workbench. Session 14833fc0-6f7b-43ed-ac6d-e47bdf0c6098: independent Astra review approved only the retired sendImageGenMessage callback and unused queue import in app-context. The local refusal preserves the current user message, clears only its typewriter and streaming state, and makes no queue, navigation, provider or billing call. Five real-routing/reducer cases, ten submitted-outcome cases, focused lint and full TypeScript check passed. Manual single-file hash replacement; other 51 hashes unchanged. Evidence and prior baseline: .codex-evidence/chunk-recovery-20261109/retired-image-before. Browser/build acceptance follows separately; current in-memory refusal is not claimed durable after refresh.",
+    "reviewedPoolAdmission20261129": "835d90aa: reviewed two user-facing configuration error messages in chat-customer-failure.ts. Chat reliability and submitted-outcome regression checks passed. Verified admin conversations on all nine assigned default model channels."
   },
   "basis": {
     "channelProbeReceipt": ".codex-evidence/chat-reliability-20261029/channel-once.json",
@@ -52,11 +53,11 @@
     },
     {
       "path": "src/lib/llm-request-idempotency.ts",
-      "sha256": "b5d6770bebc506867a15f81f966759f4326f99f6ded8ad9fa37474162fcbcdc3"
+      "sha256": "2db0a6e25ef2add2fc1b2afb31fb23057e99d062999ceb5a0bb14ae34bfffdd9"
     },
     {
       "path": "src/app/api/llm/handle-stream.ts",
-      "sha256": "e132d92f05847f920b708387ae423e6ac0c8cda988e01600287a412f329ca058"
+      "sha256": "5db0f182d5d024cd4874ac69c109f4234de8237fc7de7e100ed3b1c55fdef135"
     },
     {
       "path": "src/lib/chat-pipeline.ts",
@@ -64,7 +65,7 @@
     },
     {
       "path": "src/lib/chat-customer-failure.ts",
-      "sha256": "02319c35b9b90b98113c63aa0f4f93f70c5348b214ca2a10662aaf3b8eb4d738"
+      "sha256": "cdf9a4a927682c5de99be37f4107787bdf01e672bb51624c759f0f836f772bb9"
     },
     {
       "path": "src/contexts/chat-recovery-policy.ts",

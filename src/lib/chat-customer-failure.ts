@@ -24,6 +24,8 @@ export function knownChatFailureMessage(value: unknown): string | null {
     return "与模型通道的连接中断，最终结果暂未确认。原请求已保留，请先查看聊天记录，避免重复发送。";
   }
   const messages: Record<string, string> = {
+    MODEL_PENDING_ACTIVATION: "平台未能向这个智能体绑定的模型发送消息。请联系管理员检查模型配置，修复后可重新发送。",
+    MODEL_ADMISSION_READ_FAILED: "平台暂时读不到这个模型的配置，请稍后再试。",
     INSUFFICIENT_CREDITS: "站内积分不足，当前无法发起这次回复。请补充站内积分后再试。",
     LLM_UPSTREAM_BALANCE: "模型中转账户余额或额度不足，请管理员补充额度后再发起新请求。",
     LLM_UPSTREAM_BILLING: "模型中转账户的额度或计费状态暂不可用，请管理员核对后再发起新请求。",

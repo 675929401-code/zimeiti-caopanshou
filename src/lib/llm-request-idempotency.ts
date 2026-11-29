@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
+import { CLAIM_LLM_CONVERSATION_ATTEMPT_RPC, isLlmConversationRpcNotInstalled } from "./llm-conversation-reply-status";
 import { STORY_DIRECTOR_MOVIE_AGENT_ID, STORY_DIRECTOR_HIGH_ENERGY_AGENT_ID } from "./story-director-overtime-gate";
 
 const CLIENT_REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/u;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const DEFAULT_LEASE_SECONDS = 900;
+const PROVENANCE_MARK_RPC = "mark_llm_dispatch_with_provenance_atomic";
 const MAX_PERSISTED_RESPONSE_BYTES = 8 * 1024 * 1024;
 const MAX_STORY_DIRECTOR_RESPONSE_BYTES = 32 * 1024 * 1024;
 
@@ -63,6 +65,15 @@ export type LlmRequestAttemptExecution = {
   record: LlmRequestAttemptRecord;
   leaseOwner: string;
   leaseToken: number;
+};
+
+export type LlmDispatchProvenance = {
+  cardId: string | null;
+  cardName: string | null;
+  cardRevision: number | null;
+  promptSha256: string | null;
+  modelPublicId: string;
+  modelName: string | null;
 };
 
 export type LlmRequestAttemptClaim =
@@ -186,7 +197,10 @@ function storeErrorMessage(error: unknown): string {
 function normalizeStoreError(error: unknown): never {
   if (error instanceof LlmRequestIdempotencyError) throw error;
   const message = storeErrorMessage(error);
-  if (/LLM_ATTEMPT_(?:PAYLOAD_CONFLICT|LEASE_CONFLICT|TERMINAL_CONFLICT|RESULT_CONFLICT)/i.test(message)) {
+  if (message === "LLM_CONVERSATION_NOT_FOUND") {
+    throw new LlmRequestIdempotencyError("RESOURCE_NOT_FOUND", "资源不存在", 404);
+  }
+  if (/LLM_ATTEMPT_(?:PAYLOAD_CONFLICT|LEASE_CONFLICT|DISPATCH_PROVENANCE_CONFLICT|TERMINAL_CONFLICT|RESULT_CONFLICT)/i.test(message)) {
     throw new LlmRequestIdempotencyError("LLM_IDEMPOTENCY_CONFLICT", "同一对话请求标识已绑定其他内容或执行终态", 409);
   }
   if (/llm_request_attempts|claim_llm_request_attempt_atomic|mark_llm_request_provider_started_atomic|finalize_llm_request_attempt_atomic|schema cache|does not exist|could not find/i.test(message)) {
@@ -210,8 +224,9 @@ export interface LlmRequestAttemptStore {
     payloadFingerprint: string;
     leaseOwner: string;
     leaseSeconds?: number;
+    conversationId?: string;
   }): Promise<LlmRequestAttemptClaim>;
-  markProviderCallStarted(execution: LlmRequestAttemptExecution): Promise<LlmRequestAttemptExecution>;
+  markProviderCallStarted(execution: LlmRequestAttemptExecution, provenance?: LlmDispatchProvenance): Promise<LlmRequestAttemptExecution>;
   finalize(input: {
     execution: LlmRequestAttemptExecution;
     state: Exclude<LlmRequestAttemptState, "running">;
@@ -255,6 +270,7 @@ export class DatabaseLlmRequestAttemptStore implements LlmRequestAttemptStore {
     payloadFingerprint: string;
     leaseOwner: string;
     leaseSeconds?: number;
+    conversationId?: string;
   }): Promise<LlmRequestAttemptClaim> {
     validateLlmClientRequestId(input.clientRequestId);
     if (!input.userId || !SHA256_PATTERN.test(input.payloadFingerprint) || !input.leaseOwner) {
@@ -262,14 +278,23 @@ export class DatabaseLlmRequestAttemptStore implements LlmRequestAttemptStore {
     }
     try {
       const db = getSupabaseAdminClient();
-      const { data, error } = await db.rpc("claim_llm_request_attempt_atomic", {
+      const args = {
         p_record_id: recordIdFor(input.userId, input.clientRequestId),
         p_user_id: input.userId,
         p_client_request_id: input.clientRequestId,
         p_payload_fingerprint: input.payloadFingerprint,
         p_lease_owner: input.leaseOwner,
         p_lease_seconds: Math.max(30, Math.min(input.leaseSeconds || DEFAULT_LEASE_SECONDS, 2400)),
-      });
+      };
+      let resultResponse = input.conversationId
+        ? await db.rpc(CLAIM_LLM_CONVERSATION_ATTEMPT_RPC, { ...args, p_conversation_id: input.conversationId })
+        : await db.rpc("claim_llm_request_attempt_atomic", args);
+      // The old claim remains compatible during an application-first rollout.
+      // An uncertain RPC completion must never allow a second claim path.
+      if (input.conversationId && isLlmConversationRpcNotInstalled(resultResponse.error, CLAIM_LLM_CONVERSATION_ATTEMPT_RPC)) {
+        resultResponse = await db.rpc("claim_llm_request_attempt_atomic", args);
+      }
+      const { data, error } = resultResponse;
       if (error) normalizeStoreError(error);
       const result = data as { action?: string; record?: DatabaseLlmAttemptRow } | null;
       if (!result?.record || !["execute", "replay", "in_progress", "reconciliation_required"].includes(result.action || "")) {
@@ -288,17 +313,36 @@ export class DatabaseLlmRequestAttemptStore implements LlmRequestAttemptStore {
     }
   }
 
-  async markProviderCallStarted(execution: LlmRequestAttemptExecution): Promise<LlmRequestAttemptExecution> {
+  async markProviderCallStarted(
+    execution: LlmRequestAttemptExecution,
+    provenance?: LlmDispatchProvenance,
+  ): Promise<LlmRequestAttemptExecution> {
     try {
       const db = getSupabaseAdminClient();
-      const { data, error } = await db.rpc("mark_llm_request_provider_started_atomic", {
+      const args = {
         p_record_id: execution.record.recordId,
         p_payload_fingerprint: execution.record.payloadFingerprint,
         p_lease_owner: execution.leaseOwner,
         p_lease_token: execution.leaseToken,
-      });
-      if (error) normalizeStoreError(error);
-      const saved = (data as { record?: DatabaseLlmAttemptRow } | null)?.record;
+      };
+      let result = provenance
+        ? await db.rpc(PROVENANCE_MARK_RPC, {
+          ...args,
+          p_agent_id: provenance.cardId,
+          p_agent_name: provenance.cardName,
+          p_agent_config_revision: provenance.cardRevision,
+          p_agent_prompt_sha256: provenance.promptSha256,
+          p_model_public_id: provenance.modelPublicId,
+          p_model_name: provenance.modelName,
+        })
+        : await db.rpc("mark_llm_request_provider_started_atomic", args);
+      // Only a definite missing RPC signature can fall back during a rollout.
+      // Transport failures may have committed and must not use another path.
+      if (provenance && isLlmConversationRpcNotInstalled(result.error, PROVENANCE_MARK_RPC)) {
+        result = await db.rpc("mark_llm_request_provider_started_atomic", args);
+      }
+      if (result.error) normalizeStoreError(result.error);
+      const saved = (result.data as { record?: DatabaseLlmAttemptRow } | null)?.record;
       if (!saved) throw new LlmRequestIdempotencyError("LLM_ATTEMPT_MARK_INVALID", "上游调用标记未确认持久化", 503);
       return { ...execution, record: rowToRecord(saved) };
     } catch (error) {

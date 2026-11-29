@@ -51,6 +51,9 @@ export function classifyVideoProviderError(
 ): ClassifiedVideoError {
   const operatorMessage = sanitizeVideoProviderDiagnostic(rawError) || "Unknown video provider failure";
   const normalized = operatorMessage.toLowerCase();
+  if (/不支持\s*\d+\s*秒[；;，,]\s*可选/u.test(operatorMessage)) {
+    return { category: "configuration", code: "VIDEO_DURATION_UNSUPPORTED", publicMessage: `${publicModelName}不支持所选时长，请选择该模型开放的秒数`, operatorMessage, retryable: false };
+  }
 
   if (/预扣费额度失败|渠道额度暂不可用|(?:额度|配额).*(?:不可用|不足|耗尽|等待恢复)|user quota is not enough|insufficient[_\s-]*(?:quota|balance|credits?|funds)|quota.*(?:not enough|exceeded|insufficient)|(?:balance|余额).*(?:insufficient|不足)|payment required|arrearage|\b402\b/iu.test(operatorMessage)) {
     return {

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseClient } from '@/storage/database/supabase-client';
 import { createToken, hashPassword, logPasswordAudit } from '@/lib/auth';
-import { checkRateLimit, getClientIP as getSecIP } from '@/lib/security';
+import { checkRateLimit } from '@/lib/security';
 import { createHash, randomBytes } from 'crypto';
 import { shouldRejectReservedFixtureIdentity } from '@/lib/account-governance';
+import { registrationSource } from '@/lib/server/white-label-registration';
 import { normalizeQqEmail, qqEmailError } from '@/lib/qq-email';
 import { adminPasswordError } from '@/lib/admin-password-policy';
 import { publicAllowedAgentCategoryIds } from '@/lib/agent-category-access';
@@ -24,10 +25,6 @@ interface AtomicRegistrationResult {
     email: string | null;
     phone: string | null;
     role: 'student';
-    credits: number;
-    is_active: boolean;
-    allowed_categories: unknown;
-    member_status: string | null;
   };
 }
 
@@ -45,15 +42,6 @@ function hashRegistrationDevice(deviceId: string): string | null {
 // POST /api/auth/register - 用户自注册
 export async function POST(request: NextRequest) {
   try {
-    // ⚡ 速率限制：防止恶意批量注册
-    const secIP = getSecIP(request);
-    const rateCheck = checkRateLimit(secIP, 'POST', '/api/auth/register');
-    if (!rateCheck.allowed) {
-      return NextResponse.json(
-        { error: '注册操作过于频繁，请稍后再试' },
-        { status: 429 }
-      );
-    }
     const clientIP = getAuthSessionClientIP(request);
     if (!clientIP) {
       return NextResponse.json(
@@ -62,14 +50,28 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // ⚡ 速率限制：防止恶意批量注册
+    const rateCheck = checkRateLimit(clientIP, 'POST', '/api/auth/register');
+    if (!rateCheck.allowed) {
+      return NextResponse.json(
+        { error: '注册操作过于频繁，请稍后再试' },
+        { status: 429 }
+      );
+    }
     const body = await request.json();
     const { phone, code, displayName, password, invitationCode } = body;
     const email = normalizeQqEmail(body.email);
+    // The same-origin register URL keeps simultaneous signup tabs independent.
+    // Browsers suppressing the referrer carry the signed first-party handoff cookie.
+    const referrer = request.headers.get('referer');
+    const page = referrer ? URL.parse(referrer) : null;
+    const sameHost = page && page.host === request.headers.get('host');
+    const ticket = sameHost ? (page.pathname === '/register' ? page.searchParams.get('wl') : null)
+      : !referrer ? request.cookies.get('wl_acquisition')?.value : null;
+    const source = ticket ? registrationSource(ticket) : null;
+    if (ticket && !source) return NextResponse.json({ error: '注册来源已失效，请从品牌站重新进入注册。' }, { status: 400 });
 
     // 验证必填字段
-    if (!invitationCode) {
-      return NextResponse.json({ error: '邀请码为必填项，请联系现有学员获取邀请码' }, { status: 400 });
-    }
     const emailError = qqEmailError(email);
     if (emailError) return NextResponse.json({ error: emailError }, { status: 400 });
     if (!phone) {
@@ -111,18 +113,21 @@ export async function POST(request: NextRequest) {
     }
 
     const ipHash = hashRegistrationIP(clientIP);
-    const riskIPHash = clientIP === 'unknown' ? null : ipHash;
+    const riskIPHash = ipHash;
     const deviceHash = hashRegistrationDevice(String(body.deviceId || '').trim());
     const sessionId = randomBytes(32).toString('hex');
     const { data: registrationData, error: registrationError } = await client.rpc(
-      'register_invited_user_secure_atomic',
+      'register_site_member_atomic',
       {
+        p_source_host: source?.host ?? null,
+        p_release_id: source?.release ?? null,
+        p_observed_ip: clientIP,
         p_email: String(email),
         p_phone: String(phone),
         p_username: username,
         p_password_hash: passwordHash,
         p_display_name: String(displayName || `用户${phone.slice(-4)}`),
-        p_invitation_code: String(invitationCode).toUpperCase().trim(),
+        p_invitation_code: String(invitationCode || '').toUpperCase().trim(),
         p_session_id: sessionId,
         p_registration_ip_hash: riskIPHash,
         p_registration_device_hash: deviceHash,
@@ -143,6 +148,8 @@ export async function POST(request: NextRequest) {
     const registration = registrationData as AtomicRegistrationResult | null;
     if (!registration?.ok || !registration.user?.id) {
       const responseByCode: Record<string, { error: string; status: number }> = {
+        WHITE_LABEL_SOURCE_UNAVAILABLE: { error: '品牌站已暂停或版本已更新，请从品牌站重新进入注册。', status: 409 },
+        INVITATION_REQUIRED: { error: '该品牌站需要邀请码，请联系现有学员。', status: 400 },
         EMAIL_EXISTS: { error: '该邮箱已注册，请直接登录', status: 409 },
         PHONE_EXISTS: { error: '该手机号已注册，请直接登录', status: 409 },
         INVITATION_NOT_FOUND: { error: '邀请码不存在，请确认后重试', status: 400 },
@@ -181,10 +188,27 @@ export async function POST(request: NextRequest) {
     await logPasswordAudit({
       userId: newUser.id,
       action: 'register',
-      ipAddress: request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || undefined,
+      ipAddress: clientIP,
       userAgent: request.headers.get('user-agent') || undefined,
-      details: `用户自注册，手机号:${phone}，邮箱:${email}，邀请码已验证`,
+      details: `用户自注册，手机号:${phone}，邮箱:${email}，${invitationCode ? '邀请码已验证' : '自主注册'}`,
     });
+
+    // The invitation transaction can grant a package after it creates the user.
+    // Its user payload was captured at insertion, before the welcome trigger.
+    const accountResult = await Promise.resolve(client
+      .from('users')
+      .select('credits, credits_reserved, cash_balance, allowed_categories, member_status')
+      .eq('id', newUser.id)
+      .maybeSingle()).catch(() => null);
+    if (!accountResult?.data || accountResult.error) {
+      console.error('[REGISTER] Account readback unavailable', accountResult?.error?.code);
+      return NextResponse.json({
+        error: '账号已创建，暂时无法确认会员权益，请返回首页直接登录',
+        code: 'REGISTRATION_ACCOUNT_READ_PENDING',
+        accountCreated: true,
+      }, { status: 503 });
+    }
+    const account = accountResult.data;
 
     const token = await createToken({
       userId: newUser.id,
@@ -204,9 +228,10 @@ export async function POST(request: NextRequest) {
         email: newUser.email || '',
         phone: newUser.phone || '',
         role: newUser.role,
-        credits: newUser.credits,
-        allowedCategories: publicAllowedAgentCategoryIds(newUser.role, newUser.allowed_categories),
-        memberStatus: newUser.member_status || 'inactive',
+        credits: Math.max(0, Number(account.credits) - Number(account.credits_reserved ?? 0)),
+        cashBalance: Number(account.cash_balance ?? 0),
+        allowedCategories: publicAllowedAgentCategoryIds(newUser.role, account.allowed_categories),
+        memberStatus: account.member_status || 'inactive',
       },
       invitationRisk: {
         status: String(registration.risk_status || 'clear'),
@@ -215,6 +240,7 @@ export async function POST(request: NextRequest) {
       },
       token,
     });
+    response.cookies.set('wl_acquisition', '', { maxAge: 0, path: '/api/auth/register' });
     response.cookies.set('auth_token', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production' && request.nextUrl.protocol === 'https:',

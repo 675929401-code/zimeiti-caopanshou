@@ -175,6 +175,7 @@ export async function handleDeepThinkingType1(
               isAdmin: ctx.userRole === "admin",
               clientRequestId: ctx.clientRequestId,
               phase: "thinking",
+              cacheWriteTokens: thinkingUsage.cache_write_tokens,
               billingSnapshot: ctx.selectedModelBillingSnapshot,
               isDeepThinking: true,
             },
@@ -268,6 +269,7 @@ export async function handleDeepThinkingType1(
                       isAdmin: ctx.userRole === "admin",
                       clientRequestId: ctx.clientRequestId,
                       phase: "answer",
+                      cacheWriteTokens: finalUsage.cache_write_tokens,
                       billingSnapshot: ctx.selectedModelBillingSnapshot,
                     },
                   );

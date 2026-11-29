@@ -31,7 +31,7 @@ import { BusinessIpIntake } from "@/components/chat/business-ip-intake";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose,
 } from "@/components/ui/dialog";
-import { DEFAULT_CARD_LAYOUT, type PresetField, type CardLayout, getTitleFontFamily } from "@/types/coze";
+import { DEFAULT_CARD_LAYOUT, type Agent, type PresetField, type CardLayout, getTitleFontFamily } from "@/types/coze";
 import { getClientBootstrapAgentCatalog } from "@/lib/client-bootstrap-cache";
 
 // 卡片标题默认字体：无衬线栈（衬线宋体与卡片 UI 风格割裂，仅当布局编辑器显式选字体时才用所选）
@@ -39,6 +39,10 @@ const CARD_TITLE_FONT_FAMILY = "'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB
 const MARKETPLACE_EAGER_AVATAR_COUNT = 8;
 const FAVORITES_CATEGORY = "favorites";
 const FAVORITE_HEART_CLEARANCE_PX = 40;
+
+function compareAgentOrder(left: Agent, right: Agent) {
+  return (left.sort_order ?? 0) - (right.sort_order ?? 0) || left.id.localeCompare(right.id);
+}
 const GOOGLE_TITLE_FONT_QUERIES: Record<string, string> = {
   "noto-serif-sc": "family=Noto+Serif+SC:wght@400;600;700;900",
   "noto-sans-sc": "family=Noto+Sans+SC:wght@400;500;600;700",
@@ -238,6 +242,14 @@ export function AgentMarketplace() {
   } = useAgentFavorites(auth.user?.id || "", auth.token);
   const [activeCategory, setActiveCategory] = useState("all");
   const [bipIntakeAgentId, setBipIntakeAgentId] = useState<string | null>(null);
+  const intakeOpener = useRef<HTMLDivElement>(null);
+  const restoreCardFocus = (event: Event) => {
+    const card = intakeOpener.current;
+    if (card?.isConnected && card.getClientRects().length) {
+      event.preventDefault();
+      card.focus({ preventScroll: true });
+    }
+  };
   const [viewFilter, setViewFilter] = useState<"all" | "view_only">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const learnerPermissionIdentityKey = state.auth.isAuthenticated
@@ -939,7 +951,7 @@ export function AgentMarketplace() {
     if (!dragged || !target || dragged.category !== target.category) return;
     const currentIds = agents
       .filter((agent) => agent.category === dragged.category)
-      .sort((left, right) => (left.sort_order ?? 0) - (right.sort_order ?? 0) || left.id.localeCompare(right.id))
+      .sort(compareAgentOrder)
       .map((agent) => agent.id);
     const newOrder = [...currentIds];
     const fromIdx = newOrder.indexOf(dragAgentKey);
@@ -1187,7 +1199,7 @@ export function AgentMarketplace() {
 
       // 分类内按 sort_order 排序
       grouped.forEach((agents) => {
-        agents.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+        agents.sort(compareAgentOrder);
       });
 
       // 按分类顺序展平
@@ -1209,7 +1221,7 @@ export function AgentMarketplace() {
       return result;
     } else {
       // 特定分类：按 sort_order 排序
-      return [...filteredAgents].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+      return [...filteredAgents].sort(compareAgentOrder);
     }
   }, [filteredAgents, visibleCatKeys, activeCategory]);
 
@@ -1424,27 +1436,22 @@ export function AgentMarketplace() {
     return () => window.removeEventListener("resize", updateColumns);
   }, [cl.columns]);
 
-  const gridStyle: React.CSSProperties & { "--marketplace-grid-template": string } = (() => {
-    const cardMinWidth = (cl as any).cardMinWidth;
-    const gapX = Math.max(Number(cl.gapX) || 0, 16);
-    const gapY = Math.max(Number(cl.gapY) || 0, 16);
-    if (cardMinWidth && cardMinWidth > 0) {
-      // 使用精确卡片最小宽度
-      return {
-        "--marketplace-grid-template": `repeat(auto-fill, minmax(${cardMinWidth}px, 1fr))`,
-        gap: `var(--marketplace-grid-gap, ${gapY}px ${gapX}px)`,
-        justifyContent: "var(--marketplace-grid-justify, flex-start)",
-        gridTemplateColumns: `var(--marketplace-grid-template, repeat(auto-fill, minmax(${cardMinWidth}px, 1fr)))`,
-      };
-    }
-    // 自动均分模式
-    return {
-      "--marketplace-grid-template": `repeat(${responsiveColumns}, minmax(0, 1fr))`,
-      gap: `var(--marketplace-grid-gap, ${gapY}px ${gapX}px)`,
-      justifyContent: "var(--marketplace-grid-justify, flex-start)",
-      gridTemplateColumns: `var(--marketplace-grid-template, repeat(${responsiveColumns}, minmax(0, 1fr)))`,
-    };
-  })();
+  const catalogColumns = Math.round(Math.min(8, Math.max(1, responsiveColumns || 4)));
+  const gridGap = Math.max(0, cl.gapX);
+  const inlineAvatar = cl.avatarPosition === "left" || cl.avatarPosition === "right";
+  const avatarSpace = inlineAvatar ? (cl.avatarWidth || cl.avatarSize || 72) + (cl.gapX || 12) : 0;
+  const readableCardWidth = cl.paddingX * 2 + avatarSpace + FAVORITE_HEART_CLEARANCE_PX + cl.titleFontSize * 7;
+  const columnShare = `calc((100% - ${(catalogColumns - 1) * gridGap}px) / ${catalogColumns})`;
+  // A fixed column count should not turn each agent into a horizontal banner on a wide monitor.
+  const gridStyle = {
+    "--layout-grid-max-width": cl.cardMinWidth > 0
+      ? `${Math.max(1624, cl.cardMinWidth)}px`
+      : `${catalogColumns * (cl.cardWidth > 0 ? cl.cardWidth : 328) + (catalogColumns - 1) * Math.max(0, cl.gapX)}px`,
+    "--marketplace-grid-template": cl.cardMinWidth > 0
+      ? `repeat(auto-fill, minmax(min(100%, ${cl.cardMinWidth}px), 1fr))`
+      : `repeat(auto-fill, minmax(min(100%, max(${Math.min(cl.cardWidth || 328, readableCardWidth)}px, ${columnShare})), 1fr))`,
+    gap: `${Math.max(0, cl.gapY)}px ${Math.max(0, cl.gapX)}px`,
+  } as React.CSSProperties;
 
   // 应用覆盖数据的辅助函数
   const getNavLabel = (key: string, defaultLabel: string) => {
@@ -1998,8 +2005,8 @@ export function AgentMarketplace() {
           </div>
         )}
         <div className="marketplace-category-inner flex min-w-0 flex-nowrap items-center gap-2 px-3 sm:gap-4 sm:px-5">
-          <ScrollArea className="marketplace-category-scroll min-w-0 flex-1">
-            <div className="flex items-center" style={{ gap: `${cal.tagGap}px` }}>
+          <ScrollArea type="auto" className="marketplace-category-scroll min-w-0 flex-1">
+            <div className="flex items-center pb-1.5" style={{ gap: `${cal.tagGap}px` }}>
               {(() => {
                 const catMap = new Map(categories.map(c => [c.key, c]));
                 return visibleCatKeys.filter(k => catMap.has(k)).map((catKey) => {
@@ -2111,7 +2118,7 @@ export function AgentMarketplace() {
 
               {/* 分类添加入口已移至后台管理（导航栏分类管理），前端不再展示；后台添加的分类通过 dbCategories 自动呈现 */}
             </div>
-            <ScrollBar orientation="horizontal" className="invisible" />
+            <ScrollBar orientation="horizontal" className="h-1.5 px-0.5 py-px" />
           </ScrollArea>
           <div className="marketplace-category-divider h-6 w-px shrink-0 bg-[var(--border)]" />
           <div className="marketplace-search relative w-60 shrink-0">
@@ -2395,6 +2402,7 @@ export function AgentMarketplace() {
                 }}>
                   <h3
                     className="marketplace-agent-title truncate leading-snug"
+                    title={displayName}
                     style={{
                       fontFamily: cl.titleFontFamily ? (getTitleFontFamily(cl.titleFontFamily) || CARD_TITLE_FONT_FAMILY) : CARD_TITLE_FONT_FAMILY,
                       fontSize: `${cl.titleFontSize}px`,
@@ -2434,13 +2442,14 @@ export function AgentMarketplace() {
               const isInactive = !agent.is_active; // 智能体未启用
               const isViewOnly = isAgentViewOnlyForUser(agent); // 用户可见但不可用（智能体级或分类级）
               const isCardDisabled = isDisabled || isViewOnly;
-              const activateAgent = () => {
+              const activateAgent = (card: HTMLDivElement) => {
                 if (isCardDisabled) {
                   if (needsModel) toast.warning("该智能体尚未配置可用模型");
                   else if (isViewOnly) toast.warning("该智能体仅展示，暂不可用");
                   else if (isDisabled) toast.warning("该智能体正在开发中，暂不可用");
                   return;
                 }
+                intakeOpener.current = card;
                 handleSelectAgent(agent.id);
               };
               return (
@@ -2505,13 +2514,13 @@ export function AgentMarketplace() {
                     data-agent-cover-url={displayCover || undefined}
                     onClick={(e) => {
                       if (editMode && isAdmin) { e.stopPropagation(); return; }
-                      activateAgent();
+                      activateAgent(e.currentTarget);
                     }}
                     onKeyDown={(event) => {
                       if (event.key !== "Enter" && event.key !== " ") return;
                       event.preventDefault();
                       if (editMode && isAdmin) return;
-                      activateAgent();
+                      activateAgent(event.currentTarget);
                     }}
                     role="button"
                     tabIndex={editMode && isAdmin ? -1 : isCardDisabled ? -1 : 0}
@@ -2592,7 +2601,7 @@ export function AgentMarketplace() {
       </div>}
 
       {/* 预设配置弹窗 */}
-      {bipIntakeAgentId && <BusinessIpIntake key={bipIntakeAgentId} agentId={bipIntakeAgentId} open onClose={()=>setBipIntakeAgentId(null)} onSkip={()=>{startConversation(bipIntakeAgentId);setBipIntakeAgentId(null);}} onPrepare={async(text,meta)=>{
+      {bipIntakeAgentId && <BusinessIpIntake key={bipIntakeAgentId} agentId={bipIntakeAgentId} open onCloseAutoFocus={restoreCardFocus} onClose={()=>setBipIntakeAgentId(null)} onSkip={()=>{startConversation(bipIntakeAgentId);setBipIntakeAgentId(null);}} onPrepare={async(text,meta)=>{
         const preparedConversationId=`local_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
         if(meta?.businessProfileId){
           if(!auth.token)throw new Error('请先登录，再进入小助理');
@@ -2626,6 +2635,7 @@ export function AgentMarketplace() {
           onStart={handlePresetStart}
           onSkip={handlePresetSkip}
           onClose={handlePresetClose}
+          onCloseAutoFocus={restoreCardFocus}
         />
       )}
 

@@ -81,6 +81,7 @@ const SuperAdminGovernancePanel = dynamic(
   () => import("@/components/admin/super-admin-governance-panel").then((module) => module.SuperAdminGovernancePanel),
   { ssr: false, loading: () => <div className="rounded-2xl border border-[#d0d5dd] bg-white p-8 text-sm text-[#667085]">正在加载授权模块…</div> },
 );
+const OperatingDashboard = dynamic(() => import("@/components/admin/operating-dashboard").then(module => module.OperatingDashboard), { ssr: false });
 const OpsPatrolPanel = dynamic(
   () => import("@/components/admin/OpsPatrolPanel").then((module) => module.OpsPatrolPanel),
   { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载运营巡检…</div> },
@@ -191,7 +192,7 @@ const PlatformBrandSettingsPanel = dynamic(
   { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
 );
 const WhiteLabelReadinessPanel = dynamic(
-  () => import("@/components/admin/WhiteLabelReadinessPanel").then((module) => module.default),
+  () => import("@/components/admin/white-label-console").then((module) => module.default),
   { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
 );
 const LayoutTab = dynamic(
@@ -525,7 +526,7 @@ function normalizePlatformThemeMode(themeValue: string, _themeModeValue: string)
   return modeForTheme(normalizeTheme(themeValue));
 }
 
-type Tab = "super-admin" | "workspace-models" | "publishing" | "dashboard" | "agents" | "trash" | "users" | "invitations" | "credits" | "offline-payments" | "general" | "theme" | "connection" | "layout" | "models" | "announcements" | "health" | "security" | "guard-logs" | "login-logs" | "sync" | "backup" | "benefit-packages" | "cami" | "aiweb-import" | "payment" | "billing-audit" | "white-label";
+type Tab = "operating-dashboard" | "super-admin" | "workspace-models" | "publishing" | "dashboard" | "agents" | "trash" | "users" | "invitations" | "credits" | "offline-payments" | "general" | "theme" | "connection" | "layout" | "models" | "announcements" | "health" | "security" | "guard-logs" | "login-logs" | "sync" | "backup" | "benefit-packages" | "cami" | "aiweb-import" | "payment" | "billing-audit" | "white-label";
 type UserSubTab = "members" | "recharge" | "consumption" | "chats";
 type MemberFilter = "all" | "inactive" | "trial" | "active" | "expired" | "test";
 
@@ -575,7 +576,7 @@ function getUserAllowedNavigationKeys(user: UserInfo): string[] {
 }
 
 /** 有效 Tab 列表 — 与 Tab 类型保持同步，用于运行时校验 sessionStorage 脏数据 */
-const VALID_TABS: Tab[] = ["super-admin", "workspace-models", "publishing", "dashboard", "agents", "trash", "users", "invitations", "credits", "offline-payments", "general", "theme", "connection", "layout", "models", "announcements", "health", "security", "guard-logs", "login-logs", "sync", "backup", "benefit-packages", "cami", "aiweb-import", "payment", "billing-audit", "white-label"];
+const VALID_TABS: Tab[] = ["operating-dashboard", "super-admin", "workspace-models", "publishing", "dashboard", "agents", "trash", "users", "invitations", "credits", "offline-payments", "general", "theme", "connection", "layout", "models", "announcements", "health", "security", "guard-logs", "login-logs", "sync", "backup", "benefit-packages", "cami", "aiweb-import", "payment", "billing-audit", "white-label"];
 
 /** 校验 sessionStorage 恢复的 activeTab 是否为合法值 */
 function isValidTab(v: unknown): v is Tab {
@@ -583,6 +584,7 @@ function isValidTab(v: unknown): v is Tab {
 }
 
 const TABS: { key: Tab; label: string; icon: string }[] = [
+  { key: "operating-dashboard", label: "运营仪表台", icon: "M3 3v18h18M7 16v-4m5 4V7m5 9v-6" },
   { key: "super-admin", label: "超级管理", icon: "M12 2.25c-2.25 1.875-5.25 2.25-7.5 2.25v5.625c0 4.875 3.375 9.375 7.5 11.625 4.125-2.25 7.5-6.75 7.5-11.625V4.5c-2.25 0-5.25-.375-7.5-2.25zm0 5.25a2.25 2.25 0 110 4.5 2.25 2.25 0 010-4.5zm-3.375 8.25a3.375 3.375 0 016.75 0" },
   { key: "dashboard", label: "运营巡检", icon: "M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" },
   { key: "agents", label: "智能体管理", icon: "M9.75 3.104v5.714a2.25 2.25 0 01-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 014.5 0m0 0v5.714c0 .597.237 1.17.659 1.591L19.8 15.3" },
@@ -614,6 +616,7 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
 ];
 
 const ADMIN_PRIMARY_NAVIGATION: Array<{ root: Tab; title: string; tabs: Tab[] }> = [
+  { root: "operating-dashboard", title: "运营仪表台", tabs: ["operating-dashboard"] },
   { root: "dashboard", title: "运营巡检", tabs: ["dashboard", "health", "sync", "backup"] },
   { root: "users", title: "会员管理", tabs: ["users", "invitations"] },
   { root: "benefit-packages", title: "权益与卡密", tabs: ["benefit-packages", "cami"] },
@@ -2757,8 +2760,9 @@ export default function AdminPage() {
     };
   }, []);
 
-  const [activeTab, setActiveTab] = useState<Tab>("users");
+  const [activeTab, setActiveTab] = useState<Tab>("operating-dashboard");
   const [moduleExpandOverride, setModuleExpandOverride] = useState<Record<string, boolean>>({});
+  const [hasUnsavedBrandDraft, setHasUnsavedBrandDraft] = useState(false);
   const [hasUnsavedCoverConfiguration, setHasUnsavedCoverConfiguration] = useState(false);
   const [hasUnsavedPublishingConfiguration, setHasUnsavedPublishingConfiguration] = useState(false);
   const [memberContextId, setMemberContextId] = useState("");
@@ -2911,7 +2915,8 @@ export default function AdminPage() {
   const openAdminTab = useCallback((tab: Tab, historyMode: "push" | "replace" = "push") => {
     const nextTab = visibleAdminTabSet.has(tab) ? tab : firstAllowedTab;
     if (!nextTab) return;
-    if (hasUnsavedCoverConfiguration && !window.confirm("封面模板管理有尚未保存的修改，是否离开？")) return;
+    if (hasUnsavedBrandDraft && !window.confirm("贴牌资料还有未保存的修改，是否离开？")) return;
+      if (hasUnsavedCoverConfiguration && !window.confirm("封面模板管理有尚未保存的修改，是否离开？")) return;
     if (nextTab !== "publishing" && hasUnsavedPublishingConfiguration && !window.confirm("发布管理有尚未保存的修改，是否离开？")) return;
     setActiveTab(nextTab);
     if (nextTab === "users") setUserSubTab("members");
@@ -2926,7 +2931,7 @@ export default function AdminPage() {
     } else {
       window.history.pushState(null, "", nextUrl);
     }
-  }, [firstAllowedTab, hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, visibleAdminTabSet]);
+  }, [firstAllowedTab, hasUnsavedBrandDraft, hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, visibleAdminTabSet]);
 
   const openMemberModule = useCallback((tab: Extract<Tab, "invitations" | "cami" | "login-logs" | "offline-payments">, userId: string) => {
     if (!visibleAdminTabSet.has(tab)) return;
@@ -2948,7 +2953,8 @@ export default function AdminPage() {
 
   const openWorkspaceProject = useCallback((project: WorkspaceProjectId, historyMode: "push" | "replace" = "push") => {
     if (!visibleAdminTabSet.has("workspace-models")) return;
-    if (hasUnsavedCoverConfiguration && !window.confirm("封面模板管理有尚未保存的修改，是否离开？")) return;
+    if (hasUnsavedBrandDraft && !window.confirm("贴牌资料还有未保存的修改，是否离开？")) return;
+      if (hasUnsavedCoverConfiguration && !window.confirm("封面模板管理有尚未保存的修改，是否离开？")) return;
     if (hasUnsavedPublishingConfiguration && !window.confirm("发布管理有尚未保存的修改，是否离开？")) return;
     const requestedProject = normalizeWorkspaceProject(project);
     const nextProject = requestedProject && visibleWorkspaceProjectSet.has(requestedProject)
@@ -2962,7 +2968,7 @@ export default function AdminPage() {
     const nextUrl = `${url.pathname}${url.search}${url.hash}`;
     if (historyMode === "replace") window.history.replaceState(null, "", nextUrl);
     else window.history.pushState(null, "", nextUrl);
-  }, [hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, visibleAdminTabSet, visibleWorkspaceProjectIds, visibleWorkspaceProjectSet]);
+  }, [hasUnsavedBrandDraft, hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, visibleAdminTabSet, visibleWorkspaceProjectIds, visibleWorkspaceProjectSet]);
 
   const openWorkspaceAdminTarget = useCallback((target: WorkspaceSpecializedTarget) => {
     const project = LEGACY_WORKSPACE_TAB_PROJECT[target] || "storyboard";
@@ -2983,6 +2989,7 @@ export default function AdminPage() {
       const nextTab = candidateTab && visibleAdminTabSet.has(candidateTab)
         ? candidateTab
         : firstAllowedTab;
+      if (hasUnsavedBrandDraft && !window.confirm("贴牌资料还有未保存的修改，是否离开？")) return;
       if (hasUnsavedCoverConfiguration && !window.confirm("封面模板管理有尚未保存的修改，是否离开？")) {
         url.searchParams.set("tab", "workspace-models");
         url.searchParams.set("project", "cover-templates");
@@ -3038,7 +3045,7 @@ export default function AdminPage() {
     activateTabFromUrl();
     window.addEventListener("popstate", activateTabFromUrl);
     return () => window.removeEventListener("popstate", activateTabFromUrl);
-  }, [adminAccess, firstAllowedTab, hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, visibleAdminTabSet, visibleWorkspaceProjectIds, visibleWorkspaceProjectSet]);
+  }, [adminAccess, firstAllowedTab, hasUnsavedBrandDraft, hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, visibleAdminTabSet, visibleWorkspaceProjectIds, visibleWorkspaceProjectSet]);
 
   // 操作密码相关状态
   const [opPasswordSet, setOpPasswordSet] = useState(false);
@@ -6613,6 +6620,7 @@ const handleDeleteCategory = async () => {
         )}
 
         {/* ========= Ops Patrol ========= */}
+        {activeTab === "operating-dashboard" && token && <OperatingDashboard key={currentUserId} token={token} financeAllowed={canViewBilling} unlocked={sensitiveUnlocked} onUnlock={() => setUnlockDialogRequested(true)} />}
         {activeTab === "dashboard" && (
           <div className="min-w-0" data-testid="admin-ops-patrol-surface">
             <OpsPatrolPanel token={token} onRequestUnlock={() => setUnlockDialogRequested(true)} />
@@ -9554,7 +9562,7 @@ const handleDeleteCategory = async () => {
         )}
 
         {activeTab === "white-label" && token && grantedPermissionKeys.has("white_label.manage") && (
-          <WhiteLabelReadinessPanel token={token} onRequestUnlock={() => setUnlockDialogRequested(true)} />
+          <WhiteLabelReadinessPanel token={token} rebateWriteAllowed={hasWalletAdjustPermission} financeAllowed={canViewBilling} unlocked={sensitiveUnlocked} membersAllowed={grantedPermissionKeys.has("members.view")} onDirtyChange={setHasUnsavedBrandDraft} onRequestUnlock={() => setUnlockDialogRequested(true)} />
         )}
 
         {/* ── 计费审计 Tab ── */}
@@ -9569,7 +9577,7 @@ const handleDeleteCategory = async () => {
 
         {/* ── 登录日志 Tab ── */}
         {activeTab === "login-logs" && (
-          <LoginLogsAdminTab focusUserId={memberContextId} focusUserLabel={memberContextLabel} onClearFocus={clearMemberContext} />
+          <LoginLogsAdminTab canReveal={hasSecuritySettingsPermission} unlocked={sensitiveUnlocked} onUnlock={()=>setUnlockDialogRequested(true)} focusUserId={memberContextId} focusUserLabel={memberContextLabel} onClearFocus={clearMemberContext} />
         )}
 
         {/* ── 统一模型管理 Tab ── */}

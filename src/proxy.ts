@@ -33,6 +33,7 @@ import { readMemberPermissionSnapshot } from "@/lib/server/member-permission-aut
 import { adminRequirementForRequest } from "@/lib/admin-governance";
 import { authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
 import { resolveDisplayBrand } from "@/lib/server/white-label-runtime";
+import { canServeWhiteLabelPublicRoute } from "@/lib/white-label-appearance";
 import {
   WhiteLabelHostError,
   isPlatformDisplayHost,
@@ -127,7 +128,17 @@ export async function proxy(request: NextRequest, lifecycle?: NextFetchEvent) {
   try {
     const directHost = request.headers.get("host");
     const hostname = normalizeDirectHostHeader(directHost);
-    if (!isPlatformDisplayHost(hostname)) await resolveDisplayBrand(directHost);
+    if (!isPlatformDisplayHost(hostname)) {
+      await resolveDisplayBrand(directHost);
+      const response = canServeWhiteLabelPublicRoute(pathname, method)
+        ? NextResponse.next()
+        : NextResponse.json({ error: "此客户域名仅提供品牌站访问", code: "WHITE_LABEL_PUBLIC_SITE_ONLY" }, { status: 404 });
+      applySecurityHeaders(response, request);
+      response.headers.set("Cache-Control", "private, no-store");
+      response.headers.set("Vary", "Host, Accept-Encoding");
+      return response;
+    }
+    if (pathname === "/_next/image") return NextResponse.next();
   } catch (error) {
     const hostError = error instanceof WhiteLabelHostError
       ? error

@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     const branding = resolution.branding;
     const etag = `"brand-${displayBrandCacheKey(resolution)}-${platformBrandSnapshotSha256(branding.brand)}"`;
     const headers = new Headers({
-      "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
+      "Cache-Control": resolution.scope === "white_label" ? "private, no-store" : "public, max-age=60, stale-while-revalidate=300",
       ETag: etag,
       Vary: "Host, Accept-Encoding",
     });

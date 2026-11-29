@@ -11,6 +11,7 @@ import { LlmModelValidationError, assertLlmValidationConfigurationUnchanged, llm
 import { modelProbeFailure } from "@/lib/model-probe-result";
 import { llmProxyBindingConfig, resolveLlmProviderBinding } from "@/lib/llm-provider-contract";
 import { assertPublishedModelPoolEntry } from "@/lib/server/platform-configuration-compatibility";
+import { isPrivatePoolTextProbe } from "@/lib/server/model-pool-admission";
 import { PlatformConfigurationError } from "@/lib/server/platform-configuration-admin";
 import {
   parseVisionProbeRequest, effectiveVisionBinding, visionConfigurationHash, buildVisionChallenge,
@@ -29,7 +30,8 @@ async function runVisionDiagnostic(body: Record<string, unknown>, actorId: strin
     const lookup = await db.from("llm_models").select(MODEL_CONFIGURATION_COLUMNS).eq("id", modelId).maybeSingle();
     if (lookup.error || !lookup.data) throw new LlmModelValidationError("VISION_MODEL_NOT_FOUND", "指定原模型不存在，未选择替代模型", 404);
     const stored = lookup.data;
-    await assertPublishedModelPoolEntry("llm_models", modelId);
+    const privateCandidate = scope === "saved" && await isPrivatePoolTextProbe(modelId);
+    if (!privateCandidate) await assertPublishedModelPoolEntry("llm_models", modelId);
     const effective = effectiveVisionBinding(stored, scope);
     const endpoint = String(stored.api_endpoint || stored.proxy_url || "");
     const secret = resolveProviderSecret(stored.api_key);
@@ -60,7 +62,7 @@ async function runVisionDiagnostic(body: Record<string, unknown>, actorId: strin
     if (visionConfigurationHash(effectiveVisionBinding(latest.data, scope), currentSecret) !== configurationHash) {
       throw new LlmModelValidationError("VALIDATION_CONFIGURATION_CHANGED", "当前能力候选与请求时不同，未记录视觉证据");
     }
-    await assertPublishedModelPoolEntry("llm_models", modelId);
+    if (!privateCandidate) await assertPublishedModelPoolEntry("llm_models", modelId);
     const persisted = await db.from("llm_model_validation_evidence").upsert({ model_id: modelId, configuration_hash: configurationHash,
       provider_host: new URL(endpoint).hostname, latency_ms: Date.now() - started,
       prompt_tokens: result.usage?.prompt_tokens ?? null, completion_tokens: result.usage?.completion_tokens ?? null,
@@ -68,6 +70,10 @@ async function runVisionDiagnostic(body: Record<string, unknown>, actorId: strin
     if (persisted.error || !persisted.data) return NextResponse.json({ success: false, model_available: false, capability: "vision",
       diagnosticCode: "VISION_EVIDENCE_PERSIST_FAILED", message: "三图识别已响应，但视觉证据未能安全记录；不改变能力或启用状态，本次不自动重试",
       paidProbeUsed: true, billingVerified: false, outcome: "evidence_not_recorded", latency: Date.now() - started, ...diagnosticReceipt }, { status: 503 });
+    if (privateCandidate) {
+      const receipt = await db.rpc("record_pool_text_probe", { p_probe: modelId, p_evidence: persisted.data.id, p_hash: configurationHash, p_vision: true });
+      if (receipt.error || receipt.data !== true) throw new LlmModelValidationError("VISION_EVIDENCE_PERSIST_FAILED", "候选的视觉验证回执未保存，请核对原记录");
+    }
     return NextResponse.json({ success: true, model_available: true, capability: "vision", scope, configurationHash,
       diagnosticCode: "VISION_CHALLENGE_PASSED", message: "指定原模型的当前通路已通过随机三图识别；仅记录视觉证据，未发布能力或激活模型，业务图片解析质量仍需单独验收",
       paidProbeUsed: true, billingVerified: false, latency: Date.now() - started, ...diagnosticReceipt,
@@ -121,7 +127,8 @@ export async function POST(req: NextRequest) {
       if (error || !data) return NextResponse.json({ success: false, message: "指定模型不存在，未回退到其他模型" }, { status: 404 });
       stored = { ...data, api_endpoint: data.api_endpoint || data.proxy_url };
     }
-    if (scope === "saved") await assertPublishedModelPoolEntry("llm_models", modelId);
+    const poolProbe = scope === "saved" && await isPrivatePoolTextProbe(modelId);
+    if (scope === "saved" && !poolProbe) await assertPublishedModelPoolEntry("llm_models", modelId);
     // This also prevents sending a saved key to a different draft origin.
     const draft = resolveVideoDetectionDraft(scope === "saved" ? {} : body, stored);
     const key = resolveProviderSecret(draft.apiKey);
@@ -165,7 +172,7 @@ export async function POST(req: NextRequest) {
       const latest = await db.from("llm_models").select(MODEL_CONFIGURATION_COLUMNS).eq("id", modelId).maybeSingle();
       if (latest.error || !latest.data) throw new LlmModelValidationError("VALIDATION_CONFIGURATION_CHANGED", "验证期间模型配置无法重新读取，未记录激活证据");
       assertLlmValidationConfigurationUnchanged(stored, latest.data, configurationHash, resolveProviderSecret(latest.data.api_key));
-      await assertPublishedModelPoolEntry("llm_models", modelId);
+      if (!poolProbe) await assertPublishedModelPoolEntry("llm_models", modelId);
       const checkedAt = new Date().toISOString();
       const providerHost = new URL(draft.apiEndpoint).hostname;
       const persisted = await db.from("llm_model_validation_evidence").upsert({
@@ -191,6 +198,10 @@ export async function POST(req: NextRequest) {
         }, { status: 503 });
       }
       evidence = persisted.data;
+      if (poolProbe) {
+        const recorded = await db.rpc("record_pool_text_probe", { p_probe: modelId, p_evidence: persisted.data.id, p_hash: configurationHash });
+        if (recorded.error || recorded.data !== true) throw new LlmModelValidationError("POOL_PROBE_RECEIPT_UNCONFIRMED", "模型已回复，但回执尚未确认，请重新读取检查结果。", 503);
+      }
     }
     return NextResponse.json({ success: passed, model_available: passed, scope, configurationHash, latency: Date.now() - started,
       diagnosticCode: passed ? "INSTRUCTION_CHECK_PASSED" : "INSTRUCTION_CHECK_FAILED",

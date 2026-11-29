@@ -19,6 +19,7 @@ import {
   isPlatformDisplayHost,
   normalizeDirectHostHeader,
 } from "@/lib/white-label-host";
+import { parseWhiteLabelAppearance, type WhiteLabelAppearance } from "@/lib/white-label-appearance";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 import type { StorageProviderType } from "@/storage/object";
 
@@ -31,6 +32,7 @@ export interface HostResolvedPublicBranding {
   revisionVersion: number | null;
   publishedAt: string | null;
   brand: PlatformBrandPayload;
+  appearance?: WhiteLabelAppearance;
   assets: Partial<Record<PlatformBrandAssetPurpose, PublicPlatformBrandAsset>>;
   legacyLogoUrl?: string;
   legacyLogoOmitted?: boolean;
@@ -131,6 +133,7 @@ function parseWhiteLabelBrand(value: unknown, expectedHostname: string): HostRes
     revisionVersion: positiveInteger(row.revisionVersion),
     publishedAt: text(row.publishedAt) || null,
     brand,
+    appearance: parseWhiteLabelAppearance(row.appearance),
     assets,
   };
 }
@@ -173,7 +176,7 @@ export async function resolveDisplayBrand(hostHeader: string | null): Promise<Re
   return resolveDisplayBrandWithReaders(hostHeader, {
     readPlatform: readPublishedPlatformBranding,
     readWhiteLabel: async (hostname) => (getSupabaseAdminClient() as unknown as RpcClient).rpc(
-      "read_published_white_label_brand",
+      "read_published_white_label_site",
       { p_hostname: hostname },
     ),
   });

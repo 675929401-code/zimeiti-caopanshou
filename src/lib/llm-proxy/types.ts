@@ -46,6 +46,7 @@ export interface ProxyResult {
     prompt_tokens: number;
     completion_tokens: number;
     cached_tokens: number;
+    cache_write_tokens?: number;
   };
   model: string;
   raw?: unknown;
@@ -58,7 +59,7 @@ export interface StreamCallbacks {
   /** 收到思考内容增量 */
   onReasoning?: (text: string) => void;
   /** 收到 usage 数据（通常在流末尾） */
-  onUsage?: (usage: { prompt_tokens: number; completion_tokens: number; cached_tokens: number }) => void;
+  onUsage?: (usage: { prompt_tokens: number; completion_tokens: number; cached_tokens: number; cache_write_tokens?: number }) => void;
   /** 流结束 */
   onDone?: (fullContent: string, fullReasoning?: string) => void;
   /** 错误 */
@@ -77,7 +78,7 @@ export interface SSEChunk {
   /** 流结束信号 */
   done?: boolean;
   error?: string;
-  usage?: { prompt_tokens: number; completion_tokens: number; cached_tokens: number };
+  usage?: { prompt_tokens: number; completion_tokens: number; cached_tokens: number; cache_write_tokens?: number };
 }
 
 /** 构建请求体的输入参数 */

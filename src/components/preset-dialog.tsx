@@ -15,6 +15,7 @@ interface PresetDialogProps {
   onStart: (values: Record<string, string>) => void;
   onSkip: () => void;
   onClose: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
 /** 高能版时长只显示秒数；选项 value 与发送内容仍保留接收卡原值。 */
@@ -75,7 +76,7 @@ export function getPresetFieldGridClass(fields: PresetField[], index: number, ag
   return groupLength % 2 === 1 && index === groupEnd ? "col-span-2" : "";
 }
 
-export function PresetDialog({ agentId, agentName, agentIconUrl, fields, onStart, onSkip, onClose }: PresetDialogProps) {
+export function PresetDialog({ agentId, agentName, agentIconUrl, fields, onStart, onSkip, onClose, onCloseAutoFocus }: PresetDialogProps) {
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(
     fields
       .filter((field) => typeof field.defaultValue === "string" && field.defaultValue.trim())
@@ -196,6 +197,7 @@ export function PresetDialog({ agentId, agentName, agentIconUrl, fields, onStart
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
         className={`${styles.surface} flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl`}
         data-testid="agent-preset-intake"
         aria-describedby={undefined}

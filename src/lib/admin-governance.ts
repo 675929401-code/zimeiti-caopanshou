@@ -101,6 +101,7 @@ export interface AdminPermissionAnyRequirement {
 export type AdminPermissionRequirement = string | readonly string[] | AdminPermissionAnyRequirement;
 
 export const ADMIN_TAB_PERMISSIONS: Readonly<Record<string, AdminPermissionRequirement>> = {
+  "operating-dashboard": "members.view",
   "super-admin": "admin.accounts.manage",
   users: "members.view",
   invitations: "invitations.manage",
@@ -285,6 +286,7 @@ export function adminRequirementForRequest(
   if (!pathname.startsWith("/api/admin/")) return null;
 
   if (pathname.startsWith("/api/admin/access-control")) return { permission: "admin.accounts.manage", requireStepUp: true, operation: "admin_governance" };
+  if (pathname === "/api/admin/operating-dashboard") return { permission: "members.view", requireStepUp: false, operation: "operating_dashboard_read" };
   if (pathname === "/api/admin/storyboard-presets") return {
     permission: "platform.settings.manage", requireStepUp: true,
     operation: write ? "storyboard_preset_manage" : "storyboard_preset_admin_read",
@@ -306,7 +308,8 @@ export function adminRequirementForRequest(
     requireStepUp: false,
     operation: write ? "platform_brand_write_dispatch" : "platform_brand_read",
   };
-  if (pathname === "/api/admin/white-label") return {
+  if (pathname === "/api/admin/white-label/rebates") return {permission: write ? "wallet.adjust" : "billing.view", requireStepUp:true, operation:"partner_rebates"};
+  if (pathname === "/api/admin/white-label" || pathname === "/api/admin/white-label/operations" || pathname === "/api/admin/white-label/program") return {
     permission: "white_label.manage",
     requireStepUp: write,
     operation: write ? "white_label_profile_write" : "white_label_profile_read",

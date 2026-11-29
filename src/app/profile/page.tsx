@@ -14,7 +14,7 @@ import { CASH_RECHARGE_STEP_YUAN, RECHARGE_MIN_YUAN } from "@/lib/recharge-amoun
 import { TransactionBillingExplanation } from "@/components/transaction-billing-explanation";
 import { useApp } from "@/contexts/app-context";
 import { normalizeDisplayText } from "@/lib/display-normalization";
-import { buildInvitationShareText } from "@/lib/invitation-share";
+import { getInvitationShareText, type WelcomeOffer, type WelcomeReceipt } from "@/lib/invitation-share";
 import { isQqEmail, normalizeQqEmail } from "@/lib/qq-email";
 import { USER_PROFILE_AVATAR_PRESETS } from "@/lib/user-profile-avatar";
 import { createClientAccountScope, type ClientAccountScope } from "@/lib/client-account-scope";
@@ -379,6 +379,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
     resetsAt: "",
     canGenerate: true,
   });
+  const [welcome,setWelcome]=useState<{offer:WelcomeOffer;receipt:WelcomeReceipt|null} | null>(null);
   const [inviteBenefits, setInviteBenefits] = useState<Array<{ id: string; title: string; content: string; created_at: string }>>([]);
   const [generatingCode, setGeneratingCode] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
@@ -545,7 +546,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
       const [codesRes, recordsRes, benefitsRes] = await Promise.all([
         fetch("/api/invitation/my-codes", { headers }),
         fetch("/api/invitation/records", { headers }),
-        fetch("/api/invitation/benefits"),
+        fetch("/api/invitation/benefits",{headers,cache:"no-store"}),
       ]);
       if (!isCurrent()) return;
       if (codesRes.ok) {
@@ -567,7 +568,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
       if (benefitsRes.ok) {
         const benefitsData = await benefitsRes.json();
         if (!isCurrent()) return;
-        if (benefitsData.success) setInviteBenefits(benefitsData.benefits);
+        if (benefitsData.success) { setInviteBenefits(benefitsData.benefits); setWelcome({offer:benefitsData.offer,receipt:benefitsData.receipt}); }
       }
     } catch (err) {
       if (!isCurrent()) return;
@@ -693,18 +694,18 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
   };
 
   // 复制完整邀请说明，好友打开链接后邀请码会自动填入注册表单。
-  const handleCopyCode = (code: string) => {
+  const handleCopyCode = async (code: string) => {
     if (!isScopeCurrent()) return;
-    const origin = typeof window === "undefined" ? "" : window.location.origin;
-    const shareText = buildInvitationShareText({ code, origin });
-    navigator.clipboard.writeText(shareText).then(() => {
+    try {
+      const shareText = await getInvitationShareText(code);
+      if (!isScopeCurrent()) return;
+      await navigator.clipboard.writeText(shareText);
       if (!isScopeCurrent()) return;
       setCopiedCode(code);
       setTimeout(() => { if (isScopeCurrent()) setCopiedCode(null); }, 2000);
-    }).catch(() => {
-      if (!isScopeCurrent()) return;
-      alert("复制失败，请检查浏览器剪贴板权限");
-    });
+    } catch {
+      if (isScopeCurrent()) alert("未能复制邀请说明，请检查网络和剪贴板权限后重试。");
+    }
   };
 
   const handleSendPasswordCode = async () => {
@@ -1549,7 +1550,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
                     <p className="text-[var(--text-secondary)] text-xs leading-relaxed">兑换后开通指定智能体导航栏，对应智能体可见可用</p>
                   </div>
                   <div className="col-span-2 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs leading-relaxed text-amber-600">
-                    新卡密不捆绑积分或现金。邀请注册礼包、正式会员礼包均由管理员在邀请关系中分别确认，兑换卡密不会自动发礼包。
+                    新卡密不捆绑积分或现金。兑换卡密不会自动发礼包。
                   </div>
                 </div>
               </CardContent>
@@ -2149,6 +2150,13 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
         {/* 邀请码 */}
         {activeTab === "invitation" && (
           <div className="space-y-6">
+            <Card><CardContent className="space-y-2 p-5"><h2 className="font-semibold">邀请好友领体验包</h2>
+              {welcome ? <>
+                <p>好友用你的邀请码注册，可获 {welcome.offer.credits} 体验积分。{welcome.offer.durationDays>0 && "体验权益有效 "+welcome.offer.durationDays+" 天。"}{welcome.offer.automatic?"主站自动发放，需复核的记录由管理员处理。":"主站审核后发放。"}</p>
+                <p>自主注册自动赠送 {welcome.offer.directCredits} 积分。两种新人福利每个公网 IP 合计限领一份，共用同一网络的账号共用这一次资格。</p>
+                <p className="text-sm">我的领取记录　{welcome.receipt?.state==="sent" ? "已到账 "+welcome.receipt.amount+" 积分" : welcome.receipt?.state==="same_ip" ? "该网络已使用新人领取资格" : welcome.receipt?.state==="unverified_ip" ? "注册网络未能核验，未发放" : welcome.receipt?.state==="reserved" ? "资格已保留，待主站发放" : "暂无领取记录"}</p>
+              </> : <button type="button" onClick={()=>void loadInvitationData()}>读取新人福利</button>}
+            </CardContent></Card>
             {/* 邀请福利推送 */}
             {inviteBenefits.length > 0 && (
               <Card className="bg-[var(--card)] border-[var(--border)] overflow-hidden">

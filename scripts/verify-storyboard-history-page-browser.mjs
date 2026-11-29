@@ -110,6 +110,9 @@ async function fixtureMode(context, page) {
     report.rejectedRequests.push({ method, kind: 'unapproved-local', path: url.pathname }); return route.abort('blockedbyclient');
   });
   const fixture = await installStoryboardBrowserFixture(page, { origin, resetStorage: false, initialProjects: [document] });
+  await page.route('**/api/media-history?**', route => json(route, {
+    items: [], total: 0, hasMore: false, counts: { all: 0, image: 0, video: 0 },
+  }));
   activeUser = fixture.user;
   let holdAccountB = false, accountBStarted = false, releaseAccountB;
   const accountBGate = new Promise(resolve => { releaseAccountB = resolve; });
@@ -142,11 +145,11 @@ async function fixtureMode(context, page) {
     modelName: videoModel.displayName, publicModelId: videoModel.id, durationSeconds: 10, createdAt: new Date(document.lastSubmittedAt).toISOString(), billingState: 'pending', progress: 25 };
   await page.route('**/api/video/history**', route => json(route, { tasks: activeUser.id === fixture.user.id ? [historyTask] : [], nextOffset: null }));
   await page.route('**/api/video/stream**', route => {
-    polls.push({ kind: 'stream', taskId: new URL(route.request().url()).searchParams.get('taskId') });
+    polls.push({ kind: 'stream', sourceUrl: route.request().headers().referer, taskId: new URL(route.request().url()).searchParams.get('taskId') });
     return json(route, { error: 'Synthetic stream unavailable; read-only status polling fixture' }, 503);
   });
   await page.route('**/api/video/status**', route => {
-    polls.push({ kind: 'status', taskId: new URL(route.request().url()).searchParams.get('taskId') });
+    polls.push({ kind: 'status', sourceUrl: route.request().headers().referer, taskId: new URL(route.request().url()).searchParams.get('taskId') });
     return json(route, { status: 'processing', message: 'Fixture 原任务持续处理中', startedAt: new Date(document.lastSubmittedAt).toISOString(), billingState: 'pending' });
   });
   for (const endpoint of ['/api/video/generate', '/api/image/generate']) await page.route('**' + endpoint, route => {
@@ -173,15 +176,15 @@ async function fixtureMode(context, page) {
   await screenshot(page, 'workbench-before-history');
   await page.getByRole('button', { name: '历史', exact: true }).click();
   await page.waitForURL(url => new URL(url).pathname === '/storyboard-workbench/history');
-  await page.getByRole('heading', { name: '分镜历史', exact: true }).waitFor();
-  await page.getByRole('button', { name: '返回分镜工作台', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '分镜编排 · 作品历史', exact: true }).waitFor();
+  await page.getByRole('button', { name: '返回分镜编排', exact: true }).waitFor();
   assert.equal(await page.getByRole('dialog').count(), 0, 'HISTORY_MUST_BE_A_PAGE_NOT_DIALOG');
   assert.equal(await page.evaluate(() => window.__historyRetainedCard?.isConnected), true, 'HISTORY_UNMOUNTED_WORKBENCH');
   assert.equal(await card.isVisible(), false);
   const before = polls.length;
   await until(() => polls.length > before, 'ORIGINAL_TASK_POLLING_STOPPED_IN_HISTORY', 20000);
   await screenshot(page, 'history-independent-page');
-  await page.getByRole('button', { name: '返回分镜工作台', exact: true }).click();
+  await page.getByRole('button', { name: '返回分镜编排', exact: true }).click();
   await page.waitForURL(url => new URL(url).pathname === '/storyboard-workbench');
   assert.equal(await page.evaluate(id => window.__historyRetainedCard === document.querySelector('[data-sbw-card-id="' + id + '"]'), cardId), true, 'WORKBENCH_REMOUNTED_ON_HISTORY_RETURN');
   assert.equal(await page.getByLabel('分段1生图提示词', { exact: true }).inputValue(), editedText);
@@ -235,10 +238,11 @@ async function fixtureMode(context, page) {
   await until(() => projectWaitEntered, 'EXPLICIT_PROJECT_GET_NOT_ENTERED');
   await page.waitForTimeout(600);
   assert.equal(historyReadCount, historyBeforeGate, 'HISTORY_READ_BEFORE_OWNED_PROJECT_CONFIRMATION');
-  assert.equal(polls.length, pollsBeforeGate, 'TASK_POLL_BEFORE_OWNED_PROJECT_CONFIRMATION');
+  // A poll already started by the outgoing, verified editor can arrive during navigation.
+  assert.deepEqual(polls.slice(pollsBeforeGate).filter(poll => poll.sourceUrl !== projectWorkbenchUrl), [], 'TASK_POLL_BEFORE_OWNED_PROJECT_CONFIRMATION');
   assert.equal(fixture.projectWrites.length, writesBeforeGate, 'AUTOSAVE_BEFORE_OWNED_PROJECT_CONFIRMATION');
   releaseProject();
-  await page.getByRole('button', { name: '返回分镜工作台', exact: true }).click();
+  await page.getByRole('button', { name: '返回分镜编排', exact: true }).click();
   await page.locator('[data-sbw-card-id="' + cardId + '"]').waitFor();
   assert.equal(await page.getByLabel('分段1生图提示词', { exact: true }).inputValue(), cloudText, 'STALE_MONITOR_TIMESTAMP_OVERWROTE_CLOUD_EDIT');
   await page.unroute('**/api/storyboard/projects**', delayProject);
@@ -286,6 +290,7 @@ async function actualReadonlyMode(context, page) {
   await context.addCookies([{ name: 'auth_token', value: token, url: origin, httpOnly: true, sameSite: 'Lax' }]);
   await context.addInitScript(({ token, user }) => { localStorage.setItem('auth_token', token); localStorage.setItem('auth_user', JSON.stringify(user)); sessionStorage.setItem('entered_app', '1'); }, { token, user });
   const reads = new Set(['/api/version', '/api/auth/me', '/api/member-permissions', '/api/credits', '/api/cash/balance', '/api/video/models', '/api/cover-models', '/api/video/history', '/api/storyboard/projects', '/api/storyboard/presets', '/api/storyboard/visual-assets', '/api/storyboard/image', '/api/image-workbench/failure-history', '/api/settings/video-page', '/api/video/access-ticket']);
+  reads.add('/api/media-history');
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url()), method = request.method();
     if (url.origin !== origin) return route.abort('blockedbyclient');
@@ -295,8 +300,8 @@ async function actualReadonlyMode(context, page) {
     return json(route, { records: [], assets: [], models: [], items: [] }, 404);
   });
   await page.goto(origin + '/storyboard-workbench/history', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: '返回分镜工作台', exact: true }).waitFor();
-  await page.getByText('分镜历史', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '返回分镜编排', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '分镜编排 · 作品历史', exact: true }).waitFor();
   assert.equal(await page.getByRole('dialog').count(), 0);
   await page.waitForTimeout(1500);
   await screenshot(page, 'actual-readonly-history');

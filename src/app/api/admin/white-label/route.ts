@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
 import { resolveTxt } from "node:dns/promises";
-import { isIP } from "node:net";
+import { isPlatformDisplayHost } from "@/lib/white-label-host";
+import { checkWhiteLabelIngress, whiteLabelIngressTarget } from "@/lib/server/white-label-ingress";
+import { verifyBrandAssetBytes } from "@/lib/server/brand-asset-upstream";
+import { resolveDisplayBrand } from "@/lib/server/white-label-runtime";
 import sharp from "sharp";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -8,6 +11,7 @@ import {
   PlatformBrandValidationError,
 } from "@/lib/branding/contracts";
 import type { AdminLevel } from "@/lib/admin-governance";
+import { DomainReleaseError } from "@/lib/domain-tls-brand-release-control-plane";
 import {
   UploadValidationError,
   safeUploadFileName,
@@ -18,6 +22,9 @@ import {
   WhiteLabelAuthorityError,
   publishWhiteLabelDraft,
   readWhiteLabelAdminState,
+  readWhiteLabelDraftAsset,
+  recordWhiteLabelAccessCheck,
+  setWhiteLabelSiteAccess,
   registerWhiteLabelAsset,
   recordWhiteLabelDomainVerification,
   saveWhiteLabelDraft,
@@ -50,25 +57,17 @@ function requestKey(request: NextRequest): string {
   return (supplied.length >= 8 ? supplied : crypto.randomUUID()).slice(0, 200);
 }
 
-function cnameTarget(): string | null {
-  for (const candidate of [process.env.WHITE_LABEL_CNAME_TARGET, process.env.APP_BASE_URL, process.env.NEXT_PUBLIC_SITE_URL]) {
-    if (!candidate?.trim()) continue;
-    try {
-      const hostname = candidate.includes("://") ? new URL(candidate).hostname : candidate.trim().replace(/\.$/u, "");
-      if (hostname && hostname !== "localhost" && isIP(hostname) === 0 && hostname.includes(".")) return hostname.toLowerCase();
-    } catch { /* try the next configured source */ }
-  }
-  return null;
-}
+const ASSET_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 function errorResponse(error: unknown) {
   if (error instanceof UploadValidationError) return json({ ok: false, error: "白标品牌图片内容或格式无效", code: error.code }, 415);
   if (error instanceof PlatformBrandValidationError) return json({ ok: false, error: error.message, code: error.code }, 400);
   if (error instanceof WhiteLabelValidationError) return json({ ok: false, error: error.message, code: error.code }, 400);
+  if (error instanceof DomainReleaseError) return json({ ok: false, error: error.message, code: error.code }, error.status);
   if (error instanceof WhiteLabelAuthorityError) {
     const status = error.code === "WHITE_LABEL_REVISION_CONFLICT" ? 409
       : error.code === "WHITE_LABEL_PROFILE_NOT_FOUND" ? 404
-        : error.code === "WHITE_LABEL_MIGRATION_REQUIRED" ? 503
+        : ["WHITE_LABEL_MIGRATION_REQUIRED", "WHITE_LABEL_PUBLICATION_READBACK_UNCONFIRMED"].includes(error.code) ? 503
           : 500;
     return json({ ok: false, error: error.message, code: error.code }, status);
   }
@@ -204,7 +203,20 @@ export async function GET(request: NextRequest) {
   const authorization = await authorizeAdminCapability(request, "white_label.manage", { operation: "white_label_profile_read" });
   if (!authorization.ok) return authorization.response;
   try {
-    return json({ ok: true, state: await readWhiteLabelAdminState(), cnameTarget: cnameTarget() });
+    const assetId = request.nextUrl.searchParams.get("assetId");
+    if (assetId) {
+      const profileId = request.nextUrl.searchParams.get("profileId") || "";
+      if (!ASSET_ID.test(profileId) || !ASSET_ID.test(assetId)) {
+        throw new WhiteLabelValidationError("素材或配置编号无效", "WHITE_LABEL_ASSET_INVALID");
+      }
+      const asset = await readWhiteLabelDraftAsset(profileId, assetId);
+      if (!asset) return json({ ok: false, error: "该配置下的草稿素材不存在" }, 404);
+      const bytes = verifyBrandAssetBytes(await storageManager.read(asset.key, asset.provider), asset.bytes, asset.sha256);
+      return new NextResponse(bytes, {
+        headers: { ...PRIVATE_HEADERS, "Content-Type": asset.mimeType, "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin" },
+      });
+    }
+    return json({ ok: true, state: await readWhiteLabelAdminState(), cnameTarget: whiteLabelIngressTarget() });
   } catch (error) {
     return errorResponse(error);
   }
@@ -229,12 +241,13 @@ export async function POST(request: NextRequest) {
       });
     }
     const body = await request.json().catch(() => ({})) as Record<string, unknown>;
-    action = body.action === "verify-domain" ? "verify-domain"
-      : body.action === "save-draft" ? "save-draft"
-        : body.action === "publish" ? "publish"
-          : "invalid";
+    const rawAction = typeof body.action === "string" ? body.action : "";
+    action = ["verify-domain", "save-draft", "publish", "check-access", "set-access"].includes(rawAction) ? rawAction : "invalid";
     if (action === "save-draft") {
       const draft = parseWhiteLabelDraftInput(body);
+      if (isPlatformDisplayHost(draft.domain.asciiHostname)) {
+        throw new WhiteLabelValidationError("该域名用于平台入口，请填写客户的独立域名", "WHITE_LABEL_PLATFORM_HOST_RESERVED");
+      }
       const tokenHash = crypto.createHash("sha256").update(crypto.randomBytes(32)).digest("hex");
       const receipt = await saveWhiteLabelDraft({ draft, tokenHash, actorId: authorization.actor.userId, requestKey: key });
       await appendAdminGovernanceAudit({
@@ -252,6 +265,16 @@ export async function POST(request: NextRequest) {
         actorId: authorization.actor.userId,
         requestKey: key,
       });
+      const current = (await readWhiteLabelAdminState()).profiles.find(item => item.profileId === publication.profileId);
+      if (!current || current.revision !== receipt.revision || current.publishedReleaseId !== receipt.publishedReleaseId) {
+        throw new WhiteLabelAuthorityError("品牌版本已提交，但数据库读回尚未确认，请重新读取", "WHITE_LABEL_PUBLICATION_READBACK_UNCONFIRMED");
+      }
+      if (!current.paused) {
+        const published = await resolveDisplayBrand(current.hostname).catch(() => null);
+        if (published?.scope !== "white_label" || published.branding.revisionId !== current.publishedReleaseId) {
+          throw new WhiteLabelAuthorityError("品牌版本已提交，但公开读回尚未确认，请重新读取", "WHITE_LABEL_PUBLICATION_READBACK_UNCONFIRMED");
+        }
+      }
       await appendAdminGovernanceAudit({
         actorId: authorization.actor.userId, actorLevel: authorization.access.adminLevel,
         permissionKey: "white_label.manage", action: "white_label_publish", result: "success",
@@ -260,7 +283,23 @@ export async function POST(request: NextRequest) {
       });
       return json({ ok: true, receipt });
     }
-    if (action !== "verify-domain") throw new WhiteLabelValidationError("不支持的贴牌操作", "WHITE_LABEL_ACTION_INVALID");
+    if (action === "set-access") {
+      const target = parseWhiteLabelPublicationInput(body);
+      if (typeof body.paused !== "boolean") throw new WhiteLabelValidationError("访问状态无效", "WHITE_LABEL_REQUEST_INVALID");
+      const receipt = await setWhiteLabelSiteAccess({
+        ...target, paused: body.paused, actorId: authorization.actor.userId, requestKey: key,
+      });
+      await appendAdminGovernanceAudit({
+        actorId: authorization.actor.userId, actorLevel: authorization.access.adminLevel,
+        permissionKey: "white_label.manage", action: "white_label_public_access", result: "success",
+        reasonCode: body.paused ? "WHITE_LABEL_SITE_PAUSED" : "WHITE_LABEL_SITE_RESUMED",
+        resource: "white_label_profile", request, requestKey: key, metadata: { profileId: target.profileId },
+      });
+      return json({ ok: true, receipt });
+    }
+    if (action !== "verify-domain" && action !== "check-access") {
+      throw new WhiteLabelValidationError("不支持的贴牌操作", "WHITE_LABEL_ACTION_INVALID");
+    }
 
     const verification = parseWhiteLabelVerificationInput(body);
     const state = await readWhiteLabelAdminState();
@@ -268,6 +307,18 @@ export async function POST(request: NextRequest) {
     if (!target) throw new WhiteLabelAuthorityError("贴牌配置不存在或已失效", "WHITE_LABEL_PROFILE_NOT_FOUND");
     if (target.revision !== verification.expectedRevision) {
       throw new WhiteLabelAuthorityError("该贴牌配置已被其他窗口更新，请刷新后再验证", "WHITE_LABEL_REVISION_CONFLICT");
+    }
+    if (action === "check-access") {
+      const check = await checkWhiteLabelIngress(target);
+      await recordWhiteLabelAccessCheck(target.profileId, target.revision, check);
+      await appendAdminGovernanceAudit({
+        actorId: authorization.actor.userId, actorLevel: authorization.access.adminLevel,
+        permissionKey: "white_label.manage", action: "white_label_public_check",
+        result: check.code === "ACCESS_VERIFIED" ? "success" : "failure",
+        reasonCode: check.code, resource: "white_label_profile", request, requestKey: key,
+        metadata: { profileId: target.profileId, hostname: target.hostname, publishedReleaseId: target.publishedReleaseId },
+      });
+      return json({ ok: true, check });
     }
     const expectedValue = `zimeiti-verification=${target.expectedTxtValue}`;
     let observed: string[] = [];
@@ -315,7 +366,10 @@ export async function POST(request: NextRequest) {
     await appendAdminGovernanceAudit({
       actorId: authorization.actor.userId, actorLevel: authorization.access.adminLevel,
       permissionKey: "white_label.manage", action: `white_label_${action.replaceAll("-", "_")}`,
-      result: "failure", reasonCode: error instanceof WhiteLabelValidationError || error instanceof WhiteLabelAuthorityError ? error.code : "WHITE_LABEL_UNKNOWN_FAILURE",
+      result: "failure",
+      reasonCode: error instanceof WhiteLabelValidationError || error instanceof WhiteLabelAuthorityError || error instanceof DomainReleaseError
+        ? error.code
+        : "WHITE_LABEL_UNKNOWN_FAILURE",
       resource: "white_label_profile", request, requestKey: key,
     });
     return errorResponse(error);

@@ -62,3 +62,7 @@
 .commerce-root .ca-studio .ca-settings-row strong{font-size:12px}
 .commerce-root .ca-studio .ca-model-readiness,
 .commerce-root .ca-studio .ca-model-planned{font-size:12px}
+
+.commerce-root .ca-studio[data-kind="video"] .ca-prompt-box > textarea:focus-visible {
+  outline: none;
+}

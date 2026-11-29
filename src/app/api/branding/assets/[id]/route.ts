@@ -32,9 +32,9 @@ function assetHeaders(asset: {
   sha256: string;
   mimeType: string;
   bytes: number;
-}, cacheIdentity: string, revisionPinned: boolean): Headers {
+}, cacheIdentity: string, revisionPinned: boolean, publicSite: boolean): Headers {
   return new Headers({
-    "Cache-Control": revisionPinned
+    "Cache-Control": publicSite ? "private, no-store" : revisionPinned
       ? "public, max-age=31536000, immutable"
       : "public, max-age=60, stale-while-revalidate=300",
     "Content-Disposition": `inline; filename="brand-${asset.id}"`,
@@ -110,14 +110,14 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
           sha256: rendition.sha256,
           mimeType: "image/webp",
           bytes: rendition.bytes.byteLength,
-        }, cacheIdentity, revisionPinned);
+        }, cacheIdentity, revisionPinned, resolution.scope === "white_label");
         if (request.headers.get("if-none-match") === headers.get("etag")) {
           headers.delete("Content-Length");
           return new NextResponse(null, { status: 304, headers });
         }
         return new NextResponse(rendition.bytes, { status: 200, headers });
       }
-      const headers = assetHeaders(asset, cacheIdentity, revisionPinned);
+      const headers = assetHeaders(asset, cacheIdentity, revisionPinned, resolution.scope === "white_label");
       if (request.headers.get("if-none-match") === headers.get("etag")) {
         headers.delete("Content-Length");
         return new NextResponse(null, { status: 304, headers });
@@ -141,14 +141,14 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
         sha256: rendition.sha256,
         mimeType: "image/webp",
         bytes: rendition.bytes.byteLength,
-      }, cacheIdentity, revisionPinned);
+      }, cacheIdentity, revisionPinned, resolution.scope === "white_label");
       if (request.headers.get("if-none-match") === headers.get("etag")) {
         headers.delete("Content-Length");
         return new NextResponse(null, { status: 304, headers });
       }
       return new NextResponse(rendition.bytes, { status: 200, headers });
     }
-    const headers = assetHeaders(asset, cacheIdentity, revisionPinned);
+    const headers = assetHeaders(asset, cacheIdentity, revisionPinned, resolution.scope === "white_label");
     if (request.headers.get("if-none-match") === headers.get("etag")) {
       headers.delete("Content-Length");
       return new NextResponse(null, { status: 304, headers });

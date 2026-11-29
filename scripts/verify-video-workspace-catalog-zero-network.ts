@@ -79,6 +79,7 @@ const context = {
   isRegisteredVideoProtocol: (protocol: unknown) => protocol === "fixture-video" || protocol === "gaorui_video",
   readGaoruiPersonAssetAdmission: () => ({ ready: true }), supportsConfirmedVideoCancellation: () => false,
   humanDurationCapabilities: () => ({}), requireVideoPriceSnapshot: () => ({}),
+  isExplicitlyFreeVideoModel: () => false, // Every model in this fixture uses paid billing.
   AUTODL_H3_SELFHOST_PROTOCOL: "autodl_h3_selfhost",
   RETIRED_MODEL_PROVIDER,
   NextResponse: { json: (body: unknown, options?: { status?: number }) => ({ status: options?.status || 200, json: async () => body }) },

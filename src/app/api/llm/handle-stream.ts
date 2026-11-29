@@ -84,6 +84,7 @@ export function handleStreamResponse(
       measured.cached_tokens,
       ctx.agentId,
       {
+        cacheWriteTokens: measured.cache_write_tokens,
         isAdmin: ctx.userRole === "admin",
         clientRequestId: ctx.clientRequestId,
         phase: "response",
@@ -426,6 +427,7 @@ export async function handleNonStreamResponse(
         isAdmin: ctx.userRole === "admin",
         clientRequestId: ctx.clientRequestId,
         phase: "response",
+        cacheWriteTokens: tokenUsage.cache_write_tokens,
         billingSnapshot: ctx.selectedModelBillingSnapshot,
       },
     );
