@@ -48,13 +48,15 @@ export function createCatalogRequestPolicy(options){
  }
  return {validate,observe};
 }
-export function verifyCatalogOwnerSelf(body,mode,now=Date.now()){
+export function verifyCatalogOwnerSelf(body,mode,unlockedExpiresAt,now=Date.now()){
  const a=body?.access,s=body?.stepUp,required=['backups.manage','agents.view','prompts.view','models.manage','internal_tools.manage',...(mode==='publish'?['agents.manage','prompts.edit']:[])];
  // The public self route attests integrityValid and a positive revision; its internal checksum is not exposed.
  demand(a?.adminLevel==='super_admin'&&a.authorityStatus==='ready'&&a.integrityValid===true&&a.profileActive===true&&Number.isSafeInteger(a.revision)&&a.revision>0,'NORMAL_LEGITIMATE_OWNER_REQUIRED');
  demand(Array.isArray(a.permissionKeys)&&required.every(p=>a.permissionKeys.includes(p)),'NORMAL_OWNER_CAPABILITY_MISSING');
  demand(body.maintenanceLock?.status==='ready'&&body.maintenanceLock.enabled===false,'NORMAL_OWNER_MAINTENANCE_LOCKED');
- demand(s?.status==='ready'&&s.authMethod==='login_password'&&typeof s.sessionId==='string'&&s.sessionId.length>0&&Date.parse(s.expiresAt)>now+60000,'NORMAL_OWNER_STEPUP_REQUIRED');
+ // The self endpoint attests the active cookie through the expiry from this unlock.
+ const expiresAt=Date.parse(s?.expiresAt);
+ demand(s?.status==='ready'&&s.authMethod==='login_password'&&expiresAt>now+60000&&expiresAt===Date.parse(unlockedExpiresAt),'NORMAL_OWNER_STEPUP_REQUIRED');
  return {ownerVerified:true,adminLevel:'super_admin',authorityRevision:a.revision,stepUpExpiresAt:s.expiresAt};
 }
 function regular(file){const s=fs.lstatSync(file);demand(s.isFile()&&!s.isSymbolicLink()&&s.nlink===1,'REGISTERED_CREDENTIAL_FILE_REQUIRED');}
@@ -103,8 +105,8 @@ export function createCatalogOwnerFactory({loadCredentials=loadRegisteredOwnerCr
    responseDemand(login,b=>b.success===true&&b.user?.id===OWNER_ID&&b.user?.role==='admin'&&http.hasAuthCookie(),'NORMAL_REGISTERED_OWNER_LOGIN_NOT_CONFIRMED');login=null;
    const me=await http.request({method:'GET',path:'/api/auth/me'});responseDemand(me,b=>(b.user?.id??b.id)===OWNER_ID,'NORMAL_OWNER_IDENTITY_MISMATCH');
    stats.stepUpRequests++;const unlock=await http.request({method:'POST',path:'/api/admin/access-control/unlock',body:{password:credentials.password,mode:'login',durationMinutes:10}});credentials.password='';credentials=null;
-   responseDemand(unlock,b=>b.success===true&&b.authMethod==='login_password','NORMAL_OWNER_STEPUP_NOT_CONFIRMED');
-   const self=await http.request({method:'GET',path:'/api/admin/access-control/self'});responseDemand(self,()=>true,'NORMAL_OWNER_SELF_UNAVAILABLE');owner=verifyCatalogOwnerSelf(self.body,frozen.mode,clock());
+   responseDemand(unlock,b=>b.success===true&&b.authMethod==='login_password'&&typeof b.expiresAt==='string'&&Date.parse(b.expiresAt)>clock()+60000,'NORMAL_OWNER_STEPUP_NOT_CONFIRMED');
+   const self=await http.request({method:'GET',path:'/api/admin/access-control/self'});responseDemand(self,()=>true,'NORMAL_OWNER_SELF_UNAVAILABLE');owner=verifyCatalogOwnerSelf(self.body,frozen.mode,unlock.body.expiresAt,clock());
    const index=await http.request({method:'GET',path:'/api/admin/agent-catalog-publications?view=index'});responseDemand(index,b=>b.ok===true,'NORMAL_OWNER_INDEX_PREFLIGHT_FAILED');validateProductionIndex(index.body.index);
    demand(clock()-Date.parse(index.body.index.observedAt)<=600000,'NORMAL_OWNER_COMPLETE_INDEX_EXPIRED');
    if(expected)demand(index.body.index.inventoryHash===expected.inventoryHash,'OWNER_MANIFEST_COMPLETE_INDEX_DRIFT');

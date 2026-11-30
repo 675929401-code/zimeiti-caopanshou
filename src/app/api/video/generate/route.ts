@@ -485,6 +485,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: admission.error, error_code: admission.code, task_submitted: false }, { status: admission.status });
       }
     }
+    if (typeof body?.client_request_id === "string" && body.client_request_id.trim().toLowerCase().startsWith("commerce:")) {
+      return NextResponse.json({ error: "请使用当前视频工作台生成的请求编号", task_submitted: false }, { status: 400 });
+    }
     const nativeRawWire = body;
     const nativeInvocation = storyboardOnly ? null : await resolveNativeAiConsumer({ db: getSupabaseAdminClient(), userId, consumer: "main_video", requestKey: typeof body?.client_request_id === "string" ? body.client_request_id : "", wireRequest: body });
     if (body?.surface === "publish-center-video" && !nativeInvocation) throw new NativeAiAdmissionError("NATIVE_AI_ACTION_REQUIRED", "发布中心视频需要当前会员的明确动作");

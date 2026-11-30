@@ -142,12 +142,17 @@ export async function runCardContractTests(actorId:string,versionId:string){
   if(!UUID.test(actorId)||!UUID.test(versionId))throw Error('管理员或卡片版本 ID 无效');const db=getSupabaseAdminClient();const selected=await db.from('commerce_card_versions').select('*').eq('id',versionId).maybeSingle();if(selected.error||!selected.data)throw Error('卡片版本不存在');const status=String(selected.data.status);if(!['draft','pending_validation','validated'].includes(status))throw Error('已发布、停用或归档的卡片版本不可修改；请先保存新版本');
   const result=evaluateCommerceCardContractTests(selected.data);const prior=object(selected.data.validation_result),validation={...prior,contractTestsPassed:result.ok,contractTestMode:result.mode,contractTestIssues:result.issues,contractTestedAt:result.checkedAt,contractTestedBy:actorId};const updated=await db.from('commerce_card_versions').update({test_cases:result.testCases,validation_result:validation,status:result.ok?'pending_validation':'draft'}).eq('id',versionId).eq('status',status).select('*').maybeSingle();if(updated.error||!updated.data)throw Error('卡片版本在测试期间已变化，请重新读取');return {version:updated.data,result};
 }
-function modelRequirementIssues(label:string,model:Awaited<ReturnType<typeof models>>[number]|undefined,migrationBaseline:boolean,accepted:boolean,requirements:Record<string,unknown>={},warnings:string[]=[]):string[]{
-  if(!model)return [`${label}不可用`];if(model.billingUnit==='token')return [`${label}按实际 Token 用量结算，当前带货工作区仅支持按次或按秒`];const issues:string[]=[];
+function modelRequirementIssues(label:string,model:Awaited<ReturnType<typeof models>>[number]|undefined,migrationBaseline:boolean,accepted:boolean,requirements:Record<string,unknown>={},warnings:string[]=[],allowVideoToken=false):string[]{
+  if(!model)return [`${label}不可用`];
+  const usesTokenBilling=model.billingUnit==='token';
+  if(usesTokenBilling&&(!allowVideoToken||model.kind!=='video'||model.source!=='main'||!model.tokenRates))return [`${label}没有可用的实际费用结算合同`];
+  const issues:string[]=[];
   if(model.capabilities.available===false||model.capabilities.executionSupported===false)issues.push(`${label}生成链路未就绪`);
   const priceIssues:string[]=[];
-  if(!Number.isFinite(model.publicPrice)||model.publicPrice<0||model.publicPrice===0&&model.capabilities.explicitlyFree!==true)priceIssues.push(`${label}售价不完整`);
-  if(model.costPrice===null||!Number.isFinite(model.costPrice)||model.costPrice<0||model.costPrice===0&&model.capabilities.explicitlyFree!==true)priceIssues.push(`${label}成本不完整`);
+  if(!usesTokenBilling){
+    if(!Number.isFinite(model.publicPrice)||model.publicPrice<0||model.publicPrice===0&&model.capabilities.explicitlyFree!==true)priceIssues.push(`${label}售价不完整`);
+    if(model.costPrice===null||!Number.isFinite(model.costPrice)||model.costPrice<0||model.costPrice===0&&model.capabilities.explicitlyFree!==true)priceIssues.push(`${label}成本不完整`);
+  }
   if(migrationBaseline)warnings.push(...priceIssues.map((item)=>`${item}，迁移基线保持付费任务关闭`));else issues.push(...priceIssues);
   if(model.costPrice!==null&&Number.isFinite(model.costPrice)&&model.publicPrice<model.costPrice)issues.push(`${label}售价低于成本`);
   if(!model.configHash)issues.push(`${label}缺少模型配置哈希`);if(!migrationBaseline&&!accepted)issues.push(`${label}尚无当前配置哈希的带货真实 canary 证据`);
@@ -324,7 +329,7 @@ export async function validateReleaseManifest(manifest: CommerceReleaseManifest,
     const storedRequirements=object(route.capability_requirements),fixedRequirements=fixedOperationRequirements(String(route.operation_id));
     for(const [key,value] of Object.entries(fixedRequirements))if(storedRequirements[key]!==value)issues.push(`路由 ${route.operation_id} 缺少固定能力要求 ${key}`);
     const requirements={...storedRequirements,...fixedRequirements};
-    const catalog=catalogs.get(kind)||[];for(const [index,modelId] of [String(route.primary_model_id),...fallbackIds].entries()){const model=catalog.find((entry)=>modelMatchesIdentifier(entry,modelId));issues.push(...modelRequirementIssues(`路由 ${route.operation_id} 的${index===0?'主模型':`候补模型${index}`} ${modelId}`,model,migrationBaseline,accepted(model),requirements,warnings));}
+    const catalog=catalogs.get(kind)||[];for(const [index,modelId] of [String(route.primary_model_id),...fallbackIds].entries()){const model=catalog.find((entry)=>modelMatchesIdentifier(entry,modelId));issues.push(...modelRequirementIssues(`路由 ${route.operation_id} 的${index===0?'主模型':`候补模型${index}`} ${modelId}`,model,migrationBaseline,accepted(model),requirements,warnings,route.operation_id==='video.generate'&&route.user_selectable===true));}
   }
   for (const kind of ['agent', 'image', 'video'] as const){const modelId=manifest.defaultModels[kind];if(!modelId)issues.push(`缺少 ${kind} 默认模型`);else{const model=catalogs.get(kind)?.find((entry)=>modelMatchesIdentifier(entry,modelId));issues.push(...modelRequirementIssues(`${kind} 默认模型 ${modelId}`,model,migrationBaseline,accepted(model),{},warnings));}}
   return { ok: issues.length === 0, issues, warnings: [...new Set(warnings)], counts: { cards: cards.length, prompts: prompts.length, knowledge: knowledge.length, routes: routes.length }, migrationBaseline, checkedAt: new Date().toISOString() };

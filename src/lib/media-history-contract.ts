@@ -57,6 +57,7 @@ export function resolveMediaHistoryRetention(input: {
   createdAt: string;
   completedAt?: string | null;
   upstreamExpiresAt?: string | null;
+  policyExpiresAt?: string | null;
   sourceExpiredAt?: string | null;
   now?: number;
 }): { expiresAt: string | null; retentionSource: MediaHistoryRetentionSource; expired: boolean } {
@@ -66,6 +67,10 @@ export function resolveMediaHistoryRetention(input: {
 
   if (validIsoTime(input.sourceExpiredAt)) {
     return { expiresAt: validIsoTime(input.upstreamExpiresAt), retentionSource: "upstream", expired: true };
+  }
+  const policyExpiry = validIsoTime(input.policyExpiresAt);
+  if (policyExpiry) {
+    return { expiresAt: policyExpiry, retentionSource: "policy", expired: Date.parse(policyExpiry) <= (input.now ?? Date.now()) };
   }
   const upstreamExpiry = validIsoTime(input.upstreamExpiresAt);
   if (upstreamExpiry) {
@@ -117,6 +122,7 @@ export function mediaHistoryCategoryFromVideoSource(input: {
 }): MediaHistoryCategoryKey {
   // Video admission reserves this exact request-key namespace for confirmed publishing actions.
   if (typeof input.clientRequestId === "string" && /^native_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}_[0-8]$/iu.test(input.clientRequestId)) return "publish-center";
+  if (typeof input.clientRequestId === "string" && /^commerce:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(input.clientRequestId)) return "commerce-agent";
   if (input.digitalHuman) return "digital-human";
   if (input.shortDrama) return "short-drama";
   if (input.storyboard) return "storyboard-workbench";

@@ -11,12 +11,17 @@ import { getSupabaseClient } from '@/storage/database/supabase-client';
 import { findModelByPublicId } from '@/lib/public-model-dto';
 import {readVerifiedProviderFailure,type VerifiedProviderFailure} from '@/commerce/server/provider-failure-log';
 import { resolveProviderSecret } from '@/lib/provider-secret';
+import { getVideoTokenCheckoutRates } from '@/lib/video-token-billing';
 import { buildOpenAIEndpoint } from '@/lib/api-endpoints';
 import { LLMProxy } from '@/lib/llm-proxy';
 import {llmProxyBindingConfig,resolveLlmProviderBinding} from '@/lib/llm-provider-contract';
 import {commerceChatImageBody,commerceChatImageResult} from '@/lib/commerce-image-protocol';
 import {commerceVideoParameters} from '@/commerce/server/video-media-parameters';
-import { submitVideoTask, pollVideoTask, type VideoModelConfig } from '@/lib/video-adapter';
+import { submitVideoTask, pollVideoTask, type VideoModelConfig, type VideoTaskResult } from '@/lib/video-adapter';
+import {
+  failCommerceVideoWalletBeforeAcknowledgement, finalizeCommerceVideoWallet, isCommerceNativeVideoTokenModel,
+  prepareCommerceVideoWallet, recordCommerceVideoWalletSubmission, type CommerceVideoWalletReservation,
+} from '@/commerce/server/main-video-token-wallet';
 import { GET as imageCatalog } from '@/app/api/cover-models/route';
 import { GET as videoCatalog } from '@/app/api/video/models/route';
 import { GET as textCatalog } from '@/app/api/llm-models/route';
@@ -70,6 +75,8 @@ type Receipt = {
   providerAttestation?: ProviderAttestation;
   reconciliation?: ReceiptReconciliation;
   verifiedFailure?:VerifiedProviderFailure;
+  videoWallet?: CommerceVideoWalletReservation;
+  videoWalletBound?: boolean;
 };
 type ReceiptLease = {
   receiptId: string;
@@ -312,6 +319,12 @@ function reconciliation(reason: string, since = Date.now()): ReceiptReconciliati
 async function reconcileStaleReceipt(value: Receipt, now = Date.now()) {
   if (terminalReceipt(value)) return value;
   if (value.dispatchPhase === 'dispatch_intent' && now - value.updatedAt >= DISPATCH_INTENT_TIMEOUT_MS) {
+    if (value.videoWallet) {
+      return commitReceiptObservation(value.id, value.revision, {
+        ...value,status:'manual_reconciliation',dispatchPhase:'submission_unknown',
+        error:'VIDEO_TOKEN_RESERVATION_RECONCILIATION',reconciliation:reconciliation('VIDEO_TOKEN_RESERVATION_RECONCILIATION',now),
+      }, 'reconcile');
+    }
     return commitReceiptObservation(value.id, value.revision, {
       ...value,
       status: 'failed',
@@ -372,7 +385,7 @@ async function catalog(kind: string, request: Request) {
   const req = new BillingCatalogRequest(new URL(kind === 'image' ? '/api/cover-models?surface=commerce-agent' : kind === 'video' ? '/api/video/models?surface=commerce-production-library' : '/api/llm-models', request.url));
   return (await (kind === 'image' ? imageCatalog(req) : kind === 'video' ? videoCatalog(req) : textCatalog(req))).json();
 }
-async function modelFor(kind: string, id: string, request: Request): Promise<Row> {
+async function modelFor(kind: string, id: string, request: Request, allowVideoWallet = false): Promise<Row> {
   const visible = await catalog(kind, request);
   const entry = visible.models?.find((item: Row) => item.id === id);
   if (!entry || entry.capabilities?.available === false) throw Error('MODEL_UNAVAILABLE');
@@ -381,8 +394,25 @@ async function modelFor(kind: string, id: string, request: Request): Promise<Row
   const model = findModelByPublicId(kind === 'image' ? 'cover' : kind === 'video' ? 'video' : 'llm', data || [], id);
   if (!model) throw Error('MODEL_CONFIGURATION_UNAVAILABLE');
   const snapshot=pricingSnapshot(kind, model, entry);
-  if(snapshot.billingUnit==='token')throw Error('COMMERCE_TOKEN_SETTLEMENT_REQUIRED');
+  if(snapshot.billingUnit==='token' && (!allowVideoWallet || kind!=='video' || !isCommerceNativeVideoTokenModel(model))) {
+    throw Error('COMMERCE_TOKEN_SETTLEMENT_REQUIRED');
+  }
   return { ...model, _capabilities: entry.capabilities, _commerceSnapshot: snapshot };
+}
+
+async function observeCommerceVideoWallet(receipt: Receipt, result: VideoTaskResult) {
+  if (!receipt.videoWallet) return { status: result.status, result: {} };
+  const providerTaskId = String(receipt.result?.taskId || "");
+  const settlement = await finalizeCommerceVideoWallet(receipt.videoWallet, providerTaskId, result);
+  if (!settlement) return { status: result.status, result: {} };
+  if (settlement.state === 'failed') return { status: 'failed', result: { tokenChargeYuan: 0 } };
+  if (settlement.state === 'completed') {
+    return { status: 'success', result: { tokenChargeYuan: settlement.priceCharged } };
+  }
+  return {
+    status: settlement.code === 'VIDEO_TOKEN_BILLING_REVIEW' ? 'manual_reconciliation' : 'processing',
+    result: { tokenBillingState: settlement.billingState },
+  };
 }
 function stable(value:unknown):unknown {
   if(Array.isArray(value))return value.map(stable);
@@ -417,6 +447,7 @@ function pricingSnapshot(kind: string, config: Row, entry: Row) {
   const protocol = (config.api_protocol_config && typeof config.api_protocol_config === 'object' ? config.api_protocol_config : {}) as Row;
   const { billingUnit, costPrice, publicPrice } = commerceModelPricing(kind as 'agent'|'image'|'video', config, entry);
   const secondRates=kind==='video'?commerceVideoSecondRates(config):undefined;
+  const tokenRates=billingUnit==='token'&&isCommerceNativeVideoTokenModel(config)?getVideoTokenCheckoutRates(config):undefined;
   const protocolWithoutEvidence=stripClientActivationGate(protocol);delete protocolWithoutEvidence.__commerce_acceptance_gate;
   const configHash = createHash('sha256').update(JSON.stringify(stable({kind,id:config.id,modelName:config.model_name,provider:config.provider,protocol:config.protocol_type,endpoint:config.api_endpoint||config.proxy_url||'',credentialHash:credentialHash(config.api_key),protocolConfig:protocolWithoutEvidence,billingUnit,costPrice,publicPrice,...(secondRates && config.protocol_type==='toapis_video'?{secondRates}:{}),capabilities:entry.capabilities||{}}))).digest('hex');
   let verifiedAt=commerceCanary(protocol,kind,String(config.id||''),configHash);
@@ -426,7 +457,7 @@ function pricingSnapshot(kind: string, config: Row, entry: Row) {
     const evidence=(gate.evidence&&typeof gate.evidence==='object'?gate.evidence:{}) as Row;
     if(readiness.gated&&readiness.ready&&typeof evidence.issued_at==='string')verifiedAt=String(evidence.issued_at);
   }
-  return { costPrice, publicPrice, billingUnit, configHash, verifiedAt, ...(secondRates?{secondRates}:{}), ...(kind==='image'?{imageRates:commerceImageRates(config)}:{}) };
+  return { costPrice, publicPrice, billingUnit, configHash, verifiedAt, ...(secondRates?{secondRates}:{}), ...(tokenRates?{tokenRates}:{}), ...(kind==='image'?{imageRates:commerceImageRates(config)}:{}) };
 }
 function supportsCommerceGenerateAudioToggle(config:Row|undefined):boolean{
   if(!config)return false;
@@ -503,8 +534,10 @@ export async function POST(request: NextRequest) {
       if (receipt.kind !== input.kind || receipt.modelId !== input.modelId) return json({error:'REQUEST_MISMATCH'},409);
       const originalReadback=acknowledgedVideoNeedsReadback(receipt);
       if (!['image','video'].includes(receipt.kind) || receipt.dispatchPhase !== 'acknowledged' || (!originalReadback&&!['processing','queued'].includes(receipt.status)) || !receipt.result?.taskId) return json(receipt);
-      const observed = receipt;
-      const model = await modelFor(receipt.kind, receipt.modelId, request);
+      const providerTaskId=String(receipt.result.taskId);
+      const providerContentUrl=typeof receipt.result.contentUrl==='string'?receipt.result.contentUrl:undefined;
+      let observed = receipt;
+      const model = await modelFor(receipt.kind, receipt.modelId, request, Boolean(receipt.videoWallet));
       if(String((model._commerceSnapshot as Row | undefined)?.configHash||'')!==receipt.modelConfigHash){
         receipt=await commitReceiptObservation(receipt.id,receipt.revision,{...receipt,status:'manual_reconciliation',error:'MODEL_CONFIGURATION_CHANGED',terminalAt:Date.now(),reconciliation:reconciliation('MODEL_CONFIGURATION_CHANGED')},'poll');
         return json(receipt);
@@ -526,17 +559,32 @@ export async function POST(request: NextRequest) {
       }
       let result:Awaited<ReturnType<typeof pollVideoTask>>;
       try {
-        result=await pollVideoTask({ ...model, api_key: resolveProviderSecret(String(model.api_key || '')) } as unknown as VideoModelConfig,String(receipt.result.taskId),typeof receipt.result.contentUrl==='string'?receipt.result.contentUrl:undefined);
+        if (observed.videoWallet && !observed.videoWalletBound) {
+          const acknowledged = await recordCommerceVideoWalletSubmission(observed.videoWallet, {
+            ...observed.result, taskId:String(observed.result?.taskId||''), status:'processing',
+          });
+          if (acknowledged !== 'acknowledged') throw Error('COMMERCE_TOKEN_ACKNOWLEDGEMENT_REQUIRED');
+          observed = receipt = await commitReceiptObservation(observed.id,observed.revision,{...observed,videoWalletBound:true},'poll');
+        }
+        result=await pollVideoTask({ ...model, api_key: resolveProviderSecret(String(model.api_key || '')) } as unknown as VideoModelConfig,providerTaskId,providerContentUrl);
       } catch {
         // A failed status GET says nothing about the original generation.
         return json(observed);
       }
       if(originalReadback&&(result.status!=='success'||!result.videoUrl))return json(observed);
       const cleanResult:Row={...result};delete cleanResult.error;
-      const nextStatus=String(result.status||observed.status);
-      const candidate:Receipt={...observed,status:nextStatus,result:{...observed.result,...cleanResult},...(result.error?{error:'VIDEO_PROVIDER_POLL_UNCONFIRMED'}:{}),...(['success','failed'].includes(nextStatus)?{terminalAt:Date.now()}:{}),providerAttestation:providerAttestation(observed,model,String(model.api_endpoint||model.proxy_url||''),cleanResult.reportedModel||cleanResult.model,String(observed.result?.taskId||''))};
+      let observation;
+      try { observation=await observeCommerceVideoWallet(observed,result); }
+      catch { if(!observed.videoWallet)throw Error('VIDEO_PROVIDER_POLL_UNCONFIRMED');return json(observed); }
+      const nextStatus=observation.status;
+      const candidate:Receipt={...observed,status:nextStatus,result:{...observed.result,...cleanResult,...observation.result},...(result.error?{error:'VIDEO_PROVIDER_POLL_UNCONFIRMED'}:{}),...(['success','failed'].includes(nextStatus)?{terminalAt:Date.now()}:{}),providerAttestation:providerAttestation(observed,model,String(model.api_endpoint||model.proxy_url||''),cleanResult.reportedModel||cleanResult.model,String(observed.result?.taskId||''))};
       if(nextStatus==='failed')candidate.error='VIDEO_PROVIDER_FAILED';
       if(nextStatus==='success'){candidate.error=undefined;candidate.reconciliation=undefined;}
+      if(nextStatus==='manual_reconciliation'){
+        candidate.error='VIDEO_TOKEN_BILLING_REVIEW';
+        candidate.terminalAt=Date.now();
+        candidate.reconciliation=reconciliation(candidate.error);
+      }
       receipt=await commitReceiptObservation(observed.id,observed.revision,candidate,originalReadback?'reconcile':'poll'); return json(receipt);
     }
     if (input.action !== 'invoke') return json({error:'INVALID_ACTION'},400);
@@ -549,7 +597,9 @@ export async function POST(request: NextRequest) {
     }
     if (typeof input.prompt !== 'string' || !input.prompt.trim() || input.prompt.length > 40000) return json({error:'PROMPT_REQUIRED'},400);
     if(input.responseFormat!==undefined&&(input.kind!=='agent'||input.responseFormat!=='json_object'||input.stream===true))return json({error:'INVALID_RESPONSE_FORMAT'},400);
-    const model = await modelFor(input.kind, input.modelId, request);
+    const tokenOwner = typeof input.commerceTokenOwner === 'string' && input.commerceTokenOwner.length > 0
+      && input.commerceTokenOwner.length <= 100 ? input.commerceTokenOwner : undefined;
+    const model = await modelFor(input.kind, input.modelId, request, Boolean(tokenOwner));
     const currentConfigHash=String((model._commerceSnapshot as Row | undefined)?.configHash||'');
     if(typeof input.modelConfigHash!=='string'||!input.modelConfigHash||input.modelConfigHash!==currentConfigHash)throw Error('MODEL_CONFIGURATION_CHANGED');
     const endpoint = String(model.api_endpoint || model.proxy_url || '');
@@ -675,24 +725,60 @@ export async function POST(request: NextRequest) {
       const config={...model,api_key:key} as unknown as VideoModelConfig;
       const explicitFrames=input.videoFrameMode===true||(input.videoFrameMode===undefined&&caps.showLastFrame===true&&!videos.length&&!audios.length);
       const params=commerceVideoParameters(config,{prompt:input.prompt,duration:Number(input.duration)||5,aspectRatio:String(input.aspectRatio||'9:16'),resolutionTier:String(input.resolution||'720p').toLowerCase(),generateAudio:input.generateAudio===undefined?undefined:input.generateAudio===true,idempotencyKey:input.id},{images,audios,videos},explicitFrames);
-      receipt=await markProviderRequestSent(receipt,providerAttestation(receipt,model,endpoint));
-      const result=await submitVideoTask(config,params);
+      const useVideoWallet = (model._commerceSnapshot as Row).billingUnit === 'token';
+      if (useVideoWallet && !tokenOwner) throw Error('COMMERCE_TOKEN_CHECKOUT_MISMATCH');
+      const preparedWallet = useVideoWallet ? await prepareCommerceVideoWallet({
+        jobId:input.id, owner:tokenOwner!, configHash:currentConfigHash, dispatchSha256:fingerprint, publicModelId:input.modelId, model, params,
+      }) : undefined;
+      let result: VideoTaskResult;
+      if (preparedWallet) {
+        const reserved = await preparedWallet.reserve();
+        receipt = await commitReceiptObservation(receipt.id,receipt.revision,{...receipt,videoWallet:preparedWallet.wallet});
+        if (!reserved.created) throw Error('COMMERCE_TOKEN_RESERVATION_ALREADY_EXISTS');
+        const beforeDispatch = receipt;
+        result = await submitVideoTask(config,{
+          ...preparedWallet.providerParams,
+          inputOwnerId:preparedWallet.wallet.userId,
+          onProviderRequest:async evidence=>{
+            await preparedWallet.recordDispatch(evidence);
+            receipt=await markProviderRequestSent(beforeDispatch,providerAttestation(beforeDispatch,model,endpoint));
+          },
+        });
+        if (receipt.dispatchPhase !== 'request_sent') throw Error('COMMERCE_TOKEN_DISPATCH_RECEIPT_REQUIRED');
+      } else {
+        receipt=await markProviderRequestSent(receipt,providerAttestation(receipt,model,endpoint));
+        result=await submitVideoTask(config,params);
+      }
       const cleanResult:Row={...result};delete cleanResult.error;
       const taskId=String(cleanResult.taskId||cleanResult.id||'')||undefined;
-      if(result.submissionOutcome==='unknown'){
+      if (preparedWallet && taskId && !result.submissionOutcome) {
+        receipt=await commitReceiptObservation(receipt.id,receipt.revision,{...receipt,result:cleanResult,status:'processing',
+          dispatchPhase:'acknowledged',acknowledgedAt:Date.now(),providerAttestation:providerAttestation(receipt,model,endpoint,cleanResult.reportedModel||cleanResult.model,taskId)});
+      }
+      const walletSubmission = preparedWallet ? await recordCommerceVideoWalletSubmission(preparedWallet.wallet,result) : undefined;
+      if(result.submissionOutcome==='unknown'||walletSubmission==='unknown'){
         receipt=await commitReceiptObservation(receipt.id,receipt.revision,{...receipt,result:cleanResult,status:'manual_reconciliation',dispatchPhase:'submission_unknown',error:'VIDEO_SUBMISSION_UNCONFIRMED',terminalAt:Date.now(),providerAttestation:providerAttestation(receipt,model,endpoint,cleanResult.reportedModel||cleanResult.model,taskId),reconciliation:reconciliation('VIDEO_SUBMISSION_UNCONFIRMED')});
       }else{
-        const status=String(result.status||'processing');
-        receipt=await commitReceiptObservation(receipt.id,receipt.revision,{...receipt,result:cleanResult,status,dispatchPhase:'acknowledged',acknowledgedAt:Date.now(),...(status==='success'||status==='failed'?{terminalAt:Date.now()}:{}),...(result.error?{error:'VIDEO_PROVIDER_FAILED'}:{}),providerAttestation:providerAttestation(receipt,model,endpoint,cleanResult.reportedModel||cleanResult.model,taskId)});
+        if (walletSubmission === 'acknowledged') receipt=await commitReceiptObservation(receipt.id,receipt.revision,{...receipt,videoWalletBound:true});
+        const observation = walletSubmission === 'acknowledged' ? await observeCommerceVideoWallet(receipt,result)
+          : {status:result.status,result:walletSubmission==='failed'?{tokenChargeYuan:0}:{}};
+        const status=observation.status;
+        Object.assign(cleanResult,observation.result);
+        receipt=await commitReceiptObservation(receipt.id,receipt.revision,{...receipt,result:cleanResult,status,dispatchPhase:'acknowledged',acknowledgedAt:Date.now(),...(status==='success'||status==='failed'?{terminalAt:Date.now()}:{}),...(status==='manual_reconciliation'?{error:'VIDEO_TOKEN_BILLING_REVIEW',reconciliation:reconciliation('VIDEO_TOKEN_BILLING_REVIEW')}:result.error?{error:'VIDEO_PROVIDER_FAILED'}:{}),providerAttestation:providerAttestation(receipt,model,endpoint,cleanResult.reportedModel||cleanResult.model,taskId)});
       }
     }
     return json(receipt);
   } catch(error) {
     const failure=classifyProviderFailure(error);
     if(receipt){
+      if(receipt.videoWallet&&receipt.dispatchPhase==='acknowledged'&&receipt.result?.taskId&&!terminalReceipt(receipt))return json(receipt);
       const now=Date.now();
       const requestMayHaveReachedProvider=['request_sent','acknowledged','submission_unknown'].includes(receipt.dispatchPhase);
-      const explicitProviderResponse=failure.status==='failed';
+      let explicitProviderResponse=failure.status==='failed';
+      if (explicitProviderResponse && receipt.videoWallet && receipt.dispatchPhase !== 'acknowledged') {
+        try { await failCommerceVideoWalletBeforeAcknowledgement(receipt.videoWallet); }
+        catch { explicitProviderResponse=false; }
+      }
       const candidate:Receipt=requestMayHaveReachedProvider&&!explicitProviderResponse
         ?{...receipt,status:'manual_reconciliation',dispatchPhase:receipt.dispatchPhase==='acknowledged'?'acknowledged':'submission_unknown',error:failure.error,terminalAt:now,reconciliation:reconciliation(failure.error,now)}
         :{...receipt,status:'failed',dispatchPhase:requestMayHaveReachedProvider?'acknowledged':receipt.dispatchPhase,error:failure.error,terminalAt:now};

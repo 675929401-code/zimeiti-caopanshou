@@ -86,6 +86,9 @@ function modules() {
         if (name === '@/lib/public-model-dto') return { toPublicModelId: () => 'pm_fixture' };
         if (name === '@/lib/revenue') return { recordRevenue: async input => { state.revenue.push(clone(input)); } };
         if (name === '@/lib/video-access-ticket') return { createVideoAccessUrl: async () => '/api/video/access/fixture' };
+        if (name === '@/lib/video-delivery-persistence') return {
+          scheduleVideoDeliveryPersistence: input => { state.scheduledCopies.push(clone(input)); },
+        };
         if (name === '@/lib/video-provider-result-url') return { trustedVideoProviderResultHostname: () => 'example.com' };
         if (name === '@/lib/video-terminal-accounting') return { recordVideoTerminalOutcome: async () => {} };
         if (name === '@/lib/video-model-capabilities') return { resolveVideoCharge: () => ({ publicPrice: 1, costPrice: 0.5, billingUnit: 'per_use', billingQuantity: 1, resolution: '720p' }) };
@@ -115,7 +118,7 @@ function setup(token = true) {
     billing_reserved_yuan: 50, billing_token_quote: quote, billing_token_usage: null,
     billing_idempotency_key: 'video-terminal:fixture-internal-task', request_fingerprint: 'a'.repeat(64),
     duration_seconds: 6, resolution: '720p', billing_exempt: false, explicitly_free: false, price_charged: 0 },
-    rpcs: [], writes: [], charges: 0, operation: null, failFinalizeOnce: false, fixedDeductions: [], revenue: [], polls: 0 });
+    rpcs: [], writes: [], charges: 0, operation: null, failFinalizeOnce: false, fixedDeductions: [], revenue: [], polls: 0, scheduledCopies: [] });
   return loaded.finalizer;
 }
 const input = () => ({ taskIdInternal: state.task.id, userId: state.task.user_id, userRole: 'student',
@@ -128,6 +131,7 @@ await test('missing usage preserves supplier URL and never charges or completes'
   assert.equal(result.code, 'VIDEO_TOKEN_USAGE_PENDING'); assert.equal(state.task.billing_state, 'usage_pending');
   assert.equal(state.task.provider_result_url, input().providerVideoUrl); assert.equal(state.charges, 0);
   assert.equal(state.task.status, 'finalizing'); assert.equal(state.rpcs.length, 0);
+  assert.equal(state.scheduledCopies.length, 1); assert.equal(state.scheduledCopies[0].providerResultUrl, input().providerVideoUrl);
 });
 await test('over-cap usage preserves URL and stops before any wallet settlement', async () => {
   const f = setup(); const result = await f.finalizeVideoGenerationSuccess({ ...input(), usage: { totalTokens: 2_000_000, completionTokens: 2_000_000 } });

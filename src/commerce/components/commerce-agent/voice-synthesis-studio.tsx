@@ -198,7 +198,7 @@ export function VoiceSynthesisStudio({onBack,onNotice}:{onBack:()=>void;onNotice
      <div className="ca-voice-title"><span>1</span><div><h2>文字与音色</h2><p>报价只读取配置，不会扣费或提交供应商。</p></div></div>
      <label className="ca-voice-text"><span>合成文字 <b>{characters} / 5000</b></span><textarea value={text} maxLength={5000} onChange={event=>setText(event.target.value)} placeholder="输入要合成的商品口播、旁白或配音文字。"/></label>
      <label className="ca-voice-field"><span>音色</span><select value={voiceId} onChange={event=>setVoiceId(event.target.value)} disabled={busy==='loading'||!voices.length}><option value="">选择音色</option>{voices.map(voice=><option key={voice.voiceId} value={voice.voiceId} disabled={!voice.available||!voice.priceConfigured}>{voice.name} · {voice.language}{!voice.available?'（供应商未配置）':!voice.priceConfigured?'（价格未配置）':''}</option>)}</select></label>
-      {selectedVoice&&<><div className="ca-voice-model"><span><small>音色说明</small><strong>{selectedVoice.description||`${selectedVoice.gender} · ${selectedVoice.language}`}</strong></span><span><small>模型</small><strong>{selectedVoice.modelId}</strong></span><span><small>供应商模型</small><strong>{selectedVoice.providerModelId}</strong></span><span><small>资源</small><strong>{selectedVoice.providerResourceId}</strong></span></div>{!selectedVoice.generationReady&&<p className="ca-voice-billing-error">{selectedVoice.readinessMessage||'真实语音验收证据尚未发布，暂不能付费提交。'}</p>}</>}
+      {selectedVoice&&<><div className="ca-voice-model"><span><small>音色说明</small><strong>{selectedVoice.description||`${selectedVoice.gender} · ${selectedVoice.language}`}</strong></span></div>{!selectedVoice.generationReady&&<p className="ca-voice-billing-error">此音色暂时无法使用，请选择其他音色。</p>}</>}
     </div>
     <div className="ca-voice-card">
      <div className="ca-voice-title"><span>2</span><div><h2>声音参数</h2><p>参数会写入报价快照；修改后必须重新报价。</p></div></div>
@@ -212,7 +212,7 @@ export function VoiceSynthesisStudio({onBack,onNotice}:{onBack:()=>void;onNotice
      {!quote?<button className="ca-voice-primary" type="button" disabled={!!busy||!selectedVoice?.available||!selectedVoice?.priceConfigured||!text.trim()} onClick={()=>void createQuote()}>{busy==='quote'?<LoaderCircle className="ca-spin" size={17}/>:<Mic2 size={17}/>}获取准确报价</button>:<div className="ca-voice-quote" data-testid="commerce-voice-quote">
       <div><span><small>现金应付</small><strong>{money(quote.payableTotal)}</strong></span><span><small>音色</small><strong>{quote.voiceName}</strong></span><span><small>字符数</small><strong>{quote.textLength}</strong></span></div>
       <dl><div><dt>模型</dt><dd>{quote.modelId}</dd></div><div><dt>供应商模型</dt><dd>{quote.providerModelId}</dd></div><div><dt>报价过期</dt><dd>{dateText(quote.expiresAt)}</dd></div></dl>
-      <p>确认时服务端会再次核对音色、价格、供应商配置和已发布的真实验收证据；任何变化都会要求重新报价。</p>
+      <p>请确认所选音色和本次费用。</p>
       <button className="ca-voice-primary" type="button" disabled={!!busy||!selectedVoice?.generationReady} onClick={()=>void confirmQuote()}>{busy==='confirm'?<LoaderCircle className="ca-spin" size={17}/>:<CheckCircle2 size={17}/>}明确确认并支付 {money(quote.payableTotal)}</button>
      </div>}
      {error&&<p className="ca-voice-error" role="alert">{error}</p>}

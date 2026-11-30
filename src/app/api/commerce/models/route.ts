@@ -4,6 +4,7 @@ import {videoPickerProfile,videoPickerProfiles} from '../../../../commerce/share
 import {operationFor} from '../../../../commerce/server/operation-routing';
 import {directorCatalog} from '../../../../commerce/server/director-catalog';
 import {agentPreferenceModelRank} from '@/features/commerce-studio/agent-preferences';
+import {getVideoTokenPublicPricing} from '@/lib/video-token-billing';
 import {fixedAssistBinding,fixedAssistModel} from '../../../../commerce/server/fixed-assist-model';
 import {modelsInRouteOrder,priceReadiness} from '../../../../commerce/server/prequote-model-selection';
 import {requireIdentity} from '../../../../commerce/server/auth';
@@ -113,7 +114,8 @@ export async function GET(request:Request){try{requireIdentity(request);
       const issue=videoReferenceIssue(c,{images:needRefs||0,audios:needReferenceAudios,videos:needSourceVideos,firstFrame,lastFrame});
       const inputBilling=videoInputBillingIssue(m,needSourceVideos);
       const rollingIssue=needsRolling && ((needRefs||0)+1>Number(c.maxReferenceImages??1)||(needRefs||0)+needReferenceAudios+needSourceVideos+1>Number(c.maxReferenceFiles??15))?'滚动生成需要预留一张尾帧的位置':'';
-      for(const reason of [issue||commerceProductInputIssue(c,firstFrame),inputBilling,rollingIssue]){
+      const tokenDurationIssue=m.billingUnit==='token'&&needsRolling?'该模型只支持单段生成，请缩短时长':'';
+      for(const reason of [issue||commerceProductInputIssue(c,firstFrame),inputBilling,rollingIssue,tokenDurationIssue]){
         if(reason){reasons.push(reason);selectionReasons.push(reason);}
       }
       costs.set(m.id,comparableVideoCost(m,resolution,duration,durationPlan?.segments.length??null));
@@ -137,7 +139,8 @@ export async function GET(request:Request){try{requireIdentity(request);
     const acceptanceEvidence=acceptance.get(commerceModelAcceptanceKey(m.kind,m.id,m.configHash));
     const verified=curatedExecution?false:!configurationStatus.enabled||!!published&&Boolean(acceptanceEvidence);
     const depthAcceptanceIssues=depthClone&&published?commerceDepthCloneAcceptanceIssues(acceptanceEvidence):[];
-    const pricing=priceReadiness(m);
+    const pricing=priceReadiness(m,directVideoDirectory);
+    const tokenPricing=directVideoDirectory&&m.tokenRates?getVideoTokenPublicPricing({api_protocol_config:m.tokenRates}):undefined;
     const unavailable=lockedIssue||releaseIssue||(!pricing.ready?pricing.reason:'');
     const generationReady=!unavailable&&(curatedExecution?curatedExecution.ready:c.available!==false&&c.executionSupported!==false&&(!configurationStatus.enabled||!!published&&published.paidJobsReady&&acceptanceAvailable&&verified&&depthAcceptanceIssues.length===0));
     const readinessMessage=unavailable||(curatedExecution?curatedExecution.reason:c.available===false?'渠道当前不可用'
@@ -149,8 +152,8 @@ export async function GET(request:Request){try{requireIdentity(request);
       :!verified?'当前配置生成验收中'
       :depthAcceptanceIssues.length?'源视频、替换图与参考声音链路尚未全部通过':'可生成');
     const configurationSelectable=fixedAssist||kind==='video'||Boolean(curatedProfileId&&curatedProfileForIdentifier(kind,m.internalModelId||m.id)?.configurationSelectable);
-    const {costPrice:_,secondRates:_secondRates,imageRates:_imageRates,billingUnit:__,configHash:___,verifiedAt:____,endpoint:_____,protocol:______,modelName:_______,internalModelId:________,provider:_________,enabled:__________,secret:___________,...safe}=m;
-    return {...safe,...(kind==='video'?{memberBilling:{unit:m.billingUnit,...(m.billingUnit!=='token'&&Number.isFinite(m.publicPrice)&&(m.publicPrice>0||c.explicitlyFree===true)?{unitPrice:m.publicPrice}:{}),...(m.secondRates?{resolutionPrices:m.secondRates.sale}:{})}}:{}),...(kind==='video'||kind==='image'?{agentPreferenceRank:agentPreferenceModelRank(kind,m.modelName)}:{}),...(m.billingUnit==='token'?{publicPrice:null}:{}),verified,generationReady,readinessMessage,executionReadinessSource:curatedExecution?.ready?'main-catalog-active-configuration':verified?'commerce-acceptance':'not-ready',depthCloneProfileId,curatedProfileId,curatedPriority:curatedModelPriority(curatedProfileId,Number(needRefs)||0),selectionAvailable:configurationSelectable&&selectionReasons.length===0,configurationSelectable,selectionCompatible:selectionReasons.length===0,selectionIncompatibleReasons:selectionReasons,modeCompatible:reasons.length===0,modeIncompatibleReasons:reasons,tier,tierLabel};
+    const {costPrice:_,secondRates:_secondRates,imageRates:_imageRates,tokenRates:_tokenRates,billingUnit:__,configHash:___,verifiedAt:____,endpoint:_____,protocol:______,modelName:_______,internalModelId:________,provider:_________,enabled:__________,secret:___________,...safe}=m;
+    return {...safe,...(kind==='video'?{memberBilling:{unit:m.billingUnit,...(tokenPricing?{tokenPricing}:{}),...(m.billingUnit!=='token'&&Number.isFinite(m.publicPrice)&&(m.publicPrice>0||c.explicitlyFree===true)?{unitPrice:m.publicPrice}:{}),...(m.secondRates?{resolutionPrices:m.secondRates.sale}:{})}}:{}),...(kind==='video'||kind==='image'?{agentPreferenceRank:agentPreferenceModelRank(kind,m.modelName)}:{}),...(m.billingUnit==='token'?{publicPrice:null}:{}),verified,generationReady,readinessMessage,executionReadinessSource:curatedExecution?.ready?'main-catalog-active-configuration':verified?'commerce-acceptance':'not-ready',depthCloneProfileId,curatedProfileId,curatedPriority:curatedModelPriority(curatedProfileId,Number(needRefs)||0),selectionAvailable:configurationSelectable&&selectionReasons.length===0,configurationSelectable,selectionCompatible:selectionReasons.length===0,selectionIncompatibleReasons:selectionReasons,modeCompatible:reasons.length===0,modeIncompatibleReasons:reasons,tier,tierLabel};
   });
   const configuredDefaultIdentifier=policy?.primaryModelId||published?.defaultModels[kind]||(get<Record<string,string>>('settings','defaults','system')||{})[kind];
   const publishedVideoIds=new Set<string>((policy?[policy.primaryModelId,...policy.fallbackModelIds]:published?[published.defaultModels.video,...published.routes.filter(route=>route.modelKind==='video'&&route.userSelectable).flatMap(route=>[route.primaryModelId,...route.fallbackModelIds])]:[]).filter((id):id is string=>typeof id==='string'&&Boolean(id)));

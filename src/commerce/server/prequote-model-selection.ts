@@ -46,6 +46,7 @@ export type PrequoteSelectionRoute = {
 export type PrequoteSelectionRequirements = {
   requireCuratedMainCatalog?: boolean;
   requireImageParsing?: boolean;
+  allowVideoToken?: boolean;
 };
 
 function unique(values: readonly string[]): string[] {
@@ -83,8 +84,9 @@ export function modelsInRouteOrder<T extends Pick<Model, 'id' | 'kind' | 'intern
   return [...ordered.values()];
 }
 
-export function priceReadiness(model: Model): { ready: boolean; reason: string } {
-  if (model.billingUnit === 'token') return { ready: false, reason: '此视频模型按实际 Token 用量结算，当前工作区仅支持按次或按秒报价' };
+export function priceReadiness(model: Model, allowVideoToken = false): { ready: boolean; reason: string } {
+  if (model.billingUnit === 'token') return allowVideoToken && model.source === 'main' && model.tokenRates
+    ? { ready: true, reason: '计费配置完整' } : { ready: false, reason: '当前功能无法为该模型报价' };
   const cost = Number(model.costPrice);
   const price = Number(model.publicPrice);
   if (model.costPrice == null || !Number.isFinite(cost) || cost < 0) return { ready: false, reason: '成本价尚未配置' };
@@ -123,7 +125,7 @@ function evaluateCandidate(
   if (requirements.requireImageParsing && model.capabilities.imageParsing !== true) return {
     evaluation: { configuredId, modelId: model.id, displayName: model.displayName, ready: false, failureCode: 'capability-mismatch', reason: '模型不支持当前素材所需的图片理解' },
   };
-  const pricing = priceReadiness(model);
+  const pricing = priceReadiness(model, requirements.allowVideoToken);
   if (!pricing.ready) return {
     evaluation: { configuredId, modelId: model.id, displayName: model.displayName, ready: false, failureCode: 'price-not-ready', reason: pricing.reason },
   };

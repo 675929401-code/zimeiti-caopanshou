@@ -21,6 +21,7 @@ export type MemberVideoBilling = {
   unit: 'per_use' | 'output_second' | 'token';
   unitPrice?: number;
   resolutionPrices?: Record<string, number>;
+  tokenPricing?: { salePricesPerMillion: Record<string, number>; priceVersion: string };
 };
 export function memberVideoBillingText(billing:MemberVideoBilling|undefined,resolution:string) {
   if(!billing)return '';

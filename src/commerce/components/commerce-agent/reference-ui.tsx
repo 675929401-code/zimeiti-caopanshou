@@ -67,7 +67,7 @@ export function ModelPopover({items,selected,onSelect,onClose,children,routeOrde
     const disabled=m.capabilities.available===false||m.modeCompatible===false;
     const references=Number(m.capabilities.maxReferenceImages)||1;
     const supportsReferences=Boolean(m.capabilities.supportsReferenceInput||m.capabilities.supportsImageInput);
-    const detail=disabled?(m.modeIncompatibleReasons?.[0]||'当前设置不可用'):m.generationReady===false?'等待渠道验收':supportsReferences?`${m.capabilities.fixedImageQuality==='high'?'固定高画质 · ':''}最多 ${references} 张参考图`:'文字生图';
+    const detail=disabled?'与当前素材或设置不兼容':supportsReferences?`${m.capabilities.fixedImageQuality==='high'?'固定高画质 · ':''}最多 ${references} 张参考图`:'文字生图';
     return <button type="button" key={m.id} data-model-id={m.id} data-generation-ready={m.generationReady===true} data-selection-compatible={!disabled} aria-pressed={m.id===selected} aria-label={`选择模型 ${m.displayName}`} disabled={disabled} title={detail} onClick={()=>{onSelect(m.id);onClose();}}>
       <span><b>{m.displayName}</b><small>{detail}</small></span>{m.id===selected&&<Check size={15} aria-hidden="true"/>}
     </button>;
@@ -75,7 +75,7 @@ export function ModelPopover({items,selected,onSelect,onClose,children,routeOrde
  </AnchoredPanel>;
  const rows=ordered.map(m=>{
   const disabled=m.capabilities.available===false||m.modeCompatible===false;
-  const status=m.capabilities.available===false?'渠道暂不可用':m.modeCompatible===false?(m.modeIncompatibleReasons?.join('；')||'与当前参数不兼容'):m.generationReady===false?(m.readinessMessage||'生成验收中'):m.capabilities.supportsReferenceInput||m.capabilities.supportsImageInput?'支持参考素材':'文字生成';
+  const status=m.capabilities.available===false?'暂不可选':m.modeCompatible===false?'与当前素材或设置不兼容':m.capabilities.supportsReferenceInput||m.capabilities.supportsImageInput?'支持参考素材':'文字生成';
   return <button key={m.id} data-model-id={m.id} data-generation-ready={m.generationReady===true?'true':'false'} data-selection-compatible={disabled?'false':'true'} aria-label={`选择模型 ${m.displayName}；${status}${m.configurationHint?`；${m.configurationHint}`:''}`} className={m.id===selected?'selected':''} disabled={disabled} title={[status,m.configurationHint].filter(Boolean).join(' · ')} onClick={()=>{if(disabled)return;onSelect(m.id);onClose();}}><span>{m.displayName}{m.tierLabel&&<small>{m.tierLabel}</small>}<small>{status}</small>{m.configurationHint&&<small className="ca-model-configuration-hint">{m.configurationHint}</small>}</span>{m.id===selected&&<Check size={15}/>}</button>;
  });
  return <AnchoredPanel onClose={onClose} label="选择生成模型" className="ca-model-popover">

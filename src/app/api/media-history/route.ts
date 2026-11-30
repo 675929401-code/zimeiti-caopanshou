@@ -7,6 +7,7 @@ import { classifyVideoProviderError } from "@/lib/video-error-policy";
 import { canRetryVideoHistoryTask, videoTokenBillingMessage } from "@/lib/video-history-presentation";
 import { correctVideoModelBindingDisplayName, stripVideoModelOperationalAnnotation } from "@/lib/video-model-display-name";
 import { videoTaskHistoryCategory } from "@/lib/server/video-workspace-source";
+import { isStoryboardVideoTask, storyboardVideoRetainedUntil } from "@/lib/storyboard-video-archive-policy";
 
 import {
   type MediaHistoryCommerceRole,
@@ -120,7 +121,7 @@ async function loadVideoRows(db: MediaDb, userId: string) {
   while (true) {
     const result = await db
       .from("video_tasks")
-      .select("id, client_request_id, model_id, task_label, aspect_ratio, duration_seconds, status, video_url, error_message, submission_error_code, billing_state, provider_result_url, provider_dispatch_receipt, provider_submission_receipt, source_expired_at, price_charged, created_at, completed_at, storage_url, batch_id, batch_topic, card_index, video_models(name,model_name,protocol_type)")
+      .select("id, client_request_id, model_id, task_label, aspect_ratio, duration_seconds, status, video_url, error_message, submission_error_code, billing_state, provider_result_url, provider_dispatch_receipt, provider_submission_receipt, source_expired_at, price_charged, created_at, completed_at, storyboard_archive_expires_at, storage_url, batch_id, batch_topic, card_index, video_models(name,model_name,protocol_type)")
       .eq("user_id", userId)
       .is("history_hidden_at", null)
       .is("source_expired_at", null)
@@ -417,6 +418,7 @@ function previewContract(
 function retainedMediaHistoryItem(
   item: Omit<PublicMediaHistoryItem, "expiresAt" | "retentionSource">,
   explicitUpstreamExpiry?: string | null,
+  policyExpiry?: string | null,
 ): { item: PublicMediaHistoryItem; expired: boolean } {
   const retention = resolveMediaHistoryRetention({
     kind: item.kind,
@@ -424,6 +426,7 @@ function retainedMediaHistoryItem(
     createdAt: item.createdAt,
     completedAt: item.completedAt,
     upstreamExpiresAt: explicitUpstreamExpiry,
+    policyExpiresAt: policyExpiry,
   });
   return {
     item: {
@@ -644,6 +647,7 @@ async function buildMediaHistoryAccountSnapshot(
     const chargedRaw = row.price_charged;
     const charged = chargedRaw === null || chargedRaw === undefined || chargedRaw === "" ? null : Number(chargedRaw);
     const rawStatus = safeStatus(row.status);
+    const archiveExpiry = rawStatus === "completed" && isStoryboardVideoTask(row) ? storyboardVideoRetainedUntil(row) : null;
     const hasAuthenticatedDeliverySource = Boolean(
       String(row.storage_url || "").trim()
       || String(row.provider_result_url || "").trim()
@@ -681,7 +685,7 @@ async function buildMediaHistoryAccountSnapshot(
         : rawStatus === "failed" && rawError ? classifyVideoProviderError(rawError, modelName).publicMessage : videoTokenBillingMessage(row.billing_state),
       aspectRatio: String(row.aspect_ratio || ""),
       durationSeconds: Number.isFinite(Number(row.duration_seconds)) ? Number(row.duration_seconds) : null,
-    }, sourceExpiredAt || upstreamMediaExpiry(row.provider_submission_receipt) || upstreamMediaExpiry(row.provider_dispatch_receipt));
+    }, sourceExpiredAt || upstreamMediaExpiry(row.provider_submission_receipt) || upstreamMediaExpiry(row.provider_dispatch_receipt), archiveExpiry);
   });
   const videos = retainedVideos.filter(entry => !entry.expired).map(entry => entry.item);
 
