@@ -12,10 +12,12 @@ import { inspectSavedVideoAudioPolicy } from './video-audio-policy';
 import {assertCommerceVideoAudioSetting,commerceVideoSupportsAudioToggle} from '../shared/video-generation-capabilities';
 import { ensureProviderReference } from './media-reference';
 import {validateVideoReferenceDimensions} from './video-reference-dimensions';
+import {createVideoTokenQuote,getVideoTokenPublicPricing,type VideoTokenQuoteSnapshot} from '@/lib/video-token-billing';
+import {readCommerceTokenCanaryBilling} from './main-video-token-wallet';
 
 type CanaryQuote={
   schema:'commerce-model-canary-quote/v1';id:string;actorId:string;owner:string;marker:string;input:JobInput;inputFingerprint:string;
-  modelId:string;modelConfigHash:string;publicPrice:number;costPrice:number;billingUnit:Model['billingUnit'];quantity:number;
+  modelId:string;modelConfigHash:string;publicPrice:number;costPrice:number|null;billingUnit:Model['billingUnit'];quantity:number;tokenCheckout?:VideoTokenQuoteSnapshot;
   estimatedProviderCost:number;ordinaryUserPrice:number;createdAt:number;expiresAt:number;status:'quoted'|'submitted'|'completed';jobId?:string;
 };
 
@@ -28,9 +30,10 @@ export async function createModelCanaryQuote(actorId:string,owner:string,raw:Rec
   const kind=String(raw.kind||'') as Kind;if(!['agent','image','video'].includes(kind))throw Error('请选择需要验收的模型类型');
   const model=await selectedModel(kind,String(raw.modelId||''));
   if(model.source!=='main'||model.capabilities.executionSupported===false)throw Error('该模型当前没有接通主站执行桥接');
-  if(model.billingUnit==='token')throw Error('当前带货工作区的按次、按秒报价不能用于 Token 视频模型');
-  if(model.costPrice===null||!Number.isFinite(model.costPrice)||model.costPrice<0)throw Error('模型成本未配置，不能创建付费 canary');
-  if(!Number.isFinite(model.publicPrice)||model.publicPrice<model.costPrice||(model.publicPrice===0&&model.capabilities.explicitlyFree!==true))throw Error('模型售价或利润配置不完整，不能创建 canary');
+  const usesTokenBilling=model.billingUnit==='token';
+  if(usesTokenBilling&&(kind!=='video'||!model.tokenRates||typeof raw.maxChargeYuan!=='number'))throw Error('请填写 Token 视频验证的最高扣款金额');
+  if(!usesTokenBilling&&(model.costPrice===null||!Number.isFinite(model.costPrice)||model.costPrice<0))throw Error('模型成本未配置，不能创建付费 canary');
+  if(!usesTokenBilling&&(!Number.isFinite(model.publicPrice)||model.publicPrice<Number(model.costPrice)||(model.publicPrice===0&&model.capabilities.explicitlyFree!==true)))throw Error('模型售价或利润配置不完整，不能创建 canary');
   const ids=strings(raw.referenceAssetIds??[]);
   const referenceAssets=ids.map(id=>readAsset(id,owner));
   if(referenceAssets.some(asset=>!asset))throw Error('canary 素材不存在或不属于管理员工作区');
@@ -54,8 +57,13 @@ export async function createModelCanaryQuote(actorId:string,owner:string,raw:Rec
     assertCommerceVideoAudioSetting(model.capabilities,audio);
     input={...base,duration,aspectRatio:String(raw.aspectRatio||firstString(model.capabilities.aspectRatios,'9:16')),resolution:String(raw.resolution||firstString(model.capabilities.resolutionOptions,'720p')),...(typeof audio==='boolean'?{generateAudio:audio}:{}),references:ids.map((id,index)=>({id,slot:`reference-${index+1}`}))};
   }
-  const quantity=billingQuantity(input,model),estimatedProviderCost=quoteCost(input,model),ordinaryUserPrice=quotePrice(input,model);
-  const now=Date.now();const quote:CanaryQuote={schema:'commerce-model-canary-quote/v1',id:quoteId,actorId,owner,marker,input,inputFingerprint:fingerprint(input),modelId:model.id,modelConfigHash:model.configHash,publicPrice:model.publicPrice,costPrice:model.costPrice,billingUnit:model.billingUnit,quantity,estimatedProviderCost,ordinaryUserPrice,createdAt:now,expiresAt:now+10*60_000,status:'quoted'};
+  const pricingModel={api_protocol_config:model.tokenRates};
+  const tokenCheckout=usesTokenBilling?createVideoTokenQuote(pricingModel,{
+    resolution:String(input.resolution||'').toLowerCase(),hasReferenceVideo:referenceAssets.some(asset=>asset?.type.startsWith('video/')),
+    maxChargeYuan:Number(raw.maxChargeYuan),priceVersion:getVideoTokenPublicPricing(pricingModel)?.priceVersion||'',
+  }):undefined;
+  const quantity=tokenCheckout?0:billingQuantity(input,model),estimatedProviderCost=tokenCheckout?0:quoteCost(input,model),ordinaryUserPrice=tokenCheckout?.maxChargeYuan??quotePrice(input,model);
+  const now=Date.now();const quote:CanaryQuote={schema:'commerce-model-canary-quote/v1',id:quoteId,actorId,owner,marker,input,inputFingerprint:fingerprint(tokenCheckout?{input,tokenCheckout}:input),modelId:model.id,modelConfigHash:model.configHash,publicPrice:model.publicPrice,costPrice:model.costPrice,billingUnit:model.billingUnit,quantity,estimatedProviderCost,ordinaryUserPrice,...(tokenCheckout?{tokenCheckout}:{}),createdAt:now,expiresAt:now+10*60_000,status:'quoted'};
   put('model-canary-quotes',quote.id,owner,quote);return publicQuote(quote);
 }
 
@@ -65,7 +73,7 @@ export async function confirmModelCanaryQuote(actorId:string,owner:string,quoteI
   if(quote.jobId){const existing=job(quote.jobId,owner);if(!existing)throw Error('原 canary 任务正在创建，请按原任务核对');if(existing.configurationSnapshot?.quoteId!==quote.id||existing.configurationSnapshot.inputFingerprint!==quote.inputFingerprint||existing.configurationSnapshot.clientRequestId!==quote.id)throw Error('原 canary 任务缺少完整报价快照');return {quote:publicQuote(quote),job:existing};}
   const model=await selectedModel(quote.input.kind,quote.modelId);
   if(model.configHash!==quote.modelConfigHash||model.publicPrice!==quote.publicPrice||model.costPrice!==quote.costPrice||model.billingUnit!==quote.billingUnit)throw Error('模型配置或价格已经变化，请重新创建 canary 报价');
-  const created=await createJob(owner,quote.input,undefined,{adminCanaryModelId:quote.modelId,quoteBinding:{quoteId:quote.id,inputFingerprint:quote.inputFingerprint,clientRequestId:quote.id}});
+  const created=await createJob(owner,quote.input,undefined,{adminCanaryModelId:quote.modelId,quoteBinding:{quoteId:quote.id,inputFingerprint:quote.inputFingerprint,clientRequestId:quote.id,tokenCheckout:quote.tokenCheckout}});
   transaction(()=>{const current=get<CanaryQuote>('model-canary-quotes',quote.id,owner);if(!current)throw Error('canary 报价状态丢失');current.status='submitted';current.jobId=created.id;put('model-canary-quotes',current.id,owner,current);});
   void runJob(created.id,owner).catch(()=>{});return {quote:publicQuote({...quote,status:'submitted',jobId:created.id}),job:created};
 }
@@ -75,7 +83,8 @@ export async function registerModelCanaryEvidence(actorId:string,owner:string,jo
   if(value.status!=='succeeded'||!value.dispatchedAt)throw Error('canary 尚未成功终结，不能登记生产可用证据');
   if(value.input.kind==='agent'&&!value.text?.trim())throw Error('对话 canary 没有可验证文本结果');
   if(value.input.kind!=='agent'&&(!value.assetIds.length||value.assetIds.some((id)=>!readAsset(id,owner))))throw Error('媒体 canary 缺少当前管理员拥有的持久化资产');
-  const billing=getJobBillingState(value);if(!billing||billing.status!=='revenue_recorded'||billing.adminExempt===true)throw Error('canary 的钱包扣费、供应商成本与收益账务尚未按统一计费规则终结');
+  const billing=value.configurationSnapshot?.tokenCheckout?await readCommerceTokenCanaryBilling(value,actorId):getJobBillingState(value);
+  if(!billing||billing.status!=='revenue_recorded'||billing.adminExempt===true)throw Error('canary 的钱包扣费、供应商成本与收益账务尚未按统一计费规则终结');
   const current=await selectedModel(value.input.kind,value.model.id);if(current.configHash!==value.model.configHash)throw Error('canary 完成后模型配置已变化，证据已失效');
   const references=(value.input.references||[]).map(reference=>readAsset(reference.id,owner)).filter((asset):asset is NonNullable<typeof asset>=>Boolean(asset));
   const count=(prefix:string)=>references.filter(asset=>asset.type.startsWith(prefix)).length;

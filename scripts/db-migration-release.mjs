@@ -8,6 +8,7 @@ import dotenv from "dotenv";
 import pg from "pg";
 import { postgresErrorDiagnostics } from "./lib/postgres-error-diagnostics.mjs";
 import { readDatabaseTargetIdentity } from "./lib/database-target-identity.mjs";
+import { assertLedgerDigestRepairTarget, repairExistingLedgerDigests, verifyExistingLedgerDigestRepair } from "./lib/existing-ledger-digest-repair.mjs";
 import {
   assertForwardMigrationRoot,
   parseForwardMigrationName,
@@ -44,9 +45,11 @@ const confirmedBackupReceiptFileSha256 = String(valueOf("--confirm-backup-receip
 const confirmedBackupArchiveSha256 = String(valueOf("--confirm-backup-archive-sha256") || "").trim().toLowerCase();
 const semanticReceiptPath = String(valueOf("--semantic-receipt") || "").trim();
 const confirmedSemanticReceiptSha256 = String(valueOf("--confirm-semantic-receipt-sha256") || "").trim().toLowerCase();
+const ledgerDigestReceiptPath = String(valueOf("--ledger-digest-repair-receipt") || "").trim();
+const confirmedLedgerDigestReceiptSha256 = String(valueOf("--confirm-ledger-digest-repair-receipt-sha256") || "").trim().toLowerCase();
 const confirmedTargetFingerprint = String(valueOf("--confirm-target-fingerprint") || "").trim().toLowerCase();
 const actor = String(valueOf("--actor") || process.env.USERNAME || process.env.USER || "codex-release").trim().slice(0, 120);
-const writeEvidence = hasFlag("--write-evidence") || command === "apply" || command === "adopt";
+const writeEvidence = hasFlag("--write-evidence") || command === "apply" || command === "adopt" || command === "repair-ledger-digests";
 const includeApplied = hasFlag("--include-applied");
 const excludedForwardMigrations = new Set(
   Array.isArray(policy.database?.excludedForwardMigrations)
@@ -84,6 +87,7 @@ let onlySelectionReport = {
   dependencyClosureAdded: [],
 };
 let applyProgress = null;
+let ledgerRepairProgress = null;
 
 function hasFlag(name) {
   return args.includes(name);
@@ -1184,6 +1188,75 @@ async function adoptSemanticNoops() {
   writeResult(result);
 }
 
+async function repairLedgerDigests() {
+  if (!ledgerDigestReceiptPath) throw new Error("LEDGER_DIGEST_REPAIR_RECEIPT_REQUIRED");
+  if (selectedOnly.length || hasFlag("--replay-applied")) throw new Error("LEDGER_DIGEST_REPAIR_REQUIRES_FULL_MANIFEST");
+  const migrations = listMigrations();
+  const invalid = migrations.filter((migration) => !migration.valid);
+  if (invalid.length > 0) {
+    throw new Error(`MIGRATION_PLAN_INVALID:${invalid.map((item) => item.name).join(",")}`);
+  }
+  const manifest = migrationManifest(migrations);
+  if (confirmedManifestSha256 !== manifest.manifestSha256) throw new Error("MANIFEST_SHA256_CONFIRMATION_REQUIRED");
+  const bytes = verifiedFileBytes(path.resolve(root, ledgerDigestReceiptPath), "LEDGER_DIGEST_REPAIR_RECEIPT_UNREADABLE", 65536);
+  let receipt;
+  try { receipt = JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/u, "")); }
+  catch { throw new Error("LEDGER_DIGEST_REPAIR_RECEIPT_INVALID"); }
+  const contract = readJson(path.resolve(root, policy.database?.semanticContract || "deploy/policies/database-semantic-contract.v1.json"));
+  verifyExistingLedgerDigestRepair({ receipt, confirmedDigest: confirmedLedgerDigestReceiptSha256, manifest, migrations, contract });
+  const config = databaseConfig();
+  if (!config.configured || !config.host) throw new Error("DEPLOY_DATABASE_URL_NOT_CONFIGURED");
+  const writeTarget = confirmedWriteTarget(config);
+  if (receipt.productionIdentity.database !== writeTarget.database) throw new Error("LEDGER_DIGEST_REPAIR_LIVE_IDENTITY_MISMATCH");
+  const backup = confirmedDatabaseBackup(writeTarget);
+  migrations.forEach(verifiedMigrationSql);
+
+  const client = pgClient(config);
+  let locked = false;
+  let transactionOpen = false;
+  let results;
+  ledgerRepairProgress = { state: "pre-commit", repairedCount: 0 };
+  try {
+    await client.connect();
+    const target = await databaseTargetIdentity(client, config);
+    assertLiveWriteTarget(target, writeTarget);
+    await assertLedgerDigestRepairTarget(client, receipt.productionIdentity);
+    const { rows: [lock] } = await client.query("select pg_try_advisory_lock($1) as acquired", [ADVISORY_LOCK_ID]);
+    if (lock?.acquired !== true) throw new Error("LEDGER_DIGEST_REPAIR_LOCK_UNAVAILABLE");
+    locked = true;
+    migrations.forEach(verifiedMigrationSql);
+    confirmedDatabaseBackup(writeTarget);
+    await client.query("begin isolation level repeatable read");
+    transactionOpen = true;
+    await client.query("set local lock_timeout = '5s'");
+    results = await repairExistingLedgerDigests(client, { receipt, migrations });
+    ledgerRepairProgress.state = "commit-pending";
+    await client.query("commit");
+    transactionOpen = false;
+    ledgerRepairProgress = { state: "committed", repairedCount: results.repaired.length };
+  } finally {
+    if (transactionOpen) await client.query("rollback").catch(() => undefined);
+    if (locked) await client.query("select pg_advisory_unlock($1)", [ADVISORY_LOCK_ID]).catch(() => undefined);
+    await client.end().catch(() => undefined);
+  }
+  writeResult({
+    ok: true,
+    mode: command,
+    projectId: manifest.projectId,
+    manifestSha256: manifest.manifestSha256,
+    ledgerDigestReceiptSha256: receipt.digest,
+    targetFingerprint: confirmedTargetFingerprint,
+    backupReceipt: backup,
+    repairedVersions: results.repaired,
+    alreadyRepairedVersions: results.alreadyRepaired,
+    pendingVersions: results.pending,
+    committedMigrationSql: 0,
+    databaseWrites: results.repaired.length,
+    paidModelCalls: 0,
+    credentialsPrinted: false,
+  });
+}
+
 async function apply() {
   const migrations = listMigrations();
   const invalid = migrations.filter((migration) => !migration.valid);
@@ -1329,7 +1402,7 @@ function safeReleaseErrorCode(error) {
 }
 
 async function main() {
-  if (!["plan", "status", "semantic-check", "adopt", "apply"].includes(command)) {
+  if (!["plan", "status", "semantic-check", "adopt", "repair-ledger-digests", "apply"].includes(command)) {
     throw new Error("UNKNOWN_MIGRATION_COMMAND");
   }
   if (command === "apply") {
@@ -1342,6 +1415,10 @@ async function main() {
   }
   if (command === "adopt") {
     await adoptSemanticNoops();
+    return;
+  }
+  if (command === "repair-ledger-digests") {
+    await repairLedgerDigests();
     return;
   }
   await plan();
@@ -1366,8 +1443,14 @@ main().catch((error) => {
       committedMigrations: applyProgress?.committedMigrations || [],
       ledgerRecordedMigrations: applyProgress?.ledgerRecordedMigrations || [],
     } : {}),
+    ...(command === "repair-ledger-digests" ? {
+      ledgerCommitState: ledgerRepairProgress?.state || "preflight",
+      commitOutcomeUnknown: ledgerRepairProgress?.state === "commit-pending",
+    } : {}),
     databaseWrites: command === "apply"
       ? (applyProgress?.committedMigrations?.length || 0) + (applyProgress?.ledgerRecordedMigrations?.length || 0)
+      : command === "repair-ledger-digests" && ledgerRepairProgress?.state === "commit-pending" ? null
+      : command === "repair-ledger-digests" ? ledgerRepairProgress?.repairedCount || 0
       : 0,
     paidModelCalls: 0,
     credentialsPrinted: false,

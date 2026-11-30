@@ -50,6 +50,15 @@ export function getVideoTokenPublicPricing(model: PricingModel): {
   const priceVersion = `video_token_sale.v1:${JSON.stringify(salePricesPerMillion)}`;
   return { salePricesPerMillion, priceVersion };
 }
+
+export function getVideoTokenCheckoutRates(model: PricingModel) {
+  const protocol = record(model.api_protocol_config);
+  const sale = prices(protocol?.token_sale_prices_per_million);
+  const cost = prices(protocol?.token_cost_prices_per_million);
+  if (!sale || !cost || Object.keys(sale).length !== Object.keys(cost).length
+      || Object.entries(sale).some(([key, rate]) => !Object.hasOwn(cost, key) || rate < cost[key])) return undefined;
+  return { token_sale_prices_per_million: sale, token_cost_prices_per_million: cost };
+}
 function decimal(value: number): { integer: bigint; scale: number } {
   const [mantissa, exponent = "0"] = String(value).toLowerCase().split("e");
   const [whole, fraction = ""] = mantissa.split(".");

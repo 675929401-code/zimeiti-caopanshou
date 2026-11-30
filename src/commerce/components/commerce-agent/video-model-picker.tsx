@@ -4,8 +4,7 @@ import {useLayoutEffect,useRef,useState} from 'react';
 import {videoPickerProfile,videoFamilyIcons} from '../../shared/video-picker-catalog';
 
 type Choice = {
-  id:string; displayName:string; capabilities:Record<string,unknown>; generationReady?:boolean;
-  modeCompatible?:boolean; modeIncompatibleReasons?:string[]; readinessMessage?:string; configurationHint?:string;
+  id:string; displayName:string; generationReady?:boolean;
 };
 type Props = {items:Choice[];selected:string;onSelect:(id:string)=>void;onClose:()=>void};
 
@@ -38,13 +37,10 @@ export function CommerceVideoPicker({items,selected,onSelect,onClose}:Props) {
     <div className="ca-video-model-rows" ref={list}>
       {entries.map(entry=>{
         const {model,profile}=entry;
-        const issue=model.modeCompatible===false?model.modeIncompatibleReasons?.join('、'):undefined;
-        const status=issue||(model.generationReady===false?model.readinessMessage:'');
         const description=profile?.detail||'';
         return <button type="button" key={model.id} data-family={familyOf(entry)} data-model-id={model.id}
           data-generation-ready={model.generationReady===true} aria-pressed={model.id===selected}
-          title={[model.displayName,status].filter(Boolean).join(' · ')}
-          aria-label={['选择模型 '+model.displayName,status].filter(Boolean).join('，')}
+          aria-label={'选择模型 '+model.displayName}
           onClick={()=>{onSelect(model.id);onClose();}}>
           <span className="ca-video-brand-tile">{profile&&<img src={videoFamilyIcons[profile.family]} alt=""/>}</span>
           <span className="ca-video-option-copy"><span className="ca-video-option-name">{model.displayName}{profile?.name==='Seedance-2.5-Flash'&&<span className="ca-video-new">NEW</span>}</span>

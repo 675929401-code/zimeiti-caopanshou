@@ -7,8 +7,8 @@ import { api } from './runtime-ui';
 import { AnchoredPanel } from './reference-ui';
 import type { DetailConfig } from '../../server/detail-set-schema';
 
-type ModelOption = { id: string; displayName: string; modeCompatible: boolean; capabilities?: { detailImageQualities?: string[]; detailDefaultQuality?: string; resolutionOptions?: string[] }; modeIncompatibleReasons?: string[] };
-type Catalog = { models: ModelOption[]; userSelectable: boolean; defaultModelId: string | null; configurationMessage?: string };
+type ModelOption = { id: string; displayName: string; modeCompatible: boolean; capabilities?: { detailImageQualities?: string[]; detailDefaultQuality?: string; resolutionOptions?: string[] } };
+type Catalog = { models: ModelOption[]; userSelectable: boolean; defaultModelId: string | null };
 
 export function DetailOutputControls({config, disabled, references, change}: {
   config: DetailConfig; disabled: boolean; references: number; change: (patch: Partial<DetailConfig>) => void;
@@ -39,19 +39,17 @@ export function DetailOutputControls({config, disabled, references, change}: {
   const staleQuality = !!catalog && !!config.image_quality && !qualities.includes(config.image_quality);
   return <div className="cs-detail-output-controls">
     <button type="button" data-popover-trigger aria-label="模型" aria-expanded={open==='model'} disabled={disabled}
-      onClick={() => setOpen(open==='model' ? null : 'model')}><small>模型</small><b>{activeName || (failure?'目录读取失败':!catalog?'读取中…':config.image_model_id?'已选模型暂不可用':'后台默认模型')}</b><ChevronDown size={14}/></button>
+      onClick={() => setOpen(open==='model' ? null : 'model')}><small>模型</small><b>{activeName || (failure?'加载失败':!catalog?'读取中…':config.image_model_id?'请重新选择':'默认模型')}</b><ChevronDown size={14}/></button>
     <button type="button" data-popover-trigger aria-label="图片设置" aria-expanded={open==='settings'} disabled={disabled}
       onClick={() => setOpen(open==='settings' ? null : 'settings')}><small>图片设置</small><b>{[config.resolution, qualityLabel, config.output_format].filter(Boolean).join(' · ')}</b><ChevronDown size={14}/></button>
     {open && <AnchoredPanel onClose={() => setOpen(null)} label={open==='model'?'商详出图模型':'商详图片设置'} className={'cs-detail-output-panel'+(open==='settings'?' cs-detail-settings-panel':'')}>
       {open==='model' ? <>
         <strong>商详出图模型</strong>
         {failure && <button type="button" onClick={() => setAttempt(n=>n+1)}>重新读取模型目录</button>}
-        {catalog?.configurationMessage && <p>{catalog.configurationMessage}</p>}
-        {catalog?.userSelectable || config.image_model_id ? <button type="button" aria-pressed={!config.image_model_id} onClick={() => {change({image_model_id:undefined,image_quality:undefined});setOpen(null);}}>使用后台默认模型</button> : null}
+        {catalog?.userSelectable || config.image_model_id ? <button type="button" aria-pressed={!config.image_model_id} onClick={() => {change({image_model_id:undefined,image_quality:undefined});setOpen(null);}}>使用默认模型</button> : null}
         {catalog?.models.map(model => <button key={model.id} type="button" aria-pressed={model.id===activeId}
-          disabled={!catalog.userSelectable || !model.modeCompatible} title={model.modeIncompatibleReasons?.join('、')}
+          disabled={!catalog.userSelectable || !model.modeCompatible} title={!model.modeCompatible?'请调整图片设置':undefined}
           onClick={() => {change({image_model_id:model.id,image_quality:undefined});setOpen(null);}}>{model.displayName}</button>)}
-        {catalog && !catalog.userSelectable && <p>管理员已为商详出图指定模型。</p>}
       </> : <>
         <div className="cs-output-setting" role="group" aria-label="分辨率">
           <div className="cs-output-title">分辨率</div>

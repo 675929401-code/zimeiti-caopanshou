@@ -6,6 +6,8 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { canonicalJson, sha256, validateOrigin, getJson, compareRows, projectCatalog, projectModels, compareModelSections, projectOwnerDiagnostics, compareOwnerDiagnostics } from './lib/public-configuration-parity.mjs';
 import { parseArgs, loadSourceContract, buildReport } from './compare-public-configuration-readonly.mjs';
+import { projectCommerceModels, projectCommerceRelease, projectMarketplaceNavigation, compareEffectiveSection } from './lib/public-configuration-parity.mjs';
+import { captureNativeConfiguration, nativeConfigurationPlan, nativeReleaseInventories } from './lib/native-configuration-release.mjs';
 
 let passed = 0;
 const check = async (name, work) => { await work(); passed++; console.log(`PASS ${name}`); };
@@ -231,4 +233,115 @@ await check('canonical source surface contract loads without app initialization 
   assert.equal(typeof source.displayCategory, 'function'); assert.equal(typeof source.getAgentNavigationKey, 'function');
 });
 
+const commerceFixture = (id) => ({
+  models: [{ ...model, id, displayName: 'Magi-2', selectionAvailable: true, selectionCompatible: true,
+    modeCompatible: true, configurationSelectable: true, generationReady: true,
+    memberChannelIds: ['private-fixture-channel'], memberBilling: { unit: 'count', unitPrice: 1 } }],
+  defaultModelId: id, defaultCompatibleModelId: id, configurationReady: true, userSelectable: true,
+  compatibleCount: 1, generationReadyCount: 1,
+});
+await check('Commerce audit compares defaults and readiness without exposing channel IDs', () => {
+  const left = projectCommerceModels(commerceFixture('left'));
+  const right = commerceFixture('right');
+  assert.equal(compareModelSections(left, projectCommerceModels(right)).status, 'EQUAL');
+  assert.equal(compareEffectiveSection(left, projectCommerceModels(right)).status, 'EQUAL');
+  assert.ok(!JSON.stringify(left).includes('private-fixture-channel'));
+  right.models[0].generationReady = false;
+  right.generationReadyCount = 0;
+  right.defaultCompatibleModelId = null;
+  assert.equal(compareModelSections(left, projectCommerceModels(right)).status, 'DIFFERENT');
+  assert.equal(compareEffectiveSection(left, projectCommerceModels(right)).status, 'DIFFERENT');
+  assert.throws(() => projectCommerceModels({ ...right, defaultModelId: 'absent' }), /COMMERCE_DEFAULT_MODEL_INVALID/u);
+});
+await check('fewer Commerce models and absent published manifest block authenticated strict checks', async () => {
+  const commerceRoute = '/api/commerce/models?kind=video';
+  const ownerRoute = '/api/admin/commerce/releases';
+  const auditContract = { ...contract, effectiveEndpoints: [
+    { id: 'commerceVideo720P', route: commerceRoute, models: true, commerceSession: true, project: projectCommerceModels },
+    { id: 'commerceRelease', route: ownerRoute, owner: true, project: projectCommerceRelease },
+  ] };
+  const fixture = fixtureRequest((result, origin, route) => {
+    const isLeft = origin.includes('127.0.0.1');
+    if (route === ownerRoute) result.body = { ok: true, current: isLeft
+      ? { releaseId: 'local-release', releaseVersion: 112, manifestSha256: sha256('manifest'), manifest: {} } : null };
+    if (route === commerceRoute) result.body = isLeft ? commerceFixture('left') : {
+      ...commerceFixture('right'), models: [], defaultModelId: null, defaultCompatibleModelId: null,
+      compatibleCount: 0, generationReadyCount: 0,
+    };
+  });
+  const cookie = 'commerce_session=' + 'b'.repeat(64);
+  const authOptions = { ...options, audience: 'authenticated', includeOwnerDiagnostics: true,
+    requireOwnerDiagnostics: true, leftToken: 'left', rightToken: 'right' };
+  const report = await buildReport({ ...authOptions, leftCommerceCookie: cookie, rightCommerceCookie: cookie }, auditContract, fixture.request);
+  assert.equal(report.evaluation.exitCode, 1);
+  assert.ok(report.evaluation.blockers.includes('commerceVideo720P:DIFFERENT'));
+  assert.ok(report.evaluation.blockers.includes('commerceRelease:DIFFERENT'));
+  assert.deepEqual(report.comparison.effective.commerceVideo720P.models.counts, { left: 1, right: 0 });
+  assert.ok(fixture.calls.filter(call => call.route === commerceRoute).every(call => call.options.diagnosticHeaders.cookie === cookie && !call.options.token));
+  assert.ok(fixture.calls.filter(call => call.route !== commerceRoute).every(call => !call.options.diagnosticHeaders.cookie));
+  assert.ok(!JSON.stringify(report).includes(cookie));
+  const missingSession = await buildReport(authOptions, auditContract, fixture.request);
+  assert.ok(missingSession.evaluation.blockers.includes('commerceVideo720P:UNVERIFIED'));
+});
+await check('navigation audit detects visibility and order changes independently of revision', () => {
+  const entries = ['models', 'settings'].map(key => ({ key, label: key, route: '/' + key, featureKey: key, enabled: true }));
+  const left = projectMarketplaceNavigation({ revision: 1, entries });
+  assert.equal(compareEffectiveSection(left, projectMarketplaceNavigation({ revision: 9, entries })).status, 'EQUAL');
+  assert.equal(compareEffectiveSection(left, projectMarketplaceNavigation({ entries: [...entries].reverse() })).status, 'DIFFERENT');
+  assert.throws(() => projectMarketplaceNavigation({ entries: [...entries, entries[0]] }), /DUPLICATE_ID/u);
+});
+await check('native exporter pins both environments and rejects incomplete or concurrent native state', async () => {
+  const source='R-native';
+  const releaseId='11111111-1111-4111-8111-111111111111';
+  const workspaceId='22222222-2222-4222-8222-222222222222';
+  const pool={models:[{id:'video-sample',kind:'video',name:'Sample',catalogState:'enabled',endpoint:'https://example.test',credentialRef:'env://FIXTURE_PRIVATE_REFERENCE'}]};
+  const workspace={modelPoolRelease:{releaseId,snapshotSha256:sha256(pool)},surfaces:{'image-workbench':{kind:'video',assignedModelIds:['video-sample'],orderedModelIds:['video-sample']}}};
+  const wrap=(id,snapshot)=>({ok:true,current:{id,snapshot,snapshot_sha256:sha256(snapshot),release_version:1,status:'published',is_current:true}});
+  const nativeEndpoints={
+    '/api/version':{sourceVersion:source},
+    '/api/admin/model-pool-releases':wrap(releaseId,pool),
+    '/api/admin/workspace-model-releases':wrap(workspaceId,workspace),
+    '/api/admin/commerce':{ok:true,current:null},
+    '/api/admin/commerce/releases':{ok:true,current:null},
+    '/api/admin/workspace-models/navigation':{published:{revision:0,entries:[]}},
+    '/api/admin/credential-health':{summary:{total:1},policy:{plaintextCredentialReturned:false},credentials:[{kind:'video',modelId:'video-sample',configured:true,validationStatus:'verified'}]},
+    '/api/admin/configuration-identity':{modelPoolRelease:{identity:workspace.modelPoolRelease},workspaceModelRelease:{identity:{releaseId:workspaceId,snapshotSha256:sha256(workspace)}}},
+  };
+  const read=route=>Promise.resolve({ok:true,body:nativeEndpoints[route]});
+  const contract={normalizePlatformConfigurationSnapshot:(_, snapshot)=>snapshot,configurationSha256:sha256,validateWorkspaceModelSnapshot:()=>({ok:true})};
+  const captured=await captureNativeConfiguration(read,contract,source);
+  const evidence=nativeReleaseInventories('local',captured,{path:'evidence.json',sha256:sha256('file')},new Date().toISOString());
+  assert.equal(evidence.find(item=>item.domain==='workspaces').items[0].dependencies[0].id,'video:video-sample');
+  assert.ok(!JSON.stringify(captured).includes('FIXTURE_PRIVATE_REFERENCE'));
+  assert.equal(nativeConfigurationPlan(captured,captured).blockers.length,0);
+  const missing=clone(captured);
+  delete missing.credentials['video:video-sample'];
+  assert.ok(nativeConfigurationPlan(captured,missing).blockers.includes('PRODUCTION_MODEL_CREDENTIALS_REQUIRE_PREFLIGHT'));
+  const alternative=clone(captured);
+  alternative.pool.sha256=sha256('production-pool');
+  alternative.pool.objects[0].id='video:production-channel';
+  alternative.credentials={'video:production-channel':{configured:true,validation:'verified'}};
+  const distinct={
+    schema:'zimeiti-distinct-model-routes.v1', localPoolSha256:captured.pool.sha256,
+    productionPoolSha256:alternative.pool.sha256,evidenceSha256:sha256('review-record'),
+    decisions:[{id:'video:video-sample',preserveProductionIds:['video:production-channel'],reason:'distinct-configuration-and-credential-reference'}],
+  };
+  assert.ok(nativeConfigurationPlan(captured,alternative).blockers.includes('MODEL_IDS_REQUIRE_EXPLICIT_MAPPING'));
+  const accepted=nativeConfigurationPlan(captured,alternative,distinct);
+  assert.equal(accepted.models[0].action,'create');
+  assert.equal(accepted.models[0].requiresCredentialPreflight,true);
+  assert.equal(accepted.models[0].requiresTargetValidation,true);
+  assert.deepEqual(accepted.productionOnlyModels,['video:production-channel']);
+  assert.ok(!accepted.blockers.includes('MODEL_IDS_REQUIRE_EXPLICIT_MAPPING'));
+  assert.throws(()=>nativeConfigurationPlan(captured,alternative,{...distinct,productionPoolSha256:sha256('changed')}),/DISTINCT_MODEL_ROUTE_POOL_CHANGED/u);
+  const stale=clone(distinct);
+  stale.decisions[0].preserveProductionIds=['video:other-channel'];
+  assert.throws(()=>nativeConfigurationPlan(captured,alternative,stale),/DISTINCT_MODEL_ROUTE_CANDIDATES_CHANGED/u);
+  stale.decisions[0].id='video:other-local';
+  assert.throws(()=>nativeConfigurationPlan(captured,alternative,stale),/DISTINCT_MODEL_ROUTE_LOCAL_ID_CHANGED/u);
+  assert.throws(()=>nativeConfigurationPlan(captured,alternative,{...distinct,decisions:[...distinct.decisions,...distinct.decisions]}),/NATIVE_OBJECT_ID_COLLISION/u);
+  nativeEndpoints['/api/admin/configuration-identity'].workspaceModelRelease.identity.releaseId=releaseId;
+  await assert.rejects(captureNativeConfiguration(read,contract,source),/PUBLISHED_CONFIGURATION_CHANGED_DURING_READ/u);
+  await assert.rejects(captureNativeConfiguration(read,contract,'absent'),/SOURCE_VERSION_NOT_PINNED/u);
+});
 console.log(JSON.stringify({ passed: true, cases: passed, networkRequests: 0, databaseQueries: 0, writes: 0, providerCalls: 0 }));

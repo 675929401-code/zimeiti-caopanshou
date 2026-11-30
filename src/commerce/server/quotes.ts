@@ -25,9 +25,12 @@ import {assertFrozenPrequoteSelection,selectPrequoteModel,type PrequoteModelSele
 import {resolveOperationPrompt} from './prompts';
 import {resolveCommercePromptPackageIdentity,sameCommercePromptPackageIdentity} from './prompt-package-identity';
 import { verifyAssistApplication } from './prompt-assist-claim';
+import {createVideoTokenQuote,type VideoTokenQuoteSnapshot} from '@/lib/video-token-billing';
+import type {VideoTokenBillingRequest} from '@/lib/video-model-capabilities';
+import type {Model} from './models';
 
-type QuoteInput = Omit<JobInput, 'requestId'>;
-type StoredQuote = CommerceQuoteSnapshot & { input: QuoteInput; taskRequestId?: string; routeVersion?: number; promptVersionId?: string; promptPackage:CommercePromptPackageIdentity; modelSelection: PrequoteModelSelectionSnapshot };
+type QuoteInput = Omit<JobInput, 'requestId'> & { tokenBilling?: VideoTokenBillingRequest };
+type StoredQuote = CommerceQuoteSnapshot & { input: QuoteInput; taskRequestId?: string; routeVersion?: number; promptVersionId?: string; promptPackage:CommercePromptPackageIdentity; modelSelection: PrequoteModelSelectionSnapshot; tokenCheckout?:VideoTokenQuoteSnapshot };
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const INPUT_KEYS = new Set([
@@ -35,7 +38,7 @@ const INPUT_KEYS = new Set([
   'imageReferenceDocument', 'imageRevisionQuoteId', 'conversationId', 'purpose', 'director', 'spokenLanguage',
   'scriptDuration', 'parentJobId', 'regenerationOf', 'requestedAspectRatio', 'imageQuality', 'promptOrigin', 'assistQuoteId',
   'creativeEvidenceId', 'assistApplicationId', 'directorTurn', 'directorApplicationId', 'generateAudio',
-  'detailQuoteId', 'detailRunId', 'detailRowId', 'depthQuoteId', 'depthSnapshot', 'configuredFields',
+  'detailQuoteId', 'detailRunId', 'detailRowId', 'depthQuoteId', 'depthSnapshot', 'configuredFields', 'tokenBilling',
 ]);
 
 function parseInput(raw: unknown): QuoteInput {
@@ -46,7 +49,33 @@ function parseInput(raw: unknown): QuoteInput {
   const unknown = Object.keys(source).filter((key) => !INPUT_KEYS.has(key));
   if (unknown.length) throw Error(`报价包含不支持的字段：${unknown.slice(0, 3).join('、')}`);
   if (!['agent', 'image', 'video'].includes(String(source.kind)) || typeof source.prompt !== 'string') throw Error('报价参数无效');
+  if (source.tokenBilling !== undefined) {
+    const consent = source.tokenBilling as Partial<VideoTokenBillingRequest>;
+    if (source.kind !== 'video' || !consent || typeof consent !== 'object' || Array.isArray(consent)
+      || Object.keys(consent).some(key => key!=='maxChargeYuan'&&key!=='priceVersion')
+      || typeof consent.maxChargeYuan !== 'number' || typeof consent.priceVersion !== 'string') throw Error('视频扣款上限无效');
+  }
   return structuredClone(source) as QuoteInput;
+}
+
+function tokenCheckoutFor(input: QuoteInput, model: Model, route: ReturnType<typeof resolveOperation>, hasReferenceVideo: boolean) {
+  if (model.billingUnit !== 'token') {
+    if (input.tokenBilling) throw Error('模型计费方式已变化，请重新报价');
+    return undefined;
+  }
+  if (input.kind !== 'video' || route.id !== 'video.generate' || input.rollingPlan || model.source !== 'main' || !model.tokenRates) {
+    throw Error('该次视频任务不支持按实际用量结算，请重新选择设置');
+  }
+  if (!input.tokenBilling) throw Error('请先填写本次视频的最高扣款金额');
+  try {
+    return createVideoTokenQuote({api_protocol_config:model.tokenRates}, {
+      resolution:String(input.resolution||'').toLowerCase(), hasReferenceVideo,
+      maxChargeYuan:input.tokenBilling.maxChargeYuan, priceVersion:input.tokenBilling.priceVersion,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'VIDEO_TOKEN_PRICE_VERSION_CHANGED') throw Error('视频单价已变化，请刷新模型后重新报价');
+    throw Error('视频费用确认失败，请核对扣款上限和视频设置');
+  }
 }
 
 function fingerprint(input: QuoteInput): string {
@@ -76,6 +105,7 @@ async function publicQuote(quote: StoredQuote, options: { skipHold?: boolean } =
     inputFingerprint: quote.inputFingerprint,
     model: { ...(quote.input.kind==='video'?{id:quote.modelId}:{}), displayName: quote.modelDisplayName },
     billingUnit: quote.billingUnit,
+    ...(quote.tokenCheckout ? {maxChargeYuan:quote.tokenCheckout.maxChargeYuan,priceVersion:quote.tokenCheckout.priceVersion} : {}),
     quantity: quote.quantity,
     unitPrice: quote.unitPrice,
     payableTotal: quote.payableTotal,
@@ -116,6 +146,7 @@ export async function createCommerceQuote(owner: string, raw: unknown, internal:
   const referenceAssets=(input.references||[]).map((ref)=>{const asset=readAsset(ref.id,owner);if(!asset)throw Error('报价引用的素材不存在或不属于当前账号');return asset;});
   const selected=selectPrequoteModel(route,await models(input.kind as Kind),{
     requireCuratedMainCatalog:catalogDirect,
+    allowVideoToken:route.id==='video.generate'&&!!input.tokenBilling,
     requireImageParsing:input.kind==='agent'&&referenceAssets.some((asset)=>asset.type.startsWith('image/')||asset.type.startsWith('video/')),
   });
   const model=selected.model;
@@ -133,13 +164,14 @@ export async function createCommerceQuote(owner: string, raw: unknown, internal:
   if(input.kind==='video'){const productIssue=route.id==='video.generate'&&commerceProductInputIssue(model.capabilities,!!input.references?.some(r=>r.slot==='first-frame'));if(productIssue)throw Error(productIssue);assertVideoReferenceCapabilities(model.capabilities,referenceAssets,input.references);const inputBillingIssue=videoInputBillingIssue(model,referenceAssets.filter(asset=>asset.type.startsWith('video/')).length);if(inputBillingIssue)throw Error(inputBillingIssue);await validateVideoReferenceDimensions(model,referenceAssets);if(input.rollingPlan)assertRollingTailFrameCapacity(model.capabilities,referenceAssets);if(persist)for(const asset of [...new Map(referenceAssets.map(value=>[value.id,value])).values()])await ensureProviderReference(asset);}
   const published = currentPublishedCommerceConfiguration();
   if (published && !catalogDirect) await requireCommerceModelAcceptance(model);
-  const quantity = billingQuantity(input, model);
-  const totalCost = quoteCost(input, model);
-  const payable = quotePrice(input, model);
-  if (payable < totalCost) throw Error('模型售价低于成本，已停止报价');
+  const tokenCheckout=tokenCheckoutFor(input,model,route,referenceAssets.some(asset=>asset.type.startsWith('video/')));
+  const quantity = tokenCheckout ? 0 : billingQuantity(input, model);
+  const totalCost = tokenCheckout ? 0 : quoteCost(input, model);
+  const payable = tokenCheckout?.maxChargeYuan ?? quotePrice(input, model);
+  if (!tokenCheckout && payable < totalCost) throw Error('模型售价低于成本，已停止报价');
   if (payable === 0 && model.capabilities.explicitlyFree !== true) throw Error('0 元模型未显式标记免费，已停止报价');
-  const unitCost = commerceUnitRate(input,model,'cost');
-  const unitPrice = commerceUnitRate(input,model,'sale');
+  const unitCost = tokenCheckout?.costYuanPerMillionTokens ?? commerceUnitRate(input,model,'cost');
+  const unitPrice = tokenCheckout?.saleYuanPerMillionTokens ?? commerceUnitRate(input,model,'sale');
   const cardKey = input.purpose === 'director' ? findDirectorCard(input.director || '')?.key : undefined;
   const card = cardKey ? published?.cards.find((item) => item.stableKey === cardKey) : undefined;
   const publishedRoute = published?.routes.find((item) => item.operationId === route.id);
@@ -152,8 +184,9 @@ export async function createCommerceQuote(owner: string, raw: unknown, internal:
     ...(card ? { cardVersionId: card.id } : {}), input, inputFingerprint: fingerprint(input),
     modelId: model.id, modelDisplayName: model.displayName, modelConfigHash: model.configHash,
     modelSelection:selected.snapshot,
-    billingUnit: fixedQuoteUnit(model), quantity, unitCost, estimatedTotalCost: totalCost, unitPrice,
-    payableTotal: payable, profitAmount: Math.round((payable - totalCost) * 10000) / 10000,
+    billingUnit: tokenCheckout ? 'token' : fixedQuoteUnit(model), quantity, unitCost, estimatedTotalCost: totalCost, unitPrice,
+    ...(tokenCheckout?{tokenCheckout}:{}),
+    payableTotal: payable, profitAmount: tokenCheckout ? 0 : Math.round((payable - totalCost) * 10000) / 10000,
     profitRate: totalCost > 0 ? Math.round(((payable - totalCost) / totalCost) * 1000000) / 10000 : null,
     currency: 'CNY', ...(published ? { releaseId: published.releaseId, releaseVersion: published.releaseVersion, manifestSha256: published.manifestSha256 } : {}),
     ...(publishedRoute ? { routeVersion: publishedRoute.version } : {}), ...(publishedPrompt ? { promptVersionId: publishedPrompt.id } : {}), promptPackage,
@@ -181,7 +214,12 @@ function assertSnapshotCurrent(quote: StoredQuote, input: QuoteInput, route: Ret
   const currentPackage = resolveCommercePromptPackageIdentity(input, {prompt: currentPrompt, promptVersionId: publishedPrompt?.id, authority: publishedPrompt ? 'published-release' : catalogDirect ? 'curated-main-catalog' : 'legacy-local'});
   if(!sameCommercePromptPackageIdentity(quote.promptPackage,currentPackage))throw Error('报价对应的提示词或技能版本已经变化，请重新报价');
   if (route.id !== quote.operationId || model.id !== quote.modelId || model.configHash !== quote.modelConfigHash) throw Error('报价对应的模型路由已经变化，请重新报价');
-  if (billingQuantity(input, model) !== quote.quantity || quoteCost(input, model) !== quote.estimatedTotalCost || quotePrice(input, model) !== quote.payableTotal) throw Error('报价对应的模型价格已经变化，请重新报价');
+  if (quote.tokenCheckout) {
+    const assets=(input.references||[]).map(ref=>readAsset(ref.id,quote.owner));
+    if (assets.some(asset=>!asset)) throw Error('报价引用素材已变化，请重新报价');
+    const currentToken=tokenCheckoutFor(input,model,route,assets.some(asset=>asset?.type.startsWith('video/')));
+    if (!currentToken||stableJson(currentToken)!==stableJson(quote.tokenCheckout)) throw Error('报价对应的模型价格已经变化，请重新报价');
+  } else if (billingQuantity(input, model) !== quote.quantity || quoteCost(input, model) !== quote.estimatedTotalCost || quotePrice(input, model) !== quote.payableTotal) throw Error('报价对应的模型价格已经变化，请重新报价');
 }
 
 export async function confirmCommerceQuote(owner: string, raw: { quoteId?: unknown; clientRequestId?: unknown; inputFingerprint?: unknown }): Promise<Job> {
@@ -216,7 +254,8 @@ export async function confirmCommerceQuote(owner: string, raw: { quoteId?: unkno
   assertSnapshotCurrent(quote, quote.input, route, model);
   const confirmation = claim(`${owner}:commerce-quote:${quote.id}`, quote.inputFingerprint, clientRequestId);
   if (!confirmation.created && confirmation.id !== clientRequestId) throw Error('该报价已由另一客户端请求确认');
-  const value = await createJob(owner, { ...quote.input, requestId: quote.taskRequestId || quote.id },undefined,{quotedModelSelection:{quoteId:quote.id,operationId:quote.operationId,routeRevision:route.revision,modelId:quote.modelId,modelConfigHash:quote.modelConfigHash,snapshot:quote.modelSelection},quotedPromptPackage:quote.promptPackage,quoteBinding:{quoteId:quote.id,inputFingerprint:quote.inputFingerprint,clientRequestId}});
+  const {tokenBilling:_confirmedTokenConsent,...jobInput}=quote.input;
+  const value = await createJob(owner, { ...jobInput, requestId: quote.taskRequestId || quote.id },undefined,{quotedModelSelection:{quoteId:quote.id,operationId:quote.operationId,routeRevision:route.revision,modelId:quote.modelId,modelConfigHash:quote.modelConfigHash,snapshot:quote.modelSelection},quotedPromptPackage:quote.promptPackage,quoteBinding:{quoteId:quote.id,inputFingerprint:quote.inputFingerprint,clientRequestId,tokenCheckout:quote.tokenCheckout}});
   put('commerce-quotes', quote.id, owner, { ...quote, status: 'consumed', clientRequestId, jobId: value.id });
   return value;
 }

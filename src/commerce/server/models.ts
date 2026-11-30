@@ -1,4 +1,5 @@
 import type {CommerceImageRates,CommerceVideoSecondRates} from "./main-site-model-pricing";
+import type {getVideoTokenCheckoutRates} from "@/lib/video-token-billing";
 import {consumeChatStream} from './chat-stream';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -7,7 +8,7 @@ import {runtimeDir,list,put,get} from './store';
 import {PROTOCOLS} from './providers';
 import {toPublicModelId,type PublicModelKind} from '../../lib/public-model-dto';
 export type Kind='agent'|'image'|'video';
-export type Model={id:string;displayName:string;kind:Kind;source:'main'|'custom';publicPrice:number;costPrice:number|null;billingUnit:'per_use'|'output_second'|'token';secondRates?:CommerceVideoSecondRates;imageRates?:CommerceImageRates;configHash:string;capabilities:Record<string,unknown>;protocol?:string;endpoint?:string;modelName?:string;internalModelId?:string;provider?:string;enabled?:boolean;secret?:string;verifiedAt?:number|string|null;};
+export type Model={id:string;displayName:string;kind:Kind;source:'main'|'custom';publicPrice:number;costPrice:number|null;billingUnit:'per_use'|'output_second'|'token';secondRates?:CommerceVideoSecondRates;imageRates?:CommerceImageRates;tokenRates?:ReturnType<typeof getVideoTokenCheckoutRates>;configHash:string;capabilities:Record<string,unknown>;protocol?:string;endpoint?:string;modelName?:string;internalModelId?:string;provider?:string;enabled?:boolean;secret?:string;verifiedAt?:number|string|null;};
 const paths={image:'/api/cover-models?surface=commerce-agent',video:'/api/video/models?surface=commerce-production-library',agent:'/api/llm-models'};
 export const mainOrigin=()=>process.env.MAIN_MODEL_ORIGIN||`http://127.0.0.1:${process.env.PORT||'5000'}`;
 export async function assertMainGatewayReady(){let key:string;try{key=(await fs.readFile(path.join(runtimeDir(),'main-gateway.key'),'utf8')).trim();}catch{throw Error('主站模型桥接尚未绑定，请在后台查看连接状态。');}if(!key)throw Error('主站模型桥接密钥为空，请在后台重新绑定。');let origin:URL;try{origin=new URL(mainOrigin());}catch{throw Error('主站模型桥接地址无效');}if(!['http:','https:'].includes(origin.protocol)||origin.username||origin.password||origin.search||origin.hash)throw Error('主站模型桥接地址无效');return {key,origin:origin.origin};}

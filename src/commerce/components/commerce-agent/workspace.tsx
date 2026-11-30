@@ -1,5 +1,6 @@
 'use client';
 import { toApisStandardNativeSize } from "@/lib/toapis-image-contract";
+import {parseVideoTokenMaxCharge,type VideoTokenBillingRequest} from '@/lib/video-model-capabilities';
 import {isMemberChatSkill} from '@/commerce/shared/member-chat-skills';
 import {workspaceInputs} from '@/commerce/shared/transient-workspace';
 import {WorkspaceRoleUpload} from './workspace-role-upload';
@@ -84,8 +85,7 @@ const DetailSetStudio = dynamic(() => import('./detail-set-studio').then(module 
 const DepthVideoCloneStudio = dynamic(() => import('./depth-video-clone-studio').then(module => module.DepthVideoCloneStudio), { ssr: false, loading: () => <div className="ca-empty" role="status">正在加载深度复刻…</div> });
 type Model = { id: string; memberResolutionOptions?:string[]; memberChannelIds?:string[]; agentPreferenceRank?:number; selectionId?: string; displayName: string; publicPrice: number; memberBilling?:import('../../shared/video-picker-catalog').MemberVideoBilling; capabilities: Record<string, unknown>; verified?: boolean; generationReady?: boolean; readinessMessage?: string; configurationSelectable?: boolean; selectionAvailable?: boolean; selectionCompatible?: boolean; selectionIncompatibleReasons?: string[]; modeCompatible?: boolean; modeIncompatibleReasons?: string[]; curatedProfileId?: string; curatedStatus?: string; tier?: number; tierLabel?: string };
 type ModelKind = 'image' | 'video' | 'agent';
-type CuratedProfile = { id: string; kind: ModelKind; label: string; status: 'selectable' | 'pending' | 'missing'; userVisible: boolean; boundModelId?: string | null; boundModelName?: string | null; statusMessage?: string; role?: string };
-type ModelCatalogState = { configurationReady: boolean; configurationMessage: string; userSelectable: boolean; generationReadyCount: number; error: string; curatedProfiles: CuratedProfile[] };
+type ModelCatalogState = { configurationReady: boolean; userSelectable: boolean; error: string };
 type Material = { serverId?: string; id: string; name: string; url: string; type: string; size: number; slot: string };
 type Product = { name: string; audience: string; sellingPoints: string; specifications: string; language: string };
 type Draft = { id: string; number?: number; title: string; kind: 'image' | 'video' | 'agent'; prompt: string; skillId: string; createdAt: number; modelId: string; aspectRatio: string; resolution: string; format: string; imageQuality?: DetailImageQuality; duration: number; materials: Array<{ id: string; name: string; type: string; slot: string;serverId?:string }>; imageReferenceDocument?:ImageReferenceDocument; scriptSourceJobId?:string; assistApplication?:AssistApplication; directorApplication?:DirectorApplication; helperConversationId?:string; helperMode?:boolean; helperPrompt?:string; scriptLanguage?:string; scriptDuration?:number; generateAudio?:boolean; director?: string; agent?: { scenarioId: string; product: Product; panels: string[]; confirmed: boolean } };
@@ -94,15 +94,22 @@ type SpeechRecognitionLike = { lang: string; interimResults: boolean; continuous
 const DIRECTOR_NAV_STORAGE_KEY = 'ca-director-nav-collapsed';
 const accepts = (slot: MaterialSlot) => slot.kinds.map(kind => kind === 'image' ? 'image/png,image/jpeg,image/webp' : kind === 'video' ? 'video/mp4,video/webm,video/quicktime' : 'audio/*').join(',');
 const fileKind = (type: string) => type.startsWith('image/') ? 'image' : type.startsWith('video/') ? 'video' : type.startsWith('audio/') ? 'audio' : '';
-const emptyCatalogState=():ModelCatalogState=>({configurationReady:false,configurationMessage:'模型目录正在读取',userSelectable:false,generationReadyCount:0,error:'',curatedProfiles:[]});
+const emptyCatalogState=():ModelCatalogState=>({configurationReady:false,userSelectable:false,error:''});
 const canConfigureModel=(item:Model)=>item.configurationSelectable??item.selectionAvailable??true;
 const modelSelectionId=(item:Model)=>item.selectionId||item.id;
-function configuredModelId(items:Model[],current?:string,preferred?:string){
+const chooseAnotherModel='这个模型暂时无法使用，请选择其他模型。';
+function memberCreationError(error:unknown){
+  if(!(error instanceof Error))return '未能提交，请重试。';
+  if(/尚未发布用于此功能|没有可报价的模型|COMMERCE_CONFIG_|真实 canary|配置哈希/u.test(error.message))return chooseAnotherModel;
+  return error.message;
+}
+function configuredModelId(items:Model[],current?:string,preferred?:string,preferReady=false){
   const selectable=items.filter(canConfigureModel);
+  const compatible=selectable.filter(item=>item.modeCompatible!==false&&item.selectionCompatible!==false);
+  const recommended=compatible.find(item=>modelSelectionId(item)===preferred||item.id===preferred);
+  const ready=preferReady&&(recommended?.generationReady===true?recommended:compatible.find(item=>item.generationReady===true));
   const selected=selectable.find(item=>modelSelectionId(item)===current||item.id===current)
-    ||selectable.find(item=>(modelSelectionId(item)===preferred||item.id===preferred)&&item.modeCompatible!==false&&item.selectionCompatible!==false)
-    ||selectable.find(item=>item.modeCompatible!==false&&item.selectionCompatible!==false)
-    ||selectable[0];
+    ||ready||recommended||compatible[0]||selectable[0];
   return selected?modelSelectionId(selected):'';
 }
 function VideoTriggerIcon({name}:{name?:string}) {
@@ -373,9 +380,8 @@ function CommerceBody({ ownerKey }: { ownerKey: string }) {
   const videoImageCapabilityIssue=videoCapabilities&&(videoCapabilities.requiresImage&&!selectedVideoImageCount?'当前模型需要参考图片，请先添加图片。':selectedVideoImageCount<Number(videoCapabilities.minReferenceImages??0)||videoCapabilities.requiresLastFrame&&selectedVideoImageCount<2?'当前模型需要完整的首尾帧或更多参考图片。':selectedVideoImageCount+rollingImageReserve>Number(videoCapabilities.maxReferenceImages??1)?rollingImageReserve?'当前图片数量未给滚动生成尾帧预留位置，请减少图片或更换模型。':'当前图片数量超出所选模型能力，请减少图片或更换模型。':'');
   const videoAudioCapabilityIssue=selectedVideoAudioCount&&videoCapabilities&&(!videoCapabilities.supportsAudioInput||selectedVideoAudioCount>Number(videoCapabilities.maxReferenceAudios??0))?'当前模型不支持这些声音参考，请更换支持音频输入的模型或移除声音素材。':'';
   const videoSourceCapabilityIssue=videoCapabilities&&(videoCapabilities.requiresSourceVideo&&!selectedVideoSourceCount?'当前模型需要源视频，请改用“复刻原视频”上传参考原片。':selectedVideoSourceCount&&(!videoCapabilities.supportsSourceVideoInput||selectedVideoSourceCount>Number(videoCapabilities.maxReferenceVideos??1))?'当前模型不支持这些视频参考，请改用“复刻原视频”或更换支持源视频的模型。':'');
-  const videoCatalogReasons=[...new Set(models.video.flatMap(item=>[...(item.selectionIncompatibleReasons||[]),...(item.modeIncompatibleReasons||[])]).filter(Boolean))];
   const videoSelectionIssue=tab==='video'&&!modelsLoading.video&&!model
-    ?models.video.length?`当前素材与视频设置没有兼容模型${videoCatalogReasons.length?`：${videoCatalogReasons.slice(0,3).join('；')}`:'；请调整素材、画幅、清晰度或时长。'}`:'当前没有可配置的视频模型。'
+    ?models.video.length?'请调整素材、画幅、清晰度或时长，再选择视频模型。':'未能加载视频模型，请稍后重试。'
     :'';
   let applicationCapabilityIssue='';
   if(tab==='video'){
@@ -401,7 +407,7 @@ function CommerceBody({ ownerKey }: { ownerKey: string }) {
   const selectedImageMax=Number(selectedImageModel?.capabilities.maxReferenceImages??0);
   const nativeImageSize=tab==='image'?toApisStandardNativeSize(selectedImageModel?.capabilities.nativeImageContract,resolution,aspectRatio):null;
   const imageModelCapabilityIssue=tab==='image'&&!modelsLoading.image?(!selectedImageModel?'请选择一个图片模型。':selectedImageModel.selectionCompatible===false||selectedImageModel.modeCompatible===false?[...(selectedImageModel.selectionIncompatibleReasons||[]),...(selectedImageModel.modeIncompatibleReasons||[])].filter(Boolean).join('；')||'当前模型与参考图数量或图片设置不兼容。':selectedImageCount>0&&selectedImageModel.capabilities.supportsImageInput!==true&&selectedImageModel.capabilities.supportsReferenceInput!==true?'当前模型只支持文字生图；请移除参考图或更换支持参考图的模型。':selectedImageMax>0&&selectedImageCount>selectedImageMax?`当前模型最多支持 ${selectedImageMax} 张参考图，已选择 ${selectedImageCount} 张。`:''):'';
-  const imageExecutionIssue=tab==='image'?(modelCatalogs.image.error||(!modelCatalogs.image.configurationReady?modelCatalogs.image.configurationMessage||'图片模型配置尚未发布，暂不可执行。':selectedImageModel?.generationReady!==true?selectedImageModel?.readinessMessage||'当前图片模型生成验收中，暂不可执行。':'')):'';
+  const imageExecutionIssue=tab==='image'&&!!selectedImageModel&&(!modelCatalogs.image.configurationReady||selectedImageModel.generationReady!==true);
   function imageSlotOrder(){return getImageInputContract(imageSkillRef.current).slots.map(slot=>slot.id);}
   function imageEditingReferences(){return imageEditorReferences(referenceRecovery.current.get('image')?.snapshot.materials||materialRef.current.image);}
   function commitImageDocument(document:ImageReferenceDocument){imageDocumentRef.current=document;setImageDocument(document);const next={...promptValues.current,image:document.text};promptValues.current=next;setPromptValues(next);}
@@ -629,21 +635,33 @@ function CommerceBody({ ownerKey }: { ownerKey: string }) {
     try{
       if(tab==='image'){
         if(imageModelCapabilityIssue)throw Error(imageModelCapabilityIssue);
-        if(imageExecutionIssue)throw Error(imageExecutionIssue);
+        if(imageExecutionIssue)throw Error(chooseAnotherModel);
         if(!modelIds.image)throw Error('请选择一个图片模型后再生成。');
       }
       if(tab==='video'){
-        if(!videoQueryCurrent)throw Error('正在按本次素材和设置核对渠道，请稍候');
+        if(!videoQueryCurrent)throw Error('正在更新可选模型，请稍候。');
         if(!model||!modelIds.video)throw Error(videoSelectionIssue||'请选择一个与当前素材和视频设置兼容的模型。');
-        if(model.selectionCompatible===false||model.modeCompatible===false)throw Error([...(model.selectionIncompatibleReasons||[]),...(model.modeIncompatibleReasons||[])].filter(Boolean).join('；')||'当前视频模型与素材或设置不兼容。');
-        if(model.generationReady!==true)throw Error(model.readinessMessage||'当前视频模型生成验收中，暂不可执行。');
+        if(model.selectionCompatible===false||model.modeCompatible===false)throw Error('请调整素材或视频设置，或选择其他模型。');
+        if(model.generationReady!==true)throw Error(chooseAnotherModel);
       }
       const startingText=prompt;
       if(tab==='image'){validateImageInput({skillId,prompt,format,references:materials.map(m=>({id:m.serverId||m.id,slot:m.slot}))},materials.map(m=>({id:m.serverId||m.id,type:m.type})));validateImageReferenceDocument(imageDocumentRef.current,prompt,imageEditingReferences(),imageSlotOrder(),{allowUnresolved:true});if(imageDocumentRef.current.mentions.some(value=>['missing','unassigned'].includes(value.status))||imageLegacyFilenameMentions(prompt,imageEditingReferences()).length)throw Error('图片引用尚未明确，请先修复标出的引用');}
       const refs=await references();let imageReferenceDocument:ImageReferenceDocument|undefined;
       if(tab==='image'){if(imageDocumentRef.current.text!==startingText)throw Error('上传期间图片正文已改变，请核对后重新提交');imageReferenceDocument=validateImageReferenceDocument(imageDocumentRef.current,startingText,imageEditingReferences(),imageSlotOrder());}
-      const value=await runtime.submit({kind:mediaKind as 'image'|'video',modelId:modelCatalogs[mediaKind].userSelectable?modelIds[mediaKind]:undefined,prompt:startingText,skillId:tab==='image'?skillId:undefined,aspectRatio,resolution,format:tab==='image'?format:undefined,imageQuality:tab==='image'?effectiveImageQuality:undefined,imageReferenceDocument,duration,generateAudio:tab==='video'&&videoAudioToggleSupported?videoGenerateAudio:undefined,assistApplicationId:tab==='video'?currentAssistApplication?.id:undefined,directorApplicationId:tab==='video'?currentDirectorApplication?.id:undefined,parentJobId:tab==='video'&&scriptSourceJobId?scriptSourceJobId:undefined,references:refs});setSelectedJobId(value.id);setPreviewTab('预览');setShowImageExample(false);showNotice('任务已提交，结果会保存到带货创作资产库。');
-    }catch(error){showNotice((error as Error).message);}
+      let tokenBilling:VideoTokenBillingRequest|undefined;
+      if(tab==='video'&&model?.memberBilling?.unit==='token'){
+        const pricing=model.memberBilling.tokenPricing;
+        const pricingClass=materials.some(item=>item.type.startsWith('video/'))?'reference_video':'no_reference_video';
+        const rate=pricing?.salePricesPerMillion[resolution.toLowerCase()+':'+pricingClass];
+        if(!pricing||typeof rate!=='number')throw Error('当前视频设置无法报价，请调整模型或清晰度');
+        const raw=window.prompt(`${model.displayName}\n每百万 Token ¥${rate}\n请输入本次最高扣款金额（元），视频完成后按实际用量结算。`);
+        if(raw===null)return;
+        const maxChargeYuan=parseVideoTokenMaxCharge(raw.trim());
+        if(maxChargeYuan===undefined)throw Error('请填写大于 0 的金额，最多保留两位小数');
+        tokenBilling={maxChargeYuan,priceVersion:pricing.priceVersion};
+      }
+      const value=await runtime.submit({kind:mediaKind as 'image'|'video',modelId:modelCatalogs[mediaKind].userSelectable?modelIds[mediaKind]:undefined,prompt:startingText,skillId:tab==='image'?skillId:undefined,aspectRatio,resolution,format:tab==='image'?format:undefined,imageQuality:tab==='image'?effectiveImageQuality:undefined,imageReferenceDocument,duration,generateAudio:tab==='video'&&videoAudioToggleSupported?videoGenerateAudio:undefined,assistApplicationId:tab==='video'?currentAssistApplication?.id:undefined,directorApplicationId:tab==='video'?currentDirectorApplication?.id:undefined,parentJobId:tab==='video'&&scriptSourceJobId?scriptSourceJobId:undefined,references:refs,tokenBilling});setSelectedJobId(value.id);setPreviewTab('预览');setShowImageExample(false);showNotice('任务已提交，结果会保存到带货创作资产库。');
+    }catch(error){showNotice(memberCreationError(error));}
   }
   function preferenceModelOptions(kind:PreferenceMedia){
     const ordered=[...models[kind]].sort((a,b)=>(a.agentPreferenceRank??99)-(b.agentPreferenceRank??99));
@@ -672,7 +690,7 @@ function CommerceBody({ ownerKey }: { ownerKey: string }) {
     if(kind==='video'&&pref.duration&&allows(caps.nativeDurations||caps.durationOptions,pref.duration))setDuration(Number(pref.duration));
     if(kind==='image'&&pref.format&&allows(caps.supportedFormats||caps.outputFormats,pref.format))setFormat(pref.format);
   }
-  async function sendChat(helper=false){try{if(!helper&&agentSkill&&!agentSkill.route&&!isMemberChatSkill(agentSkill.id))throw Error('此技能的执行功能尚未接入。');const selected=models.agent.find(item=>modelSelectionId(item)===modelIds.agent||item.id===modelIds.agent);if(!selected||!modelIds.agent)throw Error('请在当前对话中选择后台已配置的模型。');if(!modelCatalogs.agent.configurationReady||selected.generationReady!==true)throw Error(selected.readinessMessage||modelCatalogs.agent.configurationMessage||'对话模型待验收，暂不可执行。');const task=helper?helperPrompt:agentSkill&&!isMemberChatSkill(agentSkill.id)?['使用技能：'+agentSkill.name,agentSkill.detail||agentSkill.description,'根据已提供的素材和要求整理可执行方案；文件制作在该技能工作区完成。',prompt].join('\n'):prompt;const content=[task,!helper&&prefsLoaded?preferenceBrief(agentPrefs,preferenceModels):''].filter(Boolean).join('\n\n');const value=await runtime.submit({kind:'agent',modelId:modelCatalogs.agent.userSelectable&&!helper?modelIds.agent:undefined,prompt:content,conversationId:helper?helperConversationId:conversationId,purpose:helper?'director':'agent',skillId:!helper&&agentSkill&&isMemberChatSkill(agentSkill.id)?agentSkill.id:undefined,director:helper?director:undefined,spokenLanguage:helper?scriptLanguage:undefined,scriptDuration:helper?scriptDuration:undefined,references:await references()});if(helper)setHelperPrompt('');else setPrompt('');setSelectedJobId(value.id);}catch(e){showNotice((e as Error).message);}}
+  async function sendChat(helper=false){try{if(!helper&&agentSkill&&!agentSkill.route&&!isMemberChatSkill(agentSkill.id))throw Error('请选择其他技能。');const selected=models.agent.find(item=>modelSelectionId(item)===modelIds.agent||item.id===modelIds.agent);if(!selected||!modelIds.agent)throw Error('请先选择对话模型。');if(!modelCatalogs.agent.configurationReady||selected.generationReady!==true)throw Error(chooseAnotherModel);const task=helper?helperPrompt:agentSkill&&!isMemberChatSkill(agentSkill.id)?['使用技能：'+agentSkill.name,agentSkill.detail||agentSkill.description,'根据已提供的素材和要求整理可执行方案；文件制作在该技能工作区完成。',prompt].join('\n'):prompt;const content=[task,!helper&&prefsLoaded?preferenceBrief(agentPrefs,preferenceModels):''].filter(Boolean).join('\n\n');const value=await runtime.submit({kind:'agent',modelId:modelCatalogs.agent.userSelectable&&!helper?modelIds.agent:undefined,prompt:content,conversationId:helper?helperConversationId:conversationId,purpose:helper?'director':'agent',skillId:!helper&&agentSkill&&isMemberChatSkill(agentSkill.id)?agentSkill.id:undefined,director:helper?director:undefined,spokenLanguage:helper?scriptLanguage:undefined,scriptDuration:helper?scriptDuration:undefined,references:await references()});if(helper)setHelperPrompt('');else setPrompt('');setSelectedJobId(value.id);}catch(e){showNotice((e as Error).message);}}
   async function reuseJob(value:UIJob){
     const kind=value.input.kind as RecoveryKind,snapshot=editorSnapshot(kind),input=value.input;
     snapshot.prompt=input.prompt;snapshot.modelId=input.modelId||'';snapshot.skillId=input.skillId||'default';snapshot.aspectRatio=input.requestedAspectRatio||input.aspectRatio||snapshot.aspectRatio;snapshot.resolution=input.resolution||snapshot.resolution;snapshot.duration=input.duration||snapshot.duration;
@@ -684,8 +702,8 @@ function CommerceBody({ ownerKey }: { ownerKey: string }) {
   function applyAsset(asset:UIAsset){const kind=asset.type.startsWith('image/')?'image':'video';if(blockPendingReferences(kind))return;setMaterialsFor(kind,current=>[...current.filter(m=>m.serverId!==asset.id),{...asset,id:crypto.randomUUID(),slot:asset.type.startsWith('audio/')?'sound':'reference',serverId:asset.id}]);navigate(kind);}
   function applyChat(text:string,kind:'image'|'video'|'canvas'){if(kind==='video'){setScriptSourceJobId('');setHelperConversationId(crypto.randomUUID());}if(kind==='canvas'){workspaceInputs.set(ownerKey+':canvas-brief',text);setDetailTemplate(v=>v+1);navigate('canvas');}else{if(tab==='agent'&&prefsLoaded)applyMediaPreferences(kind);setPrompts(current=>({...current,[kind]:text}));navigate(kind);}setHelperMode(false);}
   const selectedAgentModel=models.agent.find(item=>modelSelectionId(item)===modelIds.agent||item.id===modelIds.agent);
-  const agentExecutionIssue=modelCatalogs.agent.error||(!modelCatalogs.agent.configurationReady?modelCatalogs.agent.configurationMessage||'对话模型配置尚未发布，暂不可执行。':selectedAgentModel?.generationReady!==true?selectedAgentModel?.readinessMessage||'当前对话模型待验收，暂不可执行。':'');
-  const agentReadinessText=modelsLoading.agent?'正在读取模型…':!selectedAgentModel?'暂无可选择模型':agentExecutionIssue?`可选择配置 · ${agentExecutionIssue} · 暂不可执行`:'主站配置已启用，可执行';
+  const agentExecutionIssue=!modelCatalogs.agent.configurationReady||selectedAgentModel?.generationReady!==true;
+  const agentReadinessText=modelsLoading.agent?'正在读取模型…':!selectedAgentModel?'暂无可选择模型':agentExecutionIssue?chooseAnotherModel:'';
   const closeChatModel=useCallback(()=>setModelOpen(false),[]);
   const chatModelSelect=<div className="ca-chat-model-control" data-testid="commerce-agent-model-picker">{modelOpen&&<div className="ca-model-popover-host" data-testid="commerce-agent-model-list"><ModelPopover items={pickerModels(models.agent,'agent')} selected={modelIds.agent} onSelect={id=>setModelIds(current=>({...current,agent:id}))} onClose={()=>setModelOpen(false)}/></div>}<button type="button" className="ca-model-select" data-popover-trigger data-testid="commerce-agent-model-trigger" aria-label="选择对话模型" aria-expanded={modelOpen} disabled={!modelsLoading.agent&&!models.agent.length} onClick={()=>{setModelOpen(value=>!value);setSettingsOpen(false);}}><Sparkles size={16}/><span>对话模型<strong>{selectedAgentModel?.displayName||(modelsLoading.agent?'正在读取…':'暂不可选')}</strong></span><ChevronDown size={13}/></button><small role="status" data-testid="commerce-agent-model-status" className={agentExecutionIssue?'ca-model-status-blocked':'ca-model-status-ready'}>{agentReadinessText}</small></div>;
   useEffect(() => { materialRef.current = materialGroups; }, [materialGroups]);
@@ -721,12 +739,12 @@ function CommerceBody({ ownerKey }: { ownerKey: string }) {
             const preferredSelection=preferredModel?modelSelectionId(preferredModel):preferred;
             const selectedSku=modelKind==='video'&&data.memberVideoDirectory?videoSkuById.current.get(current.video):undefined;
             const sameSku=selectedSku?values.find(item=>item.displayName===selectedSku):undefined;
-            const next=sameSku?modelSelectionId(sameSku):modelKind==='video'&&!data.memberVideoDirectory?availableModelId(values.map(item=>({...item,id:modelSelectionId(item)})),current[modelKind],preferredSelection):configuredModelId(values,current[modelKind],preferredSelection);
+            const next=sameSku?modelSelectionId(sameSku):modelKind==='video'&&!data.memberVideoDirectory?availableModelId(values.map(item=>({...item,id:modelSelectionId(item)})),current[modelKind],preferredSelection):configuredModelId(values,current[modelKind],preferredSelection,modelKind==='video'&&data.userSelectable!==false);
             return {...current,[modelKind]:next};
           });
-          setModelCatalogs(current=>({...current,[modelKind]:{configurationReady:data.configurationReady===true,configurationMessage:String(data.configurationMessage||''),userSelectable:data.userSelectable!==false,generationReadyCount:Number(data.generationReadyCount)||0,error:'',curatedProfiles:Array.isArray(data.curatedProfiles)?data.curatedProfiles:[]}}));
+          setModelCatalogs(current=>({...current,[modelKind]:{configurationReady:data.configurationReady===true,userSelectable:data.userSelectable!==false,error:''}}));
         } catch {
-          if(active)setModelCatalogs(current=>({...current,[modelKind]:{...current[modelKind],configurationReady:false,error:`${modelKind==='image'?'图片':modelKind==='agent'?'对话':'视频'}模型目录暂时无法读取，暂不可执行。`}}));
+          if(active)setModelCatalogs(current=>({...current,[modelKind]:{...current[modelKind],configurationReady:false,error:'未能加载模型，请稍后重试。'}}));
         }
         finally { if (active) setModelsLoading(current => ({ ...current, [modelKind]: false })); }
       }));
@@ -978,8 +996,10 @@ function CommerceBody({ ownerKey }: { ownerKey: string }) {
     } if (!prompt.trim() && !materials.length) { showNotice('描述一下你想创作的内容，或先添加参考素材。'); return; } if(!homeInputReady()||!transferHome(homeMode))return;if(homeMode==='video'){setScriptSourceJobId('');setHelperMode(false);setHelperConversationId(crypto.randomUUID());}void navigate(homeMode); }
   const renderMaterial = (item: Material) => <div className="ca-material" key={item.id}>{item.type.startsWith('image/') ? <img src={item.url} alt={item.name} /> : item.type.startsWith('video/') ? <Video size={24} /> : <Music size={24} />}<button title={`移除 ${item.name}`} onClick={() => removeMaterial(item.id)}><X size={12} /></button><span title={item.name}>{item.name}</span>{tab==='image'&&<b className="ca-image-reference-number">@图片{imageEditingReferences().findIndex(value=>value.instanceId===item.id)+1}</b>}</div>;
   const inputMaterials = <>{materials.map(renderMaterial)}<button className="ca-attach" title="添加参考素材" onClick={() => openUpload({ id: 'reference', label: '参考素材', min: 0, max: 9, kinds: ['image', 'video', 'audio'] })}><Plus size={25} /></button></>;
-  const currentModelStatus=mediaKind==='image'&&imageExecutionIssue?`可选择配置 · ${imageExecutionIssue}`:mediaKind==='video'&&!modelsLoading.video&&!model&&models.video.length?'当前素材或设置没有兼容模型':model?.generationReady===false?`可选择配置 · ${model.readinessMessage||'生成待验收'}`:model?.generationReady===true?'主站配置已启用，可执行':'';
-  const geminiFlagshipProfile=modelCatalogs.image.curatedProfiles.find(profile=>/gemini\s*3\s*pro|nano\s*banana\s*pro/i.test(`${profile.label} ${profile.id}`));
+  const videoSettingsIssue=tab==='video'&&videoQueryCurrent&&model?.modeCompatible===false
+    ?'当前素材或视频设置与此模型不兼容，请调整设置或选择其他模型。':'';
+  const currentModelStatus=videoSettingsIssue||(mediaKind==='image'&&imageExecutionIssue
+    ||videoQueryCurrent&&mediaKind==='video'&&model?.generationReady===false?chooseAnotherModel:'');
   let missingInput='';
   if(tab==='image'){try{validateImageInput({skillId,prompt,format,references:materials.map(m=>({id:m.serverId||m.id,slot:m.slot}))},materials.map(m=>({id:m.serverId||m.id,type:m.type})));}catch(error){missingInput=(error as Error).message;}}
   else if(tab==='video'&&!helperMode&&!prompt.trim())missingInput='请填写视频创作要求';
@@ -1002,7 +1022,7 @@ function CommerceBody({ ownerKey }: { ownerKey: string }) {
   // 视频生成按钮实时预估价：与提交同一报价链路（estimate=1 不落库、不锁定报价），校验未过时回退为“生成前确认”。
   const [videoEstimate,setVideoEstimate]=useState<{key:string;price:number}|null>(null);
   useEffect(()=>{
-    if(tab!=='video'||helperMode||!model||!modelIds.video||!!missingInput||!!applicationCapabilityIssue||!videoQueryCurrent||model.generationReady!==true){setVideoEstimate(null);return;}
+    if(tab!=='video'||helperMode||!model||!modelIds.video||!!missingInput||!!applicationCapabilityIssue||!videoQueryCurrent||model.generationReady!==true||model.memberBilling?.unit==='token'){setVideoEstimate(null);return;}
     if(materials.some(m=>!m.serverId&&!m.url.startsWith('/api/commerce/assets/'))){setVideoEstimate(null);return;}
     const input={kind:'video',modelId:modelCatalogs.video.userSelectable?modelIds.video:undefined,prompt,aspectRatio,resolution,duration,generateAudio:videoAudioToggleSupported?videoGenerateAudio:undefined,assistApplicationId:currentAssistApplication?.id,directorApplicationId:currentDirectorApplication?.id,parentJobId:scriptSourceJobId||undefined,references:materials.map(m=>({id:m.serverId||m.id,slot:m.slot}))};
     const key=JSON.stringify(input);
@@ -1014,8 +1034,8 @@ function CommerceBody({ ownerKey }: { ownerKey: string }) {
     },600);
     return()=>clearTimeout(timer);
   },[tab,helperMode,model?.id,model?.generationReady,modelIds.video,missingInput,applicationCapabilityIssue,videoQueryCurrent,materialsSignature,prompt,aspectRatio,resolution,duration,videoGenerateAudio,videoAudioToggleSupported,currentAssistApplication?.id,currentDirectorApplication?.id,scriptSourceJobId]);
-  const modelProblem=modelCatalogs[mediaKind].error||applicationCapabilityIssue||(mediaKind==='image'?(imageModelCapabilityIssue||imageExecutionIssue):model?.generationReady===false?model.readinessMessage||'当前模型暂不可生成':'');
-  const modelDetails=<>{modelCatalogs[mediaKind].error&&<p role="alert" className="ca-muted">{modelCatalogs[mediaKind].error}</p>}{tab==='image'&&geminiFlagshipProfile&&geminiFlagshipProfile.status!=='selectable'&&<p role="status" data-testid="commerce-image-gemini-flagship-status" className="ca-model-planned"><strong>Gemini 3 Pro Image（Nano Banana Pro）</strong><span>{geminiFlagshipProfile.statusMessage||'旗舰模型待接入、待验收，当前不进入可选列表。'}</span></p>}{tab==='image'&&imageModelCapabilityIssue&&<p role="alert" data-testid="commerce-image-model-boundary" className="ca-muted">{imageModelCapabilityIssue}</p>}{tab==='image'&&imageExecutionIssue&&<p role="status" data-testid="commerce-image-model-status" className="ca-model-readiness">配置可选，生成待验收：{imageExecutionIssue}</p>}{tab==='video'&&model?.generationReady===false&&<p role="status" className="ca-model-readiness">{model.readinessMessage||'当前模型生成验收中；可先选择和配置，提交时仍会核验。'}</p>}{applicationCapabilityIssue&&<p role="alert" className="ca-muted">{applicationCapabilityIssue}</p>}</>;
+  const modelProblem=modelCatalogs[mediaKind].error||applicationCapabilityIssue||imageModelCapabilityIssue||currentModelStatus;
+  const modelDetails=modelProblem?<p role="status" className="ca-model-readiness">{modelProblem}</p>:null;
   const modelSelect = <button className="ca-model-select" data-popover-trigger data-testid={`commerce-${mediaKind}-model-trigger`} aria-label={mediaKind==='image'?'选择图片模型':'选择视频模型'} aria-expanded={modelOpen} title={currentModelStatus||undefined} onClick={()=>{setModelOpen(!modelOpen);setSettingsOpen(false);}}><VideoTriggerIcon name={mediaKind==='video'?model?.displayName:undefined}/><span>模型<strong>{model?.displayName||(modelsLoading[mediaKind]?'正在读取模型…':'暂无可选择模型')}</strong></span><ChevronDown size={13}/></button>;
   const directorMaterials=directorSlots.map(value=>{
     const slot=slotFromObserved(value), selected=materials.filter(item=>item.slot===slot.id);
@@ -1069,7 +1089,7 @@ function CommerceBody({ ownerKey }: { ownerKey: string }) {
             <div className="ca-prompt-bottom"><span>{prompt.length} / {tab === 'image' ? imagePromptLimit : 12000}</span>{tab === 'image' && <button type="button" className="ca-image-mic" aria-label={listening?'停止语音输入':'语音输入'} aria-pressed={listening} onClick={()=>toggleVoiceInput()}><Mic size={16}/></button>}{tab === 'video' && <div className="ca-video-helper-actions"><details className="cs-video-tools"><summary aria-label="更多视频工具">···</summary><div><button onClick={()=>void openPromptAssist()}>帮我写</button><button onClick={()=>void navigatePath('/toolbox/video-generation?project=reference')}>拆解参考视频</button><button type="button" aria-label="上传原视频并替换人物、服装、商品或环境" onClick={()=>void navigatePath('/toolbox/depth-video-clone')}>复刻原视频</button></div></details><button type="button" aria-label={listening?'停止语音输入':'语音输入'} aria-pressed={listening} onClick={()=>toggleVoiceInput()}><Mic size={16}/></button><button onClick={() => chooseDirector(director)}><Sparkles size={13} />超级编导</button></div>}</div></div>
           {modelProblem&&<button type="button" className="cs-model-issue" title={modelProblem} onClick={()=>{setSettingsOpen(false);setModelOpen(true);}}>{modelProblem}</button>}
           <div className="ca-settings-row">{modelOpen&&<div className="ca-model-popover-host" data-testid={`commerce-${mediaKind}-model-list`}><ModelPopover imagePicker={mediaKind==='image'} routeOrder={mediaKind==='video'} items={pickerModels(models[mediaKind],mediaKind as ModelKind)} selected={modelIds[mediaKind]} onSelect={id=>setModelIds(current=>({...current,[mediaKind]:id}))} onClose={()=>setModelOpen(false)}>{modelDetails}</ModelPopover></div>}<div className="ca-parameter-anchor" data-testid={`commerce-${mediaKind}-model-picker`}>{modelSelect}</div><div className="ca-parameter-anchor">{settingsOpen&&<MediaSettings kind={tab==='video'?'video':'image'} capabilities={tab==='video'&&model?.memberResolutionOptions?.length?{...model.capabilities,resolutionOptions:model.memberResolutionOptions}:model?.capabilities||{}} memberBilling={tab==='video'&&!videoQueryCurrent?undefined:model?.memberBilling} compatibilityIssue={tab==='video'?applicationCapabilityIssue:undefined} aspectRatio={aspectRatio} resolution={resolution} format={format} duration={duration} generateAudio={videoGenerateAudio} onGenerateAudio={setVideoGenerateAudio} onRatio={setAspectRatio} onResolution={setResolution} onFormat={setFormat} imageQuality={effectiveImageQuality} onImageQuality={setImageQuality} onDuration={setDuration} onClose={()=>setSettingsOpen(false)}/>}<button data-popover-trigger data-testid={`commerce-${mediaKind}-settings-trigger`} aria-expanded={settingsOpen} onClick={() => {setSettingsOpen(!settingsOpen);setModelOpen(false);}}><SlidersHorizontal size={18} /><span>{tab === 'image' ? '图片设置' : '视频设置'}<strong>{aspectRatio} · {tab==='video'?resolution.toUpperCase():resolution} · {tab === 'image' ? [imageQualityLabel,nativeImageSize?`${nativeImageSize.width}×${nativeImageSize.height}`:null,format].filter(Boolean).join(' · ') : `${duration}s`}</strong></span><ChevronDown size={13} /></button></div></div>
-          <div className="ca-generate-row"><button className="ca-primary" title={(tab==='video'&&(model?.modeIncompatibleReasons?.join('、')||(model?.generationReady===false&&model.readinessMessage)))||missingInput||undefined} disabled={!!missingInput||!runtime.ready||runtime.sending||assistApplying||!!referenceRecovery.current.get(mediaKind as RecoveryKind)||!!applicationCapabilityIssue||(tab==='image'&&(!model||!canConfigureModel(model)||!!imageModelCapabilityIssue||!!imageExecutionIssue))||(tab==='video'&&(!videoQueryCurrent||!model||model.modeCompatible===false||model.capabilities.available===false||model.generationReady===false))} onClick={()=>void generate()}>{runtime.sending?'提交中…':tab === 'image' ? '立即生成图片' : '立即生成视频'}<span>{tab==='video'&&model?.generationReady===false?'带货生成待验收':missingInput?'预计 -- 元':tab==='image'&&imageExecutionIssue?'配置可选，生成待验收':tab==='image'&&imageEstimate?'预计 ¥'+imageEstimate.price.toFixed(2):tab==='video'&&videoEstimate?'预计 ¥'+videoEstimate.price.toFixed(2):'生成前确认'}</span></button></div></>}
+          <div className="ca-generate-row"><button className="ca-primary" title={missingInput||modelProblem||undefined} disabled={!!missingInput||!runtime.ready||runtime.sending||assistApplying||!!referenceRecovery.current.get(mediaKind as RecoveryKind)||!!applicationCapabilityIssue||(tab==='image'&&(!model||!canConfigureModel(model)||!!imageModelCapabilityIssue||!!imageExecutionIssue))||(tab==='video'&&(!videoQueryCurrent||!model||model.modeCompatible===false||model.capabilities.available===false||model.generationReady===false))} onClick={()=>void generate()}>{runtime.sending?'提交中…':tab === 'image' ? '立即生成图片' : '立即生成视频'}<span>{missingInput||modelProblem?'预计 -- 元':tab==='video'&&model?.memberBilling?.unit==='token'?'生成前确认扣款上限':tab==='image'&&imageEstimate?'预计 ¥'+imageEstimate.price.toFixed(2):tab==='video'&&videoEstimate?'预计 ¥'+videoEstimate.price.toFixed(2):'生成前确认'}</span></button></div></>}
         </>}</section>
         <section className="ca-preview"><div className="ca-tabs">{['预览','收藏'].map(label=>{const name=label;return <button key={name} className={previewTab===name?'selected':''} onClick={()=>{setPreviewTab(name);}}>{label==='预览'&&!selectedJob&&(tab==='video'||showImageExample)?'参考示例':label}</button>;})}{!queueOpen&&<button className="ca-open-queue" onClick={()=>setQueueOpen(true)}>任务列表 <ChevronRight size={14}/></button>}</div>{previewTab==='预览'?(tab==='image'&&showImageExample&&!selectedJob?<ImageExample name={canonicalImageSkill.name}/>:!selectedJob&&tab==='video'?<div className="cs-video-example"><h2>视频创作</h2><p>上传素材，用「<button type="button" onClick={()=>chooseDirector(director)}>超级编导</button>」一键成片</p><video className="cs-video-example-player" aria-label="视频创作参考示例" src="/commerce/video-creation-example.mp4" autoPlay muted playsInline loop preload="metadata" /></div>:<TaskPreview onNotice={showNotice} favorite={!!selectedJob&&favoriteIds.includes('job:'+selectedJob.id)} onFavorite={()=>selectedJob&&toggleJobFavorite(selectedJob.id)} job={selectedJob} onReuse={reuseJob} onRetry={()=>{if(selectedJob)void api('/api/commerce/jobs',{action:'retry-save',id:selectedJob.id}).then(()=>runtime.refresh()).catch(e=>showNotice(e.message));}}/>):<div className="cs-workspace-favorites">{(favoriteJobs.length>0||favoriteScenes.length>0)&&<div className="ca-reference-grid">{favoriteJobs.map(item=><button key={item.id} onClick={()=>{setSelectedJobId(item.id);setPreviewTab('预览');setShowImageExample(false);}}>{tab==='image'&&item.assetIds[0]?<img src={'/api/commerce/assets/'+item.assetIds[0]} alt=""/>:<Video size={28}/>}<span>{item.input.prompt.slice(0,42)||'创作结果'}</span></button>)}{favoriteScenes.map(item=><button key={item.id} onClick={()=>setSelectedTemplate(item)}><img src={item.image} alt=""/><span>{item.name}</span></button>)}</div>}<DiscoveryGallery ownerKey={ownerKey} favoritesOnly fixedKind={tab==='image'?'image':'video'} hasOtherFavorites={!!(favoriteJobs.length||favoriteScenes.length)} onApply={applyUserPrompt} onNavigateCanvas={id=>navigatePath('/canvas?open='+encodeURIComponent(id))} onNotice={showNotice}/></div>}</section>
         {queueOpen&&<TaskQueue selectedDraft={selectedJob?undefined:savedEditorDraft?.id} onRemoveDrafts={ids=>void removeDrafts(ids)} drafts={drafts.filter(draft=>draft.kind===mediaKind)} onSelectDraft={id=>{const draft=drafts.find(value=>value.id===id);if(draft)void restoreDraft(draft);}} editing={!savedEditorDraft&&(prompt.trim()||materials.length||helperMode&&helperPrompt.trim())?{selected:!selectedJob,onSelect:()=>{setSelectedJobId('editing');setPreviewTab('预览');setShowImageExample(true);}}:undefined} jobs={relevantJobs} selected={selectedJob?.id||''} onSelect={id=>{setSelectedJobId(id);setPreviewTab('预览');setShowImageExample(false);}} onClose={()=>setQueueOpen(false)}/>}

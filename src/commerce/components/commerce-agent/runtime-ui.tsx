@@ -29,6 +29,7 @@ import './agent-execution.css';
 import {useState,useEffect,useCallback,useRef} from 'react';
 import {ArrowUp,Plus,Heart,Download,RotateCcw,Trash2,Image as ImageIcon,Video,MessageSquare,PanelLeft,Copy,Play,FolderOpen,Search,LoaderCircle,ExternalLink,SquarePen} from 'lucide-react';
 import type {JobInput,Conversation} from '../../server/jobs';
+import type {VideoTokenBillingRequest} from '@/lib/video-model-capabilities';
 export type UIJob={id:string;input:Omit<JobInput,'modelId'>&{modelId?:string};status:string;createdAt:number;updatedAt:number;model:{id?:string;displayName:string;publicPrice:number};text?:string;error?:string;assetIds:string[];providerTaskId?:string;billing?:{status:string;amount:number;updatedAt:number;balanceAfter?:number;lastError?:string;retryCount?:number};billingError?:string;billingRetries?:number;};
 export type UIAsset={collection?:'assets'|'roles';id:string;name:string;type:string;size:number;createdAt:number;source:string;jobId?:string;url:string;};
 export async function api<T=Record<string,unknown>>(url:string,body?:unknown,method?:string):Promise<T>{
@@ -73,11 +74,14 @@ export function useRuntime(onNotice:(text:string)=>void){
  const activeIds=allJobs.filter(j=>['queued','running','processing'].includes(j.status)).map(j=>j.id).sort().join(',');const activeIdsRef=useRef('');activeIdsRef.current=activeIds;
  useEffect(()=>{if(!ready||!activeIds)return;const streams=activeIds.split(',').map(id=>{const source=new EventSource('/api/commerce/jobs/events?id='+encodeURIComponent(id));source.addEventListener('job',event=>{const value=JSON.parse((event as MessageEvent).data) as UIJob;setJobs(current=>[value,...current.filter(j=>j.id!==value.id)].sort((a,b)=>b.createdAt-a.createdAt));if(['succeeded','failed','save_failed'].includes(value.status)){source.close();void refresh();}});return source;});return()=>streams.forEach(source=>source.close());},[activeIds,ready,refresh]);
  const upload=useCallback(async(file:File)=>{await api('/api/commerce/session');const form=new FormData();form.append('file',file);const response=await fetch('/api/commerce/assets',{method:'POST',body:form});const data=await response.json();if(!response.ok)throw Error(data.error||'素材上传失败');await refresh();setAssets(current=>[data.asset,...current.filter(a=>a.id!==data.asset.id)]);return data.asset as UIAsset;},[refresh]);
- const submit=useCallback(async(input:Omit<JobInput,'requestId'|'modelId'>&{modelId?:string})=>{
+ const submit=useCallback(async(input:Omit<JobInput,'requestId'|'modelId'>&{modelId?:string;tokenBilling?:VideoTokenBillingRequest})=>{
   if(submitting.current)throw Error('任务正在提交');
   if(!ready)throw Error('主站带货工作台尚未连接');
-  submitting.current=true;setSending(true);
   const fingerprint=JSON.stringify(input);
+  if(requestKey.current?.quote?.billingUnit==='token'&&requestKey.current.fingerprint!==fingerprint){
+   throw Error('原视频任务的提交结果正在确认，请按原设置查询任务');
+  }
+  submitting.current=true;setSending(true);
   if(!requestKey.current||requestKey.current.fingerprint!==fingerprint)requestKey.current={key:crypto.randomUUID(),fingerprint};
   try{
    if(!requestKey.current.quote){
@@ -86,7 +90,10 @@ export function useRuntime(onNotice:(text:string)=>void){
     if(quote.submissionHold){requestKey.current=null;throw Error(quote.submissionHold);}
     if(input.kind==='image'||input.kind==='video'){
      const action=input.kind==='image'?'生成图片':'生成视频';
-     const accepted=window.confirm(`${action}\n模型：${quote.model.displayName}\n本次应付 ¥${quote.payableTotal.toFixed(4)}\n确认后按此报价从主站现金钱包扣费并提交任务。`);
+     const billing=quote.billingUnit==='token'
+       ?`本次最高扣款 ¥${quote.payableTotal.toFixed(2)}\n确认后预留该金额，按实际用量结算，未用额度会释放。`
+       :`本次应付 ¥${quote.payableTotal.toFixed(4)}\n确认后按此报价从主站现金钱包扣费并提交任务。`;
+     const accepted=window.confirm(`${action}\n模型：${quote.model.displayName}\n${billing}`);
      if(!accepted){requestKey.current=null;throw Error('已取消，未提交生成任务。');}
      if(quote.expiresAt<=Date.now()){requestKey.current=null;throw Error('报价已过期，请重新报价。');}
     }
