@@ -115,39 +115,47 @@ export function readCurrentModelExchangePool() {
 }
 
 type CredentialReuseKind = "agent" | "image";
-type CredentialReuseBinding = { kind: CredentialReuseKind; modelId: string; sourceModelId: string };
+type CandidateCredentialTarget = { kind: CredentialReuseKind; modelId: string };
+type CandidateCredentialBinding = CandidateCredentialTarget & ({ sourceModelId: string } | { credentialValue: string });
 const reuseTable = { agent: "llm_models", image: "cover_models" } as const;
 const reuseType = { agent: "text", image: "drawing" } as const;
 const reuseId = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,179}$/u;
 const reuseUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const reuseTransportKeys = ["provider_contract", "connection_group", "provider_group_id", "provider_channel", "auth_scheme"] as const;
 
-function credentialReuseInput(input: unknown) {
+function candidateCredentialInput(input: unknown) {
   const body = exchangeRecord(input);
+  const { action } = body;
   const fields = ["action", "releaseId", "previewSha256", "requestId", "bindings"];
-  if (Object.keys(body).some(key => !fields.includes(key)) || body.action !== "stage-credential-reuse"
+  if (Object.keys(body).some(key => !fields.includes(key)) || (action !== "stage-credential-reuse" && action !== "stage-candidate-credentials")
     || typeof body.releaseId !== "string" || !reuseUuid.test(body.releaseId)
     || typeof body.requestId !== "string" || !reuseUuid.test(body.requestId)
     || typeof body.previewSha256 !== "string" || !/^[0-9a-f]{64}$/u.test(body.previewSha256)
     || !Array.isArray(body.bindings) || !body.bindings.length || body.bindings.length > MODEL_EXCHANGE_LIMIT) {
     throw new PlatformConfigurationError("MODEL_CREDENTIAL_REUSE_INPUT_INVALID", "请输入原候选、预览摘要、请求标识和凭据来源");
   }
-  const bindings = body.bindings.map((value: unknown): CredentialReuseBinding => {
+  const bindings = body.bindings.map((value: unknown): CandidateCredentialBinding => {
     const binding = exchangeRecord(value);
-    const { kind, modelId, sourceModelId } = binding;
+    const { kind, modelId, sourceModelId, credentialValue } = binding;
     if (Object.keys(binding).length !== 3 || (kind !== "agent" && kind !== "image")
-      || typeof modelId !== "string" || !reuseId.test(modelId)
-      || typeof sourceModelId !== "string" || !reuseId.test(sourceModelId) || modelId === sourceModelId) {
-      throw new PlatformConfigurationError("MODEL_CREDENTIAL_REUSE_INPUT_INVALID", "凭据来源和目标须为同类的不同模型");
+      || typeof modelId !== "string" || !reuseId.test(modelId)) {
+      throw new PlatformConfigurationError("MODEL_CREDENTIAL_REUSE_INPUT_INVALID", "每个绑定必须指定一个有效的图像或文本模型");
     }
-    return { kind, modelId, sourceModelId };
+    if (typeof sourceModelId === "string" && reuseId.test(sourceModelId) && modelId !== sourceModelId) {
+      return { kind, modelId, sourceModelId };
+    }
+    if (action === "stage-candidate-credentials" && typeof credentialValue === "string"
+      && credentialValue.length >= 8 && credentialValue.length <= 4096 && !/\s|\p{Cc}/u.test(credentialValue)) {
+      return { kind, modelId, credentialValue };
+    }
+    throw new PlatformConfigurationError("MODEL_CREDENTIAL_REUSE_INPUT_INVALID", "请指定一个同类模型来源或有效的渠道凭据");
   });
   const targetKeys = bindings.map(({ kind, modelId }) => kind + ":" + modelId);
   if (new Set(targetKeys).size !== targetKeys.length) {
     throw new PlatformConfigurationError("MODEL_CREDENTIAL_REUSE_INPUT_INVALID", "同一目标只能指定一个凭据来源");
   }
   return {
-    releaseId: body.releaseId, requestId: body.requestId, previewSha256: body.previewSha256,
+    action, releaseId: body.releaseId, requestId: body.requestId, previewSha256: body.previewSha256,
     bindings: bindings.sort((a, b) => (a.kind + ":" + a.modelId).localeCompare(b.kind + ":" + b.modelId)),
   };
 }
@@ -171,11 +179,18 @@ function sameCredentialRoute(target: ModelPoolSnapshot["models"][number], source
     reuseTransportKeys.every(key => option(key, config[key]) === option(key, source.config[key]));
 }
 
-/** Add credential references to an existing, reviewed release without rebuilding its model IDs.
- * Only the candidate and pending bindings are written by the established transaction. */
-export async function stageModelPoolCredentialReuse(actorId: string, raw: unknown) {
-  const input = credentialReuseInput(raw);
-  const requestPayload = { action: "stage-credential-reuse", ...input };
+/** Bind credentials to a reviewed snapshot and keep its exact model IDs. */
+export async function stageModelPoolCandidateCredentials(actorId: string, raw: unknown) {
+  const input = candidateCredentialInput(raw);
+  const requestPayload = {
+    ...input,
+    // Bind replay to the submitted credential without including it in request receipts.
+    bindings: input.bindings.map(binding => {
+      if ("sourceModelId" in binding) return binding;
+      const { kind, modelId, credentialValue } = binding;
+      return { kind, modelId, credentialSha256: createHash("sha256").update(credentialValue).digest("hex") };
+    }),
+  };
   const existing = await resumePlatformModelMutation(actorId, input.requestId, requestPayload);
   if (existing) return { releaseId: String(existing.id), status: String(existing.status), snapshotSha256: String(existing.snapshot_sha256) };
   const [current, candidate, preview] = await Promise.all([
@@ -190,20 +205,34 @@ export async function stageModelPoolCredentialReuse(actorId: string, raw: unknow
     throw new PlatformConfigurationError("MODEL_CREDENTIAL_REUSE_STALE", "候选、已发布基础或待生效凭据已变化，请重新核对预览");
   }
   const snapshot = normalizeModelPoolSnapshot(candidate.snapshot);
-  const credentials = await Promise.all(input.bindings.map(async ({ kind, modelId, sourceModelId }): Promise<PlatformCredentialChange> => {
-    const source = current.snapshot.models.find(row => row.id === sourceModelId && row.kind === kind);
+  const credentials = await Promise.all(input.bindings.map(async (binding): Promise<PlatformCredentialChange> => {
+    const { kind, modelId } = binding;
     const target = snapshot.models.find(row => row.id === modelId && row.kind === kind);
-    if (source?.catalogState !== "enabled" || target?.catalogState !== "enabled" ||
-      current.snapshot.models.some(row => row.id === modelId && row.kind === kind)) {
-      throw new PlatformConfigurationError("MODEL_CREDENTIAL_REUSE_TARGET_INVALID", "只能给候选中的新增模型引用当前已启用的同类渠道");
+    if (target?.catalogState !== "enabled" || current.snapshot.models.some(row => row.id === modelId && row.kind === kind)) {
+      throw new PlatformConfigurationError("MODEL_CREDENTIAL_REUSE_TARGET_INVALID", "只能为候选中新增且启用的模型暂存凭据");
     }
     const table = reuseTable[kind];
     const targetId = credentialReusePhysicalId(target, kind);
-    const sourceId = credentialReusePhysicalId(source, kind);
     const ref = "secret://platform-model/" + table + "/" + targetId;
     if (target.credentialRef !== ref) {
       throw new PlatformConfigurationError("MODEL_CREDENTIAL_REUSE_TARGET_INVALID", "目标模型未声明与原 ID 对应的凭据引用");
     }
+    const credentialBinding = { model_key: table + ":" + targetId, credential_ref: ref };
+    if ("credentialValue" in binding) {
+      try {
+        modelExchangeEndpoint(target.endpoint);
+        resolveProviderSecret(binding.credentialValue);
+      } catch {
+        throw new PlatformConfigurationError("MODEL_CREDENTIAL_REUSE_SOURCE_INVALID", "服务器无法解析凭据或候选渠道地址不符合要求");
+      }
+      return { ...credentialBinding, secret_value: binding.credentialValue };
+    }
+
+    const source = current.snapshot.models.find(row => row.id === binding.sourceModelId && row.kind === kind);
+    if (source?.catalogState !== "enabled") {
+      throw new PlatformConfigurationError("MODEL_CREDENTIAL_REUSE_TARGET_INVALID", "只能引用当前已启用的同类渠道");
+    }
+    const sourceId = credentialReusePhysicalId(source, kind);
     let credential: Awaited<ReturnType<typeof readModelExchangeCredential>>;
     try {
       credential = await readModelExchangeCredential(reuseType[kind], reuseType[kind] + ":" + sourceId);
@@ -211,12 +240,12 @@ export async function stageModelPoolCredentialReuse(actorId: string, raw: unknow
     } catch {
       throw new PlatformConfigurationError("MODEL_CREDENTIAL_REUSE_SOURCE_INVALID", "来源未启用、凭据不可解析，或渠道接口与目标不一致");
     }
-    return { model_key: table + ":" + targetId, credential_ref: ref, secret_value: credential.apiKey };
+    return { ...credentialBinding, secret_value: credential.apiKey };
   }));
   const stage = await stagePlatformModelCandidateWithCredentials({
     actorId, requestId: input.requestId, requestPayload, snapshot, credentialChanges: credentials,
     expectedBase: { releaseId: String(current.release.id), snapshotSha256: String(current.release.snapshot_sha256) },
-    changeNote: "按原模型标识暂存已发布渠道凭据",
+    changeNote: "按原模型标识暂存候选渠道凭据",
   });
   return { releaseId: String(stage.id), status: String(stage.status), snapshotSha256: String(stage.snapshot_sha256) };
 }

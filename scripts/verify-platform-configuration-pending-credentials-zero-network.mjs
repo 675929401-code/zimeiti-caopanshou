@@ -212,7 +212,7 @@ const reuseInput = {
   previewSha256:reusePreview.previewSha256, requestId:randomUUID(),
   bindings:[{kind:'agent',modelId:targetEntry.id,sourceModelId:sourceEntry.id}],
 };
-const reuseStage = input => exchange.stageModelPoolCredentialReuse(actor, input);
+const reuseStage = input => exchange.stageModelPoolCandidateCredentials(actor, input);
 for (const invalid of [
   {...reuseInput, api_key:secretB},
   {...reuseInput, bindings:[reuseInput.bindings[0], reuseInput.bindings[0]]},
@@ -254,8 +254,53 @@ assert.equal(writes,afterReuse);
 assert.equal(state.pending[0].secret,secretA);
 await fail(() => reuseStage({...reuseInput,bindings:[{...reuseInput.bindings[0],sourceModelId:'llm:changed'}]}), 'PLATFORM_CONFIGURATION_REQUEST_ID_CONFLICT');
 cases.push('reference reuse replays the original receipt and rejects scope changes under its existing request ID');
+const imageStableId = 'pending-cover-model-10000000-0000-4000-8000-000000000009';
+const imageTarget = compatibility.entryFromLegacyRow('cover_models', {
+  ...state.physical.cover_models[0], id: imageStableId, name: 'fixture new image', model_name: 'fixture-new-image',
+  api_key: secretB, api_endpoint: 'https://image-fixture.invalid/v1',
+});
+const combinedCandidate = releaseRow(modelSnapshot([...reuseCandidate.snapshot.models, imageTarget]), false, reuseBase.id);
+state.releases.push(combinedCandidate);
+const combinedPreview = await admin.previewPlatformConfigurationRelease('model-pool', combinedCandidate.id);
+const combinedInput = {
+  ...reuseInput, action:'stage-candidate-credentials', requestId:randomUUID(), releaseId:combinedCandidate.id,
+  previewSha256:combinedPreview.previewSha256, bindings:[
+    ...reuseInput.bindings, {kind:'image',modelId:imageTarget.id,credentialValue:secretB},
+  ],
+};
+const beforeCombined = writes;
+for(const credentialValue of ['env://UNAPPROVED_FIXTURE_SECRET_KEY','secret://unknown-fixture-alias']) {
+  await fail(() => reuseStage({...combinedInput,bindings:[
+    ...reuseInput.bindings,{...combinedInput.bindings[1],credentialValue},
+  ]}), 'MODEL_CREDENTIAL_REUSE_SOURCE_INVALID');
+}
+await fail(() => reuseStage({...combinedInput,bindings:[
+  ...reuseInput.bindings,{...combinedInput.bindings[1],credentialValue:secretB+String.fromCharCode(10)},
+]}), 'MODEL_CREDENTIAL_REUSE_INPUT_INVALID');
+await fail(() => reuseStage({...combinedInput,bindings:[
+  ...reuseInput.bindings,{kind:'image',modelId:unchangedEntries[0].id,credentialValue:secretB},
+]}), 'MODEL_CREDENTIAL_REUSE_TARGET_INVALID');
+assert.equal(writes,beforeCombined);
+cases.push('combined credentials reject unregistered aliases, malformed values and edits of already published targets without writing');
+const combined = await reuseStage(combinedInput);
+assert.equal(combined.snapshotSha256,combinedCandidate.snapshot_sha256);
+const combinedRows = state.pending.filter(row=>row.releaseId===combined.releaseId);
+assert.deepEqual(combinedRows.map(row=>row.modelKey).sort(),['cover_models:'+imageStableId,'llm_models:'+targetId]);
+assert.ok(combinedRows.every(row=>row.secret===secretB));
+assert.equal(state.physical.cover_models.find(row=>row.id===imageStableId),undefined);
+assert.equal(state.releases.filter(row=>row.is_current)[0].id,reuseBase.id);
+assert.equal(state.receipts.find(row=>row.id===combined.releaseId).logical.includes(secretB),false);
+assert.equal(JSON.stringify(combined).includes(secretB),false);
+cases.push('combined reuse and manual binding stage the same snapshot and stable IDs, redacting manual credentials from receipts');
+const afterCombined = writes;
+assert.equal((await reuseStage({...combinedInput,bindings:[...combinedInput.bindings].reverse()})).releaseId,combined.releaseId);
+await fail(() => reuseStage({...combinedInput,bindings:[
+  ...reuseInput.bindings,{...combinedInput.bindings[1],credentialValue:secretA},
+]}), 'PLATFORM_CONFIGURATION_REQUEST_ID_CONFLICT');
+assert.equal(writes,afterCombined);
+cases.push('combined credential replay is order independent and rejects a different secret under the same request ID');
 const modelPoolRoute = fs.readFileSync('src/app/api/admin/model-pool-releases/route.ts','utf8');
-assert.match(modelPoolRoute,/if \(action === "stage-credential-reuse"\) \{[\s\S]{0,330}requiredPermissions: \["models.manage"\], stepUpPermissions: \["models.manage"\][\s\S]{0,230}stageModelPoolCredentialReuse\(manage.actor.userId, body\)/u);
+assert.match(modelPoolRoute,/if \(action === "stage-credential-reuse" \|\| action === "stage-candidate-credentials"\) \{[\s\S]{0,330}requiredPermissions: \["models.manage"\], stepUpPermissions: \["models.manage"\][\s\S]{0,230}stageModelPoolCandidateCredentials\(manage.actor.userId, body\)/u);
 cases.push('model pool credential reuse uses the owner model-management step-up route');
 assert.ok(!logs.join('').includes(secretA)); assert.ok(!logs.join('').includes(secretB));
 const sql = fs.readFileSync('supabase/migrations/20261030010000_platform_configuration_pending_credentials.sql', 'utf8');

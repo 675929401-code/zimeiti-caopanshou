@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "2b6e4b205de05da24b8b532399975af379e6090b036dccf1388124bda809a948",
+  "sourceFingerprint": "9ed4cac97cc685f342fc354e541bf2a089fd086052653d97a3879038e7510bf1",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "fileCount": 5787,
-  "totalBytes": 115558449,
+  "totalBytes": 115563196,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2534,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "a1c222fabcc265ed99e63282bb7de3ae7870b4e6c2a85906fb7e3fe2d89722c3"
+      "sha256": "14332cf6f5a658242487b4ecf7e45d04973f94ad28a2d50904687867eea0f5c3"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -10408,8 +10408,8 @@
     },
     {
       "path": "scripts/verify-platform-configuration-pending-credentials-zero-network.mjs",
-      "bytes": 31139,
-      "sha256": "1bcc097efd597e674b458607daea6f3215c6027709460a6b975c54aa47758192"
+      "bytes": 34355,
+      "sha256": "173eb1eeb6ecb91b538fb5bfe41b53908aa7b38050e13f84b4ffa834ca8b486b"
     },
     {
       "path": "scripts/verify-platform-configuration-release-live.mjs",
@@ -14058,8 +14058,8 @@
     },
     {
       "path": "src/app/api/admin/model-pool-releases/route.ts",
-      "bytes": 9879,
-      "sha256": "d38752039753832201c759a17360e749e8b3f1a57db49d51c2a3c07f1365f92d"
+      "bytes": 9933,
+      "sha256": "14bc950f1e187652f0480004054fd065bb9268b5228fe5441c0712eebce3b81b"
     },
     {
       "path": "src/app/api/admin/models/activate/route.ts",
@@ -23978,8 +23978,8 @@
     },
     {
       "path": "src/lib/server/model-exchange.ts",
-      "bytes": 13017,
-      "sha256": "99912da84bbbf70ccea2b221cef95de636fa928a0f35b28df57b64d041eabae4"
+      "bytes": 14494,
+      "sha256": "443f9038a80979cec96a24525f81bd5e8d2b446847e40ca35fd8096c6a8e2e6c"
     },
     {
       "path": "src/lib/server/model-pool-admission.ts",
