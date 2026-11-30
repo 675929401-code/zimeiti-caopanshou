@@ -148,6 +148,80 @@ export function projectModels(payload, kind) {
   return { status: 'VERIFIED', count: rows.length, serverDeclaredReady: rows.filter(row => row.admission === 'SERVER_DECLARED_READY').length, blocked: rows.filter(row => row.admission === 'BLOCKED').length, unverified: rows.filter(row => row.admission === 'UNVERIFIED').length, rows, apiOrderPreserved: true, sha256: sha256(semanticRows), scope: 'Actual workspace GET with full visible semantics, duplicate counts, API order and explicit server admission flags. Site-scoped pm_ IDs are provenance only; cross-environment physical binding, UI selection, member permission, input validity and provider success remain unverified.' };
 }
 
+export function projectMarketplaceNavigation(body) {
+  if (!Array.isArray(body.entries)) throw new Error('NAVIGATION_ENTRIES_REQUIRED');
+  const rows = body.entries.map(entry => {
+    if (!isRecord(entry) || !['key', 'label', 'route', 'featureKey'].every(key => typeof entry[key] === 'string' && entry[key])
+      || !entry.route.startsWith('/') || entry.route.startsWith('//') || typeof entry.enabled !== 'boolean') {
+      throw new Error('NAVIGATION_ENTRY_INVALID');
+    }
+    return { id: entry.key, ...select(entry, ['label', 'route', 'featureKey', 'enabled']) };
+  });
+  uniqueRows(rows, 'navigation');
+  return { status: 'VERIFIED', rows, effective: { entries: rows } };
+}
+
+export function projectCommerceModels(body) {
+  const models = uniqueRows(body.models, 'commerceModels');
+  const flags = ['selectionAvailable', 'selectionCompatible', 'modeCompatible', 'configurationSelectable', 'generationReady'];
+  if (!['configurationReady', 'userSelectable'].every(key => typeof body[key] === 'boolean')
+    || !['compatibleCount', 'generationReadyCount'].every(key => Number.isSafeInteger(body[key]) && body[key] >= 0 && body[key] <= models.length)) {
+    throw new Error('COMMERCE_CATALOG_STATUS_INVALID');
+  }
+  const rows = models.map(row => {
+    if (typeof row.displayName !== 'string' || !row.displayName || !isRecord(row.capabilities)
+      || !flags.every(key => typeof row[key] === 'boolean')) {
+      throw new Error('COMMERCE_MODEL_STATUS_INVALID');
+    }
+    return {
+      ...select(row, ['id', 'displayName', 'publicPrice', 'curatedProfileId', ...flags]),
+      capabilitiesSha256: sha256(row.capabilities),
+      pricingSha256: sha256(row.memberBilling ?? null),
+      readinessSha256: sha256(row.readinessMessage ?? null),
+      incompatibleReasonsSha256: sha256([row.selectionIncompatibleReasons ?? [], row.modeIncompatibleReasons ?? []]),
+      memberChannelCount: Array.isArray(row.memberChannelIds) ? row.memberChannelIds.length : null,
+      memberResolutionOptions: row.memberResolutionOptions ?? null,
+    };
+  });
+  const defaultIndex = key => {
+    if (body[key] === null) return null;
+    const index = rows.findIndex(row => row.id === body[key]);
+    if (index < 0) throw new Error('COMMERCE_DEFAULT_MODEL_INVALID');
+    return index;
+  };
+  return {
+    status: 'VERIFIED', rows, apiOrderPreserved: true,
+    effective: {
+      ...select(body, ['configurationReady', 'userSelectable', 'compatibleCount', 'generationReadyCount', 'memberVideoDirectory']),
+      defaultModelIndex: defaultIndex('defaultModelId'),
+      defaultCompatibleModelIndex: defaultIndex('defaultCompatibleModelId'),
+      configurationMessageSha256: sha256(body.configurationMessage ?? null),
+      operationRequirementsSha256: sha256(body.operationRequirements ?? null),
+    },
+  };
+}
+
+export function projectCommerceRelease(body) {
+  if (body.ok !== true || !Object.hasOwn(body, 'current')) throw new Error('COMMERCE_RELEASE_STATUS_REQUIRED');
+  if (body.current === null) return { status: 'VERIFIED', effective: { published: false } };
+  if (typeof body.current?.releaseId !== 'string' || !Number.isSafeInteger(body.current.releaseVersion)
+    || !/^[a-f0-9]{64}$/u.test(body.current.manifestSha256) || !isRecord(body.current.manifest)) {
+    throw new Error('COMMERCE_RELEASE_IDENTITY_REQUIRED');
+  }
+  return {
+    status: 'VERIFIED',
+    identity: select(body.current, ['releaseId', 'releaseVersion']),
+    effective: { published: true, manifestSha256: body.current.manifestSha256 },
+  };
+}
+
+export function compareEffectiveSection(left, right) {
+  if (left?.status !== 'VERIFIED' || right?.status !== 'VERIFIED') {
+    return { status: 'UNVERIFIED', leftStatus: left?.status || 'MISSING', rightStatus: right?.status || 'MISSING' };
+  }
+  return compareRows([{ id: 'effective', ...left.effective }], [{ id: 'effective', ...right.effective }]);
+}
+
 /** Compare complete visible semantics, never identify models by names or site-scoped public IDs. */
 export function compareModelSections(left, right) {
   const physicalBinding = { status: 'UNVERIFIED', reason: 'No trusted public-ID-to-internal-model mapping was supplied; semantic equality does not establish physical binding identity.' };
@@ -232,7 +306,7 @@ export function evaluateReport(report, { mode = 'informational', requireOwnerDia
     for (const [key, models] of Object.entries(capture.models)) if (models.unverified > 0) blockers.push(`${side}:${key}:ADMISSION_UNVERIFIED`);
   }
   if (report.comparison.audience.status !== 'EQUAL') blockers.push(`audience:${report.comparison.audience.status}`);
-  for (const [key, value] of Object.entries({ catalog: report.comparison.catalog, categories: report.comparison.categories, ...report.comparison.models })) {
+  for (const [key, value] of Object.entries({ catalog: report.comparison.catalog, categories: report.comparison.categories, ...report.comparison.models, ...report.comparison.effective })) {
     if (value.status !== 'EQUAL') blockers.push(`${key}:${value.status}`);
   }
   if (requireOwnerDiagnostics && report.comparison.ownerDiagnostics.status !== 'EQUAL') blockers.push(`ownerDiagnostics:${report.comparison.ownerDiagnostics.status}`);

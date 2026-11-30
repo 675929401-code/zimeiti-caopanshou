@@ -947,6 +947,12 @@ add(
     && ledgerArtifactVerificationJson?.migrationCount === releaseMigrationNames.length,
   ledgerArtifactVerification.stderr || "ledger reconciliation artifact matches the current release manifest",
 );
+const ledgerDigestRepairVerification = runNode(["--test", "--test-reporter=tap", "./scripts/verify-existing-ledger-digest-repair.mjs"]);
+add(
+  "runner:scoped-existing-ledger-digest-repair",
+  ledgerDigestRepairVerification.status === 0 && /# pass 3\b/u.test(ledgerDigestRepairVerification.stdout),
+  ledgerDigestRepairVerification.stderr || "existing ledger digest repair preserves history and excludes pending migrations",
+);
 add(
   "runner:excludes-retired-aid-migration",
   planJson?.excludedForwardMigrations?.includes("20260822032000_aid_integration_bridge.sql")

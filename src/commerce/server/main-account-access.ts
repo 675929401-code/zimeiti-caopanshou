@@ -198,3 +198,4 @@ export const authorizeCommerceMainAccount = productionAccess.authorizeMainAccoun
 
 /** Revalidate the bound main-site account on every paid Commerce boundary. */
 export const authorizeCurrentCommerceIdentity = productionAccess.authorizeIdentity;
+export const authorizeCurrentCommerceOwner = productionAccess.authorizeOwner;

@@ -143,7 +143,7 @@ export interface CommerceQuoteSnapshot {
   modelId: string;
   modelDisplayName: string;
   modelConfigHash: string;
-  billingUnit: 'per_use' | 'output_second';
+  billingUnit: 'per_use' | 'output_second' | 'token';
   quantity: number;
   unitCost: number;
   estimatedTotalCost: number;

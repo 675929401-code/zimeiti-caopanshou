@@ -183,6 +183,7 @@ jobs:
           pnpm install --frozen-lockfile
           if [[ ",$RELEASE_SERVICES," == *,voice,* ]]; then (cd voice-platform && pnpm --ignore-workspace install --frozen-lockfile); fi
           pnpm run validate
+          node scripts/verify-public-configuration-parity-zero-network.mjs
           for validation in targeted-typecheck-or-lint full-typecheck-and-lint; do
             node scripts/release-change-validation-gate.mjs record --bundle "$RELEASE_VALIDATION_BUNDLE" --validation "$validation" --executor ci --evidence-root "$RELEASE_VALIDATION_EVIDENCE" --evidence-label pnpm-validate --if-required
           done

@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { classifyVideoProviderError } from "../src/lib/video-error-policy";
 import { videoTokenBillingMessage } from "../src/lib/video-history-presentation";
+import { storyboardVideoRetainedUntil } from "../src/lib/storyboard-video-archive-policy";
 
 import {
   MEDIA_HISTORY_CATEGORY_KEYS,
@@ -79,8 +80,19 @@ assert.deepEqual(resolveMediaHistoryRetention({
   now,
 }), { expiresAt: "2026-10-01T00:00:00.000Z", retentionSource: "upstream", expired: false });
 
+const completedAt = "2026-09-26T00:00:00Z";
+const archiveExpiry = storyboardVideoRetainedUntil({ completed_at: completedAt });
+assert.deepEqual(resolveMediaHistoryRetention({
+  kind: "video", status: "completed", createdAt: completedAt, completedAt,
+  upstreamExpiresAt: "2026-10-01T00:00:00Z", policyExpiresAt: archiveExpiry, now,
+}), { expiresAt: "2026-09-29T00:00:00.000Z", retentionSource: "policy", expired: true });
+assert.deepEqual(resolveMediaHistoryRetention({
+  kind: "video", status: "completed", createdAt: completedAt, completedAt,
+  upstreamExpiresAt: "2026-09-28T00:00:00Z", policyExpiresAt: archiveExpiry, now: now - 1,
+}), { expiresAt: "2026-09-29T00:00:00.000Z", retentionSource: "policy", expired: false });
+
 async function verifySourceContracts() {
-  const [route, page, provenance, baseline, databaseContract, generatedContract, migrationNames] = await Promise.all([
+  const [route, page, provenance, baseline, databaseContract, generatedContract, migrationNames, videoWorkspaceSource] = await Promise.all([
     readFile(path.join(root, "src/app/api/media-history/route.ts"), "utf8"),
     readFile(path.join(root, "src/components/media-history-workspace.tsx"), "utf8"),
     readFile(path.join(root, "src/lib/media-image-provenance.ts"), "utf8"),
@@ -88,6 +100,7 @@ async function verifySourceContracts() {
     readFile(path.join(root, "deploy/policies/database-contract.v1.json"), "utf8"),
     readFile(path.join(root, "src/lib/generated/database-contract.ts"), "utf8"),
     readdir(path.join(root, "supabase/migrations")),
+    readFile(path.join(root, "src/lib/server/video-workspace-source.ts"), "utf8"),
   ]);
 
   // Execute the actual route's pure status/error projection in RAM.
@@ -96,6 +109,8 @@ async function verifySourceContracts() {
   const mappingStart = route.indexOf("const retainedVideos = videoRows.map");
   const mappingEnd = route.indexOf("const videos = retainedVideos.filter", mappingStart);
   assert.ok(mappingStart >= 0 && mappingEnd > mappingStart);
+  assert.match(route.slice(mappingStart, mappingEnd), /isStoryboardVideoTask\(row\) \? storyboardVideoRetainedUntil\(row\)/u);
+  assert.match(route.slice(mappingStart, mappingEnd), /upstreamMediaExpiry\(row\.provider_dispatch_receipt\), archiveExpiry\)/u);
   const errorExpression = route.slice(mappingStart, mappingEnd).match(/errorMessage:([\s\S]*?),\s*aspectRatio:/u)?.[1];
   assert.ok(errorExpression, "actual video error projection must be found");
   const normalizeStatus = new Function("value", statusBody);
@@ -116,12 +131,13 @@ async function verifySourceContracts() {
 
   for (const token of [
     '.from("short_drama_projects")',
-    "mediaHistoryCategoryFromVideoSource",
+    "videoTaskHistoryCategory(row, shortDramaProjects)",
     'source: "自由画布", sourcePath: "/youcai/free-canvas"',
     'freeCanvas ? "/youcai/free-canvas"',
     "expiredCount: scope ? null : snapshot.expiredCount",
     'strategy: "image-fallback-video-upstream-lifetime"',
   ]) assert(route.includes(token), `media history route missing ${token}`);
+  assert.match(videoWorkspaceSource, /return mediaHistoryCategoryFromVideoSource\(/u, "workspace classifier must retain the shared media source contract");
 
   for (const forbidden of [
     "cacheVideoLocally",

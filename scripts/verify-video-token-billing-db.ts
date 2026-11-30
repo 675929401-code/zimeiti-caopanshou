@@ -322,6 +322,24 @@ try {
     assert.equal((await reserve(client, fixture(fixtureUserId, "released", 8))).created, true,
       "COMPLETED_ACTUAL_WALLET_CHARGE_MUST_RELEASE_THE_FULL_OLD_HOLD");
   });
+  await scenario("confirmed-provider-failure-releases-hold-without-a-wallet-operation", async () => {
+    const f = fixture(fixtureUserId, "provider-failure", 10);
+    await reserve(client, f);
+    await expectError(client, () => imageCharge(0.01, "pending-failure"), "P0001", "VIDEO_BUDGET_CASH_RESERVED");
+    const close = async (providerTaskId: string) => (await client.query(
+      "select public.finalize_video_generation_failure_atomic($1,$2,$3,$4,$5) receipt",
+      [f.task.p_task_id, fixtureUserId, providerTaskId, "FIXTURE_PROVIDER_FAILED", "Provider confirmed fixture failure"],
+    )).rows[0].receipt;
+    await expectError(client, () => close("different-provider-task"), "23505", "VIDEO_PROVIDER_TASK_CONFLICT");
+    const failed = await close(f.task.p_provider_task_id);
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.billing_state, "failed");
+    assert.equal(failed.already_failed, false);
+    assert.equal(Number(failed.price_charged), 0);
+    assert.equal((await close(f.task.p_provider_task_id)).already_failed, true);
+    assert.equal(await walletCount(), 0);
+    assert.equal((await reserve(client, fixture(fixtureUserId, "released-after-failure", 10))).created, true);
+  });
   await scenario("late-conflicting-usage-audits-without-changing-paid-or-completed-terminal", async () => {
     const f = fixture(fixtureUserId, "late-conflict"); await reserve(client, f);
     const first = await usage(client, f, 1_000_000); await settle(client, f);
