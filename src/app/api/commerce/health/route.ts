@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';
 import {primePublishedCommerceConfiguration} from '../../../../commerce/server/configuration-platform';
-import {models,type Kind} from '../../../../commerce/server/models';
+import {modelMatchesIdentifier,models,type Kind} from '../../../../commerce/server/models';
 import {commerceModelAcceptanceIndex,commerceModelAcceptanceKey} from '../../../../commerce/server/model-acceptance';
 export const dynamic='force-dynamic';
 export async function GET(){
@@ -11,7 +11,12 @@ export async function GET(){
   if(configuration){
    try{
     const kinds:Kind[]=['agent','image','video'];const [catalogs,acceptance]=await Promise.all([Promise.all(kinds.map(kind=>models(kind))),commerceModelAcceptanceIndex()]);
-    providerAcceptance=kinds.every((kind,index)=>{const id=configuration.defaultModels[kind];if(!id)return false;const model=catalogs[index].find(item=>item.id===id);return Boolean(model&&acceptance.has(commerceModelAcceptanceKey(kind,id,model.configHash)));})?'complete':'pending';
+    providerAcceptance=kinds.every((kind,index)=>{
+     const id=configuration.defaultModels[kind];
+     if(!id)return false;
+     const model=catalogs[index].find(item=>modelMatchesIdentifier(item,id));
+     return Boolean(model&&acceptance.has(commerceModelAcceptanceKey(kind,model.id,model.configHash)));
+    })?'complete':'pending';
    }catch{providerAcceptance='unavailable';}
   }
  }catch{configurationReady=false;readyForPaidJobs=false;configurationMode='unavailable';providerAcceptance='unavailable';}

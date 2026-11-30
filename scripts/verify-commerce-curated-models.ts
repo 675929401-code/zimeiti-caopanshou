@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {toPublicModelId} from '../src/lib/public-model-dto';
+import {getImageModelCapabilities} from '../src/lib/image-model-capabilities';
+import {validateImageOutputSettings} from '../src/commerce/image-input-contract';
+import {commerceImageRates,commerceUnitRate} from '../src/commerce/server/main-site-model-pricing';
 import {
   assertCuratedMainCatalogExecutionReady,
   classifyCommerceCuratedModel,
@@ -60,6 +63,25 @@ async function main(){
     assert.equal(classifyCommerceCuratedModel({...bound,provider:'other'}),null);
     assert.equal(classifyCommerceCuratedModel({...bound,modelName:'gemini-3-pro-image'}),null);
     assert.equal(curatedMainCatalogExecutionReadiness({...bound,capabilities:{...bound.capabilities,protocolConfigured:false}}).ready,false);
+  });
+  check('已发布的 Lconai Flash 固定 4K SKU 能按原渠道身份报价，低分辨率仍拒绝',()=>{
+    const protocol = {
+      fixed_resolution_sku:true, resolution_options:['4K'], default_resolution:'4K',
+      resolution_cost_prices:{'4K':0.16}, resolution_prices:{'4K':0.26},
+    };
+    const published = fixture('image','pending-cover-model-1789087566193-f4a5f4f1190f','Gemini 3.1 Flash Image','gemini-3.1-flash-image-4k','lconai');
+    const resolution = getImageModelCapabilities({model_name:published.modelName,provider:published.provider,
+      resolution_options:protocol.resolution_options,default_resolution:protocol.default_resolution});
+    const image = {...published, capabilities:{...published.capabilities,...resolution},
+      imageRates:commerceImageRates({api_protocol_config:protocol})};
+    assert.equal(assertCuratedMainCatalogExecutionReady(image),'image-gemini-3-1-flash');
+    assert.equal(classifyCommerceCuratedModel({...image,provider:'other'}),null);
+    assert.equal(classifyCommerceCuratedModel({...image,id:'different-cover-channel',internalModelId:'different-cover-channel'}),null);
+    assert.deepEqual(resolution.resolutionOptions,['4K']);
+    assert.doesNotThrow(()=>validateImageOutputSettings(image.capabilities,'1:1','4K'));
+    assert.throws(()=>validateImageOutputSettings(image.capabilities,'1:1','2K'),/分辨率/u);
+    assert.equal(commerceUnitRate({kind:'image',resolution:'4K'},image,'sale'),0.26);
+    assert.equal(commerceUnitRate({kind:'image',resolution:'4K'},image,'cost'),0.16);
   });
   check('同族 Flare 只作内部候补且不可由用户选择',()=>{
     assert.equal(classifyCommerceCuratedModel(flare),'image-gpt-image-2-5-flare-fallback');
@@ -133,14 +155,14 @@ async function main(){
     assert.match(api,/selectionAvailable/u);assert.match(api,/configurationSelectable/u);assert.match(api,/generationReady/u);
     assert.match(api,/commerceCuratedProfilesForModels/u);assert.match(api,/internalModelId:________/u);
     assert.match(api,/curatedMainCatalogExecutionReadiness/u);
-    assert.match(api,/configurationReady:!lockedIssue&&!releaseIssue/u);assert.match(api,/lockedIds\.some\(id=>modelMatchesIdentifier\(model,id\)\)/u);assert.match(api,/const pricing=priceReadiness\(m\)/u);
+    assert.match(api,/configurationReady:!lockedIssue&&!releaseIssue/u);assert.match(api,/lockedIds\.some\(id=>modelMatchesIdentifier\(model,id\)\)/u);assert.match(api,/const pricing=priceReadiness\(m,directVideoDirectory\)/u);
     assert.match(api,/usesCuratedMainCatalogDirectExecution\(kind\)\?policy\?\.userSelectable!==false/u);
     assert.match(api,/:curatedCandidates;/u);
   });
   check('路由与报价拒绝白名单外模型并绑定公开模型快照',()=>{
     const jobCreate=jobs.slice(jobs.indexOf('export async function createJob'));
     assert.match(routing,/所选模型不在带货 Agent 已审核白名单/u);
-    assert.match(routing,/sameCuratedModelProfile/u);
+    assert.match(routing,/modelMatchesIdentifier\(requested,id\)/u);
     assert.match(quotes,/所选模型未通过带货 Agent 白名单身份核对/u);
     assert.ok(quotes.includes("quote.input.kind==='video'?{id:quote.modelId}"));
     assert.match(quotes,/model\.id !== quote\.modelId/u);
