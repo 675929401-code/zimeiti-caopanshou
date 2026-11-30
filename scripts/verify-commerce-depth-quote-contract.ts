@@ -9,6 +9,7 @@ import {gaoruiSeedanceNativeBody} from '../src/lib/gaorui-seedance-native-contra
 import type {VideoModelConfig} from '../src/lib/video-adapter';
 import {toPublicModelId} from '../src/lib/public-model-dto';
 import type {Model} from '../src/commerce/server/models';
+import {resolveOperation} from '../src/commerce/server/operation-routing';
 
 async function source(file:string){return fs.readFile(path.resolve(file),'utf8');}
 
@@ -73,7 +74,28 @@ async function main(){
  check('确认阶段重新核对发布版本模型与专项验收',()=>{assert.match(server,/confirmDepthClone[\s\S]*force:Boolean\(q\.releaseId\)/u);assert.match(server,/model\.configHash!==q\.modelConfigHash/u);assert.match(server,/depthRouteFingerprint\(q\.input\)!==q\.routeFingerprint/u);assert.match(server,/if\(published\)await requireCommerceDepthCloneAcceptance\(model\)/u);});
  check('报价只公开应付金额不泄露成本',()=>{assert.match(server,/return \{id:q\.id,modelName:q\.modelName,payableTotal:q\.payableTotal,currency:'CNY'/u);assert.doesNotMatch(server,/return \{id:q\.id[^\n]+unitCost/u);});
  check('售价与零元门禁继续生效',()=>{assert.match(server,/payableTotal<estimatedTotalCost/u);assert.match(server,/explicitlyFree!==true/u);});
- check('发布路由限制客户端只能选择本功能允许模型',()=>{assert.match(routing,/const allowed=\[route\.modelId,\.\.\.\(route\.fallbackModelIds\|\|\[\]\)\]\.filter\(Boolean\)/u);assert.match(routing,/allowed\.some\(id=>id===requestedModelId\|\|sameCuratedModelProfile/u);assert.match(routing,/所选模型尚未发布用于此功能/u);});
+ check('发布视频路由允许浏览器使用本功能稳定模型 ID 对应的公开 ID',()=>{
+   const cache=(globalThis as unknown as {commerceConfigurationCache:{value?:unknown}}).commerceConfigurationCache;
+   const previous=cache.value;
+   const shared=process.env.SHARED_CONFIGURATION_ENABLED;
+   const primary='gaorui-seedance-2-0-fast-video';
+   const fallback='gaorui-seedance-2-0-mini';
+   const legacy=toPublicModelId('video','magi-2-ssa');
+   process.env.SHARED_CONFIGURATION_ENABLED='1';
+   cache.value={cards:[],defaultModels:{video:primary},routes:[{operationId:'video.generate',modelKind:'video',
+     version:2,label:'视频生成',primaryModelId:primary,fallbackModelIds:[fallback,legacy],capabilityRequirements:{},userSelectable:true}]};
+   try {
+     for (const modelId of [primary,toPublicModelId('video',primary),toPublicModelId('video',fallback),legacy]) {
+       assert.equal(resolveOperation({kind:'video',modelId}).modelId,modelId);
+     }
+     assert.throws(()=>resolveOperation({kind:'video',modelId:toPublicModelId('video','unpublished-channel')}),/尚未发布用于此功能/u);
+     assert.throws(()=>resolveOperation({kind:'video',modelId:toPublicModelId('video',legacy)}),/尚未发布用于此功能/u);
+   } finally {
+     cache.value=previous;
+     if(shared===undefined)delete process.env.SHARED_CONFIGURATION_ENABLED;
+     else process.env.SHARED_CONFIGURATION_ENABLED=shared;
+   }
+ });
  check('深度复刻发布路由固定要求源视频图片与声音开关',()=>{assert.deepEqual(DEPTH_MODEL_CAPABILITY_REQUIREMENTS,{supportsSourceVideoInput:true,supportsImageInput:true,supportsGenerateAudioToggle:true});assert.match(routing,/capabilityRequirements: DEPTH_MODEL_CAPABILITY_REQUIREMENTS/u);assert.match(configuration,/fixedOperationRequirements/u);});
  check('模型目录按深度复刻画像标注不兼容原因',()=>{assert.match(modelsApi,/operationId===DEPTH_PURPOSE/u);assert.match(modelsApi,/classifyDepthCloneModel/u);assert.match(modelsApi,/depthCloneProfilesForModels/u);assert.match(modelsApi,/未绑定已审核的源视频复刻方案/u);assert.match(modelsApi,/不支持源视频复刻/u);assert.match(modelsApi,/声音开关传输尚未验证/u);assert.match(profilesSource,/MiniMax H3 Ref2VA · 性价比/u);});
  check('声音开关能力由真实适配器派生且不进入配置哈希',()=>{assert.match(gateway,/supportsCommerceGenerateAudioToggle/u);assert.match(gateway,/secure_skill_doubao_seedance/u);const hashExpression=gateway.match(/const configHash =[^\n]+/u)?.[0]||'';assert.doesNotMatch(hashExpression,/supportsGenerateAudioToggle/u);});

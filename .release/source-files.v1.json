@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "9ed4cac97cc685f342fc354e541bf2a089fd086052653d97a3879038e7510bf1",
+  "sourceFingerprint": "95451230f937ba3f328bf2bdff1c3959d8e913372f1a4aff864b2d58afba7513",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "fileCount": 5787,
-  "totalBytes": 115563196,
+  "totalBytes": 115566364,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2534,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "14332cf6f5a658242487b4ecf7e45d04973f94ad28a2d50904687867eea0f5c3"
+      "sha256": "ea69c0c31c4faef9042b5f502c63e0127cb19948e7193bd09a395a80049e6ea5"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -7773,8 +7773,8 @@
     },
     {
       "path": "scripts/verify-commerce-curated-models.ts",
-      "bytes": 14212,
-      "sha256": "54aed4c8cb9a55aa9aba7c0e6e018c4a51a00ed724f1a9f27ab843e201c8c96b"
+      "bytes": 16058,
+      "sha256": "7354c38cef6669479cfebef007c39d386dc6ebb6449561b99d1eb44c89ebf8d5"
     },
     {
       "path": "scripts/verify-commerce-current-account-access.ts",
@@ -7793,8 +7793,8 @@
     },
     {
       "path": "scripts/verify-commerce-depth-quote-contract.ts",
-      "bytes": 14294,
-      "sha256": "6137a70dcc810f5b26988d1f8c2f231013d2c0944eb0052c3ad662c95bf93470"
+      "bytes": 15442,
+      "sha256": "2f036e8e35182d383f9bd1a23e080a61acf1c4d60829f0c7f4b26866ec1b8378"
     },
     {
       "path": "scripts/verify-commerce-detail-quote-snapshot.ts",
@@ -14783,8 +14783,8 @@
     },
     {
       "path": "src/app/api/commerce/health/route.ts",
-      "bytes": 1981,
-      "sha256": "213b05382eb36b82ed5d78b4af3209be785b2885ee56c9707ded8e429dcf8b42"
+      "bytes": 2058,
+      "sha256": "6c21f7f08ba4ff534b43875815b9d8c2b413ee8552c1fb9353e73e69750fadf5"
     },
     {
       "path": "src/app/api/commerce/home-catalog/route.ts",
@@ -17938,8 +17938,8 @@
     },
     {
       "path": "src/commerce/server/commerce-curated-model-profiles.ts",
-      "bytes": 12208,
-      "sha256": "dad8b4f832a267918524f14389cef114551758e1102d6c0506b27b18104e0944"
+      "bytes": 12263,
+      "sha256": "cb63d50c7e72b398057cd6bc9fddbc0b464f6d232145749a1ff97150f8597fd4"
     },
     {
       "path": "src/commerce/server/configuration-admin.ts",
@@ -18248,8 +18248,8 @@
     },
     {
       "path": "src/commerce/server/operation-routing.ts",
-      "bytes": 10440,
-      "sha256": "42a4fa1d46bb18a4b600b7a214f41b265ece4014c49963bf56c59f5d020afb8c"
+      "bytes": 10482,
+      "sha256": "aa02526b6292dad1ee70c0b74e174e76a2c19527354d5ee9c5b0a0e56891d5f3"
     },
     {
       "path": "src/commerce/server/ordinary-worker.ts",

@@ -6,7 +6,7 @@ import { get, put } from './store';
 import { modelMatchesIdentifier,models, type Kind } from './models';
 import { currentPublishedCommerceConfiguration } from './configuration-platform';
 import { sharedConfigurationEnabled } from '../../storage/database/configuration-source';
-import {isCuratedConfigurationSelectable,sameCuratedModelProfile} from './commerce-curated-model-profiles';
+import {isCuratedConfigurationSelectable} from './commerce-curated-model-profiles';
 import {fixedAssistBinding} from './fixed-assist-model';
 import {DIRECTOR_FALLBACK_MODEL_ID,DIRECTOR_PRIMARY_MODEL_ID,orderedModelCandidateIds} from './prequote-model-selection';
 
@@ -106,7 +106,8 @@ export function resolveOperation(input: { kind: Kind; modelId?: string; skillId?
   if(requestedModelId&&(route.kind==='agent'||route.kind==='image')&&!isCuratedConfigurationSelectable(route.kind,requestedModelId))throw Error('所选模型不在带货 Agent 已审核白名单');
   if(requestedModelId&&published&&route.kind==='video'){
     const allowed=[route.modelId,...(route.fallbackModelIds||[])].filter(Boolean);
-    if(!allowed.some(id=>id===requestedModelId||sameCuratedModelProfile(route.kind,id,requestedModelId)))throw Error('所选模型尚未发布用于此功能，请重新选择');
+    const requested = {kind:route.kind,id:requestedModelId};
+    if(!allowed.some(id=>id.startsWith('pm_') ? id===requestedModelId : modelMatchesIdentifier(requested,id)))throw Error('所选模型尚未发布用于此功能，请重新选择');
   }
   const modelId = ordered.candidateIds[0];
   if (!modelId) throw Error('此功能尚未发布默认模型，请联系管理员');

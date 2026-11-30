@@ -99,7 +99,11 @@ const SPECS:readonly CuratedSpec[]=[
   },
   {
     id:'image-gemini-3-1-flash',kind:'image',label:'Gemini 3.1 Flash Image',role:'value',userVisible:true,configurationSelectable:true,
-    identity:{internalModelIds:['pending-cover-model-1789087566193-f4a5f4f1190f'],modelNames:['gemini-3.1-flash-image'],providers:['lconai']},
+    identity:{
+      internalModelIds:['pending-cover-model-1789087566193-f4a5f4f1190f'],
+      modelNames:['gemini-3.1-flash-image','gemini-3.1-flash-image-4k'],
+      providers:['lconai'],
+    },
   },
   {
     id:'image-gpt-image-2-6',kind:'image',label:'GPT Image 2.6 Sunburst',role:'flagship',userVisible:true,configurationSelectable:true,
