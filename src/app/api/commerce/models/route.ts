@@ -155,7 +155,14 @@ export async function GET(request:Request){try{requireIdentity(request);
   const configuredDefaultIdentifier=policy?.primaryModelId||published?.defaultModels[kind]||(get<Record<string,string>>('settings','defaults','system')||{})[kind];
   const publishedVideoIds=new Set<string>((policy?[policy.primaryModelId,...policy.fallbackModelIds]:published?[published.defaultModels.video,...published.routes.filter(route=>route.modelKind==='video'&&route.userSelectable).flatMap(route=>[route.primaryModelId,...route.fallbackModelIds])]:[]).filter((id):id is string=>typeof id==='string'&&Boolean(id)));
   const curatedCandidates=kind==='agent'||kind==='image'?annotated.filter(model=>model.curatedProfileId&&curatedProfileForIdentifier(kind,model.id)?.userVisible!==false):[];
-  const releasedIds=new Set(kind==='video'&&published?modelsInRouteOrder(visible,publishedVideoIds).map(row=>row.id):[]);
+  // Without the optional standalone Commerce configuration, the main-site
+  // catalog is the authority, just as it is for quote and job execution.
+  // An empty standalone release must only block when that mode is required.
+  // Individual pricing, capability and execution-readiness checks still apply.
+  const releasedIds=new Set(kind==='video'
+    ?published?modelsInRouteOrder(visible,publishedVideoIds).map(row=>row.id)
+      :!configurationStatus.enabled?visible.map(row=>row.id):[]
+    :[]);
   const byId=new Map(annotated.map(row=>[row.id,row]));
   const releasedVideos=kind==='video'&&published?[...releasedIds].map(id=>byId.get(id)!):annotated;
   const memberVideos=directVideoDirectory?videoPickerProfiles.flatMap(profile=>{

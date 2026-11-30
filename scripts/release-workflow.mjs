@@ -1326,7 +1326,25 @@ function isSafelyIgnoredLegacyManagedFile(destinationRoot, relativePath, manifes
   return ignored.status === 0;
 }
 
-function assertRepositoryReconciliation(destinationRoot, manifest) {
+function isRetainedSourceTrackedFile(destinationRoot, relativePath, trackedFiles, sourcePaths) {
+  // A path outside the managed manifest may stay only when it is deliberate and still
+  // identical to the F-drive source of truth: tracked in the destination index, a regular
+  // non-symlink file in both trees, not a file the snapshot policy manages, and byte-identical
+  // after canonicalisation. Untracked, divergent or snapshot-managed paths stay unresolved.
+  if (!trackedFiles.has(relativePath) || sourcePaths.has(relativePath)) return false;
+  const sourceFile = absoluteFrom(sourceRoot, relativePath);
+  const destinationFile = absoluteFrom(destinationRoot, relativePath);
+  try {
+    if (!fs.lstatSync(sourceFile).isFile() || fs.lstatSync(sourceFile).isSymbolicLink()) return false;
+    if (!fs.lstatSync(destinationFile).isFile() || fs.lstatSync(destinationFile).isSymbolicLink()) return false;
+  } catch {
+    return false;
+  }
+  return sha256Buffer(canonicalSourceBuffer(destinationFile, relativePath))
+    === sha256Buffer(canonicalSourceBuffer(sourceFile, relativePath));
+}
+
+function assertRepositoryReconciliation(destinationRoot, manifest, sourcePaths = new Set(manifest.files.map((file) => file.path))) {
   if (gitStatus(destinationRoot) === null) return;
   const expected = [
     ...(manifest.files || []).map((file) => validateManagedRelativePath(file.path)),
@@ -1342,8 +1360,24 @@ function assertRepositoryReconciliation(destinationRoot, manifest) {
     const manifestByPath = new Map((manifest.files || []).map((file) => [validateManagedRelativePath(file.path), file]));
     const safelyIgnored = missing.filter((relativePath) => isSafelyIgnoredLegacyManagedFile(destinationRoot, relativePath, manifestByPath));
     const unresolvedMissing = missing.filter((relativePath) => !safelyIgnored.includes(relativePath));
-    if (extra.length > 0 || unresolvedMissing.length > 0) {
-      stop(`managed repository reconciliation failed; extra=${JSON.stringify(extra)} missing=${JSON.stringify(unresolvedMissing)}`, 2);
+    const trackedOutput = spawnSync("git", ["ls-files", "--cached", "-z"], {
+      cwd: destinationRoot,
+      encoding: "utf8",
+    });
+    const trackedFiles = new Set((trackedOutput.status === 0 ? trackedOutput.stdout || "" : "").split("\0").map(normalize).filter(Boolean));
+    const retained = extra.filter((relativePath) => isRetainedSourceTrackedFile(destinationRoot, relativePath, trackedFiles, sourcePaths));
+    const unresolvedExtra = extra.filter((relativePath) => !retained.includes(relativePath));
+    if (unresolvedExtra.length > 0 || unresolvedMissing.length > 0) {
+      stop(`managed repository reconciliation failed; extra=${JSON.stringify(unresolvedExtra)} missing=${JSON.stringify(unresolvedMissing)}`, 2);
+    }
+    if (retained.length > 0) {
+      const groups = {};
+      for (const relativePath of retained) {
+        const segments = relativePath.split("/");
+        const group = segments.length > 2 ? `${segments[0]}/${segments[1]}` : segments[0];
+        groups[group] = (groups[group] || 0) + 1;
+      }
+      console.warn(`INFO retained ${retained.length} source-tracked files outside the managed manifest (tracked, unmanaged, identical to source): ${JSON.stringify(groups)}`);
     }
     if (safelyIgnored.length > 0) {
       console.warn(`WARN allowing exact-hash cleanup of ignored runtime files from the previous managed manifest: ${JSON.stringify(safelyIgnored)}`);
@@ -1379,7 +1413,7 @@ function syncSnapshot() {
   assertFactSourceReleaseInputs();
   const nextManifest = sourceManifest(source);
   const previousManifest = readJson(previousManifestPath);
-  if (options.get("--apply") === "1") assertRepositoryReconciliation(outputRoot, previousManifest);
+  if (options.get("--apply") === "1") assertRepositoryReconciliation(outputRoot, previousManifest, new Set(source.files.map((file) => file.path)));
   const previousByPath = new Map((previousManifest.files || []).map((file) => [file.path, file]));
   const nextByPath = new Map(nextManifest.files.map((file) => [file.path, file]));
 
