@@ -19,6 +19,7 @@ import { modelPoolMutationFailure } from "@/lib/server/model-pool-mutation-http"
 import { modelPoolCredentialStatus } from "@/lib/server/model-pool-credential-status";
 import { stageInitialModelPoolCandidate } from "@/lib/server/platform-configuration-compatibility";
 import { prepareModelPoolAdmission } from "@/lib/server/model-pool-admission";
+import { stageModelPoolCandidateCredentials } from "@/lib/server/model-exchange";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -81,6 +82,15 @@ export async function POST(request: NextRequest) {
       if ("response" in manage) return manage.response;
       const release = await discardPlatformConfigurationCandidate(manage.actor.userId, kind, String(body.releaseId || ""));
       return NextResponse.json({ ok: true, release }, { headers: noStore });
+    }
+    if (action === "stage-credential-reuse" || action === "stage-candidate-credentials") {
+      const manage = await requireCommerceAdmin(request, {
+        mutation: true, requiredPermissions: ["models.manage"], stepUpPermissions: ["models.manage"],
+        operation: "model_pool_credential_reuse",
+      });
+      if ("response" in manage) return manage.response;
+      const candidate = await stageModelPoolCandidateCredentials(manage.actor.userId, body);
+      return NextResponse.json({ ok: true, candidate }, { status: 202, headers: noStore });
     }
     if (action === "prepare-admission") {
       const manage = await requireCommerceAdmin(request, { mutation: true, requiredPermissions: ["models.manage"], stepUpPermissions: ["models.manage"], operation: "model_pool_candidate_check" });
