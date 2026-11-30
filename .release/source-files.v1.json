@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "c751d80da23bd6baa2c3ac90c3d5e797b436b34e2461e5427edbbab26e3a78e2",
+  "sourceFingerprint": "816243f3e39a2a40509c90e95cf160b6cb3a24143777c3f9e36497ea3f20e44e",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
-  "fileCount": 5779,
-  "totalBytes": 115001283,
+  "fileCount": 5780,
+  "totalBytes": 115006821,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2534,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "0df9d03a2087c4253e00d500e6d06cc7a331cc5ff9988d6865c5231f949d2e93"
+      "sha256": "95fa3c214a7b30232bb8f1580303a1d38a6e61e8a44e3f3208acfa58500e92d4"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -5548,8 +5548,8 @@
     },
     {
       "path": "scripts/release-workflow.mjs",
-      "bytes": 76541,
-      "sha256": "28ede6b21be07d80bbf2dccbfb90eec3a4338499499ea380c3afa3b33b49f2c3"
+      "bytes": 78756,
+      "sha256": "c54282f3deeece7b31c92d3a32483cc99b6e111df63d715a0d723db543c3c360"
     },
     {
       "path": "scripts/remove-stale-inline-video-prices-local-20261006.mjs",
@@ -14818,8 +14818,8 @@
     },
     {
       "path": "src/app/api/commerce/models/route.ts",
-      "bytes": 19212,
-      "sha256": "2986942db6ca2d005a32dbd9586b1ef411374a89fbec912addccd3f7f30d45a0"
+      "bytes": 19591,
+      "sha256": "22f54451a8670cea0e9b374c180fab9d6e9dd2185a672b9c1107b5834d1749c4"
     },
     {
       "path": "src/app/api/commerce/operations/route.ts",
@@ -27415,6 +27415,11 @@
       "path": "supabase/migrations/20261129134000_white_label_recharge_rebates.sql",
       "bytes": 9534,
       "sha256": "3a330d4cebb6eafcb3afd7677bf58159f585273d55cb834f71f5f6a169d5ed61"
+    },
+    {
+      "path": "supabase/migrations/20261130021500_model_pool_native_owner_privileges.sql",
+      "bytes": 2944,
+      "sha256": "b0bcd8ae1d384cde7e14a4661852a0456d6e492f13ec376310dcc16a524cd62f"
     },
     {
       "path": "supabase/rollbacks/20260822032000_aid_integration_bridge.rollback.sql",
