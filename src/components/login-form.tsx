@@ -971,7 +971,7 @@ export function LoginForm({
                       className="w-full rounded-xl bg-white/[0.12] backdrop-blur-sm border border-white/20 px-4 py-3 text-sm text-white placeholder:text-white/35 transition-all focus:border-amber-400/60 focus:outline-none focus:ring-2 focus:ring-amber-400/20"
                       required={inviteRequired}
                     />
-                    <p className="login-form-invitation-hint mt-1.5 text-[11px] text-amber-300/60">{initialInvitationCode ? "已从邀请链接安全填入；每枚邀请码只能成功注册一人" : inviteRequired ? "注册需邀请码，请联系平台学员获取" : "自主注册可获 200 体验积分；填写有效邀请码可参与主站新人礼包活动。两种福利同一公网 IP 合计限领一次。"}</p>
+                    <p className="login-form-invitation-hint mt-1.5 text-[11px] text-amber-300/60">{initialInvitationCode ? "已填入邀请码，注册可获 800 体验积分。" : inviteRequired ? "注册需邀请码，请联系平台学员获取。" : "填写有效邀请码，送 800 体验积分。"}</p>
                   </div>
 
                   <div>
