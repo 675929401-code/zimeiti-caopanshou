@@ -293,6 +293,8 @@ async function verifyBrowser(context, sourceChecks) {
       }
       extractRequests.push({
         mode: body.extraction_mode,
+        links: body.links,
+        batchFixture: body.links.some(value => /fixture-(text|video)-batch-/u.test(value)),
         videoLinks: body.extraction_mode === "video" ? body.links : undefined,
         headerId: request.headers()["idempotency-key"],
         bodyId: body.client_request_id,
@@ -425,6 +427,24 @@ async function verifyBrowser(context, sourceChecks) {
   assert.equal(textPendingPosts, 1, "后台跟踪场景必须只提交一次原请求");
   assert.ok(textPendingStatusReads >= 2, "后台跟踪场景没有从 running 自动过渡到 succeeded");
 
+  const batchShares = [
+    "https://v.douyin.com/fixture-text-batch-a/?source=share&clip=1",
+    "https://v.douyin.com/fixture-text-batch-b/",
+    "https://v.douyin.com/fixture-text-batch-c/",
+  ];
+  await page.getByRole("textbox", { name: "文案分享文本或链接" }).fill(
+    batchShares[0] + " " + batchShares[1] + "\n分享文本 " + batchShares[2] + "\n" + batchShares[0],
+  );
+  const beforeTextBatch = extractRequests.length;
+  await page.getByRole("button", { name: "提取 3 条文案", exact: true }).click();
+  const entries = page.locator(".extraction-result-option");
+  await entries.nth(2).getByText("已完成").waitFor({ timeout: 15_000 });
+  assert.equal(await entries.count(), 3);
+  assert.deepEqual(extractRequests.slice(beforeTextBatch).map(entry => entry.links), batchShares.map(link => [link]));
+  await entries.nth(2).click();
+  assert.equal(await entries.nth(2).getAttribute("aria-pressed"), "true");
+  await page.screenshot({ path: path.join(outputDir, "text-batch-results.png"), fullPage: true });
+
   await page.goto(`${baseUrl}/tools?tab=video`, { waitUntil: "networkidle", timeout: 60_000 });
   const videoInput = page.getByRole("textbox", { name: "视频分享文本或链接" });
   await videoInput.waitFor({ state: "visible" });
@@ -465,6 +485,14 @@ async function verifyBrowser(context, sourceChecks) {
   assert.ok(ticketRequests.some((request) => request.mode === "play"), "播放入口没有换取安全票据");
   assert.ok(ticketRequests.some((request) => request.mode === "download"), "下载入口没有换取安全票据");
 
+  const videoBatch = ["https://v.douyin.com/fixture-video-batch-a/", "https://v.douyin.com/fixture-video-batch-b/", "https://v.douyin.com/fixture-video-batch-c/"];
+  await videoInput.fill(videoBatch[0] + " " + videoBatch[1] + "\n" + videoBatch[2] + "\n" + videoBatch[0]);
+  const beforeVideoBatch = extractRequests.length;
+  await page.getByRole("button", { name: "开始提取", exact: true }).click();
+  await page.locator('[data-video-status="success"]').nth(2).waitFor({ timeout: 15_000 });
+  assert.deepEqual(extractRequests.slice(beforeVideoBatch).map(entry => entry.links), videoBatch.map(link => [link]));
+  await page.screenshot({ path: path.join(outputDir, "video-batch-results.png"), fullPage: true });
+
   await page.goto(`${baseUrl}/tools?tab=text`, { waitUntil: "networkidle", timeout: 60_000 });
   assert.equal(await page.getByRole("textbox", { name: "文案分享文本或链接" }).inputValue(), "", "文案输入在重新进入页面后应为空");
   await page.goto(`${baseUrl}/tools?tab=video`, { waitUntil: "networkidle", timeout: 60_000 });
@@ -479,11 +507,11 @@ async function verifyBrowser(context, sourceChecks) {
 
   assert.ok(extractRequests.length >= 2, "文案与视频 fixture 请求未完整发出");
   for (const request of extractRequests) {
-    if (request.mode === "text") assert.ok(request.markerPresent, "文案 fixture marker 未传到提取请求");
+    if (request.mode === "text" && !request.batchFixture) assert.ok(request.markerPresent, "文案 fixture marker 未传到提取请求");
     assert.equal(request.headerId, request.bodyId, "Idempotency-Key 与 body client_request_id 不一致");
   }
   const requestsByMode = Object.fromEntries(
-    ["text", "video"].map((mode) => [mode, extractRequests.filter((request) => request.mode === mode)]),
+    ["text", "video"].map((mode) => [mode, extractRequests.filter((request) => request.mode === mode && !request.batchFixture)]),
   );
   assert.deepEqual(requestsByMode.video.map(request => request.videoLinks), [[videoUrl]],
     "完整分享文本只应提交其中的视频链接");

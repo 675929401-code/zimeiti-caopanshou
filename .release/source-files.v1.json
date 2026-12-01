@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "6e90f9546439b71609678718071c18a4d155f8c47020c6d80fe2534b22be9735",
+  "sourceFingerprint": "fe56d731e37dfcc644efe9fe801d8e2b41e160989e28cc8f86ff0add3698ff04",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
-  "fileCount": 5793,
-  "totalBytes": 115590267,
+  "fileCount": 5796,
+  "totalBytes": 115617902,
   "files": [
     {
       "path": ".cnb.yml",
@@ -38,8 +38,8 @@
     },
     {
       "path": ".engineering/extraction-feature-lock.v1.json",
-      "bytes": 12994,
-      "sha256": "1b977046bbb9adb576e8f5909e6dd20666c58b8ebb52dadc098a24ac3edf66af"
+      "bytes": 15487,
+      "sha256": "ad3d8616e299128a73c39a8dc5fa112986fafd6725ca44001288c18cf6acbf05"
     },
     {
       "path": ".engineering/project-profile.v1.json",
@@ -73,8 +73,8 @@
     },
     {
       "path": ".github/workflows/release-vnext.yml",
-      "bytes": 26178,
-      "sha256": "c753167d1af6f3238b54f9176a8263ef68274fd33e58222406e6eeb1c6ff6fcb"
+      "bytes": 26321,
+      "sha256": "222b12afd008544157cbc0a7885a87a1e6bcb08c17b1f2972472f9e1ec498441"
     },
     {
       "path": ".gitignore",
@@ -2534,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "f97f773d8af7374ae58c264602b46063cb7ede799f803d23a5bfae0f4226f715"
+      "sha256": "6abf5b41b626b9220d424b102d73c69423289ed1f5e42fc86c7bbcde191fb82d"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -8438,8 +8438,8 @@
     },
     {
       "path": "scripts/verify-coze-source-identity-zero-cost.mjs",
-      "bytes": 10526,
-      "sha256": "639eaaaacee9ae4ce67bb658b886854dd14c8b53843032c70fd29e6a422a3b9f"
+      "bytes": 12214,
+      "sha256": "109194424f5893126483dfa3c0ed69bc54249980e4d7196b4eb8f07ee58e0b5c"
     },
     {
       "path": "scripts/verify-coze-stream-terminal-zero-network.ts",
@@ -8723,8 +8723,8 @@
     },
     {
       "path": "scripts/verify-extraction-feature-lock.mjs",
-      "bytes": 4367,
-      "sha256": "fbe10c293f6db4f587a129d4e009a9b96181750e1b325f47d31601112c7a4a02"
+      "bytes": 4407,
+      "sha256": "3e000a3c8dcf35418af5416df3f3190d400cef378e0654b6256b02372c34fa2f"
     },
     {
       "path": "scripts/verify-extraction-pricing-fail-closed-zero-cost.ts",
@@ -8748,8 +8748,8 @@
     },
     {
       "path": "scripts/verify-extraction-ui-zero-cost.mjs",
-      "bytes": 26750,
-      "sha256": "e89e00fb3a96ce131190afadb89c8e286759526cab73976914f08dec8d215394"
+      "bytes": 28665,
+      "sha256": "d0dc4a225bb5296a0053cf39747f959421d9f7bad6d6714d837ad02499ea6935"
     },
     {
       "path": "scripts/verify-extraction-unresolved-replay.mjs",
@@ -10155,6 +10155,16 @@
       "path": "scripts/verify-navigation-taxonomy-ui.mjs",
       "bytes": 11615,
       "sha256": "afff8bfe38982dbdaceacb233420f38d6bbbd76ee723564bb6a7fef753c6bd12"
+    },
+    {
+      "path": "scripts/verify-new-page-handoff-test.mjs",
+      "bytes": 4837,
+      "sha256": "0197e0591e9b98c6070c5d1f125e3388ee75c2cb192104a995ab9670bd37d547"
+    },
+    {
+      "path": "scripts/verify-new-page-handoff.mjs",
+      "bytes": 7822,
+      "sha256": "b5381c6549a45839fd26d92c4ca8547601a59a857083db118f23a4b6170326ee"
     },
     {
       "path": "scripts/verify-noncommerce-browser-storage-contract.ts",
@@ -16293,8 +16303,8 @@
     },
     {
       "path": "src/app/extract/page.tsx",
-      "bytes": 144225,
-      "sha256": "43bc4ddd52804111fcbb5b55e13437978f76e69455a2a55bcc8540b704006b7d"
+      "bytes": 145238,
+      "sha256": "a18cec70ee2b1bb43c6eb513c41b19ea2b1bfa3a6d11f7d402fc906ddf18fe54"
     },
     {
       "path": "src/app/forgot-password/page.tsx",
@@ -16728,8 +16738,8 @@
     },
     {
       "path": "src/app/tools/tools.module.css",
-      "bytes": 71949,
-      "sha256": "c7a4deeca57939393f62d610180de469e91bb929afac6a99dc60f7807c7ee453"
+      "bytes": 76411,
+      "sha256": "e82b4b241c74b60fcb8c9841a1b63eaee9277db1307f692b4b4ccf70f29fa60e"
     },
     {
       "path": "src/app/tools/utility/page.tsx",
@@ -22273,8 +22283,8 @@
     },
     {
       "path": "src/lib/coze-extraction-result.ts",
-      "bytes": 5897,
-      "sha256": "de4a31ff3b9e9822d66e899ad51d71659cc55dfca2a25605a60aa898f1787804"
+      "bytes": 6290,
+      "sha256": "737fd93deae4bee729d63e7df48a751de0184733efd3e32cd6a70be4d91a2b03"
     },
     {
       "path": "src/lib/coze-source-identity.ts",
@@ -22283,8 +22293,8 @@
     },
     {
       "path": "src/lib/coze-workflow-client.ts",
-      "bytes": 4281,
-      "sha256": "e5d7c1294f22898554b938a7cb026d420a0c0204352190ddc37d7d712dbc02ec"
+      "bytes": 5584,
+      "sha256": "a737c162e939d61397472a64a01e4b4f45331c100e0f993cad184629f8a66fd2"
     },
     {
       "path": "src/lib/creation-center-catalog.ts",
@@ -22498,8 +22508,8 @@
     },
     {
       "path": "src/lib/extraction-exactly-once.ts",
-      "bytes": 36534,
-      "sha256": "f247e9b9e55444912df90dd79f946c8f957dfd82a7312f44c4ab62678ba53789"
+      "bytes": 36669,
+      "sha256": "ade12e4fd5dbb757e4ac78b041f77237352abd35967deca0f71e243c42f859d3"
     },
     {
       "path": "src/lib/extraction-feature-lock.ts",
@@ -22515,6 +22525,11 @@
       "path": "src/lib/extraction-provider-error.ts",
       "bytes": 2225,
       "sha256": "d60e3e2aee088ece352fb19ea644b5c3516b89febed74cae0734e6c52974609b"
+    },
+    {
+      "path": "src/lib/extraction-share-inputs.ts",
+      "bytes": 1391,
+      "sha256": "e7593e43625014abf6a451bfe1d6f049ccb19db9f54dd2bd4bc415e3ae98e99c"
     },
     {
       "path": "src/lib/extraction-status-billing.ts",

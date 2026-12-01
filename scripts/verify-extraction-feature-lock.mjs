@@ -14,6 +14,7 @@ export const REQUIRED_EXTRACTION_LOCK_PATHS = Object.freeze([
   'src/app/api/extract/history/route.ts',
   'src/lib/extraction-exactly-once.ts',
   'src/lib/extract-client-attempt.ts',
+  'src/lib/extraction-share-inputs.ts',
   'src/lib/extraction-history.ts',
   'src/lib/coze-workflow-client.ts',
   'src/lib/coze-source-identity.ts',

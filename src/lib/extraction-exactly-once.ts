@@ -918,8 +918,9 @@ export function withExtractionExactlyOnce(
       : isPlainObject(bodyEvidence) && bodyEvidence.success === false && typeof bodyEvidence.message === "string"
         ? bodyEvidence.message
       : undefined;
-    const errorCode = isPlainObject(bodyEvidence) && typeof bodyEvidence.code === "string"
-      ? bodyEvidence.code : "EXTRACTION_RESPONSE_ERROR";
+    const declaredErrorCode = isPlainObject(bodyEvidence) ? bodyEvidence.error_code ?? bodyEvidence.code : null;
+    const errorCode = typeof declaredErrorCode === "string" && /^[A-Z][A-Z0-9_]{2,79}$/u.test(declaredErrorCode)
+      ? declaredErrorCode : "EXTRACTION_RESPONSE_ERROR";
 
     try {
       const saved = await finalizeWithRetry(store, {

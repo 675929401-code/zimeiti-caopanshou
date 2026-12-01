@@ -67,6 +67,38 @@ function clientFor(completedOutput) {
   return { ...client, calls, checkpoints, taskId };
 }
 const config = { apiUrl: 'https://fixture.invalid/run', apiToken: 'FIXTURE_ONLY_NOT_A_CREDENTIAL', pricePerUse: 0.02, costPrice: 0.01, maxVideosPerBatch: 10 };
+for (const test of [
+  { code: 'UND_ERR_CONNECT_TIMEOUT', attempts: 2, reason: 'COZE_SUBMIT_CONNECTION_FAILED', safe: true },
+  { code: 'ECONNRESET', attempts: 1, reason: 'COZE_SUBMIT_TRANSPORT_UNKNOWN', safe: false },
+  { code: 'RESPONSE_WITHOUT_TASK', attempts: 1, reason: 'COZE_SUBMIT_RESPONSE_UNKNOWN', safe: false },
+]) {
+  const submits = [];
+  const client = load('src/lib/coze-workflow-client.ts', {
+    '@/lib/coze-extraction-result': result,
+    '@/lib/coze-source-identity': identity,
+    '@/lib/extraction-exactly-once': { checkpointExtractionProviderTask() { throw new Error('Unexpected checkpoint'); } },
+  }, {
+    TypeError,
+    setTimeout: callback => { queueMicrotask(callback); return 0; },
+    fetch: async (url, options) => {
+      submits.push({ url, method: options.method, redirect: options.redirect });
+      if (test.code === 'RESPONSE_WITHOUT_TASK') return Response.json({ accepted: true });
+      throw new TypeError('fixture transport failed', { cause: { code: test.code } });
+    },
+  });
+  let error;
+  try { await client.runCozeCaptionWorkflow({ ...config, apiUrl: config.apiUrl + '/' }, sourceUrl); }
+  catch (failure) { error = failure; }
+  check(`original dispatch safety ${test.code}`, () => {
+    assert.equal(submits.length, test.attempts);
+    assert.ok(submits.every(call => call.url === 'https://fixture.invalid/async_run' && call.method === 'POST' && call.redirect === 'error'));
+    const failure = result.cozeWorkflowFailure(error);
+    assert.equal(failure.error_code, test.reason);
+    assert.equal(failure.provider_call_started, !test.safe);
+    assert.equal(failure.retry_safe, test.safe);
+    assert.equal(failure.charged, false);
+  });
+}
 const mismatch = { ...output, captions: [{ aweme_id: otherId, url: otherUrl, caption: '古诗夹具' }] };
 const failed = clientFor(JSON.stringify({ output: mismatch }));
 let identityError;

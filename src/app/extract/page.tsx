@@ -31,6 +31,7 @@ import { prepareExtractSegmentDraft } from "@/lib/extract-segment-handoff";
 import type { ExtractionRetryInput } from "@/lib/extraction-history";
 import { useToolRuntimeCatalog, type ToolRuntimeQuote } from "@/hooks/use-tool-runtime-catalog";
 import { isDeliverableExtractVideo, temporaryExtractVideoExpiresAt } from "@/lib/extract-client-result";
+import { extractionShareTargets, textExtractionInputs } from "@/lib/extraction-share-inputs";
 import {
   Video,
   FileText,
@@ -800,10 +801,7 @@ function autoCleanShareText(text: string): string {
 }
 
 function videoShareInputs(value: string): string[] {
-  const lines = value.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
-  // A copied share often puts the title and the copy instructions on their own lines.
-  const targets = lines.filter(line => /https?:\/\/\S+/iu.test(line) || /^\d{15,22}$/u.test(line));
-  return (targets.length ? targets : lines).map(autoCleanShareText).filter(Boolean);
+  return [...new Set(extractionShareTargets(value).map(autoCleanShareText).filter(Boolean))];
 }
 
 /* ── Helper: format number ── */
@@ -1023,7 +1021,7 @@ function VideoExtractTab({ addHistory, retryDraft, runtimeGate }: { addHistory: 
   };
 
   return (
-    <div className={embedded ? "toolbox-two-column toolbox-extract-layout toolbox-video-layout" : "space-y-5"}>
+    <div data-extraction-workspace="video" className={embedded ? "toolbox-two-column toolbox-extract-layout toolbox-video-layout" : "space-y-5"}>
       <div className={embedded ? "toolbox-primary-pane" : "contents"}>
       {/* Input Section */}
       <div
@@ -1067,7 +1065,6 @@ function VideoExtractTab({ addHistory, retryDraft, runtimeGate }: { addHistory: 
           <div className="toolbox-inline-options toolbox-operation-options" aria-label="视频提取支持平台">
             <span className="toolbox-toolbar-label">支持平台</span>
             <span className="toolbox-platform-summary">抖音 · 小红书 · 快手 · B站 · 微博</span>
-            <span className="toolbox-toolbar-note">支持完整分享文本，自动识别链接</span>
           </div>
         )}
         <RuntimeQuoteCard gate={runtimeGate} />
@@ -1084,11 +1081,15 @@ function VideoExtractTab({ addHistory, retryDraft, runtimeGate }: { addHistory: 
             if ((e.ctrlKey || e.metaKey) && e.key === "Enter") handleExtract();
           }}
           aria-label="视频分享文本或链接"
-          aria-describedby={hasPendingInput ? "video-pending-notice" : clipboardNotice ? "video-clipboard-notice" : undefined}
-          placeholder={"粘贴完整分享文本或视频链接\n支持抖音 / 小红书 / 快手 / B站 / 微博\n例如：https://v.douyin.com/xxx/"}
+          aria-describedby="video-extract-input-hint"
+          placeholder={"粘贴分享文本或视频链接\n多条链接用空格或换行分隔"}
           className={`toolbox-extract-textarea toolbox-video-textarea min-h-[96px] max-h-[144px] resize-none overflow-y-auto text-sm ${embedded ? "toolbox-field" : ""}`}
           style={{ background: embedded ? "var(--toolbox-crystal-field)" : "var(--background)", borderColor: embedded ? "var(--toolbox-crystal-line)" : "var(--border)", color: "var(--foreground)" }}
         />
+        <p id="video-extract-input-hint" className="extraction-input-hint">
+          <span>支持粘贴完整分享文本</span>
+          <span aria-live="polite">{selectedLinks.size ? `已识别 ${selectedLinks.size} 条` : "空格或换行分隔"}</span>
+        </p>
 
         {clipboardNotice && (
           <p id="video-clipboard-notice" className="mt-2 text-xs text-[var(--muted-foreground)]" role="status" aria-live="polite">
@@ -1122,7 +1123,7 @@ function VideoExtractTab({ addHistory, retryDraft, runtimeGate }: { addHistory: 
 
           <Button
             onClick={handleExtract}
-            disabled={loading || hasPendingInput || !urls.trim() || runtimeGate.loading || Boolean(runtimeGate.error) || !runtimeGate.quote?.available}
+            disabled={loading || hasPendingInput || !selectedLinks.size || runtimeGate.loading || Boolean(runtimeGate.error) || !runtimeGate.quote?.available}
             className="flex-1 h-10 font-medium"
             style={{ background: "var(--primary)", color: "var(--primary-foreground)" }}
           >
@@ -1194,7 +1195,23 @@ function TextExtractTab({ addHistory, retryDraft, runtimeGate, onOpenHistory }: 
   const textInputRef = useRef<HTMLTextAreaElement>(null);
   const [url, setUrl] = useState("");
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<ExtractResult | null>(null);
+  const [results, setResults] = useState<ExtractResult[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const result = results.find(item => item.id === selectedId) ?? null;
+  const inputs = textExtractionInputs(url);
+  const pendingMatches = (values: string[]) => {
+    const key = (value: string) => extractionShareTargets(value)[0] || value.trim();
+    const selected = new Set(values.map(key));
+    return results.some(item => item.pending && selected.has(key(item.url)));
+  };
+  const hasPendingInput = pendingMatches(inputs);
+  const updateResult = useCallback((item: ExtractResult) => {
+    setResults(previous => previous.map(current => current.id === item.id ? item : current));
+  }, []);
+  const clearCompleted = useCallback(() => {
+    setResults(previous => previous.filter(item => item.pending));
+    setSelectedId(null);
+  }, []);
   const [corrections, setCorrections] = useState({ homophones: true, typos: true, punctuation: true, completeness: false });
   const [showOriginal, setShowOriginal] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -1211,10 +1228,10 @@ function TextExtractTab({ addHistory, retryDraft, runtimeGate, onOpenHistory }: 
   useEffect(() => {
     if (retryDraft?.input.requestKind !== 'single' || retryDraft.input.mode !== 'text') return;
     setUrl(retryDraft.input.douyinShareText || retryDraft.input.links.join('\n'));
-    setResult(null);
+    clearCompleted();
     setClipboardNotice('已载入失败记录的原输入；旧请求号已清除。请核对价格后点击“提取文案”创建新任务。');
     requestAnimationFrame(() => textInputRef.current?.focus());
-  }, [retryDraft]);
+  }, [clearCompleted, retryDraft]);
 
   useEffect(() => {
     const attempt = pendingAttempt.data;
@@ -1240,7 +1257,7 @@ function TextExtractTab({ addHistory, retryDraft, runtimeGate, onOpenHistory }: 
         result: normalized,
         error: succeeded ? undefined : (textItem?.error || normalized.message || "任务已完成，但没有返回可用文案"),
       };
-      setResult(next);
+      updateResult(next);
       addHistory(next);
       return;
     }
@@ -1252,137 +1269,102 @@ function TextExtractTab({ addHistory, retryDraft, runtimeGate, onOpenHistory }: 
       attemptState: "failed",
       error: response?.error || response?.message || "原提取任务已结束，但没有返回可用文案",
     };
-    setResult(next);
+    updateResult(next);
     addHistory(next);
-  }, [addHistory, pendingAttempt.data, result]);
+  }, [addHistory, pendingAttempt.data, result, updateResult]);
 
   useEffect(() => {
     const textarea = textInputRef.current;
     if (!textarea) return;
+    if (embedded) {
+      textarea.style.removeProperty("height");
+      return;
+    }
     textarea.style.height = "0px";
     textarea.style.height = `${Math.min(144, Math.max(88, textarea.scrollHeight))}px`;
-  }, [url]);
+  }, [embedded, url]);
 
-  const handleExtract = async () => {
+  const handleExtract = async (requested = inputs, replaceId?: string) => {
     if (extractInFlightRef.current) return;
     if (runtimeGate.loading || runtimeGate.error || !runtimeGate.quote?.available) return;
-    // 文案提取：保留完整分享文本，传给后端工作流（工作流内部解析链接+提取文案）
-    const trimmedText = url.trim();
-    if (!trimmedText) return;
-    if (!confirmLoadedRetry(retryDraft, 'text', runtimeGate)) return;
-    if (result?.pending) return;
+    if (!requested.length || pendingMatches(requested) || !confirmLoadedRetry(retryDraft, 'text', runtimeGate)) return;
+
+    const controller = new AbortController();
+    const submittedAt = Date.now();
+    const queue: ExtractResult[] = requested.map((input, index) => ({
+      id: 't-' + submittedAt + '-' + index,
+      url: input,
+      platform: detectPlatform(input).name,
+      mode: 'text',
+      timestamp: submittedAt,
+      status: 'loading',
+    }));
     extractInFlightRef.current = true;
     stoppedByUserRef.current = false;
-    abortRef.current = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
-    setResult(null);
+    setResults(previous => replaceId
+      ? previous.map(item => item.id === replaceId ? queue[0] : item)
+      : [...queue, ...previous.filter(item => item.pending)]);
+    setSelectedId(queue[0].id);
+    setShowOriginal(false);
+    setCopied(false);
 
     try {
-      // 文案提取模式：把完整分享文本传给后端，后端优先走Coze工作流
-      const output = await callExtractAPI(auth.token || "", auth.user?.id || "anonymous", [trimmedText], "text", abortRef.current?.signal, trimmedText);
-      const platform = detectPlatform(trimmedText);
-
-      // Handle douyin.wtf response format
-      if (isDouyinWtfResult(output)) {
-        const apiResult = output.results?.[0];
-        if (apiResult?.success && apiResult.video) {
-          const v = apiResult.video;
-          const transcript = apiResult.transcript;
-          const resultItem: ExtractResult = {
-            id: `t-${Date.now()}`,
-            url: trimmedText,
-            platform: "抖音",
-            mode: "text",
-            timestamp: Date.now(),
-            status: "success",
-            result: {
-              success: true,
-              message: output.message,
-              videos: [{
-                row: 1, col: 1, platform: "抖音", success: true,
-                url: v.videoUrl,
-                download_url: v.downloadUrl || v.videoUrl,
-                title: v.desc || "抖音视频",
-                cover: v.coverUrl,
-              }],
-              texts: [{
-                row: 1, col: 1, platform: "抖音", success: true,
-                content: transcript || "",
-                title: transcript ? "视频口播文案" : "口播文案提取失败",
-              }],
-              summary: transcript
-                ? `${v.author} · 口播文案已提取`
-                : `${v.author} · 口播文案提取失败`,
-            },
-          };
-          setResult(resultItem);
-          addHistory(resultItem);
-        } else {
-          const resultItem: ExtractResult = {
-            id: `t-${Date.now()}`,
-            url: url.trim(),
-            platform: platform.name,
-            mode: "text",
-            timestamp: Date.now(),
+      for (const [index, item] of queue.entries()) {
+        let next: ExtractResult;
+        try {
+          const output = await callExtractAPI(auth.token || "", auth.user?.id || "anonymous",
+            [item.url], "text", controller.signal, item.url);
+          if (isDouyinWtfResult(output)) {
+            const first = output.results?.[0];
+            const content = first?.transcript?.trim() || "";
+            next = {
+              ...item,
+              platform: "抖音",
+              status: first?.success && content ? "success" : "error",
+              result: {
+                success: Boolean(first?.success && content),
+                message: output.message,
+                summary: content ? "口播文案已提取" : "未返回口播文案",
+                texts: content ? [{ row: 1, col: 1, platform: "抖音", success: true, content, title: "视频口播文案" }] : [],
+                videos: [],
+              },
+              error: content ? undefined : first?.error || output.message || "该视频没有返回口播文案",
+            };
+          } else {
+            const normalized = normalizeResponse(output);
+            const first = normalized.texts?.[0];
+            const success = normalized.success !== false && first?.success !== false &&
+              Boolean((first?.corrected_content || first?.content || "").trim());
+            next = {
+              ...item,
+              platform: first?.platform || item.platform,
+              status: success ? "success" : "error",
+              result: normalized,
+              error: success ? undefined : first?.error || normalized.message || "该视频没有返回口播文案",
+            };
+          }
+        } catch (error) {
+          const pending = error instanceof PendingExtractionRequestError;
+          const clientRequestId = pending ? error.attempt.clientRequestId : undefined;
+          next = {
+            ...item,
             status: "error",
-            error: apiResult?.error || output.message || "文案提取失败",
-            result: normalizeResponse(output),
+            pending,
+            attemptState: pending ? "running" : undefined,
+            clientRequestId,
+            error: error instanceof Error ? error.message : "文案提取失败",
           };
-          setResult(resultItem);
-          addHistory(resultItem);
         }
-      } else {
-        // Original workflow response format
-        const norm = normalizeResponse(output);
-        const textItem = norm.texts?.[0];
-
-        const resultItem: ExtractResult = {
-          id: `t-${Date.now()}`,
-          url: url.trim(),
-          platform: textItem?.platform || platform.name,
-          mode: "text",
-          timestamp: Date.now(),
-          status: norm.success !== false && textItem?.success !== false ? "success" : "error",
-          result: norm,
-          error: norm.success === false ? (norm.message || textItem?.error) : textItem?.error,
-        };
-        setResult(resultItem);
-        addHistory(resultItem);
-      }
-    } catch (err) {
-      if (err instanceof PendingExtractionRequestError || (err instanceof DOMException && err.name === "AbortError")) {
-        const clientRequestId = err instanceof PendingExtractionRequestError ? err.attempt.clientRequestId : undefined;
-        const stoppedMessage = err instanceof PendingExtractionRequestError
-          ? err.message
-          : stoppedByUserRef.current
-            ? "已停止等待，任务仍会在历史中继续处理"
-            : "等待超时，任务状态请在历史中查看";
-        const pendingResult: ExtractResult = {
-          id: `t-${Date.now()}`,
-          url: url.trim(),
-          platform: detectPlatform(url).name,
-          mode: "text",
-          timestamp: Date.now(),
-          status: "error",
-          error: stoppedMessage,
-          pending: Boolean(clientRequestId),
-          attemptState: clientRequestId ? "running" : undefined,
-          clientRequestId,
-        };
-        setResult(pendingResult);
-        addHistory(pendingResult);
-      } else {
-        const errorMsg = err instanceof Error ? err.message : "网络请求失败";
-        setResult({
-          id: `t-${Date.now()}`,
-          url: url.trim(),
-          platform: detectPlatform(url).name,
-          mode: "text",
-          timestamp: Date.now(),
-          status: "error",
-          error: errorMsg,
-        });
-        addHistory();
+        updateResult(next);
+        if (!controller.signal.aborted || next.pending) addHistory(next);
+        if (next.pending || controller.signal.aborted) {
+          for (const remaining of queue.slice(index + 1)) {
+            updateResult({ ...remaining, status: "error", error: "这条链接尚未提交，可单独提取。" });
+          }
+          break;
+        }
       }
     } finally {
       setLoading(false);
@@ -1408,7 +1390,7 @@ function TextExtractTab({ addHistory, retryDraft, runtimeGate, onOpenHistory }: 
         return;
       }
       setUrl(text.trim());
-      setResult(null);
+      clearCompleted();
       setClipboardNotice("已粘贴，可直接开始提取");
       requestAnimationFrame(() => textInputRef.current?.focus());
     } catch {
@@ -1418,7 +1400,7 @@ function TextExtractTab({ addHistory, retryDraft, runtimeGate, onOpenHistory }: 
 
   const handleClearText = () => {
     setUrl("");
-    setResult(null);
+    clearCompleted();
     setClipboardNotice(null);
     requestAnimationFrame(() => textInputRef.current?.focus());
   };
@@ -1489,7 +1471,7 @@ function TextExtractTab({ addHistory, retryDraft, runtimeGate, onOpenHistory }: 
   };
 
   return (
-    <div className={embedded ? "toolbox-two-column toolbox-extract-layout" : "space-y-5"}>
+    <div data-extraction-workspace="text" className={embedded ? "toolbox-two-column toolbox-extract-layout" : "space-y-5"}>
       <div className={embedded ? "toolbox-primary-pane" : "contents"}>
       {/* Input Section */}
       <div
@@ -1510,7 +1492,7 @@ function TextExtractTab({ addHistory, retryDraft, runtimeGate, onOpenHistory }: 
               type="button"
               variant="outline"
               onClick={handleClearText}
-              disabled={loading || (!url && !result)}
+              disabled={loading || (!url && results.length === 0)}
               className="toolbox-clear-button"
             >
               <Trash2 className="mr-1.5 h-4 w-4" />
@@ -1559,11 +1541,15 @@ function TextExtractTab({ addHistory, retryDraft, runtimeGate, onOpenHistory }: 
             if ((e.ctrlKey || e.metaKey) && e.key === "Enter") handleExtract();
           }}
           aria-label="文案分享文本或链接"
-          aria-describedby={clipboardNotice ? "text-clipboard-notice" : undefined}
-          placeholder={"粘贴完整分享文本或链接\n也可直接输入纯链接，例如：https://v.douyin.com/xxx/"}
+          aria-describedby="text-extract-input-hint"
+          placeholder={"粘贴完整分享文本或链接\n多条链接用空格或换行分隔"}
           className={`toolbox-extract-textarea min-h-[88px] max-h-[144px] resize-none overflow-y-auto text-sm ${embedded ? "toolbox-field" : ""}`}
           style={{ background: embedded ? "var(--toolbox-crystal-field)" : "var(--background)", borderColor: embedded ? "var(--toolbox-crystal-line)" : "var(--border)", color: "var(--foreground)" }}
         />
+        <p id="text-extract-input-hint" className="extraction-input-hint">
+          <span>{hasPendingInput ? "输入含待核对的请求，请先查看原结果" : "支持粘贴完整分享文本"}</span>
+          <span aria-live="polite">{inputs.length ? `已识别 ${inputs.length} 项` : "空格或换行分隔"}</span>
+        </p>
 
         {clipboardNotice && (
           <p id="text-clipboard-notice" className="mt-2 text-xs text-[var(--muted-foreground)]" role="status" aria-live="polite">
@@ -1575,13 +1561,13 @@ function TextExtractTab({ addHistory, retryDraft, runtimeGate, onOpenHistory }: 
 
           <Button
             type="button"
-            onClick={handleExtract}
-            disabled={loading || Boolean(result?.pending) || !url.trim() || runtimeGate.loading || Boolean(runtimeGate.error) || !runtimeGate.quote?.available}
+            onClick={() => void handleExtract()}
+            disabled={loading || hasPendingInput || !inputs.length || runtimeGate.loading || Boolean(runtimeGate.error) || !runtimeGate.quote?.available}
             className="h-10 flex-1 font-medium"
             style={{ background: "var(--primary)", color: "var(--primary-foreground)" }}
           >
             {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}
-            {loading ? "正在提取" : "提取文案"}
+            {loading ? "正在提取" : inputs.length > 1 ? `提取 ${inputs.length} 条文案` : "提取文案"}
           </Button>
         </div>
 
@@ -1619,9 +1605,26 @@ function TextExtractTab({ addHistory, retryDraft, runtimeGate, onOpenHistory }: 
         <div className="toolbox-result-pane-heading">
           <FileText className="h-4 w-4" aria-hidden="true" />
           <span>文案结果</span>
+          {results.length > 0 && <small className="extraction-result-count">{results.length} 项</small>}
         </div>
       )}
-      {loading && (
+      {results.length > 0 && (!result || results.length > 1) && (
+        <div className="extraction-result-picker" aria-label="文案提取条目">
+          {results.map((item, index) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={item.id === selectedId}
+              className="extraction-result-option"
+              onClick={() => { setSelectedId(item.id); setShowOriginal(false); setCopied(false); }}
+            >
+              <span>{index + 1}. {item.platform}</span>
+              <small>{item.pending ? "待核对" : item.status === "success" ? "已完成" : item.status === "loading" ? "处理中" : "未完成"}</small>
+            </button>
+          ))}
+        </div>
+      )}
+      {result?.status === "loading" && (
         <div
           className="toolbox-results-block toolbox-state-surface h-full rounded-xl border p-5 flex flex-col items-center justify-center py-12 gap-3"
           style={{ background: embedded ? "var(--toolbox-crystal-panel)" : "var(--card)", borderColor: embedded ? "var(--toolbox-crystal-line)" : "var(--border)" }}
@@ -1679,7 +1682,7 @@ function TextExtractTab({ addHistory, retryDraft, runtimeGate, onOpenHistory }: 
             <AlertCircle className="w-5 h-5 shrink-0" />
             <span className="text-sm">{readableExtractionError(result.error || "提取失败，请检查链接是否有效", "text")}</span>
           </div>
-          <Button type="button" variant="outline" size="sm" className="mt-3" onClick={handleExtract} disabled={!url.trim() || runtimeGate.loading || Boolean(runtimeGate.error) || !runtimeGate.quote?.available}>
+          <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => void handleExtract([result.url], result.id)} disabled={loading || runtimeGate.loading || Boolean(runtimeGate.error) || !runtimeGate.quote?.available}>
             <RefreshCw className="mr-1.5 h-4 w-4" />
             重新提取
           </Button>
@@ -1735,8 +1738,8 @@ function TextExtractTab({ addHistory, retryDraft, runtimeGate, onOpenHistory }: 
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={handleExtract}
-                disabled={loading || !url.trim() || runtimeGate.loading || Boolean(runtimeGate.error) || !runtimeGate.quote?.available}
+                onClick={() => void handleExtract([result.url], result.id)}
+                disabled={loading || runtimeGate.loading || Boolean(runtimeGate.error) || !runtimeGate.quote?.available}
                 className="h-8 px-2.5 text-xs"
               >
                 <RefreshCw className="mr-1 h-3.5 w-3.5" />
@@ -1786,7 +1789,7 @@ function TextExtractTab({ addHistory, retryDraft, runtimeGate, onOpenHistory }: 
 
             </div>
           ) : (
-            <div className="p-3 rounded-lg text-base leading-[1.75] whitespace-pre-wrap" style={{ background: "var(--background)", color: "var(--foreground)" }}>
+            <div className="extraction-transcript p-3 rounded-lg text-base leading-[1.75] whitespace-pre-wrap" style={{ background: "var(--background)", color: "var(--foreground)" }}>
               {displayText}
             </div>
           )}
@@ -1794,7 +1797,7 @@ function TextExtractTab({ addHistory, retryDraft, runtimeGate, onOpenHistory }: 
 
         </div>
       )}
-      {embedded && !loading && !result && (
+      {embedded && !loading && results.length === 0 && (
         <div className="toolbox-empty-result">
           <div>
             <FileText className="mx-auto mb-2 h-5 w-5 text-[var(--muted-foreground)]" />
