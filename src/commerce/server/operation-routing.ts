@@ -8,7 +8,7 @@ import { currentPublishedCommerceConfiguration } from './configuration-platform'
 import { sharedConfigurationEnabled } from '../../storage/database/configuration-source';
 import {isCuratedConfigurationSelectable} from './commerce-curated-model-profiles';
 import {fixedAssistBinding} from './fixed-assist-model';
-import {DIRECTOR_FALLBACK_MODEL_ID,DIRECTOR_PRIMARY_MODEL_ID,orderedModelCandidateIds} from './prequote-model-selection';
+import {DIRECTOR_FALLBACK_MODEL_ID,DIRECTOR_PRIMARY_MODEL_ID,orderedModelCandidateIds,usesStandardVideoModelCatalog} from './prequote-model-selection';
 
 export type Operation = {
   id: string;
@@ -104,7 +104,7 @@ export function resolveOperation(input: { kind: Kind; modelId?: string; skillId?
   const ordered=orderedModelCandidateIds({requestedModelId:suppliedModelId,userSelectable:route.userSelectable,primaryModelId:route.modelId,fallbackModelIds:route.fallbackModelIds,kindDefaultModelId:defaults[input.kind]});
   const requestedModelId = ordered.selection==='user-selection' ? suppliedModelId : '';
   if(requestedModelId&&(route.kind==='agent'||route.kind==='image')&&!isCuratedConfigurationSelectable(route.kind,requestedModelId))throw Error('所选模型不在带货 Agent 已审核白名单');
-  if(requestedModelId&&published&&route.kind==='video'){
+  if(requestedModelId&&published&&route.kind==='video'&&!usesStandardVideoModelCatalog(route)){
     const allowed=[route.modelId,...(route.fallbackModelIds||[])].filter(Boolean);
     const requested = {kind:route.kind,id:requestedModelId};
     if(!allowed.some(id=>id.startsWith('pm_') ? id===requestedModelId : modelMatchesIdentifier(requested,id)))throw Error('所选模型尚未发布用于此功能，请重新选择');
