@@ -4,6 +4,29 @@ import { inspectCozeSourceIdentity } from '@/lib/coze-source-identity';
 
 export type CozeExtractMode = "single_video" | "creator_page" | "search";
 
+function failedBeforeSending(error: unknown): boolean {
+  if (!(error instanceof TypeError)) return false;
+  const cause = error.cause as { code?: string } | undefined;
+  return cause?.code !== undefined && ['EAI_AGAIN', 'ENOTFOUND', 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT'].includes(cause.code);
+}
+
+async function submitWorkflow(url: string, token: string, body: string): Promise<Response> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + token },
+        body, redirect: 'error', signal: AbortSignal.timeout(30000),
+      });
+    } catch (error) {
+      // The connection was never established for these errors. Indeterminate
+      // timeouts, resets, response failures and redirects are never repeated.
+      if (!failedBeforeSending(error)) throw new CozeWorkflowExecutionError('提取提交结果暂未确认', false, undefined, 'COZE_SUBMIT_TRANSPORT_UNKNOWN');
+      if (attempt === 2) throw new CozeWorkflowExecutionError('暂时无法连接文案提取通道', true, undefined, 'COZE_SUBMIT_CONNECTION_FAILED');
+      await new Promise(resolve => setTimeout(resolve, 400));
+    }
+  }
+}
+
 export function detectCozeCaptionMode(shareText: string): CozeExtractMode {
   const text = shareText.trim();
   if (text.includes("/user/")) return "creator_page";
@@ -18,15 +41,17 @@ export async function runCozeCaptionWorkflow(
   const detectedMode = detectCozeCaptionMode(shareText);
   const modeMap: Record<string, string> = { single_video: 'video', creator_page: 'homepage', search: 'search' };
   const requestBody = { share_text: shareText, min_likes: minLikes ?? 0, max_count: maxCount ?? 10, mode: mode || modeMap[detectedMode] };
-  const baseUrl = config.apiUrl.replace(/\/run$/, '').replace(/\/$/, '');
-  const submitResponse = await fetch(baseUrl + '/async_run', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.apiToken },
-    body: JSON.stringify(requestBody), signal: AbortSignal.timeout(30000),
-  });
-  if (!submitResponse.ok) throw new CozeWorkflowExecutionError('工作流提交失败(' + submitResponse.status + ')', submitResponse.status >= 400 && submitResponse.status < 500 && submitResponse.status !== 408);
-  const submitted = await submitResponse.json() as { task_id?: string };
-  const taskId = submitted.task_id;
-  if (!taskId || !/^[A-Za-z0-9_-]{1,128}$/.test(taskId)) throw new CozeWorkflowExecutionError('工作流未返回有效任务编号');
+  const baseUrl = config.apiUrl.replace(/\/+$/, '').replace(/\/(?:async_run|run)$/, '');
+  const submitResponse = await submitWorkflow(baseUrl + '/async_run', config.apiToken, JSON.stringify(requestBody));
+  if (!submitResponse.ok) {
+    const definitive = submitResponse.status >= 400 && submitResponse.status < 500 && submitResponse.status !== 408;
+    throw new CozeWorkflowExecutionError('工作流提交失败(' + submitResponse.status + ')', definitive, undefined, 'COZE_SUBMIT_REJECTED');
+  }
+  const submitted = await submitResponse.json().catch(() => null) as { task_id?: string } | null;
+  const taskId = submitted?.task_id;
+  if (!taskId || !/^[A-Za-z0-9_-]{1,128}$/.test(taskId)) {
+    throw new CozeWorkflowExecutionError('工作流未返回有效任务编号', false, undefined, 'COZE_SUBMIT_RESPONSE_UNKNOWN');
+  }
   try { await checkpointExtractionProviderTask(taskId); }
   catch { throw new CozeWorkflowExecutionError('原工作流任务编号的保存结果暂未确认', false, taskId); }
   const startedAt = Date.now();

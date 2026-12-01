@@ -99,6 +99,45 @@
       "previousSha256": "4e10de15af10b39ac88b813da734990578b929fdbf3fce59303773deea18edd8",
       "newSha256": "43bc4ddd52804111fcbb5b55e13437978f76e69455a2a55bcc8540b704006b7d",
       "review": "Compared against the checked pre-edit page. Existing request, status endpoint and pricing contracts were preserved. Current-build browser evidence is tracked in F-02.3."
+    },
+    {
+      "date": "2026-12-01",
+      "session": "c2b55fb1-e17d-42a2-90e2-4bc304014510",
+      "userRequest": "修复文案提取故障，调整文案和视频提取布局，支持空格和换行分隔的批量链接，所有本地工作完成后再部署。",
+      "scope": "Extraction request preparation, independent per-link text attempts, shared paste parsing, result layout and safe Coze submission failure classification. The provider configuration and billing settlement policy remain in place. No repeat for the original indeterminate order.",
+      "files": [
+        {
+          "path": "scripts/verify-extraction-feature-lock.mjs",
+          "previousSha256": "fbe10c293f6db4f587a129d4e009a9b96181750e1b325f47d31601112c7a4a02",
+          "newSha256": "3e000a3c8dcf35418af5416df3f3190d400cef378e0654b6256b02372c34fa2f"
+        },
+        {
+          "path": "src/app/extract/page.tsx",
+          "previousSha256": "43bc4ddd52804111fcbb5b55e13437978f76e69455a2a55bcc8540b704006b7d",
+          "newSha256": "a18cec70ee2b1bb43c6eb513c41b19ea2b1bfa3a6d11f7d402fc906ddf18fe54"
+        },
+        {
+          "path": "src/lib/coze-extraction-result.ts",
+          "previousSha256": "de4a31ff3b9e9822d66e899ad51d71659cc55dfca2a25605a60aa898f1787804",
+          "newSha256": "737fd93deae4bee729d63e7df48a751de0184733efd3e32cd6a70be4d91a2b03"
+        },
+        {
+          "path": "src/lib/coze-workflow-client.ts",
+          "previousSha256": "e5d7c1294f22898554b938a7cb026d420a0c0204352190ddc37d7d712dbc02ec",
+          "newSha256": "a737c162e939d61397472a64a01e4b4f45331c100e0f993cad184629f8a66fd2"
+        },
+        {
+          "path": "src/lib/extraction-exactly-once.ts",
+          "previousSha256": "f247e9b9e55444912df90dd79f946c8f957dfd82a7312f44c4ab62678ba53789",
+          "newSha256": "ade12e4fd5dbb757e4ac78b041f77237352abd35967deca0f71e243c42f859d3"
+        },
+        {
+          "path": "src/lib/extraction-share-inputs.ts",
+          "previousSha256": null,
+          "newSha256": "e7593e43625014abf6a451bfe1d6f049ccb19db9f54dd2bd4bc415e3ae98e99c"
+        }
+      ],
+      "review": "Reviewed the protected changes against the pre-edit hashes. Actual Coze client offline checks and source guards passed. The separate local browser, typed build and upstream verification are recorded in the current task evidence."
     }
   ],
   "configurationBaseline": {
@@ -113,6 +152,10 @@
     "credentialPresenceOnly": true
   },
   "files": [
+    {
+      "path": "src/lib/extraction-share-inputs.ts",
+      "sha256": "e7593e43625014abf6a451bfe1d6f049ccb19db9f54dd2bd4bc415e3ae98e99c"
+    },
     {
       "path": "AGENTS.md",
       "sha256": "650aa3f4c567f2333954358e07051761818d40363950e078ac6ea816c72376bc"
@@ -139,7 +182,7 @@
     },
     {
       "path": "scripts/verify-extraction-feature-lock.mjs",
-      "sha256": "fbe10c293f6db4f587a129d4e009a9b96181750e1b325f47d31601112c7a4a02"
+      "sha256": "3e000a3c8dcf35418af5416df3f3190d400cef378e0654b6256b02372c34fa2f"
     },
     {
       "path": "scripts/verify-extraction-source-lock-zero-network.mjs",
@@ -183,7 +226,7 @@
     },
     {
       "path": "src/app/extract/page.tsx",
-      "sha256": "43bc4ddd52804111fcbb5b55e13437978f76e69455a2a55bcc8540b704006b7d"
+      "sha256": "a18cec70ee2b1bb43c6eb513c41b19ea2b1bfa3a6d11f7d402fc906ddf18fe54"
     },
     {
       "path": "src/hooks/use-extraction-attempt-status.ts",
@@ -199,7 +242,7 @@
     },
     {
       "path": "src/lib/coze-extraction-result.ts",
-      "sha256": "de4a31ff3b9e9822d66e899ad51d71659cc55dfca2a25605a60aa898f1787804"
+      "sha256": "737fd93deae4bee729d63e7df48a751de0184733efd3e32cd6a70be4d91a2b03"
     },
     {
       "path": "src/lib/coze-source-identity.ts",
@@ -207,7 +250,7 @@
     },
     {
       "path": "src/lib/coze-workflow-client.ts",
-      "sha256": "e5d7c1294f22898554b938a7cb026d420a0c0204352190ddc37d7d712dbc02ec"
+      "sha256": "a737c162e939d61397472a64a01e4b4f45331c100e0f993cad184629f8a66fd2"
     },
     {
       "path": "src/lib/extract-client-attempt.ts",
@@ -223,7 +266,7 @@
     },
     {
       "path": "src/lib/extraction-exactly-once.ts",
-      "sha256": "f247e9b9e55444912df90dd79f946c8f957dfd82a7312f44c4ab62678ba53789"
+      "sha256": "ade12e4fd5dbb757e4ac78b041f77237352abd35967deca0f71e243c42f859d3"
     },
     {
       "path": "src/lib/extraction-feature-lock.ts",
