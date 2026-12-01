@@ -168,6 +168,7 @@ jobs:
         run: |
           node scripts/classify-release-change-scope.mjs --base "$RELEASE_BASE_SHA" --head "$RELEASE_HEAD_SHA" --range-mode "$RELEASE_RANGE_MODE" --acceptance-routes-json "$RELEASE_ACCEPTANCE_ROUTES" --output "$RELEASE_SCOPE_RECEIPT" --github-output "$GITHUB_OUTPUT" --quiet
           node scripts/classify-release-change-scope.mjs --verify-receipt "$RELEASE_SCOPE_RECEIPT" --quiet
+          node scripts/verify-new-page-handoff.mjs "$RELEASE_SCOPE_RECEIPT"
           node scripts/release-change-validation-gate.mjs init --scope-receipt "$RELEASE_SCOPE_RECEIPT" --output "$RELEASE_VALIDATION_BUNDLE" --subject-commit "$RELEASE_HEAD_SHA" --services "$RELEASE_SERVICES" --target source-candidate
           if [[ "$RELEASE_RANGE_MODE" == merge-base ]]; then git diff --check "$RELEASE_BASE_SHA...$RELEASE_HEAD_SHA"; else git diff --check "$RELEASE_BASE_SHA..$RELEASE_HEAD_SHA"; fi
           node scripts/release-change-validation-gate.mjs record --bundle "$RELEASE_VALIDATION_BUNDLE" --validation diff-check --executor ci --evidence-root "$RELEASE_VALIDATION_EVIDENCE" --evidence-label exact-trusted-range
@@ -200,6 +201,7 @@ jobs:
               ;;
             FULL)
               node scripts/verify-release-change-scope-zero-network.mjs
+              node --test scripts/verify-new-page-handoff-test.mjs
               pnpm run verify:security-p0-stage2
               node scripts/release-change-validation-gate.mjs record --bundle "$RELEASE_VALIDATION_BUNDLE" --validation security-and-permission-gates --executor ci --evidence-root "$RELEASE_VALIDATION_EVIDENCE" --evidence-label security-p0-stage2
               pnpm exec tsx scripts/verify-payment-atomic-hardening.ts
