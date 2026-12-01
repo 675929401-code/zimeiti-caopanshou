@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "fe8c5bd93c9324f6496badfdcc48a3cfe0c23c1b73b94bad7a97c6196b974dc1",
+  "sourceFingerprint": "6e90f9546439b71609678718071c18a4d155f8c47020c6d80fe2534b22be9735",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
-  "fileCount": 5790,
-  "totalBytes": 115584943,
+  "fileCount": 5793,
+  "totalBytes": 115590267,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2534,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "5da35ab496d5c8e5dcc44edd1c60b93cfa22b052dba7f460b1d32fa3d3403019"
+      "sha256": "f97f773d8af7374ae58c264602b46063cb7ede799f803d23a5bfae0f4226f715"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -7798,8 +7798,8 @@
     },
     {
       "path": "scripts/verify-commerce-detail-quote-snapshot.ts",
-      "bytes": 9056,
-      "sha256": "51f7ee26b5f971bd543c62855d01934d0258d51c9a084497e1dd6d0652f90cd9"
+      "bytes": 9528,
+      "sha256": "ee4bf1cc6939dc02b1b5c16271ce6bc130e0de25ad787b21141b5079a870e370"
     },
     {
       "path": "scripts/verify-commerce-digital-human-audio-bridge.ts",
@@ -9360,6 +9360,11 @@
       "path": "scripts/verify-layout-no-css-navigation.mjs",
       "bytes": 4074,
       "sha256": "cb9594432c613314cd3fa9004007853d37d48c337d6f1a3c46e728c0e525456e"
+    },
+    {
+      "path": "scripts/verify-lconai-banana-image-contract.ts",
+      "bytes": 1356,
+      "sha256": "a1f40307c2b16c0377acdd1581d7e7dd4772afc457ba7389060b4146098a373e"
     },
     {
       "path": "scripts/verify-lconai-claude-model-live.mjs",
@@ -15358,8 +15363,8 @@
     },
     {
       "path": "src/app/api/image/generate/route.ts",
-      "bytes": 141007,
-      "sha256": "1ac42c65db094fa12c8770a831ef87de9420172d3eec171ab3e35756415197b7"
+      "bytes": 142033,
+      "sha256": "35391f268e8ea9a8e63ef1cb1b765836168f9ff76969161acba6e3f0ab8650e1"
     },
     {
       "path": "src/app/api/image/status/route.ts",
@@ -18248,8 +18253,8 @@
     },
     {
       "path": "src/commerce/server/operation-routing.ts",
-      "bytes": 10551,
-      "sha256": "16b495bde33963a644276242059e8cf292ab47cda7fb8f681beeca3f4b336bb5"
+      "bytes": 10573,
+      "sha256": "85249a3ac56cc1abdb476fdda55c98b80bab8e63fe2968c3f2e82d5d01601db8"
     },
     {
       "path": "src/commerce/server/ordinary-worker.ts",
@@ -19578,8 +19583,8 @@
     },
     {
       "path": "src/components/login-form.tsx",
-      "bytes": 50600,
-      "sha256": "f20c6d45cd1bde4e84d6ba01bdc9a3bcfeae20a2e78dcf53f0d0d2f3f57f4ac1"
+      "bytes": 50487,
+      "sha256": "b0242645108f60ad13bb581758395ea176479f4c2a5944967d77c95a4e1944d3"
     },
     {
       "path": "src/components/manju-persistent-layout.tsx",
@@ -20983,8 +20988,8 @@
     },
     {
       "path": "src/features/public-auth/public-auth-page.tsx",
-      "bytes": 5715,
-      "sha256": "10f3373626682d343f158811c576b1cd2d7edeedaeca0bfe6e9daea3d209e867"
+      "bytes": 5673,
+      "sha256": "88a52c5bac664d77b434688d45d5167841a85358aa61fbd3a2b6c854dd5c47d0"
     },
     {
       "path": "src/features/public-auth/safe-auth-redirect.ts",
@@ -22817,6 +22822,11 @@
       "sha256": "79a75d185359be0bb3b8e752e7ed8ccadab6fff08715ea7de1dcb113deda0239"
     },
     {
+      "path": "src/lib/lconai-banana-image-contract.ts",
+      "bytes": 1244,
+      "sha256": "888943fd6b26f2b0b4bbbedf31fcbfcb3785cd6c144b96f42a1d244ab2775c90"
+    },
+    {
       "path": "src/lib/llm-billing.ts",
       "bytes": 10533,
       "sha256": "24bfd87f55b1160d79f9f021342a0477f5e316823f24fc1b51ba30402c3bd41b"
@@ -23518,8 +23528,8 @@
     },
     {
       "path": "src/lib/secure-skill-image-adapter.ts",
-      "bytes": 6887,
-      "sha256": "3da5a65afd989d6dba7c3949c0061bcfb90cce110e2332412162471430cb7ebf"
+      "bytes": 7419,
+      "sha256": "2527d3ae31fef92c2468e246ed2f7058c33cc94b87cd81a63f720860ce97a834"
     },
     {
       "path": "src/lib/security-case-contracts.ts",
@@ -27470,6 +27480,11 @@
       "path": "supabase/migrations/20261201020100_model_pool_import_projection_authority.sql",
       "bytes": 451,
       "sha256": "4bc40ac96654b0010778e09c5643b3d5501d7b5da7fc9a6b6ec31afc14db954e"
+    },
+    {
+      "path": "supabase/migrations/20261201062500_commerce_detail_set_model_choice.sql",
+      "bytes": 827,
+      "sha256": "9417de0e186114ce417565e0d8652fff20f1e7e1c80e4f15d3aec6afe159890d"
     },
     {
       "path": "supabase/rollbacks/20260822032000_aid_integration_bridge.rollback.sql",

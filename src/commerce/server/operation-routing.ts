@@ -30,7 +30,7 @@ function operationRows(directors = directorCatalog()): Operation[] {
     { id: 'video.generate', label: '视频生成', kind: 'video', promptId: 'video.generate', modelId: '', revision: 1, stages: ['核对素材与模型能力', '编译视频要求', '提交视频任务', '查询原任务', '保存视频资产'], userSelectable: true },
     { id: DEPTH_PURPOSE, label: '深度复刻：源视频与角色素材', kind: 'video', promptId: DEPTH_PURPOSE, modelId: '', revision: 1, stages: ['核对源视频与角色素材', '准备原片开头区间', '独立费用确认', '原生参考视频生成', '恢复原任务', '保存视频资产'], userSelectable: true, capabilityRequirements: DEPTH_MODEL_CAPABILITY_REQUIREMENTS },
     { id: 'detail-set.analyze', label: '商详套图：商品分析', kind: 'agent', promptId: 'detail-set.analyze', modelId: '', revision: 1, stages: ['商品参考与配置', '独立分析任务', '严格校验1–12屏', '逐屏编辑并保存'] },
-    { id: 'detail-set.generate', label: '商详套图：逐屏生成', kind: 'image', promptId: 'detail-set.generate', modelId: '', revision: 1, stages: ['绑定分析与最终逐屏表', '确认报价', '逐屏创建图片任务', '原任务恢复', '资产保存与单屏版本'] },
+    { id: 'detail-set.generate', label: '商详套图：逐屏生成', kind: 'image', promptId: 'detail-set.generate', modelId: '', revision: 1, stages: ['绑定分析与最终逐屏表', '确认报价', '逐屏创建图片任务', '原任务恢复', '资产保存与单屏版本'], userSelectable: true },
     { id: 'prompt-assist.analyze', label: '帮我写：素材分析', kind: 'agent', promptId: 'prompt-assist.analyze', modelId: '', revision: 1, stages: ['素材校验', '费用确认', '模型分析', '校验商品洞察结构', '保存分析快照'] },
     { id: 'prompt-assist.script', label: '帮我写：创作脚本', kind: 'agent', promptId: 'prompt-assist.script', modelId: '', revision: 1, stages: ['读取用户确认的商品洞察', '绑定创作配置', '费用确认', '生成脚本', '预览并应用脚本'] },
     { id: 'prompt-assist.breakdown', label: '创意复刻：参考视频拆解', kind: 'agent', promptId: 'prompt-assist.breakdown', modelId: '', revision: 1, stages: ['本地视频证据', '独立费用确认', '参考结构拆解', '严格JSON与来源核对'] },

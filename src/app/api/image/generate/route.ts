@@ -38,6 +38,7 @@ import {
   type ImageResolution,
 } from "@/lib/image-model-capabilities";
 import { buildSecureSkillImagePayload, validateSecureSkillGpt25SyncInput } from "@/lib/secure-skill-image-adapter";
+import { isLconaiBananaSync, lconaiBananaSyncSize } from "@/lib/lconai-banana-image-contract";
 import {
   buildSecureSkillAsyncImagePayload,
   buildToApisStandardImagePayload,
@@ -815,6 +816,8 @@ async function generateLocalImageCandidate(options: {
     apiUrl = buildOpenAIEndpoint(model.api_endpoint, "images/generations");
     requestBody = JSON.stringify(buildSecureSkillImagePayload({
       modelName: model.model_name,
+      provider: model.provider,
+      adapterContract: typeof model.api_protocol_config?.adapter_contract === "string" ? model.api_protocol_config.adapter_contract : undefined,
       prompt: fullPrompt,
       resolution: effectiveResolution,
       aspectRatio: ratio,
@@ -858,6 +861,8 @@ async function generateLocalImageCandidate(options: {
     apiUrl = buildOpenAIEndpoint(model.api_endpoint, "images/generations");
     requestBody = JSON.stringify(buildSecureSkillImagePayload({
       modelName: model.model_name,
+      provider: model.provider,
+      adapterContract: typeof model.api_protocol_config?.adapter_contract === "string" ? model.api_protocol_config.adapter_contract : undefined,
       prompt: fullPrompt,
       resolution: effectiveResolution,
       aspectRatio: ratio,
@@ -1676,6 +1681,15 @@ export async function POST(request: NextRequest) {
       || (modelConfig?.provider === AUTODL_H3_SELFHOST_PROVIDER
         ? "2K"
         : coerceImageResolution(modelConfig, normalizedRequestedResolution));
+    if (!resumeSnapshot && modelConfig && effectiveMode === "local"
+      && isLconaiBananaSync({
+        modelName: modelConfig.model_name,
+        provider: modelConfig.provider,
+        adapterContract: typeof modelConfig.api_protocol_config?.adapter_contract === "string"
+          ? modelConfig.api_protocol_config.adapter_contract : undefined,
+      }) && !lconaiBananaSyncSize(effectiveResolution, ratio)) {
+      return imageParameterRejection("当前图片模型不支持此画幅和分辨率组合，请调整后重试。", "IMAGE_PROVIDER_CONTRACT_MISMATCH");
+    }
     if (!resumeSnapshot && modelConfig && effectiveMode === "local"
       && String(modelConfig.api_protocol_config?.provider_contract || "").startsWith("secure_skill_gpt_image_2_5_sync")) {
       let contract;

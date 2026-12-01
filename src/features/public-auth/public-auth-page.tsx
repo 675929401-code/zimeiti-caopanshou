@@ -89,11 +89,13 @@ export function PublicAuthPage({
           {kind === "register" ? <UserPlus size={30} /> : kind === "recover" ? <MailCheck size={30} /> : <LogIn size={30} />}
         </span>
         <h1>{copy.title}</h1>
-        <p>{kind==="register" && !inviteRequired ? "使用 QQ 邮箱验证码和手机号注册；有邀请码可同时填写。" : copy.description}</p>
-        <div className={styles.trustNote}>
-          <ShieldCheck size={18} aria-hidden="true" />
-          <span>{kind==="register" && !inviteRequired ? "同一公网 IP 限领一份新人福利。" : copy.note}</span>
-        </div>
+        <p>{kind === "register" && !inviteRequired ? "使用 QQ 邮箱验证码和手机号注册。" : copy.description}</p>
+        {(kind !== "register" || inviteRequired) && (
+          <div className={styles.trustNote}>
+            <ShieldCheck size={18} aria-hidden="true" />
+            <span>{copy.note}</span>
+          </div>
+        )}
         <nav className={styles.authLinks} aria-label="认证入口">
           {kind !== "login" && <Link href={`/login?redirect=${encodeURIComponent(redirectTo)}`}>返回登录</Link>}
           {kind !== "register" && <Link href={`/register?redirect=${encodeURIComponent(redirectTo)}`}>注册账号</Link>}

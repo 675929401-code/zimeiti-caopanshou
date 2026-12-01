@@ -1,5 +1,6 @@
 import type { ImageResolution } from "@/lib/image-model-capabilities";
 import { IMAGE_GENERATION_REQUEST_LIMITS } from "@/lib/image-generation-request";
+import { isLconaiBananaSync, lconaiBananaSyncSize } from "./lconai-banana-image-contract";
 
 export type SecureSkillImageRequestInput = {
   modelName: string;
@@ -7,6 +8,8 @@ export type SecureSkillImageRequestInput = {
   resolution: ImageResolution;
   aspectRatio: string;
   referenceImageUrls?: string[];
+  provider?: string | null;
+  adapterContract?: string | null;
   providerContract?: string;
   pixelSize?: string;
   quality?: string;
@@ -94,6 +97,18 @@ export function buildSecureSkillImagePayload(input: SecureSkillImageRequestInput
       ...(references.length > 0 ? { image: references } : {}) };
   }
   const references = (input.referenceImageUrls || []).filter(Boolean);
+  if (isLconaiBananaSync(input)) {
+    const size = lconaiBananaSyncSize(input.resolution, input.aspectRatio);
+    if (!size) throw new Error("IMAGE_PROVIDER_CONTRACT_MISMATCH");
+    return {
+      model: input.modelName,
+      prompt: input.prompt,
+      n: 1,
+      size,
+      ...(references.length > 0 ? { image: references } : {}),
+      response_format: "url",
+    };
+  }
   return {
     model: input.modelName,
     prompt: input.prompt,
