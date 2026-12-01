@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "3a4cb9c9c0e52c9c2491148cf6e17a356519f74966d11dc22883e28e52bce61b",
+  "sourceFingerprint": "9ad18626ed6c51ff9ecaa372831913ddae3032d2f528538935194f1dc73529c3",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
-  "fileCount": 5787,
-  "totalBytes": 115566991,
+  "fileCount": 5790,
+  "totalBytes": 115580600,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2534,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "c02afc40f992f4c232d34071c7d6573992514ab37051229fc2f6ffa1bae4c491"
+      "sha256": "cac8a4c8c91b789c8e4091fe4f70104245541fd38bc73c1c1922bff7db76ba89"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -27455,6 +27455,21 @@
       "path": "supabase/migrations/20261130163500_navigation_and_rebate_sequence_permissions.sql",
       "bytes": 311,
       "sha256": "a3b12fbd5520cedba2d3047122485a117a8a303232a2608f9d0bce267fb3a683"
+    },
+    {
+      "path": "supabase/migrations/20261201014000_model_pool_configured_import.sql",
+      "bytes": 7499,
+      "sha256": "051a3f7cb001ad37f5d71c13d6a9ec575ed017249680a34f0f628869d3f11331"
+    },
+    {
+      "path": "supabase/migrations/20261201014600_model_pool_configured_import_mixed.sql",
+      "bytes": 5659,
+      "sha256": "c8e214ff198e79e86069b2b09019eb6a6b051b24f0edf810029094d5de973f1b"
+    },
+    {
+      "path": "supabase/migrations/20261201020100_model_pool_import_projection_authority.sql",
+      "bytes": 451,
+      "sha256": "4bc40ac96654b0010778e09c5643b3d5501d7b5da7fc9a6b6ec31afc14db954e"
     },
     {
       "path": "supabase/rollbacks/20260822032000_aid_integration_bridge.rollback.sql",
