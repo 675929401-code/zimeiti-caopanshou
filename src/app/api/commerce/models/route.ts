@@ -6,7 +6,7 @@ import {directorCatalog} from '../../../../commerce/server/director-catalog';
 import {agentPreferenceModelRank} from '@/features/commerce-studio/agent-preferences';
 import {getVideoTokenPublicPricing} from '@/lib/video-token-billing';
 import {fixedAssistBinding,fixedAssistModel} from '../../../../commerce/server/fixed-assist-model';
-import {modelsInRouteOrder,priceReadiness} from '../../../../commerce/server/prequote-model-selection';
+import {modelsInRouteOrder,priceReadiness,standardVideoModelReadiness,usesStandardVideoModelCatalog} from '../../../../commerce/server/prequote-model-selection';
 import {requireIdentity} from '../../../../commerce/server/auth';
 import {modelMatchesIdentifier,models,type Kind} from '../../../../commerce/server/models';
 import {filterModelsByVisibility} from '../../../../commerce/server/model-visibility';
@@ -66,10 +66,11 @@ export async function GET(request:Request){try{requireIdentity(request);
   const configurationStatus=commerceConfigurationStatus();
   const values=await models(kind);
   const policy=operationId?published?.routes.find(route=>route.operationId===operationId&&route.modelKind===kind):undefined;
+  const directVideoDirectory=usesStandardVideoModelCatalog({id:operationId,kind,userSelectable:policy?.userSelectable??!published});
   const fixedAssist=!!policy&&fixedAssistBinding({id:policy.operationId,kind:policy.modelKind,modelId:policy.primaryModelId,userSelectable:policy.userSelectable,fallbackModelIds:policy.fallbackModelIds},published?.cards);
   let acceptance=new Map<string,CommerceModelAcceptanceEvidence>();
   let acceptanceAvailable=!published;
-  if(published&&(kind==='video'||fixedAssist)){
+  if(published&&((kind==='video'&&!directVideoDirectory)||fixedAssist)){
     try{acceptance=await commerceModelAcceptanceIndex();acceptanceAvailable=true;}
     catch{acceptanceAvailable=false;}
   }
@@ -85,7 +86,6 @@ export async function GET(request:Request){try{requireIdentity(request);
   const duration=Number(q.get('duration'))||null;
   const aspectRatio=q.get('aspectRatio')||null;
   const resolution=(q.get('resolution')||'').toLowerCase()||null;
-  const directVideoDirectory=kind==='video'&&operationId==='video.generate'&&policy?.userSelectable!==false;
   const firstFrame=q.get('firstFrame')==='1',lastFrame=q.get('lastFrame')==='1';
   const bindings=new Map(visible.map(m=>[m.id,m]));
   const costs=new Map<string,number|null>();
@@ -96,7 +96,7 @@ export async function GET(request:Request){try{requireIdentity(request);
     const selectionReasons:string[]=[];
     const depthCloneProfileId=depthClone?classifyDepthCloneModel(m):null;
     const curatedProfileId=kind==='agent'||kind==='image'?classifyCommerceCuratedModel(m):null;
-    const curatedExecution=!fixedAssist&&usesCuratedMainCatalogDirectExecution(kind)?curatedMainCatalogExecutionReadiness(m):null;
+    const curatedExecution=directVideoDirectory?standardVideoModelReadiness(m):!fixedAssist&&usesCuratedMainCatalogDirectExecution(kind)?curatedMainCatalogExecutionReadiness(m):null;
     if(depthClone&&!depthCloneProfileId){
       const reason='模型未绑定已审核的源视频复刻方案';
       reasons.push(reason);selectionReasons.push(reason);
@@ -173,7 +173,7 @@ export async function GET(request:Request){try{requireIdentity(request);
     const choices=candidates.map(row=>{
       const model=bindings.get(row.id)!;
       return {row,compatible:row.selectionCompatible,executable:row.capabilities.available!==false&&row.capabilities.executionSupported!==false,
-        releasedAndReady:releasedIds.has(row.id)&&row.generationReady,cost:costs.get(row.id)??null,
+        releasedAndReady:row.generationReady,cost:costs.get(row.id)??null,
         billingUnit:model.billingUnit,secureSkill:model.internalModelId?.startsWith('secure-skill-')===true};
     }).sort(compareVideoChannels);
     const best=choices[0];
@@ -183,7 +183,7 @@ export async function GET(request:Request){try{requireIdentity(request);
       .flatMap(c=>Array.isArray(c.row.capabilities.resolutionOptions)?c.row.capabilities.resolutionOptions.map(String):[]);
     const memberResolutionOptions=[...new Set(options.map(r=>r.toLowerCase()))].sort((a,b)=>parseInt(a)-parseInt(b));
     return [{...row,displayName:profile.name,memberChannelIds:candidates.map(c=>c.id),memberResolutionOptions,generationReady:best.compatible&&best.releasedAndReady,
-      readinessMessage:!best.compatible?row.selectionIncompatibleReasons[0]:releasedIds.has(row.id)?row.readinessMessage:'此型号已配置，正在验收带货生成与结算'}];
+      readinessMessage:!best.compatible?row.selectionIncompatibleReasons[0]:row.readinessMessage}];
   }):[];
   const hasMemberVideoDirectory=memberVideos.length>0;
   const governed=kind==='video'

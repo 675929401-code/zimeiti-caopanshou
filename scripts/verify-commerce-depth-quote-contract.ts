@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {billingQuantity,quoteCost,quotePrice} from '../src/commerce/server/billing';
-import {DEPTH_MODEL_CAPABILITY_REQUIREMENTS,depthConfig,depthModelDurationOptions,validateDepthModel,type DepthSnapshot} from '../src/commerce/server/depth-video-clone-schema';
+import {DEPTH_MODEL_CAPABILITY_REQUIREMENTS,DEPTH_PURPOSE,depthConfig,depthModelDurationOptions,validateDepthModel,type DepthSnapshot} from '../src/commerce/server/depth-video-clone-schema';
 import {classifyDepthCloneModel,depthCloneProfilesForModels} from '../src/commerce/server/depth-video-clone-model-profiles';
 import {commerceVideoParameters} from '../src/commerce/server/video-media-parameters';
 import {gaoruiSeedanceNativeBody} from '../src/lib/gaorui-seedance-native-contract';
@@ -10,6 +10,7 @@ import type {VideoModelConfig} from '../src/lib/video-adapter';
 import {toPublicModelId} from '../src/lib/public-model-dto';
 import type {Model} from '../src/commerce/server/models';
 import {resolveOperation} from '../src/commerce/server/operation-routing';
+import {selectPrequoteModel,standardVideoModelReadiness,usesStandardVideoModelCatalog} from '../src/commerce/server/prequote-model-selection';
 
 async function source(file:string){return fs.readFile(path.resolve(file),'utf8');}
 
@@ -74,7 +75,7 @@ async function main(){
  check('确认阶段重新核对发布版本模型与专项验收',()=>{assert.match(server,/confirmDepthClone[\s\S]*force:Boolean\(q\.releaseId\)/u);assert.match(server,/model\.configHash!==q\.modelConfigHash/u);assert.match(server,/depthRouteFingerprint\(q\.input\)!==q\.routeFingerprint/u);assert.match(server,/if\(published\)await requireCommerceDepthCloneAcceptance\(model\)/u);});
  check('报价只公开应付金额不泄露成本',()=>{assert.match(server,/return \{id:q\.id,modelName:q\.modelName,payableTotal:q\.payableTotal,currency:'CNY'/u);assert.doesNotMatch(server,/return \{id:q\.id[^\n]+unitCost/u);});
  check('售价与零元门禁继续生效',()=>{assert.match(server,/payableTotal<estimatedTotalCost/u);assert.match(server,/explicitlyFree!==true/u);});
- check('发布视频路由允许浏览器使用本功能稳定模型 ID 对应的公开 ID',()=>{
+ check('普通视频可选用已配置目录模型，深度复刻仍使用专项发布路由',()=>{
    const cache=(globalThis as unknown as {commerceConfigurationCache:{value?:unknown}}).commerceConfigurationCache;
    const previous=cache.value;
    const shared=process.env.SHARED_CONFIGURATION_ENABLED;
@@ -82,14 +83,27 @@ async function main(){
    const fallback='gaorui-seedance-2-0-mini';
    const legacy=toPublicModelId('video','magi-2-ssa');
    process.env.SHARED_CONFIGURATION_ENABLED='1';
-   cache.value={cards:[],defaultModels:{video:primary},routes:[{operationId:'video.generate',modelKind:'video',
-     version:2,label:'视频生成',primaryModelId:primary,fallbackModelIds:[fallback,legacy],capabilityRequirements:{},userSelectable:true}]};
+   const policy={modelKind:'video',version:2,label:'视频生成',primaryModelId:primary,fallbackModelIds:[fallback,legacy],capabilityRequirements:{},userSelectable:true};
+   cache.value={cards:[],defaultModels:{video:primary},routes:[{...policy,operationId:'video.generate'},{...policy,operationId:DEPTH_PURPOSE}]};
    try {
-     for (const modelId of [primary,toPublicModelId('video',primary),toPublicModelId('video',fallback),legacy]) {
-       assert.equal(resolveOperation({kind:'video',modelId}).modelId,modelId);
+     const wanId=toPublicModelId('video','wan3.0-video');
+     const wan:Model={id:wanId,kind:'video',source:'main',modelName:'wan3.0-video',displayName:'Wan 3.0',
+       configHash:'a'.repeat(64),costPrice:1,publicPrice:2,billingUnit:'per_use',capabilities:{available:true,executionSupported:true}};
+     const standard=resolveOperation({kind:'video',modelId:wanId});
+     assert.ok(usesStandardVideoModelCatalog(standard));
+     assert.equal(selectPrequoteModel(standard,[wan],{requireStandardVideoCatalog:true}).model.id,wanId);
+     for(const row of [{...wan,source:'custom' as const},{...wan,modelName:'unknown-model'},{...wan,configHash:''},
+       {...wan,publicPrice:0},{...wan,capabilities:{...wan.capabilities,executionSupported:false}}]){
+       assert.equal(standardVideoModelReadiness(row).ready,false);
+       assert.throws(()=>selectPrequoteModel(standard,[row],{requireStandardVideoCatalog:true}),/此功能没有可报价的模型/u);
      }
-     assert.throws(()=>resolveOperation({kind:'video',modelId:toPublicModelId('video','unpublished-channel')}),/尚未发布用于此功能/u);
-     assert.throws(()=>resolveOperation({kind:'video',modelId:toPublicModelId('video',legacy)}),/尚未发布用于此功能/u);
+     for (const modelId of [primary,toPublicModelId('video',primary),toPublicModelId('video',fallback),legacy]) {
+       const depth=resolveOperation({kind:'video',purpose:DEPTH_PURPOSE,modelId});
+       assert.equal(depth.modelId,modelId);
+       assert.equal(usesStandardVideoModelCatalog(depth),false);
+     }
+     assert.throws(()=>resolveOperation({kind:'video',purpose:DEPTH_PURPOSE,modelId:wanId}),/尚未发布用于此功能/u);
+     assert.throws(()=>resolveOperation({kind:'video',purpose:DEPTH_PURPOSE,modelId:toPublicModelId('video',legacy)}),/尚未发布用于此功能/u);
    } finally {
      cache.value=previous;
      if(shared===undefined)delete process.env.SHARED_CONFIGURATION_ENABLED;

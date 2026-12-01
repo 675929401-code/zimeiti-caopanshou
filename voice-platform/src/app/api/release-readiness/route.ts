@@ -63,10 +63,14 @@ export async function GET() {
       prisma.user.count(),
       prisma.modelConfig.count(),
     ]);
+    const productionReady = readinessProfile === PRODUCTION_READINESS_PROFILE;
     return NextResponse.json({
       ready: true,
-      activationReady: readinessProfile === PRODUCTION_READINESS_PROFILE,
+      activationReady: productionReady,
       readinessProfile,
+      readinessScope: productionReady ? "core-platform" : "candidate-runtime",
+      fullVerificationReady: productionReady,
+      verificationState: productionReady ? "ready" : "candidate-runtime-only",
       service: "voice",
       releaseId,
       commitSha,

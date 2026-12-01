@@ -67,7 +67,7 @@ function section(value:string,start:string,end:string){
 }
 
 const gateway=source('src/app/api/commerce-model-gateway/route.ts');
-const gatewayVideo=section(gateway,'const caps=model._capabilities as Row; const images=Array.isArray(input.images)?input.images:[];','const result=await submitVideoTask');
+const gatewayVideo=section(gateway,'const caps=model._capabilities as Row; const images=Array.isArray(input.images)?input.images:[];','const params=commerceVideoParameters');
 assert.doesNotMatch(gatewayVideo,/\.slice\s*\(/u,'视频网关不得静默截断参考素材');
 assert.match(compact(gatewayVideo),/images\.length\+audios\.length\+videos\.length>15/u);
 

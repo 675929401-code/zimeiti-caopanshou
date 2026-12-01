@@ -21,7 +21,8 @@ import {assertRollingTailFrameCapacity,assertVideoReferenceCapabilities,commerce
 import {assertCuratedMainCatalogExecutionReady,classifyCommerceCuratedModel,isCuratedConfigurationSelectable,usesCuratedMainCatalogDirectExecution} from './commerce-curated-model-profiles';
 import {DEPTH_PURPOSE} from './depth-video-clone-schema';
 import {assertCommerceVideoAudioSetting,assertCommerceVideoResolution,COMMERCE_VIDEO_MAX_TOTAL_DURATION,resolveCommerceVideoDurationPlan} from '../shared/video-generation-capabilities';
-import {assertFrozenPrequoteSelection,selectPrequoteModel,type PrequoteModelSelectionSnapshot} from './prequote-model-selection';
+import {assertFrozenPrequoteSelection,assertStandardVideoModelReady,selectPrequoteModel,usesStandardVideoModelCatalog,type PrequoteModelSelectionSnapshot} from './prequote-model-selection';
+import {filterModelsByVisibility} from './model-visibility';
 import {resolveOperationPrompt} from './prompts';
 import {resolveCommercePromptPackageIdentity,sameCommercePromptPackageIdentity} from './prompt-package-identity';
 import { verifyAssistApplication } from './prompt-assist-claim';
@@ -143,9 +144,12 @@ export async function createCommerceQuote(owner: string, raw: unknown, internal:
   const fixedAssist=!!currentPublishedCommerceConfiguration()&&fixedAssistBinding(route,currentPublishedCommerceConfiguration()?.cards);
   if(fixedAssist&&!matchesFixedWorkflowRequest(route.id,input,internal.taskRequestId))throw Error('请从素材分析、参考视频项目或编导会话中报价');
   const catalogDirect=!fixedAssist&&usesCuratedMainCatalogDirectExecution(input.kind);
+  const standardVideoSelection=route.selection==='user-selection'&&usesStandardVideoModelCatalog(route);
   const referenceAssets=(input.references||[]).map((ref)=>{const asset=readAsset(ref.id,owner);if(!asset)throw Error('报价引用的素材不存在或不属于当前账号');return asset;});
-  const selected=selectPrequoteModel(route,await models(input.kind as Kind),{
+  const catalog=await models(input.kind as Kind);
+  const selected=selectPrequoteModel(route,standardVideoSelection?filterModelsByVisibility('video',catalog):catalog,{
     requireCuratedMainCatalog:catalogDirect,
+    requireStandardVideoCatalog:standardVideoSelection,
     allowVideoToken:route.id==='video.generate'&&!!input.tokenBilling,
     requireImageParsing:input.kind==='agent'&&referenceAssets.some((asset)=>asset.type.startsWith('image/')||asset.type.startsWith('video/')),
   });
@@ -163,7 +167,7 @@ export async function createCommerceQuote(owner: string, raw: unknown, internal:
   }
   if(input.kind==='video'){const productIssue=route.id==='video.generate'&&commerceProductInputIssue(model.capabilities,!!input.references?.some(r=>r.slot==='first-frame'));if(productIssue)throw Error(productIssue);assertVideoReferenceCapabilities(model.capabilities,referenceAssets,input.references);const inputBillingIssue=videoInputBillingIssue(model,referenceAssets.filter(asset=>asset.type.startsWith('video/')).length);if(inputBillingIssue)throw Error(inputBillingIssue);await validateVideoReferenceDimensions(model,referenceAssets);if(input.rollingPlan)assertRollingTailFrameCapacity(model.capabilities,referenceAssets);if(persist)for(const asset of [...new Map(referenceAssets.map(value=>[value.id,value])).values()])await ensureProviderReference(asset);}
   const published = currentPublishedCommerceConfiguration();
-  if (published && !catalogDirect) await requireCommerceModelAcceptance(model);
+  if (published && !catalogDirect && !standardVideoSelection) await requireCommerceModelAcceptance(model);
   const tokenCheckout=tokenCheckoutFor(input,model,route,referenceAssets.some(asset=>asset.type.startsWith('video/')));
   const quantity = tokenCheckout ? 0 : billingQuantity(input, model);
   const totalCost = tokenCheckout ? 0 : quoteCost(input, model);
@@ -249,6 +253,7 @@ export async function confirmCommerceQuote(owner: string, raw: { quoteId?: unkno
   const fixedAssist=!!quote.releaseId&&matchesFixedWorkflowRequest(route.id,quote.input,quote.taskRequestId)&&fixedAssistBinding(route,currentPublishedCommerceConfiguration()?.cards);
   const catalogDirect=!fixedAssist&&usesCuratedMainCatalogDirectExecution(quote.input.kind);
   const model = await selectedModel(quote.input.kind, quote.modelId);
+  if(route.selection==='user-selection'&&usesStandardVideoModelCatalog(route))assertStandardVideoModelReady(model);
   if(fixedAssist){if(!fixedAssistModel(model))throw Error('分析模型身份已经变化，请重新报价');await requireCommerceModelAcceptance(model);}
   if(catalogDirect)assertCuratedMainCatalogExecutionReady(model);
   assertSnapshotCurrent(quote, quote.input, route, model);

@@ -1,4 +1,6 @@
 import { curatedMainCatalogExecutionReadiness } from './commerce-curated-model-profiles';
+import { videoPickerProfile } from '../shared/video-picker-catalog';
+import { filterModelsByVisibility } from './model-visibility';
 import { modelMatchesIdentifier, type Kind, type Model } from './models';
 
 export const DIRECTOR_PRIMARY_MODEL_ID = '3a998bfc-aab4-4f8f-9128-b27498894a7b';
@@ -45,9 +47,37 @@ export type PrequoteSelectionRoute = {
 
 export type PrequoteSelectionRequirements = {
   requireCuratedMainCatalog?: boolean;
+  requireStandardVideoCatalog?: boolean;
   requireImageParsing?: boolean;
   allowVideoToken?: boolean;
 };
+
+export function usesStandardVideoModelCatalog(route: {
+  id: string | null;
+  kind: Kind;
+  userSelectable?: boolean;
+}): boolean {
+  return route.id === 'video.generate' && route.kind === 'video' && route.userSelectable === true;
+}
+
+export function standardVideoModelReadiness(model: Model): { ready: boolean; reason: string } {
+  if (model.kind !== 'video' || model.source !== 'main' || !videoPickerProfile(model.modelName || '')) {
+    return { ready: false, reason: '请选择当前带货视频目录中的模型' };
+  }
+  const caps = model.capabilities;
+  if (model.enabled === false || caps.available === false || caps.executionSupported !== true ||
+      !/^[a-f0-9]{64}$/i.test(model.configHash)) {
+    return { ready: false, reason: '此模型暂时无法使用，请选择其他模型' };
+  }
+  const pricing = priceReadiness(model, true);
+  return pricing.ready ? { ready: true, reason: '可生成' } : { ready: false, reason: '此模型暂时无法报价，请选择其他模型' };
+}
+
+export function assertStandardVideoModelReady(model: Model): void {
+  const readiness = standardVideoModelReadiness(model);
+  if (!readiness.ready) throw Error(readiness.reason);
+  if (!filterModelsByVisibility('video', [model]).length) throw Error('请选择当前带货视频目录中的模型');
+}
 
 function unique(values: readonly string[]): string[] {
   return values.map((value) => String(value || '').trim()).filter((value, index, rows) => Boolean(value) && rows.indexOf(value) === index);
@@ -109,7 +139,12 @@ function evaluateCandidate(
   if (model.capabilities.available === false || model.enabled === false) return {
     evaluation: { configuredId, modelId: model.id, displayName: model.displayName, ready: false, failureCode: 'not-executable', reason: String(model.capabilities.availabilityMessage || '模型当前未启用') },
   };
-  if (requirements.requireCuratedMainCatalog) {
+  if (requirements.requireStandardVideoCatalog) {
+    const readiness = standardVideoModelReadiness(model);
+    if (!readiness.ready) return {
+      evaluation: { configuredId, modelId: model.id, displayName: model.displayName, ready: false, failureCode: 'not-executable', reason: readiness.reason },
+    };
+  } else if (requirements.requireCuratedMainCatalog) {
     const readiness = curatedMainCatalogExecutionReadiness(model);
     if (!readiness.ready) return {
       evaluation: { configuredId, modelId: model.id, displayName: model.displayName, ready: false, failureCode: 'not-executable', reason: readiness.reason },

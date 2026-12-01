@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "9ad18626ed6c51ff9ecaa372831913ddae3032d2f528538935194f1dc73529c3",
+  "sourceFingerprint": "fe8c5bd93c9324f6496badfdcc48a3cfe0c23c1b73b94bad7a97c6196b974dc1",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "fileCount": 5790,
-  "totalBytes": 115580600,
+  "totalBytes": 115584943,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2534,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "cac8a4c8c91b789c8e4091fe4f70104245541fd38bc73c1c1922bff7db76ba89"
+      "sha256": "5da35ab496d5c8e5dcc44edd1c60b93cfa22b052dba7f460b1d32fa3d3403019"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -7793,8 +7793,8 @@
     },
     {
       "path": "scripts/verify-commerce-depth-quote-contract.ts",
-      "bytes": 15442,
-      "sha256": "2f036e8e35182d383f9bd1a23e080a61acf1c4d60829f0c7f4b26866ec1b8378"
+      "bytes": 16737,
+      "sha256": "2066af6a4775248dfece9535f4d33c169f88dca1896ba019e2d297ef258e5962"
     },
     {
       "path": "scripts/verify-commerce-detail-quote-snapshot.ts",
@@ -8053,8 +8053,8 @@
     },
     {
       "path": "scripts/verify-commerce-video-reference-contract.ts",
-      "bytes": 7982,
-      "sha256": "cbe3ea78daafbac67c288273b957df08a616ac5e18e6263afb9f84269b638e6b"
+      "bytes": 7984,
+      "sha256": "45d546051c951a39d67679783d98abe5865dd4684fb68dbfdb9d60074582fc39"
     },
     {
       "path": "scripts/verify-commerce-video-token-bridge.mjs",
@@ -14838,8 +14838,8 @@
     },
     {
       "path": "src/app/api/commerce/models/route.ts",
-      "bytes": 20016,
-      "sha256": "7f37f6a1f71d0930e5d235bc866d381917c0c3cbd6778c2e7cbde2044f382145"
+      "bytes": 20069,
+      "sha256": "f2f8c7c7a759589dfdc4638308704d5707c55793d34ea0f85d25a60c6e36b225"
     },
     {
       "path": "src/app/api/commerce/operations/route.ts",
@@ -18153,8 +18153,8 @@
     },
     {
       "path": "src/commerce/server/jobs.ts",
-      "bytes": 75408,
-      "sha256": "54e2c79be8579e17a0a04d7fc2175d6bc5c073d72bbd3c499988c4565985cb4f"
+      "bytes": 75779,
+      "sha256": "83d4c493c2389c2d56be4ccae86a160bbae982ddb885001a624f3a356d0ce54d"
     },
     {
       "path": "src/commerce/server/main-account-access.ts",
@@ -18248,8 +18248,8 @@
     },
     {
       "path": "src/commerce/server/operation-routing.ts",
-      "bytes": 10482,
-      "sha256": "aa02526b6292dad1ee70c0b74e174e76a2c19527354d5ee9c5b0a0e56891d5f3"
+      "bytes": 10551,
+      "sha256": "16b495bde33963a644276242059e8cf292ab47cda7fb8f681beeca3f4b336bb5"
     },
     {
       "path": "src/commerce/server/ordinary-worker.ts",
@@ -18263,8 +18263,8 @@
     },
     {
       "path": "src/commerce/server/prequote-model-selection.ts",
-      "bytes": 9037,
-      "sha256": "e12929464d4e789aa8c6455037e1dfe73decd0f85f8a24be2921414a077152d8"
+      "bytes": 10826,
+      "sha256": "16d8ec43b0f9b9e65ee489ce3f43bbc727b72f6a673cf411963cf8b48cb364dd"
     },
     {
       "path": "src/commerce/server/prompt-assist-claim.ts",
@@ -18338,8 +18338,8 @@
     },
     {
       "path": "src/commerce/server/quotes.ts",
-      "bytes": 21173,
-      "sha256": "3e74d69748f508c68868f68162acd7f946df19d54d5088cc7979c282cdb10c60"
+      "bytes": 21688,
+      "sha256": "61feae4ba876508d368f1cd080e4cbe4918623fbe3dedc539ffd07886d0d175e"
     },
     {
       "path": "src/commerce/server/rednote-document.ts",
@@ -28633,8 +28633,8 @@
     },
     {
       "path": "voice-platform/src/app/api/release-readiness/route.ts",
-      "bytes": 4326,
-      "sha256": "955ebb93acec4e5b524706f2cca045a97ee8148d1d9a8bcdbad5fbc624144762"
+      "bytes": 4575,
+      "sha256": "3500eefdef7074790bf32cdf7a7a3511ab71e0753ff5358ec359af2dec6c75e7"
     },
     {
       "path": "voice-platform/src/app/api/tts/generate-audio/route.ts",
