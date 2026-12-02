@@ -131,6 +131,18 @@
 .automation .toggle { margin-top: 1px; }
 
 .autoBody { min-width: 0; }
+.automation { scroll-margin-top: 16px; }
+.autoSettings { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 12px 0 7px; }
+.autoSettings label { display: grid; min-width: 0; gap: 4px; color: var(--package-hint); font-size: 13px; }
+.autoSettings select {
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--package-rule);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--package-pencil);
+  padding: 5px 9px;
+}
 .autoMeta { gap: 6px 12px; margin-top: 4px; color: var(--package-hint); font-size: 12px; }
 .autoMeta button { font-size: inherit; }
 .failed { color: #914218; }

@@ -7,6 +7,7 @@ import type {
   PaymentCreationProviderResult,
   PaymentCreationRecord,
   PaymentCreationState,
+  PaymentOrderType,
 } from "@/lib/payment-order-creation-machine";
 
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/u;
@@ -96,7 +97,7 @@ function parseRecord(value: unknown): PaymentCreationRecord {
   if (!tradeOrderId || !userId || !idempotencyKey || !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)
     || !SHA256_PATTERN.test(requestFingerprint)
     || !["reserved", "provider_started", "reconciliation_required", "ready"].includes(state)
-    || (type !== "credits" && type !== "cash") || amount === null || !paymentMethod
+    || (type !== "credits" && type !== "cash" && type !== "membership") || amount === null || !paymentMethod
     || (paymentProvider !== "xunhupay" && paymentProvider !== "epay")
     || !Number.isSafeInteger(leaseToken) || leaseToken < 0
     || (type === "credits" ? creditsAmount === null || Number.isNaN(creditsAmount) : creditsAmount !== null)) {
@@ -165,6 +166,16 @@ function normalizeRpcError(error: unknown): never {
   const diagnostic = [record.code, record.message, record.details, record.hint]
     .map((value) => String(value ?? ""))
     .join(" ");
+  const memberError = diagnostic.match(/MEMBERSHIP_CHECKOUT_(PENDING|OFFER_CHANGED|NOT_ELIGIBLE|METHOD_INVALID)/u)?.[0];
+  if (memberError) {
+    const messages: Record<string, string> = {
+      MEMBERSHIP_CHECKOUT_PENDING: "已有待处理的会员订单，请先查看原订单",
+      MEMBERSHIP_CHECKOUT_OFFER_CHANGED: "套餐已更新，请刷新页面后核对价格和权益",
+      MEMBERSHIP_CHECKOUT_NOT_ELIGIBLE: "当前账号已享有该套餐，或暂不符合开通条件",
+      MEMBERSHIP_CHECKOUT_METHOD_INVALID: "会员套餐支持微信扫码支付",
+    };
+    throw new PaymentOrderCreationError(memberError, messages[memberError], 409);
+  }
   if (/PAYMENT_CREATE_IDEMPOTENCY_CONFLICT/iu.test(diagnostic)) {
     throw new PaymentOrderCreationError(
       "PAYMENT_CREATE_IDEMPOTENCY_CONFLICT",
@@ -172,7 +183,7 @@ function normalizeRpcError(error: unknown): never {
       409,
     );
   }
-  if (/claim_payment_order_creation_atomic|mark_payment_order_creation_provider_started_atomic|finalize_payment_order_creation_atomic|mark_payment_order_creation_reconciliation_atomic|client_idempotency_key|creation_state|provider_creation_snapshot|PGRST20[245]|42P01|42703|42883|schema cache|could not find|does not exist/iu.test(diagnostic)) {
+  if (/claim_member_checkout_atomic|claim_payment_order_creation_atomic|mark_payment_order_creation_provider_started_atomic|finalize_payment_order_creation_atomic|mark_payment_order_creation_reconciliation_atomic|client_idempotency_key|creation_state|provider_creation_snapshot|PGRST20[245]|42P01|42703|42883|schema cache|could not find|does not exist/iu.test(diagnostic)) {
     throw new PaymentOrderCreationError(
       "PAYMENT_CREATE_MIGRATION_NOT_READY",
       "支付订单幂等服务尚未启用，本次未调用支付渠道",
@@ -218,7 +229,7 @@ export function validatePaymentCreationIdempotencyKey(value: unknown): string {
 export function paymentCreationTradeOrderId(input: {
   userId: string;
   idempotencyKey: string;
-  type: "credits" | "cash";
+  type: PaymentOrderType;
   localPreview?: boolean;
 }): string {
   const suffix = sha256(`${input.userId}\u0000${input.idempotencyKey}`).slice(0, 32).toUpperCase();
@@ -226,13 +237,14 @@ export function paymentCreationTradeOrderId(input: {
 }
 
 export function paymentOrderCreationFingerprint(input: {
-  type: "credits" | "cash";
+  type: PaymentOrderType;
   amount: number;
   creditsAmount: number | null;
   paymentMethodId: string;
   paymentMethod: string;
   paymentProvider: "xunhupay" | "epay";
   callbackOrigin: string;
+  membership?: { profileKey: string; profileVersion: number; revision: number; surface: string };
 }): string {
   return sha256(JSON.stringify({
     schemaVersion: 1,
@@ -243,6 +255,7 @@ export function paymentOrderCreationFingerprint(input: {
     paymentMethod: input.paymentMethod,
     paymentProvider: input.paymentProvider,
     callbackOrigin: input.callbackOrigin,
+    ...(input.membership ? { membership: input.membership } : {}),
   }));
 }
 
@@ -251,14 +264,30 @@ export function claimPaymentOrderCreation(input: {
   idempotencyKey: string;
   requestFingerprint: string;
   tradeOrderId: string;
-  type: "credits" | "cash";
+  type: PaymentOrderType;
   amount: number;
   creditsAmount: number | null;
   paymentMethod: string;
   paymentProvider: "xunhupay" | "epay";
   expireAt: string;
   leaseOwner: string;
+  membership?: { profileKey: string; profileVersion: number; revision: number; surface: string };
 }): Promise<PaymentCreationClaim> {
+  if (input.membership) return callRpc("claim_member_checkout_atomic", {
+    p_user_id: input.userId,
+    p_key: input.idempotencyKey,
+    p_fingerprint: input.requestFingerprint,
+    p_trade_id: input.tradeOrderId,
+    p_amount: input.amount,
+    p_method: input.paymentMethod,
+    p_provider: input.paymentProvider,
+    p_expiry: input.expireAt,
+    p_lease_owner: input.leaseOwner,
+    p_surface: input.membership.surface,
+    p_revision: input.membership.revision,
+    p_profile_key: input.membership.profileKey,
+    p_profile_version: input.membership.profileVersion,
+  });
   return callRpc("claim_payment_order_creation_atomic", {
     p_user_id: input.userId,
     p_client_idempotency_key: input.idempotencyKey,

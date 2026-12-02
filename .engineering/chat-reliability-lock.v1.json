@@ -3,6 +3,7 @@
   "locked": true,
   "createdAt": "2026-10-29T10:43:38.934Z",
   "approval": {
+    "reviewedReleaseQuoteFixture20261202": "User authorized the disclosed exact fixture repair for this release. Add only the production-like false local-preview mock to the quote VM environment. 295 zero-network checks passed, with zero database, provider, reservation, search, and secret effects. All other protected hashes remain unchanged.",
     "reviewedPoolAdmission20261129": "835d90aa: reviewed two user-facing configuration error messages in chat-customer-failure.ts. Chat reliability and submitted-outcome regression checks passed. Verified admin conversations on all nine assigned default model channels.",
     "reviewedSecureSkillGptPricing20261129": "988d2e6e: reviewed the two receipt forwarding fields in handle-stream.ts required for the requested GPT-6.2 cache-write pricing. The provider stream, text pricing with disjoint input categories, and reservation margin regressions passed. No dispatch or recovery logic changed.",
     "reviewedDispatchProvenance20261127": "The user directed implementation and repair by original checklist item, including A-07.3. Reviewed only the dispatch marker argument and deterministic rollout compatibility path in llm-request-idempotency.ts. The native PostgreSQL regression verified lease, single event, original unknown preservation, atomic rollback, role boundary and immutable revision receipt. The other 51 protected hashes remain unchanged. Evidence A07-聊天原单溯源/native-postgresql.json. This does not authorize production or paid activity.",
@@ -144,7 +145,7 @@
     },
     {
       "path": "scripts/verify-llm-standard-request-preflight-zero-network.mjs",
-      "sha256": "6d39caa5b3d5d9bdd7b14112a6f5c7e38e5d1a14e9271623e4c83f016529499d"
+      "sha256": "88d9e142fc175aac676b1b0a22a87ec1030af4fcd5107f832bdc0a29fa6f6895"
     },
     {
       "path": "src/components/chat/message-content.tsx",

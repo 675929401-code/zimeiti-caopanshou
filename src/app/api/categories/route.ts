@@ -4,7 +4,7 @@ import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { hasCurrentSelfUseGrant, isViewOnlyAgentAccess } from "@/lib/agent-catalog-lifecycle";
 import { getAgentNavigationKey, getIndependentAgentCategoryKey } from "@/lib/agent-category-access";
 import { readMemberPermissionSnapshot } from "@/lib/server/member-permission-authority";
-import { canReadOwnerInternalAgentCatalog } from "@/lib/server/internal-agent-catalog-access";
+import { canReadOwnerInternalAgentCatalog, isLocalOwnerAgentTestRequest } from "@/lib/server/internal-agent-catalog-access";
 
 type CategoryRecord = {
   id: string;
@@ -90,10 +90,12 @@ export async function GET(request: NextRequest) {
       return true;
     });
 
+    const localOwnerPreview = ownerSelfUse && isLocalOwnerAgentTestRequest(request);
     return NextResponse.json({
       categories: categories.map((category) => ({
         ...category,
-        user_can_use: !isViewOnlyAgentAccess({category:category.name},category,ownerSelfUse),
+        user_can_use: (localOwnerPreview && category.is_active === true && category.visibility === "view_only")
+          || !isViewOnlyAgentAccess({category:category.name},category,ownerSelfUse),
       })),
     });
   } catch (err) {

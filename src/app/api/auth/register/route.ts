@@ -15,9 +15,7 @@ interface AtomicRegistrationResult {
   ok?: boolean;
   code?: string;
   session_active?: boolean;
-  risk_status?: string;
-  risk_reasons?: string[];
-  automatic_trial_eligible?: boolean;
+
   user?: {
     id: string;
     username: string;
@@ -233,11 +231,7 @@ export async function POST(request: NextRequest) {
         allowedCategories: publicAllowedAgentCategoryIds(newUser.role, account.allowed_categories),
         memberStatus: account.member_status || 'inactive',
       },
-      invitationRisk: {
-        status: String(registration.risk_status || 'clear'),
-        reasons: Array.isArray(registration.risk_reasons) ? registration.risk_reasons : [],
-        automaticTrialEligible: registration.automatic_trial_eligible !== false,
-      },
+
       token,
     });
     response.cookies.set('wl_acquisition', '', { maxAge: 0, path: '/api/auth/register' });

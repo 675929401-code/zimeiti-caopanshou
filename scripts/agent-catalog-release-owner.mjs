@@ -1,6 +1,8 @@
+import {createPromptSyncPolicy} from './agent-prompt-sync.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import https from 'node:https';
+import {isIP} from 'node:net';
 import {spawnSync} from 'node:child_process';
 import {Archive,bytesHash,hash,safeFailure,validatePortable} from './agent-catalog-release-core.mjs';
 import {PRODUCTION_ORIGIN,checkedAuthority,verifyVersion} from './agent-catalog-release-readers.mjs';
@@ -69,14 +71,15 @@ async function loadRegisteredOwnerCredentials(){
  let value;try{demand(child.status===0,'REGISTERED_DPAPI_READ_FAILED');value=JSON.parse(child.stdout.replace(/^\uFEFF/u,''));}catch{throw new Error('REGISTERED_DPAPI_READ_FAILED');}finally{child.stdout='';child.stderr='';}
  if(bytesHash(value.username??'')!==ACCOUNT_HASH||typeof value.password!=='string'||!value.password){if(value)value.password='';throw new Error('REGISTERED_CREDENTIAL_IDENTITY_MISMATCH');}return value;
 }
-function createCatalogHttpsRequester(){
- const cookies=new Map();let closed=false;
+function createCatalogHttpsRequester({address}={}){
+ demand(address===undefined||isIP(address)===4,'OWNER_PRODUCTION_ADDRESS_INVALID');
+ const cookies=new Map(),agent=new https.Agent({keepAlive:true,maxSockets:2});let closed=false;
  async function request({method,path:route,body}){
   demand(!closed,'OWNER_SESSION_CLOSED');const u=new URL(route,PRODUCTION_ORIGIN);demand(u.origin===PRODUCTION_ORIGIN&&!u.username&&!u.password&&!u.hash,'OWNER_UNAPPROVED_ORIGIN');
-  const text=body===undefined?undefined:JSON.stringify(body),headers={Accept:'application/json','Cache-Control':'no-store',Origin:PRODUCTION_ORIGIN,Referer:PRODUCTION_ORIGIN+'/admin','Sec-Fetch-Site':'same-origin'};
+  const text=body===undefined?undefined:JSON.stringify(body),headers={Host:'zyuani8.com',Accept:'application/json','Cache-Control':'no-store',Origin:PRODUCTION_ORIGIN,Referer:PRODUCTION_ORIGIN+'/admin','Sec-Fetch-Site':'same-origin'};
   if(text!==undefined){headers['Content-Type']='application/json';headers['Content-Length']=Buffer.byteLength(text);}if(cookies.size)headers.Cookie=[...cookies].map(([k,v])=>k+'='+v).join('; ');
   return new Promise((resolve,reject)=>{
-   const req=https.request({hostname:'zyuani8.com',servername:'zyuani8.com',port:443,path:u.pathname+u.search,method,headers,rejectUnauthorized:true,agent:false},response=>{
+   const req=https.request({hostname:address??'zyuani8.com',servername:'zyuani8.com',port:443,path:u.pathname+u.search,method,headers,rejectUnauthorized:true,agent},response=>{
     if(response.statusCode>=300&&response.statusCode<400){response.resume();reject(new Error('OWNER_REDIRECT_FORBIDDEN'));return;}
     const chunks=[];let length=0;response.on('data',chunk=>{length+=chunk.length;if(length>8*1024*1024){req.destroy();reject(new Error('OWNER_RESPONSE_TOO_LARGE'));return;}chunks.push(chunk);});
     response.on('error',()=>reject(new Error('HTTP_OUTCOME_UNKNOWN_NO_RETRY')));
@@ -85,7 +88,7 @@ function createCatalogHttpsRequester(){
    });req.setTimeout(25000,()=>req.destroy(new Error('OWNER_TIMEOUT_NO_RETRY')));req.on('error',()=>reject(new Error('HTTP_OUTCOME_UNKNOWN_NO_RETRY')));if(text!==undefined)req.write(text);req.end();
   });
  }
- return {request,hasAuthCookie:()=>cookies.has('auth_token'),close(){closed=true;cookies.clear();}};
+ return {request,hasAuthCookie:()=>cookies.has('auth_token'),close(){closed=true;cookies.clear();agent.destroy();}};
 }
 function responseDemand(response,predicate,code){
  if(response?.status===200&&predicate(response.body))return;
@@ -95,7 +98,11 @@ function responseDemand(response,predicate,code){
 export function createCatalogOwnerFactory({loadCredentials=loadRegisteredOwnerCredentials,requesterFactory=createCatalogHttpsRequester,clock=()=>Date.now()}={}){
  demand((loadCredentials===loadRegisteredOwnerCredentials)===(requesterFactory===createCatalogHttpsRequester),'OWNER_TEST_DEPENDENCIES_MUST_BE_PAIRED');
  return async function withCatalogOwner(options,execute){
-  const frozen=JSON.parse(JSON.stringify(options)),policy=createCatalogRequestPolicy(frozen),http=requesterFactory();let credentials,open=false,owner;
+  const frozen=JSON.parse(JSON.stringify(options)),promptSync=frozen.mode==='prompt-sync';
+  const policy=promptSync
+   ? createPromptSyncPolicy({scopeIds:frozen.scopeIds,approvedHash:frozen.approvedHash,authority:checkedAuthority(frozen.authority)})
+   : createCatalogRequestPolicy(frozen);
+  const http=promptSync?requesterFactory({address:frozen.productionAddress}):requesterFactory();let credentials,open=false,owner;
   const pending=[],stats={loginRequests:0,stepUpRequests:0,configurationApplyRequests:0,providerCalls:0,billingEvidence:'configuration-only'};
   try{
    const expected=frozen.mode==='publish'?expectedManifestIndex({state:new Archive(frozen.archiveRoot).load(),manifest:frozen.manifest,manifestHash:frozen.expectedManifestHash}):null;
@@ -106,20 +113,28 @@ export function createCatalogOwnerFactory({loadCredentials=loadRegisteredOwnerCr
    const me=await http.request({method:'GET',path:'/api/auth/me'});responseDemand(me,b=>(b.user?.id??b.id)===OWNER_ID,'NORMAL_OWNER_IDENTITY_MISMATCH');
    stats.stepUpRequests++;const unlock=await http.request({method:'POST',path:'/api/admin/access-control/unlock',body:{password:credentials.password,mode:'login',durationMinutes:10}});credentials.password='';credentials=null;
    responseDemand(unlock,b=>b.success===true&&b.authMethod==='login_password'&&typeof b.expiresAt==='string'&&Date.parse(b.expiresAt)>clock()+60000,'NORMAL_OWNER_STEPUP_NOT_CONFIRMED');
-   const self=await http.request({method:'GET',path:'/api/admin/access-control/self'});responseDemand(self,()=>true,'NORMAL_OWNER_SELF_UNAVAILABLE');owner=verifyCatalogOwnerSelf(self.body,frozen.mode,unlock.body.expiresAt,clock());
+   const self=await http.request({method:'GET',path:'/api/admin/access-control/self'});responseDemand(self,()=>true,'NORMAL_OWNER_SELF_UNAVAILABLE');owner=verifyCatalogOwnerSelf(self.body,promptSync&&frozen.approvedHash?'publish':frozen.mode,unlock.body.expiresAt,clock());
    const index=await http.request({method:'GET',path:'/api/admin/agent-catalog-publications?view=index'});responseDemand(index,b=>b.ok===true,'NORMAL_OWNER_INDEX_PREFLIGHT_FAILED');validateProductionIndex(index.body.index);
    demand(clock()-Date.parse(index.body.index.observedAt)<=600000,'NORMAL_OWNER_COMPLETE_INDEX_EXPIRED');
    if(expected)demand(index.body.index.inventoryHash===expected.inventoryHash,'OWNER_MANIFEST_COMPLETE_INDEX_DRIFT');
    open=true;
    const request=req=>{const bound=JSON.parse(JSON.stringify(req));const operation=(async()=>{
     demand(open&&Date.parse(owner.stepUpExpiresAt)>clock()+30000,'EXISTING_OWNER_SESSION_EXPIRED_NO_REAUTH');policy.validate(bound);
-    if(bound.method==='POST'&&bound.body.action==='apply')stats.configurationApplyRequests++;
-    const result=await http.request(bound);policy.observe(bound,result);return result;
+    if((bound.method==='POST'&&bound.body.action==='apply')||(promptSync&&bound.method==='PUT'))stats.configurationApplyRequests++;
+    const result=await http.request(bound);policy.observe?.(bound,result);return result;
    })();pending.push(operation);operation.catch(()=>{});return operation;};
-   const result=await execute(request,owner);open=false;await Promise.allSettled(pending);await verifyVersion(http.request,frozen.authority);
+   const result=await execute(request,owner,policy.approvePlan);open=false;await Promise.allSettled(pending);await verifyVersion(http.request,frozen.authority);
    return result&&typeof result==='object'?{...result,ownerSession:stats}:{result,ownerSession:stats};
   }catch(error){const safe=safeFailure(error),out=new Error(safe.code);out.httpStatus=safe.httpStatus;out.officialCode=safe.officialCode;out.safeStatus=stats;throw out;}
   finally{open=false;await Promise.allSettled(pending);if(credentials)credentials.password='';http.close();}
  };
 }
 export const withCatalogOwner=createCatalogOwnerFactory();
+export async function readCatalogProductionVersion(address){
+ const http=createCatalogHttpsRequester({address});
+ try{
+  const response=await http.request({method:'GET',path:'/api/version'});
+  responseDemand(response,body=>typeof body?.sourceVersion==='string','OWNER_VERSION_UNAVAILABLE');
+  return response.body;
+ }finally{http.close();}
+}

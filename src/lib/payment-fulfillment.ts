@@ -12,6 +12,7 @@ export type PaymentFulfillmentEvidence = {
 type FulfillmentResult = {
   success: boolean;
   alreadyFulfilled?: boolean;
+  reconciliationRequired?: boolean;
   error?: string;
 };
 
@@ -23,6 +24,8 @@ type AtomicPaymentResult = {
   provider_trade_order_id?: string;
   provider_transaction_id?: string;
   provider_paid_amount?: string | number;
+  membership_assignment_id?: string | null;
+  review_code?: string | null;
 };
 
 function normalizeIdentifier(value: string, maxLength = 240): string | null {
@@ -99,6 +102,21 @@ export async function fulfillPaymentOrder(
   }
 
   const result = (Array.isArray(data) ? data[0] : data) as AtomicPaymentResult | null;
+  if (result?.success && result.trade_order_id === normalizedTradeOrderId && (result.membership_assignment_id || result.review_code)) {
+    const confirmed = await db.from("payment_orders")
+      .select("status,membership_assignment_id,membership_review_code,provider_confirmed_at")
+      .eq("trade_order_id", normalizedTradeOrderId).eq("type", "membership").eq("payment_provider", normalizedProvider)
+      .eq("provider_trade_order_id", normalizedProviderTradeOrderId).eq("provider_transaction_id", normalizedProviderTransactionId)
+      .eq("provider_paid_amount", normalizedPaidAmount).maybeSingle();
+    const row = confirmed.data;
+    if (!confirmed.error && row?.provider_confirmed_at) {
+      if (row.status === "paid" && row.membership_assignment_id && row.membership_assignment_id === result.membership_assignment_id) {
+        return { success: true, alreadyFulfilled: result.already_fulfilled === true };
+      }
+      if (row.membership_review_code && row.membership_review_code === result.review_code) return { success: true, reconciliationRequired: true };
+    }
+    return { success: false, error: "Membership payment receipt could not be verified" };
+  }
   const returnedAmount = parseStrictPositiveAmount(result?.provider_paid_amount ?? "");
   if (!result?.success
     || result.status !== "paid"

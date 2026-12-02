@@ -43,10 +43,10 @@ function PaymentResultContent() {
   const [attempt, setAttempt] = useState(0);
   const [wallet, setWallet] = useState<PaymentWallet | null>(null);
   const [walletPending, setWalletPending] = useState(false);
-  const [orderInfo, setOrderInfo] = useState<{ amount: number; type: string; tradeOrderId: string } | null>(null);
+  const [orderInfo, setOrderInfo] = useState<{ amount: number; type: string; tradeOrderId: string; membership?: { name: string; points: number; cashAmount: number } } | null>(null);
 
   const tradeOrderId = searchParams.get("order") || searchParams.get("order_id");
-  const { state: { auth } } = useApp();
+  const { state: { auth }, checkAuth } = useApp();
   const actorToken = auth.token || "";
   const actorId = auth.user?.id;
   useEffect(() => {
@@ -83,7 +83,7 @@ function PaymentResultContent() {
         if (!current()) return;
         if (response.status === 401) { setStatus("login"); return; }
         if (!response.ok || order?.trade_order_id !== tradeOrderId) { setStatus("unavailable"); return; }
-        setOrderInfo({ amount: Number(order.amount), type: order.type, tradeOrderId });
+        setOrderInfo({ amount: Number(order.amount), type: order.type, tradeOrderId, membership: order.membership });
         const currentRefund = (order.refund ?? null) as RefundSummary | null;
         setRefund(currentRefund);
         if (order.status === "refunded" || currentRefund?.status === "refunded") {
@@ -101,6 +101,7 @@ function PaymentResultContent() {
         } else if (order?.status === "paid" && order?.balance_credited === true) {
           setStatus("success");
           notifyPaymentCredited(actorToken);
+          if (order.type === "membership") void checkAuth();
           await refreshWallet();
           return;
         } else if (order.status === "reconciliation_required" || order.settlement_status === "reconciliation_required") {
@@ -117,7 +118,7 @@ function PaymentResultContent() {
     };
     void check();
     return () => { active = false; controller.abort(); clearTimeout(timer); };
-  }, [tradeOrderId, attempt, actorToken, actorId]);
+  }, [tradeOrderId, attempt, actorToken, actorId, checkAuth]);
 
   const handleManualCheck = () => setAttempt(value => value + 1);
   const statusCopy = PAYMENT_STATUS_COPY[status];
@@ -164,12 +165,13 @@ function PaymentResultContent() {
           {status === "success" && (
             <>
               <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
-              <h2 className="text-xl font-semibold text-[var(--foreground)] mb-2">充值成功</h2>
+              <h2 className="text-xl font-semibold text-[var(--foreground)] mb-2">{orderInfo?.type === "membership" ? "会员已开通" : "充值成功"}</h2>
               {orderInfo && (
                 <p className="text-[var(--muted-foreground)] text-sm mb-1">
-                  {orderInfo.type === "credits" ? "积分充值" : "现金充值"} ¥{orderInfo.amount}
+                  {orderInfo.type === "membership" ? orderInfo.membership?.name || "会员套餐" : orderInfo.type === "credits" ? "积分充值" : "现金充值"} ¥{orderInfo.amount}
                 </p>
               )}
+              {orderInfo?.membership && <p className="mb-2 text-sm">已到账 {orderInfo.membership.points.toLocaleString("zh-CN")} 积分、¥{orderInfo.membership.cashAmount.toFixed(2)} 钱包余额。</p>}
               <p className="text-sm mb-2 text-[var(--foreground)]" aria-live="polite">{walletPending ? "正在刷新钱包余额…" : wallet
                 ? balanceLabel : "订单已到账，钱包余额暂未读取。"}</p>
               {refund?.status === "unavailable" && <p role="status" className="text-sm mb-2">暂时无法核对退款记录。</p>}
@@ -177,7 +179,7 @@ function PaymentResultContent() {
               <p className="text-[var(--muted-foreground)] text-xs mb-6">订单号：{orderInfo?.tradeOrderId}</p>
               <div className="flex gap-3 justify-center">
                 <Button
-                  onClick={() => router.push("/recharge")}
+                  onClick={() => router.push(orderInfo?.type === "membership" ? "/profile" : "/recharge")}
                 >
                   查看钱包
                 </Button>

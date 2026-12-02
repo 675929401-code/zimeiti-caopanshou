@@ -86,10 +86,13 @@ export async function memberFeedback(request: NextRequest, admin: boolean) {
   const status = params.get("status");
   if (status && Object.hasOwn(feedbackStatuses, status)) query = query.eq("status", status);
   const page = Number(params.get("page") || 0);
-  if (!Number.isSafeInteger(page) || page < 0 || page > 100000) return fail("页码无效",400);
-  const { data, error } = await query.order("updated_at",{ ascending:false }).order("id").range(page*20,page*20+20);
+  const limit = Number(params.get("limit") || 20);
+  if (!Number.isSafeInteger(page) || page < 0 || page > 100000
+    || !Number.isSafeInteger(limit) || limit < 1 || limit > 20) return fail("分页参数无效", 400);
+  const offset = page * limit;
+  const { data, error } = await query.order("updated_at", { ascending: false }).order("id").range(offset, offset + limit);
   if (error) return fail("反馈列表暂时无法读取", 503);
-  return json({ tickets: (data || []).slice(0,20).map((row: Record<string, unknown>) => publicTicket(row)), hasMore: (data || []).length > 20 });
+  return json({ tickets: (data || []).slice(0, limit).map((row: Record<string, unknown>) => publicTicket(row)), hasMore: (data || []).length > limit });
 }
 
 function publicTicket(row: Record<string, unknown>, includeMember = false) {

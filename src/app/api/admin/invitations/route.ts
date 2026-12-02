@@ -23,6 +23,8 @@ type InvitationRecord = {
   registration_device_hash?: string | null;
   risk_status?: "clear" | "review" | "cleared" | "blocked" | null;
   risk_reasons?: string[] | null;
+  reward_network_blocked?: boolean;
+  auto_milestone_rewards?: boolean;
   automatic_trial_eligible?: boolean | null;
   risk_reviewed_at?: string | null;
   risk_reviewed_by?: string | null;
@@ -163,25 +165,30 @@ function normalizePackageReward(rewards: RewardGrant[], assignment?: PackageAssi
   });
 }
 
+function hasRewardNetworkBlock(row: InvitationRecord) {
+  return row.reward_network_blocked === true || (row.risk_reasons || []).some(reason => reason === "SAME_IP_AS_INVITER" || reason === "SAME_IP_RECENT" || reason === "SAME_NETWORK_REWARD_REUSED");
+}
+
 function invitationWorkflow(
   row: InvitationRecord,
   rewards: RewardGrant[],
-  accounts: { inviter: boolean; invitee: boolean },
+  accounts: { inviter: boolean; invitee: boolean; inviteeHasMembership: boolean },
   assignment?: PackageAssignment | null,
 ): InvitationWorkflow {
   const byStage = new Map(rewards.map((reward) => [reward.reward_stage, reward]));
-  const packageCompleted = Boolean(assignment) || rewardClosed(byStage.get("invitee_welcome"));
+  const packageCompleted = Boolean(assignment) || accounts.inviteeHasMembership || rewardClosed(byStage.get("invitee_welcome"));
   const registrationCompleted = rewardClosed(byStage.get("registration"));
   const activationCompleted = rewardClosed(byStage.get("activation"));
   const riskStatus = row.risk_status || "clear";
+  const rewardBlocked = hasRewardNetworkBlock(row);
   const pendingActions: PendingAction[] = [];
 
   if (riskStatus === "review") {
     pendingActions.push("risk_review");
   } else if (riskStatus !== "blocked") {
-    if (accounts.invitee && !packageCompleted) pendingActions.push("invitee_package");
-    if (accounts.inviter && !registrationCompleted && byStage.get("registration")?.eligibility_at) pendingActions.push("registration_reward");
-    if (accounts.inviter && Boolean(row.invitee_activated) && !activationCompleted && byStage.get("activation")?.eligibility_at) pendingActions.push("activation_reward");
+    if (accounts.invitee && !packageCompleted && row.automatic_trial_eligible !== false) pendingActions.push("invitee_package");
+    if (!rewardBlocked && accounts.inviter && !registrationCompleted && byStage.get("registration")?.eligibility_at) pendingActions.push("registration_reward");
+    if (!rewardBlocked && accounts.inviter && Boolean(row.invitee_activated) && !activationCompleted && byStage.get("activation")?.eligibility_at) pendingActions.push("activation_reward");
   }
 
   const registrationStageCompleted = packageCompleted && registrationCompleted;
@@ -199,7 +206,7 @@ function invitationWorkflow(
     registrationStageCompleted,
     waitingForActivation,
     completed,
-    state: riskStatus === "blocked"
+    state: riskStatus === "blocked" || rewardBlocked
       ? "blocked"
       : completed
         ? "completed"
@@ -323,12 +330,13 @@ export async function GET(request: NextRequest) {
       .select("monthly_code_limit, risk_window_days, inviter_burst_threshold, revision, updated_at")
       .eq("policy_key", "default")
       .maybeSingle();
+    const milestonePromise = exporting ? null : supabase.rpc("invitation_milestone_amounts");
     const records: InvitationRecord[] = [];
     let recErr: { code?: string; message?: string } | null = null;
     for (let offset = 0; ; offset += RECORD_PAGE_SIZE) {
       const page = await supabase
         .from("invitation_records")
-        .select("id, inviter_id, invitee_id, invitee_activated, reward_sent, invited_at, activated_at, invitation_code_id, invitation_code_snapshot, activation_method, activation_reference, activation_fee, activation_note, activated_by, registration_ip_hash, registration_device_hash, risk_status, risk_reasons, automatic_trial_eligible, risk_reviewed_at, risk_reviewed_by, risk_review_note")
+        .select("id, inviter_id, invitee_id, invitee_activated, reward_sent, invited_at, activated_at, invitation_code_id, invitation_code_snapshot, activation_method, activation_reference, activation_fee, activation_note, activated_by, registration_ip_hash, registration_device_hash, risk_status, risk_reasons, reward_network_blocked, auto_milestone_rewards, automatic_trial_eligible, risk_reviewed_at, risk_reviewed_by, risk_review_note")
         .order("invited_at", { ascending: false })
         .order("id", { ascending: false })
         .range(offset, offset + RECORD_PAGE_SIZE - 1);
@@ -340,7 +348,7 @@ export async function GET(request: NextRequest) {
       records.push(...pageRows);
       if (pageRows.length < RECORD_PAGE_SIZE) break;
     }
-    const policyQuery = await policyPromise;
+    const [policyQuery, milestones] = await Promise.all([policyPromise, milestonePromise]);
 
     if (recErr || policyQuery.error) {
       console.error("[Admin Invitations] query error:", recErr || policyQuery.error);
@@ -391,7 +399,7 @@ export async function GET(request: NextRequest) {
     for (const ids of chunks(records.map((record) => record.id))) {
       const query = await supabase
         .from("invitation_reward_grants")
-        .select("id, invitation_record_id, reward_stage, status, recipient_user_id, eligibility_at, credits, cash_amount, note, drafted_at, sent_at, notification_id, package_assignment_id")
+        .select("id, invitation_record_id, reward_stage, status, recipient_user_id, eligibility_at, credits, auto_credit_amount, cash_amount, note, drafted_at, sent_at, notification_id, package_assignment_id")
         .in("invitation_record_id", ids);
       if (query.error) {
         rewardsError = query.error;
@@ -452,7 +460,11 @@ export async function GET(request: NextRequest) {
         (rewardsByRecord.get(row.id) || []).sort((left, right) => left.reward_stage.localeCompare(right.reward_stage)),
         packageAssignment,
       );
-      const workflow = invitationWorkflow(row, normalizedRewards, { inviter: Boolean(inviter.id), invitee: Boolean(invitee.id) }, packageAssignment);
+      const workflow = invitationWorkflow(row, normalizedRewards, {
+        inviter: Boolean(inviter.id),
+        invitee: Boolean(invitee.id),
+        inviteeHasMembership: row.invitee_activated === true || invitee.member_status === "active" || invitee.member_status === "trial",
+      }, packageAssignment);
       return {
         record_id: row.id,
         inviter_id: row.inviter_id,
@@ -474,6 +486,8 @@ export async function GET(request: NextRequest) {
         is_permanent: false,
         risk_status: row.risk_status || "clear",
         risk_reasons: Array.isArray(row.risk_reasons) ? row.risk_reasons : [],
+        reward_network_blocked: hasRewardNetworkBlock(row),
+        auto_milestone_rewards: row.auto_milestone_rewards === true,
         automatic_trial_eligible: row.automatic_trial_eligible !== false,
         risk_reviewed_at: row.risk_reviewed_at || null,
         risk_reviewed_by: row.risk_reviewed_by || null,
@@ -547,7 +561,7 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    return NextResponse.json({ records: result, stats, policy });
+    return NextResponse.json({ records: result, stats, policy, milestoneAmounts: milestones?.data ?? null });
   } catch (error) {
     console.error("[Admin Invitations] GET error:", error);
     return NextResponse.json({ error: "获取邀请记录失败" }, { status: 500 });

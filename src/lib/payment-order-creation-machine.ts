@@ -1,3 +1,5 @@
+export type PaymentOrderType = "credits" | "cash" | "membership";
+
 export type PaymentCreationState =
   | "reserved"
   | "provider_started"
@@ -16,7 +18,7 @@ export type PaymentCreationRecord = {
   idempotencyKey: string;
   requestFingerprint: string;
   state: PaymentCreationState;
-  type: "credits" | "cash";
+  type: PaymentOrderType;
   amount: number;
   creditsAmount: number | null;
   paymentMethod: string;

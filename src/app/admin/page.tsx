@@ -1,4 +1,7 @@
 "use client";
+
+import { CamiAmountFields } from "@/components/admin/cami-amount-fields";
+import { parseCamiAmount } from "@/lib/cami-amount";
 import { MemberWalletHistory } from "@/components/admin/member-wallet-history";
 import { RechargeTimelineEntries } from "@/components/admin/recharge-timeline-panel";
 import type { RechargeReconciliationModel } from "@/lib/server/admin-recharge-read-model";
@@ -215,6 +218,7 @@ interface UserInfo {
   isActive?: boolean;
   status?: string;
   memberStatus?: string;
+  packageDeliveryLevel?: number | null;
   last_sign_in_at?: string | null;
   lastActive?: string;
   created_at?: string;
@@ -552,13 +556,6 @@ interface AdminAgentCategory {
 }
 
 const ALL_MEMBER_FEATURE_KEYS = MEMBER_FEATURE_PERMISSION_OPTIONS.map((option) => option.key);
-const MEMBER_PERMISSION_QUICK_PROFILE_KEYS = ["trial_member", "formal_member", "super_vip"] as const;
-const MEMBER_PERMISSION_QUICK_PROFILE_LABELS: Record<(typeof MEMBER_PERMISSION_QUICK_PROFILE_KEYS)[number], string> = {
-  trial_member: "体验包",
-  formal_member: "正式会员",
-  super_vip: "超级 VIP",
-};
-
 interface MemberPermissionProfileOption {
   key: string;
   version: number;
@@ -966,7 +963,7 @@ function OfflinePaymentsTab({
       submissionKeyRef.current = "";
       setConfirmed(false);
       setForm((current) => ({ ...current, merchantReference: "", payerReferenceMasked: "", note: "", paidAt: localDateTimeInputValue() }));
-      showToast("success", "线下收款凭证已入账，会员已激活；邀请礼包仍需到邀请关系手动确认");
+      showToast("success", "线下收款凭证已入账，会员已激活。邀请奖励可在邀请关系查看。");
       await Promise.resolve(onMemberChanged());
       await loadReceipts();
     } catch (error) {
@@ -2160,8 +2157,8 @@ function CozeImportTab({ token, categories, onImportComplete }: { token: string 
 }
 
 // ============ 卡密管理 Tab ============
-function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearFocus, onOpenMember, onRequestUnlock, canManagePackages, canViewMembers, canViewMemberCards }: { token: string | null; users: UserInfo[]; focusUserId?: string; focusUserLabel?: string; onClearFocus?: () => void; onOpenMember?: () => void; onRequestUnlock?: () => void; canManagePackages: boolean; canViewMembers: boolean; canViewMemberCards: boolean }) {
-  type CamiCodeRow = { id: string; code: string; credits: number; cash_balance: number; duration_days: number; plan_name: string; is_used: boolean; used_by: string | null; used_at: string | null; batch_id: string; created_at: string; expires_at: string | null; assigned_to?: string | null; assigned_at?: string | null; delivery_notification_id?: string | null; redemption_notification_id?: string | null; allowed_categories?: string[] | null; allowed_categories_status?: 'none' | 'stable' | 'legacy-resolved' | 'legacy-unresolved'; feature_navigation_keys?: string[] | null; profile_key?: string | null; profile_version?: number | null; package_assignment_id?: string | null; can_copy?: boolean; available_for_copy?: boolean; allowed_category_names?: string[] };
+function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearFocus, onOpenMember, onRequestUnlock, onOpenTemplates, canManagePackages, canAdjustWallet, canViewMembers, canViewMemberCards }: { token: string | null; users: UserInfo[]; focusUserId?: string; focusUserLabel?: string; onClearFocus?: () => void; onOpenMember?: () => void; onRequestUnlock?: () => void; onOpenTemplates?: () => void; canManagePackages: boolean; canAdjustWallet: boolean; canViewMembers: boolean; canViewMemberCards: boolean }) {
+  type CamiCodeRow = { id: string; card_kind?: "membership" | "recharge"; code: string; credits: number; cash_balance: number; duration_days: number; plan_name: string; is_used: boolean; used_by: string | null; used_at: string | null; batch_id: string; created_at: string; expires_at: string | null; assigned_to?: string | null; assigned_at?: string | null; delivery_notification_id?: string | null; redemption_notification_id?: string | null; allowed_categories?: string[] | null; allowed_categories_status?: 'none' | 'stable' | 'legacy-resolved' | 'legacy-unresolved'; feature_navigation_keys?: string[] | null; profile_key?: string | null; profile_version?: number | null; package_assignment_id?: string | null; can_copy?: boolean; available_for_copy?: boolean; allowed_category_names?: string[] };
   type CamiPackageOption = { key: string; version: number; name: string; membershipStatus: string; durationDays: number; credits: number; cashAmount: number; featureNavigationKeys: string[]; agentNavigationKeys: string[] };
   type CamiMemberContext = {
     member: { id: string; username?: string | null; display_name?: string | null; phone?: string | null; email?: string | null; member_status?: string | null; member_expires_at?: string | null; created_at?: string | null; last_sign_in_at?: string | null };
@@ -2191,6 +2188,9 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
   const stockOnly = canViewMemberCards && Boolean(focusUserId);
   const [showCreate, setShowCreate] = useState(false);
   const [createConfirm, setCreateConfirm] = useState(false);
+  const [cardKind, setCardKind] = useState<"membership" | "recharge">("membership");
+  const [cardCash, setCardCash] = useState("");
+  const [cardCredits, setCardCredits] = useState("");
   const createBusy = useRef(false);
   const [createForm, setCreateForm] = useState({ count: 1, profileKey: '', profileVersion: 0, expires_days: 30, prefix: 'AH' });
   const [camiPackages, setCamiPackages] = useState<CamiPackageOption[]>([]);
@@ -2212,9 +2212,24 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
   const assignableUsers = useMemo(() => canViewMembers ? users.filter((user) => user.role !== "admin" && !isFixtureUser(user)) : [], [canViewMembers, users]);
   const selectedCreatePackage = useMemo(() => camiPackages.find((item) => item.key === createForm.profileKey && item.version === createForm.profileVersion) || null, [camiPackages, createForm.profileKey, createForm.profileVersion]);
   const [camiCategoryNames, setCamiCategoryNames] = useState<Record<string, string>>({});
-  const canCreateCards = Boolean(selectedCreatePackage) && Number.isInteger(createForm.count)
+  const isRechargeCard = cardKind === "recharge";
+  const defaultCash = isRechargeCard ? 0 : selectedCreatePackage?.cashAmount ?? 0;
+  const defaultCredits = isRechargeCard ? 0 : selectedCreatePackage?.credits ?? 0;
+  const issueCash = cardCash === "" ? defaultCash : parseCamiAmount(cardCash, 2);
+  const issueCredits = cardCredits === "" ? defaultCredits : parseCamiAmount(cardCredits, 6);
+  const canCreateCards = (isRechargeCard ? canAdjustWallet && ((issueCash ?? 0) > 0 || (issueCredits ?? 0) > 0) : Boolean(selectedCreatePackage))
+    && issueCash !== null && issueCredits !== null && Number.isInteger(createForm.count)
     && createForm.count >= 1 && createForm.count <= 500 && Number.isInteger(createForm.expires_days)
     && createForm.expires_days >= 0 && createForm.expires_days <= 36500;
+  const switchCardKind = (kind: "membership" | "recharge") => {
+    if (kind === cardKind) return;
+    setCardKind(kind);
+    setCardCash("");
+    setCardCredits("");
+    setCreateResult(null);
+    setCreateConfirm(false);
+    setManageCardsError("");
+  };
   const canSendCard = (card: CamiCodeRow) => canViewMemberCards && !card.is_used && !card.assigned_to
     && Boolean(card.profile_key) && Number(card.profile_version) > 0 && Array.isArray(card.feature_navigation_keys)
     && (!card.expires_at || Date.parse(card.expires_at) > Date.now());
@@ -2386,7 +2401,13 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
       const resp = await fetch('/api/admin/cami', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(createForm),
+        body: JSON.stringify({
+          ...createForm,
+          kind: cardKind,
+          ...(isRechargeCard ? { profileKey: "", profileVersion: 0 } : {}),
+          ...(canAdjustWallet && cardCash !== "" ? { cashAmount: cardCash } : {}),
+          ...(canAdjustWallet && cardCredits !== "" ? { credits: cardCredits } : {}),
+        }),
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || data.success !== true) throw new Error(data.error || "生成结果未确认，请刷新库存核对。");
@@ -2547,11 +2568,11 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-2xl font-bold text-[var(--foreground)]">卡密管理</h3>
-          <p className="mt-1 text-sm text-[var(--muted-foreground)]">生成会员激活卡，查看发放和兑换记录。</p>
+          <p className="mt-1 text-sm text-[var(--muted-foreground)]">生成会员激活卡和钱包充值卡，查看发放与兑换记录。</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={refreshCards} disabled={loadingCards} className={btnGhost}>刷新记录</button>
-          {(canManagePackages || onRequestUnlock) && <button type="button" onClick={() => canManagePackages ? setShowCreate(!showCreate) : onRequestUnlock?.()} className={btnPrimary}>{showCreate && canManagePackages ? "收起生成" : "生成激活卡"}</button>}
+          {(canManagePackages || onRequestUnlock) && <button type="button" onClick={() => canManagePackages ? setShowCreate(!showCreate) : onRequestUnlock?.()} className={btnPrimary}>{showCreate && canManagePackages ? "收起生成" : "生成卡密"}</button>}
         </div>
       </div>
 
@@ -2589,54 +2610,69 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
       {/* 创建表单 */}
       {canManagePackages && showCreate && (
         <div className="p-4 bg-[var(--border)]/20 rounded-xl mb-6 space-y-4">
-          <p data-testid="cami-package-boundary" className="text-xs text-[var(--muted-foreground)]">按所选正式套餐版本冻结权益。体验包可在权益与礼包或邀请关系中发放。</p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex gap-1 rounded-xl border border-[var(--border)] p-1" aria-label="卡密类型">
+              <button type="button" aria-pressed={!isRechargeCard} onClick={() => switchCardKind("membership")} className={!isRechargeCard ? btnPrimary : btnGhost}>会员激活卡</button>
+              {canAdjustWallet && <button type="button" aria-pressed={isRechargeCard} onClick={() => switchCardKind("recharge")} className={isRechargeCard ? btnPrimary : btnGhost}>钱包充值卡</button>}
+            </div>
+            {!isRechargeCard && onOpenTemplates && <button type="button" className={btnGhost} onClick={onOpenTemplates}>配置权益卡</button>}
+          </div>
+          <p data-testid="cami-package-boundary" className="text-xs text-[var(--muted-foreground)]">
+            {isRechargeCard ? "兑换后直接存入现金或积分钱包。" : "兑换后按当前权益卡版本开通会员。"}
+          </p>
           <div className="grid grid-cols-3 gap-4">
-            <div>
-              <label className={labelCls}>生成数量</label>
-              <input className={inputCls} type="number" aria-label="生成数量" min={1} max={500} value={Number.isNaN(createForm.count) ? "" : createForm.count} onChange={e => setCreateForm(f => ({ ...f, count: e.target.valueAsNumber }))} />
-            </div>
-            <div className="col-span-1">
-              <label className={labelCls}>绑定套餐模板</label>
-              <select
-                data-testid="cami-package-template-select"
-                className={inputCls}
-                value={createForm.profileKey ? `${createForm.profileKey}:${createForm.profileVersion}` : ''}
-                onChange={(event) => {
-                  const selected = camiPackages.find((item) => `${item.key}:${item.version}` === event.target.value);
-                  if (selected) setCreateForm((current) => ({ ...current, profileKey: selected.key, profileVersion: selected.version }));
-                }}
-              >
-                <option value="">请选择正式套餐</option>
-                {camiPackages.map((item) => <option key={`${item.key}:${item.version}`} value={`${item.key}:${item.version}`}>{item.name}</option>)}
+            {!isRechargeCard && <div>
+              <label htmlFor="cami-template" className={labelCls}>会员权益卡</label>
+              <select id="cami-template" data-testid="cami-package-template-select" className={inputCls}
+                value={createForm.profileKey ? createForm.profileKey + ":" + createForm.profileVersion : ""}
+                onChange={event => {
+                  const selected = camiPackages.find(item => item.key + ":" + item.version === event.target.value);
+                  if (!selected) return;
+                  setCreateForm(current => ({ ...current, profileKey: selected.key, profileVersion: selected.version }));
+                  setCardCash("");
+                  setCardCredits("");
+                }}>
+                <option value="">请选择权益模板</option>
+                {camiPackages.map(item => <option key={item.key + ":" + item.version} value={item.key + ":" + item.version}>{item.name}</option>)}
               </select>
+            </div>}
+            <div>
+              <label htmlFor="cami-count" className={labelCls}>生成数量</label>
+              <input id="cami-count" className={inputCls} type="number" min={1} max={500} value={Number.isNaN(createForm.count) ? "" : createForm.count}
+                onChange={event => setCreateForm(current => ({ ...current, count: event.target.valueAsNumber }))} />
             </div>
             <div>
-              <label className={labelCls}>卡密有效天数 <span className="text-[var(--muted-foreground)] text-[10px]">0=永久</span></label>
-              <input className={inputCls} type="number" aria-label="卡密有效天数" min={0} max={36500} value={Number.isNaN(createForm.expires_days) ? "" : createForm.expires_days} onChange={e => setCreateForm(f => ({ ...f, expires_days: e.target.valueAsNumber }))} placeholder="0=永久" />
+              <label htmlFor="cami-expiry" className={labelCls}>卡密有效天数</label>
+              <input id="cami-expiry" className={inputCls} type="number" min={0} max={36500} value={Number.isNaN(createForm.expires_days) ? "" : createForm.expires_days}
+                onChange={event => setCreateForm(current => ({ ...current, expires_days: event.target.valueAsNumber }))} placeholder="0 表示长期有效" />
             </div>
           </div>
-          {selectedCreatePackage ? (
-            <div data-testid="cami-package-template-preview" className="grid grid-cols-4 gap-3 rounded-xl border border-violet-500/20 bg-violet-500/7 p-4 text-xs">
-              <div><p className="text-[var(--muted-foreground)]">套餐</p><p className="mt-1 font-bold text-[var(--foreground)]">{selectedCreatePackage.name}</p></div>
-              <div><p className="text-[var(--muted-foreground)]">会员期限</p><p className="mt-1 font-bold text-[var(--foreground)]">{selectedCreatePackage.durationDays === 0 ? '长期正式会员' : `${selectedCreatePackage.durationDays} 天`}</p></div>
-              <div><p className="text-[var(--muted-foreground)]">兑换到账</p><p className="mt-1 font-bold text-[var(--foreground)]">{selectedCreatePackage.credits.toLocaleString()} 积分 · ¥{selectedCreatePackage.cashAmount.toFixed(2)}</p></div>
-              <div><p className="text-[var(--muted-foreground)]">访问权限</p><p className="mt-1 font-bold text-[var(--foreground)]">{selectedCreatePackage.featureNavigationKeys.length} 项业务 · {selectedCreatePackage.agentNavigationKeys.length} 个智能体分类</p>
+          {canAdjustWallet && (isRechargeCard || selectedCreatePackage) && (
+            <CamiAmountFields kind={cardKind} cash={cardCash} credits={cardCredits} defaultCash={defaultCash} defaultCredits={defaultCredits} onCash={setCardCash} onCredits={setCardCredits} />
+          )}
+          {(issueCash === null || issueCredits === null) && <p role="status" className="text-xs text-rose-700">请检查现金金额或积分的小数位数及数值范围。</p>}
+          {!isRechargeCard && selectedCreatePackage && (
+            <div data-testid="cami-package-template-preview" className="grid grid-cols-3 gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-xs">
+              <div><p className="text-[var(--muted-foreground)]">会员期限</p><p className="mt-1 font-semibold">{selectedCreatePackage.durationDays === 0 ? "长期有效" : selectedCreatePackage.durationDays + " 天"}</p></div>
+              <div><p className="text-[var(--muted-foreground)]">兑换到账</p><p className="mt-1 font-semibold">{(issueCredits ?? 0).toLocaleString()} 积分 · ¥{(issueCash ?? 0).toFixed(2)}</p></div>
+              <div><p className="text-[var(--muted-foreground)]">访问权限</p><p className="mt-1 font-semibold">{selectedCreatePackage.featureNavigationKeys.length} 项业务 · {selectedCreatePackage.agentNavigationKeys.length} 个智能体分类</p>
                 {selectedCreatePackage.agentNavigationKeys.length > 0 && <p className="mt-1 break-words text-[var(--muted-foreground)]">{selectedCreatePackage.agentNavigationKeys.map(key => camiCategoryNames[key] || "历史分类").join("、")}</p>}
               </div>
             </div>
-          ) : <p role="alert" className="text-xs font-semibold text-rose-600">暂无可用的正式会员套餐模板，请先到“权益与礼包”配置。</p>}
+          )}
           <button type="button" onClick={() => setCreateConfirm(true)} disabled={creating || !canCreateCards} className={btnPrimary + " disabled:opacity-50"}>
             {creating ? "生成中…" : "核对并生成"}
           </button>
-          {createConfirm && selectedCreatePackage && (
+          {createConfirm && canCreateCards && (
             <div className="fixed inset-0 z-[80] grid place-items-center bg-black/45 p-5">
-              <div role="dialog" aria-modal="true" aria-label="核对生成激活卡" className="w-full max-w-lg space-y-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
-                <h4 className="text-lg font-semibold">核对生成激活卡</h4>
-                <p className="text-sm">将生成 <strong>{createForm.count}</strong> 张「{selectedCreatePackage.name}」第 {selectedCreatePackage.version} 版激活卡。</p>
-                <p className="text-sm text-[var(--muted-foreground)]">卡密{createForm.expires_days === 0 ? "长期有效" : createForm.expires_days + " 天后过期"}。生成后可在库存中选择会员发放。</p>
+              <div role="dialog" aria-modal="true" aria-label="核对生成卡密" className="w-full max-w-lg space-y-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <h4 className="text-lg font-semibold">核对生成卡密</h4>
+                <p className="text-sm">将生成 <strong>{createForm.count}</strong> 张{isRechargeCard ? "钱包充值卡" : "「" + selectedCreatePackage?.name + "」激活卡"}。</p>
+                <p className="text-sm">每张到账 <strong>¥{(issueCash ?? 0).toFixed(2)}</strong> 现金和 <strong>{(issueCredits ?? 0).toLocaleString()}</strong> 积分。</p>
+                <p className="text-sm text-[var(--muted-foreground)]">卡密{createForm.expires_days === 0 ? "长期有效" : createForm.expires_days + " 天后过期"}。</p>
                 <div className="flex justify-end gap-2">
                   <button type="button" className={btnGhost} onClick={() => setCreateConfirm(false)}>取消</button>
-                  <button type="button" className={btnPrimary} onClick={() => void handleCreate()}>确认生成激活卡</button>
+                  <button type="button" className={btnPrimary} onClick={() => void handleCreate()}>确认生成</button>
                 </div>
               </div>
             </div>
@@ -2739,14 +2775,14 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
                     </> : null}
                   </div>
                 </td>
-                <td className="py-2 px-3 text-[var(--secondary-foreground)]"><p>{c.plan_name || '-'}</p>{c.profile_key ? <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">模板 v{c.profile_version}</p> : <p className="mt-1 text-[10px] text-amber-500">历史卡</p>}</td>
+                <td className="py-2 px-3 text-[var(--secondary-foreground)]"><p>{c.plan_name || '-'}</p>{c.profile_key ? <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">模板 v{c.profile_version}</p> : c.card_kind !== "recharge" && <p className="mt-1 text-[10px] text-amber-500">历史卡</p>}</td>
                 <td className="py-2 px-3 text-xs">
-                  {c.duration_days === 0 && <span className="font-medium text-[var(--foreground)]">长期会员</span>}
-                  {c.duration_days > 0 && <span className="font-medium text-[var(--foreground)]">{c.duration_days} 天会员</span>}
+                  {c.card_kind !== "recharge" && c.duration_days === 0 && <span className="font-medium text-[var(--foreground)]">长期会员</span>}
+                  {c.card_kind !== "recharge" && c.duration_days > 0 && <span className="font-medium text-[var(--foreground)]">{c.duration_days} 天会员</span>}
                   {(c.credits > 0 || c.cash_balance > 0) && <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">{Number(c.credits || 0).toLocaleString()} 积分 · ¥{Number(c.cash_balance || 0).toFixed(2)}</p>}
                 </td>
                 <td className="py-2 px-3 text-xs">
-                  {c.profile_key
+                  {c.card_kind === "recharge" ? "钱包到账" : c.profile_key
                     ? <details><summary className="cursor-pointer">{c.feature_navigation_keys?.length || 0} 项业务 · {c.allowed_categories?.length || 0} 个智能体分类</summary>
                       {c.allowed_category_names?.length ? <p className="mt-1 break-words text-[var(--muted-foreground)]">{c.allowed_category_names.join("、")}</p> : null}
                     </details>
@@ -2875,7 +2911,7 @@ function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearF
               </div>
             )}
 
-            <div className="mt-3 rounded-xl border border-blue-500/20 bg-blue-500/8 p-3 text-xs leading-relaxed text-blue-700">本操作只绑定并推送激活卡，不会立即改会员状态，也不会重复发体验包。学员兑换后，套餐权限、积分/现金与会员状态一次生效；若存在邀请关系，“正式会员邀请奖励”只进入待决定，仍由管理员另行确认。</div>
+            <div className="mt-3 rounded-xl border border-blue-500/20 bg-blue-500/8 p-3 text-xs leading-relaxed text-blue-700">学员兑换激活卡后，会员状态、访问权限和赠送额度一并生效。相关邀请奖励按该条记录的发放规则处理。</div>
 
             <label className="mt-3 block text-sm font-semibold text-[var(--foreground)]">管理员操作密码
               <input
@@ -9484,10 +9520,7 @@ const handleDeleteCategory = async () => {
                       <td className={memberStyles.date}>{formatAdminDate(user.createdAt || user.created_at)}</td>
                       <td><div data-testid="member-primary-actions" className={memberStyles.links}>
                         <button type="button" onClick={() => loadUserTransactions(user)}>运营档案</button>
-                        {hasPackagesManagePermission && user.role !== "admin" && !isFixtureUser(user) && (
-                          <button data-testid="member-issue-benefit" type="button" onClick={() => { if (!canManagePackages) { setUnlockDialogRequested(true); return; } setPackageAssignment({ user }); }}>发放套餐</button>
-                        )}
-                        {hasMemberPermissionsManagePermission && <button type="button" onClick={() => void openUserAccessEditor(user)}>单独调权限</button>}
+                        {hasMemberPermissionsManagePermission && <button type="button" onClick={() => void openUserAccessEditor(user)}>编辑访问权限</button>}
                         <button type="button" data-testid="member-more-actions" aria-expanded={expandedMemberId === user.id} aria-controls={`member-detail-${user.id}`} onClick={() => setExpandedMemberId(expandedMemberId === user.id ? null : user.id)}>{expandedMemberId === user.id ? "收起" : "更多操作"}</button>
                       </div></td>
                     </tr>
@@ -9500,7 +9533,6 @@ const handleDeleteCategory = async () => {
                         {user.accountFlags?.label && <div><dt>{user.accountFlags.label}</dt><dd>{formatAccountFlagReasons(user)}</dd></div>}
                       </dl>
                       <div className={memberStyles.actions}>
-                        {hasPackagesManagePermission && user.role !== "admin" && !isFixtureUser(user) && <button data-testid="open-member-package-from-user" type="button" onClick={() => { if (!canManagePackages) { setUnlockDialogRequested(true); return; } setPackageAssignment({ user }); }} className="rounded-lg bg-violet-500/10 px-3 py-2 text-sm font-medium text-violet-600 transition-colors hover:bg-violet-500/20">配置会员套餐</button>}
                         {visibleAdminTabSet.has("invitations") && user.role !== "admin" && <button type="button" onClick={() => openMemberModule("invitations", user.id)} className="rounded-lg bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-600 transition-colors hover:bg-amber-500/20">邀请关系</button>}
                             {hasPackagesManagePermission && visibleAdminTabSet.has("cami") && user.role !== "admin" && !isFixtureUser(user) && <button type="button" onClick={() => { if (!canManagePackages) { setUnlockDialogRequested(true); return; } openMemberModule("cami", user.id); }} className="rounded-lg bg-emerald-500/10 px-3 py-2 text-sm font-medium text-emerald-600 transition-colors hover:bg-emerald-500/20">发送激活卡</button>}
                             {hasMembersManagePermission && <button type="button" onClick={() => openAccountRecovery(user)} className="rounded-lg bg-[var(--muted)] px-3 py-2 text-sm font-medium text-[var(--secondary-foreground)] transition-colors hover:bg-[var(--accent)]">编辑账号</button>}
@@ -10345,6 +10377,7 @@ const handleDeleteCategory = async () => {
             canManage={canManagePackages}
             onUnlock={() => setUnlockDialogRequested(true)}
             onOpenInvitations={visibleAdminTabSet.has("invitations") ? () => openAdminTab("invitations") : undefined}
+            onOpenCards={visibleAdminTabSet.has("cami") ? () => openAdminTab("cami") : undefined}
             onDirtyChange={setHasUnsavedBenefitTemplate}
             delivery={canViewMembers ? {
               status: memberDirectoryState,
@@ -10354,7 +10387,8 @@ const handleDeleteCategory = async () => {
                 name: user.name || user.displayName || user.username || "会员",
                 account: user.username || user.email || user.phone,
                 search: [user.name, user.displayName, user.username, user.phone, user.email].filter(Boolean).join(" ").toLocaleLowerCase(),
-                membership: user.memberStatus === "active" ? "正式会员" : user.memberStatus === "trial" ? "试用会员" : user.memberStatus === "expired" ? "会员过期" : "未激活",
+                level: user.packageDeliveryLevel ?? null,
+                membership: user.packageDeliveryLevel === 3 ? "超级 VIP" : user.memberStatus === "active" ? "正式会员" : user.memberStatus === "trial" ? "试用会员" : user.memberStatus === "expired" ? "会员过期" : "未激活",
               })),
               onChoose: (id, template) => {
                 if (!canManagePackages || memberDirectoryState !== "ready") return;
@@ -10414,7 +10448,8 @@ const handleDeleteCategory = async () => {
               void loadUserTransactions(memberContextUser);
             } : undefined}
             onRequestUnlock={hasPackagesManagePermission ? () => setUnlockDialogRequested(true) : undefined}
-            canManagePackages={canManagePackages} canViewMembers={canViewMembers} canViewMemberCards={canViewMemberCards}
+            onOpenTemplates={visibleAdminTabSet.has("benefit-packages") ? () => openAdminTab("benefit-packages") : undefined}
+            canManagePackages={canManagePackages} canAdjustWallet={canAdjustWallet} canViewMembers={canViewMembers} canViewMemberCards={canViewMemberCards}
           />
         )}
 
@@ -10515,7 +10550,7 @@ const handleDeleteCategory = async () => {
               <div className="border-b border-[var(--border)] px-6 py-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h3 id="member-navigation-dialog-title" className="text-lg font-semibold text-[var(--foreground)]">会员功能权限</h3>
+                    <h3 id="member-navigation-dialog-title" className="text-lg font-semibold text-[var(--foreground)]">编辑访问权限</h3>
                     <p className="mt-1 text-sm text-[var(--muted-foreground)]">
                       <span className="font-medium text-[var(--foreground)]">{editingUserAccess.name || editingUserAccess.displayName || editingUserAccess.username}</span>
                       {editingUserAccess.role === "admin" && <span className="ml-2 text-xs text-[var(--primary)]">后台管理权由角色保留；此处只配置前台业务与智能体权限</span>}
@@ -10554,39 +10589,6 @@ const handleDeleteCategory = async () => {
                   </div>
                 ) : (
                   <div className="space-y-6">
-                    {editAccessProfiles.length > 0 && (
-                      <section data-testid="member-permission-quick-profiles">
-                        <div className="mb-2 flex items-center justify-between gap-3">
-                          <h4 className="text-sm font-semibold text-[var(--foreground)]">快速模板</h4>
-                          <span className="text-xs text-[var(--muted-foreground)]">选择后仍可自定义；自定义会解除模板标记</span>
-                        </div>
-                        <div className="grid grid-cols-3 gap-3">
-                          {MEMBER_PERMISSION_QUICK_PROFILE_KEYS.flatMap((key) => {
-                            const profile = editAccessProfiles.find((candidate) => candidate.key === key);
-                            return profile ? [profile] : [];
-                          }).map((profile) => {
-                            const selected = editAccessProfile?.key === profile.key && editAccessProfile?.version === profile.version;
-                            return (
-                              <button
-                                key={`${profile.key}:${profile.version}`}
-                                data-testid={`member-permission-profile-${profile.key}`}
-                                type="button"
-                                aria-pressed={selected}
-                                onClick={() => {
-                                  setEditFeatureNavigationKeys(normalizeFeatureNavigationKeys(profile.featureNavigationKeys));
-                                  setEditAccessCategories(normalizeAllowedAgentNavigationKeys(profile.agentNavigationKeys));
-                                  setEditAccessProfile({ key: profile.key, version: profile.version });
-                                }}
-                                className={`min-h-14 rounded-xl border px-4 py-3 text-left transition-colors ${selected ? "border-[var(--primary)] bg-[var(--primary)]/10" : "border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]/40"}`}
-                              >
-                                <span className="text-sm font-semibold text-[var(--foreground)]">{MEMBER_PERMISSION_QUICK_PROFILE_LABELS[profile.key as keyof typeof MEMBER_PERMISSION_QUICK_PROFILE_LABELS]}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </section>
-                    )}
-
                     <section>
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -10671,7 +10673,7 @@ const handleDeleteCategory = async () => {
 
                     <section>
                       <label className={labelCls}>变更说明</label>
-                      <input value={editAccessReason} onChange={(event) => setEditAccessReason(event.target.value)} maxLength={500} className={inputCls} placeholder="例如：3980 正式会员，开放内容生产功能" />
+                      <input value={editAccessReason} onChange={(event) => setEditAccessReason(event.target.value)} maxLength={500} className={inputCls} placeholder="例如：开放效率工具，收回发布中心" />
                       <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">说明、管理员、前后权限快照和操作时间都会写入不可修改的审计记录。</p>
                     </section>
                   </div>
@@ -10711,7 +10713,11 @@ const handleDeleteCategory = async () => {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  {hasPackagesManagePermission && viewingUserTransactions.role !== "admin" && !isFixtureUser(viewingUserTransactions) && <button type="button" onClick={() => { if (!canManagePackages) { setUnlockDialogRequested(true); return; } setPackageAssignment({ user: viewingUserTransactions }); }} className={btnGhost}>发放套餐</button>}
+                  {hasMemberPermissionsManagePermission && <button type="button" onClick={() => {
+                    const member = viewingUserTransactions;
+                    closeMemberDossier();
+                    void openUserAccessEditor(member);
+                  }} className={btnGhost}>编辑访问权限</button>}
                   {hasBillingExportPermission && <button type="button" disabled={memberExportingId === viewingUserTransactions.id} onClick={() => void exportMemberReconciliation(viewingUserTransactions)} className="rounded-lg border border-blue-500/25 bg-blue-500/8 px-3 py-2 text-xs font-semibold text-blue-600 disabled:opacity-50">{memberExportingId === viewingUserTransactions.id ? "导出中..." : "下载全部充值记录"}</button>}
                   {hasWalletAdjustPermission && visibleAdminTabSet.has("offline-payments") && viewingUserTransactions.role !== "admin" && !isFixtureUser(viewingUserTransactions) && viewingUserTransactions.memberStatus !== "active" && <button type="button" onClick={() => { const user = viewingUserTransactions; closeMemberDossier(); openMemberModule("offline-payments", user.id); }} className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-600">补录收款并激活</button>}
                   {visibleAdminTabSet.has("invitations") && viewingUserTransactions.role !== "admin" && <button type="button" onClick={() => { const user = viewingUserTransactions; closeMemberDossier(); openMemberModule("invitations", user.id); }} className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-600">邀请奖励</button>}

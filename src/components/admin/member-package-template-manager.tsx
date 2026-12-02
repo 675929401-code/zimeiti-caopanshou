@@ -4,6 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BadgeCheck, Bell, CalendarDays, Check, ChevronRight, Coins, Gift, LockKeyhole, Plus, RefreshCw, Search, UserRoundPlus, Wallet, Zap } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import styles from "./member-package-template-manager.module.css";
+import { memberPackageLevel } from "@/lib/member-package-delivery";
+import { MemberUpgradeSettings } from "@/components/admin/member-upgrade-settings";
+import { InvitationMilestoneSettings } from "@/components/admin/invitation-milestone-settings";
 
 type PackageTemplate = {
   key: string;
@@ -26,12 +29,12 @@ type Draft = Omit<PackageTemplate, "key" | "version" | "durationDays" | "credits
 
 type Resource = { key: string; label: string; publishedLabels?: string[]; categoryNames?: string[]; available?: boolean };
 type TemplateSelection = Pick<PackageTemplate, "key" | "version">;
-type Member = { id: string; name: string; account: string; search: string; membership: string };
+type Member = { id: string; name: string; account: string; search: string; membership: string; level: number | null };
 type RegistrationAutomation = {
   enabled: boolean;
   revision: number;
   profileKey: string;
-  profileVersion: number;
+  profileVersion: number | null;
   packageName: string;
   durationDays: number;
   credits: number;
@@ -101,12 +104,13 @@ function PermissionSummary({ label, options, selected }: { label: string; option
 }
 
 export function MemberPackageTemplateManager({
-  token, canManage, onUnlock, onOpenInvitations, onDirtyChange, delivery,
+  token, canManage, onUnlock, onOpenInvitations, onOpenCards, onDirtyChange, delivery,
 }: {
   token: string | null;
   canManage: boolean;
   onUnlock: () => void;
   onOpenInvitations?: () => void;
+  onOpenCards?: () => void;
   onDirtyChange: (dirty: boolean) => void;
   delivery?: {
     members: Member[];
@@ -135,6 +139,8 @@ export function MemberPackageTemplateManager({
   const [automationError, setAutomationError] = useState("");
   const [automationBusy, setAutomationBusy] = useState(false);
   const [automationConfirm, setAutomationConfirm] = useState<RegistrationAutomation | null>(null);
+  const [automationChoice, setAutomationChoice] = useState("");
+  const [automationNotice, setAutomationNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [pendingReadback, setPendingReadback] = useState<TemplateSelection | null>(null);
   const saveAttempt = useRef<{ signature: string; profileKey: string; requestKey: string } | null>(null);
@@ -205,6 +211,9 @@ export function MemberPackageTemplateManager({
   }, [loadCatalog, loadAutomation]);
 
   const selected = templates.find(template => template.key === selectedKey);
+  const welcomeTemplates = templates.filter(template => template.membershipStatus === "trial" && template.durationDays > 0);
+  const welcomeTemplate = welcomeTemplates.find(template => template.key === automation?.profileKey);
+  const welcomeChoice = welcomeTemplates.find(template => template.key === (automationChoice || automation?.profileKey));
   const durationDays = Number(draft?.durationDays);
   const credits = Number(draft?.credits);
   const cashAmount = Number(draft?.cashAmount);
@@ -221,7 +230,8 @@ export function MemberPackageTemplateManager({
   const showEditor = canManage && editing;
   const permissionPreview = showEditor ? draft : selected;
   const queryTerm = query.trim().toLocaleLowerCase();
-  const eligible = delivery?.members.filter(member => !queryTerm || member.search.includes(queryTerm)) ?? [];
+  const eligible = selected && delivery ? delivery.members.filter(member => member.level !== null
+    && member.level < memberPackageLevel(selected) && (!queryTerm || member.search.includes(queryTerm))) : [];
 
   useEffect(() => { onDirtyChange(dirty || saving || Boolean(pendingReadback)); }, [dirty, saving, pendingReadback, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
@@ -314,7 +324,7 @@ export function MemberPackageTemplateManager({
         saveAttempt.current = null;
         setMessage(current.version === version ? "已保存「" + current.name + "」第 " + version + " 版。" : "本次已保存第 " + version + " 版，当前目录已更新到第 " + current.version + " 版。");
       }
-      if (profileKey === "trial_member") void loadAutomation();
+      if (profileKey === automation?.profileKey) void loadAutomation();
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "保存未确认，请重试。");
     } finally {
@@ -322,31 +332,44 @@ export function MemberPackageTemplateManager({
     }
   }
 
-  async function toggleAutomation() {
-    if (!canManage || !token || !automationConfirm || automationBusy || automationLoading || saving) return;
-    const enabled = !automationConfirm.enabled;
+  function editWelcomeTemplate() {
+    if (!welcomeTemplate || busy) return;
+    if (!canManage) { onUnlock(); return; }
+    if (selectedKey !== welcomeTemplate.key) {
+      if (dirty && !window.confirm("当前套餐还有未保存的修改。放弃修改并切换套餐？")) return;
+      applySelection(welcomeTemplate);
+    }
+    setEditing(true);
+    requestAnimationFrame(() => nameField.current?.focus());
+  }
+
+  async function saveAutomation(enabled: boolean, template: TemplateSelection, revision: number) {
+    if (!canManage || !token || automationBusy || automationLoading || saving) return;
     setAutomationConfirm(null);
     setAutomationBusy(true);
     setAutomationError("");
+    setAutomationNotice("");
     try {
-      const fresh = await loadAutomation();
-      if (!fresh) return;
-      if (fresh.revision !== automationConfirm.revision || (enabled && fresh.profileVersion !== automationConfirm.profileVersion)) {
-        setAutomationError("设置或体验包刚刚更新，请重新核对后再确认。");
-        return;
-      }
-      const key = "invited-registration-package-toggle:" + crypto.randomUUID();
       const response = await fetch("/api/admin/member-packages/automation", {
         method: "PUT",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, "Idempotency-Key": key },
-        body: JSON.stringify({ enabled }),
+        headers: {
+          "Content-Type": "application/json", Authorization: "Bearer " + token,
+          "Idempotency-Key": "registration-welcome:" + crypto.randomUUID(),
+        },
+        body: JSON.stringify({ enabled, profileKey: template.key, profileVersion: template.version, revision }),
       });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.error || "开关保存失败");
+      if (!response.ok) throw new Error(payload.error || "发放设置保存失败");
       const current = await loadAutomation();
-      if (current && current.enabled !== enabled) setAutomationError("开关状态已变化，请重新读取核对。");
+      if (!current) return;
+      setAutomationChoice("");
+      if (current.enabled !== enabled || current.profileKey !== template.key) {
+        setAutomationError("发放设置已发生变化，请重新读取。");
+        return;
+      }
+      setAutomationNotice("发放设置已保存");
     } catch (error) {
-      setAutomationError(error instanceof Error ? error.message : "开关保存失败");
+      setAutomationError(error instanceof Error ? error.message : "发放设置保存失败");
     } finally {
       setAutomationBusy(false);
     }
@@ -359,9 +382,12 @@ export function MemberPackageTemplateManager({
       <header className={styles.header}>
         <div>
           <h2>权益与礼包</h2>
-          <p>管理会员套餐、发放方式和到账通知。</p>
+          <p>配置权益卡的期限、到账金额和会员访问范围。</p>
         </div>
         <div className={styles.actions}>
+          <a className={styles.secondary} href="#registration-welcome">新人体验包</a>
+          <a className={styles.secondary} href="#member-purchase-settings">线上开通与升级弹窗</a>
+          {onOpenCards && <button type="button" className={styles.secondary} onClick={onOpenCards}>生成卡密</button>}
           <button type="button" className={styles.secondary} onClick={() => void refreshCatalog()} disabled={loading || saving} title="重新读取套餐与权限目录"><RefreshCw size={15} aria-hidden="true" />同步权限目录</button>
           <button type="button" className={styles.primary} data-testid="create-member-package-template" onClick={startCreating} disabled={busy || creating || Boolean(catalogError)}><Plus size={16} aria-hidden="true" />新增套餐</button>
         </div>
@@ -383,9 +409,13 @@ export function MemberPackageTemplateManager({
           </div>}
           <div className={styles.dialogActions}>
             <button type="button" className={styles.secondary} onClick={() => setAutomationConfirm(null)}>取消</button>
-            <button type="button" className={styles.primary} onClick={() => void toggleAutomation()}>
-              {automationConfirm.enabled ? "确认关闭" : "确认开启"}
-            </button>
+            <button type="button" className={styles.primary} onClick={() => {
+              if (automationConfirm.profileVersion !== null) {
+                void saveAutomation(!automationConfirm.enabled, {
+                  key: automationConfirm.profileKey, version: automationConfirm.profileVersion,
+                }, automationConfirm.revision);
+              }
+            }}>{automationConfirm.enabled ? "确认关闭" : "确认开启"}</button>
           </div>
         </DialogContent>}
       </Dialog>
@@ -588,22 +618,37 @@ export function MemberPackageTemplateManager({
             {canManage && showEditor && <p role="status">请先保存或退出编辑，再发放已保存的套餐。</p>}
           </div>
 
-          <section className={styles.automation} aria-label="邀请码注册自动发放" data-testid="invited-registration-package-toggle">
+          <section id="registration-welcome" className={styles.automation} aria-label="邀请码注册自动发放" data-testid="invited-registration-package-toggle">
             <div className={styles.autoBody}>
               <div className={styles.autoTitle}>
                 <h4><Zap size={17} className={styles.channelIcon} aria-hidden="true" />新人体验包自动发放</h4>
                 {!automationLoading && !automationError && automation && <span className={styles.state} data-enabled={automation.enabled}>{automation.enabled ? "已开启" : "已关闭"}</span>}
               </div>
-              {automationError ? <p role="alert">{automationError} <button type="button" className={styles.link} onClick={() => void loadAutomation()} disabled={automationLoading}>重新读取</button></p>
-                : automationLoading ? <p role="status">正在读取自动发放状态…</p>
-                : automation && <>
-                  <p>{automation.enabled ? "受邀新人通过注册校验后自动到账，并收到站内通知。" : "当前由管理员在邀请关系发放，到账后会发送站内通知。"}</p>
+              {automationError && <p role="alert">{automationError} <button type="button" className={styles.link} onClick={() => void Promise.all([refreshCatalog(), loadAutomation()])} disabled={automationLoading}>重新读取</button></p>}
+              {automationLoading && !automation && <p role="status">正在读取自动发放状态…</p>}
+              {automation && <>
+                  <p>{automation.enabled ? "使用邀请码注册并通过校验后，礼包自动到账，站内通知同步送达。" : "自动发放已关闭，可在「邀请关系」处理待发放记录。"}</p>
+                  <div className={styles.autoSettings}>
+                    <label>发放模板
+                      <select value={welcomeChoice?.key ?? ""} onChange={event => {
+                        setAutomationChoice(event.target.value);
+                        setAutomationNotice("");
+                      }} disabled={!canManage || busy || automationBusy || automationLoading || Boolean(catalogError)}>
+                        {!welcomeChoice && <option value="">请选择体验包</option>}
+                        {welcomeTemplates.map(template => <option key={template.key} value={template.key}>{template.name} · 第 {template.version} 版</option>)}
+                      </select>
+                    </label>
+                    {canManage && <button type="button" className={styles.secondary}
+                      disabled={!welcomeChoice || (welcomeChoice.key === automation.profileKey && automation.profileVersion !== null) || busy || automationBusy || automationLoading}
+                      onClick={() => { if (welcomeChoice) void saveAutomation(automation.enabled, welcomeChoice, automation.revision); }}>保存模板</button>}
+                  </div>
+                  {automation.profileVersion === null ? <p role="alert">当前模板不可用，请重新选择体验包。</p> : <>
+                    <p>当前模板 <strong>{automation.packageName} · 第 {automation.profileVersion} 版</strong> · {termText("trial", automation.durationDays)} · {benefitText(automation)}</p>
+                    {welcomeTemplate && <button type="button" className={styles.link} disabled={busy || automationBusy} onClick={editWelcomeTemplate}>编辑当前模板</button>}
+                  </>}
+                  <p>积分、现金、期限及访问权限按模板的最新已保存版本发放。</p>
+                  {automationNotice && <p role="status">{automationNotice}</p>}
                   <div className={styles.autoMeta}>
-                    <button type="button" className={styles.link} disabled={busy || selectedKey === automation.profileKey || !templates.some(item => item.key === automation.profileKey)} onClick={() => {
-                      const template = templates.find(item => item.key === automation.profileKey);
-                      if (template) chooseTemplate(template);
-                    }}>{automation.packageName} · 第 {automation.profileVersion} 版</button>
-                    <span>{termText("trial", automation.durationDays)} / {benefitText(automation)}</span>
                     {runs && <span>{runs.total} 条邀请发放记录</span>}
                     {runs && runs.duplicateIP != null && <span>同一 IP 重复申请 {runs.duplicateIP} 次</span>}
                     {runs && runs.unverifiedIP != null && <span>注册 IP 未核验 {runs.unverifiedIP} 次</span>}
@@ -611,7 +656,7 @@ export function MemberPackageTemplateManager({
                   </div>
                 </>}
             </div>
-            {automation && !automationError && <button
+            {automation && automation.profileVersion !== null && <button
               type="button" role="switch" aria-label="邀请码注册自动发体验包" aria-checked={automation.enabled}
               data-testid="toggle-invited-registration-package" className={styles.toggle} onClick={() => {
                 if (canManage) setAutomationConfirm(automation);
@@ -622,6 +667,8 @@ export function MemberPackageTemplateManager({
           </section>
         </div>
       </section>
+      <InvitationMilestoneSettings token={token} canManage={canManage} onUnlock={onUnlock} onOpenInvitations={onOpenInvitations} />
+      <MemberUpgradeSettings token={token} canManage={canManage} onUnlock={onUnlock} />
     </div>
   );
 }

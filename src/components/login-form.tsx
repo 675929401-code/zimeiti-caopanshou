@@ -62,6 +62,17 @@ export function LoginForm({
   const modeEnabled = useCallback((value: LoginMode) => enabledModes.includes(value), [enabledModes]);
   const [mode, setMode] = useState<LoginMode>(() => initialMode && enabledModes.includes(initialMode) ? initialMode : enabledModes[0]);
 
+  const [invitedCredits, setInvitedCredits] = useState<number | null>(null);
+  useEffect(() => {
+    if (mode !== "register") return;
+    const controller = new AbortController();
+    void fetch("/api/invitation/benefits", { cache: "no-store", signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => { if (!controller.signal.aborted && Number(data?.offer?.credits) > 0) setInvitedCredits(Number(data.offer.credits)); })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [mode]);
+
   // 倒计时 timer ref（组件卸载时清理）
   const countdownTimersRef = useRef<Set<ReturnType<typeof setInterval>>>(new Set());
 
@@ -971,7 +982,7 @@ export function LoginForm({
                       className="w-full rounded-xl bg-white/[0.12] backdrop-blur-sm border border-white/20 px-4 py-3 text-sm text-white placeholder:text-white/35 transition-all focus:border-amber-400/60 focus:outline-none focus:ring-2 focus:ring-amber-400/20"
                       required={inviteRequired}
                     />
-                    <p className="login-form-invitation-hint mt-1.5 text-[11px] text-amber-300/60">{initialInvitationCode ? "已填入邀请码，注册可获 800 体验积分。" : inviteRequired ? "注册需邀请码，请联系平台学员获取。" : "填写有效邀请码，送 800 体验积分。"}</p>
+                    <p className="login-form-invitation-hint mt-1.5 text-[11px] text-amber-300/60">{invitedCredits !== null ? `填写有效邀请码，注册可获 ${invitedCredits.toLocaleString("zh-CN")} 体验积分。` : inviteRequired ? "请填写有效邀请码完成注册。" : "可填写好友提供的邀请码。"}</p>
                   </div>
 
                   <div>

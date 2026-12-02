@@ -5,8 +5,8 @@
 
 import { normalizeRechargeAmount, rechargeAmountError, rechargeCreditsForAmount } from "@/lib/recharge-amount";
 import { NextRequest, NextResponse } from "next/server";
-import { getSupabaseClient } from "@/storage/database/supabase-client";
-import { getTokenFromHeaders, verifyToken } from "@/lib/auth";
+import { getSupabaseAdminClient, getSupabaseClient } from "@/storage/database/supabase-client";
+import { authorizeToken, getTokenFromHeaders } from "@/lib/auth";
 import { createPayment as createXunhuPayment } from "@/lib/xunhupay";
 import { createPayment as createEPayPayment } from "@/lib/epay";
 import { getBillingConfig } from "@/lib/billing";
@@ -21,9 +21,9 @@ import {
   PaymentOrderCreationError,
   validatePaymentCreationIdempotencyKey,
 } from "@/lib/payment-order-creation";
-import { runPaymentOrderCreation } from "@/lib/payment-order-creation-machine";
+import { runPaymentOrderCreation, type PaymentOrderType } from "@/lib/payment-order-creation-machine";
+import { readUpgradeSettings } from "@/lib/server/member-upgrade-offer";
 
-type RechargeType = "credits" | "cash";
 type PaymentProvider = "xunhupay" | "epay";
 
 interface PaymentMethodRow {
@@ -81,7 +81,7 @@ async function createProviderOrder(params: {
   title: string;
   notifyUrl: string;
   returnUrl: string;
-  type: RechargeType;
+  type: PaymentOrderType;
   userId: string;
 }): Promise<ProviderOrderResult> {
   if (params.paymentProvider === "epay") {
@@ -147,29 +147,58 @@ export async function POST(request: NextRequest) {
     if (!token) {
       return NextResponse.json({ error: "未登录" }, { status: 401 });
     }
-    const payload = await verifyToken(token);
-    if (!payload?.userId) {
-      return NextResponse.json({ error: "无效的登录状态" }, { status: 401 });
-    }
-    const userId = payload.userId as string;
+    const auth = await authorizeToken(token);
+    if (!auth.ok) return NextResponse.json({ error: auth.error, code: auth.code }, { status: auth.status });
+    const { userId } = auth.actor;
     const idempotencyKey = validatePaymentCreationIdempotencyKey(
       request.headers.get("idempotency-key"),
     );
 
     const body = await request.json() as Record<string, unknown>;
     const type = body.type;
-    const normalizedAmount = normalizeRechargeAmount(body.amount);
+    let normalizedAmount = normalizeRechargeAmount(body.amount);
+    let membership: { profileKey: string; profileVersion: number; revision: number; surface: string } | undefined;
+    let membershipTitle = "会员套餐";
+    if (type === "membership") {
+      const { profileKey, profileVersion, revision, surface } = body;
+      if (typeof profileKey !== "string" || !/^[a-z0-9_]{3,63}$/u.test(profileKey)
+        || typeof profileVersion !== "number" || !Number.isSafeInteger(profileVersion) || profileVersion <= 0
+        || typeof revision !== "number" || !Number.isSafeInteger(revision) || revision <= 0
+        || (surface !== "profile" && surface !== "trial_exhausted")) {
+        return NextResponse.json({ error: "请重新选择有效的会员套餐" }, { status: 400 });
+      }
+      const database = getSupabaseAdminClient();
+      const previous = await database.from("payment_orders").select("amount,membership_snapshot")
+        .eq("user_id", userId).eq("client_idempotency_key", idempotencyKey).eq("type", "membership").maybeSingle();
+      if (previous.error) throw new PaymentOrderCreationError("MEMBERSHIP_CHECKOUT_UNAVAILABLE", "会员订单暂时无法读取", 503);
+      if (previous.data) {
+        normalizedAmount = normalizeRechargeAmount(previous.data.amount);
+        membershipTitle = String(previous.data.membership_snapshot?.name || membershipTitle);
+      } else {
+        const [offer, profile] = await Promise.all([
+          readUpgradeSettings(database),
+          database.from("member_permission_profiles").select("name").eq("profile_key", profileKey).eq("version", profileVersion).maybeSingle(),
+        ]);
+        if (offer.error || profile.error) throw new PaymentOrderCreationError("MEMBERSHIP_CHECKOUT_UNAVAILABLE", "会员套餐暂时无法读取", 503);
+        const price = surface === "trial_exhausted" ? offer.data.popup_price_cents
+          : profileKey === offer.data.additional_profile_key ? offer.data.additional_price_cents
+          : offer.data.price_cents;
+        normalizedAmount = typeof price === "number" ? normalizeRechargeAmount(price / 100) : null;
+        membershipTitle = profile.data?.name || membershipTitle;
+      }
+      membership = { profileKey, profileVersion, revision, surface };
+    }
     const paymentMethodId = typeof body.paymentMethodId === "string" ? body.paymentMethodId.trim() : "";
     const paymentMethod = typeof body.paymentMethod === "string" ? body.paymentMethod.trim() : "";
     const requestedProvider = typeof body.provider === "string" ? body.provider.trim().toLowerCase() : "";
 
-    if ((type !== "credits" && type !== "cash") || normalizedAmount == null || !paymentMethod) {
+    if ((type !== "credits" && type !== "cash" && type !== "membership") || normalizedAmount == null || !paymentMethod) {
       return NextResponse.json({ error: "缺少或无效的必要参数" }, { status: 400 });
     }
     if (paymentMethodId.length > 128 || paymentMethod.length > 64 || (requestedProvider && !["xunhupay", "epay"].includes(requestedProvider))) {
       return NextResponse.json({ error: "无效的支付方式" }, { status: 400 });
     }
-    const amountError = rechargeAmountError(type, normalizedAmount);
+    const amountError = type === "membership" ? null : rechargeAmountError(type, normalizedAmount);
     if (amountError) return NextResponse.json({ error: amountError }, { status: 400 });
 
     const supabase = getSupabaseClient();
@@ -183,6 +212,9 @@ export async function POST(request: NextRequest) {
     }
 
     const normalizedMethod = paymentMethod.toLowerCase();
+    if (membership && !["wechat", "wxpay", "wechat_epay"].includes(normalizedMethod)) {
+      return NextResponse.json({ error: "会员套餐支持微信扫码支付" }, { status: 400 });
+    }
     const matchedMethods = ((methodData as PaymentMethodRow[] | null) || []).filter((method) => {
       const methodCode = String(method.code ?? "").trim().toLowerCase();
       const methodProvider = String(method.provider ?? "").trim().toLowerCase();
@@ -203,14 +235,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "支付渠道配置异常" }, { status: 503 });
     }
 
-    const billingConfig = await getBillingConfig();
-    const creditsPerYuan = Number(billingConfig.creditsPerYuan);
-    if (!Number.isFinite(creditsPerYuan) || creditsPerYuan <= 0) {
-      console.error("[支付] creditsPerYuan 配置无效");
-      return NextResponse.json({ error: "积分计费配置异常" }, { status: 503 });
-    }
     let creditsAmount: number | null = null;
     if (type === "credits") {
+      const billingConfig = await getBillingConfig();
+      const creditsPerYuan = Number(billingConfig.creditsPerYuan);
       const computedCredits = rechargeCreditsForAmount(normalizedAmount, creditsPerYuan);
       if (!Number.isSafeInteger(computedCredits) || computedCredits <= 0) {
         console.error("[支付] creditsAmount 计算结果无效");
@@ -256,6 +284,7 @@ export async function POST(request: NextRequest) {
       paymentMethod: normalizedMethod,
       paymentProvider,
       callbackOrigin: baseUrl,
+      membership,
     });
     const leaseOwner = `payment-create:${crypto.randomUUID()}`;
 
@@ -275,6 +304,7 @@ export async function POST(request: NextRequest) {
         paymentProvider,
         expireAt,
         leaseOwner,
+        membership,
       }),
       markProviderStarted: markPaymentOrderCreationProviderStarted,
       createProviderOrder: (record) => createProviderOrder({
@@ -284,7 +314,7 @@ export async function POST(request: NextRequest) {
         normalizedAmount: record.amount,
         title: record.type === "credits"
           ? `积分充值 ${record.creditsAmount}积分`
-          : `现金充值 ¥${record.amount}`,
+          : record.type === "membership" ? membershipTitle : `现金充值 ¥${record.amount}`,
         notifyUrl,
         returnUrl: localPreview ? baseUrl + "/__preview-payment/return" : `${baseUrl}/payment/result?order=${encodeURIComponent(record.tradeOrderId)}`,
         type: record.type,

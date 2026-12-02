@@ -82,7 +82,7 @@ export async function GET(request: NextRequest) {
 
     const readOrder = () => supabase
       .from('payment_orders')
-      .select('trade_order_id, type, amount, status, payment_method, payment_provider, created_at, paid_at, credits_amount, expire_at, user_id, provider_trade_order_id, provider_transaction_id, provider_paid_amount, provider_confirmed_at')
+      .select('trade_order_id, type, amount, status, payment_method, payment_provider, created_at, paid_at, credits_amount, expire_at, user_id, provider_trade_order_id, provider_transaction_id, provider_paid_amount, provider_confirmed_at, membership_snapshot, membership_assignment_id, membership_review_code, provider_creation_snapshot')
       .eq('trade_order_id', tradeOrderId)
       .eq('user_id', userId) // 只能查自己的订单
       .maybeSingle();
@@ -101,11 +101,11 @@ export async function GET(request: NextRequest) {
     //   同一订单5秒内不重复查询迅虎API（防止前端3秒轮询导致平台API被刷）
     let recheckOrder = false;
     let providerReportedPaid = false;
-    let providerRequiresReview = false;
+    let providerRequiresReview = order.type === "membership" && Boolean(order.membership_review_code);
     let providerReconciliationAttempted = false;
     let providerReconciliationConclusive = false;
     const normalizedProvider = String(order.payment_provider ?? '').trim().toLowerCase();
-    if (order.status === 'pending' && normalizedProvider === 'xunhupay') {
+    if (order.status === 'pending' && normalizedProvider === 'xunhupay' && !providerRequiresReview) {
       const orderCreatedTime = new Date(order.created_at);
       const now = new Date();
       const elapsedSeconds = (now.getTime() - orderCreatedTime.getTime()) / 1000;
@@ -137,7 +137,9 @@ export async function GET(request: NextRequest) {
               providerTransactionId,
               paidAmount,
             });
-            if (fulfillment.success) {
+            if (fulfillment.reconciliationRequired) {
+              providerRequiresReview = true;
+            } else if (fulfillment.success) {
               console.log(`[支付状态] 迅虎平台确认已支付，订单 ${tradeOrderId} 已原子到账`);
             } else {
               console.error(`[支付状态] 订单 ${tradeOrderId} 到账失败: ${fulfillment.error}`);
@@ -152,7 +154,7 @@ export async function GET(request: NextRequest) {
     // 没有主动查询协议，只依赖其签名回调，且回调仍可原子完成 expired 订单。
     const providerAllowsExpiry = normalizedProvider !== 'xunhupay'
       || (providerReconciliationAttempted && providerReconciliationConclusive);
-    if (!providerReportedPaid && order.status === 'pending' && providerAllowsExpiry
+    if (!providerReportedPaid && !providerRequiresReview && order.status === 'pending' && providerAllowsExpiry
       && order.expire_at && new Date(order.expire_at) < new Date()) {
       const { error: expireError } = await supabase
         .from('payment_orders')
@@ -178,7 +180,34 @@ export async function GET(request: NextRequest) {
     let settlementStatus: "credited" | "reconciliation_required" | "awaiting_payment" | "not_credited" = "not_credited";
     let balanceCredited = false;
     let publicStatus = String(order.status || "pending");
-    if (order.status === "paid") {
+    let membership: { name: string; points: number; cashAmount: number; activated: boolean } | null = null;
+    if (order.type === "membership") {
+      const snapshot = order.membership_snapshot;
+      membership = snapshot ? {
+        name: String(snapshot.name || "会员套餐"), points: Number(snapshot.points || 0),
+        cashAmount: Number(snapshot.cash_amount || 0), activated: false,
+      } : null;
+      if (order.status === "paid") {
+        const assignmentId = order.membership_assignment_id;
+        if (assignmentId && membership && order.provider_confirmed_at && Number(order.provider_paid_amount) === Number(order.amount)) {
+          const receipt = await supabase.from("member_package_assignments")
+            .select("user_id,profile_key,profile_version,credits,cash_amount,credit_operation_id,cash_operation_id")
+            .eq("id", assignmentId).eq("user_id", userId).maybeSingle();
+          if (receipt.error) return NextResponse.json({ error: "会员开通回执暂时无法读取" }, { status: 503 });
+          const grant = receipt.data;
+          membership.activated = Boolean(grant && grant.profile_key === snapshot.profile_key
+            && Number(grant.profile_version) === Number(snapshot.profile_version)
+            && Number(grant.credits) === membership.points && Number(grant.cash_amount) === membership.cashAmount
+            && (!membership.points || grant.credit_operation_id) && (!membership.cashAmount || grant.cash_operation_id));
+        }
+        balanceCredited = membership?.activated === true;
+        settlementStatus = balanceCredited ? "credited" : "reconciliation_required";
+        if (!balanceCredited) publicStatus = "reconciliation_required";
+      } else if (order.membership_review_code || providerReportedPaid || providerRequiresReview) {
+        publicStatus = "reconciliation_required";
+        settlementStatus = "reconciliation_required";
+      } else if (order.status === "pending") settlementStatus = "awaiting_payment";
+    } else if (order.status === "paid") {
       const idempotencyKey = `payment:${tradeOrderId}`;
       const expectedOperationKind = order.type === "credits" ? "credit_topup" : order.type === "cash" ? "cash_topup" : "";
       const { data: walletOperations, error: walletError } = await supabase
@@ -241,9 +270,13 @@ export async function GET(request: NextRequest) {
     if (balanceCredited && refund.status === "none" && paidAt >= Date.now() - 24 * 60 * 60_000) {
       await ensureOnlineRechargeNotification(order);
     }
+    const checkout = order.type === "membership" && publicStatus === "pending" && order.provider_creation_snapshot
+      ? { paymentUrl: order.provider_creation_snapshot.paymentUrl || "", qrcodeUrl: order.provider_creation_snapshot.qrcodeUrl || "" } : null;
     return NextResponse.json({
-      success: true, 
+      success: true,
       order: {
+        membership,
+        checkout,
         trade_order_id: order.trade_order_id,
         type: order.type,
         amount: Number(order.amount),
@@ -259,7 +292,7 @@ export async function GET(request: NextRequest) {
         balance_credited: balanceCredited,
         refund,
         settlement_message: settlementStatus === "reconciliation_required"
-          ? "支付记录已收到，但余额到账证据不完整，正在人工核对；请勿重复支付"
+          ? order.type === "membership" ? "会员开通待核对，请勿重复支付" : "支付记录已收到，但余额到账证据不完整，正在人工核对；请勿重复支付"
           : settlementStatus === "credited"
             ? "支付与余额到账证据均已确认"
             : null,

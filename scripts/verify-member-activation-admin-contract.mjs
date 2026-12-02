@@ -167,12 +167,13 @@ check("invitation rewards have two editable live templates", /id: "concise", lab
   && /\{\{积分\}\}/u.test(invitationPanel)
   && /\{\{现金\}\}/u.test(invitationPanel)
   && /WHEN nullif\(btrim\(v_grant\.note\)/u.test(rewardBodyMigration));
-check("permission quick profiles are limited to three business packages", /MEMBER_PERMISSION_QUICK_PROFILE_KEYS = \["trial_member", "formal_member", "super_vip"\]/u.test(adminPage)
-  && /体验包/u.test(adminPage)
-  && /正式会员/u.test(adminPage)
-  && /超级 VIP/u.test(adminPage)
-  && /member-permission-profile-\$\{profile\.key\}/u.test(adminPage));
-check("activation paths distinguish direct package trial and card redemption", /open-member-package-from-user/u.test(adminPage)
+check("permission editing has an independent entry with no package form", /编辑访问权限/u.test(adminPage)
+  && /member-navigation-dialog/u.test(adminPage)
+  && !/member-permission-quick-profiles/u.test(adminPage)
+  && !/open-member-package-from-user/u.test(adminPage));
+check("activation cards use versioned templates and direct package delivery stays in benefits", /会员激活卡/u.test(adminPage)
+  && /配置权益卡/u.test(adminPage)
+  && /onOpenCards/u.test(packageManager)
   && /member-package-activation-rules/u.test(packageDialog)
   && /体验包仅进入试用/u.test(packageDialog)
   && /激活卡需学员兑换后才激活/u.test(adminPage));

@@ -165,13 +165,19 @@ export async function GET(request: NextRequest) {
         ])
       : [[], [], [], []];
 
-    const [navigationCategoriesResult, navigationAgentsResult, memberPermissionsResult] = await Promise.all([
+    const [navigationCategoriesResult, navigationAgentsResult, memberPermissionsResult, packageLevels] = await Promise.all([
       client.from('categories').select('id, name'),
       client.from('agents').select('id, name, category').is('deleted_at', null),
       userIds.length > 0
         ? client.from('member_permission_assignments').select('user_id,feature_navigation_keys,revision').in('user_id', userIds)
         : Promise.resolve({ data: [], error: null }),
+      userIds.length > 0 && adminAccess.permissionKeys.includes('packages.manage')
+        ? client.rpc('member_package_delivery_levels', { p_user_ids: userIds })
+        : Promise.resolve({ data: [], error: null }),
     ]);
+    if (packageLevels.error) console.warn('Member package eligibility is unavailable:', packageLevels.error.code);
+    const packageLevelsById = new Map(((packageLevels.data || []) as Array<{ user_id: string; level: number }>)
+      .map(row => [row.user_id, row.level]));
     if (navigationCategoriesResult.error || navigationAgentsResult.error || memberPermissionsResult.error) {
       console.error('Admin users permission resolver unavailable:', navigationCategoriesResult.error || navigationAgentsResult.error || memberPermissionsResult.error);
       return NextResponse.json({ error: '智能体导航权限数据暂不可用', code: 'NAVIGATION_AUTHORITY_UNAVAILABLE' }, { status: 503 });
@@ -220,6 +226,7 @@ export async function GET(request: NextRequest) {
       email: u.email || '',
       role: u.role,
       memberStatus: u.member_status || 'inactive',
+      packageDeliveryLevel: packageLevelsById.get(u.id) ?? null,
       status: u.status || (u.is_active === false ? 'suspended' : 'active'),
       isActive: u.is_active,
       // Keep the authoritative ISO instant intact. Formatting on the server can

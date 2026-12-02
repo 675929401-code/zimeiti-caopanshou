@@ -118,7 +118,7 @@ import {
   resolveAllowedAgentNavigationKeys,
 } from "@/lib/agent-category-access";
 import { readMemberPermissionSnapshot } from "@/lib/server/member-permission-authority";
-import { canUseOwnerInternalAgent, readCurrentAgentForDispatch } from "@/lib/server/internal-agent-catalog-access";
+import { canUseOwnerInternalAgent, isLocalCategoryPreview, readCurrentAgentForDispatch } from "@/lib/server/internal-agent-catalog-access";
 import { hasCurrentSelfUseGrant, isUnboundCatalogAgent, isViewOnlyAgentAccess, requiresOwnerAgentAccess, uniqueAgentCategory } from "@/lib/agent-catalog-lifecycle";
 import { isLocalBuildChatDrainActive, localBuildChatDrainResponse } from "@/lib/local-build-chat-drain";
 import { resolveProviderSecret } from "@/lib/provider-secret";
@@ -732,12 +732,15 @@ export async function POST(request: Request) {
           const categories = await rows(client.from("categories").select("name,visibility,is_active").eq("name",agents[0].category));
           if (categories.length !== 1 || categories[0].is_active !== true) throw new LlmQuotePreparationError("LLM_QUOTE_SELECTION_UNSUPPORTED");
           const needsOwner = requiresOwnerAgentAccess(agents[0],categories[0]);
-          if (needsOwner && !await canUseOwnerInternalAgent(request)) throw new LlmQuotePreparationError("LLM_QUOTE_SELECTION_UNSUPPORTED");
+          const localOwnerPreview = isLocalCategoryPreview(request, agents[0], categories[0]);
+          const ownerVerified = (needsOwner || localOwnerPreview) && await canUseOwnerInternalAgent(request);
+          if (needsOwner && !ownerVerified) throw new LlmQuotePreparationError("LLM_QUOTE_SELECTION_UNSUPPORTED");
           if (agents[0].category === "自用") {
             ownerSelfUseQuote = hasCurrentSelfUseGrant(await readMemberPermissionSnapshot(verifiedUserId, {knownRole:userRole}));
             if (!ownerSelfUseQuote) throw new LlmQuotePreparationError("LLM_QUOTE_SELECTION_UNSUPPORTED");
           }
-          if (!isUnboundCatalogAgent(agents[0]) && isViewOnlyAgentAccess(agents[0],categories[0],ownerSelfUseQuote)) {
+          if (!isUnboundCatalogAgent(agents[0]) && isViewOnlyAgentAccess(agents[0],categories[0],ownerSelfUseQuote)
+            && !(localOwnerPreview && ownerVerified)) {
             throw new LlmQuotePreparationError("LLM_QUOTE_SELECTION_UNSUPPORTED");
           }
           return agents;
@@ -886,7 +889,8 @@ export async function POST(request: Request) {
         { status: 503, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
     const ownerScopeRequired = requiresOwnerAgentAccess(agentRow, dispatchCategory);
-    const ownerScopeVerified = ownerScopeRequired && await canUseOwnerInternalAgent(request);
+    const localOwnerPreview = isLocalCategoryPreview(request, agentRow, dispatchCategory);
+    const ownerScopeVerified = (ownerScopeRequired || localOwnerPreview) && await canUseOwnerInternalAgent(request);
     if (ownerScopeRequired && !ownerScopeVerified) {
       return new Response(
         JSON.stringify({ error: "该智能体仅限所有者使用", code: "OWNER_INTERNAL_AGENT_REQUIRED", retryable: false }),
@@ -897,7 +901,7 @@ export async function POST(request: Request) {
       return new Response(JSON.stringify({ error: "该智能体尚未配置可用模型", code: "AGENT_MODEL_NOT_CONFIGURED", retryable: false }),
         { status: 409, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
-    if (isViewOnlyAgentAccess(agentRow, dispatchCategory, ownerScopeVerified)) {
+    if (isViewOnlyAgentAccess(agentRow, dispatchCategory, ownerScopeVerified) && !(localOwnerPreview && ownerScopeVerified)) {
       return new Response(JSON.stringify({ error: "该智能体仅供展示", code: "AGENT_VIEW_ONLY", retryable: false }),
         { status: 403, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }

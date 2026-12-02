@@ -7,7 +7,9 @@ import { platformBrandAssetUrl, usePlatformBranding } from '@/hooks/use-platform
 import './brand-contact-panel.css';
 
 /** Public published brand data only. No private configuration or fallback contacts. */
-export function BrandContactButton({ className = '', children = '联系支持' }: { className?: string; children?: ReactNode }) {
+export function BrandContactButton({ className = '', children = '联系支持', inline = false }: {
+  className?: string; children?: ReactNode; inline?: boolean;
+}) {
   const branding = usePlatformBranding();
   const contact = branding.brand.contact;
   const [open, setOpen] = useState(false);
@@ -35,6 +37,25 @@ export function BrandContactButton({ className = '', children = '联系支持' }
     }
     setCopyMessage(copied ? '微信号已复制' : '未能复制，请选中上方微信号手动复制。');
   };
+  if (inline) {
+    const qr = qrs.find(item => !failedImages.includes(item.url));
+    return <section aria-label="联系客服" data-testid="inline-brand-contact"
+      className={`grid justify-items-center gap-2.5 text-center text-sm ${className}`}>
+        <h3 className="text-sm font-semibold">联系客服</h3>
+        {qr ? <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className="size-32 rounded-lg border border-[var(--border)] bg-white object-contain" src={qr.url}
+            width={128} height={128} alt={qr.label} onError={() => setFailedImages(failed => [...failed, qr.url])} />
+          <p className="text-xs text-[var(--text-secondary)]">微信扫一扫</p>
+        </> : <>
+          <p>客服二维码暂不可用。</p>
+          {contact.wechat && <button type="button" className="underline" onClick={() => void copyWechat()}>复制微信号</button>}
+          {contact.phone && <a className="block underline" href={`tel:${contact.phone}`}>{contact.phone}</a>}
+          {contact.email && <a className="block break-all underline" href={`mailto:${contact.email}`}>{contact.email}</a>}
+          {copyMessage && <p role="status">{copyMessage}</p>}
+        </>}
+    </section>;
+  }
   return <>
     <Dialog open={open} onOpenChange={value => { setOpen(value); if (value) setCopyMessage(''); }}>
       <DialogTrigger asChild><button type="button" className={`public-contact-trigger ${className}`}><MessageCircle size={16} aria-hidden="true" />{children}</button></DialogTrigger>

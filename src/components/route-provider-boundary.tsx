@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { PaymentWalletSync } from "@/components/payment-wallet-sync";
+import { TrialUpgradePrompt } from "@/components/member-upgrade-offer";
 import { AppProvider } from "@/contexts/app-context";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { MemberFeatureBoundary, MemberPermissionProvider } from "@/components/member-permission-boundary";
@@ -74,6 +75,7 @@ export function RouteProviderBoundary({ children }: { children: ReactNode }) {
           {!admin && <>
             <ErrorBoundary><AnnouncementPopup /></ErrorBoundary>
             <ErrorBoundary><AccountNotificationCenter /></ErrorBoundary>
+            <ErrorBoundary><TrialUpgradePrompt /></ErrorBoundary>
           </>}
         </>}
         <Toaster position="top-center" richColors />

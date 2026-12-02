@@ -19,6 +19,7 @@ const PAYMENT_ORDER_COLUMNS = [
   "provider_trade_order_id", "provider_transaction_id", "provider_paid_amount",
   "provider_confirmed_at", "refund_attempt_id", "provider_refund_id",
   "provider_refund_amount", "provider_refund_status", "refunded_at",
+  "membership_snapshot", "membership_assignment_id", "membership_review_code",
 ].join(",");
 
 function noStore(response: NextResponse): NextResponse {
@@ -89,7 +90,7 @@ export async function GET(request: NextRequest) {
     if (error) throw error;
     const rows = (data || []) as unknown as Array<Record<string, unknown>>;
 
-    const paidKeys = rows.filter(row => row.status === "paid").map(row => `payment:${row.trade_order_id}`);
+    const paidKeys = rows.filter(row => row.status === "paid" && row.type !== "membership").map(row => `payment:${row.trade_order_id}`);
     const operations = paidKeys.length ? await database.from("wallet_operations")
       .select("id,user_id,wallet,operation_kind,idempotency_key,status,amount,delta,balance_before,balance_after")
       .in("idempotency_key", paidKeys) : { data: [], error: null };
@@ -106,8 +107,16 @@ export async function GET(request: NextRequest) {
     const members = new Map((profiles.data || []).map((profile: Profile) => [profile.id, profile] as const));
     const orders = rows.map(row => {
       const profile = members.get(String(row.user_id)) as Profile | undefined;
-      const order = { ...row, memberName: profile?.display_name || null, memberAccount: profile?.username || null,
+      const { membership_snapshot: frozen, ...safeRow } = row;
+      const packageSnapshot = frozen as { name?: string; points?: number; cash_amount?: number } | null;
+      const order = { ...safeRow, memberName: profile?.display_name || null, memberAccount: profile?.username || null,
         memberLookupFailed: Boolean(profiles.error) } as Record<string, unknown>;
+      if (order.type === "membership") return {
+        ...order,
+        membership: packageSnapshot ? { name: packageSnapshot.name, points: Number(packageSnapshot.points || 0), cashAmount: Number(packageSnapshot.cash_amount || 0) } : null,
+        settlementStatus: order.status === "paid" && order.membership_assignment_id && order.provider_confirmed_at ? "credited"
+          : order.membership_review_code || order.status === "paid" ? "reconciliation_required" : null,
+      };
       if (order.status !== "paid") return order;
       if (operations.error || entries.error) return { ...order, settlementStatus: "unavailable" };
       const matches = operationRows.filter(item => item.idempotency_key === `payment:${order.trade_order_id}`);

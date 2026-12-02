@@ -1,4 +1,4 @@
-export const INVITATION_LEDGER_FILTERS = ["all", "pending", "inactive", "active", "completed"] as const;
+export const INVITATION_LEDGER_FILTERS = ["all", "pending", "inactive", "active", "completed", "anomaly"] as const;
 export type InvitationLedgerFilter = (typeof INVITATION_LEDGER_FILTERS)[number];
 
 type MemberIdentity = {
@@ -15,6 +15,8 @@ type InvitationLedgerRecord = {
   inviter: MemberIdentity;
   invitee: MemberIdentity;
   invitee_activated: boolean;
+  risk_status?: string | null;
+  reward_network_blocked?: boolean;
   workflow: { pendingActions: readonly string[]; completed: boolean };
 };
 
@@ -33,6 +35,7 @@ export function filterInvitationLedger<T extends InvitationLedgerRecord>(
     if (filter === "active" && !record.invitee_activated) return false;
     if (filter === "inactive" && record.invitee_activated) return false;
     if (filter === "completed" && !record.workflow.completed) return false;
+    if (filter === "anomaly" && !record.reward_network_blocked && record.risk_status !== "review" && record.risk_status !== "blocked") return false;
     if (filter === "pending" && !record.workflow.pendingActions.some(action => canManagePackages || action !== "invitee_package")) return false;
     if (!needle) return true;
     const { inviter, invitee } = record;

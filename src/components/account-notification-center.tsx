@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bell, Check, WalletCards } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { feedbackNoticeHref } from "@/lib/member-feedback";
 import { invalidatePaymentWallet, onlineRechargeNoticeHref } from "@/lib/payment-wallet-client";
@@ -124,6 +124,7 @@ async function responseMessage(response: Response, fallback: string) {
 }
 
 export function AccountNotificationCenter() {
+  const onProfile = usePathname() === "/profile";
   const router = useRouter();
   const { state } = useApp();
   const userId = state.auth.user?.id ? String(state.auth.user.id) : "";
@@ -488,7 +489,7 @@ export function AccountNotificationCenter() {
 
   return (
     <>
-      {toastItem && !dialogOpen && !currentAppDialogOwner() && currentAppToastOwner() === "account" && (
+      {!onProfile && toastItem && !dialogOpen && !currentAppDialogOwner() && currentAppToastOwner() === "account" && (
         <PushNotificationReminder
           testId="account-notification-toast"
           surface="account-toast"

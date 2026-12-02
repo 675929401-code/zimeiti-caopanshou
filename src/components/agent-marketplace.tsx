@@ -1199,7 +1199,7 @@ export function AgentMarketplace() {
   const viewOnlyCategoryNames = useMemo(() => {
     const names = new Set<string>();
     dbCategories.forEach(c => {
-      if (c.visibility === "view_only" && !(c.name === "自用" && c.user_can_use === true)) names.add(c.name);
+      if (c.visibility === "view_only" && c.user_can_use !== true) names.add(c.name);
     });
     return names;
   }, [dbCategories]);
