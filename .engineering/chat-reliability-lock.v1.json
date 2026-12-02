@@ -3,6 +3,8 @@
   "locked": true,
   "createdAt": "2026-10-29T10:43:38.934Z",
   "approval": {
+    "reviewedChatAdjacentCoverLabel20261203": "In the three desktop chat acceptance scripts, match the existing visible cover brief textbox by its current accessible label. The cover component and all chat pass/fail conditions remain intact.",
+    "reviewedNavigationTheme20261203": "Remove the duplicate theme cache invalidation from the subscriber. The admin publisher still invalidates before broadcasting. Align the reasoning-stream fixture with the existing submitted-but-unconfirmed stop contract and assert that received reasoning is preserved. Other protected files were verified byte for byte.",
     "reviewedReleaseQuoteFixture20261202": "User authorized the disclosed exact fixture repair for this release. Add only the production-like false local-preview mock to the quote VM environment. 295 zero-network checks passed, with zero database, provider, reservation, search, and secret effects. All other protected hashes remain unchanged.",
     "reviewedPoolAdmission20261129": "835d90aa: reviewed two user-facing configuration error messages in chat-customer-failure.ts. Chat reliability and submitted-outcome regression checks passed. Verified admin conversations on all nine assigned default model channels.",
     "reviewedSecureSkillGptPricing20261129": "988d2e6e: reviewed the two receipt forwarding fields in handle-stream.ts required for the requested GPT-6.2 cache-write pricing. The provider stream, text pricing with disjoint input categories, and reservation margin regressions passed. No dispatch or recovery logic changed.",
@@ -49,7 +51,7 @@
     },
     {
       "path": "scripts/verify-chat-reliability-browser.mjs",
-      "sha256": "ecc8e6aa475b36bf1a3c98b7f6254fc0bea7c062973ed308f3ba8b7b3939a742"
+      "sha256": "b6c74f889ae7f7d28fe4c0fc8b0a4fc5b6f8901b07bfdae7bb803264cb41e1dc"
     },
     {
       "path": "src/lib/llm-proxy/stream-error.ts",
@@ -81,7 +83,7 @@
     },
     {
       "path": "src/contexts/app-context.tsx",
-      "sha256": "9ded3a72fc5185b303c2fdf499601172aa96a2b78d641a51b03b785e0ffa988e"
+      "sha256": "7d621b4a773f07023f5a08191deb69da82e997b6d60627987858929b47c92b6e"
     },
     {
       "path": "src/contexts/chat-utils.ts",
@@ -117,11 +119,11 @@
     },
     {
       "path": "scripts/verify-chat-thinking-experience-browser.mjs",
-      "sha256": "b75ad291d94484d6c7f158bc321b643793d3ee941223437bd909d3fd81ab5cd6"
+      "sha256": "e07787ec35d7ef14037ce044ce4e4242709da6e0afba986867fb69bfe3ef8b1a"
     },
     {
       "path": "scripts/verify-chat-thinking-lifecycle-zero-network.ts",
-      "sha256": "7e06381a9019db62aa684e74c129ab29e810b4ef4cb39b0542ec0d1409b2299c"
+      "sha256": "4a319eaaae13c658b7f80d2929b9d1c1a163de7d7b3cf01c55625d0c119630ad"
     },
     {
       "path": "scripts/verify-chat-typewriter-premium-lock.mjs",
@@ -137,7 +139,7 @@
     },
     {
       "path": "scripts/verify-chat-output-presentation-browser.mjs",
-      "sha256": "874aa87dc5db3abe2a8ae34f11e7804abe09cca106a70dbdf619570c4ade794f"
+      "sha256": "10fcf81795141089bebdc096921a70382c18b0b564f88266a01bf9ecf6dee39b"
     },
     {
       "path": "scripts/verify-agent-identity-runtime-contract.ts",

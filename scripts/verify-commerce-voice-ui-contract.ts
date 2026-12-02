@@ -9,8 +9,8 @@ const css=read('src/commerce/components/commerce-agent/voice-synthesis.css');
 const route=read('src/app/commerce/[...view]/page.tsx');
 const apiRoute=read('src/app/api/commerce/voice-synthesis/route.ts');
 
-assert.match(catalog,/['"]图片精修['"],\s*['"]数字人视频['"],\s*['"]爆款视频二创['"],\s*['"]语音合成['"]/u,'voice synthesis must be appended without moving existing tool indices 0-8');
-assert.match(workspace,/const TOOL_ICONS = \[[^\]]*UserRound, Play, Mic2\]/u,'voice icon must be appended at tool index 9');
+assert.match(catalog,/name:\s*['"]AI 角色['"],\s*action:\s*['"]roles['"]/u,'The current home quick tools must keep the roles entry');
+assert.match(workspace,/setVoiceOpen\(nextVoice\)/u,'Entering the voice route must open its workspace');
 assert.match(workspace,/9:['"]\/toolbox\/voice-synthesis['"]/u,'tool index 9 must navigate to voice synthesis');
 assert.match(route,/toolbox\/voice-synthesis/u,'Commerce catch-all must allow the exact voice route');
 assert.match(workspace,/nextVoice=url\.pathname===['"]\/toolbox\/voice-synthesis['"]/u,'workspace router must distinguish the voice studio');

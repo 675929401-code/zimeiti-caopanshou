@@ -44,7 +44,7 @@ export const PublishingV3EventSchema = z.object({id,operationId:id,kind:z.string
 export const PublishingV3OfficialLinksSchema = z.object({domesticKeys:https,internationalKeys:https,keyGuide:https,publishingGuide:https,pricing:https}).strict();
 export const PublishingV3StatusSchema = z.object({schemaReady:z.boolean(),configured:z.boolean(),environment:z.enum(["domestic","international"]),executionEnabled:z.boolean(),authorizationEnabled:z.boolean(),platform:z.literal("douyin"),message:text,links:PublishingV3OfficialLinksSchema}).strict();
 export type PublishingV3Status = z.infer<typeof PublishingV3StatusSchema>;
-export const PublishingV3CapabilitiesSchema = z.object({configured:z.boolean(),platforms:z.array(z.object({platform:z.literal("douyin"),name:z.string().max(100),publishSupported:z.boolean(),contentTypes:z.array(z.enum(["image","video"])),maxImages:z.number().int(),maxImageBytes:z.number().int(),maxVideoBytes:z.number().int(),maxVideoDurationSeconds:z.number(),maxTitle:z.number().int(),maxBody:z.number().int(),maxTotal:z.number().int(),maxTopics:z.number().int()}).strict())}).strict();
+export const PublishingV3CapabilitiesSchema = z.object({configured:z.boolean(),platforms:z.array(z.object({platform:z.literal("douyin"),name:z.string().max(100),publishSupported:z.boolean(),supportsShortTitle:z.boolean().optional(),contentTypes:z.array(z.enum(["image","video"])),maxImages:z.number().int(),maxImageBytes:z.number().int(),maxVideoBytes:z.number().int(),maxVideoDurationSeconds:z.number(),maxTitle:z.number().int(),maxBody:z.number().int(),maxTotal:z.number().int(),maxTopics:z.number().int()}).strict())}).strict();
 export const PublishingV3UserActionSchema = z.object({operationId:id,shortLink:https,schemeUrl:z.string().max(4096).refine(value=>/^snssdk1128:\/\//.test(value)||isPublishingSafeHttps(value)),expiresAt:stamp.nullable()}).strict();
 export type PublishingV3UserAction = z.infer<typeof PublishingV3UserActionSchema>;
 export const PublishingV3ResourceSchema = z.enum(["status","capabilities","auth-session","bindings","assets","intents","operations","events","user-action"]);
@@ -56,13 +56,31 @@ export const PublishingV3MutationSchema = z.object({ok:z.literal(true),session:P
 export type PublishingV3Mutation = z.infer<typeof PublishingV3MutationSchema>;
 
 /** Fixed upstream Douyin projection: native topics are parsed from wire body. */
-export function preparePublishingV3Content(input:{title:string;body:string;topics:readonly string[];options:z.infer<typeof PublishingV3OptionsSchema>}) {
+export function douyinDeclaresOption(schema: Record<string, unknown> | undefined, field: string): boolean {
+  const fields = schema?.properties;
+  return !!fields && typeof fields === "object" && Object.hasOwn(fields, field);
+}
+
+/** Stored edits use stable keys. Only declared provider fields leave the server. */
+export function douyinWireOptions(schema: Record<string, unknown>, input: z.infer<typeof PublishingV3OptionsSchema>) {
+  const wire: Record<string, string | number> = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (value === undefined || (key === "short_title" && value === "")) continue;
+    const field = key === "private_status" && douyinDeclaresOption(schema, "visibility_type") ? "visibility_type" : key;
+    if (!douyinDeclaresOption(schema, field)) return null;
+    wire[field] = value;
+  }
+  return wire;
+}
+
+export function preparePublishingV3Content(input:{title:string;body:string;topics:readonly string[];options:z.infer<typeof PublishingV3OptionsSchema>}, supportsShortTitle?: boolean) {
   const common=prepareNativePluginContent("douyin",input.title,input.body,input.topics);
   const errors=[...common.errors];
   if(common.title.length+common.desc.length>1000)errors.push("抖音标题与去话题正文合计最多1000字符");
   if(common.topics.length>5)errors.push("抖音正文和标签合计最多5个话题");
   if(common.topics.some(topic=>!/^\w[\w\p{Script=Han}]*$|^[\p{Script=Han}][\w\p{Script=Han}]*$/u.test(topic)))errors.push("抖音话题只能包含汉字、英文字母、数字和下划线，请修正空格或特殊符号");
-  if(common.title.length>12 && !input.options.short_title?.trim())errors.push("标题超过12字符时，请填写最多12字符的抖音短标题");
+  if(supportsShortTitle === false && input.options.short_title?.trim())errors.push("当前抖音通道使用作品标题，请清除旧草稿中的单独短标题");
+  if(supportsShortTitle && common.title.length>12 && !input.options.short_title?.trim())errors.push("标题超过12字符时，请填写最多12字符的抖音短标题");
   return {...common,body:appendPublishingTopics(common.desc,common.topics),errors:[...new Set(errors)]};
 }
 export function validatePublishingV3Media(contentType:"image"|"video",media:readonly {role:string;fileName:string;type:string;size:number;duration?:number}[],cover?:{fileName:string;type:string;size:number}) {

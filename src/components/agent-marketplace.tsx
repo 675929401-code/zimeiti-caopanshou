@@ -308,6 +308,7 @@ export function AgentMarketplace() {
   const verifiedSelection = useRef<string | null>(null);
   const currentRead = catalogRead?.slot === navigationMenu && catalogRead.value.identityKey === learnerPermissionIdentityKey
     ? catalogRead.value : null;
+  const [animateFirstVisit] = useState(() => !navigationMenu.publicCatalog && navigationMenu.catalogCheckedAt === 0);
   const savedPublic = navigationMenu.publicCatalog;
   const showingPublicReturn = memberPermission.status === "ready" && memberPermission.snapshot?.integrityValid === true
     && savedPublic?.identityKey === learnerPermissionIdentityKey && savedPublic.agentIds.size > 0
@@ -389,7 +390,7 @@ export function AgentMarketplace() {
         const publicIds = Array.isArray(payload.publicReturnIds)
           ? payload.publicReturnIds.filter((id): id is string => typeof id === "string" && agentIds.has(id)) : [];
         navigationMenu.publicCatalog = publicIds.length > 0
-          ? { identityKey, checkedAt: Date.now(), agentIds: new Set(publicIds),
+          ? { identityKey, checkedAt: Date.now(), etag: response.headers.get("etag"), agentIds: new Set(publicIds),
               navigationKeys: new Set([...navigationKeys].filter(key => key !== "自用" && !isIndependentAgentCategoryKey(key))) }
           : null;
         setLearnerPermissionSnapshot({
@@ -2722,8 +2723,8 @@ export function AgentMarketplace() {
                   key={agent.id}
                   data-agent-card-id={agent.id}
                   data-agent-display-category={displayCategoryForAgent(agent)}
-                  className={`group/agent relative overflow-hidden select-none ${idx < MARKETPLACE_ANIMATED_CARD_COUNT ? "animate-card-enter" : ""} ${isAgentDragging ? "opacity-40 scale-95" : ""} ${isAgentDragOver && editMode && isAdmin ? "ring-2 ring-[var(--primary)] ring-offset-1 rounded-xl" : ""}`}
-                  style={{ animationDelay: idx < MARKETPLACE_ANIMATED_CARD_COUNT ? `${idx * 0.04}s` : undefined, touchAction: 'manipulation' }}
+                  className={`group/agent relative overflow-hidden select-none ${animateFirstVisit && idx < MARKETPLACE_ANIMATED_CARD_COUNT ? "animate-card-enter" : ""} ${isAgentDragging ? "opacity-40 scale-95" : ""} ${isAgentDragOver && editMode && isAdmin ? "ring-2 ring-[var(--primary)] ring-offset-1 rounded-xl" : ""}`}
+                  style={{ animationDelay: animateFirstVisit && idx < MARKETPLACE_ANIMATED_CARD_COUNT ? `${idx * 0.04}s` : undefined, touchAction: 'manipulation' }}
                   {...(editMode && isAdmin ? {
                     draggable: true,
                     onDragStart: () => handleAgentDragStart(agent.id),

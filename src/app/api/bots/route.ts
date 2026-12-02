@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { hasCurrentSelfUseGrant, requiresOwnerAgentAccess, uniqueAgentCategory } from "@/lib/agent-catalog-lifecycle";
 import { getBotsCache, setBotsCache } from "@/lib/bots-cache";
@@ -75,6 +76,22 @@ function formatAgent(agent: AgentRecord) {
   };
 }
 
+async function readCatalogAccess(request: NextRequest, token: string | null) {
+  const payload = token ? await verifyToken(token) : null;
+  if (!payload?.userId) return { isAdmin: false, ownerSelfUse: false, allowedNavigationKeys: null };
+  const [isAdmin, permission] = await Promise.all([
+    payload.role === "admin" ? canReadOwnerInternalAgentCatalog(request) : false,
+    readMemberPermissionSnapshot(payload.userId, { knownRole: payload.role }),
+  ]);
+  if (permission.authorityStatus !== "ready" || !permission.integrityValid) {
+    throw new Error(`MEMBER_PERMISSION_${permission.authorityStatus.toUpperCase()}`);
+  }
+  const ownerSelfUse = isAdmin && hasCurrentSelfUseGrant(permission);
+  const allowedNavigationKeys = new Set(permission.agentNavigationKeys);
+  if (!ownerSelfUse) allowedNavigationKeys.delete("自用");
+  return { isAdmin, ownerSelfUse, allowedNavigationKeys };
+}
+
 export async function GET(request: NextRequest) {
   try {
     const url = new URL(request.url);
@@ -85,26 +102,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(cached, { headers: { "X-Cache": "HIT" } });
     }
 
-    const { agents, categories } = await getData();
-
-    let isAdmin = false;
-    let ownerSelfUse = false;
-    let allowedNavigationKeys: Set<string> | null = null;
-    if (token) {
-      const payload = await verifyToken(token);
-      if (payload?.userId) {
-        if (payload.role === "admin") {
-          isAdmin = await canReadOwnerInternalAgentCatalog(request);
-        }
-        const permission = await readMemberPermissionSnapshot(payload.userId, { knownRole: payload.role });
-        if (permission.authorityStatus !== "ready" || !permission.integrityValid) {
-          throw new Error(`MEMBER_PERMISSION_${permission.authorityStatus.toUpperCase()}`);
-        }
-        ownerSelfUse = isAdmin && hasCurrentSelfUseGrant(permission);
-        allowedNavigationKeys = new Set(permission.agentNavigationKeys);
-        if (!ownerSelfUse) allowedNavigationKeys.delete("自用");
-      }
-    }
+    const [{ agents, categories }, { isAdmin, ownerSelfUse, allowedNavigationKeys }] = await Promise.all([
+      getData(),
+      readCatalogAccess(request, token),
+    ]);
 
     const visibleAgents = agents.filter((agent) => {
       if (agent.deleted_at != null) return false;
@@ -162,6 +163,17 @@ export async function GET(request: NextRequest) {
     const result = url.searchParams.get("shape") === "agents"
       ? { agents: formattedAgents, navigationKeys: allowedNavigationKeys ? [...allowedNavigationKeys] : null, previews, publicReturnIds }
       : { bots: formattedAgents, agents: formattedAgents, navigationKeys: allowedNavigationKeys ? [...allowedNavigationKeys] : null };
+    if (token && url.searchParams.get("shape") === "agents") {
+      // The validator describes this authorized projection, including its access flags.
+      const body = JSON.stringify(result);
+      const opaqueTag = '"' + createHash("sha256").update(body).digest("base64url") + '"';
+      const headers = { ETag: `W/${opaqueTag}`, "Cache-Control": "private, no-store", Vary: "Authorization, Cookie" };
+      const validators = request.headers.get("if-none-match")?.split(",") ?? [];
+      if (validators.some(value => value.trim() === "*" || value.trim().replace(/^W\//, "") === opaqueTag)) {
+        return new Response(null, { status: 304, headers });
+      }
+      return new Response(body, { headers: { ...headers, "Content-Type": "application/json" } });
+    }
     if (cacheKey) setBotsCache(cacheKey, result);
     return NextResponse.json(result, token ? { headers: { "Cache-Control": "private, no-store" } } : undefined);
   } catch (error) {

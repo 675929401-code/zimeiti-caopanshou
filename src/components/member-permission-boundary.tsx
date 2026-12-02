@@ -12,6 +12,7 @@ import {
   type MemberPermissionSnapshot,
 } from "@/lib/member-permissions";
 import type { MarketplaceNavigationEntry } from "@/lib/marketplace-navigation-version";
+import { getClientBootstrapAgentCatalog } from "@/lib/client-bootstrap-cache";
 import { createClientAccountScope } from "@/lib/client-account-scope";
 import { MAIN_SITE_LOGIN, requiresMainSiteSignIn } from "@/lib/auth-route-boundary";
 
@@ -22,6 +23,7 @@ type NavigationMenu = {
 };
 export const PUBLIC_CATALOG_DISPLAY_MS = 120_000;
 type PublicCatalogDisplay = {
+  etag: string | null;
   identityKey: string;
   checkedAt: number;
   agentIds: Set<string>;
@@ -47,6 +49,7 @@ const MemberPermissionContext = createContext<ClientPermissionState>({
 
 export function MemberPermissionProvider({ children }: { children: React.ReactNode }) {
   const { state } = useApp();
+  const pathname = usePathname();
   const scopeOwner = useRef(createClientAccountScope());
   const scope = scopeOwner.current.prepare(state.auth);
   useLayoutEffect(() => scopeOwner.current.activate(scope), [scope]);
@@ -104,6 +107,51 @@ export function MemberPermissionProvider({ children }: { children: React.ReactNo
   const featureKeys = permission?.featureNavigationKeys.join("|");
   const navigationMenu = useMemo<NavigationMenuSlot>(() => ({ current: null, catalogCheckedAt: 0, publicCatalog: null }),
     [scope, permission?.revision, permission?.checksum, agentKeys, featureKeys, state.auth.user?.role]);
+  // Refresh only a previously viewed catalog in a visible secondary workspace.
+  // A changed permission or catalog drops the old projection before a return.
+  const awayFromMarketplace = !!pathname && pathname !== "/";
+  useEffect(() => {
+    if (!awayFromMarketplace || !scope || !permission?.integrityValid || !navigationMenu.publicCatalog?.etag) return;
+    let active = true;
+    let timer: number;
+    let pending = false;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      const saved = navigationMenu.publicCatalog;
+      if (!active || !saved || pending || document.visibilityState !== "visible") return;
+      timer = window.setTimeout(check, Math.max(0, saved.checkedAt + PUBLIC_CATALOG_DISPLAY_MS - 20_000 - Date.now()));
+    };
+    async function check() {
+      const saved = navigationMenu.publicCatalog;
+      if (!saved || pending || !scope?.isCurrent() || document.visibilityState !== "visible") return;
+      pending = true;
+      try {
+        const response = await getClientBootstrapAgentCatalog(scope.token, { force: true });
+        if (!active || !scope.isCurrent() || navigationMenu.publicCatalog !== saved) return;
+        if (response.ok && saved.etag && response.headers.get("etag") === saved.etag) {
+          saved.checkedAt = Date.now();
+        } else {
+          navigationMenu.publicCatalog = null;
+          navigationMenu.catalogCheckedAt = 0;
+        }
+      } catch {
+        if (active && scope.isCurrent() && navigationMenu.publicCatalog === saved) {
+          navigationMenu.publicCatalog = null;
+          navigationMenu.catalogCheckedAt = 0;
+        }
+      } finally {
+        pending = false;
+        schedule();
+      }
+    }
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [awayFromMarketplace, scope, permission?.integrityValid, navigationMenu]);
   const value = useMemo<ClientPermissionState>(() => ({
     navigationMenu,
     status: scope ? result?.epoch === scope.epoch ? result.status : "loading" : "anonymous",

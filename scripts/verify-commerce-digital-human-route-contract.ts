@@ -14,11 +14,11 @@ const hotStyles=read('src/commerce/components/commerce-agent/hot-video-remix.css
 const page=read('src/app/digital-human/page.tsx');
 const generateRoute=read('src/app/api/digital-human/generate/route.ts');
 
-assert.match(route,/export \{default\} from ['"]@\/app\/digital-human\/page['"]/u,'Commerce route must reuse the main digital-human page and its single state machine');
+assert.match(route,/redirect\(['"]\/commerce\/toolbox\/video-generation['"]\)/u,'Retired commerce bookmarks must lead to the video workbench');
 assert.match(catchAll,/toolbox\/hot-video-remix/u,'hot remix must be an allowed Commerce workspace route');
 assert.doesNotMatch(catchAll,/toolbox\/digital-human/u,'digital human must remain a real static route rather than a second workspace implementation');
-assert.match(catalog,/['"]数字人视频['"],\s*['"]爆款视频二创['"]/u,'new tools must be appended to the existing catalog');
-assert.match(workspace,/window\.location\.href\s*=\s*['"]\/commerce\/toolbox\/digital-human['"]/u,'digital human must use a full-page navigation to the shared page');
+assert.doesNotMatch(catalog,/name:\s*['"]数字人视频['"]/u,'The retired commerce digital human tool must stay out of the home tool list');
+assert.doesNotMatch(workspace,/window\.location\.href\s*=\s*['"]\/commerce\/toolbox\/digital-human['"]/u,'The workspace must not open the retired route');
 assert.match(page,/pathname\.startsWith\(['"]\/commerce\/['"]\)\s*\?\s*['"]\/commerce['"]\s*:\s*['"]\/['"]/u,'shared digital-human page must preserve the Commerce return context');
 assert.match(workspace,/['"]\/toolbox\/hot-video-remix['"]/u,'hot remix must be wired into the Commerce workspace router');
 assert.match(workspace,/HotVideoRemixStudio/u,'hot remix workspace must render a functioning studio rather than a dead link');

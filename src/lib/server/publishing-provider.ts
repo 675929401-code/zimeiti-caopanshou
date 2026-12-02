@@ -1,4 +1,5 @@
 import "server-only";
+import { douyinWireOptions, PublishingV3OptionsSchema } from "../publishing-v3-contract";
 import { validatePublishingProviderOptions } from '../publishing-option-schema';
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -367,13 +368,24 @@ export class PublishingProvider {
     if (result.platform !== type || result.items.some(item => item.platformWorkId && item.platformWorkId !== workId)) fail("PROVIDER_SCOPE_DENIED");
     return result;
   }
-  async createPublishFlow(input: PublishingProviderFlowInput, operationId: string) {
+  async createPublishFlow(input: PublishingProviderFlowInput, operationId: string, optionFormat: "provider" | "douyin-intent" = "provider") {
     const body = validated(flowInput, input);
     body.items.forEach(item => this.requireScope("accountIds", item.accountId));
     const metadata = await this.readCapabilities();
     for (const item of body.items) {
       const capability = metadata.find(entry => entry.platform === item.platform);
       const publish = capability?.capabilities.publish as Record<string, unknown> | undefined;
+      if (optionFormat === "douyin-intent") {
+        if (item.platform !== "douyin" || !capability) fail("PROVIDER_INPUT_INVALID");
+        const options = validated(PublishingV3OptionsSchema, item.option ?? {});
+        const wire = douyinWireOptions(capability.optionSchema, options);
+        if (!wire) fail("PROVIDER_INPUT_INVALID");
+        item.option = wire;
+      }
+      // A previously prepared Douyin request may still carry the old privacy key.
+      // Reject an incompatible frozen request even if the provider accepts extra JSON fields.
+      if (item.platform === "douyin" && item.option && Object.keys(item.option).some(key =>
+        !Object.hasOwn((capability?.optionSchema.properties ?? {}) as object, key))) fail("PROVIDER_INPUT_INVALID");
       if (!capability || publish?.supported !== true || !validatePublishingProviderOptions(capability.optionSchema, item.option ?? {})) fail("PROVIDER_INPUT_INVALID");
     }
     await this.grant({ kind: "create_flow", subject: body.flowId ?? operationId, operationId }, body);

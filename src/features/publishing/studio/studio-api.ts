@@ -93,7 +93,10 @@ export async function readStudioHistory(): Promise<StudioHistoryItem[]> {
 }
 export function projectStudioGenericRecord(input: unknown): StudioHistoryItem {
   const value = PublishingGenericTargetSchema.parse(input)
-  return { id: value.id, operationId: value.operationId, title: value.title || '发布内容', platform: value.platform, accountName: value.accountName, state: value.state, createdAt: value.createdAt, publishAt: value.publishAt, revision: value.revision, transport: 'generic_api', url: value.workLink ?? undefined, evidence: value.state === 'published' ? 'provider_reported' : undefined, message: value.errorCode ?? undefined, availableActions: value.availableActions }
+  const state = value.state === 'published'
+    ? !value.workLink ? 'awaiting_verification' : value.platform === 'wxGzh' ? 'platform_draft_delivered' : 'published'
+    : value.state
+  return { id: value.id, operationId: value.operationId, title: value.title || '发布内容', platform: value.platform, accountName: value.accountName, state, createdAt: value.createdAt, publishAt: value.publishAt, revision: value.revision, transport: 'generic_api', url: value.workLink ?? undefined, evidence: state === 'published' || state === 'platform_draft_delivered' ? 'provider_reported' : undefined, message: value.errorCode ?? undefined, availableActions: value.availableActions }
 }
 export async function readCompleteStudioHistoryRange(query: StudioHistoryQuery, isCurrent: () => boolean) {
   const queryPage = { from: query.from, to: query.to, page: 1, pageSize: 100 }

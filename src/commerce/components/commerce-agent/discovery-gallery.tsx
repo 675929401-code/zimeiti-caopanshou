@@ -15,9 +15,10 @@ const icons={image:ImageIcon,video:Video,canvas:Grid2X2};
 function DiscoveryMediaFallback({label,className,style}:{label:string;className?:string;style?:CSSProperties}){
  return <span className={`cd-media-fallback${className?` ${className}`:''}`} style={style} role="img" aria-label={`${label}暂不可预览`}><ImageIcon size={24}/><small>预览准备中</small></span>;
 }
-function SafeDiscoveryImage({src,alt,className,style,loading='lazy'}:{src:string;alt:string;className?:string;style?:CSSProperties;loading?:'eager'|'lazy'}){
- const [failed,setFailed]=useState(!src);useEffect(()=>setFailed(!src),[src]);
- return failed?<DiscoveryMediaFallback label={alt} className={className} style={style}/>:<img src={src} alt={alt} className={className} style={style} loading={loading} onError={()=>setFailed(true)}/>;
+function SafeDiscoveryImage({src,alt,className,style,loading='lazy',preview=false,priority=false}:{src:string;preview?:boolean;priority?:boolean;alt:string;className?:string;style?:CSSProperties;loading?:'eager'|'lazy'}){
+ const [failedSrc,setFailedSrc]=useState(''),[originalSrc,setOriginalSrc]=useState('');
+ const thumbnail=preview&&originalSrc!==src;
+ return !src||failedSrc===src?<DiscoveryMediaFallback label={alt} className={className} style={style}/>:<img src={thumbnail?src+'?preview=480-v1':src} alt={alt} className={className} style={style} loading={loading} fetchPriority={priority?'high':'auto'} onError={()=>thumbnail?setOriginalSrc(src):setFailedSrc(src)}/>;
 }
 function SafeDiscoveryVideo({src,poster,className}:{src:string;poster?:string;className?:string}){
  const [failed,setFailed]=useState(!src);useEffect(()=>setFailed(!src),[src]);
@@ -29,18 +30,97 @@ async function request<T>(url:string,owner:string,body?:unknown,signal?:AbortSig
   let data;try{data=await response.json();}catch{throw new DiscoveryRequestError('网络响应不完整，操作结果尚未确认；请重试继续同一次操作。');}if(!response.ok)throw new DiscoveryRequestError(data.error||'案例暂时无法读取，请重试',data.issues||[]);return data;
 }
 function message(error:unknown){return error instanceof TypeError?'网络暂时中断，操作结果尚未确认；请重试继续同一次操作。':error instanceof Error?error.message:'操作暂时未完成，请重试';}
+type CardBox = {left:number; top:number; width:number; height:number};
+const galleryGap = 8;
+let homeEntrancePlayed = false;
+
+function arrangeCards(items:DiscoveryItem[], gridWidth:number, columns:number, compact=false) {
+ const width = Math.max(1, (gridWidth - (columns - 1) * galleryGap) / columns);
+ const heights:number[] = Array(columns).fill(0);
+ const positions = new Map<string,CardBox>();
+ for (const item of items) {
+  const column = heights.indexOf(Math.min(...heights));
+  const height = compact ? Math.min(width, 144) : item.coverWidth && item.coverHeight ? width * item.coverHeight / item.coverWidth : width;
+  positions.set(item.id, {left:column * (width + galleryGap), top:heights[column], width, height});
+  heights[column] += height + galleryGap;
+ }
+ return {positions, height:Math.max(0, Math.max(...heights) - galleryGap)};
+}
 export function DiscoveryGallery({ownerKey,onApply,onNavigateCanvas,onNotice,favoritesOnly=false,fixedKind,hasOtherFavorites=false}:{fixedKind?:'image'|'video';hasOtherFavorites?:boolean;favoritesOnly?:boolean;ownerKey:string;onApply:(draft:DiscoveryDraft,signal?:AbortSignal)=>Promise<void>;onNavigateCanvas:(id:string)=>Promise<unknown>;onNotice:(text:string)=>void}){
  const [catalog,setCatalog]=useState<Catalog|null>(null),[error,setError]=useState(''),[retry,setRetry]=useState(0),[tab,setTab]=useState('发现'),[selected,setSelected]=useState<DiscoveryItem|null>(null),[liked,setLiked]=useState<string[]>([]);
  const [search,setSearch]=useState('');
  const busyLikes=useRef(new Set<string>()),pendingLikes=useRef(new Map<string,boolean>()),alive=useRef(true),grid=useRef<HTMLDivElement>(null),[gridWidth,setGridWidth]=useState(0),[columnCount,setColumnCount]=useState(5);
  useLayoutEffect(()=>{if(!grid.current)return;const observer=new ResizeObserver(entries=>{setGridWidth(entries[0].contentRect.width);setColumnCount(fixedKind?(entries[0].contentRect.width<340?1:2):window.innerWidth<1024?2:5);});observer.observe(grid.current);return()=>observer.disconnect();},[catalog,fixedKind]);
- useEffect(()=>{alive.current=true;const ac=new AbortController();setError('');request<Catalog>('/api/commerce/v1/discover/home',ownerKey,undefined,ac.signal).then(data=>{if(!ac.signal.aborted){setCatalog(data);setLiked(data.likedIds);}}).catch(e=>{if(!ac.signal.aborted)setError(message(e));});return()=>{alive.current=false;ac.abort();};},[ownerKey,retry]);
+ useEffect(()=>{alive.current=true;const ac=new AbortController();setError('');request<Catalog>('/api/commerce/v1/discover/home?view=cards',ownerKey,undefined,ac.signal).then(data=>{if(!ac.signal.aborted){setCatalog(data);setLiked(data.likedIds);}}).catch(e=>{if(!ac.signal.aborted)setError(message(e));});return()=>{alive.current=false;ac.abort();};},[ownerKey,retry]);
  const items=useMemo(()=>{
   if(!catalog)return [];const kind=fixedKind||({'视频':'video','图片':'image','画布':'canvas'} as Record<string,DiscoveryKind>)[tab];
-  const ordered=catalog.items.map(item=>({item,index:catalog.order[item.kind].indexOf(item.id)})).sort((a,b)=>a.index-b.index||(b.item.sourceCreatedAt||'').localeCompare(a.item.sourceCreatedAt||''));const order=ordered.filter(({item})=>!kind||item.kind===kind).map(({item})=>item.id);
-  return order.map(id=>catalog.items.find(item=>item.id===id)).filter((v):v is DiscoveryItem=>!!v&&(!favoritesOnly||liked.includes(v.id))&&(!search.trim()||(v.title+' '+v.description).includes(search.trim())));
+  const ranks = new Map<string,number>();
+  for (const ids of Object.values(catalog.order)) ids.forEach((id,index)=>ranks.set(id,index));
+  const query=search.trim();
+  return catalog.items.filter(item=>(!kind||item.kind===kind)&&(!favoritesOnly||liked.includes(item.id))&&(!query||(item.title+' '+item.description).includes(query)))
+   .sort((a,b)=>(ranks.get(a.id)??-1)-(ranks.get(b.id)??-1)||(b.sourceCreatedAt||'').localeCompare(a.sourceCreatedAt||''));
  },[catalog,tab,search,favoritesOnly,liked,fixedKind]);
- const layout=useMemo(()=>{const columns=columnCount,width=Math.max(1,(gridWidth-(columns-1)*8)/columns),heights=Array(columns).fill(0),positions=new Map<string,{left:number;top:number;width:number;height:number}>();for(const item of items){const column=heights.indexOf(Math.min(...heights)),height=item.coverWidth&&item.coverHeight?width*item.coverHeight/item.coverWidth:width;positions.set(item.id,{left:column*(width+8),top:heights[column],width,height});heights[column]+=height+8;}return {positions,height:Math.max(0,Math.max(...heights)-8)};},[items,gridWidth,columnCount]);
+ const layout = useMemo(()=>arrangeCards(items,gridWidth,columnCount),[items,gridWidth,columnCount]);
+ useLayoutEffect(()=>{
+  const element = grid.current;
+  if (!element || !gridWidth || !items.length || favoritesOnly || fixedKind || homeEntrancePlayed) return;
+  if (tab !== '发现' || search || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+   homeEntrancePlayed = true;
+   return;
+  }
+  const introItems = items.slice(0, columnCount * 4);
+  const compact = arrangeCards(introItems, gridWidth, columnCount, true);
+  const animations:Animation[] = [];
+  let cancelled = false;
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  function stopAnimations() {
+   cancelled = true;
+   for (const animation of animations) animation.cancel();
+  }
+  function playEntrance() {
+   if (homeEntrancePlayed) return;
+   homeEntrancePlayed = true;
+   if (motion.matches) return;
+   const columns = new Map<number,Animation[]>();
+   for (const [index,item] of introItems.entries()) {
+    const card = element!.children[index];
+    const start = compact.positions.get(item.id);
+    const end = layout.positions.get(item.id);
+    if (!(card instanceof HTMLElement) || !card.animate || !start || !end) continue;
+    const animation = card.animate([
+     { transform:`translate3d(${start.left-end.left}px,${start.top-end.top}px,0)`, height:`${start.height}px` },
+     { transform:'translate3d(0,0,0)', height:`${end.height}px` },
+    ], {duration:300, easing:'cubic-bezier(0.4, 0, 0.2, 1)'});
+    animation.pause();
+    animation.currentTime=0;
+    animations.push(animation);
+    const column = Math.round(end.left / (end.width + galleryGap));
+    if (!columns.has(column)) columns.set(column, []);
+    columns.get(column)!.push(animation);
+   }
+   for (const [column, cards] of columns) {
+    const cover = element!.children[column]?.querySelector('img');
+    let started=false;
+    const settle=()=>{
+     if(cancelled||started)return;
+     started=true;
+     for(const animation of cards)animation.play();
+    };
+    if(!cover||typeof cover.decode!=='function'||(cover.complete&&cover.naturalWidth>0))settle();
+    else {
+     void cover.decode().then(settle,settle);
+    }
+   }
+  }
+  const bounds=element.getBoundingClientRect();
+  const observer = new IntersectionObserver(([entry])=>{
+   if (entry.isIntersecting) {observer.disconnect();playEntrance();}
+  });
+  if (bounds.top < window.innerHeight && bounds.bottom > 0) playEntrance();
+  else observer.observe(element);
+  motion.addEventListener('change',stopAnimations);
+  return ()=>{observer.disconnect();motion.removeEventListener('change',stopAnimations);stopAnimations();};
+ },[items,gridWidth,columnCount,layout,favoritesOnly,fixedKind,tab,search]);
  async function like(item:DiscoveryItem){
   if(busyLikes.current.has(item.id))return;busyLikes.current.add(item.id);const desired=pendingLikes.current.get(item.id)??!liked.includes(item.id);pendingLikes.current.set(item.id,desired);
   try{const result=await request<{liked:boolean}>('/api/commerce/v1/discover/items/'+item.id+'/events',ownerKey,{liked:desired});if(!alive.current)return;pendingLikes.current.delete(item.id);setLiked(current=>result.liked?[...new Set([...current,item.id])]:current.filter(id=>id!==item.id));}
@@ -48,7 +128,7 @@ export function DiscoveryGallery({ownerKey,onApply,onNavigateCanvas,onNotice,fav
  }
  return <section className="ca-discovery-gallery" aria-label={fixedKind?'收藏的发现案例':'发现案例'}>{!fixedKind&&<div className="ca-tabs" role="tablist" aria-label="发现分类">{['发现','视频','图片','画布'].map(name=><button key={name} role="tab" aria-selected={tab===name} className={tab===name?'selected':''} onClick={()=>setTab(name)}>{name}</button>)}<input type="search" aria-label="搜索发现作品" value={search} placeholder="搜索作品" onChange={e=>setSearch(e.target.value)}/></div>}
   {catalog&&!items.length&&!error&&!hasOtherFavorites&&(fixedKind?<div className="cs-favorites-empty" role="status"><ImageIcon aria-hidden size={56}/><p>{fixedKind==='image'?'还没有收藏的图片任务。收藏右侧任务后会出现在这里。':'暂无收藏的视频'}</p></div>:<p role="status">{favoritesOnly?'暂无符合条件的收藏案例':'没有符合条件的作品'}</p>)}
-  {error?<div role="alert">{error}<button onClick={()=>setRetry(v=>v+1)}>重新加载案例</button></div>:!catalog?<p role="status">正在加载案例…</p>:<div ref={grid} className="cd-gallery-grid" style={{height:layout.height}}>{items.map(item=>{const Icon=icons[item.kind];return <article className="cd-card" style={layout.positions.get(item.id)} key={item.id} data-discovery-id={item.id} data-kind={item.kind}><button className="cd-card-open" onClick={()=>setSelected(item)} aria-label={'查看案例：'+item.title}><SafeDiscoveryImage src={localUrl(item.coverUrl)} alt={item.title} className="cd-card-media" style={{aspectRatio:item.coverWidth&&item.coverHeight?item.coverWidth/item.coverHeight:undefined}}/><span><Icon size={13}/><b>{item.title}{item.description&&' | '+item.description}</b></span></button><button className={'cd-like '+(liked.includes(item.id)?'selected':'')} aria-label={(liked.includes(item.id)?'取消收藏：':'收藏：')+item.title} onClick={()=>void like(item)}><Heart size={14} fill={liked.includes(item.id)?'currentColor':'none'}/>{item.sourceLikes+(liked.includes(item.id)?1:0)}</button></article>;})}</div>}
+  {error?<div role="alert">{error}<button onClick={()=>setRetry(v=>v+1)}>重新加载案例</button></div>:!catalog?<p role="status">正在加载案例…</p>:<div ref={grid} className="cd-gallery-grid" style={{height:layout.height}}>{gridWidth>0&&items.map((item,index)=>{const Icon=icons[item.kind];return <article className="cd-card" style={layout.positions.get(item.id)} key={item.id} data-discovery-id={item.id} data-kind={item.kind}><button className="cd-card-open" onClick={()=>setSelected(item)} aria-label={'查看案例：'+item.title}><SafeDiscoveryImage src={localUrl(item.coverUrl)} alt={item.title} className="cd-card-media" preview priority={!favoritesOnly&&index<columnCount} style={{aspectRatio:item.coverWidth&&item.coverHeight?item.coverWidth/item.coverHeight:undefined}}/><span><Icon size={13}/><b>{item.title}{item.description&&' | '+item.description}</b></span></button><button className={'cd-like '+(liked.includes(item.id)?'selected':'')} aria-label={(liked.includes(item.id)?'取消收藏：':'收藏：')+item.title} onClick={()=>void like(item)}><Heart size={14} fill={liked.includes(item.id)?'currentColor':'none'}/>{item.sourceLikes+(liked.includes(item.id)?1:0)}</button></article>;})}</div>}
   {selected&&<DiscoveryDialog key={selected.id} initial={selected} ownerKey={ownerKey} liked={liked.includes(selected.id)} onLike={()=>void like(selected)} onClose={()=>setSelected(null)} onApply={onApply} onNavigateCanvas={onNavigateCanvas} onNotice={onNotice}/>}
  </section>;
 }
