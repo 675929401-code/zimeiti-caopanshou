@@ -2,13 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { MembershipRefundReview } from "@/components/admin/membership-refund-review";
 
 type Order = {
   id: string;
   trade_order_id: string;
   memberName?: string | null;
   memberAccount?: string | null;
-  type: "cash" | "credits";
+  type: "cash" | "credits" | "membership";
+  membership?: { name: string; points: number; cashAmount: number } | null;
+  membership_assignment_id?: string | null;
   amount: number;
   credits_amount: number | null;
   payment_provider: string | null;
@@ -80,6 +83,8 @@ function walletValue(wallet: string, value: number | null): string {
 }
 
 function orderSettlement(order: Order): string {
+  if (order.type === "membership" && order.settlementStatus === "reconciliation_required") return "会员开通待核对";
+  if (order.type === "membership" && order.status === "paid") return order.membership_assignment_id ? "会员已开通" : "会员开通待核对";
   if (order.status !== "paid") return ORDER_STATES[order.status] || "状态待核对";
   if (order.settlementStatus === "credited") return "钱包已到账";
   if (order.settlementStatus === "unavailable") return "到账凭证暂不可读";
@@ -88,7 +93,7 @@ function orderSettlement(order: Order): string {
 
 function canRequestRefund(order: Order): boolean {
   const walletAmount = order.type === "credits" ? order.credits_amount : order.amount;
-  return order.status === "paid" && order.settlementStatus === "credited" && order.payment_provider === "xunhupay"
+  return order.type !== "membership" && order.status === "paid" && order.settlementStatus === "credited" && order.payment_provider === "xunhupay"
     && Number.isFinite(order.amount) && order.amount > 0
     && walletAmount != null && Number.isFinite(walletAmount) && walletAmount > 0;
 }
@@ -404,9 +409,9 @@ export function PaymentReconciliationWorkspace({
           </label>}
         </form>
         {inquiryMessage && <p role="alert" className="text-sm">{inquiryMessage}</p>}
-        {inquiry && <div className="rounded-md border border-[var(--border)] px-3 py-2 text-sm" role="status">
+        {inquiry && <><div className="rounded-md border border-[var(--border)] px-3 py-2 text-sm" role="status">
           <p className="font-semibold">原单 {inquiry.orderId} · {orderSettlement(inquiry.order)}</p>
-          <p className="mt-1">历史流水 · {LEGACY_STATES[inquiry.legacy]}。</p>
+          {inquiry.order.type !== "membership" && <p className="mt-1">历史流水 · {LEGACY_STATES[inquiry.legacy]}。</p>}
           <p className="mt-1">退款记录 · {inquiry.refund ? REFUND_LABELS[inquiry.refund.state] || "退款状态待核对" : inquiry.order.status === "refunded" ? "订单记载已退款" : "暂无退款记录"}。</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <span>{channelHint(inquiry)}</span>
@@ -416,7 +421,10 @@ export function PaymentReconciliationWorkspace({
           {inquiry.order.status !== "refunded" && inquiry.order.settlementStatus !== "credited" && <p className="mt-1">
             如果渠道已收款，请让渠道重送原签名回调，并按同一订单号核对到账。
           </p>}
-        </div>}
+        </div>
+        {inquiry.order.type === "membership" && <MembershipRefundReview key={inquiry.orderId}
+          orderId={inquiry.orderId} token={token} canAdjust={canAdjust} stepUpReady={stepUpReady} onRequestUnlock={onRequestUnlock} />}
+        </>}
       </>}
       {busy ? <p role="status" className="py-3 text-sm">读取中…</p>
         : error && !(view === "orders" && exactLookup) ? <div className="flex items-center gap-3" role="alert">
@@ -439,7 +447,7 @@ export function PaymentReconciliationWorkspace({
                   disabled={Boolean(action)}>{order.trade_order_id}</button>}</td>
                 <td className="px-3 py-2">{order.payment_provider === "xunhupay" ? "迅虎" : order.payment_provider === "epay" ? "易支付" : "—"}</td>
                 <td className="whitespace-nowrap px-3 py-2 tabular-nums">{yuan(order.amount)}</td>
-                <td className="whitespace-nowrap px-3 py-2 tabular-nums">{walletValue(order.type, order.type === "credits" ? order.credits_amount : order.amount)}</td>
+                <td className="whitespace-nowrap px-3 py-2 tabular-nums">{order.type === "membership" ? order.membership?.name || "会员套餐" : walletValue(order.type, order.type === "credits" ? order.credits_amount : order.amount)}</td>
                 <td className="px-3 py-2">{orderSettlement(order)}</td>
                 <td className="px-3 py-2">
                   {canAdjust && canRequestRefund(order) ? <Button size="sm" variant="outline" disabled={Boolean(action)}

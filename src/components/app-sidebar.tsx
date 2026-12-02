@@ -10,7 +10,8 @@ import {
   LogOut,
   User,
   ChevronDown,
-  KeyRound,
+  ChevronRight,
+  Gift,
   Shield,
   Plus,
   LayoutGrid,
@@ -18,7 +19,6 @@ import {
   Palette,
   FileSearch,
   PenTool,
-  ArrowDownUp,
   Bell
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -163,6 +163,7 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
 
   const { agents, conversations, activeConversationId, pinnedAgentIds, auth, view } = state;
   const user = auth?.user;
+  const accountMenuTrigger = useRef<HTMLButtonElement>(null);
   const [feedbackSource,setFeedbackSource] = useState<{ owner: string; origin: FeedbackOrigin } | null>(null);
   useEffect(() => { setFeedbackSource(null); }, [user?.id]);
   const isAdmin = user?.role === 'admin';
@@ -653,10 +654,11 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
       >
         {/* 用户菜单 — 玻璃卡：触发器与通知铃铛兄弟布局 */}
         <div className="sidebar-glass-card hoverable mx-2 mb-1.5 mt-2 rounded-xl flex items-center gap-1 pl-2.5 pr-1 py-1.5 transition-all duration-300">
-          <DropdownMenu>
+          <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
+                ref={accountMenuTrigger}
                 data-testid="sidebar-user-menu-trigger"
                 aria-label="打开账号菜单"
                 className="user-menu-btn flex-1 min-w-0 flex items-center gap-2.5 px-0.5 py-1 rounded-lg cursor-pointer"
@@ -697,63 +699,46 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
-            align="end"
-            className="w-48 bg-[var(--popover)] border-[var(--border)] text-[var(--foreground)]"
+            align="start"
+            side="top"
+            sideOffset={7}
+            data-testid="sidebar-account-menu"
+            onInteractOutside={(event) => {
+              const target = event.detail.originalEvent.target;
+              // The trigger toggles the menu itself, even during its closing transition.
+              if (target instanceof Node && accountMenuTrigger.current?.contains(target)) event.preventDefault();
+            }}
+            className="w-56 rounded-xl border-[var(--border)] bg-[var(--popover)] p-1.5 text-[var(--foreground)] shadow-lg [&_[data-slot=dropdown-menu-item]]:min-h-9 [&_[data-slot=dropdown-menu-item]]:cursor-pointer [&_[data-slot=dropdown-menu-item]]:gap-2.5 [&_[data-slot=dropdown-menu-item]]:rounded-md [&_[data-slot=dropdown-menu-item]]:px-2.5"
           >
-            <DropdownMenuItem
-              onClick={() => router.push("/profile")}
-              className="cursor-pointer hover:bg-[var(--accent)] focus:bg-[var(--accent)]"
-            >
-              <User className="w-4 h-4 mr-2" />
+            <DropdownMenuItem onSelect={() => router.push("/profile")} className="mb-1 font-semibold">
+              <span className="grid size-7 shrink-0 place-items-center rounded-md bg-[var(--accent)] text-[var(--primary)]"><User aria-hidden="true" /></span>
               个人中心
+              <ChevronRight aria-hidden="true" className="ml-auto" />
             </DropdownMenuItem>
-            {user && !isAdmin && <PartnerMenuLink id={user.id}/>}
-            <DropdownMenuItem onClick={()=>user && setFeedbackSource({ owner: user.id, origin: feedbackOrigin(view === "chat" ? activeConversationId : null) })} className="cursor-pointer">
-              <MessageSquare className="w-4 h-4 mr-2" />反馈问题
+            <DropdownMenuItem onSelect={() => router.push("/profile?tab=invitation")}>
+              <Gift aria-hidden="true" className="size-4" />
+              邀请好友
             </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => router.push("/profile?tab=password")}
-              className="cursor-pointer hover:bg-[var(--accent)] focus:bg-[var(--accent)]"
-            >
-              <KeyRound className="w-4 h-4 mr-2" />
-              {auth?.user?.hasPassword === false ? '设置密码' : '修改密码'}
+            {user && !isAdmin && <PartnerMenuLink id={user.id} />}
+            <DropdownMenuItem onSelect={() => user && setFeedbackSource({ owner: user.id, origin: feedbackOrigin(view === "chat" ? activeConversationId : null) })}>
+              <MessageSquare aria-hidden="true" className="size-4" />
+              反馈问题
             </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => router.push("/profile?tab=cami")}
-              className="cursor-pointer hover:bg-[var(--accent)] focus:bg-[var(--accent)]"
-            >
-              <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z" /></svg>
-              卡密兑换
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => router.push("/profile?tab=records")}
-              className="cursor-pointer hover:bg-[var(--accent)] focus:bg-[var(--accent)]"
-            >
-              <ArrowDownUp className="w-4 h-4 mr-2" />
-              交易记录
-            </DropdownMenuItem>
-            <DropdownMenuSeparator className="bg-[var(--border)]" />
+            <DropdownMenuSeparator />
             {isAdmin && (
-              <>
-                <DropdownMenuItem
-                  data-testid="sidebar-admin-entry"
-                  onClick={() => {
-                    router.push("/admin");
-                    onNavigate?.();
-                  }}
-                  className="cursor-pointer hover:bg-[var(--accent)] focus:bg-[var(--accent)]"
-                >
-                  <Shield className="w-4 h-4 mr-2" />
-                  管理后台
-                </DropdownMenuItem>
-                <DropdownMenuSeparator className="bg-[var(--border)]" />
-              </>
+              <DropdownMenuItem
+                data-testid="sidebar-admin-entry"
+                onSelect={() => {
+                  router.push("/admin");
+                  onNavigate?.();
+                }}
+              >
+                <Shield aria-hidden="true" className="size-4" />
+                管理后台
+              </DropdownMenuItem>
             )}
-            <DropdownMenuItem
-              onClick={handleLogout}
-              className="cursor-pointer hover:bg-[var(--accent)] focus:bg-[var(--accent)] text-[var(--destructive)]"
-            >
-              <LogOut className="w-4 h-4 mr-2" />
+            <DropdownMenuItem onSelect={handleLogout} variant="destructive">
+              <LogOut aria-hidden="true" className="size-4" />
               退出登录
             </DropdownMenuItem>
           </DropdownMenuContent>

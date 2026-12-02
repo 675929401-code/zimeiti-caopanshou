@@ -64,7 +64,7 @@ function entryMetadata(card,origin,lastPublishedRevision=null){
  demand(portability.every(code=>typeof code==='string'&&safeCode.test(code)),'PORTABILITY_CODES_INVALID');
  return {schema:'agent-catalog-private-version.v1',id:card.id,origin,revision:card.revision,sourceHash:card.sourceHash,fieldHashes,safe,portability:[...new Set(portability)].sort(),deleted:Boolean(card.deleted),promptStored,promptIsNull:prompt===null,promptHash:bytesHash(prompt??''),promptBytes:Buffer.byteLength(prompt??''),lastPublishedRevision};
 }
-function blankState(){return {sequence:0,head:null,captures:{},indexes:{},releaseStarts:{},confirmedPublications:[],beforeImages:{},drafts:{},baselines:{},publishedLocalHashes:{},publishedPolicies:{},publishedCache:{},plans:{},pending:{},retireIntents:{}};}
+function blankState(){return {sequence:0,head:null,captures:{},indexes:{},releaseStarts:{},confirmedPublications:[],beforeImages:{},drafts:{},baselines:{},publishedLocalHashes:{},publishedPolicies:{},publishedCache:{},plans:{},pending:{},retireIntents:{},promptBaselines:{},promptPending:{}};}
 function evolve(state,event){
  const d=event.data;
  if(event.kind==='capture'){
@@ -82,6 +82,15 @@ function evolve(state,event){
  if(event.kind==='release-started')state.releaseStarts[d.manifestHash]={...d,startedAt:event.at};
  if(event.kind==='before-image')state.beforeImages[d.requestKey]=d;
  if(event.kind==='retire-intent')state.retireIntents[d.id]=d;
+ if(event.kind==='prompt-sync-baseline'){
+  state.promptBaselines[d.id]=d;
+  delete state.promptPending[d.id];
+ }
+ if(event.kind==='prompt-sync-issued')state.promptPending[d.id]=d;
+ if(event.kind==='prompt-sync-rejected'){
+  demand(state.promptPending[d.id]?.operationId===d.operationId,'PROMPT_REJECTION_WITHOUT_DISPATCH');
+  delete state.promptPending[d.id];
+ }
  if(event.kind==='dispatch')state.pending[d.id]=d;
  if(event.kind==='receipt-observed'){demand(state.pending[d.id]?.requestKey===d.requestKey,'RECEIPT_WITHOUT_MATCHING_DISPATCH');state.pending[d.id]={...state.pending[d.id],phase:'receipt-observed',acknowledgedReceipt:d.receipt};}
  if(event.kind==='rejected'){demand(state.pending[d.id]?.requestKey===d.requestKey,'REJECT_WITHOUT_MATCHING_DISPATCH');delete state.pending[d.id];}

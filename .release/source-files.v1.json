@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "fe56d731e37dfcc644efe9fe801d8e2b41e160989e28cc8f86ff0add3698ff04",
+  "sourceFingerprint": "80d1a0009710db180cb9e5e1b02875be6dd8d4a7badb048f0cc15ae6003cd409",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
-  "fileCount": 5796,
-  "totalBytes": 115617902,
+  "fileCount": 5837,
+  "totalBytes": 115951218,
   "files": [
     {
       "path": ".cnb.yml",
@@ -33,8 +33,8 @@
     },
     {
       "path": ".engineering/chat-reliability-lock.v1.json",
-      "bytes": 19459,
-      "sha256": "76625d6503d0cb9f9737bbfb020100ea1f4d8d23317b24fbcd11b995c432d7bf"
+      "bytes": 19805,
+      "sha256": "2385898d062dd70911fa3a3edf97f0f31247793650e0d67691bf25a265e5bf40"
     },
     {
       "path": ".engineering/extraction-feature-lock.v1.json",
@@ -223,8 +223,8 @@
     },
     {
       "path": "deploy/policies/release-change-scope.v1.json",
-      "bytes": 17187,
-      "sha256": "7ccdffce1982cc250086455638a6ac2493f818e2fb4bb74df997979b4504fcbd"
+      "bytes": 17351,
+      "sha256": "543260f5eb12fd9bf941bd9cfa4849b5c69a1a79e54fe3615364238907876fa5"
     },
     {
       "path": "deploy/policies/release-policy.json",
@@ -1043,8 +1043,8 @@
     },
     {
       "path": "docs/本地版本与发布协议.md",
-      "bytes": 8960,
-      "sha256": "7653f16b64c913940563a3701367da402a496b5008cfcc9ae6535987c4738ff4"
+      "bytes": 10508,
+      "sha256": "27a85f38cfa2851bea2bcbc8684b51bc506adeabc27e3a02495fe397ca3d4cf4"
     },
     {
       "path": "docs/核心功能修复执行记录-2026-09-02.md",
@@ -2534,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "6abf5b41b626b9220d424b102d73c69423289ed1f5e42fc86c7bbcde191fb82d"
+      "sha256": "2de6291ac250c1478c5f24ed021857c7f0fdcc74544bbaf96b6289557c052fb9"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -2613,8 +2613,8 @@
     },
     {
       "path": "scripts/agent-catalog-release-core.mjs",
-      "bytes": 25060,
-      "sha256": "0bb753fbf74b2ddcbe57bdae2331657c4cb6cb7f3972a025c4383f744c4e096d"
+      "bytes": 25460,
+      "sha256": "29389d0708054d24ce1e1ce8ed7656c209453370933207e04959b27ed65c67b9"
     },
     {
       "path": "scripts/agent-catalog-release-gate-test.mjs",
@@ -2628,8 +2628,8 @@
     },
     {
       "path": "scripts/agent-catalog-release-owner.mjs",
-      "bytes": 14208,
-      "sha256": "47488b7ade8a690ae9b9699494a3245cd2e4eeee814a93946e43f0ffc8b183ce"
+      "bytes": 15205,
+      "sha256": "3ebeb6260bb1074b66d984815053897ca90972afdb1d1d437d4ee994267ac547"
     },
     {
       "path": "scripts/agent-catalog-release-publish.mjs",
@@ -2643,13 +2643,28 @@
     },
     {
       "path": "scripts/agent-catalog-release-README.md",
-      "bytes": 23019,
-      "sha256": "bb1463b152d01c59fb1d06f32314dbb9d7631762f474379fa15c33eb3fab2fb0"
+      "bytes": 25636,
+      "sha256": "cf04237ff932ba6e643380c4f389e9618e5cd17c59d5efae1332b1026c26792a"
     },
     {
       "path": "scripts/agent-catalog-release-test.mjs",
       "bytes": 41343,
       "sha256": "09506ddbbbf68b800d3581f5d61b6d90b8d787ff010a4469a56950cbaba223f8"
+    },
+    {
+      "path": "scripts/agent-prompt-sync-cli.mjs",
+      "bytes": 6032,
+      "sha256": "48ec90d5ab31ca3a582a981ded044e7799ca1ede9d001e975bdfe66d57e21b5e"
+    },
+    {
+      "path": "scripts/agent-prompt-sync-test.mjs",
+      "bytes": 7574,
+      "sha256": "2f76da3ae4ebd00b82cde939f492a9005e77de87920335dfd8380f5b7111f3c3"
+    },
+    {
+      "path": "scripts/agent-prompt-sync.mjs",
+      "bytes": 8944,
+      "sha256": "00e5582482dfa060a2dfb4c8110e8271b6f2f88586831a7c52e264938d468fd4"
     },
     {
       "path": "scripts/apply-admin-business-permissions-local.mjs",
@@ -8038,8 +8053,8 @@
     },
     {
       "path": "scripts/verify-commerce-v2-core.ts",
-      "bytes": 14005,
-      "sha256": "6b8f29d3773dcfc82c863d617f52b0b032cf7f46ec1d746652ca41d55e745eab"
+      "bytes": 14187,
+      "sha256": "911438bd0fcc037b6534662e27efc315216204db57771d6e3d3ff977d2a488e8"
     },
     {
       "path": "scripts/verify-commerce-video-audio-policy.ts",
@@ -9313,8 +9328,13 @@
     },
     {
       "path": "scripts/verify-invitation-member-package-chain-local.mjs",
-      "bytes": 55167,
-      "sha256": "f2180a2dcd3d87fe23b1e8154ea2123a5bfcf9a6713457cc682e983cac77c586"
+      "bytes": 54899,
+      "sha256": "10632cce92d34bdff27bc237e3be6bd234038feb42b37e11094adaba30a15b7b"
+    },
+    {
+      "path": "scripts/verify-invitation-monthly-rewards-local.mjs",
+      "bytes": 7899,
+      "sha256": "c35f894b98b56cdfac5155a40f693c4da72289f77cb373468cd21be01588689c"
     },
     {
       "path": "scripts/verify-invitation-pending-ledger-e2e-local.mjs",
@@ -9458,8 +9478,8 @@
     },
     {
       "path": "scripts/verify-llm-standard-request-preflight-zero-network.mjs",
-      "bytes": 46915,
-      "sha256": "6d39caa5b3d5d9bdd7b14112a6f5c7e38e5d1a14e9271623e4c83f016529499d"
+      "bytes": 46948,
+      "sha256": "88d9e142fc175aac676b1b0a22a87ec1030af4fcd5107f832bdc0a29fa6f6895"
     },
     {
       "path": "scripts/verify-llm-stream-safe-diagnostics.ts",
@@ -9533,8 +9553,8 @@
     },
     {
       "path": "scripts/verify-local-navigation-experience.mjs",
-      "bytes": 19430,
-      "sha256": "d02f0b3515f24829f527d5ccf9c3c96d8e91b08ff4efe35d4f69c9ffb147f2a0"
+      "bytes": 21555,
+      "sha256": "afa304a3e3afe030af9dcff5e262c5e958086966b6bd088d893970f075145205"
     },
     {
       "path": "scripts/verify-local-paid-readiness-producer-zero-network.mjs",
@@ -9873,8 +9893,8 @@
     },
     {
       "path": "scripts/verify-member-activation-admin-contract.mjs",
-      "bytes": 13796,
-      "sha256": "ad3c85abafa2e1810d8f86ad25f5abfea03e537ae9950a640c49cffd8c1854f0"
+      "bytes": 13798,
+      "sha256": "d82a090362dc4b76fe7e4ecfbfc1f6f89113186b2386575fda6b4306a52d03e0"
     },
     {
       "path": "scripts/verify-member-activation-admin-live.mjs",
@@ -9923,8 +9943,8 @@
     },
     {
       "path": "scripts/verify-member-permission-live.mjs",
-      "bytes": 22520,
-      "sha256": "43c79d92e03ba5b2411356934192f81b261b7b87f547d853c203e929182b0dda"
+      "bytes": 22934,
+      "sha256": "82799da6210fb38ba067f3812148784b84ee838c5c8abcbcad6b80211182e526"
     },
     {
       "path": "scripts/verify-member-permission-snapshots-local.mjs",
@@ -13613,8 +13633,8 @@
     },
     {
       "path": "src/app/admin/page.tsx",
-      "bytes": 704549,
-      "sha256": "27f46ebf70d99f614fe06f89390c19277beffbbddf6f90745f9b89ebf021bb9c"
+      "bytes": 703980,
+      "sha256": "86dae90aca26adea9f19faafc127308421b29432d361f83d0d3409de0f39e34d"
     },
     {
       "path": "src/app/admin/wallet-layout.module.css",
@@ -13763,8 +13783,8 @@
     },
     {
       "path": "src/app/api/admin/cami/route.ts",
-      "bytes": 27458,
-      "sha256": "de0cf89de4e30a8d7c1ba7afcdbe11449dd6158824559fb89c4be2df84087af1"
+      "bytes": 28974,
+      "sha256": "64149d5acd1e8e81de26215c8bd339c919f779bd6aa60662d418134a7a6d1161"
     },
     {
       "path": "src/app/api/admin/canvas-prompt-presets/route.ts",
@@ -13992,14 +14012,19 @@
       "sha256": "562802e64185d1e9bf7f8ca4b9339786afc91f9d4a9dae24eb2f6c5ed82ad3f7"
     },
     {
+      "path": "src/app/api/admin/invitations/network-evidence/route.ts",
+      "bytes": 1192,
+      "sha256": "be7b86974dad21de4077980edd27a16a813732802319637bf04ea16dbe815bf1"
+    },
+    {
       "path": "src/app/api/admin/invitations/rewards/route.ts",
-      "bytes": 4841,
-      "sha256": "a3247b91298285b17d33ae6999b3de942df1503fee5433f4d51832120f8a962b"
+      "bytes": 5072,
+      "sha256": "5ef6e91d76571242fcb6a396237af6a9fbbe92f9b3a4f2d562debf1e173cddfc"
     },
     {
       "path": "src/app/api/admin/invitations/route.ts",
-      "bytes": 28930,
-      "sha256": "e7d26cdfe9d34081a582c0f9c625601a040ded5757d2e0e9318361737768bfc0"
+      "bytes": 30010,
+      "sha256": "05668207c645c41ff28bba92f5a0cc511204894d637d7c4feb30c8432a1f73ac"
     },
     {
       "path": "src/app/api/admin/llm-reconciliation/route.ts",
@@ -14053,18 +14078,28 @@
     },
     {
       "path": "src/app/api/admin/member-packages/assign/route.ts",
-      "bytes": 10775,
-      "sha256": "06c9944bba096e9cb836f6c3b998d5e7557829ac4883dfbb7271f3942b96aeef"
+      "bytes": 11168,
+      "sha256": "efd8e51555f2e2bd1f5ef36d84ebb1459cf9a23adb12167646a8f39978451eb9"
     },
     {
       "path": "src/app/api/admin/member-packages/automation/route.ts",
-      "bytes": 6308,
-      "sha256": "de1faeaae94802b9294709e3370ea578364ac8205813b67170a56824e7bcfb48"
+      "bytes": 5101,
+      "sha256": "e86b38539866e64075c1b5b65e438a7ef0abf8d96f5def0770e609cd633a14cc"
+    },
+    {
+      "path": "src/app/api/admin/member-packages/invitation-rewards/route.ts",
+      "bytes": 2499,
+      "sha256": "51cea1b75c6e24c967f5e6c690b7abdda3ab8de6de7dc110a2a32796c12f16c1"
     },
     {
       "path": "src/app/api/admin/member-packages/route.ts",
-      "bytes": 8289,
-      "sha256": "819a23841703f7d6aa09cd3baa539c46960ed7e726ddf202c108816af2e7b138"
+      "bytes": 9225,
+      "sha256": "61ad467153f6d9ccd0473d73f3d1b51bdec87364eac8179cad59321e66e78050"
+    },
+    {
+      "path": "src/app/api/admin/member-packages/upgrade-offer/route.ts",
+      "bytes": 5181,
+      "sha256": "d0d6d3a713977d6d0deaa6646fd9ce27710dddcc2faeb6b385b007b09ad698eb"
     },
     {
       "path": "src/app/api/admin/model-health/route.ts",
@@ -14133,13 +14168,13 @@
     },
     {
       "path": "src/app/api/admin/payment-orders/route.ts",
-      "bytes": 8012,
-      "sha256": "2b48fd046381c5c4b8d92a37fe46367ab151064b2af39d60444e38515d08665b"
+      "bytes": 8775,
+      "sha256": "7ee9ab1e7f08ecd8cacb853531e281df2d94dbd35160c6e06c91d5cf36f3075b"
     },
     {
       "path": "src/app/api/admin/payment-reconcile/route.ts",
-      "bytes": 14902,
-      "sha256": "ca9f4a600870e7e01219ab744fdbbfcacf5354d7b28d3a75f0d380fd67946af4"
+      "bytes": 15504,
+      "sha256": "47d6da46fdde641d03ceb2b319870b61b031e1af89a8aec6b3dce058efced04a"
     },
     {
       "path": "src/app/api/admin/plugins/route.ts",
@@ -14195,6 +14230,11 @@
       "path": "src/app/api/admin/publishing/route.ts",
       "bytes": 2847,
       "sha256": "16176d50d8ab104d0728dbacaf854a772f8202ee4e6fa86a0132218efff33885"
+    },
+    {
+      "path": "src/app/api/admin/reconciliation/membership-refunds/route.ts",
+      "bytes": 4866,
+      "sha256": "e33342d4f176fcb357380815cb2c6b7f8d8739b0362cdd37a851989b3ed1a148"
     },
     {
       "path": "src/app/api/admin/reconciliation/recharges/route.ts",
@@ -14323,8 +14363,8 @@
     },
     {
       "path": "src/app/api/admin/users/route.ts",
-      "bytes": 32755,
-      "sha256": "e0f3a24c3fb65cf367c19ff10372abfb1494f18aec90cd9a2e01ec12958054b4"
+      "bytes": 33325,
+      "sha256": "5b568718801a45ddff8b5f72e00544febae6e6515618c2164228ce092073e158"
     },
     {
       "path": "src/app/api/admin/users/verification-code/route.ts",
@@ -14548,8 +14588,8 @@
     },
     {
       "path": "src/app/api/auth/register/route.ts",
-      "bytes": 11589,
-      "sha256": "a39bb03d74973642d6c318df045429ed51bafffea23d6440a0bc0c7fd6e66938"
+      "bytes": 11235,
+      "sha256": "e34b0850ea530c0d4c11329922ce58cb14f4abc24fbd53d0a0c3872dea9580bd"
     },
     {
       "path": "src/app/api/auth/register/send-code/route.ts",
@@ -14658,8 +14698,8 @@
     },
     {
       "path": "src/app/api/cami/route.ts",
-      "bytes": 6266,
-      "sha256": "96ee7fd87ff773afa7f0bc48ca7beac87073b746d24716cb146647e2ebd12b8a"
+      "bytes": 6820,
+      "sha256": "0a619e26901c285cc841b4ea2ee7beee0592746b66e671cdc9947399d240a548"
     },
     {
       "path": "src/app/api/canvas/acceptance-report/route.ts",
@@ -14688,8 +14728,8 @@
     },
     {
       "path": "src/app/api/categories/route.ts",
-      "bytes": 4228,
-      "sha256": "c06d728917ae88c3b790d34fce655daea6ad33a19390a3039b7d5e5852b145e7"
+      "bytes": 4446,
+      "sha256": "323fe81bc3ca18b159fc5fa998e507d1e6fc2082696bdb53df79f1bdb6fec165"
     },
     {
       "path": "src/app/api/chat-models/route.ts",
@@ -14703,8 +14743,8 @@
     },
     {
       "path": "src/app/api/chat/route.ts",
-      "bytes": 51629,
-      "sha256": "b9c227a33d576604e05a91435cdae5f707a78697efa894d39a0366d437e7ec66"
+      "bytes": 52166,
+      "sha256": "9a36726fe1c3e36f8558f15ad2cd0f49fb5fa9b6f153fed71efc312b885b16fe"
     },
     {
       "path": "src/app/api/client-error-report/route.ts",
@@ -15398,8 +15438,8 @@
     },
     {
       "path": "src/app/api/invitation/benefits/route.ts",
-      "bytes": 2636,
-      "sha256": "a34c882b792a76914f5bd8faea9f61b209edf3284dd6f286e93faf5a92cde932"
+      "bytes": 3438,
+      "sha256": "9ae3ce7397ecdac85ae145245a25dc057c17cef07ee301e0cdaecdaf2561bd31"
     },
     {
       "path": "src/app/api/invitation/generate/route.ts",
@@ -15413,8 +15453,8 @@
     },
     {
       "path": "src/app/api/invitation/records/route.ts",
-      "bytes": 4008,
-      "sha256": "4f420c50c6aeb0b41dd7f5b15f530bc34f2156de342439a52f9a056aed327073"
+      "bytes": 9061,
+      "sha256": "f75a65a0929ad10649de921420b58930b071a3ba62ba01d4c292f7b50ae0ac44"
     },
     {
       "path": "src/app/api/invitation/validate/route.ts",
@@ -15453,8 +15493,8 @@
     },
     {
       "path": "src/app/api/llm/route.ts",
-      "bytes": 117144,
-      "sha256": "48cf0603a4737a35270b6143d527d5fdd896578f5ae423df94f39835285237da"
+      "bytes": 117560,
+      "sha256": "f8e9268196a80493a5d1ef840e8eab55bca29eaf1b1123e5dae6a6e5fdba9d1d"
     },
     {
       "path": "src/app/api/marketplace-navigation/route.ts",
@@ -15490,6 +15530,11 @@
       "path": "src/app/api/member-permissions/route.ts",
       "bytes": 1483,
       "sha256": "6a0dcc72f1f9ca7704d11c84010ccc22a8e5f89260123e43bc9728c158539120"
+    },
+    {
+      "path": "src/app/api/member-upgrade/route.ts",
+      "bytes": 6618,
+      "sha256": "04e3a26669006fcdb8ff9c44e1896076a9f02a334d1323b71592d79329fa6e5a"
     },
     {
       "path": "src/app/api/native-operations/[...resource]/route.ts",
@@ -15538,8 +15583,8 @@
     },
     {
       "path": "src/app/api/payment/create/route.ts",
-      "bytes": 14786,
-      "sha256": "e7d0b231c36f6aa73abae0352f99a9f78065e525a676a7dd19e9f88bf55a73b0"
+      "bytes": 17174,
+      "sha256": "fa131d547a58b9ab64de2e9317b8494a526de3d141ebf23542a8196455adf2f1"
     },
     {
       "path": "src/app/api/payment/methods/route.ts",
@@ -15548,8 +15593,8 @@
     },
     {
       "path": "src/app/api/payment/notify/route.ts",
-      "bytes": 8634,
-      "sha256": "9cc5d55f6a60b50837b365f25c04ca32566bfc2c2c854d7325dbede4c1dbf7d3"
+      "bytes": 8645,
+      "sha256": "7891b6f859c5bb0ba8bc0569da26717aa9289255f16fae5d02f86864de734252"
     },
     {
       "path": "src/app/api/payment/preview-notify/route.ts",
@@ -15563,8 +15608,8 @@
     },
     {
       "path": "src/app/api/payment/status/route.ts",
-      "bytes": 16770,
-      "sha256": "5ea074c03840cea539ead8844740a7b02260d6def7da12c48f21322b4008d479"
+      "bytes": 19466,
+      "sha256": "e83cd67bda339e361dda06113e258b164fbf3b2c8319fad8e331bd82d3ae60f0"
     },
     {
       "path": "src/app/api/plugins/active/route.ts",
@@ -15855,6 +15900,11 @@
       "path": "src/app/api/user/assets/route.ts",
       "bytes": 3499,
       "sha256": "81f203b5f787ba0f15abb943767c5e2dfe0c23d77d58673aa9b98935ebaa1842"
+    },
+    {
+      "path": "src/app/api/user/security-activity/route.ts",
+      "bytes": 1624,
+      "sha256": "e72a8f141df57d14de8d9b4c773acf5f6556ee4aeeec3a9d6214196e667acc81"
     },
     {
       "path": "src/app/api/user/transactions/route.ts",
@@ -16318,8 +16368,8 @@
     },
     {
       "path": "src/app/formatter/page.tsx",
-      "bytes": 34461,
-      "sha256": "9a2fa88a000e2778b4d04fb108589f55580a8a0af8203bfd166b907d7ce9b15a"
+      "bytes": 34891,
+      "sha256": "5d06f8e0ae8716415e21ffa6db4336893eb4d743e1fe237d25a458b0bbd56cc7"
     },
     {
       "path": "src/app/free-canvas-original.css",
@@ -16448,8 +16498,8 @@
     },
     {
       "path": "src/app/payment/result/page.tsx",
-      "bytes": 13679,
-      "sha256": "80d4aae451ccf1c8b26b75b8a32f8580b698f357996bd4803e55e1790eba126b"
+      "bytes": 14256,
+      "sha256": "c55e1d1edb7752896a3b73a51d8eefbf8069f5626c97afb5ad909a800681c388"
     },
     {
       "path": "src/app/plugin-guide/page.tsx",
@@ -16462,14 +16512,34 @@
       "sha256": "b4713be7232e36da8fd89e0ad1805d2af9ba3e563ae423a344e02d4dfee4ae09"
     },
     {
+      "path": "src/app/profile/invitation-poster.webp",
+      "bytes": 81560,
+      "sha256": "02f33ab4e390deeba9ed633f59578cbc0f59332f3934e757060c0e94b4dd9d42"
+    },
+    {
       "path": "src/app/profile/page.tsx",
-      "bytes": 124970,
-      "sha256": "54c588218d44f1685fa4ce06accebba80fb01f1e18728cc6442a52416ef0971a"
+      "bytes": 97766,
+      "sha256": "19c5fa46c2e0aad00e424672c986fb994e25e2edb4c7336d017c0e155770a9c8"
+    },
+    {
+      "path": "src/app/profile/profile-layout.module.css",
+      "bytes": 20721,
+      "sha256": "4b7e1f7f6b26aacef0497341ff0020669c5b590795f90aca3bfd543ca15d679d"
+    },
+    {
+      "path": "src/app/profile/profile-security-activity.tsx",
+      "bytes": 3424,
+      "sha256": "53993089926df18221a6c17d54580953010e39fb9f01e730fb710a5a76c5c1c2"
+    },
+    {
+      "path": "src/app/profile/profile-transactions.tsx",
+      "bytes": 8159,
+      "sha256": "07b4e1a8a0eaafd8a2d889650a3cd9968112b13a90b0356a1e46a2562f88ac44"
     },
     {
       "path": "src/app/profile/wallet-overview.module.css",
-      "bytes": 2827,
-      "sha256": "cedcef525ac374075a08fb0f7fb3f485cb7daf95bbd1ea1d978ee0713abb4b58"
+      "bytes": 1278,
+      "sha256": "c1e4c20bb45e96a64ae780417e9ff0164c9b8a4d4c5216585368fc65ed286389"
     },
     {
       "path": "src/app/publish-center/legacy/page.tsx",
@@ -16688,8 +16758,8 @@
     },
     {
       "path": "src/app/tools/page.tsx",
-      "bytes": 8754,
-      "sha256": "24d6286dd03c2967afd89a93cb00b9b72bacadd3af93fe44374e9f969bef87c8"
+      "bytes": 8546,
+      "sha256": "8b446a00730f41629427aa687b5f24a4d0365b1170c896c972b4d90f6888d29f"
     },
     {
       "path": "src/app/tools/text/drama-script/page.tsx",
@@ -16738,8 +16808,8 @@
     },
     {
       "path": "src/app/tools/tools.module.css",
-      "bytes": 76411,
-      "sha256": "e82b4b241c74b60fcb8c9841a1b63eaee9277db1307f692b4b4ccf70f29fa60e"
+      "bytes": 82451,
+      "sha256": "7e2fa1a9ce16cb8a5a68deda6c1d4d055a2bef5f92feb3865988e13793b58caa"
     },
     {
       "path": "src/app/tools/utility/page.tsx",
@@ -17273,8 +17343,8 @@
     },
     {
       "path": "src/commerce-v2/components/workbench.tsx",
-      "bytes": 30076,
-      "sha256": "e50090be2693d49020ea9a177f5460b612f9c45ff4888e3e6115f8fa5a4bc92a"
+      "bytes": 29935,
+      "sha256": "e3bbc6e332c739cdf183de2861e0d0fe853f09241d9dbb29a1546b77afb7f62a"
     },
     {
       "path": "src/commerce-v2/domain/contracts.ts",
@@ -18733,8 +18803,8 @@
     },
     {
       "path": "src/components/account-notification-center.tsx",
-      "bytes": 24484,
-      "sha256": "556a6ed192dd79fae7a82427f2aa3f0e78d440f54b21b153a9e5df674e0412cd"
+      "bytes": 24561,
+      "sha256": "a9f91a7e0be22f05d11357dc7405ed48df5e0d859e01f1fd7091625b9dac4cac"
     },
     {
       "path": "src/components/account-video-history.tsx",
@@ -18800,6 +18870,11 @@
       "path": "src/components/admin/announcement-admin-panel.tsx",
       "bytes": 34798,
       "sha256": "b90c3972f0d16a461ff3bb0d0593fe9481de4f57a1881227ce26235b931c9955"
+    },
+    {
+      "path": "src/components/admin/cami-amount-fields.tsx",
+      "bytes": 2242,
+      "sha256": "412b4ec9a7dcaef230d760f3a35c372c65b1bf9f2c0f0d718cb7b9735a54b956"
     },
     {
       "path": "src/components/admin/CanvasPromptPresetsTab.tsx",
@@ -18898,8 +18973,13 @@
     },
     {
       "path": "src/components/admin/invitation-attribution-panel.tsx",
-      "bytes": 56104,
-      "sha256": "73da08e44f1e7d41ea32b02a79bbd3c57d5b53a3d9e733ddc77a52b32f61080d"
+      "bytes": 59011,
+      "sha256": "e4aba95b286f1e497c47750568332c9cdb03cdedd320dcb2424ceb535d775ce0"
+    },
+    {
+      "path": "src/components/admin/invitation-milestone-settings.tsx",
+      "bytes": 4601,
+      "sha256": "e9d2985b65836812cd75c7c12ab427953343a7b7d82ec718dd5ca7df6526381a"
     },
     {
       "path": "src/components/admin/LayoutTab.tsx",
@@ -18968,18 +19048,18 @@
     },
     {
       "path": "src/components/admin/member-package-assignment-dialog.tsx",
-      "bytes": 32106,
-      "sha256": "6fb0061c0ec382ec8f7b16ec28a998dd72efade07ada2021d52c000a7638276a"
+      "bytes": 32941,
+      "sha256": "79f3240cab8dc10810ed9a5298be5b73d819b2605601b30e6c81dfa4e4415be6"
     },
     {
       "path": "src/components/admin/member-package-template-manager.module.css",
-      "bytes": 15532,
-      "sha256": "95f731b39da864d4ea6898dea78c9f609315d8e6fc1e2db6f0161d9dc33f87ab"
+      "bytes": 15993,
+      "sha256": "92109da1c1583770b9ab72fbe8cafb03be93efda482073b6bbb7b2ee3fe7c609"
     },
     {
       "path": "src/components/admin/member-package-template-manager.tsx",
-      "bytes": 37334,
-      "sha256": "184a50f17a3066117d5ad10a3bf9889c682c6dfe1f1dff8420c184119b3f1947"
+      "bytes": 40842,
+      "sha256": "f98ed330f113937ee5a338944aec585830355c2ee1058cc76c7fdf11562e9619"
     },
     {
       "path": "src/components/admin/member-region-readiness-panel.module.css",
@@ -18992,9 +19072,19 @@
       "sha256": "e009decd0e8c14f31ed28f438dd50152f1de648c395e3b0f29e7777bfa09420d"
     },
     {
+      "path": "src/components/admin/member-upgrade-settings.tsx",
+      "bytes": 10342,
+      "sha256": "d3dfdca0fc2c12212853cd72abaeff67730848b3c704d15c8d1b28c3031981d7"
+    },
+    {
       "path": "src/components/admin/member-wallet-history.tsx",
       "bytes": 5800,
       "sha256": "f89eb75e5857c5bd3b5a696f83d3154a7c14080e2ff5d5f8f53b80b369b1f0ef"
+    },
+    {
+      "path": "src/components/admin/membership-refund-review.tsx",
+      "bytes": 12048,
+      "sha256": "56fc2b2a628ec9a24c305ea68960f774cb8b1007792e1e961817ac7b414b7571"
     },
     {
       "path": "src/components/admin/model-candidate-receipt.ts",
@@ -19048,8 +19138,8 @@
     },
     {
       "path": "src/components/admin/payment-reconciliation-workspace.tsx",
-      "bytes": 29209,
-      "sha256": "d225bf70af8a466199ff809b761d416f62951108fa4a43769139558eeb8fb9fa"
+      "bytes": 30089,
+      "sha256": "1130bb9f601e7a37f9a93b1fbd25abdf45e5646b67dc154cbe7f1744ed0f7c04"
     },
     {
       "path": "src/components/admin/platform-brand-settings-panel.tsx",
@@ -19273,13 +19363,13 @@
     },
     {
       "path": "src/components/agent-marketplace.tsx",
-      "bytes": 157230,
-      "sha256": "4326464e8941117b423220bf3b81fd5daa14464fd98a1d05719a21d4148f1374"
+      "bytes": 157204,
+      "sha256": "0d72358b065601fca0c3f53fce1b4926fa7594bafc9ba32f10097d6ca940a061"
     },
     {
       "path": "src/components/announcement-popup.tsx",
-      "bytes": 34633,
-      "sha256": "c6173fccdea842b3dae1ed114139d9b2716ad49563a3bf987d573ff6b3f9c912"
+      "bytes": 34652,
+      "sha256": "9fce1f883d62ab471977cf66c9237703371c5dff643e1052e3cbbcde8e429162"
     },
     {
       "path": "src/components/app-route-shell.module.css",
@@ -19298,8 +19388,8 @@
     },
     {
       "path": "src/components/app-sidebar.tsx",
-      "bytes": 38405,
-      "sha256": "14db791580fa68e018d61b4db21c9a10a88ca8a49dd3d5b949e37702286d9b6e"
+      "bytes": 37922,
+      "sha256": "b97d9512a84329c1123cd311dd397104be2ea2003160a3594d2f787c998c4497"
     },
     {
       "path": "src/components/AudioPlayer.tsx",
@@ -19323,8 +19413,8 @@
     },
     {
       "path": "src/components/brand-contact-panel.tsx",
-      "bytes": 5746,
-      "sha256": "2462c3235e6a35c95b77b40c44669b5bbbe3f60fa42733fa4237df0d5286d04e"
+      "bytes": 7024,
+      "sha256": "24967cf2984ffc9af5c60a692ab380d9cbfcacf5a7aecc671ba44527e2e824dc"
     },
     {
       "path": "src/components/brand-footer.tsx",
@@ -19593,8 +19683,8 @@
     },
     {
       "path": "src/components/login-form.tsx",
-      "bytes": 50487,
-      "sha256": "b0242645108f60ad13bb581758395ea176479f4c2a5944967d77c95a4e1944d3"
+      "bytes": 51065,
+      "sha256": "36cdefea47a3f7d40c0e48a1f95d44df3288a1f9d0bb84db9da3f2b435272524"
     },
     {
       "path": "src/components/manju-persistent-layout.tsx",
@@ -19623,18 +19713,28 @@
     },
     {
       "path": "src/components/member-feedback-panel.tsx",
-      "bytes": 10733,
-      "sha256": "f89d046167d80f036cbdb09143233f5e99f166f179b8caf6d11ffeaf5fa48500"
+      "bytes": 11676,
+      "sha256": "6a4d82c6baef5f7d941fda3410b9cea73138320cb05554d9fccf1fd3bced0a78"
     },
     {
       "path": "src/components/member-feedback.css",
-      "bytes": 2725,
-      "sha256": "1ce3d5b342cdc14d5ee46a56f99feee5aa3b8f8457f989bea6a237ca318c6201"
+      "bytes": 2997,
+      "sha256": "36ef6ceda108229e2c26735b6f264789457e1bd36bfb9fcb0edbc4b2c151ea91"
     },
     {
       "path": "src/components/member-permission-boundary.tsx",
       "bytes": 7389,
       "sha256": "20b5ae20215d0fbc83e40ad874618bca7dd6dbcc843c5e2e1f4398ae2ab15c1a"
+    },
+    {
+      "path": "src/components/member-upgrade-offer.tsx",
+      "bytes": 15291,
+      "sha256": "0057e919b17d2c037b5256b9c64504fac31e482e808387720a45697cb8f02ebb"
+    },
+    {
+      "path": "src/components/member-wechat-checkout.tsx",
+      "bytes": 10876,
+      "sha256": "3f417301f355f9a2b75f81834ba4cd6c2609ea8c6137201b3e1a88f99b57a7a7"
     },
     {
       "path": "src/components/model-badge.module.css",
@@ -19688,8 +19788,8 @@
     },
     {
       "path": "src/components/route-provider-boundary.tsx",
-      "bytes": 4606,
-      "sha256": "276212e3832d190b7e20af31b4bbe8fdc20d3ed6330b4d3f13946f245f930e4c"
+      "bytes": 4744,
+      "sha256": "6fe84883e08bb813214cd7210e72a8420edb0297e4993977b24e965c1e1b110e"
     },
     {
       "path": "src/components/secondary-page-return-guard.tsx",
@@ -22012,6 +22112,11 @@
       "sha256": "52beb6c982c959eee1b306524e9790b0fc77d362151e9a51d6f8991f4406508d"
     },
     {
+      "path": "src/lib/cami-amount.ts",
+      "bytes": 515,
+      "sha256": "a063520079b77d4535c37e1955f29fb914dd4566dc289492468588bad16567a8"
+    },
+    {
       "path": "src/lib/canvas-demo-scripts.ts",
       "bytes": 9347,
       "sha256": "be4dc2d2d52166e1073e49b87bc7f7804e16dd418c98c3b65c07c1ef7fc77fe8"
@@ -22118,8 +22223,8 @@
     },
     {
       "path": "src/lib/client-dialog-queue.ts",
-      "bytes": 8282,
-      "sha256": "9d9c1b7c80dd5277898ced21c359b6df7f5f05201a98fd252bf10011a80e9069"
+      "bytes": 8335,
+      "sha256": "25854f7ff6e8fc272e25a14ce0be3a96c2f1e58e05c5811b76778c1d530469f1"
     },
     {
       "path": "src/lib/client-error-telemetry.ts",
@@ -22823,13 +22928,18 @@
     },
     {
       "path": "src/lib/invitation-ledger-scope.ts",
-      "bytes": 1801,
-      "sha256": "7d51ed867727a3863a024b8aa1ef86d3ba51b7d5977b86a4c328d2ea6b518517"
+      "bytes": 2028,
+      "sha256": "4228defcef15eb4e515bb9e4ae5b3e768b9c90460b5837fe961c76ca33ab49c6"
+    },
+    {
+      "path": "src/lib/invitation-monthly-rewards-worker.ts",
+      "bytes": 1662,
+      "sha256": "6e732ffa1f6428acb318201e70c55e76a670f3dd7835a2de6e0a1fd73355db04"
     },
     {
       "path": "src/lib/invitation-share.ts",
-      "bytes": 1262,
-      "sha256": "57ce6f020097e302ceb2c8e18dbfb0f56453da708558b6eebfefb986294476bb"
+      "bytes": 2134,
+      "sha256": "090f297d7816d949b8762f960078570bc033baa998ab7f939984b346a5a30d9e"
     },
     {
       "path": "src/lib/jianying-cover-templates.generated.json",
@@ -23068,8 +23178,8 @@
     },
     {
       "path": "src/lib/media-queue-worker-runtime.ts",
-      "bytes": 5038,
-      "sha256": "b86b3054c9fcdb3193ce9b27ab699ab368ce4cb03d288e35a25da56fa396733d"
+      "bytes": 5268,
+      "sha256": "566d86a39d10482c41a384edc448b1b1e2ab7ed110e8cdb2db244e3280af5850"
     },
     {
       "path": "src/lib/media-retention-policy.ts",
@@ -23085,6 +23195,11 @@
       "path": "src/lib/member-feedback.ts",
       "bytes": 2100,
       "sha256": "1d93bcfd06e15a535693889d55d41745f1095289e3964f0f01e89ce67565ef08"
+    },
+    {
+      "path": "src/lib/member-package-delivery.ts",
+      "bytes": 384,
+      "sha256": "6b15d0001000ab1c009327bf1224a25784f2e07357676b65237a7d2ca03f0e83"
     },
     {
       "path": "src/lib/member-permissions.ts",
@@ -23218,18 +23333,18 @@
     },
     {
       "path": "src/lib/payment-fulfillment.ts",
-      "bytes": 5133,
-      "sha256": "73592d9499af7fedd83e2d1b2da5ad6737d8560334b4abe4b023e86b03788462"
+      "bytes": 6418,
+      "sha256": "36f9d63921c8e3f71d1b9da2402eba944da78d49517ffce22195f58e2a72d8f8"
     },
     {
       "path": "src/lib/payment-order-creation-machine.ts",
-      "bytes": 5493,
-      "sha256": "0fa279aab9b21ed1207e076cc6057aa00c1a7eb5f1737fc29e872e50e284114d"
+      "bytes": 5558,
+      "sha256": "d48cbbdff15ebf2bcd7fbc51be1036172bdd37b7e7822fad99c6b01c26d6f0df"
     },
     {
       "path": "src/lib/payment-order-creation.ts",
-      "bytes": 12932,
-      "sha256": "9593796ee41351c47633a151041cf3ec13f29a9774a8cc6cc9c7623e98a3062d"
+      "bytes": 14505,
+      "sha256": "581df35e1570c47d55d459438e93fd0908d00d569618eace0fc9f71709976f11"
     },
     {
       "path": "src/lib/payment-refund-lifecycle.ts",
@@ -23888,8 +24003,8 @@
     },
     {
       "path": "src/lib/server/internal-agent-catalog-access.ts",
-      "bytes": 3268,
-      "sha256": "cc88a8c12e2503907cca9ca9df13c9ca2a70804d526948e759efaa8980f8d281"
+      "bytes": 3931,
+      "sha256": "633ad94f020d9d2a35fce673da15648ff55bacb24cbe375303b6e5f0c307037a"
     },
     {
       "path": "src/lib/server/llm-standard-request-preparation.ts",
@@ -23978,8 +24093,8 @@
     },
     {
       "path": "src/lib/server/member-feedback.ts",
-      "bytes": 6233,
-      "sha256": "8d8dc2bcc3c90398d8f67af3a0d90dd193abe3e3a4020c9eb00de40f5d4da16b"
+      "bytes": 6398,
+      "sha256": "e6dd20bc8ae450397bb11ec2ffca46a5f6877c515f8798f326d812d90dbf9f53"
     },
     {
       "path": "src/lib/server/member-model-catalog.ts",
@@ -23995,6 +24110,11 @@
       "path": "src/lib/server/member-region-distribution.ts",
       "bytes": 16966,
       "sha256": "15a3e343f563a16a9a024214cdb21370342d3b624384941fc0e43e60a58905b1"
+    },
+    {
+      "path": "src/lib/server/member-upgrade-offer.ts",
+      "bytes": 952,
+      "sha256": "5ba7a1a6bec9d1aab24a13bf9289e98891a83733d1a067be9c616cc338306e1f"
     },
     {
       "path": "src/lib/server/model-configuration-id.ts",
@@ -27502,6 +27622,86 @@
       "sha256": "9417de0e186114ce417565e0d8652fff20f1e7e1c80e4f15d3aec6afe159890d"
     },
     {
+      "path": "supabase/migrations/20261201130000_cami_recharge_and_custom_amounts.sql",
+      "bytes": 20650,
+      "sha256": "e104eb8e7d3dd9ab987052b4fac32a9da1b2d6503cd6e7a503a06fb343705067"
+    },
+    {
+      "path": "supabase/migrations/20261201142000_invitation_milestones_and_upgrade_offer.sql",
+      "bytes": 6798,
+      "sha256": "15200db1281b9c667a752a799b1d5b19efe0cb8f22636c3b6fbc777938b5b2a8"
+    },
+    {
+      "path": "supabase/migrations/20261201142500_upgrade_popup_selection_and_invitation_tiers.sql",
+      "bytes": 1075,
+      "sha256": "d5f87061f27b16ea6386bb82bbd92feaa8c7fd9aa958c91cde1901eb4c5d8036"
+    },
+    {
+      "path": "supabase/migrations/20261201143000_invitation_milestone_qualification_authority.sql",
+      "bytes": 1790,
+      "sha256": "be8b68ca1bf799c00d022d432d5faf91b12d09c309d0ea753c0ca8959ae7bc7e"
+    },
+    {
+      "path": "supabase/migrations/20261201144000_configurable_invitation_rewards_and_upgrade_copy.sql",
+      "bytes": 3643,
+      "sha256": "98e019b1297d72707f0bb5b5fb4ddfb52c146b9693f020ad2796cc526da5cd6a"
+    },
+    {
+      "path": "supabase/migrations/20261201144500_invitation_formal_reward_30000.sql",
+      "bytes": 515,
+      "sha256": "51af88f8216f013ec8508831db30d1537472a134dae4a350b5016b020327b73c"
+    },
+    {
+      "path": "supabase/migrations/20261201145500_same_network_invitation_payout_guard.sql",
+      "bytes": 5059,
+      "sha256": "dd9ea384532faceed381e71c7611b6044b06ec5da0714128ec55031cfafd2186"
+    },
+    {
+      "path": "supabase/migrations/20261201150500_cami_wallet_admin_and_first_activation.sql",
+      "bytes": 2693,
+      "sha256": "1f53c82806e9961a0c92b021cfdfd0f7940422fbdfc9c6b1f70c12f33131c68f"
+    },
+    {
+      "path": "supabase/migrations/20261201152000_online_member_checkout.sql",
+      "bytes": 14163,
+      "sha256": "02de1a8e238cc55c4c7aec14713b8338894d0b7fa44928c59328113e6bd13c84"
+    },
+    {
+      "path": "supabase/migrations/20261201152500_member_checkout_unresolved_order_guard.sql",
+      "bytes": 617,
+      "sha256": "cb7745683abfe3e2b765ee288008110218a170fcded6fc04ac175decae2210dc"
+    },
+    {
+      "path": "supabase/migrations/20261201153000_configurable_registration_welcome_template.sql",
+      "bytes": 4682,
+      "sha256": "45b00cdf53e8df6548e5fc58abf512c3af8000ed4276dedb5b6f9c99878c3198"
+    },
+    {
+      "path": "supabase/migrations/20261201154000_member_package_upgrade_only_delivery.sql",
+      "bytes": 3796,
+      "sha256": "a24cfb0dc2b79caad19808b6c30e77d9f6b25638efd56a1c5af5a81c7e0275be"
+    },
+    {
+      "path": "supabase/migrations/20261201234500_membership_refund_review.sql",
+      "bytes": 11228,
+      "sha256": "9ec54d82205e0435559a1bb1cea930ee70388eebacd31c38f7fa37f6efda30f2"
+    },
+    {
+      "path": "supabase/migrations/20261202033000_member_additional_profile_offer.sql",
+      "bytes": 2371,
+      "sha256": "7592f50966ffd833d9bc4e4d21825853437b11f8c99cff79d73fc798dad1589d"
+    },
+    {
+      "path": "supabase/migrations/20261202034000_registration_welcome_points.sql",
+      "bytes": 2257,
+      "sha256": "e1c512e78703ac72987ba7b08c9b1466ec2bd4cb1a6b9420ab56caeeabfb268e"
+    },
+    {
+      "path": "supabase/migrations/20261202160000_invitation_monthly_rewards.sql",
+      "bytes": 6763,
+      "sha256": "36f554be27c884b84875d59095c9487ffe3c5c38557c747a6e3728031eed2423"
+    },
+    {
       "path": "supabase/rollbacks/20260822032000_aid_integration_bridge.rollback.sql",
       "bytes": 1054,
       "sha256": "3f5b08b394d815dd75909c449d942ac47b0592bd6fd1dd1ec40016fd593d51e0"
@@ -28130,6 +28330,11 @@
       "path": "supabase/rollbacks/20261127231600_independent_agent_category_permissions.rollback.sql",
       "bytes": 812,
       "sha256": "2ee925714db018250825b5097401208a1d827d811459b7e7ab0691f5565aef6f"
+    },
+    {
+      "path": "supabase/rollbacks/20261202160000_invitation_monthly_rewards.rollback.sql",
+      "bytes": 349,
+      "sha256": "c0cf067970a5587dcdd1ca350b7bf95d88545a757b858d0731c02eaf1cdc5e9e"
     },
     {
       "path": "supabase/rollbacks/README.md",

@@ -124,31 +124,31 @@ export async function main() {
     const memberCard = page.getByTestId("admin-member-card").filter({ hasText: displayName });
     await memberCard.waitFor({ timeout: 30_000 });
     await memberCard.getByTestId("member-more-actions").click();
-    await memberCard.getByRole("button", { name: "单独调权限" }).click();
+    await memberCard.getByRole("button", { name: "编辑访问权限" }).click();
     const dialog = page.getByTestId("member-navigation-dialog");
     await dialog.waitFor({ state: "visible", timeout: 30_000 });
     await dialog.getByText("业务功能导航", { exact: true }).waitFor();
     assert.equal(await dialog.getByTestId("member-feature-permission-options").locator('button[aria-pressed]').count(), 9, "BUSINESS_PERMISSION_OPTION_COUNT_WRONG");
-    for (const label of ["体验包", "正式会员", "超级 VIP"]) {
-      await dialog.getByRole("button", { name: new RegExp(label, "u") }).waitFor();
-    }
-    assert.equal(await dialog.getByTestId("member-permission-quick-profiles").getByRole("button").count(), 3, "QUICK_PROFILE_COUNT_WRONG");
-    assert.equal(await dialog.getByText("内部全功能", { exact: true }).count(), 0, "INTERNAL_PROFILE_SHOULD_NOT_BE_QUICK_OPTION");
+    assert.equal(await dialog.getByTestId("member-permission-quick-profiles").count(), 0, "PACKAGE_CHOOSER_MUST_STAY_OUTSIDE_PERMISSION_EDITOR");
+    assert.equal(await dialog.getByRole("button", { name: "发放套餐" }).count(), 0, "PACKAGE_DELIVERY_MUST_STAY_OUTSIDE_PERMISSION_EDITOR");
     const dialogBox = await dialog.boundingBox();
     assert.ok(dialogBox && dialogBox.x >= 0 && dialogBox.y >= 0 && dialogBox.x + dialogBox.width <= 1600 && dialogBox.y + dialogBox.height <= 1000, "PERMISSION_DIALOG_OVERFLOW");
     await page.screenshot({ path: path.join(evidenceDir, "admin-member-permission-modal-1600x1000.png"), fullPage: false });
 
-    await dialog.getByRole("button", { name: /正式会员/u }).click();
-    await dialog.getByPlaceholder(/3980 正式会员/u).fill("本地临时学员权限闭环验收");
-    await dialog.getByRole("button", { name: "保存功能权限" }).click();
+    await dialog.getByTestId("member-feature-permission-options").getByRole("button", { name: "应用广场", exact: true }).click();
+    await dialog.getByTestId("member-feature-permission-options").getByRole("button", { name: "效率工具", exact: true }).click();
+    await dialog.getByTestId("member-agent-permission-options").getByRole("button", { name: "商业IP", exact: true }).click();
+    await dialog.getByPlaceholder(/开放效率工具/u).fill("本地临时学员权限闭环验收");
+    await dialog.getByRole("button", { name: "核对变更", exact: true }).click();
+    await dialog.getByRole("button", { name: "确认保存权限", exact: true }).click();
     await dialog.waitFor({ state: "detached", timeout: 30_000 });
 
     const afterUiSave = await jsonRequest(`${origin}/api/admin/users/permissions?user_id=${encodeURIComponent(userId)}`, { headers: adminHeaders });
     assert.equal(afterUiSave.response.status, 200, "UI_SAVE_READBACK_FAILED");
     assert.equal(afterUiSave.body.permission.revision, 2, "UI_SAVE_REVISION_WRONG");
-    assert.equal(afterUiSave.body.permission.sourceProfileKey, "formal_member", "PROFILE_COPY_SOURCE_MISSING");
-    assert.equal(afterUiSave.body.permission.featureNavigationKeys.length, 9, "FORMAL_MEMBER_FEATURE_COUNT_WRONG");
-    assert.equal(afterUiSave.body.permission.agentNavigationKeys.length, 4, "FORMAL_MEMBER_AGENT_COUNT_WRONG");
+    assert.equal(afterUiSave.body.permission.sourceProfileKey, null, "MANUAL_EDIT_MUST_NOT_REPLACE_MEMBERSHIP_TEMPLATE");
+    assert.deepEqual([...afterUiSave.body.permission.featureNavigationKeys].sort(), ["marketplace", "toolbox"], "MANUAL_FEATURES_WRONG");
+    assert.deepEqual(afterUiSave.body.permission.agentNavigationKeys, ["bip:loop"], "MANUAL_AGENT_SCOPE_WRONG");
 
     // Exact regression for the user-reported defect: administrator accounts
     // retain management-console authority but their product tiles and Agent
@@ -159,7 +159,7 @@ export async function main() {
     const adminCard = page.getByTestId("admin-member-card").filter({ hasText: adminDisplayName });
     await adminCard.waitFor({ timeout: 30_000 });
     await adminCard.getByTestId("member-more-actions").click();
-    await adminCard.getByRole("button", { name: "单独调权限" }).click();
+    await adminCard.getByRole("button", { name: "编辑访问权限" }).click();
     await dialog.waitFor({ state: "visible", timeout: 30_000 });
     await dialog.getByText(/后台管理权由角色保留/u).waitFor();
     const featureSection = dialog.locator("section").filter({ hasText: "业务功能导航" });
@@ -182,9 +182,10 @@ export async function main() {
     assert.deepEqual(agentOptionAppearance.map((item) => item.label), ["商业IP", "影像编导", "文案创作", "运营增长", "内部工具"], "ADMIN_AGENT_OPTION_LABELS_INCOMPLETE");
     assert.equal(agentOptionAppearance.filter((item) => item.pressed === "true").length, 1, "ADMIN_AGENT_SELECTED_STATE_WRONG");
     assert.ok(agentOptionAppearance.every((item) => item.visibility === "visible" && Number(item.opacity) === 1 && item.color !== item.backgroundColor), `ADMIN_AGENT_OPTION_CONTRAST_INVALID:${JSON.stringify(agentOptionAppearance)}`);
-    await dialog.getByPlaceholder(/3980 正式会员/u).fill("管理员前台业务权限可编辑闭环验收");
+    await dialog.getByPlaceholder(/开放效率工具/u).fill("管理员前台业务权限可编辑闭环验收");
     await page.screenshot({ path: path.join(evidenceDir, "admin-account-permission-editable-1600x1000.png"), fullPage: false });
-    await dialog.getByRole("button", { name: "保存功能权限" }).click();
+    await dialog.getByRole("button", { name: "核对变更", exact: true }).click();
+    await dialog.getByRole("button", { name: "确认保存权限", exact: true }).click();
     await dialog.waitFor({ state: "detached", timeout: 30_000 });
 
     const adminReadback = await jsonRequest(`${origin}/api/admin/users/permissions?user_id=${encodeURIComponent(adminUserId)}`, { headers: adminHeaders });

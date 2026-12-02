@@ -825,19 +825,16 @@ export async function main() {
     await adminPage.goto(`${origin}/admin?tab=users&member=${encodeURIComponent(pendingUserId)}`, { waitUntil: "domcontentloaded", timeout: 45_000 });
     await adminPage.getByTestId("admin-member-card").filter({ hasText: pendingProfile.displayName }).waitFor({ state: "visible", timeout: 30_000 });
     const pendingCard = adminPage.getByTestId("admin-member-card").filter({ hasText: pendingProfile.displayName });
-    await pendingCard.getByTestId("member-more-actions").click();
-    await pendingCard.getByTestId("open-member-package-from-user").click();
-    const memberPackageDialog = adminPage.getByRole("dialog", { name: "发放会员套餐", exact: true });
-    await memberPackageDialog.waitFor({ state: "visible", timeout: 20_000 });
-    await memberPackageDialog.getByRole("button", { name: /体验包/u }).first().waitFor({ state: "visible", timeout: 20_000 });
-    assert.match(await memberPackageDialog.innerText(), /体验包/u);
-    assert.match(await memberPackageDialog.innerText(), /正式会员/u);
-    assert.ok((await memberPackageDialog.innerText()).includes(superVipTemplate.name));
-    const memberShot = path.join(evidenceDir, "07-admin-member-direct-package-entry-1440x900.png");
+    await pendingCard.getByRole("button", { name: "编辑访问权限", exact: true }).click();
+    const accessDialog = adminPage.getByTestId("member-navigation-dialog");
+    await accessDialog.waitFor({ state: "visible", timeout: 20_000 });
+    assert.match(await accessDialog.innerText(), /业务功能导航/u);
+    assert.equal(await accessDialog.getByTestId("member-permission-quick-profiles").count(), 0);
+    const memberShot = path.join(evidenceDir, "07-admin-member-permission-entry-1440x900.png");
     await adminPage.screenshot({ path: memberShot, fullPage: true });
     report.screenshots.push(memberShot);
-    await memberPackageDialog.getByRole("button", { name: "取消" }).click();
-    report.assertions.memberManagementHasDirectPackageEntry = true;
+    await accessDialog.getByRole("button", { name: "取消", exact: true }).click();
+    report.assertions.memberManagementHasIndependentPermissionEntry = true;
 
     for (const [tab, expected] of [["cami", "卡密管理"], ["login-logs", "登录日志"]]) {
       await adminPage.goto(`${origin}/admin?tab=${tab}`, { waitUntil: "domcontentloaded", timeout: 45_000 });

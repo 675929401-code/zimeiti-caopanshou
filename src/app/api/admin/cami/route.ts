@@ -14,6 +14,7 @@ import {
   verifyAdminCamiAssignmentReauth,
 } from '@/lib/admin-user-delete-reauth';
 import { normalizeFeatureNavigationKeys } from '@/lib/member-permissions';
+import { parseCamiAmount } from '@/lib/cami-amount';
 import {
   authorizeAdminCapability,
   readAdminAccessSnapshot,
@@ -366,81 +367,98 @@ export async function POST(request: NextRequest) {
   const authorization = await requireAdditionalCamiPermissions(admin.userId, ['packages.manage']);
   if (!authorization.ok) return authorization.response;
 
-  const body = await request.json();
-  const {
-    count = 1,
-    profileKey = '',
-    profileVersion = 0,
-    expires_days = 0,
-    prefix = 'AH',
-  } = body;
-
+  const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return NextResponse.json({ error: '卡密参数无效' }, { status: 400 });
+  }
+  const { count = 1, profileKey = '', profileVersion = 0, expires_days = 0, prefix = 'AH', kind = 'membership' } = body;
   const numericCount = Number(count);
   const numericExpiry = Number(expires_days);
-  const normalizedProfileKey = String(profileKey || '').trim().toLowerCase();
-  const numericProfileVersion = Number(profileVersion);
   const codePrefix = typeof prefix === 'string' ? prefix.trim().toUpperCase() : '';
   if (!/^[A-Z0-9]{2,8}$/u.test(codePrefix)) {
     return NextResponse.json({ error: '卡密前缀须为 2–8 位字母或数字' }, { status: 400 });
   }
-
   if (!Number.isInteger(numericCount) || numericCount < 1 || numericCount > 500) {
-    return NextResponse.json({ error: '数量须在1-500之间' }, { status: 400 });
+    return NextResponse.json({ error: '数量须在 1–500 之间' }, { status: 400 });
   }
-  if (!/^[a-z][a-z0-9_]{2,63}$/u.test(normalizedProfileKey)
-    || !Number.isInteger(numericProfileVersion) || numericProfileVersion <= 0
-    || !Number.isInteger(numericExpiry) || numericExpiry < 0 || numericExpiry > 36500) {
-    return NextResponse.json({ error: '请选择有效的正式会员或超级 VIP 套餐，并检查卡密有效期' }, { status: 400 });
+  if (!Number.isInteger(numericExpiry) || numericExpiry < 0 || numericExpiry > 36500) {
+    return NextResponse.json({ error: '卡密有效期无效' }, { status: 400 });
   }
-  const database = getSupabaseAdminClient();
-  const { data: profile, error: profileError } = await database
-    .from('member_permission_profiles')
-    .select('profile_key,version,name,membership_status,duration_days,credits,cash_amount,feature_navigation_keys,agent_navigation_keys,is_active,is_selectable')
-    .eq('profile_key', normalizedProfileKey)
-    .eq('version', numericProfileVersion)
-    .eq('is_active', true)
-    .eq('is_selectable', true)
-    .maybeSingle();
-  if (profileError) return NextResponse.json({ error: '套餐模板暂时无法读取' }, { status: 503 });
-  if (!profile || profile.membership_status !== 'active') {
-    return NextResponse.json({ error: '激活卡只能绑定正式会员或超级 VIP 套餐；体验包请在邀请关系中派发' }, { status: 400 });
+  if (kind !== 'membership' && kind !== 'recharge') {
+    return NextResponse.json({ error: '请选择卡密类型' }, { status: 400 });
   }
-  const featureNavigationKeys = normalizeFeatureNavigationKeys(profile.feature_navigation_keys);
-  const navigationKeys = normalizeAllowedAgentNavigationKeys(profile.agent_navigation_keys);
-  const batchId = `BATCH-${Date.now()}-${randomBytes(2).toString('hex').toUpperCase()}`;
-  const expiresAt = numericExpiry > 0 ? new Date(Date.now() + numericExpiry * 24 * 60 * 60 * 1000).toISOString() : null;
 
-  const codes: Array<{
-    code: string;
-    credits: number;
-    cash_balance: number;
-    duration_days: number;
-    plan_name: string;
-    batch_id: string;
-    expires_at: string | null;
-    allowed_categories: string[] | null;
-    feature_navigation_keys: string[];
-    profile_key: string;
-    profile_version: number;
-    created_by: string;
-  }> = [];
+  const customAmounts = kind === 'membership' && (body.cashAmount !== undefined || body.credits !== undefined);
+  if (kind === 'recharge' || customAmounts) {
+    const wallet = await authorizeAdminCapability(request, 'wallet.adjust', {
+      operation: 'cami_wallet_amount', requireStepUp: true,
+    });
+    if (!wallet.ok) return wallet.response;
+  }
+  const cash = body.cashAmount === undefined ? undefined : parseCamiAmount(body.cashAmount, 2);
+  const credits = body.credits === undefined ? undefined : parseCamiAmount(body.credits, 6);
+  if (cash === null || credits === null) {
+    return NextResponse.json({ error: '请检查到账金额和积分。现金最多两位小数，积分最多六位小数。' }, { status: 400 });
+  }
 
-  for (let i = 0; i < numericCount; i++) {
-    codes.push({
-      code: generateCamiCode(codePrefix),
-      credits: Number(profile.credits || 0),
-      cash_balance: Number(profile.cash_amount || 0),
+  const recharge = kind === 'recharge';
+  const normalizedProfileKey = typeof profileKey === 'string' ? profileKey.trim().toLowerCase() : '';
+  const numericProfileVersion = Number(profileVersion);
+  let card = {
+    card_kind: kind,
+    amounts_customized: customAmounts,
+    credits: credits ?? 0,
+    cash_balance: cash ?? 0,
+    duration_days: 0,
+    plan_name: '钱包充值卡',
+    allowed_categories: null as string[] | null,
+    feature_navigation_keys: [] as string[],
+    profile_key: null as string | null,
+    profile_version: null as number | null,
+  };
+
+  if (recharge) {
+    if ((cash ?? 0) === 0 && (credits ?? 0) === 0) {
+      return NextResponse.json({ error: '请输入大于零的现金金额或积分' }, { status: 400 });
+    }
+    if (normalizedProfileKey || numericProfileVersion !== 0) {
+      return NextResponse.json({ error: '充值卡无需选择权益模板' }, { status: 400 });
+    }
+  } else {
+    if (!/^[a-z][a-z0-9_]{2,63}$/u.test(normalizedProfileKey) || !Number.isInteger(numericProfileVersion) || numericProfileVersion <= 0) {
+      return NextResponse.json({ error: '请选择正式会员或超级 VIP 权益模板' }, { status: 400 });
+    }
+    const { data: profile, error: profileError } = await getSupabaseAdminClient()
+      .from('member_permission_profiles')
+      .select('name,membership_status,duration_days,credits,cash_amount,feature_navigation_keys,agent_navigation_keys')
+      .eq('profile_key', normalizedProfileKey)
+      .eq('version', numericProfileVersion)
+      .eq('is_active', true)
+      .eq('is_selectable', true)
+      .maybeSingle();
+    if (profileError) return NextResponse.json({ error: '权益模板暂时无法读取' }, { status: 503 });
+    if (!profile || profile.membership_status !== 'active') {
+      return NextResponse.json({ error: '请选择可用的正式会员或超级 VIP 权益模板' }, { status: 400 });
+    }
+    const navigationKeys = normalizeAllowedAgentNavigationKeys(profile.agent_navigation_keys);
+    card = {
+      ...card,
+      credits: credits ?? Number(profile.credits || 0),
+      cash_balance: cash ?? Number(profile.cash_amount || 0),
       duration_days: Number(profile.duration_days || 0),
-      plan_name: String(profile.name || '会员套餐'),
-      batch_id: batchId,
-      expires_at: expiresAt,
-      allowed_categories: navigationKeys.length > 0 ? navigationKeys : null,
-      feature_navigation_keys: featureNavigationKeys,
+      plan_name: profile.name,
+      allowed_categories: navigationKeys.length ? navigationKeys : null,
+      feature_navigation_keys: normalizeFeatureNavigationKeys(profile.feature_navigation_keys),
       profile_key: normalizedProfileKey,
       profile_version: numericProfileVersion,
-      created_by: admin.userId,
-    });
+    };
   }
+
+  const batchId = 'BATCH-' + Date.now() + '-' + randomBytes(8).toString('hex').toUpperCase();
+  const expiresAt = numericExpiry > 0 ? new Date(Date.now() + numericExpiry * 24 * 60 * 60 * 1000).toISOString() : null;
+  const codes = Array.from({ length: numericCount }, () => ({
+    ...card, code: generateCamiCode(codePrefix), batch_id: batchId, expires_at: expiresAt, created_by: admin.userId,
+  }));
 
   const { data, error } = await camiRestApi('POST', 'cami_codes', codes as unknown as Record<string, unknown>);
   if (error) return NextResponse.json({ error: '生成结果未确认，请先刷新库存核对，再决定是否重新生成。' }, { status: 503 });
@@ -454,15 +472,16 @@ export async function POST(request: NextRequest) {
     batch_id: batchId,
     created: insertedCodes.length,
     codes: insertedCodes.map((c: Record<string, unknown>) => c.code),
+    kind,
     package: {
-      profileKey: normalizedProfileKey,
-      profileVersion: numericProfileVersion,
-      name: profile.name,
-      durationDays: Number(profile.duration_days || 0),
-      credits: Number(profile.credits || 0),
-      cashAmount: Number(profile.cash_amount || 0),
-      featureNavigationKeys,
-      agentNavigationKeys: navigationKeys,
+      profileKey: card.profile_key,
+      profileVersion: card.profile_version,
+      name: card.plan_name,
+      durationDays: card.duration_days,
+      credits: card.credits,
+      cashAmount: card.cash_balance,
+      featureNavigationKeys: card.feature_navigation_keys,
+      agentNavigationKeys: card.allowed_categories ?? [],
     },
   });
 }

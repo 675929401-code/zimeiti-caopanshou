@@ -10,6 +10,7 @@ import {
 } from "@/lib/member-permissions";
 import { readMemberPermissionSnapshot } from "@/lib/server/member-permission-authority";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
+import { memberPackageLevel } from "@/lib/member-package-delivery";
 import { readMemberEntitlementResources } from "@/lib/server/member-entitlement-resource-catalog";
 
 async function requireAdmin(request: NextRequest) {
@@ -69,17 +70,22 @@ export async function GET(request: NextRequest) {
       .order("profile_key", { ascending: true });
     if (error) throw error;
 
-    const userId = new URL(request.url).searchParams.get("user_id")?.trim() || "";
-    const [permission, resources] = await Promise.all([
+    const params = request.nextUrl.searchParams;
+    const userId = params.get("user_id")?.trim() || "";
+    const invitationRecordId = userId ? params.get("invitation_record_id")?.trim() : null;
+    const [permission, resources, levels, welcome] = await Promise.all([
       userId ? readMemberPermissionSnapshot(userId) : null,
       readMemberEntitlementResources(),
+      userId ? database.rpc("member_package_delivery_levels", { p_user_ids: [userId] }) : null,
+      invitationRecordId ? database.from("member_package_automation_settings").select("profile_key")
+        .eq("automation_key", "invited_registration_welcome").single() : null,
     ]);
-    if (permission?.authorityStatus === "unavailable") {
+    if (permission?.authorityStatus === "unavailable" || levels?.error || welcome?.error) {
       return NextResponse.json({ error: "会员权限数据暂不可用" }, { status: 503 });
     }
 
-    return NextResponse.json({
-      templates: (profiles || []).map((profile: Record<string, unknown>) => ({
+    const recipientLevel = (levels?.data?.[0]?.level ?? null) as number | null;
+    const templates = (profiles || []).map((profile: Record<string, unknown>) => ({
         key: String(profile.profile_key || ""),
         version: Number(profile.version || 0),
         name: String(profile.name || ""),
@@ -91,7 +97,12 @@ export async function GET(request: NextRequest) {
         featureNavigationKeys: normalizeFeatureNavigationKeys(profile.feature_navigation_keys),
         agentNavigationKeys: normalizeMemberAgentNavigationKeys(profile.agent_navigation_keys),
         updatedAt: profile.updated_at || null,
-      })),
+      }));
+    return NextResponse.json({
+      templates: userId ? templates.filter((template: { key: string; membershipStatus: string }) =>
+        recipientLevel !== null && memberPackageLevel(template) > recipientLevel
+          && (!invitationRecordId || (template.key === welcome?.data?.profile_key && template.membershipStatus === "trial"))) : templates,
+      recipientLevel,
       resources,
       permission,
       policy: {

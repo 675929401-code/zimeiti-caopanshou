@@ -1,6 +1,6 @@
 "use client";
 
-export type AppDialogOwner = "security" | "forced-logout" | "account" | "announcement" | "trial" | "feature-availability";
+export type AppDialogOwner = "security" | "forced-logout" | "account" | "announcement" | "trial" | "feature-availability" | "member-upgrade";
 export type AppDialogPriority = 0 | 1 | 2 | 3 | 4;
 export type AppToastOwner = "account" | "announcement";
 export type AppToastPriority = 0 | 1 | 2;
@@ -35,7 +35,8 @@ function isAppDialogOwner(value: string | null): value is AppDialogOwner {
     || value === "account"
     || value === "announcement"
     || value === "trial"
-    || value === "feature-availability";
+    || value === "feature-availability"
+    || value === "member-upgrade";
 }
 
 export function defaultAppDialogPriority(owner: AppDialogOwner): AppDialogPriority {

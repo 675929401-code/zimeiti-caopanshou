@@ -55,7 +55,7 @@ import {
   resolveAllowedAgentNavigationKeys,
 } from "@/lib/agent-category-access";
 import { readMemberPermissionSnapshot } from "@/lib/server/member-permission-authority";
-import { canUseOwnerInternalAgent } from "@/lib/server/internal-agent-catalog-access";
+import { canUseOwnerInternalAgent, isLocalCategoryPreview } from "@/lib/server/internal-agent-catalog-access";
 import { hasCurrentSelfUseGrant, isUnboundCatalogAgent, isViewOnlyAgentAccess, requiresOwnerAgentAccess, uniqueAgentCategory } from "@/lib/agent-catalog-lifecycle";
 import { createOperationPerformanceTrace, type OperationPerformanceTrace } from "@/lib/operation-performance-trace";
 import { recordServerOperationPerformanceEventBestEffort } from "@/lib/operation-flight-recorder";
@@ -830,7 +830,8 @@ export async function POST(request: Request) {
         { status: 503, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
     const ownerScopeRequired = requiresOwnerAgentAccess(serverAgent, dispatchCategory);
-    const ownerScopeVerified = ownerScopeRequired && await canUseOwnerInternalAgent(request);
+    const localOwnerPreview = isLocalCategoryPreview(request, serverAgent, dispatchCategory);
+    const ownerScopeVerified = (ownerScopeRequired || localOwnerPreview) && await canUseOwnerInternalAgent(request);
     if (ownerScopeRequired && !ownerScopeVerified) {
       return new Response(
         JSON.stringify({ error: "该智能体仅限所有者使用", code: "OWNER_INTERNAL_AGENT_REQUIRED", retryable: false }),
@@ -841,7 +842,7 @@ export async function POST(request: Request) {
       return new Response(JSON.stringify({ error: "该智能体尚未配置可用模型", code: "AGENT_MODEL_NOT_CONFIGURED", retryable: false }),
         { status: 409, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
-    if (isViewOnlyAgentAccess(serverAgent, dispatchCategory, ownerScopeVerified)) {
+    if (isViewOnlyAgentAccess(serverAgent, dispatchCategory, ownerScopeVerified) && !(localOwnerPreview && ownerScopeVerified)) {
       return new Response(JSON.stringify({ error: "该智能体仅供展示", code: "AGENT_VIEW_ONLY", retryable: false }),
         { status: 403, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
@@ -878,6 +879,9 @@ export async function POST(request: Request) {
         { status: 403, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } },
       );
     }
+    // The verified product snapshot carries an administrator's assigned chat access.
+    // Student activation and legacy category rules continue to apply to student accounts.
+    const studentAccessRulesApply = permission.role !== "admin";
     const ownedImageResult = await validateOwnedCozeImageKeys(dataClient, verifiedUserId, images);
     if (!ownedImageResult.ok) return ownedImageResult.response;
     const imageKeys = ownedImageResult.keys;
@@ -961,7 +965,7 @@ export async function POST(request: Request) {
 
     // ── 预热Coze配置缓存（后续 await 时已是缓存值）──
     // ── 并行化：积分预检 + 智能体权限 + 分类权限 ──
-    // 管理岗位不自动获得产品侧免费、隐藏内容或会员限制豁免。
+    // 所有角色均检查账户状态、智能体上架状态、分类状态和积分余额。
     if (verifiedUserId) {
       const client = getSupabaseClient();
       const creditsResult = await (async () => { try { return await client.from("users").select("credits, member_status, member_expires_at, status, allowed_categories").eq("id", verifiedUserId).single(); } catch { return { data: null }; } })();
@@ -1000,32 +1004,34 @@ export async function POST(request: Request) {
             { status: 403, headers: { "Content-Type": "application/json" } }
           );
         }
-        const allowedNavigationKeys = resolveAllowedAgentNavigationKeys(
-          normalizeAllowedAgentCategoryIds(userRow?.allowed_categories),
-          allCats,
-          [{ id: String(agentRow.id || ""), name: String(agentRow.name || ""), category: agentRow.category }],
-        );
-        const navigationKey = getAgentNavigationKey({
-          id: String(agentRow.id || ""),
-          name: String(agentRow.name || ""),
-          category: agentRow.category,
-        }, agentCat);
-        if (!navigationKey || !allowedNavigationKeys.includes(navigationKey)) {
-          return new Response(
-            JSON.stringify({ error: "您暂无该智能体导航栏的使用权限，请联系管理员开通", code: "CATEGORY_ACCESS_DENIED" }),
-            { status: 403, headers: { "Content-Type": "application/json" } }
+        if (studentAccessRulesApply) {
+          const allowedNavigationKeys = resolveAllowedAgentNavigationKeys(
+            normalizeAllowedAgentCategoryIds(userRow?.allowed_categories),
+            allCats,
+            [{ id: String(agentRow.id || ""), name: String(agentRow.name || ""), category: agentRow.category }],
           );
+          const navigationKey = getAgentNavigationKey({
+            id: String(agentRow.id || ""),
+            name: String(agentRow.name || ""),
+            category: agentRow.category,
+          }, agentCat);
+          if (!navigationKey || !allowedNavigationKeys.includes(navigationKey)) {
+            return new Response(
+              JSON.stringify({ error: "您暂无该智能体导航栏的使用权限，请联系管理员开通", code: "CATEGORY_ACCESS_DENIED" }),
+              { status: 403, headers: { "Content-Type": "application/json" } }
+            );
+          }
         }
       }
 
       // ── 权限通过后，再检查会员状态和积分 ──
-      // 会员状态拦截（inactive/expired 用户禁止使用智能体）
+      // 未激活或已到期的学员仍按会员规则拦截。
       let ms = userRow?.member_status;
       // 会员过期自动检测：active + 过期时间已过 → expired
       if (ms === "active" && userRow?.member_expires_at && new Date(userRow.member_expires_at) < new Date()) {
         ms = "expired";
       }
-      if (ms === "inactive" || ms === "expired") {
+      if (studentAccessRulesApply && (ms === "inactive" || ms === "expired")) {
         return new Response(
           JSON.stringify({ error: ms === "inactive" ? "您的会员尚未激活，请联系管理员或使用卡密兑换激活" : "您的会员已过期，请联系管理员续费或使用卡密兑换", code: "MEMBERSHIP_REQUIRED" }),
           { status: 403, headers: { "Content-Type": "application/json" } }

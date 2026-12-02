@@ -164,6 +164,24 @@ node scripts/agent-catalog-release-cli.mjs verify
 
 `refresh-published --authority <私有authority.json> --author owner --reason <原因>` 是正规入口：默认仅刷新已有发布 baseline IDs；尚无基线时必须显式给 `--ids <私有ids.json>`。正常 owner API 读取当前云端值，追加私有缓存版本；不推进基线、不覆盖本地draft、不写本地业务数据库。云端有新修订、草稿已变、删除/受限依赖或接口不可用都保留明确状态，不能用刷新消除冲突。需接纳远端新baseline仍运行显式 `baseline`；这也不会把旧草稿当已合并。
 
+## 两端在用的提示词同步
+
+`agent-prompt-sync-cli.mjs` 通过两边现有的管理员接口读写同一稳定卡 ID 上的 `system_prompt`，采用原生修订检查和发布历史。启动本地 5000 后，在项目根目录运行。正常的本地管理员会话由现有入口提供，生产会话走 owner runner。
+
+```powershell
+$cardId = 'agent-实际稳定ID'
+node scripts/with-local-admin-session.mjs scripts/with-local-admin-step-up-session.mjs scripts/agent-prompt-sync-cli.mjs plan --id $cardId
+node scripts/with-local-admin-session.mjs scripts/with-local-admin-step-up-session.mjs scripts/agent-prompt-sync-cli.mjs pull --id $cardId
+node scripts/with-local-admin-session.mjs scripts/with-local-admin-step-up-session.mjs scripts/agent-prompt-sync-cli.mjs push --id $cardId --approve-plan '<已批准的计划SHA-256>'
+```
+
+- 可重复传入 `--id` 指定多个对象。`plan` 返回两端修订、正文摘要、变更方向及计划摘要。初次正文一致时，`pull` 只登记共同基线。云端单独变更时，`pull` 更新本地并回读。
+- 用同样的会话入口运行 `watch --id $cardId`，启动时立即检查，接着每 30 秒检查一次，在当前二次认证窗口内自动拉取云端单边更新，最多运行 8 分钟。发现本地单边更新会在结果中报告 `push`。需要发布时先生成 `plan`，按批准的同一计划执行 `push`。
+- 两端都改过，或首轮正文不同且缺共同基线时，先核正文和版本历史，再用单一 ID 执行 `plan --prefer local|cloud`。对已经批准的取舍，用同方向的 `push` 或 `pull` 加同一 `--prefer` 和 `--approve-plan`。开写前重读两端版本，任一端变化须重新生成计划。
+- 写入前登记操作，成功后以目标修订和正文摘要回读确认。遇到断线时先查 `pending` 及原卡版本历史。再次运行命令可回读原操作，原结果未能确认时保留该卡的待核对状态。输出和同步日志只登记 ID、摘要、修订和状态。卡片配置的其他字段及全目录发布仍走前述目录工具。
+
+提示词工程交付读取输出中每张卡的 `status`。 `confirmed` 附带 `receipt`，包含操作 ID、目标环境、前后修订、正文摘要和私有日志事件摘要。将这份回执关联到评测过的候选。 `aligned` 记录两端原有修订，表示这一轮无需写入。 `pending` 和 `rejected` 保留操作 ID，分别用于原操作回读和失败定位。如果实测行为需要恢复旧正文，从目标版本历史取回目标修订，并用当期修订重新发布，形成新的回执。
+
 ## 并发、断线和恢复
 
 每次本地变更使用 OS 独占创建的 `.lock`，冲突即失败，不按 PID/时间自动清锁。进程异常后需先审阅原进程及 pending，再由根明确处理锁，不能靠启动下一次任务自动解锁。

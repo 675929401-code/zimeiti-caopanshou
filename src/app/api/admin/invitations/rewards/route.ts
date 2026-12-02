@@ -80,6 +80,9 @@ export async function POST(request: Request) {
     });
     if (error) {
       const missing = ["PGRST202", "42883", "42P01"].includes(String(error.code || ""));
+      if (error.message === "INVITATION_REWARD_NETWORK_BLOCKED") {
+        return NextResponse.json({ error: "该邀请的奖励已拦截，请查看邀请关系中的异常原因", code: error.message }, { status: 409 });
+      }
       return NextResponse.json({
         error: missing ? "邀请礼包迁移尚未就绪，本次未发放" : "奖励结果尚未确认，请保留原操作编号核对，禁止换编号重复发送",
         code: missing ? "INVITATION_REWARD_MIGRATION_NOT_READY" : "INVITATION_REWARD_OUTCOME_UNKNOWN",

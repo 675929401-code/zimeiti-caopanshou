@@ -242,6 +242,7 @@ check(() => assert.match(directorRoute, /confirmationEnabled: false/u));
 check(() => assert.match(directorRoute, /walletCalls: 0[\s\S]*providerCalls: 0[\s\S]*paidGenerationCalls: 0/u));
 check(() => assert.match(workbenchSource, /compileProductionPlan/u));
 check(() => assert.match(workbenchSource, /commerce-v2:\$\{catalog\.workspaceKey\}:video-draft/u));
+check(() => assert.equal(workbenchSource.match(/addEventListener\(COMMERCE_SESSION_READY_EVENT, handleSessionReady\);\s*(?:\/\/[^\n]*\n\s*)?handleSessionReady\(\);/gu)?.length, 2));
 check(() => assert.match(workbenchSource, /付费提交仍保持关闭/u));
 
 console.log(JSON.stringify({

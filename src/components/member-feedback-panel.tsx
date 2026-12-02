@@ -67,6 +67,7 @@ export function MemberFeedbackPanel({ token, admin = false, canReply = false, on
   const [filter,setFilter] = useState(admin ? "open" : "");
   const [page,setPage] = useState(0);
   const [selected,setSelected] = useState(initialTicket || "");
+  const [eventIndex, setEventIndex] = useState<number | null>(null);
   const [tick,setTick] = useState(0);
   const [list,setList] = useState<{tickets:FeedbackTicket[];hasMore:boolean}|null>(null);
   const [detail,setDetail] = useState<Detail|null>(null);
@@ -78,20 +79,20 @@ export function MemberFeedbackPanel({ token, admin = false, canReply = false, on
   const [more,setMore] = useState(false);
   const [error,setError] = useState("");
   const [requestKey,setRequestKey] = useState("");
-  useEffect(()=>{ setSelected(initialTicket || ""); },[initialTicket]);
+  useEffect(()=>{ setSelected(initialTicket || ""); setEventIndex(null); },[initialTicket]);
   useEffect(()=>{
     const controller = new AbortController();
     setLoadError(""); setList(null); setDetail(null);
-    const query = selected ? "?id="+encodeURIComponent(selected) : "?status="+filter+"&page="+page;
+    const query = selected ? "?id="+encodeURIComponent(selected) : "?status="+filter+"&page="+page+(admin ? "" : "&limit=5");
     fetch(endpoint+query,{headers:{Authorization:"Bearer "+token},cache:"no-store",signal:controller.signal})
       .then(async r=>{const data=await r.json(); if(!r.ok) throw new Error(data.error || "读取失败"); return data;})
       .then(data=>{ if(!controller.signal.aborted){ if(selected) setDetail(data); else setList(data); } })
       .catch(e=>{ if(!controller.signal.aborted) setLoadError(e.message || "读取失败"); });
     return ()=>controller.abort();
-  },[token,endpoint,selected,filter,page,tick]);
+  },[token,endpoint,selected,filter,page,tick,admin]);
 
   function choose(id:string) {
-    setRecordOpen(false); setDetail(null); setList(null); setMessage(""); setError(""); setMore(false); setRequestKey(""); setSelected(id);
+    setRecordOpen(false); setEventIndex(null); setDetail(null); setList(null); setMessage(""); setError(""); setMore(false); setRequestKey(""); setSelected(id);
     if (!admin && window.location.pathname === "/profile") {
       const url = new URL(window.location.href); url.searchParams.set("tab","feedback");
       if(id) url.searchParams.set("ticket",id); else url.searchParams.delete("ticket");
@@ -103,11 +104,13 @@ export function MemberFeedbackPanel({ token, admin = false, canReply = false, on
     const event=requestKey || crypto.randomUUID(); setRequestKey(event); setBusy(true); setError("");
     try {
       await sendFeedback(endpoint,token,{ ticket:detail.ticket.id,event,revision:detail.ticket.revision,action,message });
-      setMore(false); setMessage(""); setRequestKey(""); setTick(n=>n+1);
+      setMore(false); setMessage(""); setEventIndex(null); setRequestKey(""); setTick(n=>n+1);
     } catch(e){setError(e instanceof Error ? e.message : "操作失败，请重试");}
     finally{setBusy(false);}
   }
-  return <section className="fb-panel" aria-label={admin ? "会员反馈" : "我的反馈"}>
+  const currentEvent = detail ? Math.min(eventIndex ?? detail.events.length - 1, detail.events.length - 1) : -1;
+  const visibleEvents = detail && !admin ? detail.events.slice(currentEvent, currentEvent + 1) : detail?.events || [];
+  return <section className="fb-panel" data-density={admin ? undefined : "compact"} aria-label={admin ? "会员反馈" : "我的反馈"}>
     <header className="fb-head"><h2>{admin ? "会员反馈" : "我的反馈"}</h2>
       <div>{selected ? <button disabled={busy} className="fb-secondary" onClick={()=>choose("")}>返回列表</button>
         : !admin && <button className="fb-primary" onClick={()=>setOrigin(feedbackOrigin())}>反馈问题</button>}
@@ -124,8 +127,13 @@ export function MemberFeedbackPanel({ token, admin = false, canReply = false, on
         {detail.ticket.member_id && <a className="fb-secondary" href={"/admin?tab=users&member=" + encodeURIComponent(detail.ticket.member_id)} target="_blank" rel="noopener noreferrer">打开会员档案</a>}
       </div>}
       {admin && canViewRecord && recordOpen && <FeedbackRecordSummary key={detail.ticket.id} token={token} ticketId={detail.ticket.id} />}
-      <ol className="fb-thread">{detail.events.map(event=><li key={event.id}><header><b>{({create:"会员反馈",reply:"管理员回复",reopen:"会员补充",resolve:"会员确认已解决"})[event.action]}</b>
+      <ol className="fb-thread">{visibleEvents.map(event=><li key={event.id}><header><b>{({create:"会员反馈",reply:"管理员回复",reopen:"会员补充",resolve:"会员确认已解决"})[event.action]}</b>
         <time dateTime={event.created_at}>{time(event.created_at)}</time></header>{event.body && <p>{event.body}</p>}</li>)}</ol>
+      {!admin && detail.events.length > 1 && <nav aria-label="反馈历史" className="mb-3 flex items-center gap-3 text-xs">
+        <button className="fb-secondary" disabled={currentEvent <= 0} onClick={() => setEventIndex(currentEvent - 1)}>上一条</button>
+        <span>{currentEvent + 1} / {detail.events.length}</span>
+        <button className="fb-secondary" disabled={currentEvent >= detail.events.length - 1} onClick={() => setEventIndex(currentEvent + 1)}>下一条</button>
+      </nav>}
       {((admin && detail.ticket.status==="open" && canReply) || (!admin && more && detail.ticket.status==="answered")) &&
         <form className="grid gap-3" onSubmit={e=>{e.preventDefault();void act(admin ? "reply":"reopen");}}>
           <label className="grid gap-2">{admin ? "回复会员" : "补充说明"}<textarea className="fb-text" required rows={3} maxLength={2000} value={message} disabled={busy}

@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
         }
       }
     }
-    const { data, error } = await database.rpc("assign_member_package_atomic", {
+    const { data, error } = await database.rpc("deliver_member_package_upgrade_atomic", {
       p_admin_id: admin.userId,
       p_user_id: userId,
       p_invitation_record_id: invitationRecordId,
@@ -151,7 +151,7 @@ export async function POST(request: NextRequest) {
     const receipt = (data || {}) as Record<string, unknown>;
     if (receipt.success !== true) {
       const code = String(receipt.code || "MEMBER_PACKAGE_ASSIGN_FAILED");
-      const status = code.includes("ALREADY_ASSIGNED") || code.includes("MISMATCH") ? 409
+      const status = code.includes("ALREADY_ASSIGNED") || code.includes("MISMATCH") || code.endsWith("_REQUIRED") ? 409
         : code.includes("USER_INVALID") ? 404
           : 400;
       const errorCopy = code.includes("ALREADY_ASSIGNED")
@@ -162,7 +162,11 @@ export async function POST(request: NextRequest) {
             ? "邀请关系与学员不匹配，本次未开通"
             : code === "MEMBER_PACKAGE_WELCOME_NODE_MISSING"
               ? "这条历史邀请缺少新人套餐记录，请先核对邀请关系"
-              : "套餐未通过业务校验，本次未开通";
+              : code === "MEMBER_PACKAGE_UPGRADE_REQUIRED"
+                ? "该会员已取得此等级，请选择更高等级的套餐。充值或调整访问权限请使用会员档案。"
+                : code === "MEMBER_PACKAGE_WELCOME_TEMPLATE_REQUIRED"
+                  ? "请到「邀请关系」按当前新人体验包模板发放。"
+                  : "套餐未通过业务校验，本次未开通";
       return NextResponse.json({ error: errorCopy, code }, { status });
     }
     if (receipt.user_id !== userId) {

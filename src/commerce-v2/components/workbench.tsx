@@ -185,12 +185,10 @@ export function CommerceV2Workbench() {
     };
     const handleSessionReady = () => { void loadCatalog(); };
     window.addEventListener(COMMERCE_SESSION_READY_EVENT, handleSessionReady);
-    // Existing commerce cookies also work when the main-site bridge is absent;
-    // wait before probing so a normal first visit never races session binding.
-    const fallback = window.setTimeout(handleSessionReady, 4_000);
+    // WorkspaceIdentity mounts this workbench only after validating the session.
+    handleSessionReady();
     return () => {
       active = false;
-      window.clearTimeout(fallback);
       window.removeEventListener(COMMERCE_SESSION_READY_EVENT, handleSessionReady);
     };
   }, []);
@@ -198,8 +196,10 @@ export function CommerceV2Workbench() {
   useEffect(() => {
     let active = true;
     let loaded = false;
+    let loading = false;
     const loadAssets = async () => {
-      if (!active || loaded) return;
+      if (!active || loaded || loading) return;
+      loading = true;
       try {
         const response = await fetch("/api/commerce/v2/assets", { cache: "no-store" });
         const body = await response.json();
@@ -208,13 +208,13 @@ export function CommerceV2Workbench() {
         loaded = true;
         setSavedAssets(body.assets as PublicAsset[]);
       } catch { /* 资产库失败不覆盖模型目录或本地草稿错误。 */ }
+      finally { loading = false; }
     };
     const handleSessionReady = () => { void loadAssets(); };
     window.addEventListener(COMMERCE_SESSION_READY_EVENT, handleSessionReady);
-    const fallback = window.setTimeout(handleSessionReady, 4_000);
+    handleSessionReady();
     return () => {
       active = false;
-      window.clearTimeout(fallback);
       window.removeEventListener(COMMERCE_SESSION_READY_EVENT, handleSessionReady);
     };
   }, []);

@@ -9,9 +9,9 @@ export const PRIMARY_ROUTES = [
   { label: '效率工具', path: '/tools', names: ['效率工具', '打开效率工具'], ready: '[data-page="tools"] [role="tabpanel"] textarea:visible' },
   { label: '视频创作', path: '/video', names: ['视频创作'], ready: '.secondary-workbench textarea' },
   { label: '分镜编排', path: '/storyboard-workbench', names: ['分镜编排'], ready: '.sbw-root textarea' },
-  { label: '图像生成', path: '/image-workbench', names: ['图像生成'], ready: '.voice-studio-root textarea' },
   { label: '声音制作', path: '/voice-studio/workspace', names: ['声音制作'], ready: '.secondary-workbench textarea' },
-  { label: '封面设计', path: '/cover', names: ['封面设计'], ready: '.cover-rebuild-shell textarea' },
+  { label: '封面设计', path: '/cover', names: ['封面设计'], ready: '[data-main-cover-workbench] #cover-workbench-text' },
+  { label: '发布中心', path: '/publish-center', names: ['发布中心'], ready: '[data-testid="publishing-studio"]' },
   { label: '漫剧创作', path: '/youcai', names: ['漫剧创作'], ready: 'main textarea' },
   { label: '带货创作', path: '/commerce', names: ['带货创作'], ready: '[data-testid="commerce-workspace"]' },
 ];
@@ -99,7 +99,7 @@ export async function main(argv = process.argv.slice(2)) {
   const origin = process.env.LOCAL_NAV_ORIGIN || 'http://127.0.0.1:5000';
   assert.ok(['http://127.0.0.1:5000', 'http://127.0.0.1:5002', 'http://127.0.0.1:5010'].includes(origin));
   const mode = argv.find(value => value.startsWith('--scope='))?.slice(8) || 'primary';
-  assert.ok(['primary', 'secondary', 'all', 'inspect'].includes(mode));
+  assert.ok(['primary', 'secondary', 'all', 'inspect', 'models'].includes(mode));
   const token = process.env.LOCAL_NAV_ADMIN_TOKEN; assert.ok(token, 'Normal administrator session required');
   const authResponse = await fetch(origin + '/api/auth/me', { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30000) });
   const auth = await authResponse.json(); assert.ok(authResponse.ok && auth.user?.role === 'admin');
@@ -110,7 +110,7 @@ export async function main(argv = process.argv.slice(2)) {
   const requestedRoutes = argv.find(value => value.startsWith('--routes='))?.slice(9).split(',');
   if (requestedRoutes) assert.ok(requestedRoutes.length > 0 && requestedRoutes.every(route => inventory.includes(route)), 'Unknown secondary route');
   const routesToVisit = requestedRoutes ? [...new Set(requestedRoutes)] : inventory;
-  const report = { origin, mode, at: new Date().toISOString(), normalAdmin: true, firstVisit: null, navDom: [], transitions: [], secondary: [], secondaryRouteInventory: inventory,
+  const report = { origin, mode, at: new Date().toISOString(), normalAdmin: true, firstVisit: null, navDom: [], transitions: [], secondary: [], modelPickers: [], secondaryRouteInventory: inventory,
     errors: [], httpErrors: [], commerceSessionChallenges: [], blockedWrites: [], blockedAdvancingGets: [], allowedSessionBridges: [], telemetryWrites: [], generationRequests: 0, purpose: 'Read-only navigation and rendered page checks; only passive product telemetry and the same-origin Commerce main-session bridge are allowed; no generation acceptance claim.' };
   // Preserve prior real acceptance evidence, including failures.
   await fs.writeFile(reportPath, JSON.stringify(report, null, 2), { flag: 'wx' });
@@ -240,7 +240,51 @@ export async function main(argv = process.argv.slice(2)) {
       } catch (error) { result.passed = false; result.failure = clean(error.message); await page.screenshot({ path: `${output}/secondary-failure-${report.secondary.length}.png` }).catch(() => {}); }
       report.secondary.push(result); await save(); console.log(JSON.stringify({ stage: 'secondary', ...result }));
     }
-    report.passed = report.transitions.every(result => result.passed) && report.secondary.every(result => result.passed) && report.errors.length === 0 && report.httpErrors.length === 0;
+    if (mode === 'models') {
+      const probes = [
+        {
+          path: '/commerce/rebuild',
+          trigger: '[data-testid="commerce-v2-model-trigger"]',
+          options: '[role="dialog"][aria-label="选择视频模型"] button',
+        },
+        {
+          path: '/storyboard-workbench',
+          options: 'section[aria-label="视频模型"] button[aria-label^="选择视频模型："]',
+        },
+      ];
+      for (const probe of probes) {
+        activeRoute = probe.path;
+        const result = { path: probe.path, interaction: probe.trigger ? 'open-model-picker' : 'wait-for-model-list' };
+        try {
+          const started = Date.now();
+          const response = await page.goto(origin + probe.path, { waitUntil: 'domcontentloaded', timeout: 45000 });
+          assert.ok(response?.ok() && new URL(page.url()).pathname === probe.path, 'Expected model picker page');
+          if (probe.trigger) {
+            result.commerceSessionReady = await waitForCommerceSession(page);
+            const trigger = page.locator(probe.trigger);
+            await trigger.waitFor({ state: 'visible' });
+            const opened = Date.now();
+            await trigger.click();
+            await page.locator(probe.options + ':not(:disabled):visible').first().waitFor({ timeout: 12000 });
+            result.openToSelectableMs = Date.now() - opened;
+          } else {
+            await page.locator(probe.options + ':not(:disabled):visible').first().waitFor({ timeout: 12000 });
+          }
+          result.navigationToSelectableMs = Date.now() - started;
+          result.visibleOptions = await page.locator(probe.options + ':visible').count();
+          result.selectableOptions = await page.locator(probe.options + ':not(:disabled):visible').count();
+          result.passed = true;
+        } catch (error) {
+          result.passed = false;
+          result.failure = clean(error.message);
+        }
+        report.modelPickers.push(result);
+        await save();
+        console.log(JSON.stringify({ stage: 'models', ...result }));
+      }
+    }
+    report.passed = [...report.transitions, ...report.secondary, ...report.modelPickers].every(result => result.passed)
+      && report.errors.length === 0 && report.httpErrors.length === 0;
   } catch (error) { report.passed = false; report.failure = clean(error.message); }
   finally { await browser.close(); report.finishedAt = new Date().toISOString(); await save(); console.log(JSON.stringify({ report: reportPath, passed: report.passed, primaryCount: report.transitions.length, secondaryCount: report.secondary.length, pageErrors: report.errors.length, generationRequests: 0 })); }
   if (!report.passed) process.exitCode = 1;

@@ -73,7 +73,7 @@ export async function GET(request: NextRequest) {
       if (!/^[a-zA-Z0-9_-]{1,128}$/u.test(orderId)) return noStore(NextResponse.json({error: "订单号无效"}, {status: 400}));
       const database = getSupabaseAdminClient();
       const { data: order, error } = await database.from("payment_orders")
-        .select("id,trade_order_id,payment_provider,user_id,type,amount,credits_amount,status,provider_trade_order_id,provider_transaction_id,provider_paid_amount,provider_confirmed_at")
+        .select("id,trade_order_id,payment_provider,user_id,type,amount,credits_amount,status,provider_trade_order_id,provider_transaction_id,provider_paid_amount,provider_confirmed_at,membership_assignment_id,membership_review_code")
         .eq("trade_order_id", orderId).maybeSingle();
       if (error) throw error;
       if (!order) return noStore(NextResponse.json({error: "订单不存在"}, {status: 404}));
@@ -99,7 +99,12 @@ export async function GET(request: NextRequest) {
         }
       }
       let settlementStatus: "credited" | "reconciliation_required" | "unavailable" | null = null;
-      if (order.status === "paid") {
+      if (order.type === "membership") {
+        settlementStatus = order.status === "paid" && order.membership_assignment_id && order.provider_confirmed_at
+          && order.provider_trade_order_id === orderId && order.provider_transaction_id
+          && Number(order.provider_paid_amount) === Number(order.amount) ? "credited"
+          : order.membership_review_code || order.status === "paid" ? "reconciliation_required" : null;
+      } else if (order.status === "paid") {
         const operation = await database.from("wallet_operations")
           .select("id,user_id,wallet,operation_kind,idempotency_key,status,amount,delta,balance_before,balance_after")
           .eq("user_id", order.user_id).eq("idempotency_key", `payment:${orderId}`).limit(2);
@@ -119,6 +124,7 @@ export async function GET(request: NextRequest) {
           id: order.id, trade_order_id: order.trade_order_id, type: order.type, status: order.status,
           payment_provider: order.payment_provider, amount: Number(order.amount),
           credits_amount: order.credits_amount == null ? null : Number(order.credits_amount),
+          ...(order.type === "membership" ? { membership_assignment_id: order.membership_assignment_id } : {}),
           settlementStatus,
         },
       }));

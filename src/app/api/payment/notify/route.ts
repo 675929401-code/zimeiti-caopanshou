@@ -138,7 +138,7 @@ export async function POST(request: NextRequest) {
 
     if (request.nextUrl.pathname === "/api/payment/preview-notify") {
       const identifiers = [params.trade_order_id, params.out_trade_no].filter(Boolean);
-      if (!identifiers.length || identifiers.some(id => id !== identifiers[0] || !/^LPT_(cash|credits)_[0-9A-F]{32}$/u.test(id))) {
+      if (!identifiers.length || identifiers.some(id => id !== identifiers[0] || !/^LPT_(cash|credits|membership)_[0-9A-F]{32}$/u.test(id))) {
         return new NextResponse("fail", { status: 400 });
       }
     }

@@ -1,4 +1,5 @@
 import 'server-only';
+import { startInvitationMonthlyRewardsWorker, stopInvitationMonthlyRewardsWorker } from '@/lib/invitation-monthly-rewards-worker';
 import { startStoryboardVideoArchiveWorker, stopStoryboardVideoArchiveWorker, storyboardVideoArchiveWorkerStatus } from '@/lib/storyboard-video-archive-worker';
 import { startVideoHistoryWorker, stopVideoHistoryWorker, videoHistoryWorkerStatus } from '@/lib/video-history-worker';
 import {
@@ -55,6 +56,7 @@ export async function stopMediaQueueWorkerRuntime(reason = 'shutdown') {
   if (runtime.shutdown) return runtime.shutdown;
   runtime.stopping = true;
   runtime.shutdown = Promise.all([
+    stopInvitationMonthlyRewardsWorker(drainTimeoutMs()),
     stopVideoHistoryWorker(drainTimeoutMs()),
     stopStoryboardVideoArchiveWorker(drainTimeoutMs()),
     stopUserContentRetentionWorker(drainTimeoutMs()),
@@ -93,6 +95,7 @@ export function startMediaQueueWorkerRuntime() {
   if (process.env.MEDIA_QUEUE_WORKER_PROCESS !== '1') return false;
   const runtime = state();
   if (runtime.started || runtime.stopping) return false;
+  startInvitationMonthlyRewardsWorker();
   process.env.DIGITAL_VIDEO_QUEUE_WORKER = '1';
   process.env.DIGITAL_HUMAN_LONG_WORKER = '1';
   const ordinary = startDigitalVideoQueueWorker();

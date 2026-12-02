@@ -54,6 +54,21 @@ export async function canUseOwnerInternalAgent(request: Request): Promise<boolea
   return isCurrentInternalAgentOwner(request);
 }
 
+export function isLocalOwnerAgentTestRequest(request: Request): boolean {
+  return process.env.LOCAL_RUNTIME_PROFILE === "local-acceptance"
+    && process.env.LOCAL_ACCEPTANCE_PREVIEW === "true"
+    && new URL(request.url).hostname === "127.0.0.1";
+}
+
+export function isLocalCategoryPreview(
+  request: Request,
+  agent: { user_access?: unknown; is_active?: unknown } | null | undefined,
+  category: { visibility?: string; is_active?: boolean } | undefined,
+): boolean {
+  return isLocalOwnerAgentTestRequest(request) && agent?.is_active === true && agent.user_access !== "view_only"
+    && category?.is_active === true && category.visibility === "view_only";
+}
+
 type DispatchRow = Record<string, unknown>;
 type DispatchRead = { data: DispatchRow | null; error?: unknown };
 

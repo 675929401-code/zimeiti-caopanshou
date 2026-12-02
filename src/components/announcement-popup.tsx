@@ -280,7 +280,7 @@ export function AnnouncementBell({ onClick, unread }: { onClick: () => void; unr
 export function AnnouncementPopup() {
   const router = useRouter();
   const pathname = usePathname();
-  const onAnnouncementCenter = pathname === "/announcements";
+  const hideCornerReminder = pathname === "/announcements" || pathname === "/profile";
   const { state } = useApp();
   const userId = state.auth.user?.id ? String(state.auth.user.id) : "";
   const token = state.auth.token || "";
@@ -664,7 +664,7 @@ export function AnnouncementPopup() {
         if (openedDetailsRef.current.has(key)) return;
         openedDetailsRef.current.add(key);
         recordAnalytics(selectedAnnouncement, "detail_open", token);
-      } else if (!readerOpen && !onAnnouncementCenter && onlineToastAnnouncement
+      } else if (!readerOpen && !hideCornerReminder && onlineToastAnnouncement
         && !currentAppDialogOwner() && currentAppToastOwner() === "announcement") {
         recordAutomaticDisplay(onlineToastAnnouncement);
       }
@@ -672,7 +672,7 @@ export function AnnouncementPopup() {
     trackVisibleSurface();
     document.addEventListener("visibilitychange", trackVisibleSurface);
     return () => document.removeEventListener("visibilitychange", trackVisibleSurface);
-  }, [dialogQueueRevision, loginPresentation, onAnnouncementCenter, onlineToastAnnouncement, readerOpen,
+  }, [dialogQueueRevision, loginPresentation, hideCornerReminder, onlineToastAnnouncement, readerOpen,
     recordAutomaticDisplay, selectedAnnouncement, sessionIdentity, toastQueueRevision, token]);
 
   const markRead = useCallback(async (announcement: AnnouncementInboxItem) => {
@@ -745,7 +745,7 @@ export function AnnouncementPopup() {
 
   return (
     <>
-      {!onAnnouncementCenter && onlineToastAnnouncement && !readerOpen && !currentAppDialogOwner() && currentAppToastOwner() === "announcement" && (
+      {!hideCornerReminder && onlineToastAnnouncement && !readerOpen && !currentAppDialogOwner() && currentAppToastOwner() === "announcement" && (
         <PushNotificationReminder
           testId="announcement-online-toast"
           surface="announcement-toast"

@@ -1838,24 +1838,42 @@
   .workspace :global(.toolbox-empty-result :is(h3, p)) { margin: 0; }
 }
 
-/* The two desktop panes share the viewport. On smaller displays the document
-   follows reading order, with input above its result. */
+/* /tools has one shared shell. The utility mount below keeps its own layout. */
 :global(html[data-theme][data-mode] body:has([data-workbench-actions-scope="main"])) .page[data-page="tools"] {
-  --tools-frame-width: 100%;
-  --tools-inset: clamp(10px, 1.6vw, 40px);
-  --tools-document-inset: clamp(14px, 1.6vw, 24px);
-  --unified-workbench-grid-image: none;
-  --tools-divider: color-mix(in srgb, var(--foreground) 12%, var(--studio-surface));
+  --tools-frame-width: 1320px;
+  --tools-sheet-height: clamp(438px, calc(100dvh - 216px), 510px);
+  --tools-inset: clamp(16px, 3vw, 36px);
+  --tools-document-inset: clamp(16px, 1.55vw, 22px);
+  --tools-accent-source: #316987;
+  --tools-accent: color-mix(in srgb, var(--tools-accent-source) 55%, var(--foreground));
+  --tools-on-accent: #fff;
+  --tools-divider: color-mix(in srgb, var(--tools-accent-source) 17%, var(--border));
+  --tools-supporting-ink: color-mix(in srgb, var(--foreground) 66%, var(--muted-foreground));
+  --tools-paper: color-mix(in srgb, var(--tools-accent-source) 1%, var(--studio-surface));
+  --tools-well: color-mix(in srgb, var(--tools-accent-source) 3%, var(--tools-paper));
+  --tools-heading-surface: color-mix(in srgb, var(--tools-accent-source) 5%, var(--tools-paper));
+  --tools-selection: color-mix(in srgb, var(--tools-accent-source) 12%, var(--tools-paper));
+  --toolbox-crystal-field: var(--tools-well);
+  --toolbox-crystal-line: var(--tools-divider);
+  --unified-workbench-field: color-mix(in srgb, var(--tools-accent-source) 5%, var(--background));
+  --unified-workbench-header: var(--tools-paper);
+  --unified-workbench-line: var(--tools-divider);
+  --tools-grid-line: color-mix(in srgb, var(--tools-accent-source) 3.5%, transparent);
+  --unified-workbench-grid-image:
+    linear-gradient(to right, var(--tools-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--tools-grid-line) 1px, transparent 1px);
 
   :global(.sub-page-header-inner) {
     width: min(calc(100% - 2 * var(--tools-inset)), var(--tools-frame-width));
     max-width: none;
     padding-inline: 0;
   }
+  :global(.sub-page-header .sub-page-title) { font-size: 20px; font-weight: 660; }
+  :global(.sub-page-heading > span > svg) { color: var(--tools-accent); }
   .main {
     width: 100%;
     max-width: none;
-    padding: clamp(14px, 2.4vh, 28px) var(--tools-inset);
+    padding: 22px var(--tools-inset) 30px;
     background: transparent;
     overflow: auto;
   }
@@ -1863,288 +1881,380 @@
     width: min(100%, var(--tools-frame-width));
     margin-inline: auto;
     display: block;
-    min-height: auto;
     flex: none;
-    border: 1px solid var(--tools-divider);
-    border-radius: 12px;
-    background: var(--studio-surface);
-    box-shadow: var(--tools-panel-shadow);
-    overflow: clip;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
   }
   .toolRail, .stage {
     min-width: 0;
     padding: 0;
     border: 0;
     border-radius: 0;
-    background: var(--studio-surface);
+    background: transparent;
     box-shadow: none;
   }
   .toolRail { border-bottom: 1px solid var(--tools-divider); }
-  .workspace { width: 100%; min-height: 0; flex: none; overflow: visible; }
-  .localToolHeading, .workspace :global(.toolbox-embedded-workspace .toolbox-embedded-toolbar:has(> .min-w-0)) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 14px;
-    min-height: 60px;
-    padding: 10px var(--tools-document-inset);
-    border-bottom: 1px solid var(--tools-divider) !important;
-    background: var(--tools-heading-surface) !important;
+  .toolRail :global([role="tablist"]) { padding-inline: 0; gap: 10px; }
+  .toolRail :global([role="tab"]) {
+    min-height: 41px;
+    padding-inline: 12px;
+    border-radius: 7px 7px 0 0;
+    color: var(--tools-supporting-ink);
   }
-  .localToolHeading { justify-content: flex-start; }
-  .workspace :global(.toolbox-embedded-toolbar > .min-w-0) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 12px;
-  }
-  .localToolHeading h2, .workspace :global(.toolbox-embedded-toolbar > .min-w-0 > p:first-child) {
-    margin: 0;
+  .toolRail :global([role="tab"]:hover) {
+    background: var(--tools-heading-surface);
     color: var(--foreground);
-    font-size: 21px !important;
+  }
+  .toolRail :global([role="tab"][aria-selected="true"]) {
+    background: var(--tools-selection);
+    color: var(--tools-accent);
+  }
+  .toolRail :global([role="tab"] strong) { font-weight: 550; }
+  .toolRail :global([role="tab"][aria-selected="true"] strong) { font-weight: 650; }
+  .toolRail :global([role="tab"][aria-selected="true"]::after) { inset-inline: 12px; }
+  .toolRail :global([role="tab"]:focus-visible) {
+    outline-color: var(--tools-accent) !important;
+  }
+  .workspace { width: 100%; min-height: 0; flex: none; overflow: visible; background: transparent; }
+  .workspace :global(.toolbox-embedded-workspace) { overflow: visible; }
+  .workspace :global(.toolbox-embedded-workspace > .toolbox-embedded-toolbar) {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    min-height: 56px;
+    margin: 0;
+    padding: 7px 0;
+    border: 0 !important;
+    background: transparent !important;
+  }
+  .workspace :global(.toolbox-embedded-toolbar:not(:has(.toolbox-toolbar-action[aria-pressed="true"])) > .min-w-0) {
+    display: none;
+  }
+  .workspace :global(.toolbox-embedded-toolbar > .min-w-0 > p:first-child) {
+    color: var(--foreground);
+    font-size: 16px !important;
     font-weight: 650;
-    line-height: 1.35 !important;
   }
-  .localToolHeading span, .workspace :global(.toolbox-embedded-toolbar > .min-w-0 > p + p) {
-    margin: 0;
-    color: var(--muted-foreground);
-    font-size: 13px;
-    line-height: 1.5;
-  }
-  .workspace :global(.toolbox-extract-main), .workspace :global(.toolbox-segment-shell),
-  .workspace :global(.toolbox-format-layout) { padding: 0; }
-  .workspace :global(.toolbox-two-column) {
-    display: grid;
-    height: auto;
-    min-height: 0;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto;
-    align-items: start;
-    gap: 0;
-  }
-  .workspace :global(.toolbox-extract-card) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 10px;
-    padding: 16px var(--tools-document-inset);
-  }
-  .workspace :global(.toolbox-extract-card > *) { grid-column: 1 / -1; }
-  .workspace :global(.toolbox-extract-heading) { margin: 0; }
-  .workspace :global(.toolbox-extract-card > :is([role="status"]:not([id]), [role="alert"])) {
-    grid-column: 1;
-    order: 1;
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-  .workspace :global(.toolbox-extract-card > .toolbox-card-actions) {
-    grid-column: 2;
-    order: 2;
-    width: auto;
-    min-height: 0;
-    margin: 0;
-    padding: 0;
-  }
-  .workspace :global(.toolbox-extract-card .toolbox-card-actions > button) {
-    width: auto;
-    min-width: 112px;
-    min-height: 36px;
-    height: auto;
-  }
-  .workspace :global(.toolbox-operation-options) { gap: 5px; margin: 0; padding: 0; }
-  .workspace :global(.toolbox-operation-options .toolbox-check-chip) {
-    min-height: 28px;
-    padding: 3px 7px;
+  .workspace :global(.toolbox-embedded-toolbar > .min-w-0 > p + p) { display: none; }
+  .workspace :global(.toolbox-embedded-toolbar .toolbox-toolbar-action) {
+    min-height: 34px;
+    padding-inline: 10px;
+    border-color: var(--tools-divider);
+    background: var(--tools-paper);
     box-shadow: none;
-    font-size: 12px;
-    font-weight: 550;
-  }
-  .workspace :global(.toolbox-input-surface textarea:is(.toolbox-extract-textarea, .toolbox-balanced-textarea)) {
-    flex: none;
-    height: 112px;
-    min-height: 96px;
-    max-height: 65vh;
-    margin-block: 0;
-    padding: 11px 13px;
-    overflow-y: auto;
-    resize: vertical;
-    font-size: 16px;
-    line-height: 1.6;
-  }
-  .workspace :global(.toolbox-input-surface textarea.toolbox-balanced-textarea) { height: 170px; }
-  .workspace :global(.toolbox-input-surface textarea::placeholder) {
-    color: var(--muted-foreground) !important;
     font-size: 13px;
+    font-weight: 560;
   }
-  .workspace :global(.toolbox-extract-card > .toolbox-command-row-one) { grid-template-columns: minmax(112px, auto); }
-  .workspace :global(.toolbox-balanced-layout .toolbox-command-row-one) { grid-template-columns: minmax(126px, auto); }
-  .workspace :global(.toolbox-result-pane) { height: auto; min-height: 0; max-height: none; }
-  .workspace :global(.toolbox-text-result-pane > .toolbox-results-block > .whitespace-pre-wrap) {
-    padding: 16px 18px;
-    background: var(--toolbox-crystal-field) !important;
-    overflow-wrap: anywhere;
-  }
-  .workspace :global(:is(.toolbox-empty-heading, .toolbox-result-pane-heading, .toolbox-video-results-heading, .toolbox-results-heading)) {
-    min-height: 46px;
-    margin: 0;
-    padding: 12px var(--tools-document-inset);
-    border: 0;
-    background: transparent;
-    color: var(--foreground);
-    font-size: 15px;
-    font-weight: 600;
-  }
-  .workspace :global(.toolbox-text-result-pane > .toolbox-empty-result > div) {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 3px 10px;
-  }
-  .workspace :global(.toolbox-text-result-pane > .toolbox-empty-result > div > svg) { grid-row: span 2; }
-  .workspace :global(.toolbox-empty-result h3) { font-size: 14px; font-weight: 600; }
-  .workspace :global(.toolbox-empty-result p) { color: var(--muted-foreground); }
-  .workspace :global(:is(.toolbox-video-empty-body, .toolbox-empty-body)),
-  .workspace :global(.toolbox-text-result-pane > .toolbox-empty-result) {
-    align-items: flex-start !important;
-    flex-direction: column;
-    gap: 5px;
-    padding: 8px var(--tools-document-inset) 20px !important;
-    color: var(--muted-foreground);
-  }
-  .workspace :global(:is(.toolbox-video-empty-body, .toolbox-empty-body, .toolbox-text-result-pane > .toolbox-empty-result) svg) {
-    width: 20px;
-    height: 20px;
-    margin: 0 0 3px;
-    color: var(--muted-foreground);
-  }
-  .workspace :global(.toolbox-embedded-workspace .toolbox-duration-toolbar) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 14px;
-    padding: 9px var(--tools-document-inset);
-  }
-  .workspace :global(.toolbox-embedded-workspace .toolbox-format-toolbar) {
-    padding: 9px var(--tools-document-inset);
+  .workspace :global(.toolbox-embedded-workspace > .toolbox-duration-toolbar) {
+    justify-content: flex-start;
   }
   .workspace :global(.toolbox-duration-control) { display: contents; }
-  .workspace :global(.toolbox-duration-options) {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-  }
-  .workspace :global(.toolbox-duration-chip) {
+  .workspace :global(.toolbox-duration-toolbar > .toolbox-toolbar-action) { margin-inline-start: auto; }
+  .workspace :global(.toolbox-duration-options) { display: flex; flex-wrap: wrap; gap: 4px; }
+  .workspace :global(.toolbox-duration-options > button.toolbox-duration-chip) {
     display: inline-flex;
     align-items: baseline;
     gap: 5px;
-    min-height: 34px;
-    padding: 7px 9px;
+    min-height: 33px;
+    padding: 5px 8px;
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    border-radius: 5px;
+    background: var(--tools-paper);
   }
-  .workspace :global(.toolbox-duration-chip small) { color: var(--muted-foreground); font-size: 11px; font-weight: 450; }
+  .workspace :global(.toolbox-duration-options > button.toolbox-duration-chip[aria-pressed="true"]) {
+    color: var(--tools-accent);
+    border-color: color-mix(in srgb, var(--tools-accent-source) 48%, var(--tools-divider));
+    background: var(--tools-selection);
+  }
+  .workspace :global(.toolbox-duration-chip small) { font-size: 11px; font-weight: 500; }
   .workspace :global(.toolbox-duration-summary) { display: none; }
-  .workspace :global(.toolbox-duration-toolbar > .toolbox-toolbar-action) { margin-inline-start: auto; }
-  @media (min-width: 1000px) {
-    .workspace :global(.toolbox-two-column:not([data-extraction-workspace])),
-    .workspace :global(.toolbox-two-column:not([data-extraction-workspace]):has(> .toolbox-result-pane > :is(.toolbox-empty-result, .toolbox-video-empty))) {
-      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-      grid-template-rows: auto !important;
-    }
-    .workspace :global(.toolbox-two-column:not([data-extraction-workspace]) > .toolbox-result-pane) {
-      align-self: stretch;
-      border-top: 0 !important;
-      border-inline-start: 1px solid var(--tools-divider) !important;
-    }
+
+  .workspace :global(.toolbox-embedded-workspace > main),
+  .workspace :global(.toolbox-two-column) { padding: 0; }
+  .workspace :global(.toolbox-embedded-workspace > main > .toolbox-segment-shell) {
+    padding: 0;
   }
-  /* Give the document, not the controls, the remaining desktop viewport.
-     History and batch views still scroll naturally inside the main area. */
-  @media (min-width: 1000px) and (min-height: 620px) {
-    .workbenchFrame {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr);
-      flex: 1;
-      min-height: 0;
-    }
-    .stage { min-height: 0; overflow: hidden; }
-    .toolRail, .localToolHeading { flex: none; }
-    .workspace { flex: 1; min-height: 0; overflow: auto; }
-    .toolPanel, .workspace :global(.toolbox-embedded-workspace) { height: 100%; min-height: 0; }
-    .workspace :global(.toolbox-embedded-workspace > .toolbox-embedded-toolbar) { flex: none; }
-    .workspace :global(.toolbox-embedded-workspace > main) { flex: 1; min-height: 0; overflow: auto; }
-    .workspace :global(.toolbox-extract-main) { display: block; }
-    .workspace :global(.toolbox-extract-panel-host), .workspace :global(.toolbox-segment-shell) { height: 100%; }
-    .workspace :global(.toolbox-two-column:not([data-extraction-workspace])),
-    .workspace :global(.toolbox-two-column:not([data-extraction-workspace]):has(> .toolbox-result-pane > :is(.toolbox-empty-result, .toolbox-video-empty))) {
-      height: 100% !important;
-      min-height: 0 !important;
+  .workspace :global(.toolbox-two-column) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto !important;
+    align-items: stretch;
+    gap: 14px;
+    height: auto !important;
+    min-height: 0;
+    max-width: none;
+  }
+  .workspace :global(.toolbox-two-column > :is(.toolbox-primary-pane, .toolbox-result-pane)) {
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+    overflow: visible;
+  }
+  .workspace :global(.toolbox-two-column > .toolbox-result-pane),
+  .workspace :global(.toolbox-two-column > .toolbox-primary-pane > .toolbox-input-surface) {
+    align-self: stretch;
+    border: 1px solid var(--tools-divider) !important;
+    border-radius: 12px !important;
+    background: var(--tools-paper) !important;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 5%, transparent) !important;
+  }
+  .workspace :global(.toolbox-two-column :is(.toolbox-input-surface, .toolbox-results-block, .toolbox-empty-result)) {
+    transform: none;
+    box-shadow: none !important;
+  }
+  .workspace :global(.toolbox-two-column > .toolbox-result-pane > :is(.toolbox-video-empty, .toolbox-video-results, .toolbox-result-empty-card)) {
+    width: 100%;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+  .workspace :global(.toolbox-two-column :is(.toolbox-input-heading, .toolbox-extract-heading, .toolbox-result-pane-heading, .toolbox-video-results-heading, .toolbox-results-heading, .toolbox-empty-heading)) {
+    min-height: 50px;
+    margin: 0;
+    padding: 8px var(--tools-document-inset);
+    color: var(--foreground);
+    border-bottom: 1px solid var(--tools-divider) !important;
+    border-radius: 11px 11px 0 0;
+    background: var(--tools-heading-surface) !important;
+    font-size: 15px;
+    font-weight: 650;
+  }
+  .workspace :global(.toolbox-result-pane :is(.toolbox-result-pane-heading, .toolbox-video-results-heading, .toolbox-results-heading, .toolbox-empty-heading) > :is(span, small)) {
+    color: inherit !important;
+  }
+  .workspace :global(.toolbox-two-column :is(.toolbox-input-title, .toolbox-extract-heading h3)) { font-size: 15px; font-weight: 650; }
+  .workspace :global(.toolbox-two-column :is(.toolbox-input-title, .toolbox-extract-heading h3, .toolbox-result-pane-heading, .toolbox-video-results-heading, .toolbox-results-heading, .toolbox-empty-heading) > svg) {
+    color: var(--tools-accent) !important;
+  }
+  .workspace :global(.toolbox-two-column .toolbox-extract-card) {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    padding: var(--tools-document-inset);
+    gap: 12px;
+  }
+  .workspace :global(.toolbox-two-column .toolbox-extract-heading) {
+    flex: none;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin: calc(-1 * var(--tools-document-inset)) calc(-1 * var(--tools-document-inset)) 0;
+  }
+  .workspace :global(.toolbox-two-column .toolbox-primary-pane .toolbox-heading-actions > button) {
+    min-height: 32px;
+    padding: 5px 8px;
+    font-size: 12px;
+    font-weight: 560;
+    border-radius: 6px;
+  }
+  .workspace :global(.toolbox-extract-card > :is(.toolbox-card-actions, [role="status"], [role="alert"])) { margin-block: 0; }
+  .workspace :global(.toolbox-extract-card > .toolbox-card-actions) { justify-content: flex-end; padding: 0; }
+  .workspace :global(.toolbox-card-actions.toolbox-command-row-one),
+  .workspace :global(.toolbox-card-actions > .toolbox-command-row-one) {
+    grid-template-columns: minmax(136px, 184px);
+  }
+  .workspace :global(.toolbox-primary-actions.toolbox-command-row-two) {
+    grid-template-columns: minmax(136px, 184px) auto;
+  }
+  .workspace :global(.toolbox-two-column .toolbox-command-row > button) {
+    min-height: 38px;
+    max-height: 40px;
+  }
+  .workspace :global(.toolbox-two-column .toolbox-command-row > button:first-child:not(:disabled)) {
+    --workbench-generation-bg: var(--tools-accent-source);
+    --workbench-generation-fg: var(--tools-on-accent);
+    --workbench-generation-border: var(--tools-accent-source);
+    --workbench-generation-hover: color-mix(in srgb, var(--tools-accent-source) 86%, #000);
+  }
+  .workspace :global(.toolbox-operation-options) { flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; }
+  .workspace :global(.toolbox-toolbar-label) { color: var(--foreground); font-size: 13px; font-weight: 650; }
+  .workspace :global(.toolbox-extract-card .toolbox-check-chip) { min-height: 28px; padding: 3px 6px; font-size: 12px; font-weight: 550; }
+  .workspace :global(.toolbox-extract-card .toolbox-check-chip[data-active="true"]) {
+    border-color: color-mix(in srgb, var(--tools-accent-source) 46%, var(--tools-divider));
+    background: var(--tools-selection);
+    box-shadow: none;
+    transform: none;
+  }
+  .workspace :global(.toolbox-extract-card .toolbox-check-chip [role="checkbox"][data-state="checked"]) {
+    background-color: var(--tools-accent-source);
+    border-color: var(--tools-accent-source);
+    color: var(--tools-on-accent);
+  }
+  .workspace :global(.toolbox-two-column .toolbox-input-surface textarea:is(.toolbox-extract-textarea, .toolbox-balanced-textarea)) {
+    padding: 12px 14px;
+    border-color: var(--tools-divider) !important;
+    background: var(--tools-well) !important;
+    font-size: 15px;
+    line-height: 1.72;
+    border-radius: 7px;
+    box-shadow: none !important;
+  }
+  .workspace :global(.toolbox-two-column .toolbox-input-surface textarea::placeholder) {
+    color: var(--muted-foreground) !important;
+    font-size: 14px;
+  }
+  .workspace :global(.toolbox-two-column .toolbox-input-surface textarea:focus-visible) {
+    border-color: var(--tools-accent) !important;
+    outline: 2px solid color-mix(in srgb, var(--tools-accent-source) 45%, transparent);
+    outline-offset: 1px;
+  }
+  .workspace :global(.toolbox-extract-layout[data-extraction-workspace] textarea.toolbox-extract-textarea) {
+    height: 118px !important;
+    min-height: 100px;
+  }
+  .workspace :global(.toolbox-balanced-layout .toolbox-primary-pane > .toolbox-input-surface) {
+    width: 100%;
+    height: 100%;
+  }
+  .workspace :global(.toolbox-balanced-layout .toolbox-card-actions) { padding: 10px var(--tools-document-inset); }
+  .workspace :global(.toolbox-balanced-layout .toolbox-card-actions > button) { min-height: 36px; max-height: 40px; }
+  .workspace :global(.toolbox-two-column .toolbox-results-block) { font-size: 14px; }
+  .workspace :global(.toolbox-two-column .toolbox-result-pane > .toolbox-results-block) { min-height: 0; }
+  .workspace :global(.toolbox-embedded-workspace .toolbox-result-pane :is(.toolbox-empty-result, .toolbox-video-empty)) {
+    background: transparent !important;
+    border: 0 !important;
+  }
+  .workspace :global(.toolbox-two-column :is(.toolbox-text-result-pane > .toolbox-empty-result, .toolbox-video-empty-body, .toolbox-empty-body)) {
+    align-items: flex-start !important;
+    justify-content: flex-start !important;
+    padding: 17px var(--tools-document-inset) !important;
+    text-align: start !important;
+    gap: 9px;
+  }
+  .workspace :global(.toolbox-two-column :is(.toolbox-text-result-pane > .toolbox-empty-result, .toolbox-empty-body) > div) {
+    justify-items: start !important;
+    text-align: start;
+  }
+  .workspace :global(.toolbox-two-column .toolbox-text-result-pane > .toolbox-empty-result > div) {
+    grid-template-columns: 26px minmax(0, 1fr);
+    column-gap: 10px;
+  }
+  .workspace :global(.toolbox-two-column .toolbox-empty-result h3) {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 650;
+  }
+  .workspace :global(.toolbox-two-column :is(.toolbox-empty-result, .toolbox-video-empty-body) p) {
+    margin: 0;
+    color: var(--tools-supporting-ink);
+    font-size: 13px;
+    line-height: 1.65;
+  }
+  .workspace :global(.toolbox-two-column .toolbox-video-empty-body) {
+    display: flex;
+    align-items: center !important;
+  }
+  .workspace :global(.toolbox-two-column .toolbox-text-result-pane > .toolbox-empty-result > div > svg),
+  .workspace :global(.toolbox-two-column .toolbox-video-empty-body > svg) {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    margin: 0;
+    padding: 4px;
+    border-radius: 6px;
+    background: var(--tools-heading-surface);
+    color: var(--tools-accent);
+  }
+
+  @media (min-width: 1040px) {
+    .workspace :global(.toolbox-two-column),
+    .workspace :global(.toolbox-two-column:has(> .toolbox-result-pane > :is(.toolbox-empty-result, .toolbox-video-empty))) {
+      grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
       grid-template-rows: minmax(0, 1fr) !important;
       align-content: stretch;
-      align-items: stretch;
+      min-height: var(--tools-sheet-height) !important;
+      gap: 0;
+      border: 1px solid var(--tools-divider);
+      border-radius: 13px;
+      background: var(--tools-paper);
+      box-shadow: 0 10px 32px color-mix(in srgb, #182c40 7%, transparent);
     }
-    .workspace :global(.toolbox-two-column:not([data-extraction-workspace]) > :is(.toolbox-primary-pane, .toolbox-result-pane)) {
-      height: 100%;
-      min-height: 0;
-      overflow: auto;
+    .workspace :global(.toolbox-two-column > .toolbox-primary-pane > .toolbox-input-surface),
+    .workspace :global(.toolbox-two-column > .toolbox-result-pane) {
+      border: 0 !important;
+      border-radius: 0 12px 12px 0 !important;
+      box-shadow: none !important;
     }
-    .workspace :global(.toolbox-two-column:not([data-extraction-workspace]) .toolbox-primary-pane > .toolbox-input-surface) {
-      height: 100%;
-      min-height: min-content;
+    .workspace :global(.toolbox-two-column > .toolbox-primary-pane > .toolbox-input-surface) {
+      border-radius: 12px 0 0 12px !important;
     }
-    .workspace :global(.toolbox-balanced-layout .toolbox-input-surface textarea.toolbox-balanced-textarea) {
-      flex: 1 0 140px;
-      height: auto;
-      min-height: 140px;
-      max-height: none;
-      resize: none;
-      field-sizing: fixed;
-      padding: 14px 16px;
-      line-height: 1.75;
+    .workspace :global(.toolbox-two-column > .toolbox-result-pane) {
+      border-inline-start: 1px solid var(--tools-divider) !important;
     }
-    .workspace :global(.toolbox-two-column:not([data-extraction-workspace]) .toolbox-result-pane > .toolbox-results-block) {
-      flex: 1 1 0;
-      min-height: 0;
-      max-height: none;
-      overflow: auto;
+    .workspace :global(.toolbox-two-column .toolbox-result-pane :is(.toolbox-result-pane-heading, .toolbox-video-results-heading, .toolbox-results-heading, .toolbox-empty-heading)) {
+      border-radius: 0 12px 0 0;
     }
-    .workspace :global(.toolbox-format-layout .toolbox-results-block textarea) {
-      flex: 1 1 140px;
-      min-height: 140px;
-      max-height: none;
-      overflow: auto;
-      font-size: 16px;
-      line-height: 1.75;
+    .workspace :global(.toolbox-two-column .toolbox-primary-pane :is(.toolbox-input-heading, .toolbox-extract-heading)) {
+      border-radius: 12px 0 0 0;
     }
-    .workspace :global(.toolbox-text-result-pane > .toolbox-empty-result),
-    .workspace :global(.toolbox-result-pane > :is(.toolbox-video-empty, .toolbox-result-empty-card)),
-    .workspace :global(:is(.toolbox-empty-body, .toolbox-video-empty-body)) { flex: 1 0 auto !important; }
-    .workspace :global(.toolbox-text-result-pane > .toolbox-empty-result),
-    .workspace :global(:is(.toolbox-empty-body, .toolbox-video-empty-body)) {
-      justify-content: center !important;
-      align-items: center !important;
-      text-align: center !important;
+    /* A small drafting grid belongs to the empty state only. */
+    .workspace :global(.toolbox-two-column > .toolbox-result-pane:has(> :is(.toolbox-empty-result, .toolbox-video-empty))) {
+      position: relative;
     }
-    .workspace :global(.toolbox-text-result-pane > .toolbox-empty-result > div),
-    .workspace :global(.toolbox-empty-body > div) {
-      display: grid;
-      grid-template-columns: 1fr;
-      justify-items: center !important;
-      gap: 6px;
-      text-align: center !important;
+    .workspace :global(.toolbox-two-column > .toolbox-result-pane:has(> :is(.toolbox-empty-result, .toolbox-video-empty))::after) {
+      content: "";
+      position: absolute;
+      inset: auto 24px 24px auto;
+      width: 114px;
+      height: 74px;
+      pointer-events: none;
+      background:
+        linear-gradient(var(--tools-accent), var(--tools-accent)) right bottom / 16px 1px no-repeat,
+        linear-gradient(var(--tools-accent), var(--tools-accent)) right bottom / 1px 16px no-repeat,
+        radial-gradient(circle, var(--tools-accent) 1px, transparent 1.5px) right bottom / 13px 13px;
+      opacity: .25;
+      mask-image: linear-gradient(135deg, transparent 14%, #000);
     }
-    .workspace :global(.toolbox-text-result-pane > .toolbox-empty-result > div > svg) { grid-row: auto; }
+    .workspace :global(.toolbox-two-column > .toolbox-primary-pane) {
+      align-self: stretch !important;
+      height: auto !important;
+    }
+    .workspace :global(.toolbox-two-column > .toolbox-primary-pane > .toolbox-input-surface) {
+      flex: 1 1 auto;
+      height: auto !important;
+    }
+    .workspace :global(.toolbox-extract-layout[data-extraction-workspace] textarea.toolbox-extract-textarea),
+    .workspace :global(.toolbox-balanced-layout .toolbox-primary-pane textarea.toolbox-balanced-textarea) {
+      flex: 1 0 225px;
+      height: auto !important;
+      min-height: 225px;
+      max-height: none !important;
+      resize: vertical;
+    }
+  }
+
+  @media (max-width: 1039px) {
+    .workspace :global(.toolbox-balanced-layout .toolbox-primary-pane textarea.toolbox-balanced-textarea) { min-height: 200px; }
   }
   @media (max-width: 600px) {
-    .main { padding-inline: 8px; }
-    .workspace :global(.toolbox-embedded-toolbar:has(> .min-w-0) > .min-w-0) { flex: 1 0 100%; }
-    .workspace :global(.toolbox-video-input-card .toolbox-extract-heading) { flex-wrap: wrap; }
-    .workspace :global(.toolbox-segment-layout .toolbox-input-meta > span) { display: none; }
-    .workspace :global(.toolbox-extract-card > .toolbox-card-actions:has(button + button)) { grid-column: 1 / -1; }
+    --tools-inset: 12px;
+    --tools-document-inset: 13px;
+    .main { padding-top: 7px; }
+    .toolRail :global([role="tablist"]) { gap: 3px; }
+    .toolRail :global([role="tab"]) { padding-inline: 0; }
+    .toolRail :global([role="tab"][aria-selected="true"]::after) { inset-inline: 4px; }
+    :global(.sub-page-actions .public-contact-trigger) {
+      min-height: 36px;
+      width: max-content;
+      padding-inline: 8px;
+      font-size: 12px;
+      white-space: nowrap !important;
+    }
+    .workspace :global(.toolbox-two-column .toolbox-input-heading) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 5px 8px;
+    }
+    .workspace :global(.toolbox-two-column .toolbox-input-heading .toolbox-input-meta) {
+      grid-area: 2 / 1 / 3 / -1;
+      font-size: 12px;
+    }
+    .workspace :global(.toolbox-two-column .toolbox-input-heading .toolbox-heading-actions) { grid-area: 1 / 2; }
   }
-}
-
-:global(html[data-theme][data-mode] body:has([data-workbench-actions-scope="main"])) .page:is([data-page="tools"], [data-page="tools-utility"]) {
-  :global(.sub-page-header .sub-page-title) { font-size: 24px; }
-  :global(.sub-page-header .public-contact-trigger) { white-space: nowrap; }
 }
 
 /* The utility entry has horizontal tabs in place of the vertical tool rail. */

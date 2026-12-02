@@ -135,6 +135,15 @@
         ]
       },
       {
+        "id": "profile-surface",
+        "patterns": [
+          "^src/app/profile/"
+        ],
+        "routes": [
+          "/profile"
+        ]
+      },
+      {
         "id": "voice-surface",
         "patterns": [
           "^(?:voice-platform/|src/app/voice/|src/app/api/voice/)"
