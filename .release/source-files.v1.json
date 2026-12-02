@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "2963e113967eed973523de0be31fde5fd0d039b7ccbafb525ecec38b79913814",
+  "sourceFingerprint": "61f4bc9390a3dc076d846567cd1951e0f8ccfd0e2cb9f0d4a0073cc9fd45a0f2",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
-  "fileCount": 5851,
-  "totalBytes": 116006118,
+  "fileCount": 5855,
+  "totalBytes": 116194623,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2534,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "9ce77243cc5f0c1d4bc5aae63dad8dfe771945e217ee4d8a383722b0c9205721"
+      "sha256": "8eeb2ebcf9d60f75c56efb4691c79e221fe1b67f0ea61f4109ea363696d0fea0"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -4155,6 +4155,26 @@
       "path": "scripts/fixtures/release-browser-assets/storyboard-video-captions.vtt",
       "bytes": 147,
       "sha256": "c44f2c33a2bb064b7dc60e5ddda7db9a9f8d58182fbf46cced73bcda0861902c"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/youcai-cmsxb5ygm00y4mxpg5zbm5b42.webp",
+      "bytes": 66030,
+      "sha256": "b0e2a921008ea74d8fc20e244ec56d177151d39112fe3116b60f2e8603b25b9e"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/youcai-cmt164bml00tqa3iw3oa3qbus.webp",
+      "bytes": 30996,
+      "sha256": "8284857796c2b269d4f33e71bfa0c3fe78d116824a48942c6518b1ebb0299689"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/youcai-cmt1m89hm02rd7fsabxtjkifg.webp",
+      "bytes": 14852,
+      "sha256": "20c5d6565c48734f34c5f4555cfbfa99dfcef5bdc1bd6382560bf96d1d3fc0f4"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/youcai-cmt1majdi02wd7fsa8xed2xe5.webp",
+      "bytes": 73142,
+      "sha256": "fa094bafe6afccfae2e0647dea1818805fd76171d02232fb6b1144e9be0dff81"
     },
     {
       "path": "scripts/fixtures/runtime-telemetry-current-web-process.json",
@@ -5893,8 +5913,8 @@
     },
     {
       "path": "scripts/run-release-browser-acceptance.mjs",
-      "bytes": 88771,
-      "sha256": "78050913033ac663a7f0d6736e231212f461e3172d04e965db5d784762bf753e"
+      "bytes": 92256,
+      "sha256": "6127791712538ea0fd22e3b250a057ea67324258742ed3b7d35c6af3d31cd5f0"
     },
     {
       "path": "scripts/run-release-targeted-regressions.mjs",
