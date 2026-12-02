@@ -101,10 +101,10 @@ export function MemberUpgradeSettings({ token, canManage, onUnlock }: {
     {settings && <form onSubmit={save} className="space-y-4">
       <div className="grid grid-cols-2 gap-5">
         <fieldset disabled={busy} className="grid gap-2 rounded-lg border border-[var(--border)] p-3">
-          <legend className="px-1 font-medium">个人中心</legend>
+          <legend className="px-1 font-medium">个人中心订购</legend>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.show_in_profile} onChange={e => setSettings({ ...settings, show_in_profile: e.target.checked })} /> 展示会员套餐</label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.profile_online_checkout} onChange={e => setSettings({ ...settings, profile_online_checkout: e.target.checked })} /> 开启微信扫码开通</label>
-          <label className="grid gap-1 text-sm">主推套餐
+          <label className="grid gap-1 text-sm">第一档套餐
             <select className={selectClass} value={settings.profile_key} onChange={e => setSettings({ ...settings, profile_key: e.target.value })}>
               {templates.filter(template => template.profile_key !== settings.additional_profile_key)
                 .map(template => <option key={template.profile_key} value={template.profile_key}>{template.name}</option>)}
@@ -112,7 +112,7 @@ export function MemberUpgradeSettings({ token, canManage, onUnlock }: {
           </label>
           <label className="grid gap-1 text-sm">卡片标题<Input value={settings.profile_headline} maxLength={60} required onChange={e => setSettings({ ...settings, profile_headline: e.target.value })} /></label>
           <label className="grid gap-1 text-sm">卡片说明<Input value={settings.profile_blurb} maxLength={240} onChange={e => setSettings({ ...settings, profile_blurb: e.target.value })} /></label>
-          <label className="grid gap-1 text-sm">展示价格（元）<Input type="number" required min="0.01" max={settings.profile_online_checkout ? 50000 : 1000000} step="0.01" value={profilePrice} onChange={e => setProfilePrice(e.target.value)} /></label>
+          <label className="grid gap-1 text-sm">第一档售价（元）<Input type="number" required min="0.01" max={settings.profile_online_checkout ? 50000 : 1000000} step="0.01" value={profilePrice} onChange={e => setProfilePrice(e.target.value)} /></label>
           <div className="mt-2 grid gap-2 border-t border-[var(--border)] pt-3">
             <label className="grid gap-1 text-sm">第二档套餐
               <select className={selectClass} value={settings.additional_profile_key ?? ""} onChange={e => {
@@ -125,7 +125,7 @@ export function MemberUpgradeSettings({ token, canManage, onUnlock }: {
               </select>
             </label>
             {settings.additional_profile_key && <>
-              <label className="grid gap-1 text-sm">第二档价格（元）<Input type="number" required min="0.01" max={settings.additional_online_checkout ? 50000 : 1000000}
+              <label className="grid gap-1 text-sm">第二档售价（元）<Input type="number" required min="0.01" max={settings.additional_online_checkout ? 50000 : 1000000}
                 step="0.01" value={additionalPrice} onChange={e => setAdditionalPrice(e.target.value)} /></label>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.additional_online_checkout}
                 onChange={e => setSettings({ ...settings, additional_online_checkout: e.target.checked })} /> 允许第二档微信开通</label>

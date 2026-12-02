@@ -27,8 +27,9 @@ const AgentMarketplace = dynamic(() => import("@/components/agent-marketplace").
   ),
 });
 
-import { useEffect, useCallback, useState, useRef } from "react";
+import { useEffect, useCallback, useState, useRef, useSyncExternalStore } from "react";
 
+import { useMemberPermissions } from "@/components/member-permission-boundary";
 import { FeatureErrorBoundary } from "@/components/feature-error-boundary";
 import { cn } from "@/lib/utils";
 import { Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
@@ -71,8 +72,13 @@ function useIsMobile(breakpoint = 768) {
 // 移动端抽屉保持原宽度，避免影响手机端可用空间。
 const DESKTOP_SIDEBAR_EXTRA_WIDTH = 20;
 
+const subscribeHydration = () => () => {};
+const clientHydrated = () => true;
+const serverHydrated = () => false;
+
 export default function Home() {
   const { state, dispatch, fetchAgents, checkAuth } = useApp();
+  const { navigationMenu, status: permissionStatus } = useMemberPermissions();
   const isMobile = useIsMobile();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showTrialDialog, setShowTrialDialog] = useState(false);
@@ -125,8 +131,11 @@ export default function Home() {
   // sessionStorage 在关闭标签页/浏览器时自动清除，刷新（F5）时保留
   // 未标记 entered_app → 显示首页 LandingPage（无论是否登录）
   // 已标记 entered_app → 显示应用（marketplace/chat，根据 localStorage 恢复）
-  const [enteredApp, setEnteredApp] = useState(false);
-  const [hasHydrated, setHasHydrated] = useState(false);
+  const [enteredApp, setEnteredApp] = useState(() =>
+    typeof window !== "undefined" && !new URLSearchParams(window.location.search).has("login")
+      && window.sessionStorage.getItem("entered_app") === "1",
+  );
+  const hasHydrated = useSyncExternalStore(subscribeHydration, clientHydrated, serverHydrated);
   const [authCheckSettled, setAuthCheckSettled] = useState(false);
   const [returnedFromSecondaryPage, setReturnedFromSecondaryPage] = useState(false);
 
@@ -160,7 +169,6 @@ export default function Home() {
     const showingLogin = new URLSearchParams(window.location.search).get("login") === "1";
     if (showingLogin) sessionStorage.removeItem("entered_app");
     setEnteredApp(!showingLogin && (shouldShowMarketplace || sessionStorage.getItem("entered_app") === "1"));
-    setHasHydrated(true);
   }, [dispatch]);
 
   useEffect(() => {
@@ -245,6 +253,12 @@ export default function Home() {
     : "guest";
   useEffect(() => {
     if (!enteredApp) return;
+    if (state.auth.isAuthenticated && permissionStatus === "loading") return;
+    // Only the catalog already displayed by this account can take the warm path.
+    // Each visit still reads the current allowed card IDs in AgentMarketplace.
+    if (permissionStatus === "ready" && navigationMenu.catalogCheckedAt > 0
+      && Date.now() - navigationMenu.catalogCheckedAt < 30_000) return;
+    if (permissionStatus === "ready") navigationMenu.catalogCheckedAt = -1;
     const requestVersion = ++agentCatalogRequestVersionRef.current;
 
     // 身份切换的同一帧先清空旧目录。后续请求按队列执行，旧身份请求完成后
@@ -262,7 +276,7 @@ export default function Home() {
         }
         if (state.auth.isAuthenticated) applyGlobalFontSettings();
       });
-  }, [agentCatalogIdentityKey, applyGlobalFontSettings, dispatch, enteredApp, fetchAgents, state.auth.isAuthenticated]);
+  }, [agentCatalogIdentityKey, applyGlobalFontSettings, dispatch, enteredApp, fetchAgents, navigationMenu, permissionStatus, state.auth.isAuthenticated]);
 
   // 侧边栏导航时自动关闭移动端抽屉
   const handleSidebarNavigate = useCallback(() => {

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readMarketplaceLayout, serializeMarketplaceLayout } from "@/lib/marketplace-layout";
+import { INVITATION_NAV_COPY_RULE, isInvitationNavCopy } from "@/lib/invitation-nav-copy";
 import { authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 
@@ -47,6 +48,9 @@ async function writeLayout(request: NextRequest, reset: boolean) {
   const body = reset ? null : await request.json().catch(() => null);
   if (!reset && (!body?.layout || typeof body.layout !== "object" || Array.isArray(body.layout))) {
     return NextResponse.json({ error: "缺少有效的布局配置" }, { status: 400, headers });
+  }
+  if (!reset && Object.hasOwn(body.layout, "invitationNavCopy") && !isInvitationNavCopy(body.layout.invitationNavCopy)) {
+    return NextResponse.json({ error: INVITATION_NAV_COPY_RULE }, { status: 400, headers });
   }
 
   try {

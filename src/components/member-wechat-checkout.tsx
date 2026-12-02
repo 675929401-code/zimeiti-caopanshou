@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { notifyPaymentCredited } from "@/lib/payment-wallet-client";
 
-type CheckoutOffer = {
+export type MemberCheckoutOffer = {
   id: string; version: number; revision: number; surface: "profile" | "trial_exhausted";
   name: string; priceCents: number | null; pendingOrderId: string | null;
 };
@@ -20,7 +20,7 @@ type CheckoutStatus = {
 };
 
 const money = (amount: number) => amount.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-function checkoutStorageKey(scope: string, offer: CheckoutOffer) {
+function checkoutStorageKey(scope: string, offer: MemberCheckoutOffer) {
   return ["membership-checkout.v1", scope, offer.id, offer.version, offer.revision, offer.surface].join(":");
 }
 function intentKey(storageKey: string) {
@@ -36,7 +36,7 @@ function intentKey(storageKey: string) {
 }
 
 export function MemberWechatCheckout({ offer, token, onClose, onActivated, inline = false }: {
-  offer: CheckoutOffer; token: string; onClose: () => void; onActivated?: () => void; inline?: boolean;
+  offer: MemberCheckoutOffer; token: string; onClose: () => void; onActivated?: () => void; inline?: boolean;
 }) {
   const { state, checkAuth } = useApp();
   const owner = state.auth.user?.id || "";

@@ -1,25 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
-import { BadgeCheck, CircleCheck, ScanLine } from "lucide-react";
+import { BadgeCheck, CircleCheck, Crown } from "lucide-react";
 import { BrandContactButton } from "@/components/brand-contact-panel";
 import { useApp } from "@/contexts/app-context";
-import { MemberWechatCheckout } from "@/components/member-wechat-checkout";
+import { MemberWechatCheckout, type MemberCheckoutOffer } from "@/components/member-wechat-checkout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { APP_DIALOG_CLAIMED_EVENT, APP_DIALOG_RELEASED_EVENT, claimAppDialog, currentAppDialogOwner, releaseAppDialog } from "@/lib/client-dialog-queue";
 import type { CurrentMembership } from "@/lib/member-package-delivery";
+import styles from "./member-upgrade-offer.module.css";
 
-type Offer = {
-  id: string; version: number; revision: number; name: string; description: string;
-  priceCents: number | null; days: number; points: number; walletCash: number; headline: string; blurb: string;
-  canPurchase: boolean; pendingOrderId: string | null; surface: "profile" | "trial_exhausted";
-  paymentMethod: "wechat" | null;
+type Offer = MemberCheckoutOffer & {
+  description: string; days: number; points: number; walletCash: number; headline: string; blurb: string;
+  canPurchase: boolean; features?: string[];
   blockedByPendingOrder?: boolean;
   checkoutState: "available" | "staff" | "opened" | "covered" | "unavailable";
 };
+type PendingMembershipOrder = MemberCheckoutOffer & { pendingOrderId: string; needsReview: boolean };
 
 const yuan = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: 0 });
 const membershipDate = new Intl.DateTimeFormat("zh-CN", {
@@ -38,8 +38,14 @@ async function loadOffer(token: string, trigger: boolean, signal: AbortSignal) {
     headers: { Authorization: "Bearer " + token }, cache: "no-store", signal,
   });
   if (!response.ok) throw Error("会员套餐暂时无法读取");
-  const result = await response.json() as { offer: Offer | null; offers?: Offer[]; membership?: CurrentMembership | null };
-  return { offers: result.offers ?? (result.offer ? [result.offer] : []), membership: result.membership ?? null };
+  const result = await response.json() as {
+    offer: Offer | null; offers?: Offer[]; membership?: CurrentMembership | null; pendingOrder?: PendingMembershipOrder | null;
+  };
+  return {
+    offers: result.offers ?? (result.offer ? [result.offer] : []),
+    membership: result.membership ?? null,
+    pendingOrder: result.pendingOrder ?? null,
+  };
 }
 
 function OfferTerms({ offer }: { offer: Offer }) {
@@ -54,136 +60,134 @@ function OfferTerms({ offer }: { offer: Offer }) {
   </div>;
 }
 
+function MembershipPlanCard({ offer, additionalFeatures, showUpgrade, purchaseBlocked, onChoose }: {
+  offer: Offer;
+  additionalFeatures: string[];
+  showUpgrade: boolean;
+  purchaseBlocked: boolean;
+  onChoose: (event: MouseEvent<HTMLButtonElement>, offer: Offer) => void;
+}) {
+  const Icon = offer.id === "super_vip" ? Crown : BadgeCheck;
+  const label = showUpgrade ? `升级${offer.name}` : `开通${offer.name}`;
+  return <article className={styles.plan} data-plan={offer.id} data-testid="profile-membership-plan" aria-labelledby={`member-plan-${offer.id}`}>
+    <div className={styles.planHeading}>
+      <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
+      <h3 id={`member-plan-${offer.id}`}>{offer.name}</h3>
+      {offer.checkoutState === "opened" && <span className={styles.opened} data-testid="profile-membership-opened">
+        <CircleCheck size={14} aria-hidden="true" />已开通
+      </span>}
+    </div>
+    <div className={styles.planPrice}>
+      {offer.priceCents !== null && <strong>{yuan.format(offer.priceCents / 100)}</strong>}
+      <span>{offer.days ? `有效期 ${offer.days} 天` : "长期有效"}</span>
+    </div>
+    <dl className={styles.planBenefits}>
+      <div><dt>赠送积分</dt><dd>{offer.points.toLocaleString("zh-CN")} 积分</dd></div>
+      <div><dt>赠送钱包余额</dt><dd>{yuan.format(offer.walletCash)}</dd></div>
+    </dl>
+    {additionalFeatures.length > 0
+      ? <p className={styles.difference}>额外开放 {additionalFeatures.join("、")}</p>
+      : !offer.features?.length && offer.description ? <p className={styles.difference}>{offer.description}</p> : null}
+    <div className={styles.planActions}>
+      {offer.canPurchase && !purchaseBlocked && <Button type="button" className={styles.purchase} onClick={event => onChoose(event, offer)}>{label}</Button>}
+      {!purchaseBlocked && offer.checkoutState === "unavailable" && <p className={styles.planStatus}>线上开通暂不可用</p>}
+      {offer.checkoutState === "covered" && <p className={styles.planStatus}>当前等级无需重复开通</p>}
+    </div>
+    {Boolean(offer.features?.length) && <details className={styles.featureList}>
+      <summary>查看可用栏目</summary>
+      <ul>{offer.features?.map(feature => <li key={feature}>{feature}</li>)}</ul>
+    </details>}
+  </article>;
+}
+
 export function ProfileMembershipOffer({ token, canActivate }: { token: string; canActivate: boolean }) {
-  const [offers, setOffers] = useState<Offer[]>([]);
-  const [membership, setMembership] = useState<CurrentMembership | null>(null);
-  const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [result, setResult] = useState<(Awaited<ReturnType<typeof loadOffer>> & { token: string }) | null>(null);
+  const [failedToken, setFailedToken] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
-  const [purchaseOpen, setPurchaseOpen] = useState(false);
+  const [checkout, setCheckout] = useState<{ token: string; offer: MemberCheckoutOffer } | null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   const refreshOffer = useCallback(() => setReload(count => count + 1), []);
   useEffect(() => {
     const controller = new AbortController();
-    void loadOffer(token, false, controller.signal).then(result => {
-      if (!controller.signal.aborted) {
-        setOffers(result.offers);
-        setMembership(result.membership);
-        setFailed(false);
-      }
-    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    void loadOffer(token, false, controller.signal).then(data => {
+      if (controller.signal.aborted) return;
+      setResult({ ...data, token });
+      setFailedToken(null);
+    }).catch(() => { if (!controller.signal.aborted) setFailedToken(token); });
     return () => controller.abort();
   }, [token, reload]);
-  const offer = offers.find(candidate => candidate.id === selectedOfferId) ??
-    offers.find(candidate => candidate.pendingOrderId) ??
-    offers.find(candidate => candidate.id === membership?.profileKey) ?? offers[0];
-  if (!offer && !membership && !failed) return null;
-  const expiresAt = membership?.expiresAt ? Date.parse(membership.expiresAt) : NaN;
-  const expiry = Number.isFinite(expiresAt) ? membershipDate.format(expiresAt) : null;
+  const data = result?.token === token ? result : null;
+  const failed = failedToken === token;
+  const offers = data?.offers ?? [];
+  const membership = data?.membership;
+  const pendingOrder = data?.pendingOrder;
+  const activeCheckout = checkout?.token === token ? checkout.offer : null;
+  const heading = offers[0]?.headline || "会员与升级";
+  const blurb = offers[0]?.blurb;
+  const expiry = membership?.expiresAt ? Date.parse(membership.expiresAt) : NaN;
   const paidMembership = membership?.status === "formal" || membership?.status === "vip";
-  const showCheckout = offer && (purchaseOpen || offer.pendingOrderId || (offer.checkoutState !== "opened" && offer.checkoutState !== "covered"));
+  const choose = (event: MouseEvent<HTMLButtonElement>, offer: MemberCheckoutOffer) => {
+    opener.current = event.currentTarget;
+    setCheckout({ token, offer });
+  };
+  const closeCheckout = () => {
+    setCheckout(null);
+    refreshOffer();
+    requestAnimationFrame(() => opener.current?.focus());
+  };
+  if (data && !failed && !offers.length && !membership && !pendingOrder) return null;
+
   return <Card id="membership-upgrade" className="scroll-mt-4 gap-0 border-[var(--border)] bg-[var(--card)] py-4">
     <CardContent className="px-5 sm:px-6">
-      <header className="mb-3 flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--primary)_11%,transparent)] text-[var(--primary)]">
-            <BadgeCheck className="size-5" aria-hidden="true" />
-          </span>
+      <header className={styles.header}>
+        <div className={styles.title}>
+          <span className={styles.sectionIcon}><BadgeCheck size={19} aria-hidden="true" /></span>
           <div>
-            <h2 className="text-base font-semibold">{offer?.headline || "会员与升级"}</h2>
-            {offer?.blurb && offer.blurb !== offer.description && <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{offer.blurb}</p>}
+            <h2>{heading}</h2>
+            {blurb && <p>{blurb}</p>}
           </div>
         </div>
-        {offer && offers.length > 1 && <div role="group" aria-label="会员套餐" className="flex flex-wrap gap-1 rounded-lg bg-[var(--background)] p-0.5">
-          {offers.map(candidate => <Button key={candidate.id} type="button" size="sm"
-            variant={candidate.id === offer.id ? "secondary" : "ghost"} aria-pressed={candidate.id === offer.id}
-            disabled={purchaseOpen} onClick={() => setSelectedOfferId(candidate.id)}>
-            {candidate.name}
-          </Button>)}
-        </div>}
+        {membership && <dl className={styles.membership} aria-label="当前会员状态" data-testid="profile-current-membership" data-status={membership.status}>
+          <div><dt>当前套餐</dt><dd>{membership.packageName || membershipLabel[membership.status]}
+            {membership.status === "trial" && <span className={styles.trial}>体验中</span>}
+          </dd></div>
+          {Number.isFinite(expiry)
+            ? <div><dt>到期时间</dt><dd><time dateTime={membership.expiresAt ?? undefined}>{membershipDate.format(expiry)}</time></dd></div>
+            : paidMembership && <div><dt className="sr-only">有效期</dt><dd>长期有效</dd></div>}
+        </dl>}
       </header>
-      {membership && <dl aria-label="当前会员状态" data-testid="profile-current-membership" data-status={membership.status}
-        className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border border-[var(--border)] px-4 py-2.5 text-sm">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <dt className="text-xs text-[var(--text-secondary)]">当前套餐</dt>
-          <dd className="font-semibold">{membershipLabel[membership.status]}</dd>
-          {membership.status === "trial" && <dd className="text-xs text-[var(--primary)]">体验中</dd>}
+      {pendingOrder && <div className={styles.pending} data-testid="profile-membership-pending">
+        <div>
+          <strong>{pendingOrder.needsReview ? "会员订单待核对" : "有一笔会员订单待付款"}</strong>
+          <p>{pendingOrder.name}{pendingOrder.priceCents !== null && ` · ${yuan.format(pendingOrder.priceCents / 100)}`}</p>
         </div>
-        {membership.packageName && membership.packageName !== membershipLabel[membership.status] &&
-          <div className="flex items-baseline gap-2">
-            <dt className="sr-only">套餐名称</dt><dd className="text-xs text-[var(--text-secondary)]">{membership.packageName}</dd>
-          </div>}
-        {(expiry || paidMembership) && <div className="flex items-baseline gap-2 md:ml-auto">
-          <dt className="text-xs text-[var(--text-secondary)]">{expiry ? "到期时间" : "有效期"}</dt>
-          <dd className="tabular-nums">{expiry ? <time dateTime={membership.expiresAt ?? undefined}>{expiry}</time> : "长期有效"}</dd>
-        </div>}
-      </dl>}
-      {offer ? <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_13rem]">
-        <div className="min-w-0">
-          <div className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-4 py-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                <h3 className="text-xl leading-tight font-semibold">{offer.name}</h3>
-                {offer.checkoutState === "opened" && <span data-testid="profile-membership-opened"
-                  className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                  <CircleCheck className="size-3.5" aria-hidden="true" />已开通
-                </span>}
-                {offer.checkoutState === "covered" && <span className="text-xs text-[var(--text-secondary)]">当前会员权益已生效</span>}
-              </div>
-              {!purchaseOpen && offer.checkoutState !== "opened" && offer.priceCents !== null && <p className="text-2xl leading-tight font-semibold tracking-tight tabular-nums">
-                {yuan.format(offer.priceCents / 100)}
-              </p>}
-            </div>
-            {!purchaseOpen && offer.description && <p className="mt-1.5 max-w-[52ch] text-sm leading-relaxed text-[var(--text-secondary)]">{offer.description}</p>}
-            {!purchaseOpen && <dl className="mt-3 flex flex-wrap items-start gap-x-8 gap-y-2 border-t border-[var(--border)] pt-2.5 text-sm">
-              <div>
-                <dt className="text-xs text-[var(--text-secondary)]">有效期</dt>
-                <dd className="mt-0.5 font-medium">{offer.days ? `${offer.days} 天` : "长期有效"}</dd>
-              </div>
-              {offer.points > 0 && <div>
-                <dt className="text-xs text-[var(--text-secondary)]">赠送积分</dt>
-                <dd className="mt-0.5 font-medium tabular-nums">{offer.points.toLocaleString("zh-CN")} 积分</dd>
-              </div>}
-              {offer.walletCash > 0 && <div>
-                <dt className="text-xs text-[var(--text-secondary)]">赠送钱包余额</dt>
-                <dd className="mt-0.5 font-medium tabular-nums">{yuan.format(offer.walletCash)}</dd>
-              </div>}
-            </dl>}
-          </div>
-          {showCheckout && <section className="mt-3" aria-labelledby="membership-payment-method">
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-              <div className="flex items-center gap-2.5">
-                <ScanLine className="size-5 shrink-0 text-[var(--primary)]" aria-hidden="true" />
-                <div>
-                  <h3 id="membership-payment-method" className="text-sm font-semibold">{offer.paymentMethod === "wechat" ? "微信扫码支付" : "线上支付"}</h3>
-                  {offer.checkoutState !== "staff" && <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                    {offer.pendingOrderId ? "查看原订单的付款进度"
-                      : offer.canPurchase ? "付款确认后自动开通"
-                      : offer.blockedByPendingOrder ? "请先处理当前会员订单"
-                      : "线上支付暂不可用"}
-                  </p>}
-                </div>
-              </div>
-              {(offer.canPurchase || offer.pendingOrderId) && <Button className="h-10 px-5" aria-expanded={purchaseOpen}
-                aria-controls={purchaseOpen ? "member-wechat-payment" : undefined} disabled={purchaseOpen} onClick={() => setPurchaseOpen(true)}>
-                {offer.pendingOrderId ? "查看会员订单" : yuan.format(Number(offer.priceCents) / 100) + " 订阅"}
-              </Button>}
-            </div>
-            {purchaseOpen && <MemberWechatCheckout key={offer.id} offer={offer} token={token} inline onActivated={refreshOffer}
-              onClose={() => { setPurchaseOpen(false); refreshOffer(); }} />}
-          </section>}
-        </div>
-        <aside className="flex flex-col items-center gap-2 border-t border-[var(--border)] pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-6" aria-label="会员客服">
-          <BrandContactButton inline />
-          {canActivate && <Button variant="link" size="sm" asChild><Link href="/profile?tab=cami">使用会员激活码</Link></Button>}
-        </aside>
-      </div> : failed && <div className="flex flex-wrap items-center gap-3">
-        <p role="status" className="text-sm">会员套餐暂时无法读取。</p>
-        <Button variant="outline" onClick={() => setReload(count => count + 1)}>重新读取</Button>
-        <BrandContactButton />
+        <Button type="button" size="sm" variant="outline" onClick={event => choose(event, pendingOrder)}>查看原订单</Button>
       </div>}
+      {failed ? <div className="flex flex-wrap items-center gap-3">
+        <p role="status" className="text-sm">会员套餐暂时无法读取。</p>
+        <Button type="button" variant="outline" onClick={refreshOffer}>重新读取</Button>
+      </div> : data && offers.length > 0 ? <div className={styles.plans} data-single={offers.length === 1}>
+        {offers.map(offer => {
+          const other = offers.find(candidate => candidate.id !== offer.id);
+          const additionalFeatures = offer.features?.filter(feature => other?.features && !other.features.includes(feature)) ?? [];
+          return <MembershipPlanCard key={offer.id} offer={offer} additionalFeatures={additionalFeatures}
+            showUpgrade={Boolean(paidMembership && offer.canPurchase)}
+            purchaseBlocked={Boolean(pendingOrder || offer.blockedByPendingOrder)} onChoose={choose} />;
+        })}
+      </div> : !data && <p className="text-sm text-[var(--text-secondary)]" role="status">正在读取会员套餐…</p>}
+      <footer className={styles.footer}>
+        {offers.some(offer => offer.canPurchase) && !failed && <p>微信扫码支付，付款确认后自动开通。</p>}
+        <div className={styles.help}>
+          {canActivate && <Button variant="link" size="sm" asChild><Link href="/profile?tab=cami#profile-redeem-code">使用会员激活码</Link></Button>}
+          <BrandContactButton>联系客服</BrandContactButton>
+        </div>
+      </footer>
+      {activeCheckout && <MemberWechatCheckout key={activeCheckout.pendingOrderId || activeCheckout.id}
+        offer={activeCheckout} token={token} onActivated={refreshOffer} onClose={closeCheckout} />}
     </CardContent>
   </Card>;
 }
+
 
 export function TrialUpgradePrompt() {
   const { state } = useApp();
@@ -239,11 +243,14 @@ function EligibleTrialPrompt({ token, userId, eligible }: { token: string; userI
         <h3 className="mb-2 text-lg font-semibold">{offer.name}</h3>
         <OfferTerms offer={offer} />
       </div>
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button variant="link" asChild><Link href="/profile?tab=membership" onClick={close}>查看全部套餐</Link></Button>
+        <div className="flex flex-wrap justify-end gap-2">
         <Button variant="outline" onClick={close}>暂不升级</Button>
         {offer.canPurchase || offer.pendingOrderId
           ? <Button onClick={() => setPurchaseOpen(true)}>{offer.pendingOrderId ? "查看会员订单" : "微信扫码开通"}</Button>
-          : <Button asChild><Link href="/profile?tab=cami" onClick={close}>使用会员激活码</Link></Button>}
+          : <Button asChild><Link href="/profile?tab=cami#profile-redeem-code" onClick={close}>使用会员激活码</Link></Button>}
+        </div>
       </div>
     </DialogContent>
   </Dialog> : null;

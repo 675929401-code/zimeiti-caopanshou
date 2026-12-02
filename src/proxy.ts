@@ -25,10 +25,12 @@
  */
 
 import { NextRequest, NextResponse, type NextFetchEvent } from "next/server";
-import { getTokenFromHeaders, verifyTokenSignature } from "@/lib/auth";
+import { authorizeToken, getTokenFromHeaders, verifyTokenSignature } from "@/lib/auth";
 import { authorizeAdminToken } from "@/lib/admin-auth";
 import { buildHomeLoginPath } from "@/lib/admin-entry";
+import { requiresMainSiteSignIn } from "@/lib/auth-route-boundary";
 import { featurePermissionForApiPath, featurePermissionForPath } from "@/lib/member-permissions";
+import { supportsMemberFeaturePreview } from "@/lib/marketplace-navigation";
 import { STORYBOARD_WORKSPACE_HEADER } from "@/lib/storyboard-workspace-access";
 import { readMemberPermissionSnapshot } from "@/lib/server/member-permission-authority";
 import { adminRequirementForRequest } from "@/lib/admin-governance";
@@ -282,21 +284,40 @@ export async function proxy(request: NextRequest, lifecycle?: NextFetchEvent) {
 
   // ── 会员业务功能：页面级服务端门禁 ──
   // Client navigation is presentation only. Direct URL entry must resolve the
-  // same durable snapshot as the API gate; denied or unavailable authority is
-  // redirected before the page shell renders business content.
+  // same durable snapshot as the API gate. The restricted landing can preserve
+  // the requested URL without rendering any part of the protected workspace.
   const requiredPageFeature = !pathname.startsWith("/api/")
     ? featurePermissionForPath(pathname)
     : null;
-  if (requiredPageFeature && identity.userId) {
-    const pagePermission = await readMemberPermissionSnapshot(identity.userId, { knownRole: identity.role });
-    if (pagePermission.authorityStatus !== "ready"
+  const showWorkspaceLanding = Boolean(requiredPageFeature && supportsMemberFeaturePreview(requiredPageFeature) && requiresMainSiteSignIn(pathname));
+  const pageToken = showWorkspaceLanding ? getTokenFromHeaders(request.headers) : null;
+  const pageActor = pageToken ? await authorizeToken(pageToken) : null;
+  const pageActorReady = pageActor?.ok === true;
+  if (showWorkspaceLanding && !pageActorReady && pageActor?.status !== 503) {
+    const loginUrl = new URL(buildHomeLoginPath(`${pathname}${search}`), request.nextUrl.origin);
+    const response = NextResponse.redirect(loginUrl);
+    response.headers.set("Vary", "Cookie, Authorization");
+    response.headers.set("Cache-Control", "private, no-store");
+    applySecurityHeaders(response, request);
+    return response;
+  }
+  const pageUserId = pageActorReady ? pageActor.actor.userId : identity.userId;
+  if (requiredPageFeature && (pageUserId || showWorkspaceLanding)) {
+    const pagePermission = pageUserId && (!showWorkspaceLanding || pageActorReady)
+      ? await readMemberPermissionSnapshot(pageUserId, { knownRole: pageActorReady ? pageActor.actor.role : identity.role })
+      : null;
+    if (pagePermission?.authorityStatus !== "ready"
       || !pagePermission.featureNavigationKeys.includes(requiredPageFeature)) {
       const deniedUrl = request.nextUrl.clone();
-      deniedUrl.pathname = "/";
       deniedUrl.search = "";
+      deniedUrl.pathname = showWorkspaceLanding ? "/workspace-access" : "/";
       deniedUrl.searchParams.set("featureDenied", requiredPageFeature);
-      const response = NextResponse.redirect(deniedUrl);
+      if (showWorkspaceLanding && pagePermission?.authorityStatus !== "ready") {
+        deniedUrl.searchParams.set("unavailable", "1");
+      }
+      const response = showWorkspaceLanding ? NextResponse.rewrite(deniedUrl) : NextResponse.redirect(deniedUrl);
       response.headers.set("Vary", "Cookie, Authorization");
+      response.headers.set("Cache-Control", "private, no-store");
       applySecurityHeaders(response, request);
       return response;
     }

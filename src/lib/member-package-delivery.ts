@@ -3,6 +3,17 @@ export function memberPackageLevel(template: { key: string; membershipStatus: st
   return template.key === "super_vip" ? 3 : 2;
 }
 
+export function fixedMemberPackageStatus(key: string) {
+  if (key === "trial_member") return "trial";
+  if (key === "formal_member" || key === "super_vip") return "active";
+  return null;
+}
+
+export function effectiveMemberStatus(status: string | null | undefined, expiresAt: string | null | undefined, now = Date.now()) {
+  if ((status === "active" || status === "trial") && expiresAt && !(Date.parse(expiresAt) > now)) return "expired";
+  return status || "inactive";
+}
+
 export type CurrentMembership = {
   status: "registered" | "trial" | "formal" | "vip" | "expired";
   profileKey: string | null;

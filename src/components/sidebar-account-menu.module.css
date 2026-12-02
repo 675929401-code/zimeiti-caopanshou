@@ -1,0 +1,28 @@
+.menu [data-slot="dropdown-menu-item"] {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 16px;
+  align-items: center;
+  column-gap: 10px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  line-height: 20px;
+}
+
+.menu [data-slot="dropdown-menu-item"] > svg:first-child {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.75;
+}
+
+.menu [data-slot="dropdown-menu-item"] > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu [data-slot="dropdown-menu-separator"] {
+  margin: 4px 0;
+}

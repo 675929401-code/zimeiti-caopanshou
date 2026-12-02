@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
     // 获取最近现金流水（最多20条）
     const { data: cashTransactions, error: cashError } = await client
       .from("cash_transactions")
-      .select("id, type, amount, balance_after, description, reference_id, created_at")
+      .select("id, type, amount, balance_after, description, reference_id, created_at, metadata")
       .eq("user_id", payload.userId)
       .order("created_at", { ascending: false })
       .limit(20);
@@ -49,29 +49,33 @@ export async function GET(request: NextRequest) {
       readWalletTotals(client,payload.userId,"credit_transactions"),
       readWalletTotals(client,payload.userId,"cash_transactions"),
     ]);
-    const label = (type: string) => ({refund: "退款", topup: "充值", spend: "消费", adjustment: "调整"})[classifyWalletEntry(type)];
+    const label = (kind: ReturnType<typeof classifyWalletEntry>) =>
+      ({refund: "退款", topup: "充值", gift: "赠送", spend: "消费", adjustment: "调整"})[kind];
     return NextResponse.json({
       // 积分资产
       credits: {
         balance: Math.max(0,Number(user.credits) - Number(user.credits_reserved || 0)),
         totalRecharged: credits.recharged,
         totalConsumed: credits.consumed,
+        totalGifted: credits.gifted,
       },
       // 现金资产
       cash: {
         balance: Number(user.cash_balance || 0),
         totalRecharged: cash.recharged,
         totalConsumed: cash.consumed,
+        totalGifted: cash.gifted,
       },
       // 最近流水
       recentCreditTransactions: (creditTransactions || []).map((transaction: any) => ({
         ...transaction,
         metadata: toPublicTransactionMetadata(transaction.metadata),
-        description: normalizeDisplayText(transaction.description, "积分"+label(transaction.type)),
+        description: normalizeDisplayText(transaction.description, "积分" + label(classifyWalletEntry(transaction.type, transaction.metadata))),
       })),
       recentCashTransactions: (cashTransactions || []).map((transaction: any) => ({
         ...transaction,
-        description: normalizeDisplayText(transaction.description, "现金"+label(transaction.type)),
+        metadata: toPublicTransactionMetadata(transaction.metadata),
+        description: normalizeDisplayText(transaction.description, "现金" + label(classifyWalletEntry(transaction.type, transaction.metadata))),
       })),
     }, { headers: {"Cache-Control":"private, no-store"} });
   } catch (err) {

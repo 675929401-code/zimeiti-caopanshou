@@ -73,8 +73,10 @@ assert.match(permissionMigration, /v_features := v_current\.feature_navigation_k
 assert.match(permissionMigration, /v_agents := public\.resolve_legacy_member_agent_keys\(NEW\.allowed_categories\)/u);
 
 const profilePage = readFileSync(resolve("src/app/profile/page.tsx"), "utf8");
-assert.match(profilePage, /已开通智能体导航栏/u);
-assert.match(profilePage, /智能体导航栏权限卡密/u);
+assert.match(profilePage, /camiResult\.kind === "membership" && Boolean\(camiResult\.allowed_categories\?\.length\)/u,
+  "only a membership card with navigation grants should show the permission confirmation");
+assert.match(profilePage, /已开通智能体权限/u);
+assert.match(profilePage, /<dt>钱包充值卡<\/dt>[\s\S]*?<dt>会员激活卡<\/dt>/u);
 assert.doesNotMatch(profilePage, /已解锁分类权限/u);
 
 const redeemDialog = readFileSync(resolve("src/components/cami-redeem-dialog.tsx"), "utf8");

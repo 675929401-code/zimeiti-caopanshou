@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useApp } from "@/contexts/app-context";
@@ -8,7 +9,7 @@ import { bipStep, BIP_STEPS, BIP_CATEGORY, BIP_CATEGORY_LABEL, TASK_CATEGORIES, 
 import { getAuthorizedAgentDisplayKeys, getIndependentAgentCategoryKey, isAgentAuthorizedInSnapshot, isAgentNavigationKey } from "@/lib/agent-category-access";
 import { MARKETPLACE_LAYOUT_GROUPS, MARKETPLACE_LAYOUT_UPDATE, announceMarketplaceLayout, compactMarketplaceNavigation, isLegacyMarketplaceGroup, resolveMarketplaceCard } from "@/lib/marketplace-layout";
 import { isUnboundCatalogAgent } from "@/lib/agent-catalog-lifecycle";
-import { Search, Sparkles, X, Layout, Pencil, LayoutGrid, AppWindow, UsersRound, Eraser, Scissors, Palette, FileSearch, Film, PenTool, Mic, Bot, UserRound, Video, Image, Music, BookOpen, Globe, ShoppingBag, Megaphone, MessageSquare, Puzzle, Clapperboard, Wrench, Heart, ChevronLeft, ChevronRight } from "lucide-react";
+import { Search, Sparkles, X, Layout, Pencil, LayoutGrid, AppWindow, UsersRound, Eraser, Scissors, Palette, FileSearch, Film, PenTool, Mic, Bot, UserRound, Video, Image, Music, BookOpen, Globe, ShoppingBag, Megaphone, MessageSquare, Puzzle, Clapperboard, Wrench, Heart, ChevronLeft, ChevronRight, LockKeyhole } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
@@ -26,10 +27,14 @@ import {
   PRIMARY_NAVIGATION_ORDER,
   resolvePrimaryNavigationKey,
   requestMarketplaceShowAll,
+  supportsMemberFeaturePreview,
 } from "@/lib/marketplace-navigation";
 import type { MarketplaceNavigationEntry } from "@/lib/marketplace-navigation-version";
+import type { AgentCatalogPreview } from "@/lib/agent-catalog-preview";
 import { useAgentFavorites } from "@/hooks/use-agent-favorites";
 import { useMemberPermissions } from "@/components/member-permission-boundary";
+import { InvitationNavLink } from "@/components/invitation-nav-link";
+import { MemberAccessDialog } from "@/components/member-access-prompt";
 import { PresetDialog } from "@/components/preset-dialog";
 import { BusinessIpIntake } from "@/components/chat/business-ip-intake";
 import {
@@ -95,6 +100,7 @@ type LearnerPermissionSnapshot = {
   status: "idle" | "loading" | "ready" | "error";
   agentIds: Set<string>;
   navigationKeys: Set<string>;
+  previews?: AgentCatalogPreview[];
 };
 const LEGACY_CATEGORY_LABELS: Record<string, string> = {
   all: "全部",
@@ -277,6 +283,8 @@ export function AgentMarketplace() {
     refresh: refreshAgentFavorites,
   } = useAgentFavorites(auth.user?.id || "", auth.token);
   const [activeCategory, setActiveCategory] = useState("all");
+  const [accessPrompt, setAccessPrompt] = useState<{ name: string; opener: HTMLElement; identityKey: string } | null>(null);
+  const closeAccessPrompt = useCallback(() => setAccessPrompt(null), []);
   const [bipIntakeAgentId, setBipIntakeAgentId] = useState<string | null>(null);
   const intakeOpener = useRef<HTMLDivElement>(null);
   const restoreCardFocus = (event: Event) => {
@@ -343,6 +351,7 @@ export function AgentMarketplace() {
           agents?: Array<{ id?: unknown }>;
           navigationKeys?: unknown;
           navigation_keys?: unknown;
+          previews?: AgentCatalogPreview[];
         };
         if (controller.signal.aborted) return;
 
@@ -367,7 +376,10 @@ export function AgentMarketplace() {
             .filter(isAgentNavigationKey),
         );
 
-        setLearnerPermissionSnapshot({ identityKey, status: "ready", agentIds, navigationKeys });
+        setLearnerPermissionSnapshot({
+          identityKey, status: "ready", agentIds, navigationKeys,
+          previews: Array.isArray(payload.previews) ? payload.previews : [],
+        });
       } catch (error) {
         if (controller.signal.aborted) return;
         console.error("[agent-marketplace] learner permissions unavailable:", error instanceof Error ? error.message : "unknown");
@@ -413,10 +425,10 @@ export function AgentMarketplace() {
     getIndependentAgentCategoryKey(categoriesByName.get(agent.category || "通用")) || displayCategory(agent)
   ), [categoriesByName]);
   const [dbNavItems, setDbNavItems] = useState<{ id: string; name: string; icon: string; description: string; status: string; sort_order: number }[]>([]);
-  const [navigationProjection, setNavigationProjection] = useState<{
-    token: string; revision: number; entries: MarketplaceNavigationEntry[];
-  } | null>(null);
-  const navigationLoaded = !auth.token || navigationProjection?.token === auth.token;
+  const { navigationMenu } = memberPermission;
+  const [navigationResponse, setNavigationResponse] = useState(() => ({ slot: navigationMenu, menu: navigationMenu.current }));
+  const navigationProjection = navigationResponse.slot === navigationMenu ? navigationResponse.menu : navigationMenu.current;
+  const navigationLoaded = !auth.token || navigationProjection !== null;
   const publishedNavigation = navigationLoaded && navigationProjection && navigationProjection.revision > 0
     ? navigationProjection.entries : null;
   const publishedNavigationByKey = useMemo(
@@ -747,26 +759,37 @@ export function AgentMarketplace() {
 
   useEffect(() => {
     const token = auth.token;
-    if (!token) return;
+    if (!token || memberPermission.status !== "ready") return;
     const controller = new AbortController();
     const refreshNavigation = async () => {
       try {
         const response = await fetch("/api/marketplace-navigation", {
           headers: { Authorization: "Bearer " + token }, cache: "no-store", signal: controller.signal,
         });
-        if (!response.ok || controller.signal.aborted) return;
+        if (controller.signal.aborted) return;
+        if (!response.ok) {
+          navigationMenu.current = null;
+          setNavigationResponse({ slot: navigationMenu, menu: null });
+          return;
+        }
         const data = await response.json();
         if (controller.signal.aborted) return;
         const revision = Number.isSafeInteger(data.revision) ? Number(data.revision) : 0;
         const entries = Array.isArray(data.entries) ? data.entries as MarketplaceNavigationEntry[] : [];
-        setNavigationProjection({ token, revision, entries });
+        const menu = { revision, entries, checkedAt: Date.now() };
+        navigationMenu.current = menu;
+        setNavigationResponse({ slot: navigationMenu, menu });
       } catch (error) {
         if (!controller.signal.aborted) console.error("[agent-marketplace] fetchPublishedNavigation failed:", error);
       }
     };
-    void refreshNavigation();
-    return () => controller.abort();
-  }, [auth.token, memberPermission.snapshot?.revision]);
+    if (!navigationMenu.current || Date.now() - navigationMenu.current.checkedAt > 30_000) void refreshNavigation();
+    window.addEventListener("focus", refreshNavigation);
+    return () => {
+      window.removeEventListener("focus", refreshNavigation);
+      controller.abort();
+    };
+  }, [auth.token, memberPermission.status, navigationMenu]);
 
   // === 内联编辑处理 ===
   const startInlineEdit = (key: string, field: string, currentValue: string) => {
@@ -966,6 +989,23 @@ export function AgentMarketplace() {
 
   const learnerPermissionIsCurrent = isPermissionControlledIdentity
     && learnerPermissionSnapshot.identityKey === learnerPermissionIdentityKey;
+  useEffect(() => {
+    if (navigationMenu.catalogCheckedAt === -1 && memberPermission.status === "ready" && learnerPermissionIsCurrent
+      && learnerPermissionSnapshot.status === "ready" && !isLoadingAgents && agents.length > 0) {
+      navigationMenu.catalogCheckedAt = Date.now();
+    }
+  }, [agents, isLoadingAgents, learnerPermissionIsCurrent, learnerPermissionSnapshot, memberPermission.status, navigationMenu]);
+  const catalogPreviews = learnerPermissionIsCurrent && learnerPermissionSnapshot.status === "ready"
+    ? learnerPermissionSnapshot.previews : undefined;
+  const selectedPreviews = catalogPreviews?.filter(preview =>
+    preview.categoryKey === activeCategory
+    && (!searchQuery.trim() || `${preview.name} ${preview.description}`.toLowerCase().includes(searchQuery.trim().toLowerCase()))
+  ) ?? [];
+  const previewCategoryLabels = useMemo(() => {
+    const labels = new Map<string, string>();
+    for (const preview of catalogPreviews ?? []) labels.set(preview.categoryKey, preview.categoryLabel);
+    return labels;
+  }, [catalogPreviews]);
   const isLearnerPermissionLoading = isPermissionControlledIdentity
     && (!learnerPermissionIsCurrent || learnerPermissionSnapshot.status === "loading");
   const learnerHasNoAgentGrant = isPermissionControlledIdentity
@@ -980,6 +1020,8 @@ export function AgentMarketplace() {
     if (!isPermissionControlledIdentity) return allCatKeys.filter(key=>key!=="自用");
     const permittedKeys = new Set<string>();
     if (learnerPermissionIsCurrent && learnerPermissionSnapshot.status === "ready") {
+      permittedKeys.add("自用");
+      previewCategoryLabels.forEach((_, key) => permittedKeys.add(key));
       learnerPermissionSnapshot.navigationKeys.forEach((key) => permittedKeys.add(key));
       const candidates = agents.filter((agent) => agent.user_access !== "hidden"
         && dbCategories.find((category) => category.name === agent.category)?.visibility !== "private");
@@ -991,8 +1033,9 @@ export function AgentMarketplace() {
       FAVORITES_CATEGORY,
       ...LEARNER_AGENT_NAVIGATION_KEYS.filter((key) => permittedKeys.has(key)),
       ...independentCategories.filter(category => permittedKeys.has(category.key)).map(category => category.key),
+      ...[...previewCategoryLabels].filter(([key, label]) => label && !independentCategories.some(category => category.key === key)).map(([key]) => key),
     ];
-  }, [allCatKeys, agents, dbCategories, isPermissionControlledIdentity, learnerPermissionIsCurrent, learnerPermissionSnapshot.agentIds, learnerPermissionSnapshot.navigationKeys, learnerPermissionSnapshot.status, independentCategories]);
+  }, [allCatKeys, agents, dbCategories, isPermissionControlledIdentity, learnerPermissionIsCurrent, learnerPermissionSnapshot.agentIds, learnerPermissionSnapshot.navigationKeys, learnerPermissionSnapshot.status, independentCategories, previewCategoryLabels]);
 
   useEffect(() => {
     if (!visibleCatKeys.includes(activeCategory)) {
@@ -1173,8 +1216,11 @@ export function AgentMarketplace() {
       ...TASK_CATEGORIES,
       { key:"自用", label:"内部工具", icon:"📌" },
     ];
-    return [...base, ...independentCategories, ...customCategories.filter(category => !base.some(item => item.key === category.key))];
-  }, [customCategories, independentCategories]);
+    const previewCategories = [...previewCategoryLabels].flatMap(([key, label]) =>
+      label && !independentCategories.some(category => category.key === key) ? [{ key, label, icon: "◇" }] : []
+    );
+    return [...base, ...independentCategories, ...previewCategories, ...customCategories.filter(category => !base.some(item => item.key === category.key))];
+  }, [customCategories, independentCategories, previewCategoryLabels]);
 
   // Search must use the same effective values that cards render. Admin display
   // overrides are presentation data and never change the persisted agent row.
@@ -1319,10 +1365,7 @@ export function AgentMarketplace() {
       return;
     }
     // 非管理员无法使用"仅展示"的智能体（智能体级或分类级）
-    if (isAgentViewOnlyForUser(agent)) {
-      toast.warning("该智能体仅展示，暂不可用");
-      return;
-    }
+    if (isAgentViewOnlyForUser(agent)) return;
     if (bipStep(agent.id)) {
       setBipIntakeAgentId(agent.id);
       return;
@@ -1593,12 +1636,33 @@ export function AgentMarketplace() {
   }
   if (isPermissionControlledIdentity && !grantedFeatureKeys.has("marketplace")) {
     return (
-      <div className="marketplace-shell flex h-full items-center justify-center bg-[var(--background)] px-6" data-testid="marketplace-access-denied">
-        <div className="max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] p-7 text-center shadow-lg">
-          <h2 className="text-lg font-semibold text-[var(--foreground)]">应用广场尚未开通</h2>
-          <p className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">当前账号不会显示智能体、分类或历史缓存。请从已开通的业务入口继续使用，或联系管理员调整权限。</p>
+      <section className="marketplace-shell h-full overflow-y-auto bg-[var(--background)] px-8 py-8 text-[var(--foreground)]" aria-labelledby="marketplace-preview-title" data-testid="marketplace-access-denied">
+        <div className="mx-auto max-w-5xl">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <h2 id="marketplace-preview-title" className="text-2xl font-semibold">应用广场</h2>
+            <InvitationNavLink copy={layoutConfig.invitationNavCopy} />
+          </div>
+          <p className="mt-2 text-sm leading-6 text-[var(--muted-foreground)]">选择栏目了解功能。智能体目录开通后可用。</p>
+          <div className="mt-6 grid gap-x-7 gap-y-1 sm:grid-cols-2">
+            {navigationLoaded && navigationProjection?.entries.map(entry => {
+              const item = getPrimaryNavigationItem(entry.featureKey);
+              if (!item || entry.featureKey === "marketplace") return null;
+              const granted = grantedFeatureKeys.has(entry.featureKey);
+              return (
+                <Link key={entry.key} href={entry.route} prefetch={false}
+                  className="flex min-w-0 items-center gap-3 border-b border-[var(--border)] px-2 py-3.5 hover:bg-[var(--accent)] focus-visible:outline-2 focus-visible:outline-[var(--primary)]">
+                  <div className="min-w-0 flex-1">
+                    <strong className="text-sm font-semibold">{entry.label}</strong>
+                    <p className="mt-1 text-xs leading-5 text-[var(--muted-foreground)]">{item.description}</p>
+                  </div>
+                  {granted ? <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
+                    : <LockKeyhole className="size-3.5 shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />}
+                </Link>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      </section>
     );
   }
 
@@ -1678,8 +1742,8 @@ export function AgentMarketplace() {
           const orderedKeys = allNavKeys.filter((key) => (
             navMap.has(key)
             && (publishedNavigationByKey.has(key)
-              ? grantedFeatureKeys.has(publishedNavigationByKey.get(key)!.featureKey)
-              : !isPrimaryNavigationKey(key) || grantedFeatureKeys.has(key))
+              ? grantedFeatureKeys.has(publishedNavigationByKey.get(key)!.featureKey) || supportsMemberFeaturePreview(publishedNavigationByKey.get(key)!.featureKey)
+              : !isPrimaryNavigationKey(key) || grantedFeatureKeys.has(key) || supportsMemberFeaturePreview(key))
           ));
           let lastGroup = "";
           const flatItems: { navKey: string; showDivider: boolean }[] = [];
@@ -1711,6 +1775,12 @@ export function AgentMarketplace() {
                 const nav = navMap.get(navKey)!;
                 const displayLabel = getNavLabel(nav.key, nav.label);
                 const published = publishedNavigationByKey.get(nav.key);
+                const featureKey = published?.featureKey ?? nav.key;
+                const primaryRoute = published?.route ?? getPrimaryNavigationItem(nav.key)?.route;
+                const prefetchRoute = () => {
+                  if (!editMode && primaryRoute && primaryRoute !== "/") router.prefetch(primaryRoute);
+                };
+                const lockedEntrance = supportsMemberFeaturePreview(featureKey) && !grantedFeatureKeys.has(featureKey);
                 const displayIcon = published ? nav.icon : getNavIcon(nav.key, nav.icon);
                 const isDragging = dragNavKey === navKey;
                 const isDragOver = dragOverNavKey === navKey;
@@ -1718,7 +1788,7 @@ export function AgentMarketplace() {
                 const isActive = isPending || (!pendingNavKey && view === nav.key);
                 const navIcon = NAV_LUCIDE_ICONS[nav.key] || (nav.iconType === 'lucide' ? LUCIDE_ICON_MAP[nav.icon] : undefined);
                 const NavIconComponent = navIcon?.Icon;
-                if (nav.key === "toolbox" && !editMode) {
+                if (nav.key === "toolbox" && !editMode && !lockedEntrance) {
                   return (
                     <React.Fragment key={nav.key}>
                       {showDivider && <div className="nav-group-divider" />}
@@ -1781,6 +1851,8 @@ export function AgentMarketplace() {
                         </button>
                       )}
                       <button
+                        onPointerEnter={prefetchRoute}
+                        onFocus={prefetchRoute}
                         onClick={() => {
                           if (editMode || pendingNavKey) return;
                           if (published?.route === "/" && nav.key !== "marketplace") {
@@ -1788,7 +1860,6 @@ export function AgentMarketplace() {
                             dispatch({ type: "SET_ACTIVE_VIEW", payload: "marketplace" });
                             return;
                           }
-                          const primaryRoute = published?.route ?? getPrimaryNavigationItem(nav.key)?.route;
                           if (primaryRoute && nav.key !== "marketplace") {
                             navigateRoute(nav.key, primaryRoute);
                             return;
@@ -1834,7 +1905,9 @@ export function AgentMarketplace() {
                         }}
                         aria-current={isActive ? "page" : undefined}
                         data-nav-key={nav.key}
-                        data-nav-feature={published?.featureKey}
+                        data-nav-feature={featureKey}
+                        data-nav-restricted={lockedEntrance || undefined}
+                        aria-description={lockedEntrance ? "可以查看介绍，使用功能需要开通" : undefined}
                         aria-disabled={Boolean(pendingNavKey) || undefined}
                         aria-busy={isPending || undefined}
                         data-nav-pending={isPending ? "true" : undefined}
@@ -1895,6 +1968,7 @@ export function AgentMarketplace() {
                             />
                           ) : displayLabel}
                         </span>
+                        {lockedEntrance && <LockKeyhole className="size-3 shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />}
                       </button>
                     </div>
                   </React.Fragment>
@@ -1915,6 +1989,7 @@ export function AgentMarketplace() {
             <ChevronRight aria-hidden="true" />
           </button>
         </div>
+        {auth.isAuthenticated && <InvitationNavLink copy={layoutConfig.invitationNavCopy} />}
       </div>
 
       {/* 导航与分类之间的渐变分隔线 — 已隐藏：让分类栏上边框与侧边栏品牌卡底线对齐融为一体 */}
@@ -2341,6 +2416,28 @@ export function AgentMarketplace() {
       {/* 智能体卡片网格（仅应用广场） */}
       {view === "marketplace" && <div className="marketplace-scroll marketplace-depth flex-1 min-h-0 px-5 overflow-y-auto overflow-x-hidden sm:px-10">
         <div>
+        {selectedPreviews.length > 0 && (
+          <div className="marketplace-agent-grid mx-auto mb-3 grid w-full max-w-[1624px]" style={gridStyle}>
+            {selectedPreviews.map(preview => (
+              <button
+                key={preview.id}
+                type="button"
+                data-agent-preview-card
+                className="agent-card-hover flex min-w-0 items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-left focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
+                onClick={event => setAccessPrompt({ name: preview.name, opener: event.currentTarget, identityKey: learnerPermissionIdentityKey })}
+              >
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--muted)] text-[var(--muted-foreground)]">
+                  <LockKeyhole className="size-4" aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <strong className="block truncate text-sm">{preview.name}</strong>
+                  <span className="mt-1 block text-xs font-medium text-[var(--muted-foreground)]">仅展示</span>
+                  {preview.description && <span className="mt-1 line-clamp-2 text-sm leading-5 text-[var(--muted-foreground)]">{preview.description}</span>}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
         {isLoadingAgents || isLearnerPermissionLoading || (activeCategory === FAVORITES_CATEGORY && !favoritesLoaded && !favoritesError) ? (
           <div className="marketplace-agent-grid grid mx-auto w-full max-w-[1624px]" style={{ ...gridStyle }}>
             {Array.from({ length: responsiveColumns * 2 }).map((_, i) => (
@@ -2373,6 +2470,11 @@ export function AgentMarketplace() {
                 </div>
               </div>
             ))}
+          </div>
+        ) : sortedAgents.length === 0 && selectedPreviews.length > 0 ? null : sortedAgents.length === 0 && activeCategory === "自用" ? (
+          <div className="mx-auto max-w-[1624px] px-2 py-10">
+            <h2 className="text-lg font-semibold">内部工具</h2>
+            <p className="mt-2 text-sm text-[var(--muted-foreground)]">{searchQuery.trim() ? "没有匹配的工具" : "暂无对当前账号开放的工具或展示项目。"}</p>
           </div>
         ) : sortedAgents.length === 0 ? (
           <div className="text-center py-20">
@@ -2567,11 +2669,13 @@ export function AgentMarketplace() {
               const isDisabled = needsModel || (!agent.is_active && !isAdmin);
               const isInactive = !agent.is_active; // 智能体未启用
               const isViewOnly = isAgentViewOnlyForUser(agent); // 用户可见但不可用（智能体级或分类级）
-              const isCardDisabled = isDisabled || isViewOnly;
               const activateAgent = (card: HTMLDivElement) => {
-                if (isCardDisabled) {
+                if (isViewOnly) {
+                  setAccessPrompt({ name: displayName, opener: card, identityKey: learnerPermissionIdentityKey });
+                  return;
+                }
+                if (isDisabled) {
                   if (needsModel) toast.warning("该智能体尚未配置可用模型");
-                  else if (isViewOnly) toast.warning("该智能体仅展示，暂不可用");
                   else if (isDisabled) toast.warning("该智能体正在开发中，暂不可用");
                   return;
                 }
@@ -2612,7 +2716,9 @@ export function AgentMarketplace() {
                     </div>
                   )}
 
-                  <button
+                  {isViewOnly ? <span className="absolute top-2 right-2 z-10 inline-flex size-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]" title="仅展示">
+                    <LockKeyhole className="size-4" aria-hidden="true" />
+                  </span> : <button
                     type="button"
                     data-agent-favorite-toggle={agent.id}
                     aria-pressed={favoriteAgentIds.has(agent.id)}
@@ -2634,7 +2740,7 @@ export function AgentMarketplace() {
                     }`}
                   >
                     <Heart className="h-4 w-4" fill={favoriteAgentIds.has(agent.id) ? "currentColor" : "none"} aria-hidden="true" />
-                  </button>
+                  </button>}
 
                   <div
                     data-agent-cover-url={displayCover || undefined}
@@ -2649,11 +2755,11 @@ export function AgentMarketplace() {
                       activateAgent(event.currentTarget);
                     }}
                     role="button"
-                    tabIndex={editMode && isAdmin ? -1 : isCardDisabled ? -1 : 0}
-                    aria-disabled={isCardDisabled || undefined}
-                    aria-label={`打开智能体：${displayName}`}
+                    tabIndex={(editMode && isAdmin) || (isDisabled && !isViewOnly) ? -1 : 0}
+                    aria-disabled={(isDisabled && !isViewOnly) || undefined}
+                    aria-label={isViewOnly ? `查看开通说明：${displayName}` : `打开智能体：${displayName}`}
                     data-card-flow={isAvatarTop ? "stack" : "row"}
-                    className={`${isCardDisabled ? "cursor-not-allowed" : "cursor-pointer"} agent-card-hover select-none flex relative overflow-hidden`}
+                    className={`${isDisabled && !isViewOnly ? "cursor-not-allowed" : "cursor-pointer"} agent-card-hover select-none flex relative overflow-hidden`}
                     style={{
                       // 固定高度，所有卡片尺寸一致
                       height: cl.cardHeight > 0 ? cl.cardHeight : "auto",
@@ -2900,6 +3006,9 @@ export function AgentMarketplace() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {accessPrompt?.identityKey === learnerPermissionIdentityKey && (
+        <MemberAccessDialog name={accessPrompt.name} onClose={closeAccessPrompt} restoreFocus={accessPrompt.opener} />
+      )}
     </div>
   );
 }

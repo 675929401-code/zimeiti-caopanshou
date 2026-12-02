@@ -58,9 +58,7 @@ export function RouteProviderBoundary({ children }: { children: ReactNode }) {
   // never mounts the main runtime, even briefly during the first client render.
   if (keepMainRuntime && !mainRuntimeMounted) setMainRuntimeMounted(true);
 
-  if (surface === "commerce") return <ErrorBoundary>{requiresMainSiteSignIn(pathname) ? <StandaloneMainSiteEntry>{children}</StandaloneMainSiteEntry> : children}<Toaster position="top-center" richColors /></ErrorBoundary>;
-
-  const page = surface === "pending" ? null : <ErrorBoundary>
+  const page = surface === "pending" || surface === "commerce" ? null : <ErrorBoundary>
     {surface === "main" ? <MemberFeatureBoundary>{children}</MemberFeatureBoundary> : <StandaloneMainSiteEntry>{children}</StandaloneMainSiteEntry>}
   </ErrorBoundary>;
 
@@ -68,7 +66,7 @@ export function RouteProviderBoundary({ children }: { children: ReactNode }) {
     {keepMainRuntime ? <AppProvider>
       <PaymentWalletSync />
       <MemberPermissionProvider>
-        {surface !== "pending" && <SecondaryPageReturnGuard />}
+        {surface !== "pending" && surface !== "commerce" && <SecondaryPageReturnGuard />}
         {page}
         {surface === "main" && <>
           <ErrorBoundary><SecurityInterruptionDialog /></ErrorBoundary>
@@ -78,14 +76,18 @@ export function RouteProviderBoundary({ children }: { children: ReactNode }) {
             <ErrorBoundary><TrialUpgradePrompt /></ErrorBoundary>
           </>}
         </>}
-        <Toaster position="top-center" richColors />
+        {surface !== "commerce" && <Toaster position="top-center" richColors />}
       </MemberPermissionProvider>
     </AppProvider> : surface === "publishing" ? <>
       <SecondaryPageReturnGuard />
       {page}
       <Toaster position="top-center" richColors />
     </> : null}
-    {surface !== "pending" && <>
+    {surface === "commerce" && <ErrorBoundary>
+      {requiresMainSiteSignIn(pathname) ? <StandaloneMainSiteEntry>{children}</StandaloneMainSiteEntry> : children}
+      <Toaster position="top-center" richColors />
+    </ErrorBoundary>}
+    {surface !== "pending" && surface !== "commerce" && <>
       <DiagnosticSentry />
       <VersionChecker />
     </>}

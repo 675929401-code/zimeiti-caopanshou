@@ -2,13 +2,12 @@
 
 import { PartnerMenuLink } from "@/components/partner-entry";
 import { useApp } from "@/contexts/app-context";
-import { FeatureComingSoonOverlay } from "@/components/feature-coming-soon-gate";
 import { toast } from "sonner";
 import {
   MessageSquare,
   Settings,
   LogOut,
-  User,
+  LayoutDashboard,
   ChevronDown,
   ChevronRight,
   Gift,
@@ -47,7 +46,9 @@ import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties, 
 import { requestMarketplaceShowAll } from "@/lib/marketplace-navigation";
 import { featurePermissionForPath } from "@/lib/member-permissions";
 import { useMemberPermissions } from "@/components/member-permission-boundary";
+import { supportsMemberFeaturePreview } from "@/lib/marketplace-navigation";
 import { MANGA_WORKBENCH_AGENT_ID } from "@/lib/virtual-chat-agents";
+import accountMenuStyles from "./sidebar-account-menu.module.css";
 
 function repairMojibake(value: string) {
   if (!value || !/[ÃÂÄÅÆÇÈÉÒÓÔÕÖØÙÚÛÜÝÞßà-ÿ]|[æåçèéä]|[\u0080-\u009f]/.test(value)) return value;
@@ -235,7 +236,9 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
       const required = isMarketplace
         ? "marketplace"
         : featurePermissionForPath(item.link_value.startsWith("/") ? item.link_value : "/navigation");
-      return required ? grantedFeatureKeys.has(required) : grantedFeatureKeys.has("marketplace");
+      return required
+        ? isMarketplace || grantedFeatureKeys.has(required) || supportsMemberFeaturePreview(required)
+        : grantedFeatureKeys.has("marketplace");
     });
   }, [grantedFeatureKeys, memberPermission.status, shortcuts]);
 
@@ -261,8 +264,6 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
   }, []);
 
   // 快捷图标点击处理
-  const [comingSoonFeature, setComingSoonFeature] = useState<string | null>(null);
-  const closeComingSoonFeature = useCallback(() => setComingSoonFeature(null), []);
   const handleShortcutClick = useCallback((item: ShortcutItem) => {
     // 后台快捷项可能把“应用广场”保存成 internal；按标题也统一走主视图并重置筛选。
     if (item.link_value === "marketplace" || repairMojibake(item.title) === "应用广场") {
@@ -274,18 +275,13 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
     if (item.link_type === "action") {
       return;
     } else if (item.link_type === "internal") {
-      // 未上线功能：用户端显示玻璃遮罩，管理员直接进入
-      const title = repairMojibake(item.title);
-      const lockedFeature = /漫剧|有彩/.test(title) || item.link_value === "/youcai" ? "漫剧创作"
-        : "";
-      if (lockedFeature && state.auth.user?.role !== "admin") { setComingSoonFeature(lockedFeature); return; }
       if (item.link_value === "/commerce") window.open(item.link_value, "_blank", "noopener");
       else router.push(item.link_value);
       onNavigate?.();
     } else if (item.link_type === "external") {
       window.open(item.link_value, "_blank", "noopener");
     }
-  }, [dispatch, onNavigate, router, state.auth.user?.role]);
+  }, [dispatch, onNavigate, router]);
 
   const handleSelectConversation = (id: string) => {
     selectConversation(id);
@@ -700,29 +696,30 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="start"
+            alignOffset={-11}
             side="top"
-            sideOffset={7}
+            sideOffset={13}
             data-testid="sidebar-account-menu"
             onInteractOutside={(event) => {
               const target = event.detail.originalEvent.target;
               // The trigger toggles the menu itself, even during its closing transition.
               if (target instanceof Node && accountMenuTrigger.current?.contains(target)) event.preventDefault();
             }}
-            className="w-56 rounded-xl border-[var(--border)] bg-[var(--popover)] p-1.5 text-[var(--foreground)] shadow-lg [&_[data-slot=dropdown-menu-item]]:min-h-9 [&_[data-slot=dropdown-menu-item]]:cursor-pointer [&_[data-slot=dropdown-menu-item]]:gap-2.5 [&_[data-slot=dropdown-menu-item]]:rounded-md [&_[data-slot=dropdown-menu-item]]:px-2.5"
+            className={`${accountMenuStyles.menu} w-56 rounded-xl border-[var(--border)] bg-[var(--popover)] p-1.5 text-[var(--foreground)] shadow-lg`}
           >
-            <DropdownMenuItem onSelect={() => router.push("/profile")} className="mb-1 font-semibold">
-              <span className="grid size-7 shrink-0 place-items-center rounded-md bg-[var(--accent)] text-[var(--primary)]"><User aria-hidden="true" /></span>
-              个人中心
-              <ChevronRight aria-hidden="true" className="ml-auto" />
+            <DropdownMenuItem onSelect={() => router.push("/profile")} className="font-semibold">
+              <LayoutDashboard aria-hidden="true" className="text-[var(--primary)]" />
+              <span>个人中心</span>
+              <ChevronRight aria-hidden="true" className="size-4" />
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => router.push("/profile?tab=invitation")}>
               <Gift aria-hidden="true" className="size-4" />
-              邀请好友
+              <span>邀请好友</span>
             </DropdownMenuItem>
             {user && !isAdmin && <PartnerMenuLink id={user.id} />}
             <DropdownMenuItem onSelect={() => user && setFeedbackSource({ owner: user.id, origin: feedbackOrigin(view === "chat" ? activeConversationId : null) })}>
               <MessageSquare aria-hidden="true" className="size-4" />
-              反馈问题
+              <span>反馈问题</span>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             {isAdmin && (
@@ -734,21 +731,23 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
                 }}
               >
                 <Shield aria-hidden="true" className="size-4" />
-                管理后台
+                <span>管理后台</span>
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onSelect={handleLogout} variant="destructive">
               <LogOut aria-hidden="true" className="size-4" />
-              退出登录
+              <span>退出登录</span>
             </DropdownMenuItem>
           </DropdownMenuContent>
           </DropdownMenu>
           <UserThemeSwitcher menuSide="top" />
           {/* 通知铃铛 — 从积分条迁至用户行，功能分组更清晰 */}
           <button
+            type="button"
             onClick={() => window.dispatchEvent(new Event(accountNotificationUnread > 0 ? "open-account-notifications" : "open-announcements"))}
-            className="sidebar-bell-btn shrink-0 p-1.5 rounded-full transition-all duration-300 cursor-pointer relative"
+            className="sidebar-bell-btn relative grid size-10 shrink-0 place-items-center rounded-lg cursor-pointer transition-colors duration-200"
             title="消息中心"
+            aria-label="消息中心"
           >
             <Bell className="text-[var(--text-secondary)]" style={{ width: `calc(15px * var(--sidebar-scale, 1))`, height: `calc(15px * var(--sidebar-scale, 1))` }} />
             {announcementUnread + accountNotificationUnread > 0 && (
@@ -767,7 +766,6 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
         </div>
       </div>
 
-      {comingSoonFeature && <FeatureComingSoonOverlay title={comingSoonFeature} onClose={closeComingSoonFeature} />}
 
       {/* 预设配置弹窗 */}
       {presetAgent && (

@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { TransactionBillingExplanation } from "@/components/transaction-billing-explanation";
 import { normalizeDisplayText } from "@/lib/display-normalization";
-import { classifyWalletEntry } from "@/lib/member-wallet-history";
+import { classifyWalletEntry, type WalletEntryKind } from "@/lib/member-wallet-history";
 import type { PublicTransactionBillingExplanation } from "@/lib/public-billing-explanation";
 import styles from "./profile-layout.module.css";
 
@@ -16,8 +16,9 @@ interface TransactionBase {
 
 export type ProfileTransaction = TransactionBase & (
   | { category: "credits" | "cash"; description: string; balanceAfter: number | null;
-      metadata?: Record<string, unknown> | null; billingExplanation?: PublicTransactionBillingExplanation }
-  | { category: "payment"; status: string; tradeOrderId: string | null; paidAt: string | null }
+      entryKind?: WalletEntryKind; metadata?: Record<string, unknown> | null; billingExplanation?: PublicTransactionBillingExplanation }
+  | { category: "payment"; status: string; tradeOrderId: string | null; paidAt: string | null;
+      membershipName?: string | null; needsReview?: boolean }
   | { category: "video"; status: string; modelName: string | null; modelId: string | null; aspectRatio: string | null;
       durationSeconds: number | null; prompt: string | null; errorMessage: string | null }
 );
@@ -40,22 +41,24 @@ function amountLabel(amount: number, isPoints: boolean) {
 
 function present(transaction: ProfileTransaction) {
   if (transaction.category === "payment") {
-    const title = transaction.type === "membership" ? "会员订阅"
+    const membership = transaction.type === "membership";
+    const title = membership ? normalizeDisplayText(transaction.membershipName, "会员套餐")
       : transaction.type === "credits" ? "积分充值" : transaction.type === "cash" ? "现金充值" : "在线支付";
-    return { title, category: "支付订单", amount: amountLabel(transaction.amount, false),
-      balance: "—", status: paymentStatuses[transaction.status] ?? "—" };
+    return { title, category: membership ? "会员订单" : "支付订单", amount: amountLabel(transaction.amount, false),
+      balance: "—", status: transaction.needsReview ? "待核对" : (paymentStatuses[transaction.status] ?? "—") };
   }
   if (transaction.category === "video") {
     return { title: "视频生成 · " + normalizeDisplayText(transaction.modelName || transaction.modelId, "未知模型"),
       category: "视频任务", amount: "—", balance: "—", status: videoStatuses[transaction.status] ?? "—" };
   }
-  const entry = classifyWalletEntry(transaction.type);
+  const entry = transaction.entryKind ?? classifyWalletEntry(transaction.type);
   const signed = entry === "spend" ? -Math.abs(transaction.amount)
     : entry === "refund" || entry === "topup" ? Math.abs(transaction.amount) : transaction.amount;
   const isPoints = transaction.category === "credits";
-  const title = normalizeDisplayText(transaction.description, { spend: "消费", refund: "退款", topup: "充值", adjustment: "余额调整" }[entry]);
+  const title = normalizeDisplayText(transaction.description, { spend: "消费", refund: "退款", topup: "充值", gift: "赠送到账", adjustment: "余额调整" }[entry]);
   const formatted = amountLabel(signed, isPoints);
-  return { title, category: isPoints ? "积分流水" : "现金流水", amount: signed > 0 ? "+" + formatted : formatted,
+  const asset = isPoints ? "积分" : "现金";
+  return { title, category: entry === "gift" ? `${asset}赠送` : `${asset}流水`, amount: signed > 0 ? "+" + formatted : formatted,
     balance: transaction.balanceAfter == null ? "—" : amountLabel(transaction.balanceAfter, isPoints), status: "—" };
 }
 

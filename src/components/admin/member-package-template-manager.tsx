@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BadgeCheck, Bell, CalendarDays, Check, ChevronRight, Coins, Gift, LockKeyhole, Plus, RefreshCw, Search, UserRoundPlus, Wallet, Zap } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import styles from "./member-package-template-manager.module.css";
-import { memberPackageLevel } from "@/lib/member-package-delivery";
+import { fixedMemberPackageStatus, memberPackageLevel } from "@/lib/member-package-delivery";
 import { MemberUpgradeSettings } from "@/components/admin/member-upgrade-settings";
 import { InvitationMilestoneSettings } from "@/components/admin/invitation-milestone-settings";
 
@@ -62,7 +62,7 @@ function benefitText(values: Pick<PackageTemplate, "credits" | "cashAmount">) {
 }
 
 function termText(status: "trial" | "active", days: number) {
-  return status === "trial" ? days + " 天试用" : days ? days + " 天正式会员" : "长期正式会员";
+  return status === "trial" ? days + " 天试用" : days ? days + " 天有效" : "长期有效";
 }
 
 function PermissionOptions({ label, options, selected, onToggle }: {
@@ -223,8 +223,9 @@ export function MemberPackageTemplateManager({
     credits: !draft?.credits.trim() || !Number.isFinite(credits) || credits < 0 || credits > 1_000_000_000,
     cash: !draft?.cashAmount.trim() || !Number.isFinite(cashAmount) || cashAmount < 0 || cashAmount > 100_000_000,
   };
-  const fixedTrial = selectedKey === "trial_member";
-  const valid = !Object.values(errors).some(Boolean) && (!fixedTrial || draft?.membershipStatus === "trial");
+  const fixedStatus = fixedMemberPackageStatus(selectedKey || "");
+  const fixedTrial = fixedStatus === "trial";
+  const valid = !Object.values(errors).some(Boolean) && (!fixedStatus || draft?.membershipStatus === fixedStatus);
   const dirty = Boolean(draft && (creating || (selected && JSON.stringify(draft) !== JSON.stringify(draftFromTemplate(selected)))));
   const busy = loading || saving || automationBusy || Boolean(pendingReadback);
   const showEditor = canManage && editing;
@@ -452,7 +453,7 @@ export function MemberPackageTemplateManager({
             <div>
               <h3 ref={overviewTitle} tabIndex={-1}>{creating ? "新增套餐" : selected?.name}</h3>
               {selected && <p><span className={styles.version}>第 {selected.version} 版</span>
-                <span>{showEditor ? "正在编辑" : selected.membershipStatus === "trial" ? "试用会员" : "正式会员"}</span>
+                <span>{showEditor ? "正在编辑" : selected.membershipStatus === "trial" ? "试用会员" : "开通套餐"}</span>
               </p>}
             </div>
             <div className={styles.actions}>
@@ -486,12 +487,12 @@ export function MemberPackageTemplateManager({
                 <label className={styles.name}>套餐名称
                   <input ref={nameField} required value={draft.name} maxLength={120} aria-invalid={errors.name && dirty} onChange={event => updateDraft({ name: event.target.value })} />
                 </label>
-                <label>会员类型
-                  <select value={draft.membershipStatus} disabled={fixedTrial && draft.membershipStatus === "trial"} onChange={event => {
+                <label>开通方式
+                  <select value={draft.membershipStatus} disabled={fixedStatus === draft.membershipStatus} onChange={event => {
                     const status = event.target.value as Draft["membershipStatus"];
                     updateDraft({ membershipStatus: status, durationDays: status === "trial" && durationDays <= 0 ? "7" : draft.durationDays });
                   }}>
-                    <option value="trial">试用会员</option><option value="active" disabled={fixedTrial}>正式会员</option>
+                    <option value="trial" disabled={fixedStatus === "active"}>限时试用</option><option value="active" disabled={fixedTrial}>{selectedKey === "super_vip" ? "超级 VIP" : selectedKey === "formal_member" ? "正式会员" : "完整开通"}</option>
                   </select>
                 </label>
                 <label>有效天数

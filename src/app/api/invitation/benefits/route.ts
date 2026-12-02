@@ -15,13 +15,14 @@ export async function GET(request:Request) {
     ]);
     if(benefits.error || setting.error || milestones.error || !setting.data || !milestones.data)throw Error();
 
-    const template=await db.from("member_permission_profiles").select("credits,duration_days")
+    const automatic = setting.data.enabled === true;
+    const template = automatic ? await db.from("member_permission_profiles").select("credits,duration_days")
       .eq("profile_key",setting.data.profile_key).eq("is_active",true).eq("is_selectable",true)
-      .eq("membership_status","trial").gt("duration_days",0).order("version",{ascending:false}).limit(1).single();
-    if(template.error || !template.data)throw Error();
+      .eq("membership_status","trial").gt("duration_days",0).order("version",{ascending:false}).limit(1).single() : null;
+    if (template && (template.error || !template.data)) throw Error();
     const url = new URL(process.env.NEXT_PUBLIC_SITE_URL || process.env.APP_BASE_URL || "https://zyuani8.com");
     const origin=url.protocol==="https:" && isPlatformDisplayHost(url.hostname) && !["localhost","127.0.0.1","[::1]"].includes(url.hostname) ? url.origin : "https://zyuani8.com";
-    const offer={origin,credits:Number(template.data.credits),durationDays:Number(template.data.duration_days),directCredits:Number(milestones.data.direct_registration),automatic:setting.data?.enabled===true,registrationReward:Number(milestones.data.registration),activationReward:Number(milestones.data.activation)};
+    const offer={origin,credits:Number(template?.data?.credits || 0),durationDays:Number(template?.data?.duration_days || 0),directCredits:Number(milestones.data.direct_registration),automatic,registrationReward:Number(milestones.data.registration),activationReward:Number(milestones.data.activation)};
     let receipt: WelcomeReceipt | null = null;
     const token=getTokenFromHeaders(request.headers);
     if(token) {

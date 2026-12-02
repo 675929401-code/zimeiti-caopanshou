@@ -1,19 +1,18 @@
 "use client";
 
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, Suspense } from "react";
-import Image from "next/image";
-import invitationPoster from "./invitation-poster.webp";
 import { MemberFeedbackPanel } from "@/components/member-feedback-panel";
 import { feedbackNoticeHref } from "@/lib/member-feedback";
 import { notifyPaymentCredited, onlineRechargeNoticeHref, subscribePaymentWallet } from "@/lib/payment-wallet-client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ArrowDown, ArrowLeft, ChevronRight, Coins, Copy, CreditCard, Check, Gift, Eye, EyeOff, ReceiptText, RefreshCw, Send, Sparkles, UsersRound, Wallet } from "lucide-react";
+import { ArrowDown, ArrowLeft, ChevronRight, Coins, Copy, CreditCard, Check, Gift, Eye, EyeOff, ReceiptText, RefreshCw, UsersRound, Wallet } from "lucide-react";
 import { RechargeDialog } from "@/components/recharge-dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ProfileTransactions, type ProfileTransaction } from "./profile-transactions";
 import { ProfileSecurityActivity } from "./profile-security-activity";
+import { InvitationEnvelope } from "./invitation-envelope";
 import profileStyles from "./profile-layout.module.css";
 import walletStyles from "./wallet-overview.module.css";
 import { useApp } from "@/contexts/app-context";
@@ -106,11 +105,13 @@ interface UserAssets {
     balance: number;
     totalRecharged: number;
     totalConsumed: number;
+    totalGifted?: number;
   };
   cash: {
     balance: number;
     totalRecharged: number;
     totalConsumed: number;
+    totalGifted?: number;
   };
   recentCreditTransactions: CreditTxRecord[];
   recentCashTransactions: CashTxRecord[];
@@ -172,6 +173,7 @@ function OverviewWallet({ kind, balance, totals, onRecharge }: {
       </div>
       <dl className={walletStyles.totals}>
         <div><dt>累计充值</dt><dd>{formatTotal(totals?.totalRecharged)}</dd></div>
+        <div><dt>累计赠送</dt><dd>{formatTotal(totals?.totalGifted)}</dd></div>
         <div><dt>累计消耗</dt><dd>{formatTotal(totals?.totalConsumed)}</dd></div>
       </dl>
     </section>
@@ -384,7 +386,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
   const [txAttemptPage, setTxAttemptPage] = useState(1);
   const [txDetail, setTxDetail] = useState<string | null>(null);
   const [txType, setTxType] = useState<"all" | "credits" | "cash">("all");
-  const [txDirection, setTxDirection] = useState<"all" | "recharge" | "consume">("all");
+  const [txDirection, setTxDirection] = useState<"all" | "recharge" | "consume" | "gift" | "membership">("all");
   const txRequestRef = useRef(0);
 
   // 修改密码
@@ -577,7 +579,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
       setTxLoading(true);
       const token = getToken();
       const params = new URLSearchParams({
-        type: txType,
+        type: txDirection === "membership" ? "all" : txType,
         page: page.toString(),
         pageSize: "5",
         transactionType: txDirection,
@@ -1426,13 +1428,14 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
                   <div><label htmlFor="profile-record-direction">记录</label>
                     <select id="profile-record-direction" value={txDirection} onChange={event => { setTxDirection(event.target.value as typeof txDirection); setTxPage(1); }}>
                       <option value="all">全部记录</option><option value="recharge">充值记录</option><option value="consume">消费记录</option>
+                      <option value="gift">赠送记录</option><option value="membership">会员订单</option>
                     </select>
                   </div>
-                  <div><label htmlFor="profile-record-asset">资产</label>
+                  {txDirection !== "membership" && <div><label htmlFor="profile-record-asset">资产</label>
                     <select id="profile-record-asset" value={txType} onChange={event => { setTxType(event.target.value as typeof txType); setTxPage(1); }}>
                       <option value="all">全部类型</option><option value="credits">积分</option><option value="cash">现金</option>
                     </select>
-                  </div>
+                  </div>}
                 </div>
               </header>
               {txError && <div role="alert" className={profileStyles.tableState}>
@@ -1441,7 +1444,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
               </div>}
               {txLoading && !txData ? <div className={profileStyles.tableState} role="status">正在读取账单…</div>
                 : !txError && txData && txData.transactions.length === 0
-                  ? <div className={profileStyles.tableState}>暂无{txDirection === "consume" ? "消费" : txDirection === "recharge" ? "充值" : "交易"}记录</div>
+                  ? <div className={profileStyles.tableState}>暂无{{ all: "交易记录", recharge: "充值记录", consume: "消费记录", gift: "赠送记录", membership: "会员订单" }[txDirection]}</div>
                   : txData && txData.transactions.length > 0 && (
                     <>
                       <ProfileTransactions rows={txData.transactions} selectedId={txDetail} onSelect={setTxDetail} formatTime={formatTime} />
@@ -1464,13 +1467,13 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
                   <span className={profileStyles.posterEmblem} aria-hidden="true"><Gift /></span>
                   <h2 id="profile-invitations-title">邀请好友，一起创作</h2>
                   <p className={profileStyles.posterIntro}>把专属邀请发给好友，注册时会自动填好邀请码。</p>
-                  {welcome ? (
+                  {welcome && (welcome.offer.automatic && welcome.offer.credits > 0 || welcome.offer.registrationReward > 0 || welcome.offer.activationReward > 0) ? (
                     <dl className={profileStyles.posterRewards} aria-label="邀请奖励">
                       {[
-                        ["好友注册", welcome.offer.credits, "好友获得"],
+                        ["好友注册", welcome.offer.automatic ? welcome.offer.credits : 0, "好友获得"],
                         ["好友注册", welcome.offer.registrationReward, "你获得"],
-                        ["好友首次开通正式会员", welcome.offer.activationReward, "你获得"],
-                      ].map(([stage, points, owner]) => (
+                        ["好友首次开通会员", welcome.offer.activationReward, "你获得"],
+                      ].filter(([, points]) => Number(points) > 0).map(([stage, points, owner]) => (
                         <div key={stage + String(owner)}>
                           <dt>{stage}<span>{owner}</span></dt>
                           <dd>{Number(points).toLocaleString("zh-CN")} <small>积分</small></dd>
@@ -1504,12 +1507,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
                   </div>
                 </div>
               </div>
-              <div className={profileStyles.posterArt} aria-hidden="true">
-                <Image src={invitationPoster} alt="" fill sizes="(max-width: 760px) 100vw, 56vw" />
-                <span className={profileStyles.posterTape} />
-                <span className={profileStyles.posterMailStamp}><Send strokeWidth={1.6} /></span>
-                <Sparkles strokeWidth={1.35} className={profileStyles.posterSparkles} />
-              </div>
+              <InvitationEnvelope />
             </header>
             <div className={profileStyles.invitationFrame}>
               {monthlyReward && (
@@ -1518,7 +1516,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
                     <span className={profileStyles.monthlyIcon} aria-hidden="true"><Coins /></span>
                     <div>
                       <h3 id="invitation-monthly-title">邀请月度奖励</h3>
-                      <p>邀请满 {monthlyReward.threshold} 位有效正式会员，每个自然月自动到账一次。</p>
+                      <p>邀请满 {monthlyReward.threshold} 位符合条件的正式会员或超级 VIP，每个自然月自动到账一次。</p>
                     </div>
                   </div>
                   <div className={profileStyles.monthlyProgress}>
@@ -1646,7 +1644,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
                   <header className={profileStyles.invitationDetailHeader}><h3><Coins aria-hidden="true" />活动说明</h3></header>
                   <div className="space-y-3 py-3 text-sm">
                     {welcome && <>
-                      <p className={profileStyles.sectionNote}>符合活动条件后，邀请奖励自动到账。{welcome.offer.durationDays > 0 && `好友的体验权益有效 ${welcome.offer.durationDays} 天。`}</p>
+                      <p className={profileStyles.sectionNote}>完成注册或首次开通正式会员、超级 VIP，并通过资格核对后，按对应规则发放奖励。{welcome.offer.automatic && welcome.offer.durationDays > 0 && `好友的体验权益有效 ${welcome.offer.durationDays} 天。`}</p>
                       {welcome.receipt && <p>我的新人奖励 · {welcome.receipt.state === "sent" ? `已到账 ${Number(welcome.receipt.amount).toLocaleString("zh-CN")} 积分` : welcome.receipt.state === "pending" ? "待发放" : "本次未发放"}</p>}
                     </>}
                     {monthlyReward && <p className={profileStyles.sectionNote}>月奖按北京时间核算。通过你的邀请码注册、首次开通且当前仍有效的正式会员和超级 VIP，经核验后计入。低于 {monthlyReward.threshold} 位的月份暂停发放。</p>}

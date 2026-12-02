@@ -18,7 +18,7 @@ export const PRIMARY_NAVIGATION = [
   { key: "voice", label: "声音制作", route: "/voice-studio/workspace", icon: "Mic", description: "配音、音色与声音任务" },
   { key: "cover", label: "封面设计", route: "/cover", icon: "Palette", description: "封面构图与生成" },
   { key: "publish_center", label: "发布中心", route: "/publish-center", icon: "Megaphone", description: "剪映成片整理、平台账号、发布套餐与执行记录" },
-  { key: "youcai", label: "漫剧创作", route: "/youcai", icon: "Sparkles", description: "进入漫剧创作工作台" },
+  { key: "youcai", label: "漫剧创作", route: "/youcai", icon: "Sparkles", description: "把剧本拆成分镜，设计角色与场景，制作连续画面" },
   { key: "commerce_agent", label: "带货创作", route: "/commerce", icon: "ShoppingBag", description: "商品图、商详套图与带货视频创作" },
 ] as const;
 
@@ -127,4 +127,8 @@ export function consumeSecondaryPageReturn(): boolean {
   window.sessionStorage.setItem("entered_app", "1");
   window.localStorage.setItem(STORAGE_KEYS.ACTIVE_VIEW, "marketplace");
   return true;
+}
+/** Published entrances that support a restricted workspace landing. */
+export function supportsMemberFeaturePreview(key: string): key is Exclude<PrimaryNavigationKey, "marketplace"> {
+  return isPrimaryNavigationKey(key) && key !== "marketplace";
 }

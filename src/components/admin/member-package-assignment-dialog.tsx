@@ -219,6 +219,8 @@ export function MemberPackageAssignmentDialog({
     && selectedTemplate.cashAmount === numericCash
     && sameKeys(selectedTemplate.featureNavigationKeys, form.featureNavigationKeys)
     && sameKeys(selectedTemplate.agentNavigationKeys, form.agentNavigationKeys));
+  const vipTemplate = selectedTemplate?.key === "super_vip";
+  const requiresSavedVip = vipTemplate && (!exactTemplate || form?.membershipStatus !== "active");
 
   const chooseTemplate = (template: PackageTemplate) => {
     if (busy) return;
@@ -240,6 +242,10 @@ export function MemberPackageAssignmentDialog({
     if (!form || !selectedTemplate || !valid || busy) return;
     if (selectedTemplate.key === "trial_member" && form.membershipStatus !== "trial") {
       setError("新人自动发放使用的体验包模板必须保留试用类型。可以在本次发放中单独使用正式会员类型。");
+      return;
+    }
+    if ((selectedTemplate.key === "super_vip" || selectedTemplate.key === "formal_member") && form.membershipStatus !== "active") {
+      setError("正式会员和超级 VIP 套餐须保留完整开通类型。");
       return;
     }
     if (!confirm(`把当前配置保存为“${selectedTemplate.name}”的新版本？\n已开通会员仍保留原权限，新版本只影响以后选择该模板的操作。`)) return;
@@ -287,7 +293,7 @@ export function MemberPackageAssignmentDialog({
   const removedAgents = agents.filter(item => permission?.agentNavigationKeys?.includes(item.key) && !form?.agentNavigationKeys.includes(item.key));
 
   const assignPackage = async () => {
-    if (!form || !valid || !reviewing || (templateOnly && !exactTemplate) || busy || submitting.current) return;
+    if (!form || !valid || !reviewing || requiresSavedVip || (templateOnly && !exactTemplate) || busy || submitting.current) return;
     submitting.current = true;
     setBusy("assign");
     setError("");
@@ -436,7 +442,7 @@ export function MemberPackageAssignmentDialog({
                 <dl>
                   <div><dt>收件人</dt><dd>{userName}{userAccount && userAccount !== userName ? <> · {userAccount}</> : null}</dd></div>
                   <div><dt>会员套餐</dt><dd>{form.name.trim()} · {exactTemplate ? `第 ${selectedTemplate?.version} 版` : "仅本次调整"}</dd></div>
-                  <div><dt>会员类型</dt><dd>{form.membershipStatus === "trial" ? "试用会员" : "正式会员"}</dd></div>
+                  <div><dt>会员等级</dt><dd>{form.membershipStatus === "trial" ? "体验包" : vipTemplate ? "超级 VIP" : "正式会员"}</dd></div>
                   <div><dt>有效期</dt><dd>{durationCopy}</dd></div>
                   <div><dt>到账额度</dt><dd>{amountCopy || "无赠送额度"}</dd></div>
                   <div><dt>业务功能</dt><dd>{features.filter(item => form.featureNavigationKeys.includes(item.key)).map(item => item.label).join("、") || "无"}</dd></div>
@@ -458,6 +464,7 @@ export function MemberPackageAssignmentDialog({
                     <div><h3 className="font-black text-[var(--foreground)]">{recordId ? "新人体验包" : "选择套餐"}</h3>{!templateOnly && <p className="mt-1 text-xs text-[var(--muted-foreground)]">选择模板后可调整本次开通内容。</p>}</div>
                     {!exactTemplate && <span className="rounded-full bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-600">当前为自定义配置</span>}
                   </div>
+                  {requiresSavedVip && <p className={styles.warning}>发放超级 VIP 须使用已保存的套餐版本。请先保存套餐新版，或恢复当前版本后继续。</p>}
                   <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3">
                     {templates.map((template) => {
                       const selected = template.key === selectedKey;
@@ -465,7 +472,7 @@ export function MemberPackageAssignmentDialog({
                         <button key={`${template.key}:${template.version}`} type="button" onClick={() => chooseTemplate(template)} aria-pressed={selected} className={`rounded-2xl border p-4 text-left transition ${selected ? "border-violet-500 bg-violet-500/8 ring-2 ring-violet-500/10" : "border-[var(--border)] bg-[var(--background)]/30 hover:border-violet-500/40"}`}>
                           <div className="flex items-center justify-between gap-2"><strong className="text-sm text-[var(--foreground)]">{template.name}</strong>{selected && <Check className="h-4 w-4 text-violet-600" />}</div>
                           <p className="mt-2 line-clamp-2 min-h-10 text-xs leading-5 text-[var(--muted-foreground)]">{template.description}</p>
-                          <p className="mt-3 text-xs font-semibold text-violet-600">{template.membershipStatus === "trial" ? `${template.durationDays} 天试用` : template.durationDays > 0 ? `${template.durationDays} 天会员` : "长期正式会员"} · {template.credits.toLocaleString()} 积分</p>
+                          <p className="mt-3 text-xs font-semibold text-violet-600">{template.membershipStatus === "trial" ? `${template.durationDays} 天试用` : template.durationDays > 0 ? `${template.durationDays} 天有效` : "长期有效"} · {template.credits.toLocaleString()} 积分</p>
                         </button>
                       );
                     })}
@@ -477,7 +484,7 @@ export function MemberPackageAssignmentDialog({
                   <div className="flex items-center justify-between gap-3"><div><h3 className="font-black text-[var(--foreground)]">本次权益</h3><p className="mt-1 text-xs text-[var(--muted-foreground)]">积分可填 0；正式会员有效期填 0 表示长期。试用套餐必须填写天数。</p></div><PackageCheck className="h-5 w-5 text-[var(--primary)]" /></div>
                   <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
                     <label className="col-span-2 text-xs font-semibold text-[var(--muted-foreground)]">套餐名称<input value={form.name} maxLength={120} onChange={(event) => setForm({ ...form, name: event.target.value })} className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm text-[var(--foreground)]" /></label>
-                    <label className="text-xs font-semibold text-[var(--muted-foreground)]">会员类型<select value={form.membershipStatus} onChange={(event) => setForm({ ...form, membershipStatus: event.target.value as "trial" | "active", durationDays: event.target.value === "trial" && Number(form.durationDays) <= 0 ? "7" : form.durationDays })} className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm text-[var(--foreground)]">{recipientLevel === 0 && <option value="trial">试用会员</option>}<option value="active">正式会员</option></select></label>
+                    <label className="text-xs font-semibold text-[var(--muted-foreground)]">会员等级<select value={form.membershipStatus} disabled={vipTemplate} onChange={(event) => setForm({ ...form, membershipStatus: event.target.value as "trial" | "active", durationDays: event.target.value === "trial" && Number(form.durationDays) <= 0 ? "7" : form.durationDays })} className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm text-[var(--foreground)]">{recipientLevel === 0 && !vipTemplate && <option value="trial">体验包</option>}<option value="active">{vipTemplate ? "超级 VIP" : "正式会员"}</option></select></label>
                     <label className="text-xs font-semibold text-[var(--muted-foreground)]">有效天数<input type="number" min={0} max={36500} step={1} value={form.durationDays} onChange={(event) => setForm({ ...form, durationDays: event.target.value })} className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm text-[var(--foreground)]" /></label>
                     <label className="text-xs font-semibold text-[var(--muted-foreground)]">赠送积分<input type="number" min={0} max={1_000_000_000} step="0.01" value={form.credits} onChange={(event) => setForm({ ...form, credits: event.target.value })} className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm text-[var(--foreground)]" /></label>
                     <label className="text-xs font-semibold text-[var(--muted-foreground)]">赠送现金（元）<input type="number" min={0} max={100_000_000} step="0.01" value={form.cashAmount} onChange={(event) => setForm({ ...form, cashAmount: event.target.value })} className="mt-1.5 h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 text-sm text-[var(--foreground)]" /></label>
@@ -519,7 +526,7 @@ export function MemberPackageAssignmentDialog({
                 }} disabled={Boolean(busy)} className={styles.secondary}>{reviewing && !uncertain ? "返回修改" : "取消"}</button>
                 {form && (reviewing
                   ? <button data-testid="member-package-assign" type="button" onClick={() => void assignPackage()} disabled={Boolean(busy)} className={styles.primary}>{busy === "assign" ? "正在核对结果…" : uncertain ? "核对发放结果" : "确认发放并通知"}</button>
-                  : <button data-testid="member-package-review-button" type="button" onClick={() => { setReviewing(true); setError(""); }} disabled={loading || !valid || Boolean(busy)} className={styles.primary}><Gift size={16} />核对发放</button>)}
+                  : <button data-testid="member-package-review-button" type="button" onClick={() => { setReviewing(true); setError(""); }} disabled={loading || !valid || requiresSavedVip || Boolean(busy)} className={styles.primary}><Gift size={16} />核对发放</button>)}
               </>}
           </div>
         </footer>

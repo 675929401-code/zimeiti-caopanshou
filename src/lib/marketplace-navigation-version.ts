@@ -69,10 +69,6 @@ export function validateMarketplaceNavigation(value: unknown): MarketplaceNaviga
   return DEFAULT_MARKETPLACE_NAVIGATION.every(({ key }) => seen.has(key)) ? entries : null;
 }
 
-export function marketplaceNavigationForMember(
-  entries: readonly MarketplaceNavigationEntry[],
-  grantedKeys: Iterable<string>,
-) {
-  const allowed = new Set(grantedKeys);
-  return allowed.has("marketplace") ? entries.filter((item) => item.enabled && allowed.has(item.featureKey)) : [];
+export function marketplaceNavigationForMember(entries: readonly MarketplaceNavigationEntry[]) {
+  return entries.filter((item) => item.enabled);
 }

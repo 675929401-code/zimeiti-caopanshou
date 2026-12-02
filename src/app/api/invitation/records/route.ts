@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeToken, getTokenFromHeaders } from "@/lib/auth";
+import { effectiveMemberStatus } from "@/lib/member-package-delivery";
 import type { InvitationMonthlyReward, InvitationProgress, InvitationReward, InvitationRewardReceipt } from "@/lib/invitation-share";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 
@@ -74,10 +75,10 @@ export async function GET(request: NextRequest) {
         const byGrant = new Map((grants.data as Grant[]).map(row => [row.invitation_record_id + ":" + row.reward_stage, row]));
         for (const row of batch) {
           const user = byUser.get(row.invitee_id);
-          const expires = user?.member_expires_at ? Date.parse(user.member_expires_at) : Infinity;
-          const status = user?.member_status === "active" && expires > now ? (byPackage.get(row.invitee_id) === "super_vip" ? "vip" : "formal")
-            : user?.member_status === "trial" && expires > now ? "trial"
-            : row.activated_at || user?.member_status === "expired" ? "expired" : "registered";
+          const memberStatus = effectiveMemberStatus(user?.member_status, user?.member_expires_at, now);
+          const status = memberStatus === "active" ? (byPackage.get(row.invitee_id) === "super_vip" ? "vip" : "formal")
+            : memberStatus === "trial" ? "trial"
+            : row.activated_at || memberStatus === "expired" ? "expired" : "registered";
           const outcome = outcomeByUser.get(row.invitee_id);
           const name = user?.display_name || "好友";
           const unqualified = row.reward_network_blocked || (row.risk_reasons || []).some(reason => reason === "SAME_IP_RECENT" || reason === "SAME_IP_AS_INVITER")

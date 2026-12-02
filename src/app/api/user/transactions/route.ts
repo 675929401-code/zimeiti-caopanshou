@@ -1,22 +1,15 @@
-import { classifyWalletEntry, readWalletTotals } from "@/lib/member-wallet-history";
+import { classifyWalletEntry, readWalletTotals, WALLET_GIFT_SOURCES, WALLET_SPEND_TYPES, WALLET_TOPUP_TYPES } from "@/lib/member-wallet-history";
 import { NextRequest, NextResponse } from 'next/server';
-import { getTokenFromHeaders, verifyToken } from '@/lib/auth';
+import { authorizeCurrentApiUser } from '@/lib/current-api-user';
 import { getSupabaseAdminClient } from '@/storage/database/supabase-client';
 import { buildPublicTransactionBillingExplanation, toPublicTransactionMetadata } from '@/lib/public-billing-explanation';
 
-// GET /api/user/transactions?type=all|credits|cash&page=1&pageSize=20&dateFrom=xxx&dateTo=xxx&transactionType=all|recharge|consume
+// GET /api/user/transactions?type=all|credits|cash&transactionType=all|recharge|consume|gift|membership
 export async function GET(request: NextRequest) {
   try {
-    const token = getTokenFromHeaders(request.headers);
-    if (!token) {
-      return NextResponse.json({ error: '未登录' }, { status: 401 });
-    }
-    const payload = await verifyToken(token);
-    if (!payload) {
-      return NextResponse.json({ error: '登录已过期' }, { status: 401 });
-    }
-
-    const userId = payload.userId;
+    const authorization = await authorizeCurrentApiUser(request);
+    if (!authorization.ok) return authorization.response;
+    const userId = authorization.user.userId;
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type') || 'all'; // all | credits | cash
     const page = Number(searchParams.get('page') || '1');
@@ -26,9 +19,9 @@ export async function GET(request: NextRequest) {
     }
     const dateFrom = searchParams.get('dateFrom');
     const dateTo = searchParams.get('dateTo');
-    const transactionType = searchParams.get('transactionType') || 'all'; // all | recharge | consume
+    const transactionType = searchParams.get('transactionType') || 'all';
 
-    if (!['all', 'cash', 'credits'].includes(type) || !['all', 'recharge', 'consume'].includes(transactionType)) {
+    if (!['all', 'cash', 'credits'].includes(type) || !['all', 'recharge', 'consume', 'gift', 'membership'].includes(transactionType)) {
       return NextResponse.json({ error: '交易筛选条件无效' }, {status: 400});
     }
     const client = getSupabaseAdminClient();
@@ -54,24 +47,30 @@ export async function GET(request: NextRequest) {
       return query;
     };
 
+    const buildWalletFilter = (query: any) => {
+      if (transactionType === 'consume') return query.in('type', WALLET_SPEND_TYPES);
+      if (transactionType === 'gift') {
+        return query.in('type', WALLET_TOPUP_TYPES).in('metadata->>source', WALLET_GIFT_SOURCES);
+      }
+      if (transactionType === 'recharge') {
+        return query.in('type', WALLET_TOPUP_TYPES)
+          .or(`metadata->>source.is.null,metadata->>source.not.in.(${WALLET_GIFT_SOURCES.join(',')})`);
+      }
+      return query;
+    };
+
     // === 积分交易记录 ===
     let creditTransactions: any[] = [];
     let creditTotal = 0;
 
-    if (type === 'all' || type === 'credits') {
+    if (transactionType !== 'membership' && (type === 'all' || type === 'credits')) {
       let creditQuery = client
         .from('credit_transactions')
         .select('id, type, transaction_type, amount, balance_after, description, metadata, created_at', { count: 'exact' })
         .eq('user_id', userId)
         .order('created_at', { ascending: false }).order('id', { ascending: false });
 
-      if (transactionType === 'recharge') {
-        creditQuery = creditQuery.in('type', ['recharge', 'topup']);
-      } else if (transactionType === 'consume') {
-        creditQuery = creditQuery.in('type', ['consume', 'consumption', 'deduction']);
-      }
-
-      creditQuery = buildDateFilter(creditQuery);
+      creditQuery = buildDateFilter(buildWalletFilter(creditQuery));
 
       const { data: cData, count: cTotal } = await readPrefix(creditQuery);
       {
@@ -79,6 +78,7 @@ export async function GET(request: NextRequest) {
           id: t.id,
           category: 'credits' as const,
           type: t.type,
+          entryKind: classifyWalletEntry(t.type, t.metadata),
           transactionType: t.transaction_type,
           amount: Number(t.amount),
           balanceAfter: t.balance_after != null ? Number(t.balance_after) : null,
@@ -97,20 +97,14 @@ export async function GET(request: NextRequest) {
     let cashTransactions: any[] = [];
     let cashTotal = 0;
 
-    if (type === 'all' || type === 'cash') {
+    if (transactionType !== 'membership' && (type === 'all' || type === 'cash')) {
       let cashQuery = client
         .from('cash_transactions')
         .select('id, type, amount, balance_after, description, reference_id, metadata, created_at', { count: 'exact' })
         .eq('user_id', userId)
         .order('created_at', { ascending: false }).order('id', { ascending: false });
 
-      if (transactionType === 'recharge') {
-        cashQuery = cashQuery.in('type', ['topup','recharge']);
-      } else if (transactionType === 'consume') {
-        cashQuery = cashQuery.in('type', ['consume', 'consumption', 'deduction']);
-      }
-
-      cashQuery = buildDateFilter(cashQuery);
+      cashQuery = buildDateFilter(buildWalletFilter(cashQuery));
 
       const { data: chData, count: chTotal } = await readPrefix(cashQuery);
       {
@@ -118,6 +112,7 @@ export async function GET(request: NextRequest) {
           id: t.id,
           category: 'cash' as const,
           type: t.type,
+          entryKind: classifyWalletEntry(t.type, t.metadata),
           transactionType: classifyWalletEntry(t.type),
           amount: Number(t.amount),
           balanceAfter: t.balance_after != null ? Number(t.balance_after) : null,
@@ -186,23 +181,31 @@ export async function GET(request: NextRequest) {
     let paymentOrders: any[] = [];
     let paymentTotal = 0;
 
-    if (transactionType !== 'consume') {
+    if (['all', 'membership', 'recharge'].includes(transactionType)) {
       let paymentQuery = client
         .from('payment_orders')
-        .select('id, type, amount, status, payment_method, credits_amount, trade_order_id, paid_at, created_at', { count: 'exact' })
+        .select('id, type, amount, status, payment_method, credits_amount, trade_order_id, paid_at, created_at, membership_name:membership_snapshot->>name, membership_review_code', { count: 'exact' })
         .eq('user_id', userId)
         .order('created_at', { ascending: false }).order('id', { ascending: false });
 
       paymentQuery = buildDateFilter(paymentQuery);
 
-      if (type === 'credits' || type === 'cash') paymentQuery = paymentQuery.eq('type', type);
+      if (transactionType === 'membership') {
+        paymentQuery = paymentQuery.eq('type', 'membership');
+      } else if (type === 'credits' || type === 'cash') {
+        paymentQuery = paymentQuery.eq('type', type);
+      } else if (transactionType === 'recharge') {
+        paymentQuery = paymentQuery.in('type', ['credits', 'cash']);
+      }
       const { data: pData, count: pTotal } = await readPrefix(paymentQuery);
 
       if (pData) {
         paymentOrders = pData.map((o: any) => ({
           id: o.id,
           category: 'payment' as const,
-          type: o.type, // credits / cash
+          type: o.type,
+          membershipName: o.type === 'membership' ? o.membership_name : null,
+          needsReview: o.type === 'membership' && Boolean(o.membership_review_code),
           transactionType: 'payment_order' as const,
           amount: Number(o.amount),
           status: o.status,
@@ -245,9 +248,11 @@ export async function GET(request: NextRequest) {
         summary: {
           totalCreditsRecharged: creditTotals.recharged,
           totalCreditsConsumed: creditTotals.consumed,
+          totalCreditsGifted: creditTotals.gifted,
           creditBalance: Math.max(0, Number(userData.credits) - Number(userData.credits_reserved || 0)),
           totalCashRecharged: cashTotals.recharged,
           totalCashConsumed: cashTotals.consumed,
+          totalCashGifted: cashTotals.gifted,
           cashBalance: Number(userData.cash_balance || 0),
         },
         pagination: {

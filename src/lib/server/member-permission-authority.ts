@@ -131,7 +131,12 @@ async function readMemberPermissionSnapshotInternal(
       integrityValid: true,
       authorityStatus: "ready",
     };
-    permissionSnapshotCache.set(normalizedUserId, { value: snapshot, expiresAt: Date.now() + 5 * 60_000 });
+    const packageTerm = typeof row.package_access_expires_at === "string" ? Date.parse(row.package_access_expires_at) : NaN;
+    const cacheUntil = Date.now() + 5 * 60_000;
+    permissionSnapshotCache.set(normalizedUserId, {
+      value: snapshot,
+      expiresAt: Number.isFinite(packageTerm) ? Math.min(cacheUntil, packageTerm) : cacheUntil,
+    });
     return snapshot;
   } catch (error) {
     if (isMemberPermissionSchemaAbsent(error)) {
