@@ -2,16 +2,15 @@
 
 import dynamic from "next/dynamic";
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { FileText, Scissors, Text, Video } from "lucide-react";
+import ExtractPage from "@/app/extract/page";
+import { ToolboxOpening } from "./toolbox-opening";
+import { TOOL_TABS } from "./toolbox-tabs";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ToolboxProvider, type ToolboxTabId } from "@/components/toolbox-context";
 import { ToolsPageHeader } from "./tools-page-header";
 import styles from "./tools.module.css";
 import navigation from "./tools-navigation.module.css";
 
-const ExtractPage = dynamic(() => import("@/app/extract/page"), {
-  loading: () => <div className={styles.loading}>正在加载提取工具...</div>,
-});
 const FormatterPage = dynamic(() => import("@/app/formatter/page"), {
   loading: () => <div className={styles.loading}>正在加载排版工具...</div>,
 });
@@ -19,12 +18,6 @@ const SegmenterPage = dynamic(() => import("@/app/segmenter/page"), {
   loading: () => <div className={styles.loading}>正在加载分段工具...</div>,
 });
 
-const TOOL_TABS = [
-  { id: "text", label: "文案提取", Icon: FileText },
-  { id: "video", label: "视频提取", Icon: Video },
-  { id: "format", label: "文字排版", Icon: Text },
-  { id: "segment", label: "智能分段", Icon: Scissors },
-] as const;
 
 type ToolTab = ToolboxTabId;
 type ToolPanel = "extract" | "format" | "segment";
@@ -202,7 +195,7 @@ function ToolboxWorkspace() {
 
 export default function ToolboxPage() {
   return (
-    <Suspense fallback={<div className={styles.loading}>正在打开工具箱...</div>}>
+    <Suspense fallback={<ToolboxOpening />}>
       <ToolboxWorkspace />
     </Suspense>
   );

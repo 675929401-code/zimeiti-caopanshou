@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { Metadata } from "next";
 import { ArrowLeft, Download } from "lucide-react";
 import { PUBLISHING_PLUGIN_DOWNLOADS } from "@/lib/publishing-native";
@@ -13,10 +14,10 @@ export default function PluginGuidePage() {
     <main className={styles.page}>
       <header className={styles.topbar}>
         <div className={styles.topbarInner}>
-          <a className={styles.back} href="/publish-center">
+          <Link className={styles.back} href="/publish-center">
             <ArrowLeft size={15} />
             返回发布工作台
-          </a>
+          </Link>
           <span className={styles.crumb}>发布工作台 / 插件安装教程</span>
         </div>
       </header>

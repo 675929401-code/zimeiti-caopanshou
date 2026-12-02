@@ -21,15 +21,16 @@ const AGENT_SELECT =
 async function getData() {
   try {
     const supabase = getSupabaseClient();
-    const agentResult = await supabase
-      .from("agents")
-      .select(AGENT_SELECT)
-      .is("deleted_at", null)
-      .order("sort_order", { ascending: true });
+    const [agentResult, categoryResult] = await Promise.all([
+      supabase.from("agents")
+        .select(AGENT_SELECT)
+        .is("deleted_at", null)
+        .order("sort_order", { ascending: true }),
+      supabase.from("categories").select("id, name, visibility, is_active, independent_member_access"),
+    ]);
 
     if (agentResult.error) throw agentResult.error;
 
-    const categoryResult = await supabase.from("categories").select("id, name, visibility, is_active, independent_member_access");
     if (categoryResult.error) throw categoryResult.error;
     return {
       agents: (agentResult.data || []) as AgentRecord[],
@@ -125,6 +126,17 @@ export async function GET(request: NextRequest) {
     });
 
     const formattedAgents = visibleAgents.map(formatAgent);
+    // Only previously visible, publicly listed cards may appear during account revalidation.
+    // Self-use, private, inactive, preview-only and independent-member listings wait for the new response.
+    const publicReturnIds = allowedNavigationKeys && url.searchParams.get("shape") === "agents"
+      ? visibleAgents.filter(agent => {
+          const category = uniqueAgentCategory(categories, String(agent.category || "通用"));
+          return category && category.is_active !== false && !category.independent_member_access
+            && agent.is_active !== false && (agent.user_access ?? "available") === "available"
+            && !requiresOwnerAgentAccess({ category: agent.category, user_access: agent.user_access }, category)
+            && !isPublishedAgentPreview(agent, category);
+        }).map(agent => agent.id)
+      : [];
     const previews: AgentCatalogPreview[] = [];
     if (allowedNavigationKeys && url.searchParams.get("shape") === "agents") {
       const visibleIds = new Set(visibleAgents.map(agent => agent.id));
@@ -148,7 +160,7 @@ export async function GET(request: NextRequest) {
     // client asks for one canonical array so the same 70 records are not sent
     // twice during chat bootstrap.
     const result = url.searchParams.get("shape") === "agents"
-      ? { agents: formattedAgents, navigationKeys: allowedNavigationKeys ? [...allowedNavigationKeys] : null, previews }
+      ? { agents: formattedAgents, navigationKeys: allowedNavigationKeys ? [...allowedNavigationKeys] : null, previews, publicReturnIds }
       : { bots: formattedAgents, agents: formattedAgents, navigationKeys: allowedNavigationKeys ? [...allowedNavigationKeys] : null };
     if (cacheKey) setBotsCache(cacheKey, result);
     return NextResponse.json(result, token ? { headers: { "Cache-Control": "private, no-store" } } : undefined);

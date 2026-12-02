@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useApp } from "@/contexts/app-context";
 import { bipStep, BIP_STEPS, BIP_CATEGORY, BIP_CATEGORY_LABEL, TASK_CATEGORIES, displayCategory, matchesDisplayCategory } from "@/lib/business-ip/catalog";
-import { getAuthorizedAgentDisplayKeys, getIndependentAgentCategoryKey, isAgentAuthorizedInSnapshot, isAgentNavigationKey } from "@/lib/agent-category-access";
+import { getAuthorizedAgentDisplayKeys, getIndependentAgentCategoryKey, isAgentAuthorizedInSnapshot, isAgentNavigationKey, isIndependentAgentCategoryKey } from "@/lib/agent-category-access";
 import { MARKETPLACE_LAYOUT_GROUPS, MARKETPLACE_LAYOUT_UPDATE, announceMarketplaceLayout, compactMarketplaceNavigation, isLegacyMarketplaceGroup, resolveMarketplaceCard } from "@/lib/marketplace-layout";
 import { isUnboundCatalogAgent } from "@/lib/agent-catalog-lifecycle";
 import { Search, Sparkles, X, Layout, Pencil, LayoutGrid, AppWindow, UsersRound, Eraser, Scissors, Palette, FileSearch, Film, PenTool, Mic, Bot, UserRound, Video, Image, Music, BookOpen, Globe, ShoppingBag, Megaphone, MessageSquare, Puzzle, Clapperboard, Wrench, Heart, ChevronLeft, ChevronRight, LockKeyhole } from "lucide-react";
@@ -32,7 +32,7 @@ import {
 import type { MarketplaceNavigationEntry } from "@/lib/marketplace-navigation-version";
 import type { AgentCatalogPreview } from "@/lib/agent-catalog-preview";
 import { useAgentFavorites } from "@/hooks/use-agent-favorites";
-import { useMemberPermissions } from "@/components/member-permission-boundary";
+import { PUBLIC_CATALOG_DISPLAY_MS, useMemberPermissions } from "@/components/member-permission-boundary";
 import { InvitationNavLink } from "@/components/invitation-nav-link";
 import { MemberAccessDialog } from "@/components/member-access-prompt";
 import { PresetDialog } from "@/components/preset-dialog";
@@ -269,6 +269,7 @@ export function AgentMarketplace() {
   };
   const isAdmin = auth.user?.role === "admin";
   const memberPermission = useMemberPermissions();
+  const { navigationMenu } = memberPermission;
   const grantedFeatureKeys = useMemo(
     () => new Set(memberPermission.snapshot?.featureNavigationKeys || []),
     [memberPermission.snapshot?.featureNavigationKeys],
@@ -303,17 +304,24 @@ export function AgentMarketplace() {
   // Administrator role still enables management controls, but does not bypass
   // the saved business-feature or Agent-category grants.
   const isPermissionControlledIdentity = state.auth.isAuthenticated;
-  const [learnerPermissionSnapshot, setLearnerPermissionSnapshot] = useState<LearnerPermissionSnapshot>({
-    identityKey: "guest",
-    status: "idle",
-    agentIds: new Set(),
-    navigationKeys: new Set(),
-  });
+  const [catalogRead, setCatalogRead] = useState<{ slot: typeof navigationMenu; value: LearnerPermissionSnapshot } | null>(null);
+  const verifiedSelection = useRef<string | null>(null);
+  const currentRead = catalogRead?.slot === navigationMenu && catalogRead.value.identityKey === learnerPermissionIdentityKey
+    ? catalogRead.value : null;
+  const savedPublic = navigationMenu.publicCatalog;
+  const showingPublicReturn = memberPermission.status === "ready" && memberPermission.snapshot?.integrityValid === true
+    && savedPublic?.identityKey === learnerPermissionIdentityKey && savedPublic.agentIds.size > 0
+    && Date.now() - savedPublic.checkedAt < PUBLIC_CATALOG_DISPLAY_MS && !editMode
+    && (!currentRead || currentRead.status === "idle" || currentRead.status === "loading");
+  const learnerPermissionSnapshot: LearnerPermissionSnapshot = showingPublicReturn && savedPublic
+    ? { ...savedPublic, status: "ready" }
+    : currentRead ?? { identityKey: learnerPermissionIdentityKey, status: "loading", agentIds: new Set(), navigationKeys: new Set() };
 
   // Keep a permission snapshot bound to the exact user and token. This second,
   // fail-closed read prevents an older guest/catalog response from becoming
   // visible while the shared Agent store is being replaced after login.
   useEffect(() => {
+    const setLearnerPermissionSnapshot = (value: LearnerPermissionSnapshot) => setCatalogRead({ slot: navigationMenu, value });
     if (!isPermissionControlledIdentity) {
       setLearnerPermissionSnapshot({
         identityKey: learnerPermissionIdentityKey,
@@ -333,6 +341,7 @@ export function AgentMarketplace() {
       return;
     }
 
+    if (memberPermission.status !== "ready") return;
     const controller = new AbortController();
     const identityKey = learnerPermissionIdentityKey;
     setLearnerPermissionSnapshot({
@@ -344,13 +353,14 @@ export function AgentMarketplace() {
 
     void (async () => {
       try {
-        const response = await getClientBootstrapAgentCatalog(auth.token);
+        const response = await getClientBootstrapAgentCatalog(auth.token, { force: navigationMenu.publicCatalog !== null });
         if (controller.signal.aborted) return;
         if (!response.ok) throw new Error(`HTTP_${response.status}`);
         const payload = await response.json() as {
           agents?: Array<{ id?: unknown }>;
           navigationKeys?: unknown;
           navigation_keys?: unknown;
+          publicReturnIds?: unknown;
           previews?: AgentCatalogPreview[];
         };
         if (controller.signal.aborted) return;
@@ -376,12 +386,20 @@ export function AgentMarketplace() {
             .filter(isAgentNavigationKey),
         );
 
+        const publicIds = Array.isArray(payload.publicReturnIds)
+          ? payload.publicReturnIds.filter((id): id is string => typeof id === "string" && agentIds.has(id)) : [];
+        navigationMenu.publicCatalog = publicIds.length > 0
+          ? { identityKey, checkedAt: Date.now(), agentIds: new Set(publicIds),
+              navigationKeys: new Set([...navigationKeys].filter(key => key !== "自用" && !isIndependentAgentCategoryKey(key))) }
+          : null;
         setLearnerPermissionSnapshot({
           identityKey, status: "ready", agentIds, navigationKeys,
           previews: Array.isArray(payload.previews) ? payload.previews : [],
         });
       } catch (error) {
         if (controller.signal.aborted) return;
+        navigationMenu.publicCatalog = null;
+        verifiedSelection.current = null;
         console.error("[agent-marketplace] learner permissions unavailable:", error instanceof Error ? error.message : "unknown");
         setLearnerPermissionSnapshot({
           identityKey,
@@ -392,8 +410,18 @@ export function AgentMarketplace() {
       }
     })();
 
-    return () => controller.abort();
-  }, [auth.token, isPermissionControlledIdentity, learnerPermissionIdentityKey]);
+    return () => { controller.abort(); verifiedSelection.current = null; };
+  }, [auth.token, isPermissionControlledIdentity, learnerPermissionIdentityKey, memberPermission.status, navigationMenu]);
+
+  useEffect(() => {
+    if (currentRead?.status !== "ready") return;
+    const selectedId = verifiedSelection.current;
+    verifiedSelection.current = null;
+    if (selectedId) {
+      if (currentRead.agentIds.has(selectedId)) openSelectedAgent(selectedId);
+      else toast.warning("当前账号暂无此智能体的使用权限");
+    }
+  }, [currentRead]);
 
   useEffect(() => {
     if (favoritesError) toast.error(favoritesError);
@@ -425,7 +453,6 @@ export function AgentMarketplace() {
     getIndependentAgentCategoryKey(categoriesByName.get(agent.category || "通用")) || displayCategory(agent)
   ), [categoriesByName]);
   const [dbNavItems, setDbNavItems] = useState<{ id: string; name: string; icon: string; description: string; status: string; sort_order: number }[]>([]);
-  const { navigationMenu } = memberPermission;
   const [navigationResponse, setNavigationResponse] = useState(() => ({ slot: navigationMenu, menu: navigationMenu.current }));
   const navigationProjection = navigationResponse.slot === navigationMenu ? navigationResponse.menu : navigationMenu.current;
   const navigationLoaded = !auth.token || navigationProjection !== null;
@@ -990,11 +1017,11 @@ export function AgentMarketplace() {
   const learnerPermissionIsCurrent = isPermissionControlledIdentity
     && learnerPermissionSnapshot.identityKey === learnerPermissionIdentityKey;
   useEffect(() => {
-    if (navigationMenu.catalogCheckedAt === -1 && memberPermission.status === "ready" && learnerPermissionIsCurrent
+    if (!showingPublicReturn && navigationMenu.catalogCheckedAt === -1 && memberPermission.status === "ready" && learnerPermissionIsCurrent
       && learnerPermissionSnapshot.status === "ready" && !isLoadingAgents && agents.length > 0) {
       navigationMenu.catalogCheckedAt = Date.now();
     }
-  }, [agents, isLoadingAgents, learnerPermissionIsCurrent, learnerPermissionSnapshot, memberPermission.status, navigationMenu]);
+  }, [agents, isLoadingAgents, learnerPermissionIsCurrent, learnerPermissionSnapshot, memberPermission.status, navigationMenu, showingPublicReturn]);
   const catalogPreviews = learnerPermissionIsCurrent && learnerPermissionSnapshot.status === "ready"
     ? learnerPermissionSnapshot.previews : undefined;
   const selectedPreviews = catalogPreviews?.filter(preview =>
@@ -1020,7 +1047,7 @@ export function AgentMarketplace() {
     if (!isPermissionControlledIdentity) return allCatKeys.filter(key=>key!=="自用");
     const permittedKeys = new Set<string>();
     if (learnerPermissionIsCurrent && learnerPermissionSnapshot.status === "ready") {
-      permittedKeys.add("自用");
+      if (!showingPublicReturn) permittedKeys.add("自用");
       previewCategoryLabels.forEach((_, key) => permittedKeys.add(key));
       learnerPermissionSnapshot.navigationKeys.forEach((key) => permittedKeys.add(key));
       const candidates = agents.filter((agent) => agent.user_access !== "hidden"
@@ -1035,7 +1062,7 @@ export function AgentMarketplace() {
       ...independentCategories.filter(category => permittedKeys.has(category.key)).map(category => category.key),
       ...[...previewCategoryLabels].filter(([key, label]) => label && !independentCategories.some(category => category.key === key)).map(([key]) => key),
     ];
-  }, [allCatKeys, agents, dbCategories, isPermissionControlledIdentity, learnerPermissionIsCurrent, learnerPermissionSnapshot.agentIds, learnerPermissionSnapshot.navigationKeys, learnerPermissionSnapshot.status, independentCategories, previewCategoryLabels]);
+  }, [allCatKeys, agents, dbCategories, isPermissionControlledIdentity, learnerPermissionIsCurrent, learnerPermissionSnapshot.agentIds, learnerPermissionSnapshot.navigationKeys, learnerPermissionSnapshot.status, independentCategories, previewCategoryLabels, showingPublicReturn]);
 
   useEffect(() => {
     if (!visibleCatKeys.includes(activeCategory)) {
@@ -1356,6 +1383,14 @@ export function AgentMarketplace() {
   }, [filteredAgents, visibleCatKeys, activeCategory, displayCategoryForAgent]);
 
   const handleSelectAgent = (agentId: string) => {
+    if (showingPublicReturn) {
+      verifiedSelection.current = agentId;
+      return;
+    }
+    openSelectedAgent(agentId);
+  };
+
+  const openSelectedAgent = (agentId: string) => {
     const agent = agents.find((a) => a.id === agentId);
     if (!agent) return;
     if (isUnboundCatalogAgent(agent)) { toast.warning("该智能体尚未配置可用模型"); return; }
@@ -2438,7 +2473,7 @@ export function AgentMarketplace() {
             ))}
           </div>
         )}
-        {isLoadingAgents || isLearnerPermissionLoading || (activeCategory === FAVORITES_CATEGORY && !favoritesLoaded && !favoritesError) ? (
+        {(isLoadingAgents && !showingPublicReturn && !(currentRead?.status === "ready" && filteredAgents.length > 0)) || isLearnerPermissionLoading || (activeCategory === FAVORITES_CATEGORY && !favoritesLoaded && !favoritesError) ? (
           <div className="marketplace-agent-grid grid mx-auto w-full max-w-[1624px]" style={{ ...gridStyle }}>
             {Array.from({ length: responsiveColumns * 2 }).map((_, i) => (
               <div

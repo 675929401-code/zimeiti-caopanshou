@@ -1,4 +1,5 @@
 "use client";
+import Link from 'next/link';
 import {useEffect,useState} from "react";
 import { Briefcase } from "lucide-react";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -17,10 +18,10 @@ export function PartnerMenuLink({id}:{id?:string}){
     check();window.addEventListener("focus",check);return()=>{c.abort();window.removeEventListener("focus",check);};},[id]);
   return enabled ? (
     <DropdownMenuItem asChild>
-      <a href="/partner">
+      <Link href="/partner">
         <Briefcase aria-hidden="true" className="size-4" />
         <span>代理工作台</span>
-      </a>
+      </Link>
     </DropdownMenuItem>
   ) : null;
 }

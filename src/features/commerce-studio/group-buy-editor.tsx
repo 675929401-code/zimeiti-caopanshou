@@ -11,7 +11,7 @@ async function read<T>(url:string,init?:RequestInit):Promise<T>{
 }
 function studioUrl(id?:string){return '/commerce/toolbox/video-generation?scene='+groupBuyScene+(id?'&projectId='+encodeURIComponent(id):'');}
 
-export function GroupBuyEditor({initialId,initialImages=[],initialBrief='',onNavigate,leaveGuard}:{leaveGuard:RefObject<null|(()=>boolean)>;initialId:string;initialImages?:string[];initialBrief?:string;onNavigate:(path:string)=>void}){
+export function GroupBuyEditor({initialId,initialImages=[],initialBrief='',onNavigate,onOpenProject,leaveGuard}:{onOpenProject:(path:string)=>void;leaveGuard:RefObject<null|(()=>boolean)>;initialId:string;initialImages?:string[];initialBrief?:string;onNavigate:(path:string)=>void}){
   const [id]=useState(()=>initialId||crypto.randomUUID());
   const [brief,setBrief]=useState(initialBrief);
   const [facts,setFacts]=useState<Facts>({...blankFacts}),[images,setImages]=useState<string[]>(initialImages);
@@ -60,7 +60,7 @@ export function GroupBuyEditor({initialId,initialImages=[],initialBrief='',onNav
     try{for(const file of files){const form=new FormData();form.append('file',file);const {asset}=await read<{asset:{id:string}}>('/api/commerce/assets',{method:'POST',body:form});setImages(prev=>prev.includes(asset.id)?prev:[...prev,asset.id]);update();}}
     catch(e){setError((e as Error).message);}finally{locked.current=false;setBusy(false);}
   }
-  const go=(path:string)=>{if(!busy&&(!dirty||window.confirm('当前团购资料尚未保存，确定离开？')))window.location.assign(path);};
+  const go=(path:string)=>{if(!busy)onOpenProject(path);};
   return <div className="cs-group-grid">
     <section className="cs-group-editor"><header><h2>同城团购</h2><button disabled={busy} onClick={()=>go(studioUrl())}>＋ 新建</button></header>
       <div className="cs-group-scroll"><h3>菜品参考</h3><div className="cs-group-images">{images.map((asset,i)=><span key={asset}><img src={'/api/commerce/assets/'+asset} alt={'菜品图 '+(i+1)}/><button aria-label={'移除菜品图 '+(i+1)} disabled={busy||!ready} onClick={()=>{setImages(images.filter(a=>a!==asset));update();}}><X size={12}/></button></span>)}<button aria-label="上传菜品图" disabled={busy||!ready||images.length>=9} onClick={()=>upload.current?.click()}><Plus size={19}/></button></div>
