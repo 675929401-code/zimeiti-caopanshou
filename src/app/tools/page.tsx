@@ -127,10 +127,10 @@ function ToolboxWorkspace() {
   const activePanel = panelForTab(activeTab);
 
   return (
-    <div className={styles.page} data-page="tools">
+    <div className={styles.page} data-page="tools" data-tool-tab={activeTab}>
       <ToolsPageHeader title="效率工具" />
       <main className={styles.main}>
-        <section className={styles.workbenchFrame} aria-label="短视频效率工具工作区">
+        <section className={styles.workbenchFrame} aria-label="效率工具工作区">
           <nav className={styles.toolRail} aria-label="工具功能">
             <div className={navigation.tabs} role="tablist" aria-label="工具箱功能" aria-orientation="horizontal">
               {TOOL_TABS.map(({ id, label, Icon }) => (
@@ -166,12 +166,7 @@ function ToolboxWorkspace() {
           </nav>
 
           <section className={styles.stage}>
-            {activePanel === "extract"
-              ? <h2 className={styles.srOnly}>{activeTool.label}</h2>
-              : <div className={styles.localToolHeading}>
-                  <h2>{activeTool.label}</h2>
-                  <span>本地处理 · 免费</span>
-                </div>}
+            <h2 className={styles.srOnly}>{activeTool.label}</h2>
 
             <div className={styles.workspace}>
               <ToolboxProvider activeTab={activeTab} onTabChange={selectTab}>
