@@ -23,6 +23,38 @@ const NETWORK_CONSOLE_ERROR = /^Failed to load resource: the server responded wi
 const CANDIDATE_BROWSER_ASSET_FIXTURE_ROOT = "scripts/fixtures/release-browser-assets";
 const CANDIDATE_BROWSER_ASSETS = Object.freeze([
   Object.freeze({
+    path: "public/youcai-media/v1/thumbnails/cmsxb5ygm00y4mxpg5zbm5b42.webp",
+    fixturePath: "scripts/fixtures/release-browser-assets/youcai-cmsxb5ygm00y4mxpg5zbm5b42.webp",
+    urlPath: "/youcai-media/v1/thumbnails/cmsxb5ygm00y4mxpg5zbm5b42.webp",
+    bytes: 66030,
+    sha256: "b0e2a921008ea74d8fc20e244ec56d177151d39112fe3116b60f2e8603b25b9e",
+    contentType: "image/webp",
+  }),
+  Object.freeze({
+    path: "public/youcai-media/v1/thumbnails/cmt1majdi02wd7fsa8xed2xe5.webp",
+    fixturePath: "scripts/fixtures/release-browser-assets/youcai-cmt1majdi02wd7fsa8xed2xe5.webp",
+    urlPath: "/youcai-media/v1/thumbnails/cmt1majdi02wd7fsa8xed2xe5.webp",
+    bytes: 73142,
+    sha256: "fa094bafe6afccfae2e0647dea1818805fd76171d02232fb6b1144e9be0dff81",
+    contentType: "image/webp",
+  }),
+  Object.freeze({
+    path: "public/youcai-media/v1/thumbnails/cmt164bml00tqa3iw3oa3qbus.webp",
+    fixturePath: "scripts/fixtures/release-browser-assets/youcai-cmt164bml00tqa3iw3oa3qbus.webp",
+    urlPath: "/youcai-media/v1/thumbnails/cmt164bml00tqa3iw3oa3qbus.webp",
+    bytes: 30996,
+    sha256: "8284857796c2b269d4f33e71bfa0c3fe78d116824a48942c6518b1ebb0299689",
+    contentType: "image/webp",
+  }),
+  Object.freeze({
+    path: "public/youcai-media/v1/thumbnails/cmt1m89hm02rd7fsabxtjkifg.webp",
+    fixturePath: "scripts/fixtures/release-browser-assets/youcai-cmt1m89hm02rd7fsabxtjkifg.webp",
+    urlPath: "/youcai-media/v1/thumbnails/cmt1m89hm02rd7fsabxtjkifg.webp",
+    bytes: 14852,
+    sha256: "20c5d6565c48734f34c5f4555cfbfa99dfcef5bdc1bd6382560bf96d1d3fc0f4",
+    contentType: "image/webp",
+  }),
+  Object.freeze({
     path: "public/avatars/voice-studio/portraits.webp",
     fixturePath: "scripts/fixtures/release-browser-assets/portraits.webp",
     urlPath: "/avatars/voice-studio/portraits.webp",
@@ -133,6 +165,12 @@ const BENIGN_READ_ONLY_API_ABORT_PATHS = new Set([
   "/api/native-operations/studio/history",
   "/api/commerce/v1/discover/home",
   "/api/marketplace-navigation",
+]);
+// When a desktop page closes, Next may cancel its speculative RSC read. Confirm
+// the same request against the same candidate before accepting that cancellation.
+const RECHECK_WORKSPACE_PREFETCH = new Set([
+  "/commerce|/", "/workspace-access|/", "/workspace-access|/profile",
+  "/youcai|/", "/youcai|/youcai/profile",
 ]);
 const BENIGN_NAVIGATION_ABORT_KEYS = new Set([
   "/admin|/admin/extraction-reconciliation",
@@ -1205,6 +1243,7 @@ async function runBrowserAcceptance(serviceOrigins, routes, screenshotRoot, auth
       let requestSequence = 0;
       let finalUrlMatches = false;
       let toolVerified = false;
+      const workspacePrefetchAborts = [];
       const utilityPendingAborts = [];
       const utilityCompletedPromises = [];
       page.setDefaultTimeout(30_000);
@@ -1278,6 +1317,10 @@ async function runBrowserAcceptance(serviceOrigins, routes, screenshotRoot, auth
         if (sameOrigin && item.method === "GET" && resourceType === "fetch" && error === "net::ERR_ABORTED"
           && nextRouterPrefetch && BENIGN_NAVIGATION_ABORT_KEYS.has(benignNavigationKey)) {
           benignNavigationAborts.push(item);
+        } else if (sameOrigin && item.method === "GET" && resourceType === "fetch"
+          && error === "net::ERR_ABORTED" && nextRouterPrefetch && requestHeaders.rsc === "1"
+          && RECHECK_WORKSPACE_PREFETCH.has(benignNavigationKey)) {
+          workspacePrefetchAborts.push({ item, url: request.url(), headers: requestHeaders, pagePhase });
         } else if (benignReadOnlyApiAbort) {
           benignNavigationAborts.push(item);
         } else if (utilityIdentity) {
@@ -1388,6 +1431,26 @@ async function runBrowserAcceptance(serviceOrigins, routes, screenshotRoot, auth
       });
       pagePhase = "closing";
       await page.close();
+      for (const pending of workspacePrefetchAborts) {
+        const headers = Object.fromEntries(Object.entries(pending.headers).filter(([name]) =>
+          name === "rsc" || name.startsWith("next-") || ["accept", "purpose", "sec-purpose"].includes(name)));
+        let response;
+        try {
+          response = await page.context().request.get(pending.url, { headers, maxRedirects: 0, timeout: 15_000 });
+          const contentType = (response.headers()["content-type"] || "").split(";")[0].trim();
+          const body = await response.body();
+          if (response.status() === 200 && contentType === "text/x-component" && body.length > 0) {
+            benignNavigationAborts.push({ ...pending.item, phase: pending.pagePhase, verifiedStatus: 200,
+              verifiedContentType: contentType, verifiedBytes: body.length });
+          } else {
+            requestFailures.push({ ...pending.item, retryStatus: response.status(), retryContentType: contentType });
+          }
+        } catch {
+          requestFailures.push({ ...pending.item, retryFailed: true });
+        } finally {
+          await response?.dispose();
+        }
+      }
       if (utilityPendingAborts.length) {
         const completed = await Promise.all(utilityCompletedPromises);
         if (reviewedUtilityAbortSuperseded({ pending: utilityPendingAborts, completed, routeFailures, finalUrlMatches, toolVerified })) {
