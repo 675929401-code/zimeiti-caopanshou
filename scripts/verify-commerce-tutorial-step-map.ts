@@ -35,7 +35,7 @@ export const COMMERCE_TUTORIAL_STEP_MAP:readonly TutorialStepContract[]=[
     localMeaning:'从已发布目录或不可变基线读取编导卡，用户选择稳定 skill key。',
     evidence:{
       ui:[contract('src/commerce/components/commerce-agent/video-director-catalog.tsx','编导卡完整展示并按稳定 key 选择',/data-testid="commerce-video-director-catalog"/u,/data-director-key=\{item\.key\}/u,/onSelect\(item\.key\)/u)],
-      api:[contract('src/app/api/commerce/v1/director-catalog/route.ts','公开目录只读接口',/export async function GET/u,/primePublishedCommerceConfiguration\(\{required:false\}\)/u,/directorCatalog\(\)/u,/errorResponse/u)],
+      api:[contract('src/app/api/commerce/v1/director-catalog/route.ts','公开目录只读接口',/export async function GET/u,/primePublishedCommerceConfiguration\(\{required:false,verifyCurrent:true\}\)/u,/directorCatalog\(\)/u,/errorResponse/u)],
       service:[contract('src/commerce/server/director-catalog.ts','发布目录、共享配置缺失基线和稳定 key 解析',/export function directorCatalog/u,/currentPublishedCommerceConfiguration\(\)/u,/baselineDirectorCatalog\(\)/u,/findDirectorCard/u)],
       storage:[contract('src/commerce/server/configuration-platform.ts','发布清单和摘要作为目录身份',/commerce_config_releases/u,/manifest_sha256/u,/manifestHash/u,/currentPublishedCommerceConfiguration/u)],
     },

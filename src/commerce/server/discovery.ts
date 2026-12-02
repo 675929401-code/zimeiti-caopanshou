@@ -1,3 +1,4 @@
+import {discoveryThumbnail} from './discovery-thumbnail';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
@@ -28,18 +29,31 @@ type CanvasReview={id:string;owner:string;operationId:string;itemId:string;item:
 const copyKey=(owner:string,operationId:string)=>digest(owner+'\0'+operationId);
 
 /** Trusted, local published inventory. No network fallback to the source website. */
+let parsedCatalog:{identity:string; value:DiscoveryCatalog}|undefined;
 export async function discoveryCatalog():Promise<DiscoveryCatalog>{
- let text:string;try{const file=catalogPath(),stat=await fs.stat(file);if(stat.size>30*1024*1024)fail('CATALOG_INVALID','案例目录过大',503);text=await fs.readFile(file,'utf8');}catch(e){if(e instanceof DiscoveryError)throw e;return fail('CATALOG_NOT_READY','本地案例素材正在准备，请稍后重试',503);}
+ let identity:string;
+ let text:string;try{const file=catalogPath(),stat=await fs.stat(file);identity=[file,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs].join('|');if(parsedCatalog?.identity===identity)return parsedCatalog.value;if(stat.size>30*1024*1024)fail('CATALOG_INVALID','案例目录过大',503);text=await fs.readFile(file,'utf8');}catch(e){if(e instanceof DiscoveryError)throw e;return fail('CATALOG_NOT_READY','本地案例素材正在准备，请稍后重试',503);}
  let catalog:DiscoveryCatalog;try{catalog=JSON.parse(text.replace(/^\ufeff/,''));}catch{return fail('CATALOG_INVALID','案例目录格式无效',503);}
  if(catalog.schema!==1||!Array.isArray(catalog.items)||catalog.items.length>500||!catalog.order||!['video','image','canvas'].every(kind=>Array.isArray(catalog.order[kind as keyof typeof catalog.order])))fail('CATALOG_INVALID','案例目录结构无效',503);
  const ids=new Set<string>();for(const item of catalog.items){uuid(item.id);if(ids.has(item.id)||!['image','video','canvas'].includes(item.kind)||!Array.isArray(item.assets)||item.assets.length>500||typeof item.title!=='string'||!item.snapshot)fail('CATALOG_INVALID','案例目录有重复或无效条目',503);ids.add(item.id);}
  for(const kind of ['video','image','canvas'] as const)if(new Set(catalog.order[kind]).size!==catalog.order[kind].length||catalog.order[kind].some(id=>!catalog.items.some(item=>item.id===id&&item.kind===kind)))fail('CATALOG_INVALID','案例排序与内容不一致',503);
  if(catalog.homeOrder)for(const kind of ['video','image','canvas'] as const){const ids=catalog.homeOrder[kind];if(!Array.isArray(ids)||new Set(ids).size!==ids.length||ids.some(id=>!catalog.items.some(item=>item.id===id&&item.kind===kind)))fail('CATALOG_INVALID','首页案例排序与内容不一致',503);}
+ parsedCatalog={identity,value:catalog};
  return catalog;
 }
 function itemIn(catalog:DiscoveryCatalog,id:string){const item=catalog.items.find(item=>item.id===uuid(id));if(!item)fail('DISCOVERY_NOT_FOUND','公开案例不存在',404);return item;}
 function isLiked(owner:string|undefined,id:string){return !!owner&&get<{liked:boolean}>(likeBucket,digest(owner+'\0'+id),owner)?.liked===true;}
-export async function discoveryHome(owner?:string){const catalog=await discoveryCatalog(),likedIds=owner?list<{itemId:string;liked:boolean}>(likeBucket,owner).filter(row=>row.liked&&catalog.items.some(item=>item.id===row.itemId)).map(row=>row.itemId):[];const order=catalog.homeOrder||catalog.order,homeIds=new Set(Object.values(order).flat());return {...catalog,items:catalog.items.filter(item=>homeIds.has(item.id)),order,likedIds:likedIds.filter(id=>homeIds.has(id)),totalAvailable:catalog.items.length};}
+function galleryCover(item:DiscoveryItem) {
+ const source = item.assets.find(asset=>asset.url===item.coverUrl);
+ if (!source || source.mimeType.startsWith('image/')) return {coverUrl:item.coverUrl,coverWidth:item.coverWidth,coverHeight:item.coverHeight};
+ // Some published canvas covers point to a video node. Use a still from its own case.
+ const nodes = Array.isArray(item.snapshot.nodes) ? item.snapshot.nodes : [];
+ const node = nodes.find(row=>row?.current_payload?.asset_ref===source.assetRef);
+ const preview = item.assets.find(asset=>asset.url===node?.current_payload?.preview_url && asset.mimeType.startsWith('image/'))
+  ?? item.assets.find(asset=>asset.kind==='thumbnail' && asset.mimeType.startsWith('image/'));
+ return {coverUrl:preview?.url||'',coverWidth:preview?.width,coverHeight:preview?.height};
+}
+export async function discoveryHome(owner?:string,cardsOnly=false){const catalog=await discoveryCatalog(),likedIds=owner?list<{itemId:string;liked:boolean}>(likeBucket,owner).filter(row=>row.liked&&catalog.items.some(item=>item.id===row.itemId)).map(row=>row.itemId):[];const order=catalog.homeOrder||catalog.order,homeIds=new Set(Object.values(order).flat());return {...catalog,items:catalog.items.filter(item=>homeIds.has(item.id)).map(item=>cardsOnly?{...item,...galleryCover(item),assets:[],snapshot:{}}:item),order,likedIds:likedIds.filter(id=>homeIds.has(id)),totalAvailable:catalog.items.length};}
 export async function discoveryItem(id:string,owner?:string){const item=itemIn(await discoveryCatalog(),id);return {item,liked:isLiked(owner,id)};}
 export async function setDiscoveryLiked(owner:string,id:string,liked:unknown){if(typeof liked!=='boolean')fail('INVALID_LIKE','请明确收藏或取消收藏');const item=itemIn(await discoveryCatalog(),id);return transaction(()=>{const key=digest(owner+'\0'+id),old=get<{liked:boolean}>(likeBucket,key,owner);if(old?.liked!==liked)put(likeBucket,key,owner,{itemId:id,liked,updatedAt:Date.now()});return {itemId:id,liked,sourceLikes:item.sourceLikes,likeCount:item.sourceLikes+(liked?1:0)};});}
 
@@ -57,11 +71,16 @@ async function mirrorBytes(asset:DiscoveryAsset){
  const stat=await fs.stat(candidate);if(!stat.isFile()||stat.size!==asset.bytes)fail('MIRROR_MISMATCH','案例参考文件长度与公开快照不符',422);const bytes=await fs.readFile(candidate);
  if(bytes.length!==asset.bytes||digest(bytes)!==asset.sha256)fail('MIRROR_MISMATCH','案例参考文件校验失败',422);validateMediaBytes(bytes,asset.mimeType);return bytes;
 }
-export async function discoveryMedia(fileName:string){
+export async function discoveryMedia(fileName:string,thumbnail=false){
  if(!/^[a-f0-9]{64}\.[a-z0-9]{2,8}$/i.test(fileName))fail('DISCOVERY_MEDIA_NOT_FOUND','案例媒体不存在',404);
  const url='/commerce/discovery/media/'+fileName,catalog=await discoveryCatalog(),matches=catalog.items.flatMap(item=>item.assets).filter(asset=>asset.url===url);
  if(!matches.length)fail('DISCOVERY_MEDIA_NOT_FOUND','案例媒体不存在',404);
  const first=matches[0];if(matches.some(asset=>asset.sha256!==first.sha256||asset.bytes!==first.bytes||asset.mimeType!==first.mimeType))fail('CATALOG_INVALID','案例媒体标识对应多个不同文件',503);
+ if(thumbnail){
+  if(!first.mimeType.startsWith('image/')||!catalog.items.some(item=>galleryCover(item).coverUrl===url))fail('DISCOVERY_MEDIA_NOT_FOUND','案例封面不存在',404);
+  const bytes=await discoveryThumbnail(first.sha256,()=>mirrorBytes(first));
+  return {bytes,mimeType:'image/webp',sha256:digest(bytes),bytesLength:bytes.length};
+ }
  return {bytes:await mirrorBytes(first),mimeType:first.mimeType,sha256:first.sha256,bytesLength:first.bytes};
 }
 function imageVideoDraft(item:DiscoveryItem,owner:string):{draft:DiscoveryDraft;media:CopyMedia[]}{

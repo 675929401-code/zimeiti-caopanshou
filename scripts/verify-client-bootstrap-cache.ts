@@ -274,7 +274,20 @@ async function verifyAgentCatalogCoalescing(): Promise<number> {
   invalidateClientBootstrapAgentCatalog();
   await getClientBootstrapAgentCatalog(null);
   assert.equal(calls.length, 4, "catalog invalidation must force a fresh request");
-  return 7;
+  const validators: Array<string | null> = [];
+  installFetch(async (_input, init) => {
+    const validator = new Headers(init?.headers).get("if-none-match");
+    validators.push(validator);
+    if (validator) return new Response(null, { status: 304, headers: { etag: 'W/"v1"' } });
+    return new Response(JSON.stringify({ agents: [bearerToken(init)] }), { headers: { etag: '"v1"' } });
+  });
+  await getClientBootstrapAgentCatalog("token-a");
+  const unchanged = await getClientBootstrapAgentCatalog("token-a", { force: true });
+  assert.deepEqual(await unchanged.json(), { agents: ["token-a"] });
+  const switched = await getClientBootstrapAgentCatalog("token-b", { force: true });
+  assert.deepEqual(await switched.json(), { agents: ["token-b"] });
+  assert.deepEqual(validators, [null, '"v1"', null]);
+  return 10;
 }
 
 function verifySourceWiring(): number {
@@ -314,7 +327,7 @@ function verifySourceWiring(): number {
   assert.doesNotMatch(appContext, /safeRemove\(["']auth_(?:token|user)["']\)/, "auth removal must not bypass the invalidating helper");
   assert.match(
     appContext,
-    /handleAuthStorageChange[\s\S]{0,400}clearConversationCache\(\);[\s\S]{0,120}dispatch\(\{ type: "LOGOUT" \}\)/,
+    /handleAuthStorageChange[\s\S]{0,400}clearConversationCache\(\);\s*(?:\/\/[^\n]*\n\s*)*flushSync\(\(\) => dispatch\(\{ type: "LOGOUT" \}\)\);/,
     "cross-tab token changes must clear the previous user's in-memory state before re-authentication",
   );
   assert.match(
@@ -326,9 +339,10 @@ function verifySourceWiring(): number {
   assert.doesNotMatch(appContext, /fetch\(\s*["']\/api\/settings\/appearance["']/, "AppProvider must not directly GET appearance");
   assert.match(appContext, /handleThemeUpdate[\s\S]{0,240}fetchTheme\(true\)/, "AppProvider must force the post-publication shared read");
   assert.doesNotMatch(appContext, /invalidateClientBootstrapAppearance/, "AppProvider must not invalidate the shared event request");
+  assert.match(adminPage, /window\.dispatchEvent\(new Event\("theme-updated"\)\)/, "the theme publication path must broadcast");
   assert.equal(
     adminPage.match(/invalidateClientBootstrapAppearance\(\);\s*window\.dispatchEvent\(new Event\("theme-updated"\)\);/gu)?.length,
-    2,
+    adminPage.match(/window\.dispatchEvent\(new Event\("theme-updated"\)\)/gu)?.length,
     "each admin theme publication path must invalidate exactly once before broadcasting",
   );
 
@@ -341,7 +355,7 @@ function verifySourceWiring(): number {
   );
   assert.match(appContext, /fetch\(`\/api\/credits\?user_id=/, "credits must remain a fresh dedicated request");
   assert.match(appContext, /getClientBootstrapAgentCatalog\(token \|\| null\)/, "Agent catalog bootstrap must use the shared token-scoped helper");
-  assert.match(marketplace, /getClientBootstrapAgentCatalog\(auth\.token\)/, "marketplace permissions must share the Agent catalog request");
+  assert.match(marketplace, /getClientBootstrapAgentCatalog\(auth\.token,\s*\{ force: navigationMenu\.publicCatalog !== null \}\)/, "marketplace permissions must share the Agent catalog request");
   assert.doesNotMatch(marketplace, /fetch\(\s*["']\/api\/bots/, "marketplace must not duplicate the Agent catalog request");
 
   assert.match(appContext, /getClientBootstrapLayout\(\{ force \}\)/, "layout mount helper must support explicit freshness");
@@ -361,6 +375,8 @@ function verifySourceWiring(): number {
 }
 
 async function main(): Promise<void> {
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  if (!savedWindow) Object.defineProperty(globalThis, "window", { value: { setTimeout, clearTimeout }, configurable: true });
   const originalFetch = globalThis.fetch;
   const originalDateNow = Date.now;
   let now = Date.UTC(2026, 7, 29, 12, 0, 0);
@@ -368,6 +384,11 @@ async function main(): Promise<void> {
 
   let assertions = 0;
   try {
+    if (process.argv.includes("--catalog-only")) {
+      const checks = await verifyAgentCatalogCoalescing();
+      console.log(`PASS Agent catalog cache: ${checks} grouped assertions`);
+      return;
+    }
     assertions += await verifySettingsSingleFlightAndTtl((amount) => { now += amount; });
     assertions += await verifyRetryAfterTransportFailure();
     assertions += await verifyAuthTokenIsolation();
@@ -378,6 +399,7 @@ async function main(): Promise<void> {
   } finally {
     invalidateClientBootstrapCache();
     globalThis.fetch = originalFetch;
+    if (!savedWindow) Reflect.deleteProperty(globalThis, "window");
     Date.now = originalDateNow;
   }
 

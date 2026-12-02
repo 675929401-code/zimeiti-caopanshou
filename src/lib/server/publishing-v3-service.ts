@@ -9,7 +9,7 @@ import { PublishingProvider,PublishingProviderError,publishingProviderPayloadHas
 import { activePublishingProviderForNamespace, readPublishingProviderConfiguration,PUBLISHING_OFFICIAL_LINKS } from "./publishing-provider-config";
 import { sealPublishingAuthContinuation,openPublishingAuthContinuation,publishingAuthCookieName } from "./publishing-auth-continuation";
 import { PublishingV2DraftInputSchema } from "@/lib/publishing-v2-contract";
-import { PublishingV3AssetSchema,PublishingV3AuthSessionSchema,PublishingV3BindingSchema,PublishingV3CapabilitiesSchema,PublishingV3EventSchema,PublishingV3IntentSchema,PublishingV3MutationSchema,PublishingV3OperationSchema,PublishingV3PageSchema,PublishingV3StatusSchema,PublishingV3UserActionSchema,preparePublishingV3Content,validatePublishingV3Media,type PublishingV3Action,type PublishingV3Query,type PublishingV3IntentInput } from "@/lib/publishing-v3-contract";
+import { PublishingV3AssetSchema,PublishingV3AuthSessionSchema,PublishingV3BindingSchema,PublishingV3CapabilitiesSchema,PublishingV3EventSchema,PublishingV3IntentSchema,PublishingV3MutationSchema,PublishingV3OperationSchema,PublishingV3PageSchema,PublishingV3StatusSchema,PublishingV3UserActionSchema,douyinDeclaresOption,douyinWireOptions,preparePublishingV3Content,validatePublishingV3Media,type PublishingV3Action,type PublishingV3Query,type PublishingV3IntentInput } from "@/lib/publishing-v3-contract";
 type DB=ReturnType<typeof getSupabase>;type Row=Record<string,unknown>;type Configuration=ReturnType<typeof readPublishingProviderConfiguration>;
 const rec=(v:unknown):Row=>v&&typeof v==="object"&&!Array.isArray(v)?v as Row:{};
 const rows=(v:unknown):Row[]=>Array.isArray(v)?v.map(rec):[];const str=(v:unknown)=>typeof v==="string"?v:"";const num=(v:unknown)=>Number(v||0);
@@ -49,8 +49,8 @@ function provider(user:AuthUser,cfg:Configuration,db:DB,op?:Row,extra:Partial<Re
 }
 async function existing(db:DB,user:AuthUser,cfg:Configuration,requestKey:string){const result=await db.from("pub3_operations").select("*").eq("owner_id",user.id).eq("request_key",requestKey).maybeSingle();if(result.error)dbFailure(result.error);const op=result.data?rec(result.data):null;if(op&&op.connection_id!==cfg.namespace)throw new PublishingV3Error("PUBLISH_API_CONNECTION_CHANGED","连接凭据已变化，请重新准备操作",409);return op;}
 function requestHash(action:unknown,cfg:Configuration){return publishingProviderPayloadHash({connection:cfg.namespace,action});}
-async function prepare(db:DB,user:AuthUser,cfg:Configuration,action:Extract<PublishingV3Action,{requestKey:string}>,internal:Row,request:Row,snapshot:Row={},bridge?:PublishingV3BridgeContext){
- const input={...internal,operationId:internal.operationId??randomUUID(),requestKey:action.requestKey,requestHash:requestHash(action,cfg),providerRequestHash:publishingProviderPayloadHash(request),snapshot:{...snapshot,request}};
+async function prepare(db:DB,user:AuthUser,cfg:Configuration,action:Extract<PublishingV3Action,{requestKey:string}>,internal:Row,request:Row,snapshot:Row={},bridge?:PublishingV3BridgeContext,wireRequest:Row=request){
+ const input={...internal,operationId:internal.operationId??randomUUID(),requestKey:action.requestKey,requestHash:requestHash(action,cfg),providerRequestHash:publishingProviderPayloadHash(wireRequest),snapshot:{...snapshot,request}};
  if(!bridge)return rec((await rpc(db,user,cfg,input)).operation);
  const result=await db.rpc("mutate_native_media_bridge_atomic",{p_user_id:user.id,p_input:{action:"prepare-v3",requestKey:`native-bridge:${bridge.bridgeId}:prepare-v3:${bridge.phase}`,currentNamespace:cfg.namespace,bridgeId:bridge.bridgeId,phase:bridge.phase,dispatchId:bridge.dispatchId,input:{...input,connectionId:cfg.namespace}}} as never);if(result.error)dbFailure(result.error);return rec(rec(result.data).operation);
 }
@@ -116,13 +116,19 @@ async function publishSnapshot(db:DB,user:AuthUser,cfg:Configuration,intent:Row,
  const coverMatches=input.coverMediaId?assets.filter(a=>a.local_media_id===input.coverMediaId):[];const cover=coverMatches[0];
  if(input.coverMediaId&&coverMatches.length!==1)throw new PublishingV3Error("PUBLISH_API_ASSET_INVALID","封面需要且只能对应一个已核验官方素材",409);
  if(assets.some(a=>!input.mediaIds.includes(str(a.local_media_id))&&input.coverMediaId!==a.local_media_id))throw new PublishingV3Error("PUBLISH_API_ASSET_INVALID","请移除未选中的额外官方素材",409);
- const content=preparePublishingV3Content({title:input.titleOverride??draft.title,body:input.bodyOverride??draft.body,topics:input.topicsOverride??draft.topics,options:input.options});
+ const p=provider(user,cfg,db,undefined,{accountIds:new Set([str(binding.provider_account_id)])});
+ const cap=(await p.readCapabilities()).find(c=>c.platform==="douyin");
+ if(!cap||rec(cap.capabilities.publish).supported!==true)throw new PublishingV3Error("PUBLISH_API_CAPABILITY_UNAVAILABLE","官方发布能力暂不可用",409);
+ const content=preparePublishingV3Content({title:input.titleOverride??draft.title,body:input.bodyOverride??draft.body,topics:input.topicsOverride??draft.topics,options:input.options},douyinDeclaresOption(cap.optionSchema,"short_title"));
  const errors=validatePublishingV3Media(draft.contentType,selected.map(({media,asset})=>({...media,size:num(asset.size),type:str(asset.mime),duration:num(rec(asset.metadata).duration)||undefined})),cover?{fileName:str(cover.file_name),type:str(cover.mime),size:num(cover.size)}:undefined);
  if(content.errors.length||errors.length)throw new PublishingV3Error("PUBLISH_API_INPUT_INVALID",[...content.errors,...errors].join("；"),400);
- const p=provider(user,cfg,db,undefined,{accountIds:new Set([str(binding.provider_account_id)])});const caps=await p.readCapabilities();const cap=caps.find(c=>c.platform==="douyin");
- if(!cap||rec(cap.capabilities.publish).supported!==true||!validatePublishingProviderOptions(cap.optionSchema,input.options))throw new PublishingV3Error("PUBLISH_API_CAPABILITY_UNAVAILABLE","官方当前能力不支持这些发布参数",409);
+ const wireOptions=douyinWireOptions(cap.optionSchema,input.options);
+ if(!wireOptions||!validatePublishingProviderOptions(cap.optionSchema,wireOptions))throw new PublishingV3Error("PUBLISH_API_CAPABILITY_UNAVAILABLE","官方当前能力不支持这些发布参数",409);
  const request:PublishingProviderFlowInput={flowId,publishAt:input.publishAt??new Date().toISOString(),content:{title:content.title,body:content.body,media:selected.map(({asset})=>({url:str(asset.public_url)})),...(cover?{cover:{url:str(cover.public_url)}}:{})},items:[{platform:"douyin",accountId:str(binding.provider_account_id),option:input.options}]};
- return {request,draft,intent:input,binding:{id:binding.id,revision:binding.revision,providerAccountId:binding.provider_account_id,platformUid:binding.platform_uid},assets:assets.map(a=>({id:a.id,mediaId:a.local_media_id,size:num(a.size),mime:a.mime,sha256:a.sha256,providerAssetId:a.provider_asset_id,publicUrl:a.public_url,metadata:a.metadata??{}}))};
+ // The database compares the stored options to the editor intent. Its one-use
+ // grant separately pins the exact provider payload, including the privacy key.
+ const wireRequest={...request,items:[{...request.items[0],option:wireOptions}]};
+ return {request,wireRequest,draft,intent:input,binding:{id:binding.id,revision:binding.revision,providerAccountId:binding.provider_account_id,platformUid:binding.platform_uid},assets:assets.map(a=>({id:a.id,mediaId:a.local_media_id,size:num(a.size),mime:a.mime,sha256:a.sha256,providerAssetId:a.provider_asset_id,publicUrl:a.public_url,metadata:a.metadata??{}}))};
 }
 
 async function assetConfiguration(db: DB, user: AuthUser, assetId: string): Promise<Configuration> {
@@ -172,9 +178,9 @@ export async function mutatePublishingV3(user:AuthUser,db:DB,action:PublishingV3
  }
  if(action.action==="submit"){
   await executionGate(db,cfg);
-  if(!op){const intent=await owned(db,"pub3_intents",user,action.intentId);if(intent.revision!==action.intentRevision)throw new PublishingV3Error("PUBLISH_REVISION_CONFLICT","发布意图已有新版本",409);const flowId=randomUUID();const snap=await publishSnapshot(db,user,cfg,intent,flowId);const funding=action.funding?{funding:action.funding,cashContentCanonical:await publishingCashContentProof(action.funding,snap.intent.bindingId,'official',publishingCashV3Content(snap.draft,snap.intent))}:{entitlementId:action.entitlementId};op=await prepare(db,user,cfg,action,{action:"submit",intentId:intent.id,intentRevision:intent.revision,...funding,flowId},rec(snap.request),{draft:snap.draft,intent:snap.intent,binding:snap.binding,assets:snap.assets});}
+  if(!op){const intent=await owned(db,"pub3_intents",user,action.intentId);if(intent.revision!==action.intentRevision)throw new PublishingV3Error("PUBLISH_REVISION_CONFLICT","发布意图已有新版本",409);const flowId=randomUUID();const snap=await publishSnapshot(db,user,cfg,intent,flowId);const funding=action.funding?{funding:action.funding,cashContentCanonical:await publishingCashContentProof(action.funding,snap.intent.bindingId,'official',publishingCashV3Content(snap.draft,snap.intent))}:{entitlementId:action.entitlementId};op=await prepare(db,user,cfg,action,{action:"submit",intentId:intent.id,intentRevision:intent.revision,...funding,flowId},rec(snap.request),{draft:snap.draft,intent:snap.intent,binding:snap.binding,assets:snap.assets},undefined,snap.wireRequest);}
   const d=await dispatch(db,user,cfg,op);op=rec(d.operation);if(d.shouldSend!==true)return {body:{ok:true,operation:operationDto(op),alreadyFulfilled:true}};
-  try{const flow=await provider(user,cfg,db,op).createPublishFlow(rec(op.snapshot).request as PublishingProviderFlowInput,str(op.id));const record=flow.tasks[0];if(!record)throw new PublishingV3Error("PUBLISH_API_OUTCOME_UNVERIFIED","官方未返回可核对记录",503);op=await storeProviderRecord(db,user,cfg,op,record);return {body:{ok:true,operation:operationDto(op)}};}catch(error){return unknown(db,user,cfg,op,error);}
+  try{const flow=await provider(user,cfg,db,op).createPublishFlow(rec(op.snapshot).request as PublishingProviderFlowInput,str(op.id),"douyin-intent");const record=flow.tasks[0];if(!record)throw new PublishingV3Error("PUBLISH_API_OUTCOME_UNVERIFIED","官方未返回可核对记录",503);op=await storeProviderRecord(db,user,cfg,op,record);return {body:{ok:true,operation:operationDto(op)}};}catch(error){return unknown(db,user,cfg,op,error);}
  }
  if(action.action==="task-change"){
   await executionGate(db,cfg);const parent=await owned(db,"pub3_operations",user,action.operationId,cfg.namespace);
@@ -221,7 +227,7 @@ export async function readPublishingV3(user:AuthUser,db:DB,query:PublishingV3Que
  await access(user);
  const cfg = query.resource === "assets" && query.id ? await assetConfiguration(db, user, query.id) : readPublishingProviderConfiguration();
  if(query.resource==="status") return {body:await readPublishingV3Status(db,user.id,cfg)};
- if(query.resource==="capabilities"){if(!cfg.configured)return {body:{configured:false,platforms:[]}};const caps=await provider(user,cfg,db).readCapabilities();return {body:PublishingV3CapabilitiesSchema.parse({configured:true,platforms:caps.filter(c=>c.platform==="douyin").map(c=>({platform:"douyin",name:c.displayName["zh-CN"]||"抖音",publishSupported:rec(c.capabilities.publish).supported===true,contentTypes:["image","video"],maxImages:12,maxImageBytes:20*1024**2,maxVideoBytes:100*1024**2,maxVideoDurationSeconds:900,maxTitle:30,maxBody:1000,maxTotal:1000,maxTopics:5}))})};}
+ if(query.resource==="capabilities"){if(!cfg.configured)return {body:{configured:false,platforms:[]}};const caps=await provider(user,cfg,db).readCapabilities();return {body:PublishingV3CapabilitiesSchema.parse({configured:true,platforms:caps.filter(c=>c.platform==="douyin").map(c=>({platform:"douyin",name:c.displayName["zh-CN"]||"抖音",supportsShortTitle:douyinDeclaresOption(c.optionSchema,"short_title"),publishSupported:rec(c.capabilities.publish).supported===true,contentTypes:["image","video"],maxImages:12,maxImageBytes:20*1024**2,maxVideoBytes:100*1024**2,maxVideoDurationSeconds:900,maxTitle:30,maxBody:1000,maxTotal:1000,maxTopics:5}))})};}
  if(query.resource==="auth-session"&&query.id){const session=await owned(db,"pub3_auth_sessions",user,query.id,cfg.namespace);return {body:sessionDto(await syncAuth(db,user,cfg,session))};}
  if(query.resource==="user-action"){
   const op=await owned(db,"pub3_operations",user,query.operationId??query.id??"",cfg.namespace);if(op.outcome!=="awaiting_user_action"||!op.provider_record_id)throw new PublishingV3Error("PUBLISH_API_TASK_STATE_INVALID","当前记录无需用户接力或尚未确认",409,str(op.id));const action=await provider(user,cfg,db,op).readUserAction(str(op.provider_record_id));return {body:PublishingV3UserActionSchema.parse({operationId:op.id,shortLink:action.shortLink,schemeUrl:action.schemeUrl,expiresAt:action.expiresAt&&Number.isFinite(Date.parse(action.expiresAt))?new Date(action.expiresAt).toISOString():null})};

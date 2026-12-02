@@ -146,9 +146,11 @@ async function main() {
 
   const stopped = await fixture();
   await stopped.push({ choices: [{ delta: { reasoning_content: "停止前的思考" } }] });
-  assert.equal(await stopped.stop(), false);
+  assert.equal(await stopped.stop(), true, "a submitted stream interrupted before DONE retains its original request");
   assert.equal(stopped.message.isStreaming, false);
-  assert.match(stopped.message.error || "", /已终止|已停止接收/u);
+  assert.match(stopped.message.content, /已停止接收/u);
+  assert.match(stopped.message.content, /最终结果暂未确认/u);
+  assert.equal(stopped.message.reasoningContent, "停止前的思考");
   checks.push("user-stop-retains-original-outcome-contract");
   const messageSource = readFileSync("src/components/chat/message-item.tsx", "utf8");
   assert.match(messageSource, /message\.reasoningContent\?\.trim\(\) &&/u);

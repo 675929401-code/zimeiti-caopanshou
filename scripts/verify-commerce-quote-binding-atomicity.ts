@@ -12,7 +12,7 @@ async function main(){
  const quotes=await import('../src/commerce/server/quotes');
  const jobs=await import('../src/commerce/server/jobs');
  const owner='quote-binding-owner';
- const model={id:'quote-binding-video',displayName:'Quote Binding Video',kind:'video' as const,source:'custom' as const,enabled:true,publicPrice:1,costPrice:.5,billingUnit:'per_use' as const,configHash:'d'.repeat(64),protocol:'secure-video',endpoint:'https://example.invalid',capabilities:{available:true,executionSupported:true,nativeDurations:[4],durationOptions:[4],aspectRatios:['9:16'],resolutionOptions:['720p'],maxReferenceImages:1}};
+ const model={id:'quote-binding-video',displayName:'Quote Binding Video',kind:'video' as const,source:'main' as const,modelName:'doubao-seedance-2-0-fast-260128',enabled:true,publicPrice:1,costPrice:.5,billingUnit:'per_use' as const,configHash:'d'.repeat(64),protocol:'secure-video',endpoint:'https://example.invalid',capabilities:{available:true,executionSupported:true,nativeDurations:[4],durationOptions:[4],aspectRatios:['9:16'],resolutionOptions:['720p'],maxReferenceImages:1}};
  store.put('settings','main-model-source','system',{enabled:false});store.put('settings','defaults','system',{video:model.id});store.put('models',model.id,'system',model);
 
  const videoSettings={duration:4,aspectRatio:'9:16',resolution:'720p',generateAudio:true};

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PublishingV3ActionSchema, PublishingV3IntentInputSchema, PublishingV3QuerySchema, preparePublishingV3Content, validatePublishingV3Media } from "../src/lib/publishing-v3-contract";
+import { PublishingV3ActionSchema, PublishingV3IntentInputSchema, PublishingV3QuerySchema, douyinWireOptions, preparePublishingV3Content, validatePublishingV3Media } from "../src/lib/publishing-v3-contract";
 const id="00000000-0000-4000-8000-000000000001", second="00000000-0000-4000-8000-000000000002";
 const image={role:"image",fileName:"photo.png",type:"image/png",size:1024};
 const video={role:"video",fileName:"clip.mp4",type:"video/mp4",size:1024,duration:30};
@@ -42,10 +42,20 @@ test("content validation enforces merged topic limits and upstream topic roundtr
  for(const topic of ["C++","带 空格","a-b"])assert.ok(preparePublishingV3Content({title:"标题",body:"正文",topics:[topic],options:{}}).errors.length);
  assert.equal(preparePublishingV3Content({title:"标题",body:"正文",topics:["汉字_ABC123"],options:{}}).errors.length,0);
 });
+test("current Douyin metadata controls visibility and short titles",()=>{
+ const schema={properties:{visibility_type:{type:"integer"},download_type:{type:"integer"},cover_tsp:{type:"integer"}}};
+ for(const level of [0,1,2] as const)assert.deepEqual(douyinWireOptions(schema,{private_status:level,download_type:2,cover_tsp:1500,short_title:""}),{visibility_type:level,download_type:2,cover_tsp:1500});
+ const content={title:"长".repeat(13),body:"正文",topics:[],options:{}};
+ assert.deepEqual(preparePublishingV3Content(content,false).errors,[]);
+ assert.ok(preparePublishingV3Content({...content,options:{short_title:"旧草稿"}},false).errors.length);
+ assert.equal(douyinWireOptions(schema,{short_title:"旧草稿"}),null);
+ assert.equal(douyinWireOptions({properties:{}},{private_status:1}),null);
+ assert.deepEqual(douyinWireOptions({properties:{private_status:{},short_title:{}}},{private_status:1,short_title:"旧草稿"}),{private_status:1,short_title:"旧草稿"});
+});
 test("content lengths use UTF16, cleaned body, total and explicit short title",()=>{
  assert.ok(preparePublishingV3Content({title:"😀".repeat(16),body:"正文",topics:[],options:{short_title:"短标题"}}).errors.length);
- for(const short_title of [undefined,""]){assert.ok(preparePublishingV3Content({title:"长".repeat(13),body:"正文",topics:[],options:{short_title}}).errors.length);}
- assert.equal(preparePublishingV3Content({title:"长".repeat(13),body:"正文",topics:[],options:{short_title:"短"}}).errors.length,0);
+ for(const short_title of [undefined,""]){assert.ok(preparePublishingV3Content({title:"长".repeat(13),body:"正文",topics:[],options:{short_title}},true).errors.length);}
+ assert.equal(preparePublishingV3Content({title:"长".repeat(13),body:"正文",topics:[],options:{short_title:"短"}},true).errors.length,0);
  assert.ok(preparePublishingV3Content({title:"标题",body:"文".repeat(999),topics:[],options:{}}).errors.length);
  assert.equal(preparePublishingV3Content({title:"标题",body:"文".repeat(998)+" #话题",topics:[],options:{}}).errors.length,0);
 });

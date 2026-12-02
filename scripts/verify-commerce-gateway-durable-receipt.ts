@@ -87,7 +87,14 @@ check('receipt contract names all four dispatch phases',/type DispatchPhase = 'd
 check('receipt carries a monotonic revision',/revision: number;/u.test(source)&&/revision: current\.revision \+ 1/u.test(source),{revisionIncrement:true});
 check('CAS compares state rank as well as revision',source.includes('receiptStateRank(candidate)<=receiptStateRank(current)'),{stateRankCas:true});
 check('immutable receipt generations fence an expired writer',source.includes('receiptVersionsPath')&&source.includes('fencingGeneration:lease.generation')&&source.includes('right.fencingGeneration-left.fencingGeneration'),{immutableGenerationJournal:true});
-check('provider POST is preceded by durable request_sent transitions',source.indexOf('receipt=await markProviderRequestSent(receipt);')<source.indexOf(').chat({')&&source.indexOf('receipt=await markProviderRequestSent(receipt,providerAttestation(receipt,model,endpoint));')<source.indexOf("fetch(target,{method:'POST'")&&source.lastIndexOf('receipt=await markProviderRequestSent(receipt,providerAttestation(receipt,model,endpoint));')<source.indexOf('submitVideoTask('),{agent:true,image:true,video:true});
+const videoAudit=await fs.readFile('src/lib/video-provider-request-audit.ts','utf8');
+const ordered=(body:string,first:string,last:string)=>body.includes(first)&&body.indexOf(first)<body.indexOf(last);
+check('provider POST is preceded by durable request_sent transitions',
+ ordered(source,'receipt=await markProviderRequestSent(receipt);',').chat({')&&
+ ordered(source,'receipt=await markProviderRequestSent(receipt,providerAttestation(receipt,model,endpoint));',"fetch(target,{method:'POST'")&&
+ ordered(source.slice(source.indexOf('const beforeDispatch = receipt;')),'receipt=await markProviderRequestSent(receipt,providerAttestation(receipt,model,endpoint));','result=await submitVideoTask(config,params);')&&
+ /onProviderRequest:async evidence=>\{\s*await preparedWallet\.recordDispatch\(evidence\);\s*receipt=await markProviderRequestSent\(beforeDispatch,/u.test(source)&&
+ ordered(videoAudit,'await context.audit(prepared.receipt);','globalThis.fetch(prepared.request)'),{agent:true,image:true,video:true});
 check('lost dispatch ownership aborts before provider POST',source.includes("next.revision!==receipt.revision+1")&&source.includes("throw Error('DISPATCH_OWNERSHIP_LOST')"),{fencedBeforePost:true});
 check('recovery never reopens an agent provider POST',!source.includes('openStream')&&!source.includes('retryUsed')&&!source.includes('retryCount:1')&&source.includes('retryCount:0'),{automaticPostRetries:0});
 check('legacy permanent locks are migration-only',!source.includes("fs.open(path.join(receipts(), `${input.id}.lock`)")&&source.includes('legacyLockPath')&&source.includes('fs.unlink(legacyLockPath(input.id))'),{newPermanentLocks:0});

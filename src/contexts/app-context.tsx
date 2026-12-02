@@ -61,7 +61,6 @@ import {
   getClientBootstrapAgentCatalog,
   getClientBootstrapAppearance,
   getClientBootstrapLayout,
-  invalidateClientBootstrapAppearance,
   invalidateClientBootstrapAuthMe,
   invalidateClientBootstrapLayout,
 } from "@/lib/client-bootstrap-cache";
@@ -1143,7 +1142,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const handleThemeUpdate = () => {
       // 发布方已在广播前清除旧值；这里强制刷新，并与 ThemeInit
       // 共享同一个 post-invalidation single-flight 请求。
-      invalidateClientBootstrapAppearance();
       void fetchTheme(true);
     };
     window.addEventListener("theme-updated", handleThemeUpdate);

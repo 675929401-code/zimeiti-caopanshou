@@ -135,7 +135,7 @@ export async function main(args = []) {
         const response = await page.goto(origin + routePath, { waitUntil: 'domcontentloaded', timeout: 30_000 });
         assert.equal(response?.status(), 200, 'ADJACENT_PAGE_HTTP_200_REQUIRED');
         if (routePath === '/') await page.locator(`[data-agent-card-id="${targetAgentId}"]`).waitFor({ state: 'attached' });
-        else await page.getByRole('textbox', { name: '输入文案', exact: true }).waitFor({ state: 'visible' });
+        else await page.getByRole('textbox', { name: /^文案与制作要求/u }).waitFor({ state: 'visible' });
         const metrics = await page.evaluate(() => ({ textLength: document.body.innerText.length,
           horizontalOverflowPx: Math.max(0, document.documentElement.scrollWidth - innerWidth),
           applicationError: document.body.innerText.includes('Application error') }));

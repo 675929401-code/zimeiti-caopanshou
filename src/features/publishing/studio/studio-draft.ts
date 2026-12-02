@@ -1,5 +1,5 @@
 import { PublishingV2WxOptionsSchema, PublishingV2XhsOptionsSchema } from '@/lib/publishing-v2-contract'
-import { PublishingV3OptionsSchema, preparePublishingV3Content, validatePublishingV3Media } from '@/lib/publishing-v3-contract'
+import { PublishingV3OptionsSchema, douyinDeclaresOption, preparePublishingV3Content, validatePublishingV3Media } from '@/lib/publishing-v3-contract'
 import { prepareNativePluginContent, validateNativePublishingMedia } from '@/lib/publishing-native'
 import type { PublishingProviderEnvironment } from '@/lib/publishing-regions'
 import type { PublishingStudioBootstrap } from '@/lib/publishing-studio-contract'
@@ -109,7 +109,7 @@ export function assertStudioTargetPreflight(draft: StudioDraft, account: StudioA
     errors = ['此通道当前不支持纯文字内容']
   } else if (account.platform === 'douyin' && account.kind === 'official') {
     const options = PublishingV3OptionsSchema.parse(override.options?.douyin || {})
-    errors = [...preparePublishingV3Content({ title, body, topics, options }).errors, ...validatePublishingV3Media(draft.contentType, facts, coverFact)]
+    errors = [...preparePublishingV3Content({ title, body, topics, options }, douyinDeclaresOption(platform?.optionSchema, "short_title")).errors, ...validatePublishingV3Media(draft.contentType, facts, coverFact)]
   } else {
     const platformKey = account.platform as 'xhs' | 'wxSph' | 'douyin'
     if (platformKey === 'xhs') PublishingV2XhsOptionsSchema.parse(override.options?.xhs?.userDeclarationBind ? { declaration: override.options.xhs.userDeclarationBind.origin } : {})

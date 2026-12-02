@@ -78,7 +78,7 @@ function cloneIfCurrent(
 function readResponse(
   entry: CachedResponseEntry,
   scopeKey: string,
-  request: () => Promise<Response>,
+  request: (previous: Response | null) => Promise<Response>,
   options: ClientBootstrapRequestOptions = {},
 ): Promise<Response> {
   if (entry.scopeKey !== scopeKey) {
@@ -100,10 +100,11 @@ function readResponse(
     return Promise.resolve(cloneIfCurrent(entry, scopeKey, generation, entry.response));
   }
 
+  const previous = entry.response;
   entry.response = null;
   entry.expiresAt = 0;
 
-  const inFlight = request()
+  const inFlight = request(previous)
     .then((response) => {
       // An invalidation or token switch may have replaced this request while it
       // was pending. In that case it is not written into the current cache slot,
@@ -202,15 +203,22 @@ export function getClientBootstrapAgentCatalog(
   return readResponse(
     agentCatalogEntry,
     scopeKey,
-    () => {
+    async previous => {
       const controller = new AbortController();
       const timeoutId = window.setTimeout(() => controller.abort(), AGENT_CATALOG_TIMEOUT_MS);
-      return fetch("/api/bots?shape=agents", {
+      const headers = new Headers();
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+      const etag = token && previous?.headers.get("etag");
+      if (etag) headers.set("If-None-Match", etag);
+      const response = await fetch("/api/bots?shape=agents", {
         cache: "no-store",
         credentials: "same-origin",
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        headers,
         signal: controller.signal,
       }).finally(() => window.clearTimeout(timeoutId));
+      const confirmedTag = response.headers.get("etag");
+      if (response.status === 304 && previous && etag && confirmedTag?.replace(/^W\//, "") === etag.replace(/^W\//, "")) return previous;
+      return response;
     },
     options,
   );

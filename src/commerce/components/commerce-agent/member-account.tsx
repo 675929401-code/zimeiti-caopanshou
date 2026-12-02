@@ -2,7 +2,7 @@
 /* 带货创作·我的账户（2026-11-23 视觉精致化）。
  * 复用主站真实接口：/api/auth/me 资料、/api/credits 钱包、/api/user/transactions 收支；
  * 不复制主站完整设置能力，充值与高级设置跳转主站 /profile。 */
-import Link from 'next/link';
+import {IntentRouteLink} from '@/components/intent-route-link';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowUpRight,ArrowDownToLine,ArrowUpFromLine,FileText,UserRound,Wallet} from 'lucide-react';
 import {readPaymentWallet,subscribePaymentWallet,type PaymentWallet} from '@/lib/payment-wallet-client';
@@ -121,9 +121,9 @@ export function MemberAccount(){
 
   return <main className="ca-account">
     <header className="ca-account-header">
-      <Link className="ca-account-back" href="/commerce"><ArrowLeft size={17}/>返回创作首页</Link>
-      <Link href="/commerce/account" className="ca-account-brand"><Wallet size={20}/><span>带货 Agent <strong>我的账户</strong></span></Link>
-      <Link href="/profile" className="ca-account-mainsite">主站完整设置<ArrowUpRight size={15}/></Link>
+      <IntentRouteLink className="ca-account-back" href="/commerce"><ArrowLeft size={17}/>返回创作首页</IntentRouteLink>
+      <IntentRouteLink href="/commerce/account" className="ca-account-brand"><Wallet size={20}/><span>带货 Agent <strong>我的账户</strong></span></IntentRouteLink>
+      <IntentRouteLink href="/profile" className="ca-account-mainsite">主站完整设置<ArrowUpRight size={15}/></IntentRouteLink>
     </header>
 
     <div className="ca-account-title">
@@ -151,7 +151,7 @@ export function MemberAccount(){
           <h1>{name}<i className={'ca-role-badge'+(isAdmin?' admin':'')}>{isAdmin?'管理员':'会员'}</i></h1>
           <p>{account.user?.username&&account.user.username!==name?`登录名 ${account.user.username}`:'主站会员账号'}</p>
         </div>
-        <Link className="ca-account-quiet" href="/profile">在主站管理资料<ArrowUpRight size={14}/></Link>
+        <IntentRouteLink className="ca-account-quiet" href="/profile">在主站管理资料<ArrowUpRight size={14}/></IntentRouteLink>
       </section>
 
       <section className="ca-account-hero" aria-label="现金余额">
@@ -160,7 +160,7 @@ export function MemberAccount(){
           <strong className="ca-account-hero-amount">{wallet?'¥'+wallet.cashBalance.toFixed(2):'读取中…'}</strong>
           <p className="ca-account-hero-note">带货创作的图片、视频与对话消费从现金余额扣费；充值与发票在主站完成。</p>
           <div className="ca-account-actions">
-            <Link className="ca-account-primary ca-account-primary-invert" href="/profile">去充值<ArrowUpRight size={15}/></Link>
+            <IntentRouteLink className="ca-account-primary ca-account-primary-invert" href="/profile">去充值<ArrowUpRight size={15}/></IntentRouteLink>
             <button type="button" className="ca-account-ghost" onClick={()=>switchTab('records')}><FileText size={15}/>查看收支记录</button>
           </div>
         </div>
