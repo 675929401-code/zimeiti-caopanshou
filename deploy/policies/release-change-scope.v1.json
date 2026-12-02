@@ -69,6 +69,22 @@
         "routes": ["/", "/tools", "/storyboard-workbench", "/video", "/voice-studio/workspace", "/cover", "/publish-center", "/youcai", "/commerce"]
       },
       {
+        "id": "intent-route-link",
+        "patterns": [
+          "^src/components/intent-route-link\\.tsx$"
+        ],
+        "routes": [
+          "/",
+          "/commerce",
+          "/commerce/help",
+          "/commerce/account",
+          "/commerce/manage",
+          "/partner",
+          "/plugin-guide",
+          "/voice-studio/workspace"
+        ]
+      },
+      {
         "id": "commerce-secondary-navigation",
         "patterns": [
           "^src/commerce/components/commerce-agent/(?:commerce-route-link|rail-account|rail-admin-link|help-center|member-account|canvas-live)\\.tsx$",
