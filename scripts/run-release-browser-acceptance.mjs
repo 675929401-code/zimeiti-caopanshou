@@ -84,6 +84,11 @@ const REQUIRED_PACKAGED_WEB_ASSETS = [
 // on the service that actually owns it. Retired bookmarks are accepted only
 // when they land on their reviewed canonical destination.
 const BROWSER_ROUTE_TARGETS = Object.freeze({
+  "/workspace-access": Object.freeze({
+    service: "web",
+    navigationRoute: "/workspace-access?featureDenied=cover",
+    expectedRoute: "/workspace-access?featureDenied=cover",
+  }),
   "/admin": Object.freeze({ service: "web", expectedRoute: "/admin?tab=operating-dashboard" }),
   "/login": Object.freeze({ service: "web", expectedRoute: "/?login=1", anonymous: true }),
   "/register": Object.freeze({ service: "web", expectedRoute: "/register", anonymous: true }),
@@ -1333,6 +1338,13 @@ async function runBrowserAcceptance(serviceOrigins, routes, screenshotRoot, auth
           routeFailures.push({ code: "BROWSER_ROUTE_REDIRECTED", detail: `${route}:${finalPath}${finalSearch}` });
         } else {
           await verifyScriptBookmark(page, response, route, target);
+          if (route === "/workspace-access") {
+            const dialog = page.getByTestId("member-access-dialog");
+            await dialog.getByRole("heading", { name: "封面设计尚未开通", exact: true }).waitFor({ state: "visible" });
+            await dialog.getByRole("button", { name: "继续了解" }).click();
+            await dialog.waitFor({ state: "hidden" });
+            await page.getByTestId("member-feature-access-denied").getByRole("heading", { name: "封面设计", exact: true }).waitFor({ state: "visible" });
+          }
           await verifyReviewedTool(page, target.expectedTool);
           if (route === "/tools/utility") toolVerified = target.expectedTool === "text";
           if (route === "/help") await verifyHelpCaptions(page);

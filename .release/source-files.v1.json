@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "23ffcf119cc56fda01160ea17abdf0e44ba54bda9b26ba66f7a77dc5b4b65c4f",
+  "sourceFingerprint": "77195e29230931df1b2a0e345903f8b62dd095d112074489663bfd1d6c0416d6",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
-  "fileCount": 5850,
-  "totalBytes": 116000392,
+  "fileCount": 5851,
+  "totalBytes": 116001774,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2534,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "1e2ffefce3ce7c05dc717827e60ce1d834277fbe470be1e3e849d130311cc64f"
+      "sha256": "250d74eb1465d4da002ff82192d375607221655b70ddeecb906fac8460113f02"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -5893,8 +5893,8 @@
     },
     {
       "path": "scripts/run-release-browser-acceptance.mjs",
-      "bytes": 88035,
-      "sha256": "1ea541dbb560f8c6742a207724291fc19d0fb5d5a84d9f32fc52b68bb238d7f9"
+      "bytes": 88771,
+      "sha256": "78050913033ac663a7f0d6736e231212f461e3172d04e965db5d784762bf753e"
     },
     {
       "path": "scripts/run-release-targeted-regressions.mjs",
@@ -16970,6 +16970,11 @@
       "path": "src/app/workspace-access/page.tsx",
       "bytes": 740,
       "sha256": "b3b752be53aca2ea2ce2f7c45e96994f93fe81150cd65295a210191179968379"
+    },
+    {
+      "path": "src/app/workspace-access/release-handoff.json",
+      "bytes": 646,
+      "sha256": "ac8a22bd625354f5fc769334c49c72e51aecedf101968294ffaed5163bea0ab0"
     },
     {
       "path": "src/app/youcai-tv/page.tsx",

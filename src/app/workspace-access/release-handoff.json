@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "route": "/workspace-access",
+  "audiences": [
+    "member",
+    "admin"
+  ],
+  "navigation": {
+    "mode": "contextual",
+    "from": "/cover",
+    "source": "src/proxy.ts"
+  },
+  "dependencies": {
+    "apis": [
+      "src/app/api/auth/me/route.ts",
+      "src/app/api/marketplace-navigation/route.ts"
+    ],
+    "assets": [],
+    "configuration": [
+      "src/lib/marketplace-navigation.ts"
+    ],
+    "environment": [],
+    "migrations": [
+      "supabase/migrations/20261202163000_member_package_effective_permission_term.sql"
+    ],
+    "storage": [
+      "src/lib/server/member-permission-authority.ts"
+    ]
+  }
+}
