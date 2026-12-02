@@ -61,6 +61,14 @@
     ],
     "routeRules": [
       {
+        "id": "primary-workspace-navigation",
+        "patterns": [
+          "^src/components/(?:agent-marketplace|route-provider-boundary|sub-page-header)\\.tsx$",
+          "^src/commerce/components/commerce-agent/workspace\\.tsx$"
+        ],
+        "routes": ["/", "/tools", "/storyboard-workbench", "/video", "/voice-studio/workspace", "/cover", "/publish-center", "/youcai", "/commerce"]
+      },
+      {
         "id": "workspace-access-handoff",
         "patterns": [
           "^src/app/workspace-access/release-handoff\\.json$"

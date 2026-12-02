@@ -425,10 +425,10 @@ export function AgentMarketplace() {
     getIndependentAgentCategoryKey(categoriesByName.get(agent.category || "通用")) || displayCategory(agent)
   ), [categoriesByName]);
   const [dbNavItems, setDbNavItems] = useState<{ id: string; name: string; icon: string; description: string; status: string; sort_order: number }[]>([]);
-  const [navigationProjection, setNavigationProjection] = useState<{
-    token: string; revision: number; entries: MarketplaceNavigationEntry[];
-  } | null>(null);
-  const navigationLoaded = !auth.token || navigationProjection?.token === auth.token;
+  const { navigationMenu } = memberPermission;
+  const [navigationResponse, setNavigationResponse] = useState(() => ({ slot: navigationMenu, menu: navigationMenu.current }));
+  const navigationProjection = navigationResponse.slot === navigationMenu ? navigationResponse.menu : navigationMenu.current;
+  const navigationLoaded = !auth.token || navigationProjection !== null;
   const publishedNavigation = navigationLoaded && navigationProjection && navigationProjection.revision > 0
     ? navigationProjection.entries : null;
   const publishedNavigationByKey = useMemo(
@@ -759,26 +759,37 @@ export function AgentMarketplace() {
 
   useEffect(() => {
     const token = auth.token;
-    if (!token) return;
+    if (!token || memberPermission.status !== "ready") return;
     const controller = new AbortController();
     const refreshNavigation = async () => {
       try {
         const response = await fetch("/api/marketplace-navigation", {
           headers: { Authorization: "Bearer " + token }, cache: "no-store", signal: controller.signal,
         });
-        if (!response.ok || controller.signal.aborted) return;
+        if (controller.signal.aborted) return;
+        if (!response.ok) {
+          navigationMenu.current = null;
+          setNavigationResponse({ slot: navigationMenu, menu: null });
+          return;
+        }
         const data = await response.json();
         if (controller.signal.aborted) return;
         const revision = Number.isSafeInteger(data.revision) ? Number(data.revision) : 0;
         const entries = Array.isArray(data.entries) ? data.entries as MarketplaceNavigationEntry[] : [];
-        setNavigationProjection({ token, revision, entries });
+        const menu = { revision, entries, checkedAt: Date.now() };
+        navigationMenu.current = menu;
+        setNavigationResponse({ slot: navigationMenu, menu });
       } catch (error) {
         if (!controller.signal.aborted) console.error("[agent-marketplace] fetchPublishedNavigation failed:", error);
       }
     };
-    void refreshNavigation();
-    return () => controller.abort();
-  }, [auth.token, memberPermission.snapshot?.revision]);
+    if (!navigationMenu.current || Date.now() - navigationMenu.current.checkedAt > 30_000) void refreshNavigation();
+    window.addEventListener("focus", refreshNavigation);
+    return () => {
+      window.removeEventListener("focus", refreshNavigation);
+      controller.abort();
+    };
+  }, [auth.token, memberPermission.status, navigationMenu]);
 
   // === 内联编辑处理 ===
   const startInlineEdit = (key: string, field: string, currentValue: string) => {
@@ -978,6 +989,12 @@ export function AgentMarketplace() {
 
   const learnerPermissionIsCurrent = isPermissionControlledIdentity
     && learnerPermissionSnapshot.identityKey === learnerPermissionIdentityKey;
+  useEffect(() => {
+    if (navigationMenu.catalogCheckedAt === -1 && memberPermission.status === "ready" && learnerPermissionIsCurrent
+      && learnerPermissionSnapshot.status === "ready" && !isLoadingAgents && agents.length > 0) {
+      navigationMenu.catalogCheckedAt = Date.now();
+    }
+  }, [agents, isLoadingAgents, learnerPermissionIsCurrent, learnerPermissionSnapshot, memberPermission.status, navigationMenu]);
   const catalogPreviews = learnerPermissionIsCurrent && learnerPermissionSnapshot.status === "ready"
     ? learnerPermissionSnapshot.previews : undefined;
   const selectedPreviews = catalogPreviews?.filter(preview =>
@@ -1759,6 +1776,10 @@ export function AgentMarketplace() {
                 const displayLabel = getNavLabel(nav.key, nav.label);
                 const published = publishedNavigationByKey.get(nav.key);
                 const featureKey = published?.featureKey ?? nav.key;
+                const primaryRoute = published?.route ?? getPrimaryNavigationItem(nav.key)?.route;
+                const prefetchRoute = () => {
+                  if (!editMode && primaryRoute && primaryRoute !== "/") router.prefetch(primaryRoute);
+                };
                 const lockedEntrance = supportsMemberFeaturePreview(featureKey) && !grantedFeatureKeys.has(featureKey);
                 const displayIcon = published ? nav.icon : getNavIcon(nav.key, nav.icon);
                 const isDragging = dragNavKey === navKey;
@@ -1830,6 +1851,8 @@ export function AgentMarketplace() {
                         </button>
                       )}
                       <button
+                        onPointerEnter={prefetchRoute}
+                        onFocus={prefetchRoute}
                         onClick={() => {
                           if (editMode || pendingNavKey) return;
                           if (published?.route === "/" && nav.key !== "marketplace") {
@@ -1837,7 +1860,6 @@ export function AgentMarketplace() {
                             dispatch({ type: "SET_ACTIVE_VIEW", payload: "marketplace" });
                             return;
                           }
-                          const primaryRoute = published?.route ?? getPrimaryNavigationItem(nav.key)?.route;
                           if (primaryRoute && nav.key !== "marketplace") {
                             navigateRoute(nav.key, primaryRoute);
                             return;

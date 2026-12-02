@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "82e24f9287a9d07c466af752fc861e596d6f78769dceb2faddcabb4a63c75036",
+  "sourceFingerprint": "2963e113967eed973523de0be31fde5fd0d039b7ccbafb525ecec38b79913814",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "fileCount": 5851,
-  "totalBytes": 116002030,
+  "totalBytes": 116006118,
   "files": [
     {
       "path": ".cnb.yml",
@@ -223,8 +223,8 @@
     },
     {
       "path": "deploy/policies/release-change-scope.v1.json",
-      "bytes": 17607,
-      "sha256": "ea288075ca0533c2901823fa7812c21002bbe4b5a806177f598a983db79ccdc7"
+      "bytes": 18019,
+      "sha256": "06e4ed3277044f6a419422acd3895542f301f30b27ce78a083b15eb3bdff66fa"
     },
     {
       "path": "deploy/policies/release-policy.json",
@@ -2534,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "4bf776e753e953251e5d9192d52e3825edf4e9f0db4f733ac82b08ad7b8de4e1"
+      "sha256": "9ce77243cc5f0c1d4bc5aae63dad8dfe771945e217ee4d8a383722b0c9205721"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -16483,8 +16483,8 @@
     },
     {
       "path": "src/app/page.tsx",
-      "bytes": 16561,
-      "sha256": "ce7b8921564a308bbf9ad3ec11a503fab4a7dd77bebd552627fdec6c7b5e1810"
+      "bytes": 17529,
+      "sha256": "e89d1e96e8c56f88434ef1e347756b5fe8c6caf59a8f7f4a521b68f9448994ee"
     },
     {
       "path": "src/app/partner/page.tsx",
@@ -17913,8 +17913,8 @@
     },
     {
       "path": "src/commerce/components/commerce-agent/workspace.tsx",
-      "bytes": 158233,
-      "sha256": "faebbc96706671fe9b968734042d2fc2f70272c3c67734ba0c1bbfe7227c6450"
+      "bytes": 158450,
+      "sha256": "fd9c139ecf517923e9721b57302eb66ff9f6bc8143b04e01a195983e7caa6298"
     },
     {
       "path": "src/commerce/content/help-guide.ts",
@@ -19383,8 +19383,8 @@
     },
     {
       "path": "src/components/agent-marketplace.tsx",
-      "bytes": 163526,
-      "sha256": "38605b85fe6f6af9246dca39dc4624e5060ab0766332338081368bb1e4d76597"
+      "bytes": 164855,
+      "sha256": "d2e52665e2a864eff97a1a309810c5658cc64161dcd570049803e0be73444d45"
     },
     {
       "path": "src/components/announcement-popup.tsx",
@@ -19763,8 +19763,8 @@
     },
     {
       "path": "src/components/member-permission-boundary.tsx",
-      "bytes": 7868,
-      "sha256": "e5eb254936a2e911e3946a2d90a52c7ccdc8d1cd48b3451aaa4e4450117517de"
+      "bytes": 8660,
+      "sha256": "38aa066b43c3aa5ffa8cbfb2836a5830084f77b2e2b96df4b282d79154aebf8b"
     },
     {
       "path": "src/components/member-upgrade-offer.module.css",
@@ -19833,8 +19833,8 @@
     },
     {
       "path": "src/components/route-provider-boundary.tsx",
-      "bytes": 4744,
-      "sha256": "6fe84883e08bb813214cd7210e72a8420edb0297e4993977b24e965c1e1b110e"
+      "bytes": 4862,
+      "sha256": "dc97a91136ae49590c820295ed1b8d107112845732aa91f3f49562f9a34a88a0"
     },
     {
       "path": "src/components/secondary-page-return-guard.tsx",
@@ -19953,8 +19953,8 @@
     },
     {
       "path": "src/components/sub-page-header.tsx",
-      "bytes": 5011,
-      "sha256": "05940ddac5db61cae2e73ad01283114bc7ee33e4a4613a3ca09ddca893e770ff"
+      "bytes": 5162,
+      "sha256": "884868c6b3e8cf631a4596b3a6b5efb8ae1d291dd774a24299d37f9ff9f405c2"
     },
     {
       "path": "src/components/theme-init.tsx",
@@ -20338,8 +20338,8 @@
     },
     {
       "path": "src/components/vs/Header.tsx",
-      "bytes": 3607,
-      "sha256": "857bfba4e30f536cba42e5b8f2e869d86d3c1d7e156c95331adaabcc515bbe50"
+      "bytes": 3708,
+      "sha256": "9cc1addd1d43defe25fbf3362ce011d815a3fb346584fa6edbe7d4067ec6d467"
     },
     {
       "path": "src/components/vs/LicenseGate.tsx",

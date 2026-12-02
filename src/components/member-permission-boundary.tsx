@@ -11,10 +11,19 @@ import {
   hasFeaturePermission,
   type MemberPermissionSnapshot,
 } from "@/lib/member-permissions";
+import type { MarketplaceNavigationEntry } from "@/lib/marketplace-navigation-version";
 import { createClientAccountScope } from "@/lib/client-account-scope";
 import { MAIN_SITE_LOGIN, requiresMainSiteSignIn } from "@/lib/auth-route-boundary";
 
+type NavigationMenu = {
+  revision: number;
+  entries: MarketplaceNavigationEntry[];
+  checkedAt: number;
+};
+type NavigationMenuSlot = { current: NavigationMenu | null; catalogCheckedAt: number };
+
 type ClientPermissionState = {
+  navigationMenu: NavigationMenuSlot;
   status: "idle" | "loading" | "ready" | "anonymous" | "error";
   snapshot: MemberPermissionSnapshot | null;
   error: string;
@@ -22,6 +31,7 @@ type ClientPermissionState = {
 };
 
 const MemberPermissionContext = createContext<ClientPermissionState>({
+  navigationMenu: { current: null, catalogCheckedAt: 0 },
   status: "idle",
   snapshot: null,
   error: "",
@@ -80,12 +90,17 @@ export function MemberPermissionProvider({ children }: { children: React.ReactNo
   }, [refresh]);
 
   // Scope changes must hide the old ready snapshot in this render, before effects.
+  // Only keep the display menu in this tab. A new identity or permission
+  // snapshot gets an empty slot before its first render.
+  const permission = scope && result?.epoch === scope.epoch ? result.snapshot : null;
+  const navigationMenu = useMemo<NavigationMenuSlot>(() => ({ current: null, catalogCheckedAt: 0 }), [scope, permission?.revision, state.auth.user?.role]);
   const value = useMemo<ClientPermissionState>(() => ({
+    navigationMenu,
     status: scope ? result?.epoch === scope.epoch ? result.status : "loading" : "anonymous",
     snapshot: scope && result?.epoch === scope.epoch ? result.snapshot : null,
     error: scope && result?.epoch === scope.epoch ? result.error : "",
     refresh,
-  }), [refresh, result, scope]);
+  }), [navigationMenu, refresh, result, scope]);
   return <MemberPermissionContext.Provider value={value}>{children}</MemberPermissionContext.Provider>;
 }
 

@@ -101,6 +101,8 @@ export function SubPageHeader({ title, subtitle, workspaceHeader, headingStyle, 
           <button
             type="button"
             onClick={handleBack}
+            onPointerEnter={() => { if (!onBack) router.prefetch(backHref); }}
+            onFocus={() => { if (!onBack) router.prefetch(backHref); }}
             className="sub-page-back flex items-center justify-center transition-all active:scale-95"
             title="返回主页"
           >

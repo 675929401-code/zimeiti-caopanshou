@@ -46,6 +46,8 @@ export default function Header() {
         <button
           type="button"
           className="vs-studio-home"
+          onPointerEnter={() => router.prefetch('/')}
+          onFocus={() => router.prefetch('/')}
           onClick={() => {
             dispatch({ type: 'SET_ACTIVE_VIEW', payload: 'marketplace' });
             router.push('/');
