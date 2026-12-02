@@ -1841,6 +1841,7 @@
 /* /tools has one shared shell. The utility mount below keeps its own layout. */
 :global(html[data-theme][data-mode] body:has([data-workbench-actions-scope="main"])) .page[data-page="tools"] {
   --tools-frame-width: 1320px;
+  --tools-sheet-height: clamp(438px, calc(100dvh - 216px), 510px);
   --tools-inset: clamp(16px, 3vw, 36px);
   --tools-document-inset: clamp(16px, 1.55vw, 22px);
   --tools-accent-source: #23705e;
@@ -1915,35 +1916,27 @@
   }
   .workspace { width: 100%; min-height: 0; flex: none; overflow: visible; background: transparent; }
   .workspace :global(.toolbox-embedded-workspace) { overflow: visible; }
-  .localToolHeading, .workspace :global(.toolbox-embedded-workspace .toolbox-embedded-toolbar:has(> .min-w-0)) {
+  .workspace :global(.toolbox-embedded-workspace > .toolbox-embedded-toolbar) {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 8px 12px;
-    min-height: 64px;
-    padding: 12px 0;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    min-height: 56px;
+    margin: 0;
+    padding: 7px 0;
     border: 0 !important;
     background: transparent !important;
   }
-  .workspace :global(.toolbox-embedded-toolbar > .min-w-0) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 12px;
+  .workspace :global(.toolbox-embedded-toolbar:not(:has(.toolbox-toolbar-action[aria-pressed="true"])) > .min-w-0) {
+    display: none;
   }
-  .localToolHeading h2, .workspace :global(.toolbox-embedded-toolbar > .min-w-0 > p:first-child) {
-    margin: 0;
+  .workspace :global(.toolbox-embedded-toolbar > .min-w-0 > p:first-child) {
     color: var(--foreground);
-    font-size: 23px !important;
-    font-weight: 700;
-    line-height: 1.28 !important;
+    font-size: 16px !important;
+    font-weight: 650;
   }
-  .localToolHeading span, .workspace :global(.toolbox-embedded-toolbar > .min-w-0 > p + p) {
-    margin: 0;
-    color: var(--tools-supporting-ink);
-    font-size: 13px;
-    line-height: 1.5;
-  }
+  .workspace :global(.toolbox-embedded-toolbar > .min-w-0 > p + p) { display: none; }
   .workspace :global(.toolbox-embedded-toolbar .toolbox-toolbar-action) {
     min-height: 34px;
     padding-inline: 10px;
@@ -1953,15 +1946,9 @@
     font-size: 13px;
     font-weight: 560;
   }
-  .workspace :global(.toolbox-embedded-workspace > :is(.toolbox-format-toolbar, .toolbox-duration-toolbar)) {
-    min-height: 46px;
-    margin: 0 0 12px;
-    padding: 7px 12px;
-    border: 1px solid var(--tools-divider) !important;
-    border-radius: 8px !important;
-    background: var(--tools-heading-surface) !important;
+  .workspace :global(.toolbox-embedded-workspace > .toolbox-duration-toolbar) {
+    justify-content: flex-start;
   }
-  .workspace :global(.toolbox-embedded-workspace > .toolbox-duration-toolbar) { flex-wrap: wrap; align-items: center; gap: 7px 10px; }
   .workspace :global(.toolbox-duration-control) { display: contents; }
   .workspace :global(.toolbox-duration-toolbar > .toolbox-toolbar-action) { margin-inline-start: auto; }
   .workspace :global(.toolbox-duration-options) { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -1984,8 +1971,11 @@
   .workspace :global(.toolbox-duration-chip small) { font-size: 11px; font-weight: 500; }
   .workspace :global(.toolbox-duration-summary) { display: none; }
 
-  .workspace :global(.toolbox-embedded-workspace > :is(main, .toolbox-segment-shell)),
+  .workspace :global(.toolbox-embedded-workspace > main),
   .workspace :global(.toolbox-two-column) { padding: 0; }
+  .workspace :global(.toolbox-embedded-workspace > main > .toolbox-segment-shell) {
+    padding: 0;
+  }
   .workspace :global(.toolbox-two-column) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -2159,7 +2149,12 @@
   }
 
   @media (min-width: 1040px) {
-    .workspace :global(.toolbox-two-column) {
+    .workspace :global(.toolbox-two-column),
+    .workspace :global(.toolbox-two-column:has(> .toolbox-result-pane > :is(.toolbox-empty-result, .toolbox-video-empty))) {
+      grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+      grid-template-rows: minmax(0, 1fr) !important;
+      align-content: stretch;
+      min-height: var(--tools-sheet-height) !important;
       gap: 0;
       border: 1px solid var(--tools-divider);
       border-radius: 13px;
@@ -2181,19 +2176,24 @@
     .workspace :global(.toolbox-two-column .toolbox-result-pane :is(.toolbox-result-pane-heading, .toolbox-video-results-heading, .toolbox-results-heading, .toolbox-empty-heading)) {
       border-radius: 0 12px 0 0;
     }
-    .workspace :global(.toolbox-two-column[data-extraction-workspace]) {
-      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    .workspace :global(.toolbox-two-column > .toolbox-primary-pane) {
+      align-self: stretch !important;
+      height: auto !important;
     }
-    .workspace :global(.toolbox-two-column:not([data-extraction-workspace])) {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
-      min-height: clamp(365px, calc(100dvh - 295px), 500px) !important;
+    .workspace :global(.toolbox-two-column > .toolbox-primary-pane > .toolbox-input-surface) {
+      flex: 1 1 auto;
+      height: auto !important;
     }
+    .workspace :global(.toolbox-extract-layout[data-extraction-workspace] textarea.toolbox-extract-textarea),
     .workspace :global(.toolbox-balanced-layout .toolbox-primary-pane textarea.toolbox-balanced-textarea) {
-      flex: 1 0 230px;
-      min-height: 230px;
+      flex: 1 0 225px;
+      height: auto !important;
+      min-height: 225px;
+      max-height: none !important;
       resize: vertical;
     }
   }
+
   @media (max-width: 1039px) {
     .workspace :global(.toolbox-balanced-layout .toolbox-primary-pane textarea.toolbox-balanced-textarea) { min-height: 200px; }
   }
@@ -2204,7 +2204,6 @@
     .toolRail :global([role="tablist"]) { gap: 3px; }
     .toolRail :global([role="tab"]) { padding-inline: 0; }
     .toolRail :global([role="tab"][aria-selected="true"]::after) { inset-inline: 4px; }
-    .localToolHeading h2, .workspace :global(.toolbox-embedded-toolbar > .min-w-0 > p:first-child) { font-size: 19px !important; }
     :global(.sub-page-actions .public-contact-trigger) {
       min-height: 36px;
       width: max-content;
@@ -2212,7 +2211,6 @@
       font-size: 12px;
       white-space: nowrap !important;
     }
-    .workspace :global(.toolbox-embedded-toolbar:has(> .min-w-0) > .min-w-0) { flex: 1 0 100%; }
     .workspace :global(.toolbox-two-column .toolbox-input-heading) {
       grid-template-columns: minmax(0, 1fr) auto;
       gap: 5px 8px;

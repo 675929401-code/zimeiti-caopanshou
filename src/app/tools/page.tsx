@@ -166,12 +166,7 @@ function ToolboxWorkspace() {
           </nav>
 
           <section className={styles.stage}>
-            {activePanel === "extract"
-              ? <h2 className={styles.srOnly}>{activeTool.label}</h2>
-              : <div className={styles.localToolHeading}>
-                  <h2>{activeTool.label}</h2>
-                  <span>免费在本地处理</span>
-                </div>}
+            <h2 className={styles.srOnly}>{activeTool.label}</h2>
 
             <div className={styles.workspace}>
               <ToolboxProvider activeTab={activeTab} onTabChange={selectTab}>

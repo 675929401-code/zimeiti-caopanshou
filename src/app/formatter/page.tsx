@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useRef, useEffect, useLayoutEffect } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { v7 as uuidV7 } from "uuid";
 import { readFormatterRecord, type FormatterRecord } from "./history-save-receipt";
 import { copyToClipboard } from "@/lib/utils";
@@ -93,6 +93,7 @@ export default function FormatterPage() {
 
 function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
   const router = useRouter();
+  const mainTools = usePathname() === "/tools";
   const toolboxHost = useToolboxHost();
   const embedded = Boolean(toolboxHost);
   const { state } = useApp();
@@ -400,11 +401,13 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
 
       {embedded && (
         <div className="toolbox-embedded-toolbar toolbox-format-toolbar">
-          <div className="toolbox-fixed-rule" role="note">
-            <span className="toolbox-toolbar-label">固定排版</span>
-            <strong>去空格、去空行、去缩进并合并段落</strong>
-            <small>一次完成，无需逐项设置</small>
-          </div>
+          {!mainTools && (
+            <div className="toolbox-fixed-rule" role="note">
+              <span className="toolbox-toolbar-label">固定排版</span>
+              <strong>去空格、去空行、去缩进并合并段落</strong>
+              <small>一次完成，无需逐项设置</small>
+            </div>
+          )}
           <button
             type="button"
             onClick={toggleHistory}
@@ -537,9 +540,11 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
               <FileText className="h-4 w-4 text-[var(--primary)]" aria-hidden="true" />
               原始文案
             </span>
-            <span className="toolbox-input-meta text-xs" style={{ color: "var(--muted-foreground)" }}>
-              粘贴含空行/空格/换行的文本
-            </span>
+            {!mainTools && (
+              <span className="toolbox-input-meta text-xs" style={{ color: "var(--muted-foreground)" }}>
+                粘贴含空行/空格/换行的文本
+              </span>
+            )}
             <div className="toolbox-heading-actions">
               <button
                 onClick={handleClear}
@@ -570,7 +575,7 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
             aria-label="原始文案"
             value={inputText}
             onChange={(e) => handleInputChange(e.target.value)}
-            placeholder={"在此粘贴需要排版的文案...\n\n点击开始排版后，将自动清理空格、空行和缩进，并合并段落。"}
+            placeholder={mainTools ? "粘贴需要排版的文案…" : "在此粘贴需要排版的文案...\n\n点击开始排版后，将自动清理空格、空行和缩进，并合并段落。"}
             className={`toolbox-balanced-textarea w-full text-base leading-[1.75] focus:outline-none placeholder:opacity-60 ${embedded ? "h-[132px] min-h-[132px] resize-none overflow-y-auto p-4" : "min-h-[220px] resize-y p-5"}`}
             style={{
               background: "transparent",
@@ -692,12 +697,18 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
             <div className={embedded ? "toolbox-empty-body" : undefined}>
             <div className="text-center max-w-lg" style={{ color: "var(--muted-foreground)" }}>
               {!embedded && <div className="text-5xl mb-5 animate-float">🧹</div>}
-              <h3 className={`${embedded ? "text-sm mb-1.5" : "text-xl mb-3"} font-bold`} style={{ color: "var(--foreground)" }}>
-                {inputText ? "等待排版结果" : "粘贴文案，一键排版"}
-              </h3>
-              <p className={`${embedded ? "text-xs" : "text-sm"} leading-relaxed mb-2`}>
-                {inputText ? "点击开始排版，清理后的完整文案会在此列显示。" : "固定执行去空格、去空行、去缩进并合并段落"}
-              </p>
+              {mainTools ? (
+                <p className="text-sm leading-relaxed">排版结果会显示在这里。</p>
+              ) : (
+                <>
+                  <h3 className={`${embedded ? "text-sm mb-1.5" : "text-xl mb-3"} font-bold`} style={{ color: "var(--foreground)" }}>
+                    {inputText ? "等待排版结果" : "粘贴文案，一键排版"}
+                  </h3>
+                  <p className={`${embedded ? "text-xs" : "text-sm"} leading-relaxed mb-2`}>
+                    {inputText ? "点击开始排版，清理后的完整文案会在此列显示。" : "固定执行去空格、去空行、去缩进并合并段落"}
+                  </p>
+                </>
+              )}
               {!embedded && <p className="text-sm leading-relaxed">
                 将AI生成或复制来的文案粘贴到上方，点击「开始排版」即可得到干净文本
               </p>}
