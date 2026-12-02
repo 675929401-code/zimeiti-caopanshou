@@ -1,5 +1,6 @@
 import { isValidHexColor } from "@/lib/theme-color-settings";
 import { normalizeTheme, normalizeThemeModePreference } from "@/lib/themes";
+import { INVITATION_NAV_COPY_RULE, isInvitationNavCopy } from "@/lib/invitation-nav-copy";
 
 export const LEGACY_PLATFORM_BRAND_SETTING_KEYS = [
   "platform_name",
@@ -435,10 +436,15 @@ function normalizeSettingValue(key: string, value: string): string {
       );
     }
   } else if (JSON_KEYS.has(key) && trimmed) {
+    let parsed: unknown;
     try {
-      JSON.parse(trimmed);
+      parsed = JSON.parse(trimmed);
     } catch {
       throw new PlatformSettingValidationError(`${key} 必须是有效 JSON`, "INVALID_JSON_SETTING", key);
+    }
+    if (key === "page_layout" && parsed && typeof parsed === "object" && "invitationNavCopy" in parsed
+        && !isInvitationNavCopy(parsed.invitationNavCopy)) {
+      throw new PlatformSettingValidationError(INVITATION_NAV_COPY_RULE, "INVALID_INVITATION_NAV_COPY", key);
     }
   }
   return LARGE_TEXT_KEYS.has(key) ? normalized : trimmed;

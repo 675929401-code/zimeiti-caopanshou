@@ -43,9 +43,13 @@ export type InvitationProgress = {
 };
 
 export function buildInvitationShareText(code: string, offer: WelcomeOffer) {
+  const signup = "使用有效邀请码注册。";
+  const welcome = offer.automatic
+    ? `符合活动条件的好友${offer.credits > 0 ? `可获 ${offer.credits.toLocaleString("zh-CN")} 体验积分` : "可领取体验权益"}${offer.durationDays > 0 ? `，体验权益有效 ${offer.durationDays} 天` : ""}。`
+    : "";
   return [
     "邀请你体验自媒体操盘手",
-    `填写有效邀请码注册，符合活动条件即可获 ${offer.credits.toLocaleString("zh-CN")} 体验积分${offer.durationDays ? `，体验权益有效 ${offer.durationDays} 天` : ""}。`,
+    signup + welcome,
     `官网注册　${offer.origin}/register?invite=${encodeURIComponent(code)}`,
     `一次性邀请码　${code}`,
     INVITATION_INTEGRITY_COPY,

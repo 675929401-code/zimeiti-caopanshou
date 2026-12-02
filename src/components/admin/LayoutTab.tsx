@@ -5,6 +5,18 @@ import { ChevronDown, ChevronRight, ExternalLink, Grid3X3, Navigation, Tag, Type
 import type { PageLayoutConfig, CardLayoutConfig, NavLayoutConfig, CategoryLayoutConfig } from "@/types/coze";
 import { MARKETPLACE_PRIMARY_NAV_LIMITS, readMarketplaceLayout, resolveMarketplaceCard, serializeMarketplaceLayout } from "@/lib/marketplace-layout";
 import { ShortcutIconsManager } from "@/components/admin/ShortcutIconsManager";
+import { InvitationNavLink } from "@/components/invitation-nav-link";
+import {
+  DEFAULT_INVITATION_NAV_COPY, INVITATION_NAV_COPY_FIELDS, INVITATION_NAV_COPY_RULE,
+  INVITATION_NAV_MAX_CHARACTERS, invitationNavCopyLength, isInvitationNavCopy,
+  type InvitationNavCopy,
+} from "@/lib/invitation-nav-copy";
+
+const invitationCopyLabels: Record<keyof InvitationNavCopy, string> = {
+  title: "邀请标题",
+  firstLine: "轮换上句",
+  secondLine: "轮换下句",
+};
 
 // ── 折叠面板 ──
 function Section({
@@ -107,15 +119,19 @@ export default function LayoutTab({ settings, setSettings, saveSettings, onReloa
   const [editMode, setEditMode] = useState("global");
 
   const pl = readMarketplaceLayout(settings.page_layout, settings.card_layout);
+  const rawLayout = (() => {
+    try { return JSON.parse(settings.page_layout || "{}"); } catch { return null; }
+  })();
+  const copyDraft = { ...DEFAULT_INVITATION_NAV_COPY };
+  for (const field of INVITATION_NAV_COPY_FIELDS) {
+    const text = rawLayout?.invitationNavCopy?.[field];
+    if (typeof text === "string") copyDraft[field] = text;
+  }
+  const invalidInvitationCopy = !isInvitationNavCopy(copyDraft);
   const legacyId = categories.find(category => category.id === editMode)?.legacyId;
   const editKey = pl.categoryOverrides?.[editMode] || !legacyId ? editMode : legacyId;
   const activeOverrides = editMode === "global" ? undefined : pl.categoryOverrides?.[editKey];
-  const rawCard = (() => {
-    try {
-      const raw = JSON.parse(settings.page_layout || "{}");
-      return editMode === "global" ? raw.card : raw.categoryOverrides?.[editKey];
-    } catch { return undefined; }
-  })() || {};
+  const rawCard = (editMode === "global" ? rawLayout?.card : rawLayout?.categoryOverrides?.[editKey]) || {};
   const card = { ...resolveMarketplaceCard(pl, editMode === "global" ? undefined : editKey),
     ...Object.fromEntries(["cardBg", "titleColor", "descColor"].flatMap(key => typeof rawCard[key] === "string" ? [[key, rawCard[key]]] : [])) };
   const invalidColor = ["cardBg", "titleColor", "descColor"].some(key =>
@@ -191,7 +207,7 @@ export default function LayoutTab({ settings, setSettings, saveSettings, onReloa
           <a href="/" target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] px-3 py-1.5 text-sm"><ExternalLink size={14} />查看应用广场</a>
           <button type="button" disabled={settingsSaving} onClick={() => { if (!dirty || window.confirm("放弃当前编辑并读取服务器布局？")) onReload(); }} className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm">重新读取</button>
           <button type="button" onClick={resetLayout} disabled={settingsSaving} className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm disabled:opacity-50">{editMode === "global" ? "恢复默认" : "恢复跟随全局"}</button>
-          <button type="button" onClick={saveSettings} disabled={settingsSaving || !dirty || invalidColor} className="rounded-md bg-[var(--primary)] px-4 py-1.5 text-sm font-semibold text-[var(--primary-foreground)] disabled:opacity-50">
+          <button type="button" onClick={saveSettings} disabled={settingsSaving || !dirty || invalidColor || invalidInvitationCopy} className="rounded-md bg-[var(--primary)] px-4 py-1.5 text-sm font-semibold text-[var(--primary-foreground)] disabled:opacity-50">
             {settingsSaving ? "保存中…" : "保存布局"}
           </button>
         </div>
@@ -317,6 +333,32 @@ export default function LayoutTab({ settings, setSettings, saveSettings, onReloa
             <SliderNum label="按钮垂直内距" value={pl.nav.buttonPaddingY} {...MARKETPLACE_PRIMARY_NAV_LIMITS.buttonPaddingY} unit="px" onChange={v => updateNav("buttonPaddingY", v)} />
             <SliderNum label="按钮间距" value={pl.nav.buttonGap} {...MARKETPLACE_PRIMARY_NAV_LIMITS.buttonGap} unit="px" onChange={v => updateNav("buttonGap", v)} />
             <SliderNum label="按钮圆角" value={pl.nav.buttonBorderRadius} {...MARKETPLACE_PRIMARY_NAV_LIMITS.buttonBorderRadius} unit="px" onChange={v => updateNav("buttonBorderRadius", v)} />
+          </Section>
+
+          <Section title="邀请入口" icon={<Tag className="size-4 text-[var(--primary)]" />}>
+            <div className="grid gap-4 py-2 lg:grid-cols-[1fr_auto]">
+              <div className="grid gap-3 sm:grid-cols-3">
+                {INVITATION_NAV_COPY_FIELDS.map(field => {
+                  const length = invitationNavCopyLength(copyDraft[field]);
+                  return (
+                    <label key={field} className="grid gap-1.5 text-xs font-medium">
+                      <span>{invitationCopyLabels[field]}</span>
+                      <input value={copyDraft[field]} maxLength={64} placeholder={DEFAULT_INVITATION_NAV_COPY[field]}
+                        aria-invalid={length > INVITATION_NAV_MAX_CHARACTERS}
+                        onChange={event => updateLayout({ ...pl, invitationNavCopy: { ...copyDraft, [field]: event.target.value } })}
+                        className="h-9 min-w-0 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-sm" />
+                      <span className="text-[var(--muted-foreground)]">{length} / {INVITATION_NAV_MAX_CHARACTERS}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="flex flex-col items-start justify-center gap-2 rounded-lg bg-[var(--muted)] p-3">
+                <span className="text-xs text-[var(--muted-foreground)]">导航预览</span>
+                <InvitationNavLink copy={invalidInvitationCopy ? pl.invitationNavCopy : copyDraft} preview />
+              </div>
+            </div>
+            <p className="pb-2 text-xs text-[var(--muted-foreground)]">每行最多 {INVITATION_NAV_MAX_CHARACTERS} 字，含标点。留空使用默认文案。</p>
+            {invalidInvitationCopy && <p role="alert" className="pb-2 text-xs text-[var(--destructive)]">{INVITATION_NAV_COPY_RULE}</p>}
           </Section>
 
           {/* ═══ ⑥ 分类栏 ═══ */}

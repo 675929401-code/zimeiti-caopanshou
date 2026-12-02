@@ -1,0 +1,88 @@
+:global(.platform-dialog-overlay).backdrop {
+  background: color-mix(in srgb, var(--dialog-overlay) 55%, transparent);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:global(html[data-theme]) :global(.platform-dialog-surface).dialog {
+  border-color: color-mix(in srgb, var(--dialog-border) 54%, var(--dialog-shell)) !important;
+  box-shadow: 0 14px 40px rgb(10 22 33 / .13) !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:global(html[data-theme="lattice"]) .dialog {
+  --dialog-color-scheme: dark;
+  --dialog-shell: #17283d;
+  --dialog-subtle: #213950;
+  --dialog-text: #f0f6ff;
+  --dialog-muted: #b4c9de;
+  --dialog-border: #4a647d;
+  --dialog-accent: #9ccfff;
+  --dialog-accent-foreground: #102338;
+  --access-pass-paper: #263f5c;
+  --access-pass-line: #7cadd6;
+  --access-pass-ink: #bce2ff;
+  --access-pass-star: #d6efff;
+}
+
+:global(html[data-theme="crystal-aurora"]) .dialog {
+  --dialog-color-scheme: dark;
+  --dialog-shell: #111e22;
+  --dialog-subtle: #1b3438;
+  --dialog-text: #eefffb;
+  --dialog-muted: #afcfc9;
+  --dialog-border: #3f6968;
+  --dialog-accent: #83ead5;
+  --dialog-accent-foreground: #102a26;
+  --dialog-shell-radius: 16px;
+  --access-pass-paper: #193b40;
+  --access-pass-line: #6fbab7;
+  --access-pass-ink: #b4f8e8;
+  --access-pass-star: #aaedfa;
+}
+
+.dialog :global([data-slot="dialog-close"]) {
+  top: 12px;
+  right: 12px;
+}
+
+.sticker {
+  position: relative;
+  display: grid;
+  flex: none;
+  width: 34px;
+  height: 32px;
+  place-items: center;
+}
+
+.stickerPass {
+  position: relative;
+  display: grid;
+  width: 29px;
+  height: 24px;
+  padding-right: 4px;
+  place-items: center;
+  transform: rotate(-9deg);
+  border: 1px solid var(--access-pass-line, #d7aa76);
+  border-radius: 5px;
+  background: var(--access-pass-paper, #fae6ca);
+  color: var(--access-pass-ink, #804521);
+}
+
+.stickerPass::after {
+  content: "";
+  position: absolute;
+  inset: 3px 4px 3px auto;
+  border-left: 1px dashed var(--access-pass-line, #bf8852);
+}
+
+.stickerStar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 11px;
+  height: 11px;
+  fill: var(--access-pass-star, #ffebae);
+  color: var(--access-pass-ink, #9d5b29);
+}

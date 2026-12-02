@@ -341,6 +341,7 @@ export interface PageLayoutConfig {
   card: CardLayoutConfig;
   nav: NavLayoutConfig;
   category: CategoryLayoutConfig;
+  invitationNavCopy?: import("@/lib/invitation-nav-copy").InvitationNavCopy;
   /** 按分类 ID 的独立覆盖配置，key=分类ID, value=覆盖的卡片配置（仅存差异项） */
   categoryOverrides?: Record<string, Partial<CardLayoutConfig>>;
 }

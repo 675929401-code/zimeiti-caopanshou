@@ -18,13 +18,13 @@ export async function GET(request: NextRequest) {
     if (permissions.authorityStatus === "unavailable") {
       return NextResponse.json({ code: "MEMBER_PERMISSION_AUTHORITY_UNAVAILABLE" }, { status: 503, headers });
     }
-    if (!permissions.integrityValid || !permissions.featureNavigationKeys.includes("marketplace")) {
-      return NextResponse.json({ code: "MEMBER_FEATURE_ACCESS_DENIED" }, { status: 403, headers });
+    if (!permissions.integrityValid) {
+      return NextResponse.json({ code: "MEMBER_PERMISSION_INTEGRITY_INVALID" }, { status: 403, headers });
     }
     const { published } = await readMarketplaceNavigation(false);
     return NextResponse.json({
       revision: published.revision,
-      entries: marketplaceNavigationForMember(published.entries, permissions.featureNavigationKeys),
+      entries: marketplaceNavigationForMember(published.entries),
     }, { headers });
   } catch {
     return NextResponse.json({ code: "NAVIGATION_STATE_UNAVAILABLE" }, { status: 503, headers });

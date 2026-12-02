@@ -1,0 +1,158 @@
+.art {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 56%;
+  pointer-events: none;
+}
+
+.photograph {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  overflow: hidden;
+  opacity: var(--invite-poster-image-opacity);
+  mask-image: linear-gradient(90deg, transparent 3%, #000 34%, #000 95%), linear-gradient(180deg, #000 83%, transparent 100%);
+  mask-composite: intersect;
+}
+
+/* Register the paper against the 1080 × 720 photograph as its cover crop changes. */
+.scene {
+  position: absolute;
+  left: 55%;
+  top: 52%;
+  width: max(100cqw, 150cqh);
+  aspect-ratio: 3 / 2;
+  transform: translate(-55%, max(-52%, calc(-24.3% - 36cqh)));
+}
+
+.envelopeOpening {
+  position: absolute;
+  inset: 0;
+  /* Follow the envelope's front crease so the paper slides behind it. */
+  clip-path: polygon(0 0, 100% 0, 100% 47%, 77.5% 49.4%, 71.2% 50.7%, 64% 54.6%, 55.3% 60.65%, 44% 57.6%, 38.8% 48.9%, 28.9% 36.3%, 0 36.3%);
+}
+
+.letter {
+  position: absolute;
+  left: 37.65%;
+  top: 30.8%;
+  width: 34.1%;
+  height: 49%;
+  transform: rotate(-7.3deg);
+  transform-origin: top left;
+  border: 1px solid #fff4dd;
+  border-radius: 2px;
+  background:
+    radial-gradient(ellipse at 16% 9%, #fff4de, transparent 75%),
+    repeating-linear-gradient(126deg, transparent 0 2px, #77523107 2px 3px),
+    linear-gradient(157deg, #f7e1bb 15%, #e9c8a0 100%);
+  box-shadow: 1px 4px 9px #502b2352, inset 0 0 30px #9d643018;
+  transition: translate 620ms cubic-bezier(.19, .72, .24, 1);
+}
+
+.art[data-open="true"] .letter { translate: -1.6% calc(-1 * clamp(20px, 12cqh, 55px)); }
+
+.inscription {
+  position: absolute;
+  inset: 9% 8% auto;
+  display: grid;
+  justify-items: center;
+  gap: clamp(5px, 1.1cqh, 10px);
+  color: #633a2a;
+}
+
+.seal {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: clamp(25px, 5.2cqw, 53px);
+  aspect-ratio: 1;
+  padding-bottom: .06em;
+  border: 1px solid #93412e;
+  border-radius: 4px 3px 5px 3px;
+  color: #fff0d9;
+  background: #a74b36;
+  box-shadow: inset 0 0 8px #692e24b0;
+  transform: rotate(4deg);
+  font: 700 clamp(17px, 3.7cqw, 36px) / 1 "KaiTi", "STKaiti", "Noto Serif CJK SC", serif;
+}
+
+.seal::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border: 1px solid #ffe8c6b0;
+  border-radius: 2px;
+}
+
+.salutation {
+  font-family: "Songti SC", "SimSun", "Noto Serif CJK SC", serif;
+  font-size: clamp(10px, 1.75cqw, 17px);
+  font-weight: 600;
+  letter-spacing: .15em;
+  white-space: nowrap;
+}
+
+.tape {
+  position: absolute;
+  top: 22px;
+  left: 34%;
+  width: 68px;
+  height: 19px;
+  transform: rotate(-12deg);
+  background: repeating-linear-gradient(112deg, #f7e5cd96 0 2px, #ffeed494 2px 4px);
+  clip-path: polygon(0% 6%, 97% 0, 100% 87%, 2% 100%, 4% 81%, 0% 62%, 3% 42%);
+}
+
+.sparkles {
+  position: absolute;
+  top: 28px;
+  right: clamp(32px, 8vw, 140px);
+  width: 27px;
+  height: 27px;
+  color: #fff1d8;
+  filter: drop-shadow(0 1px 2px #653d2c4f);
+}
+
+.toggle {
+  position: absolute;
+  z-index: 2;
+  right: clamp(18px, 5vw, 112px);
+  bottom: clamp(12px, 2vw, 31px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  min-width: 110px;
+  padding: 5px 11px;
+  pointer-events: auto;
+  cursor: pointer;
+  color: #7d3522;
+  background: #fff2dd;
+  border: 1px dashed #aa6046;
+  border-radius: 7px;
+  box-shadow: 0 4px 11px #50271526;
+  font-size: .8125rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.toggle:hover { background: #ffe9ce; }
+.toggle:focus-visible { outline: 2px solid #7d3522; outline-offset: 3px; }
+.toggle svg { width: 15px; height: 15px; stroke-width: 1.7; }
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .art[data-open="false"]:has(.toggle:hover) .letter { translate: 0 -5px; }
+}
+
+@media (max-width: 760px) {
+  .art { position: relative; inset: auto; width: 100%; height: 230px; }
+  .photograph { mask-image: linear-gradient(180deg, transparent, #000 16%); }
+  .sparkles { top: 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .letter { transition: none; }
+}

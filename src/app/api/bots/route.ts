@@ -5,12 +5,12 @@ import { getTokenFromHeaders, verifyToken } from "@/lib/auth";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { normalizeAgentPresetFields } from "@/lib/agent-preset-schema";
 import { toPublicModelId } from "@/lib/public-model-dto";
-import {
-  getAgentNavigationKey,
-} from "@/lib/agent-category-access";
+import { getAgentNavigationKey, getIndependentAgentCategoryKey } from "@/lib/agent-category-access";
 import { readMemberPermissionSnapshot } from "@/lib/server/member-permission-authority";
 import { canReadOwnerInternalAgentCatalog } from "@/lib/server/internal-agent-catalog-access";
 import { publicStoryboardDirectorOutputStyle } from "@/lib/storyboard-director-public-output-style";
+import { isPublishedAgentPreview, type AgentCatalogPreview } from "@/lib/agent-catalog-preview";
+import { displayCategory } from "@/lib/business-ip/catalog";
 
 type AgentRecord = Record<string, unknown>;
 type CategoryRecord = { id: string; name: string; visibility?: string | null; is_active?: boolean | null; independent_member_access?: boolean };
@@ -111,6 +111,7 @@ export async function GET(request: NextRequest) {
       const categoryRecord = uniqueAgentCategory(categories,category);
       if (category === "自用" && !ownerSelfUse) return false;
       if (!categoryRecord || (!isAdmin && (categoryRecord.is_active === false || requiresOwnerAgentAccess({ category, user_access: agent.user_access }, categoryRecord)))) return false;
+      if (isPublishedAgentPreview(agent, categoryRecord) && (agent.user_access === "view_only" || !isAdmin)) return false;
       if (!allowedNavigationKeys && categoryRecord.independent_member_access) return false;
       if (allowedNavigationKeys !== null) {
         const navigationKey = getAgentNavigationKey({
@@ -124,14 +125,33 @@ export async function GET(request: NextRequest) {
     });
 
     const formattedAgents = visibleAgents.map(formatAgent);
+    const previews: AgentCatalogPreview[] = [];
+    if (allowedNavigationKeys && url.searchParams.get("shape") === "agents") {
+      const visibleIds = new Set(visibleAgents.map(agent => agent.id));
+      for (const agent of agents) {
+        if (visibleIds.has(agent.id) || agent.deleted_at != null || typeof agent.id !== "string") continue;
+        const category = uniqueAgentCategory(categories, agent.category);
+        if (!category || !isPublishedAgentPreview(agent, category)) continue;
+        const name = String(agent.name ?? "").trim();
+        if (!name) continue;
+        const independentKey = category.name === "自用" ? null : getIndependentAgentCategoryKey(category);
+        previews.push({
+          id: agent.id,
+          name,
+          description: String(agent.description ?? ""),
+          categoryKey: independentKey ?? displayCategory({ id: agent.id, name, category: category.name }),
+          categoryLabel: independentKey ? category.name : "",
+        });
+      }
+    }
     // The legacy default keeps both aliases for external callers. The main
     // client asks for one canonical array so the same 70 records are not sent
     // twice during chat bootstrap.
     const result = url.searchParams.get("shape") === "agents"
-      ? { agents: formattedAgents, navigationKeys: allowedNavigationKeys ? [...allowedNavigationKeys] : null }
+      ? { agents: formattedAgents, navigationKeys: allowedNavigationKeys ? [...allowedNavigationKeys] : null, previews }
       : { bots: formattedAgents, agents: formattedAgents, navigationKeys: allowedNavigationKeys ? [...allowedNavigationKeys] : null };
     if (cacheKey) setBotsCache(cacheKey, result);
-    return NextResponse.json(result);
+    return NextResponse.json(result, token ? { headers: { "Cache-Control": "private, no-store" } } : undefined);
   } catch (error) {
     console.error("Error fetching agents:", error);
     return NextResponse.json({ error: "Realtime agent data unavailable" }, { status: 503 });

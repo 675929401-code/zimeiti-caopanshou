@@ -1,5 +1,6 @@
 import { DEFAULT_PAGE_LAYOUT, type CardLayoutConfig, type NavLayoutConfig, type PageLayoutConfig } from "@/types/coze";
 import { BIP_CATEGORY, BIP_CATEGORY_LABEL, TASK_CATEGORIES } from "@/lib/business-ip/catalog";
+import { isInvitationNavCopy } from "@/lib/invitation-nav-copy";
 
 export const MARKETPLACE_LAYOUT_UPDATE = "marketplace-layout:published";
 export const MARKETPLACE_LAYOUT_GROUPS = [{ key: BIP_CATEGORY, label: BIP_CATEGORY_LABEL, icon: "🧭" }, ...TASK_CATEGORIES] as const;
@@ -81,6 +82,13 @@ export function readMarketplaceLayout(pageLayout?: unknown, legacyCardLayout?: u
     card: { ...DEFAULT_PAGE_LAYOUT.card, ...pickLayoutFields(rawCard, DEFAULT_PAGE_LAYOUT.card) },
     nav: compactMarketplaceNavigation({ ...DEFAULT_PAGE_LAYOUT.nav, ...pickLayoutFields(page?.nav, DEFAULT_PAGE_LAYOUT.nav) }),
     category: { ...DEFAULT_PAGE_LAYOUT.category, ...pickLayoutFields(page?.category, DEFAULT_PAGE_LAYOUT.category) },
+    ...(isInvitationNavCopy(page?.invitationNavCopy) ? {
+      invitationNavCopy: {
+        title: page.invitationNavCopy.title.trim(),
+        firstLine: page.invitationNavCopy.firstLine.trim(),
+        secondLine: page.invitationNavCopy.secondLine.trim(),
+      },
+    } : {}),
     ...(Object.keys(overrides).length ? { categoryOverrides: overrides } : {}),
   };
 }
@@ -100,6 +108,7 @@ export function serializeMarketplaceLayout(layout: PageLayoutConfig, existing?: 
     ...prior,
     ...layout,
     card: { ...priorCard, ...layout.card },
+    invitationNavCopy: layout.invitationNavCopy,
     categoryOverrides: layout.categoryOverrides,
   });
 }

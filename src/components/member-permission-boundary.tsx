@@ -2,9 +2,10 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { FeatureComingSoonPage } from "@/components/feature-coming-soon-gate";
+import { MemberWorkspaceAccess } from "@/components/member-access-prompt";
 import { useApp } from "@/contexts/app-context";
 import { ShieldAlert } from "lucide-react";
+import { getPrimaryNavigationItem, supportsMemberFeaturePreview } from "@/lib/marketplace-navigation";
 import {
   featurePermissionForPath,
   hasFeaturePermission,
@@ -97,10 +98,9 @@ export function MemberFeatureBoundary({ children }: { children: React.ReactNode 
   const router = useRouter();
   const permission = useMemberPermissions();
   const { checkAuth, state } = useApp();
-  const comingSoon = state.auth.user?.role !== "admin" && /^\/youcai(?:\/|$)/u.test(pathname || "")
-    ? "漫剧创作"
-    : "";
   const requiredFeature = featurePermissionForPath(pathname || "/");
+  const preview = requiredFeature && supportsMemberFeaturePreview(requiredFeature)
+    ? getPrimaryNavigationItem(requiredFeature) : null;
   // AppProvider owns session restoration and anonymous/expired-session redirects.
   // Its initial unverified state is not a completed feature-permission denial.
   const authPending = !state.auth.isAuthenticated;
@@ -134,13 +134,16 @@ export function MemberFeatureBoundary({ children }: { children: React.ReactNode 
   }, [authPending, checkedPath, loginRequired, pathname, router]);
 
   useEffect(() => {
-    if (comingSoon || !requiredFeature || allowed || authPending || permission.status === "idle" || permission.status === "loading") return;
+    if (preview || !requiredFeature || allowed || authPending || permission.status === "idle" || permission.status === "loading") return;
     const timer = window.setTimeout(() => router.replace("/"), 2500);
     return () => window.clearTimeout(timer);
-  }, [allowed, authPending, comingSoon, permission.status, requiredFeature, router]);
+  }, [allowed, authPending, permission.status, preview, requiredFeature, router]);
 
   if (loginRequired && authPending) return <div className="grid min-h-screen place-items-center text-sm text-[var(--muted-foreground)]" role="status">正在核对登录状态…</div>;
-  if (comingSoon) return <FeatureComingSoonPage title={comingSoon} />;
+  // The server checks the current account for these workspace routes before
+  // rendering either the workspace or its access landing. Reusing the older
+  // browser snapshot here can wrongly deny an account after a fresh grant.
+  if (preview && loginRequired) return <>{children}</>;
   if (!requiredFeature || allowed) return <>{children}</>;
   if (authPending || permission.status === "idle" || permission.status === "loading") {
     return (
@@ -149,6 +152,7 @@ export function MemberFeatureBoundary({ children }: { children: React.ReactNode 
       </div>
     );
   }
+  if (preview) return <MemberWorkspaceAccess key={pathname} name={preview.label} description={preview.description} unavailable={permission.status !== "ready"} />;
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--background)] px-6">
       <div className="max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] p-7 text-center shadow-xl" role="alert" data-testid="member-feature-access-denied">

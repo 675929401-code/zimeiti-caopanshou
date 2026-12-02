@@ -1,4 +1,5 @@
 import { evaluatePaidOrderSettlement, type PaymentSettlementEvaluation } from "@/lib/payment-settlement-status";
+import { WALLET_GIFT_SOURCES } from "@/lib/member-wallet-history";
 
 export const RECHARGE_TIMELINE_DEFAULT_LIMIT = 80;
 export const RECHARGE_TIMELINE_MAX_LIMIT = 200;
@@ -627,13 +628,15 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
     const channel = order ? normalizeRechargeChannel(order.payment_provider, order.payment_method) : emptyChannel();
     const status = text(operation.status).toLowerCase() || "unknown";
     const delta = finiteNumber(operation.delta);
+    const gift = WALLET_GIFT_SOURCES.includes(text(objectValue(operation.metadata).source));
     addEvent(events, {
       id: `wallet-operation:${operationId}`,
       dedupeKey: `wallet-operation:${operationId}`,
       kind: "wallet_credit",
       title: paid?.evidence.wallet === "unconfirmed"
         ? wallet === "cash" ? "现金充值账本待核对" : "积分充值账本待核对"
-        : wallet === "cash" ? "现金钱包入账" : "积分钱包入账",
+        : gift ? wallet === "cash" ? "现金赠送到账" : "积分赠送到账"
+          : wallet === "cash" ? "现金钱包入账" : "积分钱包入账",
       detail: text(operation.description) || (tradeOrderId ? `关联订单 ${tradeOrderId}` : "统一钱包入账"),
       occurredAt,
       status,
@@ -668,12 +671,14 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
       if (!occurredAt || !withinWindow(occurredAt, input.window)) continue;
       const userId = text(row.user_id);
       const value = finiteNumber(row.amount);
+      const gift = WALLET_GIFT_SOURCES.includes(text(objectValue(row.metadata).source));
       addEvent(events, {
         id: `legacy-topup:${sourceId}:${rowId}`,
         dedupeKey: `legacy-topup:${sourceId}:${rowId}`,
         kind: "legacy_credit",
-        title: wallet === "cash" ? "历史现金充值" : "历史积分充值",
-        detail: text(row.description) || "统一钱包账本接入前的历史充值记录",
+        title: gift ? wallet === "cash" ? "历史现金赠送" : "历史积分赠送"
+          : wallet === "cash" ? "历史现金充值" : "历史积分充值",
+        detail: text(row.description) || (gift ? "历史赠送入账记录" : "统一钱包账本接入前的历史充值记录"),
         occurredAt,
         status: "completed",
         statusLabel: "历史已入账",
@@ -682,8 +687,8 @@ export function buildRechargeReadModel(input: BuildRechargeReadModelInput): Rech
         user: rechargeIdentity(userId, users, input.sources.users),
         wallet,
         amount: { currency: wallet === "cash" ? value : null, credits: wallet === "credits" ? value : null, cash: wallet === "cash" ? value : null },
-        includedInRevenue: null,
-        revenueEffect: null,
+        includedInRevenue: gift ? false : null,
+        revenueEffect: gift ? 0 : null,
         channel: emptyChannel(),
         providerConfirmation: noProviderConfirmation(),
         references: baseReferences({ legacyTransactionId: rowId }),

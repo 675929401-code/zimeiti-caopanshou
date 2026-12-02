@@ -265,7 +265,7 @@ interface AgentInfo {
   base_fee?: number;
   sort_order: number;
   is_active: boolean;
-  user_access?: "available" | "hidden";
+  user_access?: "available" | "hidden" | "view_only";
   coze_coding_api_url?: string;
   coze_coding_api_token?: string;
   coze_coding_api_token_configured?: boolean;
@@ -8581,11 +8581,12 @@ const handleDeleteCategory = async () => {
                   </div>
                   <div><label htmlFor="agent-editor-name" className={labelCls}>名称 *</label><input id="agent-editor-name" value={editingAgent.name} onChange={(e) => setEditingAgent({ ...editingAgent, name: e.target.value })} className={inputCls} /></div>
                   <div><label className={labelCls}>分类 *</label><select value={editingAgent.category} onChange={(e) => setEditingAgent({ ...editingAgent, category: e.target.value })} className={inputCls}>{categories.map((c) => <option key={c.id} value={c.name}>{c.icon} {c.name}</option>)}</select></div>
-                  <div><label className={labelCls}>使用权限</label><select value={editingAgent.user_access || "available"} onChange={(e) => setEditingAgent({ ...editingAgent, user_access: e.target.value as "available" | "hidden" })} className={inputCls}>
+                  <div><label className={labelCls}>使用权限</label><select value={editingAgent.user_access || "available"} onChange={(e) => setEditingAgent({ ...editingAgent, user_access: e.target.value as AgentInfo["user_access"] })} className={inputCls}>
                     <option value="available">可用（正常显示和使用）</option>
+                    <option value="view_only">仅展示（只公开名称和简介）</option>
                     <option value="hidden">隐藏（仅管理员可见）</option>
                   </select>
-                  <p className="text-[10px] text-[var(--muted-foreground)] mt-0.5">"隐藏"：非管理员完全看不到该智能体；如需"可见不可用"效果，请在分类中设置可见性为"仅展示"</p>
+                  <p className="text-[10px] text-[var(--muted-foreground)] mt-0.5">内部工具须同时将该分类和此卡片设为“仅展示”，才会对其他会员公开简介。隐藏与私有分类优先。</p>
                   </div>
                   <div className="col-span-2"><label htmlFor="agent-editor-description" className={labelCls}>描述</label><input id="agent-editor-description" value={editingAgent.description} onChange={(e) => setEditingAgent({ ...editingAgent, description: e.target.value })} className={inputCls} /></div>
                   <div className="col-span-2"><label htmlFor="agent-editor-guide" className={labelCls}>聊天引导语</label><textarea id="agent-editor-guide" value={editingAgent.guide_message || ""} onChange={(e) => setEditingAgent({ ...editingAgent, guide_message: e.target.value })} className={inputCls + " min-h-[80px] resize-y"} rows={4} placeholder="用户打开聊天时显示的引导语，介绍智能体功能并引导用户提问。如：我是XXX，我可以帮你…&#10;请告诉我：1. … 2. …" /><p className="text-[10px] text-[var(--muted-foreground)] mt-0.5">支持 **加粗** 标记，换行请直接回车。留空则显示默认引导语</p>
@@ -9201,8 +9202,8 @@ const handleDeleteCategory = async () => {
                               disabled={agentsReadState !== "ready" || agentRowsBusy.has(agent.id)}
                               onChange={event => { void updateAgentListField(agent, { user_access: event.target.value }, "前台展示已更新", "前台展示更新失败。"); }}
                               className="rounded-md border border-[var(--border)] bg-[var(--background)] px-1.5 py-1 text-xs disabled:opacity-50">
-                              <option value="available">可见</option><option value="hidden">隐藏</option>
-                            </select> : <span className="text-xs">{agent.user_access === "hidden" ? "隐藏" : "可见"}</span>}
+                              <option value="available">可见</option><option value="view_only">仅展示</option><option value="hidden">隐藏</option>
+                            </select> : <span className="text-xs">{agent.user_access === "hidden" ? "隐藏" : agent.user_access === "view_only" ? "仅展示" : "可见"}</span>}
                           </div>
                         </td>
                         <td className="min-w-[110px] px-3 py-2.5">

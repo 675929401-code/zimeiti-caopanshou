@@ -10,7 +10,7 @@ import {
 } from "@/lib/member-permissions";
 import { readMemberPermissionSnapshot } from "@/lib/server/member-permission-authority";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
-import { memberPackageLevel } from "@/lib/member-package-delivery";
+import { fixedMemberPackageStatus, memberPackageLevel } from "@/lib/member-package-delivery";
 import { readMemberEntitlementResources } from "@/lib/server/member-entitlement-resource-catalog";
 
 async function requireAdmin(request: NextRequest) {
@@ -145,6 +145,12 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({
         error: "新人自动发放使用的体验包模板必须保留试用类型。",
         code: "MEMBER_PACKAGE_TRIAL_TYPE_REQUIRED",
+      }, { status: 400 });
+    }
+    if (fixedMemberPackageStatus(profileKey) === "active" && membershipStatus !== "active") {
+      return NextResponse.json({
+        error: "正式会员和超级 VIP 套餐须保留完整开通类型。",
+        code: "MEMBER_PACKAGE_PAID_TYPE_REQUIRED",
       }, { status: 400 });
     }
     const featureNavigationKeys = normalizeFeatureNavigationKeys(rawFeatures);

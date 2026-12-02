@@ -1,4 +1,5 @@
 import { isUserAccountDisabled } from "@/lib/user-account-status";
+import { effectiveMemberStatus } from "@/lib/member-package-delivery";
 import { NextRequest, NextResponse } from "next/server";
 import { VALID_THEMES, normalizeThemeModePreference } from "@/lib/themes";
 import { authorizeToken, getTokenFromHeaders } from "@/lib/auth";
@@ -107,11 +108,6 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "账户已停用，请联系管理员", code: "USER_DISABLED" }, { status: 403 });
     }
 
-    let effectiveMemberStatus = user.member_status || "inactive";
-    if (effectiveMemberStatus === "active" && user.member_expires_at && new Date(user.member_expires_at) < new Date()) {
-      effectiveMemberStatus = "expired";
-    }
-
     const [appearance, avatarUrl] = await Promise.all([
       readUserAppearancePreference(user.id, request as unknown as Request),
       readUserAvatarUrl(user.id),
@@ -130,7 +126,7 @@ export async function GET(request: NextRequest) {
         reservedCredits: Number(user.credits_reserved),
         is_active: user.is_active,
         allowedCategories: publicAllowedAgentCategoryIds(user.role, user.allowed_categories),
-        memberStatus: effectiveMemberStatus,
+        memberStatus: effectiveMemberStatus(user.member_status, user.member_expires_at),
         themePreference: appearance.preference?.theme || null,
         themeModePreference: appearance.preference?.modePreference || null,
         themePreferenceExpiresAt: appearance.preference?.expiresAt || null,

@@ -1,0 +1,98 @@
+.header, .title, .membership, .membership div, .planHeading, .planPrice, .opened, .footer, .help, .pending {
+  display: flex;
+  align-items: center;
+}
+
+.header, .footer, .pending {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.header { margin-bottom: 15px; }
+.title { min-width: 0; gap: 10px; }
+.title h2 { margin: 0; font-size: 1rem; font-weight: 680; }
+.title p, .membership dt, .footer > p, .planPrice span, .planBenefits dt, .planStatus, .pending p {
+  color: var(--text-secondary);
+  font-size: .8125rem;
+}
+.title p { margin-top: 2px; }
+.sectionIcon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--primary) 11%, transparent);
+  color: var(--primary);
+}
+.membership { flex-wrap: wrap; gap: 5px 14px; margin: 0; font-size: .875rem; }
+.membership div { flex-wrap: wrap; gap: 4px 8px; }
+.membership dd { margin: 0; font-weight: 600; }
+.trial { margin-left: 6px; color: var(--primary); font-size: .75rem; }
+
+.plans {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.plans[data-single="true"] { grid-template-columns: minmax(0, 1fr); }
+.plan {
+  --plan-tone: var(--primary);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px 13px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--plan-tone) 3%, var(--card));
+}
+.plan[data-plan="super_vip"] {
+  --plan-tone: #925821;
+  border-color: color-mix(in srgb, var(--plan-tone) 28%, var(--border));
+}
+:global(html[data-theme="lattice"]) .plan[data-plan="super_vip"] { --plan-tone: #b8caff; }
+:global(html[data-theme="crystal-aurora"]) .plan[data-plan="super_vip"] { --plan-tone: #78dcc8; }
+.planHeading { flex-wrap: wrap; gap: 7px; }
+.planHeading > svg { color: var(--plan-tone); }
+.planHeading h3 { margin: 0; font-size: 1.125rem; font-weight: 680; }
+.opened { gap: 4px; margin-left: auto; color: var(--primary); font-size: .75rem; white-space: nowrap; }
+.planPrice { align-items: baseline; flex-wrap: wrap; gap: 4px 9px; }
+.planPrice strong {
+  font-size: clamp(1.6rem, 2.6vw, 2.1rem);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.025em;
+}
+.planBenefits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin: 2px 0 0; }
+.planBenefits dd { margin: 1px 0 0; font-weight: 620; font-size: .9375rem; font-variant-numeric: tabular-nums; }
+.difference { margin: 0; color: var(--plan-tone); font-size: .8125rem; line-height: 1.55; }
+.planActions { margin-top: auto; }
+.planActions:empty { display: none; }
+.purchase { width: 100%; }
+.featureList { color: var(--text-secondary); font-size: .8125rem; }
+.featureList summary { width: fit-content; cursor: pointer; }
+.featureList ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 6px 0 0;
+  padding-left: 14px;
+  list-style: disc;
+}
+.pending {
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  font-size: .875rem;
+}
+.footer { margin-top: 12px; }
+.help { flex-wrap: wrap; gap: 6px; margin-left: auto; }
+
+@media (max-width: 580px) {
+  .plans { grid-template-columns: minmax(0, 1fr); }
+}
