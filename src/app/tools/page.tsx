@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Suspense, useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { FileText, Scissors, Text, Video } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ToolboxProvider, type ToolboxTabId } from "@/components/toolbox-context";
@@ -66,20 +66,7 @@ function toolHref(tab: ToolTab) {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-const WIDE_TOOLS_QUERY = "(min-width: 1180px)";
-
-function subscribeToToolRailLayout(onChange: () => void) {
-  const query = window.matchMedia(WIDE_TOOLS_QUERY);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-
 function ToolboxWorkspace() {
-  const wideToolRail = useSyncExternalStore(
-    subscribeToToolRailLayout,
-    () => window.matchMedia(WIDE_TOOLS_QUERY).matches,
-    () => false,
-  );
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get("tab");
@@ -145,7 +132,7 @@ function ToolboxWorkspace() {
       <main className={styles.main}>
         <section className={styles.workbenchFrame} aria-label="效率工具工作区">
           <nav className={styles.toolRail} aria-label="工具功能">
-            <div className={navigation.tabs} role="tablist" aria-label="工具箱功能" aria-orientation={wideToolRail ? "vertical" : "horizontal"}>
+            <div className={navigation.tabs} role="tablist" aria-label="工具箱功能" aria-orientation="horizontal">
               {TOOL_TABS.map(({ id, label, Icon }) => (
                 <button
                   key={id}
