@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "77195e29230931df1b2a0e345903f8b62dd095d112074489663bfd1d6c0416d6",
+  "sourceFingerprint": "82e24f9287a9d07c466af752fc861e596d6f78769dceb2faddcabb4a63c75036",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "fileCount": 5851,
-  "totalBytes": 116001774,
+  "totalBytes": 116002030,
   "files": [
     {
       "path": ".cnb.yml",
@@ -223,8 +223,8 @@
     },
     {
       "path": "deploy/policies/release-change-scope.v1.json",
-      "bytes": 17351,
-      "sha256": "543260f5eb12fd9bf941bd9cfa4849b5c69a1a79e54fe3615364238907876fa5"
+      "bytes": 17607,
+      "sha256": "ea288075ca0533c2901823fa7812c21002bbe4b5a806177f598a983db79ccdc7"
     },
     {
       "path": "deploy/policies/release-policy.json",
@@ -2534,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "250d74eb1465d4da002ff82192d375607221655b70ddeecb906fac8460113f02"
+      "sha256": "4bf776e753e953251e5d9192d52e3825edf4e9f0db4f733ac82b08ad7b8de4e1"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
