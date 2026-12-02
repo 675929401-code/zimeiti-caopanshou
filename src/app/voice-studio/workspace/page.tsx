@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import './workspace.css';
 import VoicePortrait from '@/components/vs/VoicePortrait';
 import { useVoiceFavorites } from '@/hooks/use-voice-favorites';
@@ -1969,12 +1970,12 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
                   >
                     下载音频
                   </AudioDownloadButton>
-                  <a
+                  <Link
                     href="/assets?category=audio"
                     className="rounded-lg border border-[var(--vs-border)] px-3 py-1.5 font-medium text-[var(--vs-text)] hover:bg-[var(--vs-surface)]"
                   >
                     打开个人资产
-                  </a>
+                  </Link>
                 </div>
 
                 {/* 字幕列表（开启字幕时显示） */}

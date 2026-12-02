@@ -20,7 +20,14 @@ type NavigationMenu = {
   entries: MarketplaceNavigationEntry[];
   checkedAt: number;
 };
-type NavigationMenuSlot = { current: NavigationMenu | null; catalogCheckedAt: number };
+export const PUBLIC_CATALOG_DISPLAY_MS = 120_000;
+type PublicCatalogDisplay = {
+  identityKey: string;
+  checkedAt: number;
+  agentIds: Set<string>;
+  navigationKeys: Set<string>;
+};
+type NavigationMenuSlot = { current: NavigationMenu | null; catalogCheckedAt: number; publicCatalog: PublicCatalogDisplay | null };
 
 type ClientPermissionState = {
   navigationMenu: NavigationMenuSlot;
@@ -31,7 +38,7 @@ type ClientPermissionState = {
 };
 
 const MemberPermissionContext = createContext<ClientPermissionState>({
-  navigationMenu: { current: null, catalogCheckedAt: 0 },
+  navigationMenu: { current: null, catalogCheckedAt: 0, publicCatalog: null },
   status: "idle",
   snapshot: null,
   error: "",
@@ -93,7 +100,10 @@ export function MemberPermissionProvider({ children }: { children: React.ReactNo
   // Only keep the display menu in this tab. A new identity or permission
   // snapshot gets an empty slot before its first render.
   const permission = scope && result?.epoch === scope.epoch ? result.snapshot : null;
-  const navigationMenu = useMemo<NavigationMenuSlot>(() => ({ current: null, catalogCheckedAt: 0 }), [scope, permission?.revision, state.auth.user?.role]);
+  const agentKeys = permission?.agentNavigationKeys.join("|");
+  const featureKeys = permission?.featureNavigationKeys.join("|");
+  const navigationMenu = useMemo<NavigationMenuSlot>(() => ({ current: null, catalogCheckedAt: 0, publicCatalog: null }),
+    [scope, permission?.revision, permission?.checksum, agentKeys, featureKeys, state.auth.user?.role]);
   const value = useMemo<ClientPermissionState>(() => ({
     navigationMenu,
     status: scope ? result?.epoch === scope.epoch ? result.status : "loading" : "anonymous",

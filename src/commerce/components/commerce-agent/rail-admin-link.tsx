@@ -1,4 +1,5 @@
 'use client';
+import {CommerceRouteLink} from './commerce-route-link';
 import { useEffect, useState } from 'react';
 import { Settings2 } from 'lucide-react';
 
@@ -21,5 +22,5 @@ export function RailAdminLink({ administratorId }: { administratorId?: string })
     return () => { cancelled = true; };
   }, [administratorId]);
   if (!administratorId || allowedActorId !== administratorId) return null;
-  return <a className="cs-rail-admin" href="/commerce/manage" title="带货管理后台" aria-label="带货管理后台"><Settings2 size={18} /></a>;
+  return <CommerceRouteLink className="cs-rail-admin" href="/commerce/manage" title="带货管理后台" aria-label="带货管理后台"><Settings2 size={18} /></CommerceRouteLink>;
 }

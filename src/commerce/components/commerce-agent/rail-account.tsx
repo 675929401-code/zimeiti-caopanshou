@@ -1,6 +1,7 @@
 'use client';
 /* 左栏账户与「更多」菜单（2026-11-16，作者：网站开发）。
  * 头像只读主站现有 /api/auth/me 的真实资料；未登录时显示现有登录入口，不伪造头像或登录状态。 */
+import {CommerceRouteLink} from './commerce-route-link';
 import {useEffect, useRef, useState} from 'react';
 import {readPaymentWallet,subscribePaymentWallet} from '@/lib/payment-wallet-client';
 import {BookOpen, ChevronRight, FileText, LayoutGrid, LogOut, Moon, MoreHorizontal, Palette, ShieldCheck, Sun, UserRound} from 'lucide-react';
@@ -63,7 +64,7 @@ export function HomeWallet({amount}:{amount:string|null}){
   return <div className="cs-home-wallet">
     <button type="button" aria-label={'钱包余额 '+amount} aria-expanded={open} data-popover-trigger onClick={()=>setOpen(!open)}><span aria-hidden="true">✦</span> {amount}</button>
     {open&&<AnchoredPanel className="cs-home-wallet-menu" label="钱包操作" onClose={()=>setOpen(false)}>
-      <a href="/commerce/account?tab=records"><FileText size={16}/>收支记录</a>
+      <CommerceRouteLink href="/commerce/account?tab=records"><FileText size={16}/>收支记录</CommerceRouteLink>
     </AnchoredPanel>}
   </div>;
 }
@@ -125,9 +126,9 @@ export function RailAvatar({account, amount}: {account: RailAccountState; amount
   return <details className="cc-account" ref={menu}><summary className="ca-rail-avatar" role="button" title="账户菜单" aria-label="账户菜单">
     {account.user.avatarUrl ? <img src={account.user.avatarUrl} alt="" /> : <span>{Array.from(name)[0]}</span>}
   </summary><nav className="cs-member-account-menu" aria-label="账户操作">
-    <a className="cs-account-identity" href="/commerce/account">{account.user.avatarUrl?<img alt="" src={account.user.avatarUrl}/>:<UserRound size={20}/>}<span><strong>{name}</strong><small>✦ {amount??'—'}</small></span><ChevronRight size={14}/></a>
+    <CommerceRouteLink className="cs-account-identity" href="/commerce/account">{account.user.avatarUrl?<img alt="" src={account.user.avatarUrl}/>:<UserRound size={20}/>}<span><strong>{name}</strong><small>✦ {amount??'—'}</small></span><ChevronRight size={14}/></CommerceRouteLink>
     <hr/>
-    <a href="/commerce/account"><UserRound size={16}/>个人信息</a>
+    <CommerceRouteLink href="/commerce/account"><UserRound size={16}/>个人信息</CommerceRouteLink>
     <label className="cs-account-appearance"><Palette size={16}/>外观切换<button type="button" className="cs-account-theme" role="switch" aria-checked={dark} aria-label="深色模式" onClick={changeAppearance}><Sun size={13}/><Moon size={13}/></button></label>
     <hr/>
     {([[ '服务协议',policyLink(process.env.NEXT_PUBLIC_COMMERCE_TERMS_URL),FileText ],[ '隐私协议',policyLink(process.env.NEXT_PUBLIC_COMMERCE_PRIVACY_URL),ShieldCheck ]] as const).map(([label,href,Icon])=>href
@@ -160,7 +161,7 @@ export function RailMore({openSkills,openSceneSkills,toggleScenes}: {openSkills:
       {toggleScenes&&<button type="button" role="menuitem" onClick={()=>{setOpen(false);toggleScenes();}}><LayoutGrid size={16}/><span>展开或收起场景栏</span></button>}
       <button type="button" role="menuitem" onClick={()=>{setOpen(false);openSceneSkills();}}><LayoutGrid size={16}/><span>创作技能</span></button>
       <button type="button" role="menuitem" onClick={() => { setOpen(false); openSkills(); }}><LayoutGrid size={16} /><span>技能广场</span></button>
-      <a role="menuitem" href="/commerce/help" onClick={() => setOpen(false)}><BookOpen size={16} /><span>使用教程</span></a>
+      <CommerceRouteLink role="menuitem" href="/commerce/help" onClick={() => setOpen(false)}><BookOpen size={16} /><span>使用教程</span></CommerceRouteLink>
     </div>}
   </div>;
 }

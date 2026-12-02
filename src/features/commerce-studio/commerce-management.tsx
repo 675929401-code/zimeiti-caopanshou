@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import {useEffect, useState, type FormEvent} from 'react';
 import {CommerceAgentAdminTab} from '@/components/admin/CommerceAgentAdminTab';
 import {useRailAccount} from '@/commerce/components/commerce-agent/rail-account';
@@ -54,9 +55,9 @@ export function CommerceManagement() {
   return <main className="commerce-root cs-management" style={{...adminTheme,minHeight:'100vh',padding:'28px clamp(16px,4vw,56px) 64px',background:'#f5f7fb',color:'#1c2333'} as React.CSSProperties}>
     <div style={{maxWidth:1240,margin:'0 auto'}}>
       <div style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:10}}>
-        <a href="/commerce" style={{...pillLink,color:'#1c2333',background:'#fff',border:'1px solid #e4e7ee'}}>← 返回带货创作</a>
+        <Link href="/commerce" style={{...pillLink,color:'#1c2333',background:'#fff',border:'1px solid #e4e7ee'}}>← 返回带货创作</Link>
         <span style={{flex:1}}/>
-        <a href="/admin?tab=workspace-models&view=overview&project=commerce" style={{...pillLink,color:'#2f6bff',background:'#eef3ff',border:'1px solid #d7e3ff'}}>模型池 · 带货 Agent 项目 →</a>
+        <Link href="/admin?tab=workspace-models&view=overview&project=commerce" style={{...pillLink,color:'#2f6bff',background:'#eef3ff',border:'1px solid #d7e3ff'}}>模型池 · 带货 Agent 项目 →</Link>
       </div>
       <header style={{marginTop:22,marginBottom:22}}>
         <h1 style={{fontSize:30,margin:0,fontWeight:700,letterSpacing:'-0.02em',color:'#1c2333'}}>带货创作管理</h1>

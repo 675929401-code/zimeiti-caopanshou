@@ -1,4 +1,5 @@
 "use client";
+import Link from 'next/link';
 import {RebateStatement} from '@/components/white-label-rebates';
 import {useState} from "react";
 import {OperatingDashboard} from "@/components/admin/operating-dashboard";
@@ -14,7 +15,7 @@ export default function PartnerWorkspace({rows}:{rows:ManagedSite[]}){
   const mine=rows.filter(r=>r.partner_id===partner && r.profile_id);
   const options=new Map(rows.map(r=>[r.partner_id,r.partner_name]));
   const scope=new URLSearchParams({partner,...(site?{site}:{})}).toString();
-  return <main className="wl-admin wlc wlc-portal"><header className="wl-admin-header"><div><h1>代理工作台</h1><p>{options.get(partner)}</p></div><a className="wl-action" href="/">返回会员工作台</a></header>
+  return <main className="wl-admin wlc wlc-portal"><header className="wl-admin-header"><div><h1>代理工作台</h1><p>{options.get(partner)}</p></div><Link className="wl-action" href="/">返回会员工作台</Link></header>
     <nav aria-label="代理工作台页面" className="wlc-mainnav">{(Object.keys(screens) as (keyof typeof screens)[]).map(id=><button key={id} aria-current={screen===id?"page":undefined} onClick={()=>tab(id)}>{screens[id]}</button>)}</nav>
     <div className="wlc-scope"><label>代理商<select value={partner} onChange={e=>{setPartner(e.target.value);setSite("");}}>{[...options].map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
     <label>品牌站点<select value={site} onChange={e=>setSite(e.target.value)}><option value="">全部名下站点</option>{mine.map(r=><option key={r.profile_id} value={r.profile_id!}>{r.brand_name} · {r.hostname}</option>)}</select></label></div>

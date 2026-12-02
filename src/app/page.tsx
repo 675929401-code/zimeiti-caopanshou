@@ -29,7 +29,7 @@ const AgentMarketplace = dynamic(() => import("@/components/agent-marketplace").
 
 import { useEffect, useCallback, useState, useRef, useSyncExternalStore } from "react";
 
-import { useMemberPermissions } from "@/components/member-permission-boundary";
+import { PUBLIC_CATALOG_DISPLAY_MS, useMemberPermissions } from "@/components/member-permission-boundary";
 import { FeatureErrorBoundary } from "@/components/feature-error-boundary";
 import { cn } from "@/lib/utils";
 import { Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
@@ -258,17 +258,20 @@ export default function Home() {
     // Each visit still reads the current allowed card IDs in AgentMarketplace.
     if (permissionStatus === "ready" && navigationMenu.catalogCheckedAt > 0
       && Date.now() - navigationMenu.catalogCheckedAt < 30_000) return;
+    const publicDisplay = navigationMenu.publicCatalog;
+    const keepDisplayed = permissionStatus === "ready" && publicDisplay?.identityKey === agentCatalogIdentityKey
+      && Date.now() - publicDisplay.checkedAt < PUBLIC_CATALOG_DISPLAY_MS && publicDisplay.agentIds.size > 0;
     if (permissionStatus === "ready") navigationMenu.catalogCheckedAt = -1;
     const requestVersion = ++agentCatalogRequestVersionRef.current;
 
     // 身份切换的同一帧先清空旧目录。后续请求按队列执行，旧身份请求完成后
     // 会再次清空，随后才允许最新身份请求写入，避免乱序响应覆盖新目录。
-    dispatch({ type: "SET_AGENTS", payload: [] });
+    if (!keepDisplayed) dispatch({ type: "SET_AGENTS", payload: [] });
     agentCatalogQueueRef.current = agentCatalogQueueRef.current
       .catch(() => undefined)
       .then(async () => {
         if (requestVersion !== agentCatalogRequestVersionRef.current) return;
-        dispatch({ type: "SET_AGENTS", payload: [] });
+        if (!keepDisplayed) dispatch({ type: "SET_AGENTS", payload: [] });
         await fetchAgents();
         if (requestVersion !== agentCatalogRequestVersionRef.current) {
           dispatch({ type: "SET_AGENTS", payload: [] });
@@ -292,11 +295,7 @@ export default function Home() {
   // ── 入口守卫：sessionStorage entered_app 标记 ──
   // 未标记 entered_app → 始终显示首页 LandingPage（平台介绍 + 登录入口）
   // 已标记 entered_app → 显示应用主体（marketplace/chat 按状态恢复）
-  if (!hasHydrated) {
-    return <div className="h-screen bg-[var(--background)]" aria-hidden="true" />;
-  }
-
-  if (!enteredApp) {
+  if (!hasHydrated || !enteredApp) {
     return (
       <>
         <LandingPage onEnterApp={handleEnterApp} />

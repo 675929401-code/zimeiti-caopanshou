@@ -1,5 +1,5 @@
-import { SecondaryRouteLoading } from "@/components/secondary-route-state";
+import { ToolboxOpening } from "./toolbox-opening";
 
 export default function ToolsLoading() {
-  return <SecondaryRouteLoading label="工具箱" />;
+  return <ToolboxOpening />;
 }
