@@ -82,7 +82,6 @@ export default function Home() {
   const { navigationMenu, status: permissionStatus } = useMemberPermissions();
   const isMobile = useIsMobile();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [drawerToolSlot, setDrawerToolSlot] = useState<HTMLDivElement | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeMenuButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -328,14 +327,25 @@ export default function Home() {
     const viewport = window.visualViewport;
     const element = shell.current;
     if (!phoneChat || !viewport || !element) return;
-    const resize = () => {
-      if (viewport.scale === 1) element.style.setProperty("--phone-chat-height", Math.min(window.innerHeight, viewport.height) + "px");
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      if (viewport.scale !== 1) return;
+      element.style.setProperty("--phone-chat-height", viewport.height + "px");
+      element.style.setProperty("--phone-chat-top", viewport.offsetTop + "px");
     };
-    resize();
-    viewport.addEventListener("resize", resize);
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
+    measure();
+    viewport.addEventListener("resize", schedule);
+    viewport.addEventListener("scroll", schedule);
+    window.addEventListener("resize", schedule);
     return () => {
-      viewport.removeEventListener("resize", resize);
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener("resize", schedule);
+      viewport.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
       element.style.removeProperty("--phone-chat-height");
+      element.style.removeProperty("--phone-chat-top");
     };
   }, [phoneChat]);
 
@@ -427,11 +437,11 @@ export default function Home() {
             data-state={sidebarOpen ? "open" : "closed"}
           >
             <div className="compact-drawer-actions">
-              <div ref={setDrawerToolSlot} />
+              <span />
               <button ref={closeMenuButton} type="button" aria-label="关闭菜单" onClick={() => setSidebarOpen(false)}><X size={18} /></button>
             </div>
             <FeatureErrorBoundary moduleName="侧边导航栏">
-              <AppSidebar isMobile onNavigate={handleSidebarNavigate} />
+              <AppSidebar isMobile phoneDrawer={phone} onNavigate={handleSidebarNavigate} />
             </FeatureErrorBoundary>
           </div>
         </>
@@ -447,13 +457,13 @@ export default function Home() {
         {phoneCatalog && (
           <div key={catalogGeneration} hidden={activeView !== "marketplace"} className="h-full overflow-hidden">
             <FeatureErrorBoundary moduleName="智能体市场">
-              <AgentMarketplace drawerToolSlot={drawerToolSlot} onDrawerNavigate={handleSidebarNavigate} />
+              <AgentMarketplace />
             </FeatureErrorBoundary>
           </div>
         )}
         {(!phoneCatalog || activeView !== "marketplace") && <div key={activeView} className="animate-content-reveal h-full overflow-hidden">
           <FeatureErrorBoundary moduleName={activeView === "chat" ? "AI对话" : activeView === "profile" ? "个人中心" : "智能体市场"}>
-            {activeView === "chat" ? <ChatView /> : activeView === "profile" ? <ProfilePlaceholder /> : <AgentMarketplace drawerToolSlot={drawerToolSlot} onDrawerNavigate={handleSidebarNavigate} />}
+            {activeView === "chat" ? <ChatView /> : activeView === "profile" ? <ProfilePlaceholder /> : <AgentMarketplace />}
           </FeatureErrorBoundary>
         </div>}
       </main>

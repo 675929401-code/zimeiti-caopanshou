@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useApp } from "@/contexts/app-context";
@@ -230,7 +229,7 @@ interface CategoryItem {
   sort_order: number;
 }
 
-export function AgentMarketplace({ drawerToolSlot, onDrawerNavigate }: { drawerToolSlot?: HTMLElement | null; onDrawerNavigate?: () => void } = {}) {
+export function AgentMarketplace() {
   const router = useRouter();
   const pathname = usePathname();
   const { state, dispatch, startChat, sendMessage, setPendingPresetMessage, selectConversation } = useApp();
@@ -1674,14 +1673,6 @@ export function AgentMarketplace({ drawerToolSlot, onDrawerNavigate }: { drawerT
     setViewFilter("all");
   }
 
-  const publishedToolbox = publishedNavigation?.find(entry => entry.featureKey === "toolbox" && entry.enabled);
-  const drawerTools = drawerToolSlot && memberPermission.status === "ready" && grantedFeatureKeys.has("toolbox")
-    && (publishedToolbox || (!publishedNavigation && navigationLoaded)) ? createPortal(
-      <Link className="phone-drawer-tools" href={publishedToolbox?.route && publishedToolbox.route !== "/tools" ? publishedToolbox.route : "/tools?tab=text"}
-        onClick={onDrawerNavigate} prefetch={false}>
-        <Wrench size={17} aria-hidden="true" /><span>效率工具</span><small>文案提取等</small>
-      </Link>, drawerToolSlot) : null;
-
   const isAvatarRight = cl.avatarPosition === "right";
   const isAvatarTop = cl.avatarPosition === "top" || cl.avatarPosition === "top-center";
   const isAvatarLeft = cl.avatarPosition === "left";
@@ -1702,7 +1693,6 @@ export function AgentMarketplace({ drawerToolSlot, onDrawerNavigate }: { drawerT
   if (isPermissionControlledIdentity && !grantedFeatureKeys.has("marketplace")) {
     return (
       <section className="marketplace-shell h-full overflow-y-auto bg-[var(--background)] px-8 py-8 text-[var(--foreground)]" aria-labelledby="marketplace-preview-title" data-testid="marketplace-access-denied">
-        {drawerTools}
         <p className="phone-catalog-unavailable" role="status">当前账号尚未开通智能体目录。</p>
         <div className="catalog-access-preview mx-auto max-w-5xl">
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1737,7 +1727,6 @@ export function AgentMarketplace({ drawerToolSlot, onDrawerNavigate }: { drawerT
     <div data-marketplace-layout={layoutCategoryKey || "global"} data-card-shadow={String(cl.showShadow)}
       data-card-fill={Boolean(cl.cardBg || cl.opacity !== 100)} data-custom-card-bg={cl.cardBg ? "true" : undefined}
       className="marketplace-shell voice-studio-root vs-workbench h-full flex flex-col overflow-hidden bg-[var(--background)]" style={marketplaceShellStyle}>
-      {drawerTools}
       {/* 编辑模式顶部保存栏 */}
       {isAdmin && editMode && (
         <div className="sticky top-0 z-50 flex items-center justify-between px-6 py-2.5 bg-[var(--primary)] text-[var(--primary-foreground)]">
