@@ -465,6 +465,7 @@ export async function stageLegacyModelPoolUpsert(input: {
   const scopedBase = mediaUpsert || textUpsert ? await readCurrentPlatformConfiguration("model-pool") : null;
   if (mediaUpsert && !scopedBase) throw new PlatformConfigurationError("MODEL_POOL_CURRENT_RELEASE_REQUIRED", "图片和视频变更需要已发布的模型池基础版本");
   const previous = scopedBase?.snapshot.models.find((model) => model.kind === entry.kind && model.id === entry.id);
+  if (previous?.catalogState === "retired") entry.catalogState = "retired";
   if (input.table === "cover_models" && !imageCreate && previous) {
     if (string(existing.id) !== legacyId) throw new PlatformConfigurationError("PLATFORM_CONFIGURATION_IMAGE_PHYSICAL_BASE_NOT_FOUND", "无法读取已发布图片目标的物理基线");
     entry = mergePublishedImageEdit(previous, entryFromLegacyRow(input.table, existing), entry);
@@ -490,7 +491,8 @@ export async function stageLegacyModelPoolCatalogState(input: {
   catalogState: "enabled" | "retired";
   changeNote: string;
 }) {
-  const snapshot = await currentModelPoolWithLiveBindings();
+  const published = await readCurrentPlatformConfiguration("model-pool");
+  const snapshot = published?.snapshot ?? await currentModelPoolWithLiveBindings();
   const modelId = legacyModelId(input.table, rawLegacyId(input.table, input.id));
   const next = applyModelPoolCompatibilityMutation(snapshot, {
     action: "set-catalog-state",
@@ -498,7 +500,11 @@ export async function stageLegacyModelPoolCatalogState(input: {
     modelId,
     catalogState: input.catalogState,
   });
-  return { ...(await createMutationCandidate(input.actorId, "model-pool", next, input.changeNote)), modelId };
+  const previous = snapshot.models.find(row => row.id === modelId && row.kind === TABLE_KIND[input.table]);
+  const note = input.catalogState === "retired" && previous
+    ? `${input.changeNote} | ${previous.name} (${previous.modelName}) | ${previous.catalogState} → retired`
+    : input.changeNote;
+  return { ...(await createMutationCandidate(input.actorId, "model-pool", next, note)), modelId };
 }
 
 export async function assertPublishedModelPoolEntry(table: LegacyModelTable, id: string) {

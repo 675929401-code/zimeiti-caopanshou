@@ -682,7 +682,12 @@ export async function completeLlmAttemptResponse(
             : `stream failed: ${terminal.errorCode}`,
         });
         if (terminal.state !== "failed") {
-          enqueue(encoder.encode(`data: ${JSON.stringify({ error: "模型连接中断，未收到完整回复。", code: "LLM_ATTEMPT_RECONCILIATION_REQUIRED", done: false, retry_safe: false })}\n\n`));
+          const knownErrors: Record<string, string> = {
+            LLM_BILLING_FAILED: "模型已响应，但站内积分结算失败。",
+            LLM_ASSISTANT_PERSISTENCE_FAILED: "模型已响应，但回复保存到会话时失败。",
+          };
+          const specific = knownErrors[terminal.errorCode || ""];
+          enqueue(encoder.encode(`data: ${JSON.stringify({ error: specific || "模型连接中断，未收到完整回复。", code: specific ? terminal.errorCode : "LLM_ATTEMPT_RECONCILIATION_REQUIRED", done: false, retry_safe: false })}\n\n`));
         }
         close();
       } catch (error) {

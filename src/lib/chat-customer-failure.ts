@@ -25,9 +25,11 @@ export function knownChatFailureMessage(value: unknown): string | null {
     return "模型服务暂不可用（上游返回 503），本次未收到完整回复。";
   }
   if (/RESULT_UNKNOWN|RECONCILIATION_REQUIRED|最终结果暂未确认/u.test(`${code} ${detail}`)) {
-    return "与模型通道的连接中断，最终结果暂未确认。原请求已保留，请先查看聊天记录，避免重复发送。";
+    return "模型连接中断，未收到完整回复。";
   }
   const messages: Record<string, string> = {
+    LLM_BILLING_FAILED: "模型已响应，但站内积分结算失败。",
+    LLM_ASSISTANT_PERSISTENCE_FAILED: "模型已响应，但回复保存到会话时失败。",
     LLM_UPSTREAM_MODEL_UNAVAILABLE: "当前通道未提供所选模型，请管理员核对型号和通道权限。",
     MODEL_PENDING_ACTIVATION: "平台未能向这个智能体绑定的模型发送消息。请联系管理员检查模型配置，修复后可重新发送。",
     MODEL_ADMISSION_READ_FAILED: "平台暂时读不到这个模型的配置，请稍后再试。",

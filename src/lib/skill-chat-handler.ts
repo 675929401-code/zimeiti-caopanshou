@@ -22,6 +22,9 @@
  */
 
 import type { ChatRequest, LLMProxy } from "@/lib/llm-proxy";
+import { getSupabaseClient } from "@/storage/database/supabase-client";
+import { requireAssistantPersistence } from "@/lib/server/agent-chat-prompt-authority";
+import { SseEventStreamDecoder } from "@/lib/sse-stream-decoder";
 import { executeToolCalls, type ToolCall } from "./skill-executor";
 import {
   settleLlmUsage,
@@ -129,6 +132,24 @@ export async function handleSkillChat(
         }
       };
 
+      const saveAnswer = async (content: string, reasoning = "") => {
+        if (!ctx.conversationId) return true;
+        const id = crypto.randomUUID();
+        try {
+          await requireAssistantPersistence(getSupabaseClient().from("conversation_messages").insert({
+            id, conversation_id: ctx.conversationId, user_id: ctx.verifiedUserId,
+            agent_id: ctx.agentId, role: "assistant", content, reasoning_content: reasoning,
+            created_at: new Date(Date.now() + 1).toISOString(),
+          }));
+        } catch {
+          safeEnqueue(sseData(JSON.stringify({ error: "回复已生成，但保存到会话时失败。", code: "LLM_ASSISTANT_PERSISTENCE_FAILED", done: false })));
+          safeClose();
+          return false;
+        }
+        safeEnqueue(sseData(JSON.stringify({ type: "message_persisted", role: "assistant", conversation_id: ctx.conversationId, message_id: id })));
+        return true;
+      };
+
       try {
         // 发送初始心跳
         safeEnqueue(sseHeartbeat());
@@ -161,6 +182,11 @@ export async function handleSkillChat(
           completion_tokens: Math.ceil((firstContent.length + (firstResult.reasoning_content?.length || 0)) / 2),
           cached_tokens: 0,
         };
+        if (!toolCalls?.length && !firstContent.trim()) {
+          safeEnqueue(sseData(JSON.stringify({ code: "LLM_EMPTY_RESPONSE", error: "模型没有返回正文。", done: false })));
+          safeClose();
+          return;
+        }
         const firstSettlement = await settleLlmUsage(
           ctx.verifiedUserId,
           `${ctx.agentName || "unknown"}(技能识别)`,
@@ -183,6 +209,7 @@ export async function handleSkillChat(
           console.log(`[SkillChat] 无 tool_calls，直接输出内容 (${firstContent.length} 字符)`);
           stopHeartbeat();
 
+          if (!await saveAnswer(firstContent, firstResult.reasoning_content || "")) return;
           // 发送推理内容
           if (firstResult.reasoning_content) {
             const reasoningChunk = {
@@ -291,6 +318,7 @@ export async function handleSkillChat(
 
         // 最终回答必须在结算成功前继续缓冲；心跳和进度事件负责保活。
         let secondContent = "";
+        let secondReasoning = "";
         let secondUsage: { prompt_tokens: number; completion_tokens: number; cached_tokens: number; cache_write_tokens?: number } | null = null;
         const bufferedAnswerChunks: Uint8Array[] = [];
         const secondStream = await proxy.chatStream(secondRequest, {
@@ -308,17 +336,26 @@ export async function handleSkillChat(
               lastProgressChars = secondContent.length;
             }
           },
+          onReasoning: (text) => { secondReasoning += text; },
           onUsage: (usage) => { secondUsage = usage; },
         });
 
+        const decoder = new SseEventStreamDecoder();
+        const bufferEvent = (data: string) => {
+          if (!data || data.trim() === "[DONE]") return;
+          const payload = JSON.parse(data);
+          if (payload.error) throw new Error("技能模型返回错误，未能完成回复。");
+          bufferedAnswerChunks.push(sseData(data));
+        };
         await secondStream.pipeTo(new WritableStream({
           write(chunk) {
             // Never expose a paid skill answer before atomic settlement.
             // The server consumes the full upstream response even if the
             // browser disconnects, so disconnecting cannot waive the charge.
-            bufferedAnswerChunks.push(chunk.slice());
+            for (const event of decoder.push(chunk)) bufferEvent(event.data);
           },
           async close() {
+            for (const event of decoder.finish()) bufferEvent(event.data);
             if (!secondContent) {
               safeEnqueue(sseData(JSON.stringify({
                 error: "技能整合模型未返回内容",
@@ -352,6 +389,7 @@ export async function handleSkillChat(
                   billingSnapshot: ctx.selectedModelBillingSnapshot,
                 },
               );
+              if (!await saveAnswer(secondContent, secondReasoning)) return;
               for (const chunk of bufferedAnswerChunks) {
                 if (!safeEnqueue(chunk)) break;
               }

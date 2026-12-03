@@ -134,7 +134,7 @@ async function scenario(mode: Mode) {
     assert.equal(input, "", `${mode}: must not restore submitted text as unsent`);
     assert.equal(editing, null, `${mode}: must not restore the old edit operation`);
     assert.equal(warnings.length, 0, `${mode}: no misleading not-sent warning`);
-    assert.ok(actions.some(action => action.type === "MARK_MESSAGE_ERROR" && /最终结果暂未确认/u.test(String((action.payload as { error?: unknown })?.error))), `${mode}: visible unknown error remains`);
+    assert.ok(actions.some(action => action.type === "MARK_MESSAGE_ERROR" && /未收到完整回复/u.test(String((action.payload as { error?: unknown })?.error))), `${mode}: visible unknown error remains`);
   }
   if (mode === "stop-before-send" || mode === "site402") {
     assert.equal(input, "A", `${mode}: preserve the draft after a confirmed local stop or no-credit rejection`);
@@ -162,8 +162,8 @@ async function main() {
   for (const mode of ["success", "unknown", "eof", "network", "watchdog", "stop-before-send", "stop-awaiting-headers", "stop-after-admission", "balance", "site402", "relay402", "untyped402"] as Mode[]) await scenario(mode);
   assert.equal(classifyError({ code: "LLM_UPSTREAM_RESULT_UNKNOWN", message: "balance" }).class, "network");
   assert.equal(classifyError({ code: "LLM_UPSTREAM_BALANCE", message: "LLM_UPSTREAM_RESULT_UNKNOWN" }).class, "network");
-  assert.match(knownChatFailureMessage({ code: "LLM_UPSTREAM_BALANCE", error: "LLM_UPSTREAM_RESULT_UNKNOWN" }) || "", /最终结果暂未确认/u);
-  assert.match(knownChatFailureMessage({ code: "LLM_UPSTREAM_BALANCE", error: { code: "LLM_UPSTREAM_RESULT_UNKNOWN" } }) || "", /最终结果暂未确认/u);
+  assert.match(knownChatFailureMessage({ code: "LLM_UPSTREAM_BALANCE", error: "LLM_UPSTREAM_RESULT_UNKNOWN" }) || "", /未收到完整回复/u);
+  assert.match(knownChatFailureMessage({ code: "LLM_UPSTREAM_BALANCE", error: { code: "LLM_UPSTREAM_RESULT_UNKNOWN" } }) || "", /未收到完整回复/u);
   for (const code of ["LLM_UPSTREAM_BALANCE", "LLM_UPSTREAM_BILLING", "LLM_UPSTREAM_AUTH", "LLM_UPSTREAM_BUSY", "LLM_UPSTREAM_CONCURRENCY_LIMIT"]) {
     const message = knownChatFailureMessage({ code }) || "";
     assert.ok(message, `stable server code remains readable: ${code}`);

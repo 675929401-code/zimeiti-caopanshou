@@ -158,10 +158,10 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
   const recordedError = message.error?.trim() || "";
   const legacyFailure = !isUser && /^(?:⚠\s*)?(?:与模型通道的连接中断，最终结果暂未确认|回复连接已结束，最终结果暂未确认)/u.test(visibleText);
   const failure = recordedError || (legacyFailure ? visibleText : "");
-  const isOutcomeUnknown = /上游返回 503|(?:最终结果|结果|终态).{0,12}(?:暂未确认|不明)|避免重复发送|禁止重复提交|RECONCILIATION_REQUIRED|RESULT_UNKNOWN/u.test(failure);
+  const isOutcomeUnknown = /未收到完整回复|站内积分结算失败|回复保存到会话时失败|上游返回 503|(?:最终结果|结果|终态).{0,12}(?:暂未确认|不明)|避免重复发送|禁止重复提交|RECONCILIATION_REQUIRED|RESULT_UNKNOWN/u.test(failure);
   const canRetrySafely = Boolean(onRetry && !isOutcomeUnknown);
   const errorLabel = failure.includes("已停止接收") ? "已停止接收回复。"
-    : isOutcomeUnknown && !failure.includes("上游返回 503") ? "模型连接中断，未收到完整回复。" : failure;
+    : isOutcomeUnknown && !/上游返回 503|站内积分结算失败|回复保存到会话时失败/u.test(failure) ? "模型连接中断，未收到完整回复。" : failure;
   // Some historical clients appended the transport error to the model text.
   // Only strip that exact recorded suffix, preserving any real partial answer.
   const errorOffset = !isUser && failure ? visibleText.lastIndexOf(failure) : -1;

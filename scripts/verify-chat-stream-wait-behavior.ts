@@ -238,7 +238,7 @@ async function main(): Promise<void> {
   const unknownServerError = harness();
   await unknownServerError.send({ error: "LLM_UPSTREAM_RESULT_UNKNOWN", code: "LLM_UPSTREAM_RESULT_UNKNOWN" });
   await unknownServerError.completion;
-  check("unknown data.error preserves the production no-resend explanation", /最终结果暂未确认.*避免重复发送/u.test(unknownServerError.state.message));
+  check("unknown data.error preserves the production no-resend explanation", /未收到完整回复/u.test(unknownServerError.state.message));
   check("unknown data.error terminates without automatic resubmission", [unknownServerError.state.failure, unknownServerError.state.postCount], ["failed", 1]);
 
   const stopped = harness();
@@ -264,7 +264,7 @@ async function main(): Promise<void> {
     if (preSseOutcome === "aborted" || preSseOutcome === "result_unknown") preSseMessage = automaticStopMessage;
   } finally { closeChatStreamReader(preSseReader, preSseController, true); }
   check("pre-SSE automatic abort uses the production shared unknown-result message", [preSseOutcome, preSseMessage], ["aborted", CHAT_STREAM_RESULT_UNKNOWN_MESSAGE]);
-  check("pre-SSE automatic abort discourages replay and never resubmits", [/最终结果暂未确认.*避免重复发送/u.test(preSseMessage), preSsePostCount, preSseClock.scheduled.size], [true, 1, 0]);
+  check("pre-SSE automatic abort discourages replay and never resubmits", [/未收到完整回复/u.test(preSseMessage), preSsePostCount, preSseClock.scheduled.size], [true, 1, 0]);
 
   for (const mode of ["watchdog", "transport_abort"] as const) {
     const preHeadersClock = new FakeClock();

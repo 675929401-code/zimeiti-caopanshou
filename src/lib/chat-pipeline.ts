@@ -52,7 +52,7 @@ export function classifyError(error: unknown): ClassifiedError {
   const diagnostic = `${code} ${msg}`;
   // Unknown execution wins over secondary words such as balance or quota.
   if (/RESULT_UNKNOWN|RECONCILIATION_REQUIRED|最终结果暂未确认/u.test(diagnostic)) {
-    return { class: "network", retryable: false, userMessage: "与模型通道的连接中断，最终结果暂未确认。原请求已保留，请先查看聊天记录，避免重复发送。", shouldCleanup: false };
+    return { class: "network", retryable: false, userMessage: "模型连接中断，未收到完整回复。", shouldCleanup: false };
   }
   if (/\bINSUFFICIENT_CREDITS\b/u.test(diagnostic)) {
     return { class: "billing", retryable: false, userMessage: "站内积分不足，当前无法发起这次回复。请补充站内积分后再试。", shouldCleanup: false };
@@ -86,7 +86,7 @@ export function classifyError(error: unknown): ClassifiedError {
     return {
       class: "network",
       retryable: false,
-      userMessage: "请求已提交，但连接中断，最终结果暂未确认。原请求已保留，请勿重复发送；请刷新后查看聊天记录。",
+      userMessage: "模型连接中断，未收到完整回复。",
       shouldCleanup: false,
     };
   }
