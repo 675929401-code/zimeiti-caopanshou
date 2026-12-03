@@ -50,7 +50,17 @@ export function DiscoveryGallery({ownerKey,onApply,onNavigateCanvas,onNotice,fav
  const [catalog,setCatalog]=useState<Catalog|null>(null),[error,setError]=useState(''),[retry,setRetry]=useState(0),[tab,setTab]=useState('发现'),[selected,setSelected]=useState<DiscoveryItem|null>(null),[liked,setLiked]=useState<string[]>([]);
  const [search,setSearch]=useState('');
  const busyLikes=useRef(new Set<string>()),pendingLikes=useRef(new Map<string,boolean>()),alive=useRef(true),grid=useRef<HTMLDivElement>(null),[gridWidth,setGridWidth]=useState(0),[columnCount,setColumnCount]=useState(5);
- useLayoutEffect(()=>{if(!grid.current)return;const observer=new ResizeObserver(entries=>{setGridWidth(entries[0].contentRect.width);setColumnCount(fixedKind?(entries[0].contentRect.width<340?1:2):window.innerWidth<1024?2:5);});observer.observe(grid.current);return()=>observer.disconnect();},[catalog,fixedKind]);
+ useLayoutEffect(() => {
+  const element = grid.current;
+  if (!element) return;
+  const observer = new ResizeObserver(([entry]) => {
+   const width = entry.contentRect.width;
+   setGridWidth(width);
+   setColumnCount(fixedKind ? (width < 340 ? 1 : 2) : Math.max(1, Math.min(5, Math.floor((width + galleryGap) / (155 + galleryGap)))));
+  });
+  observer.observe(element);
+  return () => observer.disconnect();
+ }, [catalog, fixedKind]);
  useEffect(()=>{alive.current=true;const ac=new AbortController();setError('');request<Catalog>('/api/commerce/v1/discover/home?view=cards',ownerKey,undefined,ac.signal).then(data=>{if(!ac.signal.aborted){setCatalog(data);setLiked(data.likedIds);}}).catch(e=>{if(!ac.signal.aborted)setError(message(e));});return()=>{alive.current=false;ac.abort();};},[ownerKey,retry]);
  const items=useMemo(()=>{
   if(!catalog)return [];const kind=fixedKind||({'视频':'video','图片':'image','画布':'canvas'} as Record<string,DiscoveryKind>)[tab];

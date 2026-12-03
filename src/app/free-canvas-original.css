@@ -3522,3 +3522,7 @@ a.icon-button {
   font-size: 12px;
   line-height: 1.3;
 }
+
+@media (max-width: 1024px) {
+  .free-page { width: 100%; max-width: 100%; min-width: 0; }
+}

@@ -258,13 +258,13 @@ function AnnouncementsPageContent() {
   };
 
   return (
-    <div className="flex h-screen min-w-[1080px] flex-col overflow-hidden bg-[var(--background)]" data-testid="announcement-reading-center">
+    <div className="flex h-dvh min-w-0 flex-col overflow-hidden bg-[var(--background)]" data-testid="announcement-reading-center">
       <SubPageHeader title="公告中心" subtitle="平台规则与服务动态" icon={<Megaphone className="h-5 w-5 text-[var(--primary)]" />} />
 
-      <main className="min-h-0 flex-1 overflow-hidden">
-        <div className="mx-auto flex h-full max-w-7xl flex-col gap-5 px-6 py-6">
-          <section className="grid shrink-0 grid-cols-[minmax(0,1fr)_160px_160px_160px] items-stretch overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
-            <div className="p-6">
+      <main className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
+        <div className="mx-auto flex min-h-full max-w-7xl flex-col gap-4 p-3 sm:p-5 lg:h-full lg:gap-5 lg:p-6">
+          <section className="grid shrink-0 grid-cols-3 lg:grid-cols-[minmax(0,1fr)_160px_160px_160px] items-stretch overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
+            <div className="col-span-3 p-4 lg:col-span-1 lg:p-6">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-[var(--primary)]"><BellRing className="h-4 w-4" /> Platform bulletin</div>
               <h1 className="mt-2 text-2xl font-bold text-[var(--foreground)]">重要信息，一处读完</h1>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted-foreground)]">集中查看平台规则、功能升级、服务安排和运营通知。左侧快速定位，右侧保持完整阅读上下文。</p>
@@ -289,8 +289,8 @@ function AnnouncementsPageContent() {
           ) : announcements.length === 0 ? (
             <div className="grid min-h-0 flex-1 place-items-center rounded-3xl border border-dashed border-[var(--border)] bg-[var(--card)] text-sm text-[var(--muted-foreground)]">暂无公告</div>
           ) : (
-            <section className="grid min-h-0 flex-1 grid-cols-[390px_minmax(0,1fr)] gap-5">
-              <aside className="flex min-h-0 flex-col overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
+            <section className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[390px_minmax(0,1fr)] gap-5">
+              <aside className="flex max-h-[50dvh] min-h-0 lg:max-h-none flex-col overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
                 <div className="border-b border-[var(--border)] p-4">
                   <div className="relative">
                     <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />

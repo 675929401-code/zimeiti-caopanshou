@@ -312,3 +312,21 @@
 .workspaceTabs { display: flex; gap: 6px; }
 .root .workspaceTabs button { padding: 6px 12px; border-color: transparent; font-size: 13px; }
 .root .workspaceTabs button[aria-pressed="true"] { border-color: var(--cw-border); background: var(--cw-accent-soft); color: var(--cw-accent-ink); font-weight: 600; }
+
+@media (max-width: 960px) {
+  .root { overflow-y: auto; }
+  .root .workspace { display: flex; flex: none; flex-direction: column; overflow: visible; }
+  .root .scenarios { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .root .scenarios button { min-width: 0; }
+  .root .workflow, .root .headerActions { flex-wrap: wrap; }
+  .root .editorBody { overflow: visible; flex: auto; scrollbar-gutter: auto; }
+  .root .stage { flex: auto; min-height: 260px; }
+  .root .historyPanel { max-width: min(100%, 460px); }
+}
+@media (max-width: 640px) {
+  .root .scenarios { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .root .titleControls, .root .styleChoices { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .root .reviewGrid { grid-template-columns: minmax(0,1fr); }
+  .root .editorBody, .root .actionFooter { padding: 14px; }
+  .root .previewBottom, .root .resultActions, .root .reviewFooter { flex-wrap: wrap; }
+}

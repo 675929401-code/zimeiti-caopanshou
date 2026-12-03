@@ -18,7 +18,7 @@ export function StoryboardEditorViewport({ enabled, children }: { enabled: boole
       const height = port.clientHeight;
       // History hides this subtree. Keep its last geometry until it is visible.
       if (!width || !height) return;
-      const scale = Math.min(1, Math.max(0.75, width / 1440));
+      const scale = window.matchMedia("(max-width: 1024px)").matches ? 1 : Math.min(1, Math.max(0.75, width / 1440));
       canvas.style.setProperty("--storyboard-editor-scale", String(scale));
       canvas.style.setProperty("--storyboard-editor-width", `${width / scale}px`);
       canvas.style.setProperty("--storyboard-editor-height", `${height / scale}px`);

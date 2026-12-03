@@ -768,3 +768,15 @@
   font-size: 12px;
   line-height: 1.6;
 }
+
+@media (max-width: 820px) {
+  .sbw-assets-page .sbw-asset-context { padding: 16px; }
+  .sbw-assets-page :is(.sbw-asset-model-controls,.svad-header-row,.svad-header-actions,.svad-library-tools,.svad-create-actions) { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+  .sbw-assets-page .sbw-asset-model-controls > * { max-width: 100%; }
+}
+
+@media (max-width: 820px) {
+  .sbw-assets-page .svad-page .svad-library-tools { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .sbw-assets-page .svad-library-tools > :first-child { grid-column: 1 / -1; }
+  .sbw-assets-page .svad-library-tools :is(input,select,button) { min-width: 0; max-width: 100%; }
+}

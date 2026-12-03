@@ -6743,3 +6743,38 @@ html[data-theme][data-mode] .sbw-root.sbw-editor .sbw-main :is(
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent);
   background: var(--card);
 }
+
+@media (max-width: 1024px) {
+  html[data-theme][data-mode] .sbw-root.sbw-editor [data-storyboard-viewport] { overflow-y: auto; }
+  html[data-theme][data-mode] .sbw-root.sbw-editor [data-storyboard-canvas] {
+    width: 100%; height: auto; min-height: 100%; zoom: 1;
+  }
+  html[data-theme][data-mode] .sbw-root.sbw-editor :is(.sbw-main [data-storyboard-canvas], .sbw-main) .sbw-body { height: auto; overflow-y: auto; min-width: 0; padding: 8px; }
+  html[data-theme][data-mode] .sbw-root.sbw-editor :is(.sbw-main [data-storyboard-canvas], .sbw-main) .sbw-body > .sbw-shell {
+    display: flex; flex-direction: column; width: 100%; height: auto; overflow: visible; gap: 10px !important;
+  }
+  html[data-theme][data-mode] .sbw-root.sbw-editor :is(.sbw-main [data-storyboard-canvas], .sbw-main) .sbw-body .sbw-model-rail {
+    position: static; flex: none; height: auto; width: 100%; max-height: none;
+    display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: auto; overflow: visible;
+  }
+  html[data-theme][data-mode] .sbw-root.sbw-editor :is(.sbw-main [data-storyboard-canvas], .sbw-main) .sbw-model-section .sbw-model-list {
+    display: flex; flex-direction: row; flex: auto; height: auto; max-height: none; overflow: auto; gap: 6px;
+  }
+  html[data-theme][data-mode] .sbw-root.sbw-editor :is(.sbw-main [data-storyboard-canvas], .sbw-main) .sbw-model-section .sbw-model-list > button {
+    flex: 0 0 auto; width: min(200px,70vw); min-width: 0;
+  }
+  html[data-theme][data-mode] .sbw-root.sbw-editor :is(.sbw-main [data-storyboard-canvas], .sbw-main) .sbw-body .sbw-workspace {
+    flex: none; width: 100%; height: auto; overflow: visible; min-width: 0;
+  }
+  html[data-theme][data-mode] .sbw-root.sbw-editor :is(.sbw-main [data-storyboard-canvas], .sbw-main) .sbw-workspace .sbw-global-toolbar {
+    display: flex !important; flex-flow: column nowrap; height: auto; align-items: stretch; overflow: visible;
+  }
+  html[data-theme][data-mode] .sbw-root.sbw-editor :is(.sbw-main [data-storyboard-canvas], .sbw-main) .sbw-global-toolbar .sbw-toolbar-settings {
+    display: flex !important; flex-flow: row wrap; width: 100%; min-width: 0;
+  }
+  html[data-theme][data-mode] .sbw-root.sbw-editor :is(.sbw-main [data-storyboard-canvas], .sbw-main) .sbw-global-toolbar :is(.sbw-control-group,.sbw-toolbar-actions,.sbw-mode-group) {
+    flex-wrap: wrap !important; justify-content: flex-start; max-width: 100%; min-width: 0;
+  }
+  html[data-theme][data-mode] .sbw-root.sbw-editor :is(.sbw-main [data-storyboard-canvas], .sbw-main) .sbw-workspace .sbw-shot-grid { grid-template-columns: minmax(0,1fr); }
+  html[data-theme][data-mode] .sbw-root.sbw-editor :is(.sbw-main [data-storyboard-canvas], .sbw-main) .sbw-parameter-info { width: 100%; max-height: none; }
+}
