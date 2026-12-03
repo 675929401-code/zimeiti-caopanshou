@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useApp } from "@/contexts/app-context";
@@ -229,7 +230,7 @@ interface CategoryItem {
   sort_order: number;
 }
 
-export function AgentMarketplace() {
+export function AgentMarketplace({ drawerToolSlot, onDrawerNavigate }: { drawerToolSlot?: HTMLElement | null; onDrawerNavigate?: () => void } = {}) {
   const router = useRouter();
   const pathname = usePathname();
   const { state, dispatch, startChat, sendMessage, setPendingPresetMessage, selectConversation } = useApp();
@@ -1653,6 +1654,22 @@ export function AgentMarketplace() {
   const getAgentIcon = (id: string, defaultIcon: string, agentName = "") =>
     resolveAgentAvatarUrl(id, agentName, agentOverrides[id]?.iconUrl || defaultIcon);
 
+  const phoneCategories = categories.filter(category => visibleCatKeys.includes(category.key)
+    && category.key !== "all" && category.key !== FAVORITES_CATEGORY
+    && getCatLabel(category.key, category.label) !== "文案提取");
+  function selectPhoneCategory(key: string) {
+    setActiveCategory(key);
+    setViewFilter("all");
+  }
+
+  const publishedToolbox = publishedNavigation?.find(entry => entry.featureKey === "toolbox" && entry.enabled);
+  const drawerTools = drawerToolSlot && memberPermission.status === "ready" && grantedFeatureKeys.has("toolbox")
+    && (publishedToolbox || (!publishedNavigation && navigationLoaded)) ? createPortal(
+      <Link className="phone-drawer-tools" href={publishedToolbox?.route && publishedToolbox.route !== "/tools" ? publishedToolbox.route : "/tools?tab=text"}
+        onClick={onDrawerNavigate} prefetch={false}>
+        <Wrench size={17} aria-hidden="true" /><span>效率工具</span><small>文案提取等</small>
+      </Link>, drawerToolSlot) : null;
+
   const isAvatarRight = cl.avatarPosition === "right";
   const isAvatarTop = cl.avatarPosition === "top" || cl.avatarPosition === "top-center";
   const isAvatarLeft = cl.avatarPosition === "left";
@@ -1673,7 +1690,9 @@ export function AgentMarketplace() {
   if (isPermissionControlledIdentity && !grantedFeatureKeys.has("marketplace")) {
     return (
       <section className="marketplace-shell h-full overflow-y-auto bg-[var(--background)] px-8 py-8 text-[var(--foreground)]" aria-labelledby="marketplace-preview-title" data-testid="marketplace-access-denied">
-        <div className="mx-auto max-w-5xl">
+        {drawerTools}
+        <p className="phone-catalog-unavailable" role="status">当前账号尚未开通智能体目录。</p>
+        <div className="catalog-access-preview mx-auto max-w-5xl">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h2 id="marketplace-preview-title" className="text-2xl font-semibold">应用广场</h2>
             <InvitationNavLink copy={layoutConfig.invitationNavCopy} />
@@ -1706,6 +1725,7 @@ export function AgentMarketplace() {
     <div data-marketplace-layout={layoutCategoryKey || "global"} data-card-shadow={String(cl.showShadow)}
       data-card-fill={Boolean(cl.cardBg || cl.opacity !== 100)} data-custom-card-bg={cl.cardBg ? "true" : undefined}
       className="marketplace-shell voice-studio-root vs-workbench h-full flex flex-col overflow-hidden bg-[var(--background)]" style={marketplaceShellStyle}>
+      {drawerTools}
       {/* 编辑模式顶部保存栏 */}
       {isAdmin && editMode && (
         <div className="sticky top-0 z-50 flex items-center justify-between px-6 py-2.5 bg-[var(--primary)] text-[var(--primary-foreground)]">
@@ -1746,7 +1766,7 @@ export function AgentMarketplace() {
         </div>
       )}
       {/* 一级导航栏 */}
-      <div className="nav-bar-wrapper relative shrink-0 overflow-x-auto nav-scroll-hide">
+      <div id="marketplace-workbenches" className="nav-bar-wrapper relative shrink-0 overflow-x-auto nav-scroll-hide">
         {/* 导航栏项 */}
         <div className="primary-nav-rail" data-nav-overflow={navOverflow.available ? "true" : "false"}>
           <button
@@ -2242,6 +2262,22 @@ export function AgentMarketplace() {
           </div>
         )}
         <div className="marketplace-category-inner flex min-w-0 flex-nowrap items-center gap-2 px-3 sm:gap-4 sm:px-5">
+          <div className="phone-catalog-tabs" role="group" aria-label="智能体列表">
+            <button type="button" aria-pressed={activeCategory !== FAVORITES_CATEGORY} onClick={() => selectPhoneCategory("all")}>
+              <LayoutGrid size={18} aria-hidden="true" /> 全部
+            </button>
+            <button type="button" aria-pressed={activeCategory === FAVORITES_CATEGORY} onClick={() => selectPhoneCategory(FAVORITES_CATEGORY)}>
+              <Heart size={18} aria-hidden="true" /> 我的收藏
+              {favoritesLoaded && <span aria-hidden="true">{favoriteAgentIds.size}</span>}
+            </button>
+          </div>
+          {activeCategory !== FAVORITES_CATEGORY && phoneCategories.length > 0 && (
+            <select className="phone-catalog-category" aria-label="智能体分类" value={activeCategory}
+              onChange={event => selectPhoneCategory(event.target.value)}>
+              <option value="all">全部分类</option>
+              {phoneCategories.map(category => <option key={category.key} value={category.key}>{getCatLabel(category.key, category.label)}</option>)}
+            </select>
+          )}
           <ScrollArea type="auto" className="marketplace-category-scroll min-w-0 flex-1">
             <div className="flex items-center pb-1.5" style={{ gap: `${cal.tagGap}px` }}>
               {(() => {

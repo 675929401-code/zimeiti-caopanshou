@@ -1,4 +1,7 @@
 import type { NextConfig } from 'next';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const deploymentVersion = process.env.DEPLOYMENT_VERSION?.trim();
 
@@ -291,6 +294,12 @@ const nextConfig: NextConfig = {
     ],
   },
   webpack: (config, { isServer, nextRuntime, webpack, dev }) => {
+    if (config.cache && config.cache.type === 'filesystem') {
+      // A restored CSS module must be compiled with the current palette transform.
+      const palette = readFileSync(resolve(process.cwd(), 'scripts/postcss-phone-palette.cjs'));
+      const paletteVersion = createHash('sha256').update(palette).digest('hex');
+      config.cache.version = (config.cache.version || '') + ':phone-palette:' + paletteVersion;
+    }
     if (isServer && nextRuntime !== 'edge') {
       // This parser is already a Next.js CommonJS bundle. Rebundling breaks its entity decoder.
       const parser = 'next/dist/compiled/node-html-parser';

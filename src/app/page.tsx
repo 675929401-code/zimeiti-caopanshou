@@ -32,7 +32,8 @@ import { useEffect, useCallback, useState, useRef, useSyncExternalStore } from "
 import { PUBLIC_CATALOG_DISPLAY_MS, useMemberPermissions } from "@/components/member-permission-boundary";
 import { FeatureErrorBoundary } from "@/components/feature-error-boundary";
 import { cn } from "@/lib/utils";
-import { Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { usePhoneViewport } from "@/hooks/use-phone-viewport";
+import { ArrowLeft, History, Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { TrialPlanDialog } from "@/components/trial-plan-dialog";
 import { getTitleFontFamily } from "@/types/coze";
 import { consumeSecondaryPageReturn } from "@/lib/marketplace-navigation";
@@ -55,7 +56,7 @@ function ProfilePlaceholder() {
 }
 
 // Hook: 检测是否为移动端
-function useIsMobile(breakpoint = 768) {
+function useIsMobile(breakpoint = 1024) {
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
@@ -81,6 +82,22 @@ export default function Home() {
   const { navigationMenu, status: permissionStatus } = useMemberPermissions();
   const isMobile = useIsMobile();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [drawerToolSlot, setDrawerToolSlot] = useState<HTMLDivElement | null>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const closeMenuButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!isMobile || !sidebarOpen) return;
+    const opener = menuButton.current;
+    closeMenuButton.current?.focus();
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) setSidebarOpen(false);
+    };
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("keydown", onEscape);
+      opener?.focus({ preventScroll: true });
+    };
+  }, [isMobile, sidebarOpen]);
   const [showTrialDialog, setShowTrialDialog] = useState(false);
   const trialDialogOpenRef = useRef(false);
   const deferredTrialDialogRef = useRef(false);
@@ -287,6 +304,44 @@ export default function Home() {
   }, [isMobile]);
 
   const activeView = returnedFromSecondaryPage ? "marketplace" : state.view;
+  const phone = usePhoneViewport();
+  const phoneChat = phone && activeView === "chat" && enteredApp;
+  const shell = useRef<HTMLDivElement>(null);
+  const memberId = state.auth.user?.id;
+  // Keep the same visible list while initial identity is resolving. A real
+  // account change gets a fresh view, including search and scroll position.
+  const lastCatalogOwner = useRef<typeof memberId>(undefined);
+  const [catalogGeneration, setCatalogGeneration] = useState(0);
+  useEffect(() => {
+    if (lastCatalogOwner.current && lastCatalogOwner.current !== memberId) {
+      setCatalogGeneration(value => value + 1);
+    }
+    lastCatalogOwner.current = memberId;
+  }, [memberId]);
+  const [visitedCatalogOwner, setVisitedCatalogOwner] = useState<typeof memberId>();
+  useEffect(() => {
+    if (!phone || !enteredApp || !memberId) setVisitedCatalogOwner(undefined);
+    else if (activeView === "marketplace") setVisitedCatalogOwner(memberId);
+  }, [phone, enteredApp, memberId, activeView]);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const element = shell.current;
+    if (!phoneChat || !viewport || !element) return;
+    const resize = () => {
+      if (viewport.scale === 1) element.style.setProperty("--phone-chat-height", Math.min(window.innerHeight, viewport.height) + "px");
+    };
+    resize();
+    viewport.addEventListener("resize", resize);
+    return () => {
+      viewport.removeEventListener("resize", resize);
+      element.style.removeProperty("--phone-chat-height");
+    };
+  }, [phoneChat]);
+
+  const conversation = phoneChat ? state.conversations.find(item => item.id === state.activeConversationId) : undefined;
+  const chatTitle = conversation?.agentName || "智能体对话";
+  const phoneCatalog = phone && (activeView === "marketplace" || (phoneChat && !!memberId && visitedCatalogOwner === memberId));
   const sidebarBaseWidth = state.sidebarWidth || 300;
   const desktopSidebarWidth = sidebarBaseWidth + (!isMobile ? DESKTOP_SIDEBAR_EXTRA_WIDTH : 0);
 
@@ -304,16 +359,20 @@ export default function Home() {
   }
 
   return (
-    <div className="app-shell h-screen overflow-clip bg-[var(--background)]">
+    <div ref={shell} data-phone-chat={phoneChat || undefined} className="app-shell h-screen overflow-clip bg-[var(--background)]">
       {/* 移动端汉堡菜单按钮 */}
       {isMobile && (
-        <button
-          className="mobile-menu-btn"
-          onClick={() => setSidebarOpen(!sidebarOpen)}
-          aria-label="打开菜单"
-        >
-          {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-        </button>
+        <header className="compact-workbench-header" inert={sidebarOpen}>
+          {phoneChat && <>
+            <button type="button" className="phone-chat-back" aria-label="返回应用广场" onClick={() => dispatch({ type: "SET_ACTIVE_VIEW", payload: "marketplace" })}><ArrowLeft size={21} /></button>
+            <h1 title={chatTitle}>{chatTitle}</h1>
+          </>}
+          <button ref={menuButton} className="mobile-menu-btn" type="button" onClick={() => setSidebarOpen(open => !open)}
+            aria-label={sidebarOpen ? "关闭菜单" : phoneChat ? "对话历史" : "打开菜单"} aria-expanded={sidebarOpen} aria-controls="workbench-navigation">
+            {sidebarOpen ? <X className="w-5 h-5" /> : phoneChat ? <History className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+          {!phoneChat && <strong>{activeView === "chat" ? "AI 对话" : activeView === "profile" ? "个人中心" : "应用广场"}</strong>}
+        </header>
       )}
 
       {/* 桌面端侧边栏 — fixed 定位 + translate-x 滑动动画（对标参考站） */}
@@ -363,10 +422,14 @@ export default function Home() {
             onClick={() => setSidebarOpen(false)}
           />
           {/* 侧边栏抽屉 */}
-          <div
+          <div id="workbench-navigation" role="dialog" aria-label="应用广场菜单" aria-modal={sidebarOpen || undefined} inert={!sidebarOpen}
             className="sidebar-drawer fixed top-0 left-0 z-50 h-full"
             data-state={sidebarOpen ? "open" : "closed"}
           >
+            <div className="compact-drawer-actions">
+              <div ref={setDrawerToolSlot} />
+              <button ref={closeMenuButton} type="button" aria-label="关闭菜单" onClick={() => setSidebarOpen(false)}><X size={18} /></button>
+            </div>
             <FeatureErrorBoundary moduleName="侧边导航栏">
               <AppSidebar isMobile onNavigate={handleSidebarNavigate} />
             </FeatureErrorBoundary>
@@ -375,17 +438,24 @@ export default function Home() {
       )}
 
       {/* 主内容区 — padding-left 避让 + 平滑过渡（对标参考站 transition-[padding]） */}
-      <main
+      <main inert={isMobile && sidebarOpen}
         className="app-main-stage h-screen overflow-hidden transition-[padding] duration-500 ease-in-out"
         style={{
           paddingLeft: (!isMobile && !isSidebarCollapsed) ? `${desktopSidebarWidth}px` : "0px",
         }}
       >
-        <div key={activeView} className="animate-content-reveal h-full overflow-hidden">
+        {phoneCatalog && (
+          <div key={catalogGeneration} hidden={activeView !== "marketplace"} className="h-full overflow-hidden">
+            <FeatureErrorBoundary moduleName="智能体市场">
+              <AgentMarketplace drawerToolSlot={drawerToolSlot} onDrawerNavigate={handleSidebarNavigate} />
+            </FeatureErrorBoundary>
+          </div>
+        )}
+        {(!phoneCatalog || activeView !== "marketplace") && <div key={activeView} className="animate-content-reveal h-full overflow-hidden">
           <FeatureErrorBoundary moduleName={activeView === "chat" ? "AI对话" : activeView === "profile" ? "个人中心" : "智能体市场"}>
-            {activeView === "chat" ? <ChatView /> : activeView === "profile" ? <ProfilePlaceholder /> : <AgentMarketplace />}
+            {activeView === "chat" ? <ChatView /> : activeView === "profile" ? <ProfilePlaceholder /> : <AgentMarketplace drawerToolSlot={drawerToolSlot} onDrawerNavigate={handleSidebarNavigate} />}
           </FeatureErrorBoundary>
-        </div>
+        </div>}
       </main>
 
       {/* 试用套餐提示弹窗 */}
