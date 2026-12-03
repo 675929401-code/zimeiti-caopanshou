@@ -401,7 +401,7 @@ export function responseForLlmAttemptClaim(claim: Exclude<LlmRequestAttemptClaim
   const reconciliation = claim.action === "reconciliation_required";
   return new Response(JSON.stringify({
     error: reconciliation
-      ? "这条对话的结果暂未确认，原请求已保留。请稍后查看聊天记录。"
+      ? "模型连接中断，未收到完整回复。"
       : "该对话请求正在由另一实例处理，本次不会重复调用模型",
     code: reconciliation ? "LLM_ATTEMPT_RECONCILIATION_REQUIRED" : "LLM_ATTEMPT_IN_PROGRESS",
     retryable: false,
@@ -510,7 +510,7 @@ function streamTerminalState(frames: ReturnType<typeof inspectLlmSseFrame>[]): {
   const knownFailure = frames.find((frame) => frame.errorCode && [
     "LLM_UPSTREAM_ERROR", "LLM_UPSTREAM_BALANCE", "LLM_UPSTREAM_BILLING", "LLM_UPSTREAM_AUTH",
     "LLM_UPSTREAM_BUSY", "LLM_UPSTREAM_CONCURRENCY_LIMIT", "LLM_UPSTREAM_TIMEOUT", "LLM_UPSTREAM_CONTENT_REJECTED",
-    "LLM_STREAM_INTERRUPTED",
+    "LLM_STREAM_INTERRUPTED", "LLM_UPSTREAM_MODEL_UNAVAILABLE",
   ].includes(frame.errorCode));
   if (knownFailure) {
     // These errors are emitted before settlement by the stream handler. Preserve
@@ -558,7 +558,7 @@ export async function completeLlmAttemptResponse(
         if (saved.resultReference) outgoing.set("X-LLM-Result-Reference", saved.resultReference);
         return new Response(raw, { status: response.status, headers: outgoing });
       } catch {
-        return frozenResponse(execution, "回复已生成，保存结果暂未确认。请稍后查看聊天记录。");
+        return frozenResponse(execution, "回复已生成，保存时出错。");
       }
     }
     const definitive = response.status >= 400 && response.status < 500 && ![408, 425, 429].includes(response.status);
@@ -570,7 +570,7 @@ export async function completeLlmAttemptResponse(
         errorCode: definitive ? "LLM_DEFINITIVE_FAILURE" : "LLM_RESPONSE_TERMINAL_UNKNOWN",
         errorMessage: raw.slice(0, 500),
       });
-      if (!definitive) return frozenResponse(execution, "这条对话的结果暂未确认，原请求已保留。请稍后查看聊天记录。");
+      if (!definitive) return frozenResponse(execution, "模型连接中断，未收到完整回复。");
       const outgoing = new Headers(response.headers);
       outgoing.set("Cache-Control", "no-store");
       outgoing.set("X-LLM-Attempt-Id", execution.record.recordId);
@@ -682,7 +682,12 @@ export async function completeLlmAttemptResponse(
             : `stream failed: ${terminal.errorCode}`,
         });
         if (terminal.state !== "failed") {
-          enqueue(encoder.encode(`data: ${JSON.stringify({ error: "这次回复未完成，最终结果暂未确认。原请求已保留，请先查看聊天记录，避免重复发送。", code: "LLM_ATTEMPT_RECONCILIATION_REQUIRED", done: false, retry_safe: false })}\n\n`));
+          const knownErrors: Record<string, string> = {
+            LLM_BILLING_FAILED: "模型已响应，但站内积分结算失败。",
+            LLM_ASSISTANT_PERSISTENCE_FAILED: "模型已响应，但回复保存到会话时失败。",
+          };
+          const specific = knownErrors[terminal.errorCode || ""];
+          enqueue(encoder.encode(`data: ${JSON.stringify({ error: specific || "模型连接中断，未收到完整回复。", code: specific ? terminal.errorCode : "LLM_ATTEMPT_RECONCILIATION_REQUIRED", done: false, retry_safe: false })}\n\n`));
         }
         close();
       } catch (error) {
@@ -693,7 +698,7 @@ export async function completeLlmAttemptResponse(
           errorMessage: error instanceof Error ? error.message : "unknown",
         }).catch(() => undefined);
         try {
-          enqueue(encoder.encode(`data: ${JSON.stringify({ error: "回复中断，最终结果暂未确认。原请求已保留，请稍后查看聊天记录。", code: "LLM_ATTEMPT_RECONCILIATION_REQUIRED", done: false })}\n\n`));
+          enqueue(encoder.encode(`data: ${JSON.stringify({ error: "回复中断，未能保存完整内容。", code: "LLM_ATTEMPT_RECONCILIATION_REQUIRED", done: false })}\n\n`));
           close();
         } catch {
           // Client disconnected; the durable row remains fail-closed.

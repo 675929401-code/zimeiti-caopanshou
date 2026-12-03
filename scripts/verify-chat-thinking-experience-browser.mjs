@@ -200,7 +200,7 @@ export async function main(args = []) {
             outcome.screenshots.push(await screenshot(page, `${id}-completed-expanded.png`));
           } else {
             await enqueue(page, { error: 'synthetic connection uncertainty', code: 'LLM_UPSTREAM_RESULT_UNKNOWN' });
-            await page.getByText('与模型通道的连接中断，最终结果暂未确认。原请求已保留，请先查看聊天记录，避免重复发送。', { exact: false }).first().waitFor({ state: 'visible' });
+            await page.getByText('模型连接中断，未收到完整回复。', { exact: false }).first().waitFor({ state: 'visible' });
             await page.getByRole('button', { name: '发送消息', exact: true }).waitFor({ state: 'visible' });
             await assertExpanded(page, false);
             assert.equal((await toggle.innerText()).trim(), '思考内容', 'INTERRUPTED_REASONING_MUST_NOT_CLAIM_COMPLETION');

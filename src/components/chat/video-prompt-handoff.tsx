@@ -1,7 +1,7 @@
 "use client";
 
-import { forwardRef, useImperativeHandle, useRef } from 'react';
-import { Film } from 'lucide-react';
+import { forwardRef, useId, useImperativeHandle, useRef, useState } from 'react';
+import { ChevronDown, LayoutGrid } from 'lucide-react';
 import { toast } from 'sonner';
 import { useApp } from '@/contexts/app-context';
 import { readBrowserWorkbenchIdentity } from '@/lib/workbench-user-storage';
@@ -18,6 +18,9 @@ export const VideoPromptHandoff = forwardRef<VideoPromptHandoffHandle, {
   message: DraftMessage; conversationId?: string; ownerUserId?: string;
 }>(function VideoPromptHandoff({ message, conversationId, ownerUserId }, ref) {
   const { state } = useApp();
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
   const latest = useRef(state); latest.current = state;
   const dispatched = useRef(false);
   const send = (codeBlockIndex?: number, expectedCodeText?: string) => {
@@ -49,9 +52,23 @@ export const VideoPromptHandoff = forwardRef<VideoPromptHandoffHandle, {
     } catch (error) { toast.error(error instanceof Error ? error.message : '推送失败，请手动复制提示词。'); }
   };
   useImperativeHandle(ref, () => ({ send }));
-  return <button type="button" onClick={() => send()}
-    className="chat-message-action inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-    title="将当前回复的视频提示词作为草稿推送至视频创作" aria-label="推送回复至视频创作">
-    <Film className="h-3.5 w-3.5" /><span className="text-[11px]">视频创作</span>
-  </button>;
+  return <div className="relative" onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+  }} onKeyDown={event => {
+    if (event.key === 'Escape' && open) {
+      setOpen(false);
+      toggle.current?.focus();
+    }
+  }}>
+    <button ref={toggle} type="button" aria-expanded={open} aria-controls={panelId} title="创作工具" aria-label="创作工具"
+      className="chat-message-action inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+      onClick={() => setOpen(value => !value)}>
+      <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+      <ChevronDown className={open ? "h-3 w-3 rotate-180" : "h-3 w-3"} aria-hidden="true" />
+    </button>
+    <div id={panelId} hidden={!open} className="absolute left-0 top-full z-20 mt-1 w-max rounded-md border border-[var(--border)] bg-[var(--card)] p-1 shadow-md">
+      <button type="button" className="rounded px-3 py-2 text-sm hover:bg-[var(--muted)]"
+        onClick={() => { setOpen(false); toggle.current?.focus(); send(); }}>推送回复至视频创作</button>
+    </div>
+  </div>;
 });

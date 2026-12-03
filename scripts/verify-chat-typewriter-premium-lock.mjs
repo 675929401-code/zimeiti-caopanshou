@@ -68,12 +68,13 @@ const helpers = appContext.slice(appContext.indexOf('const TYPEWRITER_MIN_STEP')
 const scheduler = appContext.slice(appContext.indexOf('  const streamingRafRef ='), appContext.indexOf('  const sendImageGenMessage ='));
 const stopCallback = appContext.slice(appContext.indexOf('  const abortCurrentStream ='), appContext.indexOf('  // ---- LLM (OpenAI-compatible) message sending ----'));
 assert.equal([...appContext.matchAll(/await settleTypewriterUpdate\([^\n]+, controller\.signal\);/gu)].length, 3, 'ALL_THREE_STREAM_CALLERS_MUST_PASS_SIGNAL');
-function harness() {
+function harness(hiddenTab = false) {
   let now = 0, id = 0;
   const raf = new Map(), timers = new Map(), paints = [], actions = [];
   const controllers = new Map();
   const state = { conversations: [], isStreaming: true };
   const context = vm.createContext({
+    document: { hidden: hiddenTab },
     Intl, console, performance: { now: () => now },
     useRef: current => ({ current }), useCallback: callback => callback, useEffect: () => {},
     knownChatFailureMessage: () => null,
@@ -163,8 +164,8 @@ const terminal = harness(), terminalSignal = trackedController(); terminal.api.t
 const done = terminal.api.settleTypewriterUpdate(payload('中'.repeat(240)), terminalSignal.controller.signal); terminal.drain(); await done;
 assert.equal(terminal.timers.size, 0); assert.equal(terminal.paints.at(-1).content.length, 240); assert.equal(terminalSignal.listeners.size, 0);
 // Background/suspended RAF has an explicit finite fallback and cleans handles.
-const hidden = harness(), hiddenSignal = trackedController(); hidden.api.throttledDispatchUpdate(payload('中'.repeat(240)));
-const hiddenDone = hidden.api.settleTypewriterUpdate(payload('中'.repeat(240)), hiddenSignal.controller.signal); hidden.advanceTimeout(); await hiddenDone;
+const hidden = harness(true), hiddenSignal = trackedController(); hidden.api.throttledDispatchUpdate(payload('中'.repeat(240)));
+const hiddenDone = hidden.api.settleTypewriterUpdate(payload('中'.repeat(240)), hiddenSignal.controller.signal); await hiddenDone; assert.equal(hidden.timers.size, 0, 'HIDDEN_DOCUMENT_MUST_COMMIT_WITHOUT_A_FRAME');
 assert.equal(hidden.raf.size, 0); assert.equal(hidden.paints.at(-1).content.length, 240); assert.equal(hiddenSignal.listeners.size, 0);
 const cancelled = harness(), cancelledSignal = trackedController(); cancelled.api.throttledDispatchUpdate(payload('中'.repeat(240)));
 const cancelDone = cancelled.api.settleTypewriterUpdate(payload('中'.repeat(240)), cancelledSignal.controller.signal); cancelled.api.resetTypewriterState(payload('')); await cancelDone;

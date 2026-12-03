@@ -41,6 +41,7 @@
  * 5. 干净的错误隔离：代理层错误不影响系统
  */
 
+import { chatConnectionOptions } from "./chat-connection";
 import { createHash } from "node:crypto";
 import type { ProxyConfig, ProxyResult, StreamCallbacks, ChatRequest } from "./types";
 import { SseEventStreamDecoder, type DecodedSseEvent } from "../sse-stream-decoder";
@@ -164,6 +165,7 @@ export class LLMProxy {
         let fetchResponse: Response;
         try {
           fetchResponse = await fetch(url, {
+            ...chatConnectionOptions,
             method: "POST",
             headers,
             body: serializedBody,

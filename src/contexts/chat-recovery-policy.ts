@@ -18,7 +18,7 @@ export function settledChatPersistenceWarning(value: unknown): string | null {
   return '回复已生成并结算，聊天记录保存状态待恢复。请保留当前回复并刷新历史核对，勿重复发送。';
 }
 
-export const CHAT_STREAM_RESULT_UNKNOWN_MESSAGE = '回复连接已结束，最终结果暂未确认。原请求已保留，请先查看聊天记录，避免重复发送。';
+export const CHAT_STREAM_RESULT_UNKNOWN_MESSAGE = '模型连接中断，未收到完整回复。';
 
 /** Progress is cumulative output evidence; heartbeats never advance it. */
 export function advanceChatGenerationProgress(previous: number, received: unknown): number {

@@ -766,10 +766,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // 如果缓存已经提供了消息，跳过网络请求
         if (activeConv?.messagesLoaded && activeConv.messages.length > 0) {
           // 缓存恢复的消息已经可用，但仍异步从服务端刷新以确保最新
+          const loadGeneration = messageLoadGenerationRef.current.get(savedActiveId);
           fetch(`/api/conversations/history?id=${savedActiveId}`, { headers, signal })
             .then(r => r.ok ? r.json() : null)
             .then(msgData => {
-              if (!msgData || !isCurrentRequest()) return;
+              if (!msgData || !isCurrentRequest() || loadGeneration !== messageLoadGenerationRef.current.get(savedActiveId) || pendingSendConversationIdsRef.current.has(savedActiveId) || streamingConvIdsRef.current.has(savedActiveId)) return;
               saveRecoveredReply(token, savedActiveId, msgData.conversation?.replyStatus);
               const serverMessages = mapHistoryMessagesWithAttemptStatus(msgData.conversation?.messages || msgData.messages || []);
               if (serverMessages.length > 0) {
@@ -895,7 +896,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const conv = conversationsRef.current.find(c => c.id === conversationId);
     const hasActiveSend = () => pendingSendConversationIdsRef.current.has(conversationId)
       || streamingConvIdsRef.current.has(conversationId);
-    if (!conv || (!checkReply && conv.messagesLoaded) || (checkReply && hasActiveSend())) return false;
+    if (!conv || (!checkReply && conv.messagesLoaded) || hasActiveSend()) return false;
 
     const generation = (messageLoadGenerationRef.current.get(conversationId) || 0) + 1;
     messageLoadGenerationRef.current.set(conversationId, generation);
@@ -916,7 +917,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch(`/api/conversations/history?id=${encodeURIComponent(conversationId)}`, { headers });
       if (res.ok) {
         const data = await res.json();
-        if (!isCurrentRequest() || (checkReply && hasActiveSend())) return false;
+        if (!isCurrentRequest() || hasActiveSend()) return false;
         const latestConversation = conversationsRef.current.find((item) => item.id === conversationId);
         if (!latestConversation) return false;
         const replyStatus = data.conversation?.replyStatus;
@@ -1356,6 +1357,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       try {
 
+      messageLoadGenerationRef.current.set(convId, (messageLoadGenerationRef.current.get(convId) || 0) + 1);
+      saveRecoveredReply(state.auth.token, convId, null);
       // Regeneration is another attempt. Limit its request context without
       // deleting the original reply while admission, generation or saving can fail.
       const branchMessages = chatBranchContext(conversation.messages, branch?.truncateFromMessageId);
@@ -1696,7 +1699,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (knownFailure) return knownFailure;
     const detail = value instanceof Error ? value.message : typeof value === "string" ? value : JSON.stringify(value || "");
     if (value instanceof TypeError || /RESULT_UNKNOWN|RECONCILIATION_REQUIRED|结果暂未确认/i.test(detail)) {
-      return "与模型通道的连接中断，最终结果暂未确认。原请求已保留，请先查看聊天记录，避免重复发送。";
+      return "模型连接中断，未收到完整回复。";
     }
     if (/PROMPT_INJECTION_BLOCKED|安全防护拦截|内部设定/i.test(detail)) {
       return "这个问题涉及智能体内部设定，已由安全防护正常拦截；你可以继续提出业务问题。";
@@ -1726,7 +1729,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return "这次回复中断，尚未生成完整文案，请稍后再试。";
     }
     if (/Failed to fetch|NetworkError|network error|网络连接异常/i.test(detail)) {
-      return "与模型通道的连接中断，最终结果暂未确认。原请求已保留，请先查看聊天记录，避免重复发送。";
+      return "模型连接中断，未收到完整回复。";
     }
     return "当前智能体暂时无法完成回复，请稍后重试。";
   };
@@ -1958,7 +1961,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         dispatch({ type: "UPDATE_MESSAGE", payload });
         finish("settle-aborted");
       };
-      if (signal?.aborted) {
+      if (signal?.aborted || document.hidden) {
         onAbort();
         return;
       }
@@ -2049,6 +2052,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       branch?: { persistUserMessage?: boolean; truncateFromMessageId?: string; appendUserMessage?: boolean }
     ) => {
       let fullContent = "";
+      const tokenAtSend = safeGet(STORAGE_KEYS.AUTH_TOKEN);
       let continueAfterDisconnect = false;
       let awaitingResponseHeaders = false;
       let responseErrorMessage: string | null = null;
@@ -2209,7 +2213,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               window.dispatchEvent(new CustomEvent("insufficient-balance", { detail: { mode: "credits", message: errData.error } }));
             }
             responseErrorMessage = knownChatFailureMessage(errData) || "账户额度或计费状态暂不可用，请核对站内积分，或联系管理员检查模型中转通道。";
-            resultUnknown = /最终结果暂未确认/u.test(responseErrorMessage);
+            resultUnknown = /最终结果暂未确认|未收到完整回复/u.test(responseErrorMessage);
             throw new Error(responseErrorMessage);
           }
           if (res.status === 403) {
@@ -2234,7 +2238,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               window.dispatchEvent(new CustomEvent("membership-required"));
             }
             responseErrorMessage = customerStreamError(errData);
-            resultUnknown = /最终结果暂未确认/u.test(responseErrorMessage);
+            resultUnknown = /最终结果暂未确认|未收到完整回复/u.test(responseErrorMessage);
             throw new Error(responseErrorMessage);
           }
           if (res.status === 429) {
@@ -2247,7 +2251,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const errData = await res.json().catch(() => ({}));
           const detail = errData.error ? errData : res.status;
           responseErrorMessage = customerStreamError(detail);
-          resultUnknown = /最终结果暂未确认/u.test(responseErrorMessage);
+          resultUnknown = /最终结果暂未确认|未收到完整回复/u.test(responseErrorMessage);
           throw new Error(responseErrorMessage);
         }
 
@@ -2315,7 +2319,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     responseFailed = true;
                     const errMsg = typeof data.error === 'string' ? data.error : JSON.stringify(data.error);
                     const customerMessage = customerStreamError(data);
-                    resultUnknown = /最终结果暂未确认/u.test(customerMessage);
+                    resultUnknown = /RESULT_UNKNOWN|RECONCILIATION_REQUIRED/u.test(String(data.code || "")) || /最终结果暂未确认|未收到完整回复/u.test(customerMessage);
                     dispatch({ type: "MARK_MESSAGE_ERROR", payload: { conversationId: convId, messageId: assistantMsgId, error: customerMessage } });
                     sseStreamEndReason = "error_break";
                     receivedDoneSignal = true; // 标记为已结束，防止后续追加"输出中断"误报
@@ -2509,7 +2513,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             || (expectsSseCompletion && !receivedDoneSignal);
           if (stoppedWithUnconfirmedResult) resultUnknown = true;
           const stoppedText = stoppedWithUnconfirmedResult
-            ? `[已停止接收。${continueAfterDisconnect ? "任务完成后按实际用量结算。" : ""}最终结果暂未确认，请先查看聊天记录，避免重复发送]`
+            ? `[已停止接收。${continueAfterDisconnect ? "任务完成后按实际用量结算。" : ""}未收到完整回复。]`
             : "[已终止]";
           dispatch({ type: "MARK_MESSAGE_ERROR", payload: { conversationId: convId, messageId: assistantMsgId, error: stoppedText } });
           if (fullContent) {
@@ -2542,7 +2546,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           console.warn("[sendLLMMessage] request failed:", error);
           const errorInfo = classifyError(error);
           const failureMessage = responseErrorMessage || customerStreamError(error);
-          resultUnknown = resultUnknown || errorInfo.class === "network" || /最终结果暂未确认/u.test(failureMessage);
+          resultUnknown = resultUnknown || errorInfo.class === "network" || /最终结果暂未确认|未收到完整回复/u.test(failureMessage);
           
           if (fullContent.trim() || (reasoningContent && reasoningContent.trim())) {
             dispatch({ type: "MARK_MESSAGE_ERROR", payload: { conversationId: convId, messageId: assistantMsgId, error: failureMessage } });
@@ -2583,6 +2587,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         isStreamingRef.current = remainingStreams.size > 0;
         // AIWeb-style: sync to server immediately after streaming ends
         setTimeout(() => syncConversationToServer(convId), 500);
+      }
+      if (resultUnknown) {
+        setTimeout(() => {
+          if (safeGet(STORAGE_KEYS.AUTH_TOKEN) === tokenAtSend) void loadMessagesForConversation(convId, true);
+        }, 700);
       }
       return completedSuccessfully || resultUnknown;
     },
@@ -3191,13 +3200,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: "SET_ACTIVE_CONVERSATION", payload: conversationId });
       dispatch({ type: "SET_VIEW", payload: "chat" });
       // Lazy load messages if not yet loaded
-      if (conv && !conv.messagesLoaded) {
-        loadMessagesForConversation(conversationId);
+      if (conv && (!conv.messagesLoaded || recoveredReplies?.conversations.has(conversationId))) {
+        void loadMessagesForConversation(conversationId, conv.messagesLoaded === true);
       }
       // 同步 updatedAt 到服务端（保证刷新后排序一致）
       syncConversationToServer(conversationId);
     },
-    [state.conversations, state.agents, loadMessagesForConversation, syncConversationToServer]
+    [state.conversations, state.agents, loadMessagesForConversation, syncConversationToServer, recoveredReplies]
   );
 
   const deleteConversation = useCallback((conversationId: string) => {

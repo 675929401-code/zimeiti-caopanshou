@@ -51,8 +51,9 @@ async function fixture(options: { tagged?: boolean } = {}) {
     needsCollabPrompt: () => false, annotateCollabMessages: (values: unknown) => values,
     appendImageMemoryToMessage: (message: { content: string }) => message.content,
     hasStoryboardNarrativeRuntimeContract: () => false, officialStoryboardDirectorIdentity: () => undefined,
+    safeGet: () => "test-session", STORAGE_KEYS: { AUTH_TOKEN: "auth_token" },
     fetchCredits: async () => {}, toLlmImageUrl: (value: string) => value, toast: { warning() {} },
-    setTimeout: (callback: () => void, ms: number) => ms === 500 ? 0 : setTimeout(callback, ms), clearTimeout,
+    setTimeout: (callback: () => void, ms: number) => ms === 500 || ms === 700 ? 0 : setTimeout(callback, ms), clearTimeout,
     fetchWithRetry: async (_url: string, _request: RequestInit, retries: number) => {
       submissions++;
       assert.equal(retries, 0);

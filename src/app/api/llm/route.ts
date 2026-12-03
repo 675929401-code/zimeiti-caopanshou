@@ -1942,7 +1942,14 @@ export async function POST(request: Request) {
         priceHash: await buildNativeAiPriceHash({ consumer: "main_llm", modelPublicId: selectedModelBillingSnapshot.publicModelId, surface: "native-agent-text", pricing: selectedModelBillingSnapshot.priceSnapshot }),
         reservationAmount: toNativeAiReservationAmount(streamQuote!.amount), unit: "credits",
       });
-      if (streamQuote && streamQuote.amount > 0) {
+      // Some native Claude routes bill injected upstream context by input alone.
+      // Use the existing measured-usage settlement path when that input cannot
+      // be bounded by our payload. An explicit prepared budget remains binding.
+      const settleMeasuredInput = !nativeInvocation && !preparedQuote &&
+        llmProviderBinding.protocol === "anthropic_messages" &&
+        selectedModelBillingSnapshot.config.inputCostPerMillion > 0 &&
+        selectedModelBillingSnapshot.config.outputCostPerMillion === 0;
+      if (streamQuote && streamQuote.amount > 0 && !settleMeasuredInput) {
         streamReservation = await reserveLlmStreamCredits(activeLlmAttempt!, streamQuote.amount,
           { ...selectedModelBillingSnapshot.priceSnapshot, reservation_budget: streamQuote });
       }
@@ -2011,7 +2018,7 @@ export async function POST(request: Request) {
         );
       } catch {
         return new Response(JSON.stringify({
-          error: "这次对话中断，最终结果暂未确认。原请求已保留。",
+          error: "模型连接中断，未收到完整回复。",
           code: "LLM_ATTEMPT_RECONCILIATION_REQUIRED",
           retryable: false,
           retry_safe: false,
