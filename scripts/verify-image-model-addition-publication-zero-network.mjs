@@ -30,7 +30,7 @@ const modules = new Map();
 function load(file) {
   if (modules.has(file)) return modules.get(file);
   const module = { exports: {} }; modules.set(file, module.exports);
-  const allowed = new Set([sourcePath, 'src/lib/platform-configuration-contract.ts', 'src/lib/image-provider-contract.ts', 'src/lib/image-model-capabilities.ts']);
+  const allowed = new Set([sourcePath, 'src/lib/platform-configuration-contract.ts', 'src/lib/workspace-surface-contract.ts', 'src/lib/image-provider-contract.ts', 'src/lib/image-model-capabilities.ts']);
   assert.ok(allowed.has(file), 'UNEXPECTED_REAL_MODULE:' + file);
   const js = ts.transpileModule(fs.readFileSync(path.join(root, file), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   vm.runInNewContext(js, { module, exports: module.exports, URL, AbortSignal, process: { env }, require(name) {

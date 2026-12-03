@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "885d3715c706eb5376b31f255686caff63f71a413af892172323f635c5ec58a8",
+  "sourceFingerprint": "ddf9f374cefcc76a40c638713e90fce126a97502a1b2081ebb13240227c1a420",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
-  "fileCount": 5864,
-  "totalBytes": 116278580,
+  "fileCount": 5865,
+  "totalBytes": 116286314,
   "files": [
     {
       "path": ".cnb.yml",
@@ -193,8 +193,8 @@
     },
     {
       "path": "deploy/policies/database-semantic-contract.v1.json",
-      "bytes": 1981987,
-      "sha256": "61d73a5af544091d777742d388ad4242f57eaee10fae61bdabb95065ac1efa7a"
+      "bytes": 1983210,
+      "sha256": "43c3f7f492046b84370e672d33b8d786ccf6f67bbc4a9164dac24b040147254d"
     },
     {
       "path": "deploy/policies/deployment-control-plane.v1.json",
@@ -2534,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "126b47634e02b0cba7c35d32b9154ce8b5d5f5ae16505caf920e85c8ca1469d3"
+      "sha256": "1099222b12a8e3bb1b84cf47938603b9406fca9273096a9901aefc1968f0d098"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -9203,8 +9203,8 @@
     },
     {
       "path": "scripts/verify-image-model-addition-publication-zero-network.mjs",
-      "bytes": 27547,
-      "sha256": "70b40cd04a626226142a33f4c049af6f16ead4794efd50b76263f780590afd11"
+      "bytes": 27588,
+      "sha256": "9fa15a22564e0968f6919b5223aa1e32a975ea83fffdb80d344716667af57e4a"
     },
     {
       "path": "scripts/verify-image-model-admin-metadata-zero-network.mjs",
@@ -10478,8 +10478,8 @@
     },
     {
       "path": "scripts/verify-platform-credential-preview-zero-network.mjs",
-      "bytes": 14158,
-      "sha256": "34b386b73cb0d3dfba7360fe23f8adc8715f185e22c3d8427f7145e768888fbe"
+      "bytes": 14163,
+      "sha256": "c4a0aff5f4bbf67e32939aa5d96ac8fea048ac489fd8dc8b75fbacc6a2a34bca"
     },
     {
       "path": "scripts/verify-platform-logo-live.mjs",
@@ -14143,8 +14143,8 @@
     },
     {
       "path": "src/app/api/admin/models/route.ts",
-      "bytes": 69943,
-      "sha256": "fa1c49e1faec1b1d9148c5e5ac5482aaca9a4745295e210a781914e92a6ea2f5"
+      "bytes": 70032,
+      "sha256": "38b9e93425ddbd48301af813982152c2d886ae20dd8d25e1a2b742e0280dffc4"
     },
     {
       "path": "src/app/api/admin/multitenant-boundary/route.ts",
@@ -19173,8 +19173,8 @@
     },
     {
       "path": "src/components/admin/ModelPoolAdmissionChecks.tsx",
-      "bytes": 3952,
-      "sha256": "c7d318d4ff4f0e4299a2521ff25187c164f4c85ce039aca531f5ba7e58becfc2"
+      "bytes": 3872,
+      "sha256": "b5b1b8c65289f3e919c8faa20e3c3681e054582341c981605bd724a66cff58e0"
     },
     {
       "path": "src/components/admin/models-admin-tab.tsx",
@@ -19213,8 +19213,8 @@
     },
     {
       "path": "src/components/admin/PlatformConfigurationReleasePanel.tsx",
-      "bytes": 26567,
-      "sha256": "01e5100d52d168d2352d9dfc4607b77f03ae570b0bef181979d3e454164aeb39"
+      "bytes": 26403,
+      "sha256": "bc21c265dbe08703d4ffc5debb49debf2bfb00e5557459a9aef257f62a12fc61"
     },
     {
       "path": "src/components/admin/PluginManagementTab.tsx",
@@ -20303,8 +20303,8 @@
     },
     {
       "path": "src/components/unified-models-tab.tsx",
-      "bytes": 116083,
-      "sha256": "ba27fa707ee786b69fe939475dddd80b2e69fa49af91b760a2edde4e5679b9d8"
+      "bytes": 115919,
+      "sha256": "ec96fe6d997e7ce3a57697a52f7248652ec6e294b078b81670f7cd49c753895e"
     },
     {
       "path": "src/components/user-theme-switcher.tsx",
@@ -23098,8 +23098,8 @@
     },
     {
       "path": "src/lib/llm-model-validation-gate.ts",
-      "bytes": 8053,
-      "sha256": "d07765d05933d1ca0050e748839f0575b0146e68db4142e7500fa488926d084a"
+      "bytes": 8008,
+      "sha256": "dd1eaddd3e635e7751a66f5ca682453b84f1b3745ea444103ebf458762fad9d2"
     },
     {
       "path": "src/lib/llm-provider-contract.ts",
@@ -24248,8 +24248,8 @@
     },
     {
       "path": "src/lib/server/model-pool-admission.ts",
-      "bytes": 2661,
-      "sha256": "17171efe795ee4004d27a81fe790ea62213d6614e60f21c43e9c9ffda30e9eb6"
+      "bytes": 3896,
+      "sha256": "1e42fce000ededf9715c87fc90a9c8f83781a2ccae8ab954e8744384469e7856"
     },
     {
       "path": "src/lib/server/model-pool-credential-status.ts",
@@ -24383,8 +24383,8 @@
     },
     {
       "path": "src/lib/server/platform-configuration-admin.ts",
-      "bytes": 54166,
-      "sha256": "efc2b20bf44ada577eefceba0a8110577e8e3751738acbef067d918d4b695445"
+      "bytes": 55232,
+      "sha256": "abb1735304894cfdc2a82586b249231d54231a308d837d482c5ed9340de927b3"
     },
     {
       "path": "src/lib/server/platform-configuration-compatibility.ts",
@@ -24633,8 +24633,8 @@
     },
     {
       "path": "src/lib/server/text-model-generation-admission.ts",
-      "bytes": 1604,
-      "sha256": "51200d15cc17fd5e5bf4f6f0f5411a5e07751a554a1292e92f66908e1d968bb6"
+      "bytes": 1559,
+      "sha256": "39637b7029a6e03f1a0d35cc637fc9393dbe240ad2c323567d118fc067430228"
     },
     {
       "path": "src/lib/server/text-model-reviewed-history.ts",
@@ -27830,6 +27830,11 @@
       "path": "supabase/migrations/20261203023500_douyin_provider_title_rules.sql",
       "bytes": 972,
       "sha256": "851aa010307c2ded6710b6ff6b88c524843745b661a937b985a7e3fb26ff30a7"
+    },
+    {
+      "path": "supabase/migrations/20261203132500_model_pool_configuration_publication.sql",
+      "bytes": 4573,
+      "sha256": "e631934a04e40348f43e57447d49ca9cdcc33c587189d643b4c7e7719a86e70e"
     },
     {
       "path": "supabase/rollbacks/20260822032000_aid_integration_bridge.rollback.sql",

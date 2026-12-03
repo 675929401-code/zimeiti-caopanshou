@@ -1179,9 +1179,8 @@ export async function PUT(req: NextRequest) {
       }
       updateFields.billing_mode = "token";
       updateFields.token_billing_enabled = true;
-      updateFields.cost_per_use = 0;
-      updateFields.cost_price = 0;
-      updateFields.token_rounding_unit = 0;
+      // Keep the stored prices and rounding when editing only the channel or credential.
+      if (fields.token_rounding_unit !== undefined) updateFields.token_rounding_unit = fields.token_rounding_unit;
       updateFields.api_protocol_config = textProtocolConfig;
       let pendingFields: Record<string, unknown>;
       try {

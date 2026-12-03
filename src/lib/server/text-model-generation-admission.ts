@@ -26,7 +26,7 @@ export async function currentTextModelGenerationAdmission(
     throw new TextModelGenerationAdmissionError("MODEL_ADMISSION_READ_FAILED", "当前模型调用状态无法核实，本次未调用模型，请刷新后重试");
   }
   if (current.data.user_access === PENDING_TEXT_USER_ACCESS) {
-    throw new TextModelGenerationAdmissionError("MODEL_PENDING_ACTIVATION", "当前模型配置待验证或待启用，请先在后台完成真实文字验证并启用；本次未调用模型");
+    throw new TextModelGenerationAdmissionError("MODEL_PENDING_ACTIVATION", "当前模型配置尚未启用，请管理员核对并发布配置。");
   }
   return {
     ...selected,
