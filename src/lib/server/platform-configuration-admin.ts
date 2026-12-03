@@ -210,12 +210,13 @@ function snapshotFromRow(kind: "model-pool", row: Row): ModelPoolSnapshot;
 function snapshotFromRow(kind: "workspace-models", row: Row): WorkspaceModelSnapshot;
 function snapshotFromRow(kind: PlatformConfigurationKind, row: Row): PlatformConfigurationSnapshot;
 function snapshotFromRow(kind: PlatformConfigurationKind, row: Row): PlatformConfigurationSnapshot {
-  const snapshot = normalizePlatformConfigurationSnapshot(kind, row.snapshot);
-  const actual = configurationSha256(snapshot);
+  // Hash the stored release before normalizing its view. Older workspace releases
+  // preserve insertion order for assigned IDs; display order has its own field.
+  const actual = configurationSha256(row.snapshot);
   if (actual !== String(row.snapshot_sha256 || "")) {
     throw new PlatformConfigurationError("PLATFORM_CONFIGURATION_HASH_MISMATCH", "配置快照哈希与数据库身份不一致");
   }
-  return snapshot;
+  return normalizePlatformConfigurationSnapshot(kind, row.snapshot);
 }
 
 async function release(kind: PlatformConfigurationKind, releaseId: string): Promise<Row> {
@@ -562,13 +563,17 @@ export async function publishPlatformConfigurationRelease(
     const row = await release(kind, releaseId);
     await assertWorkspaceDependencyIsCurrent(snapshotFromRow("workspace-models", row));
   }
+  let configuredProbes: string[] = [];
   if (kind === "model-pool") {
     try {
       if (!options.imageAdditionDryRun) {
-        const { prepareModelPoolAdmission } = await import("@/lib/server/model-pool-admission");
+        const { prepareModelPoolAdmission, checkConfiguredPoolBindings } = await import("@/lib/server/model-pool-admission");
         const checks = await prepareModelPoolAdmission(actorId, releaseId, expectedPreviewSha256);
-        if (checks.some(check => !check.passed)) throw new PlatformConfigurationError("POOL_ADMISSION_CHECK_REQUIRED", "请先完成候选模型的真实调用检查，再加入模型池。现有配置继续服务。");
-        await assertNewVisionCapabilityEvidence(releaseId, new Set(checks.filter(c => c.needsVision && c.visionPassed && c.passed).map(c => c.targetId)));
+        await checkConfiguredPoolBindings(checks);
+        configuredProbes = checks.map(check => check.probeId);
+        // Changes without a binding check (such as the dedicated capability-only publication)
+        // still use their own evidence contract.
+        await assertNewVisionCapabilityEvidence(releaseId, new Set(checks.map(check => check.targetId)));
       } else await assertNewVisionCapabilityEvidence(releaseId);
     }
     catch (error) {
@@ -584,7 +589,7 @@ export async function publishPlatformConfigurationRelease(
     && diff.models.added.length === 1 && diff.models.added[0].startsWith("image:")
     && diff.models.removed.length === 0 && diff.models.changed.length === 0
     && !freshPreview.credentialChanges?.some(change => change.modelKey !== `cover_models:${diff.models.added[0].slice("image:".length)}`);
-  if (singleImageAddition || options.imageAdditionDryRun) {
+  if ((singleImageAddition && !configuredProbes.length) || options.imageAdditionDryRun) {
     if (!singleImageAddition || !freshPreview.current) {
       throw new PlatformConfigurationImageAdditionError("IMAGE_ADDITION_CANDIDATE_INVALID", releaseId);
     }
@@ -631,7 +636,13 @@ export async function publishPlatformConfigurationRelease(
       throw new PlatformConfigurationImageAdditionError("IMAGE_ADDITION_OUTCOME_UNKNOWN", releaseId, 503, "outcome_unknown");
     }
   }
-  const published = await getSupabaseAdminClient().rpc("publish_platform_configuration_release_atomic", {
+  const db = getSupabaseAdminClient();
+  const published = configuredProbes.length ? await db.rpc("publish_configured_model_pool", {
+    p_actor: actorId, p_release: releaseId, p_snapshot_hash: freshPreview.candidate.snapshotSha256,
+    p_base: freshPreview.current?.releaseId ?? null, p_base_hash: freshPreview.current?.snapshotSha256 ?? null,
+    p_checked_probes: configuredProbes,
+    p_image_only: singleImageAddition ? diff.models.added[0].slice("image:".length) : null,
+  }) : await db.rpc("publish_platform_configuration_release_atomic", {
     p_kind: kind,
     p_release_id: releaseId,
     p_actor_id: actorId,
@@ -641,6 +652,8 @@ export async function publishPlatformConfigurationRelease(
   });
   if (published.error) {
     const message = String(published.error.message || "");
+    if (message.includes("POOL_CONFIGURATION_BINDING_INCOMPLETE")) throw new PlatformConfigurationError("POOL_CONFIGURATION_BINDING_INCOMPLETE", "候选模型的 API 地址、密钥或模型标识不完整，请检查配置。");
+    if (message.includes("POOL_ADMISSION_STALE")) throw new PlatformConfigurationError("POOL_ADMISSION_STALE", "模型配置已变更，请重新预览后发布。");
     const code = message.trim() === "PLATFORM_CONFIGURATION_CREDENTIAL_REMOVAL_COMBINATION_REJECTED" ? "PLATFORM_CONFIGURATION_CREDENTIAL_REMOVAL_COMBINATION_REJECTED"
       : message.includes("PLATFORM_CONFIGURATION_CREDENTIAL_CANDIDATE_BASE_CHANGED") ? "PLATFORM_CONFIGURATION_CREDENTIAL_CANDIDATE_BASE_CHANGED"
       : message.includes("PLATFORM_CONFIGURATION_CREDENTIAL_CONFLICT") ? "PLATFORM_CONFIGURATION_CREDENTIAL_CONFLICT"

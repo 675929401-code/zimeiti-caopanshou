@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "kind": "database-semantic-contract",
   "profile": "public-runtime-contract.v1",
-  "generatedAt": "2026-11-30T08:28:04.585Z",
-  "sourceLabel": "reviewed:production-schema-linux-forward-rehearsal:28d133e8",
+  "generatedAt": "2026-12-03T13:33:10.947Z",
+  "sourceLabel": "reviewed:production-baseline:admin-model-publication:21d0b7e7",
   "sourceDatabase": "zimeiti_prod",
-  "migrationManifestSha256": "30ccef740dd26f3e18d7a235282bdf08a5cc8a695337e6b11635883d9598d04e",
+  "migrationManifestSha256": "d8e5f24609aea1eb083199f64d03505b461cad86deb2de47f2a52739a1db1209",
   "extraObjectPolicy": "structural extras warn; privilege extras block",
   "snapshot": {
     "profile": "public-runtime-contract.v1",
@@ -1330,8 +1330,8 @@
         ]
       },
       "columns": {
-        "rows": 4030,
-        "sha256": "9a0334db8a017c2a12b3ba66d325246eb556f0c5ec4562a6153246906502b686",
+        "rows": 4032,
+        "sha256": "14d57813fe23c556eae5bea9b650f622e0d3bd78e0da40d8dd884f45d0756322",
         "exactExtras": false,
         "objects": [
           {
@@ -17453,12 +17453,20 @@
           {
             "key": "public|workspace_model_config_releases|validation_result",
             "sha256": "ee25f76189f214993091fb18f1c92a9df20db206de8a18e6c57abc276f23fe2e"
+          },
+          {
+            "key": "public|model_pool_admission_checks|configuration_approved_at",
+            "sha256": "060c7cc2f26811553ecc40c0280e2a3f23cd5ca0a4c16d3192f3c4ebfe17b594"
+          },
+          {
+            "key": "public|model_pool_admission_checks|configuration_approved_by",
+            "sha256": "3fb3d14bf971a5ef17f2e31c3b31935f52b0163510f097bb47420b10ef9fd8c4"
           }
         ]
       },
       "constraints": {
-        "rows": 2233,
-        "sha256": "f90fbace73fb29f1a158e69ce4c428761bc3a61ae031ddcc2cfeb2fb5bf90b72",
+        "rows": 2234,
+        "sha256": "a7d885bb424696bc8a92554c08ad51d06ff9483f830346b00261fe5717fcc6d4",
         "exactExtras": false,
         "objects": [
           {
@@ -26392,6 +26400,10 @@
           {
             "key": "public|workspace_model_config_releases|workspace_model_config_releases_validation_result_check",
             "sha256": "0cdea6f61f94d91a0c904fee79113cbe1d54adb3e49c5d5a73f9c26dfe5ae308"
+          },
+          {
+            "key": "public|model_pool_admission_checks|pool_configuration_approval_complete",
+            "sha256": "e0e5d87a094141b7591a9f0cddca860dbd3c90a6f205f80a7d302d1de8731d16"
           }
         ]
       },
@@ -29843,8 +29855,8 @@
         ]
       },
       "functions": {
-        "rows": 592,
-        "sha256": "37b6d7083336f1c6009730795a568993844ce07f5d141c7b7c065dea85245d3d",
+        "rows": 593,
+        "sha256": "74f7d02682dcedf943ec37b108e2cc01f6ddef7e496512613de3a58156d94bcc",
         "exactExtras": false,
         "objects": [
           {
@@ -30289,7 +30301,7 @@
           },
           {
             "key": "public|enforce_pool_admission|",
-            "sha256": "d0e68f73f84450b9ed1fcaebe3b17bfe2b75c464cd9a74dd3fb50b7f17c54547"
+            "sha256": "aeb5b5372f0acc9672087a1c4c6795be46d0fab5ed5f0fa46cb228f62b358f5f"
           },
           {
             "key": "public|enforce_video_budget_reservation_atomic|",
@@ -32214,6 +32226,10 @@
           {
             "key": "public|white_label_settle_rebate|p_partner uuid, p_amount numeric, p_receipt text, p_actor text",
             "sha256": "9f9daea1fa1c47100fe9f592a3d07ec7be96ba486f168253192ddd3f21a96607"
+          },
+          {
+            "key": "public|publish_configured_model_pool|p_release uuid, p_actor uuid, p_snapshot_hash text, p_base uuid, p_base_hash text, p_checked_probes uuid[], p_image_only text",
+            "sha256": "30d21cdcc00549d0e3024d6930ac769d5ce38f877a65fdee02c2b44a010942f6"
           }
         ]
       },
@@ -39185,8 +39201,8 @@
         ]
       },
       "function-privileges": {
-        "rows": 396,
-        "sha256": "f9bc43b3d9252b1ca2806ec73a2eafddf3aa82cf9dacd0e378a26564c8dc765c",
+        "rows": 397,
+        "sha256": "f506b5634f3a07484748ce64dfbbcc54ae27ec6a1be87d441a0b3920d5e2bca3",
         "exactExtras": true,
         "objects": [
           {
@@ -40772,6 +40788,10 @@
           {
             "key": "public|white_label_settle_rebate|p_partner uuid, p_amount numeric, p_receipt text, p_actor text|service_role|EXECUTE",
             "sha256": "7c64715625a11bf164dd7e359db6df11b8dcfc55a618a1ce6c64c7400e19c7f9"
+          },
+          {
+            "key": "public|publish_configured_model_pool|p_release uuid, p_actor uuid, p_snapshot_hash text, p_base uuid, p_base_hash text, p_checked_probes uuid[], p_image_only text|service_role|EXECUTE",
+            "sha256": "07dc44413651ba4841ebda910e5387e3f961ec1413f1aacd38ae20f1dff0888f"
           }
         ]
       },
@@ -40799,7 +40819,7 @@
         ]
       }
     },
-    "sha256": "bc67a26b8bdf398a74f30d1eeef50f2c62add2537f558697ce9221cb40e47b38"
+    "sha256": "0d312e50d327a7e18920d1fe155a54166a2aa17c2e2e712239e72369d056761f"
   },
-  "contractSha256": "3c83f1e441b10ca40ff3b0dff37fb4d1c1c03c57b0ced3d3268fa3002b8b9f63"
+  "contractSha256": "de47d03ad0fc8624cb1cc603728fb2c84c89cf8644d6812bea13cb2c99530b54"
 }

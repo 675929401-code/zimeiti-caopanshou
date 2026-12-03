@@ -5,7 +5,7 @@ import AdminImageValidationDialog from "../admin-image-validation-dialog";
 import AdminVideoValidationDialog from "../admin-video-validation-dialog";
 import type { PoolAdmissionTarget } from "@/lib/server/model-pool-admission";
 
-export default function ModelPoolAdmissionChecks({ token, releaseId, previewHash, onReady }: { token: string; releaseId: string; previewHash: string; onReady: (hash: string) => void }) {
+export default function ModelPoolAdmissionChecks({ token, releaseId, previewHash }: { token: string; releaseId: string; previewHash: string }) {
   const [checks, setChecks] = useState<PoolAdmissionTarget[] | null>(null);
   const [selected, setSelected] = useState<PoolAdmissionTarget | null>(null);
   const [notice, setNotice] = useState("");
@@ -17,14 +17,8 @@ export default function ModelPoolAdmissionChecks({ token, releaseId, previewHash
     const res = await fetch("/api/admin/model-pool-releases", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ action: "prepare-admission", releaseId, previewSha256: previewHash }) });
     const data = await res.json();
     if (!res.ok || !Array.isArray(data.checks)) throw Error(data.error || "无法读取入池检查");
-    if (mounted.current) {
-      setChecks(data.checks);
-      onReady(data.checks.every((row: PoolAdmissionTarget) => row.passed) ? previewHash : "");
-    }
-  }, [token, releaseId, previewHash, onReady]);
-  useEffect(() => {
-    onReady("");
-  }, [onReady, previewHash]);
+    if (mounted.current) setChecks(data.checks);
+  }, [token, releaseId, previewHash]);
   async function run(target?: PoolAdmissionTarget) {
     if (lock.current) return;
     lock.current = true; setBusy(true); setNotice("");
@@ -40,7 +34,8 @@ export default function ModelPoolAdmissionChecks({ token, releaseId, previewHash
   }
   const close = () => { setSelected(null); void run(); };
   return <div className="mt-3 space-y-2 text-sm">
-    <button type="button" disabled={busy} className="rounded-md border px-3 py-1.5" onClick={() => void run()}>{busy ? "检查中…" : checks ? "刷新检查结果" : "准备入池检查"}</button>
+    <button type="button" disabled={busy} className="rounded-md border px-3 py-1.5" onClick={() => void run()}>{busy ? "检查中…" : checks ? "刷新检查结果" : "测试模型（可选）"}</button>
+    {!checks && <p className="text-xs text-slate-600">配置完整即可发布。选择实测会调用供应商，可能产生费用。</p>}
     {checks?.length === 0 && <p>本次调整可直接发布。</p>}
     {checks?.map(row => <div key={row.probeId} className="flex items-center gap-3">
       <span>{row.name}</span>{row.passed ? <span className="text-emerald-700">已验通</span> :
