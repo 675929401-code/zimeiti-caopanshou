@@ -1625,15 +1625,27 @@ export function AgentMarketplace({ drawerToolSlot, onDrawerNavigate }: { drawerT
   const inlineAvatar = cl.avatarPosition === "left" || cl.avatarPosition === "right";
   const avatarSpace = inlineAvatar ? (cl.avatarWidth || cl.avatarSize || 72) + (cl.gapX || 12) : 0;
   const readableCardWidth = cl.paddingX * 2 + avatarSpace + FAVORITE_HEART_CLEARANCE_PX + cl.titleFontSize * 7;
+  // A narrower card can scale down together before the grid drops a column.
+  // Keep the favorite hit target and at least seven title characters in the width budget.
+  const designWidth = Math.max(1, cl.cardWidth || 328);
+  const fitRatio = 0.86;
+  const readableMinimum = Math.ceil((readableCardWidth - FAVORITE_HEART_CLEARANCE_PX) * fitRatio + FAVORITE_HEART_CLEARANCE_PX);
+  const fitted = (pixels: number, floor = 0) =>
+    "clamp(" + Math.min(pixels, Math.max(floor, pixels * fitRatio)) + "px, " + (100 * pixels / designWidth) + "cqw, " + pixels + "px)";
   const columnShare = `calc((100% - ${(catalogColumns - 1) * gridGap}px) / ${catalogColumns})`;
   // A fixed column count should not turn each agent into a horizontal banner on a wide monitor.
   const gridStyle = {
     "--layout-grid-max-width": cl.cardMinWidth > 0
       ? `${Math.max(1624, cl.cardMinWidth)}px`
       : `${catalogColumns * (cl.cardWidth > 0 ? cl.cardWidth : 328) + (catalogColumns - 1) * Math.max(0, cl.gapX)}px`,
-    "--layout-grid-template": cl.cardMinWidth > 0
-      ? `repeat(auto-fill, minmax(min(100%, ${cl.cardMinWidth}px), 1fr))`
-      : `repeat(auto-fill, minmax(min(100%, max(${Math.min(cl.cardWidth || 328, readableCardWidth)}px, ${columnShare})), 1fr))`,
+    "--layout-grid-template": `repeat(auto-fill, minmax(min(100%, max(${Math.max(cl.cardMinWidth || 0, readableMinimum)}px, ${columnShare})), 1fr))`,
+    "--catalog-fit-avatar-w": fitted(cl.avatarWidth || cl.avatarSize || 56),
+    "--catalog-fit-avatar-h": fitted(cl.avatarHeight || cl.avatarSize || 56),
+    "--catalog-fit-height": cl.cardHeight > 0 ? fitted(cl.cardHeight) : "auto",
+    "--catalog-fit-padding": fitted(cl.paddingY) + " " + fitted(cl.paddingX),
+    "--catalog-fit-gap": fitted(gridGap),
+    "--catalog-fit-title": fitted(cl.titleFontSize, 16),
+    "--catalog-fit-description": fitted(cl.descFontSize, 14),
     "--layout-grid-gap": `${Math.max(0, cl.gapY)}px ${Math.max(0, cl.gapX)}px`,
   } as React.CSSProperties;
 
