@@ -280,6 +280,11 @@ const HTML_CONTENT = `<!DOCTYPE html>
   .border-white\/\[0\.1\] { border: 1px solid rgba(255,255,255,0.1); }
   .border-white\/10 { border: 1px solid rgba(255,255,255,0.1); }
   .opacity-30 { opacity: 0.3; }
+  @media (max-width: 1180px) {
+    .design-preview-surface .grid { grid-template-columns: minmax(0, 1fr) !important; }
+    .design-preview-surface .flex.items-center { flex-wrap: wrap; }
+    .design-preview-surface :is(main, aside) { min-width: 0; max-width: 100%; }
+  }
 </style>
 </head>
 <body>
@@ -1015,6 +1020,7 @@ export default function DesignPreview() {
 
   return (
     <div
+      className="design-preview-surface"
       style={{ minHeight: '100vh', background: '#070A14' }}
       dangerouslySetInnerHTML={{ __html: HTML_CONTENT }}
     />

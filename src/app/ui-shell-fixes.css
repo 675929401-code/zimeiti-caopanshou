@@ -2738,3 +2738,11 @@ html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketp
 html[data-theme][data-mode="dark"] .marketplace-shell[data-marketplace-layout]:not([data-custom-card-bg]) .marketplace-agent-description {
   color: oklch(from var(--layout-description-color, var(--muted-foreground)) max(l, 0.78) c h) !important;
 }
+
+@media (max-width: 1024px) {
+  html[data-theme][data-mode] .sub-page-header { height: auto; min-width: 0; max-width: 100%; }
+  html[data-theme][data-mode] .sub-page-header .sub-page-header-inner { flex-wrap: wrap; height: auto; max-width: 100%; min-width: 0; gap: 4px 8px; }
+  html[data-theme][data-mode] .sub-page-header .sub-page-actions {
+    flex: 1 1 auto; min-width: 0; max-width: 100%; justify-content: flex-start; overflow-x: auto;
+  }
+}

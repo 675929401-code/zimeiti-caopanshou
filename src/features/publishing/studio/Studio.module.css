@@ -993,3 +993,41 @@ button.dashRow:hover { background: #faf6ef; }
 .sidebarPlugin > summary::-webkit-details-marker { display: none; }
 .sidebarPlugin > summary::after { content: "›"; color: var(--studio-muted); }
 .sidebarPlugin[open] > summary::after { transform: rotate(90deg); }
+
+@media (max-width: 960px) {
+  .root .sidebar {
+    position: static;
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 12px clamp(12px,3vw,24px);
+    border-width: 0 0 1px;
+    overflow: visible;
+  }
+  .portalIdentity, .returnMain { margin: 0; padding-block: 0; }
+  .portalLogo { width: 32px; height: 32px; }
+  .sideNav, .sidebarBottom { grid-column: 1 / -1; }
+  .sideNav { flex-direction: row; overflow-x: auto; gap: 4px; }
+  .sideNavItem { flex: none; width: auto; white-space: nowrap; min-height: 40px; padding: 8px 12px; }
+  .sidebarBottom { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0; }
+  .sidebarPlugin, .cashBalance { margin: 0; padding: 5px 8px; }
+  .main { margin-left: 0; padding: 20px clamp(12px,3vw,24px) 32px; }
+  .root .composerColumns { grid-template-columns: minmax(0,1fr); }
+  .livePreview { position: static; }
+  .pageHeading, .calendarToolbar, .historyActions, .headingActions { flex-wrap: wrap; }
+  .steps, .targetTabs, .calendar { overflow-x: auto; }
+  .weekGrid, .calendarGrid { min-width: 560px; }
+}
+@media (max-width: 640px) {
+  .root .dashboard, .root .platformGrid, .root .workspace, .root .importGrid,
+  .root .targetEditorGrid, .root .optionGrid, .root .scheduleTargetControls,
+  .root .startChoices { grid-template-columns: minmax(0,1fr); }
+  .pageHeading { margin-bottom: 18px; }
+  .pageHeading h1 { font-size: 28px; }
+  .composerFooter { position: static; grid-template-columns: minmax(0,1fr); }
+  .composerActions, .overviewShortcuts, .historyFilters, .dialogFooter { flex-wrap: wrap; }
+  .dialog { max-height: 90dvh; }
+  .calendar { padding: 10px; }
+}

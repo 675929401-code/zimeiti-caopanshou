@@ -514,3 +514,42 @@
 }
 .cs-lesson-actions section { background: white; color: #171717; padding: 10px 16px; border-radius: 8px; }
 .cs-studio .ca-director-add .cs-director-optional {font-size:9px;color:#888;white-space:nowrap}
+
+@media (max-width: 1024px) {
+  .commerce-root.cs-studio {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0,1fr);
+    height: 100dvh;
+    min-height: 0;
+  }
+  .commerce-root.cs-studio > .ca-rail { grid-column: 1; grid-row: 1 / 3; min-height: 0; }
+  .commerce-root.cs-studio > .cs-scenes-nav {
+    grid-column: 2; grid-row: 1;
+    width: auto; max-height: min(20dvh, 148px); padding: 4px 10px; overflow-y: auto;
+  }
+  .commerce-root.cs-studio > .ca-content { grid-column: 2; grid-row: 2; min-width: 0; }
+  .commerce-root.cs-studio:has(> .ca-rail[hidden]) > .ca-content { grid-column: 1 / -1; }
+  .commerce-root.cs-studio .ca-content > .ca-studio,
+  .commerce-root.cs-studio .ca-content .cs-group-grid {
+    display: flex;
+    flex-flow: column nowrap;
+    gap: 12px;
+    min-width: 0;
+    padding: 10px;
+    overflow-y: auto;
+  }
+  .commerce-root.cs-studio .ca-studio > :is(.ca-editor, .ca-preview, .ca-task-queue) {
+    width: 100%; min-width: 0; flex: none; min-height: 0; overflow: visible;
+  }
+  .commerce-root.cs-studio .ca-studio > .ca-preview { min-height: 240px; }
+  .commerce-root.cs-studio .ca-studio > .ca-task-queue { max-height: none; }
+  .commerce-root.cs-studio .cs-scene-grid { height: auto; grid-template-columns: minmax(0,1fr); }
+  .commerce-root.cs-studio .cs-mini-grid { grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-rows: minmax(66px,auto); }
+  .commerce-root.cs-studio .cs-lead { min-height: 160px; }
+}
+@media (max-width: 600px) {
+  .commerce-root.cs-studio .cs-mini-grid { grid-template-columns: minmax(0,1fr); }
+  .commerce-root.cs-studio .cs-composer { max-width: 100%; }
+  .commerce-root.cs-studio .ca-editor :is(.ca-input-toolbar, .cd-toolbar, .cd-parameters) { flex-wrap: wrap; }
+}

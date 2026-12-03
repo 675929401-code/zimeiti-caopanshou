@@ -1195,3 +1195,16 @@ html[data-theme="crystal-aurora"][data-mode="dark"] .voice-studio-root {
   --vs-card-hover-border: rgba(84, 227, 210, .5);
   --vs-on-accent: #031311;
 }
+
+@media (max-width: 820px) {
+  .voice-studio-root .vs-studio-nav-wrap { min-width: 0; max-width: 100%; overflow-x: auto; }
+  .voice-studio-root .vs-studio-nav { max-width: none; width: max-content; }
+}
+
+@media (max-width: 820px) {
+  .voice-studio-root .vs-studio-header-inner { height: auto; flex-wrap: wrap; gap: 6px 12px; padding-block: 6px; }
+  .voice-studio-root .vs-studio-header-inner > .vs-studio-nav {
+    order: 2; flex: 0 0 100%; width: 100%; max-width: 100%; min-width: 0; justify-content: flex-start; overflow-x: auto;
+  }
+  .voice-studio-root .vs-studio-header-inner > .vs-studio-nav .vs-studio-nav-link { flex: 0 0 auto; }
+}

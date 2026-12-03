@@ -331,7 +331,7 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: Soft
       if (
         event.ctrlKey
         || Math.abs(event.deltaY) < 6
-        || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        || window.matchMedia("(max-width: 1024px), (hover: none), (prefers-reduced-motion: reduce)").matches
       ) return;
       if (locked) {
         event.preventDefault();

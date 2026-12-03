@@ -127,3 +127,9 @@
 @media (prefers-reduced-motion: reduce) {
   .playerStage.isPlaying img, .timelineMoving { animation: none; }
 }
+
+@media (max-width: 820px) {
+  .page .workspace { width: calc(100% - 24px); grid-template-columns: minmax(0,1fr); }
+  .demoShell .flowSteps { display: flex; flex-wrap: wrap; }
+  .demoShell .agentMessage, .demoShell .userMessage { max-width: 100%; }
+}
