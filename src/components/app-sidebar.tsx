@@ -14,6 +14,7 @@ import {
   Shield,
   Plus,
   LayoutGrid,
+  Monitor,
   Film,
   Palette,
   FileSearch,
@@ -126,7 +127,7 @@ function SidebarProfile() {
   );
 }
 
-export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNavigate?: () => void }) {
+export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMobile?: boolean; phoneDrawer?: boolean; onNavigate?: () => void }) {
   const { state, dispatch, selectConversation, deleteConversation, startChat, startFreeChat, setPendingPresetMessage, logout } = useApp();
   const memberPermission = useMemberPermissions();
   const router = useRouter();
@@ -272,6 +273,22 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
       onNavigate?.();
       return;
     }
+    if (phoneDrawer) {
+      if (item.link_type !== "internal" || item.link_value.split(/[?#]/)[0] !== "/tools") {
+        toast.info(repairMojibake(item.title) + "仅限电脑端使用", { id: "phone-shortcut" });
+        return;
+      }
+      const menu = memberPermission.navigationMenu.current;
+      const published = menu?.entries.find(entry => entry.featureKey === "toolbox" && entry.enabled);
+      if (!grantedFeatureKeys.has("toolbox") || (menu && menu.revision > 0 && !published)) {
+        toast.info("当前账号暂未开通效率工具", { id: "phone-shortcut" });
+        return;
+      }
+      const route = published?.route || item.link_value;
+      router.push(route === "/tools" ? "/tools?tab=text" : route);
+      onNavigate?.();
+      return;
+    }
     if (item.link_type === "action") {
       return;
     } else if (item.link_type === "internal") {
@@ -281,7 +298,7 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
     } else if (item.link_type === "external") {
       window.open(item.link_value, "_blank", "noopener");
     }
-  }, [dispatch, onNavigate, router]);
+  }, [dispatch, grantedFeatureKeys, memberPermission.navigationMenu, onNavigate, phoneDrawer, router]);
 
   const handleSelectConversation = (id: string) => {
     selectConversation(id);
@@ -453,6 +470,8 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
         <div className="sidebar-shortcut-grid grid grid-cols-3 gap-2">
           {visibleShortcuts.map((item) => {
             const displayTitle = repairMojibake(item.title);
+            const desktopOnly = phoneDrawer && item.link_value !== "marketplace" && displayTitle !== "应用广场"
+              && !(item.link_type === "internal" && item.link_value.split(/[?#]/)[0] === "/tools");
             const isShortcutActive = item.link_value === "marketplace"
               ? pathname === "/" && state.view === "marketplace"
               : item.link_type === "internal" && item.link_value.startsWith("/")
@@ -467,7 +486,7 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
                 aria-current={isShortcutActive ? "page" : undefined}
                 className="sidebar-tool-card sidebar-shortcut-card group flex min-h-16 flex-col items-center justify-center gap-1 rounded-[10px] border border-[var(--border)] bg-[var(--card)] px-1 py-1 text-[var(--text-secondary)] transition-[transform,background-color,border-color,box-shadow] duration-200 hover:-translate-y-px hover:border-[var(--primary)]/35 hover:bg-[var(--accent)] hover:text-[var(--primary)] hover:shadow-sm"
                 style={{ "--shortcut-accent": item.icon_color } as CSSProperties}
-                title={displayTitle}
+                title={desktopOnly ? displayTitle + "仅限电脑端使用" : displayTitle}
               >
                 <span className="sidebar-shortcut-icon flex h-[30px] w-[30px] items-center justify-center rounded-[9px] bg-[var(--accent)] text-current transition-transform duration-200 group-hover:scale-[1.04]">
                   <svg
@@ -482,6 +501,7 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
                   />
                 </span>
                 <span className="max-w-full text-center text-[clamp(13px,calc(13px*var(--sidebar-scale,1)),15px)] font-semibold leading-tight text-[var(--foreground)]">{displayTitle}</span>
+                {desktopOnly && <small className="phone-shortcut-device"><Monitor size={10} aria-hidden="true" /><span className="sr-only">仅限电脑端</span></small>}
               </button>
             );
           })}
@@ -512,7 +532,7 @@ export function AppSidebar({ isMobile, onNavigate }: { isMobile?: boolean; onNav
       {/* 收藏的智能体 + 对话历史标题 — 固定不随对话列表滚动 */}
       <div className="shrink-0">
         {pinnedAgents.length > 0 && (
-          <div className="px-3">
+          <div className="sidebar-pinned-agents px-3">
             <div className="my-1 border-t border-[var(--border)]/40" />
             {pinnedAgents.map((agent) => (
               <button
