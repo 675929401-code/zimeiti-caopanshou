@@ -527,29 +527,15 @@ async function main() {
       }));
     });
 
-    const networkErrorStatus = page.getByTestId("chat-message-status").filter({ hasText: "结果待确认，请勿重复发送" }).last();
+    const networkErrorStatus = page.getByTestId("chat-message-status").filter({ hasText: "模型连接中断，未收到完整回复。" }).last();
     await networkErrorStatus.waitFor({ state: "visible", timeout: 10_000 });
     assert.equal(await networkErrorStatus.getAttribute("role"), "alert", "network failure must be announced as an alert");
-    assert.equal(await networkErrorStatus.getAttribute("data-state"), "unknown");
+    assert.equal(await networkErrorStatus.getAttribute("data-state"), "network-error");
     assert.equal(await networkErrorStatus.getByRole("button", { name: /重新发送|重新生成|继续回复/u }).count(), 0,
       "an ambiguous network outcome must not expose a duplicate-submit action");
-    const refreshStatus = networkErrorStatus.getByRole("button", { name: "刷新状态" });
-    await refreshStatus.waitFor({ state: "visible", timeout: 10_000 });
-    const networkErrorMetrics = await networkErrorStatus.evaluate((node) => {
-      const action = node.querySelector("button");
-      if (!(action instanceof HTMLButtonElement)) throw new Error("NETWORK_REFRESH_ACTION_MISSING");
-      const statusStyle = getComputedStyle(node);
-      const buttonBox = action.getBoundingClientRect();
-      return {
-        fontSize: Number.parseFloat(statusStyle.fontSize),
-        lineHeight: Number.parseFloat(statusStyle.lineHeight),
-        statusHeight: node.getBoundingClientRect().height,
-        actionWidth: buttonBox.width,
-        actionHeight: buttonBox.height,
-      };
-    });
-    assert.ok(networkErrorMetrics.statusHeight >= 40, `network error status is too small: ${JSON.stringify(networkErrorMetrics)}`);
-    assert.ok(networkErrorMetrics.actionHeight >= 43.5, `network refresh target is too short: ${JSON.stringify(networkErrorMetrics)}`);
+    assert.equal(await networkErrorStatus.getByRole("button").count(), 0, "No manual history refresh for a disconnected reply");
+    const networkErrorMetrics = await networkErrorStatus.evaluate(node => ({ statusHeight: node.getBoundingClientRect().height }));
+    assert.ok(networkErrorMetrics.statusHeight >= 40);
     assert.equal(llmRequests.length, 1, "network failure must not automatically re-send /api/llm");
     const networkUnknownScreenshot = path.join(outputDir, "00-network-outcome-unknown-no-resubmit.png");
     await page.screenshot({ path: networkUnknownScreenshot, fullPage: false });
@@ -857,20 +843,14 @@ async function main() {
     const refreshedTextbox = page.locator("textarea:visible").last();
     await refreshedTextbox.fill(frozenPrompt);
     await page.keyboard.press("Enter");
-    const unknownStatus = page.getByTestId("chat-message-status").filter({ hasText: "结果待确认，请勿重复发送" }).last();
+    const unknownStatus = page.getByTestId("chat-message-status").filter({ hasText: "模型连接中断，未收到完整回复。" }).last();
     await unknownStatus.waitFor({ state: "visible", timeout: 12_000 });
     assert.equal(await unknownStatus.getAttribute("role"), "alert", "unknown outcome must be announced as an alert");
-    assert.equal(await unknownStatus.getAttribute("data-state"), "unknown");
+    assert.equal(await unknownStatus.getAttribute("data-state"), "network-error");
     assert.equal(await unknownStatus.getByRole("button", { name: /重新发送|重新生成|继续回复/u }).count(), 0, "unknown outcome must not expose a resubmit action");
-    await unknownStatus.getByRole("button", { name: "刷新状态" }).waitFor({ state: "visible", timeout: 5_000 });
-    const unknownMetrics = await unknownStatus.evaluate((node) => {
-      const action = node.querySelector("button");
-      if (!(action instanceof HTMLButtonElement)) throw new Error("UNKNOWN_REFRESH_ACTION_MISSING");
-      const box = action.getBoundingClientRect();
-      return { statusHeight: node.getBoundingClientRect().height, actionWidth: box.width, actionHeight: box.height };
-    });
-    assert.ok(unknownMetrics.statusHeight >= 40, `unknown status is too small: ${JSON.stringify(unknownMetrics)}`);
-    assert.ok(unknownMetrics.actionHeight >= 40, `unknown refresh target is too short: ${JSON.stringify(unknownMetrics)}`);
+    assert.equal(await unknownStatus.getByRole("button").count(), 0, "No manual history refresh for a disconnected reply");
+    const unknownMetrics = await unknownStatus.evaluate(node => ({ statusHeight: node.getBoundingClientRect().height }));
+    assert.ok(unknownMetrics.statusHeight >= 40);
     await page.waitForTimeout(600);
     assert.equal(llmRequests.length, 3, "HTTP 503 frozen attempt must not be automatically retried");
     const frozenAttempt = llmRequests[2];

@@ -91,7 +91,7 @@ export function buildLlmSafeDiagnostics(payload: unknown, measured: LlmSafeDiagn
   })!;
 }
 
-const RESPONSE_START_UNKNOWN_MESSAGE = "这次回复未完成，最终结果暂未确认。原请求已保留，请先查看聊天记录，避免重复发送。";
+const RESPONSE_START_UNKNOWN_MESSAGE = "模型连接中断，未收到完整回复。";
 
 /** A local read failure says nothing about the provider's final execution state. */
 export class LlmStreamReadError extends LlmStreamError {
@@ -186,6 +186,11 @@ export function responseStartError(cause: unknown): LlmStreamError {
   const diagnostic = cause instanceof Error ? cause.message : String(cause);
   const safe = sanitizeLlmSafeDiagnostics(diagnosticRecord(cause).diagnostics);
   const status = safe?.transportStatus ?? Number(diagnostic.match(/(?:LLM API|HTTP|status)[\s:=]+(4\d{2})\b/iu)?.[1]);
+  // An explicit rejection identifies a missing model even when a relay uses 503.
+  const missingModel = [safe?.providerCode, safe?.providerType].some(value => value === "model_not_found" || value === "invalid_model");
+  if (missingModel && (status === 400 || status === 403 || status === 404 || status === 503)) {
+    return new LlmStreamError("当前通道未提供所选模型，请管理员核对型号和通道权限。", "LLM_UPSTREAM_MODEL_UNAVAILABLE", safe);
+  }
   const knownRejection = (status >= 400 && status < 500 && status !== 408)
     || /UPSTREAM_(?:QUOTA|BALANCE)_EXHAUSTED|ZHIPU_BALANCE_EXHAUSTED/iu.test(diagnostic);
   const failure = knownRejection ? classifyUpstreamStreamError({ error: diagnostic }, status)
@@ -207,6 +212,10 @@ function classifyUpstreamStreamError(payload: unknown, transportStatus?: number)
   // finalized. Preserve uncertainty rather than reclassifying its safe message.
   if (records.some(detail => detail.code === "LLM_UPSTREAM_RESULT_UNKNOWN")) {
     return new LlmStreamError(RESPONSE_START_UNKNOWN_MESSAGE, "LLM_UPSTREAM_RESULT_UNKNOWN");
+  }
+  if (records.some(detail => [detail.code, detail.type].some(value =>
+    value === "LLM_UPSTREAM_MODEL_UNAVAILABLE" || value === "model_not_found" || value === "invalid_model"))) {
+    return new LlmStreamError("当前通道未提供所选模型，请管理员核对型号和通道权限。", "LLM_UPSTREAM_MODEL_UNAVAILABLE");
   }
   const terminalRejection = upstreamContentRejection(payload);
   if (terminalRejection) return terminalRejection;

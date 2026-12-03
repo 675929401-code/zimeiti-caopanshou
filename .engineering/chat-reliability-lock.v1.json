@@ -23,7 +23,10 @@
     "reviewedLongResponseRendering20261126": "User asked to continue the disclosed application-plaza long-response playback repair. Reviewed scope is client playback cadence for long responses only, plus the zero-network verifier's scheduler anchor and slow-frame regression. First glyph, ordinary text cadence, Unicode boundaries, cancellation and settled content pass existing checks. Only two protected hashes updated. Full-build browser evidence tracked in the current acceptance ledger.",
     "reviewedSubmittedClientStop20261127": "User requested ordinary chat stop, network recovery and no duplicate paid submission. Root reviewed the exact admitted LLM stop branch in app-context: preserve received content and show a pending original outcome with the existing history action. Eleven client outcome cases, three production stream and durable receipt fixtures, and focused lint pass. Only the app-context digest was manually replaced. Browser evidence is tracked in F-01.3.",
     "reviewedOwnedOriginalHistory20261127": "Root reviewed the three exact digests after 45 isolated route, original-claim and client-history cases, native PostgreSQL concurrency and older-schema checks, and existing submitted-outcome and exactly-once regressions. Member history reads only owned open original states; checked history does not resubmit, reserve or charge. Only three listed digests changed. Runtime browser and database application evidence are recorded separately in F-01.3.",
-    "reviewedPreResponseClientStop20261127": "Root reviewed the requested LLM stop behavior before response headers: an already handed-off request stays pending, a confirmed local cancellation or rejection keeps its draft, and an admitted stream still explains actual-usage billing. Twelve client outcome cases, three durable server fixtures, TypeScript and focused lint passed. Only app-context and the submitted-outcome verifier digests were manually replaced, with fifty other paths verified. F-01.3 records the browser acceptance."
+    "reviewedPreResponseClientStop20261127": "Root reviewed the requested LLM stop behavior before response headers: an already handed-off request stays pending, a confirmed local cancellation or rejection keeps its draft, and an admitted stream still explains actual-usage billing. Twelve client outcome cases, three durable server fixtures, TypeScript and focused lint passed. Only app-context and the submitted-outcome verifier digests were manually replaced, with fifty other paths verified. F-01.3 records the browser acceptance.",
+    "reviewedChatSwitch20261203": "Scoped chat repair requested by the owner. Preserve separate active sends, read original history automatically, show direct transport errors, disclose video handoff on click, and allow a single reconnect before HTTP dispatch. Reviewed against isolated client, transport, receipt and playback checks.",
+    "reviewedChatSwitchCountingAndFailures20261203": "Repeated turns in the same agent are not a navigation change. Verified explicit errors retain their machine codes and reconciliation without directing the customer to history.",
+    "reviewedChatModelPoolErrors20261203": "Use the configured network proxy, preserve do-not-replay behavior, and surface verified model rejection or upstream 503 at the originating message."
   },
   "basis": {
     "channelProbeReceipt": ".codex-evidence/chat-reliability-20261029/channel-once.json",
@@ -39,11 +42,11 @@
     },
     {
       "path": "docs/公共聊天链路保护合同.md",
-      "sha256": "fb36e6d2deebe47b1f1a937fa5d60425b5f615b4a359eb5389fb9e5a561ce7b9"
+      "sha256": "a1bf1e34e1da74b4ecd33d6404f4f7c8b6f0fb2122060711cbfaeaf25549873d"
     },
     {
       "path": "scripts/verify-chat-reliability-lock.mjs",
-      "sha256": "67309928144de44e4edb70b438306c346643e15f0619679c440453e080b80ba7"
+      "sha256": "ef607b74a1479b7ab5fd1ab0f25448f3b804577b8899b59a3a2d7d34118c26ca"
     },
     {
       "path": "scripts/verify-chat-reliability-lock-zero-network.mjs",
@@ -51,19 +54,19 @@
     },
     {
       "path": "scripts/verify-chat-reliability-browser.mjs",
-      "sha256": "b6c74f889ae7f7d28fe4c0fc8b0a4fc5b6f8901b07bfdae7bb803264cb41e1dc"
+      "sha256": "740e8ccf68663e94d366192470e3d3d146d0c79ae047dea481521731b529cda1"
     },
     {
       "path": "src/lib/llm-proxy/stream-error.ts",
-      "sha256": "a98af7f8ede27478b58580defde17a4da6908a14442453f34df2a855ba55921e"
+      "sha256": "43af822e76f1c597cd345333081e0ffad166c3f138ef1696e668cadf4da41ed5"
     },
     {
       "path": "src/lib/llm-proxy/proxy.ts",
-      "sha256": "ea4fc8e7207733740c571d9481e59e3ac3a59354b601f56c2ce09f903a3b7050"
+      "sha256": "d9ae5b143a6a1155fd39235440f6da5fcc8ea4b870fbd00fd14b112b851c8534"
     },
     {
       "path": "src/lib/llm-request-idempotency.ts",
-      "sha256": "2db0a6e25ef2add2fc1b2afb31fb23057e99d062999ceb5a0bb14ae34bfffdd9"
+      "sha256": "cd7286105d951f22c041ae662514960e404d876265d03ef3c105fb58742cdbd0"
     },
     {
       "path": "src/app/api/llm/handle-stream.ts",
@@ -75,7 +78,7 @@
     },
     {
       "path": "src/lib/chat-customer-failure.ts",
-      "sha256": "cdf9a4a927682c5de99be37f4107787bdf01e672bb51624c759f0f836f772bb9"
+      "sha256": "694d5f40faba2107f0d006c1f27b0b86052df759a7fcfb001d54c7b05ada2c09"
     },
     {
       "path": "src/contexts/chat-recovery-policy.ts",
@@ -83,7 +86,7 @@
     },
     {
       "path": "src/contexts/app-context.tsx",
-      "sha256": "7d621b4a773f07023f5a08191deb69da82e997b6d60627987858929b47c92b6e"
+      "sha256": "a3285d57f22ff2ca5d330d31667ff9e7f00442344e9fc29876c90641edb09bbe"
     },
     {
       "path": "src/contexts/chat-utils.ts",
@@ -95,11 +98,11 @@
     },
     {
       "path": "scripts/verify-chat-submitted-outcome-zero-network.ts",
-      "sha256": "c2667ad596a748997f83bee356867a628b6ff773ff77d6d34f179476c283f043"
+      "sha256": "5c77c2f57336d0f91497fccd6cfb1369ce1ee56bbf5bf9dc676f86bcdbf1738e"
     },
     {
       "path": "scripts/verify-llm-provider-stream.mjs",
-      "sha256": "182290ac95089ca8ac04f468fb65fcfc2ae35fc6698bcdeaa9f7b09a40ea2400"
+      "sha256": "92e0d3d0d75e6600279bdb01a37e9b13579b553d4efa5308972996e0cd563bf4"
     },
     {
       "path": "scripts/verify-llm-durable-exactly-once.ts",
@@ -107,11 +110,11 @@
     },
     {
       "path": "src/components/chat-view.tsx",
-      "sha256": "7a530f13d2e267185f054afa3c02b8f9aa8a43c63e37e9636fb48bf4987cef32"
+      "sha256": "7135bfeac83eca6979c7d32d5aac7dfc1f52d84729c1202ba08ccb89d1cfd42d"
     },
     {
       "path": "src/components/chat/message-item.tsx",
-      "sha256": "4d059805e217dba025e453a0b221ec600b90b7179c661483e083d5691bd52e50"
+      "sha256": "517fca9fd8bfb725e9c8bd4ac6f46ede8d36b98429a33f09f370de5033f01c60"
     },
     {
       "path": "scripts/run-build.mjs",
@@ -119,15 +122,15 @@
     },
     {
       "path": "scripts/verify-chat-thinking-experience-browser.mjs",
-      "sha256": "e07787ec35d7ef14037ce044ce4e4242709da6e0afba986867fb69bfe3ef8b1a"
+      "sha256": "4e6662764025b0ae3c0a4ee26792a712a7f6abd4474904f26245b257490ccb56"
     },
     {
       "path": "scripts/verify-chat-thinking-lifecycle-zero-network.ts",
-      "sha256": "4a319eaaae13c658b7f80d2929b9d1c1a163de7d7b3cf01c55625d0c119630ad"
+      "sha256": "0922abb3fcae67225734b3131332e5a02dca4baf4c239472769bd5a8e0702f23"
     },
     {
       "path": "scripts/verify-chat-typewriter-premium-lock.mjs",
-      "sha256": "8524670d2c5a4386dea7fc4fba4351fb1f4ef91ae0ccad10a26d9df9d8b0876d"
+      "sha256": "792eaa148c96cf137b123876110d99b52d91cf16e62898f495ad5a81ce0b553e"
     },
     {
       "path": "src/components/chat/reasoning-block.tsx",
@@ -191,7 +194,7 @@
     },
     {
       "path": "src/components/chat/video-prompt-handoff.tsx",
-      "sha256": "174ab2bd37b9b4a81adcabb03fc14b7df373b6aa4be9bdabf57e9a67a078f44c"
+      "sha256": "37cab54a21a658919de6e77e753ca87f515039a7a72f1b83c0846e17f2bd4277"
     },
     {
       "path": "src/components/chat/structured-storyboard-handoff.tsx",
@@ -223,7 +226,7 @@
     },
     {
       "path": "scripts/verify-agent-prompt-destination-browser.mjs",
-      "sha256": "9a78111e08ee1acb30f32d284c28f84922d317d3402fe41ebd37bd7aaa36f1b1"
+      "sha256": "be8398cf81beef0c8b6c3b9e9f27ac4fb1949c8260f473f16ca63e9be11c375c"
     },
     {
       "path": "scripts/verify-chat-wheel-scroll-browser.mjs",
@@ -240,6 +243,10 @@
     {
       "path": "scripts/verify-storyboard-visible-mode-draft.ts",
       "sha256": "82ef272634df94291e49a58e033bb6b45e600162605c595e60c81889b0144480"
+    },
+    {
+      "path": "src/lib/llm-proxy/chat-connection.ts",
+      "sha256": "bd8ffecb33c89a66cedd755a9bf87b167aca5d0987859871c94203a80baec50c"
     }
   ],
   "previousApproval": {

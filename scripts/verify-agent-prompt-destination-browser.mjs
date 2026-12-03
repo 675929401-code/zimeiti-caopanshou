@@ -184,7 +184,7 @@ export async function main(args = [], options = {}) {
       const fixture = await contextFor({ id, target });
       try {
         const input = await openChat(fixture.page, { id }); await deliver(fixture.page, input);
-        const button = fixture.page.getByRole('button', { name: target === 'video' ? '推送回复至视频创作' : '推送至分镜工作台', exact: true }).last();
+        const button = fixture.page.getByRole('button', { name: target === 'video' ? '创作工具' : '推送至分镜工作台', exact: true }).last();
         await button.waitFor({ state: 'visible' });
         report.cases.push({ key, target, currentDirectory: fixture.state.directorySeen, defaultButtonVisible: true, clickAttempted: false, contentIsSynthetic: true });
       } finally { await fixture.context.close(); }
@@ -194,6 +194,12 @@ export async function main(args = [], options = {}) {
       try {
         await deliver(fixture.page, await openChat(fixture.page, target));
         const beforePages = fixture.context.pages().length;
+        if (click === 'whole-reply') {
+          const toggle = fixture.page.getByRole('button', { name: '创作工具', exact: true }).last();
+          assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+          await toggle.click();
+          assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+        }
         const button = click === 'whole-reply' ? fixture.page.getByRole('button', { name: '推送回复至视频创作', exact: true }) : fixture.page.locator('[data-message-role="assistant"] .render-layer-final .code-block-wrapper').nth(1).locator('.send-video-task-button');
         await button.click(); await fixture.page.waitForURL(ORIGIN + '/video');
         const fields = fixture.page.locator('textarea[placeholder="描述你想要的视频内容..."]');

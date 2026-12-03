@@ -2011,7 +2011,7 @@ export async function POST(request: Request) {
         );
       } catch {
         return new Response(JSON.stringify({
-          error: "这次对话中断，最终结果暂未确认。原请求已保留。",
+          error: "模型连接中断，未收到完整回复。",
           code: "LLM_ATTEMPT_RECONCILIATION_REQUIRED",
           retryable: false,
           retry_safe: false,

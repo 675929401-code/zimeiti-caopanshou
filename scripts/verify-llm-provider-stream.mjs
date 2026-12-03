@@ -78,6 +78,7 @@ function rig({ before = false, beforeRepair = false, upstream, fastTimers = fals
     const dependency = name => {
       if (name === 'node:crypto') return nodeCrypto;
       if (name === '@/lib/server-runtime-env') return { ensureServerRuntimeEnvLoaded() {} };
+      if (name === './chat-connection') return { chatConnectionOptions: {} }; // synthetic fetch has no socket
       if (name === './native-fetch') return { nativeFetch: request };
       if (name === '@/lib/llm-proxy') return { getLLMProxy() { throw Error('Unexpected non-stream call'); } };
       if (name === '@/lib/llm-billing') return { async settleLlmUsage() { state.settlements++; if (settlementError) throw new Error(settlementError); return { operationId: 'fixture-op', billing: { creditsCharged: 1 } }; } };
@@ -601,6 +602,8 @@ for (const withBilling of [false, true]) {
 for (const scenario of [
   { name: 'authentication', status: 401, body: 'invalid API key SECRET_FIXTURE_MUST_NOT_LEAK', code: 'LLM_UPSTREAM_AUTH', state: 'failed' },
   { name: 'quota', status: 403, body: 'insufficient_user_quota SECRET_FIXTURE_MUST_NOT_LEAK', code: 'LLM_UPSTREAM_BALANCE', state: 'failed' },
+  { name: 'model not served', status: 404, body: JSON.stringify({ error: { type: 'model_not_found', message: 'SECRET_FIXTURE_MUST_NOT_LEAK' } }), code: 'LLM_UPSTREAM_MODEL_UNAVAILABLE', state: 'failed' },
+  { name: 'gateway model rejection', status: 503, body: JSON.stringify({ error: { code: 'model_not_found', message: 'SECRET_FIXTURE_MUST_NOT_LEAK' } }), code: 'LLM_UPSTREAM_MODEL_UNAVAILABLE', state: 'failed' },
   { name: 'rate limit', status: 429, body: 'too many requests SECRET_FIXTURE_MUST_NOT_LEAK', code: 'LLM_UPSTREAM_BUSY', state: 'failed' },
   { name: 'transport', requestError: 'fetch failed SECRET_FIXTURE_MUST_NOT_LEAK', code: 'LLM_UPSTREAM_RESULT_UNKNOWN', state: 'failed_unknown' },
   { name: 'gateway', status: 524, body: 'SECRET_FIXTURE_MUST_NOT_LEAK', code: 'LLM_UPSTREAM_RESULT_UNKNOWN', state: 'failed_unknown' },

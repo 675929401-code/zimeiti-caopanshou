@@ -361,7 +361,7 @@ export async function GET(request: NextRequest) {
             updated_at: conversation.updated_at,
             last_message: lastMessage?.content.trim() ? lastMessage.content.slice(0, 100)
               : replyStatus === "running" ? "回复处理中"
-                : replyStatus === "needs_confirmation" ? "回复结果待确认" : "",
+                : replyStatus === "needs_confirmation" ? "未收到完整回复" : "",
             last_message_role: lastMessage?.role || "",
             messages: [],
           };

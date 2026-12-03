@@ -37,7 +37,7 @@ function messageRetryState(failureDetail: string): { unknown: boolean; retry: bo
   };
   visit(messageSource);
   assert.equal(expressions.size, 2, "production message retry guards must exist");
-  return new Function("failureDetail", "onRetry", `const isOutcomeUnknown = ${expressions.get("isOutcomeUnknown")}; return {unknown:isOutcomeUnknown,retry:${expressions.get("canRetrySafely")}};`)(failureDetail, () => {}) as { unknown: boolean; retry: boolean };
+  return new Function("failure", "onRetry", `const isOutcomeUnknown = ${expressions.get("isOutcomeUnknown")}; return {unknown:isOutcomeUnknown,retry:${expressions.get("canRetrySafely")}};`)(failureDetail, () => {}) as { unknown: boolean; retry: boolean };
 }
 
 class FakeClock {

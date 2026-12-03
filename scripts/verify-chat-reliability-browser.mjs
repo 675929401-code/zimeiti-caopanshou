@@ -13,7 +13,7 @@ const scenarios = [
   { id: 'site-credits', code: 'INSUFFICIENT_CREDITS', status: 402,
     expected: '站内积分不足，当前无法发起这次回复。请补充站内积分后再试。' },
   { id: 'unknown-result', code: 'LLM_UPSTREAM_RESULT_UNKNOWN', status: 200,
-    expected: '与模型通道的连接中断，最终结果暂未确认。原请求已保留，请先查看聊天记录，避免重复发送。', unknown: true },
+    expected: '模型连接中断，未收到完整回复。', unknown: true },
 ];
 
 export async function main(args = []) {
@@ -116,7 +116,7 @@ export async function main(args = []) {
           assert.equal(await page.getByRole('button', { name: '重新生成', exact: true }).count(), 0, 'UNKNOWN_MUST_NOT_REGENERATE');
           assert.equal(await page.getByRole('button', { name: '重新发送', exact: true }).count(), 0, 'UNKNOWN_MUST_NOT_RESEND');
           assert.equal(await page.getByRole('button', { name: '继续回复', exact: true }).count(), 0, 'UNKNOWN_MUST_NOT_CONTINUE');
-          await page.getByRole('button', { name: '查看聊天记录', exact: true }).first().waitFor({ state: 'visible' });
+          assert.equal(await page.getByRole('button', { name: /查看聊天记录|查询原单/u }).count(), 0);
         }
         assert.equal(counters.siteRechargeEvents, scenario.id === 'site-credits' ? 1 : 0, 'ONLY_SITE_CREDITS_OPENS_SITE_RECHARGE');
         const screenshot = `${scenario.id}.png`;

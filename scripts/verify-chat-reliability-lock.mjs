@@ -20,6 +20,7 @@ export const REQUIRED_CHAT_LOCK_PATHS = Object.freeze([
   'scripts/verify-chat-typewriter-premium-lock.mjs',
   'src/lib/llm-proxy/stream-error.ts',
   'src/lib/llm-proxy/proxy.ts',
+  'src/lib/llm-proxy/chat-connection.ts',
   'src/lib/llm-request-idempotency.ts',
   'src/app/api/llm/handle-stream.ts',
   'src/lib/chat-pipeline.ts',

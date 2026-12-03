@@ -155,10 +155,20 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
   const visibleText = !isUser && bipStep(message.agentId || primaryAgentId)
     ? businessIpMemberVisibleText(rawVisibleText)
     : rawVisibleText;
-  const failureDetail = `${visibleText}\n${message.error || ""}`;
-  const isOutcomeUnknown = /(?:最终结果|结果|终态).{0,12}(?:暂未确认|不明)|避免重复发送|禁止重复提交|RECONCILIATION_REQUIRED|RESULT_UNKNOWN/iu.test(failureDetail);
+  const recordedError = message.error?.trim() || "";
+  const legacyFailure = !isUser && /^(?:⚠\s*)?(?:与模型通道的连接中断，最终结果暂未确认|回复连接已结束，最终结果暂未确认)/u.test(visibleText);
+  const failure = recordedError || (legacyFailure ? visibleText : "");
+  const isOutcomeUnknown = /上游返回 503|(?:最终结果|结果|终态).{0,12}(?:暂未确认|不明)|避免重复发送|禁止重复提交|RECONCILIATION_REQUIRED|RESULT_UNKNOWN/u.test(failure);
   const canRetrySafely = Boolean(onRetry && !isOutcomeUnknown);
-  const hasVisibleText = Boolean(visibleText.trim());
+  const errorLabel = failure.includes("已停止接收") ? "已停止接收回复。"
+    : isOutcomeUnknown && !failure.includes("上游返回 503") ? "模型连接中断，未收到完整回复。" : failure;
+  // Some historical clients appended the transport error to the model text.
+  // Only strip that exact recorded suffix, preserving any real partial answer.
+  const errorOffset = !isUser && failure ? visibleText.lastIndexOf(failure) : -1;
+  const replyText = errorOffset >= 0 && /^[*。\s]*(?:已保留已接收内容。)?[*\s]*$/u.test(visibleText.slice(errorOffset + failure.length))
+    ? visibleText.slice(0, errorOffset).replace(/(?:\s*---\s*)?[*⚠\s]+$/u, "").trimEnd()
+    : visibleText;
+  const hasVisibleText = Boolean(replyText.trim());
   const hasVisibleOutput = Boolean(hasVisibleText || message.images?.length || message.generatedImages?.length);
   const sendFeedback = async () => {
     if (feedbackInFlight.current || feedback.state === "received") return;
@@ -304,7 +314,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
               message.isStreaming && "chat-message-bubble-streaming"
             )
       )}>
-        {!isUser && (
+        {!isUser && !failure && (
           <div
             className={cn(
               "mb-1.5 inline-flex items-center gap-1.5 text-[11px] leading-none",
@@ -321,10 +331,6 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
           >
             {message.isStreaming ? (
               <><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />{message.streamStatus || "智能体正在准备回复"}</>
-            ) : isOutcomeUnknown ? (
-              <><AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />结果待确认</>
-            ) : isFailed ? (
-              <><AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />生成失败{canRetrySafely ? "，可重新生成" : ""}</>
             ) : hasVisibleOutput ? (
               <><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />已完成</>
             ) : (
@@ -337,7 +343,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
             interrupted={isFailed || isOutcomeUnknown || /\[(?:已终止|已停止接收)/u.test(visibleText)} defaultCollapsed={true} />
         )}
 
-        {<StreamingContentWrapper text={visibleText} messageId={message.id} isUser={isUser} outputStyle={!hasStoryboardPromptPush && showFormatBar ? localStyle : outputStyle} fontSize={fontSize} isStreaming={message.isStreaming} hasReasoning={!!message.reasoningContent?.trim()} responseFormat={responseFormat} agentId={agentId} />}
+        {(hasVisibleText || !failure) && <StreamingContentWrapper text={replyText} messageId={message.id} isUser={isUser} outputStyle={!hasStoryboardPromptPush && showFormatBar ? localStyle : outputStyle} fontSize={fontSize} isStreaming={message.isStreaming} hasReasoning={!!message.reasoningContent?.trim()} responseFormat={responseFormat} agentId={agentId} />}
 
         {message.images && message.images.length > 0 && (
           <div className="flex flex-wrap gap-2 mt-2">
@@ -357,58 +363,20 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
         )}
       </div>
 
-      {!isUser && isFailed && (
-        <div
-          className={cn("chat-message-state", isOutcomeUnknown && "chat-message-state-unknown")}
-          role="alert"
-          data-testid="chat-message-status"
-          data-state={isOutcomeUnknown ? "unknown" : "network-error"}
-        >
-          <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
-          <div className="chat-message-state-copy">
-            <strong>{isOutcomeUnknown ? "结果待确认，请勿重复发送" : "本次回复未完成"}</strong>
-            <span>{isOutcomeUnknown ? "原请求已经保留，刷新后查看最新记录。" : "已保留现有内容，你可以手动重新生成。"}</span>
-          </div>
-          {isOutcomeUnknown ? (
-            <button type="button" className="chat-message-state-action" onClick={() => window.location.reload()}>
-              查看聊天记录
-            </button>
-          ) : canRetrySafely ? (
-            <button type="button" className="chat-message-state-action" onClick={onRetry}>
-              重新生成
-            </button>
-          ) : null}
-        </div>
-      )}
-
-      {/* 用户消息发送失败提示 + 重试按钮 */}
-      {isUser && message.error && (
-        <div
-          className={cn("chat-message-state", isOutcomeUnknown && "chat-message-state-unknown")}
-          role="alert"
-          data-testid="chat-message-status"
-          data-state={isOutcomeUnknown ? "unknown" : "network-error"}
-        >
-          <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
-          <div className="chat-message-state-copy">
-            <strong>{isOutcomeUnknown ? "结果待确认，请勿重复发送" : "本次请求未完成"}</strong>
-            <span>{message.error}</span>
-          </div>
-          {isOutcomeUnknown ? (
-            <button type="button" className="chat-message-state-action" onClick={() => window.location.reload()}>
-              查看聊天记录
-            </button>
-          ) : canRetrySafely ? (
-            <button type="button" className="chat-message-state-action" onClick={onRetry}>
-              重新发送
-            </button>
-          ) : null}
+      {failure && (
+        <div className="chat-message-state" role="alert" data-testid="chat-message-status" data-state="network-error">
+          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{errorLabel}</span>
+          {canRetrySafely && <button type="button" className="chat-message-state-action" onClick={onRetry}>
+            {isUser ? "重新发送" : "重新生成"}
+          </button>}
         </div>
       )}
 
       {/* AI message action bar */}
-      {!isUser && !message.isStreaming && hasVisibleText && (
+      {!isUser && !message.isStreaming && (hasVisibleText || isFailed) && (
         <div className="chat-message-actions chat-message-actions-assistant flex items-center gap-1 mt-2 ml-0.5 flex-wrap">
+          {!failure && <>
           <button onClick={handleCopyMarkdown} className={cn("chat-message-action p-1 rounded-md transition-colors", copied ? "text-green-500 bg-green-500/10" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)]")} title={copied ? "已复制 Markdown 源码" : "复制 Markdown 源码"} aria-label={copied ? "已复制 Markdown 源码" : "复制 Markdown 源码"}>
             {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
           </button>
@@ -437,6 +405,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
           ) : promptPushTarget === "video" ? (
             <VideoPromptHandoff ref={videoHandoffRef} message={message} conversationId={conversationId} ownerUserId={ownerUserId} />
           ) : <span role="status" className="text-[11px] text-[var(--muted-foreground)]">推送目标无效，请管理员重新选择</span>}
+          </>}
           {isFailed && (
             <>
               <button

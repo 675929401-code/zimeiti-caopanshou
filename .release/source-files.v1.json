@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "01aaa4f4fdfe568513d5e0ea65475b6c4656576c12fafb812c94993b305ebbb1",
+  "sourceFingerprint": "b55560537cfaa15b95b695fa391c1d6952043b34986aa899d764d15f8b73f60a",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
-  "fileCount": 5863,
-  "totalBytes": 116271936,
+  "fileCount": 5864,
+  "totalBytes": 116275255,
   "files": [
     {
       "path": ".cnb.yml",
@@ -33,8 +33,8 @@
     },
     {
       "path": ".engineering/chat-reliability-lock.v1.json",
-      "bytes": 20410,
-      "sha256": "2010a5a91fb33a1251f3c4d2ff619db90d8ee147dd43abf7f78e92d6237ec817"
+      "bytes": 21323,
+      "sha256": "d8f31d9af9b0ae3e837e54ea51dc4b1fc3409aa7a355b6b84a3c7a886c43dd01"
     },
     {
       "path": ".engineering/extraction-feature-lock.v1.json",
@@ -648,8 +648,8 @@
     },
     {
       "path": "docs/公共聊天链路保护合同.md",
-      "bytes": 3490,
-      "sha256": "fb36e6d2deebe47b1f1a937fa5d60425b5f615b4a359eb5389fb9e5a561ce7b9"
+      "bytes": 3565,
+      "sha256": "a1bf1e34e1da74b4ecd33d6404f4f7c8b6f0fb2122060711cbfaeaf25549873d"
     },
     {
       "path": "docs/分镜工作台图生视频渠道接口排障与真实验收报告-2026-08-15.md",
@@ -2534,7 +2534,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "57d251b95c14fae76196438a3eb18483d1ffcb898aabf6042e1dfd89990550f6"
+      "sha256": "9639a8682d8205500379f391ca6096cf6866d6024b738aa2ecea65bb392622d6"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -7023,8 +7023,8 @@
     },
     {
       "path": "scripts/verify-agent-prompt-destination-browser.mjs",
-      "bytes": 26818,
-      "sha256": "9a78111e08ee1acb30f32d284c28f84922d317d3402fe41ebd37bd7aaa36f1b1"
+      "bytes": 27142,
+      "sha256": "be8398cf81beef0c8b6c3b9e9f27ac4fb1949c8260f473f16ca63e9be11c375c"
     },
     {
       "path": "scripts/verify-agent-prompt-target-persistence-local.mjs",
@@ -7578,8 +7578,8 @@
     },
     {
       "path": "scripts/verify-chat-reliability-browser.mjs",
-      "bytes": 11689,
-      "sha256": "b6c74f889ae7f7d28fe4c0fc8b0a4fc5b6f8901b07bfdae7bb803264cb41e1dc"
+      "bytes": 11593,
+      "sha256": "740e8ccf68663e94d366192470e3d3d146d0c79ae047dea481521731b529cda1"
     },
     {
       "path": "scripts/verify-chat-reliability-lock-zero-network.mjs",
@@ -7588,8 +7588,8 @@
     },
     {
       "path": "scripts/verify-chat-reliability-lock.mjs",
-      "bytes": 5858,
-      "sha256": "67309928144de44e4edb70b438306c346643e15f0619679c440453e080b80ba7"
+      "bytes": 5900,
+      "sha256": "ef607b74a1479b7ab5fd1ab0f25448f3b804577b8899b59a3a2d7d34118c26ca"
     },
     {
       "path": "scripts/verify-chat-request-safety-zero-cost.ts",
@@ -7613,8 +7613,8 @@
     },
     {
       "path": "scripts/verify-chat-stream-wait-behavior.ts",
-      "bytes": 20670,
-      "sha256": "bd27b5c2064dae2d1e7b36dea31f2363318c2de38c61bd5dfaad0af1cb11618d"
+      "bytes": 20664,
+      "sha256": "29e3986c53633b721375ad78c8753c8e6bf2fe54f1d9ffa9712b3f01da73ac06"
     },
     {
       "path": "scripts/verify-chat-stream-watchdog.ts",
@@ -7638,23 +7638,23 @@
     },
     {
       "path": "scripts/verify-chat-submitted-outcome-zero-network.ts",
-      "bytes": 12329,
-      "sha256": "c2667ad596a748997f83bee356867a628b6ff773ff77d6d34f179476c283f043"
+      "bytes": 12426,
+      "sha256": "5c77c2f57336d0f91497fccd6cfb1369ce1ee56bbf5bf9dc676f86bcdbf1738e"
     },
     {
       "path": "scripts/verify-chat-thinking-experience-browser.mjs",
-      "bytes": 18730,
-      "sha256": "e07787ec35d7ef14037ce044ce4e4242709da6e0afba986867fb69bfe3ef8b1a"
+      "bytes": 18646,
+      "sha256": "4e6662764025b0ae3c0a4ee26792a712a7f6abd4474904f26245b257490ccb56"
     },
     {
       "path": "scripts/verify-chat-thinking-lifecycle-zero-network.ts",
-      "bytes": 11114,
-      "sha256": "4a319eaaae13c658b7f80d2929b9d1c1a163de7d7b3cf01c55625d0c119630ad"
+      "bytes": 11207,
+      "sha256": "0922abb3fcae67225734b3131332e5a02dca4baf4c239472769bd5a8e0702f23"
     },
     {
       "path": "scripts/verify-chat-typewriter-premium-lock.mjs",
-      "bytes": 18285,
-      "sha256": "8524670d2c5a4386dea7fc4fba4351fb1f4ef91ae0ccad10a26d9df9d8b0876d"
+      "bytes": 18402,
+      "sha256": "792eaa148c96cf137b123876110d99b52d91cf16e62898f495ad5a81ce0b553e"
     },
     {
       "path": "scripts/verify-chat-voice-delivery-zero-cost.ts",
@@ -9478,8 +9478,8 @@
     },
     {
       "path": "scripts/verify-llm-provider-stream.mjs",
-      "bytes": 44727,
-      "sha256": "182290ac95089ca8ac04f468fb65fcfc2ae35fc6698bcdeaa9f7b09a40ea2400"
+      "bytes": 45255,
+      "sha256": "92e0d3d0d75e6600279bdb01a37e9b13579b553d4efa5308972996e0cd563bf4"
     },
     {
       "path": "scripts/verify-llm-request-protocol.ts",
@@ -9513,8 +9513,8 @@
     },
     {
       "path": "scripts/verify-llm-streaming-ui-e2e.ts",
-      "bytes": 50339,
-      "sha256": "a0bd6a6acb08dbc353e94c1c83a735a965dda4fad75c3130112e020cfb693622"
+      "bytes": 49169,
+      "sha256": "2db7b353f1c1e70bd31bf7e5f35cc726aeb6f17af9bc82faaad505f034991027"
     },
     {
       "path": "scripts/verify-llm-timeout-contract-zero-network.mjs",
@@ -15149,7 +15149,7 @@
     {
       "path": "src/app/api/conversations/history/route.ts",
       "bytes": 21033,
-      "sha256": "09e150cc94a50bc49ca6e8ba44fc2edaa651cdfd63c875e08d590ad36df7406f"
+      "sha256": "bf6b50b85a2ffa79d39b2696e1cf2c5b705374eb20568135fc3a3103cafa5a7f"
     },
     {
       "path": "src/app/api/conversations/route.ts",
@@ -15518,8 +15518,8 @@
     },
     {
       "path": "src/app/api/llm/route.ts",
-      "bytes": 117560,
-      "sha256": "f8e9268196a80493a5d1ef840e8eab55bca29eaf1b1123e5dae6a6e5fdba9d1d"
+      "bytes": 117536,
+      "sha256": "9470801052a5876575a67a27fac11acbe21fc6c9c2d5a9b22e7c0c4bf1080a39"
     },
     {
       "path": "src/app/api/marketplace-navigation/route.ts",
@@ -19503,8 +19503,8 @@
     },
     {
       "path": "src/components/chat-view.tsx",
-      "bytes": 78876,
-      "sha256": "7a530f13d2e267185f054afa3c02b8f9aa8a43c63e37e9636fb48bf4987cef32"
+      "bytes": 78550,
+      "sha256": "7135bfeac83eca6979c7d32d5aac7dfc1f52d84729c1202ba08ccb89d1cfd42d"
     },
     {
       "path": "src/components/chat/business-ip-flow.tsx",
@@ -19543,8 +19543,8 @@
     },
     {
       "path": "src/components/chat/message-item.tsx",
-      "bytes": 32430,
-      "sha256": "4d059805e217dba025e453a0b221ec600b90b7179c661483e083d5691bd52e50"
+      "bytes": 31446,
+      "sha256": "517fca9fd8bfb725e9c8bd4ac6f46ede8d36b98429a33f09f370de5033f01c60"
     },
     {
       "path": "src/components/chat/prompt-viewport.module.css",
@@ -19583,8 +19583,8 @@
     },
     {
       "path": "src/components/chat/video-prompt-handoff.tsx",
-      "bytes": 3655,
-      "sha256": "174ab2bd37b9b4a81adcabb03fc14b7df373b6aa4be9bdabf57e9a67a078f44c"
+      "bytes": 4492,
+      "sha256": "37cab54a21a658919de6e77e753ca87f515039a7a72f1b83c0846e17f2bd4277"
     },
     {
       "path": "src/components/collapsible-message.tsx",
@@ -20508,8 +20508,8 @@
     },
     {
       "path": "src/contexts/app-context.tsx",
-      "bytes": 195866,
-      "sha256": "7d621b4a773f07023f5a08191deb69da82e997b6d60627987858929b47c92b6e"
+      "bytes": 196726,
+      "sha256": "a3285d57f22ff2ca5d330d31667ff9e7f00442344e9fc29876c90641edb09bbe"
     },
     {
       "path": "src/contexts/chat-recovery-policy.ts",
@@ -22263,8 +22263,8 @@
     },
     {
       "path": "src/lib/chat-customer-failure.ts",
-      "bytes": 2697,
-      "sha256": "cdf9a4a927682c5de99be37f4107787bdf01e672bb51624c759f0f836f772bb9"
+      "bytes": 3132,
+      "sha256": "694d5f40faba2107f0d006c1f27b0b86052df759a7fcfb001d54c7b05ada2c09"
     },
     {
       "path": "src/lib/chat-model-access-policy.ts",
@@ -23112,6 +23112,11 @@
       "sha256": "4a6cbfab1f598223e96043844ba124130cd48a01063a0a50f4ecb6d75c323419"
     },
     {
+      "path": "src/lib/llm-proxy/chat-connection.ts",
+      "bytes": 827,
+      "sha256": "bd8ffecb33c89a66cedd755a9bf87b167aca5d0987859871c94203a80baec50c"
+    },
+    {
       "path": "src/lib/llm-proxy/index.ts",
       "bytes": 714,
       "sha256": "e6d3d04aa3f227dd39c6fbdc33be6254959fb316dcd621d1b0ce3bc60b9fa1f1"
@@ -23123,13 +23128,13 @@
     },
     {
       "path": "src/lib/llm-proxy/proxy.ts",
-      "bytes": 38666,
-      "sha256": "ea4fc8e7207733740c571d9481e59e3ac3a59354b601f56c2ce09f903a3b7050"
+      "bytes": 38763,
+      "sha256": "d9ae5b143a6a1155fd39235440f6da5fcc8ea4b870fbd00fd14b112b851c8534"
     },
     {
       "path": "src/lib/llm-proxy/stream-error.ts",
-      "bytes": 17200,
-      "sha256": "a98af7f8ede27478b58580defde17a4da6908a14442453f34df2a855ba55921e"
+      "bytes": 17930,
+      "sha256": "43af822e76f1c597cd345333081e0ffad166c3f138ef1696e668cadf4da41ed5"
     },
     {
       "path": "src/lib/llm-proxy/types.ts",
@@ -23148,8 +23153,8 @@
     },
     {
       "path": "src/lib/llm-request-idempotency.ts",
-      "bytes": 34806,
-      "sha256": "2db0a6e25ef2add2fc1b2afb31fb23057e99d062999ceb5a0bb14ae34bfffdd9"
+      "bytes": 34591,
+      "sha256": "cd7286105d951f22c041ae662514960e404d876265d03ef3c105fb58742cdbd0"
     },
     {
       "path": "src/lib/llm-response-performance.ts",
@@ -23803,8 +23808,8 @@
     },
     {
       "path": "src/lib/security.ts",
-      "bytes": 40631,
-      "sha256": "c93c64e4acc44af693e27dd5af4fce9d4475cc7b274f8b0b92fba611398f3bde"
+      "bytes": 40880,
+      "sha256": "f894d3b9f5b1fad27cfbd68f6981772e2f062749d9b2e7afe72e11e84059271e"
     },
     {
       "path": "src/lib/segmenter-core.ts",

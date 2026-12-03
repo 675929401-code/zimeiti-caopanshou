@@ -834,6 +834,7 @@ if (typeof setInterval !== "undefined") {
 
 /** 智能体切换追踪器 */
 interface AgentSwitchTracker {
+  lastAgentId: string | null;
   switches: number;         // 切换次数
   agentIds: Set<string>;    // 已访问的智能体ID
   firstSwitchAt: number;    // 首次切换时间
@@ -866,18 +867,21 @@ export function trackAgentSwitch(
 
   let tracker = agentSwitchStore.get(key);
   if (!tracker) {
-    tracker = { switches: 0, agentIds: new Set(), firstSwitchAt: now, lastSwitchAt: now };
+    tracker = { lastAgentId: null, switches: 0, agentIds: new Set(), firstSwitchAt: now, lastSwitchAt: now };
     agentSwitchStore.set(key, tracker);
   }
 
   // 检查是否需要重置窗口
   if (now - tracker.firstSwitchAt > config.windowMs) {
     tracker.switches = 0;
+    tracker.lastAgentId = null;
     tracker.agentIds = new Set();
     tracker.firstSwitchAt = now;
   }
 
-  tracker.switches++;
+  // A follow-up in the same conversation is not an agent switch.
+  if (tracker.lastAgentId !== null && tracker.lastAgentId !== agentId) tracker.switches++;
+  tracker.lastAgentId = agentId;
   tracker.agentIds.add(agentId);
   tracker.lastSwitchAt = now;
 

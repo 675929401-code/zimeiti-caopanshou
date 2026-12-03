@@ -56,7 +56,7 @@ import { chatContinuationText } from "@/lib/chat-regeneration-policy";
 
 const VIDEO_TASK_ORDER_CONTEXT_RE = /(?:\u65b9\u6848|\u5206\u6bb5|\u6bb5\u843d|\u56fe\u7247|\u56fe\u50cf|\u4efb\u52a1|\u5361\u7247|\u7b2c|\u955c\u5934|\u5206\u955c|task|part|segment|section|scene|shot)\s*[\[\u3010\uff08(]?\s*(?:\d{1,2}|[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341])/i;
 const CHAT_SCROLL_LATEST_THRESHOLD_PX = 80;
-const CHAT_OUTCOME_UNKNOWN_RE = /(?:最终结果|结果|终态).{0,12}(?:暂未确认|不明)|避免重复发送|禁止重复提交|RECONCILIATION_REQUIRED|RESULT_UNKNOWN/iu;
+const CHAT_OUTCOME_UNKNOWN_RE = /上游返回 503|(?:最终结果|结果|终态).{0,12}(?:暂未确认|不明)|避免重复发送|禁止重复提交|RECONCILIATION_REQUIRED|RESULT_UNKNOWN/iu;
 
 // Scrolling should only update the small latest-message control, not re-render
 // the entire transcript (whose message actions intentionally use live closures).
@@ -110,7 +110,7 @@ function ScrollToLatestControl({ store, hasMessages, isStreaming, widthClass, on
 }
 
 function isChatOutcomeUnknown(message: Pick<Message, "content" | "error">): boolean {
-  return CHAT_OUTCOME_UNKNOWN_RE.test(`${message.content || ""}\n${message.error || ""}`);
+  return Boolean(message.error && CHAT_OUTCOME_UNKNOWN_RE.test(message.error));
 }
 
 function findNearestVideoTaskOrderContext(text: string): string {
@@ -125,7 +125,19 @@ function findNearestVideoTaskOrderContext(text: string): string {
 export function ChatView() {
   const { state, sendMessage, abortCurrentStream, isConvStreaming, dispatch, setPendingPresetMessage, deleteMessage,
     checkConversationReply, recoveredReplyStatus } = useApp();
-  const [checkingReplyConversation, setCheckingReplyConversation] = useState<string | null>(null);
+  const activeReplyId = state.activeConversationId;
+  const locallyStreaming = !!activeReplyId && isConvStreaming(activeReplyId);
+  useEffect(() => {
+    if (!activeReplyId || locallyStreaming || (recoveredReplyStatus !== "running" && recoveredReplyStatus !== "unavailable")) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      if (!document.hidden) await checkConversationReply(activeReplyId);
+      if (!cancelled) timer = setTimeout(poll, 4000);
+    };
+    timer = setTimeout(poll, 1500);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [activeReplyId, locallyStreaming, recoveredReplyStatus, checkConversationReply]);
   const router = useRouter();
   const isAdmin = state.auth.user?.role === "admin";
   const canSwitchAssistant = isAdmin;
@@ -789,7 +801,7 @@ export function ChatView() {
   };
 
   // ★ 架构改进：发送防抖，防止连续点击导致429限流
-  const sendDebounceRef = useRef(false);
+  const sendDebounceRef = useRef(new Set<string>());
   const SEND_DEBOUNCE_MS = 500;
 
   const handleSend = async () => {
@@ -801,13 +813,13 @@ export function ChatView() {
     }
 
     // 防抖：500ms内只允许一次发送
-    if (sendDebounceRef.current) {
+    if (!activeConv || sendDebounceRef.current.has(activeConv.id)) {
       console.log("[handleSend] 防抖拦截：发送过快，忽略");
       return;
     }
-    sendDebounceRef.current = true;
+    sendDebounceRef.current.add(activeConv.id);
     window.setTimeout(() => {
-      sendDebounceRef.current = false;
+      sendDebounceRef.current.delete(activeConv.id);
     }, SEND_DEBOUNCE_MS);
     resumeAutoFollow();
 
@@ -906,7 +918,7 @@ export function ChatView() {
         setInputValue(current => current || contentToSend);
         if (imagesToRestore.length) setPendingImages(imagesToRestore);
       }
-      toast.warning("本次回复未完成，具体原因请查看聊天记录中的提示。");
+      if (pendingImageScopeRef.current.key === sendScope && !activeConv?.messagesLoaded) toast.warning("对话尚未加载，请稍后发送。");
     }
   };
 
@@ -1128,7 +1140,8 @@ export function ChatView() {
             <ChatErrorBoundary key={`eb-${msg.id}`} context={`message-${msg.id}`}>
             <MessageBubble
               key={msg.id}
-              message={msg}
+              message={msg.role === "user" && msg.error && activeConv.messages[idx + 1]?.role === "assistant" && activeConv.messages[idx + 1]?.error
+                ? { ...msg, error: undefined } : msg}
               allMessages={activeConv?.messages}
               outputStyle={agentOutputStyle}
               responseFormat={activeAgent?.responseFormat ?? activeAgent?.response_format}
@@ -1293,32 +1306,11 @@ export function ChatView() {
           onResume={resumeAutoFollow}
         />
         <div className={`chat-composer-rail chat-shared-rail relative ${contentWidthClass} mx-auto`}>
-          {recoveredReplyStatus && !isConvStreaming(activeConv.id) && (
-            <div role="status" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-[var(--border)] bg-[var(--card)] mb-3 px-3 py-2 text-sm">
-              <span className="text-[var(--foreground)]">
-                {recoveredReplyStatus === "running" ? "本会话有回复正在后台处理。"
-                  : recoveredReplyStatus === "needs_confirmation" ? "本会话有回复结果待确认，请查询原单。"
-                    : "暂时无法读取本会话的回复状态。"}
-              </span>
-              <button type="button"
-                className="rounded px-2 py-1 text-[var(--foreground)] underline underline-offset-4 focus-visible:outline focus-visible:outline-2 disabled:opacity-60"
-                disabled={checkingReplyConversation === activeConv.id}
-                onClick={async () => {
-                  const conversationId = activeConv.id;
-                  setCheckingReplyConversation(conversationId);
-                  try {
-                    const available = await checkConversationReply(conversationId);
-                    if (!available && composerScopeRef.current === composerScopeKey) {
-                      toast.error("暂时无法读取这条会话，请稍后再查。");
-                    }
-                  } finally {
-                    setCheckingReplyConversation(current => current === conversationId ? null : current);
-                  }
-                }}
-              >
-                {checkingReplyConversation === activeConv.id ? "正在查询…" : "查询原单"}
-              </button>
-            </div>
+          {recoveredReplyStatus === "running" && !locallyStreaming && (
+            <div role="status" className="mb-2 text-sm text-[var(--muted-foreground)]">智能体正在回复…</div>
+          )}
+          {recoveredReplyStatus === "needs_confirmation" && !locallyStreaming && activeConv.messages.at(-1)?.role === "user" && (
+            <div role="alert" className="mb-2 text-sm text-[var(--muted-foreground)]">上一次请求未收到完整回复。</div>
           )}
           {/* Mention Dropdown */}
           {showMentionDropdown && (
