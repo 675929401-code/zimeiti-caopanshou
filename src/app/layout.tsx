@@ -24,6 +24,7 @@ import {
   DEFAULT_MODE_PREFERENCE,
   DEFAULT_THEME,
   LIGHT_THEMES,
+  PHONE_VIEWPORT,
   THEME_MODE_PREFERENCES,
   VALID_THEMES,
   resolveRenderedTheme,
@@ -348,6 +349,12 @@ export default async function RootLayout({
             document.documentElement.setAttribute('data-mode-preference', selectedModePreference);
             document.documentElement.setAttribute('data-mode', selectedMode);
           } catch(e) {}
+          var phoneViewport = window.matchMedia(${JSON.stringify(PHONE_VIEWPORT)});
+          function applyPhonePalette() {
+            document.documentElement.toggleAttribute('data-phone-soft-white', phoneViewport.matches);
+          }
+          applyPhonePalette();
+          phoneViewport.addEventListener('change', applyPhonePalette);
         ` }} />
         {/*
           表单提交防护 + Hydration备份登录

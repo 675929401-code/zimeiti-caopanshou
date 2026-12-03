@@ -2746,3 +2746,115 @@ html[data-theme][data-mode="dark"] .marketplace-shell[data-marketplace-layout]:n
     flex: 1 1 auto; min-width: 0; max-width: 100%; justify-content: flex-start; overflow-x: auto;
   }
 }
+
+@media (max-width: 1023px) {
+  .app-shell:has(> .compact-workbench-header) { display: flex; flex-direction: column; height: 100dvh; }
+  .app-shell > .compact-workbench-header {
+    flex: none; display: flex; align-items: center; gap: 8px; min-height: 48px;
+    padding: env(safe-area-inset-top) 12px 0; background: var(--card); color: var(--foreground);
+    border-bottom: 1px solid var(--border);
+  }
+  .compact-workbench-header .mobile-menu-btn {
+    display: inline-grid; place-items: center; min-width: 44px; height: 44px;
+    position: static; box-shadow: none; border: 0; background: transparent; color: inherit;
+  }
+  .app-shell:has(> .compact-workbench-header) > .app-main-stage { flex: 1; min-height: 0; height: auto; }
+}
+/* The catalog reads as a list on phones and as a two-column collection on tablets.
+   The published desktop layout still owns larger workspaces. */
+@media (max-width: 1023px) {
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px !important; max-width: 100% !important;
+  }
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid [data-agent-card-id] {
+    --layout-card-height: auto; --layout-card-gap: 12px; --layout-card-padding: 12px;
+    --layout-avatar-width: 52px; --layout-avatar-height: 52px;
+    --layout-description-size: 14px; --layout-description-line-height: 1.45; --layout-description-lines: 2;
+  }
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid [data-agent-card-id] .agent-card-hover {
+    display: grid !important; grid-template-columns: 52px minmax(0,1fr); align-items: center !important;
+    min-height: 86px !important; width: 100%; min-width: 0; max-width: none;
+  }
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid .marketplace-agent-avatar-wrap {
+    grid-area: 1 / 1; position: static !important; inset: auto !important;
+    justify-self: start; margin: 0 !important; transform: none !important;
+  }
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-avatar {
+    width: 52px !important; height: 52px !important; aspect-ratio: 1; max-width: 100%;
+  }
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid .marketplace-agent-copy {
+    grid-area: 1 / 2; width: 100%; min-width: 0; padding: 0 32px 0 0 !important;
+    text-align: start !important; transform: none !important;
+  }
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid .marketplace-agent-title {
+    font-size: 16px !important; font-weight: 650; text-align: start !important;
+    line-height: 1.35 !important; transform: none !important; white-space: normal !important; overflow-wrap: anywhere;
+  }
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid .marketplace-agent-description {
+    display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; margin-top: 4px; text-align: start !important; transform: none !important;
+  }
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] [data-agent-favorite-toggle] { top: 2px; right: 2px; width: 40px; height: 40px; }
+}
+@media (max-width: 640px) {
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid {
+    grid-template-columns: minmax(0, 1fr) !important; gap: 8px !important;
+  }
+}
+
+@media (max-width: 1023px) {
+  .app-shell .sidebar-drawer { display: flex; flex-direction: column; background: var(--sidebar); }
+  .sidebar-drawer .sidebar-shell { min-height: 0; flex: 1; }
+  .compact-drawer-actions { display: flex; min-height: 44px; flex: none; align-items: center; justify-content: space-between; padding: 4px 10px; border-bottom: 1px solid var(--border); }
+  .compact-drawer-actions button { display: grid; place-items: center; width: 44px; height: 44px; color: var(--foreground); }
+}
+.phone-drawer-tools, .phone-catalog-unavailable { display: none; }
+
+/* Desktop and tablet keep their published categories. */
+.phone-catalog-tabs, .phone-catalog-category { display: none; }
+
+@media (max-width: 640px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+  .compact-drawer-actions .phone-drawer-tools { display: flex; min-height: 44px; gap: 8px; align-items: center; color: #145d51; font-weight: 600; }
+  .phone-drawer-tools small { color: #53665e; font-size: 13px; font-weight: 400; }
+  .marketplace-shell .phone-catalog-unavailable { display: block; padding-block: 20px; }
+  .marketplace-shell .catalog-access-preview { display: none; }
+  .app-shell .sidebar-shortcut-section, [data-theme-switcher-trigger],
+  html[data-theme] .marketplace-shell #marketplace-workbenches,
+  html[data-theme] .marketplace-shell .marketplace-category-scroll,
+  html[data-theme] .marketplace-shell .marketplace-category-divider { display: none !important; }
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-category-bar {
+    height: auto !important; min-height: 0 !important; flex: none; padding: 0; margin: 0;
+    background: var(--card);
+  }
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-category-inner {
+    display: grid !important; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "tabs tabs" "search category";
+    width: 100%; height: auto !important; gap: 10px 8px !important; padding: 10px 14px 12px !important;
+  }
+  .marketplace-shell .phone-catalog-tabs {
+    grid-area: tabs; display: grid; grid-template-columns: 1fr 1fr; padding: 3px;
+    border-radius: 14px; background: #eeefea;
+  }
+  .phone-catalog-tabs button {
+    display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px;
+    border: 0; border-radius: 11px; color: #37534d; background: transparent; font-size: 16px; font-weight: 600;
+  }
+  .phone-catalog-tabs button[aria-pressed="true"] {
+    background: #fffefa; color: #125b4e; box-shadow: 0 1px 4px #1d3c3024;
+  }
+  .phone-catalog-tabs button span { font-size: 12px; font-variant-numeric: tabular-nums; }
+  .phone-catalog-tabs button:focus-visible, .phone-catalog-category:focus-visible {
+    outline: 2px solid #17675a; outline-offset: 1px;
+  }
+  .marketplace-shell .phone-catalog-category {
+    grid-area: category; display: block; width: clamp(92px, 28vw, 136px); min-height: 44px;
+    padding-inline: 7px; color: #203b35; background: #fffefa; border: 1px solid var(--border);
+    border-radius: 10px; font: inherit; font-size: 16px; text-overflow: ellipsis;
+  }
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-search {
+    grid-area: search; width: 100% !important; min-width: 0 !important; max-width: none !important;
+  }
+  .marketplace-category-inner:not(:has(.phone-catalog-category)) .marketplace-search { grid-column: 1 / -1 !important; }
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-search input {
+    min-height: 44px !important; width: 100%; font-size: 16px !important;
+  }
+}

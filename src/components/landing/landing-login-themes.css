@@ -350,3 +350,30 @@ html[data-theme="lattice"][data-mode="dark"] .swh-login-drawer .login-form-shell
 html[data-theme="lattice"][data-mode="dark"] .swh-login-drawer .login-panel-sheen {
   background: none;
 }
+
+/* Compact sign-in uses the existing accessible dialog and the same account form. */
+@media (max-width: 640px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+  html[data-theme] .soft-white-home[data-landing-version="v2"] .swh-login-drawer {
+    inset: 0; width: 100%; max-width: none; height: 100dvh; box-sizing: border-box;
+    align-items: stretch; justify-content: flex-start; overflow: auto; overscroll-behavior: contain;
+    padding: max(64px, calc(env(safe-area-inset-top) + 54px)) max(20px, env(safe-area-inset-right))
+      max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+    border: 0; background-size: 72px 72px,72px 72px,100% 100%,100% 100%,auto;
+  }
+  html[data-theme] .soft-white-home[data-landing-version="v2"] .swh-login-close {
+    top: max(8px,env(safe-area-inset-top)); right: max(14px,env(safe-area-inset-right)); width: 44px; height: 44px;
+  }
+  html[data-theme] .soft-white-home[data-landing-version="v2"] .swh-login-intro { width: 100%; margin: 0 0 22px; }
+  html[data-theme] .soft-white-home[data-landing-version="v2"] .swh-login-intro > span { display: none; }
+  html[data-theme] .soft-white-home[data-landing-version="v2"] .swh-login-intro h2 { margin: 0 0 6px; font-size: clamp(24px, 7vw, 32px); line-height: 1.25; }
+  html[data-theme] .soft-white-home[data-landing-version="v2"] .swh-login-drawer .login-form-shell {
+    width: 100%; max-width: none; padding: 0; margin: 0;
+  }
+  html[data-theme] .soft-white-home[data-landing-version="v2"] .swh-login-drawer .login-panel {
+    border-radius: 16px; padding: 16px; box-shadow: none;
+  }
+  html[data-theme] .soft-white-home[data-landing-version="v2"] .swh-login-drawer .login-panel input:not([type="checkbox"]) {
+    min-height: 44px; font-size: 16px;
+  }
+  html[data-theme] .soft-white-home[data-landing-version="v2"] .swh-login-drawer .login-panel button[type="submit"] { min-height: 46px; }
+}

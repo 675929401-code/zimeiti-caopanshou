@@ -1951,3 +1951,46 @@ html[data-theme="crystal-aurora"][data-mode="dark"] .soft-white-home[data-landin
   .soft-white-home[data-landing-version="v2"] .swh-loop { padding: 18px; }
   .soft-white-home[data-landing-version="v2"] .swh-login-drawer { max-width: 100%; overflow-y: auto; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
 }
+
+.soft-white-home[data-landing-version="v2"] .swh-menu-toggle { display: none; }
+
+@media (min-width: 641px) and (max-width: 1024px) {
+  .soft-white-home[data-landing-version="v2"] .swh-hero[data-swh-panel] {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    align-items: center;
+    padding: clamp(28px, 5vw, 52px) 24px;
+    gap: 24px;
+  }
+  .soft-white-home[data-landing-version="v2"] .swh-hero-copy { padding: 0; }
+  .soft-white-home[data-landing-version="v2"] .swh-hero h1 { font-size: clamp(27px, 4.1vw, 42px); }
+  .soft-white-home[data-landing-version="v2"] .swh-loop-heading { padding-right: 0; min-height: auto; }
+  .soft-white-home[data-landing-version="v2"] .swh-loop-heading .swh-factory { display: none; }
+  .soft-white-home[data-landing-version="v2"] .swh-project-example { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The phone cover and desktop presentation share only sign-in and branding. */
+.phone-login-cover { display: none; }
+@media (max-width: 640px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+  .soft-white-home[data-landing-version="v2"] > :is(.swh-header, main, .swh-atmosphere) { display: none !important; }
+  .soft-white-home[data-landing-version="v2"] .phone-login-cover {
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    box-sizing: border-box; min-height: 100svh; gap: clamp(32px, 9vh, 72px);
+    padding: max(28px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+    background: radial-gradient(ellipse at 50% 39%, #e7f0e9 0, transparent 55%), #f7f7f2;
+    color: #1b302b; text-align: center;
+  }
+  .phone-login-brand { display: grid; justify-items: center; gap: 12px; }
+  .phone-login-mark {
+    width: 74px; aspect-ratio: 1; border-radius: 21px; overflow: hidden;
+    display: grid; place-items: center; background: #fffefa; box-shadow: 0 8px 25px #173e321c;
+  }
+  .phone-login-mark img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .phone-login-brand h1 { margin: 9px 0 0; font: inherit; font-size: clamp(26px, 8vw, 36px); line-height: 1.2; font-weight: 700; }
+  .phone-login-brand p { margin: 0; color: #556b63; font-size: 15px; line-height: 1.5; }
+  .phone-login-cover > button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 10px; width: min(100%, 320px);
+    min-height: 50px; border: none; border-radius: 14px; color: #fff; background: #17675a;
+    font: inherit; font-weight: 650; font-size: 16px;
+  }
+  .phone-login-cover > button:focus-visible { outline: 3px solid #17675a; outline-offset: 3px; }
+}

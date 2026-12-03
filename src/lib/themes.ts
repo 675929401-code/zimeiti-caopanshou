@@ -89,6 +89,9 @@ export function resolveRenderedTheme(
   return normalizeTheme(theme);
 }
 
+/** 手机竖屏及触屏手机横屏使用独立排版。 */
+export const PHONE_VIEWPORT = "(max-width: 640px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px) and (max-width: 960px)";
+
 /** 用户端主题切换器（导航栏圆点）选项 */
 export const USER_THEME_OPTIONS = [
   { id: "lattice", label: "深空晶", description: "深空底座、晶格结构光与澄澈重点", dot: "#6EE7E0", ring: "rgba(110,231,224,0.30)" },

@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { usePhoneViewport } from "@/hooks/use-phone-viewport";
 import {
   ArrowRight,
   Bot,
@@ -17,6 +18,7 @@ import {
   Mail,
   MessageSquareText,
   MessageCircle,
+  Menu,
   Mic2,
   PenLine,
   Phone,
@@ -167,7 +169,7 @@ function TypewriterHeadline() {
   const [reducedMotion, setReducedMotion] = useState(false);
 
   useEffect(() => {
-    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce), (max-width: 640px)");
     const syncPreference = () => setReducedMotion(preference.matches);
     syncPreference();
     preference.addEventListener("change", syncPreference);
@@ -209,6 +211,28 @@ function TypewriterHeadline() {
 }
 
 export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: SoftWhiteLandingProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const dismissOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !headerRef.current?.contains(event.target)) setMenuOpen(false);
+    };
+    const dismissEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        menuButton.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("keydown", dismissEscape);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("keydown", dismissEscape);
+    };
+  }, [menuOpen]);
+  const phone = usePhoneViewport();
   const platformBranding = usePlatformBranding();
   const platformName = platformBranding.brand.name
     || (platformBranding.displayScope === "white_label" ? "品牌服务" : "自媒体操盘手");
@@ -248,7 +272,7 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: Soft
     previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const previousOverflowY = home.style.overflowY;
     home.style.overflowY = "hidden";
-    const backgroundRegions = Array.from(home.querySelectorAll<HTMLElement>(".swh-header, main, .swh-footer"));
+    const backgroundRegions = Array.from(home.querySelectorAll<HTMLElement>(".swh-header, main, .swh-footer, .phone-login-cover"));
     backgroundRegions.forEach((region) => {
       region.setAttribute("inert", "");
       region.setAttribute("aria-hidden", "true");
@@ -319,7 +343,7 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: Soft
 
     targets.forEach((target) => observer.observe(target));
     return () => observer.disconnect();
-  }, []);
+  }, [phone]);
 
   useEffect(() => {
     const home = homeRef.current;
@@ -421,6 +445,17 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: Soft
 
   return (
     <div ref={homeRef} className="soft-white-home" style={brandStyle} data-testid="soft-white-premium-home" data-theme-synced-home="true" data-landing-version="v2">
+      <section className="phone-login-cover" aria-labelledby="phone-cover-name">
+        <div className="phone-login-brand">
+          <span className="phone-login-mark">{platformLogoUrl
+            ? <img src={platformLogoUrl} alt="" onError={event => handlePlatformBrandLogoError(event, platformBranding)} />
+            : <Bot size={36} aria-hidden="true" />}</span>
+          <h1 id="phone-cover-name">{platformName}</h1>
+          <p>登录应用广场，找到你的智能体。</p>
+        </div>
+        <button type="button" onClick={onLoginClick}>登录平台 <ArrowRight size={18} aria-hidden="true" /></button>
+      </section>
+      {!phone && <>
       <div className="swh-atmosphere" data-testid="swh-theme-atmosphere" aria-hidden="true">
         <span className="swh-aurora-field swh-aurora-field-one" />
         <span className="swh-aurora-field swh-aurora-field-two" />
@@ -429,20 +464,23 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: Soft
         <span className="swh-data-beam swh-data-beam-three" />
         <span className="swh-depth-particle-field" />
       </div>
-      <header className="swh-header">
+      <header ref={headerRef} className="swh-header" data-menu-open={menuOpen}>
         <a className="swh-brand" href="#swh-top" aria-label={`${platformName}首页`}>
           <span className="swh-brand-mark">{platformLogoUrl
             ? <img src={platformLogoUrl} alt="" onError={(event) => handlePlatformBrandLogoError(event, platformBranding)} />
             : <span aria-hidden="true">{platformName.slice(0, 1)}</span>}</span>
           <span><strong>{platformName}</strong><small>{platformSlogan}</small></span>
         </a>
-        <nav className="swh-nav" aria-label="首页导航">
-          {navItems.map(([label, id]) => <button key={id} onClick={() => scrollTo(id)}>{label}</button>)}
+        <nav id="swh-site-navigation" className="swh-nav" aria-label="首页导航">
+          {navItems.map(([label, id]) => <button key={id} onClick={() => { setMenuOpen(false); scrollTo(id); }}>{label}</button>)}
         </nav>
         <div className="swh-header-actions">
+          <button ref={menuButton} type="button" className="swh-menu-toggle" aria-label="首页栏目" aria-expanded={menuOpen} aria-controls="swh-site-navigation" onClick={() => setMenuOpen(open => !open)}>
+            {menuOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
           <UserThemeSwitcher />
-          <BrandContactButton className="swh-contact-entry">联系我们</BrandContactButton>
-          <button className="swh-login-button" onClick={onLoginClick}>登录平台 <ArrowRight size={15} /></button>
+          <BrandContactButton className="swh-contact-entry"><span className="swh-contact-label">联系我们</span></BrandContactButton>
+          <button className="swh-login-button" onClick={() => { setMenuOpen(false); onLoginClick(); }}>登录平台 <ArrowRight size={15} /></button>
         </div>
       </header>
 
@@ -618,6 +656,7 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: Soft
           </footer>
         </section>
       </main>
+      </>}
 
       {showLogin && <>
         <button type="button" className="swh-login-backdrop" aria-hidden="true" tabIndex={-1} onClick={onCloseLogin} />

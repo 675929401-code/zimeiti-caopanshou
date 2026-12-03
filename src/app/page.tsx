@@ -55,7 +55,7 @@ function ProfilePlaceholder() {
 }
 
 // Hook: 检测是否为移动端
-function useIsMobile(breakpoint = 768) {
+function useIsMobile(breakpoint = 1024) {
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
@@ -81,6 +81,22 @@ export default function Home() {
   const { navigationMenu, status: permissionStatus } = useMemberPermissions();
   const isMobile = useIsMobile();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [drawerToolSlot, setDrawerToolSlot] = useState<HTMLDivElement | null>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const closeMenuButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!isMobile || !sidebarOpen) return;
+    const opener = menuButton.current;
+    closeMenuButton.current?.focus();
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) setSidebarOpen(false);
+    };
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("keydown", onEscape);
+      opener?.focus({ preventScroll: true });
+    };
+  }, [isMobile, sidebarOpen]);
   const [showTrialDialog, setShowTrialDialog] = useState(false);
   const trialDialogOpenRef = useRef(false);
   const deferredTrialDialogRef = useRef(false);
@@ -307,13 +323,13 @@ export default function Home() {
     <div className="app-shell h-screen overflow-clip bg-[var(--background)]">
       {/* 移动端汉堡菜单按钮 */}
       {isMobile && (
-        <button
-          className="mobile-menu-btn"
-          onClick={() => setSidebarOpen(!sidebarOpen)}
-          aria-label="打开菜单"
-        >
-          {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-        </button>
+        <header className="compact-workbench-header" inert={sidebarOpen}>
+          <button ref={menuButton} className="mobile-menu-btn" type="button" onClick={() => setSidebarOpen(open => !open)}
+            aria-label={sidebarOpen ? "关闭菜单" : "打开菜单"} aria-expanded={sidebarOpen} aria-controls="workbench-navigation">
+            {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+          <strong>{activeView === "chat" ? "AI 对话" : activeView === "profile" ? "个人中心" : "应用广场"}</strong>
+        </header>
       )}
 
       {/* 桌面端侧边栏 — fixed 定位 + translate-x 滑动动画（对标参考站） */}
@@ -363,10 +379,14 @@ export default function Home() {
             onClick={() => setSidebarOpen(false)}
           />
           {/* 侧边栏抽屉 */}
-          <div
+          <div id="workbench-navigation" role="dialog" aria-label="应用广场菜单" aria-modal={sidebarOpen || undefined} inert={!sidebarOpen}
             className="sidebar-drawer fixed top-0 left-0 z-50 h-full"
             data-state={sidebarOpen ? "open" : "closed"}
           >
+            <div className="compact-drawer-actions">
+              <div ref={setDrawerToolSlot} />
+              <button ref={closeMenuButton} type="button" aria-label="关闭菜单" onClick={() => setSidebarOpen(false)}><X size={18} /></button>
+            </div>
             <FeatureErrorBoundary moduleName="侧边导航栏">
               <AppSidebar isMobile onNavigate={handleSidebarNavigate} />
             </FeatureErrorBoundary>
@@ -375,7 +395,7 @@ export default function Home() {
       )}
 
       {/* 主内容区 — padding-left 避让 + 平滑过渡（对标参考站 transition-[padding]） */}
-      <main
+      <main inert={isMobile && sidebarOpen}
         className="app-main-stage h-screen overflow-hidden transition-[padding] duration-500 ease-in-out"
         style={{
           paddingLeft: (!isMobile && !isSidebarCollapsed) ? `${desktopSidebarWidth}px` : "0px",
@@ -383,7 +403,7 @@ export default function Home() {
       >
         <div key={activeView} className="animate-content-reveal h-full overflow-hidden">
           <FeatureErrorBoundary moduleName={activeView === "chat" ? "AI对话" : activeView === "profile" ? "个人中心" : "智能体市场"}>
-            {activeView === "chat" ? <ChatView /> : activeView === "profile" ? <ProfilePlaceholder /> : <AgentMarketplace />}
+            {activeView === "chat" ? <ChatView /> : activeView === "profile" ? <ProfilePlaceholder /> : <AgentMarketplace drawerToolSlot={drawerToolSlot} onDrawerNavigate={handleSidebarNavigate} />}
           </FeatureErrorBoundary>
         </div>
       </main>
