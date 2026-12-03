@@ -2684,11 +2684,29 @@ html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketp
   grid-template-columns: var(--layout-grid-template) !important;
   gap: var(--layout-grid-gap) !important;
 }
-/* Keep four equal desktop tracks aligned with the catalog scrollport. */
+/* Fill the available scrollport. The catalog computes the readable track minimum. */
 @media (min-width: 1280px) {
   html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid {
     max-width: 100% !important;
-    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (min-width: 1024px) {
+  @supports (container-type: inline-size) and (width: 1cqw) {
+    .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid > [data-agent-card-id] {
+      container-type: inline-size;
+    }
+    .marketplace-shell[data-marketplace-layout] [data-agent-card-id] .agent-card-hover {
+      --layout-avatar-width: var(--catalog-fit-avatar-w);
+      --layout-avatar-height: var(--catalog-fit-avatar-h);
+      --layout-card-height: var(--catalog-fit-height);
+      --layout-card-padding: var(--catalog-fit-padding);
+      --layout-card-gap: var(--catalog-fit-gap);
+      --layout-description-size: var(--catalog-fit-description);
+    }
+    html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] [data-agent-card-id] .marketplace-agent-title {
+      font-size: var(--catalog-fit-title) !important;
+    }
   }
 }
 
