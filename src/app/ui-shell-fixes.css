@@ -2858,3 +2858,77 @@ html[data-theme][data-mode="dark"] .marketplace-shell[data-marketplace-layout]:n
     min-height: 44px !important; width: 100%; font-size: 16px !important;
   }
 }
+
+/* The phone conversation uses one navigation title and a separate tools row. */
+.app-shell[data-phone-chat]:has(> .compact-workbench-header) { height: var(--phone-chat-height, 100dvh); }
+.app-shell[data-phone-chat] > .compact-workbench-header {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 4px;
+  padding: env(safe-area-inset-top, 0px) 8px 0; min-height: 50px; flex: none;
+  background: #fffefa; color: #1b302b; border: 0;
+}
+.app-shell[data-phone-chat] .compact-workbench-header h1 {
+  margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  text-align: center; font-size: 16px; font-weight: 650; line-height: 1.4;
+}
+.app-shell[data-phone-chat] .compact-workbench-header button {
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px;
+}
+html[data-phone-soft-white] .app-shell[data-phone-chat] .chat-stage {
+  background: #fffefa !important; --chat-text: #202c29; --chat-muted: #586860;
+}
+.app-shell[data-phone-chat] .chat-stage::before,
+.app-shell[data-phone-chat] .chat-stage::after { content: none; }
+.app-shell[data-phone-chat] .chat-stage-header {
+  flex: none; height: auto; min-height: 40px; padding: 0 15px 4px; gap: 8px;
+  background: #fffefa !important; border-color: #e5e9e4 !important; box-shadow: none; backdrop-filter: none !important;
+}
+.app-shell[data-phone-chat] .chat-stage-header > div:first-child { min-width: 0; }
+.app-shell[data-phone-chat] .chat-stage-header [data-testid="chat-agent-avatar"],
+.app-shell[data-phone-chat] .chat-stage-header [data-testid="chat-agent-name"],
+.app-shell[data-phone-chat] .chat-stage-header button[title="返回应用广场"] { display: none; }
+.app-shell[data-phone-chat] .chat-stage-header button[aria-pressed] { min-width: 40px; min-height: 38px; }
+.app-shell[data-phone-chat] .chat-stage-header > div:last-child { flex-shrink: 0; white-space: nowrap; }
+html[data-phone-soft-white] .app-shell[data-phone-chat] [data-chat-surface] .chat-shared-rail {
+  width: 100% !important; max-width: 100% !important; padding-inline: 16px !important;
+}
+html[data-phone-soft-white] .app-shell[data-phone-chat] [data-chat-surface] .chat-content-rail { padding-block: 16px 24px; }
+.app-shell[data-phone-chat] .chat-content-rail > .animate-fade-up {
+  align-items: flex-start; padding: 12px 0; text-align: left;
+}
+.app-shell[data-phone-chat] .chat-content-rail > .animate-fade-up > div { align-items: flex-start; }
+.app-shell[data-phone-chat] .chat-content-rail > .animate-fade-up span.whitespace-pre-line { font-size: 16px; line-height: 1.65; }
+html[data-phone-soft-white] .app-shell[data-phone-chat] [data-chat-surface] .chat-message-bubble-user {
+  padding: 10px 14px !important; background: #eaf3ee !important; border-radius: 17px 17px 5px 17px !important;
+  max-width: 88% !important; overflow-wrap: anywhere;
+}
+html[data-phone-soft-white] .app-shell[data-phone-chat] [data-chat-surface] .chat-message-bubble-assistant {
+  max-width: 100%; min-width: 0; padding: 4px 0 10px !important; overflow-wrap: anywhere;
+}
+.app-shell[data-phone-chat] .chat-message-bubble-assistant .markdown-body { font-size: 16px; }
+.app-shell[data-phone-chat] .chat-message-bubble-assistant pre { overflow-x: auto; max-width: 100%; }
+html[data-phone-soft-white] .app-shell[data-phone-chat] .chat-input-dock {
+  padding: 6px 0 max(6px, env(safe-area-inset-bottom, 0px)) !important;
+}
+html[data-phone-soft-white] .app-shell[data-phone-chat] [data-chat-surface] .chat-composer-rail { padding-inline: 10px !important; }
+html[data-phone-soft-white] .app-shell[data-phone-chat] [data-chat-surface] .chat-composer-rainbow {
+  background: white !important; border: 1px solid #d8e1da !important; border-radius: 20px;
+  box-shadow: 0 2px 10px #253d320c !important; backdrop-filter: none !important;
+}
+.app-shell[data-phone-chat] .chat-composer-rainbow textarea {
+  min-height: 44px !important; padding: 10px 43px 4px 14px !important; max-height: 28dvh !important;
+}
+@supports (field-sizing: content) {
+  .app-shell[data-phone-chat] .chat-composer-rainbow textarea { field-sizing: content; height: auto !important; overflow-y: auto !important; }
+}
+.app-shell[data-phone-chat] .chat-composer-rainbow:has([aria-label="收起输入框"]) textarea { height: min(35dvh, 300px) !important; max-height: 35dvh !important; }
+.app-shell[data-phone-chat] .chat-composer-rainbow textarea + div { padding: 0 7px 4px; }
+.app-shell[data-phone-chat] .chat-composer-action:is([aria-label="上传图片"], [aria-label="发送消息"], [aria-label="停止接收"]) { width: 44px; height: 44px; }
+.app-shell[data-phone-chat] .chat-send-button:enabled { background: #175f50 !important; color: white; }
+html:has(.app-shell[data-phone-chat]) .push-notification-reminder[data-platform-popup] {
+  inset: max(52px, calc(env(safe-area-inset-top, 0px) + 52px)) 12px auto; width: auto;
+  grid-template-columns: auto minmax(0, 1fr); align-items: center; padding: 8px 44px 8px 12px; gap: 8px;
+}
+html:has(.app-shell[data-phone-chat]) .notice-reminder-content { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+html:has(.app-shell[data-phone-chat]) .notice-reminder-content .notice-meta,
+html:has(.app-shell[data-phone-chat]) .notice-reminder-content .announcement-toast-body p { display: none; }
+html:has(.app-shell[data-phone-chat]) .notice-reminder-actions { flex-shrink: 0; margin: 0; }

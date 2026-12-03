@@ -32,7 +32,8 @@ import { useEffect, useCallback, useState, useRef, useSyncExternalStore } from "
 import { PUBLIC_CATALOG_DISPLAY_MS, useMemberPermissions } from "@/components/member-permission-boundary";
 import { FeatureErrorBoundary } from "@/components/feature-error-boundary";
 import { cn } from "@/lib/utils";
-import { Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { usePhoneViewport } from "@/hooks/use-phone-viewport";
+import { ArrowLeft, History, Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { TrialPlanDialog } from "@/components/trial-plan-dialog";
 import { getTitleFontFamily } from "@/types/coze";
 import { consumeSecondaryPageReturn } from "@/lib/marketplace-navigation";
@@ -303,6 +304,44 @@ export default function Home() {
   }, [isMobile]);
 
   const activeView = returnedFromSecondaryPage ? "marketplace" : state.view;
+  const phone = usePhoneViewport();
+  const phoneChat = phone && activeView === "chat" && enteredApp;
+  const shell = useRef<HTMLDivElement>(null);
+  const memberId = state.auth.user?.id;
+  // Keep the same visible list while initial identity is resolving. A real
+  // account change gets a fresh view, including search and scroll position.
+  const lastCatalogOwner = useRef<typeof memberId>(undefined);
+  const [catalogGeneration, setCatalogGeneration] = useState(0);
+  useEffect(() => {
+    if (lastCatalogOwner.current && lastCatalogOwner.current !== memberId) {
+      setCatalogGeneration(value => value + 1);
+    }
+    lastCatalogOwner.current = memberId;
+  }, [memberId]);
+  const [visitedCatalogOwner, setVisitedCatalogOwner] = useState<typeof memberId>();
+  useEffect(() => {
+    if (!phone || !enteredApp || !memberId) setVisitedCatalogOwner(undefined);
+    else if (activeView === "marketplace") setVisitedCatalogOwner(memberId);
+  }, [phone, enteredApp, memberId, activeView]);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const element = shell.current;
+    if (!phoneChat || !viewport || !element) return;
+    const resize = () => {
+      if (viewport.scale === 1) element.style.setProperty("--phone-chat-height", Math.min(window.innerHeight, viewport.height) + "px");
+    };
+    resize();
+    viewport.addEventListener("resize", resize);
+    return () => {
+      viewport.removeEventListener("resize", resize);
+      element.style.removeProperty("--phone-chat-height");
+    };
+  }, [phoneChat]);
+
+  const conversation = phoneChat ? state.conversations.find(item => item.id === state.activeConversationId) : undefined;
+  const chatTitle = conversation?.agentName || "智能体对话";
+  const phoneCatalog = phone && (activeView === "marketplace" || (phoneChat && !!memberId && visitedCatalogOwner === memberId));
   const sidebarBaseWidth = state.sidebarWidth || 300;
   const desktopSidebarWidth = sidebarBaseWidth + (!isMobile ? DESKTOP_SIDEBAR_EXTRA_WIDTH : 0);
 
@@ -320,15 +359,19 @@ export default function Home() {
   }
 
   return (
-    <div className="app-shell h-screen overflow-clip bg-[var(--background)]">
+    <div ref={shell} data-phone-chat={phoneChat || undefined} className="app-shell h-screen overflow-clip bg-[var(--background)]">
       {/* 移动端汉堡菜单按钮 */}
       {isMobile && (
         <header className="compact-workbench-header" inert={sidebarOpen}>
+          {phoneChat && <>
+            <button type="button" className="phone-chat-back" aria-label="返回应用广场" onClick={() => dispatch({ type: "SET_ACTIVE_VIEW", payload: "marketplace" })}><ArrowLeft size={21} /></button>
+            <h1 title={chatTitle}>{chatTitle}</h1>
+          </>}
           <button ref={menuButton} className="mobile-menu-btn" type="button" onClick={() => setSidebarOpen(open => !open)}
-            aria-label={sidebarOpen ? "关闭菜单" : "打开菜单"} aria-expanded={sidebarOpen} aria-controls="workbench-navigation">
-            {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            aria-label={sidebarOpen ? "关闭菜单" : phoneChat ? "对话历史" : "打开菜单"} aria-expanded={sidebarOpen} aria-controls="workbench-navigation">
+            {sidebarOpen ? <X className="w-5 h-5" /> : phoneChat ? <History className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
-          <strong>{activeView === "chat" ? "AI 对话" : activeView === "profile" ? "个人中心" : "应用广场"}</strong>
+          {!phoneChat && <strong>{activeView === "chat" ? "AI 对话" : activeView === "profile" ? "个人中心" : "应用广场"}</strong>}
         </header>
       )}
 
@@ -401,11 +444,18 @@ export default function Home() {
           paddingLeft: (!isMobile && !isSidebarCollapsed) ? `${desktopSidebarWidth}px` : "0px",
         }}
       >
-        <div key={activeView} className="animate-content-reveal h-full overflow-hidden">
+        {phoneCatalog && (
+          <div key={catalogGeneration} hidden={activeView !== "marketplace"} className="h-full overflow-hidden">
+            <FeatureErrorBoundary moduleName="智能体市场">
+              <AgentMarketplace drawerToolSlot={drawerToolSlot} onDrawerNavigate={handleSidebarNavigate} />
+            </FeatureErrorBoundary>
+          </div>
+        )}
+        {(!phoneCatalog || activeView !== "marketplace") && <div key={activeView} className="animate-content-reveal h-full overflow-hidden">
           <FeatureErrorBoundary moduleName={activeView === "chat" ? "AI对话" : activeView === "profile" ? "个人中心" : "智能体市场"}>
             {activeView === "chat" ? <ChatView /> : activeView === "profile" ? <ProfilePlaceholder /> : <AgentMarketplace drawerToolSlot={drawerToolSlot} onDrawerNavigate={handleSidebarNavigate} />}
           </FeatureErrorBoundary>
-        </div>
+        </div>}
       </main>
 
       {/* 试用套餐提示弹窗 */}
