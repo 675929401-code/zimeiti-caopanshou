@@ -37,7 +37,7 @@ function executionDto(row: CoverPrepareRow, payload: Record<string, unknown>, ht
       : ["failed", "cancelled"].includes(rawState) ? "failed" : !httpOkay || payload.success === false ? "unknown" : fallbackStatus;
   const task = safeTask(row, completed ? receipt : undefined);
   if (!completed) task.status = status === "failed" ? rawState === "cancelled" ? "cancelled" : "failed" : status === "unknown" ? "unknown" : "running";
-  const publicIssue = coverPublicImageIssue(payload);
+  const publicIssue = coverPublicImageIssue({ code: payload.code || payload.terminalCode }, status === "failed");
   return { success: httpOkay, confirmationId: row.id, status, task, canPoll: ["submitted", "delivery_pending", "unknown"].includes(status),
     ...(rawState && active.state ? { activeAttempt: { id: row.id, state: rawState, task,
       ...(typeof active.updatedAt === "number" ? { updatedAt: new Date(active.updatedAt).toISOString() } : {}) } } : {}),

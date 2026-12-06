@@ -8,15 +8,15 @@ import "./free-canvas-original.css";
 import "./voice-studio/voice-studio.css";
 import "./vs-workbench.css";
 import "./theme-lattice.css";
-import "./theme-crystal-aurora.css";
 import "./theme-soft-white.css";
-// Final cross-theme readability and responsive guards intentionally load last.
+// Shared geometry and accessibility guards precede the scoped Lattice surfaces.
 import "./ui-shell-fixes.css";
+import "./theme-lattice-workbenches.css";
 // Dialogs portal to document.body, so their theme tokens must be restored after
 // every page/theme stylesheet and before chat-only surface overrides.
 import "./dialog-theme.css";
 // Chat-only visual layer. It is scoped by data-chat-surface and must remain
-// after the shared shell guards so the three themes render one glass surface.
+// after the shared shell guards so both themes render one glass surface.
 import "./chat-glass-continuity.css";
 import { ThemeInit } from "@/components/theme-init";
 import { RouteProviderBoundary } from "@/components/route-provider-boundary";

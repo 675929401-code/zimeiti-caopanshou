@@ -109,7 +109,7 @@ export function pendingLlmConfigurationUpdate(
     !== llmModelValidationConfigurationHash(next, text(next.api_key));
   const alreadyActive = current.is_active === true && current.user_access === "available";
   if ((patch.is_active === true || (patch.user_access === "available" && current.user_access !== "available")) && !alreadyActive) {
-    throw new LlmModelValidationError("TEXT_MODEL_ACTIVATION_ENDPOINT_REQUIRED", "请先保存并发布配置，完成真实通路验证后再点击激活；普通保存不能激活模型");
+    throw new LlmModelValidationError("TEXT_MODEL_ACTIVATION_ENDPOINT_REQUIRED", "请先保存候选，再到模型池按预览发布配置。");
   }
   return {
     ...patch,

@@ -1803,6 +1803,12 @@ function UserStoryboardWorkbench({
       && videoHandoffSource.owner === userId + "\0" + token) return videoHandoffSource.run;
     return { ...base, ...readStoryboardPreferences(userId) };
   });
+  const [addedCardId, setAddedCardId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!addedCardId || !compactEditor) return;
+    const reset = window.setTimeout(() => setAddedCardId(value => value === addedCardId ? null : value), 400);
+    return () => window.clearTimeout(reset);
+  }, [addedCardId, compactEditor]);
   const [referenceDisplayMode, setReferenceDisplayMode] = useState<"normal" | "reference" | "chained">("normal");
   const referenceDisplayContextRef = useRef("");
   const referenceUploadOperationRef = useRef<string | null>(null);
@@ -4176,9 +4182,10 @@ function UserStoryboardWorkbench({
       const next = { ...current, updatedAt: Date.now(), cards: [...current.cards, boundCard] };
       runRef.current = next;
       setRun(next);
+      if (compactEditor) setAddedCardId(boundCard.id);
       setVisualAssetError("");
     } catch (error) { setVisualAssetError(visualAssetSelectionError(error, "参考图未就绪，未添加分段")); } finally { visualAssetMutationRef.current = false; setVisualAssetSaving(false); }
-  }, [referenceLimit, resolveVisualAssetUrls]);
+  }, [compactEditor, referenceLimit, resolveVisualAssetUrls]);
 
   const copyCompletedImageToNewCard = useCallback((cardId: string) => {
     if (!contextReadyRef.current || navigationRef.current || visualAssetMutationRef.current || batchMode) return;
@@ -7701,7 +7708,10 @@ function UserStoryboardWorkbench({
             <div className="sbw-toolbar-actions">
               <button type="button" className="sbw-batch-action is-image-batch" onClick={() => void batchImages()} disabled={Boolean(activeImageSelectionIssue && !run.cards.some((card) => card.imageRecoveryReady)) || Boolean(batchMode) || run.cards.some((card) => card.imageRetryBlocked && imageAttemptNeedsResolution(card))} title="按当前项目与报价顺序生成所有待处理分镜图"><ImageIcon />批量生图</button>
               <button type="button" className="sbw-batch-action is-video-batch" onClick={() => void batchVideos()} disabled={Boolean(batchVideoBlockedReason)} aria-describedby={batchVideoBlockedReason ? "sbw-batch-video-blocker" : undefined} title={batchVideoBlockedReason || "使用每段已确认的视频素材按顺序生成视频"}><Film />批量视频</button>
-              <button type="button" className="sbw-toolbar-add-card" title="新增一个独立分段，填写该段的生图和视频提示词；参考图另行选择" disabled={visualAssetSaving || run.cards.length >= MAX_CARDS} onClick={() => void addCard()}><Plus />添加分镜</button>
+              <button type="button" className="sbw-toolbar-add-card" title="新增一个独立分段，填写该段的生图和视频提示词；参考图另行选择" disabled={visualAssetSaving || run.cards.length >= MAX_CARDS} onClick={() => void addCard()}>
+                <Plus />添加分镜{compactEditor && <span className="sbw-add-card-count" aria-hidden="true">{run.cards.length}</span>}
+              </button>
+              {compactEditor && <span className="sr-only" role="status">当前共 {run.cards.length} 个分段</span>}
               <span className="sbw-history-action"><NavButton icon={History} label="历史" variant="ghost" onClick={() => setHistoryOpen(true)} /></span>
             </div>
           </section>
@@ -7764,20 +7774,46 @@ function UserStoryboardWorkbench({
               const showVideoStartIssue = Boolean(videoStartIssue);
               const showInlineVideoStartIssue = compactEditor && videoStartIssue === "请先生成并加载本段分镜图。"
                 && !videoViewOnly && !isActiveVideoStatus(card.videoStatus) && !videoNeedsRequestReconciliation(card);
+              const viewStatus = cardStatus(card);
+              const imageInProgress = card.imageStatus === "running" || card.imageStatus === "queued";
+              const knownVideoProgress = typeof card.videoProgress === "number" && Number.isFinite(card.videoProgress)
+                ? Math.max(0, Math.min(100, Math.round(card.videoProgress))) : undefined;
+              const imageErrorText = card.imageError && (resolvedPreviousReferenceError
+                ? `上次参考检查未通过；当前引用已落实，可以重新提交。原提示：${card.imageError}` : card.imageError);
+              const imageFeeText = card.imageBillingState && (card.imageBillingState === "pending"
+                ? `原报价 ¥${Number(card.imageQuotedPrice || 0).toFixed(2)}，原请求费用正在核对`
+                : card.imageBillingState === "not_charged" ? "本次未扣费" : `实际扣费 ¥${Number(card.imagePriceCharged || 0).toFixed(2)}`);
+              const videoFeeText = card.videoBillingState && (isActiveVideoStatus(card.videoStatus)
+                ? "任务处理中，成功交付后扣费" : card.videoStatus === "done"
+                  ? `实际扣费 ¥${Number(card.videoPriceCharged || 0).toFixed(2)}`
+                  : card.videoPriceCharged === 0 ? "未扣费" : "费用待确认");
+              const sizeText = card.imageDeliveryExpectedPixelSize && `${card.imageOutputPolicyVersion === "image_output_policy.v2" ? "本次交付目标：至少 " : "原请求参考尺寸："}${card.imageDeliveryExpectedPixelSize.replace("x", "×")} 像素${card.imageWidth && card.imageHeight ? ` · 实际 ${card.imageWidth}×${card.imageHeight}` : ""}`;
+              const hasCardError = Boolean(imageErrorText || card.videoError);
+              const paintFeedbackInPreview = compactEditor && !historyPage;
+              const previewRatio = showVideoMedia || (paintFeedbackInPreview && card.videoStatus === "failed" && card.videoTaskId)
+                ? run.ratio : card.imageRequestSnapshot?.aspectRatio || activeImageRatio;
+              const feedbackRows = <>
+                {imageErrorText && <p className="sbw-error-line" title={imageErrorText}>{paintFeedbackInPreview ? imageErrorText.replace(/^\[INSUFFICIENT_BALANCE\]\s*/u, "") : imageErrorText}</p>}
+                {card.videoError && <p className="sbw-error-line" title={card.videoError}>{paintFeedbackInPreview ? card.videoError.replace(/^\[INSUFFICIENT_BALANCE\]\s*/u, "") : card.videoError}</p>}
+                {imageFeeText && <p className="sbw-billing-line">图片费用：{imageFeeText}</p>}
+                {videoFeeText && <p className="sbw-billing-line">视频费用：{videoFeeText}</p>}
+                {sizeText && <p className="sbw-billing-line">{sizeText}</p>}
+              </>;
               return (
               <article
                 key={card.id}
                 id={"sbw-card-" + card.id}
                 data-sbw-card-id={card.id}
                 className="sbw-shot-card"
+                data-added-segment={addedCardId === card.id ? "" : undefined}
                 data-testid={generalScriptImportedRunId === run.id && card.order === 1 ? "general-script-imported-card" : undefined}
-                data-card-state={cardStatus(card).status}
+                data-card-state={viewStatus.status}
                 data-narration-chars={narrationCharacterCount(card.narration || inferStoryboardNarration(card.label))}
               >
                 <header className="sbw-card-header">
 
                 <div className="sbw-card-title"><strong>分段 {card.order}{card.sourceNumber && card.sourceNumber !== card.order ? ` · 原文段 ${card.sourceNumber}` : ""}</strong><span>{card.videoTaskDuration && (card.videoTaskId || card.videoClientRequestId || card.videoUrl) ? `${card.videoTaskDuration} 秒` : activeVideoModel?.generationReady === false ? "" : `${activeVideoDuration} 秒`}</span></div>
-                  {cardStatus(card).status !== "idle" && <div className="sbw-status-pair"><span data-status={cardStatus(card).status}>{confirmingVideoSubmission ? "正在确认结果" : cardStatus(card).label}</span></div>}
+                  {viewStatus.status !== "idle" && <div className="sbw-status-pair"><span key={viewStatus.status} data-status={viewStatus.status}>{confirmingVideoSubmission ? "正在确认结果" : viewStatus.label}</span></div>}
                   <button type="button" className="sbw-icon-button sbw-delete-card" aria-label={`删除分段 ${card.order}`} title={imageAttemptNeedsResolution(card) ? "请先完成原生图任务的状态处理" : `删除分段 ${card.order}`} disabled={run.cards.length === 1 || imageAttemptNeedsResolution(card) || isActiveVideoStatus(card.videoStatus)} onClick={() => removeCard(card.id)}><X /></button>
                 </header>
 
@@ -7802,33 +7838,34 @@ function UserStoryboardWorkbench({
 
                     <div className="sbw-zone-title"><span className="sbw-stage-index">03</span><strong className="sbw-zone-title-main">{showVideoMedia ? <Film size={15} /> : <ImageIcon size={15} />}{showVideoMedia ? "媒体结果" : "分镜图"}</strong><span title={!showVideoMedia && hasValidatedImage(card) ? `已验证 ${card.imageWidth && card.imageHeight ? `${card.imageWidth}×${card.imageHeight}` : ""} ${needsStoryboardBoardExport(card) ? "· 保存后用于视频" : "并自动绑定"}${card.imageModelNameUsed ? ` · ${card.imageModelNameUsed}` : ""}` : undefined}>{showVideoMedia ? (card.videoStatus === "done" ? `已完成 · ${submittedVideoTaskLabel(card)}` : submittedVideoTaskLabel(card)) : storyboardImageRatioIssue(card, activeImageRatio, run.ratio, activeVideoModel) || (hasValidatedImage(card) ? `${needsStoryboardBoardExport(card) ? "需保存原图" : "已绑定"}${card.imageWidth && card.imageHeight ? ` · ${card.imageWidth}×${card.imageHeight}` : ""}` : isImageValidationPending(card) ? "正在加载/验证" : "")}</span>{showInlineVideoStartIssue && <span className="sbw-inline-video-prerequisite" role="status" title={videoStartIssue} aria-label={videoStartIssue}>待生成分镜图</span>}</div>
                     <div
-                      className={`sbw-shared-media-frame sbw-ratio-frame ${showVideoMedia ? "is-video" : card.imageUrl ? "has-result" : "is-placeholder"} ${(showVideoMedia ? run.ratio : card.imageRequestSnapshot?.aspectRatio || activeImageRatio) === "9:16" ? "is-portrait" : ""}`}
-                      style={{ aspectRatio: (showVideoMedia ? run.ratio : card.imageRequestSnapshot?.aspectRatio || activeImageRatio).replace(":", " / ") }}
+                      className={`sbw-shared-media-frame sbw-ratio-frame ${showVideoMedia ? "is-video" : card.imageUrl ? "has-result" : "is-placeholder"} ${previewRatio === "9:16" ? "is-portrait" : ""}`}
+                      style={{ aspectRatio: previewRatio.replace(":", " / ") }}
                       data-media-mode={showVideoMedia ? "video" : "image"}
+                      data-media-phase={showVideoMedia ? card.videoStatus : card.imageStatus}
                     >
                       {showVideoMedia ? (
                         card.videoUrl ? (
                           <TicketedVideo url={card.videoUrl} taskId={card.videoTaskId} token={token} poster={card.imageUrl} onExpand={(url, currentTime) => setPreviewMedia({ url, type: "video", poster: card.imageUrl, taskId: card.videoTaskId, token, currentTime })} />
                         ) : isActiveVideoStatus(card.videoStatus) ? (
                           <div className="sbw-loading-state sbw-realtime-state">
-                            <Loader2 className="animate-spin" />
+                            {(confirmingVideoSubmission || !paintFeedbackInPreview) && <Loader2 className="animate-spin" />}
                             <strong>{confirmingVideoSubmission ? "正在确认结果" : card.videoLifecycle?.headline || statusText(card.videoStatus)}</strong>
                             <small>{submittedVideoTaskLabel(card)}</small>
                             {!confirmingVideoSubmission && <>
                             <span className="sbw-stage-detail">{card.videoLifecycle?.detail || card.videoStatusDetail || "正在等待上游首次状态回报"}</span>
                             <div
                               className="sbw-render-progress"
-                              data-indeterminate={typeof card.videoProgress === "number" ? undefined : "true"}
+                              data-indeterminate={knownVideoProgress === undefined ? "true" : undefined}
                               role="progressbar"
                               aria-label={`${submittedVideoTaskLabel(card)}渲染进度`}
                               aria-valuemin={0}
                               aria-valuemax={100}
-                              aria-valuenow={typeof card.videoProgress === "number" ? Math.round(card.videoProgress) : undefined}
+                              aria-valuenow={knownVideoProgress}
                             >
-                              <span style={typeof card.videoProgress === "number" ? { width: `${Math.max(3, Math.min(100, card.videoProgress))}%` } : undefined} />
+                              <span style={knownVideoProgress !== undefined ? { width: `${knownVideoProgress}%` } : undefined} />
                             </div>
                             <small className="sbw-render-progress-label">
-                              {typeof card.videoProgress === "number" ? `渲染进度 ${Math.round(card.videoProgress)}%` : "正在渲染 · 进度待上游回报"}
+                              {knownVideoProgress !== undefined ? `渲染进度 ${knownVideoProgress}%` : card.videoStatus === "queued" ? "等待上游开始生成" : "等待上游回报进度"}
                             </small>
                             <ol className="sbw-video-stage-steps" aria-label={`${submittedVideoTaskLabel(card)}处理阶段`}>
                               {VIDEO_DELIVERY_STAGES.map((label, index) => {
@@ -7844,29 +7881,36 @@ function UserStoryboardWorkbench({
                         )
                       ) : card.imageUrl ? (
                         <button type="button" onClick={() => setPreviewMedia({ url: card.imageUrl || "", type: "image" })} title="查看原图" aria-label={`放大分段 ${card.order} 分镜图`}><img src={card.imageUrl} alt={`任务${card.order}故事板`} /><span><Eye />查看原图</span></button>
-                      ) : card.imageStatus === "running" || card.imageStatus === "queued" ? (
+                      ) : imageInProgress ? paintFeedbackInPreview ? (
+                        <div className="sbw-loading-state sbw-image-wait" role="status">
+                          <strong>{card.imageStatus === "queued" ? "生图排队中" : "正在生成分镜图"}</strong>
+                          <span>{card.imageStatus === "queued" ? "等待上游开始生成" : "结果返回后将在这里显示"}</span>
+                          <div className="sbw-render-progress" data-indeterminate="true" aria-hidden="true"><span /></div>
+                        </div>
+                      ) : (
                         <div className="sbw-loading-state"><Loader2 className="animate-spin" /><strong>{statusText(card.imageStatus)}</strong><span>故事板图片正在生成</span></div>
                       ) : (
-                        <div className="sbw-empty-state"><ImageIcon /><span>{storyboardImageUnavailablePresentation(card)?.label || (isUnavailableCompletedInlineImage(card) ? "已完成·临时图片不可恢复" : "尚未生成")}</span></div>
+                        <div className="sbw-empty-state"><ImageIcon /><span>{storyboardImageUnavailablePresentation(card)?.label || (isUnavailableCompletedInlineImage(card) ? "已完成·临时图片不可恢复" : hasCardError && paintFeedbackInPreview ? "分镜结果待处理" : "尚未生成")}</span>{paintFeedbackInPreview && viewStatus.status === "idle" && <small>生成后在这里查看分镜图</small>}</div>
+                      )}
+                      {paintFeedbackInPreview && (hasCardError || imageFeeText || videoFeeText || sizeText) && (
+                        <div className="sbw-preview-feedback" data-error={hasCardError ? "" : undefined}
+                          role={hasCardError ? "alert" : undefined} tabIndex={hasCardError ? 0 : undefined}
+                          aria-label={hasCardError ? `分段${card.order}任务错误详情` : undefined}>
+                          {feedbackRows}
+                        </div>
                       )}
                     </div>
                     {card.imageReferenceState === "stale" && <p className="sbw-error-line" role="status">参考已更新；当前分镜与视频是旧结果，已保留。请明确重新生成分镜后再制作视频。</p>}
                     {isImageValidationPending(card) && <p className="sbw-billing-line" role="status">正在加载/验证分镜图，完成后会自动解锁视频生成；期间不会提交视频请求。</p>}
-                    {card.imageError && <p className="sbw-error-line">{resolvedPreviousReferenceError ? `上次参考检查未通过；当前引用已落实，可以重新提交。原提示：${card.imageError}` : card.imageError}</p>}
-                    {card.imageDeliveryExpectedPixelSize && <p className="sbw-billing-line">{card.imageOutputPolicyVersion === "image_output_policy.v2" ? "本次交付目标：至少 " : "原请求参考尺寸："}{card.imageDeliveryExpectedPixelSize.replace("x", "×")} 像素{card.imageWidth && card.imageHeight ? ` · 实际 ${card.imageWidth}×${card.imageHeight}` : ""}</p>}
+                    {!paintFeedbackInPreview && imageErrorText && <p className="sbw-error-line">{imageErrorText}</p>}
+                    {!paintFeedbackInPreview && sizeText && <p className="sbw-billing-line">{sizeText}</p>}
                     {isUnavailableCompletedStoryboardImage(card) && (
                       <button type="button" className="sbw-abandon-attempt" disabled={Boolean(batchMode) || visualAssetSaving || run.cards.length >= MAX_CARDS} onClick={() => copyCompletedImageToNewCard(card.id)} title="保留原分镜和费用收据，复制提示词到新分镜；确认新报价后才能生成和收费">新建分镜重新生成</button>
                     )}
                     {card.imageRetryBlocked && !isUnavailableCompletedStoryboardImage(card) && (
                       <button type="button" className="sbw-abandon-attempt" onClick={() => abandonImageAttempt(card.id)} title="放弃本次待确认结果并重新生成；原请求仍保留在费用核对中">放弃本次结果并重新生成</button>
                     )}
-                    {card.imageBillingState && <p className="sbw-billing-line">图片费用：{card.imageBillingState === "pending"
-                      ? `原报价 ¥${Number(card.imageQuotedPrice || 0).toFixed(2)}，原请求费用正在核对`
-                      : card.imageBillingState === "restored"
-                        ? `实际扣费 ¥${Number(card.imagePriceCharged || 0).toFixed(2)}`
-                        : card.imageBillingState === "not_charged"
-                          ? "本次未扣费"
-                          : `实际扣费 ¥${Number(card.imagePriceCharged || 0).toFixed(2)}`}</p>}
+                    {!paintFeedbackInPreview && imageFeeText && <p className="sbw-billing-line">图片费用：{imageFeeText}</p>}
                     <div className="sbw-media-actions">
                       <button type="button" title="复制生图 Prompt" onClick={() => copyText(card.imagePrompt, `分段${card.order}生图 Prompt`)}><ClipboardCopy /></button>
                       {card.imageUrl && <button type="button" title="下载故事板" onClick={() => void downloadStoryboardImage(card)}><Download /></button>}
@@ -7876,6 +7920,7 @@ function UserStoryboardWorkbench({
                       <button
                         type="button"
                         className="is-command is-image-command"
+                        aria-busy={imageInProgress || card.imageRecoveryReady || undefined}
                         title={isUnavailableCompletedStoryboardImage(card) ? storyboardImageUnavailablePresentation(card)?.message : imageViewOnly ? "查看已有图片，不会生成或扣费" : isActiveVideoStatus(card.videoStatus)
                           ? "请先终止本分段的视频任务"
                           : isUnavailableCompletedInlineImage(card)
@@ -7911,6 +7956,7 @@ function UserStoryboardWorkbench({
                       <button
                         type="button"
                         className={`is-command is-video-command ${isActiveVideoStatus(card.videoStatus) && canRequestVideoTermination(card) ? "is-stop-command" : ""}`}
+                         aria-busy={preparingVideoIds.has(card.id) || undefined}
                          title={videoViewOnly ? "查看已有视频，不会生成或扣费" : videoNeedsRequestReconciliation(card) ? "查询原请求号；只恢复既有任务状态，不会自动重复提交" : isActiveVideoStatus(card.videoStatus) ? `${submittedVideoTaskLabel(card)} · ${canRequestVideoTermination(card) ? "管理视频任务" : "缺少可核验请求编号"}` : card.videoStatus === "failed" && card.videoRetryable !== true ? "原任务或费用尚未确认，请先刷新历史状态" : videoStartIssue || (batchMode && card.videoStatus !== "done" ? "当前卡片正在批量流程中" : card.videoStatus === "done" ? "使用当前所选视频模型重新生成" : "生成视频")}
                          disabled={preparingVideoIds.has(card.id) || (videoViewOnly ? cardMediaBusy : isActiveVideoStatus(card.videoStatus) ? (videoNeedsRequestReconciliation(card) ? false : !canRequestVideoTermination(card)) : (Boolean(activeVideoSelectionIssue) || Boolean(storyboardCardVideoInputIssue(activeVideoModel, card, run)) || exportingBoardIds.has(card.id) || Boolean(batchMode && card.videoStatus !== "done")))}
                         onClick={() => { if (switchExistingCardMedia(card, "video", showVideoMedia ? "video" : "image")) return; void (videoNeedsRequestReconciliation(card) ? reconcileVideoRequest(card.id, "manual") : isActiveVideoStatus(card.videoStatus) && card.videoMonitoringPaused === true ? resumeVideoMonitoring(card.id) : isActiveVideoStatus(card.videoStatus) ? (card.videoTaskId && !canRemotelyCancelVideoTask(card) ? pauseVideoMonitoring(card.id) : cancelVideo(card.id)) : prepareAndGenerateVideo(card.id)); }}
@@ -7941,12 +7987,8 @@ function UserStoryboardWorkbench({
                     {activeVideoModel?.firstFrameRatioPolicy === "adaptive" && cardVideoInputs?.input.imageUrl && <p className="sbw-note">视频比例：跟随首帧比例</p>}
                     {cardVideoInputs && <div className="sbw-video-reference-summary"><Film aria-hidden="true" /><span>{cardVideoInputs.requiresStoryboardImage ? "使用当前分镜图" : "仅使用当前视频提示词"}</span></div>}
                     {showVideoStartIssue && !showInlineVideoStartIssue && !videoViewOnly && !isActiveVideoStatus(card.videoStatus) && !videoNeedsRequestReconciliation(card) && <p className="sbw-note" role="status">{videoStartIssue}</p>}
-                    {card.videoError && <p className="sbw-error-line">{card.videoError}</p>}
-                    {card.videoBillingState && <p className="sbw-billing-line">视频费用：{isActiveVideoStatus(card.videoStatus)
-                      ? "任务处理中，成功交付后扣费"
-                      : card.videoStatus === "done"
-                        ? `实际扣费 ¥${Number(card.videoPriceCharged || 0).toFixed(2)}`
-                        : card.videoPriceCharged === 0 ? "未扣费" : "费用待确认"}</p>}
+                    {!paintFeedbackInPreview && card.videoError && <p className="sbw-error-line">{card.videoError}</p>}
+                    {!paintFeedbackInPreview && videoFeeText && <p className="sbw-billing-line">视频费用：{videoFeeText}</p>}
                     {isAutodlH3LifecycleTaskId(card.videoTaskId) && (
                       <div
                         className={`sbw-h3-lifecycle is-${card.videoLifecycle?.tone || "warning"}`}

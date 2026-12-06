@@ -267,7 +267,7 @@
 
 :global(html[data-theme][data-mode]) .appearanceHeader > :global(.sub-page-header) :global(.sub-page-title) {
   font-family: "Microsoft YaHei UI", "PingFang SC", var(--font-sans, system-ui), sans-serif;
-  color: color-mix(in srgb, var(--foreground) 78%, var(--primary)) !important;
+  color: var(--video-heading-ink, color-mix(in srgb, var(--foreground) 78%, var(--primary))) !important;
   letter-spacing: .035em !important;
 }
 
@@ -363,4 +363,199 @@
     overflow: auto;
     border-bottom: 1px solid var(--border);
   }
+}
+
+/* The public video editor pairs with the storyboard canvas. */
+:global(html[data-mode="light"]) .matchedCreator {
+  --video-surface: #fff;
+  --video-line: #cbd5df;
+  --video-divider: #dee5ed;
+  --video-frame: #9da9b9;
+  --video-field: #f8fafc;
+  --video-ink: #202938;
+  --video-muted: #58677a;
+  --video-accent: #235cad;
+  --video-focus: #1763b7;
+  --video-tint: #eaf2fc;
+  --video-heading-ink: var(--video-ink);
+  --unified-workbench-grid-image: none;
+  --unified-workbench-field: #fafbfc;
+  --unified-workbench-header: var(--video-surface);
+  --unified-workbench-line: var(--video-divider);
+  --studio-card: var(--video-surface);
+  --studio-toolbar: var(--video-surface);
+  --studio-well: var(--video-field);
+  --studio-edge: var(--video-line);
+  --foreground: var(--video-ink);
+  --text-secondary: var(--video-muted);
+  --muted-foreground: var(--video-muted);
+  --primary: var(--video-accent);
+  --border: var(--video-line);
+  --input: var(--video-line);
+  background: var(--unified-workbench-field) !important;
+  color: var(--foreground);
+}
+
+:global(html[data-mode="light"]) .matchedCreator .headerMark {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+}
+
+:global(html[data-mode="light"]) .matchedCreator .headerMark svg { width: 20px; height: 20px; }
+
+:global(html[data-mode="light"]) .matchedCreator [data-video-model-list="creator"] {
+  border-color: var(--video-frame);
+  border-radius: 14px;
+}
+
+:global(html[data-mode="light"]) .matchedCreator [data-video-model-list="creator"] > :first-child {
+  background: var(--video-tint);
+  color: var(--video-accent);
+  border-color: var(--video-divider);
+}
+
+:global(html[data-mode="light"]) .matchedCreator [data-video-model-list="creator"] .modelRow {
+  position: relative;
+  min-height: 64px;
+  border-radius: 8px;
+  --video-model-tint: var(--video-tint);
+  --brand-action-fg: var(--video-accent);
+}
+
+:global(html[data-mode="light"]) .matchedCreator [data-video-model-list="creator"] .modelRow:is(:enabled:hover, [aria-pressed="true"]) {
+  background: var(--video-model-tint);
+}
+
+:global(html[data-mode="light"]) .matchedCreator .modelRow[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 7px;
+  inset-inline-start: 2px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--video-accent);
+}
+
+:global(html[data-mode="light"]) .matchedCreator.creator [data-video-toolbar] {
+  padding: 9px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--video-line);
+  border-radius: 0;
+}
+
+:global(html[data-mode="light"]) .matchedCreator .videoParameters {
+  gap: 7px 16px;
+}
+
+:global(html[data-mode="light"]) .matchedCreator .videoParameters > div {
+  display: grid;
+  grid-template-columns: auto minmax(88px, 1fr);
+  align-items: center;
+  gap: 4px 6px;
+  flex: 0 1 auto;
+  min-width: min(100%, 168px);
+}
+
+:global(html[data-mode="light"]) .matchedCreator .videoParameters > div > label {
+  height: auto;
+  margin: 0;
+  color: var(--video-accent);
+  font-weight: 600;
+}
+
+:global(html[data-mode="light"]) .matchedCreator .videoParameters > div > :is(button, div) {
+  height: auto;
+  min-height: 32px;
+  box-shadow: none;
+}
+
+:global(html[data-mode="light"]) .matchedCreator .videoParameters > div > p { grid-column: 1 / -1; }
+
+:global(html[data-mode="light"]) .matchedCreator .batchActions { gap: 6px; }
+:global(html[data-mode="light"]) .matchedCreator .imageImportMode { border-color: var(--video-divider); }
+
+:global(html[data-mode="light"]) .matchedCreator .maintenanceAction {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:global(html[data-mode="light"]) .matchedCreator .taskCard {
+  border: 1px solid var(--video-frame);
+  border-radius: 14px;
+  box-shadow: none;
+}
+
+:global(html[data-mode="light"]) .matchedCreator .taskCard:is([data-task-state="idle"], :focus-within) {
+  border-color: var(--video-frame);
+}
+
+:global(html[data-mode="light"]) .matchedCreator .cardHeader { min-height: 43px; }
+:global(html[data-mode="light"]) .matchedCreator .cardTitle { font-weight: 700; }
+
+:global(html[data-mode="light"]) .matchedCreator .taskCard :global(.video-task-status-label) {
+  padding-inline: 5px;
+  border-radius: 5px;
+  background: var(--video-field);
+}
+
+:global(html[data-mode="light"]) .matchedCreator .taskCard:is([data-task-state="queued"], [data-task-state="processing"], [data-task-state="generating"]) :global(.video-task-status-label) {
+  background: var(--video-tint);
+  color: var(--video-accent);
+}
+
+:global(html[data-mode="light"]) .matchedCreator .taskCard .taskFeedback {
+  max-height: 76px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--video-muted);
+}
+
+:global(html[data-mode="light"]) .matchedCreator .taskFeedback > p { color: inherit; }
+:global(html[data-mode="light"]) .matchedCreator .taskCard[data-task-state="failed"] .taskFeedback { color: #a53846; }
+
+:global(html[data-mode="light"]) .matchedCreator .taskCard :is(textarea, input:not([type="file"])):focus {
+  border-color: var(--video-focus) !important;
+  box-shadow: none !important;
+  background: var(--video-surface) !important;
+}
+
+@layer base {
+  :global(html[data-mode="light"]) .matchedCreator .taskCard :is(textarea, input:not([type="file"])):focus {
+    outline: 2px solid var(--video-focus) !important;
+    outline-offset: -1px !important;
+  }
+}
+
+@media (min-width: 1280px) and (min-height: 720px) {
+  .matchedCreator [data-video-toolbar][data-import-open="false"] {
+    position: sticky;
+    top: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .matchedCreator :is(.modelRow, [data-video-toolbar] button, .taskCard button) {
+    transition: scale 145ms cubic-bezier(.2, .7, .3, 1);
+  }
+
+  .matchedCreator :is(.modelRow, [data-video-toolbar] button, .taskCard button):active:enabled {
+    scale: .98;
+    transition-duration: 65ms;
+  }
+
+  .matchedCreator .modelRow[aria-pressed="true"]::before,
+  .matchedCreator .taskCard {
+    animation: video-workbench-reveal 210ms cubic-bezier(.2, .75, .24, 1) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .matchedCreator .taskCard :global(.animate-spin) { animation: none; }
+}
+
+@keyframes video-workbench-reveal {
+  from { opacity: 0; translate: 0 4px; }
+  to { opacity: 1; translate: none; }
 }

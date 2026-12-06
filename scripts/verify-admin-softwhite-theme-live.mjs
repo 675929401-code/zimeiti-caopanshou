@@ -123,8 +123,8 @@ try {
     report.httpErrors.push({ method: response.request().method(), status: response.status(), pathname: url.pathname });
   });
 
-  const response = await page.goto(`${origin}/admin?tab=dashboard`, { waitUntil: "domcontentloaded", timeout: 60_000 });
-  assert.equal(response?.status(), 200, "ADMIN_DASHBOARD_HTTP");
+  const response = await page.goto(`${origin}/admin?tab=users`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+  assert.equal(response?.status(), 200, "ADMIN_MEMBER_WORKSPACE_HTTP");
   const shell = page.locator('.admin-light-shell[data-admin-theme="soft-white"][data-theme="soft-white"][data-mode="light"]');
   await shell.waitFor({ state: "visible", timeout: 45_000 });
   await shell.locator(":scope > header").waitFor({ state: "visible", timeout: 45_000 });
@@ -190,13 +190,13 @@ try {
     else assert.deepEqual(palette, baseline, `ADMIN_PALETTE_DRIFT_${scenario.theme}_${scenario.mode}`);
     report.scenarios.push({ ...scenario, palette });
   }
-  assert.equal(baseline.variables.background, "#f7f8fa", "ADMIN_BACKGROUND_TOKEN");
+  assert.equal(baseline.variables.background, "#f5f8fd", "ADMIN_BACKGROUND_TOKEN");
   assert.equal(baseline.variables.card, "#ffffff", "ADMIN_CARD_TOKEN");
-  assert.equal(baseline.variables.primary, "#225d4c", "ADMIN_PRIMARY_TOKEN");
-  assert.equal(baseline.workspace?.variables.background, "#f7f8fa", "ADMIN_PATROL_BACKGROUND_TOKEN");
+  assert.equal(baseline.variables.primary, "#255a9e", "ADMIN_PRIMARY_TOKEN");
+  assert.equal(baseline.workspace?.variables.background, "#f5f8fd", "ADMIN_PATROL_BACKGROUND_TOKEN");
   assert.equal(baseline.workspace?.variables.card, "#ffffff", "ADMIN_PATROL_CARD_TOKEN");
   assert.equal(baseline.workspace?.variables.foreground, "#1b2732", "ADMIN_PATROL_TEXT_TOKEN");
-  assert.equal(baseline.workspace?.variables.primary, "#225d4c", "ADMIN_PATROL_ACCENT_TOKEN");
+  assert.equal(baseline.workspace?.variables.primary, "#255a9e", "ADMIN_PATROL_ACCENT_TOKEN");
   assert.equal(baseline.workspace?.colorScheme, "light", "ADMIN_PATROL_COLOR_SCHEME");
   assert.equal(await page.getByTestId("ops-patrol-panel").count(), 0);
   assert.equal(patrolRequests.length, 0);
@@ -215,7 +215,7 @@ try {
   assert.equal(appearanceResponse.status(), 200, "ADMIN_THEME_PUBLIC_APPEARANCE_HTTP");
   // Theme is a child view under the Brand & UI primary navigation group.
   await page.getByTestId("admin-primary-nav-general").waitFor({ state: "visible", timeout: 45_000 });
-  await page.getByRole("heading", { name: "主题风格", exact: true }).waitFor({ state: "visible", timeout: 45_000 });
+  await page.getByRole("heading", { name: "前台默认主题", exact: true }).waitFor({ state: "visible", timeout: 45_000 });
   await page.waitForTimeout(1_500);
   page.off("request", recordThemeRequest);
 
@@ -223,14 +223,14 @@ try {
   await unlockButton.waitFor({ state: "visible", timeout: 45_000 });
   const selectedThemeCard = page.locator('button[aria-pressed="true"]', { hasText: "柔光白" });
   await selectedThemeCard.waitFor({ state: "visible", timeout: 45_000 });
-  await selectedThemeCard.getByText("全站已发布", { exact: true }).waitFor({ state: "visible", timeout: 45_000 });
+  await selectedThemeCard.getByText("当前默认", { exact: true }).waitFor({ state: "visible", timeout: 45_000 });
   const publishButton = page.locator('[data-admin-default-theme-push="true"]');
-  await publishButton.getByText("已全站生效", { exact: true }).waitFor({ state: "visible", timeout: 45_000 });
+  await publishButton.getByText("解锁后确认发布", { exact: true }).waitFor({ state: "visible", timeout: 45_000 });
   assert.equal(await publishButton.isDisabled(), true, "ADMIN_THEME_PUBLISHED_BUTTON_NOT_DISABLED");
-  assert.equal(await page.getByText("待推送", { exact: true }).count(), 0, "ADMIN_THEME_FALSE_PENDING_STATE");
+  assert.equal(await page.getByText("待发布", { exact: true }).count(), 0, "ADMIN_THEME_FALSE_PENDING_STATE");
   assert.ok(themeRequests.some((entry) => entry.method === "GET" && entry.pathname === "/api/settings/appearance"), "ADMIN_THEME_PUBLIC_APPEARANCE_NOT_READ_WHILE_LOCKED");
   assert.equal(themeRequests.some((entry) => entry.pathname === "/api/settings/admin"), false, "ADMIN_THEME_SENSITIVE_SETTINGS_READ_WHILE_LOCKED");
-  report.themePage = { locked: true, requests: themeRequests, selectedTheme: "soft-white", publishedBadge: "全站已发布", publishAction: "已全站生效", pendingVisible: false };
+  report.themePage = { locked: true, requests: themeRequests, selectedTheme: "soft-white", publishedBadge: "当前默认", publishAction: "解锁后确认发布", pendingVisible: false };
   const themeShot = path.join(evidenceDir, "theme-locked-softwhite-published-1440x900.png");
   await page.screenshot({ path: themeShot, fullPage: false });
   report.screenshots.push(themeShot);
@@ -248,7 +248,7 @@ try {
       foregroundToken: style.getPropertyValue("--foreground").trim(), inputColorScheme: inputStyle?.colorScheme || null,
     };
   });
-  assert.equal(report.portal.backgroundToken, "#f7f8fa", "ADMIN_PORTAL_BACKGROUND_TOKEN");
+  assert.equal(report.portal.backgroundToken, "#f5f8fd", "ADMIN_PORTAL_BACKGROUND_TOKEN");
   assert.equal(report.portal.foregroundToken, "#1b2732", "ADMIN_PORTAL_FOREGROUND_TOKEN");
   assert.equal(report.portal.colorScheme, "light", "ADMIN_PORTAL_COLOR_SCHEME");
   assert.equal(report.portal.inputColorScheme, "light", "ADMIN_PORTAL_INPUT_COLOR_SCHEME");
@@ -286,10 +286,10 @@ try {
   assert.equal(report.help.mode, "light", "ADMIN_HELP_FIXED_MODE");
   assert.equal(report.help.bodyScoped, "true", "ADMIN_HELP_BODY_SCOPE");
   assert.equal(report.help.colorScheme, "light", "ADMIN_HELP_COLOR_SCHEME");
-  assert.equal(report.help.backgroundToken, "#f7f8fa", "ADMIN_HELP_BACKGROUND_TOKEN");
+  assert.equal(report.help.backgroundToken, "#f5f8fd", "ADMIN_HELP_BACKGROUND_TOKEN");
   assert.equal(report.help.foregroundToken, "#1b2732", "ADMIN_HELP_FOREGROUND_TOKEN");
   assert.equal(report.help.cardToken, "#ffffff", "ADMIN_HELP_CARD_TOKEN");
-  assert.equal(report.help.primaryToken, "#225d4c", "ADMIN_HELP_PRIMARY_TOKEN");
+  assert.equal(report.help.primaryToken, "#255a9e", "ADMIN_HELP_PRIMARY_TOKEN");
   assert.equal(report.help.overflowX, false, "ADMIN_HELP_HORIZONTAL_OVERFLOW");
   const helpShot = path.join(evidenceDir, "admin-help-softwhite-under-crystal-dark-1440x900.png");
   await page.screenshot({ path: helpShot, fullPage: false });

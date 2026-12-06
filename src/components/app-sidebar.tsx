@@ -512,16 +512,8 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
       {canUseMarketplace && <div className="px-2.5 pb-2 pt-1 shrink-0">
         <button
           onClick={handleNewConversation}
-          className="new-chat-btn w-full flex items-center justify-center gap-2 py-2 rounded-lg transition-[transform,background-color,box-shadow] duration-200 cursor-pointer font-semibold tracking-wide hover:-translate-y-px active:translate-y-0"
-          style={{
-            fontSize: 'clamp(13px, calc(14px * var(--sidebar-scale, 1)), 15px)',
-            color: 'var(--primary-foreground)',
-            background: 'var(--primary)',
-            border: '1px solid color-mix(in srgb, var(--primary) 72%, var(--border))',
-            borderRadius: '10px',
-            boxShadow: 'var(--sidebar-primary-button-shadow)',
-            letterSpacing: '0.02em',
-          }}
+          type="button"
+          className="new-chat-btn flex w-full cursor-pointer items-center justify-center gap-2 py-2 font-semibold"
         >
           <Plus className="w-4 h-4" strokeWidth={2.5} />
           <span>新建对话</span>

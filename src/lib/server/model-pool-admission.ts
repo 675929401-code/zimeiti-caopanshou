@@ -1,4 +1,5 @@
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
+import { resolveProviderSecret } from "@/lib/provider-secret";
 import { inspectImageModelAddition } from "@/lib/server/image-model-addition-publication";
 import { PlatformConfigurationError, previewPlatformConfigurationRelease, readCurrentPlatformConfiguration, readPlatformConfigurationRelease } from "@/lib/server/platform-configuration-admin";
 
@@ -21,6 +22,23 @@ export async function prepareModelPoolAdmission(actorId: string, releaseId: stri
     throw new PlatformConfigurationError("POOL_ADMISSION_PREPARATION_FAILED", "无法准备候选模型检查。请核对配置和基础版本。" + (/^[A-Z][A-Z0-9_]{2,100}$/.test(code) ? "（" + code + "）" : ""));
   }
   return result.data as PoolAdmissionTarget[];
+}
+
+/** Verify the effective credentials in server memory without making a provider request. */
+export async function checkConfiguredPoolBindings(checks: PoolAdmissionTarget[]) {
+  const db = getSupabaseAdminClient();
+  for (const modelTable of ["llm_models", "cover_models", "video_models"] as const) {
+    const targets = checks.filter(check => check.modelTable === modelTable);
+    if (!targets.length) continue;
+    const rows = await db.from(modelTable).select("id,api_key").in("id", targets.map(target => target.probeId));
+    if (rows.error) throw new PlatformConfigurationError("POOL_CONFIGURATION_READ_FAILED", "读取候选模型配置失败，请重新预览。");
+    for (const target of targets) {
+      const row = rows.data?.find((model: { id: string; api_key: string }) => model.id === target.probeId);
+      let ready = false;
+      try { ready = Boolean(row && resolveProviderSecret(row.api_key).trim()); } catch { /* Keep private credentials out of diagnostics. */ }
+      if (!ready) throw new PlatformConfigurationError("POOL_CONFIGURATION_CREDENTIAL_UNAVAILABLE", target.name + " 的 API 密钥缺失或无法读取，请更新密钥。");
+    }
+  }
 }
 
 export async function isPrivatePoolTextProbe(id: string) {

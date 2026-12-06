@@ -20,10 +20,9 @@ report.themeCapture = { settleMs: themeSettleMs, globalButtonBackgroundTransitio
 function readCoverButtonColors() {
   const named = [
     ...[...document.querySelectorAll('nav[aria-label="封面制作方式"] button')].map(node => ({ name: `mode:${node.dataset.scenario}`, node, label: node.querySelector("strong") || node })),
-    { name: "style-selector", node: document.querySelector("#cover-workbench-style"), label: document.querySelector("#cover-workbench-style strong") },
+    { name: "style-selector", node: document.querySelector("[data-style-choice][aria-pressed=true]"), label: document.querySelector("[data-style-choice][aria-pressed=true] strong") },
+    ...[...document.querySelectorAll('[data-main-cover-workbench] [data-style-choice]')].map(node => ({ name: `style:${node.dataset.styleChoice}`, node, label: node.querySelector("strong") || node })),
     { name: "history", node: [...document.querySelectorAll("button")].find(node => node.textContent.trim() === "历史作品") },
-    ...[...document.querySelectorAll('section[aria-label="封面预览与标题编辑"] button')]
-      .filter(node => ["拆解方案", "封面成品"].includes(node.textContent.trim())).map(node => ({ name: `tab:${node.textContent.trim()}`, node })),
   ];
   return named.map(({ name, node, label }) => {
     if (!node) return { name, missing: true };
@@ -71,7 +70,7 @@ function buttonContrastMinimum(colors) {
 }
 function assertCoverButtonReadability(colors, theme, width) {
   assert.equal(colors.filter(item => item.name.startsWith("mode:")).length, 4, "All four mode cards must be checked");
-  assert.equal(colors.filter(item => item.name.startsWith("tab:")).length, 2, "Both preview tabs must be checked");
+  assert.ok(colors.some(item => item.name.startsWith("style:")), "Inline style choices must be checked");
   return colors.map(item => {
     assert.notEqual(item.missing, true, `${theme}/${width}/${item.name} missing`);
     if (item.disabled) return { ...item, readability: "disabled-excluded" };
@@ -173,32 +172,36 @@ try {
     }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.locator("#cover-workbench-style").click();
-  const chooser = page.getByRole("dialog", { name: "选择画面风格" });
-  assert.equal(await chooser.locator('[aria-label="可选画面风格"] button').count(), 12);
-  const chooserBounds = await chooser.boundingBox(); assert.ok(chooserBounds.y >= 0 && chooserBounds.y + chooserBounds.height <= 900);
+  const chooser = page.getByRole("group", { name: "画面风格", exact: true });
+  assert.equal(await chooser.locator("[data-style-choice]").count(), 12);
+  assert.ok(await chooser.isVisible());
+  assert.equal(await page.locator("[data-main-cover-workbench] details").count(), 0);
   await screenshot("style-chooser-12.png");
-  await chooser.getByLabel("搜索画面风格").fill("扩展 10"); assert.equal(await chooser.locator('[aria-label="可选画面风格"] button').count(), 1);
-  await chooser.getByRole("button", { name: "关闭风格选择" }).click(); report.cases.push({ kind: "12-style-search-and-bounded-selector" });
+  await chooser.getByLabel("搜索画面风格").fill("扩展 10"); assert.equal(await chooser.locator("[data-style-choice]").count(), 1);
+  await chooser.getByLabel("搜索画面风格").fill(""); report.cases.push({ kind: "12-style-search-and-bounded-selector" });
   await page.locator("#cover-workbench-text").fill("我放下手机，摸摸橘猫。");
   await page.getByRole("button", { name: "下一步：拆解内容", exact: true }).click();
   await page.getByRole("button", { name: "确认费用并拆解", exact: true }).click();
-  await page.getByLabel("方案封面标题", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "编辑方案", exact: true }).click();
   assert.equal(report.requests.filter(item => /\/(confirm|execute)$/u.test(item.path)).length, 0);
   await page.getByLabel("方案封面标题", { exact: true }).fill("停下来，回应它");
   await page.getByLabel("方案动作与画面关系", { exact: true }).fill("手机平放桌面左侧，主人右手摸猫，左手垂在椅旁。");
-  const sceneDetails = page.locator("details").filter({ has: page.getByText("生图提示词", { exact: true }) });
-  await sceneDetails.locator("summary").click();
+  const sceneDetails = page.getByRole("heading", { name: "生图提示词", exact: true }).locator("xpath=ancestor::section[1]");
   assert.match(await sceneDetails.innerText(), /皮克斯式原创 3D动画|皮克斯式原创 3D 动画/u);
   assert.ok((await sceneDetails.innerText()).includes("手机平放桌面左侧，主人右手摸猫，左手垂在椅旁。"));
   assert.ok((await sceneDetails.innerText()).includes("停下来，回应它"));
   assert.ok(await sceneDetails.getByRole("button", { name: "复制生图提示词" }).isVisible());
   const beforeReopen = report.requests.length;
   await page.reload({ waitUntil: "networkidle" });
-  assert.equal(await page.getByLabel("方案封面标题", { exact: true }).inputValue(), "停下来，回应它");
+  assert.equal(await page.locator("#cover-workbench-text").inputValue(), "");
+  assert.equal(report.requests.length, beforeReopen);
+  await page.getByRole("button", { name: "历史作品", exact: true }).click();
+  await page.getByRole("button", { name: "打开本模式上次的制作方案" }).click();
+  await page.getByRole("article", { name: "方案阅读稿" }).getByRole("heading", { name: "停下来，回应它" }).waitFor();
   assert.deepEqual(report.requests.slice(beforeReopen).map(item => [item.method, item.path]), [["GET", "/api/cover-workbench/operations"]]);
   assert.equal(report.requests.filter(item => /\/(confirm|execute)$/u.test(item.path)).length, 0);
   await screenshot("review-edited-restored.png");
+  await page.getByRole("button", { name: "生成封面", exact: true }).click();
   await page.getByRole("button", { name: "确认方案并生成封面", exact: true }).click();
   await page.getByRole("button", { name: "下载封面", exact: true }).waitFor();
   const confirmation = report.requests.find(item => item.path.endsWith("/confirm"));
@@ -249,9 +252,11 @@ try {
   await page.locator("#cover-workbench-text").fill("新的独立草稿：我关掉屏幕，陪橘猫玩。");
   await page.getByRole("button", { name: "下一步：拆解内容", exact: true }).click();
   await page.getByRole("button", { name: "确认费用并拆解", exact: true }).click();
+  await page.getByRole("button", { name: "编辑方案", exact: true }).click();
   await page.getByLabel("方案封面标题", { exact: true }).fill("保留当前修改");
   const executePostsBeforeConflict = report.requests.filter(item => item.path.endsWith("/execute") && item.method === "POST").length;
   rejectNextConfirmation = true;
+  await page.getByRole("button", { name: "生成封面", exact: true }).click();
   await page.getByRole("button", { name: "确认方案并生成封面", exact: true }).click();
   await page.getByRole("alert").filter({ hasText: "夹具原确认订单结果尚未确定，请查询原单" }).waitFor();
   assert.equal(report.requests.filter(item => item.path.endsWith("/execute") && item.method === "POST").length, executePostsBeforeConflict);
@@ -286,6 +291,7 @@ try {
         role: index < 2 ? "identity_subject" : "background_canvas", source: "explicit_user", evidenceRefs: ["e1"] })) } };
     await page.evaluate(({ userId, parentId, materials }) => {
       localStorage.removeItem(`cover-review:${userId}:${parentId}`);
+      localStorage.removeItem(`cover-workbench-operation-v2:${userId}:product`);
       localStorage.setItem(`cover-workbench-draft-v2:${userId}`, JSON.stringify({ schemaVersion: "cover-browser-draft/2", userId,
         text: materials.text, title: "", manualTitle: false, styleKey: materials.styleKey, ratio: materials.outputRatio, modelId: materials.modelId,
         resolution: materials.resolution, materialRevision: materials.materialRevision, scenario: "product", imageMode: "compose", nextImageNumber: 4,
@@ -295,27 +301,33 @@ try {
     }, { userId: identity.user.id, parentId, materials: roleMaterials });
     const fixtureStart = report.requests.length, blockedBefore = report.blockedWrites.length;
     await page.goto(origin + "/cover", { waitUntil: "networkidle" });
+    assert.equal(await page.locator("#cover-workbench-text").inputValue(), "");
+    await page.locator('[data-scenario="product"]').click();
+    assert.equal(await page.locator("#cover-workbench-text").inputValue(), "");
+    assert.equal(report.requests.length, fixtureStart);
+    await page.getByRole("button", { name: "历史作品", exact: true }).click();
+    await page.getByRole("button", { name: "打开本模式上次的制作方案" }).click();
     await page.getByLabel("@图3方案用途", { exact: true }).waitFor();
     assert.equal(await page.getByLabel("@图1方案用途", { exact: true }).innerText(), "方案用途：保留主体外观");
     assert.equal(await page.getByLabel("@图2方案用途", { exact: true }).innerText(), "方案用途：保留主体外观");
     assert.equal(await page.getByLabel("@图3方案用途", { exact: true }).innerText(), "方案用途：场景背景");
     assert.equal(await page.getByLabel("原任务图片 3的图片用途", { exact: true }).count(), 0, "Reviewed materials must not expose the mutating raw-role dropdown");
-    const readRaw = userId => {
-      const draft = JSON.parse(localStorage.getItem(`cover-workbench-draft-v2:${userId}`));
-      return { assets: draft.assets, materialRevision: draft.materialRevision };
-    };
-    await page.waitForFunction(({ userId, ids }) => {
-      const draft = JSON.parse(localStorage.getItem(`cover-workbench-draft-v2:${userId}`) || "null");
-      return draft?.assets?.length === 3 && draft.assets.every((asset, index) => asset.assetId === ids[index] && asset.role === "style_reference") && draft.assets[0].name === "原任务图片 1";
-    }, { userId: identity.user.id, ids: roleAssetIds });
+    const readRaw = userId => ({
+      cachedDraft: localStorage.getItem(`cover-workbench-draft-v2:${userId}`),
+      receipt: localStorage.getItem(`cover-workbench-operation-v2:${userId}:product`),
+      images: [...document.querySelectorAll("[data-image-number]")].map(card => [card.dataset.imageNumber, card.querySelector("img")?.alt]),
+    });
     const rawBefore = await page.evaluate(readRaw, identity.user.id);
+    assert.equal(rawBefore.cachedDraft, null);
+    assert.equal(JSON.parse(rawBefore.receipt).materialRevision, roleMaterials.materialRevision);
+    assert.deepEqual(rawBefore.images, roleAssetIds.map((_, i) => [String(i + 1), `原任务图片 ${i + 1}`]));
     const roleButton = page.getByRole("button", { name: "编辑@图3方案用途", exact: true }), editor = page.getByLabel("方案图3用途", { exact: true });
-    const editorId = await editor.getAttribute("id"); assert.ok(editorId?.includes(roleAssetIds[2]));
-    assert.equal(await roleButton.getAttribute("aria-controls"), editorId);
-    await page.getByRole("button", { name: "封面成品", exact: true }).click();
+    const editorId = await roleButton.getAttribute("aria-controls"); assert.ok(editorId?.includes(roleAssetIds[2]));
+    assert.equal(await page.getByRole("heading", { name: "最近成品" }).count(), 0);
     await roleButton.focus(); await page.keyboard.press("Enter");
     await page.waitForFunction(id => document.activeElement?.id === id, editorId);
-    assert.equal(await page.getByRole("button", { name: "拆解方案", exact: true }).getAttribute("aria-pressed"), "true");
+    assert.ok(await page.getByRole("region", { name: "确认封面方案" }).isVisible());
+    assert.equal(await editor.getAttribute("id"), editorId);
     await editor.selectOption("style_reference");
     await page.waitForFunction(() => document.querySelector('[aria-label="@图3方案用途"]')?.textContent === "方案用途：参考风格与排版");
     assert.equal(await editor.inputValue(), "style_reference");

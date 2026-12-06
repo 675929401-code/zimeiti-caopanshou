@@ -99,8 +99,7 @@ try {
   await page.goto(origin + '/cover', { waitUntil: 'networkidle' });
   await page.locator('#cover-workbench-style').waitFor();
   assert.doesNotMatch(await page.locator('body').innerText(), /好运降临|哈尼有话讲|查看参考来源/u);
-  await page.locator('#cover-workbench-style').click();
-  await page.getByRole('dialog', { name: '选择画面风格' }).waitFor();
+  await page.getByRole('group', { name: '画面风格', exact: true }).getByRole('button').first().waitFor();
   await page.screenshot({ path: path.join(directory, 'public-published-style-picker.png') });
   report.publicFinal = await read('/api/cover-styles');
   assert.deepEqual(report.errors, []); report.passed = true;

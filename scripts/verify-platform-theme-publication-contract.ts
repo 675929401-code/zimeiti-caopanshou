@@ -5,6 +5,7 @@ import {
   DEFAULT_MODE_PREFERENCE,
   DEFAULT_THEME,
   modeForTheme,
+  normalizePlatformAppearance,
   normalizeThemeModePreference,
 } from "../src/lib/themes";
 
@@ -22,6 +23,8 @@ const governanceAuthority = read("src/lib/server/admin-governance-authority.ts")
 assert.equal(DEFAULT_THEME, "soft-white");
 assert.equal(DEFAULT_MODE_PREFERENCE, "light");
 assert.equal(modeForTheme("soft-white"), "light");
+assert.deepEqual(normalizePlatformAppearance("crystal-aurora", "dark"), { theme: "soft-white", theme_mode: "light" });
+assert.deepEqual(normalizePlatformAppearance("lattice", "dark"), { theme: "lattice", theme_mode: "dark" });
 assert.equal(normalizeThemeModePreference("light"), "light");
 
 assert.match(appearance, /PLATFORM_APPEARANCE_SETTING_KEYS/u);

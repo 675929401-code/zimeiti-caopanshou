@@ -36,7 +36,7 @@ const backgroundId = "00000000-0000-4000-8000-000000000002";
 const resultId = "00000000-0000-4000-8000-000000000003";
 const bytes = await sharp({ create: { width: 300, height: 400, channels: 3, background: "#eeeeee" } }).png().toBuffer();
 const files = [{ id: backgroundId, user_id: fixtureUserId, storage_key: "fixture/background.png",
-  storage_provider: "tencent_cos", file_category: "image", content_type: "image/png", file_size: bytes.length }];
+  source: "cover-material", storage_provider: "tencent_cos", file_category: "image", content_type: "image/png", file_size: bytes.length }];
 let uploadCalls = 0;
 let compositionRecords = 0;
 const db = {
@@ -48,6 +48,7 @@ const db = {
       order() { return query; },
       limit() { return query; },
       async maybeSingle() {
+        if (table === "cover_generation_history") return { data: null, error: null };
         assert.equal(table, "user_files");
         const data = files.find(row => filters.every(([field, value]) => {
           const actual = field.startsWith("meta->>") ? row.meta?.[field.slice(7)] : row[field];
@@ -95,6 +96,7 @@ const storage = {
   },
 };
 const commonImports = {
+  "@/lib/cover-history-retention": load("src/lib/cover-history-retention.ts"),
   "next/server": { NextRequest: Request, NextResponse: { json: (body, init) => Response.json(body, init) } },
   "node:crypto": { createHash },
   "@/lib/current-api-user": { authorizeCurrentApiUser: async () => ({ ok: true, user: { userId: fixtureUserId } }) },
@@ -103,6 +105,8 @@ const commonImports = {
 };
 const persist = load("src/app/api/image-workbench/persist/route.ts", {
   ...commonImports,
+  "@/lib/storyboard-workspace-access": { STORYBOARD_WORKSPACE_HEADER: "x-storyboard-workspace", STORYBOARD_WORKSPACE_SURFACE: "storyboard-workbench" },
+  "@/lib/server/storyboard-board-export-access": { StoryboardBoardExportBinding: z.object({}).strict(), StoryboardBoardExportError: class extends Error {}, verifyStoryboardInlineBoardExport: unexpectedIO },
   sharp: { default: sharp },
   "@/lib/image-data-url": load("src/lib/image-data-url.ts"),
   "@/lib/image-file-validation": load("src/lib/image-file-validation.ts", { "node:zlib": { inflateSync } }),

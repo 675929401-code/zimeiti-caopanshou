@@ -865,16 +865,30 @@ html[data-theme="lattice"][data-mode="dark"] .soft-white-home[data-landing-versi
 }
 
 html[data-theme="soft-white"][data-mode="light"] .soft-white-home[data-landing-version="v2"] {
-  --oh-page: #f7f8f4;
-  --oh-page-deep: #edf2ec;
-  --oh-surface: rgba(255, 255, 252, .76);
-  --oh-surface-solid: rgba(255, 255, 252, .88);
-  --oh-surface-strong: rgba(239, 245, 239, .9);
-  --oh-section: #edf3ee;
-  --oh-glow-one: rgba(35, 172, 145, .19);
-  --oh-glow-two: rgba(77, 132, 166, .11);
-  --oh-glow-three: rgba(173, 135, 70, .08);
-  --oh-shadow: rgba(31, 67, 56, .16);
+  --oh-page: #fcfdff;
+  --oh-page-deep: var(--soft-white-workspace-paper);
+  --oh-surface: rgb(255 255 255 / 87%);
+  --oh-surface-solid: #ffffff;
+  --oh-surface-strong: #f0f6fe;
+  --oh-section: #f5f9ff;
+  --oh-text: #172638;
+  --oh-text-soft: #44556a;
+  --oh-text-faint: #566780;
+  --oh-line: var(--soft-white-workspace-edge);
+  --oh-line-strong: #b8cee9;
+  --oh-accent: var(--soft-white-workspace-accent);
+  --oh-accent-strong: #204d8b;
+  --oh-accent-two: #32778b;
+  --oh-accent-three: #4f6f85;
+  --oh-chip: var(--soft-white-workspace-selection);
+  --oh-chip-text: var(--soft-white-workspace-accent);
+  --oh-header: rgb(252 253 255 / 91%);
+  --oh-loop-heading-backdrop: #ffffff;
+  --oh-loop-item-backdrop: #ffffff;
+  --oh-glow-one: rgb(125 178 242 / 17%);
+  --oh-glow-two: rgb(113 175 229 / 11%);
+  --oh-glow-three: rgb(106 183 177 / 8%);
+  --oh-shadow: rgb(34 77 123 / 13%);
   --oh-card-sheen: rgba(255, 255, 255, .96);
   background:
     radial-gradient(circle at 5% -7%, var(--oh-glow-one), transparent 38rem),
@@ -1113,38 +1127,31 @@ html[data-theme="crystal-aurora"][data-mode="dark"] .soft-white-home[data-landin
   background: linear-gradient(145deg, rgba(9, 44, 52, .9), rgba(5, 28, 35, .86));
 }
 
-/* Landing v3 interaction layer: restrained signal motion, stable compositor paint
- * and one-wheel/one-panel navigation for desktop. */
+/* Landing interaction layer. Native scrolling keeps the media and project
+ * example reachable between the opening view and the editorial sections. */
 .soft-white-home[data-landing-version="v2"] {
   overflow-x: hidden;
   overscroll-behavior-y: none;
   scroll-behavior: auto;
-  scroll-snap-type: y mandatory;
+  scroll-snap-type: none;
 }
 
 html[data-theme][data-mode] .soft-white-home[data-landing-version="v2"]::before {
-  opacity: .58;
-  background-size: 64px 64px, 64px 64px, 100% 100%, 100% 100%;
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, .7), rgba(0, 0, 0, .18) 62%, transparent 94%);
+  opacity: 0;
 }
 
 html[data-theme="lattice"][data-mode="dark"] .soft-white-home[data-landing-version="v2"][data-testid="soft-white-premium-home"] {
   background:
-    radial-gradient(ellipse at 4% -8%, var(--oh-glow-one), transparent 42rem),
-    radial-gradient(ellipse at 96% 3%, var(--oh-glow-three), transparent 48rem),
-    linear-gradient(126deg, var(--oh-page) 0%, #0d3d58 46%, var(--oh-page-deep) 100%) !important;
-  background-size: 100% 100%, 100% 100%, 100% 100% !important;
-  background-position: 0 0, 0 0, 0 0 !important;
+    radial-gradient(ellipse at 78% 25%, rgba(134, 112, 181, .15), transparent 43rem),
+    linear-gradient(145deg, #1b1a21, #101116) !important;
   background-attachment: fixed !important;
 }
 
 html[data-theme="soft-white"][data-mode="light"] .soft-white-home[data-landing-version="v2"][data-testid="soft-white-premium-home"] {
   background:
-    radial-gradient(ellipse at 5% -7%, var(--oh-glow-one), transparent 38rem),
-    radial-gradient(ellipse at 94% 0%, var(--oh-glow-two), transparent 43rem),
-    linear-gradient(180deg, var(--oh-page), var(--oh-page-deep)) !important;
-  background-size: 100% 100%, 100% 100%, 100% 100% !important;
-  background-position: 0 0, 0 0, 0 0 !important;
+    radial-gradient(ellipse at 15% 18%, rgba(171, 158, 222, .12), transparent 31rem),
+    radial-gradient(ellipse at 84% 31%, rgba(225, 190, 221, .14), transparent 30rem),
+    linear-gradient(153deg, #fcfcfd, #f6f5f9) !important;
   background-attachment: fixed !important;
 }
 

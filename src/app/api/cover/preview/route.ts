@@ -1,3 +1,4 @@
+import { coverSourceStatus } from "@/lib/cover-history-retention";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { authorizeCurrentApiUser } from "@/lib/current-api-user";
@@ -22,11 +23,15 @@ export async function POST(request: NextRequest) {
   try { value = input.parse(await readCoverRequestJson(request, 50_000)); }
   catch (error) { return json(error instanceof CoverRequestBodyError ? error.message : "请填写有效标题、位置和封面尺寸", error instanceof CoverRequestBodyError ? error.status : 422); }
   try {
-    const result = await getSupabaseClient().from("user_files")
-      .select("id,user_id,storage_key,storage_provider,file_category,file_size,content_type,meta")
+    const db = getSupabaseClient();
+    const result = await db.from("user_files")
+      .select("id,user_id,storage_key,storage_provider,file_category,file_size,content_type,source,meta")
       .eq("id", value.sourceAssetId).eq("user_id", auth.user.userId).eq("file_category", "image").eq("storage_provider", "tencent_cos").maybeSingle();
     if (result.error) return json("图片归属暂时无法确认", 503);
     if (!result.data) return json("图片不存在或不属于当前账号", 404);
+    const sourceStatus = await coverSourceStatus(db, auth.user.userId, value.sourceAssetId, result.data.source, result.data.meta);
+    if (sourceStatus === "unavailable") return json("封面来源暂不可核对，请重试", 503);
+    if (sourceStatus === "unrelated") return json("请先在封面工作台上传底图", 422);
     const bindingError = coverSourcePlanBindingError(result.data.meta, value.plan);
     if (bindingError) return json(bindingError, 409);
     if (Number(result.data.file_size) > 25 * 1024 * 1024 || !/^image\/(?:png|jpeg|webp)$/u.test(String(result.data.content_type))) return json("图片格式或大小不适合封面排版", 422);

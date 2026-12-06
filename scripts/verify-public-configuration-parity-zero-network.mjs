@@ -340,6 +340,26 @@ await check('native exporter pins both environments and rejects incomplete or co
   stale.decisions[0].id='video:other-local';
   assert.throws(()=>nativeConfigurationPlan(captured,alternative,stale),/DISTINCT_MODEL_ROUTE_LOCAL_ID_CHANGED/u);
   assert.throws(()=>nativeConfigurationPlan(captured,alternative,{...distinct,decisions:[...distinct.decisions,...distinct.decisions]}),/NATIVE_OBJECT_ID_COLLISION/u);
+  const legacyWorkspace=clone(workspace);
+  const legacySurface=legacyWorkspace.surfaces['image-workbench'];
+  legacySurface.assignedModelIds=['video-sample','video-alternative'];
+  nativeEndpoints['/api/admin/workspace-model-releases']=wrap(workspaceId,legacyWorkspace);
+  nativeEndpoints['/api/admin/configuration-identity'].workspaceModelRelease.identity.snapshotSha256=sha256(legacyWorkspace);
+  const normalizedContract={...contract,normalizePlatformConfigurationSnapshot:(kind,snapshot)=>{
+    if(kind!=='workspace-models') return snapshot;
+    const normalized=clone(snapshot);
+    normalized.surfaces['image-workbench'].assignedModelIds.sort();
+    return normalized;
+  }};
+  const legacy=await captureNativeConfiguration(read,normalizedContract,source);
+  assert.equal(legacy.workspace.sha256,sha256(legacyWorkspace));
+  assert.deepEqual(legacy.workspace.surfaces['image-workbench'].assignedModelIds,['video-alternative','video-sample']);
+  assert.deepEqual(legacy.workspace.surfaces['image-workbench'].orderedModelIds,['video-sample']);
+  const storedWorkspace=nativeEndpoints['/api/admin/workspace-model-releases'].current;
+  storedWorkspace.snapshot=clone(legacyWorkspace);
+  storedWorkspace.snapshot.surfaces['image-workbench'].assignedModelIds.reverse();
+  await assert.rejects(captureNativeConfiguration(read,normalizedContract,source),/NATIVE_RELEASE_HASH_MISMATCH/u);
+  storedWorkspace.snapshot=legacyWorkspace;
   nativeEndpoints['/api/admin/configuration-identity'].workspaceModelRelease.identity.releaseId=releaseId;
   await assert.rejects(captureNativeConfiguration(read,contract,source),/PUBLISHED_CONFIGURATION_CHANGED_DURING_READ/u);
   await assert.rejects(captureNativeConfiguration(read,contract,'absent'),/SOURCE_VERSION_NOT_PINNED/u);

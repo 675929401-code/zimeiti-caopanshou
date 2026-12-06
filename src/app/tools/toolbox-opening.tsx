@@ -10,16 +10,19 @@ export function ToolboxOpening() {
       <ToolsPageHeader title="效率工具" />
       <main className={styles.main}>
         <section className={styles.workbenchFrame} aria-label="效率工具工作区">
-          <nav className={styles.toolRail} aria-label="工具功能">
-            <div className={navigation.tabs}>
-              {TOOL_TABS.map(({ id, label, Icon }) => (
-                <Link key={id} prefetch={false} href={`/tools?tab=${id}`}>
-                  <span className={navigation.icon}><Icon aria-hidden="true" /></span>
-                  <strong>{label}</strong>
-                </Link>
-              ))}
-            </div>
-          </nav>
+          <div className={navigation.dock}>
+            <div className={navigation.feature} aria-hidden="true" />
+            <nav className={styles.toolRail} aria-label="工具功能">
+              <div className={navigation.tabs}>
+                {TOOL_TABS.map(({ id, label, detail, Icon }) => (
+                  <Link key={id} prefetch={false} href={`/tools?tab=${id}`} data-tool-choice={id} aria-label={label}>
+                    <span className={navigation.icon}><Icon aria-hidden="true" /></span>
+                    <span className={navigation.caption}><strong>{label}</strong><small>{detail}</small></span>
+                  </Link>
+                ))}
+              </div>
+            </nav>
+          </div>
           <section className={styles.stage} aria-busy="true">
             <p className={styles.loading} role="status">正在打开编辑区…</p>
           </section>

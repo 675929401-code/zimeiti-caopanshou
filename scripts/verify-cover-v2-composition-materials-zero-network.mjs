@@ -104,14 +104,14 @@ const auth = { authorizeCurrentApiUser: async () => authorized ? { ok: true, use
 const next = { NextRequest: Request, NextResponse: { json: (body, init) => Response.json(body, init) } };
 const persistedBodies = [], historyInputs = [];
 const renderDb = { from(table) {
-  assert.equal(table, "user_files");
+  assert.ok(["user_files","cover_generation_history"].includes(table));
   const filters = [];
   const query = { select: () => query, eq: (key, value) => { filters.push([key, value]); return query; },
     order: () => query, limit: () => query,
     maybeSingle: async () => {
       assert.ok(filters.some(([key, value]) => key === "user_id" && value === userId));
       return { error: null, data: filters.some(([key, value]) => key === "id" && value === assetId)
-        ? { id: assetId, storage_key: "fixture/source.png", storage_provider: "tencent_cos", content_type: "image/png", file_size: source.length } : null };
+        ? { id: assetId, storage_key: "fixture/source.png", source: "cover-material", storage_provider: "tencent_cos", content_type: "image/png", file_size: source.length } : null };
     } };
   return query;
 }, rpc: async (name, input) => {
@@ -119,6 +119,7 @@ const renderDb = { from(table) {
   return { data: { asset_id: "fixture-result", task_no: 1, created_at: "2026-11-06T00:00:00.000Z" }, error: null };
 } };
 const render = load("src/app/api/cover/render/route.ts", {
+  "@/lib/cover-history-retention": load("src/lib/cover-history-retention.ts"),
   "node:crypto": { createHash }, "next/server": next, zod: { z },
   "@/lib/current-api-user": auth, "@/lib/auth": { getTokenFromHeaders: () => "fixture-only" },
   "@/lib/cover-composition": pure, "@/lib/cover-composition-server": renderer,

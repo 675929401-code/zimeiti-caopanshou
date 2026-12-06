@@ -1,0 +1,226 @@
+/* Deep Space Crystal surfaces share the dark palette used by Efficiency Tools. */
+html[data-theme="lattice"][data-mode="dark"] {
+  --lattice-workbench-canvas: #141923;
+  --lattice-workbench-panel: #1b2330;
+  --lattice-workbench-field: #263244;
+  --lattice-workbench-line: #3b4b60;
+  --lattice-workbench-edge: #677b94;
+  --lattice-workbench-ink: #f0f4fa;
+  --lattice-workbench-muted: #b6c4d5;
+  --lattice-workbench-accent: #9dc4ff;
+  --lattice-workbench-selected: #283b53;
+  --lattice-workbench-selected-line: #607fa9;
+  --lattice-workbench-glass: rgb(34 46 64 / 66%);
+  --lattice-workbench-glass-control: rgb(43 58 80 / 72%);
+  --lattice-workbench-history: rgb(29 40 57 / 60%);
+  --lattice-workbench-structure:
+    linear-gradient(rgb(150 191 224 / 4%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(150 191 224 / 4%) 1px, transparent 1px);
+  --lattice-workbench-light:
+    radial-gradient(ellipse at 2% 0%, rgb(62 137 162 / 35%), transparent 59%),
+    radial-gradient(ellipse at 100% 86%, rgb(78 98 162 / 27%), transparent 64%);
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell:has(.marketplace-depth),
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell:has(.marketplace-depth) {
+  --marketplace-field: var(--lattice-workbench-canvas);
+  --creation-grid-image: var(--lattice-workbench-structure), var(--lattice-workbench-light);
+  --vs-card: var(--lattice-workbench-glass);
+  --unified-workbench-field: var(--lattice-workbench-canvas);
+  --unified-workbench-text: var(--lattice-workbench-ink);
+  --text-secondary: var(--lattice-workbench-muted);
+  --muted-foreground: var(--lattice-workbench-muted);
+  background: var(--lattice-workbench-canvas) !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell:has(.marketplace-depth) {
+  --card: var(--lattice-workbench-glass);
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell :is(.nav-bar-wrapper, .marketplace-category-bar) {
+  background: var(--lattice-workbench-glass) !important;
+  border-color: var(--lattice-workbench-line) !important;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 14%) !important;
+  backdrop-filter: blur(12px);
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell :is(.nav-bar-container, .primary-nav-rail) {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell [data-primary-nav-style="plain-tabs"] .nav-pill {
+  color: var(--lattice-workbench-ink) !important;
+  border-radius: 8px !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell .category-tab {
+  color: var(--lattice-workbench-muted) !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell [data-primary-nav-style="plain-tabs"] .nav-pill:hover,
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell .category-tab:hover {
+  color: var(--lattice-workbench-ink) !important;
+  background: var(--lattice-workbench-field) !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell [data-primary-nav-style="plain-tabs"] .nav-pill:is(.nav-pill-active, [aria-current="page"], [aria-expanded="true"]),
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell .category-tab:is(.category-tab-active, [aria-pressed="true"], [aria-selected="true"]) {
+  color: var(--lattice-workbench-accent) !important;
+  background: var(--lattice-workbench-selected) !important;
+  box-shadow: inset 0 0 0 1px var(--lattice-workbench-selected-line) !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell .marketplace-search input {
+  background: var(--lattice-workbench-glass-control) !important;
+  border-color: var(--lattice-workbench-line) !important;
+  color: var(--lattice-workbench-ink) !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell .marketplace-search input::placeholder {
+  color: var(--lattice-workbench-muted);
+}
+
+/* Respect the administrator's custom card paint, content density and widths. */
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell:not([data-custom-card-bg]) .marketplace-agent-grid > [data-agent-card-id] .agent-card-hover {
+  border-color: var(--lattice-workbench-line) !important;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%) !important;
+  backdrop-filter: none;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell:not([data-custom-card-bg]) .marketplace-agent-grid > [data-agent-card-id] .agent-card-hover:not(:is(:hover, :focus-visible)) {
+  background: var(--layout-card-bg, var(--lattice-workbench-glass)) !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell:not([data-custom-card-bg]) .marketplace-agent-grid > [data-agent-card-id] .agent-card-hover::before {
+  background: none;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell:not([data-custom-card-bg]) .marketplace-agent-grid > [data-agent-card-id] .agent-card-hover:is(:hover, :focus-visible) {
+  border-color: var(--lattice-workbench-selected-line) !important;
+  background: var(--lattice-workbench-field) !important;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 23%) !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell[data-card-shadow="false"] .marketplace-agent-grid > [data-agent-card-id] .agent-card-hover {
+  box-shadow: none !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .marketplace-shell:not([data-custom-card-bg]) .marketplace-agent-description {
+  color: oklch(from var(--layout-description-color, var(--lattice-workbench-muted)) max(l, 0.78) c h) !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell :is(.app-sidebar-frame, .sidebar-drawer, .sidebar-shell):not([data-youcai="true"]) {
+  --foreground: var(--lattice-workbench-ink);
+  --muted-foreground: var(--lattice-workbench-muted);
+  --text-secondary: var(--lattice-workbench-muted);
+  --sidebar-border: var(--lattice-workbench-line);
+  --sidebar-primary-button-shadow: none;
+  --creation-nav-accent: var(--lattice-workbench-accent);
+  --creation-nav-fill: var(--lattice-workbench-selected);
+  --creation-nav-edge: var(--lattice-workbench-selected-line);
+  --workbench-action-accent: var(--lattice-workbench-accent);
+  --workbench-action-surface: var(--lattice-workbench-glass-control);
+  border-color: var(--lattice-workbench-line) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell :is(.app-sidebar-frame, .sidebar-drawer):not([data-youcai="true"]) {
+  background: var(--lattice-workbench-structure), var(--lattice-workbench-light), var(--lattice-workbench-panel) !important;
+  background-size: 48px 48px, 48px 48px, 100% 100%, 100% 100% !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .sidebar-shell:not([data-youcai="true"]),
+html[data-theme="lattice"][data-mode="dark"] .app-shell .sidebar-shell .sidebar-scroll {
+  background: transparent !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .sidebar-shell :is(.sidebar-brand-card, .sidebar-glass-card, .sidebar-shortcut-card) {
+  background: var(--lattice-workbench-glass) !important;
+  border-color: var(--lattice-workbench-line) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .sidebar-shell .sidebar-conv-item {
+  background: var(--lattice-workbench-history) !important;
+  border-color: var(--lattice-workbench-line) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .sidebar-shell :is(.sidebar-conv-time, .sidebar-tool-heading, .sb-credit-label, .sb-user-caption) {
+  color: var(--lattice-workbench-muted);
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .sidebar-shell :is(.sidebar-shortcut-card, .sidebar-conv-item):hover {
+  background: var(--lattice-workbench-selected) !important;
+  border-color: var(--lattice-workbench-selected-line) !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell .sidebar-shell :is(.sidebar-shortcut-card[aria-current="page"], .sidebar-conv-item.active) {
+  background: var(--lattice-workbench-selected) !important;
+  border-color: var(--lattice-workbench-selected-line) !important;
+  box-shadow: inset 2px 0 var(--lattice-workbench-accent) !important;
+}
+
+
+html[data-theme="lattice"][data-mode="dark"] .app-shell :is(.marketplace-shell, .sidebar-shell) :is(
+  .nav-pill, .category-tab, .agent-card-hover, .sidebar-shortcut-card, .sidebar-conv-item,
+  .theme-switcher-trigger, .marketplace-search input
+):focus-visible,
+html[data-theme="lattice"][data-mode="dark"] .theme-switcher-menu [data-theme-option]:focus-visible {
+  outline: 2px solid var(--lattice-workbench-accent) !important;
+  outline-offset: -2px;
+}
+
+html[data-theme="lattice"][data-mode="dark"] .theme-switcher-menu {
+  border-color: var(--lattice-workbench-line);
+  background: var(--lattice-workbench-glass);
+  backdrop-filter: blur(16px);
+  color: var(--lattice-workbench-ink);
+  --muted-foreground: var(--lattice-workbench-muted);
+  --primary: var(--lattice-workbench-accent);
+}
+
+html[data-theme="lattice"][data-mode="dark"] .theme-switcher-menu [data-theme-option]:is([data-highlighted], [aria-checked="true"]) {
+  background: var(--lattice-workbench-selected);
+}
+
+/* The highlighted creation tools inherit the same canvas, panels and inputs. */
+html[data-theme="lattice"][data-mode="dark"] :is(
+  .sbw-editor, .vs-workbench:has([data-video-task-pane]),
+  .vs-studio-shell:has([data-voice-workspace="synthesis"]),
+  .voice-studio-root[data-voice-workspace="synthesis"], [data-main-cover-workbench], .cover-rebuild-shell
+):not(:where(.commerce-root *, [data-testid="manju-content"] *)) {
+  --unified-workbench-field: var(--lattice-workbench-canvas);
+  --unified-workbench-card: var(--lattice-workbench-panel);
+  --unified-workbench-control: var(--lattice-workbench-field);
+  --unified-workbench-header: var(--lattice-workbench-panel);
+  --unified-workbench-line: var(--lattice-workbench-line);
+  --unified-workbench-text: var(--lattice-workbench-ink);
+  --unified-workbench-muted: var(--lattice-workbench-muted);
+  --unified-workbench-grid-image: none;
+  --creation-nav-accent: var(--lattice-workbench-accent);
+  --studio-surface: var(--lattice-workbench-panel);
+  --studio-card: var(--lattice-workbench-panel);
+  --studio-toolbar: var(--lattice-workbench-panel);
+  --studio-well: var(--lattice-workbench-field);
+  --studio-edge: var(--lattice-workbench-line);
+  --vs-bg: var(--lattice-workbench-canvas);
+  --vs-bg-secondary: var(--lattice-workbench-panel);
+  --vs-card: var(--lattice-workbench-panel);
+  --vs-surface: var(--lattice-workbench-panel);
+  --vs-surface-hover: var(--lattice-workbench-field);
+  --vs-border: var(--lattice-workbench-line);
+  --vs-input-bg: var(--lattice-workbench-field);
+  --vs-input-border: var(--lattice-workbench-line);
+  --vs-text: var(--lattice-workbench-ink);
+  --vs-text-secondary: var(--lattice-workbench-muted);
+  --vs-text-muted: var(--lattice-workbench-muted);
+}
+
+html[data-theme="lattice"][data-mode="dark"] .cover-rebuild-shell:not(:where(.commerce-root *, [data-testid="manju-content"] *))::before {
+  display: none;
+}

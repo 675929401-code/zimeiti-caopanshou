@@ -84,8 +84,9 @@
   :global(.sbw-root.sbw-editor .sbw-workspace .sbw-toolbar) {
     max-width: none;
     margin-bottom: 16px;
-    border: 1px solid var(--studio-line) !important;
-    border-radius: 14px !important;
+    border: var(--sbw-toolbar-frame, 1px solid var(--studio-line)) !important;
+    border-block-end: var(--sbw-toolbar-divider, 1px solid var(--studio-line)) !important;
+    border-radius: var(--sbw-toolbar-radius, 14px) !important;
     background: var(--studio-toolbar, var(--studio-surface)) !important;
     backdrop-filter: var(--studio-panel-backdrop, blur(16px)) !important;
     box-shadow: 0 8px 24px -20px rgb(0 0 0 / 28%) !important;
@@ -97,7 +98,7 @@
     gap: 10px;
     align-items: center;
     min-height: 0;
-    padding: 14px 16px !important;
+    padding: var(--sbw-toolbar-padding, 14px 16px) !important;
   }
   :global(.sbw-editor .sbw-global-toolbar .sbw-toolbar-settings) { display: contents !important; }
   :global(.sbw-editor .sbw-global-toolbar .sbw-control-group.is-image) { grid-area: image; justify-self: start; }

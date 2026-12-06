@@ -8,6 +8,7 @@ import {
   DEFAULT_THEME,
   USER_APPEARANCE_PREFERENCE_TTL_MS,
   USER_THEME_OPTIONS,
+  VALID_THEMES,
   normalizeTheme,
   normalizeThemeModePreference,
   resolveRenderedTheme,
@@ -19,15 +20,14 @@ const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const read = (relativePath: string) => readFileSync(`${projectRoot}/${relativePath}`, "utf8");
 
 const expectedThemes = [
-  ["lattice", "深空晶"],
   ["soft-white", "柔光白"],
-  ["crystal-aurora", "黑曜霓彩"],
+  ["lattice", "深空晶"],
 ] as const;
 
 assert.deepEqual(
   ADMIN_THEME_OPTIONS.map(({ id, name }) => [id, name]),
   expectedThemes,
-  "后台主题必须保留稳定 key，并使用三个三字中文显示名",
+  "后台主题必须按柔光白、深空晶排列，保留两个现行稳定 key",
 );
 assert.deepEqual(
   USER_THEME_OPTIONS.map(({ id, label }) => [id, label]),
@@ -42,6 +42,8 @@ assert.equal(DEFAULT_THEME, "soft-white", "未配置平台主题时必须回退�
 assert.equal(DEFAULT_MODE_PREFERENCE, "light", "未配置平台模式时必须保持柔光白浅色");
 assert.equal(USER_APPEARANCE_PREFERENCE_TTL_MS, 7 * 24 * 60 * 60 * 1000, "用户外观租约必须恰好七天");
 assert.equal(normalizeTheme("stellar-blue"), "soft-white", "已移除的极光蓝必须回退到柔光白");
+assert.deepEqual(VALID_THEMES, ["soft-white", "lattice"]);
+assert.equal(normalizeTheme("crystal-aurora"), "soft-white");
 assert.equal(normalizeThemeModePreference("system"), "system");
 assert.equal(normalizeThemeModePreference("light"), "light", "显式浅色发布值必须稳定保留");
 assert.equal(normalizeThemeModePreference("dark"), "dark", "显式深色发布值必须稳定保留");
@@ -49,11 +51,11 @@ assert.equal(normalizeThemeModePreference("dark"), "dark", "显式深色发布�
 assert.equal(resolveThemeModeForTheme("lattice", "system", false), "dark");
 assert.equal(resolveThemeModeForTheme("lattice", "system", true), "dark");
 assert.equal(resolveThemeModeForTheme("soft-white", "system", true), "light", "柔光白不能被系统夜间切成深色");
-assert.equal(resolveThemeModeForTheme("crystal-aurora", "system", true), "dark", "黑曜霓彩必须保持黑曜底座与青绿到曜蓝的固定深色视觉");
+assert.equal(resolveThemeModeForTheme("crystal-aurora", "system", true), "light");
 assert.equal(resolveRenderedTheme("lattice", "system", "light"), "lattice", "深空晶选择必须始终渲染深空晶");
 assert.equal(resolveRenderedTheme("lattice", "system", "dark"), "lattice", "深空晶选择必须始终渲染深空晶");
-assert.equal(resolveRenderedTheme("crystal-aurora", "system", "dark"), "crystal-aurora");
-assert.equal(resolveRenderedTheme("crystal-aurora", "system", "light"), "crystal-aurora", "黑曜霓彩选择必须始终渲染黑曜霓彩");
+assert.equal(resolveRenderedTheme("crystal-aurora", "system", "dark"), "soft-white");
+assert.equal(resolveRenderedTheme("crystal-aurora", "system", "light"), "soft-white");
 assert.equal(resolveRenderedTheme("soft-white", "system", "dark"), "soft-white", "柔光白必须始终保持白色");
 
 const leaseNow = new Date("2026-09-29T08:00:00.000Z");
@@ -86,6 +88,8 @@ assert.equal(
   "none",
   "未知稳定 key 不得被恢复",
 );
+assert.equal(evaluateUserAppearanceLease({ ...activeLease, theme_key: "crystal-aurora" }, "a".repeat(64), leaseNow).status, "none");
+assert.doesNotMatch(read("src/app/layout.tsx"), /import\s+["']\.\/theme-crystal-aurora\.css["']/u);
 
 const preferenceStore = read("src/lib/server/user-appearance-preference.ts");
 assert.match(preferenceStore, /createHmac\("sha256", secret\)/, "IP 必须使用带服务端密钥的 HMAC 指纹");
@@ -109,8 +113,7 @@ for (const loginRoute of ["src/app/api/auth/login/route.ts", "src/app/api/auth/l
 }
 
 const settingsRoute = read("src/app/api/settings/route.ts");
-assert.match(settingsRoute, /theme: storedTheme \? normalizeTheme\(storedTheme\) : DEFAULT_THEME/);
-assert.match(settingsRoute, /theme_mode: normalizeThemeModePreference\(storedMode\) \|\| DEFAULT_MODE_PREFERENCE/);
+assert.match(settingsRoute, /normalizePlatformAppearance\(publicSettings\.theme, publicSettings\.theme_mode\)/);
 
 const appContext = read("src/contexts/app-context.tsx");
 assert.match(appContext, /meData\.user\?\.themePreference/);
@@ -118,7 +121,6 @@ assert.match(appContext, /meData\.user\?\.themeModePreference/);
 assert.match(appContext, /safeRemove\(STORAGE_KEYS\.USER_THEME_PREFERENCE\)/, "无有效服务端租约时必须清理本机用户主题");
 assert.match(appContext, /safeRemove\(STORAGE_KEYS\.USER_THEME_MODE_PREFERENCE\)/, "无有效服务端租约时必须清理本机用户模式");
 assert.match(appContext, /theme_preference: theme,[\s\S]*theme_mode_preference: modePreference/, "用户主题和模式必须一起保存");
-assert.match(appContext, /invalidateClientBootstrapAppearance\(\)/, "平台默认改变后必须失效外观缓存");
 
 const layout = read("src/app/layout.tsx");
 assert.match(layout, /localStorage\.getItem\('platform_theme'\)/);
@@ -130,15 +132,16 @@ assert.match(layout, /data-platform-theme-authoritative=\{platformAppearance\.au
 assert.match(layout, /localStorage\.getItem\('user_theme_preference'\)/, "已验证个人偏好应参与 hydration 前防闪烁预览");
 assert.match(layout, /hasValidatedUserAppearance = hasAuthSession[\s\S]*cachedUserTheme[\s\S]*cachedUserMode/, "个人预览必须同时受认证会话、主题和模式约束");
 assert.match(layout, /selectedTheme = hasValidatedUserAppearance \? cachedUserTheme : platformTheme/, "无完整个人偏好时必须回到平台默认");
-assert.match(layout, /lightThemes\.indexOf\(selectedTheme\) >= 0 \? 'light' : 'dark'/, "三主题必须使用各自固定明暗模式");
+assert.match(layout, /lightThemes\.indexOf\(selectedTheme\) >= 0 \? 'light' : 'dark'/, "两套主题必须使用各自固定明暗模式");
 assert.match(layout, /renderedTheme = selectedTheme/, "主题选择必须与主页和登录实际渲染一一对应");
 
 const platformAppearance = read("src/lib/server/platform-appearance.ts");
 assert.match(platformAppearance, /PLATFORM_APPEARANCE_SETTING_KEYS/, "服务端首屏和公共外观接口必须共享同一字段白名单");
-assert.match(platformAppearance, /normalizeTheme\(settings\.get\("theme"\)\)/);
+assert.match(platformAppearance, /normalizePlatformAppearance\(settings\.get\("theme"\), settings\.get\("theme_mode"\)\)/);
 assert.match(platformAppearance, /source: "safe_default"[\s\S]*authoritative: false/, "平台设置不可用时必须显式进入柔光白安全兜底状态");
 
 const adminPage = read("src/app/admin/page.tsx");
+assert.match(adminPage, /invalidateClientBootstrapAppearance\(\)/, "平台默认改变后必须失效外观缓存");
 assert.match(adminPage, /const s = \{[\s\S]*theme,[\s\S]*theme_mode: normalizePlatformThemeMode\(theme, sourceSettings\.theme_mode\)/, "后台保存载荷必须同时规范化平台默认主题和模式");
 assert.match(adminPage, /JSON\.stringify\(\{ theme, theme_mode: themeMode \}\)/, "后台必须把平台主题和固定明暗模式放入同一发布请求");
 assert.match(adminPage, /\/api\/settings\/appearance\?published_at=/, "后台发布后必须从公共外观接口读回验证");

@@ -66,7 +66,17 @@
           "^src/components/(?:agent-marketplace|route-provider-boundary|sub-page-header)\\.tsx$",
           "^src/commerce/components/commerce-agent/workspace\\.tsx$"
         ],
-        "routes": ["/", "/tools", "/storyboard-workbench", "/video", "/voice-studio/workspace", "/cover", "/publish-center", "/youcai", "/commerce"]
+        "routes": [
+          "/",
+          "/tools",
+          "/storyboard-workbench",
+          "/video",
+          "/voice-studio/workspace",
+          "/cover",
+          "/publish-center",
+          "/youcai",
+          "/commerce"
+        ]
       },
       {
         "id": "intent-route-link",
@@ -90,7 +100,13 @@
           "^src/commerce/components/commerce-agent/(?:commerce-route-link|rail-account|rail-admin-link|help-center|member-account|canvas-live)\\.tsx$",
           "^src/features/commerce-studio/(?:commerce-management|group-buy-editor)\\.tsx$"
         ],
-        "routes": ["/", "/commerce", "/commerce/help", "/commerce/account", "/commerce/manage"]
+        "routes": [
+          "/",
+          "/commerce",
+          "/commerce/help",
+          "/commerce/account",
+          "/commerce/manage"
+        ]
       },
       {
         "id": "workspace-access-handoff",
@@ -237,7 +253,8 @@
         "patterns": [
           "^src/app/tools/tools-page-header\\.tsx$",
           "^src/app/tools/(?:loading|toolbox-opening)\\.tsx$",
-          "^src/app/tools/toolbox-tabs\\.ts$"
+          "^src/app/tools/toolbox-tabs\\.ts$",
+          "^src/app/tools/toolbox-artwork\\.tsx$"
         ],
         "routes": [
           "/tools",
@@ -258,10 +275,20 @@
       {
         "id": "cover-exact-error-boundary",
         "patterns": [
-          "^src/app/cover/error\\.tsx$"
+          "^src/app/cover/error\\.tsx$",
+          "^src/assets/cover-examples/"
         ],
         "routes": [
           "/cover"
+        ]
+      },
+      {
+        "id": "landing-media-surface",
+        "patterns": [
+          "^src/assets/landing/"
+        ],
+        "routes": [
+          "/"
         ]
       },
       {

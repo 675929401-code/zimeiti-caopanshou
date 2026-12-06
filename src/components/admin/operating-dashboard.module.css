@@ -16,11 +16,11 @@
 .range { margin: 6px 0 0; gap: 6px; color: var(--muted); font-size: 12px; }
 .range span { border-left: 1px solid #ccd7d5; padding-left: 8px; margin-left: 2px; }
 .toolbar { gap: 8px; flex-wrap: wrap; }
-.presets { background: #edf2f1; padding: 3px; border: 1px solid #dce5e3; border-radius: 9px; gap: 2px; }
+.presets { background: var(--ops-selected, #edf2f1); padding: 3px; border: 1px solid #dce5e3; border-radius: 9px; gap: 2px; }
 .presets button { font-size: 12px; line-height: 20px; color: #475d61; padding: 3px 10px; border-radius: 6px; }
-.presets button:hover { background: #e1eae7; }
-.presets button[aria-pressed=true] { background: white; color: #105d4d; font-weight: 650; box-shadow: 0 1px 3px #183d3226; }
-.refresh,.unlock,.custom button,.panelHead select,.custom input { border: 1px solid #cbdad6; border-radius: 7px; background: white; padding: 6px 10px; font-size: 12px; color: #284d45; }
+.presets button:hover { background: var(--ops-chart-grid, #e1eae7); }
+.presets button[aria-pressed=true] { background: white; color: var(--ops-accent, #105d4d); font-weight: 650; box-shadow: 0 1px 3px #183d3226; }
+.refresh,.unlock,.custom button,.panelHead select,.custom input { border: 1px solid var(--ops-edge, #cbdad6); border-radius: 7px; background: white; padding: 6px 10px; font-size: 12px; color: var(--ops-accent, #284d45); }
 .refresh,.unlock { justify-content: center; gap: 5px; }
 .refresh { min-height: 34px; }
 .custom { margin: 0 0 15px; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border: 1px solid var(--line); border-radius: 9px; background: white; font-size: 12px; }
@@ -47,25 +47,42 @@
 .panelHead > span,.axis,.ticks,.rankLabel span,.breakdown dt,.lifetime span,.amounts dt { font-size: 12px; color: var(--muted); }
 .panelHead b { margin-left: 4px; font-weight: 600; }
 .panelHead select { padding: 4px 7px; }
-.finance { display: flex; flex-direction: column; background: linear-gradient(115deg,#f2faf6,#fbfdfc); border-color: #c9dfd5; }
+.finance { display: flex; flex-direction: column; background: linear-gradient(115deg,var(--ops-finance, #f2faf6),var(--ops-finance-end, #fbfdfc)); border-color: var(--ops-edge, #c9dfd5); }
 .amounts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin: auto 0; padding: 20px 0; }
 .amounts > div + div { border-left: 1px solid #d3e4dc; padding-left: 14px; }
-.amounts dd { margin: 4px 0; color: #125d48; font-size: 23px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+.amounts dd { margin: 4px 0; color: var(--ops-accent, #125d48); font-size: 23px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
 .amounts dt { color: #446556; }
 .lifetime,.locked { padding-top: 9px; border-top: 1px solid #d6e7de; }
 .lifetime { gap: 6px; flex-wrap: wrap; }
-.lifetime strong { color: #205943; font-size: 15px; }
+.lifetime strong { color: var(--ops-accent, #205943); font-size: 15px; }
 .readout { margin: 5px 0 9px; gap: 8px; font-size: 12px; color: var(--muted); }
 .readout strong { color: var(--jade); font-size: 14px; }
 .readout small { margin: 0; }
 .plot { display: flex; gap: 8px; }
 .ticks { display: flex; justify-content: space-between; flex-direction: column; text-align: right; font-size: 10px; min-width: 14px; }
 .chartScroll { min-width: 0; flex: 1; overflow-x: auto; }
-.chart { display: flex; height: 81px; align-items: stretch; border-block: 1px solid #e0e9e5; background: linear-gradient(to top,transparent calc(50% - 1px),#eaf0ed 50%,transparent 50%); }
+.chartTools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.delta { padding-inline-start: 8px; border-inline-start: 1px solid var(--line); }
+.chart { position: relative; display: flex; height: clamp(116px,14vh,162px); align-items: stretch; border-block: 1px solid var(--ops-edge, #dae7e3); background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), var(--ops-chart-grid, #eaf1ee) calc(25% - 1px) 25%); }
+.linePlot { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: var(--jade); overflow: visible; }
+.chart[data-mode="line"] .column { position: relative; }
+.chart[data-mode="line"] .column i { position: relative; width: 1px; background: transparent; }
+.chart[data-mode="line"] .column[aria-pressed="true"] i::before { content: ""; position: absolute; top: 0; left: 50%; width: 7px; height: 7px; transform: translate(-50%, -50%); border-radius: 50%; background: var(--jade); box-shadow: 0 0 0 2px white; }
+.chart[data-mode="line"] .column[aria-pressed="true"] { background: linear-gradient(to right,transparent calc(50% - .5px),var(--ops-bar, #b4d4c9) 50%,transparent calc(50% + .5px)); }
 .column { min-width: 0; flex: 1; display: flex; justify-content: center; align-items: flex-end; border: 0; }
-.column[aria-pressed=true] { background: #e8f3ee88; }
-.column i { width: min(46%,36px); background: #82bba7; border-radius: 4px 4px 0 0; }
-.column[aria-pressed=true] i { background: #238267; }
+.column[aria-pressed=true] { background: var(--ops-selected, #e8f3ee88); }
+.column i { width: min(46%,36px); background: var(--ops-bar, #82bba7); border-radius: 4px 4px 0 0; }
+.column[aria-pressed=true] i { background: var(--ops-accent, #238267); }
+.dashboard[data-management] .card { background: linear-gradient(125deg, white 55%, color-mix(in srgb, var(--tile) 52%, white)); }
+.dashboard[data-management] .value { font-size: clamp(25px, 2.1vw, 34px); font-variant-numeric: tabular-nums; }
+.dashboard:not([data-management]) .chart { height: 81px; }
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard[data-management] .chart[data-mode="bars"] .column i { transform-origin: bottom; animation: growBar 210ms ease-out both; }
+  .dashboard[data-management] .linePlot { animation: revealTrend 190ms ease-out both; }
+  .dashboard[data-management] .track i { transform-origin: left; animation: revealTrend 210ms ease-out both; }
+}
+@keyframes growBar { from { transform: scaleY(.12); opacity: .55; } to { transform: scaleY(1); opacity: 1; } }
+@keyframes revealTrend { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(-4px); } }
 .axis { margin: 4px 0 0 22px; font-size: 10px; }
 .breakdown { margin: 10px 0 0; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px 14px; }
 .breakdown dt { font-size: 11px; }
@@ -74,13 +91,13 @@
 .rankLabel { font-size: 12px; gap: 6px; }
 .rankLabel strong { font-weight: 550; }
 .track { height: 4px; margin-top: 4px; border-radius: 4px; background: #eef3f1; overflow: hidden; }
-.track i { height: 100%; display: block; background: #5d9c85; }
+.track i { height: 100%; display: block; background: var(--ops-bar, #5d9c85); }
 .empty { gap: 7px; justify-content: center; padding: 24px 5px; font-size: 12px; color: var(--muted); }
 .empty svg { color: #78978c; }
 .tableScroll { overflow: auto; margin-top: 8px; max-height: 318px; }
 .dashboard table { width: 100%; font-size: 12px; border-collapse: separate; border-spacing: 0; white-space: nowrap; text-align: right; }
 .dashboard td,.dashboard th { padding: 7px 9px; border-bottom: 1px solid #e9efed; }
-.dashboard thead th { position: sticky; top: 0; background: #f3f7f5; font-weight: 600; color: #455d54; }
+.dashboard thead th { position: sticky; top: 0; background: var(--ops-finance, #f3f7f5); font-weight: 600; color: #455d54; }
 .dashboard th:first-child { text-align: left; }
 .dashboard tbody th { font-weight: 500; }
 .dashboard tbody tr:hover { background: #f7faf8; }
@@ -89,7 +106,7 @@
 .definitions p { margin: 6px 0 0; }
 .message { padding: 24px; background: white; border: 1px solid var(--line); border-radius: 10px; }
 .message button { text-decoration: underline; }
-.dashboard :is(button,select,input,summary):focus-visible { outline: 2px solid #147361; outline-offset: 2px; }
+.dashboard :is(button,select,input,summary):focus-visible { outline: 2px solid var(--ops-accent, #147361); outline-offset: 2px; }
 @container (max-width: 840px) {
   .cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .analysis,.support { grid-template-columns: repeat(2,minmax(0,1fr)); }
@@ -101,3 +118,116 @@
 }
 
 .sourceSelect{max-width:100%;padding:6px 9px;border:1px solid #cfdad6;border-radius:7px;background:#fff;color:#264139;font:inherit;font-size:13px}
+
+/* Management presentation uses the same response as the chart and daily detail. */
+.dashboard[data-management] { max-width: 1600px; --line: #dbe5e2; }
+
+:global(.admin-light-shell) .dashboard[data-management] {
+  --ink: var(--foreground);
+  --muted: var(--muted-foreground);
+  --line: var(--border);
+  --jade: var(--admin-ui-accent);
+  --ops-accent: var(--admin-ui-accent);
+  --ops-selected: var(--admin-ui-selection);
+  --ops-edge: var(--border);
+  --ops-chart-grid: #e9eff8;
+  --ops-bar: #6c94cf;
+  --ops-finance: #f0f6fe;
+  --ops-finance-end: #fff;
+}
+.dashboard[data-management] .header { margin-bottom: 20px; }
+.dashboard[data-management] .header h1 { font-size: 26px; letter-spacing: -.035em; }
+.dashboard[data-management] .cards { gap: 12px; }
+.dashboard[data-management] .card, .dashboard[data-management] .panel, .dashboard[data-management] .finance {
+  border-radius: 15px;
+  box-shadow: 0 1px 2px #193b3210, 0 10px 24px -22px #1e454150;
+}
+.dashboard[data-management] .card {
+  min-height: 121px;
+  border-top-color: color-mix(in srgb, var(--accent) 22%, var(--line));
+  background: linear-gradient(140deg, #fff 45%, color-mix(in srgb, var(--tile) 45%, #fff));
+}
+.dashboard[data-management] .metricRow {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dashboard[data-management] .value {
+  font-size: clamp(28px, 2.8vw, 40px);
+  white-space: nowrap;
+}
+.miniTrend {
+  display: block;
+  width: clamp(34px, 5vw, 74px);
+  height: 26px;
+  max-width: 32%;
+  margin-bottom: 7px;
+  color: var(--accent);
+  opacity: .86;
+}
+.dashboard[data-management] .readout {
+  margin: 11px 0 10px;
+  min-height: 28px;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.dashboard[data-management] .readout > span:first-child {
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--ops-selected, #edf5f1);
+  color: var(--ops-accent, #245947);
+}
+.dashboard[data-management] .readout strong { font-size: 18px; }
+.dashboard[data-management] .chart {
+  height: clamp(138px,16vh,190px);
+  background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), var(--ops-chart-grid, #eaf1ee) calc(25% - 1px) 25%);
+}
+.dashboard[data-management] .tableScroll [data-selected] {
+  color: var(--ops-accent, #194e40);
+  background: var(--ops-selected, #edf7f2);
+}
+.dashboard[data-management] .tableScroll [data-selected] th { box-shadow: inset 2px 0 var(--ops-accent, #508f79); }
+.tableScroll th button { color: inherit; font: inherit; cursor: pointer; }
+.tableScroll th button:hover { text-decoration: underline; }
+.loadingMetrics {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 12px;
+}
+.loadingMetrics > span {
+  display: block;
+  height: 120px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: linear-gradient(125deg,#fff 45%,#f3f7f6);
+}
+.dashboard[data-management] .zeroNotice { margin: 9px 0 0; color: var(--muted); font-size: 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard[data-management] .metricNumber { display: inline-block; animation: numberIn 190ms cubic-bezier(.2,.65,.3,1) both; }
+  .miniTrend { animation: revealTrend 200ms ease-out both; }
+}
+@keyframes numberIn {
+  from { opacity: .7; translate: 0 2px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@container (max-width: 840px) {
+  .loadingMetrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .dashboard[data-management] .value { font-size: 29px; }
+}
+
+:global(.admin-light-shell) .dashboard[data-management] .header { margin-bottom: 22px; }
+:global(.admin-light-shell) .dashboard[data-management] .header h1 { font-size: var(--admin-page-title, 28px); }
+:global(.admin-light-shell) .dashboard[data-management] :is(.cards,.analysis,.support) { gap: 14px; }
+:global(.admin-light-shell) .dashboard[data-management] :is(.card,.panel,.finance) {
+  border-radius: var(--admin-card-radius, 16px);
+  box-shadow: var(--admin-card-shadow);
+}
+:global(.admin-light-shell) .dashboard[data-management] .presets {
+  border-radius: 10px;
+  border-color: var(--ops-edge);
+}
+:global(.admin-light-shell) .dashboard[data-management] .presets button[aria-pressed="true"] {
+  color: var(--ops-accent);
+}
+:global(.admin-light-shell) .dashboard[data-management] .presets button { min-height: 29px; }

@@ -1,0 +1,312 @@
+/* Homepage-only materials and interaction. The shared theme owns all colors. */
+.soft-white-home[data-landing-version="v2"] {
+  --swh-motion-out: cubic-bezier(.2, .8, .2, 1);
+  --swh-motion-in: cubic-bezier(.4, 0, 1, 1);
+  --swh-interaction-tint: color-mix(in srgb, var(--oh-accent) 10%, var(--oh-surface-solid));
+}
+
+.soft-white-home[data-landing-version="v2"] :is(.swh-loop-float-shell, .swh-loop-float-shell:hover) {
+  animation: none;
+  will-change: auto;
+}
+
+.soft-white-home[data-landing-version="v2"] .swh-loop:hover {
+  translate: none;
+}
+
+.soft-white-home[data-landing-version="v2"] .swh-prism-panel .swh-preview-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-height: 0;
+  padding: 0;
+}
+
+html[data-theme="soft-white"][data-mode="light"] .soft-white-home[data-landing-version="v2"] .swh-loop::after {
+  content: none;
+}
+
+.swh-preview-copy > strong {
+  display: block;
+  margin-top: 10px;
+  color: var(--oh-text);
+  font-size: clamp(19px, 1.6vw, 26px);
+  line-height: 1.28;
+  letter-spacing: -.025em;
+}
+
+.swh-preview-copy > p {
+  margin: 9px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.soft-white-home .swh-preview-copy .swh-loop-kicker > span {
+  animation: none;
+}
+
+.soft-white-home[data-landing-version="v2"] .swh-project-example {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 16px;
+}
+
+.soft-white-home[data-landing-version="v2"] .swh-project-example > li {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  transform: none;
+}
+
+.soft-white-home[data-landing-version="v2"] .swh-project-example > li::before {
+  content: none;
+}
+
+.swh-example-trigger {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 42px;
+  padding: 6px clamp(8px, 1vw, 14px);
+  border: 1px solid var(--oh-line);
+  border-radius: 12px;
+  color: var(--oh-text);
+  background: var(--oh-surface-solid);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.swh-example-trigger[aria-expanded="true"] {
+  color: var(--oh-accent);
+  border-color: color-mix(in srgb, var(--oh-accent) 32%, var(--oh-line));
+  background: var(--swh-interaction-tint);
+}
+
+.swh-example-trigger > svg {
+  flex: none;
+  transition: rotate 190ms var(--swh-motion-out);
+}
+
+.swh-example-trigger[aria-expanded="true"] > svg { rotate: 180deg; }
+
+.swh-project-outcome {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 230ms var(--swh-motion-out);
+}
+
+.swh-project-outcome[data-expanded="true"] { grid-template-rows: 1fr; }
+.swh-project-outcome-clip { overflow: hidden; min-height: 0; }
+
+.swh-project-outcome-card {
+  margin-top: 10px;
+  padding: 13px 15px;
+  border: 1px solid var(--oh-line);
+  border-radius: 12px;
+  background: var(--oh-surface-solid);
+  color: var(--oh-text);
+}
+
+.swh-project-outcome[data-expanded="true"] .swh-project-outcome-card {
+  animation: swh-detail-appear 200ms var(--swh-motion-out) both;
+}
+
+.swh-project-outcome-card > p {
+  margin: 4px 0 7px;
+  color: var(--oh-text-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.swh-project-outcome-card .swh-example-outcome {
+  padding: 0;
+  border: 0;
+}
+
+@keyframes swh-detail-appear {
+  from { opacity: .45; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+.soft-white-home[data-landing-version="v2"] :is(
+  .swh-login-button, .swh-primary-action, .swh-secondary-action, .swh-nav button,
+  .swh-contact-entry, .swh-contact-copy-button, .swh-contact-qr-open,
+  .swh-menu-toggle, .swh-proof-bar button, .swh-example-trigger,
+  .swh-login-close, .phone-login-cover > button, .swh-login-drawer .login-panel button
+) {
+  transition: background-color 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out,
+    box-shadow 160ms ease-out, scale 130ms var(--swh-motion-out), translate 170ms var(--swh-motion-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .soft-white-home[data-landing-version="v2"] :is(
+    .swh-primary-action, .swh-login-button, .swh-secondary-action, .swh-proof-bar button,
+    .swh-contact-entry, .swh-contact-copy-button, .swh-contact-qr-open
+  ):hover {
+    translate: 0 -2px;
+  }
+
+  .soft-white-home[data-landing-version="v2"] :is(.swh-nav button, .swh-example-trigger, .swh-login-close):hover {
+    background-color: var(--swh-interaction-tint);
+  }
+
+  .soft-white-home[data-landing-version="v2"] :is(.swh-production-grid, .swh-value-grid, .swh-available-grid, .swh-business-grid) > article:hover {
+    border-color: color-mix(in srgb, var(--oh-accent) 24%, var(--oh-line));
+    transform: none;
+  }
+
+  .soft-white-home[data-landing-version="v2"] .swh-production-grid > article:hover .swh-production-icon {
+    translate: 0 -3px;
+    rotate: -5deg;
+  }
+}
+
+.soft-white-home[data-landing-version="v2"] :is(
+  .swh-login-button, .swh-primary-action, .swh-secondary-action, .swh-nav button,
+  .swh-contact-entry, .swh-contact-copy-button, .swh-contact-qr-open,
+  .swh-menu-toggle, .swh-proof-bar button, .swh-example-trigger,
+  .swh-login-close, .phone-login-cover > button, .swh-login-drawer .login-panel button
+):active:not(:disabled) {
+  scale: .97;
+}
+
+.soft-white-home[data-landing-version="v2"] .swh-production-icon {
+  transition: rotate 200ms var(--swh-motion-out), translate 200ms var(--swh-motion-out);
+}
+
+.soft-white-home[data-landing-version="v2"] :is(.swh-login-drawer, .swh-login-backdrop)[data-state="open"] {
+  animation: swh-overlay-in 260ms var(--swh-motion-out) both;
+}
+
+.soft-white-home[data-landing-version="v2"] :is(.swh-login-drawer, .swh-login-backdrop)[data-state="closed"] {
+  pointer-events: none;
+  animation: swh-overlay-out 175ms var(--swh-motion-in) both;
+}
+
+.swh-login-drawer { --swh-drawer-offset: 36px; }
+
+@keyframes swh-overlay-in {
+  from { opacity: 0; translate: var(--swh-drawer-offset, 0px) 0; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes swh-overlay-out {
+  from { opacity: 1; translate: 0 0; }
+  to { opacity: 0; translate: var(--swh-drawer-offset, 0px) 0; }
+}
+
+html[data-theme="soft-white"][data-mode="light"] .soft-white-home[data-landing-version="v2"] .swh-login-drawer .login-primary-action {
+  --brand-action-bg: var(--oh-accent);
+  --brand-action-fg: var(--oh-on-accent);
+  --brand-action-border: var(--oh-accent);
+  --brand-action-hover: color-mix(in srgb, var(--oh-accent) 89%, #132b51);
+}
+
+html[data-theme="soft-white"][data-mode="light"] .soft-white-home[data-landing-version="v2"] .swh-login-drawer .login-panel-sheen {
+  background: linear-gradient(148deg, #fff, #edf5ff80);
+}
+
+.swh-login-illustration {
+  height: 104px;
+  margin-bottom: 14px;
+  overflow: hidden;
+  border: 1px solid var(--oh-line);
+  border-radius: 18px;
+  background: var(--oh-surface-strong);
+}
+
+.swh-login-illustration > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 46%;
+}
+
+.soft-white-home[data-landing-version="v2"] .swh-login-drawer .login-panel :is(input:not([type="checkbox"]), select) {
+  transition: border-color 155ms ease-out, box-shadow 155ms ease-out, background-color 155ms ease-out;
+}
+
+.soft-white-home[data-landing-version="v2"] .swh-login-drawer .login-panel :is(input, select):focus-visible {
+  outline: 2px solid var(--oh-accent);
+  outline-offset: 2px;
+}
+
+.soft-white-home[data-landing-version="v2"] .swh-login-drawer .login-panel :is([role="alert"], [role="status"]) {
+  animation: swh-detail-appear 180ms var(--swh-motion-out) both;
+}
+
+.phone-login-illustration { display: none; }
+
+@media (max-width: 640px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+  html[data-theme="soft-white"][data-mode="light"] .soft-white-home[data-landing-version="v2"] .phone-login-cover {
+    gap: clamp(21px, 4vh, 36px);
+    background: radial-gradient(ellipse at 50% 23%, #e6f2ff, transparent 65%), #f9fcff;
+    color: var(--oh-text);
+  }
+
+  html[data-theme="soft-white"][data-mode="light"] .phone-login-brand p { color: var(--oh-text-soft); }
+
+  html[data-theme="soft-white"][data-mode="light"] .soft-white-home[data-landing-version="v2"] .phone-login-cover > button {
+    background: var(--oh-accent);
+    color: var(--oh-on-accent);
+  }
+
+  .phone-login-illustration {
+    display: block;
+    overflow: hidden;
+    width: min(278px, 56vh);
+    aspect-ratio: 4 / 3;
+    border: 1px solid var(--oh-line);
+    border-radius: 25px;
+  }
+
+  .phone-login-illustration > img { display: block; width: 100%; height: 100%; }
+  .swh-login-illustration { height: 68px; margin-bottom: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .soft-white-home[data-landing-version="v2"] :is(
+    .swh-production-icon, .swh-example-trigger > svg
+  ) {
+    translate: none !important;
+    rotate: none !important;
+    transform: none !important;
+  }
+
+  .soft-white-home[data-landing-version="v2"] :is(button, a) {
+    scale: none !important;
+    translate: none !important;
+  }
+}
+
+/* Keep the surrounding light surfaces static. */
+html[data-theme="soft-white"][data-mode="light"] .soft-white-home[data-landing-version="v2"] :is(
+  .swh-aurora-field, .swh-data-beam, .swh-depth-particle-field, .swh-card-beam,
+  .swh-kicker > span, .swh-hero h1 .swh-title-accent
+),
+html[data-theme="soft-white"][data-mode="light"] .soft-white-home[data-landing-version="v2"] :is(
+  .swh-atmosphere, .swh-header, .swh-loop, .swh-module-rail, .swh-production-grid > article
+)::after,
+html[data-theme="soft-white"][data-mode="light"] .soft-white-home[data-landing-version="v2"] .swh-atmosphere::before {
+  animation: none;
+}
+
+.soft-white-home[data-landing-version="v2"] :is(.swh-primary-action, .swh-secondary-action, .swh-login-button) > svg {
+  transition: translate 170ms var(--swh-motion-out);
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .soft-white-home[data-landing-version="v2"] :is(.swh-primary-action, .swh-login-button):hover > svg {
+    translate: 3px 0;
+  }
+
+  .soft-white-home[data-landing-version="v2"] .swh-secondary-action:hover > svg {
+    translate: 0 3px;
+  }
+}

@@ -1,7 +1,7 @@
 /*
  * Soft White / 柔光白
  *
- * `soft-white` 是独立主题 id；浅色为暖瓷纸面，深色为墨瓷玉影。
+ * `soft-white` 是独立主题 id；浅色工作区为极光冷白，深色为墨瓷玉影。
  * 明暗由 data-mode 独立决定，稳定主题 id 不随模式变化。
  * 本文件在主题层最后加载；其后仅允许 ui-shell-fixes.css 的跨主题
  * 可读性、触控尺寸与响应式保护规则，不再追加业务页面视觉覆盖。
@@ -9,6 +9,13 @@
 
 html[data-theme="soft-white"][data-mode="light"] {
   color-scheme: light;
+  --soft-white-workspace-light:
+    radial-gradient(ellipse at 4% 0%, #e8f2ff 0%, #f0f6ff 27%, transparent 58%),
+    radial-gradient(ellipse at 95% 100%, #e4effb 0%, transparent 63%);
+  --soft-white-workspace-paper: #f7faff;
+  --soft-white-workspace-accent: #255ca4;
+  --soft-white-workspace-selection: #e7f0ff;
+  --soft-white-workspace-edge: #dce6f1;
   --primary: #0066f5;
   --primary-foreground: #ffffff;
   --ring: #0066f5;

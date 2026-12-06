@@ -223,7 +223,9 @@ export function prepareCoverContentAnalysisEvidence(value: unknown, materials: C
   try {
     const prepared = hydrateCoverAnalysisEvidence(value, materials, visualObservations);
     const normalized = normalizeCoverNarrativeSummary(prepared.value, materials);
-    return { ...prepared, value: normalized.value, sourceAudit: { ...prepared.sourceAudit,
+    const logic = normalizeCoverNarrativeSummary(normalized.value, materials, "logic");
+    return { ...prepared, value: logic.value, sourceAudit: { ...prepared.sourceAudit,
+      ...(logic.normalization ? { narrativeLogicNormalization: logic.normalization } : {}),
       ...(normalized.normalization ? { narrativeSummaryNormalization: normalized.normalization } : {}) } };
   }
   catch (error) {

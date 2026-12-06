@@ -88,7 +88,7 @@ try {
     await page.waitForFunction(() => !document.body.innerText.includes("正在上传…"), undefined, { timeout: 120_000 });
     await page.waitForTimeout(300);
   }
-  if (scenario.mode === "script") await page.locator("#cover-workbench-style").selectOption(scenario.style);
+  if (scenario.mode === "script") await page.locator(`[data-style-choice="${scenario.style}"]`).click();
   if (scenario.mode !== "background") {
     await page.locator("#cover-workbench-model").selectOption(scenario.modelId);
     await page.locator("#cover-workbench-resolution").selectOption(scenario.resolution);

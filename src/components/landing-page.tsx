@@ -3,6 +3,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import dynamic from "next/dynamic";
 import { useApp } from "@/contexts/app-context";
+import { DEFAULT_THEME, VALID_THEMES } from "@/lib/themes";
 import { LpStarfield } from "@/components/landing/lp-starfield";
 import { LpDemo, type LpDemoKind } from "@/components/landing/lp-demos";
 import { LpReveal } from "@/components/landing/lp-reveal";
@@ -52,7 +53,7 @@ export function LandingPage({ onEnterApp }: LandingPageProps) {
   /* SSR 安全初始化：服务端默认 false（浅色），客户端 hydration 后立即同步真实主题 */
   const [isDark, setIsDark] = useState(false);
   const [themeId, setThemeId] = useState("");
-  const standardTheme = !themeId || ["soft-white", "lattice", "crystal-aurora", "stellar-blue"].includes(themeId);
+  const standardTheme = !themeId || VALID_THEMES.includes(themeId);
   const [activeSection, setActiveSection] = useState(0);
   const [scrolled, setScrolled] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -82,7 +83,7 @@ export function LandingPage({ onEnterApp }: LandingPageProps) {
   useLayoutEffect(() => {
     const updateMode = () => {
       const dm = document.documentElement.getAttribute("data-mode");
-      setThemeId(document.documentElement.getAttribute("data-theme") || "lattice");
+      setThemeId(document.documentElement.getAttribute("data-theme") || DEFAULT_THEME);
       setIsDark(dm !== "light");
     };
     updateMode();

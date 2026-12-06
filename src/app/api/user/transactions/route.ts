@@ -2,6 +2,7 @@ import { classifyWalletEntry, readWalletTotals, WALLET_GIFT_SOURCES, WALLET_SPEN
 import { NextRequest, NextResponse } from 'next/server';
 import { authorizeCurrentApiUser } from '@/lib/current-api-user';
 import { getSupabaseAdminClient } from '@/storage/database/supabase-client';
+import { beijingDateBoundary } from '@/lib/server/beijing-date-boundary';
 import { buildPublicTransactionBillingExplanation, toPublicTransactionMetadata } from '@/lib/public-billing-explanation';
 
 // GET /api/user/transactions?type=all|credits|cash&transactionType=all|recharge|consume|gift|membership
@@ -19,6 +20,11 @@ export async function GET(request: NextRequest) {
     }
     const dateFrom = searchParams.get('dateFrom');
     const dateTo = searchParams.get('dateTo');
+    const startAt = beijingDateBoundary(dateFrom);
+    const endBefore = beijingDateBoundary(dateTo, true);
+    if ((dateFrom && !startAt) || (dateTo && !endBefore) || (startAt && endBefore && startAt >= endBefore)) {
+      return NextResponse.json({ error: '请选择有效的日期范围' }, { status: 400 });
+    }
     const transactionType = searchParams.get('transactionType') || 'all';
 
     if (!['all', 'cash', 'credits'].includes(type) || !['all', 'recharge', 'consume', 'gift', 'membership'].includes(transactionType)) {
@@ -42,8 +48,8 @@ export async function GET(request: NextRequest) {
     };
 
     const buildDateFilter = (query: any) => {
-      if (dateFrom) query = query.gte('created_at', dateFrom);
-      if (dateTo) query = query.lte('created_at', dateTo + 'T23:59:59');
+      if (startAt) query = query.gte('created_at', startAt);
+      if (endBefore) query = query.lt('created_at', endBefore);
       return query;
     };
 
@@ -267,7 +273,10 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (err) {
-    console.error('User transactions GET error:', err);
+    const message = err instanceof Error ? err.message : "";
+    const diagnostic = ["WALLET_HISTORY_READ_FAILED", "WALLET_TOTALS_UNAVAILABLE", "WALLET_BALANCE_UNAVAILABLE"].includes(message)
+      ? message : "UNEXPECTED_ERROR";
+    console.error("User transactions GET error:", diagnostic);
     return NextResponse.json({ error: '查询交易记录失败' }, { status: 500 });
   }
 }

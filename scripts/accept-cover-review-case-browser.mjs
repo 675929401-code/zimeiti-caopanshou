@@ -89,7 +89,7 @@ try {
   await page.goto(origin + "/cover", { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: "封面工作台", exact: true }).waitFor();
   if (scenario.reuseAnalysisOperationId) {
-    await page.getByLabel("方案封面标题", { exact: true }).waitFor({ timeout: 120_000 });
+    await page.getByRole("article", { name: "方案阅读稿" }).waitFor({ timeout: 120_000 });
   } else {
     const modes = { script: "动画封面", product: "商品封面", reference: "参考封面", background: "原图排版" };
     await page.getByRole("navigation", { name: "封面制作方式" }).getByRole("button", { name: modes[scenario.mode], exact: true }).click();
@@ -97,13 +97,12 @@ try {
     if (scenario.assets?.length) { await page.locator('input[type="file"]').setInputFiles(scenario.assets.map(item => path.resolve(item.path)));
       await page.waitForFunction(() => !document.body.innerText.includes("正在上传…"), undefined, { timeout: 120_000 }); }
     if (scenario.mode === "script") {
-      await page.locator("#cover-workbench-style").click();
-      await page.getByRole("dialog", { name: "选择画面风格" }).getByRole("button", { name: new RegExp(scenario.style === "funny-cartoon" ? "趣味反差" : "暖光叙事") }).click();
+      await page.getByRole("group", { name: "画面风格", exact: true }).getByRole("button", { name: new RegExp(scenario.style === "funny-cartoon" ? "趣味反差" : "暖光叙事") }).click();
     }
     if (scenario.mode !== "background") { await page.locator("#cover-workbench-model").selectOption(scenario.modelId); await page.locator("#cover-workbench-resolution").selectOption(scenario.resolution); }
     await page.getByRole("button", { name: new RegExp(`^${scenario.ratio}`) }).click();
     await page.getByRole("button", { name: "下一步：拆解内容", exact: true }).click();
-    await page.getByRole("button", { name: /确认费用并拆解|拆解已完成/u }).waitFor(); await captures;
+    await page.getByRole("button", { name: /确认费用并拆解|^生成封面$/u }).waitFor(); await captures;
   }
   const prepared = [...report.replies].reverse().find(item => item.body.kind === "analysis")?.body;
   assert.ok(prepared?.operationId, "A durable analysis operation must exist before consent");
@@ -113,16 +112,18 @@ try {
   else {
     if (prepared.status !== "review_ready") {
       await consentMarker("analysis"); await page.getByRole("button", { name: "确认费用并拆解", exact: true }).click();
-      await page.getByLabel("方案封面标题", { exact: true }).waitFor({ timeout: 240_000 });
+      await page.getByRole("article", { name: "方案阅读稿" }).waitFor({ timeout: 240_000 });
     }
     await captures;
+    if (scenario.edits?.primaryTitle || scenario.edits?.visualBrief?.action) await page.getByRole("button", { name: "编辑方案", exact: true }).click();
     if (scenario.edits?.primaryTitle) await page.getByLabel("方案封面标题", { exact: true }).fill(scenario.edits.primaryTitle);
     if (scenario.edits?.visualBrief?.action) await page.getByLabel("方案动作与画面关系", { exact: true }).fill(scenario.edits.visualBrief.action);
     await page.screenshot({ path: path.join(directory, "review-before-confirmation.png") });
     // The UI's single confirmation click performs the private compile and then
     // submits exactly one image; reserve both markers before that click.
     await consentMarker("confirmation"); await consentMarker("image");
-    await page.getByRole("button", { name: "确认方案并生成封面", exact: true }).click();
+    await page.getByRole("button", { name: "生成封面", exact: true }).click();
+  await page.getByRole("button", { name: "确认方案并生成封面", exact: true }).click();
     const end = Date.now() + 12 * 60_000;
     while (Date.now() < end) {
       await captures;

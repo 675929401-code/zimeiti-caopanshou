@@ -27,6 +27,7 @@ const profiles = load("src/lib/cover-benchmark-profiles.ts", { "./cover-style-ca
 const packs = load("src/lib/cover-benchmark-prompt-packs.ts", { "server-only": {} });
 const config = load("src/lib/server/cover-style-config.ts", { "server-only": {}, zod: { z }, "node:crypto": { createHash }, "../cover-style-catalog": metadata });
 const privateDefaults = load("src/lib/server/cover-style-defaults.ts", { "server-only": {}, "../cover-style-catalog": metadata,
+  "./cover-analysis-business-defaults": load("src/lib/server/cover-analysis-business-defaults.ts", { "server-only": {} }),
   "../cover-benchmark-prompt-packs": packs, "./cover-style-config": config });
 const pure = load("src/lib/cover-composition.ts");
 // The actual production style schema validates both data profiles. No copied
@@ -37,6 +38,7 @@ contractImports["./cover-material-usage"] = load("src/lib/cover-material-usage.t
 const contractSource = readFileSync("src/lib/cover-workbench-contract.ts", "utf8");
 const numericEvidence = load("src/lib/cover-number-evidence.ts");
 contractImports["./cover-number-evidence"] = numericEvidence;
+contractImports["./cover-narrative-summary"] = load("src/lib/cover-narrative-summary.ts", { "./cover-number-evidence": numericEvidence });
 if (contractSource.includes('"./cover-source-spans"')) contractImports["./cover-source-spans"] = load("src/lib/cover-source-spans.ts", { "./cover-number-evidence": numericEvidence });
 const contract = load("src/lib/cover-workbench-contract.ts", contractImports);
 for (const profile of profiles.COVER_BENCHMARK_STYLE_PROFILES) {
@@ -135,16 +137,17 @@ const auth = { authorizeCurrentApiUser: async () => ({ ok: true, user: { userId 
 let persistCalls = 0;
 const historyPlans = [];
 const db = { from(table) {
-  assert.equal(table, "user_files"); const filters = [];
+  assert.ok(["user_files","cover_generation_history"].includes(table)); const filters = [];
   const query = { select: () => query, eq: (key, value) => { filters.push([key, value]); return query; }, order: () => query, limit: () => query,
     maybeSingle: async () => ({ error: null, data: filters.some(([key, value]) => key === "id" && value === assetId)
-      ? { id: assetId, user_id: userId, storage_key: "fixture/source.png", storage_provider: "tencent_cos", file_category: "image", content_type: "image/png", file_size: source.length } : null }) };
+      ? { id: assetId, user_id: userId, storage_key: "fixture/source.png", source: "cover-material", storage_provider: "tencent_cos", file_category: "image", content_type: "image/png", file_size: source.length } : null }) };
   return query;
 }, rpc: async (name, input) => {
   assert.equal(name, "record_cover_composition"); historyPlans.push(input.p_plan);
   return { data: { asset_id: "fixture-result", task_no: 1, created_at: "2026-11-06T00:00:00.000Z" }, error: null };
 } };
 const renderRoute = load("src/app/api/cover/render/route.ts", {
+  "@/lib/cover-history-retention": load("src/lib/cover-history-retention.ts"),
   "node:crypto": { createHash }, "next/server": next, zod: { z }, "@/lib/current-api-user": auth,
   "@/lib/auth": { getTokenFromHeaders: () => "fixture-only" }, "@/lib/cover-composition": pure, "@/lib/cover-composition-server": renderer,
   "@/storage/database/supabase-client": { getSupabaseClient: () => db }, "@/storage/object": { storageManager: { read: async () => source } },
@@ -167,6 +170,7 @@ checks.push("actual render POST admits/persists palette mode and rejects invalid
 const durable = load("src/lib/cover-durable-attempt.ts", { "@/lib/cover-composition": pure });
 const bodyReader = load("src/lib/server/cover-request-body.ts");
 const previewRoute = load("src/app/api/cover/preview/route.ts", {
+  "@/lib/cover-history-retention": load("src/lib/cover-history-retention.ts"),
   zod: { z }, "@/lib/current-api-user": auth, "@/lib/cover-composition": pure, "@/lib/cover-durable-attempt": durable,
   "@/lib/cover-composition-server": renderer, "@/storage/database/supabase-client": { getSupabaseClient: () => db },
   "@/storage/object": { storageManager: { readBounded: async () => source } }, "@/lib/server/cover-request-body": bodyReader,

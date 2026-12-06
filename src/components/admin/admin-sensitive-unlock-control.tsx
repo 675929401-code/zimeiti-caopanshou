@@ -320,14 +320,14 @@ export function AdminSensitiveUnlockControl({
                 ] as const) : ([
                   ["login", "本人登录密码"],
                 ] as const)).map(([value, label]) => (
-                  <button key={value} type="button" onClick={() => setMode(value)} className={`rounded-xl border px-3 py-2.5 ${mode === value ? "border-[#079455] bg-[#ecfdf3] text-[#067647]" : "border-[#d0d5dd] text-[#475467]"}`}>{label}</button>
+                  <button key={value} type="button" onClick={() => setMode(value)} className={`rounded-xl border px-3 py-2.5 ${mode === value ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--primary)]" : "border-[#d0d5dd] text-[#475467]"}`}>{label}</button>
                 ))}
               </div>
               <fieldset>
                 <legend className="mb-2 text-sm font-bold text-[#344054]">本次解锁时长</legend>
                 <div className="grid grid-cols-2 gap-2">
                   {ADMIN_STEP_UP_DURATION_MINUTES.map((minutes) => (
-                    <button key={minutes} type="button" aria-pressed={durationMinutes === minutes} onClick={() => setDurationMinutes(minutes)} className={`rounded-xl border px-3 py-2.5 text-xs font-bold ${durationMinutes === minutes ? "border-[#079455] bg-[#ecfdf3] text-[#067647]" : "border-[#d0d5dd] text-[#475467]"}`}>
+                    <button key={minutes} type="button" aria-pressed={durationMinutes === minutes} onClick={() => setDurationMinutes(minutes)} className={`rounded-xl border px-3 py-2.5 text-xs font-bold ${durationMinutes === minutes ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--primary)]" : "border-[#d0d5dd] text-[#475467]"}`}>
                       {minutes} 分钟{minutes === 10 ? "（默认）" : ""}
                     </button>
                   ))}
@@ -335,10 +335,10 @@ export function AdminSensitiveUnlockControl({
                 <p className="mt-2 text-xs leading-5 text-[#667085]">最长 20 分钟；完成修改后可点击顶部挂锁立即结束本次解锁。</p>
               </fieldset>
               <label className="block text-sm font-bold text-[#344054]">{managementPasswordAllowed && mode === "management" ? "平台管理密码" : managementPasswordAllowed && mode === "auto" ? "登录密码或平台管理密码" : "当前管理员登录密码"}
-                <span className="relative mt-2 block"><input type={showPassword ? "text" : "password"} name="admin-reauthentication-password" autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} className="h-12 w-full rounded-xl border border-[#d0d5dd] px-4 pr-12 outline-none focus:border-[#079455]" /><button type="button" aria-label={showPassword ? "隐藏密码" : "显示密码"} onClick={() => setShowPassword((value) => !value)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#667085]">{showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></span>
+                <span className="relative mt-2 block"><input type={showPassword ? "text" : "password"} name="admin-reauthentication-password" autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} className="h-12 w-full rounded-xl border border-[#d0d5dd] px-4 pr-12 outline-none focus:border-[var(--primary)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]" /><button type="button" aria-label={showPassword ? "隐藏密码" : "显示密码"} onClick={() => setShowPassword((value) => !value)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#667085]">{showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></span>
               </label>
               {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-700">{error}</p>}
-              <div className="flex justify-end gap-2"><button type="button" onClick={() => setOpen(false)} className="rounded-xl border border-[#d0d5dd] px-4 py-2.5 text-sm font-bold text-[#475467]">取消</button><button type="submit" disabled={!password || busy} className="rounded-xl bg-[#079455] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-40">{busy ? "验证并加载中…" : "验证并解锁"}</button></div>
+              <div className="flex justify-end gap-2"><button type="button" onClick={() => setOpen(false)} className="rounded-xl border border-[#d0d5dd] px-4 py-2.5 text-sm font-bold text-[#475467]">取消</button><button type="submit" disabled={!password || busy} className="rounded-xl bg-[var(--primary)] px-5 py-2.5 text-sm font-bold text-[var(--primary-foreground)] disabled:opacity-40">{busy ? "验证并加载中…" : "验证并解锁"}</button></div>
             </form>
           </div>
         </div>,

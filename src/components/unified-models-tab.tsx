@@ -1402,7 +1402,7 @@ export default function UnifiedModelsTab({
           kind="model-pool"
           refreshKey={modelPoolReleaseRefreshKey}
           focusReleaseId={focusReleaseId}
-          onPublished={() => { setTextActions({}); setCandidateNotice(null); void loadModels(); onModelsChange?.(); alert("模型池版本已发布。新增或变更模型仍需按对应卡片完成真实验证与启用，并核对工作台分配及普通用户使用结果。"); }}
+          onPublished={() => { setTextActions({}); setCandidateNotice(null); void loadModels(); onModelsChange?.(); }}
         />
       )}
 
