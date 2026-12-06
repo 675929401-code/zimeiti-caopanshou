@@ -476,6 +476,13 @@ html[data-theme="crystal-aurora"] .marketplace-depth {
  * The body flag only extends the same palette to Radix/Sonner portals that
  * render outside the administration DOM subtree. */
 .admin-light-shell[data-admin-theme="soft-white"],
+body[data-admin-surface-active="true"] {
+  --admin-ui-accent: #255a9e;
+  --admin-ui-selection: #e7f0fc;
+  --admin-ui-focus: #346db8;
+}
+
+.admin-light-shell[data-admin-theme="soft-white"],
 body[data-admin-surface-active="true"] :is(
   [data-slot="dialog-content"],
   [data-slot="alert-dialog-content"],
@@ -494,30 +501,30 @@ body[data-admin-surface-active="true"] :is(
   [data-sonner-toaster]
 ) {
   color-scheme: light;
-  --background: #f7f8fa;
+  --background: #f5f8fd;
   --foreground: #1b2732;
   --card: #ffffff;
   --card-foreground: #1b2732;
   --popover: #ffffff;
   --popover-foreground: #1b2732;
-  --primary: #225d4c;
+  --primary: var(--admin-ui-accent);
   --primary-foreground: #ffffff;
   --secondary: #eef1f4;
   --secondary-foreground: #465561;
   --muted: #f4f6f8;
   --muted-foreground: #566571;
-  --accent: #eef4f2;
-  --accent-foreground: #245545;
+  --accent: var(--admin-ui-selection);
+  --accent-foreground: var(--admin-ui-accent);
   --destructive: #b42318;
-  --border: #e0e5ea;
-  --input: #bccbd0;
-  --ring: #2d7861;
+  --border: #dce6f2;
+  --input: #b9c9df;
+  --ring: var(--admin-ui-focus);
   --sidebar: #ffffff;
   --sidebar-foreground: #50606c;
-  --sidebar-border: #e8ecef;
-  --sidebar-accent: #eff4f3;
-  --sidebar-accent-foreground: #225d4c;
-  --sidebar-primary: #225d4c;
+  --sidebar-border: #e0eaf5;
+  --sidebar-accent: var(--admin-ui-selection);
+  --sidebar-accent-foreground: var(--admin-ui-accent);
+  --sidebar-primary: var(--admin-ui-accent);
   --sidebar-primary-foreground: #ffffff;
   --font-title-color: #1b2732;
   --font-body-color: #465561;
@@ -525,7 +532,7 @@ body[data-admin-surface-active="true"] :is(
   --scrollbar-track: #f2f4f6;
   --scrollbar-thumb: #c8d1d9;
   --scrollbar-thumb-hover: #a2b0bc;
-  --chart-1: #225d4c;
+  --chart-1: var(--admin-ui-accent);
   --chart-2: #356b86;
   --chart-3: #677f43;
   --chart-4: #9d6232;
@@ -537,7 +544,9 @@ body[data-admin-surface-active="true"] :is(
 html body .admin-light-shell[data-admin-theme="soft-white"] {
   color: var(--foreground) !important;
   background-color: var(--background) !important;
-  background-image: none !important;
+  background-image:
+    radial-gradient(ellipse at 18% 0%, #eaf2fc 0%, transparent 53%),
+    radial-gradient(ellipse at 98% 100%, #edf3fc 0%, transparent 62%) !important;
 }
 
 .admin-light-shell[data-admin-theme="soft-white"] > header {
@@ -623,7 +632,7 @@ body[data-admin-surface-active="true"] :is(
 
 .admin-light-shell[data-admin-theme="soft-white"] aside button[aria-current="page"] {
   color: var(--primary) !important;
-  background: color-mix(in srgb, var(--primary) 8%, var(--card)) !important;
+  background: var(--admin-ui-selection) !important;
   box-shadow: inset 2px 0 var(--primary);
 }
 
@@ -2026,7 +2035,6 @@ html[data-theme="crystal-aurora"][data-mode="dark"] {
    own theme and surface colors, including portals under the admin shell. */
 html[data-theme][data-mode] :is(
   .brand-action,
-  .sidebar-shell .new-chat-btn,
   .toolbox-primary-action,
   .chat-send-button,
   .fb-primary,

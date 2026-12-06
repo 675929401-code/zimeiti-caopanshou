@@ -26,8 +26,9 @@ function nativeRelease(payload, kind, contract, historical = false) {
   const expectedStatus = historical ? 'superseded' : 'published';
   demand(payload?.ok === true && uuid(row?.id) && row.status === expectedStatus && row.is_current === !historical
     && Number.isSafeInteger(row.release_version) && row.release_version > 0 && digest(row.snapshot_sha256), 'NATIVE_RELEASE_IDENTITY_REQUIRED');
+  // Verify the stored release before normalizing unordered assignments for comparison.
+  demand(contract.configurationSha256(row.snapshot) === row.snapshot_sha256, 'NATIVE_RELEASE_HASH_MISMATCH');
   const snapshot = contract.normalizePlatformConfigurationSnapshot(kind, row.snapshot);
-  demand(contract.configurationSha256(snapshot) === row.snapshot_sha256, 'NATIVE_RELEASE_HASH_MISMATCH');
   return { id: row.id, version: row.release_version, sha256: row.snapshot_sha256, snapshot };
 }
 

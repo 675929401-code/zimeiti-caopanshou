@@ -25,6 +25,8 @@ import {
 } from "@/lib/cover-durable-attempt";
 
 export const dynamic = "force-dynamic";
+import { coverHistoryCutoff, isCoverRenderTrace } from "@/lib/cover-history-retention";
+
 const PAGE_SIZE = 20;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iu;
 const RECORD_ID = /^[a-f0-9]{64}$/u;
@@ -51,7 +53,7 @@ type CoverHistoryRow = {
   source_width: number;
   source_height: number;
 };
-type CoverAsset = { id: string; storage_key: string; storage_provider: StorageProviderType };
+type CoverAsset = { id: string; storage_key: string; storage_provider: StorageProviderType; meta?: { clientTraceId?: string } };
 type FailureRow = {
   record_id: string;
   client_idempotency_key: string;
@@ -225,7 +227,12 @@ export async function GET(request: NextRequest) {
   }
 
   const userId = authorization.user.userId;
-  const windowStart = beijingThreeDayWindowStart();
+  const now = Date.now();
+  const cursor = request.nextUrl.searchParams.get("asOf");
+  const through = cursor === null ? now : Date.parse(cursor);
+  if (!Number.isFinite(through)) return NextResponse.json({ error: "历史时间无效" }, { status: 400 });
+  const asOf = new Date(Math.min(now, through)).toISOString();
+  const windowStart = beijingThreeDayWindowStart(new Date(now));
   const db = getSupabaseClient();
   const reconciled = await db.rpc("reconcile_stale_cover_generation_attempts", {
     p_user_id: userId,
@@ -260,7 +267,9 @@ export async function GET(request: NextRequest) {
     .eq("user_id", userId)
     .is("hidden_at", null)
     .order("created_at", { ascending: false })
-    .order("asset_id")
+    .gt("created_at", coverHistoryCutoff(now))
+    .lte("created_at", asOf)
+    .order("asset_id", { ascending: false })
     .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   if (loaded.error) {
     return NextResponse.json({ error: "封面历史暂时无法读取，请稍后刷新" }, { status: 503 });
@@ -270,7 +279,8 @@ export async function GET(request: NextRequest) {
   const assets = rows.length
     ? await db
       .from("user_files")
-      .select("id,storage_key,storage_provider")
+      .select("id,storage_key,storage_provider,meta")
+      .eq("source", "image-workbench")
       .eq("user_id", userId)
       .eq("file_category", "image")
       .in("id", rows.map((row) => row.asset_id))
@@ -280,7 +290,7 @@ export async function GET(request: NextRequest) {
   }
 
   const owned = new Map<string, CoverAsset>(((assets.data || []) as CoverAsset[]).map((asset) => [asset.id, asset]));
-  const completedRecords = await Promise.all(rows.map(async (row) => {
+  const completedRecords = await Promise.all(rows.filter(row => isCoverRenderTrace(owned.get(row.asset_id)?.meta?.clientTraceId)).map(async (row) => {
     const asset = owned.get(row.asset_id);
     let url = "";
     if (asset) {
@@ -355,6 +365,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     records,
+    asOf,
     activeAttempt,
     activeAttempts,
     activeAttemptReady: attemptReconciliationReady && !attemptsLoaded.error,

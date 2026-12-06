@@ -115,7 +115,7 @@ export async function main(args = process.argv.slice(2)) {
   const adminPublishingFixture = { config: { ...fixtureBootstrap(false).config, operatorLinks: { officialUrl: 'https://aitoearn.ai', apiKeyUrl: 'https://aitoearn.ai/zh-CN/api-key', docsUrl: 'https://docs.aitoearn.ai/zh/use/plugin-publish', contactUrl: null, pluginUrl: null }, runtimeExecutionEnabled: false, procurementNotes: '仅界面夹具：统一采购与成员权益分别配置', procurementVerifiedAt: null }, plans: [], stats: null, tasks: [], schemaReady: true, sectionAccess: { billing: false } };
   const adminMembershipFixture = { schemaReady: true, profiles: [{ key: 'qa_member', version: 1, name: '只读夹具会员', eligible: true }], plans: [{ id: uid(502), version: 1, name: '只读夹具十次方案', quota: 10, platforms: ['douyin', 'xhs'], enabled: true }], policies: [] };
   async function open(scenario, mode = 'actual', theme = 'soft-white', options = {}) {
-    const hostMode = theme === 'lattice' ? 'dark' : 'light';
+    const hostMode = theme === 'soft-white' ? 'light' : 'dark';
     const projectedUser = options.member ? { ...identity.user, role: 'user', isAdmin: false, adminLevel: null } : identity.user;
     const ready = mode === 'ready' || mode === 'membership';
     const context = await browser.newContext({ viewport: report.viewport, colorScheme: hostMode, ...(options.now ? { timezoneId: "Asia/Shanghai" } : {}), serviceWorkers: 'block', acceptDownloads: false });
@@ -277,7 +277,14 @@ export async function main(args = process.argv.slice(2)) {
   }
   async function headingReadability(page, name, requireDialog = false) {
     const headings = await page.evaluate(() => {
-      const rgba = value => { const parts = value.match(/[\d.]+/gu)?.map(Number) || []; return parts.length >= 3 ? [parts[0], parts[1], parts[2], parts[3] ?? 1] : null; };
+      const sample = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const rgba = value => {
+        sample.clearRect(0, 0, 1, 1);
+        sample.fillStyle = value;
+        sample.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = sample.getImageData(0, 0, 1, 1).data;
+        return [r, g, b, a / 255];
+      };
       const over = (front, back) => front.slice(0, 3).map((value, index) => value * front[3] + back[index] * (1 - front[3]));
       const light = rgb => rgb.map(value => { const channel = value / 255; return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4; }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
       return [...document.querySelectorAll('[data-testid="publishing-studio"] h1,[data-testid="publishing-studio"] h2,[data-testid="publishing-studio"] h3,[role="dialog"] h1,[role="dialog"] h2,[role="dialog"] h3')].filter(element => { const rect = element.getBoundingClientRect(), style = getComputedStyle(element); return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden'; }).map(element => {
@@ -350,6 +357,22 @@ export async function main(args = process.argv.slice(2)) {
         pluginMode: 'missing',
       });
       await page.getByTestId('studio-overview').waitFor();
+      const accountStrip = page.getByTestId('studio-overview-accounts');
+      const overviewDouyin = accountStrip.getByTestId('studio-overview-platform-douyin');
+      check('overview puts the three familiar platforms before the draft and task workspace', await accountStrip.evaluate(strip => {
+        const dashboard = document.querySelector('[data-testid="studio-overview-dashboard"]');
+        return Array.from(strip.querySelectorAll('[data-platform-mark]')).map(mark => mark.dataset.platformMark).join(',') === 'douyin,xhs,wxSph'
+          && strip.getBoundingClientRect().bottom <= dashboard.getBoundingClientRect().top;
+      }));
+      await overviewDouyin.click();
+      const overviewAccountDialog = page.getByTestId('studio-overview-platform-dialog');
+      await overviewAccountDialog.getByTestId('studio-platform-douyin').getByText('已连接', { exact: true }).waitFor();
+      check('overview platform expansion uses the real account panel and preserves the overview route', !new URL(page.url()).searchParams.has('tab')
+        && await overviewAccountDialog.getByTestId('studio-connect-douyin').isEnabled());
+      await capture(page, 'overview-account-detail');
+      await page.keyboard.press('Escape');
+      await overviewAccountDialog.waitFor({ state: 'hidden' });
+      check('closing the account detail returns focus to the card', await overviewDouyin.evaluate(node => node === document.activeElement));
       await page.getByTestId('studio-accounts-tab').click();
       const connected = page.getByTestId('studio-platform-douyin');
       const empty = page.getByTestId('studio-platform-KWAI');
@@ -358,11 +381,12 @@ export async function main(args = process.argv.slice(2)) {
       await empty.getByText('未连接', { exact: true }).waitFor();
       check('account catalog has no draft-only notice', await page.getByTestId('studio-publish-notice').count() === 0);
       check('connected and unconnected cards align in a three-column desktop row', await page.evaluate(() => {
-        const card = key => document.querySelector('[data-testid="studio-platform-' + key + '"]').getBoundingClientRect();
-        const button = key => document.querySelector('[data-testid="studio-connect-' + key + '"]').getBoundingClientRect();
-        const official = card('douyin'), empty = card('KWAI'), browser = card('wxSph');
-        return official.left < empty.left && empty.left < browser.left && Math.abs(official.top - browser.top) < 2
-          && Math.abs(official.height - empty.height) < 2 && Math.abs(button('douyin').top - button('wxSph').top) < 2;
+        const row = Array.from(document.querySelectorAll('section[data-testid^="studio-platform-"]')).slice(0, 3);
+        const boxes = row.map(card => card.getBoundingClientRect());
+        const footers = row.map(card => card.querySelector('footer').getBoundingClientRect());
+        return boxes.length === 3 && boxes[0].left < boxes[1].left && boxes[1].left < boxes[2].left
+          && boxes.every(box => Math.abs(box.top - boxes[0].top) < 2 && Math.abs(box.height - boxes[0].height) < 2)
+          && footers.every(footer => Math.abs(footer.bottom - footers[0].bottom) < 2);
       }));
       await capture(page, 'account-cards-desktop');
       await page.setViewportSize({ width: 1100, height: 900 });
@@ -380,6 +404,100 @@ export async function main(args = process.argv.slice(2)) {
       check('draft-only guidance appears in the composer', /当前仅可保存草稿/u.test(await notice.innerText()));
       await context.close(); contexts.delete(context);
     });
+
+    await scenario('fixture-overview-inline-editor-and-platforms', 'real-browser-with-readonly-local-fixtures', async () => {
+      const now = new Date('2026-12-04T10:00:00+08:00');
+      const scheduled = { ...fixtureRecords[4], id: uid(1890), title: '工作台排期检查', publishTime: '2026-12-04T14:30:00+08:00', createdAt: now.toISOString() };
+      const { page, context } = await open('fixture-inline', 'ready', 'soft-white', { now, records: [scheduled] });
+      const overview = page.getByTestId('studio-overview');
+      await overview.waitFor();
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      const starter = overview.getByTestId('studio-overview-starter');
+      const artwork = starter.getByTestId('studio-overview-starter-art');
+      await poll(() => artwork.evaluate(image => image.complete && image.naturalWidth > 0), 'The empty overview artwork must decode');
+      check('overview without drafts displays local static artwork even when a task is scheduled', await artwork.evaluate(image =>
+        new URL(image.src).origin === location.origin && getComputedStyle(image).animationName !== 'none'
+        && getComputedStyle(image).animationIterationCount === '1')
+        && await starter.locator('video').count() === 0);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      check('reduced motion shows the same artwork without entry animation', await artwork.evaluate(image =>
+        getComputedStyle(image).animationName === 'none' && getComputedStyle(image.parentElement, '::after').animationName === 'none'));
+      await starter.getByRole('button', { name: '添加视频', exact: true }).click();
+      const starterEditor = page.locator('[data-studio-inline-editor]');
+      await starterEditor.getByTestId('studio-media-input').waitFor({ state: 'attached' });
+      check('empty-state action opens the real video editor without loading demonstration media', await starterEditor.getByTestId('studio-media-preview').count() === 0);
+      await starterEditor.getByRole('button', { name: '返回详情', exact: true }).click();
+      await starter.waitFor();
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      const launch = overview.getByRole('button', { name: '发布视频', exact: true });
+      check('overview has transparent video control', await launch.evaluate(button => getComputedStyle(button).backgroundColor === 'rgba(0, 0, 0, 0)'));
+      const row = overview.getByRole('button', { name: /工作台排期检查/u });
+      await row.click();
+      const detail = overview.getByRole('region', { name: '作品详情与编辑' });
+      check('selecting a record updates the same inspector', await detail.getByRole('heading', { name: '工作台排期检查', exact: true }).isVisible());
+      const split = overview.getByRole('separator');
+      await split.focus(); await page.keyboard.press('ArrowRight');
+      check('keyboard-adjustable split follows the arrow key', await split.getAttribute('aria-valuenow') === '56');
+      await page.keyboard.press('Control+k');
+      const commandDialog = page.getByTestId('studio-overview-command');
+      const search = commandDialog.getByRole('combobox');
+      await search.waitFor();
+      check('quick action focuses the search', await search.evaluate(node => document.activeElement === node));
+      await search.fill('发布视频');
+      await search.press('Enter');
+      await commandDialog.waitFor({ state: 'hidden' });
+      const inline = page.locator('[data-studio-inline-editor]');
+      await inline.waitFor();
+      check('new video opens the live editor inside overview', !new URL(page.url()).searchParams.has('tab') && await inline.getByTestId('studio-media-input').count() === 1);
+      await inline.getByTestId('studio-media-input').setInputFiles(video);
+      const original = inline.getByTestId('studio-media-preview');
+      await original.waitFor();
+      await poll(() => original.evaluate(element => element.readyState >= 1 && element.videoWidth === 640), 'Inline media must decode before editing');
+      await inline.getByTestId('studio-title').fill('蓝青版真实编辑链路');
+      await inline.getByTestId('studio-body').fill('临时验收视频文案');
+      await inline.getByTestId('studio-cover-input').setInputFiles(cover);
+      await inline.getByTestId('studio-cover-preview').waitFor();
+      await capture(page, 'clear-overview-inline-editor');
+      await inline.getByRole('button', { name: '返回详情', exact: true }).click();
+      await inline.waitFor({ state: 'hidden' });
+      await overview.getByRole('group', { name: '发布操作' }).getByRole('button', { name: '继续编辑', exact: true }).click();
+      check('return and reopen retain the actual typed draft and cover', await inline.getByTestId('studio-title').inputValue() === '蓝青版真实编辑链路'
+        && await inline.getByTestId('studio-body').inputValue() === '临时验收视频文案' && await inline.getByTestId('studio-cover-preview').isVisible());
+      await inline.getByTestId('studio-step-next').click();
+      await page.getByTestId('studio-step-2').waitFor();
+      check('prepared item reaches the original platform step', new URL(page.url()).searchParams.get('tab') === 'compose' && await page.getByTestId('studio-step-2').getAttribute('aria-current') === 'step');
+      await page.getByTestId('studio-account-' + accountIds.xhs).click();
+      const editor = page.getByTestId('studio-target-editor');
+      await editor.getByTestId('studio-target-title').fill('小红书视频标题');
+      await editor.getByTestId('studio-target-body').fill('小红书独立版本');
+      await editor.getByText('素材与封面', { exact: true }).click();
+      await editor.locator('input[type="file"][aria-label$="的封面"]').setInputFiles(cover);
+      await editor.getByText('已单独设置', { exact: true }).waitFor();
+      await page.getByTestId('studio-account-' + accountIds.wxSph).click();
+      await page.getByTestId('studio-target-tab-' + accountIds.wxSph).click();
+      check('second platform starts from common text and its own rules', await editor.getByTestId('studio-target-title').inputValue() === '蓝青版真实编辑链路'
+        && await editor.getByTestId('studio-account-requirements').isVisible());
+      await editor.getByTestId('studio-target-title').fill('视频号独立标题');
+      await page.getByTestId('studio-target-tab-' + accountIds.xhs).click();
+      check('two platforms retain independent titles and body', await editor.getByTestId('studio-target-title').inputValue() === '小红书视频标题'
+        && await editor.getByTestId('studio-target-body').inputValue() === '小红书独立版本');
+      await page.getByTestId('studio-account-' + accountIds.douyin).click();
+      await page.getByTestId('studio-target-tab-' + accountIds.douyin).click();
+      check('Douyin also gets an independent configuration', await editor.getByTestId('studio-target-title').inputValue() === '蓝青版真实编辑链路'
+        && await editor.getByTestId('studio-account-requirements').isVisible());
+      await page.getByTestId('studio-target-tab-' + accountIds.xhs).click();
+      await capture(page, 'clear-platform-adaptation');
+      await page.getByTestId('studio-step-next').click();
+      check('existing scheduling step is reachable without submission', await page.getByTestId('studio-step-3').getAttribute('aria-current') === 'step'
+        && await page.getByTestId('studio-publish-button').isVisible());
+      await page.getByRole('button', { name: /指定时间/u }).first().click();
+      check('existing scheduling controls accept a planned time', await page.getByTestId('studio-common-schedule').isVisible());
+      await capture(page, 'clear-schedule');
+      check('fixture inline and platform workflow attempts no write', report.blockedWrites.filter(item => item.scenario === 'fixture-inline').length === 0);
+      await context.close(); contexts.delete(context);
+    });
+
+
     await scenario('fixture-publishing-workflow', 'GET-fixture-ui-only', async () => {
       const now = new Date('2026-11-30T13:00:00+08:00');
       const laterToday = '2026-11-30T16:00:00+08:00';
@@ -487,6 +605,11 @@ export async function main(args = process.argv.slice(2)) {
       })));
       report.actualReadEvidence.catalogUi = results;
       check('current build renders all 14 account tiles', results.length === 14);
+      const logoMarks = page.locator('section[data-testid^="studio-platform-"] header [data-platform-mark] img');
+      await poll(() => logoMarks.evaluateAll(logos => logos.length === 14 && logos.every(logo => logo.complete && logo.naturalWidth >= 16)), 'All account catalog logos must be served and decoded');
+      check('all 14 official platform logos render from first-party static assets', await logoMarks.evaluateAll(logos => logos.every(logo => new URL(logo.src).origin === location.origin
+        && new URL(logo.src).pathname.startsWith('/publishing/platform-logos/')
+        && getComputedStyle(logo.parentElement.querySelector('svg')).visibility === 'hidden')));
       await poll(async () => await page.getByTestId('studio-plugin-status').getAttribute('data-state') === 'missing', 'clean Edge profile detects no extension bridge');
       check('actual account page keeps the guide and omits the draft-only notice', await page.getByTestId('studio-plugin-guide-link').isVisible() && await page.getByTestId('studio-publish-notice').count() === 0);
       await layout(page, 'actual platform accounts');
@@ -511,8 +634,25 @@ export async function main(args = process.argv.slice(2)) {
       await poll(() => preview.evaluate(element => element.readyState >= 1 && element.videoWidth === 640 && element.videoHeight === 360 && element.duration >= 1.9 && element.duration <= 2.2), 'Real synthetic video must decode locally');
       await preview.evaluate(element => element.play()); await poll(() => preview.evaluate(element => element.currentTime > 0), 'Local video must actually play'); await preview.evaluate(element => element.pause());
       check('video preview uses a local blob URL', (await preview.getAttribute('src') || '').startsWith('blob:'));
+      const enlarge = page.getByRole('button', { name: '放大预览素材' });
+      await enlarge.click();
+      const lightbox = page.getByTestId('studio-media-lightbox');
+      const expandedVideo = lightbox.locator('video');
+      await poll(() => expandedVideo.evaluate(element => element.readyState >= 1 && element.videoWidth === 640), 'Expanded media must decode');
+      await expandedVideo.evaluate(element => element.play());
+      await poll(() => expandedVideo.evaluate(element => element.currentTime > 0), 'Expanded media must play');
+      await expandedVideo.evaluate(element => element.pause());
+      check('enlarged preview plays the original local video', await expandedVideo.getAttribute('src') === await preview.getAttribute('src'));
+      await capture(page, 'fixture-expanded-video');
+      await page.keyboard.press('Escape');
+      await lightbox.waitFor({ state: 'hidden' });
+      check('closing the expanded video restores the original preview controls', await enlarge.evaluate(node => node === document.activeElement));
       await page.getByTestId('studio-title').focus();
       check('title supports keyboard focus after selecting media', await page.getByTestId('studio-title').evaluate(element => element === document.activeElement));
+      check('editor field focus uses one blue keyboard outline', await page.getByTestId('studio-title').evaluate(element => {
+        const style = getComputedStyle(element);
+        return style.outlineColor === 'rgb(0, 102, 204)' && style.outlineWidth === '2px' && style.boxShadow === 'none';
+      }));
       await page.keyboard.press('Tab');
       check('keyboard advances from title without leaving document', await page.evaluate(() => document.activeElement !== document.body));
       await page.getByTestId('studio-cover-input').setInputFiles(cover);
@@ -559,7 +699,7 @@ export async function main(args = process.argv.slice(2)) {
       check('cancelling review makes zero plugin publication calls', await page.evaluate(() => window.__studioVerification.pluginPublishCalls) === 0);
       await page.getByTestId('studio-title').fill('重新核对修改后的标题');
       await page.getByTestId('studio-nav-overview').click();
-      check('leaving composer preserves this in-memory draft', await page.getByTestId('studio-overview').getByText('重新核对修改后的标题', { exact: true }).isVisible());
+      check('leaving composer preserves this in-memory draft', await page.getByTestId('studio-overview').getByRole('button', { name: /重新核对修改后的标题/u }).isVisible());
       await page.getByTestId('studio-compose-tab').click(); await step(page, 3);
       await page.getByTestId('studio-publish-button').click(); await dialog.waitFor();
       check('a new review reflects edited content and does not reuse cancelled title', (await dialog.innerText()).includes('重新核对修改后的标题') && !(await dialog.innerText()).includes('本机真实短视频预览'));
@@ -759,12 +899,21 @@ export async function main(args = process.argv.slice(2)) {
     });
     for (const mode of ['unready', 'failure']) await scenario(`fixture-${mode}`, 'GET-fixture-ui-only', async () => {
       const { page, context } = await open(`fixture-${mode}`, mode);
+      if (mode === 'failure') {
+        const panel = page.getByTestId('studio-workspace-error');
+        await panel.waitFor();
+        check('workspace read failure offers a retry', await panel.getByRole('button', { name: '重新读取' }).isEnabled());
+        await panel.getByRole('button', { name: '重新读取' }).click();
+        await panel.waitFor();
+        check('failed retry keeps the error visible and the final publish dialog closed', await panel.isVisible() && !await page.getByTestId('studio-confirm-dialog').count());
+        await layout(page, mode); await capture(page, 'fixture-failure'); await context.close(); contexts.delete(context); return;
+      }
       await noInitialImports(page, `fixture-${mode}`);
       await compose(page, 'text');
       check(`${mode} still shows manual editor`, await page.getByTestId('studio-title').isVisible() && await page.getByTestId('studio-body').isVisible());
       check(`${mode} cannot skip the empty draft to final publication`, await page.getByTestId('studio-step-3').isDisabled() && await page.getByTestId('studio-confirm-dialog').count() === 0);
       const text = await studio(page).innerText();
-      check(`${mode} explains unavailable service`, /未开放|不可用|尚未|未就绪|暂时|读取失败|连接失败/u.test(text));
+      check(`${mode} explains unavailable service`, /未开放|不可用|尚未|未就绪|暂时|暂不能提交发布|读取失败|连接失败/u.test(text));
       if (mode === 'unready') {
         const notice = page.getByTestId('studio-publish-notice');
         check('closed execution ignores a contradictory stale announcement', await notice.getAttribute('data-execution') === 'disabled' && /当前仅可保存草稿/u.test(await notice.innerText()) && !/执行已开启|故意冲突/u.test(await notice.innerText()));
@@ -772,13 +921,27 @@ export async function main(args = process.argv.slice(2)) {
       await layout(page, mode); await capture(page, `fixture-${mode}`); await context.close(); contexts.delete(context);
     });
     for (const theme of ['soft-white', 'crystal-aurora', 'lattice']) await scenario(`fixture-theme-isolation-${theme}`, 'GET-fixture-ui-only', async () => {
-      const scenarioId = `fixture-theme-${theme}`, hostMode = theme === 'lattice' ? 'dark' : 'light';
+      const scenarioId = `fixture-theme-${theme}`, hostMode = theme === 'soft-white' ? 'light' : 'dark';
       const { page, context } = await open(scenarioId, 'ready', theme); await noInitialImports(page, scenarioId);
       await headingReadability(page, `${theme} overview`); await capture(page, `fixture-theme-${theme}-overview`);
       await compose(page, 'text');
       const preferences = await page.evaluate(() => ({ theme: localStorage.getItem('user_theme_preference'), mode: localStorage.getItem('user_theme_mode_preference') }));
       check(`${theme}: studio preserves the host theme and mode`, preferences.theme === theme && preferences.mode === hostMode, preferences);
-      check(`${theme}: studio has scoped light colors`, await studio(page).evaluate(element => getComputedStyle(element).colorScheme === 'light'));
+      check(`${theme}: studio stays white with blue actions across host themes`, await studio(page).evaluate((element, selected) => {
+        const host = document.documentElement, studioStyle = getComputedStyle(element);
+        const activeTab = element.querySelector('[aria-current="page"]');
+        if (!activeTab) return false;
+        const color = getComputedStyle(activeTab).color;
+        const context = document.createElement('canvas').getContext('2d');
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+        const sidebar = element.querySelector('aside');
+        return host.dataset.theme === selected && studioStyle.colorScheme === 'light'
+          && studioStyle.backgroundColor === 'rgb(255, 255, 255)'
+          && !!sidebar && getComputedStyle(sidebar).backgroundColor === 'rgb(255, 255, 255)'
+          && blue > green && green > red;
+      }, theme));
       report.typography.push({ theme, hostMode, elements: await page.evaluate(() => ['publishing-studio', 'studio-title', 'studio-body'].map(testid => { const element = document.querySelector(`[data-testid="${testid}"]`), style = getComputedStyle(element); return { testid, fontFamily: style.fontFamily, fontSize: style.fontSize, fontWeight: style.fontWeight, lineHeight: style.lineHeight, color: style.color, textFillColor: style.webkitTextFillColor, backgroundColor: style.backgroundColor }; })) });
       await headingReadability(page, `${theme} compose`); await layout(page, theme); await capture(page, `fixture-theme-${theme}-compose`);
       await page.getByTestId('studio-nav-overview').click(); await page.getByTestId('studio-import-button').click(); await page.getByTestId('studio-import-dialog').waitFor();

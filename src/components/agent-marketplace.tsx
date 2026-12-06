@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/dialog";
 import { DEFAULT_CARD_LAYOUT, type Agent, type PresetField, type CardLayout, getTitleFontFamily } from "@/types/coze";
 import { getClientBootstrapAgentCatalog, getClientBootstrapLayout, invalidateClientBootstrapLayout } from "@/lib/client-bootstrap-cache";
+import "./marketplace-refinement.css";
 
 // 卡片标题默认字体：无衬线栈（衬线宋体与卡片 UI 风格割裂，仅当布局编辑器显式选字体时才用所选）
 const CARD_TITLE_FONT_FAMILY = "'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
@@ -512,6 +513,8 @@ export function AgentMarketplace() {
 
   // 滑动指示器（智音工坊风格）
   const navContainerRef = useRef<HTMLDivElement>(null);
+  const categoryRailRef = useRef<HTMLDivElement>(null);
+  const catalogSearchRef = useRef<HTMLInputElement>(null);
   const [navIndicator, setNavIndicator] = useState({ left: 0, width: 0, visible: false });
   const [navOverflow, setNavOverflow] = useState({ available: false, canScrollLeft: false, canScrollRight: false });
   const [pendingNavKey, setPendingNavKey] = useState<string | null>(null);
@@ -1467,6 +1470,32 @@ export function AgentMarketplace() {
   const cl = resolveMarketplaceCard(layoutConfig, storedLayoutKey);
   const nl = compactMarketplaceNavigation(layoutConfig.nav);
   const cal = layoutConfig.category;
+  const refineCatalog = view === "marketplace" && !editMode;
+  useEffect(() => {
+    const rail = categoryRailRef.current;
+    if (!rail || !refineCatalog) return;
+
+    const buttons = rail.querySelectorAll<HTMLButtonElement>("button[data-agent-category]");
+    const updateMarker = () => {
+      const active = rail.querySelector<HTMLButtonElement>("button[data-agent-category][aria-pressed='true']");
+      if (!active || !rail.offsetWidth) {
+        rail.style.setProperty("--category-marker-width", "0px");
+        return;
+      }
+      const railBox = rail.getBoundingClientRect();
+      const activeBox = active.getBoundingClientRect();
+      const scale = railBox.width / rail.offsetWidth || 1;
+      rail.style.setProperty("--category-marker-offset", `${(activeBox.left - railBox.left) / scale}px`);
+      rail.style.setProperty("--category-marker-width", `${activeBox.width / scale}px`);
+    };
+    updateMarker();
+
+    const observer = new ResizeObserver(updateMarker);
+    observer.observe(rail);
+    buttons.forEach(button => observer.observe(button));
+    return () => observer.disconnect();
+  }, [activeCategory, refineCatalog, visibleCatKeys]);
+
   const clampUiNumber = (value: unknown, minimum: number, maximum: number, fallback: number) => {
     const numeric = Number(value);
     return Math.min(maximum, Math.max(minimum, Number.isFinite(numeric) ? numeric : fallback));
@@ -1724,7 +1753,7 @@ export function AgentMarketplace() {
   }
 
   return (
-    <div data-marketplace-layout={layoutCategoryKey || "global"} data-card-shadow={String(cl.showShadow)}
+    <div data-marketplace-layout={layoutCategoryKey || "global"} data-catalog-refinement={refineCatalog ? "app" : undefined} data-card-shadow={String(cl.showShadow)}
       data-card-fill={Boolean(cl.cardBg || cl.opacity !== 100)} data-custom-card-bg={cl.cardBg ? "true" : undefined}
       className="marketplace-shell voice-studio-root vs-workbench h-full flex flex-col overflow-hidden bg-[var(--background)]" style={marketplaceShellStyle}>
       {/* 编辑模式顶部保存栏 */}
@@ -2280,7 +2309,8 @@ export function AgentMarketplace() {
             </select>
           )}
           <ScrollArea type="auto" className="marketplace-category-scroll min-w-0 flex-1">
-            <div className="flex items-center pb-1.5" style={{ gap: `${cal.tagGap}px` }}>
+            <div ref={categoryRailRef} className="catalog-category-track flex items-center pb-1.5" style={{ gap: `${cal.tagGap}px` }}>
+              {refineCatalog && <span className="catalog-category-indicator" aria-hidden="true" />}
               {(() => {
                 const catMap = new Map(categories.map(c => [c.key, c]));
                 return visibleCatKeys.filter(k => catMap.has(k)).map((catKey) => {
@@ -2398,12 +2428,22 @@ export function AgentMarketplace() {
           <div className="marketplace-search relative w-60 shrink-0">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted-foreground)]" />
             <Input
+              ref={catalogSearchRef}
               aria-label="搜索应用"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="搜索应用..."
               className="pl-9 bg-[var(--background)] border-[var(--border)] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] h-10 rounded-lg text-[14px] focus-visible:ring-[var(--primary)]"
             />
+            {refineCatalog && searchQuery && <button
+              type="button"
+              className="catalog-search-clear"
+              aria-label="清空搜索"
+              onClick={() => {
+                setSearchQuery("");
+                catalogSearchRef.current?.focus();
+              }}
+            ><X size={15} aria-hidden="true" /></button>}
           </div>
         </div>
       </div>}
@@ -2705,7 +2745,9 @@ export function AgentMarketplace() {
                     className="marketplace-agent-title truncate leading-snug"
                     title={displayName}
                     style={{
-                      fontFamily: cl.titleFontFamily ? (getTitleFontFamily(cl.titleFontFamily) || CARD_TITLE_FONT_FAMILY) : CARD_TITLE_FONT_FAMILY,
+                      fontFamily: cl.titleFontFamily
+                        ? (getTitleFontFamily(cl.titleFontFamily) || CARD_TITLE_FONT_FAMILY)
+                        : `var(--catalog-ui-font, ${CARD_TITLE_FONT_FAMILY})`,
                       fontSize: `${cl.titleFontSize}px`,
                       fontWeight: cl.titleFontWeight,
                       color: cl.titleColor || "var(--foreground)",
@@ -2805,7 +2847,7 @@ export function AgentMarketplace() {
                         void refreshAgentFavorites();
                         return;
                       }
-                      void toggleAgentFavorite(agent.id).catch(() => undefined);
+                      void toggleAgentFavorite(agent.id).catch(() => toast.error("收藏状态更新失败，请重试"));
                     }}
                     className={`absolute right-2 top-2 z-30 inline-flex h-8 w-8 items-center justify-center rounded-lg border shadow-sm backdrop-blur-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] ${favoriteAgentIds.has(agent.id)
                       ? "border-rose-400/45 bg-rose-500/18 text-rose-400 hover:bg-rose-500/28"

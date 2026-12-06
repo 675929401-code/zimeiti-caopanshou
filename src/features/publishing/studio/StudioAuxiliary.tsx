@@ -5,7 +5,7 @@ import { FileImage, FileText, Film, Link2, Loader2, Plug, RefreshCw, Users } fro
 import { AppScopedLink } from "@/components/app-scoped-link";
 import type { PublishingStudioController, StudioPlatform } from "./types";
 import { dateText, StudioDialog } from "./StudioPrimitives";
-import { AccountMark } from "./StudioPresentation";
+import { AccountMark, StudioPlatformMark, platformAccountStatus } from "./StudioPresentation";
 import { publishingPluginSetupHints, type PublishingPluginControl, type PublishingPluginState } from "./usePublishingPlugin";
 import styles from "./Studio.module.css";
 
@@ -23,9 +23,9 @@ export function PluginStatusPanel({ state, version, onCheck }: { state: Publishi
   </details>;
 }
 
-export function AccountsPanel({ work, plugin }: { work: PublishingStudioController; plugin: PublishingPluginControl }) {
+export function AccountsPanel({ work, plugin, platform }: { work: PublishingStudioController; plugin: PublishingPluginControl; platform?: StudioPlatform }) {
   const [pluginTarget, setPluginTarget] = useState<{ key: string; name: string } | null>(null);
-  const visiblePlatforms = work.platforms;
+  const visiblePlatforms = platform ? [platform] : work.platforms;
   function connectBrowser(platform: { key: string; name: string }) {
     if (plugin.state !== "present") setPluginTarget(platform);
     else void work.connectAccount(platform.key, "browser_plugin");
@@ -42,7 +42,7 @@ export function AccountsPanel({ work, plugin }: { work: PublishingStudioControll
     {work.workspace.loading ? (
       <div className={styles.loading}><Loader2 size={19} className={styles.spin} />正在读取发布服务…</div>
     ) : visiblePlatforms.length ? (
-      <div className={styles.platformGrid}>
+      <div className={styles.platformGrid} data-single-platform={!!platform || undefined}>
         {visiblePlatforms.map(platform => (
           <PlatformAccountCard key={platform.key} platform={platform} work={work} pluginState={plugin.state} onConnectBrowser={() => connectBrowser(platform)} />
         ))}
@@ -69,10 +69,8 @@ function PlatformAccountCard({ platform, work, pluginState, onConnectBrowser }: 
   const browserChannel = platform.channels?.some(channel => channel.transport === "browser_plugin" && channel.connectionAllowed);
   const browserOnly = !officialChannel && (browserChannel || (!platform.channels && platform.transport === "browser_plugin"));
   const canConnect = platform.connectionAllowed;
-  const needsAuthorization = accounts.some(account => account.status !== "ready" || (account.kind === "browser" && pluginState !== "present" && pluginState !== "checking"));
-  const hasOfficialConnection = accounts.some(account => account.kind !== "browser" && account.status === "ready");
-  const state = needsAuthorization ? "attention" : hasOfficialConnection ? "connected" : accounts.length ? "saved" : "unconnected";
-  const summary = accounts.length ? accounts.length + " 个账号" : canConnect ? "未连接" : platform.executionBlocked ? "尚未接入" : "不可用";
+  const { state, label } = platformAccountStatus(platform, accounts, pluginState);
+  const summary = accounts.length ? accounts.length + " 个账号" : label;
 
   const emptyTitle = !canConnect ? "连接通道" : browserOnly ? "浏览器插件" : "官方授权";
   const emptyDetail = !canConnect
@@ -87,7 +85,7 @@ function PlatformAccountCard({ platform, work, pluginState, onConnectBrowser }: 
   return (
     <section className={styles.platformCard} data-state={state} data-testid={'studio-platform-' + platform.key} aria-label={platform.name}>
       <header className={styles.platformCardHeader}>
-        <span className={styles.accountMark} aria-hidden="true">{platform.name.slice(0, 1)}</span>
+        <StudioPlatformMark platform={platform.key} />
         <h2>{platform.name}</h2>
         <span className={styles.platformConnectionState}>{summary}</span>
       </header>

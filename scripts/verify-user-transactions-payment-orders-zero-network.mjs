@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url);
 require('tsx/cjs');
 const wallet = require('../src/lib/member-wallet-history.ts');
 const publicBilling = require('../src/lib/public-billing-explanation.ts');
+const beijingDate = require('../src/lib/server/beijing-date-boundary.ts');
 const { NextRequest, NextResponse } = require('next/server');
 const source = readFileSync(new URL('../src/app/api/user/transactions/route.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
@@ -45,7 +46,7 @@ const rows = {
   video_models: [{ id: 'pm_fixture', name: 'Fixture video' }],
   users: [{ id: OWNER, credits: 350, cash_balance: 10.25 }, { id: OTHER, credits: 9000, cash_balance: 900 }],
 };
-const paymentColumns = new Set(['id', 'type', 'amount', 'status', 'payment_method', 'credits_amount', 'trade_order_id', 'paid_at', 'created_at']);
+const paymentColumns = new Set(['id', 'type', 'amount', 'status', 'payment_method', 'credits_amount', 'trade_order_id', 'paid_at', 'created_at', 'membership_name:membership_snapshot->>name', 'membership_review_code']);
 let networkCalls = 0;
 
 function fixture({ actorId = OWNER, paymentError = null, paymentThrows = false, token = 'fixture-valid' } = {}) {
@@ -57,7 +58,13 @@ function fixture({ actorId = OWNER, paymentError = null, paymentThrows = false, 
     eq(column, value) { this.filters.push({ kind: 'eq', column, value }); return this; }
     in(column, value) { this.filters.push({ kind: 'in', column, value }); return this; }
     not(column, operator, value) { assert.equal(operator, 'like'); this.filters.push({ kind: 'not-like', column, value }); return this; }
+    or(condition) {
+      assert.equal(condition, 'metadata->>source.is.null,metadata->>source.not.in.(' + wallet.WALLET_GIFT_SOURCES.join(',') + ')');
+      this.filters.push({ kind: 'cash-recharge-source' });
+      return this;
+    }
     gte(column, value) { this.filters.push({ kind: 'gte', column, value }); return this; }
+    lt(column, value) { this.filters.push({ kind: 'lt', column, value }); return this; }
     lte(column, value) { this.filters.push({ kind: 'lte', column, value }); return this; }
     gt(column, value) { this.filters.push({ kind: 'gt', column, value }); return this; }
     limit(count) { this.maximum = count; return this; }
@@ -80,7 +87,9 @@ function fixture({ actorId = OWNER, paymentError = null, paymentThrows = false, 
         if (kind === 'eq') return row[column] === value;
         if (kind === 'in') return value.includes(row[column]);
         if (kind === 'gt') return row[column] > value;
+        if (kind === 'cash-recharge-source') return !wallet.WALLET_GIFT_SOURCES.includes(row.metadata?.source);
         if (kind === 'gte') return row[column] >= value;
+        if (kind === 'lt') return row[column] < value;
         if (kind === 'lte') return row[column] <= value;
         assert.equal(kind, 'not-like'); assert.ok(value.endsWith('%'));
         return row[column] != null && !String(row[column]).startsWith(value.slice(0, -1));
@@ -99,7 +108,12 @@ function fixture({ actorId = OWNER, paymentError = null, paymentThrows = false, 
     'next/server': { NextResponse },
     '@/lib/member-wallet-history': wallet,
     '@/lib/public-billing-explanation': publicBilling,
-    '@/lib/auth': { getTokenFromHeaders: headers => headers.get('authorization')?.replace(/^Bearer /u, '') || null, verifyToken: async value => value === 'fixture-valid' ? { userId: actorId } : null },
+    '@/lib/server/beijing-date-boundary': beijingDate,
+    '@/lib/current-api-user': {
+      authorizeCurrentApiUser: async request => request.headers.get('authorization') === 'Bearer fixture-valid'
+        ? { ok: true, user: { userId: actorId } }
+        : { ok: false, response: NextResponse.json({ error: '请先登录' }, { status: 401 }) },
+    },
     '@/storage/database/supabase-client': { getSupabaseAdminClient: () => { clientCalls++; return { from: table => new Query(table) }; } },
   };
   const module = { exports: {} };
@@ -140,7 +154,7 @@ for (const [scenario, totals] of Object.entries(expectedTotals)) {
   assert.equal(transactions.some(row => row.id === 'cash-video'), type !== 'credits' && transactionType !== 'recharge');
   const times = transactions.map(row => row.createdAt);
   assert.deepEqual(times, [...times].sort().reverse());
-  assert.deepEqual(summary, { totalCreditsRecharged: 500, totalCreditsConsumed: 7, creditBalance: 350, totalCashRecharged: 20, totalCashConsumed: 2.85, cashBalance: 10.25 });
+  assert.deepEqual(summary, { totalCreditsRecharged: 500, totalCreditsConsumed: 7, totalCreditsGifted: 0, creditBalance: 350, totalCashRecharged: 20, totalCashConsumed: 2.85, totalCashGifted: 0, cashBalance: 10.25 });
   const paymentQueries = test.queries.filter(query => query.table === 'payment_orders');
   assert.equal(paymentQueries.length, transactionType === 'consume' ? 0 : 1);
   if (transactionType !== 'consume') {
@@ -168,9 +182,34 @@ const datedResult = await dated.run('type=cash&transactionType=recharge&dateFrom
 assert.equal(datedResult.status, 200); assert.equal(datedResult.body.data.pagination.paymentTotal, 1);
 assert.equal(datedResult.body.data.transactions.some(row => row.id === 'payment-old'), false);
 const paymentDateFilters = dated.queries.find(query => query.table === 'payment_orders').filters;
-assert.ok(paymentDateFilters.some(filter => filter.kind === 'gte' && filter.column === 'created_at' && filter.value === '2026-10-09'));
-assert.ok(paymentDateFilters.some(filter => filter.kind === 'lte' && filter.value === '2026-10-10T23:59:59'));
+assert.ok(paymentDateFilters.some(filter => filter.kind === 'gte' && filter.column === 'created_at' && filter.value === '2026-10-08T16:00:00.000Z'));
+assert.ok(paymentDateFilters.some(filter => filter.kind === 'lt' && filter.column === 'created_at' && filter.value === '2026-10-10T16:00:00.000Z'));
 checks.push('payment-order-date-window-kept');
+
+const edgePayments = [
+  owned('payment-last-ms', { type:'cash', amount:'1.00', status:'paid', created_at:'2026-10-10T15:59:59.999Z' }),
+  owned('payment-next-day', { type:'cash', amount:'1.00', status:'paid', created_at:'2026-10-10T16:00:00.000Z' }),
+  owned('payment-first-ms', { type:'cash', amount:'1.00', status:'paid', created_at:'2026-10-09T16:00:00.000Z' }),
+  owned('payment-before-day', { type:'cash', amount:'1.00', status:'paid', created_at:'2026-10-09T15:59:59.999Z' }),
+];
+const baseFixtureCount = rows.payment_orders.length;
+rows.payment_orders.push(...edgePayments);
+try {
+  const sameDay = await fixture().run('type=cash&transactionType=recharge&dateFrom=2026-10-10&dateTo=2026-10-10');
+  assert.equal(sameDay.status, 200);
+  assert.equal(sameDay.body.data.pagination.paymentTotal, 3);
+  const ids = sameDay.body.data.transactions.filter(item => item.category === 'payment').map(item => item.id);
+  assert.deepEqual(ids, ['payment-last-ms', 'payment-cash', 'payment-first-ms']);
+} finally {
+  rows.payment_orders.splice(baseFixtureCount);
+}
+for (const dates of ['dateFrom=2026-02-30','dateTo=unexpected','dateFrom=2026-10-11&dateTo=2026-10-10']) {
+  const test = fixture();
+  const result = await test.run(dates);
+  assert.equal(result.status, 400);
+  assert.equal(test.clientCalls(), 0);
+}
+checks.push('beijing-day-boundaries-include-final-millisecond-and-reject-invalid-ranges');
 
 for (const options of [{ paymentError: { code: '42703', message: 'fixture-private-db-detail' } }, { paymentThrows: true }]) {
   const test = fixture(options), result = await test.run('type=all&transactionType=recharge');

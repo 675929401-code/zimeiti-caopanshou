@@ -3,10 +3,7 @@ import { invalidatePlatformSettingsRuntimeCaches } from "@/lib/server/platform-s
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 import { isReservedPlatformSettingKey } from "@/lib/server/platform-settings-reserved";
 import {
-  DEFAULT_MODE_PREFERENCE,
-  DEFAULT_THEME,
-  normalizeTheme,
-  normalizeThemeModePreference,
+  normalizePlatformAppearance,
 } from "@/lib/themes";
 import {
   isBlankOrMaskedSecret,
@@ -127,12 +124,9 @@ function buildPublicSettingsDto(
     publicSettings[item.setting_key as PublicDatabaseSettingKey] = sanitizeValue(item.setting_value);
   }
 
-  const storedTheme = publicSettings.theme || null;
-  const storedMode = publicSettings.theme_mode || null;
   const settings: PublicSettingsDto = {
     ...publicSettings,
-    theme: storedTheme ? normalizeTheme(storedTheme) : DEFAULT_THEME,
-    theme_mode: normalizeThemeModePreference(storedMode) || DEFAULT_MODE_PREFERENCE,
+    ...normalizePlatformAppearance(publicSettings.theme, publicSettings.theme_mode),
     ...platformBrandingLegacyCompatibilitySettings(branding),
   };
 

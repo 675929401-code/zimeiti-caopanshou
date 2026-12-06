@@ -30,8 +30,21 @@
   -webkit-backdrop-filter: blur(26px) saturate(1.14);
 }
 
+html[data-theme="lattice"][data-mode="dark"] [data-chat-surface="unified-glass"] {
+  --chat-stage: var(--lattice-workbench-light), var(--lattice-workbench-canvas);
+  --chat-sheet: rgb(34 46 64 / 48%);
+  --chat-sheet-strong: rgb(38 50 70 / 65%);
+  --chat-glass-composer: linear-gradient(145deg, rgb(38 50 70 / 86%), rgb(27 35 48 / 88%));
+  --chat-glass-border: rgb(150 191 224 / 22%);
+  --chat-glass-border-strong: rgb(157 196 255 / 38%);
+  --chat-fog-left: rgb(62 137 162 / 10%);
+  --chat-fog-right: rgb(78 98 162 / 10%);
+  --chat-text: var(--lattice-workbench-ink);
+  --chat-muted: var(--lattice-workbench-muted);
+}
+
 html[data-theme="soft-white"] [data-chat-surface="unified-glass"] {
-  --chat-stage: linear-gradient(142deg, rgba(248, 252, 249, .84), rgba(243, 249, 247, .78));
+  --chat-stage: var(--soft-white-workspace-light), var(--soft-white-workspace-paper);
   --chat-sheet: rgba(255, 255, 255, .44);
   --chat-sheet-strong: rgba(255, 255, 255, .64);
   /* Accepted R598 soft-white composer: preserve the original surface verbatim. */
@@ -313,6 +326,11 @@ html[data-theme] [data-chat-surface="unified-glass"] .chat-message-row-user:hove
   font-family: var(--chat-font);
   font-weight: 660;
   letter-spacing: -.015em;
+}
+
+[data-chat-surface="unified-glass"] .chat-message-bubble-assistant .render-layer
+  :is(p, li, h1, h2, h3, h4, h5, h6, th, td):not(:where(pre *, code *, .code-block-wrapper *)):not(:has(pre, .code-block-wrapper, button)) {
+  font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif;
 }
 
 [data-chat-surface="unified-glass"] .chat-message-bubble-assistant .markdown-body :where(blockquote, table, pre, .code-block-wrapper) {

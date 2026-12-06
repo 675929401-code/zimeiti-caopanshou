@@ -50,13 +50,15 @@ import {
   platformBrandLogoUrl,
   usePlatformBranding,
 } from "@/hooks/use-platform-branding";
-import { FileText, ArrowLeft, User, Search, Wallet, MessageSquare } from "lucide-react";
+import { FileText, ArrowLeft, User, Search, Trash2, Wallet, MessageSquare } from "lucide-react";
 
 import type { OutputStyle } from "@/types/coze";
 import type { PresetTemplateField } from "@/components/preset-template-editor";
 import type { PromptVersionHistoryHandle } from "@/components/prompt-version-history";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { AdminSearchField } from "./admin-search-field";
 import { WalletReviewDialog, type WalletReview } from "@/components/admin/wallet-review-dialog";
 import { normalizeRechargeAmount, rechargeCreditsForAmount } from "@/lib/recharge-amount";
 import StoryboardDirectorContractEditor from "@/components/admin/StoryboardDirectorContractEditor";
@@ -532,7 +534,7 @@ function normalizePlatformThemeMode(themeValue: string, _themeModeValue: string)
 
 type Tab = "operating-dashboard" | "super-admin" | "workspace-models" | "publishing" | "agents" | "trash" | "users" | "feedback" | "invitations" | "credits" | "offline-payments" | "general" | "theme" | "connection" | "layout" | "models" | "announcements" | "security" | "guard-logs" | "login-logs" | "benefit-packages" | "cami" | "aiweb-import" | "payment" | "billing-audit" | "white-label";
 type UserSubTab = "members" | "recharge" | "consumption" | "chats";
-type MemberFilter = "students" | "admins" | "all";
+type MemberFilter = "students" | "admins" | "all" | "fixtures";
 type MembershipStatusFilter = "any" | "inactive" | "trial" | "active" | "expired";
 const MEMBERS_PER_PAGE = 20;
 
@@ -3216,8 +3218,9 @@ export default function AdminPage() {
   const [financeOrder, setFinanceOrder] = useState("");
   const [workspaceProject, setWorkspaceProject] = useState<WorkspaceProjectId>("storyboard");
   const mainScrollRef = useRef<HTMLElement>(null);
+  const [navSearch, setNavSearch] = useState("");
   useEffect(() => {
-    if (activeTab === "workspace-models") mainScrollRef.current?.scrollTo({ top: 0 });
+    mainScrollRef.current?.scrollTo({ top: 0 });
   }, [activeTab, workspaceProject]);
   const [importMode, setImportMode] = useState<"aiweb" | "coze">("aiweb");
   const [userSubTab, setUserSubTab] = useState<UserSubTab>("members");
@@ -3321,6 +3324,19 @@ export default function AdminPage() {
   const [memberPage, setMemberPage] = useState(1);
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
   const [userSearch, setUserSearch] = useState("");
+  const memberPageBeforeSearch = useRef<number | null>(null);
+  const [memberDeleteTarget, setMemberDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const memberDeleteTriggerRef = useRef<HTMLElement | null>(null);
+  const updateMemberSearch = (value: string) => {
+    if (value.trim()) {
+      if (!userSearch.trim()) memberPageBeforeSearch.current = memberPage;
+      setMemberPage(1);
+    } else {
+      setMemberPage(memberPageBeforeSearch.current ?? memberPage);
+      memberPageBeforeSearch.current = null;
+    }
+    setUserSearch(value);
+  };
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [viewingPromptAgentId, setViewingPromptAgentId] = useState("");
   const [viewingAgentPrompt, setViewingAgentPrompt] = useState<string | null>(null);
@@ -3402,6 +3418,7 @@ export default function AdminPage() {
     const nextTab = visibleAdminTabSet.has(tab) ? tab : firstAllowedTab;
     if (!nextTab) return;
     if (nextTab !== activeTab && !confirmLeaveWithChanges(nextTab !== "workspace-models")) return;
+    setNavSearch("");
     setActiveTab(nextTab);
     if (nextTab === "users") setUserSubTab("members");
     const url = new URL(window.location.href);
@@ -3464,6 +3481,7 @@ export default function AdminPage() {
       ? requestedProject
       : (visibleWorkspaceProjectIds[0] || "storyboard");
     if ((activeTab !== "workspace-models" || nextProject !== workspaceProject) && !confirmLeaveWithChanges(false)) return;
+    setNavSearch("");
     setActiveTab("workspace-models");
     setWorkspaceProject(nextProject);
     const url = new URL(window.location.href);
@@ -3858,6 +3876,7 @@ export default function AdminPage() {
   const memberWorkspaceRef = useRef<HTMLDivElement | null>(null);
   const memberListViewSnapshotRef = useRef<MemberListViewSnapshot | null>(null);
   const adminUserDeleteVerificationRef = useRef<AdminUserDeleteVerification | null>(null);
+  const deletingUserIdsRef = useRef(new Set<string>());
   const [deletingUserIds, setDeletingUserIds] = useState<string[]>([]);
   const [pendingWalletAttempts, setPendingWalletAttempts] = useState<PendingAdminWalletAttempt[]>([]);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -4409,10 +4428,10 @@ export default function AdminPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadAdminAccess, router, token]);
 
-  const loadUsers = useCallback(async (): Promise<boolean> => {
+  const loadUsers = useCallback(async ({ background = false } = {}): Promise<boolean> => {
     if (!token) return false;
     const requestSequence = ++usersRequestSequenceRef.current;
-    setMemberDirectoryState("loading");
+    if (!background) setMemberDirectoryState("loading");
     try {
       // Complete directory shared by the member list and the account selectors.
       const directory = new Map<string, UserInfo>();
@@ -4977,17 +4996,21 @@ export default function AdminPage() {
   }, [token]);
 
   useEffect(() => {
-    if (activeTab !== "layout" || !sensitiveUnlocked || !hasBrandSettingsPermission) return;
+    if (activeTab !== "layout" || !sensitiveUnlocked || !hasBrandSettingsPermission || !token) return;
     const controller = new AbortController();
-    void fetch("/api/settings/layout?view=categories", { headers: authHeaders, cache: "no-store", signal: controller.signal }).then(async response => {
+    void fetch("/api/settings/layout?view=categories", {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+      signal: controller.signal,
+    }).then(async response => {
       if (!response.ok) return;
       const data = await response.json();
-      if (Array.isArray(data.categories)) setLayoutCategories(data.categories.filter(
+      if (!controller.signal.aborted && Array.isArray(data.categories)) setLayoutCategories(data.categories.filter(
         (item: { id?: string; name?: string }) => typeof item.id === "string" && typeof item.name === "string",
       ));
     }).catch(() => {});
     return () => controller.abort();
-  }, [activeTab, sensitiveUnlocked, hasBrandSettingsPermission, authHeaders]);
+  }, [activeTab, sensitiveUnlocked, hasBrandSettingsPermission, token]);
 
   const canConfigureOpPassword = hasSecuritySettingsPermission && adminAccess?.access.adminLevel === "super_admin";
   useEffect(() => {
@@ -5394,39 +5417,71 @@ export default function AdminPage() {
     name: string,
     verification: AdminUserDeleteVerification,
   ) => {
-    if (deletingUserIds.includes(userId)) return;
-    setDeletingUserIds((current) => current.includes(userId) ? current : [...current, userId]);
+    if (deletingUserIdsRef.current.has(userId)) return;
+    deletingUserIdsRef.current.add(userId);
+    setDeletingUserIds((current) => [...current, userId]);
+    const applyDeletion = () => {
+      usersRequestSequenceRef.current += 1;
+      setUsers((current) => current.filter((user) => user.id !== userId));
+      setExpandedMemberId((current) => current === userId ? null : current);
+      if (memberContextId === userId) clearMemberContext();
+      setMemberDirectoryState("ready");
+      showSuccessAndSync(`已删除「${name}」`);
+      void loadUsers({ background: true });
+    };
+
     try {
       const res = await fetch(`/api/admin/users?id=${encodeURIComponent(userId)}`, {
         method: "DELETE",
-        headers: {
-          ...authHeaders,
-          "x-admin-user-delete-reauth": verification.token,
-        },
+        headers: { ...authHeaders, "x-admin-user-delete-reauth": verification.token },
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        if (data.code === "ADMIN_USER_DELETE_REAUTH_REQUIRED") {
-          adminUserDeleteVerificationRef.current = null;
-        }
-        showMessage("error", data.error || "删除失败");
+      if (res.ok && data.success === true) {
+        applyDeletion();
         return;
       }
-
-      // Invalidate every older list request before applying the successful
-      // deletion locally. This keeps remaining members visible immediately,
-      // even if an earlier GET finishes after the DELETE.
-      usersRequestSequenceRef.current += 1;
-      setUsers((current) => current.filter((user) => user.id !== userId));
-      setExpandedMemberId(null);
-      showSuccessAndSync(`已删除「${name}」，其他会员已同步显示`);
-      await loadUsers();
+      if (data.code === "ADMIN_USER_DELETE_REAUTH_REQUIRED") {
+        adminUserDeleteVerificationRef.current = null;
+        requestMemberDeleteVerification(userId, name);
+        return;
+      }
+      if (!res.ok) {
+        showMessage("error", data.error || "暂时无法完成删除，请稍后重试");
+        return;
+      }
+      throw new Error("MEMBER_DELETION_RECEIPT_MISSING");
     } catch {
-      showMessage("error", "网络错误");
+      // A disconnected response can arrive after the server committed.
+      // Read the target once before reporting an uncertain outcome.
+      const current = await fetch(`/api/admin/users?user_id=${encodeURIComponent(userId)}&page_size=1`, {
+        headers: authHeaders,
+        cache: "no-store",
+        signal: AbortSignal.timeout(5000),
+      }).then(async (response) => response.ok ? await response.json() : null).catch(() => null);
+      if (current?.totalCount === 0 && Array.isArray(current.users) && current.users.length === 0) {
+        applyDeletion();
+      } else {
+        showMessage("error", current?.totalCount === 1 ? "账号仍在名单中，请重新删除" : "暂时无法确认删除结果，请稍后重试");
+      }
     } finally {
+      deletingUserIdsRef.current.delete(userId);
       setDeletingUserIds((current) => current.filter((id) => id !== userId));
     }
   };
+
+  function requestMemberDeleteVerification(userId: string, name: string) {
+    confirmWithPassword(
+      `删除用户「${name}」。账号将停用，账务记录将保留。验证后 10 分钟内可连续确认删除。`,
+      async (verification) => {
+        if (!verification) {
+          showMessage("error", "删除验证凭证缺失，请重新验证");
+          return;
+        }
+        void deleteUserWithVerification(userId, name, verification);
+      },
+      "admin_user_delete",
+    );
+  }
 
   const handleDeleteUser = (userId: string, name: string) => {
     if (!canDeleteMembers) {
@@ -5434,24 +5489,15 @@ export default function AdminPage() {
       return;
     }
     if (userId === currentUserId) { showMessage("error", "不能删除自己的账号"); return; }
+    if (deletingUserIdsRef.current.has(userId)) return;
     const cachedVerification = adminUserDeleteVerificationRef.current;
     if (cachedVerification && cachedVerification.expiresAt > Date.now() + 5_000) {
-      if (!confirm(`确认删除用户「${name}」？删除后其账号将无法恢复。`)) return;
-      void deleteUserWithVerification(userId, name, cachedVerification);
+      memberDeleteTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setMemberDeleteTarget({ id: userId, name });
       return;
     }
     adminUserDeleteVerificationRef.current = null;
-    confirmWithPassword(
-      `删除用户「${name}」；验证通过后 10 分钟内连续删除无需重复输入密码。`,
-      async (verification) => {
-        if (!verification) {
-          showMessage("error", "删除验证凭证缺失，请重新验证");
-          return;
-        }
-        await deleteUserWithVerification(userId, name, verification);
-      },
-      "admin_user_delete",
-    );
+    requestMemberDeleteVerification(userId, name);
   };
 
   const captureMemberListView = () => {
@@ -7254,10 +7300,24 @@ const handleDeleteCategory = async () => {
 
   const activeTabAllowed = visibleAdminTabSet.has(activeTab);
   const currentModule = ADMIN_PRIMARY_NAVIGATION.find(module => module.tabs.includes(activeTab));
+  const currentSectionIndex = currentModule ? ADMIN_NAV_SECTIONS.findIndex(section => section.roots.includes(currentModule.root)) : -1;
   const currentPageName = activeTab === "workspace-models"
     ? WORKSPACE_PROJECT_NAVIGATION.find(project => project.id === workspaceProject)?.label
     : currentModule?.tabs.length === 1 ? currentModule.title
       : ADMIN_SECONDARY_LABELS[activeTab] || ADMIN_TABS_BY_KEY.get(activeTab)?.label;
+
+  const navQuery = navSearch.trim().toLocaleLowerCase();
+  const navMatches = navQuery ? ADMIN_PRIMARY_NAVIGATION.flatMap(module =>
+    module.tabs.filter(tab => visibleAdminTabSet.has(tab)).map(tab => ({
+      key: tab as string,
+      label: ADMIN_SECONDARY_LABELS[tab] || ADMIN_TABS_BY_KEY.get(tab)?.label || module.title,
+      group: module.title,
+      open: () => openAdminTab(tab),
+    }))
+  ).concat(visibleAdminTabSet.has("workspace-models") ? WORKSPACE_PROJECT_NAVIGATION
+    .filter(project => visibleWorkspaceProjectSet.has(project.id))
+    .map(project => ({key: "project-" + project.id, label: project.label, group: project.group, open: () => openWorkspaceProject(project.id)})) : [])
+    .filter(item => (item.label + " " + item.group).toLocaleLowerCase().includes(navQuery)) : [];
 
   if (loading) {
     return (
@@ -7275,6 +7335,8 @@ const handleDeleteCategory = async () => {
   return (
     <div
       className={`admin-light-shell ${layoutStyles.shell} flex h-screen min-w-0 flex-col bg-[#f5f7fa] text-[#172033]`}
+      data-admin-refinement
+      data-admin-section={currentSectionIndex}
       data-admin-theme="soft-white"
       data-theme="soft-white"
       data-mode="light"
@@ -7286,6 +7348,29 @@ const handleDeleteCategory = async () => {
           onChanged={async () => { await loadAdminAccess(); }}
         />
       )}
+      <AlertDialog open={memberDeleteTarget !== null} onOpenChange={(open) => { if (!open) setMemberDeleteTarget(null); }}>
+        <AlertDialogContent className={layoutStyles.deleteDialog} onCloseAutoFocus={(event) => {
+          const trigger = memberDeleteTriggerRef.current;
+          if (trigger?.isConnected && !trigger.matches(":disabled")) {
+            event.preventDefault();
+            trigger.focus();
+          }
+        }}>
+          <AlertDialogTitle>删除会员？</AlertDialogTitle>
+          <AlertDialogDescription>「{memberDeleteTarget?.name}」将无法再登录。操作不可恢复，账务记录会保留。</AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction className={layoutStyles.deleteConfirm} data-variant="destructive" onClick={() => {
+              const target = memberDeleteTarget;
+              setMemberDeleteTarget(null);
+              if (!target || !canDeleteMembers) return;
+              const verification = adminUserDeleteVerificationRef.current;
+              if (verification && verification.expiresAt > Date.now() + 5_000) void deleteUserWithVerification(target.id, target.name, verification);
+              else handleDeleteUser(target.id, target.name);
+            }}>确认删除</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {/* Header */}
       <header className={`${layoutStyles.header} shrink-0 border-b border-[#e4e7ec] bg-white`}>
         <div className={`${layoutStyles.headerRow} flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between`}>
@@ -7310,7 +7395,7 @@ const handleDeleteCategory = async () => {
                 </nav>}
               </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <div className={layoutStyles.headerActions}>
             {/* 全局后台操作 */}
             {canViewBilling && (
               <Link
@@ -7331,13 +7416,15 @@ const handleDeleteCategory = async () => {
               />
             )}
             <button onClick={() => router.push("/")} className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-medium text-[var(--foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]">返回工作台</button>
-            <span className="max-w-40 truncate px-1 text-sm font-medium text-[var(--secondary-foreground)]" title={userInfo?.displayName || userInfo?.name}>{userInfo?.displayName || userInfo?.name}</span>
             {hasUnsavedAdminSettings && (
               <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800" title={`${settingsDirtyKeys.length} 项设置尚未保存`}>
                 {settingsDirtyKeys.length} 项未保存
               </span>
             )}
-            <button onClick={handleLogout} className="rounded-lg px-3 py-2 text-sm font-medium text-[var(--secondary-foreground)] transition-colors hover:bg-[var(--destructive)]/10 hover:text-[var(--destructive)]">退出</button>
+            <div className={layoutStyles.headerAccount}>
+              <span title={userInfo?.displayName || userInfo?.name}>{userInfo?.displayName || userInfo?.name}</span>
+              <button type="button" onClick={handleLogout}>退出</button>
+            </div>
           </div>
         </div>
       </header>
@@ -7348,7 +7435,8 @@ const handleDeleteCategory = async () => {
           role={message.type === "success" ? "status" : "alert"}
           aria-live={message.type === "success" ? "polite" : "assertive"}
           data-testid="admin-operation-toast"
-          className={`fixed top-4 right-4 z-[260] px-6 py-3 rounded-xl shadow-lg text-sm font-medium ${message.type === "success" ? "bg-[var(--primary)] text-[var(--background)]" : "bg-[var(--destructive)] text-[var(--foreground)]"}`}
+          data-tone={message.type}
+          className={layoutStyles.operationToast}
         >
           {message.text}
         </div>
@@ -7357,11 +7445,17 @@ const handleDeleteCategory = async () => {
       <div className="flex min-h-0 flex-1 overflow-hidden bg-[#f5f7fa]">
         <aside className={`${layoutStyles.sidebar} hidden shrink-0 flex-col border-r border-[#e4e7ec] bg-white lg:flex`}>
           <nav aria-label="管理后台一级导航" className={`${layoutStyles.sidebarNav} flex-1 overflow-y-auto`}>
-            <div className="space-y-1">
+            <AdminSearchField name="admin-navigation-filter" label="查找后台栏目" placeholder="查找后台栏目" value={navSearch} onChange={setNavSearch} className={layoutStyles.navSearch} />
+            {navQuery && <div aria-label="匹配的栏目">
+              {navMatches.map(item=><button key={item.key} type="button" className={layoutStyles.searchMatch}
+                onClick={item.open}><strong>{item.label}</strong><small>{item.group}</small></button>)}
+              {!navMatches.length && <p role="status" className={layoutStyles.noMatches}>没有匹配的栏目</p>}
+            </div>}
+            <div className="space-y-1" hidden={Boolean(navQuery && navMatches.length)}>
               {ADMIN_NAV_SECTIONS.map(section => {
                 const modules = ADMIN_PRIMARY_NAVIGATION.filter(module => section.roots.includes(module.root) && module.tabs.some(key => visibleAdminTabSet.has(key)));
                 if (!modules.length) return null;
-                return <section key={section.label} aria-label={section.label} className={layoutStyles.navSection}>
+                return <section key={section.label} aria-label={section.label} data-admin-nav-division={ADMIN_NAV_SECTIONS.indexOf(section)} className={layoutStyles.navSection}>
                   <h2>{section.label}</h2>
                   {modules.map((module) => {
                 const allowedTabs = module.tabs.filter((tabKey) => visibleAdminTabSet.has(tabKey));
@@ -7464,7 +7558,7 @@ const handleDeleteCategory = async () => {
         </aside>
 
         <main ref={mainScrollRef} className={`${layoutStyles.main} min-w-0 flex-1 overflow-y-auto`}>
-          <div className={layoutStyles.content} data-testid="admin-page-content">
+          <div className={layoutStyles.content} data-testid="admin-page-content" data-admin-page={activeTabAllowed ? activeTab : undefined} data-admin-project={activeTab === "workspace-models" ? workspaceProject : undefined}>
             <nav aria-label="移动端管理后台功能导航" className={layoutStyles.mobileNav}>
               <label>当前栏目
                 <select value={activeTabAllowed ? activeTab : ""} onChange={event => openAdminTab(event.target.value as Tab)}>
@@ -7514,11 +7608,11 @@ const handleDeleteCategory = async () => {
               </div>
             ) : null}
             {/* Category Management */}
-            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-              <h2 className="text-sm font-semibold text-[var(--foreground)]" title="按应用广场展示分类筛选。调整分类归属和权限请打开分类管理。">前台展示分类</h2>
+            <div className={layoutStyles.agentFilters}>
+              <h2 title="按应用广场展示分类筛选。调整分类归属和权限请打开分类管理。">前台展示分类</h2>
               <div className="flex flex-wrap gap-1.5">
                 {[BIP_CATEGORY, ...TASK_CATEGORIES.map((category) => category.key), ...new Set(agents.map((agent) => displayCategory(agent)).filter((key) => key !== BIP_CATEGORY && !TASK_CATEGORIES.some((category) => category.key === key)))].map((key) => (
-                  <button key={key} type="button" onClick={() => { setSelectedCategoryId(null); setSelectedDisplayCategory((current) => current === key ? null : key); }}
+                  <button key={key} type="button" aria-pressed={selectedDisplayCategory === key} onClick={() => { setSelectedCategoryId(null); setSelectedDisplayCategory((current) => current === key ? null : key); }}
                     className={`rounded-md border px-2.5 py-1.5 text-xs ${selectedDisplayCategory === key ? "border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--primary)]" : "border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]"}`}>
                     {adminDisplayCategoryLabel(key)} <span className="text-xs text-[var(--muted-foreground)]">{agents.filter((agent) => displayCategory(agent) === key).length}</span>
                   </button>
@@ -7546,8 +7640,10 @@ const handleDeleteCategory = async () => {
               {/* 四宫格分类卡片 — 点击切换过滤智能体列表 + 支持拖拽智能体迁移 */}
               <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
                 {/* "全部"卡片 */}
-                <div
-                  className={`bg-[var(--card)] border rounded-xl p-3 transition-all cursor-pointer select-none ${
+                <button
+                  type="button"
+                  aria-pressed={selectedCategoryId === null && selectedDisplayCategory === null}
+                  className={`bg-[var(--card)] border rounded-xl p-3 text-left transition-colors cursor-pointer select-none ${
                     selectedCategoryId === null && selectedDisplayCategory === null
                       ? "border-[var(--primary)] ring-2 ring-[var(--primary)]/20 shadow-md shadow-[var(--primary)]/10"
                       : "border-[var(--border)] hover:border-[var(--primary)]/50 hover:shadow-sm"
@@ -7561,7 +7657,7 @@ const handleDeleteCategory = async () => {
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] text-[var(--muted-foreground)]">{agents.length}个</span>
                   </div>
-                </div>
+                </button>
                 {categories.map((cat) => {
                   const isSelected = selectedCategoryId === cat.id;
                   const isDragOver = dragOverCategoryId === cat.id;
@@ -7627,7 +7723,19 @@ const handleDeleteCategory = async () => {
                         ) : (
                           <>
                             <span className="text-lg leading-none">{cat.icon || "📌"}</span>
-                            <span className="text-sm text-[var(--foreground)] font-medium truncate flex-1">{cat.name}</span>
+                            <button
+                              type="button"
+                              aria-label={`筛选分类 ${cat.name}`}
+                              aria-pressed={isSelected}
+                              className={layoutStyles.categoryFilter}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setSelectedDisplayCategory(null);
+                                setSelectedCategoryId(isSelected ? null : cat.id);
+                              }}
+                            >
+                              {cat.name}
+                            </button>
                             {/* 编辑图标按钮 */}
                             {canEditCategory && <button
                               onClick={(e) => { e.stopPropagation(); setEditingCategoryId(cat.id); setEditingCategoryName(cat.name); setEditingCategoryIcon(cat.icon); }}
@@ -9345,13 +9453,18 @@ const handleDeleteCategory = async () => {
             {userSubTab === "members" && (
             (() => {
               const hasDirectory = memberDirectoryState === "ready" || users.length > 0;
-              const counts = { students: 0, admins: 0, all: 0, formal: 0 };
+              const counts = { students: 0, admins: 0, all: 0, fixtures: 0, formal: 0 };
+              const showingFixtures = memberFilter === "fixtures" && hasMembersDeletePermission;
               const statusCounts: Record<string, number> = {};
               const query = userSearch.trim().toLowerCase();
               const matchesSearch = (user: UserInfo) => !query
                 || [user.name, user.displayName, user.username, user.phone, user.email].some((value) => value?.toLowerCase().includes(query));
               const filteredUsers = users.filter(user => {
-                if (isFixtureUser(user)) return false;
+                if (isFixtureUser(user)) {
+                  if (user.role === "admin") return false;
+                  counts.fixtures++;
+                  return showingFixtures && (!memberContextId || user.id === memberContextId) && matchesSearch(user);
+                }
                 const group = user.role === "admin" ? "admins" : "students";
                 counts.all++;
                 if (group === "students" && user.memberStatus === "active") counts.formal++;
@@ -9371,6 +9484,7 @@ const handleDeleteCategory = async () => {
                 if (memberContextId) clearMemberContext();
                 setMemberFilter(group);
                 setMembershipStatusFilter("any");
+                memberPageBeforeSearch.current = null;
                 setMemberPage(1);
                 setExpandedMemberId(null);
               };
@@ -9382,11 +9496,12 @@ const handleDeleteCategory = async () => {
                 { key: "students", label: "学员" },
                 { key: "admins", label: "管理员" }, { key: "all", label: "全部账号" }
               ];
+              if (hasMembersDeletePermission && (counts.fixtures > 0 || showingFixtures)) groups.push({ key: "fixtures", label: "测试账号" });
               return (
               <section aria-label="会员名单" className={memberStyles.directory}>
                 <header className={memberStyles.heading}>
                   <h2>会员名单{hasDirectory && <small className="ml-3 text-xs font-normal text-[var(--muted-foreground)]">正式会员 {counts.formal}</small>}</h2>
-                  {hasMembersManagePermission && <button type="button" onClick={() => { if (!canManageMembers) { setUnlockDialogRequested(true); return; } loadCategories(); setShowAddUser(true); }} className={btnPrimary}>+ 添加学员</button>}
+                  {hasMembersManagePermission && !showingFixtures && <button type="button" onClick={() => { if (!canManageMembers) { setUnlockDialogRequested(true); return; } loadCategories(); setShowAddUser(true); }} className={btnPrimary}>+ 添加学员</button>}
                 </header>
                 {memberDirectoryState === "unavailable" && (
                   <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-[var(--card)] px-4 py-3 text-sm text-[var(--foreground)]">
@@ -9404,15 +9519,15 @@ const handleDeleteCategory = async () => {
                     </button>)}
                   </div>
                   <div className={memberStyles.controls}>
-                    {memberFilter !== "admins" && <select aria-label="筛选会员状态" value={membershipStatusFilter} onChange={e => { setMembershipStatusFilter(e.target.value as MembershipStatusFilter); setMemberPage(1); }}>
+                    {memberFilter !== "admins" && !showingFixtures && <select aria-label="筛选会员状态" value={membershipStatusFilter} onChange={e => { setMembershipStatusFilter(e.target.value as MembershipStatusFilter); memberPageBeforeSearch.current = null; setMemberPage(1); }}>
                       <option value="any">全部会员状态</option>
                       {Object.entries({ active: "正式会员", inactive: "未激活", trial: "试用中", expired: "已过期" }).map(([key,label]) => <option key={key} value={key}>{label}{hasDirectory ? ` (${statusCounts[key] || 0})` : ""}</option>)}
                     </select>}
-                    <label className={memberStyles.search}><Search size={15} aria-hidden="true" /><input type="search" name="admin-member-directory-search" autoComplete="off" aria-label="搜索会员" placeholder="姓名、账号、手机号或邮箱" value={userSearch} onChange={e => { setUserSearch(e.target.value); setMemberPage(1); }} /></label>
+                    <AdminSearchField name="admin-member-filter" label="搜索会员" placeholder="姓名、账号、手机号或邮箱" value={userSearch} onChange={updateMemberSearch} className={memberStyles.search} />
                   </div>
                 </div>
             {/* 添加用户表单 */}
-            {canManageMembers && showAddUser && (
+            {canManageMembers && showAddUser && !showingFixtures && (
               <div className={`${cardCls} mb-4`}>
                 <div className="mb-4 flex items-start justify-between gap-4">
                   <div>
@@ -9516,13 +9631,22 @@ const handleDeleteCategory = async () => {
                   <tbody key={user.id} data-testid="admin-member-card">
                     <tr>
                       <td><h3>{user.name || user.displayName || user.username}</h3><small>{user.username || user.email || user.phone}</small></td>
-                      <td><span className={`${memberStyles.badge} ${memberTone}`}>{memberLabel}</span></td>
+                      <td><span className={`${memberStyles.badge} ${memberTone}`}>{showingFixtures ? "测试账号" : memberLabel}</span></td>
                       <td><span className={accountTone}>{accountLabel}</span></td>
                       <td className={memberStyles.date}>{formatAdminDate(user.createdAt || user.created_at)}</td>
                       <td><div data-testid="member-primary-actions" className={memberStyles.links}>
-                        <button type="button" onClick={() => loadUserTransactions(user)}>运营档案</button>
+                        {!showingFixtures && <><button type="button" onClick={() => loadUserTransactions(user)}>运营档案</button>
                         {hasMemberPermissionsManagePermission && <button type="button" onClick={() => void openUserAccessEditor(user)}>编辑访问权限</button>}
-                        <button type="button" data-testid="member-more-actions" aria-expanded={expandedMemberId === user.id} aria-controls={`member-detail-${user.id}`} onClick={() => setExpandedMemberId(expandedMemberId === user.id ? null : user.id)}>{expandedMemberId === user.id ? "收起" : "更多操作"}</button>
+                        <button type="button" data-testid="member-more-actions" aria-expanded={expandedMemberId === user.id} aria-controls={`member-detail-${user.id}`} onClick={() => setExpandedMemberId(expandedMemberId === user.id ? null : user.id)}>{expandedMemberId === user.id ? "收起" : "更多操作"}</button></>}
+                        {hasMembersDeletePermission && user.id !== currentUserId && user.role !== "admin" && (
+                          <button type="button" data-testid="member-delete" className={memberStyles.deleteAction}
+                            aria-label={"删除会员 " + (user.name || user.displayName || user.username || "未命名")}
+                            disabled={deletingUserIds.includes(user.id)}
+                            aria-busy={deletingUserIds.includes(user.id)}
+                            onClick={() => handleDeleteUser(user.id, user.name || user.displayName || user.username || "未命名")}>
+                            <Trash2 size={14} aria-hidden="true" />{deletingUserIds.includes(user.id) ? "删除中" : "删除"}
+                          </button>
+                        )}
                       </div></td>
                     </tr>
                     {expandedMemberId === user.id && <tr id={`member-detail-${user.id}`} className={memberStyles.detail}><td colSpan={5}>
@@ -9544,15 +9668,6 @@ const handleDeleteCategory = async () => {
                         {hasMembersManagePermission && user.role !== "admin" && accountStatus === "suspended" && !isFixtureUser(user) && <button onClick={() => handleUserStatus(user, "active")} className="rounded-lg border border-emerald-500/30 px-3 py-2 text-sm font-medium text-emerald-500 hover:bg-emerald-500/10">恢复账号</button>}
                         {hasMembersManagePermission && user.role !== "admin" && accountStatus !== "blocked" && <button onClick={() => handleUserStatus(user, "blocked")} className="rounded-lg border border-red-500/30 px-3 py-2 text-sm font-medium text-red-500 hover:bg-red-500/10">拉黑</button>}
                         {hasMembersManagePermission && user.role !== "admin" && accountStatus === "blocked" && !isFixtureUser(user) && <button onClick={() => handleUserStatus(user, "active")} className="rounded-lg border border-emerald-500/30 px-3 py-2 text-sm font-medium text-emerald-500 hover:bg-emerald-500/10">解除拉黑</button>}
-                        {hasMembersDeletePermission && user.id !== currentUserId && user.role !== "admin" && (
-                          <button
-                            disabled={deletingUserIds.includes(user.id)}
-                            onClick={() => handleDeleteUser(user.id, user.name || user.displayName || "")}
-                            className="rounded-lg px-3 py-2 text-sm font-medium text-[var(--destructive)] hover:bg-[var(--destructive)]/10 disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            {deletingUserIds.includes(user.id) ? "删除中..." : "删除"}
-                          </button>
-                        )}
                       </div>
                     </td></tr>}
                   </tbody>
@@ -9562,11 +9677,11 @@ const handleDeleteCategory = async () => {
                 <tbody><tr><td colSpan={5} className={memberStyles.empty}>
                   <p>{matchingOtherGroup
                     ? (matchingOtherGroup === "admins" ? "匹配账号在「管理员」范围" : "匹配账号在「学员」范围")
-                    : query ? "当前范围没有匹配的账号" : "该范围暂无账号"}</p>
+                    : query ? "当前范围没有匹配的账号" : showingFixtures ? "没有待清理的测试账号" : "该范围暂无账号"}</p>
                   {query && (
                     <div className="mt-2 flex justify-center gap-4">
                       {matchingOtherGroup && <button type="button" onClick={() => selectMemberGroup(matchingOtherGroup)} className="font-medium text-[var(--primary)] hover:underline">{matchingOtherGroup === "admins" ? "查看匹配的管理员" : "查看匹配的学员"}</button>}
-                      <button type="button" onClick={() => { setUserSearch(""); setMemberPage(1); }} className="text-[var(--primary)] hover:underline">清除搜索</button>
+                      <button type="button" onClick={() => updateMemberSearch("")} className="text-[var(--primary)] hover:underline">清除搜索</button>
                     </div>
                   )}
                 </td></tr></tbody>
@@ -10099,7 +10214,7 @@ const handleDeleteCategory = async () => {
                 <button type="button" disabled={themePushing} onClick={() => void loadSettings()} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs disabled:opacity-50">重新读取当前主题</button>
               </div>
               <p className="mt-2 text-xs text-[var(--muted-foreground)]">访客和没有有效个人选择的会员使用此主题。会员的个人主题按原有七天有效期生效。</p>
-              <div className="mt-3 grid max-w-5xl grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className={layoutStyles.themeGrid}>
                 {ADMIN_THEME_OPTIONS.map((t) => (
                   <button
                     key={t.id}
@@ -10118,17 +10233,16 @@ const handleDeleteCategory = async () => {
                         <span className="ml-auto text-[11px] text-[var(--primary)]">待发布</span>
                       ) : null}
                     </div>
-                    <div className="flex gap-1.5 mb-2">
-                      <span className="h-5 flex-1 rounded-md border border-[var(--border)]" style={{ backgroundColor: t.sidebar }} />
-                      <span className="h-5 flex-[2] rounded-md border border-[var(--border)]" style={{ backgroundColor: t.bg }} />
+                    <div className={layoutStyles.themeSwatch} aria-hidden="true" style={{ backgroundColor: t.bg }}>
+                      <span style={{ backgroundColor: t.sidebar }} />
+                      <span><i style={{ backgroundColor: t.accent }} /></span>
                     </div>
-                    <span className="block h-1.5 rounded-full w-3/4" style={{ backgroundColor: t.accent }} />
                     <p className="mt-2 text-[11px] text-[var(--muted-foreground)]">{t.desc}</p>
                   </button>
                 ))}
               </div>
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs text-[var(--muted-foreground)]">选中卡片可预览配色，发布前需确认。</span>
+              <div className={layoutStyles.themeActions}>
+                <span>选中卡片可预览配色，发布前需确认。</span>
                 <div className="flex items-center gap-2">
                 {themeDraft && <button type="button" disabled={themePushing} onClick={() => setThemeDraft(null)} className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm">撤销选择</button>}
                 <button
@@ -11130,16 +11244,17 @@ const handleDeleteCategory = async () => {
         )}
 
         {/* 操作密码确认对话框 */}
-        {showActionConfirm && (
-          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[200] flex items-center justify-center">
-            <div className="bg-[var(--card)] rounded-2xl shadow-2xl border border-[var(--border)] p-6 w-[360px] max-w-[90vw]">
+        <Dialog open={showActionConfirm} onOpenChange={(open) => {
+          if (!open && !actionConfirmBusy) { setShowActionConfirm(false); setPendingAction(null); setActionConfirmPurpose("generic"); }
+        }}>
+          <DialogContent className={layoutStyles.verificationDialog} showCloseButton={false}>
               <div className="flex items-center gap-2 mb-4">
                 <div className="w-8 h-8 rounded-full bg-amber-500/15 flex items-center justify-center">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-amber-500"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                 </div>
-                <h3 className="text-sm font-semibold text-[var(--foreground)]">操作确认</h3>
+                <DialogTitle>操作确认</DialogTitle>
               </div>
-              <p className="text-xs text-[var(--muted-foreground)] mb-4">{actionConfirmTitle}</p>
+              <DialogDescription>{actionConfirmTitle}</DialogDescription>
               {actionConfirmPurpose === "admin_user_delete" && (
                 <p className="mb-3 rounded-lg bg-blue-500/10 px-3 py-2 text-xs text-blue-500">
                   本次验证仅保存在当前后台页面，10 分钟后或刷新页面后自动失效。
@@ -11153,10 +11268,12 @@ const handleDeleteCategory = async () => {
                   onKeyDown={(e) => { if (e.key === "Enter") executeConfirmedAction(); }}
                   disabled={actionConfirmBusy}
                   className="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/30 focus:border-[var(--primary)]"
+                  autoComplete="off"
+                  aria-label="管理员验证密码"
                   placeholder="请输入管理员登录密码或操作密码"
                   autoFocus
                 />
-                {actionPasswordError && <p className="text-[10px] text-red-500 mt-1">{actionPasswordError}</p>}
+                {actionPasswordError && <p role="alert" className="mt-1 text-xs text-red-700">{actionPasswordError}</p>}
               </div>
               <div className="flex gap-2 justify-end">
                 <button
@@ -11170,9 +11287,8 @@ const handleDeleteCategory = async () => {
                   className="px-4 py-1.5 rounded-lg text-xs bg-[var(--primary)] text-white hover:bg-[var(--primary)]/90 transition-colors disabled:opacity-40"
                 >{actionConfirmBusy ? "验证中..." : "确认"}</button>
               </div>
-            </div>
-          </div>
-        )}
+          </DialogContent>
+        </Dialog>
 
         {/* ── 聊天内容弹窗 ── */}
         {showChatDialog && (

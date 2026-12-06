@@ -20,6 +20,7 @@ const client = new pg.Client({
   query_timeout: 45_000,
 });
 const runId = crypto.randomUUID();
+const testCandidate = process.argv.includes("--with-formal-card-candidate");
 const ids = {
   admin: crypto.randomUUID(),
   inviter: crypto.randomUUID(),
@@ -40,6 +41,15 @@ let transactionOpen = false;
 try {
   await client.query("BEGIN");
   transactionOpen = true;
+  if (testCandidate) {
+    const migration = await fs.readFile(
+      new URL("../supabase/migrations/20261205070000_separate_formal_packages_from_signup_rewards.sql", import.meta.url),
+      "utf8",
+    );
+    const ddl = /^\s*BEGIN;\s*([\s\S]+)\s*COMMIT;\s*$/u.exec(migration)?.[1];
+    assert.ok(ddl, "EXPECTED_TRANSACTION_WRAPPER");
+    await client.query(ddl);
+  }
   for (const [key, id] of Object.entries(ids)) {
     await client.query(
       `INSERT INTO public.users
@@ -239,6 +249,13 @@ try {
     [ids.otherUser, cardCode, `redeem-wrong:${runId}`],
   ));
   assert.equal(wrongUser.code, "CAMI_REDEEM_NOT_ASSIGNED_TO_USER");
+  const readWelcome = async () => (await client.query(
+    "SELECT grant_row.status, grant_row.package_assignment_id FROM public.invitation_reward_grants grant_row WHERE grant_row.invitation_record_id=$1 AND grant_row.reward_stage='invitee_welcome'",
+    [cardRecordId],
+  )).rows[0];
+  const welcomeBefore = await readWelcome();
+  assert.ok(welcomeBefore && welcomeBefore.status !== "sent", "FIXTURE_REQUIRES_UNSETTLED_WELCOME");
+
   const redeemed = resultOf(await client.query(
     "SELECT public.redeem_cami_membership_atomic($1,$2,$3) AS result",
     [ids.cardInvitee, cardCode, `redeem:${runId}`],
@@ -250,6 +267,16 @@ try {
     [ids.cardInvitee, cardCode, `redeem:${runId}`],
   ));
   assert.equal(redeemedRetry.already_redeemed, true);
+  assert.deepEqual(await readWelcome(), welcomeBefore, "FORMAL_REDEMPTION_MUST_NOT_SETTLE_WELCOME_REWARD");
+  await client.query("SAVEPOINT direct_welcome_attempt");
+  await assert.rejects(
+    client.query(
+      "UPDATE public.invitation_reward_grants SET status='sent' WHERE invitation_record_id=$1 AND reward_stage='invitee_welcome'",
+      [cardRecordId],
+    ),
+    /REGISTRATION_REWARD_NO_VERIFIED_CLAIM/,
+  );
+  await client.query("ROLLBACK TO SAVEPOINT direct_welcome_attempt");
   const cardAfter = (await client.query(
     `SELECT
        (SELECT member_status FROM public.users WHERE id=$1) AS member_status,
@@ -297,12 +324,15 @@ try {
       duplicatePendingCardBlocked: true,
       assignedCardCannotBeStolen: true,
       cardActivationNoAutoReward: true,
+      formalCardLeavesRegistrationWelcomeUnsettled: true,
+      registrationWelcomeStillRequiresVerifiedClaim: true,
       cardPermissionSnapshotSynchronized: true,
       cardWalletBenefitsMatchPackage: true,
       cardPackageReceiptLinked: true,
       rewardTemplateIsExactNotificationBody: true,
       transactionFixturesRolledBack: true,
     },
+    testCandidate,
     productionWrites: 0,
     durableFixtureWrites: 0,
     credentialsPrinted: false,

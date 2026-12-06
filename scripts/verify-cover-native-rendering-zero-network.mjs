@@ -73,12 +73,13 @@ assert.equal(pure.coverCompositionMatches({ ...receipt, renderedText: { title: p
 assert.equal(pure.coverCompositionMatches({ ...receipt, textVerification: "verified" }, plan, sourceId), false);
 checks.push("native source metadata rejects title/mode/geometry changes; requested glyph binding stays unverified and cannot masquerade as renderedText");
 
-const file = { id: sourceId, user_id: "fixture-owner", storage_key: "fixture/native.png", storage_provider: "tencent_cos",
-  content_type: "image/png", file_size: source.length, meta: metadata };
+const file = { id: sourceId, source: "image-workbench", user_id: "fixture-owner", storage_key: "fixture/native.png", storage_provider: "tencent_cos",
+  content_type: "image/png", file_size: source.length, meta: { ...metadata, coverGeneratedExport: { ...metadata.coverGeneratedExport, schema: "cover_generated_export/1" } } };
 const db = { from() { const query = { select() { return query; }, eq() { return query; }, order() { return query; }, limit() { return query; },
   maybeSingle: async () => ({ data: file, error: null }), then(resolve) { return Promise.resolve({ data: [], error: null }).then(resolve); } }; return query; },
   async rpc(name) { assert.equal(name, "record_cover_composition"); writes++; return { data: { asset_id: outputId, task_no: 1, created_at: "2026-11-06T00:00:00.000Z" } }; } };
 const imports = {
+  "@/lib/cover-history-retention": load("src/lib/cover-history-retention.ts"),
   "next/server": { NextRequest: Request, NextResponse: { json: (value, init) => Response.json(value, init) } },
   "node:crypto": { createHash }, zod: { z }, "@/lib/cover-composition": pure, "@/lib/cover-durable-attempt": durable,
   "@/lib/cover-composition-server": renderer, "@/lib/auth": { getTokenFromHeaders: () => "fixture-not-real" },

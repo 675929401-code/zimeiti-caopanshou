@@ -6,7 +6,7 @@ import { useVoiceFavorites } from '@/hooks/use-voice-favorites';
 
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { AudioLines, ChevronDown, Clapperboard, FileText, Headphones, Heart, History, LoaderCircle, MessagesSquare, Mic2, Music2, PencilLine, Play, Settings2, Square, User } from 'lucide-react';
+import { AudioLines, Clapperboard, FileText, Headphones, Heart, History, LoaderCircle, MessagesSquare, Mic2, Music2, PencilLine, Play, Settings2, Square, User } from 'lucide-react';
 import { loadPreview } from '@/lib/vs/preview-cache';
 import Button from '@/components/vs/ui/Button';
 import Slider from '@/components/vs/ui/Slider';
@@ -437,7 +437,7 @@ function TextInputCard({
 }: TextInputCardProps) {
   return (
     <div data-voice-input-card={title} className={`vs-text-input-card bg-[var(--vs-card)] border border-[var(--vs-border)] rounded-2xl overflow-hidden flex flex-col ${h}`}>
-      <div className="px-5 py-3 flex items-center justify-between border-b border-[var(--vs-border)] shrink-0">
+      <div className="vs-input-heading px-5 py-3 flex items-center justify-between border-b border-[var(--vs-border)] shrink-0">
         <div className="flex items-center gap-2">
           {icon}
           <span className="font-medium text-[var(--vs-text)] text-[15px]">{title}</span>
@@ -451,6 +451,7 @@ function TextInputCard({
         {children && <div className="mb-3">{children}</div>}
         <textarea
           aria-label={title}
+          autoComplete="off"
           className="vs-text-input-control flex-1 w-full resize-none bg-[var(--vs-surface)] border border-[var(--vs-border)] rounded-xl p-4 text-[var(--vs-text)] placeholder-[var(--vs-text-secondary)] text-sm leading-relaxed focus:outline-none focus:border-[var(--vs-primary)]/50"
           placeholder={placeholder}
           value={value}
@@ -477,11 +478,6 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   const [enabledPricingModels, setEnabledPricingModels] = useState<string[] | null>(null);
   const [pricingError, setPricingError] = useState('');
   const [pricingReload, setPricingReload] = useState(0);
-  const [advancedSettingsExpanded, setAdvancedSettingsExpanded] = useState(true);
-  useEffect(() => {
-    setAdvancedSettingsExpanded(!window.matchMedia('(min-width: 1024px) and (max-height: 820px)').matches);
-  }, []);
-
   useEffect(() => {
     let active = true;
     setPricingError('');
@@ -523,7 +519,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewSequenceRef = useRef(0);
   const [voiceFilter, setVoiceFilter] = useState<'all' | 'favorites' | 'cloned' | 'designed'>('all');
-  const [text, setText] = useState('');
+  const [modeTexts, setModeTexts] = useState<Partial<Record<typeof mode, string>>>({});
   const [text2, setText2] = useState('');
   const [ssml, setSsml] = useState('');
   const [useSsml] = useState(false);
@@ -539,6 +535,9 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   useEffect(() => { if(favoriteError)setError(favoriteError); },[favoriteError]);
   const [model, setModel] = useState<'tts' | 'audio'>('tts');
   const [mode, setMode] = useState<'single' | 'dual' | 'long-text' | 'mix' | 'audio-gen'>('single');
+
+  const text = modeTexts[mode] ?? '';
+  const setText = (value: string) => setModeTexts(previous => ({ ...previous, [mode]: value }));
 
   const [longTextStatus, setLongTextStatus] = useState<'idle' | 'submitted' | 'processing' | 'success' | 'failed'>('idle');
   const [longTextAudioUrl, setLongTextAudioUrl] = useState<string | null>(null);
@@ -1037,7 +1036,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
     setResult(null);
     setModel('tts');
     setMode('single');
-    setText(item.inputText || '');
+    setModeTexts(previous => ({ ...previous, single: item.inputText || '' }));
     setSelectedVoice(restoredVoice);
     const restoredSpeed = Number(item.speedRatio);
     if (Number.isFinite(restoredSpeed)) setSpeed(Math.min(100, Math.max(-50, restoredSpeed)));
@@ -1257,13 +1256,12 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   // One visible model selection owns the actual request branch. Selecting a
   // mode never submits; the explicit generate button remains the only submit.
   const handleSynthesisModelChange = (nextModel: 'tts' | 'audio') => {
-    if (synthesizing || !isModeAvailable(nextModel === 'audio' ? 'audio-gen' : 'single')) return;
-    setError('');
-    setModel(nextModel);
-    setMode(nextModel === 'audio' ? 'audio-gen' : mode === 'audio-gen' ? 'single' : mode);
+    handleSynthesisModeChange(nextModel === 'audio' ? 'audio-gen' : mode === 'audio-gen' ? 'single' : mode);
   };
   const handleSynthesisModeChange = (nextMode: typeof mode) => {
-    if (synthesizing || !isModeAvailable(nextMode)) return;
+    if (synthesizing || nextMode === mode || !isModeAvailable(nextMode)) return;
+    setResult(null);
+    setHistoryRestoreNotice('');
     setError('');
     setMode(nextMode);
     setModel(nextMode === 'audio-gen' ? 'audio' : 'tts');
@@ -1280,7 +1278,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   // -------- 主渲染 --------
 
   return (
-    <div data-voice-workspace="synthesis" className="secondary-workbench voice-studio-root bg-[var(--vs-bg)] text-[var(--vs-text)]">
+    <div data-voice-workspace="synthesis" data-synthesis-mode={mode} className="secondary-workbench voice-studio-root bg-[var(--vs-bg)] text-[var(--vs-text)]">
       <ReferenceAudioChargeConfirm
         open={showAudioGenChargeConfirm}
         priceLabel={referenceAudioGate.priceLabel}
@@ -1290,9 +1288,8 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
       />
       <div className="vs-page-container">
         <div data-voice-workspace-intro className="vs-page-intro">
-          {/* Hero 徽章 + 标题 + 描述 */}
+          <div aria-hidden="true" className="vs-record-art" />
           <div className="vs-page-hero">
-            <div className="vs-page-kicker">VOICE STUDIO</div>
             <h1 className="vs-page-title">语音合成工作台</h1>
             <p className="vs-page-description">
               基于火山引擎 <span className="text-[var(--vs-primary)] font-semibold">Seed-TTS 2.0</span> / <span className="text-[var(--vs-primary)] font-semibold">Seed-Audio 1.0</span> · 高保真智能语音合成
@@ -1319,358 +1316,8 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
             && <p role="status">部分定制音色的授权状态暂时无法核对。</p>}
           {enabledPricingModels !== null && !isModeAvailable(mode) && <p role="status">当前模式暂不可用，请选择其他模式；已有历史仍可查看。</p>}
         </div>
-        {/* 左侧集中声音配置，右侧设置与文案共享一列。 */}
         <div id="voice-synthesis-editor" data-voice-editor className="vs-synthesis-editor grid scroll-mt-6 grid-cols-1 gap-4">
-          <aside data-voice-configuration className="vs-configuration-panel">
-        {/* 模型、模式和音色共用配置面板。 */}
-        <div className="vs-model-toolbar bg-[var(--vs-card)] border border-[var(--vs-border)] rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="text-sm font-medium text-[var(--vs-text-muted)]">模型</span>
-              <div className="flex bg-[var(--vs-surface)]/80 rounded-xl p-1 border border-[var(--vs-border)]">
-                <button
-                  data-workbench-control="choice"
-                  aria-pressed={model === 'tts'}
-                  className={`px-4 py-2 rounded-lg text-[15px] font-medium transition-all ${model === 'tts' ? 'brand-action' : 'text-[var(--vs-text-muted)] hover:text-[var(--vs-text)]'}`}
-                  onClick={() => handleSynthesisModelChange('tts')}
-                  disabled={synthesizing || !isModeAvailable('single')}
-                >
-                  {mode === 'mix' ? 'Doubao-TTS 1.0' : 'Doubao-TTS 2.0'}
-                </button>
-                <button
-                  data-workbench-control="choice"
-                  aria-pressed={model === 'audio'}
-                  className={`px-4 py-2 rounded-lg text-[15px] font-medium transition-all ${model === 'audio' ? 'brand-action' : 'text-[var(--vs-text-muted)] hover:text-[var(--vs-text)]'}`}
-                  onClick={() => handleSynthesisModelChange('audio')}
-                  disabled={synthesizing || !isModeAvailable('audio-gen')}
-                >
-                  seed-audio 1.0
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-          <div className="vs-compact-controls">
-            <div className={`bg-[var(--vs-card)] border border-[var(--vs-border)] rounded-2xl vs-mode-section${mode === 'audio-gen' ? ' flex-1' : ''}`}>
-            <div data-voice-mode-picker className="vs-mode-options">
-              <span className="vs-control-label text-sm font-semibold text-[var(--vs-text)]">模式</span>
-              {[
-                  { v: 'single', icon: <Mic2 className="h-4 w-4" />, label: '单人模式' },
-                  { v: 'dual', icon: <MessagesSquare className="h-4 w-4" />, label: '双人对话' },
-                  { v: 'long-text', icon: <FileText className="h-4 w-4" />, label: '长文本合成' },
-                  { v: 'mix', icon: <Music2 className="h-4 w-4" />, label: '混音合成' },
-                  { v: 'audio-gen', icon: <Clapperboard className="h-4 w-4" />, label: '音频生成' },
-                ].filter(m => isModeAvailable(m.v)).map(m => (
-                  <button
-                    key={m.v}
-                    data-workbench-control="choice"
-                    className={`flex shrink-0 items-center justify-center gap-2 px-3 py-2 whitespace-nowrap rounded-xl text-[15px] font-medium transition-all ${mode === m.v ? 'brand-action border' : 'bg-[var(--vs-surface)]/60 border border-[var(--vs-border)] text-[var(--vs-text-muted)] hover:text-[var(--vs-text)] hover:border-[var(--vs-primary)]/25 hover:bg-[var(--vs-surface-hover)]'}`}
-                    onClick={() => handleSynthesisModeChange(m.v as typeof mode)}
-                    disabled={synthesizing}
-                    aria-pressed={mode === m.v}
-                  >
-                    <span aria-hidden="true">{m.icon}</span>
-                    <span>{m.label}</span>
-                    {mode === m.v && <span className="ml-1 text-xs">✓</span>}
-                  </button>
-                ))}
-            </div>
-            </div>
-            {mode !== 'audio-gen' && (
-              <div className="vs-basic-section">
-                {basicVoiceControls}
-              </div>
-            )}
-          </div>
-
-          {/* 主要输入：音色选择 */}
-          {mode === 'single' && (
-            <VoicePickerCard
-              title="选择音色"
-              icon={<Music2 className="h-5 w-5" />}
-              searchVal={search}
-              onSearch={setSearch}
-              catVal={category}
-              onCat={setCategory}
-              categories={categories}
-              filtered={filteredVoices}
-              selected={selectedVoice}
-              onSelect={selectPrimaryVoice}
-              favorites={favorites}
-              onToggleFavorite={toggleFavorite}
-              onPreview={handlePreviewVoice}
-              previewingSpeaker={previewingSpeaker}
-              previewLoading={previewLoading}
-              previewError={previewError}
-              catalogSources={catalogSources}
-              h="vs-voice-catalog"
-            />
-          )}
-          {mode === 'dual' && (
-            <div className="vs-dual-catalogs flex flex-col gap-3 min-h-0">
-              <VoicePickerCard
-                title="角色一 音色"
-                icon={<Mic2 className="h-5 w-5" />}
-                searchVal={search}
-                onSearch={setSearch}
-                catVal={category}
-                onCat={setCategory}
-                categories={categories}
-                filtered={filteredVoices}
-                selected={selectedVoice}
-                onSelect={selectPrimaryVoice}
-                favorites={favorites}
-                onToggleFavorite={toggleFavorite}
-                onPreview={handlePreviewVoice}
-                previewingSpeaker={previewingSpeaker}
-                previewLoading={previewLoading}
-                previewError={previewError}
-                catalogSources={catalogSources}
-                h="vs-voice-catalog"
-              />
-              <VoicePickerCard
-                title="角色二 音色"
-                icon={<AudioLines className="h-5 w-5" />}
-                searchVal={search2}
-                onSearch={setSearch2}
-                catVal={category2}
-                onCat={setCategory2}
-                categories={categories}
-                filtered={filteredVoices2}
-                selected={selectedVoice2}
-                onSelect={setSelectedVoice2}
-                favorites={favorites}
-                onToggleFavorite={toggleFavorite}
-                onPreview={handlePreviewVoice}
-                previewingSpeaker={previewingSpeaker}
-                previewLoading={previewLoading}
-                previewError={previewError}
-                catalogSources={catalogSources}
-                h="vs-voice-catalog"
-              />
-            </div>
-          )}
-          {mode === 'long-text' && (
-            <VoicePickerCard
-              title="选择音色"
-              icon={<Music2 className="h-5 w-5" />}
-              searchVal={search}
-              onSearch={setSearch}
-              catVal={category}
-              onCat={setCategory}
-              categories={categories}
-              filtered={filteredVoices}
-              selected={selectedVoice}
-              onSelect={selectPrimaryVoice}
-              favorites={favorites}
-              onToggleFavorite={toggleFavorite}
-              onPreview={handlePreviewVoice}
-              previewingSpeaker={previewingSpeaker}
-              previewLoading={previewLoading}
-              previewError={previewError}
-              catalogSources={catalogSources}
-              h="vs-voice-catalog"
-            />
-          )}
-          </aside>
           <div className="vs-writing-column flex flex-col gap-4 min-w-0">
-          <div id="voice-advanced-settings" data-voice-advanced-panel className="flex flex-col gap-4 min-w-0">
-            <div className="bg-[var(--vs-card)] border border-[var(--vs-border)] rounded-2xl overflow-hidden flex-1 flex flex-col min-h-0">
-              <button
-                type="button"
-                aria-expanded={advancedSettingsExpanded}
-                aria-controls="voice-advanced-content"
-                className="vs-advanced-toggle w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left bg-[var(--vs-surface)]/50 border-b border-[var(--vs-border)]"
-                onClick={() => setAdvancedSettingsExpanded(expanded => !expanded)}
-              >
-                <span className="flex flex-wrap items-center gap-2.5">
-                  <Settings2 className="h-5 w-5 text-[var(--vs-primary)]" aria-hidden="true" />
-                  <span className="text-base font-semibold text-[var(--vs-text)]">高级设置</span>
-                  <span className="text-sm text-[var(--vs-text-muted)]">
-                    当前：{mode === 'mix' ? 'TTS 1.0（混音）' : mode === 'audio-gen' ? 'Seed-Audio 1.0' : usesIclModel ? '已有授权音色（ICL 2.0）' : MODEL_VERSION_LABELS[modelVersion]} · {effectiveSampleRate / 1000}kHz {audioFormat.toUpperCase()}
-                  </span>
-                </span>
-                <span className="flex shrink-0 items-center gap-1 text-sm text-[var(--vs-text-secondary)]">
-                  {advancedSettingsExpanded ? '收起' : '展开'}
-                  <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${advancedSettingsExpanded ? 'rotate-180' : ''}`} />
-                </span>
-              </button>
-
-                <div id="voice-advanced-content" hidden={!advancedSettingsExpanded} className={`p-4 space-y-3.5 flex-1 overflow-auto min-h-0 ${advancedSettingsExpanded ? '' : 'hidden'}`}>
-                  <div className={mode === 'audio-gen' || mode === 'mix' ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3' : 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4'}>
-                    <div>
-                      <div className="text-sm text-[var(--vs-text-muted)] mb-1.5">模型版本</div>
-                      <select
-                        aria-label="模型版本"
-                        className="w-full px-3 py-2 rounded-lg bg-[var(--vs-surface)]/80 border border-[var(--vs-border)] text-[var(--vs-text)] text-[15px] focus:outline-none focus:border-[var(--vs-primary)]/50"
-                        value={mode === 'mix' ? 'seed-tts-1.0' : mode === 'audio-gen' ? 'seed-audio-1.0' : usesIclModel ? 'seed-icl-2.0' : modelVersion}
-                        disabled={synthesizing || mode === 'mix' || mode === 'audio-gen' || usesIclModel}
-                        onChange={e => setModelVersion(e.target.value as typeof modelVersion)}
-                      >
-                        {mode === 'mix' ? <option value="seed-tts-1.0">TTS 1.0（混音）</option> : mode === 'audio-gen' ? <option value="seed-audio-1.0">Seed-Audio 1.0</option> : usesIclModel ? <option value="seed-icl-2.0">已有授权音色（ICL 2.0）</option> : MODEL_VERSIONS.map(v => (
-                          <option key={v.value} value={v.value}>{MODEL_VERSION_LABELS[v.value]}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <div className="text-sm text-[var(--vs-text-muted)] mb-1.5">音频格式</div>
-                      <select
-                        aria-label="音频格式"
-                        className="w-full px-3 py-2 rounded-lg bg-[var(--vs-surface)]/80 border border-[var(--vs-border)] text-[var(--vs-text)] text-[15px] focus:outline-none focus:border-[var(--vs-primary)]/50"
-                        value={audioFormat}
-                        onChange={e => { const next = e.target.value as typeof audioFormat; setAudioFormat(next); if (next === 'ogg_opus' && ![8000,16000,24000,48000].includes(sampleRate)) setSampleRate(24000); }}
-                      >
-                        {FILE_AUDIO_FORMATS.map(f => (
-                          <option key={f.value} value={f.value}>{f.label}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <div className="text-sm text-[var(--vs-text-muted)] mb-1.5">采样率</div>
-                      <select
-                        aria-label="采样率"
-                        className="w-full px-3 py-2 rounded-lg bg-[var(--vs-surface)]/80 border border-[var(--vs-border)] text-[var(--vs-text)] text-[15px] focus:outline-none focus:border-[var(--vs-primary)]/50"
-                        value={effectiveSampleRate}
-                        onChange={e => setSampleRate(Number(e.target.value) as typeof sampleRate)}
-                      >
-                        {(mode === 'audio-gen'
-                          ? audioGenerationRates
-                          : SAMPLE_RATES.filter(rate => audioFormat !== 'ogg_opus' || [8000, 16000, 24000, 48000].includes(rate))
-                        ).map(r => (
-                          <option key={r} value={r}>{r}Hz</option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {mode !== 'audio-gen' && mode !== 'mix' && <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <div className="text-sm text-[var(--vs-text-secondary)] mb-1.5">情绪强度</div>
-                      <Slider value={emotionIntensity * 100 - 50} onChange={v => setEmotionIntensity((v + 50) / 100)} min={-50} max={50} />
-                    </div>
-                    <div>
-                      <div className="text-sm text-[var(--vs-text-secondary)] mb-1.5">句尾静音</div>
-                      <Slider value={silenceFinal / 20 - 10} onChange={v => setSilenceFinal((v + 10) * 20)} min={-10} max={40} />
-                    </div>
-                  </div>}
-
-
-                  {mode !== 'audio-gen' && mode !== 'mix' && <><div className="flex flex-wrap items-center gap-x-4 gap-y-3 text-xs text-[var(--vs-text-secondary)]">
-                    <div className="flex shrink-0 items-center gap-2">
-                    <span className="shrink-0">语种</span>
-                    <div className="w-44">
-                      <select
-                        aria-label="语种"
-                        className="w-full px-2 py-1.5 rounded-lg bg-[var(--vs-surface)] border border-[var(--vs-border)] text-[var(--vs-text)] text-xs"
-                        value={language}
-                        onChange={e => setLanguage(e.target.value)}
-                      >
-                        <option value="auto">自动</option>
-                        {EXPLICIT_LANGUAGES.map(l => (
-                          <option key={l.value} value={l.value}>{l.label}</option>
-                        ))}
-                      </select>
-                    </div>
-                    </div>
-                    <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                      <input type="checkbox" checked={subtitle} onChange={e => setSubtitle(e.target.checked)} className="w-3.5 h-3.5" />
-                      字幕
-                    </label>
-                    <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                      <input type="checkbox" checked={subtitleTimestamp} onChange={e => setSubtitleTimestamp(e.target.checked)} className="w-3.5 h-3.5" />
-                      时间戳
-                    </label>
-                    <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                      <input type="checkbox" checked={useCache} onChange={e => setUseCache(e.target.checked)} className="w-3.5 h-3.5" />
-                      缓存
-                    </label>
-                    <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                      <input type="checkbox" checked={silenceSeg} onChange={e => setSilenceSeg(e.target.checked)} className="w-3.5 h-3.5" />
-                      自动切分
-                    </label>
-                    <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                      <input type="checkbox" checked={langDetect} onChange={e => setLangDetect(e.target.checked)} className="w-3.5 h-3.5" />
-                      自动识别语种
-                    </label>
-                    <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                      <input type="checkbox" checked={filterMd} onChange={e => setFilterMd(e.target.checked)} className="w-3.5 h-3.5" />
-                      无Markdown过滤
-                    </label>
-                    <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                      <input type="checkbox" checked={filterEmoji} onChange={e => setFilterEmoji(e.target.checked)} className="w-3.5 h-3.5" />
-                      无Emoji过滤
-                    </label>
-                    <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                      <input type="checkbox" checked={latex} onChange={e => setLatex(e.target.checked)} className="w-3.5 h-3.5" />
-                      LaTeX公式
-                    </label>
-                    <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                      <input type="checkbox" checked={aigcTag} onChange={e => setAigcTag(e.target.checked)} className="w-3.5 h-3.5" />
-                      AIGC水印
-                    </label>
-                    <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-not-allowed text-[var(--vs-text-muted)]" title="当前公开的 TTS 2.0 模型不支持 SSML">
-                      <input type="checkbox" checked={false} disabled className="w-3.5 h-3.5" />
-                      <span>SSML <span className="text-xs">当前模型未开放</span></span>
-                    </label>
-                  </div>
-
-                  {/* 情感预设：一键应用常用参数组合（固定 8 个） */}
-                  <div className="pt-3 border-t border-[var(--vs-border)]/40">
-                    <div className="flex items-center justify-between mb-2.5 gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="flex items-center gap-1.5 text-sm text-[var(--vs-text-muted)] font-medium"><Heart className="h-4 w-4" aria-hidden="true" />情感预设</span>
-                        <span className="text-xs text-[var(--vs-text-muted)] opacity-70 truncate">固定 8 个，一键应用语速/音调/音量/情感</span>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      {SYNTHESIS_PRESETS.map(preset => {
-                        const isActive = modelVersion === preset.config.modelVersion &&
-                          speed === preset.config.speed &&
-                          pitch === preset.config.pitch &&
-                          volume === preset.config.volume &&
-                          emotion === (preset.config.emotion || 'none') &&
-                          subtitle === preset.config.subtitle &&
-                          aigcTag === preset.config.aigcTag;
-                        return (
-                          <button
-                            key={preset.key}
-                            type="button"
-                            data-workbench-control="choice"
-                            aria-pressed={isActive}
-                            onClick={() => {
-                              setModelVersion(preset.config.modelVersion);
-                              setSpeed(preset.config.speed);
-                              setPitch(preset.config.pitch);
-                              setVolume(preset.config.volume);
-                              setEmotion(preset.config.emotion || 'none');
-                              setEmotionIntensity(preset.config.emotionIntensity ?? 0.5);
-                              setSubtitle(preset.config.subtitle);
-                              setAigcTag(preset.config.aigcTag);
-                            }}
-                            className={`flex flex-col items-start gap-1 px-3 py-2.5 rounded-lg text-left transition-all ${
-                              isActive
-                                ? 'brand-action border'
-                                : 'bg-[var(--vs-surface)]/50 border border-[var(--vs-border)]/50 hover:border-[var(--vs-primary)]/40 hover:bg-[var(--vs-surface)]'
-                            }`}
-                            title={preset.desc}
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-base leading-none">{preset.icon}</span>
-                              <span className={`text-[13px] font-semibold leading-none ${isActive ? 'text-[var(--brand-action-fg)]' : 'text-[var(--vs-text)]'}`}>
-                                {preset.name}
-                              </span>
-                            </div>
-                            <span className={`text-[11px] leading-tight line-clamp-1 ${isActive ? "text-[var(--brand-action-fg)]" : "text-[var(--vs-text-muted)]"}`}>{preset.desc}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div></>}
-                </div>
-            </div>
-          </div>
-
           {/* 主要输入：合成文案与参考音频 */}
           <div className="vs-compose-panel">
           <div className="vs-composition-inputs">
@@ -1935,7 +1582,332 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
               </button>
             </div>
           </div>
+          {mode !== 'audio-gen' && mode !== 'mix' && (
+            <section className="vs-preset-panel" aria-label="情感预设">
+              <div className="flex items-center justify-between mb-2.5 gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="flex items-center gap-1.5 text-sm text-[var(--vs-text-muted)] font-medium"><Heart className="h-4 w-4" aria-hidden="true" />情感预设</span>
+                  <span className="text-xs text-[var(--vs-text-muted)] opacity-70 truncate">一键应用语速、音调、音量与情感</span>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {SYNTHESIS_PRESETS.map(preset => {
+                  const isActive = modelVersion === preset.config.modelVersion &&
+                    speed === preset.config.speed &&
+                    pitch === preset.config.pitch &&
+                    volume === preset.config.volume &&
+                    emotion === (preset.config.emotion || 'none') &&
+                    subtitle === preset.config.subtitle &&
+                    aigcTag === preset.config.aigcTag;
+                  return (
+                    <button
+                      key={preset.key}
+                      type="button"
+                      data-workbench-control="choice"
+                      aria-pressed={isActive}
+                      onClick={() => {
+                        setModelVersion(preset.config.modelVersion);
+                        setSpeed(preset.config.speed);
+                        setPitch(preset.config.pitch);
+                        setVolume(preset.config.volume);
+                        setEmotion(preset.config.emotion || 'none');
+                        setEmotionIntensity(preset.config.emotionIntensity ?? 0.5);
+                        setSubtitle(preset.config.subtitle);
+                        setAigcTag(preset.config.aigcTag);
+                      }}
+                      className={`flex flex-col items-start gap-1 px-3 py-2.5 rounded-lg text-left transition-all ${
+                        isActive
+                          ? 'brand-action border'
+                          : 'bg-[var(--vs-surface)]/50 border border-[var(--vs-border)]/50 hover:border-[var(--vs-primary)]/40 hover:bg-[var(--vs-surface)]'
+                      }`}
+                      title={preset.desc}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-base leading-none">{preset.icon}</span>
+                        <span className={`text-[13px] font-semibold leading-none ${isActive ? 'text-[var(--brand-action-fg)]' : 'text-[var(--vs-text)]'}`}>
+                          {preset.name}
+                        </span>
+                      </div>
+                      <span className={`text-[11px] leading-tight line-clamp-1 ${isActive ? "text-[var(--brand-action-fg)]" : "text-[var(--vs-text-muted)]"}`}>{preset.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+          <section id="voice-advanced-settings" data-voice-advanced-panel aria-labelledby="voice-advanced-title" className="vs-advanced-panel">
+            <header className="vs-advanced-heading">
+              <Settings2 size={17} aria-hidden="true" />
+              <h2 id="voice-advanced-title">高级设置</h2>
+              <span>{mode === 'mix' ? 'TTS 1.0（混音）' : mode === 'audio-gen' ? 'Seed-Audio 1.0' : usesIclModel ? '已有授权音色（ICL 2.0）' : MODEL_VERSION_LABELS[modelVersion]} · {effectiveSampleRate / 1000}kHz {audioFormat.toUpperCase()}</span>
+            </header>
+            <div id="voice-advanced-content" className="vs-advanced-fields">
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <div className="text-sm text-[var(--vs-text-muted)] mb-1.5">模型版本</div>
+                  <select
+                    aria-label="模型版本"
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--vs-surface)]/80 border border-[var(--vs-border)] text-[var(--vs-text)] text-[15px] focus:outline-none focus:border-[var(--vs-primary)]/50"
+                    value={mode === 'mix' ? 'seed-tts-1.0' : mode === 'audio-gen' ? 'seed-audio-1.0' : usesIclModel ? 'seed-icl-2.0' : modelVersion}
+                    disabled={synthesizing || mode === 'mix' || mode === 'audio-gen' || usesIclModel}
+                    onChange={e => setModelVersion(e.target.value as typeof modelVersion)}
+                  >
+                    {mode === 'mix' ? <option value="seed-tts-1.0">TTS 1.0（混音）</option> : mode === 'audio-gen' ? <option value="seed-audio-1.0">Seed-Audio 1.0</option> : usesIclModel ? <option value="seed-icl-2.0">已有授权音色（ICL 2.0）</option> : MODEL_VERSIONS.map(v => (
+                      <option key={v.value} value={v.value}>{MODEL_VERSION_LABELS[v.value]}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <div className="text-sm text-[var(--vs-text-muted)] mb-1.5">音频格式</div>
+                  <select
+                    aria-label="音频格式"
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--vs-surface)]/80 border border-[var(--vs-border)] text-[var(--vs-text)] text-[15px] focus:outline-none focus:border-[var(--vs-primary)]/50"
+                    value={audioFormat}
+                    onChange={e => { const next = e.target.value as typeof audioFormat; setAudioFormat(next); if (next === 'ogg_opus' && ![8000,16000,24000,48000].includes(sampleRate)) setSampleRate(24000); }}
+                  >
+                    {FILE_AUDIO_FORMATS.map(f => (
+                      <option key={f.value} value={f.value}>{f.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <div className="text-sm text-[var(--vs-text-muted)] mb-1.5">采样率</div>
+                  <select
+                    aria-label="采样率"
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--vs-surface)]/80 border border-[var(--vs-border)] text-[var(--vs-text)] text-[15px] focus:outline-none focus:border-[var(--vs-primary)]/50"
+                    value={effectiveSampleRate}
+                    onChange={e => setSampleRate(Number(e.target.value) as typeof sampleRate)}
+                  >
+                    {(mode === 'audio-gen'
+                      ? audioGenerationRates
+                      : SAMPLE_RATES.filter(rate => audioFormat !== 'ogg_opus' || [8000, 16000, 24000, 48000].includes(rate))
+                    ).map(r => (
+                      <option key={r} value={r}>{r}Hz</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {mode !== 'audio-gen' && mode !== 'mix' && <div className="grid grid-cols-2 gap-4">
+                <Slider label="情绪强度" value={emotionIntensity * 100 - 50} onChange={v => setEmotionIntensity((v + 50) / 100)} min={-50} max={50} />
+                <Slider label="句尾静音" value={silenceFinal / 20 - 10} onChange={v => setSilenceFinal((v + 10) * 20)} min={-10} max={40} />
+              </div>}
+
+
+              {mode !== 'audio-gen' && mode !== 'mix' && <div className="flex flex-wrap items-center gap-x-4 gap-y-3 text-xs text-[var(--vs-text-secondary)]">
+                <div className="flex shrink-0 items-center gap-2">
+                <span className="shrink-0">语种</span>
+                <div className="w-44">
+                  <select
+                    aria-label="语种"
+                    className="w-full px-2 py-1.5 rounded-lg bg-[var(--vs-surface)] border border-[var(--vs-border)] text-[var(--vs-text)] text-xs"
+                    value={language}
+                    onChange={e => setLanguage(e.target.value)}
+                  >
+                    <option value="auto">自动</option>
+                    {EXPLICIT_LANGUAGES.map(l => (
+                      <option key={l.value} value={l.value}>{l.label}</option>
+                    ))}
+                  </select>
+                </div>
+                </div>
+                <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                  <input type="checkbox" checked={subtitle} onChange={e => setSubtitle(e.target.checked)} className="w-3.5 h-3.5" />
+                  字幕
+                </label>
+                <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                  <input type="checkbox" checked={subtitleTimestamp} onChange={e => setSubtitleTimestamp(e.target.checked)} className="w-3.5 h-3.5" />
+                  时间戳
+                </label>
+                <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                  <input type="checkbox" checked={useCache} onChange={e => setUseCache(e.target.checked)} className="w-3.5 h-3.5" />
+                  缓存
+                </label>
+                <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                  <input type="checkbox" checked={silenceSeg} onChange={e => setSilenceSeg(e.target.checked)} className="w-3.5 h-3.5" />
+                  自动切分
+                </label>
+                <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                  <input type="checkbox" checked={langDetect} onChange={e => setLangDetect(e.target.checked)} className="w-3.5 h-3.5" />
+                  自动识别语种
+                </label>
+                <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                  <input type="checkbox" checked={filterMd} onChange={e => setFilterMd(e.target.checked)} className="w-3.5 h-3.5" />
+                  无Markdown过滤
+                </label>
+                <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                  <input type="checkbox" checked={filterEmoji} onChange={e => setFilterEmoji(e.target.checked)} className="w-3.5 h-3.5" />
+                  无Emoji过滤
+                </label>
+                <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                  <input type="checkbox" checked={latex} onChange={e => setLatex(e.target.checked)} className="w-3.5 h-3.5" />
+                  LaTeX公式
+                </label>
+                <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                  <input type="checkbox" checked={aigcTag} onChange={e => setAigcTag(e.target.checked)} className="w-3.5 h-3.5" />
+                  AIGC水印
+                </label>
+                <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-not-allowed text-[var(--vs-text-muted)]" title="当前公开的 TTS 2.0 模型不支持 SSML">
+                  <input type="checkbox" checked={false} disabled className="w-3.5 h-3.5" />
+                  <span>SSML <span className="text-xs">当前模型未开放</span></span>
+                </label>
+              </div>}
+            </div>
+          </section>
           </div>
+          <aside data-voice-configuration className="vs-configuration-panel">
+        {/* 模型、模式和音色共用配置面板。 */}
+        <div className="vs-model-toolbar bg-[var(--vs-card)] border border-[var(--vs-border)] rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="text-sm font-medium text-[var(--vs-text-muted)]">模型</span>
+              <div className="flex bg-[var(--vs-surface)]/80 rounded-xl p-1 border border-[var(--vs-border)]">
+                <button
+                  data-workbench-control="choice"
+                  aria-pressed={model === 'tts'}
+                  className={`px-4 py-2 rounded-lg text-[15px] font-medium transition-all ${model === 'tts' ? 'brand-action' : 'text-[var(--vs-text-muted)] hover:text-[var(--vs-text)]'}`}
+                  onClick={() => handleSynthesisModelChange('tts')}
+                  disabled={synthesizing || !isModeAvailable('single')}
+                >
+                  {mode === 'mix' ? 'Doubao-TTS 1.0' : 'Doubao-TTS 2.0'}
+                </button>
+                <button
+                  data-workbench-control="choice"
+                  aria-pressed={model === 'audio'}
+                  className={`px-4 py-2 rounded-lg text-[15px] font-medium transition-all ${model === 'audio' ? 'brand-action' : 'text-[var(--vs-text-muted)] hover:text-[var(--vs-text)]'}`}
+                  onClick={() => handleSynthesisModelChange('audio')}
+                  disabled={synthesizing || !isModeAvailable('audio-gen')}
+                >
+                  seed-audio 1.0
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+          <div className="vs-compact-controls">
+            <div className={`bg-[var(--vs-card)] border border-[var(--vs-border)] rounded-2xl vs-mode-section${mode === 'audio-gen' ? ' flex-1' : ''}`}>
+            <div data-voice-mode-picker className="vs-mode-options">
+              <span className="vs-control-label text-sm font-semibold text-[var(--vs-text)]">模式</span>
+              {[
+                  { v: 'single', icon: <Mic2 className="h-4 w-4" />, label: '单人模式' },
+                  { v: 'dual', icon: <MessagesSquare className="h-4 w-4" />, label: '双人对话' },
+                  { v: 'long-text', icon: <FileText className="h-4 w-4" />, label: '长文本合成' },
+                  { v: 'mix', icon: <Music2 className="h-4 w-4" />, label: '混音合成' },
+                  { v: 'audio-gen', icon: <Clapperboard className="h-4 w-4" />, label: '音频生成' },
+                ].filter(m => isModeAvailable(m.v)).map(m => (
+                  <button
+                    key={m.v}
+                    data-workbench-control="choice"
+                    className={`flex shrink-0 items-center justify-center gap-2 px-3 py-2 whitespace-nowrap rounded-xl text-[15px] font-medium transition-all ${mode === m.v ? 'brand-action border' : 'bg-[var(--vs-surface)]/60 border border-[var(--vs-border)] text-[var(--vs-text-muted)] hover:text-[var(--vs-text)] hover:border-[var(--vs-primary)]/25 hover:bg-[var(--vs-surface-hover)]'}`}
+                    onClick={() => handleSynthesisModeChange(m.v as typeof mode)}
+                    disabled={synthesizing}
+                    aria-pressed={mode === m.v}
+                  >
+                    <span aria-hidden="true">{m.icon}</span>
+                    <span>{m.label}</span>
+                    {mode === m.v && <span className="ml-1 text-xs">✓</span>}
+                  </button>
+                ))}
+            </div>
+            </div>
+            {mode !== 'audio-gen' && (
+              <div className="vs-basic-section">
+                {basicVoiceControls}
+              </div>
+            )}
+          </div>
+
+          {/* 主要输入：音色选择 */}
+          {mode === 'single' && (
+            <VoicePickerCard
+              title="选择音色"
+              icon={<Music2 className="h-5 w-5" />}
+              searchVal={search}
+              onSearch={setSearch}
+              catVal={category}
+              onCat={setCategory}
+              categories={categories}
+              filtered={filteredVoices}
+              selected={selectedVoice}
+              onSelect={selectPrimaryVoice}
+              favorites={favorites}
+              onToggleFavorite={toggleFavorite}
+              onPreview={handlePreviewVoice}
+              previewingSpeaker={previewingSpeaker}
+              previewLoading={previewLoading}
+              previewError={previewError}
+              catalogSources={catalogSources}
+              h="vs-voice-catalog"
+            />
+          )}
+          {mode === 'dual' && (
+            <div className="vs-dual-catalogs flex flex-col gap-3 min-h-0">
+              <VoicePickerCard
+                title="角色一 音色"
+                icon={<Mic2 className="h-5 w-5" />}
+                searchVal={search}
+                onSearch={setSearch}
+                catVal={category}
+                onCat={setCategory}
+                categories={categories}
+                filtered={filteredVoices}
+                selected={selectedVoice}
+                onSelect={selectPrimaryVoice}
+                favorites={favorites}
+                onToggleFavorite={toggleFavorite}
+                onPreview={handlePreviewVoice}
+                previewingSpeaker={previewingSpeaker}
+                previewLoading={previewLoading}
+                previewError={previewError}
+                catalogSources={catalogSources}
+                h="vs-voice-catalog"
+              />
+              <VoicePickerCard
+                title="角色二 音色"
+                icon={<AudioLines className="h-5 w-5" />}
+                searchVal={search2}
+                onSearch={setSearch2}
+                catVal={category2}
+                onCat={setCategory2}
+                categories={categories}
+                filtered={filteredVoices2}
+                selected={selectedVoice2}
+                onSelect={setSelectedVoice2}
+                favorites={favorites}
+                onToggleFavorite={toggleFavorite}
+                onPreview={handlePreviewVoice}
+                previewingSpeaker={previewingSpeaker}
+                previewLoading={previewLoading}
+                previewError={previewError}
+                catalogSources={catalogSources}
+                h="vs-voice-catalog"
+              />
+            </div>
+          )}
+          {mode === 'long-text' && (
+            <VoicePickerCard
+              title="选择音色"
+              icon={<Music2 className="h-5 w-5" />}
+              searchVal={search}
+              onSearch={setSearch}
+              catVal={category}
+              onCat={setCategory}
+              categories={categories}
+              filtered={filteredVoices}
+              selected={selectedVoice}
+              onSelect={selectPrimaryVoice}
+              favorites={favorites}
+              onToggleFavorite={toggleFavorite}
+              onPreview={handlePreviewVoice}
+              previewingSpeaker={previewingSpeaker}
+              previewLoading={previewLoading}
+              previewError={previewError}
+              catalogSources={catalogSources}
+              h="vs-voice-catalog"
+            />
+          )}
+          </aside>
 
             {result && (
               <div id="voice-synthesis-result" data-voice-output-card="ready" className="vs-output-card vs-output-panel scroll-mt-16 bg-[var(--vs-card)] border border-[var(--vs-border)] rounded-2xl p-5 space-y-4">

@@ -163,17 +163,17 @@ html[data-theme="stellar-blue"] .soft-white-home[data-landing-version="v2"] .log
    keeps the card, tabs, fields and actions in sync with the homepage instead
    of leaving a fixed dark-green card inside every theme. */
 html[data-theme="soft-white"][data-mode="light"] .soft-white-home[data-landing-version="v2"] .login-form-shell {
-  --login-text: #17201d;
-  --login-muted: #5e6d68;
-  --login-faint: #7a8983;
+  --login-text: var(--oh-text);
+  --login-muted: var(--oh-text-soft);
+  --login-faint: var(--oh-text-faint);
   --login-surface:
-    radial-gradient(circle at 84% 0%, rgba(46, 111, 150, .1), transparent 18rem),
-    radial-gradient(circle at 4% 100%, rgba(11, 122, 107, .08), transparent 20rem),
-    linear-gradient(145deg, #fffefa, #f5f2eb);
+    radial-gradient(circle at 84% 0%, var(--oh-glow-two), transparent 18rem),
+    radial-gradient(circle at 4% 100%, var(--oh-glow-three), transparent 20rem),
+    linear-gradient(145deg, var(--oh-surface-solid), var(--oh-page-deep));
   --login-field: rgba(255, 255, 255, .94);
-  --login-tabs: #edf2ef;
-  --login-line: #cbd7d2;
-  --login-placeholder: #68756f;
+  --login-tabs: var(--oh-surface-strong);
+  --login-line: var(--oh-line-strong);
+  --login-placeholder: var(--oh-text-faint);
   --login-warning: #855a16;
   --login-warning-surface: rgba(153, 102, 31, .08);
   --login-warning-line: rgba(153, 102, 31, .24);
@@ -314,6 +314,11 @@ html[data-theme="stellar-blue"] .soft-white-home[data-landing-version="v2"] .swh
   .soft-white-home[data-landing-version="v2"] .login-panel,
   .soft-white-home[data-landing-version="v2"] .login-password-toggle {
     transition: none;
+  }
+
+  .soft-white-home[data-landing-version="v2"] .login-password-toggle {
+    inset-block: 0;
+    margin-block: auto;
   }
 }
 

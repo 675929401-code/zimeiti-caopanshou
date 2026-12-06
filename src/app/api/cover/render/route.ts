@@ -5,6 +5,7 @@ import { authorizeCurrentApiUser } from "@/lib/current-api-user";
 import { getTokenFromHeaders } from "@/lib/auth";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { storageManager } from "@/storage/object";
+import { coverHistoryCutoff, coverSourceStatus } from "@/lib/cover-history-retention";
 import { COVER_COMPOSITION_VERSION, coverCompositionFont, renderCoverComposition } from "@/lib/cover-composition-server";
 import { POST as persistImage } from "@/app/api/image-workbench/persist/route";
 import { COVER_ORIGINAL_LAYOUT_VERSION, COVER_GENERATED_OVERLAY_LAYOUT_VERSION, COVER_TEXT_RENDERING_VERSION, coverCompositionValidationError, coverCompositionTextReceipt, coverSourcePlanBindingError, coverTextRendering, coverV2ValidationError } from "@/lib/cover-composition";
@@ -76,11 +77,14 @@ export async function POST(request: NextRequest) {
   const { sourceAssetId, plan } = parsed.data;
   if (coverTextRendering(plan).mode !== "native" && !coverCompositionFont()) return NextResponse.json({ error: "封面字体尚未就绪", code: "COVER_COMPOSITION_FONT_NOT_READY" }, { status: 503 });
   const db = getSupabaseClient();
-  const file = await db.from("user_files").select("id,storage_key,storage_provider,file_size,content_type,meta")
+  const file = await db.from("user_files").select("id,storage_key,storage_provider,file_size,content_type,source,meta")
     .eq("id", sourceAssetId).eq("user_id", user.userId).eq("file_category", "image").maybeSingle();
   if (file.error || !file.data || file.data.storage_provider !== "tencent_cos" || !String(file.data.content_type).startsWith("image/")) {
     return NextResponse.json({ error: "底图不存在或不属于当前账号" }, { status: 404 });
   }
+  const sourceStatus = await coverSourceStatus(db, user.userId, sourceAssetId, file.data.source, file.data.meta);
+  if (sourceStatus === "unavailable") return NextResponse.json({ error: "封面来源暂不可核对，请重试" }, { status: 503 });
+  if (sourceStatus === "unrelated") return NextResponse.json({ error: "请先在封面工作台上传底图", code: "COVER_SOURCE_REQUIRED" }, { status: 422 });
   const bindingError = coverSourcePlanBindingError(file.data.meta, plan);
   if (bindingError) return NextResponse.json({ error: bindingError, code: "COVER_NATIVE_PLAN_IMMUTABLE" }, { status: 409 });
   const maximumBytes = 25 * 1024 * 1024;
@@ -140,7 +144,7 @@ export async function POST(request: NextRequest) {
         textGeometry: "textGeometry" in rendered ? rendered.textGeometry : undefined } : {}),
       compositionProfile: rendered.compositionProfile,
       width: rendered.width, height: rendered.height, sourceWidth: rendered.sourceWidth, sourceHeight: rendered.sourceHeight,
-      nativeUpscaleApplied: false, renderFingerprint: fingerprint, cloudStored: true, historyVisible: !savedHistory.hidden_at,
+      nativeUpscaleApplied: false, renderFingerprint: fingerprint, cloudStored: true, historyVisible: !savedHistory.hidden_at && Date.parse(savedHistory.created_at) > Date.parse(coverHistoryCutoff()),
       taskNo: savedHistory.task_no, createdAt: savedHistory.created_at }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const code = error instanceof Error ? error.message : "";

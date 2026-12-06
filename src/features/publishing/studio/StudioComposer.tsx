@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { ArrowLeft, ArrowRight, Check, Clock3, Plug, Plus, RefreshCw, Save, Send, Users } from "lucide-react";
 import { AppScopedLink } from "@/components/app-scoped-link";
 import { publishingUsesPlatformDraft } from "@/lib/publishing-platform-scene";
@@ -12,9 +12,10 @@ import { assertStudioTargetPreflight } from "./studio-draft";
 import { studioTargetBlock } from "./studio-routing";
 import { StudioTargetEditor } from "./StudioTargetEditor";
 import styles from "./Studio.module.css";
+const contentTypes = [{ key: "video", label: "视频" }, { key: "image", label: "图文" }, { key: "text", label: "文字" }] as const;
 const steps = [{ title: "准备作品", detail: "素材与公共内容" }, { title: "适配平台", detail: "账号与独立版本" }, { title: "安排发布", detail: "时间与发布确认" }];
 
-export function StudioComposer({ work, plugin, step, onStep, onAccounts }: { work: PublishingStudioController; plugin: PublishingPluginControl; step: number; onStep(step: number): void; onAccounts(): void }) {
+export function StudioComposer({ work, plugin, step, onStep, onAccounts, compact = false }: { work: PublishingStudioController; plugin: PublishingPluginControl; step: number; onStep(step: number): void; onAccounts(): void; compact?: boolean }) {
   const targetEditor = useRef<HTMLDivElement>(null);
   const [targetId, setTargetId] = useState<string | null>(null);
   const visibleAccounts = work.platforms.flatMap(platform => work.accounts.filter(account => account.platform === platform.key));
@@ -51,8 +52,8 @@ export function StudioComposer({ work, plugin, step, onStep, onAccounts }: { wor
       targetEditor.current?.scrollIntoView({ block: "nearest" });
     });
   }
-  return <div className={styles.composer}>
-    <nav className={styles.steps} aria-label="发布准备步骤">{steps.map((item, index) => <button type="button" key={item.title} data-done={step > index + 1} data-testid={`studio-step-${index + 1}`} aria-current={step === index + 1 ? "step" : undefined} disabled={!!work.busy || !allowStep(index + 1)} onClick={() => onStep(index + 1)}><span className={styles.stepNumber}>{step > index + 1 ? <Check size={15} /> : `0${index + 1}`}</span><span><strong>{item.title}</strong><small>{item.detail}</small></span>{index < 2 && <ArrowRight size={16} className={styles.stepArrow} />}</button>)}</nav>
+  return <div className={styles.composer} data-compact={compact || undefined}>
+    {!compact && <nav className={styles.steps} aria-label="发布准备步骤">{steps.map((item, index) => <button type="button" key={item.title} data-done={step > index + 1} data-testid={`studio-step-${index + 1}`} aria-current={step === index + 1 ? "step" : undefined} disabled={!!work.busy || !allowStep(index + 1)} onClick={() => onStep(index + 1)}><span className={styles.stepNumber}>{step > index + 1 ? <Check size={15} /> : `0${index + 1}`}</span><span><strong>{item.title}</strong><small>{item.detail}</small></span>{index < 2 && <ArrowRight size={16} className={styles.stepArrow} />}</button>)}</nav>}
     <div className={styles.composerColumns} data-step={step} data-empty={!prepared}>
       <section className={styles.activeEditor}>
         {(step === 2 || step === 3) && needsPlugin && <div className={styles.banner} data-tone="warning" data-testid="studio-plugin-required" role="status">
@@ -60,7 +61,22 @@ export function StudioComposer({ work, plugin, step, onStep, onAccounts }: { wor
           <AppScopedLink href="/plugin-guide" target="_blank" rel="noopener" className={styles.smallButton}>安装与授权</AppScopedLink>
           <button type="button" className={styles.smallButton} disabled={plugin.state === "checking"} onClick={() => void plugin.check()}><RefreshCw size={13} />重新检测</button>
         </div>}
-        {step === 1 && <><div className={styles.stepTitle}><h2>先把作品准备好</h2><p>{work.draft.contentType === "text" ? "从一段文字开始，下一步选择适合的平台。" : "选入作品后，再补充公共文案与封面。"}</p></div><div className={styles.composerTypes} aria-label="作品类型">{([{ key: "video", label: "视频" }, { key: "image", label: "图文" }, { key: "text", label: "文字" }] as const).map(item => <button type="button" data-testid={`studio-type-${item.key}`} key={item.key} aria-pressed={work.draft.contentType === item.key} disabled={!!work.busy || !!work.draft.media.length && work.draft.contentType !== item.key} onClick={() => work.patchDraft({ contentType: item.key })}>{item.label}</button>)}</div>{work.draft.contentType !== "text" && <MediaPanel work={work} />}{(prepared || work.draft.contentType === "text") && <CommonContent work={work} />}</>}
+        {step === 1 && <>
+          <div className={styles.prepareHeading}>
+            <h2>{work.draft.contentType === "text" ? "撰写内容" : "作品素材"}</h2>
+            <div className={styles.composerTypes} role="group" aria-label="作品类型" style={{ "--studio-type-index": contentTypes.findIndex(item => item.key === work.draft.contentType) } as CSSProperties}>
+              <span className={styles.composerTypeIndicator} aria-hidden="true" />
+              {contentTypes.map(item => <button type="button" data-testid={`studio-type-${item.key}`} key={item.key}
+                aria-pressed={work.draft.contentType === item.key}
+                disabled={!!work.busy || !!work.draft.media.length && work.draft.contentType !== item.key}
+                onClick={() => work.patchDraft({ contentType: item.key })}>{item.label}</button>)}
+            </div>
+          </div>
+          <div className={styles.prepareGrid} data-with-media={work.draft.media.length > 0 || undefined}>
+            {work.draft.contentType !== "text" && <MediaPanel work={work} />}
+            {(prepared || work.draft.contentType === "text") && <CommonContent work={work} />}
+          </div>
+        </>}
         {step >= 2 && !!targetChecks.length && <ul className={styles.targetChecklist} data-testid="studio-target-checklist">
           {targetChecks.map(({ account, issue, channelUnavailable, pluginIssue: accountPluginIssue }) => (
             <li key={account.id} data-issue={!!(issue || accountPluginIssue)} data-testid={"studio-early-check-" + account.id}>
@@ -75,7 +91,10 @@ export function StudioComposer({ work, plugin, step, onStep, onAccounts }: { wor
         {step === 2 && <><div className={styles.stepTitle}><div><h2>选择账号并调整各平台内容</h2><p>选择发布账号，再切换账号调整独立版本。</p></div><button type="button" className={styles.quietButton} onClick={onAccounts}><Plus size={15} />管理账号</button></div>{visibleAccounts.length ? <div className={styles.accountChoices}>{visibleAccounts.map(account => <button type="button" key={account.id} className={styles.accountChip} data-testid={`studio-account-${account.id}`} aria-pressed={account.selected} disabled={!!work.busy} onClick={() => work.toggleAccount(account.id)}><AccountMark account={account} /><span>{account.name}<small>{platformName(work, account.platform)}</small></span>{account.selected && <Check size={14} className={styles.selectedCheck} />}</button>)}</div> : <div className={styles.accountEmpty}><Users size={24} /><div><strong>连接你的第一个账号</strong><p>连接后即可为这份作品选择目标。</p></div><button type="button" className={styles.smallButton} onClick={onAccounts}>连接账号</button></div>}{target ? <><div className={styles.targetTabs} role="tablist" aria-label="各账号内容版本">{selected.map(account => <button type="button" role="tab" aria-selected={target.id === account.id} data-testid={`studio-target-tab-${account.id}`} key={account.id} onClick={() => setTargetId(account.id)}><AccountMark account={account} /><span>{account.name}<small>{platformName(work, account.platform)}</small></span></button>)}</div><div ref={targetEditor} tabIndex={-1}><StudioTargetEditor key={target.id} work={work} account={target} inline onClose={() => undefined} /></div></> : <div className={styles.targetEmpty}>选择一个账号，查看它的内容要求与独立设置。</div>}</>}
         {step === 3 && <SchedulePanel work={work} selected={selected} onEdit={() => onStep(2)} />}
       </section>
-      {(prepared || step > 1 || work.draft.contentType === "text") && <ContentPreview work={work} account={step > 1 ? target : undefined} accounts={step > 1 ? selected : []} activeId={target?.id} onSelect={setTargetId} />}
+      {!compact && step === 1 && (prepared || work.draft.contentType === "text") && <details className={styles.commonPreview}>
+        <summary>查看内容预览</summary><ContentPreview work={work} />
+      </details>}
+      {!compact && step > 1 && <ContentPreview work={work} account={target} accounts={selected} activeId={target?.id} onSelect={setTargetId} />}
     </div>
     <footer className={styles.composerFooter}>
       <div className={styles.composerFooterStart}>

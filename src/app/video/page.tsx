@@ -3696,7 +3696,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
 
   /* ── Render ── */
   return (
-    <div className={`secondary-workbench voice-studio-root vs-workbench h-screen overflow-hidden flex flex-col ${pairedLayout.appearanceHeader} ${publicWorkspace && !showHistory ? pairedLayout.creator : ""}`}>
+    <div className={`secondary-workbench voice-studio-root vs-workbench h-screen overflow-hidden flex flex-col ${pairedLayout.appearanceHeader} ${publicWorkspace && !showHistory ? pairedLayout.creator : ""} ${mainVideoWorkspace && !showHistory ? pairedLayout.matchedCreator : ""}`}>
       {/* ── Top bar ── */}
       {!showHistory && <SubPageHeader
         workspaceHeader={publicWorkspace}
@@ -3894,7 +3894,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                 <div data-video-task-pane className="w-full min-w-0 flex-1" role={publicWorkspace ? "region" : undefined}
                   tabIndex={publicWorkspace ? 0 : undefined} aria-label={publicWorkspace ? "视频参数与创作任务" : undefined}>
               {/* Global Config Bar */}
-              <div data-video-toolbar className="relative z-20 mb-4 overflow-visible rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 shadow-sm lg:p-5">
+              <div data-video-toolbar data-import-open={showSmartImport} className="relative z-20 mb-4 overflow-visible rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 shadow-sm lg:p-5">
                 {/* Cash balance bar */}
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
                   <div className="flex items-center gap-2 text-sm">
@@ -3917,7 +3917,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                   <p className="mt-1 text-[var(--muted-foreground)]">按实际 Token 用量结算；预留不是扣费，超额待确认。每次点击生成均使用当前额度。</p>
 
                 </div>}
-                {selectedModelSubmissionUnavailable ? null : <div className="flex flex-wrap items-start gap-4">
+                {selectedModelSubmissionUnavailable ? null : <div className={`flex flex-wrap items-start gap-4 ${pairedLayout.videoParameters}`}>
                   {/* Aspect ratio */}
                   <div className="flex min-w-[190px] flex-1 flex-col">
                     <label className="mb-2 block h-4 text-xs font-medium leading-4 text-[var(--text-secondary)]">
@@ -4047,7 +4047,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
 
                 }
                 {/* Batch topic & add task bar */}
-                <div className="mt-3 flex flex-wrap items-center gap-2 sm:gap-3">
+                <div className={`mt-3 flex flex-wrap items-center gap-2 sm:gap-3 ${pairedLayout.batchActions}`}>
                   <div className="flex w-full min-w-0 items-center gap-2 lg:w-auto lg:min-w-[280px] lg:flex-1">
                     <span className="text-xs text-[var(--text-secondary)] whitespace-nowrap">文案主题:</span>
                     <Input
@@ -4083,7 +4083,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                         event.currentTarget.value = "";
                       }}
                     />
-                    <div className="flex h-8 overflow-hidden rounded-md border border-[var(--border)]">
+                    <div className={`flex h-8 overflow-hidden rounded-md border border-[var(--border)] ${pairedLayout.imageImportMode}`}>
                       <button data-workbench-control="choice" aria-pressed={orderedImageMode === "reference"}
                         type="button"
                         onClick={() => setOrderedImageMode("reference")}
@@ -4117,7 +4117,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                         onClick={() => setCardAction({ kind: "clear", targetIds: tasksRef.current.filter(task => !requiresVideoTaskTracking(task)).map(task => task.localId) })}
                         disabled={!tasks.some(task => !requiresVideoTaskTracking(task))}
                         title="清空可编辑卡片的提示词、参考素材和当前结果，保留卡片；生成中及待确认任务保留"
-                        className="gap-1.5 h-8 border-yellow-500 text-yellow-600 hover:bg-yellow-50 hover:text-yellow-700 dark:hover:bg-yellow-950/30"
+                        className={`${pairedLayout.maintenanceAction} gap-1.5 h-8 border-yellow-500 text-yellow-600 hover:bg-yellow-50 hover:text-yellow-700 dark:hover:bg-yellow-950/30`}
                       >
                         <Eraser className="w-4 h-4" /> 清空卡片内容
                       </Button>
@@ -4126,7 +4126,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                         onClick={() => setCardAction({ kind: "remove-all", targetIds: tasksRef.current.filter(task => !requiresVideoTaskTracking(task)).map(task => task.localId) })}
                         disabled={!tasks.some(task => !requiresVideoTaskTracking(task))}
                         title="移除当前可编辑卡片，生成中及待确认任务保留"
-                        className="gap-1.5 h-8 border-red-300 text-red-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30"
+                        className={`${pairedLayout.maintenanceAction} gap-1.5 h-8 border-red-300 text-red-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30`}
                       >
                         <Trash2 className="w-4 h-4" /> 移除可编辑卡片
                       </Button>
@@ -4139,7 +4139,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                       disabled={Boolean(tasks.at(-1) && requiresVideoTaskTracking(tasks.at(-1)!))}
                       title={tasks.at(-1) && requiresVideoTaskTracking(tasks.at(-1)!) ? "末张任务仍在生成或待确认，暂不能移除" : "移除末张卡片及其输入内容，其他卡片保留"}
                       aria-label="移除末张卡片"
-                      className="gap-1.5 h-8 border-[var(--border)] text-[var(--text-secondary)] hover:text-red-400 hover:border-red-400/50"
+                      className={`${pairedLayout.maintenanceAction} gap-1.5 h-8 border-[var(--border)] text-[var(--text-secondary)] hover:text-red-400 hover:border-red-400/50`}
                     >
                       <Trash2 className="w-4 h-4" /> 移除末张卡片
                     </Button>
@@ -4739,7 +4739,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                         </div>
                       ) : task.status === "failed" || task.status === "cancelled" ? (
                         <div className="space-y-2.5">
-                          <div className={"text-xs rounded-lg px-3 py-2.5 leading-relaxed space-y-1.5 " + (requiresVideoTaskTracking(task) ? "text-[var(--text-secondary)] bg-[var(--muted)]/40" : "text-red-400 bg-red-500/10")}>
+                          <div className={`${pairedLayout.taskFeedback} text-xs rounded-lg px-3 py-2.5 leading-relaxed space-y-1.5 ${requiresVideoTaskTracking(task) ? "text-[var(--text-secondary)] bg-[var(--muted)]/40" : "text-red-400 bg-red-500/10"}`}>
                             <p className="font-medium">
                               {requiresVideoTaskTracking(task) ? "结果待确认" : task.status === "cancelled" ? "已终止生成" : "生成失败"}
                             </p>

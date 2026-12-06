@@ -87,6 +87,19 @@ const baseline = { schemaVersion: "cover-content-analysis/1", status: "ready", t
   assert.ok(messages[0].content.includes("summary用一句话概括") && messages[0].content.includes("ready时必须提供contentBreakdown和layoutIntent"));
   assert.equal(JSON.parse(messages[1].content).protocolVersion, prompts.COVER_ANALYSIS_PROMPT_VERSION);
 }
+{
+  const materials = { text: "今天我带着一只小狗在公园散步。", assets: [] };
+  const evidence = [{ id: "e1", source: "text", quote: materials.text }];
+  const analyze = (text, input = materials) => pure("src/lib/cover-narrative-summary.ts").normalizeCoverNarrativeSummary(
+    { evidence, contentBreakdown: { logic: { text, evidenceRefs: ["e1"] } } }, input, "logic");
+  const result = analyze("原文描述了一次散步活动，没有交代冲突或后续结果。");
+  assert.equal(result.normalization?.fieldPath, "contentBreakdown.logic");
+  assert.equal(result.normalization.normalizedText, "原文描述了散步活动，没有交代冲突或后续结果。");
+  for (const text of ["原文描述了两次散步活动。", "原文描述了一次用药活动。", "原文描述了一次游泳活动。", "原文描述了一次散步活动，售价九元。"]) {
+    assert.equal(analyze(text).normalization, undefined);
+  }
+  assert.equal(analyze("原文描述了一次散步活动。", { ...materials, contentKind: "product" }).normalization, undefined);
+}
 const checks = ["summary, key points, source-content logic and cover focus persist with unique existing evidence references, reject new quantities/promises, and enter actual artwork compilation; old paid replies stay unchanged"];
 {
   const parser = pure("src/lib/cover-analysis-envelope.ts");
@@ -304,6 +317,7 @@ function fixture({ parentState = "failed", corrupt, badQuote = false, ownedSampl
     "@/lib/llm-request-idempotency": { fingerprintLlmRequest: forbidden },
     "@/lib/current-api-user": { authorizeCurrentApiUser: async () => ({ ok: true, user: { userId: state.actor } }) },
     "@/app/api/llm/route": { POST: () => { modelCalls++; throw new Error("Original paid analysis recovery must not dispatch a model"); } },
+    "@/lib/server/member-model-catalog": { BillingCatalogRequest: NextRequest },
     "@/app/api/cover-models/route": { GET: forbidden }, "@/storage/object": { storageManager: new Proxy({}, { get: () => forbidden }) },
     sharp: { default: forbidden }, "@/lib/manga-agent-model-policy": { buildMangaAgentModelCatalog: forbidden } };
   const load = loader(imports), route = load("src/app/api/cover/prepare/route.ts");
@@ -333,6 +347,29 @@ function fixture({ parentState = "failed", corrupt, badQuote = false, ownedSampl
   }
   checks.push(localSample ? "actual locally supplied paid Claude reply revalidates the unique omitted particle, preserves original child bytes/fees and reaches plan_ready with zero model calls"
     : "portable old paid-reply fixture revalidates its unique omitted particle and reaches plan_ready without changing fees or child bytes");
+}
+{
+  const nested = clone(sample.parsed);
+  for (const key of ["evidence", "titleCandidates", "missingInformation", "layoutIntent", "contentBreakdown"]) {
+    if (!Object.hasOwn(nested.analysis, key)) continue;
+    nested.analysis.visualBrief[key] = nested.analysis[key];
+    delete nested.analysis[key];
+  }
+  nested.analysis.visualObservations = nested.visualObservations || [];
+  delete nested.visualObservations;
+  const test = fixture({ rawContent: JSON.stringify(nested) });
+  assert.equal((await test.get()).body.status, "plan_ready");
+  assert.ok(test.state.parent.result.analysisSourceAudit.normalizedNesting.includes("evidence"));
+  assert.deepEqual(test.state.parent.billing, test.originalBilling);
+  assert.equal(test.state.child.response_body, test.originalRaw);
+  for (const malformed of [value => { value.analysis.evidence = []; }, value => { value.analysis.visualBrief.extra = true; },
+    value => { value.analysis.visualBrief.evidence = []; }, value => { value.visualObservations = []; }]) {
+    const ambiguous = clone(nested);
+    malformed(ambiguous);
+    const invalid = fixture({ rawContent: JSON.stringify(ambiguous) });
+    assert.notEqual((await invalid.get()).body.status, "plan_ready");
+  }
+  checks.push("unambiguous misplaced plan fields recover from the same reply; conflicts, unknown fields and absent evidence still reject");
 }
 {
   const paidPath = path.join(root, ".codex-evidence/cover-rebuild-20261106-bc1a/review-real-r1690/cases/haoyun-cat-review-v3/analysis-response-private.json");

@@ -36,9 +36,12 @@ function declaration(statements, name, ast) {
 }
 const realHandlers = ["adoptTask", "receiveState", "makeSnapshot", "prepareRequest", "applyPrepared", "reviewRequest",
   "changeReviewDraft", "receiveReviewExecution", "confirmAndGenerate", "primaryAction", "recover", "restorePrepared"];
-const realValues = ["fingerprint", "originalMaterial", "originalLayout", "referenceCount", "freshBinding", "originalOrderDisplay", "currentOwner", "persistPending"];
+const realValues = ["editorInputs", "fingerprint", "originalMaterial", "originalLayout", "referenceCount", "freshBinding", "originalOrderDisplay", "currentOwner", "persistPending"];
 const helpers = ["message", "uuid", "isRecord", "canonicalCoverValue", "isSavedCoverTask", "inferCoverScenario", "coverOriginalOrderDisplay"];
+const historyPath = "src/lib/cover-generation-attempt.ts";
+const historyAst = ts.createSourceFile(historyPath, readFileSync(path.join(root, historyPath), "utf8"), ts.ScriptTarget.Latest, true);
 const extracted = [
+  ...["coverHistoryStableKey", "coverHistoryPriority", "sortCoverHistoryLatestFirst", "dedupeCoverHistory"].map(name => declaration(historyAst.statements, name, historyAst)),
   ...helpers.map(name => declaration(clientAst.statements, name, clientAst)),
   declaration(reviewAst.statements, "reviewDraftFromAnalysis", reviewAst),
   ...realValues.map(name => declaration(hook.body.statements, name, clientAst)),
@@ -96,7 +99,7 @@ const { createRender } = module.exports;
 const viewSource = `module.exports.render = function render(workbench) {
   const useCoverWorkbench = () => workbench;
   const useRef = () => ({current: null}), useEffect = () => {}, useState = value => [value, () => {}];
-  ${["ratios", "scenarios", "hasSavedCover", "coverProgressFor", "AccountCoverWorkbench"].map(name => declaration(workbenchAst.statements, name, workbenchAst)).join("\n")}
+  ${["coverExamples", "ratios", "scenarios", "hasSavedCover", "coverProgressFor", "AccountCoverWorkbench"].map(name => declaration(workbenchAst.statements, name, workbenchAst)).join("\n")}
   return AccountCoverWorkbench({ identity: {userId: "fixture", token: "fixture"} });
 };`;
 const viewCompiled = ts.transpileModule(viewSource, { fileName: "actual-cover-workbench-view.tsx",
@@ -114,6 +117,7 @@ vm.runInNewContext(ts.transpileModule(metadataSource, { compilerOptions: { modul
 const renderView = workbench => {
   const display = workbench.originalOrderDisplay;
   const context = { module: { exports: {} }, exports: {}, ...viewGlobals, ...metadataModule.exports,
+    ...Object.fromEntries(["scriptExample", "productExample", "referenceExample", "backgroundExample"].map(name => [name, { src: name }])),
     coverOutputSizes: compositionModule.exports.COVER_OUTPUT_SPECS,
     styles: new Proxy({}, { get: (_target, key) => String(key) }),
     require: id => id === "react/jsx-runtime" ? { jsx, jsxs: jsx, Fragment: "fragment" } : forbidden() };

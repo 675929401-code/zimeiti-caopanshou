@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { notifyPaymentCredited, paymentPollDelay, readPaymentWallet, type PaymentWallet } from "@/lib/payment-wallet-client";
 import { useApp } from "@/contexts/app-context";
@@ -15,7 +15,7 @@ type RefundSummary = {
 };
 
 type PaymentResultStatus = "loading" | "login" | "unavailable" | "success" | "failed" | "pending"
-  | "checking" | "invalid" | "expired" | "reconciliation" | "refund_processing"
+  | "invalid" | "expired" | "reconciliation" | "refund_processing"
   | "refund_reconciliation" | "refunded" | "refund_released" | "retrying";
 
 const REFUND_LABELS = {
@@ -27,7 +27,6 @@ const REFUND_LABELS = {
 
 const PAYMENT_STATUS_COPY: Partial<Record<PaymentResultStatus, { title: string; body: string; auto?: boolean }>> = {
   loading: { title: "正在核对订单", body: "正在读取本单支付与到账状态。", auto: true },
-  checking: { title: "正在核对订单", body: "正在读取本单支付与到账状态。", auto: true },
   pending: { title: "等待支付确认", body: "页面会自动查询。若已付款，请勿重复支付。", auto: true },
   retrying: { title: "暂时无法确认到账", body: "系统会继续核对原订单。已付款请勿重复支付。", auto: true },
   reconciliation: { title: "到账核对中", body: "到账凭证正在核对，请勿重复支付。", auto: true },
@@ -40,7 +39,8 @@ function PaymentResultContent() {
   const router = useRouter();
   const [status, setStatus] = useState<PaymentResultStatus>("loading");
   const [refund, setRefund] = useState<RefundSummary | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const [manualChecking, setManualChecking] = useState(false);
+  const manualCheckRef = useRef<(() => void) | null>(null);
   const [wallet, setWallet] = useState<PaymentWallet | null>(null);
   const [walletPending, setWalletPending] = useState(false);
   const [orderInfo, setOrderInfo] = useState<{ amount: number; type: string; tradeOrderId: string; membership?: { name: string; points: number; cashAmount: number } } | null>(null);
@@ -54,10 +54,12 @@ function PaymentResultContent() {
     setRefund(null);
     setWallet(null);
     setWalletPending(false);
+    setManualChecking(false);
     if (!tradeOrderId) { setStatus("invalid"); return; }
     if (!actorToken || !actorId) { setStatus("login"); return; }
-    setStatus(attempt ? "checking" : "loading");
+    setStatus("loading");
     let active = true;
+    let checkInFlight = false;
     const startedAt = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
@@ -70,8 +72,11 @@ function PaymentResultContent() {
         setWalletPending(false);
       }
     };
-    const check = async () => {
-      if (!current()) return;
+    const check = async (manual = false) => {
+      if (!current() || checkInFlight) return;
+      clearTimeout(timer);
+      checkInFlight = true;
+      if (manual) setManualChecking(true);
       try {
         const response = await fetch(`/api/payment/status?order=${encodeURIComponent(tradeOrderId)}`, {
           headers: { Authorization: `Bearer ${actorToken}` }, cache: "no-store",
@@ -112,17 +117,27 @@ function PaymentResultContent() {
       } catch {
         if (!current()) return;
         setStatus(previous => previous === "reconciliation"
-          || previous === "refund_processing" || previous === "refund_reconciliation" ? previous : "retrying");
+          || previous === "refund_processing" || previous === "refund_reconciliation"
+          || previous === "success" || previous === "refunded" || previous === "refund_released" ? previous : "retrying");
+      } finally {
+        checkInFlight = false;
+        if (current() && manual) setManualChecking(false);
       }
-      if (current()) timer = setTimeout(check, paymentPollDelay(startedAt));
+      if (current()) timer = setTimeout(() => { void check(); }, paymentPollDelay(startedAt));
     };
+    manualCheckRef.current = () => { void check(true); };
     void check();
-    return () => { active = false; controller.abort(); clearTimeout(timer); };
-  }, [tradeOrderId, attempt, actorToken, actorId, checkAuth]);
+    return () => {
+      active = false;
+      manualCheckRef.current = null;
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [tradeOrderId, actorToken, actorId, checkAuth]);
 
-  const handleManualCheck = () => setAttempt(value => value + 1);
+  const handleManualCheck = () => manualCheckRef.current?.();
   const statusCopy = PAYMENT_STATUS_COPY[status];
-  const canCheck = status !== "loading" && status !== "checking";
+  const canCheck = status !== "loading";
   const refundDisplay = status === "refund_processing" || status === "refund_reconciliation"
     || status === "refunded" || status === "refund_released" ? REFUND_LABELS[status] : null;
   const refundInProgress = status === "refund_processing" || status === "refund_reconciliation";
@@ -141,7 +156,7 @@ function PaymentResultContent() {
               <p role="status" className="mb-3 text-sm text-[var(--muted-foreground)]">{statusCopy.body}</p>
               {orderInfo && <p className="mb-4 break-all text-xs text-[var(--muted-foreground)]">订单号 {orderInfo.tradeOrderId}</p>}
               {canCheck && <div className="flex flex-wrap justify-center gap-2">
-                <Button onClick={handleManualCheck}>刷新支付结果</Button>
+                <Button onClick={handleManualCheck} disabled={manualChecking}>{manualChecking ? "查询中…" : "刷新支付结果"}</Button>
                 <Button variant="outline" onClick={() => router.push("/profile?tab=records")}>查看收支记录</Button>
               </div>}
             </>
@@ -175,7 +190,7 @@ function PaymentResultContent() {
               <p className="text-sm mb-2 text-[var(--foreground)]" aria-live="polite">{walletPending ? "正在刷新钱包余额…" : wallet
                 ? balanceLabel : "订单已到账，钱包余额暂未读取。"}</p>
               {refund?.status === "unavailable" && <p role="status" className="text-sm mb-2">暂时无法核对退款记录。</p>}
-              {!walletPending && !wallet && <Button variant="outline" onClick={handleManualCheck}>重新读取余额</Button>}
+              {!walletPending && !wallet && <Button variant="outline" onClick={handleManualCheck} disabled={manualChecking}>重新读取余额</Button>}
               <p className="text-[var(--muted-foreground)] text-xs mb-6">订单号：{orderInfo?.tradeOrderId}</p>
               <div className="flex gap-3 justify-center">
                 <Button
@@ -218,7 +233,7 @@ function PaymentResultContent() {
               )}
               <p className="text-xs text-[var(--muted-foreground)] mb-5">订单号：{orderInfo?.tradeOrderId}</p>
               <div className="flex flex-wrap gap-3 justify-center">
-                <Button onClick={handleManualCheck} disabled={walletPending}>刷新退款结果</Button>
+                <Button onClick={handleManualCheck} disabled={walletPending || manualChecking}>刷新退款结果</Button>
                 <Button variant="outline" onClick={() => router.push("/profile?tab=records")}>查看收支记录</Button>
               </div>
             </>

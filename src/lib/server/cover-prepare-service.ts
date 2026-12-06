@@ -95,7 +95,8 @@ export async function assertCoverStyleReleaseCurrent(row: CoverPrepareRow) {
     try {
       const { resolvePublishedCoverWorkflow } = await import("./cover-style-store");
       const current = await resolvePublishedCoverWorkflow();
-      const selected = await resolveCoverAnalysisModel(current, row.materials.assets.length > 0);
+      const compiled = compileCoverAdminPreview(row.materials, current, row.preparation.frozenStyleRuntime as CoverStyleRuntime | undefined);
+      const selected = await resolveCoverAnalysisModel(current, row.materials.assets.length > 0, undefined, { textUnits: compiled.textUnits, imageCount: row.materials.assets.length });
       const frozenModel = row.preparation.analysisModelSnapshot as CoverAnalysisModelSelection | undefined;
       if (current.releaseId !== workflow.releaseId || current.snapshotSha256 !== workflow.snapshotSha256
         || !frozenModel || selected.id !== frozenModel.id || selected.fingerprint !== frozenModel.fingerprint)
@@ -222,8 +223,8 @@ export async function buildCoverPreparation(requestUrl: string, userId: string, 
   let analysisModel: CoverAnalysisModelSelection;
   try {
     workflow = await (await import("./cover-style-store")).resolvePublishedCoverWorkflow();
-    analysisModel = await resolveCoverAnalysisModel(workflow, needsVision);
-    compileCoverAdminPreview(materials, workflow, runtime, analysisModel);
+    const compiled = compileCoverAdminPreview(materials, workflow, runtime);
+    analysisModel = await resolveCoverAnalysisModel(workflow, needsVision, undefined, { textUnits: compiled.textUnits, imageCount: materials.assets.length });
   } catch (error) {
     if (error instanceof CoverStyleStoreError) throw new CoverPrepareError(error.code, error.message, error.status);
     throw new CoverPrepareError("COVER_ANALYSIS_MODEL_UNAVAILABLE", "暂时无法确认拆解配置或分析模型，本次未调用模型", 503);
@@ -358,9 +359,34 @@ function groundProviderBreakdown(value: unknown, materials: CoverPrepareInput) {
   return { value: replacements.length ? { ...analysis, contentBreakdown: next } : value, replacements };
 }
 
+// Some providers close visualBrief one level late. Only move known fields with
+// one possible destination. The normal schema and evidence checks still run.
+function normalizeNestedVisualBrief(raw: unknown) {
+  const envelope = object(raw);
+  const analysis = object(envelope.analysis);
+  const brief = object(analysis.visualBrief);
+  const visualFields = ["subject", "action", "scene", "emotion"];
+  const planFields = ["titleCandidates", "evidence", "missingInformation", "layoutIntent", "contentBreakdown", "materialUsage"];
+  const misplaced = Object.keys(brief).filter(key => !visualFields.includes(key));
+  const hasNestedObservations = Object.hasOwn(analysis, "visualObservations");
+  if (!misplaced.length || !visualFields.every(key => typeof brief[key] === "string")
+    || !misplaced.every(key => planFields.includes(key) && !Object.hasOwn(analysis, key))
+    || (hasNestedObservations && (Object.hasOwn(envelope, "visualObservations") || !Array.isArray(analysis.visualObservations)))) {
+    return { envelope, movedFields: [] as string[] };
+  }
+
+  const fixed = { ...analysis };
+  fixed.visualBrief = Object.fromEntries(visualFields.map(key => [key, brief[key]]));
+  for (const key of misplaced) fixed[key] = brief[key];
+  if (hasNestedObservations) delete fixed.visualObservations;
+  return { envelope: { ...envelope, analysis: fixed,
+    ...(hasNestedObservations ? { visualObservations: analysis.visualObservations } : {}) } as Record<string, unknown>,
+    movedFields: hasNestedObservations ? [...misplaced, "visualObservations"] : misplaced };
+}
+
 export function completeCoverAnalysisPlan(row: CoverPrepareRow, raw: unknown) {
   if (row.preparation.recordKind === "confirmation") throw new CoverPrepareError("COVER_CONFIRMATION_ANALYSIS_FORBIDDEN", "已确认方案不允许重新分析");
-  const envelope = object(raw);
+  const { envelope, movedFields } = normalizeNestedVisualBrief(raw);
   const observations: CoverVisualObservation[] = Array.isArray(envelope.visualObservations)
     ? envelope.visualObservations.map(value => CoverVisualObservationSchema.parse(value)) : [];
   if (row.materials.assets.some(reference => !observations.some(observation => observation.assetId === reference.assetId && observation.status === "ready"))
@@ -372,6 +398,7 @@ export function completeCoverAnalysisPlan(row: CoverPrepareRow, raw: unknown) {
   const analysis = parseCoverContentAnalysis(grounded.value, row.materials, observations);
   const transportNormalization = raw && typeof raw === "object" ? analysisTransportNormalizations.get(raw) : undefined;
   const analysisAudits = { analysisSourceAudit: { ...prepared.sourceAudit,
+    ...(movedFields.length ? { normalizedNesting: movedFields } : {}),
     ...(grounded.replacements.length ? { breakdownSourceReplacements: grounded.replacements } : {}) },
     ...(transportNormalization ? { analysisTransportNormalization: transportNormalization } : {}) };
   const preparation = row.preparation;

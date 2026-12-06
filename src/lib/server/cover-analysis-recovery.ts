@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { CoverPrepareRow } from "./cover-prepare-repository";
 
-export const COVER_ANALYSIS_RECOVERY_VERSION = "cover-analysis-recovery/2";
+export const COVER_ANALYSIS_RECOVERY_VERSION = "cover-analysis-recovery/4";
 export const COVER_RECOVERABLE_ANALYSIS_CODES: readonly string[] = [
   "ANALYSIS_SCHEMA_INVALID", "ANALYSIS_EVIDENCE_INVALID", "ANALYSIS_UNGROUNDED_CLAIM", "COVER_ANALYSIS_FORMAT_INVALID",
 ];

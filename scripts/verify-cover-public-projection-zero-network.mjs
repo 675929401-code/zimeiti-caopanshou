@@ -176,18 +176,22 @@ const tables = {
     { ...attempt, id: "fixture-temporary", state: "failed", client_trace_id: temporaryKey, client_idempotency_key: temporaryKey, error_code: "COVER_DURABLE_DELIVERY_NOT_APPLICABLE" }],
   cover_generation_history: [{ asset_id: assetId, background_asset_id: "fixture-background", history_record_id: "fixture-history", plan: planWithPrivateExtras,
     authoring_context: { prompt: secret, briefText: userQuote }, output_width: 1080, output_height: 1440, source_width: 2048, source_height: 2732, task_no: 1, created_at: createdAt }],
-  user_files: [{ id: assetId, storage_key: "owned/final.png", storage_provider: "tencent_cos" }],
+  user_files: [{ id: assetId, source: "image-workbench", meta: { clientTraceId: "cover_render_" + "a".repeat(64) }, storage_key: "owned/final.png", storage_provider: "tencent_cos" }],
   image_generation_requests: [{ record_id: "f".repeat(64), client_trace_id: failureKey, client_idempotency_key: failureKey,
     request_snapshot: failureSnapshot, payload_fingerprint: fingerprint, created_at: createdAt,
     response: { schema: "image_request_rejection.v1", source: "input", code: "IMAGE_REFERENCE_READ_FAILED", payloadFingerprint: fingerprint } }],
   wallet_operations: [],
 };
+const otherId = "other-workbench-asset";
+tables.cover_generation_history.push({ ...tables.cover_generation_history[0], asset_id: otherId });
+tables.user_files.push({ id: otherId, storage_key: "owned/other.png", source: "image-workbench", meta: { clientTraceId: "commerce_image_1" } });
+const coverFilters = [];
 const queries = [];
 const db = { rpc: async name => { assert.equal(name, "reconcile_stale_cover_generation_attempts"); return { data: [], error: null }; },
   from: table => {
     assert.ok(table in tables); queries.push(table);
     const result = { data: tables[table], error: null };
-    const chain = new Proxy({}, { get: (_, key) => key === "then" ? (resolve, reject) => Promise.resolve(result).then(resolve, reject) : () => chain });
+    const chain = new Proxy({}, { get: (_, key) => key === "then" ? (resolve, reject) => Promise.resolve(result).then(resolve, reject) : (...args) => { if (table === "cover_generation_history") coverFilters.push([key,...args]); return chain; } });
     return chain;
   } };
 mocks.set("next/server", { NextResponse: { json: (body, init) => Response.json(body, init) } });
@@ -202,6 +206,12 @@ const history = load("src/app/api/cover/history/route.ts");
 const response = await history.GET({ nextUrl: new URL("http://fixture.invalid/api/cover/history") });
 assert.equal(response.status, 200);
 const historyDto = await response.json(); noPrivate(historyDto);
+assert.equal(historyDto.records.some(item => item.assetId === otherId), false);
+const lower = coverFilters.find(([op,field]) => op === "gt" && field === "created_at");
+const upper = coverFilters.find(([op,field]) => op === "lte" && field === "created_at");
+assert.equal(Date.parse(upper[2]) - Date.parse(lower[2]), 15 * 86400000);
+assert.equal(upper[2],historyDto.asOf);
+assert.ok(coverFilters.some(([op,field,dir]) => op === "order" && field === "asset_id" && dir.ascending === false));
 assert.ok(historyDto.activeAttempt); assert.equal(historyDto.activeAttempt.task.prompt, "");
 const completedHistory = historyDto.records.find(item => item.assetId === assetId);
 assert.equal(completedHistory.cloudStored, true); assert.equal(completedHistory.historyRecordId, "fixture-history");

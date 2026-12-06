@@ -4,6 +4,29 @@ html[data-theme][data-mode] [data-storyboard-editor-page] .voice-studio-root.vs-
   background-image: none !important;
 }
 
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .voice-studio-root.vs-workbench.sbw-root.sbw-editor {
+  --sbw-theme-card: #fff;
+  --sbw-theme-background: #fafbfc;
+  --sbw-theme-border: #cbd5df;
+  --sbw-theme-fg: #202938;
+  --sbw-theme-muted-fg: #58677a;
+  --sbw-theme-muted: #f1f4f7;
+  --sbw-theme-field: #f8fafc;
+  --sbw-panel-outline: #9da9b9;
+  --sbw-preview-fill: #f5f7fa;
+  --sbw-image-ink: #096d61;
+  --sbw-video-ink: #235cad;
+  --sbw-focus: #1763b7;
+  --studio-card: var(--sbw-theme-card);
+  --studio-surface: var(--sbw-theme-card);
+  --studio-toolbar: var(--sbw-theme-card);
+  --studio-well: var(--sbw-theme-field);
+  --studio-line: var(--sbw-theme-border);
+  --unified-workbench-field: var(--sbw-theme-background);
+  --unified-workbench-header: var(--sbw-theme-card);
+  --unified-workbench-line: #dee5ed;
+}
+
 /* Move to the new palette together. Interpolation leaves dark fills behind
    after the text has already changed color. Keep motion feedback independent. */
 html[data-theme][data-mode] [data-storyboard-editor-page] :is(button, a, textarea, .sbw-shot-card),
@@ -30,7 +53,7 @@ html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-editor .sbw-shot-
   --segment-card: var(--sbw-editor-card, var(--card));
   --segment-line: var(--sbw-editor-line, var(--border));
   --segment-subtext: color-mix(in srgb, var(--segment-ink) 76%, var(--segment-card));
-  --segment-field: color-mix(in srgb, var(--segment-card) 95%, var(--segment-ink));
+  --segment-field: var(--sbw-refined-field, color-mix(in srgb, var(--segment-card) 95%, var(--segment-ink)));
   --segment-accent: var(--sbw-video-primary, var(--primary));
   --segment-number: color-mix(in srgb, var(--segment-ink) 78%, var(--segment-accent));
   --segment-number-bg: color-mix(in srgb, var(--segment-accent) 12%, var(--segment-card));
@@ -125,12 +148,155 @@ html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-editor .sbw-main 
 
 /* Theme accents belong to the controls. The rail and card provide the surfaces. */
 html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main {
-  --storyboard-image-accent: var(--primary);
-  --storyboard-video-accent: var(--info, var(--primary));
+  --storyboard-image-accent: var(--sbw-image-ink, var(--primary));
+  --storyboard-video-accent: var(--sbw-video-ink, var(--info, var(--primary)));
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main {
+  --sbw-refined-field: var(--sbw-theme-field);
+  --sbw-editor-media: var(--sbw-preview-fill);
+  --sbw-editor-image-accent: var(--storyboard-image-accent);
+  --sbw-editor-video-accent: var(--storyboard-video-accent);
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-editor .sbw-main :is(.sbw-model-rail, .sbw-global-toolbar, .sbw-shot-card) {
+  --studio-line: var(--sbw-panel-outline);
+  border-color: var(--sbw-panel-outline) !important;
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-card-header {
+  --studio-line: var(--sbw-theme-border);
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-shared-media-frame {
+  --studio-well: var(--sbw-preview-fill);
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-model-section > header {
+  background-color: color-mix(in srgb, var(--sbw-editor-panel-accent) 5%, var(--sbw-theme-card));
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-flow-prompt textarea {
+  border-color: #b9c5d2 !important;
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-flow-prompt textarea:focus {
+  --studio-well: var(--sbw-theme-card);
+  border-color: var(--sbw-focus) !important;
+  outline: 2px solid var(--sbw-focus) !important;
+  outline-offset: 1px;
+  background-color: var(--sbw-theme-card) !important;
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-flow-prompt textarea::placeholder {
+  color: var(--sbw-theme-muted-fg);
+}
+
+[data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-workspace > .sbw-global-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-global-toolbar {
+  --sbw-choice-ink: var(--sbw-focus);
+  --sbw-choice-fill: color-mix(in srgb, var(--sbw-choice-ink) 8%, var(--sbw-theme-card));
+  --sbw-toolbar-frame: 0;
+  --sbw-toolbar-divider: 1px solid var(--sbw-theme-border);
+  --sbw-toolbar-radius: 0;
+  --sbw-toolbar-padding: 9px 12px;
+  gap: 6px 12px;
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-global-toolbar .sbw-toolbar-settings :is(.sbw-control-group, .sbw-mode-group, .sbw-ratio-control, .sbw-mode-toggle) {
+  padding: 0;
+  border: 0 !important;
+  background: transparent !important;
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-global-toolbar .sbw-parameter-info {
+  width: 100%;
+  height: auto;
+  min-height: 32px;
+  max-height: 60px;
+}
+
+[data-storyboard-editor-page] .sbw-global-toolbar .sbw-add-card-count {
+  min-width: 2ch;
+  padding: 1px 3px;
+  border-radius: 4px;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-global-toolbar .sbw-toolbar-add-card:enabled {
+  color: var(--sbw-focus) !important;
+  background: var(--sbw-choice-fill) !important;
+  border-color: color-mix(in srgb, var(--sbw-focus) 36%, var(--sbw-theme-card)) !important;
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-global-toolbar :is(.is-image, .is-video) {
+  --sbw-choice-fill: color-mix(in srgb, var(--sbw-choice-ink) 9%, var(--sbw-theme-card));
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-global-toolbar .is-image { --sbw-choice-ink: var(--sbw-image-ink); }
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-global-toolbar .is-video { --sbw-choice-ink: var(--sbw-video-ink); }
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-global-toolbar .sbw-toolbar-settings :is(.sbw-ratio-control, .sbw-mode-toggle) > button[aria-pressed="true"]:enabled {
+  background: var(--sbw-choice-fill) !important;
+  border-color: color-mix(in srgb, var(--sbw-choice-ink) 56%, var(--sbw-theme-card)) !important;
+  color: var(--sbw-choice-ink) !important;
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-global-toolbar .sbw-toolbar-settings .sbw-resolution-select {
+  background: var(--sbw-theme-card) !important;
+  border-color: var(--sbw-theme-border) !important;
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-global-toolbar .sbw-control-tag {
+  justify-content: flex-start;
+  width: auto;
+  padding: 0;
+  border: 0 !important;
+  background: transparent !important;
+  text-align: start;
+  color: var(--sbw-choice-ink) !important;
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-global-toolbar .sbw-toolbar-settings :is(.sbw-ratio-control, .sbw-mode-toggle) > button[aria-pressed="false"] {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+@container storyboard-workspace (max-width: 700px) {
+  html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-global-toolbar .sbw-toolbar-settings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-global-toolbar .sbw-toolbar-settings :is(.sbw-mode-group, .sbw-parameter-info) {
+    grid-column: auto;
+    grid-row: auto;
+  }
+}
+
+@media (hover: hover) {
+  html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-global-toolbar .sbw-toolbar-settings :is(.sbw-ratio-control, .sbw-mode-toggle) > button[aria-pressed="false"]:hover:enabled {
+    background: var(--sbw-choice-fill) !important;
+  }
 }
 
 html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-model-indicator {
-  display: none;
+  display: block;
+  width: 2px;
+  background: var(--storyboard-image-accent);
+  box-shadow: none;
+}
+
+html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-video-model-list .sbw-model-indicator {
+  background: var(--storyboard-video-accent);
 }
 
 html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-model-list > button {
@@ -150,11 +316,15 @@ html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .
   --row-tint: color-mix(in srgb, var(--row-accent) 15%, transparent);
 }
 
-/* A flat tint through the content, with the rail showing through at both ends. */
+/* Keep the existing model-row treatment for themes outside the white editor. */
 html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-model-list > button:is(.is-active, :hover:enabled, :focus-visible) {
   border: 0 !important;
   box-shadow: none !important;
   background: linear-gradient(90deg, transparent, var(--row-tint) 14%, var(--row-tint) 86%, transparent) !important;
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-model-list > button:is(.is-active, :hover:enabled, :focus-visible) {
+  background: var(--row-tint) !important;
 }
 
 html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-model-list > button::before,
@@ -184,6 +354,29 @@ html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .
 
 /* Motion responds to selection and pointer input without animating theme colors. */
 @media (prefers-reduced-motion: no-preference) {
+  html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-editor .sbw-main :is(
+    .sbw-global-toolbar button,
+    .sbw-model-list > button,
+    .sbw-card-header button,
+    .sbw-prompt-paste,
+    .sbw-media-actions > .sbw-board-export
+  ) {
+    transition-property: scale !important;
+    transition-duration: 145ms;
+    transition-timing-function: cubic-bezier(.2, .7, .3, 1);
+  }
+
+  html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-editor .sbw-main :is(
+    .sbw-global-toolbar button,
+    .sbw-model-list > button,
+    .sbw-card-header button,
+    .sbw-prompt-paste,
+    .sbw-media-actions > .sbw-board-export
+  ):not([aria-disabled="true"]):enabled:active {
+    scale: .98;
+    transition-duration: 65ms;
+  }
+
   html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-model-list > button.is-active {
     animation: sbw-model-selection-settle 180ms cubic-bezier(.2, .7, .3, 1);
   }
@@ -204,7 +397,11 @@ html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .
 
 @media (prefers-reduced-motion: reduce) {
   html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main :is(
+    .sbw-global-toolbar button,
     .sbw-model-list > button,
+    .sbw-card-header button,
+    .sbw-prompt-paste,
+    .sbw-media-actions > .sbw-board-export,
     .sbw-media-actions > button:is(.is-image-command, .is-video-command:not(.is-stop-command))
   ) {
     transition-duration: 0s !important;
@@ -215,4 +412,185 @@ html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .
 @keyframes sbw-model-selection-settle {
   from { transform: scale(.99); }
   to { transform: none; }
+}
+
+/* An input owns its focus indicator. The enclosing panel remains a surface. */
+html[data-theme][data-mode="light"] body [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-workspace .sbw-shot-card:is(:hover, :focus-within) {
+  border-color: var(--sbw-panel-outline) !important;
+}
+
+html[data-theme][data-mode="light"] body [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-workspace .sbw-shot-card:focus-within > .sbw-card-header {
+  box-shadow: none !important;
+}
+
+html[data-theme][data-mode="light"] body [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main .sbw-workspace .sbw-shot-card .sbw-flow-prompt textarea:focus {
+  border-color: var(--sbw-focus) !important;
+  box-shadow: none !important;
+}
+
+@layer base {
+  /* The shared base layer removes outlines on hover; a focused field keeps its ring. */
+  html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-flow-prompt textarea:focus {
+    outline: 2px solid var(--sbw-focus) !important;
+    outline-offset: -1px !important;
+  }
+}
+
+[data-storyboard-editor-page] .sbw-editor .sbw-shared-media-frame {
+  position: relative;
+}
+
+[data-storyboard-editor-page] .sbw-editor .sbw-preview-feedback {
+  position: absolute;
+  z-index: 2;
+  inset: auto 8px 8px;
+  max-height: 45%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px 9px;
+  border: 1px solid var(--sbw-editor-line, var(--border));
+  border-radius: 7px;
+  background: var(--sbw-editor-card, var(--card));
+  color: var(--sbw-editor-text, var(--foreground));
+}
+
+[data-storyboard-editor-page] .sbw-editor .sbw-preview-feedback[data-error] {
+  border-color: color-mix(in srgb, var(--destructive) 43%, var(--sbw-editor-line, var(--border)));
+}
+
+[data-storyboard-editor-page] .sbw-editor .sbw-preview-feedback:not([data-error]) { pointer-events: none; }
+
+[data-storyboard-editor-page] .sbw-editor .sbw-preview-feedback :is(.sbw-error-line, .sbw-billing-line) {
+  display: block;
+  position: static;
+  max-height: none;
+  overflow: visible;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  -webkit-line-clamp: unset;
+}
+
+[data-storyboard-editor-page] .sbw-editor .sbw-preview-feedback p + p { margin-top: 3px; }
+
+[data-storyboard-editor-page] .sbw-editor .sbw-shared-media-frame .sbw-image-wait {
+  gap: 6px;
+}
+
+[data-storyboard-editor-page] .sbw-editor .sbw-image-wait .sbw-render-progress {
+  width: min(128px, 60%);
+  margin-top: 4px;
+}
+
+[data-storyboard-editor-page] .sbw-editor .sbw-empty-state small {
+  color: var(--sbw-editor-muted, var(--muted-foreground));
+  font-size: 11px;
+}
+
+[data-storyboard-editor-page] .sbw-editor .sbw-shared-media-frame.is-video .sbw-render-progress > span {
+  background: var(--storyboard-video-accent);
+}
+
+[data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-media-actions > button[aria-busy="true"]:disabled {
+  --sbw-command-ink: var(--storyboard-image-accent);
+  background: color-mix(in srgb, var(--sbw-command-ink) 9%, var(--sbw-editor-card, var(--card))) !important;
+  border-color: color-mix(in srgb, var(--sbw-command-ink) 40%, var(--sbw-editor-line, var(--border))) !important;
+  color: var(--sbw-command-ink) !important;
+  opacity: 1 !important;
+}
+
+[data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-media-actions > .is-video-command[aria-busy="true"]:disabled {
+  --sbw-command-ink: var(--storyboard-video-accent);
+}
+
+html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-editor .sbw-main :is(.sbw-resolution-select, .sbw-preview-feedback, .sbw-parameter-info button):focus-visible {
+  outline: 2px solid var(--sbw-focus) !important;
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  html[data-theme][data-mode="light"] [data-storyboard-editor-page] .sbw-editor .sbw-main .sbw-resolution-select:hover:enabled {
+    border-color: var(--sbw-focus) !important;
+    background: var(--sbw-choice-fill, var(--sbw-theme-field)) !important;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-storyboard-editor-page] .sbw-editor .sbw-shot-card[data-added-segment] {
+    animation: sbw-new-segment 300ms cubic-bezier(.2, .75, .24, 1) both;
+  }
+
+  [data-storyboard-editor-page] .sbw-editor .sbw-status-pair > span,
+  [data-storyboard-editor-page] .sbw-editor .sbw-shared-media-frame .sbw-image-wait,
+  [data-storyboard-editor-page] .sbw-editor .sbw-preview-feedback[data-error],
+  [data-storyboard-editor-page] .sbw-editor .sbw-notice {
+    animation: sbw-state-reveal 170ms cubic-bezier(.2, .7, .3, 1) both;
+  }
+
+  html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main :is(button, select) {
+    transition-property: scale !important;
+    transition-duration: 150ms;
+    transition-timing-function: cubic-bezier(.22, .78, .24, 1);
+  }
+
+  html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main :is(button, select):not([aria-disabled="true"]):enabled:active {
+    scale: .97;
+    transition-duration: 65ms;
+  }
+
+  body:has([data-storyboard-editor-page]) .sbw-lightbox .sbw-lightbox-stage {
+    animation: sbw-preview-reveal 210ms cubic-bezier(.2, .75, .24, 1) both;
+  }
+
+  body:has([data-storyboard-editor-page]) [data-slot="dialog-content"]:has(.fb-text)[data-state="open"] {
+    animation: sbw-dialog-reveal 210ms cubic-bezier(.2, .75, .24, 1) both;
+  }
+
+  body:has([data-storyboard-editor-page]) [data-slot="dialog-content"]:has(.fb-text)[data-state="closed"] {
+    animation: sbw-dialog-reveal 140ms ease-in reverse both;
+  }
+
+  body:has([data-storyboard-editor-page]) :is(.sbw-lightbox-toolbar, [data-slot="dialog-content"]:has(.fb-text)) button {
+    transition: scale 150ms cubic-bezier(.22, .78, .24, 1);
+  }
+
+  body:has([data-storyboard-editor-page]) :is(.sbw-lightbox-toolbar, [data-slot="dialog-content"]:has(.fb-text)) button:enabled:active {
+    scale: .97;
+    transition-duration: 65ms;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-storyboard-editor-page] .sbw-editor :is(.sbw-loading-state .animate-spin, .sbw-media-actions .animate-spin),
+  body:has([data-storyboard-editor-page]) [data-slot="dialog-content"]:has(.fb-text) {
+    animation: none !important;
+  }
+
+  [data-storyboard-editor-page] .sbw-editor .sbw-main :is(button, select) {
+    transition-duration: 0s !important;
+  }
+}
+
+@keyframes sbw-new-segment {
+  from { opacity: .35; translate: 0 11px; scale: .985; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+
+@keyframes sbw-state-reveal {
+  from { opacity: .35; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes sbw-preview-reveal {
+  from { opacity: 0; translate: 0 6px; scale: .985; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+
+@keyframes sbw-dialog-reveal {
+  from { opacity: 0; scale: .975; }
+  to { opacity: 1; scale: 1; }
 }

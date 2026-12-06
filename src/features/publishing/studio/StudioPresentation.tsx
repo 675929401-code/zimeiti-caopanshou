@@ -2,11 +2,37 @@
 import { publishingUsesPlatformDraft, readPublishingScene } from "@/lib/publishing-platform-scene";
 import { NATIVE_OFFICIAL_API_PLATFORMS } from "@/lib/publishing-native";
 /* eslint-disable @next/next/no-img-element */
-import { FileImage, Film } from "lucide-react";
-import type { PublishingStudioController, StudioAccount, StudioMedia } from "./types";
+import { FileImage, Film, Globe2 } from "lucide-react";
+import type { PublishingStudioController, StudioAccount, StudioMedia, StudioPlatform, StudioPlatformKey } from "./types";
+import type { PublishingPluginState } from "./usePublishingPlugin";
 import { effectiveStudioTargetContent } from "./studio-draft";
 import styles from "./Studio.module.css";
-export function AccountMark({ account }: { account: StudioAccount }) { return <span className={styles.accountMark}><span aria-hidden="true">{account.name.slice(0, 1)}</span>{account.avatar && <img src={account.avatar} alt="" onLoad={event => { event.currentTarget.hidden = false; }} onError={event => { event.currentTarget.hidden = true; }} />}</span>; }
+function PlatformLogo({ platform }: { platform: StudioPlatformKey }) {
+  return <img className={styles.platformLogoImage} src={`/publishing/platform-logos/${platform}.png`} alt="" width={40} height={40}
+    onError={event => { event.currentTarget.hidden = true; }} />;
+}
+
+export function StudioPlatformMark({ platform }: { platform: StudioPlatformKey }) {
+  return <span className={styles.accountMark} data-platform-mark={platform} aria-hidden="true">
+    <Globe2 size={16} /><PlatformLogo platform={platform} />
+  </span>;
+}
+
+export function AccountMark({ account }: { account: StudioAccount }) {
+  return <span className={styles.accountMark} aria-hidden="true">
+    <Globe2 size={16} /><PlatformLogo platform={account.platform} />
+    {account.avatar && <img src={account.avatar} alt="" onLoad={event => { event.currentTarget.hidden = false; }} onError={event => { event.currentTarget.hidden = true; }} />}
+  </span>;
+}
+
+export function platformAccountStatus(platform: StudioPlatform, accounts: StudioAccount[], pluginState: PublishingPluginState) {
+  const needsAuthorization = accounts.some(account => account.status !== "ready"
+    || (account.kind === "browser" && pluginState !== "present" && pluginState !== "checking"));
+  if (needsAuthorization) return { state: "attention", label: "待核对" } as const;
+  if (accounts.some(account => account.kind !== "browser" && account.status === "ready")) return { state: "connected", label: "已连接" } as const;
+  if (accounts.length) return { state: "saved", label: "已保存" } as const;
+  return { state: "unconnected", label: platform.connectionAllowed ? "未连接" : platform.executionBlocked ? "尚未接入" : "不可用" } as const;
+}
 export function platformName(work: PublishingStudioController, key: string) { return work.platforms.find(platform => platform.key === key)?.name || NATIVE_OFFICIAL_API_PLATFORMS.find(platform => platform.platform === key)?.name || key; }
 export function targetMedia(work: PublishingStudioController, account?: StudioAccount): StudioMedia[] { const ids = account ? work.draft.targetOverrides[account.id]?.mediaIds : undefined; return ids === undefined ? work.draft.media : ids.map(id => work.draft.media.find(media => media.id === id)).filter((media): media is StudioMedia => !!media); }
 export function scheduleExplanation(account: StudioAccount) { return publishingUsesPlatformDraft(account.platform, account.kind) ? "到期送入平台草稿箱，群发由你在公众号后台处理" : account.platform === "douyin" && account.kind !== "browser" ? "到期进入官方接力，仍需手机确认" : account.platform === "wxSph" ? "浏览器先提交，再由平台按计划处理" : account.kind === "browser" ? "浏览器计划到期后需在本机继续执行" : "按官方通道的排期能力处理"; }

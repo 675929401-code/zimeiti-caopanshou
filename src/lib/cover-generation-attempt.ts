@@ -503,8 +503,10 @@ export function sortCoverHistoryLatestFirst(records: CoverGenerationTask[]) {
   });
 }
 
-export async function fetchCoverAccountHistory(token: string, page = 1, signal?: AbortSignal, fetcher: typeof fetch = fetch) {
-  const response = await fetcher(`/api/cover/history?page=${page}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal });
+export async function fetchCoverAccountHistory(token: string, page = 1, signal?: AbortSignal, fetcher: typeof fetch = fetch, asOf?: string) {
+  const query = new URLSearchParams({ page: String(page) });
+  if (asOf && page > 1) query.set("asOf", asOf);
+  const response = await fetcher(`/api/cover/history?${query}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !Array.isArray(data.records)) throw new Error(data.error || "封面历史暂时无法读取");
   const activeAttempts = Array.isArray(data.activeAttempts)
@@ -526,6 +528,7 @@ export async function fetchCoverAccountHistory(token: string, page = 1, signal?:
     : { ready: false, code: "IMAGE_FAILURE_HISTORY_STATE_MISSING", message: "失败历史状态缺失" };
   return {
     records,
+    asOf: typeof data.asOf === "string" ? data.asOf : undefined,
     activeAttempt: serverCoverAttempt(data.activeAttempt),
     activeAttempts,
     activeAttemptReady: data.activeAttemptReady === true,

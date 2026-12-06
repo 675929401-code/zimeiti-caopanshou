@@ -95,7 +95,7 @@ export async function GET(request: NextRequest) {
       .from("users")
       .select("id,username,display_name,phone,email,role,is_active,status,member_status,last_sign_in_at,created_at,password_hash")
       .neq("role", "admin")
-      .or("status.is.null,status.neq.retired_fixture")
+      .or("status.is.null,status.not.in.(retired_fixture,deleted)")
       .order("created_at", { ascending: false })
       .limit(300),
     client

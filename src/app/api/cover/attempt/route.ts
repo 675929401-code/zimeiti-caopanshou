@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { coverPublicImageFailure } from "@/lib/server/cover-public-error";
+import { coverPublicImageFailure, coverPublicImageIssue } from "@/lib/server/cover-public-error";
 import { authorizeCurrentApiUser } from "@/lib/current-api-user";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import {
@@ -52,6 +52,7 @@ function terminalAttemptPayload(row: CoverAttemptRow, message?: string) {
   return {
     activeAttempt: null,
     terminalAttempt: projected,
+    terminalCode: row.state === "cancelled" ? "COVER_IMAGE_CANCELLED" : coverPublicImageIssue({ code: row.error_code }, true).code,
     completed: false,
     state: row.state,
     canResubmit: true,

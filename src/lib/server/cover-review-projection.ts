@@ -83,7 +83,7 @@ function publicIssue(row: CoverPrepareRow, analysis: Obj) {
   const recoverable = !invalidReceipt && canRecoverPaidCoverAnalysis(row);
   const point = typeof stored.fieldPath === "string" && /^contentBreakdown\.keyPoints\.([0-3])$/u.exec(stored.fieldPath);
   const reference = point ? `第${Number(point[1]) + 1}条拆解重点` : stored.fieldPath === "contentBreakdown.logic" ? "逻辑说明" : "内容拆解";
-  const reason = row.error_code === "ANALYSIS_EVIDENCE_INVALID" ? `${reference}引用了无法核对的依据。` : "原分析回复未通过校验。";
+  const reason = row.error_code === "ANALYSIS_EVIDENCE_INVALID" ? `${reference}引用了无法核对的依据。` : row.error_code === "ANALYSIS_UNGROUNDED_CLAIM" ? `${reference}中有原文未支持的数量或承诺。` : "原分析回复未通过校验。";
   return { category: "analysis", code: row.error_code || "COVER_ANALYSIS_FAILED", action: recoverable ? "query_original" : "edit_materials",
     message: invalidReceipt ? "原回复与收费记录未能核对，请保留订单并联系支持。"
       : recoverable ? `${reason}查询原任务可尝试从已付费的回复恢复，不会再次计费。`

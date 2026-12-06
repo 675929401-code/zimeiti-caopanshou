@@ -41,7 +41,10 @@ assert.equal(actualFormats.some((entry) => entry.value === 'pcm'), true, 'Underl
 console.log('PASS actual workspace selector and imitation options exclude raw PCM');
 
 const textCard = find(workspace, (node) => ts.isFunctionDeclaration(node) && node.name?.text === 'TextInputCard');
-const longCard = find(workspace, (node) => ts.isJsxSelfClosingElement(node) && node.tagName.getText() === 'TextInputCard' && attr(node, 'title') === '长文本输入（同步合成）');
+const longCard = find(workspace, node => {
+  const tag = ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : null;
+  return tag?.tagName.getText() === 'TextInputCard' && attr(tag, 'title') === '长文本输入（同步合成）';
+});
 const cardElement = execute(`${textCard.getText(workspace)}\nexport const value = ${longCard.getText(workspace)};`, { text: 'fixture', setText() {}, FileText: () => null }).value;
 const cardHtml = renderToStaticMarkup(cardElement);
 assert.ok(cardHtml.includes('maxLength="5000"'));

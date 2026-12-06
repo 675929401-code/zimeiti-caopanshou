@@ -1,5 +1,6 @@
 import 'server-only';
 import path from 'node:path';
+import { coverHistoryCutoff } from '@/lib/cover-history-retention';
 import { DurableQueueLoop } from '@/lib/durable-queue-loop';
 import { getSupabaseAdminClient } from '@/storage/database/supabase-client';
 import { checkImageProviderSourcesBatch } from '@/lib/image-provider-delivery';
@@ -141,6 +142,23 @@ export async function purgeExpiredVideoHistoryBatch() {
   return totals;
 }
 
+async function archiveExpiredCovers() {
+  const db = getSupabaseAdminClient();
+  const now = new Date();
+  const cutoff = coverHistoryCutoff(now.getTime());
+  for (let batch = 0; batch < RETENTION_MAX_BATCHES_PER_TICK; batch += 1) {
+    const rows = await db.from('cover_generation_history').select('asset_id').is('hidden_at', null)
+      .lte('created_at', cutoff).order('created_at').order('asset_id').limit(RETENTION_BATCH_LIMIT);
+    if (rows.error) throw rows.error;
+    const ids = (rows.data || []).map((row: { asset_id: string }) => row.asset_id);
+    if (!ids.length) return;
+    const archived = await db.from('cover_generation_history').update({ hidden_at: now.toISOString() })
+      .in('asset_id', ids).is('hidden_at', null).lte('created_at', cutoff);
+    if (archived.error) throw archived.error;
+    if (ids.length < RETENTION_BATCH_LIMIT) return;
+  }
+}
+
 function loop() {
   return retentionGlobal.__userContentRetentionWorker ??= new DurableQueueLoop({
     name: 'user-content-retention',
@@ -150,6 +168,7 @@ function loop() {
       await checkImageProviderSourcesBatch().catch(() => console.warn('[UserContentRetention] image source check deferred'));
       await purgeExpiredFormatterSaveReceiptsBatch().catch(() => console.warn('[FormatterSaveReceiptPurge] cleanup deferred'));
       await purgeExpiredOperationFaultEventsBatch().catch(() => console.warn('[OperationFaultRetention] cleanup deferred'));
+      await archiveExpiredCovers().catch(() => console.warn('[CoverHistoryRetention] archive deferred'));
       await purgeExpiredUserContentBatch();
       await purgeExpiredVideoHistoryBatch().catch(() => console.warn('[VideoHistoryPurge] cleanup deferred'));
     },

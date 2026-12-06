@@ -1839,29 +1839,64 @@
 }
 
 /* /tools has one shared shell. The utility mount below keeps its own layout. */
+/* Main toolbox: a shared workspace surface with a color for each tool. */
+.page[data-page="tools"][data-tool-tab="video"] { --tools-active-accent: var(--tools-video-accent); }
+.page[data-page="tools"][data-tool-tab="format"] { --tools-active-accent: var(--tools-format-accent); }
+.page[data-page="tools"][data-tool-tab="segment"] { --tools-active-accent: var(--tools-segment-accent); }
+
+:global(html[data-mode="dark"]) .page[data-page="tools"] {
+  --tools-design-canvas: var(--lattice-workbench-canvas, #12161e);
+  --tools-design-panel: var(--lattice-workbench-panel, #191f2a);
+  --tools-design-field: var(--lattice-workbench-field, #202837);
+  --tools-design-line: var(--lattice-workbench-line, #323d50);
+  --tools-design-outline: var(--lattice-workbench-edge, #59677c);
+  --tools-design-ink: var(--lattice-workbench-ink, #eef1f7);
+  --tools-design-secondary: var(--lattice-workbench-muted, #aab7ca);
+  --tools-design-text: var(--lattice-workbench-accent, #83b1ff);
+  --tools-design-video: #61d4cc;
+  --tools-design-format: #ffc09a;
+  --tools-design-segment: #c1b9ff;
+  --tools-design-on-accent: #131923;
+}
+
 :global(html[data-theme][data-mode] body:has([data-workbench-actions-scope="main"])) .page[data-page="tools"] {
+  --tools-text-accent: var(--tools-design-text, #1459bc);
+  --tools-video-accent: var(--tools-design-video, #08726f);
+  --tools-format-accent: var(--tools-design-format, #a44723);
+  --tools-segment-accent: var(--tools-design-segment, #594cb3);
   --tools-frame-width: 1320px;
-  --tools-sheet-height: clamp(438px, calc(100dvh - 216px), 510px);
+  --tools-sheet-height: clamp(410px, calc(100dvh - 440px), 485px);
   --tools-inset: clamp(16px, 3vw, 36px);
   --tools-document-inset: clamp(16px, 1.55vw, 22px);
-  --tools-accent-source: #316987;
-  --tools-accent: color-mix(in srgb, var(--tools-accent-source) 55%, var(--foreground));
-  --tools-on-accent: #fff;
-  --tools-divider: color-mix(in srgb, var(--tools-accent-source) 17%, var(--border));
-  --tools-supporting-ink: color-mix(in srgb, var(--foreground) 66%, var(--muted-foreground));
-  --tools-paper: color-mix(in srgb, var(--tools-accent-source) 1%, var(--studio-surface));
-  --tools-well: color-mix(in srgb, var(--tools-accent-source) 3%, var(--tools-paper));
-  --tools-heading-surface: color-mix(in srgb, var(--tools-accent-source) 5%, var(--tools-paper));
-  --tools-selection: color-mix(in srgb, var(--tools-accent-source) 12%, var(--tools-paper));
+  --tools-accent-source: var(--tools-active-accent, var(--tools-text-accent));
+  --tools-accent: var(--tools-accent-source);
+  --tools-on-accent: var(--tools-design-on-accent, #fff);
+  --tools-divider: var(--tools-design-line, #e5e8ef);
+  --tools-panel-outline: var(--tools-design-outline, #9da9b9);
+  --tools-supporting-ink: var(--tools-design-secondary, #5a6578);
+  --tools-paper: var(--tools-design-panel, #fff);
+  --tools-well: var(--tools-design-field, #f8f9fc);
+  --tools-heading-surface: color-mix(in srgb, var(--tools-accent-source) 3.5%, var(--tools-paper));
+  --tools-selection: color-mix(in srgb, var(--tools-accent-source) 7.5%, var(--tools-paper));
+  --tools-accent-line: color-mix(in srgb, var(--tools-accent-source) 24%, var(--tools-divider));
+  --foreground: var(--tools-design-ink, #192131);
+  --muted-foreground: var(--tools-supporting-ink);
+  --card: var(--tools-paper);
+  --background: var(--tools-design-canvas, #fff);
+  --primary: var(--tools-accent-source);
+  --primary-foreground: var(--tools-on-accent);
+  --ring: var(--tools-accent-source);
   --toolbox-crystal-field: var(--tools-well);
   --toolbox-crystal-line: var(--tools-divider);
-  --unified-workbench-field: color-mix(in srgb, var(--tools-accent-source) 5%, var(--background));
+  --toolbox-panel-solid: var(--tools-paper);
+  --unified-workbench-field: var(--background);
   --unified-workbench-header: var(--tools-paper);
   --unified-workbench-line: var(--tools-divider);
-  --tools-grid-line: color-mix(in srgb, var(--tools-accent-source) 3.5%, transparent);
-  --unified-workbench-grid-image:
-    linear-gradient(to right, var(--tools-grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--tools-grid-line) 1px, transparent 1px);
+  --unified-workbench-text: var(--foreground);
+  --unified-workbench-grid-image: none;
+
+  background-color: var(--background);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
 
   :global(.sub-page-header-inner) {
     width: min(calc(100% - 2 * var(--tools-inset)), var(--tools-frame-width));
@@ -1897,25 +1932,15 @@
     background: transparent;
     box-shadow: none;
   }
-  .toolRail { border-bottom: 1px solid var(--tools-divider); }
-  .toolRail :global([role="tablist"]) { padding-inline: 0; gap: 10px; }
-  .toolRail :global([role="tab"]) {
-    min-height: 41px;
-    padding-inline: 12px;
-    border-radius: 7px 7px 0 0;
-    color: var(--tools-supporting-ink);
-  }
+  .toolRail { margin-bottom: 4px; }
   .toolRail :global([role="tab"]:hover) {
-    background: var(--tools-heading-surface);
+    background: color-mix(in srgb, var(--choice-accent) 4%, transparent);
     color: var(--foreground);
   }
   .toolRail :global([role="tab"][aria-selected="true"]) {
-    background: var(--tools-selection);
+    background: transparent;
     color: var(--tools-accent);
   }
-  .toolRail :global([role="tab"] strong) { font-weight: 550; }
-  .toolRail :global([role="tab"][aria-selected="true"] strong) { font-weight: 650; }
-  .toolRail :global([role="tab"][aria-selected="true"]::after) { inset-inline: 12px; }
   .toolRail :global([role="tab"]:focus-visible) {
     outline-color: var(--tools-accent) !important;
   }
@@ -1945,11 +1970,19 @@
   .workspace :global(.toolbox-embedded-toolbar .toolbox-toolbar-action) {
     min-height: 34px;
     padding-inline: 10px;
+    color: var(--foreground);
     border-color: var(--tools-divider);
+    border-radius: 8px;
     background: var(--tools-paper);
     box-shadow: none;
     font-size: 13px;
     font-weight: 560;
+  }
+  .workspace :global(.toolbox-embedded-toolbar .toolbox-toolbar-action > svg) { color: var(--tools-accent); }
+  .workspace :global(.toolbox-embedded-toolbar .toolbox-toolbar-action[aria-pressed="true"]) {
+    color: var(--tools-accent);
+    border-color: var(--tools-accent-line);
+    background: var(--tools-selection);
   }
   .workspace :global(.toolbox-embedded-workspace > .toolbox-duration-toolbar) {
     justify-content: flex-start;
@@ -2000,8 +2033,8 @@
   .workspace :global(.toolbox-two-column > .toolbox-result-pane),
   .workspace :global(.toolbox-two-column > .toolbox-primary-pane > .toolbox-input-surface) {
     align-self: stretch;
-    border: 1px solid var(--tools-divider) !important;
-    border-radius: 12px !important;
+    border: 1px solid var(--tools-panel-outline) !important;
+    border-radius: 16px !important;
     background: var(--tools-paper) !important;
     box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 5%, transparent) !important;
   }
@@ -2020,7 +2053,7 @@
     padding: 8px var(--tools-document-inset);
     color: var(--foreground);
     border-bottom: 1px solid var(--tools-divider) !important;
-    border-radius: 11px 11px 0 0;
+    border-radius: 15px 15px 0 0;
     background: var(--tools-heading-surface) !important;
     font-size: 15px;
     font-weight: 650;
@@ -2052,6 +2085,7 @@
     font-weight: 560;
     border-radius: 6px;
   }
+  .workspace :global(.toolbox-heading-actions > button:not(:disabled) > svg) { color: var(--tools-accent); }
   .workspace :global(.toolbox-extract-card > :is(.toolbox-card-actions, [role="status"], [role="alert"])) { margin-block: 0; }
   .workspace :global(.toolbox-extract-card > .toolbox-card-actions) { justify-content: flex-end; padding: 0; }
   .workspace :global(.toolbox-card-actions.toolbox-command-row-one),
@@ -2069,7 +2103,7 @@
     --workbench-generation-bg: var(--tools-accent-source);
     --workbench-generation-fg: var(--tools-on-accent);
     --workbench-generation-border: var(--tools-accent-source);
-    --workbench-generation-hover: color-mix(in srgb, var(--tools-accent-source) 86%, #000);
+    --workbench-generation-hover: color-mix(in srgb, var(--tools-accent-source) 90%, var(--tools-on-accent));
   }
   .workspace :global(.toolbox-operation-options) { flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; }
   .workspace :global(.toolbox-toolbar-label) { color: var(--foreground); font-size: 13px; font-weight: 650; }
@@ -2168,47 +2202,17 @@
       grid-template-rows: minmax(0, 1fr) !important;
       align-content: stretch;
       min-height: var(--tools-sheet-height) !important;
-      gap: 0;
-      border: 1px solid var(--tools-divider);
-      border-radius: 13px;
-      background: var(--tools-paper);
-      box-shadow: 0 10px 32px color-mix(in srgb, #182c40 7%, transparent);
+      gap: 14px;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
     }
     .workspace :global(.toolbox-two-column > .toolbox-primary-pane > .toolbox-input-surface),
     .workspace :global(.toolbox-two-column > .toolbox-result-pane) {
-      border: 0 !important;
-      border-radius: 0 12px 12px 0 !important;
+      border: 1px solid var(--tools-panel-outline) !important;
+      border-radius: 16px !important;
       box-shadow: none !important;
-    }
-    .workspace :global(.toolbox-two-column > .toolbox-primary-pane > .toolbox-input-surface) {
-      border-radius: 12px 0 0 12px !important;
-    }
-    .workspace :global(.toolbox-two-column > .toolbox-result-pane) {
-      border-inline-start: 1px solid var(--tools-divider) !important;
-    }
-    .workspace :global(.toolbox-two-column .toolbox-result-pane :is(.toolbox-result-pane-heading, .toolbox-video-results-heading, .toolbox-results-heading, .toolbox-empty-heading)) {
-      border-radius: 0 12px 0 0;
-    }
-    .workspace :global(.toolbox-two-column .toolbox-primary-pane :is(.toolbox-input-heading, .toolbox-extract-heading)) {
-      border-radius: 12px 0 0 0;
-    }
-    /* A small drafting grid belongs to the empty state only. */
-    .workspace :global(.toolbox-two-column > .toolbox-result-pane:has(> :is(.toolbox-empty-result, .toolbox-video-empty))) {
-      position: relative;
-    }
-    .workspace :global(.toolbox-two-column > .toolbox-result-pane:has(> :is(.toolbox-empty-result, .toolbox-video-empty))::after) {
-      content: "";
-      position: absolute;
-      inset: auto 24px 24px auto;
-      width: 114px;
-      height: 74px;
-      pointer-events: none;
-      background:
-        linear-gradient(var(--tools-accent), var(--tools-accent)) right bottom / 16px 1px no-repeat,
-        linear-gradient(var(--tools-accent), var(--tools-accent)) right bottom / 1px 16px no-repeat,
-        radial-gradient(circle, var(--tools-accent) 1px, transparent 1.5px) right bottom / 13px 13px;
-      opacity: .25;
-      mask-image: linear-gradient(135deg, transparent 14%, #000);
     }
     .workspace :global(.toolbox-two-column > .toolbox-primary-pane) {
       align-self: stretch !important;
@@ -2228,6 +2232,24 @@
     }
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    .workspace :global(:is(.toolbox-toolbar-action, .toolbox-card-actions > button, .toolbox-heading-actions > button, .toolbox-check-chip, .toolbox-duration-chip)) {
+      transition: transform 170ms cubic-bezier(.22,.79,.29,1), background-color 145ms ease-out, color 145ms ease-out, border-color 145ms ease-out;
+    }
+    .workspace :global(:is(.toolbox-toolbar-action, .toolbox-card-actions > button, .toolbox-heading-actions > button, .toolbox-check-chip, .toolbox-duration-chip):not(:disabled):active) {
+      transform: scale(.975);
+      transition-duration: 65ms;
+    }
+    .workspace :global(.toolbox-toolbar-action > svg) { transition: transform 165ms cubic-bezier(.22,.79,.29,1); }
+    .workspace :global(.toolbox-toolbar-action:hover > svg) { transform: translateY(-1px); }
+    .workspace :global(.toolbox-embedded-workspace:has(.toolbox-toolbar-action[aria-pressed="true"]) .toolbox-extract-panel-host[style*="display: block"]) {
+      animation: toolResultArrive 220ms cubic-bezier(.2,.76,.25,1) backwards;
+    }
+    .workspace :global(.toolbox-two-column > .toolbox-result-pane > :is(.toolbox-results-block, .toolbox-video-results)) {
+      animation: toolResultArrive 245ms cubic-bezier(.2,.76,.25,1) backwards;
+    }
+  }
+
   @media (max-width: 1039px) {
     .workspace :global(.toolbox-balanced-layout .toolbox-primary-pane textarea.toolbox-balanced-textarea) { min-height: 200px; }
   }
@@ -2235,9 +2257,6 @@
     --tools-inset: 12px;
     --tools-document-inset: 13px;
     .main { padding-top: 7px; }
-    .toolRail :global([role="tablist"]) { gap: 3px; }
-    .toolRail :global([role="tab"]) { padding-inline: 0; }
-    .toolRail :global([role="tab"][aria-selected="true"]::after) { inset-inline: 4px; }
     :global(.sub-page-actions .public-contact-trigger) {
       min-height: 36px;
       width: max-content;
@@ -2292,6 +2311,8 @@
 }
 
 /* The extraction queue follows the content height so the result stays in view. */
+@keyframes toolResultArrive { from { opacity: .8; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
 .page:is([data-page="tools"], [data-page="tools-utility"]) .workspace :global(.toolbox-extract-layout[data-extraction-workspace]) {
   width: min(100%, 1380px);
   height: auto;

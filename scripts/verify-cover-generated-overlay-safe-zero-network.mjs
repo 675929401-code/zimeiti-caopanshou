@@ -136,12 +136,13 @@ checks.push("strict policy version/enums/extra fields and incompatible native/or
 class NextRequest extends Request {}
 let authOwner = owner, persistCalls = 0, historyPlan, priorHistory = null, historyLookupError = null;
 const historyLookups = [];
-const file = { id: sourceId, user_id: owner, storage_key: "fixture/photo", storage_provider: "tencent_cos", file_category: "image", file_size: portrait.length, content_type: "image/png" };
+const file = { id: sourceId, source: "image-workbench", meta: { coverGeneratedExport: { schema: "cover_generated_export/1" } }, user_id: owner, storage_key: "fixture/photo", storage_provider: "tencent_cos", file_category: "image", file_size: portrait.length, content_type: "image/png" };
 const db = { from(table) { const filters = [], orders = []; const query = { select: () => query, eq: (key, value) => { filters.push([key, value]); return query; }, order: (key, options) => { orders.push([key, options]); return query; }, limit: () => query,
   maybeSingle: async () => { if (table === "cover_generation_history") { historyLookups.push({ filters, orders }); return { data: priorHistory, error: historyLookupError }; }
     return { data: table === "user_files" && filters.every(([key, value]) => file[key] === value) ? file : null, error: null }; } }; return query; },
   rpc: async (_name, input) => { historyPlan = input.p_plan; return { data: { asset_id: sourceId, task_no: 1, created_at: "fixture" } }; } };
-const routeImports = { "node:crypto": { createHash }, "next/server": { NextRequest, NextResponse: { json: (body, init) => Response.json(body, init) } }, zod: { z },
+const routeImports = {
+  "@/lib/cover-history-retention": load("src/lib/cover-history-retention.ts"), "node:crypto": { createHash }, "next/server": { NextRequest, NextResponse: { json: (body, init) => Response.json(body, init) } }, zod: { z },
   "@/lib/current-api-user": { authorizeCurrentApiUser: async () => ({ ok: true, user: { userId: authOwner } }) }, "@/lib/auth": { getTokenFromHeaders: () => "fixture" },
   "@/storage/database/supabase-client": { getSupabaseClient: () => db }, "@/storage/object": { storageManager: { read: async () => portrait, readBounded: async () => portrait } },
   "@/lib/cover-composition": pure, "@/lib/cover-composition-server": renderer, "@/lib/cover-durable-attempt": durable,
@@ -149,8 +150,8 @@ const routeImports = { "node:crypto": { createHash }, "next/server": { NextReque
   "@/lib/server/cover-request-body": { readCoverRequestJson: req => req.json(), CoverRequestBodyError: class extends Error {} } };
 const renderRoute = load("src/app/api/cover/render/route.ts", routeImports), previewRoute = load("src/app/api/cover/preview/route.ts", routeImports);
 const req = (value, authoring) => new NextRequest("https://fixture.invalid/api/cover/render", { method: "POST", body: JSON.stringify({ sourceAssetId: sourceId, plan: value, ...(authoring ? { authoring } : {}) }) });
-const saved = await renderRoute.POST(req(plan)); assert.equal(saved.status, 200); const body = await saved.json();
-assert.equal(pure.coverCompositionMatches(body, plan, sourceId), true); assert.deepEqual(plain(historyPlan), plain(plan));
+const saved = await renderRoute.POST(req(plan, { briefText: "测试画面", prompt: "fixture generated layout" })); assert.equal(saved.status, 200); const body = await saved.json();
+assert.equal(pure.coverCompositionMatches(body, plan, sourceId), true); assert.deepEqual(plain(historyPlan), { ...plain(plan), _authoring: { briefText: "测试画面", prompt: "fixture generated layout" } });
 assert.deepEqual(body.generatedOverlayLayout, plain(plan.generatedOverlayLayout)); assert.ok(body.layoutGeometry && body.textGeometry);
 const previewed = await previewRoute.POST(req(plan)); assert.equal(previewed.status, 200);
 assert.equal(hash(Buffer.from(await previewed.arrayBuffer())), hash((await renderer.renderCoverComposition(portrait, plan)).bytes));

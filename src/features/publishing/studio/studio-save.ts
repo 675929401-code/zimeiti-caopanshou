@@ -32,13 +32,13 @@ export async function saveStudioDraft(draft: StudioDraft, accounts: StudioAccoun
   const base = { action: 'save-draft', ...(draft.studioDraftId ? { id: draft.studioDraftId } : {}), expectedRevision: draft.studioDraftVersion ?? 0, draft: payload }
   const digest = await nativeSha256(new Blob([JSON.stringify(base)], { type: 'text/plain' })); current()
   const key = hostStorageKey(`studio-save-v2:${digest}`)!, existing = localStorage.getItem(key)
-  let result: unknown
+  const requestKey = existing ? z.string().regex(/^studio-save:[a-f\d-]{36}$/i).parse(existing) : `studio-save:${crypto.randomUUID()}`
+  let result: unknown = null
   if (existing) {
-    const requestKey = z.string().regex(/^studio-save:[a-f\d-]{36}$/i).parse(existing)
     result = await studioRequest(`publishing/generic?resource=operation&requestKey=${encodeURIComponent(requestKey)}`); current()
-    if (!result) throw new Error('原保存结果尚未确认，请保留请求标识，不会重复创建稿件')
-  } else {
-    const requestKey = `studio-save:${crypto.randomUUID()}`
+  }
+  if (result === null) {
+    // The server can replay this exact request once even if the first response was lost.
     const action = PublishingProfileSaveSchema.parse({ ...base, requestKey })
     localStorage.setItem(key, requestKey); current()
     result = await studioRequest('publishing/generic', 'POST', action); current()

@@ -90,7 +90,7 @@ export async function GET(request: NextRequest) {
       let query = client
         .from('users')
         .select(columns, { count: 'exact' })
-        .or('status.is.null,status.neq.retired_fixture')
+        .or('status.is.null,status.not.in.(retired_fixture,deleted)')
         .order('created_at', { ascending: false })
         .order('id', { ascending: false });
 
@@ -439,7 +439,7 @@ export async function PUT(request: NextRequest) {
       .eq('id', userId)
       .maybeSingle();
     if (targetError) return NextResponse.json({ error: '暂时无法读取用户，请稍后重试' }, { status: 503 });
-    if (!targetUser || targetUser.status === 'retired_fixture') return NextResponse.json({ error: '用户不存在' }, { status: 404 });
+    if (!targetUser || (targetUser.status === 'retired_fixture' || targetUser.status === 'deleted')) return NextResponse.json({ error: '用户不存在' }, { status: 404 });
     if (targetUser.role === 'admin' || role === 'admin') {
       return NextResponse.json({
         error: '管理员资料与授权只能在“超级管理”中修改',
@@ -647,27 +647,32 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    // 🔒 管理员账号不可删除
     const client = getSupabaseAdminClient();
-    const { data: targetUser, error: lookupError } = await client
-      .from('users')
-      .select('role,status')
-      .eq('id', userId)
-      .maybeSingle();
-
-    if (lookupError) return NextResponse.json({ error: '读取账号失败' }, { status: 503 });
-    if (!targetUser || targetUser.status === 'retired_fixture') return NextResponse.json({ error: '账号不存在' }, { status: 404 });
-
-    if (targetUser?.role === 'admin') {
-      return NextResponse.json({ error: '管理员账号不可删除' }, { status: 403 });
-    }
-
-    const { error } = await client.from('users').delete().eq('id', userId);
+    const { data: outcome, error } = await client.rpc('delete_member_account_atomic', {
+      p_actor_id: admin.userId,
+      p_member_id: userId,
+    });
     if (error) {
-      return NextResponse.json({ error: `删除用户失败: ${error.message}` }, { status: 500 });
+      console.error('Member deletion failed:', error.code);
+      return NextResponse.json({
+        error: error.code === 'PGRST202' ? '账号删除服务暂未就绪，请稍后重试' : '暂时无法完成删除，请稍后重试',
+        code: error.code === 'PGRST202' ? 'MEMBER_DELETION_UNAVAILABLE' : 'MEMBER_DELETION_FAILED',
+      }, { status: 503 });
     }
 
-    return NextResponse.json({ success: true });
+    switch (outcome) {
+      case 'deleted':
+      case 'already_deleted':
+        return NextResponse.json({ success: true });
+      case 'not_found':
+        return NextResponse.json({ error: '账号不存在', code: 'MEMBER_NOT_FOUND' }, { status: 404 });
+      case 'protected_admin':
+        return NextResponse.json({ error: '管理员账号不可删除' }, { status: 403 });
+      case 'forbidden':
+        return NextResponse.json({ error: '无删除会员权限' }, { status: 403 });
+      default:
+        return NextResponse.json({ error: '删除结果暂时无法确认', code: 'MEMBER_DELETION_UNKNOWN' }, { status: 503 });
+    }
   } catch (err) {
     console.error('Delete user error:', err);
     return NextResponse.json({ error: '删除用户失败' }, { status: 500 });

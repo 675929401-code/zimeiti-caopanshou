@@ -15,7 +15,8 @@ export async function programInfo(site:string) {
   const {data,error}=await getSupabaseAdminClient().from("white_label_site_programs")
     .select("revision,invite_required,theme").eq("profile_id",site).maybeSingle();
   if(error)throw Error("注册设置暂不可读");
-  return {policy:data ?? {revision:0,invite_required:true,theme:null}};
+  const policy = data ?? { revision: 0, invite_required: true, theme: null };
+  return { policy: { ...policy, theme: VALID_THEMES.includes(policy.theme ?? "") ? policy.theme : null } };
 }
 export async function changeProgram(body:Record<string,unknown>,actor:string,platform:boolean) {
   const keys=["action","site","revision","required","theme"];

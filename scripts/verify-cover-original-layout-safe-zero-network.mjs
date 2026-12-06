@@ -151,13 +151,14 @@ checks.push("strict version/source/mode/schema, projection, matching receipt and
 // Exercise the REAL render and preview handlers; only their storage/auth/DB
 // boundaries are in-memory. No persistence or upload reaches a real service.
 const sourceId = "00000000-0000-4000-8000-000000000002", owner = "00000000-0000-4000-8000-000000000001";
-const file = { id: sourceId, user_id: owner, storage_key: "fixture", storage_provider: "tencent_cos", file_category: "image", file_size: portrait.length, content_type: "image/png" };
+const file = { id: sourceId, user_id: owner, storage_key: "fixture", source: "cover-material", storage_provider: "tencent_cos", file_category: "image", file_size: portrait.length, content_type: "image/png" };
 let historyPlan, persistCalls = 0;
 const db = { from() { const query = { select: () => query, eq: () => query, order: () => query, limit: () => query,
   maybeSingle: async () => ({ data: file, error: null }) }; return query; },
   rpc: async (_name, input) => { historyPlan = input.p_plan; return { data: { asset_id: sourceId, task_no: 1, created_at: "fixture" } }; } };
 class NextRequest extends Request {}
-const imports = { "node:crypto": { createHash }, "next/server": { NextRequest, NextResponse: { json: (data, init) => Response.json(data, init) } }, zod: { z },
+const imports = {
+  "@/lib/cover-history-retention": load("src/lib/cover-history-retention.ts"), "node:crypto": { createHash }, "next/server": { NextRequest, NextResponse: { json: (data, init) => Response.json(data, init) } }, zod: { z },
   "@/lib/current-api-user": { authorizeCurrentApiUser: async () => ({ ok: true, user: { userId: owner } }) }, "@/lib/auth": { getTokenFromHeaders: () => "fixture" },
   "@/storage/database/supabase-client": { getSupabaseClient: () => db }, "@/storage/object": { storageManager: { read: async () => portrait, readBounded: async () => portrait } },
   "@/lib/cover-composition": pure, "@/lib/cover-composition-server": renderer, "@/lib/cover-durable-attempt": durable,

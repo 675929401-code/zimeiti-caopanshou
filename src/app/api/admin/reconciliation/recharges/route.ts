@@ -311,7 +311,7 @@ async function readLedgerView(scope: RechargeLedgerScope, format: "json" | "csv"
   const db = getSupabaseAdminClient();
   const userIds = [...new Set(result.rows.map((record) => record.user_id).filter(Boolean))];
   const members = await readSupplementalRows("users", userIds, (ids) =>
-    db.from("users").select("id,display_name,username,phone,email").in("id", ids) as unknown as PromiseLike<PageResult>);
+    db.from("users").select("id,display_name,username,phone,email").or("status.is.null,status.neq.deleted").in("id", ids) as unknown as PromiseLike<PageResult>);
   if (members.error || members.truncated) throw new Error("RECHARGE_LEDGER_USERS_UNAVAILABLE");
   const identities = new Map(members.rows.map((row) => [row.id, row]));
   const rows = result.rows.map((row) => {
@@ -517,7 +517,7 @@ export async function GET(request: NextRequest) {
     ].map((row) => String(row.user_id || "")).filter(Boolean))];
     const usersReadPromise = userIds.length === 0
       ? Promise.resolve({ rows: [], error: null, truncated: false })
-      : readSupplementalRows("users", userIds, (ids) => db.from("users").select("id,username,display_name,phone,email,member_status").in("id", ids) as unknown as PromiseLike<PageResult>, maxRowsPerSource);
+      : readSupplementalRows("users", userIds, (ids) => db.from("users").select("id,username,display_name,phone,email,member_status").or("status.is.null,status.neq.deleted").in("id", ids) as unknown as PromiseLike<PageResult>, maxRowsPerSource);
     const [ledgerRead, usersRead] = await Promise.all([ledgerReadPromise, usersReadPromise]);
     const ledgerSource = ledgerRead.error
       ? unavailableRechargeSource("wallet_ledger_entries", rechargeSourceErrorCode(ledgerRead.error))

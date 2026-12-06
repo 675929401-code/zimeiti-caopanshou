@@ -93,14 +93,14 @@ check(liveVerifier.includes('page.goto(`${origin}/admin/help`'), "ADMIN_HELP_LIV
 check(liveVerifier.includes('root.setAttribute("data-theme", "crystal-aurora")'), "ADMIN_HELP_LIVE_PUBLIC_DARK_THEME_INCLUDED");
 check(liveVerifier.includes('assert.equal(report.help.theme, "soft-white"'), "ADMIN_HELP_LIVE_FIXED_THEME_ASSERTED");
 check(liveVerifier.includes('assert.equal(report.help.colorScheme, "light"'), "ADMIN_HELP_LIVE_LIGHT_SCHEME_ASSERTED");
-check(liveVerifier.includes('assert.equal(report.help.backgroundToken, "#f7f8fa"'), "ADMIN_HELP_LIVE_SOFTWHITE_TOKEN_ASSERTED");
-check(liveVerifier.includes('assert.equal(baseline.workspace?.variables.background, "#f7f8fa"'), "ADMIN_PATROL_LIVE_BACKGROUND_ASSERTED");
+check(liveVerifier.includes('assert.equal(report.help.backgroundToken, "#f5f8fd"'), "ADMIN_HELP_LIVE_SOFTWHITE_TOKEN_ASSERTED");
+check(liveVerifier.includes('assert.equal(baseline.workspace?.variables.background, "#f5f8fd"'), "ADMIN_PATROL_LIVE_BACKGROUND_ASSERTED");
 check(liveVerifier.includes('assert.equal(baseline.workspace?.variables.card, "#ffffff"'), "ADMIN_PATROL_LIVE_PANEL_ASSERTED");
 check(liveVerifier.includes('url.pathname === "/api/settings/appearance"'), "ADMIN_THEME_LIVE_READS_PUBLIC_APPEARANCE");
 check(liveVerifier.includes('url.pathname === "/api/settings/admin"'), "ADMIN_THEME_LIVE_OBSERVES_SENSITIVE_BOUNDARY");
-check(liveVerifier.includes('getByText("全站已发布"'), "ADMIN_THEME_LIVE_ASSERTS_PUBLISHED_BADGE");
-check(liveVerifier.includes('getByText("已全站生效"'), "ADMIN_THEME_LIVE_ASSERTS_PUBLISHED_ACTION");
-check(liveVerifier.includes('getByText("待推送"'), "ADMIN_THEME_LIVE_REJECTS_FALSE_PENDING_STATE");
+check(liveVerifier.includes('getByText("当前默认"'), "ADMIN_THEME_LIVE_ASSERTS_PUBLISHED_BADGE");
+check(liveVerifier.includes('getByText("解锁后确认发布"'), "ADMIN_THEME_LIVE_ASSERTS_PUBLISHED_ACTION");
+check(liveVerifier.includes('getByText("待发布"'), "ADMIN_THEME_LIVE_REJECTS_FALSE_PENDING_STATE");
 
 check(shellCss.includes('body[data-admin-surface-active="true"]'), "ADMIN_PORTAL_SCOPE_STYLED");
 check(shellCss.includes('[data-slot="dialog-content"]'), "ADMIN_DIALOG_PORTAL_STYLED");
@@ -135,10 +135,12 @@ function contrast(foreground, background) {
   return (values[0] + 0.05) / (values[1] + 0.05);
 }
 
-function adminToken(name) {
-  const entry = adminBlock.match(new RegExp("--" + name + ": (#[\\da-f]{6});", "iu"));
+function adminToken(name, visited = new Set()) {
+  assert.ok(!visited.has(name), "Cyclic admin color token: " + name);
+  visited.add(name);
+  const entry = adminBlock.match(new RegExp("--" + name + ": (#[\\da-f]{6}|var\\(--[\\w-]+\\));", "iu"));
   assert.ok(entry, "Missing admin color: " + name);
-  return entry[1];
+  return entry[1].startsWith("#") ? entry[1] : adminToken(entry[1].slice(6, -1), visited);
 }
 
 const chart = [1, 2, 3, 4, 5].map((index) => adminToken("chart-" + index));

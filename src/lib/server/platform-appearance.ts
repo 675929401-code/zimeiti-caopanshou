@@ -4,8 +4,7 @@ import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 import {
   DEFAULT_MODE_PREFERENCE,
   DEFAULT_THEME,
-  normalizeTheme,
-  normalizeThemeModePreference,
+  normalizePlatformAppearance,
   type ThemeModePreference,
 } from "@/lib/themes";
 import { THEME_COLOR_SETTING_KEYS, type ThemeColorSettings } from "@/lib/theme-color-settings";
@@ -83,9 +82,7 @@ export async function readPublicPlatformAppearance(): Promise<PublicPlatformAppe
     return {
       settings: {
         ...colors,
-        theme: normalizeTheme(settings.get("theme")),
-        theme_mode: normalizeThemeModePreference(settings.get("theme_mode"))
-          || DEFAULT_MODE_PREFERENCE,
+        ...normalizePlatformAppearance(settings.get("theme"), settings.get("theme_mode")),
       },
       authority: {
         source: "platform_settings",

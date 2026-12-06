@@ -1,16 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { COVER_OUTPUT_SPECS as coverOutputSizes, coverTextRendering, coverGeneratedOverlayPolicy, coverGeneratedOverlayTitleStyle, type CoverCompositionPlan, type CoverTitleStyle as SharedTitleStyle } from "@/lib/cover-composition";
 import type { CoverContentAnalysis, CoverPrepareInput, CoverResolution } from "@/lib/cover-workbench-contract";
 import type { BenchmarkCoverLayoutPlan } from "@/lib/cover-benchmark-layout";
 import { parsePublicImageResolutionPrices } from "@/lib/image-resolution-pricing";
 import {
-  fetchCoverAccountHistory, fetchCoverResultBlob, runCoverGeneration, saveCoverCompositionEdit,
+  dedupeCoverHistory, fetchCoverAccountHistory, fetchCoverResultBlob, runCoverGeneration, saveCoverCompositionEdit,
   type CoverGenerationPayload, type CoverGenerationState, type CoverGenerationTask,
 } from "@/lib/cover-generation-attempt";
+import { COVER_HISTORY_LIFETIME_MS } from "@/lib/cover-history-retention";
 import type { WorkbenchIdentity } from "@/lib/workbench-user-storage";
 import { chooseCoverFile, coverExportName, writeCoverFile } from "@/lib/cover-file-export";
+import type { CoverProductionSettings } from "./cover-workbench-recommendation";
 import type { CoverStyleChoice } from "./cover-style-picker";
 import { reviewDraftFromAnalysis, type CoverReviewDraft } from "./cover-plan-review";
 import { CoverStylePublicCatalogSchema } from "@/lib/cover-style-catalog";
@@ -74,6 +76,7 @@ export interface WorkbenchMaterial {
 }
 export interface WorkbenchModel {
   id: string; name: string; available: boolean; priceReady: boolean; message: string;
+  aspectRatios?: string[];
   referenceSupport: boolean | null; maxReferences: number | null; resolutions: string[]; defaultResolution: string;
   prices: Record<string, number>; price: number | null;
 }
@@ -138,7 +141,7 @@ export function coverOriginalOrderDisplay(operation: PreparedCover, candidateTas
 }
 interface Snapshot { materials: PrepareMaterials; fingerprint: string; titleRevision: number; titleStyle: CoverTitleStyle; editorRevision?: number }
 interface PreparedBinding { result: PreparedCover; snapshot: Snapshot }
-interface PendingReference { operationId?: string; clientRequestId: string; phase?: "prepare" | "analysis" | "review" | "confirmation" | "generation"; materialRevision?: number; workflowVersion?: 3 }
+interface PendingReference { scenario?: CoverCreationScenario; operationId?: string; clientRequestId: string; phase?: "prepare" | "analysis" | "review" | "confirmation" | "generation"; materialRevision?: number; workflowVersion?: 3 }
 interface SelectionGuard { fingerprint?: string; editorRevision?: number; select?: boolean }
 interface CoverReviewExecution {
   success?: boolean; confirmationId: string;
@@ -238,12 +241,30 @@ function parseModels(value: unknown): WorkbenchModel[] {
       available: caps.available === true && caps.generationReady !== false && caps.protocolBindingReady !== false,
       priceReady: caps.priceReady === true,
       message: typeof caps.availabilityMessage === "string" ? caps.availabilityMessage : typeof caps.readinessMessage === "string" ? caps.readinessMessage : "",
+      aspectRatios: Array.isArray(caps.aspectRatios) ? caps.aspectRatios.filter((entry): entry is string => typeof entry === "string") : [],
       referenceSupport: typeof caps.supportsReferenceInput === "boolean" ? caps.supportsReferenceInput : null,
       maxReferences: typeof caps.maxReferenceImages === "number" ? caps.maxReferenceImages : null,
       resolutions: Array.isArray(caps.resolutionOptions) ? caps.resolutionOptions.filter((entry): entry is string => ["1K", "2K", "4K"].includes(String(entry))) : [],
       defaultResolution: typeof caps.defaultResolution === "string" ? caps.defaultResolution : "2K", prices,
       price: typeof item.publicPrice === "number" && Number.isFinite(item.publicPrice) && item.publicPrice >= 0 ? item.publicPrice : null }];
   });
+}
+
+function readScenarioReceipt(baseKey: string, scenario: CoverCreationScenario): PendingReference | null {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(baseKey + ":" + scenario) || "null");
+    if (!isRecord(saved) || typeof saved.clientRequestId !== "string" || !/^[A-Za-z0-9_-]{8,128}$/u.test(saved.clientRequestId)
+        || (saved.operationId !== undefined && (typeof saved.operationId !== "string" || !/^[a-f0-9-]{36}$/iu.test(saved.operationId)))) return null;
+    const phase = ["prepare", "generation", "review", "confirmation"].includes(String(saved.phase)) ? saved.phase as PendingReference["phase"] : "analysis";
+    if (saved.scenario !== undefined && saved.scenario !== scenario) return null;
+    return { clientRequestId: saved.clientRequestId, phase, ...(saved.scenario === scenario ? { scenario } : {}), ...(saved.workflowVersion === 3 ? { workflowVersion: 3 } : {}),
+      ...(typeof saved.operationId === "string" ? { operationId: saved.operationId } : {}),
+      ...(typeof saved.materialRevision === "number" && Number.isSafeInteger(saved.materialRevision) ? { materialRevision: saved.materialRevision } : {}) };
+  } catch { return null; }
+}
+
+function isUnresolvedReceipt(receipt: PendingReference | null) {
+  return Boolean(receipt && receipt.phase !== "prepare" && receipt.phase !== "review");
 }
 
 export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = false) {
@@ -291,6 +312,9 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [historyNext, setHistoryNext] = useState<number | null>(null);
+  const historyRequest = useRef(0);
+  const historyAsOf = useRef<string | undefined>(undefined);
+  const serverClockOffset = useRef(0);
   const [previewUrl, setPreviewUrl] = useState("");
   const previewFormat = useRef<{ task: CoverGenerationTask; mime: string } | null>(null);
   const [backgroundUrl, setBackgroundUrl] = useState("");
@@ -309,8 +333,7 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
   const manualTitleRef = useRef(false);
   const urls = useRef(new Set<string>());
   const requestGate = useRef(false);
-  const referenceToReopen = useRef<PendingReference | null>(null);
-  const hadBrowserDraft = useRef(false);
+  const scenarioDrafts = useRef(new Map<CoverCreationScenario, ReturnType<typeof captureDraft>>());
   const uploadBatchActive = useRef(false);
   const nextImageNumber = useRef(1);
   const submissionBindings = useRef(new Map<string, string>());
@@ -318,9 +341,10 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
   const sessionKey = `cover-workbench-operation-v2:${identity.userId}`;
   const draftKey = `cover-workbench-draft-v2:${identity.userId}`;
   const customComposition = (scenario === "product" || scenario === "reference") && imageMode === "compose";
-  const fingerprint = useMemo(() => canonicalCoverValue({ text, assets: materials.map(({ assetId, role, imageNumber }) => ({ assetId, role, ...(imageNumber ? { imageNumber } : {}) })), styleKey, ratio, modelId, resolution,
+  const editorInputs = useMemo(() => ({ text, assets: materials.map(({ assetId, role, imageNumber }) => ({ assetId, role, ...(imageNumber ? { imageNumber } : {}) })), styleKey, ratio, modelId, resolution,
     ...(customComposition && materials.length ? { imageMode: "compose" } : {}), ...(scenario === "product" && !preserveLegacyContentKind ? { contentKind: "product" } : {}),
     ...(manualTitle ? { manualTitle: title } : {}) }), [text, materials, styleKey, ratio, modelId, resolution, manualTitle, title, scenario, customComposition, preserveLegacyContentKind]);
+  const fingerprint = useMemo(() => canonicalCoverValue(editorInputs), [editorInputs]);
   const fingerprintRef = useRef(fingerprint);
   useLayoutEffect(() => {
     owner.current = identity.userId + "\0" + identity.token;
@@ -371,8 +395,9 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
   }, [identity.token]);
   const persistPending = (next: PendingReference | null) => {
     if (!currentOwner()) return;
-    setPending(next);
-    try { if (next) localStorage.setItem(sessionKey, JSON.stringify(next)); else localStorage.removeItem(sessionKey); } catch { /* Server operations remain authoritative. */ }
+    const scoped = next ? { ...next, scenario } : null;
+    setPending(scoped);
+    try { const key = sessionKey + ":" + scenario; if (scoped) localStorage.setItem(key, JSON.stringify(scoped)); else localStorage.removeItem(key); } catch { /* Server operations remain authoritative. */ }
   };
   useEffect(() => {
     active.current = true;
@@ -380,99 +405,26 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
     return () => { active.current = false; for (const url of ownedUrls) URL.revokeObjectURL(url); ownedUrls.clear(); };
   }, [identity.userId]);
   useEffect(() => {
+    // Migrate the last operation pointer only. Editor contents live for this page visit.
     try {
-      const saved: unknown = JSON.parse(localStorage.getItem(sessionKey) || "null");
-      if (isRecord(saved) && typeof saved.clientRequestId === "string" && /^[A-Za-z0-9_-]{8,128}$/u.test(saved.clientRequestId)
-          && (saved.operationId === undefined || typeof saved.operationId === "string" && /^[a-f0-9-]{36}$/iu.test(saved.operationId))) {
-        const phase = ["prepare", "generation", "review", "confirmation"].includes(String(saved.phase)) ? saved.phase as PendingReference["phase"] : "analysis";
-        const reference: PendingReference = { clientRequestId: saved.clientRequestId, phase,
-          ...(saved.workflowVersion === 3 ? { workflowVersion: 3 as const } : {}),
-          ...(typeof saved.operationId === "string" ? { operationId: saved.operationId } : {}),
-          ...(typeof saved.materialRevision === "number" && Number.isSafeInteger(saved.materialRevision) ? { materialRevision: saved.materialRevision } : {}) };
-        const canReopen = mainWorkspace && (reference.workflowVersion === 3 || phase === "analysis" || phase === "review");
-        referenceToReopen.current = canReopen ? reference : null;
-        setPending(reference);
-        setUncertain(phase !== "prepare" && phase !== "review");
-        setNotice(canReopen ? "正在读取上次的封面任务…" : phase === "prepare" ? "上次制作方案尚未确认，可查询原任务或重新准备；准备方案不会调用付费模型。" : "发现尚未确认的制作任务，请先查询原任务状态。");
+      const legacy = localStorage.getItem(sessionKey);
+      if (legacy) {
+        let ownerMode: CoverCreationScenario = "script";
+        try {
+          const old = JSON.parse(localStorage.getItem(draftKey) || "null");
+          if (old?.userId === identity.userId && Object.hasOwn(COVER_CREATION_SCENARIOS, old.scenario)) ownerMode = old.scenario;
+        } catch { /* Older receipts may have no draft. */ }
+        const target = sessionKey + ":" + ownerMode;
+        if (!localStorage.getItem(target)) localStorage.setItem(target, legacy);
+        localStorage.removeItem(sessionKey);
       }
-    } catch { /* An unreadable local reference never starts another task. */ }
-  }, [sessionKey, mainWorkspace]);
-  const reopenOriginal = useEffectEvent(() => { void recover(true); });
-  useEffect(() => {
-    if (draftReady && pending && referenceToReopen.current === pending) {
-      referenceToReopen.current = null;
-      reopenOriginal();
-    }
-  }, [draftReady, pending]);
-  useEffect(() => {
-    let cancelled = false;
-    const restore = async () => {
-      try {
-        const saved: unknown = JSON.parse(localStorage.getItem(draftKey) || "null");
-        if (!isRecord(saved) || saved.schemaVersion !== "cover-browser-draft/2" || saved.userId !== identity.userId) return;
-        hadBrowserDraft.current = Boolean(saved.text || saved.title || saved.manualTitleStyle ||
-          (Array.isArray(saved.assets) && saved.assets.length) || Number(saved.materialRevision) > 1);
-        if (typeof saved.text === "string" && saved.text.length <= 20000) setText(saved.text);
-        if (typeof saved.title === "string" && saved.title.length <= 80) setTitle(saved.title);
-        if (typeof saved.materialRevision === "number" && Number.isSafeInteger(saved.materialRevision) && saved.materialRevision > 0) setMaterialRevision(saved.materialRevision);
-        setManualTitle(saved.manualTitle === true);
-        if (typeof saved.styleKey === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/u.test(saved.styleKey)) setStyleKey(saved.styleKey);
-        if (typeof saved.ratio === "string" && Object.hasOwn(coverOutputSizes, saved.ratio)) setRatio(saved.ratio as CoverOutputRatio);
-        if (typeof saved.modelId === "string" && /^pm_[A-Za-z0-9_-]+$/u.test(saved.modelId)) setModelId(saved.modelId);
-        if (["1K", "2K", "4K"].includes(String(saved.resolution))) setResolution(saved.resolution as CoverResolution);
-        if (isRecord(saved.titleStyle)) {
-          const next = saved.titleStyle;
-          if (typeof next.x === "number" && next.x >= .02 && next.x <= .7 && typeof next.y === "number" && next.y >= .02 && next.y <= .5
-              && typeof next.width === "number" && next.width >= .2 && next.width + next.x <= .98 + 1e-12
-              && typeof next.scale === "number" && next.scale >= .7 && next.scale <= 1.3 && typeof next.color === "string" && /^#[a-f0-9]{6}$/iu.test(next.color)) {
-            setTitleStyle(next as CoverTitleStyle);
-            titleStyleTouched.current = saved.manualTitleStyle === true;
-          }
-        }
-        const draftRevision = editorRevision.current;
-        const assets = Array.isArray(saved.assets) ? saved.assets.slice(0, 3).filter((asset): asset is Record<string, unknown> =>
-          isRecord(asset) && typeof asset.assetId === "string" && /^[a-f0-9-]{36}$/iu.test(asset.assetId)
-          && ["background_canvas", "style_reference", "identity_subject"].includes(String(asset.role))) : [];
-        const restoredScenario = ["script", "product", "reference", "background"].includes(String(saved.scenario))
-          ? saved.scenario as CoverCreationScenario : inferCoverScenario(assets as { role: CoverMaterialRole }[]);
-        setScenarioState(restoredScenario);
-        setPreserveLegacyContentKind(saved.preserveLegacyContentKind === true || saved.scenario === undefined && restoredScenario === "product");
-        setImageModeState(saved.imageMode === "compose" && ["product", "reference"].includes(restoredScenario) ? "compose" : "preserve");
-        const restored = await Promise.all(assets.map(async (asset): Promise<WorkbenchMaterial> => {
-          const assetId = asset.assetId as string;
-          const material: WorkbenchMaterial = { id: uuid(), assetId, name: typeof asset.name === "string" ? asset.name.slice(0, 200) : "已保存图片",
-            role: asset.role as CoverMaterialRole, previewUrl: "", status: "ready",
-            ...(typeof asset.imageNumber === "number" && Number.isInteger(asset.imageNumber) && asset.imageNumber >= 1 && asset.imageNumber <= 99 ? { imageNumber: asset.imageNumber } : {}),
-            ...(typeof asset.width === "number" ? { width: asset.width } : {}), ...(typeof asset.height === "number" ? { height: asset.height } : {}) };
-          try { material.previewUrl = ownedUrl(await authFetch(assetId)); }
-          catch { material.status = "failed"; material.error = "草稿图片已过期或无法读取，请移除后重新添加。"; }
-          return material;
-        }));
-        if (!cancelled && active.current && editorRevision.current === draftRevision) {
-          const numbered = saved.imageMode === "compose" ? ensureCoverImageNumbers(restored, Number(saved.nextImageNumber) || 1) : null;
-          setMaterials(numbered ? numbered.assets : restored);
-          nextImageNumber.current = numbered?.next ?? Math.max(Number(saved.nextImageNumber) || 1, ...restored.map((asset) => (asset.imageNumber || 0) + 1));
-        }
-      } catch { /* Invalid browser drafts cannot replace account state. */ }
-      finally { if (!cancelled && active.current) setDraftReady(true); }
-    };
-    void restore();
-    return () => { cancelled = true; };
-  // Account changes remount this editor. A token refresh must not reload an older browser draft.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftKey, identity.userId]);
-  useEffect(() => {
-    if (!draftReady) return;
-    const timer = window.setTimeout(() => {
-      try {
-        localStorage.setItem(draftKey, JSON.stringify({ schemaVersion: "cover-browser-draft/2", userId: identity.userId,
-          text, title, manualTitle, titleStyle, manualTitleStyle: titleStyleTouched.current, styleKey, ratio, modelId, resolution, materialRevision, scenario, imageMode, preserveLegacyContentKind,
-          nextImageNumber: nextImageNumber.current,
-          assets: storedMaterials.filter((asset) => asset.status === "ready" && asset.assetId).map(({ assetId, role, name, width, height, imageNumber }) => ({ assetId, role, name, width, height, imageNumber })) }));
-      } catch { /* Optional local persistence never invalidates a server result. */ }
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [draftReady, draftKey, identity.userId, text, title, manualTitle, titleStyle, styleKey, ratio, modelId, resolution, storedMaterials, materialRevision, scenario, imageMode, preserveLegacyContentKind]);
+      localStorage.removeItem(draftKey);
+    } catch { /* Storage can be disabled. */ }
+    const receipt = readScenarioReceipt(sessionKey, "script");
+    setPending(receipt);
+    setUncertain(isUnresolvedReceipt(receipt));
+    setDraftReady(true);
+  }, [sessionKey, draftKey, identity.userId]);
   useEffect(() => { if (binding && binding.snapshot.fingerprint !== fingerprint) { setBinding(null); setReviewDraft(null); setConfirmed(null); } }, [binding, fingerprint]);
 
   const reloadModels = useCallback(async () => { await modelCatalogLoader.current?.reload(); }, []);
@@ -508,16 +460,35 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
     };
   }, []);
   const refreshHistory = useCallback(async (page = 1) => {
+    const request = ++historyRequest.current;
     setHistoryBusy(true); setHistoryError("");
     try {
-      const next = await fetchCoverAccountHistory(identity.token, page);
-      if (!active.current) return;
-      setResults((previous) => page === 1 ? next.records : [...previous, ...next.records.filter((item) => !previous.some((record) => record.id === item.id))]);
+      const next = await fetchCoverAccountHistory(identity.token, page, undefined, fetch, historyAsOf.current);
+      if (!active.current || request !== historyRequest.current) return;
+      if (page === 1 && next.asOf) {
+        historyAsOf.current = next.asOf;
+        serverClockOffset.current = Date.parse(next.asOf) - Date.now();
+      }
+      setResults(previous => page === 1 ? next.records : dedupeCoverHistory([...previous, ...next.records]));
       setHistoryNext(next.nextPage);
-    } catch (cause) { if (active.current) setHistoryError(message(cause, "历史作品暂时无法读取")); }
-    finally { if (active.current) setHistoryBusy(false); }
+    } catch (cause) { if (active.current && request === historyRequest.current) setHistoryError(message(cause, "历史作品暂时无法读取")); }
+    finally { if (active.current && request === historyRequest.current) setHistoryBusy(false); }
   }, [identity.token]);
   useEffect(() => { void refreshHistory(); }, [refreshHistory]);
+  useEffect(() => {
+    const expiry = (task: CoverGenerationTask) => Date.parse(task.createdAt) + COVER_HISTORY_LIFETIME_MS;
+    const nearest = Math.min(...results.filter(isSavedCoverTask).map(expiry));
+    if (!Number.isFinite(nearest)) return;
+    function prune() {
+      const now = Date.now() + serverClockOffset.current;
+      setResults(current => current.some(task => isSavedCoverTask(task) && expiry(task) <= now)
+        ? current.filter(task => !isSavedCoverTask(task) || expiry(task) > now) : current);
+      setSelected(current => current && isSavedCoverTask(current) && expiry(current) <= now ? null : current);
+    }
+    const timer = window.setTimeout(prune, Math.max(0, nearest - Date.now() - serverClockOffset.current + 1));
+    document.addEventListener("visibilitychange", prune);
+    return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", prune); };
+  }, [results]);
   useEffect(() => {
     if (!selected || !["done", "display_pending"].includes(selected.status)) { setPreviewUrl(""); return; }
     let cancelled = false;
@@ -575,7 +546,7 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
   async function addFiles(files: FileList | File[]) {
     if (scenario === "script") { setNotice("口播生成无需图片；如需使用图片，请先选择对应的制作方式。"); return; }
     if (busy || uncertain || requestGate.current) return;
-    if (!draftReady) { setNotice("正在恢复当前账号草稿，请稍后添加图片。"); return; }
+    if (!draftReady) { setNotice("正在打开编辑器。"); return; }
     if (uploadBatchActive.current) { setNotice("图片正在上传，请完成后再添加图片。"); return; }
     const available = 3 - materials.length;
     if (available <= 0) { setError("最多添加 3 张图片，请先移除不需要的图片。"); return; }
@@ -612,19 +583,40 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
     if (role !== "style_reference") setSelected(null);
     setMaterials((previous) => previous.map((item) => item.id === id ? { ...item, role } : item)); bump();
   }
+  function captureDraft() {
+    return { text, storedMaterials, title, manualTitle, titleStyle, materialRevision, styleKey, ratio, modelId, resolution,
+      imageMode, preserveLegacyContentKind, binding, analysisBinding, reviewDraft, confirmed, recoverable, recoveryIssue,
+      selected, automaticLayoutTaskId, error, notice, titleTouched: titleStyleTouched.current, titleRevision: titleRevision.current,
+      nextImageNumber: nextImageNumber.current, request: currentRequest.current, confirmation: confirmationRequest.current,
+      pending, uncertain };
+  }
+
   function setScenario(next: CoverCreationScenario) {
-    if (next === scenario || !Object.hasOwn(COVER_CREATION_SCENARIOS, next) || busy || uncertain || uploadBatchActive.current || requestGate.current || !draftReady) return;
-    const numbered = ensureCoverImageNumbers(assignCoverScenarioRoles(storedMaterials, next), nextImageNumber.current);
-    setMaterials(next === "product" || next === "reference" ? numbered.assets : assignCoverScenarioRoles(storedMaterials, next));
-    if (next === "product" || next === "reference") nextImageNumber.current = numbered.next;
-    setScenarioState(next); setSelected(null); setBinding(null); setAnalysisBinding(null); setRecoverable(null);
-    setImageModeState(next === "product" || next === "reference" ? "compose" : "preserve");
-    currentRequest.current = null;
-    if (!manualTitleRef.current) setTitle("");
-    titleStyleTouched.current = false;
-    setTitleStyle({ x: .08, y: .07, width: .84, scale: 1, color: "#583A27", colorMode: next === "script" ? "palette" : "single" });
-    bump();
-    setNotice(next === "script" && storedMaterials.length ? `已切换为口播生成。${storedMaterials.length} 张图片已保留在草稿中，本次不会使用。` : COVER_CREATION_SCENARIOS[next].description);
+    if (next === scenario || !Object.hasOwn(COVER_CREATION_SCENARIOS, next) || busy || uploadBatchActive.current || requestGate.current || !draftReady) return;
+    scenarioDrafts.current.set(scenario, captureDraft());
+    const draft = scenarioDrafts.current.get(next);
+    const receipt = draft ? draft.pending : readScenarioReceipt(sessionKey, next);
+    setScenarioState(next);
+    setText(draft?.text ?? ""); setMaterials(draft?.storedMaterials ?? []);
+    setTitle(draft?.title ?? ""); setManualTitle(draft?.manualTitle ?? false);
+    manualTitleRef.current = draft?.manualTitle ?? false;
+    setTitleStyle(draft?.titleStyle ?? { x: .08, y: .07, width: .84, scale: 1, color: "#583A27", colorMode: next === "script" ? "palette" : "single" });
+    titleStyleTouched.current = draft?.titleTouched ?? false;
+    titleRevision.current = draft?.titleRevision ?? 0;
+    setStyleKey(draft?.styleKey ?? "cartoon"); setRatio(draft?.ratio ?? "3:4");
+    setModelId(draft?.modelId || models[0]?.id || ""); setResolution(draft?.resolution ?? "2K");
+    setMaterialRevision(draft?.materialRevision ?? 1);
+    setImageModeState(draft?.imageMode ?? (next === "product" || next === "reference" ? "compose" : "preserve"));
+    setPreserveLegacyContentKind(draft?.preserveLegacyContentKind ?? false);
+    nextImageNumber.current = draft?.nextImageNumber ?? 1;
+    currentRequest.current = draft?.request ?? null; confirmationRequest.current = draft?.confirmation ?? null;
+    setBinding(draft?.binding ?? null); setAnalysisBinding(draft?.analysisBinding ?? null);
+    setReviewDraft(draft?.reviewDraft ?? null); setConfirmed(draft?.confirmed ?? null);
+    setRecoverable(draft?.recoverable ?? null); setRecoveryIssue(draft?.recoveryIssue ?? null);
+    setPending(receipt); setUncertain(draft?.uncertain ?? isUnresolvedReceipt(receipt));
+    setSelected(draft?.selected ?? null); setAutomaticLayoutTaskId(draft?.automaticLayoutTaskId ?? "");
+    setNotice(draft?.notice ?? ""); setError(draft?.error ?? ""); setPreviewError("");
+    editorRevision.current += 1;
   }
   function setImageMode(next: CoverImageMode) {
     if (!["compose", "preserve"].includes(next) || next === imageMode || !["product", "reference"].includes(scenario)
@@ -653,7 +645,7 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
   }
   function adoptTask(task: CoverGenerationTask, guard: SelectionGuard = {}) {
     if (guard.fingerprint) submissionBindings.current.set(task.id, guard.fingerprint);
-    setResults((previous) => [task, ...previous.filter((item) => item.id !== task.id && (!task.assetId || item.assetId !== task.assetId))]);
+    setResults(previous => dedupeCoverHistory([task, ...previous.filter(item => item.id !== task.id && (!task.assetId || item.assetId !== task.assetId))]));
     const expected = guard.fingerprint || submissionBindings.current.get(task.id)
       || submissionBindings.current.get(task.prepareOperationId || "") || submissionBindings.current.get(task.clientTraceId || "");
     const canSelect = guard.select !== false && (!expected || fingerprintRef.current === expected)
@@ -690,7 +682,7 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
     if (!data.operationId || !["prepared", "analyzing", "needs_input", "plan_ready", "review_ready", "unknown", "failed"].includes(data.status)) throw new Error("制作任务状态不完整，请查询原任务后再继续");
     return data;
   }
-  function applyPrepared(result: PreparedCover, snapshot: Snapshot) {
+  function applyPrepared(result: PreparedCover, snapshot: Snapshot, retainedDraft?: CoverReviewDraft) {
     if (!currentOwner()) return;
     setRecoveryIssue(result.analysisIssue || null);
     persistPending({ operationId: result.operationId, clientRequestId: snapshot.materials.clientRequestId,
@@ -702,6 +694,11 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
         try { const stored = JSON.parse(localStorage.getItem(`cover-review:${identity.userId}:${result.operationId}`) || "null");
           if (stored?.analysisHash === result.analysisHash && stored.draft?.primaryTitle && stored.draft?.visualBrief) nextDraft = stored.draft;
         } catch { /* Only a local editable draft; server validates every confirmed field. */ }
+        if (retainedDraft) {
+          nextDraft = retainedDraft;
+          try { localStorage.setItem(`cover-review:${identity.userId}:${result.operationId}`, JSON.stringify({ analysisHash: result.analysisHash, draft: nextDraft })); }
+          catch { /* The active review stays editable when browser storage is full. */ }
+        }
         setReviewDraft(nextDraft); setConfirmed(null);
       }
       if (result.analysis?.status === "ready") setAnalysisBinding({ fingerprint: snapshot.fingerprint, analysis: result.analysis, ...(result.layoutPlan ? { layoutPlan: result.layoutPlan } : {}) });
@@ -717,6 +714,44 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
       if (!result.analysisIssue?.canRecoverFromReceipt) persistPending(null);
     }
   }
+  async function updateProductionSettings(patch: Partial<CoverProductionSettings>) {
+    if (!draftReady || requestGate.current || busy || uncertain || confirmed) return;
+    const current = { styleKey, modelId, resolution, ratio };
+    const next = { ...current, ...patch };
+    if (canonicalCoverValue(next) === canonicalCoverValue(current)) return;
+    const commit = () => {
+      setStyleKey(next.styleKey); setRatio(next.ratio); setModelId(next.modelId); setResolution(next.resolution);
+    };
+    if (!mainWorkspace || freshBinding?.result.status !== "review_ready" || !reviewDraft) {
+      commit(); bump(); return;
+    }
+
+    // Obtain the new server quote before replacing the review the member is editing.
+    const nextFingerprint = canonicalCoverValue({ ...editorInputs, ...next });
+    const clientRequestId = uuid();
+    const snapshot: Snapshot = { ...freshBinding.snapshot, titleStyle: { ...titleStyle }, titleRevision: titleRevision.current, fingerprint: nextFingerprint,
+      materials: { ...freshBinding.snapshot.materials, clientRequestId, materialRevision: materialRevision + 1,
+        styleKey: next.styleKey, modelId: next.modelId || undefined, resolution: next.resolution, outputRatio: next.ratio } };
+    requestGate.current = true; setBusy("preparing"); setError("");
+    try {
+      let result = await prepareRequest({ action: "prepare", materials: snapshot.materials });
+      if (result.status === "prepared" && result.quote?.analysis?.policy === "reuse_completed_analysis" && result.quote.analysis.amount === 0) {
+        result = await prepareRequest({ action: "analyze", operationId: result.operationId, consent: { analysis: true } });
+      }
+      if (!currentOwner() || fingerprintRef.current !== fingerprint) return;
+      if (result.status !== "prepared" && result.status !== "review_ready") throw new Error(result.error || "暂时无法应用这组设置，请稍后再试。");
+      const sameAnalysis = result.analysis && freshBinding.result.analysis && result.analysisBilling?.reusedFromOperationId
+        && canonicalCoverValue(reviewDraftFromAnalysis(result.analysis)) === canonicalCoverValue(reviewDraftFromAnalysis(freshBinding.result.analysis));
+      commit(); setMaterialRevision(snapshot.materials.materialRevision); editorRevision.current += 1;
+      fingerprintRef.current = nextFingerprint; currentRequest.current = { fingerprint: nextFingerprint, clientRequestId };
+      confirmationRequest.current = null; setConfirmed(null); setReviewDraft(null); setAnalysisBinding(null);
+      applyPrepared(result, snapshot, sameAnalysis ? reviewDraft : undefined);
+      setNotice(result.status === "review_ready" ? "生成设置和报价已更新。" : "设置已更新，请确认本次拆解费用。");
+    } catch (cause) {
+      if (currentOwner()) setError(message(cause, "更新设置失败，当前方案已保留。"));
+    } finally { requestGate.current = false; if (currentOwner()) setBusy(null); }
+  }
+
   async function renderOriginal(sourceAssetId: string, renderPlan: WorkbenchRenderPlan, briefText: string, prompt = "", guard: SelectionGuard = {}) {
     const response = await fetch("/api/cover/render", { method: "POST", headers: { Authorization: `Bearer ${identity.token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ sourceAssetId, plan: renderPlan, authoring: { briefText, prompt } }) });
@@ -725,6 +760,7 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
         || data.renderedText?.title !== renderPlan.title || data.width !== renderPlan.outputSpec.width || data.height !== renderPlan.outputSpec.height) {
       throw new Error(data.error || "封面保存尚未确认，可重试排版；不会重新生成图片");
     }
+    if (data.historyVisible === false) throw new Error("这张封面已从成品移出，修改后可另存为新作品");
     const task: CoverGenerationTask = { id: `cover-render-${data.assetId}`, title: renderPlan.title, subtitle: renderPlan.subtitle, ratio: renderPlan.aspectRatio,
       prompt, briefText, source: "生成", status: "done", createdAt: data.createdAt || new Date().toISOString(), taskNo: data.taskNo || 1,
       renderPlan, backgroundAssetId: sourceAssetId, assetId: data.assetId, historyRecordId: data.historyRecordId, storageKey: data.key,
@@ -843,7 +879,7 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
   }
   async function primaryAction() {
     if (requestGate.current || busy || uncertain) return;
-    if (freshBinding?.result.status === "review_ready") { setNotice("请检查右侧拆解方案，确认后再生成封面。"); return; }
+    if (freshBinding?.result.status === "review_ready") { setNotice("请检查拆解方案，确认后再生成封面。"); return; }
     if (freshBinding && ["failed", "needs_input"].includes(freshBinding.result.status)) { setError(freshBinding.result.error || "请先查询原任务，或按提示调整材料。"); return; }
     if (!text.trim() && !title.trim()) { setError(scenario === "product" ? "请先填写商品介绍。" : "请先填写文案或封面标题。"); return; }
     if ((scenario === "reference" || scenario === "background") && !materials.length) {
@@ -863,7 +899,7 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
         : { action: "prepare", materials: snapshot.materials });
       if (!currentOwner()) return;
       applyPrepared(result, snapshot);
-      if (result.status === "review_ready") setNotice("拆解已完成。请检查并编辑右侧方案，确认后再生成封面。");
+      if (result.status === "review_ready") setNotice("拆解已完成。请检查并编辑拆解方案，确认后再生成封面。");
       else if (result.status === "prepared") setNotice("已准备就绪，可以开始拆解。");
     } catch (cause) {
       if (currentOwner()) {
@@ -965,6 +1001,7 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
   }
   async function restorePrepared(result = recoverable, reopening = false) {
     if (!result || (busy && !reopening)) return;
+    const restoreRevision = editorRevision.current;
     setBusy("preparing"); setError("");
     try {
       const recoveredChild = result.kind === "confirmation" ? result : null;
@@ -985,18 +1022,19 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
         ...(saved.imageMode === "compose" ? { imageMode: "compose" } : {}),
         ...(saved.manualTitle ? { manualTitle: restoredTitle } : {}) });
       if (!currentOwner()) return;
-      const canRestoreDraft = () => !reopening || (editorRevision.current === 0 &&
-        (!hadBrowserDraft.current || fingerprintRef.current === restoredFingerprint));
-      if (!canRestoreDraft()) { setNotice("原任务已找到，当前草稿有不同的内容。点击“恢复原任务材料”可切回原方案。"); return; }
+      const canRestoreDraft = () => editorRevision.current === restoreRevision;
+      if (!canRestoreDraft()) return;
       const restored = await Promise.all(saved.assets.map(async (asset, index): Promise<WorkbenchMaterial> => ({
         id: uuid(), assetId: asset.assetId, role: asset.role, name: `原任务图片 ${index + 1}`, status: "ready", previewUrl: ownedUrl(await authFetch(asset.assetId)),
         ...(asset.imageNumber ? { imageNumber: asset.imageNumber } : {}),
       })));
       if (!currentOwner()) return;
-      if (!canRestoreDraft()) { setNotice("已保留刚刚修改的草稿，可手动恢复原任务材料。"); return; }
-      setText(saved.text); setMaterials(restored); setScenarioState(saved.contentKind === "product" ? "product" : inferCoverScenario(restored)); setStyleKey(restoredStyle); setRatio(saved.outputRatio); setModelId(saved.modelId || ""); setResolution(restoredResolution);
+      if (!canRestoreDraft()) return;
+      // An image role can change inside a reference plan without changing its studio.
+      const restoredScenario = pending?.scenario ?? (saved.contentKind === "product" ? "product" : inferCoverScenario(restored));
+      setText(saved.text); setMaterials(restored); setScenarioState(restoredScenario); setStyleKey(restoredStyle); setRatio(saved.outputRatio); setModelId(saved.modelId || ""); setResolution(restoredResolution);
       setImageModeState(saved.imageMode === "compose" ? "compose" : "preserve");
-      setPreserveLegacyContentKind(saved.contentKind !== "product" && inferCoverScenario(restored) === "product");
+      setPreserveLegacyContentKind(saved.contentKind !== "product" && restoredScenario === "product");
       nextImageNumber.current = Math.max(1, ...restored.map((asset) => (asset.imageNumber || 0) + 1));
       setTitle(restoredTitle); setManualTitle(Boolean(saved.manualTitle)); manualTitleRef.current = Boolean(saved.manualTitle);
       titleRevision.current += 1; editorRevision.current += 1; setMaterialRevision(saved.materialRevision);
@@ -1062,8 +1100,14 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
           if (currentOwner()) setNotice(`封面已保存为「${file.handle.name}」。`);
         } else {
           const anchor = document.createElement("a");
-          anchor.href = ownedUrl(blob); anchor.download = coverExportName(saved.ratio, blob.type);
-          anchor.click(); setNotice("已交给浏览器下载，保存位置遵循浏览器设置。");
+          const url = ownedUrl(blob);
+          anchor.href = url;
+          anchor.download = coverExportName(saved.ratio, blob.type);
+          document.body.appendChild(anchor);
+          anchor.click();
+          anchor.remove();
+          window.setTimeout(() => { if (urls.current.delete(url)) URL.revokeObjectURL(url); }, 30_000);
+          setNotice("已交给浏览器下载，保存位置遵循浏览器设置。");
         }
       } else setNotice("当前排版已保存，可从历史作品继续编辑。");
     } catch (cause) {
@@ -1097,11 +1141,15 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
   }
 
   let blockedReason = "";
-  if (!draftReady) blockedReason = "正在恢复当前账号的草稿，请稍候。";
+  let waitingForBrief = false;
+  if (!draftReady) blockedReason = "正在打开编辑器。";
   else if (uncertain) blockedReason = "原任务结果尚未确认，请先查询原任务，避免重复费用。";
   else if (scenario === "background" && !materials.length) blockedReason = "请添加一张背景图片，再输入文案或封面标题。";
   else if (scenario === "reference" && !materials.length) blockedReason = "请添加至少一张参考封面，再输入新封面的文案。";
-  else if (!text.trim() && !title.trim()) blockedReason = scenario === "product" ? "请先填写商品介绍。" : "请先填写文案或封面标题。";
+  else if (!text.trim() && !title.trim()) {
+    waitingForBrief = true;
+    blockedReason = scenario === "product" ? "请先填写商品介绍。" : "请先填写文案或封面标题。";
+  }
   else if (materials.some((item) => item.status === "uploading")) blockedReason = "图片正在上传，请稍候。";
   else if (materials.some((item) => item.status === "failed")) blockedReason = "请移除上传失败的图片后重新添加。";
   else if (scenario === "script" && (stylesLoading || stylesError || !styleChoices.some(item => item.styleKey === styleKey))) blockedReason = stylesError || (stylesLoading ? "正在读取画面风格。" : "原风格已不在可选目录，请重新选择。" );
@@ -1137,7 +1185,7 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
     title, titleStyle, selected, results, historyOpen, historyBusy, historyError, historyNext,
     previewUrl, backgroundUrl, previewError, renderedPreviewUrl: currentRenderedPreviewUrl, previewBusy, renderedPreviewError, originalMaterial, originalLayout, nativeSelected, editableSelected, dirty,
     generatedOverlayLayout, canApplyAutomaticLayout, applyAutomaticLayout,
-    busy, notice, error, uncertain, pending, recoverable, draftReady, blockedReason, freshBinding, feeText, analysisFeeText, processText, originalOrderDisplay,
+    busy, notice, error, uncertain, pending, recoverable, draftReady, blockedReason, waitingForBrief, freshBinding, feeText, analysisFeeText, processText, originalOrderDisplay,
     analysisModelName: fee?.analysis?.modelName || "",
     analysisIssue: freshBinding?.result.analysisIssue || recoveryIssue || null,
     reviewDraft, confirmed, changeReviewDraft, confirmAndGenerate,
@@ -1146,10 +1194,11 @@ export function useCoverWorkbench(identity: WorkbenchIdentity, mainWorkspace = f
     analysis: visibleAnalysisBinding?.analysis || null,
     layoutPlan: visibleAnalysisBinding?.layoutPlan || null,
     setText: (value: string) => { setText(value); bump(); },
-    setStyleKey: (value: CoverVisualStyle) => { setStyleKey(value); bump(); },
-    setRatio: (value: CoverOutputRatio) => { setRatio(value); bump(); },
-    setModelId: (value: string) => { setModelId(value); bump(); },
-    setResolution: (value: string) => { if (["1K", "2K", "4K"].includes(value)) { setResolution(value as CoverResolution); bump(); } },
+    updateProductionSettings,
+    setStyleKey: (value: CoverVisualStyle) => { void updateProductionSettings({ styleKey: value }); },
+    setRatio: (value: CoverOutputRatio) => { void updateProductionSettings({ ratio: value }); },
+    setModelId: (value: string) => { void updateProductionSettings({ modelId: value }); },
+    setResolution: (value: string) => { if (["1K", "2K", "4K"].includes(value)) void updateProductionSettings({ resolution: value as CoverResolution }); },
     changeTitle, changeTitleStyle, addFiles, removeMaterial, changeRole, reloadModels,
     primaryAction, recover, restorePrepared, saveOrDownload, openHistory, newDraft, refreshHistory, setHistoryOpen,
   };

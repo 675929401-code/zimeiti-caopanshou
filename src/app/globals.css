@@ -587,11 +587,36 @@ body::-webkit-scrollbar {
    如需修改，必须先获得用户明确确认。
    ============================================ */
 
-/* 新建对话按钮 */
-.new-chat-btn:hover {
-  background: var(--brand-action-hover) !important;
-  color: var(--brand-action-fg) !important;
-  border-color: var(--brand-action-border) !important;
+/* Keep the hit area stationary so an edge hover cannot toggle itself. */
+.sidebar-shell .new-chat-btn {
+  --new-chat-accent: var(--workbench-action-accent, var(--primary));
+  --new-chat-surface: var(--workbench-action-surface, var(--card));
+  background-color: color-mix(in srgb, var(--new-chat-accent) 10%, var(--new-chat-surface));
+  border: 1px solid color-mix(in srgb, var(--new-chat-accent) 38%, var(--border));
+  border-radius: 10px;
+  color: color-mix(in srgb, var(--new-chat-accent) 56%, var(--foreground));
+  font-size: clamp(13px, calc(14px * var(--sidebar-scale, 1)), 15px);
+  letter-spacing: 0.02em;
+  transition: background-color 140ms ease-out;
+}
+
+.sidebar-shell .new-chat-btn:hover {
+  background-color: color-mix(in srgb, var(--new-chat-accent) 17%, var(--new-chat-surface));
+}
+
+.sidebar-shell .new-chat-btn:active {
+  background-color: color-mix(in srgb, var(--new-chat-accent) 24%, var(--new-chat-surface));
+}
+
+.sidebar-shell .new-chat-btn:focus-visible {
+  outline: 2px solid var(--new-chat-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-shell .new-chat-btn {
+    transition: none;
+  }
 }
 
 /* 对话列表容器 */
@@ -1009,7 +1034,7 @@ body::-webkit-scrollbar {
   }
 
   /* 移除沙箱设计编辑器注入的 hover 虚线框 */
-  *:hover {
+  *:hover:not(.new-chat-btn) {
     outline: none !important;
   }
   
