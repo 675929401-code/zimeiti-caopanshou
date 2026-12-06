@@ -3,13 +3,13 @@
   "projectId": "zimeiti-caopanshou",
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
-  "policySha256": "43576a2b4b06fe1a7fd58ffd9cd7b910c5cc1d8718fbfe3fc351e74a77e9044c",
-  "sourceFingerprint": "57700fa5f595f80a279dc462dd764cf567dc42dc84d8a1d71d6b26b161b66951",
+  "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
+  "sourceFingerprint": "363d40c27cb280825923a63bef2dade17ebba22fd27ab0a7d8fc1fefb6fcd893",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "fileCount": 5922,
-  "totalBytes": 118566005,
+  "totalBytes": 118568573,
   "files": [
     {
       "path": ".cnb.yml",
@@ -78,8 +78,8 @@
     },
     {
       "path": ".gitignore",
-      "bytes": 5777,
-      "sha256": "3fb95d9375b34551fa9e7c11ab580342479738403f8591010462a407e3ba876c"
+      "bytes": 6633,
+      "sha256": "86f1b3ac1c40e1ef84250c42e150384f4781d4dadeff1832e4103cd3388a11ea"
     },
     {
       "path": ".releaseignore",
@@ -158,8 +158,8 @@
     },
     {
       "path": "deploy/manifests/public-code-track.v1.txt",
-      "bytes": 8131,
-      "sha256": "0673467e87730ad77b8622c3022dcb847a3dacff81a1796bb339f81d7e5634f7"
+      "bytes": 8835,
+      "sha256": "c7ab76c7677766e88b9580febea840486aaa9864e45fa1bae5275716df8dc394"
     },
     {
       "path": "deploy/manifests/release-candidate-plan.v1.json",
@@ -228,8 +228,8 @@
     },
     {
       "path": "deploy/policies/release-policy.json",
-      "bytes": 49514,
-      "sha256": "43576a2b4b06fe1a7fd58ffd9cd7b910c5cc1d8718fbfe3fc351e74a77e9044c"
+      "bytes": 50522,
+      "sha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11"
     },
     {
       "path": "deploy/rollback/20261109010000_publish_center_membership_and_execution.sql",
@@ -2634,7 +2634,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "a3c7dc8ae27a21c5a2d402f2e5b8cb176764bd885399a95e410346d8112103e9"
+      "sha256": "81e36bebac9d143c43289294d920cd6de1e0259ce1f50dcd8a9540b8e411e7ea"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -10964,7 +10964,7 @@
     {
       "path": "scripts/verify-release-workflow.mjs",
       "bytes": 136634,
-      "sha256": "5a1501b08f5c5902986944f6b1ae545eaf726a03e53645af18d4385c750db282"
+      "sha256": "caf000f2ea05e1abbe95f7a6810f50edfb85d8540c5f340b9813c3746593a570"
     },
     {
       "path": "scripts/verify-render-nginx-config-vnext.mjs",
