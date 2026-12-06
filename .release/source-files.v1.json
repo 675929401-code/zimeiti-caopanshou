@@ -3,13 +3,13 @@
   "projectId": "zimeiti-caopanshou",
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
-  "policySha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd",
-  "sourceFingerprint": "191cfa81134ca18fea54de471ca10d37ee0574c7e74063e0e118580a2e5923f9",
+  "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
+  "sourceFingerprint": "363d40c27cb280825923a63bef2dade17ebba22fd27ab0a7d8fc1fefb6fcd893",
   "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
   "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
   "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
-  "fileCount": 5903,
-  "totalBytes": 118290615,
+  "fileCount": 5922,
+  "totalBytes": 118568573,
   "files": [
     {
       "path": ".cnb.yml",
@@ -78,8 +78,8 @@
     },
     {
       "path": ".gitignore",
-      "bytes": 5777,
-      "sha256": "3fb95d9375b34551fa9e7c11ab580342479738403f8591010462a407e3ba876c"
+      "bytes": 6633,
+      "sha256": "86f1b3ac1c40e1ef84250c42e150384f4781d4dadeff1832e4103cd3388a11ea"
     },
     {
       "path": ".releaseignore",
@@ -158,8 +158,8 @@
     },
     {
       "path": "deploy/manifests/public-code-track.v1.txt",
-      "bytes": 8131,
-      "sha256": "0673467e87730ad77b8622c3022dcb847a3dacff81a1796bb339f81d7e5634f7"
+      "bytes": 8835,
+      "sha256": "c7ab76c7677766e88b9580febea840486aaa9864e45fa1bae5275716df8dc394"
     },
     {
       "path": "deploy/manifests/release-candidate-plan.v1.json",
@@ -228,8 +228,8 @@
     },
     {
       "path": "deploy/policies/release-policy.json",
-      "bytes": 48506,
-      "sha256": "38ae73991abbf3ad63f41d9343893e8a72942ec658d1031c5e6bbf63a60587dd"
+      "bytes": 50522,
+      "sha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11"
     },
     {
       "path": "deploy/rollback/20261109010000_publish_center_membership_and_execution.sql",
@@ -1652,6 +1652,26 @@
       "sha256": "6fcd4eabf616e4698c0d9c5203e39c06fc8f2b5021928826e33f34bc9ea8b6ca"
     },
     {
+      "path": "public/assets/tools-workbench/format.webp",
+      "bytes": 36034,
+      "sha256": "18a3a417d13aa4de52b16f5916d5e546833b583ba2c589e436fd52e29e56008a"
+    },
+    {
+      "path": "public/assets/tools-workbench/segment.webp",
+      "bytes": 36906,
+      "sha256": "83925fca9af6bf871527167b180de8f827c5d7e899106607704b1652c8f4522e"
+    },
+    {
+      "path": "public/assets/tools-workbench/text.webp",
+      "bytes": 26074,
+      "sha256": "bb15f97b407bd80e4e50fc54ef768bece97992779a634e2db2b7fb2659d79fd7"
+    },
+    {
+      "path": "public/assets/tools-workbench/video.webp",
+      "bytes": 27038,
+      "sha256": "dc7d55b72babc3ddd3a395a763f88f9fb079283332eb0f69ee217777a9713266"
+    },
+    {
       "path": "public/brand/platform-logo-display-256.webp",
       "bytes": 47332,
       "sha256": "e6e0a25eeba140e0e86f2de2bd2ed5e2fbfa697f6733e13c858d9b3aaa443a2e"
@@ -2487,6 +2507,81 @@
       "sha256": "876401b7b127371d7ef513ecbe1b9a80c0970d88f6d933f88503a5083abb5eea"
     },
     {
+      "path": "public/publishing/overview-starter-camera.webp",
+      "bytes": 96412,
+      "sha256": "b562de132c22607a8802ee9eb01667404d6babe0109f851d4dc6611df74ef093"
+    },
+    {
+      "path": "public/publishing/platform-logos/bilibili.png",
+      "bytes": 477,
+      "sha256": "7a04e5bcff74554d0f7f4e5e207972577d078804fdd9b7c34cea58dcbed65525"
+    },
+    {
+      "path": "public/publishing/platform-logos/douyin.png",
+      "bytes": 1683,
+      "sha256": "cad8f380bf370edfd3d2f4523e1cb90563262dd80f4d49e180b10a2d7361fcbb"
+    },
+    {
+      "path": "public/publishing/platform-logos/facebook.png",
+      "bytes": 1293,
+      "sha256": "00f54ab9d5521f9be6308aafd46afbb27613d79add561ad7144594e87fb13197"
+    },
+    {
+      "path": "public/publishing/platform-logos/instagram.png",
+      "bytes": 15182,
+      "sha256": "3edbba142a54aa7409908594fd64270ec07f48fdc2a5a6860858b0b0353a4517"
+    },
+    {
+      "path": "public/publishing/platform-logos/KWAI.png",
+      "bytes": 1408,
+      "sha256": "2c2d0886e689857ff4b7c71d063e5972f2b8137409a726d7cf6a184aa1002095"
+    },
+    {
+      "path": "public/publishing/platform-logos/linkedin.png",
+      "bytes": 739,
+      "sha256": "acb3210d5a32e343e1141282ce8c00898b202d87a24a0a9ace930e369ab4a0c5"
+    },
+    {
+      "path": "public/publishing/platform-logos/pinterest.png",
+      "bytes": 5812,
+      "sha256": "6caf0fa9d1577cf0768be5145bcff8df9520118ea6c9c169ab9489a6903efd7c"
+    },
+    {
+      "path": "public/publishing/platform-logos/threads.png",
+      "bytes": 5947,
+      "sha256": "502c01196fcfac38ca37d68fb188cb53159154584e58d1139def3a10fdc76257"
+    },
+    {
+      "path": "public/publishing/platform-logos/tiktok.png",
+      "bytes": 927,
+      "sha256": "a7b61e44c6b7018ae97906abe8928e707c734af41b2ecf608050d71caa189c97"
+    },
+    {
+      "path": "public/publishing/platform-logos/twitter.png",
+      "bytes": 2813,
+      "sha256": "37a4df5ef9b86e1c8d04dc61275e5152d8739ec3e7675abcfd949db3f54146b3"
+    },
+    {
+      "path": "public/publishing/platform-logos/wxGzh.png",
+      "bytes": 6222,
+      "sha256": "881cc6ef3e36f8f7a344802b98bfcd318a91914f30b57132acb3269f3b17c618"
+    },
+    {
+      "path": "public/publishing/platform-logos/wxSph.png",
+      "bytes": 940,
+      "sha256": "24a2c51c7a4c484721fd79c8519e4fad46cc16b206a7c5535d103620b65e95b6"
+    },
+    {
+      "path": "public/publishing/platform-logos/xhs.png",
+      "bytes": 3235,
+      "sha256": "0cd034082f19bf6a2a2cc146668f718848097597afec5fb63f06176d18a634fc"
+    },
+    {
+      "path": "public/publishing/platform-logos/youtube.png",
+      "bytes": 5240,
+      "sha256": "35460df23ba25c457d21b87c956efbe737889ec6d9ea0a4784f925de8966d926"
+    },
+    {
       "path": "public/robots.txt",
       "bytes": 148,
       "sha256": "f7ba97486235f9bf29150598513a9c4f504aff03ed143c56e3665ea7a1808bab"
@@ -2539,7 +2634,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "47881be44b6056c660bc1e11f2bde74559387a2090565a6603f6e52f6788714f"
+      "sha256": "81e36bebac9d143c43289294d920cd6de1e0259ce1f50dcd8a9540b8e411e7ea"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -10869,7 +10964,7 @@
     {
       "path": "scripts/verify-release-workflow.mjs",
       "bytes": 136634,
-      "sha256": "5a1501b08f5c5902986944f6b1ae545eaf726a03e53645af18d4385c750db282"
+      "sha256": "caf000f2ea05e1abbe95f7a6810f50edfb85d8540c5f340b9813c3746593a570"
     },
     {
       "path": "scripts/verify-render-nginx-config-vnext.mjs",
