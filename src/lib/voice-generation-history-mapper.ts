@@ -1,3 +1,4 @@
+import { readVoiceArtifacts } from '@/lib/vs/voice-artifacts';
 import type {
   Emotion,
   OutputFormat,
@@ -169,6 +170,7 @@ export function mapDurableVoiceHistoryRow(
       : undefined,
     outputStorageKey: asset?.storage_key,
     outputAssetId: asset?.id,
+    ...(status === 'success' && asset ? { artifacts: readVoiceArtifacts(responseData.artifacts) } : {}),
     outputStorageProvider: asset?.storage_provider,
     outputContentType: asset?.content_type || undefined,
     outputFileSize: asset ? Math.max(0, finiteNumber(asset.file_size)) || undefined : undefined,

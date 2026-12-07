@@ -5,6 +5,7 @@ import { getSupabaseClient } from '@/storage/database/supabase-client';
 import { withAuth } from '@/lib/api-middleware';
 import { getClientIP } from '@/lib/security-edge';
 import { findVoiceBySpeakerId } from '@/lib/vs/voices-data';
+import { findSeedAudioPresetVoice } from '@/lib/vs/seed-audio-presets';
 import { cachedVoicePreview, voicePreviewProviderIdentity } from '@/lib/server/voice-preview-cache';
 import { resolvePreviewApiKey, synthesizeConfiguredVoicePreview, PreviewRateLimitError } from '@/lib/server/voice-preview-synthesis';
 import { resolveVoicePreviewText } from '@/lib/vs/preview-texts';
@@ -76,13 +77,14 @@ export const POST = async (req: NextRequest) => withAuth(req, async (user) => {
       return NextResponse.json({ success: false, error: 'speakerId 格式无效' }, { status: 400 });
     }
 
-    const catalogVoice = readVoiceCatalog(true).find(v=>v.speakerId===speakerId);
+    const seedPreset = findSeedAudioPresetVoice(speakerId);
+    const catalogVoice = readVoiceCatalog(true, Boolean(seedPreset)).find(v=>v.speakerId===speakerId);
     if(catalogVoice && !catalogVoice.isActive)return NextResponse.json({success:false,error:'该音色已下架，请选择其他音色。'},{status:409});
     if (!catalogVoice && !await hasActiveOwnedVoice(getSupabaseClient(), user.id, speakerId)) {
       return NextResponse.json({success:false,error:'音色不存在、已移除或不属于当前账号'},{status:404});
     }
     // 只允许服务端固定演示文案；客户端不能借试听入口合成任意文本。
-    const previewText = resolveVoicePreviewText(category);
+    const previewText = resolveVoicePreviewText(category, speakerId);
 
     // 获取火山引擎 API Key
     const apiKey = await resolvePreviewApiKey();
@@ -97,7 +99,7 @@ export const POST = async (req: NextRequest) => withAuth(req, async (user) => {
 
     console.log(`[Preview] speaker=${speakerId}, text="${previewText}" (${previewText.length} chars)`);
 
-    const voiceInfo = findVoiceBySpeakerId(speakerId);
+    const voiceInfo = seedPreset || findVoiceBySpeakerId(speakerId);
     const cached = await cachedVoicePreview({ speakerId, text: previewText, providerIdentity: voicePreviewProviderIdentity(apiKey, voiceInfo?.resourceId), ownerId: voiceInfo ? null : user.id }, async () => {
     const allowance = enforcePreviewRateLimit(user.id, getClientIP(req));
     if (!allowance.allowed) throw new PreviewRateLimitError(allowance.retryAfter);

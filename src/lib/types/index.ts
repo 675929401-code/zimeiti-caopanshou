@@ -244,6 +244,7 @@ export interface VoiceGeneration {
   outputContentType?: string;
   /** 输出文件大小（字节） */
   outputFileSize?: number;
+  artifacts?: import('@/lib/vs/voice-artifacts').VoiceArtifact[];
   /** 输出格式 */
   outputFormat: OutputFormat;
   /** 语速 */

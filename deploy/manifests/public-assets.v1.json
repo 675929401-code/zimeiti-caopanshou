@@ -4,7 +4,7 @@
   "kind": "public-assets",
   "assetPolicySha256": "64793c5fae84c2f93d434f6d0c2409021494315d19f3a1ebd4de1d0abe3f2124",
   "contentAddressing": "sha256-files-and-asset-policy",
-  "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
+  "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "files": [
     {
       "path": "public/avatars/agent-cyber-01.png",
@@ -2745,6 +2745,1586 @@
       "path": "public/official-home/hero-eye-original.png",
       "bytes": 2062604,
       "sha256": "9db9549f226fde8a1d484bb2c09416b0a942707457cb68f0a08aa67e56e4cade"
+    },
+    {
+      "path": "public/product-assets/voice-studio/studio-art/imitation.png",
+      "bytes": 1143486,
+      "sha256": "c0be98dcb5c994f34ea02401efb8f4740a367dcc2b85ec966cca3e7528e0cc02"
+    },
+    {
+      "path": "public/product-assets/voice-studio/studio-art/library.png",
+      "bytes": 1911629,
+      "sha256": "803f7af53f9ffbba7222a2465b2129ec26515d7bb6c3c9975a3007a5825b4095"
+    },
+    {
+      "path": "public/product-assets/voice-studio/studio-art/synthesis.png",
+      "bytes": 1794836,
+      "sha256": "65ff6d39caa4488e121f2c757f1c8bdd5ea9d3b5a6f1200ade792389a5d03417"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-covers/cinema.webp",
+      "bytes": 267082,
+      "sha256": "e5bf5c8bc4e4eee91ea3726e571da4ab127f51437afaea081b9d9373dc6fb2d5"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-covers/memory.webp",
+      "bytes": 204056,
+      "sha256": "4624041c5a78b8ae2ea9562fb042be2fcb872eb61103f61ab4b069bc8542974e"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-covers/studio.webp",
+      "bytes": 170616,
+      "sha256": "27b2209558ad2780e6dc833c360ef671c86273233a7b23c9abd34f2001caab18"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-covers/world.webp",
+      "bytes": 365372,
+      "sha256": "a1cc978a76eb6ddee6c86849b8fa854d3ee60eb0db1da0ef47daa33f6a2b2091"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/after-work-mics.mp3",
+      "bytes": 103683,
+      "sha256": "e1c3427d7a4aa5f5c7a3d00418176a9fe93aa4feb1f875d0a3aeb569a40dadc6"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-breakfast-full.mp3",
+      "bytes": 381507,
+      "sha256": "508934dc5bc4b6ff16b6ea0770b37e04100a3e1ba1f55ae9fd799c1d44fe003a"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-breakfast-split-1.mp3",
+      "bytes": 381891,
+      "sha256": "65cf16697f925ac54174b3140c4eb588ea4f71fbce94d05b739960a227819670"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-breakfast-split-2.mp3",
+      "bytes": 381891,
+      "sha256": "6219803edf500db2738145a07132e9e5a047dc499c70a8d0af8c463465e19ee7"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-call-full.mp3",
+      "bytes": 415491,
+      "sha256": "fe2f111819b930598e6a5a13a3824cc6c765aba1d1c1c7808930527f6b1ea115"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-deep-sea-full.mp3",
+      "bytes": 382083,
+      "sha256": "71f0bdf506240b976bc7474331e1e0b8df7bcada0dd86d7aafc1990825bf15fa"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-deep-sea-split-1.mp3",
+      "bytes": 382467,
+      "sha256": "bb79573163b0216e75987241ba845e5297673413bc580f27e11ead1e0b2be674"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-deep-sea-split-2.mp3",
+      "bytes": 382467,
+      "sha256": "a606e49f78225506b436ef40f6ed52c8f9612d248aa7b80b7c28f94f376e97ab"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-first-flight-full.mp3",
+      "bytes": 514755,
+      "sha256": "b96b948dc9786b47843d3837152c0526ae89838c8096016bbdddc07af53e9106"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-forge-full.mp3",
+      "bytes": 542211,
+      "sha256": "a611f4473d19eec7020566515592a1a5f46a1bb4b0c471af925e5315808f796b"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-forge-split-1.mp3",
+      "bytes": 542403,
+      "sha256": "55df89cf526bc0f858e23ee45f675a377a6d0a07401237f87004f921660b2720"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-forge-split-2.mp3",
+      "bytes": 542403,
+      "sha256": "b0fed3f2841daa5c94b6402998b5f6bcb4817a8df01fb2ab25282ee1d28d9ea0"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-french-full.mp3",
+      "bytes": 539331,
+      "sha256": "addecd0eccd45aa8cf58a32b53f824484cc397a44f7dbb1f1209cdf35c17744f"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-future-full.mp3",
+      "bytes": 502083,
+      "sha256": "2b1c1af8791a05e3c13f0cfa959feec46c7898b15423ceb86459bd0c578b64dc"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-future-split-1.mp3",
+      "bytes": 502467,
+      "sha256": "0d3b3929413cd7c4668d3b07047171647901e876ebee384f5617ccd5272cafd2"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-future-split-2.mp3",
+      "bytes": 502467,
+      "sha256": "8456fcef22ea6e9b4c6e783eece18aff0550074b74d39092fcc2e66e46fac144"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-grandma-full.mp3",
+      "bytes": 461955,
+      "sha256": "8ee6de533f36be0083ad1e4b86a6a9bd5341c4ac4f80da6889cdc6fa91b1eb31"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-indonesian-full.mp3",
+      "bytes": 541827,
+      "sha256": "8c9b61bcbc3130533254b83788889e3fb7cc7388a9d3cf137664e20a18327b0c"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-japanese-full.mp3",
+      "bytes": 425475,
+      "sha256": "ffe6aa0daee62fe49b186c61422ea665825b3802cbe33821a0a63d68e6004b5d"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-jazz-full.mp3",
+      "bytes": 539523,
+      "sha256": "625d7a671400877ca4a30d2a51a6ec8f428314461c59e3af617d6ab356a5dc1d"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-jazz-split-1.mp3",
+      "bytes": 539907,
+      "sha256": "4a7b2ce56a35888b85e1a4b141a0a226f355f2ffed42d90e597e6621b24708fd"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-jazz-split-2.mp3",
+      "bytes": 539907,
+      "sha256": "8b66376e0cdcc04c86d60eb99bbc5a87e86cdd60c1fab9d2e7147ea089b0d2b7"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-korean-full.mp3",
+      "bytes": 378243,
+      "sha256": "2034bffc734c706fa4b57775b0afa2587872266e76c4eb3ca3639645399ce0a2"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-lazy-full.mp3",
+      "bytes": 485379,
+      "sha256": "5858450560bf258ea65ee59fd8c12813ef9e2bc28cf8dda2f12d1ab800593ce0"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-malay-full.mp3",
+      "bytes": 455619,
+      "sha256": "144b6b1de628de99d4cee5930eb959104aefe3187eff2fc4bd9fa14afebe03c9"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-museum-full.mp3",
+      "bytes": 539715,
+      "sha256": "1bfb1556e8c372683f6b726764f89cc73a6517aa473ffd2695f40b47f660ac12"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-museum-split-1.mp3",
+      "bytes": 539907,
+      "sha256": "8793fa30eb79b166d93b8d810391a970af613fc1aefe9efcc90b36a790e82f81"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-museum-split-2.mp3",
+      "bytes": 539907,
+      "sha256": "32e48bee4bec7f958332c15347ed502f3b065de3cc7dc95085ae079aa13db321"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-palace-full.mp3",
+      "bytes": 537603,
+      "sha256": "822ce41fee3621ef247595a908cff83901d296ad6c14c15830589a05e6a2f3fc"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-podcast-full.mp3",
+      "bytes": 558723,
+      "sha256": "7f87d5cdc5803848cf6f29fb0db9a89da32a2b7f905bac7899ce25139c1ef4d0"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-podcast-split-1.mp3",
+      "bytes": 559107,
+      "sha256": "8681d0bc3870249748226254839e24bcb4950948e2a748947ecbccf1b67668d7"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-podcast-split-2.mp3",
+      "bytes": 559107,
+      "sha256": "ab6639c76db23e21a6038eb963b8e02aa61f32fbb8de8fae59f9db9cbd228757"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-polar-full.mp3",
+      "bytes": 379203,
+      "sha256": "dc2fd19b30d2567caf5d9dc2b6ad65e6fb5f3e962eda9f20f831339489b0716e"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-polar-split-1.mp3",
+      "bytes": 379587,
+      "sha256": "8574d973bacbf16a2cc1f1445fa66146fa72e084e6bd10624c9ebbe802826985"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-polar-split-2.mp3",
+      "bytes": 379587,
+      "sha256": "92d93082a72d51a7ed7ddf13b6318ee678917df591c014f84f0cd08c2fc54a79"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-rainforest-full.mp3",
+      "bytes": 542211,
+      "sha256": "ca0575882259f7fb3ae87471c96daff396c3b2f060aa3570704d9f70e5c40615"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-rainforest-split-1.mp3",
+      "bytes": 542403,
+      "sha256": "0a28a2b880a6d347fda19b1b9112b4643aacc6ade3cada5230b5923c701cffbf"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-rainforest-split-2.mp3",
+      "bytes": 542403,
+      "sha256": "26da2918789d6472c1f5d263de7d501f9d400a9baab5126671be2545f927a3f5"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-restoration-full.mp3",
+      "bytes": 541443,
+      "sha256": "723a5ee410fcf1ea01f73f4158bcdb64b43ed59699722b49f418005608c6ff0f"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-roles-voices.mp3",
+      "bytes": 523971,
+      "sha256": "a08dc0521269925e31157fdff97bd2863cbd469b04d702943137db325e264768"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-sales-voices.mp3",
+      "bytes": 387459,
+      "sha256": "13da9d912e038933094cb3f9a04b644e11dff8ffee3c80f4b24799ce055c6204"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-spanish-full.mp3",
+      "bytes": 535683,
+      "sha256": "219b05f727edbca03041348df7fb931fdbef2db9aa0577dd5101d37ac8da4f84"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-spirit-full.mp3",
+      "bytes": 486147,
+      "sha256": "19ec71c5563469f66be3a199b6a6cfb07d61538c863c42423aba8fa3ecf85e1c"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-station-voices.mp3",
+      "bytes": 456771,
+      "sha256": "04c2ed6ac8dd8a0c96ff17e6b5f2d57361c9e2e84b2271126a9f848b287141f3"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-tailor-full.mp3",
+      "bytes": 632835,
+      "sha256": "55bac3996064c95c5904c5a9308a8a9098acdbca56565647b0041f1c79ddcf9c"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-testimony-full.mp3",
+      "bytes": 533187,
+      "sha256": "0ca0ae3c27350b1bbc3404c2310c42733fec03eb0f7001981cfbb03b1f050a86"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-thai-full.mp3",
+      "bytes": 494787,
+      "sha256": "5d871a06b8bae765aa3c8518d2f5cd89518b566c7b6d9867c219e6a9435d87f7"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-tree-full.mp3",
+      "bytes": 379587,
+      "sha256": "67acaaa5a64feb360beaf92b114a1d22547156fa918af2eb17e770edd4c4ca6f"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-vlog-full.mp3",
+      "bytes": 535875,
+      "sha256": "1c7315f9034b6dd04b26dfb524748ca33074164b392c82d71b94d316dbd57ae1"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-winter-full.mp3",
+      "bytes": 494211,
+      "sha256": "e01b21353ed6b7ddaaca78a82e028a38f9bd5702579795d0e1f6b6729ff106f0"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/catalog-youth-voices.mp3",
+      "bytes": 380547,
+      "sha256": "e73a1babef23414ecf33f1139930fe5d995c69f7ea7bc5e71f362c3c88f3932a"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-coffee-roast-2.mp4",
+      "bytes": 7231439,
+      "sha256": "1b800e5677e5c00e77a6a8fb3c0099b262ce95da1b12ffae79ff263438df4e09"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-coffee-roast-2.webm",
+      "bytes": 4063667,
+      "sha256": "df9d6f38692818f8d931b05c7e6c080310994138b08eb2aa9922e7ef4c367bb9"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-coffee-roast-source.mp4",
+      "bytes": 6941113,
+      "sha256": "3956f08cad72cea78b836dd5669253b197fb1b8f1f6da6438328640596a130db"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-coffee-roast.webp",
+      "bytes": 44118,
+      "sha256": "3ef0542cd34d2fc759f93b5e6e8c42bbe531ca84fd200498df4beb1993384ef3"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-desk-tech-2.mp4",
+      "bytes": 5790547,
+      "sha256": "e8fceeefaa72d6f0c9d0301e45974dd3d031d5c428633411e914e91245c19c75"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-desk-tech-2.webm",
+      "bytes": 3495738,
+      "sha256": "103d1fbb98f60b8dcc5843dd2af3e20e00627012e0ba8fe5e8d465dddf764bae"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-desk-tech-source.mp4",
+      "bytes": 6039929,
+      "sha256": "3c67fcff50505f8cfe82a3c6ba6bef0825770a1e1db8bbd94fbef47e27e1868e"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-desk-tech.webp",
+      "bytes": 48136,
+      "sha256": "f082ee779559e9d216030ddd87f1684581ca056010b63ce67020e415cf07291b"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-flower-market-source.mp4",
+      "bytes": 9818704,
+      "sha256": "a4f9caeb07e26e5e3fc66f2bef0064cb11fc4b0b0d7e77af4d1608c001bca564"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-flower-market-source.webm",
+      "bytes": 6870621,
+      "sha256": "dd0d7d4e5130c11ccc604025aed2653372758bfe00b8f6a7c08e74d9c02ee890"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-flower-market.webp",
+      "bytes": 78806,
+      "sha256": "c3523d6c88ca62ca7fb826d805f98dbc7e7e10a5973e32dba63eba7c9c6bf9db"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-kitchen-soup-2.mp4",
+      "bytes": 8790320,
+      "sha256": "101d387e526e4853c6820a3b817aa9ec1ac64a8a4b0a5154e44ebcca4bda13a8"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-kitchen-soup-2.webm",
+      "bytes": 4649066,
+      "sha256": "a9a33ddd914d2db20f435ff12052c0012161120ded9924c67544e537ca826eac"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-kitchen-soup-source.mp4",
+      "bytes": 7962013,
+      "sha256": "cbb73bb7626819dbc98b41ff79264989b776964f68f76b63b1a0e5f4ddf8ee17"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-kitchen-soup.webp",
+      "bytes": 47966,
+      "sha256": "f7da2e2e99e19348fa9caf2636b713269acc011559bf0a7217a6585b6ef7c3b0"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lake-morning-source.mp4",
+      "bytes": 9753962,
+      "sha256": "e96ceaaf55a7dda9cc7b6c1f3b12ebe75252033f18906150e167044b295e23d2"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lake-morning-source.webm",
+      "bytes": 6646388,
+      "sha256": "d1c370c735b5e018be5052e5d8243a1586e6747cd5c82b00d1f9f9e1abb5bebe"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lake-morning.webp",
+      "bytes": 68938,
+      "sha256": "47cdf278571fe1ccd8bbeb493a607af9be237a7dd367b9b92a1ae3a4c185b754"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-2.mp4",
+      "bytes": 3748775,
+      "sha256": "d7757ccae97cb1065475b22b9dc40ef4202cb058664c7c338463f0a05ce6e5b6"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-2.webm",
+      "bytes": 2253209,
+      "sha256": "02c7337fe47621726455fa69e7937d427b192f1046c9b004d5dc663c648e86c6"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-en-2.mp4",
+      "bytes": 3497176,
+      "sha256": "ec2337458ac2b5d3a15a0ea09611c230ac19c625de251cba38edf122e614d165"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-en-2.webm",
+      "bytes": 2233053,
+      "sha256": "9923a61e620986e0e108248f0f5a336f64ed5358df4154b5fce2a0922e4a1888"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-en-3.vtt",
+      "bytes": 327,
+      "sha256": "26a190021727fa15a397984d038970fea07585a8dd4c6838eedc5c9e6fffb8f1"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-fr-2.mp4",
+      "bytes": 3491581,
+      "sha256": "97cd6eef58086f949e37d6eeed6c26395abdd1ed5dbeee54e56ce782e1e049ad"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-fr-2.webm",
+      "bytes": 2234791,
+      "sha256": "813b2a7407f553e2539b001944ad5d89680c776a3fe8fac4eb780ea6bcf4647d"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-fr-3.vtt",
+      "bytes": 370,
+      "sha256": "4af9418719972ab0759f8e07e48918876feaa0a53e341aed7984b88646a3236e"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-ja-2.mp4",
+      "bytes": 3489881,
+      "sha256": "f1781e60fbd019dde162bfdf531222e31dc8f37fad9f1f1cffa26cb10e9ba71e"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-ja-2.webm",
+      "bytes": 2228115,
+      "sha256": "a3d4ff415b2e91b90b5fb7c169e2634473ace9a2532e30106a342a4d012c08ab"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-ja-3.vtt",
+      "bytes": 375,
+      "sha256": "382b44337547b19f15f36380744b020d93fe5d1d3cd51c8f4d0bec2fef661ade"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-source.mp4",
+      "bytes": 3735509,
+      "sha256": "a551043d3a3e97a3a8949d679424d9ab56132f04a302ce2d5e4811ab60e0c985"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo.webp",
+      "bytes": 37542,
+      "sha256": "ab9f190d5add0d3e8ade12246aeccf75f934f3b10d5f966953f7711121bfeccb"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-night-observatory-source.mp4",
+      "bytes": 6914490,
+      "sha256": "d55ed8f205d2cbd9c1abd24e7c0e3cc33e4a2b26ab2033b20fe4d61b35120ade"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-night-observatory-source.webm",
+      "bytes": 4210000,
+      "sha256": "a76c2af7375e7430cd53b5b269faaf1714d5080d4db28044b817fccf7ade8355"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-night-observatory.webp",
+      "bytes": 42928,
+      "sha256": "3e10b847b016381fa0104409440fec11fb3cca443058e9fc20f2f476b4abd8ce"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-2.mp4",
+      "bytes": 4206700,
+      "sha256": "8dc342a55509cfc7e2236019f9dd70f39755c7069fa21c8766a6ed21b4526ea3"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-2.webm",
+      "bytes": 2602296,
+      "sha256": "cc0e2f6cbf10d6eec94998875189a66718e76d470410c69f839b9d5d7ccfbf22"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-en-2.mp4",
+      "bytes": 3891985,
+      "sha256": "1618ac15f15cba4de4f100570eb3d749c577066242756c2cc38094df4af23193"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-en-2.webm",
+      "bytes": 2551065,
+      "sha256": "806a116d93829874a72411b15989d19239092356fb699506bd96d83cf0d4e0b7"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-en-3.vtt",
+      "bytes": 338,
+      "sha256": "942bc11ad65bc7bd84b78d5624a4860b89de7020a17b78abfd073e01f72c946b"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-fr-2.mp4",
+      "bytes": 3893262,
+      "sha256": "00f76f4af5a41794b461cf7a0ce5fa7552dd295633ad663e7c9dfc718c570725"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-fr-2.webm",
+      "bytes": 2547422,
+      "sha256": "172d17c43f8ecaeffd0cab6d3f714a9502e432f1ba8ceadb8b35816b6bb3d89b"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-fr-3.vtt",
+      "bytes": 376,
+      "sha256": "b1612dc812dc5e887a822926f72cb708ef19bcebf73ca68d310d4b1ef56de970"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-ja-2.mp4",
+      "bytes": 3878150,
+      "sha256": "742b79f743d91e80701083033ad22af0acbb0681c80d5706c1067fe42dd456eb"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-ja-2.webm",
+      "bytes": 2548528,
+      "sha256": "bfc8d84e9aa8ac3a4c190b16a524443a530311638f2799e09907c968706aeff8"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-ja-3.vtt",
+      "bytes": 348,
+      "sha256": "8c724ccf38243902fafbccfb6fa5c82b787e7eb2272e63817a1c426014aa00c4"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-source.mp4",
+      "bytes": 4264890,
+      "sha256": "f3ff95585c55fe7feca2b2251e1a9f4dc442f9a0463c5e2f05e690c0dde11753"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo.webp",
+      "bytes": 36706,
+      "sha256": "d4c0f8ecd248ee80b3fe420adaca8ef200cde7e5ffdc71dc0be937e499363606"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-2.mp4",
+      "bytes": 3909038,
+      "sha256": "eadbdb16ea82451aa4c7d10d77f594ff6966ebb0d7093fde4532e1465151215a"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-2.webm",
+      "bytes": 2870237,
+      "sha256": "b7f3696c6749d418e516e668453a9b74fa95323f6c439d5882f1393997151cde"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-en-2.mp4",
+      "bytes": 3422711,
+      "sha256": "ba0ec971740dfeef91dc46d063468e247555d369c75a3a60a0fa2d08a2d09804"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-en-2.webm",
+      "bytes": 2824854,
+      "sha256": "e19151fdb6164d40e87cce4452e3045b14d1f902b174547a3e437d82ea4f1df9"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-en-3.vtt",
+      "bytes": 356,
+      "sha256": "80c539f2448af3773b7929c258ba4eb00c543f0c2bc83b5688560966bbc2d8f1"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-fr-2.mp4",
+      "bytes": 3413842,
+      "sha256": "cacc28a4da4a09ffebc7ca68eae018e4ef07dfb3390f9bab93283597ee742437"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-fr-2.webm",
+      "bytes": 2822418,
+      "sha256": "a914246ce25eca146491ad90e727e5ad2b7b54fecbd252bc2b587b841c68cbfe"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-fr-3.vtt",
+      "bytes": 396,
+      "sha256": "2522fa438c35316c98db980aced399c12c329b26ea814798d573285e449fcdf6"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-ja-2.mp4",
+      "bytes": 3432856,
+      "sha256": "767bcdc99f39cf5c0f9470ace581eca8c0558ba3a3aee62fad79ab895473da52"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-ja-2.webm",
+      "bytes": 2815279,
+      "sha256": "8cd16fe0b7814676f5720bb46a1d9e7d5f359a4d8b6fdb523e147e7c7aa563a5"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-ja-3.vtt",
+      "bytes": 358,
+      "sha256": "ae89a73d7545e30a0da03f876c0cfb50a62e58ffc071ff9c541aad8003c5dea3"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-source.mp4",
+      "bytes": 4270084,
+      "sha256": "fb8e90a2e780cdb6faf2b66874bdd75f0e7ffafc01156a5a9d3280fd1f5863d3"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-piano-window.webp",
+      "bytes": 40810,
+      "sha256": "b300f26048b480a4b01c1f7cf6a91bcbbb355d5d3e01b23baa3e293d5d7073a6"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-pottery-studio-source.mp4",
+      "bytes": 5692922,
+      "sha256": "a6e7ae0d3eeb6646f728fe8cfbee1f3710c9138f67b531ad3a4bdef55e77c440"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-pottery-studio-source.webm",
+      "bytes": 2982690,
+      "sha256": "b6a2be5be8a4692cce34487e570d093a0f517455a0be66a353f7b5e2a4f23511"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-pottery-studio.webp",
+      "bytes": 37474,
+      "sha256": "5a89c89aae3f15311bbf0e3f6ba9b5bed89ba98c6520044698a8665c5873c280"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-2.mp4",
+      "bytes": 24957168,
+      "sha256": "44910c7ce015c60504f6262e3390ada77045b9b710a1d946e30ee4fe7e5f444b"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-2.webm",
+      "bytes": 11674797,
+      "sha256": "7d1565977158c302a6741ac3354ea4e58012c637081e427e62a9956f2e8deb7e"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-en-2.mp4",
+      "bytes": 31883553,
+      "sha256": "f93527e74c8bc8498a7a42582d9a5089fa7607fae1d7476fd9d0c2b2acdb45aa"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-en-2.webm",
+      "bytes": 11027368,
+      "sha256": "e0e7603ded76f4946b9a2fab3128b0b79bd33c02c776e9f771a09ecbcd80ab14"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-en-3.vtt",
+      "bytes": 327,
+      "sha256": "14018d4cad510724d4997771cf88b63836465782a45bb1449943cd3fa62e977a"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-fr-2.mp4",
+      "bytes": 31644515,
+      "sha256": "0898d5abe9f6b9bb6a4ae395a15e9adeab54f090ebb5fc58cc3f592c66b495ab"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-fr-2.webm",
+      "bytes": 11035506,
+      "sha256": "bdebb874f3c92f7024a556aa6cf575903a2c6de3b11486f611b127ed01c46888"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-fr-3.vtt",
+      "bytes": 335,
+      "sha256": "891690ee67e02fcc47f51874787ff514241448958017065e3c02afdc0b84f218"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-ja-2.mp4",
+      "bytes": 31883447,
+      "sha256": "50cba6f22d2f6ffaec6e784e946022dac06a7bfb6251015e2ac103a2de75a661"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-ja-2.webm",
+      "bytes": 11031197,
+      "sha256": "5286cbf686ea19e431180acbdfba01c30498f1af42a71913a2222f593ff95ed3"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-ja-3.vtt",
+      "bytes": 306,
+      "sha256": "99d217ffcc7cb3d804f2605c7961576f0dde5b92e2736cac171d6bb901448037"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-source.mp4",
+      "bytes": 18655702,
+      "sha256": "e29ac8c2b76b88c38adeb425b1729fe5fe4d76649cdb2d09d8d1f83f98e41df4"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-river-drive.webp",
+      "bytes": 64980,
+      "sha256": "ea38fa6e5ebff96362f8fa43cc051b6939ba1911458e39058df54ededeb44910"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-2.mp4",
+      "bytes": 7825626,
+      "sha256": "2340a2d164e5bb58d1e88f3cc6990b80f3d6d8765dbe078fcb3dca8219443dc3"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-2.webm",
+      "bytes": 4959351,
+      "sha256": "ca0872e276086838ca028fc76c73a5450f48a9ba25cb18581f21903d424b3efd"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-en-2.mp4",
+      "bytes": 7473845,
+      "sha256": "c024fe0a59b0782e3144945801f7b99c4b3112d5e5392fe9d4497ae1b0996948"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-en-2.webm",
+      "bytes": 4814438,
+      "sha256": "f68f4ff66991f6a2fb4c52c1a95f55f4fbdaa4526fd4142f49f1ca57900ddb57"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-en-3.vtt",
+      "bytes": 344,
+      "sha256": "9dc88a5cbcf67b2c6c03115bb4337d737052f939ba7bcb1aa0991e5e8946482a"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-fr-2.mp4",
+      "bytes": 7475417,
+      "sha256": "83d592c13fe24e77a1953f24e04ec8fd4e898ac88246b53789af786878dfba88"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-fr-2.webm",
+      "bytes": 4812965,
+      "sha256": "25fc2591c35d1bdaabf11f92281dee6a6edaf81bd573eae4115ba9b9753b7ce7"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-fr-3.vtt",
+      "bytes": 360,
+      "sha256": "d22c3a675a6ae24c30a40cdcb247eb8e1bb2e9330da20b24cd80a18cd0d54e3e"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-ja-2.mp4",
+      "bytes": 7462598,
+      "sha256": "0164e9ce5e974e68ed88fb7d49870e2de46f1d0f9da7a64a9c61d188651f5ce8"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-ja-2.webm",
+      "bytes": 4814281,
+      "sha256": "095360fc7e797c675154e064bc001f8bad4743c6d3e2c26ae0f7041dc9a3c346"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-ja-3.vtt",
+      "bytes": 321,
+      "sha256": "97f50cdfc8743662f9fea73c21a885eac1c78e8cb8c1020f92516c98e47fa718"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-source.mp4",
+      "bytes": 7662619,
+      "sha256": "5aa0b4b73b7aa77076870fe6cea6711d09904cfed9b3b0a1208c3f7f287c7202"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store.webp",
+      "bytes": 39226,
+      "sha256": "864e798d3702ef1e40f743d57c926edbb68989c1f9b438a13a5bc3e49f64be3e"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-split-three-1.mp3",
+      "bytes": 456963,
+      "sha256": "02356a52faf453a4cfbd3ac5695036defbd3300e88a8294d7ac5f8de48353e97"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-split-three-2.mp3",
+      "bytes": 456963,
+      "sha256": "a32057d36afb7d9dcf9e8a3c60bce704ebea4a0acd6bb3fa6a4f46288158dbb8"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-theater-rehearsal-2.mp4",
+      "bytes": 4193851,
+      "sha256": "df586563140cb36b6e7192fd56da62d91acb33171a526e04ca4a37653de8ed97"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-theater-rehearsal-2.webm",
+      "bytes": 2406191,
+      "sha256": "af26d648a277f2b783ebd46f1e2851a3dce394ab7b6a7932423187fd3ef533f0"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-theater-rehearsal-source.mp4",
+      "bytes": 4504621,
+      "sha256": "c7213069482f2bafe208cca199719de41d02a52376cf353f1359e41e24253557"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-theater-rehearsal.webp",
+      "bytes": 37934,
+      "sha256": "ab17d7a04ada58d4b3eeb163b4c5318964b5b127e4359db2619b7ae8bf5c1b94"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-video-atmosphere-2.mp4",
+      "bytes": 5231283,
+      "sha256": "07d3e3da6fa57ebbc91c556e4b6a6e3a6d90f8b7df50c28128484e9156c3c57a"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-video-atmosphere-2.webm",
+      "bytes": 2523810,
+      "sha256": "fe7b5f24b20577b147e6f50246638b5ec0d654103024c9c7ea881bca7e5e4bd7"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-video-atmosphere-source.mp4",
+      "bytes": 5441761,
+      "sha256": "7bc638e8a38125315862a17a0c00283d3fc20ddb7612c7961c4286a101427dc6"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-video-atmosphere.webp",
+      "bytes": 31252,
+      "sha256": "254c1aa295741bed5b243de1e2d12487ca4b4060765c43335a8ce4a82b46729e"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-video-narration-2.mp4",
+      "bytes": 8582144,
+      "sha256": "7b35b366dff50a73d43988171a452af3c41f7abf3e2c650286b81058cb4b7bd4"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-video-narration-2.webm",
+      "bytes": 4799866,
+      "sha256": "9a1f0cdb86970277861ed0423254b7509cb4935981ed4e591843061a53e16e44"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-video-narration-source.mp4",
+      "bytes": 8440842,
+      "sha256": "17fb9b1ed9aa5520c6f9936e5e626e69ea409b94c8d439471997d8d9649060cb"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-video-narration.webp",
+      "bytes": 66178,
+      "sha256": "26907d4695cad5a200f09b9791892441ed95b869710bf575e585240378e8a78c"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-voice-and-bed-1.mp3",
+      "bytes": 380931,
+      "sha256": "594751233c8b3ccd9eaff65d38cf78c21a9ebd0ccb997aa03e6c01e0fc57f102"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-voice-and-bed-2.mp3",
+      "bytes": 380931,
+      "sha256": "0d49b1891077940204efe8f1fb2cea727747cb88b9675e60d5ff1d62b20ff759"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/last-tram.mp3",
+      "bytes": 102147,
+      "sha256": "6b5f41812b38893279288f020b9605e9f55a6147da48a35f6deefdda75aca393"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/lost-and-found.mp3",
+      "bytes": 92163,
+      "sha256": "f6cc5286dfcf71e6234317cd2b19a00fd55932194117a3b01350f3949641cfdc"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-0097ea01d3fe3935ed5d9979.mp4",
+      "bytes": 8951287,
+      "sha256": "5c421b545bc0cc7503facb38c8aeb6344c46307ba9a99b795736f5eea87e7ce5"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-0097ea01d3fe3935ed5d9979.webm",
+      "bytes": 8758790,
+      "sha256": "4cdec130bdc6440fb3971d65c85bebe83b78c9739e8b5def000c4f1d43503194"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-017f0fe39f6e41d85e1e8622.mp4",
+      "bytes": 7367123,
+      "sha256": "f993d3542d5fba5227d8b877b203e4f0e8d30236c33f5ac092ca8df2c57374af"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-017f0fe39f6e41d85e1e8622.webm",
+      "bytes": 4044529,
+      "sha256": "77c47cfbbe818eb3561c54b6e2291dff070b11b0fc81e40bbe48b7fb1f746754"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-0870dc9830946bb8aef86268.mp4",
+      "bytes": 41318937,
+      "sha256": "efde9e36b212373fea0ba1b4a9bf45885dfaacdd98b277ee63d06422e646924b"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-096de6365c268c3389eac95b.mp4",
+      "bytes": 15343713,
+      "sha256": "7bbfa216e3189f134ff2f2735ac58f29649cf9738b1dfe54a1e37d5e773b1001"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-096de6365c268c3389eac95b.webm",
+      "bytes": 1862613,
+      "sha256": "cae307e50d78bf5d7b6b83b64b90c5e8558bf50126f72450451e061a929f8aad"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-0fea3e3c50c8561b99cee906.webp",
+      "bytes": 46351,
+      "sha256": "df38f76e31e26509d901c49181a9b48222513aed7c316dbfcb9a21c659eeca69"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-1037b36530f576e135823a4c.webp",
+      "bytes": 65931,
+      "sha256": "3b292f48d4c46e1786b64ece8610331c2d4e6cbcae584ba523e8814e39d1bf30"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-10edc892f578ba173a21b791.webp",
+      "bytes": 64416,
+      "sha256": "9e1b893da58dae05219c372a764871457d41bdc948ed5b0ef3f085d8a1d5abac"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-111a6f20d70b8b9a051bcc5f.webp",
+      "bytes": 96982,
+      "sha256": "30ba8b43739b5fb7954e448d6083f3c49c042b1849f2a1984662eed906ce8e35"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-1174838ac0e1253bdf672ca2.mp4",
+      "bytes": 10704010,
+      "sha256": "b670c669825eeec796e4768a533f03c9068fa312b11100c9e8abc8d929462b08"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-1174838ac0e1253bdf672ca2.webm",
+      "bytes": 908838,
+      "sha256": "3b743e319ddc78a6c7e2332d17d3b02ad8a0a5f364468085a257bf1fdaea2710"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-145162db01247a480614674c.mp4",
+      "bytes": 12896330,
+      "sha256": "ec137b54e047ce6a93ca53b80e540371a85e5749cd5dc0976e217008c7c70fa3"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-145162db01247a480614674c.webm",
+      "bytes": 792752,
+      "sha256": "c491c21aa2cd9e13fe497346b6d95bfab398f7ce12ee5432e8ae9a8eaa214d21"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-151ea6d2160c41e085c3d478.webp",
+      "bytes": 101690,
+      "sha256": "6f59b607608245175fb0119ab91c66b97d4e0bc92260715140b5fbe4ab92eb2a"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-16195834eee78062f0b6e579.mp4",
+      "bytes": 3311067,
+      "sha256": "83e17d0e89c01667f77c5601998df734d36a05bf712dd3f93005ff971eaa4228"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-16195834eee78062f0b6e579.webm",
+      "bytes": 2764270,
+      "sha256": "65fc0c857ee3fca2f025f742261b702c378be3cfd294ada4c3bcbda23ce5ebab"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-18d06f7e152bdaff73f0c891.webp",
+      "bytes": 108844,
+      "sha256": "b3d71a95442da6573f5f12622998e2ccddc2e54537a3142d3ff44f36125c0ca1"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-1fd50dd2c7ae738e4c9501df.mp4",
+      "bytes": 50648398,
+      "sha256": "2578ee17a1a8f18e29a1d2b17e25f4273d1e656228ef8bf4e93be629040361aa"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-1fd50dd2c7ae738e4c9501df.webm",
+      "bytes": 9463649,
+      "sha256": "399072ff9b61b5aded62d502a8b241c4a8e5a6c7ae220e8283b239fcda3810ec"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-222bff4624ef75c557892b54.mp4",
+      "bytes": 4146471,
+      "sha256": "33d982e2dec6ca0b1a3ebdbf7e274b66010dfd926ebe1eff5109f5dc3e0f18e2"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-222bff4624ef75c557892b54.webm",
+      "bytes": 2952153,
+      "sha256": "c8833a95386982cf2634beb6831baea4d7d0919ca29a636165f32575a274c64b"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-224d7aed726d39da7a5b5d98.webp",
+      "bytes": 47844,
+      "sha256": "49b10742b4811a0594dffe8cf8f33cc62bcf30b5261642b3eb4cc5127b521da5"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-23915e706698c391cb4391cc.mp4",
+      "bytes": 17155761,
+      "sha256": "d507a41f88c64986d6b8dcb361580e1d45891296b6afdc3c663d3e438ea85508"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-23915e706698c391cb4391cc.webm",
+      "bytes": 2923115,
+      "sha256": "d277e7c282362b9320fc39121735b87a331e3601e2716495d5168b6dc0c07302"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-24ae1db8655af6dd77426c7e.mp4",
+      "bytes": 23572309,
+      "sha256": "adc64befd0b9265130dffaf6f470df520eecaa2dc67e063fa55672b316db2d10"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-24ae1db8655af6dd77426c7e.webm",
+      "bytes": 2368068,
+      "sha256": "ce39b959b7309711d04517aebe9dcb5c12a3734ccfa9dd53f90c944604924030"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-2d0da376dfb3ba3a3e4d4e75.mp4",
+      "bytes": 7577051,
+      "sha256": "2867f1f84753cefaf8d6a89ea123d4f92bfeecefc9f1d2dba4a32ef3d057f2e5"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-2d0da376dfb3ba3a3e4d4e75.webm",
+      "bytes": 3778263,
+      "sha256": "c5236778d4a68d1249d8a417a6bdae88d10889877edf073a2e5577945b578b2a"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-334a08f573928b9d0eb26ad7.mp4",
+      "bytes": 1340378,
+      "sha256": "d1deae8a0064a9c754885a6f34178dcbff17e88aebd4eb28a06d5e94219d0e1e"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-334a08f573928b9d0eb26ad7.webm",
+      "bytes": 844780,
+      "sha256": "e4745387d8af6987f52d19713bea74475b57a60eaf5b922eb9607e6c44070560"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-3ce1ba12de4601ef581e866e.mp4",
+      "bytes": 7568100,
+      "sha256": "fc2ff60e59d418160979aeedfcb6a44bc429b31b9075c3c73b27747119e81106"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-3ce1ba12de4601ef581e866e.webm",
+      "bytes": 3761912,
+      "sha256": "b3c51d86dfd8f0f8cb20eefc9d33c9aff029cb9605a108ed81015857b4073120"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-3d0ce1aac3b179476d530c58.mp4",
+      "bytes": 3213688,
+      "sha256": "c6e887807ea37f1a657c26d687fdec60177049212c7faaba1e04f6838b1af8f2"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-3d0ce1aac3b179476d530c58.webm",
+      "bytes": 2338480,
+      "sha256": "788a9c3f717e569e9074bb92ae02e412299b1509fc37d20fbaa52b0523a7a9c2"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-3efc45a488262036f8ad03c5.mp4",
+      "bytes": 5457626,
+      "sha256": "c0358ff48170a00b0e0d68a78b98b2913f3af46457284ea7d4f93f3b937c79b0"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-3efc45a488262036f8ad03c5.webm",
+      "bytes": 3973458,
+      "sha256": "6c47dbf61c795ea8bf84715ad65c8bbf73c95d74f929f3939d9b8a6971d3bd12"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-3f81554a81c0b331b5c5cb9a.mp4",
+      "bytes": 6746655,
+      "sha256": "f519b38084761d0d4495525d1c8b990ecc840f4d156091b5bebf698099d2efcb"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-3f81554a81c0b331b5c5cb9a.webm",
+      "bytes": 4069944,
+      "sha256": "65f89f27faf43fb4065506d7ffd525cf990d5b842ac505b316252d31676f0a5b"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-40806bf6fa49e189b506a2c6.webp",
+      "bytes": 53073,
+      "sha256": "64c9804171db51450343ff71e520e1f528d1c819e93661f10bddca8572723cdf"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-438b6d851016ed51112f8759.mp4",
+      "bytes": 35688197,
+      "sha256": "a59b798f84eaa88cda48064272da5f1b124d039a8a3c3cbe35da23fe6051f926"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-438b6d851016ed51112f8759.webm",
+      "bytes": 17874391,
+      "sha256": "fbab3aa66fd283dca6d9017d158821a1e476efff5f556dd774cc68194e83e79d"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-487804279509ac1f89ea17af.mp4",
+      "bytes": 1097191,
+      "sha256": "54615a56b188baacb424e5c2d619cd39be29be68171f03fb20316600461b7a25"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-487804279509ac1f89ea17af.webm",
+      "bytes": 692486,
+      "sha256": "c7576d58634fa6d786bbb62f4cf6ec832fe8c3703031f7572d9455ff9be751f6"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-48fdcbb24f42458d2ec77d35.mp4",
+      "bytes": 9406348,
+      "sha256": "cb2f0e3493023bfc6e61a84a91e84ab0b2e016e26a95856e50b49083cc9e3457"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-48fdcbb24f42458d2ec77d35.webm",
+      "bytes": 7737979,
+      "sha256": "6096ecf55f8378f172d0c281a202360171f5b5238593d925299c1a1b5ed054c3"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-49dd94f1a28731bed58631d2.webp",
+      "bytes": 199322,
+      "sha256": "3ae7908705cf86120bb839e05183f238a4ba1eb8836d6f12c7fd670cfc8cfaad"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-4aa28573f5eb73ac4860ed26.mp4",
+      "bytes": 7575261,
+      "sha256": "5b1aafe59d9f8b6462b39d7f22362fe0820bcd54318bf2fd21d5d925107c1ffe"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-4aa28573f5eb73ac4860ed26.webm",
+      "bytes": 3763700,
+      "sha256": "ef525c7ce6bec9a25551d370c6e8462cf01d901329a6a06553af3dc0da3be534"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-4ba73abfd97686cda8e01bc5.mp4",
+      "bytes": 7155238,
+      "sha256": "5ed0098a55e663843888d0b771553352d8de96f93e4d6ced35bbf569c3fdf5d2"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-4ba73abfd97686cda8e01bc5.webm",
+      "bytes": 4071659,
+      "sha256": "0cdcbd956622a6b05ab7d8f3812c4923749a0c757a43ff90b625420ef013aacb"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-5331531b45340721b1fa6d6b.mp4",
+      "bytes": 4154311,
+      "sha256": "f73b52b750966ec65927c462178d5e63c94baebeb33134faca5b0155bd003212"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-5331531b45340721b1fa6d6b.webm",
+      "bytes": 2938692,
+      "sha256": "9c40350a9b83a089df5125193d6e932c900c98aed8469d7ac56fe696501f39e7"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-5d569ec510ca0072939ea98c.webp",
+      "bytes": 43301,
+      "sha256": "15a50d0cacec00355514732a695cc9472a52d6253265204dd3799f7b801b7ad6"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-609603ac8360cc0c1b2ee388.webp",
+      "bytes": 86276,
+      "sha256": "33edf28743111e400368fdc442af38210b613b0c635de9a3ddca4061696b98aa"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-60b250a190968f3ff37c6f9a.mp4",
+      "bytes": 5690854,
+      "sha256": "675f3bd5e2a36fd84ce2da731fe7f9b64cdbd32b5996fae348b1d4faa74be89b"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-60b250a190968f3ff37c6f9a.webm",
+      "bytes": 4002240,
+      "sha256": "f477f2c3ea4be6c7163a57b6ed8d035521dabae49f8153268e75e1a1bc890daf"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-6125248f07bd7be2912f7534.webp",
+      "bytes": 149960,
+      "sha256": "c6d0e95ce929daaee3c7f7a853f43d32732768201c4d2d93b100e95f3889fb69"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-62c590897c1cd58af630ad9b.mp4",
+      "bytes": 9991221,
+      "sha256": "130c8291504dfbacc9c0fa28dbabe0ec091a6b7267f586e03307629aa8ec1399"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-62c590897c1cd58af630ad9b.webm",
+      "bytes": 7419315,
+      "sha256": "b5a6d42ec518058f5d0e27b490c42ed7d25481e813275da63a61f9ac822f362b"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-65b3b49c3f1bbd3666b649ba.webp",
+      "bytes": 130700,
+      "sha256": "c040f6c3acdec3b4fd5c23cb21af1d583800421dc1ddaf6c04eb0131d91fd52d"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-66a45a99f4058b9464c53ff1.mp4",
+      "bytes": 2646612,
+      "sha256": "67a094e75a0c18d816d0f3e0a99252a68f0702b3217a56f3b8e6fc05ebba4cde"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-66a45a99f4058b9464c53ff1.webm",
+      "bytes": 1963809,
+      "sha256": "a9a998c6456718b88189dcf3863851707c782b771003f3419b172d15381c9520"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-6ae81fb233358831ca673738.mp4",
+      "bytes": 5708493,
+      "sha256": "6887ed964dea6b06b5da90287525c64eaa812654074dbc0f1003a2a627cf9564"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-6ae81fb233358831ca673738.webm",
+      "bytes": 3806258,
+      "sha256": "91cfcbaadb4c40c56a7bacd08fb0669a4eb9d936c0d3be8e5e1943ac98b8887d"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-6b3cf2e269110c4df7959c9d.mp4",
+      "bytes": 1473723,
+      "sha256": "a18d1e33bebd009219880845ee7a8f339234d8dd043ce98198f06c5c51f81c0a"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-6b3cf2e269110c4df7959c9d.webm",
+      "bytes": 889948,
+      "sha256": "e92d83abdd6ae6c0c2812ba37b7af5916b92d951117a23462f8660b50a159693"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-6eb2441bb57cbeb4444cde3c.mp4",
+      "bytes": 8692652,
+      "sha256": "9da6c5a58a9905b446323394530cecea7b5c41d0f29444589dbeb9a5684ec2d7"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-6eb2441bb57cbeb4444cde3c.webm",
+      "bytes": 749904,
+      "sha256": "811a98dc8da5b70ba09b366ad9e80074a2288eb6da59842d18ba4c18c3d54f3d"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-708fa49803d2fbebaeb66e79.webp",
+      "bytes": 59865,
+      "sha256": "afd3ca396d2c88301acc3fd5705cd1d315b59d5d1bd8c7ca48af1d8a9c4a8fca"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-71762b327de271eb869d98a2.mp4",
+      "bytes": 6074870,
+      "sha256": "06c6bcf97432b0e9c08547c8f38619d4319c17b2b1e3f7d99b99396a4fb094a3"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-71762b327de271eb869d98a2.webm",
+      "bytes": 3643281,
+      "sha256": "449e503140e2355394975460e653a5fe55e78b46e2a2af337e6b6580f13a4c23"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-87c07634b473b9820547bc13.mov",
+      "bytes": 48187805,
+      "sha256": "425cc3211dd0c05ae605078370b8561b0160b21ba521c6f19ffa1e4ead185ac4"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-88ab073e6a74e352f22bd709.wav",
+      "bytes": 794668,
+      "sha256": "6962cf547bcd0c60230de7c04f98254c48cf6047c2102d0d323651d50ee202d1"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-89b3892dce2829bd7c69b7d4.mp4",
+      "bytes": 1113159,
+      "sha256": "4b6c26b4926eb5c5053ad2b9f38b02be030759909c55111788e536e6290329da"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-89b3892dce2829bd7c69b7d4.webm",
+      "bytes": 710793,
+      "sha256": "32f83a51f60f276a60fa253c96643fa656f145410944b2bb8c7c035a8d471418"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-8fedf29b37f19fcfde3b0355.mp4",
+      "bytes": 25883603,
+      "sha256": "3a51eb0d8197717cef28e0f3b35ffabda807ff5deae228f5c66b7c198b01a22f"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-8fedf29b37f19fcfde3b0355.webm",
+      "bytes": 3177923,
+      "sha256": "da8c9f6196283fe65121cd10c740d31fea903fb1d92faa9d24db91f432bf853e"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-92bee48ebf4e1098fb4e3179.webp",
+      "bytes": 289894,
+      "sha256": "4af76efe6e1c6d2c3e2bdbae43fde7f2183bbbd8856382fc0364e53310800c5e"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-996be046cfffa5dc93d202f2.mp4",
+      "bytes": 7371036,
+      "sha256": "d38ca91762cea937056bcfd1ab692b0e649cab06b4d79e20499abc6c522822d7"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-996be046cfffa5dc93d202f2.webm",
+      "bytes": 4047811,
+      "sha256": "63876ae5a2e914c46c3e513874ad9fe57985db88c15d00e8ee1e7b13674f2400"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-9b7cd361537768e3c5e07fb7.mp4",
+      "bytes": 3011304,
+      "sha256": "31d19b46063625768614b40ac06dd58fdf5f5f2d99744b6d7b1789f4bd0afe50"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-9b7cd361537768e3c5e07fb7.webm",
+      "bytes": 1987581,
+      "sha256": "2fc23a87d53d404fb6164115a7c21f8936aef6631060fea7670224794867bb9d"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-9c924d5bcc2bc5cfbcc241cb.webp",
+      "bytes": 74442,
+      "sha256": "6437c14cbd660d13d982ef78adf904b63f6b67615bb96f46af191b3771b568b5"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-a22e143844eff1af38ecf5e1.mp4",
+      "bytes": 5735490,
+      "sha256": "8431e8bc6c995e58488feb427fb04d88d97868fe8496725079f00eb93cef864d"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-a22e143844eff1af38ecf5e1.webm",
+      "bytes": 3874032,
+      "sha256": "bb362b7be5a75fc41d69c2f6ed510f970487027407fe6e3910ac48e6410e08bb"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-a48ddc452be0ef57b6b59be1.mp4",
+      "bytes": 24796523,
+      "sha256": "47187d75af0e05a3832dabb5b5465a2ec4c12844945bd49a776e82fdb9834089"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-a48ddc452be0ef57b6b59be1.webm",
+      "bytes": 4254072,
+      "sha256": "9fff51344463ddb5323eb248445754d4a0131c6da8cbd1609e455e5c6ac0601d"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-a587af4dc95e934e54fe0f15.mp4",
+      "bytes": 1259633,
+      "sha256": "85d5f64df039684c30d02381a9954e9a7d1881742f5616058522302392d4bed4"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-a587af4dc95e934e54fe0f15.webm",
+      "bytes": 757265,
+      "sha256": "5a2367fae9eb4c488eac73251412745b5d73c279672dff5526f31c4e67c21c83"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-a746cb433fb505ebe226b4d3.webp",
+      "bytes": 87286,
+      "sha256": "714ca25cb8bcf39abb26d48d197d115d8a12d9081f8b37619e030909033928b8"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-ab80c1ff58480f76a4e484b6.mp4",
+      "bytes": 9990924,
+      "sha256": "b3bbd5c3283c3341c3865b1708733f41bf613797ad1c7c074a622b47991eec7a"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-ab80c1ff58480f76a4e484b6.webm",
+      "bytes": 7394410,
+      "sha256": "4fe8020605ac929581c5bd5f671ea83d2a6f71a4a06ab313a178fe732c213f5a"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-ac3b89fb2e7ba5dca8c1cf46.mp4",
+      "bytes": 40544213,
+      "sha256": "f06f96740e8e2cfbf5ffb9db346956cf0747cedba72d121239d5ec9b4d77ed32"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-ac3b89fb2e7ba5dca8c1cf46.webm",
+      "bytes": 11339529,
+      "sha256": "53c8fd7e5d0f886e369b30f00cce0a2e46771af742d2b2cc1350709a61dffff5"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-ac682c028031a8a6b7ac63fc.mp4",
+      "bytes": 29297667,
+      "sha256": "b0740626c2580e4bb6931669443ba06214bdef6358f2ca1930a92a743a94224c"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-ac682c028031a8a6b7ac63fc.webm",
+      "bytes": 2927872,
+      "sha256": "0e52245b7ebf2926924d0101c45bb31a2c504365f567490d27326091913afe66"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-acf36e971e18af84d2f611b6.webp",
+      "bytes": 88872,
+      "sha256": "a3377bdc9c3bf07d52afb64a487ffdd81687c3a3ebee6ddb956d0d0f77952526"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-b0a798b536fe8aa847c0ef90.mp4",
+      "bytes": 41643901,
+      "sha256": "ce10ae9e7757ea6232427c228cfff43d7a3aa26a9abda05f3a486a3a1b6fcd46"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-b0a798b536fe8aa847c0ef90.webm",
+      "bytes": 6362288,
+      "sha256": "94dcdcbf4564ecd69e85a028ee58e24e14bf1626d278b5fb1dff47e6d1dfda73"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-b18055147354d80ca6abe9b5.webp",
+      "bytes": 49316,
+      "sha256": "646e69ef571ad192b4aa1333128930ab04619feda49a82db11055b4dfde52e46"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-b1dfc79a1594fa7ccdfad390.mp4",
+      "bytes": 70647671,
+      "sha256": "13eb47d6bd97c6e065172ff0626251f1d8408500fd253231c5cf2e4d1a2b8ba1"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-b1eb729b208a2952645dbef6.mp4",
+      "bytes": 27784526,
+      "sha256": "b49e7c3095ffea1e1bbed4161f078fc6018277910c86521ae24f5460305df34d"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-b1eb729b208a2952645dbef6.webm",
+      "bytes": 4053780,
+      "sha256": "e17866e41c78057456aa6af29b3d37d7e14eebdb44c350d8f1e293df4a79d06a"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-b30d8768498606bae1d7c262.webp",
+      "bytes": 337644,
+      "sha256": "a3fc272ac40d954a36be9bbe177cf8ad01fa7e8128d47ec12fbd3937dcb7e39a"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-b3a90e7d3122be0126c5a55c.mp4",
+      "bytes": 65986604,
+      "sha256": "e31663ba4d3e95058d0728290d0e72cefd74408a53c69f4f1613ae065f80581a"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-b3a90e7d3122be0126c5a55c.webm",
+      "bytes": 16152036,
+      "sha256": "bd4df74405826b3bbfbe0ab86bfa27889593474ea6f63722d07b37b317d31096"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-b468ef299372e2f850741596.webp",
+      "bytes": 60764,
+      "sha256": "984851e2073054744b10b301d410eb9b81ad6c5bb149a73f345dacc2664bd9e2"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-b7e71a83ca57dc9059a390bb.mp4",
+      "bytes": 1112409,
+      "sha256": "1dc8cf73c4e685a8dfcd223837c4e3067088a42e063b55651acc8d3730852c85"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-b7e71a83ca57dc9059a390bb.webm",
+      "bytes": 710945,
+      "sha256": "7ad7752a610264e4b7ec69216d99e382d423b487826cc1391dabe4ca2f6ad2a4"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-ba499c8b19f916928c016cbb.mp4",
+      "bytes": 45358085,
+      "sha256": "3527a6ef76dc8fcfa8367c7aacd6672291720116295b22d4093cfe4f3a1e82a4"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-ba499c8b19f916928c016cbb.webm",
+      "bytes": 4700445,
+      "sha256": "c90d5efac8a2b9b0345585be9143b6007fc72b8c64698a3f81b7b45b64883617"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-baa7760674bf40e006bdc365.mp4",
+      "bytes": 58498106,
+      "sha256": "72f0cdc5f64e35d08556cb376c6fc474f284fa85aefd23015b7e1c87957088ae"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-baa7760674bf40e006bdc365.webm",
+      "bytes": 8445448,
+      "sha256": "6880674f22671e8b6a84bfc1f317adf215d55b4f4321f7371b6024e88791f61b"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-bad15166933d3033a3b06ad9.webp",
+      "bytes": 148642,
+      "sha256": "56ec75f8ce4296f7883d1d7d52188a44c28a6db97886b6e1153d91edae022167"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-bcf725ac1ca1cb6350805a05.mp4",
+      "bytes": 3046390,
+      "sha256": "ba43b50e09819f114a4d1b1df004927d0614b924b1cef6072cb7a701c04505ee"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-bcf725ac1ca1cb6350805a05.webm",
+      "bytes": 1940753,
+      "sha256": "63bfea6acfe9f6b56c1b6b44f9c5bee01516d9a51ba2d0b9f099dbe3755c60e1"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-bd7c9db93c34d4b21a6e9a26.mp4",
+      "bytes": 17261345,
+      "sha256": "188c7edc38e2f4ee85d0bbfffb92f82455a2ff3f593321e773f65b9a2a7995c9"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-bd7c9db93c34d4b21a6e9a26.webm",
+      "bytes": 1955848,
+      "sha256": "5282b2da6ccb900e4dc4f914b7058e02396572f7b6e63e9ebf0a09f93245376f"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-bf253b88bc5c1be89304837e.mp4",
+      "bytes": 3210069,
+      "sha256": "ba69fa9580c1b75aefa493b7a52ff9adf517aa7a4018aa5506d6e1beedd5aec1"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-bf253b88bc5c1be89304837e.webm",
+      "bytes": 2290589,
+      "sha256": "1c8da1f0e784b94fe371b464ca9e5cb65456b7e7ae5cc4101a61e941ffd07ac3"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-cb1b2513f3ab6302bd98b50b.mp4",
+      "bytes": 5958703,
+      "sha256": "e79d5ec02e669e12d8287d0072c29e2952baaec7bf95debbc9f41a59cb538962"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-cb1b2513f3ab6302bd98b50b.webm",
+      "bytes": 4097166,
+      "sha256": "190a38c9ec1de0b6637a3e193f52257f96998e86730fcc31851b443fb319caed"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-cdaedd45f0995a60a5f4c187.mp4",
+      "bytes": 1832419,
+      "sha256": "b1187a8616d0ca309ded93eb03bf1929f35980c163838bb41a8ee0bb64ac45df"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-cdaedd45f0995a60a5f4c187.webm",
+      "bytes": 1018910,
+      "sha256": "248ee1778f79abb13e4c46749c82710df1051af8d355fd895d78c7c1f90d468d"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-ce98bd39f3381970202810a5.mp4",
+      "bytes": 21706642,
+      "sha256": "b6c3316a12bb6139457710d4448f2fe60a4088ccfe0e7021bdeff34ed5ceff69"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-d032659e6cbfa19db65f3972.mp4",
+      "bytes": 5689766,
+      "sha256": "da8e147823c19cf638cee3866623eae0ec1efec57db558d9f8dcd77c34158df7"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-d032659e6cbfa19db65f3972.webm",
+      "bytes": 3997610,
+      "sha256": "e445e3ab3d92736d6afbd83932a645fa567d4f47b41aa1f7d065ce35f1399413"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-d30fc58080402eb02a613e7e.mp4",
+      "bytes": 1758776,
+      "sha256": "239c0302bb4cd1835baf37cf3fee0eadae719e5e6c6fd067c4ccbef353cefc78"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-d30fc58080402eb02a613e7e.webm",
+      "bytes": 1011536,
+      "sha256": "4f42743b73f23abcf8d08a6edce378282ab268726ac1068395b6d05f3ce05c81"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-d3bc50ac5cec6176ab1a362f.mp4",
+      "bytes": 74302588,
+      "sha256": "ab6d9dbe0fae662eacd5c7d0e94658345fb4b4f39842d1eb254a0bdd215fe615"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-daeb5ec75908f5268bee24a3.mp4",
+      "bytes": 3216444,
+      "sha256": "79e896822e452e81a10f015a4a96d14be926cbd557016b54ead7909f81f19301"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-daeb5ec75908f5268bee24a3.webm",
+      "bytes": 2328854,
+      "sha256": "65b3cae4a93173b650ab6372937e13bffb9ab99e8521285927c682cb44dec9e2"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-eec073eec3f3ed3982684e01.mp4",
+      "bytes": 3366336,
+      "sha256": "f6d83b27efea985685a97f5f9a08ced9809129c5d63334b7c9548a4f1489de73"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-eec073eec3f3ed3982684e01.webm",
+      "bytes": 2300001,
+      "sha256": "434e702e8b0e1b347e08d3ce596a4c879ad7be5e5728951d410268e0e0d00c75"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-f018153b0817d61e4273d6f6.mp4",
+      "bytes": 3219561,
+      "sha256": "ab5c4d2a372baed8ef74e847c94b2887b65c0f9f801f27ac4d8c4750af7bdeec"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-f018153b0817d61e4273d6f6.webm",
+      "bytes": 2735763,
+      "sha256": "d6b53642a603e17f27d2cf22fd7d1cf95093af30ec7940248df5c41f0f812df6"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-f3ca13f34ed814738a669a16.mp4",
+      "bytes": 9391799,
+      "sha256": "15f6fbe9810ab3ea2bd52a20bae24f7772f6acecd6b2191000ea2f5ccfea117e"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-f518e36602c2a75dc1dab6fa.mp4",
+      "bytes": 5965310,
+      "sha256": "0249b9180f8a863825ec875810413f6dcecdc928a66a9c3383b7ba36f38fc7cc"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-f518e36602c2a75dc1dab6fa.webm",
+      "bytes": 4132640,
+      "sha256": "015e1bb2bb7127621f8cf23f460819e05317a2576b026b054cd69ff81dec2a47"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-f5bb23256f413f3ea1833341.wav",
+      "bytes": 539698,
+      "sha256": "5c81f3bba9cd67ceb2bf570880530abc8f134def20a0b1b2e0dc6e3fa0ddc2af"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-f992104f1376145b9c601061.mp4",
+      "bytes": 31044136,
+      "sha256": "5e20337f03034cce183ceb348a950ae444bdb7c37cf44298fb0c398adfce99cc"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-f992104f1376145b9c601061.webm",
+      "bytes": 4487513,
+      "sha256": "385e1fc17c86b4b19489a40f88f22b4dae2811baf6c20f7f0b47a3e85295243e"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-f9af3ea1fe97f118ee652977.mp4",
+      "bytes": 29275898,
+      "sha256": "106d6a05a5dfc4cf57eb629263f3a306528624dc2e07e641d0b3c568a9646ab8"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-f9af3ea1fe97f118ee652977.webm",
+      "bytes": 3926205,
+      "sha256": "48bff8e73085bffdfdb1e9fa9d4a46f7e294e8cd19afe3c47e0c877b6ef76fd3"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-f9eccb88d8e793026f5d542e.mp4",
+      "bytes": 1249372,
+      "sha256": "a14ad64aebc7edf3c2057e82cfba1f88d50f9f56762cf7147156514acf39cf7b"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-f9eccb88d8e793026f5d542e.webm",
+      "bytes": 785589,
+      "sha256": "bf612112a867f3ab67d3a5e71a7c82fe9248215990481afba30f5032860d29e4"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-fc255950a275e21c55206299.mp4",
+      "bytes": 1475387,
+      "sha256": "3243f97a76f55423a120e47dca4792c09a37ebd2e8c5c2eb46a69b30723e0b61"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-fc255950a275e21c55206299.webm",
+      "bytes": 902903,
+      "sha256": "c39fe213879ee1cc0cccde0e2f18e4b2867a842fae688503b2f75d72ca0659ba"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/reference-fedab5ff0fd9f22e48734aec.mp4",
+      "bytes": 25307122,
+      "sha256": "21d2e01ec5ea3e88d6056455aef9656d61281c93c630e861d4ed41e6415fd8cc"
     },
     {
       "path": "public/product-assets/youcai-demo-v1/clean-v21/00-character-golden.png",
@@ -6172,8 +7752,8 @@
       "sha256": "880a5ff2404449bfef6e02f1d07cd34f6479971a54e344c0df8bb362f905327a"
     }
   ],
-  "fileCount": 1233,
-  "totalBytes": 1305413525,
-  "digest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
+  "fileCount": 1549,
+  "totalBytes": 3147236174,
+  "digest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "mutableUploadsIncluded": false
 }

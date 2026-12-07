@@ -15,6 +15,8 @@ import { wholeWalletCredits } from "../wallet-credit-conversion";
 import Database from 'better-sqlite3';
 import { resolveVoiceSqlitePath } from '@/lib/voice-studio/database-path';
 import { hasVoiceServiceBillingUnit } from './model-config';
+import { ARK_AUDIO_TASKS } from './advanced-voice-config';
+import { isSeedAudioModel } from './seed-audio-config';
 
 // ─── 类型 ───────────────────────────────────────────
 
@@ -185,8 +187,8 @@ export function calculateVoiceCost(
     // 预扣费时传 durationSeconds=undefined → 默认按1分钟计
     // 生成完成后可按实际时长重新计算
     const minutes = durationSeconds ? Math.max(durationSeconds / 60, 1/60) : 1;
-    // 音色模仿按实际秒数折算；其他产品保留原计费单位。
-    const billableMinutes = modelId === 'seed-audio-1.0' ? minutes : Math.ceil(minutes);
+    const perSecond = isSeedAudioModel(modelId) || Object.values(ARK_AUDIO_TASKS).some(task => task.modelId === modelId);
+    const billableMinutes = perSecond ? minutes : Math.ceil(minutes);
     sellPriceRmb = unitPrice * billableMinutes;
     costPriceRmb = pricing.costPrice * billableMinutes;
   } else {

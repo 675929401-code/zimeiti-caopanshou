@@ -1,9 +1,9 @@
 export const REFERENCE_AUDIO_MIN_DURATION_SECONDS = 14;
+export const SEED_AUDIO_REFERENCE_MIN_DURATION_SECONDS = 2;
 export const REFERENCE_AUDIO_MAX_DURATION_SECONDS = 30;
 export const REFERENCE_AUDIO_DEFAULT_DURATION_SECONDS = 20;
 export const REFERENCE_AUDIO_DURATION_OPTIONS = [15, 20, 30] as const;
 export const MAX_REFERENCE_AUDIO_BYTES = 15 * 1024 * 1024;
-export const MAX_SEED_AUDIO_REFERENCES = 3;
 
 export function normalizeReferenceAudioDuration(value: unknown): number {
   const duration = Number(value);

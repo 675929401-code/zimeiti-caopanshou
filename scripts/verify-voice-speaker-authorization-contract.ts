@@ -31,9 +31,9 @@ async function main() {
   const root = process.cwd();
   const tts = fs.readFileSync(path.join(root, 'src/app/api/voice/tts/route.ts'), 'utf8');
   const userVoices = fs.readFileSync(path.join(root, 'src/app/api/voice/user-voices/route.ts'), 'utf8');
-  const guardIndex = tts.indexOf('const speakerRejection = await rejectUnauthorizedSpeakers(user, supabase, body)');
+  const guardIndex = tts.indexOf('const speakerRejection = isTts3 ? null : await rejectUnauthorizedSpeakers(user, supabase, body)');
   for (const branch of [
-    "if (body.textPrompt)",
+    "if (body.textPrompt || body.mediaTask !== undefined)",
     "if (body.mode === 'dual')",
     'if (body.mixSpeakers !== undefined)',
     'const { text, ssml, voiceId',
@@ -43,6 +43,8 @@ async function main() {
     'body.speaker2',
     'body.mixSpeakers.map',
     'body.references.map',
+    'readVoiceCatalog(true, seedAudioRequest)',
+    'isAuthorizedSpeaker(user.id, speakerId, supabase, publicCatalog)',
     "code: 'VOICE_SPEAKER_FORBIDDEN'",
     'upstreamSubmitted: false, creditsCharged: 0',
     "throw new Error('参考音频必须先上传并选择当前账号的已保存音频')",

@@ -1,9 +1,18 @@
+import { ARK_AUDIO_TASKS, TTS3_MODEL, TTS3_PROVIDER_MODEL } from './advanced-voice-config';
+import { ARK_SEED_AUDIO_MODEL, ARK_SEED_AUDIO_PROVIDER_MODEL } from './seed-audio-config';
+
 /** Billing service keys consumed by the existing voice runtime, not provider model versions. */
 export const VOICE_PRICING_SERVICES = [
+  { modelId: TTS3_MODEL, name: '语音合成 3.0', resourceId: TTS3_PROVIDER_MODEL, unit: '千字符', description: '按 TTS 3.0 字符规则计费，使用 3.0 专属音色。' },
+  ...Object.values(ARK_AUDIO_TASKS).map(task => ({
+    modelId: task.modelId, name: task.label, resourceId: ARK_SEED_AUDIO_PROVIDER_MODEL, unit: '分钟',
+    description: '按火山方舟原始输出时长结算。分轨按各成品音轨时长合计。',
+  })),
   { modelId: 'seed-tts-2.0', name: '语音合成 2.0', resourceId: 'seed-tts-2.0', unit: '千字符', description: '标准版与表现力增强版共用此计价服务，具体版本在前台选择。' },
   { modelId: 'seed-tts-1.0', name: '多人混音合成', resourceId: 'seed-tts-1.0', unit: '千字符', description: '用于当前多人混音合成链路。' },
   { modelId: 'seed-icl-2.0', name: '已有复刻音色播放', resourceId: 'seed-icl-2.0', unit: '千字符', description: '用于已有授权复刻音色的合成播放，不开放新的声音训练。' },
   { modelId: 'seed-audio-1.0', name: '音频生成与音色模仿', resourceId: 'seed-tts-2.0', unit: '分钟', description: '用于音频生成和音色模仿，实际调用仍需供应商及音频授权就绪。' },
+  { modelId: ARK_SEED_AUDIO_MODEL, name: '音频生成 1.5', resourceId: ARK_SEED_AUDIO_PROVIDER_MODEL, unit: '分钟', description: '火山方舟文生音频和音频参考生成，按模型原始输出时长结算。' },
 ] as const;
 
 export function voicePricingService(modelId: string) {

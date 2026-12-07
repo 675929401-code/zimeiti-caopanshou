@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import { useId, type CSSProperties } from 'react';
 
 interface SliderProps {
   label?: string;
@@ -13,30 +13,29 @@ interface SliderProps {
 }
 
 export default function Slider({ label, min, max, step = 1, value, onChange, suffix = '' }: SliderProps) {
-  const pct = ((value - min) / (max - min)) * 100;
+  const inputId = useId();
+  const pct = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        {label && <span className="text-sm font-medium text-[var(--vs-text)]">{label}</span>}
-        <span className="text-sm text-[var(--vs-text-muted)] tabular-nums">
-          {value}{suffix}
-        </span>
+    <div className="vs-setting-slider">
+      <div className="vs-setting-slider-heading">
+        {label && <label htmlFor={inputId}>{label}</label>}
+        <span className="vs-setting-slider-value" aria-hidden="true">{value}{suffix}</span>
       </div>
       <input
+        id={inputId}
         type="range"
-        aria-label={label || '数值调整'}
+        aria-label={label ? undefined : '数值调整'}
+        aria-valuetext={suffix ? `${value}${suffix}` : undefined}
         min={min}
         max={max}
         step={step}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full h-2 rounded-full appearance-none cursor-pointer accent-[var(--vs-primary)]"
-        style={{
-          background: `linear-gradient(to right, var(--vs-primary) ${pct}%, var(--vs-border) ${pct}%)`,
-        }}
+        className="vs-setting-slider-input"
+        style={{ "--voice-range-progress": `${pct}%` } as CSSProperties}
       />
-      <div className="flex justify-between text-xs text-[var(--vs-text-muted)]">
+      <div className="vs-setting-slider-endpoints" aria-hidden="true">
         <span>{min}{suffix}</span>
         <span>{max}{suffix}</span>
       </div>

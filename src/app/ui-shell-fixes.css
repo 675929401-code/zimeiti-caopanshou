@@ -1651,7 +1651,7 @@ html[data-theme="crystal-aurora"][data-mode="dark"] :where(
   .cover-studio
 ):not(:where(.commerce-root *, [data-testid="manju-content"] *)) :where(
   input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select
-) {
+):not(:where([data-voice-workspace="synthesis"] textarea)) {
   border-color: rgba(96, 195, 201, .30) !important;
   background: var(--studio-well, #06151a) !important;
   color: #effefd !important;
@@ -1867,7 +1867,7 @@ html[data-theme="crystal-aurora"][data-mode="dark"] :is(
   [data-testid="announcement-reading-center"],
   [class*="media-history_page"],
   .help-page
-):not(:where(.commerce-root *, [data-testid="manju-content"] *)) :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select) {
+):not(:where(.commerce-root *, [data-testid="manju-content"] *)) :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select):not(:where([data-voice-workspace="synthesis"] textarea)) {
   border-color: rgba(96, 195, 201, .30) !important;
   background: var(--studio-well, #06151a) !important;
   color: #effefd !important;

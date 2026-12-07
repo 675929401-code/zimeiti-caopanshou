@@ -19,6 +19,7 @@
  */
 import { Writable } from "node:stream";
 import {createHash} from "node:crypto";
+import { VOICE_MEDIA_LIMIT } from "@/lib/vs/voice-workspace-limits";
 import type {
   IStorageProvider,
   StorageProviderType,
@@ -44,6 +45,7 @@ const CATEGORY_PREFIX: Record<FileCategory, string> = {
 
 function boundedReadMaximum(key: string): number {
   if (key.startsWith("short-drama/final/") && key.toLowerCase().endsWith(".mp4")) return 128 * 1024 * 1024;
+  if (key.startsWith("voice/references/") && /\.(?:mp4|mov)$/iu.test(key)) return VOICE_MEDIA_LIMIT;
   if (/^admin-image-publication\/[a-f0-9]{64}\/ivc_[a-f0-9]{64}\/[a-f0-9]{64}\/[a-f0-9]{64}$/u.test(key)) return 30 * 1024 * 1024;
   return 25 * 1024 * 1024;
 }

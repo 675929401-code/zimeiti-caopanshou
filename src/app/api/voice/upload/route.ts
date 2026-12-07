@@ -12,12 +12,12 @@ import {
 
 export const runtime = 'nodejs';
 
-function uploadFailure(error: unknown): { status: number; message: string } {
+function uploadFailure(error: unknown, seedAudio: boolean): { status: number; message: string } {
   const code = error instanceof Error ? error.message : String(error);
   if (code === 'CUSTOM_VOICE_FILE_SIZE_INVALID') return { status: 413, message: '单个文件不能超过 15MB' };
   if (code === 'CUSTOM_VOICE_QUOTA_EXCEEDED') return { status: 413, message: '存储空间不足，每个用户上限 5GB' };
   if (code === 'CUSTOM_VOICE_NAME_REQUIRED') return { status: 400, message: '音色名称不能为空' };
-  if (code === 'CUSTOM_VOICE_DURATION_INVALID') return { status: 422, message: '参考音频真实时长必须在 14–30 秒之间' };
+  if (code === 'CUSTOM_VOICE_DURATION_INVALID') return { status: 422, message: `参考音频真实时长必须在 ${seedAudio ? 2 : 14}–30 秒之间` };
   if (code === 'AUDIO_SIGNATURE_UNRECOGNIZED') return { status: 400, message: '文件内容不是受支持的真实音频容器' };
   if (code === 'AUDIO_EXTENSION_SIGNATURE_MISMATCH') return { status: 400, message: '文件扩展名与真实音频容器不一致' };
   if (code === 'AUDIO_MIME_SIGNATURE_MISMATCH') return { status: 400, message: '声明的音频 MIME 类型与文件内容不一致' };
@@ -25,6 +25,7 @@ function uploadFailure(error: unknown): { status: number; message: string } {
 }
 
 export async function POST(request: NextRequest) {
+  const seedAudio = request.nextUrl.searchParams.get('purpose') === 'seed-audio';
   return withAuth(request, async (user) => {
     try {
 
@@ -54,10 +55,11 @@ export async function POST(request: NextRequest) {
         userName: user.displayName || user.email || '用户',
         gender: genderValue,
         source: 'upload',
+        purpose: seedAudio ? 'seed-audio' : 'voice-clone',
       });
     return NextResponse.json({ success: true, voice: toPublicCustomVoice(voice) });
   } catch (error) {
-    const failure = uploadFailure(error);
+    const failure = uploadFailure(error, seedAudio);
     if (failure.status >= 500) console.error('[VoiceUpload] Upload failed:', error);
     return NextResponse.json({ error: failure.message }, { status: failure.status });
   }

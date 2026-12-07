@@ -1,0 +1,474 @@
+[
+  {
+    "id": "catalog-podcast",
+    "title": "播客聊天",
+    "description": "双声播客聊择业",
+    "kind": "文＋音频 → 音频",
+    "prompt": "制作一段约60至70秒的普通话双人播客，主题为毕业后如何选择第一份工作。用完整的问答讲清楚三件事：最低收入、岗位的成长空间、如何在面试里确认带教方式。\n\n角色1（主持人）参考 @音频1 的音色，清晰亲切，像在替刚毕业的听众追问。角色2（嘉宾）参考 @音频2 的音色，语速平稳，从容给出具体建议。保持两种音色和角色分工，全程不要交换声线。\n两人近麦录制，只有很轻的录音室底声，不加音乐。第一轮直接进入问题。讨论收入时稍放慢。问到面试时，问题与回答之间留自然短停顿。最后两轮语气放松，收尾保留一拍。\n只朗读引号内的十二句台词，按顺序完整读完。主持人和嘉宾轮流说，不重叠，不读角色名或制作说明，不插入额外台词。\n\n角色1：“很多人找第一份工作，一上来就问工资。你会先看什么？”\n角色2：“我会先问，这份工作每天到底做什么，谁来带我。我想知道半年后能长出什么本事。”\n角色1：“可是两份工作差两千块。房租、吃饭都要钱，这怎么选？”\n角色2：“先算出每个月必须花多少钱。过了这条线，再看哪份工作能让你独立做好一件事。”\n角色1：“面试官都说会有人带。怎么判断这句是不是客套？”\n角色2：“问他，新人第一个月通常做什么。最近入职的同事，后来自己负责了什么项目？”\n角色1：“要是他讲得很笼统呢？”\n角色2：“再问一次，试用期是谁给反馈、多久回顾一次。对方能说出一个具体例子，你才好判断。”\n角色1：“那如果家里更希望我去一家名气大的公司呢？”\n角色2：“可以一起把两个岗位摊开看。公司名写在简历上是一行，你每天实际做的事，会写满后面一页。”\n角色1：“听起来不是一步就要选对。先找到下一站的方向就行。”\n角色2：“对。把能学到的东西、最低收入和团队反馈写下来，拿同一张表比较，再做决定。”",
+    "speakerIds": [
+      "zh_female_vv_uranus_bigtts",
+      "zh_male_ruyaqingnian_uranus_bigtts"
+    ],
+    "cover": {
+      "atlas": "studio",
+      "index": 2
+    },
+    "previewFile": "catalog-podcast-full.mp3",
+    "previewDurationSeconds": 67.104
+  },
+  {
+    "id": "catalog-youth",
+    "title": "青春回忆",
+    "description": "沙哑女声忆初恋",
+    "kind": "文＋音频 → 音频",
+    "prompt": "制作约45至65秒的完整「青春回忆」场景音频。\n女主是略带沙哑的成年女性。现在翻看毕业纪念册，讲一件自己当年没能好好道别的小事。叙述从平静到微微笑，再落回平静。\n角色1使用 @音频1 的音色。\n\n开场是开旧铁盒、纸张轻抖和雨后远处的车声。说到雨伞时留半拍，最后让翻纸声和一声轻笑自然结束。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n女主：“我搬第三次家的时候，才找回高中那本毕业纪念册。夹在里面的不是合影，是一张皱巴巴的小票。”\n女主：“那天放学，雨刚停。我跑出教室，走过了两个路口，才发现把伞忘在窗边。”\n女主：“他站在校门口，裤脚湿了半截，手里偏偏拿着我那把一直关不严的伞。”\n女主：“我问他怎么还没走。他说，再等一会儿，人少了，公交车才有座。”\n女主：“其实那条线路的末班车很早。我直到好多年后才明白，他随口找了个理由。”\n女主：“我拿回伞，顺手把装着两个烤红薯的袋子递给他。两个人一人吃一半，谁也没提毕业。”\n女主：“小票后来一直在书里。上面只印着日期，和八块钱。”\n女主：“雨后的路灯我已经记不清了。可那包红薯拿在手里有多暖，我还记得。”",
+    "speakerIds": [
+      "zh_female_xiaohe_uranus_bigtts"
+    ],
+    "cover": {
+      "atlas": "memory",
+      "index": 2
+    },
+    "previewFile": "catalog-youth-voices.mp3",
+    "previewDurationSeconds": 44.856
+  },
+  {
+    "id": "catalog-sales",
+    "title": "带货双人",
+    "description": "东北双声榴莲带货",
+    "kind": "文＋音频 → 音频",
+    "prompt": "制作约45至65秒的完整「带货双人」场景音频。\n东北双人直播卖的是新鲜榴莲。角色1接观众提问，角色2现场回答并演示怎么挑、怎么保存。自然口语，热闹但不夸张，不作功效承诺。\n角色1使用 @音频1 的音色。\n角色2使用 @音频2 的音色。\n\n开场有轻微纸箱和保鲜膜摩擦。开壳和打包声只在对白间，不需要音乐。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“来，刚进来的朋友先别着急下单。有位问得挺实在，榴莲拿回家不是今天吃，咋挑？”\n角色2：“想放两三天，就挑没裂口、闻着只有一点香的。摊上这个轻轻闻得到，外壳还是紧的。”\n角色1：“那等不及了，晚上得带去聚餐，这两只哪只行？”\n角色2：“拿右边这个。底部有淡淡甜香，刚好能看到一道细缝。咱们看的是整体，别靠一个指标赌。”\n角色1：“我给大家看一下打开以后啥样。哎，稍等，我先把板子垫好。”\n角色2：“你看果肉，不用使劲压。打包的时候分好小盒，到家先放冷藏，吃多少取多少。”\n角色1：“能不能帮我留半个？我回去带给我姐，她每次都等我剥。”\n角色2：“能，盒盖写你名字。大家按自己吃得完的分量买，今天这箱卖完我们就收。”",
+    "speakerIds": [
+      "zh_female_shuangkuaisisi_uranus_bigtts",
+      "zh_male_yangguangqingnian_uranus_bigtts"
+    ],
+    "cover": {
+      "atlas": "studio",
+      "index": 5
+    },
+    "previewFile": "catalog-sales-voices.mp3",
+    "previewDurationSeconds": 45.72
+  },
+  {
+    "id": "catalog-station",
+    "title": "警局对峙",
+    "description": "港普警探怒声交锋",
+    "kind": "文＋音频 → 音频",
+    "prompt": "制作约45至65秒的完整「警局对峙」场景音频。\n两名带港式普通话口音的警探，在值班室复核一段有疑点的时间线。角色1稳，角色2起初急，后面从防御转为配合。两人保持克制。\n角色1使用 @音频1 的音色。\n角色2使用 @音频2 的音色。\n\n荧光灯低响、墙钟和手里翻动的登记纸构成室内声场。钟声在转折出现一次，收尾是一张纸被推过桌面。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“你最后一次见到他是什么时候？我问的是看到人，不是收到他那条信息。”\n角色2：“我说过了，钟响之前我就离开了。桌上还有半杯水，他在等人。”\n角色1：“值班簿写着九点十八分。门口录像的右上角是九点十二分，这两个时间怎么对？”\n角色2：“门口那台机昨天断过电，回来就快了六分钟。我跟值班员说过。”\n角色1：“这里还有一张茶水单，划掉了两杯。你走的时候，是谁在走廊？”\n角色2：“我只听见钥匙碰了一下墙。转过拐角的时候，清洁阿姨正把拖把放回来。”\n角色1：“那不能写成你看见了谁。我们只把你亲眼见到的写在这一行。”\n角色2：“好。等一下，这张水单背面有日期。我们昨晚看的，是不是另一张？”\n角色1：“把两张都放下，先核对日期。我叫值班员来，一起看原始记录。”",
+    "speakerIds": [
+      "zh_female_tvbnv_uranus_bigtts",
+      "zh_male_m191_uranus_bigtts"
+    ],
+    "cover": {
+      "atlas": "memory",
+      "index": 5
+    },
+    "previewFile": "catalog-station-voices.mp3",
+    "previewDurationSeconds": 54.384
+  },
+  {
+    "id": "catalog-roles",
+    "title": "多角演绎",
+    "description": "同音色三角色对白",
+    "kind": "文＋音频 → 音频",
+    "prompt": "制作约45至65秒的完整「多角演绎」场景音频。\n同一声线演三个角色。角色1是紧张的楼上邻居，角色2是从容的值班员，角色3是开朗的学生。三人发现楼道里的异常声响来自一只遗失的风铃。\n三个角色都以 @音频1 为基础，角色1保留自然声线，角色2低沉克制，角色3明亮轻快。\n\n安静室内，窗缝的风和走廊回声保持轻微。中段一声短促金属碰响，最后风铃响两次后淡出。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“你们听到门响了吗？我从楼下上来，一直听见有人像是在轻轻推门。”\n角色2：“先站在有灯的地方。值班室的门没动，窗倒是没关严。”\n角色3：“那我去把灯打开。等一下，声音又从楼梯下边传过来了。”\n角色1：“我刚才差点把它当成钥匙。我家门口昨天也响了一声。”\n角色2：“灯照过去一点。栏杆上是不是挂着什么？它被风吹得刚好碰到门边。”\n角色3：“是蓝色风铃。我做给班里义卖的那只，前两天就找不到了。”\n角色1：“我现在听清楚了。原来最下面那片金属，只要风从窗进来就会碰到栏杆。”\n角色2：“窗关上，风铃先拿下来。明天你们可以换个位置挂，别让它再敲门。”\n角色3：“行。我挂在我家窗里。下次你们听到它，就知道我在家了。”",
+    "speakerIds": [
+      "zh_female_qingxinnvsheng_uranus_bigtts"
+    ],
+    "cover": {
+      "atlas": "memory",
+      "index": 6
+    },
+    "previewFile": "catalog-roles-voices.mp3",
+    "previewDurationSeconds": 62.784
+  },
+  {
+    "id": "catalog-polar",
+    "title": "极地救援",
+    "description": "极地救援对讲对白",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「极地救援」场景音频。\n两人在暴风雪后的临时站点通话。角色1是调度员，平稳，角色2是前线队员，短句清楚。由收不到位置信息到确认全员已在安全点，完整说清楚过程。\n\n有持续的远处风声和很短的对讲机按键声。对讲机声保持清晰，信号偶尔变窄但不遮盖台词。结尾风声留下两拍。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“收到，请报告位置。刚才你那边的信号断了，我们只听见前半句。”\n角色2：“我们已经进站。三个人都在值班室，门闩已经扣好。”\n角色1：“收到，三个人。你看到房间里有站点编号吗？墙上或者门后面。”\n角色2：“看到了，北三站。白色的牌，底下一条蓝线。”\n角色1：“对得上。我把位置标在图上。有人受伤吗？你慢一点说。”\n角色2：“小吴的手指有点僵，能活动。换过干手套，我们已经把热水放到桌上。”\n角色1：“好。按你们的现场计划待在屋里，先稳下来。窗口有没有照明？”\n角色2：“有一盏灯，已经点亮。风还很大，我们等你下一次联络。”\n角色1：“北三站收到。我五分钟后再呼叫，在此之前你们先休息。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "memory",
+      "index": 4
+    },
+    "previewFile": "catalog-polar-full.mp3",
+    "previewDurationSeconds": 44.688
+  },
+  {
+    "id": "catalog-museum",
+    "title": "午夜博物馆",
+    "description": "午夜展厅同声回响",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「午夜博物馆」场景音频。\n闭馆后的老博物馆。角色1是年轻讲解员，角色2是中年夜班负责人。两人检查一件会在熄灯后显出光点的旧仪器，语气由公事变得好奇。\n\n石板地两组脚步、钥匙和旧灯开关，展厅带自然尾响。熄灯后短暂安静，结束用远处门锁声。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“这是最后一间展厅吗？我从大厅数过来，中间好像少了一盏灯。”\n角色2：“是最后一间。角落的那盏今晚先别开，等我把钥匙插好。”\n角色1：“那件玻璃柜里的东西，明天还要展吗？我在旧讲稿上只找到两个字，星图。”\n角色2：“以前用它教孩子识方向。你退开半步，站在我脚下这块石砖边上。”\n角色1：“灯一灭，玻璃上居然有一圈浅光。我白天走过十几次都没看见。”\n角色2：“那是里面的刻点。外面太亮的时候，眼睛只看得到自己的反光。”\n角色1：“那我明天最后一场讲解，可以关灯给大家看一秒吗？”\n角色2：“可以。先在门口说一声，让小朋友站定。然后让他们自己找第一颗星。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "memory",
+      "index": 5
+    },
+    "previewFile": "catalog-museum-full.mp3",
+    "previewDurationSeconds": 64.752
+  },
+  {
+    "id": "catalog-breakfast",
+    "title": "凌晨早餐摊",
+    "description": "清晨摊头温情对白",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「凌晨早餐摊」场景音频。\n清晨老街，两名熟人自然对话。角色1是年长早餐摊主，角色2是刚结束夜班的年轻客人。从点餐到替家人留一份早餐，温暖克制。\n\n前景有竹笼掀盖、勺子碰碗和蒸汽声，远处是陆续出摊的自行车和人声。不要用配乐烘托。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“今天还是一碗粥？我锅刚开，你往这边站，别让蒸汽扑着。”\n角色2：“是呀，再多拿一个包子给我妈。我今天比她早回家。”\n角色1：“昨天不说加班到天亮吗？怎么还有力气绕这一截过来？”\n角色2：“路上都没几个人。走到这儿闻见那股米香，就知道您又比我先醒。”\n角色1：“给你妈装南瓜馅的，她上回吃剩半个，说舍不得一口吃完。”\n角色2：“您还记得呢。那双筷子不用放，她会从抽屉里找我小时候那一双。”\n角色1：“粥先别喝太快。你站这儿吃几口暖暖，再把这袋提稳。”\n角色2：“行。等我下回轮白班，我带她一起来坐会儿。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "studio",
+      "index": 5
+    },
+    "previewFile": "catalog-breakfast-full.mp3",
+    "previewDurationSeconds": 44.976
+  },
+  {
+    "id": "catalog-deep-sea",
+    "title": "深海惊魂",
+    "description": "深海险情窄频对白",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「深海惊魂」场景音频。\n海底观测舱失去部分照明。角色1是年轻观察员，明显紧张。角色2是经验丰富的值班员，引导对方观察，把情绪从惊恐带回平静。\n\n低频设备底噪和舱壁短回声贯穿。开场两声警示音后停止，转折加一声继电器响。保持对白清楚。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“灯怎么暗了？前面那个观察窗刚才像有东西贴过来。”\n角色2：“先别站起来。你看脚下这排绿色小灯，数一数还亮着几盏。”\n角色1：“三盏，最右边那盏一直在闪。耳机也突然安静了。”\n角色2：“收到。声音先录在本地，你把刚才看到的讲出来就好。”\n角色1：“像一层灰雾，先到了玻璃边，然后又整个往上浮。不是撞过来。”\n角色2：“对，上面的探照灯停了，漂过来的浮游物换了方向。先坐稳，备用照明在启动。”\n角色1：“灯回来了。等一下，窗边有一串小亮点，它们还在往上游。”\n角色2：“把这个时间记上。关灯的时候它们才真正显出来，我们今晚有东西可交了。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "cinema",
+      "index": 0
+    },
+    "previewFile": "catalog-deep-sea-full.mp3",
+    "previewDurationSeconds": 45.048
+  },
+  {
+    "id": "catalog-forge",
+    "title": "炉火铸刀",
+    "description": "打铁纪实双声叙事",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「炉火铸刀」场景音频。\n铁匠师徒在旧作坊完成一把刀的最后定纹。角色1是师傅，少说而准确；角色2是学徒，着急，随后理解节奏。写的是工作场景里的师徒关系。\n\n炉膛轻响、三次有距离的落锤、风箱的皮革与木头吱响。尽量将锤声安排在换句间隙，结束落在放下钳子的声音。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“火再旺一点，这一趟先看颜色，别看钟上走了多久。”\n角色2：“我来拉风箱。昨天那条纹也是这样看吗？一热起来，我就分不清边在哪儿。”\n角色1：“你退半步。砖墙把火光反回来，等眼睛定住，最亮的那条边才看得准。”\n角色2：“我明白了。现在有一段颜色过去了，最前面还差一点。”\n角色1：“好，把风箱停一下。先听这一锤，是尖一点，还是闷一点？”\n角色2：“第一声尖，第二声低了。您刚才把手移到里面了，是怕这边太薄吗？”\n角色1：“也是为了让它在相同的地方落下来。你看，师傅教我的时候，我也只会使劲。”\n角色2：“下一锤我来。等它安静下去，我再把钳子交给您。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "cinema",
+      "index": 1
+    },
+    "previewFile": "catalog-forge-full.mp3",
+    "previewDurationSeconds": 65.064
+  },
+  {
+    "id": "catalog-first-flight",
+    "title": "初次乘机",
+    "description": "机场一家笑声同行",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「初次乘机」场景音频。\n机场候机到飞机越过云层的一段家庭对白。角色1是第一次带孩子坐飞机的大人，角色2是兴奋又有一点害怕的小孩。\n\n先有柔和模糊的候机声，再过渡成低声的机舱通风与发动机；不让广播出现额外可辨识台词。末尾小小笑声。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“我们坐靠窗那边。登机牌先给你拿着，记好了，上面这排小字就是座位。”\n角色2：“那我到时候先把它给谁看？我紧张的时候会把字念反。”\n角色1：“不用念。把它举高一点，门边的姐姐看完会告诉我们往哪边走。”\n角色2：“飞机跑起来的时候，我的手能一直抓着这个扶手吗？”\n角色1：“能，也可以抓我的手。你听，它还在慢慢地走，等会儿才会加速。”\n角色2：“我刚才还看见下面的路，怎么一下就全是白的了？”\n角色1：“我们到云里面了。看窗户左边，那一小块亮的是太阳。”\n角色2：“哎，原来云不是一团。它有好几层。我现在可以把手松开一点了。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "cinema",
+      "index": 2
+    },
+    "previewFile": "catalog-first-flight-full.mp3",
+    "previewDurationSeconds": 61.632
+  },
+  {
+    "id": "catalog-grandma",
+    "title": "外婆的夏夜",
+    "description": "外婆轻哼星光童话",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「外婆的夏夜」场景音频。\n外婆夜里在院子给孩子轻声讲故事。同一位年长女性旁白，从养蚕讲到等灯亮，语速自然，像在面对一个快睡着的人。\n\n微弱蝉鸣、一阵竹蒲扇和院外树叶声。保持安静，不配乐。最后一句后留三秒夜声。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n旁白：“星星要等天黑透，才舍得一个一个走出来。咱们慢一点数，别急着睡觉。”\n旁白：“我小时候院子里也有这张竹床，你太外婆每年在屋檐下养一小盒蚕。”\n旁白：“蚕一到晚上就吃得起劲。屋里静下来的时候，细小的叶子声像远处下雨。”\n旁白：“有一年停了电，我拿着空玻璃瓶到门口，想捉只萤火虫回来照亮。”\n旁白：“走到半路，我看见邻居手里的灯往这里晃，才发现好几个人都在找我。”\n旁白：“你太外婆没怪我。她把瓶盖拧开，说要让虫子自己选喜欢的地方落脚。”\n旁白：“后来我们坐回这张竹床。一家一家亮灯，从巷口传到河边，像谁在替天上的星星点名。”\n旁白：“现在你把眼睛闭上也能听见。叶子在摇，扇子也在摇，我们坐着，就不赶时间。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "memory",
+      "index": 8
+    },
+    "previewFile": "catalog-grandma-full.mp3",
+    "previewDurationSeconds": 55.032
+  },
+  {
+    "id": "catalog-rainforest",
+    "title": "雨林黄昏后",
+    "description": "雨林骤雨远声低语",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「雨林黄昏后」场景音频。\n一位观察员在雨林黄昏收拾记录设备，描述骤雨后声音由近到远恢复的过程。低声旁白，尽量用具体观察而非抒情念白。\n\n先突出近处大叶滴水，过半雨滴变稀，远处虫鸣慢慢回到声场。不加入音乐。说话空隙保留自然声。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n旁白：“太阳落下去以后，树叶还在一滴一滴地响。刚刚那场雨来得急，我连铅笔都忘了收。”\n旁白：“脚边这片叶子比我的手掌大两倍，卷起来的边缘积了一小窝水。”\n旁白：“你听右边，先是一声短的，然后远一点的地方又应了一声。”\n旁白：“白天我以为这里只有蝉。等雨把周围洗静，才听出来不同的叫声并不在同一处。”\n旁白：“我把话筒往回转了一点。左边是滴水，正前面隔着一层蕨叶，是一小段空地。”\n旁白：“那盏灯先不打开。虫子刚回来，让它们照自己的次序出声。”\n旁白：“今天的记录就到这里。我在纸上记下最后一个时间点，把话筒放低。”\n旁白：“剩下的声音留给树林自己。你还能听到最开始那片树叶吗？”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "cinema",
+      "index": 3
+    },
+    "previewFile": "catalog-rainforest-full.mp3",
+    "previewDurationSeconds": 65.064
+  },
+  {
+    "id": "catalog-jazz",
+    "title": "午夜爵士",
+    "description": "酒馆爵士沙哑即兴",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「午夜爵士」场景音频。\n午夜打烊前，沙哑而温和的女主持向酒馆最后几位听众说话。叙述一位常客的缺席、重新相见和道别。\n\n器乐为原创的低音量爵士铺底，轻刷鼓、低音贝斯与钢琴稀疏交替，保持对白可辨。开头杯底落在木台上，结尾音乐接过最后一句。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n旁白：“各位慢慢喝。这会儿离末班车还有一刻钟，今晚最后一首，会比平时短一点。”\n旁白：“靠门那个座位，有位先生以前每周三都来。不管雨下多大，都挑同一把椅子。”\n旁白：“后来他几个月没出现，我们还以为他搬家了。直到昨天，他领着女儿一起推门进来。”\n旁白：“他说自己终于学会照谱子打拍子，却已经忘了从前最爱听哪一首。”\n旁白：“我请乐队先别提醒他。钢琴只弹了四小节，他就在桌沿上轻轻拍起手来了。”\n旁白：“他的女儿在旁边笑，没说话，只把杯子往他面前推了一点。”\n旁白：“所以这首就留给那些路上走得慢的人。你们听到熟悉的地方，可以跟上一下。”\n旁白：“这是今晚最后一首。愿你们回家的路上还有灯，有人等你讲刚刚听见了什么。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "cinema",
+      "index": 4
+    },
+    "previewFile": "catalog-jazz-full.mp3",
+    "previewDurationSeconds": 64.728
+  },
+  {
+    "id": "catalog-restoration",
+    "title": "古籍修复",
+    "description": "古籍修复近场细语",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「古籍修复」场景音频。\n古籍修复室里，修复师写工作记录并给旁边新同事讲这页为何要慢慢处理。嗓音近、轻且专注，语速稳定。\n\n用软刷、纸边的摩擦和挂钟的轻响表现近场。第一段有略远的雨，后半场逐渐安静。避免尖锐擦音和持续音乐。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n修复师：“这一页可慢一点。书边已经很薄了，先别用手翻，让它平着躺在垫板上。”\n修复师：“右下那一小片看起来缺了，其实往里折了两层。先看纤维的方向，再决定怎么把它摊开。”\n修复师：“我今天换了把软刷。你听，比昨天更轻，所以能一点一点把边上的灰带走。”\n修复师：“这里还有个小印章。灯移过来些，不要贴太近，斜着照能看见墨的边缘。”\n修复师：“很多人会问修好以后能不能看上去像新的一样。我们只让它撑得住原来的样子。”\n修复师：“好，把纸托往我这边推一指。先让这一小条落下来，其余的保持不动。”\n修复师：“等这页平稳了，拍一张照片，夹进今天的工作记录。页码放在照片右边。”\n修复师：“好了。这一页能重新翻动了。接下来就留给下一位读到它的人。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "cinema",
+      "index": 5
+    },
+    "previewFile": "catalog-restoration-full.mp3",
+    "previewDurationSeconds": 64.968
+  },
+  {
+    "id": "catalog-tailor",
+    "title": "老裁缝铺",
+    "description": "老裁缝与顾客的量体改衣对白",
+    "kind": "文 → 音频",
+    "prompt": "制作约65至90秒的完整「老裁缝铺」场景音频。\n老裁缝铺里一位师傅和多年没回来的老顾客重新量体，讨论一件旧外套怎么改。角色1经验丰富、温和，角色2从随意变为郑重。完整演绎留或改的选择。\n\n用木尺、剪刀、布料被展平和远处小街自行车表现空间。剪刀放在关键停顿里，保持自然缓慢的呼吸。不要配乐。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“先把外套摊这边，灯底下看得清。袖口要比上次收短一点吗？”\n角色2：“留一指吧，抬手的时候舒服。以前这件衣服穿着，我还每天骑车去单位。”\n角色1：“我记得你来做这件的时候，站都站不住，着急说下午要去拍照。”\n角色2：“那是我爸的退休合照。后来照片的边都折了，外套倒一直好好的。”\n角色1：“翻过来。你看，里衬这里有个小洞，外面瞧不见。改长短的时候我顺便补上。”\n角色2：“内袋能保留吗？里头那条蓝色线，我爸说当年也是这间铺的人给缝的。”\n角色1：“能。我把针脚绕过去，只动袋口。你穿上给我看看，手抬平一点。”\n角色2：“刚才站得太直了。这样垂着肩，右边反而没那么紧。”\n角色1：“对，衣服是给坐车、抬手、吃饭的人穿的。用不着照相时那样端着。”\n角色2：“这话我爸也说过。可他拍照那天，比谁都站得直。”\n角色1：“那我们把这一寸收进去，把他的那条线留在里面。你回去以后，平着晾一晚就可以穿。”\n角色2：“好。我下周就穿着去吃饭，照片也带上。麻烦您再帮我量一下左手。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "cinema",
+      "index": 6
+    },
+    "previewFile": "catalog-tailor-full.mp3",
+    "previewDurationSeconds": 76.392
+  },
+  {
+    "id": "catalog-call",
+    "title": "深夜来电",
+    "description": "台腔双男悬疑来电",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「深夜来电」场景音频。\n深夜两位带台湾口音的成年男性通话。角色1在门内，角色2在楼下。早先误把楼道响动当成对方到来，电话最后确认是楼道风声与电梯。\n\n雨铺在两处声场底下。角色1室内直声，角色2手机窄频。开头接通提示极短，结束后有几步楼梯声。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“你到楼下了吗？我刚听见这层的电梯门开了。”\n角色2：“还没有。我在后巷等红灯，你先别开门，灯也先不用开。”\n角色1：“我没去开。只是门外响了一下，停几秒又响，我以为是你忘带钥匙。”\n角色2：“外面雨很斜。可能是楼梯间的窗没关，前几天就一直有人来修。”\n角色1：“等一下，有人在电梯旁边说话。听声音像楼下帮忙收快递的陈先生。”\n角色2：“那我先绕到大门，走到门厅再打给你。别站在门边，回客厅坐。”\n角色1：“好。你的声音怎么突然近了？我听到楼牌上的雨声。”\n角色2：“我在门厅了，碰到陈先生。他说电梯门口那张广告纸，刚才被风吹落了。”\n角色1：“原来是那个响。那我给你留一盏灯，进来记得把湿伞搁在外面。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "cinema",
+      "index": 7
+    },
+    "previewFile": "catalog-call-full.mp3",
+    "previewDurationSeconds": 49.224
+  },
+  {
+    "id": "catalog-palace",
+    "title": "宫廷秘闻",
+    "description": "宫廷试药多声群戏",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「宫廷秘闻」场景音频。\n宫中的侧厅，三个人围绕一碗误送的药低声对话。角色1是年长女官，角色2是年轻宫人，角色3是太医。由误会过渡到核对药签。\n\n木门合上后有衣袖、步伐和瓷碗轻触盘子。太医到场前空一拍。所有声音像在小室内，配乐留空。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“先把药端过来，碗盖别揭。刚才来送药的人，可曾报过哪间房？”\n角色2：“他说送到东边最里面那间。帘子是青的，他还特意提醒了两次。”\n角色1：“这里的帘子昨夜刚换，隔壁也换了。你先拿纸记下他说过的原话。”\n角色2：“太医还没到。方才管事催得紧，说再不送进去就凉了。”\n角色1：“那就等太医一道看。碗催不走，人也用不着跑，坐在廊下等。”\n角色3：“让我瞧一眼碗底的签。这个字被水晕开了半边，原来写的是西边。”\n角色2：“西边那间昨晚没人住。我以为他一开口说东边，碗上的签就不用看了。”\n角色3：“先从他那里问清楚，咱们再重开一份。这里这碗封好，交回药房。”\n角色1：“好。今晚的簿子留一行给这件事。把字写明白，明早送药的人也能看懂。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "memory",
+      "index": 1
+    },
+    "previewFile": "catalog-palace-full.mp3",
+    "previewDurationSeconds": 64.488
+  },
+  {
+    "id": "catalog-spirit",
+    "title": "怒闯灵山",
+    "description": "灵山对峙多声混响",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「怒闯灵山」场景音频。\n山谷关口三人对峙，角色1是年轻守山人，角色2是赶路的来客，角色3是年长同行者。钟声传来后，三人发现路封是为了避开落石，语气由冲突转向合作。\n\n脚下碎石和空旷山谷自然混响，钟声远近两次，前一次模糊，后一次清晰。不要配乐，尾声留风。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“前路被封了。山一下雨，那道石壁就会往下滚碎石，真不是我拦你。”\n角色2：“我走过这条路十年。今天你把门一关，我得绕到天黑才能回村。”\n角色3：“你俩先别喊。听清山上的钟。第一下短，第二下是不是还没响？”\n角色1：“是。只打一声，是已经看见落石。敲第二声，才好从旁边的细路过。”\n角色2：“我刚才进谷只听到一声，还当山上又到了做晚饭的时辰。”\n角色3：“往右看，那些新石头连青苔都没有。再走十步，你刚好站在它们下面。”\n角色2：“好，我退回来。村里人还在等，我得找个能让他们看见的地方。”\n角色1：“那边有块白石。我带你绕到白石上，举一盏灯，他们就知道你到了。”\n角色3：“第二声来了。先把话说完再走，今天咱们三个人一道过。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "world",
+      "index": 8
+    },
+    "previewFile": "catalog-spirit-full.mp3",
+    "previewDurationSeconds": 58.056
+  },
+  {
+    "id": "catalog-future",
+    "title": "科幻末世",
+    "description": "新伊甸双语广播",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「科幻末世」场景音频。\n未来穹顶居民区恢复晨间常规。角色1是普通话广播员，角色2作英语广播，逐段交替，内容一一对应。语调专业、克制，有公共空间距离感。\n\n轻微通风和短广播放大的尾响。开头一个简洁提示音，段落之间停半秒，末尾收静。保留语言原样。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“这里是北区晨间广播。穹顶花园将在十分钟后开放，入口位于二层连廊。”\n角色2：“This is the morning bulletin. The sky garden opens in ten minutes. Use the entrance on the second-floor bridge.”\n角色1：“昨夜的降温已经结束，玻璃步道仍在清理。请沿蓝色标线，到东侧走廊集合。”\n角色2：“Overnight cooling is complete. The glass walkway is still being cleaned. Follow the blue line to the east corridor.”\n角色1：“上一班次借出的雨衣和手灯，可以交到入口服务台。失物将在午间统一登记。”\n角色2：“Return borrowed raincoats and hand lamps at the entrance desk. Unclaimed items will be registered at midday.”\n角色1：“下次广播在十三点。现在请把通道留给第一班维护人员。谢谢大家耐心等候。”\n角色2：“The next bulletin is at one p.m. Please keep the passage clear for the maintenance crew. Thank you for waiting.”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "cinema",
+      "index": 8
+    },
+    "previewFile": "catalog-future-full.mp3",
+    "previewDurationSeconds": 60.048
+  },
+  {
+    "id": "catalog-lazy",
+    "title": "赖床歪理",
+    "description": "双男声诙谐夜话",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「赖床歪理」场景音频。\n两个成年男性在清晨室内就起床时间玩笑。角色1故作困倦但接话很快，角色2语气温和，笑意逐渐明显。家常对话，结尾两人约定谁倒咖啡。\n\n淡淡闹铃一下立刻关掉，布料和拖鞋在对话空隙出现。不加音乐，最后有倒水声。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“再睡五分钟就起。这回可以把闹钟放远一点，我保证听得见。”\n角色2：“你上一次说五分钟，是半小时前。现在闹钟在我脚边，它比你醒得早。”\n角色1：“那是因为昨天睡前把窗忘关了。我一听见外面扫地，就以为今天还是周末。”\n角色2：“你昨晚还说今天要煎蛋，而且要在火腿进锅以前把咖啡喝完。”\n角色1：“这个计划可以改。要不你数到三，我们一起起来，谁踩第一只拖鞋谁先倒咖啡。”\n角色2：“你把拖鞋踢到床底下了，怎么比？我数到三，你至少先把眼睛睁开。”\n角色1：“行。等一下，你刚才倒水的声音不对，是不是已经把咖啡煮好了？”\n角色2：“好了。你的杯子在窗台那儿。赶紧坐起来，趁我还没把你那份倒进我的杯子。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "studio",
+      "index": 1
+    },
+    "previewFile": "catalog-lazy-full.mp3",
+    "previewDurationSeconds": 57.96
+  },
+  {
+    "id": "catalog-winter",
+    "title": "最冷迪士尼",
+    "description": "迪士尼双声闲聊",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「最冷迪士尼」场景音频。\n两位朋友在寒冷的乐园排队等室外巡游。角色1冷得想退出，角色2拿着热饮，最后换到避风的位置。年轻但不尖声，像自然聊天。\n\n风轻过栏杆，衣袖摩擦，远处模糊人群和小推车。近讲保护清晰度，不出现可辨认的现成歌曲。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“你排队的时候手不冷吗？我刚才掏手机，手指半天没找到侧面的键。”\n角色2：“冷。你看我都把杯子抱到围巾里面了，但这口热可可还挺管用。”\n角色1：“队伍刚才往前了一格，我以为要开始了，结果大家同时把肩膀一缩。”\n角色2：“这是风从栏杆那边绕过来了。你来我左边，靠小屋那头没这么直。”\n角色1：“哎，真好一点。你是什么时候记住这些避风的位置的？”\n角色2：“去年站错过一次。巡游还没开始，我就先走去找烘手机。”\n角色1：“我买过一双手套，本来想着两人一人一只。后来发现它们都是左手的。”\n角色2：“那也可以，你站这边举左手，我举右手。等车过去，再把这杯分完。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "world",
+      "index": 1
+    },
+    "previewFile": "catalog-winter-full.mp3",
+    "previewDurationSeconds": 59.064
+  },
+  {
+    "id": "catalog-testimony",
+    "title": "火场证词",
+    "description": "火场纪实克制旁白",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「火场证词」场景音频。\n一名现场目击者事后冷静地复述楼内疏散。语气持平，区分亲眼所见、亲耳所闻与后来才确悉的信息。完整从警报到集合。\n\n近麦采访声，室内空调底噪很低。不在采访录音里重现明显警报。不加音乐，段间停顿自然。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n旁白：“我先听见警报。刚开始以为是隔壁在测试，直到走廊里有人提醒我们往楼梯口走。”\n旁白：“我只拿了外套，手机在口袋。到门边的时候停了一下，让前面推着小车的人先过去。”\n旁白：“灯还是亮的。走到转角我看到门口有人在招手，告诉大家别往电梯那边挤。”\n旁白：“我没有看到起火的位置。闻到烟味是在第二层平台，离地面还有两段楼梯的时候。”\n旁白：“到楼外以后，我们沿路走到对面那块空地，站下来数人。”\n旁白：“我同事的手机响了两次，第二次才接到。他说他已经从另外一边出来了。”\n旁白：“后来看记录，我才知道我们出来用了多久。现场没人拿表，我那时候没有这样的判断。”\n旁白：“我能确认的是，离开楼门以后，我就一直在集合点等，没有再回楼里。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "memory",
+      "index": 6
+    },
+    "previewFile": "catalog-testimony-full.mp3",
+    "previewDurationSeconds": 63.936
+  },
+  {
+    "id": "catalog-tree",
+    "title": "树上背包",
+    "description": "港普探案悬疑独白",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「树上背包」场景音频。\n带港式普通话口音的悬疑独白。在树下从发现一只旧背包，到判断有人按约归还了它。信息一点点揭露，尾句留余味。\n\n前段是枯枝脚步与树梢风声，找到背包时有拉链挂片碰响。声音从户外空阔贴到近麦，再自然收尾。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n旁白：“我抬头才发现，那只蓝色背包还挂在树杈上。底下落了一层叶子，枝梢一动，它也跟着晃。”\n旁白：“我上一次见到这个包，是去年修桥的时候。那次我急着赶船，把它留在了旧候车亭。”\n旁白：“今天我原来只想来看看桥修好了没有。路牌换了，亭子也拆得只剩两块砖。”\n旁白：“我踮脚把包拿下来。拉链边上那块磨白的布，还有我自己缝歪的三针。”\n旁白：“里头没有零钱，只有一张纸。纸上写着天晴以后，再往树上看。”\n旁白：“这句话听起来像玩笑。可纸角压着一枚棋子，是我当时跟守亭人借的那一枚。”\n旁白：“我把棋子放回树下，拿枯叶盖住一点。我知道来过的人会认得这个位置。”\n旁白：“桥头有人按了一下车铃。我回头没看见他。风停下来以后，树上就真的一点声音都没有了。”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "studio",
+      "index": 3
+    },
+    "previewFile": "catalog-tree-full.mp3",
+    "previewDurationSeconds": 44.736
+  },
+  {
+    "id": "catalog-malay",
+    "title": "马来访谈",
+    "description": "柔佛马来语访谈",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「马来访谈」场景音频。\n柔佛马来语访谈。角色1是亲切的主持人，角色2是在巴刹长大、如今重访家乡的客人。语气自然，讲清楚清晨的声音和重访时的变化。\n\n近麦访谈。前后留很轻的早市声，正片控制在两个人的对白。只读马来语，不翻译。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“Apa yang paling awak ingat tentang pasar lama di Johor ni? Saya selalu ingat bau kopi sebelum gerai lain buka.”\n角色2：“Saya ingat bunyi kerusi diseret. Pukul enam lebih, mak dah susun dua bangku di depan kedai. Waktu tu jalan masih lengang.”\n角色1：“Awak tolong mak di gerai sebelum pergi sekolah, kan? Bahagian mana yang paling awak suka?”\n角色2：“Saya suka tulis pesanan atas kertas kecil. Bila orang tetap datang, saya dah tahu siapa nak kopi kurang manis.”\n角色1：“Bila awak balik tahun lepas, ada benda yang masih sama walaupun bangunannya dah bertukar?”\n角色2：“Ada. Pak cik kedai tepi masih panggil saya dengan nama masa kecil. Dia letak secawan kopi sebelum saya sempat pesan.”\n角色1：“Kalau kita datang awal esok, apa yang awak nak kita dengar dulu?”\n角色2：“Kita duduk dekat pintu masuk. Nanti bila orang pertama angkat pintu besi, awak akan tahu pasar ni dah mula bernafas.”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "world",
+      "index": 7
+    },
+    "previewFile": "catalog-malay-full.mp3",
+    "previewDurationSeconds": 54.24
+  },
+  {
+    "id": "catalog-spanish",
+    "title": "西语访谈",
+    "description": "墨西哥西语储蓄访谈",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「西语访谈」场景音频。\n两名说墨西哥西语的人用访谈口吻聊如何开始攒钱。角色1提出常见困难，角色2分享自己的具体习惯。把叙述写成普通生活经验，语气温和。\n\n近麦、两人之间留自然停顿，不用音乐。只读西班牙语原文，使用墨西哥口语节奏。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“¿Cómo empezaste a ahorrar? Yo siempre digo que el próximo mes, y luego sale el recibo de algo que no tenía en la lista.”\n角色2：“A mí me ayudó poner una meta chiquita. Empecé guardando cincuenta pesos cada viernes, en un sobre que dejaba junto a la libreta.”\n角色1：“¿Y qué hacías cuando no alcanzaba? Eso es lo que más me cuesta.”\n角色2：“Si una semana no podía, lo anotaba y ya. Primero pagaba lo necesario. El viernes siguiente volvía a intentarlo sin duplicar la cantidad.”\n角色1：“¿En qué momento llenaste el primer sobre?”\n角色2：“Después de varios meses. Lo usé para arreglar la bici. Ver que el dinero ya estaba ahí me quitó un peso de encima.”\n角色1：“Entonces puedo empezar con una cantidad que sí me deje respirar.”\n角色2：“Exacto. Escoge un día que recuerdes, apunta por qué lo haces, y revisa cómo te va después de cuatro semanas.”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "world",
+      "index": 0
+    },
+    "previewFile": "catalog-spanish-full.mp3",
+    "previewDurationSeconds": 64.248
+  },
+  {
+    "id": "catalog-thai",
+    "title": "泰语理财",
+    "description": "泰语女声讲理财",
+    "kind": "文 → 音频",
+    "prompt": "制作约45至65秒的完整「泰语理财」场景音频。\n标准曼谷泰语成年女性，平静近麦，围绕记录支出、划分必要支出与小目标讲一段普通生活经验。像朋友分享，不要广告腔。\n\n低噪干净录音，无音乐；每段后留短停顿，末尾语气温和。只读泰语，不翻译。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n旁白：“ถ้าอยากเริ่มออมเงิน ลองเริ่มจากจำนวนที่เราเก็บได้จริงในแต่ละสัปดาห์ ไม่ต้องตั้งเป้าใหญ่ตั้งแต่วันแรกค่ะ”\n旁白：“สัปดาห์แรกให้จดแค่ว่าเงินออกไปกับอะไรบ้าง ค่าเดินทาง ค่าอาหาร และของที่ซื้อระหว่างกลับบ้าน”\n旁白：“พอเห็นรายการแล้ว ลองวงค่าใช้จ่ายที่ต้องจ่ายแน่ ๆ ก่อน ที่เหลือค่อยดูว่าเราอยากเก็บไว้เพื่ออะไร”\n旁白：“อย่างฉันตั้งใจเก็บไว้ซ่อมจักรยาน เลยแยกเงินไว้ในซองเล็ก ๆ ทุกวันศุกร์ จำนวนไม่มากแต่จำวันได้ง่าย”\n旁白：“บางสัปดาห์มีค่าใช้จ่ายเพิ่ม ฉันก็จดไว้แล้วพักหนึ่งครั้ง ไม่ต้องเร่งเก็บให้ได้สองเท่าในครั้งถัดไป”\n旁白：“พอครบหนึ่งเดือน ลองเปิดดูว่าแผนนี้ทำให้เราลำบากเกินไปไหม ถ้าตึงไปก็ลดจำนวนลงได้”\n旁白：“ที่สำคัญคือรู้ว่าเงินก้อนเล็ก ๆ นี้จะช่วยเราเรื่องไหน พอเป้าหมายชัด เรากลับมาเริ่มใหม่ได้ง่ายขึ้น”\n旁白：“วันนี้ลองเลือกหนึ่งเป้าหมายกับหนึ่งวันในสัปดาห์ แล้วเขียนใส่กระดาษไว้ใกล้มือก็พอค่ะ”",
+    "speakerIds": [],
+    "cover": {
+      "atlas": "world",
+      "index": 3
+    },
+    "previewFile": "catalog-thai-full.mp3",
+    "previewDurationSeconds": 59.136
+  },
+  {
+    "id": "catalog-vlog",
+    "title": "西语 Vlog",
+    "description": "西班牙语成长独白",
+    "kind": "文＋音频 → 音频",
+    "prompt": "制作约45至65秒的完整「西语 Vlog」场景音频。\n西班牙语短视频创作者近麦独白。角色1回顾从反复删草稿到发布第一段不完美视频的经过，以具体细节说明成长。\n角色1使用 @音频1 的音色。\n\n房间自然底声很轻，允许拿起手机、把它放回桌面各一次。语气从犹豫转为轻松。只读西班牙语。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“Antes me daba miedo empezar. Tenía siete borradores en el teléfono y todos terminaban con mi dedo encima del botón de borrar.”\n角色1：“El martes dejé el teléfono apoyado contra una taza. La luz entraba de lado y por primera vez pude mirar a la cámara sin pensar tanto.”\n角色1：“Grabé una caja de fotos que encontré al ordenar el armario. Conté por qué una de ellas tenía una esquina doblada.”\n角色1：“En la segunda toma se oyó el autobús de la calle. Antes habría cortado todo. Esta vez esperé a que pasara y seguí hablando.”\n角色1：“Cuando lo vi al final, me reconocí. Incluso esa pausa rara me recordó cómo cuento las cosas con mis amigas.”\n角色1：“Lo publiqué antes de preparar la cena y me fui a lavar los platos. Ni siquiera miré cuánta gente lo había visto.”\n角色1：“Al día siguiente alguien me escribió que guardaba una foto parecida en su cartera. Esa respuesta me dio ganas de grabar otra.”\n角色1：“Hoy quiero intentarlo de nuevo. Voy a dejar la taza en el mismo sitio, pero esta vez ya sé qué historia quiero contar.”",
+    "speakerIds": [
+      "es_female_romina_uranus_bigtts"
+    ],
+    "cover": {
+      "atlas": "world",
+      "index": 2
+    },
+    "previewFile": "catalog-vlog-full.mp3",
+    "previewDurationSeconds": 64.272
+  },
+  {
+    "id": "catalog-french",
+    "title": "法语播客",
+    "description": "法语双声松弛播客",
+    "kind": "文＋音频 → 音频",
+    "prompt": "制作约45至65秒的完整「法语播客」场景音频。\n两位法国法语播客主持从经常在哪喝咖啡聊到搬家后如何建立新习惯。角色1好奇，角色2回答时带轻微笑意。保留法语的自然接话。\n角色1使用 @音频1 的音色。\n角色2使用 @音频2 的音色。\n\n干净近麦，开头一声陶瓷碰碟，轻到不盖住人声。不加配乐，不出现第三位说话人。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“Tu prends toujours ton café ici ? Le serveur a posé ta tasse avant même que tu enlèves ton manteau.”\n角色2：“Oui, le matin, c’est mon petit rituel. Quand j’ai emménagé dans le quartier, je ne connaissais encore personne.”\n角色1：“Et c’est cette table près de la fenêtre qui t’a donné envie de revenir ?”\n角色2：“Au début, surtout la lumière. Puis une dame m’a demandé de surveiller son journal pendant qu’elle allait chercher du pain.”\n角色1：“Tu l’as revue depuis ? Ce sont souvent ces petits échanges qu’on oublie de raconter.”\n角色2：“Tous les jeudis. Elle me demande comment va mon balcon, et moi je lui demande quel livre elle a dans son sac.”\n角色1：“Donc le café, c’est aussi une façon de retrouver des gens sans organiser de rendez-vous.”\n角色2：“C’est ça. Et le jour où je ne suis pas venu, le serveur m’a gardé une chaise. J’ai compris que j’avais trouvé mon coin.”",
+    "speakerIds": [
+      "fr_female_fr_bv078_uranus_bigtts",
+      "fr_male_usseau_uranus_bigtts"
+    ],
+    "cover": {
+      "atlas": "world",
+      "index": 3
+    },
+    "previewFile": "catalog-french-full.mp3",
+    "previewDurationSeconds": 64.704
+  },
+  {
+    "id": "catalog-korean",
+    "title": "韩语 ASMR",
+    "description": "韩语气声安抚低语",
+    "kind": "文＋音频 → 音频",
+    "prompt": "制作约45至65秒的完整「韩语 ASMR」场景音频。\n标准韩语女性 ASMR，角色1低声做睡前安抚，语速比日常慢，讲述从放下今天的小事到留一段安静的过程。共八段，照读韩文。\n角色1使用 @音频1 的音色。\n\n近麦轻气声，纸张微响只在前两段之间出现，不做强刺激声。段间一拍，最后留三秒安静。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“오늘도 수고했어요. 이제 천천히 눈을 감아 봐요. 지금은 아무것도 서둘러 끝낼 필요가 없어요.”\n角色1：“어깨가 조금 긴장되어 있다면 편한 만큼 내려놓아요. 손끝은 이불 위에 가만히 올려 두면 돼요.”\n角色1：“오늘 있었던 일을 다시 다 생각하지 않아도 괜찮아요. 가장 조용했던 순간 하나만 떠올려 봐요.”\n角色1：“창가에 잠깐 비쳤던 빛이나, 따뜻한 컵을 손에 쥐었을 때의 느낌이면 충분해요.”\n角色1：“숨은 평소처럼 쉬어요. 들이마실 때보다 내쉴 때 방이 조금 더 고요해진다고 상상해요.”\n角色1：“내일 할 일은 내일 아침에 종이에 적어도 늦지 않아요. 지금 그 종이는 접어서 옆에 두어요.”\n角色1：“제가 창문 쪽 불을 낮출게요. 멀리서 들리던 소리도 천천히 작아지고 있어요.”\n角色1：“이제 남은 시간은 혼자 설명하지 않아도 돼요. 편히 쉬어요. 좋은 밤이에요.”",
+    "speakerIds": [
+      "ko_female_bv546_uranus_bigtts"
+    ],
+    "cover": {
+      "atlas": "world",
+      "index": 4
+    },
+    "previewFile": "catalog-korean-full.mp3",
+    "previewDurationSeconds": 44.568
+  },
+  {
+    "id": "catalog-japanese",
+    "title": "日语有声书",
+    "description": "日语低沉有声书",
+    "kind": "文＋音频 → 音频",
+    "prompt": "制作约45至65秒的完整「日语有声书」场景音频。\n标准日语有声书。角色1是平稳清晰的男中音，朗读往返祖父旧居的一小段。叙述从打开窗户、发现信封，到顺着留言做一件小事。\n角色1使用 @音频1 的音色。\n\n干净近讲。开头有极轻的木窗和风，后续保持克制。不要加入对白外日语或中文，不加配乐。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“古い窓を開けると、庭から風の音が聞こえた。祖父の家に来るのは、去年の秋以来だった。”\n角色1：“机の上には湯のみが一つと、日付の書いていない封筒が置いてあった。”\n角色1：“封筒には、庭の柿が赤くなったら、いちばん小さな実を残しておくように、とだけ書いてあった。”\n角色1：“庭に降りてみると、低い枝にまだ三つの実があった。そのうち一つは、葉に隠れてよく見えなかった。”\n角色1：“私は今朝持ってきた籠に二つだけ入れて、小さな実が見えるように葉をそっとよけた。”\n角色1：“作業を終えたころ、塀の向こうから自転車が止まる音がした。隣のおばさんが柿の木を見上げていた。”\n角色1：“祖父はあの実を、毎年この庭に来る鳥のために残していたのだと、彼女が小さな声で教えてくれた。”\n角色1：“夕方、窓を閉める前にもう一度庭を見た。枝は軽く揺れていた。柿の実は、まだそこにあった。”",
+    "speakerIds": [
+      "ja_male_yusuke_uranus_bigtts"
+    ],
+    "cover": {
+      "atlas": "world",
+      "index": 5
+    },
+    "previewFile": "catalog-japanese-full.mp3",
+    "previewDurationSeconds": 50.472
+  },
+  {
+    "id": "catalog-indonesian",
+    "title": "印尼社会",
+    "description": "印尼语女声聊剪辑",
+    "kind": "文＋音频 → 音频",
+    "prompt": "制作约45至65秒的完整「印尼社会」场景音频。\n雅加达标准印尼语女性，像在分享自己的短片剪辑经历。角色1从在公园记录一段生活，到决定保留原声作为结尾。日常口语，讲清楚剪辑取舍。\n角色1使用 @音频1 的音色。\n\n安静的室内近麦，开场极轻的键盘声，结尾可远远听到一段不带可辨识人声的公园底声。只读印尼语。\n实际朗读内容是下面每段引号里的台词。按行、按角色完整朗读至最后一段。保留原语言、措辞与顺序。角色提示、声音指导和舞台指示不朗读。不要加入新台词或重复台词。\n\n角色1：“Saya mulai mengedit video ini dari cerita singkat di taman. Awalnya saya hanya ingin merekam orang yang datang sebelum matahari terbit.”\n角色1：“Di rekaman pertama, gambarnya masih gelap. Tapi suara roda sepeda lewat, lalu sapu menyentuh trotoar. Saya langsung ingat suasananya.”\n角色1：“Waktu memilih klip, saya memotong bagian saat kamera goyang. Saya membiarkan suara dari beberapa detik sebelumnya tetap masuk.”\n角色1：“Setelah itu ada adegan pedagang membuka payung. Di situ saya turunkan musik, supaya bunyi kain dan tiangnya masih terdengar.”\n角色1：“Teman saya menonton versi awal. Dia bilang bisa merasakan taman mulai ramai, meskipun saya tidak menjelaskannya dalam narasi.”\n角色1：“Jadi saya hapus dua kalimat yang mengulang gambar. Saya sisakan jeda pendek sebelum anak-anak berlari lewat.”\n角色1：“Di akhir, saya sempat mau memasukkan musik lagi. Setelah diputar dua kali, suara langkah kaki ternyata sudah cukup untuk menutup adegan.”\n角色1：“Besok saya akan kembali ke taman pada jam yang sama. Kali ini saya mau duduk sebentar sebelum menyalakan kamera.”",
+    "speakerIds": [
+      "id_female_cesna_uranus_bigtts"
+    ],
+    "cover": {
+      "atlas": "world",
+      "index": 6
+    },
+    "previewFile": "catalog-indonesian-full.mp3",
+    "previewDurationSeconds": 65.016
+  }
+]

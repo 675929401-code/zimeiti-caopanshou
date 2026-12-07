@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withAuth, type AuthUser } from "@/lib/api-middleware";
+import { readVoiceArtifacts } from '@/lib/vs/voice-artifacts';
 import { publicVoiceResponse } from '@/lib/public-voice-response';
 import { parseVoiceHistoryScope, voiceHistoryScopeFromRecord } from '@/lib/voice-history-scope';
 import {
@@ -50,7 +51,9 @@ export async function GET(request: NextRequest) {
       const storedResponse = record.response;
       const storedData = storedResponse?.data;
       const playableResponse = record.assetId && storedData && typeof storedData === 'object' && !Array.isArray(storedData)
-        ? { ...storedResponse, data: { ...storedData, audioUrl: `/api/storage/files/${encodeURIComponent(record.assetId)}/content` } }
+        ? { ...storedResponse, data: { ...storedData,
+          ...(Object.hasOwn(storedData, 'artifacts') ? { artifacts: readVoiceArtifacts((storedData as Record<string, unknown>).artifacts) } : {}),
+          audioUrl: `/api/storage/files/${encodeURIComponent(record.assetId)}/content` } }
         : storedResponse;
       return NextResponse.json({
         success: true,

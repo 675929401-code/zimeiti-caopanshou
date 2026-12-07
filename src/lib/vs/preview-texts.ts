@@ -13,7 +13,28 @@ const PREVIEW_TEXTS: Readonly<Record<string, string>> = Object.freeze({
  * The provider and browser cache must use exactly the same fixed text. Keeping
  * the 50-character limit here prevents a second truncation rule from drifting.
  */
-export function resolveVoicePreviewText(category?: string | null): string {
+const LANGUAGE_PREVIEWS = new Map(Object.entries({
+  en: 'Hello! I hope you have a wonderful day.',
+  ja: 'こんにちは。今日も素敵な一日を。',
+  ko: '안녕하세요. 오늘도 좋은 하루 보내세요.',
+  de: 'Hallo! Ich wünsche Ihnen einen schönen Tag.',
+  fr: 'Bonjour ! Je vous souhaite une belle journée.',
+  it: 'Ciao! Ti auguro una splendida giornata.',
+  es: '¡Hola! Que tengas un día estupendo.',
+  mx: '¡Hola! Que tengas un día estupendo.',
+  pt: 'Olá! Desejo a você um ótimo dia.',
+  ru: 'Здравствуйте! Желаю вам хорошего дня.',
+  ar: 'مرحبًا! أتمنى لكم يومًا جميلًا.',
+  id: 'Halo! Semoga hari Anda menyenangkan.',
+  ms: 'Helo! Semoga hari anda menyenangkan.',
+  th: 'สวัสดี ขอให้วันนี้เป็นวันที่ดี',
+  vi: 'Xin chào! Chúc bạn một ngày tốt lành.',
+  tl: 'Kumusta! Nawa ay maging maganda ang iyong araw.',
+}));
+
+export function resolveVoicePreviewText(category?: string | null, speakerId?: string): string {
+  const localized = speakerId && LANGUAGE_PREVIEWS.get(speakerId.split('_', 1)[0]);
+  if (localized) return localized;
   const source = PREVIEW_TEXTS[(category || '').trim()] || PREVIEW_TEXTS.__default__;
   if (source.length <= 50) return source;
   const prefix = source.slice(0, 50);

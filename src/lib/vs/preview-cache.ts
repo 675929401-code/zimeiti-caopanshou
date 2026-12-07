@@ -149,7 +149,7 @@ export async function loadPreview(
   if(!token)throw new Error('请先登录后试听');
   const assertOwner=()=>{if(readBrowserWorkbenchIdentity()?.userId!==ownerId)throw new Error('账号已切换，请重新试听');};
   // 2. 确定 previewText（缓存校验需要）
-  const previewText = resolveVoicePreviewText(category);
+  const previewText = resolveVoicePreviewText(category, speakerId);
   const hash = textHash(previewText);
 
   // 1. 先查缓存（缓存存原始 data URL，返回时转为 Blob URL 确保可播放）
