@@ -78,6 +78,22 @@ export async function mediaMetadata(buffer: Buffer, extension: string, category:
   return validateProbeMetadata(await probeMediaBuffer(buffer, extension), category);
 }
 
+export async function probeVoiceMedia(buffer: Buffer, extension: string, kind: 'audio' | 'video') {
+  const probe = await probeMediaBuffer(buffer, extension);
+  const stream = probe.streams?.find(item => item.codec_type === kind);
+  const duration = Number(probe.format?.duration || stream?.duration);
+  if (!stream || !Number.isFinite(duration) || duration <= 0) throw new Error('VOICE_MEDIA_DURATION_INVALID');
+  const frameRate = [stream.avg_frame_rate, stream.r_frame_rate].map(rate => {
+    const [frames, seconds = 1] = (rate || '').split('/').map(Number);
+    return frames / seconds;
+  }).find(rate => Number.isFinite(rate) && rate > 0);
+  return {
+    duration, hasAudio: probe.streams?.some(item => item.codec_type === 'audio') === true,
+    audioStreamCount: probe.streams?.filter(item => item.codec_type === 'audio').length ?? 0,
+    video: kind === 'video' ? { width: Number(stream.width), height: Number(stream.height), frameRate: frameRate ?? NaN } : undefined,
+  };
+}
+
 /** Generated speech can exceed the digital-human upload limits. */
 export async function probeGeneratedAudioDuration(buffer: Buffer, extension: string): Promise<number> {
   const probe = await probeMediaBuffer(buffer, extension);

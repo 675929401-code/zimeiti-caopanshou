@@ -9,6 +9,7 @@ import { isProductionRuntime, resolveAppDataFile } from '@/lib/runtime-paths';
 import {
   REFERENCE_AUDIO_MAX_DURATION_SECONDS,
   REFERENCE_AUDIO_MIN_DURATION_SECONDS,
+  SEED_AUDIO_REFERENCE_MIN_DURATION_SECONDS,
 } from '@/lib/vs/reference-audio-contract';
 
 export const MAX_CUSTOM_VOICE_FILE_BYTES = 15 * 1024 * 1024;
@@ -112,7 +113,7 @@ export async function findOwnedLinkExtractedVoice(
   return voice ? withFreshCustomVoiceUrl(voice) : null;
 }
 
-export async function readOwnedCustomVoiceAudio(userId: string, id: string): Promise<{
+export async function readOwnedCustomVoiceAudio(userId: string, id: string, purpose: 'voice-clone' | 'seed-audio' = 'voice-clone'): Promise<{
   voice: StoredCustomVoice;
   bytes: Buffer;
   extension: SupportedAudioExtension;
@@ -130,7 +131,8 @@ export async function readOwnedCustomVoiceAudio(userId: string, id: string): Pro
     mimeType: voice.mimeType,
   });
   const duration = await probeGeneratedAudioDuration(bytes, `.${signature.extension}`);
-  if (duration < REFERENCE_AUDIO_MIN_DURATION_SECONDS || duration > REFERENCE_AUDIO_MAX_DURATION_SECONDS) {
+  const minDuration = purpose === 'seed-audio' ? SEED_AUDIO_REFERENCE_MIN_DURATION_SECONDS : REFERENCE_AUDIO_MIN_DURATION_SECONDS;
+  if (duration < minDuration || duration > REFERENCE_AUDIO_MAX_DURATION_SECONDS) {
     throw new Error('CUSTOM_VOICE_DURATION_INVALID');
   }
   return { voice, bytes, extension: signature.extension, duration };
@@ -146,6 +148,7 @@ export async function registerCustomVoiceAsset(input: {
   gender?: 'female' | 'male';
   duration?: number;
   source?: 'upload' | 'link-extracted';
+  purpose?: 'voice-clone' | 'seed-audio';
   sourceInfo?: Record<string, string>;
 }): Promise<CustomVoiceWithUrl> {
   if (input.bytes.length === 0 || input.bytes.length > MAX_CUSTOM_VOICE_FILE_BYTES) {
@@ -157,7 +160,8 @@ export async function registerCustomVoiceAsset(input: {
     mimeType: input.declaredMimeType,
   });
   const actualDuration = await probeGeneratedAudioDuration(input.bytes, `.${signature.extension}`);
-  if (actualDuration < REFERENCE_AUDIO_MIN_DURATION_SECONDS || actualDuration > REFERENCE_AUDIO_MAX_DURATION_SECONDS) {
+  const minDuration = input.purpose === 'seed-audio' ? SEED_AUDIO_REFERENCE_MIN_DURATION_SECONDS : REFERENCE_AUDIO_MIN_DURATION_SECONDS;
+  if (actualDuration < minDuration || actualDuration > REFERENCE_AUDIO_MAX_DURATION_SECONDS) {
     throw new Error('CUSTOM_VOICE_DURATION_INVALID');
   }
   const voiceName = input.name.trim().slice(0, 80);

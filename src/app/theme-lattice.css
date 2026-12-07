@@ -539,7 +539,7 @@ html[data-theme="lattice"] :where(
   background: rgba(5, 9, 15, 0.6);
 }
 
-html[data-theme="lattice"] :where(button, a, input, textarea, select):not(:where(.commerce-root *, [data-testid="manju-content"] *)):focus-visible {
+html[data-theme="lattice"] :where(button, a, input, textarea, select):not(:where(.commerce-root *, [data-testid="manju-content"] *, [data-voice-workspace="synthesis"] textarea)):focus-visible {
   outline-color: #68c7b4;
   box-shadow: var(--ui-focus);
 }
@@ -976,7 +976,7 @@ html[data-theme="lattice"][data-mode="dark"] .voice-studio-root:not(:where([data
   --vs-on-accent: #02100f;
 }
 
-html[data-theme="lattice"][data-mode="dark"] :where(button, a, input, textarea, select):not(:where(.commerce-root *, [data-testid="manju-content"] *)):focus-visible {
+html[data-theme="lattice"][data-mode="dark"] :where(button, a, input, textarea, select):not(:where(.commerce-root *, [data-testid="manju-content"] *, [data-voice-workspace="synthesis"] textarea)):focus-visible {
   outline-color: #69e7ff;
   box-shadow: var(--ui-focus);
 }

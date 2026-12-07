@@ -2,11 +2,12 @@
 import {IntentRouteLink} from '@/components/intent-route-link';
 import './workspace.css';
 import VoicePortrait from '@/components/vs/VoicePortrait';
+import VoiceStudioArtwork from '@/components/vs/VoiceStudioArtwork';
 import { useVoiceFavorites } from '@/hooks/use-voice-favorites';
 
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { AudioLines, Clapperboard, FileText, Headphones, Heart, History, LoaderCircle, MessagesSquare, Mic2, Music2, PencilLine, Play, Settings2, Square, User } from 'lucide-react';
+import { AudioLines, Check, FileText, Headphones, Heart, History, LoaderCircle, MessagesSquare, Mic2, Music2, PencilLine, Play, Settings2, Square, User } from 'lucide-react';
 import { loadPreview } from '@/lib/vs/preview-cache';
 import Button from '@/components/vs/ui/Button';
 import Slider from '@/components/vs/ui/Slider';
@@ -14,10 +15,20 @@ import Select from '@/components/vs/ui/Select';
 import AudioPlayer from '@/components/vs/AudioPlayer';
 import AudioDownloadButton from '@/components/vs/AudioDownloadButton';
 import VoiceGenerationHistory from '@/components/vs/VoiceGenerationHistory';
+import { ARK_AUDIO_TASKS, isArkAudioTask, TTS3_MODEL, TTS3_MAX_TEXT, TTS3_SAMPLE_RATES } from '@/lib/vs/advanced-voice-config';
+import VoiceWorkspaceModelMenu, { type VoiceWorkspaceModel } from '@/components/vs/VoiceWorkspaceModelMenu';
+import { VoiceMediaInput, VoiceMediaResults, VoiceMediaTaskSwitcher, uploadVoiceMedia, type VoiceDubbingSubtitle, type VoiceMediaMode, type VoiceMediaSource } from '@/components/vs/VoiceMediaWorkspace';
+import { useVoiceMediaRecovery } from '@/components/vs/useVoiceMediaRecovery';
+import { readVoiceArtifacts, type VoiceArtifact } from '@/lib/vs/voice-artifacts';
+import VoiceAudioComposer from '@/components/vs/VoiceAudioComposer';
+import VoiceAudioShowcase, { seedAudioPreviewDirectory, type VoiceAudioScene, type VoiceMediaTemplate } from '@/components/vs/VoiceAudioShowcase';
+import { VOICE_LONG_TEXT_LIMIT, VOICE_SINGLE_TEXT_LIMIT } from '@/lib/vs/voice-workspace-limits';
+import VoiceWorkspaceUsage from '@/components/vs/VoiceWorkspaceUsage';
 import type { VoiceGeneration } from '@/lib/types';
 import { canLoadVoiceHistoryForRetry, voiceHistoryRetryUnavailableReason } from '@/lib/voice-history-retry';
 import { isVoiceQuoteRejection, readVoiceQuoteConfirmation, type VoiceQuoteConfirmation } from '@/lib/voice-quote-confirmation';
-import { seedAudioSampleRates } from '@/lib/vs/seed-audio-config';
+import { ARK_SEED_AUDIO_MODEL, SEED_AUDIO_LIMITS, seedAudioSampleRates } from '@/lib/vs/seed-audio-config';
+import { applyPresetAudioVoice, buildNarratedAudioPrompt, isStructuredSpeechPrompt, SPEECH_WAND_INPUT_LIMIT, type SpeechLayout } from '@/lib/vs/seed-audio-prompt';
 import { getGradient } from '@/lib/vs/avatar';
 import type { UserVoiceDto } from '@/lib/vs/user-voice-dto';
 import { useApp } from '@/contexts/app-context';
@@ -29,7 +40,6 @@ import {
 } from '@/lib/browser-client-attempt';
 import {
   MAX_REFERENCE_AUDIO_BYTES,
-  MAX_SEED_AUDIO_REFERENCES,
   REFERENCE_AUDIO_DEFAULT_DURATION_SECONDS,
 } from '@/lib/vs/reference-audio-contract';
 import { extractReferenceAudioFromShareLink } from '@/lib/vs/reference-audio-extraction';
@@ -66,6 +76,7 @@ interface Voice {
   gender: string;
   language?: string;
   engine?: string;
+  demoUrl?: string;
 }
 
 function requiresExistingIclModel(voice: Voice | null) {
@@ -73,6 +84,7 @@ function requiresExistingIclModel(voice: Voice | null) {
 }
 
 interface VoiceResult {
+  artifacts?: VoiceArtifact[];
   audioUrl: string;
   duration: number;
   subtitles?: Array<{ text: string; startMs: number; endMs: number }>;
@@ -97,6 +109,7 @@ interface AudioGenReference {
   url: string;
   name: string;
   source: 'upload' | 'link';
+  templateFile?: string;
 }
 
 // Official 1.0 voice table marks these two voices as MIX-supported:
@@ -113,6 +126,7 @@ const MODEL_VERSION_LABELS: Record<typeof MODEL_VERSIONS[number]['value'], strin
 
 function customerVoiceError(value: unknown, fallback = '语音生成暂未完成，请稍后重试') {
   const detail = typeof value === 'string' ? value.trim() : '';
+  if (/failed to fetch|networkerror|load failed/iu.test(detail)) return fallback;
   if (/余额不足|积分不足|额度不足/u.test(detail)) return '当前余额不足，请充值后重试。';
   if (/文本|音色|音频|格式|长度|参数/u.test(detail) && /无效|缺少|错误|过长|不支持/u.test(detail)) {
     return '当前输入未通过检查，请调整后重试。';
@@ -124,7 +138,7 @@ function customerVoiceError(value: unknown, fallback = '语音生成暂未完成
 const SYNTHESIS_ACTION_LABELS = {
   single: '开始合成',
   dual: '开始双人合成',
-  'long-text': '开始长文本合成',
+  'long-text': '合成长文配音',
   mix: '开始混音合成',
   'audio-gen': '生成音频',
 } as const;
@@ -200,6 +214,7 @@ interface VoicePickerCardProps {
   previewLoading: string | null;
   previewError: string | null;
   catalogSources: VoiceCatalogSourceStatus[];
+  totalCount?: number;
   h?: string;
 }
 
@@ -221,6 +236,7 @@ function VoicePickerCard({
   previewLoading,
   previewError,
   catalogSources,
+  totalCount,
   h = 'h-[360px]',
 }: VoicePickerCardProps) {
   const VOICE_BATCH_SIZE = 24;
@@ -240,6 +256,7 @@ function VoicePickerCard({
       <div className="vs-voice-picker-heading px-5 py-3.5 flex items-center gap-2.5 border-b border-[var(--vs-border)] shrink-0 bg-[var(--vs-surface)]/30">
         {icon}
         <span className="font-semibold text-[var(--vs-text)] text-base leading-6">{title}</span>
+        {totalCount !== undefined && <span className="vs-ark-catalog-count">{totalCount} 款</span>}
       </div>
       <div className="vs-voice-filters p-4 space-y-3.5 shrink-0">
         <div className="flex items-center gap-2.5">
@@ -452,7 +469,7 @@ function TextInputCard({
         <textarea
           aria-label={title}
           autoComplete="off"
-          className="vs-text-input-control flex-1 w-full resize-none bg-[var(--vs-surface)] border border-[var(--vs-border)] rounded-xl p-4 text-[var(--vs-text)] placeholder-[var(--vs-text-secondary)] text-sm leading-relaxed focus:outline-none focus:border-[var(--vs-primary)]/50"
+          className="vs-text-input-control flex-1 w-full resize-none bg-[var(--vs-surface)] rounded-xl p-4 text-[var(--vs-text)] placeholder-[var(--vs-text-secondary)] text-sm leading-relaxed"
           placeholder={placeholder}
           value={value}
           maxLength={maxLen}
@@ -473,6 +490,19 @@ function WorkspaceContent() {
 function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   const auth = { token: identity.token };
   const referenceAudioGate = useReferenceAudioRuntimeGate(identity.token);
+  const { pending: pendingMedia, pendingTask, completion: mediaCompletion, trackAttempt, untrackAttempt } = useVoiceMediaRecovery(identity);
+  const [advanced, setAdvanced] = useState<{ modelIds: string[]; tts3Voices: Voice[] }>({ modelIds: [], tts3Voices: [] });
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch('/api/voice/advanced-capabilities', { signal: controller.signal,
+      cache: 'no-store', headers: { Authorization: 'Bearer ' + identity.token } })
+      .then(async response => {
+        if (!response.ok) return;
+        const { data } = await response.json();
+        if (!controller.signal.aborted && Array.isArray(data?.modelIds) && Array.isArray(data.tts3Voices)) setAdvanced(data);
+      }).catch(() => {});
+    return () => controller.abort();
+  }, [identity.token]);
   const hasAuthToken = !!auth?.token;
   const authHeaders: Record<string, string> = hasAuthToken ? { Authorization: `Bearer ${auth.token}` } : {};
   const [enabledPricingModels, setEnabledPricingModels] = useState<string[] | null>(null);
@@ -486,9 +516,34 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
       .catch(() => { if (active) { setEnabledPricingModels(null); setPricingError('模型列表暂时无法读取'); } });
     return () => { active = false; };
   }, [pricingReload]);
-  const isModeAvailable = (value: string) => enabledPricingModels?.includes(value === 'mix' ? 'seed-tts-1.0' : value === 'audio-gen' || value === 'seed-audio' ? 'seed-audio-1.0' : 'seed-tts-2.0') === true;
+  const { maxReferences, maxPromptLength: maxAudioPromptLength } = SEED_AUDIO_LIMITS[ARK_SEED_AUDIO_MODEL];
+  const [mediaMode, setMediaMode] = useState<VoiceMediaMode>('describe');
+  const [templateMode, setTemplateMode] = useState<VoiceMediaMode>('describe');
+  const [appliedMediaTemplates, setAppliedMediaTemplates] = useState<Partial<Record<VoiceMediaMode, VoiceMediaTemplate>>>({});
+  const loadingMediaTemplate = useRef(false);
+  const [loadingTemplateSource, setLoadingTemplateSource] = useState(false);
+  const [mediaSources, setMediaSources] = useState<Partial<Record<VoiceMediaMode, VoiceMediaSource>>>({});
+  const [mediaTexts, setMediaTexts] = useState<Partial<Record<VoiceMediaMode, string>>>({});
+  const [mediaLanguage, setMediaLanguage] = useState('en');
+  const [dubbingBySubtitle, setDubbingBySubtitle] = useState(false);
+  const [dubbingSubtitle, setDubbingSubtitle] = useState<VoiceDubbingSubtitle>();
+  const mediaTask = mediaMode !== 'describe' ? ARK_AUDIO_TASKS[mediaMode] : undefined;
+  const mediaSource = mediaSources[mediaMode];
+  const needsMediaText = mediaMode !== 'video-translation';
+  const usesReferenceTools = mediaMode === 'describe' || mediaMode === 'video-voiceover';
+
+  const isModeAvailable = (value: string) => ((value === 'seed-audio' || value === 'audio-gen') && mediaTask
+    ? advanced.modelIds.includes(mediaTask.modelId) : isBaseModeAvailable(value));
+  const isBaseModeAvailable = (value: string) => ((value === 'single' || value === 'long-text') && preferredTtsModel === TTS3_MODEL && tts3Available) || enabledPricingModels?.includes(
+    value === 'mix' ? 'seed-tts-1.0' : value === 'audio-gen' || value === 'seed-audio' ? ARK_SEED_AUDIO_MODEL : 'seed-tts-2.0',
+  ) === true;
   const searchParams = useSearchParams();
   const preloadSpeaker = searchParams.get('speaker');
+  const [mode, setMode] = useState<'single' | 'dual' | 'long-text' | 'mix' | 'audio-gen'>('single');
+  const [preferredTtsModel, setPreferredTtsModel] = useState<'tts' | typeof TTS3_MODEL>('tts');
+  const tts3Available = advanced.modelIds.includes(TTS3_MODEL);
+  const isTts3 = tts3Available && preferredTtsModel === TTS3_MODEL && (mode === 'single' || mode === 'long-text');
+  const [selectedTts3Voice, setSelectedTts3Voice] = useState<Voice | null>(null);
   const preloadHandledRef = useRef<string | null>(null);
   const [officialVoices, setOfficialVoices] = useState<Voice[]>([]);
   const [userVoices, setUserVoices] = useState<UserVoiceDto[]>([]);
@@ -529,12 +584,12 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   const [volume, setVolume] = useState(0);
   const [synthesizing, setSynthesizing] = useState(false);
   const [result, setResult] = useState<VoiceResult | null>(null);
+  const [audioOutputCount, setAudioOutputCount] = useState(1);
+  const [audioBatch, setAudioBatch] = useState<{ key: string; outputs: VoiceResult[] } | null>(null);
   const [error, setError] = useState('');
   const [historyRestoreNotice, setHistoryRestoreNotice] = useState('');
   const [historyRefreshRevision, setHistoryRefreshRevision] = useState(0);
   useEffect(() => { if(favoriteError)setError(favoriteError); },[favoriteError]);
-  const [model, setModel] = useState<'tts' | 'audio'>('tts');
-  const [mode, setMode] = useState<'single' | 'dual' | 'long-text' | 'mix' | 'audio-gen'>('single');
 
   const text = modeTexts[mode] ?? '';
   const setText = (value: string) => setModeTexts(previous => ({ ...previous, [mode]: value }));
@@ -548,8 +603,79 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   ]);
 
   const [audioGenText, setAudioGenText] = useState('');
-  const [audioGenLinks, setAudioGenLinks] = useState<AudioGenReference[]>([]);
+  const [narration, setNarration] = useState('');
+  const [audioDirection, setAudioDirection] = useState('');
+  const [audioInputMode, setAudioInputMode] = useState<'guided' | 'raw'>('guided');
+  const [speechLayout, setSpeechLayout] = useState<SpeechLayout>('auto');
+  const [appliedScene, setAppliedScene] = useState<{ title: string; id: string; speakerIds: string[] } | null>(null);
+  const [sceneReferenceIndex, setSceneReferenceIndex] = useState(0);
+  const [arrangingAudioPrompt, setArrangingAudioPrompt] = useState(false);
+  const [audioPromptError, setAudioPromptError] = useState('');
+  const [audioPromptStatus, setAudioPromptStatus] = useState('');
+  const isNarrationComposer = mediaMode === 'describe';
+  const guidedNarration = isNarrationComposer && audioInputMode === 'guided';
+  const editorScene = isNarrationComposer && !guidedNarration ? appliedScene : null;
+  const editorPrompt = mediaTask ? mediaTexts[mediaMode] || '' : guidedNarration ? audioDirection : audioGenText;
+  const composedNarration = guidedNarration ? buildNarratedAudioPrompt(narration, audioDirection) : editorPrompt;
+  const setPrompt = (value: string) => {
+    if (mediaTask) setMediaTexts(previous => ({ ...previous, [mediaMode]: value }));
+    else if (guidedNarration) setAudioDirection(value);
+    else setAudioGenText(value);
+  };
+  const composeAudioPrompt = () => {
+    if (audioGenText.trim() && audioGenText !== composedNarration && !window.confirm('用当前文案和声音要求替换已有的完整提示词？')) return;
+    setAudioGenText(composedNarration);
+    setAppliedScene(null);
+    setAudioInputMode('raw');
+    requestAnimationFrame(() => document.getElementById('voice-audio-prompt')?.focus());
+  };
+  const [narrationLinks, setNarrationLinks] = useState<AudioGenReference[]>([]);
+  const [videoVoiceLinks, setVideoVoiceLinks] = useState<AudioGenReference[]>([]);
   const [audioGenLinkInput, setAudioGenLinkInput] = useState('');
+  const [narrationVoiceSource, setNarrationVoiceSource] = useState<'prompt' | 'preset' | 'reference'>('prompt');
+  const [videoVoiceSource, setVideoVoiceSource] = useState<'prompt' | 'preset' | 'reference'>('prompt');
+  const [narrationSpeaker, setNarrationSpeaker] = useState('');
+  const [videoVoiceSpeaker, setVideoVoiceSpeaker] = useState('');
+  const videoVoiceover = mediaMode === 'video-voiceover';
+  const [audioGenLinks, setAudioGenLinks] = videoVoiceover ? [videoVoiceLinks, setVideoVoiceLinks] as const : [narrationLinks, setNarrationLinks] as const;
+  const [arkVoiceSource, setArkVoiceSource] = videoVoiceover ? [videoVoiceSource, setVideoVoiceSource] as const : [narrationVoiceSource, setNarrationVoiceSource] as const;
+  const [arkSpeakerId, setArkSpeakerId] = videoVoiceover ? [videoVoiceSpeaker, setVideoVoiceSpeaker] as const : [narrationSpeaker, setNarrationSpeaker] as const;
+  const [arkSearch, setArkSearch] = useState('');
+  const [arkCategory, setArkCategory] = useState('全部');
+  const [arkPresetVoices, setArkPresetVoices] = useState<Voice[]>([]);
+  const [arkCatalogLoading, setArkCatalogLoading] = useState(true);
+  const [arkCatalogError, setArkCatalogError] = useState('');
+  const [arkCatalogReload, setArkCatalogReload] = useState(0);
+  const showSeedAudioCatalog = mode === 'audio-gen' && usesReferenceTools;
+  const arkCategories = useMemo(() => ['全部', '我的收藏', ...new Set(arkPresetVoices.map(voice => voice.category))], [arkPresetVoices]);
+  const activeSpeakerIds = editorScene?.speakerIds ?? (arkSpeakerId ? [arkSpeakerId] : []);
+  const selectedSpeakerId = activeSpeakerIds[editorScene ? sceneReferenceIndex : 0];
+  const arkPresetVoice = arkPresetVoices.find(voice => voice.speakerId === selectedSpeakerId);
+  const presetReferences = arkVoiceSource === 'preset'
+    ? activeSpeakerIds.map(speakerId => arkPresetVoices.find(voice => voice.speakerId === speakerId))
+    : [];
+  const resolvedPresetReferences = presetReferences.filter(voice => voice !== undefined);
+  const presetReady = presetReferences.length > 0 && resolvedPresetReferences.length === presetReferences.length;
+  const presetVoiceNames = presetReady ? resolvedPresetReferences.map(voice => voice.name) : [];
+  const arkSearchTerm = arkSearch.trim().toLowerCase();
+  const filteredArkVoices = arkPresetVoices.filter(voice => {
+    const matchesSearch = [voice.name, voice.speakerId, voice.description, voice.language || '', ...voice.tags]
+      .some(value => value.toLowerCase().includes(arkSearchTerm));
+    const matchesCategory = arkCategory === '全部' || (arkCategory === '我的收藏' ? favorites.has(voice.speakerId) : voice.category === arkCategory);
+    return matchesSearch && matchesCategory;
+  });
+  const useAudioGenReference = arkVoiceSource === 'reference';
+  const audioGenReferences = useAudioGenReference
+    ? audioGenLinks.map(item => ({ assetId: item.assetId }))
+    : presetReady ? resolvedPresetReferences.map(voice => ({ speaker: voice.speakerId })) : [];
+  const usesPresetNarration = isNarrationComposer && presetVoiceNames.length > 0;
+  const needsPresetDirection = usesPresetNarration && activeSpeakerIds.length === 1 &&
+    !/@音频[1-6](?!\d)/u.test(composedNarration);
+  const prompt = needsPresetDirection
+    ? applyPresetAudioVoice(composedNarration, /^角色2[：:]/mu.test(composedNarration))
+    : composedNarration;
+  const audioGenVoiceReady = useAudioGenReference ? audioGenReferences.length > 0
+    : arkVoiceSource === 'prompt' || presetReady;
 
   // 添加/删除音频生成参考链接
   const [extractingAudio, setExtractingAudio] = useState(false);
@@ -564,8 +690,9 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
-    if (audioGenLinks.length >= MAX_SEED_AUDIO_REFERENCES) {
-      setError(`最多添加 ${MAX_SEED_AUDIO_REFERENCES} 条参考音频。`);
+    if (uploadingAudio || extractingAudio || synthesizing) return;
+    if (audioGenLinks.length >= maxReferences) {
+      setError(`最多添加 ${maxReferences} 条参考音频。`);
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
@@ -575,7 +702,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
       const fd = new FormData();
       fd.append('file', file);
       fd.append('name', file.name.replace(/\.[^/.]+$/, '') || '参考音频');
-      const resp = await fetch('/api/voice/upload', {
+      const resp = await fetch('/api/voice/upload?purpose=seed-audio', {
         method: 'POST',
         headers: authHeaders,
         body: fd,
@@ -590,6 +717,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
             name: String(data.voice.name || file.name),
             source: 'upload' as const,
           }]);
+        setArkVoiceSource('reference');
       } else {
         setError(data.error || '音频上传失败');
       }
@@ -603,9 +731,9 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   };
   const requestAudioGenLink = () => {
     const url = audioGenLinkInput.trim();
-    if (!url || extractingAudio) return;
-    if (audioGenLinks.length >= MAX_SEED_AUDIO_REFERENCES) {
-      setError(`最多添加 ${MAX_SEED_AUDIO_REFERENCES} 条参考音频。`);
+    if (!url || extractingAudio || uploadingAudio || synthesizing) return;
+    if (audioGenLinks.length >= maxReferences) {
+      setError(`最多添加 ${maxReferences} 条参考音频。`);
       return;
     }
     if (!/douyin\.com|xiaohongshu\.com|iesdouyin\.com|v\.douyin\.com/i.test(url)) {
@@ -621,9 +749,9 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   };
   const addAudioGenLink = async () => {
     const url = audioGenLinkInput.trim();
-    if (!url) return;
-    if (audioGenLinks.length >= MAX_SEED_AUDIO_REFERENCES) {
-      setError(`最多添加 ${MAX_SEED_AUDIO_REFERENCES} 条参考音频。`);
+    if (!url || extractingAudio || uploadingAudio || synthesizing) return;
+    if (audioGenLinks.length >= maxReferences) {
+      setError(`最多添加 ${maxReferences} 条参考音频。`);
       return;
     }
     const isVideoLink = /douyin\.com|xiaohongshu\.com|iesdouyin\.com|v\.douyin\.com/i.test(url);
@@ -649,6 +777,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
           name: extracted.name,
           source: 'link' as const,
         }]);
+      setArkVoiceSource('reference');
       setAudioGenLinkInput('');
     } catch (e) {
       console.error('[audioGen] 提取失败:', e);
@@ -658,32 +787,68 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
     }
   };
   const removeAudioGenLink = (idx: number) => {
-    setAudioGenLinks(audioGenLinks.filter((_, i) => i !== idx));
+    if (synthesizing) return;
+    setAudioGenLinks(previous => previous.filter((_, i) => i !== idx));
+    const removeReference = (draft: string) => draft.replace(/@音频([1-6])(?!\d)/gu, (match, number: string) => {
+      const index = Number(number) - 1;
+      if (index === idx) return '（待补充参考音频）';
+      return index > idx ? '@音频' + index : match;
+    });
+    setAudioGenText(removeReference);
+    setAudioDirection(removeReference);
+    setMediaTexts(previous => ({ ...previous, 'video-voiceover': removeReference(previous['video-voiceover'] || '') }));
+    if (audioGenLinks.length === 1) setArkVoiceSource('prompt');
   };
   const [modelVersion, setModelVersion] = useState<typeof MODEL_VERSIONS[number]['value']>('seed-tts-2.0-expressive');
   const [voiceQuote, setVoiceQuote] = useState<{ key: string; credits: number; retailPrice: number; confirmation: VoiceQuoteConfirmation; reservationSeconds?: number } | null>(null);
   const [quoteError, setQuoteError] = useState('');
   const [quoteRetry, setQuoteRetry] = useState(0);
-  const quoteSpeaker = selectedVoice?.speakerId || selectedVoice?.id || '';
-  const firstRoleUsesIcl = requiresExistingIclModel(selectedVoice);
+  const currentVoice = isTts3 ? selectedTts3Voice : selectedVoice;
+  const quoteSpeaker = currentVoice?.speakerId || currentVoice?.id || '';
+  const firstRoleUsesIcl = !isTts3 && requiresExistingIclModel(selectedVoice);
   const secondRoleUsesIcl = mode === 'dual' && requiresExistingIclModel(selectedVoice2);
   const usesIclModel = firstRoleUsesIcl && (mode === 'single' || mode === 'long-text' || secondRoleUsesIcl);
   const defaultQuoteModel = modelVersion === 'auto' ? 'seed-tts-2.0-expressive' : modelVersion;
-  const quoteModel = usesIclModel || (mode === 'dual' && firstRoleUsesIcl) ? 'seed-icl-2.0' : defaultQuoteModel;
+  const quoteModel = isTts3 ? TTS3_MODEL : usesIclModel || (mode === 'dual' && firstRoleUsesIcl) ? 'seed-icl-2.0' : defaultQuoteModel;
   const secondQuoteModel = secondRoleUsesIcl ? 'seed-icl-2.0' : defaultQuoteModel;
   const dualModelOverride = mode === 'dual' && secondQuoteModel !== quoteModel ? { model2: secondQuoteModel } : {};
   const quoteSpeaker2 = selectedVoice2?.speakerId || selectedVoice2?.id || '';
   const canonicalSingleInput = useSsml ? ssml.trim() : text.trim();
-  const quotePayload = mode === 'audio-gen' ? { textPrompt: audioGenText.trim(), references: audioGenLinks.map(item => ({ assetId: item.assetId })), model: 'seed-audio-1.0' }
+  const [audioFormat, setAudioFormat] = useState<'mp3' | 'wav' | 'ogg_opus'>('mp3');
+  const [aigcTag, setAigcTag] = useState(false);
+  const resolvedAudioFormat = isTts3 && audioFormat === 'wav' ? 'mp3' : audioFormat;
+  const segmentedLongText = mode === 'long-text' && text.trim().length > (isTts3 ? TTS3_MAX_TEXT : VOICE_SINGLE_TEXT_LIMIT);
+  const audioGenerationInput = {
+    model: ARK_SEED_AUDIO_MODEL, textPrompt: needsMediaText ? prompt.trim() : '',
+    references: usesReferenceTools ? audioGenReferences : [],
+    ...(mediaTask ? { mediaTask: mediaMode, sourceAssetId: mediaSource?.assetId,
+      ...(mediaMode === 'video-translation' ? {
+        targetLanguage: mediaLanguage,
+        ...(dubbingBySubtitle && dubbingSubtitle ? { dubbingSubtitleAssetId: dubbingSubtitle.assetId } : {}),
+      } : {}) } : {}),
+  };
+  const quotePayload = mode === 'audio-gen' ? audioGenerationInput
     : mode === 'dual' ? { mode: 'dual', text: text.trim(), text2: text2.trim(), speaker: quoteSpeaker, speaker2: quoteSpeaker2, model: quoteModel, ...dualModelOverride }
     : mode === 'mix' ? { text: text.trim(), mixSpeakers: mixVoices.map(item => ({ speaker: item.voice?.speakerId || item.voice?.id || '', factor: item.factor })), model: 'seed-tts-1.0' }
+    : mode === 'long-text' ? { mode, text: text.trim(), speaker: quoteSpeaker, model: quoteModel, format: resolvedAudioFormat, aigcTag: isTts3 ? false : aigcTag }
     : mode === 'single' && useSsml
       ? { mode, ssml: canonicalSingleInput, speaker: quoteSpeaker, model: quoteModel }
       : { mode, text: text.trim(), speaker: quoteSpeaker, model: quoteModel };
   const missingInputs: string[] = [];
   if (mode === 'audio-gen') {
-    if (!audioGenLinks.length) missingInputs.push('添加参考音频');
-    if (!audioGenText.trim()) missingInputs.push('输入提示词');
+    if (mediaTask && !mediaSource) missingInputs.push(mediaMode === 'audio-separation' ? '上传待分轨音频' : '上传视频');
+    if (mediaMode === 'video-translation' && dubbingBySubtitle) {
+      if (!dubbingSubtitle) missingInputs.push('上传目标语言 SRT 字幕');
+      else if (mediaSource && dubbingSubtitle.duration > mediaSource.duration) missingInputs.push('上传结束时间未超出视频长度的字幕');
+    }
+    if (usesReferenceTools && !audioGenVoiceReady) missingInputs.push(useAudioGenReference ? '添加参考音频' : '选择官方音色');
+    if (usesReferenceTools && audioGenReferences.length > maxReferences) missingInputs.push('将参考音频减少到 ' + maxReferences + ' 条以内');
+    if (needsMediaText && !prompt.trim()) missingInputs.push(guidedNarration ? '填写口播文案' : '输入提示词');
+    if (guidedNarration && speechLayout === 'dual' && narration.trim()) missingInputs.push('先用魔法棒整理双人台词');
+    if (prompt.length > maxAudioPromptLength) missingInputs.push(`将提示词缩短至 ${maxAudioPromptLength.toLocaleString('zh-CN')} 字符以内`);
+    if (usesReferenceTools && prompt.includes('（待补充参考音频）')) missingInputs.push('修正提示词中的参考音频引用');
+    if (usesReferenceTools && [...prompt.matchAll(/@音频([1-6])(?!\d)/gu)].some(([, number]) =>
+      Number(number) > audioGenReferences.length)) missingInputs.push('添加提示词引用的参考音频');
   } else if (mode === 'dual') {
     if (!quoteSpeaker || !quoteSpeaker2) missingInputs.push('为两个角色选择音色');
     if (!text.trim() || !text2.trim()) missingInputs.push('填写两个角色的台词');
@@ -693,8 +858,10 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   } else {
     if (!quoteSpeaker) missingInputs.push('选择音色');
     if (!canonicalSingleInput) missingInputs.push('输入文案');
+    if (segmentedLongText && audioFormat === 'wav') missingInputs.push('将输出格式改为 MP3 或 OGG');
+    if (segmentedLongText && !isTts3 && aigcTag) missingInputs.push('关闭数字水印');
   }
-  const quoteInputsReady = missingInputs.length === 0;
+  const quoteInputsReady = missingInputs.length === 0 && !loadingTemplateSource;
   const quoteInputKey = JSON.stringify(quotePayload);
   const quoteReady = voiceQuote?.key === quoteInputKey;
   useEffect(() => {
@@ -714,19 +881,22 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
         if (!confirmation || confirmation.credits !== result.data.quotedCredits) throw new Error('费用暂时无法确认，请重新读取');
         if (!controller.signal.aborted) setVoiceQuote({ key: quoteInputKey, credits: confirmation.credits,
           retailPrice: confirmation.credits / confirmation.creditsPerYuan, confirmation, reservationSeconds: result.data.reservationSeconds });
-      }).catch(error => { if (!controller.signal.aborted) setQuoteError(error instanceof Error ? error.message : '费用暂时无法读取'); });
+      }).catch(error => { if (!controller.signal.aborted) setQuoteError(error instanceof TypeError ? '费用暂时无法读取' : error instanceof Error ? error.message : '费用暂时无法读取'); });
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [mode, quoteInputsReady, quoteInputKey, identity.token, quoteRetry, enabledPricingModels]);
   const [emotion, setEmotion] = useState('none');
   const [emotionIntensity, setEmotionIntensity] = useState(0.5);
   const [silenceFinal, setSilenceFinal] = useState(0);
-  const [audioFormat, setAudioFormat] = useState<'mp3' | 'wav' | 'ogg_opus'>('mp3');
   const [sampleRate, setSampleRate] = useState<typeof SAMPLE_RATES[number]>(24000);
   const audioGenerationRates = seedAudioSampleRates(audioFormat);
-  const effectiveSampleRate = mode === 'audio-gen' && !audioGenerationRates.some(rate => rate === sampleRate)
+  const effectiveSampleRate = isTts3 && resolvedAudioFormat === 'ogg_opus' ? 48000 : mode === 'audio-gen' && !audioGenerationRates.some(rate => rate === sampleRate)
     ? audioFormat === 'ogg_opus' ? 48000 : 24000
     : sampleRate;
+  const audioBatchCount = mode === 'audio-gen' && !mediaTask ? audioOutputCount : 1;
+  const audioBatchKey = JSON.stringify([audioGenerationInput, audioBatchCount, audioFormat, effectiveSampleRate, speed, pitch, volume]);
+  const incompleteAudioBatch = audioBatch?.key === audioBatchKey && audioBatch.outputs.length < audioBatchCount ? audioBatch : null;
+  const audioRemainingCount = audioBatchCount - (incompleteAudioBatch?.outputs.length ?? 0);
   const [language, setLanguage] = useState('auto');
   const [dialect, setDialect] = useState('mandarin');
 
@@ -738,7 +908,6 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   const [filterMd, setFilterMd] = useState(false);
   const [filterEmoji, setFilterEmoji] = useState(false);
   const [latex, setLatex] = useState(false);
-  const [aigcTag, setAigcTag] = useState(false);
 
   const [voiceInstruction, setVoiceInstruction] = useState('');
   const [activeTab, setActiveTab] = useState<'role1' | 'role2'>('role1');
@@ -814,6 +983,31 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   }, [officialReload]);
 
   useEffect(() => {
+    if (!showSeedAudioCatalog) return;
+    const controller = new AbortController();
+    setArkCatalogLoading(true);
+    setArkCatalogError('');
+    void (async () => {
+      try {
+        const catalog = new URLSearchParams({ collection: ARK_SEED_AUDIO_MODEL, limit: '500' });
+        const response = await fetch('/api/voice/list?' + catalog, {
+          cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+        });
+        const result = await response.json();
+        if (!response.ok || result.success !== true || !Array.isArray(result.data?.voices)) throw new Error('REFERENCE_CATALOG_UNAVAILABLE');
+        if (!controller.signal.aborted) {
+          setArkPresetVoices(result.data.voices.map((voice: Voice) => ({ ...voice, id: voice.speakerId, tags: voice.tags || [] })));
+        }
+      } catch {
+        if (!controller.signal.aborted) setArkCatalogError('官方参考音色暂时无法读取。');
+      } finally {
+        if (!controller.signal.aborted) setArkCatalogLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [showSeedAudioCatalog, arkCatalogReload]);
+
+  useEffect(() => {
     let active = true;
     const controller = new AbortController();
     setUserVoicesLoading(true);
@@ -857,33 +1051,38 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
     { id: 'user', label: '我的定制音色', loading: userVoicesLoading, error: userVoicesError, onRetry: () => setUserVoicesReload(value => value + 1) },
   ];
 
-  const toggleFavorite = (speakerId:string) => { const voice=voices.find(v=>v.speakerId===speakerId); if(voice)void saveFavorite(voice); };
+  const toggleFavorite = (speakerId:string) => { const voice=[...voices, ...advanced.tts3Voices, ...arkPresetVoices].find(v=>v.speakerId===speakerId); if(voice)void saveFavorite(voice); };
 
-  // -------- 音色试听：点击头像播放/停止；快速切换时取消旧结果 --------
-  const handlePreviewVoice = async (speakerId: string, category: string) => {
-    setPreviewError(null);
-    const stopCurrent = () => {
-      const current = previewAudioRef.current;
-      if (!current) return;
-      current.pause();
-      current.onended = null;
-      current.onerror = null;
-      if (current.src.startsWith('blob:')) URL.revokeObjectURL(current.src);
-      current.src = '';
-      previewAudioRef.current = null;
-    };
-    const wasCurrent = previewingSpeaker === speakerId || previewLoading === speakerId;
+  const stopCurrentPreviewAudio = () => {
+    const current = previewAudioRef.current;
+    if (!current) return;
+    current.pause();
+    current.onended = null;
+    current.onerror = null;
+    if (current.src.startsWith('blob:')) URL.revokeObjectURL(current.src);
+    current.src = '';
+    previewAudioRef.current = null;
+  };
+  const stopVoicePreview = () => {
     previewSequenceRef.current += 1;
-    stopCurrent();
+    stopCurrentPreviewAudio();
     setPreviewingSpeaker(null);
     setPreviewLoading(null);
+  };
+
+  // 点击音色播放或暂停，快速切换时取消旧结果。
+  const handlePreviewVoice = async (speakerId: string, category: string) => {
+    setPreviewError(null);
+    const wasCurrent = previewingSpeaker === speakerId || previewLoading === speakerId;
+    stopVoicePreview();
     if (wasCurrent) return;
 
     const ticket = ++previewSequenceRef.current;
     setPreviewLoading(speakerId);
 
     try {
-      const { audioUrl } = await loadPreview(speakerId, category);
+      const demoUrl = advanced.tts3Voices.find(voice => voice.speakerId === speakerId)?.demoUrl;
+      const { audioUrl } = demoUrl ? { audioUrl: demoUrl } : await loadPreview(speakerId, category);
       if (ticket !== previewSequenceRef.current) {
         if (audioUrl.startsWith('blob:')) URL.revokeObjectURL(audioUrl);
         return;
@@ -933,7 +1132,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
       }
     } catch (err: unknown) {
       if (ticket !== previewSequenceRef.current) return;
-      stopCurrent();
+      stopCurrentPreviewAudio();
       setPreviewingSpeaker(null);
       const msg = err instanceof Error ? err.message : String(err);
       console.error('[Workspace Preview] error:', { speakerId, error: msg, errorName: err instanceof Error ? err.name : 'Unknown' });
@@ -975,17 +1174,17 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
     speechRate: speed,
     pitchRate: pitch,
     loudnessRate: volume,
-    format: audioFormat,
-    sampleRate,
+    format: resolvedAudioFormat,
+    sampleRate: effectiveSampleRate,
     emotion,
     emotionIntensity,
     silenceFinal,
-    language,
+    language: isTts3 ? 'auto' : language,
     dialect,
     voiceInstruction: voiceInstruction || undefined,
     subtitle,
-    subtitleTimestamp,
-    aigcTag,
+    subtitleTimestamp: isTts3 ? false : subtitleTimestamp,
+    aigcTag: isTts3 ? false : aigcTag,
     useCache,
     silenceSeg,
     latex,
@@ -995,9 +1194,9 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
   });
 
   // 单人模式：TTS流式合成
-  const acceptVoiceResult = (data: Record<string, any>) => {
-    setResult({
+  const readVoiceResult = (data: Record<string, any>): VoiceResult => ({
       audioUrl: String(data.audioUrl || ''),
+      artifacts: readVoiceArtifacts(data.artifacts),
       duration: Number(data.duration || 0),
       subtitles: data.subtitles,
       logId: data.logId,
@@ -1008,15 +1207,35 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
       retailPrice: Number(data.retailPrice || 0),
       warnings: Array.isArray(data.warnings) ? data.warnings.map(String) : [],
       asset: data.asset || null,
-    });
-  };
+  });
+  const acceptVoiceResult = (data: Record<string, any>) => setResult(readVoiceResult(data));
+
+  useEffect(() => {
+    if (!pendingTask) return;
+    setMode('audio-gen');
+    setMediaMode(pendingTask);
+  }, [pendingTask]);
+
+  useEffect(() => {
+    if (!mediaCompletion) return;
+    if ('result' in mediaCompletion) {
+      const completedTask = mediaCompletion.result.mediaTask;
+      if (isArkAudioTask(completedTask)) {
+        setMode('audio-gen');
+        setMediaMode(completedTask);
+      }
+      acceptVoiceResult(mediaCompletion.result);
+    }
+    else setError(mediaCompletion.error);
+    setHistoryRefreshRevision(value => value + 1);
+  }, [mediaCompletion]);
 
   const restoreHistoryGeneration = (item: VoiceGeneration) => {
     preloadHandledRef.current = preloadSpeaker;
     if (item.status === 'success') {
       setResult({
         audioUrl: item.outputAudioUrl || '', duration: item.outputDuration || 0,
-        generationId: item.id, cost: item.cost,
+        generationId: item.id, cost: item.cost, artifacts: item.artifacts,
         asset: item.outputAssetId ? { id: item.outputAssetId, contentType: item.outputContentType, size: item.outputFileSize } : null,
       });
       setHistoryRestoreNotice('已读取历史结果，可继续试听或下载。');
@@ -1028,16 +1247,23 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
       return;
     }
 
-    const restoredVoice = voices.find(voice => (
+    const retryTts3 = item.voiceModelId === TTS3_MODEL;
+    if (retryTts3 && !tts3Available) {
+      setHistoryRestoreNotice('TTS 3.0 当前无法重新合成，可先查看历史记录。');
+      return;
+    }
+    setPreferredTtsModel(retryTts3 ? TTS3_MODEL : 'tts');
+    const restoredVoice = (retryTts3 ? advanced.tts3Voices : voices).find(voice => (
       voice.name === item.voiceModelName
       || voice.speakerId === item.voiceModelName
       || voice.id === item.voiceModelName
     )) || null;
     setResult(null);
-    setModel('tts');
-    setMode('single');
-    setModeTexts(previous => ({ ...previous, single: item.inputText || '' }));
-    setSelectedVoice(restoredVoice);
+    const retryMode = (item.inputText?.length ?? 0) > (retryTts3 ? TTS3_MAX_TEXT : VOICE_SINGLE_TEXT_LIMIT) ? 'long-text' : 'single';
+    setMode(retryMode);
+    setModeTexts(previous => ({ ...previous, [retryMode]: item.inputText || '' }));
+    if (retryTts3) setSelectedTts3Voice(restoredVoice);
+    else setSelectedVoice(restoredVoice);
     const restoredSpeed = Number(item.speedRatio);
     if (Number.isFinite(restoredSpeed)) setSpeed(Math.min(100, Math.max(-50, restoredSpeed)));
     if (['mp3', 'wav', 'ogg_opus'].includes(item.outputFormat)) setAudioFormat(item.outputFormat as 'mp3' | 'wav' | 'ogg_opus');
@@ -1049,17 +1275,19 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
     window.requestAnimationFrame(() => document.getElementById('voice-synthesis-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
 
-  const submitVoiceRequest = async (scope: string, payload: Record<string, unknown>) => {
+  const submitVoiceRequest = async (scope: string, payload: Record<string, unknown>, batchSlot?: number) => {
     setHistoryRestoreNotice('');
     if (!isModeAvailable(scope)) throw new Error('当前模式暂不可用，请选择其他模式');
     if (!quoteReady || !voiceQuote) throw new Error('请等待本次费用确认后再合成');
     const fingerprint = await buildClientRequestFingerprint(payload);
-    const storageKey = workbenchUserStorageKey(`voice-workspace:${scope}`, identity.userId);
+    const storageKey = workbenchUserStorageKey(`voice-workspace:${scope}${batchSlot === undefined ? '' : ':batch:' + batchSlot}`, identity.userId);
     const attempt = resolveBrowserClientAttempt({
       storageKey,
       fingerprint,
       prefix: `voice-${scope}`,
     });
+    const trackedTask = scope === 'seed-audio' && isArkAudioTask(payload.mediaTask) ? payload.mediaTask : null;
+    if (trackedTask) trackAttempt(attempt.clientRequestId, trackedTask);
     const res = await fetch('/api/voice/tts', {
       method: 'POST',
       headers: {
@@ -1080,13 +1308,16 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
     }
     if (shouldReleaseVoiceAttempt(res, json)) {
       clearBrowserClientAttempt(storageKey, attempt.clientRequestId);
+      if (trackedTask && (res.status !== 202 || !json.success)) untrackAttempt(attempt.clientRequestId);
+    } else if (trackedTask && json.data?.upstreamSubmitted === false && !json.data?.requestId && res.status !== 409) {
+      untrackAttempt(attempt.clientRequestId);
     }
     setHistoryRefreshRevision(value => value + 1);
     return { res, json };
   };
 
   const handleSynthesize = async () => {
-    if (!selectedVoice || !canonicalSingleInput) {
+    if (!currentVoice || !canonicalSingleInput) {
       setError('请先选择音色并输入文本');
       return;
     }
@@ -1097,7 +1328,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
     try {
       const { res, json } = await submitVoiceRequest('single', {
         ...(useSsml ? { ssml: canonicalSingleInput } : { text: canonicalSingleInput }),
-        speaker: selectedVoice.speakerId || selectedVoice.id,
+        speaker: currentVoice.speakerId || currentVoice.id,
         ...buildBaseParams(),
       });
       if (!res.ok || !json.success) throw new Error(customerVoiceError(json.message, '合成暂未完成，请稍后重试'));
@@ -1139,14 +1370,13 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
     }
   };
 
-  // Current long-text delivery is synchronous and shares the API's 5,000-character limit.
   const handleLongTextSynthesize = async () => {
-    if (!selectedVoice || !text.trim()) {
+    if (!currentVoice || !text.trim()) {
       setError('请先选择音色并输入长文本');
       return;
     }
-    if (text.length > 5000) {
-      setError('长文本单次不超过 5000 字符');
+    if (text.trim().length > VOICE_LONG_TEXT_LIMIT) {
+      setError('长文配音单次最多 12,000 字符');
       return;
     }
     setSynthesizing(true);
@@ -1158,7 +1388,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
       const { res, json } = await submitVoiceRequest('long-text', {
         mode: 'long-text',
         text: text.trim(),
-        speaker: selectedVoice.speakerId || selectedVoice.id,
+        speaker: currentVoice.speakerId || currentVoice.id,
         ...buildBaseParams(),
       });
       if (!res.ok || !json.success) throw new Error(customerVoiceError(json.message, '长文本合成暂未完成，请稍后重试'));
@@ -1222,30 +1452,34 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
     }
   };
 
-  // 音频生成模式：Seed-Audio 1.0（参考音频 + 提示词）
+  // Seed Audio 1.5 音频生成。
   const handleAudioGen = async () => {
-    if (!audioGenText.trim()) {
-      setError('请输入提示词文案');
-      return;
-    }
-    if (audioGenLinks.length === 0) {
-      setError('请添加至少一个参考音频链接');
+    if (!quoteInputsReady) {
+      setError('请补齐当前音频任务的输入。');
       return;
     }
     setSynthesizing(true);
     setError('');
-    setResult(null);
+    const outputs = [...(incompleteAudioBatch?.outputs ?? [])];
+    setResult(outputs.at(-1) ?? null);
+    if (audioBatchCount > 1) setAudioBatch({ key: audioBatchKey, outputs: [...outputs] });
+    else setAudioBatch(null);
     try {
-      const { res, json } = await submitVoiceRequest('seed-audio', {
-        textPrompt: audioGenText.trim(),
-        references: audioGenLinks.map((item) => ({ assetId: item.assetId })),
-        model: 'seed-audio-1.0',
+      const payload = {
+        ...audioGenerationInput,
         format: audioFormat,
         sampleRate: effectiveSampleRate,
-      });
-      if (!res.ok || !json.success) throw new Error(customerVoiceError(json.message, '音频生成暂未完成，请稍后重试'));
-      const data = json.data || {};
-      acceptVoiceResult(data);
+        ...(!mediaTask ? { speechRate: speed, pitchRate: pitch, loudnessRate: volume } : {}),
+      };
+      for (let index = outputs.length; index < audioBatchCount; index += 1) {
+        const { res, json } = await submitVoiceRequest('seed-audio', payload, audioBatchCount > 1 ? index : undefined);
+        if (mediaTask && (res.status === 202 || res.status === 409 && json.data?.requestId)) return;
+        if (!res.ok || !json.success) throw new Error(customerVoiceError(json.message, '音频生成暂未完成，请稍后重试'));
+        const output = readVoiceResult(json.data || {});
+        outputs.push(output);
+        setResult(output);
+        if (audioBatchCount > 1) setAudioBatch({ key: audioBatchKey, outputs: [...outputs] });
+      }
     } catch (e: any) {
       setError(customerVoiceError(e?.message, '音频生成暂未完成，请稍后重试'));
     } finally {
@@ -1255,30 +1489,274 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
 
   // One visible model selection owns the actual request branch. Selecting a
   // mode never submits; the explicit generate button remains the only submit.
-  const handleSynthesisModelChange = (nextModel: 'tts' | 'audio') => {
-    handleSynthesisModeChange(nextModel === 'audio' ? 'audio-gen' : mode === 'audio-gen' ? 'single' : mode);
+  const handleSynthesisModelChange = (nextModel: VoiceWorkspaceModel) => {
+    if (synthesizing || pendingMedia || arrangingAudioPrompt || loadingMediaTemplate.current) return;
+    if (nextModel === 'tts' || nextModel === TTS3_MODEL) {
+      if (nextModel === TTS3_MODEL && !tts3Available) return;
+      if (nextModel === 'tts' && !enabledPricingModels?.includes('seed-tts-2.0')) return;
+      setPreferredTtsModel(nextModel);
+      setError('');
+      setResult(null);
+      setSearch('');
+      setCategory('全部');
+      if (mode !== 'long-text' && mode !== 'single') setMode('single');
+      return;
+    }
+    if (mode === 'audio-gen' && !mediaTask) return;
+    setMediaMode('describe');
+    if (mode === 'audio-gen') {
+      setError('');
+      setResult(null);
+    }
+    handleSynthesisModeChange('audio-gen');
   };
   const handleSynthesisModeChange = (nextMode: typeof mode) => {
-    if (synthesizing || nextMode === mode || !isModeAvailable(nextMode)) return;
+    if (synthesizing || pendingMedia || arrangingAudioPrompt || loadingMediaTemplate.current || nextMode === mode || (nextMode !== 'audio-gen' && !isModeAvailable(nextMode))) return;
     setResult(null);
     setHistoryRestoreNotice('');
     setError('');
     setMode(nextMode);
-    setModel(nextMode === 'audio-gen' ? 'audio' : 'tts');
   };
 
-  const basicVoiceControls = mode !== 'audio-gen' ? (
-    <div data-voice-basic-controls className={`grid gap-4 rounded-lg border border-[var(--vs-border)] bg-[var(--vs-surface)] px-3 py-2 ${mode === 'mix' ? 'grid-cols-2' : 'grid-cols-3'}`}>
+  const basicVoiceControls = (
+    <div data-voice-basic-controls role="group" aria-label="声音参数" className={`grid ${mode === 'mix' ? 'grid-cols-2' : 'grid-cols-3'}`}>
       <Slider label="语速" value={speed} onChange={setSpeed} min={-50} max={100} />
       {mode !== 'mix' && <Slider label="音调" value={pitch} onChange={setPitch} min={-12} max={12} />}
       <Slider label="音量" value={volume} onChange={setVolume} min={-50} max={100} />
     </div>
-  ) : null;
+  );
+
+  const tts3Categories = ['全部', '我的收藏', ...new Set(advanced.tts3Voices.flatMap(voice => voice.tags))];
+  const tts3Search = search.trim().toLowerCase();
+  const tts3Filtered = advanced.tts3Voices.filter(voice =>
+    (category === '全部' || (category === '我的收藏' ? favorites.has(voice.speakerId) : voice.tags.includes(category)))
+    && [voice.name, voice.speakerId, voice.description].some(value => value.toLowerCase().includes(tts3Search)));
+  const primaryVoicePicker = {
+    categories: isTts3 ? tts3Categories : categories,
+    filtered: isTts3 ? tts3Filtered : filteredVoices,
+    selected: currentVoice,
+    onSelect: isTts3 ? setSelectedTts3Voice : selectPrimaryVoice,
+    catalogSources: isTts3 ? [] : catalogSources,
+  };
+  const taskOptions = [
+    { id: 'single', label: '普通文字配音', icon: Mic2 },
+    { id: 'long-text', label: '长文配音', icon: FileText },
+    { id: 'dual', label: '双人对话', icon: MessagesSquare },
+  ] as const;
+  const ttsTaskLabel = isTts3 ? 'Doubao-TTS 3.0' : usesIclModel ? 'ICL 2.0 · 已授权音色' : 'Doubao-TTS 2.0 · ' + MODEL_VERSION_LABELS[defaultQuoteModel];
+  const taskGuide = {
+    'audio-gen': ['Seed Audio 1.5', ''],
+    single: [ttsTaskLabel, '在左侧选择音色，在右侧粘贴要读的文案。'],
+    'long-text': [ttsTaskLabel, '适合长旁白、有声书与完整讲稿。最多 12,000 字符，分段合成后交付一份音频。'],
+    dual: ['语音合成', '为两个角色分别选择音色并输入台词。'],
+    mix: ['TTS 1.0', '混合 2 至 3 种受支持的音色，再用混合音色朗读一段文字。'],
+  }[mode];
+  const selectArkVoice = (speakerId: string) => {
+    if (synthesizing || pendingMedia || arrangingAudioPrompt || loadingMediaTemplate.current) return;
+    if (editorScene) {
+      const speakerIds = [...editorScene.speakerIds];
+      speakerIds[sceneReferenceIndex] = speakerId;
+      setAppliedScene({ ...editorScene, speakerIds });
+    } else {
+      setArkSpeakerId(speakerId);
+    }
+    setArkVoiceSource('preset');
+    setError('');
+  };
+  const applySceneTemplate = (scene: VoiceAudioScene) => {
+    if (synthesizing || pendingMedia || arrangingAudioPrompt || loadingMediaTemplate.current) return;
+    if (audioGenText.trim() && audioGenText !== scene.prompt && !window.confirm('用「' + scene.title + '」替换当前完整提示词？')) return;
+    setMediaMode('describe');
+    setAppliedScene({ id: scene.id, title: scene.title, speakerIds: [...scene.speakerIds] });
+    setSceneReferenceIndex(0);
+    setNarrationVoiceSource(scene.referenceAudio ? 'reference' : scene.speakerIds.length ? 'preset' : 'prompt');
+    setAudioPromptStatus('');
+    setAudioPromptError('');
+    setAudioGenText(scene.prompt);
+    setAudioInputMode('raw');
+    setError('');
+    requestAnimationFrame(() => {
+      const editor = document.getElementById('voice-audio-prompt') as HTMLTextAreaElement | null;
+      editor?.scrollIntoView({ block: 'center' });
+      editor?.focus({ preventScroll: true });
+      editor?.setSelectionRange(0, 0);
+    });
+  };
+  const applyMediaTemplate = async (template: VoiceMediaTemplate) => {
+    if (synthesizing || pendingMedia || arrangingAudioPrompt || loadingMediaTemplate.current) return;
+    const draft = mediaTexts[template.mode]?.trim();
+    if (template.prompt && draft && draft !== template.prompt && !window.confirm('用「' + template.title + '」替换此任务的提示词？')) return;
+    const previousSource = mediaSources[template.mode];
+    const sourcePath = template.sourceFile ? seedAudioPreviewDirectory + template.sourceFile : undefined;
+    const subtitlePath = template.subtitleFile ? seedAudioPreviewDirectory + template.subtitleFile : undefined;
+    const useSample = sourcePath && (!previousSource || previousSource.templateFile);
+    const loadSample = useSample && previousSource?.templateFile !== sourcePath;
+    const loadSubtitle = useSample && subtitlePath && (!dubbingSubtitle || dubbingSubtitle.templateFile)
+      && dubbingSubtitle?.templateFile !== subtitlePath;
+    const referenceFiles = template.mode === 'video-voiceover' ? template.referenceFiles ?? [] : [];
+    const loadReferences = referenceFiles.some((reference, index) => videoVoiceLinks[index]?.templateFile !== seedAudioPreviewDirectory + reference.file);
+    setAppliedMediaTemplates(previous => ({ ...previous, [template.mode]: template }));
+    if (template.prompt) setMediaTexts(previous => ({ ...previous, [template.mode]: template.prompt }));
+    if (template.mode === 'video-voiceover') {
+      setVideoVoiceSource(referenceFiles.length ? 'reference' : 'prompt');
+      if (loadReferences || !referenceFiles.length) setVideoVoiceLinks([]);
+    }
+    if (template.language) setMediaLanguage(template.language);
+    if (template.subtitle !== undefined) setDubbingBySubtitle(template.subtitle);
+    if (template.mode === 'video-translation' && dubbingSubtitle?.templateFile && dubbingSubtitle.templateFile !== subtitlePath) {
+      setDubbingSubtitle(undefined);
+    }
+    if (loadSample) setMediaSources(previous => ({ ...previous, [template.mode]: undefined }));
+    setMediaMode(template.mode);
+    setResult(null);
+    setError('');
+    requestAnimationFrame(() => {
+      document.getElementById('voice-synthesis-editor')?.scrollIntoView({ block: 'start' });
+      document.getElementById('voice-audio-prompt')?.focus({ preventScroll: true });
+    });
+    if (!identity.token || !advanced.modelIds.includes(ARK_AUDIO_TASKS[template.mode].modelId) || (!loadSample && !loadSubtitle && !loadReferences)) return;
+    loadingMediaTemplate.current = true;
+    setLoadingTemplateSource(true);
+    try {
+      if (loadSample && sourcePath) {
+        const source = await uploadVoiceMedia(template.mode, identity.token, sourcePath, 'media');
+        setMediaSources(previous => ({ ...previous, [template.mode]: source }));
+      }
+      if (loadSubtitle && subtitlePath) {
+        const subtitle = await uploadVoiceMedia(template.mode, identity.token, subtitlePath, 'subtitle');
+        setDubbingSubtitle(subtitle);
+      }
+      if (loadReferences) {
+        const references: AudioGenReference[] = [];
+        for (const reference of referenceFiles) {
+          const templateFile = seedAudioPreviewDirectory + reference.file;
+          const response = await fetch(templateFile, { signal: AbortSignal.timeout(15_000) });
+          if (!response.ok) throw new Error('模板参考音频暂时无法读取，请重试。');
+          const audio = await response.blob();
+          const body = new FormData();
+          body.set('file', new File([audio], reference.file, { type: reference.file.endsWith('.wav') ? 'audio/wav' : 'audio/mpeg' }));
+          body.set('name', template.title + ' · ' + reference.name);
+          const uploaded = await fetch('/api/voice/upload?purpose=seed-audio', {
+            method: 'POST', headers: authHeaders, body, signal: AbortSignal.timeout(60_000),
+          });
+          const reply = await uploaded.json();
+          if (!uploaded.ok || !reply.success || !reply.voice?.id || !reply.voice?.url) throw new Error(reply.error || '模板参考音频载入失败，请重试。');
+          references.push({ assetId: String(reply.voice.id), url: String(reply.voice.url), name: String(reply.voice.name), source: 'upload', templateFile });
+        }
+        setVideoVoiceLinks(references);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '模板素材暂时无法载入，请重试。');
+    } finally {
+      loadingMediaTemplate.current = false;
+      setLoadingTemplateSource(false);
+    }
+  };
+  const arrangeAudioPrompt = async () => {
+    const script = (guidedNarration ? narration : audioGenText).trim();
+    if (arrangingAudioPrompt || !script || script.length > SPEECH_WAND_INPUT_LIMIT) return;
+    if (guidedNarration && audioGenText.trim() && !window.confirm('用这次优化结果更新完整提示词？原文案仍可返回查看。')) return;
+    const source = !guidedNarration && (editorScene || isStructuredSpeechPrompt(script)) ? 'prompt' : 'draft';
+    const input = { script, direction: guidedNarration ? audioDirection : '', hasReferenceVoice: audioGenReferences.length > 0,
+      referenceCount: audioGenReferences.length, layout: speechLayout, source } as const;
+    const storageKey = workbenchUserStorageKey('voice-workspace:speech-direction', identity.userId);
+    setAudioPromptError('');
+    setAudioPromptStatus('');
+    setArrangingAudioPrompt(true);
+    try {
+      const attempt = resolveBrowserClientAttempt({
+        storageKey, fingerprint: await buildClientRequestFingerprint(input), prefix: 'voice-speech-direction',
+      });
+      const response = await fetch('/api/tools/creative-plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        signal: AbortSignal.timeout(120000),
+        body: JSON.stringify({ operation: 'speech-direction', clientRequestId: attempt.clientRequestId, input }),
+      });
+      const reply = await response.json();
+      if (response.status < 500 && response.status !== 409) clearBrowserClientAttempt(storageKey, attempt.clientRequestId);
+      if (!response.ok || !reply.ok) throw new Error(reply.error || '提示词编排暂未完成，已保留原稿。');
+      const { prompt: draft, layout, inferred, planner } = reply.result ?? {};
+      if (typeof draft !== 'string' || !draft.trim()) throw new Error('模型未返回可用提示词，原稿已保留。');
+      if (draft.length > maxAudioPromptLength) throw new Error('编排结果超出 10,000 字符，请先缩短声音要求。');
+      if (source === 'draft') {
+        setAppliedScene(null);
+        setSceneReferenceIndex(0);
+        if (arkVoiceSource === 'preset' && !input.referenceCount) setArkVoiceSource('prompt');
+      }
+      setAudioGenText(draft);
+      setAudioInputMode('raw');
+      setAudioPromptStatus(planner === 'basic' ? '文字模型返回格式异常，已用基础规则整理，原稿仍可查看。'
+        : layout === 'existing' ? '已优化表演说明，原提示词和音色引用已保留。'
+        : layout === 'dual' ? inferred ? '已按文案顺序分配两位说话人，可逐段核对台词。'
+          : '已整理为双人对话，可逐段核对说话人和台词。'
+        : '已整理为单人口播，可核对原台词和声音要求。');
+      requestAnimationFrame(() => document.getElementById('voice-audio-prompt')?.focus());
+    } catch (error) {
+      setAudioPromptError(error instanceof Error && error.name !== 'TimeoutError' ? error.message : '提示词编排超时，原稿已保留，可重试。');
+    } finally {
+      setArrangingAudioPrompt(false);
+    }
+  };
+  const clearSceneTemplate = () => {
+    if (!editorScene || !window.confirm('清空当前场景提示词和模板音色？')) return;
+    setAppliedScene(null);
+    setAudioPromptStatus('');
+    setAudioPromptError('');
+    setSceneReferenceIndex(0);
+    setAudioGenText('');
+    setArkVoiceSource('prompt');
+    setError('');
+  };
+
+  const synthesisActions = (
+          <div data-voice-output-region className="vs-synthesis-actions">
+            <div className="vs-action-status">
+            {mode === 'dual' && selectedVoice && selectedVoice2 && <p className="text-xs text-[var(--vs-text-secondary)]">
+              角色一 {firstRoleUsesIcl ? '已有授权音色（ICL 2.0）' : MODEL_VERSION_LABELS[defaultQuoteModel]}
+              {' · '}角色二 {secondRoleUsesIcl ? '已有授权音色（ICL 2.0）' : MODEL_VERSION_LABELS[defaultQuoteModel]}
+            </p>}
+            <div id="voice-synthesis-fee" data-voice-fee-state={pricingError ? 'model-error' : enabledPricingModels === null ? 'model-loading' : !isModeAvailable(mode) ? 'mode-unavailable' : !quoteInputsReady ? 'incomplete' : quoteError ? 'quote-error' : !quoteReady ? 'quoting' : 'ready'} aria-live="polite">
+              {pricingError ? <span role="alert">模型信息暂时无法读取，恢复后再核算本次费用。 <button type="button" className="text-[var(--vs-primary)] underline" onClick={() => setPricingReload(value => value + 1)}>重新读取模型</button></span>
+                : enabledPricingModels === null ? '正在读取可用模型，读取后核算本次费用…'
+                : !isModeAvailable(mode) ? (mode === 'audio-gen' ? 'Seed Audio 1.5 尚未启用计价。' : '当前模式暂不可用，暂不核算费用；已填写的文案和音色会保留。')
+                : loadingTemplateSource ? '正在载入模板素材…'
+                : !quoteInputsReady ? `请${missingInputs.join('并')}。` : quoteError ? <span role="alert">{quoteError} <button type="button" className="underline" onClick={() => setQuoteRetry(value => value + 1)}>重新读取费用</button></span> : !quoteReady ? '正在核算本次费用…' : <><strong className="text-[var(--vs-text)]">{`${voiceQuote!.reservationSeconds ? '本次预留' : '本次预计'} ${voiceQuote!.credits * audioRemainingCount} 积分（¥${(voiceQuote!.retailPrice * audioRemainingCount).toFixed(2)}）`}</strong><p>{voiceQuote!.reservationSeconds ? `${audioBatchCount > 1 ? '待生成 ' + audioRemainingCount + ' 份，每份' : '先'}按最长 ${voiceQuote!.reservationSeconds} 秒预留积分，完成后按原始生成时长结算，多余积分自动退回。` : mode === 'dual' ? '按两个角色各自的文案计费，失败角色费用自动退回。' : '按本次文案计费，合成失败自动退回积分。'}</p></>}
+            </div>
+              {pendingMedia && <p role="status">音频任务正在处理。刷新后仍可在生成历史查看。</p>}
+              {synthesizing && audioBatchCount > 1 && <p role="status">已生成 {audioBatch?.outputs.length ?? 0} / {audioBatchCount} 份</p>}
+              {error && !pendingMedia && <p className="vs-action-error" role="alert">{error}</p>}
+              {result && <a className="vs-result-link" href="#voice-synthesis-result">查看合成结果</a>}
+            </div>
+              <button
+                type="button"
+                className="vs-synthesis-submit"
+                aria-describedby="voice-synthesis-fee"
+                aria-busy={synthesizing || Boolean(pendingMedia)}
+                onClick={
+                  mode === 'single' ? handleSynthesize :
+                  mode === 'dual' ? handleDualSynthesize :
+                  mode === 'long-text' ? handleLongTextSynthesize :
+                  mode === 'mix' ? handleMixSynthesize :
+                  handleAudioGen
+                }
+                disabled={synthesizing || arrangingAudioPrompt || Boolean(pendingMedia) || !quoteReady || !isModeAvailable(mode) || (!currentVoice && mode !== 'mix' && mode !== 'audio-gen') || (mode === 'audio-gen' && !quoteInputsReady)}
+              >
+                {synthesizing || pendingMedia
+                  ? <LoaderCircle size={18} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                  : <Play size={18} fill="currentColor" aria-hidden="true" />}
+                {pendingMedia ? '后台处理中…' : synthesizing ? '正在提交…' : mode === 'audio-gen' && mediaTask ? '开始' + mediaTask.label :
+                  incompleteAudioBatch?.outputs.length ? '继续生成剩余音频' : SYNTHESIS_ACTION_LABELS[mode]}
+              </button>
+            </div>
+  );
 
   // -------- 主渲染 --------
 
   return (
-    <div data-voice-workspace="synthesis" data-synthesis-mode={mode} className="secondary-workbench voice-studio-root bg-[var(--vs-bg)] text-[var(--vs-text)]">
+    <div data-voice-workspace="synthesis" data-synthesis-mode={mode} data-seed-narration={(mode === 'audio-gen' && isNarrationComposer) || undefined}
+      data-seed-reference-layout={showSeedAudioCatalog || undefined}
+      className="secondary-workbench voice-studio-root bg-[var(--vs-bg)] text-[var(--vs-text)]">
       <ReferenceAudioChargeConfirm
         open={showAudioGenChargeConfirm}
         priceLabel={referenceAudioGate.priceLabel}
@@ -1288,12 +1766,19 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
       />
       <div className="vs-page-container">
         <div data-voice-workspace-intro className="vs-page-intro">
-          <div aria-hidden="true" className="vs-record-art" />
           <div className="vs-page-hero">
             <h1 className="vs-page-title">语音合成工作台</h1>
-            <p className="vs-page-description">
-              基于火山引擎 <span className="text-[var(--vs-primary)] font-semibold">Seed-TTS 2.0</span> / <span className="text-[var(--vs-primary)] font-semibold">Seed-Audio 1.0</span> · 高保真智能语音合成
-            </p>
+            <VoiceWorkspaceModelMenu
+              value={mode === 'audio-gen' ? ARK_SEED_AUDIO_MODEL : isTts3 ? TTS3_MODEL : 'tts'}
+              mixing={mode === 'mix'}
+              busy={synthesizing || Boolean(pendingMedia)}
+              ttsAvailable={enabledPricingModels?.includes('seed-tts-2.0') === true}
+              tts3Available={tts3Available}
+              onChange={handleSynthesisModelChange}
+            />
+          </div>
+          <div className="vs-workspace-usage">
+            <VoiceWorkspaceUsage key={identity.userId} token={auth?.token} refreshKey={`${result?.generationId ?? ''}:${historyRefreshRevision}`} />
           </div>
           <div className="vs-history-flyout" title="生成历史">
             <span className="vs-history-flyout-icon" aria-hidden="true"><History /></span>
@@ -1316,7 +1801,172 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
             && <p role="status">部分定制音色的授权状态暂时无法核对。</p>}
           {enabledPricingModels !== null && !isModeAvailable(mode) && <p role="status">当前模式暂不可用，请选择其他模式；已有历史仍可查看。</p>}
         </div>
+        <div className="vs-task-header">
+        <div className="vs-voice-task-switcher">
+          <div data-voice-mode-picker className="vs-task-options" role="group" aria-label="语音任务">
+            {taskOptions.map(({ id, label, icon: Icon }) => (
+              <button type="button" key={id} aria-pressed={mode === id}
+                disabled={synthesizing || Boolean(pendingMedia) || !isModeAvailable(id)}
+                onClick={() => handleSynthesisModeChange(id)}>
+                <Icon size={16} aria-hidden="true" />{label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="vs-task-intro">
+          {mode === 'audio-gen' && <h2>{mediaTask ? mediaTask.label : '描述式音频'}</h2>}
+          <p><strong>{taskGuide[0]}</strong>{!(mode === 'audio-gen' && mediaMode === 'describe') && <span>{mode === 'audio-gen' && mediaMode === 'video-voiceover' ? '上传已有视频，写出台词、人物表演和场景音要求。'
+            : mode === 'audio-gen' && mediaMode === 'video-translation' ? '上传有原声的视频，可自动翻译或按已译字幕配音。'
+            : mode === 'audio-gen' && mediaMode === 'audio-separation' ? '上传一段混音，说明每条音轨要保留什么声音。' : taskGuide[1]}</span>}</p>
+        </div>
+        <VoiceStudioArtwork variant={mode === 'dual' ? 'imitation' : 'synthesis'} />
+        </div>
         <div id="voice-synthesis-editor" data-voice-editor className="vs-synthesis-editor grid scroll-mt-6 grid-cols-1 gap-4">
+          <aside id="voice-audio-configuration" data-voice-configuration className="vs-configuration-panel"
+            hidden={mode === 'audio-gen' && !usesReferenceTools}>
+          {mode === 'audio-gen' && usesReferenceTools && (
+            <>
+              <div className="vs-compact-controls vs-audio-voice-setting">
+                <span id="vs-ark-voice-label" className="vs-control-label">音色来源</span>
+                <div role="group" aria-labelledby="vs-ark-voice-label" className="vs-mode-options vs-voice-source-options">
+                  {([
+                    ['prompt', '按描述配音'],
+                    ['preset', '官方音色'],
+                    ['reference', '参考音频'],
+                  ] as const).map(([source, label]) => (
+                    <button
+                      key={source}
+                      type="button"
+                      className="vs-mode-option"
+                      aria-pressed={arkVoiceSource === source}
+                      disabled={synthesizing || Boolean(pendingMedia)}
+                      onClick={() => { setArkVoiceSource(source); setError(''); }}
+                    >{label}</button>
+                  ))}
+                </div>
+                {arkVoiceSource === 'prompt' && <p>{isNarrationComposer
+                  ? '模型按提示词为角色配音。选择官方音色可为下一次生成添加引用。'
+                  : '在提示词里指定声线、口音和语气。'}</p>}
+                {arkVoiceSource === 'preset' && isNarrationComposer && <p>{editorScene
+                  ? (activeSpeakerIds.length
+                    ? '点选音色会替换下一次生成的 @音频' + (sceneReferenceIndex + 1) + '。可在编辑器选择要更换的引用。'
+                    : '选择下方音色，为下一次生成添加 @音频1。')
+                  : arkPresetVoice ? '已绑定为 @音频1。填写口播文案即可生成。' : '选择下方音色，工作台会把它写进生成要求。'}</p>}
+                {useAudioGenReference && <p><button type="button" disabled={synthesizing || uploadingAudio || extractingAudio || Boolean(pendingMedia)}
+                  onClick={() => fileInputRef.current?.click()}>上传参考音频（MP3 或 WAV）</button></p>}
+              </div>
+              {(isNarrationComposer || arkVoiceSource === 'preset') && <VoicePickerCard
+                title="官方参考音色库"
+                icon={<Music2 className="h-5 w-5" />}
+                searchVal={arkSearch}
+                onSearch={setArkSearch}
+                catVal={arkCategory}
+                onCat={setArkCategory}
+                categories={arkCategories}
+                filtered={filteredArkVoices}
+                selected={arkVoiceSource === 'preset' ? arkPresetVoice ?? null : null}
+                onSelect={voice => selectArkVoice(voice.speakerId)}
+                favorites={favorites}
+                onToggleFavorite={toggleFavorite}
+                onPreview={handlePreviewVoice}
+                previewingSpeaker={previewingSpeaker}
+                previewLoading={previewLoading}
+                previewError={previewError}
+                catalogSources={[{ id: 'official', label: '官方参考音色', loading: arkCatalogLoading,
+                  error: arkCatalogError, onRetry: () => setArkCatalogReload(value => value + 1) }]}
+                totalCount={arkCatalogLoading || arkCatalogError ? undefined : arkPresetVoices.length}
+                h="vs-voice-catalog vs-ark-voice-catalog"
+              />}
+            </>
+          )}
+          {(mode !== 'audio-gen' || !mediaTask) && (
+            <div className="vs-compact-controls">
+              <div className="vs-basic-section">{basicVoiceControls}</div>
+            </div>
+          )}
+
+          {/* 主要输入：音色选择 */}
+          {mode === 'single' && (
+            <VoicePickerCard
+              title="选择音色"
+              icon={<Music2 className="h-5 w-5" />}
+              searchVal={search}
+              onSearch={setSearch}
+              catVal={category}
+              onCat={setCategory}
+              {...primaryVoicePicker}
+              favorites={favorites}
+              onToggleFavorite={toggleFavorite}
+              onPreview={handlePreviewVoice}
+              previewingSpeaker={previewingSpeaker}
+              previewLoading={previewLoading}
+              previewError={previewError}
+              h="vs-voice-catalog"
+            />
+          )}
+          {mode === 'dual' && (
+            <div className="vs-dual-catalogs flex flex-col gap-3 min-h-0">
+              <VoicePickerCard
+                title="角色一 音色"
+                icon={<Mic2 className="h-5 w-5" />}
+                searchVal={search}
+                onSearch={setSearch}
+                catVal={category}
+                onCat={setCategory}
+                categories={categories}
+                filtered={filteredVoices}
+                selected={selectedVoice}
+                onSelect={selectPrimaryVoice}
+                favorites={favorites}
+                onToggleFavorite={toggleFavorite}
+                onPreview={handlePreviewVoice}
+                previewingSpeaker={previewingSpeaker}
+                previewLoading={previewLoading}
+                previewError={previewError}
+                catalogSources={catalogSources}
+                h="vs-voice-catalog"
+              />
+              <VoicePickerCard
+                title="角色二 音色"
+                icon={<AudioLines className="h-5 w-5" />}
+                searchVal={search2}
+                onSearch={setSearch2}
+                catVal={category2}
+                onCat={setCategory2}
+                categories={categories}
+                filtered={filteredVoices2}
+                selected={selectedVoice2}
+                onSelect={setSelectedVoice2}
+                favorites={favorites}
+                onToggleFavorite={toggleFavorite}
+                onPreview={handlePreviewVoice}
+                previewingSpeaker={previewingSpeaker}
+                previewLoading={previewLoading}
+                previewError={previewError}
+                catalogSources={catalogSources}
+                h="vs-voice-catalog"
+              />
+            </div>
+          )}
+          {mode === 'long-text' && (
+            <VoicePickerCard
+              title="选择音色"
+              icon={<Music2 className="h-5 w-5" />}
+              searchVal={search}
+              onSearch={setSearch}
+              catVal={category}
+              onCat={setCategory}
+              {...primaryVoicePicker}
+              favorites={favorites}
+              onToggleFavorite={toggleFavorite}
+              onPreview={handlePreviewVoice}
+              previewingSpeaker={previewingSpeaker}
+              previewLoading={previewLoading}
+              previewError={previewError}
+              h="vs-voice-catalog"
+            />
+          )}
+          </aside>
           <div className="vs-writing-column flex flex-col gap-4 min-w-0">
           {/* 主要输入：合成文案与参考音频 */}
           <div className="vs-compose-panel">
@@ -1324,13 +1974,13 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
             {/* 单人模式文本输入 */}
             {mode === 'single' && (
               <TextInputCard
-                title="输入文本"
+                title="口播文案"
                 icon={<PencilLine className="h-5 w-5" />}
                 value={useSsml ? ssml : text}
                 onChange={useSsml ? setSsml : setText}
-                maxLen={5000}
+                maxLen={isTts3 ? TTS3_MAX_TEXT : VOICE_SINGLE_TEXT_LIMIT}
                 h="h-[400px]"
-                placeholder={useSsml ? '<speak>输入 SSML 内容...</speak>' : '输入要合成的文本内容...'}
+                placeholder={useSsml ? '<speak>输入 SSML 内容...</speak>' : '粘贴要逐字读出的文案。'}
               ></TextInputCard>
             )}
 
@@ -1374,13 +2024,13 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
             {/* 长文本同步输入 */}
             {mode === 'long-text' && (
               <TextInputCard
-                title="长文本输入（同步合成）"
+                title="长文正文"
                 icon={<FileText className="h-5 w-5" />}
                 value={text}
                 onChange={setText}
-                maxLen={5000}
+                maxLen={VOICE_LONG_TEXT_LIMIT}
                 h="h-[400px]"
-                placeholder="单次最多 5000 字符，提交后请在当前页面等待合成结果。更长内容请拆分后分次合成。&#10;请在此处粘贴或输入长文本内容..."
+                placeholder="粘贴有声书、长旁白或完整讲稿。单次最多 12,000 字符，系统分段处理并交付一份音频。"
               ></TextInputCard>
             )}
 
@@ -1469,120 +2119,122 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
 
             {/* 音频生成模式 */}
             {mode === 'audio-gen' && (
-              <div className="flex flex-col gap-5 flex-1 min-h-0">
-                <div className="bg-[var(--vs-card)] border border-[var(--vs-border)] rounded-2xl overflow-hidden">
-                  <div className="px-5 py-3 flex items-center gap-2 border-b border-[var(--vs-border)]">
-                    <Clapperboard className="h-5 w-5" />
-                    <span className="font-medium text-[var(--vs-text)]">参考音频来源</span>
-                    <span className="text-xs text-[var(--vs-text-secondary)]">粘贴抖音/小红书链接自动提取</span>
-                  </div>
-                  <div className="p-5 space-y-3">
-                    <div className="flex gap-3">
-                      <input
-                        className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--vs-surface)] border border-[var(--vs-border)] text-[var(--vs-text)] placeholder-[var(--vs-text-secondary)] text-sm focus:outline-none"
-                        placeholder="粘贴抖音或小红书分享链接..."
-                        aria-describedby="voice-audio-reference-help"
-                        value={audioGenLinkInput}
-                        onChange={e => setAudioGenLinkInput(e.target.value)}
-                        onKeyDown={e => { if (e.key === 'Enter') requestAudioGenLink(); }}
-                      />
-                      <Button variant="primary" data-workbench-action="secondary" size="md" onClick={requestAudioGenLink} disabled={extractingAudio || !referenceAudioGate.ready || !audioGenLinkInput.trim()}>
-                        {extractingAudio ? '提取中...' : '添加'}
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="md"
-                        onClick={() => fileInputRef.current?.click()}
-                        disabled={uploadingAudio}
-                      >
-                        {uploadingAudio ? '上传中...' : '上传音频'}
-                      </Button>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/x-wav"
-                        className="hidden"
-                        onChange={e => { const f = e.target.files?.[0]; if (f) handleUploadAudio(f); }}
-                      />
-                    </div>
-                    <ReferenceAudioRuntimeStatus gate={referenceAudioGate} />
-                    {audioGenLinks.length === 0 && <p id="voice-audio-reference-help" className="text-sm text-[var(--vs-text-muted)]">请先添加参考音频，再输入提示词生成音频。</p>}
-                    {audioGenLinks.length > 0 && (
-                      <div className="grid gap-3 md:grid-cols-2">
-                        {audioGenLinks.map((reference, i) => (
-                          <div key={reference.assetId} className="rounded-xl border border-[var(--vs-primary)]/25 bg-[var(--vs-primary)]/5 p-3 text-sm">
-                            <div className="mb-2 flex items-center justify-between gap-3">
-                              <div className="min-w-0">
-                                <p className="truncate font-semibold text-[var(--vs-text)]" title={reference.name}>{reference.name}</p>
-                                <p className="text-xs text-[var(--vs-text-muted)]">参考音频 {i + 1} · 已保存 · 可试听</p>
-                              </div>
-                            <button
-                              type="button"
-                              onClick={() => removeAudioGenLink(i)}
-                                aria-label={`移除参考音频 ${i + 1}`}
-                                className="rounded-lg px-2 py-1 text-[var(--vs-text-secondary)] transition-colors hover:bg-red-500/10 hover:text-red-400"
-                            >
-                                移除
-                            </button>
-                            </div>
-                            <AudioPlayer audioUrl={reference.url} />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <TextInputCard
-                  title="提示词 / 文案"
-                  icon={<PencilLine className="h-5 w-5" />}
-                  value={audioGenText}
-                  onChange={setAudioGenText}
-                  maxLen={3000}
-                  h="flex-1 min-h-[220px]"
-                  placeholder="@音频1 请用参考音频中的音色和情感风格，说出以下文案：&#10;&#10;今天的天气很好，我们一起出去走走吧。"
+              <div className="vs-audio-editor-body">
+                <VoiceMediaTaskSwitcher mode={mediaMode} busy={synthesizing || arrangingAudioPrompt || Boolean(pendingMedia) || loadingTemplateSource}
+                  setMode={next => { setMediaMode(next); setError(''); setResult(null); }} />
+                {mediaTask && appliedMediaTemplates[mediaMode] && <div className="vs-audio-scene-applied" aria-live="polite">
+                  <span>已套用 <strong>{appliedMediaTemplates[mediaMode].title}</strong></span>
+                  <a href="#voice-audio-showcase">声音场景模板</a>
+                </div>}
+                {mediaTask && mediaMode !== 'describe' && <VoiceMediaInput key={mediaMode} task={mediaMode} token={identity.token}
+                  source={mediaSource} onSource={source => setMediaSources(previous => ({ ...previous, [mediaMode]: source }))}
+                  available={isModeAvailable(mode)}
+                  exampleSource={appliedMediaTemplates[mediaMode]?.sourceFile ? seedAudioPreviewDirectory + appliedMediaTemplates[mediaMode].sourceFile : undefined}
+                  exampleSubtitle={appliedMediaTemplates[mediaMode]?.subtitleFile ? seedAudioPreviewDirectory + appliedMediaTemplates[mediaMode].subtitleFile : undefined}
+                  language={mediaLanguage} onLanguage={setMediaLanguage}
+                  dubbing={{ useSubtitle: dubbingBySubtitle, onUseSubtitle: setDubbingBySubtitle, subtitle: dubbingSubtitle, onSubtitle: setDubbingSubtitle }}
+                  busy={synthesizing || Boolean(pendingMedia) || loadingTemplateSource} />}
+                {needsMediaText ? <VoiceAudioComposer
+                  prompt={editorPrompt}
+                  onChange={setPrompt}
+                  hideReferenceTools={!usesReferenceTools}
+                  maxLength={maxAudioPromptLength}
+                  narration={isNarrationComposer ? {
+                    mode: audioInputMode,
+                    layout: speechLayout,
+                    onLayoutChange: setSpeechLayout,
+                    onArrange: arrangeAudioPrompt,
+                    arranging: arrangingAudioPrompt,
+                    arrangementError: audioPromptError,
+                    arrangementStatus: audioPromptStatus,
+                    onReturn: () => setAudioInputMode('guided'),
+                    onEditPrompt: () => {
+                      if (guidedNarration && !audioGenText.trim() && narration.trim() && speechLayout !== 'dual') {
+                        composeAudioPrompt();
+                        return;
+                      }
+                      setAudioInputMode('raw');
+                      requestAnimationFrame(() => document.getElementById('voice-audio-prompt')?.focus());
+                    },
+                    script: narration,
+                    onScriptChange: setNarration,
+                    onReuse: !narration && modeTexts.single?.trim() ? () => setNarration(modeTexts.single ?? '') : undefined,
+                    submittedPrompt: prompt,
+                  } : undefined}
+                  placeholder={mediaMode === 'audio-separation' ? '例如：把人声、环境音和背景音乐各分成一条音轨。'
+                    : mediaMode === 'video-voiceover' ? '例如：在人物转身时读出台词，并保留街道背景声。写明台词及开始时间。'
+                    : usesPresetNarration
+                      ? '例如：用 @音频1 的音色，在 [0.0s:5.0s] 说：「窗外开始下雪了。」语速自然，无配乐。'
+                      : '例如：在 [0.0s:5.0s] 用温和的普通话说：「窗外开始下雪了。」保留轻微风声，无配乐。'}
+                  references={audioGenLinks}
+                  referenceCount={audioGenReferences.length}
+                  outputCount={isNarrationComposer ? { value: audioOutputCount, onChange: setAudioOutputCount } : undefined}
+                  presetVoiceNames={isNarrationComposer ? presetVoiceNames : []}
+                  scene={editorScene ? {
+                    title: editorScene.title,
+                    voiceSource: arkVoiceSource,
+                    onClear: clearSceneTemplate,
+                    onChooseVoice: index => {
+                      setSceneReferenceIndex(index);
+                      const search = document.querySelector<HTMLInputElement>('#voice-audio-configuration input[type="search"], #voice-audio-configuration input');
+                      search?.focus();
+                    },
+                  } : undefined}
+                  maxReferences={maxReferences}
+                  onUpload={() => fileInputRef.current?.click()}
+                  onReference={() => setArkVoiceSource('reference')}
+                  uploading={uploadingAudio || extractingAudio}
+                  busy={synthesizing || arrangingAudioPrompt || Boolean(pendingMedia)}
+                  supportsTimeRange={mediaMode !== 'audio-separation'}
+                >
+                  {synthesisActions}
+                </VoiceAudioComposer> : <div className="vs-audio-composer">{synthesisActions}</div>}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="audio/mpeg,audio/mp3,audio/wav,audio/x-wav"
+                  hidden
+                  onChange={e => { const file = e.target.files?.[0]; if (file) void handleUploadAudio(file); }}
                 />
+                {usesReferenceTools && <section id="voice-reference-audio" className="vs-audio-reference-panel" aria-labelledby="voice-reference-link-title">
+                  <h2 id="voice-reference-link-title">从分享链接提取参考音频</h2>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      className="min-w-0 flex-1 px-3 py-2 rounded-lg bg-[var(--vs-surface)] border border-[var(--vs-border)]"
+                      aria-label="抖音或小红书分享链接"
+                      placeholder="粘贴抖音或小红书分享链接"
+                      value={audioGenLinkInput}
+                      onChange={event => setAudioGenLinkInput(event.target.value)}
+                      onKeyDown={event => { if (event.key === 'Enter') requestAudioGenLink(); }}
+                    />
+                    <Button variant="secondary" size="md" onClick={requestAudioGenLink}
+                      disabled={synthesizing || uploadingAudio || extractingAudio || !referenceAudioGate.ready || !audioGenLinkInput.trim()}>
+                      {extractingAudio ? '正在提取…' : '提取音频'}
+                    </Button>
+                  </div>
+                  <ReferenceAudioRuntimeStatus gate={referenceAudioGate} />
+                  {audioGenLinks.length > 0 && (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {audioGenLinks.map((reference, i) => (
+                        <div key={reference.assetId} className="vs-audio-reference-item">
+                          <div className="mb-2 flex items-center justify-between gap-2">
+                            <p className="truncate text-sm" title={reference.name}>音频 {i + 1} · {reference.name}</p>
+                            <button type="button" aria-label={'移除参考音频 ' + (i + 1)}
+                              disabled={synthesizing} onClick={() => removeAudioGenLink(i)}>移除</button>
+                          </div>
+                          <AudioPlayer audioUrl={reference.url} />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>}
               </div>
             )}
           </div>
 
-          <div data-voice-output-region className="vs-synthesis-actions">
-            <div className="vs-action-status">
-            {mode === 'dual' && selectedVoice && selectedVoice2 && <p className="text-xs text-[var(--vs-text-secondary)]">
-              角色一 {firstRoleUsesIcl ? '已有授权音色（ICL 2.0）' : MODEL_VERSION_LABELS[defaultQuoteModel]}
-              {' · '}角色二 {secondRoleUsesIcl ? '已有授权音色（ICL 2.0）' : MODEL_VERSION_LABELS[defaultQuoteModel]}
-            </p>}
-            <div id="voice-synthesis-fee" data-voice-fee-state={pricingError ? 'model-error' : enabledPricingModels === null ? 'model-loading' : !isModeAvailable(mode) ? 'mode-unavailable' : !quoteInputsReady ? 'incomplete' : quoteError ? 'quote-error' : !quoteReady ? 'quoting' : 'ready'} aria-live="polite">
-              {pricingError ? <span role="alert">模型信息暂时无法读取，恢复后再核算本次费用。 <button type="button" className="text-[var(--vs-primary)] underline" onClick={() => setPricingReload(value => value + 1)}>重新读取模型</button></span>
-                : enabledPricingModels === null ? '正在读取可用模型，读取后核算本次费用…'
-                : !isModeAvailable(mode) ? '当前模式暂不可用，暂不核算费用；已填写的文案和音色会保留。'
-                : !quoteInputsReady ? `请${missingInputs.join('并')}。` : quoteError ? <span role="alert">{quoteError} <button type="button" className="underline" onClick={() => setQuoteRetry(value => value + 1)}>重新读取费用</button></span> : !quoteReady ? '正在核算本次费用…' : <><strong className="text-[var(--vs-text)]">{`${voiceQuote!.reservationSeconds ? '本次预留' : '本次预计'} ${voiceQuote!.credits} 积分（¥${voiceQuote!.retailPrice.toFixed(2)}）`}</strong><p>{voiceQuote!.reservationSeconds ? '先按最长120秒预留积分，完成后按原始生成时长结算，多余积分自动退回。' : mode === 'dual' ? '按两个角色各自的文案计费，失败角色费用自动退回。' : '按本次文案计费，合成失败自动退回积分。'}</p></>}
-            </div>
-              {error && <p className="vs-action-error" role="alert">{error}</p>}
-              {result && <a className="vs-result-link" href="#voice-synthesis-result">查看合成结果</a>}
-            </div>
-              <button
-                type="button"
-                className="vs-synthesis-submit"
-                aria-describedby="voice-synthesis-fee"
-                aria-busy={synthesizing}
-                onClick={
-                  mode === 'single' ? handleSynthesize :
-                  mode === 'dual' ? handleDualSynthesize :
-                  mode === 'long-text' ? handleLongTextSynthesize :
-                  mode === 'mix' ? handleMixSynthesize :
-                  handleAudioGen
-                }
-                disabled={synthesizing || !quoteReady || !isModeAvailable(mode) || (!selectedVoice && mode !== 'mix' && mode !== 'audio-gen') || (mode === 'audio-gen' && (!audioGenText.trim() || audioGenLinks.length === 0))}
-              >
-                {synthesizing
-                  ? <LoaderCircle size={18} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                  : <Play size={18} fill="currentColor" aria-hidden="true" />}
-                {synthesizing ? '正在生成…' : SYNTHESIS_ACTION_LABELS[mode]}
-              </button>
-            </div>
+          {mode !== 'audio-gen' && synthesisActions}
           </div>
-          {mode !== 'audio-gen' && mode !== 'mix' && (
+          {mode !== 'audio-gen' && mode !== 'mix' && !isTts3 && (
             <section className="vs-preset-panel" aria-label="情感预设">
               <div className="flex items-center justify-between mb-2.5 gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -1639,7 +2291,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
             <header className="vs-advanced-heading">
               <Settings2 size={17} aria-hidden="true" />
               <h2 id="voice-advanced-title">高级设置</h2>
-              <span>{mode === 'mix' ? 'TTS 1.0（混音）' : mode === 'audio-gen' ? 'Seed-Audio 1.0' : usesIclModel ? '已有授权音色（ICL 2.0）' : MODEL_VERSION_LABELS[modelVersion]} · {effectiveSampleRate / 1000}kHz {audioFormat.toUpperCase()}</span>
+              <span>{mode === 'mix' ? 'TTS 1.0（混音）' : mode === 'audio-gen' ? 'Seed Audio 1.5' : isTts3 ? 'Doubao-TTS 3.0' : usesIclModel ? '已有授权音色（ICL 2.0）' : MODEL_VERSION_LABELS[modelVersion]} · {effectiveSampleRate / 1000}kHz {resolvedAudioFormat.toUpperCase()}</span>
             </header>
             <div id="voice-advanced-content" className="vs-advanced-fields">
               <div className="grid grid-cols-3 gap-3">
@@ -1648,11 +2300,11 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
                   <select
                     aria-label="模型版本"
                     className="w-full px-3 py-2 rounded-lg bg-[var(--vs-surface)]/80 border border-[var(--vs-border)] text-[var(--vs-text)] text-[15px] focus:outline-none focus:border-[var(--vs-primary)]/50"
-                    value={mode === 'mix' ? 'seed-tts-1.0' : mode === 'audio-gen' ? 'seed-audio-1.0' : usesIclModel ? 'seed-icl-2.0' : modelVersion}
-                    disabled={synthesizing || mode === 'mix' || mode === 'audio-gen' || usesIclModel}
+                    value={mode === 'mix' ? 'seed-tts-1.0' : mode === 'audio-gen' ? ARK_SEED_AUDIO_MODEL : isTts3 ? TTS3_MODEL : usesIclModel ? 'seed-icl-2.0' : modelVersion}
+                    disabled={synthesizing || mode === 'mix' || mode === 'audio-gen' || isTts3 || usesIclModel}
                     onChange={e => setModelVersion(e.target.value as typeof modelVersion)}
                   >
-                    {mode === 'mix' ? <option value="seed-tts-1.0">TTS 1.0（混音）</option> : mode === 'audio-gen' ? <option value="seed-audio-1.0">Seed-Audio 1.0</option> : usesIclModel ? <option value="seed-icl-2.0">已有授权音色（ICL 2.0）</option> : MODEL_VERSIONS.map(v => (
+                    {mode === 'mix' ? <option value="seed-tts-1.0">TTS 1.0（混音）</option> : mode === 'audio-gen' ? <option value={ARK_SEED_AUDIO_MODEL}>Seed Audio 1.5</option> : isTts3 ? <option value={TTS3_MODEL}>Doubao-TTS 3.0</option> : usesIclModel ? <option value="seed-icl-2.0">已有授权音色（ICL 2.0）</option> : MODEL_VERSIONS.map(v => (
                       <option key={v.value} value={v.value}>{MODEL_VERSION_LABELS[v.value]}</option>
                     ))}
                   </select>
@@ -1662,10 +2314,10 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
                   <select
                     aria-label="音频格式"
                     className="w-full px-3 py-2 rounded-lg bg-[var(--vs-surface)]/80 border border-[var(--vs-border)] text-[var(--vs-text)] text-[15px] focus:outline-none focus:border-[var(--vs-primary)]/50"
-                    value={audioFormat}
+                    value={resolvedAudioFormat}
                     onChange={e => { const next = e.target.value as typeof audioFormat; setAudioFormat(next); if (next === 'ogg_opus' && ![8000,16000,24000,48000].includes(sampleRate)) setSampleRate(24000); }}
                   >
-                    {FILE_AUDIO_FORMATS.map(f => (
+                    {FILE_AUDIO_FORMATS.filter(f => !isTts3 || f.value !== 'wav').map(f => (
                       <option key={f.value} value={f.value}>{f.label}</option>
                     ))}
                   </select>
@@ -1680,7 +2332,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
                   >
                     {(mode === 'audio-gen'
                       ? audioGenerationRates
-                      : SAMPLE_RATES.filter(rate => audioFormat !== 'ogg_opus' || [8000, 16000, 24000, 48000].includes(rate))
+                      : isTts3 ? (resolvedAudioFormat === 'ogg_opus' ? [48000] : TTS3_SAMPLE_RATES) : SAMPLE_RATES.filter(rate => audioFormat !== 'ogg_opus' || [8000, 16000, 24000, 48000].includes(rate))
                     ).map(r => (
                       <option key={r} value={r}>{r}Hz</option>
                     ))}
@@ -1688,13 +2340,24 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
                 </div>
               </div>
 
-              {mode !== 'audio-gen' && mode !== 'mix' && <div className="grid grid-cols-2 gap-4">
+              {isTts3 && <div className="grid gap-2">
+                <label className="grid gap-1 text-sm">
+                  表达指令
+                  <input value={voiceInstruction} maxLength={250} onChange={event => setVoiceInstruction(event.target.value)}
+                    placeholder="例如：温柔自然，句尾稍作停顿"
+                    className="rounded-lg border border-[var(--vs-border)] bg-[var(--vs-surface)] px-3 py-2" />
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={subtitle} onChange={event => setSubtitle(event.target.checked)} /> 字词时间戳
+                </label>
+              </div>}
+              {mode !== 'audio-gen' && mode !== 'mix' && !isTts3 && <div className="grid grid-cols-2 gap-4">
                 <Slider label="情绪强度" value={emotionIntensity * 100 - 50} onChange={v => setEmotionIntensity((v + 50) / 100)} min={-50} max={50} />
                 <Slider label="句尾静音" value={silenceFinal / 20 - 10} onChange={v => setSilenceFinal((v + 10) * 20)} min={-10} max={40} />
               </div>}
 
 
-              {mode !== 'audio-gen' && mode !== 'mix' && <div className="flex flex-wrap items-center gap-x-4 gap-y-3 text-xs text-[var(--vs-text-secondary)]">
+              {mode !== 'audio-gen' && mode !== 'mix' && !isTts3 && <div className="flex flex-wrap items-center gap-x-4 gap-y-3 text-xs text-[var(--vs-text-secondary)]">
                 <div className="flex shrink-0 items-center gap-2">
                 <span className="shrink-0">语种</span>
                 <div className="w-44">
@@ -1755,159 +2418,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
             </div>
           </section>
           </div>
-          <aside data-voice-configuration className="vs-configuration-panel">
-        {/* 模型、模式和音色共用配置面板。 */}
-        <div className="vs-model-toolbar bg-[var(--vs-card)] border border-[var(--vs-border)] rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="text-sm font-medium text-[var(--vs-text-muted)]">模型</span>
-              <div className="flex bg-[var(--vs-surface)]/80 rounded-xl p-1 border border-[var(--vs-border)]">
-                <button
-                  data-workbench-control="choice"
-                  aria-pressed={model === 'tts'}
-                  className={`px-4 py-2 rounded-lg text-[15px] font-medium transition-all ${model === 'tts' ? 'brand-action' : 'text-[var(--vs-text-muted)] hover:text-[var(--vs-text)]'}`}
-                  onClick={() => handleSynthesisModelChange('tts')}
-                  disabled={synthesizing || !isModeAvailable('single')}
-                >
-                  {mode === 'mix' ? 'Doubao-TTS 1.0' : 'Doubao-TTS 2.0'}
-                </button>
-                <button
-                  data-workbench-control="choice"
-                  aria-pressed={model === 'audio'}
-                  className={`px-4 py-2 rounded-lg text-[15px] font-medium transition-all ${model === 'audio' ? 'brand-action' : 'text-[var(--vs-text-muted)] hover:text-[var(--vs-text)]'}`}
-                  onClick={() => handleSynthesisModelChange('audio')}
-                  disabled={synthesizing || !isModeAvailable('audio-gen')}
-                >
-                  seed-audio 1.0
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
 
-          <div className="vs-compact-controls">
-            <div className={`bg-[var(--vs-card)] border border-[var(--vs-border)] rounded-2xl vs-mode-section${mode === 'audio-gen' ? ' flex-1' : ''}`}>
-            <div data-voice-mode-picker className="vs-mode-options">
-              <span className="vs-control-label text-sm font-semibold text-[var(--vs-text)]">模式</span>
-              {[
-                  { v: 'single', icon: <Mic2 className="h-4 w-4" />, label: '单人模式' },
-                  { v: 'dual', icon: <MessagesSquare className="h-4 w-4" />, label: '双人对话' },
-                  { v: 'long-text', icon: <FileText className="h-4 w-4" />, label: '长文本合成' },
-                  { v: 'mix', icon: <Music2 className="h-4 w-4" />, label: '混音合成' },
-                  { v: 'audio-gen', icon: <Clapperboard className="h-4 w-4" />, label: '音频生成' },
-                ].filter(m => isModeAvailable(m.v)).map(m => (
-                  <button
-                    key={m.v}
-                    data-workbench-control="choice"
-                    className={`flex shrink-0 items-center justify-center gap-2 px-3 py-2 whitespace-nowrap rounded-xl text-[15px] font-medium transition-all ${mode === m.v ? 'brand-action border' : 'bg-[var(--vs-surface)]/60 border border-[var(--vs-border)] text-[var(--vs-text-muted)] hover:text-[var(--vs-text)] hover:border-[var(--vs-primary)]/25 hover:bg-[var(--vs-surface-hover)]'}`}
-                    onClick={() => handleSynthesisModeChange(m.v as typeof mode)}
-                    disabled={synthesizing}
-                    aria-pressed={mode === m.v}
-                  >
-                    <span aria-hidden="true">{m.icon}</span>
-                    <span>{m.label}</span>
-                    {mode === m.v && <span className="ml-1 text-xs">✓</span>}
-                  </button>
-                ))}
-            </div>
-            </div>
-            {mode !== 'audio-gen' && (
-              <div className="vs-basic-section">
-                {basicVoiceControls}
-              </div>
-            )}
-          </div>
-
-          {/* 主要输入：音色选择 */}
-          {mode === 'single' && (
-            <VoicePickerCard
-              title="选择音色"
-              icon={<Music2 className="h-5 w-5" />}
-              searchVal={search}
-              onSearch={setSearch}
-              catVal={category}
-              onCat={setCategory}
-              categories={categories}
-              filtered={filteredVoices}
-              selected={selectedVoice}
-              onSelect={selectPrimaryVoice}
-              favorites={favorites}
-              onToggleFavorite={toggleFavorite}
-              onPreview={handlePreviewVoice}
-              previewingSpeaker={previewingSpeaker}
-              previewLoading={previewLoading}
-              previewError={previewError}
-              catalogSources={catalogSources}
-              h="vs-voice-catalog"
-            />
-          )}
-          {mode === 'dual' && (
-            <div className="vs-dual-catalogs flex flex-col gap-3 min-h-0">
-              <VoicePickerCard
-                title="角色一 音色"
-                icon={<Mic2 className="h-5 w-5" />}
-                searchVal={search}
-                onSearch={setSearch}
-                catVal={category}
-                onCat={setCategory}
-                categories={categories}
-                filtered={filteredVoices}
-                selected={selectedVoice}
-                onSelect={selectPrimaryVoice}
-                favorites={favorites}
-                onToggleFavorite={toggleFavorite}
-                onPreview={handlePreviewVoice}
-                previewingSpeaker={previewingSpeaker}
-                previewLoading={previewLoading}
-                previewError={previewError}
-                catalogSources={catalogSources}
-                h="vs-voice-catalog"
-              />
-              <VoicePickerCard
-                title="角色二 音色"
-                icon={<AudioLines className="h-5 w-5" />}
-                searchVal={search2}
-                onSearch={setSearch2}
-                catVal={category2}
-                onCat={setCategory2}
-                categories={categories}
-                filtered={filteredVoices2}
-                selected={selectedVoice2}
-                onSelect={setSelectedVoice2}
-                favorites={favorites}
-                onToggleFavorite={toggleFavorite}
-                onPreview={handlePreviewVoice}
-                previewingSpeaker={previewingSpeaker}
-                previewLoading={previewLoading}
-                previewError={previewError}
-                catalogSources={catalogSources}
-                h="vs-voice-catalog"
-              />
-            </div>
-          )}
-          {mode === 'long-text' && (
-            <VoicePickerCard
-              title="选择音色"
-              icon={<Music2 className="h-5 w-5" />}
-              searchVal={search}
-              onSearch={setSearch}
-              catVal={category}
-              onCat={setCategory}
-              categories={categories}
-              filtered={filteredVoices}
-              selected={selectedVoice}
-              onSelect={selectPrimaryVoice}
-              favorites={favorites}
-              onToggleFavorite={toggleFavorite}
-              onPreview={handlePreviewVoice}
-              previewingSpeaker={previewingSpeaker}
-              previewLoading={previewLoading}
-              previewError={previewError}
-              catalogSources={catalogSources}
-              h="vs-voice-catalog"
-            />
-          )}
-          </aside>
 
             {result && (
               <div id="voice-synthesis-result" data-voice-output-card="ready" className="vs-output-card vs-output-panel scroll-mt-16 bg-[var(--vs-card)] border border-[var(--vs-border)] rounded-2xl p-5 space-y-4">
@@ -1920,8 +2431,15 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
                     </span>
                   )}
                 </div>
+                {mode === 'audio-gen' && !mediaTask && audioBatch && audioBatch.outputs.includes(result) && audioBatch.outputs.length > 1 &&
+                  <label className="text-sm">试听批次结果
+                    <select aria-label="试听批次结果" className="rounded-md border border-[var(--vs-border)] bg-[var(--vs-card)] px-2 py-1 ml-2"
+                      value={audioBatch.outputs.indexOf(result)} onChange={event => setResult(audioBatch.outputs[Number(event.target.value)])}>
+                      {audioBatch.outputs.map((_, index) => <option key={index} value={index}>第 {index + 1} 份</option>)}
+                    </select>
+                  </label>}
                 {result.warnings?.map(warning => <p key={warning} role="status" className="text-sm text-amber-400">{warning}</p>)}
-                <AudioPlayer audioUrl={result.audioUrl} />
+                {result.artifacts?.length ? <VoiceMediaResults artifacts={result.artifacts} token={identity.token} /> : <AudioPlayer audioUrl={result.audioUrl} />}
                 <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--vs-text-secondary)]">
                   {result.generationId && (
                     <span className="max-w-full truncate" title={result.generationId}>任务 ID：{result.generationId}</span>
@@ -1930,8 +2448,8 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
                     <span className="max-w-full truncate" title={result.asset.id}>资产 ID：{result.asset.id}</span>
                   )}
                   <span>实扣 {Number(result.cost || 0)} 积分</span>
-                  {Number(result.quotedCredits || 0) !== Number(result.cost || 0) && (
-                    <span>应付 {Number(result.quotedCredits || 0)} 积分</span>
+                  {Number(result.quotedCredits) > Number(result.cost || 0) && (
+                    <span>预留 {Number(result.quotedCredits)} 积分</span>
                   )}
 
                   {result.asset?.size ? <span>资产 {(result.asset.size / 1024).toFixed(1)} KB</span> : null}
@@ -1971,7 +2489,7 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
                 )}
 
                 {/* AIGC 水印提示 */}
-                {aigcTag && (
+                {mode !== 'audio-gen' && aigcTag && (
                   <div className="text-xs text-[var(--vs-text-secondary)] bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
                     🎨 已启用 AIGC 数字水印（音频中含 AI 生成标识）
                   </div>
@@ -1979,6 +2497,16 @@ function UserVoiceWorkspace({ identity }: { identity: WorkbenchIdentity }) {
               </div>
             )}
         </div>
+        {mode === 'audio-gen' && <VoiceAudioShowcase
+          applied={templateMode === 'describe' ? appliedScene?.id ?? null : appliedMediaTemplates[templateMode]?.id ?? null}
+          mode={templateMode}
+          onModeChange={setTemplateMode}
+          busy={synthesizing || arrangingAudioPrompt || Boolean(pendingMedia) || loadingTemplateSource}
+          voicePreviewActive={Boolean(previewingSpeaker || previewLoading)}
+          onStartPreview={stopVoicePreview}
+          onUse={applySceneTemplate}
+          onUseMedia={applyMediaTemplate}
+        />}
       </div>
     </div>
   );

@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "363d40c27cb280825923a63bef2dade17ebba22fd27ab0a7d8fc1fefb6fcd893",
-  "assetManifestSha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb",
-  "assetDigest": "7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
-  "assetVersion": "sha256-7cd4c0426905882d9d56edd514338e0efc56b408fbd67e946c8b81aa146740a8",
-  "fileCount": 5922,
-  "totalBytes": 118568573,
+  "sourceFingerprint": "ab78d176a8be1bf3120faac55c1b20ae831530b3f4ba9526354381476988d15d",
+  "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
+  "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
+  "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
+  "fileCount": 5953,
+  "totalBytes": 123891359,
   "files": [
     {
       "path": ".cnb.yml",
@@ -48,8 +48,8 @@
     },
     {
       "path": ".env.example",
-      "bytes": 4137,
-      "sha256": "4f9d6bbc1a8e20a6b7565cbbba4da0aa011c86599642b7712eb5e2c32f18e155"
+      "bytes": 4478,
+      "sha256": "b0da7d8f475e70d49ac03636166f983fe478d9dcb1eef25df030a8f2d975c68a"
     },
     {
       "path": ".gitattributes",
@@ -153,8 +153,8 @@
     },
     {
       "path": "deploy/manifests/public-assets.v1.json",
-      "bytes": 233947,
-      "sha256": "b8e965526a54751a3f1aaf90296c1c841c48fe2f95463ee91a90e39b7a5c27fb"
+      "bytes": 304400,
+      "sha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8"
     },
     {
       "path": "deploy/manifests/public-code-track.v1.txt",
@@ -2634,7 +2634,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "81e36bebac9d143c43289294d920cd6de1e0259ce1f50dcd8a9540b8e411e7ea"
+      "sha256": "9d59fa1dd8197927ec05a1abe0d488ada66f172c8455a69cc88a63c84b13e226"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -4255,6 +4255,21 @@
       "path": "scripts/fixtures/release-browser-assets/storyboard-video-captions.vtt",
       "bytes": 147,
       "sha256": "c44f2c33a2bb064b7dc60e5ddda7db9a9f8d58182fbf46cced73bcda0861902c"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/voice-studio-imitation.png",
+      "bytes": 1143486,
+      "sha256": "c0be98dcb5c994f34ea02401efb8f4740a367dcc2b85ec966cca3e7528e0cc02"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/voice-studio-library.png",
+      "bytes": 1911629,
+      "sha256": "803f7af53f9ffbba7222a2465b2129ec26515d7bb6c3c9975a3007a5825b4095"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/voice-studio-synthesis.png",
+      "bytes": 1794836,
+      "sha256": "65ff6d39caa4488e121f2c757f1c8bdd5ea9d3b5a6f1200ade792389a5d03417"
     },
     {
       "path": "scripts/fixtures/release-browser-assets/youcai-cmsxb5ygm00y4mxpg5zbm5b42.webp",
@@ -6018,8 +6033,8 @@
     },
     {
       "path": "scripts/run-release-browser-acceptance.mjs",
-      "bytes": 92256,
-      "sha256": "6127791712538ea0fd22e3b250a057ea67324258742ed3b7d35c6af3d31cd5f0"
+      "bytes": 93406,
+      "sha256": "dc1dc1e78d20fd34fc848e38af222c1279cc1343b84efa1b4a7b21ae96ea74a4"
     },
     {
       "path": "scripts/run-release-targeted-regressions.mjs",
@@ -13188,8 +13203,13 @@
     },
     {
       "path": "scripts/verify-voice-advanced-params-contract.ts",
-      "bytes": 1325,
-      "sha256": "7510bb2f56f3cfbdd14c3ee110fdac7e75ef4cc6b3d18ae17e3a13a394db700f"
+      "bytes": 1364,
+      "sha256": "3a6fd690fb2981369c6af84e79ed3920cf0fc7ed7d25cedc75554833747a47cd"
+    },
+    {
+      "path": "scripts/verify-voice-advanced-providers.ts",
+      "bytes": 11068,
+      "sha256": "59bd8b299ec30ac33fbf324814b26909b795e7600b21470041d0bad8e5414ba1"
     },
     {
       "path": "scripts/verify-voice-audio-chunks.ts",
@@ -13218,13 +13238,18 @@
     },
     {
       "path": "scripts/verify-voice-client-api-contract.ts",
-      "bytes": 8157,
-      "sha256": "9dfb2527dc0f5baff9347e516ebdf4eeabcaaea2887374f883d77e554405cb01"
+      "bytes": 8235,
+      "sha256": "90bf56ceb761b2c0ba7a2ed47f3717c3e1736fa0550f084f70b4370fb5ffa282"
     },
     {
       "path": "scripts/verify-voice-cover-ui-live.mjs",
       "bytes": 20425,
       "sha256": "8952b9b4c4fefa1ed842c530457930909f87e807331f362a2f8a6c4f34c32220"
+    },
+    {
+      "path": "scripts/verify-voice-dubbing-silent-tail.ts",
+      "bytes": 3866,
+      "sha256": "c1ed0d64ee51aab64e6f0fa2628621d4467a68edef691c32189bd6df716b7801"
     },
     {
       "path": "scripts/verify-voice-durable-account-history.ts",
@@ -13238,8 +13263,8 @@
     },
     {
       "path": "scripts/verify-voice-generation-durable-lifecycle.ts",
-      "bytes": 11220,
-      "sha256": "0ea961aac0cfdeea84e1a2910ebb48510d2e9f70dc634280be339d02ced93fd6"
+      "bytes": 11221,
+      "sha256": "fa8d969d3926fe1580cbcc58df757a2d5b9801028eff4fe189a0e0bcdc16c256"
     },
     {
       "path": "scripts/verify-voice-history-retry-contract.ts",
@@ -13253,8 +13278,8 @@
     },
     {
       "path": "scripts/verify-voice-interaction-contract.mjs",
-      "bytes": 4315,
-      "sha256": "259a7b93b5eed1b9f282f2eef39592607041f377fdc58584ed28c399571b299e"
+      "bytes": 4326,
+      "sha256": "d1507e4407fc39294dd0b0e72c6fa4204a7ddfe7a0aa7d82af567a8ccfde6e1b"
     },
     {
       "path": "scripts/verify-voice-library-recovery.ts",
@@ -13318,8 +13343,8 @@
     },
     {
       "path": "scripts/verify-voice-reference-audio-chain.ts",
-      "bytes": 7479,
-      "sha256": "6a34e85a679effa367d48ea037d4c90f2601d8f35431f16a38d4dadcb8692e14"
+      "bytes": 7722,
+      "sha256": "d742f346aaa9c45170668b32139f6d9c812c1cbf330fbb3729b62827e7fa70ae"
     },
     {
       "path": "scripts/verify-voice-reference-audio-isolation-zero-cost.ts",
@@ -13343,8 +13368,8 @@
     },
     {
       "path": "scripts/verify-voice-speaker-authorization-contract.ts",
-      "bytes": 2691,
-      "sha256": "6ee913821e999462df65d8a1963b0a1710fb958ffa1885da595a7624936f4827"
+      "bytes": 2859,
+      "sha256": "bf671fcc0d97f023495d46a6f8d055814217521604d1f32955c3b7b13a738ae7"
     },
     {
       "path": "scripts/verify-voice-studio-unified-live.mjs",
@@ -13359,7 +13384,7 @@
     {
       "path": "scripts/verify-voice-tools-desktop-live-readonly.mjs",
       "bytes": 13588,
-      "sha256": "863d36cb4443d65e8c422b2c03f054bfb92f699e507400967544b9d9c38b87c3"
+      "sha256": "3dc1ebfa2ff68d5e51d3976444f4c37857bd8f943d686aa9dc8dd9c4df23a34f"
     },
     {
       "path": "scripts/verify-voice-training-lifecycle-p0.ts",
@@ -16008,8 +16033,8 @@
     },
     {
       "path": "src/app/api/tools/creative-plan/route.ts",
-      "bytes": 6082,
-      "sha256": "5dbd3ab3872bacbecb4ecd7ab57c888d801c7776ea411937ff1ba30b16f343d7"
+      "bytes": 11698,
+      "sha256": "ec7803bfcf1836ada9f443d6cf9c9cc5cfa9767d28c4b800c6a982dc311dfa7b"
     },
     {
       "path": "src/app/api/tools/runtime-catalog/route.ts",
@@ -16152,6 +16177,11 @@
       "sha256": "f1af30782e51be4baa1062848a8dfc2c8258742faf2aa4da374ad6300c648689"
     },
     {
+      "path": "src/app/api/voice/advanced-capabilities/route.ts",
+      "bytes": 646,
+      "sha256": "efe68c6f5935049a346b5a81e544e16df1061e8a2948dc68bfcc8bc522762ac1"
+    },
+    {
       "path": "src/app/api/voice/billing/balance/route.ts",
       "bytes": 1578,
       "sha256": "29c99022e6258855ee7a7587443010079b03fb7ba47b560d25ba464bc46c95d0"
@@ -16183,8 +16213,8 @@
     },
     {
       "path": "src/app/api/voice/generation-status/route.ts",
-      "bytes": 4145,
-      "sha256": "0c6fa9b8228f538b15da5b54c9c4468c3748ab2d0587bd9f410fbabcd81627ec"
+      "bytes": 4365,
+      "sha256": "255f062ce0572b26a71026c5fe837b66ee1ff6b870b1d181f0aa9644cd23ff17"
     },
     {
       "path": "src/app/api/voice/history/route.ts",
@@ -16208,8 +16238,13 @@
     },
     {
       "path": "src/app/api/voice/list/route.ts",
-      "bytes": 2247,
-      "sha256": "5c966322cdb1fa7b74e5dfee7fb05de092d7e4c6e23685b7a205e00c459a7a30"
+      "bytes": 2307,
+      "sha256": "030d089bffeba55e632f3f1c17996a14d0b1ecfa3d9975d869b5bee6b0707e82"
+    },
+    {
+      "path": "src/app/api/voice/media-reference/route.ts",
+      "bytes": 4576,
+      "sha256": "1629954888d5d6ac25cae6fb0f7cdb7944769e0b16bf954c9d17fda917028af8"
     },
     {
       "path": "src/app/api/voice/nest/authorize/route.ts",
@@ -16223,13 +16258,13 @@
     },
     {
       "path": "src/app/api/voice/preview/route.ts",
-      "bytes": 6297,
-      "sha256": "32a67eca168d07a88e2aea5edbf8bacc7b6777f32e56438a29bce4b6497a5559"
+      "bytes": 6475,
+      "sha256": "7de15deecd2f5b8f077b37c611e14c7504cc3fcac05a28f2da9357111dff4dca"
     },
     {
       "path": "src/app/api/voice/pricing/route.ts",
-      "bytes": 1049,
-      "sha256": "f8d1bfe70d740db90e7e0eb85babd8812f86962ae11139d2ca211e816548659c"
+      "bytes": 1301,
+      "sha256": "a88fb0d99a31362930f8490241eb2668285809728e08315247419b7966ff796f"
     },
     {
       "path": "src/app/api/voice/services/route.ts",
@@ -16248,13 +16283,13 @@
     },
     {
       "path": "src/app/api/voice/tts/route.ts",
-      "bytes": 91025,
-      "sha256": "9694c1b41a239f02d714a601f9a03a7ef90a383c8943c5c242fe4345c5d5e2f2"
+      "bytes": 111397,
+      "sha256": "10a8168a27cf3132e9460fcd5b1ab747bf4b155e27d44fd2d5a1391688d5e8fd"
     },
     {
       "path": "src/app/api/voice/upload/route.ts",
-      "bytes": 5176,
-      "sha256": "445c2c6515afa91711c53e1c3c23be7e71b27a392865f58e1d62e2e2738a0740"
+      "bytes": 5367,
+      "sha256": "feb0e7ec8921bdea301dea7f30d067075a3c2ee1bf321d3cf61137fdeb709539"
     },
     {
       "path": "src/app/api/voice/user-voices/route.ts",
@@ -16818,8 +16853,8 @@
     },
     {
       "path": "src/app/theme-crystal-aurora.css",
-      "bytes": 44109,
-      "sha256": "a0d847cf0f30bafdf1970bce7953a6d024f21d2f2b263ba9a95ef5e613e39d8f"
+      "bytes": 44199,
+      "sha256": "6e240cc06ce3ebe60257f32681ab2b26f030f955209640c7cb533332846d5536"
     },
     {
       "path": "src/app/theme-lattice-workbenches.css",
@@ -16828,8 +16863,8 @@
     },
     {
       "path": "src/app/theme-lattice.css",
-      "bytes": 36752,
-      "sha256": "82caa8e84827e18cfcc5d6a8a30cca8d26e894d459fdc5c828a6cba23f627cd6"
+      "bytes": 36842,
+      "sha256": "21d80f10dabd60ce62270abb9d46103e3dd7f5ca5408162aba4e52a6eb442f9d"
     },
     {
       "path": "src/app/theme-polish.css",
@@ -16838,8 +16873,8 @@
     },
     {
       "path": "src/app/theme-soft-white.css",
-      "bytes": 37760,
-      "sha256": "b520001a30bd4511c8a2390088a6d542b482bbb593909121fea3da152227c56a"
+      "bytes": 37850,
+      "sha256": "47cf1b27a218e2fb5b4814b63a9c8fe1b5d832b65c31ea69c3ae1594dacf1192"
     },
     {
       "path": "src/app/tools/[category]/[tool]/page.tsx",
@@ -17008,8 +17043,8 @@
     },
     {
       "path": "src/app/ui-shell-fixes.css",
-      "bytes": 135687,
-      "sha256": "57bd753c2f77dbb96552afc8b3c24154539a71d16a5c85768c0fa04b9f34efc8"
+      "bytes": 135801,
+      "sha256": "863953819adce0f2294d1bf02bfc8ef06e77f1e3288371db1b16337c82e06d01"
     },
     {
       "path": "src/app/video/error.tsx",
@@ -17068,8 +17103,8 @@
     },
     {
       "path": "src/app/voice-studio/imitate/page.tsx",
-      "bytes": 41586,
-      "sha256": "81fc70b7edbd21441da19ec883e30f92d21d196509bca9668ec6ea2c1617bd09"
+      "bytes": 41733,
+      "sha256": "f009983b182ba568c4660fe488be4277f1141b51f6d4b627869ecf2fdcb9a85a"
     },
     {
       "path": "src/app/voice-studio/layout.tsx",
@@ -17098,23 +17133,23 @@
     },
     {
       "path": "src/app/voice-studio/voice-studio.css",
-      "bytes": 40329,
-      "sha256": "fb506d3ed8309247ff78cc2fa63c3bd74f8a0a600f64d27b8f77bc7bf894146b"
+      "bytes": 41684,
+      "sha256": "7b875d95ff3634365a714801cf308d925b45bbdf88ca6ead55da165d244c3586"
     },
     {
       "path": "src/app/voice-studio/voices/page.tsx",
-      "bytes": 31565,
-      "sha256": "abcdb7be712373e11906a678028c303ab19128429b1e0ed855d96eddcdd07ffb"
+      "bytes": 31708,
+      "sha256": "b8b6bc51b4a8bc0c4278bba8294bff2a97487061870216bb436552a3535bd132"
     },
     {
       "path": "src/app/voice-studio/workspace/page.tsx",
-      "bytes": 101233,
-      "sha256": "a58d9af6ffd20be829fc3d86ede8c6b1622e8e1f3a2fcd513242eee0c997822c"
+      "bytes": 137465,
+      "sha256": "307ad2f0e0d3bba2e95249fc0bd1e9acb28850695aef4a743e03b7295caed6b1"
     },
     {
       "path": "src/app/voice-studio/workspace/workspace.css",
-      "bytes": 13755,
-      "sha256": "652b7051a56ad97617cd59d282d54b69a3e9592c07aa11240d486ab40d7b6f43"
+      "bytes": 50717,
+      "sha256": "b85f014ce0e50860f50b3ec44c19b62f5baf533baa5cd625c9e879ca2196fca4"
     },
     {
       "path": "src/app/vs-workbench.css",
@@ -20698,13 +20733,28 @@
     },
     {
       "path": "src/components/vs/ui/Slider.tsx",
-      "bytes": 1334,
-      "sha256": "6694772c3c3145e5fc3acb6d78faa5464cf7b400a1338294f58d92d9b93c04d9"
+      "bytes": 1324,
+      "sha256": "9f41646199739cb253497251a64f6dbb371cbcb06994951bf13eadd00bc0d097"
     },
     {
       "path": "src/components/vs/ui/Tabs.tsx",
       "bytes": 925,
       "sha256": "d39455e390d6ede9cd42437c52538df0b029bf5c6b340c610e66ae28df81f947"
+    },
+    {
+      "path": "src/components/vs/useVoiceMediaRecovery.ts",
+      "bytes": 3901,
+      "sha256": "3a03ea0d5d0a3c4135fd7e608261f7211a6a6ff9385b03a65bb1d1ea7b71c8dc"
+    },
+    {
+      "path": "src/components/vs/VoiceAudioComposer.tsx",
+      "bytes": 12362,
+      "sha256": "4cb8acb98ea2bfb1c4d860cde0848e2c36e396d1a5edcf6e029b977579cc81cc"
+    },
+    {
+      "path": "src/components/vs/VoiceAudioShowcase.tsx",
+      "bytes": 19313,
+      "sha256": "959091a2ea6132a8a5538178a006948a1accfac95bee7202b959c9f6f7e83570"
     },
     {
       "path": "src/components/vs/VoiceCard.tsx",
@@ -20717,9 +20767,29 @@
       "sha256": "d38e8f6afc83b1e7e0f87021f19624b8ff2641c809ac4bb5e332d43985ea07e6"
     },
     {
+      "path": "src/components/vs/VoiceMediaWorkspace.tsx",
+      "bytes": 9651,
+      "sha256": "e5eb18a0705fb10b0112ea6c16a292d0dce01d729d0e1530d73d9ad991d27306"
+    },
+    {
       "path": "src/components/vs/VoicePortrait.tsx",
       "bytes": 494,
       "sha256": "347ffd09fa218b4fbabf90eebd1b83471bc0837fb72377e1e6a863ba1f3197b7"
+    },
+    {
+      "path": "src/components/vs/VoiceStudioArtwork.tsx",
+      "bytes": 532,
+      "sha256": "1d716dcabcf38d801918f85b43b4e8d58a3fcd55feb0069a4743391c68a4346f"
+    },
+    {
+      "path": "src/components/vs/VoiceWorkspaceModelMenu.tsx",
+      "bytes": 1318,
+      "sha256": "1f1438bde9fcbac5f6820c5d45b91bcb10a646714c9d972c906b3d404ac3b8b0"
+    },
+    {
+      "path": "src/components/vs/VoiceWorkspaceUsage.tsx",
+      "bytes": 3767,
+      "sha256": "4935a5fec06557c5a79badbbef3ae6b298aefb0c31501a0020736f4bf5b7d1e4"
     },
     {
       "path": "src/components/white-label-members.tsx",
@@ -22853,8 +22923,8 @@
     },
     {
       "path": "src/lib/digital-human-media.ts",
-      "bytes": 5358,
-      "sha256": "691bdd32a91a52f5a270763aa29c79b92ae3e66c7f4abd98b92c81cfd9292731"
+      "bytes": 6343,
+      "sha256": "399b2d381557c3ec633dff6f15fadfc2b2cca1afdf94c4a14d0144ca42e70ed1"
     },
     {
       "path": "src/lib/digital-human-provider.ts",
@@ -24137,6 +24207,11 @@
       "sha256": "d7d4bd173182a89927657a23296cc4e022ca23f87a3613021552168841cc75df"
     },
     {
+      "path": "src/lib/server/advanced-voice-access.ts",
+      "bytes": 1321,
+      "sha256": "d9f9fa1cf1734d1cbef36dfa2c31ba31f2aa58b72c4bfea3bdefc796ee564b18"
+    },
+    {
       "path": "src/lib/server/agent-avatar-generation-policy.ts",
       "bytes": 4327,
       "sha256": "435c5061f4da742455753bb3715fac12d7b3670a39e895ab73f019fe44c8a4e7"
@@ -24318,8 +24393,8 @@
     },
     {
       "path": "src/lib/server/custom-voice-assets.ts",
-      "bytes": 9925,
-      "sha256": "6a8b4bca01a781cf480ebb0080cfaded3ac9fb3cec4d4b3d3322ce3d1de5961e"
+      "bytes": 10285,
+      "sha256": "5152eb673e8df0afa7807c6ead7b4111422b3c61bc9c4716f10a85fc0c60608e"
     },
     {
       "path": "src/lib/server/digital-human-asset-preflight.ts",
@@ -24925,6 +25000,16 @@
       "path": "src/lib/server/video-workspace-source.ts",
       "bytes": 1908,
       "sha256": "1cd41c811729d2963d869ab9986190d63463eb4e14ba2b46b0c89760b31e3498"
+    },
+    {
+      "path": "src/lib/server/voice-dubbing-silence.ts",
+      "bytes": 4288,
+      "sha256": "70d75f67092567bb7fc0352cc9208abdaa9c1517da3ccf3d734e288e3aedbac0"
+    },
+    {
+      "path": "src/lib/server/voice-media-assets.ts",
+      "bytes": 7023,
+      "sha256": "cb63b9c374041825b639ff1a609fe64791d6b24a2076214a42aeef6c8fb3a6ad"
     },
     {
       "path": "src/lib/server/voice-preview-cache.ts",
@@ -25708,8 +25793,8 @@
     },
     {
       "path": "src/lib/types/index.ts",
-      "bytes": 7444,
-      "sha256": "36dde2f733a79a52f1b989c846cef0fcb2a9951c34c5a0ddc6294afdfabb3c8b"
+      "bytes": 7510,
+      "sha256": "b6900cc5f0e248bda4102878f6bbf34b10078388ab3125d155e085ac0c874d76"
     },
     {
       "path": "src/lib/unified-messaging-control-plane.ts",
@@ -26138,13 +26223,13 @@
     },
     {
       "path": "src/lib/voice-audio-join.ts",
-      "bytes": 4733,
-      "sha256": "12c87c93ec41df46a1afd768110a424d1bfcfc2345ae80f958360eef265c3a6a"
+      "bytes": 5242,
+      "sha256": "dbeb65896b3b1abec09b5df1ac4d08dea5d3d5170b62c272d346df3e227ab9e2"
     },
     {
       "path": "src/lib/voice-generation-history-mapper.ts",
-      "bytes": 8054,
-      "sha256": "b27c662289ac42f5860d404ae3b2f2dcb2de6a478d7f5373a4ff0959827237dd"
+      "bytes": 8222,
+      "sha256": "3ae283028c5782d8c35e88af633e16599acef152136cc64136f85d82e4c0ac64"
     },
     {
       "path": "src/lib/voice-generation-history-repository.ts",
@@ -26158,8 +26243,8 @@
     },
     {
       "path": "src/lib/voice-history-retry.ts",
-      "bytes": 1138,
-      "sha256": "1bc3f136cc3a212a9d59415e58480e609865c5cdbf26934de34b18557038504c"
+      "bytes": 1281,
+      "sha256": "33d808a87bdf03621c273c6b2fa916c6ff0f060f5cba73d79555182a920e34d9"
     },
     {
       "path": "src/lib/voice-history-scope.ts",
@@ -26183,8 +26268,8 @@
     },
     {
       "path": "src/lib/voice-studio/catalog.ts",
-      "bytes": 3242,
-      "sha256": "bdb60a7b78a272b414af279ccdc1dae0ddfc6b7475929f8902d80948292a0fd6"
+      "bytes": 3468,
+      "sha256": "cb1986722e62988ef8ba454c750b5ab5adc4d89cc52cfd2e67ae2e48d8f69df0"
     },
     {
       "path": "src/lib/voice-studio/database-path.ts",
@@ -26282,6 +26367,11 @@
       "sha256": "2bca4d59901d44317768601a36c6b3e609359516fd27584724cbe29a5c95f3e3"
     },
     {
+      "path": "src/lib/vs/advanced-voice-config.ts",
+      "bytes": 1663,
+      "sha256": "19ed9244e998cb8f4523d00bcea74f3a8d65362a16bf9608438df109ac852ba0"
+    },
+    {
       "path": "src/lib/vs/auth.ts",
       "bytes": 3334,
       "sha256": "05573f79f553377e88ce937bd748ac04354d6759b60a1113357ca84cbfb688be"
@@ -26313,8 +26403,8 @@
     },
     {
       "path": "src/lib/vs/model-config.ts",
-      "bytes": 5439,
-      "sha256": "8a6c94ba39b3f794e92b6a284d5230f105934a90fa30ca393acea5cba2140728"
+      "bytes": 6291,
+      "sha256": "02bedb6c1280afb3f89c3d5a44577e5c60de1dd48f10bcaf9129c7ec4adce922"
     },
     {
       "path": "src/lib/vs/owned-audio.ts",
@@ -26323,18 +26413,18 @@
     },
     {
       "path": "src/lib/vs/preview-cache.ts",
-      "bytes": 9521,
-      "sha256": "eb604def19c864d76f08d6765fec51b67bec6f98143e8c83933cc98eed997d81"
+      "bytes": 9532,
+      "sha256": "ffed07a76d390623b4b60d0d4937dbbfe8e841925be7777786ff934e7c9872a0"
     },
     {
       "path": "src/lib/vs/preview-texts.ts",
-      "bytes": 1800,
-      "sha256": "18a1e765148a60e376b7a704ed38ef7f9aba488a7b5501281e0193a83032c446"
+      "bytes": 2914,
+      "sha256": "0f389f0ca50eac198649c50469296f3b660934bfcc1b55d3699cc8d719d45e23"
     },
     {
       "path": "src/lib/vs/pricing.ts",
-      "bytes": 7734,
-      "sha256": "07ab8ab5b08fb311c2c48751b821ad5bcc9f6a9f96a6d077ac669b8311362f22"
+      "bytes": 7872,
+      "sha256": "778c8706e5373d030aafbc9415d1116fd49f7206e750cabd8938b709a14f1357"
     },
     {
       "path": "src/lib/vs/prisma.ts",
@@ -26348,8 +26438,8 @@
     },
     {
       "path": "src/lib/vs/reference-audio-contract.ts",
-      "bytes": 869,
-      "sha256": "ac5a8dbc32404680b691c8160d69bda99cd6ca6edf606430aac357059c6692cc"
+      "bytes": 885,
+      "sha256": "4e3a5370721d2bca749fcba74ec7337eee7c9adc039a469b7f519ddde623f542"
     },
     {
       "path": "src/lib/vs/reference-audio-extraction.ts",
@@ -26367,9 +26457,54 @@
       "sha256": "bfac119cf314c4565ae9c1140f77ea4c2b9ff80130676025828afb003cd8e45b"
     },
     {
+      "path": "src/lib/vs/seed-audio-1.5.ts",
+      "bytes": 8292,
+      "sha256": "27d867965f4c4d496e5c5e1b84b38648be87620e26e3baf8bca3e21986feca37"
+    },
+    {
       "path": "src/lib/vs/seed-audio-config.ts",
-      "bytes": 317,
-      "sha256": "d8b8b8c53ee2018e691ac4e860b08c041dd6cf313b60660c0aa20bcd9f1a4701"
+      "bytes": 972,
+      "sha256": "a31c8033c366ec4b3b9d2c3bfa6b23ba0ca3133add365057b1ec67138c9b8299"
+    },
+    {
+      "path": "src/lib/vs/seed-audio-media-templates.json",
+      "bytes": 74821,
+      "sha256": "bd028ce991e6405c6dd8add95353148bf6f9bc54664bd559e0478d6ab0cacefb"
+    },
+    {
+      "path": "src/lib/vs/seed-audio-preset-rows.ts",
+      "bytes": 20706,
+      "sha256": "ec4ed7edcb91ecef4937ee22b31ba93937c96935667f9a85083b66a583b0dc6d"
+    },
+    {
+      "path": "src/lib/vs/seed-audio-presets.ts",
+      "bytes": 1487,
+      "sha256": "118abb656be1083005469d2a6a2ab8c006f916ec1af37d754a8de440cb6d8fb1"
+    },
+    {
+      "path": "src/lib/vs/seed-audio-prompt.ts",
+      "bytes": 6300,
+      "sha256": "56a4c0d5d7b80b5d8ee30ebe9b37fa56fa13fb60375d66c41c5e9ca61feb7b6e"
+    },
+    {
+      "path": "src/lib/vs/seed-audio-reference-scenes.json",
+      "bytes": 63130,
+      "sha256": "7f235a9754886e4c5481d768f5d6e877c885a1a6ba421cf1f688e135f5b732d3"
+    },
+    {
+      "path": "src/lib/vs/seed-audio-scene-templates.json",
+      "bytes": 2360,
+      "sha256": "20b5bc8f37920a0a724c6b717af17cc0033813f4b97774096b18e78ba04cbfdc"
+    },
+    {
+      "path": "src/lib/vs/seed-audio-video-formats.json",
+      "bytes": 7313,
+      "sha256": "b4cf14c84cadc29cfb303bbf1ae829d0511769c09d32c9fc967427ee9ed72cf6"
+    },
+    {
+      "path": "src/lib/vs/seed-tts-3.0.ts",
+      "bytes": 5012,
+      "sha256": "6a01678a65e728c8cba2ccdd1a18487a0881c42a1783a2a2f3411613f66d5261"
     },
     {
       "path": "src/lib/vs/speaker-authorization.ts",
@@ -26377,14 +26512,34 @@
       "sha256": "6c698714d9c43edbb31364e080e4fe574ea38fd2fa071a981f93f63c759d0c4d"
     },
     {
+      "path": "src/lib/vs/tts3-voices.ts",
+      "bytes": 14677,
+      "sha256": "bf681d31d3b61e2a83d1b329687e2d40995f251e472f883e9d9c552410fa8737"
+    },
+    {
       "path": "src/lib/vs/user-voice-dto.ts",
       "bytes": 2205,
       "sha256": "43d326d0484e73df1925612d5123b3f239a1330d7207560d187f925348b44d16"
     },
     {
+      "path": "src/lib/vs/voice-artifacts.ts",
+      "bytes": 1057,
+      "sha256": "d21d8f7e94466578f28ffb59407d914a0591f74dc0d664eeb198d3e22c269269"
+    },
+    {
       "path": "src/lib/vs/voice-curation.ts",
-      "bytes": 1314,
-      "sha256": "75135751bd093c90188c4973d7c2529c3627e9f3c3ae144ab4c193e8abe4c66f"
+      "bytes": 1414,
+      "sha256": "0e666e25cbb4cf5ab9395c908c9d1f607e879fcad0b132cf64ab80af32d94044"
+    },
+    {
+      "path": "src/lib/vs/voice-dubbing-subtitles.ts",
+      "bytes": 1974,
+      "sha256": "06c6e293c5f33cb46ca14bbdc3739d30f2310ba62a24d83b7558ec83b0487c67"
+    },
+    {
+      "path": "src/lib/vs/voice-workspace-limits.ts",
+      "bytes": 319,
+      "sha256": "83bbfef8a51e507de4f0676e9ddeec1a9d2bc847bcf03190feb8d2ef3b44c2a5"
     },
     {
       "path": "src/lib/vs/voices-data.ts",
@@ -26393,8 +26548,8 @@
     },
     {
       "path": "src/lib/vs/volcengine.ts",
-      "bytes": 35537,
-      "sha256": "82628880843e1d7719a06c229a05a2574ac5881a52a6946ba6dc7d2dd7897062"
+      "bytes": 35530,
+      "sha256": "32960f54cc75020188617c8efda46d7be6f9ccc060669c076a00fcdb1a40a396"
     },
     {
       "path": "src/lib/wallet-credit-conversion.ts",
@@ -26563,8 +26718,8 @@
     },
     {
       "path": "src/storage/object/providers/tencent-cos.ts",
-      "bytes": 24109,
-      "sha256": "90c1b09c2ce0b74164fe83a6b1eb9d94d8ecd6df3de436f354bd36d15db274e0"
+      "bytes": 24279,
+      "sha256": "30e2ff63ac13d835fc18e26a19a385143690ebb80a0a6d04f7d4654bc65d196c"
     },
     {
       "path": "src/storage/object/types.ts",

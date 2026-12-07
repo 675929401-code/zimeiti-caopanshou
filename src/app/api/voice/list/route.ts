@@ -1,4 +1,4 @@
-import { EMOTIONAL_VOICE_IDS } from '@/lib/vs/voice-curation';
+import { EMOTIONAL_VOICE_IDS, isPremiumVoiceSpeakerId } from '@/lib/vs/voice-curation';
 import { NextRequest, NextResponse } from 'next/server';
 import { readVoiceCatalog } from '@/lib/voice-studio/catalog';
 export const dynamic='force-dynamic';
@@ -15,9 +15,9 @@ export async function GET(req: NextRequest) {
   const page = Math.max(1, parseInt(searchParams.get('page') || '1') || 1);
   const limit = Math.min(500, Math.max(1, parseInt(searchParams.get('limit') || '60') || 60));
 
-  let list = readVoiceCatalog().map(({adminId,...voice})=>voice);
   const collection=searchParams.get('collection');
-  if(collection==='best')list=list.filter(v=>v.speakerId?.endsWith('_uranus_bigtts'));
+  let list = readVoiceCatalog(false, collection === 'seed-audio-1.5').map(({adminId,...voice})=>voice);
+  if(collection==='best')list=list.filter(v=>isPremiumVoiceSpeakerId(v.speakerId));
   if(collection==='emotional')list=list.filter(v=>EMOTIONAL_VOICE_IDS.includes(v.speakerId||''));
   if (keyword) list = list.filter(v => v.name.toLowerCase().includes(keyword.toLowerCase()) || v.speakerId?.toLowerCase().includes(keyword.toLowerCase()) || v.description.includes(keyword) || v.styleTags.some((t: string) => t.includes(keyword)));
   if (engine) list = list.filter(v => v.engine === engine);

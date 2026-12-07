@@ -43,7 +43,7 @@ includes(favoritesApi, [
 ], "account scoped favorites API");
 includes(previewApi, [
   "withAuth(req", "findVoiceBySpeakerId", "hasActiveOwnedVoice(getSupabaseClient(), user.id, speakerId)", "cachedVoicePreview",
-  "cacheHit: cached.cacheHit", "resolveVoicePreviewText(category)",
+  "cacheHit: cached.cacheHit", "resolveVoicePreviewText(category, speakerId)",
 ], "fixed-text owned preview API");
 includes(read("src/lib/server/voice-speaker-access.ts"), [
   ".from('user_voices')", ".eq('user_id', userId)", ".eq('speaker_id', speakerId)",

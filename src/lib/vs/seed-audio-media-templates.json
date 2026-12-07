@@ -1,0 +1,1233 @@
+[
+  {
+    "id": "audio15-cn-doc1118-2-01",
+    "mode": "video-voiceover",
+    "title": "怀表旧事",
+    "kind": "视频配音",
+    "description": "温润女声讲述怀表承载的家与旧事",
+    "sourceFile": "reference-b1dfc79a1594fa7ccdfad390.mp4",
+    "prompt": "旁白必须绑定 @音频1，所有旁白台词均使用该参考人物音色。\n旁白使用 @音频1 的音色，按下文指定的年龄感、语气和节奏演绎。\n\n[0.000s:7.000s]极轻、温暖、克制的钢琴，弦乐与木管纯器乐配乐从开场响起，柔和中低音弦乐持续铺底，单簧管奏出稀疏、带呼吸感的短旋律，音乐微弱可闻。背景是安静柔软的室内底声，指腹擦过旧金属表壳，垂下的表链随手势产生极轻、零散的金属细响。<end_of_timestamp>旁白（@音频1，约40岁的女性，温润自然的女中音，带细微沙哑和松软的气声，咬字清楚，句尾轻轻落下，语气亲近朴实，像在灯下向家人讲旧事）说道：“出发那天，我只带走了一只箱子，和这块表。”双手把怀表轻放在铺着老照片的桌面，发出被纸张缓冲的细小接触声，照片轻擦，表链落下后零星轻响并自然消退。音乐持续铺底，单簧管旋律继续延伸，弦乐和声轻轻收紧。环境自然衔接门外细雨与檐下滴水，年轻男子低头合上怀表，发出清脆的金属碰撞声，将表收进胸前衣襟，传来柔软衣料摩擦和表链滑入衣内的细响，伴随极为轻微的呼吸与衣料声。男子转身走向门外，脚步从室内地面移向门槛，逐渐远去。[7.000s:23.000s]弦乐和声保持轻轻收紧，木管旋律暂时稀疏，音乐连续延伸不中断。脚步与雨声逐渐退到远景，木质店堂的安静底声进入，门外仅有低低的街巷活动声，没有可辨识的交谈。<end_of_timestamp>旁白（低声回望，带一点漂泊后的平静）说道：“过了海，我在陌生的街巷里，带着它过了很多年。”男子把怀表挂到柜台旁的木柱上，表链绷紧，金属挂环与支点轻轻接触，摆动渐止后归于安静。随后手掌移向账本，纸页擦动，拨动算盘，木珠短促、干燥、轻重自然的拨珠声随手指动作清晰出现，背景人物走动与整理物件的声音轻而远。弦乐持续铺底，单簧管短旋律缓缓回归。旁白（温厚，平实中带眷恋）说道：“后来，它陪我开店、成家，也陪我慢慢老去。”年老的男子继续拨动算盘，门外自行车经过时仅有一阵轻微滚轮声掠过并远去。男子停下手、抬头，再伸手取下挂着的怀表；算盘声随动作停止，表链与挂点轻碰，衣袖擦过柜台边缘。取表时周围声音轻轻退后，突出这一下细小接触。镜头移向家人围坐的饭桌，店堂背景自然过渡为温暖的用餐声：筷子轻碰瓷碗、碗底轻触桌面、衣袖移动，以及极轻、无可辨词句的含笑气息。男子拿起怀表，伸手递向孩子，衣料轻擦，表链随动作轻轻滑动。弦乐和木管增加一点暖意，保持小编制和低音量。旁白（温润微哑，声音更轻，在最后半句前自然停顿）说道：“等它落进孩子手里，我才明白——带走的不是时间，是家。”怀表轻放进孩子张开的掌心，接触柔软、细微，没有坚硬撞击；表链滑落，在表壳边缘留下极轻的一两下金属碰触。成年人的手轻覆孩子掌心后移开，保留皮肤与袖口的细微摩擦。最后配乐以轻柔、安定、略带眷恋的和声持续，尾音自然延展、缓慢衰减。",
+    "referenceFiles": [
+      {
+        "file": "reference-88ab073e6a74e352f22bd709.wav",
+        "name": "音频1"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-d30fc58080402eb02a613e7e.mp4",
+      "poster": "reference-b18055147354d80ca6abe9b5.webp"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-2-04",
+    "mode": "video-voiceover",
+    "title": "破舱救援",
+    "kind": "视频配音",
+    "description": "轨道站裂口扩大高谦下令先封主裂口",
+    "sourceFile": "reference-f3ca13f34ed814738a669a16.mp4",
+    "prompt": "文珊使用 @音频1 的音色，高谦使用 @音频2 的音色。各自按下文的语气和发力方式演绎。指挥人员使用独立女声，经对讲机传出。\n\n整体音质动态范围大，部分高强度撞击声伴有轻微过载失真，整体清晰度尚可。\n全程持续覆盖工业密闭空间的环境底噪，以机械运转的低频嗡鸣为基底，夹杂设备受压产生的细微金属震颤声，声场紧凑厚重，全程作为底层背景声持续存在。\n背景配乐从小调自由节拍的缓慢纯音乐悄然淡入，以弦乐和电子合成器的长音持续铺底，无明显主旋律，低频声响烘托紧张压抑的灾难紧迫感，音量随剧情推进逐步抬升。\n开篇先是一声重型金属结构猛烈冲撞的沉重巨大轰鸣，空间感极强，紧接着传出两声近处金属构件碰撞摩擦的短促哐当声。\n文珊（@音频1）台词前伴随一声急促的喘息，语速偏快，语气急切焦灼地报告：“裂口还在扩。”\n近距手持对讲机传出轻微的电流滋滋杂音。\n指挥人员语速平稳规整，语气极度冷静克制，不带多余情绪，通过通讯设备通报：“三区施压，二十六秒到临界。”\n高谦（@音频2）咬字短促有力，语气果断硬核，充满不容置疑的命令感，下达指令：“放弃旁路，先封主裂口。”\n此前的紧张配乐在指挥人员说完台词后短暂隐入音效。\n背景中先传来一阵持续较短的机械部件运转细碎摩擦声，随后接连响起两声近处声场饱满、冲击力强的沉重金属撞击闷响。\n高谦高声呼喊，语气急切有力，重音落在“给我”二字上索要工具：“封度板，给我！”\n多件重型金属物件接连碰撞、摩擦与撬动，发出一连串对应操作重型金属封板锁扣动作的密集哐当、嘎吱声。\n文珊台词前伴随一声发力后的闷哼，语气慌张急促，音量偏高，带着突发故障的慌乱感紧急通报：“左锁扣卡住了！”\n高谦全程高声命令，语气层层递进愈发激昂，连续下达指令：“手动复位！外环阀已关，给你们五秒”，风明显降低一个层级，通过短暂自然衰减完成，仍保留板缝漏气。五秒抢修窗口内，呼吸声、机械复位声、液压加压声和齿轮咬合声更加清晰。BGM同步收紧，只留下微弱但持续可闻的低频与悬而未决的和声，保持屏住呼吸的张力，全程不静音。高谦粗哑地短吸一口气，集中发力、声嘶力竭地说道：“一起...！推！！！”最后“一起”和“推”几个字嘶哑的嘶吼着全力爆发，重音依次落在“一起”“推”俩处，“推”字发音拖长。\n先是近处金属锁扣部件快速复位的利落咔哒咬合声，随后传来一段金属外环阀转动闭合的沉稳机械摩擦声，最后响起一声近处力道十足、对应锁扣彻底锁死动作的金属撞击声。\n文珊语气带着脱险后的释然与激动，音量偏高，声线微微颤抖，高声宣告：“锁上了！”，尾音后释放出一声紧绷后的长闷哼。\n新的背景配乐以缓慢小调自由节拍的弦乐长音铺展，音区偏高音量克制，紧绷感逐步消解，转向带疲惫感的舒缓氛围，在文珊喊出“锁上了”后缓缓淡入，一直延续到音频片尾。\n指挥人员语气恢复平稳冷静，语速适中，正式通报：“气密回升。”\n文珊连续发出数声悠长沉重的事后喘息声，气息从急促逐渐放缓，呼吸声细节清晰。\n全程伴随的舒缓配乐延续到音频片尾自然结束。",
+    "referenceFiles": [
+      {
+        "file": "reference-88ab073e6a74e352f22bd709.wav",
+        "name": "音频1"
+      },
+      {
+        "file": "reference-f5bb23256f413f3ea1833341.wav",
+        "name": "音频2"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-cdaedd45f0995a60a5f4c187.mp4",
+      "poster": "reference-65b3b49c3f1bbd3666b649ba.webp"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-2-02",
+    "mode": "video-voiceover",
+    "title": "夏日饮品",
+    "kind": "视频配音",
+    "description": "海滩上男女青年试饮新品随口问答",
+    "sourceFile": "reference-87c07634b473b9820547bc13.mov",
+    "prompt": "请生成音频并可以进行合理的音效补充： 音频规格：采样率约为 40.00 kHz，双声道。整体为电影广告的风格。户外海边开阔场景里，声场自然松弛，整体电平偏低，背景是远距人群的嘈杂交谈声混合少量微弱环境鸟叫和微弱风声，远处同时传来密集细碎、音色清脆的持续鸟鸣声。\n随后是一声带有气流鼓动感的留声机针头放到碟片上的轻微撞击声，之后电子流行纯音乐响起，以电子合成器主奏明快核心旋律，贝斯铺底提供低频支撑，打击乐点缀节奏，G大调4/4拍，速度约115，带有明快强力的节奏感。整体清爽通透，情绪轻快鲜活，充满夏日活力感，带动场景氛围迅速明亮起来。\n近距传来室内液体在容器内晃动倾倒的连贯流动声。\n男子1（饮品推荐者，性格阳光爽朗，青年男性，音色清亮自然，发音饱满通透，声线健康有活力，说美式英语，发音清晰标准，商业广告配音，后期配音）语气轻松自然，发音清晰流畅，句尾语调平稳，引出新品饮品名称：“Veyluma Drift.”\n男子1说话的同时响起一声近距的短促顺滑转场特效音。\n女子1（饮品品鉴者，性格活泼灵动，青年女性，音调偏低，声线清爽明亮，说美式英语，发音轻快自然，商业广告配音，后期配音）前半句带着好奇的疑问语气，后半句语调轻柔，带有一丝玩味感，形容饮品风味特点：“Pink grapefruit? ”\n女子3（饮品品鉴者，性格活泼灵动，青年女性，音调偏高，音色灵动柔和，说美式英语，发音轻快自然，商业广告配音，后期配音）自然愉快的说道“A little wild.”\n女子1说话句首伴随着一声近距的短促转场特效音。\n女子1话音未落，紧接着传来一声近距的短促转场特效音。\n随后响起一声近距的短促转场特效音。\n男子2（品牌旁白，性格成熟亲和，中年男性，音调偏低，声线沉稳低沉，轻微沙哑，共鸣醇厚，说美式英语，发音沉稳有力，商业广告配音，后期配音）语气沉稳有力，字正腔圆，收尾带有强烈的认同感，传递夏日与饮品关联的品牌印象：“Now that's summer.”\n男子2说话的同时响起一段时长稍长的近距转场氛围特效音。\n随后近距传来金属把手上几声连贯的手指敲击声，紧接着音乐瞬间进入高潮，以电子合成器主奏明快核心旋律，贝斯铺底提供低频支撑，轻量打击乐点缀节奏。。\n女子2（受邀参与者，性格热情开朗，青年女性，音调偏高，声线清亮通透，音色充满朝气，说美式英语，发音干脆利落，商业广告配音，后期配音）语气热情轻快，句尾带着询问的上扬语调，向聚会众人发出加入的请求：“Hey, room for one more?”此时背景音乐暂停。\n女子2说话句中夹杂着一声近距的短促转场特效音。\n男子3（聚会主人，性格随和友善，青年男性，声线温和醇厚，音色温润自然，说美式英语，发音松弛舒缓，商业广告配音，后期配音）语气随和松弛，回应爽快自然，友好应允对方加入的请求：“Always.”随后背景音乐继续，以电子合成器主奏明快核心旋律，贝斯铺底提供低频支撑，轻量打击乐点缀节奏。\n男子3说话的同时，近距传来透明液体连贯倒入玻璃杯内的持续流动声响。\n男子1语气满足愉悦，带着对饮品的夸赞感，直接表达饮用饮品后的绝佳体验：“So good.”\n男子1话音落下后，响起一声近距、声源由近及远慢慢淡出的顺滑转场特效音。\n这段配乐在男子1说出“So good”后旋律持续推进，随后音量逐渐减弱直至淡出。\n最后，室外环境中持续响起细碎清脆的密集鸟鸣声，同时伴随着近距离清晰的昆虫鸣叫声，音色清脆明亮，是典型的户外夏夜蝉类或蟋蟀鸣响，声场贴近听者。",
+    "referenceFiles": [],
+    "videoPreview": {
+      "file": "reference-ac3b89fb2e7ba5dca8c1cf46.mp4",
+      "poster": "reference-b30d8768498606bae1d7c262.webp"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-2-05",
+    "mode": "video-voiceover",
+    "title": "哥伦布航路",
+    "kind": "视频配音",
+    "description": "航海纪录片旁白讲解哥伦布西行找航路",
+    "sourceFile": "reference-0870dc9830946bb8aef86268.mp4",
+    "prompt": "全程覆盖海上船只环境底噪，包含持续轻柔的海浪拍击声、木质船体轻微嘎吱声与绳索摩擦声，音量平稳柔和，带有开阔的海面空间感，中途还会出现低沉的船只引擎嗡鸣声与清脆的船钟敲击声；开篇首先响起人在木板上缓慢行走产生的断续木质踩踏摩擦声，处于室外近场。轻柔木管带出简短的探索动机，弦乐持续铺底，微弱可闻。\n旁白男子（历史人文纪录片解说者，性格沉稳理性且富有思辨性，青年男性，音调偏中低，声线醇厚沉稳清晰，中低频扎实饱满，说发音标准清晰的美式英语，咬字饱满规整，带有典型的纪录片解说韵律，专业纪录片解说腔，后期配音）语调平稳沉稳，以纪录片解说的舒缓叙事感说道：“Columbus wasn't looking for a new continent.”\n少女提问者（纪录片中的提问者，性格天真好奇，少女，音调偏高，声线单薄清亮柔和，音色稚嫩纯真，说发音稚嫩自然的美式英语，后期配音）承接上一句陈述，语气天真好奇，句调上扬以疑问语气收尾，问道：“Then what was he looking for?”\n少女提问后，同一条音乐连续延伸，弦乐增加缓慢流动感，木管旋律变得开阔，全程作为旁白讲解的氛围衬托；与此同时远处轮船引擎发出的低频轰鸣声由弱渐强，带着持续的机械震动感。\n旁白男子笃定沉稳，语速适中，重音落在western sea route关键词上，回应道：“A western sea route to Asia.”\n接着传来多根绳索受力绷紧摩擦发出的干涩粗粝吱呀声。旁白男子语调平稳沉稳，以纪录片解说的舒缓叙事感继续说道：“They navigated by wind, compass, stars at night. And rough estimates.”\n随后持续的海浪拍击船体声与海风声交织响起，最后远处传来一声短促清亮的海鸥鸣叫声。随后粗麻绳受力摩擦，衣料绷动，脚底在潮湿木板上挪动；船帆迎风鼓起，传来厚实帆布的抖动声。\n音乐保持探索感，木管旋律略微抬起，又停留在等待答案的和声上。\n少女提问者承接上一段历史细节陈述，语气带着好奇的试探感，句调上扬形成疑问，问道：“So land meant success?”\n少女提问的同时，持续的海浪涌动声铺开，声场开阔，呈现室外海边的自然环境音。看到陆地时弦乐轻微舒展。\n旁白男子回应少女的疑问，语气从沉稳陈述逐渐转为带有思辨性的追问，停顿落在who gets与call it discovery之间强化思考感，最后以引人深思的语调收尾，说道：“For sailors, arrival. For people already living there, strangers. ”\n旁白男子说话间，响起单张纸张翻动产生的细碎轻柔摩擦声，处于室内近场。延续同一旋律，减少拨弦，保留柔和弦乐与一缕木管。\n少女清亮童声，认真琢磨，句尾轻轻上扬，说道：“So who gets to call it discovery？”最后的问题之后，木管留下一小句未完全解决的旋律，温暖弦乐托住余韵；配乐持续至最后，与教室底声一起自然收尾。",
+    "referenceFiles": [],
+    "videoPreview": {
+      "file": "reference-b0a798b536fe8aa847c0ef90.mp4",
+      "poster": "reference-49dd94f1a28731bed58631d2.webp"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-2-06",
+    "mode": "video-voiceover",
+    "title": "轮船惊变",
+    "kind": "视频配音",
+    "description": "轮船宴会厅里众人就餐突遇船体摇晃",
+    "sourceFile": "reference-fedab5ff0fd9f22e48734aec.mp4",
+    "prompt": "全程伴随轻微船体机械运行底噪，穿插数次强烈船体摇晃冲击声，叠加金属构件碰撞声、玻璃晃动声，灾难临场感强烈，声场宽阔有空间沉浸感；背景配乐以小调低音区小提琴弦乐持续长音铺底，节奏舒缓，自由节拍且速度缓慢，同时情绪从悬疑紧绷逐步转向强烈不安，压迫感持续抬升。其间室内远处传来低沉的机械运转嗡鸣声。\n海伦（乘船的乘客，性格敏锐警觉，青年女性，音调偏高，声线清亮通透，说英式英语，发音清晰利落，灾难影视剧情片，后期配音）语调上扬，带着明显的疑惑与警觉，语速适中，向同伴确认道：“Did you feel that?”\n船员1（船上工作人员，性格冷静果断，中年男性，音调偏中低，声线沉稳厚重，醇厚胸腔共鸣明显，说英式英语，发音沉稳有力，灾难影视剧情片，后期配音）语气冷静果断，带着强烈命令感，语速平稳，确认后下达指令：“Yes, hold the table.”\n海伦说完台词后弦乐音量小幅抬升，船员1说完hold the table之后加入强烈低频冲击音，紧张感骤然升级。室内空间内传来一阵持续厚重的船体震动轰鸣声，音量由小变大。\n船员2（船上广播指挥人员，性格专业严谨，青年男性，音调偏中高，声线干练利落，声音经通讯设备传出略带电子质感，说英式英语，咬字紧凑，灾难影视剧情片，后期配音）通过广播，以专业严谨、吐字紧凑利落的均匀语速发布指令：“Dining saloon, prepare to clear. Understood.”\n小提琴配乐持续，室内近处响起多只金属餐具碰撞的持续细碎叮当声响，随后小提琴配乐被打断结束。\n室内近处先是传来金属门板受到猛烈撞击的厚重哐当声，随后多件金属餐具接连坠落碰撞，发出杂乱刺耳的声响。随后一个杯子倒下，发出碰撞声和酒流出来的声音。此时背景开始铺垫悬疑紧张的配乐铺底。\n老年女乘客（船上老年乘客，性格虚弱不安，老年女性，音调偏高，声线略带虚弱苍老感且单薄，说英式英语，语调略带慌乱，灾难影视剧情片，后期配音）语调慌乱颤抖，声线带着虚弱的不稳感，无助地说道：“I can't keep my balance.”\n船员1语气温和沉稳，带着安抚意味，语速平缓，提议道：“Take my arm, madam.”\n船员3（船上现场引导人员，性格果敢急切，青年男性，音调偏中高，声线高亢急切穿透力强，说英式英语，语速较快，灾难影视剧情片，后期配音）高声呼喊，语气急切且穿透力强，语速较快，引导道：“Everybody up, away from the windows!”\n船员1语气沉稳笃定，语速简短有力，示意周围道：“I've got her.”\n船员3高声呼喊，语气急切果敢，语速偏快，指挥道：“Keep moving, this way!”\n船员2通过广播，以专业严谨、吐字紧凑的均匀语速指引道：“Passengers in the dining saloon, proceed to the forward lounge. Follow the crew.”\n室内空间里，多人的脚步声在硬质地面上快速移动，脚步声略显慌乱。\n海伦语气带着慌乱与急切，高声呼喊：“My bag!”\n船员3高声呵斥，语气不容置疑，语速急促，紧急制止道：“Leave it, keep moving!”\n室内远处传来一声沉重的船体闷响震动声，与此同时船员3高声引导，语气急切，语速偏快，指挥道：“Hold the rail, keep left.”\n船员3高声呼喊，语气充满紧迫感，收尾有力，提醒道：“Stay together!”\n随后传来雷声和雨声，伴随着轮船在波涛汹涌的大海中行驶的声音和海浪声。",
+    "referenceFiles": [],
+    "videoPreview": {
+      "file": "reference-8fedf29b37f19fcfde3b0355.mp4",
+      "poster": "reference-6125248f07bd7be2912f7534.webp"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-2-08",
+    "mode": "video-voiceover",
+    "title": "纸牌魔术",
+    "kind": "视频配音",
+    "description": "魔术师请女观众上台变纸牌博满堂彩",
+    "sourceFile": "reference-ce98bd39f3381970202810a5.mp4",
+    "prompt": "整段开场维持着持续的人群密集掌声与模糊现场嘈杂底噪，弦乐轻柔延绵铺底、钢琴点缀稀疏音符的背景纯音乐同时响起，音区偏高音量偏低，营造神秘放松的魔术开场基调，其间传来多个人陆续走动的近距硬质地面脚步声。\n随后响起走动时衣物布料摩擦的细碎声响，紧接着是一声音色偏沉的单步木质地板脚步声，魔术师开口说话时背景配乐音量逐渐减弱并自然停止。\n魔术师（近景魔术师，性格自信从容，青年男性，声线清亮柔和，吐字清晰，富有亲和力，咬字利落规整，都市爱情奇幻电影，后期配音）语气柔和恳切，语速平缓，从容地发出邀请：“小姐，愿意帮我完成今天最后一个魔法吗？”\n女子（魔术观众，性格机敏直率，青年女性，音调偏高，声线清脆明亮，都市爱情奇幻电影，后期配音）语气带着明显的质疑与不屑，语速偏快，直率地说道：“你们这些魔术师，骗人的把戏我看多了。”\n魔术师语气从容笃定，咬字清晰有力，重音落在“最后一张牌”上，引导道：“那就别用眼睛判断，看到最后一张牌就好。”\n说话间传来数下扑克牌连续翻动摩擦的纸张声响，同时一段采用拨奏弦乐、节奏轻快俏皮的背景纯音乐响起，充满灵动的魔术表演趣味感。\n扑克牌轻触桌面发出一声轻响，同时伴随细微的布料摩擦声。\n女子语气带着俏皮的挑衅，音调偏高，语调轻快地说道：“放进去了，变不出来你可别赖账。”\n魔术师语气略带神秘感，语速放缓，刻意制造悬念氛围，说道：“别眨眼，也别提前笑场。”话音落下，一段明亮短促清脆的魔法闪光转场特效音响起，伴随纸牌变换的音效，以弦乐组为主导、钢琴铺垫和声的新一段背景配乐突入，旋律从激昂惊喜逐步过渡到悠扬舒展的长线条演奏，情绪慢慢放缓，烘托魔术揭秘后的震撼与浪漫氛围，声场开阔饱满。\n同时传来扑克牌快速洗牌的连续纸张摩擦声响。\n匿名人群1（多名围观路人，男女声混杂，远景活动现场群杂人声）多人同步发声，集体发出充满意外赞叹感的惊呼：“哇”。\n观众1（围观魔术表演的路人观众，性格随和直白，中年男性，声线略带轻微沙哑，音色醇厚朴实，说带生活化北方口音的普通话，都市爱情奇幻电影，同期录制）语气带着直白的赞赏，语调醇厚朴实，直白评价道：“这手活儿真漂亮。”两人的声音有部分重叠。\n女子语气充满难以置信的惊讶，音调不自觉上扬，惊讶地确认道：“等等，你是真的会变？”\n其间传来一叠厚纸张被连续翻动翻阅的连贯纸张声响。\n这段弦乐与钢琴组成的配乐情绪逐步放缓。\n紧接着响起扑克牌被多次快速翻动的纸张摩擦声，随后是一声短促的挥动动作氛围特效音，紧跟着传来一声沉闷的物体撞击桌面的厚重声响，同时现场响起一阵短暂的人群集体惊叹声。\n撞击桌面的声响之后，又传来多声细碎清亮的金属铃铛摇晃碰撞声。\n匿名人群2（多名围观路人，男女声混杂，远景活动现场群杂人声）情绪比之前更加高涨，声势更强，集体再次爆发惊叹：“哇”。\n观众2（围观魔术表演的路人观众，性格直爽率真，青年男性，音调偏中高，声线清朗，都市爱情奇幻电影，同期录制）语气带着高涨的惊喜感，语调清朗明亮，大声赞叹道：“哇！”他的声音与群体惊呼声部分重叠。\n女子语气充满恍然大悟的惊讶，语调从平缓赞叹自然转为疑惑的轻呼，说道：“真的是红心，哎？”\n话音未落，以大规模弦乐群奏铺展的背景纯音乐响起，音量持续渐强，旋律层层递进，深情宏大氛围感强烈，将浪漫氛围推向高潮，并响起观众掌声，直至音频结束。",
+    "referenceFiles": [],
+    "videoPreview": {
+      "file": "reference-438b6d851016ed51112f8759.mp4",
+      "poster": "reference-92bee48ebf4e1098fb4e3179.webp"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-2-09",
+    "mode": "video-voiceover",
+    "title": "雨夜除妖",
+    "kind": "视频配音",
+    "description": "雨夜古镇狐妖被追捕后恢复功力反击",
+    "sourceFile": "reference-d3bc50ac5cec6176ab1a362f.mp4",
+    "prompt": "请生成音频并可以进行合理的音效补充： 音频规格：采样率约为 40.00 kHz，双声道。整体为玄幻动作电影的风格，声音从追捕时的紧张压迫，经过功力恢复时的骤然收紧，转入反击时的凌厉爆发。对白清楚贴近，动作声音有重量和速度，环境具有前后纵深；通过疏密、远近与强弱变化形成冲击，不让音乐、法术和撞击声始终挤在同一层。 场景为雨夜古镇街巷。细密雨声持续铺底，近处雨点落在湿石板上，声音清晰细碎；两侧屋檐滴水较疏，远处雨幕与穿巷夜风低低延续。人物声音带有街巷两侧墙面形成的短促反射，尾响很快退入雨声，不出现空旷山谷般的长回声。近处衣料、呼吸和脚步清楚可辨，远处环境保持低而宽的空间底色。 开场，多人的急促脚步沿湿石板街巷逼近。狐妖的步点轻而凌乱，追捕者的步点沉重紧密，前后距离逐渐缩短；鞋底踏过积水，脚步落下时带有清晰的踩水声与水花飞溅声，衣袖随奔跑连续摩擦。人物失衡、碰撞和触地时，先响起结实的低沉撞击，再接衣料擦过石面的粗粝摩擦，起音清楚、余响短促。 背景悬疑配乐从低音合成器长音进入，小调、自由节拍，没有完整展开的主旋律。低频缓慢起伏，稀疏的高频合成器泛音悬在雨幕之后，随着追捕者靠近逐渐收紧，形成持续逼近的危险感。对白出现时，高频与低频脉冲同时收轻，保留呼吸和字头的清晰度。 狐妖（身负宝图、被正派除魔者追捕的青年女性，音调偏高，声线清亮，古装玄幻仙侠配音，后期配音）边喘息边回头求饶，呼吸短促，前半句急切冲口，后半句带着抓住最后机会的恳求，声音略颤但每个字清楚，向追捕者说道：“求求你们别追我了，宝图给你们就是了。” 她说话时，自己的脚步与衣袖摩擦仍在近处延续，追捕者的脚步从稍远处逼近，随后逐渐停住。近处只剩她压不住的呼吸，以及雨点不断落在石板上的细响。 正派除魔师（追捕狐妖的领头者，以除魔卫道为己任，古板固执，中年男性，音调偏低，轻微沙哑，声线醇厚沉稳，胸腔共鸣扎实，古装玄幻仙侠配音，后期配音）站定后开口，声音有距离、有压迫感。前半句沉稳笃定，咬字坚硬；后半句缓缓逼问，重音落在“跑得掉”，句尾冷冷压下：“除魔卫道乃我正派本分，你以为你跑得掉吗？” 话音落下，巷道中的短回响很快消散。狐妖仍有断续的急喘，近处饰品随着动作轻轻磕碰。配乐中的低音逐渐凝聚，随后响起一记厚重金属锣声，起音深沉，带着暗哑的金属振动，余音沿街巷向远处展开。紧接画面中的落地动作，出现一声短而实的撞击；锣声的尾部渐渐融入低沉、带微弱脉冲的法术氛围。 功力恢复的变化从细处开始：近处浮现细碎、清脆的冰晶凝结般声响，由零散摩擦逐渐连成轻薄的高频震颤；低频能量从她身边向外舒展。雨声仍然存在，但暂时退到更远处，突出她最后一口急喘由乱转稳、随后完全收住的变化。法术声音具有内在张力，避免连续刺耳的电流尖啸。 狐妖保持同一个人的清亮声线，气息突然变得稳定，声音由惶恐转为清冷有力。人声主体仍然干净，只有句尾带一层很轻的低音共振与空灵回声。她从容开口，前半句像确认时机，后半句带着力量重新回到身体里的笃定：“时辰已到，功力恢复了。” 句尾落稳，此前的悬疑配乐短暂收束，留下雨声、衣料轻响与尚未散尽的能量余振。随即，玄幻动作配乐强劲切入：小调，4/4拍，速度约130，低弦以紧凑反复的短音推动节奏，高弦奏出急促上扬的旋律，密集电子鼓点提供结实的冲击，合成器补充锋利而克制的高频层次。旋律向上展开，节奏向前推进，形成局势逆转后的爆发感。 一道挥剑破空声紧贴近前掠过，先是刀锋切开空气的锐利起音，随后拖出很短的金属振动，运动方向随画面中的挥剑动作变化。 正派除魔师先是一瞬惊愕，紧接着转为惊怒，起音骤然提高，前半句带着不敢置信的质问，后半句迅速变成向众人发出的强硬命令，厉声喝道：“什么妖术，一起上！” 命令尾音未落，追捕者已经冲出。沉重脚步踏破积水，衣袖与兵器同时带起急促风声；群体发力呼喝前后错落，各自短促有力，没有额外可辨识台词。呼喝跟随每个人的出手出现，击中后自然转为受创闷哼。 战斗音效跟随画面中的实际招式展开。每次攻击都分清蓄力、掠过和命中：近身拳脚先有短促的衣料抽动与破风，击中躯体时是结实、低沉的肉体撞击；刀剑格挡则是清脆的金属接触，随后迅速收住。法术攻击以低沉的能量起势，接锋利的破空声，命中时才释放厚重的爆裂冲击。不同攻击之间保留短暂空隙，使每一下都能听清方向、材质和力量。 狐妖反击时，动作声迅疾而干净，呼吸稳定，不再出现逃命时的急喘。她在打斗间隙从容开口，前半句清冷地复述对方的说辞，后半句稍稍放慢，重音落在“你”，轻而锋利地反讽：“除魔卫道，就凭你？” 这句对白出现时，配乐仍保持向前的节奏，但鼓点与高弦短暂收轻；近处攻击声避开关键字，让她的声音稳稳处于前景。句尾落下，反击的重音随动作重新爆发。 除魔者接连受创，闷哼声由强到弱、由近及远，和身体被击退的方向一致。被击飞时先有短促的气流拖动与衣料翻卷，落地时再响起沉重撞击、积水飞溅和衣物擦地，避免把飞出与落地合成一声持续轰鸣。连续交手中，音乐维持强劲推进，关键命中的瞬间短促让位，让撞击本身成为最有分量的重音。 结尾最后一次重击清楚、厚实，人物受创的呼气随动作迅速衰弱。战斗配乐以有力的终止重音收束，金属与法术余振短暂散开，雨夜街巷的底声重新浮现，在尚未消尽的危险感中随画面结束。",
+    "referenceFiles": [],
+    "videoPreview": {
+      "file": "reference-b3a90e7d3122be0126c5a55c.mp4",
+      "poster": "reference-224d7aed726d39da7a5b5d98.webp"
+    }
+  },
+  {
+    "id": "river-drive",
+    "mode": "video-voiceover",
+    "libraryGroup": "source",
+    "silentPreview": false,
+    "title": "穿越河谷",
+    "kind": "本站视频素材",
+    "description": "本站已生成的配音场景，可替换文案做同款",
+    "prompt": "为这段完整15秒的视频创作与画面吻合的声音。声音要求：低沉自然男声；碎石、水花、低发动机声。开头0.5秒保留环境，旁白自然从第1秒开始，按正常中文语速清楚完整说完：“沿着河谷慢慢向前，车轮带起细小的水花。远处的雪山还在云里，下一段风景，就藏在转弯之后。”只朗读引号中的台词，不朗读说明。不追加台词、不重复，不截断结尾。人声清晰靠前，环境声低于人声，结尾保留自然余韵。不添加背景音乐。",
+    "sourceFile": "complete-river-drive-source.mp4",
+    "videoPreview": {
+      "file": "complete-river-drive-2.mp4",
+      "poster": "complete-river-drive.webp"
+    }
+  },
+  {
+    "id": "sofa-store",
+    "mode": "video-voiceover",
+    "libraryGroup": "source",
+    "silentPreview": false,
+    "title": "周末选沙发",
+    "kind": "本站视频素材",
+    "description": "本站已生成的配音场景，可替换文案做同款",
+    "prompt": "为这段完整15秒的视频创作与画面吻合的声音。声音要求：亲切自然女声；脚步、衣料轻响、安静室内。开头0.5秒保留环境，旁白自然从第1秒开始，按正常中文语速清楚完整说完：“挑沙发，先别急着看颜色。坐下来，感受腰背的支撑，再试试坐垫的软硬。每天都用的家具，舒服才重要。”只朗读引号中的台词，不朗读说明。不追加台词、不重复，不截断结尾。人声清晰靠前，环境声低于人声，结尾保留自然余韵。不添加背景音乐。",
+    "sourceFile": "complete-sofa-store-source.mp4",
+    "videoPreview": {
+      "file": "complete-sofa-store-2.mp4",
+      "poster": "complete-sofa-store.webp"
+    }
+  },
+  {
+    "id": "lipstick-demo",
+    "mode": "video-voiceover",
+    "libraryGroup": "source",
+    "silentPreview": false,
+    "title": "日常唇色",
+    "kind": "本站视频素材",
+    "description": "本站已生成的配音场景，可替换文案做同款",
+    "prompt": "为这段完整15秒的视频创作与画面吻合的声音。声音要求：轻柔明亮女声；轻微旋开盖子声，柔和室内底噪。开头0.5秒保留环境，旁白自然从第1秒开始，按正常中文语速清楚完整说完：“日常妆容，不需要很浓的颜色。薄薄涂一层，让唇色看起来更有精神。出门前再抿一下，今天就这样轻松开始。”只朗读引号中的台词，不朗读说明。不追加台词、不重复，不截断结尾。人声清晰靠前，环境声低于人声，结尾保留自然余韵。不添加背景音乐。",
+    "sourceFile": "complete-lipstick-demo-source.mp4",
+    "videoPreview": {
+      "file": "complete-lipstick-demo-2.mp4",
+      "poster": "complete-lipstick-demo.webp"
+    }
+  },
+  {
+    "id": "outfit-demo",
+    "mode": "video-voiceover",
+    "libraryGroup": "source",
+    "silentPreview": false,
+    "title": "出门穿搭",
+    "kind": "本站视频素材",
+    "description": "本站已生成的配音场景，可替换文案做同款",
+    "prompt": "为这段完整15秒的视频创作与画面吻合的声音。声音要求：清爽自信女声；衣物摩擦、拉链与开门声。开头0.5秒保留环境，旁白自然从第1秒开始，按正常中文语速清楚完整说完：“今天选一件干净的蓝衬衫，配上轻便的帆布包。把袖口卷起来，走路也更自在。简单一点，反而更像自己。”只朗读引号中的台词，不朗读说明。不追加台词、不重复，不截断结尾。人声清晰靠前，环境声低于人声，结尾保留自然余韵。不添加背景音乐。",
+    "sourceFile": "complete-outfit-demo-source.mp4",
+    "videoPreview": {
+      "file": "complete-outfit-demo-2.mp4",
+      "poster": "complete-outfit-demo.webp"
+    }
+  },
+  {
+    "id": "piano-window",
+    "mode": "video-voiceover",
+    "libraryGroup": "source",
+    "silentPreview": false,
+    "title": "琴房窗外",
+    "kind": "本站视频素材",
+    "description": "本站已生成的配音场景，可替换文案做同款",
+    "prompt": "为这段完整15秒的视频创作与画面吻合的声音。声音要求：温暖平静女声；轻柔原创钢琴即兴、细微踏板声，人声前景。开头0.5秒保留环境，旁白自然从第1秒开始，按正常中文语速清楚完整说完：“窗外的风轻轻吹过，琴声也慢下来。练习不一定每次都完美，愿意再弹一遍，就是今天小小的进步。”只朗读引号中的台词，不朗读说明。不追加台词、不重复，不截断结尾。人声清晰靠前，环境声低于人声，结尾保留自然余韵。钢琴旋律原创，不引用现成歌曲。",
+    "sourceFile": "complete-piano-window-source.mp4",
+    "videoPreview": {
+      "file": "complete-piano-window-2.mp4",
+      "poster": "complete-piano-window.webp"
+    }
+  },
+  {
+    "id": "video-narration",
+    "mode": "video-voiceover",
+    "libraryGroup": "source",
+    "silentPreview": false,
+    "title": "怀表修复",
+    "kind": "本站视频素材",
+    "description": "本站已生成的配音场景，可替换文案做同款",
+    "prompt": "为这段完整15秒的视频创作与画面吻合的声音。声音要求：温厚中年男声；清晰金属小碰撞和钟表滴答。开头0.5秒保留环境，旁白自然从第1秒开始，按正常中文语速清楚完整说完：“这枚旧怀表，停了很久。清理齿轮，慢慢拧紧发条，再听一听。重新响起的滴答声，好像把过去也带了回来。”只朗读引号中的台词，不朗读说明。不追加台词、不重复，不截断结尾。人声清晰靠前，环境声低于人声，结尾保留自然余韵。不添加背景音乐。",
+    "sourceFile": "complete-video-narration-source.mp4",
+    "videoPreview": {
+      "file": "complete-video-narration-2.mp4",
+      "poster": "complete-video-narration.webp"
+    }
+  },
+  {
+    "id": "video-atmosphere",
+    "mode": "video-voiceover",
+    "libraryGroup": "source",
+    "silentPreview": false,
+    "title": "雨夜咖啡馆",
+    "kind": "本站视频素材",
+    "description": "本站已生成的配音场景，可替换文案做同款",
+    "prompt": "为这段完整15秒的视频创作与画面吻合的声音。声音要求：舒缓成年男声；雨声、杯碟轻响、咖啡店低底噪。开头0.5秒保留环境，旁白自然从第1秒开始，按正常中文语速清楚完整说完：“雨还没有停，我们就再坐一会儿吧。热咖啡在手心里，窗外的灯光被雨水揉开。这样安静的晚上，也很难得。”只朗读引号中的台词，不朗读说明。不追加台词、不重复，不截断结尾。人声清晰靠前，环境声低于人声，结尾保留自然余韵。不添加背景音乐。",
+    "sourceFile": "complete-video-atmosphere-source.mp4",
+    "videoPreview": {
+      "file": "complete-video-atmosphere-2.mp4",
+      "poster": "complete-video-atmosphere.webp"
+    }
+  },
+  {
+    "id": "pottery-studio",
+    "mode": "video-voiceover",
+    "libraryGroup": "source",
+    "silentPreview": true,
+    "title": "手作陶器",
+    "kind": "本站视频素材",
+    "description": "无声原片；做同款可添加旁白与环境声音",
+    "prompt": "为这段完整15秒的视频创作与画面吻合的声音。声音要求：耐心温柔女声；转盘轻鸣、湿泥与水声。开头0.5秒保留环境，旁白自然从第1秒开始，按正常中文语速清楚完整说完：“双手放稳，让泥土慢慢转起来。别急着把它拉高，先感受厚薄的变化。一个杯子的形状，就这样一点点出现。”只朗读引号中的台词，不朗读说明。不追加台词、不重复，不截断结尾。人声清晰靠前，环境声低于人声，结尾保留自然余韵。不添加背景音乐。",
+    "sourceFile": "complete-pottery-studio-source.mp4",
+    "videoPreview": {
+      "file": "complete-pottery-studio-source.mp4",
+      "poster": "complete-pottery-studio.webp"
+    }
+  },
+  {
+    "id": "lake-morning",
+    "mode": "video-voiceover",
+    "libraryGroup": "source",
+    "silentPreview": true,
+    "title": "晨湖纪行",
+    "kind": "本站视频素材",
+    "description": "无声原片；做同款可添加旁白与环境声音",
+    "prompt": "为这段完整15秒的视频创作与画面吻合的声音。声音要求：沉稳清晰男声；风、水波和远处鸟鸣。开头0.5秒保留环境，旁白自然从第1秒开始，按正常中文语速清楚完整说完：“清晨的湖面还很安静，一阵风先掠过芦苇。鸟儿贴着水面飞远，山顶也亮了。今天的旅程，从这一刻开始。”只朗读引号中的台词，不朗读说明。不追加台词、不重复，不截断结尾。人声清晰靠前，环境声低于人声，结尾保留自然余韵。不添加背景音乐。",
+    "sourceFile": "complete-lake-morning-source.mp4",
+    "videoPreview": {
+      "file": "complete-lake-morning-source.mp4",
+      "poster": "complete-lake-morning.webp"
+    }
+  },
+  {
+    "id": "coffee-roast",
+    "mode": "video-voiceover",
+    "libraryGroup": "source",
+    "silentPreview": false,
+    "title": "咖啡手冲",
+    "kind": "本站视频素材",
+    "description": "本站已生成的配音场景，可替换文案做同款",
+    "prompt": "为这段完整15秒的视频创作与画面吻合的声音。声音要求：自然有温度女声；水流和玻璃杯细响。开头0.5秒保留环境，旁白自然从第1秒开始，按正常中文语速清楚完整说完：“先用一点热水，让咖啡粉充分舒展开。再慢慢绕圈注水，看着香气升起来。给自己一杯咖啡，也给早晨一点时间。”只朗读引号中的台词，不朗读说明。不追加台词、不重复，不截断结尾。人声清晰靠前，环境声低于人声，结尾保留自然余韵。不添加背景音乐。",
+    "sourceFile": "complete-coffee-roast-source.mp4",
+    "videoPreview": {
+      "file": "complete-coffee-roast-2.mp4",
+      "poster": "complete-coffee-roast.webp"
+    }
+  },
+  {
+    "id": "kitchen-soup",
+    "mode": "video-voiceover",
+    "libraryGroup": "source",
+    "silentPreview": false,
+    "title": "厨房暖汤",
+    "kind": "本站视频素材",
+    "description": "本站已生成的配音场景，可替换文案做同款",
+    "prompt": "为这段完整15秒的视频创作与画面吻合的声音。声音要求：温和低男声；切菜、煮汤与勺子轻碰。开头0.5秒保留环境，旁白自然从第1秒开始，按正常中文语速清楚完整说完：“天气凉了，就煮一锅热汤。把新鲜的蘑菇放进去，等香味慢慢散开。食材不用复杂，一碗热乎的，就是家的味道。”只朗读引号中的台词，不朗读说明。不追加台词、不重复，不截断结尾。人声清晰靠前，环境声低于人声，结尾保留自然余韵。不添加背景音乐。",
+    "sourceFile": "complete-kitchen-soup-source.mp4",
+    "videoPreview": {
+      "file": "complete-kitchen-soup-2.mp4",
+      "poster": "complete-kitchen-soup.webp"
+    }
+  },
+  {
+    "id": "desk-tech",
+    "mode": "video-voiceover",
+    "libraryGroup": "source",
+    "silentPreview": false,
+    "title": "桌面效率",
+    "kind": "本站视频素材",
+    "description": "本站已生成的配音场景，可替换文案做同款",
+    "prompt": "为这段完整15秒的视频创作与画面吻合的声音。声音要求：条理清晰年轻男声；纸笔、轻键盘声。开头0.5秒保留环境，旁白自然从第1秒开始，按正常中文语速清楚完整说完：“开始工作前，先把桌面整理好。关掉不必要的提醒，把今天最重要的一件事写下来。专注一小段时间，比着急更有用。”只朗读引号中的台词，不朗读说明。不追加台词、不重复，不截断结尾。人声清晰靠前，环境声低于人声，结尾保留自然余韵。不添加背景音乐。",
+    "sourceFile": "complete-desk-tech-source.mp4",
+    "videoPreview": {
+      "file": "complete-desk-tech-2.mp4",
+      "poster": "complete-desk-tech.webp"
+    }
+  },
+  {
+    "id": "theater-rehearsal",
+    "mode": "video-voiceover",
+    "libraryGroup": "source",
+    "silentPreview": false,
+    "title": "剧场排练",
+    "kind": "本站视频素材",
+    "description": "本站已生成的配音场景，可替换文案做同款",
+    "prompt": "为这段完整15秒的视频创作与画面吻合的声音。声音要求：柔和中性女声；轻脚步与空剧场混响。开头0.5秒保留环境，旁白自然从第1秒开始，按正常中文语速清楚完整说完：“排练的时候，先听清对方的话，再接住他的情绪。台词可以再练，真实的回应却在当下。慢一点，故事才会有人相信。”只朗读引号中的台词，不朗读说明。不追加台词、不重复，不截断结尾。人声清晰靠前，环境声低于人声，结尾保留自然余韵。不添加背景音乐。",
+    "sourceFile": "complete-theater-rehearsal-source.mp4",
+    "videoPreview": {
+      "file": "complete-theater-rehearsal-2.mp4",
+      "poster": "complete-theater-rehearsal.webp"
+    }
+  },
+  {
+    "id": "night-observatory",
+    "mode": "video-voiceover",
+    "libraryGroup": "source",
+    "silentPreview": true,
+    "title": "星空观察",
+    "kind": "本站视频素材",
+    "description": "无声原片；做同款可添加旁白与环境声音",
+    "prompt": "为这段完整15秒的视频创作与画面吻合的声音。声音要求：轻声沉稳男声；微风和仪器调整声。开头0.5秒保留环境，旁白自然从第1秒开始，按正常中文语速清楚完整说完：“把镜头对准夜空，再耐心等一会儿。那些看起来很小的光，走过了很长的路。今晚，我们终于和它们遇见。”只朗读引号中的台词，不朗读说明。不追加台词、不重复，不截断结尾。人声清晰靠前，环境声低于人声，结尾保留自然余韵。不添加背景音乐。",
+    "sourceFile": "complete-night-observatory-source.mp4",
+    "videoPreview": {
+      "file": "complete-night-observatory-source.mp4",
+      "poster": "complete-night-observatory.webp"
+    }
+  },
+  {
+    "id": "flower-market",
+    "mode": "video-voiceover",
+    "libraryGroup": "source",
+    "silentPreview": true,
+    "title": "清晨花市",
+    "kind": "本站视频素材",
+    "description": "无声原片；做同款可添加旁白与环境声音",
+    "prompt": "为这段完整15秒的视频创作与画面吻合的声音。声音要求：轻快自然女声；剪刀、包装纸、花市轻环境声。开头0.5秒保留环境，旁白自然从第1秒开始，按正常中文语速清楚完整说完：“清晨的花市，总有新鲜的颜色。剪去多余的枝叶，把喜欢的花放在一起。带一束回家，让普通的一天也明亮起来。”只朗读引号中的台词，不朗读说明。不追加台词、不重复，不截断结尾。人声清晰靠前，环境声低于人声，结尾保留自然余韵。不添加背景音乐。",
+    "sourceFile": "complete-flower-market-source.mp4",
+    "videoPreview": {
+      "file": "complete-flower-market-source.mp4",
+      "poster": "complete-flower-market.webp"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-3-01",
+    "mode": "video-translation",
+    "title": "护肤流程",
+    "kind": "视频翻配",
+    "description": "护肤步骤的法语广告配音",
+    "sourceFile": "reference-b1eb729b208a2952645dbef6.mp4",
+    "sourceLanguage": "zh",
+    "language": "fr",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "fr",
+        "file": "reference-3f81554a81c0b331b5c5cb9a.mp4"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-3f81554a81c0b331b5c5cb9a.mp4",
+      "poster": "reference-111a6f20d70b8b9a051bcc5f.webp",
+      "captionLanguage": "fr"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-3-03",
+    "mode": "video-translation",
+    "title": "播客对谈",
+    "kind": "视频翻配",
+    "description": "双人播客的多语对谈",
+    "sourceFile": "reference-bd7c9db93c34d4b21a6e9a26.mp4",
+    "sourceLanguage": "zh",
+    "language": "fr",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "fr",
+        "file": "reference-bcf725ac1ca1cb6350805a05.mp4"
+      },
+      {
+        "language": "ja",
+        "file": "reference-9b7cd361537768e3c5e07fb7.mp4"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-bcf725ac1ca1cb6350805a05.mp4",
+      "poster": "reference-708fa49803d2fbebaeb66e79.webp",
+      "captionLanguage": "fr"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-3-04",
+    "mode": "video-translation",
+    "title": "湖泊纪行",
+    "kind": "视频翻配",
+    "description": "湖泊纪录片的多语旁白",
+    "sourceFile": "reference-ba499c8b19f916928c016cbb.mp4",
+    "sourceLanguage": "zh",
+    "language": "ja",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "ja",
+        "file": "reference-a22e143844eff1af38ecf5e1.mp4"
+      },
+      {
+        "language": "fil",
+        "file": "reference-6ae81fb233358831ca673738.mp4"
+      },
+      {
+        "language": "vi",
+        "file": "reference-cb1b2513f3ab6302bd98b50b.mp4"
+      },
+      {
+        "language": "es-ES",
+        "file": "reference-f518e36602c2a75dc1dab6fa.mp4"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-a22e143844eff1af38ecf5e1.mp4",
+      "poster": "reference-10edc892f578ba173a21b791.webp",
+      "captionLanguage": "ja"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-3-05",
+    "mode": "video-translation",
+    "title": "奇幻小队",
+    "kind": "视频翻配",
+    "description": "奇幻小队的多语角色对白",
+    "sourceFile": "reference-f9af3ea1fe97f118ee652977.mp4",
+    "sourceLanguage": "zh",
+    "language": "en",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "en",
+        "file": "reference-4aa28573f5eb73ac4860ed26.mp4"
+      },
+      {
+        "language": "ru",
+        "file": "reference-3ce1ba12de4601ef581e866e.mp4"
+      },
+      {
+        "language": "fr",
+        "file": "reference-2d0da376dfb3ba3a3e4d4e75.mp4"
+      },
+      {
+        "language": "es-MX",
+        "file": "reference-71762b327de271eb869d98a2.mp4"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-4aa28573f5eb73ac4860ed26.mp4",
+      "poster": "reference-bad15166933d3033a3b06ad9.webp",
+      "captionLanguage": "en"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-3-06",
+    "mode": "video-translation",
+    "title": "香氛广告",
+    "kind": "视频翻配",
+    "description": "香氛广告的多语配音",
+    "sourceFile": "reference-a48ddc452be0ef57b6b59be1.mp4",
+    "sourceLanguage": "zh",
+    "language": "ja",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "ja",
+        "file": "reference-996be046cfffa5dc93d202f2.mp4"
+      },
+      {
+        "language": "ko",
+        "file": "reference-017f0fe39f6e41d85e1e8622.mp4"
+      },
+      {
+        "language": "ms",
+        "file": "reference-d032659e6cbfa19db65f3972.mp4"
+      },
+      {
+        "language": "pl",
+        "file": "reference-60b250a190968f3ff37c6f9a.mp4"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-996be046cfffa5dc93d202f2.mp4",
+      "poster": "reference-a746cb433fb505ebe226b4d3.webp",
+      "captionLanguage": "ja"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-3-08",
+    "mode": "video-translation",
+    "title": "美妆直播",
+    "kind": "视频翻配",
+    "description": "美妆直播的多语介绍",
+    "sourceFile": "reference-23915e706698c391cb4391cc.mp4",
+    "sourceLanguage": "zh",
+    "language": "es-MX",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "es-MX",
+        "file": "reference-f018153b0817d61e4273d6f6.mp4"
+      },
+      {
+        "language": "ko",
+        "file": "reference-16195834eee78062f0b6e579.mp4"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-f018153b0817d61e4273d6f6.mp4",
+      "poster": "reference-acf36e971e18af84d2f611b6.webp",
+      "captionLanguage": "es-MX"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-3-09",
+    "mode": "video-translation",
+    "title": "脱口秀",
+    "kind": "视频翻配",
+    "description": "脱口秀的多语现场演绎",
+    "sourceFile": "reference-f992104f1376145b9c601061.mp4",
+    "sourceLanguage": "zh",
+    "language": "es-ES",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "es-ES",
+        "file": "reference-4ba73abfd97686cda8e01bc5.mp4"
+      },
+      {
+        "language": "no",
+        "file": "reference-3efc45a488262036f8ad03c5.mp4"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-4ba73abfd97686cda8e01bc5.mp4",
+      "poster": "reference-609603ac8360cc0c1b2ee388.webp",
+      "captionLanguage": "es-ES"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-3-10",
+    "mode": "video-translation",
+    "title": "效率指南",
+    "kind": "视频翻配",
+    "description": "效率指南的多语讲解",
+    "sourceFile": "reference-baa7760674bf40e006bdc365.mp4",
+    "sourceLanguage": "zh",
+    "language": "es-MX",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "es-MX",
+        "file": "reference-ab80c1ff58480f76a4e484b6.mp4"
+      },
+      {
+        "language": "es-ES",
+        "file": "reference-62c590897c1cd58af630ad9b.mp4"
+      },
+      {
+        "language": "pt-BR",
+        "file": "reference-48fdcbb24f42458d2ec77d35.mp4"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-ab80c1ff58480f76a4e484b6.mp4",
+      "poster": "reference-18d06f7e152bdaff73f0c891.webp",
+      "captionLanguage": "es-MX"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-3-11",
+    "mode": "video-translation",
+    "title": "历史讲解",
+    "kind": "视频翻配",
+    "description": "历史故事的瑞典语讲解",
+    "sourceFile": "reference-1fd50dd2c7ae738e4c9501df.mp4",
+    "sourceLanguage": "zh",
+    "language": "sv",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "sv",
+        "file": "reference-0097ea01d3fe3935ed5d9979.mp4"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-0097ea01d3fe3935ed5d9979.mp4",
+      "poster": "reference-151ea6d2160c41e085c3d478.webp",
+      "captionLanguage": "sv"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-3-12",
+    "mode": "video-translation",
+    "title": "婚礼和解",
+    "kind": "视频翻配",
+    "description": "婚礼父女和解的多语对白",
+    "sourceFile": "reference-6eb2441bb57cbeb4444cde3c.mp4",
+    "sourceLanguage": "zh",
+    "language": "en",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "en",
+        "file": "reference-487804279509ac1f89ea17af.mp4"
+      },
+      {
+        "language": "it",
+        "file": "reference-a587af4dc95e934e54fe0f15.mp4"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-487804279509ac1f89ea17af.mp4",
+      "poster": "reference-b468ef299372e2f850741596.webp",
+      "captionLanguage": "en"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-3-13",
+    "mode": "video-translation",
+    "title": "科技测评",
+    "kind": "视频翻配",
+    "description": "科技测评的多语解说",
+    "sourceFile": "reference-096de6365c268c3389eac95b.mp4",
+    "sourceLanguage": "en",
+    "language": "no",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "no",
+        "file": "reference-66a45a99f4058b9464c53ff1.mp4"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-66a45a99f4058b9464c53ff1.mp4",
+      "poster": "reference-40806bf6fa49e189b506a2c6.webp",
+      "captionLanguage": "no"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-3-14",
+    "mode": "video-translation",
+    "title": "急诊抢救",
+    "kind": "视频翻配",
+    "description": "急诊抢救的多语剧情对白",
+    "sourceFile": "reference-1174838ac0e1253bdf672ca2.mp4",
+    "sourceLanguage": "en",
+    "language": "fr",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "fr",
+        "file": "reference-334a08f573928b9d0eb26ad7.mp4"
+      },
+      {
+        "language": "zh",
+        "file": "reference-6b3cf2e269110c4df7959c9d.mp4"
+      },
+      {
+        "language": "es-ES",
+        "file": "reference-fc255950a275e21c55206299.mp4"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-334a08f573928b9d0eb26ad7.mp4",
+      "poster": "reference-0fea3e3c50c8561b99cee906.webp",
+      "captionLanguage": "fr"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-3-15",
+    "mode": "video-translation",
+    "title": "法庭质询",
+    "kind": "视频翻配",
+    "description": "法庭质询的多语剧情对白",
+    "sourceFile": "reference-145162db01247a480614674c.mp4",
+    "sourceLanguage": "en",
+    "language": "ko",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "ko",
+        "file": "reference-b7e71a83ca57dc9059a390bb.mp4"
+      },
+      {
+        "language": "zh",
+        "file": "reference-89b3892dce2829bd7c69b7d4.mp4"
+      },
+      {
+        "language": "ja",
+        "file": "reference-f9eccb88d8e793026f5d542e.mp4"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-b7e71a83ca57dc9059a390bb.mp4",
+      "poster": "reference-5d569ec510ca0072939ea98c.webp",
+      "captionLanguage": "ko"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-3-16",
+    "mode": "video-translation",
+    "title": "足球解说",
+    "kind": "视频翻配",
+    "description": "足球赛事的多语解说",
+    "sourceFile": "reference-ac682c028031a8a6b7ac63fc.mp4",
+    "sourceLanguage": "en",
+    "language": "de",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "de",
+        "file": "reference-222bff4624ef75c557892b54.mp4"
+      },
+      {
+        "language": "ru",
+        "file": "reference-5331531b45340721b1fa6d6b.mp4"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-222bff4624ef75c557892b54.mp4",
+      "poster": "reference-9c924d5bcc2bc5cfbcc241cb.webp",
+      "captionLanguage": "de"
+    }
+  },
+  {
+    "id": "audio15-cn-doc1118-3-17",
+    "mode": "video-translation",
+    "title": "办公室对峙",
+    "kind": "视频翻配",
+    "description": "办公室冲突的多语对白",
+    "sourceFile": "reference-24ae1db8655af6dd77426c7e.mp4",
+    "sourceLanguage": "en",
+    "language": "fr",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "fr",
+        "file": "reference-eec073eec3f3ed3982684e01.mp4"
+      },
+      {
+        "language": "zh",
+        "file": "reference-bf253b88bc5c1be89304837e.mp4"
+      },
+      {
+        "language": "ja",
+        "file": "reference-daeb5ec75908f5268bee24a3.mp4"
+      },
+      {
+        "language": "pt-BR",
+        "file": "reference-3d0ce1aac3b179476d530c58.mp4"
+      }
+    ],
+    "videoPreview": {
+      "file": "reference-eec073eec3f3ed3982684e01.mp4",
+      "poster": "reference-1037b36530f576e135823a4c.webp",
+      "captionLanguage": "fr"
+    }
+  },
+  {
+    "id": "river-drive-translation",
+    "mode": "video-translation",
+    "title": "穿越河谷翻配",
+    "kind": "视频翻配",
+    "description": "原声与已生成译声对照",
+    "sourceFile": "complete-river-drive-2.mp4",
+    "sourceCaption": "complete-river-drive-3.vtt",
+    "language": "en",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "en",
+        "file": "complete-river-drive-en-2.mp4",
+        "caption": "complete-river-drive-en-3.vtt"
+      },
+      {
+        "language": "fr",
+        "file": "complete-river-drive-fr-2.mp4",
+        "caption": "complete-river-drive-fr-3.vtt"
+      },
+      {
+        "language": "ja",
+        "file": "complete-river-drive-ja-2.mp4",
+        "caption": "complete-river-drive-ja-3.vtt"
+      }
+    ],
+    "videoPreview": {
+      "file": "complete-river-drive-en-2.mp4",
+      "poster": "complete-river-drive.webp",
+      "caption": "complete-river-drive-en-3.vtt",
+      "captionLanguage": "en"
+    },
+    "libraryGroup": "source"
+  },
+  {
+    "id": "sofa-store-translation",
+    "mode": "video-translation",
+    "title": "周末选沙发翻配",
+    "kind": "视频翻配",
+    "description": "原声与已生成译声对照",
+    "sourceFile": "complete-sofa-store-2.mp4",
+    "sourceCaption": "complete-sofa-store-3.vtt",
+    "language": "en",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "en",
+        "file": "complete-sofa-store-en-2.mp4",
+        "caption": "complete-sofa-store-en-3.vtt"
+      },
+      {
+        "language": "fr",
+        "file": "complete-sofa-store-fr-2.mp4",
+        "caption": "complete-sofa-store-fr-3.vtt"
+      },
+      {
+        "language": "ja",
+        "file": "complete-sofa-store-ja-2.mp4",
+        "caption": "complete-sofa-store-ja-3.vtt"
+      }
+    ],
+    "videoPreview": {
+      "file": "complete-sofa-store-en-2.mp4",
+      "poster": "complete-sofa-store.webp",
+      "caption": "complete-sofa-store-en-3.vtt",
+      "captionLanguage": "en"
+    },
+    "libraryGroup": "source"
+  },
+  {
+    "id": "lipstick-demo-translation",
+    "mode": "video-translation",
+    "title": "日常唇色翻配",
+    "kind": "视频翻配",
+    "description": "原声与已生成译声对照",
+    "sourceFile": "complete-lipstick-demo-2.mp4",
+    "sourceCaption": "complete-lipstick-demo-3.vtt",
+    "language": "en",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "en",
+        "file": "complete-lipstick-demo-en-2.mp4",
+        "caption": "complete-lipstick-demo-en-3.vtt"
+      },
+      {
+        "language": "fr",
+        "file": "complete-lipstick-demo-fr-2.mp4",
+        "caption": "complete-lipstick-demo-fr-3.vtt"
+      },
+      {
+        "language": "ja",
+        "file": "complete-lipstick-demo-ja-2.mp4",
+        "caption": "complete-lipstick-demo-ja-3.vtt"
+      }
+    ],
+    "videoPreview": {
+      "file": "complete-lipstick-demo-en-2.mp4",
+      "poster": "complete-lipstick-demo.webp",
+      "caption": "complete-lipstick-demo-en-3.vtt",
+      "captionLanguage": "en"
+    },
+    "libraryGroup": "source"
+  },
+  {
+    "id": "outfit-demo-translation",
+    "mode": "video-translation",
+    "title": "出门穿搭翻配",
+    "kind": "视频翻配",
+    "description": "原声与已生成译声对照",
+    "sourceFile": "complete-outfit-demo-2.mp4",
+    "sourceCaption": "complete-outfit-demo-3.vtt",
+    "language": "en",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "en",
+        "file": "complete-outfit-demo-en-2.mp4",
+        "caption": "complete-outfit-demo-en-3.vtt"
+      },
+      {
+        "language": "fr",
+        "file": "complete-outfit-demo-fr-2.mp4",
+        "caption": "complete-outfit-demo-fr-3.vtt"
+      },
+      {
+        "language": "ja",
+        "file": "complete-outfit-demo-ja-2.mp4",
+        "caption": "complete-outfit-demo-ja-3.vtt"
+      }
+    ],
+    "videoPreview": {
+      "file": "complete-outfit-demo-en-2.mp4",
+      "poster": "complete-outfit-demo.webp",
+      "caption": "complete-outfit-demo-en-3.vtt",
+      "captionLanguage": "en"
+    },
+    "libraryGroup": "source"
+  },
+  {
+    "id": "piano-window-translation",
+    "mode": "video-translation",
+    "title": "琴房窗外翻配",
+    "kind": "视频翻配",
+    "description": "原声与已生成译声对照",
+    "sourceFile": "complete-piano-window-2.mp4",
+    "sourceCaption": "complete-piano-window-3.vtt",
+    "language": "en",
+    "subtitle": false,
+    "translatedPreviews": [
+      {
+        "language": "en",
+        "file": "complete-piano-window-en-2.mp4",
+        "caption": "complete-piano-window-en-3.vtt"
+      },
+      {
+        "language": "fr",
+        "file": "complete-piano-window-fr-2.mp4",
+        "caption": "complete-piano-window-fr-3.vtt"
+      },
+      {
+        "language": "ja",
+        "file": "complete-piano-window-ja-2.mp4",
+        "caption": "complete-piano-window-ja-3.vtt"
+      }
+    ],
+    "videoPreview": {
+      "file": "complete-piano-window-en-2.mp4",
+      "poster": "complete-piano-window.webp",
+      "caption": "complete-piano-window-en-3.vtt",
+      "captionLanguage": "en"
+    },
+    "libraryGroup": "source"
+  },
+  {
+    "id": "catalog-podcast-split",
+    "mode": "audio-separation",
+    "title": "播客聊天分轨",
+    "kind": "音频分轨",
+    "description": "完整场景人声与背景分离",
+    "prompt": "请把这段完整场景音频分为两条同步音轨。第一条只保留全部人物的讲话、呼吸、笑声和其他人声，第二条保留环境、配乐及所有非人声音效。两条音轨与原音频等长，保持原有时间轴；某一时段没有相应声音时保留静音，不生成新声音。",
+    "sourceFile": "catalog-podcast-full.mp3",
+    "cover": {
+      "atlas": "studio",
+      "index": 2
+    },
+    "previews": [
+      {
+        "label": "原音",
+        "file": "catalog-podcast-full.mp3"
+      },
+      {
+        "label": "人声",
+        "file": "catalog-podcast-split-1.mp3"
+      },
+      {
+        "label": "环境音效",
+        "file": "catalog-podcast-split-2.mp3"
+      }
+    ]
+  },
+  {
+    "id": "catalog-polar-split",
+    "mode": "audio-separation",
+    "title": "极地救援分轨",
+    "kind": "音频分轨",
+    "description": "完整场景人声与背景分离",
+    "prompt": "请把这段完整场景音频分为两条同步音轨。第一条只保留全部人物的讲话、呼吸、笑声和其他人声，第二条保留环境、配乐及所有非人声音效。两条音轨与原音频等长，保持原有时间轴；某一时段没有相应声音时保留静音，不生成新声音。",
+    "sourceFile": "catalog-polar-full.mp3",
+    "cover": {
+      "atlas": "memory",
+      "index": 4
+    },
+    "previews": [
+      {
+        "label": "原音",
+        "file": "catalog-polar-full.mp3"
+      },
+      {
+        "label": "人声",
+        "file": "catalog-polar-split-1.mp3"
+      },
+      {
+        "label": "环境音效",
+        "file": "catalog-polar-split-2.mp3"
+      }
+    ]
+  },
+  {
+    "id": "catalog-museum-split",
+    "mode": "audio-separation",
+    "title": "午夜博物馆分轨",
+    "kind": "音频分轨",
+    "description": "完整场景人声与背景分离",
+    "prompt": "请把这段完整场景音频分为两条同步音轨。第一条只保留全部人物的讲话、呼吸、笑声和其他人声，第二条保留环境、配乐及所有非人声音效。两条音轨与原音频等长，保持原有时间轴；某一时段没有相应声音时保留静音，不生成新声音。",
+    "sourceFile": "catalog-museum-full.mp3",
+    "cover": {
+      "atlas": "memory",
+      "index": 5
+    },
+    "previews": [
+      {
+        "label": "原音",
+        "file": "catalog-museum-full.mp3"
+      },
+      {
+        "label": "人声",
+        "file": "catalog-museum-split-1.mp3"
+      },
+      {
+        "label": "环境音效",
+        "file": "catalog-museum-split-2.mp3"
+      }
+    ]
+  },
+  {
+    "id": "catalog-breakfast-split",
+    "mode": "audio-separation",
+    "title": "凌晨早餐摊分轨",
+    "kind": "音频分轨",
+    "description": "完整场景人声与背景分离",
+    "prompt": "请把这段完整场景音频分为两条同步音轨。第一条只保留全部人物的讲话、呼吸、笑声和其他人声，第二条保留环境、配乐及所有非人声音效。两条音轨与原音频等长，保持原有时间轴；某一时段没有相应声音时保留静音，不生成新声音。",
+    "sourceFile": "catalog-breakfast-full.mp3",
+    "cover": {
+      "atlas": "studio",
+      "index": 5
+    },
+    "previews": [
+      {
+        "label": "原音",
+        "file": "catalog-breakfast-full.mp3"
+      },
+      {
+        "label": "人声",
+        "file": "catalog-breakfast-split-1.mp3"
+      },
+      {
+        "label": "环境音效",
+        "file": "catalog-breakfast-split-2.mp3"
+      }
+    ]
+  },
+  {
+    "id": "catalog-deep-sea-split",
+    "mode": "audio-separation",
+    "title": "深海惊魂分轨",
+    "kind": "音频分轨",
+    "description": "完整场景人声与背景分离",
+    "prompt": "请把这段完整场景音频分为两条同步音轨。第一条只保留全部人物的讲话、呼吸、笑声和其他人声，第二条保留环境、配乐及所有非人声音效。两条音轨与原音频等长，保持原有时间轴；某一时段没有相应声音时保留静音，不生成新声音。",
+    "sourceFile": "catalog-deep-sea-full.mp3",
+    "cover": {
+      "atlas": "cinema",
+      "index": 0
+    },
+    "previews": [
+      {
+        "label": "原音",
+        "file": "catalog-deep-sea-full.mp3"
+      },
+      {
+        "label": "人声",
+        "file": "catalog-deep-sea-split-1.mp3"
+      },
+      {
+        "label": "复合音轨",
+        "file": "catalog-deep-sea-split-2.mp3"
+      }
+    ]
+  },
+  {
+    "id": "catalog-forge-split",
+    "mode": "audio-separation",
+    "title": "炉火铸刀分轨",
+    "kind": "音频分轨",
+    "description": "完整场景人声与背景分离",
+    "prompt": "请把这段完整场景音频分为两条同步音轨。第一条只保留全部人物的讲话、呼吸、笑声和其他人声，第二条保留环境、配乐及所有非人声音效。两条音轨与原音频等长，保持原有时间轴；某一时段没有相应声音时保留静音，不生成新声音。",
+    "sourceFile": "catalog-forge-full.mp3",
+    "cover": {
+      "atlas": "cinema",
+      "index": 1
+    },
+    "previews": [
+      {
+        "label": "原音",
+        "file": "catalog-forge-full.mp3"
+      },
+      {
+        "label": "人声",
+        "file": "catalog-forge-split-1.mp3"
+      },
+      {
+        "label": "环境音效",
+        "file": "catalog-forge-split-2.mp3"
+      }
+    ]
+  },
+  {
+    "id": "catalog-rainforest-split",
+    "mode": "audio-separation",
+    "title": "雨林黄昏后分轨",
+    "kind": "音频分轨",
+    "description": "完整场景人声与背景分离",
+    "prompt": "请把这段完整场景音频分为两条同步音轨。第一条只保留全部人物的讲话、呼吸、笑声和其他人声，第二条保留环境、配乐及所有非人声音效。两条音轨与原音频等长，保持原有时间轴；某一时段没有相应声音时保留静音，不生成新声音。",
+    "sourceFile": "catalog-rainforest-full.mp3",
+    "cover": {
+      "atlas": "cinema",
+      "index": 3
+    },
+    "previews": [
+      {
+        "label": "原音",
+        "file": "catalog-rainforest-full.mp3"
+      },
+      {
+        "label": "人声",
+        "file": "catalog-rainforest-split-1.mp3"
+      },
+      {
+        "label": "环境音效",
+        "file": "catalog-rainforest-split-2.mp3"
+      }
+    ]
+  },
+  {
+    "id": "catalog-jazz-split",
+    "mode": "audio-separation",
+    "title": "午夜爵士分轨",
+    "kind": "音频分轨",
+    "description": "完整场景人声与背景分离",
+    "prompt": "请把这段完整场景音频分为两条同步音轨。第一条只保留全部人物的讲话、呼吸、笑声和其他人声，第二条保留环境、配乐及所有非人声音效。两条音轨与原音频等长，保持原有时间轴；某一时段没有相应声音时保留静音，不生成新声音。",
+    "sourceFile": "catalog-jazz-full.mp3",
+    "cover": {
+      "atlas": "cinema",
+      "index": 4
+    },
+    "previews": [
+      {
+        "label": "原音",
+        "file": "catalog-jazz-full.mp3"
+      },
+      {
+        "label": "人声",
+        "file": "catalog-jazz-split-1.mp3"
+      },
+      {
+        "label": "复合音轨",
+        "file": "catalog-jazz-split-2.mp3"
+      }
+    ]
+  },
+  {
+    "id": "catalog-future-split",
+    "mode": "audio-separation",
+    "title": "科幻末世分轨",
+    "kind": "音频分轨",
+    "description": "完整场景人声与背景分离",
+    "prompt": "请把这段完整场景音频分为两条同步音轨。第一条只保留全部人物的讲话、呼吸、笑声和其他人声，第二条保留环境、配乐及所有非人声音效。两条音轨与原音频等长，保持原有时间轴；某一时段没有相应声音时保留静音，不生成新声音。",
+    "sourceFile": "catalog-future-full.mp3",
+    "cover": {
+      "atlas": "cinema",
+      "index": 8
+    },
+    "previews": [
+      {
+        "label": "原音",
+        "file": "catalog-future-full.mp3"
+      },
+      {
+        "label": "人声",
+        "file": "catalog-future-split-1.mp3"
+      },
+      {
+        "label": "环境音效",
+        "file": "catalog-future-split-2.mp3"
+      }
+    ]
+  },
+  {
+    "id": "voice-and-bed",
+    "mode": "audio-separation",
+    "title": "青春回忆分轨",
+    "kind": "音频分轨",
+    "description": "完整场景人声与背景分离",
+    "prompt": "请把这段完整场景音频分成两条与原音频等长的同步音轨：第一条保留全部人物讲话、呼吸和其他人声；第二条保留全部环境音效、配乐和非人声。保持原来的时间轴，不新增声音，不截取片段。没有相应声音的时段保留静音。",
+    "sourceFile": "catalog-youth-voices.mp3",
+    "cover": {
+      "atlas": "memory",
+      "index": 2
+    },
+    "previews": [
+      {
+        "label": "原音",
+        "file": "catalog-youth-voices.mp3"
+      },
+      {
+        "label": "人声",
+        "file": "complete-voice-and-bed-1.mp3"
+      },
+      {
+        "label": "环境与配乐",
+        "file": "complete-voice-and-bed-2.mp3"
+      }
+    ]
+  },
+  {
+    "id": "split-three",
+    "mode": "audio-separation",
+    "title": "警局对峙分轨",
+    "kind": "音频分轨",
+    "description": "完整场景人声与背景分离",
+    "prompt": "请把这段完整场景音频分成两条与原音频等长的同步音轨：第一条保留全部人物讲话、呼吸和其他人声；第二条保留全部环境音效、配乐和非人声。保持原来的时间轴，不新增声音，不截取片段。没有相应声音的时段保留静音。",
+    "sourceFile": "catalog-station-voices.mp3",
+    "cover": {
+      "atlas": "memory",
+      "index": 5
+    },
+    "previews": [
+      {
+        "label": "原音",
+        "file": "catalog-station-voices.mp3"
+      },
+      {
+        "label": "人声",
+        "file": "complete-split-three-1.mp3"
+      },
+      {
+        "label": "环境与配乐",
+        "file": "complete-split-three-2.mp3"
+      }
+    ]
+  }
+]

@@ -80,7 +80,7 @@ async function verifyVoice(page, screenshotDir, viewport) {
   await workspace.waitFor({ state: 'visible', timeout: 30_000 });
   await page.locator('[data-voice-editor]').waitFor({ state: 'visible', timeout: 30_000 });
 
-  const input = page.getByRole('textbox', { name: '输入文本', exact: true });
+  const input = page.getByRole('textbox', { name: '口播文案', exact: true });
   await input.waitFor({ state: 'visible', timeout: 30_000 });
   const original = await input.inputValue();
   const marker = '零成本界面检查，不提交语音生成。';

@@ -618,7 +618,7 @@ html[data-theme="soft-white"][data-mode="light"] .chat-message-bubble-assistant.
   color: var(--info) !important;
 }
 
-html[data-theme="soft-white"][data-mode="light"] :where(button, a, input, textarea, select):not(:where(.commerce-root *, [data-testid="manju-content"] *)):focus-visible {
+html[data-theme="soft-white"][data-mode="light"] :where(button, a, input, textarea, select):not(:where(.commerce-root *, [data-testid="manju-content"] *, [data-voice-workspace="synthesis"] textarea)):focus-visible {
   outline-color: #17675a;
   box-shadow: var(--ui-focus);
 }
@@ -980,7 +980,7 @@ html[data-theme="soft-white"][data-mode="dark"] .login-form-shell :where(input, 
   opacity: 1;
 }
 
-html[data-theme="soft-white"] :where(button, a, input, textarea, select):not(:where(.commerce-root *, [data-testid="manju-content"] *)):focus-visible {
+html[data-theme="soft-white"] :where(button, a, input, textarea, select):not(:where(.commerce-root *, [data-testid="manju-content"] *, [data-voice-workspace="synthesis"] textarea)):focus-visible {
   outline-color: var(--ring);
   box-shadow: var(--ui-focus);
 }

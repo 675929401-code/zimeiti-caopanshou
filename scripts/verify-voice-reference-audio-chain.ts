@@ -6,11 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { resolveFfmpegExecutable } from '../src/lib/video-postprocess';
+import { ARK_SEED_AUDIO_MODEL, DEFAULT_SEED_AUDIO_MODEL, SEED_AUDIO_LIMITS } from '../src/lib/vs/seed-audio-config';
 import { extractAudioFromLocalVideo } from '../src/lib/vs/link-extractor';
 
 import {
   MAX_REFERENCE_AUDIO_BYTES,
-  MAX_SEED_AUDIO_REFERENCES,
   REFERENCE_AUDIO_DURATION_OPTIONS,
   REFERENCE_AUDIO_MAX_DURATION_SECONDS,
   REFERENCE_AUDIO_MIN_DURATION_SECONDS,
@@ -71,7 +71,8 @@ async function main() {
   assert.equal(REFERENCE_AUDIO_MAX_DURATION_SECONDS, 30);
   assert.deepEqual([...REFERENCE_AUDIO_DURATION_OPTIONS], [15, 20, 30]);
   assert.equal(MAX_REFERENCE_AUDIO_BYTES, 15 * 1024 * 1024);
-  assert.equal(MAX_SEED_AUDIO_REFERENCES, 3);
+  assert.equal(SEED_AUDIO_LIMITS[DEFAULT_SEED_AUDIO_MODEL].maxReferences, 3);
+  assert.equal(SEED_AUDIO_LIMITS[ARK_SEED_AUDIO_MODEL].maxReferences, 6);
   assert.equal(normalizeReferenceAudioDuration(14), 14);
   assert.equal(normalizeReferenceAudioDuration(30), 30);
   assert.throws(() => normalizeReferenceAudioDuration(10), /14-30/u);
@@ -115,12 +116,12 @@ async function main() {
   assert.ok(!selector.includes('{10}秒'), 'selector still exposes an invalid 10 second option');
 
   const workspace = read('src/app/voice-studio/workspace/page.tsx');
-  includesAll(workspace, ['extractReferenceAudioFromShareLink', 'references: audioGenLinks.map(item => ({ assetId: item.assetId }))', 'MAX_SEED_AUDIO_REFERENCES'], 'workspace reference submission');
+  includesAll(workspace, ['extractReferenceAudioFromShareLink', 'audioGenLinks.map(item => ({ assetId: item.assetId }))', 'maxReferences={maxReferences}'], 'workspace reference submission');
   const imitate = read('src/app/voice-studio/imitate/page.tsx');
   includesAll(imitate, ['assetId?: string', 'assetId: audio.assetId', 'if (ref.assetId) return { assetId: ref.assetId }'], 'imitation owned reference submission');
 
   const tts = read('src/app/api/voice/tts/route.ts');
-  includesAll(tts, ['prepareSeedAudioReferences(user.id, body)', 'readOwnedCustomVoiceAudio(userId, assetId)', 'MAX_SEED_AUDIO_REFERENCES', "throw new Error('参考音频链接不再直接接收，请重新选择已保存音频')"], 'server Seed Audio reference validation');
+  includesAll(tts, ['prepareSeedAudioReferences(user.id, body, arkAudio)', "readOwnedCustomVoiceAudio(userId, assetId, arkAudio ? 'seed-audio' : 'voice-clone')", 'provided.length > maxReferences', "throw new Error('参考音频链接不再直接接收，请重新选择已保存音频')"], 'server Seed Audio reference validation');
 
   const layout = read('src/app/voice-studio/layout.tsx');
   assert.ok(!layout.includes('GlobalTaskBar'), 'dead GlobalTaskBar remains mounted in voice layout');

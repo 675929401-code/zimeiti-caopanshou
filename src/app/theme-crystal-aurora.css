@@ -597,7 +597,7 @@ html[data-theme="crystal-aurora"][data-mode="dark"] .login-form-shell :where(.lo
   box-shadow: 0 14px 32px rgba(12, 93, 141, .3) !important;
 }
 
-html[data-theme="crystal-aurora"][data-mode="dark"] :where(button, a, input, textarea, select):not(:where(.commerce-root *, [data-testid="manju-content"] *)):focus-visible {
+html[data-theme="crystal-aurora"][data-mode="dark"] :where(button, a, input, textarea, select):not(:where(.commerce-root *, [data-testid="manju-content"] *, [data-voice-workspace="synthesis"] textarea)):focus-visible {
   outline-color: var(--ring);
   box-shadow: var(--ui-focus);
 }
@@ -1071,7 +1071,7 @@ html[data-theme="crystal-aurora"][data-mode="dark"] :where(
   textarea,
   select,
   button
-):not(:where(.commerce-root *, [data-testid="manju-content"] *)) {
+):not(:where(.commerce-root *, [data-testid="manju-content"] *, [data-voice-workspace="synthesis"] textarea)) {
   border-color: var(--secondary-line) !important;
 }
 

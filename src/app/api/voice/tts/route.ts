@@ -5,7 +5,7 @@ import { readVoiceCatalog } from '@/lib/voice-studio/catalog';
 // 
 // 支持两种模式：
 //   A) 传统 TTS：text + speaker → seed-tts-2.0 语音合成
-//   B) 音频生成：textPrompt + (speaker/audioUrl/references) → seed-audio-1.0 AI音频生成
+//   B) 音频生成：textPrompt + 可选参考音频 → Seed Audio 1.0 / 1.5
 //
 // 扣费链路（v2 — 字符数/分钟计价）：
 //   1. 解析用户身份（withAuth）
@@ -13,7 +13,7 @@ import { readVoiceCatalog } from '@/lib/voice-studio/catalog';
 //   3. 检查余额并扣减积分（CAS原子模式）
 //   4. 调用 TTS 引擎合成 或 Seed-Audio 生成
 //   5. 成功 → 写入 voice_billing_records；失败 → 退款
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { joinVoiceAudio } from '@/lib/voice-audio-join';
 import { TTSEngine } from '@/lib/types';
 import { routeTTS } from '@/lib/tts/router';
@@ -23,10 +23,11 @@ import { calculateVoiceCost, inferModelId, roundVoiceAccounting } from '@/lib/vs
 import { getDefaultModelBySpeaker } from '@/lib/vs/voices-data';
 import { storageManager, type StorageProviderType } from '@/storage/object';
 import { safeUploadFileName, validateUploadBuffer } from '@/lib/file-upload-security';
-import { safeFetch } from '@/lib/safe-fetch';
+import { inspectAudioSignature } from '@/lib/audio-file-signature';
+import { safeFetch, SafeFetchError } from '@/lib/safe-fetch';
 import { createHash } from 'crypto';
 import { getBillingConfig } from '@/lib/billing';
-import { probeGeneratedAudioDuration } from '@/lib/digital-human-media';
+import { probeGeneratedAudioDuration, probeVoiceMedia } from '@/lib/digital-human-media';
 import { publicVoiceResponse } from '@/lib/public-voice-response';
 import {
   beginVoiceGenerationAtomic,
@@ -42,9 +43,17 @@ import { isVoiceQuoteRejection, readVoiceQuoteConfirmation, voiceQuoteConfirmati
 import { translateForEngine } from '@/lib/tts/markers';
 import { recordRevenue } from '@/lib/revenue';
 import { readOwnedCustomVoiceAudio } from '@/lib/server/custom-voice-assets';
-import { MAX_SEED_AUDIO_REFERENCES } from '@/lib/vs/reference-audio-contract';
 import { resolveAuthorizedVoiceSpeaker } from '@/lib/vs/speaker-authorization';
-import { seedAudioSampleRates } from '@/lib/vs/seed-audio-config';
+import { ARK_SEED_AUDIO_MODEL, DEFAULT_SEED_AUDIO_MODEL, SEED_AUDIO_LIMITS, isSeedAudioModel, seedAudioSampleRates } from '@/lib/vs/seed-audio-config';
+import { VOICE_SINGLE_TEXT_LIMIT, voiceTextLimit } from '@/lib/vs/voice-workspace-limits';
+import { ArkSeedAudioError, downloadArkSeedAudioResult, generateArkSeedAudio, getArkSeedAudioKey } from '@/lib/vs/seed-audio-1.5';
+import { ARK_AUDIO_TASKS, VOICE_DUBBING_LANGUAGES, isArkAudioTask, TTS3_MODEL, TTS3_PROVIDER_MODEL, TTS3_MAX_TEXT } from '@/lib/vs/advanced-voice-config';
+import { canUseAdvancedVoice, getTts3Key } from '@/lib/server/advanced-voice-access';
+import { countTts3BillableCharacters, synthesizeTts3 } from '@/lib/vs/seed-tts-3.0';
+import { findTts3Voice } from '@/lib/vs/tts3-voices';
+import { findOwnedVoiceSubtitle, findOwnedVoiceUpload, saveOwnedVoiceMedia, VOICE_MEDIA_LIMIT, type ArkVoiceMedia } from '@/lib/server/voice-media-assets';
+import { findDubbingTailFadeStart, silenceDubbingTail } from '@/lib/server/voice-dubbing-silence';
+import { VOICE_DUBBING_SUBTITLE_LIMIT } from '@/lib/vs/voice-dubbing-subtitles';
 import { hasActiveOwnedVoice } from '@/lib/server/voice-speaker-access';
 
 type PersistedAudio = {
@@ -70,6 +79,8 @@ async function persistGeneratedAudio(
   audioUrl: string,
   taskId: string,
   userId: string,
+  arkAudio = false,
+  fadeSilentTailFrom?: number,
 ): Promise<PersistedAudio> {
   let buffer: Buffer;
   let declaredContentType: string;
@@ -78,11 +89,9 @@ async function persistGeneratedAudio(
     declaredContentType = dataMatch[1].toLowerCase();
     buffer = Buffer.from(dataMatch[2].replace(/\s/gu, ''), 'base64');
   } else {
-    const downloaded = await safeFetch(audioUrl, {
-      maxBytes: 100 * 1024 * 1024,
-      timeoutMs: 30_000,
-      maxRedirects: 3,
-    });
+    const downloaded = arkAudio
+      ? await downloadArkSeedAudioResult(audioUrl)
+      : await safeFetch(audioUrl, { maxBytes: 100 * 1024 * 1024, timeoutMs: 30_000, maxRedirects: 3 });
     declaredContentType = downloaded.contentType;
     buffer = downloaded.buffer;
   }
@@ -90,10 +99,15 @@ async function persistGeneratedAudio(
   // then retain the shared binary signature/active-content validation.
   const mimeType = declaredContentType.split(';', 1)[0].trim().toLowerCase();
   const canonicalContentType = mimeType === 'audio/mp3' ? 'audio/mpeg'
-    : mimeType === 'audio/x-wav' ? 'audio/wav' : mimeType;
+    : mimeType === 'audio/x-wav' ? 'audio/wav'
+    : arkAudio && (!mimeType || mimeType === 'application/octet-stream')
+      ? inspectAudioSignature(buffer)?.canonicalMime || mimeType : mimeType;
   const validated = validateUploadBuffer(buffer, canonicalContentType);
   if (!validated.contentType.startsWith('audio/')) {
     throw new Error(`VOICE_RESULT_CONTENT_FORBIDDEN:${validated.contentType}`);
+  }
+  if (fadeSilentTailFrom !== undefined) {
+    buffer = await silenceDubbingTail(buffer, validated.extension, fadeSilentTailFrom);
   }
   const fileName = safeUploadFileName(validated.extension);
   const duration = await probeGeneratedAudioDuration(buffer, validated.extension);
@@ -609,17 +623,18 @@ function resolvePublishedVoiceModelId(providerModelId: string): string {
   return normalized;
 }
 
-type PreparedSeedAudioReference = { speaker?: string; audioData?: string };
+type PreparedSeedAudioReference = { speaker?: string; audioData?: string; audioMime?: 'audio/mp3' | 'audio/wav' };
 
 async function isAuthorizedSpeaker(
   userId: string,
   speakerId: string,
   supabase: any,
+  publicCatalog: Array<{ speakerId: string; isActive: boolean }>,
 ): Promise<boolean> {
   const resolved = await resolveAuthorizedVoiceSpeaker({
     userId,
     speakerId,
-    publicCatalog: readVoiceCatalog(true).map((voice) => ({ speakerId: voice.speakerId, isActive: voice.isActive === true })),
+    publicCatalog,
     findCompletedOwnedSpeaker: (ownerId, providerSpeakerId) => hasActiveOwnedVoice(supabase, ownerId, providerSpeakerId),
   });
   return resolved === speakerId;
@@ -630,9 +645,11 @@ async function rejectUnauthorizedSpeakers(
   supabase: any,
   body: Record<string, any>,
 ): Promise<NextResponse | null> {
+  const seedAudioRequest = body.model === ARK_SEED_AUDIO_MODEL && (typeof body.textPrompt === 'string' || body.mediaTask !== undefined);
+  const publicCatalog = readVoiceCatalog(true, seedAudioRequest);
   const requestedVoiceId = typeof body.voiceId === 'string' ? body.voiceId.trim() : '';
   const voiceIdSpeaker = requestedVoiceId
-    ? readVoiceCatalog(true).find((voice) => voice.id === requestedVoiceId || voice.adminId === requestedVoiceId)?.speakerId
+    ? publicCatalog.find((voice) => voice.id === requestedVoiceId || voice.adminId === requestedVoiceId)?.speakerId
       || getAllVoices().find((voice) => voice.id === requestedVoiceId)?.speakerId
       || ''
     : '';
@@ -646,7 +663,7 @@ async function rejectUnauthorizedSpeakers(
   ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
     .map((value) => value.trim());
   for (const speakerId of new Set(selected)) {
-    if (!await isAuthorizedSpeaker(user.id, speakerId, supabase)) {
+    if (!await isAuthorizedSpeaker(user.id, speakerId, supabase, publicCatalog)) {
       return NextResponse.json({
         success: false,
         code: 'VOICE_SPEAKER_FORBIDDEN',
@@ -661,6 +678,7 @@ async function rejectUnauthorizedSpeakers(
 async function prepareSeedAudioReferences(
   userId: string,
   body: Record<string, any>,
+  arkAudio: boolean,
 ): Promise<PreparedSeedAudioReference[]> {
   const provided = Array.isArray(body.references)
     ? body.references
@@ -670,11 +688,13 @@ async function prepareSeedAudioReferences(
       ...(body.audioData ? [{ audioData: body.audioData }] : []),
       ...(body.audioUrl ? [{ audioUrl: body.audioUrl }] : []),
     ];
-  if (provided.length > MAX_SEED_AUDIO_REFERENCES) {
-    throw new Error(`最多支持 ${MAX_SEED_AUDIO_REFERENCES} 条参考音频`);
+  const { maxReferences } = SEED_AUDIO_LIMITS[arkAudio ? ARK_SEED_AUDIO_MODEL : DEFAULT_SEED_AUDIO_MODEL];
+  if (provided.length > maxReferences) {
+    throw new Error('最多支持 ' + maxReferences + ' 条参考音频');
   }
 
   const prepared: PreparedSeedAudioReference[] = [];
+  let activeArkSpeakers: Set<string> | undefined;
   for (const candidate of provided) {
     if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
       throw new Error('参考音频参数无效');
@@ -688,6 +708,12 @@ async function prepareSeedAudioReferences(
 
     if (speaker) {
       if (!/^[A-Za-z0-9_.:-]{1,160}$/u.test(speaker)) throw new Error('参考音色标识无效');
+      if (arkAudio) {
+        activeArkSpeakers ??= new Set(readVoiceCatalog(false, true).map(voice => voice.speakerId));
+        if (!activeArkSpeakers.has(speaker)) {
+          throw new Error('请选择 Seed Audio 1.5 支持的官方预置音色，或添加参考音频。');
+        }
+      }
       prepared.push({ speaker });
       continue;
     }
@@ -702,12 +728,16 @@ async function prepareSeedAudioReferences(
       if (!/^custom_[0-9a-f-]{36}$/iu.test(assetId)) throw new Error('参考音频资产标识无效');
       let owned;
       try {
-        owned = await readOwnedCustomVoiceAudio(userId, assetId);
+        owned = await readOwnedCustomVoiceAudio(userId, assetId, arkAudio ? 'seed-audio' : 'voice-clone');
       } catch {
         throw new Error('参考音频不存在、已过期或不属于当前账号');
       }
+      if (arkAudio && (!['mp3', 'wav'].includes(owned.extension) || owned.duration < 2 || owned.duration > 30)) {
+        throw new Error('Seed Audio 1.5 的参考音频仅支持 2～30 秒的 MP3 或 WAV');
+      }
       prepared.push({
         audioData: owned.bytes.toString('base64'),
+        ...(arkAudio ? { audioMime: owned.extension === 'wav' ? 'audio/wav' : 'audio/mp3' } : {}),
       });
       continue;
     }
@@ -731,21 +761,111 @@ function freezeVolcanoVoiceTarget(
   return { providerModelId, providerResourceId, billingModelId };
 }
 
-// ─── Seed-Audio-1.0 音频生成处理 ───
+type ArkAudioOutput = Awaited<ReturnType<typeof generateArkSeedAudio>>;
+type SavedVoiceArtifact = Awaited<ReturnType<typeof saveOwnedVoiceMedia>>;
+type DubbingFinishing = {
+  uploadedTargetSubtitle?: Buffer;
+  providerTargetSubtitle?: Buffer;
+  fadeSilentTailFrom?: number;
+};
+
+async function persistAdditionalVoiceArtifacts(
+  artifacts: ArkAudioOutput['artifacts'],
+  primary: PersistedAudio,
+  userId: string,
+  taskId: string,
+  finishing: DubbingFinishing,
+) {
+  const { uploadedTargetSubtitle, providerTargetSubtitle, fadeSilentTailFrom } = finishing;
+  const [first, ...additional] = artifacts;
+  const saved: SavedVoiceArtifact[] = [{
+    id: primary.assetId, url: primary.playbackUrl,
+    storageKey: primary.storageKey, storageProvider: primary.storageProvider, contentType: primary.contentType,
+    size: primary.size, duration: primary.duration, kind: 'audio',
+    track: first?.track, description: first?.description,
+  }];
+  try {
+    for (const artifact of additional) {
+      if (uploadedTargetSubtitle && artifact.kind === 'subtitle') continue;
+      const isSubtitle = artifact.kind === 'subtitle' || artifact.kind === 'source-subtitle';
+      const downloaded = artifact.kind === 'subtitle' && providerTargetSubtitle
+        ? { buffer: providerTargetSubtitle, contentType: 'text/plain' }
+        : await downloadArkSeedAudioResult(
+          artifact.url, isSubtitle ? 2 * 1024 * 1024 : artifact.kind === 'video' ? 200 * 1024 * 1024 : 100 * 1024 * 1024,
+          artifact.kind === 'video' ? 90_000 : 45_000,
+        );
+      let buffer = downloaded.buffer;
+      if (isSubtitle) {
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+        if (!/^\s*\d+\s*\r?\n\s*\d{2}:\d{2}:\d{2}[,.]\d{3}\s+-->/u.test(text)) throw new Error('VOICE_SUBTITLE_INVALID');
+        saved.push(await saveOwnedVoiceMedia({ buffer, taskId, userId, kind: artifact.kind, contentType: 'text/plain', extension: '.srt' }));
+        continue;
+      }
+      const type = artifact.kind === 'video' ? 'video' : 'audio';
+      const mime = downloaded.contentType.split(';', 1)[0].trim();
+      const detected = validateUploadBuffer(buffer, !mime || mime === 'application/octet-stream' ? 'application/octet-stream' : mime);
+      if (type === 'video' && !['video/mp4', 'video/quicktime'].includes(detected.contentType)) throw new Error('VOICE_VIDEO_FORMAT_INVALID');
+      if (type === 'audio' && !detected.contentType.startsWith('audio/')) throw new Error('VOICE_TRACK_FORMAT_INVALID');
+      if (type === 'video' && fadeSilentTailFrom !== undefined) {
+        buffer = await silenceDubbingTail(buffer, detected.extension, fadeSilentTailFrom);
+      }
+      const probe = await probeVoiceMedia(buffer, detected.extension, type);
+      if (type === 'video' && !probe.hasAudio) throw new Error('VOICE_VIDEO_AUDIO_MISSING');
+      saved.push(await saveOwnedVoiceMedia({ buffer, taskId, userId, kind: artifact.kind, ...detected,
+        duration: probe.duration, track: artifact.track, description: artifact.description }));
+    }
+    if (uploadedTargetSubtitle) {
+      saved.push(await saveOwnedVoiceMedia({
+        buffer: uploadedTargetSubtitle, taskId, userId, kind: 'subtitle',
+        contentType: 'text/plain', extension: '.srt', description: '目标字幕（上传稿）',
+      }));
+    }
+    return saved;
+  } catch (error) {
+    for (const item of saved) {
+      await storageManager.delete(item.storageKey, item.storageProvider).catch(() => {});
+    }
+    throw error;
+  }
+}
+
+// ─── Seed Audio 音频生成 ───
 async function handleSeedAudio(
   user: AuthUser,
   supabase: any,
   body: Record<string, any>,
   clientRequestId: string,
 ): Promise<Response> {
-  const { textPrompt, format = 'mp3', sampleRate = 48000, pitchRate, speechRate, loudnessRate } = body;
+  const { format = 'mp3', sampleRate = 48000, pitchRate = 0, speechRate = 0, loudnessRate = 0 } = body;
+  const requestedModel = body.model ?? DEFAULT_SEED_AUDIO_MODEL;
+  if (!isSeedAudioModel(requestedModel)) {
+    return NextResponse.json({ success: false, code: 'VOICE_MODEL_VERSION_INVALID', message: '请选择支持的音频生成模型' }, { status: 400 });
+  }
+  const arkAudio = requestedModel === ARK_SEED_AUDIO_MODEL;
+  const { maxPromptLength } = SEED_AUDIO_LIMITS[requestedModel];
+  const mediaTask = isArkAudioTask(body.mediaTask) ? body.mediaTask : undefined;
+  if (body.mediaTask !== undefined && (!arkAudio || !mediaTask)) {
+    return NextResponse.json({ success: false, message: '请选择支持的 Seed Audio 1.5 任务。' }, { status: 400 });
+  }
+  if (body.dubbingSubtitleAssetId !== undefined && mediaTask !== 'video-translation') {
+    return NextResponse.json({ success: false, message: 'SRT 字幕用于视频翻配。' }, { status: 400 });
+  }
+  const mediaConfig = mediaTask ? ARK_AUDIO_TASKS[mediaTask] : undefined;
+  const modelId = mediaConfig?.modelId || requestedModel;
+  if (mediaConfig && !canUseAdvancedVoice(modelId, user.role)) return volcanoUnavailableResponse();
+  const textPrompt = mediaTask === 'video-translation' ? '' : body.textPrompt;
 
   // 1. 校验
-  if (typeof textPrompt !== 'string' || textPrompt.trim().length === 0) {
+  if (typeof textPrompt !== 'string' || (mediaTask !== 'video-translation' && textPrompt.trim().length === 0)) {
     return NextResponse.json({ success: false, message: '提示词不能为空' }, { status: 400 });
   }
-  if (textPrompt.length > 3000) {
-    return NextResponse.json({ success: false, message: '提示词长度不能超过3000字符' }, { status: 400 });
+  if (textPrompt.length > maxPromptLength) {
+    return NextResponse.json({ success: false, message: `提示词长度不能超过 ${maxPromptLength} 字符` }, { status: 400 });
+  }
+  if (arkAudio && (!Number.isInteger(speechRate) || speechRate < -50 || speechRate > 100
+    || !Number.isInteger(loudnessRate) || loudnessRate < -50 || loudnessRate > 100
+    || !Number.isInteger(pitchRate) || pitchRate < -12 || pitchRate > 12)) {
+    return NextResponse.json({ success: false, code: 'VOICE_OUTPUT_CONFIG_INVALID', message: '语速、音调或音量参数超出范围' }, { status: 400 });
   }
   if (!['mp3', 'wav', 'ogg_opus'].includes(format) || !seedAudioSampleRates(format).includes(sampleRate)) {
     return NextResponse.json({
@@ -755,9 +875,34 @@ async function handleSeedAudio(
       data: { upstreamSubmitted: false, creditsCharged: 0 },
     }, { status: 400 });
   }
+  let media: ArkVoiceMedia | undefined;
+  let mediaSource: Awaited<ReturnType<typeof findOwnedVoiceUpload>> | undefined;
+  let uploadedTargetSubtitle: Buffer | undefined;
   let preparedReferences: PreparedSeedAudioReference[];
   try {
-    preparedReferences = await prepareSeedAudioReferences(user.id, body);
+    preparedReferences = await prepareSeedAudioReferences(user.id, body, arkAudio);
+    if (mediaTask) {
+      if (mediaTask !== 'video-voiceover' && preparedReferences.length) throw new Error('当前任务只接收一条源素材。');
+      const targetLanguage = mediaTask === 'video-translation' ? body.targetLanguage : undefined;
+      if (mediaTask === 'video-translation' && !VOICE_DUBBING_LANGUAGES.some(([code]) => code === targetLanguage)) {
+        throw new Error('请选择受支持的翻配语种。');
+      }
+      const source = await findOwnedVoiceUpload(user.id, mediaTask, body.sourceAssetId);
+      mediaSource = source;
+      const targetSubtitle = body.dubbingSubtitleAssetId === undefined
+        ? undefined : await findOwnedVoiceSubtitle(user.id, body.dubbingSubtitleAssetId, source.duration);
+      if (targetSubtitle && body.operation !== 'quote') {
+        try {
+          uploadedTargetSubtitle = await storageManager.readBounded(
+            targetSubtitle.storageKey, VOICE_DUBBING_SUBTITLE_LIMIT, 30_000, targetSubtitle.storageProvider,
+          );
+          if (!uploadedTargetSubtitle.length) throw new Error('VOICE_DUBBING_SUBTITLE_EMPTY');
+        } catch {
+          throw new Error('已上传的目标字幕无法读取，请重新上传 SRT 字幕。');
+        }
+      }
+      media = { task: mediaTask, sourceUrl: source.url, duration: source.duration, targetLanguage, subtitleUrl: targetSubtitle?.url };
+    }
   } catch (error) {
     return NextResponse.json({
       success: false,
@@ -766,22 +911,37 @@ async function handleSeedAudio(
       data: { upstreamSubmitted: false, creditsCharged: 0 },
     }, { status: 400 });
   }
-  if (!(await isVolcanoConfigured())) return volcanoUnavailableResponse();
+  const arkApiKey = arkAudio ? getArkSeedAudioKey() : '';
+  if (arkAudio && !arkApiKey) {
+    return NextResponse.json({
+      success: false,
+      code: 'ARK_AUDIO_PROVIDER_NOT_CONFIGURED',
+      message: 'Seed Audio 1.5 的火山方舟授权尚未配置。本次未扣费。',
+      data: { upstreamSubmitted: false, creditsCharged: 0 },
+    }, { status: 503 });
+  }
+  if (!arkAudio && !(await isVolcanoConfigured())) return volcanoUnavailableResponse();
 
+  const reservationSeconds = media?.task === 'audio-separation'
+    ? Math.min(2160, Math.ceil(media.duration) * 6)
+    : media
+      // The provider meters the decoded output, which can include encoder
+      // padding after the last video frame. Keep one second inside the cap.
+      ? Math.min(360, Math.ceil(media.duration) + 1)
+      : SEED_AUDIO_LIMITS[requestedModel].reservationSeconds;
   const charCount = textPrompt.length;
-  const modelId = 'seed-audio-1.0';
   const taskId = buildVoiceTraceId(clientRequestId, 'seed-audio');
   const payloadFingerprint = buildVoicePayloadFingerprint('seed-audio', modelId, body);
 
-  // 2. 计算费用（按分钟计价：seed-audio-1.0 的 unit = '分钟'）
-  const billingQuote = await resolveVoiceBillingQuote(1, modelId, 120);
+  // 2. 按任务的时长上限报价，成功后按供应商的原始时长结算。
+  const billingQuote = await resolveVoiceBillingQuote(1, modelId, reservationSeconds);
   if ('errorResponse' in billingQuote) return billingQuote.errorResponse;
   const { costBreakdown, creditsPerYuan } = billingQuote;
   const creditsToCharge = costBreakdown.creditsToCharge;
   let costPrice = costBreakdown.costPriceRmb;
   let retailPrice = creditsToCharge / creditsPerYuan;
 
-  if (body.operation === 'quote') return voiceQuoteResponse(user, modelId, charCount, costBreakdown, creditsPerYuan, 120);
+  if (body.operation === 'quote') return voiceQuoteResponse(user, modelId, charCount, costBreakdown, creditsPerYuan, reservationSeconds);
 
   // 3. 原子建立任务并按主站钱包协议扣费；角色不改变价格。
   const deductResult = await deductCredits(user.id, creditsToCharge, {
@@ -793,7 +953,7 @@ async function handleSeedAudio(
     confirmedQuote: body.confirmed_voice_quote,
     costBreakdown,
     historySnapshot: createVoiceHistorySnapshot({
-      voiceModelName: '音频生成 1.0',
+      voiceModelName: mediaConfig?.label || (arkAudio ? '音频生成 1.5' : '音频生成 1.0'),
       inputText: textPrompt,
       textLength: charCount,
       outputFormat: format || 'mp3',
@@ -805,216 +965,302 @@ async function handleSeedAudio(
   if (!deductResult.success) {
     return voiceClaimFailureResponse(
       deductResult,
-      `积分不足，本次需要${creditsToCharge}积分（最长120秒预留，完成后按实际时长结算），当前余额${deductResult.remaining}积分，请充值`,
+      `积分不足，本次需要${creditsToCharge}积分（最长 ${reservationSeconds} 秒预留，完成后按实际时长结算），当前余额${deductResult.remaining}积分，请充值`,
     );
   }
   const lifecycle = deductResult.lifecycle!;
   if (deductResult.alreadyFulfilled) {
     return replayCompletedVoiceResponse(deductResult.response, lifecycle);
   }
-  let deducted = lifecycle.chargeCredits > 0;
-
-  // 4. 调用 Seed-Audio-1.0 生成
-  let audioResult: { audioUrl: string; duration: number; originalDuration: number; logId?: string; subtitles?: any[] } | null = null;
-  let persistedAudio: PersistedAudio | null = null;
-  let errorMsg = '';
-  let failedStage: 'generation' | 'storage' = 'generation';
-  let providerLogId: string | undefined;
-
-  try {
-    const { generateAudio } = await import('@/lib/vs/volcengine');
-
-    audioResult = await generateAudio({
-      textPrompt,
-      requestId: createHash('sha256').update(user.id).update(':').update(taskId).digest('hex').slice(0, 32),
-      references: preparedReferences.length > 0 ? preparedReferences : undefined,
-      format,
-      sampleRate,
-      pitchRate: pitchRate || 0,
-      speechRate: speechRate || 0,
-      loudnessRate: loudnessRate || 0,
+  if (media) {
+    after(async () => {
+      try {
+        await runAudioGeneration();
+      } catch (error) {
+        console.error('[voice-media] unexpected error', { taskId, modelId, code: error instanceof Error ? error.name : 'unknown' });
+        const current = await getVoiceGenerationStatus({ userId: user.id, requestId: lifecycle.requestId }).catch(() => null);
+        if (current?.state === 'submitting') {
+          await refundCredits(lifecycle, Math.max(0, current.chargeCredits - current.refundedCredits),
+            'terminal', '音频任务失败退款', { code: 'VOICE_MEDIA_TASK_FAILED' }).catch(() => {});
+        }
+      }
     });
-  } catch (e: any) {
-    errorMsg = e.message || '音频生成失败';
+    return NextResponse.json({ success: true, data: {
+      requestId: lifecycle.requestId, clientRequestId, lifecycleState: 'submitting', quotedCredits: creditsToCharge,
+    } }, { status: 202 });
   }
+  return runAudioGeneration();
 
-  if (audioResult) {
-    providerLogId = audioResult.logId;
+  async function runAudioGeneration() {
+    let deducted = lifecycle.chargeCredits > 0;
+    let audioResult: { audioUrl: string; duration: number; originalDuration: number; logId?: string; subtitles?: any[]; artifacts?: ArkAudioOutput['artifacts'] } | null = null;
+    let savedArtifacts: SavedVoiceArtifact[] | undefined;
+    let persistedAudio: PersistedAudio | null = null;
+    let errorMsg = '';
+    let failedStage: 'generation' | 'storage' = 'generation';
+    let providerLogId: string | undefined;
+    let arkFailure: ArkSeedAudioError | undefined;
+    let meteredDuration: number | undefined;
+    let storageFailure: { code: string; status?: number } | undefined;
+
     try {
-      persistedAudio = await persistGeneratedAudio(audioResult.audioUrl, taskId, user.id);
-      audioResult.audioUrl = persistedAudio.playbackUrl;
-      audioResult.duration = persistedAudio.duration;
-    } catch {
-      failedStage = 'storage';
+      if (arkAudio) {
+        audioResult = await generateArkSeedAudio({
+          textPrompt,
+          references: preparedReferences,
+          format,
+          sampleRate,
+          pitchRate,
+          speechRate,
+          loudnessRate,
+          media,
+        }, arkApiKey);
+        meteredDuration = audioResult.originalDuration;
+        providerLogId = audioResult.logId;
+        if (media && audioResult.originalDuration > reservationSeconds) {
+          throw new ArkSeedAudioError('ARK_AUDIO_USAGE_EXCEEDS_QUOTE', undefined, providerLogId);
+        }
+      } else {
+        const { generateAudio } = await import('@/lib/vs/volcengine');
+        audioResult = await generateAudio({
+          textPrompt,
+          requestId: createHash('sha256').update(user.id).update(':').update(taskId).digest('hex').slice(0, 32),
+          references: preparedReferences.length > 0 ? preparedReferences : undefined,
+          format,
+          sampleRate,
+          pitchRate: pitchRate || 0,
+          speechRate: speechRate || 0,
+          loudnessRate: loudnessRate || 0,
+        });
+      }
+    } catch (error: unknown) {
       audioResult = null;
+      if (error instanceof ArkSeedAudioError) {
+        arkFailure = error;
+        providerLogId = error.requestId;
+      }
+      errorMsg = error instanceof Error ? error.message : '音频生成失败';
     }
-  }
 
-  if(!audioResult) {
-    const invalidReference = /MultilingualAUCRecognizeFailed|clone speaker register|invalid.*audio|audio.*invalid/i.test(errorMsg);
-    const unauthorized = /(?:HTTP错误: |HTTP\s+)(?:401|403)\b|unauthoriz|not granted/i.test(errorMsg);
-    console.error('[voice-imitation] generation failed', {
-      taskId,
-      providerLogId: providerLogId || /logid:\s*([A-Za-z0-9_-]{1,128})[),]/iu.exec(errorMsg)?.[1],
-      stage: failedStage,
-      reason: invalidReference ? 'invalid_reference' : unauthorized ? 'authorization' : 'result_unavailable',
-    });
-    errorMsg = failedStage === 'storage' ? '音频已生成，但保存失败。本次费用已退回。'
-      : invalidReference ? '参考音频未能识别，请换一段清晰的人声录音后重试。本次未扣费。'
-      : unauthorized ? '语音服务授权暂不可用，请联系管理员。本次未扣费。'
-      : '音频生成暂未完成，请稍后重试。本次未扣费。';
-  }
-  // 5. 生成或资产持久化失败：原子写失败终态并退回本任务全部实扣。
-  if (!audioResult) {
-    try {
-      await refundCredits(
-        lifecycle,
-        lifecycle.chargeCredits - lifecycle.refundedCredits,
-        'terminal',
-        'Seed Audio 生成失败退款',
-        { code: 'VOICE_GENERATION_FAILED', message: errorMsg },
-      );
-    } catch (refundError) {
-      return voiceLifecycleErrorResponse(refundError);
+    if (audioResult) {
+      providerLogId = audioResult.logId;
+      try {
+        const finishing: DubbingFinishing = { uploadedTargetSubtitle };
+        const source = mediaSource;
+        if (media?.task === 'video-translation' && source) {
+          const subtitle = audioResult.artifacts?.find(artifact => artifact.kind === 'subtitle');
+          if (!uploadedTargetSubtitle && subtitle) {
+            finishing.providerTargetSubtitle = (await downloadArkSeedAudioResult(subtitle.url, 2 * 1024 * 1024, 45_000)).buffer;
+          }
+          const targetSubtitle = uploadedTargetSubtitle ?? finishing.providerTargetSubtitle;
+          if (targetSubtitle) {
+            finishing.fadeSilentTailFrom = await findDubbingTailFadeStart(source.duration, targetSubtitle, async () => ({
+              buffer: await storageManager.readBounded(source.storageKey, VOICE_MEDIA_LIMIT, 30_000, source.storageProvider),
+              extension: source.storageKey.endsWith('.mov') ? '.mov' : '.mp4',
+            }));
+          }
+        }
+        persistedAudio = await persistGeneratedAudio(audioResult.audioUrl, taskId, user.id, arkAudio, finishing.fadeSilentTailFrom);
+        if (media && audioResult.artifacts) {
+          savedArtifacts = await persistAdditionalVoiceArtifacts(
+            audioResult.artifacts, persistedAudio, user.id, taskId, finishing,
+          );
+        }
+        audioResult.audioUrl = persistedAudio.playbackUrl;
+        audioResult.duration = persistedAudio.duration;
+      } catch (error) {
+        failedStage = 'storage';
+        if (error instanceof SafeFetchError) {
+          storageFailure = { code: error.code, status: error.upstreamStatus };
+        } else {
+          storageFailure = { code: error instanceof Error && /^[A-Z0-9_]{1,72}$/u.test(error.message)
+            ? error.message : 'VOICE_RESULT_PERSIST_FAILED' };
+        }
+        audioResult = null;
+      }
     }
-    deducted = false;
-  }
-  let actualCreditsCharged = deducted ? lifecycle.chargeCredits-lifecycle.refundedCredits : 0;
-  if (audioResult) {
-    const seconds = audioResult.originalDuration;
-    const actualRmb=Math.max(0.01,Math.round(costBreakdown.pricing.costPrice*(1+costBreakdown.pricing.profitMargin/100)*seconds/60*100)/100);
-    const actualCredits=Math.min(creditsToCharge,wholeWalletCredits(actualRmb, creditsPerYuan, "ceil"));
-    costPrice=roundVoiceAccounting(costBreakdown.pricing.costPrice*seconds/60);retailPrice=actualCredits/creditsPerYuan;
-    if (deducted && lifecycle.chargeCredits-lifecycle.refundedCredits>actualCredits) {
-      try {await refundCredits(lifecycle,lifecycle.chargeCredits-lifecycle.refundedCredits-actualCredits,'duration_settlement','音色模仿按实际时长结算退回差额',{code:'VOICE_DURATION_SETTLED',durationSeconds:seconds},false);}
-      catch(error){return voiceLifecycleErrorResponse(error);}
+
+    if(!audioResult) {
+      const invalidReference = /MultilingualAUCRecognizeFailed|clone speaker register|invalid.*audio|audio.*invalid/i.test(errorMsg);
+      const overdue = /AccountOverdue|ServiceOverdue|InsufficientBalance/iu.test(arkFailure?.code || '');
+      const unauthorized = arkFailure?.status === 401 || arkFailure?.status === 403
+        || /(?:HTTP错误: |HTTP\s+)(?:401|403)\b|unauthoriz|not granted/i.test(errorMsg);
+      console.error('[voice-imitation] generation failed', {
+        taskId,
+        providerLogId: providerLogId || /logid:\s*([A-Za-z0-9_-]{1,128})[),]/iu.exec(errorMsg)?.[1],
+        stage: failedStage,
+        modelId,
+        arkStatus: arkFailure?.status,
+        arkCode: arkFailure?.code,
+        meteredDuration,
+        reservationSeconds,
+        artifactPhase: failedStage === 'storage' ? (persistedAudio ? 'additional-artifacts' : 'primary-audio') : undefined,
+        storageFailure,
+        reason: invalidReference ? 'invalid_reference' : unauthorized ? 'authorization' : 'result_unavailable',
+      });
+      errorMsg = failedStage === 'storage' ? '音频已生成，但保存失败。本次费用已退回。'
+        : arkFailure?.code === 'ARK_AUDIO_USAGE_EXCEEDS_QUOTE' ? '生成音频超出本次报价的时长上限。本次积分已退回。'
+        : invalidReference ? '参考音频未能识别，请换一段清晰的人声录音后重试。本次未扣费。'
+        : overdue ? '火山方舟账户余额或计费权限异常，请联系管理员核对。本次积分已退回。'
+        : unauthorized ? '语音服务授权暂不可用，请联系管理员。本次未扣费。'
+        : '音频生成暂未完成，请稍后重试。本次未扣费。';
     }
-    actualCreditsCharged=deducted ? lifecycle.chargeCredits-lifecycle.refundedCredits : 0;
-  }
+    // 5. 生成或资产持久化失败：原子写失败终态并退回本任务全部实扣。
+    if (!audioResult) {
+      try {
+        await refundCredits(
+          lifecycle,
+          lifecycle.chargeCredits - lifecycle.refundedCredits,
+          'terminal',
+          'Seed Audio 生成失败退款',
+          { code: 'VOICE_GENERATION_FAILED', message: errorMsg, ...(arkFailure ? {
+            providerCode: arkFailure.code, providerStatus: arkFailure.status, providerRequestId: arkFailure.requestId,
+          } : {}) },
+        );
+      } catch (refundError) {
+        return voiceLifecycleErrorResponse(refundError);
+      }
+      deducted = false;
+    }
+    let actualCreditsCharged = deducted ? lifecycle.chargeCredits-lifecycle.refundedCredits : 0;
+    if (audioResult) {
+      const seconds = audioResult.originalDuration;
+      const actualRmb=Math.max(0.01,Math.round(costBreakdown.pricing.costPrice*(1+costBreakdown.pricing.profitMargin/100)*seconds/60*100)/100);
+      const actualCredits=Math.min(creditsToCharge,wholeWalletCredits(actualRmb, creditsPerYuan, "ceil"));
+      costPrice=roundVoiceAccounting(costBreakdown.pricing.costPrice*seconds/60);retailPrice=actualCredits/creditsPerYuan;
+      if (deducted && lifecycle.chargeCredits-lifecycle.refundedCredits>actualCredits) {
+        try {await refundCredits(lifecycle,lifecycle.chargeCredits-lifecycle.refundedCredits-actualCredits,'duration_settlement','音色模仿按实际时长结算退回差额',{code:'VOICE_DURATION_SETTLED',durationSeconds:seconds},false);}
+        catch(error){return voiceLifecycleErrorResponse(error);}
+      }
+      actualCreditsCharged=deducted ? lifecycle.chargeCredits-lifecycle.refundedCredits : 0;
+    }
 
-  // 6. voice_generation_requests 是账号历史事实源；不再依赖单机 generations.json。
-  const generationId = lifecycle.requestId;
+    // 6. voice_generation_requests 是账号历史事实源；不再依赖单机 generations.json。
+    const generationId = lifecycle.requestId;
 
-  if (!audioResult || !persistedAudio) {
-    return NextResponse.json({
-      success: false,
-      code: 'VOICE_GENERATION_FAILED',
-      message: errorMsg,
+    if (!audioResult || !persistedAudio) {
+      return NextResponse.json({
+        success: false,
+        code: 'VOICE_GENERATION_FAILED',
+        message: errorMsg,
+        data: {
+          requestId: lifecycle.requestId,
+          terminalStatus: 'refunded',
+          persisted: false,
+          upstreamSubmitted: true,
+          creditsCharged: 0,
+        },
+      }, { status: 502 });
+    }
+
+    const providerTaskId = arkAudio ? providerLogId || taskId : taskId;
+    const responsePayload: Record<string, unknown> = {
+      success: true,
+      message: '音频生成成功',
       data: {
         requestId: lifecycle.requestId,
-        terminalStatus: 'refunded',
-        persisted: false,
-        upstreamSubmitted: true,
-        creditsCharged: 0,
+        clientRequestId,
+        lifecycleState: 'completed',
+        terminalStatus: 'completed',
+        persisted: true,
+        generationId,
+        providerTaskId,
+        audioUrl: audioResult.audioUrl,
+        duration: audioResult.duration,
+        originalDuration: audioResult.originalDuration,
+        subtitles: audioResult.subtitles,
+        ...(savedArtifacts ? { artifacts: savedArtifacts, mediaTask } : {}),
+        cost: actualCreditsCharged,
+        quotedCredits: creditsToCharge,
+        costPrice,
+        retailPrice,
+        asset: {
+          id: persistedAudio.assetId,
+          storageKey: persistedAudio.storageKey,
+          storageProvider: persistedAudio.storageProvider,
+          contentType: persistedAudio.contentType,
+          size: persistedAudio.size,
+        },
+        billing: {
+          charCount,
+          modelId,
+          modelName: costBreakdown.pricing.name,
+          unit: costBreakdown.pricing.unit,
+          sellPriceRmb: retailPrice,
+          costPriceRmb: costPrice,
+          profitRmb: roundVoiceAccounting(retailPrice-costPrice),
+          creditsCharged: actualCreditsCharged,
+          profitMargin: costBreakdown.pricing.profitMargin,
+        },
       },
-    }, { status: 502 });
-  }
-
-  const responsePayload: Record<string, unknown> = {
-    success: true,
-    message: '音频生成成功',
-    data: {
-      requestId: lifecycle.requestId,
-      clientRequestId,
-      lifecycleState: 'completed',
-      terminalStatus: 'completed',
-      persisted: true,
-      generationId,
-      providerTaskId: taskId,
-      audioUrl: audioResult.audioUrl,
-      duration: audioResult.duration,
-      originalDuration: audioResult.originalDuration,
-      subtitles: audioResult.subtitles,
-      cost: actualCreditsCharged,
-      quotedCredits: creditsToCharge,
-      costPrice,
-      retailPrice,
-      asset: {
-        id: persistedAudio.assetId,
-        storageKey: persistedAudio.storageKey,
-        storageProvider: persistedAudio.storageProvider,
-        contentType: persistedAudio.contentType,
-        size: persistedAudio.size,
-      },
-      billing: {
-        charCount,
-        modelId,
-        modelName: costBreakdown.pricing.name,
-        unit: costBreakdown.pricing.unit,
-        sellPriceRmb: retailPrice,
-        costPriceRmb: costPrice,
-        profitRmb: roundVoiceAccounting(retailPrice-costPrice),
-        creditsCharged: actualCreditsCharged,
-        profitMargin: costBreakdown.pricing.profitMargin,
-      },
-    },
-  };
-  let finalizedResponse: Record<string, unknown>;
-  try {
-    finalizedResponse = await finalizeVoiceLifecycle(
-      lifecycle,
-      persistedAudio.assetId,
-      generationId,
-      taskId,
-      responsePayload,
-      { route: '/api/voice/tts', mode: 'seed-audio' },
-    );
-  } catch (finalizeError) {
-    if (finalizeError instanceof VoiceGenerationLifecycleError && finalizeError.code === 'VOICE_REVENUE_PENDING') {
+    };
+    let finalizedResponse: Record<string, unknown>;
+    try {
+      finalizedResponse = await finalizeVoiceLifecycle(
+        lifecycle,
+        persistedAudio.assetId,
+        generationId,
+        providerTaskId,
+        responsePayload,
+        { route: '/api/voice/tts', mode: mediaTask ?? 'seed-audio' },
+      );
+    } catch (finalizeError) {
+      if (finalizeError instanceof VoiceGenerationLifecycleError && finalizeError.code === 'VOICE_REVENUE_PENDING') {
+        return voiceLifecycleErrorResponse(finalizeError);
+      }
+      try {
+        await refundCredits(
+          lifecycle,
+          lifecycle.chargeCredits - lifecycle.refundedCredits,
+          'terminal',
+          'Seed Audio 成功终态保存失败退款',
+          {
+            code: 'VOICE_LIFECYCLE_FINALIZE_FAILED',
+            message: finalizeError instanceof Error ? finalizeError.message : 'unknown error',
+          },
+        );
+      } catch (refundError) {
+        return voiceLifecycleErrorResponse(refundError);
+      }
       return voiceLifecycleErrorResponse(finalizeError);
     }
-    try {
-      await refundCredits(
-        lifecycle,
-        lifecycle.chargeCredits - lifecycle.refundedCredits,
-        'terminal',
-        'Seed Audio 成功终态保存失败退款',
-        {
-          code: 'VOICE_LIFECYCLE_FINALIZE_FAILED',
-          message: finalizeError instanceof Error ? finalizeError.message : 'unknown error',
-        },
-      );
-    } catch (refundError) {
-      return voiceLifecycleErrorResponse(refundError);
+
+    // 7. 写入计费记录
+    if (deducted && costBreakdown) {
+      try {
+        const balanceBefore = user.credits;
+        const { data: userAfter } = await supabase
+          .from('users')
+          .select('credits')
+          .eq('id', user.id)
+          .single();
+        const balanceAfter = userAfter ? Number(userAfter.credits) : balanceBefore;
+
+        await supabase.from('voice_billing_records').insert({
+          user_id: user.id,
+          model_id: modelId,
+          model_name: costBreakdown.pricing.name,
+          voice_type: 'audio_gen',
+          total_char: charCount,
+          text_char: charCount,
+          instruction_char: 0,
+          cost_per_10k: Math.round(costBreakdown.pricing.costPrice * 100) / 100,
+          profit_rate: costBreakdown.pricing.profitMargin,
+          real_cost: costPrice,
+          charge_amount: actualCreditsCharged / creditsPerYuan,
+          profit: roundVoiceAccounting(actualCreditsCharged / creditsPerYuan - costPrice),
+          balance_before: balanceBefore,
+          balance_after: balanceAfter,
+          status: 'success',
+          voice_id: preparedReferences.find((reference) => reference.speaker)?.speaker || null,
+        });
+      } catch (e) {
+        console.error('[voice-tts] 音频生成计费记录写入失败:', e);
+      }
     }
-    return voiceLifecycleErrorResponse(finalizeError);
+
+    return NextResponse.json(finalizedResponse);
   }
-
-  // 7. 写入计费记录
-  if (deducted && costBreakdown) {
-    try {
-      const balanceBefore = user.credits;
-      const { data: userAfter } = await supabase
-        .from('users')
-        .select('credits')
-        .eq('id', user.id)
-        .single();
-      const balanceAfter = userAfter ? Number(userAfter.credits) : balanceBefore;
-
-      await supabase.from('voice_billing_records').insert({
-        user_id: user.id,
-        model_id: modelId,
-        model_name: costBreakdown.pricing.name,
-        voice_type: 'audio_gen',
-        total_char: charCount,
-        text_char: charCount,
-        instruction_char: 0,
-        cost_per_10k: Math.round(costBreakdown.pricing.costPrice * 100) / 100,
-        profit_rate: costBreakdown.pricing.profitMargin,
-        real_cost: costPrice,
-        charge_amount: actualCreditsCharged / creditsPerYuan,
-        profit: roundVoiceAccounting(actualCreditsCharged / creditsPerYuan - costPrice),
-        balance_before: balanceBefore,
-        balance_after: balanceAfter,
-        status: 'success',
-        voice_id: preparedReferences.find((reference) => reference.speaker)?.speaker || null,
-      });
-    } catch (e) {
-      console.error('[voice-tts] 音频生成计费记录写入失败:', e);
-    }
-  }
-
-  return NextResponse.json(finalizedResponse);
 }
 
 // ─── 混音合成处理 ───
@@ -1709,7 +1955,19 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
   try {
     const body = await req.json() as Record<string, any>;
     const quoteOnly = body.operation === 'quote';
-    if (!body.textPrompt && body.mixSpeakers === undefined && (!body.engine || body.engine === 'volcano') && body.model !== undefined && !VOLCANO_TTS_MODELS.includes(body.model)) return NextResponse.json({ success: false, code: 'VOICE_MODEL_VERSION_INVALID', message: '请选择语音模型的具体版本（标准版或表现力增强版），当前参数未调用上游、未扣费。', data: { upstreamSubmitted: false, creditsCharged: 0 } }, { status: 400 });
+    const isTts3 = body.model === TTS3_MODEL;
+    const tts3Voice = isTts3 && typeof body.speaker === 'string' ? findTts3Voice(body.speaker) : undefined;
+    if (isTts3 && !canUseAdvancedVoice(TTS3_MODEL, user.role)) return volcanoUnavailableResponse();
+    if (isTts3 && (!tts3Voice || ![undefined, 'single', 'long-text'].includes(body.mode)
+      || body.voiceId !== undefined || body.speakerId !== undefined || body.engine !== undefined || body.resourceId !== undefined
+      || body.textPrompt !== undefined || body.mixSpeakers !== undefined || body.ssml !== undefined || body.format === 'wav'
+      || (body.format === 'ogg_opus' && body.sampleRate !== undefined && body.sampleRate !== 48000)
+      || [body.speechRate, body.loudnessRate].some(rate => rate !== undefined && (!Number.isInteger(rate) || rate < -50 || rate > 100))
+      || (body.pitchRate !== undefined && (!Number.isInteger(body.pitchRate) || body.pitchRate < -12 || body.pitchRate > 12))
+      || (body.voiceInstruction !== undefined && (typeof body.voiceInstruction !== 'string' || body.voiceInstruction.length > 250)))) {
+      return NextResponse.json({ success: false, code: 'TTS3_INPUT_INVALID', message: '请选择 3.0 专属音色，使用正文及支持的音频格式和参数。', data: { upstreamSubmitted: false, creditsCharged: 0 } }, { status: 400 });
+    }
+    if (!isTts3 && !body.textPrompt && body.mediaTask === undefined && body.mixSpeakers === undefined && (!body.engine || body.engine === 'volcano') && body.model !== undefined && !VOLCANO_TTS_MODELS.includes(body.model)) return NextResponse.json({ success: false, code: 'VOICE_MODEL_VERSION_INVALID', message: '请选择语音模型的具体版本（标准版或表现力增强版），当前参数未调用上游、未扣费。', data: { upstreamSubmitted: false, creditsCharged: 0 } }, { status: 400 });
     if (body.model2 !== undefined && (body.mode !== 'dual' || !VOLCANO_TTS_MODELS.includes(body.model2))) {
       return NextResponse.json({
         success: false,
@@ -1721,18 +1979,22 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
     if (body.format !== undefined && !['mp3', 'wav', 'ogg_opus'].includes(body.format)) return NextResponse.json({ success: false, message: '请选择MP3、WAV或OGG音频格式' }, { status: 400 });
     if (body.sampleRate !== undefined && ![8000,16000,22050,24000,32000,44100,48000].includes(body.sampleRate)) return NextResponse.json({ success: false, message: '音频采样率不受支持' }, { status: 400 });
     if (body.format === 'ogg_opus' && body.sampleRate !== undefined && ![8000,16000,24000,48000].includes(body.sampleRate)) return NextResponse.json({ success: false, message: 'OGG音频请选择8、16、24或48kHz采样率' }, { status: 400 });
-    for (const field of ['text', 'text2']) if (body[field] !== undefined && (typeof body[field] !== 'string' || body[field].length > 5000)) return NextResponse.json({ success: false, message: '每个角色的文本最多5000字符' }, { status: 400 });
+    for (const field of ['text', 'text2']) {
+      const limit = field === 'text' ? (isTts3 && body.mode !== 'long-text' ? TTS3_MAX_TEXT : voiceTextLimit(body.mode)) : VOICE_SINGLE_TEXT_LIMIT;
+      if (body[field] !== undefined && (typeof body[field] !== 'string' || body[field].length > limit)) {
+        return NextResponse.json({ success: false, message: `文案最多 ${limit.toLocaleString('zh-CN')} 字符` }, { status: 400 });
+      }
+    }
     if (body.ssml !== undefined && (typeof body.ssml !== 'string' || body.ssml.length > 10_000)) return NextResponse.json({ success: false, message: 'SSML 内容最多 10000 字符' }, { status: 400 });
     if (body.mode === 'dual' && body.textPrompt) return NextResponse.json({ success: false, message: '双人合成与音频生成参数不能混用' }, { status: 400 });
     const clientIdentity = resolveClientRequestId(req, quoteOnly ? { ...body, client_request_id: 'voice-quote-validation' } : body);
     if (clientIdentity.errorResponse) return clientIdentity.errorResponse;
     const clientRequestId = clientIdentity.clientRequestId!;
-    const speakerRejection = await rejectUnauthorizedSpeakers(user, supabase, body);
+    const speakerRejection = isTts3 ? null : await rejectUnauthorizedSpeakers(user, supabase, body);
     if (speakerRejection) return speakerRejection;
 
-    // ─── Seed-Audio-1.0 音频生成分支 ───
-    // 当请求包含 textPrompt 时，走 Seed-Audio-1.0 路径
-    if (body.textPrompt) {
+    // 文生音频与音频参考共用原有音频生成生命周期。
+    if (body.textPrompt || body.mediaTask !== undefined) {
       return handleSeedAudio(user, supabase, body, clientRequestId);
     }
 
@@ -1760,15 +2022,17 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
     if (!billingText) {
       return NextResponse.json({ success: false, message: '文案内容不能为空' }, { status: 400 });
     }
-    if (billingText.length > 5000) {
-      return NextResponse.json({ success: false, message: '文案长度不能超过5000字' }, { status: 400 });
+    const textLimit = normalizedSsml ? VOICE_SINGLE_TEXT_LIMIT : isTts3 && body.mode !== 'long-text' ? TTS3_MAX_TEXT : voiceTextLimit(body.mode);
+    if (billingText.length > textLimit) {
+      return NextResponse.json({ success: false, message: `文案最多 ${textLimit.toLocaleString('zh-CN')} 字符` }, { status: 400 });
     }
 
-    const charCount = billingText.length;
+    const charCount = isTts3 ? countTts3BillableCharacters(billingText) : billingText.length;
+    const segmented = body.mode === 'long-text' && billingText.length > (isTts3 ? TTS3_MAX_TEXT : VOICE_SINGLE_TEXT_LIMIT);
 
     // 2. 查找声音
     const voices = getAllVoices();
-    let voice: any = voiceId ? voices.find((v: any) => v.id === voiceId) : null;
+    let voice: any = tts3Voice ?? (voiceId ? voices.find((v: any) => v.id === voiceId) : null);
 
     if (!voice && directSpeakerId) {
       const catalogVoice = readVoiceCatalog().find((candidate) => candidate.speakerId === directSpeakerId);
@@ -1791,11 +2055,18 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
 
     // 3. 确定引擎和模型
     const engine: TTSEngine = (engineOverride || voice.engine || 'volcano') as TTSEngine;
+    if (segmented && (engine !== 'volcano' || format === 'wav' || body.aigcTag)) {
+      return NextResponse.json({
+        success: false, code: 'VOICE_LONG_TEXT_SETTINGS_UNSUPPORTED',
+        message: '超过 5,000 字的长文请使用火山语音和 MP3 或 OGG 格式，并关闭数字水印；单段音频仍可使用原有设置。',
+        data: { upstreamSubmitted: false, creditsCharged: 0 },
+      }, { status: 400 });
+    }
     if (normalizedSsml && engine !== 'volcano') {
       return NextResponse.json({ success: false, message: '当前音色引擎不支持 SSML，请切换普通文本输入' }, { status: 400 });
     }
     const speakerId = voice?.speakerId || directSpeakerId || '';
-    const frozenVolcanoTarget = engine === 'volcano'
+    const frozenVolcanoTarget = isTts3 ? { providerModelId: TTS3_PROVIDER_MODEL, providerResourceId: TTS3_PROVIDER_MODEL, billingModelId: TTS3_MODEL } : engine === 'volcano'
       ? freezeVolcanoVoiceTarget(
         speakerId,
         requestedModel,
@@ -1827,7 +2098,12 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
         message: `引擎「${engine}」未配置或未启用，请先在后台「引擎配置」页面填写API Key`
       }, { status: 400 });
     }
-    if (engine === 'volcano' && !(await isVolcanoConfigured())) return volcanoUnavailableResponse();
+    const tts3Key = isTts3 ? getTts3Key() : '';
+    if (isTts3 && !tts3Key) {
+      return NextResponse.json({ success: false, code: 'VOICE_PROVIDER_UNAVAILABLE',
+        message: '语音合成 3.0 尚未配置可用于该模型的 API Key。本次未调用上游、未扣费。' }, { status: 503 });
+    }
+    if (!isTts3 && engine === 'volcano' && !(await isVolcanoConfigured())) return volcanoUnavailableResponse();
 
     // 5. 计算费用（按字符数 + ModelConfig 定价）
     const billingQuote = await resolveVoiceBillingQuote(charCount, modelId);
@@ -1907,12 +2183,40 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
     // ─── 火山引擎走 volcengine.synthesizeSpeech()（全参数支持）───
     let ttsResult: { success: boolean; message?: string; data?: any } | undefined;
 
-    if (engine === 'volcano') {
+    if (isTts3) {
+      try {
+        const { splitLongText } = await import('@/lib/vs/volcengine');
+        const outputFormat = format === 'ogg_opus' ? 'ogg_opus' : 'mp3';
+        const rate = sampleRate || (outputFormat === 'ogg_opus' ? 48000 : 24000);
+        const pieces = segmented ? splitLongText(normalizedText) : [normalizedText];
+        const wavParts = [];
+        for (const piece of pieces) {
+          wavParts.push(await synthesizeTts3({
+            text: piece, speaker: tts3Voice!.speakerId, format: outputFormat, sampleRate: rate,
+            speed: speechRate ?? 0, volume: loudnessRate ?? 0, pitch: pitchRate ?? 0,
+            subtitle: finalSubtitle === true || subtitleTimestamp === true, watermark: aigcTag === true,
+            language: typeof language === 'string' ? language : 'auto',
+            instruction: typeof voiceInstruction === 'string' ? voiceInstruction.trim() : undefined,
+          }, tts3Key));
+        }
+        const first = wavParts[0];
+        if (!first) throw new Error('TTS3_OUTPUT_MISSING');
+        const output = wavParts.length > 1 ? await joinVoiceAudio(wavParts, outputFormat, rate) : first;
+        ttsResult = { success: true, data: { ...output, generationId: requestTraceId,
+          providerTraceId: first.logId, providerModelId: TTS3_PROVIDER_MODEL, billingModelId: TTS3_MODEL } };
+      } catch (error) {
+        const code = error instanceof Error && /^TTS3_[A-Z0-9_.-]{1,96}$/u.test(error.message) ? error.message : 'TTS3_UNAVAILABLE';
+        console.error('[voice-tts3] synthesis failed', { requestTraceId, code });
+        ttsResult = { success: false, message: /^TTS3_HTTP_(401|403)$/u.test(code)
+          ? '火山引擎拒绝了语音合成 3.0 请求，请联系管理员检查模型开通状态和专用密钥。'
+          : '语音合成 3.0 暂未完成，请稍后重试。' };
+      }
+    } else if (engine === 'volcano') {
       const inferredModel = frozenVolcanoTarget!.providerModelId;
       let audioParams: Record<string, any> = {};
       let additions: Record<string, any> = {};
       try {
-        const { synthesizeSpeech, getActiveApiKey } = await import('@/lib/vs/volcengine');
+        const { synthesizeSpeech, getActiveApiKey, splitLongText } = await import('@/lib/vs/volcengine');
         const apiKeyResult = await getActiveApiKey();
         if (!apiKeyResult) {
           try {
@@ -1975,16 +2279,32 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
           if (finalSubtitle) audioParams.enable_subtitle = true;
           if (subtitleTimestamp) audioParams.enable_timestamp = true;
 
-          const audioResult = await synthesizeSpeech({
-            text: normalizedSsml ? undefined : processedText,
-            ssml: normalizedSsml || undefined,
+          const options = {
             speaker: speakerId,
             model: inferredModel,
             resourceId: frozenVolcanoTarget!.providerResourceId,
             audioParams,
             additions: Object.keys(additions).length > 0 ? additions : undefined,
             pitch: finalPitch ?? 0,
-          });
+          };
+          const segments = segmented ? splitLongText(processedText) : [processedText];
+          const results: Awaited<ReturnType<typeof synthesizeSpeech>>[] = [];
+          for (const segment of segments) {
+            results.push(await synthesizeSpeech({
+              ...options,
+              text: normalizedSsml ? undefined : segment,
+              ssml: normalizedSsml || undefined,
+            }));
+          }
+          const firstResult = results[0];
+          if (!firstResult) throw new Error('长文没有可合成的内容');
+          const joined = results.length > 1
+            ? await joinVoiceAudio(results, format || 'mp3', sampleRate || 24000)
+            : null;
+          const audioResult = joined ? {
+            ...firstResult, ...joined,
+            originalDuration: results.reduce((sum, part) => sum + (part.originalDuration || part.duration || 0), 0),
+          } : firstResult;
 
           ttsResult = {
             success: true,

@@ -624,31 +624,20 @@ export async function upgradeVoice(speakerId: string, customSpeakerId?: string):
 // ============ 长文本自动切分工具 ============
 // 火山单次合成限制：5000字符。超过自动切分为多段，逐段合成后拼接。
 export function splitLongText(text: string, maxCharsPerSegment = 4500): string[] {
-  if (text.length <= maxCharsPerSegment) return [text];
-
+  if (!Number.isInteger(maxCharsPerSegment) || maxCharsPerSegment < 2) throw new Error('语音分段长度无效');
   const segments: string[] = [];
-  // 优先按段落切，再按句子切
-  const paragraphs = text.split(/\n\n+/);
-
-  let current = '';
-  for (const para of paragraphs) {
-    if ((current + '\n\n' + para).length > maxCharsPerSegment && current) {
-      segments.push(current);
-      current = para;
-    } else {
-      current = current ? current + '\n\n' + para : para;
-    }
-
-    // 单段仍然过长，按句号切
-    while (current.length > maxCharsPerSegment) {
-      const cut = current.lastIndexOf('。', maxCharsPerSegment);
-      const cutPos = cut > maxCharsPerSegment * 0.5 ? cut + 1 : maxCharsPerSegment;
-      segments.push(current.slice(0, cutPos));
-      current = current.slice(cutPos);
-    }
+  let remaining = text;
+  const softLimit = Math.ceil(maxCharsPerSegment * 2 / 3);
+  while (remaining.length > maxCharsPerSegment) {
+    const candidate = remaining.slice(0, maxCharsPerSegment);
+    const breakAt = Math.max(...['\n', '。', '！', '？', '.', '!', '?'].map(mark => candidate.lastIndexOf(mark))) + 1;
+    let cut = breakAt >= softLimit ? breakAt : maxCharsPerSegment;
+    // Keep a supplementary Unicode character together at a hard boundary.
+    if (/^[\uDC00-\uDFFF]$/u.test(remaining[cut])) cut -= 1;
+    segments.push(remaining.slice(0, cut));
+    remaining = remaining.slice(cut);
   }
-  if (current) segments.push(current);
-  return segments;
+  return [...segments, remaining].filter(segment => segment.trim());
 }
 
 // ============ SSE 流式合成（音频边生成边播放）============

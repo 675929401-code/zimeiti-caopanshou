@@ -1,6 +1,8 @@
 // 获取语音模型定价
 // GET /api/voice/pricing
 import { NextResponse } from 'next/server';
+import { ADVANCED_VOICE_MODEL_IDS } from '@/lib/vs/advanced-voice-config';
+import { isAdvancedVoicePublished } from '@/lib/server/advanced-voice-access';
 import { getAllModelPricing, VoicePricingCatalogError } from '@/lib/vs/pricing';
 
 export async function GET() {
@@ -9,7 +11,7 @@ export async function GET() {
     if (pricing.length === 0) throw new VoicePricingCatalogError();
     return NextResponse.json({
       success: true,
-      data: pricing.map(p => ({
+      data: pricing.filter(p => !ADVANCED_VOICE_MODEL_IDS.includes(p.modelId) || isAdvancedVoicePublished(p.modelId)).map(p => ({
         modelId: p.modelId,
         name: p.name,
         unit: p.unit,

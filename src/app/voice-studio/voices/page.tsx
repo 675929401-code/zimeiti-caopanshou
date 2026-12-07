@@ -7,6 +7,7 @@ import { resolveWorkbenchIdentity } from '@/lib/workbench-user-storage';
 import { useVoiceFavorites } from '@/hooks/use-voice-favorites';
 import {RECOMMENDED_VOICE_IDS,WEEKLY_VOICE_IDS,VOICE_CURATION_DATE} from '@/lib/vs/voice-curation';
 import FeaturedVoiceCard from '@/components/vs/FeaturedVoiceCard';
+import VoiceStudioArtwork from '@/components/vs/VoiceStudioArtwork';
 import type { UserVoiceDto } from '@/lib/vs/user-voice-dto';
 import { AudioWaveform, BadgeCheck, Drama, Grid2X2, Heart, Mic2, Sparkles, UserRound, Video } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -238,7 +239,8 @@ function VoicesLibrary({userId,token}:{userId:string;token?:string|null}) {
       {removeStatus && <p role="status" className="mb-4 text-sm text-[var(--vs-text)]">{removeStatus}</p>}
       {favoriteError && <p role="alert" className="mb-4 rounded-lg border border-amber-400/40 p-3 text-amber-200">{favoriteError}</p>}
       {/* 标题区 */}
-      <div className="vs-page-hero">
+      <div className="vs-page-hero vs-page-hero-illustrated">
+        <VoiceStudioArtwork variant="library" />
         <div className="vs-page-kicker">VOICE LIBRARY</div>
         <h1 className="vs-page-title">音色管理</h1>
         <p className="vs-page-description">

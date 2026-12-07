@@ -308,14 +308,14 @@
 
 /* 作用域内输入框 */
 .voice-studio-root input,
-.voice-studio-root textarea,
+.voice-studio-root textarea:not(:where([data-voice-workspace="synthesis"] textarea)),
 .voice-studio-root select {
   background: var(--vs-input-bg);
   border-color: var(--vs-input-border);
   color: var(--vs-text);
 }
 .voice-studio-root input:focus,
-.voice-studio-root textarea:focus,
+.voice-studio-root textarea:not(:where([data-voice-workspace="synthesis"] textarea)):focus,
 .voice-studio-root select:focus {
   border-color: var(--vs-primary);
   box-shadow: var(--vs-input-focus-shadow);
@@ -759,6 +759,36 @@
   margin-bottom: 24px;
 }
 
+.voice-studio-root .vs-studio-artwork {
+  width: clamp(200px, 23vw, 320px);
+  pointer-events: none;
+  user-select: none;
+}
+.voice-studio-root .vs-studio-artwork img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.voice-studio-root .vs-page-hero-illustrated {
+  position: relative;
+  min-height: 160px;
+  padding: 20px 350px 20px 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.voice-studio-root .vs-page-hero-illustrated .vs-studio-artwork {
+  position: absolute;
+  inset-inline-end: 24px;
+  inset-block: 0;
+  height: 160px;
+}
+@media (max-width: 800px) {
+  .voice-studio-root .vs-page-hero-illustrated { padding-inline-end: 180px; }
+  .voice-studio-root .vs-page-hero-illustrated .vs-studio-artwork { width: 170px; inset-inline-end: 0; }
+}
+
 .voice-studio-root .vs-page-kicker {
   display: flex;
   align-items: center;
@@ -972,7 +1002,7 @@ html[data-theme][data-mode] [data-primary-voice-studio] .vs-studio-nav-link:focu
 .voice-studio-root button:focus-visible,
 .voice-studio-root a:focus-visible,
 .voice-studio-root input:focus-visible,
-.voice-studio-root textarea:focus-visible,
+.voice-studio-root textarea:not(:where([data-voice-workspace="synthesis"] textarea)):focus-visible,
 .voice-studio-root select:focus-visible {
   outline: 3px solid var(--vs-focus);
   outline-offset: 2px;
@@ -984,24 +1014,24 @@ html[data-theme][data-mode] [data-primary-voice-studio] .vs-studio-nav-link:focu
 
 /* Platform theme contract: exact primary and surface tokens for the two public themes. */
 html[data-theme="lattice"][data-mode="dark"] .voice-studio-root {
-  --vs-primary: #68c7b4;
-  --vs-primary-hover: #85d4c3;
-  --vs-secondary: #73a7e8;
-  --vs-accent: #a899d5;
-  --vs-bg: #0d141a;
-  --vs-bg-secondary: #101a20;
-  --vs-surface: #131e25;
-  --vs-surface-hover: #17242b;
-  --vs-text: #f2f5f4;
-  --vs-text-secondary: #bac4c1;
-  --vs-text-muted: #8c9b97;
-  --vs-border: #2a3a41;
-  --vs-card: #131e25;
-  --vs-card-hover: #17242b;
-  --vs-input-bg: #101a20;
-  --vs-input-border: #3e565c;
-  --vs-glow: #68c7b4;
-  --vs-on-accent: #071412;
+  --vs-primary: var(--night-accent, #68c7b4);
+  --vs-primary-hover: var(--night-accent-strong, #85d4c3);
+  --vs-secondary: var(--night-secondary, #73a7e8);
+  --vs-accent: var(--night-accent-strong, #a899d5);
+  --vs-bg: var(--night-canvas, #0d141a);
+  --vs-bg-secondary: var(--night-deep, #101a20);
+  --vs-surface: var(--night-panel, #131e25);
+  --vs-surface-hover: var(--night-raised, #17242b);
+  --vs-text: var(--night-ink, #f2f5f4);
+  --vs-text-secondary: var(--night-muted, #bac4c1);
+  --vs-text-muted: var(--night-faint, #8c9b97);
+  --vs-border: var(--night-line, #2a3a41);
+  --vs-card: var(--night-panel, #131e25);
+  --vs-card-hover: var(--night-raised, #17242b);
+  --vs-input-bg: var(--night-control, #101a20);
+  --vs-input-border: var(--night-edge, #3e565c);
+  --vs-glow: var(--night-accent, #68c7b4);
+  --vs-on-accent: var(--night-on-accent, #071412);
 }
 
 html[data-theme="soft-white"][data-mode="light"] .voice-studio-root {

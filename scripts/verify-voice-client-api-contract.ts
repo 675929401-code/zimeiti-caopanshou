@@ -166,7 +166,7 @@ assert(!voicesPage.includes("localStorage.getItem('voice_favorites')"), '音色�
 includesAll(favoritesHook, ['/api/voice/favorites', 'Authorization'], '云端收藏鉴权');
 assert(!voicesPage.includes('window.open(`/workspace'), '音色库仍跳转到错误的根工作台路由');
 
-assert(workspacePage.includes('text.length > 5000'), '长文本客户端限制未与后端 5000 字符契约对齐');
+assert(workspacePage.includes('maxLen={VOICE_LONG_TEXT_LIMIT}') && workspacePage.includes('text.trim().length > VOICE_LONG_TEXT_LIMIT'), '长文客户端应使用与后端共享的长度限制');
 assert(!workspacePage.includes('text.length > 50000'), '长文本客户端仍允许后端必拒绝的 50000 字符');
 assert(!workspacePage.includes('SSE 流式合成'), '工作台仍展示未接入的 SSE 开关');
 

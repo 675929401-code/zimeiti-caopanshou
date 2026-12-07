@@ -1,3 +1,4 @@
+import { ARK_AUDIO_TASKS } from "@/lib/vs/advanced-voice-config";
 import type { VoiceGeneration } from "@/lib/types";
 
 export function voiceHistoryRetryUnavailableReason(item: VoiceGeneration): string {
@@ -14,6 +15,7 @@ export function voiceHistoryRetryUnavailableReason(item: VoiceGeneration): strin
   const modelName = String(item.voiceModelName || "");
   if (
     modelId === "seed-audio-1.0"
+    || Object.values(ARK_AUDIO_TASKS).some(task => task.modelId === modelId)
     || modelId.startsWith("dual:")
     || /音频生成|双人|混音/u.test(modelName)
   ) {

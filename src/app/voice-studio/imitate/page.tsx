@@ -9,6 +9,7 @@ import { downloadOwnedAudio } from '@/lib/vs/owned-audio';
 import { seedAudioSampleRates, type SeedAudioSampleRate } from '@/lib/vs/seed-audio-config';
 import { isVoiceQuoteRejection, readVoiceQuoteConfirmation, type VoiceQuoteConfirmation } from '@/lib/voice-quote-confirmation';
 import AudioPlayer from '@/components/vs/AudioPlayer';
+import VoiceStudioArtwork from '@/components/vs/VoiceStudioArtwork';
 import ReferenceAudioSelector from '@/components/vs/ReferenceAudioSelector';
 import { PencilLine, Settings2 } from 'lucide-react';
 import {
@@ -364,7 +365,8 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
     <div className="voice-studio-root bg-[var(--vs-bg)] text-[var(--vs-text)]">
       <div className="vs-page-container">
         {/* Hero 徽章 + 标题 + 描述 */}
-        <div className="vs-page-hero">
+        <div className="vs-page-hero vs-page-hero-illustrated">
+          <VoiceStudioArtwork variant="imitation" />
           <div className="vs-page-kicker">VOICE IMITATION</div>
           <h1 className="vs-page-title">
             音色模仿
