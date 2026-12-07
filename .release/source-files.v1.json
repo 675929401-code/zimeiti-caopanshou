@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "5e6e9a88b78ca436274b0d9107824784c685ad3cf5da174d426b90a4da0f418f",
+  "sourceFingerprint": "42e3d93ecc0147c804e7bbdfb666752b919dd7fc3c6576d4d1cef984cf819306",
   "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
   "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "fileCount": 5950,
-  "totalBytes": 119040261,
+  "totalBytes": 119040259,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2634,7 +2634,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "2a2c6e17e8c33b0230c45ad1e61d85f026e12d794e722f7e760fab8bd822825d"
+      "sha256": "89364936657763b22019fd015cb89990c005c546c071d557df46cfe61dc8bbaf"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -17128,13 +17128,13 @@
     },
     {
       "path": "src/app/voice-studio/workspace/page.tsx",
-      "bytes": 137466,
-      "sha256": "ab41698afe83043de93563de267c9f2812e0dc4efa6d7845733fb363ef2c4be5"
+      "bytes": 137465,
+      "sha256": "307ad2f0e0d3bba2e95249fc0bd1e9acb28850695aef4a743e03b7295caed6b1"
     },
     {
       "path": "src/app/voice-studio/workspace/workspace.css",
-      "bytes": 50718,
-      "sha256": "cf7ee41a775c7f97d85e96a107bc0c9501b22c10bf7832305de80d1176f71453"
+      "bytes": 50717,
+      "sha256": "b85f014ce0e50860f50b3ec44c19b62f5baf533baa5cd625c9e879ca2196fca4"
     },
     {
       "path": "src/app/vs-workbench.css",
