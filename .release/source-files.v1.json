@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "c09190471e8dbb1df5adf8ab09867417a6a5aa9c2c65a4e619b05ec3a6c9a4bc",
+  "sourceFingerprint": "ab78d176a8be1bf3120faac55c1b20ae831530b3f4ba9526354381476988d15d",
   "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
   "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
-  "fileCount": 5950,
-  "totalBytes": 119040258,
+  "fileCount": 5953,
+  "totalBytes": 123891359,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2634,7 +2634,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "60b77817967d367f67536c8b0fb0ad1f61966b8d6f8c41f40df4414d371c8fb7"
+      "sha256": "9d59fa1dd8197927ec05a1abe0d488ada66f172c8455a69cc88a63c84b13e226"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -4255,6 +4255,21 @@
       "path": "scripts/fixtures/release-browser-assets/storyboard-video-captions.vtt",
       "bytes": 147,
       "sha256": "c44f2c33a2bb064b7dc60e5ddda7db9a9f8d58182fbf46cced73bcda0861902c"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/voice-studio-imitation.png",
+      "bytes": 1143486,
+      "sha256": "c0be98dcb5c994f34ea02401efb8f4740a367dcc2b85ec966cca3e7528e0cc02"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/voice-studio-library.png",
+      "bytes": 1911629,
+      "sha256": "803f7af53f9ffbba7222a2465b2129ec26515d7bb6c3c9975a3007a5825b4095"
+    },
+    {
+      "path": "scripts/fixtures/release-browser-assets/voice-studio-synthesis.png",
+      "bytes": 1794836,
+      "sha256": "65ff6d39caa4488e121f2c757f1c8bdd5ea9d3b5a6f1200ade792389a5d03417"
     },
     {
       "path": "scripts/fixtures/release-browser-assets/youcai-cmsxb5ygm00y4mxpg5zbm5b42.webp",
@@ -6018,8 +6033,8 @@
     },
     {
       "path": "scripts/run-release-browser-acceptance.mjs",
-      "bytes": 92256,
-      "sha256": "6127791712538ea0fd22e3b250a057ea67324258742ed3b7d35c6af3d31cd5f0"
+      "bytes": 93406,
+      "sha256": "dc1dc1e78d20fd34fc848e38af222c1279cc1343b84efa1b4a7b21ae96ea74a4"
     },
     {
       "path": "scripts/run-release-targeted-regressions.mjs",

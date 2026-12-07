@@ -23,6 +23,30 @@ const NETWORK_CONSOLE_ERROR = /^Failed to load resource: the server responded wi
 const CANDIDATE_BROWSER_ASSET_FIXTURE_ROOT = "scripts/fixtures/release-browser-assets";
 const CANDIDATE_BROWSER_ASSETS = Object.freeze([
   Object.freeze({
+    path: "public/product-assets/voice-studio/studio-art/synthesis.png",
+    fixturePath: "scripts/fixtures/release-browser-assets/voice-studio-synthesis.png",
+    urlPath: "/product-assets/voice-studio/studio-art/synthesis.png",
+    bytes: 1794836,
+    sha256: "65ff6d39caa4488e121f2c757f1c8bdd5ea9d3b5a6f1200ade792389a5d03417",
+    contentType: "image/png",
+  }),
+  Object.freeze({
+    path: "public/product-assets/voice-studio/studio-art/imitation.png",
+    fixturePath: "scripts/fixtures/release-browser-assets/voice-studio-imitation.png",
+    urlPath: "/product-assets/voice-studio/studio-art/imitation.png",
+    bytes: 1143486,
+    sha256: "c0be98dcb5c994f34ea02401efb8f4740a367dcc2b85ec966cca3e7528e0cc02",
+    contentType: "image/png",
+  }),
+  Object.freeze({
+    path: "public/product-assets/voice-studio/studio-art/library.png",
+    fixturePath: "scripts/fixtures/release-browser-assets/voice-studio-library.png",
+    urlPath: "/product-assets/voice-studio/studio-art/library.png",
+    bytes: 1911629,
+    sha256: "803f7af53f9ffbba7222a2465b2129ec26515d7bb6c3c9975a3007a5825b4095",
+    contentType: "image/png",
+  }),
+  Object.freeze({
     path: "public/youcai-media/v1/thumbnails/cmsxb5ygm00y4mxpg5zbm5b42.webp",
     fixturePath: "scripts/fixtures/release-browser-assets/youcai-cmsxb5ygm00y4mxpg5zbm5b42.webp",
     urlPath: "/youcai-media/v1/thumbnails/cmsxb5ygm00y4mxpg5zbm5b42.webp",
@@ -709,7 +733,7 @@ function materializeCandidateBrowserAssets(checkoutRoot, publicRoot, candidatePu
   const fixtureRealRoot = fs.realpathSync(fixtureRootPath);
   for (const expected of CANDIDATE_BROWSER_ASSETS) {
     const logical = canonicalArtifactPath(expected.path);
-    if (logical !== expected.path || !expected.fixturePath.startsWith(`${CANDIDATE_BROWSER_ASSET_FIXTURE_ROOT}/`) || !/^[a-z0-9-]+\.(?:webp|json|vtt)$/u.test(expected.fixturePath.slice(CANDIDATE_BROWSER_ASSET_FIXTURE_ROOT.length + 1))) {
+    if (logical !== expected.path || !expected.fixturePath.startsWith(`${CANDIDATE_BROWSER_ASSET_FIXTURE_ROOT}/`) || !/^[a-z0-9-]+\.(?:webp|png|json|vtt)$/u.test(expected.fixturePath.slice(CANDIDATE_BROWSER_ASSET_FIXTURE_ROOT.length + 1))) {
       fail("BROWSER_ASSET_MAPPING_INVALID", logical);
     }
     const entry = manifestEntries.get(logical);
