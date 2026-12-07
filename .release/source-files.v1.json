@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "a0a603031c0cf1e7199ec25cedc1dec056cba75804c03d0a0f1e6bb99f0af859",
+  "sourceFingerprint": "8c68ad13e9892f441d45f3507963023144b2d94db1bbaab777f4289ca99d692f",
   "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
   "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
-  "fileCount": 5954,
-  "totalBytes": 123892015,
+  "fileCount": 5956,
+  "totalBytes": 123898646,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2639,7 +2639,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "07b3508e0ffca91b681e105d8f29218252fb10698da7e7ef71c6a7cab6f54134"
+      "sha256": "e781d1d1d1e9d94562b6bc6c8d360ff15909ef852d3ad5dfb1208974441532fc"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -13387,6 +13387,11 @@
       "sha256": "c24bbbb8bd430d7dbf771dd567a24cbb1fce6be70e6a59b064171ea5e5cafec0"
     },
     {
+      "path": "scripts/verify-voice-template-source.ts",
+      "bytes": 2723,
+      "sha256": "45d8b2e8e8c5e3f0d4542c63d479117eabbdfce4fed42e782e0a158e562904a8"
+    },
+    {
       "path": "scripts/verify-voice-tools-desktop-live-readonly.mjs",
       "bytes": 13588,
       "sha256": "3dc1ebfa2ff68d5e51d3976444f4c37857bd8f943d686aa9dc8dd9c4df23a34f"
@@ -16248,8 +16253,8 @@
     },
     {
       "path": "src/app/api/voice/media-reference/route.ts",
-      "bytes": 4576,
-      "sha256": "1629954888d5d6ac25cae6fb0f7cdb7944769e0b16bf954c9d17fda917028af8"
+      "bytes": 5739,
+      "sha256": "23fecaf265c3c20ad8c236807028af6a7ea2390ee972daed3d5abbfb3207cbe0"
     },
     {
       "path": "src/app/api/voice/nest/authorize/route.ts",
@@ -20773,8 +20778,8 @@
     },
     {
       "path": "src/components/vs/VoiceMediaWorkspace.tsx",
-      "bytes": 9651,
-      "sha256": "e5eb18a0705fb10b0112ea6c16a292d0dce01d729d0e1530d73d9ad991d27306"
+      "bytes": 9725,
+      "sha256": "d7d18aed680dc2be85f2d0bc770eec1538d7167722375db8921c40d8bd577a45"
     },
     {
       "path": "src/components/vs/VoicePortrait.tsx",
@@ -25035,6 +25040,11 @@
       "path": "src/lib/server/voice-speaker-access.ts",
       "bytes": 1776,
       "sha256": "751d570004053ca01248923bf8a329cb8c2bc53aceede59d6bed095ab230ce38"
+    },
+    {
+      "path": "src/lib/server/voice-template-source.ts",
+      "bytes": 2671,
+      "sha256": "4232080dc5a590909500bd4147caf3f33c16bed818b4c66b62b49ba90afffd41"
     },
     {
       "path": "src/lib/server/voice-training-lifecycle.ts",

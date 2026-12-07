@@ -15,26 +15,29 @@ export type VoiceMediaMode = 'describe' | ArkAudioTask;
 export async function uploadVoiceMedia(
   task: ArkAudioTask, token: string, input: File | string, kind: 'media' | 'subtitle',
 ): Promise<VoiceMediaSource & { cueCount: number }> {
-  let file: File;
+  let body: FormData | string;
+  let name: string;
+  const headers: Record<string, string> = { Authorization: 'Bearer ' + token };
   if (typeof input === 'string') {
-    const response = await fetch(input, { signal: AbortSignal.timeout(15_000) });
-    if (!response.ok) throw new Error('示例素材暂时无法读取。');
-    const blob = await response.blob();
-    file = new File([blob], input.split('/').at(-1)!, { type: blob.type });
+    // The original already lives on the server. Avoid downloading and then
+    // re-uploading a large video just to apply its template.
+    body = JSON.stringify({ templateFile: input });
+    name = input.split('/').at(-1)!;
+    headers['Content-Type'] = 'application/json';
   } else {
-    file = input;
+    if (kind === 'subtitle' && input.size > VOICE_DUBBING_SUBTITLE_LIMIT) throw new Error('请上传 128 KB 以内的 SRT 字幕。');
+    body = new FormData();
+    body.set('file', input);
+    name = input.name;
   }
-  if (kind === 'subtitle' && file.size > VOICE_DUBBING_SUBTITLE_LIMIT) throw new Error('请上传 128 KB 以内的 SRT 字幕。');
-  const body = new FormData();
-  body.set('file', file);
   const query = new URLSearchParams({ task });
   if (kind === 'subtitle') query.set('kind', 'subtitle');
   const response = await fetch('/api/voice/media-reference?' + query,
-    { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body, signal: AbortSignal.timeout(60_000) });
+    { method: 'POST', headers, body, signal: AbortSignal.timeout(60_000) });
   const reply = await response.json();
   if (!response.ok || !reply.success || !reply.data?.assetId) throw new Error(reply.message || '素材上传暂未完成。');
   return {
-    assetId: reply.data.assetId, name: file.name, duration: reply.data.duration, cueCount: reply.data.cueCount ?? 0,
+    assetId: reply.data.assetId, name, duration: reply.data.duration, cueCount: reply.data.cueCount ?? 0,
     templateFile: typeof input === 'string' ? input : undefined,
   };
 }
