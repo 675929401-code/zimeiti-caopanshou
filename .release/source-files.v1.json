@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "ab78d176a8be1bf3120faac55c1b20ae831530b3f4ba9526354381476988d15d",
+  "sourceFingerprint": "a0a603031c0cf1e7199ec25cedc1dec056cba75804c03d0a0f1e6bb99f0af859",
   "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
   "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
-  "fileCount": 5953,
-  "totalBytes": 123891359,
+  "fileCount": 5954,
+  "totalBytes": 123892015,
   "files": [
     {
       "path": ".cnb.yml",
@@ -48,8 +48,8 @@
     },
     {
       "path": ".env.example",
-      "bytes": 4478,
-      "sha256": "b0da7d8f475e70d49ac03636166f983fe478d9dcb1eef25df030a8f2d975c68a"
+      "bytes": 4137,
+      "sha256": "4f9d6bbc1a8e20a6b7565cbbba4da0aa011c86599642b7712eb5e2c32f18e155"
     },
     {
       "path": ".gitattributes",
@@ -585,6 +585,11 @@
       "path": "docs/third-party/aitoearn/源码适配说明.md",
       "bytes": 7454,
       "sha256": "fe8b93385936a6a5ee596771a7c927273092d731796389abbd1f13c515c11afb"
+    },
+    {
+      "path": "docs/voice-studio-environment.md",
+      "bytes": 997,
+      "sha256": "87905750ec178755d85b94ab5a70686f842792d1ae15c65472bce76b90e1cd02"
     },
     {
       "path": "docs/xunhupay-protocol.md",
@@ -2634,7 +2639,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "9d59fa1dd8197927ec05a1abe0d488ada66f172c8455a69cc88a63c84b13e226"
+      "sha256": "07b3508e0ffca91b681e105d8f29218252fb10698da7e7ef71c6a7cab6f54134"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
