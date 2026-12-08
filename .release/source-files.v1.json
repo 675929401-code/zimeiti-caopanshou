@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "cf84f0b9ffb4fef46ed34f6559268541625bc2c46a724789da6fd77db3dde9f4",
+  "sourceFingerprint": "5e582b5e9d4176391689e27560815e26b72a498abc8b1448e510f7b9eeb82220",
   "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
   "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
-  "fileCount": 5979,
-  "totalBytes": 125460232,
+  "fileCount": 5980,
+  "totalBytes": 125462922,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2639,7 +2639,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "a924c4985386c26c54b755352b4aa4b0ecde1bb2c3333f5f56198fc811ba1fcb"
+      "sha256": "8386fc195be0ef42f6793de73ef1d2e64f3953d20078cb73ac90b0498cd34249"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -14788,8 +14788,8 @@
     },
     {
       "path": "src/app/api/avatars/route.ts",
-      "bytes": 7403,
-      "sha256": "9fe883c3d2c155daff6750bed8b5e03941ad2423693906d2c2950cbecf79baa1"
+      "bytes": 7804,
+      "sha256": "e43d5f18419f6af7d726f7df069bc809d0e2ecaadcb7ef896a3011228f9c4efd"
     },
     {
       "path": "src/app/api/bots/[id]/route.ts",
@@ -24372,6 +24372,11 @@
       "sha256": "9cd93e243095033957c69a91a50ec92857d3e6e573c823572dab8963caec04dd"
     },
     {
+      "path": "src/lib/server/avatar-source-cache.ts",
+      "bytes": 2166,
+      "sha256": "61c82cdd8459fb252f59a51797f49f073c60996ea4cf13179cb6d1f624339f9d"
+    },
+    {
       "path": "src/lib/server/backup-restore-control-plane.ts",
       "bytes": 19000,
       "sha256": "4ac68ff72a829d3abc3ce4f8823d6ac0ed9bc6789275131a2a1864d755beef1d"
@@ -24583,8 +24588,8 @@
     },
     {
       "path": "src/lib/server/image-rendition.ts",
-      "bytes": 1679,
-      "sha256": "376ea82170ec670798ecd158019e95794d8c55d3ce991d751bfd6db6ec36831f"
+      "bytes": 1802,
+      "sha256": "fc810fc49edab1ed8e8744d2340b21784eb524d920c316d369fcba925be9e953"
     },
     {
       "path": "src/lib/server/incident-slo-control-plane.ts",

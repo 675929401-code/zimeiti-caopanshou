@@ -4,7 +4,8 @@ import crypto from "node:crypto";
 import sharp from "sharp";
 
 const ALLOWED_WIDTHS = new Set([64, 128, 192, 256, 384, 512, 768, 1024]);
-const MAX_CACHE_ENTRIES = 32;
+// 头像广场一次最多可见约 46 张，32 条会在同一屏内反复淘汰，导致每次访问都重新编码。
+const MAX_CACHE_ENTRIES = 256;
 
 interface CachedRendition {
   bytes: Buffer;

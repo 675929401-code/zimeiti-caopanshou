@@ -124,6 +124,13 @@ export async function GET(request: NextRequest) {
   // Strategy 2: Try StorageManager (supports Coze S3 + fallback providers)
   try {
     const { storageManager } = await import('@/storage/object');
+    const cacheKey = `storage:${requestedProvider || ''}:${key}`;
+    const { getAvatarSource, setAvatarSource } = await import('@/lib/server/avatar-source-cache');
+
+    const cached = getAvatarSource(cacheKey);
+    if (cached) {
+      return avatarResponse(request, cached.bytes, cached.contentType, `storage:${key}`, 86400, renditionWidth);
+    }
 
     // First try reading the file content directly
     const buffer = await storageManager.read(key, requestedProvider);
@@ -132,6 +139,7 @@ export async function GET(request: NextRequest) {
       : ext === 'gif' ? 'image/gif'
       : ext === 'webp' ? 'image/webp'
       : 'image/jpeg';
+    setAvatarSource(cacheKey, buffer, contentType);
 
     return avatarResponse(request, buffer, contentType, `storage:${key}`, 86400, renditionWidth);
   } catch (storageErr) {
