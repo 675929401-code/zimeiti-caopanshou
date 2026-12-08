@@ -18,6 +18,7 @@ import "./dialog-theme.css";
 // Chat-only visual layer. It is scoped by data-chat-surface and must remain
 // after the shared shell guards so both themes render one glass surface.
 import "./chat-glass-continuity.css";
+import "./theme-midnight.css";
 import { ThemeInit } from "@/components/theme-init";
 import { RouteProviderBoundary } from "@/components/route-provider-boundary";
 import {

@@ -62,8 +62,12 @@ export function UserThemeSwitcher({ labeled = false, menuSide = "bottom" }: User
               data-theme-option={option.id}
             >
               <span
-                className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/20"
-                style={{ background: option.dot, boxShadow: selected ? `0 0 0 3px ${option.ring}` : "none" }}
+                className="h-3.5 w-3.5 shrink-0 rounded-full border"
+                style={{
+                  backgroundColor: option.dot,
+                  borderColor: option.dotBorder,
+                  boxShadow: selected ? `0 0 0 3px ${option.ring}` : "none",
+                }}
                 aria-hidden="true"
               />
               <span className="min-w-0 flex-1">

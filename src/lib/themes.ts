@@ -3,7 +3,7 @@
  *
  * 当前在线主题：
  *   soft-white     柔光白（固定浅色主题）
- *   lattice        深空晶（固定深色主题）
+ *   lattice        暮夜紫（固定深色，沿用已保存偏好的 key）
  *
  * 安全机制：
  *   所有入口（用户偏好 DB / localStorage / 管理员设置）必须经过
@@ -38,20 +38,22 @@ const THEME_CATALOG = [
   {
     id: "soft-white", label: "柔光白", mode: "light",
     description: "温润柔白底色、玉石强调与克制状态",
-    accent: "#17675A", ring: "rgba(23,103,90,0.20)", bg: "#F5F3EE", sidebar: "#FFFEFB",
+    accent: "#17675A", bg: "#F5F3EE", sidebar: "#FFFEFB",
+    dot: "#FFFFFF", dotBorder: "#8F8D9B", ring: "rgba(126,125,139,0.35)",
   },
   {
-    id: "lattice", label: "深空晶", mode: "dark",
-    description: "冷石墨底色、通透面板与冷蓝焦点",
-    accent: "#9DC4FF", ring: "rgba(157,196,255,0.28)", bg: "#141923", sidebar: "#1B2330",
+    id: "lattice", label: "暮夜紫", mode: "dark",
+    description: "深夜蓝底色、半透紫色面板与柔和焦点",
+    accent: "#B6A8FF", bg: "#101120", sidebar: "#191B30",
+    dot: "#B6A8FF", dotBorder: "rgba(255,255,255,0.20)", ring: "rgba(182,168,255,0.24)",
   },
 ] as const;
 
 export const LIGHT_THEMES: readonly string[] = THEME_CATALOG.filter((theme) => theme.mode === "light").map(({ id }) => id);
 export const VALID_THEMES: readonly string[] = THEME_CATALOG.map(({ id }) => id);
 
-export const USER_THEME_OPTIONS = THEME_CATALOG.map(({ id, label, description, accent, ring }) => ({
-  id, label, description, dot: accent, ring,
+export const USER_THEME_OPTIONS = THEME_CATALOG.map(({ id, label, description, dot, dotBorder, ring }) => ({
+  id, label, description, dot, dotBorder, ring,
 }));
 
 export const ADMIN_THEME_OPTIONS = THEME_CATALOG.map(({ id, label, description, accent, bg, sidebar }) => ({

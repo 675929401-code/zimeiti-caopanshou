@@ -1,0 +1,93 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { platformBrandLogoUrl, usePlatformBranding } from "@/hooks/use-platform-branding";
+import styles from "./home-startup.module.css";
+
+const readyEvent = "home-startup-ready";
+
+// The contents belong to the document bootstrap so it can update them before hydration.
+const splashMarkup = `
+  <dialog class="${styles.dialog}" aria-labelledby="home-startup-brand"
+    aria-describedby="home-startup-message" data-home-startup>
+    <div class="${styles.content}">
+      <div class="${styles.mark}" aria-hidden="true">
+        <span class="${styles.ring}"></span>
+        <span class="${styles.logo}">AI<img alt="" data-startup-logo hidden fetchpriority="low"></span>
+      </div>
+      <h2 id="home-startup-brand" class="${styles.brand}">自媒体操盘手</h2>
+      <p id="home-startup-message" class="${styles.message}" role="status" data-startup-message>正在准备工作台</p>
+      <p class="${styles.elapsed}" data-startup-seconds aria-hidden="true"></p>
+      <button type="button" class="${styles.retry}" hidden>重新加载</button>
+    </div>
+  </dialog>
+`;
+
+const startupScript = `(() => {
+  if (location.pathname !== "/" || document.readyState !== "loading") return;
+  const host = document.currentScript?.previousElementSibling;
+  const splash = host?.querySelector("[data-home-startup]");
+  if (!(splash instanceof HTMLDialogElement) || !splash.showModal) return;
+  const title = splash.querySelector("#home-startup-brand");
+  const seconds = splash.querySelector("[data-startup-seconds]");
+  const message = splash.querySelector("[data-startup-message]");
+  const logo = splash.querySelector("[data-startup-logo]");
+  const retry = splash.querySelector("button");
+  let elapsedTimer = 0;
+  let retryTimer = 0;
+
+  function updateElapsed() {
+    seconds.textContent = "已等待 " + (performance.now() / 1000).toFixed(1) + " 秒";
+  }
+
+  const showTimer = window.setTimeout(() => {
+    if (!splash.isConnected) return;
+    if (host.dataset.brand) title.textContent = host.dataset.brand;
+    if (host.dataset.logo) {
+      logo.addEventListener("load", () => { logo.hidden = false; }, { once: true });
+      logo.src = host.dataset.logo;
+    }
+    updateElapsed();
+    splash.showModal();
+    elapsedTimer = window.setInterval(updateElapsed, 100);
+    retryTimer = window.setTimeout(() => {
+      message.textContent = "页面加载较慢";
+      retry.hidden = false;
+      retry.focus();
+    }, 11500);
+  }, 500);
+
+  function finish() {
+    window.clearTimeout(showTimer);
+    window.clearInterval(elapsedTimer);
+    window.clearTimeout(retryTimer);
+    if (splash.open) splash.close();
+  }
+
+  host.addEventListener(${JSON.stringify(readyEvent)}, finish, { once: true });
+  splash.addEventListener("close", finish, { once: true });
+  retry.addEventListener("click", () => location.reload());
+})();`;
+
+export function HomeStartup() {
+  const host = useRef<HTMLDivElement>(null);
+  const branding = usePlatformBranding();
+
+  useEffect(() => {
+    host.current?.dispatchEvent(new Event(readyEvent));
+  }, []);
+
+  return (
+    <>
+      <div
+        ref={host}
+        className={styles.host}
+        data-brand={branding.brand.name}
+        data-logo={platformBrandLogoUrl(branding)}
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{ __html: splashMarkup }}
+      />
+      <script dangerouslySetInnerHTML={{ __html: startupScript }} />
+    </>
+  );
+}

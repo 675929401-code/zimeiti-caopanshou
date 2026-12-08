@@ -1,0 +1,230 @@
+/* 暮夜紫 replaces the palette in the existing lattice preference slot. */
+html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) {
+  color-scheme: dark;
+  --night-canvas: #101120;
+  --night-deep: #0b0c17;
+  --night-panel: #191b30;
+  --night-raised: #232542;
+  --night-control: #282b48;
+  --night-ink: #f2f0fb;
+  --night-muted: #bcb8d1;
+  --night-faint: #9996b4;
+  --night-accent: #b6a8ff;
+  --night-accent-strong: #c5baff;
+  --night-on-accent: #17122e;
+  --night-accent-rgb: 182 168 255;
+  --night-secondary: #9aacef;
+  --night-line: #393750;
+  --night-edge: #645b90;
+  --night-selected: #343054;
+  --night-light:
+    radial-gradient(ellipse at 77% 2%, rgb(100 78 184 / 24%), transparent 56%),
+    radial-gradient(ellipse at 6% 85%, rgb(139 75 151 / 14%), transparent 54%);
+  --night-backdrop: var(--night-light), var(--night-canvas);
+
+  --background: var(--night-canvas);
+  --foreground: var(--night-ink);
+  --font-title-color: var(--night-ink);
+  --font-body-color: var(--night-muted);
+  --font-aux-color: var(--night-faint);
+  --primary: var(--night-accent);
+  --primary-foreground: var(--night-on-accent);
+  --ring: var(--night-accent);
+  --card: var(--night-panel);
+  --card-foreground: var(--night-ink);
+  --popover: var(--night-raised);
+  --popover-foreground: var(--night-ink);
+  --secondary: var(--night-raised);
+  --secondary-foreground: var(--night-ink);
+  --muted: var(--night-panel);
+  --muted-foreground: var(--night-muted);
+  --text-secondary: var(--night-muted);
+  --accent: var(--night-selected);
+  --accent-foreground: var(--night-ink);
+  --border: var(--night-line);
+  --input: var(--night-edge);
+  --sidebar: var(--night-deep);
+  --sidebar-foreground: var(--night-muted);
+  --sidebar-border: var(--night-line);
+  --sidebar-primary: var(--night-accent);
+  --sidebar-primary-foreground: var(--night-on-accent);
+  --sidebar-ring: var(--night-accent);
+  --sidebar-accent: var(--night-selected);
+  --sidebar-accent-foreground: var(--night-ink);
+  --sidebar-primary-button-shadow: 0 8px 24px rgb(8 6 22 / 26%);
+  --brand-action-bg: var(--night-accent);
+  --brand-action-fg: var(--night-on-accent);
+  --brand-action-hover: var(--night-accent-strong);
+  --brand-action-border: var(--night-edge);
+  --brand-action-ring: var(--night-accent);
+  --theme-glow: rgb(var(--night-accent-rgb) / 13%);
+  --hover-bg: rgb(var(--night-accent-rgb) / 10%);
+  --scrollbar-thumb: #625986;
+  --scrollbar-track: var(--night-canvas);
+  --msg-user-bg: var(--night-selected);
+  --msg-assistant-bg: var(--night-panel);
+  --msg-think-header-bg: var(--night-raised);
+  --msg-think-line: var(--night-line);
+  --msg-think-border: var(--night-accent);
+  --ui-surface: var(--night-panel);
+  --ui-surface-strong: var(--night-raised);
+  --ui-line: var(--night-line);
+  --ui-line-strong: var(--night-edge);
+  --ui-focus: 0 0 0 3px rgb(var(--night-accent-rgb) / 22%);
+  --lattice-cyan: var(--night-accent);
+  --lattice-blue: var(--night-secondary);
+  --lattice-violet: var(--night-accent-strong);
+  --lattice-edge: var(--night-line);
+  --lattice-edge-active: var(--night-edge);
+  --lattice-backdrop: none, none, var(--night-light), linear-gradient(var(--night-canvas), var(--night-deep));
+
+  /* Existing workbench and catalog contracts share the same palette. */
+  --lattice-workbench-canvas: var(--night-canvas);
+  --lattice-workbench-panel: var(--night-panel);
+  --lattice-workbench-field: var(--night-control);
+  --lattice-workbench-line: var(--night-line);
+  --lattice-workbench-edge: var(--night-edge);
+  --lattice-workbench-ink: var(--night-ink);
+  --lattice-workbench-muted: var(--night-muted);
+  --lattice-workbench-accent: var(--night-accent);
+  --lattice-workbench-selected: var(--night-selected);
+  --lattice-workbench-selected-line: var(--night-edge);
+  --lattice-workbench-glass: rgb(34 34 59 / 84%);
+  --lattice-workbench-glass-control: rgb(44 43 71 / 84%);
+  --lattice-workbench-history: rgb(23 23 43 / 72%);
+  --lattice-workbench-structure: none, none;
+  --lattice-workbench-light: var(--night-light);
+  --marketplace-field: var(--night-canvas);
+  --unified-workbench-field: var(--night-canvas);
+  --unified-workbench-card: var(--night-panel);
+  --unified-workbench-control: var(--night-control);
+  --unified-workbench-header: var(--night-panel);
+  --unified-workbench-line: var(--night-line);
+  --unified-workbench-text: var(--night-ink);
+  --unified-workbench-muted: var(--night-muted);
+  --creation-grid-image: none, none, var(--night-light);
+  --creation-nav-accent: var(--night-accent);
+  --creation-nav-text: var(--night-accent);
+  --creation-nav-fill: var(--night-selected);
+  --creation-nav-edge: var(--night-edge);
+
+  --dialog-color-scheme: dark;
+  --dialog-shell: var(--night-panel);
+  --dialog-body: #151629;
+  --dialog-chrome: #20213a;
+  --dialog-raised: var(--night-raised);
+  --dialog-subtle: var(--night-control);
+  --dialog-footer: #20213a;
+  --dialog-text: var(--night-ink);
+  --dialog-muted: var(--night-muted);
+  --dialog-border: var(--night-line);
+  --dialog-accent: var(--night-accent);
+  --dialog-accent-foreground: var(--night-on-accent);
+  --dialog-accent-soft: rgb(var(--night-accent-rgb) / 13%);
+  --dialog-secondary-accent: rgb(var(--night-accent-rgb) / 9%);
+  --dialog-overlay: rgb(6 5 16 / 74%);
+  --dialog-shadow: 0 28px 80px rgb(5 4 14 / 55%);
+  --dialog-panel-shadow: inset 0 1px rgb(255 255 255 / 5%);
+  --dialog-info-fg: #aebdf6;
+  --dialog-info-bg: #262c49;
+  --dialog-info-border: #525c87;
+  --dialog-warning-fg: #efd5a8;
+  --dialog-warning-bg: #3d3042;
+  --dialog-warning-border: #68536b;
+  --dialog-danger-fg: #ffc2d1;
+  --dialog-danger-bg: #442937;
+  --dialog-danger-border: #785066;
+}
+
+html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) body {
+  background: var(--night-backdrop) !important;
+  color: var(--night-ink);
+}
+
+html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) [data-chat-surface="unified-glass"] {
+  --chat-stage: var(--night-backdrop);
+  --chat-sheet: rgb(34 34 59 / 68%);
+  --chat-sheet-strong: rgb(42 41 70 / 78%);
+  --chat-glass-composer: linear-gradient(145deg, #232441, #191a30);
+  --chat-glass-border: var(--night-line);
+  --chat-glass-border-strong: var(--night-edge);
+  --chat-user: linear-gradient(135deg, #34305a, #2b2949);
+  --chat-line: var(--night-line);
+  --chat-line-strong: var(--night-edge);
+  --chat-accent: var(--night-accent);
+  --chat-fog-left: rgb(135 95 174 / 8%);
+  --chat-fog-right: rgb(115 97 208 / 12%);
+  --chat-grid: transparent;
+  --chat-text: var(--night-ink);
+  --chat-muted: var(--night-muted);
+}
+
+/* The catalog has three surface levels: controls, canvas, and lit card faces. */
+html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement]:has(.marketplace-depth) {
+  --night-catalog-canvas: #0e0f14;
+  --night-catalog-top: #191a20;
+  --night-catalog-filters: #16171e;
+  --night-catalog-line: #30303b;
+  --night-catalog-selection: #332c51;
+  --night-catalog-card:
+    linear-gradient(165deg, rgb(173 156 247 / 11%), transparent 55%),
+    linear-gradient(122deg, rgb(42 42 52 / 96%), rgb(28 29 37 / 96%));
+  --night-catalog-card-active:
+    linear-gradient(155deg, rgb(174 152 255 / 17%), transparent 62%),
+    linear-gradient(122deg, #323042, #23242e);
+  --catalog-filter-marker: #c2adff;
+  --marketplace-field: var(--night-catalog-canvas);
+  --creation-grid-image: none, none,
+    radial-gradient(ellipse 72% 64% at 77% 2%, rgb(112 78 186 / 27%), transparent 78%),
+    radial-gradient(ellipse 52% 55% at 12% 22%, rgb(121 124 143 / 10%), transparent 80%),
+    linear-gradient(160deg, #18191f, var(--night-catalog-canvas) 76%);
+
+  background: var(--night-catalog-canvas) !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement] .marketplace-depth {
+  background-size: 100% 100% !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+  background-attachment: scroll !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement] .nav-bar-wrapper {
+  background: linear-gradient(104deg, #24242e, var(--night-catalog-top) 54%, #17181e) !important;
+  border-color: var(--night-catalog-line) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement] .marketplace-category-bar {
+  background: var(--night-catalog-filters) !important;
+  border-color: var(--night-catalog-line) !important;
+  box-shadow: 0 8px 16px rgb(8 8 18 / 14%) !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement] .marketplace-category-scroll .category-tab:not(:is([aria-pressed="true"], :hover, :focus-visible)) {
+  background: transparent !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement] .marketplace-category-scroll .category-tab[aria-pressed="true"] {
+  background: var(--night-catalog-selection) !important;
+  color: var(--night-accent-strong) !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement] .marketplace-search input {
+  background: #23242e !important;
+  border-color: var(--night-catalog-line) !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement]:not([data-custom-card-bg]) .marketplace-agent-grid > [data-agent-card-id] .agent-card-hover {
+  background: var(--night-catalog-card) !important;
+  border-color: #515062 #3d3d4b #31323c !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement]:not([data-custom-card-bg]):not([data-card-shadow="false"]) .marketplace-agent-grid > [data-agent-card-id] .agent-card-hover {
+  box-shadow: inset 0 1px rgb(245 240 255 / 5%), 0 6px 16px rgb(7 7 19 / 22%) !important;
+}
+
+html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement]:not([data-custom-card-bg]) .marketplace-agent-grid > [data-agent-card-id] .agent-card-hover:is(:hover, :focus-visible) {
+  background: var(--night-catalog-card-active) !important;
+  border-color: #8b7bc8 !important;
+}

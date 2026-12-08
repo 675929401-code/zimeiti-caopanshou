@@ -342,14 +342,16 @@ html[data-theme] .swh-login-drawer .login-form-shell .login-panel {
 }
 
 html[data-theme="lattice"][data-mode="dark"] .soft-white-home[data-landing-version="v2"] .swh-login-drawer {
-  background: #191c20 !important;
-  border-left-color: #353a40;
+  background:
+    radial-gradient(ellipse at 95% 10%, var(--oh-glow-one), transparent 25rem),
+    var(--oh-page-deep) !important;
+  border-left-color: var(--oh-line-strong);
 }
 
 html[data-theme="lattice"][data-mode="dark"] .swh-login-drawer .login-form-shell .login-panel {
-  background: #22262b !important;
-  border: 1px solid #3b4249 !important;
-  box-shadow: 0 8px 26px rgba(0, 0, 0, .18) !important;
+  background: linear-gradient(155deg, var(--oh-surface-strong), var(--oh-surface-solid)) !important;
+  border: 1px solid var(--oh-line) !important;
+  box-shadow: 0 16px 42px var(--oh-shadow) !important;
 }
 
 html[data-theme="lattice"][data-mode="dark"] .swh-login-drawer .login-panel-sheen {

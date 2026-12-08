@@ -2,6 +2,7 @@
 
 import { useApp } from "@/contexts/app-context";
 import { LandingPage } from "@/components/landing-page";
+import { HomeStartup } from "@/components/landing/home-startup";
 import dynamic from "next/dynamic";
 
 const ChatView = dynamic(() => import("@/components/chat-view").then(mod => ({ default: mod.ChatView })), {
@@ -33,6 +34,9 @@ import { PUBLIC_CATALOG_DISPLAY_MS, useMemberPermissions } from "@/components/me
 import { FeatureErrorBoundary } from "@/components/feature-error-boundary";
 import { cn } from "@/lib/utils";
 import { usePhoneViewport } from "@/hooks/use-phone-viewport";
+import { useAppScopedRouter } from "@/hooks/use-app-scoped-router";
+import { hasFeaturePermission } from "@/lib/member-permissions";
+import { scheduleIdlePreload } from "@/lib/schedule-idle-preload";
 import { ArrowLeft, History, Menu, X, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { TrialPlanDialog } from "@/components/trial-plan-dialog";
 import { getTitleFontFamily } from "@/types/coze";
@@ -77,9 +81,18 @@ const subscribeHydration = () => () => {};
 const clientHydrated = () => true;
 const serverHydrated = () => false;
 
+function prepareMarketplace() {
+  void import("@/components/agent-marketplace").catch(() => undefined);
+}
+
 export default function Home() {
+  return <><HomeStartup /><HomeContent /></>;
+}
+
+function HomeContent() {
   const { state, dispatch, fetchAgents, checkAuth } = useApp();
-  const { navigationMenu, status: permissionStatus } = useMemberPermissions();
+  const { navigationMenu, status: permissionStatus, snapshot: permissionSnapshot } = useMemberPermissions();
+  const scopedRouter = useAppScopedRouter();
   const isMobile = useIsMobile();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -307,6 +320,20 @@ export default function Home() {
   const phoneChat = phone && activeView === "chat" && enteredApp;
   const shell = useRef<HTMLDivElement>(null);
   const memberId = state.auth.user?.id;
+  const storyboardPreparedFor = useRef<string | null>(null);
+  const canPrepareStoryboard = Boolean(memberId && state.auth.isAuthenticated && authCheckSettled
+    && permissionStatus === "ready" && permissionSnapshot && permissionSnapshot.userId === memberId
+    && permissionSnapshot.integrityValid
+    && hasFeaturePermission(permissionSnapshot.role, permissionSnapshot.featureNavigationKeys, "storyboard_workbench"));
+  useEffect(() => {
+    if (phone || !enteredApp || activeView !== "marketplace" || !memberId || !canPrepareStoryboard
+        || storyboardPreparedFor.current === memberId) return;
+    return scheduleIdlePreload(() => {
+      storyboardPreparedFor.current = memberId;
+      scopedRouter.prefetch("/storyboard-workbench");
+    });
+  }, [activeView, canPrepareStoryboard, enteredApp, memberId, phone, scopedRouter]);
+
   // Keep the same visible list while initial identity is resolving. A real
   // account change gets a fresh view, including search and scroll position.
   const lastCatalogOwner = useRef<typeof memberId>(undefined);
@@ -363,7 +390,7 @@ export default function Home() {
   if (!hasHydrated || !enteredApp) {
     return (
       <>
-        <LandingPage onEnterApp={handleEnterApp} />
+        <LandingPage onEnterApp={handleEnterApp} onPrepareApp={prepareMarketplace} />
       </>
     );
   }

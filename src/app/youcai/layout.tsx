@@ -16,6 +16,11 @@ export const metadata: Metadata = {
 };
 
 export default function ManjuWorkbenchLayout({ children }: { children: ReactNode }) {
-  return <ManjuPersistentLayout>{children}</ManjuPersistentLayout>;
+  return (
+    <>
+      <span hidden data-independent-appearance="manju" />
+      <ManjuPersistentLayout>{children}</ManjuPersistentLayout>
+    </>
+  );
 }
 
