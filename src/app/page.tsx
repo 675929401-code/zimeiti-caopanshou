@@ -1,6 +1,7 @@
 "use client";
 
 import { useApp } from "@/contexts/app-context";
+import { forgetEnteredApp, rememberEnteredApp, useInitialEnteredApp } from "@/components/entered-app-cookie";
 import { LandingPage } from "@/components/landing-page";
 import { HomeStartup } from "@/components/landing/home-startup";
 import dynamic from "next/dynamic";
@@ -85,6 +86,19 @@ function prepareMarketplace() {
   void import("@/components/agent-marketplace").catch(() => undefined);
 }
 
+function AppBootSkeleton() {
+  return (
+    <div className="app-shell h-screen overflow-clip bg-[var(--background)]" aria-busy="true" aria-live="polite">
+      <div className="flex h-full w-full items-center justify-center">
+        <div className="flex items-center gap-3 text-sm text-[var(--muted-foreground)]">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          <span>正在打开工作台</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Home() {
   return <><HomeStartup /><HomeContent /></>;
 }
@@ -160,9 +174,12 @@ function HomeContent() {
   // sessionStorage 在关闭标签页/浏览器时自动清除，刷新（F5）时保留
   // 未标记 entered_app → 显示首页 LandingPage（无论是否登录）
   // 已标记 entered_app → 显示应用（marketplace/chat，根据 localStorage 恢复）
+  // cookie 只在服务端可见：带 cookie 的回访请求首帧就渲染应用骨架，
+  // 不再先输出 landing（hero/案例资源因此不会被预载）。
+  const initialEnteredApp = useInitialEnteredApp();
   const [enteredApp, setEnteredApp] = useState(() =>
-    typeof window !== "undefined" && !new URLSearchParams(window.location.search).has("login")
-      && window.sessionStorage.getItem("entered_app") === "1",
+    initialEnteredApp || (typeof window !== "undefined" && !new URLSearchParams(window.location.search).has("login")
+      && window.sessionStorage.getItem("entered_app") === "1"),
   );
   const hasHydrated = useSyncExternalStore(subscribeHydration, clientHydrated, serverHydrated);
   const [authCheckSettled, setAuthCheckSettled] = useState(false);
@@ -185,6 +202,7 @@ function HomeContent() {
     try {
       sessionStorage.removeItem("entered_app");
       sessionStorage.removeItem("trial_dialog_dismissed");
+      forgetEnteredApp();
     } catch {}
     window.location.replace("/");
   }, [authCheckSettled, enteredApp, hasHydrated, state.auth.isAuthenticated]);
@@ -196,7 +214,10 @@ function HomeContent() {
       setReturnedFromSecondaryPage(true);
     }
     const showingLogin = new URLSearchParams(window.location.search).get("login") === "1";
-    if (showingLogin) sessionStorage.removeItem("entered_app");
+    if (showingLogin) {
+      sessionStorage.removeItem("entered_app");
+      forgetEnteredApp();
+    }
     setEnteredApp(!showingLogin && (shouldShowMarketplace || sessionStorage.getItem("entered_app") === "1"));
   }, [dispatch]);
 
@@ -211,6 +232,7 @@ function HomeContent() {
 
   const handleEnterApp = useCallback(() => {
     sessionStorage.setItem("entered_app", "1");
+    rememberEnteredApp();
     const currentUrl = new URL(window.location.href);
     if (currentUrl.searchParams.has("login")) {
       currentUrl.searchParams.delete("login");
@@ -387,12 +409,13 @@ function HomeContent() {
   // ── 入口守卫：sessionStorage entered_app 标记 ──
   // 未标记 entered_app → 始终显示首页 LandingPage（平台介绍 + 登录入口）
   // 已标记 entered_app → 显示应用主体（marketplace/chat 按状态恢复）
-  if (!hasHydrated || !enteredApp) {
-    return (
-      <>
-        <LandingPage onEnterApp={handleEnterApp} onPrepareApp={prepareMarketplace} />
-      </>
-    );
+  if (!hasHydrated) {
+    return initialEnteredApp
+      ? <AppBootSkeleton />
+      : <LandingPage onEnterApp={handleEnterApp} onPrepareApp={prepareMarketplace} />;
+  }
+  if (!enteredApp) {
+    return <LandingPage onEnterApp={handleEnterApp} onPrepareApp={prepareMarketplace} />;
   }
 
   return (

@@ -21,6 +21,7 @@ import "./chat-glass-continuity.css";
 import "./theme-midnight.css";
 import { ThemeInit } from "@/components/theme-init";
 import { RouteProviderBoundary } from "@/components/route-provider-boundary";
+import { EnteredAppCookieBoundary } from "./entered-app-cookie-boundary";
 import {
   DEFAULT_MODE_PREFERENCE,
   DEFAULT_THEME,
@@ -600,7 +601,7 @@ export default async function RootLayout({
         ` }} />
         <PlatformBrandingProvider initialBranding={displayBrand.branding}>
           <ThemeInit />
-          <PartnerLoginRedirect/><RouteProviderBoundary>{children}</RouteProviderBoundary>
+          <PartnerLoginRedirect/><RouteProviderBoundary><EnteredAppCookieBoundary>{children}</EnteredAppCookieBoundary></RouteProviderBoundary>
         </PlatformBrandingProvider>
       </body>
     </html>
