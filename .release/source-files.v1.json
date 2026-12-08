@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "5fcdc2610c13d1e4da2989c79ac539b122b016865ed06a1cd892dbfe7ef37e6d",
+  "sourceFingerprint": "c3a4e2a5f58a65930705236ea48881bb127a1d5fde228701d2fe6823a9a09e46",
   "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
   "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
-  "fileCount": 5980,
-  "totalBytes": 125465317,
+  "fileCount": 5982,
+  "totalBytes": 125468376,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2639,7 +2639,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "a77bc2354485a6fe926fc371ed50f8a4c8891ee5f59d106959070cec7f451b7c"
+      "sha256": "2a75e8daabb169951385170d9d048cebccffe6366f589e9ecb8e5c323c3cf4d4"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -16532,6 +16532,11 @@
       "sha256": "b508d63d7d490fa9e0931fbbb9658549167666e9b530d6547c382517f742b504"
     },
     {
+      "path": "src/app/entered-app-cookie-boundary.tsx",
+      "bytes": 633,
+      "sha256": "bf5d906fb76a6146fa0f7da2362b5d611d9b5b436fbdfee13a41f69d721bce5a"
+    },
+    {
       "path": "src/app/error.tsx",
       "bytes": 1965,
       "sha256": "19eea570a0528cfc0410422f06c2b529e5372689816ed88237e560f8d79239f5"
@@ -16633,8 +16638,8 @@
     },
     {
       "path": "src/app/layout.tsx",
-      "bytes": 30180,
-      "sha256": "219eb7f440f68a1dfe4b16743268e9756edc374bbeaf8643b1405ca469954fe5"
+      "bytes": 30307,
+      "sha256": "e1beba9e9a2d9b133c8a9b11e51946aca1a9a8bc10305acc3984790aed7eea80"
     },
     {
       "path": "src/app/login/error.tsx",
@@ -16668,8 +16673,8 @@
     },
     {
       "path": "src/app/page.tsx",
-      "bytes": 23754,
-      "sha256": "3607b19e8677fa2d27c2b181b5c406aaeb13c2b2fe170625a929e4c010692b86"
+      "bytes": 24835,
+      "sha256": "44cc3cf9067761f193b8d4ecde2c7a2350d04111128842a8939f8ac07eda6cc1"
     },
     {
       "path": "src/app/partner/page.tsx",
@@ -20020,6 +20025,11 @@
       "path": "src/components/diagnostic-sentry.tsx",
       "bytes": 3555,
       "sha256": "f8db7cd8cdfdc5c9e21273d1357164368d1b462c5bb9e371408d6b33e14a1f78"
+    },
+    {
+      "path": "src/components/entered-app-cookie.tsx",
+      "bytes": 1218,
+      "sha256": "36589121b2f3968bc14b03d88664192688d269982546d130d6024444d92d2cc6"
     },
     {
       "path": "src/components/error-boundary.tsx",
