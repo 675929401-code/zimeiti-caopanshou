@@ -20,7 +20,7 @@ import { useApp } from "@/contexts/app-context";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { resolveAgentAvatarUrl } from "@/lib/utils";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
-import { Bot, Copy, Check, RotateCw, Sparkles, Search, Maximize2, Minimize2, ChevronDown, ChevronUp, ChevronRight, ClipboardCopy, Home, Film, X, ImagePlus, Palette, Save, Type, AlignLeft, AlignCenter, AlignJustify, Minus, Tag, Loader2, CheckCircle2, Volume2, VolumeX, Trash2, Pencil } from "lucide-react";
+import { Bot, Copy, Check, RotateCw, Sparkles, Search, Brain, Maximize2, Minimize2, ChevronDown, ChevronUp, ChevronRight, ClipboardCopy, Home, Film, X, ImagePlus, Palette, Save, Type, AlignLeft, AlignCenter, AlignJustify, Minus, Tag, Loader2, CheckCircle2, Volume2, VolumeX, Trash2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { cn, extractPureText, copyToClipboard } from "@/lib/utils";
 import scrollBehavior from "./chat/chat-scroll-behavior.module.css";
@@ -424,6 +424,71 @@ export function ChatView() {
     setWebSearchOverride(false);
     setMentionTip(null);
   }, [state.activeAgentId, state.activeConversationId]);
+  // 深度思考：默认来自智能体配置（管理员），用户在聊天页可覆盖；
+  // 用户选择按「用户 × 智能体」持久化到服务端，换设备/升级部署都不丢。
+  const [deepThinkingPreference, setDeepThinkingPreference] = useState<{ value: boolean; source: string; stored: boolean } | null>(null);
+  const deepThinkingAgentId = state.activeAgentId;
+  useEffect(() => {
+    let active = true;
+    setDeepThinkingPreference(null);
+    const token = state.auth.token || localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
+    if (!deepThinkingAgentId || deepThinkingAgentId.startsWith("__") || !token) return () => { active = false; };
+    void fetch(`/api/user-preferences?scope=agent&target_id=${encodeURIComponent(deepThinkingAgentId)}&key=deep_thinking`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    }).then(async (res) => {
+      if (!res.ok) return null;
+      const data = await res.json();
+      return typeof data?.value === "boolean"
+        ? { value: data.value as boolean, source: String(data.source || ""), stored: Boolean(data.stored) }
+        : null;
+    }).then((value) => { if (active && value) setDeepThinkingPreference(value); }).catch(() => {});
+    return () => { active = false; };
+  }, [deepThinkingAgentId, state.auth.token]);
+
+  const toggleDeepThinking = useCallback(async () => {
+    const agentId = state.activeAgentId;
+    if (!agentId || agentId.startsWith("__")) return;
+    const token = state.auth.token || localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
+    if (!token) { toast.error("请先登录后再切换深度思考"); return; }
+    const next = !(deepThinkingPreference?.value ?? false);
+    setDeepThinkingPreference({ value: next, source: "user", stored: true });
+    try {
+      const res = await fetch("/api/user-preferences", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ scope: "agent", target_id: agentId, key: "deep_thinking", value: next }),
+      });
+      if (!res.ok) throw new Error("PREFERENCE_SAVE_FAILED");
+      const data = await res.json();
+      if (typeof data?.value === "boolean") setDeepThinkingPreference({ value: data.value, source: "user", stored: true });
+      toast.success(next ? "深度思考已开启：下一条消息生效" : "深度思考已关闭：下一条消息生效");
+    } catch {
+      setDeepThinkingPreference((prev) => (prev ? { ...prev, value: !next } : prev));
+      toast.error("深度思考偏好保存失败，请稍后重试");
+    }
+  }, [deepThinkingPreference, state.activeAgentId, state.auth.token]);
+
+  const resetDeepThinking = useCallback(async () => {
+    const agentId = state.activeAgentId;
+    if (!agentId || agentId.startsWith("__")) return;
+    const token = state.auth.token || localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
+    if (!token) return;
+    try {
+      const res = await fetch(`/api/user-preferences?scope=agent&target_id=${encodeURIComponent(agentId)}&key=deep_thinking`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("PREFERENCE_RESET_FAILED");
+      const data = await res.json();
+      if (typeof data?.value === "boolean") {
+        setDeepThinkingPreference({ value: data.value, source: String(data.source || ""), stored: false });
+      }
+      toast.success("已恢复为智能体默认设置");
+    } catch {
+      toast.error("恢复默认失败，请稍后重试");
+    }
+  }, [state.activeAgentId, state.auth.token]);
 
   // Image upload handler
   const handleImageUpload = useCallback(async (files: FileList | File[]) => {
@@ -879,9 +944,13 @@ export function ChatView() {
     const targetAgentId = mentionedAgentId || preservedAgentId || state.activeAgentId;
     // 覆盖仅属于当前目标；@ 其他智能体时保留该智能体自己的模型。
     const targetModelOverride = modelOverrideForTarget(targetAgentId);
+    // 自由对话由服务端固定策略控制；普通智能体按「用户偏好 > 智能体默认」解析，
+    // 用户显式选择时带 override，避免被智能体配置覆盖。
     const deepThinkingValue = targetAgentId === FREE_CHAT_AGENT_ID
       ? FREE_CHAT_DEEP_THINKING_TYPE
-      : undefined;
+      : (targetAgentId === state.activeAgentId && deepThinkingPreference
+        ? (deepThinkingPreference.value ? 2 : 0)
+        : undefined);
     const webSearchValue = webSearchOverride || shouldAutoEnableWebSearch(apiContent || messageContent)
       ? true
       : undefined;
@@ -1066,6 +1135,42 @@ export function ChatView() {
                 >
                   <Search className="h-3.5 w-3.5" />
                 </button>
+              )}
+              {activeAgent?.source === "llm" && state.activeAgentId !== FREE_CHAT_AGENT_ID && (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); void toggleDeepThinking(); }}
+                    className={cn(
+                      "ml-1 flex h-7 items-center gap-1 rounded-md border px-1.5 transition-all",
+                      deepThinkingPreference?.value
+                        ? "bg-violet-500/10 text-violet-500 border-violet-500/30"
+                        : "text-[var(--muted-foreground)] border-[var(--border)] hover:border-violet-500/30 hover:text-[var(--foreground)]"
+                    )}
+                    title={
+                      deepThinkingPreference?.stored
+                        ? (deepThinkingPreference.value ? "深度思考：你已手动开启（点击关闭）" : "深度思考：你已手动关闭（点击开启）")
+                        : (deepThinkingPreference?.value ? "深度思考：智能体默认开启（点击关闭，会记住你的选择）" : "深度思考：智能体默认关闭（点击开启，会记住你的选择）")
+                    }
+                    aria-label={deepThinkingPreference?.value ? "关闭深度思考" : "开启深度思考"}
+                    aria-pressed={Boolean(deepThinkingPreference?.value)}
+                    data-testid="chat-deep-thinking-toggle"
+                  >
+                    <Brain className="h-3.5 w-3.5" />
+                    <span className="text-[10px] leading-none">深度思考</span>
+                  </button>
+                  {deepThinkingPreference?.stored && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); void resetDeepThinking(); }}
+                      className="flex h-7 items-center rounded-md border border-[var(--border)] px-1.5 text-[10px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                      title="恢复为智能体默认设置"
+                      data-testid="chat-deep-thinking-reset"
+                    >
+                      默认
+                    </button>
+                  )}
+                </>
               )}
               {canSwitchChatModel && (
                 <ChatModelSwitcher

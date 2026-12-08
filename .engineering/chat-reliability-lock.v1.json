@@ -26,7 +26,8 @@
     "reviewedPreResponseClientStop20261127": "Root reviewed the requested LLM stop behavior before response headers: an already handed-off request stays pending, a confirmed local cancellation or rejection keeps its draft, and an admitted stream still explains actual-usage billing. Twelve client outcome cases, three durable server fixtures, TypeScript and focused lint passed. Only app-context and the submitted-outcome verifier digests were manually replaced, with fifty other paths verified. F-01.3 records the browser acceptance.",
     "reviewedChatSwitch20261203": "Scoped chat repair requested by the owner. Preserve separate active sends, read original history automatically, show direct transport errors, disclose video handoff on click, and allow a single reconnect before HTTP dispatch. Reviewed against isolated client, transport, receipt and playback checks.",
     "reviewedChatSwitchCountingAndFailures20261203": "Repeated turns in the same agent are not a navigation change. Verified explicit errors retain their machine codes and reconciliation without directing the customer to history.",
-    "reviewedChatModelPoolErrors20261203": "Use the configured network proxy, preserve do-not-replay behavior, and surface verified model rejection or upstream 503 at the originating message."
+    "reviewedChatModelPoolErrors20261203": "Use the configured network proxy, preserve do-not-replay behavior, and surface verified model rejection or upstream 503 at the originating message.",
+    "reviewedDeepThinkingToggle20261208": "User request 2026-12-08: add a per-agent deep-thinking toggle in the chat header, persist the user choice per user x agent (server-side), and add an admin per-agent default switch. Reviewed diff in chat-view.tsx only: new preference state/effects, send-time deepThinking value for non-free agents, and header toggle/reset controls. No streaming, error classification, unknown-outcome, idempotency, settlement or reasoning-panel logic changed. Six affected zero-network chat regressions passed (thinking lifecycle, output presentation, submitted outcome, agent identity, llm preflight, typewriter lock). Manual single-file digest replacement; all other protected paths unchanged."
   },
   "basis": {
     "channelProbeReceipt": ".codex-evidence/chat-reliability-20261029/channel-once.json",
@@ -110,7 +111,7 @@
     },
     {
       "path": "src/components/chat-view.tsx",
-      "sha256": "7135bfeac83eca6979c7d32d5aac7dfc1f52d84729c1202ba08ccb89d1cfd42d"
+      "sha256": "217142bcf56aec0b0fa0a649fac68a88f06150b9e0c1f6495beac0f66262cd75"
     },
     {
       "path": "src/components/chat/message-item.tsx",
@@ -257,6 +258,10 @@
     {
       "reference": "User requests 2026-10-30: configurable video/storyboard prompt destinations, same-tier equal prompt heights, mouse-wheel edge scrolling, and flush code-card scrollbars; this specific chat scope explicitly authorized.",
       "scope": "Manually reviewed source baseline only, before new-build browser acceptance. Preserve original 33 paths and add 17 direct prompt/scroll dependencies and their contracts (50 total). Current reply only; storyboard sends clearly labelled whole reply, video sends selected literal source; interruption/unknown/owner/current-config guards retained. Existing stable prompts/models/categories, provider, billing and all 31 extraction-lock paths unchanged."
+    },
+    {
+      "reference": "User requests 2026-12-08: chat header deep-thinking toggle with remembered user preference; admin list quick default switch",
+      "scope": "Presentation and capability-toggle only. chat-view.tsx manual reseal after six passing zero-network regressions; server preference API and migration are new unprotected files."
     }
   ]
 }
