@@ -9306,6 +9306,18 @@ const handleDeleteCategory = async () => {
                               className={`whitespace-nowrap rounded-md border border-[var(--border)] px-2 py-1 text-xs disabled:opacity-50 ${agent.is_active ? "text-[var(--primary)]" : "text-[var(--muted-foreground)]"}`}>
                               {agent.is_active ? "已启用" : "已停用"}
                             </button> : <span className="whitespace-nowrap text-xs">{agent.is_active ? "已启用" : "已停用"}</span>}
+                            {canManageAgents && agent.source === "llm" && (
+                              <button type="button" aria-label={`${Number(agent.deep_thinking_type || 0) > 0 ? "关闭" : "开启"} ${agent.name} 深度思考`}
+                                onClick={() => {
+                                  const deepOn = Number(agent.deep_thinking_type || 0) > 0;
+                                  void updateAgentListField(agent, { deepThinkingType: deepOn ? 0 : 2 }, deepOn ? "已关闭深度思考" : "已开启深度思考", "深度思考更新失败。");
+                                }}
+                                disabled={agentsReadState !== "ready" || agentRowsBusy.has(agent.id)}
+                                title="智能体默认值；用户在聊天页可以覆盖，且会记住用户自己的选择"
+                                className={`whitespace-nowrap rounded-md border px-2 py-1 text-xs disabled:opacity-50 ${Number(agent.deep_thinking_type || 0) > 0 ? "border-violet-500/40 text-violet-500" : "border-[var(--border)] text-[var(--muted-foreground)]"}`}>
+                                {Number(agent.deep_thinking_type || 0) > 0 ? "思考:开" : "思考:关"}
+                              </button>
+                            )}
                             {canManageAgents && canManageInternalTools ? <select value={agent.user_access || "available"} aria-label={`${agent.name} 前台展示`}
                               disabled={agentsReadState !== "ready" || agentRowsBusy.has(agent.id)}
                               onChange={event => { void updateAgentListField(agent, { user_access: event.target.value }, "前台展示已更新", "前台展示更新失败。"); }}

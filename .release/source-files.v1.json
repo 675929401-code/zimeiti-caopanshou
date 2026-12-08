@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "62e5a851fcafe4c66c5f141e34a632df5aefa58e25fdc9c1a3266d52bdcfedd1",
+  "sourceFingerprint": "d78a62cd81b203fe2f82bcab669f0aaeef4d77b370d44de97b3e334e2fa62712",
   "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
   "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
-  "fileCount": 5982,
-  "totalBytes": 125468387,
+  "fileCount": 5985,
+  "totalBytes": 125495419,
   "files": [
     {
       "path": ".cnb.yml",
@@ -33,8 +33,8 @@
     },
     {
       "path": ".engineering/chat-reliability-lock.v1.json",
-      "bytes": 21323,
-      "sha256": "46381503c15a06c743c95addecea8ff32de3d5dd39e44c12079d7cbe9c76da61"
+      "bytes": 22399,
+      "sha256": "c39db4fe87390e30d3f4f7aab8b7193c425042cff39553d9fb579332c3802372"
     },
     {
       "path": ".engineering/extraction-feature-lock.v1.json",
@@ -2639,7 +2639,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "1b07b5401a6be8e259c5e8c45bb317d0b960aaf7ddb2cfcc69e3f7e22e4b541d"
+      "sha256": "f3061f5531b27f67721c5b5ccd06ea3121231e828993205533c766022dd0762a"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -13808,8 +13808,8 @@
     },
     {
       "path": "src/app/admin/page.tsx",
-      "bytes": 710536,
-      "sha256": "03255993252166ee9f2d2d310c2d50aca3e6e54ff36e8d4af929677cba0a4214"
+      "bytes": 711818,
+      "sha256": "a69088fd6664bb7122e582c09e1083cc659f6389d78c3524f18841940756fc09"
     },
     {
       "path": "src/app/admin/wallet-layout.module.css",
@@ -16070,6 +16070,11 @@
       "path": "src/app/api/upload/route.ts",
       "bytes": 2609,
       "sha256": "85f9ee043fa0215a5a20451de291c1ed37da5d4b729b6e1284347149e6b3d7c3"
+    },
+    {
+      "path": "src/app/api/user-preferences/route.ts",
+      "bytes": 7353,
+      "sha256": "4750af70682303dfe7663bc3504b6a46658a96a97eb209e58c08aac2295cb44c"
     },
     {
       "path": "src/app/api/user/assets/route.ts",
@@ -19848,8 +19853,8 @@
     },
     {
       "path": "src/components/chat-view.tsx",
-      "bytes": 78550,
-      "sha256": "7135bfeac83eca6979c7d32d5aac7dfc1f52d84729c1202ba08ccb89d1cfd42d"
+      "bytes": 84748,
+      "sha256": "217142bcf56aec0b0fa0a649fac68a88f06150b9e0c1f6495beac0f66262cd75"
     },
     {
       "path": "src/components/chat/business-ip-flow.tsx",
@@ -25132,6 +25137,11 @@
       "sha256": "326b45aefd3cec33d99fd38c814d6feafd994eec5a1d1455a5cc4cb1a8873816"
     },
     {
+      "path": "src/lib/server/user-preferences.ts",
+      "bytes": 7834,
+      "sha256": "b4bfdada8d3b2ee304088cc84dfa7fdaeac86621e900bb2c5c5369751ed3d2f0"
+    },
+    {
       "path": "src/lib/server/video-workspace-eligibility.ts",
       "bytes": 396,
       "sha256": "3dc5616a2c289b3a1fe1a14f49fde324d832faca1c0ce044302858d1b98e9553"
@@ -28420,6 +28430,11 @@
       "path": "supabase/migrations/20261205204500_admin_deleted_member_reporting.sql",
       "bytes": 675,
       "sha256": "f3b7fa0906140b1775445856d12270ba04dbf1b1374b169e272c1cefe230eb78"
+    },
+    {
+      "path": "supabase/migrations/20261208223000_user_preferences.sql",
+      "bytes": 3289,
+      "sha256": "4fcf1e200cadc1a408082febd482b3847b8e1d43948ef4c99fb48b12cb18b7de"
     },
     {
       "path": "supabase/rollbacks/20260822032000_aid_integration_bridge.rollback.sql",
