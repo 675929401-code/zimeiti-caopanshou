@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "c3a4e2a5f58a65930705236ea48881bb127a1d5fde228701d2fe6823a9a09e46",
+  "sourceFingerprint": "62e5a851fcafe4c66c5f141e34a632df5aefa58e25fdc9c1a3266d52bdcfedd1",
   "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
   "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "fileCount": 5982,
-  "totalBytes": 125468376,
+  "totalBytes": 125468387,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2639,7 +2639,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "2a75e8daabb169951385170d9d048cebccffe6366f589e9ecb8e5c323c3cf4d4"
+      "sha256": "1b07b5401a6be8e259c5e8c45bb317d0b960aaf7ddb2cfcc69e3f7e22e4b541d"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -16532,11 +16532,6 @@
       "sha256": "b508d63d7d490fa9e0931fbbb9658549167666e9b530d6547c382517f742b504"
     },
     {
-      "path": "src/app/entered-app-cookie-boundary.tsx",
-      "bytes": 633,
-      "sha256": "bf5d906fb76a6146fa0f7da2362b5d611d9b5b436fbdfee13a41f69d721bce5a"
-    },
-    {
       "path": "src/app/error.tsx",
       "bytes": 1965,
       "sha256": "19eea570a0528cfc0410422f06c2b529e5372689816ed88237e560f8d79239f5"
@@ -16638,8 +16633,8 @@
     },
     {
       "path": "src/app/layout.tsx",
-      "bytes": 30307,
-      "sha256": "e1beba9e9a2d9b133c8a9b11e51946aca1a9a8bc10305acc3984790aed7eea80"
+      "bytes": 30318,
+      "sha256": "4b1254586314b07bd98ca4f5402ecc29bc8740680cc0266ad10e038815186781"
     },
     {
       "path": "src/app/login/error.tsx",
@@ -20025,6 +20020,11 @@
       "path": "src/components/diagnostic-sentry.tsx",
       "bytes": 3555,
       "sha256": "f8db7cd8cdfdc5c9e21273d1357164368d1b462c5bb9e371408d6b33e14a1f78"
+    },
+    {
+      "path": "src/components/entered-app-cookie-boundary.tsx",
+      "bytes": 633,
+      "sha256": "bf5d906fb76a6146fa0f7da2362b5d611d9b5b436fbdfee13a41f69d721bce5a"
     },
     {
       "path": "src/components/entered-app-cookie.tsx",

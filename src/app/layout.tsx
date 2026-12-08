@@ -21,7 +21,7 @@ import "./chat-glass-continuity.css";
 import "./theme-midnight.css";
 import { ThemeInit } from "@/components/theme-init";
 import { RouteProviderBoundary } from "@/components/route-provider-boundary";
-import { EnteredAppCookieBoundary } from "./entered-app-cookie-boundary";
+import { EnteredAppCookieBoundary } from "@/components/entered-app-cookie-boundary";
 import {
   DEFAULT_MODE_PREFERENCE,
   DEFAULT_THEME,
