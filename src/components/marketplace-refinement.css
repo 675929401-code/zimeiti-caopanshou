@@ -1,7 +1,6 @@
 /* The checkout keeps the public catalog layout independent from agent access and data. */
 .catalog-category-indicator, .catalog-search-clear { display: none; }
 
-/* Desktop marketplace refinement. The existing catalog assets carry the color. */
 @media (min-width: 1024px) {
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] {
     --catalog-rule: var(--border);
@@ -15,22 +14,55 @@
     --catalog-ui-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
     font-family: var(--catalog-ui-font);
   }
+}
 
+/* Keep the light catalog surface through the compact desktop zoom range. */
+@media (min-width: 768px) {
   html[data-theme="soft-white"][data-mode="light"] .marketplace-shell[data-catalog-refinement] {
-    --catalog-rule: var(--soft-white-workspace-edge);
+    --catalog-rule: #e9e1f1;
     --catalog-surface: #fff;
-    --catalog-ink: #25272a;
-    --catalog-secondary: #4c5a6d;
-    --catalog-accent: var(--soft-white-workspace-accent);
-    --catalog-tint: var(--soft-white-workspace-selection);
+    --catalog-ink: #282433;
+    --catalog-secondary: #564d65;
+    --catalog-accent: #654297;
+    --catalog-tint: #f2eaff;
     --catalog-filter-ink: var(--catalog-accent);
     --catalog-filter-tint: var(--catalog-tint);
     --catalog-filter-marker: var(--catalog-accent);
-    --marketplace-field: var(--soft-white-workspace-paper);
-    --creation-grid-image: none, none, var(--soft-white-workspace-light);
-    background-color: var(--soft-white-workspace-paper) !important;
+    --catalog-configured-card-fill: var(--layout-card-bg);
+    --marketplace-field: #fff;
+    /* The shared first two layers use a repeating grid size. */
+    --creation-grid-image: none, none,
+      radial-gradient(ellipse 65% 76% at 100% 11%, #e4d2ff 0%, #f0e5ff 34%, transparent 100%),
+      linear-gradient(112deg, #fff 0% 53%, #faf6ff 100%);
+    background-color: var(--marketplace-field) !important;
+    background-attachment: scroll !important;
   }
 
+  html[data-theme="soft-white"][data-mode="light"] .marketplace-shell[data-catalog-refinement] .marketplace-depth {
+    /* Use the same white-to-violet field behind both the rails and the card list. */
+    background: transparent !important;
+  }
+
+  html[data-theme="soft-white"][data-mode="light"] .marketplace-shell[data-catalog-refinement]:not([data-custom-card-bg]) .marketplace-agent-grid {
+    --catalog-card-glass: linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--catalog-configured-card-fill), #fff 84%),
+      color-mix(in srgb, var(--catalog-configured-card-fill), rgb(248 244 255 / .86) 72%)
+    );
+    --layout-card-bg: var(--catalog-card-glass);
+    --catalog-description: color-mix(in srgb, var(--layout-description-color, var(--catalog-secondary)) 72%, #342943);
+  }
+
+  html[data-theme="soft-white"][data-mode="light"] .marketplace-shell[data-catalog-refinement]:not([data-custom-card-bg]) .marketplace-agent-grid .agent-card-hover {
+    border-color: #e6daf2 !important;
+    background: var(--catalog-card-glass) !important;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / .92), 0 4px 13px rgb(65 42 96 / .05) !important;
+    backdrop-filter: none !important;
+  }
+}
+
+/* Desktop marketplace refinement. */
+@media (min-width: 1024px) {
   html[data-theme="lattice"][data-mode="dark"] .marketplace-shell[data-catalog-refinement] {
     --catalog-rule: var(--lattice-workbench-line);
     --catalog-surface: var(--lattice-workbench-glass);
@@ -48,7 +80,7 @@
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] :is(.nav-bar-wrapper, .marketplace-category-bar) {
     height: auto !important;
     min-height: 49px !important;
-    margin: 0 var(--catalog-gutter) !important;
+    margin: 0 !important;
     border: 0 !important;
     border-block-end: 1px solid var(--catalog-rule) !important;
     border-radius: 0 !important;
@@ -58,7 +90,7 @@
 
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .nav-bar-wrapper {
     min-height: 52px !important;
-    padding: 4px 0 !important;
+    padding: 4px var(--catalog-gutter) !important;
   }
 
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .primary-nav-rail[data-nav-overflow] {
@@ -107,7 +139,7 @@
   }
 
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-category-bar {
-    padding: 5px 6px !important;
+    padding: 5px calc(var(--catalog-gutter) + 6px) !important;
   }
 
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-category-inner {
@@ -175,18 +207,58 @@
 
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-scroll {
     container: marketplace-results / inline-size;
-    padding: 14px clamp(24px, calc(11% - 80px), 132px) 24px !important;
+    padding: 20px clamp(24px, 3vw, 64px) 32px !important;
+  }
+
+  @media (min-width: 1800px) {
+    html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-scroll {
+      padding-inline: 24px !important;
+    }
   }
 
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid {
-    max-width: 2000px !important;
+    --catalog-columns: 1;
+    --catalog-column-limit: 304px;
+    --catalog-grid-gap: 16px;
+    max-width: calc(var(--catalog-columns) * (var(--catalog-column-limit) + var(--catalog-grid-gap)) - var(--catalog-grid-gap)) !important;
+    grid-template-columns: repeat(var(--catalog-columns), minmax(0, 1fr)) !important;
+    gap: var(--catalog-grid-gap) !important;
     margin-inline: auto;
     zoom: 1;
   }
 
-  @container marketplace-results (min-width: 1000px) {
+  /* Breakpoints use the results width after the sidebar and content padding. */
+  @container marketplace-results (min-width: 520px) {
     html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+      --catalog-columns: 2;
+    }
+  }
+
+  @container marketplace-results (min-width: 792px) {
+    html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid {
+      --catalog-columns: 3;
+    }
+  }
+
+  @container marketplace-results (min-width: 1060px) {
+    html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid {
+      --catalog-columns: 4;
+    }
+  }
+
+  @container marketplace-results (min-width: 1328px) {
+    html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid {
+      --catalog-columns: 5;
+    }
+  }
+
+  @container marketplace-results (min-width: 1664px) {
+    html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid {
+      --catalog-column-limit: 336px;
+    }
+
+    html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid > [data-agent-card-id] .agent-card-hover {
+      min-height: max(120px, 39.5cqw) !important;
     }
   }
 
@@ -196,6 +268,8 @@
   }
 
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid .agent-card-hover {
+    height: max(120px, calc(var(--layout-card-height) + 7px)) !important;
+    min-height: 120px !important;
     border: 1px solid var(--catalog-rule) !important;
     box-shadow: none !important;
     border-radius: 14px !important;
@@ -290,6 +364,14 @@
     .marketplace-shell[data-catalog-refinement] {
       --catalog-rule: var(--catalog-secondary);
     }
+  }
+}
+
+/* A maximized desktop browser at 200% can enter this tablet-width layout. */
+@media (768px <= width < 1024px) {
+  html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid {
+    max-width: 624px !important;
+    gap: 14px !important;
   }
 }
 

@@ -9,6 +9,8 @@ import { LpDemo, type LpDemoKind } from "@/components/landing/lp-demos";
 import { LpReveal } from "@/components/landing/lp-reveal";
 import { SoftWhiteLanding } from "@/components/landing/soft-white-landing";
 import { normalizeAuthRedirect } from "@/features/public-auth/safe-auth-redirect";
+import { FeatureErrorBoundary } from "@/components/feature-error-boundary";
+import { scheduleIdlePreload } from "@/lib/schedule-idle-preload";
 import "@/components/landing/landing-fx.css";
 import {
   Sparkles, Bot, Music, Palette, Film,
@@ -20,17 +22,22 @@ import {
 const LoginForm = dynamic(() => import("@/components/login-form").then(mod => ({ default: mod.LoginForm })), {
   ssr: false,
   loading: () => (
-    <div className="w-full py-16 text-center text-sm text-white/55">
-      加载登录面板...
+    <div className="w-full py-16 text-center text-sm text-white/70" role="status">
+      正在加载登录面板…
     </div>
   ),
 });
+
+function prepareLoginForm() {
+  void import("@/components/login-form").catch(() => undefined);
+}
 
 /** 功能卡片演示动画类型（与功能网格顺序一一对应） */
 const FEATURE_DEMOS: LpDemoKind[] = ["chat", "voice", "video"];
 
 interface LandingPageProps {
   onEnterApp?: () => void;
+  onPrepareApp?: () => void;
 }
 
 /**
@@ -40,9 +47,14 @@ interface LandingPageProps {
  * 交互体系（2026-07-28）：右侧滑出登录抽屉 + 隐藏滚动条 + 3大核心能力 + 多模态视频专题
  * 入口守卫（2026-09-09）：通过 onEnterApp 回调通知父级「进入应用」
  */
-export function LandingPage({ onEnterApp }: LandingPageProps) {
-  const { checkAuth, dispatch } = useApp();
+export function LandingPage({ onEnterApp, onPrepareApp }: LandingPageProps) {
+  const { checkAuth, dispatch, state } = useApp();
   const [showLogin, setShowLogin] = useState(false);
+
+  useEffect(() => {
+    if (state.auth.isAuthenticated) return;
+    return scheduleIdlePreload(prepareLoginForm);
+  }, [state.auth.isAuthenticated]);
 
   // /login 与 /?login=1 都从这里打开首页登录抽屉。
   useEffect(() => {
@@ -63,6 +75,7 @@ export function LandingPage({ onEnterApp }: LandingPageProps) {
   // 此时调用 checkAuth() 更新全局 auth 状态，再通过 onEnterApp 进入应用
   useEffect(() => {
     const handleAuthChange = async () => {
+      if (!new URLSearchParams(window.location.search).has("redirect")) onPrepareApp?.();
       // 重置 view 为应用广场，避免上次停留在 chat 状态
       dispatch({ type: "SET_VIEW", payload: "marketplace" });
       await checkAuth();
@@ -77,7 +90,7 @@ export function LandingPage({ onEnterApp }: LandingPageProps) {
     };
     window.addEventListener("auth-state-changed", handleAuthChange);
     return () => window.removeEventListener("auth-state-changed", handleAuthChange);
-  }, [checkAuth, dispatch, onEnterApp]);
+  }, [checkAuth, dispatch, onEnterApp, onPrepareApp]);
 
   // 检测深色/浅色模式 — useLayoutEffect 在浏览器绘制前同步执行，彻底消除闪烁
   useLayoutEffect(() => {
@@ -117,13 +130,15 @@ export function LandingPage({ onEnterApp }: LandingPageProps) {
     // 已登录时直接进入应用；未登录时保留首页右侧局部滑出抽屉。
     const token = typeof window !== "undefined" ? localStorage.getItem("auth_token") : null;
     if (token) {
+      onPrepareApp?.();
       dispatch({ type: "SET_VIEW", payload: "marketplace" });
       checkAuth();
       onEnterApp?.();
       return;
     }
+    prepareLoginForm();
     setShowLogin(true);
-  }, [checkAuth, dispatch, onEnterApp]);
+  }, [checkAuth, dispatch, onEnterApp, onPrepareApp]);
 
   const closeLogin = useCallback(() => {
     setShowLogin(false);
@@ -154,7 +169,7 @@ export function LandingPage({ onEnterApp }: LandingPageProps) {
   // 四套标准主题共享同一套业务首页结构，仅由主题 token 改变视觉。
   // 首次服务端渲染时 themeId 为空，也直接输出统一首页，避免水合后换页闪烁。
   if (standardTheme) {
-    return <SoftWhiteLanding showLogin={showLogin} onLoginClick={handleLoginClick} onCloseLogin={closeLogin} />;
+    return <SoftWhiteLanding showLogin={showLogin} onLoginClick={handleLoginClick} onLoginIntent={prepareLoginForm} onCloseLogin={closeLogin} />;
   }
 
   // CSS 变量 — 深色：紫青极光 / 浅色：淡蓝渐变（更高级）
@@ -266,6 +281,8 @@ export function LandingPage({ onEnterApp }: LandingPageProps) {
             ))}
             <button
               onClick={handleLoginClick}
+              onPointerEnter={prepareLoginForm}
+              onFocus={prepareLoginForm}
               className="px-5 py-2 rounded-full text-white text-sm font-medium transition-all hover:scale-105"
               style={{
                 background: "linear-gradient(90deg, var(--lp-accent), var(--lp-accent-2))",
@@ -714,7 +731,9 @@ export function LandingPage({ onEnterApp }: LandingPageProps) {
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
             </button>
             <div className="min-h-full flex items-center justify-center p-6 pt-16">
-              <LoginForm />
+              <FeatureErrorBoundary moduleName="登录面板" variant="inline">
+                <LoginForm />
+              </FeatureErrorBoundary>
             </div>
           </div>
         </div>

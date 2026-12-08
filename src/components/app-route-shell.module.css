@@ -480,16 +480,16 @@
 }
 
 :global(html[data-theme="lattice"][data-mode="dark"]) .shell {
-  --route-bg: #0b0e12;
-  --route-panel: rgba(15, 19, 23, .96);
-  --route-panel-hover: #22231f;
-  --route-line: #34342f;
-  --route-text: #f3f1eb;
-  --route-muted: #9f9a90;
-  --route-accent: #d8b96f;
-  --route-on-accent: #171208;
-  --route-active: linear-gradient(108deg, #8a6e31 0%, #d8b96f 100%);
-  --route-avatar: linear-gradient(135deg, #80672f, #d8b96f);
+  --route-bg: var(--night-canvas, #0b0e12);
+  --route-panel: var(--night-panel, rgb(15 19 23 / 96%));
+  --route-panel-hover: var(--night-control, #22231f);
+  --route-line: var(--night-line, #34342f);
+  --route-text: var(--night-ink, #f3f1eb);
+  --route-muted: var(--night-muted, #9f9a90);
+  --route-accent: var(--night-accent, #d8b96f);
+  --route-on-accent: var(--night-on-accent, #171208);
+  --route-active: linear-gradient(108deg, var(--night-secondary, #8a6e31), var(--route-accent));
+  --route-avatar: linear-gradient(135deg, var(--night-secondary, #80672f), var(--route-accent));
   color: var(--route-text);
   background: var(--route-bg);
 }

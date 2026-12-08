@@ -5,6 +5,7 @@ const SHARED_MAIN_SITE_PATHS = [
   "/register",
   "/forgot-password",
   "/payment",
+  "/cover",
   "/api",
   "/admin",
 ] as const;

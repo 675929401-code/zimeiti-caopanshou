@@ -14,6 +14,7 @@ export const metadata: Metadata = { title: '带货 Agent · 创作工作台', de
 export default function CommerceLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
+      <span hidden data-independent-appearance="commerce" />
       <CommerceAuthBridge />
       {children}
     </>

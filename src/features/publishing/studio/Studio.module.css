@@ -43,7 +43,7 @@
   --studio-line: var(--lattice-workbench-line);
   --studio-accent: var(--lattice-workbench-accent);
   --studio-on-accent: var(--lattice-workbench-canvas);
-  --studio-action-hover: #a1c3ff;
+  --studio-action-hover: var(--night-accent-strong, #a1c3ff);
   --studio-success: #72d6ae;
   --studio-warning: #f5c179;
   --studio-error: #ff9ba5;

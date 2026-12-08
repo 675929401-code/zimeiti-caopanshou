@@ -2,18 +2,18 @@
 
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import creatorShot from "@/assets/landing/creator-shot.webp";
-import liveRouteShot from "@/assets/landing/live-route-demo.webp";
+import heroFilmFrame from "@/assets/landing/editorial/hero-output.webp";
+import liveRouteShot from "@/assets/landing/editorial/route-window-light.webp";
 import loginCover from "@/assets/landing/mobile-creator-cover.webp";
 import { LandingIndustryScripts } from "./landing-industry-scripts";
 import { useLandingPanelWheel } from "./use-landing-panel-wheel";
-import bakeryShot from "@/assets/landing/bakery-creator.webp";
-import campaignShot from "@/assets/landing/coca-cola-campaign.webp";
+import heroStoryboard from "@/assets/landing/editorial/hero-cycle-board.webp";
+import projectWalk from "@/assets/landing/editorial/case-city-walk.webp";
 import loginArtwork from "@/assets/landing/creator-desk.webp";
-import merchantShot from "@/assets/landing/florist-merchant.webp";
-import nativeShot from "@/assets/landing/pear-product-shot.webp";
-import animationShot from "@/assets/landing/rainy-day-story.webp";
-import teamShot from "@/assets/landing/creator-team.webp";
+import merchantWorkflow from "@/assets/landing/editorial/audience-brand-studio.webp";
+import nativeShot from "@/assets/landing/editorial/route-generated.webp";
+import animationShot from "@/assets/landing/editorial/route-animation-kite.webp";
+import creatorWorkflow from "@/assets/landing/editorial/audience-creators.webp";
 import { usePhoneViewport } from "@/hooks/use-phone-viewport";
 import {
   ArrowRight,
@@ -23,11 +23,8 @@ import {
   Clapperboard,
   Copy,
   Database,
-  Film,
   Images,
-  Layers3,
   Mail,
-  MessageSquareText,
   MessageCircle,
   Menu,
   Mic2,
@@ -35,13 +32,9 @@ import {
   Phone,
   QrCode,
   ScanSearch,
-  ShieldCheck,
   Sparkles,
-  Store,
-  Target,
   Users,
   Video,
-  WandSparkles,
   Workflow,
   X,
 } from "lucide-react";
@@ -49,6 +42,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { UserThemeSwitcher } from "@/components/user-theme-switcher";
 import { PrismaticScene } from "./prismatic-scene";
 import { BrandContactButton } from "@/components/brand-contact-panel";
+import { FeatureErrorBoundary } from "@/components/feature-error-boundary";
 import { handlePlatformBrandLogoError, platformBrandAssetUrl, platformBrandLogoUrl, usePlatformBranding } from "@/hooks/use-platform-branding";
 import "./soft-white-landing.css";
 import "./operating-home-v2.css";
@@ -56,6 +50,7 @@ import "./landing-login-themes.css";
 import "./landing-spatial.css";
 import "./landing-editorial.css";
 import "./landing-continuity.css";
+import "./landing-sections.css";
 
 const LoginForm = dynamic(() => import("@/components/login-form").then(module => ({ default: module.LoginForm })), {
   ssr: false,
@@ -65,6 +60,7 @@ const LoginForm = dynamic(() => import("@/components/login-form").then(module =>
 type SoftWhiteLandingProps = {
   showLogin: boolean;
   onLoginClick: () => void;
+  onLoginIntent: () => void;
   onCloseLogin: () => void;
 };
 
@@ -88,15 +84,17 @@ const projectExampleSteps = [
   {
     number: "01",
     phase: "输入",
-    title: "把“上新”变成选题",
-    detail: "商品卖点、到店场景与对标样本先统一到项目里。",
+    title: "从路线素材里挑一个拍摄角度",
+    detail: "把滨水步道的路书、沿途机位和参考作品收进同一个项目，先定这条视频讲什么。",
+    artifacts: ["路线素材", "受众与拍摄角度", "3 个可拍选题"],
     outcome: "得到 3 个可拍选题",
   },
   {
     number: "02",
     phase: "制作",
     title: "从选题推进到镜头",
-    detail: "口播脚本、封面方向和分镜在同一条线上衔接。",
+    detail: "用天桥开场、沿河跟拍和终点眺望，把一条路线口播拆成现场能拍的镜头。",
+    artifacts: ["口播脚本", "封面方向", "镜头清单"],
     outcome: "形成一份可制作的素材包",
   },
   {
@@ -104,46 +102,38 @@ const projectExampleSteps = [
     phase: "交付",
     title: "让成片能继续使用",
     detail: "配音、视频任务和下载结果回到作品历史。",
+    artifacts: ["配音文件", "成片与封面", "作品历史"],
     outcome: "下次从已有资产继续",
   },
 ] as const;
 
-const valueRows = [
-  { icon: Target, problem: "每天从零想选题", solution: "把账号定位、对标样本和用户问题收进同一套策划流程", result: "选题持续有来源" },
-  { icon: PenLine, problem: "文案反复改，仍然不够抓人", solution: "用拆解后的内容结构组织钩子、叙事和表达", result: "更快得到可拍脚本" },
-  { icon: Film, problem: "想做内容，却受限于出镜和制作", solution: "按内容目标选择真人表达、动画叙事或 AI 原生视频", result: "出片方式更自由" },
-  { icon: Layers3, problem: "工具越多，项目越散", solution: "把文案、封面、分镜、配音和视频串进同一个项目", result: "少切换，不丢上下文" },
-  { icon: MessageSquareText, problem: "有播放，却接不住后续咨询", solution: "在脚本阶段组织可信信息与清晰的下一步入口", result: "补齐内容承接" },
-  { icon: Store, problem: "人手有限，内容还要持续更新", solution: "用可复用的步骤、素材和历史结果维持生产", result: "小团队也能有序推进" },
-] as const;
-
 const productionModes = [
   {
-    number: "01",
     icon: Users,
     title: "真人表达",
     image: liveRouteShot,
-    imageAlt: "家常菜创作者给手机镜头演示一道饭菜",
-    audience: "个人 IP、知识讲解与实体商家",
+    imageAlt: "创作者用白色反光板给窗边的人像补光，展示实拍手法",
+    purpose: "把经验讲具体，让观众看见可信的人。",
+    audience: "个人 IP、知识讲解与品牌创作者",
     delivery: "账号策略、口播脚本、镜头提示与产品演示",
     flow: ["确定表达", "完成脚本", "辅助拍摄"],
   },
   {
-    number: "02",
     icon: Clapperboard,
     title: "动画叙事",
     image: animationShot,
-    imageAlt: "雨天送餐的定格动画场景",
-    audience: "宠物科普、知识故事、育儿与剧情账号",
+    imageAlt: "定格动画里的小孩穿着雨衣跑上纸艺山坡，追一只红色风筝",
+    purpose: "用角色的行动把一个故事讲明白。",
+    audience: "知识故事、青少年内容与剧情账号",
     delivery: "角色设定、故事节拍、分镜提示与配音方案",
     flow: ["设定角色", "拆解分镜", "生成镜头"],
   },
   {
-    number: "03",
     icon: Sparkles,
     title: "AI 原生视频",
     image: nativeShot,
-    imageAlt: "厨房窗边的梨子果酱广告镜头",
+    imageAlt: "薄荷绿音箱悬在一圈水花中央的商品广告示意",
+    purpose: "给商品造出实拍难以完成的镜头。",
     audience: "商品展示、创意广告与批量内容",
     delivery: "素材绑定、提示词、生图视频、配音与任务记录",
     flow: ["绑定素材", "选择模型", "生成视频"],
@@ -161,9 +151,8 @@ const platformModules = [
 ] as const;
 
 const navItems = [
-  ["为什么选择", "swh-value"],
   ["生产路线", "swh-production"],
-  ["行业口播", "swh-industry-scripts"],
+  ["制作案例", "swh-industry-scripts"],
   ["适合谁", "swh-business"],
 ] as const;
 
@@ -211,8 +200,8 @@ function ProjectPreview() {
           <div className="swh-loop-heading swh-preview-heading">
             <div className="swh-preview-copy">
               <div className="swh-loop-kicker"><span aria-hidden="true" /><strong>项目示例</strong></div>
-              <strong>一条上新内容，怎么走到交付</strong>
-              <p>以门店新品短视频为例：从卖点、脚本、镜头走到可下载的成片。</p>
+              <strong>一条城市漫游视频，怎么走到交付</strong>
+              <p>用一段滨水步道，走完从路线选题到成片归档。</p>
             </div>
           </div>
           <ol className="swh-project-example">
@@ -236,24 +225,25 @@ function ProjectPreview() {
                 <strong>{current.title}</strong>
                 <p>{current.detail}</p>
                 <span className="swh-example-outcome"><Check size={14} aria-hidden="true" />{current.outcome}</span>
+                <ul className="swh-project-assets" aria-label={current.phase + "阶段示例产物"}>
+                  {current.artifacts.map(artifact => <li key={artifact}>{artifact}</li>)}
+                </ul>
               </div>
             </div>
           </div>
-          <div className="swh-console-stats" aria-label="链路结构">
-            <span><small>推进</small><strong>输入一路推进</strong></span>
-            <span><small>关联</small><strong>素材不丢上下文</strong></span>
-            <span><small>归档</small><strong>交付回到作品历史</strong></span>
-          </div>
         </div>
-        <div className="swh-project-reel-art" data-testid="landing-project-art">
-          <Image src={campaignShot} alt="街角咖啡店窗边的红罐可口可乐和冰饮" sizes="(max-width: 820px) 85vw, 500px" />
+        <div className="swh-project-visual">
+          <figure className="swh-project-reel-art" data-testid="landing-project-art">
+            <Image src={projectWalk} alt="两位背包客沿城市滨水步道前行" sizes="(max-width: 820px) 85vw, (max-width: 1500px) 43vw, 670px" />
+            <figcaption>示例项目 · 滨水步道漫游</figcaption>
+          </figure>
         </div>
       </div>
     </div>
   );
 }
 
-export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: SoftWhiteLandingProps) {
+export function SoftWhiteLanding({ showLogin, onLoginClick, onLoginIntent, onCloseLogin }: SoftWhiteLandingProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [drawerRetained, setDrawerRetained] = useState(false);
   useEffect(() => {
@@ -465,7 +455,7 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: Soft
           </button>
           <UserThemeSwitcher />
           <BrandContactButton className="swh-contact-entry"><span className="swh-contact-label">联系我们</span></BrandContactButton>
-          <button className="swh-login-button" onClick={() => { setMenuOpen(false); onLoginClick(); }}>登录平台 <ArrowRight size={15} /></button>
+          <button className="swh-login-button" onPointerEnter={onLoginIntent} onFocus={onLoginIntent} onClick={() => { setMenuOpen(false); onLoginClick(); }}>登录平台 <ArrowRight size={15} /></button>
         </div>
       </header>
 
@@ -473,24 +463,22 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: Soft
         <section className="swh-hero swh-editorial-hero" id="swh-top" data-swh-panel>
           <div className="swh-editorial-shots">
             <div className="swh-reel-shot swh-reel-shot-live" data-testid="landing-creator-shot">
-              <Image src={creatorShot} alt="摄影棚里正在构思镜头的创作者" loading="eager" sizes="(max-width: 1100px) 180px, 286px" />
+              <Image src={heroFilmFrame} alt="红衣骑手穿过雨夜隧道的成片画面" loading="eager" sizes="(max-width: 1100px) 180px, 286px" />
+              <span>成片画面</span>
             </div>
             <div className="swh-reel-shot swh-reel-shot-animation" data-testid="landing-animation-shot">
-              <Image src={bakeryShot} alt="面包店创作者用手机拍摄当日甜点" loading="eager" sizes="(max-width: 1100px) 180px, 300px" />
+              <Image src={heroStoryboard} alt="桌上排开的隧道骑行分镜照片和草稿" loading="eager" sizes="(max-width: 1100px) 180px, 300px" />
+              <span>分镜准备</span>
             </div>
           </div>
           <div className="swh-hero-copy">
-            <p className="swh-kicker"><span /> AI CONTENT OPERATING SYSTEM</p>
             <h1>
               <span className="swh-title-line">把一个内容想法</span>
               <HeroHeadline paused={showLogin} />
             </h1>
             <p className="swh-lead">从账号定位、选题文案到分镜、配音与视频，在一个平台完成策划与制作。</p>
-            <div className="swh-hero-status" aria-label="平台工作方式">
-              <span><i /> 策划 · 制作 · 作品历史</span>
-            </div>
             <div className="swh-hero-actions">
-              <button className="swh-primary-action" onClick={onLoginClick}>启动内容项目 <ArrowRight size={17} /></button>
+              <button type="button" className="swh-primary-action" onClick={() => scrollTo("swh-industry-scripts")}>看制作案例 <ArrowRight size={17} /></button>
               <button className="swh-secondary-action" onClick={() => scrollTo("swh-production")}>查看生产系统 <ChevronDown size={17} /></button>
             </div>
             <dl className="swh-facts" aria-label="平台结构">
@@ -514,35 +502,19 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: Soft
           </div>
         </section>
 
-        <section className="swh-section swh-value" id="swh-value" data-swh-reveal data-swh-panel>
-          <div className="swh-section-heading">
-            <p>WHY ONE SYSTEM · 为什么需要一套系统</p>
-            <h2>少一点重复开工，<span className="swh-section-emphasis">多一点持续产出</span></h2>
-            <span>让方向、脚本与素材接得上，让下一次创作更省力。</span>
-          </div>
-          <div className="swh-value-grid">
-            {valueRows.map(({ icon: Icon, problem, solution, result }, index) => <article key={problem}>
-              <span className="swh-card-index">0{index + 1}</span>
-              <Icon size={20} />
-              <div><h3>{problem}</h3><p>{solution}</p></div>
-              <strong><WandSparkles size={13} />{result}</strong>
-            </article>)}
-          </div>
-        </section>
-
         <section className="swh-section swh-production" id="swh-production" data-swh-reveal data-swh-panel>
           <div className="swh-section-heading swh-heading-row">
-            <div><p>THREE PRODUCTION ROUTES · 三条生产路线</p><h2>选对呈现方式，<span className="swh-section-emphasis">再把每一步做到位</span></h2></div>
+            <div><p>三条生产路线</p><h2>选对呈现方式，<span className="swh-section-emphasis">再把每一步做到位</span></h2></div>
             <span>真人适合建立信任，动画擅长承载叙事，AI 原生视频便于快速试验和批量表达。路线各有侧重，素材与任务仍在同一项目里推进。</span>
           </div>
           <div className="swh-production-grid">
-            {productionModes.map(({ number, icon: Icon, title, image, imageAlt, audience, delivery, flow }) => <article key={title}>
+            {productionModes.map(({ icon: Icon, title, image, imageAlt, purpose, audience, delivery, flow }) => <article key={title}>
               <div className="swh-production-art">
                 <Image src={image} alt={imageAlt} sizes="(max-width: 720px) 85vw, 400px" />
                 <span className="swh-production-icon" aria-hidden="true"><Icon size={20} /></span>
-                <div className="swh-production-number" aria-hidden="true">{number}</div>
               </div>
               <h3>{title}</h3>
+              <p className="swh-production-purpose">{purpose}</p>
               <dl><div><dt>适用对象</dt><dd>{audience}</dd></div><div><dt>交付内容</dt><dd>{delivery}</dd></div></dl>
               <div className="swh-production-flow" aria-label={`${title}流程`}>
                 {flow.map((step, index) => <span key={step}>{step}{index < flow.length - 1 && <i />}</span>)}
@@ -555,41 +527,36 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: Soft
 
         <section className="swh-section swh-business" id="swh-business" data-swh-reveal data-swh-panel>
           <div className="swh-section-heading swh-heading-row">
-            <div><p>WHO IT SERVES · 为谁而建</p><h2>从持续表达，<span className="swh-section-emphasis">到用内容经营生意</span></h2></div>
+            <div><p>适合谁</p><h2>从持续表达，<span className="swh-section-emphasis">到用内容经营生意</span></h2></div>
             <span>创作者关心稳定产出与作品质量，商家关心获客、信任与成交。两类目标，共用一套可持续的内容生产底座。</span>
           </div>
           <div className="swh-business-grid">
             <article>
               <div className="swh-business-art">
-                <Image src={teamShot} alt="内容团队在拍摄现场查看画面" sizes="(max-width: 720px) 85vw, 560px" />
+                <Image src={creatorWorkflow} alt="内容团队在工作桌上排列连续镜头的照片" sizes="(max-width: 720px) 85vw, 560px" />
               </div>
-              <span className="swh-route-index">ROUTE 01</span><Bot size={25} />
+              <p className="swh-audience-goal">稳定产出作品</p>
               <h3>创作者与内容团队</h3>
               <p>先建立清晰的账号表达，再串联选题、脚本、封面、分镜、声音和视频，把持续更新变成可执行的流程。</p>
               <ul><li>选题持续有来源</li><li>多种内容形态</li><li>项目与作品留痕</li></ul>
             </article>
             <article>
               <div className="swh-business-art">
-                <Image src={merchantShot} alt="花店店主在柜台用手机拍摄包花过程" sizes="(max-width: 720px) 85vw, 560px" />
+                <Image src={merchantWorkflow} alt="线上服装品牌团队在摄影棚为风衣拍摄上身效果" sizes="(max-width: 720px) 85vw, 560px" />
               </div>
-              <span className="swh-route-index">ROUTE 02</span><Store size={25} />
-              <h3>实体商家与内容电商</h3>
+              <p className="swh-audience-goal">用作品回答客户问题</p>
+              <h3>线上品牌与内容电商</h3>
               <p>围绕产品价值与客户问题持续生产内容，让素材、案例、任务和结果在同一项目里反复复用。</p>
               <ul><li>产品与客户洞察</li><li>获客内容持续生产</li><li>素材与案例复用</li></ul>
             </article>
-          </div>
-          <div className="swh-proof-bar">
-            <ShieldCheck size={22} />
-            <div><strong>让每一次创作，都给下一次留下可用资产</strong><span>选题、脚本、素材、任务状态与作品结果留在项目里，下一次从已有积累继续。</span></div>
-            <button onClick={onLoginClick}>启动项目 <ArrowRight size={15} /></button>
           </div>
         </section>
 
         <section className="swh-section swh-contact" id="swh-contact" data-swh-reveal data-swh-panel>
           <div className="swh-contact-copy">
-            <p className="swh-kicker"><span /> CONTACT · 联系我们</p>
-            <h2>需要帮助时，直接找到对的人</h2>
-            <p>{primaryContactQr || secondaryContactQr || platformBranding.brand.contact?.wechat || platformBranding.brand.contact?.phone || platformBranding.brand.contact?.email ? '使用遇到问题，选择方便的方式联系我们。' : '暂未提供公开联系方式，请稍后再试。'}</p>
+            <p className="swh-kicker"><span /> 联系我们</p>
+            <h2>项目遇到问题，<br /><span className="swh-section-emphasis">直接联系平台</span></h2>
+            <p>{primaryContactQr || secondaryContactQr || platformBranding.brand.contact?.wechat || platformBranding.brand.contact?.phone || platformBranding.brand.contact?.email ? '咨询时可附上项目名称或截图，方便客服了解情况。' : '暂未提供公开联系方式，请稍后再试。'}</p>
             <div className="swh-contact-list">
               {platformBranding.brand.contact?.name && <span><MessageCircle size={17} /><small>联系人</small><strong>{platformBranding.brand.contact.name}</strong></span>}
               {platformBranding.brand.contact?.wechat && <span><QrCode size={17} /><small>微信</small><strong>{platformBranding.brand.contact.wechat}</strong></span>}
@@ -600,13 +567,23 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: Soft
             {wechatCopyError && <p role="status">未能复制，请选中微信号手动复制。</p>}
           </div>
           <div className="swh-contact-visual" aria-label="联系二维码">
-            {primaryContactQr || secondaryContactQr ? <div className="swh-contact-qr-grid">
+            {(primaryContactQr || secondaryContactQr) && <p className="swh-contact-qr-instruction"><QrCode size={17} aria-hidden="true" />微信扫码，或点击查看联系方式</p>}
+            {primaryContactQr || secondaryContactQr ? <div className="swh-contact-qr-grid" data-single={!(primaryContactQr && secondaryContactQr)}>
               {primaryContactQr && <figure>{contactQrFailures.includes(primaryContactQr) ? <p role="status">二维码暂时无法加载</p> : <BrandContactButton className="swh-contact-qr-open"><img src={primaryContactQr} alt="微信联系二维码 1" onError={() => setContactQrFailures(items => [...items, primaryContactQr])} /></BrandContactButton>}<figcaption>{platformBranding.brand.contact?.name || "平台客服"}</figcaption></figure>}
               {secondaryContactQr && <figure>{contactQrFailures.includes(secondaryContactQr) ? <p role="status">二维码暂时无法加载</p> : <BrandContactButton className="swh-contact-qr-open"><img src={secondaryContactQr} alt="微信联系二维码 2" onError={() => setContactQrFailures(items => [...items, secondaryContactQr])} /></BrandContactButton>}<figcaption>备用联系方式</figcaption></figure>}
             </div> : <div className="swh-contact-placeholder"><QrCode size={48} /><strong>联系支持</strong><span>暂无可用二维码</span></div>}
           </div>
           <footer className="swh-footer" id="swh-footer" data-swh-reveal>
-            <div><strong>{platformName}</strong><span>{platformBranding.brand.description || "把策略、创作、生产与归档，变成一套持续运转的内容系统。"}</span></div>
+            <div className="swh-footer-brand">
+              {platformLogoUrl && <img src={platformLogoUrl} alt="" loading="lazy" onError={event => handlePlatformBrandLogoError(event, platformBranding)} />}
+              <div><strong>{platformName}</strong><span>{platformSlogan}</span></div>
+            </div>
+            <nav aria-label="页尾导航">
+              {navItems.map(([label, id]) => <button type="button" key={id} onClick={() => scrollTo(id)}>{label}</button>)}
+            </nav>
+            <button type="button" className="swh-footer-top" onClick={() => scrollTo("swh-top")}>
+              返回顶部 <ChevronDown size={17} aria-hidden="true" />
+            </button>
           </footer>
         </section>
       </main>
@@ -623,7 +600,9 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onCloseLogin }: Soft
               <Image src={loginArtwork} alt="" unoptimized decoding="async" />
             </div>
             <h2 id="swh-login-title">回到{platformBranding.brand.shortName || platformName}</h2><p id="swh-login-description">{platformBranding.brand.welcomeMessage || "继续你的项目、任务与作品记录。"}</p></div>
-          <LoginForm embedded />
+          <FeatureErrorBoundary moduleName="登录面板" variant="inline">
+            <LoginForm embedded />
+          </FeatureErrorBoundary>
         </aside>
       </>}
     </div>

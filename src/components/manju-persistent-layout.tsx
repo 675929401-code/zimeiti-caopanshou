@@ -7,6 +7,6 @@ import { AppRouteShell } from "@/components/app-route-shell";
 export function ManjuPersistentLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   // These aliases already own their full-screen header and scroll container.
-  const standalone = pathname === "/youcai/video" || pathname === "/youcai/voice-studio" || pathname.startsWith("/youcai/voice-studio/");
+  const standalone = pathname === "/youcai/cover" || pathname === "/youcai/video" || pathname === "/youcai/voice-studio" || pathname.startsWith("/youcai/voice-studio/");
   return standalone ? <>{children}</> : <AppRouteShell>{children}</AppRouteShell>;
 }

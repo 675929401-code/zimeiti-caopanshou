@@ -83,48 +83,42 @@
 }
 
 html[data-theme="lattice"][data-mode="dark"] .soft-white-home[data-landing-version="v2"] {
-  --oh-page: #07182a;
-  --oh-page-deep: #0d2340;
-  --oh-surface: rgba(7, 27, 47, .78);
-  --oh-surface-solid: #0b2238;
-  --oh-surface-strong: #102b46;
-  --oh-section: #081c31;
-  --oh-text: #f3f9ff;
-  --oh-text-soft: #bdd0dd;
-  --oh-text-faint: #8da8ba;
-  --oh-line: rgba(129, 197, 224, .22);
-  --oh-line-strong: rgba(98, 244, 232, .48);
-  --oh-accent: #62f4e8;
-  --oh-accent-strong: #35cfc6;
-  --oh-accent-two: #70a2ff;
-  --oh-accent-three: #f0bd58;
-  --oh-on-accent: #031513;
-  --oh-header: rgba(4, 17, 31, .82);
-  --oh-glow-one: rgba(26, 217, 207, .24);
-  --oh-glow-two: rgba(78, 119, 255, .25);
-  --oh-glow-three: rgba(240, 189, 88, .2);
-  --oh-shadow: rgba(0, 0, 0, .34);
-  --oh-card-sheen: rgba(255, 255, 255, .1);
-  --oh-chip: rgba(98, 244, 232, .1);
-  --oh-chip-text: #9bfff7;
-  --oh-aurora-opacity: .42;
-  --oh-data-beam-opacity: .58;
-  --oh-depth-particle-opacity: .7;
-  --oh-holo-orbit-opacity: .82;
-  --oh-signal-opacity: .78;
-  --oh-loop-heading-backdrop: #0b2238;
-  --oh-loop-item-backdrop: #071e31;
-  --swh-proof-bg: #071a2d;
-  --swh-sweep: rgba(111, 235, 255, .42);
+  --oh-page: var(--night-canvas);
+  --oh-page-deep: var(--night-deep);
+  --oh-surface: rgb(25 27 48 / 84%);
+  --oh-surface-solid: var(--night-panel);
+  --oh-surface-strong: var(--night-raised);
+  --oh-section: var(--night-deep);
+  --oh-text: var(--night-ink);
+  --oh-text-soft: var(--night-muted);
+  --oh-text-faint: var(--night-faint);
+  --oh-line: var(--night-line);
+  --oh-line-strong: var(--night-edge);
+  --oh-accent: var(--night-accent);
+  --oh-accent-strong: var(--night-accent-strong);
+  --oh-accent-two: var(--night-secondary);
+  --oh-accent-three: #e8c390;
+  --oh-on-accent: var(--night-on-accent);
+  --oh-header: rgb(16 17 32 / 90%);
+  --oh-glow-one: rgb(132 109 230 / 23%);
+  --oh-glow-two: rgb(112 128 210 / 18%);
+  --oh-glow-three: rgb(153 89 157 / 14%);
+  --oh-shadow: rgb(6 5 17 / 48%);
+  --oh-card-sheen: rgb(240 233 255 / 10%);
+  --oh-chip: rgb(var(--night-accent-rgb) / 12%);
+  --oh-chip-text: var(--night-accent-strong);
+  --oh-aurora-opacity: .30;
+  --oh-data-beam-opacity: .36;
+  --oh-depth-particle-opacity: .54;
+  --oh-holo-orbit-opacity: .62;
+  --oh-signal-opacity: .68;
+  --oh-loop-heading-backdrop: var(--night-panel);
+  --oh-loop-item-backdrop: var(--night-canvas);
+  --swh-proof-bg: var(--night-deep);
+  --swh-sweep: rgb(var(--night-accent-rgb) / 28%);
   --swh-atmosphere-blend: screen;
-  --swh-pointer-color: rgba(86, 236, 228, .18);
+  --swh-pointer-color: rgb(var(--night-accent-rgb) / 14%);
   color-scheme: dark;
-  background:
-    radial-gradient(circle at 6% 0%, var(--oh-glow-one), transparent 38rem),
-    radial-gradient(circle at 92% 6%, var(--oh-glow-three), transparent 46rem),
-    linear-gradient(126deg, var(--oh-page) 0%, #0c3450 47%, var(--oh-page-deep) 100%);
-  background-size: 100% 100%, 100% 100%, 100% 100%;
-  background-attachment: fixed, fixed, fixed;
 }
 
 html[data-theme="lattice"][data-mode="dark"] .soft-white-home[data-landing-version="v2"] .swh-example-outcome {
@@ -841,29 +835,6 @@ html[data-theme][data-mode] .soft-white-home[data-landing-version="v2"] .swh-val
 
 /* 2026-09-30 merged theme finish: one visual identity per theme and a clearer
    separation between the page and glass cards. */
-html[data-theme="lattice"][data-mode="dark"] .soft-white-home[data-landing-version="v2"] {
-  --oh-page: #08253a;
-  --oh-page-deep: #12385b;
-  --oh-surface: rgba(8, 36, 56, .72);
-  --oh-surface-solid: rgba(7, 30, 49, .78);
-  --oh-surface-strong: rgba(14, 48, 73, .82);
-  --oh-section: #0a2944;
-  --oh-line: rgba(142, 218, 231, .27);
-  --oh-line-strong: rgba(104, 244, 234, .58);
-  --oh-glow-one: rgba(28, 229, 215, .34);
-  --oh-glow-two: rgba(77, 126, 255, .28);
-  --oh-glow-three: rgba(175, 124, 255, .22);
-  --oh-shadow: rgba(0, 6, 18, .43);
-  --oh-card-sheen: rgba(225, 252, 255, .14);
-  background:
-    radial-gradient(circle at 4% -5%, var(--oh-glow-one), transparent 42rem),
-    radial-gradient(circle at 96% 1%, var(--oh-glow-three), transparent 48rem),
-    linear-gradient(126deg, var(--oh-page) 0%, #0d3d58 46%, var(--oh-page-deep) 100%);
-  background-size: 100% 100%, 100% 100%, 100% 100%;
-  background-position: 0 0, 0 0, 0 0;
-  background-attachment: fixed;
-}
-
 html[data-theme="soft-white"][data-mode="light"] .soft-white-home[data-landing-version="v2"] {
   --oh-page: #fcfdff;
   --oh-page-deep: var(--soft-white-workspace-paper);
@@ -1141,9 +1112,7 @@ html[data-theme][data-mode] .soft-white-home[data-landing-version="v2"]::before 
 }
 
 html[data-theme="lattice"][data-mode="dark"] .soft-white-home[data-landing-version="v2"][data-testid="soft-white-premium-home"] {
-  background:
-    radial-gradient(ellipse at 78% 25%, rgba(134, 112, 181, .15), transparent 43rem),
-    linear-gradient(145deg, #1b1a21, #101116) !important;
+  background: var(--night-backdrop) !important;
   background-attachment: fixed !important;
 }
 
