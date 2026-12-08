@@ -241,8 +241,11 @@ function parseAcceptanceRoutes(value) {
 function derivePageRoute(repoPath) {
   if (/^(?:src|voice-platform\/src)\/app\/page\.(?:ts|tsx|js|jsx)$/u.test(repoPath)) return "/";
   const match = /^(?:src|voice-platform\/src)\/app\/(.+)\/page\.(?:ts|tsx|js|jsx)$/u.exec(repoPath);
-  if (!match || match[1].split("/").some((part) => /^\(.*\)$|^\[.*\]$/u.test(part))) return null;
-  return normalizeRoute(`/${match[1]}`);
+  const routeSegmentUnsafe = (segments) => segments.some((part) => /^\(.*\)$|^\[.*\]$/u.test(part));
+  if (match && !routeSegmentUnsafe(match[1].split("/"))) return normalizeRoute(`/${match[1]}`);
+  const loading = /^(?:src|voice-platform\/src)\/app\/(.+)\/loading\.(?:ts|tsx|js|jsx)$/u.exec(repoPath);
+  if (loading && !routeSegmentUnsafe(loading[1].split("/"))) return normalizeRoute(`/${loading[1]}`);
+  return null;
 }
 
 function browserAcceptanceForChanges(policy, changes, explicitRoutes) {
