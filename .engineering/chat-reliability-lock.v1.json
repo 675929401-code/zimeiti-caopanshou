@@ -27,7 +27,8 @@
     "reviewedChatSwitch20261203": "Scoped chat repair requested by the owner. Preserve separate active sends, read original history automatically, show direct transport errors, disclose video handoff on click, and allow a single reconnect before HTTP dispatch. Reviewed against isolated client, transport, receipt and playback checks.",
     "reviewedChatSwitchCountingAndFailures20261203": "Repeated turns in the same agent are not a navigation change. Verified explicit errors retain their machine codes and reconciliation without directing the customer to history.",
     "reviewedChatModelPoolErrors20261203": "Use the configured network proxy, preserve do-not-replay behavior, and surface verified model rejection or upstream 503 at the originating message.",
-    "reviewedDeepThinkingToggle20261208": "User request 2026-12-08: add a per-agent deep-thinking toggle in the chat header, persist the user choice per user x agent (server-side), and add an admin per-agent default switch. Reviewed diff in chat-view.tsx only: new preference state/effects, send-time deepThinking value for non-free agents, and header toggle/reset controls. No streaming, error classification, unknown-outcome, idempotency, settlement or reasoning-panel logic changed. Six affected zero-network chat regressions passed (thinking lifecycle, output presentation, submitted outcome, agent identity, llm preflight, typewriter lock). Manual single-file digest replacement; all other protected paths unchanged."
+    "reviewedDeepThinkingToggle20261208": "User request 2026-12-08: add a per-agent deep-thinking toggle in the chat header, persist the user choice per user x agent (server-side), and add an admin per-agent default switch. Reviewed diff in chat-view.tsx only: new preference state/effects, send-time deepThinking value for non-free agents, and header toggle/reset controls. No streaming, error classification, unknown-outcome, idempotency, settlement or reasoning-panel logic changed. Six affected zero-network chat regressions passed (thinking lifecycle, output presentation, submitted outcome, agent identity, llm preflight, typewriter lock). Manual single-file digest replacement; all other protected paths unchanged.",
+    "reviewedPromptPushFallback20261209": "User request 2026-12-09: make 3D storyboard director prompt-pair replies importable into 分镜编排, allow both image/video block orders, and tidy prompt-block typography. Reviewed diff limited to three protected files: message-content.tsx (prompt block paragraph layout), chat-storyboard-prompt-draft.ts (official director fallback only when no production contract), agent-storyboard-prompt-draft.ts (adjacent opposite-kind pairing). No streaming, billing, idempotency, error or settlement logic touched. Real production replies re-parsed as draft; six chat zero-network regressions and the storyboard prompt-draft verifier rerun; manual digest replacement only for these three paths."
   },
   "basis": {
     "channelProbeReceipt": ".codex-evidence/chat-reliability-20261029/channel-once.json",
@@ -155,7 +156,7 @@
     },
     {
       "path": "src/components/chat/message-content.tsx",
-      "sha256": "adf483a87394ca5ed42aba594916417649e45aa557c23a3c0ac996a2f473d34e"
+      "sha256": "089492ea87e2cafcd7835e5c900756e9e87fccb1e50cd9878524291e2fc945b2"
     },
     {
       "path": "src/app/markdown-body.css",
@@ -183,11 +184,11 @@
     },
     {
       "path": "src/lib/chat-storyboard-prompt-draft.ts",
-      "sha256": "c4204d865671f3be6193f9eab63b85506d755b20c56f72695b53701417d84fc1"
+      "sha256": "3560d181fc55c6a7fecb9b61850d1f07be51c1efbbc8a729310cd16cfcd63d95"
     },
     {
       "path": "src/lib/agent-storyboard-prompt-draft.ts",
-      "sha256": "52277d330ae705646abbf2e465da6bf7e1abd64bfea308a3034a7287e0f6b4bf"
+      "sha256": "095cda5429912416a7a74371c2196a077c9034bf3afd7eb67596064521c09d14"
     },
     {
       "path": "src/lib/code-block-presentation.ts",
@@ -262,6 +263,10 @@
     {
       "reference": "User requests 2026-12-08: chat header deep-thinking toggle with remembered user preference; admin list quick default switch",
       "scope": "Presentation and capability-toggle only. chat-view.tsx manual reseal after six passing zero-network regressions; server preference API and migration are new unprotected files."
+    },
+    {
+      "reference": "User requests 2026-12-09: director prompt outputs must push to 分镜编排 and render tidy",
+      "scope": "Prompt-import fallback + typography only; three protected digests manually resealed after regression."
     }
   ]
 }
