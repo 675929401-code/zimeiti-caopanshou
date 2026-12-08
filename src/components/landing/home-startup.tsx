@@ -2,9 +2,15 @@
 
 import { useEffect, useRef } from "react";
 import { platformBrandLogoUrl, usePlatformBranding } from "@/hooks/use-platform-branding";
+import { useApp } from "@/contexts/app-context";
+import { resolveAgentAvatarUrl } from "@/lib/utils";
 import styles from "./home-startup.module.css";
 
 const readyEvent = "home-startup-ready";
+// 首屏头像数：与广场首屏可见卡片数量相当。
+const PRELOAD_AVATARS = 10;
+// 水合完成后再给头像解码留一点时间，但绝不把等待拖长。
+const AVATAR_WAIT_MS = 2500;
 
 // The contents belong to the document bootstrap so it can update them before hydration.
 const splashMarkup = `
@@ -72,10 +78,67 @@ const startupScript = `(() => {
 export function HomeStartup() {
   const host = useRef<HTMLDivElement>(null);
   const branding = usePlatformBranding();
+  const { state } = useApp();
+  const agents = state.agents;
+  const isAuthenticated = state.auth.isAuthenticated;
+  const signature = agents.map((agent) => agent.id).join(",");
+  const finished = useRef(false);
 
   useEffect(() => {
-    host.current?.dispatchEvent(new Event(readyEvent));
-  }, []);
+    if (finished.current) return;
+    const finish = () => {
+      if (finished.current) return;
+      finished.current = true;
+      host.current?.dispatchEvent(new Event(readyEvent));
+    };
+
+    // 未登录访客看到的是落地页，不需要等广场头像。
+    if (!isAuthenticated) {
+      finish();
+      return;
+    }
+    // 已登录但目录还没到：等目录到达，最多 2.5 秒。
+    if (!Array.isArray(agents) || agents.length === 0) {
+      const timer = window.setTimeout(finish, AVATAR_WAIT_MS);
+      return () => window.clearTimeout(timer);
+    }
+
+    // 目录已到：先解码首屏头像，再关启动层，避免广场头像一张张蹦出来。
+    const urls = [...new Set(
+      agents
+        .slice(0, PRELOAD_AVATARS)
+        .map((agent) => resolveAgentAvatarUrl(agent.id, agent.name || "", agent.iconUrl || ""))
+        .filter(Boolean),
+    )];
+    if (urls.length === 0) {
+      finish();
+      return;
+    }
+
+    let remaining = urls.length;
+    let settled = false;
+    const timer = window.setTimeout(finish, AVATAR_WAIT_MS);
+    const doneOne = () => {
+      if (settled) return;
+      remaining -= 1;
+      if (remaining <= 0) {
+        settled = true;
+        window.clearTimeout(timer);
+        finish();
+      }
+    };
+    urls.forEach((url) => {
+      const image = new Image();
+      image.decoding = "async";
+      image.onload = doneOne;
+      image.onerror = doneOne;
+      image.src = url;
+    });
+    return () => {
+      settled = true;
+      window.clearTimeout(timer);
+    };
+  }, [agents, isAuthenticated, signature]);
 
   return (
     <>
