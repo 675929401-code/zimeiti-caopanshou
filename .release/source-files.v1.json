@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "2d85714c06fa115f148fe3021c6bf2c7ece9a98d83e090c3bddee4f05111ef5f",
+  "sourceFingerprint": "5fcdc2610c13d1e4da2989c79ac539b122b016865ed06a1cd892dbfe7ef37e6d",
   "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
   "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "fileCount": 5980,
-  "totalBytes": 125464958,
+  "totalBytes": 125465317,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2639,7 +2639,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "726caefc1df93a45a4cc01d201f6a8b24e802f015966043a4866c7d77114550f"
+      "sha256": "a77bc2354485a6fe926fc371ed50f8a4c8891ee5f59d106959070cec7f451b7c"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -25963,8 +25963,8 @@
     },
     {
       "path": "src/lib/utils.ts",
-      "bytes": 9836,
-      "sha256": "7b214becaed0c9325b6f69bd198214e97043cab9661c2895fc970ff26b19ecf0"
+      "bytes": 10195,
+      "sha256": "f985ae3ff9ccfeecb368fbd717a63d53247fde4389215298cc8fa24fc8a90be9"
     },
     {
       "path": "src/lib/verification-email-template.ts",

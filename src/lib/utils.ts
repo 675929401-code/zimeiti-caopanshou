@@ -69,7 +69,7 @@ export function safeLocalStorageRemove(key: string): void {
  * 3. 对象存储 key（coze_storage_xxx / generate_image_xxx）→ 走 /api/avatars?key= 代理
  * 4. Emoji（📝）→ 不是图片，返回空字符串，让调用方走 Emoji/文字回退
  */
-export function resolveAvatarUrl(avatar: string | undefined | null): string {
+export function resolveAvatarUrl(avatar: string | undefined | null, renditionWidth = 192): string {
   if (!avatar) return '';
   const trimmed = avatar.trim();
   if (!trimmed) return '';
@@ -92,8 +92,10 @@ export function resolveAvatarUrl(avatar: string | undefined | null): string {
   const isLikelyEmoji = trimmed.length <= 4 && !trimmed.includes('/') && !trimmed.includes('.');
   if (isLikelyEmoji) return '';
 
-  // 对象存储 key → 走代理
-  const rendition = /\.(?:gif|svg)(?:$|\?)/iu.test(trimmed) ? "" : "&w=384";
+  // 对象存储 key → 走代理。界面上的头像最大约 96px，192px 已覆盖 2x 屏；
+  // 原先统一 384px 让广场 46 张头像多下载一倍以上字节，直接拖慢首屏。
+  const requestedWidth = Number.isFinite(renditionWidth) ? Math.min(384, Math.max(48, Math.round(renditionWidth))) : 192;
+  const rendition = /\.(?:gif|svg)(?:$|\?)/iu.test(trimmed) ? "" : `&w=${requestedWidth}`;
   return `/api/avatars?key=${encodeURIComponent(trimmed)}${rendition}`;
 }
 
@@ -109,8 +111,9 @@ export function resolveAgentAvatarUrl(
   agentId: string | undefined | null,
   agentName: string | undefined | null,
   avatar: string | undefined | null,
+  renditionWidth = 192,
 ): string {
-  const resolved = resolveAvatarUrl(avatar);
+  const resolved = resolveAvatarUrl(avatar, renditionWidth);
   const requiresStableFallback = !resolved
     || /^https?:\/\//iu.test(resolved);
   if (!requiresStableFallback) return resolved;
