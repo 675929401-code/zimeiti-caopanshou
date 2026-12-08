@@ -211,6 +211,7 @@ const BENIGN_NAVIGATION_ABORT_KEYS = new Set([
   "/tools/text/general-script|/tools/text",
   "/tools/text/upload-script|/",
   "/tools/text/upload-script|/tools/text",
+  "/|/storyboard-workbench",
   "/storyboard-workbench|/",
   "/tools|/",
   "/tools/utility|/",
