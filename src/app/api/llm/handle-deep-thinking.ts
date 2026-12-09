@@ -104,6 +104,22 @@ export async function handleDeepThinkingType1(
           lastProgressAt = now;
           lastProgressChars = receivedChars;
         };
+        // 非计费预览：把上游增量实时发给客户端，让用户在结算完成前就能看到
+        // 思考过程与回答内容；结算成功后会用完整缓冲重放替换预览。
+        const emitPreview = (kind: "thinking" | "answer", text: string) => {
+          if (!text) return;
+          safeEnqueue(encoder.encode(`data: ${JSON.stringify({
+            type: kind === "thinking" ? "thinking_preview" : "answer_preview",
+            delta: text,
+            stream_delivery: "buffered",
+          })}\n\n`));
+        };
+        const emitPreviewReset = (kind: "thinking" | "answer") => {
+          safeEnqueue(encoder.encode(`data: ${JSON.stringify({
+            type: kind === "thinking" ? "thinking_preview_reset" : "answer_preview_reset",
+            stream_delivery: "buffered",
+          })}\n\n`));
+        };
 
         try {
           safeEnqueue(encoder.encode(": heartbeat\n\n"));
@@ -123,8 +139,8 @@ export async function handleDeepThinkingType1(
               apiBase: ctx.apiBase,
               apiKey: ctx.useApiKey,
               timeout: Math.min(Math.floor(ctx.agentTimeout / 2), 120),
-              onContent: (text) => { thinkingContent += text; emitProgress("thinking", thinkingContent.length + reasoningContent.length); },
-              onReasoning: (text) => { reasoningContent += text; emitProgress("thinking", thinkingContent.length + reasoningContent.length); },
+              onContent: (text) => { thinkingContent += text; emitProgress("thinking", thinkingContent.length + reasoningContent.length); emitPreview("thinking", text); },
+              onReasoning: (text) => { reasoningContent += text; emitProgress("thinking", thinkingContent.length + reasoningContent.length); emitPreview("thinking", text); },
               onUsage: (usage) => { thinkingUsage = usage; },
             });
           } else {
@@ -136,8 +152,8 @@ export async function handleDeepThinkingType1(
               ...llmProxyBindingConfig(ctx.llmProviderBinding),
             });
             proxyStream = await thinkProxy.chatStream(thinkRequest, {
-              onContent: (text) => { thinkingContent += text; emitProgress("thinking", thinkingContent.length + reasoningContent.length); },
-              onReasoning: (text) => { reasoningContent += text; emitProgress("thinking", thinkingContent.length + reasoningContent.length); },
+              onContent: (text) => { thinkingContent += text; emitProgress("thinking", thinkingContent.length + reasoningContent.length); emitPreview("thinking", text); },
+              onReasoning: (text) => { reasoningContent += text; emitProgress("thinking", thinkingContent.length + reasoningContent.length); emitPreview("thinking", text); },
               onUsage: (usage) => { thinkingUsage = usage; },
             });
           }
@@ -180,6 +196,7 @@ export async function handleDeepThinkingType1(
               isDeepThinking: true,
             },
           );
+          emitPreviewReset("thinking");
           for (const chunk of bufferedThinkingChunks) {
             if (!safeEnqueue(chunk)) break;
           }
@@ -224,7 +241,7 @@ export async function handleDeepThinkingType1(
                 apiBase: ctx.apiBase,
                 apiKey: ctx.useApiKey,
                 timeout: Math.min(ctx.agentTimeout, 300),
-                onContent: (text) => { fullContent += text; emitProgress("answer", fullContent.length); },
+                onContent: (text) => { fullContent += text; emitProgress("answer", fullContent.length); emitPreview("answer", text); },
                 onUsage: (usage) => { finalUsage = usage; },
               });
             } else {
@@ -236,7 +253,7 @@ export async function handleDeepThinkingType1(
                 ...llmProxyBindingConfig(ctx.llmProviderBinding),
               });
               chatStream = await chatProxy.chatStream(chatRequest, {
-                onContent: (text) => { fullContent += text; emitProgress("answer", fullContent.length); },
+                onContent: (text) => { fullContent += text; emitProgress("answer", fullContent.length); emitPreview("answer", text); },
                 onUsage: (usage) => { finalUsage = usage; },
               });
             }
@@ -273,6 +290,7 @@ export async function handleDeepThinkingType1(
                       billingSnapshot: ctx.selectedModelBillingSnapshot,
                     },
                   );
+                  emitPreviewReset("answer");
                   for (const chunk of bufferedAnswerChunks) {
                     if (!safeEnqueue(chunk)) break;
                   }

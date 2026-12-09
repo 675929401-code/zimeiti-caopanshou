@@ -2367,7 +2367,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     });
                     continue;
                   }
-                  const delta = data.choices?.[0]?.delta;
+                  // 深度思考非计费预览：结算前实时展示思考过程/回答内容，
+                  // 结算成功后服务端发送 *_preview_reset 并用完整缓冲重放替换。
+                  if (data.type === "thinking_preview" || data.type === "answer_preview") {
+                    const piece = typeof data.delta === "string" ? data.delta : "";
+                    const isThinkingPreview = data.type === "thinking_preview";
+                    if (piece) {
+                      if (isThinkingPreview) {
+                        reasoningContent += piece;
+                        if (!visibleContentStarted) {
+                          if (!reasoningStarted) {
+                            reasoningStarted = true;
+                            dispatch({ type: "UPDATE_MESSAGE", payload: { conversationId: convId, messageId: assistantMsgId, streamStatus: "智能体正在思考" } });
+                          }
+                          throttledDispatchUpdate({ conversationId: convId, messageId: assistantMsgId, content: fullContent, reasoningContent });
+                        }
+                      } else {
+                        fullContent += piece;
+                        rawContent = fullContent;
+                        if (!visibleContentStarted) {
+                          visibleContentStarted = true;
+                          markChatStreamLifecycle(assistantMsgId, "firstContentDelta");
+                          dispatch({ type: "UPDATE_MESSAGE", payload: { conversationId: convId, messageId: assistantMsgId, streamStatus: "智能体正在回复" } });
+                        }
+                        throttledDispatchUpdate({ conversationId: convId, messageId: assistantMsgId, content: fullContent, reasoningContent });
+                      }
+                    }
+                    continue;
+                  }
+                  if (data.type === "thinking_preview_reset" || data.type === "answer_preview_reset") {
+                    if (data.type === "thinking_preview_reset") {
+                      reasoningContent = "";
+                      throttledDispatchUpdate({ conversationId: convId, messageId: assistantMsgId, content: fullContent, reasoningContent });
+                    } else {
+                      fullContent = "";
+                      rawContent = "";
+                      visibleContentStarted = false;
+                      throttledDispatchUpdate({ conversationId: convId, messageId: assistantMsgId, content: fullContent, reasoningContent });
+                    }
+                    continue;
+                  }                  const delta = data.choices?.[0]?.delta;
                   if (delta) {
                     // Handle reasoning content (deep thinking) — support both reasoning_content and reasoning fields
                     // Some APIs (e.g., GLM-5.1) use "reasoning" instead of "reasoning_content"

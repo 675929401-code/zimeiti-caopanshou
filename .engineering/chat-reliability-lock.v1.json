@@ -28,7 +28,8 @@
     "reviewedChatSwitchCountingAndFailures20261203": "Repeated turns in the same agent are not a navigation change. Verified explicit errors retain their machine codes and reconciliation without directing the customer to history.",
     "reviewedChatModelPoolErrors20261203": "Use the configured network proxy, preserve do-not-replay behavior, and surface verified model rejection or upstream 503 at the originating message.",
     "reviewedDeepThinkingToggle20261208": "User request 2026-12-08: add a per-agent deep-thinking toggle in the chat header, persist the user choice per user x agent (server-side), and add an admin per-agent default switch. Reviewed diff in chat-view.tsx only: new preference state/effects, send-time deepThinking value for non-free agents, and header toggle/reset controls. No streaming, error classification, unknown-outcome, idempotency, settlement or reasoning-panel logic changed. Six affected zero-network chat regressions passed (thinking lifecycle, output presentation, submitted outcome, agent identity, llm preflight, typewriter lock). Manual single-file digest replacement; all other protected paths unchanged.",
-    "reviewedPromptPushFallback20261209": "User request 2026-12-09: make 3D storyboard director prompt-pair replies importable into 分镜编排, allow both image/video block orders, and tidy prompt-block typography. Reviewed diff limited to three protected files: message-content.tsx (prompt block paragraph layout), chat-storyboard-prompt-draft.ts (official director fallback only when no production contract), agent-storyboard-prompt-draft.ts (adjacent opposite-kind pairing). No streaming, billing, idempotency, error or settlement logic touched. Real production replies re-parsed as draft; six chat zero-network regressions and the storyboard prompt-draft verifier rerun; manual digest replacement only for these three paths."
+    "reviewedPromptPushFallback20261209": "User request 2026-12-09: make 3D storyboard director prompt-pair replies importable into 分镜编排, allow both image/video block orders, and tidy prompt-block typography. Reviewed diff limited to three protected files: message-content.tsx (prompt block paragraph layout), chat-storyboard-prompt-draft.ts (official director fallback only when no production contract), agent-storyboard-prompt-draft.ts (adjacent opposite-kind pairing). No streaming, billing, idempotency, error or settlement logic touched. Real production replies re-parsed as draft; six chat zero-network regressions and the storyboard prompt-draft verifier rerun; manual digest replacement only for these three paths.",
+    "reviewedThinkingLivePreview20261209": "User request 2026-12-09: thinking content must stream live instead of waiting for settlement. Change emits non-billed thinking_preview / answer_preview SSE deltas with reset events before the settled replay, and the client renders them while streaming. Billing, settlement, idempotency, persistence, error handling and delivery headers unchanged; preview text is never billed nor persisted. Verified with typecheck, chat regressions and browser acceptance; manual digest replacement limited to handle-deep-thinking.ts and app-context.tsx."
   },
   "basis": {
     "channelProbeReceipt": ".codex-evidence/chat-reliability-20261029/channel-once.json",
@@ -88,7 +89,7 @@
     },
     {
       "path": "src/contexts/app-context.tsx",
-      "sha256": "4a360bb82a35317a85bf239106258b1648d62901dba969723bf283ed616e3219"
+      "sha256": "26a88354dcb66eb4a78c61311bfd1c4a48bff1c2418bf032b36fcb61059e740c"
     },
     {
       "path": "src/contexts/chat-utils.ts",
@@ -267,6 +268,10 @@
     {
       "reference": "User requests 2026-12-09: director prompt outputs must push to 分镜编排 and render tidy",
       "scope": "Prompt-import fallback + typography only; three protected digests manually resealed after regression."
+    },
+    {
+      "reference": "User requests 2026-12-09: live thinking display + proactive optimizations",
+      "scope": "Live thinking/answer preview streaming; guest partner entry returns enabled=false; digests manually resealed after regression."
     }
   ]
 }
