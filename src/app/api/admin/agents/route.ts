@@ -1,4 +1,5 @@
 import { canonicalAgentModelBinding } from '@/lib/agent-model-binding';
+import { schedulePromptSyncPush } from "@/lib/server/prompt-sync-push";
 import { isAgentPromptPushTargetConfigurationValid } from '@/lib/storyboard-prompt-push-capability';
 import {
   configurationSourceStatus,
@@ -948,6 +949,7 @@ export async function PUT(request: NextRequest) {
       invalidateBotsCache();
     }
 
+    schedulePromptSyncPush(agentId);
     return NextResponse.json({ success: true, agent: publicAgent(data as Record<string, unknown>) });
   } catch (err) {
     if (err instanceof StoryboardDirectorContractActivationError) {

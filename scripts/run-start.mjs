@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { isIP } from "node:net";
 import path from "node:path";
@@ -148,7 +148,15 @@ function standaloneServer(root) {
 
 export function createLocalStandaloneDatabaseEnv(runtime, baseEnv = process.env) {
   const local = validateLocalPreviewRuntime(runtime);
+  // .env.local 中的云端配置目录：仅用于提示词双向同步，不改变业务数据源。
+  // 未配置或非 HTTPS 时不注入，本地保持完全隔离。
+  const cloudUrl = baseEnv.SHARED_CONFIGURATION_SUPABASE_URL || baseEnv.COZE_SUPABASE_URL || "";
+  const cloudKey = baseEnv.SHARED_CONFIGURATION_SERVICE_ROLE_KEY || baseEnv.COZE_SUPABASE_SERVICE_ROLE_KEY || "";
+  const promptSync = /^https:\/\//u.test(cloudUrl) && cloudKey
+    ? { PROMPT_SYNC_CLOUD_URL: cloudUrl, PROMPT_SYNC_CLOUD_KEY: cloudKey }
+    : {};
   return {
+    ...promptSync,
     ...baseEnv,
     COZE_SUPABASE_URL: local.supabaseUrl,
     COZE_SUPABASE_SERVICE_ROLE_KEY: local.serviceRoleKey,
@@ -330,6 +338,25 @@ async function main() {
       }, { restore: true });
       if (data.restored) {
         console.log("[run-start] F-drive local database and REST services restored and verified.");
+      }
+    }
+    if (startLocalDataServices && env.PROMPT_SYNC_CLOUD_URL && env.PROMPT_SYNC_CLOUD_KEY) {
+      // 启动时把云端最新提示词同步到本地；失败只告警，不阻塞预览。
+      try {
+        const pull = spawnSync(process.execPath, [path.join(root, "scripts", "sync-agent-prompts.mjs"), "--mode=pull", "--apply"], {
+          cwd: root,
+          env,
+          encoding: "utf8",
+          timeout: 120000,
+        });
+        if (pull.status === 0) {
+          const parsed = JSON.parse(pull.stdout);
+          console.log(`[run-start] prompt sync pull applied=${Array.isArray(parsed.written) ? parsed.written.length : 0}`);
+        } else {
+          console.warn(`[run-start] prompt sync pull skipped: ${(pull.stderr || "").trim().slice(0, 200)}`);
+        }
+      } catch (error) {
+        console.warn(`[run-start] prompt sync pull failed: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
     const native = await ensureNativePublishingReady({ cwd: root, executable: process.execPath });

@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "ae360f788e5cc194a3cb358fccf8887d9b46d108105d57df29c0f11acef76942",
+  "sourceFingerprint": "4a45ad963e9d480d3bd8ab0815b8f36764b455e812d6840ff8f4946188f9d898",
   "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
   "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
-  "fileCount": 5987,
-  "totalBytes": 125508862,
+  "fileCount": 5989,
+  "totalBytes": 125519879,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2639,7 +2639,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "2c96a7bb1fc334cec54a77f7a975206a79919f326e6d4e23f4b4e66c7dc09f93"
+      "sha256": "74d9f28329aec472f25d0c84f82e1080baa25e078decf8b21b36a31170460eb4"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -6068,8 +6068,8 @@
     },
     {
       "path": "scripts/run-start.mjs",
-      "bytes": 15916,
-      "sha256": "064ea940678baf40656ecb7fb2a828330eb5d405058c7ca5327bd63cfe056b4a"
+      "bytes": 17417,
+      "sha256": "cd3f8c6108f038ac49e622991e2012d9b2b7980ec31671960fa3863815459748"
     },
     {
       "path": "scripts/run-story-director-ab-live-20261005.mjs",
@@ -6410,6 +6410,11 @@
       "path": "scripts/switch-storyboard-high-energy-ab-prompt.ts",
       "bytes": 4056,
       "sha256": "9074e671face54f6c06a7137b93d4f2cb301598ea1463bb414ba1bacbebf7783"
+    },
+    {
+      "path": "scripts/sync-agent-prompts.mjs",
+      "bytes": 8038,
+      "sha256": "fc08d991728bdfef0fd5afdc4838268fb94602b99404305285434a1256d19402"
     },
     {
       "path": "scripts/sync-benchmark-videos-to-canvas-state.ts",
@@ -13923,8 +13928,8 @@
     },
     {
       "path": "src/app/api/admin/agents/route.ts",
-      "bytes": 48857,
-      "sha256": "f9ffa3133f38145e055ee6c096b90e13a485f947e9da8b25c12b3c2929ce39d1"
+      "bytes": 48966,
+      "sha256": "25d1cf31bcc9081bc5ac83ee53edb56b04760bdc2968a0fa4e180e0ab3892a6f"
     },
     {
       "path": "src/app/api/admin/aiweb-import/route.ts",
@@ -24920,6 +24925,11 @@
       "path": "src/lib/server/project-registry.ts",
       "bytes": 8755,
       "sha256": "a61e9083701f6b41fcae6901d3698bc2343b80ed33966b7bf5c4da51d225892c"
+    },
+    {
+      "path": "src/lib/server/prompt-sync-push.ts",
+      "bytes": 1369,
+      "sha256": "2dd3131e4236f1455bb1ab9b2a84aef40a6b9f8f49e32a348f9e1a22a587c892"
     },
     {
       "path": "src/lib/server/published-configuration-preview.ts",
