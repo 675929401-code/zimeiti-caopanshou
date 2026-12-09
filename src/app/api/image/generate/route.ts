@@ -606,6 +606,20 @@ function explicitImageProviderRejection(status: number, raw: string): ImageReque
     return { source: "provider", code: "IMAGE_REFERENCE_REJECTED", upstreamStatus: status };
   }
   const code = String(structured?.code || structured?.type || payload?.code || "");
+  // 中转把供应商的确定性失败包装成通用 5xx 时，响应体仍会给出明确失败语义
+  // （如 secure-skill 网关的 "Upstream request failed"/"Upstream service
+  // temporarily unavailable"）。这类响应表示本次派发未产出图片，必须按确定性
+  // 拒绝处理；否则记录会停在 failed_unknown 并永久禁止重新提交（用户侧死锁）。
+  // 仅匹配明确的失败文案：不含 JSON 的裸 5xx、网关超时等仍保持 fail-closed。
+  if (status >= 500 && status <= 599
+    && /upstream (?:request )?(?:failed|service temporarily unavailable)|upstream service (?:is )?unavailable|no available (?:compatible )?accounts?/iu.test(message)) {
+    return {
+      source: "provider",
+      code: "IMAGE_UPSTREAM_REQUEST_REJECTED",
+      upstreamStatus: status,
+      providerConfirmedRejection: true,
+    };
+  }
   // bad_response_status_code：New API 系中转明确报告上游渠道返回非2xx（如 lconai 403 Forbidden），
   // 是确定性拒绝而非结果未知；漏列会把验证 canary 落成 unknown 并永久锁行、无法复测。
   if (message && /^(?:model_not_found|invalid_api_key|invalid_request_error|no_available_channel|bad_response_status_code)$/u.test(code)) {
