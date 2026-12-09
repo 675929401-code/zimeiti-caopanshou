@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "4a45ad963e9d480d3bd8ab0815b8f36764b455e812d6840ff8f4946188f9d898",
+  "sourceFingerprint": "7bab8df3b2978408dbb6296d984f616aba6af8981adf5801afb715a5660da122",
   "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
   "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "fileCount": 5989,
-  "totalBytes": 125519879,
+  "totalBytes": 125524515,
   "files": [
     {
       "path": ".cnb.yml",
@@ -33,8 +33,8 @@
     },
     {
       "path": ".engineering/chat-reliability-lock.v1.json",
-      "bytes": 23378,
-      "sha256": "53fb4f9e7d18c53eb8a741ddebfc418788c06f863bfdc99ff3cd986ca6afe877"
+      "bytes": 24216,
+      "sha256": "c4d624fdff3e9d67b3dde97f02fe3e3f46438da6942410960524217f2c784d01"
     },
     {
       "path": ".engineering/extraction-feature-lock.v1.json",
@@ -2639,7 +2639,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "74d9f28329aec472f25d0c84f82e1080baa25e078decf8b21b36a31170460eb4"
+      "sha256": "de4f6aa1b9a1380e55a4b44671765a2854d5654bc6876f1366c3c7db2c749497"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -15658,8 +15658,8 @@
     },
     {
       "path": "src/app/api/llm/handle-deep-thinking.ts",
-      "bytes": 16036,
-      "sha256": "242094aa49890117e4d9f4926a5ec6f5bcd115d61ada017d4c5dca878bb2ce5f"
+      "bytes": 17151,
+      "sha256": "fc75cb128d40a6dda963037e756c56a88989514c210701757fa987513e3078e2"
     },
     {
       "path": "src/app/api/llm/handle-image-gen.ts",
@@ -15768,8 +15768,8 @@
     },
     {
       "path": "src/app/api/partner/route.ts",
-      "bytes": 3383,
-      "sha256": "99734178a275124766c9e21c36ecfe165e5b7211903c3c60586242c496481198"
+      "bytes": 3460,
+      "sha256": "8a6d2bad6b6fbc93e462d99785991285b8b0595abf0c7096af725b3e74c486e7"
     },
     {
       "path": "src/app/api/payment/create/route.ts",
@@ -20978,8 +20978,8 @@
     },
     {
       "path": "src/contexts/app-context.tsx",
-      "bytes": 196620,
-      "sha256": "4a360bb82a35317a85bf239106258b1648d62901dba969723bf283ed616e3219"
+      "bytes": 199226,
+      "sha256": "26a88354dcb66eb4a78c61311bfd1c4a48bff1c2418bf032b36fcb61059e740c"
     },
     {
       "path": "src/contexts/chat-recovery-policy.ts",

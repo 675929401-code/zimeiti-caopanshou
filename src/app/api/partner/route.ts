@@ -14,7 +14,7 @@ async function account(req:NextRequest){
 }
 export async function GET(req:NextRequest){
   try{
-    const id=await account(req);if(!id)return privateReply({error:"请使用已绑定的会员账号登录"},403);
+    const id=await account(req);if(!id)return req.nextUrl.searchParams.get("mode")==="entry"?privateReply({enabled:false}):privateReply({error:"请使用已绑定的会员账号登录"},403);
     const rows=await operatorSites(id),q=req.nextUrl.searchParams,mode=q.get("mode") || "directory";
     if(mode==="entry")return privateReply({enabled:rows.length>0});
     if(!rows.length)return privateReply({error:"此账号未获代理工作台权限"},403);
