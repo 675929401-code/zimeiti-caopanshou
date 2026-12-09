@@ -5,11 +5,12 @@ import {
 } from "@/lib/structured-agent-output";
 import { createUserScopedWorkbenchStorage, readBrowserWorkbenchIdentity } from "@/lib/workbench-user-storage";
 import { parseStoryboardCanvasImport } from "@/lib/storyboard-canvas-bridge";
-import { STORYBOARD_DIRECTOR_PRODUCTION_CONTRACT_VERSION, type StoryboardDirectorInput, type StoryboardDirectorMode, type StoryboardVerifiedAssetBinding } from "@/lib/storyboard-director-protocol";
+import { normalizeStoryboardDirectorInput, STORYBOARD_DIRECTOR_PRODUCTION_CONTRACT_VERSION, type StoryboardDirectorInput, type StoryboardDirectorMode, type StoryboardVerifiedAssetBinding } from "@/lib/storyboard-director-protocol";
 import { parseStoryboardDirectorIntake } from "@/lib/storyboard-director-intake";
 import { collectStoryboardDirectorReferenceBindings } from "@/lib/storyboard-director-reference-verification";
 import { STORYBOARD_PERFORMANCE_CONTRACT_VERSION, storyboardPerformanceActivationTime } from "./storyboard-director-performance";
 import { buildStoryboardPromptDraftDetail } from "./storyboard-prompt-draft";
+import { buildPlainPromptDraftDetail, buildPlainPromptDraftDetailFromReply } from "./storyboard-plain-prompt-draft";
 
 export const AGENT_WORKBENCH_HANDOFF_SCHEMA_VERSION = "agent_workbench_handoff.v1";
 export const AGENT_WORKBENCH_HANDOFF_TTL_MS = 2 * 60 * 1_000;
@@ -109,8 +110,13 @@ export function readStoryboardIntakeSnapshotForMessage(
   for (let index = assistantIndex - 1; index >= 0; index -= 1) {
     if (messages[index].role !== "user") continue;
     const intake = parseStoryboardDirectorIntake(messages[index].content, { directorMode });
-    if (!intake || intake.missingFields.some(field => field.startsWith("duplicate:") || field.startsWith("invalid:")
-      || ["segmented_script", "animation_style", "aspect_ratio", "target_duration_seconds"].includes(field))) return undefined;
+    if (!intake || intake.missingFields.some(field => field.startsWith("duplicate:") || field === "segmented_script")) return undefined;
+    // 旧接收卡可能没有视觉资产模式/风格/时长；补默认值继续，禁止用缺失字段整条拒绝。
+    if (!intake.input.visual_asset_mode) intake.input.visual_asset_mode = "普通模式";
+    if (!intake.input.video_model_profile) intake.input.video_model_profile = "";
+    if (!intake.input.animation_style) intake.input.animation_style = "未指定（以回复提示词为准）";
+    if (!intake.input.aspect_ratio || /^invalid:/u.test(String(intake.missingFields.find(field => field.includes("aspect_ratio")) ?? ""))) intake.input.aspect_ratio = "16:9";
+    if (!Number.isFinite(Number(intake.input.target_duration_seconds)) || Number(intake.input.target_duration_seconds) <= 0) intake.input.target_duration_seconds = 10;
     return intake;
   }
   return undefined;
@@ -159,6 +165,23 @@ export function resolveStoryboardHandoffContract(
 }
 
 /** This gate permits manual draft conversion; it does not establish LLM completion. */
+/** 回复自身的段落标题可用于建立 Nth 段 ↔ Nth 卡映射；接收卡 script 未编号时用它补齐。 */
+function deriveReplyIntake(message: { content: string }, expectedInput?: StoryboardDirectorInput): StoryboardDirectorInput | undefined {
+  const headings = [...message.content.matchAll(/(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?(?:段落|分段|第)\s*(\d+)\s*(?:段)?(?:\*\*)?\s*[｜|:：\-—]?\s*([^\n]*)/gu)];
+  const narrations: string[] = [];
+  for (const match of headings) {
+    const raw = (match[2] ?? "").replace(/\*\*/gu, "").trim().replace(/^[:：\-—\s]+/u, "");
+    const narration = raw.match(/^【([^】]+)】/u)?.[1]?.trim() ?? raw.replace(/^原文(?:案)?\s*[:：]\s*/u, "").replace(/^【|】$/gu, "").trim();
+    if (narration) narrations.push(narration);
+  }
+  if (!narrations.length || narrations.length > 100) return undefined;
+  const base = (expectedInput ?? {}) as unknown as Record<string, unknown>;
+  return normalizeStoryboardDirectorInput({
+    ...base,
+    segmented_script: narrations.map((narration, index) => `${index + 1}.【${narration}】`).join("\n"),
+    visual_asset_mode: base.visual_asset_mode || "普通模式",
+  } as never);
+}
 export function buildHomepageStoryboardDraftDetail(message: {
   id: string;
   role: "user" | "assistant";
@@ -174,6 +197,17 @@ options: { previewAssetVerification?: boolean; referenceProjectId?: string; veri
   // Original-card matching and fresh media ownership remain separate checks.
   const promptDraft = buildStoryboardPromptDraftDetail(message, expectedInput);
   if (promptDraft) return promptDraft;
+  const plainPromptDraft = expectedInput
+    ? buildPlainPromptDraftDetail(message, expectedInput)
+    : buildPlainPromptDraftDetailFromReply(message);
+  if (plainPromptDraft) return plainPromptDraft;
+  // 接收卡是一个自然段、由导演自行拆段时，用回复自身的段落标题建立映射。
+  const derivedIntake = deriveReplyIntake(message, expectedInput);
+  if (derivedIntake) {
+    const derivedPromptDraft = buildStoryboardPromptDraftDetail(message, derivedIntake)
+      ?? buildPlainPromptDraftDetail(message, derivedIntake);
+    if (derivedPromptDraft) return derivedPromptDraft;
+  }
   const explicitFailure = /(?:最终结果|结果|终态).{0,12}(?:暂未确认|不明)|避免重复发送|禁止重复提交|RECONCILIATION_REQUIRED|RESULT_UNKNOWN|\[已终止\]|\[已停止接收[^\]]*\]|输出中断|网络中断|连接中断|^发送失败：/iu;
   if (explicitFailure.test(message.content)
     || /(?:error|failed|aborted|unknown|stopped|已停止|已终止|失败|中断)/iu.test(message.streamStatus || "")) return null;

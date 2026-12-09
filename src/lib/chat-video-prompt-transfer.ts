@@ -3,6 +3,7 @@ import { getCodeBlockPresentation, isPlaintextCodeLanguage } from './code-block-
 import { isLikelyVideoPrompt, type VideoTaskTransferPayload } from './video-task-transfer';
 import { parseStructuredAgentOutput } from './structured-agent-output';
 import { isChatPromptDeliveryMessageReady } from './chat-prompt-delivery-state';
+import { extractPlainPromptSections } from "./chat-plain-prompt-sections";
 
 const parser = new MarkdownIt({ html: false });
 
@@ -52,6 +53,16 @@ export function buildChatVideoPromptTransfer(text: string, codeBlockIndex?: numb
     if (purpose !== 'video-prompt' && !isLikelyVideoPrompt(`${context}\n${content}`, language)) continue;
     videoOrder++;
     candidates.push({ index, item: { order: videoOrder, prompt: content, label: `任务${videoOrder}`, title: context.replace(/^\s*#+\s*/u, '').trim() || `视频提示词 ${videoOrder}`, source: 'chat-code' } });
+  }
+  if (!candidates.length && codeBlockIndex === undefined && !fences.length) {
+    // 纯文本回复：按段落顺序逐条提取视频提示词（不要求参考素材、不要求代码围栏）。
+    const plain = extractPlainPromptSections(text);
+    if (plain?.length) {
+      for (const section of plain) {
+        videoOrder += 1;
+        candidates.push({ index: -1, item: { order: videoOrder, prompt: section.videoPrompt, label: `任务${videoOrder}`, title: section.narration || `视频提示词 ${videoOrder}`, source: "chat-code" } });
+      }
+    }
   }
   if (codeBlockIndex !== undefined && (!Number.isInteger(codeBlockIndex) || codeBlockIndex < 0 || codeBlockIndex >= fences.length)) return null;
   let selected = candidates;
