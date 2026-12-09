@@ -91,9 +91,9 @@ export function readPlainPromptDraft(
   originals: ReturnType<typeof parseSegmentedScript>,
 ): { segments: PlainSegment[]; assets: PlainAsset[] } | null {
   if (!originals.length || originals.length > 100) return null;
-  if (body.includes('```')) return null; // 围栏格式交给既有解析器
   if (/<!--|storyboard_director_/u.test(body)) return null;
   const lines = body.split(/\r\n?|\n/u);
+  let inFence = false;
   const segments: PlainSegment[] = [];
   const assets: PlainAsset[] = [];
   let currentIndex = 0;
@@ -146,6 +146,13 @@ export function readPlainPromptDraft(
   for (const rawLine of lines) {
     const line = rawLine.replace(/^\s*>\s?/u, '');
     const trimmed = line.trim();
+    if (/^(?:\x60{3,}|~{3,})/u.test(trimmed)) { inFence = !inFence; continue; }
+    if (inFence) {
+      if (currentAsset) currentAsset.body.push(trimmed);
+      else if (currentKind === 'image') imageBuffer.push(trimmed);
+      else if (currentKind === 'video') videoBuffer.push(trimmed);
+      continue;
+    }
     if (!trimmed) {
       if (currentKind === 'image') imageBuffer.push('');
       else if (currentKind === 'video') videoBuffer.push('');
