@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "d78a62cd81b203fe2f82bcab669f0aaeef4d77b370d44de97b3e334e2fa62712",
+  "sourceFingerprint": "ae360f788e5cc194a3cb358fccf8887d9b46d108105d57df29c0f11acef76942",
   "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
   "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
-  "fileCount": 5985,
-  "totalBytes": 125495419,
+  "fileCount": 5987,
+  "totalBytes": 125508862,
   "files": [
     {
       "path": ".cnb.yml",
@@ -33,8 +33,8 @@
     },
     {
       "path": ".engineering/chat-reliability-lock.v1.json",
-      "bytes": 22399,
-      "sha256": "c39db4fe87390e30d3f4f7aab8b7193c425042cff39553d9fb579332c3802372"
+      "bytes": 23378,
+      "sha256": "53fb4f9e7d18c53eb8a741ddebfc418788c06f863bfdc99ff3cd986ca6afe877"
     },
     {
       "path": ".engineering/extraction-feature-lock.v1.json",
@@ -2639,7 +2639,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "f3061f5531b27f67721c5b5ccd06ea3121231e828993205533c766022dd0762a"
+      "sha256": "2c96a7bb1fc334cec54a77f7a975206a79919f326e6d4e23f4b4e66c7dc09f93"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -3422,6 +3422,11 @@
       "sha256": "74ee9d16cd98e0a52c8c54ca9cba3c1173ea08d4ce7f3fe054d785c64c714f74"
     },
     {
+      "path": "scripts/backup-user-preferences.mjs",
+      "bytes": 8004,
+      "sha256": "1c6d8a001d237605df4461c9e2fc692037d22abe1443ad64e111d8f939aa278c"
+    },
+    {
       "path": "scripts/bip-config.ts",
       "bytes": 176,
       "sha256": "eb38d3f5843456ca952adfc55df98f90692229b67c3eb48e9ef069979bf2999c"
@@ -4095,6 +4100,11 @@
       "path": "scripts/ensure-local-backup.mjs",
       "bytes": 5125,
       "sha256": "681d9e4807b39cdf05d854a4a09f539ac7e86749e8a76ef315e63946294c52ce"
+    },
+    {
+      "path": "scripts/ensure-user-preferences-schema.mjs",
+      "bytes": 3296,
+      "sha256": "24dffc82c50a82c13dfca262b3ae236f279b86c1437eb4d2503f1d77754ba40d"
     },
     {
       "path": "scripts/evaluate-business-ip-positioning-quality.mjs",
@@ -19888,8 +19898,8 @@
     },
     {
       "path": "src/components/chat/message-content.tsx",
-      "bytes": 43345,
-      "sha256": "adf483a87394ca5ed42aba594916417649e45aa557c23a3c0ac996a2f473d34e"
+      "bytes": 43704,
+      "sha256": "089492ea87e2cafcd7835e5c900756e9e87fccb1e50cd9878524291e2fc945b2"
     },
     {
       "path": "src/components/chat/message-item.tsx",
@@ -22403,8 +22413,8 @@
     },
     {
       "path": "src/lib/agent-storyboard-prompt-draft.ts",
-      "bytes": 8462,
-      "sha256": "52277d330ae705646abbf2e465da6bf7e1abd64bfea308a3034a7287e0f6b4bf"
+      "bytes": 8950,
+      "sha256": "095cda5429912416a7a74371c2196a077c9034bf3afd7eb67596064521c09d14"
     },
     {
       "path": "src/lib/agent-workbench-handoff.ts",
@@ -22773,8 +22783,8 @@
     },
     {
       "path": "src/lib/chat-storyboard-prompt-draft.ts",
-      "bytes": 3166,
-      "sha256": "c4204d865671f3be6193f9eab63b85506d755b20c56f72695b53701417d84fc1"
+      "bytes": 3483,
+      "sha256": "3560d181fc55c6a7fecb9b61850d1f07be51c1efbbc8a729310cd16cfcd63d95"
     },
     {
       "path": "src/lib/chat-stream-watchdog.ts",

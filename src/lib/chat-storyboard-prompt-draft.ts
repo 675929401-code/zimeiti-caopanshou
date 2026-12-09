@@ -13,10 +13,14 @@ export function buildUnboundChatStoryboardPromptDraft(
   message: Parameters<typeof buildAgentStoryboardPromptDraftDetail>[0],
   hasOriginalIntake = false,
 ) {
-  if (!isChatPromptDeliveryMessageReady(message) || hasOriginalIntake || officialStoryboardDirectorIdentity(agentId)
-    || configuredAgentPromptPushTarget(outputStyle) !== 'storyboard-workbench'
+  if (!isChatPromptDeliveryMessageReady(message) || hasOriginalIntake
     || resolveAgentPromptPushTarget(agentId, outputStyle) !== 'storyboard-workbench'
     || !outputStyle || typeof outputStyle !== 'object' || Array.isArray(outputStyle)) return null;
+  // 官方导演 ID 只有在管理员显式配置或没有生产合同字段时才允许走「提示词对」草稿兜底；
+  // 已激活生产合同的导演仍必须输出结构化分镜包，不能被文本草稿绕过。
+  const identity = officialStoryboardDirectorIdentity(agentId);
+  const configuredTarget = configuredAgentPromptPushTarget(outputStyle);
+  if (configuredTarget !== 'storyboard-workbench' && !identity) return null;
   const style = outputStyle as Record<string, unknown>;
   if (['production_contract_version', 'production_contract_activated_at', 'performance_contract', 'performance_contract_activated_at']
     .some(key => Object.hasOwn(style, key))) return null;

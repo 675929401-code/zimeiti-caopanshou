@@ -211,10 +211,21 @@ function PromptBlock({ text, label, agentId, outputStyle }: { text: string; labe
         </div>
       </div>
       <div
-        className="relative px-2.5 py-2 text-[12.5px] leading-[1.55] whitespace-pre-wrap break-words text-[var(--card-foreground)] overflow-y-auto transition-[max-height] duration-300 ease-in-out"
+        className="relative px-3.5 py-3 text-[13px] leading-[1.8] break-words text-[var(--card-foreground)] overflow-y-auto transition-[max-height] duration-300 ease-in-out"
         style={{ maxHeight: collapsed && isLong ? '800px' : 'none' }}
       >
-        {text}
+        {(() => {
+          const paragraphs = text.split(/\n{2,}/u);
+          return paragraphs.map((paragraph, index) => (
+            <p
+              key={index}
+              className="whitespace-pre-wrap break-words"
+              style={{ marginBottom: index === paragraphs.length - 1 ? 0 : '0.65em' }}
+            >
+              {paragraph}
+            </p>
+          ));
+        })()}
         <button
           onClick={handleCopy}
           className="absolute bottom-1.5 right-1.5 p-1 rounded-md text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] transition-colors opacity-60 hover:opacity-100"

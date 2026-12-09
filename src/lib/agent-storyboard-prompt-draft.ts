@@ -34,7 +34,8 @@ function read(text: string): AgentStoryboardPromptDraft['segments'] | null {
   if (!fences.length || fences.length % 2 || fences.length > 200) return null;
   const segments: AgentStoryboardPromptDraft['segments'] = [];
   let end = 0;
-  let pending: { prompt: string; context: string } | undefined;
+  // 提示词块可能是「生图→视频」，也可能是「视频→生图」；按相邻异类配对，不假定顺序。
+  let pending: { kind: 'image' | 'video'; prompt: string; context: string } | undefined;
   for (const fence of fences) {
     if (!fence.map || fence.level !== 0 || !['', 'text', 'txt', 'prompt'].includes(fence.info.trim().toLowerCase())) return null;
     const [startLine, endLine] = fence.map;
@@ -48,9 +49,17 @@ function read(text: string): AgentStoryboardPromptDraft['segments'] | null {
     const kind = label(context);
     const prompt = text.slice(offsets[startLine + 1], offsets[endLine - 1]);
     if (!prompt.trim() || prompt.length > 50000) return null;
-    if (kind === 'image' && !pending) pending = { prompt, context };
-    else if (kind === 'video' && pending) {
-      segments.push({ source_index: segments.length + 1, narration: [pending.context.trim(), context.trim()].filter(Boolean).join('\n\n'), image_prompt: pending.prompt, video_prompt: prompt });
+    const cleanContext = context.replace(/^[\s\S]*(?:\n|^)/u, (match) => match).trim();
+    if (!pending) pending = { kind: kind!, prompt, context: cleanContext };
+    else if (pending.kind !== kind) {
+      const imageBlock = kind === 'image' ? { prompt, context: cleanContext } : pending;
+      const videoBlock = kind === 'video' ? { prompt, context: cleanContext } : pending;
+      segments.push({
+        source_index: segments.length + 1,
+        narration: [imageBlock.context.trim(), videoBlock.context.trim()].filter(Boolean).join('\n\n'),
+        image_prompt: imageBlock.prompt,
+        video_prompt: videoBlock.prompt,
+      });
       pending = undefined;
     } else return null;
     end = offsets[endLine];
