@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "f697900dd949c2955f277fa2eed55e218fbb17a3752c3d9196dc7a7eb86ff423",
+  "sourceFingerprint": "4ec99942566c24ab97d3f27139796d4aee5f331affa5cf759509c4acf92c4fe6",
   "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
   "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "fileCount": 5991,
-  "totalBytes": 125547400,
+  "totalBytes": 125547885,
   "files": [
     {
       "path": ".cnb.yml",
@@ -22778,8 +22778,8 @@
     },
     {
       "path": "src/lib/chat-plain-prompt-sections.ts",
-      "bytes": 3329,
-      "sha256": "e1ebfbbb4aedcc2352a0fdf64fc507aaee02dba7eaf47b47cd7c33a49f80d337"
+      "bytes": 3557,
+      "sha256": "28d7c934638f85506b1cbc9ee94a82c15d0f91359d11680e097af528ec3c364b"
     },
     {
       "path": "src/lib/chat-prompt-delivery-state.ts",
@@ -25668,8 +25668,8 @@
     },
     {
       "path": "src/lib/storyboard-plain-prompt-draft.ts",
-      "bytes": 14143,
-      "sha256": "bb673627c6f14f659a86e23bfff0648e3869983b9b35cd7e880c9944e2006fdf"
+      "bytes": 14400,
+      "sha256": "dcf8730ea470fc0b64747cf5c10583a8e0767653469a8dce552821f051c7e981"
     },
     {
       "path": "src/lib/storyboard-preferences.ts",

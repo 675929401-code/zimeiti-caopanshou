@@ -41,8 +41,11 @@ export function extractPlainPromptSections(text: string): PlainPromptSection[] |
     imageBuffer = [];
     videoBuffer = [];
   };
+  let inFence = false;
   for (const rawLine of text.split(/\r\n?|\n/u)) {
     const line = rawLine.trim();
+    if (/^(?:\x60{3,}|~{3,})/u.test(line)) { inFence = !inFence; continue; }
+    if (inFence) { if (kind === 'image') imageBuffer.push(line); else if (kind === 'video') videoBuffer.push(line); continue; }
     if (!line) {
       if (kind === 'image') imageBuffer.push('');
       else if (kind === 'video') videoBuffer.push('');
