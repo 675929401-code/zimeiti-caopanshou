@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "4ec99942566c24ab97d3f27139796d4aee5f331affa5cf759509c4acf92c4fe6",
+  "sourceFingerprint": "c27340f682e4a3c0510d1cdfc116864fc097ab7a83e8123b4255871e8fca19a4",
   "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
   "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "fileCount": 5991,
-  "totalBytes": 125547885,
+  "totalBytes": 125548758,
   "files": [
     {
       "path": ".cnb.yml",
@@ -15603,8 +15603,8 @@
     },
     {
       "path": "src/app/api/image/generate/route.ts",
-      "bytes": 142033,
-      "sha256": "35391f268e8ea9a8e63ef1cb1b765836168f9ff76969161acba6e3f0ab8650e1"
+      "bytes": 142906,
+      "sha256": "4695d76fccfe75dc24be85af8fbef535ba894120ffa6fcef13196e2cd10e290d"
     },
     {
       "path": "src/app/api/image/status/route.ts",
