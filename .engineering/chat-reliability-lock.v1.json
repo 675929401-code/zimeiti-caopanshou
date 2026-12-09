@@ -29,7 +29,8 @@
     "reviewedChatModelPoolErrors20261203": "Use the configured network proxy, preserve do-not-replay behavior, and surface verified model rejection or upstream 503 at the originating message.",
     "reviewedDeepThinkingToggle20261208": "User request 2026-12-08: add a per-agent deep-thinking toggle in the chat header, persist the user choice per user x agent (server-side), and add an admin per-agent default switch. Reviewed diff in chat-view.tsx only: new preference state/effects, send-time deepThinking value for non-free agents, and header toggle/reset controls. No streaming, error classification, unknown-outcome, idempotency, settlement or reasoning-panel logic changed. Six affected zero-network chat regressions passed (thinking lifecycle, output presentation, submitted outcome, agent identity, llm preflight, typewriter lock). Manual single-file digest replacement; all other protected paths unchanged.",
     "reviewedPromptPushFallback20261209": "User request 2026-12-09: make 3D storyboard director prompt-pair replies importable into 分镜编排, allow both image/video block orders, and tidy prompt-block typography. Reviewed diff limited to three protected files: message-content.tsx (prompt block paragraph layout), chat-storyboard-prompt-draft.ts (official director fallback only when no production contract), agent-storyboard-prompt-draft.ts (adjacent opposite-kind pairing). No streaming, billing, idempotency, error or settlement logic touched. Real production replies re-parsed as draft; six chat zero-network regressions and the storyboard prompt-draft verifier rerun; manual digest replacement only for these three paths.",
-    "reviewedThinkingLivePreview20261209": "User request 2026-12-09: thinking content must stream live instead of waiting for settlement. Change emits non-billed thinking_preview / answer_preview SSE deltas with reset events before the settled replay, and the client renders them while streaming. Billing, settlement, idempotency, persistence, error handling and delivery headers unchanged; preview text is never billed nor persisted. Verified with typecheck, chat regressions and browser acceptance; manual digest replacement limited to handle-deep-thinking.ts and app-context.tsx."
+    "reviewedThinkingLivePreview20261209": "User request 2026-12-09: thinking content must stream live instead of waiting for settlement. Change emits non-billed thinking_preview / answer_preview SSE deltas with reset events before the settled replay, and the client renders them while streaming. Billing, settlement, idempotency, persistence, error handling and delivery headers unchanged; preview text is never billed nor persisted. Verified with typecheck, chat regressions and browser acceptance; manual digest replacement limited to handle-deep-thinking.ts and app-context.tsx.",
+    "reviewedPlainPromptPush20261209": "User request 2026-12-09: restore 分镜工作台 push menu and make 文档-video prompt handoff work for plain-text director replies. Changes: (1) storyboard handoff icon opens a single-option dropdown (推送到分镜工作台) instead of direct push; (2) chat-video-prompt-transfer falls back to ordered plain-text segment extraction when no code fences exist. Parsing is read-only: no generation, no billing, no persistence changes; mode mapping comes from the unchanged intake contract. Reviewed digest replacement limited to these two protected files; typecheck plus chat regressions must pass before deployment."
   },
   "basis": {
     "channelProbeReceipt": ".codex-evidence/chat-reliability-20261029/channel-once.json",
@@ -181,7 +182,7 @@
     },
     {
       "path": "src/lib/chat-video-prompt-transfer.ts",
-      "sha256": "4845ea307e3f3e80753ebcc6899725de1dd533d782f6b42dc642fb5652ac673a"
+      "sha256": "228ae8862e88753ce6594d19fd6f526fe2c8c72e7df942c4ffb3d28bbb1d5128"
     },
     {
       "path": "src/lib/chat-storyboard-prompt-draft.ts",
@@ -201,7 +202,7 @@
     },
     {
       "path": "src/components/chat/structured-storyboard-handoff.tsx",
-      "sha256": "7078aa44780356429cfeffa9611c246163a34d19287df4cf0668c0fdd2c582db"
+      "sha256": "31ddfc7948d0bc1ab16e72428228c86ba3af6553a22f49d9d8963350ee8a9907"
     },
     {
       "path": "src/components/chat/storyboard-verified-message.tsx",
@@ -272,6 +273,10 @@
     {
       "reference": "User requests 2026-12-09: live thinking display + proactive optimizations",
       "scope": "Live thinking/answer preview streaming; guest partner entry returns enabled=false; digests manually resealed after regression."
+    },
+    {
+      "reference": "User requests 2026-12-09: 纯文本回复推送分镜工作台，四格改下拉框",
+      "scope": "Plain-text segment extraction + storyboard dropdown; two protected digests manually resealed after regression."
     }
   ]
 }

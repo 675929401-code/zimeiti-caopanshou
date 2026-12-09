@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "7bab8df3b2978408dbb6296d984f616aba6af8981adf5801afb715a5660da122",
+  "sourceFingerprint": "f697900dd949c2955f277fa2eed55e218fbb17a3752c3d9196dc7a7eb86ff423",
   "assetManifestSha256": "45fd0334c6802f0bba40ac0f444e567a42e7e7cb4b406da7611ff7d00adbe3b8",
   "assetDigest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
   "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
-  "fileCount": 5989,
-  "totalBytes": 125524515,
+  "fileCount": 5991,
+  "totalBytes": 125547400,
   "files": [
     {
       "path": ".cnb.yml",
@@ -33,8 +33,8 @@
     },
     {
       "path": ".engineering/chat-reliability-lock.v1.json",
-      "bytes": 24216,
-      "sha256": "c4d624fdff3e9d67b3dde97f02fe3e3f46438da6942410960524217f2c784d01"
+      "bytes": 25123,
+      "sha256": "162b4222fccac72eaae241763b8907ee6052cf0ac501db0d12d688cfa6b4aed5"
     },
     {
       "path": ".engineering/extraction-feature-lock.v1.json",
@@ -19938,8 +19938,8 @@
     },
     {
       "path": "src/components/chat/structured-storyboard-handoff.tsx",
-      "bytes": 7063,
-      "sha256": "7078aa44780356429cfeffa9611c246163a34d19287df4cf0668c0fdd2c582db"
+      "bytes": 7844,
+      "sha256": "31ddfc7948d0bc1ab16e72428228c86ba3af6553a22f49d9d8963350ee8a9907"
     },
     {
       "path": "src/components/chat/use-code-block-controls.ts",
@@ -22423,8 +22423,8 @@
     },
     {
       "path": "src/lib/agent-workbench-handoff.ts",
-      "bytes": 23734,
-      "sha256": "c5be25b640a80e13ff7146f15ecf1ca44224be9034c78f198bbc77397893146e"
+      "bytes": 26325,
+      "sha256": "e2fb68fd24c86575023e44285b80d7940c4589250cba82e4913b3df81e2504f1"
     },
     {
       "path": "src/lib/ai-video-page-capabilities.ts",
@@ -22777,6 +22777,11 @@
       "sha256": "a489f481ae9333a33d44b007447531eda713508f2ebb0f5022032000fbc4288d"
     },
     {
+      "path": "src/lib/chat-plain-prompt-sections.ts",
+      "bytes": 3329,
+      "sha256": "e1ebfbbb4aedcc2352a0fdf64fc507aaee02dba7eaf47b47cd7c33a49f80d337"
+    },
+    {
       "path": "src/lib/chat-prompt-delivery-state.ts",
       "bytes": 856,
       "sha256": "1a3ac62fb095e077000ccdcdcc18d66868d2281c043659395fad803835de18fa"
@@ -22798,8 +22803,8 @@
     },
     {
       "path": "src/lib/chat-video-prompt-transfer.ts",
-      "bytes": 5260,
-      "sha256": "4845ea307e3f3e80753ebcc6899725de1dd533d782f6b42dc642fb5652ac673a"
+      "bytes": 5902,
+      "sha256": "228ae8862e88753ce6594d19fd6f526fe2c8c72e7df942c4ffb3d28bbb1d5128"
     },
     {
       "path": "src/lib/chunk-load-error.ts",
@@ -25508,8 +25513,8 @@
     },
     {
       "path": "src/lib/storyboard-canvas-bridge.ts",
-      "bytes": 21096,
-      "sha256": "e2192194da5cec61eb9956c7cfad6c15070d95cb20490d33b9a504aaba08eb27"
+      "bytes": 21588,
+      "sha256": "9d6145e582613b85ee775a95baf1ae113daf66494d50e4afcc25d6ae3ff4d94a"
     },
     {
       "path": "src/lib/storyboard-chain-contract.ts",
@@ -25660,6 +25665,11 @@
       "path": "src/lib/storyboard-local-video-cache.ts",
       "bytes": 28797,
       "sha256": "8b454f74146e3f2b6cfe48d35ade6126479ca734fa9d055ca9278682711ddef0"
+    },
+    {
+      "path": "src/lib/storyboard-plain-prompt-draft.ts",
+      "bytes": 14143,
+      "sha256": "bb673627c6f14f659a86e23bfff0648e3869983b9b35cd7e880c9944e2006fdf"
     },
     {
       "path": "src/lib/storyboard-preferences.ts",

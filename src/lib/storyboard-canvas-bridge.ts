@@ -43,6 +43,7 @@ import { StoryboardVisualAssetPlanSchema } from "@/lib/storyboard-workbench";
 import type { StoryboardPerformancePlan } from "./storyboard-director-performance";
 import { parseStoryboardPromptDraftImport } from "./storyboard-prompt-draft";
 import { parseAgentStoryboardPromptDraftImport } from "./agent-storyboard-prompt-draft";
+import { parsePlainPromptDraftImport } from "./storyboard-plain-prompt-draft";
 import type { StoryboardExecutionMode } from "./storyboard-chain-contract";
 import { storyboardExecutionModeFromIntake } from "./storyboard-creation-mode";
 
@@ -188,6 +189,12 @@ export function parseStoryboardCanvasImport(
   if (manualDraft) {
     if (options.expectedInput || options.requiredContractVersion !== undefined || options.requirePerformancePlan === true) return null;
     return manualDraft;
+  }
+  const plainDraft = parsePlainPromptDraftImport(value);
+  if (plainDraft) {
+    if (options.requiredContractVersion !== undefined || options.requirePerformancePlan === true) return null;
+    if (options.expectedInput && JSON.stringify(normalizeStoryboardDirectorInput(options.expectedInput)) !== JSON.stringify(normalizeStoryboardDirectorInput(plainDraft.originalInput))) return null;
+    return plainDraft;
   }
   const promptDraft = parseStoryboardPromptDraftImport(value);
   if (promptDraft) {

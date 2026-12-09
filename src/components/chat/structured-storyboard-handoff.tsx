@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 
-import { LayoutGrid } from "lucide-react";
+import { ChevronDown, LayoutGrid } from "lucide-react";
 import { useApp } from "@/contexts/app-context";
 import {
   saveAgentWorkbenchHandoffForNewWindow,
@@ -26,6 +26,7 @@ export function StructuredStoryboardHandoff({ message, conversationId, ownerUser
   const { state } = useApp();
 
   const [notice, setNotice] = useState("");
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const stateRef = useRef(state); stateRef.current = state;
@@ -95,12 +96,24 @@ export function StructuredStoryboardHandoff({ message, conversationId, ownerUser
   if (!required && unavailable) return null;
 
   if (variant === "icon") return (
-    <span className="inline-flex items-center gap-1" data-testid="chat-storyboard-film-handoff">
-      <button type="button" onClick={handleImport} disabled={Boolean(unavailable)}
-        className="chat-message-action p-1 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        title={unavailable || "推送至分镜工作台"} aria-label="推送至分镜工作台">
+    <span className="relative inline-flex items-center gap-1" data-testid="chat-storyboard-film-handoff"
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+      <button type="button" onClick={() => setOpen(value => !value)} disabled={Boolean(unavailable)}
+        aria-expanded={open} aria-haspopup="menu"
+        className="chat-message-action inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        title={unavailable || "创作工具"} aria-label="创作工具">
         <LayoutGrid className="w-3.5 h-3.5" />
+        <ChevronDown className={open ? "w-3 h-3 rotate-180" : "w-3 h-3"} />
       </button>
+      {open && !unavailable && (
+        <div role="menu" className="absolute left-0 top-full z-20 mt-1 w-max rounded-md border border-[var(--border)] bg-[var(--card)] p-1 shadow-md">
+          <button type="button" role="menuitem"
+            className="rounded px-3 py-2 text-sm hover:bg-[var(--muted)]"
+            onClick={() => { setOpen(false); void handleImport(); }}>
+            推送到分镜工作台
+          </button>
+        </div>
+      )}
       {notice && <span className={styles.notice} role="status">{notice}</span>}
     </span>
   );
