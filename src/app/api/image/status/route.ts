@@ -8,6 +8,7 @@ import {
   getImageRequestRejection,
   getImageRejectionBillingRelease,
   ImageRequestRejectedError,
+  storyboardImageClosure,
   type ImageExactlyOnceRecord,
 } from "@/lib/image-exactly-once";
 import {
@@ -68,6 +69,19 @@ function resumeInput(record: Awaited<ReturnType<DatabaseImageExactlyOnceStore["g
 }
 
 export async function GET(request: NextRequest) {
+  return imageStatus(request, false);
+}
+
+export async function POST(request: NextRequest) {
+  if (request.nextUrl.searchParams.get("surface") !== "storyboard-workbench"
+    || request.nextUrl.searchParams.get("action") !== "stop"
+    || request.headers.get("X-Storyboard-Action") !== "stop") {
+    return response({ error: "请从分镜工作台操作原任务" }, 400);
+  }
+  return imageStatus(request, true);
+}
+
+async function imageStatus(request: NextRequest, stop: boolean) {
   return withAuth(request, async (user, authenticatedDb) => {
 
   const clientIdempotencyKey = request.nextUrl.searchParams.get("clientIdempotencyKey")?.trim() || "";
@@ -82,6 +96,7 @@ export async function GET(request: NextRequest) {
       ...(storyboardOnly ? {
         acceptRecord: async (candidate: ImageExactlyOnceRecord) => {
           const savedSurface = candidate.requestSnapshot?.surface;
+          if (stop) return savedSurface === "storyboard-workbench";
           if (savedSurface !== undefined && savedSurface !== null) return savedSurface === "storyboard-workbench";
           // Older receipts without a source are covered by their existing image permission.
           const permission = await readMemberPermissionSnapshot(user.id, { knownRole: user.role });
@@ -123,6 +138,29 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    if (storyboardOnly && storyboardImageClosure(record, stop)) {
+      const closed = await store.closeStoryboardAttempt(record, user.id, stop);
+      record = closed || await store.get({ userId: user.id, clientIdempotencyKey, clientTraceId,
+        acceptRecord: candidate => candidate.requestSnapshot?.surface === "storyboard-workbench" }) || record;
+    }
+    if (stop && storyboardOnly && (record.providerDispatchReceipt || record.providerSubmissionReceipt)
+      && !record.response && record.state === "intent") {
+      // The image protocols here have no acknowledged upstream cancellation.
+      // Return only state. Leave delivery, expiry and reconciliation to the
+      // existing worker and normal status checks for the same owner.
+      return response({ success: true, state: "processing", stopDisposition: "tracking",
+        canRecover: false, canResubmit: false, sameKeyCanResubmit: false,
+        message: "已停止前台等待。原单已发出，尚未确认取消。成功交付后按原单结算，可在历史中查看。",
+        updatedAt: record.updatedAt });
+    }
+    if (record.state !== "completed" && record.requestSnapshot?.surface === "storyboard-workbench"
+      && !getImageRequestRejection(record) && Date.now() - Date.parse(record.createdAt) >= 15 * 60_000) {
+      const expired = await getSupabaseClient().rpc("expire_storyboard_image_v1", { p_actor: user.id, p_record: record.recordId });
+      if (expired.error) throw new Error("STORYBOARD_TIMEOUT_CHECK_FAILED");
+      if (expired.data === true) {
+        record = await store.get({ userId: user.id, clientIdempotencyKey, clientTraceId }) || record;
+      }
+    }
     if ((record.state === "intent" || record.state === "failed_unknown")
       && !record.response
       && parseImageFailureRequestSnapshot(record.requestSnapshot)

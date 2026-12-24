@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE } from "../src/lib/storyboard-workspace-access";
 import ts from "typescript";
 import { storyboardFirstThreeViewInput, buildStoryboardThreeViewPrompt } from "../src/lib/storyboard-visual-asset-three-view";
 import { storyboardReferenceImageSettings } from "../src/lib/storyboard-visual-asset-workspace";
@@ -36,6 +37,7 @@ function harness(failFirst = false) {
   const candidates: unknown[] = [];
   let uuid = 0, saveCalls = 0;
   const globals = {
+    STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE,
     contextReadyRef: {current:true}, navigationRef: {current:false}, scopeMountedRef:{current:true}, referenceOnly: false, token: "nonsecret-fixture-token", userId: "fixture-user", referenceImageModel: model, referenceImageSelectionIssue: "", referenceImageResolution: "1K",
     initialReferenceBlockedRef: { current: new Set<string>() }, imageDownloadOwnerRef: { current: "fixture-user\0nonsecret-fixture-token" },
     readReferenceImageSettings: storyboardReferenceImageSettings, storyboardFirstThreeViewInput, buildStoryboardThreeViewPrompt,
@@ -68,7 +70,7 @@ function harness(failFirst = false) {
   vm.runInContext(singleCode, context);
   vm.runInContext(batchCode, context);
   const callbacks = context as unknown as { generateVisualAsset(input: Input, batch?: unknown): Promise<unknown>; generateVisualAssets(inputs: Input[]): Promise<unknown[]> };
-  const batch = { runId: run.id, modelId: model.id, resolution: "1K", ratio: "16:9", price: 0.4, inputs: new Map([[person.planId, JSON.stringify(storyboardFirstThreeViewInput(person))]]), started: new Set<string>() };
+  const batch = { runId: run.id, modelId: model.id, resolution: "1K", ratio: "16:9", price: 0.4, referenceUnitPrice: 0, inputs: new Map([[person.planId, JSON.stringify(storyboardFirstThreeViewInput(person))]]), started: new Set<string>() };
   return { model, run, globals, callbacks, batch, posts, pendingWrites, errors, confirms, candidates, saveEntered,
     release: () => { assert.ok(releaseSave, "must actually pause in real callback's awaited save"); releaseSave(true); },
     saveCalls: () => saveCalls,
@@ -87,7 +89,7 @@ async function main() {
     const h = harness();
     h.globals.visualAssetBatchRef.current = h.batch;
     const running = h.callbacks.generateVisualAsset(person, h.batch);
-    await h.saveEntered;
+    await Promise.race([h.saveEntered, running.then(() => assert.fail(h.errors.join(" / ") || "callback exited before the first save"))]);
     assert.equal(h.batch.started.has(person.planId), true, `${scenario.name}: batch admission must have passed before await gap`);
     scenario.mutate(h);
     h.release();
@@ -101,7 +103,7 @@ async function main() {
     const h = harness();
     h.globals.visualAssetBatchRef.current = h.batch;
     const running = h.callbacks.generateVisualAsset(person, h.batch);
-    await h.saveEntered;
+    await Promise.race([h.saveEntered, running.then(() => assert.fail(h.errors.join(" / ") || "callback exited before the first save"))]);
     h.release();
     assert.ok(await running);
     assert.equal(h.posts.length, 1);
@@ -117,7 +119,7 @@ async function main() {
   {
     const h = harness(true);
     const running = h.callbacks.generateVisualAssets([person, dog]);
-    await h.saveEntered;
+    await Promise.race([h.saveEntered, running.then(() => assert.fail(h.errors.join(" / ") || "callback exited before the first save"))]);
     h.release();
     const results = await running;
     assert.equal(results.length, 1);

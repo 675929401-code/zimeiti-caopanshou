@@ -112,6 +112,21 @@ async function main() {
     const textMessages = textBody.messages as Array<Record<string, unknown>>;
     assert.equal(textMessages[0]?.content, "A sunrise over a calm lake.", "VEO text mode must not silently attach stale images.");
 
+    const beforeFlash = requests.length;
+    const flash = { ...config, model_name: "omni-1.2-flash", duration_seconds: 8, api_protocol_config: { max_reference_images: 7 } };
+    const sevenImages = Array.from({ length: 7 }, (_, index) => `https://cdn.example.com/ref-${index}.png`);
+    await submitVideoTask(flash, { prompt: "Offline Omni", imageUrls: sevenImages, duration: 12, aspectRatio: "9:16", resolutionTier: "1080p" });
+    const flashBody = requests[beforeFlash]?.body;
+    assert.deepEqual(flashBody?.generationConfig, { videoConfig: { aspectRatio: "9:16", duration: 12, resolution: "1080p" } });
+    const flashMessages = flashBody?.messages as Array<{ content: Array<{ type: string }> }>;
+    assert.equal(flashMessages[0].content.filter(item => item.type === "image_url").length, 7);
+    const portrait = { ...config, model_name: "veo_3_1_i2v_s", api_protocol_config: { max_reference_images: 2 } };
+    await submitVideoTask(portrait, { prompt: "Offline frames", duration: 8, aspectRatio: "16:9", imageUrl: sevenImages[0], lastFrameUrl: sevenImages[1] });
+    assert.equal(requests.at(-1)?.body?.model, "veo_3_1_i2v_s");
+    assert.equal(requests.at(-1)?.body?.mode, "image");
+    await submitVideoTask({ ...config, model_name: "veo_fast" }, { prompt: "Offline portrait", duration: 8, aspectRatio: "9:16", resolutionTier: "720p" });
+    assert.deepEqual(requests.at(-1)?.body?.generationConfig, { videoConfig: { aspectRatio: "9:16" } });
+
     const imageConfig: VideoModelConfig = {
       ...config,
       id: "flow-veo-i2v-fast",

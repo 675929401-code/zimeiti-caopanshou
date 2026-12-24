@@ -120,6 +120,17 @@ const nextConfig: NextConfig = {
   // These two public sections were retired from the Manju workbench. Keep the
   // former URLs useful by sending saved bookmarks straight to the workbench.
   redirects: async () => [
+    // Resolve local HTML bookmarks to the built-in studio. Keep the separate
+    // service's public routes, APIs and assets on their existing rewrite.
+    ...(process.env.VOICE_PLATFORM_PORT ? [] : [{
+      source: '/voice-platform',
+      has: [
+        { type: 'host' as const, value: '(?:127[.]0[.]0[.]1|localhost)' },
+        { type: 'header' as const, key: 'accept', value: '.*text/html.*' },
+      ],
+      destination: '/voice-studio/workspace',
+      permanent: false,
+    }]),
     { source: '/publish-center/native', destination: '/publish-center', permanent: false },
     // Exact retired publishing UI entries only. Keep native assets and APIs
     // on the existing rewrite so stored receipts and service calls still work.

@@ -186,10 +186,9 @@ for (const route of [
 ]) {
   assert.ok(agentSource.includes(route), `Agent should expose ${route}`);
 }
-const handoffSource = readFileSync(join(root, "src/lib/agent-workbench-handoff.ts"), "utf8");
 assert.ok(agentSource.includes("buildHomepageStoryboardDraftDetail(originalMessage"));
-assert.ok(handoffSource.includes('result.kind !== "storyboard_director"'));
-assert.ok(handoffSource.includes('result.source !== "stable_json"'));
+assert.equal(buildHomepageStoryboardDraftDetail(draftMessage, fixturePackage().input)?.source, "stable_json");
+assert.equal(buildHomepageStoryboardDraftDetail({ ...draftMessage, content: JSON.stringify({ ...fixturePackage(), artifact_type: "other_tool" }) }, fixturePackage().input)?.source === "stable_json", false);
 
 assert.ok(storyboardSource.includes('readAgentWorkbenchHandoffAcrossTabs("storyboard-workbench"'));
 assert.ok(storyboardSource.includes('data-testid="agent-storyboard-handoff-confirm"'));

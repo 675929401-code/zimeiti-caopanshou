@@ -1,21 +1,41 @@
 "use client";
-import { costMarkupFromMargin } from "@/lib/text-model-pricing";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { removeModelRow, type RemovalNotice } from "./admin/model-row-removal";
+import { ArrowUpDown, ArrowUpRight, AudioLines, Ellipsis, FileText, Image as ImageIcon, ListFilter, MessageCircle, Plus, Search, Video, X } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { CatalogColumns, ChannelTitle, ModelCatalogRow } from "./admin/model-catalog-row";
+import { catalogIdentity } from "./admin/model-catalog-display";
+import { ModelBadge } from "./model-badge";
+import styles from "./admin/model-catalog.module.css";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { modelMutationAttempt, type ModelMutationAttempt } from "@/components/admin/model-mutation-request";
 import UnifiedModelDialog from "./unified-model-dialog";
 import { ModelExchangePanel } from "@/components/admin/model-exchange-panel";
 import { isExchangeType, portableExchangeRow } from "@/lib/model-exchange";
-import AdminVideoValidationDialog from "./admin-video-validation-dialog";
-import AdminImageValidationDialog from "./admin-image-validation-dialog";
 import PlatformConfigurationReleasePanel from "./admin/PlatformConfigurationReleasePanel";
 import ModelCandidateNotice, { type ModelCandidateNoticeState } from "./admin/ModelCandidateNotice";
 import { readModelCandidateReceipt, modelCandidateRequestUncertain, modelCandidateSaveMessage } from "./admin/model-candidate-receipt";
-import { modelConnectionSummary, formatModelPrice } from "@/lib/model-connection-summary";
+import { modelConnectionSummary, modelRelayChannelLetter } from "@/lib/model-connection-summary";
 import { getVideoBillingUnit } from "@/lib/video-model-capabilities";
 import { normalizeDisplayText } from "@/lib/display-normalization";
 
 // ── 模型类型定义 ──
 type ModelType = "drawing" | "text" | "video" | "extract";
+
+function modelCatalogChannel(model: UnifiedModel) {
+  const connection = modelConnectionSummary(model.api_endpoint || model.proxy_url || model.endpoint || "", model.api_protocol_config);
+  const letter = modelRelayChannelLetter(connection.host);
+  if (letter) return {
+    id: letter, rank: letter.charCodeAt(0), label: `渠道 ${letter}`,
+    name: connection.provider.replace(/ · 渠道[A-Z]$/u, ""),
+  };
+  if (connection.kind === "relay" || connection.kind === "hosted") {
+    return { id: connection.host, rank: 100, label: connection.provider, name: "" };
+  }
+  if (connection.kind === "official") return { id: "official", rank: 110, label: "官方直连", name: "" };
+  if (connection.kind === "selfhost") return { id: "selfhost", rank: 120, label: "本机自部署", name: "" };
+  return { id: "unconfigured", rank: 130, label: "待配置渠道", name: "" };
+}
 
 // ── 插件项定义（用于插件选择器） ──
 interface PluginItem {
@@ -31,7 +51,10 @@ interface PluginItem {
   price_unit: string;
 }
 
-interface UnifiedModel {
+export interface UnifiedModel {
+  duration_seconds?: number;
+  supports_image_input?: boolean;
+  requires_image?: boolean;
   validation?: {
     passed: boolean;
     fingerprint_current: boolean;
@@ -50,6 +73,8 @@ interface UnifiedModel {
   description?: string;
   is_active: boolean;
   is_hidden?: boolean;
+  setup_issue?: string;
+  dedicated_config?: boolean;
   sort_order: number;
   // 计费
   billing_mode?: string;
@@ -108,66 +133,26 @@ interface UnifiedModel {
   file_parsing?: string;
 }
 
-interface VideoChannelHealthView {
-  channelId: string;
-  isHealthy: boolean;
-  healthRecorded: boolean;
-  totalRequests: number;
-  successRate: number;
-  circuitState: "healthy" | "open" | "canary_ready" | "unverified";
-  productionBlocked: boolean;
-  consecutiveFailures: number;
-  lastFailAt: string | null;
-  lastError: string;
-  lastErrorCode: string;
-  updatedAt: string | null;
-  recoveryEligibleAt: string | null;
-  recoveryCanaryEligible: boolean;
-  recoveryKey: string | null;
-}
-
-interface CredentialHealthItem {
-  credentialId: string;
-  modelId: string;
-  modelName: string;
-  kind: "image" | "text" | "video";
-  purpose: string;
-  provider: string;
-  configured: boolean;
-  storageMode: "isolated_binding" | "server_reference" | "legacy_restricted" | "missing";
-  storageLabel: string;
-  bindingUpdatedAt: string | null;
-  active: boolean;
-  validationStatus: "verified" | "pending" | "needs_attention" | "unverified" | "not_recorded";
-  lastValidatedAt: string | null;
-  validationExplanation: string;
-}
-
 interface CredentialHealthPayload {
-  generatedAt: string;
-  policy: {
-    plaintextCredentialReturned: false;
-    resolvedCredentialReturned: false;
-    credentialSuffixReturned: false;
-    editFieldsAreWriteOnly: true;
-    configurationIdDerivedFromSecret: false;
-    validationAndConfigurationSeparated: true;
-  };
-  summary: { total: number; configured: number; isolated: number; legacyReview: number; missing: number; verified: number };
-  credentials: CredentialHealthItem[];
+  credentials: { credentialId: string; modelId: string; kind: "image" | "text" | "video" }[];
 }
 
-const MODEL_TYPE_CONFIG: Record<ModelType, { label: string; icon: string; color: string; bgColor: string; borderColor: string }> = {
-  drawing: { label: "绘图模型", icon: "🎨", color: "text-purple-600", bgColor: "bg-purple-500/10", borderColor: "border-purple-500/20" },
-  text: { label: "对话模型", icon: "💬", color: "text-blue-600", bgColor: "bg-blue-500/10", borderColor: "border-blue-500/20" },
-  video: { label: "视频模型", icon: "🎬", color: "text-orange-600", bgColor: "bg-orange-500/10", borderColor: "border-orange-500/20" },
-  extract: { label: "文案提取", icon: "📦", color: "text-teal-600", bgColor: "bg-teal-500/10", borderColor: "border-teal-500/20" },
+const MODEL_TYPE_CONFIG = {
+  drawing: { label: "绘图模型", Icon: ImageIcon },
+  text: { label: "对话模型", Icon: MessageCircle },
+  video: { label: "视频模型", Icon: Video },
+  extract: { label: "文案提取", Icon: FileText },
 };
 
 interface Props {
+  voicePoolActive: boolean;
+  onVoicePoolChange: (active: boolean) => void;
+  voicePanel: React.ReactNode;
+  onConfigureWorkspace?: () => void;
+  onUnlock?: () => void;
   token: string | null;
   onModelsChange?: () => void;
-  /** 允许新增、编辑、删除、排序、测试、真实生成验证和发布模型配置。 */
+  /** 允许新增、编辑、删除、排序、检查连接和发布模型配置。 */
   canManageModels?: boolean;
   /** 允许读取和管理插件名称、价格、激活状态及插件配置。 */
   canManagePlugins?: boolean;
@@ -208,8 +193,11 @@ function withoutModelSecret(model: UnifiedModel): UnifiedModel {
 }
 
 export default function UnifiedModelsTab({
+  voicePoolActive, onVoicePoolChange, voicePanel,
   token,
   onModelsChange,
+  onConfigureWorkspace,
+  onUnlock,
   canManageModels = false,
   canManagePlugins = false,
   canManagePaymentSettings = false,
@@ -220,18 +208,29 @@ export default function UnifiedModelsTab({
   const [activeType, setActiveType] = useState<ModelType>("video");
   const [showDialog, setShowDialog] = useState(false);
   const [showExchange, setShowExchange] = useState(false);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [dedicated, setDedicated] = useState(false);
   const [editingModel, setEditingModel] = useState<UnifiedModel | null>(null);
   const [modelDraft, setModelDraft] = useState<Record<string, unknown> | null>(null);
   const [dialogModelType, setDialogModelType] = useState<ModelType>("video");
   const [searchQuery, setSearchQuery] = useState("");
+  const [channelByType, setChannelByType] = useState<Partial<Record<ModelType, string>>>({});
+  const [showOrderView, setShowOrderView] = useState(false);
   const [testingModelId, setTestingModelId] = useState<string | null>(null);
-  const [validatingVideo, setValidatingVideo] = useState<UnifiedModel | null>(null);
-  const [validatingImage, setValidatingImage] = useState<UnifiedModel | null>(null);
-  const [videoChannelHealth, setVideoChannelHealth] = useState<Record<string, VideoChannelHealthView>>({});
-  const [videoHealthError, setVideoHealthError] = useState("");
   const [credentialHealth, setCredentialHealth] = useState<CredentialHealthPayload | null>(null);
   const [credentialHealthError, setCredentialHealthError] = useState("");
-  const [showCredentialDetails, setShowCredentialDetails] = useState(false);
+  const versionsTrigger = useRef<HTMLButtonElement>(null);
+  const [deploymentRemoved, setDeploymentRemoved] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [removal, setRemoval] = useState<RemovalNotice | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [emptyChannel, setEmptyChannel] = useState<Partial<Record<ModelType, ReturnType<typeof modelCatalogChannel>>>>({});
+  useEffect(() => {
+    if (!removal || removal.error) return;
+    const id = window.setTimeout(() => setRemoval(null), 3300);
+    return () => window.clearTimeout(id);
+  }, [removal]);
   const [modelPoolReleaseRefreshKey, setModelPoolReleaseRefreshKey] = useState(0);
   const [focusReleaseId, setFocusReleaseId] = useState<string | null>(null);
   const [focusConfigurationId, setFocusConfigurationId] = useState("");
@@ -246,12 +245,8 @@ export default function UnifiedModelsTab({
     const configurationId = params.get("deployment");
     if (configurationId && /^cfg_[0-9a-f]{12}$/u.test(configurationId)) setFocusConfigurationId(configurationId);
     const candidateId = params.get("candidateId");
-    if (candidateId && /^[a-f0-9-]{36}$/iu.test(candidateId)) setFocusReleaseId(candidateId);
+    if (candidateId && /^[a-f0-9-]{36}$/iu.test(candidateId)) { setFocusReleaseId(candidateId); setVersionsOpen(true); }
   }, []);
-  const [textActions, setTextActions] = useState<Record<string, { busy?: "validate" | "activate"; message?: string; failed?: boolean }>>({});
-  const textActionLocks = useRef(new Set<string>());
-  const [visionActions, setVisionActions] = useState<Record<string, { busy?: boolean; message?: string; failed?: boolean; unknown?: boolean }>>({});
-  const textConfigurationSnapshots = useRef(new Map<string, string>());
   const [quickAddText, setQuickAddText] = useState("");
   const [quickAddBusy, setQuickAddBusy] = useState(false);
   const [quickAddMsg, setQuickAddMsg] = useState("");
@@ -289,38 +284,27 @@ export default function UnifiedModelsTab({
     const read = ++modelRead.current;
     if (!token) return;
     setLoading(true);
-    setVideoHealthError("");
     setCredentialHealthError("");
     if (!canManageModels) {
-      setModels(current => current.map(toReadOnlyModel));
-      setVideoChannelHealth({});
+      setModels(current => current.filter(m => !m.setup_issue && !m.dedicated_config).map(toReadOnlyModel));
       setCredentialHealth(null);
-      setShowCredentialDetails(false);
+      setVersionsOpen(false);
+      setPasteOpen(false);
+      setRemoval(null);
     }
     try {
-      const [res, healthRes, credentialRes] = await Promise.all([
+      const [res, credentialRes] = await Promise.all([
         fetch("/api/admin/models", { headers: authHeaders }),
-        canManageModels ? fetch("/api/video/channel-health", { headers: authHeaders }) : Promise.resolve(null),
-        canManageModels ? fetch("/api/admin/credential-health", { headers: authHeaders }) : Promise.resolve(null),
+        canManageModels && focusConfigurationId ? fetch("/api/admin/credential-health", { headers: authHeaders }) : Promise.resolve(null),
       ]);
-      const [modelData, videoData, credentialData] = await Promise.all([
+      const [modelData, credentialData] = await Promise.all([
         res.ok ? res.json() : null,
-        healthRes?.ok ? healthRes.json() : healthRes?.json().catch(() => ({})),
         credentialRes?.ok ? credentialRes.json() : credentialRes?.json().catch(() => ({})),
       ]);
       if (read !== modelRead.current) return;
       if (modelData) {
         const nextModels = ((modelData.models || []) as UnifiedModel[]).map(withoutModelSecret);
         setModels(canManageModels ? nextModels : nextModels.map(toReadOnlyModel));
-      }
-      if (healthRes?.ok) {
-        const healthMap: Record<string, VideoChannelHealthView> = {};
-        for (const channel of (videoData.channels || []) as VideoChannelHealthView[]) {
-          if (channel.channelId) healthMap[channel.channelId] = channel;
-        }
-        setVideoChannelHealth(healthMap);
-      } else if (healthRes) {
-        setVideoHealthError(videoData?.error || "通道健康状态读取失败");
       }
       if (credentialRes?.ok) {
         setCredentialHealth(credentialData);
@@ -331,13 +315,12 @@ export default function UnifiedModelsTab({
       }
     } catch (error) {
       if (read === modelRead.current && canManageModels) {
-        setVideoHealthError(error instanceof Error ? error.message : "通道健康状态读取失败");
         setCredentialHealthError(error instanceof Error ? error.message : "凭据安全状态读取失败");
       }
     } finally {
       if (read === modelRead.current) setLoading(false);
     }
-  }, [authHeaders, token, canManageModels]);
+  }, [authHeaders, token, canManageModels, focusConfigurationId]);
 
   useEffect(() => {
     void loadModels();
@@ -345,24 +328,10 @@ export default function UnifiedModelsTab({
   }, [loadModels]);
 
   useEffect(() => {
-    const changed = new Set<string>();
-    const next = new Map<string, string>();
-    for (const model of models.filter(item => item.model_type === "text")) {
-      const snapshot = JSON.stringify([model.updated_at, model.model_name, model.api_endpoint, model.provider, model.protocol_type, model.api_protocol_config, model.max_reply_tokens, model.max_context_tokens, model.timeout]);
-      const previous = textConfigurationSnapshots.current.get(model.id);
-      if (previous && previous !== snapshot) changed.add(model.id);
-      next.set(model.id, snapshot);
-    }
-    textConfigurationSnapshots.current = next;
-    if (changed.size) setTextActions(prev => Object.fromEntries(Object.entries(prev).filter(([id, state]) => !changed.has(id) || state.busy)));
-  }, [models]);
-
-  useEffect(() => {
     if (canManageModels) return;
+    setRecoveryOpen(false);
     setShowDialog(false);
     setEditingModel(null);
-    setValidatingVideo(null);
-    setValidatingImage(null);
     setQuickAddText("");
     setQuickAddMsg("");
     setDraggedModelId(null);
@@ -460,31 +429,50 @@ export default function UnifiedModelsTab({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, canManagePaymentSettings, canManagePlugins]);
 
-  // ── 按类型筛选 + 排序 ──
-  const filteredModels = models
-    .filter((m) => {
-      const mt = String(m.model_type || "");
-      if (mt !== activeType) return false;
-      if (searchQuery) {
-        const q = searchQuery.toLowerCase();
-        const endpoint = canManageModels ? String(m.api_endpoint || "") : "";
-        const connection = canManageModels ? modelConnectionSummary(endpoint, m.api_protocol_config) : null;
-        const haystack = (canManageModels
-          ? [m.name, m.model_name, m.provider, endpoint, connection?.label, connection?.provider, connection?.host, connection?.group]
-          : [m.name, m.display_name, m.description, m.category])
-          .map((value) => String(value || "").toLowerCase())
-          .join(" ");
-        return haystack.includes(q);
-      }
-      return true;
-    })
-    .sort((a, b) => {
-      return (a.sort_order || 0) - (b.sort_order || 0)
-        || String(a.id).localeCompare(String(b.id));
-    });
+  const available = models.filter(m => m.is_active && !m.is_hidden && !m.setup_issue && !m.dedicated_config);
+  const awaitingSetup = canManageModels ? models.filter(m => !m.is_active || m.is_hidden || m.setup_issue) : [];
+  const dedicatedModels = canManageModels ? models.filter(m => m.dedicated_config) : [];
+  const otherModels = dedicated ? dedicatedModels : awaitingSetup;
+  const typeModels = available.filter((model) => model.model_type === activeType).sort((a, b) =>
+    (a.sort_order || 0) - (b.sort_order || 0) || String(a.id).localeCompare(String(b.id)));
+  const query = showOrderView && canManageModels ? "" : searchQuery.trim().toLowerCase();
+  const filteredModels = typeModels.filter((m) => {
+    if (!query) return true;
+    const connection = canManageModels ? catalogIdentity(m) : null;
+    const haystack = (canManageModels
+      ? [m.name, m.model_name, m.provider, connection?.display, connection?.groupLabel, connection?.label, connection?.provider, connection?.host, connection?.group, modelCatalogChannel(m).label]
+      : [m.name, m.display_name, m.description, m.category])
+      .map((value) => String(value || "").toLowerCase())
+      .join(" ");
+    return haystack.includes(query);
+  });
 
   // ── extract 类型无模型列表，单独处理 ──
   const isExtractTab = canManagePlugins && activeType === "extract";
+  const groupedView = canManageModels && !isExtractTab && !showOrderView;
+  const canReorderModels = canManageModels && !isExtractTab && showOrderView && !query;
+  const channelGroups = new Map<string, ReturnType<typeof modelCatalogChannel> & { models: UnifiedModel[] }>();
+  if (groupedView) {
+    for (const model of typeModels) {
+      const channel = modelCatalogChannel(model);
+      const group = channelGroups.get(channel.id);
+      if (group) group.models.push(model);
+      else channelGroups.set(channel.id, { ...channel, models: [model] });
+    }
+  }
+  const previousChannel = emptyChannel[activeType];
+  if (groupedView && previousChannel && channelByType[activeType] === previousChannel.id && !channelGroups.has(previousChannel.id)) {
+    channelGroups.set(previousChannel.id, { ...previousChannel, models: [] });
+  }
+  const channels = [...channelGroups.values()].sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label, "zh-CN"));
+  const savedChannel = channelByType[activeType];
+  const selectedChannel = savedChannel && channelGroups.has(savedChannel) ? savedChannel : "all";
+  const matchingModels = new Set(filteredModels.map((model) => model.id));
+  const displayedGroups = channels
+    .filter((group) => selectedChannel === "all" || group.id === selectedChannel)
+    .map((group) => ({ ...group, models: group.models.filter((model) => matchingModels.has(model.id)) }))
+    .filter((group) => group.models.length > 0);
+  const hasVisibleModels = groupedView ? displayedGroups.length > 0 : filteredModels.length > 0;
   const visibleModelTypes = (Object.keys(MODEL_TYPE_CONFIG) as ModelType[])
     .filter((type) => type !== "extract" || canManagePlugins);
 
@@ -494,23 +482,12 @@ export default function UnifiedModelsTab({
 
   // ── 按类型计数 ──
   const typeCounts: Record<string, number> = {};
-  models.forEach((m) => {
+  available.forEach((m) => {
     const mt = String(m.model_type || "unknown");
     typeCounts[mt] = (typeCounts[mt] || 0) + 1;
   });
   // extract 类型显示 "1"（代表有配置）
   if (canManagePlugins) typeCounts.extract = 1;
-
-  const videoHealthSummary = useMemo(() => {
-    const activeVideoModels = models.filter((model) => model.model_type === "video" && model.is_active !== false);
-    const states = activeVideoModels.map((model) => videoChannelHealth[String(model.id)]);
-    return {
-      active: activeVideoModels.length,
-      ready: states.filter((state) => state?.healthRecorded && !state.productionBlocked && state.circuitState === "healthy").length,
-      blocked: states.filter((state) => state?.productionBlocked).length,
-      unverified: states.filter((state) => !state?.healthRecorded || state.circuitState === "unverified").length,
-    };
-  }, [models, videoChannelHealth]);
 
   // ── 添加模型 ──
   const handleAdd = (type: ModelType) => {
@@ -541,12 +518,14 @@ export default function UnifiedModelsTab({
           cost_per_use: typeof data.parsed.price === "number" && Number.isFinite(data.parsed.price) ? data.parsed.price : "" });
         setModelSaveError("");
         setShowDialog(true);
-        setQuickAddMsg("已解析，尚未保存。请在详细表单确认渠道、协议、成本、计费单位和能力后，再保存为候选。");
+        setPasteOpen(false);
+        setQuickAddText("");
+        setQuickAddMsg("");
         return;
       }
-      throw new Error(data.error || data.message || "未获得完整解析结果，请使用上方详细添加入口。");
+      throw new Error(data.error || data.message || "未能识别，请检查地址和模型名称。");
     } catch (cause) {
-      setQuickAddMsg(cause instanceof Error ? cause.message : "解析未完成，请使用详细添加入口；尚未保存任何候选。");
+      setQuickAddMsg(cause instanceof Error ? cause.message : "未能识别，请手动填写模型信息。");
     } finally {
       setQuickAddBusy(false);
     }
@@ -564,11 +543,7 @@ export default function UnifiedModelsTab({
 
   // ── 拖拽排序：只改页面草稿，等待管理员显式保存 ──
   const handleDragReorder = useCallback((draggedId: string, targetId: string, position: "before" | "after") => {
-    if (!canManageModels) return;
-    if (searchQuery.trim()) {
-      alert("请先清空搜索词，再调整完整模型顺序");
-      return;
-    }
+    if (!canReorderModels) return;
     if (pendingOrderType && pendingOrderType !== activeType) {
       alert(`请先保存或放弃${MODEL_TYPE_CONFIG[pendingOrderType].label}的排序，再调整其他类型`);
       return;
@@ -592,7 +567,7 @@ export default function UnifiedModelsTab({
     setPendingOrderType(activeType);
     setPendingOrders(orders);
     setOrderSaveState("dirty");
-  }, [activeType, canManageModels, filteredModels, pendingOrderType, searchQuery]);
+  }, [activeType, canReorderModels, filteredModels, pendingOrderType]);
 
   const discardPendingOrder = useCallback(async () => {
     if (orderSaveState === "saving") return;
@@ -776,7 +751,7 @@ export default function UnifiedModelsTab({
       savedReceipt = receipt;
       saveAttempt.current = null;
       setFocusReleaseId(receipt.id);
-      setCandidateNotice({ kind: "staged", receipt, message: modelCandidateSaveMessage(receipt, "已保存为待发布候选，当前用户目录未改变。请核对本次候选并完成后续步骤。") });
+      setCandidateNotice({ kind: "staged", receipt, message: modelCandidateSaveMessage(receipt, "模型已保存，发布后生效。") });
       setShowDialog(false);
       setEditingModel(null);
       setModelPoolReleaseRefreshKey((value) => value + 1);
@@ -799,118 +774,34 @@ export default function UnifiedModelsTab({
     }
   };
 
-  const handleTextAction = async (model: UnifiedModel) => {
-    if (!token || !canManageModels || textActionLocks.current.has(model.id)) return;
-    if (!window.confirm(`对「${model.name || model.model_name}」执行一次真实文字验证？将调用已发布配置的供应商接口，产生供应商 Token 费用；不会自动重试。`)) return;
-    textActionLocks.current.add(model.id);
-    setTextActions(prev => ({ ...prev, [model.id]: { busy: "validate" } }));
-    try {
-      const response = await fetch("/api/admin/llm-test", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders },
-        body: JSON.stringify({ scope: "saved", model_id: model.id, model_type: "text" }),
-      });
-      const result = await response.json().catch(() => ({}));
-      const passed = response.ok && result.success === true && result.evidence?.evidenceRecorded === true;
-      if (passed && model.user_access === "pending_model_activation") {
-        const activation = await fetch("/api/admin/models/activate", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders }, body: JSON.stringify({ id: model.id, model_type: "text" }) });
-        const outcome = await activation.json();
-        if (!activation.ok || outcome.activated !== true) throw new Error(outcome.error || "验证通过，启用结果尚未确认，请刷新。");
-        onModelsChange?.();
-      }
-      const evidence = [
-        result.latency != null ? `${result.latency}ms` : "",
-        result.usage ? `输入 ${result.usage.prompt_tokens ?? "未知"} / 输出 ${result.usage.completion_tokens ?? "未知"} Token` : "",
-        result.evidence?.checkedAt ? new Date(result.evidence.checkedAt).toLocaleString("zh-CN") : "",
-      ].filter(Boolean).join(" · ");
-      setTextActions(prev => ({ ...prev, [model.id]: {
-        failed: !passed,
-        message: `${result.message || result.error || (passed ? "对话验证通过" : "操作未通过")}${evidence ? ` · ${evidence}` : ""}`,
-      } }));
-      await loadModels();
-    } catch (error) {
-      setTextActions(prev => ({ ...prev, [model.id]: { failed: true, message: error instanceof Error ? error.message : "请求失败；未自动重试" } }));
-    } finally {
-      textActionLocks.current.delete(model.id);
-      setTextActions(prev => ({ ...prev, [model.id]: { ...prev[model.id], busy: undefined } }));
-    }
-  };
-
-  const handleVisionValidation = async (model: UnifiedModel) => {
-    if (!token || !canManageModels || textActionLocks.current.has(model.id) || visionActions[model.id]?.unknown) return;
-    const saved = model.image_parsing === "gpt_vision";
-    if (!window.confirm(`对「${model.name || model.model_name}」执行一次真实三图识别验证？使用该原模型现有接口、密钥和价格${saved ? "" : "，仅临时测试gpt_vision能力候选"}。会产生供应商Token费用，不自动重试，不发布能力或启用模型。`)) return;
-    textActionLocks.current.add(model.id);
-    setVisionActions(prev => ({ ...prev, [model.id]: { busy: true } }));
-    try {
-      const response = await fetch("/api/admin/llm-test", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders },
-        body: JSON.stringify({ scope: saved ? "saved" : "draft", model_id: model.id, model_type: "text", capability: "vision", ...(!saved ? { image_parsing: "gpt_vision" } : {}) }) });
-      const result = await response.json().catch(() => null);
-      const passed = response.ok && result?.capability === "vision" && result.success === true && result.evidence?.evidenceRecorded === true;
-      const recognized = result?.capability === "vision" && (passed
-        || (result.outcome === "not_dispatched" && result.paidProbeUsed === false)
-        || (result.diagnosticCode === "VISION_CHALLENGE_FAILED" && result.success === false && result.paidProbeUsed === true)
-        || (result.diagnosticCode === "VISION_EVIDENCE_PERSIST_FAILED" && result.outcome === "evidence_not_recorded"));
-      const unknown = !recognized && response.status !== 401 && response.status !== 403;
-      const usage = result?.usage ? ` · 输入 ${result.usage.prompt_tokens ?? "未知"} / 输出 ${result.usage.completion_tokens ?? "未知"} Token（金额待账单核对）` : "";
-      setVisionActions(prev => ({ ...prev, [model.id]: { failed: !passed, unknown,
-        message: `${result?.message || "验证结果未知，请先核对原请求和供应商账单；未自动重试"}${usage}` } }));
-    } catch {
-      setVisionActions(prev => ({ ...prev, [model.id]: { failed: true, unknown: true, message: "三图验证结果未知；请先核对原请求与供应商账单，本页不重复提交" } }));
-    } finally {
-      textActionLocks.current.delete(model.id);
-      setVisionActions(prev => ({ ...prev, [model.id]: { ...prev[model.id], busy: false } }));
-    }
-  };
-
   // ── 删除模型 ──
   const handleDelete = async (model: UnifiedModel) => {
-    if (!canManageModels || candidateWriteLock.current || candidateUncertain) return;
-    const mt = String(model.model_type || "");
-    const name = String(model.name || "");
-    if (!confirm(`确认给模型「${name}」建立退役候选？发布前不会影响当前运行版本；发布后也可从历史版本建立回滚候选。`)) return;
-
+    if (!canManageModels || candidateWriteLock.current || candidateUncertain || pendingOrders.length) return;
+    const id = String(model.id);
+    const type = model.model_type;
+    const name = normalizeDisplayText(model.name || model.display_name, "未命名模型");
+    if (!confirm(`永久删除「${name}」？\n模型池及工作台将移除此配置，无法撤销。已生成的作品、任务与账单保留。`)) return;
     candidateWriteLock.current = true;
     setCandidateSaving(true);
-    let responseStatus: number | undefined;
-    let responseCode = "";
-    let savedRetirementReceipt: ReturnType<typeof readModelCandidateReceipt> | null = null;
+    setRemoving(type + ":" + id);
+    setRemoval(null);
     try {
-      const params = new URLSearchParams({
-        model_type: mt,
-        id: String(model.id),
+      await removeModelRow({ id, type, name, updatedAt: String(model.updated_at || ""), authHeaders,
+        notice: setRemoval,
+        commit: () => {
+          // A catalogue read started before this receipt must never put the row back.
+          modelRead.current += 1;
+          setLoading(false);
+          setEmptyChannel(current => ({ ...current, [type]: modelCatalogChannel(model) }));
+          setModels(current => current.filter(row => row.model_type !== type || String(row.id) !== id));
+          if (focusedModel?.model_type === type && String(focusedModel.id) === id) setDeploymentRemoved(true);
+          setModelPoolReleaseRefreshKey(value => value + 1);
+        },
       });
-      // 对话模型需要传 agent_id
-      if (mt === "text" && model.agent_id) {
-        params.set("agent_id", String(model.agent_id));
-      }
-      const res = await fetch(`/api/admin/models?${params.toString()}`, {
-        method: "DELETE",
-        headers: authHeaders,
-      });
-      const data = await res.json().catch(() => ({}));
-      responseStatus = res.status;
-      responseCode = String(data.code || "");
-      if (!res.ok) throw new Error(data.error || "未能建立退役候选");
-      const receipt = readModelCandidateReceipt(data);
-      savedRetirementReceipt = receipt;
-      setFocusReleaseId(receipt.id);
-      setCandidateNotice({ kind: "staged", receipt, message: `已为「${name}」建立退役候选，当前运行模型未删除。请先核对差异，再决定是否发布。` });
-      setModelPoolReleaseRefreshKey((value) => value + 1);
-      await loadModels();
-      onModelsChange?.();
-    } catch (cause) {
-      if (savedRetirementReceipt) {
-        setCandidateNotice({ kind: "staged", receipt: savedRetirementReceipt, message: "退役候选已保存，目录刷新暂未完成。请核对本次候选，无需重新提交。" });
-        return;
-      }
-      const unknown = modelCandidateRequestUncertain(responseStatus, responseCode) || (responseStatus != null && responseStatus >= 200 && responseStatus < 300);
-      const message = unknown ? "退役候选保存结果待确认。请先刷新版本列表核对，本次不会自动重试。" : cause instanceof Error ? cause.message : "未能建立退役候选";
-      setCandidateUncertain(unknown);
-      setCandidateNotice({ kind: unknown ? "unknown" : "rejected", message });
     } finally {
       candidateWriteLock.current = false;
       setCandidateSaving(false);
+      setRemoving(null);
     }
   };
 
@@ -940,75 +831,23 @@ export default function UnifiedModelsTab({
       setExtractPriceSaving(false);
     }
   };
-  // ── 测试模型 ──
-  const handleTest = async (modelId: string, modelType: string) => {
+  const checkVideoConnection = async (modelId: string) => {
     if (!canManageModels) return;
     setTestingModelId(modelId);
     try {
-      if (modelType === "text") {
-        // 对话模型(LLM)：调用专用测试接口
-        const model = models.find(m => String(m.id) === modelId || `agent-${m.agent_id}` === modelId);
-        const res = await fetch("/api/admin/llm-test", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders },
-          body: JSON.stringify({
-            agent_id: model?.agent_id || undefined,
-            model_id: model?.id || undefined,
-            model_type: modelType,
-            api_endpoint: model?.api_endpoint || undefined,
-            model_name: model?.model_name || undefined,
-          }),
-        });
-        const data = await res.json();
-        if (data.success) {
-          const icon = data.rate_limited ? "⚠️" : "✅";
-          alert(`${icon} ${data.message}${data.latency ? ` (${data.latency}ms)` : ""}`);
-        } else {
-          alert(`❌ ${data.message || "测试失败"}`);
-        }
-      } else if (modelType === "video") {
-        // 视频模型：调用专用连通性测试接口（不消耗配额，GET /v1/models 轻量检测）
-        const res = await fetch("/api/admin/video-test", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders },
-          body: JSON.stringify({ modelId }),
-        });
-        const data = await res.json();
-        if (data.success) {
-          let msg = `✅ 连接检查通过（未生成视频）。${data.message || ""}`;
-          if (data.latency) msg += ` (${data.latency}ms)`;
-          alert(msg);
-        } else {
-          let msg = `连接检查未通过（未生成视频）：${data.message || "未知错误"}`;
-          if (data.details) msg += `\n详情：${data.details}`;
-          alert(msg);
-        }
-      } else if (modelType === "drawing") {
-        // AutoDL 自租生图只做 GET /v1/models 无费用检查；其他旧模型保持原测试路径。
-        const model = models.find(m => String(m.id) === modelId);
-        const isAutodlH3Selfhost = model?.provider === "autodl_h3_selfhost";
-        const res = await fetch(isAutodlH3Selfhost ? "/api/admin/image-test" : "/api/admin/llm-test", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders },
-          body: JSON.stringify(isAutodlH3Selfhost ? { modelId } : {
-              api_endpoint: model?.api_endpoint || undefined,
-              model_id: model?.id || undefined,
-              model_type: modelType,
-              model_name: model?.model_name || undefined,
-            }),
-        });
-        const data = await res.json();
-        if (data.success) {
-          const icon = data.rate_limited ? "⚠️" : "✅";
-          alert(`${icon} ${data.message}${data.latency ? ` (${data.latency}ms)` : ""}`);
-        } else {
-          alert(`❌ ${data.message || "测试失败"}`);
-        }
+      const res = await fetch("/api/admin/video-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({ modelId }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        alert("连接检查通过（未生成视频）。" + (data.message || "") + (data.latency ? " (" + data.latency + "ms)" : ""));
       } else {
-        alert("测试功能暂未支持该类型模型");
+        alert("连接检查未通过（未生成视频）：" + (data.message || "未知错误") + (data.details ? "\n详情：" + data.details : ""));
       }
     } catch {
-      alert("测试请求失败");
+      alert("连接检查请求失败");
     } finally {
       setTestingModelId(null);
     }
@@ -1017,35 +856,9 @@ export default function UnifiedModelsTab({
   // ── 渲染模型卡片 ──
   const renderModelCard = (m: UnifiedModel) => {
     const mt = String(m.model_type || "") as ModelType;
-    const tc = MODEL_TYPE_CONFIG[mt] || MODEL_TYPE_CONFIG.text;
-    const name = normalizeDisplayText(m.name || m.display_name, "未命名");
-    // Keep the internal model id unchanged for requests/forms, but repair a
-    // mojibake display value in the administrator card.
-    const modelName = canManageModels ? normalizeDisplayText(m.model_name || "") : "";
-    const apiEndpoint = canManageModels ? String(m.api_endpoint || "") : "";
-    const apiKeyConfigured = canManageModels && m.api_key_configured === true;
-    const connection = modelConnectionSummary(apiEndpoint, m.api_protocol_config);
-    const platformName = connection.label + " · " + connection.provider;
-    const costPrice = canManageModels ? Number(m.cost_price) || 0 : 0;
-    const costPerUse = Number(canManageModels
-      ? (m.cost_per_use ?? m.price_per_use ?? m.selling_price ?? 0)
-      : (m.selling_price ?? m.price_per_use ?? 0));
-    const providerBillingUnit = (m.api_protocol_config as Record<string, unknown> | undefined)?.provider_billing_unit;
-    const videoPriceUnit = providerBillingUnit === "token"
-      ? "百万Token"
-      : getVideoBillingUnit(m) === "output_second"
-        ? "输出秒"
-        : "次";
     const modelId = String(m.id);
-    const channelHealth = canManageModels && mt === "video" ? videoChannelHealth[modelId] : undefined;
 
     // 维护备注属于历史记录，不能据此推断当前可用性或余额。
-    const adminNotes = canManageModels ? normalizeDisplayText(m.admin_notes || "") : "";
-    const category = normalizeDisplayText(m.category || "");
-    const description = normalizeDisplayText(m.description || "");
-    const iconValue = String(m.icon_url || "").trim();
-    const iconIsImage = /^(?:https?:\/\/|\/|data:image\/)/iu.test(iconValue);
-
     const isDraggedOver = dragOverModelId === modelId;
     const isDragging = draggedModelId === modelId;
 
@@ -1053,10 +866,12 @@ export default function UnifiedModelsTab({
       <div
         key={modelId}
         data-model-card
+        data-model-kind={mt}
+        tabIndex={-1}
         data-model-id={canManageModels ? modelId : undefined}
-        draggable={canManageModels}
+        draggable={canReorderModels}
         onDragStart={(e) => {
-          if (!canManageModels) {
+          if (!canReorderModels) {
             e.preventDefault();
             return;
           }
@@ -1070,17 +885,12 @@ export default function UnifiedModelsTab({
           setDragOverModelId(null);
           setDragOverPosition("before");
         }}
-        className={`relative rounded-lg border px-3 py-3 flex flex-wrap items-center gap-3 transition-colors bg-[var(--card)] ${canManageModels ? "cursor-grab active:cursor-grabbing" : "cursor-default"} ${
-          isDragging ? "opacity-40 scale-[0.98]" : ""
-        } ${
-          isDraggedOver && dragOverPosition === "before" ? "border-t-2 border-t-[var(--primary)]" : ""
-        } ${
-          isDraggedOver && dragOverPosition === "after" ? "border-b-2 border-b-[var(--primary)]" : ""
-        } ${
-          "border-[var(--border)] hover:border-[var(--primary)]/30"
-        }`}
+        role={groupedView ? "row" : undefined}
+        className={groupedView ? styles.row : styles.simpleRow}
+        data-dragging={isDragging || undefined}
+        data-drop={isDraggedOver ? dragOverPosition : undefined}
         onDragOver={(e) => {
-          if (!canManageModels) return;
+          if (!canReorderModels) return;
           e.preventDefault();
           e.dataTransfer.dropEffect = "move";
           if (draggedModelId === modelId) return;
@@ -1096,7 +906,7 @@ export default function UnifiedModelsTab({
           }
         }}
         onDrop={(e) => {
-          if (!canManageModels) return;
+          if (!canReorderModels) return;
           e.preventDefault();
           if (draggedModelId && draggedModelId !== modelId) {
             handleDragReorder(draggedModelId, modelId, dragOverPosition);
@@ -1107,7 +917,7 @@ export default function UnifiedModelsTab({
         }}
       >
         {/* 排序控制：拖拽手柄 + 序号输入 + 置顶 + 上下移动按钮 */}
-        {canManageModels && !searchQuery.trim() && <div className="flex items-center gap-0.5 shrink-0 rounded-md border border-[var(--border)] px-1 py-0.5 select-none">
+        {canReorderModels && <div className="flex items-center gap-0.5 shrink-0 rounded-md border border-[var(--border)] px-1 py-0.5 select-none">
           {/* 置顶按钮 */}
           <button
             onClick={() => {
@@ -1177,145 +987,13 @@ export default function UnifiedModelsTab({
             </button>
           </div>
         </div>}
-        {/* 模型信息 */}
-        <div className="flex-1 min-w-0 basis-52">
-          <div className="flex items-center gap-2 flex-wrap">
-            {iconValue && (iconIsImage
-              ? <img src={iconValue} alt="" className="w-5 h-5 rounded object-cover shrink-0" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-              : <span aria-hidden="true" className="w-5 h-5 shrink-0 inline-flex items-center justify-center text-base leading-none">{iconValue}</span>)}
-            <span className="font-bold text-[var(--foreground)]">{name}</span>
-            {/* 平台标签 */}
-            <span className={`text-xs px-2 py-0.5 rounded-full ${tc.bgColor} ${tc.color} font-medium`}>
-              {tc.icon} {tc.label}
-            </span>
-            {canManageModels && <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)] font-medium">
-              {platformName}
-            </span>}
-            {/* 计费标签 */}
-            {mt === "video" && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-gray-500/10 text-gray-600 font-bold">
-                ¥{formatModelPrice(costPerUse)}/{videoPriceUnit}
-              </span>
-            )}
-            {mt === "drawing" && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-yellow-500/10 text-yellow-600 font-bold">
-                ¥{formatModelPrice(costPerUse)}/次
-              </span>
-            )}
-            {mt === "text" && (
-              <>
-                {category && category !== "通用" && (
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-600 font-medium">
-                    {category}
-                  </span>
-                )}
-                {(m.token_billing_enabled === true || String(m.billing_mode) === "token") ? (
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-gray-500/10 text-gray-600 font-bold">
-                    Token计费
-                  </span>
-                ) : (
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-gray-500/10 text-gray-600 font-bold">
-                    {costPerUse}积分/次
-                  </span>
-                )}
-              </>
-            )}
-            {canManageModels && mt !== "text" && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-gray-500/10 text-gray-600 font-bold">
-                成本 ¥{formatModelPrice(costPrice)}/{mt === "video" ? videoPriceUnit : "次"}
-              </span>
-            )}
-            {/* 协议标签(视频) */}
-            {mt === "video" && m.protocol_type && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-gray-500/10 text-gray-500 font-medium">
-                {m.protocol_type}
-              </span>
-            )}
-          </div>
-          <div className="text-xs text-[var(--muted-foreground)] mt-1 break-words">
-            {canManageModels && modelName && <span className="mr-2">{modelName}</span>}
-            {mt === "text" && description && <span className="mr-2">· {description}</span>}
-            {mt === "text" && category && category !== "通用" && <span className="mr-2">· {category}</span>}
-            {mt === "text" && m.image_parsing && m.image_parsing !== "none" && <span className="mr-2">· 图片解析:{m.image_parsing === "reverse" ? "逆向" : m.image_parsing === "gpt_vision" ? "GPT Vision" : "全局"}</span>}
-            {mt === "text" && m.file_parsing && m.file_parsing !== "none" && <span className="mr-2">· 文件解析:{m.file_parsing === "reverse" ? "逆向" : "向量"}</span>}
-            {mt === "text" && m.frequency_limit && m.frequency_limit > 0 && <span className="mr-2">· {m.frequency_limit}次/时</span>}
-            {canManageModels && (apiEndpoint ? (
-              <span><a href={(() => { try { const url = new URL(apiEndpoint); return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? `${url.protocol}//${url.host}/` : undefined; } catch { return undefined; } })()} target="_blank" rel="noreferrer" className="font-medium text-blue-600 hover:underline">{connection.host || apiEndpoint}</a> · {apiKeyConfigured ? "密钥已配置" : "⚠ 未配置密钥"}</span>
-            ) : (
-              <span>未配置API</span>
-            ))}
-          </div>
-          {canManageModels && mt === "text" && m.token_billing_enabled && <div className="text-xs text-[var(--muted-foreground)] mt-1 break-words">
-            输入成本 ¥{formatModelPrice(m.input_cost_per_million)}/百万Token · 输出成本 ¥{formatModelPrice(m.output_cost_per_million)}/百万Token
-            {m.profit_margin != null && Number(m.profit_margin) < 100 && <> · 成本加价 {Number(costMarkupFromMargin(Number(m.profit_margin)).toFixed(4))}% · 输入售价 ¥{formatModelPrice(Number(m.input_cost_per_million || 0) / (1 - Number(m.profit_margin || 0) / 100))}/百万Token · 输出售价 ¥{formatModelPrice(Number(m.output_cost_per_million || 0) / (1 - Number(m.profit_margin || 0) / 100))}/百万Token</>}
-          </div>}
-          {canManageModels && <div className="text-xs text-[var(--muted-foreground)] mt-1">{connection.label} · {connection.kind === "relay" ? "渠道分组：" : "权限："}{connection.group}</div>}
-          {canManageModels && mt === "text" && <div className="mt-2 space-y-1 text-xs text-[var(--muted-foreground)]" data-text-validation>
-            {textActions[modelId]?.message && <p role="status" className={textActions[modelId].failed ? "text-red-600" : "text-emerald-700"}>{textActions[modelId].message}</p>}
-            {visionActions[modelId]?.message && <p role="status" data-vision-validation className={visionActions[modelId].failed ? "text-red-600" : "text-emerald-700"}>{visionActions[modelId].message}</p>}
-          </div>}
-          {canManageModels && (adminNotes || (channelHealth && mt === "video")) && <details className="mt-2 text-xs text-[var(--muted-foreground)]">
-            <summary className="cursor-pointer">维护记录与检测详情</summary>
-          {adminNotes && (
-            <div className="text-xs mt-2 whitespace-pre-wrap break-words text-[var(--muted-foreground)]">
-              {adminNotes}
-            </div>
-          )}
-          {channelHealth && mt === "video" && (
-            <div className="text-xs mt-1 text-[var(--muted-foreground)]">
-              健康状态：{channelHealth.circuitState} · 连续失败 {channelHealth.consecutiveFailures} 次
-              {channelHealth.lastFailAt ? ` · 最后失败 ${new Date(channelHealth.lastFailAt).toLocaleString("zh-CN")}` : ""}
-              {channelHealth.updatedAt ? ` · 更新 ${new Date(channelHealth.updatedAt).toLocaleString("zh-CN")}` : ""}
-              {channelHealth.lastError ? ` · ${channelHealth.lastErrorCode}: ${channelHealth.lastError}` : ""}
-              {channelHealth.recoveryEligibleAt && !channelHealth.recoveryCanaryEligible
-                ? ` · 可试运行时间 ${new Date(channelHealth.recoveryEligibleAt).toLocaleString("zh-CN")}`
-                : ""}
-            </div>
-          )}
-          </details>}
-        </div>
-
-        {/* 操作按钮 */}
-        {canManageModels && <div className={mt === "video" || mt === "drawing" || mt === "text" ? "flex flex-wrap items-center justify-end gap-2 shrink-0 max-w-md" : "flex items-center gap-2 shrink-0"} onPointerDown={(e) => e.stopPropagation()}>
-          {mt === "text" && <>
-            <button type="button" disabled={Boolean(textActions[modelId]?.busy || visionActions[modelId]?.busy)} onClick={() => void handleTextAction(m)} className="px-3 py-1.5 text-xs rounded-lg border border-orange-400 text-orange-600 disabled:opacity-50">{textActions[modelId]?.busy === "validate" ? "验证中…" : "真实文字验证（付费）"}</button>
-            <button type="button" data-testid={`vision-validate-${modelId}`} disabled={Boolean(textActions[modelId]?.busy || visionActions[modelId]?.busy || visionActions[modelId]?.unknown)} onClick={() => void handleVisionValidation(m)} className="px-3 py-1.5 text-xs rounded-lg border border-orange-400 text-orange-600 disabled:opacity-50">{visionActions[modelId]?.busy ? "三图验证中…" : visionActions[modelId]?.unknown ? "结果待核对" : "真实图片验证（付费）"}</button>
-          </>}
-          {mt === "video" && (
-            <button
-              onClick={() => handleTest(String(m.id), mt)}
-              disabled={testingModelId === String(m.id)}
-              className="px-3 py-1.5 text-xs rounded-lg border border-[var(--primary)] text-[var(--primary)] hover:bg-[var(--primary)]/10 transition disabled:opacity-50"
-            >
-              {testingModelId === String(m.id) ? "检查中…" : "连接检查（不生成）"}
-            </button>
-          )}
-          {mt === "video" && (
-            <button
-              onClick={() => setValidatingVideo(m)}
-              className="px-3 py-1.5 text-xs rounded-lg border border-orange-400 text-orange-600 hover:bg-orange-500/10 transition"
-            >
-              真实生成验证
-            </button>
-          )}
-          {mt === "drawing" && (
-            <button type="button" onClick={() => setValidatingImage(m)} className="px-3 py-1.5 text-xs rounded-lg border border-orange-400 text-orange-600 hover:bg-orange-500/10 transition">真实生成验证</button>
-          )}
-          <button
-            onClick={() => handleEdit(m)}
-            disabled={candidateSaving || candidateUncertain}
-            className="px-3 py-1.5 text-xs rounded-lg border hover:bg-[var(--muted)]/50 transition disabled:opacity-40"
-          >
-            编辑
-          </button>
-          <button
-            onClick={() => handleDelete(m)}
-            disabled={candidateSaving || candidateUncertain}
-            className="px-3 py-1.5 text-xs rounded-lg border border-red-300 text-red-500 hover:bg-red-50 transition disabled:opacity-40"
-          >
-            删除
-          </button>
-        </div>}
+        <ModelCatalogRow
+          model={m} managed={canManageModels} sorting={canReorderModels}
+          checking={testingModelId === modelId} editingLocked={candidateSaving || candidateUncertain}
+          removing={removing === mt + ":" + modelId} ordering={pendingOrders.length > 0}
+          onCheck={() => void checkVideoConnection(modelId)} onEdit={() => handleEdit(m)}
+          onDelete={() => void handleDelete(m)}
+        />
       </div>
 
     );
@@ -1329,41 +1007,46 @@ export default function UnifiedModelsTab({
     model.model_type === (focusCredential.kind === "image" ? "drawing" : focusCredential.kind));
 
   const tc = MODEL_TYPE_CONFIG[activeType];
-  const ModelHelpContainer = isExtractTab ? "div" : "details";
-  const ModelHelpHeading = isExtractTab ? "p" : "summary";
-
   return (
-    <div className="space-y-4">
-      {/* ── 标题区 ── */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-xl font-semibold">模型资源池</h3>
-          <p className="text-sm text-[var(--muted-foreground)] mt-1">
-            {canManageModels
-              ? "添加模型并核对接口与报价。发布后的模型可分配到工作台。"
-              : "查看已开放模型的名称、类型、启用状态、公开能力和用户售价"}
-          </p>
+    <div className={styles.catalog} data-model-pool style={{ overflowAnchor: "none" }}>
+      {canManageModels && removal && (
+        <div role={removal.error ? "alert" : "status"} className="fixed bottom-6 left-1/2 z-50 flex max-w-[36rem] -translate-x-1/2 items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-sm shadow-lg">
+          <span className={removal.error ? "text-red-700" : "text-[var(--foreground)]"}>{removal.message}</span>
+          <button type="button" aria-label="关闭提示" className="shrink-0 px-1 text-lg" onClick={() => setRemoval(null)}>×</button>
         </div>
-        {isExtractTab && canManagePlugins && <a href="/admin?tab=workspace-models&project=tools" className="px-4 py-2 rounded-lg border border-[var(--border)] text-sm font-medium hover:bg-[var(--accent)]">添加与管理插件</a>}
-        {!isExtractTab && canManageModels && (
-          <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => setShowExchange(true)} disabled={candidateSaving || candidateUncertain || pendingOrders.length > 0}
-            className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm font-medium hover:bg-[var(--accent)] disabled:opacity-50">批量导入与导出</button>
-          <button
-            onClick={() => handleAdd(activeType)}
-            disabled={candidateSaving || candidateUncertain}
-            className="px-4 py-2 rounded-lg bg-[var(--primary)] text-white font-medium hover:opacity-90 transition flex items-center gap-1.5 disabled:opacity-40"
-          >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M12 4v16m8-8H4" />
-            </svg>
-            添加{activeType === "drawing" ? "绘图模型" : activeType === "text" ? "对话模型" : activeType === "video" ? "视频模型" : "语音模型"}
-          </button>
-          </div>
-        )}
+      )}
+      <div className={styles.toolbar}>
+        <h3>模型资源池</h3>
+        <div className={styles.tools}>
+          {!voicePoolActive && onConfigureWorkspace && <button type="button" className={styles.link} onClick={onConfigureWorkspace}>工作台分配 <ArrowUpRight /></button>}
+          {onUnlock && <button type="button" className={styles.primary} onClick={onUnlock} title="验证后可添加模型、修改价格和管理凭据">验证管理身份</button>}
+          {!voicePoolActive && isExtractTab && canManagePlugins && <a className={styles.primary} href="/admin?tab=workspace-models&project=tools">添加与管理插件</a>}
+          {!voicePoolActive && !isExtractTab && canManageModels && <>
+            <button type="button" aria-label="批量导入与导出" onClick={() => setShowExchange(true)} disabled={candidateSaving || candidateUncertain || pendingOrders.length > 0}><ArrowUpDown />导入导出</button>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <button type="button" aria-label="更多管理操作" ref={versionsTrigger} disabled={candidateSaving}><Ellipsis /></button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className={styles.menu} onCloseAutoFocus={event => {
+                if (versionsOpen || pasteOpen || recoveryOpen) event.preventDefault();
+              }}>
+                <DropdownMenuItem onSelect={() => setVersionsOpen(true)}>版本管理</DropdownMenuItem>
+                {awaitingSetup.length > 0 && <DropdownMenuItem onSelect={() => { setDedicated(false); setRecoveryOpen(true); }}
+                  disabled={candidateUncertain || pendingOrders.length > 0}>待接入（{awaitingSetup.length}）</DropdownMenuItem>}
+                {dedicatedModels.length > 0 && <DropdownMenuItem onSelect={() => { setDedicated(true); setRecoveryOpen(true); }}
+                  disabled={candidateUncertain || pendingOrders.length > 0}>专用配置（{dedicatedModels.length}）</DropdownMenuItem>}
+                {activeType === "video" && <DropdownMenuItem onSelect={() => setPasteOpen(true)} disabled={candidateUncertain}>粘贴配置</DropdownMenuItem>}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <button type="button" className={styles.primary} onClick={() => handleAdd(activeType)} disabled={candidateSaving || candidateUncertain}>
+              <Plus />添加{tc.label}
+            </button>
+          </>}
+        </div>
       </div>
 
-      {canManageModels && focusConfigurationId && (
+      {!voicePoolActive && <>
+      {canManageModels && focusConfigurationId && !deploymentRemoved && (
         <section aria-label="模型部署配置" className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-sm">
           <h4 className="font-semibold">模型部署配置</h4>
           <p className="mt-1 break-all font-mono text-xs text-[var(--muted-foreground)]">{focusConfigurationId}</p>
@@ -1385,8 +1068,7 @@ export default function UnifiedModelsTab({
         onReview={() => {
           setFocusReleaseId(candidateNotice?.receipt?.id || null);
           setModelPoolReleaseRefreshKey(value => value + 1);
-          const panel = document.querySelector('[data-testid="platform-release-panel-model-pool"]');
-          panel?.scrollIntoView({ behavior: "smooth", block: "start" });
+          setVersionsOpen(true);
         }}
         onAcknowledge={() => {
           if (!confirm("请先核对模型池版本列表。确认已经查清本次保存结果后，才继续编辑；这不会自动重发原请求。")) return;
@@ -1396,205 +1078,131 @@ export default function UnifiedModelsTab({
         }}
       />}
 
-      {token && canManageModels && (
-        <PlatformConfigurationReleasePanel
-          token={token}
-          kind="model-pool"
-          refreshKey={modelPoolReleaseRefreshKey}
-          focusReleaseId={focusReleaseId}
-          onPublished={() => { setTextActions({}); setCandidateNotice(null); void loadModels(); onModelsChange?.(); }}
-        />
-      )}
-
-      {canManageModels && <section
-        data-testid="credential-safety-panel"
-        className={`rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.04] ${isExtractTab ? "p-4" : "p-3"}`}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-600 text-white">✓</span>
-              <div>
-                <h4 className="text-sm font-semibold text-[var(--foreground)]">凭据安全清单</h4>
-                <p className="text-xs text-[var(--muted-foreground)]">只展示配置状态、安全编号、用途与真实验收状态；不返回明文、尾号或可解析密钥。</p>
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowCredentialDetails((value) => !value)}
-            aria-expanded={showCredentialDetails}
-            aria-controls="credential-safety-details"
-            className="rounded-lg border border-emerald-600/35 bg-[var(--card)] px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-500/10"
-          >
-            {showCredentialDetails ? "收起清单" : "查看安全清单"}
-          </button>
-        </div>
-        {credentialHealth ? (
-          <>
-            {!isExtractTab && <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--muted-foreground)]" data-testid="credential-safety-compact-summary">
-              <span>模型 <strong className="font-semibold text-[var(--foreground)]">{credentialHealth.summary.total}</strong></span>
-              <span>已配置 <strong className="font-semibold text-[var(--foreground)]">{credentialHealth.summary.configured}</strong></span>
-              <span>未配置 <strong className="font-semibold text-[var(--foreground)]">{credentialHealth.summary.missing}</strong></span>
-              {credentialHealth.summary.legacyReview > 0 && <span className="text-amber-700">{credentialHealth.summary.legacyReview} 项旧字段待迁移</span>}
-            </div>}
-            {(isExtractTab || showCredentialDetails) && <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" data-testid="credential-safety-summary">
-              {[
-                ["模型总数", credentialHealth.summary.total],
-                ["已配置", credentialHealth.summary.configured],
-                ["引用或独立绑定", credentialHealth.summary.isolated],
-                ["旧字段待迁移", credentialHealth.summary.legacyReview],
-                ["未配置", credentialHealth.summary.missing],
-                ["已有真实成功证据", credentialHealth.summary.verified],
-              ].map(([label, value]) => (
-                <div key={String(label)} className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2">
-                  <div className="text-[11px] text-[var(--muted-foreground)]">{label}</div>
-                  <div className="mt-1 text-lg font-semibold text-[var(--foreground)]">{value}</div>
+      {token && canManageModels && recoveryOpen && (
+        <Dialog open onOpenChange={setRecoveryOpen}>
+          <DialogContent className={styles.recovery} onCloseAutoFocus={event => {
+            event.preventDefault();
+            if (!showDialog) versionsTrigger.current?.focus({ preventScroll: true });
+          }}>
+            <DialogTitle>{dedicated ? "专用配置" : "待接入"}</DialogTitle>
+            <DialogDescription>{dedicated ? "供专用功能调用，不列入对话选择器。" : "修复后提交，在版本管理中确认发布。"}</DialogDescription>
+            {otherModels.map(m => {
+              const info = catalogIdentity(m);
+              const restoring = !m.is_active || m.is_hidden || (m.model_type === "text" && m.user_access === "hidden");
+              return <div key={m.model_type + ":" + m.id} className={styles.recoveryRow}>
+                <ModelBadge catalog name={info.display} avatarUrl={m.icon_url} identity={[m.model_name]} />
+                <div><strong>{info.display}</strong>
+                  <p>{modelCatalogChannel(m).label} · {info.groupLabel} · {m.model_name}</p>
+                  {m.setup_issue && <p>{m.setup_issue}</p>}
                 </div>
-              ))}
-            </div>}
-            {(isExtractTab || showCredentialDetails) && credentialHealth.summary.legacyReview > 0 && (
-              <p className="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-700">
-                {credentialHealth.summary.legacyReview} 项仍使用受权限保护的旧版字段；可以运行，但应逐项迁移到独立凭据绑定或服务器密钥引用。迁移不等于调用成功，仍需单独做真实验收。
-              </p>
-            )}
-            {showCredentialDetails && (
-              <div id="credential-safety-details" className="mt-4 max-h-80 space-y-2 overflow-y-auto pr-1" data-testid="credential-safety-details">
-                {credentialHealth.credentials.map((item) => {
-                  const validationLabel = item.validationStatus === "verified" ? "真实成功"
-                    : item.validationStatus === "pending" ? "待终态"
-                      : item.validationStatus === "needs_attention" ? "需核对"
-                        : item.validationStatus === "not_recorded" ? "未建统一证据" : "未验收";
-                  return (
-                    <div key={`${item.kind}:${item.modelId}`} className="grid gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-xs lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)]">
-                      <div className="min-w-0">
-                        <div className="truncate font-semibold text-[var(--foreground)]">{item.modelName}</div>
-                        <div className="mt-0.5 font-mono text-[10px] text-[var(--muted-foreground)]">{item.credentialId}</div>
-                      </div>
-                      <div><span className="text-[var(--muted-foreground)]">用途：</span>{item.purpose}</div>
-                      <div><span className="text-[var(--muted-foreground)]">存储：</span>{item.storageLabel}</div>
-                      <div>
-                        <span className="text-[var(--muted-foreground)]">验收：</span>{validationLabel}
-                        <div className="mt-0.5 text-[10px] text-[var(--muted-foreground)]">{item.validationExplanation}</div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </>
-        ) : (
-          <p className="mt-3 text-xs text-amber-700">{credentialHealthError || "正在读取凭据安全状态…"}</p>
-        )}
-      </section>}
-
-      {/* ── 视频模型快速候选：非敏感配置与只写密钥分离 ── */}
-      {canManageModels && activeType === "video" && (
-        <details className="group rounded-xl border border-[var(--border)] bg-[var(--card)] p-3" data-testid="secure-video-quick-add">
-          <summary className="flex cursor-pointer list-none items-center gap-2 text-xs font-semibold">
-            <svg aria-hidden="true" className="h-3.5 w-3.5 transition-transform group-open:rotate-90" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m7 4 6 6-6 6" /></svg>
-            已有视频配置解析
-            <span className="ml-auto font-normal text-[var(--muted-foreground)]">可选 · 仅解析，不保存</span>
-          </summary>
-          <div className="mt-3 flex items-center gap-2 flex-wrap">
-          <input
-            value={quickAddText}
-            onChange={(e) => setQuickAddText(e.target.value)}
-            placeholder="渠道地址 + 模型名 + 售价，例如：https://渠道地址/v1 model-name 售价1.2"
-            aria-label="视频模型非敏感配置"
-            className="min-w-[360px] flex-[2] px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-sm outline-none focus:border-green-500"
-          />
-          <button
-            onClick={() => void handleQuickAdd()}
-            disabled={quickAddBusy || !quickAddText.trim() || candidateSaving || candidateUncertain}
-            className="px-4 py-2 rounded-lg border border-green-500 text-green-600 text-sm font-medium hover:bg-green-500/10 transition disabled:opacity-50 whitespace-nowrap"
-          >
-            {quickAddBusy ? "解析中…" : "解析并补充配置"}
-          </button>
-          </div>
-          <p className="mt-2 text-[11px] text-[var(--muted-foreground)]">这里只解析地址、模型名和售价，不检测外站、不接收密钥、不保存候选。请勿在此粘贴密钥；完整接入资料请在详细表单确认。</p>
-          {quickAddMsg && <p className="mt-2 text-xs text-[var(--muted-foreground)]">{quickAddMsg}</p>}
-        </details>
+                <button type="button" onClick={() => { setRecoveryOpen(false); handleEdit(m); }}
+                  disabled={candidateSaving || candidateUncertain}>{restoring ? "修复并启用" : "编辑"}</button>
+                <button type="button" className={styles.deleteAction} disabled={!!removing || candidateSaving || candidateUncertain}
+                  onClick={() => void handleDelete(m)}>删除</button>
+              </div>;
+            })}
+            {removal && <p role={removal.error ? "alert" : "status"}>{removal.message}</p>}
+            {!otherModels.length && <p>暂无配置</p>}
+          </DialogContent>
+        </Dialog>
+      )}
+      {token && canManageModels && versionsOpen && (
+        <Dialog open onOpenChange={setVersionsOpen}>
+          <DialogContent className="max-h-[85dvh] overflow-y-auto overscroll-contain sm:max-w-4xl"
+            onCloseAutoFocus={event => { event.preventDefault(); versionsTrigger.current?.focus({ preventScroll: true }); }}>
+            <DialogTitle>版本管理</DialogTitle>
+            <DialogDescription className="sr-only">查看模型变更，发布或撤回待处理的版本。</DialogDescription>
+            <PlatformConfigurationReleasePanel token={token} kind="model-pool" inDialog
+              refreshKey={modelPoolReleaseRefreshKey} focusReleaseId={focusReleaseId}
+              onPublished={() => { setCandidateNotice(null); void loadModels(); onModelsChange?.(); }} />
+          </DialogContent>
+        </Dialog>
+      )}
+      {canManageModels && activeType === "video" && pasteOpen && (
+        <Dialog open onOpenChange={open => { if (!quickAddBusy) { setPasteOpen(open); setQuickAddMsg(""); setQuickAddText(""); } }}>
+          <DialogContent className="sm:max-w-xl" data-testid="secure-video-quick-add"
+            onCloseAutoFocus={event => { event.preventDefault(); if (!showDialog) versionsTrigger.current?.focus({ preventScroll: true }); }}>
+            <DialogTitle>粘贴视频模型配置</DialogTitle>
+            <DialogDescription>依次粘贴渠道地址、模型名称和售价。密钥在下一步填写。</DialogDescription>
+            <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void handleQuickAdd(); }}>
+              <input value={quickAddText} onChange={e => setQuickAddText(e.target.value)} autoComplete="off"
+                placeholder="https://example.com/v1  model-name  售价1.2" aria-label="视频模型配置"
+                className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" />
+              {quickAddMsg && <p role="alert" className="text-sm text-red-700">{quickAddMsg}</p>}
+              <button type="submit" disabled={quickAddBusy || !quickAddText.trim() || candidateSaving || candidateUncertain}
+                className="justify-self-end rounded-lg bg-[var(--primary)] px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">{quickAddBusy ? "识别中…" : "下一步"}</button>
+            </form>
+          </DialogContent>
+        </Dialog>
       )}
 
-      {/* ── 模型类型切换 ── */}
-      <div className="flex items-center gap-2">
-        {visibleModelTypes.map((type) => {
-          const cfg = MODEL_TYPE_CONFIG[type];
-          const count = typeCounts[type] || 0;
-          const isActive = activeType === type;
-          return (
-            <button
-              key={type}
+      </>}
+      <div className={styles.filterLine}>
+        <div className={styles.segment} role="group" aria-label="模型类型">
+          {visibleModelTypes.map(type => {
+            const { Icon, label } = MODEL_TYPE_CONFIG[type];
+            return <button type="button" key={type} aria-pressed={!voicePoolActive && activeType === type} data-model-type-filter={type}
               onClick={() => {
                 if (pendingOrderType && pendingOrderType !== type) {
                   alert(`请先保存或放弃${MODEL_TYPE_CONFIG[pendingOrderType].label}的排序`);
                   return;
                 }
+                if (voicePoolActive) onVoicePoolChange(false);
                 setActiveType(type);
-              }}
-              className={`px-4 py-2.5 rounded-xl text-sm font-bold transition-all flex items-center gap-2 ${
-                isActive
-                  ? `${cfg.bgColor} ${cfg.color} border-2 ${cfg.borderColor} shadow-sm`
-                  : "border border-[var(--border)] text-[var(--muted-foreground)] hover:bg-[var(--muted)]/50"
-              }`}
-            >
-              <span className="text-base">{cfg.icon}</span>
-              {cfg.label}
-              <span className={`text-xs px-1.5 py-0.5 rounded-full ${isActive ? `${cfg.color} bg-white/50` : "bg-[var(--muted)]"}`}>
-                {count}
-              </span>
-            </button>
-          );
-        })}
-
-        {/* 搜索框 */}
-        {!isExtractTab && (
-          <div className="ml-auto relative">
-            <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted-foreground)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="11" cy="11" r="8" /><path d="M21 21l-4.35-4.35" />
-            </svg>
-            <input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索模型..."
-              className="pl-9 pr-3 py-2 w-56 rounded-lg border border-[var(--border)] bg-[var(--card)] text-sm text-[var(--foreground)] outline-none focus:border-[var(--primary)] transition"
-            />
+              }}>
+              <Icon aria-hidden />{label}<span>{typeCounts[type] || 0}</span>
+            </button>;
+          })}
+          <button type="button" aria-pressed={voicePoolActive} data-model-type-filter="voice"
+            disabled={candidateSaving} onClick={() => {
+              if (pendingOrderType) {
+                alert(`请先保存或放弃${MODEL_TYPE_CONFIG[pendingOrderType].label}的排序`);
+                return;
+              }
+              if (!voicePoolActive) onVoicePoolChange(true);
+            }}><AudioLines aria-hidden />语音模型</button>
+        </div>
+        {!voicePoolActive && !isExtractTab && !(showOrderView && canManageModels) && (
+          <div className={styles.search}>
+            <Search aria-hidden />
+            <input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} aria-label="搜索模型"
+              placeholder={canManageModels ? "搜索模型、渠道或分组" : "搜索模型"} />
+            {searchQuery && <button type="button" aria-label="清空搜索" onClick={e => {
+              e.currentTarget.parentElement?.querySelector("input")?.focus({ preventScroll: true });
+              setSearchQuery("");
+            }}><X aria-hidden /></button>}
           </div>
         )}
       </div>
 
-      {canManageModels && activeType === "video" && (
-        <details data-video-channel-health-summary className="rounded-lg border border-[#d0d5dd] bg-white p-4">
-          <summary className="cursor-pointer text-sm font-semibold text-[#344054]">通道连接与健康详情（管理员）</summary>
-          <div className="mt-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h4 className="text-sm font-bold text-[#172033]">视频通道诊断</h4>
-              <p className="mt-1 text-xs leading-5 text-[#667085]">诊断数据仅供管理员排查，不会改变模型的启用或显示状态。</p>
+      {voicePoolActive ? (canManageModels ? voicePanel : (
+        <p role="status" className="rounded-xl border border-[var(--border)] p-5 text-sm text-[var(--muted-foreground)]">
+          验证管理身份后，可查看语音模型的成本、售价和调价记录。
+        </p>
+      )) : <>
+      {canManageModels && !isExtractTab && !loading && typeModels.length > 0 && (
+        <div className={styles.channels}>
+          {groupedView ? (
+            <div role="group" aria-label="按渠道筛选" className={styles.channelList}>
+              {[{ id: "all", label: "全部渠道", name: "", count: typeModels.length },
+                ...channels.map(group => ({ ...group, count: group.models.length }))].map(choice => (
+                <button type="button" key={choice.id} data-model-channel-filter={choice.id}
+                  aria-pressed={selectedChannel === choice.id} title={choice.name || undefined}
+                  onClick={() => setChannelByType(current => ({ ...current, [activeType]: choice.id }))}>
+                  {choice.label}<span>{choice.count}</span>
+                </button>
+              ))}
             </div>
-            <button type="button" onClick={() => void loadModels()} disabled={loading} className="rounded-md border border-[#d0d5dd] bg-white px-3 py-2 text-xs font-semibold text-[#344054] hover:bg-[#f9fafb] disabled:opacity-50">
-              {loading ? "刷新中..." : "刷新状态"}
+          ) : <span>全部{tc.label} · {typeModels.length} 个</span>}
+          <div className={styles.viewControls}>
+            <button type="button" disabled={Boolean(pendingOrderType)} onClick={() => setShowOrderView(current => !current)}>
+              <ListFilter aria-hidden />{showOrderView ? "返回渠道分组" : "调整模型排序"}
             </button>
           </div>
-          {videoHealthError ? (
-            <div className="mt-3 rounded-md border border-[#d0d5dd] bg-[#f9fafb] px-3 py-2 text-xs text-[#667085]">{videoHealthError}</div>
-          ) : (
-            <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
-              <div className="rounded-md border border-[#eaecf0] bg-[#f9fafb] px-3 py-2.5"><p className="text-xs text-[#667085]">启用通道</p><p className="mt-1 text-lg font-bold text-[#172033]">{videoHealthSummary.active}</p></div>
-              <div className="rounded-md border border-[#eaecf0] bg-[#f9fafb] px-3 py-2.5"><p className="text-xs text-[#667085]">最近正常</p><p className="mt-1 text-lg font-bold text-[#172033]">{videoHealthSummary.ready}</p></div>
-              <div className="rounded-md border border-[#eaecf0] bg-[#f9fafb] px-3 py-2.5"><p className="text-xs text-[#667085]">需排查记录</p><p className="mt-1 text-lg font-bold text-[#172033]">{videoHealthSummary.blocked}</p></div>
-              <div className="rounded-md border border-[#eaecf0] bg-white px-3 py-2.5"><p className="text-xs text-[#667085]">无终态证据</p><p className="mt-1 text-lg font-bold text-[#344054]">{videoHealthSummary.unverified}</p></div>
-            </div>
-          )}
-          <div className="mt-3 border-t border-[#eaecf0] pt-3 text-xs text-[#667085]">
-            供应商余额：当前渠道未接入受支持的只读余额接口；后台只展示真实鉴权、任务成功率、最近失败、熔断与恢复资格。
-          </div>
-          </div>
-        </details>
+        </div>
       )}
 
-      {canManageModels && !isExtractTab && (
+      {canManageModels && !isExtractTab && showOrderView && (
         <div data-testid="model-order-save-bar" className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
           orderSaveState === "dirty" ? "border-blue-300 bg-blue-50 text-blue-800"
           : orderSaveState === "saving" ? "border-blue-300 bg-blue-50 text-blue-800"
@@ -1630,51 +1238,6 @@ export default function UnifiedModelsTab({
           </div>
         </div>
       )}
-
-      {/* ── 模型配置说明 ── */}
-      <ModelHelpContainer className={`rounded-xl border ${isExtractTab ? "p-4" : "group px-4 py-3"} ${tc.borderColor} ${tc.bgColor}`}>
-        <ModelHelpHeading className={`text-xs font-bold ${tc.color} ${isExtractTab ? "mb-2" : "cursor-pointer list-none"} flex items-center gap-1.5`}>
-          <span className={`inline-block w-2 h-2 rounded-full ${tc.color.replace("text-", "bg-")}`} />
-          {tc.label}配置说明
-          {!isExtractTab && <svg aria-hidden="true" className="ml-auto h-3.5 w-3.5 transition-transform group-open:rotate-90" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m7 4 6 6-6 6" /></svg>}
-        </ModelHelpHeading>
-        <div className={`text-xs text-[var(--muted-foreground)] space-y-1 ${isExtractTab ? "" : "mt-2"}`}>
-          {!canManageModels && !isExtractTab && (
-            <>
-              <p>• 只读账号仅显示用户侧可见的模型名称、能力、状态和售价</p>
-              <p>• 渠道地址、模型内部标识、成本、凭据状态、维护记录和诊断信息均不在本页加载</p>
-            </>
-          )}
-          {canManageModels && activeType === "video" && (
-            <>
-              <p>• 视频模型按各自配置按次或按输出秒计费，费用从本站钱包扣除；提交前展示本次费用</p>
-              <p>• 接入站点与令牌分组确定渠道；接口协议决定请求格式。检查配置不会生成或自动保存。</p>
-              <p>• 进价=向中转站支付的成本价，售价=向用户收取的费用</p>
-            </>
-          )}
-          {canManageModels && activeType === "drawing" && (
-            <>
-              <p>• 绘图模型用于封面制作页面，用户选择模型后按次扣费（现金）</p>
-              <p>• 也可选择封面工作流插件生成封面，在上方工作流插件区域切换</p>
-              <p>• 成本价=向供应商支付的进价，售卖价=向用户收取的费用</p>
-            </>
-          )}
-          {canManageModels && activeType === "text" && (
-            <>
-              <p>• 对话模型在此统一添加和管理，添加智能体时可直接选择已配置的模型</p>
-              <p>• 支持两种计费模式：按次扣积分 / Token关联计费</p>
-              <p>• 可指定代理地址(proxy_url)覆盖全局API，支持深度思考、联网搜索、图片/文件解析等高级配置</p>
-            </>
-          )}
-          {canManagePlugins && activeType === "extract" && (
-            <>
-              <p>• 视频、单条文案、批量与搜索统一使用三合一提取插件</p>
-              <p>• 在统一配置区激活一次即可，四项能力共用同一凭据和价格</p>
-              <p>• 插件单价在「插件管理」中配置，提取失败不扣费</p>
-            </>
-          )}
-        </div>
-      </ModelHelpContainer>
 
       {/* ── 模型列表 / 提取插件选择 ── */}
       {isExtractTab ? (
@@ -1938,9 +1501,23 @@ export default function UnifiedModelsTab({
           </svg>
           加载中...
         </div>
-      ) : filteredModels.length === 0 ? (
+      ) : !hasVisibleModels && typeModels.length > 0 ? (
+        <div className="rounded-xl border border-dashed border-[var(--border)] px-4 py-10 text-center text-sm text-[var(--muted-foreground)]">
+          <p>当前筛选下没有匹配的{tc.label}</p>
+          <button
+            type="button"
+            className="mt-2 rounded px-2 py-1 text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
+            onClick={() => {
+              setSearchQuery("");
+              setChannelByType((current) => ({ ...current, [activeType]: "all" }));
+            }}
+          >
+            清除筛选
+          </button>
+        </div>
+      ) : !hasVisibleModels ? (
         <div className="text-center py-12 text-[var(--muted-foreground)]">
-          <span className="text-4xl block mb-3">{tc.icon}</span>
+          <tc.Icon className="mx-auto mb-3" size={32} aria-hidden />
           <p className="text-lg font-medium">暂无{tc.label}</p>
           {!canManageModels ? (
             <p className="text-sm mt-1">当前没有可查看的模型</p>
@@ -1975,7 +1552,7 @@ export default function UnifiedModelsTab({
           )}
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className={styles.list}>
           {/* ── 封面工作流插件选择器（仅绘图模型Tab显示） ── */}
           {canManagePlugins && activeType === "drawing" && coverPlugins.length > 0 && (
             <div className="rounded-xl border border-purple-500/20 bg-purple-500/5 p-4 space-y-3">
@@ -2023,67 +1600,20 @@ export default function UnifiedModelsTab({
             </div>
           )}
 
-          {filteredModels.map((m) => renderModelCard(m))}
-        </div>
-      )}
-
-      {/* ── 统计摘要 ── */}
-      {!loading && models.length > 0 && (
-        <div className={`grid gap-3 mt-4 ${visibleModelTypes.length === 4 ? "grid-cols-4" : "grid-cols-3"}`}>
-          {visibleModelTypes.map((type) => {
-            const cfg = MODEL_TYPE_CONFIG[type];
-            const count = typeCounts[type] || 0;
-            return (
-              <div key={type} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-center">
-                <span className="text-xl">{cfg.icon}</span>
-                {type === "extract" ? (
-                  <>
-                    <div className={`text-lg font-bold ${cfg.color}`}>
-                      {singleTextPlugins.find(p => p.is_active)
-                        ? `¥${Number(singleTextPlugins.find(p => p.is_active)?.price_per_use || 0).toFixed(2)}`
-                        : canManagePaymentSettings && extractPrice
-                          ? `¥${Number(extractPrice).toFixed(2)}`
-                          : "未配置"}
-                    </div>
-                    <div className="text-xs text-[var(--muted-foreground)]">{cfg.label}</div>
-                    <div className="text-[10px] text-teal-500 mt-0.5">共享插件 {singleTextPlugins.filter(p => p.is_active).length}/{singleTextPlugins.length} · 四项同源</div>
-                  </>
-                ) : (
-                  <>
-                    <div className={`text-lg font-bold ${cfg.color}`}>{count}</div>
-                    <div className="text-xs text-[var(--muted-foreground)]">{cfg.label}</div>
-                  </>
-                )}
+          {groupedView ? displayedGroups.map((group) => (
+            <section key={group.id} data-model-channel-group={group.id} aria-labelledby={`model-channel-${group.id}`} className={styles.group}>
+              <ChannelTitle group={group} />
+              <div role="table" data-kind={activeType} aria-labelledby={`model-channel-${group.id}`} className={styles.table}>
+                <CatalogColumns />
+                {group.models.map(renderModelCard)}
               </div>
-            );
-          })}
+            </section>
+          )) : filteredModels.map(renderModelCard)}
         </div>
       )}
 
-      {/* ── 模型编辑对话框 ── */}
-      {canManageModels && validatingImage && token && (
-        <AdminImageValidationDialog
-          key={validatingImage.id}
-          modelId={String(validatingImage.id)}
-          modelName={validatingImage.display_name || validatingImage.name || validatingImage.model_name}
-          token={token}
-          onClose={() => setValidatingImage(null)}
-          onPublished={() => { void loadModels(); onModelsChange?.(); }}
-        />
-      )}
-      {canManageModels && validatingVideo && token && (
-        <AdminVideoValidationDialog
-          key={validatingVideo.id}
-          modelId={String(validatingVideo.id)}
-          modelName={validatingVideo.display_name || validatingVideo.name || validatingVideo.model_name}
-          listedPrice={validatingVideo.selling_price ?? validatingVideo.price_per_use}
-          token={token}
-          onClose={() => setValidatingVideo(null)}
-          onPublished={() => { void loadModels(); onModelsChange?.(); }}
-        />
-      )}
       {canManageModels && token && showExchange && isExchangeType(activeType) && (
-        <ModelExchangePanel token={token} models={models.map(model => ({ ...model }))} activeType={activeType}
+        <ModelExchangePanel token={token} models={available.map(model => ({ ...model }))} activeType={activeType}
           onClose={() => setShowExchange(false)}
           onStaged={(id) => {
             setShowExchange(false);
@@ -2109,11 +1639,10 @@ export default function UnifiedModelsTab({
           saving={candidateSaving}
           saveBlocked={candidateUncertain}
           saveError={modelSaveError}
-          onTest={handleTest}
-          testing={testingModelId !== null}
           token={token || undefined}
         />
       )}
+      </>}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Activity, Banknote, CalendarDays, CircleDollarSign, Clapperboard, LockKeyhole, RefreshCw, UserRoundPlus, UsersRound } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { offsetDashboardDate, shanghaiToday, validDashboardRange, type OperatingDashboard as Report } from '@/lib/operating-dashboard';
+import { deliveryReasons, type DeliveryReport } from "@/lib/storyboard-delivery-health";
 import styles from './operating-dashboard.module.css';
 
 const count = (n: number) => n.toLocaleString('zh-CN');
@@ -35,8 +36,46 @@ function managementScale(maximum: number, management: boolean) {
 type Trend = 'jobs'|'active'|'newMembers'|'paid';
 const labels: Record<Trend,string> = { jobs:'创作次数', active:'活跃人数', newMembers:'新增会员', paid:'充值实收' };
 
-export function OperatingDashboard({ token, financeAllowed, unlocked, onUnlock, partnerScope, reportPage, portal=false }: {
-  partnerScope?: string; portal?: boolean; reportPage?: "overview" | "analysis" | "daily";
+function StoryboardDelivery({ token }: { token: string }) {
+  const [report, setReport] = useState<DeliveryReport | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    let busy = false;
+    const read = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const result = await fetch("/api/admin/storyboard-delivery", {
+          headers: { Authorization: "Bearer " + token }, cache: "no-store",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
+        });
+        const value = result.ok ? await result.json() : null;
+        if (!controller.signal.aborted) setReport(value);
+      } catch {
+        if (!controller.signal.aborted) setReport(null);
+      } finally { busy = false; }
+    };
+    void read();
+    const timer = window.setInterval(read, 60_000);
+    document.addEventListener("visibilitychange", read);
+    return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener("visibilitychange", read); };
+  }, [token]);
+  const state = report === undefined ? "读取中" : !report ? "未收到近期巡检结果，请检查媒体工作进程"
+    : report.partial ? "巡检不完整，请检查媒体工作进程" : report.count ? `${report.count} 项需要处理`
+    : report.images + report.videos === 0 ? "暂无近期任务" : "未发现异常";
+  return <section className={styles.delivery} aria-label="分镜作品交付" data-alert={report === null || !!(report?.partial || report?.count)}>
+    <div><strong>分镜作品交付</strong><span role="status">{state}</span>
+      {report && <small>全站近 72 小时 · 图片 {report.images} · 视频 {report.videos} · 本轮抽查 {report.checkedFiles} 份文件
+        {report.recovered > 0 && ` · 已恢复 ${report.recovered} 项`} · {new Date(report.checkedAt).toLocaleTimeString("zh-CN")} 更新</small>}</div>
+    {!!report?.issues.length && <details><summary>查看异常记录{report.count > report.issues.length ? "（前 20 项）" : ""}</summary>
+      <ul>{report.issues.map(i => <li key={i.kind+i.id}>{i.kind === "image" ? "图片" : "视频"} · {deliveryReasons[i.reason]} <code>{i.id}</code></li>)}</ul>
+      <small>请按任务编号核对原记录。保存和费用确认期间请勿重提生成。</small>
+    </details>}
+  </section>;
+}
+
+export function OperatingDashboard({ token, deliveryAllowed, financeAllowed, unlocked, onUnlock, partnerScope, reportPage, portal=false }: {
+  deliveryAllowed?: boolean; partnerScope?: string; portal?: boolean; reportPage?: "overview" | "analysis" | "daily";
   token: string; financeAllowed: boolean; unlocked: boolean; onUnlock: () => void;
 }) {
   const [source,setSource] = useState('all');
@@ -100,6 +139,7 @@ export function OperatingDashboard({ token, financeAllowed, unlocked, onUnlock, 
       <label>开始日期 <input type="date" required value={draft.start} max={shanghaiToday()} onChange={e=>setDraft({...draft,start:e.target.value})}/></label>
       <label>结束日期 <input type="date" required value={draft.end} max={shanghaiToday()} onChange={e=>setDraft({...draft,end:e.target.value})}/></label>
       <button type="submit">应用日期</button>{invalid && <span role="alert">{invalid}</span>}</form>}
+    {deliveryAllowed && partnerScope === undefined && !portal && <StoryboardDelivery token={token} />}
     {error ? <p role="alert" className={styles.message}>{error} <button onClick={()=>refresh(v=>v+1)}>重试</button></p> : !data || !m || !t ? <div role="status" className={styles.message}>正在读取运营数据…{management && <div className={styles.loadingMetrics} aria-hidden="true"><span/><span/><span/><span/></div>}</div> : <>
       {(!reportPage || reportPage==="overview") && <><div className={styles.cards}>
         <Card title="会员总数" value={count(m.total)} unit="位学员" icon={UsersRound} tone="jade" detail={`正式 ${m.formal} · 试用 ${m.trial} · 未激活 ${m.inactive} · 已过期 ${m.expired}`}/>

@@ -3,6 +3,10 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import crypto from 'node:crypto';
+const tiers = { exports: {} };
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/suanlicheng-jimeng.ts', 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+}).outputText, { module: tiers, exports: tiers.exports, URL });
 const baseline = process.argv.includes('--record-baseline');
 const file = baseline ? '.codex-evidence/admin-full-acceptance-20261030-9592a6d0/quick-add/before/route.ts' : 'src/app/api/admin/video-models/quick-add/route.ts';
 const state = { admin: true, network: 0, stage: 0, candidate: null };
@@ -10,6 +14,7 @@ const mod = { exports: {} };
 const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 vm.runInNewContext(code, { module: mod, exports: mod.exports, URL, Request, Response, AbortSignal, Date, console,
   require(name) {
+    if (name === '@/lib/suanlicheng-jimeng') return tiers.exports;
     if (name === 'next/server') return { NextResponse: { json: (body, init) => Response.json(body, init) } };
     if (name === '@/lib/auth') return { getTokenFromHeaders: () => 'fixture-only' };
     if (name === '@/lib/admin-auth') return { verifyAdminToken: async () => state.admin ? { userId: 'fixture-admin' } : null };
@@ -41,6 +46,11 @@ if (baseline) {
     assert.equal(body.staged, undefined); assert.equal(body.published, undefined);
     assert.doesNotMatch(JSON.stringify(body), /FIXTURE_ONLY|api_key|cost_price|protocol_type|is_active|provider"/u);
   }
+  for (const model of ['MiniMax-H3 768P', 'seedance2.0-mini-720p-按秒']) {
+    const response = await invoke({ text: `https://pro.nat6.net/v1 ${model} 售价1.2` });
+    assert.equal(response.status, 422);
+    assert.equal((await response.json()).parsed.model, model);
+  }
   const userInfoFixture = new URL('https://provider.example/v1');
   userInfoFixture.username = 'fixture-user'; userInfoFixture.password = 'fixture-placeholder';
   const queryFixture = new URL('https://provider.example/v1');
@@ -51,5 +61,5 @@ if (baseline) {
   const autoDl = await invoke({ text: 'https://www.autodl.art/v1 test-video 售价1' }); assert.equal(autoDl.status, 409);
   state.admin = false; assert.equal((await invoke({ text: 'https://provider.example/v1 test-video' })).status, 403);
   assert.equal(state.network, 0); assert.equal(state.stage, 0); assert.equal(state.candidate, null);
-  console.log(JSON.stringify({ passed: true, validParseCases: 3, invalidInputCases: 7, noCredentialBindingOrCandidateWrites: true, networkCalls: 0, providerCalls: 0, databaseWrites: 0 }, null, 2));
+  console.log(JSON.stringify({ passed: true, validParseCases: 5, invalidInputCases: 7, noCredentialBindingOrCandidateWrites: true, networkCalls: 0, providerCalls: 0, databaseWrites: 0 }, null, 2));
 }

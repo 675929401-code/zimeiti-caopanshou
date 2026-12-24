@@ -22,7 +22,7 @@ import {
   validatePaymentCreationIdempotencyKey,
 } from "@/lib/payment-order-creation";
 import { runPaymentOrderCreation, type PaymentOrderType } from "@/lib/payment-order-creation-machine";
-import { readUpgradeSettings } from "@/lib/server/member-upgrade-offer";
+import { readMemberCheckoutQuote } from "@/lib/server/member-upgrade-offer";
 
 type PaymentProvider = "xunhupay" | "epay";
 
@@ -160,10 +160,11 @@ export async function POST(request: NextRequest) {
     let membership: { profileKey: string; profileVersion: number; revision: number; surface: string } | undefined;
     let membershipTitle = "会员套餐";
     if (type === "membership") {
-      const { profileKey, profileVersion, revision, surface } = body;
+      const { profileKey, profileVersion, revision, surface, expectedPriceCents } = body;
       if (typeof profileKey !== "string" || !/^[a-z0-9_]{3,63}$/u.test(profileKey)
         || typeof profileVersion !== "number" || !Number.isSafeInteger(profileVersion) || profileVersion <= 0
         || typeof revision !== "number" || !Number.isSafeInteger(revision) || revision <= 0
+        || (expectedPriceCents !== undefined && (typeof expectedPriceCents !== "number" || !Number.isSafeInteger(expectedPriceCents) || expectedPriceCents <= 0 || expectedPriceCents > 5000000))
         || (surface !== "profile" && surface !== "trial_exhausted")) {
         return NextResponse.json({ error: "请重新选择有效的会员套餐" }, { status: 400 });
       }
@@ -175,15 +176,17 @@ export async function POST(request: NextRequest) {
         normalizedAmount = normalizeRechargeAmount(previous.data.amount);
         membershipTitle = String(previous.data.membership_snapshot?.name || membershipTitle);
       } else {
-        const [offer, profile] = await Promise.all([
-          readUpgradeSettings(database),
+        const [quote, profile] = await Promise.all([
+          readMemberCheckoutQuote(database, userId, profileKey, surface),
           database.from("member_permission_profiles").select("name").eq("profile_key", profileKey).eq("version", profileVersion).maybeSingle(),
         ]);
-        if (offer.error || profile.error) throw new PaymentOrderCreationError("MEMBERSHIP_CHECKOUT_UNAVAILABLE", "会员套餐暂时无法读取", 503);
-        const price = surface === "trial_exhausted" ? offer.data.popup_price_cents
-          : profileKey === offer.data.additional_profile_key ? offer.data.additional_price_cents
-          : offer.data.price_cents;
-        normalizedAmount = typeof price === "number" ? normalizeRechargeAmount(price / 100) : null;
+        if (quote.error || profile.error) throw new PaymentOrderCreationError("MEMBERSHIP_CHECKOUT_UNAVAILABLE", "会员套餐暂时无法读取", 503);
+        const price = quote.data?.payable_cents;
+        if (typeof price !== "number" || quote.data?.offer_revision !== revision || quote.data.profile_version !== profileVersion
+            || ((expectedPriceCents !== undefined || quote.data.kind === "upgrade") && expectedPriceCents !== price)) {
+          throw new PaymentOrderCreationError("MEMBERSHIP_CHECKOUT_OFFER_CHANGED", "请重新查看当前套餐、价格和权益后再开通", 409);
+        }
+        normalizedAmount = normalizeRechargeAmount(price / 100);
         membershipTitle = profile.data?.name || membershipTitle;
       }
       membership = { profileKey, profileVersion, revision, surface };

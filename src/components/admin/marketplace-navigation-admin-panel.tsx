@@ -102,8 +102,8 @@ export function MarketplaceNavigationAdminPanel({
       return;
     }
     if (action !== "draft" && !window.confirm(action === "publish"
-      ? "发布已保存的草稿？会员刷新应用广场后将看到新的导航。"
-      : "重新发布这一历史版本？会员刷新应用广场后将看到该版本。")) return;
+      ? "发布已保存的草稿？会员刷新主站后将看到新的左侧菜单。"
+      : "重新发布这一历史版本？会员刷新主站后将看到该版本。")) return;
     setBusy(true);
     setError("");
     setStatus("");
@@ -136,8 +136,8 @@ export function MarketplaceNavigationAdminPanel({
       }
       replaceState(next);
       const label = action === "draft"
-        ? "草稿已保存。发布后，会员刷新应用广场即可看到新导航。"
-        : action === "publish" ? "导航已发布并核对版本。会员刷新应用广场即可看到新导航。"
+        ? "草稿已保存。发布后，会员刷新主站即可看到新顺序。"
+        : action === "publish" ? "导航已发布并核对版本。会员刷新主站即可看到新顺序。"
           : "历史版本已重新发布并核对版本。";
       setStatus(label);
     } catch (reason) {
@@ -153,11 +153,11 @@ export function MarketplaceNavigationAdminPanel({
     setStatus("");
   }
 
-  function move(index: number, direction: -1 | 1) {
+  function move(index: number, position: number) {
     setEntries((current) => {
       const ordered = [...current];
-      const other = index + direction;
-      [ordered[index], ordered[other]] = [ordered[other], ordered[index]];
+      const [entry] = ordered.splice(index, 1);
+      ordered.splice(position, 0, entry);
       return ordered;
     });
     setStatus("");
@@ -167,8 +167,8 @@ export function MarketplaceNavigationAdminPanel({
     <section className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-5" data-testid="marketplace-navigation-admin">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-base font-semibold">导航编辑</h3>
-          <p className="mt-1 text-sm text-[var(--muted-foreground)]">保存草稿后可以继续编辑，发布后会更新会员导航。每位会员仍按自己的权限显示入口。</p>
+          <h3 className="text-base font-semibold">左侧菜单排序</h3>
+          <p className="mt-1 text-sm text-[var(--muted-foreground)]">选择位置或用箭头调整顺序，保存草稿并发布后生效。广场、对话和各工作台按会员权限展示。带货、漫剧只调整入口位置。</p>
           {state && <p className="mt-2 text-xs text-[var(--muted-foreground)]">当前发布 R{state.published.revision}{state.draft ? " · 已保存草稿 R" + state.draft.revision : ""}{dirty ? " · 有未保存修改" : ""}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -188,6 +188,10 @@ export function MarketplaceNavigationAdminPanel({
               <button type="button" className={primary} onClick={onUnlock}>解锁后编辑导航</button>
             ) : <span className="text-sm text-[var(--muted-foreground)]">当前账号可查看导航，编辑需要模型管理权限。</span>}
           </div>
+          {(dirty || state.draft) && <ol className="mt-3 flex flex-wrap gap-2" aria-label="待发布菜单预览" aria-live="polite">
+            {entries.filter(entry => entry.enabled).map((entry, i) => <li key={entry.key}
+              className="rounded-md bg-[var(--muted)] px-2.5 py-1 text-sm">{i + 1} · {entry.label}</li>)}
+          </ol>}
           <details className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2">
             <summary className="cursor-pointer text-sm font-medium">查看当前发布顺序</summary>
             <ol aria-label="当前发布导航" className="flex flex-wrap gap-2 pt-2">
@@ -195,9 +199,9 @@ export function MarketplaceNavigationAdminPanel({
             </ol>
           </details>
           <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[580px] table-fixed text-left text-sm">
+            <table className="w-full min-w-[660px] table-fixed text-left text-sm">
               <thead className="bg-[var(--muted)] text-[var(--muted-foreground)]">
-                <tr><th className="w-[34%] p-2">导航名称</th><th className="p-2">打开页面</th><th className="w-20 p-2">显示</th>{canManage && <th className="w-36 p-2">排序</th>}</tr>
+                <tr><th className="w-[34%] p-2">导航名称</th><th className="p-2">打开页面</th><th className="w-20 p-2">显示</th>{canManage && <th className="w-56 p-2">位置与排序</th>}</tr>
               </thead>
               <tbody>
                 {entries.map((entry, index) => (
@@ -206,8 +210,13 @@ export function MarketplaceNavigationAdminPanel({
                     <td className="p-2"><a href={entry.route} target="_blank" rel="noopener noreferrer" className="text-xs text-[var(--primary)] hover:underline" aria-label={"打开 " + entry.label}>打开页面 ↗</a></td>
                     <td className="p-2"><input type="checkbox" aria-label={"显示 " + entry.label} checked={entry.enabled} disabled={inputsDisabled || entry.key === "marketplace"} onChange={(event) => update(entry.key, { enabled: event.target.checked })} /></td>
                     {canManage && <td className="whitespace-nowrap p-2">
-                      <button type="button" aria-label={"上移 " + entry.label} className={secondary} disabled={inputsDisabled || index === 0} onClick={() => move(index, -1)}>↑</button>{" "}
-                      <button type="button" aria-label={"下移 " + entry.label} className={secondary} disabled={inputsDisabled || index === entries.length - 1} onClick={() => move(index, 1)}>↓</button>
+                      <select className="mr-2 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-sm"
+                        aria-label={entry.label + "的菜单位置"} value={index} disabled={inputsDisabled}
+                        onChange={event => move(index, Number(event.currentTarget.value))}>
+                        {entries.map((_, i) => <option key={i} value={i}>第 {i+1} 位</option>)}
+                      </select>
+                      <button type="button" aria-label={"上移 " + entry.label} className={secondary} disabled={inputsDisabled || index === 0} onClick={() => move(index, index - 1)}>↑</button>{" "}
+                      <button type="button" aria-label={"下移 " + entry.label} className={secondary} disabled={inputsDisabled || index === entries.length - 1} onClick={() => move(index, index + 1)}>↓</button>
                       {!baseline?.entries.some((item) => item.key === entry.key) && (
                         <button type="button" aria-label={"撤销新增 " + entry.label} className="ml-2 text-xs underline" disabled={inputsDisabled} onClick={() => setEntries((current) => current.filter((item) => item.key !== entry.key))}>撤销新增</button>
                       )}

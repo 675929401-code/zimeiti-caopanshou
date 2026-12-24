@@ -30,9 +30,8 @@ assert(page.includes('/api/video/stream?${sseParams.toString()}'), "恢复后的
 
 for (const marker of [
   'authorizeCurrentApiUser(request)',
-  '!taskLabel.startsWith("digital-human:")',
-  '!taskLabel.startsWith("分镜工作台")',
-  '.filter((t: Record<string, unknown>) => belongsToGeneralVideoPage(t))',
+  'videoTaskHistoryCategory(task, shortDramaBatches) === "video-production"',
+  '.filter(belongsToPage)',
   '.order("created_at", { ascending: false })',
   '.order("id", { ascending: false })',
   'modelId: toPublicModelId("video", String(t.model_id || ""))',
@@ -42,6 +41,9 @@ for (const marker of [
 ]) {
   assert(activeRoute.includes(marker), `活动任务接口缺少标记: ${marker}`);
 }
+const sourceScope = read("src/lib/server/video-workspace-source.ts");
+assert(sourceScope.includes('startsWith("digital-human:")') && sourceScope.includes('storyboard: isStoryboardVideoTask(task)'), "缺少数字人或分镜来源判定");
+assert.equal(activeRoute.split(".filter(belongsToPage)").length - 1, 2, "活动和已完成任务均须按工作台隔离");
 assert(!activeRoute.includes("content_url"), "活动任务接口不得向浏览器返回供应商轮询地址");
 assert(!activeRoute.includes("task_id_external"), "活动任务接口不得向浏览器返回供应商任务编号");
 assert(!activeRoute.includes('String(t.video_url || "")'), "最近完成任务不得返回供应商原始视频地址");

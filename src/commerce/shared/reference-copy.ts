@@ -3,8 +3,24 @@ export const beatRoles = {
   turn: '转折', action: '行动引导', context: '场景铺垫',
 } as const;
 
-export const rewriteAngles = { problem: '从用户困扰切入', demonstration: '从商品演示切入' } as const;
+export const rewriteAngles = { problem: '从用户困扰切入', demonstration: '从商品演示切入', scene: '从使用场景切入' } as const;
 export type RewriteAngle = keyof typeof rewriteAngles;
+export const angleKeys = Object.keys(rewriteAngles) as RewriteAngle[];
+export const angleTitles: Record<RewriteAngle,string> = {
+  problem: '需求切入', demonstration: '商品演示', scene: '场景种草',
+};
+export const angleBriefs: Record<RewriteAngle,string> = {
+  problem: '先呈现使用者遇到的具体困扰，再用可见细节回应，避免夸大效果。',
+  demonstration: '让商品动作直接入画，从整体到关键细节，用画面说明用途。',
+  scene: '从一个具体的生活场景开始，让人物在自然的使用过程中带出商品。',
+};
+
+export function checkedAngles(input:unknown): RewriteAngle[] {
+  if (!Array.isArray(input) || input.length < 2 || input.length > angleKeys.length ||
+      input.some(key => typeof key !== 'string' || !Object.hasOwn(rewriteAngles,key)) ||
+      new Set(input).size !== input.length) throw Error('请选 2 至 3 个不同的创作角度');
+  return [...input];
+}
 export const copyCueLabels = { spoken: '口播', subtitle: '字幕', music: '配乐', effect: '音效' } as const;
 export type CopyCue = { id: string; start: number; end: number; text: string; source: keyof typeof copyCueLabels };
 export type ReferenceAudioSuggestion = {

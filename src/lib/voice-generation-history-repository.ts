@@ -11,7 +11,7 @@ import {
 } from "@/lib/voice-generation-history-mapper";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 
-const HISTORY_COLUMNS = "request_id,user_id,phase,model_id,charge_credits,refunded_credits,billing_exempt,state,wallet_operation_id,asset_id,generation_id,response,error,metadata,started_at,refunded_at";
+const HISTORY_COLUMNS = "request_id,user_id,phase,model_id,price_snapshot,charge_credits,refunded_credits,billing_exempt,state,wallet_operation_id,asset_id,generation_id,response,error,metadata,started_at,refunded_at";
 const ASSET_COLUMNS = "id,storage_key,storage_provider,file_size,content_type";
 
 export class VoiceGenerationHistoryError extends Error {

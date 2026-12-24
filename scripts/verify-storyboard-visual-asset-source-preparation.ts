@@ -65,7 +65,8 @@ test('role/kind mismatch, reference overflow and strict incomplete rebinding rem
   for (const mismatch of [{ ...original.visualAssetRefs![0], role: 'pet' as const }, { ...original.visualAssetRefs![0], referenceKinds: ['environment-wide' as const] }]) {
     assert.throws(() => prepareSelectedCardSourceUpdate({ card: { ...original, visualAssetRefs: [mismatch, original.visualAssetRefs![1]] }, previousPlan: characterPlan, plan: characterPlan, urls: characterUrls, limit: 2 }), /ROLE_MISMATCH/);
   }
-  assert.throws(() => prepareSelectedCardSourceUpdate({ card: { ...first[0].card, referenceImageUrls: ['manual'] }, previousPlan: characterPlan, plan: completePlan, urls, limit: 2 }), /REFERENCE_LIMIT/);
+  assert.throws(() => prepareSelectedCardSourceUpdate({ card: { ...first[0].card, referenceImageUrls: ['manual'] }, previousPlan: characterPlan, plan: completePlan, urls, limit: 2 }), /REFERENCE_OWNERSHIP_UNKNOWN/);
+  assert.throws(() => prepareSelectedCardSourceUpdate({ card: original, previousPlan: characterPlan, plan: completePlan, urls, limit: 1 }), /REFERENCE_LIMIT/);
   assert.throws(() => rebindSelectedCard({ card: original, previousPlan: characterPlan, plan: characterPlan, urls: characterUrls, limit: 2 }), /SOURCE_UNRESOLVED:pet_main/);
 });
 

@@ -79,6 +79,29 @@ long.clock.advanceTo(2400000);
 check("high-energy aborts at 2400s", longController.signal.aborted);
 check("high-energy expiry fires once", long.expired, ["long"]);
 
+const active = harness();
+const author = active.register("author", new AbortController(), STORY_DIRECTOR_HIGH_ENERGY_AGENT_ID);
+const originalDeadline = active.clock.callbacks.get(0)!;
+for (let t = 1_200_000; t <= 7_200_000; t += 1_200_000) {
+  active.clock.advanceTo(t);
+  active.watchdog.directorProgress("author", author);
+  originalDeadline();
+  check("active director stays connected at " + t, author.signal.aborted, false);
+  check("one current timer for director at " + t, active.clock.scheduled.size, 1);
+}
+active.clock.advanceTo(9_599_999);
+active.watchdog.directorProgress("author", new AbortController());
+active.clock.advanceTo(9_600_000);
+check("foreign activity cannot renew a stalled director", active.expired, ["author"]);
+active.watchdog.directorProgress("author", author);
+check("late events cannot resurrect a completed stream", active.watchdog.size(), 0);
+const passive = harness();
+const plain = passive.register("plain");
+passive.clock.advanceTo(299_999);
+passive.watchdog.directorProgress("plain", plain);
+passive.clock.advanceTo(300_000);
+check("ordinary deadlines ignore director activity", plain.signal.aborted);
+
 const movie = harness();
 const movieController = movie.register("movie", new AbortController(), STORY_DIRECTOR_MOVIE_AGENT_ID);
 movie.clock.advanceTo(300000);
@@ -86,6 +109,7 @@ check("movie survives the former 300s cutoff", movieController.signal.aborted, f
 movie.clock.advanceTo(900000);
 check("full-article movie survives the former 900s cutoff", movieController.signal.aborted, false);
 movie.clock.advanceTo(2399999);
+movie.watchdog.directorProgress("movie", movieController);
 check("movie remains active immediately before 2400s", movieController.signal.aborted, false);
 movie.watchdog.register("movie", movieController, STORY_DIRECTOR_MOVIE_AGENT_ID);
 movie.clock.advanceTo(2400000);

@@ -1,0 +1,68 @@
+.root{--ink:#1d1d1f;--soft:#60646d;--line:#e5e6ea;--blue:#0066cc;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:20px;overflow:hidden;font-size:14px;line-height:1.55;min-width:0;container-type:inline-size;color-scheme:light}
+.root :is(button,select,input,textarea){font:inherit;color:inherit;min-width:0;letter-spacing:normal}
+.root :is(button,input,select,textarea):focus-visible{outline:3px solid #3178cf;outline-offset:2px}
+/* Keep keyboard focus visible even under the global hover outline reset. */
+.root .workspace :is(button,input,textarea):focus-visible{box-shadow:0 0 0 3px #3178cf}
+.filter{min-width:0;border-radius:10px}
+.root .filter:focus-within{outline:3px solid #3178cf;outline-offset:2px;box-shadow:0 0 0 2px #3178cf}
+.root .filter select:focus{border-color:#1459ab}
+.root h3,.root h4{color:var(--ink);font-size:19px;font-weight:650;letter-spacing:-.025em;line-height:1.4;margin:0}
+.root :is(p,small){color:var(--soft);font-size:13px;line-height:1.65;margin:3px 0 0;overflow-wrap:anywhere;white-space:pre-line}
+.root small{display:block;font-size:12px}
+.root button{display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font-weight:500;min-height:36px;border-radius:10px;padding:7px 12px;background:#f2f3f6;border:0;transition:background-color .15s}
+.root button:hover{background:#e8eaf0}
+.root button:disabled{opacity:.47;cursor:default}
+.root .primary{color:white;background:var(--blue)}
+.root .primary:hover{background:#0057b4}
+.root :is(input:not([type=checkbox]),textarea,select){padding:9px 11px;width:100%;border:1px solid #d7d9df;border-radius:10px;background:white;box-shadow:none;font-size:14px;font-weight:400}
+.root textarea{resize:vertical;line-height:1.65;display:block}
+.root label{display:grid;gap:6px;font-weight:600}
+.root .row,.root .header,.root .actions,.root .identity,.root .lines>div,.root .links button{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.header,.row,.lines>div,.links button{justify-content:space-between}
+.header{padding:22px 26px;border-bottom:1px solid var(--line)}
+.workspace{display:grid;grid-template-columns:clamp(250px,29%,332px) minmax(0,1fr)}
+.root aside{min-width:0;background:#f8f9fb;border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:12px}
+.root .segment{display:flex;gap:2px;border-radius:10px;background:#e9ebef;padding:3px}
+.segment button{flex:1;min-height:30px;padding:5px 2px;font-size:13px;border-radius:8px;background:none}
+.segment button[aria-pressed=true]{background:white;box-shadow:0 1px 3px #0002}
+.root .search{position:relative}
+.search svg{position:absolute;top:50%;left:10px;transform:translateY(-50%);color:var(--soft)}
+.root .search input:not([type=checkbox]){padding-left:32px}
+.list,.targets{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.list{max-height:min(69vh,780px);padding:3px}
+.list button{width:100%;text-align:left;justify-content:space-between;background:none;margin:1px 0;padding:11px 12px}
+.list button[aria-pressed=true]{color:#005bbb;background:#e3efff}
+.list :is(strong,small){overflow-wrap:anywhere}
+.list svg,.identity svg{flex:none}
+.detail{padding:clamp(20px,3.2cqw,44px);min-width:0}
+.stack,.links,.lines{display:grid;min-width:0;gap:20px;align-content:start}
+.root fieldset{padding:0;margin:0;border:none}
+.identity>span{background:#eef5ff;color:var(--blue);width:46px;height:46px;display:grid;place-items:center;border-radius:14px}
+.identity h4{font-size:22px}
+.lines,.links{gap:0}
+.lines>div,.links button{padding:12px 2px;border-bottom:1px solid var(--line);border-radius:0;background:none;text-align:left}
+.lines>div>span,.links svg{color:var(--soft)}
+.lines code{font-size:13px;overflow-wrap:anywhere}
+.review{border-radius:14px;background:#f6f7f9;padding:18px}
+.review p{color:#424650;font-size:14px;margin-top:7px;line-height:1.85}
+.review summary{cursor:pointer;color:var(--blue);margin-top:12px;font-weight:500}
+.review summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.fields{margin:6px 0 0;font-size:14px}
+.fields>div{display:grid;grid-template-columns:6.2em minmax(0,1fr);gap:12px;padding:10px 0}
+.fields>div+div{border-top:1px solid var(--line)}
+.fields dt{font-weight:550;line-height:1.7}
+.fields dt small{color:var(--blue)}
+.fields dd{margin:0;color:#424650;line-height:1.7;white-space:pre-line;overflow-wrap:anywhere}
+.lines strong{overflow-wrap:anywhere}
+@container (max-width:460px){.fields>div{grid-template-columns:minmax(0,1fr);gap:4px}}
+.root .actions select{flex:1;min-width:160px}
+.root .two,.targets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.root .check{display:flex;align-items:center;gap:9px;font-weight:400;font-size:14px}
+.root input[type=checkbox]{width:16px;height:16px;flex:none;accent-color:var(--blue)}
+.targets{border:1px solid var(--line);border-radius:12px;max-height:242px;padding:12px;gap:4px}
+.targets .check{cursor:pointer;padding:8px;border-radius:8px}
+.targets .check:has(input:checked){background:#edf5ff}
+.root [role=alert],.root [role=status]{color:#ac342a;background:#fff2f1;border-radius:10px;padding:12px}
+.root [role=status]{color:#146343;background:#edf9f1}
+.empty{padding:65px 12px;display:grid;justify-items:center;gap:12px;text-align:center}
+@container (max-width:730px){.workspace{grid-template-columns:minmax(0,1fr)}.root aside{border:0;border-bottom:1px solid var(--line)}.list{max-height:220px}.header{padding:18px}.root .two,.targets{grid-template-columns:minmax(0,1fr)}.root .actions button{white-space:normal}}

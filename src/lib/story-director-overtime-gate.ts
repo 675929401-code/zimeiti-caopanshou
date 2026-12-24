@@ -1,5 +1,6 @@
 import {
   countEffectiveNarrationCharacters,
+  STORYBOARD_EFFECTIVE_CHARS_PER_SECOND,
   storyboardNarrationCharBudget,
   type StoryboardSupportedDuration,
 } from "./storyboard-duration-contract";
@@ -101,6 +102,49 @@ export function parseStoryDirectorTimingInput(agentId: unknown, input: string): 
 
 export function countNarrationEffectiveCharacters(value: string): number {
   return countEffectiveNarrationCharacters(value);
+}
+
+/** Only the current script on the server-loaded high-energy card qualifies.
+ * Do not count earlier turns, card settings or notes toward the one minute. */
+export function isLongHighEnergyScript(
+  agentRow: { id?: unknown } | null | undefined,
+  messages: readonly { role?: unknown; content?: unknown }[],
+): boolean {
+  if (agentRow?.id !== STORY_DIRECTOR_HIGH_ENERGY_AGENT_ID) return false;
+  const current = [...messages].reverse().find(message => message.role === "user");
+  if (typeof current?.content !== "string") return false;
+  const timing = parseStoryDirectorTimingInput(agentRow.id, current.content);
+  if (!timing.complete || timing.segments.length < 2) return false;
+  const length = timing.segments.reduce((sum, segment) => sum + countEffectiveNarrationCharacters(segment.text), 0);
+  return length >= 60 * STORYBOARD_EFFECTIVE_CHARS_PER_SECOND;
+}
+
+/** Even one storyboard can spend more than a minute on the first frame.
+ * Keep the existing long-script path and limit short inputs to a structured
+ * high-energy card. Prior turns and the notes field cannot opt in. */
+export function shouldExtendHighEnergyStreamWait(
+  agentRow: { id?: unknown } | null | undefined,
+  messages: readonly { role?: unknown; content?: unknown }[],
+): boolean {
+  if (agentRow?.id !== STORY_DIRECTOR_HIGH_ENERGY_AGENT_ID) return false;
+  if (isLongHighEnergyScript(agentRow, messages)) return true;
+  const current = [...messages].reverse().find(message => message.role === "user");
+  if (typeof current?.content !== "string") return false;
+  const lines = current.content.trim().split(/\r?\n/u);
+  const notes = lines.findIndex(line => NOTES_LINE.test(line));
+  const fields = notes === -1 ? lines : lines.slice(0, notes);
+  if (!/^segmented_script\s*[：:]/iu.test(fields[0] ?? "")) return false;
+  if (fields.filter(line => DURATION_LINE.test(line)).length !== 1) return false;
+  // The card may serialize visual_asset_mode after free-form notes. Recognize
+  // the other structured selections before that boundary without parsing notes.
+  const hasMode = fields.some(line => /^\s*visual_asset_mode\s*[：:]\s*\S/iu.test(line));
+  if (!hasMode) {
+    const selections = new Set(fields.map(line => line.match(/^\s*(\w+)\s*[：:]\s*\S/u)?.[1]));
+    if (notes < 0 || !["video_model_profile", "aspect_ratio", "animation_style"].every(key => selections.has(key))) return false;
+  }
+  const timing = parseStoryDirectorTimingInput(agentRow.id, fields.join("\n"));
+  return timing.complete && timing.segments.length > 0
+    && timing.segments.every(segment => countEffectiveNarrationCharacters(segment.text) > 0);
 }
 
 export function evaluateStoryDirectorOvertimeGate(

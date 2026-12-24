@@ -87,6 +87,13 @@ async function main() {
   assert.equal((await pollVideoTask(config,'original-retalk')).status,'processing');
   globalThis.fetch=async()=>Response.json({output:{task_status:'SUCCEEDED',video_url:'https://example.test/result.mp4'}});
   assert.equal((await pollVideoTask(config,'original-retalk')).videoUrl,'https://example.test/result.mp4');
+  const ossFixture='http://sample.oss-cn-shanghai.aliyuncs.com/jobs/clip%2B1.mp4?Expires=123&Signature=ab%2Bc%3D';
+  globalThis.fetch=async()=>Response.json({output:{task_status:'SUCCEEDED',results:{video_url:ossFixture}}});
+  assert.equal((await pollVideoTask(config,'original-retalk')).videoUrl,ossFixture.replace('http:', 'https:'));
+  assert.equal((await pollVideoTask({...config,api_endpoint:'https://relay.example/retalk'},'original-retalk')).videoUrl,ossFixture);
+  const foreignUrl=ossFixture.replace('aliyuncs.com/', 'aliyuncs.com.example/');
+  globalThis.fetch=async()=>Response.json({output:{task_status:'SUCCEEDED',video_url:foreignUrl}});
+  assert.equal((await pollVideoTask(config,'original-retalk')).videoUrl,foreignUrl);
   globalThis.fetch=async()=>Response.json({code:'InvalidParameter',message:'fixture rejected'},{status:400});
   assert.equal((await submitVideoTask(config,{prompt:'',sourceVideoUrl:'https://example.test/source.mp4',audioUrl:'https://example.test/audio.wav'})).status,'failed');
   for (const status of [500,502,503]) {

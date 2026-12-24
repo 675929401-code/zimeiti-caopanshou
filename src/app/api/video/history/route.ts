@@ -1,4 +1,5 @@
 import { isCurrentDigitalHumanTask, DIGITAL_HUMAN_TASK_FILTER } from '@/lib/digital-human-task';
+import { videoTaskPercent, videoSnapshotDetail } from "@/lib/video-task-progress";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { authorizeCurrentApiUser } from "@/lib/current-api-user";
@@ -55,9 +56,9 @@ interface VideoTaskRow {
   videoUrl: string;
   thumbnailUrl: string;
   errorMessage: string;
-  priceCharged: number;
+  priceCharged?: number;
   billingState?: string;
-  progress: number;
+  progress: number | null;
   statusDetail: string;
   createdAt: string;
   completedAt: string;
@@ -133,12 +134,13 @@ function mapTaskRow(t: Record<string, unknown>): VideoTaskRow {
     errorMessage: rawError && t.status === "failed"
       ? localVideoTaskFailureMessage(t.submission_error_code) || classifyVideoProviderError(rawError, publicModelName).publicMessage
       : mediaMessage || videoTokenBillingMessage(t.billing_state),
-    priceCharged: Number(t.price_charged) || 0,
+    priceCharged: t.price_charged != null && String(t.price_charged).trim() && Number.isFinite(Number(t.price_charged)) && Number(t.price_charged) >= 0
+      ? Number(t.price_charged) : undefined,
     // Missing legacy billing tracking is not an explicitly unresolved charge.
     // Preserve absence across JSON rather than turning null into a protected "" state.
     billingState: t.billing_state == null ? undefined : String(t.billing_state),
-    progress: Number(t.provider_progress ?? 0) || 0,
-    statusDetail: String(t.provider_status_message ?? ""),
+    progress: videoTaskPercent(t.status, t.provider_progress),
+    statusDetail: videoSnapshotDetail(t.status, t.provider_status_message),
     createdAt: String(t.created_at ?? ""),
     completedAt: String(t.completed_at ?? ""),
     batchId: String(t.batch_id ?? ""),

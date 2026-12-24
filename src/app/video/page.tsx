@@ -1,4 +1,5 @@
 "use client";
+import { parseVideoImport } from "@/lib/video-smart-import";
 import { usePathname } from "next/navigation";
 import pairedLayout from "./paired-layout.module.css";
 import { DEFAULT_VIDEO_PAGE_APPEARANCE, readVideoPageAppearance, videoPageHeadingStyles } from "@/lib/video-page-appearance";
@@ -6,12 +7,13 @@ import { resolveAiVideoInputAspectRatio } from "@/lib/ai-video-page-capabilities
 import { readVideoDurationBehavior, type VideoDurationBehavior } from "@/lib/video-duration-behavior";
 import { VideoDurationBehaviorNotice } from "@/components/video-duration-behavior-notice";
 import { VideoModelCapabilityPhrases } from "@/components/video-model-capability-phrases";
-import { videoProgressLabel, videoProgressStatus, videoSubmissionConfirmationSignal } from '@/lib/video-task-progress';
+import { videoTaskPercent, videoProgressLabel, videoProgressStatus, videoSubmissionConfirmationSignal } from '@/lib/video-task-progress';
 import { getVideoMediaUnavailable, videoCompletedDeliveryPatch } from "@/lib/video-media-availability";
 
 import { requiresVideoTaskTracking } from "@/lib/video-task-checkpoint";
 import { clearRetiredPageDrafts } from "@/lib/retired-page-drafts";
 import { VideoHistoryPanel, type VideoHistoryItem } from "@/components/video-history-panel";
+import { VideoTaskReceipt } from "@/components/video-task-receipt";
 import { FeedbackEntry } from "@/components/member-feedback-composer";
 import { feedbackReference } from "@/lib/member-feedback";
 import { MediaHistoryWorkspace } from "@/components/media-history-workspace";
@@ -20,8 +22,10 @@ import { SseEventStreamDecoder } from "@/lib/sse-stream-decoder";
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useId, Fragment } from "react";
 import { useAppScopedRouter } from "@/hooks/use-app-scoped-router";
 import { useUnsavedWorkWarning } from "@/hooks/use-unsaved-work-warning";
+import { planChatVideoCards } from "@/lib/chat-video-card-placement";
 import { readVideoPageDraft, readVideoPageDraftHandoffs, VIDEO_PAGE_DRAFT_MAX_CARDS, writeVideoPageDraft } from "@/lib/video-page-draft";
 import { boundVideoTaskModel, reconcileVideoModelSelection, videoModelInputHint, videoModelInputLabel } from "@/lib/video-model-selection-state";
+import { describeStoryboardSource, type StoryboardVideoSource } from "@/lib/storyboard-video-source";
 import { publicVideoModelCompatibilityCode } from "@/lib/video-model-public-status";
 import { reportVideoSubmitFailed, reportVideoPollTimeout } from "@/lib/diagnostic-sentry";
 import { validateVideoInputContract } from "@/lib/video-input-contract";
@@ -93,7 +97,6 @@ import {
   History,
   ImageIcon,
   Zap,
-  Settings2,
   ChevronUp,
   ChevronDown,
   Save,
@@ -105,6 +108,7 @@ import {
   Wand2,
   Eraser,
 } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SubPageHeader, NavButton } from "@/components/sub-page-header";
 import { ModelBadge } from "@/components/model-badge";
 import { useApp } from "@/contexts/app-context";
@@ -379,6 +383,7 @@ type SnapshotVideoTask = VideoTask & {
 
 interface TaskCard {
   localId: number;
+  storyboardSource?: StoryboardVideoSource;
   prompt: string;
   negativePrompt: string; // 副向提醒/反向提示词
   durationSeconds: number | null; // null 表示跟随顶部默认镜头时长
@@ -665,20 +670,23 @@ function normalizePublicVideoModel(value: unknown): VideoPageModel | null {
   };
 }
 
+function videoListRateLabel(model: VideoPageModel, requested?: string): string {
+  if (!model.priceReady) return "价格待确认";
+  if (model.explicitlyFree) return "免费";
+  const quote = resolveVideoCharge(model, requested, 1);
+  const tier = quote.resolution && !model.name.toLowerCase().includes(quote.resolution.toLowerCase())
+    ? quote.resolution.toUpperCase() + " · " : "";
+  if (quote.billingUnit === "token") return tier + "按 Token 计费";
+  if (!Number.isFinite(quote.publicPrice) || quote.publicPrice <= 0) return "价格待确认";
+  return tier + "¥" + quote.publicPrice.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 8 })
+    + (quote.billingUnit === "output_second" ? "/秒" : "/次");
+}
+
 function videoPageQuotedChargeFen(model: VideoPageModel | undefined, resolution: string, duration: number): number | null {
   if (!model?.priceReady || getVideoBillingUnit(model) === "token") return null;
   if (model.explicitlyFree) return 0;
   const amount = videoChargeInMinorUnits(resolveVideoCharge(model, resolution, duration).publicPrice);
   return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
-}
-
-/* ── Smart import parsed segment type ── */
-interface ParsedSegment {
-  prompt: string;          // 主提示词
-  negativePrompt: string;  // 副向提醒/反向提示词
-  camera: string;          // 镜头说明
-  duration: number | null; // 总时长（秒）
-  theme: string;           // 段落主题（从【】提取）
 }
 
 const VIDEO_SELECTED_MODEL_PREFERENCE_KEY = "ai-video:selected-model:v1";
@@ -698,7 +706,6 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
   const router = useAppScopedRouter();
   const { state, dispatch } = useApp();
   const auth = state.auth;
-  const isAdmin = auth?.user?.role === "admin";
   const currentMode = state.mode;
   const currentTheme = state.theme;
 
@@ -764,14 +771,38 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
   useEffect(() => {
     tasksRef.current = tasks;
   }, [tasks]);
-  useUnsavedWorkWarning(tasks.some(hasExistingVideoWork));
+  // A server-owned task can be reopened from history. Only prompt for edits
+  // not yet written on this device, temporary uploads or unresolved submits.
+  const [savedEditors, setSavedEditors] = useState<TaskCard[]>(tasks);
+  useUnsavedWorkWarning(tasks.some(task => !task.taskId && !task.businessTaskId && hasExistingVideoWork(task) && (
+    savedEditors !== tasks || task.uploadedReferenceAssets?.length > 0 || requiresVideoTaskTracking(task)
+  )));
   useEffect(() => {
     if (!storyboardHandoffInitializedRef.current) {
       latestStoryboardHandoffRef.current = readVideoPageDraftHandoffs(localStorage, videoDraftKey).at(-1) || null;
       storyboardHandoffInitializedRef.current = true;
     }
-    const timer = window.setTimeout(() => writeVideoPageDraft(localStorage, videoDraftKey, tasksRef.current,
-      { expectedLatestId: latestStoryboardHandoffRef.current }), 300);
+    const timer = window.setTimeout(() => {
+      try {
+        const result = writeVideoPageDraft(localStorage, videoDraftKey, tasks,
+          { expectedLatestId: latestStoryboardHandoffRef.current });
+        if (result !== "saved") return;
+        // The storage projection intentionally excludes temporary media and
+        // truncates overlong inputs. Do not treat a partial write as safe.
+        const saved = new Map(readVideoPageDraft(localStorage, videoDraftKey).map(card => [card.localId, card]));
+        const complete = tasks.every(task => {
+          if (task.taskId || task.businessTaskId || !hasExistingVideoWork(task)) return true;
+          const card = saved.get(task.localId);
+          return card && (card.prompt || "") === task.prompt && (card.negativePrompt || "") === task.negativePrompt
+            && (card.firstFrameUrl || "") === task.firstFrameUrl && (card.lastFrameUrl || "") === task.lastFrameUrl
+            && (card.sourceVideoUrl || "") === task.sourceVideoUrl && (card.referenceImageUrl || "") === task.referenceImageUrl
+            && (card.audioUrl || "") === (task.audioUrl || "")
+            && JSON.stringify(card.referenceImageUrls || []) === JSON.stringify(task.referenceImageUrls || [])
+            && JSON.stringify(card.referenceAudioUrls || []) === JSON.stringify(task.referenceAudioUrls || []);
+        });
+        if (complete) setSavedEditors(tasks);
+      } catch { /* A blocked storage backend must leave the warning enabled. */ }
+    }, 300);
     return () => window.clearTimeout(timer);
   }, [tasks, videoDraftKey]);
   useEffect(() => {
@@ -827,6 +858,14 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
   }, []);
   const videoInputPreview = (url: string | undefined) => parseGeneratedImageReferenceUri(url) ? generatedPreviews[url!] || undefined : url;
   const [showHistory, setShowHistory] = useState(false);
+  const [modelListOpen, setModelListOpen] = useState(false);
+  const [organizing, setOrganizing] = useState(false);
+  const modelTrigger = useRef<HTMLButtonElement>(null);
+  const modelListId = useId();
+  function foldModels() {
+    setModelListOpen(false);
+    modelTrigger.current?.focus({ preventScroll: true });
+  }
   const [historyRecoveryOpen, setHistoryRecoveryOpen] = useState(false);
   const historyRecoveryActiveRef = useRef(false);
   const [history, setHistory] = useState<VideoTask[]>([]);
@@ -955,6 +994,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
   const [showSmartImport, setShowSmartImport] = useState(false);
   const [cardAction, setCardAction] = useState<{ kind: "clear" | "remove-all" | "remove-one"; localId?: number; targetIds?: number[] } | null>(null);
   const [smartImportText, setSmartImportText] = useState("");
+  const [replaceImport, setReplaceImport] = useState<{ count: number; cards: TaskCard[]; text: string } | null>(null);
   const [storyboardHandoff, setStoryboardHandoff] = useState<VideoWorkflowDraft | null>(null);
   const [storyboardHandoffError, setStoryboardHandoffError] = useState("");
   const storyboardHandoffSavingRef = useRef(false);
@@ -985,9 +1025,20 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
     }
   }, [closeStoryboardHandoff, identity.userId, pathname, videoDraftKey]);
 
+  const storyboardSource = storyboardHandoff?.slots[0]?.storyboardSource;
+  const originModel = models.find(model => model.id === storyboardSource?.modelId && model.generationReady !== false && model.available !== false);
+  const originRatio = originModel && getAiVideoPageAspectRatios(originModel.aspectRatios).find(ratio => ratio.value === storyboardSource?.ratio);
+  const originResolution = originModel && resolveVideoResolution(originModel, storyboardSource?.resolution);
+  const adoptSource = !!(storyboardSource && originModel && originRatio && originResolution?.supported
+    && !tasks.some(hasExistingVideoWork) && coerceVideoTargetDuration(originModel, storyboardSource.duration) === storyboardSource.duration);
+  const receivingModel = adoptSource ? originModel : models.find(model => model.id === selectedModelId);
+  const receivingInputs = getAiVideoPageInputCapabilities(receivingModel);
+  const sendAsFirstFrame = receivingInputs.showFirstFrame && !receivingInputs.showReferenceImages;
   const storyboardHandoffBlocked = tasks.some(requiresVideoTaskTracking)
     ? "请先等待现有视频任务确认，再追加分镜草稿。"
-    : tasks.length >= VIDEO_PAGE_DRAFT_MAX_CARDS ? "创作台已满 40 张卡片，请腾出位置后再追加。" : "";
+    : tasks.length >= VIDEO_PAGE_DRAFT_MAX_CARDS ? "创作台已满 40 张卡片，请腾出位置后再追加。"
+    : storyboardHandoff?.slots[0]?.referenceImageRef && !sendAsFirstFrame && !receivingInputs.showReferenceImages
+      ? "当前视频模型不支持这张分镜图。请取消后选择支持图片的模型，再从原分镜发送。" : "";
 
   const confirmStoryboardHandoff = () => {
     const id = storyboardHandoff?.storyboardHandoffId;
@@ -1004,16 +1055,31 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
       setStoryboardHandoffError("当前任务仍在确认或卡片已满，请稍后再试。");
       return;
     }
+    if (storyboardHandoffBlocked || JSON.stringify(pending.slots) !== JSON.stringify(storyboardHandoff.slots)) {
+      setStoryboardHandoffError(storyboardHandoffBlocked || "待追加内容已变化，请回到原分镜核对。");
+      return;
+    }
     const slot = pending.slots[0];
+    const base = current.some(hasExistingVideoWork) ? current : [];
+    if (adoptSource && base.length) {
+      setStoryboardHandoffError("当前批次已变化，请重新核对视频设置。");
+      return;
+    }
+    const ref = slot.referenceImageRef ? generatedImageReferenceUri(slot.referenceImageRef) : "";
     const localId = nextLocalId.current;
     const card = {
-      ...emptyCard(localId, current.length + 1, currentBatchId, batchTopic),
+      ...emptyCard(localId, base.length + 1, currentBatchId, batchTopic),
       prompt: slot.prompt || "",
-      referenceImageUrl: slot.referenceImageRef ? generatedImageReferenceUri(slot.referenceImageRef) : "",
+      referenceImageUrl: sendAsFirstFrame ? "" : ref,
+      firstFrameUrl: sendAsFirstFrame ? ref : "",
+      storyboardSource: slot.storyboardSource,
+      durationSeconds: slot.storyboardSource && receivingModel
+        && coerceVideoTargetDuration(receivingModel, slot.storyboardSource.duration) === slot.storyboardSource.duration
+        ? slot.storyboardSource.duration : null,
       taskLabel: slot.label,
       theme: slot.title,
     };
-    const next = [...current, card];
+    const next = [...base, card];
     storyboardHandoffSavingRef.current = true;
     try {
       const saved = writeVideoPageDraft(localStorage, videoDraftKey, next, {
@@ -1025,6 +1091,13 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
         return;
       }
       latestStoryboardHandoffRef.current = id;
+      if (adoptSource && storyboardSource && originModel && originRatio && originResolution) {
+        prevModelIdRef.current = originModel.id;
+        setSelectedModelId(originModel.id);
+        setDuration(storyboardSource.duration);
+        setAspectRatio(originRatio);
+        setResolution(originResolution.resolution);
+      }
       nextLocalId.current = localId + 1;
       tasksRef.current = next;
       setTasks(next);
@@ -1038,8 +1111,48 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
   };
 
   const applyIncomingVideoTaskTransfer = useCallback((payload: VideoTaskTransferPayload | null | undefined) => {
-    if (payload?.ownerUserId !== identity.userId || tasksRef.current.some(requiresVideoTaskTracking)) return false;
-    const items = (payload?.items || [])
+    if (!payload || payload.ownerUserId !== identity.userId || !Array.isArray(payload.items)) return false;
+    const currentIdentity = readBrowserWorkbenchIdentity();
+    if (currentIdentity?.userId !== identity.userId || currentIdentity.token !== identity.token) return false;
+    if (tasksRef.current.some(requiresVideoTaskTracking) || submissionLocksRef.current.size) {
+      toast.info("仍有任务待确认，已保留待导入内容。完成后请在两分钟内重新进入视频制作，过期可从原回复再次推送。", { id: "video-handoff-pending" });
+      return false;
+    }
+    if (payload.items.some(item => item?.source === "chat-message" || item?.source === "chat-code")) {
+      const current = tasksRef.current;
+      if (!payload.items.every(item => item && (item.source === "chat-message" || item.source === "chat-code"))) return false;
+      const items = payload.items;
+      const positions = planChatVideoCards(items, current.map(hasExistingVideoWork));
+      if (!positions) {
+        toast.error("未导入。请检查分段、单段字数和剩余卡位。最多 40 张，已有内容均保留。", { id: "video-handoff-pending" });
+        return false;
+      }
+      const next = [...current];
+      let localId = nextLocalId.current;
+      while (next.length <= positions[positions.length - 1]) {
+        next.push(emptyCard(localId++, next.length + 1, currentBatchId, batchTopic));
+      }
+      items.forEach((item, i) => {
+        const index = positions[i];
+        next[index] = { ...next[index], prompt: item.prompt!, taskLabel: `任务${index + 1}`, theme: item.title };
+      });
+      const applyId = payload.handoffId && /^[a-f0-9-]{36}$/iu.test(payload.handoffId) ? payload.handoffId : undefined;
+      const result = writeVideoPageDraft(localStorage, videoDraftKey, next, {
+        expectedLatestId: latestStoryboardHandoffRef.current, applyId,
+      });
+      if (result === "already-saved") return true;
+      if (result !== "saved") {
+        toast.error(result === "changed" ? "另一页已更新视频草稿，请刷新后再导入。" : "视频草稿保存失败，待导入内容已保留。");
+        return false;
+      }
+      if (applyId) latestStoryboardHandoffRef.current = applyId;
+      nextLocalId.current = localId;
+      tasksRef.current = next;
+      setTasks(next);
+      toast.success(`已按顺序填入 ${items.length} 张视频任务卡，未提交生成`);
+      return true;
+    }
+    const items = (payload.items || [])
       .filter((item) => (item.prompt && item.prompt.trim()) || item.imageUrl)
       .sort((a, b) => a.order - b.order);
     if (items.length === 0) return false;
@@ -1075,7 +1188,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
     setShowSmartImport(false);
     toast.success(`已填入 ${items.length} 条提示词到视频任务卡片`);
     return true;
-  }, [batchTopic, currentBatchId, identity.userId]);
+  }, [batchTopic, currentBatchId, identity.userId, identity.token, videoDraftKey]);
 
   // 同标签页临时交接：读取成功后立即删除，刷新页面不会恢复未提交内容。
   const applyVideoWorkflowDraft = useCallback((draft: VideoWorkflowDraft | null) => {
@@ -1273,7 +1386,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
           const createdAt = Date.parse(String(row.createdAt || row.completedAt || ""));
           const providerLastPolledAt = Date.parse(String(row.providerLastPolledAt || ""));
           const durationSeconds = Number(row.durationSeconds);
-          const providerProgress = Number(row.progress);
+          const providerProgress = videoTaskPercent(row.status, row.progress);
           return [{
             ...emptyCard(
               nextLocalId.current++,
@@ -1297,7 +1410,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
             supportsRemoteCancel: model?.supportsRemoteCancel === true,
             taskLabel: String(row.taskLabel || ""),
             submittedAt: Number.isFinite(createdAt) ? createdAt : undefined,
-            progress: Number.isFinite(providerProgress) ? providerProgress : undefined,
+            progress: providerProgress ?? undefined,
             statusDetail: savedStatus === "completed" ? "正在核对原成片" : String(row.providerStatusMessage || "") || undefined,
             lastSyncedAt: Number.isFinite(providerLastPolledAt) ? providerLastPolledAt : undefined,
             providerPollFailures: Math.max(0, Number(row.providerPollFailures) || 0),
@@ -1641,7 +1754,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                       ...t,
                       status: videoProgressStatus(data),
                       processingStage: typeof data.processingStage === 'string' ? data.processingStage : undefined,
-                      progress: typeof data.progress === "number" ? data.progress : undefined,
+                      progress: videoTaskPercent(videoProgressStatus(data), data.progress) ?? undefined,
                       statusDetail: String(data.message || data.errorMessage || "") || t.statusDetail,
                       lastSyncedAt: Number.isFinite(Date.parse(String(data.lastSyncedAt || "")))
                         ? Date.parse(String(data.lastSyncedAt)) : t.lastSyncedAt,
@@ -1842,13 +1955,14 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
   useEffect(() => {
     if (!selectedModel || selectedModel.generationReady === false) return;
     if (selectedModel.id === prevModelIdRef.current) return;
+    const initialSelection = prevModelIdRef.current === null;
     prevModelIdRef.current = selectedModel.id;
     setDuration(getVideoDurationCapabilities(selectedModel).defaultDuration);
     setResolution(getAiVideoPageDefaultResolution(selectedModel));
     if (!supportedAspectRatios.some((ratio) => ratio.value === aspectRatio.value)) {
       setAspectRatio(supportedAspectRatios[0] || AI_VIDEO_PAGE_ASPECT_RATIOS[0]);
     }
-    setTasks((current) => current.map((task) => requiresVideoTaskTracking(task) || task.taskId ? task : { ...task, durationSeconds: null }));
+    if (!initialSelection) setTasks((current) => current.map((task) => requiresVideoTaskTracking(task) || task.taskId ? task : { ...task, durationSeconds: null }));
   }, [selectedModel, setDuration, setResolution, supportedAspectRatios, aspectRatio.value, setAspectRatio]);
 
     /* ── Add task ── */
@@ -1860,629 +1974,33 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
 
   /* ── Smart import: paste full text → auto-extract prompts → fill/create cards ── */
 
-  /**
-   * 智能提示词解析器 — 支持结构化提取（提示词/副向提醒/镜头说明/总时长）
-   * 
-   * 核心逻辑：
-   * 1. 先按"段落N"/"第N段"等标记切分大段
-   * 2. 在每个大段内，按标记（text/提示词/副向提醒/镜头说明/总时长）提取结构化内容
-   * 3. 无标记时，用启发式规则自动分类（英文→副向提醒，中文镜头词→镜头说明，数字+秒→时长）
-   * 
-   * 段落一 → 任务一，段落二 → 任务二，以此类推
-   */
-  const handleSmartImport = () => {
+  const importSegments = useMemo(() => parseVideoImport(smartImportText), [smartImportText]);
+  const handleSmartImport = (confirmed = false) => {
     if (tasksRef.current.some(requiresVideoTaskTracking)) { toast.info("仍有视频任务待确认，请先保留原任务，待完成后再替换内容"); return; }
     if (!smartImportText.trim()) return;
     const rawText = smartImportText;
+    const segments = importSegments;
 
-    // ── Step 1: 预处理 — 清除噪声 ──
-    let text = rawText
-      .replace(/一键复制/g, "")
-      .replace(/复制代码/g, "")
-      .replace(/复制提示词/g, "")
-      .replace(/复制$/gm, "")
-      .replace(/\[复制\]/g, "")
-      .replace(/点击复制/g, "")
-      .replace(/^:::(?:prompt|text|copy|视频提示词|文生视频)[^\n]*$/gm, "")  // 去文档容器标记
-      .replace(/^:::\s*$/gm, "")  // 去闭合文档容器标记
-      .replace(/^~~~\w*\s*$/gm, "")  // 去波浪线围栏标记
-      .replace(/^={3,}\s*$/gm, "")  // 去大分区标题线
-      .replace(/^━{3,}\s*$/gm, "")  // 去流程段分隔线
-      .trim();
-
-    let segments: ParsedSegment[] = [];
-
-    // ═══════════════════════════════════════════════════════
-    // Strategy -2: 代码块优先 + 镜头分割（万能文生视频策略）
-    //
-    // 核心洞察：所有文生视频智能体的共同点是——
-    //   1. 最终提示词包裹在代码块（```）中
-    //   2. 代码块内按"镜头一/镜头二/分镜头1/Shot 1"等标记分割
-    //   3. 代码块外的内容（分析/说明/标题）是噪声，不应导入
-    //
-    // 此策略优先级最高：先提取代码块内容，再按镜头分割
-    // 适用于：3D多模态动画提示词导演、3D文生适配专家、3D文生视频专家B
-    //   以及未来任何遵循"代码块+镜头"格式的文生视频智能体
-    //
-    // 两种来源：
-    //   A) 从聊天推送来的纯代码块内容（已被extractAllStructuredPrompts提取，无```围栏）
-    //   B) 用户手动粘贴的完整内容（含```围栏）
-    // ═══════════════════════════════════════════════════════
-    const codeBlockRegex = /```[\w]*\n?([\s\S]*?)```/g;
-    const codeBlockMatches = [...text.matchAll(codeBlockRegex)];
-
-    // 判断是否含有代码块围栏
-    let codeContent = "";
-    if (codeBlockMatches.length >= 1) {
-      // 来源B：有代码块围栏 → 提取代码块内容
-      codeContent = codeBlockMatches
-        .map(m => m[1].trim())
-        .filter(c => c.length > 10)
-        .join("\n\n");
+    if (segments.length === 0 || segments.some(segment => !segment.prompt.trim())) {
+      toast.error("有段落缺少提示词，请补全后再导入。原卡片和文案已保留。");
+      return;
     }
 
-    // 检测纯文本中是否含有镜头/段落标记（来源A：从聊天推送来的无围栏内容）
-    const hasShotMarkers = /(?:镜头\s*[一二三四五六七八九十\d]+|分镜头\s*[一二三四五六七八九十\d]+|Shot\s*\d+|Scene\s*\d+)/i.test(codeContent || text);
-    const hasSegMarkers = /(?:【?\s*段落\s*[\[【]?\s*\d+|段落\s*[\[【]?\s*\d+|第\s*\d+\s*段|Segment\s*\d+|Part\s*\d+)/i.test(codeContent || text);
-
-    // 如果有代码块内容，或者纯文本中有镜头/段落标记（来源A），走此策略
-    if ((codeContent.length > 10) || (!codeBlockMatches.length && (hasShotMarkers || hasSegMarkers))) {
-      // 使用代码块内容（如果有），否则使用原始文本（来源A）
-      const workingContent = codeContent.length > 10 ? codeContent : text;
-
-      // ⚠️ 核心规则：段落 > 镜头
-      // 当内容同时包含"段落[N]"和"分镜头N"时，必须按段落拆分
-      // 因为"分镜头"是段落内的子结构（一段视频包含多个分镜头），不能拆成独立卡片
-      if (hasSegMarkers) {
-        // 按段落拆分，每个段落 = 一个任务卡片（段落内的分镜头属于同一段）
-        const segSplitRegex = /(?:^|\n)(?=(?:【?\s*段落\s*[\[【]?\s*\d+|段落\s*[\[【]?\s*\d+|第\s*\d+\s*段|Segment\s*\d+|Part\s*\d+))/gi;
-        const segParts = workingContent.split(segSplitRegex).filter(p => p.trim().length > 10);
-
-        if (segParts.length >= 1) {
-          for (let i = 0; i < segParts.length; i++) {
-            const part = segParts[i].trim();
-            const numMatch = part.match(/(?:【?\s*)?(?:段落|第|Segment|Part)\s*[\[【]?\s*(\d+)/i);
-            
-            // 提取段落主题
-            let theme = "";
-            const themeMatch = part.match(/(?:【?\s*)?(?:段落|第|Segment|Part)\s*[\[【]?\s*\d+\s*[\]】]?\s*[：:]\s*(.{2,40})/i);
-            if (themeMatch) {
-              theme = themeMatch[1].replace(/[，。；\n]/g, "").trim().slice(0, 25);
-            }
-            if (!theme) {
-              const themeMatch2 = part.match(/(?:【?\s*)?(?:段落|第|Segment|Part)\s*[\[【]?\s*\d+\s*[\]】]?\s*最终文生视频Prompt\s*\n?\s*(.{2,40})/i);
-              if (themeMatch2) {
-                theme = themeMatch2[1].replace(/[，。；\n]/g, "").trim().slice(0, 25);
-              }
-            }
-
-            // 提取时长
-            let duration: number | null = null;
-            const durMatch = part.match(/(?:总时长|视频时长|时长)\s*[：:]*\s*(\d+)\s*秒/i);
-            if (durMatch) duration = parseInt(durMatch[1], 10);
-
-            // 提取镜头说明
-            let camera = "";
-            const cameraMatch = part.match(/(?:固定镜头|静态镜头|推镜头|拉镜头|Medium shot|Wide shot)/i);
-            if (cameraMatch) camera = cameraMatch[0];
-
-            // 清理"段落[N]最终文生视频Prompt" / "【段落N】"标记行（保留内容）
-            const cleanPart = part
-              .replace(/^(?:【?\s*)?段落\s*[\[【]?\s*\d+\s*[\]】]?\s*(?:最终文生视频Prompt)?\s*\n?/i, "")
-              .replace(/^【段落\s*\d+\s*】\s*\n?/i, "")
-              .trim();
-
-            if (cleanPart.length > 10) {
-              segments.push({
-                prompt: cleanPrompt(cleanPart),
-                negativePrompt: "",
-                camera,
-                duration,
-                theme: theme || (numMatch ? `段落${numMatch[1]}` : `段落${i + 1}`),
-              });
-            }
-          }
-        }
-      }
-
-      // 只有在没有段落标记时，才按镜头拆分
-      if (segments.length === 0 && hasShotMarkers) {
-        // 在内容中查找镜头分割标记
-        // 支持：镜头一/镜头二/镜头1/分镜头1/Shot 1/Scene 1/镜头一（0s-2s）
-        const shotSplitRegex = /(?:^|\n)(?=(?:镜头\s*[一二三四五六七八九十\d]+|分镜头\s*\d+|Shot\s*\d+|Scene\s*\d+|分镜头\s*[一二三四五六七八九十]+))/gi;
-        const shotParts = workingContent.split(shotSplitRegex).filter(p => p.trim().length > 5);
-
-        if (shotParts.length >= 2) {
-          // 按镜头拆分，每个镜头 = 一个任务卡片
-          for (let i = 0; i < shotParts.length; i++) {
-            const part = shotParts[i].trim();
-            // 提取主题：镜头一（0s-2s）：全景固定镜头... → 取描述部分
-            let theme = "";
-            const themeMatch = part.match(/^(?:镜头\s*[一二三四五六七八九十\d]+|分镜头\s*[一二三四五六七八九十\d]+|Shot\s*\d+|Scene\s*\d+)\s*[（(]?\s*[\d.\s]*s?\s*[-–—]*\s*[\d.\s]*s?\s*[）)]?\s*[：:]*\s*(.{2,30})/i);
-            if (themeMatch) {
-              theme = themeMatch[1].replace(/[，。；\n]/g, "").trim().slice(0, 25);
-            }
-            // 提取镜头编号作为默认主题
-            if (!theme) {
-              const numMatch = part.match(/^(?:镜头|分镜头|Shot|Scene)\s*([一二三四五六七八九十\d]+)/i);
-              if (numMatch) theme = `镜头${numMatch[1]}`;
-            }
-
-            // 提取时长
-            let duration: number | null = null;
-            let camera = "";
-            const durMatch = part.match(/(?:时长|duration)\s*[：:]*\s*(\d+)\s*秒/i);
-            if (durMatch) duration = parseInt(durMatch[1], 10);
-            // 从时间范围推算：镜头一（0s-2s）
-            const timeRangeMatch = part.match(/[（(]\s*([\d.]+)\s*s?\s*[-–—]\s*([\d.]+)\s*s?\s*[）)]/);
-            if (!duration && timeRangeMatch) {
-              const s = parseFloat(timeRangeMatch[1]);
-              const e = parseFloat(timeRangeMatch[2]);
-              if (!isNaN(s) && !isNaN(e)) duration = Math.round((e - s) * 10) / 10;
-            }
-
-            if (part.length > 10) {
-              segments.push({
-                prompt: cleanPrompt(part),
-                negativePrompt: "",
-                camera,
-                duration,
-                theme: theme || `镜头${i + 1}`,
-              });
-            }
-          }
-        }
-      }
-
-      // 如果以上都没匹配到，但确实有代码块内容 → 整块作为一个任务
-      if (segments.length === 0 && codeContent.length > 10) {
-        segments.push({
-          prompt: cleanPrompt(codeContent),
-          negativePrompt: "",
-          camera: "",
-          duration: null,
-          theme: "",
-        });
-      }
-
-      if (segments.length > 0 && segments[0].theme && !batchTopic.trim()) {
-        setBatchTopic(segments[0].theme);
-      }
+    if (segments.length > VIDEO_PAGE_DRAFT_MAX_CARDS) {
+      toast.error(`识别到 ${segments.length} 段，单次最多导入 ${VIDEO_PAGE_DRAFT_MAX_CARDS} 段。请分批导入，原卡片和文案已保留。`);
+      return;
     }
-
-    // ═══════════════════════════════════════════════════════
-    // Strategy -1: "段落[N]最终文生视频Prompt" / "【段落N】" 格式
-    // 3D文生视频智能体（专家A/B/适配专家）的标准输出格式
-    // 每个「段落」= 一个任务卡片，段落内的镜头/分镜头都属于同一段
-    // 绝不能按「分镜头N」拆分（分镜头是段落内的子结构，不是独立卡片）
-    //
-    // 输出结构（3D适配专家）：
-    //   段落[1]：{原文案}           ← 标题行（轻量分析前）
-    //   轻量分析：...               ← 分析内容（非prompt）
-    //   段落[1]最终文生视频Prompt   ← prompt块标记
-    //   :::prompt / 代码块          ← 实际prompt内容
-    //
-    // 解析策略：按段落号分组，同一段落号的多个标记合并为一个卡片
-    // ═══════════════════════════════════════════════════════
-    const duanluoRegex = /(?:段落\s*[\[【]\s*(\d+)\s*[\]】]\s*(最终文生视频Prompt)?|【段落\s*(\d+)\s*】)/gi;
-    const duanluoMatches = [...text.matchAll(duanluoRegex)];
-
-    if (segments.length === 0 && duanluoMatches.length >= 1) {
-      // 按段落号分组，合并同一段落号的"标题+分析"和"最终Prompt"
-      const segGroups: Map<number, { titleIdx: number; promptIdx: number; theme: string }> = new Map();
-
-      for (let i = 0; i < duanluoMatches.length; i++) {
-        const match = duanluoMatches[i];
-        const segNum = parseInt(match[1] || match[3], 10);
-        const isPromptMarker = !!match[2]; // "最终文生视频Prompt"
-
-        if (!segGroups.has(segNum)) {
-          segGroups.set(segNum, { titleIdx: -1, promptIdx: -1, theme: "" });
-        }
-        const group = segGroups.get(segNum)!;
-
-        if (isPromptMarker) {
-          group.promptIdx = i;
-        } else {
-          group.titleIdx = i;
-          // 从标题行提取主题
-          const start = match.index! + match[0].length;
-          const end = i + 1 < duanluoMatches.length ? duanluoMatches[i + 1].index! : text.length;
-          const block = text.slice(start, end);
-          const themeLineMatch = block.match(/^\s*[：:]\s*(.{2,40})/);
-          if (themeLineMatch) {
-            group.theme = themeLineMatch[1].replace(/[，。；\n]/g, "").trim().slice(0, 25);
-          }
-          if (!group.theme) {
-            // 【段落N】格式的主题在标记后面（去掉前导空白/换行后取首行）
-            const trimmedBlock = block.trimStart();
-            const afterMarker = trimmedBlock.match(/^(.{2,40}?)(?:\n|$)/);
-            if (afterMarker) {
-              group.theme = afterMarker[1].replace(/[，。；]/g, "").trim().slice(0, 25);
-            }
-          }
-        }
-      }
-
-      // 按段落号顺序处理每个分组
-      const sortedSegNums = [...segGroups.keys()].sort((a, b) => a - b);
-
-      for (const segNum of sortedSegNums) {
-        const group = segGroups.get(segNum)!;
-
-        // 确定内容范围：从prompt标记开始，到下一个段落标记结束
-        // 如果有prompt标记，用prompt标记的内容；否则用标题标记的内容
-        const contentMatchIdx = group.promptIdx >= 0 ? group.promptIdx : group.titleIdx;
-        const match = duanluoMatches[contentMatchIdx];
-        const start = match.index! + match[0].length;
-        const end = contentMatchIdx + 1 < duanluoMatches.length
-          ? duanluoMatches[contentMatchIdx + 1].index!
-          : text.length;
-        let block = text.slice(start, end);
-
-        let theme = group.theme;
-
-        // 提取主题（备用方案）
-        if (!theme) {
-          const themeLineMatch = block.match(/^\s*[：:]\s*(.{2,40})/);
-          if (themeLineMatch) {
-            theme = themeLineMatch[1].replace(/[，。；\n]/g, "").trim().slice(0, 25);
-          }
-        }
-
-        // 清除分析/轻量分析等非prompt内容
-        // 段落块中可能包含"轻量分析："区域，只保留最终prompt
-        let promptBlock = block;
-
-        // 如果块内有"最终文生视频Prompt"后的内容，只取prompt部分
-        const promptStartPatterns = [
-          /(?:段落\s*[\[【]\s*\d+\s*[\]】]\s*最终文生视频Prompt)\s*\n/i,
-          /ANIMATED VIDEO/i,
-          /^(?:16:9|9:16|1:1|横屏|竖屏)/im,
-        ];
-
-        // 找到prompt正文起始位置（跳过"轻量分析"等非prompt内容）
-        let promptStartIdx = -1;
-        for (const pattern of promptStartPatterns) {
-          pattern.lastIndex = 0;
-          const m = pattern.exec(promptBlock);
-          if (m) {
-            promptStartIdx = m.index + m[0].length;
-            if (pattern === promptStartPatterns[0]) {
-              promptStartIdx = m.index + m[0].length;
-            }
-            break;
-          }
-        }
-
-        if (promptStartIdx > 0) {
-          const animMatch = /ANIMATED VIDEO/i.exec(promptBlock);
-          if (animMatch) {
-            const lineStart = promptBlock.lastIndexOf("\n", animMatch.index) + 1;
-            promptBlock = promptBlock.slice(lineStart);
-          } else {
-            promptBlock = promptBlock.slice(promptStartIdx);
-          }
-        }
-
-        // 清理代码块标记和文档容器标记
-        promptBlock = promptBlock
-          .replace(/^```\w*\n?/, "")
-          .replace(/\n?```$/, "")
-          .replace(/^:::(?:prompt|text|copy|视频提示词|文生视频)[^\n]*\n?/gm, "")
-          .replace(/^:::\s*$/gm, "")
-          .replace(/\n{3,}/g, "\n\n")
-          .trim();
-
-        // 不再拆分负向提示词，整个 promptBlock 作为主提示词
-        const mainPrompt = promptBlock;
-
-        // 提取时长
-        let duration: number | null = null;
-        const durMatch = promptBlock.match(/(?:总时长|视频时长|时长)\s*[：:]*\s*(\d+)\s*秒/i);
-        if (durMatch) {
-          duration = parseInt(durMatch[1], 10);
-        }
-
-        // 提取镜头说明
-        let camera = "";
-        const cameraMatch = promptBlock.match(/(?:固定镜头|静态镜头|推镜头|拉镜头|Medium shot|Wide shot)/i);
-        if (cameraMatch) {
-          camera = cameraMatch[0];
-        }
-
-        if (mainPrompt.length > 10) {
-          segments.push({
-            prompt: cleanPrompt(mainPrompt),
-            negativePrompt: "",
-            camera,
-            duration,
-            theme: theme || `段落${segNum}`,
-          });
-        }
-      }
-
-      if (segments.length > 0) {
-        // 设置批次主题
-        if (segments[0].theme && !batchTopic.trim()) {
-          setBatchTopic(segments[0].theme);
-        }
-      }
+    const current = tasksRef.current;
+    if (current.some(hasExistingVideoWork) && (!confirmed || replaceImport?.cards !== current || replaceImport.text !== rawText)) {
+      setReplaceImport({ count: segments.length, cards: current, text: rawText });
+      return;
     }
-
-    // ═══════════════════════════════════════════════════════
-    // Strategy 0: "分镜头N" 格式 — 文生视频提示词的标准结构
-    // 结构：一、基础风格  二、时长规则  三、分镜头详细设定  四、负向提示词
-    // 每个分镜头 = 一个任务，基础风格 + 负向提示词共享到所有任务
-    // 注意：此策略仅在没有段落级标记时生效，3D智能体的输出由Strategy -1处理
-    // ═══════════════════════════════════════════════════════
-    const shotRegex = /分镜头\s*(\d+)/gi;
-    const shotMatches = [...text.matchAll(shotRegex)];
-    if (segments.length === 0 && shotMatches.length >= 1) {
-      // 提取共享内容
-      let baseStyle = "";   // 基础风格（一、的内容）
-      let sharedRules = ""; // 时长与镜头规则（二、的内容）
-      let sharedNegative = ""; // 负向提示词（四、的内容）
-      let globalDuration: number | null = null;
-
-      // 提取"一、基础风格"区域
-      const styleRegex = /[一二三四五六七八九十]+[、.]\s*(?:基础风格|风格与规格|风格|基础设定|基础要求)/g;
-      const styleMatch = styleRegex.exec(text);
-      if (styleMatch) {
-        const styleStart = styleMatch.index + styleMatch[0].length;
-        // 截取到下一个"二、"标题之前
-        const nextSectionRegex = /[一二三四五六七八九十]+[、.]\s*/g;
-        nextSectionRegex.lastIndex = styleStart;
-        const nextSection = nextSectionRegex.exec(text);
-        const styleEnd = nextSection ? nextSection.index : text.length;
-        baseStyle = text.slice(styleStart, styleEnd).trim();
-      }
-
-      // 提取"二、时长规则"区域
-      const ruleRegex = /[一二三四五六七八九十]+[、.]\s*(?:整体时长|时长|镜头规则|时长与镜头|运镜规则)/g;
-      const ruleMatch = ruleRegex.exec(text);
-      if (ruleMatch) {
-        const ruleStart = ruleMatch.index + ruleMatch[0].length;
-        const nextSectionRegex2 = /[一二三四五六七八九十]+[、.]\s*/g;
-        nextSectionRegex2.lastIndex = ruleStart;
-        const nextSection2 = nextSectionRegex2.exec(text);
-        const ruleEnd = nextSection2 ? nextSection2.index : text.length;
-        sharedRules = text.slice(ruleStart, ruleEnd).trim();
-        // 提取总时长
-        const durMatch = sharedRules.match(/总时长\s*(\d+)\s*秒/);
-        if (durMatch) globalDuration = parseInt(durMatch[1], 10);
-      }
-
-      // 提取"四、负向提示词"区域（可能在分镜头之后）
-      const negRegex = /[一二三四五六七八九十]+[、.]\s*(?:负向提示词|反向提示词|Negative\s*Prompt|禁止出现的内容|副向提醒)/gi;
-      // 找最后一个匹配（因为可能和分镜头区域的标记交叉）
-      const negMatches = [...text.matchAll(negRegex)];
-      if (negMatches.length > 0) {
-        const lastNeg = negMatches[negMatches.length - 1];
-        const negStart = lastNeg.index + lastNeg[0].length;
-        // 截取到下一个"一~十、"标题之前，或到文本末尾
-        const afterNegRegex = /[一二三四五六七八九十]+[、.]\s*/g;
-        afterNegRegex.lastIndex = negStart;
-        const afterNeg = afterNegRegex.exec(text);
-        const negEnd = afterNeg ? afterNeg.index : text.length;
-        sharedNegative = text.slice(negStart, negEnd).trim();
-      }
-
-      // 也检测代码块格式的负向提示词
-      if (!sharedNegative) {
-        const negBlockRegex = /(?:负向提示词|反向提示词|Negative\s*Prompt|禁止出现的内容)[\s\S]*?```([\s\S]*?)```/gi;
-        const negBlockMatch = negBlockRegex.exec(text);
-        if (negBlockMatch) {
-          sharedNegative = negBlockMatch[1].trim();
-        }
-      }
-
-      // 清理baseStyle中的代码块标记
-      baseStyle = baseStyle.replace(/^```\w*\n?/, "").replace(/\n?```$/, "").trim();
-      sharedNegative = sharedNegative.replace(/^```\w*\n?/, "").replace(/\n?```$/, "").trim();
-
-      // 提取每个分镜头的内容
-      for (let i = 0; i < shotMatches.length; i++) {
-        const shotNum = parseInt(shotMatches[i][1], 10);
-        const contentStart = shotMatches[i].index + shotMatches[i][0].length;
-        // 截取到下一个分镜头标记之前，或到下一个"一~十、"章节标题之前
-        let contentEnd = text.length;
-        if (i + 1 < shotMatches.length) {
-          contentEnd = shotMatches[i + 1].index;
-        } else {
-          // 最后一个分镜头：找下一个"一~十、"章节标题
-          const nextChapRegex = /\n[一二三四五六七八九十]+[、.]\s*/g;
-          nextChapRegex.lastIndex = contentStart;
-          const nextChap = nextChapRegex.exec(text);
-          if (nextChap && nextChap.index > contentStart) {
-            contentEnd = nextChap.index;
-          }
-        }
-
-        let shotContent = text.slice(contentStart, contentEnd).trim();
-        // 提取主题：分镜头1（0s-2.5s）：全景，固定镜头... → 取时间范围后面的描述
-        let theme = "";
-        const themeMatch = shotContent.match(/^[（(]\s*[\d.]+\s*s?\s*[-–—]\s*[\d.]+\s*s?\s*[）)]\s*[：:]\s*(.{2,30})/);
-        if (themeMatch) {
-          theme = themeMatch[1].replace(/[，。；]/g, "").trim().slice(0, 20);
-        }
-
-        // 提取镜头说明
-        let camera = "";
-        const cameraMatch = shotContent.match(/(?:固定镜头|静态镜头|Static\s*camera|推镜头|拉镜头|摇镜头|移镜头|跟镜头|航拍|环绕|平移|变焦|手持|晃动)/i);
-        if (cameraMatch) {
-          camera = cameraMatch[0];
-        }
-
-        // 提取单镜头时长
-        let shotDuration: number | null = null;
-        const shotDurMatch = shotContent.match(/[（(]\s*([\d.]+)\s*s?\s*[-–—]\s*([\d.]+)\s*s?\s*[）)]/);
-        if (shotDurMatch) {
-          const start = parseFloat(shotDurMatch[1]);
-          const end = parseFloat(shotDurMatch[2]);
-          if (!isNaN(start) && !isNaN(end)) {
-            shotDuration = Math.round((end - start) * 10) / 10;
-          }
-        }
-
-        // 组装完整prompt：基础风格 + 镜头规则 + 本镜头描述 + 负向提示词
-        let fullPrompt = "";
-        if (baseStyle) fullPrompt += baseStyle;
-        if (sharedRules) fullPrompt += (fullPrompt ? "\n" : "") + sharedRules;
-        if (shotContent) fullPrompt += (fullPrompt ? "\n" : "") + shotContent;
-        if (sharedNegative) fullPrompt += (fullPrompt ? "\n\n" : "") + "负向提示词：" + sharedNegative;
-
-        segments.push({
-          prompt: cleanPrompt(fullPrompt),
-          negativePrompt: "",
-          camera: camera,
-          duration: shotDuration || globalDuration,
-          theme: theme || `分镜头${shotNum}`,
-        });
-      }
-
-      if (segments.length > 0) {
-        // 设置批次主题
-        if (segments[0].theme && !batchTopic.trim()) {
-          setBatchTopic(segments[0].theme);
-        }
-      }
-    }
-
-    // ── Strategy 1: "第N段:【主题】" 格式（最结构化）──
-    const segWithThemeRegex = /第\s*(\d+)\s*段\s*[：:]\s*【([^】]+)】/g;
-    const segWithThemeMatches = [...text.matchAll(segWithThemeRegex)];
-    if (segWithThemeMatches.length >= 1) {
-      for (let i = 0; i < segWithThemeMatches.length; i++) {
-        const match = segWithThemeMatches[i];
-        const rawTheme = match[2].trim();
-        const themeM = rawTheme.match(/^([^，。？！,.\?!]+)/);
-        const theme = themeM ? themeM[1].trim() : rawTheme.slice(0, 20);
-
-        const start = match.index! + match[0].length;
-        const end = i + 1 < segWithThemeMatches.length ? segWithThemeMatches[i + 1].index! : text.length;
-        const block = text.slice(start, end);
-        const parsed = parseStructuredBlock(block);
-        parsed.theme = theme;
-        segments.push(parsed);
-      }
-      if (segments.length > 0 && segments[0].theme && !batchTopic.trim()) {
-        setBatchTopic(segments[0].theme);
-      }
-    }
-
-    // ── Strategy 2: "段落N"/"第N段" without 【】 ──
-    if (segments.length === 0) {
-      const segRegex = /(?:第\s*(\d+)\s*段|段落\s*(\d+)|Segment\s*(\d+)|Part\s*(\d+)|Section\s*(\d+))/gi;
-      const segMatches = [...text.matchAll(segRegex)];
-      if (segMatches.length >= 1) {
-        for (let i = 0; i < segMatches.length; i++) {
-          const segNumber = Number(segMatches[i][1] || segMatches[i][2] || segMatches[i][3] || segMatches[i][4] || segMatches[i][5]);
-          const start = segMatches[i].index! + segMatches[i][0].length;
-          const end = i + 1 < segMatches.length ? segMatches[i + 1].index! : text.length;
-          const block = text.slice(start, end);
-          const parsed = parseStructuredBlock(block);
-          segments.push(parsed);
-        }
-      }
-    }
-
-    // ── Strategy 3: Numbered list (1. 2. 3. / 1、2、3、/ 一、二、三、)
-    // 但排除文生视频的章节标题（一、基础风格 / 二、时长规则 / 四、负向提示词 等）
-    if (segments.length === 0) {
-      const sectionTitleKeywords = /(?:基础风格|风格与规格|风格|基础设定|基础要求|整体时长|时长|镜头规则|时长与镜头|运镜规则|负向提示词|反向提示词|Negative\s*Prompt|禁止出现的内容|副向提醒)/i;
-      const numRegex = /(?:(\d+)\s*[.、)）]\s*|(?:[一二三四五六七八九十]+)[、)）]\s*)/g;
-      const numMatches = [...text.matchAll(numRegex)];
-      // 过滤掉章节标题匹配
-      const filteredMatches = numMatches.filter(m => {
-        const afterText = text.slice(m.index! + m[0].length, m.index! + m[0].length + 30);
-        return !sectionTitleKeywords.test(afterText);
-      });
-      if (filteredMatches.length >= 2) {
-        for (let i = 0; i < filteredMatches.length; i++) {
-          const start = filteredMatches[i].index! + filteredMatches[i][0].length;
-          const end = i + 1 < filteredMatches.length ? filteredMatches[i + 1].index! : text.length;
-          const block = text.slice(start, end);
-          const parsed = parseStructuredBlock(block);
-          if (parsed.prompt.length > 5) segments.push(parsed);
-        }
-      }
-    }
-
-    // ── Strategy 4: Markdown table ──
-    if (segments.length === 0) {
-      const tableRows = text.match(/\|[^|]+\|[^|]+\|/g);
-      if (tableRows && tableRows.length >= 2) {
-        for (const row of tableRows.slice(1)) {
-          const cells = row.split("|").map(c => c.trim()).filter(Boolean);
-          const content = cells[cells.length - 1];
-          if (content && content.length > 5) {
-            segments.push({ prompt: content, negativePrompt: "", camera: "", duration: null, theme: "" });
-          }
-        }
-      }
-    }
-
-    // ── Strategy 5: Code blocks ──
-    if (segments.length === 0) {
-      const codeBlocks = text.match(/```[\s\S]*?```/g);
-      if (codeBlocks && codeBlocks.length >= 2) {
-        for (const b of codeBlocks) {
-          const content = b.replace(/^```\w*\n?/, "").replace(/\n?```$/, "").trim();
-          if (content.length > 5) {
-            segments.push({ prompt: content, negativePrompt: "", camera: "", duration: null, theme: "" });
-          }
-        }
-      }
-    }
-
-    // ── Strategy 6: "提示词：" repeated markers (无序号) ──
-    if (segments.length === 0) {
-      const promptMarkerRegex = /(?:提示词|Prompt)[\s：:]*\n/gi;
-      const markerMatches = [...text.matchAll(promptMarkerRegex)];
-      if (markerMatches.length >= 2) {
-        for (let i = 0; i < markerMatches.length; i++) {
-          const start = markerMatches[i].index! + markerMatches[i][0].length;
-          const end = i + 1 < markerMatches.length ? markerMatches[i + 1].index! : text.length;
-          const block = text.slice(start, end);
-          const parsed = parseStructuredBlock(block);
-          if (parsed.prompt.length > 5) segments.push(parsed);
-        }
-      }
-    }
-
-    // ── Strategy 7: Blank-line separated paragraphs (最通用的兜底) ──
-    if (segments.length === 0) {
-      const paragraphs = text.split(/\n\s*\n/).map(p => p.trim()).filter(p => p.length > 5);
-      if (paragraphs.length >= 2) {
-        for (const para of paragraphs) {
-          const parsed = parseStructuredBlock(para);
-          if (parsed.prompt.length > 5) segments.push(parsed);
-        }
-      } else {
-        // 每行一段
-        const lines = text.split(/\n/).map(p => p.trim()).filter(p => p.length > 5);
-        for (const line of lines) {
-          segments.push({ prompt: line, negativePrompt: "", camera: "", duration: null, theme: "" });
-        }
-        if (segments.length === 0) {
-          segments.push({ prompt: text.trim(), negativePrompt: "", camera: "", duration: null, theme: "" });
-        }
-      }
-    }
-
-    if (segments.length === 0) return;
-
-    // ── Step 2: 推送提示词覆盖所有卡片 — 不保留之前的信息
-    // 核心原则：
-    //   1. 推送即覆盖：清空所有旧卡片，用新段落重新创建
-    //   2. 不保留之前的内容、状态、结果
-    setTasks(() => {
-      const fresh: TaskCard[] = segments.map((seg, idx) => {
+    const nextTopic = batchTopic.trim() ? batchTopic : (segments[0].theme || "");
+    const fresh: TaskCard[] = segments.map((seg, idx) => {
         const cardTheme = seg.theme || "";
         const taskNum = idx + 1;
         return {
-          ...emptyCard(nextLocalId.current++, taskNum, currentBatchId, batchTopic),
+          ...emptyCard(nextLocalId.current++, taskNum, currentBatchId, nextTopic),
           prompt: seg.prompt,
           negativePrompt: seg.negativePrompt,
           durationSeconds: seg.duration,
@@ -2490,204 +2008,14 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
           theme: cardTheme,
         };
       });
-      return fresh;
-    });
-
+    releaseReferenceAssets(current.flatMap(task => task.uploadedReferenceAssets || []));
+    if (nextTopic !== batchTopic) setBatchTopic(nextTopic);
+    setTasks(fresh);
     setSmartImportText("");
     setShowSmartImport(false);
   };
 
   /* ── autoImportRef 已废弃：推送时只打开智能导入面板，不再自动导入 ── */
-
-  /**
-   * 从一个段落块中结构化提取内容
-   * 
-   * 识别标记（按优先级）：
-   * - "text" / "提示词" / "Prompt" → 主提示词
-   * - "副向提醒" / "负向提示词" / "Negative Prompt" / "反向提示词" → 副向提醒
-   * - "镜头说明" / "运镜" / "Camera" / "镜头" → 镜头说明
-   * - "总时长" / "时长" / "Duration" → 总时长
-   * 
-   * 无标记时用启发式规则：
-   * - 纯英文行 → 归入副向提醒
-   * - 含镜头/运镜/推拉/摇移等关键词的中文行 → 归入镜头说明
-   * - 数字+秒 → 归入时长
-   * - 剩余中文/中英混合内容 → 归入主提示词
-   */
-  const parseStructuredBlock = (block: string): ParsedSegment => {
-    const result: ParsedSegment = { prompt: "", negativePrompt: "", camera: "", duration: null, theme: "" };
-
-    // 清除代码块标记
-    let cleanBlock = block
-      .replace(/^```\w*\n?/, "")
-      .replace(/\n?```$/, "")
-      .replace(/\s*一键复制\s*/g, "")
-      .replace(/\s*复制\s*/g, "")
-      .replace(/\[复制\]/g, "")
-      .replace(/\n{3,}/g, "\n\n")
-      .trim();
-
-    // ── 方案A：按标记分段（结构化提取） ──
-    // 标记定义：正则匹配 + 对应字段
-    const markers: { regex: RegExp; field: "prompt" | "camera" | "duration" }[] = [
-      // 负向提示词 → 合并到主提示词（卡片只有一个输入框）
-      { regex: /(?:副向提醒|负向提示词|反向提示词|Negative\s*Prompt|Negative)[\s：:]*\n?/gi, field: "prompt" },
-      // 镜头说明
-      { regex: /(?:镜头说明|运镜说明|镜头运动|运镜|Camera\s*(?:Movement|Motion)?|镜头)[\s：:]*\n?/gi, field: "camera" },
-      // 总时长
-      { regex: /(?:总时长|视频时长|时长|Duration)[\s：:]*\n?/gi, field: "duration" },
-      // 主提示词（放在最后，因为"提示词"最宽泛）
-      { regex: /(?:^|\n)\s*(?:text|提示词|Prompt)[\s：:]*\n?/gi, field: "prompt" },
-    ];
-
-    // 找到所有标记在文本中的位置
-    interface MarkerHit { index: number; end: number; field: "prompt" | "camera" | "duration"; matched: string; }
-    const hits: MarkerHit[] = [];
-
-    for (const marker of markers) {
-      let m: RegExpExecArray | null;
-      const regex = new RegExp(marker.regex.source, marker.regex.flags);
-      while ((m = regex.exec(cleanBlock)) !== null) {
-        hits.push({
-          index: m.index,
-          end: m.index + m[0].length,
-          field: marker.field,
-          matched: m[0],
-        });
-      }
-    }
-
-    // 按位置排序
-    hits.sort((a, b) => a.index - b.index);
-
-    // 如果找到标记，按标记分段提取
-    if (hits.length > 0) {
-      // 标记前的内容（可能属于prompt，如果prompt标记在后面）
-      const firstHit = hits[0];
-      const preContent = cleanBlock.slice(0, firstHit.index).trim();
-
-      for (let i = 0; i < hits.length; i++) {
-        const hit = hits[i];
-        const nextStart = i + 1 < hits.length ? hits[i + 1].index : cleanBlock.length;
-        let content = cleanBlock.slice(hit.end, nextStart).trim();
-
-        // 去除标记行本身可能残留的前缀（如 "：" 后的换行）
-        content = content.replace(/^[\s：:]+/, "").trim();
-
-        if (hit.field === "duration") {
-          // 尝试解析时长数字
-          const durMatch = content.match(/(\d+)\s*秒?/);
-          if (durMatch) {
-            result.duration = parseInt(durMatch[1], 10);
-          }
-        } else {
-          content = cleanPrompt(content);
-          if (content.length > 0) {
-            result[hit.field] = content;
-          }
-        }
-      }
-
-      // 如果标记前有内容且prompt仍为空，归入prompt
-      if (preContent.length > 5 && !result.prompt) {
-        result.prompt = cleanPrompt(preContent);
-      }
-
-      // 如果标记前有内容且prompt已有值，可能标记前的内容也是prompt的一部分
-      if (preContent.length > 5 && result.prompt) {
-        result.prompt = cleanPrompt(preContent) + "\n" + result.prompt;
-      }
-
-      return result;
-    }
-
-    // ── 方案B：无标记，用启发式规则分类 ──
-    const lines = cleanBlock.split(/\n/).map(l => l.trim()).filter(l => l.length > 0);
-    const promptLines: string[] = [];
-    const cameraLines: string[] = [];
-
-    for (const line of lines) {
-      // 时长检测：包含 "N秒" 或纯数字行
-      const durMatch = line.match(/^(?:总时长|时长|Duration)[\s：:]*(\d+)\s*秒?$/i);
-      if (durMatch) {
-        result.duration = parseInt(durMatch[1], 10);
-        continue;
-      }
-      const pureDurMatch = line.match(/^(\d+)\s*秒$/);
-      if (pureDurMatch && !result.duration) {
-        result.duration = parseInt(pureDurMatch[1], 10);
-        continue;
-      }
-
-      // 镜头说明检测：含镜头/运镜/推拉/摇移等关键词
-      if (/^(?:镜头说明|运镜|镜头|Camera)[\s：:]/i.test(line) || /^(?:推|拉|摇|移|跟|升|降|变焦|平移|环绕|航拍|特写|全景|近景|远景|慢动作|快进)/.test(line)) {
-        const cleaned = line.replace(/^(?:镜头说明|运镜说明|镜头运动|运镜|镜头|Camera\s*(?:Movement|Motion)?)\s*[：:]?\s*/i, "").trim();
-        if (cleaned) cameraLines.push(cleaned);
-        continue;
-      }
-
-      // 其余全部归入主提示词（卡片只有一个输入框）
-      promptLines.push(line);
-    }
-
-    result.prompt = promptLines.join("\n").trim();
-    result.negativePrompt = "";
-    result.camera = cameraLines.join("\n").trim();
-
-    // 如果camera内容有值，附加到prompt中（视频模型通常将镜头指令放在prompt内）
-    if (result.camera && result.prompt) {
-      result.prompt = result.prompt + "\n" + result.camera;
-      result.camera = ""; // 已合并，清空
-    }
-
-    return result;
-  };
-
-  /** 清理提示词中的噪声 */
-  const cleanPrompt = (p: string): string => {
-    return p
-      .replace(/^```\w*\n?/, "")      // 去开头的代码块标记
-      .replace(/\n?```$/, "")           // 去结尾的代码块标记
-      .replace(/^:::(?:prompt|text|copy|视频提示词|文生视频)[^\n]*\n?/gm, "")  // 去开头文档容器标记（不跨行）
-      .replace(/^:::\s*$/gm, "")        // 去闭合文档容器标记
-      .replace(/\s*一键复制\s*/g, "")    // 去按钮文字
-      .replace(/\s*复制\s*/g, "")        // 去复制文字
-      .replace(/\[复制\]/g, "")          // 去复制标记
-      .replace(/\n{3,}/g, "\n\n")       // 多余空行合并
-      .trim();
-  };
-
-  /** 预估提示词段落数（用于智能导入预览） */
-  const estimatePromptCount = (text: string): number => {
-    const cleaned = text.replace(/一键复制|复制代码|复制提示词|\[复制\]|点击复制/g, "").trim();
-
-    // 优先检测段落标记（段落 > 镜头，与handleSmartImport一致）
-    const cleanedNoFence = cleaned.replace(/```[\w]*|:::(?:prompt|text|copy|视频提示词|文生视频)|:::/g, "").trim();
-    const segMatches = cleanedNoFence.match(/(?:【?\s*段落\s*[\[【]?\s*\d+|段落\s*[\[【]?\s*\d+|第\s*\d+\s*段|Segment\s*\d+|Part\s*\d+|Section\s*\d+)/gi);
-    if (segMatches && segMatches.length >= 1) return segMatches.length;
-
-    // 代码块内的镜头分割
-    const codeBlockRegex = /```[\w]*\n?([\s\S]*?)```/g;
-    const codeBlockMatches = [...cleaned.matchAll(codeBlockRegex)];
-    if (codeBlockMatches.length >= 1) {
-      const codeContent = codeBlockMatches.map(m => m[1].trim()).filter(c => c.length > 10).join("\n\n");
-      const shotSplitRegex = /(?:^|\n)(?=(?:镜头\s*[一二三四五六七八九十\d]+|分镜头\s*\d+|Shot\s*\d+|Scene\s*\d+))/gi;
-      const shotParts = codeContent.split(shotSplitRegex).filter(p => p.trim().length > 5);
-      if (shotParts.length >= 2) return shotParts.length;
-    }
-
-    // 尝试其他分段方式
-    const numMatches = cleanedNoFence.match(/(?:(\d+)\s*[.、)）]\s*|(?:[一二三四五六七八九十]+)[、)）])/g);
-    if (numMatches && numMatches.length >= 2) return numMatches.length;
-    const codeBlocks = cleanedNoFence.match(/```[\s\S]*?```/g);
-    if (codeBlocks && codeBlocks.length >= 2) return codeBlocks.length;
-    const promptMarkers = cleanedNoFence.match(/(?:提示词|Prompt)[\s：:]*\n/gi);
-    if (promptMarkers && promptMarkers.length >= 2) return promptMarkers.length;
-    const paragraphs = cleanedNoFence.split(/\n\s*\n/).filter(p => p.trim().length > 5);
-    if (paragraphs.length >= 2) return paragraphs.length;
-    return cleanedNoFence.split(/\n/).filter(p => p.trim().length > 5).length || 1;
-  };
-
   /* ── Remove task ── */
   const removeTask = (localId: number) => {
     const removed = tasksRef.current.find((task) => task.localId === localId);
@@ -3694,9 +3022,42 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
 
   const headingStyles = videoPageHeadingStyles(pageConfig);
 
+  const cardMaintenance = tasks.length > 0 && (
+    <>
+      <Button
+        variant="outline"
+        onClick={() => setCardAction({ kind: "clear", targetIds: tasksRef.current.filter(task => !requiresVideoTaskTracking(task)).map(task => task.localId) })}
+        disabled={!tasks.some(task => !requiresVideoTaskTracking(task))}
+        title="清空可编辑卡片的提示词、参考素材和当前结果，保留卡片；生成中及待确认任务保留"
+        className={`${pairedLayout.maintenanceAction} gap-1.5 h-8 border-yellow-500 text-yellow-600 hover:bg-yellow-50 hover:text-yellow-700 dark:hover:bg-yellow-950/30`}
+      >
+        <Eraser className="w-4 h-4" /> 清空卡片内容
+      </Button>
+      <Button
+        variant="outline"
+        onClick={() => setCardAction({ kind: "remove-all", targetIds: tasksRef.current.filter(task => !requiresVideoTaskTracking(task)).map(task => task.localId) })}
+        disabled={!tasks.some(task => !requiresVideoTaskTracking(task))}
+        title="移除当前可编辑卡片，生成中及待确认任务保留"
+        className={`${pairedLayout.maintenanceAction} gap-1.5 h-8 border-red-300 text-red-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30`}
+      >
+        <Trash2 className="w-4 h-4" /> 移除可编辑卡片
+      </Button>
+      <Button
+        variant="outline"
+        onClick={() => { const last = tasksRef.current.at(-1); if (last) setCardAction({ kind: "remove-one", localId: last.localId }); }}
+        disabled={Boolean(tasks.at(-1) && requiresVideoTaskTracking(tasks.at(-1)!))}
+        title={tasks.at(-1) && requiresVideoTaskTracking(tasks.at(-1)!) ? "末张任务仍在生成或待确认，暂不能移除" : "移除末张卡片及其输入内容，其他卡片保留"}
+        aria-label="移除末张卡片"
+        className={`${pairedLayout.maintenanceAction} gap-1.5 h-8 border-[var(--border)] text-[var(--text-secondary)] hover:text-red-400 hover:border-red-400/50`}
+      >
+        <Trash2 className="w-4 h-4" /> 移除末张卡片
+      </Button>
+    </>
+  );
+
   /* ── Render ── */
   return (
-    <div className={`secondary-workbench voice-studio-root vs-workbench h-screen overflow-hidden flex flex-col ${pairedLayout.appearanceHeader} ${publicWorkspace && !showHistory ? pairedLayout.creator : ""} ${mainVideoWorkspace && !showHistory ? pairedLayout.matchedCreator : ""}`}>
+    <div data-video-studio={mainVideoWorkspace ? "" : undefined} className={`secondary-workbench voice-studio-root vs-workbench h-screen overflow-hidden flex flex-col ${pairedLayout.appearanceHeader} ${publicWorkspace && !showHistory ? pairedLayout.creator : ""} ${mainVideoWorkspace && !showHistory ? pairedLayout.matchedCreator : ""}`}>
       {/* ── Top bar ── */}
       {!showHistory && <SubPageHeader
         workspaceHeader={publicWorkspace}
@@ -3706,12 +3067,9 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
         headingStyle={headingStyles.heading}
         titleStyle={headingStyles.title}
         subtitleStyle={headingStyles.subtitle}
-        backHref="/"
+        backHref={mainVideoWorkspace ? "/?home=library" : "/"}
         rightSlot={
           <div className="flex items-center gap-1.5">
-            {isAdmin && (
-              <NavButton icon={Settings2} label="后台配置" variant="ghost" href="/admin?tab=workspace-models&project=video" />
-            )}
             <NavButton icon={RefreshCw} label="新批次" variant="ghost" onClick={() => {
               if (tasksRef.current.some(requiresVideoTaskTracking)) { toast.info("仍有视频任务待确认，请在完成后新建批次"); return; }
               const bid = `batch_${Date.now()}`;
@@ -3831,14 +3189,32 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                 </div>
               )}
               <div data-video-creator-columns className="flex flex-col items-stretch gap-4 xl:flex-row xl:items-start">
-                <aside className="w-full shrink-0 self-start overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-sm xl:sticky xl:top-2 xl:w-[312px]" aria-label="视频模型列表" data-video-model-list={mainVideoWorkspace ? "creator" : ""}>
+                <aside data-expanded-models={modelListOpen || undefined}
+                  onKeyDown={e => { if (modelListOpen && e.key === "Escape") { e.preventDefault(); foldModels(); } }}
+                  className="w-full shrink-0 self-start overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-sm xl:sticky xl:top-2 xl:w-[312px]" aria-label="视频模型列表" data-video-model-list={mainVideoWorkspace ? "creator" : ""}>
                   <div className="border-b border-[var(--border)] bg-[var(--muted)]/35 px-4 py-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <h2 className="text-sm font-semibold">视频模型</h2>
                       <span className="text-xs text-[var(--text-secondary)]">{models.length} 个</span>
                     </div>
                   </div>
-                  <div className="max-h-72 space-y-1.5 overflow-y-auto p-2.5 xl:max-h-[calc(100vh-190px)]">
+                  {mainVideoWorkspace && <button type="button" ref={modelTrigger} className={pairedLayout.modelTrigger}
+                    data-video-model-trigger aria-expanded={modelListOpen} aria-controls={modelListId}
+                    onClick={() => {
+                      setModelListOpen(open => !open);
+                      if (!modelListOpen) requestAnimationFrame(() => {
+                        const list = document.getElementById(modelListId);
+                        const active = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
+                        if (list && active) list.scrollTop += active.getBoundingClientRect().top - list.getBoundingClientRect().top - 12;
+                      });
+                    }}>
+                    <span>视频模型</span>
+                    <strong>{selectedModel?.name || (modelsLoading ? "正在加载" : "选择模型")}</strong>
+                    {selectedModel && <small>{videoListRateLabel(selectedModel, selectedResolution)}</small>}
+                    <span>{modelListOpen ? "收起" : "切换"} · {models.length}</span>
+                    <ChevronDown size={16} aria-hidden="true"/>
+                  </button>}
+                  <div id={modelListId} className="max-h-72 space-y-1.5 overflow-y-auto p-2.5 xl:max-h-[calc(100vh-190px)]">
                     {modelsLoading ? (
                       <p role="status" className="px-2 py-4 text-center text-xs text-[var(--text-secondary)]">模型目录加载中…</p>
                     ) : modelsLoadError ? (
@@ -3861,7 +3237,11 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                           data-video-model-id={model.id}
                           disabled={!selectable}
                           aria-pressed={selected}
-                          onClick={() => { if (selectable) setSelectedModelId(model.id); }}
+                          onClick={() => {
+                            if (!selectable) return;
+                            setSelectedModelId(model.id);
+                            if (modelListOpen && modelTrigger.current?.offsetWidth) foldModels();
+                          }}
                           className={`group min-h-[76px] w-full min-w-0 max-w-full rounded-md px-3 py-2.5 text-left ${mainVideoWorkspace
                             ? pairedLayout.modelRow
                             : `border transition-[border-color,background-color,box-shadow] ${selected ? "brand-action" : "border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]/35 hover:bg-[var(--muted)]/45"}`
@@ -3879,6 +3259,9 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                             />
                             <span className="min-w-0 max-w-full">
                               <span className="line-clamp-2 block text-[14px] font-semibold leading-5 text-[var(--foreground)] group-aria-pressed:text-[var(--brand-action-fg)]">{model.name}</span>
+                              <span className="block text-[12px] font-medium leading-4 tabular-nums text-[var(--primary)] group-aria-pressed:text-[var(--brand-action-fg)]">
+                                {videoListRateLabel(model, selected ? selectedResolution : model.defaultResolution)}
+                              </span>
                               {inputLabel && (
                                 <span className={`mt-0.5 block whitespace-normal break-words text-[12px] leading-4 text-[var(--text-secondary)] group-aria-pressed:text-[var(--brand-action-fg)]${publicWorkspace ? ` ${pairedLayout.modelCapabilities}` : ""}`} title={videoModelInputHint(model)}>
                                   {publicWorkspace ? <VideoModelCapabilityPhrases label={inputLabel} /> : inputLabel}
@@ -3908,6 +3291,22 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                       + 充值
                     </button>
                   </div>
+                  {mainVideoWorkspace && tasks.length > 0 && (
+                    <Popover open={organizing} onOpenChange={setOrganizing}>
+                      <PopoverTrigger asChild>
+                        <Button type="button" variant="ghost" className="h-8 gap-1.5 px-2 text-sm">
+                          整理卡片<ChevronDown size={14}/>
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent align="end" aria-label="整理卡片" className={pairedLayout.cardMenu}
+                        onClick={event => {
+                          if (event.target instanceof Element && event.target.closest("button:enabled")) setOrganizing(false);
+                        }}
+                        onCloseAutoFocus={event => { if (cardAction) event.preventDefault(); }}>
+                        {cardMaintenance}
+                      </PopoverContent>
+                    </Popover>
+                  )}
                 </div>
                 {selectedModel && !selectedModelSubmissionUnavailable && getVideoBillingUnit(selectedModel) === "token" && <div className="mb-3 text-xs text-[var(--foreground)]">
                   <label htmlFor="video-token-max-charge">每条任务本次最多自动扣款 ¥</label>
@@ -4083,6 +3482,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                         event.currentTarget.value = "";
                       }}
                     />
+                    <div className={mainVideoWorkspace ? pairedLayout.importGroup : "contents"}>
                     <div className={`flex h-8 overflow-hidden rounded-md border border-[var(--border)] ${pairedLayout.imageImportMode}`}>
                       <button data-workbench-control="choice" aria-pressed={orderedImageMode === "reference"}
                         type="button"
@@ -4110,40 +3510,8 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                       {isImportingOrderedImages ? <Loader2 className="w-4 h-4 animate-spin" /> : <FolderOpen className="w-4 h-4" />}
                       按序导入图片
                     </Button>
-                  {tasks.length > 0 && (
-                    <>
-                      <Button
-                        variant="outline"
-                        onClick={() => setCardAction({ kind: "clear", targetIds: tasksRef.current.filter(task => !requiresVideoTaskTracking(task)).map(task => task.localId) })}
-                        disabled={!tasks.some(task => !requiresVideoTaskTracking(task))}
-                        title="清空可编辑卡片的提示词、参考素材和当前结果，保留卡片；生成中及待确认任务保留"
-                        className={`${pairedLayout.maintenanceAction} gap-1.5 h-8 border-yellow-500 text-yellow-600 hover:bg-yellow-50 hover:text-yellow-700 dark:hover:bg-yellow-950/30`}
-                      >
-                        <Eraser className="w-4 h-4" /> 清空卡片内容
-                      </Button>
-                      <Button
-                        variant="outline"
-                        onClick={() => setCardAction({ kind: "remove-all", targetIds: tasksRef.current.filter(task => !requiresVideoTaskTracking(task)).map(task => task.localId) })}
-                        disabled={!tasks.some(task => !requiresVideoTaskTracking(task))}
-                        title="移除当前可编辑卡片，生成中及待确认任务保留"
-                        className={`${pairedLayout.maintenanceAction} gap-1.5 h-8 border-red-300 text-red-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30`}
-                      >
-                        <Trash2 className="w-4 h-4" /> 移除可编辑卡片
-                      </Button>
-                    </>
-                  )}
-                  {tasks.length > 0 && (
-                    <Button
-                      variant="outline"
-                      onClick={() => { const last = tasksRef.current.at(-1); if (last) setCardAction({ kind: "remove-one", localId: last.localId }); }}
-                      disabled={Boolean(tasks.at(-1) && requiresVideoTaskTracking(tasks.at(-1)!))}
-                      title={tasks.at(-1) && requiresVideoTaskTracking(tasks.at(-1)!) ? "末张任务仍在生成或待确认，暂不能移除" : "移除末张卡片及其输入内容，其他卡片保留"}
-                      aria-label="移除末张卡片"
-                      className={`${pairedLayout.maintenanceAction} gap-1.5 h-8 border-[var(--border)] text-[var(--text-secondary)] hover:text-red-400 hover:border-red-400/50`}
-                    >
-                      <Trash2 className="w-4 h-4" /> 移除末张卡片
-                    </Button>
-                  )}
+                    </div>
+                  {!mainVideoWorkspace && cardMaintenance}
                   {tasks.filter(t => t.status === "completed").length > 1 && (
                     <Button data-workbench-action="secondary"
                       onClick={batchDownload}
@@ -4160,7 +3528,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                   <div className="mt-3 p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-[var(--primary)]">智能导入提示词</span>
-                      <span className="text-[10px] text-[var(--text-secondary)]">自动识别代码块+镜头分割，镜头一→任务一，镜头二→任务二</span>
+                      <span className="text-xs text-[var(--text-secondary)]">每段之间空一行，最多 {VIDEO_PAGE_DRAFT_MAX_CARDS} 段。导入后可逐张核对，生成前不扣费。</span>
                       <button onClick={() => { setShowSmartImport(false); setSmartImportText(""); }} className="text-[var(--text-secondary)] hover:text-[var(--foreground)]">
                         <X className="w-4 h-4" />
                       </button>
@@ -4173,10 +3541,10 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                     />
                     <div className="flex items-center justify-between">
                       <span className="text-xs text-[var(--text-secondary)]">
-                        {smartImportText.trim() ? `识别到 ${estimatePromptCount(smartImportText)} 段提示词` : "请粘贴提示词文案"}
+                        {smartImportText.trim() ? `识别到 ${importSegments.length} 段提示词` : "请粘贴提示词文案"}
                       </span>
                       <Button data-workbench-action="secondary"
-                        onClick={handleSmartImport}
+                        onClick={() => handleSmartImport()}
                         disabled={!smartImportText.trim() || tasks.some(requiresVideoTaskTracking)}
                         className="gap-1.5 h-8 bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90"
                       >
@@ -4218,6 +3586,9 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                     <div className={`${pairedLayout.cardHeader} flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5`}>
                       <div className="min-w-[72px] flex-1">
                         <span className={pairedLayout.cardTitle}>任务{task.cardIndex}</span>
+                        {task.storyboardSource && !task.taskId && <small className="block text-[11px] text-[var(--text-secondary)]">
+                          {task.taskLabel}原设置 · {describeStoryboardSource(task.storyboardSource)}
+                        </small>}
                         {(task.taskId || requiresVideoTaskTracking(task)) && <span className="mt-0.5 block truncate text-[11px] text-[var(--text-secondary)]" title={boundVideoTaskModel(task, models).name}>{boundVideoTaskModel(task, models).name}{task.resolution ? ` · ${task.resolution}` : ""}</span>}
                       </div>
                       <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
@@ -4269,6 +3640,12 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                     </div>
 
                     <div className={pairedLayout.cardBody}>
+                      {task.businessTaskId && task.taskId && task.status !== "idle" && auth?.token && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs text-[var(--text-secondary)]">本站任务号尾号 {task.businessTaskId.slice(-8)}</span>
+                          <VideoTaskReceipt key={identity.userId + ":" + task.businessTaskId} taskId={task.businessTaskId} token={auth.token} />
+                        </div>
+                      )}
                       {cardCapabilitiesUnverified ? null : <fieldset disabled={requiresVideoTaskTracking(task)} className={`${pairedLayout.cardFields} min-w-0`}>
 
                       {/* Prompt */}
@@ -4760,6 +4137,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                         <div className="space-y-2.5">
                           {(task.taskId || task.clientRequestId) && (
                             <button
+                              data-video-stop=""
                               onClick={() => cancelTask(task.localId)}
                               title={boundVideoTaskModel(task, models).supportsRemoteCancel === true
                                 ? "终止本次任务并同步上游"
@@ -4863,6 +4241,20 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
         </div>
       )}
 
+      <AlertDialog open={!!replaceImport} onOpenChange={open => { if (!open) setReplaceImport(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>用新文案替换当前卡片？</AlertDialogTitle>
+            <AlertDialogDescription>
+              将导入 {replaceImport?.count} 段文案，替换当前卡片的输入和参考素材。已保存的作品仍可从历史取回。取消后保留粘贴的文案。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={() => handleSmartImport(true)}>确认替换</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={cardAction !== null} onOpenChange={open => { if (!open) setCardAction(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -4900,10 +4292,14 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
               </p>
             )}
             <p className="text-sm text-[var(--muted-foreground)]">
-              {storyboardHandoff.slots[0].referenceImageRef ? "带入 1 张已验证的分镜参考图。"
+              {storyboardHandoff.slots[0].referenceImageRef ? (sendAsFirstFrame ? "将分镜图带入首帧。" : "带入 1 张已验证的分镜参考图。")
                 : storyboardHandoff.storyboardImageOmitted ? "这张分镜图当前无法带入。确认后只添加提示词，可在视频卡另选素材。"
                   : "本次带入视频提示词。"}
             </p>
+            {storyboardSource && <div className="text-sm leading-6">
+              <p>分镜原设置 · {describeStoryboardSource(storyboardSource)}</p>
+              <p>{adoptSource ? "本批为空，确认后沿用以上视频设置。" : "保留当前批次的模型、画幅和分辨率。支持的分镜时长会随卡片带入，请在生成前核对设置与报价。"}</p>
+            </div>}
             {(storyboardHandoffError || storyboardHandoffBlocked) && (
               <p role="alert" className="text-sm text-[var(--destructive)]">{storyboardHandoffError || storyboardHandoffBlocked}</p>
             )}

@@ -107,7 +107,7 @@ assert.match(page, /window\.history\.replaceState\(null, "", `\$\{url\.pathname\
 assert.match(page, /token && adminAccess && hasGrantedStepUpCapability &&/u, "GLOBAL_UNLOCK_CAPABILITY_GATE_MISSING");
 assert.doesNotMatch(page, /admin-tab-locked|尚缺权限|activeTabMissingPermissions|activeTabPermissionDefinitions|· 锁定/u, "UNAUTHORIZED_FEATURE_DISCLOSURE_COPY_PRESENT");
 assert.match(page, /allowedTabs = module\.tabs\.filter\(\(tabKey\) => visibleAdminTabSet\.has\(tabKey\)\)/u, "PRIMARY_NAV_CONCEALMENT_MISSING");
-assert.match(page, /\{allowedTabs\.map\(\(tabKey\) =>/u, "SECONDARY_NAV_CONCEALMENT_MISSING");
+assert.match(page, /\{allowedTabs\.map\((?:\(tabKey\)|tabKey) =>/u, "SECONDARY_NAV_CONCEALMENT_MISSING");
 assert.match(page, /hasMemberPermissionsManagePermission && <button[^\n]+openUserAccessEditor/u, "ADMIN_ACCOUNT_ENTRY_PERMISSION_GATE_MISSING");
 assert.match(page, /canEditPrompts && <PromptVersionHistory/u, "PROMPT_HISTORY_EDIT_GATE_MISSING");
 assert.match(page, /editingAgent\.source !== "llm" && canReadPrompts/u, "NON_LLM_PROMPT_READ_GATE_MISSING");
@@ -127,8 +127,8 @@ assert.match(modelsAdminTab, /canManageModelsPermission \? \([\s\S]*?<UnifiedMod
 assert.match(page, /if \(canManageAgentConfiguration\) \{\s*void loadLlmModels\(\);\s*\}/u, "AGENT_MODEL_CATALOG_PREFETCH_GATE_MISSING");
 assert.doesNotMatch(page, /if \(permissions\.has\("models\.view"\)\) \{\s*void loadLlmModels\(\);\s*void loadDrawingModels\(\);\s*\}/u, "MODEL_READ_MUST_NOT_PREFETCH_MEMBER_CATALOGS");
 assert.match(unifiedModelsTab, /fetch\("\/api\/admin\/models", \{ headers: authHeaders \}\)/u, "MODEL_READ_MUST_USE_SANITIZED_ADMIN_DTO");
-assert.match(unifiedModelsTab, /canManageModels \? fetch\("\/api\/video\/channel-health"/u, "MODEL_HEALTH_PREFETCH_MANAGE_GATE_MISSING");
-assert.match(unifiedModelsTab, /canManageModels \? fetch\("\/api\/admin\/credential-health"/u, "MODEL_CREDENTIAL_PREFETCH_MANAGE_GATE_MISSING");
+assert.doesNotMatch(unifiedModelsTab, /\/api\/video\/channel-health/u, "MODEL_CATALOG_MUST_NOT_FETCH_MAINTENANCE_HISTORY");
+assert.match(unifiedModelsTab, /canManageModels && focusConfigurationId \? fetch\("\/api\/admin\/credential-health"/u, "MODEL_CREDENTIAL_PREFETCH_MANAGE_GATE_MISSING");
 assert.match(page, /canManagePlugins=\{hasIntegrationSettingsPermission\}/u, "MODEL_PLUGIN_SELF_PERMISSION_PROP_MISSING");
 assert.match(modelsAdminTab, /canManagePlugins=\{canManagePlugins && sensitiveUnlocked\}/u, "MODEL_PLUGIN_PROP_GATE_MISSING");
 assert.match(page, /canManagePaymentSettings=\{hasPaymentSettingsPermission\}/u, "MODEL_PAYMENT_SELF_PERMISSION_PROP_MISSING");
@@ -174,10 +174,12 @@ assert.match(navigationVerifier, /!entry\.blockedByPolicy && !isBenignNavigation
 assert.match(workspaceTab, /visibleProjectIds\?: readonly WorkspaceProjectId\[\]/u, "WORKSPACE_VISIBLE_PROJECT_PROP_MISSING");
 assert.match(workspaceTab, /return WORKSPACE_PROJECT_NAVIGATION\.filter\(\(item\) => allowedProjects\.has\(item\.id\)\)/u, "WORKSPACE_NAV_FILTER_MISSING");
 assert.match(workspaceTab, /visibleNavItems\.find\(\(item\) => item\.id === selectedProject\) \|\| visibleNavItems\[0\] \|\| null/u, "WORKSPACE_SELECTED_PROJECT_FALLBACK_MISSING");
-assert.match(workspaceTab, /visibleProjects=\{visibleNavItems\.map\(item => item\.id\)\}/u, "WORKSPACE_GROUP_FILTER_MISSING");
+assert.match(page, /visibleProjectIds=\{visibleWorkspaceProjectIds\}/u, "WORKSPACE_GROUP_FILTER_MISSING");
+assert.match(workspaceTab, /if \(!activeNav\) \{[\s\S]*?return [\s\S]*?data-workspace-project=\{activeNav\.id\}/u, "WORKSPACE_RENDER_REQUIRES_AUTHORIZED_SELECTION");
 
 assert.match(modelsRoute, /function readOnlyModel\(model: UnifiedModel\)/u, "MODEL_READ_ONLY_DTO_MISSING");
-assert.match(modelsRoute, /models: canManageModels \? currentModels : currentModels\.map\(readOnlyModel\)/u, "MODEL_SERVER_PROJECTION_MISSING");
+assert.match(modelsRoute, /const availableModels = currentModels\.filter\(row => row\.is_active && !row\.is_hidden && !row\.setup_issue && !row\.dedicated_config\)/u, "READ_ONLY_MODELS_MUST_BE_AVAILABLE");
+assert.match(modelsRoute, /models: canManageModels \? currentModels : availableModels\.map\(readOnlyModel\)/u, "MODEL_SERVER_PROJECTION_MISSING");
 assert.match(modelsRoute, /readAdminStepUpSnapshot\(req, authorization\.actor\.userId, "models\.manage"\)/u, "MODEL_SENSITIVE_READ_STEP_UP_MISSING");
 for (const forbiddenField of ["api_endpoint", "api_key_configured", "cost_price", "provider", "protocol_type", "admin_notes", "api_protocol_config", "proxy_url"]) {
   const projection = modelsRoute.match(/function readOnlyModel\(model: UnifiedModel\) \{([\s\S]*?)\n\}/u)?.[1] || "";

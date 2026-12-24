@@ -28,7 +28,7 @@ function load(file) {
         './gaorui-video-contract-admission', './gaorui-seedance-native-contract',
         './gaorui-h3-native-contract', './gaorui-grok-native-contract',
         './gaorui-provider-asset-contract', './video-public-url', './video-optional-media-input',
-        './video-secure-skill-native', './video-error-policy', './video-cancellation',
+        './suanlicheng-jimeng', './video-submission-diagnostics', './video-secure-skill-native', './video-secure-skill-wan3-dashscope', './video-secure-skill-h3-reference', './video-error-policy', './video-cancellation',
       ].includes(name)) return load(path.join(path.dirname(file), name + '.ts'));
       return unrelated;
     },

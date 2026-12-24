@@ -18,7 +18,7 @@ function load(relative) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   }).outputText;
   const customRequire = (specifier) => {
-    if (specifier.startsWith("node:")) return require(specifier);
+    if (specifier === "zod" || specifier.startsWith("node:")) return require(specifier);
     if (specifier === "@/lib/model-activation-gate") return { PENDING_TEXT_USER_ACCESS: "pending_model_activation" };
     if (specifier === "@/lib/llm-context") return { prepareContext: (messages) => messages };
     if (specifier === "@/lib/llm-reply-limit") return { resolveChatReplyLimit: (agent, model) => Number(agent || model || 16384) };

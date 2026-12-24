@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import pg from 'pg';
 
 // 卡片中心现场验收：管理员会话 + 提权会话直入数据库 → 无头浏览器打开
-// /commerce/manage → 核对卡片中心聚合视图与编辑器 → API 写路径草稿验证 →
+// /admin?tab=workspace-models&project=commerce → 核对卡片中心聚合视图与编辑器 → API 写路径草稿验证 →
 // 清理草稿。只运行，不打印任何令牌或口令。
 const origin = String(process.env.LOCAL_NAV_ORIGIN || 'http://127.0.0.1:5000').replace(/\/$/u, '');
 const adminToken = String(process.env.LOCAL_NAV_ADMIN_TOKEN || '');
@@ -60,7 +60,7 @@ try {
   ]);
   await context.addInitScript(token => { try { window.localStorage.setItem('auth_token', token); } catch { /* noop */ } }, adminToken);
   const page = await context.newPage();
-  await page.goto(`${origin}/commerce/manage`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await page.goto(`${origin}/admin?tab=workspace-models&project=commerce`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await page.getByText('带货 Agent 管理', { exact: false }).first().waitFor({ timeout: 60_000 });
   check('管理页解锁渲染', true, '带货 Agent 管理可见');
 

@@ -4,7 +4,7 @@ import type {Model} from './models';
 export function videoInputBillingIssue(model:Pick<Model,'internalModelId'>, sourceVideos:number) {
   // This group bills both the input footage and the requested output (rounded by the supplier).
   return sourceVideos>0 && model.internalModelId==='secure-skill-kling-video-v4-g68'
-    ? '此渠道还需按源视频时长结算，当前无法准确报价' : '';
+    ? '此模型还需按源视频时长结算，当前无法准确报价' : '';
 }
 
 export function comparableVideoCost(model:Model,resolution:string|null,duration:number|null,segments:number|null) {

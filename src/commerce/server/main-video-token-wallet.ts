@@ -7,12 +7,15 @@ import {
   finalizeVideoGenerationSuccess, markVideoSubmissionFailed, requireVideoPriceSnapshot,
 } from "@/lib/video-terminal-finalizer";
 import type { VideoGenerateParams, VideoTaskResult } from "@/lib/video-adapter";
+import { isDoubaoSeedanceModel } from "@/lib/video-doubao-seedance-relay";
 import type { VideoProviderRequestReceipt } from "@/lib/video-provider-request-audit";
 import type { VideoTokenQuoteSnapshot } from "@/lib/video-token-billing";
 import { authorizeCurrentCommerceOwner } from "./main-account-access";
 import { readAsset } from "./assets";
 import { get } from "./store";
 import type { Job } from "./jobs";
+import type {DepthQuote} from './depth-video-clone-claim';
+import {matchesDepthWalletQuote} from './depth-video-token';
 
 export type CommerceVideoWalletReservation = {
   taskIdInternal: string;
@@ -25,10 +28,33 @@ export type CommerceVideoWalletReservation = {
 type NativeVideoRow = Record<string, unknown> & { api_protocol_config?: Record<string, unknown> };
 
 export function isCommerceNativeVideoTokenModel(model: NativeVideoRow) {
-  return model.protocol_type === "toapis_video"
-    && model.api_protocol_config?.provider_billing_unit === "token"
-    && model.api_protocol_config?.token_billing_adapter_ready === true
-    && model.api_protocol_config?.token_billing_adapter_version === "video_token_quote.v1";
+  const config = model.api_protocol_config;
+  if (config?.provider_billing_unit !== "token" || config.token_billing_adapter_ready !== true
+      || config.token_billing_adapter_version !== "video_token_quote.v1") return false;
+  if (model.protocol_type === "toapis_video") return true;
+  if (model.protocol_type !== "secure_skill_doubao_seedance" || model.provider !== "secure_skill_doubao_seedance"
+      || !isDoubaoSeedanceModel(model.model_name)) return false;
+  if (config.public_billing_pending === true) return false;
+  try {
+    const endpoint = new URL(String(model.api_endpoint));
+    if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.port
+      || endpoint.search || endpoint.hash || endpoint.pathname !== "/") return false;
+    const channel = String(config.provider_channel ?? "");
+    if (endpoint.hostname === "token.secure-skill.com") {
+      return channel === "secure-skill:48" || channel === "secure-skill:60";
+    }
+    // Bind the official connection and any separately configured native-compatible
+    // relay to the exact Ark request, receipt and usage format used by the adapter.
+    if (endpoint.hostname === "ark.cn-beijing.volces.com") {
+      if (channel !== "volcengine-ark-direct" || !String(model.model_name).startsWith("doubao-seedance-")) return false;
+    } else if (!channel || /^(?:secure-skill:|volcengine-ark)/i.test(channel)
+      || !Array.isArray(config.result_hostnames) || !config.result_hostnames.length
+      || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(endpoint.hostname)
+      || /\.(?:local|localhost|invalid)$/i.test(endpoint.hostname)) return false;
+    return config.billing_unit === "token" && config.submit_path === "/api/v3/contents/generations/tasks"
+      && config.poll_path === "/api/v3/contents/generations/tasks/{id}" && config.result_url_path === "content.video_url"
+      && config.usage_total_tokens_path === "usage.total_tokens" && config.usage_completion_tokens_path === "usage.completion_tokens";
+  } catch { return false; }
 }
 
 export async function prepareCommerceVideoWallet(input: {
@@ -45,7 +71,8 @@ export async function prepareCommerceVideoWallet(input: {
   const checkout = job?.configurationSnapshot?.tokenCheckout;
   if (!job || !checkout || !isCommerceNativeVideoTokenModel(model)
       || job.status !== "running" || job.input.kind !== "video"
-      || !(job.route?.id === "video.generate" || job.route?.id === "commerce-canary.video" && job.input.purpose === "commerce-canary")
+      || !(job.route?.id === "video.generate" || job.route?.id === "commerce-canary.video" && job.input.purpose === "commerce-canary"
+        || job.input.depthQuoteId && params.sourceVideoUrl && matchesDepthWalletQuote(owner,job,get<DepthQuote>("depth-video-quotes",job.input.depthQuoteId,owner),checkout))
       || job.input.rollingPlan || job.input.rollingChild || !job.configurationSnapshot?.quoteId
       || job.model.id !== input.publicModelId || job.model.configHash !== input.configHash
       || job.configurationSnapshot.modelConfigHash !== input.configHash

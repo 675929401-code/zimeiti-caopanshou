@@ -1,0 +1,28 @@
+.analysis{display:grid;gap:9px;min-width:0;padding:12px;margin:12px 0;border:1px solid #dce4ef;border-radius:12px;background:#f8fafc;color:#28384f;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.analysis:focus-visible{outline:2px solid #245bce;outline-offset:3px}
+.analysis header,.actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.analysis header{justify-content:space-between}
+.analysis h3,.analysis p{margin:0}
+.analysis h3{color:#19263c;font-size:14px;font-weight:600}
+.analysis p,.analysis header span{color:#52627a;font-size:12px}
+.analysis label,.quote{display:grid;gap:6px;min-width:0}
+.analysis select,.analysis textarea{box-sizing:border-box;display:block;width:100%;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid #cdd6e2;background:white;color:inherit;font:inherit}
+.analysis textarea{resize:vertical;min-height:120px}
+.analysis button{justify-self:start;min-height:32px;min-width:0;padding:5px 11px;border:1px solid #cdd6e2;border-radius:8px;background:#fff;color:#334155;font:inherit;cursor:pointer}
+.analysis .primary{background:#245bce;border-color:#245bce;color:white}
+.analysis button:disabled{opacity:.55;cursor:default}
+.analysis button:enabled:hover{filter:brightness(.94)}
+.analysis [role=alert]{color:#a53622}
+.quote,.shots{padding:9px 10px;border:1px solid #d9e3f7;border-radius:9px;background:white}
+.shots summary{cursor:pointer;font-weight:600}
+.shots>div{max-height:220px;overflow:auto;margin-top:6px;white-space:pre-wrap}
+.shots article{padding-top:7px;margin-top:7px;border-top:1px solid #e7ecf3}
+.shots article strong{font-size:12px}
+.script,.suggestion{display:grid;gap:8px;min-width:0}
+.script{padding-top:10px;border-top:1px solid #dce4ef}
+.suggestion{padding:10px;border:1px solid #c8d9fa;border-radius:9px;background:#fff}
+.suggestion p{max-height:260px;overflow:auto;white-space:pre-wrap;color:#27374c;font-size:13px}
+.suggestion small{color:#805006}
+.analysis .withImages,.wallet{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.withImages input{width:15px;height:15px;margin:0;accent-color:#245bce}
+.wallet button{min-height:24px;padding:2px 7px;font-size:12px}

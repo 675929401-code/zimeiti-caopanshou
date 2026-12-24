@@ -1,6 +1,10 @@
 /** A minimal tombstone preserves task/ledger foreign keys after configuration removal. */
 export const RETIRED_MODEL_PROVIDER = "retired_configuration";
 
+export function isCurrentResourceModel(model: { id?: unknown; provider?: unknown }) {
+  return model.provider !== RETIRED_MODEL_PROVIDER && !String(model.id).startsWith("ad17cafe-");
+}
+
 export const PERMANENTLY_RETIRED_MODEL_IDS = new Set([
   "minimax-h3-autodl-hosted",
   "minimax-h3-autodl-hosted-first-last",

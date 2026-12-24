@@ -54,10 +54,14 @@ export function storyboardDirectorOriginalAssetDependencies(db: SupabaseClient):
     },
     async loadOwnedImage(recordId, userId) {
       const { data, error } = await db.from("image_generation_requests")
-        .select("record_id,user_id,state,delivery_state,response,request_snapshot")
+        .select("record_id,user_id,state,delivery_state,delivery_asset_id,response,request_snapshot")
         .eq("record_id", recordId).eq("user_id", userId)
         .abortSignal(AbortSignal.timeout(10_000)).maybeSingle();
       if (error) throw new Error("DIRECTOR_ORIGINAL_IMAGE_LOOKUP_UNAVAILABLE");
+      if (data?.response?.storyboardArchive === "original.v1") {
+        const { resolveStoredStoryboardReceipt } = await import("@/lib/server/storyboard-image-archive");
+        return resolveStoredStoryboardReceipt(data, recordId, userId, db);
+      }
       return data;
     },
     async resolveReadableImage(recordId, userId, image) {

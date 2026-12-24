@@ -113,7 +113,8 @@ for (const id of ["cover", "storyboard", "video", "film", "commerce", "voice", "
   assert.ok(navItems.some(item => item.id === id), `workspace project missing: ${id}`);
 }
 assert.match(tabTree.text, /type SurfaceId = WorkspaceModelSurface/u);
-assert.match(tabTree.text, /<PlatformConfigurationReleasePanel[\s\S]*?kind="workspace-models"/u);
+assert.doesNotMatch(tabTree.text, /PlatformConfigurationReleasePanel|workspace-model-releases/u);
+assert.match(tabTree.text, /applyImmediately: true[\s\S]*?expectedVersion:[\s\S]*?editMatchesCatalog\(edit, readback\)/u);
 
 async function verifyPublicConsumers() {
   type Row = Record<string, unknown>;
@@ -196,6 +197,8 @@ async function main() {
   let reads = 0;
   let manageAllowed = true;
   const staged: Array<Record<string, unknown>> = [];
+  const saved: Array<Record<string, unknown>> = [];
+  let sameSite = true;
   const image = { id: "image-a", name: "Fixture", supports_image_input: true, is_active: true, is_hidden: false,
     api_protocol_config: { resolution_options: ["1K"], aspect_ratios: ["16:9"] } };
   const video = { ...image, id: "video-a", protocol_type: "fixture", requires_image: true, duration_seconds: 8, max_duration: 8,
@@ -218,6 +221,12 @@ async function main() {
   const post = evaluate<(request: { json: () => Promise<Record<string, unknown>> }) => Promise<FixtureResponse>>(
     `${postFunctions.map(name => declaration(routeTree, name).getText(routeTree).replace(/^export\s+/u, "")).join("\n")}\nPOST;`, {
       ...policy, ...assignments, isVideoCatalogDisplaySurface, getSupabaseAdminClient: () => db,
+      sameOrigin: () => { if (!sameSite) throw new Error("FORBIDDEN"); },
+      PlatformConfigurationError: class extends Error {},
+      saveWorkspaceModelMutation: async (input: Record<string, unknown>, version: number) => {
+        assert.equal(version, 117);
+        saved.push(plain(input));
+      },
       RETIRED_MODEL_PROVIDER: "retired_configuration", isRetiredVideoWorkspaceModel, noStoreHeaders: {}, NextResponse: { json },
       authorizeAdminCapability: async (_request: unknown, capability: string, options: { requireStepUp?: boolean }) => {
         authorizationCalls.push({ capability, requireStepUp: options.requireStepUp === true });
@@ -233,8 +242,16 @@ async function main() {
       assert.equal(response.body.staged, true);
       assert.equal(response.body.published, false);
       assert.equal((staged.at(-1)?.mutation as Record<string, unknown>).surface, surface);
+      const direct = await post({ json: async () => ({ ...body, applyImmediately: true, expectedVersion: 117 }) });
+      assert.equal(direct.status, 200);
+      assert.equal(direct.body.published, true);
+      assert.deepEqual(saved.at(-1), staged.at(-1));
     }
   }
+  assert.equal(saved.length, 4);
+  sameSite = false;
+  assert.equal((await post({ json: async () => ({}) })).status, 403);
+  sameSite = true;
   const stagedCount = staged.length;
   for (const body of [
     { action: "assign", kind: "video", surface: "publish-center-image", modelId: "video-a", enabled: true },
@@ -250,7 +267,7 @@ async function main() {
   assert.ok(authorizationCalls.every(call => call.capability === "models.manage" && call.requireStepUp));
   console.log(JSON.stringify({ passed: true, upstreamRequests: 0, databaseWrites: 0, fixtureStages: staged.length,
     checkedSurfaces: Object.keys(expectedOrders), independentOrderRoundtrip: true, bootstrapOrderPreserved: true,
-    adminReorderMapping: true, sharedUiProjectAndReleasePanel: true, permissionAndHiddenGuards: true,
+    adminReorderMapping: true, sharedUiProjectAndDirectSave: true, permissionAndHiddenGuards: true,
     actualPublicRoutesNativeOrder: true, nativeCatalogElementsAndAdmissionPreserved: true, adjacentCatalogsUnchanged: true }, null, 2));
 }
 

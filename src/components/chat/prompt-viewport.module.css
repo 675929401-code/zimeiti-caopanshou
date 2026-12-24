@@ -23,13 +23,96 @@
   padding: 14px 16px !important;
 }
 
-/* A tier is a real viewport for prompts: different prompt lengths in the
-   same tier must produce equal cards during streaming and after completion. */
-.surface :global(.code-block-wrapper[data-code-purpose$="-prompt"] .code-block-pre) {
-  height: min(var(--code-block-viewport), 68vh) !important;
+/* The toolbar and reading area stay aligned as prompt content streams in. */
+.surface :global([data-prompt-caption]) {
+  display: none !important;
 }
 
-.surface :global(.code-block-wrapper.is-expanded .code-block-pre) {
+.surface:global(.markdown-body) :global(.code-block-wrapper[data-code-purpose$="-prompt"]) {
+  margin-block: 10px 18px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 17%, var(--card, var(--background))) !important;
+  background: var(--card, var(--background)) !important;
+  box-shadow: 0 2px 6px rgb(20 40 70 / 5%);
+  backdrop-filter: none;
+}
+
+.surface:global(.markdown-body) :global(.code-block-wrapper[data-code-purpose$="-prompt"] .code-block-header) {
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 6px 15px;
+  background: color-mix(in srgb, var(--chat-accent, var(--primary)) 5%, var(--card, var(--background))) !important;
+  border-bottom-color: color-mix(in srgb, var(--foreground) 12%, var(--card, var(--background)));
+}
+
+.surface:global(.markdown-body) :global(.code-block-wrapper[data-code-purpose$="-prompt"] .code-block-lang) {
+  font: 600 14px/1.5 "Microsoft YaHei UI", "PingFang SC", sans-serif !important;
+  letter-spacing: normal;
+  color: var(--foreground) !important;
+}
+
+.surface:global(.markdown-body) :global(.code-block-wrapper[data-code-purpose$="-prompt"] .code-block-pre) {
+  --code-block-viewport: 240px;
+  height: min(var(--code-block-viewport), 68vh) !important;
+  background: var(--card, var(--background)) !important;
+  backdrop-filter: none;
+}
+
+.surface:global(.markdown-body) :global(.code-block-wrapper[data-code-purpose$="-prompt"] .code-block-pre > code) {
+  font: 400 15px/1.75 "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif !important;
+  letter-spacing: normal;
+  color: var(--foreground);
+  background: transparent !important;
+}
+
+.surface :global([data-prompt-part]) {
+  display: block;
+  margin-block-start: 5px;
+  font: inherit;
+}
+
+.surface :global(.code-block-wrapper [data-prompt-cue]) {
+  font: inherit;
+  font-weight: 650;
+  margin-inline-end: .5em;
+  color: color-mix(in srgb, var(--chat-accent, var(--primary)) 60%, var(--foreground)) !important;
+}
+
+.surface :global([data-prompt-part="shot"]) {
+  margin-block-start: 9px;
+}
+
+.surface :global([data-prompt-part="shot"] [data-prompt-cue]) {
+  display: inline-block;
+  min-width: 1.5em;
+  text-align: center;
+  background: color-mix(in srgb, var(--chat-accent, var(--primary)) 9%, var(--card, var(--background)));
+  border-radius: 6px;
+  line-height: 1.45;
+}
+
+.surface :global([data-prompt-part="time"] [data-prompt-cue]) {
+  display: inline-block;
+  min-width: 4.1em;
+  font-variant-numeric: tabular-nums;
+}
+
+.surface :global([data-prompt-part="shot"] + [data-prompt-part="frame"]) {
+  padding-inline-start: 2.15em;
+}
+
+.surface :global(.code-block-wrapper [data-prompt-part="frame"]) {
+  margin-block-start: 1px;
+  color: color-mix(in srgb, var(--foreground) 78%, var(--card, var(--background))) !important;
+  font-size: 14px !important;
+}
+
+.surface :global([data-prompt-part="note"]) {
+  margin-block-start: 9px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--border);
+}
+
+.surface:global(.markdown-body) :global(.code-block-wrapper.is-expanded .code-block-pre) {
   height: auto !important;
   max-height: none !important;
 }

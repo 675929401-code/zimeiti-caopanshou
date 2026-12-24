@@ -21,7 +21,8 @@ assert.match(migration, /p_action IS NULL[\s\S]*p_require_assigned IS NULL/iu);
 assert.match(migration, /GROUP BY \(entry\.value #>> '\{\}'\)::numeric[\s\S]*HAVING count\(\*\) > 1/iu);
 assert.match(migration, /REVOKE ALL ON FUNCTION[\s\S]*FROM PUBLIC, anon, authenticated/iu);
 assert.match(migration, /GRANT EXECUTE ON FUNCTION[\s\S]*TO service_role/iu);
-assert.ok(workspaceRoute.match(/return stageLegacyWorkspaceMutation/gu)?.length === 2);
+assert.match(workspaceRoute, /await updateAssignment\([\s\S]*?await updateOrder\([\s\S]*?saveWorkspaceModelMutation\(command, version\)[\s\S]*?stageLegacyWorkspaceMutation\(command\)/u);
+assert.match(compatibilityStore, /version !== expectedVersion[\s\S]*?preview\.current\?\.releaseVersion[\s\S]*?publishPlatformConfigurationRelease\(actorId, kind, releaseId, preview.previewSha256\)/u);
 assert.match(compatibilityStore, /currentOrBootstrapWorkspace\(\)[\s\S]*?applyWorkspaceModelCompatibilityMutation[\s\S]*?createMutationCandidate/u);
 assert.match(compatibilityStore, /createPlatformConfigurationCandidate\(actorId, kind, snapshot, note\)/u);
 assert.match(configurationAdmin, /publish_platform_configuration_release_atomic/u);
@@ -33,7 +34,7 @@ assert.match(retiredSeed, /RETIRED_WORKSPACE_ASSIGNMENT_SEED/u);
 
 const staticReport = {
   mode: "static",
-  passed: 12,
+  passed: 13,
   databaseWrites: 0,
   providerCalls: 0,
   generationRequests: 0,

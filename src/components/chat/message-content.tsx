@@ -11,6 +11,7 @@ import { storyboardPromptVisibleText } from "@/lib/storyboard-prompt-draft";
 import { officialStoryboardDirectorIdentity } from "@/lib/storyboard-director-identity";
 import { configuredAgentPromptPushTarget, hasStoryboardPromptPushCapability, resolveAgentPromptPushTarget } from "@/lib/storyboard-prompt-push-capability";
 import { useCodeBlockControls } from "./use-code-block-controls";
+import { preparePromptReading } from "./prompt-reading";
 import promptViewportStyles from "./prompt-viewport.module.css";
 import type { OutputStyle } from "@/types/coze";
 import { dispatchVideoTaskTransfer } from "@/lib/video-task-transfer";
@@ -32,7 +33,8 @@ function appendStreamingCaret(html: string, caretId: string): string {
   let insertionIndex = -1;
   let match: RegExpExecArray | null;
   while ((match = trailingTextContainer.exec(html)) !== null) insertionIndex = match.index;
-  return insertionIndex >= 0
+  // A trailing prompt owns the caret, not the preceding (possibly folded) title.
+  return insertionIndex >= 0 && insertionIndex > html.lastIndexOf('</pre>')
     ? `${html.slice(0, insertionIndex)}${caret}${html.slice(insertionIndex)}`
     : `${html}${caret}`;
 }
@@ -807,6 +809,7 @@ const MessageContent = React.memo(function MessageContent({ text, messageId, isU
       target.innerHTML = latestHtml;
       prepareCodeBlockControls(target);
       target.querySelectorAll<HTMLElement>('.code-block-wrapper').forEach(wrapper => {
+        preparePromptReading(wrapper);
         const video = wrapper.querySelector<HTMLButtonElement>('button[data-video-task-send]');
         const image = wrapper.querySelector<HTMLButtonElement>('button[data-image-workbench-send]');
         const policy = pendingPromptPushRef.current;

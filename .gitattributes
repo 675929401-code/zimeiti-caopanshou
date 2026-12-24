@@ -21,3 +21,6 @@ supabase/migrations/*.sql -text whitespace=cr-at-eol
 # These applied migrations retain their registered bytes, including the final blank line.
 supabase/migrations/20261129033000_model_pool_probe_lifecycle.sql -text whitespace=cr-at-eol,-blank-at-eof
 supabase/migrations/20261129110000_platform_registration_rewards.sql -text whitespace=cr-at-eol,-blank-at-eof
+supabase/migrations/20261211130000_single_model_removal.sql -text whitespace=cr-at-eol,-blank-at-eof
+# Preserve the bytes pinned by the external cover reference manifest.
+public/cover-references/gaoding-templates/templates.json -text -diff

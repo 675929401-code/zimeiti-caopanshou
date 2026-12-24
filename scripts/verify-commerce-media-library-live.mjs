@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import pg from 'pg';
 
 // R2 媒体素材库现场验收：管理员会话 + 提权会话直入数据库 →
-// 1) 无头浏览器打开 /commerce/manage 核对浅色主题、卡片中心新布局、提示词正文直显；
+// 1) 无头浏览器打开 /admin?tab=workspace-models&project=commerce 核对浅色主题、卡片中心新布局、提示词正文直显；
 // 2) API 真实上传一张 PNG 到共享素材库 → 公开 URL 可读（Range 支持）→ 列表可见；
 // 3) 新建卡片草稿引用该素材为图标 → 删除素材被引用拦截 → 清理草稿与素材零残留。
 // 只运行，不打印任何令牌或口令。
@@ -121,13 +121,14 @@ try {
   ]);
   await context.addInitScript(token => { try { window.localStorage.setItem('auth_token', token); } catch { /* noop */ } }, adminToken);
   const page = await context.newPage();
-  await page.goto(`${origin}/commerce/manage`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-  await page.getByText('带货创作管理', { exact: false }).first().waitFor({ timeout: 60_000 });
-  check('管理页解锁渲染', true, '带货创作管理标题可见');
-
-  const mainBg = await page.evaluate(() => getComputedStyle(document.querySelector('main')).backgroundColor);
-  const cardBg = await page.evaluate(() => { const el = document.querySelector('main section'); return el ? getComputedStyle(el).backgroundColor : ''; });
-  check('管理页浅色主题', mainBg === 'rgb(245, 247, 251)' && cardBg === 'rgb(255, 255, 255)', `main=${mainBg} card=${cardBg}`);
+  await page.goto(`${origin}/admin?tab=workspace-models&project=commerce`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  const panel = page.locator('[data-workspace-commerce-admin]');
+  const heading = panel.getByRole('heading', { name: '带货 Agent 管理', exact: true });
+  await heading.waitFor({ timeout: 60_000 });
+  check('管理页解锁渲染', true, '带货 Agent 管理标题可见');
+  const cardBg = await heading.evaluate(el => getComputedStyle(el.parentElement.parentElement.parentElement).backgroundColor);
+  check('管理面板浅色主题', cardBg === 'rgb(255, 255, 255)', cardBg);
+  await panel.getByRole('navigation', { name: '带货管理分区' }).getByRole('button', { name: '卡片中心', exact: true }).click();
 
   const list2 = page.locator('section[aria-label="卡片中心"]');
   await list2.waitFor({ timeout: 15_000 });
@@ -148,9 +149,9 @@ try {
 
   // —— 首页侧栏管理入口 ——
   await page.goto(`${origin}/commerce`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-  await page.waitForTimeout(3000);
-  const adminLink = page.locator('a.cs-rail-admin[href="/commerce/manage"]');
-  check('首页侧栏管理入口渲染', (await adminLink.count()) === 1, `count=${await adminLink.count()}`);
+  await page.locator('.ca-rail-bottom').waitFor();
+  const adminLink = page.locator('.ca-rail a[href^="/admin"], .ca-rail a[href^="/commerce/manage"], .cs-rail-admin, [aria-label="带货管理后台"]');
+  check('带货前台没有后台入口', (await adminLink.count()) === 0, `count=${await adminLink.count()}`);
 
   console.log(JSON.stringify({ ok: true, ...summary }, null, 2));
 } finally {

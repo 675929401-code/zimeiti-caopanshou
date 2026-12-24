@@ -1,3 +1,4 @@
+import { sourceStillCurrent, type ShotContinuity, type ShotSource } from "./storyboard-smart-continuity";
 import { normalizeStoryboardVideoInputs, storyboardVideoImageSubmissionReference, type StoryboardVideoInputs } from "./storyboard-video-inputs";
 import { storyboardChainContext } from "./storyboard-chain-controller";
 import type { GeneratedImageReference } from "./generated-image-reference";
@@ -6,7 +7,7 @@ import type { StoryboardDirectorIntakeState } from "./storyboard-director-resume
 import type { StoryboardVisualAssetPlan } from "./storyboard-workbench";
 import type { StoryboardVisualAssetWorkspace } from "./storyboard-visual-asset-workspace";
 
-export type ProductionImageRequestSnapshot = {
+export type ProductionImageRequestSnapshot = ShotSource & {
   chainContext?: StoryboardChainRequest;
   runId: string; cardId: string; prompt: string; modelId: string;
   resolution: string; aspectRatio: string; referenceImageUrls: string[];
@@ -16,6 +17,7 @@ export type ProductionInputMatch = {
 };
 
 export type ProductionCard = {
+  continuityChoice?: ShotContinuity; sceneId?: string; sceneZone?: string;
   order?: number; chainAnchorConfirmation?: StoryboardChainAnchorConfirmation;
   id: string; imagePrompt: string; videoPrompt: string; narration?: string;
   imageTextLayoutEnabled?: boolean; imageExactText?: string;
@@ -32,6 +34,7 @@ export type ProductionCard = {
   directorExecution?: unknown;
 };
 export type ProductionRun = {
+  smartContinuity?: boolean;
   executionMode?: "ordinary" | "reference" | "chained"; chainRevision?: number;
   id: string; ratio: string; imageRatio?: string; imageResolution: string;
   videoResolution: string; videoDuration: number; imageModelId: string; videoModelId: string;
@@ -53,6 +56,7 @@ export function storyboardProductionFingerprint(value: unknown): string {
 /** Generated candidates and explicit adoption are expected progress, not edits to the plan. */
 export function storyboardProductionPlanFingerprint(run: ProductionRun): string {
   return storyboardProductionFingerprint([
+    ...(run.smartContinuity ? [run.cards.map(c => [c.id, c.continuityChoice, c.sceneId, c.sceneZone])] : []),
     run.id, run.ratio, run.imageRatio, run.imageResolution, run.videoResolution, run.videoDuration,
     run.imageModelId, run.videoModelId, run.videoContract, run.directorIntake?.input,
     run.visualAssetWorkspace?.generationSettings, run.visualAssetWorkspace?.drafts,
@@ -71,6 +75,7 @@ export function storyboardProductionAssetFingerprint(run: ProductionRun): string
     run.visualAssetPlan?.mode,
     run.visualAssetPlan?.assets.map(asset => [asset.id, asset.source]),
     run.directorIntake?.confirmedAssets,
+    run.directorIntake?.selectedImages,
   ]);
 }
 
@@ -84,7 +89,7 @@ function stableReference(url: string): string {
 }
 
 function imageSnapshotMatchesCard(run: ProductionRun, card: ProductionCard, snapshot: ProductionImageRequestSnapshot): boolean {
-  return snapshot.runId === run.id && snapshot.cardId === card.id && snapshot.prompt === card.imagePrompt
+  return sourceStillCurrent(run, card.id, snapshot) && snapshot.runId === run.id && snapshot.cardId === card.id && snapshot.prompt === card.imagePrompt
     && typeof snapshot.modelId === "string" && snapshot.modelId.trim().length > 0
     && typeof snapshot.resolution === "string" && snapshot.resolution.trim().length > 0
     && typeof snapshot.aspectRatio === "string" && /^\d{1,3}:\d{1,3}$/u.test(snapshot.aspectRatio)
@@ -103,7 +108,9 @@ export function storyboardProductionImageFingerprint(run: ProductionRun, card: P
     if (!imageSnapshotMatchesCard(run, card, actualSnapshot)) throw new Error("STORYBOARD_IMAGE_CAPTURE_SNAPSHOT_MISMATCH");
     run = { ...run, imageModelId: actualSnapshot.modelId, imageResolution: actualSnapshot.resolution, imageRatio: actualSnapshot.aspectRatio };
   }
+  const source = actualSnapshot ?? card.imageRequestSnapshot;
   return storyboardProductionFingerprint([run.imageModelId, run.imageResolution, run.imageRatio || run.ratio,
+    ...(source?.continuityCardId ? [source.continuityCardId, source.continuityRecordId] : []),
     card.imagePrompt, card.imageTextLayoutEnabled, card.imageExactText, card.narration,
     card.visualAssetSelectionMode, card.visualAssetRefs?.map(ref => [ref.assetId, ref.role, ref.referenceKinds]),
     run.visualAssetPlan?.assets.map(asset => [asset.id, asset.source]), card.referenceImageUrls.map(stableReference)]);
@@ -119,7 +126,7 @@ export function storyboardProductionVideoFingerprint(run: ProductionRun, card: P
 
 /** Existing media is compared against exact evidence, never rewritten to fit the next-generation controls. */
 export function storyboardProductionImageInputMatch(run: ProductionRun, card: ProductionCard): ProductionInputMatch {
-  if (card.imageReferenceState === "stale") return { matches: false, basis: "stale" };
+  if (card.imageReferenceState === "stale" || !sourceStillCurrent(run, card.id, card.imageRequestSnapshot)) return { matches: false, basis: "stale" };
   if (resolveStoryboardExecutionMode(run) === "chained") {
     const snapshot = card.imageRequestSnapshot;
     if (!snapshot?.chainContext || snapshot.modelId !== run.imageModelId || snapshot.resolution !== run.imageResolution || snapshot.aspectRatio !== (run.imageRatio || run.ratio)) return { matches:false, basis:"stale" };

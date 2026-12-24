@@ -167,7 +167,7 @@ try {
     const shotCount = await page.locator('.sbw-shot-card').count(); await page.getByRole('button', { name: '添加分镜', exact: true }).click(); await page.waitForFunction(count => document.querySelectorAll('.sbw-shot-card').length === count, shotCount + 1); assert.equal(await cards.count(), 2);
     const pet = cards.filter({ has: page.locator('[aria-label="宠物参考提示词"]') });
     for (const prompt of ['一只幼年橘猫，白色胸口，圆眼睛，软短毛，保持幼年体态。', '一只成年蓝色虎皮鹦鹉，短喙双翼，蓝白羽毛，保持成年阶段。', '同一只猫从幼年到老年的两个阶段，按描述保留年龄变化。']) {
-      await pet.locator('textarea').fill(prompt); const expected = state.images.length + 1; await pet.getByRole('button', { name: '生成三视图', exact: true }).click(); await until(() => state.images.length === expected, 'PROMPT_NOT_DISPATCHED'); const body = state.images.at(-1); assert.ok(body.prompt.includes(prompt), 'USER_SPECIES_AND_STAGE_CHANGED'); assert.doesNotMatch(body.prompt, /犬类|狗|四足站立|只选取.*(?:青年|老年)|忽略.*(?:青年|老年)/u); assert.equal(body.strictSingleSubmit, true); assert.equal(body.noRetry, true); await page.locator('.svad-error').filter({ hasText: 'Synthetic pre-provider rejection' }).waitFor();
+      await pet.locator('textarea').fill(prompt); const expected = state.images.length + 1; await pet.getByRole('button', { name: '生成参考图', exact: true }).click(); await until(() => state.images.length === expected, 'PROMPT_NOT_DISPATCHED'); const body = state.images.at(-1); assert.ok(body.prompt.includes(prompt), 'USER_SPECIES_AND_STAGE_CHANGED'); assert.doesNotMatch(body.prompt, /犬类|狗|四足站立|只选取.*(?:青年|老年)|忽略.*(?:青年|老年)/u); assert.equal(body.strictSingleSubmit, true); assert.equal(body.noRetry, true); await page.locator('.svad-error').filter({ hasText: 'Synthetic pre-provider rejection' }).waitFor();
     }
     await until(() => Boolean(state.fixture.latestDocument()), 'NO_BASE_PROJECT'); base = state.fixture.latestDocument();
     // Library navigation preserves target slot and never invokes generation.
@@ -179,7 +179,7 @@ try {
     const character = page.locator('.svad-reference-slot[data-role="character"]');
     await assertPromptOnlyDraft(character);
     await character.locator('textarea').fill('一位黑色短发穿浅蓝上衣的年轻女性，保留五官脸型与服装。');
-    await character.getByRole('button', { name: '生成三视图', exact: true }).click();
+    await character.getByRole('button', { name: '生成参考图', exact: true }).click();
     await until(() => state.fixture.latestDocument()?.cards.every(card => card.visualAssetRefs?.length === 1), 'FIRST_REFERENCE_NOT_AUTOMATICALLY_BOUND');
     const saved = state.fixture.latestDocument(), planId = await character.getAttribute('data-plan-id');
     assert.equal(saved.visualAssetPlan.assets.length, 1); assert.equal(saved.visualAssetPlan.assets[0].id, planId); assert.equal(saved.visualAssetPlan.assets[0].source.assetId, 'owned_fixture_owner'); assert.ok(saved.visualAssetPlan.generationPolicy, 'FIRST_ADOPTION_GENERATION_POLICY_MISSING');
@@ -188,7 +188,7 @@ try {
     await page.goto(`${origin}/storyboard-workbench?projectId=${saved.id}`, { waitUntil: 'domcontentloaded' }); await page.locator('.sbw-shot-card').first().waitFor(); await page.getByRole('button', { name: '角色参考', exact: true }).click();
     await character.locator('.svad-slot-result').waitFor();
     const reloaded = state.fixture.projects.get(saved.id).document; assert.ok(reloaded.cards.every(card => card.visualAssetRefs.some(ref => ref.assetId === planId)), 'AUTO_BINDING_NOT_RESTORED');
-    await character.getByRole('button', { name: '重新生成三视图', exact: true }).click(); await until(() => state.images.length === 2, 'SECOND_GENERATION_NOT_SUBMITTED');
+    await character.getByRole('button', { name: '重新生成参考图', exact: true }).click(); await until(() => state.images.length === 2, 'SECOND_GENERATION_NOT_SUBMITTED');
     await character.locator('.svad-slot-result[data-asset-id="owned_fixture_owner_2"]').waitFor();
     await character.getByRole('button', { name: /使用这张|替换/u }).waitFor();
     const second = state.fixture.latestDocument(); assert.equal(second.visualAssetPlan.assets[0].source.assetId, 'owned_fixture_owner', 'SECOND_CANDIDATE_REPLACED_CONFIRMED_SOURCE'); assert.ok(second.cards.every(card => card.referenceImageUrls.includes(`${mediaOrigin}/owned.svg`) && !card.referenceImageUrls.includes(`${mediaOrigin}/owned-2.svg`)), 'SECOND_CANDIDATE_CHANGED_BOUND_URLS');
@@ -200,7 +200,7 @@ try {
     const document = structuredClone(base); document.id = 'fixture-auto-custom-empty'; document.title = '自动绑定保留独立空选择'; document.visualAssetPlan = { mode: 'off', assets: [] };
     document.cards.forEach((card, index) => { card.visualAssetRefs = []; card.referenceImageUrls = []; card.visualAssetSelectionMode = index === 0 ? 'custom' : 'project'; });
     const state = await prepare('first-auto-binding-preserves-custom-empty', { document, ownedGeneration: true }); const character = state.page.locator('.svad-reference-slot[data-role="character"]');
-    await character.locator('textarea').fill('同一位黑色短发女性，浅蓝外衣，保持面部与服装身份。'); await character.getByRole('button', { name: '生成三视图', exact: true }).click();
+    await character.locator('textarea').fill('同一位黑色短发女性，浅蓝外衣，保持面部与服装身份。'); await character.getByRole('button', { name: '生成参考图', exact: true }).click();
     await until(() => state.fixture.latestDocument()?.cards.slice(1).every(card => card.visualAssetRefs?.length === 1), 'PROJECT_CARDS_NOT_AUTO_BOUND');
     const saved = state.fixture.latestDocument(); assert.equal(saved.cards[0].visualAssetSelectionMode, 'custom'); assert.deepEqual(saved.cards[0].visualAssetRefs, []); assert.deepEqual(saved.cards[0].referenceImageUrls, []);
     assert.equal(state.images.length, 1); assert.equal(state.mutations.filter(item => item.path === '/api/image-workbench/persist').length, 0);
@@ -216,7 +216,7 @@ try {
   }
   {
     const state = await prepare('auto-binding-save-failure-retains-candidate-without-paid-retry', { ownedGeneration: true, failAutoBinding: true }); const { page } = state; const character = page.locator('.svad-reference-slot[data-role="character"]');
-    await character.locator('textarea').fill('黑色短发浅蓝外衣女性，面部服装身份保持一致。'); await character.getByRole('button', { name: '生成三视图', exact: true }).click();
+    await character.locator('textarea').fill('黑色短发浅蓝外衣女性，面部服装身份保持一致。'); await character.getByRole('button', { name: '生成参考图', exact: true }).click();
     await until(() => state.rejectedAutoSaves.length > 0, 'AUTO_BINDING_SAVE_FAILURE_NOT_EXERCISED'); await character.getByRole('button', { name: /使用这张|替换/u }).waitFor();
     assert.ok(state.fixture.latestDocument().cards.every(card => !card.visualAssetRefs?.length), 'UNCONFIRMED_AUTO_BINDING_SAVED'); assert.ok(state.fixture.latestDocument().visualAssetWorkspace.candidates.some(candidate => candidate.assetId === 'owned_fixture_owner'), 'GENERATED_CANDIDATE_LOST_AFTER_AUTO_SAVE_FAILURE');
     const shot = page.locator('.sbw-shot-card').first(); await shot.locator('textarea[aria-label$="生图提示词"]').fill('保持人物服装身份，制作连续故事板。'); await shot.locator('.is-image-command').click(); await page.locator('.sbw-notice').filter({ hasText: /参考|采用|未确认/u }).waitFor(); await page.waitForTimeout(500);
@@ -228,11 +228,11 @@ try {
     const model = page.getByLabel('参考图生图模型', { exact: true }), resolution = page.getByLabel('参考图清晰度', { exact: true }), ratio = page.getByLabel('参考图比例', { exact: true });
     await model.selectOption(limitedModel.id); assert.equal(await resolution.inputValue(), '1K'); assert.equal(await ratio.inputValue(), '1:1');
     assert.deepEqual(await resolution.locator('option').evaluateAll(nodes => nodes.filter(node => !node.disabled).map(node => node.value)), ['1K']); assert.deepEqual(await ratio.locator('option').evaluateAll(nodes => nodes.filter(node => !node.disabled).map(node => node.value)), ['1:1']);
-    const character = page.locator('.svad-reference-slot[data-role="character"]'); await character.locator('textarea').fill('黑色短发、浅蓝外衣的女性身份参考，保持服装和面部。'); await character.getByRole('button', { name: '生成三视图', exact: true }).click(); await until(() => state.images.length === 1, 'SQUARE_THREE_VIEW_NOT_SUBMITTED'); assert.equal(state.images[0].resolution, '1K'); assert.equal(state.images[0].aspectRatio, '1:1'); await page.locator('.svad-error').waitFor();
+    const character = page.locator('.svad-reference-slot[data-role="character"]'); await character.locator('textarea').fill('黑色短发、浅蓝外衣的女性身份参考，保持服装和面部。'); await character.getByRole('button', { name: '生成参考图', exact: true }).click(); await until(() => state.images.length === 1, 'SQUARE_THREE_VIEW_NOT_SUBMITTED'); assert.equal(state.images[0].resolution, '1K'); assert.equal(state.images[0].aspectRatio, '1:1'); await page.locator('.svad-error').waitFor();
     await model.selectOption(wideModel.id); await resolution.selectOption('2K'); await ratio.selectOption('16:9');
     assert.ok(await resolution.locator('option[value="4K"]').isEnabled()); assert.ok(await ratio.locator('option[value="16:9"]').isEnabled());
-    await character.getByRole('button', { name: '生成三视图', exact: true }).click(); await until(() => state.images.length === 2, 'WIDE_2K_THREE_VIEW_NOT_SUBMITTED'); assert.equal(state.images[1].modelId, wideModel.id); assert.equal(state.images[1].resolution, '2K'); assert.equal(state.images[1].aspectRatio, '16:9'); await page.locator('.svad-error').waitFor();
-    await resolution.selectOption('4K'); await character.getByRole('button', { name: '生成三视图', exact: true }).click(); await until(() => state.images.length === 3, 'WIDE_4K_THREE_VIEW_NOT_SUBMITTED'); assert.equal(state.images[2].modelId, wideModel.id); assert.equal(state.images[2].resolution, '4K'); assert.equal(state.images[2].aspectRatio, '16:9'); await page.locator('.svad-error').waitFor();
+    await character.getByRole('button', { name: '生成参考图', exact: true }).click(); await until(() => state.images.length === 2, 'WIDE_2K_THREE_VIEW_NOT_SUBMITTED'); assert.equal(state.images[1].modelId, wideModel.id); assert.equal(state.images[1].resolution, '2K'); assert.equal(state.images[1].aspectRatio, '16:9'); await page.locator('.svad-error').waitFor();
+    await resolution.selectOption('4K'); await character.getByRole('button', { name: '生成参考图', exact: true }).click(); await until(() => state.images.length === 3, 'WIDE_4K_THREE_VIEW_NOT_SUBMITTED'); assert.equal(state.images[2].modelId, wideModel.id); assert.equal(state.images[2].resolution, '4K'); assert.equal(state.images[2].aspectRatio, '16:9'); await page.locator('.svad-error').waitFor();
     const settings = state.fixture.latestDocument().visualAssetWorkspace.generationSettings; assert.deepEqual(settings, { modelId: wideModel.id, resolution: '4K', ratio: '16:9' });
     done(state, { syntheticCapabilitiesOnly: true, channelCapabilitiesVerified: false, interceptedSettings: state.images.map(body => ({ modelId: body.modelId, resolution: body.resolution, aspectRatio: body.aspectRatio })), persistedSettings: settings }); await state.context.close();
   }
@@ -243,7 +243,7 @@ try {
     else { document.cards[0].videoStatus = 'failed'; document.cards[0].videoRetryable = false; document.cards[0].videoClientRequestId = 'fixture-unknown-original-video-key'; }
     const state = await prepare(`first-adoption-protects-${kind}`, { document, ownedGeneration: true }); const { page } = state;
     const character = page.locator('.svad-reference-slot[data-role="character"]'); await character.locator('textarea').fill('黑色短发的女性角色，浅蓝外衣，保持同一五官与服装。');
-    await character.getByRole('button', { name: '生成三视图', exact: true }).click(); await character.getByRole('button', { name: '使用这张', exact: true }).waitFor();
+    await character.getByRole('button', { name: '生成参考图', exact: true }).click(); await character.getByRole('button', { name: '使用这张', exact: true }).waitFor();
     const writeCount = state.fixture.projectWrites.length; await character.getByRole('button', { name: '使用这张', exact: true }).click(); await page.locator('.svad-error').waitFor(); await page.waitForTimeout(200);
     assert.equal(state.fixture.latestDocument().visualAssetPlan.assets.length, 0, 'NEWLY_AFFECTED_TASK_REFERENCE_CHANGED'); assert.ok(state.fixture.projectWrites.slice(writeCount).every(write => write.document.cards.every(card => !card.visualAssetRefs.length)), 'UNKNOWN_OR_ACTIVE_TASK_ADOPTION_SAVED'); assert.equal(state.images.length, 1);
     done(state, { finalAffectedTaskProtected: kind, syntheticCompletionOnly: true }); await state.context.close();

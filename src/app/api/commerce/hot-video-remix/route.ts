@@ -3,10 +3,12 @@ import {requireIdentity,sameOrigin} from '../../../../commerce/server/auth';
 import {errorResponse,json} from '../../../../commerce/server/http';
 import {
   confirmHotVideoRemix,
+  confirmRemixPair,
   listHotVideoRemixes,
   publicHotVideoRemixJob,
   quoteHotVideoRemix,
   readHotVideoRemix,
+  removeHotVideoRemixes,
   recoverStaleHotVideoRemix,
   runHotVideoRemix,
 } from '../../../../commerce/server/hot-video-remix';
@@ -27,7 +29,7 @@ export async function GET(request:Request){
     const owner=requireIdentity(request).id,id=new URL(request.url).searchParams.get('id');
     if(id){
       const value=readHotVideoRemix(id,owner);
-      if(!value)throw Error('爆款视频二创任务不存在');
+      if(!value||value.removedFromHistoryAt)throw Error('爆款视频二创任务不存在');
       if(value.status==='queued'||value.status==='running')schedule(value.id,owner);
       return json({job:publicHotVideoRemixJob(value)});
     }
@@ -43,7 +45,13 @@ export async function POST(request:Request){
     const owner=requireIdentity(request).id;
     if(Number(request.headers.get('content-length')||0)>32_000)throw Error('爆款视频二创参数过大');
     const body=await request.json();
+    if(body.action==='remove')return json(removeHotVideoRemixes(owner,body.ids));
     if(body.action==='quote')return json({quote:await quoteHotVideoRemix(owner,body)});
+    if(body.action==='confirm-pair'){
+      const pair=confirmRemixPair(owner,body.quoteIds);
+      for(const result of pair)schedule(result.job.id,owner);
+      return json({pair},pair.some(r=>r.created)?202:200);
+    }
     if(body.action==='confirm'){
       const result=confirmHotVideoRemix(owner,String(body.quoteId||''));
       schedule(result.job.id,owner);

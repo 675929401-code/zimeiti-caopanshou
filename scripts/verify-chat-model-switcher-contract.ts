@@ -99,10 +99,10 @@ console.log(JSON.stringify(report, null, 2));
 assert.deepEqual(groups[2].models.map((model) => model.id), ["pm_deepseek_r1", "pm_deepseek_v31", "pm_deepseek_v4_pro", "pm_deepseek_v4_flash", "pm_deepseek_v41_flash"], "DeepSeek 保留目录顺序与公开 ID");
 const originalCatalog = JSON.stringify(groups);
 const displayed = chatModelSwitcherDisplayGroups(groups);
-assert.deepEqual(displayed.map(group => group.brand), ["gpt", "claude", "deepseek"], "only the DeepSeek family is trimmed; other groups keep their order");
-assert.strictEqual(displayed[0], groups[0], "GPT group, models and order are preserved by reference");
-assert.strictEqual(displayed[1], groups[1], "Claude group, models and order are preserved by reference");
-assert.deepEqual(displayed[2].models.map(model => model.id), ["pm_deepseek_v41_flash"], "only the exact DeepSeek Flash variant is offered");
+assert.deepEqual(displayed.map(group => group.brand), ["gpt", "claude", "deepseek"]);
+assert.deepEqual(displayed[0].models.map(model => model.id), ["pm_gpt_61_sol"], "only confirmed versions at or above 6 appear");
+assert.deepEqual(displayed[1].models.map(model => model.id), ["pm_claude_opus_55", "pm_claude_sonnet_55"], "Claude only shows 5.5 and later");
+assert.deepEqual(displayed[2].models.map(model => model.id), ["pm_deepseek_v41_flash", "pm_deepseek_v4_pro"], "offer the latest published Flash and Pro separately");
 for (const id of ["pm_gpt_56_terra", "pm_claude_opus_55"]) assert.equal(resolveChatModelId(id, groups), id, "GPT and Claude conversation choices remain unchanged");
 assert.equal(defaultChatModelOption(groups)?.id, "pm_gpt_56_terra", "presentation must not migrate the existing free-chat default");
 assert.equal(resolveChatModelId("pm_deepseek_r1", groups), "pm_deepseek_r1", "hidden menu options remain valid existing conversation choices");
@@ -118,11 +118,27 @@ const versioned = buildChatModelGroups([
 ]);
 const frozen = structuredClone(versioned);
 for (const group of frozen) { Object.freeze(group.models); Object.freeze(group); } Object.freeze(frozen);
-assert.deepEqual(allChatModelOptions(chatModelSwitcherDisplayGroups(frozen)).map(model => model.id), ["pm_gpt_41", "pm_claude_41", "pm_ds_41_flash", "pm_ds_41_channel"], "non-DeepSeek options remain; only exact DeepSeek V4.1 Flash including channel annotations survives within DeepSeek");
-const unchangedNonDeepSeek = { brand: "gpt" as const, title: "GPT 系列", models: [{ id: "pm_non_ds", label: "DeepSeek-V4.1-Flash", brand: "gpt" as const }] };
-assert.strictEqual(chatModelSwitcherDisplayGroups([unchangedNonDeepSeek])[0], unchangedNonDeepSeek, "the presentation filter never edits a non-DeepSeek group based on its labels");
+assert.deepEqual(allChatModelOptions(chatModelSwitcherDisplayGroups(frozen)).map(model => model.id), ["pm_ds_141", "pm_ds_41_pro"], "accept newer published versions without adding aliases or extra variants");
 assert.deepEqual(chatModelSwitcherDisplayGroups([{ brand: "deepseek", title: "DeepSeek 系列", models: [{ id: "pm_legacy", label: "DeepSeek-R1", brand: "deepseek" }] }]), [], "no allowed menu model means an empty visible menu, never a fabricated ID");
-assert.deepEqual(chatModelSwitcherDisplayGroups([groups[0], groups[1], { brand: "deepseek", title: "DeepSeek 系列", models: [{ id: "pm_legacy", label: "DeepSeek-R1", brand: "deepseek" }] }]), [groups[0], groups[1]], "an unpublished Flash never removes GPT or Claude options");
+assert.deepEqual(chatModelSwitcherDisplayGroups([groups[0], groups[1], { brand: "deepseek", title: "DeepSeek 系列", models: [{ id: "pm_legacy", label: "DeepSeek-R1", brand: "deepseek" }] }]), displayed.slice(0, 2), "an unpublished Flash never removes GPT or Claude options");
+const flagships = buildChatModelGroups([
+  { id: "pm_terra", displayName: "GPT-6.1 Terra" },
+  { id: "pm_old", displayName: "GPT-6-Sol" },
+  { id: "pm_sol", displayName: "GPT-6.2 Sol" },
+  { id: "pm_astra", displayName: "GPT-6.2 Astra" },
+  { id: "pm_duplicate", displayName: "gpt-6.2-astra" },
+  { id: "pm_new", displayName: "GPT-6.3 Astra" },
+  { id: "pm_opus", displayName: "Claude Opus 5.5" },
+  { id: "pm_sonnet", displayName: "Claude Sonnet 5.5" },
+  { id: "pm_haiku", displayName: "Claude Haiku 5.5" },
+  { id: "pm_fable", displayName: "Claude Fable 5.6" },
+  { id: "pm_mythos", displayName: "Claude Mythos 5.7" },
+]);
+const shortlist = chatModelSwitcherDisplayGroups(flagships);
+assert.deepEqual(shortlist[0].models.map(model => model.id), ["pm_new", "pm_sol", "pm_astra"]);
+assert.deepEqual(shortlist[1].models.map(model => model.id), ["pm_mythos", "pm_fable", "pm_opus", "pm_sonnet"]);
+const beforeNew = flagships.map(group => ({ ...group, models: group.models.filter(model => model.id !== "pm_new") }));
+assert.deepEqual(chatModelSwitcherDisplayGroups(beforeNew)[0].models.map(model => model.id), ["pm_sol", "pm_astra", "pm_terra"], "fill the third slot with the newest available eligible model");
 const scope = chatModelSelectionScope("account-a", "conversation-a", "agent-a");
 assert.ok(scope);
 for (const other of [

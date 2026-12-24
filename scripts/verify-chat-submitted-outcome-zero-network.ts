@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { createComposerDrafts } from "../src/contexts/composer-drafts";
 import ts from "typescript";
 import * as recovery from "../src/contexts/chat-recovery-policy";
 import { classifyError } from "../src/lib/chat-pipeline";
 import { knownChatFailureMessage } from "../src/lib/chat-customer-failure";
 import { isAbortLikeError } from "../src/contexts/chat-utils";
 import { SseEventStreamDecoder } from "../src/lib/sse-stream-decoder";
+import { shouldExtendHighEnergyStreamWait } from "../src/lib/story-director-overtime-gate";
 import { projectChatRequestHistory, readPersistedAssistantMessageId } from "../src/lib/chat-regeneration-policy";
 
 // Execute production sendLLMMessage, customer error mapping and composer
@@ -30,6 +32,7 @@ const production = {
   customerStreamError: initializer(appFile, "customerStreamError"),
   sendLLMMessage: initializer(appFile, "sendLLMMessage"),
   modelOverrideForTarget: initializer(viewFile, "modelOverrideForTarget"),
+  deepThinkingForTarget: initializer(viewFile, "deepThinkingForTarget"),
   handleSend: initializer(viewFile, "handleSend"),
 };
 const quiet = { log() {}, warn() {}, error() {} };
@@ -45,14 +48,17 @@ async function scenario(mode: Mode) {
     { id: "current-assistant", role: "assistant", content: "", timestamp: 2, isStreaming: true },
   ] };
   const events: string[] = [], warnings: string[] = [], actions: Record<string, unknown>[] = [];
-  let submissions = 0, input = "A", editing: string | null = "edit-user";
+  let submissions = 0;
+  const composerDraftsRef = createComposerDrafts();
+  composerDraftsRef.put(conversation.id, { text: "A", images: [], editingMessageId: "edit-user" });
+  const initial = composerDraftsRef.get(conversation.id);
   if (mode === "stop-before-send") {
     userStopped.add(conversation.id);
     controller.abort();
   }
   const context = vm.createContext({
     Error, TypeError, Date, Response, ReadableStream, TextEncoder, TextDecoder, AbortController, DOMException,
-    crypto: globalThis.crypto, console: quiet, ...recovery, SseEventStreamDecoder,
+    crypto: globalThis.crypto, console: quiet, ...recovery, SseEventStreamDecoder, shouldExtendHighEnergyStreamWait,
     projectChatRequestHistory, readPersistedAssistantMessageId, isAbortLikeError, classifyError, knownChatFailureMessage,
     state: { agents: [agent], activeAgentId: agent.id, streamingConvIds: [], auth: { token: "fixture", user: { id: "fixture-owner", role: "admin" } } },
     activeConv: conversation, authRef: { current: { token: "fixture" } },
@@ -71,13 +77,12 @@ async function scenario(mode: Mode) {
     window: { setTimeout() {}, dispatchEvent: (event: { type: string }) => events.push(event.type) },
     CustomEvent: class { constructor(readonly type: string, readonly detail: unknown) {} },
     toast: { warning: (value: string) => warnings.push(value), info: (value: string) => warnings.push(value) },
-    inputValue: input, editingMessageId: editing, pendingImages: [], pendingImageScopeRef: { current: { key: "same-scope" } },
+    composerDraftsRef, inputValue: initial.text, editingMessageId: initial.editingMessageId,
+    pendingImages: initial.images, pendingImageScopeRef: { current: Symbol("same-scope") },
     sendDebounceRef: { current: new Set() }, SEND_DEBOUNCE_MS: 500, inputRef: { current: null },
     isConvStreaming: () => false, resumeAutoFollow() {}, canSwitchAssistant: false, bipAgentId: undefined,
-    webSearchOverride: false, modelTargetAgentId: agent.id, chatModelOverride: selectedModelId, FREE_CHAT_AGENT_ID: "free", FREE_CHAT_DEEP_THINKING_TYPE: 0,
-    shouldAutoEnableWebSearch: () => false, setPendingImages() {}, setShowMentionDropdown() {},
-    setInputValue: (value: string | ((current: string) => string)) => { input = typeof value === "function" ? value(input) : value; },
-    setEditingMessageId: (value: string | null) => { editing = value; },
+    deepThinkingPreference: null, webSearchOverride: false, modelTargetAgentId: agent.id, chatModelOverride: selectedModelId, FREE_CHAT_AGENT_ID: "free", FREE_CHAT_DEEP_THINKING_TYPE: 0,
+    shouldAutoEnableWebSearch: () => false, setShowMentionDropdown() {},
     fetchWithRetry: async (_url: string, _request: RequestInit, retries: number) => {
       submissions++;
       assert.equal(JSON.parse(String(_request.body)).modelId, selectedModelId, `${mode}: transport preserves the explicit scoped selection`);
@@ -120,6 +125,14 @@ async function scenario(mode: Mode) {
   for (const [name, expression] of Object.entries(production)) vm.runInContext(ts.transpileModule(`globalThis.${name} = ${expression};`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText, context);
+  context.deepThinkingPreference = { value: true, stored: true };
+  assert.equal(context.deepThinkingForTarget(agent.id), 2);
+  assert.equal(context.deepThinkingForTarget("other-agent"), undefined);
+  assert.equal(context.deepThinkingForTarget("free"), 0);
+  context.deepThinkingPreference = { value: false, stored: true };
+  assert.equal(context.deepThinkingForTarget(agent.id), 0);
+  context.deepThinkingPreference = null;
+  assert.equal(context.deepThinkingForTarget(agent.id), undefined);
   let result: boolean | undefined;
   context.sendMessage = async (_content: string, _targetAgentId?: string, _images?: string[], modelOverride?: string) => {
     assert.equal(modelOverride, selectedModelId, `${mode}: production composer forwards the scoped selection`);
@@ -127,6 +140,8 @@ async function scenario(mode: Mode) {
     return result;
   };
   await context.handleSend();
+  const { text: input, editingMessageId: editing } = composerDraftsRef.get(conversation.id);
+  assert.equal(editing, result ? null : "edit-user", mode + ": retain edits only on confirmed rejection");
   assert.equal(submissions, mode === "stop-before-send" ? 0 : 1, `${mode}: at most one submission`);
   const unknown = ["unknown", "eof", "network", "watchdog", "stop-awaiting-headers", "stop-after-admission"].includes(mode);
   assert.equal(result, mode === "success" || unknown, `${mode}: handled does not mean successful`);

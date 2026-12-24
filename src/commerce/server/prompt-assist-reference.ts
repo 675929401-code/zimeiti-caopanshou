@@ -1,30 +1,64 @@
 import {cameraPatterns,motionPatterns} from './reference-staging';
 import {parseCopyCues,rewriteAngles,beatRoles} from '../shared/reference-copy';
-import {referenceScriptInput} from './reference-script-context';
+import type {ShotRevision} from '../shared/reference-shot';
+import {assembleReferenceCandidates,referenceRevisionInput} from './reference-remix';
+import {referenceBatchInput,referenceScriptInput} from './reference-script-context';
 import {offerKeys,offerClosing,parseOffer} from '../shared/group-buy-offer';
 import {claimRecordLease,get,put,list,recordLeaseIsCurrent,releaseRecordLease,renewRecordLease,transaction} from './store';
 import {readAsset} from './assets';
-import {readAssist,type AssistSession} from './prompt-assist';
+import {checkedVideoSettings,readAssist,type AssistSession} from './prompt-assist';
 import type {Job,JobInput} from './jobs';
 import type {AssistApplication} from './prompt-assist-schema';
-import {parseReferenceBreakdown,parseRemixScript,renderRemixScript,validateEditedScript,REFERENCE_CONTENT_TYPES,REFERENCE_SHOOTING_METHODS,type AssistScriptVersion,type ReferenceAssistChanges} from './reference-video-schema';
+import {parseReferenceBreakdown,validateEditedScript,REFERENCE_CONTENT_TYPES,REFERENCE_SHOOTING_METHODS,type AssistScriptVersion,type ReferenceAssistChanges} from './reference-video-schema';
 import {quoteAssistStep} from './prompt-assist-pricing';
 import {prepareCreativeVideoEvidence,readCreativeVideoEvidence,CREATIVE_VIDEO_PROFILES,CREATIVE_EVIDENCE_VERSION} from './creative-video-evidence';
 import {scanReferenceTransitions, type ReferenceTransitionScan} from './reference-transition-evidence';
 const save=(s:AssistSession)=>{s.updatedAt=Date.now();put('prompt-assists',s.id,s.owner,s);return s;};
 export function normalizeReferenceAssist(s:AssistSession){s.generationMode||='config';s.referenceRevision??=0;s.versions||=[];s.breakdownHistory||=[];}
 export function clearAssistScript(s:AssistSession){if(s.currentVersionId)s.revisionBaseId=s.currentVersionId;s.script=undefined;s.scriptJobId=undefined;s.currentVersionId=undefined;}
-export function recordAssistVersion(s:AssistSession,reason:AssistScriptVersion['reason']){if(!s.script||!s.scriptJobId||!s.analysisJobId)return;let validationError:string|undefined;try{validateEditedScript(s.script,s.references,s.videoSettings);}catch(e){validationError=(e as Error).message;}const v:AssistScriptVersion={id:crypto.randomUUID(),createdAt:Date.now(),reason,offer:s.offer,rewriteAngle:s.generationMode==='reference'?(s.rewriteAngle||'problem'):undefined,script:s.script,scriptJobId:s.scriptJobId,sourceAnalysisJobId:s.analysisJobId,...(s.generationMode==='reference'?{sourceBreakdownJobId:s.breakdownJobId,sourceVideoAssetId:s.referenceVideo?.assetId}:{}),references:s.references,videoSettings:s.videoSettings,analysis:s.analysis,config:s.config,mode:s.generationMode||'config',validated:!validationError,validationError};(s.versions||=[]).push(v);s.currentVersionId=v.id;}
+export function recordAssistVersion(s:AssistSession,reason:AssistScriptVersion['reason'],edit?:ShotRevision){if(!s.script||!s.scriptJobId||!s.analysisJobId)return;let validationError:string|undefined;try{validateEditedScript(s.script,s.references,s.videoSettings);}catch(e){validationError=(e as Error).message;}const v:AssistScriptVersion={id:crypto.randomUUID(),createdAt:Date.now(),reason,originalApproach:!!s.originalApproach,...(edit?{derivedFromVersionId:edit.versionId,revisedShot:edit.index}:{}),offer:s.offer,rewriteAngle:s.generationMode==='reference'?(s.rewriteAngle||'problem'):undefined,script:s.script,scriptJobId:s.scriptJobId,sourceAnalysisJobId:s.analysisJobId,...(s.generationMode==='reference'?{sourceBreakdownJobId:s.breakdownJobId,sourceVideoAssetId:s.referenceVideo?.assetId}:{}),references:s.references,videoSettings:s.videoSettings,analysis:s.analysis,config:s.config,mode:s.generationMode||'config',validated:!validationError,validationError};(s.versions||=[]).push(v);s.currentVersionId=v.id;}
 export function consumeReferenceResult(s:AssistSession,result:Job){
  const request=JSON.parse(result.input.prompt);if(result.input.purpose==='prompt-assist.breakdown'){if(!s.referenceVideo||request.referenceRevision!==s.referenceRevision||request.evidence.sha256!==s.referenceVideo.sha256||request.evidence.assetId!==s.referenceVideo.assetId)throw Error('旧视频拆解已保留，不能覆盖当前参考视频');s.breakdown=parseReferenceBreakdown(result.text||'',request.evidence,request.confirmedCues);s.breakdownJobId=result.id;(s.breakdownHistory||=[]).push({jobId:result.id,assetId:s.referenceVideo.assetId,sha256:s.referenceVideo.sha256,payload:s.breakdown});clearAssistScript(s);}
- else{if((request.projectId!==undefined&&(request.projectId!==s.id||request.sourceAnalysisJobId!==s.analysisJobId))||request.sourceBreakdownJobId!==s.breakdownJobId||request.referenceRevision!==s.referenceRevision)throw Error('旧脚本已保留，不能覆盖当前参考结构');s.script=renderRemixScript(parseRemixScript(result.text||'',s.references,s.videoSettings,request.rhythm),s.references)+(s.offer?'\n'+offerClosing(s.offer,s.videoSettings.generateAudio):'');s.scriptJobId=result.id;recordAssistVersion(s,'generated');}
+ else{if((request.projectId!==undefined&&(request.projectId!==s.id||request.sourceAnalysisJobId!==s.analysisJobId))||request.sourceBreakdownJobId!==s.breakdownJobId||request.referenceRevision!==s.referenceRevision)throw Error('旧脚本已保留，不能覆盖当前参考结构');
+   if(request.shotRevision&&request.shotRevision.versionId!==s.currentVersionId)throw Error('原分镜版本已更新，已保留当前脚本');
+   const drafts=assembleReferenceCandidates(result.text||'',s.references,request);
+   const versions=[...(s.versions||[])];
+   const next={...s,versions,scriptJobId:result.id};
+   const first=versions.length;
+   for(const draft of drafts){
+     next.script=draft.script;
+     next.rewriteAngle=draft.angle??s.rewriteAngle;
+     recordAssistVersion(next,'generated',request.shotRevision);
+   }
+   if(versions.length!==first+drafts.length)throw Error('无法保存本次脚本，请核对原任务');
+   const selected=versions[first];
+   Object.assign(s,{versions,scriptJobId:result.id,currentVersionId:selected.id,script:selected.script,rewriteAngle:selected.rewriteAngle});
+ }
+}
+export function referenceProductImages(owner:string,ids:unknown){
+ if(!Array.isArray(ids)||ids.length<1||ids.length>9||new Set(ids).size!==ids.length)throw Error('请选择 1–9 张不同的商品图片');
+ return ids.map((id:unknown)=>{
+  const asset=typeof id==='string'&&id&&readAsset(id,owner);
+  if(!asset||!asset.type.startsWith('image/'))throw Error('商品图片不可读取，请重新选择');
+  return {id:asset.id,slot:'reference'};
+ });
 }
 export function editReferenceAssist(s:AssistSession,changes:ReferenceAssistChanges){
+ if(changes.approach!==undefined||changes.targetVideo!==undefined){
+   if(!s.referenceFirst||!s.breakdownJobId)throw Error('请先完成参考视频拆解');
+   const next=changes.targetVideo===undefined?s.videoSettings:checkedVideoSettings(changes.targetVideo);
+   const approach=changes.approach??(s.originalApproach?'original':'shots');
+   if(changes.approach===null||!['original','shots'].includes(approach))throw Error('复刻方式无效');
+   if(!!s.originalApproach!==(approach==='original')||JSON.stringify(next)!==JSON.stringify(s.videoSettings)){
+     clearAssistScript(s);
+     s.originalApproach=approach==='original';
+     s.videoSettings=next;
+     s.revisionBaseId=undefined;
+   }
+ }
  if(changes.productAssetIds!==undefined){
-  const ids=changes.productAssetIds;
   if(!s.referenceFirst||!s.breakdownJobId)throw Error('请先完成参考视频拆解');
-  if(!Array.isArray(ids)||ids.length<1||ids.length>9||new Set(ids).size!==ids.length)throw Error('请选择 1–9 张自己的商品图片');
-  const refs=ids.map(id=>{const a=typeof id==='string'&&readAsset(id,s.owner);if(!a||!a.type.startsWith('image/'))throw Error('商品图片不可读取');return {id,slot:'reference'};});
+  const refs=referenceProductImages(s.owner,changes.productAssetIds);
   if(JSON.stringify(refs)!==JSON.stringify(s.references)){
     if(s.references.length)s.config={...s.config,extraInstruction:''};
     s.references=refs;s.offer=undefined;s.analysis=undefined;s.analysisJobId=undefined;s.analysisEdited=false;clearAssistScript(s);s.revisionBaseId=undefined;
@@ -69,7 +103,8 @@ export function editReferenceAssist(s:AssistSession,changes:ReferenceAssistChang
    s.versions!.push({...base,id:crypto.randomUUID(),derivedFromVersionId:base.id,createdAt:Date.now(),reason:'edited',script:edit.script,validated:true,validationError:undefined});
   }
  }
- if(changes.restoreVersionId){const v=s.versions?.find(v=>v.id===changes.restoreVersionId);if(!v)throw Error('脚本历史版本不存在');if(JSON.stringify(v.offer)!==JSON.stringify(s.offer)||v.sourceAnalysisJobId!==s.analysisJobId||JSON.stringify(v.analysis)!==JSON.stringify(s.analysis)||v.mode!==s.generationMode||JSON.stringify(v.config)!==JSON.stringify(s.config)||v.sourceBreakdownJobId!==(s.generationMode==='reference'?s.breakdownJobId:undefined))throw Error('历史版本与当前商品或参考结构不同，可查看复制，不能直接应用');s.rewriteAngle=v.rewriteAngle;s.script=v.script;s.scriptJobId=v.scriptJobId;s.currentVersionId=v.id;}
+ if(changes.restoreVersionId){const v=s.versions?.find(v=>v.id===changes.restoreVersionId);if(!v)throw Error('脚本历史版本不存在');if(JSON.stringify(v.offer)!==JSON.stringify(s.offer)||v.sourceAnalysisJobId!==s.analysisJobId||JSON.stringify(v.analysis)!==JSON.stringify(s.analysis)||v.mode!==s.generationMode||JSON.stringify(v.config)!==JSON.stringify(s.config)||v.sourceBreakdownJobId!==(s.generationMode==='reference'?s.breakdownJobId:undefined))throw Error('历史版本与当前商品或参考结构不同，可查看复制，不能直接应用');if(s.referenceFirst){s.originalApproach=v.originalApproach??s.originalApproach;s.videoSettings=v.videoSettings;}
+   s.rewriteAngle=v.rewriteAngle;s.script=v.script;s.scriptJobId=v.scriptJobId;s.currentVersionId=v.id;}
 }
 export const referencePreparationLeaseBucket='commerce-reference-preparation-leases';
 const referencePreparationLeaseMs=120_000;
@@ -141,7 +176,8 @@ export async function runAssistPreparation(owner:string,id:string,preparationId:
  }
 }
 
-export async function quoteReferenceAssist(owner:string,s:AssistSession,stage:'breakdown'|'script'){
+export async function quoteReferenceAssist(owner:string,s:AssistSession,stage:'breakdown'|'script',shotRevision?:ShotRevision,candidateAngles?:unknown){
+ if(candidateAngles!==undefined&&(!s.referenceFirst||stage!=='script'||shotRevision!==undefined))throw Error('多版创作只适用于整份参考脚本');
  if(!s.analysisJobId&&(stage==='script'||!s.referenceFirst))throw Error('请先完成素材分析');if(stage==='breakdown'&&(!s.referenceVideo||s.preparation?.status!=='succeeded'||!s.preparation.evidence))throw Error('请先完成参考视频本地预处理');if(stage==='script'&&(!s.breakdownJobId||!s.breakdown))throw Error('请先完成参考视频拆解');
  const purpose=stage==='breakdown'?'prompt-assist.breakdown':'prompt-assist.remix-script';const quoteId=crypto.randomUUID();let payload:Record<string,unknown>,refs=s.references,evidenceId:string|undefined;
  if(stage==='breakdown'){
@@ -174,7 +210,10 @@ export async function quoteReferenceAssist(owner:string,s:AssistSession,stage:'b
    }
   };
  }
- else { payload=referenceScriptInput(s); }
- const prompt=JSON.stringify(payload);if(prompt.length>20000)throw Error('分析或补充内容过长，请精简后再查看费用');const input:Omit<JobInput,'modelId'>={requestId:quoteId,kind:'agent',prompt,purpose,references:refs,assistQuoteId:quoteId,...(evidenceId?{creativeEvidenceId:evidenceId}:{}),parentJobId:s.analysisJobId};return quoteAssistStep(owner,s,stage,input);
+ else if(candidateAngles!==undefined)payload=referenceBatchInput(s,candidateAngles);
+ else { payload=shotRevision===undefined?referenceScriptInput(s):referenceRevisionInput(s,shotRevision); }
+ const prompt=JSON.stringify(payload);if(prompt.length>20000)throw Error('分析或补充内容过长，请精简后再查看费用');const input:Omit<JobInput,'modelId'>={requestId:quoteId,kind:'agent',prompt,purpose,references:refs,assistQuoteId:quoteId,...(evidenceId?{creativeEvidenceId:evidenceId}:{}),parentJobId:s.analysisJobId};const quote=await quoteAssistStep(owner,s,stage,input);
+ if(candidateAngles!==undefined)return {...quote,candidateAngles:payload.candidateAngles};
+ return shotRevision?{...quote,revisedShot:shotRevision.index}:quote;
 }
 export function applyAssist(owner:string,id:string,revision:number){return transaction(()=>{const s=readAssist(owner,id);if(s.revision!==revision||s.activeJobId)throw Error('内容已更新或原任务未结束，请重新读取');if(!s.script||!s.scriptJobId||!s.analysisJobId)throw Error('请先生成并保存脚本');validateEditedScript(s.script,s.references,s.videoSettings);if(!s.currentVersionId){recordAssistVersion(s,'edited');save(s);}const existing=list<AssistApplication>('prompt-assist-applications',owner).find(a=>a.sessionId===id&&a.versionId===s.currentVersionId&&a.script===s.script);if(existing)return existing;const application:AssistApplication={id:crypto.randomUUID(),sessionId:id,versionId:s.currentVersionId!,scriptJobId:s.scriptJobId,sourceAnalysisJobId:s.analysisJobId,...(s.generationMode==='reference'?{sourceBreakdownJobId:s.breakdownJobId,sourceVideoAssetId:s.referenceVideo?.assetId}:{}),references:s.references,videoSettings:s.videoSettings,script:s.script};put('prompt-assist-applications',application.id,owner,application);return application;});}

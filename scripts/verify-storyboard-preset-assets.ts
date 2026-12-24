@@ -7,7 +7,7 @@ import { inspectStoryboardPresetImage, listPublishedStoryboardPresets, loadStory
 
 async function main() {
   const assetId = "11111111-1111-4111-8111-111111111111";
-  const state = { raw: null as string | null, writes: 0, copies: 0, signs: [] as string[], forceConflict: false, sourceUnavailable: false, readUnavailable: false };
+  const state = { token: "", raw: null as string | null, writes: 0, copies: 0, signs: [] as string[], forceConflict: false, sourceUnavailable: false, readUnavailable: false };
   const owned = { id: assetId, user_id: "admin-a", storage_key: "roles/owned.png", storage_provider: "tencent_cos", file_category: "image", file_size: 100, content_type: "image/png" };
   const db = { from(table: string) {
     const filters = new Map<string, unknown>();
@@ -26,9 +26,14 @@ async function main() {
         }
         assert.equal(table, "platform_settings");
         assert.equal(filters.get("setting_key") ?? payload.setting_key, STORYBOARD_PRESET_SETTING_KEY);
-        if (mode === "read") return { data: state.raw === null ? null : { setting_value: state.raw }, error: state.readUnavailable ? { code: "UNKNOWN" } : null };
+        if (mode === "read") return { data: state.raw === null ? null : { setting_value: state.raw, updated_at: state.token }, error: state.readUnavailable ? { code: "UNKNOWN" } : null };
         if (mode === "insert" && state.raw !== null) return { data: null, error: { code: "23505" } };
-        if (state.forceConflict || (mode === "update" && filters.get("setting_value") !== state.raw)) return { data: null, error: null };
+        assert.equal(filters.has("setting_value"), false);
+        if (mode === "update") {
+          if (state.forceConflict || filters.get("updated_at") !== state.token) return { data: null, error: null };
+          assert.ok(Date.parse(String(payload.updated_at)) > Date.parse(state.token));
+        }
+        state.token = String(payload.updated_at);
         state.raw = String(payload.setting_value);
         state.writes++;
         return { data: { setting_value: state.raw }, error: null };
@@ -108,7 +113,7 @@ async function main() {
   await rejects(() => inspectStoryboardPresetImage(Buffer.from("broken"), "image/png"), "PRESET_IMAGE_INVALID", 422);
   const adminRoute = readFileSync("src/app/api/admin/storyboard-presets/route.ts", "utf8");
   const userRoute = readFileSync("src/app/api/storyboard/presets/route.ts", "utf8");
-  assert.match(adminRoute, /authorizeAdminCapability\(request, "platform\.settings\.manage"/u);
+  assert.match(adminRoute, /authorizeAdminCapability\(request, "models\.manage"/u);
   assert.equal((adminRoute.match(/requireStepUp: true/gu) || []).length, 2);
   assert.match(userRoute, /withAuth\(request/u);
   assert.doesNotMatch(userRoute, /export async function (?:POST|PUT|DELETE)/u);

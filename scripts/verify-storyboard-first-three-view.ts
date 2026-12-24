@@ -1,3 +1,4 @@
+import { createImageFailureRequestSnapshot, parseImageFailureRequestSnapshot } from '../src/lib/image-failure-history';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildStoryboardThreeViewPrompt, petThreeViewNeedsState, storyboardFirstThreeViewInput } from '../src/lib/storyboard-visual-asset-three-view';
@@ -50,5 +51,43 @@ const drawer = readFileSync('src/components/storyboard-visual-assets-drawer.tsx'
 assert.ok(drawer.includes('props.onGenerate(storyboardFirstThreeViewInput('));
 assert.ok(!drawer.includes('extendThreeView'));
 assert.ok(drawer.includes('prompt: draft.prompt,'));
-assert.ok(drawer.includes('使用已选图片辅助保持身份（可选）'));
+assert.ok(drawer.includes('沿用脸和发型，按描述换装'));
+assert.ok(drawer.includes("生成参考图"));
+const portrait = buildStoryboardThreeViewPrompt("character", undefined, original, false, "auto");
+assert.match(portrait, /只画一次主体/u);
+assert.doesNotMatch(portrait, /三视图|背面/u);
+assert.ok(portrait.endsWith(original));
+assert.match(buildStoryboardThreeViewPrompt("character", undefined, "明确要求三视图", false, "auto"), /明确要求三视图$/u);
+const restyle = buildStoryboardThreeViewPrompt("character", undefined, "蓝夹克白鞋", true, "auto");
+assert.match(restyle, /服.*替换/u);
+assert.match(restyle, /同一个人的脸型/u);
+assert.ok(restyle.endsWith("蓝夹克白鞋"));
+const parrot = buildStoryboardThreeViewPrompt("pet", undefined, "鹦鹉", false, "auto");
+assert.doesNotMatch(parrot, /犬类|四足|三视图/u);
+import { normalizeImageGenerationInput } from "../src/lib/image-generation-request";
+import { storyboardDirectorCandidateMatchesDraft } from "../src/lib/storyboard-director-asset-confirmation";
+const draft = {planId: "main", role: "character", prompt: original};
+assert.ok(storyboardDirectorCandidateMatchesDraft({...draft, prompt: portrait}, draft, draft));
+assert.equal(storyboardDirectorCandidateMatchesDraft({...draft, prompt: portrait}, {...draft,prompt: "改稿"}, draft),false);
+const body = {modelId:"gpt-image",mode:"local",prompt:restyle,referenceUsage:"character-restyle",historySurface:"storyboard-workbench",referenceImageUrls:["https://example.org/a.png"]};
+const stored = createImageFailureRequestSnapshot({
+  surface: "storyboard-workbench", prompt: restyle, publicModelId: "gpt-image", modelName: "Test",
+  aspectRatio: "16:9", resolution: "2K", referenceImageUrls: body.referenceImageUrls,
+  quotedPriceYuan: 0.2, billingExempt: false, effectivePrompt: restyle, providerProtocol: "images_edits",
+  outputPixelSize: "2048x1152", referenceUsage: "character-restyle", payloadFingerprint: "a".repeat(64),
+});
+assert.equal(stored?.referenceUsage, "character-identity");
+assert.equal(stored?.identityAction, "restyle");
+const recovered = parseImageFailureRequestSnapshot(JSON.parse(JSON.stringify(stored)));
+assert.equal(recovered?.referenceUsage, "character-restyle");
+assert.equal(recovered?.effectivePrompt, restyle);
+assert.equal(parseImageFailureRequestSnapshot(recovered)?.referenceUsage, "character-restyle");
+assert.equal(parseImageFailureRequestSnapshot({...stored, surface:"free-canvas"}), null);
+assert.equal(parseImageFailureRequestSnapshot({...stored, referenceUsage:"general"}), null);
+assert.equal(normalizeImageGenerationInput(body).referenceUsage,"character-restyle");
+assert.equal(normalizeImageGenerationInput({...body,presetReferences:[{presetId:"preset-abc",revision:1,referenceIndex:0}]}).presetReferences?.length,1);
+assert.throws(()=>normalizeImageGenerationInput({...body,historySurface:"free-canvas"}));
+assert.throws(()=>normalizeImageGenerationInput({...body,referenceImageUrls:[]}));
+assert.throws(()=>normalizeImageGenerationInput({...body,referenceImageUrls:[...body.referenceImageUrls,"https://example.org/b.png"]}));
+assert.throws(()=>normalizeImageGenerationInput({...body,presetReferences:[{presetId:"preset-abc",revision:1,referenceIndex:1}]}));
 console.log('PASS: first text-only character/pet turnaround, optional reference, original identity, prompt-owned species, age and style, batch input helper, independent 16:9/2K defaults and drawer entry. Zero network.');

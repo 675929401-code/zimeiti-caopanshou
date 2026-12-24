@@ -138,7 +138,7 @@ function modelIdentity(row: Record<string, unknown>): string {
 function protocolResolutionAllowlist(row: Record<string, unknown>): Set<string> | null {
   const protocol = String(row.protocol_type || "").trim();
   const modelName = String(row.model_name || "").trim().toLowerCase();
-  if (protocol === "secure_skill_doubao_seedance") return new Set(doubaoSeedanceResolutions(modelName));
+  if (protocol === "secure_skill_doubao_seedance") return new Set(doubaoSeedanceResolutions(modelName, row.api_protocol_config));
   if (protocol === "secure_skill_enterprise_video" && modelName === "seedance-2.5") return new Set(["720p"]);
   if (protocol === "secure_skill_seedance_video") return new Set(SEEDANCE_RELAY_RESOLUTIONS);
   return null;
@@ -168,8 +168,9 @@ function modelMatchesSurface(row: Record<string, unknown>, requestedSurface: str
 function videoOutputCapabilities(row: Record<string, unknown>, config: Record<string, unknown>) {
   const resolutionCapabilities = getVideoResolutionCapabilities({ ...row, api_protocol_config: config });
   const protocolAllowlist = protocolResolutionAllowlist(row);
-  const resolutionOptions = protocolAllowlist
-    ? resolutionCapabilities.options.filter((value) => protocolAllowlist.has(value))
+  const allowedResolutions = protocolAllowlist ? new Set([...protocolAllowlist].map(value => value.toLowerCase())) : null;
+  const resolutionOptions = allowedResolutions
+    ? resolutionCapabilities.options.filter((value) => allowedResolutions.has(value.toLowerCase()))
     : resolutionCapabilities.options;
   const defaultResolution = resolutionOptions.includes(resolutionCapabilities.defaultResolution)
     ? resolutionCapabilities.defaultResolution

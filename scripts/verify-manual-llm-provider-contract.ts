@@ -19,8 +19,32 @@ globalThis.fetch = async (url, init) => {
 };
 
 async function main() {
-  const { LLMProxy } = await import("../src/lib/llm-proxy/proxy");
+  const { LLMProxy, openAIThinkingOptions } = await import("../src/lib/llm-proxy/proxy");
+  const { zhipuThinkingOptions } = await import("../src/lib/llm-proxy/zhipu-proxy");
+  for (const enabled of [true, false]) {
+    const expected = { thinking: { type: enabled ? "enabled" : "disabled" } };
+    assert.deepEqual(openAIThinkingOptions({ enable_thinking: enabled }, "https://api.deepseek.com/v1", "deepseek-flash"), expected);
+    assert.deepEqual(openAIThinkingOptions({ enable_thinking: enabled }, "https://api.deepseek.com", "deepseek-v4-pro"), expected);
+    assert.deepEqual(zhipuThinkingOptions({ enable_thinking: enabled, model: "glm-5.4" }), expected);
+  }
+  assert.deepEqual(openAIThinkingOptions({ enable_thinking: true }, "https://api.openai.com/v1", "gpt-6.2-sol"), {});
+  const effort = {
+    provider: "custom", protocol: "openai_chat", thinking_strategy: "reasoning_effort",
+    thinking_effort_on: "high", thinking_effort_off: "low",
+  };
+  assert.throws(() => resolveLlmProviderBinding({ api_protocol_config: { ...effort, thinking_effort_off: "high" } }));
+  assert.throws(() => resolveLlmProviderBinding({ api_protocol_config: { ...effort, protocol: "anthropic_messages" } }));
+  const effortOptions = llmProxyBindingConfig(resolveLlmProviderBinding({ api_protocol_config: effort }));
+  assert.deepEqual(openAIThinkingOptions({ enable_thinking: true }, "https://future.invalid/v1", "new-id", effortOptions), { reasoning_effort: "high" });
+  assert.deepEqual(openAIThinkingOptions({ enable_thinking: false }, "https://future.invalid/v1", "new-id", effortOptions), { reasoning_effort: "low" });
   const key = "synthetic-contract-fixture";
+  const typedOptions = llmProxyBindingConfig(resolveLlmProviderBinding({ api_protocol_config: {
+    provider: "custom", protocol: "openai_chat", thinking_strategy: "thinking_type",
+  } }));
+  const typedProxy = new LLMProxy({ apiBase: "https://future.invalid/v1", apiKey: key, defaultModel: "any-new-model", retryCount: 0, ...typedOptions });
+  await typedProxy.chat({ model: "any-new-model", messages: [{ role: "user", content: "OK" }], enable_thinking: false });
+  assert.deepEqual(requests.at(-1)!.body.thinking, { type: "disabled" });
+  assert.equal(requests.at(-1)!.body.enable_thinking, undefined);
   assert.equal(LLM_PROVIDER_PRESETS.length, 9);
   for (const value of ["secure_skill", "lc_openai_primary", "lc_anthropic", "gaorui"]) {
     const preset = getLlmProviderPreset(value)!;
@@ -58,6 +82,20 @@ async function main() {
   await proxy.chat({ model: "claude-opus-5-5", messages: [{ role: "user", content: "OK" }], max_tokens: 256, enable_thinking: false });
   assert.deepEqual(requests.at(-1)!.body.thinking, { type: "adaptive" });
   assert.deepEqual(requests.at(-1)!.body.output_config, { effort: "low" });
+  const summarizedConfig = {
+    provider: "custom", protocol: "anthropic_messages", thinking_strategy: "adaptive_summarized",
+    supports_adaptive_thinking: true, supports_thinking_summary: true,
+  };
+  assert.throws(() => canonicalLlmProtocolConfig({ api_protocol_config: { ...summarizedConfig, supports_thinking_summary: false } }));
+  assert.throws(() => canonicalLlmProtocolConfig({ api_protocol_config: { ...summarizedConfig, protocol: "openai_chat" } }));
+  const summaryProxy = new LLMProxy({ apiBase: "https://n.lconai.com/v1", apiKey: key, defaultModel: "claude-opus-5-5",
+    ...llmProxyBindingConfig(resolveLlmProviderBinding({ api_protocol_config: summarizedConfig })) });
+  const summaryMessages = [{ role: "user", content: "OK" }];
+  await summaryProxy.chat({ model: "claude-opus-5-5", messages: summaryMessages, enable_thinking: true });
+  assert.deepEqual(requests.at(-1)!.body.thinking, { type: "adaptive", display: "summarized" });
+  assert.equal(requests.at(-1)!.body.output_config, undefined);
+  await summaryProxy.chat({ model: "claude-opus-5-5", messages: summaryMessages, enable_thinking: false });
+  assert.equal(requests.at(-1)!.body.thinking, undefined);
   for (const model of ["claude-opus-5-5", "claude-sonnet-5-5"]) {
     const legacyProxy = new LLMProxy({ apiBase: "https://n.lconai.com/v1", apiKey: key, defaultModel: model, provider: "lconai", protocol: "anthropic_messages", authScheme: "bearer" });
     await legacyProxy.chat({ model, messages: [{ role: "user", content: "OK" }], max_tokens: 256, enable_thinking: false });

@@ -1,17 +1,14 @@
 .workbench {
-  --case-bg: #06101d;
-  --case-panel: rgba(9, 24, 42, 0.94);
-  --case-panel-strong: rgba(13, 32, 55, 0.98);
-  --case-line: rgba(87, 153, 222, 0.25);
-  --case-line-strong: rgba(93, 175, 255, 0.55);
-  --case-text: #edf7ff;
-  --case-muted: #a8bfd4;
-  --case-blue: #69adff;
-  --case-cyan: #55e0e6;
-  --case-green: #4de2b4;
-  --case-amber: #f5c868;
-  --case-orange: #ff9c56;
-  --case-red: #ff6e80;
+  --case-bg: var(--muted);
+  --case-line: var(--border);
+  --case-line-strong: var(--input);
+  --case-text: var(--foreground);
+  --case-muted: var(--muted-foreground);
+  --case-cyan: var(--primary);
+  --case-green: #076548;
+  --case-amber: #844709;
+  --case-orange: #933c0a;
+  --case-red: var(--destructive);
   display: grid;
   width: 100%;
   min-width: 0;
@@ -21,11 +18,9 @@
   border: 1px solid var(--case-line);
   border-radius: 18px;
   color: var(--case-text);
-  color-scheme: dark;
-  background:
-    radial-gradient(circle at 80% -8%, rgba(38, 118, 204, 0.23), transparent 35%),
-    linear-gradient(145deg, rgba(8, 22, 39, 0.99), var(--case-bg));
-  box-shadow: inset 0 1px 0 rgba(175, 218, 255, 0.06), 0 22px 50px rgba(0, 7, 16, 0.27);
+  color-scheme: light;
+  background: var(--card);
+  box-shadow: var(--admin-card-shadow);
 }
 
 .header,
@@ -55,7 +50,7 @@
 .caseHeader h4,
 .sectionHeading h4 {
   margin: 0;
-  color: #f7fbff;
+  color: var(--case-text);
   font-weight: 850;
   letter-spacing: 0.01em;
 }
@@ -101,22 +96,22 @@
 .schemaBadge,
 .revisionBadge {
   border: 1px solid var(--case-line);
-  color: #bfdbf5;
-  background: rgba(63, 131, 199, 0.13);
+  color: var(--case-muted);
+  background: var(--accent);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 .executorBadge {
   border: 1px solid rgba(245, 200, 104, 0.43);
-  color: #f8d78c;
-  background: rgba(137, 90, 19, 0.24);
+  color: var(--case-amber);
+  background: #fff5e4;
 }
 
 .statusBadge,
 .entityBadge {
   border: 1px solid rgba(85, 224, 230, 0.32);
-  color: #8ef0f3;
-  background: rgba(26, 132, 142, 0.17);
+  color: var(--case-cyan);
+  background: var(--accent);
 }
 
 .riskBadge {
@@ -125,26 +120,26 @@
 
 .risk_low {
   border-color: rgba(77, 226, 180, 0.38);
-  color: #75ebc8;
-  background: rgba(28, 139, 107, 0.18);
+  color: var(--case-green);
+  background: #eaf8f2;
 }
 
 .risk_medium {
   border-color: rgba(245, 200, 104, 0.38);
-  color: #f6d27f;
-  background: rgba(141, 98, 23, 0.2);
+  color: var(--case-amber);
+  background: #fff5e4;
 }
 
 .risk_high {
   border-color: rgba(255, 156, 86, 0.43);
-  color: #ffbd8c;
-  background: rgba(160, 72, 20, 0.21);
+  color: var(--case-orange);
+  background: #fff0e6;
 }
 
 .risk_critical {
   border-color: rgba(255, 110, 128, 0.47);
-  color: #ff9aa8;
-  background: rgba(157, 34, 55, 0.23);
+  color: var(--case-red);
+  background: #fff0ef;
 }
 
 .refreshButton,
@@ -157,9 +152,9 @@
   border: 1px solid var(--case-line-strong);
   border-radius: 10px;
   padding: 8px 12px;
-  color: #f2f8ff;
-  background: linear-gradient(135deg, rgba(40, 111, 202, 0.76), rgba(26, 143, 182, 0.7));
-  box-shadow: 0 8px 22px rgba(22, 93, 169, 0.2);
+  color: var(--primary-foreground);
+  background: var(--primary);
+  box-shadow: none;
   font-size: 12px;
   font-weight: 780;
   cursor: pointer;
@@ -177,7 +172,7 @@
 .actionComposer button:hover:not(:disabled),
 .pagination button:hover:not(:disabled),
 .cancelButton:hover:not(:disabled) {
-  border-color: #8bc8ff;
+  border-color: var(--case-cyan);
   filter: brightness(1.12);
   transform: translateY(-1px);
 }
@@ -195,7 +190,7 @@
 .controlRow input:focus-visible,
 .controlRow select:focus-visible,
 .actionComposer select:focus-visible {
-  outline: 2px solid #91ccff;
+  outline: 2px solid var(--case-cyan);
   outline-offset: 3px;
 }
 
@@ -223,8 +218,8 @@
 
 .boundaryBanner {
   border: 1px solid rgba(245, 200, 104, 0.34);
-  color: #f6d99a;
-  background: rgba(114, 76, 16, 0.22);
+  color: var(--case-amber);
+  background: #fff5e4;
 }
 
 .boundaryBanner code,
@@ -236,20 +231,20 @@
 
 .pauseNotice {
   border: 1px solid rgba(245, 200, 104, 0.34);
-  color: #f5d18a;
-  background: rgba(116, 76, 16, 0.2);
+  color: var(--case-amber);
+  background: #fff5e4;
 }
 
 .errorNotice {
   border: 1px solid rgba(255, 110, 128, 0.42);
-  color: #ffd0d7;
-  background: rgba(136, 28, 46, 0.24);
+  color: var(--case-red);
+  background: #fff0ef;
 }
 
 .successNotice {
   border: 1px solid rgba(77, 226, 180, 0.39);
-  color: #a4f4dc;
-  background: rgba(21, 121, 92, 0.21);
+  color: var(--case-green);
+  background: #eaf8f2;
 }
 
 .toolbar {
@@ -257,10 +252,10 @@
   grid-template-columns: 160px 160px minmax(250px, 1fr) auto;
   align-items: end;
   gap: 10px;
-  border: 1px solid rgba(83, 151, 222, 0.2);
+  border: 1px solid var(--case-line);
   border-radius: 13px;
   padding: 12px;
-  background: rgba(5, 16, 29, 0.7);
+  background: var(--case-bg);
 }
 
 .toolbar label,
@@ -269,7 +264,7 @@
   display: grid;
   gap: 6px;
   min-width: 0;
-  color: #bed1e3;
+  color: var(--case-muted);
   font-size: 12px;
   font-weight: 730;
 }
@@ -282,11 +277,11 @@
 .actionComposer select {
   min-width: 0;
   min-height: 39px;
-  border: 1px solid rgba(96, 159, 221, 0.31);
+  border: 1px solid var(--case-line);
   border-radius: 9px;
   padding: 8px 10px;
-  color: #ecf6ff;
-  background: rgba(6, 18, 33, 0.93);
+  color: var(--case-text);
+  background: var(--card);
   font-size: 12px;
   outline: none;
 }
@@ -296,7 +291,7 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 4px 12px;
-  color: #a9bfd3;
+  color: var(--case-muted);
   font-size: 12px;
 }
 
@@ -316,8 +311,8 @@
   min-width: 0;
   border: 1px solid var(--case-line);
   border-radius: 14px;
-  background: linear-gradient(145deg, rgba(13, 31, 53, 0.96), rgba(7, 19, 34, 0.96));
-  box-shadow: inset 0 1px 0 rgba(165, 212, 255, 0.04);
+  background: var(--card);
+  box-shadow: none;
 }
 
 .caseRail {
@@ -331,7 +326,7 @@
   justify-content: space-between;
   padding: 13px 14px;
   border-bottom: 1px solid var(--case-line);
-  color: #e7f4ff;
+  color: var(--case-text);
   font-size: 13px;
 }
 
@@ -347,7 +342,7 @@
   padding: 10px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-color: rgba(95, 161, 224, 0.45) transparent;
+  scrollbar-color: var(--case-line) transparent;
 }
 
 .caseCard {
@@ -355,26 +350,26 @@
   gap: 7px;
   width: 100%;
   min-width: 0;
-  border: 1px solid rgba(83, 151, 222, 0.2);
+  border: 1px solid var(--case-line);
   border-radius: 11px;
   padding: 11px;
   color: var(--case-text);
   text-align: left;
-  background: rgba(8, 22, 39, 0.84);
+  background: var(--card);
   cursor: pointer;
   transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
 }
 
 .caseCard:hover {
   border-color: rgba(104, 182, 255, 0.56);
-  background: rgba(15, 37, 62, 0.93);
+  background: var(--accent);
   transform: translateY(-1px);
 }
 
 .caseCardActive {
   border-color: rgba(93, 181, 255, 0.8);
-  background: linear-gradient(135deg, rgba(26, 70, 115, 0.76), rgba(10, 34, 58, 0.94));
-  box-shadow: inset 1px 0 0 var(--case-cyan), 0 10px 24px rgba(5, 55, 101, 0.2);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--primary);
 }
 
 .caseCardTop {
@@ -384,7 +379,7 @@
 
 .caseCard > strong {
   overflow: hidden;
-  color: #f4f9ff;
+  color: var(--case-text);
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -393,7 +388,7 @@
 .caseSummary {
   display: -webkit-box;
   overflow: hidden;
-  color: #b4c8db;
+  color: var(--case-muted);
   font-size: 12px;
   line-height: 1.55;
   -webkit-box-orient: vertical;
@@ -402,7 +397,7 @@
 
 .caseMeta {
   overflow: hidden;
-  color: #91a9c0;
+  color: var(--case-muted);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -437,7 +432,7 @@
   place-items: center;
   min-height: 88px;
   padding: 16px;
-  color: #9eb5ca;
+  color: var(--case-muted);
   font-size: 12px;
   line-height: 1.6;
   text-align: center;
@@ -447,10 +442,10 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(280px, 380px);
   gap: 18px;
-  border: 1px solid rgba(93, 162, 231, 0.23);
+  border: 1px solid var(--case-line);
   border-radius: 12px;
   padding: 14px;
-  background: rgba(7, 20, 36, 0.73);
+  background: var(--case-bg);
 }
 
 .caseFacts {
@@ -463,15 +458,15 @@
 .caseFacts div,
 .evidenceGrid div {
   min-width: 0;
-  border: 1px solid rgba(81, 147, 211, 0.18);
+  border: 1px solid var(--case-line);
   border-radius: 9px;
   padding: 8px;
-  background: rgba(5, 16, 29, 0.69);
+  background: var(--case-bg);
 }
 
 .caseFacts dt,
 .evidenceGrid dt {
-  color: #8ca7c0;
+  color: var(--case-muted);
   font-size: 12px;
 }
 
@@ -479,7 +474,7 @@
 .evidenceGrid dd {
   margin: 4px 0 0;
   overflow-wrap: anywhere;
-  color: #e0edf8;
+  color: var(--case-text);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -500,8 +495,8 @@
 
 .unlockButton {
   border-color: rgba(245, 200, 104, 0.48);
-  color: #ffdda0;
-  background: rgba(128, 82, 14, 0.32);
+  color: var(--case-amber);
+  background: #fff5e4;
   box-shadow: none;
 }
 
@@ -519,10 +514,10 @@
   grid-template-columns: minmax(220px, 1fr) repeat(3, minmax(110px, 0.56fr)) auto;
   align-items: end;
   gap: 8px;
-  border: 1px solid rgba(80, 147, 215, 0.19);
+  border: 1px solid var(--case-line);
   border-radius: 10px;
   padding: 10px;
-  background: rgba(5, 17, 31, 0.62);
+  background: var(--case-bg);
 }
 
 .controlRow > div {
@@ -532,12 +527,12 @@
 }
 
 .controlRow strong {
-  color: #eaf5ff;
+  color: var(--case-text);
   font-size: 13px;
 }
 
 .controlRow span {
-  color: #9fb6cc;
+  color: var(--case-muted);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -563,7 +558,7 @@
   min-width: 0;
   padding: 10px 10px 10px 22px;
   border-left: 1px solid rgba(85, 224, 230, 0.31);
-  background: rgba(5, 16, 30, 0.48);
+  background: var(--case-bg);
 }
 
 .timelineDot {
@@ -574,7 +569,7 @@
   height: 7px;
   border-radius: 50%;
   background: var(--case-cyan);
-  box-shadow: 0 0 12px rgba(85, 224, 230, 0.72);
+  box-shadow: none;
 }
 
 .timelineTop {
@@ -588,7 +583,7 @@
 .entityList strong,
 .actionTop strong,
 .auditList strong {
-  color: #eaf5ff;
+  color: var(--case-text);
   font-size: 13px;
 }
 
@@ -596,7 +591,7 @@
 .entityList time,
 .actionTop time,
 .auditList time {
-  color: #91aac1;
+  color: var(--case-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -605,13 +600,13 @@
 .actionQueue p,
 .auditList p {
   margin: 6px 0;
-  color: #b7cadc;
+  color: var(--case-muted);
   font-size: 12px;
   line-height: 1.6;
 }
 
 .inlineMeta {
-  color: #8faac2;
+  color: var(--case-muted);
   font-size: 12px;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -629,10 +624,10 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: 8px 10px;
   align-items: start;
-  border: 1px solid rgba(82, 149, 215, 0.2);
+  border: 1px solid var(--case-line);
   border-radius: 10px;
   padding: 9px;
-  background: rgba(5, 16, 30, 0.55);
+  background: var(--case-bg);
 }
 
 .entityList li > div {
@@ -643,7 +638,7 @@
 
 .entityList code {
   overflow: hidden;
-  color: #9fb8cf;
+  color: var(--case-muted);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -659,10 +654,10 @@
   align-items: end;
   gap: 8px;
   margin-bottom: 10px;
-  border: 1px solid rgba(92, 163, 232, 0.22);
+  border: 1px solid var(--case-line);
   border-radius: 11px;
   padding: 10px;
-  background: rgba(5, 17, 31, 0.68);
+  background: var(--case-bg);
 }
 
 .actionIntent {
@@ -672,16 +667,16 @@
   border: 1px solid rgba(85, 224, 230, 0.23);
   border-radius: 9px;
   padding: 8px 10px;
-  color: #9beff1;
-  background: rgba(19, 101, 112, 0.16);
+  color: var(--case-cyan);
+  background: var(--accent);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .pendingButton {
   border-color: rgba(245, 200, 104, 0.52) !important;
-  color: #ffe0a3 !important;
-  background: linear-gradient(135deg, rgba(142, 91, 15, 0.75), rgba(117, 68, 15, 0.75)) !important;
+  color: var(--case-amber) !important;
+  background: #fff4dc !important;
 }
 
 .previewCard {
@@ -693,13 +688,13 @@
   border: 1px solid rgba(85, 224, 230, 0.3);
   border-radius: 10px;
   padding: 10px;
-  color: #b7dce9;
-  background: rgba(16, 95, 112, 0.15);
+  color: var(--case-cyan);
+  background: var(--accent);
   font-size: 12px;
 }
 
 .previewCard strong {
-  color: #92f0f3;
+  color: var(--case-cyan);
 }
 
 .previewCard ul {
@@ -722,7 +717,7 @@
   border: 1px solid rgba(245, 200, 104, 0.24);
   border-radius: 11px;
   padding: 10px;
-  background: rgba(67, 46, 12, 0.16);
+  background: #fff5e4;
 }
 
 .actionTop {
@@ -737,17 +732,17 @@
 }
 
 .actionTop span {
-  color: #f6cf7b;
+  color: var(--case-amber);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .actionBoundary {
   margin-top: 8px;
   border-radius: 8px;
   padding: 8px;
-  color: #f6d99a;
-  background: rgba(132, 87, 17, 0.22);
+  color: var(--case-amber);
+  background: #fff5e4;
   font-size: 12px;
   line-height: 1.5;
 }
@@ -756,8 +751,8 @@
   min-height: 34px;
   margin-top: 8px;
   border-color: rgba(255, 110, 128, 0.42);
-  color: #ffc2cb;
-  background: rgba(122, 25, 42, 0.28);
+  color: var(--case-red);
+  background: #fff0ef;
   box-shadow: none;
 }
 
@@ -771,10 +766,10 @@
   align-items: center;
   gap: 5px 12px;
   min-width: 0;
-  border: 1px solid rgba(83, 149, 216, 0.19);
+  border: 1px solid var(--case-line);
   border-radius: 10px;
   padding: 10px;
-  background: rgba(5, 16, 30, 0.52);
+  background: var(--case-bg);
 }
 
 .auditList p,
@@ -784,7 +779,7 @@
 
 .auditList span,
 .auditList code {
-  color: #9eb7cd;
+  color: var(--case-muted);
   font-size: 12px;
 }
 

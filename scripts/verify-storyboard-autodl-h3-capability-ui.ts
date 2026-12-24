@@ -27,6 +27,7 @@ function asSelectionModel(index: number): StoryboardVideoSelectionModel & {
     modelName: record.model_name,
     durationSeconds: record.duration_seconds,
     durationMode: "discrete",
+    billingUnit: config.billing_unit,
     minDuration: Number(config.min_duration),
     maxDuration: Number(config.max_duration),
     nativeDurations: config.duration_options,
@@ -35,6 +36,12 @@ function asSelectionModel(index: number): StoryboardVideoSelectionModel & {
     requiresImage: record.requires_image,
     requiresSourceVideo: config.requires_source_video === true,
     supportsAudioInput: config.supports_audio_input === true,
+    minReferenceImages: config.min_reference_images,
+    maxReferenceImages: config.max_reference_images,
+    minReferenceAudios: config.min_reference_audios,
+    maxReferenceAudios: config.max_reference_audios,
+    requiresFirstFrame: config.requires_first_frame,
+    requiresLastFrame: config.requires_last_frame,
     referenceInputMode: String(config.workflow_input_mode || ""),
     resolutionOptions: config.resolution_options,
     defaultResolution: config.default_resolution,
@@ -52,12 +59,13 @@ async function main() {
   ]));
 
   assert.equal(issues.minimax_h3_lightx2v_v5, "");
-  assert.equal(issues.minimax_h3_lightx2v_no_pic, "不支持故事板图片输入");
-  assert.equal(issues.minimax_h3_lightx2v, "需要分别提供首帧和尾帧，当前工作台不支持");
-  assert.equal(issues.minimax_h3_lightx2v_v5_15s, "");
-  assert.equal(issues.minimax_h3_image_audio_to_video, "需要音频输入，请在 AI 视频制作的对应模式使用");
-  assert.equal(issues.minimax_h3_image_audio_to_video_v2, "需要音频输入，请在 AI 视频制作的对应模式使用");
-  assert.equal(issues.minimax_h3_image_audio_to_video_v2_15s, "需要音频输入，请在 AI 视频制作的对应模式使用");
+  assert.equal(issues.minimax_h3_lightx2v_no_pic, "", "text-only can run with a prompt on an empty board");
+  assert.equal(issues.minimax_h3_image_audio_to_video_v2, "", "audio is optional on the current v2 workflow");
+  const current = models.find(model => model.modelName === "minimax_h3_lightx2v_v5")!;
+  const issue = (overrides: Partial<StoryboardVideoSelectionModel>) =>
+    storyboardVideoModelSelectionIssue({ ...current, ...overrides }, { ratio: "16:9", duration: 10 });
+  assert.match(issue({ requiresFirstFrame: true, requiresLastFrame: true }), /尾帧/u);
+  assert.match(issue({ supportsAudioInput: true, minReferenceAudios: 1, maxReferenceAudios: 1 }), /音频/u);
 
   const storyboardModels = models.filter((model) => (
     model.workspaceSurfaces.includes("storyboard")
@@ -65,7 +73,7 @@ async function main() {
   ));
   assert.deepEqual(storyboardModels.map((model) => model.modelName), [
     "minimax_h3_lightx2v_v5",
-    "minimax_h3_lightx2v_v5_15s",
+    "minimax_h3_image_audio_to_video_v2",
   ]);
 
   const multiImage = models.find((model) => model.modelName === "minimax_h3_lightx2v_v5")!;
@@ -83,7 +91,8 @@ async function main() {
     resolution: "768p",
   });
 
-  const multiImage15 = models.find((model) => model.modelName === "minimax_h3_lightx2v_v5_15s")!;
+  const multiImage15 = { ...multiImage, maxDuration: 15, nativeDurations: Array.from({ length: 15 }, (_, i) => i + 1),
+    defaultResolution: "480p", resolutionOptions: ["480p", "768p"], resolutionPrices: { "480p": 0.03, "768p": 0.03 } };
   assert.equal(resolveStoryboardVideoResolution(multiImage15), "768p", "equal 480p/768p price defaults to highest");
   assert.deepEqual(getVideoTargetDurationOptions(multiImage15), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
 
@@ -91,7 +100,8 @@ async function main() {
   assert.match(workbench, /surface=storyboard-workbench/u);
   assert.match(workbench, /activeVideoModel\.resolutionOptions\.map/u, "resolution dropdown must use selected model options only");
   assert.match(workbench, /activeVideoDurationOptions\.map/u, "duration dropdown must use selected model options only");
-  assert.match(workbench, /supportedWorkbenchRatios\(activeImageModel, activeVideoModel\)/u);
+  assert.match(workbench, /supportedImageRatios\(activeImageModel\)/u);
+  assert.match(workbench, /supportedVideoRatios\(activeVideoModel\)/u);
   assert.match(workbench, /resolveStoryboardVideoSelection\(model/u);
   assert.match(workbench, /resolveStoryboardVideoResolution\(model, requested\)/u);
 
@@ -100,7 +110,7 @@ async function main() {
     workflowCount: models.length,
     storyboardEligible: storyboardModels.map((model) => model.modelName),
     multiImageDefaultResolution: resolveStoryboardVideoResolution(multiImage),
-    multiImage15DefaultResolution: resolveStoryboardVideoResolution(multiImage15),
+    equalPriceFixtureResolution: resolveStoryboardVideoResolution(multiImage15),
     paidCalls: 0,
     networkCalls: 0,
   }));

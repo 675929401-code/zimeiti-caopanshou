@@ -28,7 +28,7 @@ try {
   await context.addInitScript(({origin,token,user,attempt})=>{if(location.origin===origin){localStorage.setItem('auth_token',token);localStorage.setItem('auth_user',JSON.stringify(user));localStorage.setItem(`admin-video-validation:v1:${user.id}:${attempt.proof.model.id}`,JSON.stringify(attempt));}},{origin,token,user:actor.body.user,attempt});
   await context.route('**/*',async route=>{const request=route.request(),url=new URL(request.url());if(!['GET','HEAD'].includes(request.method())){if(url.origin===origin&&url.pathname==='/api/admin/video-models/validation/publish'&&report.uiPublishRequests===0){report.uiPublishRequests++;return route.continue();}return route.abort();}return route.continue();});
   const page=await context.newPage(); await page.goto(origin+'/admin?tab=models',{waitUntil:'load'});
-  const card=page.locator(`[data-model-id="${modelId}"]`);await card.getByRole('button',{name:'真实生成验证',exact:true}).click();
+  const card=page.locator(`[data-model-id="${modelId}"]`);await card.locator('[data-model-more]').click(); await page.locator('[data-model-validate]').click();
   const dialog=page.getByRole('dialog',{name:'视频模型真实验证'});await dialog.getByText('验证生成已完成',{exact:true}).waitFor({timeout:30000});
   const responsePromise=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/admin/video-models/validation/publish'&&response.request().method()==='POST');
   await dialog.getByRole('button',{name:'启用此配置',exact:true}).click();const response=await responsePromise;const published=await response.json();

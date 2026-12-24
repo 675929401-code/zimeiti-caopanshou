@@ -1,5 +1,5 @@
 import {resolveImageResolutionPrice} from "../../lib/image-resolution-pricing";
-import {getVideoResolutionCapabilities} from "../../lib/video-model-capabilities";
+import {getVideoBillingUnit, getVideoResolutionCapabilities} from "../../lib/video-model-capabilities";
 
 export type CommerceModelKind = 'agent' | 'image' | 'video';
 
@@ -8,6 +8,20 @@ type Row = Record<string, unknown>;
 function finiteNonNegative(value: unknown): number | null {
   const number = Number(value);
   return Number.isFinite(number) && number >= 0 ? number : null;
+}
+
+/** Prefer the active pool row over a potentially stale public directory projection.
+ * Older Seedance records carry provider_billing_unit=token alongside a legacy
+ * per_use field. Match the main video catalog before considering fixed prices. */
+function videoQuoteUnit(config: Row, protocol: Row, entry?: Row) {
+  if (protocol.provider_billing_unit === 'token') return 'token';
+  return getVideoBillingUnit({
+    ...config,
+    api_protocol_config: {
+      ...protocol,
+      billing_unit: protocol.billing_unit ?? (entry?.capabilities as Row | undefined)?.billingUnit,
+    },
+  });
 }
 
 /**
@@ -24,14 +38,14 @@ export function commerceModelPricing(
   const protocol = config.api_protocol_config && typeof config.api_protocol_config === 'object'
     ? config.api_protocol_config as Row
     : {};
-  const catalogBillingUnit = String((entry.capabilities as Row | undefined)?.billingUnit || protocol.billing_unit || 'per_use');
-  if (kind === 'video' && catalogBillingUnit === 'token') return { costPrice: null, publicPrice: null, billingUnit: 'token' };
+  const billingUnit = kind === 'video' ? videoQuoteUnit(config, protocol, entry) : 'per_use';
+  if (billingUnit === 'token') return { costPrice: null, publicPrice: null, billingUnit: 'token' };
   const costPrice = finiteNonNegative(config.cost_price ?? config.cost_price_yuan ?? protocol.cost_price);
   const publicPrice = finiteNonNegative(kind === 'agent' ? config.cost_per_use : entry.publicPrice);
   return {
     costPrice,
     publicPrice,
-    billingUnit: kind === 'video' && catalogBillingUnit === 'output_second' ? 'output_second' : 'per_use',
+    billingUnit,
   };
 }
 
@@ -44,7 +58,7 @@ export type CommerceVideoSecondRates = {
 /** Read the same model-pool rates as the main video workbench. */
 export function commerceVideoSecondRates(config: Row): CommerceVideoSecondRates | undefined {
   const protocol = config.api_protocol_config as Row | undefined;
-  if (protocol?.billing_unit !== 'output_second') return undefined;
+  if (!protocol || videoQuoteUnit(config, protocol) !== 'output_second') return undefined;
   if (config.protocol_type !== 'toapis_video') {
     if (!protocol.resolution_prices && !protocol.resolution_cost_prices) return undefined;
     const tiers = getVideoResolutionCapabilities(config);

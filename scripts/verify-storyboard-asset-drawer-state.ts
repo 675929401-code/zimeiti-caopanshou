@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { drawerAssetMatchesSearch, parseDrawerAssetMetadata, summarizeDrawerAssetBatch } from '../src/lib/storyboard-asset-drawer-state';
+import { drawerAssetMatchesSearch, visualAssetCaption, parseDrawerAssetMetadata, summarizeDrawerAssetBatch } from '../src/lib/storyboard-asset-drawer-state';
 
 let checks = 0;
 const test = (name: string, run: () => void) => { run(); checks++; process.stdout.write(`PASS ${name}\n`); };
@@ -17,9 +17,26 @@ test('全部成功摘要正确', () => assert.deepEqual(summarizeDrawerAssetBatc
 test('无预览的返回不能算生成成功', () => assert.deepEqual(summarizeDrawerAssetBatch(1, [{}]), { succeeded: 0, unresolved: 1, unsubmitted: 0 }));
 test('回调多余结果不能超报总数', () => assert.deepEqual(summarizeDrawerAssetBatch(1, [{ previewUrl: 'one' }, { previewUrl: 'extra' }]), { succeeded: 1, unresolved: 0, unsubmitted: 0 }));
 const asset = { name: '女主人', prompt: '三视图', tags: ['蓝衣', '短发'], customCategory: '科普系列' };
+test('发型和衣服可组合搜索', () => assert.equal(drawerAssetMatchesSearch({ name: '晴晴', tags: ['丸子头', '红色'] }, '红色 丸子头'), true));
+test('只匹配发型时不误报衣服', () => assert.equal(drawerAssetMatchesSearch({ name: '晴晴', tags: ['丸子头', '红色'] }, '蓝色 丸子头'), false));
 test('搜索标签', () => assert.equal(drawerAssetMatchesSearch(asset, '蓝衣'), true));
 test('搜索自定义分类', () => assert.equal(drawerAssetMatchesSearch(asset, '科普'), true));
 test('搜索提示词', () => assert.equal(drawerAssetMatchesSearch(asset, '三视图'), true));
 test('不匹配搜索不能混入结果', () => assert.equal(drawerAssetMatchesSearch(asset, '金毛'), false));
 test('缺少旧版元数据仍可搜索', () => assert.equal(drawerAssetMatchesSearch({ name: 'CORGI' }, ' corgi '), true));
+const daily = { role: 'character', name: '云舒 · 卡其短风衣', tags: ['清爽','高马尾','女性','女性'], customCategory: '旅行' };
+test('中文连写和反向检索都能找到同一张图', () => {
+  for (const q of ['女性清爽', '清爽女性', '人物 高马尾', '旅行，女性', '云舒卡其']) assert.ok(drawerAssetMatchesSearch(daily, q), q);
+  assert.equal(drawerAssetMatchesSearch(daily, '男性清爽'), false);
+  assert.equal(drawerAssetMatchesSearch(daily, '宠物'), false);
+});
+test('副标题不重复素材名称和来源', () => {
+  const shirt = { role: 'character', name: '明宇 · 清爽白衬衫', tags: ['男性', '时尚', '短发', '牛仔裤'], customCategory: '男性' };
+  for (const query of ['清爽男性', '男性清爽', '清爽 男性']) assert.ok(drawerAssetMatchesSearch(shirt, query));
+  assert.equal(drawerAssetMatchesSearch(shirt, '清爽女性'), false);
+  assert.equal(visualAssetCaption(shirt), '短发 · 牛仔裤');
+  assert.equal(visualAssetCaption(daily), '高马尾 · 旅行');
+  assert.equal(visualAssetCaption({ role: 'pet', name: '柯基', tags: ['柯基','狗狗','狗狗','短腿犬'] }), '狗狗 · 短腿犬');
+  assert.equal(visualAssetCaption({ role: 'prop', name: '马克杯' }), '物品');
+});
 console.log(JSON.stringify({ passed: true, checks, providerCalls: 0, networkCalls: 0 }));

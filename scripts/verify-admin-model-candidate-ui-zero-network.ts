@@ -1,3 +1,16 @@
+// This verifier exercises payloads without a bundler or a stylesheet loader.
+const { preserveUnchangedVideoEditPayload } = (() => {
+  const previous = require.extensions[".css"];
+  require.extensions[".css"] = () => {};
+  try {
+    return require("../src/components/unified-model-dialog") as typeof import("../src/components/unified-model-dialog");
+  } finally {
+    if (previous) require.extensions[".css"] = previous;
+    else delete require.extensions[".css"];
+  }
+})();
+import { marginFromCostMarkup } from "../src/lib/text-model-pricing";
+import { relayTier } from "../src/lib/suanlicheng-jimeng";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
@@ -32,7 +45,7 @@ function harness(fetcher: (url: string, init?: RequestInit) => unknown) {
     setCandidateSaving: (value: boolean) => state.saves.push(value), setModelSaveError() {},
     setCandidateNotice: (value: Record<string, unknown>) => state.notices.push(value),
     setCandidateUncertain: (value: boolean) => { context.candidateUncertain = value; },
-    setQuickAddBusy() {}, setQuickAddMsg() {}, setDialogModelType() {}, setModelDraft: (value: Record<string, unknown>) => { state.draft = value; },
+    setPasteOpen() {}, setQuickAddText() {}, setQuickAddBusy() {}, setQuickAddMsg() {}, setDialogModelType() {}, setModelDraft: (value: Record<string, unknown>) => { state.draft = value; },
     setModels() {}, setPendingOrderType() {}, setPendingOrders() {}, setOrderSaveState() {}, setTimeout() {},
   });
   for (const name of ["handleSave", "handleDelete", "handleQuickAdd", "savePendingOrder"]) {
@@ -91,18 +104,39 @@ async function main() {
   assert.equal(refresh.context.candidateUncertain, false);
   checks.push("known-saved-candidate-survives-directory-refresh-error");
 
-  const retired = harness(() => response(202, { ...receiptBody, retiredCandidate: true, deleted: false }));
-  await retired.context.handleDelete({ id: "video-fixture", model_type: "video", name: "fixture video" });
-  assert.equal(retired.state.requests[0].method, "DELETE");
-  assert.equal(retired.state.focus, "fixture-release-105");
-  assert.match(String(retired.state.notices.at(-1)?.message), /当前运行模型未删除/u);
-  checks.push("retirement-candidate-not-false-deletion-and-focus");
-  const retiredRefresh = harness(() => response(202, receiptBody));
-  retiredRefresh.context.loadModels = async () => { throw new Error("fixture-retirement-readback-error"); };
-  await retiredRefresh.context.handleDelete({ id: "video-fixture", model_type: "video", name: "fixture video" });
-  assert.equal(retiredRefresh.state.notices.at(-1)?.kind, "staged");
-  assert.equal((retiredRefresh.state.notices.at(-1)?.receipt as { id: string }).id, "fixture-release-105");
-  checks.push("known-retirement-candidate-survives-refresh-error");
+  const retired = harness(() => { throw Error("no directory refresh"); });
+  const target = { id: "video-fixture", model_type: "video", name: "fixture video" };
+  let rows = [target, { ...target, model_type: "drawing" }, { ...target, id: "other" }];
+  let accepted = 0;
+  let finish!: () => void;
+  Object.assign(retired.context, {
+    pendingOrders: [], focusedModel: null, modelRead: { current: 2 },
+    normalizeDisplayText: (name: string) => name, setRemoving() {}, setRemoval() {}, setLoading() {}, setEmptyChannel() {},
+    setModels: (fn: (previous: typeof rows) => typeof rows) => { rows = fn(rows); },
+    removeModelRow: async (args: { id: string; type: string; commit: () => void }) => {
+      assert.equal(args.id, target.id);
+      assert.equal(args.type, "video");
+      accepted++;
+      await new Promise<void>(resolve => { finish = resolve; });
+      args.commit();
+    },
+  });
+  retired.context.confirm = () => false;
+  await retired.context.handleDelete(target);
+  assert.equal(accepted, 0);
+  retired.context.confirm = () => true;
+  const deleting = retired.context.handleDelete(target);
+  await retired.context.handleDelete(target);
+  assert.equal(accepted, 1);
+  assert.equal(rows.length, 3);
+  finish();
+  await deleting;
+  assert.deepEqual(rows.map(row => row.model_type + ":" + row.id), ["drawing:video-fixture", "video:other"]);
+  assert.equal(retired.context.modelRead.current, 3);
+  assert.equal(retired.state.requests.length, 0);
+  assert.equal(retired.state.focus, "");
+  assert.deepEqual(retired.state.saves, [true, false]);
+  checks.push("delete-cancel-single-dispatch-receipt-only-preserves-other-types-no-directory-refresh");
 
   const parsed = harness((_url, init) => {
     const body = JSON.parse(String(init?.body));
@@ -150,7 +184,7 @@ async function main() {
   assert.ok(saveExpression && initialForm);
   const alerts: string[] = [];
   const payloads: Array<Record<string, unknown>> = [];
-  const dialogContext = vm.createContext({ modelType: "video", BILLING_MODES: { video: [{ value: "per_use" }] }, saving: false, saveBlocked: false,
+  const dialogContext = vm.createContext({ restoring: false, avatarUploading: false, reuseSourceId: "", editBaseline: { current: null }, preserveUnchangedVideoEditPayload, marginFromCostMarkup, relayTier, modelType: "video", BILLING_MODES: { video: [{ value: "per_use" }] }, saving: false, saveBlocked: false,
     modelEndpointError: () => null, isEdit: false, apiKeyConfigured: false, model: null, alert: (text: string) => alerts.push(text), onSave: (value: Record<string, unknown>) => payloads.push(value) });
   vm.runInContext(ts.transpileModule(`globalThis.form = ${initialForm.getText(ast)}; globalThis.save = ${saveExpression.getText(ast)};`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, dialogContext);
   Object.assign(dialogContext.form, { api_endpoint: "https://fixture.invalid/v1", model_name: "fixture-video", name: "Fixture", api_key: "not-a-real-key", provider: "fixture", protocol_type: "openai_compatible" });
@@ -165,6 +199,12 @@ async function main() {
   dialogContext.save();
   assert.equal(payloads.length, 1, "EXPLICIT_CONFIRMED_ZERO_REMAINS_VALID");
   assert.equal(payloads[0].cost_price, 0);
+  assert.ok(!("restore_model" in payloads[0]));
+  Object.assign(dialogContext, { restoring: true, model: { updated_at: "2026-12-11T00:00:00Z" } });
+  dialogContext.save();
+  assert.equal(payloads[1].restore_model, true);
+  assert.equal(payloads[1].restore_updated_at, dialogContext.model.updated_at);
+  checks.push("explicit-restore-with-physical-revision");
   assert.doesNotMatch(dialogSource, /保存后自动启用/u);
   checks.push("unknown-cost-empty-explicit-zero-and-protocol-choice-contract");
   const report = { passed: true, actualProductionHandlers: true, checks, providerCalls: 0, databaseWrites: 0, networkCalls: 0 };

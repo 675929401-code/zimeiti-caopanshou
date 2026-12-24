@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import { chooseHomeAgents, navigationOverflow, validHome } from "../src/lib/home-selection";
+
+const agents = Array.from("abcdefghi", (id, i) => ({ id, group: Math.floor(i / 3).toString() }));
+const category = (agent: typeof agents[number]) => agent.group;
+const choose = (ids: string[], n = 6) => chooseHomeAgents(agents, category, ids, n).map(a => a.id).join("");
+assert.equal(choose([]), "adgbce");
+assert.equal(choose(["blocked", "c", "c", "b", "a", "e"]), "cbadge");
+assert.equal(choose(["i", "unknown"], 1), "i");
+assert.equal(choose(["none"], 0), "");
+assert.deepEqual(chooseHomeAgents([], category, ["i"], 8), []);
+assert.equal(agents.map(a => a.id).join(""), "abcdefghi");
+assert.equal(validHome("studio"), "studio");
+assert.equal(validHome("library"), "library");
+assert.equal(validHome("admin"), undefined);
+assert.equal(validHome(null), undefined);
+assert.equal(navigationOverflow(806, 765, 829), false, "hide controls when the full rail can fit the items");
+assert.equal(navigationOverflow(806, 829, 829), false);
+assert.equal(navigationOverflow(831, 765, 829), false);
+assert.equal(navigationOverflow(840, 765, 829), true);
+assert.equal(navigationOverflow(850, 800), true);
+console.log("Homepage selection and overflow checks passed");

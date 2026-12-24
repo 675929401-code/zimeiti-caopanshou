@@ -29,6 +29,35 @@ async function main(){
  store.transaction(()=>{for(let i=0;i<505;i++)store.put('jobs','old-screen-'+i,owner,{status:'succeeded'});});
  assert.equal(capacity.memberJobCapacity(owner).requiresReconciliation,true);
  assert.equal(capacity.memberJobCapacity('other-member').full,false);
+ // Old reconciliation records must not disable new conversations. Capacity
+ // for real work, unrelated media operations and administrative tests stays intact.
+ const chatOwner='test-member-chat', otherOwner='other-member-chat';
+ const chat=capacity.capacityScope('director.alien-tutor');
+ assert.equal(chat,'member-chat');
+ assert.equal(capacity.capacityScope('agent.chat'),chat);
+ assert.equal(capacity.capacityScope('video.generate'),'member');
+ assert.equal(capacity.capacityScope('detail-set.analyze'),'member');
+ assert.equal(capacity.capacityScope('director.alien-tutor',true),'admin-canary');
+ for(const id of pendingIds)store.put('jobs','chat-'+id,chatOwner,{status:'unknown'});
+ const snapshot=()=>store.db().prepare("SELECT id,value,updated FROM records WHERE owner=? AND bucket='jobs' AND json_extract(value,'$.status')='unknown' ORDER BY id").all(chatOwner);
+ const original=snapshot();
+ assert.equal(original.length,3);
+ assert.deepEqual(capacity.memberJobCapacity(chatOwner,chat),{full:false,requiresReconciliation:false});
+ assert.doesNotThrow(()=>capacity.assertMemberJobCapacity(chatOwner,'fresh',chat));
+ const reconciliationError=(error:unknown)=>error instanceof capacity.MemberJobCapacityError
+   && error.requiresReconciliation && error.message==='请先在最近任务中查看未完成的生成。';
+ assert.throws(()=>capacity.assertMemberJobCapacity(chatOwner,'media','member'),reconciliationError);
+ for(const status of ['running','processing'])store.put('jobs','chat-'+status,chatOwner,{status});
+ assert.doesNotThrow(()=>capacity.assertMemberJobCapacity(chatOwner,'last-slot',chat));
+ for(const status of ['queued','saving']){
+   store.put('jobs','chat-third',chatOwner,{status});
+   assert.deepEqual(capacity.memberJobCapacity(chatOwner,chat),{full:true,requiresReconciliation:false});
+   assert.throws(()=>capacity.assertMemberJobCapacity(chatOwner,'overflow',chat),/未结束/);
+   assert.doesNotThrow(()=>capacity.assertMemberJobCapacity(otherOwner,'overflow',chat));
+ }
+ store.db().prepare('INSERT INTO requests VALUES(?,?,?)').run(chatOwner+':already-created','fingerprint','chat-third');
+ assert.doesNotThrow(()=>capacity.assertMemberJobCapacity(chatOwner,'already-created',chat));
+ assert.deepEqual(snapshot(),original);
  assert.deepEqual(await detail.confirmDetailSet(owner,generateQuote.id),confirmed);
  await detail.advanceDetailSet(owner,generation.id);
  const paused=detail.readDetailSet(owner,generation.id);
@@ -42,8 +71,8 @@ async function main(){
  assert.deepEqual(released.references,paused.references);
  assert.equal(detail.publicDetailSet(released).runs[0].status,'ended');
  const nextQuote=await detail.quoteDetailSet(owner,generation.id,released.revision,'generate');
- assert.match(nextQuote.submissionHold||'',/待核对/);
- await assert.rejects(detail.confirmDetailSet(owner,nextQuote.id),/待核对/);
+ assert.equal(nextQuote.submissionHold,'请先在最近任务中查看未完成的生成。');
+ await assert.rejects(detail.confirmDetailSet(owner,nextQuote.id),reconciliationError);
  assert.equal(detail.readDetailSet(owner,generation.id).activeRunId,undefined);
  for(const id of pendingIds)assert.equal(store.get<{status:string}>('jobs',id,owner)?.status,'unknown');
  for(const id of pendingIds)store.put('jobs',id,owner,{id,owner,status:'processing'});

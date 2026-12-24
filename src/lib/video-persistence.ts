@@ -239,8 +239,14 @@ export async function persistVideoFromUrl(
       options,
     );
   }
-  if (["suanlicheng_video", "gaorui_video"].includes(String(options?.providerProtocol))) {
-    const media = options?.providerProtocol === "gaorui_video"
+  // Reuse the credential-scoped, complete MP4 reader for the exact original
+  // LConAI task only. Never attach channel credentials to a returned CDN URL.
+  const lconaiContent = options?.providerProtocol === "newapi_video"
+    && options.trustedProviderResultHostname === "n.lconai.com"
+    && /^task_[a-z0-9]{32}$/i.test(String(options.providerTaskId))
+    && videoUrl === `https://n.lconai.com/v1/videos/${options.providerTaskId}/content`;
+  if (lconaiContent || ["suanlicheng_video", "gaorui_video"].includes(String(options?.providerProtocol))) {
+    const media = lconaiContent || options?.providerProtocol === "gaorui_video"
       ? await readGaoruiVideoProviderResult({ resultUrl: videoUrl, providerEndpoint: String(options.providerEndpoint || ""), providerApiKey: String(options.providerApiKey || ""), providerTaskId: options.providerTaskId, trustedProviderResultHostname: options.trustedProviderResultHostname })
       : await readVideoProviderResult(videoUrl, String(options?.providerEndpoint || ""), String(options?.providerApiKey || ""));
     const result = await storageManager.upload(media.buffer, `${taskId}.mp4`, media.contentType, {

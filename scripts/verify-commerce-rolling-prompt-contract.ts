@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {composeShotBrief} from '../src/commerce/shared/direct-video-brief';
 import {compileSegmentPrompt,parseStructuredRollingPrompt,planSegments,sliceStructuredRollingPrompt} from '../src/commerce/server/rolling-video';
 
 const native=[4,5,6,7,8,9,10,11,12,13,14,15];
@@ -7,7 +8,9 @@ assert.deepEqual(planSegments(60,native),[15,15,15,15]);
 assert.deepEqual(planSegments(70,native),[14,14,14,14,14]);
 const segments=planSegments(80,native);
 assert.deepEqual(segments,[14,14,13,13,13,13]);
-assert.equal(planSegments(81,native),null);
+assert.deepEqual(planSegments(81,native),[14,14,14,13,13,13]);
+assert.deepEqual(planSegments(90,native),Array(6).fill(15));
+assert.equal(planSegments(91,native),null);
 
 const boundaries=[0,14,28,41,54,67,80];
 const source=[
@@ -57,4 +60,22 @@ assert.match(prompts.at(-1)!,/这是最后一段/u);
 const fallback=compileSegmentPrompt('普通自由提示词',1,2,0,10,20,false,false);
 assert.match(fallback,/普通自由提示词/u);
 
-console.log(JSON.stringify({passed:75,networkCalls:0,databaseWrites:0,walletCalls:0,providerCalls:0,segments,semanticSlices:prompts.length,tailFrameOpeningFrameLimit:5}));
+const brief=composeShotBrief({prompt:'商品收纳盒展示',duration:90,generateAudio:false,references:[]});
+const last=compileSegmentPrompt(brief,6,6,75,90,90,false,true,false);
+assert.match(last,/0–15秒  承接上段动作/u);
+assert.doesNotMatch(last,/0–18秒|声音必须延续|真实带货口播/u);
+assert.match(last,/全片无声/u);
+const crossing='外观锁定\n0–20秒  展示。画外音“打开蓝色盖子收好”\n20–30秒  收尾\n禁止字幕';
+const first=compileSegmentPrompt(crossing,1,2,0,10,30);
+const second=compileSegmentPrompt(crossing,2,2,10,30,30);
+assert.match(first,/画外音“打开蓝色”/u);
+assert.doesNotMatch(first,/收尾|盖子收好/u);
+assert.match(second,/画外音“盖子收好”\n10–20秒  收尾\n禁止字幕/u);
+assert.doesNotMatch(second,/打开蓝色/u);
+const joined=source.replace('SHOT_1','{旁白：一二三四五六七八}');
+assert.match(compileSegmentPrompt(joined,2,6,7,28,80,true,true),/\{旁白：五六七八\}/u);
+assert.doesNotMatch(compileSegmentPrompt(source,2,6,14,28,80,true,true,false),/声音必须延续/u);
+const fragment='0-3秒  保留原文\n其他意见';
+assert.ok(compileSegmentPrompt(fragment,1,2,0,10,20).includes(fragment));
+
+console.log(JSON.stringify({passed:87,networkCalls:0,databaseWrites:0,walletCalls:0,providerCalls:0,segments,semanticSlices:prompts.length,tailFrameOpeningFrameLimit:5}));

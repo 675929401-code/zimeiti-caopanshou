@@ -1,3 +1,6 @@
+import { sealWorkspaceVideo, workspaceVideoEnabled } from "@/lib/server/workspace-video-envelope";
+import { suanlichengBalanceInsufficient } from "@/lib/server/suanlicheng-balance";
+import { isSecureSkillWan3Dashscope } from "@/lib/video-secure-skill-wan3-dashscope";
 import { resolveNativeAiImageInput } from "@/lib/server/native-main-media";
 import { STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
 import { authorizeStoryboardVideoSubmission } from "@/lib/server/storyboard-video-submission-access";
@@ -572,6 +575,7 @@ export async function POST(req: NextRequest) {
     // may reuse the client request key; no provider submission occurs here.
     const tokenRequestPayloadHash = buildVideoRequestFingerprint({ tokenRequestBody: nativeInvocation ? nativeRawWire : body });
     let hasPriorWorkspaceRequest = false;
+    let hasExistingVideoRequest = false;
     if (typeof client_request_id === "string" && client_request_id.trim()) {
       const { data: prior, error: priorError } = await getSupabaseAdminClient().from("video_tasks")
         .select("id,model_id,task_id_external,status,billing_state,billing_unit,billing_token_quote,billing_reserved_yuan,price_charged,resolution,duration_seconds,task_label,batch_id,client_request_id")
@@ -583,6 +587,7 @@ export async function POST(req: NextRequest) {
       if (videoPageOnly && prior && !await isOwnedVideoPageTask(userId, prior)) {
         return NextResponse.json({ error: "该原请求属于其他工作台，请从原入口查询", error_code: "VIDEO_REQUEST_IDEMPOTENCY_CONFLICT", task_submitted: null }, { status: 409 });
       }
+      hasExistingVideoRequest = Boolean(prior);
       hasPriorWorkspaceRequest = needsWorkspaceQuote && Boolean(prior);
       if (prior?.billing_unit === "token") {
         const quote = prior.billing_token_quote as Record<string, unknown> | null;
@@ -771,6 +776,20 @@ export async function POST(req: NextRequest) {
     const selectedProtocolConfig = selectedModel.api_protocol_config && typeof selectedModel.api_protocol_config === "object"
       ? selectedModel.api_protocol_config as Record<string, unknown>
       : {};
+    // The main video checkout quotes output only. A source-metered request must
+    // use the commerce checkout, which measures the owned clip before quoting.
+    const needsMeteredReference = selectedModel.protocol_type === 'toapis_video'
+      && (selectedModel.model_name === 'happywan' || selectedModel.model_name === 'happywan-prime');
+    if (source_video_url && (needsMeteredReference || (selectedProtocolConfig.bills_input_video_seconds === true
+        && isSecureSkillWan3Dashscope(selectedModel)))) {
+      return NextResponse.json({
+        error: hasPriorWorkspaceRequest ? "此请求已有任务，请在历史中核对原单，避免重复提交。"
+          : "此模型需要合计原片和输出时长。请在带货创作的 AI 视频或视频复刻中上传原片并确认报价。",
+        error_code: "VIDEO_SOURCE_REQUIRES_COMMERCE_QUOTE",
+        task_submitted: hasPriorWorkspaceRequest ? null : false,
+        retryable: false,
+      }, { status: 422 });
+    }
     const operatorAdmission = videoOperatorSubmissionAdmission(selectedProtocolConfig, selectedModel);
     if (!operatorAdmission.ready) {
       return NextResponse.json({
@@ -1118,7 +1137,6 @@ export async function POST(req: NextRequest) {
         task_submitted: false,
       }, { status: parameterGuardedProtocol ? 422 : 400 });
     }
-    const targetDuration = requestedDuration;
     const videoTiming = requestedTiming;
     const configuredDurations = Array.isArray(selectedProtocolConfig.duration_options)
       ? selectedProtocolConfig.duration_options.map(Number).filter((value) => Number.isFinite(value) && value > 0)
@@ -1457,6 +1475,12 @@ export async function POST(req: NextRequest) {
       model_name: selectedModel.model_name || selectedModel.id,
       api_protocol_config: selectedModel.api_protocol_config || undefined,
     };
+    if (!hasExistingVideoRequest && await suanlichengBalanceInsufficient(channelConfig, providerApiKey, selectedCostPrice)) {
+      return NextResponse.json({
+        error: "当前渠道额度不足，请更换渠道或联系管理员。本次未提交生成，也未扣费。",
+        error_code: "CHANNEL_QUOTA_UNAVAILABLE", retryable: false, task_submitted: false,
+      }, { status: 409 });
+    }
     // Freeze all non-secret routing data before reservation. The original
     // credential reference is captured, never the resolved provider secret.
     const routingSnapshot = buildVideoRoutingSnapshot(selectedModel as Record<string, unknown>);
@@ -1779,7 +1803,13 @@ export async function POST(req: NextRequest) {
       adapterVersion: `video-adapter:${channelConfig.protocol_type}:v1`,
       providerPayload: nativeInvocation ? nativeRawWire : dispatch || (generatedInputs.typed.size ? { ...adapterParams, imageUrl: generatedImageUri || adapterParams.imageUrl, lastFrameUrl: generatedInputs.typed.has("last_frame_url") ? last_frame_url : adapterParams.lastFrameUrl, referenceImageUrl: generatedInputs.typed.has("reference_image_url") ? reference_image_url : adapterParams.referenceImageUrl, imageUrls: effectiveReferenceImageUrls.map((url, index) => generatedInputs.typed.has(`reference_image_urls[${index}]`) ? referenceImageUrls[index] : url) } : adapterParams),
     });
+    const workspacePayload = needsWorkspaceQuote && !dispatch && !personAssetAdmission.required
+      && !nativeInvocation && !adminValidation && workspaceVideoEnabled()
+      ? sealWorkspaceVideo({ taskIdInternal, userId, requestFingerprint },
+          { params: adapterParams, storyboard: storyboardOnly })
+      : undefined;
     const reservation = await reserveVideoGenerationTask({
+      workspacePayload,
       dispatch,
       taskIdInternal,
       userId,
@@ -1840,6 +1870,14 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (workspacePayload) {
+      return NextResponse.json({
+        task_id: taskIdInternal, business_task_id: taskIdInternal, model_id, model_name: channelConfig.name,
+        status: "queued", processing_stage: "queued", target_duration: videoTiming.target,
+        resolution: selectedResolution, price, ...tokenPendingFinancials,
+        message: "已加入后台队列，关闭页面后仍会继续处理，可在历史记录中查看。",
+      }, { status: 202 });
+    }
     if (dispatch) {
       startDigitalVideoQueueWorker();
       return NextResponse.json({task_id:taskIdInternal,business_task_id:taskIdInternal,model_id,
@@ -1857,7 +1895,10 @@ export async function POST(req: NextRequest) {
     try {
       providerAdmissionLease = await acquireProviderAdmission({
         provider: String(selectedModel.provider || "unknown"),
-        channel: String(selectedModel.id || selectedModel.api_endpoint || "unknown"),
+        channel: String(channelConfig.api_endpoint || selectedModel.id || "unknown"),
+        memberId: userId,
+        signal: req.signal,
+        videoTask: taskIdInternal,
         model: String(selectedModel.model_name || selectedModel.name || selectedModel.id || "unknown"),
       });
       const executionParams = personAssetAdmission.required
@@ -1933,7 +1974,14 @@ export async function POST(req: NextRequest) {
             error: errorMessage,
           };
     } finally {
-      await providerAdmissionLease?.release().catch(() => undefined);
+      if (providerAdmissionLease) {
+        if (result?.error && classifyVideoProviderError(result.error, channelConfig.name).code === "CHANNEL_RATE_LIMITED") {
+          await providerAdmissionLease.cooldown?.();
+        }
+        // A pending or ambiguous paid job still consumes upstream capacity.
+        await providerAdmissionLease.release(providerRequestDispatched && result?.status !== "failed")
+          .catch(() => console.warn("[Video] admission release not confirmed"));
+      }
     }
 
     if (!result.taskId && !result.videoUrl && result.status !== "failed"

@@ -23,6 +23,7 @@ export type DurableVoiceHistoryRow = {
   user_id: string;
   phase: string;
   model_id: string;
+  price_snapshot?: JsonObject | null;
   charge_credits: number | string;
   refunded_credits: number | string;
   billing_exempt?: boolean;
@@ -134,6 +135,8 @@ export function mapDurableVoiceHistoryRow(
   const chargedCredits = Math.max(0, finiteNumber(row.charge_credits));
   const refundedCredits = Math.max(0, finiteNumber(row.refunded_credits));
   const charged = Math.max(0, chargedCredits - refundedCredits);
+  const voiceWallet = row.price_snapshot?.voiceWallet === 'cash' ? 'cash' : 'credits';
+  const rate = voiceWallet === 'cash' ? finiteNumber(row.price_snapshot?.creditsPerYuan) : 1;
   const billingState: NonNullable<VoiceGeneration["billingState"]> = row.billing_exempt === true && chargedCredits === 0
     ? "exempt"
     : chargedCredits === 0 && refundedCredits === 0
@@ -168,6 +171,12 @@ export function mapDurableVoiceHistoryRow(
     outputDuration: status === "success"
       ? Math.max(0, finiteNumber(responseData.duration, legacySnapshot?.outputDuration || 0)) || undefined
       : undefined,
+    ...(status === 'success' && billing.unit === '千字符' && finiteNumber(billing.charCount) > 0
+      ? { billableCharacters: finiteNumber(billing.charCount) } : {}),
+    ...(status === 'success' && billing.unit === '分钟' && finiteNumber(responseData.originalDuration) > 0
+      ? { billedSeconds: finiteNumber(responseData.originalDuration) } : {}),
+    ...(status === 'success' && finiteNumber(responseData.originalDuration) > 0
+      ? { originalDuration: finiteNumber(responseData.originalDuration) } : {}),
     outputStorageKey: asset?.storage_key,
     outputAssetId: asset?.id,
     ...(status === 'success' && asset ? { artifacts: readVoiceArtifacts(responseData.artifacts) } : {}),
@@ -179,6 +188,7 @@ export function mapDurableVoiceHistoryRow(
     emotion: emotion(snapshot.emotion || legacySnapshot?.emotion),
     engine: engine(snapshot.engine || legacySnapshot?.engine),
     cost: charged,
+    ...(row.price_snapshot?.voiceWallet && rate > 0 ? {voiceWallet, voicePayment: charged / rate, voiceRefund: refundedCredits / rate} : {}),
     status,
     terminalState: durableState,
     billingState,

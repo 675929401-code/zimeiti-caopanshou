@@ -34,8 +34,8 @@ const AUTH_COPY: Record<PublicAuthKind, {
   },
   recover: {
     eyebrow: "找回访问权限",
-    title: "先验证邮箱，再设置新密码",
-    description: "使用注册邮箱的验证码登录，再到个人中心修改密码。",
+    title: "用邮箱验证码登录",
+    description: "忘记密码时，可使用绑定邮箱的验证码登录。已有密码的账号修改密码需要验证旧密码。",
     note: "请使用注册时填写的邮箱。",
     initialMode: "email",
   },
@@ -108,7 +108,7 @@ export function PublicAuthPage({
         {kind === "recover" && (
           <p className={styles.recoverHint}>
             <KeyRound size={15} aria-hidden="true" />
-            邮箱登录成功后会进入“个人中心 → 修改密码”。
+            登录后会进入个人中心。如需重置已忘记的密码，请联系平台客服。
           </p>
         )}
       </section>

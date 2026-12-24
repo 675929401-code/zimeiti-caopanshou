@@ -72,7 +72,7 @@ export function IntegrationSettingsAdminTab({
                   <div className="mb-4 p-3 rounded-lg border border-[var(--brand)]/20 bg-[var(--brand)]/5 text-xs space-y-3">
                     <p className="text-[var(--foreground)] font-medium text-sm">你是哪种开发方式？</p>
                     <div className="flex gap-2.5">
-                      <span className="shrink-0 w-6 h-6 rounded-full bg-[var(--brand)] text-[var(--foreground)] text-xs flex items-center justify-center font-bold">A</span>
+                      <span className="shrink-0 w-6 h-6 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] text-xs flex items-center justify-center font-bold">A</span>
                       <div>
                         <span className="text-[var(--foreground)] font-medium">coze.cn 平台搭建</span>
                         <div className="text-[var(--secondary-foreground)] mt-0.5">
@@ -81,7 +81,7 @@ export function IntegrationSettingsAdminTab({
                       </div>
                     </div>
                     <div className="flex gap-2.5">
-                      <span className="shrink-0 w-6 h-6 rounded-full bg-[var(--brand)] text-[var(--foreground)] text-xs flex items-center justify-center font-bold">B</span>
+                      <span className="shrink-0 w-6 h-6 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] text-xs flex items-center justify-center font-bold">B</span>
                       <div>
                         <span className="text-[var(--foreground)] font-medium">code.coze.cn 扣子编程搭建</span>
                         <div className="text-[var(--secondary-foreground)] mt-0.5">

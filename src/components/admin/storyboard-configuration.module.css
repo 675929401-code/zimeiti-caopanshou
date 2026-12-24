@@ -1,8 +1,8 @@
 .headerGroup {
-  --story-ink: #172138;
-  --story-accent: #554184;
-  --story-light: #f2edf9;
-  --story-line: #e2dceb;
+  --story-ink: var(--foreground);
+  --story-accent: var(--primary);
+  --story-light: var(--accent);
+  --story-line: var(--border);
   display: grid;
   gap: 14px;
   margin-bottom: 20px;

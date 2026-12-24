@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { dismissReminder, dismissedReminders } from "@/lib/dismissed-reminders";
+import { useDeferToolNotifications } from "@/hooks/use-defer-tool-notifications";
 import {
   AlertTriangle,
   Bell,
@@ -280,7 +282,8 @@ export function AnnouncementBell({ onClick, unread }: { onClick: () => void; unr
 export function AnnouncementPopup() {
   const router = useRouter();
   const pathname = usePathname();
-  const hideCornerReminder = pathname === "/announcements" || pathname === "/profile";
+  const deferReminder = useDeferToolNotifications(pathname);
+  const hideCornerReminder = deferReminder || pathname === "/announcements" || pathname === "/profile";
   const { state } = useApp();
   const userId = state.auth.user?.id ? String(state.auth.user.id) : "";
   const token = state.auth.token || "";
@@ -352,7 +355,10 @@ export function AnnouncementPopup() {
   const closeReader = useCallback((recordClose = true) => {
     const available = announcementsRef.current;
     const selected = available.find((item) => deliveryKey(item) === readerDeliveryRef.current && !isRead(item));
-    if (recordClose && selected) recordAnalytics(selected, "close", token);
+    if (recordClose && selected) {
+      recordAnalytics(selected, "close", token);
+      dismissReminder("announcement", userId, dismissedRemindersRef.current, deliveryKey(selected));
+    }
     const pending = available.find((item) => deliveryKey(item) === onlineToastKeyRef.current && !isRead(item));
     readerDeliveryRef.current = null;
     readerOpenRef.current = false;
@@ -360,7 +366,7 @@ export function AnnouncementPopup() {
     setActionError("");
     releaseAppDialog("announcement");
     queueToast(pending || (selected && !dismissedRemindersRef.current.has(deliveryKey(selected)) ? selected : nextReminder(available)));
-  }, [nextReminder, queueToast, token]);
+  }, [nextReminder, queueToast, token, userId]);
 
   const openReader = useCallback((
     announcementId?: string | null,
@@ -390,6 +396,7 @@ export function AnnouncementPopup() {
     if (sessionIdentity !== previousSessionIdentityRef.current) return false;
     if (pathname !== "/" || state.view !== "marketplace" || sessionStorage.getItem("entered_app") !== "1") return false;
     const candidate = latestMarketplaceNotice(items);
+    if (candidate && dismissedRemindersRef.current.has(deliveryKey(candidate))) return false;
     return Boolean(candidate && !isRead(candidate) && !readerOpenRef.current && tryShowLoginNotification(
       sessionIdentity,
       deliveryKey(candidate),
@@ -456,6 +463,7 @@ export function AnnouncementPopup() {
         : items.find((announcement) => (
           !isRead(announcement)
           && !knownDeliveryKeysRef.current.has(deliveryKey(announcement))
+          && !dismissedRemindersRef.current.has(deliveryKey(announcement))
         )) || null;
       initializedRef.current = true;
       knownDeliveryKeysRef.current = new Set(items.map(deliveryKey));
@@ -517,11 +525,11 @@ export function AnnouncementPopup() {
     knownDeliveryKeysRef.current = deliverySession.knownDeliveryKeys;
     automaticImpressionsRef.current = new Set();
     openedDetailsRef.current.clear();
-    dismissedRemindersRef.current = new Set();
+    dismissedRemindersRef.current = dismissedReminders("announcement", userId);
     confirmedReadsRef.current.clear();
     cursorRef.current = "";
     setReadingId(null);
-  }, [queueToast, sessionIdentity]);
+  }, [queueToast, sessionIdentity, userId]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -756,7 +764,7 @@ export function AnnouncementPopup() {
           description={onlineToastAnnouncement.summary || onlineToastAnnouncement.content}
           onOpen={() => openReader(onlineToastAnnouncement.id)}
           onDismiss={() => {
-            dismissedRemindersRef.current.add(deliveryKey(onlineToastAnnouncement));
+            dismissReminder("announcement", userId, dismissedRemindersRef.current, deliveryKey(onlineToastAnnouncement));
             recordAnalytics(onlineToastAnnouncement, "close", token);
             queueToast(null);
           }}

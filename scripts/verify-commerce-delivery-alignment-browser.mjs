@@ -243,17 +243,35 @@ async function verifyRemixEntries(context, report) {
   await page.getByRole('button', { name: '批量剪辑', exact: true }).click();
   await page.waitForURL(url => url.searchParams.get('mode') === 'batch');
   await page.locator('[aria-label="爆款视频二创工作台"]').waitFor();
-  await page.goto(origin + '/commerce/canvas');
-  await page.getByRole('button', { name: '播放视频教程 2', exact: true }).click();
-  await page.getByRole('button', { name: '操作步骤' }).click();
-  await page.getByRole('button', { name: '打开智能编导' }).click();
-  await waitForShots();
-  await waitForProject();
+  // The lesson opens a separate editor. Hold the canvas list so a fast response
+  // cannot hide a dependency on canvas ownership or a timing race.
+  let resumeList;
+  const pendingList = new Promise(resolve => { resumeList = resolve; });
+  const listRequested = page.waitForRequest(request =>
+    request.method() === 'GET' && new URL(request.url()).pathname === '/api/commerce/canvases');
+  await page.route('**/api/commerce/canvases', async route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    await pendingList;
+    await route.fulfill({ json: { ownerId: 'lesson-fixture', canvases: [] } });
+  });
+  try {
+    await page.goto(origin + '/commerce/canvas');
+    await page.getByRole('button', { name: '播放视频教程 2', exact: true }).click();
+    await page.getByRole('button', { name: '操作步骤' }).click();
+    await listRequested;
+    await page.getByRole('button', { name: '打开智能编导' }).click();
+    await waitForShots();
+    await waitForProject();
+  } finally {
+    resumeList();
+  }
   assert.ok(opens.length >= 2 && opens.every(body => body.action === 'open-reference' && body.approach === 'shots'));
   await page.goto(origin + '/commerce/toolbox/hot-video-remix');
-  await page.getByRole('textbox', { name: '深度复刻补充说明' }).waitFor();
+  await page.locator('[aria-label="爆款视频二创工作台"]').waitFor();
   assert.equal(new URL(page.url()).search, '');
-  report.remixNavigation = { passed: true, homepage: 'shots', canvasLesson: 'shots', batch: true, legacyDepth: true };
+  await page.goto(origin + '/commerce/toolbox/depth-video-clone');
+  await page.getByRole('textbox', { name: '深度复刻补充说明' }).waitFor();
+  report.remixNavigation = { passed: true, homepage: 'shots', canvasLesson: 'shots', slowCanvasList: true, batch: true, defaultBatch: true, dedicatedDepth: true };
   await page.close();
 }
 

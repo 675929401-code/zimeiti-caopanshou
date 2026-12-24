@@ -1,5 +1,7 @@
 "use client";
 
+import { useSquare } from "@/components/square-navigation";
+import { requestedHome, useDesktopHome } from "@/components/home-catalog";
 import { useApp } from "@/contexts/app-context";
 import { forgetEnteredApp, rememberEnteredApp, useInitialEnteredApp } from "@/components/entered-app-cookie";
 import { LandingPage } from "@/components/landing-page";
@@ -104,10 +106,11 @@ export default function Home() {
 }
 
 function HomeContent() {
-  const { state, dispatch, fetchAgents, checkAuth } = useApp();
+  const { state, dispatch, fetchAgents, checkAuth, selectConversation } = useApp();
   const { navigationMenu, status: permissionStatus, snapshot: permissionSnapshot } = useMemberPermissions();
   const scopedRouter = useAppScopedRouter();
-  const isMobile = useIsMobile();
+  const phone = usePhoneViewport();
+  const isMobile = useIsMobile(state.auth.isAuthenticated && !state.editMode && !phone ? 768 : 1024);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeMenuButton = useRef<HTMLButtonElement>(null);
@@ -209,7 +212,7 @@ function HomeContent() {
 
   useEffect(() => {
     const shouldShowMarketplace = consumeSecondaryPageReturn();
-    if (shouldShowMarketplace) {
+    if (shouldShowMarketplace || requestedHome()) {
       dispatch({ type: "SET_ACTIVE_VIEW", payload: "marketplace" });
       setReturnedFromSecondaryPage(true);
     }
@@ -229,6 +232,11 @@ function HomeContent() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [dispatch, returnedFromSecondaryPage]);
+
+  // Layout deep links wait for the same session verification as a normal visit.
+  useEffect(() => {
+    if (requestedHome() && !enteredApp) void checkAuth();
+  }, [enteredApp, checkAuth]);
 
   const handleEnterApp = useCallback(() => {
     sessionStorage.setItem("entered_app", "1");
@@ -337,11 +345,29 @@ function HomeContent() {
     if (isMobile) setSidebarOpen(false);
   }, [isMobile]);
 
+  const enteredFromLink = useRef(false);
+  useEffect(() => {
+    if (enteredFromLink.current || !state.auth.isAuthenticated || !requestedHome()) return;
+    enteredFromLink.current = true;
+    if (!enteredApp) handleEnterApp();
+    else dispatch({ type: "SET_ACTIVE_VIEW", payload: "marketplace" });
+  }, [state.auth.isAuthenticated, enteredApp, handleEnterApp, dispatch]);
+
   const activeView = returnedFromSecondaryPage ? "marketplace" : state.view;
-  const phone = usePhoneViewport();
   const phoneChat = phone && activeView === "chat" && enteredApp;
   const shell = useRef<HTMLDivElement>(null);
   const memberId = state.auth.user?.id;
+  const desktopHome = useDesktopHome(memberId);
+  const home = !isMobile && !state.editMode && state.auth.isAuthenticated ? desktopHome : undefined;
+  const square = useSquare(Boolean(home && enteredApp && (activeView === "chat" || activeView === "marketplace")), activeView === "chat");
+  // Resolve an independent window only against this authenticated account's own conversations.
+  useEffect(() => {
+    if (!memberId || !enteredApp || !authCheckSettled || returnedFromSecondaryPage) return;
+    const id = new URLSearchParams(window.location.hash.slice(1)).get("conversation");
+    if (!id || !state.conversations.some(c => c.id === id)) return;
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+    selectConversation(id);
+  }, [memberId, enteredApp, authCheckSettled, state.conversations, selectConversation, returnedFromSecondaryPage]);
   const storyboardPreparedFor = useRef<string | null>(null);
   const canPrepareStoryboard = Boolean(memberId && state.auth.isAuthenticated && authCheckSettled
     && permissionStatus === "ready" && permissionSnapshot && permissionSnapshot.userId === memberId
@@ -402,10 +428,10 @@ function HomeContent() {
   const chatTitle = conversation?.agentName || "智能体对话";
   const phoneCatalog = phone && (activeView === "marketplace" || (phoneChat && !!memberId && visitedCatalogOwner === memberId));
   const sidebarBaseWidth = state.sidebarWidth || 300;
-  const desktopSidebarWidth = sidebarBaseWidth + (!isMobile ? DESKTOP_SIDEBAR_EXTRA_WIDTH : 0);
+  const desktopSidebarWidth = home ? sidebarBaseWidth - 12 : sidebarBaseWidth + (!isMobile ? DESKTOP_SIDEBAR_EXTRA_WIDTH : 0);
 
   // 桌面端侧边栏折叠状态
-  const isSidebarCollapsed = !isMobile && state.sidebarCollapsed;
+  const isSidebarCollapsed = !isMobile && (square?.historyAuto ?? state.sidebarCollapsed);
   // ── 入口守卫：sessionStorage entered_app 标记 ──
   // 未标记 entered_app → 始终显示首页 LandingPage（平台介绍 + 登录入口）
   // 已标记 entered_app → 显示应用主体（marketplace/chat 按状态恢复）
@@ -419,7 +445,7 @@ function HomeContent() {
   }
 
   return (
-    <div ref={shell} data-phone-chat={phoneChat || undefined} className="app-shell h-screen overflow-clip bg-[var(--background)]">
+    <div ref={shell} data-square={square ? square.chat ? "chat" : "gallery" : undefined} data-expanded={square?.prefs.expanded || undefined} data-home-layout={square ? undefined : home?.layout} data-home-collapsed={isSidebarCollapsed || undefined} data-phone-chat={phoneChat || undefined} className="app-shell h-screen overflow-clip bg-[var(--background)]">
       {/* 移动端汉堡菜单按钮 */}
       {isMobile && (
         <header className="compact-workbench-header" inert={sidebarOpen}>
@@ -443,26 +469,27 @@ function HomeContent() {
             "transition-all duration-500 ease-in-out",
             isSidebarCollapsed ? "-translate-x-full" : "translate-x-0"
           )}
+          inert={!square && isSidebarCollapsed}
           style={{ width: `${desktopSidebarWidth}px` }}
         >
           <div className="h-full relative">
-            <FeatureErrorBoundary moduleName="侧边导航栏">
-              <AppSidebar onNavigate={handleSidebarNavigate} />
+            <FeatureErrorBoundary moduleName="侧边导航栏" variant={square ? "inline" : "fill"}>
+              <AppSidebar square={square} compact={!!home} onNavigate={handleSidebarNavigate} />
             </FeatureErrorBoundary>
             {/* 收起按钮 — 侧边栏右上角 */}
-            <button
+            {!square && <button
               onClick={() => dispatch({ type: "SET_SIDEBAR_COLLAPSED", payload: true })}
               className="absolute top-3 right-2 z-10 w-7 h-7 rounded-lg flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] transition-colors"
               title="收起侧边栏"
             >
               <PanelLeftClose className="w-3.5 h-3.5" />
-            </button>
+            </button>}
           </div>
         </div>
       )}
 
       {/* 桌面端侧边栏折叠时 — 侧边展开按钮 */}
-      {isSidebarCollapsed && (
+      {!square && isSidebarCollapsed && (
         <button
           onClick={() => dispatch({ type: "SET_SIDEBAR_COLLAPSED", payload: false })}
           className="fixed top-3 left-3 z-30 w-8 h-8 rounded-lg flex items-center justify-center bg-[var(--card)] border border-[var(--border)] shadow-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)] transition-all duration-200"
@@ -513,7 +540,7 @@ function HomeContent() {
         )}
         {(!phoneCatalog || activeView !== "marketplace") && <div key={activeView} className="animate-content-reveal h-full overflow-hidden">
           <FeatureErrorBoundary moduleName={activeView === "chat" ? "AI对话" : activeView === "profile" ? "个人中心" : "智能体市场"}>
-            {activeView === "chat" ? <ChatView /> : activeView === "profile" ? <ProfilePlaceholder /> : <AgentMarketplace />}
+            {activeView === "chat" ? <ChatView /> : activeView === "profile" ? <ProfilePlaceholder /> : <AgentMarketplace key={memberId} square={square} home={home} />}
           </FeatureErrorBoundary>
         </div>}
       </main>

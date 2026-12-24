@@ -43,7 +43,7 @@
 .support { grid-template-columns: minmax(0,1fr) minmax(0,1.5fr); }
 .panelHead { gap: 9px; min-height: 24px; flex-wrap: wrap; }
 .panelHead h2 { gap: 6px; font-weight: 650; font-size: 15px; line-height: 1.4; color: var(--ink); }
-.panelHead h2 svg { color: #3f796b; }
+.panelHead h2 svg { color: var(--ops-accent, #3f796b); }
 .panelHead > span,.axis,.ticks,.rankLabel span,.breakdown dt,.lifetime span,.amounts dt { font-size: 12px; color: var(--muted); }
 .panelHead b { margin-left: 4px; font-weight: 600; }
 .panelHead select { padding: 4px 7px; }
@@ -51,7 +51,7 @@
 .amounts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin: auto 0; padding: 20px 0; }
 .amounts > div + div { border-left: 1px solid #d3e4dc; padding-left: 14px; }
 .amounts dd { margin: 4px 0; color: var(--ops-accent, #125d48); font-size: 23px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
-.amounts dt { color: #446556; }
+.amounts dt { color: var(--muted); }
 .lifetime,.locked { padding-top: 9px; border-top: 1px solid #d6e7de; }
 .lifetime { gap: 6px; flex-wrap: wrap; }
 .lifetime strong { color: var(--ops-accent, #205943); font-size: 15px; }
@@ -130,9 +130,9 @@
   --ops-accent: var(--admin-ui-accent);
   --ops-selected: var(--admin-ui-selection);
   --ops-edge: var(--border);
-  --ops-chart-grid: #e9eff8;
-  --ops-bar: #6c94cf;
-  --ops-finance: #f0f6fe;
+  --ops-chart-grid: var(--border);
+  --ops-bar: #76a8e5;
+  --ops-finance: var(--card);
   --ops-finance-end: #fff;
 }
 .dashboard[data-management] .header { margin-bottom: 20px; }
@@ -231,3 +231,12 @@
   color: var(--ops-accent);
 }
 :global(.admin-light-shell) .dashboard[data-management] .presets button { min-height: 29px; }
+
+.delivery { margin: 12px 0; padding: 12px 16px; background: var(--card, white); border: 1px solid var(--border, #e5e7eb); border-radius: 12px; font-size: 13px; }
+.delivery > div { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; }
+.delivery small { color: var(--muted-foreground, #64748b); margin-left: auto; font-size: 12px; }
+.delivery[data-alert="true"] span { color: #ab4d07; font-weight: 600; }
+.delivery details { margin-top: 8px; }
+.delivery summary { cursor: pointer; }
+.delivery li { padding-block: 3px; overflow-wrap: anywhere; }
+.delivery code { user-select: all; font-size: 12px; }

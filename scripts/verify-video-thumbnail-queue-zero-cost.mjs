@@ -1,3 +1,4 @@
+import * as workspaceAccess from '../src/lib/storyboard-workspace-access.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,6 +18,8 @@ const imports={
  'path':path,'next/server':{NextResponse},
  '@/lib/storyboard-video-archive-policy':policyExports,
  '@/lib/video-history-policy':historyExports,
+ '@/lib/storyboard-workspace-access':workspaceAccess,
+ '@/lib/server/video-workspace-source':{isOwnedVideoPageTask:async()=>false},
  '@/lib/runtime-paths':{resolveAppRuntimeDir:()=>'/isolated-test-runtime'},
  '@/lib/video-access-ticket':{createVideoAccessUrl:async({taskId})=>'/api/video/proxy?id='+taskId+'&media_ticket=synthetic'},
  '@/lib/video-media-auth':{authorizeVideoMediaRequest:async()=>allowed?{ok:true,user:{userId:'owner',role:'student'}}:{ok:false,response:NextResponse.json({error:'denied'},{status:401})}},
@@ -27,7 +30,7 @@ const imports={
 };
 const exports={};const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
 vm.runInNewContext(js,{exports,require(name){assert.ok(name in imports,'unmocked '+name);return imports[name];},globalThis:{},Buffer,URL,Date,process:{env:{}},setTimeout:timer,clearTimeout:cancelTimer,console:{warn(){}}});
-const get=id=>exports.GET({}, {params:Promise.resolve({taskId:id})});const flush=()=>new Promise(resolve=>setImmediate(resolve));
+const get=id=>exports.GET({nextUrl:new URL("http://fixture.invalid/")}, {params:Promise.resolve({taskId:id})});const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const batch=Array.from({length:28},(_,i)=>get('clip-'+i));await flush();await flush();assert.equal(active,2);assert.equal(maxActive,2);
 while(pending.length){pending.splice(0).forEach(resolve=>resolve());await flush();await flush();}
 const responses=await Promise.all(batch);assert.equal(responses.filter(row=>row.status===200).length,26);assert.equal(responses.filter(row=>row.status===503).length,2);assert.equal(maxActive,2);checks.push('28 concurrent distinct thumbnails cap extraction at 2 and queue at 24; overload is retryable 503');

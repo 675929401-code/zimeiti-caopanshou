@@ -1,6 +1,7 @@
 "use client";
 
 import { readBrowserWorkbenchIdentity, workbenchUserStorageKey } from "@/lib/workbench-user-storage";
+import { storyboardVideoSource, type StoryboardVideoSource } from "./storyboard-video-source";
 import { GeneratedImageReferenceSchema, parseGeneratedImageReferenceUri, type GeneratedImageReference } from "@/lib/generated-image-reference";
 
 export const VIDEO_WORKFLOW_DRAFT_KEY = "agent_hub_video_workflow_draft_v1";
@@ -14,6 +15,7 @@ export type VideoWorkflowPromptKind = "video" | "image";
 
 export interface VideoWorkflowSlot {
   order: number;
+  storyboardSource?: StoryboardVideoSource;
   prompt?: string;
   promptKind?: VideoWorkflowPromptKind;
   label?: string;
@@ -84,6 +86,8 @@ function durableImageUrl(value: unknown): string | undefined {
 export function projectVideoWorkflowSlot(slot: VideoWorkflowSlot): VideoWorkflowSlot {
   if (!Number.isSafeInteger(slot.order) || slot.order < 1 || slot.order > VIDEO_WORKFLOW_MAX_TASKS || !Number.isFinite(slot.updatedAt)) throw new Error("VIDEO_DRAFT_SLOT_INVALID");
   const result: VideoWorkflowSlot = { order: slot.order, updatedAt: slot.updatedAt };
+  const source = storyboardVideoSource(slot.storyboardSource);
+  if (source) result.storyboardSource = source;
   for (const key of ["prompt", "label", "title"] as const) {
     if (slot[key] !== undefined) { if (typeof slot[key] !== "string" || slot[key]!.length > 50_000) throw new Error("VIDEO_DRAFT_TEXT_INVALID"); result[key] = slot[key]; }
   }
@@ -183,6 +187,7 @@ export function isStoryboardVideoHandoffId(value: unknown): value is string {
 
 export function stageStoryboardVideoWorkflowDraft(input: {
   ownerUserId: string;
+  source?: StoryboardVideoSource;
   prompt: string;
   label: string;
   title?: string;
@@ -201,6 +206,7 @@ export function stageStoryboardVideoWorkflowDraft(input: {
       label: input.label,
       title: input.title,
       referenceImageRef: input.imageRef,
+      storyboardSource: input.source,
       updatedAt: now,
     });
     const draft: VideoWorkflowDraft = {

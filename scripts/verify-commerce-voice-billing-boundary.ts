@@ -19,7 +19,10 @@ async function main(){
   check('voice bridge gates paid execution on published acceptance evidence',bridge.includes('VOICE_ACCEPTANCE_EVIDENCE_INCOMPLETE')&&bridge.includes('assertCommerceVoiceAcceptanceCurrent(input)'));
   check('voice bridge rejects sale price below cost',bridge.includes('payableTotal<costAmount'));
   check('voice jobs use main cash wallet and revenue ledger',jobs.includes('deductCash')&&jobs.includes('refundCash')&&jobs.includes('recordRevenue'));
-  check('voice jobs never mutate the point-credit lifecycle',!jobs.includes('credit_charge')&&!jobs.includes('beginVoiceGenerationAtomic')&&!jobs.includes('refundVoiceGenerationAtomic'));
+  check('new quotes only accept cash',bridge.includes('assertNewVoicePayment(value.wallet)')&&bridge.includes('wallet:VOICE_ORDER_WALLET')&&bridge.includes('!acceptsVoiceOrderWallet(wallet)'));
+  check('old points quotes cannot be confirmed or charged again',jobs.includes('assertNewVoicePayment(initial.input.wallet)')&&jobs.includes('assertNewVoicePayment(job.input.wallet)'));
+  check('frozen currency and amount are checked before execution',bridge.includes('current.wallet!==')&&bridge.includes('current.walletAmount!==')&&bridge.includes('current.creditsPerYuan!=='));
+  check('only the frozen wallet is charged and refunded',jobs.includes("input.wallet==='credits'?(refund?'credit_refund':'credit_charge'):(refund?'cash_refund':'cash_charge')")&&jobs.includes('charge_operation_id:job.walletOperationId')&&jobs.includes('amount,idempotencyKey:key')&&!jobs.includes('beginVoiceGenerationAtomic')&&!jobs.includes('refundVoiceGenerationAtomic'));
   check('automatic recovery excludes pending charge',/job\.status===['"]queued['"]&&job\.billingState===['"]charged['"]/u.test(jobs)&&!jobs.includes("job.status==='queued'||job.billingState==='charge_pending'"));
   check('ambiguous submissions never auto-resend',/if\(job\.status===['"]submission_unknown['"]\)return job/u.test(jobs));
   check('manual reconciliation requires evidence hash and administrator identity',jobs.includes('commerce-voice-reconciliation-evidence/v1')&&jobs.includes('resolvedBy'));

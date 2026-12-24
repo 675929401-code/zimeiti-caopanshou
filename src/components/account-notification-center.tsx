@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bell, Check, WalletCards } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
+import { dismissReminder, dismissedReminders } from "@/lib/dismissed-reminders";
+import { useDeferToolNotifications } from "@/hooks/use-defer-tool-notifications";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { feedbackNoticeHref } from "@/lib/member-feedback";
 import { invalidatePaymentWallet, onlineRechargeNoticeHref } from "@/lib/payment-wallet-client";
@@ -124,7 +126,8 @@ async function responseMessage(response: Response, fallback: string) {
 }
 
 export function AccountNotificationCenter() {
-  const onProfile = usePathname() === "/profile";
+  const pathname = usePathname();
+  const hideCornerReminder = useDeferToolNotifications(pathname) || pathname === "/profile";
   const router = useRouter();
   const { state } = useApp();
   const userId = state.auth.user?.id ? String(state.auth.user.id) : "";
@@ -340,7 +343,7 @@ export function AccountNotificationCenter() {
       : { initialized: false, knownIds: new Set<string>() };
     initializedRef.current = deliverySession.initialized;
     knownIdsRef.current = deliverySession.knownIds;
-    dismissedRemindersRef.current = new Set();
+    dismissedRemindersRef.current = dismissedReminders("account", userId);
     itemsRef.current = [];
     setItems([]);
     dialogOpenRef.current = false;
@@ -351,7 +354,7 @@ export function AccountNotificationCenter() {
     setError("");
     setLoadError("");
     setLoading(false);
-  }, [queueToast, sessionIdentity]);
+  }, [queueToast, sessionIdentity, userId]);
 
   useEffect(() => {
     if (!authenticated) return;
@@ -485,11 +488,16 @@ export function AccountNotificationCenter() {
     }
   }, [closeDialog, headers, saving]);
 
+  function dismissReader() {
+    if (selected && !selected.is_read) dismissReminder("account", userId, dismissedRemindersRef.current, selected.id);
+    closeDialog();
+  }
+
   if (!authenticated) return null;
 
   return (
     <>
-      {!onProfile && toastItem && !dialogOpen && !currentAppDialogOwner() && currentAppToastOwner() === "account" && (
+      {!hideCornerReminder && toastItem && !dialogOpen && !currentAppDialogOwner() && currentAppToastOwner() === "account" && (
         <PushNotificationReminder
           testId="account-notification-toast"
           surface="account-toast"
@@ -499,15 +507,15 @@ export function AccountNotificationCenter() {
           description={toastItem.content}
           onOpen={() => openDialog(toastItem.id)}
           onDismiss={() => {
-            dismissedRemindersRef.current.add(toastItem.id);
+            dismissReminder("account", userId, dismissedRemindersRef.current, toastItem.id);
             queueToast(null);
           }}
         />
       )}
 
-      <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) closeDialog(); }}>
+      <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) dismissReader(); }}>
         <DialogContent data-testid="account-notification-dialog" data-platform-popup="account-reader" data-tone="normal" showCloseButton={false} onOpenAutoFocus={focusPushNotificationTitle} className="push-notification-surface push-notification-reader">
-          <PushNotificationHeader label="账号消息" unreadCount={unreadCount} icon={Bell} closeLabel="关闭账号消息" onClose={closeDialog} />
+          <PushNotificationHeader label="账号消息" unreadCount={unreadCount} icon={Bell} closeLabel="关闭账号消息" onClose={dismissReader} />
 
           <div className="notice-reader-body min-h-0 overflow-y-auto overscroll-contain">
             {loadError && (

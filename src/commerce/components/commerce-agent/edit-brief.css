@@ -1,0 +1,28 @@
+.ca-edit-wait{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;width:100%;min-height:200px}
+.ca-hot-remix .ca-mix-brief,.cs-clip-editor .ca-clip-batch{display:grid;gap:9px;min-width:0;margin-block:12px}
+.ca-hot-remix .ca-mix-brief>div,.cs-clip-editor .ca-clip-batch>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ca-mix-brief textarea,.cs-clip-editor .ca-clip-batch textarea{width:100%;box-sizing:border-box;min-height:52px;max-height:150px;padding:8px 10px;border:1px solid #8885;border-radius:9px;background:transparent;color:inherit;font:inherit;font-size:13px;resize:vertical}
+.ca-edit-wait button,.ca-hot-remix .ca-mix-brief button,.ca-hot-remix .ca-mix-brief select,.cs-clip-editor .ca-clip-batch button,.cs-clip-editor .ca-clip-batch a{padding:7px 10px;border:1px solid #8885;border-radius:8px;color:inherit;background:transparent;font-size:13px;cursor:pointer}
+.ca-hot-remix .ca-mix-brief select{min-width:0;max-width:100%;flex:1 1 200px;text-overflow:ellipsis}
+.ca-mix-brief option{background:Canvas;color:CanvasText}
+.ca-hot-remix .ca-mix-brief button:hover,.cs-clip-editor .ca-clip-batch button:hover,.cs-clip-editor .ca-clip-batch a:hover{background:#806aea21}
+.cs-clip-editor .ca-clip-batch small{line-height:1.5;overflow-wrap:anywhere}
+.cs-clip-editor .ca-clip-batch a{display:block;text-decoration:none}
+.cs-clip-editor .ca-clip-batch input[type=number]{width:60px}
+.ca-mix-brief [role=alert],.cs-clip-editor .ca-clip-batch [role=alert]{color:#db5c52}
+.ca-hot-remix .ca-mix-brief,.ca-hot-remix .ca-mix-brief>div{min-width:0;grid-template-columns:minmax(0,1fr)}
+.ca-hot-remix .ca-mix-brief textarea,.ca-hot-remix .ca-mix-brief select{min-width:0;max-width:100%;box-sizing:border-box}
+.ca-hot-remix .ca-mix-subtitles{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px}
+.ca-hot-remix .ca-mix-subtitles button{background:#f6f8fa;border:1px solid #dfe3ea;border-radius:8px;padding:7px 10px;color:#212939;font-size:13px}
+.ca-hot-remix .ca-mix-subtitles dialog{background:white;color:#202f40;width:min(550px,92vw);max-height:86vh;overflow:auto;padding:20px;border:1px solid #dfe3ea;border-radius:16px;box-sizing:border-box;margin:auto}
+.ca-mix-subtitles dialog::backdrop{background:#131d3460}
+.ca-hot-remix .ca-mix-subtitles dialog header{position:static;display:flex;justify-content:space-between;align-items:center;padding:0 0 12px}
+.ca-hot-remix .ca-mix-subtitles dialog fieldset{border:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:0}
+.ca-hot-remix .ca-mix-subtitles dialog label{display:grid;gap:5px;font-size:13px}
+.ca-hot-remix .ca-mix-subtitles dialog :is(input,textarea,select){color:inherit;width:100%;min-width:0;box-sizing:border-box;border:1px solid #dfe3ea;border-radius:7px;padding:6px;background:white}
+.ca-hot-remix .ca-mix-subtitles dialog a{display:block;overflow-wrap:anywhere;margin-top:12px;color:#205ad1}
+.cs-agent-skill-selection .cs-chat-source{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
+.cs-agent-skill-selection .cs-chat-source button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.ca-incoming-instruction{max-width:100%;padding:10px 14px;border:1px solid #8997ad40;background:#8997ad0d;border-radius:10px;margin-bottom:10px;font-size:13px}
+.ca-incoming-instruction span{margin-left:10px;color:#63738c;font-size:12px}
+.ca-incoming-instruction p{margin:6px 0 0;max-height:110px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}

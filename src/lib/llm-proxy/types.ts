@@ -4,8 +4,12 @@
  * 独立于系统其他模块，变更此文件仅需关注 LLM 代理逻辑
  */
 
+import type { LlmThinkingEfforts, LlmThinkingStrategy } from "../llm-provider-contract";
+
 /** 代理配置 — 可通过 DEFAULT_PROXY_CONFIG 恢复默认 */
 export interface ProxyConfig {
+  /** Server-only, per request. Never forwarded to the model. */
+  longDirectorOpening?: boolean;
   /** 上游 API 基础地址（如 https://yunwu.ai） */
   apiBase: string;
   /** API Key */
@@ -21,7 +25,8 @@ export interface ProxyConfig {
   /** 协议版本（Anthropic Messages 通常为 2023-06-01） */
   protocolVersion?: string;
   /** Administrator-saved provider capability policy, never a client request flag. */
-  thinkingStrategy?: "provider_default" | "adaptive_low";
+  thinkingStrategy?: LlmThinkingStrategy;
+  thinkingEfforts?: LlmThinkingEfforts;
   /** Saved OpenAI-compatible output limit field; omission retains legacy compatibility. */
   outputTokenField?: "max_tokens" | "max_completion_tokens";
   /** 请求超时（秒），默认 120 */
@@ -58,6 +63,8 @@ export interface StreamCallbacks {
   onContent?: (text: string) => void;
   /** 收到思考内容增量 */
   onReasoning?: (text: string) => void;
+  /** Provider confirmed analysis activity. Never carries private text. */
+  onThinkingActivity?: () => void;
   /** 收到 usage 数据（通常在流末尾） */
   onUsage?: (usage: { prompt_tokens: number; completion_tokens: number; cached_tokens: number; cache_write_tokens?: number }) => void;
   /** 流结束 */

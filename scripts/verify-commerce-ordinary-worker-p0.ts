@@ -41,7 +41,13 @@ store.put('voice-jobs','voice-unknown',owner,{id:'voice-unknown',owner,status:'s
 store.put('voice-jobs','voice-charge-pending',owner,{id:'voice-charge-pending',owner,status:'billing_pending',billingState:'charge_pending'});
 store.put('voice-jobs','voice-success-crash',owner,{id:'voice-success-crash',owner,status:'succeeded',billingState:'charged'});
 store.put('voice-jobs','voice-failed-crash',owner,{id:'voice-failed-crash',owner,status:'failed',billingState:'charged'});
+for(const [id,review] of [['director-manual',true],['director-transient',false]] as const){
+ store.put('jobs',id,owner,{id,owner,status:'unknown',input:{kind:'agent',purpose:'director'},directorReceiptReview:review});
+}
 const candidates=worker.commerceOrdinaryCandidates(16,now),kinds=new Set(candidates.map(item=>item.kind));
+const directorJobs=candidates.filter(item=>item.id.startsWith('director-')).map(item=>item.id);
+check('terminal manual receipt stops background polling, unconfirmed transport can still recover',
+ directorJobs.length===1&&directorJobs[0]==='director-transient',directorJobs);
 check('candidate scan covers all six durable Commerce families',['job','media-edit','frame-extraction','depth-preparation','hot-video-remix','voice-synthesis'].every(kind=>kinds.has(kind as never))&&!candidates.some(item=>['voice-unknown','voice-charge-pending'].includes(item.id))&&['voice-success-crash','voice-failed-crash'].every(id=>candidates.some(item=>item.id===id)),{kinds:[...kinds].sort(),submissionUnknownExcluded:true,chargePendingExcluded:true,settlementCrashWindowsIncluded:true});
 
 let processed=0;

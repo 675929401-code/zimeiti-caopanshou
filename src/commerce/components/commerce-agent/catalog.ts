@@ -2,7 +2,7 @@ export type CommerceTab = 'home' | 'agent' | 'image' | 'video' | 'canvas' | 'ass
 export type MaterialKind = 'image' | 'video' | 'audio';
 export type MaterialSlot = { id: string; label: string; min: number; max: number; kinds: MaterialKind[] };
 export type CommerceSkill = { id: string; name: string; description: string; category: string; slots: MaterialSlot[]; canvasOnly?: boolean; promptRequired?: boolean };
-export type HomeImageSkill = CommerceSkill & { displayOverrides?: { description?: true; category?: true; sortOrder?: true } };
+export type HomeImageSkill = CommerceSkill & { cardIcon?:string; displayOverrides?: { description?: true; category?: true; sortOrder?: true } };
 const slot = (id: string, label: string, min: number, max: number, kinds: MaterialKind[] = ['image']): MaterialSlot => ({ id, label, min, max, kinds });
 
 // Publicly observable input roles are re-expressed here. These are our UI
@@ -44,6 +44,6 @@ export const SCENARIOS = [
 ];
 export const DETAIL_PANELS = ['商品主视觉', '核心卖点', '材质与细节', '使用场景', '规格与说明', '购买理由'];
 export const HOME_QUICK_TOOLS: ReadonlyArray<{ name: string; tool?: number; action?: 'roles' }> = [
-  { name: '画布', tool: 0 }, { name: '剪辑台', tool: 1 }, { name: '画质增强', tool: 2 }, { name: '水印擦除', tool: 3 }, { name: '字幕擦除', tool: 4 }, { name: 'AI 角色', action: 'roles' },
+  { name: '画布', tool: 0 }, { name: '剪辑台', tool: 1 }, { name: '画质增强', tool: 2 }, { name: '水印擦除', tool: 3 }, { name: '字幕擦除', tool: 4 }, { name: 'AI 角色', action: 'roles' }, { name: '数字人', tool: 7 },
 ];
 export const COMMERCE_DRAFT_VERSION = 1;

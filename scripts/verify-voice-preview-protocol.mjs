@@ -33,6 +33,10 @@ function loadRoute(relative, dependencies, globals = {}) {
   return exports;
 }
 
+const official = loadRoute('src/lib/vs/voices-data.ts', {
+  './seed-audio-preset-rows': loadRoute('src/lib/vs/seed-audio-preset-rows.ts', {}),
+});
+const roleSpeaker = 'ICL_uranus_zh_female_heainainai_tob';
 function previewHarness(responses, { configured = true, downloadError = false } = {}) {
   const calls = [];
   let downloads = 0;
@@ -40,7 +44,7 @@ function previewHarness(responses, { configured = true, downloadError = false } 
     '@/lib/api-middleware': { withAuth: (_request, callback) => callback({ id: 'fixture-user' }) },
     '@/lib/security-edge': { getClientIP: () => '192.0.2.1' },
     '@/lib/server/voice-provider-config': { loadVolcanoVoiceProviderConfig: async () => configured ? { apiKey: 'fixture-never-sent' } : null },
-    '@/lib/vs/voices-data': { findVoiceBySpeakerId: () => ({ resourceId: 'seed-tts-2.0' }) },
+    '@/lib/vs/voices-data': official,
     '@/lib/safe-fetch': { safeFetch: async () => {
       downloads++;
       if (downloadError) throw new Error('fixture download failure');
@@ -49,7 +53,7 @@ function previewHarness(responses, { configured = true, downloadError = false } 
   }, {
     fetch: async (_url, init) => {
       assert.equal(init.method, 'POST');
-      calls.push(JSON.parse(init.body));
+      calls.push({ ...JSON.parse(init.body), resourceId: init.headers['X-Api-Resource-Id'] });
       const value = responses[calls.length - 1];
       assert.ok(value, 'No unplanned supplier fallback is allowed');
       if (value instanceof Error) throw value;
@@ -58,11 +62,13 @@ function previewHarness(responses, { configured = true, downloadError = false } 
   });
   const previewTexts = loadRoute('src/lib/vs/preview-texts.ts', {});
   const route = loadRoute('src/app/api/voice/preview/route.ts', {
-    '@/lib/voice-studio/catalog': { readVoiceCatalog: () => [{ speakerId: 'fixture_voice', resourceId: 'seed-tts-2.0', isActive: true }] },
+    '@/lib/voice-studio/catalog': { readVoiceCatalog: () => [{ speakerId: 'fixture_voice', resourceId: 'seed-tts-2.0', isActive: true }, { ...official.findVoiceBySpeakerId(roleSpeaker), isActive: true }] },
     '@/lib/api-middleware': { withAuth: (_request, callback) => callback({ id: 'fixture-user' }) },
     '@/lib/security-edge': { getClientIP: () => '192.0.2.1' },
-    '@/storage/database/supabase-client': {},
-    '@/lib/vs/voices-data': { findVoiceBySpeakerId: () => ({ resourceId: 'seed-tts-2.0' }) },
+    '@/storage/database/supabase-client': { getSupabaseClient: () => ({}) },
+    '@/lib/server/voice-speaker-access': { hasActiveOwnedVoice: async () => false },
+    '@/lib/vs/seed-audio-presets': { findSeedAudioPresetVoice: () => undefined },
+    '@/lib/vs/voices-data': official,
     '@/lib/server/voice-preview-synthesis': synthesis,
     '@/lib/server/voice-preview-cache': { cachedVoicePreview: async (_input, produce) => ({ audio: await produce(), cacheHit: false }), voicePreviewProviderIdentity: () => 'fixture-provider' },
     '@/lib/vs/preview-texts': previewTexts,
@@ -82,6 +88,19 @@ async function check(name, callback) {
   console.log(`PASS ${name}`);
 }
 
+await check('public role uses the TTS resource and never retries with private voice pricing', async () => {
+  const h = previewHarness([json({ code: 45000030, message: 'model not support' }), json({ code: 45000030, message: 'model not support' })]);
+  assert.equal((await h.post({ speakerId: roleSpeaker })).status, 502);
+  assert.deepEqual(h.calls.map(c => [c.req_params.model, c.resourceId]), [
+    ['seed-tts-2.0-expressive', 'seed-tts-2.0'],
+    ['seed-tts-2.0-standard', 'seed-tts-2.0'],
+  ]);
+});
+await check('unknown private speakers cannot trigger preview', async () => {
+  const h = previewHarness([]);
+  assert.equal((await h.post({ speakerId: 'S_foreign' })).status, 404);
+  assert.equal(h.calls.length, 0);
+});
 await check('independently padded fragments preserve all binary bytes', async () => {
   const h = previewHarness([stream({ code: 0, data: encoded(audio.subarray(0, 1)) }, { code: 0, data: encoded(audio.subarray(1, 3)) }, { code: 20000000, data: encoded(audio.subarray(3)), duration: 1.5 })]);
   const r = await h.post();

@@ -118,8 +118,8 @@ function verifyAmbiguousNetworkFailureBlocksDuplicateSubmit() {
   const classified = classifyError(new TypeError("Failed to fetch"));
   assert.equal(classified.class, "network");
   assert.equal(classified.retryable, false, "an ambiguous POST transport failure must not be treated as safe to retry");
-  assert.match(classified.userMessage, /最终结果暂未确认/u);
-  assert.match(classified.userMessage, /请勿重复发送/u);
+  assert.equal(classified.userMessage, "模型连接中断，未收到完整回复。");
+  assert.doesNotMatch(classified.userMessage, /请重试|重新发送/u);
 }
 
 function verifyLocalBuildDrainIsTruthfulAndRetrySafe() {
@@ -189,8 +189,8 @@ async function main() {
     "a new controller must start with clean abort markers");
   assert.match(appContext, /if \(abortControllerMap\.current\.get\(convId\) !== controller\) return;[\s\S]*userAbortedSet\.current\.delete\(convId\);[\s\S]*watchdogAbortedSet\.current\.delete\(convId\)/u,
     "stream finally must clean markers without deleting a newer controller");
-  assert.match(recoveryPolicy, /CHAT_STREAM_RESULT_UNKNOWN_MESSAGE[\s\S]*?最终结果暂未确认[\s\S]*?避免重复发送/u,
-    "the shared recovery policy must explain that an ambiguous result is not safe to resend");
+  assert.match(recoveryPolicy, /CHAT_STREAM_RESULT_UNKNOWN_MESSAGE[\s\S]*?模型连接中断，未收到完整回复。/u,
+    "an ambiguous result must use the same incomplete-reply notice as the network classifier");
   assert.match(appContext, /continueAfterDisconnect[\s\S]*?CHAT_STREAM_RESULT_UNKNOWN_MESSAGE/u,
     "a paid/background-capable stream disconnect must use the shared unknown-result policy without a resend action");
 
@@ -236,8 +236,12 @@ async function main() {
     "per-conversation message loads need their own generation");
   assert.match(appContext, /if \(!latestConversation\.messages\.length && !latestConversation\.dirty && !hasActiveSend\(\)\)/u,
     "an empty history response must preserve pending local messages");
-  assert.match(appContext, /method:\s*"DELETE"[\s\S]*?\/messages/u,
+  const deletion = appContext.slice(appContext.indexOf("const deleteMessage = useCallback"), appContext.indexOf("const togglePinAgent"));
+  assert.match(deletion, /fetch\(`\/api\/conversations\/\$\{encodeURIComponent\(conversationId\)\}\/messages`,\s*\{\s*method:\s*"DELETE",[\s\S]*?Authorization:\s*`Bearer \$\{token\}\u0060/u,
     "message deletion must use the authenticated message endpoint");
+  assert.match(deletion, /isLocalConvId\(conversationId\) && !storedMessageId/u,
+    "a persisted message in a local_* conversation must still be removed on the server");
+  assert.match(deletion, /messageId: storedMessageId \|\| messageId/u);
   assert.match(appContext, /persistUserMessage:\s*branch\?\.persistUserMessage !== false/u,
     "branch retries must explicitly control server-side user-message persistence");
   assert.match(appContext, /truncate_from_message_id:\s*branch\?\.truncateFromMessageId/u,

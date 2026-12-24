@@ -58,6 +58,14 @@ export function isStoryboardImageWorkflow(model: AiVideoPageCapabilitySource): b
   return c.maxReferenceImages > 0 && c.minReferenceImages <= 1 && !c.requiresLastFrame
     && c.minReferenceAudios === 0 && !c.requiresSourceVideo;
 }
+/** The automatic workbench can supply one board and a prompt, never extra media. */
+export function storyboardAutomaticInputIssue(caps: ReturnType<typeof getAiVideoPageInputCapabilities>) {
+  const required = caps.requiresLastFrame ? "尾帧"
+    : caps.minReferenceImages > 1 ? "至少需要" + caps.minReferenceImages + "张图片"
+    : caps.minReferenceAudios > 0 ? "音频" : caps.requiresSourceVideo ? "源视频" : "";
+  return required ? (required.startsWith("至少") ? required : "需要" + required) + "，请在视频制作中使用" : "";
+}
+
 export function resolveStoryboardVideoInputs(model: AiVideoPageCapabilitySource, card: StoryboardVideoInputCard): {
   capabilities: AiVideoPageInputCapabilities; input: StrictVideoInputRequest; usesStoryboardImage: boolean;
   requiresStoryboardImage: boolean; isStoryboardImageWorkflow: boolean; requestFields: StoryboardVideoRequestFields;

@@ -1,0 +1,71 @@
+/* The dialog is portalled to body. Follow the commerce account's appearance
+   independently of the main site's selected theme. */
+body:has(.commerce-root),body[data-commerce-appearance]{
+ --cb-ink:var(--account-text,#202124);--cb-muted:#60636b;--cb-surface:#fff;
+ --cb-line:#e5e5e7;--cb-control:#888b91;--cb-fill:#f1f2f4;--cb-focus:var(--cb-ink);
+ --cb-hover:#e8e9ec;--cb-shadow:0 14px 58px rgb(0 0 0 / .16);--cb-tab-shadow:0 1px 3px rgb(0 0 0 / .12);
+}
+body[data-commerce-appearance=dark]{
+ --cb-ink:var(--account-text,#f5f5f5);--cb-muted:#bcbcc1;--cb-surface:var(--commerce-night-surface,#222);
+ --cb-line:#424245;--cb-control:#818187;--cb-fill:var(--account-bg,#181818);--cb-focus:var(--cb-ink);
+ --cb-hover:var(--account-hover,#303030);--cb-shadow:0 16px 60px rgb(0 0 0 / .35);--cb-tab-shadow:0 1px 4px rgb(0 0 0 / .42);
+}
+.commerce-root button.cb-trigger,.commerce-root .ca-input-toolbar button.cb-trigger,.commerce-root .ca-director-exit button.cb-trigger{
+ display:inline-flex;align-items:center;gap:5px;flex:none;white-space:nowrap;width:auto;height:30px;min-width:0;
+ border:1px solid var(--cb-line);color:var(--cb-ink);background:var(--cb-surface);padding:0 10px;
+ font-family:inherit;font-size:13px;font-weight:500;line-height:1.2;border-radius:8px;cursor:pointer
+}
+.commerce-root .ca-director-exit:has(.cb-trigger){display:flex;align-items:center;justify-content:space-between;gap:8px;height:auto;min-height:34px}
+dialog.cb-dialog{
+ color:var(--cb-ink);background:var(--cb-surface);padding:0;border:0;box-shadow:var(--cb-shadow);width:min(516px,94vw);
+ max-width:94vw;max-height:94dvh;margin:auto;border-radius:18px;overflow:hidden;letter-spacing:normal;
+ font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;color-scheme:light
+}
+body[data-commerce-appearance=dark] dialog.cb-dialog{color-scheme:dark}
+.cb-dialog::backdrop{background:rgb(0 0 0 / .32)}
+.cb-inner{display:flex;flex-direction:column;max-height:min(820px,94dvh)}
+.cb-dialog :is(header,footer){display:flex;align-items:center;justify-content:space-between;flex:none;gap:12px;padding:16px 24px}
+.cb-dialog h2{font-family:inherit;font-weight:600;font-size:19px;line-height:1.35;margin:0;color:var(--cb-ink);overflow-wrap:anywhere}
+.cb-dialog button{display:inline-flex;align-items:center;gap:5px;font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0;justify-content:center}
+.cb-dialog button:disabled,.commerce-root button.cb-trigger:disabled{opacity:.42;cursor:not-allowed}
+.cb-dialog :is(button,summary):focus-visible,.commerce-root button.cb-trigger:focus-visible{outline:2px solid var(--cb-focus);outline-offset:2px}
+.cb-dialog button.cb-close{flex:none;width:32px;height:32px;border-radius:50%;color:var(--cb-muted)}
+.cb-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:16px;padding:3px 24px 17px;scrollbar-width:thin}
+.cb-scroll>*{flex:none}
+.cb-options{display:flex;background:var(--cb-fill);border-radius:10px;padding:3px;gap:3px}
+.cb-options button{flex:1;border-radius:7px;min-height:33px;color:var(--cb-muted);font-size:14px}
+.cb-options button[aria-pressed=true]{background:var(--cb-surface);box-shadow:var(--cb-tab-shadow);color:var(--cb-ink);font-weight:600}
+.cb-dialog label{font-size:14px;font-weight:500;color:var(--cb-ink)}
+.cb-dialog :is(input,textarea){box-sizing:border-box;padding:9px 11px;width:100%;display:block;margin-top:6px;min-height:40px;max-height:42dvh;
+ border-radius:9px;border:1px solid color-mix(in srgb,var(--cb-control) 50%,var(--cb-line));resize:vertical;color:var(--cb-ink);font:inherit;font-weight:400;line-height:1.5;background:var(--cb-surface)}
+/* The host also styles fields in dialogs mounted directly on body.
+   Keep one neutral focus edge and an explicit forced-colors fallback. */
+body[data-commerce-appearance] dialog.cb-dialog :is(input,textarea):focus{
+ border-color:var(--cb-focus);box-shadow:inset 0 0 0 1px var(--cb-focus);
+ outline:none!important;background:var(--cb-surface)
+}
+body[data-commerce-appearance] dialog.cb-dialog :is(button,summary):focus-visible{
+ outline:2px solid var(--cb-focus)!important;outline-offset:1px
+}
+@media(forced-colors:active){
+ body[data-commerce-appearance] dialog.cb-dialog :is(input,textarea):focus{outline:2px solid Highlight!important;outline-offset:1px}
+}
+.cb-dialog :is(input,textarea)::placeholder{color:var(--cb-muted);opacity:1}
+.cb-dialog em,.cb-dialog small{color:var(--cb-muted);font-weight:400;font-style:normal;font-size:12px}
+.cb-dialog em{margin-left:6px}
+.cb-direction{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--cb-muted)}
+.cb-direction summary{width:fit-content;cursor:pointer}
+.cb-direction p{margin:6px 0 0;line-height:1.6;overflow-wrap:anywhere}
+.cb-dialog footer{padding-block:14px;border-top:1px solid var(--cb-line)}
+.cb-dialog button.cb-use{flex:none;min-height:38px;padding:0 16px;border-radius:9px;white-space:nowrap;color:var(--cb-surface);background:var(--cb-ink);font-weight:500}
+@media(hover:hover){
+ .cb-dialog button.cb-close:hover,.cb-options button[aria-pressed=false]:hover,.commerce-root.cs-studio button.cb-trigger:enabled:hover{background:var(--cb-hover);color:var(--cb-ink)}
+ .cb-direction :is(summary,button):hover{text-decoration:underline}
+ .cb-dialog button.cb-use:enabled:hover{opacity:.88}
+}
+.cb-dialog button:enabled:active,.commerce-root.cs-studio button.cb-trigger:enabled:active{opacity:.72}
+@media(max-width:520px),(pointer:coarse){
+ .cb-dialog :is(header,footer),.cb-scroll{padding-inline:16px}.cb-dialog footer{flex-wrap:wrap;gap:8px}
+ .cb-dialog button.cb-use{width:100%}.cb-options button{font-size:13px}.cb-dialog :is(button,summary){min-height:44px}
+ .cb-dialog button.cb-close{width:44px}.cb-direction summary{line-height:44px}
+}

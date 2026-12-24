@@ -85,7 +85,7 @@
 html[data-theme="lattice"][data-mode="dark"] .soft-white-home[data-landing-version="v2"] {
   --oh-page: var(--night-canvas);
   --oh-page-deep: var(--night-deep);
-  --oh-surface: rgb(25 27 48 / 84%);
+  --oh-surface: var(--night-glass);
   --oh-surface-solid: var(--night-panel);
   --oh-surface-strong: var(--night-raised);
   --oh-section: var(--night-deep);
@@ -99,12 +99,12 @@ html[data-theme="lattice"][data-mode="dark"] .soft-white-home[data-landing-versi
   --oh-accent-two: var(--night-secondary);
   --oh-accent-three: #e8c390;
   --oh-on-accent: var(--night-on-accent);
-  --oh-header: rgb(16 17 32 / 90%);
-  --oh-glow-one: rgb(132 109 230 / 23%);
-  --oh-glow-two: rgb(112 128 210 / 18%);
-  --oh-glow-three: rgb(153 89 157 / 14%);
-  --oh-shadow: rgb(6 5 17 / 48%);
-  --oh-card-sheen: rgb(240 233 255 / 10%);
+  --oh-header: rgb(12 25 45 / 90%);
+  --oh-glow-one: rgb(45 195 220 / 20%);
+  --oh-glow-two: rgb(68 149 243 / 18%);
+  --oh-glow-three: rgb(118 105 217 / 15%);
+  --oh-shadow: rgb(3 15 30 / 44%);
+  --oh-card-sheen: rgb(199 238 255 / 10%);
   --oh-chip: rgb(var(--night-accent-rgb) / 12%);
   --oh-chip-text: var(--night-accent-strong);
   --oh-aurora-opacity: .30;

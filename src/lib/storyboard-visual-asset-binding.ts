@@ -182,6 +182,7 @@ export function rollbackVisualAssetMode<T extends { visualAssetPlan?: Storyboard
       if (!original || !changed || card.referenceImageUrls !== changed.referenceImageUrls || card.visualAssetRefs !== changed.visualAssetRefs
         || card.visualAssetRefsMode !== changed.visualAssetRefsMode || card.visualAssetSelectionMode !== changed.visualAssetSelectionMode
         || card.sceneId !== changed.sceneId || card.sceneZone !== changed.sceneZone) return card;
+      if (card === changed && latest === attempted) return original;
       return { ...card, referenceImageUrls: original.referenceImageUrls, visualAssetRefs: original.visualAssetRefs,
         visualAssetRefsMode: original.visualAssetRefsMode, visualAssetSelectionMode: original.visualAssetSelectionMode,
         sceneId: original.sceneId, sceneZone: original.sceneZone };

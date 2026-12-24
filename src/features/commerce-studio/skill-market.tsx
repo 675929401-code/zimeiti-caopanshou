@@ -1,46 +1,70 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import {ArrowLeft,Blocks,BookOpen,Clapperboard,FileText,FolderDown,Image as ImageIcon,Link2,MessageCircle,PanelLeftClose,PanelLeftOpen,Plus,Search,SquarePen,Video} from 'lucide-react';
-import {builtinSkills,type MemberSkill,type SkillLibrary} from './member-skills';
+import {ArrowUpRight,Blocks,BookOpen,Clapperboard,PenTool,Film,FileText,FolderDown,Image as ImageIcon,Link2,Plus,Search,SquarePen,Video} from 'lucide-react';
+import {commerceSkills,type MemberSkill,type SkillLibrary} from './member-skills';
 import {MarketConnectors} from './market-connectors';
+import {matchesSkill,type MarketNavigation} from './skill-market-navigation';
 
-const categories=['全部','图片','视频','文档','开发','其他'];
-const allSkills=[...builtinSkills].sort((a,b)=>(a.sort??0)-(b.sort??0));
+const categories=['全部','视频','图片','文档','开发','其他'];
+const allSkills=[...commerceSkills].sort((a,b)=>(a.sort??0)-(b.sort??0));
 const icons=[Clapperboard,ImageIcon,Video,FolderDown,FileText,Blocks,BookOpen];
 export function SkillGlyph({item}:{item:MemberSkill}){
   if(item.icon)return <img className="cs-market-glyph cs-market-artwork" alt="" src={'/commerce/market-icons/'+item.icon}/>;
-  const index=item.sort??5,Icon=icons[index%icons.length];
+  const index=item.sort??5,Icon=item.id==='brand-logo'?PenTool:item.id==='replicate-video'?Film:icons[index%icons.length];
   return <span aria-hidden="true" className={'cs-market-glyph tone-'+index%6}><Icon size={24}/></span>;
 }
-type Props={library:SkillLibrary|null;history:{id:string;title:string}[];openChat:(id?:string)=>void;busy:boolean;connectorEntry?:boolean;create:()=>void;open:(id:string,opener:HTMLElement)=>void;install:(s:MemberSkill)=>void;apply:(s:MemberSkill)=>void;back:()=>void};
-export function SkillMarket({library,history,openChat,busy,create,open,install,apply,back,connectorEntry}:Props){
-  const [tab,setTab]=useState<'skills'|'installed'|'connectors'>(connectorEntry?'connectors':'skills'),[query,search]=useState(''),[category,setCategory]=useState('全部'),[collapsed,collapse]=useState(false);
+type Props={library:SkillLibrary|null;busy:boolean;navigation:MarketNavigation;create:()=>void;open:(id:string,opener:HTMLElement)=>void;install:(s:MemberSkill)=>void;apply:(s:MemberSkill)=>void};
+export function SkillMarket({library,busy,create,open,install,apply,navigation}:Props){
+  const {tab,changeTab,service,closeEntry}=navigation;
+  const [query,search]=useState(''),[selectedCategory,setCategory]=useState('全部'),[popular,byPopularity]=useState(false);
   const scroll=useRef<HTMLDivElement>(null);
-  useEffect(()=>{scroll.current?.scrollTo(0,0);},[category,query,tab]);
-  const owned=library?.custom||[], installed=library?.installed||[],items=[...owned,...allSkills];
-  function switchTab(value:typeof tab){setTab(value);search('');setCategory('全部');}
-  const matching=(skill:MemberSkill)=>(skill.name+' '+skill.description).toLowerCase().includes(query.trim().toLowerCase());
-  function grid(rows:MemberSkill[],label:string){
-    return <div className="cs-market-grid" aria-label={label}>{rows.map(item=>{
-      const used=installed.includes(item.id);
-      return <article className="cs-market-card" key={item.id}><SkillGlyph item={item}/>
-        <button className="cs-market-info" aria-label={'查看 '+item.name+' 详情'} onClick={e=>open(item.id,e.currentTarget)}>
-          <strong>{item.name}</strong><small>{item.description}</small><span>{item.instruction?'自建技能':library?.stats?.[item.id]?library.stats[item.id].installs+' 人正在使用':'—'}</span></button>
-        <button className="cs-market-action" aria-label={(used?'使用 ':'安装 ')+item.name} disabled={!library||busy} onClick={()=>used?apply(item):install(item)}>{used?<MessageCircle size={18}/>:<Plus size={18}/>}</button>
-      </article>;})}{!rows.length&&<p className="cs-market-empty">{query?'没有匹配的技能':tab==='installed'?'暂无已安装技能':'暂无技能'}</p>}</div>;
+  const installed=new Set(library?.installed);
+  const items=[...allSkills,...(library?.custom??[])].filter(s=>matchesSkill(s,query)&&(tab!=='installed'||installed.has(s.id)));
+  const hasDevelopment=items.some(s=>s.category==='开发');
+  const category=selectedCategory==='开发'&&!hasDevelopment?'全部':selectedCategory;
+  const rows=category==='全部'?items:items.filter(s=>(s.category||'其他')===category);
+  useEffect(()=>{scroll.current?.scrollTo(0,0);},[category,query,tab,popular]);
+  const opens=(s:MemberSkill)=>library?.stats?.[s.id]?.opens??0;
+  if(popular)rows.sort((a,b)=>opens(b)-opens(a));
+  function switchTab(value:typeof tab){
+    if(value!==tab)changeTab(value);
+    else {search('');setCategory('全部');}
   }
-  const installedRows=items.filter(s=>installed.includes(s.id)&&matching(s));
-  return <div className="cs-market-layout">{!collapsed&&<aside className="cs-market-side"><header>Agent<button aria-label="收起面板" onClick={()=>collapse(true)}><PanelLeftClose size={16}/></button></header>
-    <button onClick={()=>openChat()}><SquarePen size={16}/>新任务</button><button className="selected" onClick={()=>switchTab('skills')}><Blocks size={16}/>技能·连接器</button>
-    <h3>最近</h3>{history.map(row=><button key={row.id} className="cs-market-thread" onClick={()=>openChat(row.id)}>{row.title}</button>)}<button className="cs-market-scene-back" onClick={back}>返回创作技能</button></aside>}
-    <div className="cs-market-main"><header className="cs-market-bar">{collapsed&&<button aria-label="展开面板" onClick={()=>collapse(false)}><PanelLeftOpen size={16}/></button>}
-      {tab==='installed'?<button onClick={()=>switchTab('skills')}><ArrowLeft size={16}/>已安装技能（{installed.length}）</button>:<nav aria-label="技能与连接器"><button aria-pressed={tab==='skills'} onClick={()=>switchTab('skills')}><Blocks size={16}/>技能</button><button aria-pressed={tab==='connectors'} onClick={()=>switchTab('connectors')}><Link2 size={16}/>连接器</button></nav>}
-      <label className="cs-market-search"><Search size={16}/><input aria-label={tab==='connectors'?'搜索连接器':'搜索技能'} placeholder={tab==='connectors'?'搜索连接器':tab==='installed'?'搜索已安装的技能':'搜索技能'} value={query} onChange={e=>search(e.target.value)}/></label>
-      {tab==='skills'&&<><button className="cs-market-outline" onClick={()=>switchTab('installed')}><FolderDown size={16}/>已安装（{installed.length}）</button><button className="cs-market-dark" disabled={busy} onClick={create}><Plus size={16}/>创建技能</button></>}
-      {tab==='connectors'&&<button className="cs-market-dark" form="cs-custom-connector-launch" type="submit"><SquarePen size={16}/>自定义连接器</button>}</header>
-      <div className="cs-market-scroll" ref={scroll}>{tab==='connectors'?<MarketConnectors query={query}/>:tab==='installed'?<><h2>来自市场（{installedRows.filter(i=>!i.instruction).length}）</h2>{grid(installedRows.filter(i=>!i.instruction),'已安装市场技能')}{installedRows.some(i=>i.instruction)&&<><h2>我的技能</h2>{grid(installedRows.filter(i=>i.instruction),'自建技能')}</>}</>:<>
-      {!query.trim()&&<section><h2>推荐</h2>{grid(builtinSkills.slice(0,5),'推荐技能')}</section>}
-      <nav className="cs-market-categories" aria-label="技能分类">{categories.map(c=><button key={c} aria-pressed={c===category} onClick={()=>setCategory(c)}>{c}</button>)}</nav>
-      {grid(allSkills.filter(i=>(category==='全部'||(i.category||'其他')===category)&&matching(i)),'技能目录')}</>}</div>
-    </div></div>;
+  return <div className="cs-market-layout"><div className="cs-market-main">
+    <header className="cs-market-bar">
+      <h1>技能广场</h1>
+      <nav aria-label="专家·技能·连接器">
+        <button disabled={busy} aria-pressed={false} onClick={()=>switchTab(tab==='installed'?'installed-experts':'experts')}><BookOpen size={16}/>{tab==='installed'?'专家（'+(library?.experts?.installed.length||0)+'）':'专家'}</button>
+        <button disabled={busy} aria-pressed={tab==='market'} onClick={()=>switchTab('market')}><Blocks size={16}/>技能</button>
+        <button disabled={busy} aria-pressed={tab==='installed'} onClick={()=>switchTab('installed')}><FolderDown size={16}/>已安装（{installed.size}）</button>
+        <button disabled={busy} aria-pressed={tab==='connectors'} onClick={()=>switchTab('connectors')}><Link2 size={16}/>连接器</button>
+      </nav>
+      <label className="cs-market-search"><Search size={16}/><input type="search" aria-label={tab==='connectors'?'搜索连接器':'搜索技能'} placeholder={tab==='connectors'?'搜索连接器':tab==='installed'?'搜索已安装的技能':'搜索技能或想做的事'} value={query} onChange={e=>search(e.target.value)}/></label>
+      {tab==='connectors'?<button className="cs-market-dark" form="cs-custom-connector-launch" type="submit"><SquarePen size={16}/>自定义连接器</button>:<button className="cs-market-dark" disabled={busy} onClick={create}><Plus size={16}/>创建技能</button>}
+    </header>
+    <div className="cs-market-scroll" ref={scroll}>
+      {tab==='connectors'?<MarketConnectors query={query} service={service} closeEntry={closeEntry}/>:<div className="cs-tool-index">
+        <nav className="cs-market-categories" aria-label="技能分类">
+          {categories.filter(c=>c!=='开发'||hasDevelopment).map(c=><button key={c} aria-pressed={c===category} onClick={()=>setCategory(c)}>{c}</button>)}
+          <select aria-label="技能排序" value={popular?'usage':'default'} onChange={e=>byPopularity(e.target.value==='usage')}>
+            <option value="default">默认顺序</option><option value="usage">本站打开次数优先</option>
+          </select>
+        </nav>
+        <div className="cs-market-grid" aria-label={tab==='installed'?'已安装市场技能':'技能目录'}>{rows.map(item=>{
+          const used=installed.has(item.id);
+          return <article className="cs-market-card" key={item.id}>
+            <SkillGlyph item={item}/>
+            <button className="cs-market-info" aria-label={'查看 '+item.name+' 详情'} disabled={busy} onClick={e=>open(item.id,e.currentTarget)}>
+              <strong>{item.name}</strong><small>{item.description}</small>
+            </button>
+            <span className="cs-market-type">{item.instruction?'自建':item.category||'其他'}{popular&&library&&' · 打开 '+opens(item)+' 次'}</span>
+            <button className="cs-market-action" data-installed={used} aria-label={(used?'使用 ':'安装 ')+item.name} disabled={!library||busy} onClick={()=>used?apply(item):install(item)}>
+              {used?<>打开<ArrowUpRight size={14}/></>:<><Plus size={14}/>安装</>}
+            </button>
+          </article>;
+        })}</div>
+        {!rows.length&&<p className="cs-market-empty" role="status">{!library?'正在读取技能…':query||category!=='全部'?'没有匹配的技能':tab==='installed'?'暂无已安装技能':'暂无技能'} <button onClick={()=>switchTab('market')}>查看全部技能</button></p>}
+      </div>}
+    </div>
+  </div></div>;
 }

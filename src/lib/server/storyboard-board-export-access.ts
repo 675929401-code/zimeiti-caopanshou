@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
+import { readGeneratedImageMaterial } from "@/lib/server/generated-image-reference";
 import { z } from "zod";
 import { isImageEphemeralReceipt } from "@/lib/image-ephemeral-delivery";
 import { StoryboardProjectId } from "@/lib/storyboard-project-contract";
@@ -43,6 +44,18 @@ export async function verifyStoryboardInlineBoardExport(input: {
   }
   const receipt = record.data?.response;
   const checksum = createHash("sha256").update(input.bytes).digest("hex");
+  if (record.data?.state === "completed" && record.data.delivery_state === "delivered"
+    && receipt?.deliveryMode === "provider_url") {
+    // A history preview is only a locator. Compare the bytes to the current owner's
+    // original, without accepting a client-provided URL or preview transform.
+    const original = await readGeneratedImageMaterial({
+      userId, reference: { schema: "generated_image_ref.v1", recordId: binding.recordId }, maxBytes: 20 * 1024 * 1024,
+    }).catch(() => null);
+    if (!original) throw new StoryboardBoardExportError("STORYBOARD_BOARD_READ_UNAVAILABLE", "上一段原图暂不可用，本次未提交。", 503);
+    if (original.contentType.split(";", 1)[0] !== input.mimeType || !original.buffer.equals(input.bytes))
+      throw new StoryboardBoardExportError("STORYBOARD_BOARD_BYTES_MISMATCH", "所选图片与分镜原图不一致，未保存。", 409);
+    return checksum;
+  }
   if (record.data?.state !== "completed" || record.data?.delivery_state !== "delivered" || !isImageEphemeralReceipt(receipt)
     || receipt.recordId !== binding.recordId || receipt.sha256 !== checksum || receipt.byteLength !== input.bytes.length
     || receipt.contentType !== input.mimeType) {

@@ -41,7 +41,7 @@ const actionStyle = {
 
 export function SecondaryRouteLoading({ label }: { label: string }) {
   return (
-    <main style={shellStyle}>
+    <main style={shellStyle} data-workspace-loading>
       <section style={cardStyle} role="status" aria-live="polite" aria-busy="true">
         <LoaderCircle size={30} aria-hidden="true" className="animate-spin text-[var(--primary)]" />
         <strong>正在打开{label}…</strong>

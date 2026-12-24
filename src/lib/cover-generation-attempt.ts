@@ -550,7 +550,9 @@ export function mergeCoverAccountHistory(
   const serverPending: PendingCoverGeneration | null = activeAttempt ? {
     clientIdempotencyKey: activeAttempt.clientIdempotencyKey,
     clientTraceId: activeAttempt.clientTraceId,
-    updatedAt: activeAttempt.updatedAt,
+    // Age the browser reference from this observation. An active server request
+    // can predate the local cache window and must still block a second claim.
+    updatedAt: Date.now(),
     task: activeAttempt.task,
     ...(current.pending?.clientIdempotencyKey === activeAttempt.clientIdempotencyKey && current.pending.payload
       ? { payload: current.pending.payload }
@@ -615,7 +617,7 @@ export async function runCoverGeneration(input: {
     const pendingFromServer = (attempt: ServerCoverAttempt, payload?: CoverGenerationPayload): PendingCoverGeneration => ({
       clientIdempotencyKey: attempt.clientIdempotencyKey,
       clientTraceId: attempt.clientTraceId,
-      updatedAt: attempt.updatedAt,
+      updatedAt: Date.now(),
       task: attempt.task,
       ...(payload ? { payload } : attempt.dispatchInput ? { payload: attempt.dispatchInput } : {}),
     });

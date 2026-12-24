@@ -49,9 +49,11 @@ assert.equal(gate({ ...imageModel, firstFrameRatioPolicy: "adaptive" }, portrait
 assert.match(gate({ ...imageModel, firstFrameRatioPolicy: "adaptive" }, { ...portrait, imageWidth: 1600 }, run), /实际图片/u, "adaptive must not waive actual image dimension validation");
 assert.match(gate(imageModel, { ...valid, imageReferenceState: "stale" }, run), /参考已更换/u);
 assert.equal(gate(textModel, { ...valid, imageReferenceState: "stale" }, run), "", "unused stale image must not block text video");
-assert.match(gate(textModel, card, { ...run, executionMode: "chained" }), /切换普通模式/u);
+assert.match(gate(textModel, card, { ...run, executionMode: "chained" }), /切换独立生成/u);
+assert.match(gate(textModel, valid, { ...run, smartContinuity: true }), /不.*使用已有分镜图/u, "smart mode must not silently discard a completed image");
+assert.equal(gate(textModel, card, { ...run, smartContinuity: true }), "");
 assert.match(gate(imageModel, { ...card, videoInputs: { useStoryboardImage: false, firstFrameUrl: image } }, { ...run, executionMode: "chained" }), /本段分镜图/u);
-assert.match(gate(textModel, card, { ...run, executionMode: "reference" }), /切换普通模式/u);
+assert.match(gate(textModel, card, { ...run, executionMode: "reference" }), /切换独立生成/u);
 const frameModel = { ...imageModel, workflowInputMode: "first_last_frame", requiresFirstFrame: true, requiresLastFrame: true, maxReferenceImages: 2 };
 assert.match(gate(frameModel, valid, run), /尾帧/u);
 assert.match(gate(frameModel, { ...valid, videoInputs: { lastFrameUrl: image } }, run), /尾帧/u, "retained tails do not satisfy the simplified workbench");
@@ -163,20 +165,24 @@ const continuousStart = source.slice(source.indexOf("const startContinuousProduc
 assert.doesNotMatch(continuousStart, /card\.videoInputs|input\?\.useStoryboardImage/u, "retained hidden configuration cannot block continuous admission");
 const summaries: ts.JsxElement[] = [];
 const collectSummaries = (node: ts.Node) => {
-  if (ts.isJsxElement(node) && node.openingElement.attributes.properties.some(attribute =>
-    ts.isJsxAttribute(attribute) && attribute.name.getText(ast) === "className"
-      && attribute.initializer?.getText(ast) === '"sbw-video-reference-summary"')) summaries.push(node);
+  if (ts.isJsxElement(node) && node.openingElement.tagName.getText(ast) === "p"
+    && node.children.some(child => ts.isJsxExpression(child)
+      && child.expression?.getText(ast).startsWith("cardVideoInputs.requiresStoryboardImage ?"))) summaries.push(node);
   ts.forEachChild(node, collectSummaries);
 };
 collectSummaries(ast);
 assert.equal(summaries.length, 1, "the automatic input summary must have one owning JSX consumer");
-for (const [requiresStoryboardImage, text] of [[true, "使用当前分镜图"], [false, "仅使用当前视频提示词"]] as const) {
+for (const [requiresStoryboardImage, adaptive, text] of [
+  [true, false, "视频使用当前分镜图"], [false, false, "视频使用当前提示词"],
+  [true, true, "视频使用当前分镜图 · 比例跟随首帧"], [false, true, "视频使用当前提示词"],
+] as const) {
   const summaryModule = { exports: {} as { render?: () => React.ReactNode } };
   runInNewContext(ts.transpileModule(`module.exports = { render: () => (${summaries[0].getText(ast)}) };`, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText, { module: summaryModule, exports: summaryModule.exports, require: (id: string) => { assert.equal(id, "react/jsx-runtime"); return jsxRuntime; },
-    Film: () => null, cardVideoInputs: { requiresStoryboardImage } });
-  assert.equal(renderToStaticMarkup(summaryModule.exports.render!()), `<div class="sbw-video-reference-summary"><span>${text}</span></div>`,
+    activeVideoModel: adaptive ? { firstFrameRatioPolicy: "adaptive" } : {},
+    cardVideoInputs: { requiresStoryboardImage, input: { imageUrl: requiresStoryboardImage ? image : undefined } } });
+  assert.equal(renderToStaticMarkup(summaryModule.exports.render!()), `<p>${text}</p>`,
     "the real JSX must describe the same automatic input branch that its requestFields submit");
 }
 assert.doesNotMatch(source, /或改用自定义视频素材|或关闭使用本段分镜图/u);

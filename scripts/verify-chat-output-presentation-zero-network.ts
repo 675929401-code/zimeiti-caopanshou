@@ -140,14 +140,14 @@ try {
       assert.notEqual(metric.scrollbarWidth, "none");
       assert.ok(metric.horizontalOverflow <= 1);
       assert.equal(metric.code?.replace(/\n$/u, ""), content);
-      if (id !== "short") {
+      if (id === 'short' || id.startsWith('short-')) {
+        if (id === 'short') assert.ok(metric.height > 0 && metric.height < 100, 'SHORT_DOCUMENT_REMAINS_COMPACT');
+        assert.ok(metric.scrollHeight <= metric.clientHeight + 1);
+      } else {
         assert.equal(metric.height, cap);
-        if (!id.startsWith('short-')) {
-          assert.ok(metric.scrollHeight > metric.clientHeight);
-          assert.ok(Math.abs(metric.scrollHeight - metric.clientHeight - metric.scrollTop) <= 1);
-        }
+        assert.ok(metric.scrollHeight > metric.clientHeight);
+        assert.ok(Math.abs(metric.scrollHeight - metric.clientHeight - metric.scrollTop) <= 1);
       }
-      else assert.ok(metric.height < 100, 'SHORT_BLOCK_MUST_NOT_GAIN_EMPTY_HEIGHT');
       const codeHeight = phase === 'open' ? 0 : await page.locator(".code-block-wrapper:not(.code-block-plaintext) .code-block-pre").evaluate(element => element.getBoundingClientRect().height);
       assert.ok(codeHeight < 240, "SHORT_REAL_CODE_MUST_RETAIN_COMPACT_HEIGHT");
       const weights = await page.evaluate(() => ({ strong: getComputedStyle(document.querySelector("strong")!).fontWeight,
@@ -162,7 +162,38 @@ try {
   }
   const promptCases = cases.filter(item => String(item.id).includes('prompt'));
   assert.equal(promptCases.length, 4);
-  for (const item of promptCases) for (const metric of item.metrics as Array<{height:number}>) assert.equal(metric.height, 240, 'SHORT_AND_LONG_IMAGE_VIDEO_PROMPTS_SAME_VIEWPORT');
+  for (const item of promptCases) for (const metric of item.metrics as Array<{height:number}>) {
+    assert.equal(metric.height, 240, 'LONG_AND_SHORT_PROMPT_VIEWPORTS_MUST_MATCH');
+  }
+  const readingJs = ts.transpileModule(
+    readFileSync('src/components/chat/prompt-reading.ts', 'utf8').replace('export function preparePromptReading', 'function preparePromptReading'),
+    { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } },
+  ).outputText;
+  const grid = '16:9横版。四格：1中景，望向门。 Frame 1: Wait. 2近景，抬头。 Frame 2: Listen. 3低机位，转圈。 Frame 3: Orbit. 4中景，停住。 Frame 4: Settle. 每格底部保留 <tag>&。';
+  const timeline = '0秒即第1格。0–2秒第1格，推近。2–4秒第2格，抬头。4–7秒第3格，转圈。7–10秒第4格，停住。仅环境声。';
+  const mixed = ['**段落 1**：听到钥匙声。', '**生图 Prompt**', '', '```text', grid, '```', '', '### 图生视频 Prompt', '', '```text', timeline, '```', '', '```js', 'const value = "Frame 1: Test";', '```'].join('\n');
+  for (const html of [renderStreamingText(mixed, 'reading-layout'), renderMarkdown(mixed)]) {
+    await page.setContent(`<style>${allCss}</style><div class="surface markdown-body">${html}</div>`);
+    await page.addScriptTag({ content: '(() => {\n' + readingJs + '\ndocument.querySelectorAll(".code-block-wrapper").forEach(preparePromptReading);})();' });
+    const prompts = page.locator('[data-prompt-layout="sections"]');
+    assert.equal(await prompts.count(), 2);
+    const viewports = prompts.locator('.code-block-pre');
+    assert.deepEqual(await viewports.evaluateAll(nodes => nodes.map(n => n.clientHeight)), [240, 240]);
+    assert.equal(new Set(await prompts.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().height))).size, 1);
+    await page.setViewportSize({ width: 810, height: 300 });
+    assert.deepEqual(await viewports.evaluateAll(nodes => nodes.map(n => n.clientHeight)), [204, 204]);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    assert.equal(await page.locator('[data-prompt-part="shot"]').count(), 4);
+    assert.equal(await page.locator('[data-prompt-part="frame"]').count(), 4);
+    assert.equal(await page.locator('[data-prompt-part="time"]').count(), 4);
+    assert.equal(await page.locator('[data-prompt-caption]:visible').count(), 0);
+    assert.equal(await page.locator('[data-prompt-caption]').count(), 2);
+    assert.ok((await page.locator('.surface').innerText()).includes('听到钥匙声'));
+    assert.deepEqual((await prompts.locator('pre code').allTextContents()).map(value => value.replace(/\n$/u, '')), [grid, timeline]);
+    assert.equal(await page.locator('pre code tag').count(), 0);
+  }
+  clearStreamingCache('reading-layout');
+  cases.push({ id: 'mixed-storyboard-timeline', exactText: true });
   const horizontal = renderMarkdown('```js\n' + 'const literal = "' + 'wide'.repeat(1000) + '";\n```');
   await page.setContent(`<style>${allCss}</style><div class="surface markdown-body" style="width:900px">${horizontal}</div>`);
   const horizontalMetrics = await page.locator('.code-block-pre').evaluate(pre => {

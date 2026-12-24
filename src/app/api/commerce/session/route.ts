@@ -11,7 +11,7 @@ import {
   authorizeCommerceMainAccount,
   authorizeCurrentCommerceIdentity,
 } from '../../../../commerce/server/main-account-access';
-import { verifyToken } from '@/lib/auth';
+import { authorizeToken, getTokenFromHeaders, verifyToken } from '@/lib/auth';
 import { get } from '../../../../commerce/server/store';
 import { errorResponse, json } from '../../../../commerce/server/http';
 
@@ -43,16 +43,19 @@ export async function GET(request: NextRequest) {
   try {
     const user = identity(request);
     const authorization = request.headers.get('authorization');
-    if (user && !authorization) {
-      await authorizeCurrentCommerceIdentity(user);
-      return json(sessionView(user));
+    const currentLogin = await authorizeToken(getTokenFromHeaders(request.headers) || '');
+    if (!currentLogin.ok) {
+      return json({user:null,code:currentLogin.code,error:currentLogin.error},currentLogin.status);
+    }
+    if (!authorization && user?.mainUserId !== currentLogin.actor.userId) {
+      return json({user:null,error:'请从当前账号重新进入带货创作。'},401);
     }
 
     // Every main-site account receives an isolated product owner. The product
     // role remains `user`; the authoritative main role is stored only on the
     // reverse binding for revalidation, never for free/admin product access.
-    sameOrigin(request);
-    const mainPayload = await verifyToken(String(request.headers.get('authorization') || '').replace(/^Bearer /, ''));
+    if (authorization) sameOrigin(request);
+    const mainPayload = currentLogin.actor;
     if (mainPayload?.userId) {
       if (user?.mainUserId === mainPayload.userId) {
         await authorizeCurrentCommerceIdentity(user);

@@ -3,6 +3,7 @@ import {spawnSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {splitRemixSources} from '../src/commerce/shared/remix-cut-list';
 
 async function main(){
   const fixture=await fs.mkdtemp(path.join(os.tmpdir(),'commerce-hot-video-remix-'));
@@ -51,6 +52,7 @@ async function main(){
 
     const firstConfirm=remix.confirmHotVideoRemix(owner,quote.quoteId);
     const secondConfirm=remix.confirmHotVideoRemix(owner,quote.quoteId);
+    await check('active jobs cannot be removed',()=>assert.throws(()=>remix.removeHotVideoRemixes(owner,[firstConfirm.job.id]),/等待任务完成/));
     await check('confirm creates one durable queued job',()=>{assert.equal(firstConfirm.created,true);assert.equal(firstConfirm.job.status,'queued');});
     await check('confirm is idempotent',()=>{assert.equal(secondConfirm.created,false);assert.equal(secondConfirm.job.id,firstConfirm.job.id);assert.equal(remix.listHotVideoRemixes(owner).length,1);});
     const secondActive=remix.confirmHotVideoRemix(owner,manualQuote.quoteId),limitedQuote=await remix.quoteHotVideoRemix(owner,{requestId:'10000000-0000-4000-8000-000000000006',sourceAssetIds:[sourceA.id],targetDuration:2,aspectRatio:'9:16',preserveSourceAudio:true});
@@ -86,11 +88,52 @@ async function main(){
     await check('stale running job returns to original queue identity',()=>{assert.equal(remix.recoverStaleHotVideoRemix(staleRecord.id,owner,Date.now(),60_000),true);const recovered=remix.readHotVideoRemix(staleRecord.id,owner)!;assert.equal(recovered.status,'queued');assert.equal(recovered.id,staleRecord.id);assert.equal(recovered.recoveryAttempts,1);});
     const terminalStale=remix.readHotVideoRemix(staleRecord.id,owner)!;terminalStale.status='failed';terminalStale.updatedAt=Date.now();store.put(remix.HOT_VIDEO_REMIX_JOB_BUCKET,terminalStale.id,owner,terminalStale);
 
+    await check('auto split allocates short inputs, keeps millisecond bounds and rejects unusable media',()=>{
+      assert.throws(()=>splitRemixSources([{id:'unknown',duration:NaN}],10),/时长读取/);
+      assert.throws(()=>splitRemixSources([{id:'short',duration:1.5}],10),/总时长不足/);
+      for(const times of [[.12,1.91],[.1,3.6,80],[18.213,20.072,24.281],[2.42],[11.3,6.112,12.256]]){
+        const inputs=times.map((duration,index)=>({id:String(index),duration}));
+        const {cuts,target}=splitRemixSources(inputs,60);
+        assert.ok(cuts.length<=12);
+        assert.equal(round(cuts.reduce((sum,cut)=>sum+Number(cut.duration),0)),target);
+        for(const item of inputs){
+          let end=0;
+          for(const cut of cuts.filter(c=>c.assetId===item.id)){
+            assert.ok(Number(cut.start)+1e-6>=end&&Number(cut.duration)>=.1);
+            end=Number(cut.start)+Number(cut.duration);
+            assert.ok(end<=item.duration+1e-6);
+          }
+        }
+      }
+    });
+    await check('reordered repeat cuts survive quote, render and readback',async()=>{
+      const {cuts,target}=splitRemixSources([{id:sourceA.id,duration:3},{id:sourceB.id,duration:3}],2.4);
+      assert.deepEqual(cuts.map(c=>c.assetId),[sourceA.id,sourceB.id,sourceA.id,sourceB.id]);
+      const clips=cuts.reverse().map(c=>({assetId:c.assetId,start:Number(c.start),duration:Number(c.duration)}));
+      const plan=await remix.quoteHotVideoRemix(owner,{requestId:'10000000-0000-4000-8000-000000000012',sourceAssetIds:[sourceA.id,sourceB.id],clips,targetDuration:target,aspectRatio:'1:1',preserveSourceAudio:true});
+      assert.deepEqual(plan.clipPlan,clips.map((clip,order)=>({...clip,order})));
+      const run=remix.confirmHotVideoRemix(owner,plan.quoteId);
+      const result=await remix.runHotVideoRemix(run.job.id,owner);
+      assert.equal(result.status,'succeeded');
+      assert.ok(result.resultAsset&&Math.abs(result.resultProbe!.duration-target)<.35);
+      assert.deepEqual(remix.readHotVideoRemix(run.job.id,owner)?.clipPlan,plan.clipPlan);
+    });
     await check('public DTO excludes ownership and lease internals',()=>{for(const dto of [quote,completed,...remix.listHotVideoRemixes(owner)])assertPublicDto(dto);});
     await check('terminal jobs release source deletion guard',async()=>{await assets.deleteAsset(owner,sourceA.id);assert.equal(assets.readAsset(sourceA.id,owner),undefined);});
     await check('route schedules list get and confirm through after',async()=>{const source=await fs.readFile(path.resolve('src/app/api/commerce/hot-video-remix/route.ts'),'utf8');assert.match(source,/requireIdentity\(request\)/);assert.match(source,/sameOrigin\(request\)/);assert.match(source,/after\(async\(\)=>/);assert.match(source,/body\.action==='quote'/);assert.match(source,/body\.action==='confirm'/);});
     await check('studio exposes automatic and exact manual clip modes',async()=>{const source=await fs.readFile(path.resolve('src/commerce/components/commerce-agent/hot-video-remix-studio.tsx'),'utf8');assert.match(source,/type ClipMode='automatic'\|'manual'/);assert.match(source,/自动均分/);assert.match(source,/手动片段/);assert.match(source,/clipMode==='manual'\?\{clips:manualClips\}:\{\}/);assert.match(source,/value\?\.trim\(\)\?Number\(value\):Number\.NaN/);assert.match(source,/Math\.abs\(manualTotal-targetDuration\)>0\.02/);assert.match(source,/min=\{0\.1\}/);assert.doesNotMatch(source,/语义拆分|场景识别|多变体/);});
     await check('service owns durable fencing heartbeat cleanup and bounded local concurrency',async()=>{const source=await fs.readFile(path.resolve('src/commerce/server/hot-video-remix.ts'),'utf8');const worker=await fs.readFile(path.resolve('src/commerce/server/ordinary-worker.ts'),'utf8');assert.match(source,/claimRecordLease\(/);assert.match(source,/renewRecordLease\(/);assert.match(source,/recordLeaseIsCurrent\(/);assert.match(source,/readIdempotentAsset\(/);assert.match(source,/HOT_VIDEO_REMIX_PROBE_BUCKET/);assert.match(source,/MAX_ACTIVE_PER_OWNER=2/);assert.match(source,/sweepHotVideoRemixWorkdirs/);assert.match(source,/finally\{[\s\S]*fs\.rm\(work/);assert.match(worker,/HOT_VIDEO_CONCURRENCY=2/);assert.doesNotMatch(source,/from ['"].*(?:billing|wallet|providers)['"]/);});
+    await check('history removal respects ownership and is atomic',()=>{
+      assert.throws(()=>remix.removeHotVideoRemixes(owner+'-another',[completed.id]),/不可访问/);
+      assert.throws(()=>remix.removeHotVideoRemixes(owner,[completed.id,'missing']),/不可访问/);
+      assert.ok(remix.listHotVideoRemixes(owner).some(row=>row.id===completed.id));
+    });
+    await check('removed records stay out of history and retain the result and replay identity',()=>{
+      assert.deepEqual(remix.removeHotVideoRemixes(owner,[completed.id,completed.id]).removed,[completed.id]);
+      assert.equal(remix.confirmHotVideoRemix(owner,quote.quoteId).created,false);
+      assert.ok(!remix.listHotVideoRemixes(owner).some(row=>row.id===completed.id));
+      assert.ok(assets.readAsset(completed.resultAsset!.id,owner));
+    });
     await check('no billing records were created',()=>{const count=Number(store.db().prepare("SELECT COUNT(*) AS count FROM records WHERE bucket LIKE '%billing%' OR bucket LIKE '%wallet%'").get()?.count||0);assert.equal(count,0);});
     await check('no network provider wallet or browser write activity occurred',()=>{assert.equal(networkCalls,0);assert.equal(providerCalls,0);assert.equal(walletDebits,0);assert.equal(browserWrites,0);});
 

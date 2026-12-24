@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   classifyProviderFailure,
+  directorProviderNotice,
   confirmedFailureProviderCost,
   isExplicitProviderRejection,
 } from '../src/commerce/server/provider-failure-classification';
@@ -49,6 +50,33 @@ assert.deepEqual(classifyProviderFailure(new Error('MODEL_CONFIGURATION_CHANGED'
   error: 'MODEL_CONFIGURATION_CHANGED',
 });
 
+for(const status of [400,401,402,403,404,413,422,429,408,409,500,503,524]){
+  const rejected=[400,401,402,403,404,413,422,429].includes(status);
+  const result=classifyProviderFailure(new Error('LLM API '+status+': private body\nTEXT_PROVIDER_HTTP_400'));
+  assert.deepEqual(result,{status:rejected?'failed':'unknown',error:'TEXT_PROVIDER_HTTP_'+status});
+  assert.equal(isExplicitProviderRejection(result.error),rejected);
+  assert.equal(confirmedFailureProviderCost(result.error,2),rejected?0:2);
+  assert.ok(directorProviderNotice(result.error));
+  assert.doesNotMatch(directorProviderNotice(result.error)!,/private|HTTP/);
+}
+for(const [error,code] of [
+  [Object.assign(new Error('fetch failed'),{cause:{code:'ECONNRESET'}}),'PROVIDER_TRANSPORT_ECONNRESET'],
+  [Object.assign(new Error('fetch failed'),{cause:{code:'private host'}}),'PROVIDER_TRANSPORT_FAILURE'],
+  [Object.assign(new Error('aborted'),{name:'AbortError'}),'PROVIDER_WAIT_INTERRUPTED'],
+  [new SyntaxError('not JSON: private response'),'PROVIDER_RESPONSE_UNREADABLE']
+] as const){
+  assert.deepEqual(classifyProviderFailure(error),{status:'unknown',error:code});
+  assert.match(directorProviderNotice(code)!,/待核对/);
+  assert.equal(isExplicitProviderRejection(code),false);
+}
+assert.equal(directorProviderNotice('PRIVATE'),undefined);
+for(const detail of [{code:'INSUFFICIENT_BALANCE',message:'Insufficient balance'},{error:{type:'insufficient_user_quota'}}]){
+  const failure=classifyProviderFailure(new Error('LLM API 403: '+JSON.stringify(detail)));
+  assert.deepEqual(failure,{status:'failed',error:'UPSTREAM_BALANCE_EXHAUSTED'});
+  assert.match(directorProviderNotice(failure.error)!,/渠道额度不足/);
+}
+assert.equal(classifyProviderFailure(new Error('LLM API 503: {"code":"INSUFFICIENT_BALANCE"}')).status,'unknown');
+assert.equal(classifyProviderFailure(new Error('LLM API 403: {"prompt":"Insufficient balance"}')).error,'TEXT_PROVIDER_HTTP_403');
 const sanitized = classifyProviderFailure(new Error(balanceDetail)).error;
 assert.doesNotMatch(sanitized, /1113|余额|error|message|\{/u);
 
@@ -68,7 +96,7 @@ const legacyTaskDryRun = classifyProviderFailure(new Error(legacyWrappedBalance)
 assert.deepEqual(legacyTaskDryRun, { status: 'failed', error: 'UPSTREAM_BALANCE_EXHAUSTED' });
 
 console.log(JSON.stringify({
-  passed: 15,
+  passed: 19,
   networkCalls: 0,
   paidCalls: 0,
   databaseReads: 0,
@@ -94,5 +122,9 @@ console.log(JSON.stringify({
     'gateway-route-persists-disposition',
     'legacy-broken-regex-removed',
     'legacy-task-dry-run-only',
+    'text-explicit-rejection-without-body',
+    'text-ambiguous-transport-stays-unknown',
+    'director-notice-safe-and-specific',
+    'confirmed-text-issuer-quota-only',
   ],
 }));

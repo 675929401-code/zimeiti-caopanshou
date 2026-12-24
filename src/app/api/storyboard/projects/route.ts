@@ -1,4 +1,9 @@
+import { inferStoryboardNarration } from "@/lib/storyboard-single-frame-video-prompt";
+import { hasHistoryContent } from "@/lib/storyboard-history-export";
+import { isStoryboardOriginal } from "@/lib/server/storyboard-image-archive";
+import { resolveOwnedStoryboardImageUrl } from "@/lib/storyboard-image-read";
 import { resolveStoryboardChainSavedOriginal } from "@/lib/server/storyboard-chain-reference";
+import { isStoryboardVideoTask, storyboardVideoRetainedUntil } from "@/lib/storyboard-video-archive-policy";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { withAuth } from "@/lib/api-middleware";
@@ -10,6 +15,7 @@ import {
   normalizeStoryboardVideoTaskStatus,
   reconcileStoryboardProjectVideoTasks,
   shouldRetainStoryboardProject,
+  videoPlaybackIssue,
   type StoryboardVideoTaskSnapshot,
 } from "@/lib/storyboard-project-video-state";
 import { storageManager, type StorageProviderType } from "@/storage/object";
@@ -25,7 +31,7 @@ const MAX_BYTES = 2 * 1024 * 1024;
 const PROJECT_LIST_BATCH_SIZE = 100;
 const MAX_PROJECT_LIST_ROWS = 500;
 const VIDEO_TASK_BATCH_SIZE = 100;
-const VIDEO_TASK_FIELDS = "id,task_id_external,model_id,status,error_message,submission_error_code,billing_state,price_charged,provider_result_url,completed_at,source_expired_at,history_hidden_at";
+const VIDEO_TASK_FIELDS = "id,task_id_external,client_request_id,task_label,storage_url,video_url,storyboard_archive_expires_at,model_id,status,error_message,submission_error_code,billing_state,price_charged,provider_result_url,completed_at,source_expired_at,history_hidden_at";
 type Database = SupabaseClient;
 type Document = z.infer<typeof StoryboardProjectDocument>;
 type Asset = { id: string; storage_key: string; storage_provider: StorageProviderType };
@@ -36,6 +42,7 @@ type OwnedStoryboardVideoTask = StoryboardVideoTaskSnapshot & {
 type HydratedDocument = {
   document: Document;
   playbackUnavailableCardIds: ReadonlySet<string>;
+  videoDeadlines: ReadonlyMap<string, string>;
 };
 const mediaFields = ["imageUrl", "videoSourceImageUrl", "videoUrl", "videoContentUrl"] as const;
 const saveSchema = z.object({ document: StoryboardProjectDocument, expectedRevision: z.number().int().nonnegative() }).strict();
@@ -192,12 +199,6 @@ async function loadOwnedVideoTasks(db: Database, owner: string, taskIds: readonl
   return [...unique.values()];
 }
 
-function unavailablePlaybackMessage(task: OwnedStoryboardVideoTask) {
-  if (task.history_hidden_at) return "视频记录已从历史中移除，当前不可播放；不会自动重新提交";
-  if (task.source_expired_at) return "视频源已过期，当前不可播放；不会自动重新提交";
-  return "";
-}
-
 function markPlaybackUnavailable(card: Document["cards"][number], message: string) {
   // Media availability must not rewrite a successful generation or its bill.
   card.videoStatus = "done";
@@ -257,6 +258,7 @@ async function hydrate(db: Database, owner: string, ownerRole: string, input: Do
     }
   }
   const playbackUnavailableCardIds = new Set<string>();
+  const videoDeadlines = new Map<string, string>();
   const ids = new Set<string>();
   for (const card of document.cards) for (const url of [...card.referenceImageUrls, ...mediaFields.map((field) => card[field])]) {
     if (typeof url === "string" && url.startsWith("asset://")) ids.add(url.slice(8));
@@ -298,7 +300,7 @@ async function hydrate(db: Database, owner: string, ownerRole: string, input: Do
     .map(card => String(card.imageClientRequestId || "").trim()).filter(Boolean);
   let legacyImageAccess: Promise<boolean> | undefined;
   for (let offset = 0; offset < imageRequestKeys.length; offset += 100) {
-    const attempts = await db.from("image_generation_requests").select("record_id,client_idempotency_key,client_trace_id,request_surface:request_snapshot->>surface,response")
+    const attempts = await db.from("image_generation_requests").select("record_id,client_idempotency_key,client_trace_id,request_surface:request_snapshot->>surface,delivery_asset_id,response")
       .eq("user_id", owner).eq("state", "completed").eq("delivery_state", "delivered")
       .in("client_idempotency_key", imageRequestKeys.slice(offset, offset + 100));
     if (attempts.error) continue; // Unknown read failures must not erase media.
@@ -318,7 +320,32 @@ async function hydrate(db: Database, owner: string, ownerRole: string, input: Do
         continue;
       }
 
-      if (row.response?.deliveryMode === "provider_url" && /^[a-f0-9]{64}$/u.test(String(row.record_id))) {
+      if (isStoryboardOriginal(row.response, row.record_id) && row.delivery_asset_id && surface === "storyboard-workbench") {
+        // Recover an interrupted browser after the server finished delivery, without replacing a later user edit.
+        if (card.imageAssetId && card.imageAssetId !== row.delivery_asset_id) continue;
+        if (card.imageRecordId && card.imageRecordId !== row.record_id) continue;
+        if (card.imageAssetId === row.delivery_asset_id && card.imageStorageKey === row.response.storageKey && typeof card.imageUrl === "string" && card.imageUrl.startsWith("https://")) continue;
+        try {
+          const original = await resolveOwnedStoryboardImageUrl({ db, userId: owner, assetId: row.delivery_asset_id, storageKey: row.response.storageKey });
+          card.imageUrl = original.url;
+          card.imageRecordId = row.record_id;
+          card.imageAssetId = original.assetId;
+          card.imageStorageKey = original.storageKey;
+          card.imageWidth = row.response.width;
+          card.imageHeight = row.response.height;
+          card.imageStatus = "done";
+          card.imageRecoveryReady = false;
+          card.imageRetryBlocked = false;
+          delete card.imageRef;
+          delete card.imageDeliveryMode;
+          delete card.imageMediaState;
+          delete card.imageValidatedAt;
+          delete card.imageError;
+        } catch {
+          card.imageRetryBlocked = true;
+          card.imageError = "原图暂时无法读取，请稍后刷新。系统不会重复生成或扣费。";
+        }
+      } else if (row.response?.deliveryMode === "provider_url" && /^[a-f0-9]{64}$/u.test(String(row.record_id))) {
         card.imageRef = { schema: "generated_image_ref.v1", recordId: String(row.record_id) };
         card.imageRecordId = card.imageRef.recordId;
         card.imageDeliveryMode = "provider_url";
@@ -357,7 +384,11 @@ async function hydrate(db: Database, owner: string, ownerRole: string, input: Do
       const task = findStoryboardVideoTask(card, tasks) as OwnedStoryboardVideoTask | undefined;
       if (!task) return;
       const taskId = String(task.id || "").trim();
-      const unavailableMessage = unavailablePlaybackMessage(task);
+      if (isStoryboardVideoTask(task) && normalizeStoryboardVideoTaskStatus(task.status) === "done") {
+        const deadline = storyboardVideoRetainedUntil(task);
+        if (deadline) videoDeadlines.set(card.id, deadline);
+      }
+      const unavailableMessage = normalizeStoryboardVideoTaskStatus(task.status) === "done" ? videoPlaybackIssue(task)?.message : undefined;
       if (unavailableMessage) {
         if (taskId) card.videoTaskId = taskId;
         markPlaybackUnavailable(card, unavailableMessage);
@@ -383,7 +414,7 @@ async function hydrate(db: Database, owner: string, ownerRole: string, input: Do
     });
     await Promise.allSettled(playableCards);
   }
-  return { document, playbackUnavailableCardIds };
+  return { document, playbackUnavailableCardIds, videoDeadlines };
 }
 
 function summaryWithDocument(row: Record<string, unknown>, hydrated?: HydratedDocument) {
@@ -398,12 +429,23 @@ function summaryWithDocument(row: Record<string, unknown>, hydrated?: HydratedDo
     submittedAt: deriveStoryboardSubmittedAt(row.document),
     cardCount: Number(row.card_count),
     ...(hydrated ? {
+      videoModelId: hydrated.document.videoModelId,
       cards: [...hydrated.document.cards]
         .sort((left, right) => left.order - right.order)
         .map((card) => ({
           id: card.id,
           order: card.order,
+          hasContent: hasHistoryContent(card),
+          narration: String(card.narration || "").trim() || inferStoryboardNarration(String(card.label || "")),
+          hasImagePrompt: Boolean(String(card.imagePrompt || "").trim()),
+          hasVideoPrompt: Boolean(String(card.videoPrompt || "").trim()),
+          imageRecoveryReady: card.imageRecoveryReady === true,
+          imageRecordId: typeof card.imageRecordId === "string" ? card.imageRecordId : undefined,
+          imageRetryBlocked: card.imageRetryBlocked === true,
           imageStatus: card.imageStatus,
+          imageMediaState: card.imageMediaState,
+          imageAssetId: typeof card.imageAssetId === "string" ? card.imageAssetId : undefined,
+          videoExpiresAt: hydrated.videoDeadlines.get(card.id),
           videoStatus: card.videoStatus,
           imageUrl: String(card.imageUrl || ""),
           videoTaskId: String(card.videoTaskId || ""),

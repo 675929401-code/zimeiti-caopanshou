@@ -3,7 +3,7 @@
  * 头像只读主站现有 /api/auth/me 的真实资料；未登录时显示现有登录入口，不伪造头像或登录状态。 */
 import {CommerceRouteLink} from './commerce-route-link';
 import {useEffect, useRef, useState} from 'react';
-import {readPaymentWallet,subscribePaymentWallet} from '@/lib/payment-wallet-client';
+import {useCommerceWallet,cashAmount,cashSummary,type CommerceCash} from './commerce-wallet';
 import {BookOpen, ChevronRight, FileText, LayoutGrid, LogOut, Moon, MoreHorizontal, Palette, ShieldCheck, Sun, UserRound} from 'lucide-react';
 import {STORAGE_KEYS} from '@/lib/storage-keys';
 import {AnchoredPanel} from './reference-ui';
@@ -38,40 +38,28 @@ export function useRailAccount(): RailAccountState {
 }
 
 export function useMemberCashBalance(account:RailAccountState){
-  const [wallet,setWallet]=useState<{userId:string;cashBalance:number}|null>(null);
-  const id=account.status==='ready'?account.user?.id:undefined;
-  useEffect(()=>{
-    if(!id)return;
-    let alive=true;
-    const refresh=async()=>{
-      const token=localStorage.getItem('auth_token');
-      if(!token)return;
-      const value=await readPaymentWallet(token);
-      if(alive&&value?.userId===id)setWallet(value);
-    };
-    void refresh();
-    const off=subscribePaymentWallet(changed=>{if(changed===id)void refresh();});
-    window.addEventListener('focus',refresh);
-    return ()=>{alive=false;off();window.removeEventListener('focus',refresh);};
-  },[id]);
-  if(!wallet||wallet.userId!==id)return null;
-  return '¥'+wallet.cashBalance.toFixed(2);
+  return useCommerceWallet(account.status==='ready'?account.user?.id:undefined);
 }
 
-export function HomeWallet({amount}:{amount:string|null}){
+type WalletAmount=CommerceCash|null|undefined;
+export function HomeWallet({amount}:{amount:WalletAmount}){
   const [open,setOpen]=useState(false);
   if(!amount)return null;
   return <div className="cs-home-wallet">
-    <button type="button" aria-label={'钱包余额 '+amount} aria-expanded={open} data-popover-trigger onClick={()=>setOpen(!open)}><span aria-hidden="true">✦</span> {amount}</button>
+    <button type="button" title={cashSummary(amount)} aria-label={cashSummary(amount)} aria-expanded={open} data-popover-trigger onClick={()=>setOpen(!open)}><span aria-hidden="true">✦</span> 可用 {cashAmount(amount.availableCents)}</button>
     {open&&<AnchoredPanel className="cs-home-wallet-menu" label="钱包操作" onClose={()=>setOpen(false)}>
+      <div style={{padding:'6px 10px',fontSize:13,lineHeight:1.8,minWidth:170}}>
+        <div>现金余额 {cashAmount(amount.cashCents)}</div><div>在途预留 {cashAmount(amount.heldCents)}</div>
+        <strong>新单可用 {cashAmount(amount.availableCents)}</strong>
+      </div>
       <CommerceRouteLink href="/commerce/account?tab=records"><FileText size={16}/>收支记录</CommerceRouteLink>
     </AnchoredPanel>}
   </div>;
 }
 
-export function RailWallet({amount}:{amount:string|null}){
+export function RailWallet({amount}:{amount:WalletAmount}){
   if(!amount)return null;
-  return <div className="cs-rail-wallet"><span aria-label={'现金余额 '+amount} title={'现金余额 '+amount}>{amount}</span></div>;
+  return <div className="cs-rail-wallet"><span aria-label={cashSummary(amount)} title={cashSummary(amount)}>{cashAmount(amount.availableCents)}</span></div>;
 }
 
 function policyLink(raw: string | undefined) {
@@ -82,7 +70,7 @@ function policyLink(raw: string | undefined) {
   } catch { return undefined; }
 }
 
-export function RailAvatar({account, amount}: {account: RailAccountState; amount:string|null}) {
+export function RailAvatar({account, amount}: {account: RailAccountState; amount:WalletAmount}) {
   const menu = useRef<HTMLDetailsElement>(null);
   const [dark, setDark] = useState(false);
   const [exiting, setExiting] = useState(false);
@@ -126,7 +114,7 @@ export function RailAvatar({account, amount}: {account: RailAccountState; amount
   return <details className="cc-account" ref={menu}><summary className="ca-rail-avatar" role="button" title="账户菜单" aria-label="账户菜单">
     {account.user.avatarUrl ? <img src={account.user.avatarUrl} alt="" /> : <span>{Array.from(name)[0]}</span>}
   </summary><nav className="cs-member-account-menu" aria-label="账户操作">
-    <CommerceRouteLink className="cs-account-identity" href="/commerce/account">{account.user.avatarUrl?<img alt="" src={account.user.avatarUrl}/>:<UserRound size={20}/>}<span><strong>{name}</strong><small>✦ {amount??'—'}</small></span><ChevronRight size={14}/></CommerceRouteLink>
+    <CommerceRouteLink className="cs-account-identity" href="/commerce/account">{account.user.avatarUrl?<img alt="" src={account.user.avatarUrl}/>:<UserRound size={20}/>}<span><strong>{name}</strong><small title={amount?cashSummary(amount):undefined}>可用 {amount?cashAmount(amount.availableCents):'—'}</small></span><ChevronRight size={14}/></CommerceRouteLink>
     <hr/>
     <CommerceRouteLink href="/commerce/account"><UserRound size={16}/>个人信息</CommerceRouteLink>
     <label className="cs-account-appearance"><Palette size={16}/>外观切换<button type="button" className="cs-account-theme" role="switch" aria-checked={dark} aria-label="深色模式" onClick={changeAppearance}><Sun size={13}/><Moon size={13}/></button></label>
@@ -144,22 +132,40 @@ export function RailLogin({account}: {account: RailAccountState}) {
   return <a className="ca-rail-login" href="/login?redirect=%2Fcommerce">登录</a>;
 }
 
-export function RailMore({openSkills,openSceneSkills,toggleScenes}: {openSkills: () => void;openSceneSkills:()=>void;toggleScenes?:()=>void}) {
+export function RailMore({openSkills,toggleScenes}: {openSkills: () => void;toggleScenes?:()=>void}) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const close = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        root.current?.querySelector<HTMLButtonElement>('.ca-rail-more-toggle')?.focus();
+      }
+    };
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', key);
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', key); };
   }, [open]);
-  return <div className="ca-rail-more" ref={root}>
-    <button type="button" className="ca-rail-more-toggle" title="更多" aria-label="更多" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(value => !value)}><MoreHorizontal size={20} /></button>
-    {open && <div className="ca-rail-more-menu" role="menu" aria-label="更多">
+  return <div className="ca-rail-more" ref={root} onBlur={event=>{if(event.relatedTarget&&!event.currentTarget.contains(event.relatedTarget))setOpen(false);}}>
+    <button type="button" className="ca-rail-more-toggle" title="更多" aria-label="更多" aria-haspopup="menu" aria-expanded={open} onKeyDown={event=>{
+      if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+        event.preventDefault();
+        setOpen(true);
+        const last=event.key==='ArrowUp';
+        requestAnimationFrame(()=>{const items=root.current?.querySelectorAll<HTMLElement>('[role=menuitem]');items?.[last?items.length-1:0]?.focus();});
+      }
+    }} onClick={() => setOpen(value => !value)}><MoreHorizontal size={20} /></button>
+    {open && <div className="ca-rail-more-menu" role="menu" aria-label="更多" onKeyDown={event=>{
+      if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
+      event.preventDefault();
+      const items=Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role=menuitem]'));
+      const index=items.indexOf(document.activeElement as HTMLElement);
+      const next=event.key==='Home'?0:event.key==='End'?items.length-1:(index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;
+      items[next]?.focus();
+    }}>
       {toggleScenes&&<button type="button" role="menuitem" onClick={()=>{setOpen(false);toggleScenes();}}><LayoutGrid size={16}/><span>展开或收起场景栏</span></button>}
-      <button type="button" role="menuitem" onClick={()=>{setOpen(false);openSceneSkills();}}><LayoutGrid size={16}/><span>创作技能</span></button>
       <button type="button" role="menuitem" onClick={() => { setOpen(false); openSkills(); }}><LayoutGrid size={16} /><span>技能广场</span></button>
       <CommerceRouteLink role="menuitem" href="/commerce/help" onClick={() => setOpen(false)}><BookOpen size={16} /><span>使用教程</span></CommerceRouteLink>
     </div>}

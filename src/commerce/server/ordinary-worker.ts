@@ -19,6 +19,10 @@ const LEASE_BUCKET='commerce-ordinary-worker-leases';
 const DEFAULT_LEASE_MS=60_000;
 const DEFAULT_BATCH_LIMIT=8;
 const POLLABLE_JOB_AGE_MS=5_000;
+// An unavailable receipt can leave updated unchanged and monopolize LIMIT.
+const UNCHANGED_POLL_RECHECK_MS=30_000;
+const UNCONFIRMED_VIDEO_GRACE_MS=60_000;
+const UNCONFIRMED_VIDEO_RECHECK_MS=5*60_000;
 const STALE_MEDIA_EDIT_MS=10*60_000;
 const MAINTENANCE_INTERVAL_MS=15*60_000;
 const HOT_VIDEO_CONCURRENCY=2;
@@ -30,6 +34,7 @@ export type CommerceOrdinaryCandidate={
  owner:string;
  updatedAt:number;
  subId?:string;
+ queuedDirector?:boolean;
 };
 
 export type CommerceOrdinaryLease={
@@ -88,26 +93,71 @@ export function releaseCommerceOrdinaryLease(lease:CommerceOrdinaryLease){
 }
 
 export function commerceOrdinaryCandidates(limit=DEFAULT_BATCH_LIMIT,now=Date.now()):CommerceOrdinaryCandidate[]{
+ return selectOrdinaryCandidates(limit,now);
+}
+
+function selectOrdinaryCandidates(limit:number,now:number,pending?:ReadonlyMap<string,Promise<void>>):CommerceOrdinaryCandidate[]{
  const cap=safeLimit(limit),rows:CommerceOrdinaryCandidate[]=[];
- const jobs=db().prepare(`SELECT id,owner,updated FROM records WHERE bucket='jobs'
-   AND json_extract(value,'$.input.rollingPlan') IS NULL
-   AND coalesce(json_extract(value,'$.directorSettlementRetryAt'),0)<=?
+ const jobSlots=pending?Math.max(0,Math.min(cap,commerceProviderConcurrencyLimit()-pending.size)):cap;
+ // SQL excludes live leases. Look past any locally running jobs whose lease
+ // heartbeat was lost, even when the coordinator's batch limit is one.
+ const jobScanLimit=jobSlots?jobSlots+(pending?.size??0):0;
+ // A main-site video without a provider task ID can only reread its receipt.
+ // Check the last claim too: a failed receipt read may leave updated unchanged.
+ const recheckBefore=now-UNCONFIRMED_VIDEO_RECHECK_MS;
+ const jobs=db().prepare(`SELECT id,owner,updated,
+   (json_extract(value,'$.status')='queued' AND json_extract(value,'$.input.purpose')='director') AS queued_director
+   FROM records WHERE bucket='jobs'
+   AND (json_extract(value,'$.input.rollingPlan') IS NULL
+     OR (json_extract(value,'$.cashOnResult')=1 AND json_extract(value,'$.status') IN ('succeeded','failed')
+       AND updated<=? AND NOT EXISTS (
+         SELECT 1 FROM records rolling WHERE rolling.bucket='rolling-job-leases'
+           AND rolling.id=records.id AND rolling.owner=records.owner AND json_extract(rolling.value,'$.expiresAt')>?
+       )))
+   AND NOT EXISTS (
+     SELECT 1 FROM records AS lease
+     WHERE lease.bucket=? AND lease.id='job:'||records.id AND lease.owner=records.owner
+       AND (json_extract(lease.value,'$.expiresAt')>?
+         OR (json_extract(records.value,'$.status') IN ('running','unknown','processing')
+            AND records.updated<=json_extract(lease.value,'$.claimedAt')
+            AND json_extract(lease.value,'$.claimedAt')>?))
+   )
+   AND coalesce(json_extract(value,'$.cashRetryAt'),json_extract(value,'$.directorSettlementRetryAt'),0)<=?
    AND (
      (COALESCE(json_extract(value,'$.input.rollingChild'),0)=0 AND (
        json_extract(value,'$.status')='queued'
-       OR (json_extract(value,'$.status') IN ('running','processing','unknown','saving') AND updated<=?)
+       OR (json_extract(value,'$.status') IN ('running','processing','unknown','saving') AND updated<=?
+           AND CASE WHEN json_extract(value,'$.status')='unknown'
+             AND json_extract(value,'$.input.kind')='video'
+             AND json_extract(value,'$.model.source')='main'
+             AND json_extract(value,'$.error')='VIDEO_SUBMISSION_UNCONFIRMED'
+             AND coalesce(json_extract(value,'$.providerTaskId'),'')=''
+             AND json_extract(value,'$.dispatchedAt') BETWEEN 1 AND ?
+             THEN updated<=? AND NOT EXISTS (
+               SELECT 1 FROM records AS recent
+               WHERE recent.bucket=? AND recent.id='job:'||records.id AND recent.owner=records.owner
+                 AND json_extract(recent.value,'$.claimedAt')>?
+             ) ELSE 1 END
+           AND NOT (json_extract(value,'$.status')='unknown' AND (coalesce(json_extract(value,'$.directorReceiptReview'),0)=1
+             OR coalesce(json_extract(value,'$.videoQuoteExceeded'),0)=1)))
        OR (json_extract(value,'$.status') IN ('succeeded','failed') AND EXISTS (
          SELECT 1 FROM records AS billing
          WHERE billing.bucket='billing' AND billing.id=records.id AND billing.owner=records.owner
            AND (json_extract(billing.value,'$.status') IN ('charge_pending','refund_pending','revenue_pending','reconciliation_required')
-             OR (json_extract(records.value,'$.directorBillsOnResult')=1 AND json_extract(records.value,'$.status')='succeeded' AND json_extract(billing.value,'$.status')='charged'))
+             OR (json_extract(records.value,'$.cashOnResult')=1 AND json_extract(records.value,'$.status')='failed' AND json_extract(billing.value,'$.status')='awaiting_result')
+             OR ((json_extract(records.value,'$.directorBillsOnResult')=1 OR json_extract(records.value,'$.cashOnResult')=1) AND json_extract(records.value,'$.status')='succeeded' AND json_extract(billing.value,'$.status')='charged'))
        ))
      ))
      OR (COALESCE(json_extract(value,'$.input.rollingChild'),0)=1
        AND json_extract(value,'$.status')='saving' AND updated<=?)
    )
-   ORDER BY updated ASC LIMIT ?`).all(now,now-POLLABLE_JOB_AGE_MS,now-POLLABLE_JOB_AGE_MS,cap);
- for(const row of jobs)rows.push({kind:'job',id:String(row.id),owner:String(row.owner),updatedAt:Number(row.updated||0)});
+   ORDER BY updated ASC LIMIT ?`).all(now-60_000,now,LEASE_BUCKET,now,now-UNCHANGED_POLL_RECHECK_MS,now,now-POLLABLE_JOB_AGE_MS,
+     now-UNCONFIRMED_VIDEO_GRACE_MS,recheckBefore,LEASE_BUCKET,recheckBefore,now-POLLABLE_JOB_AGE_MS,jobScanLimit);
+ for(const row of jobs){
+  if(rows.length>=jobSlots)break;
+  if(pending?.has(String(row.id)))continue;
+  rows.push({kind:'job',id:String(row.id),owner:String(row.owner),updatedAt:Number(row.updated||0),...(row.queued_director?{queuedDirector:true}:{})});
+ }
  const edits=db().prepare(`SELECT id,owner,updated FROM records WHERE bucket='media-edits'
    AND (json_extract(value,'$.status')='queued'
      OR (json_extract(value,'$.status')='running' AND updated<=?))
@@ -198,13 +248,33 @@ async function withLease(candidate:CommerceOrdinaryCandidate,processor:(candidat
 }
 
 export async function reconcileCommerceOrdinaryBatch(options:ReconcileOptions={}){
-  const now=options.now??Date.now(),limit=safeLimit(options.limit),durationMs=options.leaseMs??leaseDuration();
+ return runOrdinaryBatch(options);
+}
+
+type JobTracker={pending:Map<string,Promise<void>>;stopping:boolean};
+async function runOrdinaryBatch(options:ReconcileOptions,tracker?:JobTracker){
+  let now=options.now??Date.now();
+  const limit=safeLimit(options.limit),durationMs=options.leaseMs??leaseDuration();
   const maintenanceGlobal=globalThis as typeof globalThis&{__commerceAssetMaintenanceAt?:number};
   if(now-Number(maintenanceGlobal.__commerceAssetMaintenanceAt||0)>=MAINTENANCE_INTERVAL_MS){maintenanceGlobal.__commerceAssetMaintenanceAt=now;await Promise.allSettled([sweepAssetOrphans(now),sweepProviderReferenceIntents(now),sweepHotVideoRemixWorkdirs(now),sweepVoiceReplacementWorkdirs(now)]);}
-  const candidates=options.candidates??commerceOrdinaryCandidates(limit,now),processor=options.processCandidate??(candidate=>processCommerceOrdinaryCandidate(candidate,now));
+  if(tracker?.stopping)return;
+  now=options.now??Date.now();
+  const candidates=options.candidates??selectOrdinaryCandidates(limit,now,tracker?.pending),processor=options.processCandidate??(candidate=>processCommerceOrdinaryCandidate(candidate,now));
   let hotCount=0;
   const bounded=candidates.filter(candidate=>candidate.kind!=='hot-video-remix'||hotCount++<HOT_VIDEO_CONCURRENCY);
- await Promise.allSettled(bounded.map(candidate=>withLease(candidate,processor,now,durationMs)));
+ await Promise.allSettled(bounded.map(candidate=>{
+  if(tracker?.stopping)return;
+  if(!tracker||candidate.kind!=='job')return withLease(candidate,processor,now,durationMs);
+  if(tracker.pending.has(candidate.id)||tracker.pending.size>=commerceProviderConcurrencyLimit())return;
+  // Track the whole provider job, including polling, result transfers and
+  // settlement. The renewable DB lease still owns the cross-process slot.
+  // Register before dispatch so stop() can always drain an admitted job.
+  const tracked=Promise.resolve().then(async()=>{
+   if(!tracker.stopping)await withLease(candidate,processor,options.now??Date.now(),durationMs);
+  }).catch(()=>{console.warn('[CommerceOrdinaryWorker] job deferred');})
+   .finally(()=>{tracker.pending.delete(candidate.id);});
+  tracker.pending.set(candidate.id,tracked);
+ }));
 }
 
 function reportOrdinarySettings(enabled:boolean){
@@ -217,8 +287,37 @@ function reportOrdinarySettings(enabled:boolean){
  });
 }
 
-const globalWorker=globalThis as typeof globalThis&{__commerceOrdinaryWorker?:DurableQueueLoop};
-function loop(){return globalWorker.__commerceOrdinaryWorker??=new DurableQueueLoop({name:'commerce-ordinary-coordinator',intervalMs:2_000,runOnce:async()=>{reportOrdinarySettings(true);await reconcileCommerceOrdinaryBatch();},onError:()=>console.warn('[CommerceOrdinaryWorker] durable tick deferred')});}
+export function createCommerceOrdinaryCoordinator(options:Pick<ReconcileOptions,'processCandidate'|'limit'>={},intervalMs=2_000){
+ const tracker:JobTracker={pending:new Map(),stopping:false};
+ const scheduler=new DurableQueueLoop({
+  name:'commerce-ordinary-coordinator',intervalMs,
+  runOnce:async()=>{reportOrdinarySettings(true);await runOrdinaryBatch(options,tracker);},
+  onError:()=>console.warn('[CommerceOrdinaryWorker] durable tick deferred'),
+ });
+ return {
+  start:()=>scheduler.start(),
+  snapshot(){
+   const state=scheduler.snapshot();
+   return {...state,inFlight:state.inFlight||tracker.pending.size>0};
+  },
+  async stop(timeout=25_000){
+   // Freeze admission before taking the snapshot. An outstanding maintenance
+   // await must not create a new task after shutdown has started.
+   tracker.stopping=true;
+   const tick=scheduler.stop(timeout);
+   if(!tracker.pending.size)return tick;
+   let timer:ReturnType<typeof setTimeout>|undefined;
+   try{
+    return await Promise.race([
+     Promise.all([tick,Promise.allSettled(tracker.pending.values())]).then(([drained])=>drained),
+     new Promise<boolean>(resolve=>{timer=setTimeout(()=>resolve(false),Math.max(100,timeout));}),
+    ]);
+   }finally{clearTimeout(timer);}
+  },
+ };
+}
+const globalWorker=globalThis as typeof globalThis&{__commerceOrdinaryWorker?:ReturnType<typeof createCommerceOrdinaryCoordinator>};
+function loop(){return globalWorker.__commerceOrdinaryWorker??=createCommerceOrdinaryCoordinator();}
 export function startCommerceOrdinaryWorker(){if(process.env.COMMERCE_ORDINARY_WORKER==='0'){reportOrdinarySettings(false);return false;}return loop().start();}
 export function stopCommerceOrdinaryWorker(timeout:number){return loop().stop(timeout);}
 export function commerceOrdinaryWorkerStatus(){return loop().snapshot();}

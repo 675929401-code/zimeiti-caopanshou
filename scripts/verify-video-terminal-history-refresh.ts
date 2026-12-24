@@ -10,13 +10,14 @@ assert.ok(historyStart >= 0 && historyEnd > historyStart, "missing video history
 const historyBlock = page.slice(historyStart, historyEnd);
 
 for (const marker of [
-  "options: { supersedeInFlight?: boolean } = {}",
+  'options: { supersedeInFlight?: boolean; purpose?: "panel" | "reconcile" } = {}',
   "if (!options.supersedeInFlight) return",
   "historyRequestRef.current.abort()",
   "historyRequestRef.current = null",
   "loadHistory(0, { supersedeInFlight: true })",
   "historyOffsetRef.current = offset",
-  "setHistoryNextOffset(data.nextOffset ?? null)",
+  'cursor = typeof data.nextOffset === "number" && data.nextOffset > (cursor ?? -1) ? data.nextOffset : null',
+  "setHistoryNextOffset(cursor)",
   "setHistory(previous => offset ?",
 ]) {
   assert.ok(historyBlock.includes(marker), `history page-0 rebase contract missing: ${marker}`);

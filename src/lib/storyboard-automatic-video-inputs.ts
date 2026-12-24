@@ -1,5 +1,5 @@
 import type { AiVideoPageCapabilitySource } from "./ai-video-page-capabilities";
-import { resolveStoryboardVideoInputs, type StoryboardVideoInputCard } from "./storyboard-video-inputs";
+import { storyboardAutomaticInputIssue, resolveStoryboardVideoInputs, type StoryboardVideoInputCard } from "./storyboard-video-inputs";
 import { storyboardProductionBlocker, storyboardProductionVideoFingerprint, type ProductionCard, type ProductionImageRequestSnapshot, type ProductionRun } from "./storyboard-continuous-production";
 
 /** The workbench submits only its current storyboard image and video prompt.
@@ -13,16 +13,7 @@ export function resolveStoryboardAutomaticVideoInputs(model: AiVideoPageCapabili
     imageUrl: card.imageUrl,
     imageStorageKey: card.imageStorageKey,
   });
-  const capabilities = resolved.capabilities;
-  const unsupportedRequirement = capabilities.requiresLastFrame
-    ? "当前模型需要尾帧；此工作台仅使用当前分镜图，请选择支持单张分镜图的视频模型。"
-    : capabilities.minReferenceImages > 1
-      ? `当前模型至少需要${capabilities.minReferenceImages}张图片；此工作台仅使用当前分镜图，请选择支持单张分镜图的视频模型。`
-      : capabilities.minReferenceAudios > 0
-        ? "当前模型需要音频；此工作台仅使用当前分镜图和视频提示词，请选择无需音频的视频模型。"
-        : capabilities.requiresSourceVideo
-          ? "当前模型需要源视频；此工作台仅使用当前分镜图和视频提示词，请选择无需源视频的视频模型。"
-          : "";
+  const unsupportedRequirement = storyboardAutomaticInputIssue(resolved.capabilities);
   return { ...resolved, issue: unsupportedRequirement || resolved.issue.replace("，或关闭使用本段分镜图", "") };
 }
 

@@ -1,15 +1,18 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {ScenePromptWorkbench} from '@/features/commerce-studio/scene-prompt-workbench';
-import type {ScenePromptEntry} from '@/commerce/shared/scene-prompt-workbench';
-import { PromptDrawer } from '@/features/commerce-studio/prompt-drawer';
+import { CommerceNavigation, panels, ReleaseIssues } from './commerce-admin-navigation';
 import { SavedRunComparison, type SavedCanary } from '@/features/commerce-studio/saved-run-comparison';
+import {CommerceDepthAcceptance,type DepthTestInput} from './commerce-depth-acceptance';
 import { AdminReplay } from '@/features/commerce-studio/admin-replay';
 import '@/features/commerce-studio/admin.css';
 import { operationModelDisplay } from '@/commerce/shared/operation-model-mapping';
 import { OperationModelMappingPanel } from './commerce-operation-model-mapping-panel';
 import { PromptCardRegistryPanel } from './commerce-prompt-cards-panel';
-import { CommerceDirectorBindingsPanel, type CommerceDirectorBinding } from './commerce-director-bindings-panel';
+import type { CommerceDirectorBinding } from './commerce-director-bindings-panel';
+import {recommendedCardChecks} from '@/commerce/shared/card-checks';
+import {CommerceCardTrial} from './commerce-card-trial';
+import {CommerceRolesPanel} from './commerce-roles-panel';
+import type {RoleEntry} from '@/commerce/shared/commerce-roles';
 import { CommerceCardCenterPanel } from './commerce-card-center-panel';
 import { CommerceHomeCatalogPanel } from './commerce-home-catalog-panel';
 import { CommerceReleaseChangedVersions, CommerceReleaseDraftPicker } from './commerce-release-draft-picker';
@@ -20,21 +23,23 @@ import { parseVideoTokenMaxCharge } from '@/lib/video-model-capabilities';
 type Row=Record<string,unknown>;
 type Model={id:string;displayName:string;kind:'agent'|'image'|'video';publicPrice:number;costPrice:number|null;billingUnit:string;configHash:string;verifiedAt?:string|number|null;settledRunAt?:number|null;available:boolean;sourceVideoProfile?:string|null;explicitlyFree:boolean};
 type RuntimeFlags = {settingsAvailable:boolean;flags:Array<{key:string;label:string;source:string;value:number|boolean|null;invalidSources:string[];effective:{value:number|boolean;worker:string;recordedAt:number;recent:boolean}|null}>};
-type Data={scenePrompts:ScenePromptEntry[];directorBindings:CommerceDirectorBinding[];cards:Row[];cardVersions:Row[];prompts:Row[];knowledge:Row[];routes:Row[];releases:Row[];current:Row|null;models:Model[];runtime:Row;storage:Row};
+type Data={directorModels?:Model[];roleEntries:RoleEntry[];directorBindings:CommerceDirectorBinding[];cards:Row[];cardVersions:Row[];prompts:Row[];knowledge:Row[];routes:Row[];releases:Row[];current:Row|null;models:Model[];runtime:Row;storage:Row};
 type ReleasePreview={schema:string;current:{releaseId:string;releaseVersion:number;manifestSha256:string}|null;candidate:{releaseId:string;releaseVersion:number;manifestSha256:string;status:string};previewSha256:string;diff:{changed:boolean;cards:{added:string[];removed:string[]};prompts:{added:string[];removed:string[]};knowledge:{added:string[];removed:string[]};routes:{added:string[];removed:string[]};defaultModels:{kind:string;before:string|null;after:string|null;changed:boolean}[]}};
 const box='rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-[0_1px_2px_rgba(16,24,40,0.05)]';
 const input='w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] transition-colors focus:border-[#2f6bff] focus:outline-none focus:ring-2 focus:ring-[rgba(47,107,255,0.15)]';
 const button='rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-2 text-sm font-medium transition-colors hover:bg-[var(--accent)] disabled:opacity-50';
 const primary='rounded-xl bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(47,107,255,0.35)] transition hover:brightness-105 disabled:opacity-50';
-const tabActive='rounded-xl bg-[var(--primary)] px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm';
-const tabIdle='rounded-xl px-3.5 py-1.5 text-sm font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--card)] hover:text-[var(--foreground)]';
 
 function latest(rows:Row[],key:string){const map=new Map<string,Row>();for(const row of rows){const id=String(row[key]||'');if(!id)continue;const prior=map.get(id);if(!prior||Number(row.version)>Number(prior.version))map.set(id,row);}return [...map.values()];}
 function parseJson(value:string,label:string){try{return JSON.parse(value);}catch{throw Error(`${label} 必须是有效 JSON`);}}
-function defaultCardFields(version:Row|undefined){return Object.fromEntries((Array.isArray(version?.input_fields)?version.input_fields:[]).map(value=>{const field=value as Row;const type=String(field.type||'text'),fallback=field.required===true?(type==='number'?1:type==='boolean'?false:type==='select'?(Array.isArray(field.options)?field.options[0]:''):'验收输入'):type==='boolean'?false:'';return [String(field.id||''),field.defaultValue===undefined||field.required===true&&typeof field.defaultValue==='string'&&!field.defaultValue.trim()?fallback:field.defaultValue];}).filter(([key])=>key));}
-async function request<T>(url:string,token:string,body?:unknown):Promise<T>{const response=await fetch(url,{method:body?'POST':'GET',headers:{Authorization:`Bearer ${token}`,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||`HTTP ${response.status}`);return data;}
 
-export function CommerceAgentAdminTab({token,permissionKeys}:{token:string;permissionKeys:readonly string[]}){
+async function request<T>(url:string,token:string,body?:unknown):Promise<T>{const response=await fetch(url,{method:body?'POST':'GET',headers:{Authorization:`Bearer ${token}`,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});const data=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(Error(data.error||`HTTP ${response.status}`),{status:response.status});return data;}
+
+export function CommerceAgentAdminTab({token,permissionKeys,editingOnly=false,editUntil,onLock}:{token:string;permissionKeys:readonly string[];editingOnly?:boolean;editUntil?:string|null;onLock?:()=>void}){
+ const [fieldKey,setFieldKey]=useState('');
+ const [cardChanged,setCardChanged]=useState(false);
+ const [roleDirty,setRoleDirty]=useState(false);
+ useEffect(()=>{if(!roleDirty&&!cardChanged)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[roleDirty,cardChanged]);
  const [data,setData]=useState<Data|null>(null),[tab,setTab]=useState('卡片中心'),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
  const [runtimeFlags,setRuntimeFlags]=useState<RuntimeFlags|null>(null);
  const [runtimeFlagsError,setRuntimeFlagsError]=useState('');
@@ -42,16 +47,36 @@ export function CommerceAgentAdminTab({token,permissionKeys}:{token:string;permi
  const [selectedCardVersionId,setSelectedCardVersionId]=useState('');
  const [card,setCard]=useState({stableKey:'',name:'',description:'',category:'自定义',icon:'/commerce/reference/director-custom.png',executorType:'director',promptVersionId:'',slots:'[{"id":"product","label":"商品素材","responsibility":"锁定商品事实与外观","mediaTypes":["image"],"minCount":1,"maxCount":9}]',fields:'[{"id":"spokenLanguage","type":"select","title":"脚本语言","required":true,"defaultValue":"中文","options":["中文","英文","泰国","马来西亚","巴西","不限"]},{"id":"durationSeconds","type":"number","title":"脚本时长","required":true,"defaultValue":15,"validation":{"min":4,"max":80}}]',output:'{"schema":"director-script/v1","required":["materials","setting","shots","forbid"],"continuousTimeline":true}',quality:'{"minimumScore":90,"dimensions":["facts","materialRoles","productConsistency","hook","rhythm","shots","camera","sound","timeline","cta"]}',tests:'[{"name":"最小合法输入","status":"pending"},{"name":"标准商品输入","status":"pending"},{"name":"同会话局部改稿","status":"pending"}]'});
  const [prompt,setPrompt]=useState({promptKey:'',name:'',content:'',changeNote:''});
- const [promptCard,setPromptCard]=useState<CommerceDirectorBinding|null>(null);
- const [savedPromptId,setSavedPromptId]=useState(''),[drawerOpen,setDrawerOpen]=useState(false);
  const [knowledge,setKnowledge]=useState({knowledgeKey:'',name:'',content:'',applicableCardKeys:''});
  const [route,setRoute]=useState({operationId:'',label:'',modelKind:'agent' as Model['kind'],primaryModelId:'',fallbackModelIds:'',userSelectable:false,capabilityRequirements:{} as Record<string,unknown>});
  const [canary,setCanary]=useState({kind:'agent' as Model['kind'],modelId:'',referenceAssetIds:'',duration:'4',aspectRatio:'',resolution:'',generateAudio:false,maxChargeYuan:''});
+ const canaryLock=useRef(false);
  const canaryTokenModel=canary.kind==='video'&&data?.models.some(model=>model.id===canary.modelId&&model.kind==='video'&&model.billingUnit==='token');
- const [canaryRun,setCanaryRun]=useState<{id:string;status:string;error?:string}|null>(null);
- const [cardCanary,setCardCanary]=useState({releaseId:'',scenarioKind:'standard' as 'standard'|'revision'|'minimum',sourceCanaryJobId:'',revisionShotId:'',revisionField:'speech' as 'speech'|'visual'|'camera',revisionReplacement:'',references:'[]',fields:'{}',userRequest:'',scores:'{}',reviewerNote:''});
+ const [canaryRun,setCanaryRun]=useState<{id:string;status:string;error?:string;assetIds?:string[];input?:{kind:string}}|null>(null);
+ const [unconfirmedQuote,setUnconfirmedQuote]=useState('');
+ const canaryPending=!!canaryRun&&!['succeeded','failed','cancelled'].includes(canaryRun.status);
+ async function recoverCanary(quoteId=''){
+   if(canaryLock.current)return;
+   canaryLock.current=true;setBusy(true);
+   try{
+     const query=quoteId?'quoteId='+encodeURIComponent(quoteId):'recover=depth';
+     const result=await request<{job:typeof canaryRun}>('/api/admin/commerce/models/canary?'+query,token);
+     if(!result.job){
+       setNotice(quoteId?'尚未找到这份报价对应的任务。请等原请求结束后再次查询，勿重复确认。':'当前账号没有已提交的联合验收任务。');
+       return;
+     }
+     setUnconfirmedQuote('');setCanaryRun(result.job);
+     setNotice('已从本站找回原任务。此次只读取记录，没有重新生成或扣费。');
+   }catch(error){setNotice((error as Error).message);}
+   finally{canaryLock.current=false;setBusy(false);}
+ }
+
  const [cardCanaryRun,setCardCanaryRun]=useState<{id:string;status:string;error?:string}|null>(null);
- const [cardCanaryDimensions,setCardCanaryDimensions]=useState<string[]>([]);
+ const [checkMessage,setCheckMessage]=useState('');
+ const editingVersion=data?.cardVersions.find(row=>row.id===selectedCardVersionId);
+ const draftEditable=['draft','pending_validation','validated'].includes(String(editingVersion?.status));
+ const currentChecks=Array.isArray(editingVersion?.test_cases)?editingVersion.test_cases:[];
+ const recommended=recommendedCardChecks(editingVersion?.executor_type);
  const [jobs,setJobs]=useState<{jobs:Row[];aggregateBilling:Row[];metrics:Row;page:{limit:number;offset:number;total:number}}|null>(null);
  const [jobSearch,setJobSearch]=useState({q:'',status:''});
  const [jobDetails,setJobDetails]=useState<{job:Row;trace:Row|null;failure:string}|null>(null);
@@ -63,8 +88,13 @@ export function CommerceAgentAdminTab({token,permissionKeys}:{token:string;permi
  const canManageModels=grantedPermissions.has('models.manage');
  const canViewJobs=['billing.view','logs.view','member_content.view'].every(key=>grantedPermissions.has(key));
  const canViewTrace=canViewJobs;
- const visibleTabs=useMemo(()=>['卡片中心','首页配置','运行概览','场景提示词',...(canManageCards?['功能卡片','卡片验收']:[]),'编导配置','提示词与知识','模型路由',...(canManageModels?['模型可用性']:[]),...(canManageCards?['发布与回滚']:[]),...(canViewJobs?['任务与账务']:[])],[canManageCards,canManageModels,canViewJobs]);
- const load=useCallback(async()=>{setBusy(true);try{setData(await request<{ok:true}&Data>('/api/admin/commerce',token));setNotice('');}catch(error){setNotice((error as Error).message);}finally{setBusy(false);}},[token]);
+ const visibleTabs=useMemo(()=>editingOnly?['卡片中心']:['角色与绑定','卡片中心','首页配置','运行概览',...(canManageCards?['功能卡片','卡片验收']:[]),'提示词与知识','模型路由',...(canManageModels?['模型可用性']:[]),...(canManageCards?['发布与回滚']:[]),...(canViewJobs?['任务与账务']:[])],[canManageCards,canManageModels,canViewJobs,editingOnly]);
+ const readCards=useCallback(async()=>{
+   const fresh=await request<{ok:true}&Data>('/api/admin/commerce',token);
+   setData(fresh);setNotice('');
+   return fresh;
+ },[token]);
+ const load=useCallback(async()=>{setBusy(true);try{await readCards();}catch(error){setNotice((error as Error).message);}finally{setBusy(false);}},[readCards]);
  useEffect(()=>{void load();},[load]);
  useEffect(()=>{
   if(tab!=='运行概览')return;
@@ -76,31 +106,69 @@ export function CommerceAgentAdminTab({token,permissionKeys}:{token:string;permi
   const timer=window.setInterval(()=>{if(document.visibilityState==='visible')read();},30_000);
   return()=>{active=false;window.clearInterval(timer);};
  },[tab,token]);
- useEffect(()=>{if(new URLSearchParams(window.location.search).get('tab')==='scene-prompts')setTab('场景提示词');},[]);
- useEffect(()=>{if(!visibleTabs.includes(tab))setTab('运行概览');},[tab,visibleTabs]);
+ const [requestedCard,setRequestedCard]=useState('');
+ const roleGuard=useRef(roleDirty);
+ roleGuard.current=roleDirty||cardChanged;
+ useEffect(()=>{
+   function readPanel(){
+     const params=new URLSearchParams(window.location.search);
+     const field=params.get('fieldKey')||'';setFieldKey(field);
+     const target=(!field&&params.get('commercePanel')==='fields'?'卡片中心':panels[params.get('commercePanel')||''])||'卡片中心';
+     const card=params.get('cardKey')||'';
+     setRequestedCard(target==='卡片中心'&&/^[a-z0-9][a-z0-9.-]{2,79}$/.test(card)?card:'');
+     setTab(visibleTabs.includes(target)?target:'卡片中心');
+   }
+   function back(){
+     if(roleGuard.current&&!window.confirm('修改尚未保存，确认放弃并离开吗？')){window.history.forward();return;}
+     setRoleDirty(false);setCardChanged(false);setCheckMessage('');readPanel();
+   }
+   readPanel();window.addEventListener('popstate',back);
+   return ()=>window.removeEventListener('popstate',back);
+ },[visibleTabs]);
+ useEffect(()=>{if(tab==='任务与账务'&&canViewJobs)void loadJobs();},[tab,canViewJobs]);
+ function goPanel(name:string){
+   if(tab===name||!visibleTabs.includes(name))return;
+   if((roleDirty||cardChanged)&&!window.confirm('修改尚未保存，确认放弃并离开吗？'))return;
+   const url=new URL(window.location.href);
+   url.searchParams.set('commercePanel',Object.keys(panels).find(k=>panels[k]===name)||'cards');
+   url.searchParams.delete('cardKey');url.searchParams.delete('cardSection');url.searchParams.delete('fieldKey');
+   window.history.pushState({},'',url);setRequestedCard('');setRoleDirty(false);setCardChanged(false);setCheckMessage('');setFieldKey('');setTab(name);
+ }
+ function openFields(key:string){
+   const url=new URL(window.location.href);
+   url.searchParams.set('commercePanel','fields');url.searchParams.set('fieldKey',key);
+   window.history.pushState({},'',url);setRequestedCard('');setFieldKey(key);setTab('功能卡片');
+ }
+ useEffect(()=>{
+   if(!data||!fieldKey||tab!=='功能卡片'||cardChanged)return;
+   const row=data.cards.find(item=>item.stable_key===fieldKey);
+   const version=row&&latest(data.cardVersions.filter(v=>v.card_id===row.id),'card_id')[0];
+   if(!row||!version){setSelectedCardVersionId('');return;}
+   const display=(version.display||{}) as Row;
+   setSelectedCardVersionId(String(version.id));
+   setCard(current=>({...current,stableKey:String(row.stable_key||''),name:String(display.name||''),description:String(display.description||''),category:String(display.category||'自定义'),icon:String(display.icon||current.icon),executorType:String(version?.executor_type||'director'),promptVersionId:String(version?.prompt_version_id||''),slots:JSON.stringify(version?.material_slots||[],null,2),fields:JSON.stringify(version?.input_fields||[],null,2),output:JSON.stringify(version?.output_contract||{},null,2),quality:JSON.stringify(version?.quality_rules||{},null,2),tests:JSON.stringify(version?.test_cases||[],null,2)}));
+ },[data,fieldKey,tab,cardChanged]);
  const mutate=async(url:string,body:unknown)=>{setBusy(true);try{await request(url,token,body);setNotice('已保存并从共享配置库回读。');await load();}catch(error){setNotice((error as Error).message);}finally{setBusy(false);}};
- const latestPrompts=useMemo(()=>latest(data?.prompts||[],'prompt_key'),[data]);
+ const latestPrompts=useMemo(()=>{
+   const pinned=new Set(data?.cardVersions.map(card=>card.prompt_version_id));
+   const keys=new Set(data?.prompts.filter(p=>pinned.has(p.id)).map(p=>p.prompt_key));
+   return latest((data?.prompts||[]).filter(p=>!keys.has(p.prompt_key)&&!/^(role|scene-brief|director|image)\./.test(String(p.prompt_key))),'prompt_key');
+ },[data]);
+ function isCardOperation(id:string){
+   return /^director\./i.test(id)||!!data?.cards.some(c=>{
+     const key=String(c.stable_key||'');
+     return (key.startsWith('image.')?key:'image.'+key)===id;
+   })||!!data?.cardVersions.some(v=>(v.model_policy as Row)?.operationId===id);
+ }
  const currentManifest=data?.current?.manifest as CommerceReleaseManifest|undefined;
  const currentRouteIds=new Set(currentManifest?.operationRouteIds||[]);
  async function savePromptEditor() {
   setBusy(true);
   try {
-   const result = await request<{version:Row}>('/api/admin/commerce/prompts',token,{...prompt,kind:'prompt'});
+   if(!latestPrompts.some(row=>row.prompt_key===prompt.promptKey))throw Error('请选择公共指令');
+   await request<{version:Row}>('/api/admin/commerce/prompts',token,{...prompt,kind:'prompt'});
    await load();
-   setSavedPromptId(promptCard && (promptCard.prompt?.id ?? promptCard.operationId) === prompt.promptKey ? String(result.version.id || '') : '');
    setNotice('提示词草稿已保存。');
-  } catch (error) { setNotice((error as Error).message); }
-  finally { setBusy(false); }
- }
- async function bindSavedDirectorPrompt() {
-  if (!promptCard?.cardVersionId || !savedPromptId) return;
-  setBusy(true);
-  try {
-   const result = await request<{version:Row}>('/api/admin/commerce/cards',token,{action:'bind-director-prompt',cardVersionId:promptCard.cardVersionId,promptVersionId:savedPromptId});
-   await load();
-   setSavedPromptId('');
-   setSelectedCardVersionId(String(result.version.id || ''));
-   setNotice('提示词已绑定到新的编导卡片草稿，可继续卡片验收与配置发布。');
   } catch (error) { setNotice((error as Error).message); }
   finally { setBusy(false); }
  }
@@ -157,49 +225,102 @@ export function CommerceAgentAdminTab({token,permissionKeys}:{token:string;permi
   }catch(error){setNotice((error as Error).message);}
   finally{setBusy(false);}
  }
- async function runCanary(){
+ async function runCanary(depth?:DepthTestInput){
+   if(canaryLock.current)return;
+   canaryLock.current=true;
+   const config=depth??canary;
+   let submittedQuote='';
+   const usesTokens=depth?data?.models.some(model=>model.id===depth.modelId&&model.kind==='video'&&model.billingUnit==='token'):canaryTokenModel;
   setBusy(true);
   try{
-   const maxChargeYuan=canaryTokenModel?parseVideoTokenMaxCharge(canary.maxChargeYuan.trim()):undefined;
-   if(canaryTokenModel&&maxChargeYuan===undefined)throw Error('请填写本次测试的最高扣款金额');
+   const maxChargeYuan=usesTokens?parseVideoTokenMaxCharge(config.maxChargeYuan.trim()):undefined;
+   if(usesTokens&&maxChargeYuan===undefined)throw Error('请填写本次测试的最高扣款金额');
    const {quote}=await request<{quote:{id:string;inputFingerprint:string;billingUnit:string;estimatedProviderCost:number;ordinaryUserPrice:number;adminWalletCharge:number;marker:string}}>('/api/admin/commerce/models/canary',token,{
-    action:'quote',kind:canary.kind,modelId:canary.modelId,referenceAssetIds:canary.referenceAssetIds.split(',').map(value=>value.trim()).filter(Boolean),
-    duration:Number(canary.duration),aspectRatio:canary.aspectRatio||undefined,resolution:canary.resolution||undefined,
-    generateAudio:canary.generateAudio,...(maxChargeYuan!==undefined?{maxChargeYuan}:{}),
+    action:'quote',scenario:depth?.scenario,kind:config.kind,modelId:config.modelId,referenceAssetIds:config.referenceAssetIds.split(',').map(value=>value.trim()).filter(Boolean),
+    duration:Number(config.duration),aspectRatio:config.aspectRatio||undefined,resolution:config.resolution||undefined,
+    generateAudio:config.generateAudio,...(maxChargeYuan!==undefined?{maxChargeYuan}:{}),
    });
-   const charge=quote.billingUnit==='token'
+   const charge=config.kind==='agent'&&quote.billingUnit==='token'?'按主站模型费率和实际 Token 用量扣除积分。':quote.billingUnit==='token'
     ?`最高预留 ¥${quote.adminWalletCharge.toFixed(2)}，按实际用量结算。`
     :`管理员钱包将扣 ¥${quote.adminWalletCharge.toFixed(4)}，预计平台成本 ¥${quote.estimatedProviderCost.toFixed(4)}。`;
-   if(!window.confirm(`即将提交一次真实模型验收。 ${charge} 标记 ${quote.marker}。`))return;
+   if(!window.confirm(`${depth?'联合验收将使用选中的原视频、替换图和参考音频，生成一条 '+depth.duration+' 秒有声视频。':'即将提交一次真实模型验收。'} ${charge} 标记 ${quote.marker}。`))return;
+   submittedQuote=quote.id;
+   setUnconfirmedQuote(quote.id);
+   setCanaryRun(null);
    const submitted=await request<{job:{id:string;status:string}}>('/api/admin/commerce/models/canary',token,{action:'confirm',quoteId:quote.id,inputFingerprint:quote.inputFingerprint});
+   if(!submitted.job?.id)throw Error('确认回执暂不可用');
+   setUnconfirmedQuote('');
    setCanaryRun(submitted.job);
    setNotice(`任务 ${submitted.job.id.slice(0,8)} 已提交，可在此查询原任务。`);
-  }catch(error){setNotice((error as Error).message);}finally{setBusy(false);}
+  }catch(error){
+    if(submittedQuote && (error as {status?:number}).status===409){
+      // A rejected preflight may be corrected. A lost response must stay bound to this quote.
+      const check=await request<{job:typeof canaryRun}>('/api/admin/commerce/models/canary?quoteId='+encodeURIComponent(submittedQuote),token).catch(()=>null);
+      if(check && 'job' in check){
+        setUnconfirmedQuote('');
+        setCanaryRun(check.job);
+        setNotice(check.job?'已找回原任务，请核对结果，勿再次提交。':(error as Error).message);
+        return;
+      }
+    }
+    setNotice(submittedQuote?'没有收到完整确认回执，请按原报价找回任务。请勿再次提交。':(error as Error).message);
+  }finally{canaryLock.current=false;setBusy(false);}
  }
  async function refreshCanary(){if(!canaryRun)return;setBusy(true);try{const result=await request<{job:{id:string;status:string;error?:string}}>(`/api/admin/commerce/models/canary?jobId=${encodeURIComponent(canaryRun.id)}`,token);setCanaryRun(result.job);setNotice(result.job.status==='unknown'?'结果状态未知，已保留原扣费并只查询原任务。':'');}catch(error){setNotice((error as Error).message);}finally{setBusy(false);}}
  async function registerCanary(){if(!canaryRun)return;await mutate('/api/admin/commerce/models/canary',{action:'register',jobId:canaryRun.id});}
- async function runCardCanary(){if(!selectedCardVersionId||!cardCanary.releaseId)return;setBusy(true);try{const quoted=await request<{quote:{id:string;inputFingerprint:string;estimatedProviderCost:number;ordinaryUserPrice:number;adminWalletCharge:number;marker:string;qualityDimensions:string[];scenarioKind:string}}>('/api/admin/commerce/cards/canary',token,{action:'quote',releaseId:cardCanary.releaseId,cardVersionId:selectedCardVersionId,scenarioKind:cardCanary.scenarioKind,sourceCanaryJobId:cardCanary.sourceCanaryJobId||undefined,revisionTarget:cardCanary.scenarioKind==='revision'?{shotId:cardCanary.revisionShotId,field:cardCanary.revisionField,replacement:cardCanary.revisionReplacement}:undefined,references:parseJson(cardCanary.references,'卡片验收素材'),fields:parseJson(cardCanary.fields,'卡片验收输入字段'),userRequest:cardCanary.userRequest});setCardCanaryDimensions(quoted.quote.qualityDimensions);setCardCanary(value=>({...value,scores:JSON.stringify(Object.fromEntries(quoted.quote.qualityDimensions.map(key=>[key,0])),null,2)}));if(!window.confirm(`即将执行${quoted.quote.scenarioKind==='revision'?'局部改稿':quoted.quote.scenarioKind==='minimum'?'最小输入':'标准创作'}真实生成。管理员钱包将扣 ¥${quoted.quote.adminWalletCharge.toFixed(4)}，预计平台成本 ¥${quoted.quote.estimatedProviderCost.toFixed(4)}，当前公开售价 ¥${quoted.quote.ordinaryUserPrice.toFixed(4)}。唯一标记 ${quoted.quote.marker}。确认后只提交一次。`))return;const submitted=await request<{job:{id:string;status:string}}>('/api/admin/commerce/cards/canary',token,{action:'confirm',quoteId:quoted.quote.id,inputFingerprint:quoted.quote.inputFingerprint});setCardCanaryRun(submitted.job);setNotice(`卡片 canary ${submitted.job.id.slice(0,8)} 已提交；请只查询原任务。`);}catch(error){setNotice((error as Error).message);}finally{setBusy(false);}}
- async function refreshCardCanary(){if(!cardCanaryRun)return;setBusy(true);try{const result=await request<{job:{id:string;status:string;error?:string}}>(`/api/admin/commerce/cards/canary?jobId=${encodeURIComponent(cardCanaryRun.id)}`,token);setCardCanaryRun(result.job);setNotice(result.job.status==='unknown'?'卡片生成结果未知；保留原任务并停止重放。':'');}catch(error){setNotice((error as Error).message);}finally{setBusy(false);}}
- async function registerCardCanary(){if(!cardCanaryRun)return;await mutate('/api/admin/commerce/cards/canary',{action:'register',jobId:cardCanaryRun.id,scorecard:{scores:parseJson(cardCanary.scores,'质量评分'),hardErrors:[],reviewerNote:cardCanary.reviewerNote}});}
- async function saveCardVersion(){setBusy(true);try{const saved=await request<{version:Row}>('/api/admin/commerce/cards',token,{card:{stableKey:card.stableKey,display:{name:card.name,description:card.description,category:card.category,icon:card.icon,recommended:false,sortOrder:0,visibility:'admins'},executorType:card.executorType,promptVersionId:card.promptVersionId,materialSlots:parseJson(card.slots,'素材槽'),inputFields:parseJson(card.fields,'输入字段'),outputContract:parseJson(card.output,'输出合同'),qualityRules:parseJson(card.quality,'质检规则'),testCases:parseJson(card.tests,'测试案例'),knowledgeDocumentIds:[],modelPolicy:{},videoDefaults:{}}});setSelectedCardVersionId(String(saved.version.id||''));await load();setNotice('新卡片版本已保存；请运行服务端合同测试。');}catch(error){setNotice((error as Error).message);}finally{setBusy(false);}}
- async function testSelectedCard(){if(!selectedCardVersionId)return;await mutate('/api/admin/commerce/cards',{action:'contract-test',versionId:selectedCardVersionId});}
- async function batchSetDirectorModel(operationIds:string[],primaryModelId:string){
-  setBusy(true);
+
+
+
+ async function saveCardVersion(){
+  if(!editingVersion||!selectedCardVersionId)return;
+  setBusy(true);setCheckMessage('');
   try{
-   const result=await request<{ok:boolean;results:{operationId:string;version?:number;error?:string}[]}>('/api/admin/commerce/routes',token,{action:'batch',operationIds,primaryModelId,changeNote:'编导配置批量设置主对话模型'});
-   const okCount=result.results.filter(item=>!item.error).length;
-   const failed=result.results.filter(item=>item.error);
-   setNotice(failed.length?`已保存 ${okCount} 个路由草稿；${failed.length} 个失败：${failed.map(item=>`${item.operationId}（${item.error}）`).join('；')}`:`已为 ${okCount} 张编导卡保存路由草稿。请到「发布与回滚」创建候选并发布后生效。`);
-   await load();
-  }catch(error){setNotice((error as Error).message);}finally{setBusy(false);}
+   const saved=await request<{version:Row}>('/api/admin/commerce/cards',token,{card:{
+      stableKey:card.stableKey,editedVersionId:selectedCardVersionId,
+      display:editingVersion.display,
+      executorType:card.executorType,promptVersionId:card.promptVersionId,materialSlots:parseJson(card.slots,'素材槽'),
+      inputFields:parseJson(card.fields,'输入字段'),outputContract:parseJson(card.output,'输出合同'),
+      qualityRules:parseJson(card.quality,'质检规则'),testCases:parseJson(card.tests,'检查项')
+   }});
+   setSelectedCardVersionId(String(saved.version.id||''));await load();
+   setCardChanged(false);setCard({...card,tests:JSON.stringify(saved.version.test_cases||[],null,2)});
+   setCheckMessage('新草稿已保存。原路由、商品知识、显示范围和视频设置均已保留，请重新检查。');
+  }catch(error){setCheckMessage((error as Error).message);}finally{setBusy(false);}
+ }
+ async function testSelectedCard(){
+  if(!editingVersion||!draftEditable||busy)return;
+  setBusy(true);setCheckMessage('');
+  try{
+   const {result,version}=await request<{result:{ok:boolean;issues:string[];testCases:unknown[]};version:Row}>('/api/admin/commerce/cards',token,{action:'contract-test',versionId:selectedCardVersionId,fillEmpty:currentChecks.length===0});
+   await load();setCard({...card,tests:JSON.stringify(version.test_cases||[],null,2)});
+   setCheckMessage(result.ok?('已通过 '+result.testCases.length+' 项输入检查。还需验收实际作品。'):result.issues.join(' · '));
+  }catch(error){setCheckMessage((error as Error).message);}finally{setBusy(false);}
  }
  if(!data)return <div className={box}><h2 className="text-lg font-semibold">带货 Agent</h2><p className="mt-2 text-sm text-[var(--muted-foreground)]">{notice||'正在读取共享配置…'}</p></div>;
  return <div className="cs-commerce-admin space-y-4">
-  {drawerOpen&&canEditPrompts&&<PromptDrawer draft={prompt} version={'v'+(promptCard?.prompt?.version??'—')} busy={busy} message={notice} change={value=>{setSavedPromptId('');setPrompt(value);}} save={()=>void savePromptEditor()} close={()=>setDrawerOpen(false)}/>}
-  <div className={box}><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">带货 Agent 管理</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">卡片、提示词、知识、模型路由和发布版本由主站统一治理。</p></div><button className={button} onClick={()=>void load()} disabled={busy}>重新读取</button></div>{notice&&<p role="status" className="mt-3 rounded-xl bg-amber-500/10 px-3 py-2 text-sm text-amber-600">{notice}</p>}<div className="mt-4 flex flex-wrap gap-1 rounded-2xl border border-[var(--border)] bg-[var(--background)] p-1">{visibleTabs.map(name=><button key={name} className={tab===name?tabActive:tabIdle} onClick={()=>{setTab(name);if(name==='任务与账务')void loadJobs();}}>{name}</button>)}</div></div>
-  {tab==='卡片中心'&&<CommerceCardCenterPanel token={token} data={data} canManageCards={canManageCards} canEditPrompts={canEditPrompts} canManageModels={canManageModels} reload={load}/>}
+  {editUntil&&<div className="flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--muted-foreground)]">
+    <span>本机卡片维护至 {new Date(editUntil).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} · {editingOnly?'其他敏感操作已上锁':'全局解锁到期后可继续编辑卡片'}</span>
+    {editingOnly&&<button type="button" className={button} onClick={onLock}>结束卡片维护</button>}
+  </div>}
+  <div className="ca-card-navigation">
+    <h2 className="sr-only">带货 Agent 管理</h2>
+    <CommerceNavigation canLeave={()=>!roleGuard.current||window.confirm('修改尚未保存，确认放弃并离开吗？')} tab={tab} visible={visibleTabs} go={goPanel} busy={busy} reload={()=>void load()}/>
+    {notice&&<p role="status" className="mt-2 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800">{notice}</p>}
+  </div>
+  {tab==='角色与绑定'&&<CommerceRolesPanel
+    entries={data.roleEntries||[]} prompts={data.prompts} currentIds={currentManifest?.promptVersionIds||[]}
+    canEdit={canEditPrompts} canManage={canManageCards} go={goPanel} dirtyChanged={setRoleDirty}
+    save={async draft=>{
+      const {version}=await request<{version:Row}>('/api/admin/commerce/prompts',token,{kind:'role',promptKey:draft.key,baseVersion:draft.baseVersion,name:draft.name,definition:draft.definition,changeNote:'修改角色与前台入口绑定'});
+      await load();return version;
+    }}
+    candidate={async id=>{
+      goPanel('发布与回滚');
+      await createRelease({promptVersionIds:[id]},currentManifest?.defaultModels||{});
+    }}/>
+  }
+  <div hidden={tab!=='卡片中心'}><CommerceCardCenterPanel openFields={canManageCards&&!editingOnly?openFields:undefined} initialCardKey={requestedCard} token={token} data={data} canManageCards={canManageCards} canEditPrompts={canEditPrompts} canManageModels={canManageModels} reload={readCards} trialAllowed={!editingOnly}/></div>
   {tab==='首页配置'&&<CommerceHomeCatalogPanel token={token} canManage={canManageCards}/>}
-  {tab==='场景提示词'&&<ScenePromptWorkbench token={token} models={data.models} entries={data.scenePrompts||[]} versions={data.prompts} release={Number(data.current?.releaseVersion)||0} canEdit={canEditPrompts} save={async(row,content)=>{const result=await request<{version:Row}>('/api/admin/commerce/prompts',token,{kind:'prompt',promptKey:row.key,name:row.name+' · 场景拆解',content,changeNote:'按会员引导、教程和场景样本修订'});await load();return result.version;}}/>}
   {tab==='运行概览'&&<div className="grid gap-4 md:grid-cols-3"><section className={box}><h3 className="font-semibold">当前发布</h3><p className="mt-3 text-3xl font-bold">{data.current?`v${data.current.releaseVersion}`:'未发布'}</p><p className="mt-2 break-all text-xs text-[var(--muted-foreground)]">{String(data.current?.manifestSha256||data.runtime.error||'等待迁移')}</p></section><section className={box}><h3 className="font-semibold">配置资产</h3><p className="mt-3 text-sm">卡片 {data.cards.length} · 卡片版本 {data.cardVersions.length}</p><p className="mt-1 text-sm">提示词 {data.prompts.length} · 知识 {data.knowledge.length}</p><p className="mt-1 text-sm">功能路由 {data.routes.length}</p></section><section className={box}><h3 className="font-semibold">模型可用性</h3><p className="mt-3 text-sm">目录 {data.models.length} · 当前可用 {data.models.filter(model=>model.available).length}</p><p className="mt-1 text-sm">成本完整 {data.models.filter(model=>model.costPrice!==null).length}</p><p className="mt-1 text-sm">已有当前配置专项验收 {data.models.filter(model=>model.verifiedAt).length}</p></section></div>}
   {tab==='运行概览'&&<section className={box} data-testid="commerce-worker-settings">
     <h3 className="font-semibold">任务执行进程</h3>
@@ -216,31 +337,38 @@ export function CommerceAgentAdminTab({token,permissionKeys}:{token:string;permi
       </tr>;})}
     </tbody></table></div>}
   </section>}
-  {tab==='功能卡片'&&<div className="grid gap-4 xl:grid-cols-[1fr_1.2fr]"><section className={box}><h3 className="font-semibold">现有卡片</h3><div className="mt-3 max-h-[680px] space-y-2 overflow-auto">{data.cards.map(row=>{const version=latest(data.cardVersions.filter(v=>v.card_id===row.id),'card_id')[0];const display=(version?.display||{}) as Row;return <button key={String(row.id)} className={`${button} w-full text-left`} onClick={()=>{setSelectedCardVersionId(String(version?.id||''));setCardCanary(value=>({...value,fields:JSON.stringify(defaultCardFields(version),null,2)}));setCard(current=>({...current,stableKey:String(row.stable_key||''),name:String(display.name||''),description:String(display.description||''),category:String(display.category||'自定义'),icon:String(display.icon||current.icon),executorType:String(version?.executor_type||'director'),promptVersionId:String(version?.prompt_version_id||''),slots:JSON.stringify(version?.material_slots||[],null,2),fields:JSON.stringify(version?.input_fields||[],null,2),output:JSON.stringify(version?.output_contract||{},null,2),quality:JSON.stringify(version?.quality_rules||{},null,2),tests:JSON.stringify(version?.test_cases||[],null,2)}));}}><strong>{String(display.name||row.stable_key)}</strong><span className="ml-2 text-xs text-[var(--muted-foreground)]">{String(row.status)} · v{String(version?.version||'-')}</span></button>})}</div></section><section className={box}><h3 className="font-semibold">受约束卡片工厂</h3><p className="mt-1 text-xs text-[var(--muted-foreground)]">只能选择平台已审核执行器；不接受 JavaScript、Shell、SQL 或任意回调。合同测试由服务端执行，不能手工把状态改成通过。</p><div className="mt-4 grid gap-3 md:grid-cols-2"><label className="text-sm">唯一键<input className={input} value={card.stableKey} onChange={e=>setCard({...card,stableKey:e.target.value})}/></label><label className="text-sm">名称<input className={input} value={card.name} onChange={e=>setCard({...card,name:e.target.value})}/></label><label className="text-sm md:col-span-2">简介<input className={input} value={card.description} onChange={e=>setCard({...card,description:e.target.value})}/></label><label className="text-sm">分类<input className={input} value={card.category} onChange={e=>setCard({...card,category:e.target.value})}/></label><label className="text-sm">执行器<select className={input} value={card.executorType} onChange={e=>setCard({...card,executorType:e.target.value})}>{[['director','超级编导'],['agent_plan','Agent 规划'],['image_skill','图片技能'],['video_entry','视频入口'],['fixed_pipeline','固定多步任务']].map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label><label className="text-sm md:col-span-2">提示词版本<select className={input} value={card.promptVersionId} onChange={e=>setCard({...card,promptVersionId:e.target.value})}><option value="">选择提示词</option>{latestPrompts.map(row=><option key={String(row.id)} value={String(row.id)}>{String(row.name)} · v{String(row.version)}</option>)}</select></label>{[['slots','素材槽'],['fields','输入字段'],['output','输出合同'],['quality','质检规则'],['tests','三个管理员测试案例']].map(([key,label])=><label key={key} className="text-sm md:col-span-2">{label}<textarea className={`${input} min-h-28 font-mono text-xs`} value={card[key as keyof typeof card] as string} onChange={e=>setCard({...card,[key]:e.target.value})}/></label>)}</div><div className="mt-4 flex flex-wrap gap-2"><button className={primary} disabled={busy} onClick={()=>void saveCardVersion()}>保存新版本</button><button className={button} disabled={busy||!selectedCardVersionId||!['draft','pending_validation','validated'].includes(String(data.cardVersions.find(row=>row.id===selectedCardVersionId)?.status||''))} onClick={()=>void testSelectedCard()}>运行服务端合同测试</button></div>{selectedCardVersionId&&<p className="mt-2 text-xs text-[var(--muted-foreground)]">所选版本 {selectedCardVersionId.slice(0,8)} · {String(data.cardVersions.find(row=>row.id===selectedCardVersionId)?.status||'已刷新')}</p>}</section></div>}
-  {canManageCards&&(tab==='卡片验收'||tab==='编导配置')&&<><AdminReplay bindings={data.directorBindings||[]} job={cardCanaryRun}/><SavedRunComparison candidates={data.releases.filter(row=>['draft','validated'].includes(String(row.status))).map(row=>String(row.id))} releaseId={data.current?.releaseId?String(data.current.releaseId):undefined} load={async id=>{const result=await request<{record:SavedCanary}>('/api/admin/commerce/cards/canary?view=saved-comparison&jobId='+encodeURIComponent(id),token);return result.record;}}/></>}
-  {tab==='卡片验收'&&<section className={box}><h3 className="font-semibold">草稿卡片真实 canary 与质量证据</h3><p className="mt-1 text-xs text-[var(--muted-foreground)]">任务固定绑定未发布候选、卡片版本、提示词、知识、路由、模型配置哈希和报价。编导卡必须分别完成标准创作和精确局部改稿；任一维度低于 80、综合低于 90、存在硬错误或改稿漂移都会拒绝。</p><div className="mt-4 grid gap-3 md:grid-cols-2"><label className="text-sm">发布候选<select className={input} value={cardCanary.releaseId} onChange={e=>setCardCanary({...cardCanary,releaseId:e.target.value})}><option value="">选择未发布候选</option>{data.releases.filter(row=>row.is_current!==true&&['draft','validated'].includes(String(row.status))).map(row=><option key={String(row.id)} value={String(row.id)}>v{String(row.release_version)} · {String(row.status)}</option>)}</select></label><label className="text-sm">所选卡片版本<input className={input} value={selectedCardVersionId} readOnly placeholder="先到功能卡片选择最新版本"/></label><label className="text-sm">验收场景<select className={input} value={cardCanary.scenarioKind} onChange={e=>{setCardCanary({...cardCanary,scenarioKind:e.target.value as typeof cardCanary.scenarioKind});setCardCanaryRun(null);}}><option value="standard">标准创作（发布必需）</option><option value="revision">局部改稿（编导发布必需）</option><option value="minimum">最小合法输入（高差异卡选做）</option></select></label>{cardCanary.scenarioKind==='revision'&&<><label className="text-sm md:col-span-2">来源标准 canary 任务 ID<input className={input} value={cardCanary.sourceCanaryJobId} onChange={e=>setCardCanary({...cardCanary,sourceCanaryJobId:e.target.value})} placeholder="必须是同一卡片已登记通过的标准创作任务"/></label><label className="text-sm">目标镜头 ID<input className={input} value={cardCanary.revisionShotId} onChange={e=>setCardCanary({...cardCanary,revisionShotId:e.target.value})} placeholder="例如 镜头5｜手持正面出镜"/></label><label className="text-sm">目标字段<select className={input} value={cardCanary.revisionField} onChange={e=>setCardCanary({...cardCanary,revisionField:e.target.value as typeof cardCanary.revisionField})}><option value="speech">口播 speech</option><option value="visual">画面 visual</option><option value="camera">运镜 camera</option></select></label><label className="text-sm md:col-span-2">精确替换正文<textarea className={`${input} min-h-20`} value={cardCanary.revisionReplacement} onChange={e=>setCardCanary({...cardCanary,revisionReplacement:e.target.value})}/></label></>}<label className="text-sm md:col-span-2">素材绑定 JSON<textarea className={`${input} min-h-24 font-mono text-xs`} value={cardCanary.references} onChange={e=>setCardCanary({...cardCanary,references:e.target.value})}/><small>格式：[{`{"assetId":"资产ID","slot":"reference_1"}`}]；按卡片素材槽逐项绑定。</small></label><label className="text-sm md:col-span-2">输入字段 JSON<textarea className={`${input} min-h-28 font-mono text-xs`} value={cardCanary.fields} onChange={e=>setCardCanary({...cardCanary,fields:e.target.value})}/></label><label className="text-sm md:col-span-2">本轮真实要求<textarea className={`${input} min-h-24`} value={cardCanary.userRequest} onChange={e=>setCardCanary({...cardCanary,userRequest:e.target.value})} placeholder="写明商品已确认事实和本卡创作目标；留空时使用中性虚构商品验收文本。"/></label></div><button className={`${primary} mt-4`} disabled={busy||!selectedCardVersionId||!cardCanary.releaseId||(cardCanary.scenarioKind==='revision'&&(!cardCanary.sourceCanaryJobId||!cardCanary.revisionShotId||!cardCanary.revisionReplacement))} onClick={()=>void runCardCanary()}>报价并确认卡片真实 canary</button>{cardCanaryRun&&<div className="mt-4 rounded-xl border border-[var(--border)] p-4"><p className="text-sm">原任务 {cardCanaryRun.id} · {cardCanaryRun.status}</p>{cardCanaryRun.error&&<p className="mt-1 text-sm text-red-500">{cardCanaryRun.error}</p>}<button className={`${button} mt-3`} onClick={()=>void refreshCardCanary()}>只查询原任务</button>{cardCanaryRun.status==='succeeded'&&<div className="mt-4 grid gap-3"><a className={button} target="_blank" rel="noopener noreferrer" href={'/commerce/toolbox/video-generation?mode=direct&canaryJob='+encodeURIComponent(cardCanaryRun.id)}>在视频编辑区打开稿件</a><label className="text-sm">逐维度评分 JSON<textarea className={`${input} min-h-48 font-mono text-xs`} value={cardCanary.scores} onChange={e=>setCardCanary({...cardCanary,scores:e.target.value})}/></label><p className="text-xs text-[var(--muted-foreground)]">必须逐项检查：{cardCanaryDimensions.join('、')}</p><label className="text-sm">验收评语<textarea className={`${input} min-h-24`} value={cardCanary.reviewerNote} onChange={e=>setCardCanary({...cardCanary,reviewerNote:e.target.value})} placeholder="至少 20 字，说明核对了哪些事实、素材职责、输出合同和可见质量。"/></label><button className={primary} disabled={busy} onClick={()=>void registerCardCanary()}>登记追加式质量证据</button></div>}</div>}</section>}
-  {tab==='编导配置' && <CommerceDirectorBindingsPanel
-    bindings={data.directorBindings ?? []}
-    modelNames={Object.fromEntries(data.models.map(model => [model.id, model.displayName]))}
-    agentModels={data.models.filter(model => model.kind === 'agent').map(model => ({ id: model.id, displayName: model.displayName, available: model.available }))}
-    busy={busy}
-    onBatchModel={canManageModels ? batchSetDirectorModel : undefined}
-    onPrompt={canEditPrompts ? binding => {
-      setPromptCard(binding);
-      setSavedPromptId('');
-      setPrompt({ promptKey: binding.prompt?.id ?? binding.operationId, name: binding.prompt?.name ?? binding.name, content: binding.prompt?.content ?? '', changeNote: '' });
-      setTab('提示词与知识');setDrawerOpen(true);
-    } : undefined}
-    onModel={canManageModels ? binding => {
-      setRoute({ operationId: binding.operationId, label: binding.name, modelKind: 'agent', primaryModelId: binding.primaryModelId,
-        fallbackModelIds: binding.fallbackModelIds.join(','), userSelectable: false, capabilityRequirements: binding.capabilityRequirements });
-      setTab('模型路由');
-    } : undefined}
-  />}
-  {tab==='提示词与知识'&&<PromptCardRegistryPanel token={token}/>}{tab==='提示词与知识'&&<div className="grid gap-4 xl:grid-cols-2"><section className={box}><h3 className="font-semibold">提示词版本</h3><select className={`${input} mt-3`} onChange={e=>{setPromptCard(null);setSavedPromptId('');const row=data.prompts.find(item=>item.id===e.target.value);if(row)setPrompt({promptKey:String(row.prompt_key),name:String(row.name),content:String(row.content),changeNote:''});}}><option value="">新建或选择现有提示词</option>{latestPrompts.map(row=><option value={String(row.id)} key={String(row.id)}>{String(row.name)} · v{String(row.version)}</option>)}</select><input className={`${input} mt-3`} placeholder="prompt key" value={prompt.promptKey} onChange={e=>{setSavedPromptId('');setPrompt({...prompt,promptKey:e.target.value});}}/><input className={`${input} mt-3`} placeholder="名称" value={prompt.name} onChange={e=>{setSavedPromptId('');setPrompt({...prompt,name:e.target.value});}}/><textarea aria-label="提示词正文草稿" className={`${input} mt-3 min-h-[360px]`} value={prompt.content} onChange={e=>{setSavedPromptId('');setPrompt({...prompt,content:e.target.value});}}/><input className={`${input} mt-3`} placeholder="变更说明" value={prompt.changeNote} onChange={e=>setPrompt({...prompt,changeNote:e.target.value})}/>{canEditPrompts&&<button className={`${primary} mt-3`} disabled={busy} onClick={()=>void savePromptEditor()}>保存提示词新版本</button>}{canManageCards && promptCard?.cardVersionId && savedPromptId && <button type="button" className={button+' mt-3 ml-2'} disabled={busy} onClick={()=>void bindSavedDirectorPrompt()}>绑定到编导卡片草稿</button>}</section><section className={box}><h3 className="font-semibold">知识版本</h3><input className={`${input} mt-3`} placeholder="knowledge key" value={knowledge.knowledgeKey} onChange={e=>setKnowledge({...knowledge,knowledgeKey:e.target.value})}/><input className={`${input} mt-3`} placeholder="知识名称" value={knowledge.name} onChange={e=>setKnowledge({...knowledge,name:e.target.value})}/><textarea className={`${input} mt-3 min-h-[360px]`} value={knowledge.content} onChange={e=>setKnowledge({...knowledge,content:e.target.value})}/><input className={`${input} mt-3`} placeholder="适用卡片键，逗号分隔；留空代表通用" value={knowledge.applicableCardKeys} onChange={e=>setKnowledge({...knowledge,applicableCardKeys:e.target.value})}/>{canEditPrompts&&<button className={`${primary} mt-3`} onClick={()=>void mutate('/api/admin/commerce/prompts',{kind:'knowledge',knowledgeKey:knowledge.knowledgeKey,name:knowledge.name,content:knowledge.content,enabled:true,applicableCardKeys:knowledge.applicableCardKeys.split(',').map(v=>v.trim()).filter(Boolean)})}>保存知识新版本</button>}</section></div>}
-  {tab==='模型路由'&&<OperationModelMappingPanel token={token}/>}{tab==='模型路由'&&<div className="grid gap-4 xl:grid-cols-[1fr_1fr]"><section className={box}><h3 className="font-semibold">当前生效路由</h3><div className="mt-3 max-h-[640px] overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>功能</th><th>类型</th><th>主模型</th><th>版本</th><th>用户选择</th></tr></thead><tbody>{data.routes.filter(row=>currentRouteIds.has(String(row.id))).map(row=><tr key={String(row.id)} className="border-t border-[var(--border)]"><td className="py-2">{String(row.label||row.operation_id)}</td><td>{String(row.model_kind)}</td><td>{operationModelDisplay(row.primary_model_id).displayModel}</td><td>v{String(row.version)}</td><td>{row.user_selectable===true?'视频可选':'后台默认'}</td></tr>)}</tbody></table></div></section>{canManageModels&&<section className={box}><h3 className="font-semibold">保存路由新版本</h3><input className={`${input} mt-3`} placeholder="operation id，例如 director.ecommerce-spoken-selling" value={route.operationId} onChange={e=>setRoute({...route,operationId:e.target.value})}/><input className={`${input} mt-3`} placeholder="显示名称" value={route.label} onChange={e=>setRoute({...route,label:e.target.value})}/><select className={`${input} mt-3`} value={route.modelKind} onChange={e=>setRoute({...route,modelKind:e.target.value as Model['kind'],primaryModelId:'',userSelectable:e.target.value==='video'&&route.userSelectable})}><option value="agent">对话 / 编导</option><option value="image">图片</option><option value="video">视频</option></select><select className={`${input} mt-3`} value={route.primaryModelId} onChange={e=>{const primaryModelId=e.target.value;setRoute({...route,primaryModelId,fallbackModelIds:route.fallbackModelIds.split(',').map(id=>id.trim()).filter(id=>id&&id!==primaryModelId).join(',')});}}><option value="">选择主模型</option>{data.models.filter(m=>m.kind===route.modelKind).map(model=><option key={model.id} value={model.id} disabled={!model.available}>{model.displayName} · 售 ¥{model.publicPrice} · 成本 {model.costPrice===null?'未配':`¥${model.costPrice}`}{!model.available?' · 待验证':''}</option>)}</select><input className={`${input} mt-3`} placeholder="候补模型 public id，逗号分隔" value={route.fallbackModelIds} onChange={e=>setRoute({...route,fallbackModelIds:e.target.value})}/><label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={route.userSelectable} disabled={route.modelKind!=='video'} onChange={e=>setRoute({...route,userSelectable:e.target.checked})}/>允许普通用户选择（仅视频）</label><button className={`${primary} mt-4`} onClick={()=>void mutate('/api/admin/commerce/routes',{...route,fallbackModelIds:route.fallbackModelIds.split(',').map(v=>v.trim()).filter(Boolean),capabilityRequirements:route.capabilityRequirements})}>保存路由新版本</button></section>}</div>}
-  {tab==='模型可用性'&&<div className="grid gap-4 xl:grid-cols-[1.2fr_1fr]"><section className={box}><h3 className="font-semibold">模型验收状态</h3><p className="mt-1 text-xs text-[var(--muted-foreground)]">目录状态、普通任务结算和带货专项验收独立显示。结算记录来自近 30 天最近 300 个已交付普通任务，两类证据均按当前模型配置匹配。</p><div className="mt-4 max-h-[620px] overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>模型</th><th>类型</th><th>售价</th><th>成本</th><th>目录状态</th><th>普通任务结算</th><th>带货专项验收</th></tr></thead><tbody>{data.models.map(model=><tr key={`${model.kind}:${model.id}`} className="border-t border-[var(--border)]"><td className="py-2">{model.displayName}</td><td>{model.kind}</td><td>¥{Number(model.publicPrice).toFixed(4)}</td><td>{model.costPrice===null?'未配':`¥${Number(model.costPrice).toFixed(4)}`}</td><td>{model.available?'已开放':'暂停'}</td><td>{model.settledRunAt?commerceDateTime(model.settledRunAt):'暂无观测'}</td><td>{model.verifiedAt?commerceDateTime(model.verifiedAt):'暂无回执'}</td></tr>)}</tbody></table></div></section><section className={box}><h3 className="font-semibold">受控真实 canary</h3><p className="mt-1 text-xs text-[var(--muted-foreground)]">先生成不可变报价，再由管理员确认一次提交。管理员与普通用户执行同一钱包扣费规则，供应商成本同步写入经营核算。</p><select className={`${input} mt-3`} value={canary.kind} onChange={e=>setCanary({...canary,kind:e.target.value as Model['kind'],modelId:''})}><option value="agent">对话</option><option value="image">图片</option><option value="video">视频</option></select><select className={`${input} mt-3`} value={canary.modelId} onChange={e=>setCanary({...canary,modelId:e.target.value})}><option value="">选择模型</option>{data.models.filter(model=>model.kind===canary.kind).map(model=><option key={model.id} value={model.id}>{model.displayName} · 成本 {model.costPrice===null?'未配':`¥${model.costPrice}`}</option>)}</select><input className={`${input} mt-3`} placeholder="参考资产 ID，逗号分隔；模型需要参考图/视频时必填" value={canary.referenceAssetIds} onChange={e=>setCanary({...canary,referenceAssetIds:e.target.value})}/>{canary.kind==='video'&&<><input className={`${input} mt-3`} type="number" min="1" max="60" value={canary.duration} onChange={e=>setCanary({...canary,duration:e.target.value})}/><label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={canary.generateAudio} onChange={e=>setCanary({...canary,generateAudio:e.target.checked})}/>验收声音输出</label>{canaryTokenModel&&<label className="mt-3 block text-sm">最高扣款金额（元）<input className={`${input} mt-1`} inputMode="decimal" value={canary.maxChargeYuan} onChange={e=>setCanary({...canary,maxChargeYuan:e.target.value})}/></label>}</>}<button className={`${primary} mt-4`} disabled={busy||!canary.modelId} onClick={()=>void runCanary()}>报价并确认真实 canary</button>{canaryRun&&<div className="mt-4 rounded-xl border border-[var(--border)] p-3 text-sm"><p>原任务 {canaryRun.id} · {canaryRun.status}</p>{canaryRun.error&&<p className="mt-1 text-red-500">{canaryRun.error}</p>}<div className="mt-3 flex gap-2"><button className={button} onClick={()=>void refreshCanary()}>只查询原任务</button>{canaryRun.status==='succeeded'&&<button className={primary} onClick={()=>void registerCanary()}>核验并登记证据</button>}</div></div>}</section></div>}
-  {tab==='发布与回滚'&&<section className={box}><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">配置发布与回滚</h3><p className="mt-1 text-sm text-[var(--muted-foreground)]">候选会重新校验卡片测试、90 分质检、真实 canary、模型成本和售价。必须先读取差异预览；发布时会校验预览指纹并原子切换，再从数据库与运行配置精确读回。</p></div></div><CommerceReleaseDraftPicker key={String(data.current?.releaseId||"initial")} data={data} manifest={currentManifest} busy={busy} create={createRelease}/>{releasePreview&&<div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 text-sm" aria-label="配置发布差异预览"><p className="font-medium">v{releasePreview.current?.releaseVersion??'无当前版本'} → v{releasePreview.candidate.releaseVersion} · {releasePreview.diff.changed?'存在变更':'内容相同'}</p><p className="mt-2 text-xs text-[var(--muted-foreground)]">卡片 +{releasePreview.diff.cards.added.length}/-{releasePreview.diff.cards.removed.length} · 提示词 +{releasePreview.diff.prompts.added.length}/-{releasePreview.diff.prompts.removed.length} · 知识 +{releasePreview.diff.knowledge.added.length}/-{releasePreview.diff.knowledge.removed.length} · 路由 +{releasePreview.diff.routes.added.length}/-{releasePreview.diff.routes.removed.length}</p><CommerceReleaseChangedVersions data={data} diff={releasePreview.diff}/><p className="mt-1 break-all text-xs text-[var(--muted-foreground)]">预览指纹 {releasePreview.previewSha256}</p>{releasePreview.diff.defaultModels.filter(item=>item.changed).map(item=><p key={item.kind} className="mt-1 text-xs">{item.kind} 默认模型：{item.before||'未设置'} → {item.after||'未设置'}</p>)}</div>}<div className="mt-4 overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>版本</th><th>状态</th><th>校验</th><th>时间</th><th>操作</th></tr></thead><tbody>{data.releases.map(row=>{const validation=(row.validation_result||{}) as Row,isCandidate=row.is_current!==true&&['draft','validated'].includes(String(row.status));return <tr key={String(row.id)} className="border-t border-[var(--border)]"><td className="py-3">v{String(row.release_version)}{row.is_current===true?' · current':''}</td><td>{String(row.status)}</td><td className="max-w-lg">{validation.ok===true?'通过':Array.isArray(validation.issues)?validation.issues.join('；'):'待校验'}</td><td>{String(row.published_at||row.created_at||'')}</td><td className="space-x-2">{isCandidate&&validation.migrationBaseline!==true&&<button className={button} onClick={()=>{setReleasePreview(null);void mutate('/api/admin/commerce/releases',{action:'validate',releaseId:row.id});}}>重新校验</button>}{isCandidate&&validation.migrationBaseline!==true&&<button className={button} onClick={()=>void previewReleaseCandidate(row.id)}>查看差异</button>}{row.status==='validated'&&validation.migrationBaseline!==true&&<button className={button} disabled={releasePreview?.candidate.releaseId!==String(row.id)} onClick={()=>void publishReleaseCandidate(row.id)}>按预览发布</button>}{row.status==='draft'&&validation.migrationBaseline===true&&<button className={button} onClick={()=>void mutate('/api/admin/commerce/releases',{action:'publish-migration-baseline',releaseId:row.id})}>发布只读迁移基线</button>}{row.status==='superseded'&&<button className={button} onClick={()=>{setReleasePreview(null);void mutate('/api/admin/commerce/releases',{action:'rollback',targetId:row.id});}}>生成回滚候选</button>}</td></tr>})}</tbody></table></div></section>}
+  {tab==='功能卡片'&&<div><section className={box}>
+    <button type="button" className={button} onClick={()=>goPanel('卡片中心')}>返回卡片中心</button>
+    <h3 className="mt-4 font-semibold">{editingVersion?card.name+' · 字段与素材':'请选择一张卡片'}</h3>
+ {!editingVersion?<p className="mt-3 text-sm">请在卡片行末的更多操作里选择「字段与素材」。</p>:<>
+ <div className="my-4 space-y-3 rounded-xl bg-[var(--accent)] p-4 text-sm">
+ <strong>输入检查</strong>
+ <p>检查已保存的字段、素材和输出要求。不会调用模型或扣费。</p>
+ <ul className="space-y-1">{(currentChecks.length?currentChecks:recommended).map((t,i)=><li className="flex justify-between gap-3" key={i}><span>{recommended.find(r=>r.kind===t.kind)?.name||t.name||t.kind}</span><span>{t.status==='passed'?'已通过':t.status==='failed'?'需修改':'待检查'}</span></li>)}</ul>
+ {draftEditable?<button className={primary} disabled={busy||cardChanged} onClick={()=>void testSelectedCard()}>{currentChecks.length?'运行输入检查':'添加并运行推荐检查'}</button>:<button type="button" className={button} disabled={busy||cardChanged} onClick={()=>void saveCardVersion()}>复制为验收草稿</button>}
+ {cardChanged&&<p>有修改尚未保存。保存新版本后再检查。</p>}
+ {checkMessage&&<p role="status">{checkMessage}</p>}
+ </div>
+ <details open={cardChanged||undefined}><summary className="cursor-pointer text-sm font-medium">编辑字段、素材和检查项</summary>
+ <fieldset disabled={busy} onChange={()=>{setCardChanged(true);setCheckMessage('');}} className="mt-4 grid gap-3 md:grid-cols-2">{[['slots','素材槽'],['fields','输入字段'],['output','输出合同'],['quality','质检规则'],['tests','输入检查项']].map(([key,label])=><label key={key} className="text-sm md:col-span-2">{label}<textarea className={`${input} min-h-28 font-mono text-xs`} value={card[key as keyof typeof card] as string} onChange={e=>setCard({...card,[key]:e.target.value})}/></label>)}</fieldset><button className={primary+' mt-4'} disabled={busy||!cardChanged} onClick={()=>void saveCardVersion()}>保存为新草稿</button></details></>}</section></div>}
+  {canManageCards&&tab==='卡片验收'&&<CommerceCardTrial token={token} data={data} call={request} onResult={setCardCanaryRun}/>}
+  {canManageCards&&tab==='卡片验收'&&<>
+    <SavedRunComparison candidates={data.releases.filter(row=>['draft','validated'].includes(String(row.status))).map(row=>String(row.id))} releaseId={data.current?.releaseId?String(data.current.releaseId):undefined} load={async id=>{const result=await request<{record:SavedCanary}>('/api/admin/commerce/cards/canary?view=saved-comparison&jobId='+encodeURIComponent(id),token);return result.record;}}/>
+    <details className={box}><summary className="cursor-pointer">查看素材引用示例</summary><AdminReplay bindings={data.directorBindings||[]} job={cardCanaryRun}/></details>
+  </>}
+
+
+
+
+
+  {tab==='提示词与知识'&&<details className={box}><summary>查看提示词使用情况</summary><PromptCardRegistryPanel token={token}/></details>}{tab==='提示词与知识'&&<div className="grid gap-4 xl:grid-cols-2"><section className={box}><h3 className="font-semibold">公共指令</h3><select className={`${input} mt-3`} onChange={e=>{const row=data.prompts.find(item=>item.id===e.target.value);if(!row)setPrompt({promptKey:'',name:'',content:'',changeNote:''});else setPrompt({promptKey:String(row.prompt_key),name:String(row.name),content:String(row.content),changeNote:''});}}><option value="">选择共用提示词</option>{latestPrompts.map(row=><option value={String(row.id)} key={String(row.id)}>{String(row.name)} · v{String(row.version)}</option>)}</select><input className={`${input} mt-3`} placeholder="名称" value={prompt.name} onChange={e=>{setPrompt({...prompt,name:e.target.value});}}/><textarea aria-label="提示词正文草稿" className={`${input} mt-3 min-h-[360px]`} value={prompt.content} onChange={e=>{setPrompt({...prompt,content:e.target.value});}}/><input className={`${input} mt-3`} placeholder="变更说明" value={prompt.changeNote} onChange={e=>setPrompt({...prompt,changeNote:e.target.value})}/>{canEditPrompts&&<button className={`${primary} mt-3`} disabled={busy||!prompt.promptKey||!prompt.content.trim()} onClick={()=>void savePromptEditor()}>保存指令草稿</button>}</section><section className={box}><h3 className="font-semibold">知识版本</h3><input className={`${input} mt-3`} placeholder="knowledge key" value={knowledge.knowledgeKey} onChange={e=>setKnowledge({...knowledge,knowledgeKey:e.target.value})}/><input className={`${input} mt-3`} placeholder="知识名称" value={knowledge.name} onChange={e=>setKnowledge({...knowledge,name:e.target.value})}/><textarea className={`${input} mt-3 min-h-[360px]`} value={knowledge.content} onChange={e=>setKnowledge({...knowledge,content:e.target.value})}/><input className={`${input} mt-3`} placeholder="适用卡片键，逗号分隔；留空代表通用" value={knowledge.applicableCardKeys} onChange={e=>setKnowledge({...knowledge,applicableCardKeys:e.target.value})}/>{canEditPrompts&&<button className={`${primary} mt-3`} onClick={()=>void mutate('/api/admin/commerce/prompts',{kind:'knowledge',knowledgeKey:knowledge.knowledgeKey,name:knowledge.name,content:knowledge.content,enabled:true,applicableCardKeys:knowledge.applicableCardKeys.split(',').map(v=>v.trim()).filter(Boolean)})}>保存知识新版本</button>}</section></div>}
+  {tab==='模型路由'&&<details className={box}><summary>核对功能与实际模型</summary><OperationModelMappingPanel token={token}/></details>}{tab==='模型路由'&&<div className="grid gap-4 xl:grid-cols-[1fr_1fr]"><section className={box}><h3 className="font-semibold">当前生效路由</h3><div className="mt-3 max-h-[640px] overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>功能</th><th>类型</th><th>主模型</th><th>版本</th><th>用户选择</th></tr></thead><tbody>{data.routes.filter(row=>currentRouteIds.has(String(row.id))).map(row=><tr key={String(row.id)} className="border-t border-[var(--border)]"><td className="py-2">{String(row.label||row.operation_id)}</td><td>{String(row.model_kind)}</td><td>{operationModelDisplay(row.primary_model_id).displayModel}</td><td>v{String(row.version)}</td><td>{row.user_selectable===true?'视频可选':'后台默认'}</td></tr>)}</tbody></table></div></section>{canManageModels&&<section className={box}><h3 className="font-semibold">共用模型设置</h3><input className={`${input} mt-3`} placeholder="共用功能标识" value={route.operationId} onChange={e=>setRoute({...route,operationId:e.target.value})}/><input className={`${input} mt-3`} placeholder="显示名称" value={route.label} onChange={e=>setRoute({...route,label:e.target.value})}/><select className={`${input} mt-3`} value={route.modelKind} onChange={e=>setRoute({...route,modelKind:e.target.value as Model['kind'],primaryModelId:'',userSelectable:e.target.value==='video'&&route.userSelectable})}><option value="agent">对话 / 编导</option><option value="image">图片</option><option value="video">视频</option></select><select className={`${input} mt-3`} value={route.primaryModelId} onChange={e=>{const primaryModelId=e.target.value;setRoute({...route,primaryModelId,fallbackModelIds:route.fallbackModelIds.split(',').map(id=>id.trim()).filter(id=>id&&id!==primaryModelId).join(',')});}}><option value="">选择主模型</option>{data.models.filter(m=>m.kind===route.modelKind).map(model=><option key={model.id} value={model.id} disabled={!model.available}>{model.displayName} · 售 ¥{model.publicPrice} · 成本 {model.costPrice===null?'未配':`¥${model.costPrice}`}{!model.available?' · 待验证':''}</option>)}</select><input className={`${input} mt-3`} placeholder="候补模型 public id，逗号分隔" value={route.fallbackModelIds} onChange={e=>setRoute({...route,fallbackModelIds:e.target.value})}/><label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={route.userSelectable} disabled={route.modelKind!=='video'} onChange={e=>setRoute({...route,userSelectable:e.target.checked})}/>允许普通用户选择（仅视频）</label>{isCardOperation(route.operationId.trim())&&<p role="alert" className="text-sm">这项模型由卡片中心管理。</p>}<button disabled={!route.operationId.trim()||isCardOperation(route.operationId.trim())} className={`${primary} mt-4`} onClick={()=>void mutate('/api/admin/commerce/routes',{...route,fallbackModelIds:route.fallbackModelIds.split(',').map(v=>v.trim()).filter(Boolean),capabilityRequirements:route.capabilityRequirements})}>保存路由新版本</button></section>}</div>}
+  {tab==='模型可用性'&&<div className="grid gap-4 xl:grid-cols-[1.2fr_1fr]"><section className={box}><h3 className="font-semibold">模型验收状态</h3><p className="mt-1 text-xs text-[var(--muted-foreground)]">目录状态、普通任务结算和带货专项验收独立显示。结算记录来自近 30 天最近 300 个已交付普通任务，两类证据均按当前模型配置匹配。</p><div className="mt-4 max-h-[620px] overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>模型</th><th>类型</th><th>售价</th><th>成本</th><th>目录状态</th><th>普通任务结算</th><th>带货专项验收</th></tr></thead><tbody>{data.models.map(model=><tr key={`${model.kind}:${model.id}`} className="border-t border-[var(--border)]"><td className="py-2">{model.displayName}</td><td>{model.kind}</td><td>¥{Number(model.publicPrice).toFixed(4)}</td><td>{model.costPrice===null?'未配':`¥${Number(model.costPrice).toFixed(4)}`}</td><td>{model.available?'已开放':'暂停'}</td><td>{model.settledRunAt?commerceDateTime(model.settledRunAt):'暂无观测'}</td><td>{model.verifiedAt?commerceDateTime(model.verifiedAt):'暂无回执'}</td></tr>)}</tbody></table></div></section><section className={box}><h3 className="font-semibold">模型生成验收</h3><p className="mt-1 text-xs text-[var(--muted-foreground)]">先生成不可变报价，再由管理员确认一次提交。管理员与普通用户执行同一钱包扣费规则，供应商成本同步写入经营核算。</p>{permissionKeys.includes('models.manage')&&<div className="my-3 flex flex-wrap items-center gap-2">
+    <button className={button} disabled={busy} onClick={()=>void recoverCanary(unconfirmedQuote)}>{unconfirmedQuote?'按原报价找回任务':'找回最近一次联合验收'}</button>
+    {unconfirmedQuote&&<span className="break-all text-xs">待核实的报价 {unconfirmedQuote}</span>}
+   </div>}
+   {permissionKeys.includes('models.manage')&&<CommerceDepthAcceptance token={token} models={data.models} busy={busy||canaryPending||!!unconfirmedQuote} submit={runCanary}/>}<h4 className="mt-4 font-medium">通用模型验收</h4><select className={`${input} mt-3`} value={canary.kind} onChange={e=>setCanary({...canary,kind:e.target.value as Model['kind'],modelId:''})}><option value="agent">对话</option><option value="image">图片</option><option value="video">视频</option></select><select className={`${input} mt-3`} value={canary.modelId} onChange={e=>setCanary({...canary,modelId:e.target.value})}><option value="">选择模型</option>{data.models.filter(model=>model.kind===canary.kind).map(model=><option key={model.id} value={model.id}>{model.displayName} · 成本 {model.costPrice===null?'未配':`¥${model.costPrice}`}</option>)}</select><input className={`${input} mt-3`} placeholder="参考资产 ID，逗号分隔；模型需要参考图/视频时必填" value={canary.referenceAssetIds} onChange={e=>setCanary({...canary,referenceAssetIds:e.target.value})}/>{canary.kind==='video'&&<><input className={`${input} mt-3`} type="number" min="1" max="60" value={canary.duration} onChange={e=>setCanary({...canary,duration:e.target.value})}/><label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={canary.generateAudio} onChange={e=>setCanary({...canary,generateAudio:e.target.checked})}/>验收声音输出</label>{canaryTokenModel&&<label className="mt-3 block text-sm">最高扣款金额（元）<input className={`${input} mt-1`} inputMode="decimal" value={canary.maxChargeYuan} onChange={e=>setCanary({...canary,maxChargeYuan:e.target.value})}/></label>}</>}<button className={`${primary} mt-4`} disabled={busy||canaryPending||!!unconfirmedQuote||!canary.modelId} onClick={()=>void runCanary()}>查看验收报价</button>{canaryRun&&<div className="mt-4 rounded-xl border border-[var(--border)] p-3 text-sm"><p>原任务 {canaryRun.id} · {canaryRun.status}</p>{canaryRun.status==='succeeded'&&canaryRun.input?.kind==='video'&&canaryRun.assetIds?.[0]&&<video className="mt-2 max-h-64 w-full rounded-lg" controls preload="metadata" aria-label="验收成片" src={'/api/commerce/assets/'+encodeURIComponent(canaryRun.assetIds[0])}/>}{canaryRun.status==='succeeded'&&canaryRun.input?.kind==='video'&&canaryRun.assetIds?.[0]&&<a className={button} href={'/api/commerce/assets/'+encodeURIComponent(canaryRun.assetIds[0])+'?download=1'} download>下载验收成片</a>} {canaryRun.error&&<p className="mt-1 text-red-500">{canaryRun.error}</p>}<div className="mt-3 flex gap-2"><button className={button} disabled={busy} onClick={()=>void refreshCanary()}>只查询原任务</button>{canaryRun.status==='succeeded'&&<button className={primary} onClick={()=>void registerCanary()}>核验并登记证据</button>}</div></div>}</section></div>}
+  {tab==='发布与回滚'&&<section className={box}><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">配置发布与回滚</h3><p className="mt-1 text-sm text-[var(--muted-foreground)]">选择要变更的版本，核对差异后发布。未通过的验收和计费检查可在下方展开查看。</p></div></div><CommerceReleaseDraftPicker key={String(data.current?.releaseId||"initial")} data={data} manifest={currentManifest} busy={busy} create={createRelease}/>{releasePreview&&<div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 text-sm" aria-label="配置发布差异预览"><p className="font-medium">v{releasePreview.current?.releaseVersion??'无当前版本'} → v{releasePreview.candidate.releaseVersion} · {releasePreview.diff.changed?'存在变更':'内容相同'}</p><p className="mt-2 text-xs text-[var(--muted-foreground)]">卡片 +{releasePreview.diff.cards.added.length}/-{releasePreview.diff.cards.removed.length} · 提示词 +{releasePreview.diff.prompts.added.length}/-{releasePreview.diff.prompts.removed.length} · 知识 +{releasePreview.diff.knowledge.added.length}/-{releasePreview.diff.knowledge.removed.length} · 路由 +{releasePreview.diff.routes.added.length}/-{releasePreview.diff.routes.removed.length}</p><CommerceReleaseChangedVersions data={data} diff={releasePreview.diff}/><details className="text-xs"><summary>预览指纹</summary>{releasePreview.previewSha256}</details>{releasePreview.diff.defaultModels.filter(item=>item.changed).map(item=><p key={item.kind} className="mt-1 text-xs">{item.kind} 默认模型：{item.before||'未设置'} → {item.after||'未设置'}</p>)}</div>}<div className="mt-4 overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>版本</th><th>状态</th><th>校验</th><th>时间</th><th>操作</th></tr></thead><tbody>{data.releases.map(row=>{const validation=(row.validation_result||{}) as Row,isCandidate=row.is_current!==true&&['draft','validated'].includes(String(row.status));return <tr key={String(row.id)} className="border-t border-[var(--border)]"><td className="py-3">v{String(row.release_version)}{row.is_current===true?' · current':''}</td><td>{String(row.status)}</td><td className="max-w-lg"><ReleaseIssues validation={validation} versions={data.cardVersions}/></td><td>{String(row.published_at||row.created_at||'')}</td><td className="space-x-2">{isCandidate&&validation.migrationBaseline!==true&&<button className={button} onClick={()=>{setReleasePreview(null);void mutate('/api/admin/commerce/releases',{action:'validate',releaseId:row.id});}}>重新校验</button>}{isCandidate&&validation.migrationBaseline!==true&&<button className={button} onClick={()=>void previewReleaseCandidate(row.id)}>查看差异</button>}{row.status==='validated'&&validation.migrationBaseline!==true&&<button className={button} disabled={releasePreview?.candidate.releaseId!==String(row.id)} onClick={()=>void publishReleaseCandidate(row.id)}>按预览发布</button>}{row.status==='draft'&&validation.migrationBaseline===true&&<button className={button} onClick={()=>void mutate('/api/admin/commerce/releases',{action:'publish-migration-baseline',releaseId:row.id})}>发布只读迁移基线</button>}{row.status==='superseded'&&<button className={button} onClick={()=>{setReleasePreview(null);void mutate('/api/admin/commerce/releases',{action:'rollback',targetId:row.id});}}>生成回滚候选</button>}</td></tr>})}</tbody></table></div></section>}
   {canViewJobs&&tab==='任务与账务'&&<section className={box}><div className="flex items-center justify-between"><h3 className="font-semibold">任务与账务</h3><button className={button} onClick={()=>void loadJobs(jobs?.page.offset)} disabled={busy}>刷新</button></div>
    <form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={event=>{event.preventDefault();void loadJobs();}}>
     <input aria-label="搜索任务" className={input+' max-w-xs'} placeholder="任务号、报价号或功能名称" value={jobSearch.q} onChange={event=>setJobSearch(value=>({...value,q:event.target.value}))}/>

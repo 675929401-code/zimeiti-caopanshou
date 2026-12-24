@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { VoiceGeneration } from '@/lib/types';
 import type { VoiceHistoryScope } from '@/lib/voice-history-scope';
 import Link from 'next/link';
+import { voiceMoney, voiceDecimal } from '@/lib/vs/voice-wallet';
 import AudioDownloadButton from '@/components/vs/AudioDownloadButton';
 import { canLoadVoiceHistoryForRetry, voiceHistoryRetryUnavailableReason } from '@/lib/voice-history-retry';
 
@@ -145,11 +146,16 @@ export default function VoiceGenerationHistory({ token, refreshKey, onRestore, s
                         <span className="font-medium">{item.voiceModelName || '语音合成'} · {item.status === 'success' ? '已完成' : awaitingReconciliation ? '待核对' : item.status === 'failed' ? '未完成' : '处理中'}</span>
                         <time dateTime={item.createdAt} className="text-xs text-[var(--vs-text-muted)]">{new Date(item.createdAt).toLocaleString('zh-CN')}</time>
                       </div>
+                      {item.voiceWallet && item.voicePayment !== undefined && <p className="mt-1 text-xs text-[var(--vs-text-muted)]">
+                        {item.voiceWallet === 'cash' ? '现金' : '积分'} · {item.status === 'processing' || awaitingReconciliation ? (item.voicePayment ? '预留' : '已扣') : '实扣'} {item.voiceWallet === 'cash' ? voiceMoney(item.voicePayment) : voiceDecimal(item.voicePayment) + ' 积分'}
+                        {!!item.originalDuration && <> · 原始时长 {voiceDecimal(item.originalDuration)} 秒</>}
+                        {!!item.voiceRefund && <> · 已退 {item.voiceWallet === 'cash' ? voiceMoney(item.voiceRefund) : voiceDecimal(item.voiceRefund) + ' 积分'}</>}
+                      </p>}
                       <p className="mt-2 break-words text-sm text-[var(--vs-text-muted)]">{(item.inputText || '').slice(0, 120)}{(item.inputText || '').length > 120 ? '…' : ''}</p>
                       {audioUrl ? <div className="mt-3 flex flex-wrap items-center gap-3">
                         <audio controls preload="none" src={audioUrl} aria-label="历史生成音频" className="max-w-full" onError={() => setMediaErrors((current) => ({ ...current, [item.id]: true }))} />
                         <AudioDownloadButton className={buttonClass} audioUrl={audioUrl} assetId={item.outputAssetId} token={token} filename={`voice-${item.id}.${item.outputFormat || 'mp3'}`}>下载历史音频</AudioDownloadButton>
-                        {onRestore && <button type="button" className={buttonClass} onClick={() => onRestore(item)}>查看结果</button>}
+                        {onRestore && <button type="button" className={buttonClass} onClick={() => onRestore(item)}>置顶到合成结果</button>}
                       </div> : <p className="mt-2 text-xs text-[var(--vs-text-muted)]">{item.status === 'success' ? '播放链接暂不可用，请刷新历史重新获取。' : awaitingReconciliation ? '任务结果与计费状态仍在核对，当前禁止重试。' : '此记录没有已交付音频。'}</p>}
                       {item.status === 'failed' && onRestore && (canLoadForRetry ? (
                           <button

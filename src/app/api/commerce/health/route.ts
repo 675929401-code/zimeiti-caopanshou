@@ -1,5 +1,5 @@
 import {NextResponse} from 'next/server';
-import {primePublishedCommerceConfiguration} from '../../../../commerce/server/configuration-platform';
+import {currentCommerceModelConfiguration,primePublishedCommerceConfiguration} from '../../../../commerce/server/configuration-platform';
 import {modelMatchesIdentifier,models,type Kind} from '../../../../commerce/server/models';
 import {commerceModelAcceptanceIndex,commerceModelAcceptanceKey} from '../../../../commerce/server/model-acceptance';
 export const dynamic='force-dynamic';
@@ -12,7 +12,7 @@ export async function GET(){
    try{
     const kinds:Kind[]=['agent','image','video'];const [catalogs,acceptance]=await Promise.all([Promise.all(kinds.map(kind=>models(kind))),commerceModelAcceptanceIndex()]);
     providerAcceptance=kinds.every((kind,index)=>{
-     const id=configuration.defaultModels[kind];
+     const id=(currentCommerceModelConfiguration() || configuration).defaultModels[kind];
      if(!id)return false;
      const model=catalogs[index].find(item=>modelMatchesIdentifier(item,id));
      return Boolean(model&&acceptance.has(commerceModelAcceptanceKey(kind,model.id,model.configHash)));

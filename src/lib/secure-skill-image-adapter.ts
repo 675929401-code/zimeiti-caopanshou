@@ -15,6 +15,7 @@ export type SecureSkillImageRequestInput = {
   quality?: string;
 };
 
+export const SECURE_SKILL_GROK_IMAGE_SYNC_CONTRACT = "secure_skill_grok_image_2_sync.v1";
 export const SECURE_SKILL_GPT25_SYNC_CONTRACT = "secure_skill_gpt_image_2_5_sync.v1";
 /** Explicit current provider contract; do not infer it from a display/model name. */
 export const SECURE_SKILL_GPT25_SYNC_V2_CONTRACT = "secure_skill_gpt_image_2_5_sync.v2";
@@ -85,6 +86,14 @@ export function buildSecureSkillImagePayload(input: SecureSkillImageRequestInput
   model: string; prompt: string; n: 1; response_format: "url"; image?: string[];
   image_size?: ImageResolution; resolution?: ImageResolution; aspect_ratio?: string; size?: string; quality?: string;
 } {
+  if (input.providerContract === SECURE_SKILL_GROK_IMAGE_SYNC_CONTRACT) {
+    if (input.modelName !== "grok-imagine-image-2.0" || input.aspectRatio !== "1:1"
+      || (input.resolution !== "1K" && input.resolution !== "2K") || input.referenceImageUrls?.length) {
+      throw new Error("IMAGE_PROVIDER_CONTRACT_MISMATCH");
+    }
+    return { model: input.modelName, prompt: input.prompt, n: 1,
+      size: input.resolution === "2K" ? "2048x2048" : "1024x1024", response_format: "url" };
+  }
   if (input.providerContract?.startsWith("secure_skill_gpt_image_2_5_sync")) {
     const issue = validateSecureSkillGpt25SyncInput({ ...input, requestProtocol: "images_generations", referenceTransport: "generations_url_array", maxReferenceImages: input.providerContract === SECURE_SKILL_GPT25_SYNC_V2_CONTRACT ? GPT25_V2_MAX_REFERENCES : IMAGE_GENERATION_REQUEST_LIMITS.maxReferences });
     if (issue) throw new Error(issue.code);

@@ -11,6 +11,9 @@ import { BrandFooter } from "@/components/brand-footer";
 import { useApp } from "@/contexts/app-context";
 import { resolveWorkbenchIdentity, workbenchUserStorageKey } from "@/lib/workbench-user-storage";
 import { useToolboxHost } from "@/components/toolbox-context";
+import { prepareExtractSegmentDraft } from "@/lib/extract-segment-handoff";
+import { downloadToolText } from "@/lib/download-tool-text";
+import { RIDER_COPY, RIDER_EXAMPLE } from "@/lib/landing-example";
 
 /* ───────── 排版规则 ───────── */
 const FIXED_FORMAT_RULES = {
@@ -111,10 +114,20 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
   const [historySaveMessage, setHistorySaveMessage] = useState("");
   const [pendingHistorySave, setPendingHistorySave] = useState<FormatterHistorySaveDraft | null>(null);
   const historySaveRequestRef = useRef(0);
+  const editorRequest = useRef(0);
+  const historyListRequest = useRef(0);
+  const deleting = useRef(new Set<string>());
+
+  useLayoutEffect(() => {
+    // Retained toolbox tabs may have pending detail or clipboard reads.
+    editorRequest.current += 1;
+  }, [toolboxHost?.activeTab]);
 
   useLayoutEffect(() => () => {
     // Account or route changes retire pending replies before a follow-up write.
     historySaveRequestRef.current += 1;
+    editorRequest.current += 1;
+    historyListRequest.current += 1;
   }, []);
 
   useEffect(() => {
@@ -150,9 +163,34 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const outputRef = useRef<HTMLTextAreaElement>(null);
 
+  useEffect(() => {
+    if (!mainTools || toolboxHost?.activeTab !== "format" || !ownerUserId) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("tab") !== "format" || url.searchParams.get("example") !== RIDER_EXAMPLE) return;
+    url.searchParams.delete("example");
+    window.history.replaceState(window.history.state, "", url);
+    if (inputText || outputText) {
+      setFormatterNotice("已保留当前文案，未载入首页案例。");
+      return;
+    }
+    setInputText(RIDER_COPY);
+    setFormatterNotice("已带入「雨夜骑行」案例。你可以直接排版，也可以先改成自己的文案。");
+  }, [inputText, mainTools, outputText, ownerUserId, toolboxHost?.activeTab]);
+
+  function sendToSegmenter() {
+    try {
+      prepareExtractSegmentDraft(outputText, ownerUserId);
+      if (toolboxHost?.onTabChange) toolboxHost.onTabChange("segment");
+      else router.push("/tools?tab=segment");
+    } catch {
+      setFormatterNotice("未能传递文案，请复制排版结果后粘贴到分段工具。");
+    }
+  }
+
   /* ─── 历史记录加载 ─── */
   const loadHistory = useCallback(async () => {
     if (!authToken) return;
+    const request = ++historyListRequest.current;
     setHistoryLoading(true);
     setHistoryError("");
     try {
@@ -161,11 +199,12 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
         cache: "no-store",
       });
       const data = await res.json().catch(() => ({}));
+      if (request !== historyListRequest.current) return;
       if (!res.ok || !Array.isArray(data.records)) throw new Error(data.error || "排版历史暂时无法读取");
       setHistoryList(data.records);
     } catch (error) {
-      setHistoryError(error instanceof Error ? error.message : "排版历史暂时无法读取");
-    } finally { setHistoryLoading(false); }
+      if (request === historyListRequest.current) setHistoryError(error instanceof Error ? error.message : "排版历史暂时无法读取");
+    } finally { if (request === historyListRequest.current) setHistoryLoading(false); }
   }, [authToken]);
 
   useEffect(() => {
@@ -261,7 +300,9 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
 
   /* ─── 删除记录 ─── */
   const deleteRecord = useCallback(async (id: string) => {
-    if (!authToken) return;
+    if (!authToken || deleting.current.has(id)) return;
+    editorRequest.current += 1;
+    deleting.current.add(id);
     setHistoryError("");
     try {
       const response = await fetch(`/api/formatter/history?id=${id}`, {
@@ -270,15 +311,20 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || data.success !== true) throw new Error(data.error || "排版历史删除失败");
+      historyListRequest.current += 1;
+      setHistoryLoading(false);
       setHistoryList((prev) => prev.filter((r) => r.id !== id));
     } catch (error) {
       setHistoryError(error instanceof Error ? error.message : "排版历史删除失败");
+    } finally {
+      deleting.current.delete(id);
     }
   }, [authToken]);
 
   const handleFormat = useCallback(async () => {
     const result = formatText(inputText);
     if (!result || historySaveStatus === "saving") return;
+    editorRequest.current += 1;
     if (pendingHistorySave?.original === inputText && pendingHistorySave.result === result) {
       if (historySaveStatus === "legacy_unconfirmed") openHistory();
       else await saveRecord(pendingHistorySave, true);
@@ -290,7 +336,9 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
   }, [historySaveStatus, inputText, openHistory, pendingHistorySave, saveRecord]);
 
   const handleClear = useCallback(() => {
+    editorRequest.current += 1;
     historySaveRequestRef.current += 1;
+    setCopied(false);
     setInputText("");
     setOutputText("");
     setPendingHistorySave(null);
@@ -312,21 +360,30 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
   }, [outputText]);
 
   const handlePaste = useCallback(async () => {
+    const request = ++editorRequest.current;
     try {
       const text = await navigator.clipboard.readText();
+      if (request !== editorRequest.current) return;
+      if (!text.trim()) {
+        setFormatterNotice("剪贴板中没有可粘贴的文字，已保留当前稿件。");
+        return;
+      }
+      historySaveRequestRef.current += 1;
       setInputText(text);
       setOutputText("");
       setCopied(false);
       setPendingHistorySave(null);
       setHistorySaveStatus("idle");
       setHistorySaveMessage("");
-      setFormatterNotice(text ? "已从剪贴板粘贴文案。" : "剪贴板中没有可粘贴的文字。");
+      setFormatterNotice("已从剪贴板粘贴文案。");
     } catch {
+      if (request !== editorRequest.current) return;
       setFormatterNotice("浏览器未授予剪贴板读取权限，请使用 Ctrl+V 粘贴。");
     }
   }, []);
 
   const handleInputChange = useCallback((value: string) => {
+    editorRequest.current += 1;
     historySaveRequestRef.current += 1;
     setInputText(value);
     setOutputText("");
@@ -342,12 +399,14 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
       setFormatterNotice("登录后可查看账号排版历史。");
       return;
     }
+    editorRequest.current += 1;
     setShowHistory((current) => !current);
   }, [authToken]);
 
   /* ─── 从历史记录恢复 ─── */
   const restoreRecord = useCallback(async (summary: FormatterRecord) => {
-    if (!authToken) return;
+    if (!authToken || deleting.current.has(summary.id)) return;
+    const request = ++editorRequest.current;
     setHistoryError("");
     let record = summary;
     if (typeof record.original_text !== "string" || typeof record.result_text !== "string") {
@@ -357,9 +416,11 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
           cache: "no-store",
         });
         const data = await response.json().catch(() => ({}));
-        if (!response.ok || !data.record) throw new Error(data.error || "排版历史详情暂时无法读取");
+        if (request !== editorRequest.current) return;
+        if (!response.ok || data.record?.id !== summary.id) throw new Error(data.error || "排版历史详情与所选记录不一致，请重新读取。");
         record = data.record as FormatterRecord;
       } catch (error) {
+        if (request !== editorRequest.current) return;
         setHistoryError(error instanceof Error ? error.message : "排版历史详情暂时无法读取");
         return;
       }
@@ -370,6 +431,7 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
     }
     setInputText(record.original_text);
     setOutputText(record.result_text);
+    setCopied(false);
     historySaveRequestRef.current += 1;
     setPendingHistorySave(null);
     setHistorySaveStatus("idle");
@@ -464,7 +526,7 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
                   （最近100条 · 按提交时间）
                 </span>
               </h3>
-              <button onClick={() => setShowHistory(false)} className="p-1 rounded-lg hover:opacity-70">
+              <button type="button" aria-label="关闭排版历史" onClick={toggleHistory} className="p-1 rounded-lg hover:opacity-70">
                 <X className="w-4 h-4" style={{ color: "var(--muted-foreground)" }} />
               </button>
             </div>
@@ -627,7 +689,7 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
             }}
           >
             <div
-              className="toolbox-results-heading flex items-center justify-between px-5 py-3.5 border-b"
+              className="toolbox-results-heading flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b"
               style={{ borderColor: embedded ? "var(--toolbox-crystal-line)" : "var(--border)" }}
             >
               <div className="flex items-center gap-3">
@@ -646,22 +708,30 @@ function FormatterForAccount({ ownerUserId }: { ownerUserId: string }) {
                   </span>
                 )}
               </div>
-              <button
-                onClick={handleCopy}
-                className="brand-action flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all hover:opacity-90 active:scale-95"
-              >
-                {copied ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" />
-                    已复制
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    一键复制
-                  </>
-                )}
-              </button>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                <button type="button" className="rounded-lg border px-3 py-2" onClick={() => {
+                  try { downloadToolText("排版结果", outputText); }
+                  catch { setFormatterNotice("未能下载，请复制排版结果。"); }
+                }}>下载 TXT</button>
+                {ownerUserId && <button type="button" className="rounded-lg border px-3 py-2" onClick={sendToSegmenter}>送去分段</button>}
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="brand-action flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all hover:opacity-90 active:scale-95"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      已复制
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      一键复制
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
             <textarea
               ref={outputRef}

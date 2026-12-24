@@ -1,0 +1,482 @@
+/* Only the primary creation surfaces opt in, including their portalled
+   controls. Keep brand icons, status feedback and destructive intent separate. */
+html:root[data-workspace-palette="creator"][data-theme][data-mode]:not(:where([data-theme="soft-white"][data-mode="light"])) {
+  --workspace-light-action: #305bdd;
+  --workspace-action-hover: #2046b5;
+  --workspace-highlight: #4270ec;
+  --workspace-light-selection: #e4edff;
+  --creator-hover: #f2f6ff;
+  --workspace-selection-edge: #adc5fa;
+  --workspace-edge: #d7e0ee;
+}
+
+html:root[data-workspace-palette="creator"][data-theme][data-mode] {
+  --workspace-action: var(--workspace-light-action);
+  --workspace-selection: var(--workspace-light-selection);
+  --creator-pressed: color-mix(in srgb, var(--workspace-selection) 90%, var(--workspace-action));
+  --creator-danger: #b52640;
+  --creator-danger-bg: #fff4f5;
+  --creator-muted: #52647d;
+  --catalog-glass-tail: rgb(250 252 255 / .95);
+  --creator-favorite: #bd2a56;
+  --creator-editor-stroke: #dae1de;
+}
+
+html:root[data-workspace-palette="creator"][data-theme][data-mode="dark"] {
+  --workspace-action: var(--night-accent, #a7c3ff);
+  --workspace-action-text: var(--night-on-accent, #101f3d);
+  --workspace-action-hover: var(--night-accent-strong, #c5d8ff);
+  --workspace-highlight: var(--night-accent, #88adff);
+  --workspace-selection: var(--night-selected, #243e68);
+  --workspace-selection-edge: var(--night-edge, #5479b9);
+  --workspace-edge: var(--night-line, #3b506d);
+  --creator-hover: var(--night-raised, #1c2e48);
+  --creator-danger: #ffadba;
+  --creator-danger-bg: #3e222f;
+  --creator-muted: var(--night-muted, #b4c4df);
+  --creator-favorite: #ff96b0;
+  --creator-editor-stroke: var(--night-edge, #49534f);
+}
+
+html:root[data-workspace-palette="creator"][data-theme][data-mode] {
+  /* The editor owns one edge. Textareas also match :focus-visible on a mouse
+     click, even after the pointer leaves. Keep their geometry independent of focus.
+     Match the base layer used by video and storyboard for their focus rules. */
+  @layer base {
+    :is([data-page="tools"][data-tool-tab], [data-video-studio], [data-storyboard-editor-page],
+        [data-primary-voice-studio], [data-main-cover-workbench], [data-publishing-studio])
+      :is(textarea, input:not([type]), input:is([type="text"], [type="search"], [type="url"])):not(:disabled, [aria-invalid="true"]) {
+      @media (forced-colors: none) {
+        /* A borderless manuscript uses the paper's edge, never an inner ring. */
+        border-color: var(--creator-editor-stroke) !important;
+        caret-color: var(--workspace-action);
+        &:focus {
+          outline: none !important;
+          box-shadow: none !important;
+        }
+        /* Standalone fields get a quiet tint. The manuscript marks its heading. */
+        &:focus-visible:not(.vs-text-input-control) {
+          --editor-tint: color-mix(in srgb, var(--workspace-action) 5%, transparent);
+          background-image: linear-gradient(var(--editor-tint), var(--editor-tint));
+        }
+      }
+      @media (forced-colors: active) {
+        &:focus-visible {
+          outline: 2px solid Highlight !important;
+          outline-offset: -2px !important;
+        }
+      }
+    }
+  }
+
+  /* Catalogue identity remains multicolour. Selection is a state, not an icon colour. */
+  .sidebar-shell .new-chat-btn {
+    background: transparent !important;
+    color: var(--workspace-action) !important;
+    border: 1px solid var(--workspace-edge) !important;
+    box-shadow: none !important;
+  }
+  .sidebar-shell .new-chat-btn:enabled:hover {
+    background: var(--creator-hover) !important;
+    border-color: var(--workspace-selection-edge) !important;
+  }
+  .sidebar-shell .new-chat-btn:enabled:active {
+    background: var(--workspace-selection) !important;
+  }
+  .sidebar-shell .sidebar-conv-item:not(.active):hover {
+    background: var(--creator-hover) !important;
+  }
+  .sidebar-shell .sidebar-conv-item.active {
+    box-shadow: inset 3px 0 var(--workspace-highlight) !important;
+  }
+  .sidebar-shell .sidebar-conv-item.active .sidebar-conv-name {
+    color: var(--workspace-action-hover) !important;
+  }
+  /* Hover and keyboard focus reserve this same space for the delete action. */
+  .sidebar-shell .sidebar-conv-item:not(:hover, :focus-within) .sidebar-conv-time {
+    color: var(--creator-muted);
+    opacity: 1;
+  }
+  .sidebar-shell .sidebar-conv-item:is(.active, :hover):active {
+    background: var(--creator-pressed) !important;
+  }
+  .sidebar-shell .sidebar-shortcut-grid .sidebar-shortcut-card:not([data-shortcut-tone="youcai"], [data-shortcut-tone="commerce_agent"]):enabled:hover {
+    background: var(--creator-hover) !important;
+    border-color: var(--workspace-selection-edge) !important;
+  }
+  .marketplace-shell .marketplace-agent-grid [data-agent-favorite-toggle][aria-pressed="true"] {
+    color: var(--creator-favorite);
+    background-color: color-mix(in srgb, currentColor 9%, transparent);
+  }
+
+  /* Map each editor's existing roles at the component that owns the local variables. */
+  [data-page="tools"][data-tool-tab] {
+    --tools-text-accent: var(--workspace-action);
+    --tools-video-accent: var(--workspace-action);
+    --tools-format-accent: var(--workspace-action);
+    --tools-segment-accent: var(--workspace-action);
+    --tools-on-accent: var(--workspace-action-text);
+    --tools-selection: var(--workspace-selection);
+  }
+  [data-storyboard-editor-page] .voice-studio-root.vs-workbench.sbw-root.sbw-editor {
+    --sbw-image-ink: var(--workspace-action);
+    --sbw-video-ink: var(--workspace-action);
+    --sbw-focus: var(--workspace-action);
+  }
+  .voice-studio-root[data-primary-voice-studio],
+  .voice-studio-root[data-voice-workspace],
+  [data-voice-workspace="synthesis"] {
+    --vs-primary: var(--workspace-action);
+    --vs-primary-hover: var(--workspace-action-hover);
+    --vs-secondary: var(--workspace-action-hover);
+    --vs-on-accent: var(--workspace-action-text);
+    --voice-action: var(--workspace-action);
+    --workbench-choice-bg: var(--workspace-selection);
+    --workbench-choice-hover: var(--creator-pressed);
+    --workbench-choice-fg: var(--workspace-action-hover);
+    --workbench-choice-border: var(--workspace-selection-edge);
+  }
+  [data-main-cover-workbench] {
+    --proof-color: var(--workspace-action);
+    --proof-tab: var(--workspace-action);
+    --proof-tab-ink: var(--workspace-action-text);
+    --proof-tint: var(--workspace-selection);
+    --studio-action: var(--workspace-action);
+    --studio-action-hover: var(--workspace-action-hover);
+  }
+  [data-publishing-studio] {
+    --studio-accent: var(--workspace-action);
+    --studio-action-hover: var(--workspace-action-hover);
+    --studio-on-accent: var(--workspace-action-text);
+    --studio-accent-tint: var(--workspace-selection);
+    --studio-accent-line: var(--workspace-selection-edge);
+  }
+  .secondary-workbench[data-video-studio] {
+    --video-accent: var(--workspace-action);
+    --video-focus: var(--workspace-action);
+    --video-tint: var(--workspace-selection);
+    --primary: var(--workspace-action);
+    --vs-primary: var(--workspace-action);
+  }
+  [data-video-model-list="creator"] button[data-video-model-id] {
+    position: relative;
+    --brand-action-fg: var(--workspace-action-hover);
+  }
+  [data-video-model-list="creator"] button[data-video-model-id]:enabled:hover {
+    background: var(--creator-hover);
+  }
+  [data-video-model-list="creator"] button[data-video-model-id]:enabled[aria-pressed="true"] {
+    background: var(--workspace-selection);
+    box-shadow: inset 0 0 0 1px var(--workspace-selection-edge);
+  }
+  [data-video-model-list="creator"] button[data-video-model-id][aria-pressed="true"]::before {
+    content: "";
+    position: absolute;
+    inset-block: 9px;
+    inset-inline-start: 0;
+    width: 3px;
+    border-radius: 3px;
+    background: var(--workspace-highlight);
+  }
+  [data-video-model-list="creator"] button[data-video-model-id]:enabled:active {
+    background: var(--creator-pressed);
+  }
+  [data-video-task-pane] button[data-video-stop] {
+    color: var(--creator-danger);
+    background: var(--creator-danger-bg);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 42%, transparent);
+  }
+  [data-video-task-pane] button[data-video-stop] svg { fill: currentColor; }
+  [data-video-task-pane] button[data-video-stop]:enabled:hover {
+    background: color-mix(in srgb, var(--creator-danger) 9%, var(--creator-danger-bg));
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
+  [data-video-task-pane] button[data-video-stop]:enabled:active {
+    background: color-mix(in srgb, var(--creator-danger) 16%, var(--creator-danger-bg));
+  }
+  :is(.sidebar-shell, .marketplace-shell, [data-video-creator-layout], [data-page="tools"],
+      [data-storyboard-editor-page], [data-primary-voice-studio], [data-main-cover-workbench],
+      [data-publishing-studio]) :is(button, a[href], [role="tab"]):focus-visible {
+    outline: 2px solid var(--workspace-action) !important;
+    outline-offset: 2px;
+  }
+  [data-video-model-list="creator"] button[data-video-model-id]:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+/* Keep reading surfaces quiet. The primary colour is reserved for interaction. */
+html:root[data-workspace-palette="creator"][data-mode="light"][data-theme="soft-white"] {
+  --creator-hover: var(--workspace-hover);
+  --creator-muted: var(--workspace-muted);
+  --catalog-glass-tail: rgb(251 254 255 / .95);
+
+  :is(.sidebar-shell, .marketplace-shell) {
+    --plaza-ink: var(--workspace-ink);
+  }
+
+  .sidebar-shell .sidebar-conv-item.active:not(:active) {
+    background: var(--workspace-selection) !important;
+    box-shadow: inset 2px 0 var(--workspace-highlight) !important;
+  }
+
+  [data-page="tools"][data-tool-tab] {
+    --tools-design-field: var(--workspace-canvas);
+    --tools-design-line: var(--workspace-edge);
+    --tools-design-outline: var(--workspace-frame);
+    --tools-design-ink: var(--workspace-ink);
+    --tools-design-secondary: var(--workspace-muted);
+    --tools-heading-surface: var(--workspace-canvas);
+  }
+  /* Keep focus cues on compact controls separate from multiline editors. */
+  @layer base {
+    :is(.marketplace-shell .marketplace-search, [data-page="tools"][data-tool-tab],
+        [data-video-studio], [data-storyboard-editor-page], [data-primary-voice-studio],
+        [data-main-cover-workbench], [data-publishing-studio])
+      :is(input[type="number"], select):focus:not([aria-invalid="true"]),
+    .marketplace-shell .marketplace-search input:focus:not([aria-invalid="true"]) {
+      border-color: var(--workspace-highlight) !important;
+      outline: 1px solid var(--workspace-highlight) !important;
+      outline-offset: -1px !important;
+      box-shadow: none !important;
+    }
+
+    .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid .agent-card-hover:focus-visible {
+      border-color: var(--workspace-action) !important;
+      outline: 1px solid transparent !important;
+      outline-offset: -1px !important;
+    }
+    .marketplace-shell[data-catalog-refinement] :is([data-agent-favorite-toggle], .category-tab, .nav-pill):focus-visible,
+    :is(.sidebar-shell, [data-video-model-list], [data-page="tools"], [data-storyboard-editor-page],
+        [data-primary-voice-studio], [data-main-cover-workbench], [data-publishing-studio])
+      :is(button, a[href], [role="tab"]):focus-visible {
+      outline-width: 1px !important;
+    }
+  }
+
+  /* Keep idle panel outlines quiet. Reserve a tint and marker for the
+     current model, with a separate outline for the keyboard focus. */
+  .secondary-workbench[data-video-studio] {
+    --video-field: var(--workspace-canvas);
+    --video-frame: var(--workspace-frame);
+    --video-line: var(--workspace-edge);
+    --video-divider: var(--workspace-edge);
+    --video-ink: var(--workspace-ink);
+    --video-muted: var(--workspace-muted);
+    --video-focus: var(--workspace-highlight);
+    --unified-workbench-field: var(--workspace-canvas);
+  }
+  [data-video-model-list="creator"] > :first-child {
+    background: var(--workspace-canvas);
+    color: var(--workspace-ink);
+  }
+  [data-video-model-list="creator"] [data-video-model-id][aria-pressed="false"] .tabular-nums {
+    color: var(--workspace-secondary);
+  }
+  [data-video-toolbar] label {
+    color: var(--workspace-secondary);
+  }
+  [data-storyboard-editor-page] .voice-studio-root.vs-workbench.sbw-root.sbw-editor {
+    --sbw-public-model-info: var(--workspace-action);
+    --sbw-theme-background: var(--workspace-canvas);
+    --sbw-theme-border: var(--workspace-edge);
+    --sbw-theme-fg: var(--workspace-ink);
+    --sbw-theme-muted-fg: var(--workspace-muted);
+    --sbw-theme-muted: var(--workspace-well);
+    --sbw-theme-field: var(--workspace-canvas);
+    --sbw-panel-outline: var(--workspace-frame);
+    --sbw-preview-fill: var(--workspace-well);
+    --sbw-focus: var(--workspace-highlight);
+    --unified-workbench-line: var(--workspace-edge);
+  }
+  [data-storyboard-editor-page] .sbw-root.sbw-editor .sbw-main {
+    .sbw-model-list > button {
+      --row-tint: var(--workspace-hover);
+      &.is-active { --row-tint: var(--workspace-selection); }
+    }
+  }
+  [data-main-cover-workbench] {
+    --proof-page: var(--workspace-canvas);
+    --proof-paper: var(--workspace-paper);
+    --proof-ink: var(--workspace-ink);
+    --proof-muted: var(--workspace-muted);
+    --proof-line: var(--workspace-edge);
+    --proof-field: var(--workspace-input);
+    --proof-wash: var(--workspace-canvas);
+    --proof-rail: var(--workspace-well);
+    --proof-rail-mid: var(--workspace-well);
+    --proof-rail-end: var(--workspace-well);
+    --proof-nav: var(--workspace-secondary);
+    --proof-mat: var(--workspace-well);
+    --proof-mat-end: var(--workspace-well);
+    --proof-rim: var(--workspace-frame);
+    --proof-metal: var(--workspace-action);
+    --proof-shadow: rgb(25 70 97 / 9%);
+  }
+  [data-publishing-studio] {
+    --studio-subtle: var(--workspace-well);
+    --studio-ink: var(--workspace-ink);
+    --studio-muted: var(--workspace-muted);
+    --studio-line: var(--workspace-edge);
+  }
+
+  .sidebar-shell .sidebar-shortcut-section {
+    background: var(--workspace-canvas) !important;
+  }
+  .marketplace-shell[data-catalog-refinement] {
+    --catalog-rule: var(--workspace-edge);
+    --catalog-ink: var(--workspace-ink);
+    --marketplace-field: #fff;
+    /* Skip the repeating grid layers so the lilac accent appears only once. */
+    --creation-grid-image: none, none,
+      radial-gradient(ellipse 42% 55% at 0% 10%, #eeeaff, transparent 100%);
+    background-attachment: scroll !important;
+
+    @media (min-width: 1024px) {
+      .primary-nav-rail [data-primary-nav-style="plain-tabs"] .nav-pill {
+        font-size: 15px !important;
+        font-weight: 500 !important;
+      }
+      .marketplace-category-scroll .category-tab[aria-pressed="true"] {
+        font-weight: 600 !important;
+      }
+
+      /* Let the portrait or two lines of copy determine row height.
+         Keep the configured stacked and corner layouts independent. */
+      .marketplace-agent-grid {
+        --catalog-grid-row-gap: 14px;
+        --catalog-avatar-gap: 10px;
+      }
+      .marketplace-agent-grid > div:has(> [data-slot="skeleton"]),
+      .marketplace-agent-grid > [data-agent-card-id]:has(.agent-card-hover[data-card-flow="row"] > .marketplace-agent-avatar-wrap:not(.absolute) + .marketplace-agent-copy) {
+        min-height: 0 !important;
+        max-height: none;
+        aspect-ratio: auto;
+
+        &:has(> [data-slot="skeleton"]) {
+          container-type: inline-size;
+          padding: 10px 0;
+          > [data-slot="skeleton"] {
+            margin-inline-start: var(--catalog-card-inset, 3.55cqw);
+            height: clamp(81.6px, 24.72cqw, 108.8px) !important;
+          }
+        }
+        .agent-card-hover {
+          padding-block: 10px !important;
+        }
+        .marketplace-agent-avatar-wrap {
+          margin-block-end: 0 !important;
+        }
+        .marketplace-agent-title {
+          margin-inline-end: 32px;
+          font-size: clamp(16px, 4.6cqw, 17px) !important;
+          letter-spacing: normal !important;
+        }
+        .marketplace-agent-description {
+          font-size: clamp(14px, 4.3cqw, 15px) !important;
+          letter-spacing: normal !important;
+        }
+      }
+    }
+
+    .marketplace-agent-grid [data-agent-card-id] > [data-agent-favorite-toggle] {
+      top: 7px;
+      right: 8px;
+      border-radius: 50%;
+      box-shadow: none;
+    }
+    @media (max-width: 1023px) {
+      .marketplace-agent-grid [data-agent-card-id] .marketplace-agent-copy {
+        padding-inline-end: 40px !important;
+      }
+    }
+  }
+  .marketplace-shell[data-catalog-refinement]:not([data-custom-card-bg]) .marketplace-agent-grid {
+    --catalog-card-glass: #fff;
+    --catalog-description: var(--workspace-secondary);
+  }
+
+  .chat-stage[data-chat-surface="unified-glass"] {
+    --chat-font: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    --chat-text: var(--workspace-ink);
+    --chat-muted: var(--workspace-muted);
+    --chat-stage: var(--workspace-canvas);
+    --chat-sheet: #fff;
+    --chat-line: var(--workspace-edge);
+    --chat-accent: var(--workspace-action);
+    --chat-glass-composer: #fff;
+    --chat-glass-border: var(--workspace-frame);
+    --chat-glass-border-strong: var(--workspace-highlight);
+    --chat-glass-composer-shadow: 0 4px 14px rgb(25 70 97 / 5%);
+
+    /* No decorative fog or grid over the reading surface. */
+    &::before, &::after {
+      content: none;
+      background: none;
+    }
+  }
+  .chat-stage .chat-message-identity {
+    color: var(--chat-muted) !important;
+    font-size: 13px;
+  }
+  .chat-stage .chat-message-bubble-user .user-message-content {
+    padding: 10px 16px;
+    border-radius: 14px 14px 4px 14px;
+    background: var(--workspace-well);
+    overflow-wrap: anywhere;
+    font: 400 16px/1.7 var(--chat-font) !important;
+    color: var(--chat-text) !important;
+  }
+  .chat-stage .chat-message-bubble-user .user-message-content :where(.user-pasted-copy-card, .user-pasted-copy-card *, span, p) {
+    color: var(--chat-text) !important;
+  }
+  .chat-stage .markdown-body:not([style*="font-family"], [style*="line-height"]) .render-layer :is(p, li):not(.code-block-wrapper *) {
+    font-family: var(--chat-font) !important;
+    color: var(--chat-text) !important;
+    line-height: 1.75 !important;
+  }
+  .chat-stage .markdown-body:not([style*="font-size"]) .render-layer p:not(.code-block-wrapper *) {
+    font-size: 16px !important;
+    margin-block: .4em .8em !important;
+  }
+  .chat-stage .markdown-body .code-block-wrapper[data-code-purpose$="-prompt"] {
+    background: #fff !important;
+    border: 1px solid var(--chat-line) !important;
+    border-radius: 12px !important;
+    box-shadow: none !important;
+    .code-block-header {
+      background: var(--workspace-canvas) !important;
+      border-bottom: 1px solid var(--chat-line) !important;
+    }
+    .code-block-lang {
+      color: var(--chat-text) !important;
+      font: 600 14px/1.5 var(--chat-font) !important;
+    }
+    .code-block-pre > code {
+      color: var(--chat-text) !important;
+      font: 400 15px/1.8 var(--chat-font) !important;
+    }
+    [data-prompt-part="frame"] {
+      color: var(--chat-muted) !important;
+      font: 400 14px/1.6 var(--chat-font) !important;
+    }
+    [data-prompt-cue] {
+      color: var(--workspace-secondary) !important;
+      font-weight: 600 !important;
+      font-variant-numeric: tabular-nums;
+      background: transparent !important;
+    }
+  }
+  .chat-stage .chat-composer-rainbow {
+    border-radius: 16px !important;
+    border-color: var(--creator-editor-stroke) !important;
+  }
+  .chat-stage .chat-latest-rail .chat-latest-jump {
+    background: #fff;
+    border-color: var(--chat-glass-border);
+  }
+  .chat-stage .chat-latest-rail .chat-latest-jump:is(:hover, :focus-visible) {
+    border-color: var(--workspace-highlight);
+    color: var(--workspace-action);
+  }
+}

@@ -1,3 +1,4 @@
+import { isStoryboardOriginal } from "@/lib/server/storyboard-image-archive";
 import { createHash } from "node:crypto";
 import { isImageEphemeralReceipt } from "@/lib/image-ephemeral-delivery";
 import { storageManager } from "@/storage/object";
@@ -90,7 +91,7 @@ const ownedOriginalDefaults:StoryboardChainOwnedOriginalDependencies = {
     const db=getSupabaseAdminClient();
     const signed=await resolveOwnedStoryboardImageUrl({db,userId:input.owner,assetId:input.assetId,storageKey:input.storageKey});
     const {data,error}=await db.from("user_files").select("storage_provider,source,meta").eq("user_id",input.owner).eq("id",input.assetId).eq("storage_key",input.storageKey).eq("file_category","image").maybeSingle();
-    if(error || !data || data.source!=="image-workbench" || data.storage_provider!=="tencent_cos") throw new StoryboardChainReferenceError("STORYBOARD_CHAIN_ORIGINAL_NOT_OWNED","原图保存记录无法确认");
+    if(error || !data || (data.source!=="image-workbench" && !input.storageKey.startsWith("generated-images/storyboard/")) || data.storage_provider!=="tencent_cos") throw new StoryboardChainReferenceError("STORYBOARD_CHAIN_ORIGINAL_NOT_OWNED","原图保存记录无法确认");
     const buffer=await storageManager.readBounded(input.storageKey,25*1024*1024,20_000,"tencent_cos");
     return {...signed,buffer,meta:data.meta as Record<string,unknown>};
   },
@@ -102,6 +103,18 @@ export async function resolveStoryboardChainOwnedOriginal(input:{owner:string;pr
   if(!card.imageAssetId || !card.imageStorageKey || !recordId || recordId!==(card.imageRecordId || card.imageRef?.recordId) || card.imageRef?.transform) reject("STORYBOARD_CHAIN_ORIGINAL_MISMATCH","保存原图与当前分段记录不一致");
   const owned=await deps.readOwned({owner:input.owner,assetId:card.imageAssetId!,storageKey:card.imageStorageKey!});
   const byteHash=createHash("sha256").update(owned.buffer).digest("hex");
+  if (isStoryboardOriginal(receipt, recordId!)) {
+    if (owned.assetId !== card.imageAssetId || owned.storageKey !== card.imageStorageKey || owned.storageKey !== receipt.storageKey
+      || byteHash !== receipt.originalSha256 || owned.buffer.length !== receipt.fileSize) {
+      reject("STORYBOARD_CHAIN_ORIGINAL_MISMATCH", "原图与分镜生成记录不一致");
+    }
+    await decodeStoryboardChainImage(owned.buffer);
+    if (deps === ownedOriginalDefaults) {
+      const { validatePublicImageResultUrl } = await import("@/lib/image-result-network");
+      await validatePublicImageResultUrl(owned.url);
+    }
+    return owned.url;
+  }
   const trace="storyboard-board-export-"+createHash("sha256").update(JSON.stringify([input.owner,input.projectId,card.id,recordId,byteHash])).digest("hex");
   const stableName=createHash("sha256").update(`${input.owner}\0${trace}`).digest("hex").slice(0,48);
   const expectedKeyPrefix=`image-workbench/by-trace/${stableName}-1.`;

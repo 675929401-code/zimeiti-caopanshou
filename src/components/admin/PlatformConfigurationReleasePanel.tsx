@@ -121,6 +121,7 @@ export default function PlatformConfigurationReleasePanel({
   onPublished,
   focusReleaseId,
   expandSignal = 0,
+  inDialog = false,
 }: {
   token: string;
   kind: ReleaseKind;
@@ -128,6 +129,7 @@ export default function PlatformConfigurationReleasePanel({
   onPublished?: () => void;
   focusReleaseId?: string | null;
   expandSignal?: number;
+  inDialog?: boolean;
 }) {
   const endpoint = kind === "model-pool" ? "/api/admin/model-pool-releases" : "/api/admin/workspace-model-releases";
   const label = kind === "model-pool" ? "模型资源池" : "工作台模型";
@@ -137,7 +139,7 @@ export default function PlatformConfigurationReleasePanel({
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(inDialog);
   const panelRef = useRef<HTMLElement>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importSnapshot, setImportSnapshot] = useState<Row | null>(null);
@@ -189,10 +191,10 @@ export default function PlatformConfigurationReleasePanel({
   };
 
   useEffect(() => {
-    if (!focusReleaseId) return;
+    if (!focusReleaseId || inDialog) return;
     setExpanded(true);
     panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [focusReleaseId, refreshKey]);
+  }, [focusReleaseId, refreshKey, inDialog]);
 
   useEffect(() => {
     if (expandSignal <= 0) return;
@@ -233,7 +235,7 @@ export default function PlatformConfigurationReleasePanel({
       });
       const data = await json<{ preview: Preview }>(response);
       setPreview(data.preview);
-      setNotice("差异预览已锁定；发布时会再次校验该指纹。");
+      setNotice("请核对以下变更。");
     } catch (cause) {
       setPreview(null);
       setError(messageOf(cause));
@@ -310,7 +312,7 @@ export default function PlatformConfigurationReleasePanel({
       });
       await json(response);
       setPreview(null);
-      setNotice(action === "validate" ? "候选已重新校验。" : action === "rollback" ? "已从历史版本建立回滚候选，请预览后发布。" : "已原子发布并完成数据库读回。");
+      setNotice(action === "validate" ? "候选已重新校验。" : action === "rollback" ? "已从历史版本建立回滚候选，请预览后发布。" : "发布成功。");
       await load();
       if (action === "publish") onPublished?.();
     } catch (cause) {
@@ -367,14 +369,14 @@ export default function PlatformConfigurationReleasePanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-bold text-[#172033]">{label}发布闭环</h3>
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${runtime?.ready ? "bg-[#dcfae6] text-[#067647]" : "bg-[#fef0c7] text-[#93370d]"}`}>
-              {runtime?.ready ? "数据库门禁已读回" : "发布门禁待核对"}
-            </span>
+            {!inDialog && <h3 className="text-sm font-bold text-[#172033]">{label}发布闭环</h3>}
+            {(!inDialog || runtime?.ready === false) && <span className={runtime?.ready ? "text-xs text-green-700" : "text-xs text-amber-700"}>
+              {runtime?.ready ? "数据库门禁已读回" : "暂时无法发布"}
+            </span>}
             <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-[#475467]">当前 {overview?.current ? `v${version(overview.current)}` : "未发布"}</span>
             {candidates.length > 0 && <span className="rounded-full bg-[#eff4ff] px-2 py-0.5 text-[11px] font-semibold text-[#175cd3]">候选 {candidates.length}</span>}
           </div>
-          <p className="mt-1 text-xs leading-5 text-[#667085]">保存只建立不可变候选；必须依次完成校验、差异预览和原子发布，运行端才会采用。密钥不会进入预览。</p>
+          {!inDialog && <p className="mt-1 text-xs leading-5 text-[#667085]">请核对变更后发布。</p>}
         </div>
         <div className="flex gap-2">
           {kind === "workspace-models" && <button type="button" onClick={() => setImportOpen((value) => !value)} disabled={Boolean(busy)} className="rounded-md border border-[#d0d5dd] bg-white px-3 py-2 text-xs font-semibold text-[#344054] disabled:opacity-50">导入配置候选</button>}
@@ -382,7 +384,7 @@ export default function PlatformConfigurationReleasePanel({
             <button type="button" onClick={() => void bootstrap()} disabled={Boolean(busy) || runtime?.ready !== true} className="rounded-md bg-[#2563eb] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1d4ed8] disabled:opacity-40">建立首个基线</button>
           )}
           <button type="button" onClick={() => void load()} disabled={Boolean(busy)} className="rounded-md border border-[#d0d5dd] bg-white px-3 py-2 text-xs font-semibold text-[#344054] hover:bg-[#f9fafb] disabled:opacity-50">刷新</button>
-          <button type="button" onClick={() => setExpanded((value) => !value)} className="rounded-md border border-[#d0d5dd] bg-white px-3 py-2 text-xs font-semibold text-[#344054] hover:bg-[#f9fafb]">{expanded ? "收起版本" : "管理版本"}</button>
+          {!inDialog && <button type="button" onClick={() => setExpanded((value) => !value)} className="rounded-md border border-[#d0d5dd] bg-white px-3 py-2 text-xs font-semibold text-[#344054] hover:bg-[#f9fafb]">{expanded ? "收起版本" : "管理版本"}</button>}
         </div>
       </div>
 
@@ -410,7 +412,7 @@ export default function PlatformConfigurationReleasePanel({
         <div className="mt-4 space-y-3">
           {candidates.length === 0 ? (
             <div className="rounded-md border border-dashed border-[#d0d5dd] bg-white px-4 py-5 text-center text-xs text-[#667085]">暂无未发布候选。编辑模型、排序或调整工作台分配后会自动建立候选。</div>
-          ) : candidates.map((row) => {
+          ) : [...candidates].sort((a,b) => Number(b.id === focusReleaseId) - Number(a.id === focusReleaseId)).map((row) => {
             const checked = validation(row);
             const releaseId = String(row.id || "");
             const isPreviewed = preview?.candidate.releaseId === releaseId;
@@ -420,9 +422,9 @@ export default function PlatformConfigurationReleasePanel({
               <article key={releaseId} data-release-id={releaseId} className={`rounded-lg border bg-white p-3 ${releaseId === focusReleaseId ? "border-[#2563eb] ring-2 ring-[#b2ccff]" : "border-[#d0d5dd]"}`}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-[#172033]">候选 v{version(row)} · {String(row.status || "draft")}</p>
+                    <p className="text-sm font-bold text-[#172033]">待发布 v{version(row)} · {row.status === "validated" ? "已校验" : "待校验"}</p>
                     <p className="mt-1 text-xs text-[#667085]">{String(row.change_note || "未填写变更说明")}</p>
-                    <p className="mt-1 break-all font-mono text-[10px] text-[#98a2b3]">{String(row.snapshot_sha256 || "")}</p>
+                    {!inDialog && <p className="mt-1 break-all font-mono text-[10px] text-[#98a2b3]">{String(row.snapshot_sha256 || "")}</p>}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button type="button" disabled={Boolean(busy)} onClick={() => void mutate("validate", row)} className="rounded-md border border-[#d0d5dd] px-3 py-1.5 text-xs font-semibold text-[#344054] disabled:opacity-50">重新校验</button>

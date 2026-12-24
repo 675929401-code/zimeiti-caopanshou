@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, webcrypto } from 'node:crypto';
+import { webcrypto } from 'node:crypto';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
@@ -11,10 +11,20 @@ import { getImageModelCapabilities } from '../src/lib/image-model-capabilities.t
 import { isPublicVideoAssetUrl } from '../src/lib/video-public-url.ts';
 import { requiresVideoTaskTracking, persistVideoTaskCheckpoint, finishVideoTaskCheckpoint } from '../src/lib/video-task-checkpoint.ts';
 
+import { storyboardSubmitGlobals } from './storyboard-submit-fixture.mjs';
+import * as modelStatus from '../src/lib/video-model-public-status.ts';
+import { readVideoDurationBehavior } from '../src/lib/video-duration-behavior.ts';
+import { parsePublicImageResolutionPrices } from '../src/lib/image-resolution-pricing.ts';
+import { getVideoMediaUnavailable } from '../src/lib/video-media-availability.ts';
+import { videoGenerateAudioForSubmission } from '../src/lib/video-generate-audio-state.ts';
+import { parseGeneratedImageReferenceUri } from '../src/lib/generated-image-reference.ts';
+import { videoWorkflowImageRequestFields } from '../src/lib/video-workflow-draft.ts';
+import { videoSubmissionConfirmationSignal } from '../src/lib/video-task-progress.ts';
+import { evaluateWorkspaceModelCompatibility } from '../src/lib/workspace-model-policy.ts';
 const asset = 'https://fixture.example.invalid/reference.png';
 const parse = (filename) => ts.createSourceFile(filename, readFileSync(filename, 'utf8'), ts.ScriptTarget.Latest, true, filename.endsWith('tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
 const transpile = (source) => ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
-const baseGlobals = { ...timing, ...inputs, ...contract, ...selection, getImageModelCapabilities, isPublicVideoAssetUrl, exports: {}, URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder, Error, TypeError, crypto: webcrypto };
+const baseGlobals = { ...timing, ...inputs, ...modelStatus, readVideoDurationBehavior, parsePublicImageResolutionPrices, getVideoMediaUnavailable, videoGenerateAudioForSubmission, ...contract, ...selection, getImageModelCapabilities, isPublicVideoAssetUrl, exports: {}, URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder, Error, TypeError, crypto: webcrypto };
 
 function declarations(tree, names) {
   return tree.statements.filter((node) => ts.isFunctionDeclaration(node) && names.includes(node.name?.text)).map((node) => node.getText(tree).replace(/^export\s/u, '')).join('\n');
@@ -34,50 +44,41 @@ function callback(tree, name) {
   return found.getText(tree);
 }
 
-// Execute the real POST prefix through the input gate, then return a fixture
-// sentinel. Paid dispatch, storage, wallet, claim and provider code are absent.
+// Execute the real POST input contract without wallet, storage or dispatch.
+// Authentication and the operator gate are covered in verify-video-route-submit-integration.
 const backendTree = parse('src/app/api/video/generate/route.ts');
-const post = backendTree.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'POST');
-const attempt = post.body.statements.find((node) => ts.isTryStatement(node));
-const stopAt = attempt.tryBlock.statements.findIndex((node) => ts.isVariableStatement(node) && node.declarationList.declarations.some((entry) => entry.name.getText(backendTree) === 'normalizedSurface'));
-assert.ok(stopAt > 0);
-const beforeTry = post.body.statements.slice(0, post.body.statements.indexOf(attempt)).map((node) => node.getText(backendTree)).join('\n');
-const realInputPrefix = attempt.tryBlock.statements.slice(0, stopAt).map((node) => node.getText(backendTree)).join('\n');
-function backendInputHandler(row) {
-  const globals = { ...baseGlobals, console: { warn() {} },
-    NextResponse: { json: (body, options) => Response.json(body, options) },
-    getTokenFromHeaders: (headers) => headers.get('authorization'),
-    verifyToken: async () => ({ userId: 'synthetic-user', role: 'admin' }),
-    authorizeAdminToken: async () => ({ ok: true, user: { id: 'synthetic-user', role: 'admin' } }),
-    createHash, writeVideoTrace: async () => {}, detectSuspiciousBody: () => ({ suspicious: false }),
-    getSupabaseAdminClient: () => ({ from: () => { const query = { select() { return query; }, eq() { return query; }, async single() { return { data: row, error: null }; } }; return query; } }),
-    getProductionVideoModelById: async () => null,
-  };
-  return runInNewContext(transpile(`async function inputHandler(req) { ${beforeTry} ${realInputPrefix} return NextResponse.json({ fixtureInputGateAccepted: true }); } inputHandler;`), globals);
+const post = backendTree.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === 'POST');
+const statements = post.body.statements.find(ts.isTryStatement).tryBlock.statements;
+const start = statements.findIndex(n => ts.isVariableStatement(n) && n.declarationList.declarations[0].name.getText(backendTree) === 'inputContract');
+assert.ok(start >= 0 && ts.isIfStatement(statements[start + 2]) && statements[start + 2].expression.getText(backendTree) === 'inputViolation');
+const gate = statements.slice(start, start + 3).map(n => n.getText(backendTree)).join('\n');
+function inputRequest(selectedModel, body) {
+  const context = { ...baseGlobals, selectedModel, trimmedPrompt: body.prompt?.trim() ?? '',
+    image_url: body.image_url, last_frame_url: body.last_frame_url, reference_image_url: body.reference_image_url,
+    referenceImageUrls: body.reference_image_urls ?? [], referenceAudioUrls: body.reference_audio_urls ?? [],
+    audio_url: body.audio_url, source_video_url: body.source_video_url,
+    NextResponse: { json: (data, init) => Response.json(data, init) } };
+  return runInNewContext(transpile("(() => {\n" + gate + "\nreturn NextResponse.json({accepted:true}); })()"), context);
 }
 function rawModel(config = {}) {
   return { id: 'fixture-model', supports_image_input: false, requires_image: false, is_active: true, api_protocol_config: { supports_prompt: true, workflow_input_mode: 'text', ...config } };
 }
 function dto(row, overrides = {}) {
   const input = contract.getVideoInputContract(row);
-  return { id: row.id, displayName: 'Synthetic video', publicPrice: 0, capabilities: {
+  return { id: row.id, displayName: 'Synthetic video', publicPrice: 1, capabilities: {
     ...input, workflowInputMode: input.mode, supportsImageInput: row.supports_image_input, requiresImage: row.requires_image,
     available: true, availabilityMessage: '', durationMode: 'fixed', defaultDuration: 5, minDuration: 5, maxDuration: 5, nativeDurations: [5],
-    resolutionOptions: ['720p'], defaultResolution: '720p', resolutionPrices: ['720p=0'], aspectRatios: ['16:9'], workspaceSurfaces: ['ai-video', 'storyboard'], ...overrides,
+    resolutionOptions: ['720p'], defaultResolution: '720p', resolutionPrices: ['720p=1'], aspectRatios: ['16:9'], workspaceSurfaces: ['ai-video', 'storyboard'], ...overrides,
   } };
 }
-async function inputRequest(row, body, token = true) {
-  return backendInputHandler(row)(new Request('http://fixture.invalid/api/video/generate', { method: 'POST', headers: token ? { authorization: 'offline-fixture-only' } : {}, body: JSON.stringify({ model_id: row.id, ...body }) }));
-}
-
 const pageTree = parse('src/app/video/page.tsx');
-const pageHelpers = declarations(pageTree, ['normalizePublicVideoModel', 'taskImageInputs', 'videoClientAttemptScope', 'isActiveVideoTaskStatus']);
+const pageHelpers = declarations(pageTree, ['normalizePublicVideoModel', 'submittedBusinessTaskId', 'videoCacheSubmissionBinding', 'videoPageQuotedChargeFen', 'taskImageInputs', 'videoClientAttemptScope', 'isActiveVideoTaskStatus']);
 async function runPage(row, taskPatch = {}, options = {}) {
   const probe = { requests: [], notices: [], states: [], cleared: [] };
   const saved = new Map();
   let tasks = [{ localId: 1, cardIndex: 1, batchId: 'synthetic-batch', batchTopic: 'fixture', status: 'idle', prompt: '合成视频任务', negativePrompt: '', firstFrameUrl: '', lastFrameUrl: '', referenceImageUrl: '', referenceImageUrls: [], referenceAudioUrls: [], sourceVideoUrl: '', taskId: '', ...taskPatch }];
   const globals = { ...baseGlobals,
-    tasks, selectedModelId: row.id, selectedResolution: '720p', aspectRatio: { value: '16:9' }, duration: 5,
+    tasks, parseGeneratedImageReferenceUri, videoWorkflowImageRequestFields, videoSubmissionConfirmationSignal, refreshHistoryFirstPage() {}, tokenChargeConsent: null, selectedAspectRatio: { value: '16:9' }, selectedModelId: row.id, selectedResolution: '720p', aspectRatio: { value: '16:9' }, duration: 5,
     tasksRef: { get current() { return tasks; } }, submissionLocksRef: { current: new Set() }, trackingStorageError: '',
     requiresVideoTaskTracking, persistVideoTaskCheckpoint, finishVideoTaskCheckpoint,
     localStorage: { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key) },
@@ -86,7 +87,8 @@ async function runPage(row, taskPatch = {}, options = {}) {
     setTasks: (update) => { tasks = update(tasks); probe.states.push(tasks); },
     toast: { error: (message) => probe.notices.push(message), info: (message) => probe.notices.push(message), success() {} },
     buildClientRequestFingerprint: async () => 'fixture-fingerprint', resolveBrowserClientAttempt: () => ({ clientRequestId: 'fixture-request-id' }), clearBrowserClientAttempt: (...args) => probe.cleared.push(args),
-    sseRefs: { current: new Map() }, syncTaskToConversation() {}, loadHistory() {},
+    cancelledRef: { current: new Set() }, videoDraftKey: 'fixture-draft',
+    latestStoryboardHandoffRef: { current: null }, writeVideoPageDraft() {}, sseRefs: { current: new Map() }, syncTaskToConversation() {}, loadHistory() {},
     isAmbiguousAutodlH3SubmissionStatus: (status) => status >= 500, reportVideoSubmitFailed() {}, classifyVideoError: String,
     fetch: async (url, init) => {
       assert.equal(url, '/api/video/generate');
@@ -117,7 +119,7 @@ function boardModel(input) {
 async function runBoard(row, overrides = {}, cardPatch = {}, options = {}) {
   const model = boardModel(dto(row, overrides)).model;
   const probe = { requests: [], notices: [], patches: [], assetWrites: 0 };
-  const card = { id: 'synthetic-card', order: 1, imagePrompt: 'single frame', videoPrompt: '合成视频任务', narration: '', imageUrl: asset, imageStorageKey: 'synthetic/owned-image', imageStatus: 'done', imageValidatedAt: 1, videoStatus: 'idle', ...cardPatch };
+  const card = { id: 'synthetic-card', order: 1, imagePrompt: 'single frame', videoPrompt: '合成视频任务', narration: '', imageUrl: asset, imageStorageKey: 'synthetic/owned-image', referenceImageUrls: [], imageStatus: 'done', imageValidatedAt: 1, videoStatus: 'idle', ...cardPatch };
   const current = { id: 'synthetic-run', cards: [card], videoModelId: row.id, videoDuration: 5, videoResolution: '720p', ratio: '16:9' };
   const globals = { ...baseGlobals, runRef: { current }, videoModels: [model], token: 'offline-fixture-only',
     videoSubmissionsRef: { current: new Set() }, submittedRunIdsRef: { current: new Set() }, videoSectionsRef: { current: {} }, videoSubmissionControllersRef: { current: new Map() },
@@ -125,16 +127,17 @@ async function runBoard(row, overrides = {}, cardPatch = {}, options = {}) {
     setNotice: (message) => probe.notices.push(message), effectiveVideoDuration: (_model, value) => value, effectiveVideoResolution: (_model, value) => value,
     inferStoryboardNarration: () => '', narrationCharacterCount: (value) => value.length, submittedVideoPrompt: (value) => value,
     publicModelName: (value) => value.name, archiveRunSnapshot() {}, setExpandedVideoCards() {}, window: { setTimeout() {} }, STRICT_AUTODL_H3_SELFHOST_PUBLIC_ID: 'fixture-other-model',
-    patchCard: (_id, patch) => { probe.patches.push(patch); Object.assign(card, patch); },
+    patchCard: (_id, patch) => { probe.patches.push(patch); Object.assign(globals.runRef.current.cards[0], patch); },
     isMultiPanelStoryboardPrompt: () => false, isPublicHttpMediaUrl: isPublicVideoAssetUrl,
     persistImage: async () => { probe.assetWrites++; throw new Error('protected inputs must stop before asset processing'); },
     buildClientRequestFingerprint: async () => 'fixture-fingerprint', resolveBrowserClientAttempt: () => ({ clientRequestId: 'fixture-request-id' }), clearBrowserClientAttempt() {},
     isAbortError: () => false, friendlyVideoError: (value) => value, normalizeRemoteVideoStatus: (value) => value, startPolling: async () => 'fixture-polling',
     fetch: async (url, init) => { assert.equal(url, '/api/video/generate'); const body = JSON.parse(init.body); probe.requests.push({ body, headers: init.headers }); const validated = await inputRequest(row, body); if (!validated.ok) return validated; if (options.response) return Response.json(options.response.body, { status: options.response.status }); return Response.json({ task_id: 'synthetic-task', status: 'queued' }); },
   };
-  const generate = runInNewContext(transpile(`const generateVideo = ${callback(boardTree, 'generateVideo')}; generateVideo;`), globals);
+  Object.assign(globals, storyboardSubmitGlobals(globals), { setRun() {}, createStoryboardPersistenceSnapshot: run => run, saveStoryboardProject: async () => true });
+  const generate = runInNewContext(transpile(`${declarations(boardTree, ['storyboardCardVideoInputIssue'])}\nconst generateVideo = ${callback(boardTree, 'generateVideo')}; generateVideo;`), globals);
   await generate(card.id);
-  probe.finalCard = card;
+  probe.finalCard = globals.runRef.current.cards[0];
   return probe;
 }
 
@@ -147,10 +150,12 @@ async function main() {
   assert.equal((await inputRequest(silent, { prompt: '', image_url: asset })).status, 200);
   assert.equal((await inputRequest(silent, { image_url: asset })).status, 200);
   assert.equal((await inputRequest(silent, { prompt: '' })).status, 422, 'optional prompt never removes image requirements');
-  assert.equal((await inputRequest(text, { prompt: 'ok' }, false)).status, 401);
+  const authGuard = statements.find(n => ts.isIfStatement(n) && n.getText(backendTree).includes('401'));
+  assert.ok(authGuard, 'route still rejects missing authorization');
 
   const plain = await runPage(text, { firstFrameUrl: asset, referenceAudioUrls: [asset] });
-  assert.equal(plain.requests.length, 1);
+  assert.equal(plain.finalTask.taskId, 'synthetic-task', JSON.stringify(plain.notices));
+  assert.equal(plain.requests.length, 1, JSON.stringify(plain.notices));
   assert.equal(plain.requests[0].body.image_url, '', 'hidden stale media is not submitted for text-only models');
   assert.deepEqual(plain.requests[0].body.reference_audio_urls, []);
   const silentPage = await runPage(silent, { prompt: '', referenceImageUrl: asset });
@@ -166,7 +171,7 @@ async function main() {
   const audio = { ...image, api_protocol_config: { ...image.api_protocol_config, workflow_input_mode: 'multi_image_audio', supports_audio_input: true, max_reference_audios: 1 } };
   assert.equal((await runPage(audio, { referenceImageUrl: asset, referenceAudioUrls: [asset, 'https://fixture.example.invalid/second.mp3'] })).requests.length, 0);
 
-  const terminalFailure = { status: 502, body: { status: 'failed', business_task_id: 'vt_fixture_terminal', error: '当前首尾帧输入不完整' } };
+  const terminalFailure = { status: 502, body: { status: 'failed', business_task_id: 'vt_fixture_terminal', retryable: true, error: '当前首尾帧输入不完整' } };
   const failedPage = await runPage(text, {}, { response: terminalFailure });
   assert.equal(failedPage.finalTask.status, 'failed');
   assert.equal(failedPage.finalTask.taskId, 'vt_fixture_terminal');
@@ -187,6 +192,7 @@ async function main() {
 
   const normalBoard = await runBoard(image);
   assert.equal(normalBoard.requests.length, 1);
+  assert.equal(normalBoard.finalCard.videoTaskId, 'synthetic-task', JSON.stringify(normalBoard.notices));
   assert.equal(normalBoard.requests[0].body.image_url, asset);
   assert.equal(normalBoard.requests[0].body.image_storage_key, 'synthetic/owned-image');
   assert.equal(normalBoard.requests[0].headers['Idempotency-Key'], normalBoard.requests[0].body.client_request_id);
@@ -194,28 +200,38 @@ async function main() {
   const silentBoard = await runBoard(silent, {}, { videoPrompt: '' });
   assert.equal(silentBoard.requests.length, 1);
   assert.equal(silentBoard.requests[0].body.prompt, '');
-  for (const handlerName of ['batchVideos', 'fullFlow']) {
-    for (const videoPromptRequired of [true, false]) {
-      let videoBatchCalls = 0;
-      const run = { cards: [{ id: 'synthetic-card', imagePrompt: 'single image', videoPrompt: '', imageStatus: 'done', imageUrl: asset, videoStatus: 'idle' }] };
-      const globals = { ...baseGlobals, run, runRef: { current: run }, videoPromptRequired, batchMode: '', hasValidatedImage: () => true,
-        setNotice() {}, setBatchMode() {}, runImageBatch: async () => { throw new Error('existing fixture image must not regenerate'); },
-        runVideoBatch: async () => { videoBatchCalls++; return [true]; } };
-      await runInNewContext(transpile(`const handler = ${callback(boardTree, handlerName)}; handler;`), globals)();
-      assert.equal(videoBatchCalls, videoPromptRequired ? 0 : 1, `${handlerName} follows the selected model prompt requirement`);
-    }
+  assert.equal(normalBoard.requests[0].body.quoted_video_charge_fen, 123);
+  assert.equal(normalBoard.requests[0].headers['x-workspace-surface'], 'storyboard-workbench');
+  const unsettled = await runBoard(image, {}, {}, { response: {
+    status: 502, body: { ...terminalFailure.body, retryable: false, billing_state: 'pending' },
+  } });
+  assert.equal(unsettled.finalCard.videoClientRequestId, 'fixture-request-id');
+  assert.equal(unsettled.finalCard.videoRetryable, false);
+  // Exercise the current batch handler with its actual prompt and button guards.
+  const batchNames = new Set(['videoPromptRequired', 'batchVideoMissingPrompts', 'batchVideoBlockedReason']);
+  const batchDeclarations = [];
+  function collectBatch(node) {
+    if (ts.isVariableDeclaration(node) && batchNames.has(node.name.getText(boardTree))) batchDeclarations.push('const ' + node.getText(boardTree) + ';');
+    ts.forEachChild(node, collectBatch);
   }
-  const disabledConditions = [];
-  function collectDisabled(node) {
-    if (ts.isJsxAttribute(node) && node.name.getText(boardTree) === 'disabled' && node.initializer && ts.isJsxExpression(node.initializer) && node.initializer.expression?.getText(boardTree).includes('videoPromptRequired')) disabledConditions.push(node.initializer.expression.getText(boardTree));
-    ts.forEachChild(node, collectDisabled);
-  }
-  collectDisabled(boardTree);
-  assert.equal(disabledConditions.length, 2);
-  for (const expression of disabledConditions) {
-    const globals = { activeVideoModel: { id: 'fixture-model' }, canRemotelyCancelVideoTask: () => false, card: { videoPrompt: '', videoStatus: 'idle' }, hasValidatedImage: () => true, isActiveVideoStatus: () => false, batchMode: '' };
-    assert.equal(runInNewContext(expression, { ...globals, videoPromptRequired: false }), false);
-    assert.equal(runInNewContext(expression, { ...globals, videoPromptRequired: true }), true);
+  collectBatch(boardTree);
+  assert.equal(batchDeclarations.length, batchNames.size);
+  const button = readFileSync('src/components/storyboard-workbench.tsx','utf8');
+  assert.match(button, /onClick=\{[^}]*batchVideos\(\)\} disabled=\{Boolean\(batchVideoBlockedReason\)\}/);
+  for (const supportsPrompt of [true, false]) {
+    let calls = 0;
+    const run = { id:'board', cards: [{ id:'shot', videoStatus:'idle', videoPrompt:'' }] };
+    const batch = { ...baseGlobals, run, pendingVideos:run.cards, activeVideoModel:{supportsPrompt},
+      batchMode:'', activeVideoSelectionIssue:'', batchVideoInputIssue:'', batchVideoMissingImages:0,
+      batchVideoRatioMismatches:0, videoBatchPreflightRef:{current:false}, workspaceGenerationRef:{current:1},
+      batchAuthorizationRef:{current:null}, buildBatchAuthorization: () => ({runId:run.id}),
+      userId:'owner', token:'fixture', setNotice() {}, setVideoBatchOutcome() {}, setBatchMode() {},
+      runVideoBatch: async ids => { assert.equal(ids.join(), 'shot'); calls++; },
+    };
+    const handler = runInNewContext(transpile(batchDeclarations.join('\n') + '\n(' + callback(boardTree,'batchVideos') + ');'), batch);
+    await handler();
+    assert.equal(calls, supportsPrompt ? 0 : 1);
+    assert.equal(batch.videoBatchPreflightRef.current, false);
   }
   const firstFrameOnly = { ...image, api_protocol_config: { ...image.api_protocol_config, requires_first_frame: true } };
   assert.equal((await runBoard(firstFrameOnly)).requests.length, 1, 'a single required first frame is satisfied by the storyboard image');
@@ -234,22 +250,22 @@ async function main() {
   assert.equal(normalized.model.maxReferenceImages, 4);
   assert.equal(normalized.model.referenceInputMode, 'multi_image');
   assert.equal(normalized.inSurface(normalized.model), true, 'incompatible general models stay visible with a mode-specific disabled reason');
-  assert.match(selection.storyboardVideoModelSelectionIssue(normalized.model, {}), /至少需要 2 张/);
+  assert.match(selection.storyboardVideoModelSelectionIssue(normalized.model, {}), /至少需要\s*2\s*张/);
   const imageDto = { id: 'synthetic-image', displayName: 'Nano Banana 2', capabilities: { family: 'gemini', supportsImageInput: true, supportsReferenceInput: true, maxReferenceImages: 2, maxCharacterReferences: 1, referenceInputMode: 'multi', identityReferenceLevel: 'single-subject', resolutionOptions: ['1K', '2K'], defaultResolution: '1K' } };
   const imageModel = normalized.image(imageDto);
   assert.equal(getImageModelCapabilities(imageModel).maxReferenceImages, 2, 'explicit public limit overrides name-based inference');
   assert.equal(getImageModelCapabilities(imageModel).maxCharacterReferences, 1);
-  const catalogTree = parse('src/app/api/video/models/route.ts');
-  const catalogGlobals = { ...baseGlobals, AUTODL_H3_SELFHOST_PROTOCOL: 'synthetic-selfhost' };
-  const matchesSurface = runInNewContext(transpile(`${declarations(catalogTree, ['workspaceSurfaceList', 'modelIdentity', 'isDigitalHumanModel', 'modelMatchesSurface'])}\nmodelMatchesSurface;`), catalogGlobals);
-  for (const mode of ['first_last_frame', 'multi_image_audio']) {
-    const row = { ...image, api_protocol_config: { ...image.api_protocol_config, workflow_input_mode: mode, ...(mode === 'multi_image_audio' ? { supports_audio_input: true, max_reference_audios: 3 } : { requires_first_frame: true, requires_last_frame: true }) } };
-    assert.equal(matchesSurface(row, 'storyboard-workbench'), false, 'single-image storyboard catalog excludes workflows requiring another frame or audio surface');
-    assert.equal(matchesSurface(row, 'video-page'), true);
-  }
-  assert.equal(matchesSurface(firstFrameOnly, 'storyboard-workbench'), true);
-  assert.equal(matchesSurface(text, 'storyboard-workbench'), false);
-  const result = { passed: true, dynamicGroups: 21, actualFrontendHandlers: ['video.generate', 'storyboard.generateVideo', 'storyboard.batchVideos', 'storyboard.fullFlow'], actualBackendInputGate: true, actualCatalogSurfaceFilter: true, providerRequests: 0, realDatabaseWrites: 0 };
+  // Workspace eligibility and the per-card input restriction are separate.
+  const twoFrames = { ...image, api_protocol_config: { ...image.api_protocol_config,
+    workflow_input_mode: 'first_last_frame', requires_first_frame: true, requires_last_frame: true } };
+  assert.equal(evaluateWorkspaceModelCompatibility('video', twoFrames, 'storyboard-video').compatible, true);
+  assert.match(selection.storyboardVideoInputModeIssue(boardModel(dto(twoFrames)).model), /尾帧/);
+  assert.equal(selection.storyboardVideoInputModeIssue(boardModel(dto(firstFrameOnly)).model), '');
+  assert.equal(selection.storyboardVideoInputModeIssue(boardModel(dto(audio)).model), '');
+  const textRequest = await runBoard(text);
+  assert.equal(textRequest.requests.length, 1, JSON.stringify(textRequest.notices));
+  assert.ok(!textRequest.requests[0].body.image_url && !textRequest.requests[0].body.image_storage_key);
+  const result = { passed: true, actualFrontendHandlers: ['video.generate', 'storyboard.generateVideo', 'storyboard.batchVideos'], actualBackendInputGate: true, actualWorkspacePolicy: true, providerRequests: 0, realDatabaseWrites: 0 };
   mkdirSync('.codex-evidence/video-storyboard-submission-20260902', { recursive: true });
   writeFileSync('.codex-evidence/video-storyboard-submission-20260902/fixture.json', JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result));

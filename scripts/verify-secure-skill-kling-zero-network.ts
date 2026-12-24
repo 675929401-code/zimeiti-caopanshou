@@ -41,6 +41,8 @@ async function main() {
       { sourceVideoUrl: "https://fixture.invalid/ref.mp4", audioUrl: "https://fixture.invalid/voice.mp3" },
       { audioUrls: ["https://fixture.invalid/voice.mp3"] }, { generateAudio: true },
     ]) { count = 0; await assert.rejects(() => submitVideoTask(config, { prompt: "Offline", ...args })); assert.equal(count, 0); checks++; }
+    const channel4k = { ...config, api_protocol_config: { ...config.api_protocol_config, resolution_options: ["720p", "1080p", "4k"] } };
+    assert.equal(secureSkillKlingBody(channel4k, { prompt: "Offline 4K", resolutionTier: "4k" }).resolution, "4k"); checks++;
     const mixed = secureSkillKlingBody(config, { prompt: "Offline", imageUrl: "https://fixture.invalid/a.png", referenceImageUrl: "https://fixture.invalid/a.png", sourceVideoUrl: "https://fixture.invalid/ref.mp4", generateAudio: false });
     assert.deepEqual(mixed.media, [{ type: "reference_image", url: "https://fixture.invalid/a.png" }, { type: "reference_video", url: "https://fixture.invalid/ref.mp4" }]);
     assert.equal(mixed.enable_audio, false); checks++;

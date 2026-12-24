@@ -1,3 +1,4 @@
+import { modelRelayChannelLetter } from "./model-connection-summary";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { readVideoDurationBehavior } from "./video-duration-behavior";
 import { readVideoTokenPublicPricing, type VideoTokenPublicPricing } from "./video-model-capabilities";
@@ -80,6 +81,11 @@ export function findModelByPublicId<T extends { id?: unknown }>(
   publicId: string,
 ): T | null {
   return rows.find((row) => typeof row.id === "string" && publicModelIdMatches(kind, row.id, publicId)) || null;
+}
+
+function videoRelayLetter(endpoint: unknown): string {
+  try { return modelRelayChannelLetter(new URL(String(endpoint)).hostname); }
+  catch { return ""; }
 }
 
 function variantLabel(index: number): string {
@@ -236,7 +242,7 @@ export function toPublicModelDto(
     displayName: kind === "video"
       ? stripVideoModelOperationalAnnotation(publicModelDisplayName(row)) || "模型"
       : publicModelDisplayName(row),
-    variantLabel: publicVariantLabel(row, index),
+    variantLabel: (kind === "video" && videoRelayLetter(row.api_endpoint)) || publicVariantLabel(row, index),
     avatarUrl: normalizePublicModelAvatarUrl(row.avatar_url || row.icon_url || ""),
     capabilities: {
       ...sanitizeCapabilities(publicCapabilities),

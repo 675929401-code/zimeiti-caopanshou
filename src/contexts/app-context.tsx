@@ -28,6 +28,8 @@ import type { LlmConversationReplyStatus } from "@/lib/llm-conversation-reply-st
 import { flushSync } from "react-dom";
 import type { Agent, Conversation, Message, CreditsInfo, AuthUser, PresetField, PageLayoutConfig, OutputStyle } from "@/types/coze";
 import { toast } from "sonner";
+import { createComposerDrafts, type ComposerDrafts } from "./composer-drafts";
+import { removeStoredConversation } from "./conversation-removal";
 import { DEFAULT_PAGE_LAYOUT } from "@/types/coze";
 import { parseThinkTags } from "@/lib/think-instruction";
 import {
@@ -40,6 +42,7 @@ import {
 } from "@/lib/chat-pipeline";
 import { SseEventStreamDecoder } from "@/lib/sse-stream-decoder";
 import { createChatStreamWatchdog } from "@/lib/chat-stream-watchdog";
+import { shouldExtendHighEnergyStreamWait } from "@/lib/story-director-overtime-gate";
 import { knownChatFailureMessage } from "@/lib/chat-customer-failure";
 import { advanceChatGenerationProgress, CHAT_STREAM_RESULT_UNKNOWN_MESSAGE, classifyChatStreamFailure, closeChatStreamReader, isConversationMetadataSyncBlocked, readChatStreamChunk, settledChatPersistenceWarning } from "@/contexts/chat-recovery-policy";
 
@@ -97,6 +100,7 @@ function mapHistoryMessagesWithAttemptStatus(input: unknown): Message[] {
 // ---- Context ----
 interface AppContextValue {
   state: AppState;
+  composerDraftsRef: ComposerDrafts;
   dispatch: React.Dispatch<AppAction>;
   fetchAgents: () => Promise<void>;
   startChat: (agentId: string, requestedConversationId?: string) => string | null;
@@ -142,11 +146,11 @@ function hasAssistantHistoryMessage(conv: Conversation) {
 const MAX_INLINE_CHAT_IMAGE_CHARS = 12 * 1024 * 1024;
 const SAFE_INLINE_CHAT_IMAGE = /^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=\r\n]+$/i;
 
-// Paint the first glyph immediately, then advance ordinary text by two or
+// Paint the first glyph immediately, then advance ordinary text by up to
 // three glyphs per frame. Larger backlogs accelerate with a bounded step.
-const TYPEWRITER_MIN_STEP = 2;
+const TYPEWRITER_MIN_STEP = 3;
 const TYPEWRITER_MAX_STEP = 64;
-const TYPEWRITER_LONG_RESPONSE_LENGTH = 4096;
+const TYPEWRITER_LONG_RESPONSE_LENGTH = 240;
 const TYPEWRITER_EXPECTED_FRAME_MS = 1000 / 60;
 const TYPEWRITER_MAX_CATCH_UP_FRAMES = 4;
 const TYPEWRITER_SETTLE_FRAME_BUDGET_MS = 34;
@@ -159,10 +163,9 @@ const typewriterSegmenter = typeof Intl.Segmenter === "function"
 
 function typewriterStep(remaining: number): number {
   if (remaining <= 48) return TYPEWRITER_MIN_STEP;
-  if (remaining <= 160) return 3;
-  if (remaining <= 480) return 4;
-  if (remaining <= 1200) return 8;
-  return Math.min(TYPEWRITER_MAX_STEP, Math.ceil(remaining / 40));
+  // Keep small deltas readable, but drain late, coalesced network packets
+  // proportionally rather than spending seconds on an already received tail.
+  return Math.min(TYPEWRITER_MAX_STEP, Math.ceil(remaining / 12));
 }
 
 function safeTypewriterBoundary(target: string, requestedEnd: number, start = 0): number {
@@ -361,6 +364,10 @@ function replaceWithPublicHome(reason?: string): void {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
+  const composerDraftsRef = React.useMemo(() => createComposerDrafts(), [state.auth.user?.id, state.auth.token]);
+  const draftSession = useRef(composerDraftsRef);
+  draftSession.current = composerDraftsRef;
+  const removing = useRef(new Set<string>());
 
   // AbortController map for cancelling ongoing stream requests (one per conversation)
   const abortControllerMap = useRef<Map<string, AbortController>>(new Map());
@@ -635,6 +642,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : null;
         return {
           id: conv.id as string,
+          source: typeof conv.source === "string" && conv.source ? conv.source : matchedAgent?.source,
           // botId 必须来自 matchedAgent，不能回退到 agentId（LLM 智能体 botId 为 null）
           botId: matchedAgent?.botId ?? null,
           agentId,
@@ -824,7 +832,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const syncConversationToServer = useCallback(async (convId: string, retryAttempt = 0): Promise<void> => {
     const conv = conversationsRef.current.find(c => c.id === convId);
     if (!conv) return;
-    if (!hasAssistantHistoryMessage(conv)) return;
+    if (!hasAssistantHistoryMessage(conv) || removing.current.has(convId)) return;
     if (isConversationMetadataSyncBlocked(convId, streamingConvIdsRef.current, pendingSendConversationIdsRef.current)) {
       if (!metadataSyncTimers.current.has(convId)) {
         metadataSyncTimers.current.set(convId, setTimeout(() => {
@@ -945,9 +953,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         return replyStatus !== "unavailable";
       }
-      // A failed history read leaves the user's current messages and notice intact.
+      // Poll only the original owner's history on a transient read failure.
+      if (checkReply && isCurrentRequest() && !hasActiveSend() && (res.status >= 500 || res.status === 429))
+        saveRecoveredReply(requestToken, conversationId, "unavailable");
       return false;
     } catch (err) {
+      if (checkReply && isCurrentRequest() && !hasActiveSend()) saveRecoveredReply(requestToken, conversationId, "unavailable");
       console.error("[loadMessagesForConversation] Error:", err);
       return false;
     }
@@ -1153,12 +1164,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const fetchAgents = useCallback(async () => {
+  const loadAgentCatalog = useCallback(async (force = false) => {
     dispatch({ type: "SET_LOADING_AGENTS", payload: true });
     try {
       const token = authRef.current.token || safeGet(STORAGE_KEYS.AUTH_TOKEN);
-      const res = await getClientBootstrapAgentCatalog(token || null);
+      const res = await getClientBootstrapAgentCatalog(token || null, { force });
+      if (!res.ok) return;
       const data = await res.json();
+      if (token !== (authRef.current.token || safeGet(STORAGE_KEYS.AUTH_TOKEN))) return;
 
       const apiAgents: Agent[] = [];
 
@@ -1222,6 +1235,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       dispatch({ type: "SET_AGENTS", payload: apiAgents });
+      return apiAgents;
     } catch (error) {
       if (isAbortLikeError(error) || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
       console.error("Failed to fetch agents:", error);
@@ -1229,6 +1243,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: "SET_LOADING_AGENTS", payload: false });
     }
   }, []);
+  const fetchAgents = useCallback(async () => { await loadAgentCatalog(); }, [loadAgentCatalog]);
 
   const startChat = useCallback(
     (agentId: string, requestedConversationId?: string) => {
@@ -1250,6 +1265,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const conversation: Conversation = {
         id: requestedId || `local_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
         agentId: agent.id,
+        source: agent.source,
         botId: agent.botId || agent.id,
         agentName: agent.name,
         agentIconUrl: agent.iconUrl,
@@ -1314,8 +1330,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const sendMessage = useCallback(
     async (content: string, mentionedAgentId?: string, images?: string[], modelOverride?: string, apiContent?: string, deepThinkingOverride?: number, webSearchOverride?: boolean, skipUserMessage?: boolean, retryUserMessageId?: string, branch?: { persistUserMessage?: boolean; truncateFromMessageId?: string; appendUserMessage?: boolean }): Promise<boolean> => {
       const convId = state.activeConversationId;
+      if (convId && removing.current.has(convId)) return false;
       const submittedAt = clientPerformanceNow();
-      console.log(`[sendMessage] 🔵 ENTRY convId=${convId}, content="${content?.slice(0,30)}...", isStreaming=${state.isStreaming}, streamingConvs=[${[...streamingConvIdsRef.current]}], activeAgent=${state.activeAgentId}`);
       if (!convId) {
         console.warn("[sendMessage] ❌ NO convId, returning false");
         return false;
@@ -1395,50 +1411,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       const targetAgentId = effectiveAgentId;
       let targetAgent = findAgentByAnyId(targetAgentId);
-      if (!targetAgent) {
-        console.warn("[sendMessage] No target agent found, agentId:", targetAgentId, "agents count:", state.agents.length, "— attempting re-fetch");
-        // Agent 不在当前列表中，可能是 SET_AGENTS 替换后丢失（如 __free_chat__ 虚拟智能体）
-        // 或首次加载竞态。尝试重新 fetchAgents 一次
-        try {
-          await fetchAgents();
-        } catch { /* 静默 */ }
-        // 重试查找（从最新 state 中读取需要用 dispatch 后的值，但 sendMessage 用的是闭包 state）
-        // 使用一个短暂的延迟等待 React 重渲染后重试
-        await new Promise(r => setTimeout(r, 100));
-        // 由于闭包问题，我们需要从 reducer 的最新状态中重新查找
-        // 这里通过 dispatch 一个自定义 action 来触发重试是不现实的，
-        // 改为直接从 /api/bots 读取 agent 信息作为兜底
-        const retryToken = state.auth.token || safeGet(STORAGE_KEYS.AUTH_TOKEN);
-        const retryHeaders: Record<string, string> = {};
-        if (retryToken) retryHeaders["Authorization"] = `Bearer ${retryToken}`;
-        try {
-          const retryRes = await fetch("/api/bots?shape=agents", { headers: retryHeaders });
-          if (retryRes.ok) {
-            const retryData = await retryRes.json() as {
-              agents?: Array<Agent & { bot_id?: string | null }>;
-              bots?: Array<Agent & { bot_id?: string | null }>;
-            };
-            const retryAgents = retryData.agents || retryData.bots || [];
-            const retryAgent = retryAgents.find((a) =>
-              a.id === targetAgentId || (!!a.bot_id && a.bot_id === targetAgentId)
-            );
-            if (retryAgent) {
-              // 找到了！更新 agents 列表并继续发送
-              console.log("[sendMessage] Agent found after re-fetch:", retryAgent.name);
-              dispatch({ type: "ADD_AGENTS", payload: [retryAgent] });
-              targetAgent = retryAgent;
-            }
-          }
-        } catch { /* 静默 */ }
-        // Virtual agents do not exist in /api/bots. Restore the known local
-        // definition directly and continue the same send instead of asking the
-        // user to retry after a refresh race.
-        if (!targetAgent && targetAgentId) {
-          const virtualAgent = createVirtualChatAgent(targetAgentId);
-          if (virtualAgent) {
-            dispatch({ type: "ADD_AGENTS", payload: [virtualAgent] });
-            targetAgent = virtualAgent;
-          }
+      if (!targetAgent && targetAgentId) {
+        // Virtual agents aren't in the catalog. For a real cache miss, use
+        // the normalized response directly, without waiting for a re-render.
+        const virtual = createVirtualChatAgent(targetAgentId);
+        if (virtual) {
+          targetAgent = virtual;
+          dispatch({ type: "ADD_AGENTS", payload: [virtual] });
+        } else {
+          const agents = await loadAgentCatalog(true);
+          if (state.auth.token !== authRef.current.token) return false;
+          targetAgent = agents?.find(agent => agent.id === targetAgentId || agent.botId === targetAgentId);
         }
       }
       if (!targetAgent) {
@@ -1599,7 +1582,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         releaseConversationSend(pendingSendConversationIdsRef.current, convId);
       }
     },
-    [state.activeConversationId, state.activeAgentId, state.agents, state.conversations, state.isStreaming, state.credits, state.auth, loadMessagesForConversation]
+    [state.activeConversationId, state.activeAgentId, state.agents, state.conversations, state.isStreaming, state.credits, state.auth, loadMessagesForConversation, loadAgentCatalog]
   );
 
   // ---- Abort ongoing stream(s) ----
@@ -2065,6 +2048,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       let reasoningContent = "";
       let visibleContentStarted = false;
       let reasoningStarted = false;
+      const requestedThinking = deepThinkingOverride ?? agent.deepThinkingType ?? agent.deep_thinking_type ?? 0;
+      const shouldParseThinkTags = agent.enableThinkTags || requestedThinking > 0;
+      // Avoid scanning a growing ordinary answer repeatedly. Keep the original
+      // cumulative parser for split tags and multiple blocks.
+      const readAnswer = () => {
+        if (shouldParseThinkTags && rawContent.includes("<")) {
+          const parsed = parseThinkTags(rawContent);
+          fullContent = parsed.displayContent;
+          if (parsed.reasoningContent) reasoningContent = parsed.reasoningContent;
+        } else {
+          fullContent = shouldParseThinkTags ? rawContent.trim() : rawContent;
+        }
+      };
 
       // Create new AbortController for this conversation's stream
       const controller = getOrCreateAbortController(convId, agent.id);
@@ -2179,7 +2175,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             agentName: agent.name,
             agentId: agent.id,
             conversationId: convId, // AIWeb-style: backend saves messages to DB
-            deepThinkingType: deepThinkingOverride != null ? deepThinkingOverride : (agent.deepThinkingType ?? agent.deep_thinking_type ?? 0),
+            deepThinkingType: requestedThinking,
             deepThinkingOverridden: deepThinkingOverride != null, // 用户端手动覆盖标志，阻止后端数据库/预设覆盖
             deductDeepThink: agent.deductDeepThink ?? agent.deduct_deep_think ?? 1,
             maxContextRounds: 0, // 不限制轮数，由后端 max_context_tokens 控制
@@ -2269,8 +2265,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const streamStartTime = Date.now();
           let lastChunkTime = Date.now();
           const SSE_READ_TIMEOUT = 310_000; // 310秒无数据视为流中断（对齐后端推理模型300秒超时+10秒缓冲）
-          // Byte activity keeps the connection alive; the registered watchdog owns the absolute deadline.
+          // Heartbeats only protect the network read. Renew the high-energy
+          // card's watchdog on useful model progress, including buffered output.
+          const directorRequest = shouldExtendHighEnergyStreamWait(agent, messages);
+          const noteDirectorProgress = () => {
+            if (directorRequest) streamWatchdogRef.current?.directorProgress(convId, controller);
+          };
           let generationProgressChars = 0;
+          let displayedAnswerChars = 0;
+          let displayedAnswerAt = 0;
+          let generationPhase: "thinking" | "answer" | "generating" | null = null;
+          // Two-stage models replay each settled phase after its live preview.
+          // Reconcile off screen. Never clear painted text or put a first-stage
+          // assistant delta in the answer while the second stage is starting.
+          let replayingThought = false;
+          let answerReplay: string | null = null;
+          let directorReplay = false;
+          const reconcileAnswer = () => {
+            if (answerReplay && answerReplay !== rawContent) {
+              rawContent = answerReplay;
+              const parsed = parseThinkTags(rawContent);
+              fullContent = parsed.displayContent;
+              if (parsed.reasoningContent) reasoningContent = parsed.reasoningContent;
+            }
+            answerReplay = null;
+            directorReplay = false;
+          };
 
           let streamErrored = false; // 标记流是否遇到错误，用于跳出 while 循环
           while (true) {
@@ -2302,6 +2322,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             for (const event of done ? sseDecoder.finish() : sseDecoder.push(value)) {
                 const raw = event.data.trim();
                 if (raw === "[DONE]") {
+                    reconcileAnswer();
                     receivedDoneSignal = true;
                     // [DONE] 是 SSE 流结束标志，收到后立即退出 while 循环
                     // 不再继续 reader.read() 等待，避免流未正常关闭时卡住120秒超时
@@ -2338,16 +2359,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     streamErrored = true;
                     break; // 终止 for (lines) 循环，streamErrored 会让 while 也退出
                   }
+                  if (data.type === "skill_execution") {
+                    if (!visibleContentStarted && !reasoningStarted && (data.status === "executing" || data.status === "completed")) {
+                      dispatch({ type: "UPDATE_MESSAGE", payload: {
+                        conversationId: convId, messageId: assistantMsgId,
+                        streamStatus: data.status === "executing" ? "智能体正在使用工具" : "智能体正在整理结果",
+                      } });
+                    }
+                    continue;
+                  }
                   if (data.type === "generation_progress") {
-                    const receivedChars = advanceChatGenerationProgress(generationProgressChars, data.received_chars);
-                    if (receivedChars > generationProgressChars && !visibleContentStarted && !reasoningStarted) dispatch({
-                      type: "UPDATE_MESSAGE",
-                      payload: {
-                        conversationId: convId,
-                        messageId: assistantMsgId,
-                        streamStatus: "智能体正在生成回复",
-                      },
-                    });
+                    // Counters may restart at the answer phase. Private/guarded
+                    // streams can confirm a phase without reporting any text.
+                    const phase = data.phase === "thinking" ? "thinking"
+                      : data.phase === "answer" || data.phase === "skill-answer" ? "answer" : "generating";
+                    const receivedChars = advanceChatGenerationProgress(phase === generationPhase ? generationProgressChars : 0, data.received_chars);
+                    const activity = receivedChars > 0 || data.activity === true;
+                    if (receivedChars > (phase === generationPhase ? generationProgressChars : 0)
+                      || (data.activity === true && phase !== generationPhase)) noteDirectorProgress();
+                    const answerChars = phase === "answer" && Number.isSafeInteger(data.answer_chars)
+                      && data.answer_chars > displayedAnswerChars ? data.answer_chars : 0;
+                    const now = Date.now();
+                    if (answerChars && !visibleContentStarted && !reasoningStarted && now - displayedAnswerAt >= 1000) {
+                      generationPhase = "answer";
+                      displayedAnswerChars = answerChars;
+                      displayedAnswerAt = now;
+                      dispatch({ type: "UPDATE_MESSAGE", payload: {
+                        conversationId: convId, messageId: assistantMsgId,
+                        streamStatus: `已收到 ${answerChars} 个正文字符，正在接收回复`,
+                      } });
+                    }
+                    if (activity && !visibleContentStarted && !reasoningStarted && phase !== generationPhase
+                      && (generationPhase === null || (phase !== "generating" && generationPhase !== "answer"))) {
+                      generationPhase = phase;
+                      dispatch({ type: "UPDATE_MESSAGE", payload: {
+                        conversationId: convId, messageId: assistantMsgId,
+                        streamStatus: phase === "thinking" ? "智能体正在分析" : "智能体正在生成回复",
+                      } });
+                    }
                     generationProgressChars = receivedChars;
                     continue;
                   }
@@ -2357,25 +2406,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     continue;
                   }
                   if (data.type === "stream_delivery") {
-                    if (!visibleContentStarted && !reasoningStarted && generationProgressChars === 0) dispatch({
+                    if (!visibleContentStarted && !reasoningStarted && !generationPhase) dispatch({
                       type: "UPDATE_MESSAGE",
                       payload: {
                         conversationId: convId,
                         messageId: assistantMsgId,
-                        streamStatus: "智能体正在准备回复",
+                        streamStatus: directorRequest ? "正在等待分镜正文" : "智能体正在准备回复",
                       },
                     });
                     continue;
                   }
-                  // 深度思考非计费预览：结算前实时展示思考过程/回答内容，
-                  // 结算成功后服务端发送 *_preview_reset 并用完整缓冲重放替换。
+                  // 深度思考和按输入计费的分镜正文可以在结算前逐步显示。
+                  // *_preview_reset 之后的已结算副本只用于校对，不能将界面清空重播。
                   if (data.type === "thinking_preview" || data.type === "answer_preview") {
                     const piece = typeof data.delta === "string" ? data.delta : "";
                     const isThinkingPreview = data.type === "thinking_preview";
                     if (piece) {
+                      noteDirectorProgress();
                       if (isThinkingPreview) {
                         reasoningContent += piece;
-                        if (!visibleContentStarted) {
+                        if (reasoningContent.trim() && !visibleContentStarted) {
                           if (!reasoningStarted) {
                             reasoningStarted = true;
                             dispatch({ type: "UPDATE_MESSAGE", payload: { conversationId: convId, messageId: assistantMsgId, streamStatus: "智能体正在思考" } });
@@ -2383,9 +2433,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                           throttledDispatchUpdate({ conversationId: convId, messageId: assistantMsgId, content: fullContent, reasoningContent });
                         }
                       } else {
-                        fullContent += piece;
-                        rawContent = fullContent;
-                        if (!visibleContentStarted) {
+                        replayingThought = false;
+                        rawContent += piece;
+                        const parsed = parseThinkTags(rawContent);
+                        fullContent = parsed.displayContent;
+                        if (parsed.reasoningContent) reasoningContent = parsed.reasoningContent;
+                        if (fullContent.trim() && !visibleContentStarted) {
                           visibleContentStarted = true;
                           markChatStreamLifecycle(assistantMsgId, "firstContentDelta");
                           dispatch({ type: "UPDATE_MESSAGE", payload: { conversationId: convId, messageId: assistantMsgId, streamStatus: "智能体正在回复" } });
@@ -2395,18 +2448,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     }
                     continue;
                   }
-                  if (data.type === "thinking_preview_reset" || data.type === "answer_preview_reset") {
-                    if (data.type === "thinking_preview_reset") {
-                      reasoningContent = "";
-                      throttledDispatchUpdate({ conversationId: convId, messageId: assistantMsgId, content: fullContent, reasoningContent });
-                    } else {
-                      fullContent = "";
-                      rawContent = "";
-                      visibleContentStarted = false;
-                      throttledDispatchUpdate({ conversationId: convId, messageId: assistantMsgId, content: fullContent, reasoningContent });
-                    }
+                  if (data.type === "thinking_preview_reset") {
+                    replayingThought = true;
                     continue;
-                  }                  const delta = data.choices?.[0]?.delta;
+                  }
+                  if (data.thinking_complete === true) {
+                    replayingThought = false;
+                    if (!visibleContentStarted && reasoningStarted) dispatch({
+                      type: "UPDATE_MESSAGE", payload: { conversationId: convId, messageId: assistantMsgId, reasoningComplete: true, streamStatus: "智能体正在生成回复" },
+                    });
+                    continue;
+                  }
+                  if (data.type === "answer_preview_reset") {
+                    replayingThought = false;
+                    directorReplay = data.source === "measured_director";
+                    answerReplay = "";
+                    continue;
+                  }
+                  if (data.billing_complete === true) reconcileAnswer();
+                  const delta = data.choices?.[0]?.delta;
+                  if (delta && replayingThought) continue;
+                  if (delta && [delta.content, delta.reasoning_content, delta.reasoning]
+                    .some(value => typeof value === "string" && value.length > 0)) noteDirectorProgress();
+                  if (delta && answerReplay !== null) {
+                    if (typeof delta.content === "string") answerReplay += delta.content;
+                    // The director previews only the answer. Preserve an allowed
+                    // provider summary from the settled copy exactly once.
+                    const summary = delta.reasoning_content || delta.reasoning;
+                    if (directorReplay && typeof summary === "string") reasoningContent += summary;
+                    continue;
+                  }
                   if (delta) {
                     // Handle reasoning content (deep thinking) — support both reasoning_content and reasoning fields
                     // Some APIs (e.g., GLM-5.1) use "reasoning" instead of "reasoning_content"
@@ -2426,22 +2497,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                       }
                       throttledDispatchUpdate({ conversationId: convId, messageId: assistantMsgId, content: fullContent, reasoningContent });
                     }
-                    // Handle main content — parse <think compatible> tags when:
-                    // 1. Agent explicitly enables think tags, OR
-                    // 2. Agent has deep thinking enabled (type 1 or 2) — some APIs embed thinking in <think compatible> tags
                     if (typeof delta.content === "string" && delta.content) {
                       rawContent += delta.content;
-                      const shouldParseThinkTags = agent.enableThinkTags || (agent.deepThinkingType ?? agent.deep_thinking_type ?? 0) > 0;
-                      if (shouldParseThinkTags) {
-                        // Parse think tags from raw content to extract reasoning
-                        const parsed = parseThinkTags(rawContent);
-                        fullContent = parsed.displayContent;
-                        if (parsed.reasoningContent) {
-                          reasoningContent = parsed.reasoningContent;
-                        }
-                      } else {
-                        fullContent = rawContent;
-                      }
+                      readAnswer();
                       if (fullContent.trim() && !visibleContentStarted) {
                         visibleContentStarted = true;
                         markChatStreamLifecycle(assistantMsgId, "firstContentDelta");
@@ -2477,38 +2535,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (persistenceWarning) toast.warning(persistenceWarning, { duration: 12000 });
           const choice = data.choices?.[0];
           if (choice?.message) {
-            if (choice.message.content) markChatStreamLifecycle(assistantMsgId, "firstContentDelta");
-            rawContent = choice.message.content || "";
-            reasoningContent = choice.message.reasoning_content || choice.message.reasoning || "";
-            // Parse think tags when enabled or when deep thinking is active
-            const shouldParseThinkTags = agent.enableThinkTags || (agent.deepThinkingType ?? agent.deep_thinking_type ?? 0) > 0;
-            if (shouldParseThinkTags) {
-              const parsed = parseThinkTags(rawContent);
-              fullContent = parsed.displayContent;
-              if (parsed.reasoningContent) reasoningContent = parsed.reasoningContent;
-            } else {
-              fullContent = rawContent;
-            }
+            rawContent = typeof choice.message.content === "string" ? choice.message.content : "";
+            const summary = choice.message.reasoning_content || choice.message.reasoning;
+            if (typeof summary === "string") reasoningContent = summary;
+            readAnswer();
+            if (fullContent.trim()) markChatStreamLifecycle(assistantMsgId, "firstContentDelta");
             // Let the shared typewriter settle path own the first visible paint.
             // Dispatching the complete JSON payload here and then starting the
             // typewriter from an empty prefix made the message visibly shrink.
           }
         }
 
-        // Final update — preserve reasoningContent for display
-        // Flush any pending timer update first, then do final dispatch immediately
-        // 当 fullContent 为空但 reasoningContent 不为空时，回退显示推理内容
-        // 这避免推理模型只返回思考内容时显示「无回复内容」
-        let finalContent = fullContent || reasoningContent || "（无回复内容）";
-        // 流异常结束检测：未收到 [DONE] 但流就结束了 → 追加中断提示
+        // Analysis is never a substitute for a missing answer. A missing
+        // terminal is still an unknown outcome, even if a summary was received.
+        let finalContent = fullContent;
         if (expectsSseCompletion && !receivedDoneSignal) {
           resultUnknown = true;
           console.warn(`[sendLLMMessage] 流异常结束，追加中断提示：receivedDoneSignal=${receivedDoneSignal}, chunks=${sseChunkCount}`);
           const incompleteMessage = CHAT_STREAM_RESULT_UNKNOWN_MESSAGE;
           dispatch({ type: "MARK_MESSAGE_ERROR", payload: { conversationId: convId, messageId: assistantMsgId, error: incompleteMessage } });
-          finalContent = finalContent + `\n\n---\n*${incompleteMessage}*`;
+          finalContent = fullContent.trim() ? fullContent + `\n\n---\n*${incompleteMessage}*` : incompleteMessage;
+        } else if (!responseFailed && !fullContent.trim()) {
+          responseFailed = true;
+          finalContent = "本次回复没有返回正文。";
+          dispatch({ type: "MARK_MESSAGE_ERROR", payload: { conversationId: convId, messageId: assistantMsgId, error: finalContent } });
         }
-        await settleTypewriterUpdate({ conversationId: convId, messageId: assistantMsgId, content: finalContent, reasoningContent: fullContent ? reasoningContent : "" }, controller.signal);
+        await settleTypewriterUpdate({ conversationId: convId, messageId: assistantMsgId, content: finalContent, reasoningContent }, controller.signal);
         completedSuccessfully = !responseFailed && (!expectsSseCompletion || receivedDoneSignal);
 
         // Sync credits from backend — actual billing already done by /api/llm
@@ -2552,7 +2604,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             || (expectsSseCompletion && !receivedDoneSignal);
           if (stoppedWithUnconfirmedResult) resultUnknown = true;
           const stoppedText = stoppedWithUnconfirmedResult
-            ? `[已停止接收。${continueAfterDisconnect ? "任务完成后按实际用量结算。" : ""}未收到完整回复。]`
+            ? `[已停止接收。${continueAfterDisconnect ? "原任务仍在后台处理，任务完成后按实际用量结算，可在历史中查看。" : "取消结果暂未确认，请在历史中核对原单。"}未收到完整回复。]`
             : "[已终止]";
           dispatch({ type: "MARK_MESSAGE_ERROR", payload: { conversationId: convId, messageId: assistantMsgId, error: stoppedText } });
           if (fullContent) {
@@ -2649,6 +2701,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       userMsgId?: string,
       branch?: { persistUserMessage?: boolean; truncateFromMessageId?: string; appendUserMessage?: boolean }
     ) => {
+      const draftsAtSend = draftSession.current;
       let fullContent = "";
       let rawContent = ""; // Raw accumulated content for think tag parsing
       let reasoningContent = "";
@@ -2804,10 +2857,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 if (currentEvent === "conversation.message.delta") {
                   // Support both reasoning_content and reasoning fields
                   const reasoningChunk = data.reasoning_content || data.reasoning;
-                  if (reasoningChunk) {
+                  if (typeof reasoningChunk === "string" && reasoningChunk) {
                     reasoningContent += reasoningChunk;
                     throttledDispatchUpdate({ conversationId: convId, messageId: assistantMsgId, content: fullContent, reasoningContent });
-                  } else if (data.content) {
+                  }
+                  if (typeof data.content === "string" && data.content) {
                     markChatStreamLifecycle(assistantMsgId, "firstContentDelta");
                     rawContent += data.content;
                     const shouldParseThinkTags = agent.enableThinkTags || (agent.deepThinkingType ?? agent.deep_thinking_type ?? 0) > 0;
@@ -2829,7 +2883,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   if (shouldParseThinkTags) {
                     const parsed = parseThinkTags(data.content);
                     fullContent = parsed.displayContent;
-                    reasoningContent = parsed.reasoningContent;
+                    if (parsed.reasoningContent) reasoningContent = parsed.reasoningContent;
                   } else {
                     fullContent = data.content;
                   }
@@ -2845,18 +2899,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         // 最终内容仍走打字机队列。若本地临时会话随后要重命名，先在旧 ID 上追平，
         // 再整体 rename，避免旧 key 的动画队列残留或最终内容整段跳出。
-        let finalContent = fullContent || reasoningContent || "（无回复内容）";
+        let finalContent = fullContent;
         if (!receivedDoneSignal && !completedGuardResponse && !cozeStreamErrored) {
           dispatch({ type: "MARK_MESSAGE_ERROR", payload: { conversationId: convId, messageId: assistantMsgId, error: CHAT_STREAM_RESULT_UNKNOWN_MESSAGE } });
-          finalContent = fullContent || reasoningContent
-            ? `${fullContent || reasoningContent}\n\n---\n*${CHAT_STREAM_RESULT_UNKNOWN_MESSAGE}*`
+          finalContent = fullContent.trim()
+            ? `${fullContent}\n\n---\n*${CHAT_STREAM_RESULT_UNKNOWN_MESSAGE}*`
             : CHAT_STREAM_RESULT_UNKNOWN_MESSAGE;
+        } else if (!cozeStreamErrored && !fullContent.trim()) {
+          finalContent = "本次回复没有返回正文。";
+          dispatch({ type: "MARK_MESSAGE_ERROR", payload: { conversationId: convId, messageId: assistantMsgId, error: finalContent } });
         }
-        await settleTypewriterUpdate({ conversationId: convId, messageId: assistantMsgId, content: finalContent, reasoningContent: fullContent ? reasoningContent : "" }, controller.signal);
+        await settleTypewriterUpdate({ conversationId: convId, messageId: assistantMsgId, content: finalContent, reasoningContent }, controller.signal);
 
         if (cozeConversationId && isLocalConvId(convId)) {
           // 用新action正确替换会话ID（UPDATE_CONVERSATION按新ID查找会找不到旧记录）
           forgetPendingLocalConversation(convId);
+          draftsAtSend.move(convId, cozeConversationId);
           dispatch({ type: "RENAME_CONVERSATION_ID", payload: { oldId: convId, newId: cozeConversationId } });
           effectiveConvId = cozeConversationId; // 更新跟踪变量，确保 finally 块使用新ID
         }
@@ -2895,7 +2953,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         } else if (receivedDoneSignal || completedGuardResponse) {
           // A completed turn stays completed if local typewriter/cleanup fails.
-          dispatch({ type: "UPDATE_MESSAGE", payload: { conversationId: effectiveConvId, messageId: assistantMsgId, content: fullContent || reasoningContent || "（无回复内容）", reasoningContent: fullContent ? reasoningContent : "" } });
+          dispatch({ type: "UPDATE_MESSAGE", payload: { conversationId: effectiveConvId, messageId: assistantMsgId, content: fullContent, reasoningContent } });
         } else if (expectsSseCompletion || isWatchdogAborted || isSignalAborted || isAbortError) {
           const automaticStopMessage = CHAT_STREAM_RESULT_UNKNOWN_MESSAGE;
           console.error("[sendCozeMessage] 非用户 abort", { convId, isWatchdogAborted });
@@ -2964,6 +3022,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       userMsgId?: string,
       branch?: { persistUserMessage?: boolean; truncateFromMessageId?: string; appendUserMessage?: boolean }
     ) => {
+      const draftsAtSend = draftSession.current;
       let fullContent = "";
       let rawContent = ""; // Raw accumulated content for think tag parsing
       let reasoningContent = "";
@@ -3135,12 +3194,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (done || codingStreamErrored) break;
         }
 
-        const cozeFinalContent = fullContent || reasoningContent || "（无回复内容）";
-        await settleTypewriterUpdate({ conversationId: convId, messageId: assistantMsgId, content: cozeFinalContent, reasoningContent: fullContent ? reasoningContent : "" }, controller.signal);
+        const cozeFinalContent = fullContent.trim() ? fullContent : "本次回复没有返回正文。";
+        if (!fullContent.trim()) dispatch({ type: "MARK_MESSAGE_ERROR", payload: { conversationId: convId, messageId: assistantMsgId, error: cozeFinalContent } });
+        await settleTypewriterUpdate({ conversationId: convId, messageId: assistantMsgId, content: cozeFinalContent, reasoningContent }, controller.signal);
 
         // ── 更新会话ID：Coze Coding 返回的 session_id 需要保存，以维持上下文记忆 ──
         if (codingSessionId && isLocalConvId(convId)) {
           forgetPendingLocalConversation(convId);
+          draftsAtSend.move(convId, codingSessionId);
           dispatch({ type: "RENAME_CONVERSATION_ID", payload: { oldId: convId, newId: codingSessionId } });
           effectiveConvId = codingSessionId; // 更新跟踪变量，确保 finally 块使用新ID
         }
@@ -3242,23 +3303,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (conv && (!conv.messagesLoaded || recoveredReplies?.conversations.has(conversationId))) {
         void loadMessagesForConversation(conversationId, conv.messagesLoaded === true);
       }
-      // 同步 updatedAt 到服务端（保证刷新后排序一致）
-      syncConversationToServer(conversationId);
+      // A read must not change metadata, retention or server ordering.
     },
-    [state.conversations, state.agents, loadMessagesForConversation, syncConversationToServer, recoveredReplies]
+    [state.conversations, state.agents, loadMessagesForConversation, recoveredReplies]
   );
 
-  const deleteConversation = useCallback((conversationId: string) => {
-    forgetPendingLocalConversation(conversationId);
-    dispatch({ type: "DELETE_CONVERSATION", payload: conversationId });
-    // Delete from server
-    const token = authRef.current?.token || safeGet(STORAGE_KEYS.AUTH_TOKEN);
-    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-    fetch(`/api/conversations/history?id=${encodeURIComponent(conversationId)}`, { method: "DELETE", headers }).catch((e: unknown) => { console.error("[app-context] deleteConversation history failed:", e instanceof Error ? e.message : e); });
-    if (!isLocalConvId(conversationId)) {
-      fetch(`/api/conversations/${conversationId}`, { method: "DELETE", headers }).catch((e: unknown) => { console.error("[app-context] deleteConversation failed:", e instanceof Error ? e.message : e); });
+  const deleteConversation = useCallback(async (conversationId: string) => {
+    const conv = conversationsRef.current.find(item => item.id === conversationId);
+    if (!conv || removing.current.has(conversationId)) return;
+    if (pendingSendConversationIdsRef.current.has(conversationId) || streamingConvIdsRef.current.has(conversationId)
+        || metadataSyncInFlight.current.has(conversationId)) {
+      toast.warning("对话正在生成或保存，请稍后再删除。");
+      return;
     }
-  }, [forgetPendingLocalConversation]);
+    const token = authRef.current.token;
+    const current = () => draftSession.current === composerDraftsRef && authRef.current.token === token;
+    const draftOnly = pendingLocalConversationsRef.current.has(conversationId)
+      && !conv.messages.length && !conv.lastMessage;
+    removing.current.add(conversationId);
+    try {
+      if (!draftOnly && (!token || !await removeStoredConversation(conversationId, token, current, conv.source))) {
+        throw new Error("delete not confirmed");
+      }
+      if (!current()) return;
+      clearTimeout(metadataSyncTimers.current.get(conversationId));
+      metadataSyncTimers.current.delete(conversationId);
+      forgetPendingLocalConversation(conversationId);
+      composerDraftsRef.clear(conversationId);
+      dispatch({ type: "DELETE_CONVERSATION", payload: conversationId });
+      if (activeConversationIdRef.current === conversationId) {
+        dispatch({ type: "SET_ACTIVE_AGENT", payload: null });
+        dispatch({ type: "SET_VIEW", payload: "marketplace" });
+      }
+    } catch {
+      if (current()) toast.error("未确认删除成功，当前对话已保留。请重新打开历史核对。");
+    } finally {
+      removing.current.delete(conversationId);
+    }
+  }, [composerDraftsRef, forgetPendingLocalConversation]);
 
   // Delete a message only after the server confirms ownership and persistence.
   // Local-only conversations can still remove the message immediately; a
@@ -3268,7 +3350,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const conversation = conversationsRef.current.find((item) => item.id === conversationId);
     const message = conversation?.messages.find((item) => item.id === messageId);
     if (!conversation || !message) return false;
-    if (isLocalConvId(conversationId)) {
+    const storedMessageId = message.serverMessageId || persistedChatMessageId(message);
+    if (isLocalConvId(conversationId) && !storedMessageId) {
       dispatch({ type: "DELETE_MESSAGE", payload: { conversationId, messageId } });
       return true;
     }
@@ -3278,10 +3361,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const response = await fetch(`/api/conversations/${encodeURIComponent(conversationId)}/messages`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ messageId }),
+        body: JSON.stringify({ messageId: storedMessageId || messageId }),
         signal: AbortSignal.timeout(10000),
       });
-      if (!response.ok) return false;
+      if (!response.ok || (await response.json()).success !== true || authRef.current.token !== token) return false;
       dispatch({ type: "DELETE_MESSAGE", payload: { conversationId, messageId } });
       return true;
     } catch {
@@ -3911,6 +3994,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     <AppContext.Provider
       value={{
         state,
+        composerDraftsRef,
         dispatch,
         fetchAgents,
         startChat,

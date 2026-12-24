@@ -1215,3 +1215,23 @@ button.dashRow:hover { background: var(--studio-subtle); }
   .root .prepareGrid .preview { animation: publishingViewIn 200ms ease-out; }
   .root .steps > button:not(:disabled):active { transform: scale(.98); }
 }
+
+/* The host owns navigation. Keep the publisher's local views and plugin checks in one toolbar. */
+@media (min-width: 768px) {
+  :global(.workbench-nav) .root {
+    .sidebar {
+      position: static; display: flex; flex-flow: row wrap; width: 100%; height: auto;
+      align-items: center; column-gap: clamp(14px,2vw,30px); row-gap: 8px;
+      overflow: visible; padding: 12px clamp(16px,2.5vw,42px); border-width: 0 0 1px;
+    }
+    .returnMain, .sideNavIndicator { display: none; }
+    .portalIdentity { padding: 0; }
+    .portalLogo { width: 32px; height: 32px; }
+    .sideNav { flex-direction: row; flex-wrap: wrap; gap: 3px; }
+    .sideNavItem { flex: none; gap: 7px; width: auto; white-space: nowrap; padding: 8px 12px; border-radius: 9px; }
+    .sideNavItem[aria-current=page] { background: var(--studio-accent-tint); --studio-nav-opacity: 13%; }
+    .sidebarBottom { display: flex; align-items: center; gap: 12px; margin: 0 0 0 auto; padding: 0; flex-wrap: wrap; }
+    .sidebarPlugin, .cashBalance { margin: 0; padding: 0; border: 0; }
+    .main { margin-inline: auto; padding: 26px clamp(16px,2.5vw,42px) 42px; }
+  }
+}

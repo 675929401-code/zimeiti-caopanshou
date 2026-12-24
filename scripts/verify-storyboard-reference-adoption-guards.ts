@@ -1,3 +1,4 @@
+import { resolveStoryboardExecutionMode } from '../src/lib/storyboard-chain-contract';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -32,7 +33,7 @@ const helpers = ['isCompletedInlineImageReceipt', 'imageAttemptNeedsResolution',
 }).join('\n');
 function actualCallback(name: string, context: Record<string, unknown>) {
   assert.ok(extracted.has(name), 'missing actual callback ' + name);
-  return vm.runInNewContext(ts.transpileModule(helpers + '\n(' + extracted.get(name) + ')', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);
+  return vm.runInNewContext(ts.transpileModule(helpers + '\n(' + extracted.get(name) + ')', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, Object.assign(context, { resolveStoryboardExecutionMode }));
 }
 const policy = { maxInitialImages: 0, initialRequiredAssetIds: [], initialDeferredAssetIds: [], environmentAnchorPolicy: 'none' as const };
 const offPlan = (): StoryboardVisualAssetPlan => ({ mode: 'off', assets: [] });

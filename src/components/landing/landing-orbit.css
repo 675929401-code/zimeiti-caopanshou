@@ -1,0 +1,654 @@
+/* One responsive public page. Account theme and the sign-in drawer retain their
+   independent application styles. Only the active planet image is requested. */
+.lf-home {
+  --paper: #fffaf6;
+  --tint: #f7efeb;
+  --ink: #261c24;
+  --body: #67535a;
+  --edge: #52334329;
+  --accent: #a74029;
+  --sun: #ff7953;
+  --planet: url("../../assets/landing/editorial/orbit-light.webp");
+  --sky: #f6dcca;
+  --sky-glow: #fff0ceaa;
+  --title: linear-gradient(115deg, #9b3428 5%, #cd5a31 51%, #a6415d 97%);
+  --bar: 78px;
+  --side: max(6vw, (100% - 2000px) / 2);
+}
+html[data-mode="dark"] .lf-home {
+  --paper: #100b16;
+  --tint: #19121f;
+  --ink: #fff7f2;
+  --body: #d4becf;
+  --edge: #f4d0e02e;
+  --accent: #ffb489;
+  --sun: #ff9e72;
+  --planet: url("../../assets/landing/editorial/orbit-dark.webp");
+  --sky: #271120;
+  --sky-glow: #6c244277;
+  --title: linear-gradient(115deg, #ffcf96, #ff9a85 53%, #e7b5fd);
+}
+html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][data-testid] {
+  background: var(--paper) !important;
+  color: var(--ink);
+  height: 100dvh;
+  overflow-y: auto;
+  scroll-snap-type: none;
+  scroll-padding-top: var(--bar);
+}
+.soft-white-home.lf-home[data-landing-version="v2"] > main.lf-main {
+  display: block !important;
+  padding: 0;
+  margin: 0;
+  color: var(--ink);
+  background: var(--paper);
+  text-align: left;
+}
+.soft-white-home.lf-home[data-landing-version="v2"] .lf-main [data-swh-panel] { scroll-margin-top: 0; }
+.lf-home .swh-login-illustration > img { object-position: 52% 54%; }
+.lf-home :is(.lf-header,.lf-main) :is(button,a) { cursor: pointer; }
+.lf-home :is(.lf-header,.lf-main) :is(button,a):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+}
+.lf-home :is(.lf-header,.lf-main) button { font-family: inherit; }
+.lf-header, .lf-brand, .lf-nav, .lf-header-actions, .lf-actions, .lf-controls,
+.lf-home :is(.lf-action,.lf-login-button,.lf-watch,.lf-link,.lf-menu-toggle,.lf-contact-entry,.lf-contact-copy-button,.lf-footer-top),
+.lf-controls button, .lf-label, .lf-options, .lf-options button, .lf-modules, .lf-modules li, .lf-case-head,
+.lf-footer, .lf-footer-brand, .lf-footer nav, .lf-contact-list span, .lf-contact-qr-instruction, .lf-support {
+  display: flex;
+  align-items: center;
+}
+.lf-header {
+  position: sticky;
+  z-index: 16;
+  top: 0;
+  padding: 0 var(--side);
+  height: var(--bar);
+  justify-content: space-between;
+  color: var(--ink);
+  border-bottom: 1px solid var(--edge);
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  backdrop-filter: blur(20px);
+}
+.lf-brand, .lf-footer-brand { gap: 12px; color: inherit; text-decoration: none; }
+.lf-brand > span:last-child { min-width: 0; }
+.lf-brand strong, .lf-brand small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lf-brand-mark, .lf-footer-brand img {
+  width: 43px;
+  height: 43px;
+  border-radius: 13px;
+  overflow: hidden;
+  background: var(--ink);
+  color: var(--paper);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.lf-brand-mark img { width: 100%; height: 100%; object-fit: cover; }
+.lf-brand strong, .lf-footer-brand strong { display: block; font-size: 19px; font-weight: 750; line-height: 1.35; }
+.lf-brand small, .lf-footer-brand span { display: block; margin-top: 2px; color: var(--body); font-size: 12px; letter-spacing: .1em; }
+.lf-nav, .lf-footer nav { gap: clamp(22px, 3vw, 60px); font-size: 15px; font-weight: 550; }
+.lf-nav button, .lf-footer nav button { padding: 10px 0; }
+.lf-header-actions { gap: clamp(12px, 1.6vw, 30px); font-size: 14px; font-weight: 600; }
+.lf-home .lf-menu-toggle { display: none; }
+.lf-home .lf-contact-entry { gap: 7px; color: var(--ink); padding: 9px 0; background: transparent; border: 0; }
+.lf-home :is(.lf-login-button,.lf-action) {
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 100px;
+  gap: 15px;
+  font-weight: 650;
+  padding: 0 22px;
+  height: 44px;
+  justify-content: center;
+  transition: background .24s, color .24s, box-shadow .24s;
+}
+.lf-home .lf-action {
+  height: clamp(54px, 4.4vw, 76px);
+  padding: 0 clamp(25px, 2.1vw, 45px);
+  font-size: clamp(16px, 1.2vw, 22px);
+  box-shadow: 0 10px 30px #3817291c;
+}
+.lf-home :is(.lf-action,.lf-link,.lf-login-button) svg { transition: transform .25s; }
+.lf-home :is(.lf-action,.lf-login-button):hover { background: var(--accent); color: var(--paper); }
+.lf-home :is(.lf-action,.lf-link,.lf-login-button):hover svg:last-child { transform: translateX(4px); }
+.lf-nav button:hover, .lf-footer button:hover, .lf-home :is(.lf-contact-entry,.lf-watch):hover { color: var(--accent); }
+
+.lf-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  padding: 65px var(--side) 90px;
+  min-height: calc(100svh - var(--bar));
+  background: radial-gradient(ellipse 55% 95% at 94% 55%, var(--sky) 30%, transparent 100%), var(--paper);
+}
+.lf-planet {
+  position: absolute;
+  width: min(63vw, 124svh);
+  aspect-ratio: 1;
+  top: calc(50% - min(31.5vw, 62svh));
+  left: calc(74% - min(31.5vw, 62svh));
+  background: var(--planet) center / cover no-repeat;
+  mask-image: linear-gradient(90deg, transparent 0, #000 17%, #000 96%, transparent),
+              linear-gradient(transparent, #000 11%, #000 89%, transparent);
+  mask-composite: intersect;
+  pointer-events: none;
+}
+.lf-hero::before {
+  content: "";
+  position: absolute;
+  inset: -18%;
+  background: radial-gradient(closest-side at 30% 55%, var(--sky-glow), transparent);
+  animation: lf-sunwash 10s ease-in-out infinite alternate;
+}
+.lf-hero > canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.lf-intro { position: relative; }
+.lf-label {
+  gap: .95em;
+  color: var(--accent);
+  font-size: clamp(14px, 1.1vw, 21px);
+  line-height: 1.5;
+  letter-spacing: .13em;
+  font-weight: 700;
+}
+.lf-label i {
+  position: relative;
+  display: inline-block;
+  width: 1.7em;
+  height: .72em;
+  border-radius: 50%;
+  border: 1.5px solid;
+  transform: rotate(-22deg);
+}
+.lf-label i::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: .88em;
+  height: .88em;
+  transform: translate(-50%, -50%);
+  border-radius: 100%;
+  background: linear-gradient(125deg, var(--sun), var(--accent));
+}
+.lf-intro h1 {
+  font-size: clamp(60px, min(7.15vw, 13svh), 178px);
+  letter-spacing: -.058em;
+  line-height: 1.15;
+  margin: clamp(18px, 3.5vh, 54px) 0 0 -.045em;
+  font-weight: 850;
+  color: var(--ink);
+}
+.lf-intro h1 span { display: block; width: fit-content; padding-right: .07em; }
+.lf-intro h1 span + span {
+  color: var(--accent);
+  background: var(--title);
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.lf-intro h1 span + span::after {
+  content: "";
+  display: inline-block;
+  width: .16em;
+  height: .16em;
+  background: var(--sun);
+  border-radius: 50%;
+  margin-left: .12em;
+}
+.lf-typing {
+  margin: clamp(22px, 3.6vh, 56px) 0 clamp(32px, 5.8vh, 82px);
+  min-height: 1.75em;
+  font-size: clamp(17px, 1.48vw, 34px);
+  line-height: 1.75;
+  color: var(--body);
+}
+.lf-typing span[aria-hidden]::after {
+  content: "";
+  display: inline-block;
+  vertical-align: -.13em;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 4px;
+  background: var(--accent);
+  animation: lf-blink .95s steps(2,end) infinite;
+}
+.lf-actions { gap: clamp(24px, 3vw, 60px); }
+.lf-watch { gap: .75em; font-size: clamp(16px, 1.15vw, 22px); font-weight: 650; color: var(--ink); }
+.lf-watch svg { padding: .43em; border: 1.6px solid; border-radius: 50%; fill: currentColor; width: 1.9em; height: 1.9em; }
+.lf-controls {
+  position: absolute;
+  bottom: clamp(18px, 3.5vh, 45px);
+  left: var(--side);
+  right: var(--side);
+  justify-content: space-between;
+}
+.lf-controls button { min-height: 40px; color: var(--body); font-size: 13px; letter-spacing: .08em; gap: 10px; }
+.lf-controls button:first-child svg { animation: lf-nudge 2s ease-in-out infinite; }
+.lf-controls button:last-child {
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid var(--edge);
+  width: 42px;
+  height: 42px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 78%, transparent);
+  backdrop-filter: blur(12px);
+}
+.lf-hero[data-moving="false"]::before,
+.lf-hero[data-moving="false"] .lf-controls svg,
+.lf-hero[data-moving="false"] .lf-typing span::after { animation: none; }
+.lf-hero[data-moving="false"] .lf-typing span::after { opacity: 0; }
+@keyframes lf-blink { 50% { opacity: 0; } }
+@keyframes lf-sunwash { to { transform: translate(15%, -19%); opacity: .45; } }
+@keyframes lf-nudge { 50% { transform: translateY(5px); } }
+@keyframes lf-develop { from { opacity: .55; transform: scale(1.035); } }
+
+.lf-panel {
+  position: relative;
+  display: grid;
+  align-items: center;
+  padding: clamp(60px, 8vh, 132px) var(--side);
+  min-height: calc(100svh - var(--bar));
+  border-top: 1px solid var(--edge);
+  overflow: hidden;
+}
+.lf-wrap { margin: auto; width: 100%; max-width: 1570px; min-width: 0; position: relative; }
+.lf-panel:nth-child(even) { background: var(--tint); }
+.lf-panel h2 {
+  margin: 14px 0 0;
+  font-size: clamp(34px, 3.55vw, 68px);
+  line-height: 1.24;
+  letter-spacing: -.045em;
+  font-weight: 780;
+  text-wrap: balance;
+}
+.lf-panel h3 { font-size: clamp(21px, 1.72vw, 31px); font-weight: 720; line-height: 1.4; }
+.lf-panel p:not(.lf-label), .lf-detail, .lf-case-beats li {
+  font-size: clamp(15px, 1.12vw, 20px);
+  line-height: 1.8;
+  color: var(--body);
+}
+.lf-split { display: grid; grid-template-columns: 1.08fr 1fr; align-items: center; gap: clamp(40px, 6vw, 136px); }
+.lf-split figure, .lf-triptych button {
+  position: relative;
+  border-radius: clamp(18px, 1.65vw, 34px);
+  overflow: hidden;
+  isolation: isolate;
+  background: #2b2228;
+}
+.lf-split figure { height: clamp(416px, 56vh, 760px); }
+.lf-split figure img, .lf-triptych img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+  animation: lf-develop .45s ease-out;
+}
+.lf-split figcaption {
+  position: absolute;
+  inset: auto 0 0;
+  color: #fff;
+  padding: 52px 7% 5%;
+  background: linear-gradient(transparent, #140d15ce);
+  font-size: clamp(14px, 1.1vw, 18px);
+  letter-spacing: .05em;
+}
+.lf-reel figcaption { display: flex; justify-content: space-between; align-items: center; }
+.lf-reel blockquote {
+  display: grid;
+  align-content: center;
+  gap: 1.2em;
+  background: linear-gradient(140deg, #140b16d9, #1e0f17aa);
+  padding: 0 10% 5%;
+  height: 100%;
+}
+.lf-panel .lf-reel blockquote p { color: white; letter-spacing: .025em; }
+.lf-options { gap: clamp(17px, 2.3vw, 42px); border-bottom: 1px solid var(--edge); }
+.lf-options button {
+  gap: .5em;
+  font-size: clamp(15px, 1.1vw, 20px);
+  color: var(--body);
+  line-height: 1.5;
+  padding: 15px 0;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+}
+.lf-options button:hover, .lf-options button[aria-pressed="true"] { color: var(--accent); }
+.lf-options button[aria-pressed="true"] { border-color: currentColor; font-weight: 700; }
+.lf-options small { font-size: .82em; font-variant-numeric: tabular-nums; }
+.lf-project .lf-options { margin: clamp(12px, 2.5vh, 28px) 0 clamp(22px, 3vh, 40px); gap: 10%; }
+#swh-project-outcome { min-height: clamp(180px, 13vw, 228px); }
+#swh-project-outcome p, .lf-cases article > p, .lf-contact-copy > p { margin-top: 10px; }
+#swh-project-outcome span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: clamp(14px, 1vw, 18px);
+  color: var(--accent);
+}
+.lf-home :is(.lf-link,.lf-contact-copy-button) {
+  display: inline-flex;
+  gap: 10px;
+  padding: 12px 18px;
+  border-radius: 100px;
+  border: 1px solid var(--edge);
+  color: var(--ink);
+  font-size: clamp(14px, 1.08vw, 18px);
+  font-weight: 620;
+}
+.lf-home :is(.lf-link,.lf-contact-copy-button):hover { color: var(--accent); border-color: currentColor; }
+.lf-modules {
+  justify-content: space-between;
+  border-top: 1px solid var(--edge);
+  margin-top: clamp(36px, 6vh, 80px);
+  padding-top: clamp(26px, 4vh, 52px);
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.lf-modules li { gap: .65em; font-size: clamp(14px, 1.1vw, 20px); font-weight: 550; }
+.lf-modules svg, .lf-contact-list svg { color: var(--accent); }
+.lf-triptych { display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(16px, 1.65vw, 34px); }
+.lf-triptych, .lf-cases .lf-split { margin-top: clamp(28px, 4.6vh, 60px); }
+.lf-triptych button {
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  color: #fff;
+  padding: clamp(22px, 2.5vw, 48px);
+  min-height: clamp(406px, 57vh, 720px);
+}
+.lf-triptych img {
+  animation: none;
+  object-position: 50% 25%;
+  transform-origin: 50% 38%;
+  transition: transform .75s cubic-bezier(.2,.75,.3,1);
+}
+.lf-triptych button:nth-child(2) img { object-position: 50% 10%; }
+.lf-triptych button:last-child img { object-position: 50% 34%; }
+@media (prefers-reduced-motion: no-preference) {
+  .lf-triptych button[data-in-view] { animation: lf-card-enter .74s cubic-bezier(.19,.8,.28,1) var(--delay, 0s) backwards; }
+  .lf-triptych button[data-in-view] img[data-ready] {
+    animation: lf-lens-in 3.2s cubic-bezier(.2,.61,.33,1) var(--delay, 0s) both;
+  }
+}
+@media (min-width: 761px) and (aspect-ratio > 4/5) {
+  .lf-triptych button:nth-child(2) { --delay: .11s; }
+  .lf-triptych button:nth-child(3) { --delay: .22s; }
+}
+@keyframes lf-card-enter {
+  from { transform: translateY(16px) scale(.93); }
+  to { transform: translateY(0) scale(1); }
+}
+@keyframes lf-lens-in { from { scale: 1; } to { scale: 1.085; } }
+.lf-triptych button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(transparent 18%, #150e1940 43%, #130a11f5 100%);
+  transition: background-color .4s;
+}
+.lf-triptych button[aria-expanded="true"]::before { background-color: #1a0e1c9c; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .lf-triptych button:hover img, .lf-triptych button[aria-expanded="true"] img { transform: scale(1.033); }
+}
+.lf-toggle {
+  position: absolute;
+  right: 21px;
+  top: 21px;
+  display: grid;
+  place-items: center;
+  width: 41px;
+  height: 41px;
+  border: 1px solid #ffffff91;
+  border-radius: 50%;
+  background: #2016216b;
+  backdrop-filter: blur(10px);
+  transition: transform .35s, background-color .25s;
+}
+.lf-triptych button:hover .lf-toggle { background: #180d19cc; }
+.lf-triptych button[aria-expanded="true"] .lf-toggle { transform: rotate(45deg); }
+.lf-method-copy { width: 100%; font-size: clamp(15px, 1.05vw, 20px); line-height: 1.75; }
+.lf-method-copy strong { display: block; margin: 12px 0 5px; font-size: clamp(26px, 2.2vw, 44px); line-height: 1.4; }
+.lf-detail { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .35s; color: #fff; font-size: .94em; }
+.lf-detail > span { overflow: hidden; min-height: 0; }
+.lf-detail > span > * { display: block; }
+.lf-detail > span > span:first-child { padding: 13px 0 2px; margin-top: 14px; border-top: 1px solid #ffffff4f; }
+.lf-detail b { margin-top: 10px; color: #ffe0b8; }
+.lf-triptych [aria-expanded="true"] .lf-detail { grid-template-rows: 1fr; }
+
+.lf-case-head { justify-content: space-between; align-items: end; gap: 16px; }
+.lf-cases .lf-split { grid-template-columns: .94fr 1.06fr; gap: clamp(36px, 5vw, 95px); }
+.lf-cases figure { height: 100%; min-height: 412px; }
+.lf-case-beats { margin: 14px 0 22px; }
+.lf-case-beats li { border-top: 1px solid var(--edge); padding: 14px 0; display: flex; gap: 1.2em; }
+.lf-case-beats li > span { font-weight: 650; color: var(--accent); flex: none; }
+.lf-panel .lf-case-beats p:first-child { color: var(--ink); }
+.lf-panel p.lf-case-direction { margin-top: .25em; display: flex; font-size: .9em; gap: 9px; align-items: flex-start; }
+.lf-case-direction svg { flex: none; margin-top: .35em; }
+.lf-error { margin-left: 12px; color: var(--accent); }
+.lf-audience .lf-split { grid-template-columns: .93fr 1.07fr; }
+.lf-audience .lf-options { margin: 15px 0 clamp(30px, 6vh, 70px); }
+.lf-audience h2 { font-size: clamp(29px, 3.15vw, 58px); }
+.lf-audience h2 + p { margin: 1.5em 0 2.5em; max-width: 30em; }
+.lf-audience ol { display: flex; gap: .95em; flex-wrap: wrap; font-size: clamp(14px, 1vw, 18px); font-weight: 650; }
+.lf-audience li + li::before { content: "→"; margin-right: .95em; color: var(--accent); }
+.lf-audience figure { border-radius: 49% 49% 22px 22px / 40% 40% 22px 22px; }
+.lf-panel.lf-contact { padding-bottom: 0; background: var(--tint); }
+.lf-contact::before {
+  content: "";
+  position: absolute;
+  top: -20%;
+  right: -6%;
+  width: 69%;
+  aspect-ratio: 1;
+  background: var(--planet) center / cover;
+  mask-image: radial-gradient(closest-side, #000, #0008 60%, transparent);
+}
+.lf-end { padding: 3vh 0 9vh; }
+.lf-end h2 { margin: 14px 0 .65em; font-size: clamp(38px, 5.2vw, 99px); }
+.lf-support {
+  justify-content: space-between;
+  gap: 32px;
+  padding: clamp(30px, 3vw, 60px);
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  backdrop-filter: blur(24px);
+  border-radius: 26px;
+  border: 1px solid var(--edge);
+}
+.lf-contact-list { display: flex; flex-wrap: wrap; gap: 12px 26px; margin: 16px 0; }
+.lf-contact-list span, .lf-contact-qr-instruction { gap: 9px; font-size: 15px; overflow-wrap: anywhere; }
+.lf-contact-list small { color: var(--body); font-size: 14px; }
+.lf-contact-visual { flex: none; text-align: center; }
+.lf-contact-qr-grid { display: flex; gap: 20px; justify-content: center; margin-top: 12px; }
+.lf-contact-qr-grid figcaption { font-size: 14px; margin-top: 6px; }
+.lf-home .lf-contact-qr-open { display: block; background: #fff; padding: 7px; border-radius: 12px; }
+.lf-contact-qr-open svg { display: none; }
+.lf-contact-qr-open img { width: 118px; aspect-ratio: 1; object-fit: contain; }
+.lf-contact-placeholder { display: grid; justify-items: center; gap: 6px; color: var(--body); }
+.lf-footer { gap: 20px; justify-content: space-between; font-size: 14px; margin: clamp(40px, 7vh, 88px) 0 0; padding: 28px 0; border-top: 1px solid var(--edge); }
+.lf-footer-top { gap: 7px; }
+.lf-footer-top svg { transform: rotate(180deg); }
+
+/* Use one native snap port below the sticky header. Panels can still grow
+   beyond it when the user zooms or a longer case is selected. */
+@media (min-width: 761px) and (aspect-ratio > 4/5) and (any-pointer: fine) {
+  html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][data-testid] {
+    scroll-snap-type: y mandatory;
+  }
+  .lf-main > [data-swh-panel] {
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    min-height: calc(100dvh - var(--bar));
+  }
+  .lf-panel { padding-block: clamp(14px, 2.8vh, 42px); }
+  .lf-panel.lf-contact { padding-block: 1.5vh 0; }
+  .lf-end { padding: 1.5vh 0 4.2vh; }
+  .lf-end h2 { font-size: clamp(36px, min(5.2vw, 8.5vh), 99px); margin: 1vh 0 3.2vh; }
+  .lf-support { padding: clamp(20px, 3.3vh, 50px); }
+  .lf-footer { margin-top: 3.5vh; padding-block: 2.5vh; }
+}
+@media (min-width: 761px) and (aspect-ratio > 4/5) and (max-height: 790px) {
+  .lf-triptych button { min-height: clamp(350px, 57vh, 450px); }
+  .lf-cases .lf-split, .lf-triptych { margin-top: 3vh; }
+  .lf-panel h2 { margin-top: 9px; font-size: clamp(30px, 5.6vh, 44px); }
+  .lf-case-beats { margin: 12px 0; }
+  .lf-case-beats li { padding: 10px 0; }
+  .lf-modules { margin-top: 3.2vh; padding-top: 3vh; }
+  .lf-end { padding: 1vh 0 3vh; }
+  .lf-end h2 { margin: 1vh 0 2.4vh; font-size: clamp(36px, 7.2vh, 56px); }
+  .lf-end .lf-action { height: 50px; font-size: 16px; }
+  .lf-footer { margin-top: 2.5vh; padding-block: 2vh; }
+  .lf-contact-qr-open img { width: 104px; }
+  .lf-support { padding: 18px 26px; }
+}
+@media (max-width: 1080px) {
+  .lf-home { --side: 4.5vw; --bar: 68px; }
+  .lf-nav, .lf-footer nav { gap: 19px; font-size: 14px; }
+  .lf-header-actions { gap: 14px; }
+  .lf-brand strong { font-size: 17px; }
+  .lf-brand-mark { width: 38px; height: 38px; }
+  .lf-modules { justify-content: center; }
+  .lf-triptych button { padding: 68px 19px 24px; }
+  .lf-options { gap: 16px; }
+  .lf-audience ol { gap: .46em; }
+  .lf-audience li + li::before { margin-right: .46em; }
+}
+@media (max-width: 940px) {
+  .lf-home .lf-menu-toggle { display: flex; padding: 9px; order: 3; }
+  .lf-nav {
+    display: none;
+    position: absolute;
+    inset: 100% 0 auto;
+    background: var(--paper);
+    border-block: 1px solid var(--edge);
+    padding: 14px var(--side);
+    box-shadow: 0 15px 28px #26102014;
+  }
+  .lf-header[data-menu-open="true"] .lf-nav { display: flex; justify-content: space-between; }
+  .lf-header-actions { gap: 16px; }
+  .lf-footer nav { display: none; }
+  .lf-typing { font-size: 16px; }
+  .lf-split, .lf-cases .lf-split { gap: 27px; }
+  .lf-project .lf-options { gap: 20px; }
+  .lf-reel blockquote { padding-inline: 7%; }
+  .lf-case-head { align-items: start; flex-direction: column; }
+  .lf-audience ol { display: grid; grid-template-columns: 1fr 1fr; }
+  .lf-audience li::before { content: "→"; margin-right: .46em; color: var(--accent); }
+  .lf-panel .lf-contact-qr-instruction { font-size: 14px; }
+}
+@media (max-width: 760px), (max-aspect-ratio: 4/5) {
+  .lf-home { --bar: 62px; --side: 5.6vw; }
+  .lf-hero {
+    display: block;
+    text-align: center;
+    padding: clamp(28px, 5svh, 64px) var(--side) calc(min(83vw, 47svh) + 40px);
+    background: radial-gradient(ellipse 85% 50% at 57% 85%, var(--sky), transparent), var(--paper);
+  }
+  .lf-planet {
+    width: min(122vw, 64svh);
+    left: calc(47% - min(61vw, 32svh));
+    top: auto;
+    bottom: max(-12vw, -7svh);
+    mask-image: linear-gradient(transparent, #000 15%), linear-gradient(90deg, transparent, #000 14%, #000 91%, transparent);
+  }
+  .lf-intro .lf-label, .lf-actions { justify-content: center; }
+  .lf-intro h1 { font-size: clamp(45px, min(12vw, 7.6svh), 90px); margin: 15px 0; line-height: 1.18; }
+  .lf-intro h1 span { margin-inline: auto; }
+  .lf-intro h1 span + span { transform: translateX(.14em); }
+  .lf-typing { font-size: clamp(14px, 3.72vw, 21px); margin: 18px 0 24px; }
+  .lf-controls { bottom: 14px; justify-content: end; }
+  .lf-controls button:first-child { display: none; }
+  .lf-actions { gap: 22px; }
+  .lf-home .lf-action { min-height: 48px; height: auto; padding: 14px 21px; gap: 10px; font-size: 15px; }
+  .lf-watch { font-size: 15px; gap: 8px; }
+  .lf-watch svg { padding: 6px; }
+  .lf-panel { min-height: auto; padding-block: 56px; }
+  .lf-panel h2 { font-size: clamp(28px, 7.2vw, 40px); }
+  .lf-panel h3 { font-size: 20px; }
+  .lf-panel p:not(.lf-label) { font-size: 15px; }
+  .lf-panel .lf-split, .lf-triptych { grid-template-columns: minmax(0, 1fr); }
+  .lf-panel .lf-split figure { height: auto; min-height: 0; aspect-ratio: 1.2; }
+  .lf-panel .lf-split .lf-reel { aspect-ratio: auto; min-height: 342px; order: 1; }
+  .lf-reel blockquote { padding: 28px 7% 64px; gap: 10px; min-height: 342px; }
+  .lf-reel blockquote p { line-height: 1.65; }
+  .lf-options { justify-content: space-between; width: 100%; gap: 6px; }
+  .lf-options button { font-size: clamp(13px, 3.6vw, 16px); padding: 12px 0; }
+  #swh-project-outcome { min-height: 0; margin-bottom: 20px; }
+  .lf-modules { justify-content: start; gap: 15px 18px; margin-top: 28px; }
+  .lf-modules li { width: calc(50% - 10px); }
+  .lf-triptych button { min-height: clamp(340px, 105vw, 600px); padding: 72px 26px 25px; }
+  .lf-audience h2 + p { margin: 18px 0; }
+  .lf-audience .lf-options { justify-content: start; gap: 25px; margin-bottom: 22px; }
+  .lf-case-head { gap: 10px; }
+  .lf-case-beats li { gap: 13px; }
+  .lf-panel p.lf-case-direction { font-size: 14px; }
+  .lf-contact::before { width: 89%; top: 0; right: -38%; opacity: .55; }
+  .lf-end { padding: 0 0 40px; }
+  .lf-end h2 { margin: 16px 0 28px; }
+  .lf-panel.lf-contact { padding-bottom: 0; }
+  .lf-support { flex-direction: column; align-items: start; padding: 24px; gap: 24px; }
+  .lf-contact-visual { max-width: 100%; }
+  .lf-contact-qr-grid { gap: 13px; }
+  .lf-panel .lf-contact-qr-instruction { font-size: 13px; text-align: left; }
+  .lf-footer-brand strong { font-size: 16px; }
+  .lf-footer-brand span { font-size: 11px; }
+}
+@media (max-width: 600px) {
+  .lf-home { --side: 5vw; }
+  .lf-header-actions { gap: 7px; }
+  .lf-brand { gap: 8px; max-width: 45%; }
+  .lf-brand strong { font-size: 15px; }
+  .lf-brand small { display: none; }
+  .lf-brand-mark { width: 32px; height: 32px; border-radius: 10px; }
+  .lf-home .lf-login-button { height: 36px; padding: 0 14px; font-size: 13px; gap: 7px; }
+  .lf-header .lf-contact-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .lf-home .lf-contact-entry { padding: 10px 6px; }
+  .lf-home .lf-menu-toggle { padding: 10px 0 10px 5px; }
+  .lf-nav { gap: 6px; font-size: 13px; }
+  .lf-intro .lf-label { font-size: 12px; }
+}
+@media (max-width: 374px) {
+  .lf-brand { max-width: 48%; gap: 6px; }
+  .lf-brand strong { font-size: 14px; }
+  .lf-brand-mark { width: 27px; height: 27px; }
+  .lf-header-actions { gap: 4px; }
+  .lf-home .lf-login-button { padding-inline: 10px; }
+  .lf-login-button svg, .lf-footer-brand img { display: none; }
+  .lf-typing { font-size: 13px; }
+  .lf-actions { gap: 14px; }
+  .lf-home .lf-action { padding: 12px 14px; font-size: 14px; }
+  .lf-watch { font-size: 14px; }
+  .lf-reel blockquote p { font-size: 14px; }
+}
+@media (min-width: 761px) and (max-height: 550px) and (orientation: landscape) {
+  .lf-hero { padding-block: 24px 62px; }
+  .lf-intro h1 { font-size: 43px; margin-top: 12px; }
+  .lf-typing { margin: 15px 0 20px; }
+  .lf-controls { bottom: 8px; }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .lf-triptych button::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background: radial-gradient(260px circle at var(--spot-x) var(--spot-y), #ffe1ae40, transparent);
+    opacity: 0;
+    transition: opacity .32s;
+    mix-blend-mode: screen;
+  }
+  .lf-triptych button:hover::after { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lf-home .lf-main :is(img,button,svg,.lf-toggle,.lf-detail) { animation: none; transition: none; }
+  .lf-triptych button:hover img { transform: none; }
+}

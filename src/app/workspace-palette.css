@@ -1,0 +1,468 @@
+/* Common controls and portals in the main site. The route boundary leaves the
+   Manju and commerce studios on their existing theme. Keep these semantic
+   roles separate from each theme's backgrounds and alert colors. */
+html[data-workspace-palette][data-theme][data-mode] {
+  --workspace-action: var(--workspace-light-action);
+  --workspace-action-text: #ffffff;
+  --workspace-action-hover: #006642;
+  --workspace-highlight: #00bd73;
+  --workspace-selection: var(--workspace-light-selection);
+  --workspace-edge: #d7e0dc;
+  --workspace-selection-edge: #a7d3bf;
+  --workspace-warning: var(--workspace-light-warning);
+  --workspace-warning-fill: var(--workspace-light-warning-fill);
+  --workspace-warning-edge: var(--workspace-light-warning-edge);
+  --catalog-glow-left: #e1f4f3;
+  --catalog-glow-right: #e6effc;
+  --catalog-glass-tail: rgb(251 253 255 / .94);
+  --primary: var(--workspace-action);
+  --primary-foreground: var(--workspace-action-text);
+  --brand-action-bg: var(--workspace-action);
+  --brand-action-fg: var(--workspace-action-text);
+  --brand-action-hover: var(--workspace-action-hover);
+  --brand-action-border: var(--workspace-selection-edge);
+  --brand-action-ring: var(--workspace-action);
+  --ring: var(--workspace-action);
+  --accent: var(--workspace-selection);
+  --accent-foreground: var(--workspace-action);
+  --sidebar-primary: var(--workspace-action);
+  --sidebar-primary-foreground: var(--workspace-action-text);
+  --sidebar-ring: var(--workspace-action);
+  --sidebar-accent: var(--workspace-selection);
+  --sidebar-accent-foreground: var(--workspace-action);
+  --creation-nav-accent: var(--workspace-action);
+  --creation-nav-text: var(--workspace-action);
+  --creation-nav-fill: var(--workspace-selection);
+  --creation-nav-edge: var(--workspace-selection-edge);
+  --warning: var(--workspace-warning);
+  --price: var(--workspace-warning);
+  --dialog-accent: var(--workspace-action);
+  --dialog-accent-foreground: var(--workspace-action-text);
+  --dialog-accent-soft: var(--workspace-selection);
+  --dialog-warning-fg: var(--workspace-warning);
+  --dialog-warning-bg: var(--workspace-warning-fill);
+  --dialog-warning-border: var(--workspace-warning-edge);
+  --agent-intake-accent: var(--workspace-action);
+  --agent-intake-accent-foreground: var(--workspace-action-text);
+  --agent-intake-accent-soft: var(--workspace-selection);
+}
+
+html[data-workspace-palette][data-theme][data-mode="dark"] {
+  --workspace-action: var(--night-accent, #67e8ac);
+  --workspace-action-text: var(--night-on-accent, #09291d);
+  --workspace-action-hover: var(--night-accent-strong, #8aeec0);
+  --workspace-highlight: var(--night-accent, #34d991);
+  --workspace-selection: var(--night-selected, #183a34);
+  --workspace-edge: var(--night-line, #40565b);
+  --workspace-selection-edge: var(--night-edge, #467867);
+  --workspace-warning: #ffb86d;
+  --workspace-warning-fill: #392a1e;
+  --workspace-warning-edge: #79583c;
+}
+
+/* Some dialogs and all administration surfaces are light even when the
+   workbench uses the dark theme. Use the light contrast pair in both cases. */
+html[data-workspace-palette] {
+  --workspace-light-action: #00764f;
+  --workspace-light-selection: #e3f5ec;
+  --workspace-light-warning: #a34f09;
+  --workspace-light-warning-fill: #fff1df;
+  --workspace-light-warning-edge: #ebc69e;
+}
+
+/* 柔光白 · 天蓝。阅读区保留中性白，蓝色只标识交互状态。
+   独立工作台没有 data-workspace-palette 属性。 */
+html:root[data-workspace-palette][data-theme="soft-white"][data-mode="light"] {
+  --workspace-light-action: #0670c2;
+  --workspace-action-hover: #075dab;
+  --workspace-highlight: #198de5;
+  --workspace-light-selection: #e5f3ff;
+  --workspace-selection-edge: #a6d5ff;
+  --workspace-hover: #f1f8ff;
+  --workspace-paper: #fff;
+  --workspace-canvas: #fafbfd;
+  --workspace-well: #f0f4f8;
+  --workspace-edge: #e1e7ef;
+  --workspace-frame: #d3dce7;
+  --workspace-input: #c3cfdd;
+  --workspace-ink: #202936;
+  --workspace-secondary: #4e5c6e;
+  --workspace-muted: #5f6e81;
+  --workspace-focus-shadow: 0 0 0 1px rgb(25 141 229 / 12%);
+
+  --background: var(--workspace-canvas);
+  --foreground: var(--workspace-ink);
+  --card-foreground: var(--workspace-ink);
+  --popover-foreground: var(--workspace-ink);
+  --font-title-color: var(--workspace-ink);
+  --font-body-color: var(--workspace-secondary);
+  --font-aux-color: var(--workspace-muted);
+  --secondary: var(--workspace-well);
+  --secondary-foreground: var(--workspace-secondary);
+  --muted: var(--workspace-well);
+  --muted-foreground: var(--workspace-muted);
+  --text-secondary: var(--workspace-secondary);
+  --border: var(--workspace-edge);
+  --input: var(--workspace-input);
+  --ring: var(--workspace-highlight);
+  --brand-action-ring: var(--workspace-highlight);
+  --sidebar-border: var(--workspace-edge);
+  --sidebar-foreground: var(--workspace-secondary);
+  --sidebar-ring: var(--workspace-highlight);
+  --hover-bg: var(--workspace-hover);
+  --ui-line: var(--workspace-edge);
+  --ui-line-strong: var(--workspace-frame);
+  --ui-focus: var(--workspace-focus-shadow);
+  --scrollbar-track: var(--workspace-canvas);
+  --scrollbar-thumb: #c3d3dd;
+  --scrollbar-thumb-hover: #8daabb;
+
+  --soft-white-workspace-light: none;
+  --soft-white-workspace-paper: var(--workspace-canvas);
+  --soft-white-workspace-accent: var(--workspace-action);
+  --soft-white-workspace-selection: var(--workspace-selection);
+  --soft-white-workspace-edge: var(--workspace-edge);
+  --soft-white-grid-line: transparent;
+  --soft-white-grid-glow-one: transparent;
+  --soft-white-grid-glow-two: transparent;
+  --unified-workbench-grid-image: none;
+  --unified-workbench-header: var(--workspace-paper);
+  --lattice-surface-low: var(--workspace-well);
+  --lattice-edge: var(--workspace-edge);
+  --lattice-edge-active: var(--workspace-input);
+  --lattice-cyan: var(--workspace-action);
+  --lattice-blue: var(--workspace-action);
+  --crystal-border: var(--workspace-edge);
+  --crystal-border-strong: var(--workspace-frame);
+  --crystal-text-soft: var(--workspace-secondary);
+  --dialog-border: var(--workspace-frame);
+  --dialog-muted: var(--workspace-secondary);
+
+  /* The light admin shell has its own surfaces. Portal controls inherit the
+     same accent via --admin-ui-accent and --admin-ui-selection below. */
+  .admin-light-shell[data-admin-theme="soft-white"] {
+    --background: var(--workspace-canvas);
+    --foreground: var(--workspace-ink);
+    --card-foreground: var(--workspace-ink);
+    --secondary: var(--workspace-well);
+    --secondary-foreground: var(--workspace-secondary);
+    --muted: var(--workspace-well);
+    --muted-foreground: var(--workspace-muted);
+    --input: var(--workspace-input);
+    --border: var(--workspace-edge);
+    --sidebar-border: var(--workspace-edge);
+    --sidebar-foreground: var(--workspace-secondary);
+    --scrollbar-track: var(--workspace-canvas);
+    --scrollbar-thumb: #c3d3dd;
+  }
+
+  :is(.voice-studio-root, .vs-workbench, [data-voice-workspace]) {
+    --vs-bg: var(--workspace-canvas);
+    --vs-bg-secondary: var(--workspace-well);
+    --vs-surface-hover: var(--workspace-hover);
+    --vs-card-hover: var(--workspace-hover);
+    --vs-card-hover-border: var(--workspace-selection-edge);
+    --vs-text: var(--workspace-ink);
+    --vs-text-secondary: var(--workspace-secondary);
+    --vs-text-muted: var(--workspace-muted);
+    --vs-border: var(--workspace-edge);
+    --vs-glass-border: var(--workspace-edge);
+    --vs-glass-border-hover: var(--workspace-selection-edge);
+    --vs-input-bg: var(--workspace-paper);
+    --vs-input-border: var(--workspace-input);
+    --vs-input-focus-shadow: var(--workspace-focus-shadow);
+    --vs-primary: var(--workspace-action);
+    --vs-primary-hover: var(--workspace-action-hover);
+    --vs-secondary: var(--workspace-action);
+    --vs-accent: var(--workspace-action);
+    --muted: var(--workspace-well);
+    --secondary: var(--workspace-well);
+    --accent: var(--workspace-selection);
+  }
+
+  /* The public sign-in drawer and its content each have local colour roles. */
+  .soft-white-home[data-landing-version="v2"] {
+    --login-backdrop: rgb(23 42 58 / 35%);
+    &, & > main, .swh-login-drawer {
+      --oh-page: var(--workspace-paper);
+      --oh-text: var(--workspace-ink);
+      --oh-text-soft: var(--workspace-secondary);
+      --oh-text-faint: var(--workspace-muted);
+      --oh-surface: rgb(255 255 255 / 95%);
+      --oh-surface-solid: var(--workspace-paper);
+      --oh-surface-strong: var(--workspace-well);
+      --oh-section: var(--workspace-canvas);
+      --oh-line: var(--workspace-edge);
+      --oh-line-strong: var(--workspace-frame);
+      --oh-accent: var(--workspace-action);
+      --oh-accent-strong: var(--workspace-action-hover);
+      --oh-accent-two: var(--workspace-highlight);
+      --oh-accent-three: #277e88;
+      --oh-chip: var(--workspace-selection);
+      --oh-chip-text: var(--workspace-action-hover);
+      --oh-glow-one: rgb(73 162 235 / 9%);
+      --oh-glow-two: rgb(62 194 201 / 7%);
+      --oh-glow-three: rgb(124 154 229 / 7%);
+      --oh-shadow: rgb(25 70 97 / 10%);
+    }
+    .swh-login-drawer {
+      background: var(--workspace-canvas);
+      border-left-color: var(--workspace-edge);
+      box-shadow: -16px 0 44px var(--oh-shadow);
+      .login-form-shell {
+        --login-surface: var(--workspace-paper);
+        --login-field: var(--workspace-canvas);
+        --login-tabs: var(--workspace-well);
+        --login-line: var(--workspace-edge);
+      }
+      .login-primary-action {
+        --brand-action-bg: var(--workspace-action);
+        --brand-action-hover: var(--workspace-action-hover);
+        --brand-action-border: var(--workspace-action);
+        box-shadow: 0 4px 12px var(--oh-shadow);
+      }
+      .login-remember-row input { accent-color: var(--workspace-action); }
+      .login-mode-tab[aria-selected="true"] { color: var(--workspace-action); }
+      .login-mode-tabs:has(> .login-mode-tab:nth-child(3):last-child)::before {
+        border-color: var(--workspace-edge);
+        background: var(--workspace-paper);
+        box-shadow: 0 2px 6px var(--oh-shadow);
+      }
+      .swh-login-close, .login-contact-row button {
+        border-color: var(--workspace-edge);
+        color: var(--workspace-secondary);
+        background: var(--workspace-paper);
+      }
+    }
+  }
+}
+
+html[data-workspace-palette] :is(.admin-light-shell[data-admin-theme="soft-white"], body[data-admin-surface-active="true"]) {
+  --admin-ui-accent: var(--workspace-light-action);
+  --admin-ui-selection: var(--workspace-light-selection);
+  --admin-ui-focus: var(--workspace-light-action);
+  --dialog-warning-fg: var(--workspace-light-warning);
+  --dialog-warning-bg: var(--workspace-light-warning-fill);
+  --dialog-warning-border: var(--workspace-light-warning-edge);
+  --agent-intake-accent: var(--workspace-light-action);
+  --agent-intake-accent-foreground: #ffffff;
+  --agent-intake-accent-soft: var(--workspace-light-selection);
+}
+
+html[data-workspace-palette][data-theme="lattice"][data-mode="dark"] .platform-dialog-surface:not([data-testid="agent-preset-intake"], [data-testid="business-ip-intake"]) {
+  --dialog-accent: var(--workspace-light-action);
+  --dialog-accent-foreground: #ffffff;
+  --dialog-accent-soft: var(--workspace-light-selection);
+  --dialog-warning-fg: var(--workspace-light-warning);
+  --dialog-warning-bg: var(--workspace-light-warning-fill);
+  --dialog-warning-border: var(--workspace-light-warning-edge);
+}
+
+html[data-workspace-palette][data-theme][data-mode] .sidebar-shell :is(.new-chat-btn, .sidebar-shortcut-grid .sidebar-shortcut-card) {
+  border: 1px solid var(--workspace-edge) !important;
+  box-shadow: none !important;
+  transition: color 130ms ease, background-color 130ms ease, border-color 130ms ease;
+  transform: none !important;
+}
+
+html[data-workspace-palette][data-theme][data-mode] .sidebar-shell .new-chat-btn {
+  background: var(--workspace-selection) !important;
+  border-color: var(--workspace-selection-edge) !important;
+  color: var(--workspace-action) !important;
+}
+
+html[data-workspace-palette][data-theme][data-mode] .sidebar-shell .new-chat-btn:hover {
+  background: color-mix(in srgb, var(--workspace-selection) 91%, var(--workspace-action)) !important;
+}
+
+html[data-workspace-palette][data-theme][data-mode] .sidebar-shell .sidebar-conv-item.active {
+  color: var(--workspace-action) !important;
+  background: var(--workspace-selection) !important;
+  box-shadow: inset 1px 0 var(--workspace-highlight) !important;
+}
+
+/* One palette for the two entry points. Custom shortcuts keep their configured accent. */
+:is([data-shortcut-tone="marketplace"], [data-nav-key="marketplace"]) { --plaza-icon: #00846e; }
+:is([data-shortcut-tone="create"], [data-nav-key="create"]) { --plaza-icon: #366bd6; }
+:is([data-shortcut-tone="voice"], [data-nav-key="voice"]) { --plaza-icon: #a4438e; }
+:is([data-shortcut-tone="youcai"], [data-nav-key="youcai"]) { --plaza-icon: #8050c9; }
+:is([data-shortcut-tone="toolbox"], [data-nav-key="toolbox"]) { --plaza-icon: #147caa; }
+:is([data-shortcut-tone="storyboard_workbench"], [data-nav-key="storyboard_workbench"]) { --plaza-icon: #b4691d; }
+:is([data-shortcut-tone="cover"], [data-nav-key="cover"]) { --plaza-icon: #bf4d6d; }
+:is([data-shortcut-tone="publish_center"], [data-nav-key="publish_center"]) { --plaza-icon: #087f90; }
+:is([data-shortcut-tone="commerce_agent"], [data-nav-key="commerce_agent"]) { --plaza-icon: #c45d23; }
+
+html[data-workspace-palette][data-theme][data-mode] :is(.sidebar-shell, .marketplace-shell) {
+  --plaza-lift: 0%;
+  --plaza-ink: #293e52;
+}
+html[data-workspace-palette][data-theme][data-mode="dark"] :is(.sidebar-shell, .marketplace-shell) {
+  --plaza-lift: 46%;
+  --plaza-ink: #e0ebf6;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  html[data-workspace-palette][data-theme][data-mode] .sidebar-shell .sidebar-shortcut-grid .sidebar-shortcut-card {
+    transition: transform 160ms ease-out, box-shadow 160ms ease-out, border-color 160ms ease, background-color 160ms ease !important;
+  }
+  html[data-workspace-palette][data-theme][data-mode] .sidebar-shell .sidebar-shortcut-grid .sidebar-shortcut-card:hover {
+    transform: translateY(-2px) !important;
+    border-color: color-mix(in srgb, var(--shortcut-accent) 48%, var(--workspace-edge)) !important;
+    box-shadow: 0 4px 10px rgb(22 54 80 / .11) !important;
+  }
+  html[data-workspace-palette][data-theme][data-mode] .sidebar-shell .sidebar-shortcut-grid .sidebar-shortcut-card:hover .sidebar-shortcut-icon {
+    transform: scale(1.06);
+  }
+  html[data-workspace-palette][data-theme][data-mode] .sidebar-shell .sidebar-shortcut-grid .sidebar-shortcut-card:active {
+    transform: translateY(0) !important;
+    transition-duration: 65ms !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-workspace-palette][data-theme][data-mode] .sidebar-shell .sidebar-shortcut-grid .sidebar-shortcut-card {
+    transform: none !important;
+  }
+}
+
+/* Keep the full hit targets, including in the phone drawer. Selection and
+   keyboard focus are different signals. Pointer clicks leave no frame. */
+html[data-workspace-palette][data-theme][data-mode] :is(
+  .marketplace-shell[data-marketplace-layout] [data-primary-nav-style] .nav-pill,
+  .marketplace-shell[data-marketplace-layout] .marketplace-category-bar .marketplace-category-scroll .category-tab[data-agent-category],
+  .marketplace-shell .phone-catalog-tabs button
+) {
+  position: relative;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+  color: var(--plaza-ink) !important;
+  transition: color 130ms ease;
+}
+
+/* Dark themes add a gloss pseudo-element even on transparent buttons. */
+html[data-workspace-palette][data-theme][data-mode] :is(
+  .marketplace-shell .marketplace-category-bar .category-tab,
+  .marketplace-shell .phone-catalog-tabs button
+)::before,
+html[data-workspace-palette][data-theme][data-mode] .marketplace-shell .marketplace-category-bar .category-tab::after {
+  content: none !important;
+  display: none !important;
+}
+
+/* Keep the original grid and inset icon frames. */
+html[data-workspace-palette][data-theme][data-mode] .sidebar-shell .sidebar-shortcut-card[data-shortcut-tone] {
+  --shortcut-accent: var(--plaza-icon) !important;
+}
+html[data-workspace-palette][data-theme][data-mode] :is(
+  .sidebar-shell .sidebar-shortcut-grid .sidebar-shortcut-icon,
+  .sidebar-shell .sidebar-shortcut-grid .sidebar-shortcut-icon svg,
+  .marketplace-shell[data-marketplace-layout] [data-primary-nav-style] .nav-pill[data-nav-key] .nav-pill-icon,
+  .marketplace-shell[data-marketplace-layout] .category-tab .cat-tab-icon svg,
+  .marketplace-shell .phone-catalog-tabs button svg
+) {
+  color: color-mix(in srgb, var(--plaza-icon, var(--category-icon, var(--shortcut-accent, var(--nav-icon-color, currentColor)))), white var(--plaza-lift)) !important;
+  opacity: 1 !important;
+}
+
+html[data-workspace-palette][data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-category-bar :is(.marketplace-category-scroll .category-tab[data-agent-category], .phone-catalog-tabs button):is([aria-pressed="true"], :focus-visible) {
+  color: var(--workspace-action) !important;
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-workspace-palette][data-theme][data-mode] .marketplace-shell[data-marketplace-layout] :is([data-primary-nav-style] .nav-pill, .marketplace-category-bar .marketplace-category-scroll .category-tab[data-agent-category]):hover {
+    color: var(--workspace-action) !important;
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .marketplace-shell .nav-pill-icon,
+  .marketplace-shell .cat-tab-icon {
+    transition: translate 150ms ease-out;
+  }
+  .marketplace-shell .nav-pill:hover .nav-pill-icon,
+  .marketplace-shell .category-tab:hover .cat-tab-icon {
+    translate: 0 -1px;
+  }
+}
+/* Page identity is announced via aria-current. Only filters carry a marker. */
+html[data-workspace-palette][data-theme][data-mode] .marketplace-shell[data-marketplace-layout] [data-primary-nav-style] .nav-pill {
+  text-decoration: none !important;
+}
+html[data-workspace-palette][data-theme][data-mode] .marketplace-shell[data-marketplace-layout] [data-primary-nav-style] .nav-pill::after {
+  content: none !important;
+  display: none !important;
+}
+
+@media (max-width: 1023px) {
+  html[data-workspace-palette][data-theme][data-mode] .marketplace-shell .marketplace-category-bar :is(.category-tab, .phone-catalog-tabs button)[aria-pressed="true"]::after {
+    content: "" !important;
+    display: block !important;
+    position: absolute;
+    inset: auto auto 0 calc(50% - 12px);
+    width: 24px;
+    height: 2px;
+    background: var(--workspace-action) !important;
+    box-shadow: none !important;
+    transform: none !important;
+    opacity: 1;
+  }
+}
+@media (max-width: 640px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+  html[data-workspace-palette][data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-category-bar {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+  .marketplace-shell .phone-catalog-tabs {
+    background: transparent;
+    padding: 0;
+  }
+  .marketplace-shell .phone-catalog-tabs button:first-child { --category-icon: #07866f; }
+  .marketplace-shell .phone-catalog-tabs button:last-child { --category-icon: #ce476a; }
+}
+
+/* Keep the measured hit area and frame stable through pointer entry/exit. */
+html[data-workspace-palette][data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid .agent-card-hover {
+  border: 1px solid var(--workspace-edge) !important;
+  box-shadow: none !important;
+  transform: none !important;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+html[data-workspace-palette][data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid .agent-card-hover:is(:hover, :focus-visible) {
+  border-color: var(--workspace-selection-edge) !important;
+}
+
+html[data-workspace-palette][data-theme][data-mode] :is(.sidebar-shell, .marketplace-shell) :is(.agent-card-hover, .new-chat-btn, .nav-pill, .sidebar-shortcut-card, .sidebar-conv-item, .category-tab):focus-visible {
+  outline: 1px solid var(--workspace-action) !important;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-workspace-palette][data-theme][data-mode] :is(.sidebar-shell, .marketplace-shell) :is(.agent-card-hover, .new-chat-btn, .nav-pill, .sidebar-shortcut-card, .category-tab) {
+    transition: none !important;
+  }
+}
+
+/* The shared inputs already reserve a 1px border. Use that border for pointer
+   and keyboard focus so the old outline, shadow and Tailwind ring don't stack. */
+html[data-workspace-palette][data-theme] :is(
+  .platform-dialog-surface,
+  [data-slot="dialog-content"][role="dialog"],
+  .admin-light-shell[data-admin-theme="soft-white"]
+) :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), textarea, select):is(:focus, :focus-visible) {
+  border-color: var(--dialog-accent, var(--workspace-action)) !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+html[data-workspace-palette] .platform-dialog-surface :is([data-slot="dialog-close"], [data-slot="sheet-close"]):focus-visible {
+  outline: 1px solid var(--dialog-accent) !important;
+  outline-offset: 2px;
+  box-shadow: none !important;
+}
+
+/* Toolbox panels keep their edges in place while pointer hover changes tint. */
+html[data-workspace-palette][data-theme][data-mode] :is(.toolbox-input-surface, .toolbox-results-block) {
+  transform: none !important;
+  translate: none !important;
+}

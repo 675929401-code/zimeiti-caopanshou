@@ -1,17 +1,25 @@
 "use client";
+import { relayTier } from "@/lib/suanlicheng-jimeng";
 import { billableCacheReadRate, costMarkupFromMargin, marginFromCostMarkup } from "@/lib/text-model-pricing";
-import { createPortal } from "react-dom";
+import * as Dialog from "@radix-ui/react-dialog";
+import { X } from "lucide-react";
+import editor from "./admin/model-editor.module.css";
 import { modelEndpointError, modelStationLabel } from "@/lib/model-endpoint";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { TokenBillingPreview } from "./admin/token-billing-preview";
 import { formatModelPrice, modelConnectionSummary } from "@/lib/model-connection-summary";
 import { getVideoBillingUnit } from "@/lib/video-model-capabilities";
 import { displayModelAvatar, MODEL_BRAND_OPTIONS } from "@/lib/model-brand";
+import { ModelBadge } from "./model-badge";
 import { LLM_PROVIDER_PRESETS, getLlmProviderPreset } from "@/lib/llm-provider-presets";
+import { LLM_REASONING_EFFORTS } from "@/lib/llm-provider-contract";
 import { imageModelExtraConfiguration, parseImageModelExtraConfiguration } from "@/lib/image-model-extra-configuration";
 
 // ── 视频协议选项 ──
 const VIDEO_PROTOCOLS = [
+  { value: "suanlicheng_video", label: "渠道 E · 算力橙 MiniMax H3", desc: "先上传参考图，再提交并查询 H3 任务" },
+  { value: "toapis_video", label: "渠道 D · ToAPIs 视频", desc: "按上游规格计费，提交和查询 /v1/videos/generations" },
+  { value: "newapi_video", label: "New API 视频 · 含算力橙即梦", desc: "算力橙 Seedance 按秒型号使用 jimeng 分组，自动匹配分辨率与查询路径" },
   { value: "secure_skill_kling_video", label: "Secure Skill · Kling", desc: "POST /v1/videos；同密钥查询；参考图及混合参考" },
   { value: "secure_skill_doubao_seedance", label: "渠道 A · Seedance 官方 Token", desc: "POST /api/v3/contents/generations/tasks；分组 37 专用密钥；按最终 Token 用量结算" },
   { value: "secure_skill_seedance_video", label: "Secure Skill · Seedance 2.5", desc: "POST /v1/videos；同密钥轮询；图片/视频/音频混合参考" },
@@ -182,8 +190,6 @@ interface UnifiedModelDialogProps {
   saveBlocked?: boolean;
   saveError?: string;
   onClose: () => void;
-  onTest?: (modelId: string, modelType: string) => void;
-  testing?: boolean;
   token?: string;
 }
 
@@ -288,6 +294,8 @@ export default function UnifiedModelDialog({
   const [reuseSourceId, setReuseSourceId] = useState("");
   const [markupDraft, setMarkupDraft] = useState<string | null>(null);
   const isEdit = !!model?.id;
+  const restoring = isEdit && (model?.is_active === false || model?.is_hidden === true
+    || (model?.model_type === "text" && model.user_access === "hidden"));
   const apiKeyConfigured = model?.api_key_configured === true;
   const editBaseline = useRef<Record<string, unknown> | null>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
@@ -509,43 +517,22 @@ export default function UnifiedModelDialog({
     }
   }, [editingModelId, form.api_endpoint, form.api_key, form.model_name, form.protocol_type, form.provider, token]);
 
-  // 阻止 Backspace 后退
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+  const returnFocus = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
-    const el = dialogRef.current;
-    if (!el) return;
-    const priorFocus = document.activeElement as HTMLElement | null;
-    const priorOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    el.querySelector<HTMLElement>('[role="dialog"]')?.focus();
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        closeRef.current();
-      }
-      if (e.key === "Tab") {
-        const items = Array.from(el.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]')).filter(item => item.getClientRects().length > 0);
-        const first = items[0], last = items.at(-1);
-        if (e.shiftKey && (document.activeElement === first || document.activeElement?.getAttribute("role") === "dialog")) { e.preventDefault(); last?.focus(); }
-        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
-      }
-      if (e.key === "Backspace") {
-        const tag = (e.target as HTMLElement)?.tagName;
-        if (tag !== "INPUT" && tag !== "TEXTAREA" && !(e.target as HTMLElement)?.isContentEditable) {
-          e.preventDefault();
-        }
-      }
-    };
-    el.addEventListener("keydown", handler);
-    return () => {
-      el.removeEventListener("keydown", handler);
-      document.body.style.overflow = priorOverflow;
-      priorFocus?.focus();
-    };
-  }, []);
+    if (isEdit || form.model_type !== "video") return;
+    const tier = relayTier(form.api_endpoint.trim(), form.model_name.trim());
+    if (!tier) return;
+    setForm(current => ({
+      ...current, protocol_type: tier.protocol, provider: tier.protocol,
+      requires_image: tier.h3, supports_image_input: true,
+      duration_mode: tier.h3 ? "fixed" : "discrete", duration_seconds: 10, max_duration: tier.max,
+      duration_options_text: tier.h3 ? "10" : Array.from({ length: tier.max - 7 }, (_, i) => i + 8).join(", "),
+      resolution_options: [tier.resolution], default_resolution: tier.resolution,
+      api_protocol_config: { ...current.api_protocol_config, connection_group: tier.group,
+        billing_unit: tier.unit, provider_billing_unit: tier.unit },
+    }));
+  }, [form.api_endpoint, form.model_name, form.model_type, isEdit]);
 
   const selectedProtocol = VIDEO_PROTOCOLS.find(p => p.value === form.protocol_type);
   const uploadModelAvatar = async (file?: File) => {
@@ -577,6 +564,11 @@ export default function UnifiedModelDialog({
       ? "元/输出秒"
       : "元/次";
   const connection = modelConnectionSummary(form.api_endpoint || form.proxy_url, form.api_protocol_config);
+  const savedHost = modelConnectionSummary(String(model?.api_endpoint || model?.proxy_url || "")).host;
+  const groupId = String(form.api_protocol_config.provider_group_id ?? form.api_protocol_config.group_id ?? "");
+  const inheritedGroup = isEdit && savedHost && connection.host === savedHost && connection.group !== "分组待核对"
+    ? (/^\d+$/.test(groupId) ? "G" + groupId : connection.group)
+    : "";
   const profit = Number(form.cost_per_use) - Number(form.cost_price);
   const profitMargin = Number(form.cost_price) > 0 ? ((profit / Number(form.cost_price)) * 100).toFixed(1) : "—";
   const fillMediaSale = () => {
@@ -613,16 +605,8 @@ export default function UnifiedModelDialog({
   const displayedMarkup = markupDraft ?? (form.profit_margin !== "" && calcMargin < 100 ? String(Number(costMarkupFromMargin(calcMargin).toFixed(6))) : "");
 
   const inputCls = "w-full px-3 py-2.5 rounded-lg border bg-[var(--background)] text-[var(--foreground)] focus:ring-2 focus:ring-[var(--primary)] outline-none text-sm";
-  const labelCls = "block text-sm font-bold mb-1.5";
-
-  // ── 模型类型标签颜色 ──
-  const typeColors: Record<string, { bg: string; text: string; icon: string }> = {
-    drawing: { bg: "bg-purple-500/10", text: "text-purple-600", icon: "🎨" },
-    text: { bg: "bg-blue-500/10", text: "text-blue-600", icon: "💬" },
-    video: { bg: "bg-orange-500/10", text: "text-orange-600", icon: "🎬" },
-  };
+  const labelCls = "block text-sm font-medium mb-1.5";
   const typeLabels: Record<string, string> = { drawing: "绘图模型", text: "对话模型", video: "视频模型" };
-  const tc = typeColors[form.model_type] || typeColors.text;
 
   // ══════════════════════════════════════════════════════════
   // 渲染对话模型的表单（对标参考图 80% 相似度）
@@ -874,11 +858,38 @@ export default function UnifiedModelDialog({
               onChange={event => setForm({ ...form, api_protocol_config: { ...form.api_protocol_config, supports_adaptive_thinking: event.target.checked, ...(event.target.checked ? {} : { thinking_strategy: "provider_default" }) } })} />
             供应商已确认此型号支持 Adaptive 思考
           </label>}
+          {form.protocol_type === "anthropic_messages" && form.api_protocol_config.supports_adaptive_thinking === true &&
+            <label className="mb-2 flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+              <input type="checkbox" checked={form.api_protocol_config.supports_thinking_summary === true}
+                onChange={event => setForm({ ...form, api_protocol_config: {
+                  ...form.api_protocol_config, supports_thinking_summary: event.target.checked,
+                  ...(!event.target.checked && form.api_protocol_config.thinking_strategy === "adaptive_summarized" ? { thinking_strategy: "provider_default" } : {}),
+                } })} />
+              已验证此通道返回思考摘要
+            </label>}
           <select aria-label="思考请求策略" value={String(form.api_protocol_config.thinking_strategy || "provider_default")}
             onChange={event => setForm({ ...form, api_protocol_config: { ...form.api_protocol_config, thinking_strategy: event.target.value } })} className={inputCls}>
             <option value="provider_default">供应商默认（不强行关闭推理）</option>
             <option value="adaptive_low" disabled={form.protocol_type !== "anthropic_messages" || form.api_protocol_config.supports_adaptive_thinking !== true}>Adaptive + Low（已确认支持时可选）</option>
+            <option value="adaptive_summarized" disabled={form.protocol_type !== "anthropic_messages" || form.api_protocol_config.supports_adaptive_thinking !== true || form.api_protocol_config.supports_thinking_summary !== true}>开启时请求思考摘要</option>
+            {form.protocol_type === "openai_chat" && <option value="thinking_type">思考开关（thinking.type）</option>}
+            {form.protocol_type === "openai_chat" && <option value="reasoning_effort">推理档位（reasoning_effort）</option>}
           </select>
+          {form.protocol_type === "openai_chat" && form.api_protocol_config.thinking_strategy === "reasoning_effort" && (
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {(["thinking_effort_on", "thinking_effort_off"] as const).map((key) => {
+                const label = key === "thinking_effort_on" ? "开启时的推理档位" : "关闭时的推理档位";
+                return <label key={key} className={labelCls}>{label}
+                  <select value={String(form.api_protocol_config[key] || "")}
+                    onChange={event => setForm({ ...form, api_protocol_config: { ...form.api_protocol_config, [key]: event.target.value } })}
+                    className={inputCls}>
+                    <option value="">选择通道支持的档位</option>
+                    {LLM_REASONING_EFFORTS.map(value => <option key={value} value={value}>{value}</option>)}
+                  </select>
+                </label>;
+              })}
+            </div>
+          )}
           <p className="mt-1 text-xs text-[var(--muted-foreground)]">原生思考能力与请求策略分别保存；“不开启”不会向不支持关闭推理的模型发送 disabled。</p>
         </div>
         <div>
@@ -894,22 +905,29 @@ export default function UnifiedModelDialog({
       </section>
     </div>
   );
-  return createPortal(
-    <div ref={dialogRef} className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
-      <div data-slot="dialog-content" role="dialog" aria-modal="true" aria-labelledby="model-dialog-title" tabIndex={-1} style={{ backgroundColor: "var(--card)" }} className="text-[var(--foreground)] rounded-2xl border border-[var(--border)] shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6">
-        {/* ── 标题 ── */}
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-3">
-            <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-sm font-bold ${tc.bg} ${tc.text}`}>
-              <span>{tc.icon}</span>
-              {typeLabels[form.model_type]}
-            </span>
-            <h2 id="model-dialog-title" className="text-xl font-bold">{isEdit ? "编辑模型" : "新增模型"}</h2>
-          </div>
-          <button aria-label="关闭模型设置" onClick={onClose} disabled={saving} className="text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-2xl leading-none disabled:opacity-40">&times;</button>
-        </div>
+  return (
+    <Dialog.Root open onOpenChange={open => { if (!open && !saving) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={editor.overlay} />
+        <Dialog.Content className={editor.drawer} data-slot="sheet-content" data-model-editor={form.model_type}
+          aria-describedby={undefined}
+          onInteractOutside={event => event.preventDefault()}
+          onEscapeKeyDown={event => { if (saving) event.preventDefault(); }}
+          onOpenAutoFocus={event => {
+            event.preventDefault();
+            returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            (event.target as HTMLElement).focus({ preventScroll: true });
+          }}
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            returnFocus.current?.focus({ preventScroll: true });
+          }}>
+          <header className={editor.header}>
+            <Dialog.Title className={editor.title}>{restoring ? "重新接入" : isEdit ? "编辑" : "添加"}{typeLabels[form.model_type]}</Dialog.Title>
+            <Dialog.Close aria-label="关闭模型设置" disabled={saving}><X size={18} aria-hidden /></Dialog.Close>
+          </header>
 
-        <div className="space-y-5">
+          <div className={editor.body}>
           {!isEdit && credentialSources.length > 0 && (
             <label className="grid gap-1.5 text-sm font-medium">
               渠道凭据
@@ -937,10 +955,10 @@ export default function UnifiedModelDialog({
             </label>
           )}
           {(form.model_type !== "text" || connection.kind === "relay") && <div data-connection-summary className="rounded-xl border p-3 text-sm space-y-2">
-            <p className="font-bold">接入来源：{connection.label} · {connection.provider}</p>
-            <p className="text-xs text-[var(--muted-foreground)]">密钥由后台独立保存；更换接口站点须填写新站点密钥。模型名称不决定官方或中转身份。</p>
-            {(form.model_type === "video" || form.model_type === "text") && connection.kind === "relay" && <label className="block text-xs">渠道分组（与密钥所属分组一致）
-              <input aria-label="渠道分组" autoComplete="off" value={String(form.api_protocol_config.connection_group || "")} onChange={e => setForm(prev => ({ ...prev, api_protocol_config: { ...prev.api_protocol_config, connection_group: e.target.value } }))} placeholder="例如：Seedance 视频 · 分组42；填写名称不会自动更换密钥权限" className={inputCls} />
+            <h3>{connection.label} · {connection.provider}</h3>
+            <p className="text-xs text-[var(--muted-foreground)]">更换接入站点时，请填写新站点的密钥。</p>
+            {(form.model_type === "video" || form.model_type === "text") && connection.kind === "relay" && <label className="block text-xs">渠道分组
+              <input aria-label="渠道分组" autoComplete="off" value={String(form.api_protocol_config.connection_group || "")} onChange={e => setForm(prev => ({ ...prev, api_protocol_config: { ...prev.api_protocol_config, connection_group: e.target.value } }))} placeholder={inheritedGroup ? "当前分组 · " + inheritedGroup : "填写密钥所属的分组"} className={inputCls} />
             </label>}
           </div>}
           {/* ═══ 对话模型：使用新布局 ═══ */}
@@ -952,19 +970,17 @@ export default function UnifiedModelDialog({
           {form.model_type !== "text" && (
             <>
               {/* 一、用户可见信息 */}
-              <div className="bg-[var(--primary)]/5 rounded-xl p-4 border border-[var(--primary)]/20">
-                <p className="text-xs font-bold text-[var(--primary)] mb-3 flex items-center gap-1.5">
-                  <span className="inline-block w-2 h-2 rounded-full bg-[var(--primary)]" />
-                  模型名称
-                </p>
+              <div className={editor.group}>
+                <h3>基本信息</h3>
                 {form.model_type === "video" && (
-                  <div className="flex items-center gap-4" data-model-avatar-editor>
-                    {form.icon_url ? <img src={displayModelAvatar(form.icon_url)} alt="模型头像预览" className="h-14 w-14 rounded-xl object-cover" /> : <div className="h-14 w-14 rounded-xl border border-[var(--border)]" aria-label="尚未设置模型头像" />}
-                    <div className="flex-1 space-y-2">
+                  <div className="flex items-start gap-3" data-model-avatar-editor>
+                    <ModelBadge catalog name={form.name} avatarUrl={form.icon_url} identity={[form.model_name]} />
+                    <div className="min-w-0 flex-1 space-y-2">
                       <label className={labelCls}>模型头像</label>
-                      <input aria-label="模型头像地址" value={form.icon_url} onChange={event => setForm({ ...form, icon_url: event.target.value })} placeholder="填写头像地址，或上传图片" className={inputCls} />
-                      <fieldset disabled={saving || avatarUploading} className="space-y-2">
-                        <legend className="text-xs text-[var(--muted-foreground)]">选择已有品牌头像</legend>
+                      <input aria-label="模型头像地址" value={form.icon_url} onChange={event => setForm({ ...form, icon_url: event.target.value })} placeholder="留空自动匹配品牌头像" className={inputCls} />
+                      <details className={editor.brands}>
+                        <summary>选择已有品牌头像</summary>
+                        <fieldset disabled={saving || avatarUploading} aria-label="品牌头像">
                         <div className="grid grid-cols-5 gap-2">
                           {MODEL_BRAND_OPTIONS.map(option => (
                             <button key={option.key} type="button" aria-label={`使用${option.label}头像`}
@@ -976,7 +992,8 @@ export default function UnifiedModelDialog({
                             </button>
                           ))}
                         </div>
-                      </fieldset>
+                        </fieldset>
+                      </details>
                       <div className="flex items-center gap-3">
                         <label className="cursor-pointer text-sm text-[var(--primary)]">
                           {avatarUploading ? "正在上传…" : "上传模型头像"}
@@ -989,7 +1006,7 @@ export default function UnifiedModelDialog({
                   </div>
                 )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
+                  <div className={form.model_type === "video" ? "sm:col-span-2" : undefined}>
                     <label className={labelCls}>模型名称 *</label>
                     <input aria-label="用户展示名称" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })}
                       placeholder={form.model_type === "drawing" ? "如：豆包 SeeDream 5.0" : "如：Sora、可灵V2大师版"}
@@ -1046,11 +1063,8 @@ export default function UnifiedModelDialog({
               </div>
 
               {/* 二、计费配置 */}
-              <div className="bg-amber-500/5 rounded-xl p-4 border border-amber-500/20">
-                <p className="text-xs font-bold text-amber-600 mb-3 flex items-center gap-1.5">
-                  <span className="inline-block w-2 h-2 rounded-full bg-amber-500" />
-                  计费配置
-                </p>
+              <div className={editor.group}>
+                <h3>计费配置</h3>
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
@@ -1076,9 +1090,9 @@ export default function UnifiedModelDialog({
                     <button type="button" onClick={fillMediaSale} disabled={form.cost_price === "" || !mediaMarkup.trim() || Number(mediaMarkup) < 0} className="text-[var(--primary)] font-semibold disabled:opacity-50">填入基础售价</button>
                   </div>
                   {Number(form.cost_per_use) > 0 && Number(form.cost_price) > 0 && (
-                    <div className="bg-amber-500/8 rounded-lg p-2.5 border border-amber-500/15 flex items-center justify-between text-xs">
+                    <div className={editor.profit}>
                       <span className="text-[var(--muted-foreground)]">{isProviderTokenBilling ? "每百万Token利润" : videoPriceUnit.includes("输出秒") ? "每输出秒利润" : "单次利润"}</span>
-                      <span className="font-bold text-amber-700 dark:text-amber-400">
+                      <span className="font-semibold">
                         {formatModelPrice(profit)} {videoPriceUnit}
                         <span className="ml-2 text-[var(--muted-foreground)] font-normal">
                           （成本加价 {profitMargin}%）
@@ -1086,19 +1100,13 @@ export default function UnifiedModelDialog({
                       </span>
                     </div>
                   )}
-                  <p className="text-xs text-[var(--muted-foreground)]">多规格模型的实际价格以高级参数内的分档配置为准；这里只显示基础价格。</p>
-                  <p className="text-xs text-[var(--primary)]">
-                    分辨率档位可单独定价。填写基础售价后，请核对各档位的成本与售价。
-                  </p>
+                  <p className="text-xs text-[var(--muted-foreground)]">多规格模型按各档位计费，请分别核对成本与售价。</p>
                 </div>
               </div>
 
               {/* 三、API 连接配置 */}
-              <div className="bg-green-500/5 rounded-xl p-4 border border-green-500/20">
-                <p className="text-xs font-bold text-green-600 mb-3 flex items-center gap-1.5">
-                  <span className="inline-block w-2 h-2 rounded-full bg-green-500" />
-                  接入站点与密钥
-                </p>
+              <div className={editor.group}>
+                <h3>接入站点与密钥</h3>
                 <div className="space-y-3">
                   <div>
                     <label className={labelCls}>模型 ID *</label>
@@ -1128,7 +1136,7 @@ export default function UnifiedModelDialog({
                     <input name="model-provider-secret" autoComplete="new-password" spellCheck={false} aria-label="API 密钥" disabled={Boolean(reuseSourceId)} value={form.api_key} onChange={e => setForm({ ...form, api_key: e.target.value })}
                       type="password" placeholder={apiKeyConfigured ? "已配置；留空保留原密钥" : "sk-xxxxxxxx"}
                       className={inputCls} />
-                    {apiKeyConfigured && <p className="text-xs text-[var(--muted-foreground)] mt-1">原密钥不会返回浏览器；输入新值才会替换</p>}
+                    {apiKeyConfigured && <p className="text-xs text-[var(--muted-foreground)] mt-1">留空保留原密钥。</p>}
                   </div>
 
                   {/* 视频专属: 一键适配 */}
@@ -1137,7 +1145,7 @@ export default function UnifiedModelDialog({
                       <div className="flex items-center gap-3">
                         <button onClick={handleAutoDetect}
                           disabled={isAutoDLH3Selfhost || detecting || !form.api_endpoint || (!form.api_key && !editingModelId) || !form.model_name}
-                          className="px-5 py-2.5 rounded-lg bg-gradient-to-r from-blue-500 to-purple-500 text-white font-bold hover:opacity-90 transition disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2">
+                          className={editor.check}>
                           {detecting ? (
                             <>
                               <svg className="animate-spin w-4 h-4" viewBox="0 0 24 24" fill="none">
@@ -1351,11 +1359,8 @@ export default function UnifiedModelDialog({
 
               {/* 四、视频模型专属: 参数配置 */}
               {form.model_type === "video" && (
-                <details className="bg-orange-500/5 rounded-xl p-4 border border-orange-500/20">
-                  <summary className="text-xs font-bold text-orange-600 mb-3 flex items-center gap-1.5">
-                    <span className="inline-block w-2 h-2 rounded-full bg-orange-500" />
-                    参数配置（视频模型专属）
-                  </summary>
+                <details className={editor.group}>
+                  <summary>视频参数与分辨率定价</summary>
                   <div className="grid grid-cols-4 gap-4">
                     <div>
                       <label className={labelCls}>时长能力</label>
@@ -1391,17 +1396,16 @@ export default function UnifiedModelDialog({
                     <label className="flex items-center gap-1.5 cursor-pointer text-sm">
                       <input type="checkbox" checked={form.supports_image_input}
                         onChange={e => setForm({ ...form, supports_image_input: e.target.checked, requires_image: e.target.checked ? form.requires_image : false })}
-                        className="w-4 h-4 rounded accent-orange-500" />
+                        className="w-4 h-4 rounded accent-[var(--primary)]" />
                       图生视频
                     </label>
                     <label className={`flex items-center gap-1.5 text-sm ${form.supports_image_input ? "cursor-pointer" : "opacity-50"}`}>
                       <input type="checkbox" checked={form.requires_image}
                         disabled={!form.supports_image_input}
                         onChange={e => setForm({ ...form, requires_image: e.target.checked })}
-                        className="w-4 h-4 rounded accent-orange-500" />
+                        className="w-4 h-4 rounded accent-[var(--primary)]" />
                       必须上传图片
                     </label>
-                    <span className="text-sm text-[var(--muted-foreground)]">候选通过真实验证后可发布入池</span>
                   </div>
                   {form.duration_mode === "discrete" && (
                     <div className="mt-4">
@@ -1413,7 +1417,7 @@ export default function UnifiedModelDialog({
                     </div>
                   )}
 
-                  <div className="mt-5 border-t border-orange-500/20 pt-4">
+                  <div className="mt-5 border-t border-[var(--border)] pt-4">
                     <div className="mb-3">
                       <p className="text-sm font-bold text-[var(--foreground)]">分辨率与分档价格</p>
                       <p className="text-xs text-[var(--muted-foreground)] mt-1">勾选两个及以上时，用户端显示分辨率选择；默认档位用于首次进入。</p>
@@ -1422,9 +1426,9 @@ export default function UnifiedModelDialog({
                       {VIDEO_RESOLUTION_CHOICES.map(resolution => {
                         const enabled = form.resolution_options.includes(resolution);
                         return (
-                          <div key={resolution} className={`grid grid-cols-[110px_1fr_1fr_100px] items-center gap-3 rounded-lg border px-3 py-2 ${enabled ? "border-orange-500/35 bg-[var(--background)]" : "border-[var(--border)] bg-[var(--muted)]/10 opacity-70"}`}>
+                          <div key={resolution} className={`grid grid-cols-[110px_1fr_1fr_100px] items-center gap-3 rounded-lg border px-3 py-2 ${enabled ? "border-[var(--input)] bg-[var(--background)]" : "border-[var(--border)] bg-[var(--muted)]/10 opacity-70"}`}>
                             <label className="flex items-center gap-2 text-sm font-semibold">
-                              <input type="checkbox" checked={enabled} className="accent-orange-500"
+                              <input type="checkbox" checked={enabled} className="accent-[var(--primary)]"
                                 onChange={e => {
                                   const options = e.target.checked
                                     ? [...form.resolution_options, resolution]
@@ -1454,7 +1458,7 @@ export default function UnifiedModelDialog({
                               <input type="radio" name="default-video-resolution" disabled={!enabled}
                                 checked={form.default_resolution === resolution}
                                 onChange={() => setForm({ ...form, default_resolution: resolution })}
-                                className="accent-orange-500" />
+                                className="accent-[var(--primary)]" />
                               默认
                             </label>
                           </div>
@@ -1479,14 +1483,11 @@ export default function UnifiedModelDialog({
                   className="mt-3 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 font-mono text-xs text-[var(--foreground)]" />
                 {imageExtraError && <p id="image-extra-config-error" role="alert" className="mt-2 text-xs text-red-600">{imageExtraError}</p>}
               </details>}
-              <details className="bg-orange-500/5 rounded-xl p-4 border border-orange-500/20">
-                <summary className="text-xs font-bold text-orange-500 mb-3 flex items-center gap-1.5">
-                  <span className="inline-block w-2 h-2 rounded-full bg-orange-500" />
-                  管理员备注（仅内部管理员可见）
-                </summary>
+              <details className={editor.group}>
+                <summary>管理员备注</summary>
                 <textarea value={form.admin_notes} onChange={e => setForm({ ...form, admin_notes: e.target.value })}
                   placeholder="填写供应商、计费单位、分档成本、并发边界与运维注意事项；不要粘贴明文令牌"
-                  rows={isAutoDLH3 ? 9 : 2} className="w-full px-3 py-2.5 rounded-lg border bg-[var(--background)] text-[var(--foreground)] focus:ring-2 focus:ring-orange-500 outline-none text-sm resize-y" />
+                  rows={isAutoDLH3 ? 9 : 2} className="w-full px-3 py-2.5 rounded-lg border bg-[var(--background)] text-[var(--foreground)] focus:ring-2 focus:ring-[var(--primary)] outline-none text-sm resize-y" />
                 <p className="mt-1.5 text-xs text-[var(--muted-foreground)]">该字段仅由管理员接口读取，不进入用户端模型列表或视频工作台。</p>
               </details>
 
@@ -1498,21 +1499,17 @@ export default function UnifiedModelDialog({
                     <input type="number" min="0" value={form.sort_order}
                       onChange={e => setForm({ ...form, sort_order: parseInt(e.target.value) || 0 })} className={inputCls} />
                   </div>
-                  <div className="flex items-end pb-2 text-sm text-[var(--muted-foreground)]">候选通过真实验证后可发布入池，按工作台分配展示</div>
+                  <div className="flex items-end pb-2 text-sm text-[var(--muted-foreground)]">发布后按工作台分配展示</div>
                 </div>
               )}
             </>
           )}
         </div>
 
-        {/* ── 底部按钮 ── */}
-        {saveError && <p role="alert" className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">{saveError}</p>}
-        <div className="flex items-center justify-between mt-8 pt-4 border-t">
-          <button onClick={onClose} disabled={saving} className="px-6 py-2.5 rounded-lg border hover:bg-[var(--muted)]/50 transition disabled:opacity-40">
-            取消
-          </button>
-          <div className="flex items-center gap-3">
-            <p className="max-w-xs text-xs text-[var(--muted-foreground)]">保存候选后，预览并验证真实调用。发布后模型即启用，可按需分配到工作台。</p>
+          <footer className={editor.footer}>
+            {saveError && <p role="alert">{saveError}</p>}
+            <div>
+              <Dialog.Close disabled={saving}>取消</Dialog.Close>
             <button disabled={saving || avatarUploading || saveBlocked || (form.model_type === "drawing" && Boolean(imageExtraError))} onClick={() => {
               if (saving || avatarUploading || saveBlocked) return;
               const parsedImageExtra = form.model_type === "drawing" ? parseImageModelExtraConfiguration(imageExtraRaw) : null;
@@ -1711,14 +1708,16 @@ export default function UnifiedModelDialog({
               if (!isEdit && reuseSourceId) saveData.credential_source = reuseSourceId;
               if (isEdit && model?.id) saveData.id = model.id;
               if (isEdit && model?.agent_id) saveData.agent_id = model.agent_id;
-              onSave(preserveUnchangedVideoEditPayload(model, editBaseline.current, form, saveData));
+              const payload = preserveUnchangedVideoEditPayload(model, editBaseline.current, form, saveData);
+              onSave(restoring ? { ...payload, restore_model: true, restore_updated_at: model?.updated_at } : payload);
             }}
-              className="px-8 py-2.5 rounded-lg bg-[var(--primary)] text-white font-bold hover:opacity-90 transition disabled:cursor-not-allowed disabled:opacity-40">
-              {saving ? "正在建立候选…" : saveBlocked ? "请先核对保存结果" : "保存为候选"}
+              className={editor.save}>
+              {saving ? "正在建立候选…" : saveBlocked ? "请先核对保存结果" : restoring ? "提交启用" : "保存为候选"}
             </button>
-          </div>
-        </div>
-      </div>
-    </div>, document.body
+            </div>
+          </footer>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

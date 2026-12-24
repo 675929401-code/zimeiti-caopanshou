@@ -216,7 +216,8 @@ export async function writeNativeReleasePreparation(options, request = getJson) 
       connectAddress: options[`${side}ConnectAddress`], timeoutMs: options.timeoutMs,
       // These original owner endpoints include historical snapshots. Read the
       // largest endpoint alone on each side, and never save its raw response.
-      maxBytes: route === '/api/admin/model-pool-releases' ? 96 * 1024 * 1024 : 8 * 1024 * 1024,
+      maxBytes: route === '/api/admin/model-pool-releases' ? 96 * 1024 * 1024
+        : route === '/api/admin/commerce' ? 32 * 1024 * 1024 : 8 * 1024 * 1024,
     });
     const owner = await read('/api/auth/me');
     if (owner?.status !== 200 || owner.body?.user?.role !== 'admin') throw new Error('NATIVE_RELEASE_OWNER_LOGIN_REQUIRED');

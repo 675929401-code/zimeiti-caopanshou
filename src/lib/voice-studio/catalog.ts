@@ -18,7 +18,7 @@ export function readVoiceCatalog(includeDisabled = false, seedAudioPresetsOnly =
     ...rows.filter(v=>v.category==='模拟真人'&&!officialIds.has(v.speakerId)).map(v=>({...v,tags:parseTags(v.tags)})),
   ];
   const seen = new Set<string>();
-  return candidates.filter(v=>seedAudioPresetsOnly||isChineseVoice(v)).filter(v=>{if(seen.has(v.speakerId))return false;seen.add(v.speakerId);return true;}).map(v=>{
+  return candidates.filter(v=>officialIds.has(v.speakerId)||isChineseVoice(v)).filter(v=>{if(seen.has(v.speakerId))return false;seen.add(v.speakerId);return true;}).map(v=>{
     const row=stored.get(v.speakerId), override=overrides.get(v.speakerId);
     return {...v, id:v.id, adminId:row?.id||v.id, engine:'volcano', isPublic:true,
       name:override?.name??v.name, description:override?.description??v.description,

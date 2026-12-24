@@ -1,0 +1,25 @@
+.cs-agent-skill-selection:has(.cs-agent-sound){flex-wrap:wrap;max-height:min(48dvh,510px);overflow:auto;overscroll-behavior:contain}
+.cs-agent-sound{display:grid;gap:9px;width:100%;min-width:0;padding:5px 2px;font-size:13px;color:#303030;line-height:1.5;text-align:left}
+.cs-agent-sound :is(select,textarea){max-width:100%;min-width:0;border:1px solid #e1e2e5;background:white;color:inherit;font:inherit;border-radius:9px;padding:7px 10px}
+.cs-agent-sound textarea{display:block;box-sizing:border-box;width:100%;margin-top:5px;resize:vertical}
+.cs-agent-sound :is(select,textarea):focus-visible{border-color:#a5b6d0}
+.cs-agent-sound :is(small,p){overflow-wrap:anywhere;margin:0;color:#6a6d74}
+.cs-agent-sound p[role=alert]{color:#b24031}
+.cs-agent-sound .cs-sound-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.cs-agent-sound .cs-sound-line select{flex:1 1 140px;max-width:100%}
+.cs-agent-sound .cs-sound-line :is(label,button),.cs-agent-sound>button,.cs-agent-sound summary{position:relative;display:inline-flex;gap:4px;align-items:center;justify-content:center;min-height:30px;padding:4px 10px;font-weight:500;overflow:hidden;border:1px solid #e2e4e8;border-radius:9px;background:#fff;color:#242424;cursor:pointer}
+.cs-agent-sound .cs-sound-line button:first-of-type{background:#242424;color:white}
+.cs-agent-sound .cs-sound-line :is(button:disabled,label:has(input:disabled)){opacity:.48;cursor:default}
+.cs-agent-sound .cs-sound-line label:focus-within{background:var(--cb-hover,#f2f5f9)}
+.cs-agent-sound .cs-sound-line input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.cs-agent-sound .cs-sound-line a{margin-left:auto;color:#3768bd}
+.cs-agent-sound .vs-audio-media-results{display:grid;gap:8px}
+.cs-agent-sound .vs-audio-media-results :is(audio,video){display:block;width:100%;max-height:200px}
+.cs-agent-sound .vs-audio-media-results>div{display:grid;gap:6px;min-width:0;background:#f7f8fa;border-radius:10px;padding:10px}
+.cs-agent-sound .vs-audio-media-results video{background:#161719;border-radius:7px;object-fit:contain}
+.cs-agent-sound .vs-media-download{justify-self:start;color:#2466b0}
+.cs-agent-sound .vs-media-download:hover{text-decoration:underline}
+.cs-agent-sound .cs-sound-save{display:flex;gap:6px;flex-wrap:wrap}
+.cs-agent-sound .cs-sound-save button{border:1px solid #e1e2e5;border-radius:9px;padding:6px 10px;color:#313337;background:#fff;cursor:pointer}
+.cs-agent-sound .cs-sound-save button:hover:not(:disabled){background:#f3f5f7}
+.cs-agent-sound .cs-sound-save button:disabled{opacity:.65;cursor:default}

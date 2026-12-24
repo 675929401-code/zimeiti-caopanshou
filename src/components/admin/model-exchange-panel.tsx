@@ -7,8 +7,15 @@ import {
   MODEL_EXCHANGE_BYTES, MODEL_EXCHANGE_LIMIT, MODEL_EXCHANGE_SCHEMA,
   portableExchangeRow, readModelExchangeManifest, parseModelExchangeRow, type ExchangeType,
 } from "@/lib/model-exchange";
+import { modelSheetRow, SHEET_HEADERS, type SheetCell } from "@/lib/model-exchange-sheet";
+import { readModelIntake, type IntakeNote } from "@/lib/model-intake-sheet";
+import { compareCollectedModels } from "@/lib/model-intake-compare";
+import { RelayCatalogCheck } from "@/components/admin/relay-catalog-check";
+import { readModelWorkbook, writeCompactModelXlsx, writeModelXlsx, MODEL_XLSX_BYTES } from "@/lib/model-exchange-xlsx";
 import { modelMutationAttempt, type ModelMutationAttempt } from "@/components/admin/model-mutation-request";
 import { formatModelPrice } from "@/lib/model-connection-summary";
+import { modelPriceReview } from "@/lib/model-price-review";
+import { readCompactModelWorkbook } from "@/lib/model-compact-sheet";
 
 type Row = Record<string, unknown> & { model_type: string };
 type PreviewRow = {
@@ -19,7 +26,7 @@ type PreviewRow = {
   protocol?: string;
   status: "ready" | "invalid" | "exists";
   message?: string;
-  pricing?: { input?: unknown; output?: unknown; cache?: unknown; margin?: unknown; cost?: unknown; sell?: unknown; unit?: unknown; resolutionPrices?: unknown };
+  pricing?: { input?: unknown; output?: unknown; cache?: unknown; margin?: unknown; cost?: unknown; sell?: unknown; unit?: unknown; resolutionPrices?: unknown; resolutionCosts?: unknown; referenceCost?: unknown; referenceSale?: unknown; tokenCosts?: Record<string, number>; tokenSales?: Record<string, number> };
 };
 type Preview = { rows: PreviewRow[]; ready: number; canStage: boolean; previewSha256: string };
 type Props = {
@@ -33,8 +40,9 @@ const kindNames = { drawing: "绘图", video: "视频", text: "对话与文本" 
 const action = "inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm hover:bg-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50";
 const unitNames: Record<string, string> = { per_use: "次", per_job: "次", per_second: "秒", output_second: "输出秒", input_output_second: "输入与输出秒", token: "百万 Token" };
 
-function downloadJson(name: string, models: unknown[]) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ schema: MODEL_EXCHANGE_SCHEMA, models }, null, 2) + "\n"], { type: "application/json" }));
+function downloadSheet(name: string, rows: SheetCell[][], notes?: IntakeNote[]) {
+  const bytes = Uint8Array.from(notes ? writeModelXlsx(rows, notes) : writeCompactModelXlsx(rows));
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
@@ -50,17 +58,27 @@ function pricingSummary(row: PreviewRow) {
     const price = (amount: number) => formatModelPrice(amount * costToSale);
     return `每百万 Token 售价 输入 ¥${price(Number(p.input))}、输出 ¥${price(Number(p.output))}、缓存 ¥${price(Math.min(Number(p.cache), Number(p.input)))}，毛利率 ${formatModelPrice(p.margin)}%`;
   }
-  const tiers = p.resolutionPrices && typeof p.resolutionPrices === "object" ? Object.keys(p.resolutionPrices).length : 0;
-  return `成本 ¥${formatModelPrice(p.cost)} · 售价 ¥${formatModelPrice(p.sell)} / ${unitNames[String(p.unit)] || String(p.unit)}${tiers ? ` · ${tiers} 档分辨率` : ""}`;
+  const pairs = modelPriceReview(p);
+  return <div className="grid gap-1 tabular-nums">{pairs.map(({ label, cost, sale, warning }) => (
+    <div key={label} className={warning ? "text-[var(--destructive)]" : undefined}>
+      {label} · 成本 ¥{formatModelPrice(cost)} · 售价 ¥{formatModelPrice(sale)} / {label === "参考图" ? "张" : unitNames[String(p.unit)] || String(p.unit)}
+      {warning && <strong className="ml-1">{warning}</strong>}
+    </div>
+  ))}</div>;
 }
 
 export function ModelExchangePanel({ token, models, activeType, onClose, onStaged }: Props) {
   const [type, setType] = useState(activeType);
-  const [exportPage, setExportPage] = useState(0);
+  const [sourceRows, setSourceRows] = useState<number[]>([]);
+  const [fileInfo, setFileInfo] = useState("");
+  const [videoPricing, setVideoPricing] = useState<Array<{row:number; model:string; unit:string; cost:number}>>([]);
+  const [videoSales, setVideoSales] = useState<Record<number,string>>({});
+  const compactFile = useRef<{name:string; sheets:NonNullable<ReturnType<typeof readModelWorkbook>["compactSheets"]>} | null>(null);
+  const [collectionNotes, setCollectionNotes] = useState<Array<{ row: number; model: string; message: string }>>([]);
   const [sourceId, setSourceId] = useState("");
   const [contents, setContents] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [busy, setBusy] = useState<"preview" | "stage" | null>(null);
+  const [busy, setBusy] = useState<"preview" | "stage" | "file" | "export" | null>(null);
   const [message, setMessage] = useState("");
   const [unknownRequest, setUnknownRequest] = useState("");
   const attempt = useRef<ModelMutationAttempt | null>(null);
@@ -73,23 +91,88 @@ export function ModelExchangePanel({ token, models, activeType, onClose, onStage
   const candidates = available.filter(row => row.credential_source).filter(row =>
     models.some(model => model.model_type === type && `${type}:${model.id}` === row.credential_source && model.is_active !== false && model.is_hidden !== true),
   );
-  const selected = candidates.find(row => row.credential_source === sourceId);
 
-  const exportParts = Math.ceil(available.length / MODEL_EXCHANGE_LIMIT);
-  const exportStart = exportPage * MODEL_EXCHANGE_LIMIT;
-  const exportRows = available.slice(exportStart, exportStart + MODEL_EXCHANGE_LIMIT);
-  const exportCurrent = () => downloadJson(`模型资源-${type}-${exportPage + 1}.json`, exportRows);
+  async function exportCurrent() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy("export");
+    try {
+      const response = await fetch("/api/admin/models?scope=exchange-sheet", { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok || !Array.isArray(data.rows)) throw Error(data.error || "未取得完整模型清单");
+      downloadSheet("模型资源池-中转站.xlsx", data.rows);
+      setMessage("已导出当前中转站模型，共 " + data.rows.length + " 条。");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "导出失败"); }
+    finally { inFlight.current = false; setBusy(null); }
+  }
   const downloadTemplate = () => {
-    if (!selected) return;
-    const config = { ...(selected.api_protocol_config as Record<string, unknown> || {}) };
-    for (const key of ["resolution_prices", "resolution_cost_prices", "token_cost_prices_per_million",
-      "token_sale_prices_per_million", "reference_image_unit_cost", "reference_image_unit_price"]) delete config[key];
-    downloadJson(`模型导入模板-${type}.json`, [{
-      model_type: type, name: "新模型显示名称", model_name: "replace-with-supplier-model-id",
-      provider: selected.provider, api_endpoint: selected.api_endpoint, protocol_type: selected.protocol_type,
-      credential_source: selected.credential_source, api_protocol_config: config,
-    }]);
+    const model = models.find(item => item.model_type === type && type + ":" + item.id === sourceId);
+    const source = model ? modelSheetRow(type, model) : SHEET_HEADERS.map(() => "");
+    const row = source.map((value, index) => [1,2,3,4,5,8,24,25,26,27,28,29,31,32,36].includes(index) ? value : "");
+    row[0] = "待补资料";
+    row[5] ||= type === "video" ? "视频" : type === "drawing" ? "生成／绘图" : "对话";
+    downloadSheet("中转站模型固定模板.xlsx", [row]);
   };
+  function showWorkbook(name: string, parsed: ReturnType<typeof readModelIntake>) {
+    setCollectionNotes([
+      ...parsed.pending.map(item => ({ row: item.row, model: item.name, message: item.fields.join("、") })),
+      ...compareCollectedModels(parsed.comparisons, models),
+    ]);
+    setPreview(null);
+    setSourceRows(parsed.sourceRows);
+    setContents(parsed.sourceRows.length ? JSON.stringify(parsed.manifest) : "");
+    setFileInfo(name + " · " + parsed.sourceRows.length + " 条待导入，" + parsed.archived + " 条仅查阅"
+      + (parsed.pending.length ? "，" + parsed.pending.length + " 条待补资料" : "")
+      + (parsed.comparisons.length ? "，" + parsed.comparisons.length + " 条已核对变更" : ""));
+    if (!parsed.sourceRows.length && !parsed.pending.length && !parsed.comparisons.length) {
+      setMessage(parsed.archived ? "表内模型已存在，可从模型卡片编辑。" : "模板可用，请填入模型后上传。");
+    }
+  }
+  async function readFile(file: File) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy("file");
+    setPreview(null);
+    setContents("");
+    setMessage("");
+    setFileInfo("");
+    setSourceRows([]);
+    setCollectionNotes([]);
+    setVideoPricing([]);
+    setVideoSales({});
+    compactFile.current = null;
+    try {
+      if (/\.xlsx$/i.test(file.name)) {
+        if (file.size > MODEL_XLSX_BYTES) throw Error("Excel 表超过 8 MB");
+        const book = readModelWorkbook(new Uint8Array(await file.arrayBuffer()));
+        if (book.compactSheets) {
+          const parsed=readCompactModelWorkbook(book.compactSheets, models);
+          compactFile.current = { name:file.name, sheets:book.compactSheets };
+          setVideoPricing(parsed.videoPricing);
+          showWorkbook(file.name, parsed);
+        } else showWorkbook(file.name, readModelIntake(book.models, book.prices));
+      } else if (/\.xls$/i.test(file.name)) {
+        throw Error("该文件是旧版 .xls 格式，请另存为 .xlsx 后按原列上传。");
+      } else if (/\.json$/i.test(file.name)) {
+        if (file.size > MODEL_EXCHANGE_BYTES - 1024) throw Error("清单超过 2 MB");
+        setContents(await file.text());
+        setFileInfo(file.name);
+      } else throw Error("请选择 .xlsx 或 .json 文件");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "文件读取失败"); }
+    finally { inFlight.current = false; setBusy(null); }
+  }
+  function applyVideoSales() {
+    const file = compactFile.current;
+    if (!file || inFlight.current) return;
+    inFlight.current = true;
+    setBusy("file");
+    setMessage("");
+    try {
+      const parsed = readCompactModelWorkbook(file.sheets, models, videoSales);
+      if (parsed) showWorkbook(file.name, parsed);
+    } catch (error) { setMessage(error instanceof Error ? error.message : "未能更新视频售价"); }
+    finally { inFlight.current = false; setBusy(null); }
+  }
   const secureSource = type === "text" ? candidates.find(row => row.model_name === "gpt-6-sol" && String(row.api_endpoint).startsWith("https://token.secure-skill.com/"))
     || candidates.find(row => String(row.api_endpoint).startsWith("https://token.secure-skill.com/")) : null;
   const loadSecureIntake = () => {
@@ -101,6 +184,7 @@ export function ModelExchangePanel({ token, models, activeType, onClose, onStage
       ...(Number(secureSource.max_context_tokens) > 0 ? { max_context_tokens: Number(secureSource.max_context_tokens) } : {}),
       cost_markup_percent: 10,
     }));
+    setSourceRows([]); setFileInfo(""); setCollectionNotes([]);
     setContents(JSON.stringify({ schema: MODEL_EXCHANGE_SCHEMA, models: draft }, null, 2));
     setPreview(null);
     setMessage("请填写两款模型的输入、输出和缓存成本，并核对供应商接口与上下文限制。");
@@ -110,7 +194,7 @@ export function ModelExchangePanel({ token, models, activeType, onClose, onStage
     setMessage("");
     let manifest: unknown;
     try {
-      if (new TextEncoder().encode(contents).length > MODEL_EXCHANGE_BYTES - 1024) throw new Error("清单超过 256 KB");
+      if (new TextEncoder().encode(contents).length > MODEL_EXCHANGE_BYTES - 1024) throw new Error("清单超过 2 MB");
       manifest = JSON.parse(contents.replace(/^\uFEFF/u, ""));
       const rows = readModelExchangeManifest(manifest);
       const invalid: PreviewRow[] = [];
@@ -172,46 +256,63 @@ export function ModelExchangePanel({ token, models, activeType, onClose, onStage
 
   return (
     <Dialog open onOpenChange={open => { if (!open && !inFlight.current) onClose(); }}>
-      <DialogContent className="max-h-[92dvh] max-w-4xl overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] p-6">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] p-6 sm:max-w-4xl">
         <DialogTitle>批量导入与导出</DialogTitle>
-        <DialogDescription>导出包含接口、协议、计费字段和凭据引用。上传预检通过后可保存为同一个候选版本。</DialogDescription>
+        <DialogDescription>生图、视频、对话各一表。已接通的分组自动匹配凭据和协议。对话成本按每百万 Token 填写。</DialogDescription>
         <div className="mt-2 flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-4">
-          <select aria-label="模型类型" value={type} onChange={event => { setType(event.target.value as ExchangeType); setSourceId(""); setExportPage(0); }} className={action}>
+          <select aria-label="模型类型" value={type} onChange={event => { setType(event.target.value as ExchangeType); setSourceId(""); }} className={action}>
             {Object.entries(kindNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
-          {exportParts > 1 && <select aria-label="导出卷次" value={exportPage} onChange={event => setExportPage(Number(event.target.value))} className={action}>
-            {Array.from({ length: exportParts }, (_, index) => <option key={index} value={index}>第 {index + 1} 卷</option>)}
-          </select>}
-          <button type="button" className={action} onClick={exportCurrent} disabled={!exportRows.length}><Download size={15} aria-hidden />导出 {exportRows.length} 条</button>
+          <button type="button" className={action} onClick={() => void exportCurrent()} disabled={Boolean(busy || unknownRequest)}><Download size={15} aria-hidden />导出中转站 Excel</button>
           <select aria-label="模板凭据来源" value={sourceId} onChange={event => setSourceId(event.target.value)} className={action + " min-w-52 max-w-80"}>
             <option value="">模板选择已有渠道凭据</option>
             {candidates.map(row => <option key={String(row.credential_source)} value={String(row.credential_source)}>{String(row.name)} · {String(row.protocol_type)}</option>)}
           </select>
-          <button type="button" className={action} disabled={!selected} onClick={downloadTemplate}>下载模板</button>
+          <button type="button" className={action} onClick={downloadTemplate}>下载固定模板</button>
           {secureSource && <button type="button" onClick={loadSecureIntake} disabled={Boolean(busy || unknownRequest)} className={action}>载入 GPT‑6.2 条目</button>}
         </div>
+        <RelayCatalogCheck token={token} onDownload={downloadSheet} />
         <div className="grid gap-3">
           <label className="grid gap-1.5 text-sm font-medium">
             <span className="flex items-center gap-1.5"><FileUp size={15} aria-hidden />上传模型清单</span>
-            <input type="file" accept=".json,application/json" disabled={Boolean(busy || unknownRequest)} onChange={event => {
+            <input type="file" accept=".xlsx,.json" disabled={Boolean(busy || unknownRequest)} onChange={event => {
               const file = event.currentTarget.files?.[0];
-              setPreview(null);
-              if (!file) return;
-              if (file.size > MODEL_EXCHANGE_BYTES - 1024) { setMessage("文件超过 256 KB"); return; }
-              const input = event.currentTarget;
-              void file.text().then(value => { if (input.files?.[0] === file) { setContents(value); setMessage(""); } }).catch(() => setMessage("文件读取失败"));
+              event.currentTarget.value = "";
+              if (file) void readFile(file);
             }} className="text-sm text-[var(--muted-foreground)] file:mr-2 file:rounded-md file:border file:border-[var(--border)] file:bg-[var(--card)] file:px-2 file:py-1" />
           </label>
+          {videoPricing.length > 0 && <div className="space-y-2 rounded-lg border border-[var(--border)] p-3">
+            <p className="text-sm font-medium">补填视频售价</p>
+            {videoPricing.map(item => <label key={item.row} className="flex flex-wrap items-center gap-2 text-sm">
+              <span>{item.model} · 成本 ¥{formatModelPrice(item.cost)}（{item.unit}）</span>
+              <input type="number" min="0" step="any" aria-label={item.model + "售价"} value={videoSales[item.row] ?? ""}
+                onChange={event => {
+                  setPreview(null);
+                  setContents("");
+                  setVideoSales(current => ({ ...current, [item.row]: event.target.value }));
+                }}
+                className="w-32 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1" />
+            </label>)}
+            <button type="button" className={action} disabled={Boolean(busy)} onClick={() => void applyVideoSales()}>更新视频售价</button>
+          </div>}
+          {fileInfo && <p role="status" className="text-sm">{fileInfo}</p>}
+          {!!collectionNotes.length && <details className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm">
+            <summary className="cursor-pointer">待补资料与变更核对（{collectionNotes.length} 条）</summary>
+            <ul className="mt-2 max-h-40 space-y-1 overflow-auto">
+              {collectionNotes.map(item => <li key={item.row}>第 {item.row} 行 {item.model} · {item.message}</li>)}
+            </ul>
+          </details>}
+          <details><summary className="cursor-pointer text-sm">直接填写 JSON</summary>
           <textarea aria-label="模型 JSON 清单" spellCheck={false} rows={5} value={contents} disabled={Boolean(busy || unknownRequest)}
-            onChange={event => { setContents(event.target.value); setPreview(null); setMessage(""); }}
+            onChange={event => { setContents(event.target.value); setSourceRows([]); setFileInfo(""); setCollectionNotes([]); setPreview(null); setMessage(""); }}
             placeholder="也可以粘贴 JSON 模板"
-            className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 font-mono text-sm" />
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 font-mono text-sm" /></details>
           {message && <p role="alert" className="text-sm text-[var(--muted-foreground)]">{message}</p>}
           {preview && <div className="max-h-64 overflow-y-auto rounded-lg border border-[var(--border)]">
             <table className="w-full text-left text-xs">
               <thead className="sticky top-0 bg-[var(--card)]"><tr><th className="px-3 py-2">行</th><th className="px-3 py-2">模型与接口</th><th className="px-3 py-2">预检结果</th></tr></thead>
               <tbody>{preview.rows.map(row => <tr key={row.row} className="border-t border-[var(--border)]">
-                <td className="px-3 py-2">{row.row}</td>
+                <td className="px-3 py-2">{sourceRows[row.row - 1] ?? row.row}</td>
                 <td className="max-w-64 break-words px-3 py-2">{row.name}<span className="block text-[var(--muted-foreground)]">{row.protocol}</span></td>
                 <td className={`px-3 py-2 ${row.status === "invalid" ? "text-[var(--destructive)]" : "text-[var(--muted-foreground)]"}`}>{pricingSummary(row)}</td>
               </tr>)}</tbody>

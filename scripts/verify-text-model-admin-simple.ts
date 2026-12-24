@@ -7,7 +7,7 @@ const dialog = source("src/components/unified-model-dialog.tsx");
 const route = source("src/app/api/admin/models/route.ts");
 
 const formStart = dialog.indexOf("const renderTextModelForm");
-const formEnd = dialog.indexOf("return createPortal", formStart);
+const formEnd = dialog.indexOf("<Dialog.Root", formStart);
 assert.ok(formStart > 0 && formEnd > formStart, "text form boundary missing");
 const textForm = dialog.slice(formStart, formEnd);
 
@@ -61,7 +61,8 @@ assert.ok(route.includes("token_billing_enabled: true"));
 assert.ok(route.includes("input_cost_per_million: Number(fields.input_cost_per_million)"));
 assert.ok(route.includes("cached_cost_per_million: Number(fields.cached_cost_per_million)"));
 assert.ok(route.includes("updateFields.billing_mode = \"token\""));
-assert.ok(route.includes("updateFields.cost_per_use = 0"));
+assert.ok(route.includes("if (fields.cost_per_use !== undefined) updateFields.cost_per_use = fields.cost_per_use;"));
+assert.ok(!route.includes("updateFields.cost_per_use = 0;"), "editing unrelated fields must preserve the per-call price");
 
 console.log(JSON.stringify({
   verifier: "text-model-admin-simple",

@@ -30,7 +30,7 @@ for(const effect of effects)effect.cleanup?.();state.length=0;effects.length=0;s
 item={taskId:'polling',status:'completed',posterUrl:'/api/video/thumbnail/polling?media_ticket=initial'};render();tree=render();find(tree,'img').props.onError();render();
 await advance(15000);item={...item,posterUrl:'/api/video/thumbnail/polling?media_ticket=poll-15s'};render();assert.equal(requests,0);
 await advance(14999);assert.equal(requests,0);await advance(1);item={...item,posterUrl:'/api/video/thumbnail/polling?media_ticket=poll-30s'};render();tree=render();assert.equal(requests,1,'15-second polling must not postpone the 30-second retry');assert.equal(find(tree,'img').props.src,'/api/video/thumbnail/owned?media_ticket=fresh-1');
-const labelSource=source.slice(source.indexOf('function deliveryLabel'),source.indexOf('function namedDownloadUrl'))+'\nglobalThis.label = deliveryLabel;';
+const labelSource=source.slice(source.indexOf('function deliveryLabel'),source.indexOf('function downloadUrl'))+'\nglobalThis.label = deliveryLabel;';
 const labels={globalThis:{}};
 vm.runInNewContext(ts.transpileModule(labelSource,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,labels);
 for(const deliveryState of ['saving','failed','saved']){
@@ -40,4 +40,4 @@ for(const deliveryState of ['saving','failed','saved']){
 assert.match(labels.globalThis.label({deliveryState:'saving',mediaAvailable:true}),/立即播放/);
 assert.match(labels.globalThis.label({deliveryState:'expired',mediaAvailable:false}),/已到期/);
 const report={ok:true,tests:8,checks:['signed poster replaced every 15 seconds cannot reset the scheduled 30-second retry','image failure retries with visible replacement after 30/60/90 second waits','fourth image failure stops automatic requests with explicit fallback','ordinary rerenders never issue infinite thumbnail retries','same component generating to completed receives new signed poster','loaded cover stays stable when history polling re-signs its ticket','unavailable media overrides intermediate cache playback and download claims','expired cache keeps its explicit deadline label'],realNetworkCalls:0,modelCalls:0};
-fs.writeFileSync('.codex-evidence/storyboard-history-20261023/cover-recovery-report.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));
+fs.writeFileSync(process.env.VIDEO_COVER_REPORT || '.codex-evidence/storyboard-history-20261023/cover-recovery-report.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));

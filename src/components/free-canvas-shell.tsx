@@ -371,7 +371,7 @@ export function FreeCanvasShell({ expectedShowcaseId }: { expectedShowcaseId?: s
       read("图片模型", "/api/cover-models?surface=free-canvas", "models", value => { images = (value.models as unknown[]).map(normalizePublicCanvasImageModel).filter((model): model is CoverModel => model !== null); updateDefaults(); }),
       read("视频模型", "/api/video/models?surface=free-canvas", "models", value => { videos = (value.models as unknown[]).map(normalizePublicCanvasVideoModel).filter((model): model is VideoModel => model !== null); updateDefaults(); }),
       read("通道状态", "/api/bridge/runtime-config", "runtime", value => { runtime = value.config as PublicRuntimeConfig; updateDefaults(); }),
-      read("音色", "/api/voice/list?limit=500&page=1", "voices", value => setVoiceOptions(((value.data as { voices: unknown[] }).voices).map(normalizeCanvasVoiceOption).filter((voice): voice is CanvasVoiceOption => voice !== null))),
+      read("音色", "/api/voice/list?limit=1000&page=1", "voices", value => setVoiceOptions(((value.data as { voices: unknown[] }).voices).map(normalizeCanvasVoiceOption).filter((voice): voice is CanvasVoiceOption => voice !== null))),
       read("语音价格", "/api/voice/pricing", "pricing", value => setVoicePricing((value.data as unknown[]).map(normalizeCanvasVoicePricing).filter((pricing): pricing is CanvasVoicePricing => pricing !== null))),
     ]);
     return () => { active = false; controller.abort(); };

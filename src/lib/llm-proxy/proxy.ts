@@ -120,10 +120,24 @@ export class LLMProxy {
     // 构建请求体（统一 OpenAI 格式）
     const body: Record<string, unknown> = useClaudeMessages
       ? buildClaudeMessagesBody(request, apiBase, model, true, this.config.thinkingStrategy)
-      : buildOpenAiBody(request, apiBase, model, true, includeUsage, this.config.outputTokenField);
+      : buildOpenAiBody(request, apiBase, model, true, includeUsage, this.config);
 
+    const allowClaudeSummary = requestedClaudeSummary(body);
     const headers = providerHeaders(this.config, useClaudeMessages);
     const serializedBody = JSON.stringify(body);
+    const STREAM_READ_TIMEOUT = 60_000;
+    const openingReadTimeout = this.config.longDirectorOpening ? 15 * 60_000 : STREAM_READ_TIMEOUT;
+    // A long storyboard can pause between scenes even after delivery begins.
+    // Keep the short deadline once the provider has sent its finish marker.
+    const contentReadTimeout = this.config.longDirectorOpening ? 5 * 60_000 : STREAM_READ_TIMEOUT;
+    // Undici otherwise ends a quiet response after five minutes. Override
+    // only this request and keep the existing proxy, connector and pool.
+    // The read loop owns the phase-specific deadlines.
+    const connection = this.config.longDirectorOpening
+      ? { dispatcher: chatConnectionOptions.dispatcher.compose(dispatch =>
+          (options, handler) => dispatch({ ...options, headersTimeout: openingReadTimeout + 5_000,
+            bodyTimeout: openingReadTimeout + 5_000 }, handler)) }
+      : chatConnectionOptions;
 
     const encoder = new TextEncoder();
 
@@ -155,7 +169,9 @@ export class LLMProxy {
 
         const abortController = new AbortController();
         const fetchStartedAt = Date.now();
-        const timeoutMs = timeout * 1000;
+        // A relay may buffer even the headers until the model starts.
+        // This deadline ends at headers and never runs across active output.
+        const timeoutMs = this.config.longDirectorOpening ? openingReadTimeout : timeout * 1000;
         let timeoutFired = false;
         const timeoutId = setTimeout(() => {
           timeoutFired = true;
@@ -165,7 +181,7 @@ export class LLMProxy {
         let fetchResponse: Response;
         try {
           fetchResponse = await fetch(url, {
-            ...chatConnectionOptions,
+            ...connection,
             method: "POST",
             headers,
             body: serializedBody,
@@ -295,6 +311,8 @@ export class LLMProxy {
       return upstreamStreamError(payload, diagnostics);
     };
     let fullContent = "";
+    let thinkingActivityReported = false;
+    const claudeSummaryBlocks = new Set<number>();
     let fullReasoning = "";
     let firstChunkReceived = false;
     let upstreamCompleted = false;
@@ -305,7 +323,12 @@ export class LLMProxy {
     let nativeUsageObserved = false;
     let nativeTerminalEmitted = false;
     const nativeUsageFieldsPresent = new Set<string>();
-    const STREAM_READ_TIMEOUT = 60_000;
+    // Relay ping frames can keep the TCP connection open even for a stalled
+    // job. Count real generation, including private thinking, without sending
+    // private text to the browser.
+    const trackGeneration = this.config.longDirectorOpening === true;
+    let lastProgressAt = trackGeneration ? Date.now() : 0;
+    const progress = () => { if (trackGeneration) lastProgressAt = Date.now(); };
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         let controllerClosed = false;
@@ -353,8 +376,33 @@ export class LLMProxy {
               nativeStopReason = typeof parsed.delta.stop_reason === "string" && ANTHROPIC_STOP_REASONS.has(parsed.delta.stop_reason)
                 ? parsed.delta.stop_reason : null;
             }
+            const thinkingBlock = parsed.type === "content_block_start"
+              && (parsed.content_block?.type === "thinking" || parsed.content_block?.type === "redacted_thinking");
+            const thinkingDelta = parsed.type === "content_block_delta" && parsed.delta?.type === "thinking_delta";
+            if (thinkingBlock || thinkingDelta) progress();
+            if (!thinkingActivityReported && !fullContent && (thinkingBlock || thinkingDelta)) {
+              thinkingActivityReported = true;
+              callbacks?.onThinkingActivity?.();
+            }
+            if (allowClaudeSummary) {
+              let summary = "";
+              if (thinkingBlock && parsed.content_block.type === "thinking" && Number.isInteger(parsed.index)) {
+                claudeSummaryBlocks.add(parsed.index);
+                summary = typeof parsed.content_block.thinking === "string" ? parsed.content_block.thinking : "";
+              } else if (thinkingDelta && claudeSummaryBlocks.has(parsed.index) && typeof parsed.delta.thinking === "string") {
+                summary = parsed.delta.thinking;
+              } else if (parsed.type === "content_block_stop") {
+                claudeSummaryBlocks.delete(parsed.index);
+              }
+              if (summary) {
+                fullReasoning += summary;
+                callbacks?.onReasoning?.(summary);
+                enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: summary }, finish_reason: null }] })}\n\n`));
+              }
+            }
             const converted = convertClaudeStreamEvent(parsed);
             if (converted.content) {
+              progress();
               fullContent += converted.content;
               callbacks?.onContent?.(converted.content);
               enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: converted.content }, finish_reason: null }] })}\n\n`));
@@ -374,14 +422,16 @@ export class LLMProxy {
             return;
           }
           const choice = parsed.choices?.[0];
-          if (choice?.finish_reason != null) upstreamCompleted = true;
+          if (choice?.finish_reason != null && !upstreamCompleted) { upstreamCompleted = true; progress(); }
           const delta = choice?.delta;
           if (typeof delta?.content === "string") {
+            if (delta.content) progress();
             fullContent += delta.content;
             callbacks?.onContent?.(delta.content);
           }
           const reasoning = delta?.reasoning_content || delta?.reasoning;
           if (typeof reasoning === "string") {
+            if (reasoning) progress();
             fullReasoning += reasoning;
             callbacks?.onReasoning?.(reasoning);
           }
@@ -396,7 +446,11 @@ export class LLMProxy {
             const result = await Promise.race([
               upstreamReader.read(),
               new Promise<never>((_, reject) => {
-                timer = setTimeout(() => reject(new LlmStreamReadError("idle_deadline_exceeded")), STREAM_READ_TIMEOUT);
+                const idleMs = upstreamCompleted ? STREAM_READ_TIMEOUT
+                  : fullContent.length === 0 ? openingReadTimeout : contentReadTimeout;
+                const remaining = trackGeneration ? idleMs - Math.max(0, Date.now() - lastProgressAt) : idleMs;
+                if (remaining <= 0) return reject(new LlmStreamReadError("idle_deadline_exceeded"));
+                timer = setTimeout(() => reject(new LlmStreamReadError("idle_deadline_exceeded")), remaining);
               }),
             ]).finally(() => { if (timer) clearTimeout(timer); });
             if (result.done) {
@@ -455,7 +509,7 @@ export class LLMProxy {
 
     const body: Record<string, unknown> = useClaudeMessages
       ? buildClaudeMessagesBody(request, apiBase, model, false, this.config.thinkingStrategy)
-      : buildOpenAiBody(request, apiBase, model, false, false, this.config.outputTokenField);
+      : buildOpenAiBody(request, apiBase, model, false, false, this.config);
 
     const headers = providerHeaders(this.config, useClaudeMessages);
 
@@ -485,7 +539,7 @@ export class LLMProxy {
           // Fetch resolves at headers. Keep the same abort deadline active
           // until the body is fully consumed, including a stalled JSON body.
           const data = await response.json();
-          if (useClaudeMessages) return normalizeClaudeMessageResponse(data, model);
+          if (useClaudeMessages) return normalizeClaudeMessageResponse(data, model, requestedClaudeSummary(body));
           const usage = readChatTokenUsage(data.usage);
           const content = data.choices?.[0]?.message?.content || "";
           const reasoning = data.choices?.[0]?.message?.reasoning_content || data.choices?.[0]?.message?.reasoning || undefined;
@@ -538,23 +592,35 @@ export class LLMProxy {
 // ═══════════════════════════════════════════════════════════════
 // 全局单例（系统内共享，减少配置开销）
 // ═══════════════════════════════════════════════════════════════
-export function openAIThinkingOptions(request: Pick<ChatRequest, "enable_thinking">, apiBase: string, model: string) {
+type OpenAiChatOptions = Pick<ProxyConfig, "thinkingStrategy" | "thinkingEfforts" | "outputTokenField">;
+
+export function openAIThinkingOptions(request: Pick<ChatRequest, "enable_thinking">, apiBase: string, model: string, options?: OpenAiChatOptions) {
+  const enabled = request.enable_thinking;
+  if (typeof enabled !== "boolean") return {};
+  if (options?.thinkingStrategy === "thinking_type") {
+    return { thinking: { type: enabled ? "enabled" : "disabled" } };
+  }
+  if (options?.thinkingStrategy === "reasoning_effort" && options.thinkingEfforts) {
+    return { reasoning_effort: enabled ? options.thinkingEfforts.enabled : options.thinkingEfforts.disabled };
+  }
   let nativeDeepSeek = false;
   let lconaiOpenAiModel = false;
+  let nativeOpenAi = false;
   try {
     const host = new URL(apiBase).hostname.toLowerCase();
     nativeDeepSeek = host === "api.deepseek.com";
+    nativeOpenAi = host === "api.openai.com";
     lconaiOpenAiModel = (host === "n.lconai.com" || host === "s.lconai.com") && /^gpt-/iu.test(model);
   } catch { /* Non-URL configuration is validated by the caller. */ }
-  if (nativeDeepSeek && /^deepseek-v4-/iu.test(model) && typeof request.enable_thinking === "boolean") {
-    return { thinking: { type: request.enable_thinking ? "enabled" : "disabled" } };
+  if (nativeDeepSeek && /^deepseek-(?:flash$|v4-)/iu.test(model)) {
+    return { thinking: { type: enabled ? "enabled" : "disabled" } };
   }
   // LConAI's OpenAI Chat Completions contract documents `reasoning_effort`
   // only for o-series models. `enable_thinking` is not part of that contract,
   // so GPT aliases such as gpt-6.1-sol must use the provider default instead
   // of receiving a relay-specific, undocumented boolean.
-  if (lconaiOpenAiModel) return {};
-  return request.enable_thinking ? { enable_thinking: true } : {};
+  if (lconaiOpenAiModel || nativeOpenAi) return {};
+  return enabled ? { enable_thinking: true } : {};
 }
 
 function openAIOutputTokenOptions(request: Pick<ChatRequest, "max_tokens">, model: string, configuredField?: ProxyConfig["outputTokenField"]): Record<string, number> {
@@ -635,6 +701,10 @@ function claudeThinkingOptions(
   }
   if (strategy === "provider_default") return {};
   if (strategy === "adaptive_low") return { thinking: { type: "adaptive" }, output_config: { effort: "low" } };
+  if (strategy === "adaptive_summarized") {
+    // Some native relays require provider defaults when the user opts out.
+    return request.enable_thinking === true ? { thinking: { type: "adaptive", display: "summarized" } } : {};
+  }
   if (request.enable_thinking !== false) return {};
   try {
     const host = new URL(apiBase).hostname.toLowerCase();
@@ -688,15 +758,15 @@ function buildOpenAiBody(
   model: string,
   stream: boolean,
   includeUsage = false,
-  outputTokenField?: ProxyConfig["outputTokenField"],
+  options?: OpenAiChatOptions,
 ): Record<string, unknown> {
   return {
     model,
     messages: request.messages,
     stream,
-    ...openAIOutputTokenOptions(request, model, outputTokenField),
+    ...openAIOutputTokenOptions(request, model, options?.outputTokenField),
     ...(shouldSendTemperature(request, apiBase, model) ? { temperature: request.temperature } : {}),
-    ...openAIThinkingOptions(request, apiBase, model),
+    ...openAIThinkingOptions(request, apiBase, model, options),
     ...(request.response_format ? { response_format: request.response_format } : {}),
     ...(request.tools ? { tools: request.tools } : {}),
     ...(request.tool_choice !== undefined ? { tool_choice: request.tool_choice } : {}),
@@ -753,7 +823,12 @@ function convertClaudeStreamEvent(data: Record<string, unknown>): {
   return converted;
 }
 
-function normalizeClaudeMessageResponse(data: Record<string, unknown>, model: string): ProxyResult {
+function requestedClaudeSummary(body: Record<string, unknown>): boolean {
+  const thinking = body.thinking as { type?: string; display?: string } | undefined;
+  return thinking?.type === "adaptive" && thinking.display === "summarized";
+}
+
+function normalizeClaudeMessageResponse(data: Record<string, unknown>, model: string, allowSummary: boolean): ProxyResult {
   const contentItems = Array.isArray(data.content) ? data.content : [];
   const content = contentItems
     .map((item) => {
@@ -762,6 +837,9 @@ function normalizeClaudeMessageResponse(data: Record<string, unknown>, model: st
       return part.type === "text" && typeof part.text === "string" ? part.text : "";
     })
     .join("");
+  const summary = allowSummary
+    ? contentItems.filter(part => part?.type === "thinking" && typeof part.thinking === "string").map(part => part.thinking).join("")
+    : "";
   const fields = data.usage as Record<string, unknown> | undefined;
   const usage = fields && Object.hasOwn(fields, "input_tokens") && Object.hasOwn(fields, "output_tokens") ? normalizeClaudeUsage(fields) : undefined;
   const raw = {
@@ -772,7 +850,7 @@ function normalizeClaudeMessageResponse(data: Record<string, unknown>, model: st
     choices: [
       {
         index: 0,
-        message: { role: "assistant", content },
+        message: { role: "assistant", content, ...(summary.trim() ? { reasoning_content: summary } : {}) },
         finish_reason: data.stop_reason || "stop",
       },
     ],
@@ -786,7 +864,7 @@ function normalizeClaudeMessageResponse(data: Record<string, unknown>, model: st
       : undefined,
   };
 
-  return { content, usage, model: String(data.model || model), raw };
+  return { content, ...(summary.trim() ? { reasoning_content: summary } : {}), usage, model: String(data.model || model), raw };
 }
 
 export function getLLMProxy(config?: Partial<ProxyConfig>): LLMProxy {

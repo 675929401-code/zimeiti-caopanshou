@@ -321,9 +321,18 @@ export async function handleSkillChat(
         let secondReasoning = "";
         let secondUsage: { prompt_tokens: number; completion_tokens: number; cached_tokens: number; cache_write_tokens?: number } | null = null;
         const bufferedAnswerChunks: Uint8Array[] = [];
+        let analysisReported = false;
+        let hasAnswerText = false;
+        const reportAnalysis = () => {
+          if (analysisReported || hasAnswerText) return;
+          analysisReported = true;
+          safeEnqueue(sseData(JSON.stringify({ type: "generation_progress", phase: "thinking", activity: true })));
+        };
         const secondStream = await proxy.chatStream(secondRequest, {
           onContent: (text) => {
             secondContent += text;
+            if (!hasAnswerText && !text.trim()) return;
+            hasAnswerText = true;
             const now = Date.now();
             if (lastProgressAt === 0 || now - lastProgressAt >= 800 || secondContent.length - lastProgressChars >= 240) {
               safeEnqueue(sseData(JSON.stringify({
@@ -336,7 +345,11 @@ export async function handleSkillChat(
               lastProgressChars = secondContent.length;
             }
           },
-          onReasoning: (text) => { secondReasoning += text; },
+          onThinkingActivity: reportAnalysis,
+          onReasoning: (text) => {
+            secondReasoning += text;
+            if (text.trim()) reportAnalysis();
+          },
           onUsage: (usage) => { secondUsage = usage; },
         });
 
@@ -356,7 +369,7 @@ export async function handleSkillChat(
           },
           async close() {
             for (const event of decoder.finish()) bufferEvent(event.data);
-            if (!secondContent) {
+            if (!hasAnswerText) {
               safeEnqueue(sseData(JSON.stringify({
                 error: "技能整合模型未返回内容",
                 code: "LLM_EMPTY_RESPONSE",

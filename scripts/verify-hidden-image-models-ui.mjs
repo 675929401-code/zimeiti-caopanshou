@@ -165,7 +165,7 @@ async function run() {
     async function openDialog(id, reload = false) {
       if (reload) await page.reload({ waitUntil: 'load' }); else if (!page.url().startsWith(origin + '/admin')) await page.goto(origin + '/admin?tab=models', { waitUntil: 'load' });
       await page.getByRole('button', { name: /绘图模型/ }).filter({ hasNotText: '添加' }).first().click();
-      const card = page.locator(`[data-model-id="${id}"]`); await card.getByRole('button', { name: '真实生成验证', exact: true }).click();
+      const card = page.locator(`[data-model-id="${id}"]`); await card.locator('[data-model-more]').click(); await page.locator('[data-model-validate]').click();
       const dialog = page.getByTestId('admin-image-validation-dialog'); await dialog.waitFor();
       await page.waitForFunction(() => { const dialog = document.querySelector('[data-testid="admin-image-validation-dialog"]'); return Boolean(dialog?.querySelector('[data-testid="image-validation-form"],[data-testid="image-validation-attempt"],[role="alert"]')); }, null, { timeout: 35000 });
       return dialog;

@@ -67,7 +67,7 @@ const executable = ts.transpileModule(`${definitions.join("\n")}\n({ submitCallb
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-type Scenario = "disconnect" | "timeout" | "502" | "503" | "504" | "invalid-json" | "empty-result" | "queued-result"
+type Scenario = "gateway-failed" | "gateway-unavailable" | "gateway-timeout-wrapped" | "gateway-with-task" | "disconnect" | "timeout" | "502" | "503" | "504" | "invalid-json" | "empty-result" | "queued-result"
   | "poll-401" | "poll-403" | "poll-404" | "success";
 async function exercise(scenario: Scenario, strict: boolean) {
   let posts = 0;
@@ -103,6 +103,10 @@ async function exercise(scenario: Scenario, strict: boolean) {
       if (scenario === "disconnect") throw new TypeError("simulated connection reset after request write");
       if (scenario === "timeout") throw new DOMException("simulated timeout after request write", "TimeoutError");
       if (["502", "503", "504"].includes(scenario)) return Response.json({ error: { message: "fixture gateway failure" } }, { status: Number(scenario) });
+      if (scenario === "gateway-failed") return Response.json({ error: { message: "Upstream request failed" } }, { status: 502 });
+      if (scenario === "gateway-unavailable") return Response.json({ message: "Upstream service temporarily unavailable" }, { status: 503 });
+      if (scenario === "gateway-timeout-wrapped") return Response.json({ error: { code: "bad_response_status_code", message: "504 Gateway Timeout" } }, { status: 502 });
+      if (scenario === "gateway-with-task") return Response.json({ task_id: "task-accepted", error: { code: "invalid_request_error", message: "Upstream request failed" } }, { status: 502 });
       if (scenario === "invalid-json") return new Response("{broken response", { status: 200 });
       if (scenario === "queued-result") return Response.json({ id: "fixture-queued", status: "queued" });
       if (acceptedAsyncTask) return Response.json({ task_id: "fixture-accepted-task", status: "queued" });
@@ -391,8 +395,17 @@ async function exerciseAuditedProtocols() {
 }
 
 async function main() {
+  const classify = runInNewContext(ts.transpileModule(definitions.filter(source =>
+    /^function (?:hasImageUpstreamAcceptanceSignal|explicitImageProviderRejection)\(/u.test(source)).join("\n")
+    + "\nexplicitImageProviderRejection;", { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, {});
+  const wrapped = (message: string) => JSON.stringify({ error: { code: "bad_response_status_code", message } });
+  assert.equal(classify(502, wrapped("403 Forbidden"))?.providerConfirmedRejection, true);
+  assert.equal(classify(502, wrapped("504 Gateway Timeout")), null);
+  assert.equal(classify(503, JSON.stringify({ message: "no available compatible accounts" }))?.code, "IMAGE_UPSTREAM_ACCOUNT_UNAVAILABLE");
+  assert.equal(classify(502, JSON.stringify({ error: { code: "invalid_api_key", message: "invalid API key" } }))?.providerConfirmedRejection, true);
+  assert.equal(classify(502, JSON.stringify({ accepted: true, error: { code: "invalid_api_key", message: "invalid API key" } })), null);
   const results = [];
-  for (const scenario of ["disconnect", "timeout", "502", "503", "504", "invalid-json", "empty-result", "queued-result", "poll-401", "poll-403", "poll-404", "success"] as Scenario[]) {
+  for (const scenario of ["gateway-failed", "gateway-unavailable", "gateway-timeout-wrapped", "gateway-with-task", "disconnect", "timeout", "502", "503", "504", "invalid-json", "empty-result", "queued-result", "poll-401", "poll-403", "poll-404", "success"] as Scenario[]) {
     for (const strict of [false, true]) results.push(await exercise(scenario, strict));
   }
   const protocolCoverage = await exerciseAuditedProtocols();

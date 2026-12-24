@@ -226,6 +226,7 @@ try {
 
   report.pages.push(await openAdmin(page, "models"));
   await page.getByRole("button", { name: /对话模型/u }).click();
+  await page.getByRole("button", { name: "调整模型排序" }).click();
   const targetCard = page.locator(`[data-model-id="${targetFirst.id}"]`);
   await targetCard.waitFor({ state: "visible" });
   await targetCard.locator('button[title^="置顶"]').click();
@@ -243,6 +244,7 @@ try {
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: /对话模型/u }).click();
+  await page.getByRole("button", { name: "调整模型排序" }).click();
   report.order.refreshedFirstId = await page.locator("[data-model-card]").first().getAttribute("data-model-id");
   assert.equal(String(report.order.refreshedFirstId), String(targetFirst.id), "MODEL_ORDER_REFRESH_PERSISTENCE_FAILED");
   const persistedScreenshot = path.join(evidenceDir, "models-order-after-refresh.png");
@@ -255,6 +257,7 @@ try {
   await page.getByText("排序已发布，刷新页面仍会保持", { exact: true }).waitFor({ state: "visible", timeout: 30_000 });
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: /对话模型/u }).click();
+  await page.getByRole("button", { name: "调整模型排序" }).click();
   report.order.restoredFirstId = await page.locator("[data-model-card]").first().getAttribute("data-model-id");
   const restoredModels = await readModels();
   const restoredOrderIds = restoredModels.filter((entry) => entry.model_type === "text")

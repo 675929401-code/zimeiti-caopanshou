@@ -1,20 +1,18 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import Image from "next/image";
 import heroFilmFrame from "@/assets/landing/editorial/hero-output.webp";
-import liveRouteShot from "@/assets/landing/editorial/route-window-light.webp";
-import loginCover from "@/assets/landing/mobile-creator-cover.webp";
+import liveRouteShot from "@/assets/landing/editorial/method-presenter.webp";
 import { LandingIndustryScripts } from "./landing-industry-scripts";
+import { OrbitalStage } from "./orbital-stage";
 import { useLandingPanelWheel } from "./use-landing-panel-wheel";
+import { RIDER_COPY } from "@/lib/landing-example";
 import heroStoryboard from "@/assets/landing/editorial/hero-cycle-board.webp";
-import projectWalk from "@/assets/landing/editorial/case-city-walk.webp";
 import loginArtwork from "@/assets/landing/creator-desk.webp";
 import merchantWorkflow from "@/assets/landing/editorial/audience-brand-studio.webp";
-import nativeShot from "@/assets/landing/editorial/route-generated.webp";
-import animationShot from "@/assets/landing/editorial/route-animation-kite.webp";
+import nativeShot from "@/assets/landing/editorial/method-speaker.webp";
+import animationShot from "@/assets/landing/editorial/method-kite.webp";
 import creatorWorkflow from "@/assets/landing/editorial/audience-creators.webp";
-import { usePhoneViewport } from "@/hooks/use-phone-viewport";
 import {
   ArrowRight,
   Bot,
@@ -35,12 +33,12 @@ import {
   Sparkles,
   Users,
   Video,
-  Workflow,
+  Plus,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { PHONE_VIEWPORT } from "@/lib/themes";
 import { UserThemeSwitcher } from "@/components/user-theme-switcher";
-import { PrismaticScene } from "./prismatic-scene";
 import { BrandContactButton } from "@/components/brand-contact-panel";
 import { FeatureErrorBoundary } from "@/components/feature-error-boundary";
 import { handlePlatformBrandLogoError, platformBrandAssetUrl, platformBrandLogoUrl, usePlatformBranding } from "@/hooks/use-platform-branding";
@@ -48,18 +46,37 @@ import "./soft-white-landing.css";
 import "./operating-home-v2.css";
 import "./landing-login-themes.css";
 import "./landing-spatial.css";
-import "./landing-editorial.css";
 import "./landing-continuity.css";
-import "./landing-sections.css";
+import "./landing-orbit.css";
 
-const LoginForm = dynamic(() => import("@/components/login-form").then(module => ({ default: module.LoginForm })), {
-  ssr: false,
-  loading: () => <div className="swh-login-loading" role="status">正在加载登录面板…</div>,
-});
+function DrawerLogin() {
+  const [Form, setForm] = useState<typeof import("@/components/login-form").LoginForm | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    import("@/components/login-form").then(
+      module => { if (active) setForm(() => module.LoginForm); },
+      () => { if (active) setFailed(true); },
+    );
+    return () => { active = false; };
+  }, [attempt]);
+  if (Form) return <Form embedded showEmailRecovery />;
+  return failed ? (
+    <div className="swh-login-loading" role="alert">
+      登录面板加载失败，请检查网络。
+      <button type="button" className="swh-inline-action" onClick={() => {
+        setFailed(false);
+        setAttempt(value => value + 1);
+      }}>重新加载</button>
+    </div>
+  ) : <div className="swh-login-loading" role="status">正在加载登录面板…</div>;
+}
 
 type SoftWhiteLandingProps = {
   showLogin: boolean;
   onLoginClick: () => void;
+  onStartExample: () => void;
   onLoginIntent: () => void;
   onCloseLogin: () => void;
 };
@@ -84,26 +101,23 @@ const projectExampleSteps = [
   {
     number: "01",
     phase: "输入",
-    title: "从路线素材里挑一个拍摄角度",
-    detail: "把滨水步道的路书、沿途机位和参考作品收进同一个项目，先定这条视频讲什么。",
-    artifacts: ["路线素材", "受众与拍摄角度", "3 个可拍选题"],
-    outcome: "得到 3 个可拍选题",
+    title: "写下你脑海里的画面",
+    detail: "雨刚停，一位穿红衣的骑手冲过隧道。路面的倒影从冷蓝变成亮红。",
+    outcome: "把人物、地点和光线写清楚",
   },
   {
     number: "02",
-    phase: "制作",
-    title: "从选题推进到镜头",
-    detail: "用天桥开场、沿河跟拍和终点眺望，把一条路线口播拆成现场能拍的镜头。",
-    artifacts: ["口播脚本", "封面方向", "镜头清单"],
-    outcome: "形成一份可制作的素材包",
+    phase: "分镜",
+    title: "把骑行过程拆成三个镜头",
+    detail: "先拍车轮驶过积水，再从背后跟拍骑手转弯，最后拉远，露出整条隧道。",
+    outcome: "分镜图和提示词可送到视频创作台",
   },
   {
     number: "03",
-    phase: "交付",
-    title: "让成片能继续使用",
-    detail: "配音、视频任务和下载结果回到作品历史。",
-    artifacts: ["配音文件", "成片与封面", "作品历史"],
-    outcome: "下次从已有资产继续",
+    phase: "成片",
+    title: "对照分镜检查动作和颜色",
+    detail: "预览骑手穿过光带的画面，检查转弯是否连贯。下载满意的片段，再到剪辑台调整顺序和时长。",
+    outcome: "在作品历史里找回已保存的视频",
   },
 ] as const;
 
@@ -112,8 +126,8 @@ const productionModes = [
     icon: Users,
     title: "真人表达",
     image: liveRouteShot,
-    imageAlt: "创作者用白色反光板给窗边的人像补光，展示实拍手法",
-    purpose: "把经验讲具体，让观众看见可信的人。",
+    imageAlt: "暖阳照进工作室，身着深绿衬衫的创作者面对相机微笑",
+    purpose: "用一段真实演示，讲清自己的经验。",
     audience: "个人 IP、知识讲解与品牌创作者",
     delivery: "账号策略、口播脚本、镜头提示与产品演示",
     flow: ["确定表达", "完成脚本", "辅助拍摄"],
@@ -123,7 +137,7 @@ const productionModes = [
     title: "动画叙事",
     image: animationShot,
     imageAlt: "定格动画里的小孩穿着雨衣跑上纸艺山坡，追一只红色风筝",
-    purpose: "用角色的行动把一个故事讲明白。",
+    purpose: "让角色带着观众走进故事。",
     audience: "知识故事、青少年内容与剧情账号",
     delivery: "角色设定、故事节拍、分镜提示与配音方案",
     flow: ["设定角色", "拆解分镜", "生成镜头"],
@@ -135,7 +149,7 @@ const productionModes = [
     imageAlt: "薄荷绿音箱悬在一圈水花中央的商品广告示意",
     purpose: "给商品造出实拍难以完成的镜头。",
     audience: "商品展示、创意广告与批量内容",
-    delivery: "素材绑定、提示词、生图视频、配音与任务记录",
+    delivery: "参考素材、画面提示词、生成片段与配音",
     flow: ["绑定素材", "选择模型", "生成视频"],
   },
 ] as const;
@@ -151,99 +165,159 @@ const platformModules = [
 ] as const;
 
 const navItems = [
-  ["生产路线", "swh-production"],
-  ["制作案例", "swh-industry-scripts"],
+  ["创作流程", "swh-project"],
+  ["制作方式", "swh-production"],
+  ["脚本案例", "swh-industry-scripts"],
   ["适合谁", "swh-business"],
 ] as const;
 
-const heroPhrases = ["推进到完整成片", "沉淀为可用资产", "让内容持续生长"] as const;
-
-function HeroHeadline({ paused }: { paused: boolean }) {
-  const [phraseIndex, setPhraseIndex] = useState(0);
-
-  useEffect(() => {
-    const motion = window.matchMedia("(prefers-reduced-motion: no-preference) and (min-width: 641px)");
-    let timer = 0;
-    function syncRotation() {
-      window.clearInterval(timer);
-      if (motion.matches && !document.hidden && !paused) {
-        timer = window.setInterval(() => setPhraseIndex(index => (index + 1) % heroPhrases.length), 6200);
-      }
-    }
-
-    motion.addEventListener("change", syncRotation);
-    document.addEventListener("visibilitychange", syncRotation);
-    syncRotation();
-    return () => {
-      window.clearInterval(timer);
-      motion.removeEventListener("change", syncRotation);
-      document.removeEventListener("visibilitychange", syncRotation);
-    };
-  }, [paused]);
-
+function ProjectPreview({ onStartExample }: Pick<SoftWhiteLandingProps, "onStartExample">) {
+  const [step, setStep] = useState(0);
+  const current = projectExampleSteps[step];
   return (
-    <span className="swh-title-line swh-title-accent" data-testid="swh-typewriter" data-full-text={heroPhrases[phraseIndex]}>
-      <span key={phraseIndex} className="swh-hero-phrase" aria-hidden="true">{heroPhrases[phraseIndex]}</span>
-      <span className="sr-only">{heroPhrases.join("，")}</span>
-    </span>
+    <section className="lf-panel lf-project" id="swh-project" data-swh-panel aria-labelledby="lf-story">
+      <div className="lf-wrap">
+        <div className="lf-split">
+          <figure className="lf-reel" data-testid="landing-project-art">
+            <Image key={step} src={step === 1 ? heroStoryboard : heroFilmFrame} alt={step === 1 ? "雨夜骑行的镜头参考和分镜草图" : "红衣骑手穿过隧道的光带"}
+              sizes="(max-width: 760px) 92vw, (max-width: 1600px) 49vw, 820px" />
+            {step === 0 && <blockquote>{RIDER_COPY.split("\n").map(line => <p key={line}>{line}</p>)}</blockquote>}
+            <figcaption>雨夜骑行 <span>{["原文", "分镜草图", "成片画面"][step]}</span></figcaption>
+          </figure>
+          <div>
+            <p className="lf-label"><i aria-hidden="true" />创作流程</p>
+            <h2 id="lf-story">雨夜骑行，拍出速度感</h2>
+            <div className="lf-options" role="group" aria-label="选择创作阶段">
+              {projectExampleSteps.map(({ number, phase }, index) =>
+                <button type="button" key={phase} aria-pressed={step === index} aria-controls="swh-project-outcome" onClick={() => setStep(index)}>
+                  <small>{number}</small>{phase}
+                </button>)}
+            </div>
+            <div id="swh-project-outcome" aria-live="polite">
+              <h3>{current.title}</h3>
+              <p>{current.detail}</p>
+              <span><Check size={15} />{current.outcome}</span>
+            </div>
+            <button className="lf-link" type="button" onClick={onStartExample}>用案例开始排版 <ArrowRight size={17} /></button>
+          </div>
+        </div>
+        <ul className="lf-modules" id="swh-modules" aria-label="创作工具">
+          {platformModules.map(([label, Icon]) => <li key={label}><Icon size={18} />{label}</li>)}
+        </ul>
+      </div>
+    </section>
   );
 }
 
-function ProjectPreview() {
-  const [step, setStep] = useState({ index: 0, expanded: true });
-  const current = projectExampleSteps[step.index];
-
+function Production() {
+  const [open, setOpen] = useState<number | null>(null);
+  const gallery = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const cards = gallery.current;
+    if (!cards || !("IntersectionObserver" in window)) return;
+    const root = cards.closest(".lf-home");
+    const inset = root?.querySelector("header")?.offsetHeight ?? 0;
+    // Cards share a row on desktop, but enter the viewport separately on phones.
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.intersectionRatio >= .35) entry.target.setAttribute("data-in-view", "");
+        else if (!entry.isIntersecting) entry.target.removeAttribute("data-in-view");
+      }
+    }, { root, rootMargin: `-${inset}px 0px 0px`, threshold: [0, .35] });
+    for (const button of cards.children) observer.observe(button);
+    return () => observer.disconnect();
+  }, []);
   return (
-    <div className="swh-loop-float-shell" data-testid="swh-project-card-motion">
-      <div className="swh-loop swh-prism-panel" aria-label="内容项目推进示例">
-        <div className="swh-project-reel-copy">
-          <div className="swh-loop-heading swh-preview-heading">
-            <div className="swh-preview-copy">
-              <div className="swh-loop-kicker"><span aria-hidden="true" /><strong>项目示例</strong></div>
-              <strong>一条城市漫游视频，怎么走到交付</strong>
-              <p>用一段滨水步道，走完从路线选题到成片归档。</p>
-            </div>
-          </div>
-          <ol className="swh-project-example">
-            {projectExampleSteps.map(({ number, phase }, index) => (
-              <li key={number}>
-                <button type="button" className="swh-example-trigger"
-                  aria-expanded={step.expanded && step.index === index}
-                  aria-controls="swh-project-outcome"
-                  onClick={() => setStep(previous => ({
-                    index,
-                    expanded: index !== previous.index || !previous.expanded,
-                  }))}>
-                  <span>{phase}</span><ChevronDown size={16} aria-hidden="true" />
-                </button>
-              </li>
-            ))}
-          </ol>
-          <div id="swh-project-outcome" className="swh-project-outcome" data-expanded={step.expanded} inert={!step.expanded}>
-            <div className="swh-project-outcome-clip" aria-live="polite">
-              <div key={current.phase} className="swh-project-outcome-card">
-                <strong>{current.title}</strong>
-                <p>{current.detail}</p>
-                <span className="swh-example-outcome"><Check size={14} aria-hidden="true" />{current.outcome}</span>
-                <ul className="swh-project-assets" aria-label={current.phase + "阶段示例产物"}>
-                  {current.artifacts.map(artifact => <li key={artifact}>{artifact}</li>)}
-                </ul>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div className="swh-project-visual">
-          <figure className="swh-project-reel-art" data-testid="landing-project-art">
-            <Image src={projectWalk} alt="两位背包客沿城市滨水步道前行" sizes="(max-width: 820px) 85vw, (max-width: 1500px) 43vw, 670px" />
-            <figcaption>示例项目 · 滨水步道漫游</figcaption>
-          </figure>
+    <section className="lf-panel lf-production" id="swh-production" data-swh-panel aria-labelledby="lf-method">
+      <div className="lf-wrap">
+        <p className="lf-label"><i aria-hidden="true" />制作方式</p>
+        <h2 id="lf-method">找到适合你的拍法</h2>
+        <div ref={gallery} className="lf-triptych">
+          {productionModes.map(({ icon: Icon, title, image, imageAlt, purpose, audience, delivery, flow }, index) =>
+            <button type="button" key={title} aria-expanded={open === index} onClick={() => setOpen(open === index ? null : index)}
+              onPointerMove={event => {
+                if (event.pointerType !== "mouse") return;
+                const card = event.currentTarget;
+                const rect = card.getBoundingClientRect();
+                card.style.setProperty("--spot-x", (event.clientX - rect.left) + "px");
+                card.style.setProperty("--spot-y", (event.clientY - rect.top) + "px");
+              }}>
+              <Image src={image} alt={imageAlt} unoptimized
+                onLoad={event => event.currentTarget.setAttribute("data-ready", "")} />
+              <span className="lf-toggle"><Plus size={20} /></span>
+              <span className="lf-method-copy">
+                <Icon size={25} />
+                <strong>{title}</strong>
+                <span>{purpose}</span>
+                <span className="lf-detail" aria-hidden={open !== index}>
+                  <span>
+                    <span>{audience}</span>
+                    <span>{delivery}</span>
+                    <b>{flow.join(" → ")}</b>
+                  </span>
+                </span>
+              </span>
+            </button>)}
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
-export function SoftWhiteLanding({ showLogin, onLoginClick, onLoginIntent, onCloseLogin }: SoftWhiteLandingProps) {
+const scenarios = [
+  {
+    label: "创作者与内容团队",
+    title: "把这一期拍成一个系列",
+    body: "挑好一个选题，先写口播，再给每句话配上镜头。下一期开拍时，从作品历史找回上次的封面和素材，延续熟悉的风格。",
+    image: creatorWorkflow, alt: "创作者在桌上排列一组山间旅拍的照片",
+    steps: ["确定选题", "撰写脚本", "制作分镜", "复用素材"],
+  },
+  {
+    label: "品牌与电商团队",
+    title: "一件商品，拍出不同角度",
+    body: "一件风衣，上班穿什么样，遇到风又是什么样？从顾客的问题出发，先拍全身穿搭，再补上衣料和走动的细节。",
+    image: merchantWorkflow, alt: "服装团队在摄影棚里拍摄风衣上身效果",
+    steps: ["整理问题", "选择商品图", "设计场景", "对比成片"],
+  },
+];
+
+function Audience() {
+  const [choice, setChoice] = useState(0);
+  const item = scenarios[choice];
+  return (
+    <section className="lf-panel lf-audience" id="swh-business" data-swh-panel aria-labelledby="lf-for">
+      <div className="lf-wrap lf-split">
+        <div>
+          <p className="lf-label"><i aria-hidden="true" />适合谁</p>
+          <div className="lf-options" role="group" aria-label="选择创作场景">
+            {scenarios.map(({ label }, index) => <button type="button" key={label} aria-pressed={choice === index} onClick={() => setChoice(index)}>{label}</button>)}
+          </div>
+          <div aria-live="polite">
+            <h2 id="lf-for">{item.title}</h2>
+            <p>{item.body}</p>
+            <ol>{item.steps.map(step => <li key={step}>{step}</li>)}</ol>
+          </div>
+        </div>
+        <figure><Image key={choice} src={item.image} alt={item.alt} sizes="(max-width: 760px) 92vw, (max-width: 1600px) 46vw, 790px" /></figure>
+      </div>
+    </section>
+  );
+}
+
+export function SoftWhiteLanding({ showLogin, onLoginClick, onStartExample, onLoginIntent, onCloseLogin }: SoftWhiteLandingProps) {
+  // The public cover and its dialogs share the selected platform theme.
+  // Restore the app's phone-only palette as soon as this route unmounts.
+  useLayoutEffect(() => {
+    const phone = window.matchMedia(PHONE_VIEWPORT);
+    const root = document.documentElement;
+    const showPlatformColors = () => root.removeAttribute("data-phone-soft-white");
+    showPlatformColors();
+    phone.addEventListener("change", showPlatformColors);
+    return () => {
+      phone.removeEventListener("change", showPlatformColors);
+      root.toggleAttribute("data-phone-soft-white", phone.matches);
+    };
+  }, []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [drawerRetained, setDrawerRetained] = useState(false);
   useEffect(() => {
@@ -277,7 +351,6 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onLoginIntent, onClo
       document.removeEventListener("keydown", dismissEscape);
     };
   }, [menuOpen]);
-  const phone = usePhoneViewport();
   const platformBranding = usePlatformBranding();
   const platformName = platformBranding.brand.name
     || (platformBranding.displayScope === "white_label" ? "品牌服务" : "自媒体操盘手");
@@ -300,7 +373,7 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onLoginIntent, onClo
     "--swh-title-end": accent,
   } as CSSProperties;
   const homeRef = useRef<HTMLDivElement>(null);
-  useLandingPanelWheel(homeRef, showLogin);
+  useLandingPanelWheel(homeRef, showLogin || menuOpen);
   const dialogRef = useRef<HTMLElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const copyResetRef = useRef<number | null>(null);
@@ -317,7 +390,7 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onLoginIntent, onClo
     previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const previousOverflowY = home.style.overflowY;
     home.style.overflowY = "hidden";
-    const backgroundRegions = Array.from(home.querySelectorAll<HTMLElement>(".swh-header, main, .swh-footer, .phone-login-cover"));
+    const backgroundRegions = Array.from(home.querySelectorAll<HTMLElement>(".lf-header, main"));
     backgroundRegions.forEach((region) => {
       region.setAttribute("inert", "");
       region.setAttribute("aria-hidden", "true");
@@ -366,30 +439,6 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onLoginIntent, onClo
     };
   }, [onCloseLogin, showLogin]);
 
-  useEffect(() => {
-    const home = homeRef.current;
-    if (!home) return;
-
-    const targets = Array.from(home.querySelectorAll<HTMLElement>("[data-swh-reveal]"));
-    home.classList.add("swh-motion-ready");
-
-    if (!("IntersectionObserver" in window)) {
-      targets.forEach((target) => target.classList.add("is-visible"));
-      return;
-    }
-
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return;
-        entry.target.classList.add("is-visible");
-        observer.unobserve(entry.target);
-      });
-    }, { root: home, rootMargin: "0px 0px -9%", threshold: 0.1 });
-
-    targets.forEach((target) => observer.observe(target));
-    return () => observer.disconnect();
-  }, [phone]);
-
   useEffect(() => () => {
     if (copyResetRef.current != null) window.clearTimeout(copyResetRef.current);
   }, []);
@@ -418,176 +467,89 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onLoginIntent, onClo
   };
 
   const scrollTo = (id: string) => {
+    setMenuOpen(false);
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     document.getElementById(id)?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
   };
 
   return (
-    <div ref={homeRef} className="soft-white-home" style={brandStyle} data-testid="soft-white-premium-home" data-theme-synced-home="true" data-landing-version="v2">
-      <section className="phone-login-cover" aria-labelledby="phone-cover-name">
-        <div className="phone-login-illustration" aria-hidden="true">
-          <Image src={loginCover} alt="" unoptimized decoding="async" />
-        </div>
-        <div className="phone-login-brand">
-          <span className="phone-login-mark">{platformLogoUrl
-            ? <img src={platformLogoUrl} alt="" onError={event => handlePlatformBrandLogoError(event, platformBranding)} />
-            : <Bot size={36} aria-hidden="true" />}</span>
-          <h1 id="phone-cover-name">{platformName}</h1>
-          <p>登录应用广场，找到你的智能体。</p>
-        </div>
-        <button type="button" onClick={onLoginClick}>登录平台 <ArrowRight size={18} aria-hidden="true" /></button>
-      </section>
-      {!phone && <>
-      <PrismaticScene paused={showLogin} />
-      <header ref={headerRef} className="swh-header" data-menu-open={menuOpen}>
-        <a className="swh-brand" href="#swh-top" aria-label={`${platformName}首页`}>
-          <span className="swh-brand-mark">{platformLogoUrl
+    <div ref={homeRef} className="soft-white-home lf-home" style={brandStyle} data-testid="soft-white-premium-home" data-theme-synced-home="true" data-landing-version="v2">
+      <form hidden id="swh-start" action="/" method="get" onSubmit={event => {
+        event.preventDefault();
+        setMenuOpen(false);
+        onLoginClick();
+      }}>
+        <input type="hidden" name="login" value="1" />
+      </form>
+      <header ref={headerRef} className="lf-header" data-menu-open={menuOpen}>
+        <a className="lf-brand" href="#swh-top" onClick={event => { event.preventDefault(); scrollTo("swh-top"); }} aria-label={`${platformName}首页`}>
+          <span className="lf-brand-mark">{platformLogoUrl
             ? <img src={platformLogoUrl} alt="" onError={(event) => handlePlatformBrandLogoError(event, platformBranding)} />
             : <span aria-hidden="true">{platformName.slice(0, 1)}</span>}</span>
           <span><strong>{platformName}</strong><small>{platformSlogan}</small></span>
         </a>
-        <nav id="swh-site-navigation" className="swh-nav" aria-label="首页导航">
-          {navItems.map(([label, id]) => <button key={id} onClick={() => { setMenuOpen(false); scrollTo(id); }}>{label}</button>)}
+        <nav id="swh-site-navigation" className="lf-nav" aria-label="首页导航">
+          {navItems.map(([label, id]) => <button key={id} type="button" onClick={() => scrollTo(id)}>{label}</button>)}
         </nav>
-        <div className="swh-header-actions">
-          <button ref={menuButton} type="button" className="swh-menu-toggle" aria-label="首页栏目" aria-expanded={menuOpen} aria-controls="swh-site-navigation" onClick={() => setMenuOpen(open => !open)}>
+        <div className="lf-header-actions">
+          <button ref={menuButton} type="button" className="lf-menu-toggle" aria-label="首页栏目" aria-expanded={menuOpen} aria-controls="swh-site-navigation" onClick={() => setMenuOpen(open => !open)}>
             {menuOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
           <UserThemeSwitcher />
-          <BrandContactButton className="swh-contact-entry"><span className="swh-contact-label">联系我们</span></BrandContactButton>
-          <button className="swh-login-button" onPointerEnter={onLoginIntent} onFocus={onLoginIntent} onClick={() => { setMenuOpen(false); onLoginClick(); }}>登录平台 <ArrowRight size={15} /></button>
+          <BrandContactButton className="lf-contact-entry"><span className="lf-contact-label">联系我们</span></BrandContactButton>
+          <button className="lf-login-button" type="submit" form="swh-start" onPointerEnter={onLoginIntent} onFocus={onLoginIntent}>登录平台 <ArrowRight size={15} /></button>
         </div>
       </header>
 
-      <main>
-        <section className="swh-hero swh-editorial-hero" id="swh-top" data-swh-panel>
-          <div className="swh-editorial-shots">
-            <div className="swh-reel-shot swh-reel-shot-live" data-testid="landing-creator-shot">
-              <Image src={heroFilmFrame} alt="红衣骑手穿过雨夜隧道的成片画面" loading="eager" sizes="(max-width: 1100px) 180px, 286px" />
-              <span>成片画面</span>
-            </div>
-            <div className="swh-reel-shot swh-reel-shot-animation" data-testid="landing-animation-shot">
-              <Image src={heroStoryboard} alt="桌上排开的隧道骑行分镜照片和草稿" loading="eager" sizes="(max-width: 1100px) 180px, 300px" />
-              <span>分镜准备</span>
-            </div>
-          </div>
-          <div className="swh-hero-copy">
-            <h1>
-              <span className="swh-title-line">把一个内容想法</span>
-              <HeroHeadline paused={showLogin} />
-            </h1>
-            <p className="swh-lead">从账号定位、选题文案到分镜、配音与视频，在一个平台完成策划与制作。</p>
-            <div className="swh-hero-actions">
-              <button type="button" className="swh-primary-action" onClick={() => scrollTo("swh-industry-scripts")}>看制作案例 <ArrowRight size={17} /></button>
-              <button className="swh-secondary-action" onClick={() => scrollTo("swh-production")}>查看生产系统 <ChevronDown size={17} /></button>
-            </div>
-            <dl className="swh-facts" aria-label="平台结构">
-              <div><dt>1</dt><dd>套项目上下文</dd></div>
-              <div><dt>3</dt><dd>种生产路线</dd></div>
-              <div><dt>7</dt><dd>个生产环节</dd></div>
-            </dl>
-          </div>
-
-        </section>
-
-        <section className="swh-section swh-project-panel" id="swh-project" aria-label="项目示例" data-swh-panel>
-          <div className="swh-project-reel">
-            <ProjectPreview />
-          </div>
-          <div className="swh-module-rail" id="swh-modules" aria-label="已接入的内容生产模块" data-swh-reveal>
-            <div className="swh-module-rail-label"><Workflow size={16} /><span>一套系统，串起七类生产能力</span></div>
-            <div className="swh-module-rail-items">
-              {platformModules.map(([label, Icon]) => <span key={label}><Icon size={15} />{label}</span>)}
-            </div>
-          </div>
-        </section>
-
-        <section className="swh-section swh-production" id="swh-production" data-swh-reveal data-swh-panel>
-          <div className="swh-section-heading swh-heading-row">
-            <div><p>三条生产路线</p><h2>选对呈现方式，<span className="swh-section-emphasis">再把每一步做到位</span></h2></div>
-            <span>真人适合建立信任，动画擅长承载叙事，AI 原生视频便于快速试验和批量表达。路线各有侧重，素材与任务仍在同一项目里推进。</span>
-          </div>
-          <div className="swh-production-grid">
-            {productionModes.map(({ icon: Icon, title, image, imageAlt, purpose, audience, delivery, flow }) => <article key={title}>
-              <div className="swh-production-art">
-                <Image src={image} alt={imageAlt} sizes="(max-width: 720px) 85vw, 400px" />
-                <span className="swh-production-icon" aria-hidden="true"><Icon size={20} /></span>
-              </div>
-              <h3>{title}</h3>
-              <p className="swh-production-purpose">{purpose}</p>
-              <dl><div><dt>适用对象</dt><dd>{audience}</dd></div><div><dt>交付内容</dt><dd>{delivery}</dd></div></dl>
-              <div className="swh-production-flow" aria-label={`${title}流程`}>
-                {flow.map((step, index) => <span key={step}>{step}{index < flow.length - 1 && <i />}</span>)}
-              </div>
-            </article>)}
-          </div>
-        </section>
-
+      <main className="lf-main">
+        <OrbitalStage suspended={showLogin} onLoginIntent={onLoginIntent} onExample={() => scrollTo("swh-project")} />
+        <ProjectPreview onStartExample={onStartExample} />
+        <Production />
         <LandingIndustryScripts />
-
-        <section className="swh-section swh-business" id="swh-business" data-swh-reveal data-swh-panel>
-          <div className="swh-section-heading swh-heading-row">
-            <div><p>适合谁</p><h2>从持续表达，<span className="swh-section-emphasis">到用内容经营生意</span></h2></div>
-            <span>创作者关心稳定产出与作品质量，商家关心获客、信任与成交。两类目标，共用一套可持续的内容生产底座。</span>
-          </div>
-          <div className="swh-business-grid">
-            <article>
-              <div className="swh-business-art">
-                <Image src={creatorWorkflow} alt="内容团队在工作桌上排列连续镜头的照片" sizes="(max-width: 720px) 85vw, 560px" />
-              </div>
-              <p className="swh-audience-goal">稳定产出作品</p>
-              <h3>创作者与内容团队</h3>
-              <p>先建立清晰的账号表达，再串联选题、脚本、封面、分镜、声音和视频，把持续更新变成可执行的流程。</p>
-              <ul><li>选题持续有来源</li><li>多种内容形态</li><li>项目与作品留痕</li></ul>
-            </article>
-            <article>
-              <div className="swh-business-art">
-                <Image src={merchantWorkflow} alt="线上服装品牌团队在摄影棚为风衣拍摄上身效果" sizes="(max-width: 720px) 85vw, 560px" />
-              </div>
-              <p className="swh-audience-goal">用作品回答客户问题</p>
-              <h3>线上品牌与内容电商</h3>
-              <p>围绕产品价值与客户问题持续生产内容，让素材、案例、任务和结果在同一项目里反复复用。</p>
-              <ul><li>产品与客户洞察</li><li>获客内容持续生产</li><li>素材与案例复用</li></ul>
-            </article>
-          </div>
-        </section>
-
-        <section className="swh-section swh-contact" id="swh-contact" data-swh-reveal data-swh-panel>
-          <div className="swh-contact-copy">
-            <p className="swh-kicker"><span /> 联系我们</p>
-            <h2>项目遇到问题，<br /><span className="swh-section-emphasis">直接联系平台</span></h2>
-            <p>{primaryContactQr || secondaryContactQr || platformBranding.brand.contact?.wechat || platformBranding.brand.contact?.phone || platformBranding.brand.contact?.email ? '咨询时可附上项目名称或截图，方便客服了解情况。' : '暂未提供公开联系方式，请稍后再试。'}</p>
-            <div className="swh-contact-list">
-              {platformBranding.brand.contact?.name && <span><MessageCircle size={17} /><small>联系人</small><strong>{platformBranding.brand.contact.name}</strong></span>}
-              {platformBranding.brand.contact?.wechat && <span><QrCode size={17} /><small>微信</small><strong>{platformBranding.brand.contact.wechat}</strong></span>}
-              {platformBranding.brand.contact?.phone && <span><Phone size={17} /><small>电话</small><strong>{platformBranding.brand.contact.phone}</strong></span>}
-              {platformBranding.brand.contact?.email && <span><Mail size={17} /><small>邮箱</small><strong>{platformBranding.brand.contact.email}</strong></span>}
+        <Audience />
+        <section className="lf-panel lf-contact" id="swh-contact" data-swh-panel>
+          <div className="lf-wrap">
+            <div className="lf-end">
+              <p className="lf-label"><i aria-hidden="true" />开始创作</p>
+              <h2>下一帧，由你来写</h2>
+              <button type="submit" form="swh-start" className="lf-action" onPointerEnter={onLoginIntent} onFocus={onLoginIntent}>登录开始创作 <ArrowRight size={18} /></button>
             </div>
-            {platformBranding.brand.contact?.wechat && <button type="button" className="swh-contact-copy-button" onClick={() => void copyWechat()}><Copy size={15} />{wechatCopied ? "已复制微信号" : "复制微信号"}</button>}
-            {wechatCopyError && <p role="status">未能复制，请选中微信号手动复制。</p>}
-          </div>
-          <div className="swh-contact-visual" aria-label="联系二维码">
-            {(primaryContactQr || secondaryContactQr) && <p className="swh-contact-qr-instruction"><QrCode size={17} aria-hidden="true" />微信扫码，或点击查看联系方式</p>}
-            {primaryContactQr || secondaryContactQr ? <div className="swh-contact-qr-grid" data-single={!(primaryContactQr && secondaryContactQr)}>
-              {primaryContactQr && <figure>{contactQrFailures.includes(primaryContactQr) ? <p role="status">二维码暂时无法加载</p> : <BrandContactButton className="swh-contact-qr-open"><img src={primaryContactQr} alt="微信联系二维码 1" onError={() => setContactQrFailures(items => [...items, primaryContactQr])} /></BrandContactButton>}<figcaption>{platformBranding.brand.contact?.name || "平台客服"}</figcaption></figure>}
-              {secondaryContactQr && <figure>{contactQrFailures.includes(secondaryContactQr) ? <p role="status">二维码暂时无法加载</p> : <BrandContactButton className="swh-contact-qr-open"><img src={secondaryContactQr} alt="微信联系二维码 2" onError={() => setContactQrFailures(items => [...items, secondaryContactQr])} /></BrandContactButton>}<figcaption>备用联系方式</figcaption></figure>}
-            </div> : <div className="swh-contact-placeholder"><QrCode size={48} /><strong>联系支持</strong><span>暂无可用二维码</span></div>}
-          </div>
-          <footer className="swh-footer" id="swh-footer" data-swh-reveal>
-            <div className="swh-footer-brand">
-              {platformLogoUrl && <img src={platformLogoUrl} alt="" loading="lazy" onError={event => handlePlatformBrandLogoError(event, platformBranding)} />}
-              <div><strong>{platformName}</strong><span>{platformSlogan}</span></div>
+            <div className="lf-support">
+              <div className="lf-contact-copy">
+                <h3>联系我们</h3>
+                <p>{primaryContactQr || secondaryContactQr || platformBranding.brand.contact?.wechat || platformBranding.brand.contact?.phone || platformBranding.brand.contact?.email ? '遇到问题时，附上项目名称或截图，方便我们帮你排查。' : '暂未提供公开联系方式，请稍后再试。'}</p>
+                <div className="lf-contact-list">
+                  {platformBranding.brand.contact?.name && <span><MessageCircle size={17} /><small>联系人</small><strong>{platformBranding.brand.contact.name}</strong></span>}
+                  {platformBranding.brand.contact?.wechat && <span><QrCode size={17} /><small>微信</small><strong>{platformBranding.brand.contact.wechat}</strong></span>}
+                  {platformBranding.brand.contact?.phone && <span><Phone size={17} /><small>电话</small><strong>{platformBranding.brand.contact.phone}</strong></span>}
+                  {platformBranding.brand.contact?.email && <span><Mail size={17} /><small>邮箱</small><strong>{platformBranding.brand.contact.email}</strong></span>}
+                </div>
+                {platformBranding.brand.contact?.wechat && <button type="button" className="lf-contact-copy-button" onClick={() => void copyWechat()}><Copy size={15} />{wechatCopied ? "已复制微信号" : "复制微信号"}</button>}
+                {wechatCopyError && <p role="status">未能复制，请选中微信号手动复制。</p>}
+              </div>
+              <div className="lf-contact-visual" aria-label="联系二维码">
+                {(primaryContactQr || secondaryContactQr) && <p className="lf-contact-qr-instruction"><QrCode size={17} aria-hidden="true" />微信扫码，或点击查看联系方式</p>}
+                {primaryContactQr || secondaryContactQr ? <div className="lf-contact-qr-grid" data-single={!(primaryContactQr && secondaryContactQr)}>
+                  {primaryContactQr && <figure>{contactQrFailures.includes(primaryContactQr) ? <p role="status">二维码暂时无法加载</p> : <BrandContactButton className="lf-contact-qr-open"><img src={primaryContactQr} alt="微信联系二维码 1" onError={() => setContactQrFailures(items => [...items, primaryContactQr])} /></BrandContactButton>}<figcaption>{platformBranding.brand.contact?.name || "平台客服"}</figcaption></figure>}
+                  {secondaryContactQr && <figure>{contactQrFailures.includes(secondaryContactQr) ? <p role="status">二维码暂时无法加载</p> : <BrandContactButton className="lf-contact-qr-open"><img src={secondaryContactQr} alt="微信联系二维码 2" onError={() => setContactQrFailures(items => [...items, secondaryContactQr])} /></BrandContactButton>}<figcaption>备用联系方式</figcaption></figure>}
+                </div> : <div className="lf-contact-placeholder"><QrCode size={48} /><strong>联系支持</strong><span>暂无可用二维码</span></div>}
+              </div>
             </div>
-            <nav aria-label="页尾导航">
-              {navItems.map(([label, id]) => <button type="button" key={id} onClick={() => scrollTo(id)}>{label}</button>)}
-            </nav>
-            <button type="button" className="swh-footer-top" onClick={() => scrollTo("swh-top")}>
-              返回顶部 <ChevronDown size={17} aria-hidden="true" />
-            </button>
-          </footer>
+            <footer className="lf-footer" id="swh-footer">
+              <div className="lf-footer-brand">
+                {platformLogoUrl && <img src={platformLogoUrl} alt="" loading="lazy" onError={event => handlePlatformBrandLogoError(event, platformBranding)} />}
+                <div><strong>{platformName}</strong><span>{platformSlogan}</span></div>
+              </div>
+              <nav aria-label="页尾导航">
+                {navItems.map(([label, id]) => <button type="button" key={id} onClick={() => scrollTo(id)}>{label}</button>)}
+              </nav>
+              <button type="button" className="lf-footer-top" onClick={() => scrollTo("swh-top")}>
+                返回顶部 <ChevronDown size={17} aria-hidden="true" />
+              </button>
+            </footer>
+          </div>
         </section>
       </main>
-      </>}
 
       {(showLogin || drawerRetained) && <>
         <button type="button" className="swh-login-backdrop" data-state={showLogin ? "open" : "closed"} aria-hidden="true" tabIndex={-1} onClick={onCloseLogin} />
@@ -601,7 +563,7 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onLoginIntent, onClo
             </div>
             <h2 id="swh-login-title">回到{platformBranding.brand.shortName || platformName}</h2><p id="swh-login-description">{platformBranding.brand.welcomeMessage || "继续你的项目、任务与作品记录。"}</p></div>
           <FeatureErrorBoundary moduleName="登录面板" variant="inline">
-            <LoginForm embedded />
+            <DrawerLogin />
           </FeatureErrorBoundary>
         </aside>
       </>}

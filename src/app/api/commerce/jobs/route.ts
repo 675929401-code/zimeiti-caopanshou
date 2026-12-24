@@ -1,4 +1,5 @@
 import { after } from 'next/server';
+import {removeRecent} from '../../../../commerce/server/recent-history';
 import { requireIdentity, sameOrigin } from '../../../../commerce/server/auth';
 import { authorizeCurrentCommerceIdentity } from '../../../../commerce/server/main-account-access';
 import {
@@ -10,6 +11,7 @@ import {
   reconcileJobBilling,
 } from '../../../../commerce/server/jobs';
 import { retakeSegment, zeroCostRollingFixtureEnabled } from '../../../../commerce/server/rolling-video';
+import {workspaceOwnerKey} from '../../../../commerce/components/commerce-agent/workspace-storage';
 import { confirmCommerceQuote } from '../../../../commerce/server/quotes';
 import { errorResponse, json } from '../../../../commerce/server/http';
 
@@ -36,7 +38,10 @@ export async function POST(request: Request) {
   try {
     sameOrigin(request);
     const user = requireIdentity(request);
+    if(request.headers.has('x-commerce-owner-key')&&request.headers.get('x-commerce-owner-key')!==workspaceOwnerKey(user.id))
+      return json({error:'登录账号已变化，请先回原账号查原任务。'},403);
     const body = await request.json();
+    if(body.action==='remove-recent')return json(removeRecent(user.id,body.id));
 
     // Recovery and reconciliation operate only on the original task. They
     // remain available after membership expiry so a completed provider result
@@ -46,7 +51,7 @@ export async function POST(request: Request) {
       return json({ job: publicJob(value) });
     }
     if (body.action === 'reconcile-billing') {
-      const value = await reconcileJobBilling(String(body.id || ''), user.id);
+      const value = await reconcileJobBilling(String(body.id || ''), user.id, false, 'user-request');
       return json({ job: publicJob(value) });
     }
 

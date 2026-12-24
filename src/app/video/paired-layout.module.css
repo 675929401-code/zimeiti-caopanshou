@@ -559,3 +559,95 @@
   from { opacity: 0; translate: 0 4px; }
   to { opacity: 1; translate: none; }
 }
+
+/* Account for the buttons' actual width. Equal wings keep the title centered. */
+:global(html[data-theme][data-mode]) .matchedCreator > :global(.sub-page-header) > :global(.sub-page-header-inner) {
+  width: 100%;
+  max-width: 1760px;
+  padding-inline: clamp(14px, 2vw, 24px);
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  gap: 10px;
+}
+.matchedCreator > :global(.sub-page-header) :global(.sub-page-heading) > div { min-width: 0; }
+.matchedCreator > :global(.sub-page-header) :global(.sub-page-actions) {
+  justify-self: end;
+  max-width: none;
+  overflow: visible;
+}
+.matchedCreator [data-video-task-pane] { container: videoEditor / inline-size; }
+.matchedCreator.creator .taskGrid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(332px, var(--third-of-row))), 1fr));
+}
+.matchedCreator .importGroup { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.matchedCreator .batchActions > div:first-child { min-width: min(236px, 100%); flex: 1 1 236px; }
+.matchedCreator .batchActions > div:first-child input { min-width: 0; }
+.matchedCreator .modelTrigger { display: none; }
+.cardMenu[data-slot=popover-content] {
+  padding: 6px; width: 196px; border-radius: 14px; box-shadow: 0 12px 36px #1526451c;
+}
+.cardMenu .maintenanceAction {
+  width: 100%; height: 38px; justify-content: flex-start; color: var(--foreground);
+  font-size: 14px; background: transparent; border: 0; box-shadow: none;
+}
+.cardMenu .maintenanceAction:is(:hover,:focus-visible) {
+  background: color-mix(in srgb,var(--destructive) 8%,var(--popover)); color: var(--destructive);
+}
+@container videoEditor (max-width: 860px) {
+  .matchedCreator .batchActions > div:first-child { flex-basis: 100%; }
+  .matchedCreator .batchActions .importGroup { margin-left: auto; }
+  :global(html[data-mode]) .matchedCreator.creator .videoParameters { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+  :global(html[data-mode]) .matchedCreator.creator .videoParameters > div {
+    display: flex; flex-direction: column; align-items: stretch; min-width: 0; gap: 5px;
+  }
+  :global(html[data-mode]) .matchedCreator.creator .videoParameters > div > label { height: auto; margin: 0; }
+}
+@media (min-width:1000px) and (max-width:1279px) {
+  .matchedCreator > main { min-height: 0; }
+  .matchedCreator [data-video-creator-layout] {
+    height: 100%; display: flex; flex-direction: column; padding-inline: 18px;
+  }
+  .matchedCreator [data-video-creator-columns] {
+    flex: 1 0 280px; min-height: 0; display: grid; align-items: stretch;
+    grid-template-columns: clamp(224px,22vw,280px) minmax(0,1fr); grid-template-rows: minmax(0,1fr); gap: 14px;
+  }
+  .matchedCreator [data-video-model-list] {
+    align-self: stretch; min-height: 0; display: flex; flex-direction: column;
+  }
+  .matchedCreator [data-video-model-list] > :last-child { min-height: 0; max-height: none; flex: 1; padding: 7px; }
+  .matchedCreator [data-video-model-list] .modelRow { padding-inline: 8px; }
+  .matchedCreator [data-video-model-list] .modelRow > span { column-gap: 8px; }
+  .matchedCreator [data-video-task-pane] { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+}
+@media (max-width:999px) {
+  .matchedCreator [data-video-creator-layout] { padding-inline: 14px; }
+  .matchedCreator [data-video-creator-columns] { gap: 10px; }
+  .matchedCreator [data-video-model-list] > :first-child,
+  .matchedCreator [data-video-model-list]:not([data-expanded-models]) > :last-child { display: none; }
+  .matchedCreator [data-video-model-list] > :last-child { max-height: min(40dvh,330px); overscroll-behavior: contain; }
+  .matchedCreator .modelTrigger {
+    display: flex; align-items: center; gap: 10px; padding: 10px 14px; width: 100%; min-height: 48px;
+    color: var(--foreground); background: var(--video-tint,var(--muted)); font-size: 14px; cursor: pointer;
+  }
+  .matchedCreator .modelTrigger strong { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+  .matchedCreator .modelTrigger > span { flex: none; }
+  .matchedCreator .modelTrigger > span:last-of-type { margin-left: auto; color: var(--video-accent,var(--primary)); }
+  .matchedCreator .modelTrigger small { font-size: 12px; color: var(--text-secondary); }
+  .matchedCreator .modelTrigger[aria-expanded=true] svg { transform: rotate(180deg); }
+  .matchedCreator .modelTrigger:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
+  .matchedCreator > :global(.sub-page-header) :is(:global(.sub-page-open),:global(.sub-page-back),:global(.sub-page-nav-button)) {
+    padding-inline: 9px; min-width: 34px;
+  }
+}
+@media (max-width:849px) {
+  .matchedCreator > :global(.sub-page-header) :global(.sub-page-open) > span,
+  .matchedCreator > :global(.sub-page-header) :global(.sub-page-nav-button[title="后台配置"]) > span { display: none; }
+  :global(html[data-theme][data-mode]) .matchedCreator > :global(.sub-page-header) :global(.sub-page-title) { font-size: 19px !important; }
+}
+@media (prefers-reduced-motion:no-preference) and (max-width:999px) {
+  .matchedCreator .modelTrigger svg { transition: transform .18s ease; }
+  .matchedCreator [data-expanded-models] > :last-child { animation: video-workbench-reveal .18s ease-out; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .cardMenu[data-slot=popover-content] { animation:none !important; }
+}

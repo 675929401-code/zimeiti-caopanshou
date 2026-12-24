@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import type { VoicePriceChange, VoicePriceSnapshot } from '@/lib/voice-studio/model-price-history';
-import { VOICE_PRICING_SERVICES, hasVoiceServiceBillingUnit, voicePricingService, voicePricingSupport, voicePricingUnitMultiplier } from '@/lib/vs/model-config';
+import { VOICE_PRICING_SERVICES, voiceRateDefaults, hasVoiceServiceBillingUnit, voicePricingService, voicePricingSupport, voicePricingUnitMultiplier } from '@/lib/vs/model-config';
 import {
   Select,
   SelectContent,
@@ -157,7 +157,9 @@ function VoicePriceHistoryDialog({ open, onOpenChange, adminFetch }: {
 }
 
 // ===== 主组件 =====
-export function VoiceStudioAdminTab() {
+export function VoiceStudioAdminTab({ mode = 'catalog' }: { mode?: 'pricing' | 'catalog' }) {
+  const pricing = mode === 'pricing';
+  const [modelSearch, setModelSearch] = useState('');
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [models, setModels] = useState<ModelConfig[]>([]);
   const [loading, setLoading] = useState(true);
@@ -167,9 +169,10 @@ export function VoiceStudioAdminTab() {
   const [priceHistoryOpen, setPriceHistoryOpen] = useState(false);
   const [focusConfigurationId, setFocusConfigurationId] = useState('');
   useEffect(() => {
+    if (!pricing) return;
     const requested = new URLSearchParams(window.location.search).get('voiceModel');
     if (requested && /^cfg_[0-9a-f]{12}$/u.test(requested)) setFocusConfigurationId(requested);
-  }, []);
+  }, [pricing]);
   const focusedModel = models.find(model => model.configurationId === focusConfigurationId);
 
   const adminFetch = useCallback((input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -203,7 +206,7 @@ export function VoiceStudioAdminTab() {
   const [editingModel, setEditingModel] = useState<ModelConfig | null>(null);
   const [modelForm, setModelForm] = useState({
     name: '', modelId: '', resourceId: '',
-    totalPrice: '', totalChars: '', unit: '千字符', profitMargin: '100', isActive: false,
+    totalPrice: '', totalChars: '', unit: '千字符', profitMargin: '0', isActive: false,
   });
   const availableServices = VOICE_PRICING_SERVICES.filter(service => !models.some(model => model.modelId === service.modelId));
 
@@ -212,24 +215,24 @@ export function VoiceStudioAdminTab() {
     setLoadError('');
     try {
       const [dashRes, modelRes] = await Promise.all([
-        adminFetch(`${API}/dashboard`),
-        adminFetch(`${API}/models`),
+        adminFetch(`${API}/dashboard`, { cache: 'no-store' }),
+        pricing ? adminFetch(`${API}/models`, { cache: 'no-store' }) : null,
       ]);
-      if (!dashRes.ok || !modelRes.ok) {
-        throw new Error('管理员会话无效或语音后台暂时不可用');
-      }
+      if (!dashRes.ok || (modelRes && !modelRes.ok)) throw new Error('管理员会话无效或语音后台暂时不可用');
       const dashData = await dashRes.json();
-      const modelData = await modelRes.json();
-
       if (dashData.success) setDashboard(dashData.data);
-      if (modelData.success) setModels(modelData.data);
+      if (modelRes) {
+        const modelData = await modelRes.json();
+        if (!modelData.success || !Array.isArray(modelData.data)) throw new Error('语音模型读取失败');
+        setModels(modelData.data);
+      }
     } catch (e) {
       console.error('voice-studio admin fetch error:', e);
       setLoadError(e instanceof Error ? e.message : '语音后台加载失败');
     } finally {
       setLoading(false);
     }
-  }, [adminFetch]);
+  }, [adminFetch, pricing]);
 
   // 音色列表加载
   const fetchVoices = useCallback(async () => {
@@ -258,9 +261,10 @@ export function VoiceStudioAdminTab() {
 
   // 搜索防抖
   useEffect(() => {
+    if (pricing) return;
     const timer = setTimeout(() => { fetchVoices(); }, 300);
     return () => { clearTimeout(timer); voiceRead.current?.abort(); };
-  }, [fetchVoices]);
+  }, [fetchVoices, pricing]);
 
   const handleSyncVoices = async () => {
     setSyncing(true);
@@ -296,7 +300,7 @@ export function VoiceStudioAdminTab() {
   const openAddModel = () => {
     setActionError('');
     setEditingModel(null);
-    setModelForm({ name: '', modelId: '', resourceId: '', totalPrice: '', totalChars: '', unit: '千字符', profitMargin: '100', isActive: false });
+    setModelForm({ name: '', modelId: '', resourceId: '', totalPrice: '', totalChars: '', unit: '千字符', profitMargin: '0', isActive: false });
     setModelDialogOpen(true);
   };
 
@@ -336,6 +340,9 @@ export function VoiceStudioAdminTab() {
     catch (error) { setActionError(error instanceof Error ? error.message : '模型更新失败'); }
   };
 
+  const term = modelSearch.trim().toLowerCase();
+  const listed = models.filter(model => [model.name, model.modelId, model.resourceId, model.unit]
+    .some(value => value?.toLowerCase().includes(term)));
   // ===== 渲染 =====
   if (loading) {
     return <div className="flex items-center justify-center py-20 text-muted-foreground">加载中...</div>;
@@ -352,7 +359,7 @@ export function VoiceStudioAdminTab() {
 
   return (
     <div className="space-y-6">
-      {focusConfigurationId && <section aria-label="巡检对应的语音计价" className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-sm">
+      {pricing && focusConfigurationId && <section aria-label="巡检对应的语音计价" className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-sm">
         <h4 className="font-semibold">巡检对应的语音计价</h4>
         <p className="mt-1 break-all font-mono text-xs text-[var(--muted-foreground)]">{focusConfigurationId}</p>
         {focusedModel ? <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
@@ -362,32 +369,37 @@ export function VoiceStudioAdminTab() {
       </section>}
       {actionError && !modelDialogOpen && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
       {/* ===== 1. 仪表盘统计 ===== */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      {!pricing && <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <StatCard label="本站用户数" value={dashboard?.totalUsers ?? 0} color="bg-blue-500/10 text-blue-400" />
         <StatCard label="总音色数" value={dashboard?.totalVoices ?? 0} color="bg-emerald-500/10 text-emerald-400" />
         <StatCard label="今日完成合成" value={dashboard?.todayJobs ?? 0} color="bg-amber-500/10 text-amber-400" />
         <StatCard label="供应商配置" value={dashboard?.activeApiKeys ?? 0} color="bg-purple-500/10 text-purple-400" />
-      </div>
+      </div>}
 
-      {/* ===== 2. 模型配置 ===== */}
-      <Card id="workspace-voice-pricing" className="border-border/50 bg-card/50">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+      {pricing && <>
+      <section aria-label="语音模型" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <CardTitle className="text-base">语音服务计价</CardTitle>
-            <CardDescription className="text-xs mt-1">
-              为已接入的语音服务配置价格；添加计价项不会接入新的供应商或模型版本。供应商密钥由主站统一配置中心管理。
-            </CardDescription>
+            <h4 className="text-base font-semibold">语音模型</h4>
+            <p className="text-xs text-muted-foreground mt-1">按实际计费字符或原始音频时长结算。利润加价率为 0% 时，销售价等于成本价。</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input className="h-8 w-48 text-sm" type="search" aria-label="搜索语音模型" placeholder="搜索语音模型或 ID" value={modelSearch} onChange={e => setModelSearch(e.target.value)} />
             <Button size="sm" variant="outline" onClick={() => setPriceHistoryOpen(true)}>计价历史</Button>
             <Button size="sm" variant="outline" onClick={fetchAll}>刷新</Button>
-            <Button size="sm" onClick={openAddModel} disabled={availableServices.length === 0} title={availableServices.length === 0 ? '已支持的计价服务均已配置，请编辑现有项' : undefined}>添加计价服务</Button>
+            <Button size="sm" onClick={openAddModel}>添加语音模型</Button>
           </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {models.length === 0 ? (
-            <p className="text-sm text-muted-foreground py-4 text-center">暂无计价服务，请先选择已接入服务并填写确认后的价格</p>
-          ) : models.map(m => {
+        </div>
+        <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
+        <table className="w-full min-w-[890px] text-left text-sm tabular-nums">
+          <thead className="bg-muted/40 text-xs text-muted-foreground">
+            <tr>{['模型 / 服务', '状态', '上游价格', '成本价', '利润加价率', '销售价', '操作'].map(label =>
+              <th key={label} className="whitespace-nowrap px-3 py-3 font-medium">{label}</th>)}</tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border)]">
+          {listed.length === 0 ? (
+            <tr><td colSpan={7} className="text-sm text-muted-foreground py-8 text-center">{term ? '没有匹配的语音模型' : '暂无语音模型'}</td></tr>
+          ) : listed.map(m => {
             const service = voicePricingService(m.modelId);
             const unitCompatible = hasVoiceServiceBillingUnit(m.modelId, m.unit);
             const activePricing = m.isActive && unitCompatible;
@@ -398,50 +410,41 @@ export function VoiceStudioAdminTab() {
             const quantity = Number(m.totalChars).toLocaleString('zh-CN');
             const twStr = `¥${m.totalPrice}/${quantity}${m.unit === '千字符' ? '字符' : m.unit}`;
             return (
-              <div key={m.id} className="rounded-lg border border-border/40 bg-muted/20 px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-                {/* 模型名 & 状态 */}
-                <div className="flex items-center gap-2 min-w-[160px]">
-                  <span className="font-mono text-sm font-semibold">{m.modelId}</span>
-                  <Badge variant={activePricing ? 'default' : 'secondary'} className="text-[10px] px-1.5">{billingStatus}</Badge>
-                </div>
-                {/* 定价信息 */}
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground flex-1">
-                  <span>登记套餐 <b className="text-foreground">{twStr}</b></span>
-                  <span>成本: <b className="text-foreground">¥{costPrice.toFixed(4)}/{m.unit}</b></span>
-                  <span>加价率: <b className="text-foreground">{m.profitMargin}%</b></span>
-                  <span>售价: <b className="text-emerald-400">¥{sellPrice.toFixed(2)}/{m.unit}</b></span>
-                </div>
-                {/* 操作 */}
-                <div className="flex gap-1.5">
-                  <Button size="sm" variant="ghost" className="text-xs h-7" onClick={() => toggleModelActive(m)} disabled={!m.isActive && !unitCompatible}>
-                    {m.isActive ? '禁用' : '启用'}
-                  </Button>
-                  <Button size="sm" variant="ghost" className="text-xs h-7" onClick={() => openEditModel(m)}>编辑</Button>
-                  <Button size="sm" variant="ghost" className="text-xs h-7 text-destructive hover:text-destructive" onClick={() => deleteModel(m)}>删除</Button>
-                </div>
-                <p className="w-full text-xs text-muted-foreground">{m.serviceDescription || voicePricingSupport(m.modelId).description}</p>
-              </div>
+              <tr key={m.id} className="hover:bg-muted/25">
+                <td className="px-3 py-3" title={m.serviceDescription || voicePricingSupport(m.modelId).description}>
+                  <b className="block font-semibold">{m.name}</b>
+                  <span className="font-mono text-xs text-muted-foreground">{m.modelId}</span>
+                </td>
+                <td className="px-3 py-3"><Badge variant={activePricing ? 'default' : 'secondary'} className="whitespace-nowrap text-[11px]">{billingStatus}</Badge></td>
+                <td className="px-3 py-3 whitespace-nowrap text-xs">{twStr}</td>
+                <td className="px-3 py-3 whitespace-nowrap text-xs">¥{costPrice.toFixed(4)}/{m.unit}</td>
+                <td className="px-3 py-3">{m.profitMargin}%</td>
+                <td className="px-3 py-3 whitespace-nowrap">
+                  <b className="font-semibold">¥{sellPrice.toFixed(4)}/{m.unit}</b>
+                  {m.unit === '分钟' && <span className="block text-xs text-muted-foreground">约 ¥{(sellPrice/60).toFixed(6)}/秒</span>}
+                </td>
+                <td className="px-2 py-3">
+                  <div className="flex gap-1">
+                    <Button size="sm" variant="ghost" className="text-xs h-7 px-2" onClick={() => openEditModel(m)}>编辑</Button>
+                    <Button size="sm" variant="ghost" className="text-xs h-7 px-2" onClick={() => toggleModelActive(m)} disabled={!m.isActive && !unitCompatible}>
+                      {m.isActive ? '禁用' : '启用'}
+                    </Button>
+                    <Button size="sm" variant="ghost" className="text-xs h-7 px-2 text-destructive hover:text-destructive" onClick={() => deleteModel(m)}>删除</Button>
+                  </div>
+                </td>
+              </tr>
             );
           })}
-        </CardContent>
-      </Card>
-
+          </tbody>
+        </table>
+        </div>
+      </section>
       <VoicePriceHistoryDialog open={priceHistoryOpen} onOpenChange={setPriceHistoryOpen} adminFetch={adminFetch} />
-
-      {/* ===== 5. 扣费说明 ===== */}
-      <Card className="border-border/50 bg-card/50">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">扣费说明</CardTitle>
-        </CardHeader>
-        <CardContent className="text-sm text-muted-foreground space-y-2">
-          <p>• 扣费逻辑跟随主站余额体系，子站不单独充值。</p>
-          <p>• 各服务售价 = 成本价 × (1 + 加价率%)，在“语音服务计价”卡片中自动计算展示。</p>
-          <p>• 如需调整扣费策略或对接自有余额系统，请在主站后台管理。</p>
-          <a href="/admin" className="inline-block mt-2 text-primary hover:underline text-sm">→ 前往主站后台</a>
-        </CardContent>
-      </Card>
+      </>}
 
       {/* ===== 音色管理 ===== */}
+      {!pricing && <>
+      <a href="/admin?tab=models&modelType=voice" className="inline-flex text-sm font-medium hover:underline">前往模型资源池管理语音模型 ↗</a>
       <Card id="workspace-voice-catalog">
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
@@ -562,13 +565,16 @@ export function VoiceStudioAdminTab() {
           )}
         </CardContent>
       </Card>
+      </>}
 
       {/* ===== 模型编辑弹窗 ===== */}
-      <Dialog open={modelDialogOpen} onOpenChange={setModelDialogOpen}>
-        <DialogContent className="sm:max-w-[520px]">
+      {pricing && <Dialog open={modelDialogOpen} onOpenChange={setModelDialogOpen}>
+        <DialogContent className="sm:max-w-[560px] max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editingModel ? '编辑计价服务' : '添加计价服务'}</DialogTitle>
-            <DialogDescription>此处配置已接入服务的计价，不新增供应商。标准版、表现力增强版等具体合成版本在前台选择；供应商密钥由主站统一配置中心管理，不在此页面回显或保存。</DialogDescription>
+            <DialogTitle>{editingModel ? '编辑语音模型' : '添加语音模型'}</DialogTitle>
+            <DialogDescription>{!editingModel && availableServices.length === 0
+              ? '已接入的语音模型均已添加。选择已有模型可编辑价格，不会重复创建。'
+              : '按上游计费单位填写成本，利润加价率默认 0%。保存后对新订单生效。'}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
             <div className="grid grid-cols-2 gap-4">
@@ -579,13 +585,15 @@ export function VoiceStudioAdminTab() {
               <div className="space-y-2">
                 <Label htmlFor="voice-pricing-service">计价服务</Label>
                 <Select value={modelForm.modelId} onValueChange={value => {
+                  const existing = models.find(model => model.modelId === value);
+                  if (existing) { openEditModel(existing); return; }
                   const service = voicePricingService(value);
-                  if (service) setModelForm(form => ({ ...form, modelId: value, name: service.name, resourceId: service.resourceId, unit: service.unit }));
+                  if (service) setModelForm(form => ({ ...form, ...voiceRateDefaults(value), modelId: value, name: service.name, resourceId: service.resourceId, unit: service.unit }));
                 }} disabled={!!editingModel}>
                   <SelectTrigger id="voice-pricing-service"><SelectValue placeholder="选择已接入服务" /></SelectTrigger>
                   <SelectContent>
                     {editingModel && !voicePricingService(editingModel.modelId) && <SelectItem value={editingModel.modelId}>历史未接入项：{editingModel.modelId}</SelectItem>}
-                    {VOICE_PRICING_SERVICES.map(service => <SelectItem key={service.modelId} value={service.modelId} disabled={!editingModel && models.some(model => model.modelId === service.modelId)}>{service.name}</SelectItem>)}
+                    {VOICE_PRICING_SERVICES.map(service => <SelectItem key={service.modelId} value={service.modelId}>{service.name}{!editingModel && models.some(model => model.modelId === service.modelId) ? ' · 已添加，编辑' : ''}</SelectItem>)}
                   </SelectContent>
                 </Select>
                 {modelForm.modelId && <p className="text-[11px] text-muted-foreground">计价标识：{modelForm.modelId}</p>}
@@ -595,7 +603,7 @@ export function VoiceStudioAdminTab() {
               <div className="space-y-2">
                 <Label>资源标识</Label>
                 <Input placeholder="所选服务的资源标识" value={modelForm.resourceId} onChange={e => setModelForm(f => ({ ...f, resourceId: e.target.value }))} />
-                <p className="text-[11px] text-muted-foreground">用于计价配置说明，不改变供应商连接或前台模型版本。</p>
+                <p className="text-[11px] text-muted-foreground">仅作计价说明。供应商密钥由主站统一配置中心管理。</p>
               </div>
               <div className="space-y-2">
                 <Label>计费单位</Label>
@@ -612,35 +620,37 @@ export function VoiceStudioAdminTab() {
               </div>
             </div>
             <div className="rounded-lg border border-border/50 bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-              供应商配置：{dashboard?.providerConfig?.configured
-                ? `已配置（${dashboard.providerConfig.source === 'plugins' ? '主站配置中心' : '服务器环境'}）；实际可用性仍需生成验证`
-                : '未连接；请在主站统一配置中心完成供应商密钥配置'}
+              {dashboard?.providerConfig?.configured
+                ? `已配置供应商密钥（${dashboard.providerConfig.source === 'plugins' ? '主站配置中心' : '服务器环境'}）`
+                : '请在主站统一配置中心配置供应商密钥。'}
             </div>
             <div className="grid grid-cols-3 gap-4">
               <div className="space-y-2">
-                <Label htmlFor='voice-plan-cost'>确认后的套餐成本 (¥)</Label>
-                <Input id='voice-plan-cost' type="number" value={modelForm.totalPrice} onChange={e => setModelForm(f => ({ ...f, totalPrice: e.target.value }))} />
+                <Label htmlFor='voice-plan-cost'>上游成本（元）</Label>
+                <Input id='voice-plan-cost' type="number" step="any" min="0" value={modelForm.totalPrice} onChange={e => setModelForm(f => ({ ...f, totalPrice: e.target.value }))} />
               </div>
               <div className="space-y-2">
-                <Label htmlFor='voice-plan-quantity'>套餐计费数量</Label>
+                <Label htmlFor='voice-plan-quantity'>{modelForm.unit === '千字符' ? '计费字符数' : '计费数量（' + modelForm.unit + '）'}</Label>
                 <Input id='voice-plan-quantity' type="number" value={modelForm.totalChars} onChange={e => setModelForm(f => ({ ...f, totalChars: e.target.value }))} />
               </div>
               <div className="space-y-2">
-                <Label htmlFor='voice-plan-margin'>加价率 (%)</Label>
-                <Input id='voice-plan-margin' type="number" value={modelForm.profitMargin} onChange={e => setModelForm(f => ({ ...f, profitMargin: e.target.value }))} />
+                <Label htmlFor='voice-plan-margin'>利润加价率 (%)</Label>
+                <Input id='voice-plan-margin' type="number" min="0" max="10000" step="any" value={modelForm.profitMargin} onChange={e => setModelForm(f => ({ ...f, profitMargin: e.target.value }))} />
               </div>
             </div>
             {/* 预览计算 */}
             {(() => {
               const tw = Number(modelForm.totalPrice) || 0;
               const tc = Number(modelForm.totalChars) || 1;
-              if (!modelForm.totalPrice.trim() || !modelForm.totalChars.trim() || tw <= 0 || tc <= 0) return <p className="text-xs text-muted-foreground">填写确认后的套餐成本和计费数量后显示预览。</p>;
+              if (!modelForm.totalPrice.trim() || !modelForm.totalChars.trim() || tw <= 0 || tc <= 0) return <p className="text-xs text-muted-foreground">填写供应商计费金额和数量后可预览成本价与销售价。</p>;
               const cp = tw / tc * voicePricingUnitMultiplier(modelForm.unit);
               const sp = cp * (1 + (Number(modelForm.profitMargin) || 0) / 100);
               return (
                 <div className="rounded-lg bg-muted/50 px-4 py-3 text-xs text-muted-foreground space-y-1">
+                  {Number(modelForm.profitMargin) === 0 && <p className="font-medium text-foreground">按成本价销售</p>}
                   <p>成本价 = {tw} ÷ {tc} × {voicePricingUnitMultiplier(modelForm.unit)} = <b className="text-foreground">¥{cp.toFixed(4)}/{modelForm.unit}</b></p>
-                  <p>售价 = {cp.toFixed(4)} × (1 + {modelForm.profitMargin}%) = <b className="text-emerald-400">¥{sp.toFixed(2)}/{modelForm.unit}</b></p>
+                  <p>销售价 = {cp.toFixed(4)} × (1 + {modelForm.profitMargin}%) = <b className="text-emerald-600">¥{sp.toFixed(4)}/{modelForm.unit}</b></p>
+                  <p>单位利润 ¥{(sp - cp).toFixed(4)}/{modelForm.unit}{modelForm.unit === '分钟' && <> · 售价约 ¥{(sp / 60).toFixed(6)}/秒</>}</p>
                 </div>
               );
             })()}
@@ -655,7 +665,7 @@ export function VoiceStudioAdminTab() {
             <Button onClick={saveModel} disabled={modelSaving || !modelForm.name || !modelForm.modelId || !modelForm.totalPrice.trim() || !modelForm.totalChars.trim()}>{modelSaving ? '保存中…' : '保存'}</Button>
           </DialogFooter>
         </DialogContent>
-      </Dialog>
+      </Dialog>}
 
       {/* 同步结果 Dialog */}
       <Dialog open={syncDialogOpen} onOpenChange={setSyncDialogOpen}>

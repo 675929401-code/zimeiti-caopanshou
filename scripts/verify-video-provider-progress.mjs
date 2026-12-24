@@ -45,7 +45,7 @@ assert.match(activeTasks, /providerStatusMessage: t\.provider_status_message/u);
 assert.match(activeTasks, /providerLastPolledAt: t\.provider_last_polled_at/u);
 assert.match(activeTasks, /providerPollFailures:/u);
 assert.match(activeTasks, /Cache-Control": "private, no-store/u);
-assert.match(videoPage, /后台检查/u);
+assert.match(videoPage, /上次查询：.*task\.lastSyncedAt/u);
 assert.match(videoPage, /连续.*未收到上游状态/u);
 assert.doesNotMatch(videoPage, /上游状态 .*秒前同步/u);
 
@@ -64,7 +64,8 @@ const heartbeatBlock = storyboard.slice(heartbeatStart, heartbeatEnd);
 assert.doesNotMatch(heartbeatBlock, /videoLastCheckedAt/u);
 assert.match(storyboard, /lastSyncedAt\?: string/u);
 assert.match(storyboard, /providerPollFailures\?: number/u);
-assert.match(storyboard, /成功交付后扣费/u);
+assert.match(storyboard, /videoTaskPercent\(card\.videoStatus, card\.videoProgress\)/u);
+assert.doesNotMatch(storyboard, /图片费用：实际扣费|视频费用：实际扣费/u);
 
 console.log(JSON.stringify({
   passed: true,

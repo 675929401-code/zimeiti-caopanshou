@@ -2,17 +2,19 @@
 
 import dynamic from "next/dynamic";
 import { ArrowDown } from "lucide-react";
-import { Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import ExtractPage from "@/app/extract/page";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { ToolboxOpening } from "./toolbox-opening";
-import { TOOL_TABS } from "./toolbox-tabs";
+import { TOOL_TABS, normalizeTab, readStoredToolTab, persistToolTab } from "./toolbox-tabs";
 import { ToolboxArtwork } from "./toolbox-artwork";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { ToolboxProvider, type ToolboxTabId } from "@/components/toolbox-context";
 import { ToolsPageHeader } from "./tools-page-header";
 import styles from "./tools.module.css";
 import navigation from "./tools-navigation.module.css";
 
+const ExtractPage = dynamic(() => import("@/app/extract/page"), {
+  loading: () => <div className={styles.loading}>正在加载提取工具...</div>,
+});
 const FormatterPage = dynamic(() => import("@/app/formatter/page"), {
   loading: () => <div className={styles.loading}>正在加载排版工具...</div>,
 });
@@ -23,36 +25,9 @@ const SegmenterPage = dynamic(() => import("@/app/segmenter/page"), {
 
 type ToolTab = ToolboxTabId;
 type ToolPanel = "extract" | "format" | "segment";
-const DEFAULT_TOOL_TAB: ToolTab = "text";
-const TOOLBOX_ACTIVE_TAB_KEY = "toolbox_active_tab";
-const TOOLBOX_ACTIVE_TAB_READY_KEY = "toolbox_active_tab_ready";
-
 function panelForTab(tab: ToolTab): ToolPanel {
   if (tab === "text" || tab === "video") return "extract";
   return tab;
-}
-
-function normalizeTab(value: string | null): ToolTab {
-  return TOOL_TABS.some((tab) => tab.id === value) ? value as ToolTab : DEFAULT_TOOL_TAB;
-}
-
-function readStoredToolTab(): ToolTab {
-  if (typeof window === "undefined") return DEFAULT_TOOL_TAB;
-  try {
-    if (window.localStorage.getItem(TOOLBOX_ACTIVE_TAB_READY_KEY) !== "1") return DEFAULT_TOOL_TAB;
-    return normalizeTab(window.localStorage.getItem(TOOLBOX_ACTIVE_TAB_KEY));
-  } catch {
-    return DEFAULT_TOOL_TAB;
-  }
-}
-
-function persistToolTab(tab: ToolTab) {
-  try {
-    window.localStorage.setItem(TOOLBOX_ACTIVE_TAB_KEY, tab);
-    window.localStorage.setItem(TOOLBOX_ACTIVE_TAB_READY_KEY, "1");
-  } catch {
-    // A blocked storage backend must not prevent navigation or tool use.
-  }
 }
 
 function toolHref(tab: ToolTab) {
@@ -62,23 +37,23 @@ function toolHref(tab: ToolTab) {
 }
 
 function ToolboxWorkspace() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState<ToolTab>(() => requestedTab ? normalizeTab(requestedTab) : readStoredToolTab());
   const [mountedPanels, setMountedPanels] = useState<Set<ToolPanel>>(
-    () => new Set([panelForTab(normalizeTab(requestedTab))]),
+    () => new Set([panelForTab(activeTab)]),
   );
   const [compactDock, setCompactDock] = useState(false);
   const workspace = useRef<HTMLDivElement>(null);
   const previousTab = useRef(activeTab);
   const entryMotion = useRef<Animation | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const normalized = requestedTab ? normalizeTab(requestedTab) : readStoredToolTab();
     setActiveTab((current) => current === normalized ? current : normalized);
-    if (requestedTab !== normalized) {
-      window.history.replaceState(window.history.state, "", toolHref(normalized));
+    if (requestedTab === normalized) persistToolTab(normalized);
+    else {
+      window.history.replaceState(null, "", toolHref(normalized));
     }
   }, [requestedTab]);
 
@@ -104,22 +79,10 @@ function ToolboxWorkspace() {
     return () => compact.removeEventListener("change", syncDockOrientation);
   }, []);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      const target = event.target as HTMLElement | null;
-      if (target?.matches("input, textarea, select, [contenteditable='true']")) return;
-      router.push("/");
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [router]);
-
   const selectTab = useCallback((tab: ToolTab) => {
-    persistToolTab(tab);
     if (tab === activeTab) return;
     setActiveTab(tab);
-    window.history.pushState(window.history.state, "", toolHref(tab));
+    window.history.pushState(null, "", toolHref(tab));
   }, [activeTab]);
 
   const moveTabFocus = (current: ToolTab, direction: -1 | 1) => {
@@ -156,7 +119,7 @@ function ToolboxWorkspace() {
     }
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const from = TOOL_TABS.findIndex(tab => tab.id === previousTab.current);
     previousTab.current = activeTab;
     const element = workspace.current;
@@ -179,18 +142,6 @@ function ToolboxWorkspace() {
       <main className={styles.main}>
         <section className={styles.workbenchFrame} aria-label="效率工具工作区">
           <div className={navigation.dock}>
-            <div className={navigation.feature}>
-              <ToolboxArtwork activeTab={activeTab} />
-              {TOOL_TABS.map(({ id, title, caption, action }) => (
-                <div key={id} className={navigation.featureCopy} hidden={activeTab !== id}>
-                  <h2>{title}</h2>
-                  <p>{caption}</p>
-                  <button type="button" className={navigation.featureAction} onClick={focusWorkspace}>
-                    {action}<ArrowDown size={16} aria-hidden="true" />
-                  </button>
-                </div>
-              ))}
-            </div>
             <nav className={styles.toolRail} aria-label="工具功能">
               <div className={navigation.tabs} role="tablist" aria-label="工具箱功能" aria-orientation={compactDock ? "horizontal" : "vertical"}
                 style={{ "--tool-tab-slot": activeIndex } as CSSProperties}>
@@ -228,6 +179,18 @@ function ToolboxWorkspace() {
                 ))}
               </div>
             </nav>
+            <div className={navigation.feature}>
+              <ToolboxArtwork activeTab={activeTab} />
+              {TOOL_TABS.map(({ id, title, caption, action }) => (
+                <div key={id} className={navigation.featureCopy} hidden={activeTab !== id}>
+                  <h2>{title}</h2>
+                  <p>{caption}</p>
+                  <button type="button" className={navigation.featureAction} onClick={focusWorkspace}>
+                    {action}<ArrowDown size={16} aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
 
           <section className={styles.stage} aria-label={activeTool.label}>

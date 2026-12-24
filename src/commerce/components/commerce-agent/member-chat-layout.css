@@ -56,14 +56,14 @@
 .cs-member-chat .cs-chat-environment-model small[role=status]{max-width:100%;white-space:normal}
 .cs-member-chat .ca-history-toggle{position:absolute;z-index:1;left:10px;top:8px}
 
-.cs-agent-flyout {position:fixed;inset-block:4px;width:248px;z-index:90;background:#fcfcfc;color:#171717;border:1px solid #ededed;box-sizing:border-box;border-radius:14px;box-shadow:0 4px 16px #0002;display:flex;flex-direction:column;font:14px/20px system-ui,sans-serif;}
-.cs-agent-flyout header {display:flex;align-items:center;justify-content:space-between;height:52px;flex:none;padding:0 16px;font-size:18px;}
+.cs-agent-flyout {position:fixed;inset-block:4px;width:248px;z-index:90;background:#fcfcfc;color:#171717;border:0;box-sizing:border-box;border-radius:14px;box-shadow:0 3px 15px #00000014;display:flex;flex-direction:column;font:14px/20px system-ui,sans-serif;}
+.cs-agent-flyout header {display:flex;align-items:center;justify-content:space-between;height:52px;flex:none;padding:0 16px;font-size:16px;font-weight:500;}
 .cs-agent-flyout button {display:flex;align-items:center;gap:8px;border:0;background:none;color:inherit;font:inherit;cursor:pointer;text-align:left;}
 .cs-agent-flyout header button {padding:4px;color:#777;}
-.cs-agent-flyout>div {overflow:auto;padding:8px 6px 8px 10px;}
-.cs-agent-flyout>div button {width:100%;height:36px;padding:0 8px;border-radius:8px;}
-.cs-agent-flyout>div button+button {margin-top:4px;}
-.cs-agent-flyout>div button:hover,.cs-agent-flyout>div button:focus-visible {background:#ececec;}
+.cs-agent-flyout>div {overflow:auto;padding:8px 6px;}
+.cs-agent-flyout>div>button {width:100%;height:36px;padding:0 8px;border-radius:8px;}
+.cs-agent-flyout>div>button+button {margin-top:4px;}
+.cs-agent-flyout>div>button:hover,.cs-agent-flyout>div>button:focus-visible {background:#ececec;}
 .cs-agent-flyout h3 {font:500 14px/20px system-ui;color:#888;margin:24px 10px 6px;}
 .cs-agent-flyout button span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .cs-studio .cs-chat-thread-head {position:relative;display:flex;align-items:center;gap:12px;height:52px;flex:none;width:100%;padding:0 8px;}
@@ -73,29 +73,79 @@
 .cs-chat-verification {display:block;text-align:center;color:#777;font-size:11px;padding:4px;}
 .cs-studio .cs-member-chat:not(.cs-chat-empty) .ca-messages {width:min(100%,800px);margin:0 auto;}
 .cs-studio .cs-member-chat:not(.cs-chat-empty) .ca-chat-composer {margin:0 auto;}
-.cs-video-tools {position:relative;}
-.cs-video-tools summary {cursor:pointer;list-style:none;padding:2px 6px;}
-.cs-video-tools>div {position:absolute;bottom:100%;right:0;min-width:128px;display:grid;z-index:5;background:#fff;border:1px solid #ddd;border-radius:8px;padding:4px;}
-.cs-studio .ca-video-helper-actions .cs-video-tools>div button {display:block;width:100%;padding:6px;text-align:left;}
+
 
 .commerce-root .cs-agent-flyout {z-index:91;}
+.commerce-root.cs-studio .ca-task-queue .cs-recent-job{
+ position:relative;height:74px;flex:none;margin:0 0 8px;border-radius:12px;
+ border:1px solid var(--cb-line,#e6e7ea);box-sizing:border-box
+}
+.commerce-root.cs-studio .ca-studio .ca-task-queue .cs-recent-job>.ca-queue-card{
+ display:flex;align-items:center;box-sizing:border-box;width:100%;height:72px;gap:10px!important;
+ margin:0;padding:10px 4px 10px 10px!important;background:transparent;color:var(--cb-ink,#222);border:0;border-radius:11px
+}
+.commerce-root.cs-studio .ca-task-queue .cs-recent-job:is(:hover,:focus-within,:has([aria-pressed=true])){
+ background:var(--cb-fill,#f6f7f8);border-color:var(--cb-control,#c4cbd3)
+}
+.commerce-root.cs-studio .ca-studio .ca-task-queue .cs-recent-job .ca-queue-card>span{
+ display:flex;align-items:center;justify-content:center;width:50px;height:50px;flex:0 0 50px;
+ background:var(--cb-fill,#f2f4f6);border-radius:6px;overflow:hidden
+}
+.commerce-root.cs-studio .ca-task-queue .cs-recent-job .ca-queue-card>span :is(img,video){
+ display:block;width:100%;height:100%;object-fit:cover;pointer-events:none;border:0;border-radius:0
+}
+.commerce-root.cs-studio .ca-studio .ca-task-queue .cs-recent-job .ca-queue-card>div{display:flex;align-items:center;flex-wrap:wrap;column-gap:4px;row-gap:1px;min-width:0;flex:1;text-align:left;overflow:hidden}
+.commerce-root.cs-studio .ca-studio .ca-task-queue .cs-recent-job .ca-queue-card>div strong{width:100%;min-width:0}
+.commerce-root.cs-studio .ca-studio .ca-task-queue .cs-recent-job .ca-queue-card>div :is(small,em){font-size:10px!important;white-space:nowrap;margin:0;color:var(--cb-muted)}
+.commerce-root.cs-studio .ca-studio .ca-task-queue .cs-recent-job [data-state=failed]>div strong{color:#b94037}
+body[data-commerce-appearance=dark] .commerce-root.cs-studio .ca-task-queue .cs-recent-job [data-state=failed]>div strong{color:#ffb5ae}
+.commerce-root.cs-studio .ca-studio .ca-task-queue .cs-recent-job .ca-queue-card strong{
+ font-size:10px;font-weight:600;line-height:14px;display:block;margin-bottom:3px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis
+}
+.commerce-root.cs-studio .ca-studio .ca-task-queue .cs-recent-job .ca-queue-card :is(small,em){
+ display:inline-block;margin:0 4px 0 0;font-size:10px;line-height:13px;font-weight:400;font-style:normal
+}
+.commerce-root.cs-studio .ca-task-queue .cs-recent-job>.cs-recent-remove{
+ position:absolute;top:-8px;right:3px;display:grid;place-content:center;width:24px;height:24px;min-height:0;
+ opacity:0;pointer-events:none;color:var(--cb-muted,#676d76);background:var(--cb-surface,#fff);border:1px solid var(--cb-line,#e4e6e8);border-radius:6px;padding:0
+}
+.commerce-root.cs-studio .ca-task-queue .cs-recent-job:is(:hover,:focus-within)>.cs-recent-remove{opacity:1;pointer-events:auto}
+.commerce-root.cs-studio .ca-task-queue .cs-recent-job>.cs-recent-remove:hover{color:#be3838}
+.commerce-root .cs-recent-dialog{position:fixed;inset:0;width:384px;margin:auto;padding:22px;border-radius:16px;border:1px solid #8883;background:var(--cb-surface,#fff);color:var(--cb-ink,#242424);box-shadow:0 16px 60px #0002}
+.commerce-root .cs-recent-dialog::backdrop{background:rgb(0 0 0 / 26%)}
+.commerce-root .cs-recent-dialog strong{font-size:16px}
+.commerce-root .cs-recent-dialog p{font-size:14px;overflow-wrap:anywhere;line-height:1.6;margin:14px 0}
+.commerce-root .cs-recent-dialog [role=alert]{color:#cb4141}
+.commerce-root .cs-recent-dialog footer{display:flex;justify-content:flex-end;gap:8px;padding-top:8px}
+.commerce-root.cs-studio .cs-recent-dialog footer button{width:auto;height:36px;padding:0 14px;color:inherit;background:transparent;border:1px solid #8884;border-radius:8px;font-size:14px}
+.commerce-root.cs-studio .cs-recent-dialog footer button:last-child{background:#b83232;color:#fff;border-color:transparent}
+body[data-commerce-appearance=dark] .commerce-root .cs-recent-dialog{background:var(--cb-surface,#252527);color:var(--cb-ink,#eee)}
 .commerce-root .cs-agent-flyout>header {padding-right:10px}
-.commerce-root .cs-agent-flyout>header button {width:36px;height:36px;display:grid;place-content:center;background:none;border:0;color:#777;}
-.cs-studio .cs-agent-flyout:not(.cs-media-flyout)>div {flex:1;min-height:0;margin-left:4px;padding-left:6px;}
-.cs-studio .cs-agent-flyout:not(.cs-media-flyout)>div button {justify-content:flex-start;width:100%;padding:0 8px;min-height:36px;background:transparent;border:0;}
-.cs-studio .cs-agent-flyout:not(.cs-media-flyout)>div button:is(:hover,:focus-visible) {background:#ededed;}
+.commerce-root .cs-agent-flyout>header button {width:36px;height:36px;display:grid;place-content:center;background:none;border:0;color:var(--commerce-night-muted,#777);}
+.cs-studio .cs-agent-flyout:not(.cs-media-flyout)>div {flex:1;min-height:0;}
+.cs-studio .cs-agent-flyout:not(.cs-media-flyout)>div>button {justify-content:flex-start;width:100%;padding:0 8px;min-height:36px;background:transparent;border:0;}
+.cs-studio .cs-agent-flyout:not(.cs-media-flyout)>div>button:is(:hover,:focus-visible) {background:var(--account-hover,#0000000d);}
 .cs-flyout-spacer {width:248px;flex:none;}
-/* 历史会话项：更多操作（重命名/删除），对齐对标站交互 */
-.cs-agent-flyout .cs-history-item {position:relative;display:flex;align-items:center;margin-top:4px;}
-.cs-agent-flyout .cs-history-item>button {flex:1;min-width:0;}
-.cs-agent-flyout .cs-history-item .cs-history-actions {flex:none;position:relative;}
-.cs-agent-flyout .cs-history-item .cs-history-actions>button {width:26px!important;height:26px!important;min-height:0!important;padding:0!important;display:grid;place-content:center;color:#9a9da4;margin-top:0!important;opacity:0;}
-.cs-agent-flyout .cs-history-item:hover .cs-history-actions>button,.cs-agent-flyout .cs-history-actions>button[aria-expanded=true] {opacity:1;}
-.cs-agent-flyout .cs-history-menu {position:absolute;right:0;top:100%;z-index:5;min-width:96px;background:#fff;border:1px solid #e6e6e9;border-radius:8px;box-shadow:0 6px 18px #10182814;padding:4px;}
-.cs-agent-flyout .cs-history-menu button {width:100%!important;height:30px!important;min-height:0!important;padding:0 8px!important;font-size:12px;margin-top:0!important;border-radius:6px;}
-.cs-agent-flyout .cs-history-menu .cs-history-danger {color:#c45563;}
-.cs-agent-flyout .cs-history-rename {flex:1;min-width:0;height:32px;border:1px solid #c9cdd4;border-radius:8px;padding:0 8px;font:13px system-ui;outline:none;background:#fff;}
-.cs-agent-flyout .cs-history-rename:focus {border-color:#22252a;}
+@media(min-width:1024px){
+ .commerce-root.cs-studio :is(.cs-agent-flyout,.cs-scenes-nav,.ca-chat-history)>header{display:flex;align-items:center;box-sizing:border-box;height:52px;min-height:52px;font-size:16px;font-weight:500}
+ .commerce-root.cs-studio .cs-scenes-nav>header h2{font-size:16px;font-weight:500}
+ .commerce-root.cs-studio :is(.cs-scenes-nav,.cs-member-chat .ca-chat-history,.cs-agent-flyout)>header{
+  --ca-ink:var(--cb-ink);color:var(--cb-ink)!important
+ }
+ .commerce-root.cs-studio :is(.cs-scenes-nav,.cs-member-chat .ca-chat-history,.cs-agent-flyout)>header button{color:var(--cb-muted)!important}
+ .commerce-root.cs-studio .cs-scenes-nav section>button>span>small{color:var(--cb-muted)}
+ .commerce-root.cs-studio .ca-task-queue{--ca-ink:var(--cb-ink);color:var(--cb-ink);background:var(--cb-surface);border-color:var(--cb-line)}
+ .commerce-root.cs-studio :is(.cs-agent-flyout,.ca-chat-history)>header svg{width:16px;height:16px}
+ .commerce-root.cs-studio .cs-scenes-nav{padding-top:0}
+ .commerce-root.cs-studio .cs-scenes-nav>div{padding:8px 6px;margin-left:0}
+ .commerce-root.cs-studio .cs-scenes-nav section h3{display:flex;align-items:center;height:36px;padding:0 10px;margin:0;font-size:14px;line-height:20px;font-weight:500;color:var(--commerce-night-muted,#868686)}
+ .commerce-root.cs-studio .cs-scenes-nav section+section h3{margin-top:20px}
+ .commerce-root.cs-studio .cs-scenes-nav section>button{gap:14px;padding:6px 8px;margin:0 0 1px;height:48px}
+ .commerce-root.cs-studio .cs-scenes-nav section>button img{width:32px;height:32px;flex:none;object-fit:cover;margin-left:2px;border-radius:6px}
+ .commerce-root.cs-studio .cs-scenes-nav section>button b{font-size:13.3333px;font-weight:400;line-height:20px}
+ .commerce-root.cs-studio .cs-scenes-nav[aria-label] section>button>span>small{font-size:10px;line-height:14px}
+ .commerce-root.cs-studio .cs-member-chat .ca-chat-history>button{font-size:14px;font-weight:400}
+}
 .cs-studio .cs-media-flyout>div {padding:0;display:flex;flex:1;overflow:hidden;min-height:0;}
 .cs-studio .cs-media-flyout .cs-scenes-nav {width:100%;flex:1;padding:0;background:transparent;border:0;}
 .cs-studio .cs-media-flyout .cs-scenes-nav>div {margin-left:4px;padding:0 6px 8px 6px;}
@@ -174,7 +224,7 @@
 .cs-chat-file-preview>header :is(a,button) {display:inline-flex;align-items:center;gap:5px;flex:none;}
 .cs-chat-file-preview>img,.cs-chat-file-preview>video {width:100%;max-height:72vh;object-fit:contain;}
 .commerce-root.cs-studio .cs-member-chat .ca-chat-input textarea:focus{outline:none;box-shadow:none}
-.cs-member-chat .ca-chat-composer:has(textarea:focus-visible){outline:1px solid var(--account-line,#bbb)}
+.cs-member-chat .ca-chat-composer:has(textarea:focus-visible){border-color:var(--account-line,#c7cfdb);box-shadow:0 5px 18px #34486710}
 @media(min-width:1024px){
   .commerce-root.cs-studio .cs-member-chat:has(>.cs-conversation-files){display:grid;grid-template-columns:auto 8px minmax(0,2fr) minmax(0,3fr) 8px}
   .cs-member-chat:has(>.cs-conversation-files)>.ca-chat-history{grid-column:1}
@@ -229,3 +279,18 @@
 .cs-document-action input,.cs-document-action select,.cs-document-action textarea {width:100%;min-width:0;box-sizing:border-box;border:1px solid #dedede;border-radius:6px;padding:6px;font:inherit}
 .cs-document-action fieldset button {align-self:end}
 .cs-document-action pre {max-height:130px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.cs-studio .cs-work-import{--import-line:#d8e1ec;--import-bg:#f4f7fc;--import-accent:#1451af;--import-note:#536176;display:grid;grid-template-columns:1fr;gap:10px;line-height:1.55;font-size:14px;overflow-wrap:anywhere}
+body[data-commerce-appearance=dark] .cs-studio .cs-work-import{--import-line:#454d60;--import-bg:#282c36;--import-accent:#a6caff;--import-note:#c3cad6}
+.cs-studio .cs-work-import label{font-size:14px;gap:6px}
+.cs-studio .cs-work-import input{padding:9px 12px;border:1px solid var(--import-line);border-radius:9px}
+.cs-studio .cs-work-import button,.cs-studio .cs-work-import a{display:inline-flex;align-items:center;justify-content:center;justify-self:start;min-height:36px;max-width:100%;border-radius:9px;border:1px solid var(--import-line);background:transparent;color:var(--import-accent);padding:6px 13px;font-size:14px;white-space:normal}
+.cs-studio .cs-work-import>button:enabled,.cs-studio .cs-work-import .cs-import-receipt>button:enabled{background:#1657bd;color:white;border-color:transparent}
+.cs-studio .cs-work-import button:disabled{opacity:.6;cursor:not-allowed}
+.cs-studio .cs-work-import :is(button,a,summary):focus-visible{outline:2px solid var(--import-accent);outline-offset:-2px}
+.cs-work-import .cs-import-receipt{background:var(--import-bg);padding:12px 14px;border-radius:12px;display:grid;gap:8px}
+.cs-work-import .cs-import-receipt p{margin:0}
+.cs-work-import .cs-import-receipt video{max-width:100%}
+.cs-work-import summary{cursor:pointer;padding:5px 0;color:var(--import-accent)}
+.cs-work-import small{color:var(--import-note);font-size:13px}
+.cs-work-import details button{margin:4px 5px 0 0}
+.cs-work-import [role=alert]{border-inline-start:3px solid #db7922;padding-inline-start:10px}

@@ -20,7 +20,15 @@ export async function readVoiceTemplateSource(task: ArkAudioTask, subtitle: bool
     && templates.some(template => template.mode === task
       && (subtitle ? ('subtitleFile' in template && template.subtitleFile === name) : template.sourceFile === name));
   if (!allowed) throw new VoiceTemplateSourceError('该素材不是此任务的模板原片或字幕。', 400);
-  const configured = process.env.PUBLIC_ASSET_ROOT;
+  // Local acceptance serves the public tree materialized with the checked standalone build.
+  // A deployed process must keep using its configured asset release.
+  const acceptanceRoot = process.env.LOCAL_ACCEPTANCE_SOURCE_ROOT;
+  const preview = process.env.LOCAL_ACCEPTANCE_PREVIEW === 'true'
+    && process.env.LOCAL_RUNTIME_PROFILE === 'local-acceptance'
+    && acceptanceRoot && path.isAbsolute(acceptanceRoot)
+    ? path.join(/* turbopackIgnore: true */ acceptanceRoot, '.next', 'standalone', 'public')
+    : undefined;
+  const configured = process.env.PUBLIC_ASSET_ROOT?.trim() || preview;
   if (!configured && process.env.NODE_ENV === 'production') {
     throw new VoiceTemplateSourceError('模板素材存储尚未就绪，请稍后重试。', 503);
   }

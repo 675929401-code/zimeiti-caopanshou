@@ -1,5 +1,14 @@
+import {videoProviderFailureCode} from '@/lib/video-submission-diagnostics';
+import { suanlichengBalanceInsufficient } from "@/lib/server/suanlicheng-balance";
+import { toApisVideoBalanceInsufficient, toApisVideoFundingStatus } from "@/lib/toapis-video-balance";
+import { isHappyWanName, isToApisHappyWan, happyWanSourceFactor, TOAPIS_HAPPYWAN_CONTRACT, toApisVideoBody, toApisWanBillingSeconds } from "@/lib/toapis-video-contract";
+import { isSecureSkillH3Reference, SECURE_SKILL_H3_REFERENCE_FILE_LIMIT } from "@/lib/video-secure-skill-h3-reference";
+import { isSecureSkillWan3Dashscope, SECURE_SKILL_WAN3_DASHSCOPE_CONTRACT } from "@/lib/video-secure-skill-wan3-dashscope";
+import { secureWanBillingSeconds, secureWanSourceBillingEnabled } from "@/commerce/server/video-source-billing";
+import { getVideoBillingUnit, resolveVideoCharge } from "@/lib/video-model-capabilities";
+import {gatewayMessageWindow} from '@/commerce/server/conversation-context';
 import {configuredImagePixelSizeFor} from '@/lib/image-output-contract';
-import {buildToApisStandardImagePayload, TOAPIS_STANDARD_IMAGE_CONTRACT, parseSecureSkillAsyncImageTask} from '@/lib/secure-skill-async-image-adapter';
+import {TOAPIS_STANDARD_IMAGE_CONTRACT, parseSecureSkillAsyncImageTask} from '@/lib/secure-skill-async-image-adapter';
 import type {ImageResolution} from '@/lib/image-model-capabilities';
 import {commerceImageRates} from '@/commerce/server/main-site-model-pricing';
 import { BillingCatalogRequest } from "@/lib/server/member-model-catalog";
@@ -13,10 +22,14 @@ import {readVerifiedProviderFailure,type VerifiedProviderFailure} from '@/commer
 import { resolveProviderSecret } from '@/lib/provider-secret';
 import { getVideoTokenCheckoutRates } from '@/lib/video-token-billing';
 import { buildOpenAIEndpoint } from '@/lib/api-endpoints';
+import { getBillingConfig, type BillingConfig } from '@/lib/billing';
+import { buildSelectedModelBillingSnapshot } from '@/lib/llm-billing';
+import {classifyCommerceCuratedModel} from '@/commerce/server/commerce-curated-model-profiles';
 import { LLMProxy } from '@/lib/llm-proxy';
-import {llmProxyBindingConfig,resolveLlmProviderBinding} from '@/lib/llm-provider-contract';
-import {commerceChatImageBody,commerceChatImageResult} from '@/lib/commerce-image-protocol';
+import {configuredLlmProvider,llmProxyBindingConfig,resolveLlmProviderBinding} from '@/lib/llm-provider-contract';
+import {commerceChatImageBody,commerceChatImageResult,commerceImageGenerationRequest,commerceImagePollUrl} from '@/lib/commerce-image-protocol';
 import {commerceVideoParameters} from '@/commerce/server/video-media-parameters';
+import { readOrderVideoContent } from '@/commerce/server/video-content';
 import { submitVideoTask, pollVideoTask, type VideoModelConfig, type VideoTaskResult } from '@/lib/video-adapter';
 import {
   failCommerceVideoWalletBeforeAcknowledgement, finalizeCommerceVideoWallet, isCommerceNativeVideoTokenModel,
@@ -383,18 +396,22 @@ async function markProviderRequestSent(receipt:Receipt,attestation?:ProviderAtte
 const validId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
 async function catalog(kind: string, request: Request) {
   const req = new BillingCatalogRequest(new URL(kind === 'image' ? '/api/cover-models?surface=commerce-agent' : kind === 'video' ? '/api/video/models?surface=commerce-production-library' : '/api/llm-models', request.url));
-  return (await (kind === 'image' ? imageCatalog(req) : kind === 'video' ? videoCatalog(req) : textCatalog(req))).json();
+  const response = await (kind === 'image' ? imageCatalog(req) : kind === 'video' ? videoCatalog(req) : textCatalog(req));
+  if (!response.ok) return null;
+  const data = await response.json();
+  return Array.isArray(data?.models) ? data : null;
 }
-async function modelFor(kind: string, id: string, request: Request, allowVideoWallet = false): Promise<Row> {
+async function modelFor(kind: string, id: string, request: Request, allowVideoWallet = false, director = false): Promise<Row> {
   const visible = await catalog(kind, request);
+  if (!visible) throw Error('MODEL_CONFIGURATION_UNAVAILABLE');
   const entry = visible.models?.find((item: Row) => item.id === id);
   if (!entry || entry.capabilities?.available === false) throw Error('MODEL_UNAVAILABLE');
   const { data, error } = await getSupabaseClient().from(kind === 'image' ? 'cover_models' : kind === 'video' ? 'video_models' : 'llm_models').select('*').eq('is_active', true);
   if (error) throw Error('MODEL_CONFIGURATION_UNAVAILABLE');
   const model = findModelByPublicId(kind === 'image' ? 'cover' : kind === 'video' ? 'video' : 'llm', data || [], id);
   if (!model) throw Error('MODEL_CONFIGURATION_UNAVAILABLE');
-  const snapshot=pricingSnapshot(kind, model, entry);
-  if(snapshot.billingUnit==='token' && (!allowVideoWallet || kind!=='video' || !isCommerceNativeVideoTokenModel(model))) {
+  const snapshot=pricingSnapshot(kind, model, entry,kind==='agent'?await getBillingConfig():undefined,director);
+  if(snapshot.billingUnit==='token' && !snapshot.directorPricing && (!allowVideoWallet || kind!=='video' || !isCommerceNativeVideoTokenModel(model))) {
     throw Error('COMMERCE_TOKEN_SETTLEMENT_REQUIRED');
   }
   return { ...model, _capabilities: entry.capabilities, _commerceSnapshot: snapshot };
@@ -425,14 +442,20 @@ function providerConfigurationReadiness(kind:string,config:Row|undefined){
   let credentialsConfigured=false;
   try{credentialsConfigured=Boolean(resolveProviderSecret(String(config.api_key||'')).trim());}catch{}
   const endpointConfigured=Boolean(String(config.api_endpoint||config.proxy_url||'').trim());
-  // Agent dispatch has one explicit LLMProxy protocol and is fully identified
-  // by endpoint + credential + model_name. Image adapters use provider (or the
-  // legacy protocol_type); video dispatch requires video-adapter protocol_type.
-  const protocolConfigured=kind==='agent'
-    ?Boolean(String(config.model_name||'').trim())
-    :kind==='image'
-      ?Boolean(String(config.provider||config.protocol_type||'').trim())
-      :Boolean(String(config.protocol_type||'').trim());
+  // Check the same explicit protocol and authentication binding used at dispatch.
+  let protocolConfigured = false;
+  if (kind === 'image') {
+    try { protocolConfigured = resolveImageProviderContract(config).requestProtocol !== 'images_edits'; }
+    catch { /* Models without a supported explicit binding cannot be dispatched. */ }
+  } else if (kind === 'agent') {
+    try { protocolConfigured = Boolean(String(config.model_name || '').trim() && resolveLlmProviderBinding(config)); }
+    catch { /* Unsupported protocol or missing provider binding. */ }
+  } else {
+    protocolConfigured = Boolean(String(config.protocol_type || '').trim());
+    if ((config.protocol_type==='toapis_video' && isHappyWanName(config.model_name))
+        || (config.api_protocol_config as Row|undefined)?.adapter_contract===TOAPIS_HAPPYWAN_CONTRACT)
+      protocolConfigured = isToApisHappyWan(config);
+  }
   return {credentialsConfigured,endpointConfigured,protocolConfigured};
 }
 function commerceCanary(protocol:Row,kind:string,modelId:string,configHash:string){
@@ -440,16 +463,25 @@ function commerceCanary(protocol:Row,kind:string,modelId:string,configHash:strin
   return gate.state==='evidence_ready'&&gate.kind===kind&&String(gate.model_id||'')===modelId&&String(gate.config_hash||'')===configHash&&typeof gate.verified_at==='string'&&Number.isFinite(Date.parse(gate.verified_at))?String(gate.verified_at):null;
 }
 function needsPublicImageUrls(config?: Row) {
-  const protocol=config?.api_protocol_config as Row | undefined;
-  return protocol?.adapter_contract===TOAPIS_STANDARD_IMAGE_CONTRACT || (typeof protocol?.provider_channel==='string' && protocol.provider_channel.startsWith('secure-skill:'));
+  if(!config)return false;
+  try{return resolveImageProviderContract(config).referenceTransport==='generations_url_array';}
+  catch{return false;}
 }
-function pricingSnapshot(kind: string, config: Row, entry: Row) {
+function pricingSnapshot(kind: string, config: Row, entry: Row, globalBilling?:BillingConfig,director=false) {
   const protocol = (config.api_protocol_config && typeof config.api_protocol_config === 'object' ? config.api_protocol_config : {}) as Row;
-  const { billingUnit, costPrice, publicPrice } = commerceModelPricing(kind as 'agent'|'image'|'video', config, entry);
+  const fixed = commerceModelPricing(kind as 'agent'|'image'|'video', config, entry);
+  // Only the director transport accepts postpaid text here. Keep existing fixed-price workspaces unchanged.
+  const profile = kind==='agent' && classifyCommerceCuratedModel({
+    kind:'agent',source:'main',id:String(entry.id),internalModelId:String(config.id),modelName:String(config.model_name),provider:configuredLlmProvider(config)
+  });
+  const textTokens = profile==='agent-gpt-6-2-astra' || (director && !!profile);
+  const directorPricing = textTokens && globalBilling ? buildSelectedModelBillingSnapshot(String(entry.id),config,globalBilling) : undefined;
+  const billingUnit = textTokens ? 'token' as const : fixed.billingUnit;
+  const {costPrice,publicPrice}=fixed;
   const secondRates=kind==='video'?commerceVideoSecondRates(config):undefined;
   const tokenRates=billingUnit==='token'&&isCommerceNativeVideoTokenModel(config)?getVideoTokenCheckoutRates(config):undefined;
   const protocolWithoutEvidence=stripClientActivationGate(protocol);delete protocolWithoutEvidence.__commerce_acceptance_gate;
-  const configHash = createHash('sha256').update(JSON.stringify(stable({kind,id:config.id,modelName:config.model_name,provider:config.provider,protocol:config.protocol_type,endpoint:config.api_endpoint||config.proxy_url||'',credentialHash:credentialHash(config.api_key),protocolConfig:protocolWithoutEvidence,billingUnit,costPrice,publicPrice,...(secondRates && config.protocol_type==='toapis_video'?{secondRates}:{}),capabilities:entry.capabilities||{}}))).digest('hex');
+  const configHash = createHash('sha256').update(JSON.stringify(stable({kind,id:config.id,modelName:config.model_name,provider:config.provider,protocol:config.protocol_type,endpoint:config.api_endpoint||config.proxy_url||'',credentialHash:credentialHash(config.api_key),protocolConfig:protocolWithoutEvidence,billingUnit,costPrice,publicPrice,...(directorPricing?{directorPrice:directorPricing.priceSnapshot}:{}),...(secondRates && (config.protocol_type==='toapis_video'||isSecureSkillWan3Dashscope(config))?{secondRates}:{}),capabilities:entry.capabilities||{}}))).digest('hex');
   let verifiedAt=commerceCanary(protocol,kind,String(config.id||''),configHash);
   if(!verifiedAt&&kind==='video'){
     const readiness=inspectVideoModelActivationReadiness({id:String(config.id||''),model_name:config.model_name,provider:config.provider,protocol_type:config.protocol_type,api_endpoint:config.api_endpoint,api_key:config.api_key,api_protocol_config:config.api_protocol_config});
@@ -457,29 +489,71 @@ function pricingSnapshot(kind: string, config: Row, entry: Row) {
     const evidence=(gate.evidence&&typeof gate.evidence==='object'?gate.evidence:{}) as Row;
     if(readiness.gated&&readiness.ready&&typeof evidence.issued_at==='string')verifiedAt=String(evidence.issued_at);
   }
-  return { costPrice, publicPrice, billingUnit, configHash, verifiedAt, ...(secondRates?{secondRates}:{}), ...(tokenRates?{tokenRates}:{}), ...(kind==='image'?{imageRates:commerceImageRates(config)}:{}) };
+  // A provider's fixed task fee may have been divided by duration for display.
+  // Keep this new-order gate out of the frozen price, capabilities and model identity.
+  const flatVideoFee=kind==='video'&&[protocol.provider_billing_unit,config.provider_billing_unit].some(unit=>
+    typeof unit==='string'&&/^per[_ -](?:use|request|call|job|task|generation|video)$/iu.test(unit.trim()));
+  return { costPrice, publicPrice, billingUnit, configHash, verifiedAt, ...(flatVideoFee?{providerBillingUnit:'per_use' as const}:{}), ...(directorPricing?{directorPricing}:{}), ...(secondRates?{secondRates}:{}), ...(tokenRates?{tokenRates}:{}), ...(kind==='image'?{imageRates:commerceImageRates(config)}:{}) };
 }
 function supportsCommerceGenerateAudioToggle(config:Row|undefined):boolean{
   if(!config)return false;
   const protocol=String(config.protocol_type||''),protocolConfig=(config.api_protocol_config&&typeof config.api_protocol_config==='object'?config.api_protocol_config:{}) as Row;
-  return protocolConfig.supports_generate_audio_toggle===true||['secure_skill_doubao_seedance','newapi_video','gaorui_video'].includes(protocol);
+  if(protocol==='gaorui_video')return /^seedance-2\.(?:0(?:-fast|-mini)?|5)$/u.test(String(config.model_name));
+  // Group 36 generates audio natively. A silent request is enforced on the saved file.
+  if(protocol==='secure_skill_video'&&protocolConfig.adapter_contract==='secure_skill_h3_reference_v1')
+    return isSecureSkillH3Reference(config)&&protocolConfig.billing_unit==='output_second';
+  if(protocol==='toapis_video'&&(config.model_name==='happywan'||config.model_name==='happywan-prime'))
+    return isToApisHappyWan(config);
+  if(protocolConfig.supports_generate_audio_toggle===false)return false;
+  if(protocol==='secure_skill_wan3_video'||protocolConfig.adapter_contract===SECURE_SKILL_WAN3_DASHSCOPE_CONTRACT)
+    return isSecureSkillWan3Dashscope(config);
+  return protocolConfig.supports_generate_audio_toggle===true||['secure_skill_doubao_seedance','newapi_video'].includes(protocol);
+}
+function inputVideoBillingCapability(config:Row|undefined){
+  if(config?.protocol_type==='toapis_video'&&(config.model_name==='happywan'||config.model_name==='happywan-prime')&&isToApisHappyWan(config))
+    return {singleSourceVideoBridge:true,billsInputVideoSeconds:true,happyWanReference:true,inputVideoPriceFactor:happyWanSourceFactor(config.model_name)};
+  if(config?.protocol_type==='toapis_video'&&['wan3.0-video','wan3.0-video-prime'].includes(String(config.model_name)))
+    return {singleSourceVideoBridge:true,billsInputVideoSeconds:true};
+  if(config?.protocol_type==='secure_skill_video'&&isSecureSkillH3Reference(config))
+    return {singleSourceVideoBridge:true,audioOutputPolicy:'native-with-local-mute',
+      maxReferenceFiles:SECURE_SKILL_H3_REFERENCE_FILE_LIMIT,audioRequiresVisualReference:true};
+  return {singleSourceVideoBridge:true,...(config?.protocol_type==='secure_skill_wan3_video'
+    ?{billsInputVideoSeconds:secureWanSourceBillingEnabled(config)}:{})};
 }
 export async function GET(request: NextRequest) {
   if (!await allowed(request)) return json({ error: 'MODEL_CAPABILITY_REQUIRED' }, 401);
+  if(request.nextUrl.searchParams.get('action')==='check-video-funding'){
+    const id=request.headers.get('X-Commerce-Model')||'';
+    const hash=request.headers.get('X-Commerce-Config')||'';
+    const cost=Number(request.headers.get('X-Commerce-Estimated-Cost'));
+    if(!/^pm_[\w-]{24}$/.test(id)||!/^[0-9a-f]{64}$/i.test(hash)||!Number.isFinite(cost)||cost<=0)
+      return json({error:'INVALID_INPUT'},400);
+    try{
+      const model=await modelFor('video',id,request);
+      if((model._commerceSnapshot as Row).configHash!==hash||model.protocol_type!=='toapis_video')
+        return json({error:'MODEL_CONFIGURATION_UNAVAILABLE'},409);
+      const status=await toApisVideoFundingStatus({
+        protocol_type:model.protocol_type,api_endpoint:model.api_endpoint,api_protocol_config:model.api_protocol_config,
+        api_key:resolveProviderSecret(String(model.api_key||''))},cost);
+      return json({check:'video-funding',status,insufficient:status==='insufficient'});
+    }catch{return json({error:'MODEL_CONFIGURATION_UNAVAILABLE'},503);}
+  }
   const kind=request.nextUrl.searchParams.get('kind');
   if(kind&&['image','video','agent'].includes(kind)){
     const visible=await catalog(kind,request);
+    if (!visible) return json({error:'MODEL_CONFIGURATION_UNAVAILABLE'},503);
     const db=getSupabaseClient();
     const {data,error}=await db.from(kind==='image'?'cover_models':kind==='video'?'video_models':'llm_models').select('*').eq('is_active',true);
     if(error) return json({error:'MODEL_CONFIGURATION_UNAVAILABLE'},503);
-    const prepared=(visible.models||[]).map((entry:Row)=>{const config=findModelByPublicId(kind==='image'?'cover':kind==='video'?'video':'llm',(data||[]) as Array<Record<string,unknown>>,String(entry.id));return {entry,config,snapshot:config?pricingSnapshot(kind,config,entry):{costPrice:null,publicPrice:null,billingUnit:'per_use',configHash:'',verifiedAt:null}};});
+    const globalBilling=kind==='agent'?await getBillingConfig():undefined;
+    const prepared=(visible.models||[]).map((entry:Row)=>{const config=findModelByPublicId(kind==='image'?'cover':kind==='video'?'video':'llm',(data||[]) as Array<Record<string,unknown>>,String(entry.id));return {entry,config,snapshot:config?pricingSnapshot(kind,config,entry,globalBilling,request.nextUrl.searchParams.get('director')==='1'):{costPrice:null,publicPrice:null,billingUnit:'per_use',configHash:'',verifiedAt:null}};});
     const hashes=prepared.map((item:{snapshot:{configHash:string}})=>item.snapshot.configHash).filter(Boolean);
     let accepted=new Map<string,string>();
     if(kind==='video'&&hashes.length){
       const evidence=await db.from('commerce_model_acceptance_evidence').select('model_kind,model_id,model_config_hash,verified_at').eq('model_kind',kind).eq('status','passed').in('model_config_hash',hashes);
       if(!evidence.error)accepted=new Map((evidence.data||[]).map((row:Row)=>[`${row.model_kind}:${row.model_id}:${row.model_config_hash}`,String(row.verified_at||'')]));
     }
-    return json({models:prepared.map(({entry,config,snapshot}:{entry:Row;config:Row|undefined;snapshot:{costPrice:number|null;publicPrice:number|null;billingUnit:string;configHash:string;verifiedAt:string|null}})=>{const unsupported=kind==='video'?/autodl|digital_human|retalk|wan_s2v/i.test(String(config?.protocol_type)):kind==='image'?/autodl/i.test(String(config?.provider)):false;const configuration=providerConfigurationReadiness(kind,config);const verifiedAt=accepted.get(`${kind}:${String(entry.id||'')}:${snapshot.configHash}`)||snapshot.verifiedAt;return {...entry,...snapshot,internalModelId:String(config?.id||''),modelName:String(config?.model_name||''),provider:String(config?.provider||''),verifiedAt:verifiedAt||null,capabilities:{...entry.capabilities as Row,...configuration,...(kind==='image'&&config?commerceDetailQualityCapabilities(config):{}),...(kind==='image'&&(config?.api_protocol_config as Row | undefined)?.adapter_contract===TOAPIS_STANDARD_IMAGE_CONTRACT?{fixedImageQuality:'high',nativeImageContract:TOAPIS_STANDARD_IMAGE_CONTRACT}:{}),...(kind==='image'&&needsPublicImageUrls(config)?{requiresPublicImageUrls:true}:{}),executionSupported:!!config&&!unsupported&&configuration.credentialsConfigured&&configuration.endpointConfigured&&configuration.protocolConfigured,...(kind==='video'?{singleSourceVideoBridge:true,...(config?.protocol_type==='gaorui_video'&&['seedance-2.0','seedance-2.5'].includes(String(config.model_name))?{firstFrameInputOnly:true,showFirstFrame:true}:{}),supportsGenerateAudioToggle:supportsCommerceGenerateAudioToggle(config),...(config?.protocol_type==='secure_skill_enterprise_video'?{supportsSourceVideoInput:false}:{})}:{}),...(unsupported?{available:false,availabilityMessage:'该协议尚未接通主站模型桥接'}:{})}};})});
+    return json({models:prepared.map(({entry,config,snapshot}:{entry:Row;config:Row|undefined;snapshot:{costPrice:number|null;publicPrice:number|null;billingUnit:string;configHash:string;verifiedAt:string|null}})=>{const unsupported=kind==='video'?/autodl|digital_human|retalk|wan_s2v/i.test(String(config?.protocol_type)):kind==='image'?/autodl/i.test(String(config?.provider)):false;const configuration=providerConfigurationReadiness(kind,config);const verifiedAt=accepted.get(`${kind}:${String(entry.id||'')}:${snapshot.configHash}`)||snapshot.verifiedAt;return {...entry,...snapshot,internalModelId:String(config?.id||''),modelName:String(config?.model_name||''),provider:kind==='agent'&&config?configuredLlmProvider(config):String(config?.provider||''),verifiedAt:verifiedAt||null,capabilities:{...entry.capabilities as Row,...configuration,...(kind==='image'&&config?commerceDetailQualityCapabilities(config):{}),...(kind==='image'&&(config?.api_protocol_config as Row | undefined)?.adapter_contract===TOAPIS_STANDARD_IMAGE_CONTRACT?{fixedImageQuality:'high',nativeImageContract:TOAPIS_STANDARD_IMAGE_CONTRACT}:{}),...(kind==='image'&&needsPublicImageUrls(config)?{requiresPublicImageUrls:true}:{}),executionSupported:!!config&&!unsupported&&configuration.credentialsConfigured&&configuration.endpointConfigured&&configuration.protocolConfigured,...(kind==='video'?{...inputVideoBillingCapability(config),...(config?.protocol_type==='gaorui_video'&&['seedance-2.0','seedance-2.5'].includes(String(config.model_name))?{firstFrameInputOnly:true,showFirstFrame:true}:{}),supportsGenerateAudioToggle:supportsCommerceGenerateAudioToggle(config),...(config?.protocol_type==='secure_skill_enterprise_video'?{supportsSourceVideoInput:false}:{})}:{}),...(unsupported?{available:false,availabilityMessage:'该协议尚未接通主站模型桥接'}:{})}};})});
   }
   const id = request.nextUrl.searchParams.get('id');
   if (!id) return json({ application: 'main-model-capability', connected: true, shares: ['model-inference'], sharesBusinessData: false });
@@ -510,6 +584,25 @@ export async function POST(request: NextRequest) {
     const raw = await request.text(); if (Buffer.byteLength(raw) > 35_000_000) return json({error:'REQUEST_TOO_LARGE'},413);
     const input = JSON.parse(raw);
     if (!validId(input.id) || !['image','video','agent'].includes(input.kind) || typeof input.modelId !== 'string') return json({error:'INVALID_INPUT'},400);
+    if(input.action==='read-video-content'){
+      const original=await load(input.id);
+      if(input.kind!=='video'||original.kind!=='video'||original.modelId!==input.modelId||original.modelConfigHash!==input.modelConfigHash)
+        return json({error:'VIDEO_ORDER_MISMATCH'},409);
+      try{
+        const model=await modelFor('video',original.modelId,request,Boolean(original.videoWallet));
+        const media=await readOrderVideoContent(original,input,{
+          id:model.id,model_name:model.model_name,protocol:String(model.protocol_type||model.provider||''),
+          configHash:String((model._commerceSnapshot as Row|undefined)?.configHash||''),
+          endpoint:String(model.api_endpoint||model.proxy_url||'')
+        },()=>resolveProviderSecret(String(model.api_key||'')));
+        return new Response(new Uint8Array(media.buffer),{headers:{'Cache-Control':'private, no-store',
+          'Content-Type':'video/mp4','Content-Length':String(media.buffer.length),'X-Commerce-Media-Bytes':String(media.buffer.length)}});
+      }catch(error){
+        const code=error instanceof Error?error.message:'';
+        return json({error:/^(VIDEO_(RECEIPT|ENDPOINT)_MISMATCH|VIDEO_CREDENTIAL_UNAVAILABLE|GAORUI_RESULT_[A-Z0-9_]+)$/.test(code)
+          ?code:'VIDEO_CONTENT_UNAVAILABLE'},502);
+      }
+    }
     if(input.action==='verify-failure-log'){
       const original=await load(input.id);
       if(original.kind!=='image'||original.modelId!==input.modelId||original.modelConfigHash!==input.modelConfigHash) return json({error:'原单身份不一致'},409);
@@ -543,13 +636,14 @@ export async function POST(request: NextRequest) {
         return json(receipt);
       }
       if(receipt.kind==='image'){
-        const endpoint=String(model.api_endpoint||'');const taskId=encodeURIComponent(String(receipt.result.taskId));
-        const response=await fetch(buildOpenAIEndpoint(endpoint,`images/generations/${taskId}`),{headers:{Authorization:`Bearer ${resolveProviderSecret(String(model.api_key||''))}`},signal:AbortSignal.timeout(30000)});
+        const endpoint=String(model.api_endpoint||'');
+        const pollTarget=commerceImagePollUrl(endpoint,(model.api_protocol_config||{}) as Row,providerTaskId);
+        const response=await fetch(pollTarget,{headers:{Authorization:`Bearer ${resolveProviderSecret(String(model.api_key||''))}`},signal:AbortSignal.timeout(30000)});
         if(!response.ok&&response.status!==202){
           receipt=await commitReceiptObservation(observed.id,observed.revision,{...observed,status:observed.status,error:`IMAGE_PROVIDER_POLL_HTTP_${response.status}`},'poll');
           return json(receipt);
         }
-        const data=await response.json();const parsed=parseSecureSkillAsyncImageTask(data);const url=parsed.imageUrl;
+        const data=await response.json();const parsed=parseSecureSkillAsyncImageTask(data);const url=parsed.status==='failed'?'':parsed.imageUrl;
         if(!url&&parsed.status!=='failed')return json(receipt);
         const taskIdValue=String(receipt.result.taskId);
         const candidate:Receipt=url
@@ -578,7 +672,7 @@ export async function POST(request: NextRequest) {
       catch { if(!observed.videoWallet)throw Error('VIDEO_PROVIDER_POLL_UNCONFIRMED');return json(observed); }
       const nextStatus=observation.status;
       const candidate:Receipt={...observed,status:nextStatus,result:{...observed.result,...cleanResult,...observation.result},...(result.error?{error:'VIDEO_PROVIDER_POLL_UNCONFIRMED'}:{}),...(['success','failed'].includes(nextStatus)?{terminalAt:Date.now()}:{}),providerAttestation:providerAttestation(observed,model,String(model.api_endpoint||model.proxy_url||''),cleanResult.reportedModel||cleanResult.model,String(observed.result?.taskId||''))};
-      if(nextStatus==='failed')candidate.error='VIDEO_PROVIDER_FAILED';
+      if(nextStatus==='failed')candidate.error=videoProviderFailureCode(result,providerTaskId);
       if(nextStatus==='success'){candidate.error=undefined;candidate.reconciliation=undefined;}
       if(nextStatus==='manual_reconciliation'){
         candidate.error='VIDEO_TOKEN_BILLING_REVIEW';
@@ -599,7 +693,7 @@ export async function POST(request: NextRequest) {
     if(input.responseFormat!==undefined&&(input.kind!=='agent'||input.responseFormat!=='json_object'||input.stream===true))return json({error:'INVALID_RESPONSE_FORMAT'},400);
     const tokenOwner = typeof input.commerceTokenOwner === 'string' && input.commerceTokenOwner.length > 0
       && input.commerceTokenOwner.length <= 100 ? input.commerceTokenOwner : undefined;
-    const model = await modelFor(input.kind, input.modelId, request, Boolean(tokenOwner));
+    const model = await modelFor(input.kind, input.modelId, request, Boolean(tokenOwner), input.kind==='agent'&&input.directorBilling===true);
     const currentConfigHash=String((model._commerceSnapshot as Row | undefined)?.configHash||'');
     if(typeof input.modelConfigHash!=='string'||!input.modelConfigHash||input.modelConfigHash!==currentConfigHash)throw Error('MODEL_CONFIGURATION_CHANGED');
     const endpoint = String(model.api_endpoint || model.proxy_url || '');
@@ -629,7 +723,7 @@ export async function POST(request: NextRequest) {
     }
     if (input.kind === 'agent') {
       const llmProviderBinding=resolveLlmProviderBinding(model);
-      const messages = Array.isArray(input.messages) ? input.messages.slice(-24).filter((m: Row) => ['system','user','assistant'].includes(String(m.role)) && (typeof m.content === 'string' || Array.isArray(m.content))) : [{role:'user',content:input.prompt}];
+      const messages = Array.isArray(input.messages) ? gatewayMessageWindow(input.messages) : [{role:'user',content:input.prompt}];
       if(input.stream===true){
         receipt=await markProviderRequestSent(receipt);
         let fullText='',usage:unknown,streamStatus:'processing'|'success'|'failed'='processing',streamError='';
@@ -690,16 +784,39 @@ export async function POST(request: NextRequest) {
       const asyncImages=imageContract.requestProtocol==='images_generations_async';
       if(imageContract.requestProtocol==='images_edits')throw Error('IMAGE_PROTOCOL_NOT_CONNECTED');
       const providerSize=configuredImagePixelSizeFor(model.api_protocol_config,resolution as ImageResolution,ratio);
-      const toApisStandard=(model.api_protocol_config as Row | undefined)?.adapter_contract===TOAPIS_STANDARD_IMAGE_CONTRACT;
-      const body=toApisStandard ? buildToApisStandardImagePayload({modelName:String(model.model_name),prompt:String(input.prompt),resolution:resolution as ImageResolution,aspectRatio:ratio,pixelSize:providerSize,referenceImageUrls:references}) : requestedQuality!==undefined ? commerceDetailQualityPayload(model,{prompt:String(input.prompt),resolution,aspectRatio:ratio,quality:requestedQuality,references}) : nativeGemini ? {contents:[{role:'user',parts:[{text:input.prompt},...references.map((url:string)=>{const match=url.match(/^data:([^;]+);base64,(.+)$/)!;return {inlineData:{mimeType:match[1],data:match[2]}};})]}],generationConfig:{responseModalities:['IMAGE'],imageConfig:{aspectRatio:ratio,imageSize:resolution}}} : {model:model.model_name,prompt:input.prompt,n:1,...(asyncImages?{}:{size:providerSize}),image_size:resolution,aspect_ratio:ratio,...(!asyncImages?{response_format:'url'}:{}),...(references.length?(asyncImages?{image_urls:references}:{image:references}):{}),...(!asyncImages?{watermark:false}:{})};
-      const target=chatImage?buildOpenAIEndpoint(endpoint,'chat/completions'):nativeGemini?new URL(`/v1beta/models/${encodeURIComponent(String(model.model_name))}:generateContent`,endpoint).href:buildOpenAIEndpoint(endpoint,'images/generations');
+      const config=(model.api_protocol_config||{}) as Row;
+      const modelName=String(model.model_name),prompt=String(input.prompt);
+      const standardImage = !chatImage && !nativeGemini
+        && (requestedQuality===undefined || config.adapter_contract===TOAPIS_STANDARD_IMAGE_CONTRACT);
+      const submission = standardImage ? commerceImageGenerationRequest({
+        endpoint,modelName,prompt,provider:String(model.provider||''),resolution:resolution as ImageResolution,
+        aspectRatio:ratio,pixelSize:providerSize,referenceImageUrls:references,
+        maxReferenceImages:Number(caps.maxReferenceImages??0),config,contract:imageContract,
+      }) : null;
+      const target = submission?.url ?? (chatImage
+        ? buildOpenAIEndpoint(endpoint,'chat/completions')
+        : nativeGemini
+          ? new URL(`/v1beta/models/${encodeURIComponent(modelName)}:generateContent`,endpoint).href
+          : buildOpenAIEndpoint(endpoint,'images/generations'));
+      const body = submission?.body ?? (chatImage
+        ? commerceChatImageBody(modelName,prompt,references,ratio,resolution)
+        : nativeGemini
+          ? {contents:[{role:'user',parts:[{text:prompt},...references.map(url=>{
+            const match=url.match(/^data:([^;]+);base64,(.+)$/)!;
+            return {inlineData:{mimeType:match[1],data:match[2]}};
+          })]}],generationConfig:{responseModalities:['IMAGE'],imageConfig:{aspectRatio:ratio,imageSize:resolution}}}
+          : commerceDetailQualityPayload(model,{prompt,resolution,aspectRatio:ratio,quality:requestedQuality,references}));
       receipt=await markProviderRequestSent(receipt,providerAttestation(receipt,model,endpoint));
-      const response=await fetch(target,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`,...(nativeGemini?{'x-goog-api-key':key}:{}),'Idempotency-Key':input.id},body:JSON.stringify(chatImage?commerceChatImageBody(String(model.model_name),input.prompt,references,ratio,resolution):body),signal:AbortSignal.timeout(240000)});
+      const response=await fetch(target,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`,...(nativeGemini?{'x-goog-api-key':key}:{}),'Idempotency-Key':input.id},body:JSON.stringify(body),signal:AbortSignal.timeout(240000)});
       if (!response.ok) throw Error(`IMAGE_PROVIDER_HTTP_${response.status}`);
       const data=await response.json(); let url=data.data?.[0]?.url || (data.data?.[0]?.b64_json?`data:image/png;base64,${data.data[0].b64_json}`:'');
       if(nativeGemini){const part=data.candidates?.[0]?.content?.parts?.find((p:Row)=>p.inlineData||p.inline_data);const inline=part?.inlineData||part?.inline_data;if(inline)url=`data:${inline.mimeType||inline.mime_type||'image/png'};base64,${inline.data}`;}
       if(chatImage)url=commerceChatImageResult(data);
       const asyncTask=asyncImages?parseSecureSkillAsyncImageTask(data):null;
+      if(asyncTask?.status==='failed'){
+        receipt=await commitReceiptObservation(receipt.id,receipt.revision,{...receipt,status:'failed',error:'IMAGE_PROVIDER_FAILED',dispatchPhase:'acknowledged',acknowledgedAt:Date.now(),terminalAt:Date.now(),providerAttestation:providerAttestation(receipt,model,endpoint,data.model,asyncTask.id)});
+        return json(receipt);
+      }
       if(asyncTask?.imageUrl)url=asyncTask.imageUrl;
       const pendingTask=asyncTask?.id || data.id;
       if(!url&&pendingTask&&(asyncTask?['queued','processing','unknown'].includes(asyncTask.status):['in_progress','queued','processing'].includes(data.status))){
@@ -723,9 +840,42 @@ export async function POST(request: NextRequest) {
       if (caps.requiresSourceVideo&&!videos.length)throw Error('SOURCE_VIDEO_REQUIRED');
       if([...images,...audios,...videos].some((url:unknown)=>typeof url!=='string'||!url.startsWith('https://')))throw Error('PUBLIC_REFERENCE_URL_REQUIRED');
       const config={...model,api_key:key} as unknown as VideoModelConfig;
+      if(isSecureSkillH3Reference(config)&&((model._commerceSnapshot as Row).billingUnit!=='output_second'||
+        getVideoBillingUnit(config)!=='output_second'||input.sourceBillingSeconds!==undefined||
+        (input.generateAudio!==undefined&&typeof input.generateAudio!=='boolean'))){
+        throw Error('VIDEO_MEDIA_CONTRACT_REJECTED_BEFORE_DISPATCH');
+      }
+      if(isSecureSkillWan3Dashscope(config)){
+        if((model._commerceSnapshot as Row).billingUnit!=='output_second'||getVideoBillingUnit(config)!=='output_second'
+          ||!Number.isInteger(input.duration)||Number(input.duration)<2||Number(input.duration)>30
+          ||input.generateAudio!==undefined&&(typeof input.generateAudio!=='boolean'||!supportsCommerceGenerateAudioToggle(model)))
+          throw Error('VIDEO_MEDIA_CONTRACT_REJECTED_BEFORE_DISPATCH');
+      }
       const explicitFrames=input.videoFrameMode===true||(input.videoFrameMode===undefined&&caps.showLastFrame===true&&!videos.length&&!audios.length);
       const params=commerceVideoParameters(config,{prompt:input.prompt,duration:Number(input.duration)||5,aspectRatio:String(input.aspectRatio||'9:16'),resolutionTier:String(input.resolution||'720p').toLowerCase(),generateAudio:input.generateAudio===undefined?undefined:input.generateAudio===true,idempotencyKey:input.id},{images,audios,videos},explicitFrames);
+      if(config.protocol_type==='toapis_video'&&(isHappyWanName(config.model_name)||config.api_protocol_config?.adapter_contract===TOAPIS_HAPPYWAN_CONTRACT)){
+        if(!isToApisHappyWan(config)||(model._commerceSnapshot as Row).billingUnit!=='output_second'
+          ||getVideoBillingUnit(config)!=='output_second'||!Number.isInteger(input.duration)
+          ||input.generateAudio!==undefined&&typeof input.generateAudio!=='boolean')
+          throw Error('VIDEO_MEDIA_CONTRACT_REJECTED_BEFORE_DISPATCH');
+        if(input.sourceBillingSeconds!==undefined)params.sourceBillingSeconds=input.sourceBillingSeconds as number;
+        try{toApisVideoBody(config,params,'preflight');}catch{throw Error('VIDEO_MEDIA_CONTRACT_REJECTED_BEFORE_DISPATCH');}
+      }
       const useVideoWallet = (model._commerceSnapshot as Row).billingUnit === 'token';
+      // The authenticated commerce request carries whole seconds measured by the server.
+      // Apply the source rate only to the balance check. The wire body keeps the requested output duration.
+      const billingSeconds = config.protocol_type === 'toapis_video'
+        ? toApisWanBillingSeconds(config.model_name, Number(params.duration), !!params.sourceVideoUrl, input.sourceBillingSeconds)
+        : config.protocol_type === 'secure_skill_wan3_video'
+          ? secureWanBillingSeconds(config, Number(params.duration), !!params.sourceVideoUrl, input.sourceBillingSeconds)
+          : params.duration;
+      if (!useVideoWallet) {
+        const costYuan = resolveVideoCharge(model, params.resolutionTier, billingSeconds).costPrice;
+        const exhausted = config.protocol_type === 'toapis_video'
+          ? await toApisVideoBalanceInsufficient(config, costYuan)
+          : await suanlichengBalanceInsufficient(config, key, costYuan);
+        if (exhausted) throw Error('UPSTREAM_BALANCE_EXHAUSTED');
+      }
       if (useVideoWallet && !tokenOwner) throw Error('COMMERCE_TOKEN_CHECKOUT_MISMATCH');
       const preparedWallet = useVideoWallet ? await prepareCommerceVideoWallet({
         jobId:input.id, owner:tokenOwner!, configHash:currentConfigHash, dispatchSha256:fingerprint, publicModelId:input.modelId, model, params,
@@ -764,7 +914,7 @@ export async function POST(request: NextRequest) {
           : {status:result.status,result:walletSubmission==='failed'?{tokenChargeYuan:0}:{}};
         const status=observation.status;
         Object.assign(cleanResult,observation.result);
-        receipt=await commitReceiptObservation(receipt.id,receipt.revision,{...receipt,result:cleanResult,status,dispatchPhase:'acknowledged',acknowledgedAt:Date.now(),...(status==='success'||status==='failed'?{terminalAt:Date.now()}:{}),...(status==='manual_reconciliation'?{error:'VIDEO_TOKEN_BILLING_REVIEW',reconciliation:reconciliation('VIDEO_TOKEN_BILLING_REVIEW')}:result.error?{error:'VIDEO_PROVIDER_FAILED'}:{}),providerAttestation:providerAttestation(receipt,model,endpoint,cleanResult.reportedModel||cleanResult.model,taskId)});
+        receipt=await commitReceiptObservation(receipt.id,receipt.revision,{...receipt,result:cleanResult,status,dispatchPhase:'acknowledged',acknowledgedAt:Date.now(),...(status==='success'||status==='failed'?{terminalAt:Date.now()}:{}),...(status==='manual_reconciliation'?{error:'VIDEO_TOKEN_BILLING_REVIEW',reconciliation:reconciliation('VIDEO_TOKEN_BILLING_REVIEW')}:status==='failed'?{error:videoProviderFailureCode(result,taskId)}:result.error?{error:'VIDEO_PROVIDER_POLL_UNCONFIRMED'}:{}),providerAttestation:providerAttestation(receipt,model,endpoint,cleanResult.reportedModel||cleanResult.model,taskId)});
       }
     }
     return json(receipt);

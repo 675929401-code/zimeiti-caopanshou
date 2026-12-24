@@ -112,6 +112,10 @@
 .commerce-root .ca-rail-more-menu{position:absolute;left:44px;bottom:0;z-index:30;display:flex;flex-direction:column;gap:2px;width:212px;padding:8px;border:1px solid #EFEFEF;border-radius:12px;background:#FFFFFF;box-shadow:0 8px 28px rgba(23,23,23,.12);text-align:left}
 .commerce-root .ca-rail-more-menu>button,.commerce-root .ca-rail-more-menu>a{display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:#171717;font-size:13px;text-decoration:none}
 .commerce-root .ca-rail-more-menu>button:hover:not(:disabled),.commerce-root .ca-rail-more-menu>a:hover{background:#F3F3F3;color:#171717}
+.commerce-root .ca-rail-more-menu>[role=menuitem]:focus-visible{outline:2px solid #4d77e2;outline-offset:-2px}
+body[data-commerce-appearance=dark] .commerce-root .ca-rail-more-menu{background:var(--commerce-night-surface);border-color:var(--account-line)}
+body[data-commerce-appearance=dark] .commerce-root .ca-rail-more-menu>[role=menuitem]{color:var(--account-text)}
+body[data-commerce-appearance=dark] .commerce-root .ca-rail-more-menu>[role=menuitem]:is(:hover,:focus-visible){background:var(--account-hover);color:var(--account-text)}
 .commerce-root .ca-rail-login{display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 10px;border:1px solid #EDEDED;border-radius:999px;background:#FFFFFF;color:#181818;font-size:12px;text-decoration:none;white-space:nowrap}
 /* 编导提交区完整显示（第三轮）：底栏不被 flex 压缩裁掉，由上方对话区收缩滚动 */
 .commerce-root .ca-director-conversation>.ca-director-composer{flex-shrink:0;height:auto;max-height:none}

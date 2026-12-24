@@ -27,6 +27,15 @@ export async function register() {
     startMediaQueueWorkerRuntime();
     return;
   }
+  const { isLocalVideoWorker } = await import("@/lib/server/workspace-video-envelope");
+  if (isLocalVideoWorker()) {
+    const { startWorkspaceVideoWorker } = await import("@/lib/server/workspace-video-worker");
+    startWorkspaceVideoWorker();
+    const { startStoryboardVideoArchiveWorker } = await import("@/lib/storyboard-video-archive-worker");
+    const { startStoryboardDeliveryMonitor } = await import("@/lib/server/storyboard-delivery-monitor");
+    startStoryboardVideoArchiveWorker();
+    startStoryboardDeliveryMonitor();
+  }
   const { shouldStartAutodlH3LifecycleWorker } = await import("@/lib/autodl-h3-runtime-start-gate");
   const { installAutodlH3ProductionRuntimeSafelyFromEnvironment } = await import("@/lib/autodl-h3-production-runtime");
   // Keep the website available when H3 lifecycle configuration is incomplete.

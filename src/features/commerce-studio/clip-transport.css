@@ -1,0 +1,26 @@
+.cs-clip-timeline:focus{outline:none}
+.cs-clip-timeline:focus-visible{box-shadow:inset 0 0 0 2px #4989c1}
+.cs-clip-timeline .cs-clip-tools{white-space:nowrap}
+.cs-clip-timeline .cs-clip-tools button:is(:hover:enabled,[aria-pressed=true]){background:color-mix(in srgb,currentColor 8%,transparent);border-radius:6px}
+.cs-clip-timeline .cs-clip-tools button[aria-pressed=true]{color:#1674ae}
+.cs-clip-tools .cs-clip-position{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:3px;font:12px ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.cs-clip-tools .cs-clip-position>button{color:#1674ae;font:inherit}
+.cs-clip-tools .cs-clip-position>div{display:flex;align-items:center}
+.cs-clip-tools .cs-clip-position input{box-sizing:border-box;width:26px;height:22px;padding:2px;border:0;border-radius:4px;background:#8881;color:inherit;text-align:center;font:inherit;outline:0}
+.cs-clip-tools .cs-clip-position input:focus{box-shadow:inset 0 0 0 1px #4989c1}
+.cs-clip-position [role=alert]{position:absolute;top:38px;z-index:3;padding:5px 8px;border-radius:5px;background:#fff0e6;color:#a23b22}
+.cs-clip-position [role=group] button{font-size:12px}
+.cs-clip-keys{margin:auto;padding:0;text-align:left;width:min(800px,92vw);max-height:84dvh;overflow:auto;border:0;border-radius:15px;color:var(--account-text,#222);background:var(--account-bg,white);box-shadow:0 20px 60px #1112}
+.cs-clip-keys::backdrop{background:#0004;backdrop-filter:blur(3px)}
+.cs-clip-keys>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));position:relative;padding:24px 0}
+.cs-clip-keys>div>button{position:absolute;right:12px;top:12px;display:grid;place-items:center;width:28px;height:28px;border:0;color:inherit;background:none;border-radius:7px}
+.cs-clip-keys>div>button:hover{background:#8881}
+.cs-clip-keys section{min-height:240px;padding:0 24px;box-sizing:border-box}
+.cs-clip-keys section+section{border-left:1px solid #8883}
+.cs-clip-keys h3{font-size:14px;font-weight:500;color:var(--account-accent,#027dba);margin:0 0 6px;line-height:20px}
+.cs-clip-keys p{display:flex;align-items:center;margin:0;min-height:40px;font-size:14px;gap:5px}
+.cs-clip-keys kbd{padding:4px 7px;border-radius:8px;font:14px/18px system-ui,sans-serif;border:1px solid #8883;box-shadow:0 1px 3px #2221}
+.cs-clip-keys kbd:first-of-type{margin-left:auto}
+@media(max-width:740px){.cs-clip-keys>div{grid-template-columns:1fr;gap:18px}.cs-clip-keys section{min-height:auto}.cs-clip-keys section+section{border-left:0}}
+@media(max-width:890px){.cs-clip-position:has([role=group])>span,.cs-clip-timeline .cs-clip-tools>input{display:none}}
+@media(max-width:670px){.cs-clip-tools .cs-clip-position>span{display:none}.cs-clip-timeline .cs-clip-tools{overflow-x:auto;scrollbar-width:none}.cs-clip-tools .cs-clip-position{min-width:max-content}}

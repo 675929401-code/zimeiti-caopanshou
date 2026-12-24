@@ -3,8 +3,7 @@ import {job,publicJob,type JobInput,type Job} from './jobs';
 import {selectedModel} from './models';
 import {readAsset} from './assets';
 import {modelIdentity} from './model-identity';
-import {resolveOperation} from './operation-routing';
-import {getImageInputContract,validateImageInput} from '../image-input-contract';
+import {getImageInputContract} from '../image-input-contract';
 import {orderImageReferenceInstances,type ImageReferenceDocument} from '../shared/image-reference-mentions';
 import {prepareImageReferenceInput,verifyImageReferenceBytes,verifyImageReferenceSnapshot} from './image-reference-context';
 import {imageRevisionRouteIdentity,imageRevisionSourceIdentity,imageRevisionInputIdentity,findUnsettledImageRevision,type ImageQuote} from './image-revision-claim';
@@ -46,15 +45,27 @@ export async function quoteImageRevision(owner:string,id:string,prompt:string,im
   const quoteId=crypto.randomUUID();
   const {imageReferenceDocument:_oldDocument,...base}=source.input;
   const context=imageRevisionReferenceContext(owner,source);
-  const route=resolveOperation({kind:'image',skillId:source.input.skillId,purpose:source.input.purpose});
-  const proposed:JobInput={...base,requestId:quoteId,modelId:route.modelId,prompt,regenerationOf:id,imageRevisionQuoteId:quoteId,
+  const proposed:JobInput={...base,requestId:quoteId,prompt,regenerationOf:id,imageRevisionQuoteId:quoteId,
     ...(imageReferenceDocument!==undefined?{imageReferenceDocument,references:context.references.map(r=>({id:r.id,slot:r.slot,instanceId:r.instanceId}))}:{})};
   const prepared=prepareImageReferenceInput(owner,proposed);
   await verifyImageReferenceBytes(owner,prepared.input,prepared.snapshot);
-  const model=await selectedModel('image',route.modelId);
-  const assets=(prepared.input.references||[]).map(r=>{const a=readAsset(r.id,owner);if(!a)throw Error('参考图片已删除或不属于当前账号');return a;});
-  validateImageInput(prepared.input,assets,model.capabilities);
-  const priced=await createCommerceJobQuote(owner,prepared.input),stored=get<{input:Omit<JobInput,'requestId'>;taskRequestId:string}>('commerce-quotes',priced.id,owner);if(!stored?.taskRequestId)throw Error('统一报价任务快照缺失');const claimedInput={...stored.input,requestId:stored.taskRequestId} as JobInput;
+  // The common pricing path resolves the original selection, checks image inputs
+  // and records the effective fallback when the source used a default route.
+  let priced:Awaited<ReturnType<typeof createCommerceJobQuote>>;
+  try {
+    priced=await createCommerceJobQuote(owner,prepared.input);
+  } catch (error) {
+    if(source.configurationSnapshot?.modelSelection?.selectionSource==='user-selection' &&
+      error instanceof Error && /没有可报价的模型|不允许用户覆盖|所选模型不在|模型不可用/.test(error.message)){
+      throw Error('原图选用的模型当前不可用，请回到图片创作重新选择模型。');
+    }
+    throw error;
+  }
+  const stored=get<{input:Omit<JobInput,'requestId'>;taskRequestId:string;modelConfigHash:string}>('commerce-quotes',priced.id,owner);
+  if(!stored?.taskRequestId||stored.taskRequestId!==quoteId)throw Error('统一报价任务快照缺失');
+  const claimedInput:JobInput={...stored.input,requestId:stored.taskRequestId};
+  const model=await selectedModel('image',claimedInput.modelId);
+  if(!stored.modelConfigHash||model.configHash!==stored.modelConfigHash)throw Error('图片模型配置已变化，请重新查看费用。');
   const quote:ImageQuote={version:2,id:quoteId,owner,originalJobId:id,createdAt:Date.now(),expiresAt:priced.expiresAt,input:claimedInput,
     estimatedPrice:priced.payableTotal,commerceQuoteId:priced.id,sourceFingerprint:imageRevisionSourceIdentity(source),inputFingerprint:imageRevisionInputIdentity(claimedInput),
     modelFingerprint:modelIdentity(model),routeFingerprint:imageRevisionRouteIdentity(claimedInput),imageReferenceSnapshot:prepared.snapshot};

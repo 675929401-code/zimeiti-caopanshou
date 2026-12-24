@@ -149,7 +149,7 @@ export async function main(args = []) {
             headerColor: header ? getComputedStyle(header).backgroundColor : null,
             labelVisible: !!label && label.getBoundingClientRect().width > 0 && getComputedStyle(label).visibility === 'visible',
             plaintext: wrapper.classList.contains('code-block-plaintext'), tier: ['sm', 'md', 'lg'].find(tier => wrapper.classList.contains(`code-block-h-${tier}`)), height: pre.getBoundingClientRect().height,
-            clientHeight: pre.clientHeight, scrollHeight: pre.scrollHeight, scrollTop: pre.scrollTop,
+            cardHeight: wrapper.getBoundingClientRect().height, clientHeight: pre.clientHeight, scrollHeight: pre.scrollHeight, scrollTop: pre.scrollTop,
             prePadding: style.padding, codeOverflowX: getComputedStyle(code).overflowX,
             horizontalOverflow: pre.scrollWidth - pre.clientWidth, overflowY: style.overflowY, scrollbarWidth: style.scrollbarWidth,
             text: code.textContent, parsedMarkers: code.querySelectorAll('strong,h1,h2,h3,script').length };
@@ -190,19 +190,23 @@ export async function main(args = []) {
           assert.equal(block.plaintext, true);
           assert.equal(block.overflowY, 'auto'); assert.notEqual(block.scrollbarWidth, 'none');
           assert.ok(block.horizontalOverflow <= 1);
-          if ([0, 1, 2, 6, 7, 8].includes(index)) {
+          if ([1, 2, 6, 7].includes(index)) {
             assert.equal(block.height, tierCeilings[block.tier], `${phase}:LONG_BLOCK_USES_TIER_CEILING`);
-            if (![0, 8].includes(index)) {
-              assert.ok(block.scrollHeight > block.clientHeight);
-              assert.ok(Math.abs(block.scrollHeight - block.clientHeight - block.scrollTop) <= 1, `${phase}:SCROLL_REACHES_END`);
-            }
-          } else assert.ok(block.height < 140, `${phase}:SHORT_BLOCK_SHRINKS`);
+            assert.ok(block.scrollHeight > block.clientHeight);
+            assert.ok(Math.abs(block.scrollHeight - block.clientHeight - block.scrollTop) <= 1, `${phase}:SCROLL_REACHES_END`);
+          } else if (!expectedLabels[index].endsWith('提示词')) assert.ok(block.height < 140, `${phase}:SHORT_BLOCK_SHRINKS`);
         } else {
           assert.equal(block.plaintext, false); assert.ok(block.height < 140, `${phase}:REAL_SHORT_CODE_REMAINS_COMPACT`);
         }
       });
-      assert.equal(value.blocks[0].height, value.blocks[1].height, `${phase}:SHORT_IMAGE_AND_LONG_VIDEO_SAME_TIER_HEIGHT`);
-      assert.equal(value.blocks[0].height, value.blocks[8].height, `${phase}:SHORT_IMAGE_AND_SHORT_VIDEO_SAME_TIER_HEIGHT`);
+      for (const [index, block] of value.blocks.entries()) {
+        if (!expectedLabels[index].endsWith('提示词')) continue;
+        assert.equal(block.height, tierCeilings.sm, `${phase}:EQUAL_PROMPT_HEIGHT_${index}`);
+        assert.equal(block.cardHeight, value.blocks[0].cardHeight, `${phase}:EQUAL_PROMPT_WITH_TOOLBAR_${index}`);
+      }
+      for (const index of [0, 8]) {
+        assert.ok(value.blocks[index].scrollHeight <= value.blocks[index].clientHeight + 1, `${phase}:SHORT_PROMPT_FITS`);
+      }
     }
     const compactMetrics = value => ({ ...value, blocks: value.blocks.map(({ text, ...block }) => ({ ...block, chars: text.length, sha256: sha256(text) })) });
     async function expandLongPrompt(page, root = '[data-message-role="assistant"]') {
@@ -354,7 +358,7 @@ export async function main(args = []) {
         const response = await page.goto(origin + routePath, { waitUntil: 'domcontentloaded', timeout: 30_000 });
         assert.equal(response?.status(), 200);
         if (routePath === '/') await page.locator(`[data-agent-card-id="${targets[0].id}"]`).waitFor({ state: 'attached' });
-        else await page.getByRole('textbox', { name: /^文案与制作要求/u }).waitFor({ state: 'visible' });
+        else await page.getByRole('textbox', { name: /^(?:完整口播文案|文案与制作要求)/u }).waitFor({ state: 'visible' });
         const value = await page.evaluate(() => ({ textLength: document.body.innerText.length,
           horizontalOverflowPx: Math.max(0, document.documentElement.scrollWidth - innerWidth), applicationError: document.body.innerText.includes('Application error') }));
         assert.ok(value.textLength > 100 && !value.applicationError);

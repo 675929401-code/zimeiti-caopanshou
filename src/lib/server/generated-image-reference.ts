@@ -15,8 +15,12 @@ export type GeneratedImageReferenceDependencies = {
 const defaults: GeneratedImageReferenceDependencies = {
   async findOwned(recordId, userId) {
     const { data, error } = await getSupabaseAdminClient().from("image_generation_requests")
-      .select("state,delivery_state,response").eq("record_id", recordId).eq("user_id", userId).maybeSingle();
+      .select("state,delivery_state,delivery_asset_id,response").eq("record_id", recordId).eq("user_id", userId).maybeSingle();
     if (error) throw new GeneratedImageReferenceError("GENERATED_IMAGE_LOOKUP_UNAVAILABLE", "生成图片归属暂时无法确认，本次未提交", 503);
+    if (data?.response?.storyboardArchive === "original.v1") {
+      const { resolveStoredStoryboardReceipt } = await import("@/lib/server/storyboard-image-archive");
+      return resolveStoredStoryboardReceipt(data, recordId, userId);
+    }
     return data;
   },
   validateUrl: async (url) => {

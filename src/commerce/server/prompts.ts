@@ -19,7 +19,7 @@ const constraints:Record<string,string>={
  'face-fusion':'自然融合两张人脸参考的面部特征，保持合理骨相、皮肤纹理及一致光照，避免拼贴接缝。只输出一张单人人像特写（胸部以上），不得输出多宫格、分镜故事板或任何字幕文字。',
  'change-cloth':'以 model 角色的图片作为人物和姿态基准，把 cloth 角色上装和 pants 角色下装穿到人物身上。精确保留衣服图案、文字、纽扣、领口、袖口和长度，呈现符合人体姿态的褶皱、遮挡与阴影。未提供的衣物维持原图。不要直接输出服装平铺图。；展示模特从头到脚的全身构图，不含面部裁切',
  'product-use':'人物参考中的模特自然使用或展示 product 角色的商品；保留商品形状、品牌、配色及人物身份，确保手指与接触位置合理、比例真实。',
- 'white-background':'把 product 角色的商品完整放在纯白 #FFFFFF 背景上。保留包装文字、商标、颜色、材质和轮廓，去除背景杂物，保留自然轻微接触阴影，不增加装饰和广告文字。多张参考图可能是同一商品的不同角度或细节，先按可见外观对应，不能拼成另一件商品。用户未指定版式时，输出一张商品完整、主体清晰的白底图；用户指定多角度板或细节板时，把要求的视角和细节有序排列在同一张白底图片中，角度以参考图为依据，不编造不可见的结构。用户指定单独角度时，本次只输出其指定视角的一张图。一次任务输出一张图片，参考图数量和板内角度数量都不是额外输出张数；不要把多角度板称作已经分别保存的独立素材。；商品必须完整平铺展示，包含连帽、拉链、下摆等全部结构，不得折叠遮挡',
+ 'white-background':'把 product 角色的商品完整放在纯白 #FFFFFF 背景上。保留包装文字、商标、颜色、材质和轮廓，去除背景杂物，保留自然轻微接触阴影，不增加装饰和广告文字。多张参考图可能是同一商品的不同角度或细节，先按可见外观对应，不能拼成另一件商品。用户未指定版式时，输出一张商品完整、主体清晰的白底图；用户指定多角度板或细节板时，把要求的视角和细节有序排列在同一张白底图片中，角度以参考图为依据，不编造不可见的结构。用户指定单独角度时，本次只输出其指定视角的一张图。一次任务输出一张图片，参考图数量和板内角度数量都不是额外输出张数；不要把多角度板称作已经分别保存的独立素材。服装平铺时完整展示实物已有的衣身和配件，避免折叠遮挡。其他品类保持原物的自然摆放方式。',
  'clothing-redesign':'仅按用户要求修改服装款式，以 cloth 为原款、material 为材质、print 为印花参考。保留未指定修改的设计。',
  'background-change':'保持人物外貌、姿态和服装，把人物自然放入 background 场景，匹配透视、光线、色温、比例与接触阴影。；展示模特从头到脚的全身构图',
  'portrait-realism':'保持人物身份与构图，改善真实皮肤纹理、发丝、眼睛反光和光影，避免塑料皮肤、过度磨皮和改变年龄。',
@@ -29,7 +29,7 @@ const constraints:Record<string,string>={
  'video-first-frame':'制作可供图生视频使用的首帧，表现动作发生前的稳定状态，主体完整、景别明确、运动方向留出空间。',
  'product-consistency':'以 product 角色的商品参考图为产品外观依据，在所有视角中保持包装结构、尺寸比例、颜色、材质、商标和可见文字一致。识别多张参考之间的正面、侧面、背面或局部细节对应关系，不把不同商品特征混合。根据用户要求，在一张图片中组织多角度参考板或特写细节板；若用户只指定一个视角，则输出该视角的一张图片。优先使用参考图支持的角度，不凭空生成未见过的标签、零件或背面说明。保持一致的白底或用户指定背景、比例与光照，确保每个视角的主体清晰完整。板内多个视角仍是一张交付图片，不宣称已生成多个独立文件；后续视频需要独立视角素材时应另行生成或拆分保存。'
 };
-const imagePromptVersions:Record<string,number>={'character-sheet':2,'change-face':2,'storyboard-replace':2,'white-background':2,'product-consistency':2,'script-storyboard':2};
+const imagePromptVersions:Record<string,number>={'character-sheet':2,'change-face':2,'storyboard-replace':2,'white-background':3,'product-consistency':2,'script-storyboard':2};
 export function bindMemberContract(p:PromptTemplate):PromptTemplate {
  const ref=benchmarkReferenceFor(p.id);
  if(!ref)return p;

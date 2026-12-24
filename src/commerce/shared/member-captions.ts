@@ -1,4 +1,19 @@
 export type Caption={start:number;end:number;text:string};
+// Whisper can extrapolate past the last sample. Quantize at SRT precision
+// before dropping empty ranges. User-edited and reference evidence rows bypass this.
+export function fitRecognizedCaptions(rows:unknown,duration:number):Caption[] {
+  if(!Array.isArray(rows)||!Number.isFinite(duration)||duration<=0)return [];
+  const limit=Math.floor(duration*1000+1e-7);
+  const fitted:Caption[]=[];
+  for(const row of rows){
+    if(!row||!Number.isFinite(row.start)||!Number.isFinite(row.end)||typeof row.text!=='string')continue;
+    const start=Math.max(0,Math.round(row.start*1000));
+    const end=Math.min(limit,Math.round(row.end*1000));
+    const text=row.text.trim();
+    if(end>start&&text)fitted.push({start:start/1000,end:end/1000,text});
+  }
+  return fitted.sort((a,b)=>a.start-b.start);
+}
 const timeFormat=/^(\d{2}):([0-5]\d):([0-5]\d)[,.](\d{3})$/;
 function seconds(value:string) {
   const m=timeFormat.exec(value);

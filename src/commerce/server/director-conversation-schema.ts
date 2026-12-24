@@ -14,9 +14,11 @@ export type DirectorSettings = {
   selections: Record<string, string | string[] | boolean | number>;
   spokenLanguage: string;
   durationSeconds: number;
+  // Editorial timing only. Never use this to create or price a video job.
+  scriptSegments?:number[];
   generateAudio: boolean;
 };
-export type DirectorReference = { id: string; slot: string; sceneRole?: 'character'; instanceId?: string; name?: string; type?: string };
+export type DirectorReference = { id: string; slot: string; partnerId?: string; sceneRole?: 'character'; instanceId?: string; name?: string; type?: string };
 export type DirectorPreparation={scene:string;executor:string;stages:readonly string[];question:string;references:{number:number;name:string;role:string}[];duration:number;revision:string|null};
 export type DirectorOutputProtocol = 'director-script/v1' | 'director-script/v2';
 export type DirectorTurnContext = {
@@ -57,11 +59,17 @@ export type DirectorConversation = {
   activeJobId: string | null;
   settings: DirectorSettings;
   messages: DirectorMessage[];
+  /** Read-only conversation total from confirmed credit receipts. */
+  settledCredits?: number;
+  /** Only set on a read when billing confirms that exact turn was not charged. */
+  notChargedJobId?: string;
   /** Historic, unvalidated pointer, retained only for already-created applications. */
   legacyLatestScriptMessageId?: string | null;
   businessProtocolVersion?: 1;
 };
 export type DirectorPage = Omit<DirectorConversation, 'messages'> & {
+  /** Display-only entry. Never changes the execution or billing settings. */
+  workflowKey?: string;
   messages: DirectorMessage[];
   hasMore: boolean;
   nextCursor: string | null;
@@ -73,6 +81,7 @@ export type DirectorApplication = {
   messageId: string;
   jobId: string;
   script: string;
+  displayText?: string;
   settings: DirectorSettings;
   sourceReferences: DirectorReference[];
   references: { id: string; slot: string }[];

@@ -40,7 +40,7 @@
 .cs-studio .cs-detail-module img { width:40px; height:40px; border-radius:4px; object-fit:cover; }
 .cs-studio .cs-detail-module[data-selected=false] img { opacity:.55; }
 .cs-studio .cs-detail-module b { font-size:11px; line-height:18px; white-space:nowrap; text-align:left; }
-.cs-studio .cs-detail-module:focus-within { outline:1px solid #787878; outline-offset:-1px; }
+.cs-studio .cs-detail-module:focus-within {background:var(--cb-hover,#f5f7fa)}
 .cs-studio .cs-detail-module label { pointer-events:none; position:absolute; bottom:8px; left:56px; display:flex; gap:10px; align-items:center; font-size:10px; color:#737373; line-height:20px; }
 .cs-studio .cs-detail-module input[type=number] { pointer-events:auto; width:28px; height:20px; color:#171717; font-size:12px; font-weight:600; line-height:20px; padding:0; border:0; background:transparent; text-align:center; appearance:textfield; }
 .cs-detail-module input::-webkit-inner-spin-button { appearance:none; }
