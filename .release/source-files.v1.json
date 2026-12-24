@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "2fd5e2b29e8a105201cd7b4e4e4023f2805217aeb38a493e781fefeb96d90f11",
-  "sourceFingerprint": "8b62b33f8ff1aa4beaf3285d2f414062b46f02743134a25d04ee7927240e1034",
+  "sourceFingerprint": "27695a7b16f33a802df7f52d7bcc16beee82193ec203ea9302fcc870efbd3ba5",
   "assetManifestSha256": "2c87080786275a4411baae6f9553fc55e2c8a0090457e08cfd6cbfccaa9b1060",
   "assetDigest": "987c814adf01d96ba690f311ea0fc5dd96d1de6fd299b41e063ed09a4b35a87e",
   "assetVersion": "sha256-987c814adf01d96ba690f311ea0fc5dd96d1de6fd299b41e063ed09a4b35a87e",
   "fileCount": 6574,
-  "totalBytes": 132299725,
+  "totalBytes": 132301655,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2649,7 +2649,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "c8cebbcdd7ce30412acc3a130dc9d067c7494d3b5d75b79b5ba027110dcdf4d6"
+      "sha256": "89de9d045d47e6e39fa48d1ec693d1754a5ff80792fca0ce470a688b972c0e23"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -10083,8 +10083,8 @@
     },
     {
       "path": "scripts/verify-generated-image-download.mjs",
-      "bytes": 11596,
-      "sha256": "513cea372976f61507a4c6cf74bd20534beb08d29803eab0d1e54874703ccba8"
+      "bytes": 11861,
+      "sha256": "bd4d03c4b5b2e6228996d5835747c714b1520dcb852380748590534cb033269b"
     },
     {
       "path": "scripts/verify-generated-image-hosted-bridge.ts",
@@ -10098,13 +10098,13 @@
     },
     {
       "path": "scripts/verify-generated-image-reference-zero-network.mjs",
-      "bytes": 23517,
-      "sha256": "cdb8fd4fbc6ff929386ed4305d14808e893abaf3a50cd435f189a38907fcc8ca"
+      "bytes": 24819,
+      "sha256": "9a8ca9aedab26ee89984fbc45cf781076bb8b98d558005c6853315a4c3182987"
     },
     {
       "path": "scripts/verify-generated-media-direct-delivery-zero-network.mjs",
-      "bytes": 26077,
-      "sha256": "38f8e00cb7934b6c724bd8539f35caa09c69ad964057f151b52ba729fb42d715"
+      "bytes": 26440,
+      "sha256": "37048dfa97c6b72852f4babb9fcad2fc4b9ba5f6f9d7d82769a26326b77a8f93"
     },
     {
       "path": "scripts/verify-global-system-prefix-cache-invalidation.ts",
