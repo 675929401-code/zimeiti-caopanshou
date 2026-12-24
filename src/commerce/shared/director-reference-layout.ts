@@ -12,6 +12,20 @@ export function directorReferenceLayout<T extends Slot>(card: { key: string; slo
   const actorTemplate=reference || (scene ? observedCards.get('default-director') : undefined);
   const observedActor = actorTemplate?.slots.find(slot => slot.label === '角色');
   const actor = nativeActor || (observedActor ? product : undefined);
-  const productMinimum = Math.max(product?.min || 0, scene ? Number(directorScenes[scene].productImage) : sceneImageSlot(reference?.slots || [])?.min || 0);
-  return { product, productMinimum, actor, nativeActor, actorMax: nativeActor?.max ?? Math.min(observedActor?.max || 0, actor?.max || 0) };
+  // Inherited scenes declare their image minimum. An independent published card
+  // can require a material while allowing any of its permitted media types.
+  // Preserve legacy built-in image requirements and stricter published minima.
+  const templateMinimum=scene?Number(directorScenes[scene].productImage)
+    :reference&&card.key!=='default-director'&&product?Math.max(1,sceneImageSlot(reference.slots)?.min||0):0;
+  const productMinimum=Math.max(product?.min||0,templateMinimum);
+  // The general card may share its image quota between products and actors.
+  // Keep this distinction visible whenever the published layout supports it.
+  const offerActor=Boolean(actor);
+  const requiresMaterial=!!(scene||card.key!=='default-director')&&card.slots.some(s=>s.max>0);
+  return { product, productMinimum, requiresMaterial, actor, nativeActor, offerActor, actorMax: nativeActor?.max ?? Math.min(observedActor?.max || 0, actor?.max || 0) };
+}
+
+export function directorInputRequirement(layout:{productMinimum:number;requiresMaterial:boolean},pictures:number,total:number){
+  if(pictures<layout.productMinimum)return layout.productMinimum===1?'请先添加图片':'请至少添加 '+layout.productMinimum+' 张图片';
+  return layout.requiresMaterial&&!total?'请先添加素材':'';
 }

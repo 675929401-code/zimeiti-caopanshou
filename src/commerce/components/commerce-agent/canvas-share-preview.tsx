@@ -1,5 +1,6 @@
 'use client';
-import {createContext,useContext,useEffect,useRef,useState,type FormEvent} from 'react';
+import {createContext,useContext,useEffect,useRef,useState} from 'react';
+import {COMMERCE_SESSION_READY_EVENT} from '../../../app/commerce/commerce-auth-bridge';
 import {ReactFlow,Background,Controls,Handle,Position,type Node,type NodeProps} from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import type {CanvasNodeData} from '../../shared/canvas-schema';
@@ -11,17 +12,39 @@ function SharedNode({data}:NodeProps<Node<CanvasNodeData>>){const assets=useCont
 function SharedGroup({data}:NodeProps<Node<{label:string}>>){return <div className="ca-share-group">{data.label}</div>;}
 const nodeTypes={commerce:SharedNode,canvasGroup:SharedGroup};
 export function CanvasSharePreview({token}:{token:string}){
- const endpoint='/api/commerce/v1/canvas-shares/'+encodeURIComponent(token),[snapshot,setSnapshot]=useState<Preview|null>(null),[loading,setLoading]=useState(true),[unavailable,setUnavailable]=useState(false),[error,setError]=useState(''),[readError,setReadError]=useState(''),[auth,setAuth]=useState<'checking'|'anonymous'|'signed-in'>('checking'),[acceptance,setAcceptance]=useState<CanvasShareAcceptance|null>(null),[busy,setBusy]=useState(false),[loginOpen,setLoginOpen]=useState(false),[name,setName]=useState(''),[password,setPassword]=useState('');const running=useRef(false);
- async function loadAcceptance(){const response=await fetch(endpoint+'/acceptance',{cache:'no-store'});if(response.status===401){setAuth('anonymous');setAcceptance(null);return;}const data=await response.json();setAuth('signed-in');if(response.ok)setAcceptance(data);else if(response.status!==404)throw Error(data.error||'无法读取接收记录');}
+ const endpoint='/api/commerce/v1/canvas-shares/'+encodeURIComponent(token),[snapshot,setSnapshot]=useState<Preview|null>(null),[loading,setLoading]=useState(true),[unavailable,setUnavailable]=useState(false),[error,setError]=useState(''),[readError,setReadError]=useState(''),[auth,setAuth]=useState<'checking'|'anonymous'|'signed-in'>('checking'),[acceptance,setAcceptance]=useState<CanvasShareAcceptance|null>(null),[busy,setBusy]=useState(false);const running=useRef(false);
+ useEffect(()=>{
+   let stopped=false;
+   let controller:AbortController|undefined;
+   async function readAcceptance(){
+     if(running.current)return;
+     controller?.abort();controller=new AbortController();
+     const {signal}=controller;
+     try{
+       const response=await fetch(endpoint+'/acceptance',{cache:'no-store',signal});
+       const data=await response.json();
+       if(stopped||signal.aborted||running.current)return;
+       if(response.status===401){setAuth('anonymous');setAcceptance(null);return;}
+       if(!response.ok&&response.status!==404)throw Error(data.error||'无法读取接收记录');
+       setAuth('signed-in');setAcceptance(response.ok?data:null);
+     }catch(e){
+       if(!stopped&&!signal.aborted&&!running.current){
+         setAuth('anonymous');setAcceptance(null);
+         setError(shareRequestError(e,'暂时无法核对接收记录，请刷新后查看是否已有副本。'));
+       }
+     }
+   }
+   const refresh=()=>{void readAcceptance();};
+   refresh();window.addEventListener(COMMERCE_SESSION_READY_EVENT,refresh);
+   return()=>{stopped=true;controller?.abort();window.removeEventListener(COMMERCE_SESSION_READY_EVENT,refresh);};
+ },[endpoint]);
+ const loginHref='/login?redirect='+encodeURIComponent('/commerce/canvas-share/'+encodeURIComponent(token));
  useEffect(()=>{let stopped=false,pending=false;async function read(){if(pending)return;pending=true;try{const response=await fetch(endpoint,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});const data=await response.json();if(stopped)return;if(!response.ok){setSnapshot(null);setUnavailable(true);setReadError(data.error||'分享已失效');}else{setSnapshot(data);setUnavailable(false);setReadError('');}}catch{if(!stopped){setSnapshot(null);setUnavailable(true);setReadError('暂时无法核验链接状态，请稍后重试。');}}finally{pending=false;if(!stopped)setLoading(false);}}void read();const timer=setInterval(()=>void read(),5000);return()=>{stopped=true;clearInterval(timer);};},[endpoint]);
- useEffect(()=>{void loadAcceptance().catch(e=>setError(shareRequestError(e,'暂时无法核对接收记录，请刷新后查看是否已有副本。')));},[endpoint]);
  useEffect(()=>{if(!snapshot)return;const timeout=setTimeout(()=>{setSnapshot(null);setUnavailable(true);setReadError('分享链接已过期');},Math.min(2147483647,Math.max(0,snapshot.expiresAt-Date.now())));return()=>clearTimeout(timeout);},[snapshot?.expiresAt]);
- async function login(event:FormEvent){event.preventDefault();if(running.current)return;running.current=true;setBusy(true);setError('');try{const response=await fetch('/api/commerce/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'login',name,password})});const data=await response.json();if(!response.ok)throw Error(data.error||'登录失败');setPassword('');setLoginOpen(false);await loadAcceptance();}catch(e){setError(shareRequestError(e,'登录结果暂未确认，请重试登录。'));}finally{running.current=false;setBusy(false);}}
- async function accept(){if(running.current)return;running.current=true;setBusy(true);setError('');try{const response=await fetch(endpoint+'/accept',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const data=await response.json();if(response.status===401){setAuth('anonymous');setLoginOpen(true);throw Error('请登录后复制到自己的画布');}if(!response.ok)throw Error(data.error||'复制未完成，可重试继续');setAcceptance(data);}catch(e){setError(shareRequestError(e,'复制请求的结果暂未确认。请再次点击复制，核对并继续同一份副本。'));}finally{running.current=false;setBusy(false);}}
+ async function accept(){if(running.current)return;running.current=true;setBusy(true);setError('');try{const response=await fetch(endpoint+'/accept',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const data=await response.json();if(response.status===401){setAuth('anonymous');setAcceptance(null);throw Error('请登录后复制到自己的画布');}if(!response.ok)throw Error(data.error||'复制未完成，可重试继续');setAcceptance(data);}catch(e){setError(shareRequestError(e,'复制请求的结果暂未确认。请再次点击复制，核对并继续同一份副本。'));}finally{running.current=false;setBusy(false);}}
  const nodes:Node[]=snapshot?[...snapshot.graph.groups.map(g=>({id:g.id,type:'canvasGroup',position:g.position,width:g.size.width,height:g.size.height,style:{width:g.size.width,height:g.size.height,zIndex:0},data:{label:g.title},selectable:false})),...snapshot.graph.nodes.map(n=>({...n,zIndex:2}))]:[];
- return <main className="ca-share-page"><header className="ca-share-page-header"><div><h1>{snapshot?.title||'画布分享'}</h1><p>只读快照{snapshot?` · 第 ${snapshot.revision} 版 · ${new Date(snapshot.expiresAt).toLocaleString('zh-CN')} 失效`:''}</p></div><div>{acceptance?.status==='accepted'?<a className="ca-share-primary" href={acceptance.openUrl}>打开我的副本</a>:acceptance?.status==='deleted'?<p>已接收的副本已被你删除</p>:auth==='signed-in'?<button className="ca-share-primary" disabled={busy||!snapshot||unavailable} onClick={()=>void accept()}>{busy?'正在复制素材…':acceptance?.status==='pending'?'继续复制到我的画布':'复制到我的画布'}</button>:<button disabled={auth==='checking'} onClick={()=>setLoginOpen(true)}>登录后复制</button>}</div></header>
+ return <main className="ca-share-page"><header className="ca-share-page-header"><div><h1>{snapshot?.title||'画布分享'}</h1><p>只读快照{snapshot?` · 第 ${snapshot.revision} 版 · ${new Date(snapshot.expiresAt).toLocaleString('zh-CN')} 失效`:''}</p></div><div>{acceptance?.status==='accepted'?<a className="ca-share-primary" href={acceptance.openUrl}>打开我的副本</a>:acceptance?.status==='deleted'?<p>已接收的副本已被你删除</p>:auth==='signed-in'?<button className="ca-share-primary" disabled={busy||!snapshot||unavailable} onClick={()=>void accept()}>{busy?'正在复制素材…':acceptance?.status==='pending'?'继续复制到我的画布':'复制到我的画布'}</button>:auth==='checking'?<span>核对登录状态…</span>:<a className="ca-share-primary" href={loginHref} referrerPolicy="no-referrer">登录后复制</a>}</div></header>
  {(error||readError)&&<div className="ca-share-error" role="alert">{error||readError}</div>}{acceptance?.status==='accepted'&&<p className="ca-share-notice" role="status">独立副本已保存到你的账号。原分享撤销或过期不会删除这份副本及其素材。</p>}
  {loading?<div className="ca-share-empty">正在读取分享快照…</div>:snapshot&&!unavailable?<MediaContext.Provider value={snapshot.public_assets}><div className="ca-share-flow"><ReactFlow nodes={nodes} edges={snapshot.graph.edges} nodeTypes={nodeTypes} nodesDraggable={false} nodesConnectable={false} edgesReconnectable={false} elementsSelectable={false} deleteKeyCode={null} minZoom={.1} maxZoom={3} fitView fitViewOptions={{maxZoom:1,padding:.15}}><Background/><Controls showInteractive={false}/></ReactFlow></div></MediaContext.Provider>:<div className="ca-share-empty"><h2>分享暂不可用</h2><p>请向分享者获取有效链接。已经接收的副本仍可通过上方入口打开。</p></div>}
- {loginOpen&&<div className="ca-share-overlay"><form className="ca-share-dialog" aria-label="登录接收画布" onSubmit={login}><header><h2>登录接收画布</h2><button type="button" onClick={()=>{setLoginOpen(false);setPassword('');}}>关闭</button></header><p>使用本项目账号登录。仅查看分享无需登录。</p><label>账号<input autoComplete="username" required value={name} onChange={e=>setName(e.target.value)}/></label><label>密码<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></label>{error&&<p className="ca-share-error" role="alert">{error}</p>}<button className="ca-share-primary" disabled={busy}>{busy?'正在登录…':'登录'}</button></form></div>}
  </main>;
 }

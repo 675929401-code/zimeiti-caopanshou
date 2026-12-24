@@ -2,3 +2,50 @@
 @media(max-width:1200px){.cd-gallery-grid{columns:4}}@media(max-width:850px){.cd-gallery-grid{columns:3}.cd-result{width:50%}.cd-detail{width:50%}}@media(max-width:600px){.cd-gallery-grid{columns:2}.cd-dialog{width:calc(100vw - 16px);height:calc(100dvh - 32px);flex-direction:column}.cd-result{width:100%;height:38%;flex:none}.cd-detail{width:100%;height:62%;padding:10px}.cd-references button{width:56px;height:56px}.cd-references{margin-bottom:8px}.cd-toolbar{margin-bottom:4px}.cd-parameters{margin-bottom:8px}.cd-canvas-header>span{display:none}.cd-canvas-header>strong{flex:1;overflow:hidden;text-overflow:ellipsis}.cd-reference-preview{padding:32px 12px}}
 
 .cd-gallery-grid{position:relative;columns:auto!important;column-gap:normal}.cd-card{position:absolute;margin:0}.cd-card-open,.cd-card-open>img{height:100%;min-height:0}.cd-title>strong{flex:1}.cd-views{display:flex;align-items:center;gap:4px;color:#71717a;font-size:12px;white-space:nowrap}.cd-title{gap:10px}.cd-canvas-text p{margin:0 0 8px}.cd-canvas-text h1,.cd-canvas-text h2,.cd-canvas-text h3{font-size:16px}.cd-canvas-text table{border-collapse:collapse}.cd-canvas-text td,.cd-canvas-text th{border:1px solid #ddd;padding:4px}.cd-canvas-text pre{white-space:pre-wrap}
+/* Measured compact media heights and shortest-column reflow on the reference home. */
+.cd-gallery-grid .cd-card{inset:0 auto auto 0;contain:layout paint}
+.cd-gallery-grid[data-flow=true] .cd-card{transition:transform 300ms cubic-bezier(.4,0,.2,1),height 300ms cubic-bezier(.4,0,.2,1),width 300ms cubic-bezier(.4,0,.2,1)}
+.cd-card-open .cd-card-media[data-decoded=false]{opacity:0}
+.cd-card-open .cd-card-media[data-decoded=true]{opacity:1;transition:opacity .13s ease-out}
+.cd-card .cd-cover-retry{position:absolute;top:10px;right:10px;padding:6px 11px;background:#fff;border-radius:20px;font-size:12px;color:#404047}
+.cd-card .cd-like{min-height:26px;bottom:4px;padding:0 2px;transition:transform 229ms linear(0,.0543,.1756,.3201,.4626,.59,.697,.7828,.8491,.8987,.9346,.9598,.977,.9883,1)}
+.cd-card .cd-like:active,.cd-card .cd-cover-retry:active{transform:scale(.96)}
+.cd-card .cd-card-open:focus-visible{outline-offset:-3px}
+.cd-skeleton{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));overflow:hidden;max-height:38vh}
+.cd-skeleton i{aspect-ratio:3/4;background:#ececef;border-radius:12px}
+@media(prefers-reduced-motion:reduce){
+ .cd-gallery-grid[data-flow=true] .cd-card,.cd-gallery-grid .cd-card *{transition:none!important}
+ .cd-card .cd-like:active,.cd-card .cd-cover-retry:active{transform:none}
+}
+/* Keep the scaled content in its own scroll extent. The tools stay put while panning. */
+.cd-canvas-preview{overflow:hidden;isolation:isolate}
+.cd-canvas-preview .cd-canvas-scroll{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;cursor:grab;overflow-anchor:none}
+.cd-canvas-preview .cd-canvas-scroll[data-panning=true]{cursor:grabbing;user-select:none}
+.cd-canvas-preview .cd-canvas-stage{position:relative;overflow:clip}
+.cd-canvas-preview .cd-canvas-zoom{position:absolute;inset:auto auto 12px 0;box-shadow:0 2px 8px #0f172a10}
+.cd-canvas-preview .cd-canvas-zoom button{border:0;border-radius:5px;display:inline-grid;place-items:center;cursor:pointer}
+.cd-canvas-preview .cd-canvas-zoom button:disabled{cursor:default;opacity:.4}
+.cd-canvas-preview .cd-canvas-zoom button:enabled:hover,.cd-canvas-preview .cd-canvas-viewer button:hover{background:#eef2f7}
+.cd-canvas-preview .cd-canvas-node>strong{display:flex;align-items:center;gap:8px;width:100%;font-size:15px;color:#172033}
+.cd-canvas-preview .cd-canvas-node>strong span,.cd-canvas-preview .cd-canvas-viewer strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cd-canvas-preview .cd-canvas-node>strong small,.cd-canvas-preview .cd-canvas-viewer small{color:#60697a;font-size:12px;white-space:nowrap}
+.cd-canvas-preview .cd-canvas-node>.cd-open-image{display:block;padding:0;border:0;cursor:zoom-in;background:#fff}
+.cd-canvas-preview .cd-open-image .cd-node-media{display:block;width:100%;height:100%;object-fit:contain;border-radius:inherit}
+.cd-canvas-preview .cd-canvas-text{cursor:text;overflow-wrap:anywhere;color:#252b37}
+.cd-canvas-preview .cd-canvas-text .cd-read-script{position:sticky;top:0;display:inline-flex;float:right;align-items:center;gap:5px;padding:5px 9px;margin-left:6px;background:#f0f5ff;color:#2854a6;border-radius:6px;font-size:14px;cursor:pointer;border:1px solid #d6e2fc}
+.cd-canvas-preview .cd-canvas-viewer{margin:auto;border:0;border-radius:12px;box-shadow:0 12px 60px #11182740;padding:0;width:min(1200px,92vw);height:88dvh;background:white;color:#172033}
+.cd-canvas-preview .cd-canvas-viewer[open]{display:flex;flex-direction:column;overflow:hidden}
+.cd-canvas-preview .cd-canvas-viewer::backdrop{background:#10182799}
+.cd-canvas-preview .cd-canvas-viewer header{display:flex;align-items:center;gap:12px;flex:none;padding:12px 16px;border-bottom:1px solid #e4e8ee}
+.cd-canvas-preview .cd-canvas-viewer small{margin-right:auto}
+.cd-canvas-preview .cd-canvas-viewer button{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:6px;color:inherit;background:white;font-size:14px;padding:7px 9px;cursor:pointer;white-space:nowrap}
+.cd-canvas-preview .cd-canvas-viewer .cd-canvas-text{min-height:0;width:min(100%,860px);margin:auto;font-size:16px;line-height:1.8;padding:24px 32px 48px;overscroll-behavior:contain}
+.cd-canvas-preview .cd-canvas-viewer .cd-canvas-text h2{font-size:20px}
+.cd-canvas-preview .cd-canvas-full-image{flex:1;min-height:0;overflow:auto;background:#f7f8fa;overscroll-behavior:contain}
+.cd-canvas-preview .cd-canvas-full-image>.cd-node-media{display:block;height:100%;width:100%;object-fit:contain}
+.cd-canvas-preview .cd-canvas-full-image[data-natural=true] img{margin:auto;width:auto;height:auto;max-width:none;max-height:none}
+
+.cd-canvas-header .cd-outfit-use{white-space:nowrap;flex:none;border:1px solid #dedee2;border-radius:18px;padding:6px 12px;background:white;color:#212125;font-size:13px;cursor:pointer}
+.cd-canvas-header .cd-outfit-use:hover{background:#f4f4f5}
+.cd-canvas-header>span.cd-views{flex:none;display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#73737b}
+.cd-canvas-header .cd-copy{white-space:nowrap;flex:none}

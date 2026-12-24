@@ -1,3 +1,20 @@
+/* The model popup must not occupy either of the two parameter cells. */
+.commerce-root.cs-studio .ca-studio[data-kind=image] .ca-settings-row {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 8px;
+}
+.commerce-root.cs-studio .ca-studio[data-kind=image] .ca-settings-row > .ca-model-popover-host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  min-width: 0;
+  z-index: 38;
+}
+.commerce-root.cs-studio .ca-studio[data-kind=image] .ca-model-popover-host > * { pointer-events: auto; }
+
 /* Measured against the captured 1600 x 1000 default-image reference state. */
 @media (min-width: 951px) {
   .ca-studio[data-kind="image"] .ca-image-example { padding: 32px 20px; }

@@ -50,7 +50,13 @@ export async function ensureDepthClipReference(owner:string,id:string,guard?:()=
 }
 export async function prepareDepthPublicInputs(owner:string,snapshot:DepthSnapshot,guard?:()=>boolean){
  const videos=[await ensureDepthClipReference(owner,snapshot.prepared.id,guard)],images:string[]=[],audios:string[]=[];
- for(const reference of snapshot.references){const {asset}=await depthOwnedBytes(owner,reference.id,reference.sha256),prepared=await ensureProviderReference(asset,guard);(reference.slot==='voice'?audios:images).push(prepared.providerReferenceUrl!);}
+ for(const reference of snapshot.references){
+  // Older frozen snapshots can include a draft voice even on a silent order.
+  // Never open that file or publish a provider-readable URL for it.
+  if(snapshot.config.generateAudio===false&&reference.slot==='voice')continue;
+  const {asset}=await depthOwnedBytes(owner,reference.id,reference.sha256),prepared=await ensureProviderReference(asset,guard);
+  (reference.slot==='voice'?audios:images).push(prepared.providerReferenceUrl!);
+ }
  return {images,audios,videos};
 }
 /** Compatibility for signed self-hosted links; paid dispatch uses COS bridge. */

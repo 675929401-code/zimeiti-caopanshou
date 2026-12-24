@@ -1,8 +1,12 @@
+import {canTrialCardVersion} from '../shared/card-trial-eligibility';
+import {describeTrialScene,sceneStamp,trialScene} from './director-trial-scene';
+import {originalCanary} from './model-canary-recovery';
 import crypto, { createHash } from 'node:crypto';
 import { getSupabaseAdminClient } from '@/storage/database/supabase-client';
 import type { CommerceCardVersion, CommerceKnowledgeDocument, CommercePromptVersion, CommerceReleaseManifest, CommerceRoutePolicy } from '../shared/configuration-types';
 import { billingQuantity, getJobBillingState, providerCost, quoteCost, quotePrice } from './billing';
 import { cardAcceptanceKey, cardContractHash, cardQualityDimensions, commerceCardAcceptanceIndex, validateCardQualityScorecard, type CardAcceptanceScenario } from './card-acceptance';
+import {adminRoleVersions,resolveRole} from './commerce-roles';
 import { validateCommerceCardContractInput } from './configuration-admin';
 import {DIRECTOR_REFERENCE_LIMIT} from './director-conversation-schema';
 import { stableJson } from './configuration-platform';
@@ -35,7 +39,7 @@ function card(row:Row,stableKey:string):CommerceCardVersion{return {id:String(ro
 function prompt(row:Row):CommercePromptVersion{return {id:String(row.id),promptKey:String(row.prompt_key),version:Number(row.version),name:String(row.name),content:String(row.content),source:String(row.source),status:row.status as CommercePromptVersion['status']};}
 function knowledge(row:Row):CommerceKnowledgeDocument{return {id:String(row.id),knowledgeKey:String(row.knowledge_key),version:Number(row.version),name:String(row.name),content:String(row.content),enabled:row.enabled===true,applicableCardKeys:strings(row.applicable_card_keys),status:row.status as CommerceKnowledgeDocument['status']};}
 function route(row:Row):CommerceRoutePolicy{return {id:String(row.id),operationId:String(row.operation_id),version:Number(row.version),label:String(row.label),modelKind:row.model_kind as CommerceRoutePolicy['modelKind'],primaryModelId:String(row.primary_model_id),fallbackModelIds:strings(row.fallback_model_ids),capabilityRequirements:object(row.capability_requirements),userSelectable:row.user_selectable===true,status:row.status as CommerceRoutePolicy['status']};}
-function publicQuote(value:CardCanaryQuote){return {id:value.id,marker:value.marker,releaseId:value.releaseId,releaseVersion:value.releaseVersion,cardVersionId:value.cardVersionId,cardContractHash:value.cardContractHash,stableKey:value.stableKey,scenarioKind:value.scenarioKind||'standard',sourceCanaryJobId:value.sourceCanaryJobId,revisionTarget:value.revisionTarget,kind:value.input.kind,modelId:value.modelId,modelConfigHash:value.modelConfigHash,inputFingerprint:value.inputFingerprint,imageScriptTextHash:value.imageScriptTextHash,billingUnit:value.billingUnit,quantity:value.quantity,estimatedProviderCost:value.estimatedProviderCost,ordinaryUserPrice:value.ordinaryUserPrice,adminWalletCharge:value.ordinaryUserPrice,qualityDimensions:value.qualityDimensions,expiresAt:value.expiresAt,status:value.status,jobId:value.jobId};}
+function publicQuote(value:CardCanaryQuote){return {...describeTrialScene(value.context?.scene),roleVersionId:value.context?.role?.versionId,roleVersion:value.context?.role?.version,id:value.id,marker:value.marker,releaseId:value.releaseId,releaseVersion:value.releaseVersion,cardVersionId:value.cardVersionId,cardContractHash:value.cardContractHash,stableKey:value.stableKey,scenarioKind:value.scenarioKind||'standard',sourceCanaryJobId:value.sourceCanaryJobId,revisionTarget:value.revisionTarget,kind:value.input.kind,modelId:value.modelId,modelConfigHash:value.modelConfigHash,inputFingerprint:value.inputFingerprint,imageScriptTextHash:value.imageScriptTextHash,billingUnit:value.billingUnit,quantity:value.quantity,estimatedProviderCost:value.estimatedProviderCost,ordinaryUserPrice:value.ordinaryUserPrice,adminWalletCharge:value.ordinaryUserPrice,qualityDimensions:value.qualityDimensions,expiresAt:value.expiresAt,expired:value.expiresAt<=Date.now(),status:value.status,jobId:value.jobId};}
 
 function revisionTarget(value:unknown):DirectorRevisionTarget{
   const raw=object(value),shotId=String(raw.shotId||'').trim(),field=String(raw.field||''),replacement=String(raw.replacement||'').trim();
@@ -62,52 +66,67 @@ export function directorRevisionQualityIssues(sourceText:string,revisedText:stri
   return issues;
 }
 
-async function loadContext(releaseId:string,cardVersionId:string):Promise<CardCanaryExecutionContext>{
+async function loadContext(releaseId:string,cardVersionId:string,requestedScene?:unknown):Promise<CardCanaryExecutionContext>{
   if(!UUID.test(releaseId)||!UUID.test(cardVersionId))throw Error('发布候选或卡片版本 ID 无效');const db=getSupabaseAdminClient();
   const releaseResult=await db.from('commerce_config_releases').select('*').eq('id',releaseId).maybeSingle();if(releaseResult.error||!releaseResult.data||!['draft','validated'].includes(String(releaseResult.data.status))||releaseResult.data.is_current===true)throw Error('卡片 canary 只能绑定未发布候选');
   const manifest=releaseResult.data.manifest as CommerceReleaseManifest;if(!manifest.cardVersionIds.includes(cardVersionId))throw Error('卡片版本不在该发布候选中');
   const identity=await db.from('commerce_card_versions').select('*').eq('id',cardVersionId).maybeSingle();if(identity.error||!identity.data)throw Error('卡片版本不存在');
   const cardIdentity=await db.from('commerce_cards').select('stable_key').eq('id',identity.data.card_id).maybeSingle();if(cardIdentity.error||!cardIdentity.data)throw Error('卡片身份不存在');
-  const stableKey=String(cardIdentity.data.stable_key||'');const cardValue=card(identity.data,stableKey);if(!['pending_validation','validated'].includes(cardValue.status))throw Error('请先完成卡片合同测试');
-  const validation=object(identity.data.validation_result);if(validation.contractTestsPassed!==true)throw Error('卡片的三个服务端合同测试尚未通过');
+  const stableKey=String(cardIdentity.data.stable_key||'');const cardValue=card(identity.data,stableKey);
+  let activeIds: string[] | undefined;
+  if (cardValue.status === 'published') {
+    const current = await db.from('commerce_config_releases').select('manifest')
+      .eq('is_current', true).eq('status','published').single();
+    if (current.error || !current.data) throw Error('读取当前发布版本失败，请刷新后再试');
+    activeIds = strings(object(current.data.manifest).cardVersionIds);
+  }
+  if (!canTrialCardVersion(identity.data, activeIds)) throw Error('卡片须完成合同测试，已发布卡片须为当前在用版本');
   if(!cardValue.promptVersionId||!manifest.promptVersionIds.includes(cardValue.promptVersionId))throw Error('卡片提示词没有进入同一候选');
   const promptResult=await db.from('commerce_prompt_versions').select('*').eq('id',cardValue.promptVersionId).maybeSingle();if(promptResult.error||!promptResult.data)throw Error('卡片提示词版本不可用');
   const knowledgeIds=cardValue.knowledgeDocumentIds;if(knowledgeIds.some((id)=>!manifest.knowledgeDocumentIds.includes(id)))throw Error('卡片知识版本没有进入同一候选');
   const knowledgeResult=knowledgeIds.length?await db.from('commerce_knowledge_documents').select('*').in('id',knowledgeIds):{data:[],error:null};if(knowledgeResult.error||(knowledgeResult.data||[]).length!==knowledgeIds.length)throw Error('卡片知识版本不完整');
   const operationId=String(cardValue.modelPolicy.operationId||'');const routesResult=await db.from('commerce_operation_routes').select('*').in('id',manifest.operationRouteIds).eq('operation_id',operationId);if(routesResult.error||(routesResult.data||[]).length!==1)throw Error('卡片功能路由没有唯一进入同一候选');
   const routeValue=route((routesResult.data||[])[0]);const expectedKind:Kind=cardValue.executorType==='director'||cardValue.executorType==='agent_plan'?'agent':cardValue.executorType==='image_skill'?'image':'video';if(routeValue.modelKind!==expectedKind)throw Error('卡片执行器与模型路由类型不匹配');
-  return {releaseId:String(releaseResult.data.id),releaseVersion:Number(releaseResult.data.release_version),manifestSha256:String(releaseResult.data.manifest_sha256),card:cardValue,prompt:prompt(promptResult.data),knowledge:(knowledgeResult.data||[]).map(knowledge),route:routeValue};
+  const candidatePrompts=await db.from('commerce_prompt_versions').select('id,prompt_key,name,version,content,status').in('id',manifest.promptVersionIds);
+  if(candidatePrompts.error||candidatePrompts.data?.length!==manifest.promptVersionIds.length)throw Error('候选角色或提示词读取不完整');
+  const roles=adminRoleVersions(candidatePrompts.data);
+  if(roles.some(row=>row.id===cardValue.promptVersionId))throw Error('角色不能代替卡片基础提示词');
+  const scene=trialScene(cardValue,requestedScene,(candidatePrompts.data||[]).map(prompt));
+  const role=resolveRole(operationId,scene?{directorTurn:{settings:{sceneTask:scene.task}}}:{},roles);
+  return {role,scene,releaseId:String(releaseResult.data.id),releaseVersion:Number(releaseResult.data.release_version),manifestSha256:String(releaseResult.data.manifest_sha256),card:cardValue,prompt:prompt(promptResult.data),knowledge:(knowledgeResult.data||[]).map(knowledge),route:routeValue};
 }
 
 function inputFor(context:CardCanaryExecutionContext,quoteId:string,marker:string,raw:Row,references:{id:string;slot:string}[],fields:Record<string,unknown>,model:Model,scenarioKind:CardAcceptanceScenario,sourceCanaryJobId?:string):JobInput{
   const request=String(raw.userRequest||fields.prompt||`请对中性虚构商品“云朵杯”执行${context.card.display.name}验收。已确认事实：白色杯身、蓝色圆形图案、无价格与功效承诺。`).trim();if(!request||request.length>12000)throw Error('卡片 canary 用户要求无效');
   const base={requestId:quoteId,kind:context.route.modelKind,modelId:model.id,purpose:'commerce-card-canary',prompt:`[${marker}] ${request}`,references,configuredFields:fields} as JobInput;
-  if(context.card.executorType==='director')return {...base,director:context.card.stableKey,spokenLanguage:String(fields.spokenLanguage||'中文'),scriptDuration:Number(fields.scriptDuration||15),generateAudio:fields.generateAudio!==false,...(scenarioKind==='revision'&&sourceCanaryJobId?{parentJobId:sourceCanaryJobId}:{})};
+  if(context.card.executorType==='director')return {...base,...(context.scene?{trialScene:context.scene.task}:{}),director:context.card.stableKey,spokenLanguage:String(fields.spokenLanguage||'中文'),scriptDuration:Number(fields.scriptDuration||15),generateAudio:fields.generateAudio!==false,...(scenarioKind==='revision'&&sourceCanaryJobId?{parentJobId:sourceCanaryJobId}:{})};
   if(context.card.executorType==='image_skill'){const ratios=Array.isArray(model.capabilities.aspectRatios)?model.capabilities.aspectRatios.map(String):['1:1'];const resolutions=Array.isArray(model.capabilities.resolutionOptions)?model.capabilities.resolutionOptions.map(String):['1K'];return {...base,skillId:context.card.stableKey.replace(/^image\./u,''),aspectRatio:String(raw.aspectRatio||fields.aspectRatio||ratios[0]||'1:1'),resolution:String(raw.resolution||fields.resolution||resolutions[0]||'1K'),format:normalizeImageFormat(raw.outputFormat||fields.outputFormat||'PNG')};}
   throw Error('该卡片执行器的真实 canary 尚未接入');
 }
 
 export async function createCardCanaryQuote(actorId:string,owner:string,raw:Row){
-  const context=await loadContext(String(raw.releaseId||''),String(raw.cardVersionId||''));const model=await selectedModel(context.route.modelKind,context.route.primaryModelId);await requireCommerceModelAcceptance(model,'卡片默认模型');
+  const context=await loadContext(String(raw.releaseId||''),String(raw.cardVersionId||''),raw.sceneTask);const model=await selectedModel(context.route.modelKind,context.route.primaryModelId,context.card.executorType==='director');await requireCommerceModelAcceptance(model,'卡片默认模型');
   if(model.costPrice===null||!Number.isFinite(model.costPrice)||model.costPrice<0||!Number.isFinite(model.publicPrice)||model.publicPrice<model.costPrice)throw Error('卡片默认模型价格不完整');
   const referenceRows=Array.isArray(raw.references)?raw.references.map(object):[];if(referenceRows.length>(context.card.executorType==='director'?DIRECTOR_REFERENCE_LIMIT:15))throw Error('卡片 canary 素材过多');const references=referenceRows.map((row)=>({id:String(row.assetId||''),slot:String(row.slot||'')}));
   const materials:Record<string,unknown[]>={};for(const slot of context.card.materialSlots)materials[slot.id]=[];for(const reference of references){const asset=readAsset(reference.id,owner);if(!asset)throw Error('卡片 canary 素材不存在或不属于管理员工作区');if(!Object.hasOwn(materials,reference.slot))throw Error('卡片 canary 素材槽无效');materials[reference.slot].push({mediaType:asset.type.split('/')[0],bytes:asset.size});}
   const fields=object(raw.fields);validateCommerceCardContractInput({executor_type:context.card.executorType,material_slots:context.card.materialSlots,input_fields:context.card.inputFields},{materials,fields});
   const scenarioKind=String(raw.scenarioKind||'standard') as CardAcceptanceScenario;if(!['standard','revision','minimum'].includes(scenarioKind))throw Error('卡片 canary 场景无效');
   let sourceCanaryJobId:string|undefined,sourceOutputHash:string|undefined,target:DirectorRevisionTarget|undefined,currentScript:string|undefined,requestRaw=raw;
-  const contractHash=cardContractHash(context.card as unknown as Row);
+  const contractHash=cardContractHash(context.card as unknown as Row,context.role?.versionId,context.scene);
   if(scenarioKind==='revision'){
     if(context.card.executorType!=='director')throw Error('局部改稿 canary 只适用于编导卡片');
     sourceCanaryJobId=String(raw.sourceCanaryJobId||'').trim();const source=job(sourceCanaryJobId,owner);
     if(!source||source.status!=='succeeded'||source.input.purpose!=='commerce-card-canary'||source.configurationSnapshot?.cardVersionId!==context.card.id||!source.text)throw Error('局部改稿必须绑定同一卡片的成功标准 canary');
+    if(source.input.trialScene!==context.scene?.task||context.scene&&stableJson(source.configurationSnapshot?.sceneBrief??null)!==stableJson(sceneStamp(context.scene)))throw Error('局部改稿需要同一场景和场景提示词版本的标准样本');
+    if(source.configurationSnapshot?.promptPackage?.role?.versionId!==context.role?.versionId)throw Error('局部改稿需要使用同一角色版本的标准创作样本');
     if(stableJson(source.input.references||[])!==stableJson(references)||stableJson(source.input.configuredFields||{})!==stableJson(fields))throw Error('局部改稿必须保持标准 canary 的素材与输入字段');
     const acceptance=await commerceCardAcceptanceIndex();if(!acceptance.has(cardAcceptanceKey(context.card.id,contractHash,'standard')))throw Error('请先登记同一卡片当前合同的标准创作 canary 证据');
-    target=revisionTarget(raw.revisionTarget);const sourceReply=parseDirectorOutput(source.text,{skillKey:context.card.stableKey,selections:fields as Record<string,string|string[]|boolean|number>,spokenLanguage:String(source.input.spokenLanguage||''),durationSeconds:Number(source.input.scriptDuration||0),generateAudio:source.input.generateAudio!==false},(source.input.references||[]).map((reference)=>{const asset=readAsset(reference.id,owner);return {...reference,name:asset?.name,type:asset?.type};}),DIRECTOR_OUTPUT_PROTOCOL);
+    target=revisionTarget(raw.revisionTarget);const sourceReply=parseDirectorOutput(source.text,{skillKey:context.card.stableKey,sceneTask:context.scene?.task,selections:fields as Record<string,string|string[]|boolean|number>,spokenLanguage:String(source.input.spokenLanguage||''),durationSeconds:Number(source.input.scriptDuration||0),generateAudio:source.input.generateAudio!==false},(source.input.references||[]).map((reference)=>{const asset=readAsset(reference.id,owner);return {...reference,name:asset?.name,type:asset?.type};}),DIRECTOR_OUTPUT_PROTOCOL);
     if(sourceReply.replyType!=='script'||!sourceReply.script?.shots.some((shot)=>shot.id===target!.shotId))throw Error('局部改稿目标镜头不在标准脚本中');
     sourceOutputHash=createHash('sha256').update(source.text).digest('hex');currentScript=source.text;
     requestRaw={...raw,userRequest:`只把“${target.shotId}”的 ${target.field} 字段精确改为：${target.replacement}\n必须返回完整 ${DIRECTOR_OUTPUT_PROTOCOL} JSON；除这个字段外，每个字符、数组顺序和约束都保持当前脚本不变。`};
   }
-  const quoteId=crypto.randomUUID(),marker=`COMMERCE-CARD-CANARY-${new Date().toISOString().replace(/[-:.TZ]/gu,'').slice(0,14)}-${crypto.randomUUID().slice(0,8)}`,input=inputFor(context,quoteId,marker,requestRaw,references,fields,model,scenarioKind,sourceCanaryJobId),quantity=billingQuantity(input,model),estimatedProviderCost=quoteCost(input,model),ordinaryUserPrice=quotePrice(input,model),now=Date.now(),executionContext:CardCanaryExecutionContext={...context,canaryScenario:{kind:scenarioKind,sourceJobId:sourceCanaryJobId,currentScript}};
+  const quoteId=crypto.randomUUID(),marker=`COMMERCE-CARD-CANARY-${new Date().toISOString().replace(/[-:.TZ]/gu,'').slice(0,14)}-${crypto.randomUUID().slice(0,8)}`,input=inputFor(context,quoteId,marker,requestRaw,references,fields,model,scenarioKind,sourceCanaryJobId),quantity=model.directorPricing?0:billingQuantity(input,model),estimatedProviderCost=model.directorPricing?0:quoteCost(input,model),ordinaryUserPrice=model.directorPricing?0:quotePrice(input,model),now=Date.now(),executionContext:CardCanaryExecutionContext={...context,canaryScenario:{kind:scenarioKind,sourceJobId:sourceCanaryJobId,currentScript}};
   let imageScriptText:string|undefined,imageScriptTextHash:string|undefined;
   if(input.kind==='image'&&getImageInputContract(input.skillId).minTextReferences){
     imageScriptText=String(raw.scriptText||'').trim();
@@ -119,9 +138,31 @@ export async function createCardCanaryQuote(actorId:string,owner:string,raw:Row)
   put('card-canary-quotes',quote.id,owner,quote);return publicQuote(quote);
 }
 
+// A lost HTTP response must not turn a confirmed quote into a new order.
+function readCardTrial(actorId:string,owner:string,quoteId:string){
+  const source=get<CardCanaryQuote>('card-canary-quotes',quoteId,owner);
+  if(!source||source.actorId!==actorId||source.owner!==owner||source.id!==quoteId)throw Error('未找到本账号的卡片验收报价');
+  const task=originalCanary(actorId,owner,quoteId,'card');
+  const quote:CardCanaryQuote=task&&!source.jobId?{...source,status:'submitted',jobId:task.id}:source;
+  return {quote,job:task};
+}
+
+export function recoverCardTrial(actorId:string,owner:string,quoteId:string,jobId:string){
+  const target=jobId?job(jobId,owner):undefined;
+  const key=quoteId||target?.configurationSnapshot?.quoteId||target?.input.requestId;
+  if(!key)throw Error('请提供本账号的卡片验收报价或任务');
+  const trial=readCardTrial(actorId,owner,key);
+  if(jobId&&trial.job?.id!==jobId)throw Error('原任务与报价不匹配');
+  return {quote:publicQuote(trial.quote),job:trial.job};
+}
+
 export async function confirmCardCanaryQuote(actorId:string,owner:string,quoteId:string,inputFingerprint:string){
-  const quote=get<CardCanaryQuote>('card-canary-quotes',quoteId,owner);if(!quote||quote.actorId!==actorId)throw Error('卡片 canary 报价不存在或不属于当前管理员');if(quote.inputFingerprint!==inputFingerprint)throw Error('卡片 canary 输入指纹不一致');if(quote.expiresAt<Date.now())throw Error('卡片 canary 报价已过期，请重新报价');if(quote.jobId){const existing=job(quote.jobId,owner);if(!existing)throw Error('原卡片 canary 任务正在创建，请按原任务核对');if(existing.configurationSnapshot?.quoteId!==quote.id||existing.configurationSnapshot.inputFingerprint!==quote.inputFingerprint||existing.configurationSnapshot.clientRequestId!==quote.id)throw Error('原卡片 canary 任务缺少完整报价快照');return {quote:publicQuote(quote),job:existing};}
-  const currentContext=await loadContext(quote.releaseId,quote.cardVersionId),model=await selectedModel(quote.input.kind,quote.modelId);if(cardContractHash(currentContext.card as unknown as Row)!==quote.cardContractHash||currentContext.manifestSha256!==quote.manifestSha256||currentContext.prompt.id!==quote.context.prompt.id||currentContext.route.id!==quote.context.route.id||model.configHash!==quote.modelConfigHash||model.publicPrice!==quote.publicPrice||model.costPrice!==quote.costPrice||model.billingUnit!==quote.billingUnit)throw Error('卡片、提示词、路由、模型或价格已经变化，请重新报价');
+  const previous=readCardTrial(actorId,owner,quoteId);
+  const quote=previous.quote;
+  if(quote.inputFingerprint!==inputFingerprint)throw Error('卡片验收输入已变化');
+  if(previous.job)return {quote:publicQuote(quote),job:previous.job};
+  if(quote.expiresAt<Date.now())throw Error('卡片验收报价已过期，请重新报价');
+  const currentContext=await loadContext(quote.releaseId,quote.cardVersionId,quote.input.trialScene),model=await selectedModel(quote.input.kind,quote.modelId,currentContext.card.executorType==='director');if(cardContractHash(currentContext.card as unknown as Row,currentContext.role?.versionId,currentContext.scene)!==quote.cardContractHash||currentContext.manifestSha256!==quote.manifestSha256||currentContext.prompt.id!==quote.context.prompt.id||currentContext.route.id!==quote.context.route.id||model.configHash!==quote.modelConfigHash||model.publicPrice!==quote.publicPrice||model.costPrice!==quote.costPrice||model.billingUnit!==quote.billingUnit)throw Error('卡片、提示词、路由、模型或价格已经变化，请重新报价');
   if((quote.scenarioKind||'standard')==='revision'){
     const source=job(quote.sourceCanaryJobId||'',owner);if(!source?.text||source.status!=='succeeded'||createHash('sha256').update(source.text).digest('hex')!==quote.sourceOutputHash)throw Error('局部改稿来源脚本已经变化');
   }
@@ -139,29 +180,55 @@ export async function confirmCardCanaryQuote(actorId:string,owner:string,quoteId
 }
 
 export async function registerCardCanaryEvidence(actorId:string,owner:string,jobId:string,rawScorecard:unknown){
-  const value=job(jobId,owner);if(!value||value.input.purpose!=='commerce-card-canary'||!value.configurationSnapshot?.cardVersionId)throw Error('只允许登记当前管理员的受控卡片 canary');const quote=get<CardCanaryQuote>('card-canary-quotes',value.configurationSnapshot.quoteId||value.input.requestId,owner);if(!quote||quote.actorId!==actorId||quote.jobId!==value.id||quote.cardVersionId!==value.configurationSnapshot.cardVersionId)throw Error('卡片 canary 报价快照不匹配');
-  if(value.status!=='succeeded'||!value.dispatchedAt)throw Error('卡片 canary 尚未成功终结');const billing=getJobBillingState(value);if(!billing||billing.status!=='revenue_recorded'||billing.adminExempt===true)throw Error('卡片 canary 的钱包扣费、供应商成本与收益账务尚未按统一计费规则终结');const context=await loadContext(quote.releaseId,quote.cardVersionId);if(cardContractHash(context.card as unknown as Row)!==quote.cardContractHash)throw Error('卡片合同在 canary 后已经变化');const model=await selectedModel(value.input.kind,value.model.id);if(model.configHash!==value.model.configHash)throw Error('卡片 canary 完成后模型配置已经变化');await requireCommerceModelAcceptance(model,'卡片默认模型');
+  const value=job(jobId,owner);if(!value||value.input.purpose!=='commerce-card-canary'||!value.configurationSnapshot?.cardVersionId)throw Error('只允许登记当前管理员的受控卡片 canary');const {quote}=readCardTrial(actorId,owner,value.configurationSnapshot.quoteId||value.input.requestId);if(quote.actorId!==actorId||quote.jobId!==value.id||quote.cardVersionId!==value.configurationSnapshot.cardVersionId)throw Error('卡片 canary 报价快照不匹配');
+  if(value.status!=='succeeded'||!value.dispatchedAt)throw Error('卡片 canary 尚未成功终结');const billing=getJobBillingState(value);if(!billing||billing.status!=='revenue_recorded'||billing.adminExempt===true)throw Error('卡片 canary 的钱包扣费、供应商成本与收益账务尚未按统一计费规则终结');const context=await loadContext(quote.releaseId,quote.cardVersionId,quote.input.trialScene);if(cardContractHash(context.card as unknown as Row,context.role?.versionId,context.scene)!==quote.cardContractHash)throw Error('卡片合同在 canary 后已经变化');const model=await selectedModel(value.input.kind,value.model.id);if(model.configHash!==value.model.configHash)throw Error('卡片 canary 完成后模型配置已经变化');await requireCommerceModelAcceptance(model,'卡片默认模型');
+  if(value.input.trialScene!==context.scene?.task||context.scene&&stableJson(value.configurationSnapshot?.sceneBrief??null)!==stableJson(sceneStamp(context.scene))||
+    value.configurationSnapshot?.promptPackage?.role?.versionId!==context.role?.versionId||
+    value.configurationSnapshot?.promptPackage?.role?.target!==context.role?.target)throw Error('任务实际使用的场景或角色与候选不符，无法登记');
   const scenarioKind=quote.scenarioKind||'standard';
-  let outputValidation:Row;if(context.card.executorType==='director'){const references=(value.input.references||[]).map((reference)=>{const asset=readAsset(reference.id,owner);return {...reference,name:asset?.name,type:asset?.type};}),directorContext={skillKey:context.card.stableKey,selections:quote.contractInput.fields as Record<string,string|string[]|boolean|number>,spokenLanguage:String(value.input.spokenLanguage||''),durationSeconds:Number(value.input.scriptDuration||0),generateAudio:value.input.generateAudio!==false};const reply=parseDirectorOutput(value.text||'',directorContext,references,DIRECTOR_OUTPUT_PROTOCOL);if(reply.replyType!=='script'||!reply.script)throw Error('编导 canary 返回了追问而不是可应用完整脚本');const qualityIssues=directorCanaryQualityIssues(reply);if(qualityIssues.length)throw Error(`编导 canary 自动质检未通过：${qualityIssues.join('；')}`);if(scenarioKind==='revision'){const source=job(quote.sourceCanaryJobId||'',owner);if(!source?.text||!quote.revisionTarget)throw Error('局部改稿来源或目标缺失');const revisionIssues=directorRevisionQualityIssues(source.text,value.text||'',quote.revisionTarget,directorContext,references);if(revisionIssues.length)throw Error(`编导局部改稿保留度未通过：${revisionIssues.join('；')}`);}outputValidation={protocol:reply.schema,replyType:reply.replyType,shots:reply.script.shots.length,materials:reply.script.materials.length,durationSeconds:reply.durationSeconds,deterministicQualityGate:'passed',scenarioKind,...(scenarioKind==='revision'?{sourceCanaryJobId:quote.sourceCanaryJobId,sourceOutputHash:quote.sourceOutputHash,revisionTarget:quote.revisionTarget,revisionPreservation:'exact'}:{})};}else{if(scenarioKind==='revision')throw Error('非编导卡片不能登记局部改稿证据');const imageAssets=value.assetIds.map((id)=>readAsset(id,owner));if(!imageAssets.length||imageAssets.some((asset)=>!asset?.type.startsWith('image/')))throw Error('图片卡片 canary 缺少持久化图片结果');const specifications=await Promise.all(imageAssets.map(async(asset)=>inspectGeneratedImageOutput(await assetBytes(asset!),asset!.type,value.input.aspectRatio,value.input.resolution,value.input.format,value.model)));const specificationIssues=specifications.flatMap((item)=>item.issues);if(specificationIssues.length)throw Error(`图片卡片 canary 输出规格未通过：${specificationIssues.join('；')}`);outputValidation={persistedAssets:imageAssets.length,mimeTypes:imageAssets.map((asset)=>asset!.type),specifications,scenarioKind};}
+  let outputValidation:Row;if(context.card.executorType==='director'){const references=(value.input.references||[]).map((reference)=>{const asset=readAsset(reference.id,owner);return {...reference,name:asset?.name,type:asset?.type};}),directorContext={skillKey:context.card.stableKey,sceneTask:context.scene?.task,selections:quote.contractInput.fields as Record<string,string|string[]|boolean|number>,spokenLanguage:String(value.input.spokenLanguage||''),durationSeconds:Number(value.input.scriptDuration||0),generateAudio:value.input.generateAudio!==false};const reply=parseDirectorOutput(value.text||'',directorContext,references,DIRECTOR_OUTPUT_PROTOCOL);if(reply.replyType!=='script'||!reply.script)throw Error('编导 canary 返回了追问而不是可应用完整脚本');const qualityIssues=directorCanaryQualityIssues(reply);if(qualityIssues.length)throw Error(`编导 canary 自动质检未通过：${qualityIssues.join('；')}`);if(scenarioKind==='revision'){const source=job(quote.sourceCanaryJobId||'',owner);if(!source?.text||!quote.revisionTarget)throw Error('局部改稿来源或目标缺失');const revisionIssues=directorRevisionQualityIssues(source.text,value.text||'',quote.revisionTarget,directorContext,references);if(revisionIssues.length)throw Error(`编导局部改稿保留度未通过：${revisionIssues.join('；')}`);}outputValidation={...describeTrialScene(context.scene),roleVersionId:context.role?.versionId,protocol:reply.schema,replyType:reply.replyType,shots:reply.script.shots.length,materials:reply.script.materials.length,durationSeconds:reply.durationSeconds,deterministicQualityGate:'passed',scenarioKind,...(scenarioKind==='revision'?{sourceCanaryJobId:quote.sourceCanaryJobId,sourceOutputHash:quote.sourceOutputHash,revisionTarget:quote.revisionTarget,revisionPreservation:'exact'}:{})};}else{if(scenarioKind==='revision')throw Error('非编导卡片不能登记局部改稿证据');const imageAssets=value.assetIds.map((id)=>readAsset(id,owner));if(!imageAssets.length||imageAssets.some((asset)=>!asset?.type.startsWith('image/')))throw Error('图片卡片 canary 缺少持久化图片结果');const specifications=await Promise.all(imageAssets.map(async(asset)=>inspectGeneratedImageOutput(await assetBytes(asset!),asset!.type,value.input.aspectRatio,value.input.resolution,value.input.format,value.model)));const specificationIssues=specifications.flatMap((item)=>item.issues);if(specificationIssues.length)throw Error(`图片卡片 canary 输出规格未通过：${specificationIssues.join('；')}`);outputValidation={persistedAssets:imageAssets.length,mimeTypes:imageAssets.map((asset)=>asset!.type),specifications,scenarioKind};}
   const scorecard=validateCardQualityScorecard(context.card as unknown as Row,rawScorecard,scenarioKind),cost=providerCost(value).amount,row={card_version_id:quote.cardVersionId,card_contract_hash:quote.cardContractHash,scenario_kind:scenarioKind,source_canary_job_id:quote.sourceCanaryJobId||null,status:'passed',canary_job_id:value.id,quote_id:quote.id,model_kind:value.input.kind,model_id:value.model.id,model_config_hash:value.model.configHash,evidence_asset_ids:value.assetIds,scorecard,overall_score:scorecard.overallScore,hard_errors:[],evidence_summary:{marker:quote.marker,releaseId:quote.releaseId,releaseVersion:quote.releaseVersion,inputFingerprint:quote.inputFingerprint,terminalStatus:value.status,dispatchedAt:value.dispatchedAt,completedAt:value.updatedAt,billingStatus:billing.status,outputValidation},provider_cost:cost,verified_by:actorId,verified_at:new Date().toISOString()};
   const db=getSupabaseAdminClient();const prior=await db.from('commerce_card_acceptance_evidence').select('*').eq('canary_job_id',value.id).eq('status','passed').maybeSingle();if(prior.error)throw Error(`核对卡片 canary 证据失败：${prior.error.message}`);const saved=prior.data?{data:prior.data,error:null}:await db.from('commerce_card_acceptance_evidence').insert(row).select('*').single();if(saved.error)throw Error(`保存卡片 canary 证据失败：${saved.error.message}`);
-  const version=await db.from('commerce_card_versions').select('validation_result,status').eq('id',quote.cardVersionId).maybeSingle();if(version.error||!version.data)throw Error('卡片版本在登记后不可读取');const acceptance=await commerceCardAcceptanceIndex(),requiredScenarios:CardAcceptanceScenario[]=context.card.executorType==='director'?['standard','revision']:['standard'],scenarioState=Object.fromEntries(requiredScenarios.map((kind)=>[kind,acceptance.get(cardAcceptanceKey(quote.cardVersionId,quote.cardContractHash,kind))||null])),canaryPassed=requiredScenarios.every((kind)=>Boolean(scenarioState[kind]));const priorValidation=object(version.data.validation_result),priorScenarios=object(priorValidation.cardCanaryScenarios),nextValidation={...priorValidation,qualityScore:canaryPassed?Math.min(...requiredScenarios.map((kind)=>Number(object(scenarioState[kind]).overall_score||0))):scorecard.overallScore,canaryPassed,cardCanaryScenarios:{...priorScenarios,[scenarioKind]:{evidenceId:saved.data.id,jobId:value.id,score:scorecard.overallScore,testedAt:row.verified_at}},cardContractHash:quote.cardContractHash};if(['pending_validation','validated'].includes(String(version.data.status))){const updated=await db.from('commerce_card_versions').update({status:canaryPassed?'validated':'pending_validation',validation_result:nextValidation}).eq('id',quote.cardVersionId).eq('status',version.data.status);if(updated.error)throw Error(`更新卡片验收状态失败：${updated.error.message}`);}
+  const version=await db.from('commerce_card_versions').select('validation_result,status').eq('id',quote.cardVersionId).maybeSingle();if(version.error||!version.data)throw Error('卡片版本在登记后不可读取');const acceptance=await commerceCardAcceptanceIndex(),requiredScenarios:CardAcceptanceScenario[]=context.card.executorType==='director'?['standard','revision']:['standard'],scenarioState=Object.fromEntries(requiredScenarios.map((kind)=>[kind,acceptance.get(cardAcceptanceKey(quote.cardVersionId,quote.cardContractHash,kind))||null])),canaryPassed=requiredScenarios.every((kind)=>Boolean(scenarioState[kind]));const priorValidation=object(version.data.validation_result),priorScenarios=object(priorValidation.cardCanaryScenarios),nextValidation={...priorValidation,qualityScore:canaryPassed?Math.min(...requiredScenarios.map((kind)=>Number(object(scenarioState[kind]).overall_score||0))):scorecard.overallScore,canaryPassed,cardCanaryScenarios:{...priorScenarios,[scenarioKind]:{evidenceId:saved.data.id,jobId:value.id,score:scorecard.overallScore,testedAt:row.verified_at}},cardContractHash:quote.cardContractHash};if(!context.scene&&['pending_validation','validated'].includes(String(version.data.status))){const updated=await db.from('commerce_card_versions').update({status:canaryPassed?'validated':'pending_validation',validation_result:nextValidation}).eq('id',quote.cardVersionId).eq('status',version.data.status);if(updated.error)throw Error(`更新卡片验收状态失败：${updated.error.message}`);}
   quote.status='completed';put('card-canary-quotes',quote.id,owner,quote);return saved.data;
+}
+
+// A successful provider call can be a clarification. Only the same parser
+// that imports a draft into the video editor can pronounce a script usable.
+export function inspectCardTrial(owner:string,source:NonNullable<ReturnType<typeof job>>,quote:ReturnType<typeof publicQuote>){
+  if(source.input.kind!=='agent'||source.status!=='succeeded')return;
+  if(source.owner!==owner||source.input.purpose!=='commerce-card-canary'||source.input.requestId!==quote.id||
+    source.configurationSnapshot?.cardVersionId!==quote.cardVersionId)throw Error('试稿与原任务不一致');
+  try{
+    const references=(source.input.references||[]).map(ref=>{
+      const asset=readAsset(ref.id,owner);
+      if(!asset)throw Error('原单素材已不可用');
+      return {...ref,name:asset.name,type:asset.type};
+    });
+    const settings={skillKey:quote.stableKey,sceneTask:source.input.trialScene,selections:(source.input.configuredFields||{}) as Record<string,string|string[]|boolean|number>,
+      durationSeconds:Number(source.input.scriptDuration),spokenLanguage:String(source.input.spokenLanguage),generateAudio:source.input.generateAudio!==false};
+    const reply=parseDirectorOutput(source.text||'',settings,references,DIRECTOR_OUTPUT_PROTOCOL);
+    if(reply.replyType==='needs_input')return {kind:'question',questions:reply.questions};
+    const script=directorGenerationText(reply,references);
+    if(!script||script.length>12000)throw Error('稿件缺失或超过视频编辑区上限');
+    return {kind:'script',issues:directorCanaryQualityIssues(reply)};
+  }catch(e){return {kind:'invalid',issues:[e instanceof Error?e.message:'未读到完整分镜']};}
 }
 
 export function readCardCanaryVideoDraft(owner:string, id:string, actorId:string) {
   const source=job(id,owner);
   if(source?.input.purpose!=='commerce-card-canary'||source.status!=='succeeded'||!source.text)throw Error('未找到可应用的已完成编导验收原单');
-  const quote=get<CardCanaryQuote>('card-canary-quotes',source.configurationSnapshot?.quoteId||source.input.requestId,owner);
+  const {quote}=readCardTrial(actorId,owner,source.configurationSnapshot?.quoteId||source.input.requestId);
   if(!quote||quote.actorId!==actorId||quote.jobId!==source.id||quote.context.card.executorType!=='director')throw Error('当前账号无法应用此编导验收原单');
   const references=(source.input.references||[]).map(ref=>{
     const asset=readAsset(ref.id,owner);
     if(!asset)throw Error('原单引用的素材已不可用');
     return {...ref,name:asset.name,type:asset.type};
   });
-  const settings={skillKey:quote.stableKey,selections:quote.contractInput.fields as Record<string,string|string[]|boolean|number>,
+  const settings={skillKey:quote.stableKey,sceneTask:source.input.trialScene,selections:quote.contractInput.fields as Record<string,string|string[]|boolean|number>,
     durationSeconds:Number(source.input.scriptDuration),spokenLanguage:String(source.input.spokenLanguage),generateAudio:source.input.generateAudio!==false};
   const reply=parseDirectorOutput(source.text,settings,references,DIRECTOR_OUTPUT_PROTOCOL);
+  if(reply.replyType!=='script'||!reply.script)throw Error('编导正在等待补充资料，暂时没有可用于视频制作的脚本。');
   const script=directorGenerationText(reply,references);
   if(!script||script.length>12000)throw Error('该稿件无法完整填入视频编辑区');
   return {jobId:source.id,script,duration:settings.durationSeconds,generateAudio:settings.generateAudio,
@@ -171,13 +238,13 @@ export function readCardCanaryVideoDraft(owner:string, id:string, actorId:string
 export function readSavedCanaryComparison(owner:string,id:string,actorId:string){
  const value=job(id,owner);
  if(!value||value.input.purpose!=='commerce-card-canary')throw Error('未找到该账号的卡片验收任务');
- const quote=get<CardCanaryQuote>('card-canary-quotes',value.configurationSnapshot?.quoteId||value.input.requestId,owner);
- if(!quote||quote.actorId!==actorId||quote.jobId!==id)throw Error('该任务缺少对应版本的验收报价');
+ const {quote}=readCardTrial(actorId,owner,value.configurationSnapshot?.quoteId||value.input.requestId);
+ if(quote.actorId!==actorId||quote.jobId!==id)throw Error('该任务缺少对应版本的验收报价');
  const prefix='['+quote.marker+'] ';
  const original=value.input.prompt.startsWith(prefix)?value.input.prompt.slice(prefix.length):value.input.prompt;
  const references=value.input.references||[];
- const sample={original,references,fields:value.input.configuredFields||{},scenario:quote.scenarioKind||'standard',source:quote.sourceOutputHash||'',revision:quote.revisionTarget||null,aspectRatio:value.input.aspectRatio||'',resolution:value.input.resolution||'',duration:value.input.duration??null,format:value.input.format||''};
- return {id:value.id,releaseId:quote.releaseId,releaseVersion:quote.releaseVersion,scene:quote.stableKey,fingerprint:fingerprint(sample),original,references,
+ const sample={...(quote.input.trialScene?{sceneTask:quote.input.trialScene}:{}),original,references,model:quote.modelConfigHash,scriptHash:quote.imageScriptTextHash||'',scriptDuration:value.input.scriptDuration,spokenLanguage:value.input.spokenLanguage,generateAudio:value.input.generateAudio,fields:value.input.configuredFields||{},scenario:quote.scenarioKind||'standard',source:quote.sourceOutputHash||'',revision:quote.revisionTarget||null,aspectRatio:value.input.aspectRatio||'',resolution:value.input.resolution||'',duration:value.input.duration??null,format:value.input.format||''};
+ return {id:value.id,releaseId:quote.releaseId,releaseVersion:quote.releaseVersion,scene:quote.input.trialScene?'scene.'+quote.input.trialScene:quote.stableKey,fingerprint:fingerprint(sample),original,references,
  model:value.model.displayName,promptVersion:value.promptVersion,instructions:value.compiledPrompt,output:value.text||'',status:value.status,error:value.error,assets:value.assetIds,quote:quote.id,billingStatus:value.billing?.status,billingId:value.billing?.jobId};
 }
 

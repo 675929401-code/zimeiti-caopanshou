@@ -134,11 +134,11 @@ body[data-admin-surface-active="true"] {
   --dialog-body: #ffffff;
   --dialog-chrome: #ffffff;
   --dialog-raised: #ffffff;
-  --dialog-subtle: #eff4fb;
-  --dialog-footer: #f5f8fd;
-  --dialog-text: #1b2732;
-  --dialog-muted: #566571;
-  --dialog-border: #dce6f2;
+  --dialog-subtle: #f2f2f5;
+  --dialog-footer: #f6f6f8;
+  --dialog-text: #1d1d20;
+  --dialog-muted: #595d67;
+  --dialog-border: #e0e1e6;
   --dialog-accent: var(--admin-ui-accent);
   --dialog-accent-foreground: #ffffff;
   --dialog-accent-soft: var(--admin-ui-selection);

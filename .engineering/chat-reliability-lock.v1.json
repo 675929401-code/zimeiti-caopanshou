@@ -3,6 +3,23 @@
   "locked": true,
   "createdAt": "2026-10-29T10:43:38.934Z",
   "approval": {
+    "reviewedOutputDockAc474822": "Owner requested a fixed live three-dot indicator and one-click return to the latest output. Reviewed chat-view, message-item, transcript-follow and the scoped scroll stylesheet. Activity is tied to the current local stream or a confirmed running background reply. Reading position controls the arrow independently. Combined the two notices for a locally stopped but still running reply. Ten offline contracts and type checking passed. No send, provider, billing, recovery protocol, code copy or transfer changes.",
+    "reviewedLiveReadingD07730fd": "Owner requested live code and transcript tracking, centered wave locator, manual reading and restoration, plus clear stop and history behavior. Reviewed chat-view, app-context and the scoped scroll stylesheet, adding the separate transcript controller to the protected files. Only the original owner history is rechecked. No model resend, billing mutation or provider replay. Verified offline scroll, submitted outcomes, loop isolation, streaming and presentation contracts.",
+    "reviewedMeasuredDirectorPreview50ab106c": "Owner requested immediate high-energy card text instead of a counter until settlement. Only public answer deltas on the server-selected measured director path use the existing preview protocol. Final replay, receipt, history, disconnect and prompt safeguards retained. Reviewed handle-stream and app-context changes. Verified with the original 5935 text fragments and blocked settlement, no repaint or duplication, distinct protected and unrelated requests, stopped readers, supplier errors and failed settlement. Local scope only.",
+    "reviewedMeasuredDirectorDisconnect5c81dd37": "Owner requested repair of the high-energy director after a live receipt outlasted its viewer. Reviewed the measured-input director path, body progress counts and detached completion on the original provider request. Local regressions cover actual consumer progress, durable replay and admission lifetime. Actual patched-site acceptance pending.",
+    "reviewedDirectorContext29523ed9": "Preserve zero round and token settings on the identified saved high-energy card. Other cards and mismatched identities retain fast context limits. Verified the actual composer with 61 messages, explicit limits and three isolation controls.",
+    "reviewedDirectorProgress29523ed9": "Owner authorized fixing premature high-energy technical-card interruptions including short scripts and sustained generation. Reviewed scoped header and body waits, progress-only browser renewal, unchanged request, billing and retries. Checked 112 provider fixtures, 63 watchdog assertions, 34 card and proxy checks and five localhost streams including 73.5-second stalls and incomplete EOF.",
+    "reviewedHighEnergyContent29523ed9": "For the authorized local high-energy long-script wait, use a 300s idle window between content reads. Keep 900s before the first text, the 905s transport guard and 60s after the finish signal. Other requests, retries, payload and settlement rules are unchanged. Checked 112 streaming cases, 22 focused cases, type checking and a 73.5s loopback pause after first text.",
+    "reviewedHighEnergyOpening7f9e3acf": "Owner authorized isolated testing of the high-energy long-script wait. Long-script streams use a 900s opening idle limit and a request-scoped 905s transport guard on the existing connector, preventing a 300s socket limit from preempting the reader. The read loop reverts to 60s after first text. Other scripts, payloads, retry and settlement rules unchanged. Verified 112 existing stream checks, 18 input and proxy cases including dispatcher deadlines, six delayed-stream fixtures and type checking.",
+    "reviewedSidebarSession883b808f": "Owner requested autonomous repair of the pictured local shortcuts and chat history. Reviewed the conversation-scoped unsent drafts, unchanged read ordering, confirmed owner-scoped deletion, and the real composer fixture. Manual digest changes limited to app-context, chat-reducer, chat-view and submitted-outcome verifier. Two extracted helpers are protected here. Fourteen focused offline regressions passed including submission and unknown-outcome handling. No provider or billing changes.",
+    "reviewedMultiProviderReasoning20261212": "Owner requested common thinking support across providers and DeepSeek Pro in the chat menu. Reviewed native Flash alias mapping and explicit OpenAI-compatible thinking controls, stable provider admission, billing and catalog identities. This entry covers only the shared proxy digest.",
+    "reviewedSharedProviderThinking20261212": "Owner authorized shared chat thinking verification and model menu refinement. Review covers the native provider event and explicitly configured public summaries, user-visible opt-out wording, and scoped catalog presentation. Secret or redacted fields, request ownership, replay and billing contracts remain protected.",
+    "reviewedSingleThinkingRow20261212": "Owner identified duplicate progress labels and an inconsistent header fill. Review covers the single disclosure/status row and explicit two-stage completion boundary, the reducer and its lifecycle checks. Preserve actual elapsed time, keyboard access, supplied summaries, reply text, delivery and no-replay semantics.",
+    "reviewedChatWaitAndRetry20261212": "Owner requested chat response and deep-thinking diagnosis and repair. Scope covers truthful progress and timing, no answer on summary alone, target-specific preferences and retry, and catalog fallback. Retain gated delivery, one authorized invocation, cancellation and unknown outcome safeguards. Eight reviewed replacements and one additional locked hook. Local regression evidence in chat-stream-20261212-4b0e136a.",
+    "reviewedSinglePrompt20261212": "Follow-up explicitly requested single text-to-video drafts for future assistants. Reviewed chat-video-prompt-transfer.ts handling of unlabelled prose in the manual menu. Rechecked the eleven local contract groups including the two original and an unknown assistant. No change to the provider, billing, identity or message status checks.",
+    "reviewedManualPromptDestinations20261212": "User requested both destinations per reply, including future text-to-video assistants. Reviewed only the common action menu, storyboard and video handlers, manual draft guard, content-based video routing and browser menu expectations. Preserved identity, message status, source contracts, reference checks and non-generating handoffs. Passed the eleven local contract groups, browser harness self-test and type check. See review-20261212-8600cece. No deployment.",
+    "reviewedUniformPromptHeight20261211": "Use one collapsed prompt height including structured image and video prompts. Keep natural height for ordinary code and documents. Assert equal card heights, in-panel scrolling, expansion and exact text in the current chat tests.",
+    "reviewedPromptLayoutAndStreaming20261211": "Scoped to assistant prompt readability and streaming. Preserve the original text, copy, destination, billing and terminal protections. Update fixtures for compact prompts, the current cover input and incomplete-stream feedback. Two-stage replay is reconciled without repainting the preview.",
     "reviewedChatAdjacentCoverLabel20261203": "In the three desktop chat acceptance scripts, match the existing visible cover brief textbox by its current accessible label. The cover component and all chat pass/fail conditions remain intact.",
     "reviewedNavigationTheme20261203": "Remove the duplicate theme cache invalidation from the subscriber. The admin publisher still invalidates before broadcasting. Align the reasoning-stream fixture with the existing submitted-but-unconfirmed stop contract and assert that received reasoning is preserved. Other protected files were verified byte for byte.",
     "reviewedReleaseQuoteFixture20261202": "User authorized the disclosed exact fixture repair for this release. Add only the production-like false local-preview mock to the quote VM environment. 295 zero-network checks passed, with zero database, provider, reservation, search, and secret effects. All other protected hashes remain unchanged.",
@@ -41,6 +58,30 @@
   },
   "files": [
     {
+      "path": "src/components/chat/transcript-follow.ts",
+      "sha256": "313a77c9d572f972412d6a26946926c5a627129716607c43035821b42cf85150"
+    },
+    {
+      "path": "src/contexts/composer-drafts.ts",
+      "sha256": "ccfef5300d57d8d6031b908849b856b41fc75c6f3f62e50ead5ff8ae51af6d61"
+    },
+    {
+      "path": "src/contexts/conversation-removal.ts",
+      "sha256": "82edb8fb255a2446266e1bf9af3d4d882773776dc4abf8d9ad412069dd3d5907"
+    },
+    {
+      "path": "src/hooks/use-chat-thinking.ts",
+      "sha256": "fd9f42ae67dcc4102db0a11079db71a369d02d6ed5b9e9aa5d1915852490d166"
+    },
+    {
+      "path": "src/app/api/llm/handle-deep-thinking.ts",
+      "sha256": "cfebe632441404793322436096f38689628203f0545458a8036292a6729825a3"
+    },
+    {
+      "path": "src/components/chat/prompt-reading.ts",
+      "sha256": "dfd3c14f6b3f0d15662a7fdb8ecb41d069fa3ac4fc0fc07388ce0b418a52fd82"
+    },
+    {
       "path": "package.json",
       "sha256": "18c8020771aaf7884afcfd62a171be26a87da9b97785974a47b17af48cfd3fce"
     },
@@ -66,15 +107,15 @@
     },
     {
       "path": "src/lib/llm-proxy/proxy.ts",
-      "sha256": "d9ae5b143a6a1155fd39235440f6da5fcc8ea4b870fbd00fd14b112b851c8534"
+      "sha256": "24d1a8cfcc4ede13d06e4c68279ebaa4730836ed843bed9d0899e372f381d554"
     },
     {
       "path": "src/lib/llm-request-idempotency.ts",
-      "sha256": "3c2b2f22936721b002ee0bacd0e457685007f08bca86ca197e07c2aee96dfa64"
+      "sha256": "1540f8dc918f57251ae2b96f1d6ef9689cf7cd1288f792e68b0a11065b251fda"
     },
     {
       "path": "src/app/api/llm/handle-stream.ts",
-      "sha256": "5db0f182d5d024cd4874ac69c109f4234de8237fc7de7e100ed3b1c55fdef135"
+      "sha256": "6f893bda63f9f96ecff6470de3c1b6e2997f0d6fbaef2741acd5c6e4ed918602"
     },
     {
       "path": "src/lib/chat-pipeline.ts",
@@ -90,7 +131,7 @@
     },
     {
       "path": "src/contexts/app-context.tsx",
-      "sha256": "26a88354dcb66eb4a78c61311bfd1c4a48bff1c2418bf032b36fcb61059e740c"
+      "sha256": "b7d8f17c0ed6fa0a2ae0af16c13719ec794b4ae20113e717887dc3fbfc0c02fc"
     },
     {
       "path": "src/contexts/chat-utils.ts",
@@ -98,11 +139,11 @@
     },
     {
       "path": "src/contexts/chat-reducer.ts",
-      "sha256": "e10da98cf7a2540a0c8a2e7159c8231d731e4158e23798d738d14cfb0675872e"
+      "sha256": "9b20c5756c83b8347b2616d6f8576d68a6cd9c9b97af5ae2fc85132e7bda304e"
     },
     {
       "path": "scripts/verify-chat-submitted-outcome-zero-network.ts",
-      "sha256": "6f929ad6cd8ffa1f8857d644ca73d37b5f44ad38f83e376b141fef609dd64dfa"
+      "sha256": "76da1ecbe7a8ec200621ac5b9ce3c4690e2bdeaea619f56bee8884f81924a316"
     },
     {
       "path": "scripts/verify-llm-provider-stream.mjs",
@@ -110,15 +151,15 @@
     },
     {
       "path": "scripts/verify-llm-durable-exactly-once.ts",
-      "sha256": "0a85d065d8653490b46fd6306ad1755bd43c6bebce3178b2507c4a951e500fb4"
+      "sha256": "a986c01da87037d9e6e3aaff5e829ebf856e69037edf08702caf8d3f474672e4"
     },
     {
       "path": "src/components/chat-view.tsx",
-      "sha256": "217142bcf56aec0b0fa0a649fac68a88f06150b9e0c1f6495beac0f66262cd75"
+      "sha256": "0d561316ee8837ce356b2388937f57ef5fb6e9f4892d62e3084fad5a4c6e126c"
     },
     {
       "path": "src/components/chat/message-item.tsx",
-      "sha256": "925b5effa5a5e55d83d94ae9a29571b027b17bb506fcbdd53a6a83e2e1dc0d32"
+      "sha256": "644aa34eb342f3a3b32c6adb343aacfd36dba4ebf093bc950ca3ecb0c8538591"
     },
     {
       "path": "scripts/run-build.mjs",
@@ -126,11 +167,11 @@
     },
     {
       "path": "scripts/verify-chat-thinking-experience-browser.mjs",
-      "sha256": "4e6662764025b0ae3c0a4ee26792a712a7f6abd4474904f26245b257490ccb56"
+      "sha256": "e1d75adb8448b6c8568eefe6b648a6bff199186157ccea48a4a109222303f26d"
     },
     {
       "path": "scripts/verify-chat-thinking-lifecycle-zero-network.ts",
-      "sha256": "0922abb3fcae67225734b3131332e5a02dca4baf4c239472769bd5a8e0702f23"
+      "sha256": "3111bbc9b3391dfc24ea799a826a0fabfdf5060aecb165f4116ef891e1832741"
     },
     {
       "path": "scripts/verify-chat-typewriter-premium-lock.mjs",
@@ -138,15 +179,15 @@
     },
     {
       "path": "src/components/chat/reasoning-block.tsx",
-      "sha256": "ac0f2c0e19a054fa915463b961d22c57ef2004f793282f93892fb8ef9cdf2f2a"
+      "sha256": "914e0b46f1e26051ee22c18af7e439e60f13c3b3206105d1457c7fa1ace46e5a"
     },
     {
       "path": "scripts/verify-chat-output-presentation-zero-network.ts",
-      "sha256": "9bb64f2ecb4f790eaea4963554154575f77fb5fbf4e46c7241b996062b620c12"
+      "sha256": "cf5c0d13dd73ff474f59365c302103e33b8fdaf120db50313b1f2088df5e2ba7"
     },
     {
       "path": "scripts/verify-chat-output-presentation-browser.mjs",
-      "sha256": "10fcf81795141089bebdc096921a70382c18b0b564f88266a01bf9ecf6dee39b"
+      "sha256": "58761d19e66f5083b1038ac585a8bf0882cec5b322f4c54424e71cbe4b6f053a"
     },
     {
       "path": "scripts/verify-agent-identity-runtime-contract.ts",
@@ -158,7 +199,7 @@
     },
     {
       "path": "src/components/chat/message-content.tsx",
-      "sha256": "089492ea87e2cafcd7835e5c900756e9e87fccb1e50cd9878524291e2fc945b2"
+      "sha256": "b1f585fc3c9f52f7ec5949c49d26d7afa211e6e705cc1a3e315440ed2da0acf0"
     },
     {
       "path": "src/app/markdown-body.css",
@@ -170,7 +211,7 @@
     },
     {
       "path": "src/lib/server/llm-standard-request-preparation.ts",
-      "sha256": "9f5bf133e067d599143858860c85b2da1b162417ba3fa3ec1a66414ea5719326"
+      "sha256": "8ba86b853675511664966ae463d445f532f2f465e693f713241d1412f68f0186"
     },
     {
       "path": "src/lib/chat-prompt-delivery-state.ts",
@@ -182,15 +223,15 @@
     },
     {
       "path": "src/lib/chat-video-prompt-transfer.ts",
-      "sha256": "228ae8862e88753ce6594d19fd6f526fe2c8c72e7df942c4ffb3d28bbb1d5128"
+      "sha256": "40101b765c5b61c83c0d380e301c04b628b727e2917cbf85a9201795ab8d996f"
     },
     {
       "path": "src/lib/chat-storyboard-prompt-draft.ts",
-      "sha256": "3560d181fc55c6a7fecb9b61850d1f07be51c1efbbc8a729310cd16cfcd63d95"
+      "sha256": "cc7e6805fd9deb139e29ffbd3e890e6dd1828df07ecb8d7d71cc495e516d93a3"
     },
     {
       "path": "src/lib/agent-storyboard-prompt-draft.ts",
-      "sha256": "095cda5429912416a7a74371c2196a077c9034bf3afd7eb67596064521c09d14"
+      "sha256": "bc9e3821f100a54befaf66cd562d143af3b1aa7bd26fc67e5188b2049ce283f7"
     },
     {
       "path": "src/lib/code-block-presentation.ts",
@@ -198,15 +239,15 @@
     },
     {
       "path": "src/components/chat/video-prompt-handoff.tsx",
-      "sha256": "37cab54a21a658919de6e77e753ca87f515039a7a72f1b83c0846e17f2bd4277"
+      "sha256": "f52d6d2f456ad1f70acdae61d605f0fca1e47024b271fed225ba01b7dbd0b109"
     },
     {
       "path": "src/components/chat/structured-storyboard-handoff.tsx",
-      "sha256": "31ddfc7948d0bc1ab16e72428228c86ba3af6553a22f49d9d8963350ee8a9907"
+      "sha256": "8f0d6da127e226d155447748d46814ac26d90d2377cd35f7af612ce7dd92d1e4"
     },
     {
       "path": "src/components/chat/storyboard-verified-message.tsx",
-      "sha256": "eae54d89901c0fec8df374722a9cf4890a55f8709ec92d0eb88336267c3b6df2"
+      "sha256": "d94a59de57fcf7bfc8939b09624698a506ee4bb5007b59cfd90c9c7f0447de9a"
     },
     {
       "path": "src/components/chat/use-code-block-controls.ts",
@@ -214,15 +255,15 @@
     },
     {
       "path": "src/components/chat/prompt-viewport.module.css",
-      "sha256": "dce3a0c5757a580f3b13fb2fe7c6bacda82e8810317b1afb81bd1df0fe1aba4b"
+      "sha256": "7cfb86f61d801a43c37e9b5c8be75a9508485ea1812f1fc37625fb53d59091a7"
     },
     {
       "path": "src/components/chat/chat-scroll-behavior.module.css",
-      "sha256": "1b0e4c8220cbec0d57bf6dad3259cd111acf875fbb2f7342909079baccf6c965"
+      "sha256": "e992901b4d909356906859f55ddd28545e278f899f5f67e4d883973b000e03ce"
     },
     {
       "path": "scripts/verify-chat-prompt-destination.ts",
-      "sha256": "e4d6a478cd58261654cbe56cad385b9f7da95c74c94bf6427de8995011f652f0"
+      "sha256": "6e6a6425e817ed595a0e966e801a6c9cde241e47ff23070592f03361b530ebc8"
     },
     {
       "path": "scripts/verify-agent-storyboard-prompt-draft.ts",
@@ -230,7 +271,7 @@
     },
     {
       "path": "scripts/verify-agent-prompt-destination-browser.mjs",
-      "sha256": "be8398cf81beef0c8b6c3b9e9f27ac4fb1949c8260f473f16ca63e9be11c375c"
+      "sha256": "41dc23a5b0ae0000b20317beafa351a51cce672ab507aeef334099c627813a78"
     },
     {
       "path": "scripts/verify-chat-wheel-scroll-browser.mjs",
@@ -242,7 +283,7 @@
     },
     {
       "path": "src/lib/storyboard-prompt-draft.ts",
-      "sha256": "b624fb1013f056693be931f600001760b7564a841f4842bfe6661a90ec88f32a"
+      "sha256": "bcb08b6f786aacd08e69aba868d113c927e5c84b83fb63b62844f2487e252e58"
     },
     {
       "path": "scripts/verify-storyboard-visible-mode-draft.ts",
@@ -258,6 +299,10 @@
     "scope": "Reviewed presentation-only changes: shared height ceilings, complete literal copy, purpose labels and local expand state across streaming/final; internal code language is read from language class independently of display labels. Preserve provider requests, error and unknown-result behavior, prompts, models, billing, history and extraction. Five authorized file digests manually sealed after Astra review and zero-network regression"
   },
   "approvalHistory": [
+    {
+      "reference": "2026-12-10 用户指定导演三模式推送和两种影像架构师推送到视频制作。",
+      "scope": "按当前回复的稳定智能体身份读取逐段视频，使用已有账号与会话校验。拒绝无标题的双提示词配对。更新菜单及其浏览器选择器。统一菜单与发送时的模式判断，保留参考提示词和已存在的导演回退约束；验证编号、模式冲突与目标身份。"
+    },
     {
       "reference": "User requests 2026-10-30: configurable video/storyboard prompt destinations, same-tier equal prompt heights, mouse-wheel edge scrolling, and flush code-card scrollbars; this specific chat scope explicitly authorized.",
       "scope": "Manually reviewed source baseline only, before new-build browser acceptance. Preserve original 33 paths and add 17 direct prompt/scroll dependencies and their contracts (50 total). Current reply only; storyboard sends clearly labelled whole reply, video sends selected literal source; interruption/unknown/owner/current-config guards retained. Existing stable prompts/models/categories, provider, billing and all 31 extraction-lock paths unchanged."

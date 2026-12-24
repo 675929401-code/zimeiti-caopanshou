@@ -43,14 +43,12 @@ assert.match(routeSource, /select\("cash_balance"\).*?eq\("id", userId\)\.single
 assert.doesNotMatch(routeSource, /billingExemptionReason: isAdmin/u);
 assert.match(workbenchSource, /clientTraceId = requestSnapshot\.strictSingleSubmit \? `imgtrace_\$\{exactDigest\}` : imageClientAttempt!\.clientRequestId;/u);
 assert.match(workbenchSource, /clientIdempotencyKey = requestSnapshot\.strictSingleSubmit \? `imgkey_\$\{exactDigest\}` : imageClientAttempt!\.clientRequestId;/u);
-assert.match(workbenchSource, /const generationAttempts = requestSnapshot\.strictSingleSubmit \? 1 : IMAGE_GENERATION_ATTEMPTS;[\s\S]*?for \(let attempt = 1/u);
-assert.ok(
-  workbenchSource.indexOf("clientIdempotencyKey = requestSnapshot.strictSingleSubmit")
-    < workbenchSource.indexOf("for (let attempt = 1"),
-  "image retry loop must reuse one client idempotency key",
-);
+const submitSource = workbenchSource.slice(workbenchSource.indexOf("clientIdempotencyKey = requestSnapshot.strictSingleSubmit"),workbenchSource.indexOf("const rejectedBeforeAcceptance"));
+assert.equal(submitSource.match(/await fetch\("\/api\/image\/generate"/gu)?.length,1);
+assert.match(submitSource,/noRetry: requestSnapshot\.strictSingleSubmit/);
+assert.doesNotMatch(submitSource,/for \(let attempt/);
 assert.match(workbenchSource, /patchCard\(cardId, \{\s*imageStatus: "failed"/u);
-assert.match(workbenchSource, /window\.setTimeout\(\(\) => \{ void saveStoryboardProject\(createStoryboardPersistenceSnapshot\(run\)\); \}, 1200\)/u);
+assert.match(workbenchSource, /const timer = window\.setTimeout\([\s\S]*?saveStoryboardProject\(createStoryboardPersistenceSnapshot\(runRef\.current\)\)/u);
 assert.match(workbenchSource, /createStoryboardPersistenceSnapshot/u);
 assert.doesNotMatch(workbenchSource, /localStorage\.setItem\(CURRENT_KEY,\s*JSON\.stringify\(run\)\)/u);
 

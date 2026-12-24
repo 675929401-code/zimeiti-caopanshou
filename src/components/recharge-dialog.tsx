@@ -11,6 +11,7 @@
  */
 
 import { useState, useEffect, useRef } from "react";
+import { matchesCheckout, receiptSettled } from "@/lib/payment-receipt";
 import {
   Dialog,
   DialogContent,
@@ -175,7 +176,7 @@ export function RechargeDialog({
     paymentUrl: string;
     qrcodeUrl: string;
     payAmount: number;
-    payType: string;
+    payType: RechargeCheckoutType;
     creditsAmount: number | null;
     methodLabel: string;
     idempotencyKey: string;
@@ -365,8 +366,13 @@ export function RechargeDialog({
         }
         const data = await res.json();
         if (!current()) return;
-        if (!res.ok || data.order?.trade_order_id !== checkout.tradeOrderId || data.order.type !== checkout.payType) {
+        if (!res.ok) {
           throw new Error("ORDER_STATUS_UNAVAILABLE");
+        }
+        if (!matchesCheckout(data.order, checkout)) {
+          setPaymentCodeClosed(true);
+          setPollingStatus("reconciliation");
+          return;
         }
         if (shouldClosePaymentCode(data.order)) setPaymentCodeClosed(true);
         const refund = data.order.refund?.status;
@@ -377,7 +383,7 @@ export function RechargeDialog({
           setPollingStatus("refund");
           return;
         }
-        if (data.order?.status === "paid" && data.order?.balance_credited === true) {
+        if (data.order?.status === "paid" && data.order?.balance_credited === true && receiptSettled(data.order)) {
           terminal = true;
           clearPaymentIdempotencyKey(checkout.idempotencyKey);
           confirmedToken.current = token;
@@ -513,7 +519,7 @@ export function RechargeDialog({
           paymentUrl: data.paymentUrl || "",
           qrcodeUrl: data.qrcodeUrl || "",
           payAmount: Number(data.amount),
-          payType: data.type,
+          payType: activeTab,
           creditsAmount: activeTab === "credits" && Number(data.creditsAmount) > 0 ? Number(data.creditsAmount) : null,
           methodLabel,
           idempotencyKey,

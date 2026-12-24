@@ -93,7 +93,7 @@ assert.match(account, /claimAppToast\(/u);
 assert.match(account, /receipt\?\.success !== true/u);
 assert.match(p0, /claimAppDialog\(active\.owner, APP_DIALOG_PRIORITY\.security\)/u);
 assert.match(boundary, /<SecurityInterruptionDialog \/>/u);
-assert.match(layout, /<RouteProviderBoundary>\{children\}<\/RouteProviderBoundary>/u);
+assert.match(layout, /<RouteProviderBoundary><EnteredAppCookieBoundary>\{children\}<\/EnteredAppCookieBoundary><\/RouteProviderBoundary>/u);
 
 console.log(JSON.stringify({
   passed: true,

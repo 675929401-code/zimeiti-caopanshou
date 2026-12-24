@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import {DIRECTOR_SCRIPT_MAX,DIRECTOR_SCRIPT_MIN} from '../src/commerce/shared/director-parameters';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -40,7 +41,7 @@ async function main(){
       material_slots:card.slots.map((slot)=>({id:slot.key,label:slot.label,responsibility:`仅承担“${slot.label}”素材职责，不得与其他槽位互换`,mediaTypes:slot.kinds,minCount:slot.min,maxCount:slot.max,cover:slot.cover})),
       input_fields:[
         {id:'spokenLanguage',type:'select',title:'语言',required:true,defaultValue:'中文',options:['中文','英文','泰国','马来西亚','巴西','不限']},
-        {id:'scriptDuration',type:'number',title:'脚本时长（秒）',required:true,defaultValue:15,validation:{min:4,max:80}},
+        {id:'scriptDuration',type:'number',title:'脚本时长（秒）',required:true,defaultValue:15,validation:{min:DIRECTOR_SCRIPT_MIN,max:DIRECTOR_SCRIPT_MAX}},
         {id:'generateAudio',type:'boolean',title:'生成声音',required:false,defaultValue:true},
       ],executor_type:'director',prompt_version_id:promptIds.get(`director.${card.key}`)||promptIds.get('director')||null,knowledge_document_ids:[],
       output_contract:{schema:'director-script/v2',requiredSections:['素材职责','事实台账','整体设定','人物关系','连续时间轴','镜头动作','机位运镜','声音','商品一致性','禁止项','转化收尾'],applicationRequired:true},

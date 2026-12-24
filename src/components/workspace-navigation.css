@@ -1,0 +1,149 @@
+/* Keep the actual workbench mounted while the desktop rail resizes. Inside a
+   narrow desktop, an expanded menu floats over the stage until selection. */
+.workbench-nav {
+  --sq-top: 68px;
+  --sq-lead: clamp(18px,1.75vw,36px);
+  --sq-bottom: 104px;
+  --wb-compact: clamp(72px, 4.9vw, 82px);
+  --sq-menu: var(--wb-compact);
+  min-width: 0;
+}
+.workbench-nav[data-expanded] { --sq-menu: clamp(219px,15.4vw,262px); --sq-bottom: 76px; }
+.workbench-nav:has(> .sq-account .wb-profile) { --sq-bottom: 68px; }
+.workbench-nav > .wb-brand {
+  position: fixed; z-index: 42; top: 0; left: 0; height: var(--sq-top); width: var(--sq-menu);
+  justify-content: center; background: var(--sq-surface); color: var(--sq-ink);
+  border-right: 1px solid var(--sq-line);
+}
+.workbench-nav > .wb-brand img { object-fit: cover; }
+.workbench-nav:not([data-page="/publish-center"]) > .wb-brand { padding-bottom: calc(var(--sq-top) - 56px); }
+@media (min-width: 768px) {
+  .workbench-nav [data-publishing-studio] [data-testid="studio-brand-logo"] { display: none; }
+}
+.workbench-nav > .wb-brand span {
+  display: grid; place-items: center; width: 34px; height: 34px; flex: none;
+  background: var(--sq-hover); color: var(--sq-blue); border-radius: 10px; font-weight: 650;
+}
+.workbench-nav:not([data-expanded]) > .wb-brand strong { display: none; }
+.workbench-nav[data-expanded] > .wb-brand { padding-inline: 18px; justify-content: start; font-size: 16px; }
+@media (max-height: 760px), (max-width: 1023px) {
+  .workbench-nav { --sq-top: 56px; --sq-lead: 14px; }
+}
+.workbench-nav > .sq-account { z-index: 42; --sb-gradient: var(--sq-blue); }
+.workbench-nav > :is(.sq-apps,.sq-account) { font-family: "Microsoft YaHei UI","PingFang SC",sans-serif; }
+.workbench-nav > :is(.sq-apps,.sq-account) button { cursor: pointer; }
+.workbench-nav > .sq-apps button:focus-visible { outline: 2px solid var(--sq-blue); outline-offset: -2px; }
+.workbench-nav .wb-profile {
+  width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 5px; padding: 7px 0; white-space: nowrap; font-size: 12px; color: var(--sq-ink); border-radius: 10px;
+}
+.workbench-nav[data-expanded] .wb-profile { flex-direction: row; gap: 10px; justify-content: flex-start; padding-left: 15px; font-size: 14px; }
+.workbench-nav .wb-profile:hover { background: var(--sq-hover); color: var(--sq-blue); }
+.workbench-nav > .wb-stage { min-width: 0; margin-left: var(--sq-menu); }
+@media (max-width: 1199px) {
+  .workbench-nav[data-expanded] { --sq-menu: 202px; }
+  .workbench-nav > .wb-stage { margin-left: var(--wb-compact); }
+  .workbench-nav[data-expanded] > :is(.wb-brand,.sq-apps,.sq-account) { box-shadow: 12px 0 26px -12px #10234727; }
+}
+@media (max-width: 1023px) {
+  .workbench-nav { --wb-compact: 66px; }
+  .workbench-nav[data-expanded] { --sq-menu: 184px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workbench-nav :is(.sq-mode,.sq-app-row,.wb-profile) { transition: background-color .16s, color .16s; }
+  .workbench-nav .sq-fly { animation: sq-fly-in .2s var(--sq-glide); }
+  .sq-apps .sq-mode:hover svg { transform: translateX(1px); }
+  .sq-apps .sq-mode svg { transition: transform .16s var(--sq-glide); }
+}
+.wb-project-actions, .wb-project-actions .sbw-save-project { display: flex; gap: 8px; align-items: center; }
+.wb-project-actions .sbw-save-project {
+  height: 34px; border: 1px solid var(--border); border-radius: 9px; font-size: 14px; font-weight: 550;
+  padding: 0 12px; cursor: pointer; background: var(--card); color: var(--foreground); white-space: nowrap;
+}
+.wb-project-actions .sbw-save-project svg { width: 16px; height: 16px; }
+.wb-project-actions .sbw-save-project:hover:enabled { border-color: var(--primary); color: var(--primary); }
+.wb-project-actions .sbw-save-project:disabled { opacity: .56; cursor: default; }
+
+@media (min-width: 768px) {
+  /* Keep local back actions for detail views. Only the top-level home link is redundant. */
+  html[data-theme][data-mode] .workbench-nav > .wb-stage {
+    .vs-studio-header .vs-studio-logo::before { display: none; }
+    /* After removing the home action the studio has two groups. Keep the
+       three voice tabs within the header even at 768px and in split view. */
+    @media (max-width: 959px) {
+      .vs-studio-header > .vs-studio-header-inner {
+        display: flex; align-items: center; justify-content: space-between;
+        width: 100%; max-width: none; gap: 12px; padding: 0 18px; flex-wrap: nowrap;
+      }
+      .vs-studio-header .vs-studio-leading, .vs-studio-header .vs-studio-header-actions { display: contents; }
+      .vs-studio-header :is(.vs-studio-logo, .vs-studio-nav) {
+        position: static; transform: none; flex: 0 0 auto; margin: 0; white-space: nowrap;
+      }
+    }
+    .sub-page-header[data-home-actions] > .sub-page-header-inner {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px; max-width: min(100%, 1760px);
+    }
+    .sub-page-header[data-home-actions] .sub-page-left,
+    .sub-page-header .sub-page-actions [data-theme-switcher-trigger],
+    .vs-studio-header :is(.vs-studio-home,[data-theme-switcher-trigger]) { display: none !important; }
+    .sub-page-header[data-home-actions] .sub-page-heading {
+      justify-content: flex-start; text-align: left; flex: 1 1 auto; min-width: 0; gap: 9px;
+    }
+    .sub-page-header[data-home-actions] .sub-page-heading > div { align-items: flex-start; min-width: 0; }
+    .sub-page-header[data-home-actions] .sub-page-title { font-size: 19px; letter-spacing: -.35px; }
+    .sub-page-header[data-home-actions] .sub-page-heading > span { color: var(--primary); }
+    .sub-page-header[data-home-actions] .sub-page-actions { flex: none; margin-left: auto; }
+    .sub-page-header[data-home-actions] .sub-page-actions:empty { display: none; }
+  }
+}
+@media (max-width: 767px) {
+  html[data-theme][data-mode] .workbench-nav > :is(.wb-brand,.sq-apps,.sq-account) { display: none !important; }
+  .workbench-nav > .wb-stage { margin-left: 0; }
+  .wb-project-actions { gap: 4px; }
+  .wb-project-actions .sbw-save-project { padding: 0 7px; font-size: 12px; gap: 4px; }
+}
+
+
+/* Route suspense renders inside the stage. Keep the navigation, account and
+   any fixed dialogs outside transformed layers. Animate only the incoming UI. */
+@media (min-width: 768px) {
+  /* The editor and the sibling route fallback can overlap for one commit. */
+  .workbench-nav > .wb-stage > [data-storyboard-editor-page] ~ [data-storyboard-route-loading] { display: none; }
+  .workbench-nav > .wb-stage > main[data-workspace-loading] > section[role=status] {
+    box-shadow: none !important; background: transparent !important; border: 0 !important;
+    color: var(--muted-foreground); font-size: 14px;
+  }
+  .workbench-nav > .wb-stage > main[data-workspace-loading] > section[role=status] > :is(a,span) { display: none; }
+  .workbench-nav > .wb-stage > main[data-workspace-loading] > section[role=status] svg { width: 22px; height: 22px; }
+}
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  /* Clip only horizontal travel. Unlike overflow: hidden, clip leaves sticky
+     workbench headers on their original scroll container. */
+  .workbench-nav > .wb-stage { overflow-x: clip; }
+  /* The storyboard host mounts before its project. Animate once the editor
+     exists, never the transient route skeleton or an authorisation check. */
+  .workbench-nav > .wb-stage > :where(main,div,section):not([hidden],[data-workspace-loading],[data-storyboard-route-loading],[data-storyboard-editor-page]),
+  .workbench-nav > .wb-stage > [data-storyboard-editor-page]:has(> .sbw-editor) {
+    animation: wb-enter .36s cubic-bezier(.2,.75,.2,1);
+  }
+  @keyframes wb-enter {
+    from { translate: clamp(52px, 6.25vw, 112px) 0; opacity: .42; }
+    to { translate: none; opacity: 1; }
+  }
+  .workbench-nav > .wb-stage > [data-storyboard-route-loading],
+  .workbench-nav > .wb-stage > [data-storyboard-editor-page]:has(> .sbw-root:not(.sbw-editor)),
+  .workbench-nav > .wb-stage > [data-workspace-loading] [role=status],
+  .workbench-nav > .wb-stage > [data-workspace-loading][role=status] {
+    animation: wb-indicate .16s .14s ease-out backwards;
+  }
+  @keyframes wb-reveal { from { opacity: .78; } to { opacity: 1; } }
+  @keyframes wb-indicate { from { opacity: 0; } to { opacity: 1; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workbench-nav [data-workspace-loading] .animate-spin { animation: none; }
+  /* The studio's global 0.01ms rule can defer the first zoom update by a
+     frame. The measured canvas must fit before the editor is painted. */
+  .workbench-nav [data-storyboard-editor-page] [data-storyboard-canvas] {
+    transition-property: none;
+  }
+}

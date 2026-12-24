@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { useApp } from "@/contexts/app-context";
 import { MessageContent } from "@/components/chat/message-content";
 import {
-  buildHomepageStoryboardDraftDetail,
   readStoryboardIntakeSnapshotForMessage,
   resolveStoryboardHandoffContract,
   verifyStoryboardHandoffReferenceAssets,
@@ -13,12 +12,11 @@ import {
 import type { StructuredAgentOutputReadyDetail } from "@/lib/structured-agent-output";
 import { readBrowserWorkbenchIdentity, type WorkbenchIdentity } from "@/lib/workbench-user-storage";
 import type { Message, OutputStyle } from "@/types/coze";
-import { buildHistoricalStoryboardMessageDraft } from "@/lib/storyboard-legacy-prompt-draft";
 import { copyToClipboard } from "@/lib/utils";
 import { officialStoryboardDirectorIdentity } from "@/lib/storyboard-director-identity";
 import { storyboardPromptVisibleText } from "@/lib/storyboard-prompt-draft";
-import { buildUnboundChatStoryboardPromptDraft } from "@/lib/chat-storyboard-prompt-draft";
-import { isChatPromptDeliveryMessageReady } from "@/lib/chat-prompt-delivery-state";
+import { buildCurrentChatStoryboardPromptDetail } from "@/lib/chat-storyboard-prompt-draft";
+import { inspectStoryboardReply } from "@/lib/storyboard-plain-prompt-draft";
 
 export type StoryboardDraftMessage = Pick<Message, "id" | "role" | "content" | "isStreaming" | "streamStatus" | "error" | "agentId">;
 export type StoryboardReplyReview = { content: string; errors: string[]; suggestions?: string[] };
@@ -98,19 +96,18 @@ export function useVerifiedStoryboardMessage(message: StoryboardDraftMessage, co
   const directorMode = (agent?.outputStyle as Record<string, unknown> | undefined)?.director_mode;
   const intake = useMemo(() => readStoryboardIntakeSnapshotForMessage(messages, message.id, directorMode), [messages, message.id, directorMode]);
   const contract = resolveStoryboardHandoffContract(messages, message.id, agent?.outputStyle);
-  const preview = useMemo(() => !isChatPromptDeliveryMessageReady(message) || contract.error ? null : buildHomepageStoryboardDraftDetail(message, intake?.input, contract.requiredVersion, {
-    previewAssetVerification: true, referenceProjectId: intake?.referenceProjectId, allowLegacyUnverified: contract.allowLegacyUnverified,
-    requirePerformancePlan: contract.requirePerformancePlan, allowQualityWarnings: true,
-  }), [message, intake, contract.error, contract.requiredVersion, contract.allowLegacyUnverified, contract.requirePerformancePlan]);
-  const historicalDraft = useMemo(() => preview ? null : buildHistoricalStoryboardMessageDraft(message, messages, intake?.input,
-    agent?.outputStyle, contract.allowLegacyUnverified === true), [preview, message, messages, intake?.input, agent?.outputStyle, contract.allowLegacyUnverified]);
-  const manualDraft = useMemo(() => preview || historicalDraft ? null : buildUnboundChatStoryboardPromptDraft(
-    agentId, agent?.outputStyle, message, Boolean(intake)), [preview, historicalDraft, agentId, agent?.outputStyle, message, intake]);
+  const preview = useMemo(() => buildCurrentChatStoryboardPromptDetail(message, messages, agentId, agent?.outputStyle),
+    [message, messages, agentId, agent?.outputStyle]);
+  const issue = useMemo(() => {
+    if (preview) return '';
+    const shape = inspectStoryboardReply(message.content);
+    return contract.error || shape.segmentError || (!intake?.input.visual_asset_mode && shape.modeError);
+  }, [preview, message.content, contract.error, intake]);
   // Rendering is independent of parsing, quality self-reports, and asset adoption.
   // Identity/current-message checks remain on the explicit handoff action.
   void ownerUserId;
-  return { applies: false, visibleText: undefined, detail: preview || historicalDraft || manualDraft, preview, error: undefined,
-    unavailableReason: message.isStreaming ? "回复正在生成，请等待完整提示词。" : "未识别到与原接收卡逐段对应的完整生图和视频提示词，请核对段落编号与提示词代码框。",
+  return { applies: false, visibleText: undefined, detail: preview, preview, error: undefined,
+    unavailableReason: message.isStreaming ? "回复正在生成，请等待完整提示词。" : issue || "每个分段需要一条生图提示词和一条视频提示词。角色参考模式还需要独立的角色参考提示词。",
     verifying: false, intake, contract, review: null as StoryboardReplyReview | null, readCurrentReview: (): StoryboardReplyReview | null => null };
 }
 

@@ -15,7 +15,7 @@ const cozeSource = source("src/app/api/chat/route.ts");
 
 assert.match(routeSource, /const allowLiveStreamDelivery = streamQuote\?\.amount === 0 \|\| Boolean\(streamReservation\)/u);
 assert.match(routeSource, /reservation_authorized_live_delivery/u);
-assert.match(streamSource, /if \(liveDelivery\) safeEnqueue\(chunk\)/u);
+assert.match(streamSource, /if \(liveDelivery\)\s*\{\s*if \(safeEnqueue\(chunk\)\)/u);
 assert.match(streamSource, /type: "stream_delivery"/u);
 assert.match(streamSource, /stream_delivery_reason: "non_stream_requested"/u);
 assert.match(skillSource, /skill_multi_stage_atomic_budget_unavailable/u);
@@ -25,7 +25,7 @@ assert.match(cozeSource, /createBufferedCozeDeliveryStream/u);
 type CozeFixtureOptions = {
   openUpstream: () => Promise<Response>;
   fallbackUsage: { input_tokens: number; output_tokens: number };
-  settle: (input: { usage: { input_tokens: number; output_tokens: number }; fullContent: string }) => Promise<{
+  settle: (input: { usage: { input_tokens: number; output_tokens: number } }) => Promise<{
     operationId?: string;
     billing?: { creditsCharged?: number };
     balanceAfter?: number;
@@ -112,11 +112,12 @@ async function main() {
   const stream = createBufferedCozeDeliveryStream({
     openUpstream: () => fetch(`http://127.0.0.1:${address.port}/v3/chat`, { method: "POST", body: "{}" }),
     fallbackUsage: { input_tokens: 100, output_tokens: 100 },
-    settle: async ({ usage, fullContent }) => {
+    settle: async (billingInput) => {
+      assert.equal("fullContent" in billingInput, false, "billing must only receive metered usage");
+      const { usage } = billingInput;
       settlements += 1;
       assert.equal(usage.input_tokens, 7);
       assert.equal(usage.output_tokens, 2);
-      assert.equal(fullContent, "你好");
       return {
         operationId: "fixture-operation",
         billing: { creditsCharged: 3 },
@@ -177,7 +178,7 @@ async function main() {
   }
 }
 
-main().then(() => process.exit(0)).catch((error) => {
+main().catch((error) => {
   console.error(error);
-  process.exit(1);
+  process.exitCode = 1;
 });

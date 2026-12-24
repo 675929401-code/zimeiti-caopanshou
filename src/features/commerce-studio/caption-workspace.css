@@ -1,0 +1,75 @@
+.cs-caption-workspace.cs-document-action {
+  container-type: inline-size;
+  color: #243348;
+}
+.cs-caption-workspace.cs-document-action fieldset {
+  min-width: 0;
+  margin: 0;
+  align-items: end;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 8px 10px;
+}
+.cs-caption-workspace :is(.cs-chat-source,.cs-caption-tools,.cs-caption-copy,.cs-caption-history,.cs-caption-downloads) {
+  min-width: 0;
+  grid-column: 1/-1;
+}
+.cs-caption-workspace .cs-caption-tools {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 10px;
+}
+.cs-caption-workspace .cs-caption-history, .cs-caption-workspace .cs-caption-downloads {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.cs-caption-workspace .cs-caption-history label {flex: 1 1 210px;min-width: 0}
+.cs-caption-workspace .cs-caption-history small {align-self:center;color:#375878;overflow-wrap:anywhere}
+.cs-caption-workspace.cs-document-action :is(input,select) {height:34px;font-size:13px;background:white;color:#223247}
+.cs-caption-workspace.cs-document-action .cs-caption-copy textarea {
+  position:static;
+  display:block;
+  min-height:88px;
+  height:100px;
+  max-height:240px;
+  resize:vertical;
+  font-size:14px;
+  line-height:1.5;
+  font-variant-numeric:tabular-nums;
+  background:#f7f9fc;
+  color:#1d2e46;
+  border:1px solid #d7dee8;
+  border-radius:8px;
+  padding:7px 10px;
+}
+.cs-caption-workspace.cs-document-action fieldset button {
+  min-height:32px;
+  border-radius:7px;
+  background:#f0f4fa;
+  color:#203757;
+  padding:5px 10px;
+}
+.cs-caption-workspace.cs-document-action fieldset button:disabled {opacity:.57}
+.cs-caption-workspace.cs-document-action fieldset button:not(:disabled):hover {background:#e0ebfa}
+.cs-caption-workspace.cs-document-action .cs-caption-downloads button:last-child:not(:disabled) {
+  background:#165acf;
+  color:white;
+}
+.cs-caption-workspace.cs-document-action fieldset :is(button,a,summary):focus-visible {outline:2px solid #2164cd;outline-offset:-2px}
+.cs-caption-workspace.cs-document-action a[download] {display:block;overflow-wrap:anywhere;color:#174fbb;padding:7px 0}
+.ca-hot-remix .ca-mix-subtitles dialog > header > button {
+  width: auto;
+  height: auto;
+  min-width: 56px;
+  white-space: nowrap;
+}
+.ca-hot-remix .ca-mix-subtitles dialog > p {margin-bottom: 12px}
+@container (max-width: 580px) {
+  .cs-caption-workspace.cs-document-action fieldset {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cs-caption-workspace .cs-caption-history label {flex-basis:100%}
+}
+@container (max-width: 360px) {
+  .cs-caption-workspace .cs-caption-tools {grid-template-columns:minmax(0,1fr)}
+  .cs-caption-workspace.cs-document-action fieldset {grid-template-columns:minmax(0,1fr)}
+}

@@ -119,7 +119,7 @@ for (const [name, patch, label, expectedCalls] of [
 ]) {
   const calls = [];
   const card = { ...originalCard(), ...patch };
-  const scope = context({ card, preparingVideoIds: new Set(), videoViewOnly: false,
+  const scope = context({ card, preparingVideoIds: new Set(), videoViewOnly: false, videoRequiresBoardSave: false,
     switchExistingCardMedia: () => false, showVideoMedia: false, cardVideoInputs: { usesStoryboardImage: false },
     reconcileVideoRequest: (...args) => calls.push(['reconcile', ...args]),
     prepareAndGenerateVideo: (...args) => calls.push(['generate', ...args]),
@@ -157,55 +157,80 @@ attemptScope.videoClientRequestFingerprint = 'changed';
 assert.throws(() => evaluate(actualAttemptSource, attemptScope), /VIDEO_RETRY_FINGERPRINT_MISMATCH_NOT_DISPATCHED/u);
 behaviorChecks.push('manual retry reuses original identity and rejects changed payload or missing identity');
 
-for (const mismatch of [false, true]) {
+function workspaceEditor({ ids, lost = false, mode = 'manage' }) {
   const requests = [];
   const errors = [];
-  let loads = 0;
-  let scope;
+  const notices = [];
   const update = name => value => { scope[name] = typeof value === 'function' ? value(scope[name]) : value; };
-  scope = context({ canManage: true, token: 'fixture-session', currentOrderSaveState: 'dirty',
-    currentSurface: { id: 'storyboard-video', kind: 'video', label: 'Fixture storyboard' },
+  const scope = context({ canManage: true, token: 'fixture-session', currentOrderSaveState: 'dirty',
+    surfaceId: 'storyboard-video', currentSurface: { id: 'storyboard-video', kind: 'video' },
+    loading: false, mutating: false, saving: { current: false }, catalogRead: { current: 0 },
+    catalog: { publication: { status: 'published', version: 117 } },
     draftOrders: { 'video-page': ['other-b', 'other-a'] }, orderSaveStates: { 'video-page': 'dirty' },
     setDraftOrders: update('draftOrders'), setOrderSaveStates: update('orderSaveStates'),
-    setNotice() {}, setError: message => errors.push(message), setBusyKey() {}, setCatalog() {},
-    setWorkspaceReleaseRefreshKey() {}, load: async () => { loads += 1; }, messageOf: cause => cause.message,
-    window: { setTimeout() {} }, responseJson: response => response.json(),
-    async fetch(url, options = {}) {
-      const body = options.body ? JSON.parse(options.body) : null;
-      requests.push({ url, method: options.method || 'GET', body });
-      assert.equal(options.cache, 'no-store');
-      let result;
-      if (url === '/api/admin/workspace-models' && body?.action === 'reorder') {
-        result = { result: { release: { id: 'fixture-release' } } };
-      } else if (url === '/api/admin/workspace-model-releases' && ['validate', 'publish'].includes(body?.action)) {
-        result = { success: true };
-      } else if (url === '/api/admin/workspace-model-releases?previewReleaseId=fixture-release') {
-        result = { preview: { previewSha256: 'a'.repeat(64) } };
-      } else if (url === '/api/admin/workspace-models' && !body) {
-        result = { surfaces: [{ id: 'storyboard-video', models: (mismatch ? ['card-a', 'card-b'] : ['card-b', 'card-a'])
-          .map(id => ({ id, assigned: true })) }, { id: 'video-page', models: [] }] };
-      } else throw new Error(`UNEXPECTED_WORKSPACE_REQUEST:${url}`);
-      return { json: async () => result };
+    setPending: update('pending'), setPickerOpen: update('pickerOpen'), pickerOpen: true,
+    setNotice: message => notices.push(message), setError: message => errors.push(message),
+    messageOf: cause => cause.message, responseJson: response => response.json(),
+    async fetch(url, options) {
+      requests.push({ url, method: options.method, body: JSON.parse(options.body), cache: options.cache });
+      if (lost) throw new Error('lost acknowledgement');
+      return { json: async () => ({ published: true }) };
+    },
+    async load(silent) {
+      requests.push({ silent });
+      return ids && { access: { mode }, surfaces: [{ id: 'storyboard-video', models: ids.map(id => ({ id, assigned: true })) }] };
     },
   });
-  const stage = evaluate(`(${callback(workspaceAst, 'stageOrder')});`, scope);
-  stage([{ id: 'card-b' }, { id: 'card-a' }], 'fixture-stage');
-  assert.equal(requests.length, 0, 'staging cannot persist order');
-  assert.deepEqual(JSON.parse(JSON.stringify(scope.draftOrders)), {
-    'video-page': ['other-b', 'other-a'], 'storyboard-video': ['card-b', 'card-a'],
-  }, 'each surface retains its independent draft');
-  const save = evaluate(`(${callback(workspaceAst, 'saveCurrentOrder')});`, scope);
-  await save();
-  assert.deepEqual(requests.map(request => request.body?.action || 'read'), ['reorder', 'validate', 'read', 'publish', 'read']);
-  assert.deepEqual(requests[0].body, { action: 'reorder', kind: 'video', surface: 'storyboard-video', modelIds: ['card-b', 'card-a'] });
-  assert.deepEqual(requests[3].body, { action: 'publish', releaseId: 'fixture-release', previewSha256: 'a'.repeat(64) });
-  assert.deepEqual(Array.from(scope.draftOrders['video-page']), ['other-b', 'other-a'], 'saving one surface keeps the other draft');
-  assert.equal(scope.orderSaveStates['video-page'], 'dirty', 'saving one surface keeps the other save state');
-  assert.equal(scope.orderSaveStates['storyboard-video'], mismatch ? 'failed' : 'saved');
-  assert.equal(loads, mismatch ? 1 : 0);
-  if (mismatch) assert.ok(errors.some(message => message.includes('排序发布后的数据库回读不一致')));
-  behaviorChecks.push(mismatch ? 'published order with mismatched readback fails and reloads' : 'explicit surface order save validates previews publishes and verifies actual readback');
+  scope.editMatchesCatalog = evaluate('(' + productionFunction(workspaceAst, 'editMatchesCatalog') + ')', scope);
+  for (const name of ['saveEdit', 'stageOrder', 'saveCurrentOrder', 'toggleAssignment']) {
+    scope[name] = evaluate('(' + callback(workspaceAst, name) + ')', scope);
+  }
+  return { scope, requests, errors, notices };
 }
+
+function assertSingleSave(requests, edit) {
+  assert.deepEqual(requests, [
+    { url: '/api/admin/workspace-models', method: 'POST', cache: 'no-store',
+      body: { ...edit, kind: 'video', surface: 'storyboard-video', applyImmediately: true, expectedVersion: 117 } },
+    { silent: true },
+  ]);
+}
+
+for (const mismatch of [false, true]) {
+  const { scope, requests, errors } = workspaceEditor({ ids: mismatch ? ['card-a','card-b'] : ['card-b','card-a'] });
+  scope.stageOrder([{ id: 'card-b' }, { id: 'card-a' }]);
+  assert.equal(requests.length, 0);
+  await scope.saveCurrentOrder();
+  assertSingleSave(requests, { action: 'reorder', modelIds: ['card-b', 'card-a'] });
+  assert.deepEqual(Array.from(scope.draftOrders['video-page']), ['other-b', 'other-a']);
+  assert.equal(scope.orderSaveStates['video-page'], 'dirty');
+  assert.equal(scope.orderSaveStates['storyboard-video'], mismatch ? 'failed' : 'saved');
+  assert.equal(Boolean(scope.draftOrders['storyboard-video']), mismatch);
+  if (mismatch) assert.ok(errors.some(message => message.includes('模型列表已变化')));
+}
+behaviorChecks.push('one explicit order write, silent readback and isolated drafts on mismatch');
+
+for (const enabled of [true, false]) {
+  const expected = enabled ? ['card-a','card-b'] : ['card-a'];
+  for (const fixture of [
+    { ids: expected, success: true }, { ids: expected, lost: true, success: true },
+    { ids: enabled ? ['card-a'] : ['card-a','card-b'], lost: true, success: false },
+    { ids: expected, mode: 'read', success: false }, { ids: null, success: false },
+  ]) {
+    const { scope, requests, errors, notices } = workspaceEditor(fixture);
+    const model = { id: 'card-b', name: 'B', kind: 'video' };
+    const first = scope.toggleAssignment(model, enabled);
+    assert.equal(scope.pending.enabled, enabled);
+    await Promise.all([first, scope.toggleAssignment(model, enabled)]);
+    assertSingleSave(requests, { action: 'assign', modelId: 'card-b', enabled });
+    assert.equal(scope.pending, null);
+    assert.equal(scope.saving.current, false);
+    assert.equal(scope.pickerOpen, !(enabled && fixture.success));
+    assert.equal(notices.some(Boolean), fixture.success);
+    assert.equal(errors.some(Boolean), !fixture.success);
+  }
+}
+behaviorChecks.push('add and remove coalesce double clicks, reconcile lost replies and reject incomplete reads');
 
 const stageStart = workspace.indexOf("const stageOrder");
 const stageEnd = workspace.indexOf("const moveToIndex", stageStart);
@@ -217,10 +242,45 @@ assert.match(stageBody, /\[targetSurface\]: "dirty"/u, "WORKSPACE_DIRTY_STATE_RE
 
 assert.match(workspace, /data-testid="workspace-model-order-save"/u, "WORKSPACE_EXPLICIT_SAVE_BUTTON_REQUIRED");
 assert.match(workspace, /action: "reorder"[\s\S]*surface: targetSurface/u, "WORKSPACE_SURFACE_SCOPED_REORDER_REQUIRED");
-assert.match(workspace, /action: "validate", releaseId/u, "WORKSPACE_ORDER_VALIDATE_REQUIRED");
-assert.match(workspace, /previewReleaseId=/u, "WORKSPACE_ORDER_PREVIEW_REQUIRED");
-assert.match(workspace, /action: "publish", releaseId, previewSha256/u, "WORKSPACE_ORDER_PUBLISH_REQUIRED");
-assert.match(workspace, /排序发布后的数据库回读不一致/u, "WORKSPACE_ORDER_READBACK_REQUIRED");
+assert.doesNotMatch(workspace, /PlatformConfigurationReleasePanel|workspace-model-releases|发布与版本|移除候选/u);
+const server = read('src/lib/server/platform-configuration-compatibility.ts');
+const editorServer = server.split('export async function saveWorkspaceModelMutation')[1];
+assert.match(editorServer, /version !== expectedVersion[\s\S]*validateWorkspaceModelSnapshot[\s\S]*createPlatformConfigurationCandidate[\s\S]*previewPlatformConfigurationRelease[\s\S]*preview\.current\?\.releaseVersion[\s\S]*publishPlatformConfigurationRelease[\s\S]*discardPlatformConfigurationCandidate/u);
+
+const runCommand = productionFunction(parse(server, 'compatibility.ts'), 'saveWorkspaceModelMutation');
+for (const scenario of ['current', 'already-applied', 'stale-read', 'stale-preview', 'publish-failed', 'last-required']) {
+  const calls = [];
+  const scope = context({
+    PlatformConfigurationError: class extends Error { constructor(code) { super(code); } },
+    currentOrBootstrapWorkspace: async () => ({
+      snapshot: { surfaces: { 'cover-studio': { assignedModelIds: scenario === 'already-applied' ? ['a'] :
+        scenario === 'last-required' ? ['b'] : ['a', 'b'] } } },
+      version: scenario === 'stale-read' ? 118 : 117, pool: {},
+    }),
+    applyWorkspaceModelCompatibilityMutation: () => ({ changed: true }),
+    stableConfigurationJson: JSON.stringify,
+    validateWorkspaceModelSnapshot: () => ({ ok: scenario !== 'last-required' }),
+    createPlatformConfigurationCandidate: async () => { calls.push('created'); return { id: 'ours' }; },
+    previewPlatformConfigurationRelease: async () => ({
+      current: { releaseVersion: scenario === 'stale-preview' ? 118 : 117 }, previewSha256: 'digest',
+    }),
+    publishPlatformConfigurationRelease: async (_actor, _kind, id, hash) => {
+      calls.push('publish ' + id + ' ' + hash);
+      if (scenario === 'publish-failed') throw new Error('publish-failed');
+    },
+    discardPlatformConfigurationCandidate: async (_actor, _kind, id) => { calls.push('discard ' + id); },
+  });
+  const command = evaluate('(' + runCommand + ')', scope);
+  const result = command({ actorId: 'actor', mutation: { action: 'assign', surface: 'cover-studio', modelId: 'b', enabled: false } }, 117);
+  if (scenario.startsWith('stale-')) await assert.rejects(result, /WORKSPACE_CHANGED/u);
+  else if (scenario === 'last-required') await assert.rejects(result, /WORKSPACE_LAST_MODEL/u);
+  else if (scenario === 'publish-failed') await assert.rejects(result, /publish-failed/u);
+  else await result;
+  assert.deepEqual(calls, scenario === 'current' ? ['created', 'publish ours digest'] :
+    scenario === 'stale-preview' ? ['created', 'discard ours'] :
+    scenario === 'publish-failed' ? ['created', 'publish ours digest', 'discard ours'] : []);
+}
+behaviorChecks.push('server rejects concurrent edits, ignores duplicates and retires only its own unsuccessful candidate');
 
 assert.match(requestStatus, /sameRequestKeyRequired: true/u, "VIDEO_RECONCILIATION_SAME_KEY_REQUIRED");
 assert.match(requestStatus, /\.eq\('user_id', authorization\.user\.userId\)\.eq\('client_request_id', requestId\)/u, "VIDEO_RECONCILIATION_OWNER_SCOPE_REQUIRED");
@@ -240,7 +300,8 @@ assert.ok(behaviorChecks.includes('manual retry reuses original identity and rej
   "VIDEO_RECOVERY_MUST_REUSE_STABLE_KEY");
 
 assert.match(admin, /data-testid="admin-operation-toast"/u, "ADMIN_SAVE_FEEDBACK_REQUIRED");
-assert.match(admin, /z-\[260\]/u, "ADMIN_SAVE_FEEDBACK_MUST_CLEAR_MODAL_LAYER");
+assert.match(admin, /layoutStyles\.operationToast/u);
+assert.match(read("src/app/admin/admin-layout.module.css"), /\.operationToast\s*\{[^}]*z-index:\s*260/u, "ADMIN_SAVE_FEEDBACK_MUST_CLEAR_MODAL_LAYER");
 assert.match(admin, /aria-live=/u, "ADMIN_SAVE_FEEDBACK_ACCESSIBILITY_REQUIRED");
 
 console.log(JSON.stringify({

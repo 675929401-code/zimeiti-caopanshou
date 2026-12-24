@@ -90,11 +90,13 @@ async function main() {
         calls.accountAuthorizations += 1;
       },
     },
-    '../../../../commerce/server/assets': {
-      assets(owner: string) {
+    '../../../../commerce/server/asset-library': {
+      personalAssets(owner: string) {
         calls.lists.push(owner);
         return [listed];
       },
+    },
+    '../../../../commerce/server/assets': {
       async storeAsset(owner: string, bytes: Buffer, type: string, name: string) {
         calls.uploads.push({ owner, type, name, bytes: bytes.length });
         return uploaded;

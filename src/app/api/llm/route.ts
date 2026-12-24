@@ -30,6 +30,7 @@ import { authorizeAdminToken } from "@/lib/admin-auth";
 import { authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { getLLMProxy } from "@/lib/llm-proxy";
+import { shouldExtendHighEnergyStreamWait } from "@/lib/story-director-overtime-gate";
 import {
   LlmProviderBindingError,
   llmProxyBindingConfig,
@@ -1737,6 +1738,9 @@ export async function POST(request: Request) {
       try { channel = new URL(apiBase).origin; } catch { /* The binding validator owns URL errors. */ }
       providerAdmissionLease = await acquireProviderAdmission({
         provider: llmProviderBinding.provider,
+        memberId: verifiedUserId,
+        signal: request.signal,
+        waitMs: 25000,
         channel,
         model: useModel || LLM_DEFAULT_MODEL,
       });
@@ -1785,6 +1789,7 @@ export async function POST(request: Request) {
       defaultModel: useModel,
       timeout: Math.min(agentTimeout, 300),
       ...llmProxyBindingConfig(llmProviderBinding),
+      longDirectorOpening: stream === true && shouldExtendHighEnergyStreamWait(agentRow, messages),
       retryCount: 0,
     });
     
@@ -1967,6 +1972,8 @@ export async function POST(request: Request) {
         selectedModelBillingSnapshot,
         allowLiveStreamDelivery,
         streamDeliveryReason,
+        retainMeasuredDirectorReply: settleMeasuredInput && Boolean(conversationId)
+          && shouldExtendHighEnergyStreamWait(agentRow, messages),
         reservation: streamReservation,
         messages: searchInjectedMessages,
         userMessageSaved,

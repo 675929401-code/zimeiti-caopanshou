@@ -4,7 +4,7 @@ import { PublicAuthPage } from "@/features/public-auth/public-auth-page";
 
 export const metadata: Metadata = {
   title: "找回密码",
-  description: "通过注册邮箱验证登录后，在个人中心设置新密码。",
+  description: "使用绑定邮箱的验证码恢复账号访问，忘记原密码时可联系平台客服。",
 };
 
 export default function ForgotPasswordPage() {

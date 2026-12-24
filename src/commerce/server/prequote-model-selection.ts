@@ -1,4 +1,9 @@
+import { getVideoTokenCheckoutRates } from '@/lib/video-token-billing';
+import { classifyDepthCloneModel } from './depth-video-clone-model-profiles';
+import { videoInputBillingIssue } from './video-channel-policy';
+import { videoReferenceIssue } from './video-reference-capabilities';
 import { curatedMainCatalogExecutionReadiness } from './commerce-curated-model-profiles';
+import { commerceVideoNativeDurationOptions } from '../shared/video-generation-capabilities';
 import { videoPickerProfile } from '../shared/video-picker-catalog';
 import { filterModelsByVisibility } from './model-visibility';
 import { modelMatchesIdentifier, type Kind, type Model } from './models';
@@ -50,6 +55,7 @@ export type PrequoteSelectionRequirements = {
   requireStandardVideoCatalog?: boolean;
   requireImageParsing?: boolean;
   allowVideoToken?: boolean;
+  allowDirectorToken?: boolean;
 };
 
 export function usesStandardVideoModelCatalog(route: {
@@ -60,8 +66,21 @@ export function usesStandardVideoModelCatalog(route: {
   return route.id === 'video.generate' && route.kind === 'video' && route.userSelectable === true;
 }
 
-export function standardVideoModelReadiness(model: Model): { ready: boolean; reason: string } {
-  if (model.kind !== 'video' || model.source !== 'main' || !videoPickerProfile(model.modelName || '')) {
+/** Applies to new Commerce video orders only. Never infer a second rate from a task or usage rate. */
+export function commerceVideoBillingIssue(model: Pick<Model,'kind'|'billingUnit'|'providerBillingUnit'>): string {
+  if (model.kind !== 'video') return '';
+  if (model.providerBillingUnit === 'per_use' || model.providerBillingUnit === 'per_request')
+    return '该模型按次计费，带货视频仅支持按输出秒计费的模型。';
+  if (model.billingUnit === 'output_second') return '';
+  return model.billingUnit === 'token' ? '该模型按 Token 计费，带货视频仅支持按输出秒计费的模型。'
+    : model.billingUnit === 'per_use' ? '该模型按次计费，带货视频仅支持按输出秒计费的模型。'
+    : '带货视频仅支持按输出秒计费的模型，请更换模型。';
+}
+
+export function standardVideoModelReadiness(model: Model, existingOrder = false): { ready: boolean; reason: string } {
+  const billingIssue = commerceVideoBillingIssue(model);
+  if (!existingOrder && billingIssue) return { ready:false, reason:billingIssue };
+  if (model.kind !== 'video' || model.source !== 'main' || (!videoPickerProfile(model.modelName || '') && !(model.internalModelId && model.modelName && model.capabilities.available === true))) {
     return { ready: false, reason: '请选择当前带货视频目录中的模型' };
   }
   const caps = model.capabilities;
@@ -69,12 +88,38 @@ export function standardVideoModelReadiness(model: Model): { ready: boolean; rea
       !/^[a-f0-9]{64}$/i.test(model.configHash)) {
     return { ready: false, reason: '此模型暂时无法使用，请选择其他模型' };
   }
+  if (!existingOrder && !commerceVideoNativeDurationOptions(caps).length)
+    return { ready: false, reason: '该模型暂无可用时长，请更换模型' };
   const pricing = priceReadiness(model, true);
   return pricing.ready ? { ready: true, reason: '可生成' } : { ready: false, reason: '此模型暂时无法报价，请选择其他模型' };
 }
 
-export function assertStandardVideoModelReady(model: Model): void {
-  const readiness = standardVideoModelReadiness(model);
+export function depthPoolModelIssue(model: Model, requirements: Record<string,unknown> = {}): string {
+  const ready = standardVideoModelReadiness(model);
+  if (!ready.ready) return ready.reason;
+  const c = model.capabilities;
+  if (!classifyDepthCloneModel(model) || c.supportsGenerateAudioToggle !== true || c.firstFrameInputOnly || c.requiresLastFrame)
+    return '此模型不支持深度复刻所需的素材组合';
+  for (const [key, required] of Object.entries(requirements)) {
+    const actual = c[key];
+    const meets = Array.isArray(required) ? Array.isArray(actual) && required.every(value => actual.includes(value))
+      : typeof required === 'number' ? Number.isFinite(Number(actual)) && Number(actual) >= required
+      : required === undefined || actual === required;
+    if (!meets) return '此模型不符合当前复刻方案的能力要求';
+  }
+  try {
+    return videoInputBillingIssue(model, 1) || videoReferenceIssue(c, {images:1, videos:1, audios:1}) || '';
+  } catch { return '当前模型参考素材数量配置不完整，请更换模型'; }
+}
+
+export function assertDepthPoolModelReady(model: Model, requirements?: Record<string,unknown>): void {
+  const issue = depthPoolModelIssue(model, requirements);
+  if (issue) throw Error(issue);
+  if (!filterModelsByVisibility('video', [model]).length) throw Error('请选择当前可用的复刻模型');
+}
+
+export function assertStandardVideoModelReady(model: Model, existingOrder = false): void {
+  const readiness = standardVideoModelReadiness(model, existingOrder);
   if (!readiness.ready) throw Error(readiness.reason);
   if (!filterModelsByVisibility('video', [model]).length) throw Error('请选择当前带货视频目录中的模型');
 }
@@ -114,8 +159,11 @@ export function modelsInRouteOrder<T extends Pick<Model, 'id' | 'kind' | 'intern
   return [...ordered.values()];
 }
 
-export function priceReadiness(model: Model, allowVideoToken = false): { ready: boolean; reason: string } {
-  if (model.billingUnit === 'token') return allowVideoToken && model.source === 'main' && model.tokenRates
+export function priceReadiness(model: Model, allowVideoToken = false, allowDirectorToken = false): { ready: boolean; reason: string } {
+  if(allowDirectorToken&&model.kind==='agent'&&model.source==='main'&&model.billingUnit==='token'&&model.directorPricing?.publicModelId===model.id){
+    return {ready:true,reason:'使用主站对话积分计费'};
+  }
+  if (model.billingUnit === 'token') return allowVideoToken && model.kind === 'video' && model.source === 'main' && getVideoTokenCheckoutRates({api_protocol_config:model.tokenRates})
     ? { ready: true, reason: '计费配置完整' } : { ready: false, reason: '当前功能无法为该模型报价' };
   const cost = Number(model.costPrice);
   const price = Number(model.publicPrice);
@@ -135,6 +183,10 @@ function evaluateCandidate(
   const model = catalog.find((entry) => entry.kind === kind && modelMatchesIdentifier(entry, configuredId));
   if (!model) return {
     evaluation: { configuredId, modelId: null, displayName: null, ready: false, failureCode: 'missing', reason: '模型不在当前可执行目录' },
+  };
+  const billingIssue = commerceVideoBillingIssue(model);
+  if (billingIssue) return {
+    evaluation: { configuredId, modelId:model.id, displayName:model.displayName, ready:false, failureCode:'price-not-ready', reason:billingIssue },
   };
   if (model.capabilities.available === false || model.enabled === false) return {
     evaluation: { configuredId, modelId: model.id, displayName: model.displayName, ready: false, failureCode: 'not-executable', reason: String(model.capabilities.availabilityMessage || '模型当前未启用') },
@@ -160,7 +212,7 @@ function evaluateCandidate(
   if (requirements.requireImageParsing && model.capabilities.imageParsing !== true) return {
     evaluation: { configuredId, modelId: model.id, displayName: model.displayName, ready: false, failureCode: 'capability-mismatch', reason: '模型不支持当前素材所需的图片理解' },
   };
-  const pricing = priceReadiness(model, requirements.allowVideoToken);
+  const pricing = priceReadiness(model, requirements.allowVideoToken, requirements.allowDirectorToken);
   if (!pricing.ready) return {
     evaluation: { configuredId, modelId: model.id, displayName: model.displayName, ready: false, failureCode: 'price-not-ready', reason: pricing.reason },
   };

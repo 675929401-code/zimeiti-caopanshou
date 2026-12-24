@@ -1,0 +1,95 @@
+/* Shared response typography for the main conversation, script previews and the director. */
+.commerce-root.cs-studio .ca-script-content,
+.commerce-root.cs-studio .ca-message-assistant .ca-script-content,
+.commerce-root.cs-studio .ca-director-conversation .ca-script-content {
+  --reply-text:var(--cb-ink,currentColor);--reply-line:var(--cb-line,#e6e7eb);--reply-soft:var(--cb-fill,#f5f5f6);
+  font-size:16px;line-height:1.68;font-weight:400;letter-spacing:normal;text-align:left;
+  color:var(--reply-text);white-space:normal;word-break:normal;overflow-wrap:anywhere;max-width:100%;min-width:0;
+  container:reply / inline-size;
+  & :is(h1,h2,h3,h4,h5,h6) {font-weight:650;line-height:1.45;letter-spacing:normal;margin:1.25em 0 .48em;text-wrap:pretty;}
+  & h1 {font-size:1.34em;}
+  & h2 {font-size:1.22em;}
+  & h3 {font-size:1.13em;}
+  & :is(h4,h5,h6) {font-size:1em;}
+  & :is(p,li) {font-size:inherit;line-height:inherit;white-space:pre-line;}
+  & p {margin:0 0 .68em;}
+  & :is(ul,ol) {margin:.4em 0 .85em;padding-inline-start:1.6em;list-style-position:outside;}
+  & ul {list-style-type:disc;}
+  & ol {list-style-type:decimal;}
+  & li {display:list-item;margin:.22em 0;padding-left:.14em;}
+  & li::marker {font-size:.92em;}
+  & li :is(ol,ul) {margin:.25em 0 .38em;}
+  & li ul {list-style-type:circle;}
+  & li.task-list-item {list-style-type:none;}
+  & li.task-list-item input {margin-left:-1.2em;}
+  & li>p {margin:0 0 .26em;}
+  & strong {font-weight:650;color:inherit;}
+  & :is(p,li,td)>code {font: .9em/1.55 ui-monospace,Consolas,monospace;border-radius:4px;padding:.12em .3em;background:var(--reply-soft);white-space:break-spaces;overflow-wrap:anywhere;}
+  & hr {height:1px;border:0;background:var(--reply-line);margin:1.25em 0;}
+  & hr+ :is(h1,h2,h3) {margin-top:0;}
+  & pre {font-size:.9em;max-width:100%;white-space:pre;overflow:auto;tab-size:2;padding:14px 16px;background:var(--reply-soft);border:1px solid var(--reply-line);border-radius:10px;margin:.75em 0;}
+  & pre code {font-size:inherit;}
+  & blockquote {border-left:3px solid var(--cb-control,#c9cbd0);margin:.75em 0;padding:.2em 1em;color:var(--cb-muted,#696969);}
+  & .ca-script-table {max-width:100%;overflow:auto;margin:.56em 0 1em;border:1px solid var(--reply-line);border-radius:10px;scrollbar-width:thin;}
+  & table {width:100%;min-width:100%;border-spacing:0;border-collapse:separate;font-size:.94em;line-height:1.6;}
+  & :is(td,th){padding:.55em .8em;text-align:left;vertical-align:top;white-space:normal;min-width:6em;overflow-wrap:anywhere;border:0;border-bottom:1px solid var(--reply-line);}
+  & th {font-weight:600;background:var(--reply-soft);}
+  & tbody tr:last-child td {border-bottom:0;}
+  & > :first-child, & blockquote > :first-child {margin-top:0;}
+  & > :last-child, & blockquote > :last-child {margin-bottom:0;}
+}
+.commerce-root.cs-studio :is(.ca-director-conversation,.ca-conversation-compact,.rc-chat,.cc-chat) .ca-script-content {font-size:14px;line-height:1.68;}
+@container reply (max-width:440px) {
+  .commerce-root.cs-studio .ca-script-content .ca-script-table :is(th,td) {min-width:5em;padding:.44em .55em;}
+}
+.commerce-root.cs-studio .cs-member-chat:not(.cs-chat-empty) .ca-chat-main {
+  & .cs-chat-thread-head strong {font-size:16px;line-height:24px;font-weight:600;min-width:0;}
+  & .ca-messages {width:min(768px,100%);min-width:0;padding:16px 0 26px;scroll-padding-block:16px;}
+  & .ca-chat-message {box-sizing:border-box;min-width:0;max-width:100%;margin:0 0 28px;}
+  & .ca-message-assistant {padding:0;border:0;background:none;width:100%;}
+  & .ca-message-user>.ca-message-text {max-width:min(88%,620px);font-size:15px;line-height:1.65;border-radius:15px;padding:10px 16px;background:var(--cb-fill);color:var(--cb-ink);overflow-wrap:anywhere;}
+  & .ca-message-actions {display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin:10px 0 0;}
+  & .ca-message-actions button {display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:400;line-height:18px;min-height:28px;padding:4px 7px;border-radius:6px;background:transparent;border:0;color:var(--cb-muted);}
+  & .ca-message-actions button:hover {background:var(--cb-fill);color:var(--cb-ink);}
+}
+
+/* The hover menu and pinned chat sidebar share one rhythm and the same hit targets. */
+.commerce-root.cs-studio :is(.cs-agent-flyout:not(.cs-media-flyout),.cs-member-chat .ca-chat-history){
+  font-size:14px;line-height:20px;background:var(--cb-surface,#fcfcfc);color:var(--cb-ink,#1e1e1f);
+  border-right:1px solid var(--cb-line,#e6e7eb);scrollbar-width:none;
+  & > header {height:52px;min-height:52px;font-size:17px;font-weight:500;}
+  &.cs-agent-flyout {inset-block:0;border-radius:0;box-shadow:4px 0 16px #1518210a;}
+  &.cs-agent-flyout>div {scrollbar-width:none;}
+  & .cs-projects .cp-heading {padding-inline:0;}
+  & .cs-projects .cp-heading .cp-name {height:36px;padding-inline:10px;}
+  & .cs-projects .cp-heading .cp-quick {height:32px;width:32px;display:grid;place-items:center;}
+  @media (hover:hover) {
+    & .cp-heading:not(:hover,:focus-within) .cp-quick:not([aria-expanded=true]) {opacity:0;}
+  }
+  @media (forced-colors:active) {
+    &, &.cs-agent-flyout>div {scrollbar-width:auto;}
+  }
+  & > button, &.cs-agent-flyout>div>button {
+    height:36px;min-height:36px;gap:9px;padding-inline:10px;margin:4px 0 0;display:flex;
+    align-items:center;justify-content:flex-start;border-radius:8px;font-size:14px;line-height:20px;font-weight:400;
+  }
+  & > button.ca-chat-new {margin-top:8px;}
+  &.cs-agent-flyout>div>button.ca-chat-new {margin-top:0;}
+  & .cs-projects .cp-line:not(.cp-heading):is(:hover,.is-selected,:focus-within),& > button:hover,&.cs-agent-flyout>div>button:hover {background:var(--cb-hover,#eee);}
+  & .cs-projects .cp-line {margin:1px 0;border-radius:8px;gap:0;}
+  & .cs-projects .cp-heading {margin:20px 0 0;min-height:36px;background:transparent;}
+  & .cs-projects .cp-heading .cp-name {font-size:14px;color:var(--cb-muted,#777);font-weight:400;}
+  & .cs-projects .cp-line .cp-name {text-align:left;min-width:0;justify-content:flex-start;overflow:hidden;}
+  & .cs-projects .cp-thread .cp-name {font-size:14px;line-height:21px;font-weight:400;padding:0 6px;}
+  & .cs-projects .cp-thread.is-selected .cp-name {font-weight:500;}
+  & .cs-projects .cp-thread .cp-name>span {mask-image:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;padding:0;}
+  & .cs-projects .cp-thread .cp-name>small {flex:none;font-variant-numeric:tabular-nums;color:var(--cb-muted,#767676);font-size:11px;}
+  & .cs-projects .cp-thread:is(:hover,:focus-within,:has([aria-expanded=true])) .cp-name {padding-right:32px;}
+  & .cs-projects .cp-find {margin:0 4px 6px;}
+  & .cs-projects .cp-find input {width:100%;font:inherit;font-size:13px;height:32px;padding:0 8px;box-shadow:none;border:1px solid transparent;border-radius:7px;background:var(--cb-fill,#f4f4f5);color:inherit;}
+  & .cs-projects .cp-find input:focus {border-color:var(--cb-control,#bfc2c8);}
+  & .cs-projects :is(.cp-expand,.cp-empty) {font-size:13px;min-height:34px;margin:4px 0 0;padding:0 10px;display:flex;align-items:center;gap:3px;color:var(--cb-muted,#737373);}
+}
+@media (hover:none) {
+ .commerce-root.cs-studio .cs-projects .cp-thread .cp-name {padding-right:32px;}
+}

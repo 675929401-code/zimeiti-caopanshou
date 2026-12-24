@@ -1,0 +1,161 @@
+/* Studio controls share one set of monochrome roles across all three routes.
+   Scope overrides to the studio, including its nested workspaces. */
+html[data-theme][data-mode] [data-primary-voice-studio].vs-studio-shell {
+  --ink: #1d1d1f;
+  --paper: #fff;
+  --quiet: #f6f8f7;
+  --hairline: #e2e7e4;
+  --studio-active-ink: #34594d;
+  --support: #65656d;
+  --heart: #e53458;
+  --vl-error: #b22439;
+  --snap: cubic-bezier(.2,.75,.25,1);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  &, & .voice-studio-root {
+    --vs-primary: var(--ink);
+    --vs-primary-hover: color-mix(in srgb, var(--ink) 82%, var(--paper));
+    --vs-accent: var(--ink);
+    --vs-on-accent: var(--paper);
+    --vs-text: var(--ink);
+    --vs-text-secondary: var(--support);
+    --vs-text-muted: var(--support);
+    --vs-border: var(--hairline);
+    --vs-card: var(--paper);
+    --vs-surface: var(--paper);
+    --vs-control-bg: var(--paper);
+    --vs-control-hover: var(--quiet);
+    --vs-bg: var(--quiet);
+    --workspace-action: var(--ink);
+    --workspace-action-text: var(--paper);
+    --workspace-action-hover: var(--vs-primary-hover);
+    --workspace-highlight: var(--ink);
+    --workspace-selection: var(--quiet);
+    --workspace-selection-edge: var(--hairline);
+    --brand-action-bg: var(--ink);
+    --brand-action-fg: var(--paper);
+    --brand-action-border: var(--ink);
+    --brand-action-hover: var(--vs-primary-hover);
+    --creation-nav-accent: var(--ink);
+    --creation-nav-text: var(--ink);
+    background-color: var(--quiet);
+    color: var(--ink);
+  }
+  & [data-studio-desk] {--desk-surface:var(--quiet)}
+  & .vs-studio-header {background:var(--paper); border-color:var(--hairline); box-shadow:none}
+  & .vs-studio-logo-mark {background:var(--ink); color:var(--paper); border:0; box-shadow:none; border-radius:11px}
+  & .vs-studio-brand-copy small {display:none}
+  & .vs-studio-brand-copy strong {font-size:17px; font-weight:660}
+  & .vs-studio-nav-link svg {color:inherit; width:16px; height:16px; stroke-width:1.65}
+  & .vs-studio-home {background:none; color:var(--ink); border:none; box-shadow:none}
+  & .vs-studio-nav-link {color:var(--support); transition:background-color .18s, color .18s}
+  & .vs-studio-nav-link[aria-current] {font-weight:620}
+  & .vs-workspace-usage button, & .vs-history-flyout [aria-label="生成历史"]>button {
+    color:var(--ink); border-color:var(--hairline);
+  }
+  & .vs-studio-leading {display:contents}
+  @media (min-width:960px) {
+    & .vs-studio-header-inner {
+      display:grid; grid-template-columns:1fr auto 1fr; align-items:center; height:60px;
+      width:100%; max-width:none; padding:0 clamp(20px,2vw,40px);
+    }
+    & .vs-studio-leading {display:flex; align-items:center; gap:clamp(12px,1.1vw,22px); justify-self:start}
+    & .vs-studio-home {order:0; margin:0; padding:7px 10px; border-radius:10px; font-size:14px; font-weight:550; white-space:nowrap}
+    & .vs-studio-home:hover {background:var(--quiet); color:var(--ink); transform:none}
+    & .vs-studio-logo {position:static; transform:none; white-space:nowrap}
+    & .vs-studio-logo::before {content:""; height:20px; width:1px; background:var(--hairline); margin-right:clamp(2px,.5vw,10px)}
+    & .vs-studio-header-actions {display:contents}
+    & .vs-studio-header-actions>:not(nav) {grid-area:1/3; justify-self:end}
+    & .vs-studio-nav {grid-area:1/2; justify-self:center}
+  }
+}
+html[data-theme][data-mode="dark"] [data-primary-voice-studio].vs-studio-shell {
+  --ink:#f2f2f5;
+  --paper:#202023;
+  --quiet:#161619;
+  --studio-active-ink:#a8cbbf;
+  --hairline:#3c3c40;
+  --support:#b4b4bc;
+  --heart:#ff7593;
+  --vl-error:#ff9aa7;
+}
+
+/* The global navigation and workbench also set selection with !important. */
+@layer base {
+  [data-primary-voice-studio].vs-studio-shell {
+    & .vs-studio-nav {
+      background:var(--quiet) !important;
+      border-color:transparent !important;
+    }
+    & .vs-studio-nav-link[aria-current="page"] {
+      color:var(--ink) !important;
+      background:var(--paper) !important;
+      box-shadow:0 1px 4px #16161b14, 0 0 0 1px #16161b06 !important;
+    }
+    & .vs-tuning button[aria-pressed="true"], & .vs-imitation .brand-action,
+    & .vs-synthesis-actions .vs-synthesis-submit:enabled {
+      color:var(--paper) !important;
+      background:var(--ink) !important;
+      border-color:var(--ink) !important;
+    }
+  }
+}
+[data-primary-voice-studio] .vs-imitation {
+  & .vs-page-container {width:min(1352px, 93%)}
+  & .vs-page-hero-illustrated {min-height:100px; margin-bottom:16px; padding:12px 180px 12px 0}
+  & .vs-page-hero .vs-studio-artwork {height:100px; width:168px; right:0}
+  & .vs-page-title {font-size:28px; line-height:1.35; margin:0; font-weight:640; color:var(--ink)}
+  & .vs-page-description {font-size:14px; margin:6px 0 0; color:var(--support)}
+  & [data-service] {color:var(--ink); border:1px solid var(--hairline); background:var(--paper); display:flex; gap:10px; align-items:center}
+  & [data-service]::before {content:""; width:7px; height:7px; border-radius:50%; background:#e39928; flex-shrink:0}
+  & [data-service="available"]::before {background:#1d9a70}
+  & h2 {font-size:17px; font-weight:620}
+  & .vs-tuning-reset {display:inline-flex; align-items:center; gap:5px; font-size:13px; padding:6px 8px; border-radius:8px}
+  & .vs-tuning-reset:enabled:hover {background:var(--quiet)}
+  & .vs-tuning-reset:disabled {color:var(--support)}
+  & .vs-setting-slider-heading {display:flex; align-items:center; justify-content:space-between; font-size:14px; font-weight:530}
+  & .vs-setting-slider-value {font-size:13px; font-variant-numeric:tabular-nums; padding:2px 8px; min-width:42px; text-align:center; border-radius:7px; background:var(--quiet)}
+  & .vs-setting-slider-endpoints {display:flex; justify-content:space-between; font-size:12px; position:relative; color:var(--support); font-variant-numeric:tabular-nums}
+  & .vs-setting-slider-endpoints span:nth-child(2) {position:absolute; transform:translateX(-50%)}
+  & .vs-tuning button[aria-pressed="false"] {color:var(--support); background:transparent; border-color:var(--hairline)}
+  & .vs-tuning label {font-size:14px}
+  & .vs-tuning select {font-size:14px; padding-block:9px; border-radius:9px}
+  @media (max-width:600px) {
+    & .vs-page-hero-illustrated {min-height:0; padding:0}
+    & .vs-studio-artwork {display:none}
+    & .vs-tuning>.space-y-5>.grid {grid-template-columns:1fr}
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    & .vs-tuning-mark circle {transition:transform .33s var(--snap)}
+    & .vs-tuning:is(:hover,:focus-within) .vs-tuning-mark circle {transform:translateX(4px)}
+    & .vs-tuning:is(:hover,:focus-within) .vs-tuning-mark circle:nth-of-type(2) {transform:translateX(-6px)}
+    & .vs-tuning-reset svg {transition:transform .4s var(--snap)}
+    & .vs-tuning-reset:enabled:hover svg {transform:rotate(-65deg)}
+  }
+}
+
+/* A 28px hit area surrounds the three-pixel line. Keep native key behaviour. */
+html[data-theme][data-mode] .vs-studio-shell[data-primary-voice-studio] input.vs-setting-slider-input[type=range] {
+  --rail:color-mix(in srgb, var(--ink) 13%, var(--paper));
+  --fill:linear-gradient(90deg,var(--ink) var(--voice-range-progress),var(--rail) var(--voice-range-progress));
+  --knob:0 1px 3px #18182029, 0 1px 1px #1818200a;
+  appearance:none; display:block; min-width:0; width:100%; height:28px; background:transparent;
+  border:0; padding:0; margin:0; cursor:ew-resize; border-radius:7px;
+  &:enabled:is(:hover,:focus-visible) {--knob:0 1px 4px #18182035,0 0 0 4px color-mix(in srgb,var(--ink) 7%,transparent)}
+  &:enabled:active {--knob:0 1px 3px #18182035,0 0 0 6px color-mix(in srgb,var(--ink) 10%,transparent)}
+  &:disabled {opacity:.45; cursor:default}
+  &::-webkit-slider-runnable-track {height:3px; border:0; border-radius:3px; background:var(--fill)}
+  &::-moz-range-track {height:3px; border:0; border-radius:3px; background:var(--fill)}
+  &::-webkit-slider-thumb {
+    appearance:none; box-sizing:border-box; margin-top:-5.5px; height:14px; width:14px; border:1px solid #19192028;
+    background:#fff; border-radius:50%; box-shadow:var(--knob); transition:box-shadow .18s var(--snap);
+  }
+  &::-moz-range-thumb {
+    box-sizing:border-box; height:14px; width:14px; border:1px solid #19192028;
+    background:#fff; border-radius:50%; box-shadow:var(--knob); transition:box-shadow .18s var(--snap);
+  }
+  @media (forced-colors:active) {appearance:auto}
+  @media (prefers-reduced-motion:reduce) {
+    &::-webkit-slider-thumb {transition:none}
+    &::-moz-range-thumb {transition:none}
+  }
+}

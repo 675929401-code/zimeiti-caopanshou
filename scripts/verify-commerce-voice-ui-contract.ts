@@ -21,9 +21,16 @@ assert.match(studio,/\/api\/commerce\/voice-synthesis['"],\{action:['"]quote['"]
 assert.match(studio,/action:['"]confirm['"],quoteId:quote\.id,clientRequestId:confirmRequest\.current\.clientRequestId/u,'confirm must send quote id and stable client request id');
 assert.match(studio,/confirmRequest\.current=\{quoteId:result\.quote\.id,clientRequestId:crypto\.randomUUID\(\)\}/u,'client request id must be allocated once per quote');
 assert.match(studio,/window\.confirm\(`/u,'cash submission must require an explicit user confirmation');
-assert.match(studio,/主站现金钱包支付 \$\{money\(quote\.payableTotal\)\}/u,'confirmation must state the exact cash amount');
-assert.match(studio,/quote\.modelId/u,'quote UI must show the frozen public model id');
-assert.match(studio,/quote\.providerModelId/u,'quote UI must show the frozen provider model id');
+assert.ok(studio.includes("将从现金余额支付 ${payment(quote)}"),'state the cash wallet and exact amount before confirmation');
+assert.ok(read('src/lib/vs/voice-wallet.ts').includes("VOICE_ORDER_WALLET = 'cash' as const")&&studio.includes('VOICE_ORDER_WALLET as wallet')&&
+  studio.includes("voicePayment(item.wallet||'cash',item.payableTotal,item.walletAmount)")&&!studio.includes('setWallet('),'new orders use only cash, historical receipts preserve original units');
+assert.ok(studio.includes('parameters,wallet}')&&studio.includes('result.quote.wallet!==wallet')&&
+  studio.includes('result.quote.walletAmount!==result.quote.payableTotal')&&studio.includes('offer?.inputFingerprint===inputFingerprint')&&
+  studio.includes('offer.voiceId===voiceId'),'reject wallet and amount mismatches and invalidate a quote when the input or voice changes');
+assert.match(studio,/quote\.parameters\.format\.toUpperCase\(\)/u,'show the format the member is buying');
+assert.match(studio,/quote\.parameters\.sampleRate/u,'show the frozen sample rate');
+assert.match(studio,/quote\.voiceName/u,'confirm the voice before collecting payment');
+assert.doesNotMatch(studio,/(?:quote|selectedJob)\.(?:providerModelId|providerResourceId|modelId)\b|供应商模型|幂等扣款/u,'internal routing and billing identifiers must not appear in customer-facing labels');
 assert.match(studio,/dateText\(quote\.expiresAt\)/u,'quote UI must show expiry');
 assert.match(studio,/setInterval\(\(\)=>void loadJobs\(true\),4000\)/u,'durable jobs must be polled read-only');
 assert.match(studio,/audio controls preload=['"]metadata['"]/u,'completed assets must be playable');

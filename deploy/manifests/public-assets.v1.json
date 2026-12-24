@@ -4,7 +4,7 @@
   "kind": "public-assets",
   "assetPolicySha256": "64793c5fae84c2f93d434f6d0c2409021494315d19f3a1ebd4de1d0abe3f2124",
   "contentAddressing": "sha256-files-and-asset-policy",
-  "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
+  "assetVersion": "sha256-987c814adf01d96ba690f311ea0fc5dd96d1de6fd299b41e063ed09a4b35a87e",
   "files": [
     {
       "path": "public/avatars/agent-cyber-01.png",
@@ -2667,6 +2667,11 @@
       "sha256": "bc3d9bd7c714d4bd55a3627a03fbc6855e03ef0924a24ad91bfb7fbac5763a8e"
     },
     {
+      "path": "public/model-brands/alibabacloud.svg",
+      "bytes": 656,
+      "sha256": "73ea97baf919edb3d888a77cd45b21574e190a80124a59e199ea6953a28a959c"
+    },
+    {
       "path": "public/model-brands/bytedance-v2.svg",
       "bytes": 1159,
       "sha256": "613ba577dfc23de42e6f7a01ded20abde213a9370320be44061cda6b0bccf91d"
@@ -2675,6 +2680,16 @@
       "path": "public/model-brands/bytedance.svg",
       "bytes": 509,
       "sha256": "ac270ab9b6c9d5b19c18f0111cdc78e656fc9c249fc000c6eab2e446cdad58b3"
+    },
+    {
+      "path": "public/model-brands/claude.svg",
+      "bytes": 1696,
+      "sha256": "a3101f3047a119aa11825ad9369510f0c472428c8c52d420e31bc62db44a8364"
+    },
+    {
+      "path": "public/model-brands/deepseek.svg",
+      "bytes": 2164,
+      "sha256": "deba5f98a5c1796e20fcac3149bcd7eb8a32f0bdd04d048819400b1f28bd1439"
     },
     {
       "path": "public/model-brands/doubao.svg",
@@ -2732,14 +2747,29 @@
       "sha256": "90f8eea72605b49e2049104a254fd46469c4dd8c67b49a7e87eb61773ad2ebc8"
     },
     {
+      "path": "public/model-brands/sandai.svg",
+      "bytes": 2831,
+      "sha256": "bbc8850558497e0645a75d2274a849c7cf303fafa9b3f9d5bb483beb9c324a93"
+    },
+    {
       "path": "public/model-brands/vidu.svg",
       "bytes": 1632,
       "sha256": "23544bf8ffea4ad178bdf77267c35ed3fb6fa4275f1e502ed4c0ddb1e94635bb"
     },
     {
+      "path": "public/model-brands/wan.png",
+      "bytes": 4861,
+      "sha256": "9dda78d28bed40ccabb3d44e283d101b25d7b1bbe4817547f23b35fb2139ef90"
+    },
+    {
       "path": "public/model-brands/xai.svg",
       "bytes": 226,
       "sha256": "8757350e06408e7a1ebdad3318e09cd30a1b5a55b286f328d50bb1b455eaa373"
+    },
+    {
+      "path": "public/model-brands/zhipu.svg",
+      "bytes": 3597,
+      "sha256": "8174e65ff71647d5c705c920c953a82bd723d9e3e42887bdd4ffc9dfe51207a0"
     },
     {
       "path": "public/official-home/hero-eye-original.png",
@@ -3137,6 +3167,11 @@
       "sha256": "02c7337fe47621726455fa69e7937d427b192f1046c9b004d5dc663c648e86c6"
     },
     {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-3.vtt",
+      "bytes": 257,
+      "sha256": "5f1d9720ed513e0262aa488b1b577b62cc672b6462c99d08b5a786f13c8b34de"
+    },
+    {
       "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-en-2.mp4",
       "bytes": 3497176,
       "sha256": "ec2337458ac2b5d3a15a0ea09611c230ac19c625de251cba38edf122e614d165"
@@ -3217,6 +3252,11 @@
       "sha256": "cc0e2f6cbf10d6eec94998875189a66718e76d470410c69f839b9d5d7ccfbf22"
     },
     {
+      "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-3.vtt",
+      "bytes": 251,
+      "sha256": "d86dc21e280c0a4ee523426c05fa292e3cc3830506884c24b3f2477a641045d0"
+    },
+    {
       "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-en-2.mp4",
       "bytes": 3891985,
       "sha256": "1618ac15f15cba4de4f100570eb3d749c577066242756c2cc38094df4af23193"
@@ -3280,6 +3320,11 @@
       "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-2.webm",
       "bytes": 2870237,
       "sha256": "b7f3696c6749d418e516e668453a9b74fa95323f6c439d5882f1393997151cde"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-3.vtt",
+      "bytes": 208,
+      "sha256": "d8126df65b054794b7b725b16161a8617063ccb826bfa3e7e488c2fc8ec6d61e"
     },
     {
       "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-en-2.mp4",
@@ -3362,6 +3407,11 @@
       "sha256": "7d1565977158c302a6741ac3354ea4e58012c637081e427e62a9956f2e8deb7e"
     },
     {
+      "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-3.vtt",
+      "bytes": 205,
+      "sha256": "a8fab7ab79f397fc409e26f028e988f3fd019839d6f7dbb458715d3648fcfe55"
+    },
+    {
       "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-en-2.mp4",
       "bytes": 31883553,
       "sha256": "f93527e74c8bc8498a7a42582d9a5089fa7607fae1d7476fd9d0c2b2acdb45aa"
@@ -3425,6 +3475,11 @@
       "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-2.webm",
       "bytes": 4959351,
       "sha256": "ca0872e276086838ca028fc76c73a5450f48a9ba25cb18581f21903d424b3efd"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-3.vtt",
+      "bytes": 251,
+      "sha256": "60d1d1b6df9a0cd9e55dfc888a83c6d940974d5ca263ed98f9676818cc20d732"
     },
     {
       "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-en-2.mp4",
@@ -7752,8 +7807,8 @@
       "sha256": "880a5ff2404449bfef6e02f1d07cd34f6479971a54e344c0df8bb362f905327a"
     }
   ],
-  "fileCount": 1549,
-  "totalBytes": 3147236174,
-  "digest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
+  "fileCount": 1560,
+  "totalBytes": 3147253151,
+  "digest": "987c814adf01d96ba690f311ea0fc5dd96d1de6fd299b41e063ed09a4b35a87e",
   "mutableUploadsIncluded": false
 }

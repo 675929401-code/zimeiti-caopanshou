@@ -5,6 +5,7 @@
  * 用途：用户离开视频页面再回来时，从云端恢复正在进行的任务状态，
  * 即使 localStorage 缓存过期或被清除，也能继续跟踪任务进度。
  */
+import { videoTaskPercent } from "@/lib/video-task-progress";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { authorizeCurrentApiUser } from "@/lib/current-api-user";
@@ -107,7 +108,7 @@ export async function GET(request: NextRequest) {
             batchTopic: t.batch_topic || "",
             cardIndex: t.card_index || 0,
             createdAt: t.created_at,
-            progress: Number.isFinite(Number(t.provider_progress)) ? Number(t.provider_progress) : null,
+            progress: videoTaskPercent(t.status, t.provider_progress),
             providerStatusMessage: t.provider_status_message || "",
             providerLastPolledAt: t.provider_last_polled_at || "",
             providerPollFailures: Math.max(0, Number(t.provider_poll_failures) || 0),

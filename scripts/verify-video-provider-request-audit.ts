@@ -77,7 +77,8 @@ assert.equal(reconcileVideoModelSelection("", [{ id: "bad", available: false }, 
 assert.deepEqual(boundVideoTaskModel({ modelId: "old-model", modelName: "Actual original model", supportsRemoteCancel: false }, [{ id: "other-model", available: true, supportsRemoteCancel: true }]), {
   id: "old-model", name: "Actual original model", supportsRemoteCancel: false,
 });
-assert.equal(videoModelInputHint({ id: "text" }), "支持文生视频");
+assert.equal(videoModelInputHint({ id: "unknown" }), "");
+assert.equal(videoModelInputHint({ id: "text", supportsPrompt: true }), "支持文生视频");
 assert.equal(videoModelInputHint({ id: "h3", minReferenceImages: 1 }), "需参考图");
 assert.equal(videoModelInputHint({ id: "frames", requiresFirstFrame: true, requiresLastFrame: true }), "需首尾帧");
 console.log("PASS actual request routing, concurrent receipt isolation, privacy, health recovery and immutable model choice");

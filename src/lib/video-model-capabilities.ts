@@ -116,7 +116,7 @@ export function resolveVideoTokenBillingConsent(model: VideoModelCapabilitySourc
 
 export function videoTokenRateLabel(model?: VideoModelCapabilitySource, resolution = "720p", hasReferenceVideo = false): string {
   const pricing = readVideoTokenPublicPricing(model?.tokenPricing);
-  const rate = pricing?.salePricesPerMillion[`${resolution}:${hasReferenceVideo ? "reference_video" : "no_reference_video"}`];
+  const rate = pricing?.salePricesPerMillion[`${resolution.trim().toLowerCase()}:${hasReferenceVideo ? "reference_video" : "no_reference_video"}`];
   return rate === undefined ? "Token 价格待配置" : `¥${rate.toLocaleString("zh-CN", { maximumFractionDigits: 6 })}/百万Token · 按实际用量结算`;
 }
 

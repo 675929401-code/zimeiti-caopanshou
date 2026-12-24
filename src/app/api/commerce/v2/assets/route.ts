@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
-import { assets, publicAsset, storeAsset } from "@/commerce/server/assets";
+import { personalAssets } from "@/commerce/server/asset-library";
+import { publicAsset, storeAsset } from "@/commerce/server/assets";
 import { requireIdentity, sameOrigin } from "@/commerce/server/auth";
 
 export const runtime = "nodejs";
@@ -11,7 +12,7 @@ export async function GET(request: Request) {
     const identity = requireIdentity(request);
     return NextResponse.json({
       schema: "commerce-assets/v2",
-      assets: assets(identity.id).map(publicAsset),
+      assets: personalAssets(identity.id).map(publicAsset),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "资产读取失败";

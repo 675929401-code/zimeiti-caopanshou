@@ -14,8 +14,8 @@ async function main(){
   process.env.SUPABASE_SERVICE_ROLE_KEY='';
   await fs.mkdir(fixture,{recursive:true});
 
-  const agentModel={id:'main-agent-fixture',displayName:'后台对话能力',kind:'agent' as const,source:'main' as const,publicPrice:0,costPrice:0,billingUnit:'per_use' as const,configHash:'agent-core-v1',capabilities:{available:true,executionSupported:true,imageParsing:true,explicitlyFree:true}};
-  const imageModel={id:'main-image-fixture',displayName:'后台图片能力',kind:'image' as const,source:'main' as const,publicPrice:0,costPrice:0,billingUnit:'per_use' as const,configHash:'image-core-v1',capabilities:{available:true,executionSupported:true,supportsReferenceInput:true,aspectRatios:['1:1'],resolutionOptions:['1K'],maxReferenceImages:9,explicitlyFree:true}};
+  const agentModel={id:'76b48548-6542-4908-a9f7-10835d2528bb',modelName:'gpt-6.1-sol',displayName:'后台对话能力',kind:'agent' as const,source:'main' as const,publicPrice:0,costPrice:0,billingUnit:'per_use' as const,configHash:'c'.repeat(64),capabilities:{available:true,executionSupported:true,credentialsConfigured:true,endpointConfigured:true,protocolConfigured:true,imageParsing:true,explicitlyFree:true}};
+  const imageModel={id:'gpt-image-2-chA-1',modelName:'gpt-image-2',provider:'openai_compat',displayName:'后台图片能力',kind:'image' as const,source:'main' as const,publicPrice:0,costPrice:0,billingUnit:'per_use' as const,configHash:'b'.repeat(64),capabilities:{available:true,executionSupported:true,credentialsConfigured:true,endpointConfigured:true,protocolConfigured:true,supportsReferenceInput:true,aspectRatios:['1:1'],resolutionOptions:['1K'],maxReferenceImages:9,explicitlyFree:true}};
   const productPng=await sharp({create:{width:64,height:64,channels:4,background:{r:33,g:113,b:181,alpha:1}}}).png().toBuffer();
   const generatedPng=await sharp({create:{width:1024,height:1024,channels:4,background:{r:245,g:170,b:38,alpha:1}}}).png().toBuffer();
   const plan={
@@ -67,8 +67,9 @@ async function main(){
     store.put('settings','main-bind-'+owner,'system',{mainUserId:'main-admin-fixture',mainRole:'admin',exempt:false});
     const sourceAsset=await assets.storeAsset(owner,productPng,'image/png','product.png');
 
+    await assert.rejects(()=>quotes.createCommerceQuote(owner,{kind:'agent',modelId:'client-model-must-be-ignored',prompt:'拒绝未审核的执行模型',conversationId}),/白名单/);
     async function quoteConfirmRun(prompt:string){
-      const quote=await quotes.createCommerceQuote(owner,{kind:'agent',modelId:'client-model-must-be-ignored',prompt,conversationId,references:[{id:sourceAsset.id,slot:'product'}]});
+      const quote=await quotes.createCommerceQuote(owner,{kind:'agent',modelId:agentModel.id,prompt,conversationId,references:[{id:sourceAsset.id,slot:'product'}]});
       assert.equal('id' in quote.model,false);
       const clientRequestId=crypto.randomUUID();
       const created=await quotes.confirmCommerceQuote(owner,{quoteId:quote.id,clientRequestId,inputFingerprint:quote.inputFingerprint});

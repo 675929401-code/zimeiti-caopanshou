@@ -9,6 +9,7 @@ type ModelBadgeProps = {
   avatarUrl?: string | null;
   identity?: Array<string | null | undefined>;
   selected?: boolean;
+  catalog?: boolean;
   availability?: "ready" | "unavailable";
   className?: string;
   "data-video-model-avatar"?: string;
@@ -19,11 +20,16 @@ export function ModelBadge({
   avatarUrl,
   identity = [],
   selected = false,
+  catalog = false,
   availability = "ready",
   className = "",
   "data-video-model-avatar": videoModelAvatar,
 }: ModelBadgeProps) {
   const { brand, candidates } = resolveModelBadgeAppearance(name, avatarUrl, identity);
+  if (catalog && brand === "google") {
+    const logo = candidates.find(item => item.kind === "brand");
+    if (logo) logo.source = "/model-brands/google.svg";
+  }
   const sourceIdentity = JSON.stringify([name, avatarUrl, identity, candidates]);
   const [failedSources, setFailedSources] = useState<string[]>([]);
 
@@ -39,10 +45,11 @@ export function ModelBadge({
       className={`${styles.badge} ${className}`.trim()}
       aria-hidden="true"
       data-model-badge
+      data-catalog-logo={catalog || undefined}
       data-model-brand={brand || undefined}
       data-model-badge-source={renderedKind}
       data-selected={selected ? "true" : "false"}
-      data-availability={availability}
+      data-availability={catalog ? undefined : availability}
       data-video-model-avatar={videoModelAvatar}
     >
       {imageSource ? (

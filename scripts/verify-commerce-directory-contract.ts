@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import {configuredLlmProvider,resolveLlmProviderBinding} from '../src/lib/llm-provider-contract';
+import {classifyCommerceCuratedModel} from '../src/commerce/server/commerce-curated-model-profiles';
+import {calculateCredits,billingConfigFromSettingsRows} from '../src/lib/billing';
+import {buildSelectedModelBillingSnapshot} from '../src/lib/llm-billing';
+import {directorActualUsage} from '../src/commerce/server/billing';
+import type {Job} from '../src/commerce/server/jobs';
+import {priceReadiness} from '../src/commerce/server/prequote-model-selection';
+import {cardEditProof,cardEditScope,localCardEditor} from '../src/lib/server/commerce-edit-session';
+import type {NextRequest} from 'next/server';
+import {directoryPositions,moveDirectoryCard,normalizeGroups,positionFor,compareDirectory} from '../src/commerce/shared/card-directory';
+import {visibleSceneCards} from '../src/features/commerce-studio/scene-storyboards';
+
+const groups=[{id:'one',name:'第一组',keys:['a','b']},{id:'two',name:'第二组',keys:['c']}];
+const keys=new Set(['a','b','c']);
+assert.deepEqual(normalizeGroups(groups,keys),groups);
+assert.throws(()=>normalizeGroups([...groups,groups[0]],keys));
+assert.throws(()=>normalizeGroups([{...groups[0],keys:['a','a']}],keys));
+assert.throws(()=>normalizeGroups([{...groups[0],keys:['ghost']}],keys));
+const moved=moveDirectoryCard(groups,'a','two','c');
+assert.deepEqual(moved.map(g=>g.keys),[['b'],['a','c']]);
+assert.deepEqual(moveDirectoryCard(moved,'c','two','a')[1].keys,['c','a']);
+assert.equal(moveDirectoryCard(groups,'a','bad'),groups);
+const index=directoryPositions(moved);
+assert.deepEqual([...keys].map(key=>positionFor(index,key,'原组')).sort(compareDirectory).map(p=>p.category),['第一组','第二组','第二组']);
+const cards=[...keys].map(key=>({key,name:key,category:'原组',description:'示例',modelLabel:'当前模型'}));
+const visible=visibleSceneCards([...cards,{key:'default-director',name:'默认',description:'',default:true,category:'默认',directoryGroups:moved}]);
+assert.deepEqual(visible.slice(0,3).map(c=>c.key),['b','a','c']);
+assert.equal(visible[0].modelLabel,'当前模型');
+
+const protocolOnly={api_protocol_config:{provider:'secure_skill',protocol:'openai_chat'}};
+const astraIdentity={kind:'agent' as const,id:'public',internalModelId:'22a7c132-0fa2-4ce1-8995-f66bd3587143',modelName:'gpt-6.2-astra'};
+assert.equal(configuredLlmProvider(protocolOnly),resolveLlmProviderBinding(protocolOnly).provider);
+assert.equal(configuredLlmProvider({...protocolOnly,provider:'old'}),'secure_skill');
+assert.equal(configuredLlmProvider({provider:' fallback '}),'fallback');
+assert.equal(classifyCommerceCuratedModel({...astraIdentity,provider:configuredLlmProvider(protocolOnly)}),'agent-gpt-6-2-astra');
+assert.equal(classifyCommerceCuratedModel({...astraIdentity,provider:'other'}),null);
+const row={id:'model-a',model_name:'model',token_billing_enabled:true,input_cost_per_million:2.4,output_cost_per_million:12,cached_cost_per_million:0.12,profit_margin:40};
+const snapshot=buildSelectedModelBillingSnapshot('public-a',row,billingConfigFromSettingsRows([]));
+assert.ok(snapshot);
+assert.equal(buildSelectedModelBillingSnapshot('public-a',{...row,profit_margin:null},billingConfigFromSettingsRows([])),undefined);
+const job={model:{id:'public-a',internalModelId:'model-a',source:'main',billingUnit:'token',kind:'agent',directorPricing:snapshot},input:{kind:'agent'},
+  usage:{prompt_tokens:1400,completion_tokens:402,cached_tokens:260}} as unknown as Job;
+assert.deepEqual(directorActualUsage(job)?.price,calculateCredits(snapshot.config,1400,402,260));
+assert.equal(priceReadiness(job.model,false,true).ready,true);
+assert.equal(priceReadiness(job.model,true,false).ready,false);
+assert.equal(directorActualUsage({...job,model:{...job.model,id:'public-b'}}),undefined);
+assert.equal(directorActualUsage({...job,usage:{prompt_tokens:1,cached_tokens:5,completion_tokens:3}}),undefined);
+assert.equal(directorActualUsage({...job,usage:undefined}),undefined);
+assert.equal(directorActualUsage({...job,usage:{prompt_tokens:5,completion_tokens:0}}),undefined);
+assert.notEqual(cardEditProof('one','hash','account-a'),cardEditProof('one','hash','account-b'));
+assert.notEqual(cardEditProof('one','hash','account-a'),cardEditProof('two','hash','account-a'));
+assert.ok(cardEditScope('/api/admin/commerce/cards','agents.manage'));
+for(const p of ['/api/admin/commerce/cards/canary','/api/admin/commerce/releases','/api/admin/commerce/jobs','/api/admin/models','/api/admin/users']){
+  assert.equal(cardEditScope(p,'agents.manage'),false);
+}
+assert.equal(cardEditScope('/api/admin/commerce','billing.view'),false);
+const actor={adminLevel:'super_admin',profileActive:true,authorityStatus:'ready',integrityValid:true} as Parameters<typeof localCardEditor>[1];
+const req={headers:new Headers({host:'other.example:5000'})} as NextRequest;
+assert.equal(localCardEditor(req,actor),false);
+assert.equal(localCardEditor(req,{...actor,integrityValid:false}),false);
+assert.equal(localCardEditor(req,{...actor,adminLevel:null}),false);
+console.log('目录跨组与组内移动、模型展示、按用量计费、缺失回执及卡片维护隔离检查通过');

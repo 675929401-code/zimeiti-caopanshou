@@ -73,6 +73,16 @@ async function main() {
     resolutionTier: "1080p",
   }), /当前仅开放 720p/u);
 
+  const group48 = { provider_channel: "secure-skill:48", resolution_options: ["720p", "1080p", "4K"] };
+  const g48Standard = { ...config("doubao-seedance-2-0-260128"), api_protocol_config: group48 };
+  const g48Flagship = { ...base, api_protocol_config: group48 };
+  const hdInput = { prompt: "Offline high definition", duration: 8, resolutionTier: "1080p" };
+  assert.equal(doubaoSeedanceTaskBody(g48Standard, hdInput).resolution, "1080p");
+  assert.equal(doubaoSeedanceTaskBody(g48Standard, { ...hdInput, resolutionTier: "4K" }).resolution, "4k");
+  assert.equal(doubaoSeedanceTaskBody(g48Flagship, hdInput).resolution, "1080p");
+  assert.throws(() => doubaoSeedanceTaskBody(g48Flagship, { ...hdInput, resolutionTier: "4K" }), /计费档/u);
+  assert.throws(() => doubaoSeedanceTaskBody({ ...g48Flagship, api_protocol_config: { ...group48, provider_channel: "secure-skill:37" } }, hdInput), /计费档/u);
+
   const originalFetch = globalThis.fetch;
   let responseUsage: Record<string, unknown> | undefined = { total_tokens: 1234, completion_tokens: 1234 };
   let responseId = "seedance-fixture-task";
@@ -132,7 +142,7 @@ async function main() {
     globalThis.fetch = originalFetch;
   }
 
-  console.log("Secure Skill Doubao Seedance adapter verification passed: channel 37 body, endpoint, polling and result parsing are correct.");
+  console.log("Secure Skill Doubao Seedance adapter verification passed: channel 37 and 48 request contract, endpoint, polling and result parsing.");
 }
 
 void main();

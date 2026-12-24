@@ -1,13 +1,12 @@
 import fs from 'node:fs/promises';
-import {existsSync} from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import ffmpegPath from 'ffmpeg-static';
+import {commerceFfmpegExecutable} from './commerce-ffmpeg';
 import sharp from 'sharp';
 import {runtimeDir} from './store';
 import {readAsset,validateMediaBytes,type Asset} from './assets';
-import {COMMERCE_VIDEO_MAX_TOTAL_DURATION} from '../shared/video-generation-capabilities';
+import {COMMERCE_REFERENCE_MAX_DURATION} from '../shared/video-generation-capabilities';
 
 // A local evidence contract, not an implementation of the benchmark's private
 // backend. Audio is preserved, never presented as understood or transcribed.
@@ -16,7 +15,7 @@ export type CreativeVideoProfile={id:string;maxDurationSeconds:number;recommende
 export const CREATIVE_VIDEO_PROFILES={
  tutorial30:{id:'tutorial-recommendation-30',maxDurationSeconds:30,recommendedDurationSeconds:30,maxFrames:24},
  component60:{id:'public-component-limit-60',maxDurationSeconds:60,recommendedDurationSeconds:30,maxFrames:24},
- longForm80:{id:'commerce-long-form-80',maxDurationSeconds:COMMERCE_VIDEO_MAX_TOTAL_DURATION,recommendedDurationSeconds:30,maxFrames:32},
+ longForm80:{id:'commerce-long-form-80',maxDurationSeconds:COMMERCE_REFERENCE_MAX_DURATION,recommendedDurationSeconds:30,maxFrames:32},
 } as const satisfies Record<string,CreativeVideoProfile>;
 type Profile=Required<CreativeVideoProfile>;
 type Artifact={file:string;sha256:string;bytes:number};
@@ -38,7 +37,7 @@ const hex=/^[a-f0-9]{64}$/;
 const uuid=/^[a-f0-9-]{36}$/;
 const inFlight=new Map<string,Promise<CreativeVideoEvidence>>();
 function profileValue(value:CreativeVideoProfile):Profile{
- if(!value||!/^[-a-zA-Z0-9_]{1,80}$/.test(value.id)||!Number.isFinite(value.maxDurationSeconds)||value.maxDurationSeconds<=0||value.maxDurationSeconds>COMMERCE_VIDEO_MAX_TOTAL_DURATION||!Number.isFinite(value.recommendedDurationSeconds)||value.recommendedDurationSeconds<=0||value.recommendedDurationSeconds>value.maxDurationSeconds||!Number.isInteger(value.maxFrames??24)||(value.maxFrames??24)<4||(value.maxFrames??24)>48)throw Error(`请指定有效的视频证据处理规则（最长不超过${COMMERCE_VIDEO_MAX_TOTAL_DURATION}秒）`);
+ if(!value||!/^[-a-zA-Z0-9_]{1,80}$/.test(value.id)||!Number.isFinite(value.maxDurationSeconds)||value.maxDurationSeconds<=0||value.maxDurationSeconds>COMMERCE_REFERENCE_MAX_DURATION||!Number.isFinite(value.recommendedDurationSeconds)||value.recommendedDurationSeconds<=0||value.recommendedDurationSeconds>value.maxDurationSeconds||!Number.isInteger(value.maxFrames??24)||(value.maxFrames??24)<4||(value.maxFrames??24)>48)throw Error(`请指定有效的视频证据处理规则（最长不超过${COMMERCE_REFERENCE_MAX_DURATION}秒）`);
  return {id:value.id,maxDurationSeconds:value.maxDurationSeconds,recommendedDurationSeconds:value.recommendedDurationSeconds,maxFrames:value.maxFrames??24};
 }
 function childPath(root:string,name:string){const resolved=path.resolve(root,name);if(resolved===path.resolve(root)||!resolved.startsWith(path.resolve(root)+path.sep))throw Error('视频证据路径越界');return resolved;}
@@ -52,8 +51,8 @@ async function ownedSource(owner:string,assetId:string,expected?:string){
 // Same bundled FFmpeg resolution as media-tools, with a larger but bounded
 // diagnostic buffer: scene logs must not silently lose early transitions.
 async function ffmpeg(args:string[],timeout=90000){
- const executable=process.env.COMMERCE_FFMPEG_PATH||(existsSync(path.join(runtimeDir(),'bin','ffmpeg.exe'))?path.join(runtimeDir(),'bin','ffmpeg.exe'):(ffmpegPath&&existsSync(ffmpegPath)?ffmpegPath:'ffmpeg'));if(!executable)throw Error('本地视频处理程序未安装');
- return new Promise<string>((resolve,reject)=>{let log='',settled=false;const child=spawn(executable,['-hide_banner','-nostdin','-threads','2',...args],{windowsHide:true,shell:false,stdio:['ignore','ignore','pipe']});const finish=(error?:Error)=>{if(settled)return;settled=true;clearTimeout(timer);error?reject(error):resolve(log);};const timer=setTimeout(()=>{child.kill();finish(Error('视频证据处理超时'));},timeout);child.stderr.on('data',chunk=>{log+=chunk.toString();if(log.length>2*1024*1024){child.kill();finish(Error('视频诊断信息过多，请裁剪较短片段'));}});child.on('error',()=>finish(Error('本地视频处理程序无法启动')));child.on('close',code=>finish(code===0?undefined:Error('视频无法完整解码或提取证据')));});
+ const executable=commerceFfmpegExecutable();if(!executable)throw Error('本地视频处理程序未安装');
+ return new Promise<string>((resolve,reject)=>{let log='',settled=false;const child=spawn(executable,['-hide_banner','-nostdin','-threads','2',...args],{windowsHide:true,shell:false,stdio:['ignore','ignore','pipe']});const finish=(error?:Error)=>{if(settled)return;settled=true;clearTimeout(timer);if(error)reject(error);else resolve(log);};const timer=setTimeout(()=>{child.kill();finish(Error('视频证据处理超时'));},timeout);child.stderr.on('data',chunk=>{log+=chunk.toString();if(log.length>2*1024*1024){child.kill();finish(Error('视频诊断信息过多，请裁剪较短片段'));}});child.on('error',()=>finish(Error('本地视频处理程序无法启动')));child.on('close',code=>finish(code===0?undefined:Error('视频无法完整解码或提取证据')));});
 }
 async function artifact(file:string):Promise<Artifact>{const bytes=await fs.readFile(file);return {file:path.basename(file),sha256:sha(bytes),bytes:bytes.length};}
 function durationFromHeader(log:string){const m=log.match(/Duration:\s*(\d+):(\d+):([\d.]+)/);return m?Number(m[1])*3600+Number(m[2])*60+Number(m[3]):null;}
@@ -101,4 +100,19 @@ async function buildEvidence(owner:string,asset:Asset,bytes:Buffer,profile:Profi
  }finally{if(await fs.stat(work).catch(()=>null))await cleanup(work);}
 }
 export async function readCreativeVideoEvidence(owner:string,id:string){const root=await ensureRoot();const manifest=await verifiedManifest(root,owner,id);if(!manifest)throw Error('视频证据不存在或尚未完成');await ownedSource(owner,manifest.source.assetId,manifest.source.sha256);return manifest;}
+// Validate the original once per report, then bind each included image to its digest.
+export async function readCreativeReportFrames(owner:string,id:string){
+ const manifest=await readCreativeVideoEvidence(owner,id);
+ if(manifest.frames.reduce((sum,f)=>sum+f.bytes,0)>24*1024*1024)throw Error('参考画面过大，请缩短视频后重试');
+ const folder=childPath(await ensureRoot(),id),frames=[];
+ for(const f of manifest.frames){
+  if(!/^frame-\d{3}\.jpg$/.test(f.file))throw Error('画面文件无效');
+  const file=childPath(folder,f.file);
+  await regularFile(file);
+  const data=await fs.readFile(file);
+  if(data.length!==f.bytes||sha(data)!==f.sha256)throw Error('画面已变更，请重新读取原片');
+  frames.push({...f,data});
+ }
+ return {manifest,frames};
+}
 export async function creativeVideoEvidenceBytes(owner:string,id:string,file:string){const m=await readCreativeVideoEvidence(owner,id);const item=[...m.frames,...(m.audio.extracted?[m.audio.extracted]:[])].find(a=>a.file===file);if(!item)throw Error('视频证据文件不存在');const bytes=await fs.readFile(childPath(childPath(await ensureRoot(),id),item.file));if(sha(bytes)!==item.sha256)throw Error('视频证据文件损坏');return bytes;}

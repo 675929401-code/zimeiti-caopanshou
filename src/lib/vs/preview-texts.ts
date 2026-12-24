@@ -33,7 +33,7 @@ const LANGUAGE_PREVIEWS = new Map(Object.entries({
 }));
 
 export function resolveVoicePreviewText(category?: string | null, speakerId?: string): string {
-  const localized = speakerId && LANGUAGE_PREVIEWS.get(speakerId.split('_', 1)[0]);
+  const localized = speakerId && LANGUAGE_PREVIEWS.get(speakerId.replace(/^ICL_uranus_/u, '').split('_', 1)[0]);
   if (localized) return localized;
   const source = PREVIEW_TEXTS[(category || '').trim()] || PREVIEW_TEXTS.__default__;
   if (source.length <= 50) return source;

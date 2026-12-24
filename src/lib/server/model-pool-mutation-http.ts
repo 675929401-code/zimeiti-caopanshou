@@ -48,6 +48,8 @@ export function modelPoolMutationFailure(error: unknown): NextResponse | null {
   let message = "模型配置服务暂不可用，请保留编辑内容并查询本次操作结果。";
   if (unknown) {
     message = "本次保存结果待确认，请查询原操作回执，避免重新创建候选。";
+  } else if (code === "PLATFORM_CONFIGURATION_RESTORE_BLOCKED" && error instanceof PlatformConfigurationError) {
+    status = 409; message = error.message;
   } else if (code === "PLATFORM_CONFIGURATION_CREDENTIAL_REMOVAL_COMBINATION_REJECTED") {
     status = 409; message = "此候选同时包含密钥变更和模型下架，请先单独发布密钥变更，再创建下架候选。";
   } else if (code === "PLATFORM_CONFIGURATION_CREDENTIAL_CANDIDATE_BASE_CHANGED") {

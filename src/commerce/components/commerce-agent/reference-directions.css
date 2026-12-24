@@ -1,0 +1,116 @@
+.cs-studio .cs-reference-workbench > .ca-assist-dialog {
+  grid-template-columns: clamp(228px,20vw,330px) minmax(0,1fr) clamp(160px,12vw,220px);
+}
+.cs-reference-workbench .ca-direction-compare header strong {margin-right: auto}
+.cs-reference-workbench .ca-direction-compare header button {font-weight:500}
+.cs-reference-workbench .ca-direction-compare header select {min-width:140px;max-width:220px}
+.cs-reference-workbench .ca-direction-compare header button:focus-visible,
+.cs-reference-workbench .ca-direction-options button:focus-visible,
+.cs-reference-workbench .ca-compare-options button:focus-visible {
+  outline: 2px solid var(--choice-accent);
+  outline-offset: 3px;
+}
+.cs-reference-workbench .ca-directions,
+.cs-reference-workbench .ca-direction-compare {
+  --choice-ink: #1e2633;
+  --choice-muted: #545e70;
+  --choice-accent: #2455bd;
+  --choice-edge: #dfe3eb;
+  --choice-tint: #f2f6ff;
+  min-width: 0;
+  color: var(--choice-ink);
+}
+.cs-reference-workbench .ca-directions .ca-direction-mode {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  background: #f1f2f5;
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+.cs-reference-workbench .ca-direction-mode button {
+  border: 0;
+  background: transparent;
+  color: var(--choice-muted);
+  padding: 7px 14px;
+}
+.cs-reference-workbench .ca-direction-mode button[aria-pressed=true] {
+  background: #fff;
+  box-shadow: 0 1px 4px #1529561a;
+  color: var(--choice-accent);
+  font-weight: 600;
+}
+.cs-reference-workbench .ca-directions .ca-direction-options,
+.cs-reference-workbench .ca-compare-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(158px,100%),1fr));
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.cs-reference-workbench .ca-direction-options button,
+.cs-reference-workbench .ca-compare-options article {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  border: 1px solid var(--choice-edge);
+  border-radius: 12px;
+  padding: 13px;
+  white-space: normal;
+  min-width: 0;
+  text-align: left;
+  line-height: 1.55;
+  background: #fff;
+  color: var(--choice-ink);
+}
+.cs-reference-workbench .ca-direction-options button[aria-pressed=true],
+.cs-reference-workbench .ca-compare-options article[data-active=true] {
+  border-color: var(--choice-accent);
+  background: var(--choice-tint);
+  color: var(--choice-accent);
+}
+.cs-reference-workbench .ca-direction-options button:hover:not(:disabled),
+.cs-reference-workbench .ca-compare-options button:hover:not(:disabled) {border-color: var(--choice-accent)}
+.cs-reference-workbench .ca-direction-options span,
+.cs-reference-workbench .ca-direction-compare header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-weight: 600;
+}
+.cs-reference-workbench .ca-directions :is(small,p),
+.cs-reference-workbench .ca-direction-compare small {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--choice-muted);
+}
+.cs-reference-workbench .ca-direction-compare {margin: 10px 0 20px}
+.cs-reference-workbench .ca-directions .ca-direction-evidence {
+  padding: 10px 12px;
+  align-items: center;
+  border-radius: 10px;
+  background: #f8f6f0;
+}
+.cs-reference-workbench .ca-direction-evidence small {flex: 1; min-width: 190px}
+.cs-reference-workbench .ca-direction-compare header {margin-bottom: 10px}
+.cs-reference-workbench .ca-compare-options p {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  margin: 8px 0 14px;
+  flex: 1;
+  color: var(--choice-ink);
+}
+.cs-reference-workbench .ca-compare-options button:disabled {opacity: 1; color: var(--choice-muted); cursor: default}
+.cs-reference-workbench .cs-assist-versions button {
+  width: 100%;
+  display: grid;
+  gap: 4px;
+  justify-content: start;
+  text-align: left;
+  margin-bottom: 8px;
+  white-space: normal;
+}
+.cs-reference-workbench .cs-assist-versions button[aria-current=true] {border-color:#2455bd;color:#2455bd;background:#f2f6ff}
+.cs-reference-workbench .cs-assist-versions button small {line-height:1.5;color:#535e72}

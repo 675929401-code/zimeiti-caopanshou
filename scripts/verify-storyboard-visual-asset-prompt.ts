@@ -31,8 +31,13 @@ assert.ok(buildVisualAssetPrompt("prop", "").includes("关键细节多角度展�
 
 const workbench = readFileSync("src/components/storyboard-workbench.tsx", "utf8");
 assert.ok(workbench.includes('import { buildVisualAssetPrompt } from "@/lib/storyboard-visual-asset-prompt"'));
-assert.ok(workbench.includes("buildVisualAssetPrompt(input.role, input.prompt.trim())"), "real generation must consume the shared compiler");
+assert.ok(workbench.includes("buildVisualAssetPrompt(input.role, generationPrompt)"), "real generation must consume the shared compiler");
+assert.ok(workbench.includes("input.prompt.trim()") && workbench.includes("const generationPrompt = identityLock"));
 assert.ok(!workbench.includes("function buildVisualAssetPrompt("), "the UI must not retain a conflicting local compiler");
-assert.equal(workbench.match(/subtitle="身份参考生成 · 分类角色库"/gu)?.length, 2);
+assert.equal(workbench.match(/<SubPageHeader title="参考图库" \/>/gu)?.length, 2,
+  "loading and ready screens must use the same gallery title");
+assert.ok(!workbench.includes('subtitle="身份参考生成 · 分类角色库"'), "avoid repeating the gallery scope");
+const drawer = readFileSync("src/components/storyboard-visual-assets-drawer.tsx", "utf8");
+assert.ok(drawer.includes("画幅按分镜设置"), "preview must distinguish identity input from output composition");
 assert.ok(!workbench.includes('subtitle="三视图生成 · 分类角色库"'));
 console.log("PASS: identity composition precedence, untouched user descriptions, one-image semantics, environment/prop regression and real UI compiler wiring.");

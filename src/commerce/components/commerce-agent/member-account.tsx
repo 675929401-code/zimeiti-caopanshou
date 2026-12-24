@@ -7,6 +7,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowUpRight,ArrowDownToLine,ArrowUpFromLine,FileText,UserRound,Wallet} from 'lucide-react';
 import {readPaymentWallet,subscribePaymentWallet,type PaymentWallet} from '@/lib/payment-wallet-client';
 import {useRailAccount} from './rail-account';
+import {cashAmount,useCommerceWallet} from './commerce-wallet';
 import './member-account.css';
 
 type TxItem={
@@ -22,7 +23,8 @@ function isIncome(t:TxItem){return ['recharge','topup','refund'].includes(t.type
 function describe(t:TxItem){
   if(t.category==='video')return ['视频生成',t.modelName,t.prompt].filter(Boolean).join(' · ');
   if(t.category==='payment')return t.status==='paid'?'充值到账':'支付订单 '+(t.status||'');
-  return t.description||(t.type==='refund'?'退款到账':isIncome(t)?'充值到账':t.category==='credits'?'积分消耗':'现金消耗');
+  const description=t.description?.replace(/(对话)\s*[（(][^（）()\n]+[）)]\s*\[独立计费\]\s*$/u,'$1');
+  return description||(t.type==='refund'?'退款到账':isIncome(t)?'充值到账':t.category==='credits'?'积分消耗':'现金消耗');
 }
 function amountText(t:TxItem){
   const value=Math.abs(Number(t.amount));
@@ -52,6 +54,7 @@ export function MemberAccount(){
   const [recent,setRecent]=useState<TxItem[]|null>(null);
   const requestSeq=useRef(0);
   const userId=account.status==='ready'?account.user?.id:undefined;
+  const cash=useCommerceWallet(userId);
 
   useEffect(()=>{const params=new URLSearchParams(window.location.search);if(params.get('tab')==='records')setTab('records');},[]);
 
@@ -121,9 +124,9 @@ export function MemberAccount(){
 
   return <main className="ca-account">
     <header className="ca-account-header">
-      <IntentRouteLink className="ca-account-back" href="/commerce"><ArrowLeft size={17}/>返回创作首页</IntentRouteLink>
+      <IntentRouteLink className="ca-account-back" href="/commerce" replace><ArrowLeft size={17}/>返回带货 Agent 首页</IntentRouteLink>
       <IntentRouteLink href="/commerce/account" className="ca-account-brand"><Wallet size={20}/><span>带货 Agent <strong>我的账户</strong></span></IntentRouteLink>
-      <IntentRouteLink href="/profile" className="ca-account-mainsite">主站完整设置<ArrowUpRight size={15}/></IntentRouteLink>
+      <IntentRouteLink href="/profile?from=commerce" className="ca-account-mainsite">主站完整设置<ArrowUpRight size={15}/></IntentRouteLink>
     </header>
 
     <div className="ca-account-title">
@@ -151,22 +154,22 @@ export function MemberAccount(){
           <h1>{name}<i className={'ca-role-badge'+(isAdmin?' admin':'')}>{isAdmin?'管理员':'会员'}</i></h1>
           <p>{account.user?.username&&account.user.username!==name?`登录名 ${account.user.username}`:'主站会员账号'}</p>
         </div>
-        <IntentRouteLink className="ca-account-quiet" href="/profile">在主站管理资料<ArrowUpRight size={14}/></IntentRouteLink>
+        <IntentRouteLink className="ca-account-quiet" href="/profile?from=commerce">在主站管理资料<ArrowUpRight size={14}/></IntentRouteLink>
       </section>
 
       <section className="ca-account-hero" aria-label="现金余额">
         <div className="ca-account-hero-main">
-          <span className="ca-account-hero-label">现金余额（元）</span>
-          <strong className="ca-account-hero-amount">{wallet?'¥'+wallet.cashBalance.toFixed(2):'读取中…'}</strong>
-          <p className="ca-account-hero-note">带货创作的图片、视频与对话消费从现金余额扣费；充值与发票在主站完成。</p>
+          <span className="ca-account-hero-label">新单可用金额（元）</span>
+          <strong className="ca-account-hero-amount">{cash?cashAmount(cash.availableCents):cash===null?'暂无法核实':'读取中…'}</strong>
+          <p className="ca-account-hero-note">{cash?<span>现金余额 {cashAmount(cash.cashCents)} · 在途预留 {cashAmount(cash.heldCents)}<br/>在途预留用于未结算的视频任务，结算后按实际费用更新。</span>:'余额核实后将显示在途预留和新单可用金额。'}</p>
           <div className="ca-account-actions">
-            <IntentRouteLink className="ca-account-primary ca-account-primary-invert" href="/profile">去充值<ArrowUpRight size={15}/></IntentRouteLink>
+            <IntentRouteLink className="ca-account-primary ca-account-primary-invert" href="/profile?from=commerce">去充值<ArrowUpRight size={15}/></IntentRouteLink>
             <button type="button" className="ca-account-ghost" onClick={()=>switchTab('records')}><FileText size={15}/>查看收支记录</button>
           </div>
         </div>
         <div className="ca-account-hero-side">
           <span>积分余额</span>
-          <strong>{wallet?String(wallet.credits):'—'}</strong>
+          <strong>{wallet&&wallet.userId===userId?String(wallet.credits):'—'}</strong>
           <small>主站会员积分</small>
         </div>
       </section>

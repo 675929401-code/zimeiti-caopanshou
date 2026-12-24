@@ -1,0 +1,30 @@
+.cs-experts .cs-market-scroll{padding:8px 16px 20px}
+.cs-experts .cs-market-bar .cs-market-dark{background:var(--account-text,#222);color:var(--account-bg,#fff);font-weight:600}
+.cs-experts .cs-market-bar .cs-market-glyph,.cs-experts .cs-market-card button{cursor:pointer}
+.cs-experts .cs-market-card button.cs-market-glyph{padding:0}
+.cs-experts .cs-market-card .cs-market-info small{white-space:nowrap;display:block}
+.cs-experts .cs-market-card button.cs-market-action{align-self:center}
+.cs-experts .cs-market-card button:disabled{cursor:wait}
+.cs-experts .cs-market-categories{flex-wrap:wrap}
+.cs-expert-empty{display:grid;place-items:center;align-content:center;gap:16px;min-height:280px;color:var(--account-text,#555)}
+.cs-expert-dialog{margin:auto;width:min(580px,calc(100vw - 36px));max-height:min(86dvh,820px);padding:0;border:0;background:var(--account-bg,#fff);color:var(--account-text,#1c1c1c);border-radius:18px;box-shadow:0 20px 80px #10121825}
+.cs-expert-dialog::backdrop{background:#10131a55;backdrop-filter:blur(3px)}
+.cs-expert-dialog>div{display:flex;flex-direction:column;gap:12px;padding:24px;box-sizing:border-box;max-height:min(86dvh,820px);overflow:auto;scrollbar-width:thin}
+.cs-expert-dialog :is(h2,h3,p){margin:0;line-height:1.55}
+.cs-expert-dialog h2{font-size:20px}.cs-expert-dialog h3{font-size:15px}
+.cs-expert-dialog :is(header,footer){display:flex;align-items:center;gap:10px;justify-content:space-between}
+.cs-expert-dialog footer{justify-content:flex-end}
+.cs-expert-dialog label,.cs-expert-dialog p{font-size:14px}
+.cs-expert-dialog input:not([type=checkbox]){display:block;box-sizing:border-box;width:100%;background:transparent;color:inherit;min-height:36px;padding:7px 12px;border:1px solid var(--account-line,#ddd);border-radius:9px;margin-top:5px}
+.cs-expert-dialog input:not([type=checkbox]):focus{outline:none;border-color:#7890b4;box-shadow:0 0 0 2px #638ace1a}
+.cs-expert-dialog button,.cs-expert-empty button{border:0;background:transparent;color:inherit;border-radius:9px;min-height:34px;padding-inline:10px;cursor:pointer}
+.cs-expert-dialog button:disabled{opacity:.55;cursor:default}
+.cs-expert-dialog button:hover:enabled,.cs-expert-list label:hover{background:color-mix(in srgb,currentColor 6%,transparent)}
+.cs-expert-dialog footer button:last-child,.cs-expert-empty button,.cs-expert-dialog footer button:last-child:hover:enabled{background:var(--account-text,#222);color:var(--account-bg,white);padding-inline:16px}
+.cs-expert-dialog .cs-market-categories{margin:0;gap:6px}
+.cs-expert-list{overflow-y:auto;overscroll-behavior:contain;min-height:100px;max-height:38dvh;scrollbar-width:thin}
+.cs-expert-list :is(label,button){display:flex;align-items:center;width:100%;padding:10px;gap:10px;text-align:left;border-radius:10px;box-sizing:border-box}
+.cs-expert-list button{flex-direction:column;align-items:stretch;gap:2px}
+.cs-expert-list small{display:block;opacity:.7;font-size:13px;line-height:1.5;margin-top:3px}
+.cs-expert-list:empty::after{content:"没有匹配的技能";display:block;text-align:center;opacity:.65;padding:20px}
+@media(max-width:1150px){.cs-experts .cs-market-bar{flex-wrap:wrap;height:auto}.cs-experts .cs-market-search{min-width:140px}}

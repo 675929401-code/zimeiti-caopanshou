@@ -57,13 +57,15 @@ assert.ok(storyboardStart > 0 && storyboardEnd > storyboardStart && anchorSource
 assert.match(storyboardSource, /title="下载故事板" onClick=\{\(\) => void downloadStoryboardImage\(card\)\}/u);
 assert.match(storyboardSource, /scopeMountedRef\.current = false;\s*imageDownloadOperationsRef\.current\.cancelAll\(\)/u);
 const storyboardActual = compile(anchorSource + '\n' + confirmationKeySource + '\nmodule.exports=function(){' + storyboardSource.slice(storyboardStart, storyboardEnd) + 'return downloadStoryboardImage;}');
+const historyExport = { exports: {} };
+runInNewContext(compile(readFileSync('src/lib/storyboard-history-export.ts', 'utf8')), { module: historyExport, exports: historyExport.exports });
 function storyboardHarness() {
   const module = { exports: {} }, refs = [], states = [], notices = [], downloads = [], created = [], revoked = [];
-  const mounted = { current: true }, run = { id: 'download-fixture', cards: [] };
+  const mounted = { current: true }, run = { id: 'download-fixture', title: '下载演练', cards: [] };
   let refIndex = 0, stateIndex = 0, cleanups = [];
   const effect = callback => { const cleanup = callback(); if (typeof cleanup === 'function') cleanups.push(cleanup); };
   const sandbox = {
-    module, userId: 'owner', token: 'synthetic', scopeMountedRef: mounted, run, runRef: { current: run },
+    module, shotFile: historyExport.exports.shotFile, userId: 'owner', token: 'synthetic', scopeMountedRef: mounted, run, runRef: { current: run },
     cloud: { save: async () => { throw new Error('CLOUD_WRITE_FORBIDDEN'); }, saveRetryAt: 0 },
     useRef: initial => { const index = refIndex++; return refs[index] ||= { current: initial }; },
     // Preserve lazy initialization and functional state updates across renders.
@@ -118,7 +120,7 @@ for (const change of [
 sb = storyboardHarness(); await sb.download({ ...storyboardCard, imageRef: undefined }); check(sb.downloads.length === 1);
 const jpeg = await sharp(png).jpeg().toBuffer();
 responseFactory = () => new Response(jpeg, { headers: { 'content-type': 'image/jpeg' } });
-sb = storyboardHarness(); await sb.download(storyboardCard); check(sb.downloads[0].filename === '01-故事板.jpg');
+sb = storyboardHarness(); await sb.download(storyboardCard); check(sb.downloads[0].filename === '001_下载演练_分镜图.jpg');
 responseFactory = () => new Response('denied', { status: 403 });
 sb = storyboardHarness(); await sb.download(storyboardCard); check(sb.downloads.length === 0 && sb.notices.length === 1);
 responseFactory = () => { throw new Error('PRIVATE_UPSTREAM_SECRET'); };

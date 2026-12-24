@@ -10,6 +10,8 @@ import { notifyPaymentCredited } from "@/lib/payment-wallet-client";
 
 export type MemberCheckoutOffer = {
   id: string; version: number; revision: number; surface: "profile" | "trial_exhausted";
+  purchaseKind?: "purchase" | "upgrade"; listPriceCents?: number | null; upgradeCreditCents?: number | null;
+  grantPoints?: number | null; grantWalletCash?: number | null; days?: number;
   name: string; priceCents: number | null; pendingOrderId: string | null;
 };
 type PaymentMethod = { id: string; code: string; provider: string };
@@ -77,7 +79,7 @@ export function MemberWechatCheckout({ offer, token, onClose, onActivated, inlin
         if (result.membership?.activated) {
           try { sessionStorage.removeItem(storageKey); } catch { /* Optional browser storage. */ }
           setCompleted(true);
-          notifyPaymentCredited(token);
+          notifyPaymentCredited(token, true);
           void checkAuth();
           onActivated?.();
           return;
@@ -110,7 +112,7 @@ export function MemberWechatCheckout({ offer, token, onClose, onActivated, inlin
       const response = await fetch("/api/payment/create", {
         method: "POST", headers: { ...headers, "Content-Type": "application/json", "Idempotency-Key": request.key },
         body: JSON.stringify({ type: "membership", profileKey: offer.id, profileVersion: offer.version,
-          revision: offer.revision, surface: offer.surface, paymentMethodId: method.id, paymentMethod: method.code, provider: method.provider }),
+          revision: offer.revision, surface: offer.surface, expectedPriceCents: offer.priceCents ?? undefined, paymentMethodId: method.id, paymentMethod: method.code, provider: method.provider }),
         signal: AbortSignal.timeout(25_000),
       });
       const result = await response.json();
@@ -125,7 +127,7 @@ export function MemberWechatCheckout({ offer, token, onClose, onActivated, inlin
       creating.current = false;
       setBusy(false);
     }
-  }, [owner, token, storageKey, offer.id, offer.version, offer.revision, offer.surface]);
+  }, [owner, token, storageKey, offer.id, offer.version, offer.revision, offer.surface, offer.priceCents]);
 
   useEffect(() => {
     if (!orderId && owner && !automaticStart.current) {
@@ -140,7 +142,8 @@ export function MemberWechatCheckout({ offer, token, onClose, onActivated, inlin
   const qr = review || expired || activated ? null : order?.checkout || initialQr;
   const qrImage = qr?.qrcodeUrl && qr.qrcodeUrl !== failedQrImage ? qr.qrcodeUrl : null;
   const amount = order?.amount ?? (offer.priceCents ?? 0) / 100;
-  const title = activated ? "会员已开通" : review ? "会员开通待核对" : "微信扫码开通";
+  const upgrade = offer.purchaseKind === "upgrade";
+  const title = activated ? "会员已开通" : review ? "会员开通待核对" : upgrade ? "微信扫码升级" : "微信扫码开通";
   const planName = order?.membership?.name || offer.name;
   const qrContent = qrImage ? (
         // The provider owns the QR image. Its payment URL remains available if the image fails.
@@ -150,7 +153,14 @@ export function MemberWechatCheckout({ offer, token, onClose, onActivated, inlin
       )
         : qr?.paymentUrl ? <div className="mx-auto w-fit rounded-xl border border-[var(--border)] bg-white p-1"><QRCodeSVG value={qr.paymentUrl} size={inline ? 152 : 184} marginSize={4} title="微信支付二维码" /></div> : null;
   const paymentContent = <>
-      <p className={`text-2xl leading-tight font-semibold tabular-nums ${inline ? "" : "text-center"}`}>¥{money(amount)}</p>
+      <p className={`text-2xl leading-tight font-semibold tabular-nums ${inline ? "" : "text-center"}`}>{!activated && !expired && !review ? "应付 " : ""}¥{money(amount)}</p>
+      {!activated && !expired && !review && <div className="space-y-1 text-center text-sm tabular-nums">
+        {upgrade && offer.listPriceCents != null && offer.upgradeCreditCents != null &&
+          <p>原价 ¥{money(offer.listPriceCents / 100)}，抵扣 ¥{money(offer.upgradeCreditCents / 100)}</p>}
+        {offer.grantPoints != null && offer.grantWalletCash != null &&
+          <p>本次到账 {offer.grantPoints.toLocaleString("zh-CN")} 积分、¥{money(offer.grantWalletCash)} 钱包余额</p>}
+        {offer.days != null && <p>{offer.days ? `有效期 ${offer.days} 天` : "长期有效"}</p>}
+      </div>}
       {!inline && qrContent}
       {activated && order?.membership && <p role="status" className="text-sm">套餐权益已生效。已到账 {order.membership.points.toLocaleString("zh-CN")} 积分、¥{money(order.membership.cashAmount)} 钱包余额。</p>}
       {(qrImage || qr?.paymentUrl) && <p className={`text-sm ${inline ? "" : "text-center"}`}>请用微信扫一扫。付款确认后自动开通，赠送权益同步到账。</p>}

@@ -14,10 +14,11 @@ import {
 
 type UserThemeSwitcherProps = {
   labeled?: boolean;
+  label?: string;
   menuSide?: "top" | "right" | "bottom" | "left";
 };
 
-export function UserThemeSwitcher({ labeled = false, menuSide = "bottom" }: UserThemeSwitcherProps) {
+export function UserThemeSwitcher({ labeled = false, label, menuSide = "bottom" }: UserThemeSwitcherProps) {
   const { state, saveUserThemePreference } = useApp();
 
   // 未登录访客只能继承后台平台默认主题。个人主题是账号偏好，
@@ -41,7 +42,7 @@ export function UserThemeSwitcher({ labeled = false, menuSide = "bottom" }: User
           data-theme-switcher-trigger="true"
         >
           <Palette className="h-4 w-4 text-[var(--text-secondary)]" />
-          {labeled && <span className="hidden whitespace-nowrap sm:inline">{currentTheme.label}</span>}
+          {labeled && <span className="hidden whitespace-nowrap sm:inline">{label || currentTheme.label}</span>}
           {labeled && <ChevronDown className="hidden h-3.5 w-3.5 text-[var(--muted-foreground)] sm:block" aria-hidden="true" />}
         </button>
       </DropdownMenuTrigger>

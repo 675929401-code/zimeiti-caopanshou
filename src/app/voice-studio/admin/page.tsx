@@ -50,7 +50,7 @@ export default function VoiceStudioAdminPage() {
     <div className="flex flex-col h-screen overflow-hidden" style={{ background: 'var(--background)' }}>
       <SubPageHeader
         title="智音工坊管理后台"
-        subtitle="语音配置 · 音色管理 · 数据统计"
+        subtitle="音色管理 · 数据统计"
         icon={<Settings className="w-5 h-5" />}
         backHref="/admin"
       />

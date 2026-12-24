@@ -46,7 +46,7 @@ async function main() {
  await p.route('**/api/voice/list?*',async route=>{requests.push(route.request().url()); if(fail){await route.fulfill({status:503,json:{success:false,error:'Controlled catalog failure'}});return;} if(delay)await new Promise(resolve=>setTimeout(resolve,1200)); await route.continue();});
  await p.goto(base+'/voice-studio/voices'); await p.getByRole('button',{name:'重新加载音色',exact:true}).waitFor(); await p.getByRole('button',{name:'重新加载推荐',exact:true}).waitFor();
  assert.equal(await p.getByText('没有找到匹配音色',{exact:true}).count(),0);
- assert.equal(await p.getByRole('heading',{name:'上周热门音色 · 0个',exact:true}).count(),0);
+ assert.equal(await p.getByRole('heading',{name:'精选音色 · 0个',exact:true}).count(),0);
  const search=p.getByPlaceholder('搜索音色名称或 speaker_id...'); await search.fill('思思');
  await p.waitForResponse(r=>r.url().includes('keyword=')&&r.status()===503);
  await p.getByRole('button',{name:'重新加载音色',exact:true}).waitFor();
@@ -55,7 +55,7 @@ async function main() {
  assert.equal(await search.inputValue(),'思思');
  await p.getByRole('button',{name:'重新加载推荐',exact:true}).waitFor({state:'hidden'});
  await p.getByRole('status',{name:'音色列表加载中'}).waitFor({state:'hidden'});
- await p.getByRole('heading',{name:/上周热门音色 · [1-9]/}).waitFor();
+ await p.getByRole('heading',{name:/精选音色 · [1-9]/}).waitFor();
  assert.equal(await search.inputValue(),'思思');
  const catalogCards=p.locator('[data-voice-id="zh_female_shuangkuaisisi_uranus_bigtts"]'); await catalogCards.last().waitFor();
  assert.equal(await p.getByRole('button',{name:'重新加载音色',exact:true}).count(),0);

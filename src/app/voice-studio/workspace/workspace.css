@@ -581,11 +581,6 @@ html[data-mode="light"] [data-voice-workspace="synthesis"] .vs-preset-panel butt
   overflow-wrap: anywhere;
 }
 
-[data-voice-workspace="synthesis"] .vs-result-link {
-  color: var(--vs-primary);
-  text-decoration: underline;
-}
-
 [data-voice-workspace="synthesis"] .vs-synthesis-submit {
   display: inline-flex;
   flex: none;
@@ -623,7 +618,6 @@ html[data-mode="light"] [data-voice-workspace="synthesis"] .vs-preset-panel butt
   [data-voice-workspace="synthesis"] .vs-configuration-panel { border-inline-end: 1px solid var(--vs-border); }
   [data-voice-workspace="synthesis"] .vs-dual-catalogs { flex: 1 1 0; }
   [data-voice-workspace="synthesis"] .vs-voice-scroll { height: 0; }
-  [data-voice-workspace="synthesis"] .vs-output-panel { grid-column: 1 / -1; margin-top: 12px; }
 }
 @media (max-width: 1023px) {
   [data-voice-workspace="synthesis"] .vs-voice-catalog { flex: none; height: 420px; }
@@ -1134,17 +1128,12 @@ html[data-mode="light"] [data-voice-workspace="synthesis"] .vs-preset-panel butt
 [data-voice-workspace="synthesis"] .vs-audio-scene-cover[data-row="1"] { --cover-top: -100%; }
 [data-voice-workspace="synthesis"] .vs-audio-scene-cover[data-row="2"] { --cover-top: -200%; }
 [data-voice-workspace="synthesis"] .vs-audio-scene-cover[data-atlas="studio"] { --cover-height: 200%; }
-[data-voice-workspace="synthesis"] .vs-audio-scene-grid[data-media-layout] {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+[data-voice-workspace="synthesis"] .vs-audio-scene-grid[data-media-layout="video"] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 306px), 1fr));
+  gap: 20px;
 }
 [data-voice-workspace="synthesis"] .vs-audio-scene-grid[data-media-layout="tracks"] {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-}
-@media (max-width: 1200px) {
-  [data-voice-workspace="synthesis"] .vs-audio-scene-grid[data-media-layout] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (max-width: 800px) {
-  [data-voice-workspace="synthesis"] .vs-audio-scene-grid[data-media-layout] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
 }
 [data-voice-workspace="synthesis"] :is(.vs-scene-language-options, .vs-scene-stem-options) { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; }
 [data-voice-workspace="synthesis"] .vs-scene-language-options { background: var(--vs-card); }
@@ -1259,44 +1248,57 @@ html[data-mode="light"] [data-voice-workspace="synthesis"] .vs-preset-panel butt
 }
 [data-voice-workspace="synthesis"] .vs-audio-scene-use:disabled { opacity: .6; }
 [data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] {
-  position: relative;
-  display: block;
-  aspect-ratio: 16 / 9;
-  background: #17171c;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
-[data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-scene-video-stage,
-[data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] video { width: 100%; height: 100%; }
+[data-voice-workspace="synthesis"] .vs-scene-video-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
 [data-voice-workspace="synthesis"] .vs-scene-video-play {
   position: absolute; inset: 0 0 42px;
   display: grid; place-items: center; width: 100%; height: auto;
-  padding-top: 42px; border: 0; border-radius: inherit; background: transparent; color: #fff;
+  padding-top: 42px; border: 0; background: transparent; color: #fff;
+}
+[data-voice-workspace="synthesis"] .vs-scene-video-play:focus-visible {
+  outline: 3px solid var(--vs-primary);
+  outline-offset: -3px;
 }
 [data-voice-workspace="synthesis"] .vs-scene-video-play-icon {
   display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%;
   border: 1px solid #ffffff65; background: #16161d80; color: #fff;
 }
 [data-voice-workspace="synthesis"] .vs-scene-video-status {
-  position: absolute; top: 48px; left: 50%; transform: translateX(-50%);
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 6px; white-space: nowrap;
   padding: 5px 9px; border-radius: 6px; background: #17171cdd; color: #fff; pointer-events: none;
 }
 [data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-audio-scene-info {
-  position: absolute; inset: 0 0 auto; display: flex; flex-direction: row; align-items: center; justify-content: space-between;
-  padding: 9px 10px 18px; gap: 6px; background: linear-gradient(#000a, transparent); color: #fff;
-  opacity: 0; pointer-events: none;
+  flex-direction: row; align-items: center; justify-content: space-between;
+  margin-top: auto; gap: 10px; padding: 13px 14px;
 }
-[data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"]:is(:hover, :focus-within) .vs-audio-scene-info { opacity: 1; }
-[data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-audio-scene-info h3 { font-size: 14px; font-weight: 550; color: #fff; }
+[data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-audio-scene-info h3 {
+  font-size: 15px; font-weight: 600; line-height: 1.45; margin: 0; overflow-wrap: anywhere;
+}
 [data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-audio-scene-info :is(p:not([role="alert"]), .vs-audio-scene-kind) { display: none; }
-[data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-audio-scene-info [role="alert"] { position: absolute; top: 45px; color: #fff; background: #3a1620; }
 [data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-audio-scene-footer { padding: 0; margin: 0; flex: none; }
-[data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-audio-scene-use { pointer-events: auto; color: #fff; background: #17171cdd; border-color: #ffffff5c; border-radius: 20px; min-height: 30px; padding: 3px 10px; }
-[data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-scene-language-options { position: absolute; bottom: 42px; left: 0; right: 0; background: linear-gradient(transparent, #0009); pointer-events: none; }
-[data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-scene-language-options button { pointer-events: auto; }
-[data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-scene-language-options button { background: #17171ca6; color: #fff; border-color: transparent; border-radius: 20px; }
-[data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-scene-language-options button[aria-pressed="true"] { border-color: #fff; }
-@media (hover: none) {
-  [data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-audio-scene-info { opacity: 1; }
+[data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-audio-scene-use {
+  min-height: 34px; padding: 6px 13px; border: 0; border-radius: 10px; font-weight: 550;
+  background: var(--desk-soft, var(--vs-surface)); color: var(--vs-text);
+}
+[data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-audio-scene-use:hover:enabled { color: white; background: var(--vs-primary); }
+[data-voice-workspace="synthesis"] .vs-audio-scene-card[data-video="true"] .vs-audio-scene-use svg { display: none; }
+/* Language controls must never intercept the play button or native video controls. */
+[data-voice-workspace="synthesis"] .vs-audio-scene-card .vs-scene-language-options { padding: 12px 12px 0; gap: 4px; }
+[data-voice-workspace="synthesis"] .vs-audio-scene-card .vs-scene-language-options button {
+  min-height: 32px; padding: 5px 8px; color: var(--vs-text-secondary);
+  font-size: 13px; line-height: 1.4; border: none; border-radius: 9px;
+}
+[data-voice-workspace="synthesis"] .vs-audio-scene-card .vs-scene-language-options button:hover { background: var(--desk-soft, var(--vs-surface)); }
+[data-voice-workspace="synthesis"] .vs-audio-scene-card .vs-scene-language-options button[aria-pressed="true"] {
+  background: var(--studio-sel, var(--vs-primary-soft)); color: var(--vs-primary); font-weight: 600;
 }
 [data-voice-workspace="synthesis"] .vs-audio-media-input > [role="status"] {
   flex-basis: 100%;

@@ -555,3 +555,23 @@ html[data-theme="soft-white"][data-mode="light"] .soft-white-home[data-landing-v
     text-align: center;
   }
 }
+
+.soft-white-home[data-landing-version="v2"] button.swh-inline-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  background: transparent;
+  border: 0;
+  color: var(--oh-accent, var(--primary));
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.soft-white-home[data-landing-version="v2"] button.swh-inline-action:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}

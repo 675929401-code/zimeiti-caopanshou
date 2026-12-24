@@ -1,0 +1,133 @@
+/* Keep layout changes inside the speech editor. */
+[data-voice-workspace="synthesis"].voice-studio-root {
+  --vs-card-line: color-mix(in srgb,var(--vs-text) 12%,transparent);
+  --vs-control-paper: color-mix(in srgb,var(--vs-text) 5%,var(--vs-surface));
+}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-page-intro {
+  padding-block: 6px;
+  padding-inline-start: 0;
+  min-height: 54px;
+  margin-block: 0 10px;
+  background: none;
+  border: 0;
+}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-page-title {font-size: 23px; letter-spacing: -.035em}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-pricing-status:empty { display:none }
+[data-voice-workspace="synthesis"].voice-studio-root .vs-task-header {
+  display:flex; align-items:center; justify-content:flex-start; flex-wrap:wrap;
+  min-height:0; gap:8px 18px; padding:0; margin:0 0 16px;
+}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-task-header .vs-task-intro {margin:0; text-align:start}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-task-header .vs-task-intro p {
+  justify-content:flex-start; margin:0; font-size:13px; line-height:1.5; min-height:30px;
+}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-task-intro a {font-weight:600; color:var(--vs-primary)}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-workspace-model-options {
+  display:inline-flex; align-items:center; gap:2px; padding:3px; border-radius:11px; background:var(--vs-control-paper); max-width:100%;
+}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-workspace-model-options button {
+  border-radius:8px; font-size:13px; font-weight:500; line-height:20px; padding:7px 12px;
+  background:transparent; color:var(--vs-text-secondary); border:0; cursor:pointer;
+}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-workspace-model-options button:hover {color:var(--vs-text)}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-workspace-model-options button[aria-pressed="true"] {
+  color:var(--vs-text); font-weight:650; background:var(--vs-surface); box-shadow:0 1px 4px #00000017;
+}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-meter-rate {font-size:12px;color:var(--vs-text-secondary)}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-advanced-panel > summary {cursor:pointer;list-style:none; margin:0;display:flex;align-items:center;gap:7px;color:var(--vs-text);font-size:14px}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-advanced-panel > summary::-webkit-details-marker {display:none}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-advanced-panel > summary::after {content:"";display:block; width:7px; height:7px; border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-3px 4px 0 auto}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-advanced-panel[open] > summary::after {transform:rotate(225deg);margin-top:3px}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-advanced-panel[open] > .vs-advanced-fields {margin-top:12px}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-audio-showcase-head p {margin-top:5px;font-size:13px;color:var(--vs-text-secondary)}
+[data-voice-workspace="synthesis"].voice-studio-root :is(.vs-configuration-panel,.vs-advanced-panel,.vs-audio-composer) {border-color:var(--vs-card-line)}
+[data-voice-workspace="synthesis"].voice-studio-root .vs-workspace-model-options button:focus-visible,
+@media(max-width:1000px) {
+  [data-voice-workspace="synthesis"].voice-studio-root .vs-page-hero {flex-wrap:wrap;gap:8px}
+  [data-voice-workspace="synthesis"].voice-studio-root .vs-workspace-model-options {flex-wrap:wrap}
+  [data-voice-workspace="synthesis"].voice-studio-root .vs-workspace-model-options button {font-size:12px;padding:6px 8px}
+}
+/* A selected scene keeps the script and casting controls together. */
+[data-voice-workspace="synthesis"].voice-studio-root {
+  & #voice-synthesis-editor { scroll-margin-top: 76px; }
+  & .vs-voice-task-switcher .vs-task-options { border:0; padding:0; }
+  & .vs-workspace-model-options { padding:3px; gap:3px; }
+  & .vs-audio-composer { padding:18px 20px 14px; border-radius:18px; box-shadow:none; }
+  & .vs-audio-scene-applied { margin-bottom:12px; }
+  & .vs-audio-scene-applied strong { font-size:16px; font-weight:650; margin-right:5px; }
+  & .vs-audio-scene-applied button { color:var(--vs-text-secondary); }
+  & .vs-audio-scene-applied button:hover { color:var(--vs-text); text-decoration:underline; }
+  & .vs-audio-reference-list { gap:10px; margin-bottom:14px; }
+  & .vs-audio-reference-list button.vs-audio-reference-binding {
+    display:flex; flex:1 1 220px; min-width:0; align-items:center; padding:10px 12px;
+    border:1px solid var(--vs-card-line); background:var(--vs-card); border-radius:12px;
+    color:var(--vs-text-secondary); gap:8px; transition:background .15s,border-color .15s;
+  }
+  & .vs-audio-reference-list button.vs-audio-reference-binding[aria-pressed=true] {
+    background:color-mix(in srgb,var(--vs-primary) 6%,var(--vs-card));
+    border-color:color-mix(in srgb,var(--vs-primary) 55%,var(--vs-card-line));
+    color:var(--vs-primary);
+  }
+  & .vs-audio-reference-list button.vs-audio-reference-binding:hover {border-color:var(--vs-primary)}
+  & .vs-audio-reference-binding strong {font-size:14px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;}
+  & .vs-audio-reference-binding code {margin-inline-start:auto; font:inherit; font-size:12px; color:inherit; border:0; padding:0;}
+  & .vs-lines-head {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin:4px 0 10px;}
+  & .vs-lines-head>span {font-size:12px; color:var(--vs-text-secondary);}
+  & .vs-lines-head .vs-audio-input-modes {background:var(--vs-control-paper);padding:3px;border:0;}
+  & .vs-lines-head .vs-audio-input-modes button {padding:5px 11px; font-size:13px;}
+  & .vs-lines-head .vs-audio-input-modes button[aria-pressed=true] {color:var(--vs-text); background:var(--vs-card); border-color:transparent; box-shadow:0 1px 5px #10162616;}
+  & .vs-audio-dialogue-fields {
+    border:1px solid var(--vs-card-line); border-radius:12px; gap:0; overflow:auto; max-height:clamp(194px,30vh,364px);
+    overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--vs-card-line) transparent;
+  }
+  & .vs-audio-dialogue-fields label {padding:5px 8px 5px 12px; align-items:center; min-width:0;}
+  & .vs-audio-dialogue-fields label+label {border-top:1px solid var(--vs-card-line)}
+  & .vs-audio-dialogue-fields label>span {font-size:12px; white-space:nowrap; font-weight:550; color:var(--vs-primary);}
+  & .vs-audio-dialogue-fields label:nth-child(even)>span {color:var(--vs-text-secondary);}
+  & .vs-audio-dialogue-fields input {font-size:14px; line-height:22px; width:0; border:1px solid transparent; padding:5px 7px; background:transparent;}
+  & .vs-audio-dialogue-fields label:hover {background:var(--vs-control-paper)}
+  & .vs-audio-dialogue-fields input:focus {outline:0; border-color:var(--vs-primary); background:var(--vs-card);}
+  & details.vs-audio-reference-panel:not([open]) {display:block;}
+  & details.vs-audio-reference-panel>summary {font-size:14px;color:var(--vs-text);cursor:pointer;font-weight:550;list-style-position:inside;}
+  & details.vs-audio-reference-panel[open]>summary {margin-bottom:9px}
+  & .vs-codec-settings {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px;}
+  & .vs-receipt-ids {order:9;max-width:100%;overflow-wrap:anywhere;}
+  & .vs-receipt-ids summary {color:var(--vs-text-secondary);cursor:pointer}
+  & .vs-receipt-ids[open] {width:100%;line-height:1.8}
+  & .vs-action-status {min-width:0;}
+  & .vs-synthesis-actions .vs-meter-rate {line-height:1.6}
+  & .vs-synthesis-actions #voice-synthesis-fee p {line-height:1.5; margin:2px 0 0;}
+  & .vs-action-status #voice-synthesis-fee strong {font-size:15px; font-variant-numeric:tabular-nums;}
+  & .vs-action-status .vs-action-error {margin-top:5px; max-width:60ch; line-height:1.5;}
+  & .vs-synthesis-submit {min-height:44px; border-radius:12px;}
+  & .vs-audio-composer-toolbar {gap:6px 12px;align-items:center;}
+}
+@media(max-width:1120px) {
+  [data-voice-workspace="synthesis"].voice-studio-root .vs-audio-composer {padding:14px}
+  [data-voice-workspace="synthesis"].voice-studio-root .vs-audio-reference-list button.vs-audio-reference-binding {flex-basis:200px}
+}
+
+/* Let the script and the voice list share the available desktop height.
+   Leave the dialogue, scene and expanded-settings layouts independent. */
+@media (min-width: 1024px) {
+  .voice-studio-root[data-voice-workspace="synthesis"][data-synthesis-mode="single"]
+  .vs-writing-column:not(:has(.vs-advanced-panel[open])) .vs-text-input-control {
+    height: clamp(160px, calc(100dvh - 552px), 492px);
+  }
+  .voice-studio-root[data-voice-workspace="synthesis"][data-synthesis-mode="single"]
+  .vs-writing-column:not(:has(.vs-preset-panel,.vs-advanced-panel[open])) .vs-text-input-control {
+    height: clamp(194px, calc(100dvh - 438px), 546px);
+  }
+  .voice-studio-root[data-voice-workspace="synthesis"] .vs-voice-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--vs-text) 24%, transparent) transparent;
+  }
+}
+@media (min-width: 1024px) and (max-width: 1240px) {
+  .voice-studio-root[data-voice-workspace="synthesis"] .vs-voice-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .voice-studio-root[data-voice-workspace="synthesis"] .vs-selected-voice {
+    max-width: 44%;
+  }
+}

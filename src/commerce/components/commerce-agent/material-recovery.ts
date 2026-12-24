@@ -1,13 +1,19 @@
 import type {UIAsset} from './runtime-ui';
 import {readOwnedMedia as read} from './read-owned-media';
 import {listMaterials} from './material-store';
-export type MaterialReference={id:string;name:string;type:string;slot:string;serverId?:string};
-export type RecoveredMaterial=MaterialReference&{url:string;size:number};
+export type MaterialReference={id:string;name:string;type:string;slot:string;serverId?:string;partnerId?:string};
+export type RecoveredMaterial=MaterialReference&{partnerId?:string;url:string;size:number;blob?:Blob;sha256?:string};
 export function bindRecoveredMaterials(refs:MaterialReference[],owned:UIAsset[],local:{id:string;name:string;type:string;size:number;blob:Blob}[]){
  const usedIds=new Set<string>(),missing:string[]=[];
  const materials=refs.flatMap<RecoveredMaterial>(ref=>{let id=ref.id;if(!id||usedIds.has(id))id=crypto.randomUUID();usedIds.add(id);
-  if(ref.serverId){const asset=owned.find(item=>item.id===ref.serverId);if(asset)return [{id,serverId:asset.id,name:asset.name,type:asset.type,size:asset.size,slot:ref.slot,url:asset.url}];}
-  const stored=local.find(item=>item.id===ref.id);if(stored)return [{id,name:stored.name,type:stored.type,size:stored.size,slot:ref.slot,url:URL.createObjectURL(stored.blob)}];
+  if(ref.serverId){const asset=owned.find(item=>item.id===ref.serverId);if(asset){
+    const linked=ref.partnerId||asset.partnerId;
+    const partnerId=asset.type.startsWith('audio/')&&linked&&refs.some(entry=>entry.serverId===linked)&&
+      owned.some(other=>other.id===linked&&other.type.startsWith('image/'))?linked:undefined;
+    return [{id,serverId:asset.id,name:asset.name,type:asset.type,size:asset.size,slot:ref.slot,url:asset.url,sha256:asset.sha256,...(partnerId?{partnerId}:{})}];
+  }}
+  // A missing owned server asset must never fall back to an unrelated local file.
+  const stored=!ref.serverId&&local.find(item=>item.id===ref.id);if(stored)return [{id,name:stored.name,type:stored.type,size:stored.size,slot:ref.slot,blob:stored.blob,url:URL.createObjectURL(stored.blob)}];
   missing.push(ref.name||ref.serverId||ref.id);return [];
  });return {materials,missing};
 }

@@ -1,13 +1,15 @@
 import {discoveryThumbnail} from './discovery-thumbnail';
+import {COMMERCE_VIDEO_MAX_TOTAL_DURATION} from '../shared/video-generation-capabilities';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {get,list,put,transaction} from './store';
-import {readAsset,validateMediaBytes,materializeAssets,type Asset} from './assets';
+import {assertAssetIntegrity,readAsset,validateMediaBytes,materializeAssets,type Asset} from './assets';
 import {saveCanvasWithinTransaction} from './canvas-storage';
 import {registerCanvasImportReview} from './canvas-import-review';
-import {certifyMaterializedCanvas,registerMaterializedCanvasCertification,type MaterializedCanvasCertification} from './discovery-canvas-certification';
-import type {CanvasDocument,CanvasImportReview,CanvasGraph} from '../shared/canvas-schema';
+import {outfitTemplateId,outfitSourceRef} from '../shared/discovery-template-slots';
+import {createOutfitDraft,certifyMaterializedCanvas,projectCanvasMaterials,registerMaterializedCanvasCertification,type MaterializedCanvasCertification} from './discovery-canvas-certification';
+import type {CanvasImportReview,CanvasGraph} from '../shared/canvas-schema';
 import {createImageReferenceDocument,validateImageReferenceDocument} from '../shared/image-reference-mentions';
 import {getImageInputContract} from '../image-input-contract';
 import {convertDiscoveryCanvas} from '../shared/discovery-canvas-import';
@@ -25,7 +27,7 @@ const catalogPath=()=>path.resolve(process.env.COMMERCE_DISCOVERY_CATALOG||'publ
 const copyBucket='discovery-copies',likeBucket='discovery-likes';
 type CopyMedia={mirror:DiscoveryAsset;asset:Asset};
 type CopyRecord={id:string;owner:string;operationId:string;itemId:string;state:'pending'|'completed';createdAt:number;source:{itemSha256:string;capturedAt:string;sourceUrl:string;generation:unknown};media:CopyMedia[];result:DiscoveryCopyResult;lastError?:string};
-type CanvasReview={id:string;owner:string;operationId:string;itemId:string;item:DiscoveryItem;itemSha256:string;createdAt:number;ids:DiscoveryCanvasIds;assetMap:DiscoveryOwnedAssetMap;mirrorIssues:unknown[];canvasId?:string;state?:'pending'|'completed';media?:CopyMedia[];graph?:CanvasGraph|null;importReview?:CanvasImportReview;certification?:MaterializedCanvasCertification;result?:DiscoveryCopyResult;lastError?:string};
+type CanvasReview={outfitImages?:string[];sourceImageId?:string;id:string;owner:string;operationId:string;itemId:string;item:DiscoveryItem;itemSha256:string;createdAt:number;ids:DiscoveryCanvasIds;assetMap:DiscoveryOwnedAssetMap;mirrorIssues:unknown[];canvasId?:string;state?:'pending'|'completed';media?:CopyMedia[];graph?:CanvasGraph|null;importReview?:CanvasImportReview;certification?:MaterializedCanvasCertification;result?:DiscoveryCopyResult;lastError?:string};
 const copyKey=(owner:string,operationId:string)=>digest(owner+'\0'+operationId);
 
 /** Trusted, local published inventory. No network fallback to the source website. */
@@ -51,9 +53,20 @@ function galleryCover(item:DiscoveryItem) {
  const node = nodes.find(row=>row?.current_payload?.asset_ref===source.assetRef);
  const preview = item.assets.find(asset=>asset.url===node?.current_payload?.preview_url && asset.mimeType.startsWith('image/'))
   ?? item.assets.find(asset=>asset.kind==='thumbnail' && asset.mimeType.startsWith('image/'));
- return {coverUrl:preview?.url||'',coverWidth:preview?.width,coverHeight:preview?.height};
+ return {videoCover:source.mimeType.startsWith('video/'),coverUrl:preview?.url||'',coverWidth:preview?.width,coverHeight:preview?.height};
 }
-export async function discoveryHome(owner?:string,cardsOnly=false){const catalog=await discoveryCatalog(),likedIds=owner?list<{itemId:string;liked:boolean}>(likeBucket,owner).filter(row=>row.liked&&catalog.items.some(item=>item.id===row.itemId)).map(row=>row.itemId):[];const order=catalog.homeOrder||catalog.order,homeIds=new Set(Object.values(order).flat());return {...catalog,items:catalog.items.filter(item=>homeIds.has(item.id)).map(item=>cardsOnly?{...item,...galleryCover(item),assets:[],snapshot:{}}:item),order,likedIds:likedIds.filter(id=>homeIds.has(id)),totalAvailable:catalog.items.length};}
+export async function discoveryHome(owner?:string,cardsOnly=false){
+ const catalog=await discoveryCatalog();
+ // The mixed feed is curated. Category tabs, search and saved items need every
+ // published card, but never the full asset lists or draft snapshots up front.
+ const order=cardsOnly?catalog.order:(catalog.homeOrder||catalog.order);
+ const visibleIds=new Set(Object.values(order).flat());
+ const items=catalog.items.filter(item=>visibleIds.has(item.id));
+ const likedIds=owner?list<{itemId:string;liked:boolean}>(likeBucket,owner)
+  .filter(row=>row.liked&&visibleIds.has(row.itemId)).map(row=>row.itemId):[];
+ return {...catalog,order,likedIds,totalAvailable:catalog.items.length,
+  items:cardsOnly?items.map(item=>({...item,...galleryCover(item),assets:[],snapshot:{}})):items};
+}
 export async function discoveryItem(id:string,owner?:string){const item=itemIn(await discoveryCatalog(),id);return {item,liked:isLiked(owner,id)};}
 export async function setDiscoveryLiked(owner:string,id:string,liked:unknown){if(typeof liked!=='boolean')fail('INVALID_LIKE','请明确收藏或取消收藏');const item=itemIn(await discoveryCatalog(),id);return transaction(()=>{const key=digest(owner+'\0'+id),old=get<{liked:boolean}>(likeBucket,key,owner);if(old?.liked!==liked)put(likeBucket,key,owner,{itemId:id,liked,updatedAt:Date.now()});return {itemId:id,liked,sourceLikes:item.sourceLikes,likeCount:item.sourceLikes+(liked?1:0)};});}
 
@@ -107,7 +120,7 @@ function imageVideoDraft(item:DiscoveryItem,owner:string):{draft:DiscoveryDraft;
   metadata.image_skill_id='default';if(generation.output_format!==undefined){if(!['PNG','JPEG','WEBP'].includes(String(generation.output_format).toUpperCase()))fail('INVALID_GENERATION','案例图片格式不受支持',422);metadata.format=String(generation.output_format).toUpperCase();}
   const slots=getImageInputContract('default').slots.map(s=>s.id),instances=refs.map(r=>({instanceId:r.instanceId,assetId:r.assetId,slot:r.slot,name:r.name}));metadata.imageReferenceDocument=validateImageReferenceDocument(createImageReferenceDocument(prompt,instances,slots),prompt,instances,slots,{allowUnresolved:false});
  }else{
-  if(generation.duration_seconds!==undefined){if(typeof generation.duration_seconds!=='number'||!Number.isFinite(generation.duration_seconds)||generation.duration_seconds<1||generation.duration_seconds>60)fail('INVALID_GENERATION','案例视频时长无效',422);metadata.duration=generation.duration_seconds;}
+  if(generation.duration_seconds!==undefined){if(typeof generation.duration_seconds!=='number'||!Number.isFinite(generation.duration_seconds)||generation.duration_seconds<1||generation.duration_seconds>COMMERCE_VIDEO_MAX_TOTAL_DURATION)fail('INVALID_GENERATION','案例视频时长无效',422);metadata.duration=generation.duration_seconds;}
   if(generation.generate_audio!==undefined){if(typeof generation.generate_audio!=='boolean')fail('INVALID_GENERATION','案例声音开关无效',422);metadata.generate_audio=generation.generate_audio;}
  }
  return {draft:{title:item.title.slice(0,160),context_type:item.kind,prompt_text:prompt,metadata_json:metadata,reference_elements_json:refs},media};
@@ -115,53 +128,76 @@ function imageVideoDraft(item:DiscoveryItem,owner:string):{draft:DiscoveryDraft;
 function viewResult(record:CopyRecord):DiscoveryCopyResult{const result=structuredClone(record.result);if(result.kind!=='canvas')result.draft.reference_elements_json=result.draft.reference_elements_json.map(ref=>({...ref,available:readAsset(ref.assetId,record.owner)?.sha256===ref.sha256}));return result;}
 
 /** Saves either a byte-pinned materialized snapshot or a fail-closed review copy. */
-async function copyCanvasReview(owner:string,item:DiscoveryItem,operationId:string):Promise<DiscoveryCopyResult> {
+async function copyCanvasReview(owner:string,item:DiscoveryItem,operationId:string,sourceImageId?:string,outfitImages?:string[]):Promise<DiscoveryCopyResult> {
+ const replacement=sourceImageId?readAsset(uuid(sourceImageId),owner):undefined;
+ if(outfitImages){
+  for(const id of outfitImages){
+   const asset=readAsset(id,owner);
+   if(!asset||asset.temporary||!asset.type.startsWith('image/'))fail('SOURCE_IMAGE_REQUIRED','请选择当前账号已保存的服装参考图',422);
+   await assertAssetIntegrity(asset);
+  }
+ }else if(item.id===outfitTemplateId){
+  if(!replacement||replacement.temporary||!replacement.type.startsWith('image/'))fail('SOURCE_IMAGE_REQUIRED','请先选择一张自己的服装参考图',422);
+  await assertAssetIntegrity(replacement);
+ }else if(sourceImageId)fail('SOURCE_IMAGE_UNEXPECTED','当前案例无需补充图片',422);
  const key=copyKey(owner,operationId),record=transaction(()=>{
   if(get<CopyRecord>(copyBucket,key,owner))fail('COPY_ID_CONFLICT','同一个操作号不能复制不同案例',409);
   const old=get<CanvasReview>('discovery-canvas-reviews',key,owner);
   if(old&&old.itemId!==item.id)fail('COPY_ID_CONFLICT','同一个操作号不能复制不同案例',409);
-  if(old?.canvasId&&(old.importReview||old.certification)&&old.result)return old;
+  if(old?.canvasId&&(old.sourceImageId!==sourceImageId||JSON.stringify(old.outfitImages)!==JSON.stringify(outfitImages)))fail('COPY_ID_CONFLICT','参考图已更换，请重新发起复制',409);
+  if(old?.canvasId&&(old.importReview||old.certification||old.outfitImages)&&old.result)return old;
   // An old 422 reservation is upgraded using its frozen source, not today's catalog.
   const source=old?.item||item,ids:DiscoveryCanvasIds=old?.ids||{nodes:{},edges:{},groups:{}},assetMap:DiscoveryOwnedAssetMap={},mirrorIssues:CanvasImportReview['issues']=[],media:CopyMedia[]=[];
   for(const group of ['nodes','edges','groups'] as const){const values=source.snapshot[group];if(Array.isArray(values))for(const raw of values)if(raw&&typeof raw==='object'&&typeof raw.local_id==='string')ids[group][raw.local_id]||=randomUUID();}
+  // Copy only what the editable graph consumes. Example results stay in preview.
+  const draftRefs=outfitImages?new Set(['asset_0','asset_1',...(!outfitImages.length?['asset_2','asset_3','asset_4','asset_5','asset_6']:[])]):null;
   for(const asset of source.assets)try{
+   if(draftRefs&&!draftRefs.has(asset.assetRef))continue;
    const mirror=checkedDiscoveryMirror(asset);if(assetMap[asset.assetRef])throw new DiscoveryError('DUPLICATE_ASSET_REF','重复的公开素材标识');
    const id=old?.assetMap?.[asset.assetRef]?.id||randomUUID();assetMap[asset.assetRef]={id,kind:mirror.mediaKind};
    media.push({mirror,asset:{id,owner,name:String(mirror.name||asset.assetRef).slice(0,160),type:mirror.mimeType,size:mirror.bytes,sha256:mirror.sha256,createdAt:old?.createdAt||Date.now(),source:'upload'}});
   }catch(e){mirrorIssues.push({severity:'fatal',code:e instanceof DiscoveryError?e.code:'INVALID_MIRROR',path:'assets.'+asset.assetRef,message:e instanceof Error?e.message:'镜像信息无效'});}
   if(media.reduce((sum,m)=>sum+m.asset.size,0)>512*1024*1024)mirrorIssues.push({severity:'fatal',code:'COPY_CAPACITY_EXCEEDED',path:'assets',message:'素材超过单次复制容量，原图仅供审查；没有截断图或复制部分素材。'});
   const converted=convertDiscoveryCanvas(source.snapshot,{assetMap,ids}),representationReady=converted.ok&&!mirrorIssues.length,canvasId=randomUUID(),createdAt=old?.createdAt||Date.now(),sourceSha256=old?.itemSha256||digest(JSON.stringify(source));
-  const certified=representationReady?certifyMaterializedCanvas(source,sourceSha256,converted,assetMap,createdAt):null;
+  if(replacement)assetMap[outfitSourceRef]={id:replacement.id,kind:'image'};
+  const draft=outfitImages&&!mirrorIssues.length?createOutfitDraft(source,sourceSha256,assetMap,outfitImages):null;
+  if(outfitImages&&!draft)fail('COPY_INCOMPLETE','服装分镜案例已变化或缺少素材，请刷新后再试。',422);
+  const certified=draft||mirrorIssues.length?null:certifyMaterializedCanvas(source,sourceSha256,converted,assetMap,createdAt)
+    ??projectCanvasMaterials(source,sourceSha256,converted,ids,assetMap,createdAt);
+  if(replacement&&!certified)fail('COPY_INCOMPLETE','服装案例的素材发生变化，请重新打开案例。',422);
   const issues:CanvasImportReview['issues']=[...mirrorIssues,...converted.issues,...(certified?[]:[{severity:'execution' as const,code:'DISCOVERY_CANVAS_EXECUTION_NOT_ADAPTED',path:'canvas',message:'待适配画布审查副本：原图已保留，执行语义尚未适配；不能运行、复制或分享。'}])];
   const preview:DiscoveryItem={id:source.id,kind:'canvas',title:source.title,description:source.description||'',coverUrl:'',sourceLikes:0,sourcePublishedAt:source.sourcePublishedAt||'',sourceUrl:'',capturedAt:source.capturedAt,assets:source.assets.map(a=>({assetRef:a.assetRef,kind:a.kind,role:a.role,name:a.name,mimeType:a.mimeType,url:a.url,sha256:a.sha256,bytes:a.bytes,width:a.width,height:a.height,duration:a.duration,sourceUrl:''})),snapshot:converted.sourceSnapshot as Record<string,unknown>};
-  const importReview:CanvasImportReview|undefined=certified?undefined:{schemaVersion:1,status:'review-required',sourceItemId:source.id,sourceSha256,createdAt,representationReady,executionReady:false,issues,migration:converted.migration,preview};
-  const result:DiscoveryCopyResult=certified?{operationId,itemId:item.id,status:'completed',kind:'canvas',canvasId,executionReady:true,executionMode:'materialized-snapshot',warnings:['已复制为可执行素材快照：节点、连线、分组和已有输出均已转为本账号素材。','该快照零付费执行且不会派发模型；隐藏提示词、模型映射与重新生成能力仍未认证。']}:{operationId,itemId:item.id,status:'completed',kind:'canvas',canvasId,executionReady:false,executionMode:'review-required',warnings:['已保存为待适配画布，可重开审查原图与问题；当前不能运行、复制或分享。',representationReady?'完整本地图结构已保留，执行仍未适配。':'原始图已完整保留；本地图结构尚有缺口，没有创建空白可执行画布。']};
-  const value:CanvasReview={id:key,owner,operationId,itemId:item.id,item:source,itemSha256:sourceSha256,createdAt,ids,assetMap,mirrorIssues,canvasId,state:'pending',media:representationReady?media:[],graph:certified?.graph||(representationReady?converted.graph:null),...(importReview?{importReview}:{}),...(certified?{certification:certified.certification}:{}),result};
+  const importReview:CanvasImportReview|undefined=certified||draft?undefined:{schemaVersion:1,status:'review-required',sourceItemId:source.id,sourceSha256,createdAt,representationReady,executionReady:false,issues,migration:converted.migration,preview};
+  const result:DiscoveryCopyResult=draft?{operationId,itemId:item.id,status:'completed',kind:'canvas',canvasId,executionReady:true,executionMode:'editable-storyboard',warnings:[outfitImages?.length?'服装已替换。请核对脚本和分镜，运行前会显示费用。':'已创建示例画布。先换服装图，再核对脚本与分镜。']}:certified?{operationId,itemId:item.id,status:'completed',kind:'canvas',canvasId,executionReady:true,executionMode:'materialized-snapshot',warnings:['已复制到我的画布，可替换素材或添加创作节点。']}:{operationId,itemId:item.id,status:'completed',kind:'canvas',canvasId,executionReady:false,executionMode:'review-required',warnings:['此案例的素材不完整，已保存为只读预览。']};
+  const value:CanvasReview={id:key,owner,outfitImages,sourceImageId,operationId,itemId:item.id,item:source,itemSha256:sourceSha256,createdAt,ids,assetMap,mirrorIssues,canvasId,state:'pending',media:certified||representationReady||draft?media:[],graph:draft||certified?.graph||(representationReady?converted.graph:null),...(importReview?{importReview}:{}),...(certified?{certification:certified.certification}:{}),result};
   put('discovery-canvas-reviews',key,owner,value);return value;
  });
  if(record.state==='completed'){if(!get('canvases',record.canvasId!,owner))fail('COPY_DELETED','原审查副本已删除，同一操作不会重建；请发起新复制',410);return record.result!;}
  try{
   return materializeAssets(owner,record.media!.map(media=>({asset:media.asset,loadBytes:()=>mirrorBytes(media.mirror)})),tx=>{
-   const current=get<CanvasReview>('discovery-canvas-reviews',key,owner);if(!current?.canvasId||(!current.importReview&&!current.certification)||!current.result)fail('COPY_NOT_FOUND','画布复制预约不存在，请保留原操作号核对',409);
+   const current=get<CanvasReview>('discovery-canvas-reviews',key,owner);if(!current?.canvasId||(!current.importReview&&!current.certification&&!(current.outfitImages&&current.graph))||!current.result)fail('COPY_NOT_FOUND','画布复制预约不存在，请保留原操作号核对',409);
    if(current.state==='completed'){tx.skip();if(!get('canvases',current.canvasId,owner))fail('COPY_DELETED','原审查副本已删除，同一操作不会重建',410);return current.result;}
    tx.commit();
    if(current.importReview)registerCanvasImportReview(owner,current.canvasId,current.importReview,Object.values(current.ids.nodes));
    const graph=current.graph||{nodes:[],edges:[],groups:[],viewport:{x:0,y:0,zoom:1}};
-   saveCanvasWithinTransaction(owner,{id:current.canvasId,ownerId:owner,expectedRevision:0,title:current.item.title+(current.certification?' · 素材快照':' · 待适配审查'),...graph});
+   saveCanvasWithinTransaction(owner,{id:current.canvasId,ownerId:owner,expectedRevision:0,title:current.item.title+(current.importReview?' · 只读':''),...graph});
    if(current.certification)registerMaterializedCanvasCertification(owner,current.canvasId,current.certification);
    current.state='completed';delete current.lastError;put('discovery-canvas-reviews',key,owner,current);
-   put('discovery-canvas-review-results',key,owner,{itemId:current.itemId,operationId,canvasId:current.canvasId,itemSha256:current.itemSha256,checkedAt:Date.now(),executionReady:!!current.certification,executionMode:current.certification?.executionMode||'review-required',regenerationReady:current.certification?.regenerationReady||false,representationReady:current.certification?true:current.importReview!.representationReady,issues:current.importReview?.issues||[],sourceIssueCounts:current.certification?.sourceIssueCounts,migration:current.importReview?.migration,sourceSnapshot:current.importReview?.preview.snapshot});
+   put('discovery-canvas-review-results',key,owner,{itemId:current.itemId,operationId,canvasId:current.canvasId,itemSha256:current.itemSha256,checkedAt:Date.now(),executionReady:!!current.certification||!!current.outfitImages,executionMode:current.outfitImages?'editable-storyboard':current.certification?.executionMode||'review-required',regenerationReady:!!current.outfitImages,representationReady:current.importReview?.representationReady??true,issues:current.importReview?.issues||[],sourceIssueCounts:current.certification?.sourceIssueCounts,migration:current.importReview?.migration,sourceSnapshot:current.importReview?.preview.snapshot});
    return current.result;
   });
  }catch(e){transaction(()=>{const current=get<CanvasReview>('discovery-canvas-reviews',key,owner);if(current?.state==='pending'){current.lastError=e instanceof DiscoveryError?e.code:'COPY_MEDIA_FAILED';put('discovery-canvas-reviews',key,owner,current);}});if(e instanceof DiscoveryError)throw e;return fail('COPY_MEDIA_FAILED','审查副本尚未保存完整，请重试继续同一次操作',503);}
 }
 
 /** Reservation survives restart. Media becomes owned only with the completed draft transaction. */
-export async function copyDiscoveryItem(owner:string,itemId:string,operationId:string):Promise<DiscoveryCopyResult>{
+export async function copyDiscoveryItem(owner:string,itemId:string,operationId:string,sourceImageId?:string,images?:unknown):Promise<DiscoveryCopyResult>{
+ if(images!==undefined&&(itemId!==outfitTemplateId||sourceImageId!==undefined||!Array.isArray(images)||images.length>5||new Set(images).size!==images.length))
+  fail('INVALID_OUTFIT','服装分镜支持 1–5 张不同的服装图，也可直接使用示例。',422);
+ const outfitImages=Array.isArray(images)?images.map(uuid):undefined;
  uuid(itemId);uuid(operationId);const key=copyKey(owner,operationId);let reservation=get<CopyRecord>(copyBucket,key,owner);
  if(reservation&&reservation.itemId!==itemId)fail('COPY_ID_CONFLICT','同一个操作号不能复制不同案例',409);
- const review=get<CanvasReview>('discovery-canvas-reviews',key,owner);if(review){if(review.itemId!==itemId)fail('COPY_ID_CONFLICT','同一个操作号不能复制不同案例',409);return copyCanvasReview(owner,review.item,operationId);}
- if(!reservation){const item=itemIn(await discoveryCatalog(),itemId);if(item.kind==='canvas')return copyCanvasReview(owner,item,operationId);reservation=transaction(()=>{const current=get<CopyRecord>(copyBucket,key,owner);if(current){if(current.itemId!==itemId)fail('COPY_ID_CONFLICT','同一个操作号不能复制不同案例',409);return current;}if(get<CanvasReview>('discovery-canvas-reviews',key,owner))fail('COPY_ID_CONFLICT','同一个操作号不能复制不同案例',409);const {draft,media}=imageVideoDraft(item,owner);const result:DiscoveryCopyResult={operationId,itemId,status:'completed',kind:item.kind as 'image'|'video',draft};const value:CopyRecord={id:key,owner,operationId,itemId,state:'pending',createdAt:Date.now(),source:{itemSha256:digest(JSON.stringify(item)),capturedAt:item.capturedAt,sourceUrl:item.sourceUrl,generation:item.snapshot.generation},media,result};put(copyBucket,key,owner,value);return value;});}
+ const review=get<CanvasReview>('discovery-canvas-reviews',key,owner);if(review){if(review.itemId!==itemId)fail('COPY_ID_CONFLICT','同一个操作号不能复制不同案例',409);return copyCanvasReview(owner,review.item,operationId,sourceImageId,outfitImages);}
+ if(!reservation){const item=itemIn(await discoveryCatalog(),itemId);if(item.kind==='canvas')return copyCanvasReview(owner,item,operationId,sourceImageId,outfitImages);reservation=transaction(()=>{const current=get<CopyRecord>(copyBucket,key,owner);if(current){if(current.itemId!==itemId)fail('COPY_ID_CONFLICT','同一个操作号不能复制不同案例',409);return current;}if(get<CanvasReview>('discovery-canvas-reviews',key,owner))fail('COPY_ID_CONFLICT','同一个操作号不能复制不同案例',409);const {draft,media}=imageVideoDraft(item,owner);const result:DiscoveryCopyResult={operationId,itemId,status:'completed',kind:item.kind as 'image'|'video',draft};const value:CopyRecord={id:key,owner,operationId,itemId,state:'pending',createdAt:Date.now(),source:{itemSha256:digest(JSON.stringify(item)),capturedAt:item.capturedAt,sourceUrl:item.sourceUrl,generation:item.snapshot.generation},media,result};put(copyBucket,key,owner,value);return value;});}
  if(reservation.state==='completed')return viewResult(reservation);
  try{
   return materializeAssets(owner,reservation.media.map(media=>({asset:media.asset,loadBytes:()=>mirrorBytes(media.mirror)})),tx=>{const current=get<CopyRecord>(copyBucket,key,owner);if(!current)fail('COPY_NOT_FOUND','复制记录不存在，请保留原操作号重试',409);if(current.state==='completed'){tx.skip();return viewResult(current);}

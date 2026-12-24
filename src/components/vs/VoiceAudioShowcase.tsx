@@ -170,90 +170,92 @@ export default function VoiceAudioShowcase({ applied, busy, voicePreviewActive, 
     return (
       <article key={scene.id} className="vs-audio-scene-card" data-scene={scene.id} data-video={Boolean(video)}
         data-selected={selected} data-playing={spinning || playingVideo === scene.id}>
-        {video && videoFile ? <div className="vs-scene-video-stage">
-          <video key={videoFile} controls playsInline preload={videoVariants[scene.id] ? 'metadata' : 'none'} poster={seedAudioPreviewDirectory + video.poster}
-            aria-label={scene.title + '视频示例'}
-            onLoadedMetadata={event => {
-              const current = event.currentTarget;
-              const resume = resumeVideo.current;
-              // Some browsers accept an MP4 container but can decode only its
-              // audio track. A successful play promise is not proof of video.
-              if (!current.videoWidth && fallbackVideoFile && !current.currentSrc.endsWith('.webm')) {
-                const sameResume = resume?.id === scene.id && resume.file === videoFile;
-                resumeVideo.current = {
-                  id: scene.id, file: videoFile,
-                  seconds: sameResume ? resume.seconds : current.currentTime,
-                  playing: sameResume ? resume.playing : !current.paused,
-                };
-                current.src = seedAudioPreviewDirectory + fallbackVideoFile;
-                current.load();
-                return;
-              }
-              if (resume?.id !== scene.id || resume.file !== videoFile) return;
-              resumeVideo.current = null;
-              current.currentTime = Math.min(resume.seconds, Math.max(0, current.duration - .05));
-              if (resume.playing) void current.play().catch((error: unknown) => {
-                if (error instanceof DOMException && error.name === 'AbortError') return;
-                setLoadingVideo(null); setFailed(scene.id);
-              });
-            }}
-            onPlay={event => {
-              const current = event.currentTarget;
-              if (videoPlayer.current !== current) videoPlayer.current?.pause();
-              videoPlayer.current = current;
-              pausePreview();
-              setFailed(null);
-              setPlayingVideo(scene.id);
-              onStartPreview();
-            }}
-            onWaiting={() => setLoadingVideo(scene.id)}
-            onPlaying={() => { setLoadingVideo(null); setFailed(null); setPlayingVideo(scene.id); }}
-            onPause={event => { if (videoPlayer.current === event.currentTarget) { setPlayingVideo(null); setLoadingVideo(null); } }}
-            onEnded={event => { if (videoPlayer.current === event.currentTarget) { setPlayingVideo(null); setLoadingVideo(null); } }}
-            onError={event => {
-              // A rejected source can fall through to the next format. Only
-              // a video-level error or the final source means playback failed.
-              if (event.target !== event.currentTarget) return;
-              setFailed(scene.id);
-              setLoadingVideo(null);
-              if (videoPlayer.current === event.currentTarget) setPlayingVideo(null);
-            }}>
-            <source src={seedAudioPreviewDirectory + videoFile} type="video/mp4"
+        {video && videoFile ? <>
+          <div className="vs-scene-video-stage">
+            <video key={videoFile} controls playsInline preload={videoVariants[scene.id] ? 'metadata' : 'none'} poster={seedAudioPreviewDirectory + video.poster}
+              aria-label={scene.title + '视频示例'}
+              onLoadedMetadata={event => {
+                const current = event.currentTarget;
+                const resume = resumeVideo.current;
+                // Some browsers accept an MP4 container but can decode only its
+                // audio track. A successful play promise is not proof of video.
+                if (!current.videoWidth && fallbackVideoFile && !current.currentSrc.endsWith('.webm')) {
+                  const sameResume = resume?.id === scene.id && resume.file === videoFile;
+                  resumeVideo.current = {
+                    id: scene.id, file: videoFile,
+                    seconds: sameResume ? resume.seconds : current.currentTime,
+                    playing: sameResume ? resume.playing : !current.paused,
+                  };
+                  current.src = seedAudioPreviewDirectory + fallbackVideoFile;
+                  current.load();
+                  return;
+                }
+                if (resume?.id !== scene.id || resume.file !== videoFile) return;
+                resumeVideo.current = null;
+                current.currentTime = Math.min(resume.seconds, Math.max(0, current.duration - .05));
+                if (resume.playing) void current.play().catch((error: unknown) => {
+                  if (error instanceof DOMException && error.name === 'AbortError') return;
+                  setLoadingVideo(null); setFailed(scene.id);
+                });
+              }}
+              onPlay={event => {
+                const current = event.currentTarget;
+                if (videoPlayer.current !== current) videoPlayer.current?.pause();
+                videoPlayer.current = current;
+                pausePreview();
+                setFailed(null);
+                setPlayingVideo(scene.id);
+                onStartPreview();
+              }}
+              onWaiting={() => setLoadingVideo(scene.id)}
+              onPlaying={() => { setLoadingVideo(null); setFailed(null); setPlayingVideo(scene.id); }}
+              onPause={event => { if (videoPlayer.current === event.currentTarget) { setPlayingVideo(null); setLoadingVideo(null); } }}
+              onEnded={event => { if (videoPlayer.current === event.currentTarget) { setPlayingVideo(null); setLoadingVideo(null); } }}
               onError={event => {
-                if (fallbackVideoFile) return;
-                (event.currentTarget.parentElement as HTMLVideoElement).pause();
-                setLoadingVideo(null); setFailed(scene.id);
-                setPlayingVideo(current => current === scene.id ? null : current);
-              }} />
-            {fallbackVideoFile && <source src={seedAudioPreviewDirectory + fallbackVideoFile} type="video/webm"
-              onError={event => {
-                (event.currentTarget.parentElement as HTMLVideoElement).pause();
-                setLoadingVideo(null); setFailed(scene.id);
-                setPlayingVideo(current => current === scene.id ? null : current);
-              }} />}
-            {videoCaption && <track kind="captions" label="字幕" srcLang={captionLanguage}
-              src={seedAudioPreviewDirectory + videoCaption} default />}
-          </video>
-          {playingVideo !== scene.id && <button type="button" className="vs-scene-video-play" aria-label={'播放视频 ' + scene.title}
-            onClick={event => {
-              const current = event.currentTarget.closest('.vs-scene-video-stage')?.querySelector('video');
-              if (!current) return;
-              setFailed(null);
-              setLoadingVideo(scene.id);
-              if (current.error || failed === scene.id) current.load();
-              void current.play().catch((error: unknown) => {
-                if (error instanceof DOMException && error.name === 'AbortError') return;
-                setLoadingVideo(null); setFailed(scene.id);
-              });
-            }}><span className="vs-scene-video-play-icon"><Play size={24} fill="currentColor" aria-hidden="true" /></span></button>}
-          {loadingVideo === scene.id && <span className="vs-scene-video-status" role="status"><LoaderCircle size={16} aria-hidden="true" />正在加载视频</span>}
-          {media && scene.silentPreview && <span className="vs-scene-video-status">无声原片 · 做同款可配音</span>}
-          {failed === scene.id && <span className="vs-scene-video-status" role="alert">播放失败，点击画面重试</span>}
+                // A rejected source can fall through to the next format. Only
+                // a video-level error or the final source means playback failed.
+                if (event.target !== event.currentTarget) return;
+                setFailed(scene.id);
+                setLoadingVideo(null);
+                if (videoPlayer.current === event.currentTarget) setPlayingVideo(null);
+              }}>
+              <source src={seedAudioPreviewDirectory + videoFile} type="video/mp4"
+                onError={event => {
+                  if (fallbackVideoFile) return;
+                  (event.currentTarget.parentElement as HTMLVideoElement).pause();
+                  setLoadingVideo(null); setFailed(scene.id);
+                  setPlayingVideo(current => current === scene.id ? null : current);
+                }} />
+              {fallbackVideoFile && <source src={seedAudioPreviewDirectory + fallbackVideoFile} type="video/webm"
+                onError={event => {
+                  (event.currentTarget.parentElement as HTMLVideoElement).pause();
+                  setLoadingVideo(null); setFailed(scene.id);
+                  setPlayingVideo(current => current === scene.id ? null : current);
+                }} />}
+              {videoCaption && <track kind="captions" label="字幕" srcLang={captionLanguage}
+                src={seedAudioPreviewDirectory + videoCaption} default />}
+            </video>
+            {playingVideo !== scene.id && <button type="button" className="vs-scene-video-play" aria-label={'播放视频 ' + scene.title}
+              onClick={event => {
+                const current = event.currentTarget.closest('.vs-scene-video-stage')?.querySelector('video');
+                if (!current) return;
+                setFailed(null);
+                setLoadingVideo(scene.id);
+                if (current.error || failed === scene.id) current.load();
+                void current.play().catch((error: unknown) => {
+                  if (error instanceof DOMException && error.name === 'AbortError') return;
+                  setLoadingVideo(null); setFailed(scene.id);
+                });
+              }}><span className="vs-scene-video-play-icon"><Play size={24} fill="currentColor" aria-hidden="true" /></span></button>}
+            {loadingVideo === scene.id && <span className="vs-scene-video-status" role="status"><LoaderCircle size={16} aria-hidden="true" />正在加载视频</span>}
+            {media && scene.silentPreview && <span className="vs-scene-video-status">无声原片 · 做同款可配音</span>}
+            {failed === scene.id && <span className="vs-scene-video-status" role="alert">播放失败，点击画面重试</span>}
+          </div>
           {variants.length > 0 && <div className="vs-scene-language-options" role="group" aria-label={scene.title + '试听语言'}>
             {variants.map(language => <button type="button" key={language} aria-pressed={chosenVariant === language}
               onClick={event => {
                 if (chosenVariant === language || !media) return;
-                const previous = event.currentTarget.closest('.vs-scene-video-stage')?.querySelector('video');
+                const previous = event.currentTarget.closest('article')?.querySelector('video');
                 const nextFile = language === 'original' ? scene.sourceFile
                   : translations.find(variant => variant.language === language)?.file ?? video.file;
                 if (previous && nextFile) {
@@ -265,7 +267,7 @@ export default function VoiceAudioShowcase({ applied, busy, voicePreviewActive, 
                 setVideoVariants(current => ({ ...current, [scene.id]: language }));
               }}>{language === 'original' ? '原声' : languageLabels.get(language) ?? language}</button>)}
           </div>}
-        </div> : <div className="vs-audio-scene-art">
+        </> : <div className="vs-audio-scene-art">
           <div className="vs-audio-scene-disc" aria-hidden="true">
             {scene.cover ? <Cover cover={scene.cover} /> : <Illustration size={48} strokeWidth={1.25} />}
           </div>
@@ -325,6 +327,7 @@ export default function VoiceAudioShowcase({ applied, busy, voicePreviewActive, 
       <header className="vs-audio-showcase-head">
         <div>
           <h2 id="voice-audio-showcase-title">声音场景模板</h2>
+          <p>{mode === 'describe' ? '先试听效果，再点「做同款」载入台词和预设音色。可修改每个角色的台词，确认费用后点生成。' : '选择做同款后，核对源素材与任务要求，再确认生成。'}</p>
         </div>
       </header>
       <div className="vs-audio-template-types" role="group" aria-label="场景模板类型">

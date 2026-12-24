@@ -1,5 +1,6 @@
 import { NativeOwnedMediaRefSchema } from "@/lib/native-main-media-contract";
 import "server-only";
+import { dispatchSpec } from "@/lib/provider-dispatch-queue";
 
 import { createHash } from "node:crypto";
 import { parseGeneratedImageReferenceUri } from "@/lib/generated-image-reference";
@@ -79,6 +80,7 @@ export type ReserveVideoTaskInput = {
   billingExempt: boolean;
   providerTaskId?: string;
   dispatch?: DigitalDispatchInput;
+  workspacePayload?: string;
   task: {
     taskLabel?: unknown;
     batchId?: unknown;
@@ -358,7 +360,15 @@ export async function reserveVideoGenerationTask(
     p_duration_seconds: input.task.durationSeconds,
     p_content_url: typeof input.task.contentUrl === "string" ? input.task.contentUrl : null,
   };
-  const { data, error } = input.price.tokenQuote
+  const { data, error } = input.workspacePayload
+    ? await db.rpc("enqueue_workspace_video_v1", {
+        p_task: { ...reservationParams, queue_upstream: dispatchSpec({
+          memberId: input.userId, channel: input.routingSnapshot.apiEndpoint,
+          provider: input.routingSnapshot.provider, model: input.routingSnapshot.modelName,
+        }).upstream },
+        p_payload: input.workspacePayload, p_quote: input.price.tokenQuote || null,
+      })
+    : input.price.tokenQuote
     ? await db.rpc("reserve_video_token_task_v1_atomic", {
         p_task: reservationParams,
         p_routing_snapshot: input.routingSnapshot,
@@ -377,6 +387,9 @@ export async function reserveVideoGenerationTask(
 
   if (error) {
     const detail = rpcErrorText(error);
+    if (detail.includes("VIDEO_WORKSPACE_QUEUE_FULL")) {
+      throw new VideoTerminalError("VIDEO_WORKSPACE_QUEUE_FULL", "后台等候队列已满，未提交上游，也未扣费。请稍后重试。", 429, true);
+    }
     if (detail.includes("VIDEO_REFERENCE_ASSET_CLEANUP_IN_PROGRESS")) {
       throw new VideoTerminalError(
         "VIDEO_REFERENCE_ASSET_CLEANUP_IN_PROGRESS",

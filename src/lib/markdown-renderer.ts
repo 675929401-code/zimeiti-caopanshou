@@ -108,6 +108,10 @@ const DOC_BLOCK_LABELS: Record<string, string> = {
 };
 
 const COPY_BLOCK_KEYWORDS = new Set(Object.keys(DOC_BLOCK_LABELS).map((key) => key.toLowerCase()));
+const COPY_BLOCK_HEADER = new RegExp(
+  `^:::(${[...COPY_BLOCK_KEYWORDS].join("|")})(?:[ \\t]+([^\\n]*))?[ \\t]*\\n`,
+  "imu",
+);
 
 function isCopyBlockFragment(rawMarkdown: string): boolean {
   const text = rawMarkdown.trim();
@@ -300,7 +304,7 @@ function splitByCodeBlocks(text: string): CodeSegment[] {
 
   while (remaining.length > 0) {
     // 优先检测 :::keyword 文档容器（比 ``` 更早匹配）
-    const copyMatch = remaining.match(/^:::([\w\u4e00-\u9fff]+)(?:\s+(.*))?\s*\n/m);
+    const copyMatch = remaining.match(COPY_BLOCK_HEADER);
     const copyStartIdx = copyMatch ? (copyMatch.index ?? -1) : -1;
     // CommonMark 规范：代码围栏必须位于行首（最多3个空格缩进）
     // 如果 ``` 出现在行内（前面有非空白字符），则不是围栏，是行内代码
@@ -332,23 +336,14 @@ function splitByCodeBlocks(text: string): CodeSegment[] {
       }
 
       const copyKeyword = copyMatch![1];
-      if (!COPY_BLOCK_KEYWORDS.has(copyKeyword.toLowerCase())) {
-        if (remaining.trim()) {
-          segments.push({ type: 'text', content: remaining });
-        }
-        break;
-      }
       const copyTitle = copyMatch![2]?.trim() || DOC_BLOCK_LABELS[copyKeyword] || copyKeyword;
       const afterHeader = remaining.substring(copyStartIdx! + copyMatch![0].length);
       // 只匹配独立的 ::: 闭合行，排除 :::keyword 开头的行（防止误闭合）
-      const closeMatch = afterHeader.match(/\n:::(?![\w\u4e00-\u9fff])/);
-      const closeIdx = closeMatch ? closeMatch.index! : -1;
-
-      if (closeIdx !== -1) {
-        // 闭合 :::keyword 块
-        const copyContent = afterHeader.substring(0, closeIdx);
+      const closeMatch = /^:::[ \t]*(?:\n|$)/mu.exec(afterHeader);
+      if (closeMatch) {
+        const copyContent = afterHeader.slice(0, closeMatch.index).replace(/\n$/u, '');
         segments.push({ type: 'closed-copy', content: copyContent, copyTitle, copyKeyword });
-        remaining = afterHeader.substring(closeIdx + 4); // skip \n:::
+        remaining = afterHeader.slice(closeMatch.index + closeMatch[0].length);
       } else {
         // 未闭合 :::keyword 块
         segments.push({ type: 'open-copy', content: afterHeader, copyTitle, copyKeyword });
@@ -477,6 +472,7 @@ function rememberStreamingState(streamKey: string, state: StreamingRenderState):
  */
 export function renderStreamingText(text: string, streamKey = DEFAULT_STREAM_KEY): string {
   const previous = streamingRenderStates.get(streamKey);
+  if (previous?.text === text) return previous.result;
 
   if (previous && text.length > previous.text.length && text.startsWith(previous.text)) {
     const isInsideOpenBlock = previous.lastSegmentType === 'open-code' || previous.lastSegmentType === 'open-copy';

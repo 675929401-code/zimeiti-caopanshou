@@ -42,7 +42,7 @@ type PublicationRecord = {
 const PUBLICATION_TABLE = 'commerce_home_catalog_publications';
 const HISTORY_PAGE_SIZE = 20;
 
-const QUICK_TOOL_ICONS = ['canvas', 'editor', 'enhance', 'watermark', 'subtitle', 'character'];
+const QUICK_TOOL_ICONS = ['canvas', 'editor', 'enhance', 'watermark', 'subtitle', 'character', 'digital-human'];
 const BASELINE_KEYS: Record<HomeCatalogKind, readonly string[]> = {
   scenario: SCENARIOS.map((item) => item.id),
   image_skill: IMAGE_SKILLS.map((item) => item.id),

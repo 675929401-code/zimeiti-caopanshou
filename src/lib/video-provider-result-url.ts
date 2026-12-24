@@ -123,8 +123,29 @@ export function trustedVideoProviderResultHostname(
   } catch {
     endpointHostname = "";
   }
+  if (protocolType === "secure_skill_doubao_seedance" && endpointHostname === "token.secure-skill.com"
+    && /\.mp4$/i.test(parsed.pathname)) {
+    allowed.add("ark-acg-ap-southeast-1.tos-ap-southeast-1.volces.com");
+  }
+  if (protocolType === "secure_skill_doubao_seedance" && endpointHostname === "ark.cn-beijing.volces.com"
+    && /\.mp4$/i.test(parsed.pathname)) {
+    allowed.add("ark-acg-cn-beijing.tos-cn-beijing.volces.com");
+  }
+  // Retalk delivers expiring OSS links. Only its observed bucket qualifies
+  // for the existing synthetic-DNS policy, never an arbitrary OSS tenant.
+  if (protocolType === "dashscope_video_retalk" && endpointHostname === "dashscope.aliyuncs.com"
+    && new URL(String(model.apiEndpoint)).origin === "https://dashscope.aliyuncs.com"
+    && parsed.hostname === "dashscope-7c2c.oss-cn-shanghai.aliyuncs.com"
+    && /\.mp4$/i.test(parsed.pathname)
+    && ["Expires", "OSSAccessKeyId", "Signature"].every(name => parsed.searchParams.get(name))) {
+    allowed.add(parsed.hostname);
+  }
   if (protocolType === "newapi_video" && LCONAI_ENDPOINT_HOSTNAMES.has(endpointHostname)) {
     for (const hostname of LCONAI_RESULT_HOSTNAMES) allowed.add(hostname);
+    if (endpointHostname === "n.lconai.com" && parsed.hostname === endpointHostname
+      && !parsed.search && /^\/v1\/videos\/task_[a-z0-9]{32}\/content$/i.test(parsed.pathname)) {
+      allowed.add(endpointHostname);
+    }
   }
   if (protocolType === "toapis_video" && endpointHostname === "toapis.com") {
     allowed.add("files.toapis.xyz");

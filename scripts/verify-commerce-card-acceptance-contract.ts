@@ -1,3 +1,4 @@
+import {canTrialCardVersion} from '../src/commerce/shared/card-trial-eligibility';
 import assert from 'node:assert/strict';
 import { cardAcceptanceKey, cardContractHash, cardQualityDimensions, currentPassedCardAcceptanceRows, validateCardQualityScorecard } from '../src/commerce/server/card-acceptance';
 import { directorRevisionQualityIssues } from '../src/commerce/server/card-canary';
@@ -35,6 +36,12 @@ const ambiguousPosition={...reply,script:{...reply.script!,productContinuity:['�
 assert.match(directorCanaryQualityIssues(ambiguousPosition).join('；'),/商品一致性/u);
 const ambiguousAppearance={...reply,script:{...reply.script!,setting:'不要改变灯光，人物素颜或淡妆'}};
 assert.match(directorCanaryQualityIssues(ambiguousAppearance).join('；'),/全片设定/u);
+for (const rule of ['不新增商品文字、标识、包装、配件或使用状态。','盘面原有文字随实体保留，不另行突出或改写。']) {
+  assert.deepEqual(directorCanaryQualityIssues({...reply,script:{...reply.script!,productContinuity:[rule]}}),[]);
+}
+for (const rule of ['不透明瓶身或使用玻璃杯','不新增文字但可选平放或改为竖放','不添加配件，使用原杯或者换成玻璃杯','不确定或改为暖光']) {
+  assert.match(directorCanaryQualityIssues({...reply,script:{...reply.script!,productContinuity:[rule]}}).join('；'),/商品一致性/u);
+}
 const overlong={...reply,script:{...reply.script!,shots:[{...reply.script!.shots[0],speech:'主播：这是一段明显超过五秒自然口播上限而且没有给动作留出停顿时间的台词'}]}};
 assert.match(directorCanaryQualityIssues(overlong).join('；'),/口播/u);
 const audioPlaceholders={...reply,script:{...reply.script!,shots:[{...reply.script!.shots[0],speech:'（无台词）',foley:'无'}]}};
@@ -51,4 +58,13 @@ const revisedWithClose={...revised,script:{...revised.script!,conversionClose:'�
 assert.deepEqual(directorRevisionQualityIssues(JSON.stringify(reply),JSON.stringify(revisedWithClose),{shotId:'镜头1｜展示外观',field:'speech',replacement:'主播：查看商品详情'},revisionContext),[]);
 const badClose={...revisedWithClose,script:{...revisedWithClose.script!,conversionClose:'最后口播变成另一个未经指定的句子'}};
 assert.match(directorRevisionQualityIssues(JSON.stringify(reply),JSON.stringify(badClose),{shotId:'镜头1｜展示外观',field:'speech',replacement:'主播：查看商品详情'},revisionContext).join('；'),/转化摘要/u);
-console.log(JSON.stringify({suite:'commerce-card-acceptance-contract',passed:32,networkCalls:0,providerCalls:0,databaseWrites:0}));
+const carried={id:card.id,status:'published',validation_result:{contractTestsPassed:true},test_cases:Array.from({length:3},()=>({status:'passed'}))};
+assert.equal(canTrialCardVersion(carried,[card.id]),true);
+assert.equal(canTrialCardVersion(carried,[]),false);
+assert.equal(canTrialCardVersion(carried,undefined),false);
+assert.equal(canTrialCardVersion({...carried,validation_result:{}},[card.id]),false);
+assert.equal(canTrialCardVersion({...carried,test_cases:carried.test_cases.slice(0,2)},[card.id]),false);
+assert.equal(canTrialCardVersion({...carried,test_cases:[...carried.test_cases,{status:'failed'}]},[card.id]),false);
+for(const status of ['draft','archived','disabled'])assert.equal(canTrialCardVersion({...carried,status},[card.id]),false);
+for(const status of ['pending_validation','validated'])assert.equal(canTrialCardVersion({...carried,status},[]),true);
+console.log(JSON.stringify({suite:'commerce-card-acceptance-contract',passed:49,networkCalls:0,providerCalls:0,databaseWrites:0}));

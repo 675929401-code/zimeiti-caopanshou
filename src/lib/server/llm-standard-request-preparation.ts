@@ -176,10 +176,15 @@ export async function composeLlmRequestMessages(input: Row & RuntimeParameters) 
       const content = typeof msg.content === "string" ? msg.content : JSON.stringify(msg.content ?? "");
       return sum + Math.ceil(content.length / 2);
     }, effectiveSystemPrompt ? Math.ceil(effectiveSystemPrompt.length / 2) : 0);
-    if (agentMaxContextRounds <= 0 && historyMessageCount > FAST_CONTEXT_ROUND_LIMIT * 2) {
+    // The saved high-energy card uses zero to delegate its context window
+    // to the model. A client-supplied id or zero cannot opt another card in.
+    const savedDirector = agentId === STORY_DIRECTOR_HIGH_ENERGY_AGENT_ID && agentRow?.id === agentId;
+    if (!(savedDirector && agentRow.max_context_rounds === 0)
+      && agentMaxContextRounds <= 0 && historyMessageCount > FAST_CONTEXT_ROUND_LIMIT * 2) {
       agentMaxContextRounds = FAST_CONTEXT_ROUND_LIMIT;
     }
-    if (agentMaxContextTokens <= 0 && estimatedInputTokens > FAST_CONTEXT_TOKEN_TRIGGER) {
+    if (!(savedDirector && agentRow.max_context_tokens === 0)
+      && agentMaxContextTokens <= 0 && estimatedInputTokens > FAST_CONTEXT_TOKEN_TRIGGER) {
       agentMaxContextTokens = FAST_CONTEXT_TOKEN_LIMIT;
     }
 

@@ -2,6 +2,9 @@ import { toPublicModelId } from "@/lib/public-model-dto";
 import { classifyVideoProviderError, localVideoTaskFailureMessage } from "@/lib/video-error-policy";
 import { canRetryVideoHistoryTask } from "@/lib/video-history-presentation";
 
+import { videoPlaybackIssue } from "@/lib/video-playback-availability";
+export { videoPlaybackIssue };
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 
@@ -10,6 +13,11 @@ export type StoryboardVideoStatus = "queued" | "running" | "done" | "failed" | "
 export type StoryboardVideoTaskSnapshot = {
   id?: unknown;
   task_id_external?: unknown;
+  client_request_id?: unknown;
+  task_label?: unknown;
+  storage_url?: unknown;
+  video_url?: unknown;
+  storyboard_archive_expires_at?: unknown;
   model_id?: unknown;
   status?: unknown;
   error_message?: unknown;
@@ -32,7 +40,7 @@ type StoryboardDocumentLike = Record<string, unknown> & {
   cards?: unknown;
 };
 
-const completedStatuses = new Set(["completed", "success", "succeeded", "ready"]);
+const completedStatuses = new Set(["completed", "success", "succeeded", "ready", "done"]);
 const failedStatuses = new Set(["failed", "error", "failure", "terminated", "expired", "rejected"]);
 const cancelledStatuses = new Set(["cancelled", "canceled"]);
 const queuedStatuses = new Set(["queued", "pending", "waiting", "submitted", "created", "initializing"]);
@@ -73,8 +81,13 @@ export function findStoryboardVideoTask(
 ): StoryboardVideoTaskSnapshot | undefined {
   const taskId = normalizedString(card.videoTaskId);
   if (!taskId) return undefined;
-  return tasks.find((task) => normalizedString(task.id) === taskId)
-    || tasks.find((task) => normalizedString(task.task_id_external) === taskId && sameTaskModel(card, task));
+  const requestId = normalizedString(card.videoClientRequestId);
+  const compatible = (task: StoryboardVideoTaskSnapshot) => !requestId || !task.client_request_id
+    || normalizedString(task.client_request_id) === requestId;
+  const internal = tasks.find(task => normalizedString(task.id) === taskId);
+  if (internal) return compatible(internal) ? internal : undefined;
+  const matches = tasks.filter(task => normalizedString(task.task_id_external) === taskId && sameTaskModel(card, task) && compatible(task));
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function collectStoryboardVideoTaskIds(
@@ -128,14 +141,16 @@ function applyTerminalState(
   status: "done" | "failed" | "cancelled",
 ) {
   card.videoStatus = status;
+  delete card.videoMonitoringPaused;
   card.videoPollFailures = 0;
   delete card.videoLifecycle;
   delete card.videoLifecycleError;
   if (status === "done") {
     card.videoProgress = 100;
     card.videoRetryable = false;
-    if (task.source_expired_at || task.history_hidden_at) {
-      const message = task.source_expired_at ? "生成已成功，上游视频已确认失效；原任务和账务凭据保留" : "生成已成功，素材已从可见历史移除；原任务和账务凭据保留";
+    const issue = videoPlaybackIssue(task);
+    if (issue) {
+      const message = issue.message;
       card.videoStatusDetail = message;
       card.videoError = message;
       delete card.videoUrl;

@@ -10,6 +10,8 @@ import {
   buildSecureSkillImagePayload,
   SECURE_SKILL_GPT25_SYNC_V2_CONTRACT,
 } from "../src/lib/secure-skill-image-adapter";
+import { doubaoSeedanceResolutions } from "../src/lib/video-doubao-seedance-relay";
+import { SEEDANCE_RELAY_RESOLUTIONS } from "../src/lib/video-seedance-relay";
 import { extractVideoTaskProgress } from "../src/lib/video-adapter";
 
 assert.equal(imagePixelSizeFor("4K", "16:9"), "4096x2304");
@@ -105,17 +107,20 @@ assert.match(thumbnailRoute, /status[^\n]*completed/u);
 assert.match(accountHistorySource, /const visibleTasks = tasks/u);
 assert.doesNotMatch(accountHistorySource, /retentionDays/u);
 
-assert.match(videoModelsRoute, /secure_skill_doubao_seedance"\) return new Set\(\["720p"\]\)/u);
+assert.deepEqual(doubaoSeedanceResolutions("doubao-seedance-2-0-260128"), ["720p"]);
+assert.deepEqual(doubaoSeedanceResolutions("dreamina-seedance-2-0-fast"), ["480p", "720p"]);
+assert.deepEqual(SEEDANCE_RELAY_RESOLUTIONS, ["480p", "720p", "1080p"]);
+assert.match(videoModelsRoute, /secure_skill_doubao_seedance"\) return new Set\(doubaoSeedanceResolutions\(modelName, row\.api_protocol_config\)\)/u);
 assert.match(videoModelsRoute, /secure_skill_enterprise_video" && modelName === "seedance-2\.5"\) return new Set\(\["720p"\]\)/u);
-assert.match(videoModelsRoute, /secure_skill_seedance_video"\) return new Set\(\["480p", "720p"\]\)/u);
+assert.match(videoModelsRoute, /secure_skill_seedance_video"\) return new Set\(SEEDANCE_RELAY_RESOLUTIONS\)/u);
 assert.match(storyboardSource, /imageExactText/u);
 assert.match(storyboardSource, /imageTextLayoutEnabled/u);
 assert.match(storyboardSource, /function hasValidatedImage\(card: WorkbenchCard\) \{[\s\S]{0,220}card\.imageStatus === "done"[\s\S]{0,220}card\.imageValidatedAt/u);
-assert.match(storyboardSource, /if \(!card \|\| !hasValidatedImage\(card\)\) \{ setNotice\("故事板图片尚未真实加载，视频仍处于锁定状态"\); return null; \}/u);
-assert.match(storyboardSource, /if \(card\.imageReferenceState === "stale" \|\| !hasValidatedImage\(card\)\) \{ setNotice\("请先生成并加载当前参考对应的分镜图；本次未提交。"\); return null; \}/u);
+assert.match(storyboardSource, /if \(resolved\.usesStoryboardImage \|\| resolved\.requiresStoryboardImage\) \{\s*if \(card\.imageReferenceState === "stale"\) return [^;]+;\s*if \(!hasValidatedImage\(card\)\) return isImageValidationPending/u);
+assert.match(storyboardSource, /const \w+ = storyboardCardVideoInputIssue\(/u);
 assert.match(storyboardSource, /imageDimensionsMatchAspectRatio\(card\.imageWidth, card\.imageHeight, generatedRatio\)/u);
 assert.ok(/function createCard[\s\S]{0,2000}imageTextLayoutEnabled:\s*false/u.test(storyboardSource), "New storyboard cards must opt out of exact-text composition by default");
-assert.match(storyboardSource, /\.\.\.\(requestSnapshot\.exactText \? \{ coverText: requestSnapshot\.exactText \} : \{\}\)/u);
+assert.match(storyboardSource, /\.\.\.\(recovering && requestSnapshot\.exactText \? \{ coverText: requestSnapshot\.exactText \} : \{\}\)/u);
 assert.doesNotMatch(storyboardSource, /coverText:\s*requestSnapshot\.exactText\s*\|\|\s*""/u);
 assert.match(storyboardSource, /实际图片[^`]+与 \$\{requestSnapshot\.aspectRatio\} 不一致/u);
 

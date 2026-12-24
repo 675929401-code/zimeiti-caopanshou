@@ -18,15 +18,21 @@ export function readStoryboardRecovery(storage: RecoveryStorage, key: string) {
     if (envelope.version !== 1 || envelope.scope !== key || !Number.isFinite(envelope.savedAt)) return null;
     const parsed = StoryboardProjectDocument.safeParse(envelope.run);
     if (!parsed.success) return null;
-    return { run: createStoryboardPersistenceSnapshot(parsed.data), savedAt: envelope.savedAt,
-      baseContentFingerprint: typeof envelope.baseContentFingerprint === "string" && envelope.baseContentFingerprint.length < MAX_BYTES ? envelope.baseContentFingerprint : "" };
+    const baseContentFingerprint = typeof envelope.baseContentFingerprint === "string" && envelope.baseContentFingerprint.length < MAX_BYTES ? envelope.baseContentFingerprint : "";
+    // Compare the validated original before schema defaults and field ordering change on read.
+    const matchesSavedBase = Boolean(baseContentFingerprint) && storyboardRecoveryContentFingerprint(envelope.run) === baseContentFingerprint;
+    return { run: createStoryboardPersistenceSnapshot(parsed.data), savedAt: envelope.savedAt, baseContentFingerprint, matchesSavedBase };
   } catch { return null; }
 }
 export function writeStoryboardRecovery(storage: RecoveryStorage, key: string, run: Parameters<typeof createStoryboardPersistenceSnapshot>[0], baseContentFingerprint = "") {
   const snapshot = createStoryboardPersistenceSnapshot(run);
   const parsed = StoryboardProjectDocument.safeParse(snapshot);
   if (!parsed.success) throw new Error("Invalid workspace recovery snapshot");
-  const raw = JSON.stringify({ version: 1, scope: key, savedAt: Date.now(), baseContentFingerprint, run: snapshot });
+  // Saving projects adds defaults (e.g. chainRevision). Only carry those defaults into
+  // the baseline if the input already matched it. Never rebase an actual offline edit.
+  const savedBase = baseContentFingerprint && storyboardRecoveryContentFingerprint(run) === baseContentFingerprint
+    ? storyboardRecoveryContentFingerprint(snapshot) : baseContentFingerprint;
+  const raw = JSON.stringify({ version: 1, scope: key, savedAt: Date.now(), baseContentFingerprint: savedBase, run: snapshot });
   if (raw.length > MAX_BYTES) throw new Error("Workspace recovery snapshot exceeds storage limit");
   storage.setItem(key, raw);
 }
@@ -105,6 +111,16 @@ export function clearStoryboardWorkspaceRecovery(storage: RecoveryStorage & Pick
   if (remaining.length) storage.setItem(`${scope}:conflict-index`, JSON.stringify({ version: 1, scope, entries: remaining }));
   else storage.removeItem(`${scope}:conflict-index`);
 }
+// A v1 draft can predate mode/revision defaults. Compare the complete persisted
+// documents, including task and media fields, without treating key order as data.
+function conflictDocument(run: Parameters<typeof createStoryboardPersistenceSnapshot>[0]) {
+  const parsed = StoryboardProjectDocument.parse(createStoryboardPersistenceSnapshot(run));
+  return JSON.stringify(createStoryboardPersistenceSnapshot(parsed), (_key, value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+  });
+}
+
 /** Retain bounded indexed sidecars; never overwrite or evict a distinct older draft. */
 export function preserveStoryboardRecoveryConflict<T extends Parameters<typeof createStoryboardPersistenceSnapshot>[0] & { id: string }>(storage: RecoveryStorage, key: string,
   recovery: { run: T; baseContentFingerprint: string; savedAt?: number }, indexScope = key): void {
@@ -117,7 +133,7 @@ export function preserveStoryboardRecoveryConflict<T extends Parameters<typeof c
   const existing = readStoryboardRecovery(storage, sidecarKey);
   if (existing) {
     if (record(existing.run).id !== entry.runId) throw new Error("已有本地冲突稿无法验证，当前恢复内容不会覆盖");
-    if (JSON.stringify(existing.run) !== JSON.stringify(createStoryboardPersistenceSnapshot(recovery.run))) {
+    if (conflictDocument(existing.run) !== conflictDocument(recovery.run)) {
       // Upgrade pre-index sidecars before reporting the occupied slot, so a
       // subsequent alternate-slot save cannot make this original draft vanish.
       if (!indexed) storage.setItem(`${indexScope}:conflict-index`, JSON.stringify({ version: 1, scope: indexScope, entries: [...entries, entry] }));

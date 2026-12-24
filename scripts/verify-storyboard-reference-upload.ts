@@ -1,9 +1,10 @@
+import { resolveStoryboardExecutionMode } from "../src/lib/storyboard-chain-contract";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import { describeReferenceUpload, readReferenceUploadPending, resolveReferenceUpload, writeReferenceUploadPending, type ReferenceUploadPending } from "../src/lib/storyboard-reference-upload";
-import { removeVisualAssetBindings, rollbackVisualAssetMode, unresolvedVisualAssetBindingIds } from "../src/lib/storyboard-visual-asset-binding";
+import { suspendVisualAssetBindings, rollbackVisualAssetMode, unresolvedVisualAssetBindingIds } from "../src/lib/storyboard-visual-asset-binding";
 
 const text = readFileSync("src/components/storyboard-workbench.tsx", "utf8");
 const tree = ts.createSourceFile("main.tsx", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -11,6 +12,7 @@ function actualCallback(name: string, context: Record<string, unknown>) {
   let code = "";
   const visit = (node: ts.Node) => { if (ts.isVariableDeclaration(node) && node.name.getText(tree) === name && node.initializer) code = ts.isCallExpression(node.initializer) ? node.initializer.arguments[0].getText(tree) : node.initializer.getText(tree); ts.forEachChild(node, visit); };
   visit(tree); assert.ok(code, name);
+  if (name === "uploadReferenceImage") context.postReferenceFile = actualCallback("postReferenceFile", { ...context });
   return vm.runInNewContext(ts.transpileModule(`const extracted = ${code}; extracted;`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, context);
 }
 async function main() {
@@ -53,7 +55,7 @@ async function main() {
   const plan = { mode: "selected" as const, assets: [{ id: "slot-1", role: "pet" as const, name: "Pet", description: "", imagePrompt: "", referenceKinds: ["identity" as const], source: { kind: "generated-image-history" as const, assetId: "owned", storageKey: "images/pet.png" } }] };
   const original = { id: "project-1", visualAssetPlan: plan, cards: [{ id: "card-1", order: 1, imageRequestSnapshot: { original: true }, referenceImageUrls: ["https://fixture.example/manual.png", "https://fixture.example/images/pet.png"], visualAssetRefs: [{ assetId: "slot-1", role: "pet" as const, referenceKinds: ["identity" as const], ownedReferenceUrl: "https://fixture.example/images/pet.png", boundReferenceUrl: "https://fixture.example/images/pet.png" }] }] };
   const runRef = { current: original };
-  const context = { contextReadyRef: { current: true }, navigationRef: { current: false }, scopeMountedRef: { current: true }, visualAssetMutationRef: { current: false }, visualAssetGenerationRef: { current: false }, referenceUploadOperationRef: { current: null }, imageSubmissionsRef: { current: new Set() }, videoSubmissionsRef: { current: new Set() }, boardExportLocksRef: { current: new Set() }, userId: "owner", token: "token", imageDownloadOwnerRef: { current: "owner\0token" }, runRef, setRun: () => {}, setVisualAssetSaving: () => {}, setNotice: () => {}, removeVisualAssetBindings, unresolvedVisualAssetBindingIds, rollbackVisualAssetMode, createStoryboardPersistenceSnapshot: (value: unknown) => value, saveStoryboardProject: async () => false };
+  const context = { contextReadyRef: { current: true }, navigationRef: { current: false }, scopeMountedRef: { current: true }, visualAssetMutationRef: { current: false }, visualAssetGenerationRef: { current: false }, referenceUploadOperationRef: { current: null }, imageSubmissionsRef: { current: new Set() }, videoSubmissionsRef: { current: new Set() }, boardExportLocksRef: { current: new Set() }, userId: "owner", token: "token", imageDownloadOwnerRef: { current: "owner\0token" }, runRef, setRun: () => {}, setVisualAssetSaving: () => {}, setNotice: () => {}, suspendVisualAssetBindings, unresolvedVisualAssetBindingIds, rollbackVisualAssetMode, createStoryboardPersistenceSnapshot: (value: unknown) => value, saveStoryboardProject: async () => false };
   const select = actualCallback("selectVisualAssetMode", context);
   assert.equal(await select("off"), false);
   check("actual off callback CAS failure preserves plan/manual/paid snapshot", () => { assert.equal(runRef.current.visualAssetPlan, plan); assert.deepEqual(runRef.current.cards[0], original.cards[0]); });
@@ -61,12 +63,14 @@ async function main() {
   assert.equal(await success("off"), true);
   check("actual off callback only removes auto references", () => { assert.equal(runRef.current.visualAssetPlan.mode, "off"); assert.deepEqual(Array.from(runRef.current.cards[0].referenceImageUrls), ["https://fixture.example/manual.png"]); assert.equal(runRef.current.cards[0].imageRequestSnapshot, original.cards[0].imageRequestSnapshot); });
   let selectedCalls = 0, display = "normal";
-  const displayCallback = actualCallback("changeReferenceDisplayMode", { ...context, setReferenceDisplayMode: (value: string) => { display = value; }, selectVisualAssetMode: async () => { selectedCalls++; return false; } });
+  const displayCallback = actualCallback("changeReferenceDisplayMode", { ...context, arrangeLocked:false, legacyChain:false,
+    setChainStatus:()=>{},chainAuthorizationRef:{current:null},continuousAuthorizationRef:{current:null},batchAuthorizationRef:{current:null},
+    setReferenceDisplayMode: (value: string) => { display = value; }, selectVisualAssetMode: async (mode:string) => { selectedCalls++; return mode === "selected"; } });
   await displayCallback("reference");
-  check("entering role mode is display only with zero binding calls", () => { assert.equal(display, "reference"); assert.equal(selectedCalls, 0); });
+  check("entering role mode saves the selected plan before revealing the editor", () => { assert.equal(display, "reference"); assert.equal(selectedCalls, 1); });
   runRef.current = original;
   await displayCallback("normal");
-  check("failed off CAS does not hide role UI", () => { assert.equal(display, "reference"); assert.equal(selectedCalls, 1); });
+  check("failed off CAS does not hide role UI", () => { assert.equal(display, "reference"); assert.equal(selectedCalls, 2); });
   const tokenOwner = { current: "owner\0token" };
   const tokenMode = actualCallback("selectVisualAssetMode", { ...context, imageDownloadOwnerRef: tokenOwner, saveStoryboardProject: async () => { tokenOwner.current = "owner\0new-token"; return false; } });
   assert.equal(await tokenMode("off"), false);
@@ -76,7 +80,7 @@ async function main() {
   findRestore(tree); assert.ok(restoreEffect);
   for (const mode of ["off", "selected"] as const) {
     let restored = "";
-    vm.runInNewContext(ts.transpileModule(`(${restoreEffect})()`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, { storageReady: true, contextReadyRef: { current: true }, projectContext: "ready", referenceDisplayContextRef: { current: "" }, run: { id: "restored", visualAssetPlan: { ...plan, mode } }, setReferenceDisplayMode: (value: string) => { restored = value; } });
+    vm.runInNewContext(ts.transpileModule(`(${restoreEffect})()`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, { resolveStoryboardExecutionMode, storageReady: true, contextReadyRef: { current: true }, projectContext: "ready", referenceDisplayContextRef: { current: "" }, run: { id: "restored", visualAssetPlan: { ...plan, mode } }, setReferenceDisplayMode: (value: string) => { restored = value; } });
     check(`actual restore effect respects persisted ${mode}`, () => assert.equal(restored, mode === "off" ? "normal" : "reference"));
   }
   const uploadStorage = new Map<string, string>();
@@ -109,8 +113,14 @@ async function main() {
   });
   assert.equal(await lateCallback(file, pending.draft), null);
   check("actual same-user token switch retains original key but never binds late response", () => { assert.equal(latePosts, 1); assert.equal(lateReads, 0); assert.equal(lateRegisters, 0); assert.equal(readReferenceUploadPending(ram, "late-owner")[0].storageKey, "images/late-owned.png"); assert.equal(latePending.current.length, 1, "only the pre-upload original scope RAM record remains"); });
+  check("new projects offer only ordinary and reference generation", () => {
+    const toolbar = text.slice(text.indexOf('data-testid="storyboard-mode-toggle"'), text.indexOf('data-testid="storyboard-mode-toggle"') + 1500);
+    assert.ok(toolbar.includes('changeReferenceDisplayMode("normal")'));
+    assert.ok(toolbar.includes('changeReferenceDisplayMode("reference")'));
+    assert.ok(!text.includes('changeReferenceDisplayMode("chained")'));
+  });
   const child = readFileSync("src/components/storyboard-visual-assets-drawer.tsx", "utf8");
-  check("native slot and creator use exact accessible upload/read hooks", () => { assert.ok(child.includes('data-testid="reference-native-upload"')); assert.ok(child.includes('data-testid="reference-upload-read"')); assert.ok(text.includes('source", "storyboard-reference-upload"')); assert.ok(text.includes('useState<"normal" | "reference">("normal")')); assert.ok(text.includes('run.visualAssetPlan?.mode === "selected" ? run.visualAssetPlan.assets : []')); });
+  check("native slot and creator use exact accessible upload/read hooks", () => { assert.ok(child.includes('data-testid="reference-native-upload"')); assert.ok(child.includes('data-testid="reference-upload-read"')); assert.ok(text.includes('source", "storyboard-reference-upload"')); assert.ok(text.includes('useState<"normal" | "reference" | "chained">("normal")')); assert.ok(text.includes('run.visualAssetPlan?.mode === "selected" ? run.visualAssetPlan.assets : []')); });
   console.log(JSON.stringify({ status: "PASS", checks, realProviderCalls: 0, realUploads: 0, realDatabaseWrites: 0 }));
 }
 void main().catch(error => { console.error(error); process.exitCode = 1; });

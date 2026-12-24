@@ -33,7 +33,18 @@ async function main(){
     check('provider is never called by reconciliation',providerCalls===0);
 
     const noRequestQuote=await jobs.quoteVoice(owner,{voiceId:'voice-a',text:'未申请不能处理'});const noRequest=await jobs.confirmVoice(owner,noRequestQuote.id,'admin-reconcile-9999','main-user');store.put('voice-jobs',noRequest.id,owner,{...noRequest,status:'submission_unknown'});await assert.rejects(()=>jobs.resolveVoiceReconciliation({owner,id:noRequest.id,resolvedBy:'admin-user',outcome:'failed',evidence:{result:'failed'},providerTaskId:'provider-failed-2'}),/尚未进入/);check('admin cannot skip the user reconciliation request state',refunds===1);
-    const route=await fs.readFile(path.resolve('src/app/api/admin/commerce/voice-reconciliation/route.ts'),'utf8');check('admin route requires authenticated mutation and explicit terminal action',route.includes('requireCommerceAdmin(request,true)')&&route.includes("'resolve-success'")&&route.includes("'resolve-failed'"));
+    const route=await fs.readFile(path.resolve('src/app/api/admin/commerce/voice-reconciliation/route.ts'),'utf8');
+    const post=route.slice(route.indexOf('export async function POST('));
+    const authorization=post.match(/await\s+requireCommerceAdmin\(request,\s*\{([^}]+)\}\s*\)/u)?.[1]||'';
+    const permissionNames=(pattern:RegExp)=>new Set((authorization.match(pattern)?.[1]||'')
+      .split(',').map(key=>key.trim().replace(/['"]/gu,'')));
+    check('admin resolution is a protected mutation',/mutation\s*:\s*true\b/u.test(authorization));
+    const permissions=permissionNames(/requiredPermissions\s*:\s*\[([^\]]*)\]/u);
+    check('admin resolution checks both wallet and content access',permissions.has('wallet.adjust')&&permissions.has('member_content.view'));
+    check('wallet changes require step-up',permissionNames(/stepUpPermissions\s*:\s*\[([^\]]*)\]/u).has('wallet.adjust'));
+    const deny=post.search(/if\s*\(\s*['"]response['"]\s+in\s+auth\s*\)\s*return\s+auth\.response/u);
+    check('permission denial returns before reconciliation',deny>=0&&deny<post.indexOf('resolveVoiceReconciliation('));
+    check('admin resolution needs explicit outcome and records the authenticated operator',post.includes("'resolve-success'")&&post.includes("'resolve-failed'")&&/resolvedBy\s*:\s*auth\.actor\.userId/u.test(post));
     const report={schemaVersion:'commerce-voice-admin-reconciliation/v1',passed:true,result:{total:checks.length,passed:checks.length,failed:0},safety:{providerCalls,networkCalls:0,simulatedRefunds:refunds,simulatedRevenueRecords:revenues,paidGeneration:0,productionWrites:0,deployment:0},checks};
     const output=path.resolve('.codex-evidence','commerce-voice-admin-reconciliation','report.json');await fs.mkdir(path.dirname(output),{recursive:true});await fs.writeFile(output,`${JSON.stringify(report,null,2)}\n`);console.log(JSON.stringify({output,...report},null,2));
   }finally{close?.();await fs.rm(fixture,{recursive:true,force:true});}

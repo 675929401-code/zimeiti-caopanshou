@@ -1,3 +1,4 @@
+import { resolveStoryboardExecutionMode } from '../src/lib/storyboard-chain-contract';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -37,7 +38,7 @@ function harness(options: { race?: Race; stage?: 'resolve' | 'save'; saveFailure
   const runRef = { current: original };
   const blocked = new Set<string>();
   const context = {
-    Error, JSON, referenceOnly: options.referenceOnly === true, referenceDisplayMode: 'reference', referenceLimit: 8, userId: 'fixture-user', token: 'fixture-token',
+    resolveStoryboardExecutionMode, Error, JSON, referenceOnly: options.referenceOnly === true, referenceDisplayMode: 'reference', referenceLimit: 8, userId: 'fixture-user', token: 'fixture-token',
     runRef, imageDownloadOwnerRef: { current: owner }, scopeMountedRef: { current: true }, contextReadyRef: { current: true }, navigationRef: { current: false },
     visualAssetMutationRef: { current: false }, initialReferenceBlockedRef: { current: blocked },
     visualAssetGenerationRef: { current: false }, visualAssetBatchRef: { current: false }, referenceUploadOperationRef: { current: false }, referenceUploadPendingRef: { current: [] },

@@ -7,7 +7,7 @@ import styles from "./workbench-action-theme.module.css";
 import layout from "./creation-workbench-layout.module.css";
 import surfaces from "./creation-workbench-surfaces.module.css";
 
-const MAIN_WORKBENCH_PATHS = [
+export const MAIN_WORKBENCH_PATHS = [
   "/tools",
   "/tools/utility",
   "/storyboard-workbench",

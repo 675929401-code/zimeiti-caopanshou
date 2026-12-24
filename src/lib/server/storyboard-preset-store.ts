@@ -58,20 +58,23 @@ export function storyboardPresetDependencies(): StoryboardPresetDependencies {
   };
 }
 export async function loadStoryboardPresetCatalog(db: SupabaseClient) {
-  const { data, error } = await db.from("platform_settings").select("setting_value").eq("setting_key", STORYBOARD_PRESET_SETTING_KEY).maybeSingle();
+  const { data, error } = await db.from("platform_settings").select("setting_value,updated_at").eq("setting_key", STORYBOARD_PRESET_SETTING_KEY).maybeSingle();
   if (error) throw new StoryboardPresetError("PRESET_READ_UNAVAILABLE", "预设库读取暂不可用", 503);
-  if (!data) return { catalog: emptyStoryboardPresetCatalog(), raw: null as string | null };
+  if (!data) return { catalog: emptyStoryboardPresetCatalog(), updatedAt: null as string | null };
   try {
-    const raw = String(data.setting_value);
-    return { catalog: StoryboardPresetCatalogSchema.parse(JSON.parse(raw)), raw };
+    const updatedAt = String(data.updated_at);
+    if (!Number.isFinite(Date.parse(updatedAt))) throw new Error("Invalid catalog timestamp");
+    return { catalog: StoryboardPresetCatalogSchema.parse(JSON.parse(data.setting_value)), updatedAt };
   } catch { throw new StoryboardPresetError("PRESET_CATALOG_INVALID", "预设库数据校验失败，已阻止覆盖", 503); }
 }
-async function saveCatalog(db: SupabaseClient, catalog: StoryboardPresetCatalog, raw: string | null) {
+async function saveCatalog(db: SupabaseClient, catalog: StoryboardPresetCatalog, updatedAt: string | null) {
   const value = JSON.stringify(StoryboardPresetCatalogSchema.parse(catalog));
-  const row = { setting_key: STORYBOARD_PRESET_SETTING_KEY, setting_value: value, updated_at: new Date().toISOString() };
-  const result = raw === null
+  // Keep the conditional PATCH URL bounded. Advance the token even on same-millisecond writes.
+  const nextTime = Math.max(Date.now(), updatedAt ? Date.parse(updatedAt) + 1 : 0);
+  const row = { setting_key: STORYBOARD_PRESET_SETTING_KEY, setting_value: value, updated_at: new Date(nextTime).toISOString() };
+  const result = updatedAt === null
     ? await db.from("platform_settings").insert(row).select("setting_value").maybeSingle()
-    : await db.from("platform_settings").update({ setting_value: value, updated_at: row.updated_at }).eq("setting_key", STORYBOARD_PRESET_SETTING_KEY).eq("setting_value", raw).select("setting_value").maybeSingle();
+    : await db.from("platform_settings").update({ setting_value: value, updated_at: row.updated_at }).eq("setting_key", STORYBOARD_PRESET_SETTING_KEY).eq("updated_at", updatedAt).select("setting_value").maybeSingle();
   if (result.error?.code === "23505" || (!result.error && !result.data)) throw new StoryboardPresetError("PRESET_REVISION_CONFLICT", "预设库已被更新，请刷新后重试", 409);
   if (result.error || result.data?.setting_value !== value) throw new StoryboardPresetError("PRESET_SAVE_UNCONFIRMED", "预设保存未确认，请查询原操作", 503);
 }
@@ -114,7 +117,7 @@ export async function mutateStoryboardPresetCatalog(actorId: string, input: Stor
   }
   next.revision++;
   next.audit.push({ revision: next.revision, presetId, action: input.action, actorId, at: new Date().toISOString() });
-  await saveCatalog(deps.db, next, loaded.raw);
+  await saveCatalog(deps.db, next, loaded.updatedAt);
   return { catalog: next, presetId };
 }
 export async function resolvePublishedStoryboardPresetReference(input: { presetId: string; revision?: number }, deps = storyboardPresetDependencies()) {
@@ -130,8 +133,9 @@ export async function listPublishedStoryboardPresets(input: { role?: string; q?:
   const offset = input.offset ?? 0, limit = input.limit ?? 60;
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100 || (input.role && !["character", "pet", "environment", "prop"].includes(input.role)) || (input.q?.length || 0) > 120) throw new StoryboardPresetError("PRESET_INPUT_INVALID", "预设搜索参数无效", 400);
   const query = (input.q || "").trim().toLocaleLowerCase();
+  const terms = query.split(/\s+/u);
   const entries = catalog.entries.filter((entry) => !entry.disabled && entry.published && (!input.role || entry.published.role === input.role)
-    && (!query || [entry.published.name, ...entry.published.tags, entry.published.customCategory].join(" ").toLocaleLowerCase().includes(query)));
+    && terms.every(term => [entry.published!.name, ...entry.published!.tags, entry.published!.customCategory].join(" ").toLocaleLowerCase().includes(term)));
   const presets = await Promise.all(entries.slice(offset, offset + limit).map(async (entry) => storyboardPresetPublicDto(entry, await deps.sign(entry.published!.storageKey))));
   return { presets, count: entries.length, nextOffset: offset + limit < entries.length ? offset + limit : null, revision: catalog.revision };
 }

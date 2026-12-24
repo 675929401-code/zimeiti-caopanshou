@@ -14,6 +14,19 @@ const google = modelBrand.modelBrandAsset("google");
 const byteDance = modelBrand.modelBrandAsset("bytedance");
 const generic = modelBrand.modelBrandAsset("generic");
 
+check("compact catalogue uses matching shipped brand images without operator uploads", () => {
+  for (const [name, brand] of Object.entries({
+    "Veo Lite": "google", "Grok Video 3 Pro": "xai", "Kling Video 4": "kling",
+    "Magi 2": "magi", "Seedance 2.5": "bytedance", "通义万相 Wan 3.0": "wan",
+    "阿里声动人像": "alicloud", "DeepSeek": "deepseek", "Claude": "claude", "GLM-5": "zhipu",
+  })) {
+    const resolved = appearance(name, "");
+    assert.equal(resolved.brand, brand);
+    assert.equal(resolved.candidates[0].kind, "brand");
+    assert.ok(readFileSync(path.join("public", resolved.candidates[0].source)).length > 64);
+  }
+});
+
 check("Omni aliases with conflicting stock avatars have one neutral source and retain no false upstream", () => {
   for (const name of ["Omni · 720P", "Omni Flash · 720P/1080P", "Omni Video Edit · 720P"]) {
     for (const configured of ["/model-brands/google.svg", google, "/model-brands/bytedance.svg", byteDance, "/model-brands/doubao.svg"]) {

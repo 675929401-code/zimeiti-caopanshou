@@ -4,14 +4,14 @@ import path from "node:path";
 
 const projectRoot = process.cwd();
 const adminPagePath = path.join(projectRoot, "src/app/admin/page.tsx");
-const source = fs.readFileSync(adminPagePath, "utf8");
+const source = fs.readFileSync(adminPagePath, "utf8").replace(/\r\n/g, "\n");
 const workspaceModelsPath = path.join(projectRoot, "src/components/admin/WorkspaceModelsAdminTab.tsx");
 const workspaceModelsSource = fs.readFileSync(workspaceModelsPath, "utf8");
 
 assert.match(
   source,
-  /const \[activeTab, setActiveTab\] = useState<Tab>\("users"\);/u,
-  "裸 /admin 必须在首帧默认进入会员管理",
+  /const \[activeTab, setActiveTab\] = useState<Tab>\("operating-dashboard"\);/u,
+  "裸 /admin 必须在首帧默认进入运营仪表台",
 );
 assert.doesNotMatch(
   source,
@@ -21,7 +21,8 @@ assert.doesNotMatch(
 assert.match(source, /const \[userSubTab, setUserSubTab\] = useState<UserSubTab>\("members"\);/u);
 assert.doesNotMatch(source, /usePersistedState<UserSubTab>/u, "会员管理首屏不能恢复旧子栏目");
 assert.match(source, /const validRequestedTab = isValidTab\(requestedTab\) \? requestedTab : null;/u);
-assert.match(source, /const candidateTab: Tab \| null = legacyProject \? "workspace-models" : validRequestedTab;/u);
+assert.match(source, /const legacyVoicePrice = [\s\S]{0,370}?visibleAdminTabSet\.has\("models"\)/u, "旧声音定价链接也须检查模型栏目权限");
+assert.match(source, /const candidateTab: Tab \| null = legacyVoicePrice \? "models" : legacyProject \? "workspace-models" : validRequestedTab;/u);
 assert.match(
   source,
   /const nextTab = candidateTab && visibleAdminTabSet\.has\(candidateTab\)[\s\S]{0,120}?firstAllowedTab;/u,
@@ -48,16 +49,16 @@ const modules = [...navigationMatch[1].matchAll(
 }));
 const mappedTabs = modules.flatMap((module) => module.tabs);
 
-assert.equal(validTabs.length, 28, "当前后台必须登记 28 个 tab");
-assert.equal(new Set(validTabs).size, 28, "VALID_TABS 不能包含重复项");
+assert.equal(validTabs.length, 26, "当前后台必须登记 26 个 tab");
+assert.equal(new Set(validTabs).size, 26, "VALID_TABS 不能包含重复项");
 assert.equal(modules.length, 14, "当前桌面后台必须登记 14 个一级模块");
 assert.equal(new Set(modules.map((module) => module.root)).size, 14, "一级模块 root 不能重复");
-assert.equal(mappedTabs.length, 28, "14 个一级模块必须完整映射 28 个 tab");
-assert.equal(new Set(mappedTabs).size, 28, "一级模块之间不能重复映射 tab");
+assert.equal(mappedTabs.length, 26, "14 个一级模块必须完整映射 26 个 tab");
+assert.equal(new Set(mappedTabs).size, 26, "一级模块之间不能重复映射 tab");
 assert.deepEqual(new Set(mappedTabs), new Set(validTabs), "一级模块映射必须与 VALID_TABS 完全一致");
 
 const expectedModules = [
-  ["dashboard", "平台指挥中心"],
+  ["operating-dashboard", "运营仪表台"],
   ["users", "会员管理"],
   ["benefit-packages", "权益与卡密"],
   ["credits", "财务与账单"],
@@ -66,10 +67,10 @@ const expectedModules = [
   ["agents", "智能体管理"],
   ["models", "模型与服务"],
   ["workspace-models", "工作台配置"],
+  ["publishing", "发布管理"],
   ["general", "品牌与界面"],
   ["white-label", "域名与贴牌"],
   ["security", "安全审计"],
-  ["health", "系统运维"],
   ["super-admin", "权限管理"],
 ] as const;
 assert.deepEqual(
@@ -94,24 +95,28 @@ const navStart = source.indexOf('<nav aria-label="管理后台一级导航"');
 const navEnd = source.indexOf("</nav>", navStart);
 assert.ok(navStart >= 0 && navEnd > navStart, "ADMIN_DESKTOP_NAV_NOT_FOUND");
 const nav = source.slice(navStart, navEnd);
-assert.match(nav, /ADMIN_PRIMARY_NAVIGATION\.map/u);
+assert.match(nav, /ADMIN_NAV_SECTIONS\.map/u);
+assert.match(nav, /ADMIN_PRIMARY_NAVIGATION\.filter/u);
 assert.match(nav, /module\.tabs\.filter\(\(tabKey\) => visibleAdminTabSet\.has\(tabKey\)\)/u);
 assert.match(nav, /const targetTab = allowedTabs\[0\]/u, "一级模块必须指向当前管理员可见的首个 tab");
 assert.match(nav, /aria-current=\{selected \? "page" : undefined\}/u);
-assert.match(nav, /text-sm font-semibold/u, "桌面后台导航字体必须保持可读尺寸与字重");
-assert.match(nav, /space-y-1/u, "桌面后台导航必须保持左侧纵向模块结构");
-assert.match(nav, /min-h-11/u, "桌面后台导航按钮必须有稳定点击高度");
-assert.match(
-  source,
-  /const allowedTabs = activeModule\?\.tabs\.filter\(\(tabKey\) => visibleAdminTabSet\.has\(tabKey\)\) \|\| \[\];/u,
-  "二级 tab 必须遵守当前管理员可见范围",
-);
+assert.match(nav, /allowedTabs\.map\(tabKey =>/u);
+assert.match(nav, /role="group" aria-label=\{module\.title\}/u);
+assert.match(nav, /aria-current=\{activeTab === tabKey \? "page" : undefined\}/u);
+const layout = fs.readFileSync(path.join(projectRoot, "src/app/admin/admin-layout.module.css"), "utf8");
+const workspaceNav = fs.readFileSync(path.join(projectRoot, "src/app/admin/admin-workspace-project-nav.tsx"), "utf8");
+for (const [, key] of (source + workspaceNav).matchAll(/(?:layoutStyles|styles)\.(\w+)/gu)) {
+  assert.match(layout, new RegExp("\\." + key + "\\b"), "未定义的后台布局样式 " + key);
+}
+assert.match(layout, /\.sidebar \.primary\s*\{[^}]*min-height: (?:3[7-9]|[4-9]\d)px;[^}]*font-size: 15px/u);
+assert.match(layout, /\.primary\[aria-current\]:not\(\[aria-expanded="true"\]\)/u);
+assert.match(layout, /:focus-visible/u);
 assert.doesNotMatch(workspaceModelsSource, /id: "digital-human", label: "数字人"/u, "已退役数字人不能保留工作台配置入口");
 assert.match(source, /"digital-human": "video"/u, "旧数字人后台链接必须安全迁移到视频配置");
 
 console.log(JSON.stringify({
   passed: true,
-  defaultTab: "users",
+  defaultTab: "operating-dashboard",
   primaryModules: modules.length,
   mappedTabs: mappedTabs.length,
   validTabs: validTabs.length,

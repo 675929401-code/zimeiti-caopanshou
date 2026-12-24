@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { StoryboardPresetIdSchema } from "./storyboard-preset-assets";
 import type { StoryboardDirectorIntakeState } from "./storyboard-director-resume";
 import type { StoryboardVisualAssetPlan } from "./storyboard-workbench";
 import type { StoryboardVisualAssetWorkspace } from "./storyboard-visual-asset-workspace";
@@ -12,6 +13,38 @@ export const StoryboardDirectorAssetConfirmationSchema = z.object({
   confirmedAt: z.string().datetime({ offset: true }),
 }).strict();
 export type StoryboardDirectorAssetConfirmation = z.infer<typeof StoryboardDirectorAssetConfirmationSchema>;
+
+// This is a selection, never a generated-history receipt. The owner/published
+// revision is rechecked by the authenticated media endpoints before generation.
+export const DirectorSelectedImageSchema = z.object({
+  planId: z.string().min(1).max(200),
+  role: z.enum(["character", "pet", "prop", "environment"]),
+  source: z.union([
+    z.object({ presetId: StoryboardPresetIdSchema, revision: z.number().int().positive() }).strict(),
+    z.object({ assetId: z.string().uuid(), storageKey: z.string().min(1).max(2048) }).strict(),
+  ]),
+}).strict();
+
+function selectedImage(asset: unknown) {
+  if (!asset || typeof asset !== "object" || !("source" in asset) || !("role" in asset) || !("id" in asset)) return;
+  const source = asset.source as Record<string, unknown> | undefined;
+  if (!source || source.historyRecordId !== undefined) return;
+  const preset = source.kind === "platform-preset";
+  if (preset ? source.presetId !== source.assetId || source.storageKey !== undefined
+    : !["generated-image-history", "uploaded-image"].includes(String(source.kind)) || source.presetId !== undefined || source.presetRevision !== undefined) return;
+  const parsed = DirectorSelectedImageSchema.safeParse({ planId: asset.id, role: asset.role,
+    source: preset ? { presetId: source.presetId, revision: source.presetRevision } : { assetId: source.assetId, storageKey: source.storageKey } });
+  if (parsed.success) return parsed.data;
+}
+
+export function hasDirectorSelectedImage(intake: { phase?: unknown; selectedImages?: unknown }, asset: unknown): boolean {
+  if (intake.phase !== "planned" || !Array.isArray(intake.selectedImages)) return false;
+  const current = selectedImage(asset);
+  if (!current) return false;
+  const matches = intake.selectedImages.filter(row => row?.planId === current.planId);
+  const saved = DirectorSelectedImageSchema.safeParse(matches[0]);
+  return matches.length === 1 && saved.success && JSON.stringify(saved.data) === JSON.stringify(current);
+}
 
 type AssetRun = {
   id?: string;
@@ -30,7 +63,10 @@ export function storyboardDirectorCandidateMatchesDraft(
   const direct = buildStoryboardThreeViewPrompt(asset.role, undefined, draft.prompt, false);
   const referenced = buildStoryboardThreeViewPrompt(asset.role, undefined, draft.prompt, true);
   const locked = `${referenced}\n身份锁定：${asset.identityLock?.trim()}；除允许变化外保持一致。`;
-  return [direct, referenced, locked].includes(candidate.prompt || "");
+  return [direct, referenced, locked,
+    buildStoryboardThreeViewPrompt(asset.role, undefined, draft.prompt, false, "auto"),
+    buildStoryboardThreeViewPrompt(asset.role, undefined, draft.prompt, true, "auto"),
+  ].includes(candidate.prompt || "");
 }
 
 function generatedBinding(run: AssetRun, planId: string) {
@@ -54,7 +90,10 @@ function generatedBinding(run: AssetRun, planId: string) {
 export function pruneStoryboardDirectorAssetConfirmations(run: AssetRun, removedPlanId?: string): StoryboardDirectorIntakeState | undefined {
   const intake = run.directorIntake;
   if (!intake || !["assets", "planned"].includes(intake.phase)) return intake;
-  return { ...intake, confirmedAssets: (intake.confirmedAssets || []).filter(confirmation => {
+  const selectedImages = intake.selectedImages?.filter(item => item.planId !== removedPlanId
+    && run.visualAssetPlan?.mode === "selected"
+    && hasDirectorSelectedImage(intake, run.visualAssetPlan.assets.find(asset => asset.id === item.planId)));
+  return { ...intake, ...(selectedImages ? { selectedImages } : {}), confirmedAssets: (intake.confirmedAssets || []).filter(confirmation => {
     if (confirmation.planId === removedPlanId) return false;
     const binding = generatedBinding(run, confirmation.planId);
     return binding && binding.sourceAssetId === confirmation.sourceAssetId && binding.historyRecordId === confirmation.historyRecordId
@@ -66,6 +105,10 @@ export function pruneStoryboardDirectorAssetConfirmations(run: AssetRun, removed
 export function confirmStoryboardDirectorAsset(run: AssetRun, planId: string, confirmedAt: string): StoryboardDirectorIntakeState | undefined {
   const intake = pruneStoryboardDirectorAssetConfirmations(run);
   if (!intake || !["assets", "planned"].includes(intake.phase)) return intake;
+  if (intake.phase === "planned" && run.visualAssetPlan?.mode === "selected") {
+    const selected = selectedImage(run.visualAssetPlan.assets.find(asset => asset.id === planId));
+    if (selected) return { ...intake, selectedImages: [...(intake.selectedImages || []).filter(item => item.planId !== planId), selected] };
+  }
   const binding = generatedBinding(run, planId);
   if (!binding) throw new Error("请先生成该角色的三视图，再明确选择采用；上传图片与预设不能作为生成确认。");
   const confirmation = StoryboardDirectorAssetConfirmationSchema.parse({ ...binding, confirmedAt });

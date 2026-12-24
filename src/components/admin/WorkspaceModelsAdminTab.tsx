@@ -1,5 +1,6 @@
 "use client";
 
+import { CommerceModelTools } from "./commerce-admin-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
@@ -12,11 +13,12 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
-  Video,
   X,
 } from "lucide-react";
-import PlatformConfigurationReleasePanel from "./PlatformConfigurationReleasePanel";
+import layoutStyles from "@/app/admin/admin-layout.module.css";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { WorkspaceConfigurationOverview } from "./WorkspaceConfigurationOverview";
+import { ProviderConcurrencyDialog } from "./ProviderConcurrencyDialog";
 import { WorkspaceToolboxStatus } from "./WorkspaceToolboxStatus";
 import styles from "./workspace-configuration.module.css";
 import storyboardStyles from "./storyboard-configuration.module.css";
@@ -78,12 +80,25 @@ type WorkspaceSurface = {
   models: WorkspaceModel[];
 };
 
-type Catalog = { surfaces: WorkspaceSurface[]; publication?: WorkspacePublication };
+type Catalog = { surfaces: WorkspaceSurface[]; publication?: WorkspacePublication; access: { mode: "read" | "manage" } };
+type WorkspaceEdit =
+  | { action: "assign"; surface: SurfaceId; kind: ModelKind; modelId: string; enabled: boolean }
+  | { action: "reorder"; surface: SurfaceId; kind: ModelKind; modelIds: string[] };
+
+function editMatchesCatalog(edit: WorkspaceEdit, catalog: Catalog) {
+  if (catalog.access?.mode !== "manage") return false;
+  const surface = catalog.surfaces.find((item) => item.id === edit.surface);
+  if (!surface) return false;
+  const ids = surface.models.filter((model) => model.assigned).map((model) => model.id);
+  if (edit.action === "assign") return ids.includes(edit.modelId) === edit.enabled;
+  return ids.length === edit.modelIds.length && ids.every((id, index) => id === edit.modelIds[index]);
+}
+
 type OrderSaveState = "idle" | "dirty" | "saving" | "saved" | "failed";
 
 const SPECIALIZED_COPY: Record<WorkspaceSpecializedTarget, { title: string; body: string }> = {
   "digital-human": { title: "数字人能力配置", body: "照片说话、视频换口型、音频和源视频要求在这里按能力校验，普通视频模型不会混入。" },
-  "voice-studio": { title: "智音工坊配置", body: "集中管理音色、TTS 引擎、试听协议和计费规则。" },
+  "voice-studio": { title: "智音工坊", body: "管理会员可选音色和试听状态。" },
   commerce: { title: "带货 Agent 配置", body: "每项操作独立绑定主模型、候补模型和能力要求，避免全局模型覆盖业务策略。" },
   "manju-workbench": { title: "漫剧工作台配置", body: "集中查看漫剧生产能力、依赖模型与语音配置。" },
   plugins: { title: "内容工具箱配置", body: "视频提取、格式处理和第三方能力按插件协议及输入合同管理。" },
@@ -116,6 +131,7 @@ function clampIndex(value: number, length: number) {
 
 function toReadOnlyCatalog(catalog: Catalog): Catalog {
   return {
+    access: { mode: "read" },
     publication: catalog.publication,
     surfaces: catalog.surfaces.map((surface) => ({
       ...surface,
@@ -178,7 +194,9 @@ export function WorkspaceModelsAdminTab({
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const catalogRead = useRef(0);
   const [loading, setLoading] = useState(true);
-  const [busyKey, setBusyKey] = useState("");
+  const saving = useRef(false);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const [pending, setPending] = useState<WorkspaceEdit | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -189,8 +207,14 @@ export function WorkspaceModelsAdminTab({
   const [dragOver, setDragOver] = useState<{ id: string; position: "before" | "after" } | null>(null);
   const [draftOrders, setDraftOrders] = useState<Partial<Record<SurfaceId, string[]>>>({});
   const [orderSaveStates, setOrderSaveStates] = useState<Partial<Record<SurfaceId, OrderSaveState>>>({});
-  const [workspaceReleaseRefreshKey, setWorkspaceReleaseRefreshKey] = useState(0);
-  const [assignmentDraft, setAssignmentDraft] = useState<{ surface: SurfaceId; id: string } | null>(null);
+  useEffect(() => {
+    if (!notice && !error) return;
+    const timer = window.setTimeout(() => {
+      setNotice("");
+      setError("");
+    }, error ? 5500 : 2400);
+    return () => window.clearTimeout(timer);
+  }, [notice, error]);
 
   const visibleNavItems = useMemo(() => {
     if (!visibleProjectIds) return WORKSPACE_PROJECT_NAVIGATION;
@@ -207,9 +231,31 @@ export function WorkspaceModelsAdminTab({
     id,
     label: SURFACE_TAB_LABELS[id] || catalog?.surfaces.find((surface) => surface.id === id)?.label.split(" · ").pop() || id,
   }));
+  const commerceProject=activeNav?.id==='commerce';
+  useEffect(()=>{
+    if(!commerceProject)return;
+    const syncView=()=>{
+      const panel=new URLSearchParams(window.location.search).get('commerceModels');
+      setSelectedView({project:'commerce',view:panel&&activeNav.surfaceIds?.some(id=>id===panel)?panel:'commerce-admin'});
+    };
+    syncView();
+    window.addEventListener('popstate',syncView);
+    return ()=>window.removeEventListener('popstate',syncView);
+  },[commerceProject,activeNav?.surfaceIds]);
+  function goCommerceView(view:string){
+    const url=new URL(window.location.href);
+    if(view==='commerce-admin'){
+      url.searchParams.delete('commerceModels');
+      url.searchParams.set('commercePanel','cards');
+      for(const key of ['fieldKey','cardKey','cardSection'])url.searchParams.delete(key);
+    }else url.searchParams.set('commerceModels',view);
+    window.history.pushState({},'',url);
+    setSelectedView({project:'commerce',view});
+  }
   const activeView = selectedView?.project === activeNav?.id ? selectedView?.view : undefined;
   const effectiveView = activeView ?? (activeNav?.id === "commerce" ? "commerce-admin" : surfaceTabs[0]?.id);
   const commerceAdminView = effectiveView === "commerce-admin";
+  const commercePanel=commerceAdminView?renderCommerceAdmin?.():null;
   const surfaceId = surfaceTabs.find((tab) => tab.id === effectiveView)?.id ?? "storyboard-image";
   const showModelDirectory = surfaceTabs.length > 0 && !commerceAdminView && (!isPublishing || showPublishingModels);
   const workspaceHref = activeNav?.memberHref ?? (surfaceTabs.length ? workspaceCatalogReadbackSource(surfaceId)?.href : undefined);
@@ -223,9 +269,9 @@ export function WorkspaceModelsAdminTab({
   useEffect(() => { onModelOrderDirtyChange?.(orderDraftPending); }, [onModelOrderDirtyChange, orderDraftPending]);
   useEffect(() => () => onModelOrderDirtyChange?.(false), [onModelOrderDirtyChange]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     const read = ++catalogRead.current;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError("");
     try {
       const response = await fetch("/api/admin/workspace-models", {
@@ -234,7 +280,10 @@ export function WorkspaceModelsAdminTab({
       });
       const nextCatalog = await responseJson<Catalog>(response);
       if (read !== catalogRead.current) return;
-      setCatalog(canManage ? nextCatalog : toReadOnlyCatalog(nextCatalog));
+      if (!Array.isArray(nextCatalog.surfaces)) throw new Error("模型列表暂时无法读取，请重试。");
+      const visibleCatalog = canManage ? nextCatalog : toReadOnlyCatalog(nextCatalog);
+      setCatalog(visibleCatalog);
+      return visibleCatalog;
     } catch (cause) {
       if (read === catalogRead.current) setError(messageOf(cause));
     } finally {
@@ -243,7 +292,10 @@ export function WorkspaceModelsAdminTab({
   }, [canManage, token]);
 
   useEffect(() => {
-    if (!canManage) setCatalog(current => current && toReadOnlyCatalog(current));
+    if (!canManage) {
+      setPickerOpen(false);
+      setCatalog(current => current && toReadOnlyCatalog(current));
+    }
     if (showModelDirectory) void load();
     return () => { catalogRead.current += 1; };
   }, [canManage, showModelDirectory, load]);
@@ -262,18 +314,20 @@ export function WorkspaceModelsAdminTab({
   }, [activeNav, effectiveView]);
 
   const currentSurface = showModelDirectory ? catalog?.surfaces.find((surface) => surface.id === surfaceId) ?? null : null;
+  const removingId = pending?.action === "assign" && pending.surface === surfaceId && !pending.enabled
+    ? pending.modelId : null;
+  const draft = draftOrders[surfaceId];
   const assignedModels = useMemo(() => {
-    const assigned = currentSurface?.models.filter((model) => model.assigned) || [];
-    const draft = draftOrders[surfaceId];
+    const assigned = currentSurface?.models.filter((model) => model.assigned && model.id !== removingId) || [];
     if (!draft?.length) return assigned;
     const byId = new Map(assigned.map((model) => [model.id, model]));
     return [
       ...draft.map((id) => byId.get(id)).filter((model): model is WorkspaceModel => Boolean(model)),
       ...assigned.filter((model) => !draft.includes(model.id)),
     ];
-  }, [currentSurface, draftOrders, surfaceId]);
+  }, [currentSurface, draft, removingId]);
   const currentOrderSaveState = orderSaveStates[surfaceId] || "idle";
-  const mutating = busyKey.length > 0;
+  const mutating = pending !== null;
   const filteredModels = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     if (!normalized) return assignedModels;
@@ -301,52 +355,76 @@ export function WorkspaceModelsAdminTab({
     ].join(" ").toLowerCase().includes(normalized));
   }, [currentSurface, pickerQuery]);
 
-  const mutate = useCallback(async (body: Record<string, unknown>, key: string, success: string) => {
-    if (!canManage) return;
-    setBusyKey(key);
+  const saveEdit = useCallback(async (edit: WorkspaceEdit) => {
+    if (!canManage || loading || saving.current) return false;
+    const publication = catalog?.publication;
+    if (!publication || publication.status === "unavailable") {
+      setError("当前配置暂时无法确认，请重新读取。");
+      return false;
+    }
+    saving.current = true;
+    setPending(edit);
     setNotice("");
     setError("");
+    const read = ++catalogRead.current;
     try {
-      const response = await fetch("/api/admin/workspace-models", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const receipt = await responseJson<{ result?: { release?: { id?: string } } }>(response);
-      const id = receipt.result?.release?.id;
-      if (!id || typeof body.surface !== "string") throw new Error("候选状态尚未确认，请在发布记录中核对");
-      setAssignmentDraft({ id, surface: body.surface as SurfaceId });
-      setWorkspaceReleaseRefreshKey((value) => value + 1);
-      await load();
-      setNotice(success);
-    } catch (cause) {
-      setError(messageOf(cause));
+      let failure = "";
+      try {
+        const response = await fetch("/api/admin/workspace-models", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...edit,
+            applyImmediately: true,
+            expectedVersion: publication.status === "published" ? publication.version : 0,
+          }),
+          cache: "no-store",
+        });
+        const receipt = await responseJson<{ published?: boolean }>(response);
+        if (!receipt.published) failure = "保存未生效，请刷新后重试。";
+      } catch (cause) {
+        failure = cause instanceof TypeError ? "连接中断，请核对模型列表。" : messageOf(cause);
+      }
+      // Reconcile even a lost acknowledgement. Never send the write twice.
+      if (read !== catalogRead.current) return false;
+      const readback = await load(true);
+      if (!readback) {
+        setError("暂时无法确认保存结果，请重新读取模型列表。");
+        return false;
+      }
+      if (readback.access?.mode !== "manage") {
+        setError("管理权限已失效，请重新解锁后核对模型列表。");
+        return false;
+      }
+      if (!editMatchesCatalog(edit, readback)) {
+        setError(failure || "模型列表已变化，请核对后再操作。");
+        return false;
+      }
+      return true;
     } finally {
-      setBusyKey("");
+      saving.current = false;
+      setPending(null);
     }
-  }, [canManage, load, token]);
+  }, [canManage, catalog, load, loading, token]);
 
-  const toggleAssignment = (model: WorkspaceModel, enabled: boolean) => {
-    if (!canManage || mutating || draftOrders[surfaceId]) return Promise.resolve();
-    return mutate({
-    action: "assign",
-    kind: model.kind,
-    surface: surfaceId,
-    modelId: model.id,
-    enabled,
-    }, `assign:${model.id}`, enabled ? `已保存“${model.name}”的添加候选。校验、预览并发布后，会员端目录才会更新。` : `已保存“${model.name}”的移除候选。发布后，它会从本页目录移除。`);
+  const toggleAssignment = async (model: WorkspaceModel, enabled: boolean) => {
+    if (!canManage || mutating || draftOrders[surfaceId]) return;
+    const saved = await saveEdit({ action: "assign", kind: model.kind, surface: surfaceId, modelId: model.id, enabled });
+    if (!saved) return;
+    if (enabled) setPickerOpen(false);
+    setNotice(`已${enabled ? "添加" : "移除"} ${model.name}`);
   };
 
-  const stageOrder = (models: WorkspaceModel[], success: string) => {
+  const stageOrder = (models: WorkspaceModel[]) => {
     if (!canManage || !currentSurface || models.length === 0) return;
     const targetSurface = currentSurface.id;
     setDraftOrders((current) => ({ ...current, [targetSurface]: models.map((model) => model.id) }));
     setOrderSaveStates((current) => ({ ...current, [targetSurface]: "dirty" }));
     setError("");
-    setNotice(`${success}；这是“${currentSurface.label}”的独立草稿，请点击保存排序`);
+    setNotice("");
   };
 
-  const moveToIndex = (modelId: string, targetIndex: number, success = "当前项目模型顺序已保存") => {
+  const moveToIndex = (modelId: string, targetIndex: number) => {
     if (!canManage) return;
     const sourceIndex = assignedModels.findIndex((model) => model.id === modelId);
     if (sourceIndex < 0 || assignedModels.length < 2) return;
@@ -355,7 +433,7 @@ export function WorkspaceModelsAdminTab({
     const reordered = [...assignedModels];
     const [model] = reordered.splice(sourceIndex, 1);
     reordered.splice(nextIndex, 0, model);
-    stageOrder(reordered, success);
+    stageOrder(reordered);
   };
 
   const reorderRelative = (draggedId: string, targetId: string, position: "before" | "after") => {
@@ -366,7 +444,7 @@ export function WorkspaceModelsAdminTab({
     const targetIndex = reordered.findIndex((model) => model.id === targetId);
     if (targetIndex < 0) return;
     reordered.splice(position === "before" ? targetIndex : targetIndex + 1, 0, dragged);
-    stageOrder(reordered, "拖拽顺序已修改");
+    stageOrder(reordered);
   };
 
   const discardCurrentOrder = useCallback(() => {
@@ -379,76 +457,25 @@ export function WorkspaceModelsAdminTab({
     });
     setOrderSaveStates((current) => ({ ...current, [targetSurface]: "idle" }));
     setError("");
-    setNotice(`已放弃“${currentSurface.label}”的未保存排序，恢复已发布顺序`);
+    setNotice("已恢复原顺序");
   }, [currentOrderSaveState, currentSurface]);
 
   const saveCurrentOrder = useCallback(async () => {
-    if (!canManage || !currentSurface || currentOrderSaveState !== "dirty") return;
+    if (!canManage || !currentSurface || saving.current || !["dirty", "failed"].includes(currentOrderSaveState)) return;
     const targetSurface = currentSurface.id;
     const modelIds = draftOrders[targetSurface] || [];
     if (modelIds.length === 0) return;
-    setBusyKey(`order-save:${targetSurface}`);
     setOrderSaveStates((current) => ({ ...current, [targetSurface]: "saving" }));
-    setNotice("");
-    setError("");
-    let publishAttempted = false;
-    try {
-      const requestJson = async <T,>(pathname: string, init: RequestInit = {}) => {
-        const response = await fetch(pathname, {
-          ...init,
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(init.headers || {}) },
-          cache: "no-store",
-        });
-        return responseJson<T>(response);
-      };
-      const staged = await requestJson<{ result?: { release?: { id?: string } } }>("/api/admin/workspace-models", {
-        method: "POST",
-        body: JSON.stringify({ action: "reorder", kind: currentSurface.kind, surface: targetSurface, modelIds }),
-      });
-      const releaseId = String(staged.result?.release?.id || "");
-      if (!releaseId) throw new Error("排序候选缺少版本编号");
-      await requestJson("/api/admin/workspace-model-releases", {
-        method: "POST",
-        body: JSON.stringify({ action: "validate", releaseId }),
-      });
-      const preview = await requestJson<{ preview?: { previewSha256?: string } }>(`/api/admin/workspace-model-releases?previewReleaseId=${encodeURIComponent(releaseId)}`);
-      const previewSha256 = String(preview.preview?.previewSha256 || "");
-      if (!/^[a-f0-9]{64}$/u.test(previewSha256)) throw new Error("排序差异预览指纹无效");
-      publishAttempted = true;
-      await requestJson("/api/admin/workspace-model-releases", {
-        method: "POST",
-        body: JSON.stringify({ action: "publish", releaseId, previewSha256 }),
-      });
-      const readback = await requestJson<Catalog>("/api/admin/workspace-models");
-      const readbackSurface = readback.surfaces.find((surface) => surface.id === targetSurface);
-      const readbackOrder = readbackSurface?.models.filter((model) => model.assigned).map((model) => model.id) || [];
-      if (readbackOrder.length !== modelIds.length || modelIds.some((id, index) => readbackOrder[index] !== id)) {
-        throw new Error("排序发布后的数据库回读不一致");
-      }
-      setCatalog(readback);
-      setDraftOrders((current) => {
-        const next = { ...current };
-        delete next[targetSurface];
-        return next;
-      });
-      setOrderSaveStates((current) => ({ ...current, [targetSurface]: "saved" }));
-      setWorkspaceReleaseRefreshKey((value) => value + 1);
-      setNotice(`“${currentSurface.label}”排序已保存并发布，刷新页面仍会保持`);
-      window.setTimeout(() => {
-        setOrderSaveStates((current) => current[targetSurface] === "saved"
-          ? { ...current, [targetSurface]: "idle" }
-          : current);
-      }, 3000);
-    } catch (cause) {
-      setOrderSaveStates((current) => ({ ...current, [targetSurface]: publishAttempted ? "failed" : "dirty" }));
-      await load();
-      setError(publishAttempted
-        ? `发布结果未能确认：${messageOf(cause)}。排序修改已保留，请先查前台目录和发布记录。`
-        : `排序尚未发布：${messageOf(cause)}。修改已保留。`);
-    } finally {
-      setBusyKey("");
-    }
-  }, [canManage, currentOrderSaveState, currentSurface, draftOrders, load, token]);
+    const saved = await saveEdit({ action: "reorder", kind: currentSurface.kind, surface: targetSurface, modelIds });
+    setOrderSaveStates((current) => ({ ...current, [targetSurface]: saved ? "saved" : "failed" }));
+    if (!saved) return;
+    setDraftOrders((current) => {
+      const next = { ...current };
+      delete next[targetSurface];
+      return next;
+    });
+    setNotice("排序已保存");
+  }, [canManage, currentOrderSaveState, currentSurface, draftOrders, saveEdit]);
 
   const specializedPanel = activeNav?.specializedTarget ? renderAdminTarget?.(activeNav.specializedTarget) : null;
 
@@ -460,23 +487,12 @@ export function WorkspaceModelsAdminTab({
     );
   }
 
-  const releasePanel = !activeNav.specializedTarget && canManage && !commerceAdminView && (
-    <div className={isStoryboard ? storyboardStyles.release : "mt-4"} id={isStoryboard ? "workspace-storyboard-release" : undefined}>
-      <PlatformConfigurationReleasePanel
-        token={token}
-        kind="workspace-models"
-        refreshKey={workspaceReleaseRefreshKey}
-        focusReleaseId={assignmentDraft?.surface === surfaceId ? assignmentDraft.id : null}
-        onPublished={() => {
-          setWorkspaceReleaseRefreshKey(value => value + 1);
-          void load();
-        }}
-      />
-    </div>
-  );
-
   return (
     <div className={styles.root} data-workspace-config-root data-workspace-project={activeNav.id}>
+      {(notice || error) && (
+        <div role={error ? "alert" : "status"} data-tone={error ? "error" : "success"}
+          className={layoutStyles.operationToast}>{error || notice}</div>
+      )}
       {isStoryboard ? (
         <StoryboardConfigurationHeader memberHref={workspaceHref}
           activeSurface={surfaceId === "storyboard-video" ? "storyboard-video" : "storyboard-image"}
@@ -532,12 +548,12 @@ export function WorkspaceModelsAdminTab({
             <div>
               <h3>{isPublishing ? "智能体素材模型" : "模型目录与顺序"}</h3>
             </div>
-            <button type="button" onClick={() => void load()} disabled={loading} className={styles.button}>
+            <button type="button" onClick={() => void load()} disabled={loading || mutating} className={styles.button}>
               <RefreshCw size={16} className={loading ? "animate-spin" : undefined} aria-hidden="true" />重新读取当前配置
             </button>
           </header>}
 
-          {!isStoryboard && !activeNav.specializedTarget && (surfaceTabs.length > 1 || activeNav.id === "commerce") && (
+          {!isStoryboard && !activeNav.specializedTarget && !commercePanel && (surfaceTabs.length > 1 || activeNav.id === "commerce") && (
             <div role="tablist" aria-label="工作台视图" className={styles.surfaceTabs}>
               {activeNav.id === "commerce" && (
                 <button
@@ -545,9 +561,9 @@ export function WorkspaceModelsAdminTab({
                   role="tab"
                   aria-selected={commerceAdminView}
                   data-testid="workspace-tab-commerce-admin"
-                  onClick={() => setSelectedView({ project: activeNav.id, view: "commerce-admin" })}
+                  onClick={() => goCommerceView("commerce-admin")}
                 >
-                  带货创作后台
+                  返回卡片中心
                 </button>
               )}
               {surfaceTabs.map((tab) => (
@@ -557,15 +573,13 @@ export function WorkspaceModelsAdminTab({
                   role="tab"
                   aria-selected={!commerceAdminView && effectiveView === tab.id}
                   data-testid={`workspace-tab-surface-${tab.id}`}
-                  onClick={() => setSelectedView({ project: activeNav.id, view: tab.id })}
+                  onClick={() => commerceProject ? goCommerceView(tab.id) : setSelectedView({ project: activeNav.id, view: tab.id })}
                 >
                   {tab.label}
                 </button>
               ))}
             </div>
           )}
-
-          {!isStoryboard && releasePanel}
 
           {activeNav.specializedTarget ? (
             <section className="mt-4 min-w-0 space-y-4" id="workspace-specialized">
@@ -578,7 +592,7 @@ export function WorkspaceModelsAdminTab({
             </section>
           ) : commerceAdminView ? (
             <section className="mt-4 min-w-0" data-workspace-commerce-admin id="workspace-editor">
-              {renderCommerceAdmin?.() ?? (
+              {commercePanel ? <CommerceModelTools.Provider value={{items:surfaceTabs,open:goCommerceView}}>{commercePanel}</CommerceModelTools.Provider> : (
                 <div className="rounded-lg border border-dashed border-[#d0d5dd] bg-[#f9fafb] px-6 py-12 text-center text-sm text-[#667085]">
                   当前账号没有带货创作后台的管理权限。
                 </div>
@@ -589,8 +603,7 @@ export function WorkspaceModelsAdminTab({
               {isStoryboard && <header className={storyboardStyles.directoryHead}>
                 <h3>模型目录与顺序</h3>
                 <div className={storyboardStyles.directoryTools}>
-                  {releasePanel && <button type="button" className={styles.button} onClick={() => document.getElementById("workspace-storyboard-release")?.scrollIntoView({ block: "start" })}>发布与版本</button>}
-                  <button type="button" onClick={() => void load()} disabled={loading} className={styles.button}>
+                  <button type="button" onClick={() => void load()} disabled={loading || mutating} className={styles.button}>
                     <RefreshCw size={15} className={loading ? "animate-spin" : undefined} aria-hidden="true" />重新读取
                   </button>
                 </div>
@@ -600,16 +613,20 @@ export function WorkspaceModelsAdminTab({
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-base font-bold text-[#172033]">{currentSurface?.label || "模型配置"}</h3>
-                      {currentSurface && <span className="text-xs font-medium text-[var(--muted-foreground)]">{assignedModels.length} 个已分配{canManage ? " · " + (currentSurface.models.length - assignedModels.length) + " 个可查看候选" : ""}</span>}
+                      {currentSurface && <span className="text-xs font-medium text-[var(--muted-foreground)]">已添加 {assignedModels.length} 个</span>}
                     </div>
                     <p className={styles.modelDescription}>{currentSurface?.description}</p>
                   </div>
                   <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+                    {activeNav.id === "video" && <ProviderConcurrencyDialog token={token} unlocked={canManage}
+                      canEdit={hasModelWritePermission} onUnlock={onUnlock} />}
                     <div className="relative w-full sm:w-64">
                       <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#98a2b3]" />
                       <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索已添加模型" className="h-10 w-full rounded-md border border-[#d0d5dd] bg-white py-2 pl-9 pr-3 text-sm text-[#344054] outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/10" />
                     </div>
+                    {currentSurface && <WorkspaceCatalogReadback key={currentSurface.id} surface={currentSurface.id} token={token} />}
                     <button
+                      ref={addButton}
                       type="button"
                       onClick={() => { setPickerQuery(""); setPickerOpen(true); }}
                       disabled={!canManage || !currentSurface || loading || mutating || Boolean(draftOrders[surfaceId])}
@@ -621,13 +638,7 @@ export function WorkspaceModelsAdminTab({
                   </div>
                 </div>
 
-                {canManage && query.trim() && assignedModels.length > 1 && <div className="border-b border-[#fedf89] bg-[#fffaeb] px-4 py-2 text-xs text-[#93370d]">清空搜索词后可拖拽完整模型列表；置顶、序号和上下移动仍可使用。</div>}
-                {notice && <div className="border-b border-[#abefc6] bg-[#ecfdf3] px-4 py-2 text-sm text-[#067647]">{notice}</div>}
-                {error && <div className="border-b border-[#fecdca] bg-[#fef3f2] px-4 py-2 text-sm text-[#b42318]">{error}</div>}
-                {currentSurface && <WorkspaceCatalogReadback key={currentSurface.id} surface={currentSurface.id} token={token}
-                  publication={loading ? undefined : catalog?.publication} refreshKey={workspaceReleaseRefreshKey}
-                  hasUnsavedOrder={currentOrderSaveState === "dirty" || currentOrderSaveState === "failed"} />}
-
+                {canManage && query.trim() && <div className="border-b border-[#fedf89] bg-[#fffaeb] px-4 py-2 text-xs text-[#93370d]">清空搜索词后可拖拽完整模型列表。置顶、序号和上下移动仍可使用。</div>}
                 {!canManage && currentSurface && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2.5 text-sm">
                   <span>{hasModelWritePermission ? "解锁后可添加、移除模型并保存当前工作台排序。" : "当前账号可查看目录，保存需要模型管理权限。"}</span>
                   {hasModelWritePermission && onUnlock && <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1.5" onClick={onUnlock}>解锁后编辑</button>}
@@ -641,17 +652,11 @@ export function WorkspaceModelsAdminTab({
                     data-save-state={currentOrderSaveState}
                   >
                     <div>
-                      <p className="text-sm font-semibold text-[#344054]">{currentSurface.label} · 独立排序</p>
-                      <p className="mt-0.5 text-xs text-[#667085]">
-                        {currentOrderSaveState === "dirty"
-                          ? "排序尚未保存。保存或放弃排序后，可继续添加或移除模型。"
-                          : currentOrderSaveState === "saving"
-                            ? "正在校验、预览并发布当前项目排序…"
-                            : currentOrderSaveState === "saved"
-                              ? "排序已保存并通过刷新回读。"
-                              : currentOrderSaveState === "failed"
-                                ? "发布结果待核对，排序修改已保留。"
-                                : "当前顺序与已发布配置一致；修改后请点击保存排序。"}
+                      <p className="text-sm text-[#475467]">
+                        {currentOrderSaveState === "dirty" ? "排序已调整，请保存或放弃修改后再增删模型。"
+                          : currentOrderSaveState === "saving" ? "正在保存排序…"
+                          : currentOrderSaveState === "failed" ? "排序未确认，已保留修改。"
+                          : "拖动模型或输入序号调整顺序"}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -666,7 +671,7 @@ export function WorkspaceModelsAdminTab({
                       <button
                         type="button"
                         onClick={() => void saveCurrentOrder()}
-                        disabled={currentOrderSaveState !== "dirty" || mutating}
+                        disabled={!["dirty", "failed"].includes(currentOrderSaveState) || mutating || loading}
                         data-testid="workspace-model-order-save"
                         className={styles.primary + " min-w-24"}
                       >
@@ -677,14 +682,14 @@ export function WorkspaceModelsAdminTab({
                   </div>
                 )}
 
-                {loading ? (
+                {loading && !currentSurface ? (
                   <div className="flex items-center justify-center gap-2 py-20 text-sm text-[#667085]"><RefreshCw className="h-4 w-4 animate-spin" />读取模型配置</div>
                 ) : !currentSurface ? (
                   <div className="px-4 py-10 text-center text-sm text-[var(--muted-foreground)]">
                     {error ? "模型配置暂时无法读取，请点「重新读取」。" : "当前项目暂无可读取的模型目录。"}
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto [overflow-anchor:none]" aria-busy={mutating}>
                     <table className="w-full min-w-[810px] table-fixed text-left text-sm">
                       <thead className="bg-[#f9fafb] text-sm font-semibold text-[#475467]">
                         <tr>
@@ -698,7 +703,7 @@ export function WorkspaceModelsAdminTab({
                       <tbody>
                         {filteredModels.map((model) => {
                           const assignedIndex = assignedModels.findIndex((entry) => entry.id === model.id);
-                          const sorting = mutating;
+                          const sorting = mutating || loading;
                           const dropActive = dragOver?.id === model.id;
                           return (
                             <tr
@@ -723,9 +728,9 @@ export function WorkspaceModelsAdminTab({
                                 <button
                                   data-model-assignment={model.id}
                                   type="button"
-                                  disabled={mutating || Boolean(draftOrders[surfaceId])}
+                                  disabled={mutating || loading || Boolean(draftOrders[surfaceId])}
                                   aria-label="从当前页面移除"
-                                  onClick={() => void toggleAssignment(model, false)}
+                                  onClick={(event) => { if (event.detail < 2) void toggleAssignment(model, false); }}
                                   className="rounded-md border border-[#fda29b] bg-white px-3 py-2 text-xs font-semibold text-[#b42318] hover:bg-[#fef3f2] disabled:opacity-50"
                                   title="只从当前页面移除，不影响模型资源池或其他页面"
                                 >
@@ -797,12 +802,12 @@ export function WorkspaceModelsAdminTab({
                                       onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
                                       onBlur={(event) => {
                                         const next = Number.parseInt(event.currentTarget.value, 10);
-                                        if (Number.isFinite(next)) moveToIndex(model.id, next - 1, "序号顺序已修改");
+                                        if (Number.isFinite(next)) moveToIndex(model.id, next - 1);
                                         else event.currentTarget.value = String(assignedIndex + 1);
                                       }}
                                       className="h-8 w-10 shrink-0 rounded border border-[#d0d5dd] bg-white px-1 text-center text-xs font-semibold text-[#344054] outline-none focus:border-[#2563eb]"
                                     />
-                                    <button type="button" title="置顶" disabled={assignedIndex <= 0 || sorting} onClick={() => moveToIndex(model.id, 0, "模型已置顶")} className="inline-flex h-8 w-7 shrink-0 items-center justify-center rounded border border-[#d0d5dd] bg-white text-[#475467] hover:bg-[#f9fafb] disabled:opacity-30"><Pin className="h-3.5 w-3.5" /></button>
+                                    <button type="button" title="置顶" disabled={assignedIndex <= 0 || sorting} onClick={() => moveToIndex(model.id, 0)} className="inline-flex h-8 w-7 shrink-0 items-center justify-center rounded border border-[#d0d5dd] bg-white text-[#475467] hover:bg-[#f9fafb] disabled:opacity-30"><Pin className="h-3.5 w-3.5" /></button>
                                     <button type="button" title="上移" disabled={assignedIndex <= 0 || sorting} onClick={() => moveToIndex(model.id, assignedIndex - 1)} className="inline-flex h-8 w-7 shrink-0 items-center justify-center rounded border border-[#d0d5dd] bg-white text-[#475467] hover:bg-[#f9fafb] disabled:opacity-30"><ArrowUp className="h-3.5 w-3.5" /></button>
                                     <button type="button" title="下移" disabled={assignedIndex < 0 || assignedIndex >= assignedModels.length - 1 || sorting} onClick={() => moveToIndex(model.id, assignedIndex + 1)} className="inline-flex h-8 w-7 shrink-0 items-center justify-center rounded border border-[#d0d5dd] bg-white text-[#475467] hover:bg-[#f9fafb] disabled:opacity-30"><ArrowDown className="h-3.5 w-3.5" /></button>
                                 </div> : <span className="text-xs font-semibold text-[#667085]">第 {assignedIndex + 1} 位</span>}
@@ -828,16 +833,22 @@ export function WorkspaceModelsAdminTab({
           )}
         </>
       ))}
-      {isStoryboard && releasePanel}
-      {canManage && pickerOpen && currentSurface && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-[#101828]/45 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPickerOpen(false); }}>
-          <div className="flex max-h-[86vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-[#d0d5dd] bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label={`从模型池添加到${currentSurface.label}`}>
+      {canManage && currentSurface && (
+        <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
+          <DialogContent showCloseButton={false} overlayClassName="z-[120]"
+            className={styles.root + " z-[121] flex max-h-[86vh] flex-col gap-0 overflow-hidden rounded-xl border border-[#d0d5dd] bg-white p-0 shadow-2xl sm:max-w-4xl"}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              addButton.current?.focus({ preventScroll: true });
+            }}>
             <div className="flex items-start justify-between gap-4 border-b border-[#eaecf0] px-5 py-4">
               <div>
-                <h3 className="text-lg font-bold text-[#172033]">从模型池添加</h3>
-                <p className="mt-1 text-sm leading-6 text-[#667085]">{isVideoCatalogDisplaySurface(currentSurface.id)
-                  ? `可将尚未添加的视频模型加入“${currentSurface.label}”目录；输入不兼容或能力待核验的模型会显示原因并禁用生成。`
-                  : `这里只显示适合“${currentSurface.label}”且尚未添加的模型；其他模型仍保留在资源池和适合它们的页面。`}</p>
+                <DialogTitle className="text-lg font-bold text-[#172033]">从模型池添加</DialogTitle>
+                <DialogDescription className="mt-1 text-sm leading-6 text-[#667085]">
+                  添加到{currentSurface.label}。{isVideoCatalogDisplaySurface(currentSurface.id)
+                    ? "输入不兼容或能力待核验的模型会显示原因并禁用生成。"
+                    : "仅列出符合当前工作台要求的模型。"}
+                </DialogDescription>
               </div>
               <button type="button" onClick={() => setPickerOpen(false)} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-[#667085] hover:bg-[#f2f4f7]" aria-label="关闭模型选择器"><X className="h-5 w-5" /></button>
             </div>
@@ -863,7 +874,10 @@ export function WorkspaceModelsAdminTab({
                           <h4 className="line-clamp-2 text-sm font-bold leading-5 text-[#172033]">{model.name}</h4>
                           <p className="mt-1 truncate text-xs text-[#667085]">{model.channelLabel || model.provider || model.modelName}</p>
                         </div>
-                        <button type="button" disabled={mutating} onClick={() => void toggleAssignment(model, true)} className={styles.primary + " shrink-0"}><Plus className="h-3.5 w-3.5" />添加</button>
+                        <button type="button" disabled={mutating || loading} onClick={() => void toggleAssignment(model, true)}
+                          className={styles.primary + " shrink-0"}>
+                          {pending?.action === "assign" && pending.modelId === model.id ? "添加中…" : <><Plus className="h-3.5 w-3.5" />添加</>}
+                        </button>
                       </div>
                       <div className="mt-3 flex flex-wrap gap-1.5">
                         {model.capabilityLabels.map((label) => <span key={label} className="rounded border border-[#d0d5dd] bg-[#f9fafb] px-2 py-1 text-xs text-[#475467]">{label}</span>)}
@@ -883,8 +897,8 @@ export function WorkspaceModelsAdminTab({
                 </div>
               )}
             </div>
-          </div>
-        </div>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

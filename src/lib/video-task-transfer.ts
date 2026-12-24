@@ -22,6 +22,7 @@ export interface VideoTaskTransferItem {
 export interface VideoTaskTransferPayload {
   version: 1;
   ownerUserId?: string;
+  handoffId?: string;
   mode: "single" | "batch";
   items: VideoTaskTransferItem[];
   createdAt: number;

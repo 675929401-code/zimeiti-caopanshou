@@ -1,3 +1,4 @@
+import { videoTaskPercent } from "@/lib/video-task-progress";
 import { digitalDispatchStatus } from '@/lib/digital-video-dispatch';
 import { startDigitalVideoQueueWorker } from '@/lib/digital-video-queue-worker';
 import { isCurrentDigitalHumanTask } from '@/lib/digital-human-task';
@@ -29,6 +30,7 @@ import {
 import { reconcileStaleVideoSubmissionsForUser } from "@/lib/video-submission-reconciliation";
 import { confirmObservedVideoTaskCancellation } from "@/lib/video-cancellation-runtime";
 import { STORYBOARD_VIDEO_TASK_LABEL_PREFIX } from "@/lib/storyboard-video-archive-policy";
+import { videoPlaybackIssue } from "@/lib/video-playback-availability";
 import { isOwnedVideoPageTask } from "@/lib/server/video-workspace-source";
 import {
   parseVideoRoutingSnapshot,
@@ -43,11 +45,17 @@ import {
 const modelConfigCache = new Map<string, { config: VideoModelConfig; price_per_use: number; cost_price: number; name: string; cachedAt: number }>();
 const MODEL_CONFIG_TTL = 60_000; // 60秒缓存
 
-function normalizeProviderProgress(value: unknown) {
-  const raw = Number(value);
-  if (!Number.isFinite(raw)) return null;
-  const percent = raw > 0 && raw <= 1 ? raw * 100 : raw;
-  return Math.max(0, Math.min(100, percent));
+// Throttling a status read must never mark the original paid job as failed.
+async function pollWithinQueryBudget(config: VideoModelConfig, taskId: string, contentUrl?: string): Promise<VideoTaskResult> {
+  if (config.protocol_type === "toapis_video" || /^https:\/\/(?:www\.)?toapis\.(?:com|cn)(?:\/|$)/i.test(config.api_endpoint)) {
+    let allowed = false;
+    try {
+      const result = await getSupabaseClient().rpc("provider_dispatch_query_v1").abortSignal(AbortSignal.timeout(3000));
+      allowed = !result.error && result.data === true;
+    } catch { /* Keep the task pending until the next scheduled read. */ }
+    if (!allowed) return { taskId, status: "processing", progress: null, error: "视频状态查询繁忙，请稍后刷新" };
+  }
+  return pollVideoTask(config, taskId, contentUrl);
 }
 
 function providerPollMessage(result: VideoTaskResult, modelName: string) {
@@ -62,7 +70,7 @@ async function persistProviderPollSnapshot(input: {
   modelName: string;
 }) {
   const status = input.result.status === "queued" ? "queued" : "processing";
-  const progress = normalizeProviderProgress(input.result.progress);
+  const progress = videoTaskPercent(status, input.result.progress);
   const message = providerPollMessage(input.result, input.modelName);
   const lastSyncedAt = new Date().toISOString();
   const { error } = await input.supabase.from("video_tasks").update({
@@ -273,12 +281,9 @@ async function readLocalVideoTaskSnapshot(input: {
   if (status === "completed") {
     // Generation/accounting stays terminal even when delivery has expired or
     // the user removed the record. Never mint a fresh ticket in either case.
-    const unavailableReason = input.task.history_hidden_at ? "history_hidden"
-      : input.task.source_expired_at ? "source_expired" : null;
-    const unavailableMessage = unavailableReason === "history_hidden"
-      ? "视频记录已从历史中移除，当前不可播放；不会自动重新提交"
-      : unavailableReason === "source_expired"
-        ? "视频源已过期，当前不可播放；不会自动重新提交" : "";
+    const issue = videoPlaybackIssue(input.task);
+    const unavailableReason = issue?.reason ?? null;
+    const unavailableMessage = issue?.message || "";
     return NextResponse.json({
       taskId: input.taskId,
       status: "completed",
@@ -348,7 +353,7 @@ async function readLocalVideoTaskSnapshot(input: {
       : status === "pending" && input.task.submission_error_code === "VIDEO_SUBMIT_OUTCOME_UNKNOWN"
         ? "confirming_submission"
         : "processing";
-  const progress = normalizeProviderProgress(input.task.provider_progress);
+  const progress = videoTaskPercent(status, input.task.provider_progress);
   const startedAt = String(input.task.created_at || "");
   const lastSyncedAt = String(input.task.provider_last_polled_at || "");
   const startedMs = Date.parse(startedAt);
@@ -389,19 +394,32 @@ async function readLocalVideoTaskSnapshot(input: {
 
 // GET /api/video/status?taskId=xxx&modelId=xxx&contentUrl=xxx&prompt=xxx
 // 浏览器读取本地快照；只有独立媒体 worker 可以把 advanceProvider 设为 true。
-async function readOwnedVideoStatusRow(supabase: ReturnType<typeof getSupabaseClient>, userId: string, taskId: string, storyboardOnly: boolean) {
+async function readOwnedVideoStatusRow(supabase: ReturnType<typeof getSupabaseClient>, userId: string, taskId: string, storyboardOnly: boolean, claimedTaskId?: string) {
   const owned = () => {
     const query = supabase.from("video_tasks").select("*").eq("user_id", userId);
     return storyboardOnly ? query.like("task_label", STORYBOARD_VIDEO_TASK_LABEL_PREFIX + "%") : query;
   };
-  const external = await owned().eq("task_id_external", taskId).order("created_at", { ascending: false }).limit(1);
-  const task = external.data?.[0] || null;
-  if (external.error || task || !/^vt_[a-f0-9]{40}$/u.test(taskId)) return { task, error: external.error };
-  const internal = await owned().eq("id", taskId).maybeSingle();
-  return { task: internal.data, error: internal.error };
+  // Provider task numbers are scoped to a channel. The worker already owns
+  // a specific database lease, so never substitute a different matching row.
+  if (claimedTaskId) {
+    const claimed = await owned().eq("id", claimedTaskId).eq("task_id_external", taskId).maybeSingle();
+    return { task: claimed.data, error: claimed.error };
+  }
+  if (/^vt_[a-f0-9]{40}$/u.test(taskId)) {
+    const internal = await owned().eq("id", taskId).maybeSingle();
+    if (internal.error || internal.data) return { task: internal.data, error: internal.error };
+  }
+  const external = await owned().eq("task_id_external", taskId).order("created_at", { ascending: false }).limit(2);
+  if (external.data && external.data.length > 1) return { task: null, error: new Error("Ambiguous provider task ID") };
+  if (storyboardOnly && !external.error && !external.data?.length && !/^vt_[a-f0-9]{40}$/u.test(taskId)) {
+    // Older projects can store pre-vt business IDs without an external ID.
+    const legacy = await owned().eq("id", taskId).maybeSingle();
+    return { task: legacy.data, error: legacy.error };
+  }
+  return { task: external.data?.[0] || null, error: external.error };
 }
 
-async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'admin' | 'student' }, searchParams: URLSearchParams, advanceProvider: boolean) {
+async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'admin' | 'student' }, searchParams: URLSearchParams, advanceProvider: boolean, claimedTaskId?: string) {
   const requestStartedAt = Date.now();
   let providerPollFailureContext: {
     supabase: ReturnType<typeof getSupabaseClient>;
@@ -493,7 +511,7 @@ async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'adm
         status: mapped.status,
         lifecycleState,
         processingStage: mapped.stage,
-        progress: Number(lifecycleJob.progress) || 0,
+        progress: videoTaskPercent(mapped.status, lifecycleJob.progress),
         providerCompleted: ["RESULT_STAGING", "PERSISTING", "FINALIZING"].includes(lifecycleState),
         videoUrl: "",
         thumbnailUrl: "",
@@ -507,7 +525,7 @@ async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'adm
     // 使用 maybeSingle 避免重复记录导致 .single() 报错
     const supabase = getSupabaseClient();
     if (!scopedLookup) await reconcileStaleVideoSubmissionsForUser({ userId, supabase });
-    const { task: existingTask, error: taskLookupError } = scopedLookup ?? await readOwnedVideoStatusRow(supabase, userId, taskId, false);
+    const { task: existingTask, error: taskLookupError } = scopedLookup ?? await readOwnedVideoStatusRow(supabase, userId, taskId, false, claimedTaskId);
     if (taskLookupError) return NextResponse.json({error:'任务状态暂时无法读取，请稍后重试'},{status:503});
     // Ownership must be established before any provider lookup, including legacy task IDs.
     if (!existingTask) return NextResponse.json({error:'视频任务不存在'},{status:404});
@@ -721,7 +739,7 @@ async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'adm
         taskIdInternal: String(existingTask.id),
         priorFailures: Math.max(0, Number(existingTask.provider_poll_failures) || 0),
       };
-      const result = await pollVideoTask(config, providerTaskId, contentUrl);
+      const result = await pollWithinQueryBudget(config, providerTaskId, contentUrl);
 
       if (result.status === "success" && result.videoUrl) {
         return finalizeVideoStatusSuccess({
@@ -885,7 +903,7 @@ async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'adm
       taskIdInternal: String(existingTask.id),
       priorFailures: Math.max(0, Number(existingTask.provider_poll_failures) || 0),
     };
-    const result = await pollVideoTask(config, providerTaskId, contentUrl);
+    const result = await pollWithinQueryBudget(config, providerTaskId, contentUrl);
 
     if (result.status === "success" && result.videoUrl) {
       return finalizeVideoStatusSuccess({
@@ -1043,6 +1061,7 @@ export async function readOwnedVideoTaskStatus(
 export async function refreshOwnedVideoTaskStatus(
   payload: { userId: string; role: "admin" | "student" },
   searchParams: URLSearchParams,
+  claimedTaskId?: string,
 ) {
-  return resolveOwnedVideoTaskStatus(payload, searchParams, true);
+  return resolveOwnedVideoTaskStatus(payload, searchParams, true, claimedTaskId);
 }

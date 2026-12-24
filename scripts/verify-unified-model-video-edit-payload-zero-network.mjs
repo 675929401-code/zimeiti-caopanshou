@@ -60,10 +60,16 @@ function harness(activeModel = model) {
       if (!previous || dependencies?.some((value, item) => !Object.is(value, previous[item]))) { hooks[index] = dependencies; pendingEffects.push(effect); }
     },
     useCallback(callback) { hookIndex++; return callback; },
+    useRef(value) { const index = hookIndex++; return hooks[index] ??= { current: value }; },
   };
   const jsx = (type, props) => ({ type, props: props || {} });
   const component = compile('src/components/unified-model-dialog.tsx', name => {
     if (name === 'react') return React;
+    if (name === '@/lib/suanlicheng-jimeng' || name === '@/lib/text-model-pricing') return compile('src/' + name.slice(2) + '.ts', forbidden, { URL });
+    if (name === '@radix-ui/react-dialog' || name === './admin/model-editor.module.css') return new Proxy({}, { get: (_, key) => key === '__esModule' ? false : key });
+    if (name === './model-badge') return { ModelBadge: 'ModelBadge' };
+    if (name === './admin/token-billing-preview') return { TokenBillingPreview: 'TokenBillingPreview' };
+    if (name === 'lucide-react') return { X: 'X' };
     if (name === 'react-dom') return { createPortal: node => node };
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'fragment' };
     if (name === '@/lib/model-endpoint') return { modelEndpointError: () => null, modelStationLabel: () => 'Offline fixture' };
@@ -73,7 +79,7 @@ function harness(activeModel = model) {
     if (name === '@/lib/llm-provider-presets') return { LLM_PROVIDER_PRESETS: [], getLlmProviderPreset: () => undefined };
     if (name === '@/lib/image-model-extra-configuration') return { imageModelExtraConfiguration: () => ({}), parseImageModelExtraConfiguration: () => ({ ok: true, value: {} }) };
     throw new Error(`UNEXPECTED_DIALOG_IMPORT:${name}`);
-  }, { document: { body: {} }, alert: forbidden });
+  }, { document: { body: {} }, URL, alert: forbidden });
   const render = () => {
     hookIndex = 0; pendingEffects = [];
     const tree = component.default({ model: activeModel, modelType: 'video', onSave: value => { saved = wire(value); }, onClose() {}, token: 'fixture-browser-context' });

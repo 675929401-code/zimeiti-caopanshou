@@ -365,7 +365,7 @@ async function execute(options) {
   async function retireUI() {
     await page.goto(ORIGIN + '/admin?tab=models', { waitUntil: 'domcontentloaded' });
     const pool = (await poolOverview()).current;
-    await page.getByPlaceholder('搜索模型...').fill(name);
+    await page.getByRole('textbox', { name: '搜索模型' }).fill(name);
     const card = page.locator('div').filter({ has: page.getByText(name, { exact: true }) }).filter({ has: page.getByRole('button', { name: '删除', exact: true }) }).last();
     const responsePromise = page.waitForResponse(response => response.url().startsWith(ORIGIN + '/api/admin/models?') && response.request().method() === 'DELETE').catch(() => null);
     unknownWrite = true; await checkpoint();
@@ -478,9 +478,9 @@ async function execute(options) {
     aliasPublicId=aliasDto.publicModelId;report.alias.publicId=aliasPublicId;await checkpoint();
     const publicBefore = await read('/api/cover-models?surface=image-workbench', true);
     check(!(publicBefore.models || []).some(x => x.id === aliasPublicId && x.capabilities?.available === true), 'UNVALIDATED_ALIAS_MUST_NOT_BE_USABLE');
-    await page.getByPlaceholder('搜索模型...').fill(name);
-    const card = page.locator('div').filter({ has: page.getByText(name, { exact: true }) }).filter({ has: page.getByRole('button', { name: '真实生成验证', exact: true }) }).last();
-    await card.getByRole('button', { name: '真实生成验证', exact: true }).click();
+    await page.getByRole('textbox', { name: '搜索模型' }).fill(name);
+    const card = page.locator('[data-model-card]').filter({ has: page.getByText(name, { exact: true }) });
+    await card.locator('[data-model-more]').click(); await page.locator('[data-model-validate]').click();
     const validation = page.getByTestId('admin-image-validation-dialog');
     await validation.getByLabel('清晰度', { exact: true }).selectOption(v.resolution);
     await validation.getByLabel('画面比例', { exact: true }).selectOption(v['aspect-ratio']);

@@ -93,6 +93,7 @@ export function SubPageHeader({ title, subtitle, workspaceHeader, headingStyle, 
     <header
       className="sub-page-header shrink-0 z-30 border-b"
       data-workspace-header={workspaceHeader || undefined}
+      data-home-actions={(!onBack && (backHref === "/" || backHref === "/?home=library")) || undefined}
     >
       <div className="sub-page-header-inner max-w-7xl mx-auto flex items-center justify-between">
         {/* 左侧：返回 + 新窗口 */}

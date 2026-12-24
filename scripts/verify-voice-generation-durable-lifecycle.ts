@@ -186,9 +186,17 @@ count("route:one-unified-atomic-begin", deduct, /await beginVoiceGenerationAtomi
 includesAll("route:unified-zero-cost-exemption", deduct, [
   "const confirmedCredits = prior?.quotedCredits ?? quotedAmount",
   "const effectiveExemption = prior?.billingExempt ?? confirmedCredits <= 0",
-  "const chargeCredits = prior?.chargeCredits ?? (effectiveExemption ? 0 : confirmedCredits)",
+  "prior.priceSnapshot.settlement === 'delivery-v3'",
+  "operation.voiceWallet === 'cash' && !effectiveExemption",
+  "const chargeCredits = prior?.chargeCredits ?? (effectiveExemption || payOnDelivery ? 0 : confirmedCredits)",
   "billingExempt: effectiveExemption",
   "userRole,",
+]);
+includesAll("route:cash-at-delivery", route, [
+  "lifecycle.chargeCredits = result.record.chargeCredits",
+  "lifecycle.payOnDelivery && ttsResult.success ? lifecycle.quotedCredits",
+  "const seconds = audioResult.originalDuration",
+  "await discardUnpaidOutput(lifecycle, persistedAudio, savedArtifacts)",
 ]);
 includesAll("route:replay-and-fail-closed", route, [
   "replayCompletedVoiceResponse",

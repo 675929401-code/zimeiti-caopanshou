@@ -1,4 +1,6 @@
 import "server-only";
+import {cardEditScope,readCardEditExpiry} from './commerce-edit-session';
+import { verifiedStepUpToken } from "./local-admin-engineering";
 
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -89,9 +91,10 @@ export function hashAdminStepUpToken(token: string): string {
 }
 
 export function getAdminStepUpToken(request: NextRequest): string {
-  return request.cookies.get(ADMIN_STEP_UP_COOKIE)?.value
+  const value = request.cookies.get(ADMIN_STEP_UP_COOKIE)?.value
     || request.headers.get("x-admin-step-up")
     || "";
+  return verifiedStepUpToken(request, value);
 }
 
 export async function readAdminAccessSnapshot(userId: string): Promise<AdminAccessSnapshot> {
@@ -327,6 +330,7 @@ export async function authorizeAdminCapability(
   let stepUp: AdminStepUpSnapshot | null = null;
   let maintenanceLock: AdminMaintenanceLockSnapshot | null = null;
   let maintenanceBypass = false;
+  let cardEditExpiry:string|null=null;
   if (options.requireStepUp) {
     maintenanceLock = await readAdminMaintenanceLockSnapshot();
     maintenanceBypass = access.adminLevel === "super_admin"
@@ -335,7 +339,10 @@ export async function authorizeAdminCapability(
       && MAINTENANCE_ELIGIBLE_PERMISSIONS.has(permissionKey);
     stepUp = await readAdminStepUpSnapshot(request, admin.actor.userId, permissionKey);
     maintenanceBypass &&= stepUp.status !== "ready";
-    if (!maintenanceBypass && stepUp.status !== "ready") {
+    if(!maintenanceBypass&&stepUp.status==='missing'&&cardEditScope(request.nextUrl.pathname,permissionKey)){
+      cardEditExpiry=await readCardEditExpiry(request,admin.actor.userId,access,permissionKey);
+    }
+    if (!cardEditExpiry && !maintenanceBypass && stepUp.status !== "ready") {
       await appendAdminGovernanceAudit({
         actorId: admin.actor.userId,
         actorLevel: access.adminLevel,
@@ -368,7 +375,7 @@ export async function authorizeAdminCapability(
       action: options.operation || "admin_capability_check",
       result: "allowed",
       reasonCode: options.requireStepUp
-        ? maintenanceBypass ? "MAINTENANCE_STEP_UP_BYPASS" : "STEP_UP_VALID"
+        ? cardEditExpiry ? "LOCAL_CARD_EDIT_VERIFIED" : maintenanceBypass ? "MAINTENANCE_STEP_UP_BYPASS" : "STEP_UP_VALID"
         : "PERMISSION_VALID",
       resource: request.nextUrl.pathname,
       request,

@@ -3,7 +3,7 @@ import type {CharacterProfile} from '../shared/character-profile';
 import path from 'node:path';
 import {fetchPublic} from './public-network';
 import {createHash} from 'node:crypto';
-import {runtimeDir,get,put,list,remove,db,transaction,claimRecordLease,renewRecordLease,recordLeaseIsCurrent,releaseRecordLease,type DurableRecordLease} from './store';
+import {runtimeDir,get,put,remove,db,transaction,claimRecordLease,renewRecordLease,recordLeaseIsCurrent,releaseRecordLease,type DurableRecordLease} from './store';
 import {storageManager} from '../../storage/object';
 
 export const WORD_DOCUMENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -32,7 +32,7 @@ export type Asset={
   updatedAt?:number;
 };
 
-export type PublicAsset=Pick<Asset,'id'|'name'|'type'|'size'|'sha256'|'createdAt'|'source'|'jobId'|'folderId'|'collection'|'assetGroupId'|'usageDeclaration'|'updatedAt'>&{url:string};
+export type PublicAsset=Pick<Asset,'id'|'name'|'type'|'size'|'sha256'|'createdAt'|'source'|'jobId'|'folderId'|'collection'|'assetGroupId'|'usageDeclaration'|'updatedAt'>&{url:string;partnerId?:string};
 
 const ASSET_MUTATION_LEASE_BUCKET='commerce-asset-mutation-leases';
 const ASSET_MUTATION_LEASE_MS=120_000;
@@ -116,6 +116,8 @@ export function deterministicAssetId(owner:string,key:string){
 export function readIdempotentAsset(owner:string,key:string){return readAsset(deterministicAssetId(owner,key),owner);}
 export function publicAsset(asset:Asset):PublicAsset{
   const value:PublicAsset={id:asset.id,name:asset.name,type:asset.type,size:asset.size,sha256:asset.sha256,createdAt:asset.createdAt,source:asset.source,url:`/api/commerce/assets/${asset.id}`};
+  const paired=/^commerce-cast-voice:v2:(\d{3}):([a-f0-9]{64}):([a-f0-9]{64})$/.exec(asset.idempotencyKey||'');
+  if(paired&&paired[3]===asset.sha256&&asset.type==='audio/wav')value.partnerId=deterministicAssetId(asset.owner,'commerce-cast:v2:'+paired[1]+':'+paired[2]);
   if(asset.jobId)value.jobId=asset.jobId;
   if(asset.folderId)value.folderId=asset.folderId;
   if(asset.collection)value.collection=asset.collection;
@@ -273,6 +275,7 @@ export async function storeAsset(
   temporary?:Asset['temporary'],
   idempotencyKey?:string,
   mutationGuard?:MutationGuard,
+  waitForSettlement=false,
 ){
   if(bytes.length===0||bytes.length>150*1024*1024)throw Error('文件大小须为 1 字节至 150 MB');
   if(!supportedAssetType(type,source,idempotencyKey))throw Error('此文件类型不支持');
@@ -281,12 +284,43 @@ export async function storeAsset(
     id,owner,name:name.slice(0,160),type,size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),createdAt:Date.now(),source,
     ...(jobId?{jobId}:{}),...(temporary?{temporary}:{}),...(idempotencyKey?{idempotencyKey}:{}),
   };
+  if(waitForSettlement){
+    if(!jobId||!idempotencyKey||source!=='generated'||temporary)throw Error('暂存结果必须绑定原任务');
+    // Bytes have passed media validation and are on disk, but cannot be listed,
+    // downloaded, or reused until the main wallet returns its receipt.
+    return materializeAssets(owner,[{asset,bytes}],tx=>{
+      tx.skip();
+      const previous=get<Asset>('pending-job-assets',id,owner);
+      if(previous)assertSameMaterializedAsset(previous,asset);
+      else put('pending-job-assets',id,owner,asset);
+      return previous||asset;
+    },mutationGuard);
+  }
   return materializeAsset(asset,bytes,mutationGuard,{allowExisting:!!idempotencyKey});
+}
+
+export function privateJobAsset(owner:string,jobId:string,key:string){
+  const pending=get<Asset>('pending-job-assets',deterministicAssetId(owner,key),owner);
+  if(pending&&(pending.jobId!==jobId||pending.idempotencyKey!==key||pending.owner!==owner))throw Error('待结算结果与原任务不一致');
+  return pending;
+}
+
+export async function publishPaidAsset(asset:Asset,guard?:MutationGuard){
+  const {owner,id,jobId}=asset;
+  if(!jobId||!asset.idempotencyKey)throw Error('缺少原任务编号');
+  return commitMaterializedAssetRecords(owner,[asset],()=>{
+    const stored=get<Asset>('pending-job-assets',id,owner);
+    const receipt=get<{status:string;jobId:string}>('billing',jobId,owner);
+    if(!stored||!receipt||receipt.jobId!==jobId||!['charged','zero_price','exempt','revenue_pending','revenue_recorded'].includes(receipt.status))throw Error('未确认主站结算，结果暂不发布');
+    assertSameMaterializedAsset(stored,asset);
+    remove('pending-job-assets',id,owner);
+    return asset;
+  },guard);
 }
 
 export const readAsset=(id:string,owner:string)=>get<Asset>('assets',id,owner);
 export const assetBytes=(asset:Asset)=>assertAssetIntegrity(asset);
-export const assets=(owner:string)=>list<Asset>('assets',owner);
+export const assets=(owner:string)=>db().prepare("SELECT a.value FROM records a WHERE a.bucket='assets' AND a.owner=? AND NOT EXISTS(SELECT 1 FROM records q WHERE q.bucket='pending-asset-deletions' AND q.id=a.id AND q.owner=a.owner) ORDER BY a.updated DESC LIMIT 500").all(owner).map(row=>JSON.parse(String(row.value)) as Asset);
 
 export async function mutateAsset(owner:string,id:string,update:(current:Asset)=>Asset|Promise<Asset>,mutationGuard?:MutationGuard){
   return (await mutateAssets(owner,[id],async values=>[await update(values[0])],mutationGuard))[0];
@@ -309,10 +343,50 @@ export async function mutateAssets(owner:string,ids:string[],update:(current:Ass
   });
 }
 
-export async function deleteAsset(owner:string,id:string,expectedTemporary?:{parentJobId:string;isCurrent?:MutationGuard}){
+
+// Explicit removal from the library can precede file deletion only when a live
+// job still owns a reference. Keep the immutable file until its last lease ends.
+export type AssetRevision={id:string;createdAt:number;sha256:string};
+type Deletion={revision:AssetRevision;defer:boolean;reclaim?:boolean};
+function sameRevision(asset:Asset,rev:AssetRevision){
+  return asset.id===rev.id&&asset.createdAt===rev.createdAt&&asset.sha256===rev.sha256;
+}
+export async function removeLibrarySelection(owner:string,items:AssetRevision[]){
+  if(!Array.isArray(items)||!items.length||items.length>20||items.some(item=>!item||typeof item.id!=='string'||!Number.isSafeInteger(item.createdAt)||typeof item.sha256!=='string')||new Set(items.map(x=>x.id)).size!==items.length)throw Error('请选择有效的素材');
+  const removed:string[]=[],deferred:string[]=[],failed:{id:string;reason:string}[]=[];
+  for(const item of items){
+    const revision={id:item.id,createdAt:item.createdAt,sha256:item.sha256};
+    try{
+      const result=await deleteAsset(owner,item.id,undefined,{revision,defer:true});
+      if(result==='held')deferred.push(item.id);else removed.push(item.id);
+    }catch(error){failed.push({id:item.id,reason:error instanceof Error&&error.message==='素材已变化，请刷新后重试'?error.message:'清理未完成，请刷新后重试'});}
+  }
+  return {removed,deferred,failed};
+}
+export async function drainHeldAssets(limit=40){
+  const pending=db().prepare("SELECT owner,id,value FROM records WHERE bucket='pending-asset-deletions' ORDER BY updated ASC,id LIMIT ?").all(limit);
+  for(const row of pending){
+    const revision:AssetRevision=JSON.parse(String(row.value)),owner=String(row.owner);
+    const current=readAsset(String(row.id),owner);
+    if(!current||!sameRevision(current,revision)){remove('pending-asset-deletions',String(row.id),owner);continue;}
+    try{await deleteAsset(owner,current.id,undefined,{revision,defer:true,reclaim:true});}
+    catch{ /* Retry without releasing a busy or temporarily unreachable file. */ }
+  }
+}
+
+export function deleteAsset(owner:string,id:string,temporary?:{parentJobId:string;isCurrent?:MutationGuard}):Promise<void>;
+export function deleteAsset(owner:string,id:string,temporary:undefined,intent:Deletion):Promise<void|'held'>;
+export async function deleteAsset(owner:string,id:string,expectedTemporary?:{parentJobId:string;isCurrent?:MutationGuard},intent?:Deletion):Promise<void|'held'>{
   return withAssetMutationLease(owner,id,expectedTemporary?.isCurrent,async guard=>{
     const asset=readAsset(id,owner);
     if(!asset)throw Error('素材不存在');
+    if(intent&&!sameRevision(asset,intent.revision))throw Error('素材已变化，请刷新后重试');
+    if(intent?.reclaim&&!get('pending-asset-deletions',id,owner))throw Error('删除请求已失效');
+    function hold(message:string){
+      if(!intent?.defer||!guard())throw Error(message);
+      put('pending-asset-deletions',id,owner,intent.revision);
+      return 'held' as const;
+    }
     if(expectedTemporary&&(asset.source!=='generated'||asset.jobId!==expectedTemporary.parentJobId||asset.temporary?.kind!=='rolling-tail'||asset.temporary.parentJobId!==expectedTemporary.parentJobId))throw Error('只能清理当前滚动任务生成的临时尾帧');
     if(!expectedTemporary&&asset.jobId){
       const active=['queued','running','processing','saving','unknown'];
@@ -321,7 +395,7 @@ export async function deleteAsset(owner:string,id:string,expectedTemporary?:{par
       const voiceReplaceJob=get<{status?:string}>('voice-replace-jobs',asset.jobId,owner);
       const voiceJob=get<{status?:string}>('voice-jobs',asset.jobId,owner);
       const voiceActive=['billing_pending','queued','running','saving','submission_unknown'];
-      if([ownerJob,frameJob,hotRemixJob,voiceReplaceJob].some(value=>value&&active.includes(String(value.status)))||(voiceJob&&voiceActive.includes(String(voiceJob.status))))throw Error('生成任务仍在运行或保存，暂不能删除结果资产');
+      if([ownerJob,frameJob,hotRemixJob,voiceReplaceJob].some(value=>value&&active.includes(String(value.status)))||(voiceJob&&voiceActive.includes(String(voiceJob.status))))return hold('生成任务仍在运行或保存，暂不能删除结果资产');
     }
     if(!expectedTemporary){
       const activeJobReference=db().prepare("SELECT 1 FROM records AS r, json_each(r.value,'$.input.references') AS ref WHERE r.bucket='jobs' AND r.owner=? AND json_extract(r.value,'$.status') IN ('queued','running','processing','saving','unknown') AND json_extract(ref.value,'$.id')=? LIMIT 1").get(owner,id);
@@ -329,7 +403,8 @@ export async function deleteAsset(owner:string,id:string,expectedTemporary?:{par
       const activeWorkflowReference=db().prepare("SELECT 1 FROM records AS r, json_each(r.value,'$.nodes') AS node, json_each(node.value,'$.data.assetIds') AS asset_id WHERE r.bucket='workflows' AND r.owner=? AND json_extract(r.value,'$.status') IN ('running','waiting','paused') AND asset_id.value=? LIMIT 1").get(owner,id);
       const activeHotRemixReference=db().prepare("SELECT 1 FROM records AS r WHERE r.bucket='hot-video-remix-jobs' AND r.owner=? AND json_extract(r.value,'$.status') IN ('queued','running') AND (json_extract(r.value,'$.bgmAssetId')=? OR EXISTS (SELECT 1 FROM json_each(r.value,'$.sourceAssetIds') AS source WHERE source.value=?)) LIMIT 1").get(owner,id,id);
       const activeVoiceReplaceReference=db().prepare("SELECT 1 FROM records WHERE bucket='voice-replace-jobs' AND owner=? AND json_extract(value,'$.status') IN ('queued','running') AND (json_extract(value,'$.videoSnapshot.assetId')=? OR json_extract(value,'$.audioSnapshot.assetId')=?) LIMIT 1").get(owner,id,id);
-      if(activeJobReference||activeFrameSource||activeWorkflowReference||activeHotRemixReference||activeVoiceReplaceReference)throw Error('素材正在被已确认任务引用，任务结束前不能删除');
+      const activeEdit=db().prepare("SELECT 1 FROM records WHERE bucket='media-edits' AND owner=? AND json_extract(value,'$.status') IN ('queued','running') AND (json_extract(value,'$.input.assetId')=? OR json_extract(value,'$.input.replacementId')=?) LIMIT 1").get(owner,id,id);
+      if(activeJobReference||activeFrameSource||activeWorkflowReference||activeHotRemixReference||activeVoiceReplaceReference||activeEdit)return hold('素材正在被已确认任务引用，任务结束前不能删除');
     }
     if(asset.providerReferenceKey){
       if(!guard())throw Error('资产清理租约已经失效');
@@ -342,6 +417,7 @@ export async function deleteAsset(owner:string,id:string,expectedTemporary?:{par
       if(!guard())throw Error('资产清理租约已经失效');
       const latest=readAsset(id,owner);if(!latest||latest.sha256!==asset.sha256||latest.createdAt!==asset.createdAt)throw Error('资产记录在清理期间发生变化，已停止覆盖');
       remove('assets',asset.id,owner);
+      remove('pending-asset-deletions',asset.id,owner);
     });
   });
 }
@@ -351,9 +427,10 @@ export async function sweepAssetOrphans(now=Date.now(),ttlMs=24*60*60*1000,limit
   if(!lease)return {scanned:0,removed:0,missing:0,busy:true};
   let scanned=0,removedCount=0,missing=0;
   try{
+    await drainHeldAssets();
     const directory=path.join(runtimeDir(),'assets');
     await fs.mkdir(directory,{recursive:true,mode:0o700});
-    const referenced=new Set((db().prepare("SELECT id FROM records WHERE bucket='assets'").all() as {id:string}[]).map(row=>String(row.id)));
+    const referenced=new Set((db().prepare("SELECT id FROM records WHERE bucket IN ('assets','pending-job-assets')").all() as {id:string}[]).map(row=>String(row.id)));
     const entries=await fs.readdir(directory,{withFileTypes:true});
     for(const entry of entries){
       if(scanned>=Math.max(1,Math.min(2000,Math.trunc(limit)||200)))break;
@@ -362,7 +439,7 @@ export async function sweepAssetOrphans(now=Date.now(),ttlMs=24*60*60*1000,limit
       const temporary=entry.name.startsWith('.')&&(/\.tmp$|\.corrupt$/.test(entry.name));
       if(!temporary&&referenced.has(entry.name))continue;
       const id=temporary?(entry.name.match(/^\.([^.]*)\./)?.[1]||entry.name):entry.name;
-      try{await withAssetMutationLease('system',id,undefined,async guard=>{if(!guard())throw Error('资产清理租约已经失效');if(!temporary&&db().prepare("SELECT 1 FROM records WHERE bucket='assets' AND id=? LIMIT 1").get(entry.name))return;await fs.rm(target,{force:true});removedCount++;});}catch{/* A live writer or newer record owns this path. */}
+      try{await withAssetMutationLease('system',id,undefined,async guard=>{if(!guard())throw Error('资产清理租约已经失效');if(!temporary&&db().prepare("SELECT 1 FROM records WHERE bucket IN ('assets','pending-job-assets') AND id=? LIMIT 1").get(entry.name))return;await fs.rm(target,{force:true});removedCount++;});}catch{/* A live writer or newer record owns this path. */}
     }
     for(const row of db().prepare("SELECT value FROM records WHERE bucket='assets' LIMIT ?").all(Math.max(1,Math.min(2000,Math.trunc(limit)||200)))){
       const asset=JSON.parse(String(row.value)) as Asset;
@@ -383,68 +460,172 @@ export async function downloadResult(url:string,expected:'image'|'video'|'audio'
   try {
     return await downloadStoredMedia(url,expected);
   } catch (error) {
-    if (!(error instanceof MediaTransferInterrupted)) throw error;
+    // TOS video parts already have a single retry. Do not redownload all
+    // verified parts or splice another object into the current save attempt.
+    if (!(error instanceof MediaTransferInterrupted) || (expected==='video'&&new URL(url).origin===TOS_RESULT_ORIGIN)) throw error;
     return downloadStoredMedia(url,expected);
   }
 }
 
 class MediaTransferInterrupted extends Error {}
+class MediaVersionChanged extends MediaTransferInterrupted {}
 
 const VIDEO_DOWNLOAD_CHUNK = 512 * 1024;
+const IMAGE_DOWNLOAD_CHUNK = 1024 * 1024;
 const RESULT_BYTE_LIMIT = 150 * 1024 * 1024;
 
 async function downloadStoredMedia(url:string,expected:'image'|'video'|'audio') {
-  if (expected !== 'video') return readResultBody(await publicFetch(url),expected);
-  const first = await publicFetch(url,{headers:{Range:`bytes=0-${VIDEO_DOWNLOAD_CHUNK-1}`}});
-  if ([400,403,405,416,501].includes(first.status)) {
-    await first.body?.cancel();
-    return readResultBody(await publicFetch(url),expected);
+  // Keep public DNS verification and the original signed URL for every part.
+  // Large one-shot transfers from this store can stall after the first bytes.
+  const rangeImage=expected==='image' && new URL(url).hostname==='ark-acg-cn-beijing.tos-cn-beijing.volces.com';
+  if (expected !== 'video' && !rangeImage) return readResultBody(await publicFetch(url),expected);
+  return downloadMediaRanges(url,expected,publicFetch);
+}
+
+const TOS_RESULT_ORIGIN='https://ark-acg-cn-beijing.tos-cn-beijing.volces.com';
+
+export async function downloadMediaRanges(url:string,expected:'image'|'video',transfer:typeof publicFetch) {
+  const image=expected==='image',block=image?IMAGE_DOWNLOAD_CHUNK:VIDEO_DOWNLOAD_CHUNK;
+  const label=image?'图片':'视频';
+  const tosVideo=!image&&new URL(url).origin===TOS_RESULT_ORIGIN;
+  const bounded=image||tosVideo;
+  const deadlines=new WeakMap<Response,AbortSignal>();
+  async function partRequest(headers:Record<string,string>,cancel?:AbortSignal){
+    if(!bounded)return transfer(url,{headers});
+    const timer=AbortSignal.timeout(20000);
+    const signal=cancel?AbortSignal.any([cancel,timer]):timer;
+    let interrupt:()=>void=()=>{};
+    try{
+      // A DNS lookup may still be pending when the HTTPS signal expires.
+      const untilAbort=new Promise<never>((_,reject)=>{
+        interrupt=()=>reject(signal.reason);
+        signal.addEventListener('abort',interrupt,{once:true});
+      });
+      const request=transfer(url,{headers,signal}).then(response=>{
+        if(signal.aborted){void response.body?.cancel().catch(()=>{});throw signal.reason;}
+        return response;
+      });
+      const response=await Promise.race([request,untilAbort]);
+      if(tosVideo&&[408,502,503,504].includes(response.status)){
+        void response.body?.cancel().catch(()=>{});
+        throw new MediaTransferInterrupted('视频分段暂不可用，可重试保存原结果');
+      }
+      deadlines.set(response,signal);
+      return response;
+    }catch(error){
+      if(cancel?.aborted)throw cancel.reason;
+      if(timer.aborted||error instanceof Error&&error.message==='公网模型或媒体连接失败')throw new MediaTransferInterrupted(label+'分段传输中断，可重试保存原结果');
+      throw error;
+    }finally{signal.removeEventListener('abort',interrupt);}
   }
-  if (first.status !== 206) return readResultBody(first,expected);
-  const range = first.headers.get('content-range')?.match(/^bytes 0-(\d+)\/(\d+)$/);
-  const size = Number(range?.[2]);
-  if (!range || !Number.isSafeInteger(size) || size <= 0 || size > RESULT_BYTE_LIMIT || Number(range[1]) !== Math.min(size,VIDEO_DOWNLOAD_CHUNK)-1) {
-    await first.body?.cancel();
-    throw Error('视频分段长度无效或超过文件上限');
-  }
-  const etag = first.headers.get('etag');
-  if (size > VIDEO_DOWNLOAD_CHUNK && (!etag || etag.startsWith('W/'))) {
-    await first.body?.cancel();
-    return readResultBody(await publicFetch(url),expected);
-  }
-  const result = await readResultBody(first,expected,Number(range[1])+1);
-  if (result.bytes.length !== Number(range[1])+1) throw new MediaTransferInterrupted('视频首段不完整，可重试保存原结果');
-  const chunks = [result.bytes];
-  const chunkSize = size>32*1024*1024 ? 2*1024*1024 : VIDEO_DOWNLOAD_CHUNK;
-  for (let start=result.bytes.length; start<size; start+=chunkSize) {
-    const end=Math.min(start+chunkSize,size)-1;
-    const response=await publicFetch(url,{headers:{Range:`bytes=${start}-${end}`,'If-Range':etag!}});
-    if (response.status!==206 || response.headers.get('etag')!==etag || response.headers.get('content-range')!==`bytes ${start}-${end}/${size}`) {
-      await response.body?.cancel();
-      throw new MediaTransferInterrupted('视频分段已变化，可重试保存原结果');
+  const readPartBody=(response:Response,limit=RESULT_BYTE_LIMIT)=>readResultBody(response,expected,limit,deadlines.get(response));
+  const whole=()=>image?partRequest({}):transfer(url);
+  async function readStart(){
+    const first = await partRequest({Range:`bytes=0-${block-1}`});
+    if ([400,403,405,416,501].includes(first.status)) {
+      await first.body?.cancel();
+      return {result:await readPartBody(await whole()),size:0,etag:null};
     }
-    const part=await readResultBody(response,expected,end-start+1);
-    if (part.type!==result.type || part.bytes.length!==end-start+1) throw new MediaTransferInterrupted('视频分段不完整，可重试保存原结果');
-    chunks.push(part.bytes);
+    if (first.status !== 206) return {result:await readPartBody(first),size:0,etag:null};
+    const range = first.headers.get('content-range')?.match(/^bytes 0-(\d+)\/(\d+)$/);
+    const size = Number(range?.[2]);
+    if (!range || !Number.isSafeInteger(size) || size <= 0 || size > RESULT_BYTE_LIMIT || Number(range[1]) !== Math.min(size,block)-1) {
+      await first.body?.cancel();
+      throw Error(label+'分段长度无效或超过文件上限');
+    }
+    const etag = first.headers.get('etag');
+    if (size > block && (!etag || etag.startsWith('W/') || (image && !/^"[^"]*"$/.test(etag)))) {
+      await first.body?.cancel();
+      return {result:await readPartBody(await whole()),size:0,etag:null};
+    }
+    const result = await readPartBody(first,Number(range[1])+1);
+    if (result.bytes.length !== Number(range[1])+1) throw new MediaTransferInterrupted(label+'首段不完整，可重试保存原结果');
+    return {result,size,etag};
   }
+  async function initialTransfer(){
+    try{return await readStart();}
+    catch(error){
+      if(!tosVideo||!(error instanceof MediaTransferInterrupted))throw error;
+      try{return await readStart();}
+      catch(retry){
+        if(retry instanceof MediaTransferInterrupted)throw Error('视频首段两次传输中断，可重试保存原结果');
+        throw retry;
+      }
+    }
+  }
+  const {result,size,etag}=await initialTransfer();
+  if(!size||size===result.bytes.length)return result;
+  const chunks = [result.bytes];
+  const chunkSize = !image && size>32*1024*1024 ? 2*1024*1024 : tosVideo?1024*1024:block;
+  const count=Math.ceil((size-result.bytes.length)/chunkSize);
+  const stop=new AbortController();
+  // The first response is the identity of this file. Only retry an interrupted
+  // part against that same strong validator. Never reuse bytes after a change.
+  async function readPart(index:number){
+    const start=result.bytes.length+index*chunkSize;
+    const end=Math.min(start+chunkSize,size)-1;
+    const headers={Range:`bytes=${start}-${end}`,'If-Range':etag!};
+    for(let attempt=0;;attempt++){
+      let response:Response|undefined;
+      try{
+        response=await partRequest(headers,stop.signal);
+        if(response.status!==206 || response.headers.get('etag')!==etag || response.headers.get('content-range')!==`bytes ${start}-${end}/${size}`){
+          await response.body?.cancel();
+          throw new MediaVersionChanged(label+'分段已变化，可重试保存原结果');
+        }
+        const part=await readPartBody(response,end-start+1);
+        if(part.type!==result.type)throw new MediaVersionChanged(label+'分段类型已变化，可重试保存原结果');
+        if(part.bytes.length!==end-start+1)throw new MediaTransferInterrupted(label+'分段不完整，可重试保存原结果');
+        chunks[index+1]=part.bytes;
+        return;
+      }catch(error){
+        if(response?.body&&!response.body.locked)await response.body.cancel().catch(()=>{});
+        if(!bounded||stop.signal.aborted||error instanceof MediaVersionChanged||!(error instanceof MediaTransferInterrupted))throw error;
+        if(attempt>0)throw new Error(label+'分段两次传输中断，可重试保存原结果');
+      }
+    }
+  }
+  // Other video stores retain their existing serial 512 KiB range contract.
+  let next=0;
+  async function worker(){
+    while(next<count&&!stop.signal.aborted){
+      try{await readPart(next++);}
+      catch(error){if(!stop.signal.aborted)stop.abort(error);throw error;}
+    }
+  }
+  const workers=Array.from({length:Math.min(count,bounded?3:1)},worker);
+  await Promise.allSettled(workers);
+  if(stop.signal.aborted)throw stop.signal.reason;
   return {bytes:Buffer.concat(chunks,size),type:result.type};
 }
 
-async function readResultBody(response:Response,expected:'image'|'video'|'audio',limit=RESULT_BYTE_LIMIT) {
-  if(!response.ok)throw Error(`结果下载失败（${response.status}），可重试保存原结果`);
+async function readResultBody(response:Response,expected:'image'|'video'|'audio',limit=RESULT_BYTE_LIMIT,signal?:AbortSignal) {
+  if(!response.ok){void response.body?.cancel().catch(()=>{});throw Error(`结果下载失败（${response.status}），可重试保存原结果`);}
   const type=(response.headers.get('content-type')||'').split(';')[0];
-  if(!type.startsWith(`${expected}/`))throw Error('模型返回的媒体类型不正确');
+  if(!type.startsWith(`${expected}/`)){void response.body?.cancel().catch(()=>{});throw Error('模型返回的媒体类型不正确');}
   if(Number(response.headers.get('content-length'))>limit){await response.body?.cancel();throw Error('生成文件超过请求大小');}
   const reader=response.body?.getReader();
   if(!reader)throw Error('结果内容为空');
   const chunks:Buffer[]=[];
   let size=0;
-  for(;;){
-    const {value,done}=await reader.read().catch(()=>{throw new MediaTransferInterrupted('生成文件传输中断，可重试保存原结果');});
-    if(done)break;
-    size+=value.length;
-    if(size>limit){await reader.cancel();throw Error('生成文件超过请求大小');}
-    chunks.push(Buffer.from(value));
+  // Receiving headers does not complete the request. Cancel stalled stream
+  // readers as well, including a peer aborted by a changed ETag.
+  const interrupted=()=>new MediaTransferInterrupted('生成文件传输中断，可重试保存原结果');
+  const abort=()=>{void reader.cancel().catch(()=>{});};
+  if(signal?.aborted)abort();
+  else signal?.addEventListener('abort',abort,{once:true});
+  try{
+    for(;;){
+      const {value,done}=await reader.read().catch(()=>{throw interrupted();});
+      if(signal?.aborted)throw interrupted();
+      if(done)break;
+      size+=value.length;
+      if(size>limit){await reader.cancel();throw Error('生成文件超过请求大小');}
+      chunks.push(Buffer.from(value));
+    }
+  }finally{
+    signal?.removeEventListener('abort',abort);
+    reader.releaseLock();
   }
   const length=response.headers.get('content-length');
   if(length!==null && Number(length)!==size)throw new MediaTransferInterrupted('生成文件传输不完整，可重试保存原结果');

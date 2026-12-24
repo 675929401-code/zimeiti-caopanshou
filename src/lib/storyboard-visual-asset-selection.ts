@@ -160,7 +160,7 @@ export function mutateVisualAssetSlot(previousPlan: SelectionPlan | undefined, m
   plan.defaultAssetIds = defaults.filter(id => plan.assets.some(asset => asset.id === id));
   if (mutation.type === 'upsert' && !oldSlot) {
     const added = mutation.asset;
-    if (added.role === 'character' || added.role === 'pet') {
+    if (added.role === 'character' || added.role === 'pet' || (added.role === 'prop' && !added.sceneId)) {
       plan.defaultAssetIds.push(added.id);
     }
   }

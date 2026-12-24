@@ -5,7 +5,7 @@ let recent:{token:string;until:number;result:Promise<CommerceSessionRead>}|undef
 export function readCommerceSession(token:string):Promise<CommerceSessionRead>{
  if(recent?.token===token&&Date.now()<recent.until)return recent.result;
  const result=(async()=>{
-  const response=await fetch('/api/commerce/session',{cache:'no-store',headers:{Authorization:'Bearer '+token}});
+  const response=await fetch('/api/commerce/session',{cache:'no-store',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+token}});
   const body=await response.json().catch(()=>({}));const seconds=Number(response.headers.get('retry-after')||body.retryAfter||2);
   const retryAfter=response.status===429?Math.max(1,Number.isFinite(seconds)?seconds:2):0;
   return {status:response.status,user:body.user,workspaceStorage:body.workspaceStorage,retryAfter};

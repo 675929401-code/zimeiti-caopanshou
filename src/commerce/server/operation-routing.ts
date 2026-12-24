@@ -1,12 +1,14 @@
+import { directorInputRequirement, directorReferenceLayout } from '../shared/director-reference-layout';
+import type { DirectorScene } from '../shared/director-scenarios';
 import { DEPTH_MODEL_CAPABILITY_REQUIREMENTS, DEPTH_PURPOSE } from './depth-video-clone-schema';
 import { baselineDirectorCatalog, directorCatalog, findDirectorCard } from './director-catalog';
 import observedBase from '../components/commerce-agent/observed-catalog.json';
 import { IMAGE_SKILLS } from '../components/commerce-agent/catalog';
 import { get, put } from './store';
 import { modelMatchesIdentifier,models, type Kind } from './models';
-import { currentPublishedCommerceConfiguration } from './configuration-platform';
+import { currentCommerceModelConfiguration } from './configuration-platform';
 import { sharedConfigurationEnabled } from '../../storage/database/configuration-source';
-import {isCuratedConfigurationSelectable} from './commerce-curated-model-profiles';
+import {isCuratedRouteCandidate} from './commerce-curated-model-profiles';
 import {fixedAssistBinding} from './fixed-assist-model';
 import {DIRECTOR_FALLBACK_MODEL_ID,DIRECTOR_PRIMARY_MODEL_ID,orderedModelCandidateIds,usesStandardVideoModelCatalog} from './prequote-model-selection';
 
@@ -62,7 +64,7 @@ export function baselineOperations(): Operation[] {
 
 export function operations(): Operation[] {
   const baseline = operationRows();
-  const published = currentPublishedCommerceConfiguration();
+  const published = currentCommerceModelConfiguration();
   if (published) {
     return published.routes.map((policy) => {
       const original = baseline.find((row) => row.id === policy.operationId);
@@ -84,34 +86,45 @@ export function operations(): Operation[] {
 }
 
 export function operationFor(input: { kind: Kind; skillId?: string; purpose?: string; director?: string }) {
+  const director = input.purpose === 'director' ? findDirectorCard(input.director || '') : undefined;
+  if (input.purpose === 'director' && input.director && !director) throw Error('此编导已下架或不存在，请重新选择');
   const id = input.purpose === DEPTH_PURPOSE ? DEPTH_PURPOSE
     : input.purpose?.startsWith('detail-set.') ? input.purpose
     : input.kind === 'image' ? `image.${input.skillId || 'default'}`
     : input.kind === 'video' ? 'video.generate'
     : input.purpose?.startsWith('prompt-assist.') ? input.purpose
-    : input.purpose === 'director' ? `director.${findDirectorCard(input.director || '')?.key || 'default-director'}`
+    : input.purpose === 'director' ? `director.${director?.key || 'default-director'}`
     : 'agent.chat';
   const row = operations().find((entry) => entry.id === id);
   if (!row || row.kind !== input.kind) throw Error('创作功能路由不存在或类型不匹配');
   return row;
 }
 
+// Only the server-side readback of an owned, frozen quote can mark this
+// particular job input. A caller cannot opt into pool routing via JSON fields.
+const verifiedDepthSelections=new WeakMap<object,string>();
+export function bindVerifiedDepthSelection(input:object, modelId:string){
+  verifiedDepthSelections.set(input,modelId);
+}
+
 export function resolveOperation(input: { kind: Kind; modelId?: string; skillId?: string; purpose?: string; director?: string }) {
   const route = operationFor(input);
-  const published = currentPublishedCommerceConfiguration();
+  const published = currentCommerceModelConfiguration();
   const defaults = published?.defaultModels || get<Record<string, string>>('settings', 'defaults', 'system') || {};
   const suppliedModelId=String(input.modelId||'').trim();
   const ordered=orderedModelCandidateIds({requestedModelId:suppliedModelId,userSelectable:route.userSelectable,primaryModelId:route.modelId,fallbackModelIds:route.fallbackModelIds,kindDefaultModelId:defaults[input.kind]});
   const requestedModelId = ordered.selection==='user-selection' ? suppliedModelId : '';
-  if(requestedModelId&&(route.kind==='agent'||route.kind==='image')&&!isCuratedConfigurationSelectable(route.kind,requestedModelId))throw Error('所选模型不在带货 Agent 已审核白名单');
+  if(requestedModelId&&(route.kind==='agent'||route.kind==='image')&&!isCuratedRouteCandidate(route.kind,requestedModelId))throw Error('所选模型不在带货 Agent 已审核白名单');
   if(requestedModelId&&published&&route.kind==='video'&&!usesStandardVideoModelCatalog(route)){
     const allowed=[route.modelId,...(route.fallbackModelIds||[])].filter(Boolean);
     const requested = {kind:route.kind,id:requestedModelId};
-    if(!allowed.some(id=>id.startsWith('pm_') ? id===requestedModelId : modelMatchesIdentifier(requested,id)))throw Error('所选模型尚未发布用于此功能，请重新选择');
+    const verifiedPoolSelection=route.id===DEPTH_PURPOSE&&route.userSelectable===true&&published.paidJobsReady
+      &&verifiedDepthSelections.get(input)===requestedModelId;
+    if(!verifiedPoolSelection&&!allowed.some(id=>id.startsWith('pm_') ? id===requestedModelId : modelMatchesIdentifier(requested,id)))throw Error('所选模型尚未发布用于此功能，请重新选择');
   }
   const modelId = ordered.candidateIds[0];
   if (!modelId) throw Error('此功能尚未发布默认模型，请联系管理员');
-  if((route.kind==='agent'||route.kind==='image')&&!(published&&fixedAssistBinding(route,published.cards))&&ordered.candidateIds.some(id=>!isCuratedConfigurationSelectable(route.kind,id)))throw Error('此功能绑定的模型候选不在带货 Agent 已审核白名单');
+  if((route.kind==='agent'||route.kind==='image')&&!(published&&fixedAssistBinding(route,published.cards))&&ordered.candidateIds.some(id=>!isCuratedRouteCandidate(route.kind,id)))throw Error('此功能绑定的模型候选不在带货 Agent 已审核白名单');
   return { ...route, modelId, modelCandidateIds:ordered.candidateIds, selection:ordered.selection };
 }
 
@@ -125,10 +138,14 @@ export async function saveOperation(id: string, modelId: string) {
   return { ...row, ...value };
 }
 
-export function validateDirector(input: { purpose?: string; director?: string; spokenLanguage?: string; scriptDuration?: number; references?: { id: string; slot: string }[] }, refs: { id: string; type: string }[]) {
+export function validateDirector(input: { purpose?: string; prompt?: string; directorTurn?: {settings:{skillKey:string;sceneTask?:DirectorScene};references?:{sceneRole?:string}[]}; director?: string; spokenLanguage?: string; scriptDuration?: number; references?: { id: string; slot: string }[] }, refs: { id: string; type: string }[]) {
   if (input.purpose !== 'director') return;
   const spec = findDirectorCard(input.director || '');
   if (!spec) throw Error('请选择有效的编导技能');
+  const layout=directorReferenceLayout(spec,input.directorTurn?.settings.sceneTask);
+  const pictures=(input.references||[]).filter((r,i)=>r.slot===layout.product?.key&&input.directorTurn?.references?.[i]?.sceneRole!=='character'&&refs.some(a=>a.id===r.id&&a.type.startsWith('image/'))).length;
+  const missing=directorInputRequirement(layout,pictures,refs.length);
+  if(missing)throw Error(missing);
   for (const slot of spec.slots) {
     const selected = (input.references || []).filter((reference) => reference.slot === slot.key);
     if (selected.length < slot.min || selected.length > slot.max) throw Error(`${slot.label}需要 ${slot.min}–${slot.max} 个素材`);

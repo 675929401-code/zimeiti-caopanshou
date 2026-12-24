@@ -50,7 +50,11 @@ import {
   platformBrandLogoUrl,
   usePlatformBranding,
 } from "@/hooks/use-platform-branding";
-import { FileText, ArrowLeft, User, Search, Trash2, Wallet, MessageSquare } from "lucide-react";
+import {
+  ArrowLeft, Bot, Boxes, ChartColumn, ChevronRight, CreditCard, FileText, Gift, Globe, KeyRound,
+  LayoutGrid, LogOut, Megaphone, MessageSquare, PanelsTopLeft, Search, Send, ShieldCheck,
+  SlidersHorizontal, Trash2, User, UsersRound, Wallet, type LucideIcon,
+} from "lucide-react";
 
 import type { OutputStyle } from "@/types/coze";
 import type { PresetTemplateField } from "@/components/preset-template-editor";
@@ -68,7 +72,7 @@ import { ConfigurationReadbackPanel } from "@/components/admin/configuration-rea
 import { filterAdminAgents, normalizeAdminAgentSearchQuery } from "@/lib/admin-agent-search";
 import { BIP_CATEGORY, BIP_CATEGORY_LABEL, displayCategory, TASK_CATEGORIES } from "@/lib/business-ip/catalog";
 import { hasActivatedStoryboardDirectorContract, STORYBOARD_DIRECTOR_CONTRACT_FIELDS } from "@/lib/storyboard-director-contract-activation";
-import { normalizeAgentPresetFields, type AgentPresetField } from "@/lib/agent-preset-schema";
+import { agentPresetTemplateDraft, normalizeAgentPresetFields, normalizeAgentPresetTemplate, type AgentPresetField } from "@/lib/agent-preset-schema";
 import { readPendingAdminWalletAttempts, submitAdminWalletRequest, type AdminWalletKind, type AdminWalletPayload, type PendingAdminWalletAttempt } from "@/lib/admin-wallet-client";
 import { isQqEmail, normalizeQqEmail } from "@/lib/qq-email";
 import type { MemberEntitlementResources } from "@/lib/server/member-entitlement-resource-catalog";
@@ -357,8 +361,9 @@ function adminDisplayCategoryLabel(key: string): string {
 }
 
 function normalizedAgentPresetFields(value: AgentInfo["preset_fields"]): PresetFieldConfig[] | null {
-  if (!Array.isArray(value) || value.length === 0) return null;
-  return value.map((field, index) => ({ ...field, order: index, sendLabel: field.sendLabel ?? true }));
+  const fields = normalizeAgentPresetFields(value);
+  if (!fields.length) return null;
+  return fields.map((field, index) => ({ ...field, order: index, sendLabel: field.sendLabel ?? true }));
 }
 
 function buildAgentUpdatePayload(current: AgentInfo, original: AgentInfo, canEditPrompts: boolean): Record<string, unknown> {
@@ -394,7 +399,7 @@ type PresetFieldConfig = AgentPresetField;
 
 // PresetFieldConfig ↔ PresetTemplateField 转换工具
 function presetToTemplate(fields: PresetFieldConfig[]): PresetTemplateField[] {
-  return normalizeAgentPresetFields(fields).map((f) => ({
+  return fields.map((f) => ({
     id: f.id,
     type: f.type === "textarea" ? "textarea" as const : (f.type === "select" ? "select" as const : "input" as const),
     title: f.label,
@@ -409,23 +414,6 @@ function presetToTemplate(fields: PresetFieldConfig[]): PresetTemplateField[] {
     ...(f.description ? { description: f.description } : {}),
     ...(f.defaultValue ? { defaultValue: f.defaultValue } : {}),
   }));
-}
-
-function templateToPreset(fields: PresetTemplateField[]): PresetFieldConfig[] {
-  return normalizeAgentPresetFields(fields.map((f, i) => ({
-    id: f.id,
-    label: f.title,
-    type: f.type === "textarea" ? "textarea" as const : (f.type === "select" ? "select" as const : "text" as const),
-    placeholder: f.placeholder || "",
-    required: f.required ?? false,
-    options: f.type === "select" && f.options ? f.options : [],
-    order: f.order ?? i,
-    sendLabel: f.sendLabel ?? true,
-    ...(f.contentPrefix ? { contentPrefix: f.contentPrefix } : {}),
-    ...(f.sendText ? { sendText: f.sendText } : {}),
-    ...(f.description ? { description: f.description } : {}),
-    ...(f.defaultValue ? { defaultValue: f.defaultValue } : {}),
-  }))).map((field, index) => ({ ...field, order: index }));
 }
 
 interface PlatformSettings {
@@ -586,34 +574,51 @@ function isValidTab(v: unknown): v is Tab {
   return typeof v === "string" && VALID_TABS.includes(v as Tab);
 }
 
-const TABS: { key: Tab; label: string; icon: string }[] = [
-  { key: "operating-dashboard", label: "运营仪表台", icon: "M3 3v18h18M7 16v-4m5 4V7m5 9v-6" },
-  { key: "super-admin", label: "超级管理", icon: "M12 2.25c-2.25 1.875-5.25 2.25-7.5 2.25v5.625c0 4.875 3.375 9.375 7.5 11.625 4.125-2.25 7.5-6.75 7.5-11.625V4.5c-2.25 0-5.25-.375-7.5-2.25zm0 5.25a2.25 2.25 0 110 4.5 2.25 2.25 0 010-4.5zm-3.375 8.25a3.375 3.375 0 016.75 0" },
-  { key: "agents", label: "智能体管理", icon: "M9.75 3.104v5.714a2.25 2.25 0 01-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 014.5 0m0 0v5.714c0 .597.237 1.17.659 1.591L19.8 15.3" },
-  { key: "trash", label: "回收站", icon: "M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" },
-  { key: "users", label: "会员管理", icon: "M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" },
-  { key: "feedback", label: "会员反馈", icon: "M4 4h16v12H8l-4 4V4z" },
-  { key: "invitations", label: "邀请关系", icon: "M18 7.5v3m0 0v3m0-3h3m-3 0h-3M9 6.75a3.75 3.75 0 110 7.5 3.75 3.75 0 010-7.5zM3.75 21a5.25 5.25 0 0110.5 0v.75H3.75V21z" },
-  { key: "credits", label: "资金与计费", icon: "M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z" },
-  { key: "offline-payments", label: "线下收款", icon: "M3.75 6A2.25 2.25 0 016 3.75h12A2.25 2.25 0 0120.25 6v12A2.25 2.25 0 0118 20.25H6A2.25 2.25 0 013.75 18V6zm3 3.75h10.5M6.75 14.25h4.5" },
-  { key: "general", label: "品牌与联系", icon: "M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z" },
-  { key: "theme", label: "界面设置", icon: "M4.098 19.902a3.75 3.75 0 005.304 0l6.401-6.402M6.75 21A3.75 3.75 0 013 17.25V4.125C3 3.504 3.504 3 4.125 3h5.25c.621 0 1.125.504 1.125 1.125v4.072M6.75 21a3.75 3.75 0 003.75-3.75V8.197M6.75 21h13.125c.621 0 1.125-.504 1.125-1.125v-5.25c0-.621-.504-1.125-1.125-1.125h-4.072M10.5 8.197l2.88-2.88c.438-.439 1.15-.439 1.59 0l3.712 3.713c.44.44.44 1.152 0 1.59l-2.879 2.88M6.75 17.25h.008v.008H6.75v-.008z" },
-  { key: "connection", label: "模型与外部服务", icon: "M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244" },
-  { key: "layout", label: "卡片布局", icon: "M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" },
-  { key: "models", label: "模型资源池", icon: "M9.75 3.104v5.714a2.25 2.25 0 01-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 014.5 0m0 0v5.714c0 .597.237 1.17.659 1.591L19.8 15.3M14.25 3.104c.251.023.501.05.75.082M19.5 6.75l.75-.75M19.5 6.75H16.5M19.5 6.75V3.75M6.75 21h10.5a2.25 2.25 0 002.25-2.25V15a2.25 2.25 0 00-2.25-2.25H6.75A2.25 2.25 0 004.5 15v3.75A2.25 2.25 0 006.75 21z" },
-  { key: "workspace-models", label: "工作台配置", icon: "M4.5 6.75h15M4.5 12h15m-15 5.25h15M8.25 4.5v4.5m7.5-4.5v4.5m-4.5.75v4.5m-3 0v4.5m7.5-4.5v4.5" },
-  { key: "publishing", label: "发布管理", icon: "m3 11 18-7-7 18-3-8-8-3Zm8 3L21 4" },
-  { key: "announcements", label: "公告管理", icon: "M10.34 15.84c-.688-.06-1.386-.09-2.09-.09H7.5a4.5 4.5 0 110-9h.75c.704 0 1.402-.03 2.09-.09m0 9.18c.253.962.584 1.892.985 2.783.247.55.06 1.21-.463 1.511l-.657.38c-.551.318-1.26.117-1.527-.461a20.845 20.845 0 01-1.44-4.282m3.102.069a18.03 18.03 0 01-.59-4.59c0-1.586.205-3.124.59-4.59m0 9.18a23.848 23.848 0 018.835 2.535M10.34 6.66a23.847 23.847 0 008.835-2.535m0 0A23.74 23.74 0 0018.795 3m.38 1.125a23.91 23.91 0 011.014 5.395m-1.014 8.855c-.118.38-.245.754-.38 1.125m.38-1.125a23.91 23.91 0 001.014-5.395m0-3.46c.495.413.811 1.035.811 1.73 0 .695-.316 1.317-.811 1.73m0-3.46a24.347 24.347 0 010 3.46" },
-  { key: "security", label: "安全中心", icon: "M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" },
-  { key: "guard-logs", label: "提示词防护", icon: "M12 9v3.75m0-10.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.75c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" },
-  { key: "login-logs", label: "登录日志", icon: "M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" },
-  { key: "benefit-packages", label: "权益与礼包", icon: "M20 12v8H4v-8m16 0H4m16 0h2V7h-4m-14 5H2V7h4m6 13V7m0 0H8.5A2.5 2.5 0 118 2c2 0 4 5 4 5zm0 0h3.5A2.5 2.5 0 1016 2c-2 0-4 5-4 5z" },
-  { key: "cami", label: "卡密管理", icon: "M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z" },
-  { key: "payment", label: "支付配置", icon: "M2.25 8.25h15l1.5 10.5H3.75L2.25 8.25zM6.75 8.25V6a2.25 2.25 0 012.25-2.25h0A2.25 2.25 0 0111.25 6v2.25M15 12.75a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0z" },
-  { key: "billing-audit", label: "计费审计", icon: "M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" },
-  { key: "aiweb-import", label: "智能体导入", icon: "M4.5 12a7.5 7.5 0 0015 0m-15 0a7.5 7.5 0 1115 0m-15 0H3m16.5 0H21m-1.5 0H12m-8.457 3.077l1.41-.513m14.095-5.13l1.41-.513M5.106 17.785l1.15-.964m11.49-9.642l1.149-.964M7.501 19.795l.75-1.3m7.5-12.99l.75-1.3m-6.063 16.658l.26-1.477m2.605-14.772l.26-1.477m0 17.726l-.26-1.477M10.698 4.614l-.26-1.477M16.5 19.794l-.75-1.299M7.5 4.205L12 12m0 0l4.5 7.795M12 12L7.5 4.205" },
-  { key: "white-label", label: "域名与贴牌", icon: "M12 21a9.004 9.004 0 008.716-6.75M12 21a9.004 9.004 0 01-8.716-6.75M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a9 9 0 018.716 6.75M12 3a9 9 0 00-8.716 6.75m17.432 0A17.93 17.93 0 0112 12c-3.162 0-6.133-.815-8.716-2.25m17.432 0a9.035 9.035 0 010 4.5m0 0A17.93 17.93 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.25m0-4.5a9.035 9.035 0 000 4.5" },
+const TABS: { key: Tab; label: string }[] = [
+  { key: "operating-dashboard", label: "运营仪表台" },
+  { key: "super-admin", label: "超级管理" },
+  { key: "agents", label: "智能体管理" },
+  { key: "trash", label: "回收站" },
+  { key: "users", label: "会员管理" },
+  { key: "feedback", label: "会员反馈" },
+  { key: "invitations", label: "邀请关系" },
+  { key: "credits", label: "资金与计费" },
+  { key: "offline-payments", label: "线下收款" },
+  { key: "general", label: "品牌与联系" },
+  { key: "theme", label: "界面设置" },
+  { key: "connection", label: "模型与外部服务" },
+  { key: "layout", label: "卡片布局" },
+  { key: "models", label: "模型资源池" },
+  { key: "workspace-models", label: "工作台配置" },
+  { key: "publishing", label: "发布管理" },
+  { key: "announcements", label: "公告管理" },
+  { key: "security", label: "安全中心" },
+  { key: "guard-logs", label: "提示词防护" },
+  { key: "login-logs", label: "登录日志" },
+  { key: "benefit-packages", label: "权益与礼包" },
+  { key: "cami", label: "卡密管理" },
+  { key: "payment", label: "支付配置" },
+  { key: "billing-audit", label: "计费审计" },
+  { key: "aiweb-import", label: "智能体导入" },
+  { key: "white-label", label: "域名与贴牌" },
 ];
+
+const ADMIN_ROOT_ICONS: Partial<Record<Tab, LucideIcon>> = {
+  "operating-dashboard": ChartColumn,
+  users: UsersRound,
+  "benefit-packages": Gift,
+  credits: Wallet,
+  payment: CreditCard,
+  announcements: Megaphone,
+  agents: Bot,
+  models: Boxes,
+  "workspace-models": SlidersHorizontal,
+  publishing: Send,
+  general: PanelsTopLeft,
+  "white-label": Globe,
+  security: ShieldCheck,
+  "super-admin": KeyRound,
+};
 
 const ADMIN_PRIMARY_NAVIGATION: Array<{ root: Tab; title: string; tabs: Tab[] }> = [
   { root: "operating-dashboard", title: "运营仪表台", tabs: ["operating-dashboard"] },
@@ -3217,6 +3222,7 @@ export default function AdminPage() {
   const [showPaymentAudit, setShowPaymentAudit] = useState(false);
   const [financeOrder, setFinanceOrder] = useState("");
   const [workspaceProject, setWorkspaceProject] = useState<WorkspaceProjectId>("storyboard");
+  const [voicePoolActive, setVoicePoolActive] = useState(false);
   const mainScrollRef = useRef<HTMLElement>(null);
   const [navSearch, setNavSearch] = useState("");
   useEffect(() => {
@@ -3230,6 +3236,7 @@ export default function AdminPage() {
     adminAccess?.stepUp.status,
     adminAccess?.stepUp.expiresAt,
   );
+  const cardEditing = useAdminStepUpReady("ready", adminAccess?.cardEditExpiresAt);
   const sensitiveUnlockedRef = useRef(sensitiveUnlocked);
   useEffect(() => {
     sensitiveUnlockedRef.current = sensitiveUnlocked;
@@ -3271,6 +3278,25 @@ export default function AdminPage() {
     && grantedPermissionKeys.has("models.manage");
   const canViewInternalTools = grantedPermissionKeys.has("internal_tools.manage") && sensitiveUnlocked;
   const canManageInternalTools = canViewInternalTools;
+  const renderCommerceAdmin = () => {
+    if (!token || !grantedPermissionKeys.has("agents.view") || !grantedPermissionKeys.has("prompts.view") || !grantedPermissionKeys.has("models.view")) return null;
+    if (!sensitiveUnlocked && !cardEditing) {
+      return (
+        <div className="rounded-lg border border-dashed border-[#d0d5dd] bg-[#f9fafb] px-6 py-12 text-center text-sm text-[#667085]">
+          <p>带货创作后台需要完成敏感操作验证后读取。</p>
+          <button type="button" onClick={() => setUnlockDialogRequested(true)} className="mt-4 rounded-md bg-[#2563eb] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1d4ed8]">解锁敏感操作</button>
+        </div>
+      );
+    }
+    return <CommerceAgentAdminTab token={token} permissionKeys={adminAccess?.access.permissionKeys || []}
+      editingOnly={!sensitiveUnlocked} editUntil={cardEditing?adminAccess?.cardEditExpiresAt:null}
+      onLock={async()=>{
+        if(!window.confirm("结束本机卡片维护并上锁？请先保存修改。"))return;
+        const response=await fetch("/api/admin/access-control/unlock",{method:"DELETE",headers:{Authorization:"Bearer "+token}});
+        if(!response.ok)setMessage({type:"error",text:"上锁未确认，请核对管理员会话。"});
+        await loadAdminAccess();
+      }} />;
+  };
   const canReadPrompts = grantedPermissionKeys.has("prompts.view") && sensitiveUnlocked;
   const canEditPrompts = grantedPermissionKeys.has("prompts.edit") && sensitiveUnlocked;
   const hasMembersManagePermission = grantedPermissionKeys.has("members.manage");
@@ -3414,7 +3440,7 @@ export default function AdminPage() {
     return true;
   }, [activeTab, hasUnsavedBrandDraft, hasUnsavedLayout, hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, hasUnsavedMarketplaceNavigation, hasUnsavedWorkspaceModelOrder, hasUnsavedBenefitTemplate, hasUnsavedVideoAppearance, hasUnsavedWorkspacePlugin, hasUnsavedPaymentConfig]);
 
-  const openAdminTab = useCallback((tab: Tab, historyMode: "push" | "replace" = "push") => {
+  const openAdminTab = useCallback((tab: Tab, historyMode: "push" | "replace" = "push", modelType?: "voice") => {
     const nextTab = visibleAdminTabSet.has(tab) ? tab : firstAllowedTab;
     if (!nextTab) return;
     if (nextTab !== activeTab && !confirmLeaveWithChanges(nextTab !== "workspace-models")) return;
@@ -3423,6 +3449,11 @@ export default function AdminPage() {
     if (nextTab === "users") setUserSubTab("members");
     const url = new URL(window.location.href);
     url.searchParams.set("tab", nextTab);
+    const voiceSelected = nextTab === "models" && modelType === "voice";
+    setVoicePoolActive(voiceSelected);
+    if (voiceSelected) url.searchParams.set("modelType", "voice");
+    else url.searchParams.delete("modelType");
+    url.searchParams.delete("voiceModel");
     if (nextTab !== "workspace-models") url.searchParams.delete("project");
     url.searchParams.delete("member");
     url.searchParams.delete("order");
@@ -3486,6 +3517,8 @@ export default function AdminPage() {
     setWorkspaceProject(nextProject);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", "workspace-models");
+    url.searchParams.delete("modelType");
+    url.searchParams.delete("voiceModel");
     url.searchParams.set("project", nextProject);
     const nextUrl = `${url.pathname}${url.search}${url.hash}`;
     if (historyMode === "replace") window.history.replaceState(null, "", nextUrl);
@@ -3505,7 +3538,9 @@ export default function AdminPage() {
       const validRequestedTab = isValidTab(requestedTab) ? requestedTab : null;
       const requestedProject = url.searchParams.get("project");
       const normalizedRequestedProject = normalizeWorkspaceProject(requestedProject);
-      const candidateTab: Tab | null = legacyProject ? "workspace-models" : validRequestedTab;
+      const legacyVoicePrice = (legacyProject === "voice" || (validRequestedTab === "workspace-models" && normalizedRequestedProject === "voice"))
+        && (url.searchParams.has("voiceModel") || url.hash === "#workspace-voice-pricing") && visibleAdminTabSet.has("models");
+      const candidateTab: Tab | null = legacyVoicePrice ? "models" : legacyProject ? "workspace-models" : validRequestedTab;
       const nextTab = candidateTab && visibleAdminTabSet.has(candidateTab)
         ? candidateTab
         : firstAllowedTab;
@@ -3533,6 +3568,7 @@ export default function AdminPage() {
         return;
       }
       setActiveTab(nextTab);
+      setVoicePoolActive(nextTab === "models" && (legacyVoicePrice || url.searchParams.get("modelType") === "voice"));
       setWorkspaceProject(nextProject);
       const order = url.searchParams.get("order") || "";
       const validOrder = /^[A-Za-z0-9_-]{1,128}$/u.test(order);
@@ -3557,7 +3593,11 @@ export default function AdminPage() {
 
       const requestedTabAllowed = candidateTab !== null && visibleAdminTabSet.has(candidateTab);
       const projectNeedsReplacement = nextTab === "workspace-models" && requestedProject !== nextProject;
-      if (legacyProject || !requestedTabAllowed || projectNeedsReplacement) {
+      if (legacyVoicePrice || legacyProject || !requestedTabAllowed || projectNeedsReplacement) {
+        if (legacyVoicePrice) {
+          url.searchParams.set("modelType", "voice");
+          url.hash = "";
+        }
         url.searchParams.set("tab", nextTab);
         if (nextTab === "workspace-models") url.searchParams.set("project", nextProject);
         else url.searchParams.delete("project");
@@ -5974,7 +6014,7 @@ export default function AdminPage() {
     setAgentAddBusy(true);
     try {
       const { modelId, ...rest } = newAgent;
-      const convertedPresetFields = templateToPreset(addPresetFields);
+      const convertedPresetFields = normalizeAgentPresetTemplate(addPresetFields);
       const agentData: Record<string, unknown> = { ...rest, source: addAgentSource, model_id: modelId || null, cover_url: addAgentCoverUrl || undefined, preset_fields: convertedPresetFields.length > 0 ? convertedPresetFields : [] };
       if (!canEditPrompts) delete agentData.systemPrompt;
       const res = await fetch("/api/admin/agents", { method: "POST", headers: authHeaders, body: JSON.stringify(agentData) });
@@ -5996,6 +6036,7 @@ export default function AdminPage() {
     setAddAgentCoverUrl("");
     setAddAgentCoverPreview("");
     setShowAddAgent(false);
+    setAddPresetFields([]);
     setAddAgentSource("llm");
     setAddShowAdvanced(false);
   };
@@ -7334,7 +7375,7 @@ const handleDeleteCategory = async () => {
 
   return (
     <div
-      className={`admin-light-shell ${layoutStyles.shell} flex h-screen min-w-0 flex-col bg-[#f5f7fa] text-[#172033]`}
+      className={`admin-light-shell ${layoutStyles.shell} flex h-dvh min-w-0 flex-col`}
       data-admin-refinement
       data-admin-section={currentSectionIndex}
       data-admin-theme="soft-white"
@@ -7372,9 +7413,9 @@ const handleDeleteCategory = async () => {
         </AlertDialogContent>
       </AlertDialog>
       {/* Header */}
-      <header className={`${layoutStyles.header} shrink-0 border-b border-[#e4e7ec] bg-white`}>
+      <header className={`${layoutStyles.header} shrink-0 border-b`}>
         <div className={`${layoutStyles.headerRow} flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between`}>
-          <div className="flex items-center gap-3">
+          <div className={layoutStyles.brand}>
               <div className={layoutStyles.brandIcon}>
                 <img
                   src={platformLogoUrl}
@@ -7390,8 +7431,8 @@ const handleDeleteCategory = async () => {
                 <span title={platformBranding.brand.name}>{platformBranding.brand.name}</span>
                 <h1>管理后台</h1>
                 {activeTabAllowed && currentModule && <nav aria-label="当前位置" className={layoutStyles.breadcrumb}>
-                  <span>{currentModule.title}</span>
-                  {currentPageName && currentPageName !== currentModule.title && <><i aria-hidden="true">/</i><strong>{currentPageName}</strong></>}
+                  <ChevronRight size={14} aria-hidden /><span>{currentModule.title}</span>
+                  {currentPageName && currentPageName !== currentModule.title && <><ChevronRight size={14} aria-hidden /><strong>{currentPageName}</strong></>}
                 </nav>}
               </div>
           </div>
@@ -7400,9 +7441,9 @@ const handleDeleteCategory = async () => {
             {canViewBilling && (
               <Link
                 href="/admin/extraction-reconciliation"
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#d0d5dd] bg-white px-3 text-sm font-bold text-[#344054] transition-colors hover:border-[#98a2b3] hover:bg-[#f9fafb]"
+                className={layoutStyles.headerLink}
               >
-                <FileText className="h-4 w-4 text-[#079455]" />
+                <FileText size={16} aria-hidden />
                 提取异常对账
               </Link>
             )}
@@ -7415,7 +7456,7 @@ const handleDeleteCategory = async () => {
                 onForceOpenHandled={() => setUnlockDialogRequested(false)}
               />
             )}
-            <button onClick={() => router.push("/")} className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-medium text-[var(--foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]">返回工作台</button>
+            <button type="button" onClick={() => router.push("/")} className={layoutStyles.headerLink}><ArrowLeft size={16} aria-hidden />返回工作台</button>
             {hasUnsavedAdminSettings && (
               <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800" title={`${settingsDirtyKeys.length} 项设置尚未保存`}>
                 {settingsDirtyKeys.length} 项未保存
@@ -7423,7 +7464,7 @@ const handleDeleteCategory = async () => {
             )}
             <div className={layoutStyles.headerAccount}>
               <span title={userInfo?.displayName || userInfo?.name}>{userInfo?.displayName || userInfo?.name}</span>
-              <button type="button" onClick={handleLogout}>退出</button>
+              <button type="button" onClick={handleLogout}><LogOut size={15} aria-hidden />退出</button>
             </div>
           </div>
         </div>
@@ -7442,116 +7483,76 @@ const handleDeleteCategory = async () => {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 overflow-hidden bg-[#f5f7fa]">
-        <aside className={`${layoutStyles.sidebar} hidden shrink-0 flex-col border-r border-[#e4e7ec] bg-white lg:flex`}>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <aside className={`${layoutStyles.sidebar} hidden shrink-0 flex-col border-r lg:flex`}>
           <nav aria-label="管理后台一级导航" className={`${layoutStyles.sidebarNav} flex-1 overflow-y-auto`}>
             <AdminSearchField name="admin-navigation-filter" label="查找后台栏目" placeholder="查找后台栏目" value={navSearch} onChange={setNavSearch} className={layoutStyles.navSearch} />
             {navQuery && <div aria-label="匹配的栏目">
               {navMatches.map(item=><button key={item.key} type="button" className={layoutStyles.searchMatch}
-                onClick={item.open}><strong>{item.label}</strong><small>{item.group}</small></button>)}
+                onClick={item.open}><strong>{item.label}</strong>{item.group !== item.label && <small>{item.group}</small>}</button>)}
               {!navMatches.length && <p role="status" className={layoutStyles.noMatches}>没有匹配的栏目</p>}
             </div>}
-            <div className="space-y-1" hidden={Boolean(navQuery && navMatches.length)}>
-              {ADMIN_NAV_SECTIONS.map(section => {
-                const modules = ADMIN_PRIMARY_NAVIGATION.filter(module => section.roots.includes(module.root) && module.tabs.some(key => visibleAdminTabSet.has(key)));
+            <div hidden={Boolean(navQuery)}>
+              {ADMIN_NAV_SECTIONS.map((section, index) => {
+                const modules = ADMIN_PRIMARY_NAVIGATION.filter(module =>
+                  section.roots.includes(module.root) && module.tabs.some(key => visibleAdminTabSet.has(key)));
                 if (!modules.length) return null;
-                return <section key={section.label} aria-label={section.label} data-admin-nav-division={ADMIN_NAV_SECTIONS.indexOf(section)} className={layoutStyles.navSection}>
-                  <h2>{section.label}</h2>
-                  {modules.map((module) => {
-                const allowedTabs = module.tabs.filter((tabKey) => visibleAdminTabSet.has(tabKey));
-                const targetTab = allowedTabs[0];
-                if (!targetTab) return null;
-                const tab = ADMIN_TABS_BY_KEY.get(targetTab);
-                if (!tab) return null;
-                const selected = allowedTabs.includes(activeTab);
-                const collapsible = allowedTabs.length > 1;
-                const expanded = moduleExpandOverride[module.root] ?? selected;
-                if (module.root === "workspace-models") {
-                  const activeProject = activeTab === "workspace-models" ? workspaceProject : null;
-                  return (
-                    <div key={module.root}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!selected) openWorkspaceProject(workspaceProject);
-                          setModuleExpandOverride((current) => ({ ...current, [module.root]: !(current[module.root] ?? selected) }));
-                        }}
-                        aria-expanded={expanded}
-                        aria-current={selected ? "page" : undefined}
-                        title={module.title}
-                        data-testid="admin-primary-nav-workspace-models"
-                        className={layoutStyles.primary}
-                      >
-                        <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={tab.icon} /></svg>
-                        <span className="truncate">{module.title}</span>
-                        <svg className={`ml-auto h-3.5 w-3.5 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
-                      </button>
-                      {expanded && (
-                        <AdminWorkspaceProjectNav project={activeProject ?? undefined}
-                          visibleProjects={visibleWorkspaceProjectSet} onSelect={openWorkspaceProject} />
-                      )}
-                    </div>
-                  );
-                }
-                if (!collapsible) {
-                  return (
-                    <button
-                      key={targetTab}
-                      type="button"
-                      onClick={() => openAdminTab(targetTab)}
-                      aria-current={selected ? "page" : undefined}
-                      title={module.title}
-                      data-testid={`admin-primary-nav-${targetTab}`}
-                      className={layoutStyles.primary}
-                    >
-                      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={tab.icon} /></svg>
-                      <span className="truncate">{module.title}</span>
-                    </button>
-                  );
-                }
                 return (
-                  <div key={module.root}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!selected) openAdminTab(targetTab);
-                        setModuleExpandOverride((current) => ({ ...current, [module.root]: !(current[module.root] ?? selected) }));
-                      }}
-                      aria-expanded={expanded}
-                      aria-current={selected ? "page" : undefined}
-                      title={module.title}
-                      data-testid={`admin-primary-nav-${module.root}`}
-                      className={layoutStyles.primary}
-                    >
-                      <svg className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={tab.icon} /></svg>
-                      <span className="truncate">{module.title}</span>
-                      <svg className={`ml-auto h-3.5 w-3.5 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
-                    </button>
-                    {expanded && (
-                      <div className={`${layoutStyles.branch} space-y-0.5`}>
-                        {allowedTabs.map((tabKey) => {
-                          const subTab = ADMIN_TABS_BY_KEY.get(tabKey);
-                          if (!subTab) return null;
-                          const subSelected = activeTab === tabKey;
-                          return (
-                            <button
-                              key={tabKey}
-                              type="button"
-                              onClick={() => openAdminTab(tabKey)}
-                              aria-current={subSelected ? "page" : undefined}
-                              data-testid={`admin-subnav-${tabKey}`}
-                              className={layoutStyles.secondary}
-                            >
-                              <span className="truncate">{ADMIN_SECONDARY_LABELS[tabKey] || subTab.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
+                  <section key={section.label} aria-label={section.label} data-admin-nav-division={index} className={layoutStyles.navSection}>
+                    <h2>{section.label}</h2>
+                    {modules.map((module) => {
+                      const allowedTabs = module.tabs.filter((tabKey) => visibleAdminTabSet.has(tabKey));
+                      const targetTab = allowedTabs[0];
+                      if (!targetTab) return null;
+                      const Icon = ADMIN_ROOT_ICONS[module.root] ?? LayoutGrid;
+                      const selected = allowedTabs.includes(activeTab);
+                      const workspace = module.root === "workspace-models";
+                      const collapsible = workspace || allowedTabs.length > 1;
+                      const expanded = collapsible && (moduleExpandOverride[module.root] ?? selected);
+                      const groupId = "admin-branch-" + module.root;
+                      return (
+                        <div key={module.root}>
+                          <button type="button" className={layoutStyles.primary}
+                            onClick={() => {
+                              if (!selected || !collapsible) {
+                                if (workspace) openWorkspaceProject(workspaceProject);
+                                else openAdminTab(targetTab);
+                              }
+                              if (collapsible) setModuleExpandOverride(current => ({ ...current, [module.root]: !selected || !expanded }));
+                            }}
+                            aria-expanded={collapsible ? expanded : undefined}
+                            aria-controls={expanded ? groupId : undefined}
+                            aria-current={selected ? "page" : undefined}
+                            title={module.title}
+                            data-testid={`admin-primary-nav-${module.root}`}>
+                            <Icon size={18} strokeWidth={1.75} aria-hidden />
+                            <span className="truncate">{module.title}</span>
+                            {collapsible && <ChevronRight size={15} strokeWidth={1.8} aria-hidden />}
+                          </button>
+                          {expanded && (
+                            <div id={groupId} role="group" aria-label={module.title}>
+                              {workspace ? (
+                                <AdminWorkspaceProjectNav project={selected ? workspaceProject : undefined}
+                                  visibleProjects={visibleWorkspaceProjectSet} onSelect={openWorkspaceProject} />
+                              ) : (
+                                <div className={layoutStyles.branch}>
+                                  {allowedTabs.map(tabKey => (
+                                    <button key={tabKey} type="button" className={layoutStyles.secondary}
+                                      onClick={() => openAdminTab(tabKey)}
+                                      aria-current={activeTab === tabKey ? "page" : undefined}
+                                      data-testid={`admin-subnav-${tabKey}`}>
+                                      {ADMIN_SECONDARY_LABELS[tabKey] || ADMIN_TABS_BY_KEY.get(tabKey)?.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </section>
                 );
-                  })}
-                </section>;
               })}
             </div>
           </nav>
@@ -7583,7 +7584,7 @@ const handleDeleteCategory = async () => {
           </section>
         ) : (
           <>
-        {activeTab === "operating-dashboard" && token && <OperatingDashboard key={currentUserId} token={token} financeAllowed={hasBillingViewPermission} unlocked={sensitiveUnlocked} onUnlock={() => setUnlockDialogRequested(true)} />}
+        {activeTab === "operating-dashboard" && token && <OperatingDashboard key={currentUserId} token={token} deliveryAllowed={grantedPermissionKeys.has("logs.view")} financeAllowed={hasBillingViewPermission} unlocked={sensitiveUnlocked} onUnlock={() => setUnlockDialogRequested(true)} />}
         {activeTab === "super-admin" && token && adminAccess && (
           <SuperAdminGovernancePanel
             token={token}
@@ -8313,8 +8314,9 @@ const handleDeleteCategory = async () => {
                     {/* 提问模板 - 双模式编辑器 */}
                     <div>
                       <label className="text-sm font-semibold text-[var(--foreground)] mb-2 block">提问模板</label>
-                      <p className="text-[10px] text-[var(--muted-foreground)] mb-2">定义用户使用此智能体时需要填写的字段，用户端将以表单弹窗展示</p>
                       <PresetTemplateEditor
+                        agentName={newAgent.name}
+                        agentIconUrl={newAgent.avatar || avatarPreview}
                         value={addPresetFields}
                         onChange={setAddPresetFields}
                       />
@@ -8978,10 +8980,12 @@ const handleDeleteCategory = async () => {
                 {/* 提问模板 - 双模式编辑器 */}
                 <div>
                   <label className="text-sm font-semibold text-[var(--foreground)] mb-2 block">提问模板</label>
-                  <p className="text-[10px] text-[var(--muted-foreground)] mb-2">定义用户使用此智能体时需要填写的字段，用户端将以表单弹窗展示</p>
                   <PresetTemplateEditor
+                    agentId={editingAgent.id}
+                    agentName={editingAgent.name}
+                    agentIconUrl={editingAgent.avatar}
                     value={presetToTemplate(editingAgent.preset_fields || [])}
-                    onChange={(fields) => setEditingAgent({ ...editingAgent, preset_fields: templateToPreset(fields) })}
+                    onChange={(fields) => setEditingAgent({ ...editingAgent, preset_fields: agentPresetTemplateDraft(fields) })}
                   />
                 </div>
 
@@ -10374,6 +10378,10 @@ const handleDeleteCategory = async () => {
         {activeTab === "models" && (
           <ModelsAdminTab
             token={token}
+            voicePoolActive={voicePoolActive}
+            onVoicePoolChange={active => openAdminTab("models", "replace", active ? "voice" : undefined)}
+            voicePanel={voicePoolActive && hasModelSettingsPermission && sensitiveUnlocked && token
+              ? <VoiceStudioAdminTab mode="pricing" /> : null}
             onUnlock={() => setUnlockDialogRequested(true)}
             onConfigureWorkspace={visibleAdminTabSet.has("workspace-models") && visibleWorkspaceProjectIds.length ? () => openWorkspaceProject(isModelWorkspaceProject(workspaceProject) ? workspaceProject : "storyboard") : undefined}
             canManageModelsPermission={hasModelSettingsPermission}
@@ -10388,7 +10396,7 @@ const handleDeleteCategory = async () => {
           />
         )}
 
-        {activeTab === "models" && token && hasModelSettingsPermission && grantedPermissionKeys.has("prompts.view") && (
+        {activeTab === "models" && !voicePoolActive && token && hasModelSettingsPermission && grantedPermissionKeys.has("prompts.view") && (
           <LlmOriginalProvenancePanel key={userInfo?.id} token={token} stepUpReady={sensitiveUnlocked} onUnlock={() => setUnlockDialogRequested(true)} />
         )}
 
@@ -10421,18 +10429,7 @@ const handleDeleteCategory = async () => {
               permissionKeys={adminAccess?.access.permissionKeys || []} stepUpReady={sensitiveUnlocked}
               onUnlock={() => setUnlockDialogRequested(true)} onDirtyChange={setHasUnsavedNativePublishing} /> : undefined}
             onProjectChange={openWorkspaceProject}
-            renderCommerceAdmin={() => {
-              if (!grantedPermissionKeys.has("agents.view") || !grantedPermissionKeys.has("prompts.view") || !grantedPermissionKeys.has("models.view")) return null;
-              if (!sensitiveUnlocked) {
-                return (
-                  <div className="rounded-lg border border-dashed border-[#d0d5dd] bg-[#f9fafb] px-6 py-12 text-center text-sm text-[#667085]">
-                    <p>带货创作后台需要完成敏感操作验证后读取。</p>
-                    <button type="button" onClick={() => setUnlockDialogRequested(true)} className="mt-4 rounded-md bg-[#2563eb] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1d4ed8]">解锁敏感操作</button>
-                  </div>
-                );
-              }
-              return <CommerceAgentAdminTab token={token} permissionKeys={adminAccess?.access.permissionKeys || []} />;
-            }}
+            renderCommerceAdmin={renderCommerceAdmin}
             renderEmbeddedTab={(tab) => {
               if (tab === "storyboard-presets") {
                 if (!grantedPermissionKeys.has("platform.settings.manage")) return null;
@@ -10463,12 +10460,7 @@ const handleDeleteCategory = async () => {
                   <button type="button" onClick={() => setUnlockDialogRequested(true)} className="rounded-md bg-[var(--primary)] px-3 py-1.5 font-semibold text-[var(--primary-foreground)]">解锁配置</button>
                 </div>
               );
-              if (target === "commerce") {
-                if (!grantedPermissionKeys.has("agents.view") || !grantedPermissionKeys.has("prompts.view") || !grantedPermissionKeys.has("models.view")) return null;
-                return canReadPrompts ? (
-                  <a className="inline-flex rounded-lg bg-neutral-900 px-5 py-3 text-white" href="/commerce/manage">进入带货创作管理后台</a>
-                ) : protectedPanel;
-              }
+              if (target === "commerce") return renderCommerceAdmin();
               if (target === "digital-human") {
                 if (!grantedPermissionKeys.has("models.manage")) return null;
                 return sensitiveUnlocked ? <DigitalHumanAdminTab token={token} /> : protectedPanel;
@@ -10487,7 +10479,7 @@ const handleDeleteCategory = async () => {
                   <ManjuWorkbenchAdminTab
                     token={token}
                     onOpenModels={() => openAdminTab("models")}
-                    onOpenVoiceStudio={() => openWorkspaceProject("voice")}
+                    onOpenVoiceStudio={() => openAdminTab("models", "push", "voice")}
                   />
                 ) : protectedPanel;
               }

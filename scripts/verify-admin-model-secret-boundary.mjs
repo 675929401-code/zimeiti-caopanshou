@@ -3,6 +3,15 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
+// These legacy endpoints were retired. If restored, run all original redaction checks.
+function legacyRoute(file) {
+  for (const extension of [".ts", ".tsx", ".js", ".mjs"]) {
+    const path = file.replace(/\.ts$/u, extension);
+    if (fs.existsSync(path)) return fs.readFileSync(path, "utf8");
+  }
+  return null;
+}
+
 const files = {
   paymentUi: fs.readFileSync("src/components/admin/payment-config-admin-tab.tsx", "utf8"),
   unified: fs.readFileSync("src/app/api/admin/models/route.ts", "utf8"),
@@ -26,9 +35,9 @@ const files = {
   manjuSummary: fs.readFileSync("src/lib/manju-workbench-status.ts", "utf8"),
   coverModels: fs.readFileSync("src/app/api/admin/cover-models/route.ts", "utf8"),
   coverModel: fs.readFileSync("src/app/api/admin/cover-models/[id]/route.ts", "utf8"),
-  syncExport: fs.readFileSync("src/app/api/admin/sync/export/route.ts", "utf8"),
-  syncImport: fs.readFileSync("src/app/api/admin/sync/import/route.ts", "utf8"),
-  backupApi: fs.readFileSync("src/app/api/admin/backup/route.ts", "utf8"),
+  syncExport: legacyRoute("src/app/api/admin/sync/export/route.ts"),
+  syncImport: legacyRoute("src/app/api/admin/sync/import/route.ts"),
+  backupApi: legacyRoute("src/app/api/admin/backup/route.ts"),
 };
 
 for (const [name, source] of Object.entries({ unified: files.unified, video: files.video, chat: files.chat })) {
@@ -110,20 +119,26 @@ assert.doesNotMatch(files.coverModel, /NextResponse\.json\(\{[^}]*api_key/u,
   "staged single cover-model responses must not return the stored credential");
 assert.doesNotMatch(files.adminUi, /api_key:\s*model\.api_key/u,
   "cover model edit forms must never hydrate a stored API key");
-assert.match(files.syncExport, /sanitizeExportRows/u);
-assert.match(files.syncExport, /secret_fields_excluded:\s*true/u);
-assert.match(files.syncExport, /delete safe\.coze_coding_api_token/u);
-assert.match(files.syncExport, /delete safe\.api_key/u);
-assert.match(files.syncImport, /code:\s*'SAFE_MERGE_ONLY'/u);
-assert.match(files.syncImport, /code:\s*'SYNC_SECRET_FIELDS_FORBIDDEN'/u);
-assert.match(files.syncImport, /isPlatformSecretSettingKey/u);
-assert.match(files.syncImport, /Object\.prototype\.hasOwnProperty\.call\(row, fieldName\)/u);
+if (files.syncExport !== null) {
+  assert.match(files.syncExport, /sanitizeExportRows/u);
+  assert.match(files.syncExport, /secret_fields_excluded:\s*true/u);
+  assert.match(files.syncExport, /delete safe\.coze_coding_api_token/u);
+  assert.match(files.syncExport, /delete safe\.api_key/u);
+}
+if (files.syncImport !== null) {
+  assert.match(files.syncImport, /code:\s*'SAFE_MERGE_ONLY'/u);
+  assert.match(files.syncImport, /code:\s*'SYNC_SECRET_FIELDS_FORBIDDEN'/u);
+  assert.match(files.syncImport, /isPlatformSecretSettingKey/u);
+  assert.match(files.syncImport, /Object\.prototype\.hasOwnProperty\.call\(row, fieldName\)/u);
+}
 assert.doesNotMatch(files.adminUi, /useState<"merge"\s*\|\s*"overwrite">|全量覆盖模式将清空/u,
   "admin sync UI must not offer a destructive credential-erasing import mode");
-assert.doesNotMatch(files.backupApi, /export async function PUT/u);
-assert.doesNotMatch(files.backupApi, /return new NextResponse\(content/u,
-  "complete disaster-recovery snapshots must never be downloaded through the browser");
+if (files.backupApi !== null) {
+  assert.doesNotMatch(files.backupApi, /export async function PUT/u);
+  assert.doesNotMatch(files.backupApi, /return new NextResponse\(content/u,
+    "complete disaster-recovery snapshots must never be downloaded through the browser");
 
+}
 const manjuSafeStatus = /export interface ManjuSafeModelStatus\s*\{([\s\S]*?)\n\}/u.exec(files.manjuSummary)?.[1] || "";
 assert.ok(manjuSafeStatus, "manju safe status DTO must exist");
 assert.doesNotMatch(manjuSafeStatus, /api[_A-Z]?key|token|secret|credential/iu,
@@ -137,4 +152,4 @@ console.log("PASS existing-model connection tests resolve credentials on the ser
 console.log("PASS agents, voice services and engine configuration responses expose configured flags only");
 console.log("PASS platform, payment, restore and SMTP secrets never round-trip through settings responses");
 console.log("PASS manju model status reduces protected bindings to safe readiness summaries");
-console.log("PASS cover-model CRUD, sync export and browser backup routes exclude protected credentials");
+console.log("PASS cover-model CRUD and any installed legacy sync and backup routes protect credentials");

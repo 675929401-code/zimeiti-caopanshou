@@ -12,14 +12,14 @@ const calls = [];
 let simulatedRequests = 0, forbiddenRequests = 0;
 let responseFactory = async () => Response.json({});
 const cache = new Map();
-const fixtureOrigins = new Set(["https://relay.example", "https://n.lconai.com", "https://www.autodl.art", "https://api.siliconflow.cn"]);
+const fixtureOrigins = new Set(["https://relay.example", "https://pro.nat6.net", "https://n.lconai.com", "https://www.autodl.art", "https://api.siliconflow.cn"]);
 const pureModules = new Set([
-  "./video-provider-request-audit", "./video-autodl-comfyui-workflow", "./video-doubao-seedance-relay",
+  "./video-submission-diagnostics", "./video-provider-request-audit", "./video-autodl-comfyui-workflow", "./video-doubao-seedance-relay",
   "./video-seedance-relay", "./api-endpoints", "./video-prompt-timing", "./video-token-billing",
   "./video-cancellation", "./video-error-policy", "./video-secure-skill-native", "./video-secure-skill-kling",
-  "./video-public-url", "./video-optional-media-input", "./gaorui-video-contract-admission",
+  "./video-secure-skill-wan3-dashscope", "./video-secure-skill-h3-reference", "./video-public-url", "./video-optional-media-input", "./gaorui-video-contract-admission",
   "./gaorui-seedance-native-contract", "./gaorui-h3-native-contract", "./gaorui-grok-native-contract",
-  "./gaorui-provider-asset-contract",
+  "./gaorui-provider-asset-contract", "./toapis-video-contract", "./relay-video-bodies", "./suanlicheng-jimeng",
 ]);
 const blockedProviderModules = new Set([
   "./volcengine-digital-human", "./digital-human-provider", "./video-lanmao-proxy", "./video-suanlicheng",
@@ -525,6 +525,31 @@ await test("NewAPI can explicitly omit aspect ratio for a model-specific schema"
   assert.equal(Object.hasOwn(calls[0].body, "aspect_ratio"), false);
 });
 
+for (const firstFrame of [false, true]) {
+  await test("Suanlicheng Seedance forwards prompt and native content once " + (firstFrame ? "with a first frame" : "without images"), async () => {
+    responseFactory = json({ id: "jimeng-task", status: "queued" }, 200);
+    const result = await adapter.submitVideoTask(baseConfig("newapi_video", {
+      api_endpoint: "https://pro.nat6.net/v1",
+      model_name: "seedance2.0-mini-720p-按秒",
+      supports_image_input: true,
+    }), {
+      prompt: "  A blue boat.  ", duration: 8, aspectRatio: "16:9", resolutionTier: "720p",
+      ...(firstFrame ? { imageUrl: "https://image.example/first.png" } : {}),
+      idempotencyKey: "jimeng-single-dispatch",
+    });
+    assert.equal(result.taskId, "jimeng-task");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, "POST");
+    assert.equal(calls[0].url, "https://pro.nat6.net/api/v3/contents/generations/tasks");
+    assert.equal(calls[0].headers["idempotency-key"], "jimeng-single-dispatch");
+    assert.deepEqual(calls[0].body, {
+      model: "seedance2.0-mini-720p-按秒", prompt: "A blue boat.", duration: 8, ratio: "16:9", resolution: "720p",
+      content: [{ type: "text", text: "A blue boat." }, ...(firstFrame
+        ? [{ type: "image_url", image_url: { url: "https://image.example/first.png" }, role: "first_frame" }] : [])],
+    });
+  });
+}
+
 await test("LConAI Seedance NewAPI uses the documented JSON fields", async () => {
   responseFactory = json({ id: "seedance-provider-task", status: "queued" }, 200);
   const result = await adapter.submitVideoTask(baseConfig("newapi_video", {
@@ -594,6 +619,38 @@ await test("LConAI Grok NewAPI uses one documented multipart POST", async () => 
   assert.equal(calls[0].body.seconds, "10");
   assert.deepEqual(calls[0].body.input_reference, { name: "reference.png", size: 13, type: "image/png" });
 });
+
+for (const mode of ["bound", "wrong-id", "different-task", "not-video", "no-content", "wrong-range"]) {
+  await test("LConAI native result must prove the originally submitted task " + mode, async () => {
+    const id = "task_" + "a".repeat(32);
+    const url = "https://n.lconai.com/v1/videos/" + id;
+    responseFactory = async request => {
+      if (request.url === url) return Response.json({
+        id: mode === "wrong-id" ? "task_" + "b".repeat(32) : "cgt-20261212115000-ab123",
+        ...(mode === "different-task" ? { task_id: "unrelated" } : {}),
+        status: "completed", object: "video", metadata: { volc: { provider_status: "completed" } },
+        video_url: "https://cdn.example.test/not-our-receipt.mp4",
+      });
+      assert.equal(request.url, url + "/content");
+      assert.equal(request.headers.get("range"), "bytes=0-31");
+      assert.equal(request.headers.get("authorization"), "Bearer fixture-only");
+      assert.equal(request.redirect, "error");
+      if (mode === "no-content") return new Response(null, { status: 404 });
+      const prefix = Buffer.alloc(32);
+      if (mode !== "not-video") prefix.write("ftyp", 4);
+      return new Response(prefix, { status: 206, headers: { "content-type": "video/mp4",
+        "content-length": "32", "content-range": mode === "wrong-range" ? "bytes 32-63/65536" : "bytes 0-31/65536" } });
+    };
+    const result = await adapter.pollVideoTask(baseConfig("newapi_video", {
+      api_endpoint: "https://n.lconai.com/v1", model_name: "seedance-2-0-mini-720p-i2v",
+    }), id);
+    assert.equal(result.taskId, id);
+    assert.equal(result.status, mode === "bound" ? "success" : "processing");
+    assert.equal(result.videoUrl || "", mode === "bound" ? url + "/content" : "");
+    assert.equal(calls.length, mode === "wrong-id" || mode === "different-task" ? 1 : 2);
+    assert.ok(calls.every(call => call.method === "GET"));
+  });
+}
 
 await test("NewAPI polling transport reset remains retryable", async () => {
   responseFactory = async () => { throw new TypeError("fixture connection reset"); };

@@ -27,6 +27,7 @@ async function run(remember, { persist = true, ip = '127.0.0.1' } = {}) {
   vm.runInNewContext(compiled, { exports, module, Date: FixtureDate,
     process: { env: { NODE_ENV: 'test' } }, console: { error() {}, warn() {} },
     require(name) {
+      if (name === '@/lib/server/login-log') return { writeLoginLog: async () => { state.logs++; } };
       if (name === 'crypto') return crypto;
       if (name === 'next/server') return { NextResponse: { json(body, init) {
         return { body, status: init?.status || 200, cookies: { set(...args) { state.cookies.push(args); } } };

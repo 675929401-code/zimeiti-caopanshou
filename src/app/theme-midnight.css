@@ -1,25 +1,32 @@
-/* 暮夜紫 replaces the palette in the existing lattice preference slot. */
+/* 极光蓝 keeps the lattice preference. Independent studio hosts own their colors. */
 html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) {
   color-scheme: dark;
-  --night-canvas: #101120;
-  --night-deep: #0b0c17;
-  --night-panel: #191b30;
-  --night-raised: #232542;
-  --night-control: #282b48;
-  --night-ink: #f2f0fb;
-  --night-muted: #bcb8d1;
-  --night-faint: #9996b4;
-  --night-accent: #b6a8ff;
-  --night-accent-strong: #c5baff;
-  --night-on-accent: #17122e;
-  --night-accent-rgb: 182 168 255;
-  --night-secondary: #9aacef;
-  --night-line: #393750;
-  --night-edge: #645b90;
-  --night-selected: #343054;
+  --night-canvas: #0c192d;
+  --night-deep: #091528;
+  --night-panel: #152940;
+  --night-raised: #1b324d;
+  --night-control: #1d3853;
+  --night-ink: #f1f9ff;
+  --night-muted: #bed3e9;
+  --night-faint: #9db8d3;
+  --night-accent: #6ce5fa;
+  --night-accent-strong: #a1f3ff;
+  --night-on-accent: #062336;
+  --night-accent-rgb: 108 229 250;
+  --night-secondary: #a3acff;
+  --night-line: #304863;
+  --night-edge: #547c9f;
+  --night-selected: #183f58;
+  --night-chrome: #11223a;
+  --night-glass: rgb(22 45 70 / 81%);
+  --night-signal: linear-gradient(108deg, #57dfef, #78caff 53%, #abaeff);
   --night-light:
-    radial-gradient(ellipse at 77% 2%, rgb(100 78 184 / 24%), transparent 56%),
-    radial-gradient(ellipse at 6% 85%, rgb(139 75 151 / 14%), transparent 54%);
+    radial-gradient(ellipse 61% 64% at 12% 3%, rgb(10 192 221 / 17%), transparent 88%),
+    radial-gradient(ellipse 57% 63% at 96% 5%, rgb(113 99 245 / 19%), transparent 84%),
+    radial-gradient(ellipse at 48% 100%, rgb(19 126 203 / 11%), transparent 65%);
+  --night-grid:
+    linear-gradient(rgb(162 220 255 / 3.1%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(162 220 255 / 3.1%) 1px, transparent 1px);
   --night-backdrop: var(--night-light), var(--night-canvas);
 
   --background: var(--night-canvas);
@@ -51,7 +58,7 @@ html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-a
   --sidebar-ring: var(--night-accent);
   --sidebar-accent: var(--night-selected);
   --sidebar-accent-foreground: var(--night-ink);
-  --sidebar-primary-button-shadow: 0 8px 24px rgb(8 6 22 / 26%);
+  --sidebar-primary-button-shadow: 0 8px 24px rgb(3 17 35 / 26%);
   --brand-action-bg: var(--night-accent);
   --brand-action-fg: var(--night-on-accent);
   --brand-action-hover: var(--night-accent-strong);
@@ -59,7 +66,7 @@ html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-a
   --brand-action-ring: var(--night-accent);
   --theme-glow: rgb(var(--night-accent-rgb) / 13%);
   --hover-bg: rgb(var(--night-accent-rgb) / 10%);
-  --scrollbar-thumb: #625986;
+  --scrollbar-thumb: #4b7395;
   --scrollbar-track: var(--night-canvas);
   --msg-user-bg: var(--night-selected);
   --msg-assistant-bg: var(--night-panel);
@@ -71,9 +78,12 @@ html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-a
   --ui-line: var(--night-line);
   --ui-line-strong: var(--night-edge);
   --ui-focus: 0 0 0 3px rgb(var(--night-accent-rgb) / 22%);
+  --lattice-surface-low: var(--night-deep);
+  --lattice-surface: var(--night-panel);
+  --lattice-surface-high: var(--night-raised);
   --lattice-cyan: var(--night-accent);
   --lattice-blue: var(--night-secondary);
-  --lattice-violet: var(--night-accent-strong);
+  --lattice-violet: var(--night-secondary);
   --lattice-edge: var(--night-line);
   --lattice-edge-active: var(--night-edge);
   --lattice-backdrop: none, none, var(--night-light), linear-gradient(var(--night-canvas), var(--night-deep));
@@ -89,9 +99,9 @@ html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-a
   --lattice-workbench-accent: var(--night-accent);
   --lattice-workbench-selected: var(--night-selected);
   --lattice-workbench-selected-line: var(--night-edge);
-  --lattice-workbench-glass: rgb(34 34 59 / 84%);
-  --lattice-workbench-glass-control: rgb(44 43 71 / 84%);
-  --lattice-workbench-history: rgb(23 23 43 / 72%);
+  --lattice-workbench-glass: var(--night-glass);
+  --lattice-workbench-glass-control: rgb(30 58 84 / 85%);
+  --lattice-workbench-history: rgb(13 29 50 / 78%);
   --lattice-workbench-structure: none, none;
   --lattice-workbench-light: var(--night-light);
   --marketplace-field: var(--night-canvas);
@@ -110,11 +120,11 @@ html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-a
 
   --dialog-color-scheme: dark;
   --dialog-shell: var(--night-panel);
-  --dialog-body: #151629;
-  --dialog-chrome: #20213a;
+  --dialog-body: #102137;
+  --dialog-chrome: #192f48;
   --dialog-raised: var(--night-raised);
   --dialog-subtle: var(--night-control);
-  --dialog-footer: #20213a;
+  --dialog-footer: #192f48;
   --dialog-text: var(--night-ink);
   --dialog-muted: var(--night-muted);
   --dialog-border: var(--night-line);
@@ -122,15 +132,15 @@ html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-a
   --dialog-accent-foreground: var(--night-on-accent);
   --dialog-accent-soft: rgb(var(--night-accent-rgb) / 13%);
   --dialog-secondary-accent: rgb(var(--night-accent-rgb) / 9%);
-  --dialog-overlay: rgb(6 5 16 / 74%);
-  --dialog-shadow: 0 28px 80px rgb(5 4 14 / 55%);
+  --dialog-overlay: rgb(3 10 24 / 63%);
+  --dialog-shadow: 0 28px 80px rgb(3 10 24 / 55%);
   --dialog-panel-shadow: inset 0 1px rgb(255 255 255 / 5%);
-  --dialog-info-fg: #aebdf6;
-  --dialog-info-bg: #262c49;
-  --dialog-info-border: #525c87;
+  --dialog-info-fg: #afe0ff;
+  --dialog-info-bg: #183854;
+  --dialog-info-border: #3c688c;
   --dialog-warning-fg: #efd5a8;
-  --dialog-warning-bg: #3d3042;
-  --dialog-warning-border: #68536b;
+  --dialog-warning-bg: #3a3133;
+  --dialog-warning-border: #715946;
   --dialog-danger-fg: #ffc2d1;
   --dialog-danger-bg: #442937;
   --dialog-danger-border: #785066;
@@ -143,17 +153,17 @@ html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-a
 
 html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) [data-chat-surface="unified-glass"] {
   --chat-stage: var(--night-backdrop);
-  --chat-sheet: rgb(34 34 59 / 68%);
-  --chat-sheet-strong: rgb(42 41 70 / 78%);
-  --chat-glass-composer: linear-gradient(145deg, #232441, #191a30);
+  --chat-sheet: rgb(21 43 68 / 74%);
+  --chat-sheet-strong: rgb(28 53 78 / 88%);
+  --chat-glass-composer: linear-gradient(145deg, #1b344f, #13253d);
   --chat-glass-border: var(--night-line);
   --chat-glass-border-strong: var(--night-edge);
-  --chat-user: linear-gradient(135deg, #34305a, #2b2949);
+  --chat-user: linear-gradient(125deg, #174760, #25395d);
   --chat-line: var(--night-line);
   --chat-line-strong: var(--night-edge);
   --chat-accent: var(--night-accent);
-  --chat-fog-left: rgb(135 95 174 / 8%);
-  --chat-fog-right: rgb(115 97 208 / 12%);
+  --chat-fog-left: rgb(35 201 223 / 8%);
+  --chat-fog-right: rgb(115 111 253 / 10%);
   --chat-grid: transparent;
   --chat-text: var(--night-ink);
   --chat-muted: var(--night-muted);
@@ -161,23 +171,23 @@ html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-a
 
 /* The catalog has three surface levels: controls, canvas, and lit card faces. */
 html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement]:has(.marketplace-depth) {
-  --night-catalog-canvas: #0e0f14;
-  --night-catalog-top: #191a20;
-  --night-catalog-filters: #16171e;
-  --night-catalog-line: #30303b;
-  --night-catalog-selection: #332c51;
+  --night-catalog-canvas: var(--night-canvas);
+  --night-catalog-top: var(--night-chrome);
+  --night-catalog-filters: var(--night-panel);
+  --night-catalog-line: var(--night-line);
+  --night-catalog-selection: var(--night-selected);
   --night-catalog-card:
-    linear-gradient(165deg, rgb(173 156 247 / 11%), transparent 55%),
-    linear-gradient(122deg, rgb(42 42 52 / 96%), rgb(28 29 37 / 96%));
+    linear-gradient(165deg, rgb(134 230 255 / 9%), transparent 55%),
+    linear-gradient(122deg, rgb(25 50 77 / 87%), rgb(17 36 60 / 80%));
   --night-catalog-card-active:
-    linear-gradient(155deg, rgb(174 152 255 / 17%), transparent 62%),
-    linear-gradient(122deg, #323042, #23242e);
-  --catalog-filter-marker: #c2adff;
+    linear-gradient(155deg, rgb(108 229 250 / 14%), transparent 62%),
+    linear-gradient(122deg, #204060, #172e4b);
+  --catalog-filter-marker: var(--night-accent);
   --marketplace-field: var(--night-catalog-canvas);
   --creation-grid-image: none, none,
-    radial-gradient(ellipse 72% 64% at 77% 2%, rgb(112 78 186 / 27%), transparent 78%),
-    radial-gradient(ellipse 52% 55% at 12% 22%, rgb(121 124 143 / 10%), transparent 80%),
-    linear-gradient(160deg, #18191f, var(--night-catalog-canvas) 76%);
+    radial-gradient(ellipse 72% 64% at 77% 2%, rgb(70 90 207 / 19%), transparent 78%),
+    radial-gradient(ellipse 52% 55% at 12% 22%, rgb(27 199 227 / 13%), transparent 80%),
+    linear-gradient(160deg, #0e233c, var(--night-catalog-canvas) 76%);
 
   background: var(--night-catalog-canvas) !important;
 }
@@ -190,7 +200,7 @@ html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-a
 }
 
 html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement] .nav-bar-wrapper {
-  background: linear-gradient(104deg, #24242e, var(--night-catalog-top) 54%, #17181e) !important;
+  background: linear-gradient(104deg, #112941, var(--night-catalog-top) 54%, #0e1f37) !important;
   border-color: var(--night-catalog-line) !important;
   box-shadow: none !important;
 }
@@ -211,13 +221,13 @@ html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-a
 }
 
 html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement] .marketplace-search input {
-  background: #23242e !important;
+  background: var(--night-raised) !important;
   border-color: var(--night-catalog-line) !important;
 }
 
 html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement]:not([data-custom-card-bg]) .marketplace-agent-grid > [data-agent-card-id] .agent-card-hover {
   background: var(--night-catalog-card) !important;
-  border-color: #515062 #3d3d4b #31323c !important;
+  border-color: #416584 #304c68 #243c57 !important;
 }
 
 html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement]:not([data-custom-card-bg]):not([data-card-shadow="false"]) .marketplace-agent-grid > [data-agent-card-id] .agent-card-hover {
@@ -226,5 +236,5 @@ html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-a
 
 html[data-theme="lattice"][data-mode="dark"]:not(:has(:where([data-independent-appearance]))) .app-shell .marketplace-shell[data-catalog-refinement]:not([data-custom-card-bg]) .marketplace-agent-grid > [data-agent-card-id] .agent-card-hover:is(:hover, :focus-visible) {
   background: var(--night-catalog-card-active) !important;
-  border-color: #8b7bc8 !important;
+  border-color: var(--night-edge) !important;
 }

@@ -1,4 +1,9 @@
-﻿/* Project asset presentation. Document-flow variants never inherit dialog sizing. */
+/* Project asset presentation. Document-flow variants never inherit dialog sizing. */
+
+/* The document scrolls here. An auto-overflow body traps the sticky gallery filters. */
+body:has(.sbw-root.sbw-assets-page) {
+  overflow: visible !important;
+}
 
 .sbw-root.sbw-assets-page {
   display: block;
@@ -126,8 +131,10 @@
   --svad-receiver-pad: 14px;
   --svad-prompt-height: 88px;
   width: calc(100% - 48px);
-  max-width: 1376px;
-  margin: 24px auto 32px;
+  max-width: 1560px;
+  margin: 16px auto 32px;
+  --svad-quiet: color-mix(in srgb, var(--svad-fg) 73%, var(--svad-bg));
+  --svad-tint: color-mix(in srgb, var(--svad-fg) 5%, var(--svad-bg));
 }
 
 :is(.svad-inline, .svad-page) .svad-header {
@@ -779,4 +786,196 @@
   .sbw-assets-page .svad-page .svad-library-tools { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .sbw-assets-page .svad-library-tools > :first-child { grid-column: 1 / -1; }
   .sbw-assets-page .svad-library-tools :is(input,select,button) { min-width: 0; max-width: 100%; }
+}
+
+.sbw-root .sbw-reference-step .svad-inline .svad-strip {
+  display: flex;
+  align-items: stretch;
+  gap: clamp(10px, 2vw, 28px);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 2px;
+}
+.svad-inline .svad-tile {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 178px;
+  max-width: 248px;
+}
+.svad-inline .svad-tile-body { min-width: 0; display: grid; gap: 2px; }
+.svad-inline :is(.svad-thumb, .svad-extra) {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 60px;
+  height: 70px;
+  min-width: 60px;
+  padding: 0;
+  border-radius: 12px;
+  border: 1px dashed color-mix(in srgb, var(--svad-fg) 24%, transparent);
+  background: var(--svad-field-bg);
+  color: var(--svad-muted);
+  transition: background .15s, border-color .15s;
+}
+.svad-inline .svad-thumb .svad-role-icon { background: none; color: inherit; width: 26px; height: 26px; padding: 2px; }
+.svad-inline .svad-thumb > svg + svg { position: absolute; top: 6px; right: 5px; }
+.svad-inline .svad-thumb:has(img) { border-style: solid; border-color: var(--svad-line); overflow: hidden; }
+.svad-inline .svad-thumb img { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: contain; }
+.svad-inline .svad-extra { min-width: 34px; width: 34px; height: 34px; align-self: center; border-style: solid; border-radius: 50%; }
+.svad-inline .svad-tile[data-open="true"] .svad-thumb, .svad-inline :is(.svad-thumb,.svad-extra):enabled:hover {
+  border-color: var(--svad-fg);
+  color: var(--svad-fg);
+}
+.svad-inline .svad-tile-name { text-align: left; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0; height: 25px; }
+.svad-inline .svad-tile-name strong { font-size: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 112px; }
+.svad-inline .svad-tile-name small { font-size: 11px; white-space: nowrap; color: var(--svad-muted); }
+.svad-inline .svad-tile-links { display: flex; gap: 11px; }
+.svad-inline .svad-tile-links button { padding: 0; font-size: 13px; color: var(--svad-muted); height: 26px; }
+.svad-inline .svad-tile-links button:hover { color: var(--svad-fg); text-decoration: underline; text-underline-offset: 4px; }
+.svad-surface [hidden] { display: none !important; }
+.svad-editor { margin-top: 10px; }
+.svad-editor .svad-editor-close { order: 5; padding: 6px; color: var(--svad-muted); }
+.sbw-root .svad-surface .svad-reference-slot { min-height: 0; box-shadow: none; }
+.sbw-root .svad-surface .svad-slot-result { display: flex; gap: 12px; align-items: center; }
+.sbw-root .svad-surface .svad-slot-result .svad-image-button {
+  flex: none; width: 60px; height: 70px; min-height: 0; aspect-ratio: auto; padding: 0;
+}
+.sbw-root .svad-surface .svad-slot-result .svad-image-button img { object-fit: contain; }
+.sbw-root .svad-surface .svad-slot-result .svad-image-button span { display: none; }
+.sbw-root .sbw-reference-step .svad-surface .svad-editor .svad-reference-slot textarea { min-height: 72px; max-height: 180px; }
+.sbw-root .svad-surface .svad-primary {
+  background: var(--svad-fg); color: var(--svad-bg); border: 0; border-radius: 9px;
+  padding: 7px 14px;
+}
+.sbw-root .svad-surface .svad-primary:enabled:hover { background: color-mix(in srgb, var(--svad-fg) 84%, var(--svad-bg)); }
+.sbw-root .svad-surface .svad-text-button { color: var(--svad-muted); }
+
+/* Gallery context and controls stay separate from the inline three-slot editor. */
+.svad-gallery-head, .svad-gallery-head h2, .svad-tools, .svad-gallery-head button,
+.svad-shelf, .svad-shelf :is(.svad-source, .svad-filters, .svad-quick, .svad-find, button) {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.svad-gallery-head {
+  flex-wrap: wrap; padding: 15px var(--svad-surface-pad) 12px;
+}
+.svad-gallery-head .svad-back {
+  padding: 0 5px 0 0; color: var(--svad-quiet); font-size: 14px;
+}
+.svad-gallery-head .svad-back:hover { color: var(--svad-fg); }
+.svad-gallery-head h2 {
+  gap: 0; max-width: 40%; margin: 0; padding-left: 16px; border-left: 1px solid var(--svad-line);
+  white-space: nowrap; font-size: 16px; line-height: 1.35; font-weight: 600;
+}
+.svad-gallery-head h2 strong { font-weight: 650; text-overflow: ellipsis; overflow: hidden; }
+.svad-gallery-head .svad-assigned { font-size: 13px; color: var(--svad-quiet); }
+.svad-gallery-head .svad-current {
+  gap: 6px; padding: 2px 8px; font-size: 13px; color: var(--svad-quiet);
+}
+.svad-gallery-head .svad-current:hover { background: var(--svad-tint); color: var(--svad-fg); }
+.svad-gallery-head .svad-current img {
+  width: 25px; height: 31px; border: 1px solid var(--svad-line); border-radius: 6px; object-fit: contain;
+}
+.svad-gallery-head .svad-tools { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+.svad-gallery-head .svad-tools button { white-space: nowrap; font-size: 13px; min-height: 36px; padding: 6px 13px; }
+.svad-gallery-head .svad-tools .svad-secondary:hover { background: var(--svad-tint); }
+.svad-page .svad-shelf {
+  position: sticky; top: 0; z-index: 5; flex-wrap: wrap; gap: 8px 12px;
+  padding: 8px var(--svad-surface-pad) 15px; background: var(--svad-bg);
+  border-bottom: 1px solid var(--svad-line);
+}
+.svad-shelf .svad-source { background: var(--svad-tint); padding: 3px; border-radius: 10px; gap: 1px; }
+.svad-shelf button {
+  justify-content: center; padding: 5px 11px; font-size: 13px; line-height: 1.4;
+  border-radius: 8px; color: var(--svad-quiet); min-height: 32px; white-space: nowrap;
+}
+.svad-shelf .svad-source button[aria-pressed="true"] {
+  background: var(--svad-bg); color: var(--svad-fg); font-weight: 600;
+  box-shadow: 0 1px 4px rgb(25 33 45 / 12%), 0 0 0 1px rgb(25 33 45 / 4%);
+}
+.svad-shelf :is(.svad-filters,.svad-quick) { gap: 2px; }
+.svad-shelf .svad-quick { padding-left: 12px; border-left: 1px solid var(--svad-line); }
+.svad-shelf .svad-quick button { border-radius: 18px; }
+.svad-shelf button:enabled:hover { background: var(--svad-tint); color: var(--svad-fg); }
+.svad-shelf :is(.svad-filters,.svad-quick) button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--svad-fg) 9%, var(--svad-bg)); color: var(--svad-fg); font-weight: 600;
+}
+.svad-shelf .svad-find { position: relative; margin-left: auto; flex: 0 1 clamp(182px, 18vw, 280px); }
+.svad-find svg { position: absolute; left: 11px; color: var(--svad-quiet); pointer-events: none; }
+.svad-surface .svad-shelf .svad-find input[type=search] {
+  padding: 6px 10px 6px 34px; font-size: 13px; height: 36px; width: 100%; min-width: 0;
+  color: var(--svad-fg); background: var(--svad-tint); border: 1px solid transparent; border-radius: 10px;
+}
+.svad-shelf .svad-find input::placeholder { color: var(--svad-quiet); opacity: 1; }
+.svad-shelf .svad-total { font-size: 13px; color: var(--svad-quiet); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.svad-shelf .svad-refresh { min-width: 34px; padding: 6px; }
+.svad-page .svad-more { display: block; margin: 16px auto; }
+.sbw-root.sbw-assets-page .svad-page .svad-assets {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 174px), 1fr));
+  align-items: start; gap: 20px 16px; margin-top: 18px;
+}
+.sbw-root .svad-page .svad-assets .svad-asset {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 0; border: 0; background: none; min-width: 0;
+}
+.sbw-root .svad-page .svad-asset .svad-draft-options { grid-area: auto; }
+.sbw-root .svad-page .svad-asset .svad-draft-options > summary { min-height: 24px; padding: 0; }
+.sbw-root .svad-page .svad-asset .svad-draft-options > .svad-metadata-fields {
+  position: static; width: 100%; padding: 8px; max-height: none; overflow: visible; box-shadow: none;
+}
+.sbw-root .svad-page .svad-asset .svad-metadata-fields :is(label, input, textarea) { min-width: 0; width: 100%; }
+.sbw-root .svad-page .svad-assets:empty { display: none; }
+.sbw-root .svad-page .svad-asset .svad-image-button:disabled img { opacity: 0; }
+.sbw-root .svad-page .svad-asset .svad-muted { margin: 0; font-size: 12px; }
+.sbw-root .svad-page .svad-assets .svad-image-button {
+  display: block; aspect-ratio: 4/5; min-height: 0; width: 100%; overflow: hidden; border-radius: 12px; padding: 0; background: var(--svad-field-bg);
+}
+.sbw-root .svad-page .svad-assets .svad-image-button img { object-fit: contain; width: 100%; height: 100%; }
+.svad-results .svad-asset { scroll-margin-top: 96px; }
+.sbw-root .svad-page .svad-results .svad-image-button {
+  background: color-mix(in srgb, var(--svad-bg) 8%, white); border: 1px solid var(--svad-line);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.sbw-root .svad-page .svad-results .svad-image-button:disabled { background: var(--svad-tint); }
+.svad-results .svad-expand {
+  position: absolute; right: 9px; top: 9px; width: 28px; height: 28px; padding: 6px;
+  border-radius: 8px; background: var(--svad-bg); color: var(--svad-fg); box-shadow: 0 1px 6px #121a271c;
+  opacity: 0; transition: opacity 160ms ease;
+}
+.svad-results .svad-image-button:enabled:is(:hover,:focus-visible) .svad-expand { opacity: 1; }
+.sbw-root .svad-page .svad-results .svad-asset[data-current="true"] .svad-image-button,
+.sbw-root .svad-page .svad-results .svad-image-button:enabled:hover {
+  border-color: color-mix(in srgb, var(--svad-fg) 42%, var(--svad-bg));
+  box-shadow: 0 3px 10px rgb(14 24 37 / 7%);
+}
+.svad-results .svad-caption {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  column-gap: 6px; padding: 1px; min-width: 0;
+}
+.svad-caption :is(strong,span) { grid-column: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.svad-caption strong { font-size: 14px; font-weight: 600; line-height: 22px; }
+.svad-caption span { color: var(--svad-quiet); font-size: 12px; line-height: 20px; }
+.svad-results .svad-caption .svad-use {
+  display: inline-flex; justify-content: center; align-items: center; gap: 2px; grid-column: 2; grid-row: 1 / 3;
+  background: var(--svad-tint); color: var(--svad-fg); padding: 4px 10px;
+  font-size: 13px; min-height: 32px; border: 1px solid var(--svad-line); border-radius: 9px;
+}
+.svad-results .svad-caption .svad-use:enabled:is(:hover,:focus-visible),
+.svad-results [data-current="true"] .svad-caption .svad-use { color: var(--svad-bg); background: var(--svad-fg); opacity: 1; }
+.svad-page :is(button,input,summary):focus-visible { outline: 2px solid var(--svad-fg); outline-offset: 2px; }
+.svad-page .svad-results :is(button,summary,input) { scroll-margin-top: 116px; }
+@media (prefers-reduced-motion: reduce) {
+  .sbw-root .svad-page .svad-results :is(.svad-image-button,.svad-expand), .svad-page button { transition: none; }
+}
+.sbw-root .svad-page .svad-existing { display: block; padding: 14px 0; font-size: 13px; color: var(--svad-muted); }
+.svad-existing > summary { cursor: pointer; }
+.svad-existing > button { margin: 8px 8px 0 0; }
+.sbw-root .svad-page .svad-empty { display: grid; justify-items: center; align-content: center; gap: 12px; background: var(--svad-field-bg); min-height: 240px; border-radius: 14px; font-size: 14px; }
+@media (max-width: 820px) {
+  .sbw-root .sbw-reference-step .svad-inline .svad-strip { gap: 10px; }
+  .svad-inline .svad-tile { min-width: 142px; gap: 7px; }
+  .svad-inline .svad-tile-links { gap: 7px; }
+  .svad-inline .svad-tile-links button { font-size: 12px; }
+  .svad-inline .svad-thumb { min-width: 45px; width: 45px; height: 56px; }
+  .svad-shelf .svad-find { flex: 1 1 190px; }
 }

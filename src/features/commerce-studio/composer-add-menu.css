@@ -27,3 +27,11 @@
 .cs-add-sub>label{display:flex;align-items:center;gap:10px;height:45px;box-sizing:border-box;padding:0 16px;border-top:1px solid #eee}
 .cs-add-sub input{border:0;outline:0;min-width:0;flex:1;background:transparent;color:inherit;font:inherit;padding:0}
 .cs-studio .cs-home .cs-composer .cs-home-skill{display:flex;width:auto;max-width:38%;gap:5px;border-radius:7px;padding:0 8px;background:#f1f4fa;font-size:13px;white-space:nowrap;overflow:hidden}
+.commerce-root.cs-studio .cs-chat-attach .cs-direct-skills {
+  width:min(320px,calc(100vw - 56px));padding:4px;background:#fff;max-height:calc(100dvh - 24px);
+}
+.cs-direct-skills>label{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid #eee}
+.commerce-root.cs-studio .cs-direct-skills>label input{min-width:0;flex:1;border:0;background:transparent;color:inherit;outline:0;font-size:13px}
+.cs-direct-skills>.cs-add-list{max-height:min(200px,calc(100dvh - 144px));overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.commerce-root.cs-studio .cs-direct-skills .cs-add-skill{height:54px}
+.cs-direct-skills>label:focus-within{border-color:#669de7}

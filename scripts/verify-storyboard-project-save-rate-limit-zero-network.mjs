@@ -73,6 +73,32 @@ assert.equal(parse("0", 8, base), 1000);
 
 const document = { id: "project-a", title: "initial draft" };
 const success = revision => ({ status: 200, body: { project: { id: document.id, revision } } });
+// Batch checkpoints wait through a transient outage while the card is still
+// authorized. Neither a changed project nor a conflict should retry a write.
+const flush = () => new Promise(resolve => setImmediate(resolve));
+for (const status of [429, 503, 408]) {
+  const test = harness([{ status, header: "5", body: { code: status === 429 ? "RATE_LIMITED" : "TRANSIENT" } }, success(1)]);
+  const save = test.render().save(document, true, () => true, true);
+  await flush();
+  test.advance(4999);
+  await flush();
+  assert.equal(test.calls.length, 1);
+  test.advance(1);
+  assert.equal(await save, true);
+  assert.equal(test.calls.length, 2);
+  assert.equal(test.wireBodies[0], test.wireBodies[1]);
+}
+const switched = harness([{ status: 503, header: "5", body: {} }]);
+let stillCurrent = true;
+const checkpoint = switched.render().save(document, true, () => stillCurrent, true);
+await flush();
+stillCurrent = false;
+switched.advance(5000);
+assert.equal(await checkpoint, false);
+assert.equal(switched.calls.length, 1);
+const stale = harness([{ status: 409, body: { code: "REVISION_CONFLICT" } }]);
+assert.equal(await stale.render().save(document, true, () => true, true), false);
+assert.equal(stale.calls.length, 1);
 const rate = harness([
   { status: 429, header: "5", body: { error: "请求过于频繁", code: "RATE_LIMITED" } },
   success(1), success(2),

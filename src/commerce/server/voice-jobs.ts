@@ -1,11 +1,15 @@
 import {createHash,randomUUID} from 'node:crypto';
 
-import {deductCash,refundCash} from '@/lib/billing';
+import {requireVoiceWalletReady} from '@/lib/server/voice-wallet-ready';
+import type {VoiceWallet} from '@/lib/vs/voice-wallet';
+import {applyAtomicWalletOperation,deductCash,refundCash} from '@/lib/billing';
 import {recordRevenue} from '@/lib/revenue';
 
 import {assertAssetIntegrity,publicAsset,readAsset,readIdempotentAsset,storeAsset} from './assets';
 import {
   assertCommerceVoiceInputCurrent,
+  assertNewVoicePayment,
+  CommerceVoiceBridgeError,
   assertCommerceVoiceAcceptanceCurrent,
   classifyCommerceVoiceFailure,
   executeCommerceVoice,
@@ -93,7 +97,7 @@ type BillingDependencies={
 };
 let testBillingDependencies:BillingDependencies|undefined;
 
-/** Test-only cash/revenue seam. Production always uses the main cash wallet. */
+/** Production uses the frozen choice on the main account. */
 export function setCommerceVoiceBillingForTesting(value?:Partial<BillingDependencies>){
   if(process.env.NODE_ENV!=='test')throw Error('VOICE_TEST_BILLING_FORBIDDEN');
   testBillingDependencies=value?{
@@ -115,6 +119,7 @@ export function publicVoiceQuote(quote:CommerceVoiceQuote){
     schema:quote.schema,id:quote.id,status:quote.status,voiceId:quote.input.voiceId,voiceName:quote.input.voiceName,
     modelId:quote.input.modelId,providerModelId:quote.input.providerModelId,providerResourceId:quote.input.providerResourceId,
     configHash:quote.input.configHash,textHash:quote.input.textHash,textLength:quote.input.textLength,parameters:quote.input.parameters,
+    wallet:quote.input.wallet??'cash',walletAmount:quote.input.walletAmount??quote.input.payableTotal,unitPrice:quote.input.unitPrice,creditsPerYuan:quote.input.creditsPerYuan,
     payableTotal:quote.input.payableTotal,currency:'CNY' as const,createdAt:quote.createdAt,expiresAt:quote.expiresAt,jobId:quote.jobId,
   };
 }
@@ -123,6 +128,7 @@ export function publicVoiceJob(job:CommerceVoiceJob){
   return {
     schema:job.schema,id:job.id,quoteId:job.quoteId,status:job.status,voiceId:job.input.voiceId,voiceName:job.input.voiceName,
     modelId:job.input.modelId,providerModelId:job.input.providerModelId,textHash:job.input.textHash,textLength:job.input.textLength,
+    wallet:job.input.wallet??'cash',walletAmount:job.input.walletAmount??job.payableTotal,
     parameters:job.input.parameters,payableTotal:job.payableTotal,currency:'CNY' as const,
     billing:{state:job.billingState,amount:job.payableTotal,balanceAfter:job.balanceAfter,chargedAt:job.chargedAt,refundedAt:job.refundedAt,revenueRecordedAt:job.revenueRecordedAt,error:job.billingError},
     dispatch:publicDispatch(job.dispatch),asset:asset?publicAsset(asset):undefined,error:job.error,createdAt:job.createdAt,updatedAt:job.updatedAt,events:job.events.map(value=>({...value})),
@@ -134,7 +140,19 @@ export const voiceJob=(owner:string,id:string)=>get<CommerceVoiceJob>(JOB_BUCKET
 export const voiceJobs=(owner:string)=>list<CommerceVoiceJob>(JOB_BUCKET,owner);
 export const voiceQuote=(owner:string,id:string)=>get<CommerceVoiceQuote>(QUOTE_BUCKET,id,owner);
 
-export async function quoteVoice(owner:string,value:{voiceId:string;text:string;parameters?:Partial<CommerceVoiceParameters>}){
+// Only an explicit owner request can read a single original. Public job and quote
+// responses stay text-free, and reopening never reuses a quote or schedules work.
+export function readOwnedVoiceDraft(owner:string,mainUserId:string,id:string){
+  if(!owner||!mainUserId||!id)return;
+  const job=voiceJob(owner,id);
+  if(!job||job.owner!==owner||job.mainUserId!==mainUserId||job.status!=='succeeded')return;
+  const {voiceId,speakerId,text,textHash,parameters}=job.input;
+  if(!text||!voiceId||!speakerId||!parameters||createHash('sha256').update(text).digest('hex')!==textHash)return;
+  const {speedRatio,pitch,emotion,format,sampleRate}=parameters;
+  return {jobId:job.id,voiceId,speakerId,text,parameters:{speedRatio,pitch,emotion,format,sampleRate}};
+}
+
+export async function quoteVoice(owner:string,value:{voiceId:string;text:string;parameters?:Partial<CommerceVoiceParameters>;wallet?:VoiceWallet}){
   if(!owner)throw Error('UNAUTHORIZED');
   const input=await freezeCommerceVoiceInput(value),now=Date.now(),id=randomUUID();
   const fingerprint=hash({owner,input:{...input,text:undefined}});
@@ -145,24 +163,44 @@ export async function quoteVoice(owner:string,value:{voiceId:string;text:string;
 
 function bindingFor(owner:string,expectedMainUserId:string){
   const value=get<MainBinding>('settings',`main-bind-${owner}`,'system');
-  if(!value?.mainUserId)throw Error('带货身份尚未绑定主站账号，已拒绝语音扣费和任务创建');
-  if(!expectedMainUserId||value.mainUserId!==expectedMainUserId)throw Error('带货登录对应的主站钱包已经变化，请退出后重新进入带货 Agent');
-  if(value.exempt===true)throw Error('带货身份仍使用旧免扣标记，必须完成现金钱包迁移后再生成语音');
+  if(!value?.mainUserId)throw Error('当前账号暂时无法支付，请重新登录。');
+  if(!expectedMainUserId||value.mainUserId!==expectedMainUserId)throw new CommerceVoiceBridgeError('VOICE_OWNER_CHANGED','账号已变化，请重新进入带货创作。',403);
+  if(value.exempt===true)throw Error('当前账号还无法支付配音费用，请联系客服。');
   return {mainUserId:value.mainUserId,mainRole:value.mainRole==='admin'?'admin' as const:'student' as const};
+}
+
+async function applyVoicePayment(job:CommerceVoiceJob,refund=false){
+  const input=job.input;
+  const amount=input.walletAmount??job.payableTotal;
+  const description=refund?'带货配音失败退款':'带货配音 · '+input.voiceName;
+  const key=refund?job.refundKey:job.chargeKey;
+  if(testBillingDependencies || !input.wallet){
+    if(refund)return {...await billing().refund(job.mainUserId,amount,description,key),deductedAmount:0,operationId:undefined};
+    return billing().charge(job.mainUserId,amount,description,key);
+  }
+  if(input.wallet==='cash')await requireVoiceWalletReady();
+  const result=await applyAtomicWalletOperation({
+    userId:job.mainUserId,operationKind:input.wallet==='credits'?(refund?'credit_refund':'credit_charge'):(refund?'cash_refund':'cash_charge'),
+    amount,idempotencyKey:key,description,
+    metadata:{source:'commerce.voice',precision:'voice-meter-v2',voiceJob:job.id,model:input.modelId,creditsPerYuan:input.creditsPerYuan,
+      ...(refund?{charge_operation_id:job.walletOperationId}:{})},
+  });
+  return {...result,deductedAmount:result.success&&!result.alreadyFulfilled?amount:0};
 }
 
 async function resolvePendingCharge(job:CommerceVoiceJob){
   if(job.billingState!=='charge_pending')return job;
+  assertNewVoicePayment(job.input.wallet);
   let result:Awaited<ReturnType<typeof deductCash>>;
   try{
-    result=await billing().charge(job.mainUserId,job.payableTotal,`带货Agent 语音合成 · ${job.input.voiceName}`,job.chargeKey);
+    result=await applyVoicePayment(job);
   }catch(error){
-    transaction(()=>{const current=voiceJob(job.owner,job.id);if(current?.billingState==='charge_pending')saveJob({...current,billingError:error instanceof Error?error.message:'现金钱包扣费结果未知'});});
-    throw Error('语音现金扣费结果尚未确认；请使用同一报价重试，系统不会重复扣款。');
+    transaction(()=>{const current=voiceJob(job.owner,job.id);if(current?.billingState==='charge_pending')saveJob({...current,billingError:error instanceof Error?error.message:'钱包扣费结果未知'});});
+    throw Error('语音扣费结果尚未确认；请使用同一报价重试，系统不会重复扣款。');
   }
   if(!result.success){
-    transaction(()=>{const current=voiceJob(job.owner,job.id);if(current?.billingState==='charge_pending')saveJob({...current,billingError:result.error||'现金钱包扣费失败'});});
-    throw Error(`钱包扣费失败（余额不足或账户异常）：${result.error||'请检查主站钱包'}。本次未提交语音供应商。`);
+    transaction(()=>{const current=voiceJob(job.owner,job.id);if(current?.billingState==='charge_pending')saveJob({...current,billingError:result.error||'钱包扣费失败'});});
+    throw new CommerceVoiceBridgeError('VOICE_PAYMENT_FAILED','配音支付未完成，请检查现金余额和账户状态。本次未提交合成。',402);
   }
   return transaction(()=>{
     const current=voiceJob(job.owner,job.id);
@@ -178,6 +216,7 @@ export async function confirmVoice(owner:string,quoteId:string,clientRequestId:s
   const initial=voiceQuote(owner,String(quoteId||''));
   if(!initial)throw Error('语音报价不存在或不属于当前账号');
   if(initial.expiresAt<=Date.now())throw Error('语音报价已过期，请重新报价');
+  assertNewVoicePayment(initial.input.wallet);
   await assertCommerceVoiceInputCurrent(initial.input);
   assertCommerceVoiceAcceptanceCurrent(initial.input);
   const value=transaction(()=>{
@@ -186,7 +225,7 @@ export async function confirmVoice(owner:string,quoteId:string,clientRequestId:s
     if(!quote||quote.fingerprint!==initial.fingerprint)throw Error('语音报价快照已经变化');
     if(quote.expiresAt<=Date.now())throw Error('语音报价已过期，请重新报价');
     if(quote.jobId){
-      if(quote.clientRequestId!==clientRequestId)throw Error('语音报价已经由另一确认请求占用；请沿用原 clientRequestId 查询或重试');
+      if(quote.clientRequestId!==clientRequestId)throw new CommerceVoiceBridgeError('VOICE_QUOTE_CLAIMED','这笔报价已确认，请在历史中查看原任务。',409);
       const existing=voiceJob(owner,quote.jobId);if(!existing)throw Error('语音报价已确认但任务记录缺失');return existing;
     }
     const proposed=randomUUID();
@@ -200,7 +239,7 @@ export async function confirmVoice(owner:string,quoteId:string,clientRequestId:s
     };
     put(JOB_BUCKET,job.id,owner,job);put(QUOTE_BUCKET,quote.id,owner,{...quote,status:'confirmed',jobId:job.id,clientRequestId});return job;
   });
-  if(value.mainUserId!==expectedMainUserId)throw Error('语音任务绑定的主站钱包与当前登录不一致');
+  if(value.mainUserId!==expectedMainUserId)throw Error('当前登录账号与原任务不一致，请切换回原账号。');
   if(value.billingState==='charge_pending')return resolvePendingCharge(value);
   return value;
 }
@@ -212,6 +251,7 @@ export async function retryVoiceCharge(owner:string,id:string,expectedMainUserId
   if(!job)throw Error('语音任务不存在');
   if(job.mainUserId!==binding.mainUserId)throw Error('语音任务绑定的主站钱包与当前登录不一致');
   if(job.status!=='billing_pending'||job.billingState!=='charge_pending')throw Error('当前语音任务不需要重试扣费');
+  assertNewVoicePayment(job.input.wallet);
   await assertCommerceVoiceInputCurrent(job.input);
   assertCommerceVoiceAcceptanceCurrent(job.input);
   return resolvePendingCharge(job);
@@ -238,7 +278,7 @@ async function settleRefund(job:CommerceVoiceJob){
   });
   if(pending.billingState!=='refund_pending')return pending;
   try{
-    const result=await billing().refund(pending.mainUserId,pending.payableTotal,'带货Agent 语音明确失败退款',pending.refundKey);
+    const result=await applyVoicePayment(pending,true);
     if(!result.success)throw Error(result.error||'主站钱包退款失败');
     pending=transaction(()=>{const current=voiceJob(job.owner,job.id);if(!current)throw Error('语音任务不存在');if(current.billingState==='refunded')return current;if(current.billingState!=='refund_pending')throw Error('语音退款终态冲突');current.billingState='refunded';current.balanceAfter=result.balanceAfter;current.refundedAt=Date.now();event(current,'refunded');return saveJob(current);});
     return pending;
@@ -258,7 +298,8 @@ async function settleRevenue(job:CommerceVoiceJob){
   try{
     await billing().revenue({
       userId:pending.mainUserId,userRole:pending.mainRole,modelId:`voice:${pending.input.modelId}`,taskId:`commerce-voice-${pending.id}`,
-      costPrice:pending.actualCostAmount??pending.costAmount,sellingPrice:pending.payableTotal,recordType:'voice',cashCharged:pending.payableTotal,billingExempt:false,
+      costPrice:pending.actualCostAmount??pending.costAmount,sellingPrice:pending.payableTotal,recordType:'voice',cashCharged:pending.input.wallet==='credits'?0:pending.payableTotal,
+      creditsCharged:pending.input.wallet==='credits'?pending.input.walletAmount:0,billingExempt:false,
     });
     pending=transaction(()=>{const current=voiceJob(job.owner,job.id);if(!current)throw Error('语音任务不存在');if(current.billingState==='revenue_recorded')return current;if(current.billingState!=='revenue_pending')throw Error('语音收入终态冲突');current.billingState='revenue_recorded';current.revenueRecordedAt=Date.now();event(current,'revenue-recorded');return saveJob(current);});
     return pending;

@@ -1,17 +1,15 @@
 "use client";
 
-import { PartnerMenuLink } from "@/components/partner-entry";
 import { useApp } from "@/contexts/app-context";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import {
+  Search,
   MessageSquare,
-  Settings,
-  LogOut,
-  LayoutDashboard,
   ChevronDown,
-  ChevronRight,
-  Gift,
-  Shield,
   Plus,
   LayoutGrid,
   Monitor,
@@ -24,43 +22,28 @@ import {
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { UserThemeSwitcher } from "@/components/user-theme-switcher";
-import { FeedbackComposer, feedbackOrigin, type FeedbackOrigin } from "@/components/member-feedback-composer";
 import { resolveAgentAvatarUrl, resolveAvatarUrl } from "@/lib/utils";
+import { usesWorkspacePalette } from "@/lib/workspace-palette";
 import { getSemanticAgentAvatarFallback } from "@/lib/agent-avatar-aliases";
-import { SHORTCUT_LAYOUT_UPDATE, hasValidShortcutDestination, safeShortcutSvg } from "@/lib/shortcut-layout";
+import { safeShortcutSvg } from "@/lib/shortcut-layout";
 import {
   handlePlatformBrandLogoError,
   platformBrandLogoUrl,
   usePlatformBranding,
 } from "@/hooks/use-platform-branding";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { SidebarAccount, useVerifiedAdministrator } from "./sidebar-account";
 import { PresetDialog } from "@/components/preset-dialog";
 import type { PresetField } from "@/types/coze";
 import { useRouter, usePathname } from "next/navigation";
-import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties, type SyntheticEvent } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore, type CSSProperties, type SyntheticEvent } from "react";
 import { requestMarketplaceShowAll } from "@/lib/marketplace-navigation";
 import { featurePermissionForPath } from "@/lib/member-permissions";
 import { useMemberPermissions } from "@/components/member-permission-boundary";
-import { supportsMemberFeaturePreview } from "@/lib/marketplace-navigation";
-import { MANGA_WORKBENCH_AGENT_ID } from "@/lib/virtual-chat-agents";
-import accountMenuStyles from "./sidebar-account-menu.module.css";
-
-function repairMojibake(value: string) {
-  if (!value || !/[ÃÂÄÅÆÇÈÉÒÓÔÕÖØÙÚÛÜÝÞßà-ÿ]|[æåçèéä]|[\u0080-\u009f]/.test(value)) return value;
-  try {
-    const bytes = new Uint8Array(Array.from(value, (char) => char.charCodeAt(0) & 0xff));
-    const repaired = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
-    return repaired.includes("�") ? value : repaired;
-  } catch {
-    return value;
-  }
-}
+import { useApplicationShortcuts, repairMojibake, shortcutLinks, type ShortcutItem } from "./application-shortcuts";
+import { Fragment } from "react";
+import { HistoryDock } from "./square-history";
+import { SquareChrome } from "./square-chrome";
+import { conversationTitle, isHistoryRow, type Square } from "./square-navigation";
 
 function BrandMark({
   src,
@@ -84,11 +67,15 @@ function BrandMark({
 
 // 平台品牌只从后台品牌中心读取。侧栏不再维护一份浏览器本地副本，
 // 避免管理员在这里改名/换图后只对当前浏览器生效、刷新或换设备丢失。
-function SidebarProfile() {
+function SidebarProfile({ horizontal = false }: { horizontal?: boolean } = {}) {
   const platformBranding = usePlatformBranding();
   const platformLogoUrl = platformBrandLogoUrl(platformBranding, "square");
   const displayName = platformBranding.brand.name
     || (platformBranding.displayScope === "white_label" ? "品牌服务" : "自媒体操盘手");
+  if (horizontal) return <div className="sq-brand" data-testid="sidebar-platform-brand">
+    <BrandMark src={platformLogoUrl} fallbackText={displayName} onError={e => handlePlatformBrandLogoError(e, platformBranding)}/>
+    <strong title={displayName}>{displayName}</strong>
+  </div>;
   const publishedWechat = platformBranding.brand.contact.wechat.trim();
   const displaySubtitle = publishedWechat
     ? `微信：${publishedWechat}`
@@ -127,12 +114,23 @@ function SidebarProfile() {
   );
 }
 
-export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMobile?: boolean; phoneDrawer?: boolean; onNavigate?: () => void }) {
-  const { state, dispatch, selectConversation, deleteConversation, startChat, startFreeChat, setPendingPresetMessage, logout } = useApp();
+function dateGroup(timestamp: number) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  if (timestamp >= +today) return "今天";
+  if (timestamp >= today.setDate(today.getDate() - 1)) return "昨天";
+  if (timestamp >= today.setDate(today.getDate() - 5)) return "近七天";
+  return "更早";
+}
+
+export function AppSidebar({ square, compact = false, isMobile, phoneDrawer = false, onNavigate }: { square?: Square; compact?: boolean; isMobile?: boolean; phoneDrawer?: boolean; onNavigate?: () => void }) {
+  const { state, dispatch, composerDraftsRef, selectConversation, deleteConversation, startChat, startFreeChat, setPendingPresetMessage } = useApp();
   const memberPermission = useMemberPermissions();
   const router = useRouter();
   const pathname = usePathname();
-  const [historyMenu, setHistoryMenu] = useState<string | null>(null);
+  const [removal, setRemoval] = useState<{ id: string; name: string; owner: typeof composerDraftsRef } | null>(null);
+  const draftIds = useSyncExternalStore(composerDraftsRef.subscribe, composerDraftsRef.getIndex, composerDraftsRef.getIndex);
+  useEffect(() => { setRemoval(null); }, [composerDraftsRef]);
 
   // Keep the current task visible; opening recharge is an explicit user action.
   useEffect(() => {
@@ -165,10 +163,8 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
 
   const { agents, conversations, activeConversationId, pinnedAgentIds, auth, view } = state;
   const user = auth?.user;
-  const accountMenuTrigger = useRef<HTMLButtonElement>(null);
-  const [feedbackSource,setFeedbackSource] = useState<{ owner: string; origin: FeedbackOrigin } | null>(null);
-  useEffect(() => { setFeedbackSource(null); }, [user?.id]);
-  const isAdmin = user?.role === 'admin';
+  const authority = useVerifiedAdministrator();
+  const { isAdmin } = authority;
   const grantedFeatureKeys = useMemo(
     () => new Set(memberPermission.snapshot?.featureNavigationKeys || []),
     [memberPermission.snapshot?.featureNavigationKeys],
@@ -176,6 +172,10 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
   const canUseMarketplace = Boolean(
     memberPermission.status === "ready" && grantedFeatureKeys.has("marketplace")
   );
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [historyFilter, setHistoryFilter] = useState("");
+  useEffect(() => { setHistoryFilter(""); setShortcutsOpen(false); }, [user?.id]);
+  const historyTerm = compact ? historyFilter.trim().toLocaleLowerCase() : "";
   const visibleConversations = [...conversations]
     .filter((conv) => {
       // Conversation history belongs to the signed-in account. Keep it
@@ -183,14 +183,11 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
       // or temporarily unavailable; that snapshot must not make persisted
       // conversations disappear from the sidebar.
       if (!auth?.isAuthenticated || !user) return false;
-      if (!conv.id || conv.source === "video") return false;
-      // 漫剧工作台对话使用同一账号持久化，但只在 /youcai 分支内展示。
-      if (conv.agentId === MANGA_WORKBENCH_AGENT_ID) return false;
-      if (conv.lastMessage?.trim()) return true;
-      return conv.messages.some((message) =>
-        message.role === "assistant" &&
-        Boolean(message.content?.trim() || message.reasoningContent?.trim() || message.generatedImages?.length)
-      );
+      if (!isHistoryRow(conv, draftIds)) return false;
+      if (historyTerm && ![conv.title, conv.agentName, conv.lastMessage, square ? conversationTitle(conv) : "",
+        agents.find(a => a.id === conv.agentId || a.botId === conv.agentId)?.name,
+      ].some(value => value?.toLocaleLowerCase().includes(historyTerm))) return false;
+      return true;
     })
     .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
   const formatConversationTime = (timestamp?: number) => {
@@ -205,7 +202,7 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
     if (date.getTime() >= startOfToday.getTime()) return clock;
-    if (date.getTime() >= startOfToday.getTime() - 86_400_000) return "昨天";
+    if (date.getTime() >= startOfToday.getTime() - 86_400_000) return square ? clock : "昨天";
     return `${date.getMonth() + 1}.${date.getDate()}`;
   };
 
@@ -219,53 +216,23 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
   });
 
   // ── 快捷图标：从后端动态加载 ──
-  interface ShortcutItem {
-    id: string;
-    title: string;
-    icon_svg: string;
-    icon_color: string;
-    link_type: string;
-    link_value: string;
-  }
-  const [shortcuts, setShortcuts] = useState<ShortcutItem[]>([]);
+  const { shortcuts, visibleShortcuts, shortcutFailed, setShortcutFailed, setRetryShortcuts } =
+    useApplicationShortcuts(grantedFeatureKeys, memberPermission.status === "ready", memberPermission.navigationMenu);
 
-  const visibleShortcuts = useMemo(() => {
-    if (memberPermission.status !== "ready") return [];
-    return shortcuts.filter((item) => {
-      if (!hasValidShortcutDestination(item.link_type, item.link_value)) return false;
-      const isMarketplace = item.link_value === "marketplace" || repairMojibake(item.title) === "应用广场";
-      const required = isMarketplace
-        ? "marketplace"
-        : featurePermissionForPath(item.link_value.startsWith("/") ? item.link_value : "/navigation");
-      return required
-        ? isMarketplace || grantedFeatureKeys.has(required) || supportsMemberFeaturePreview(required)
-        : grantedFeatureKeys.has("marketplace");
-    });
-  }, [grantedFeatureKeys, memberPermission.status, shortcuts]);
-
+  const publishShortcuts = square?.setShortcuts;
   useEffect(() => {
-    let sequence = 0;
-    const refresh = async () => {
-      const request = ++sequence;
-      try {
-        const response = await fetch("/api/shortcuts", { cache: "no-store" });
-        const data = await response.json();
-        if (response.ok && request === sequence && Array.isArray(data.shortcuts)) setShortcuts(data.shortcuts);
-      } catch { /* keep the last published shortcuts */ }
-    };
-    void refresh();
-    const onStorage = (event: StorageEvent) => { if (event.key === SHORTCUT_LAYOUT_UPDATE) void refresh(); };
-    window.addEventListener(SHORTCUT_LAYOUT_UPDATE, refresh);
-    window.addEventListener("storage", onStorage);
-    return () => {
-      sequence++;
-      window.removeEventListener(SHORTCUT_LAYOUT_UPDATE, refresh);
-      window.removeEventListener("storage", onStorage);
-    };
-  }, []);
+    publishShortcuts?.(shortcutLinks(visibleShortcuts));
+  }, [publishShortcuts, visibleShortcuts]);
+
+  const permissionFailed = memberPermission.status === "error";
+  const navigationFailed = shortcutFailed || permissionFailed;
+  const navigationPending = !navigationFailed && (
+    shortcuts === null || memberPermission.status === "loading" || memberPermission.status === "idle"
+  );
 
   // 快捷图标点击处理
   const handleShortcutClick = useCallback((item: ShortcutItem) => {
+    setShortcutsOpen(false);
     // 后台快捷项可能把“应用广场”保存成 internal；按标题也统一走主视图并重置筛选。
     if (item.link_value === "marketplace" || repairMojibake(item.title) === "应用广场") {
       dispatch({ type: "SET_ACTIVE_VIEW", payload: "marketplace" });
@@ -292,6 +259,10 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
     if (item.link_type === "action") {
       return;
     } else if (item.link_type === "internal") {
+      if (featurePermissionForPath(item.link_value.split("#")[0]) === "publish_center") {
+        window.open(item.link_value, "_blank", "noopener,noreferrer");
+        return;
+      }
       if (item.link_value === "/commerce") window.open(item.link_value, "_blank", "noopener");
       else router.push(item.link_value);
       onNavigate?.();
@@ -364,6 +335,7 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
     }
     if (!canUseMarketplace) return;
 
+    if (square) setHistoryFilter("");
     startFreeChat();
     onNavigate?.();
   };
@@ -387,24 +359,9 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
     setPresetAgent(null);
   };
 
-  const handleDeleteConversation = (id: string) => {
-    deleteConversation(id);
-  };
 
   const handleUnpin = (agentId: string) => {
     dispatch({ type: "UNPIN_AGENT", payload: agentId });
-  };
-
-  const handleLogout = () => {
-    // 完整清理登录凭据，再清除“已进入应用”标记。
-    // 首页与应用广场共用 `/`，必须硬导航才能让 Home 重新读取 sessionStorage，
-    // 否则只 dispatch LOGOUT 会继续停在应用层并显示登录界面。
-    logout();
-    try {
-      sessionStorage.removeItem("entered_app");
-      sessionStorage.removeItem("trial_dialog_dismissed");
-    } catch {}
-    window.location.replace("/");
   };
 
   const sidebarWidth = state.sidebarWidth || 300;
@@ -450,7 +407,24 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
     document.addEventListener("mouseup", onMouseUp);
   }, [sidebarWidth, dispatch]);
 
-  return (
+  const historySearch = <label className="home-history-search">
+    <Search size={15} aria-hidden="true"/>
+    <input type="search" aria-label="搜索对话历史" placeholder={square ? "搜索对话或助手" : "搜索助手或最近消息"} value={historyFilter}
+      onChange={event => setHistoryFilter(event.target.value)}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Escape" && historyFilter) { event.preventDefault(); setHistoryFilter(""); }
+        if (square && event.key === "Enter" && historyTerm && visibleConversations.length === 1) {
+          event.preventDefault();
+          sidebarRef.current?.querySelector<HTMLButtonElement>('.sidebar-conv-item [aria-label^="打开对话"]')?.click();
+        }
+      }}/>
+  </label>;
+
+  return (<>
+    {square && <SquareChrome square={square} brand={<SidebarProfile horizontal/>}
+      count={announcementUnread + accountNotificationUnread}
+      notify={() => window.dispatchEvent(new Event(accountNotificationUnread > 0 ? "open-account-notifications" : "open-announcements"))}/>}
     <div
       ref={sidebarRef}
       className="sidebar-shell h-full bg-[var(--sidebar)] border-r border-[var(--sidebar-border)] flex flex-col overflow-hidden relative"
@@ -458,21 +432,50 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
       style={{ width: isMobile ? "280px" : "100%", minWidth: isMobile ? "280px" : "0", maxWidth: isMobile ? "280px" : "none", "--sidebar-scale": String(sidebarFontSize) } as React.CSSProperties}
     >
       {/* 个人信息模块 */}
-      <SidebarProfile />
-      {feedbackSource && feedbackSource.owner === user?.id && auth.token && <FeedbackComposer key={user.id} token={auth.token} origin={feedbackSource.origin} close={()=>setFeedbackSource(null)}/>}
+      {!square && <SidebarProfile />}
       {/* 快捷导航入口 — 工具功能收拢到单一工具箱，其他业务保持独立入口 */}
-      <div className="sidebar-shortcut-section px-3 pb-2.5 pt-2 border-b border-[var(--border)]/40">
+      {!square && <>{compact && <div className="home-side-tools">
+        {view !== "marketplace" && view !== "chat" && canUseMarketplace && <button type="button" onClick={() => {
+          setShortcutsOpen(false);
+          dispatch({ type: "SET_ACTIVE_VIEW", payload: "marketplace" });
+        }}><LayoutGrid size={16}/>应用广场</button>}
+        <button type="button" aria-expanded={shortcutsOpen} aria-controls="desktop-tools"
+          onClick={() => setShortcutsOpen(open => !open)}>
+          {(view === "marketplace" || view === "chat") && <LayoutGrid size={16}/>}快捷导航
+          <ChevronDown size={14}/>
+        </button>
+      </div>}
+      <div id={compact ? "desktop-tools" : undefined} hidden={compact && !shortcutsOpen} className="sidebar-shortcut-section px-3 pb-2.5 pt-2 border-b border-[var(--border)]/40">
         <div className="sidebar-tool-heading mb-2 flex items-center gap-1.5 px-1 text-[clamp(13px,calc(13px*var(--sidebar-scale,1)),15px)] font-bold text-[var(--muted-foreground)]">
           <LayoutGrid className="h-4 w-4" aria-hidden="true" />
           <span>快捷导航</span>
-          <span className="ml-auto font-medium opacity-70">{visibleShortcuts.length} 项</span>
+          {navigationFailed ? <button type="button" className="ml-auto font-medium text-[var(--primary)]"
+            title="快捷导航加载失败，重新加载" onClick={() => {
+              if (permissionFailed) void memberPermission.refresh();
+              if (shortcutFailed) { setShortcutFailed(false); setRetryShortcuts(n => n + 1); }
+            }}>
+            重新加载
+          </button> : <span role="status" className="ml-auto font-medium opacity-70">
+            {navigationPending ? "加载中…" : visibleShortcuts.length + " 项"}
+          </span>}
         </div>
-        <div className="sidebar-shortcut-grid grid grid-cols-3 gap-2">
+        <div className="sidebar-shortcut-grid grid grid-cols-3 gap-2" aria-busy={navigationPending}>
+          {/* Reserve the three desktop rows without exposing any unverified shortcut. */}
+          {navigationPending && Array.from({ length: 9 }, (_, i) => (
+            <div key={i} aria-hidden="true" className="sidebar-shortcut-card flex min-h-16 flex-col items-center justify-center gap-1 rounded-[10px] border border-[var(--border)]/60">
+              <span className="size-7 rounded-lg bg-[var(--muted)]" />
+              <span className="h-2 w-11 rounded bg-[var(--muted)]" />
+            </div>
+          ))}
           {visibleShortcuts.map((item) => {
             const displayTitle = repairMojibake(item.title);
             const desktopOnly = phoneDrawer && item.link_value !== "marketplace" && displayTitle !== "应用广场"
               && !(item.link_type === "internal" && item.link_value.split(/[?#]/)[0] === "/tools");
-            const isShortcutActive = item.link_value === "marketplace"
+            const isMarketplace = item.link_value === "marketplace" || displayTitle === "应用广场";
+            const shortcutKey = isMarketplace
+              ? "marketplace"
+              : item.link_type === "internal" ? featurePermissionForPath(item.link_value.split("#")[0]) : null;
+            const isShortcutActive = isMarketplace
               ? pathname === "/" && state.view === "marketplace"
               : item.link_type === "internal" && item.link_value.startsWith("/")
                 ? pathname === item.link_value || pathname.startsWith(`${item.link_value}/`)
@@ -481,14 +484,16 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
               <button
                 key={item.id}
                 data-shortcut-id={item.id}
+                data-shortcut-tone={shortcutKey ?? undefined}
                 onClick={() => handleShortcutClick(item.link_value === "/tools" && item.link_type === "internal"
                   ? { ...item, link_value: "/tools?tab=text" } : item)}
                 aria-current={isShortcutActive ? "page" : undefined}
-                className="sidebar-tool-card sidebar-shortcut-card group flex min-h-16 flex-col items-center justify-center gap-1 rounded-[10px] border border-[var(--border)] bg-[var(--card)] px-1 py-1 text-[var(--text-secondary)] transition-[transform,background-color,border-color,box-shadow] duration-200 hover:-translate-y-px hover:border-[var(--primary)]/35 hover:bg-[var(--accent)] hover:text-[var(--primary)] hover:shadow-sm"
+                data-local-palette={item.link_type === "internal" && !usesWorkspacePalette(item.link_value) ? "" : undefined}
+                className="sidebar-tool-card sidebar-shortcut-card group flex min-h-16 flex-col items-center justify-center gap-1 rounded-[10px] border border-[var(--border)] bg-[var(--card)] px-1 py-1 text-[var(--text-secondary)] transition-[transform,background-color,border-color,box-shadow] duration-200 hover:border-[var(--primary)]/35 hover:bg-[var(--accent)] hover:text-[var(--primary)] hover:shadow-sm"
                 style={{ "--shortcut-accent": item.icon_color } as CSSProperties}
-                title={desktopOnly ? displayTitle + "仅限电脑端使用" : displayTitle}
+                title={desktopOnly ? displayTitle + "仅限电脑端使用" : (shortcutKey === "publish_center" || item.link_value === "/commerce" || item.link_type === "external") ? displayTitle + "（在新标签页打开）" : displayTitle}
               >
-                <span className="sidebar-shortcut-icon flex h-[30px] w-[30px] items-center justify-center rounded-[9px] bg-[var(--accent)] text-current transition-transform duration-200 group-hover:scale-[1.04]">
+                <span className="sidebar-shortcut-icon flex h-[30px] w-[30px] items-center justify-center rounded-[9px] bg-[var(--accent)] text-current transition-transform duration-200" aria-hidden="true">
                   <svg
                     className="h-[18px] w-[18px]"
                     viewBox="0 0 24 24"
@@ -508,8 +513,11 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
         </div>
       </div>
 
+      </>}
+      <HistoryDock square={square}>
+      {square && historySearch}
       {/* 新建对话：沿用应用广场访问权限。打开已有会话不走这里。 */}
-      {canUseMarketplace && <div className="px-2.5 pb-2 pt-1 shrink-0">
+      {canUseMarketplace && <div className="sq-new px-2.5 pb-2 pt-1 shrink-0">
         <button
           onClick={handleNewConversation}
           type="button"
@@ -522,7 +530,7 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
       {/* 🔒 新建对话按钮 — 锁定区域结束 */}
 
       {/* 收藏的智能体 + 对话历史标题 — 固定不随对话列表滚动 */}
-      <div className="shrink-0">
+      {!square && <div className="shrink-0">
         {pinnedAgents.length > 0 && (
           <div className="sidebar-pinned-agents px-3">
             <div className="my-1 border-t border-[var(--border)]/40" />
@@ -555,20 +563,21 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
             </span>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* 对话列表 — 高度受限，内部滚动，自然延伸至底部固定区域上方 */}
+      {compact && !square && historySearch}
       <div className="sidebar-scroll min-h-0 overflow-y-auto flex-1">
 
           {visibleConversations.length === 0 ? (
             <div className="px-3 py-8 text-center">
               <MessageSquare className="w-8 h-8 mx-auto mb-2 text-[var(--text-secondary)] opacity-40" />
-              <p className="text-[12px] text-[var(--text-secondary)]">暂无对话记录</p>
+              <p className="text-[12px] text-[var(--text-secondary)]">{historyTerm ? "没有找到匹配的对话" : "暂无对话记录"}</p>
             </div>
           ) : (
             <div className="sidebar-conv-list">
-              {/* 🔒 侧边栏对话列表 — 锁定区域，禁止修改布局/间距/字号 */}
-            {visibleConversations.map((conv) => {
+              {/* 广场与对话页共用历史列表。保留原有行高与头像尺寸。 */}
+            {visibleConversations.map((conv, index) => {
               // 从 agents 列表同步获取最新的智能体信息
               // 优先按 id 查找，回退按 botId 查找（处理 chat/route 存储 Coze botId 的情况）
               const convAgent = agents.find((a) => a.id === conv.agentId) || agents.find((a) => a.botId && a.botId === conv.agentId);
@@ -576,25 +585,31 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
               const fallbackAgentIcon = getSemanticAgentAvatarFallback(conv.agentId || conv.id, agentName);
               const agentIcon = resolveAgentAvatarUrl(convAgent?.id || conv.agentId || conv.id, agentName, convAgent?.iconUrl || conv.agentIconUrl || "");
               const agentFirstChar = agentName[0] || "?";
-              const isActive = activeConversationId === conv.id;
+              const isActive = view === "chat" && activeConversationId === conv.id;
+              const hasDraft = draftIds.has(conv.id);
               // 格式化时间
               const timeStr = formatConversationTime(conv.updatedAt || conv.createdAt);
+              const title = square ? conversationTitle(conv) : agentName;
+              const summary = title === agentName ? conv.lastMessage?.trim() || "新对话" : title;
+              const label = square ? `${agentName} · ${summary}` : agentName;
+              const group = dateGroup(conv.updatedAt || conv.createdAt);
+              const previous = visibleConversations[index - 1];
               return (
-                <div key={conv.id} className={`sidebar-conv-item${isActive ? " active" : ""}`}
-                  onClick={() => {
-                    if (conv.source === "video") {
-                      router.push("/video");
-                      onNavigate?.();
-                    } else {
-                      handleSelectConversation(conv.id);
-                    }
-                  }}>
+                <Fragment key={conv.id}>
+                {square && (!previous || group !== dateGroup(previous.updatedAt || previous.createdAt)) && <div className="sq-day">{group}</div>}
+                <div className={`sidebar-conv-item${isActive ? " active" : ""}`}>
+                  <button type="button"
+                    title={square ? label : undefined}
+                    aria-label={`打开对话：${label}${hasDraft ? "，有草稿" : ""}，${timeStr}`}
+                    aria-current={isActive ? "true" : undefined}
+                    className="absolute inset-0 z-[1] cursor-pointer rounded-[inherit] focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
+                    onClick={() => handleSelectConversation(conv.id)} />
                   {/* 删除按钮 — hover 行才浮现，浮于右端 */}
                   <button className="sidebar-conv-delete"
                     type="button"
-                    onClick={(e) => { e.stopPropagation(); handleDeleteConversation(conv.id); }}
+                    onClick={() => setRemoval({ id: conv.id, name: title, owner: composerDraftsRef })}
                     title="删除对话"
-                    aria-label={`删除对话：${agentName}`}>
+                    aria-label={`删除对话：${label}`}>
                     <svg className="sidebar-conv-delete-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
                     </svg>
@@ -638,121 +653,46 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
                       </>
                     )}
                   </Avatar>
-                  {/* 智能体名称 + 时间：right 模式时间右对齐对称，below 模式时间居名称下方 */}
+                  {/* 第一行保留智能体和时间，下一行展示当前对话摘要。 */}
                   <span className="sidebar-conv-text">
-                    <span className="sidebar-conv-name" title={agentName} style={{ fontSize: "clamp(13px, calc(14px * var(--sidebar-scale, 1)), 17px)" }}>{agentName}</span>
+                    <span className="sidebar-conv-name" title={agentName} style={{ fontSize: "clamp(13px, calc(14px * var(--sidebar-scale, 1)), 17px)" }}>{!square && hasDraft && <span className="mr-1 text-[var(--primary)]">草稿</span>}{agentName}</span>
+                    {square && (
+                      <span className="sq-subject" title={summary}>
+                        {hasDraft && <span className="mr-1 text-[var(--primary)]">草稿</span>}{summary}
+                      </span>
+                    )}
                     {timeStr && (
                       <span className="sidebar-conv-time" title={new Date(conv.updatedAt || conv.createdAt || 0).toLocaleString("zh-CN")} style={{ fontSize: "clamp(10px, calc(11px * var(--sidebar-scale, 1)), 13px)" }}>{timeStr}</span>
                     )}
                   </span>
                 </div>
+                </Fragment>
               );
             })}
             </div>
           )}
-          {/* 🔒 侧边栏对话列表 — 锁定区域结束 */}
+
       </div>
 
-      {/* 底部用户信息 — mt-auto 保持在底部，不随对话历史变化；仅保留发丝级顶部分隔线，无雾状底色 */}
+      </HistoryDock>
+
+      {/* 广场账号只占应用导航底部，历史独立延伸到视口下沿。 */}
       <div
-        className="mt-auto shrink-0"
+        className="sq-account mt-auto shrink-0"
+        data-rail={(square && !square.prefs.expanded) || undefined}
         style={{
           borderTop: '1px solid color-mix(in srgb, var(--sidebar-border) 60%, transparent)',
         }}
       >
         {/* 用户菜单 — 玻璃卡：触发器与通知铃铛兄弟布局 */}
         <div className="sidebar-glass-card hoverable mx-2 mb-1.5 mt-2 rounded-xl flex items-center gap-1 pl-2.5 pr-1 py-1.5 transition-all duration-300">
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                ref={accountMenuTrigger}
-                data-testid="sidebar-user-menu-trigger"
-                aria-label="打开账号菜单"
-                className="user-menu-btn flex-1 min-w-0 flex items-center gap-2.5 px-0.5 py-1 rounded-lg cursor-pointer"
-              >
-              <Avatar
-                className="rounded-full transition-all duration-300"
-                style={{
-                  width: `calc(30px * var(--sidebar-scale, 1))`,
-                  height: `calc(30px * var(--sidebar-scale, 1))`,
-                  minWidth: '24px',
-                  minHeight: '24px',
-                  boxShadow: '0 0 0 1.5px color-mix(in srgb, var(--sb-primary) 55%, transparent), 0 0 10px color-mix(in srgb, var(--sb-primary) 28%, transparent)',
-                }}
-              >
-                {user?.avatarUrl && <AvatarImage src={user.avatarUrl} alt={user.displayName || "用户头像"} />}
-                <AvatarFallback className="text-white font-bold rounded-full" style={{ background: 'var(--sb-gradient)', fontSize: `calc(13px * var(--sidebar-scale, 1))` }}>
-                  {user?.displayName?.[0] || "U"}
-                </AvatarFallback>
-              </Avatar>
-              <div className="flex-1 text-left min-w-0 flex flex-col items-start gap-px">
-                <div className="flex items-center gap-1.5 w-full min-w-0">
-                  <p className="text-[clamp(12px,calc(13px*var(--sidebar-scale,1)),16px)] font-semibold text-[var(--foreground)] truncate leading-tight">{user?.displayName}</p>
-                  <span
-                    className="inline-flex items-center min-h-5 px-1.5 py-px rounded-md text-[11px] font-bold shrink-0"
-                    style={{
-                      background: user?.role === "admin" ? 'var(--sb-gradient)' : 'color-mix(in srgb, var(--sb-primary) 12%, transparent)',
-                      color: user?.role === "admin" ? '#ffffff' : 'var(--sb-primary)',
-                      letterSpacing: '0.05em',
-                      boxShadow: user?.role === "admin" ? '0 1px 5px color-mix(in srgb, var(--sb-primary) 35%, transparent)' : 'none',
-                    }}
-                  >
-                    {user?.role === "admin" ? "管理员" : "用户"}
-                  </span>
-                </div>
-                <span className="sb-user-caption">个人中心</span>
-              </div>
-              <ChevronDown className="w-4 h-4 text-[var(--text-secondary)] shrink-0 transition-transform duration-300" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            alignOffset={-11}
-            side="top"
-            sideOffset={13}
-            data-testid="sidebar-account-menu"
-            onInteractOutside={(event) => {
-              const target = event.detail.originalEvent.target;
-              // The trigger toggles the menu itself, even during its closing transition.
-              if (target instanceof Node && accountMenuTrigger.current?.contains(target)) event.preventDefault();
-            }}
-            className={`${accountMenuStyles.menu} w-56 rounded-xl border-[var(--border)] bg-[var(--popover)] p-1.5 text-[var(--foreground)] shadow-lg`}
-          >
-            <DropdownMenuItem onSelect={() => router.push("/profile")} className="font-semibold">
-              <LayoutDashboard aria-hidden="true" className="text-[var(--primary)]" />
-              <span>个人中心</span>
-              <ChevronRight aria-hidden="true" className="size-4" />
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => router.push("/profile?tab=invitation")}>
-              <Gift aria-hidden="true" className="size-4" />
-              <span>邀请好友</span>
-            </DropdownMenuItem>
-            {user && !isAdmin && <PartnerMenuLink id={user.id} />}
-            <DropdownMenuItem onSelect={() => user && setFeedbackSource({ owner: user.id, origin: feedbackOrigin(view === "chat" ? activeConversationId : null) })}>
-              <MessageSquare aria-hidden="true" className="size-4" />
-              <span>反馈问题</span>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {isAdmin && (
-              <DropdownMenuItem
-                data-testid="sidebar-admin-entry"
-                onSelect={() => {
-                  router.push("/admin");
-                  onNavigate?.();
-                }}
-              >
-                <Shield aria-hidden="true" className="size-4" />
-                <span>管理后台</span>
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onSelect={handleLogout} variant="destructive">
-              <LogOut aria-hidden="true" className="size-4" />
-              <span>退出登录</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-          </DropdownMenu>
-          <UserThemeSwitcher menuSide="top" />
+          <SidebarAccount square={!!square} authority={authority} onNavigate={onNavigate} chat={view === "chat"}
+            onFavorites={square && canUseMarketplace ? () => {
+              dispatch({ type: "SET_ACTIVE_VIEW", payload: "marketplace" });
+              square.setPanel(null);
+              square.showFavorites(true);
+            } : undefined}/>
+          {!square && <><UserThemeSwitcher menuSide="top" />
           {/* 通知铃铛 — 从积分条迁至用户行，功能分组更清晰 */}
           <button
             type="button"
@@ -774,15 +714,32 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
                 {announcementUnread + accountNotificationUnread > 99 ? "99+" : announcementUnread + accountNotificationUnread}
               </span>
             )}
-          </button>
+          </button></>}
         </div>
       </div>
 
+
+      <AlertDialog open={Boolean(removal && removal.owner === composerDraftsRef)}
+        onOpenChange={open => { if (!open) setRemoval(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>删除这条对话？</AlertDialogTitle>
+            <AlertDialogDescription>将删除「{removal?.name}」的这条对话及未发送的草稿，删除后无法恢复。</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={() => {
+              if (removal?.owner === composerDraftsRef) void deleteConversation(removal.id);
+            }}>确认删除</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* 预设配置弹窗 */}
       {presetAgent && (
         <PresetDialog
           agentId={presetAgent.id}
+          previewToken={auth.token}
           agentName={presetAgent.name}
           agentIconUrl={presetAgent.iconUrl}
           fields={presetAgent.presetFields}
@@ -791,7 +748,7 @@ export function AppSidebar({ isMobile, phoneDrawer = false, onNavigate }: { isMo
           onClose={handlePresetClose}
         />
       )}
-    </div>
+    </div></>
   );
 }
 

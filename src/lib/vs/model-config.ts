@@ -15,6 +15,19 @@ export const VOICE_PRICING_SERVICES = [
   { modelId: ARK_SEED_AUDIO_MODEL, name: '音频生成 1.5', resourceId: ARK_SEED_AUDIO_PROVIDER_MODEL, unit: '分钟', description: '火山方舟文生音频和音频参考生成，按模型原始输出时长结算。' },
 ] as const;
 
+// Initial values for new entries only. Runtime orders always use the published, versioned price.
+export function voiceRateDefaults(modelId: string) {
+  const rates: Record<string, [number, number]> = {
+    'seed-audio-1.0': [1, 1], [ARK_SEED_AUDIO_MODEL]: [1, 1],
+    [ARK_AUDIO_TASKS['video-voiceover'].modelId]: [6, 1],
+    [ARK_AUDIO_TASKS['video-translation'].modelId]: [4, 1],
+    [ARK_AUDIO_TASKS['audio-separation'].modelId]: [0.35, 1],
+    'seed-tts-2.0': [3, 10000], 'seed-icl-2.0': [3, 10000], [TTS3_MODEL]: [1.5, 10000],
+  };
+  const rate = rates[modelId];
+  return { totalPrice: rate ? String(rate[0]) : '', totalChars: rate ? String(rate[1]) : '', profitMargin: '0' };
+}
+
 export function voicePricingService(modelId: string) {
   return VOICE_PRICING_SERVICES.find(service => service.modelId === modelId);
 }
@@ -41,7 +54,7 @@ export class VoiceModelInputError extends Error {
 
 export function normalizeVoiceModelInput(body: Record<string, unknown>, previous: Record<string, unknown> = {}) {
   if (Object.hasOwn(body, 'costPrice')) throw new VoiceModelInputError('成本价由套餐价格和计费数量自动计算，请修改这两个字段');
-  const value: Record<string, unknown> = { resourceId: '', unit: '千字符', profitMargin: 100, isActive: false, sort: 0, ...previous, ...body };
+  const value: Record<string, unknown> = { resourceId: '', unit: '千字符', profitMargin: 0, isActive: false, sort: 0, ...previous, ...body };
   const name = typeof value.name === 'string' ? value.name.trim() : '';
   const modelId = typeof value.modelId === 'string' ? value.modelId.trim() : '';
   const resourceId = typeof value.resourceId === 'string' ? value.resourceId.trim() || modelId : '';

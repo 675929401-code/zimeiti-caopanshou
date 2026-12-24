@@ -172,7 +172,8 @@ const wrappedRecoveryFetcher: typeof fetch = async (request, options = {}) => {
 await runCoverGeneration({ userId: "legacy", token: "fixture-token", recovery: true, storage: legacyStorage,
   fetcher: wrappedRecoveryFetcher, onState() {} });
 assert.equal(adoptedModel, authoritativePayload.modelId);
-assert.equal(recoveryDispatches, 1);
+assert.equal(recoveryDispatches, 0, "status recovery must not create a paid dispatch");
+assert.equal(readCoverGenerationState(legacyStorage, "legacy").pending?.clientIdempotencyKey, legacyKey);
 
 const migration = readFileSync("supabase/migrations/20260925144500_cover_durable_attempts.sql", "utf8");
 const route = readFileSync("src/app/api/cover/attempt/route.ts", "utf8");

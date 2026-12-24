@@ -9,18 +9,44 @@ async function signingKey(){const file=path.join(runtimeDir(),'media-reference.k
 export function mediaOrigin(){return get<{origin:string}>('settings','media-origin','system')?.origin||'';}
 export function saveMediaOrigin(origin:string){if(origin){const url=new URL(origin);if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||url.pathname!=='/'||['localhost','127.0.0.1','[::1]'].includes(url.hostname))throw Error('请填写本项目可公开访问的 HTTPS 域名');origin=url.origin;}put('settings','media-origin','system',{origin});}
 function stableHttps(value:string){try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password&&!url.search&&!url.hash;}catch{return false;}}
+// Old generated videos may still point at the original provider file, before
+// local audio removal. Only a platform upload represents the saved silent bytes.
+function reusableReference(asset:Asset):asset is Asset & {providerReferenceUrl:string}{
+ if(!asset.providerReferenceUrl||!stableHttps(asset.providerReferenceUrl))return false;
+ if(asset.source!=='generated'||!asset.type.startsWith('video/'))return true;
+ if(asset.providerReferenceProvider==='tencent_cos'&&asset.providerReferenceKey)return true;
+ if(!asset.jobId)return false;
+ const source=get<{id:string;owner:string;input?:{kind?:string;generateAudio?:boolean}}>('jobs',asset.jobId,asset.owner);
+ return source?.id===asset.jobId&&source.owner===asset.owner&&source.input?.kind==='video'&&source.input.generateAudio!==false;
+}
 type ProviderReferenceIntent={schema:'commerce-provider-reference-intent/v1';id:string;assetId:string;owner:string;sha256:string;status:'upload_pending'|'uploaded';provider?:'tencent_cos';key?:string;url?:string;size?:number;createdAt:number;updatedAt:number};
+// An unconfirmed quote can check whether the file can be served, but must
+// never publish it or create a remote upload intent. The worker prepares the
+// actual link after accepting the order and before committing any charge.
+export async function preflightProviderReference(asset:Asset){
+ const fresh=readAsset(asset.id,asset.owner);
+ if(!fresh||fresh.sha256!==asset.sha256)throw Error('参考素材已删除或内容身份已变化');
+ await assertAssetIntegrity(fresh);
+ if(reusableReference(fresh))return;
+ if(!/^(?:image|video|audio)\//.test(fresh.type))throw Error('该素材类型不能用于视频模型参考');
+ const status=await storageManager.getStatus();
+ if(!status.initializedProviders.includes('tencent_cos'))throw Error('视频参考素材的存储服务尚未就绪，暂时无法报价。');
+}
+
 export async function ensureProviderReference(asset:Asset,mutationGuard?:()=>boolean){
  const fresh=readAsset(asset.id,asset.owner);if(!fresh||fresh.sha256!==asset.sha256)throw Error('参考素材已删除或内容身份已变化');
  await assertAssetIntegrity(fresh);
- if(fresh.providerReferenceUrl&&stableHttps(fresh.providerReferenceUrl))return fresh;
+ if(reusableReference(fresh))return fresh;
  const intentId=`${fresh.id}:${fresh.sha256}`,updated=await mutateAsset(fresh.owner,fresh.id,async current=>{
-  if(current.providerReferenceUrl&&stableHttps(current.providerReferenceUrl))return current;
+  if(reusableReference(current))return current;
   const previous=get<ProviderReferenceIntent>('provider-reference-intents',intentId,current.owner);
   if(previous?.status==='uploaded'&&previous.sha256===current.sha256&&previous.provider==='tencent_cos'&&previous.key&&previous.url&&stableHttps(previous.url)&&previous.size===current.size){current.providerReferenceUrl=previous.url;current.providerReferenceKey=previous.key;current.providerReferenceProvider=previous.provider;return current;}
   const category=current.type.startsWith('image/')?'image':current.type.startsWith('video/')?'video':current.type.startsWith('audio/')?'audio':null;
   if(!category)throw Error('该素材类型不能用于视频模型参考');
   if(mutationGuard&&mutationGuard()===false)throw Error('参考素材所属任务的执行租约已经失效');
+  // The SDK uses its own transport. A mocked fetch alone cannot isolate it.
+  if(runtimeDir().split(path.sep).some(part=>part.toLowerCase()==='.codex-evidence'))
+   throw Error('隔离验收目录禁止向公网上传素材，请使用测试参考地址。');
   const now=Date.now();put('provider-reference-intents',intentId,current.owner,{schema:'commerce-provider-reference-intent/v1',id:intentId,assetId:current.id,owner:current.owner,sha256:current.sha256,status:'upload_pending',createdAt:previous?.createdAt||now,updatedAt:now} satisfies ProviderReferenceIntent);
   const bytes=await assetBytes(current);
   const extension=current.type==='image/jpeg'?'jpg':current.type.split('/')[1].replace('quicktime','mov').replace('mpeg','mp3').replace('x-wav','wav');
@@ -53,7 +79,7 @@ export async function sweepProviderReferenceIntents(now=Date.now(),ttlMs=24*60*6
 }
 export async function referenceUrl(asset:Asset){
  const current=readAsset(asset.id,asset.owner);if(!current||current.sha256!==asset.sha256)throw Error('参考素材已删除或内容身份已变化');await assertAssetIntegrity(current);
- if(current.providerReferenceUrl&&stableHttps(current.providerReferenceUrl))return current.providerReferenceUrl;
+ if(reusableReference(current))return current.providerReferenceUrl;
  const origin=mediaOrigin();if(!origin)throw Error('该模型需要公网参考素材。请在资产页导入公网链接，或在后台配置带货项目的公开素材地址。未提交生成。');
  const payload=Buffer.from(JSON.stringify({assetId:asset.id,owner:asset.owner,expires:Date.now()+72*3600000})).toString('base64url');const signature=createHmac('sha256',await signingKey()).update(payload).digest('base64url');return origin+'/api/commerce/media-reference/'+payload+'.'+signature;
 }

@@ -9,7 +9,9 @@ export function secureSkillKlingBody(config: VideoModelConfig, params: VideoGene
   if (!Number.isInteger(duration) || duration < minimum || duration > maximum) throw new Error("KLING_DURATION_OUTSIDE_CONFIGURED_RANGE");
   if (config.model_name !== "kling-video-v4" || !params.prompt.trim()) throw new Error("KLING_MODEL_AND_PROMPT_REQUIRED");
   const resolution = String(params.resolutionTier || protocol.default_resolution || "720p").toLowerCase();
-  if (!["720p", "1080p"].includes(resolution)) throw new Error("KLING_RESOLUTION_UNSUPPORTED");
+  const available = ["720p", "1080p"];
+  if (protocol.resolution_options?.some(option => option.toLowerCase() === "4k")) available.push("4k");
+  if (!available.includes(resolution)) throw new Error("KLING_RESOLUTION_UNSUPPORTED");
   const urls = (values: Array<string | undefined>): string[] => [...new Set(values.filter((v): v is string => Boolean(v)))].map(value => {
     let url: URL;
     try { url = new URL(value); } catch { throw new Error("KLING_REFERENCE_URL_INVALID"); }

@@ -4,11 +4,12 @@ import {Download,FileText,List,PanelRight,Plus,X} from 'lucide-react';
 import type {Conversation} from '../../server/jobs';
 import type {UIAsset,UIJob} from './runtime-ui';
 import {ScriptContent} from './script-content';
+import {conversationLabel} from './reply-presentation';
 
 type ChatFile={id:string;name:string;kind:'文档'|'图片'|'视频'|'音频'|'文件';group:'输出'|'来源';url?:string;text?:string};
 type FileTab={key:string;fileId?:string};
 export function replyFilename(title:string,id:string){
-  return (title.trim()||'会话回复').replace(/[\\/:*?"<>|]/g,'_').slice(0,75)+'-'+id.slice(0,8)+'.md';
+  return conversationLabel(title.trim()||'会话回复').replace(/[\\/:*?"<>|]/g,'_').slice(0,75)+'-'+id.slice(0,8)+'.md';
 }
 export function isDocumentReply(title:string,request:string,text:string){
   return /(?:文档|markdown|\.md\b|导出)/i.test(request) || (/(?:拆解|分镜|分析报告|脚本)/.test(title+' '+request) && text.length>=250);

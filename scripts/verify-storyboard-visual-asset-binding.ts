@@ -1,9 +1,10 @@
+import { createImportedStoryboardVisualAssetWorkspace } from "../src/lib/storyboard-visual-asset-workspace";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import type { StoryboardVisualAssetPlan, StoryboardVisualAssetRef } from "../src/lib/storyboard-workbench";
-import { bindVisualAssetPlan, cardCoversVisualAssetPlan, removeVisualAssetBindings, rollbackVisualAssetMode, unresolvedVisualAssetBindingIds, visualAssetUrlMatchesSource } from "../src/lib/storyboard-visual-asset-binding";
+import { suspendVisualAssetBindings, bindVisualAssetPlan, cardCoversVisualAssetPlan, removeVisualAssetBindings, rollbackVisualAssetMode, unresolvedVisualAssetBindingIds, visualAssetUrlMatchesSource } from "../src/lib/storyboard-visual-asset-binding";
 import { createStoryboardPersistenceSnapshot } from "../src/lib/storyboard-local-persistence";
 import { requestedVisualAssetIds } from "../src/lib/storyboard-visual-asset-selection";
 
@@ -73,8 +74,10 @@ function callback(name: string, context: Record<string, unknown>) {
   };
   visit(tree);
   assert.ok(code, `${name} callback exists`);
-  const compiled = ts.transpileModule(`const callback = ${code}; callback;`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
-  return vm.runInNewContext(compiled, { userId: "fixture-owner", token: "fixture-token", imageDownloadOwnerRef: { current: "fixture-owner\0fixture-token" }, scopeMountedRef: { current: true }, visualAssetGenerationRef: { current: false }, referenceUploadOperationRef: { current: null }, videoSubmissionsRef: { current: new Set<string>() }, boardExportLocksRef: { current: new Set<string>() }, contextReadyRef: { current: true }, navigationRef: { current: false }, imageSubmissionsRef: { current: new Set<string>() }, ...context, URL, Date });
+  const errorHelper = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "visualAssetSelectionError");
+  assert.ok(errorHelper);
+  const compiled = ts.transpileModule(`${errorHelper.getText(tree)}\nconst callback = ${code}; callback;`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+  return vm.runInNewContext(compiled, { Error, createImportedStoryboardVisualAssetWorkspace, workspaceGenerationRef: { current: 1 }, allAssetAttempts: [], pendingAssetAttempts: [], referenceUploadPending: [], suspendVisualAssetBindings, userId: "fixture-owner", token: "fixture-token", imageDownloadOwnerRef: { current: "fixture-owner\0fixture-token" }, scopeMountedRef: { current: true }, visualAssetGenerationRef: { current: false }, referenceUploadOperationRef: { current: null }, videoSubmissionsRef: { current: new Set<string>() }, boardExportLocksRef: { current: new Set<string>() }, contextReadyRef: { current: true }, navigationRef: { current: false }, imageSubmissionsRef: { current: new Set<string>() }, ...context, URL, Date });
 }
 
 async function main() {
@@ -144,14 +147,22 @@ async function main() {
     setRun: () => {}, setExpandedVideoCards: () => {}, setNotice: (notice: string) => importNotices.push(notice) });
   const importInput = { segments: [{ imagePrompt: "new image prompt", videoPrompt: "new video prompt" }], title: "new project", successNotice: "imported" };
   await importer({ ...importInput, visualAssetPlan: pendingPlan });
-  assert.equal(importRef.current.visualAssetPlan, pendingPlan, "an unresolved new plan is retained");
+  assert.deepEqual(JSON.parse(JSON.stringify(importRef.current.visualAssetPlan)), JSON.parse(JSON.stringify(pendingPlan)), "an unresolved new plan is retained");
   assert.deepEqual(Array.from(importRef.current.cards[0].referenceImageUrls), [], "an unresolved new plan never receives old project images");
   assert.equal(importRef.current.cards[0].visualAssetRefs[0].assetId, "asset_new_pending", "new pending semantic refs are preserved");
   assert.equal(importResolvedPlans.includes(plan), false, "old plan is never resolved for a different pending plan");
   assert.ok(importNotices[0].includes("尚未"));
   importRef.current = before;
-  await importer(importInput);
-  assert.equal(importRef.current.visualAssetPlan, plan, "only absence of a new plan inherits the confirmed current plan");
+  for (const executionMode of [undefined, "ordinary", "chained"]) {
+    importRef.current = before;
+    await importer({ ...importInput, executionMode });
+    assert.equal(importRef.current.visualAssetPlan.mode, "off");
+    assert.deepEqual(Array.from(importRef.current.cards[0].referenceImageUrls), [], "non-reference import must not inherit prior images");
+  }
+  importRef.current = before;
+  await importer({ ...importInput, executionMode: "reference" });
+  assert.deepEqual(JSON.parse(JSON.stringify(importRef.current.visualAssetPlan)), JSON.parse(JSON.stringify(plan)),
+    "only reference mode without a new plan inherits the confirmed current plan");
   assert.deepEqual(Array.from(importRef.current.cards[0].referenceImageUrls), [signedUrl]);
   importRef.current = before;
   await importer({ ...importInput, visualAssetPlan: { mode: "off", assets: [] } });

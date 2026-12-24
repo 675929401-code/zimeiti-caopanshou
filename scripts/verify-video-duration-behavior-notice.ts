@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import * as jsxRuntime from "react/jsx-runtime";
 import { toPublicModelDto, containsForbiddenPublicModelKey } from "../src/lib/public-model-dto";
 import { readVideoDurationBehavior } from "../src/lib/video-duration-behavior";
-import { VideoDurationBehaviorNotice } from "../src/components/video-duration-behavior-notice";
+import { VideoDurationBehaviorNotice, videoDurationNoticeText } from "../src/components/video-duration-behavior-notice";
 import { getVideoDurationCapabilities, getVideoResolutionCapabilities, getVideoBillingUnit, readVideoTokenPublicPricing, resolveVideoCharge } from "../src/lib/video-model-capabilities";
 import { getAiVideoPageDefaultResolution } from "../src/lib/ai-video-page-capabilities";
 import { publicVideoModelCompatibilityCode } from "../src/lib/video-model-public-status";
@@ -28,7 +28,13 @@ for (const value of [undefined, null, "", "Requested_Target", "private arbitrary
 }
 assert.equal(toPublicModelDto("video", row, 0, { ...capabilities, durationBehavior: "requested_target" }).capabilities.durationBehavior, undefined, "caller capability cannot forge protocol metadata");
 assert.equal(toPublicModelDto("chat", { ...row, api_protocol_config: { duration_behavior: "requested_target" } }, 0, capabilities).capabilities.durationBehavior, undefined);
-assert.equal(toPublicModelDto("video", { ...row, api_protocol_config: { duration_behavior: "requested_target" } }, 0, { ...capabilities, capabilitiesVerified: false }).capabilities.durationBehavior, undefined);
+// As in verify-storyboard-video-resolution-labels-zero-network, the diagnostic
+// flag cannot erase an explicit public duration rule or supply a new one.
+const diagnostic = { ...capabilities, capabilitiesVerified: false };
+assert.equal(toPublicModelDto("video", { ...row, api_protocol_config: { duration_behavior: "requested_target" } }, 0, diagnostic).capabilities.durationBehavior, "requested_target");
+assert.equal(toPublicModelDto("video", row, 0, { ...diagnostic, durationBehavior: "requested_target" }).capabilities.durationBehavior, undefined);
+assert.equal(videoDurationNoticeText("requested_target"), copy);
+assert.equal(videoDurationNoticeText(), "");
 assert.equal(marked.capabilities.verificationNotice, "");
 assert.equal(containsForbiddenPublicModelKey(marked), false);
 assert.ok(!JSON.stringify(marked).includes("private"));

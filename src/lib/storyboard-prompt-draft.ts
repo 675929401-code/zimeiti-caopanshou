@@ -10,6 +10,7 @@ export interface StoryboardTextPromptDraft {
   schema_version: typeof STORYBOARD_PROMPT_DRAFT_SCHEMA;
   artifact_type: typeof STORYBOARD_PROMPT_DRAFT_ARTIFACT;
   draft_kind: 'prompt_text';
+  input_source?: 'reply';
   input: StoryboardDirectorInput;
   original_text: string;
   segments: PromptSegment[];
@@ -149,6 +150,9 @@ function readDraft(text: string, input: StoryboardDirectorInput): { segments: Pr
       const heading = body.slice(previousEnd, block.index).replace(/\*\*/g, '').trim();
       const prompt = block[3].trim(); if (!prompt || prompt.length > 50000) return null;
       const assetHeader = heading.match(/视觉资产(?:\s*\d+)?\s*[:：]\s*([^\n]+)/u);
+      // A plain reference prompt can precede a fenced shot pair. Let the mixed-format
+      // reader consume it instead of silently dropping the reference card.
+      if (assetHeader && !/(?:三视图生图|视觉资产)\s*(?:Prompt|提示词)\s*[:：]?\s*$/iu.test(heading)) return null;
       if (assetHeader && /(?:三视图生图|视觉资产)\s*(?:Prompt|提示词)\s*[:：]?\s*$/iu.test(heading)) {
         if (selected !== 'selected' || pending || segments.length || assets.length >= 16) return null;
         const title = assetHeader[1].trim();
@@ -190,12 +194,12 @@ function readDraft(text: string, input: StoryboardDirectorInput): { segments: Pr
 }
 
 /** A prompt import is a text operation, not a quality or generated-media approval. */
-export function buildStoryboardPromptDraftDetail(message: { id: string; role: string; content: string; isStreaming?: boolean; error?: string; streamStatus?: string }, input?: StoryboardDirectorInput): StructuredAgentOutputReadyDetail | null {
+export function buildStoryboardPromptDraftDetail(message: { id: string; role: string; content: string; isStreaming?: boolean; error?: string; streamStatus?: string }, input?: StoryboardDirectorInput, inputSource?: 'reply'): StructuredAgentOutputReadyDetail | null {
   if (!input || !message.id.trim() || message.role !== 'assistant' || message.isStreaming || message.error || message.content.length > 500000
     || /error|failed|aborted|unknown|stopped|已停止|已终止|失败|中断/iu.test(message.streamStatus || '')) return null;
   const parsed = readDraft(message.content, input); if (!parsed) return null;
   const payload: StoryboardTextPromptDraft = { schema_version: STORYBOARD_PROMPT_DRAFT_SCHEMA, artifact_type: STORYBOARD_PROMPT_DRAFT_ARTIFACT,
-    draft_kind: 'prompt_text', input, original_text: message.content, segments: parsed.segments, visual_asset_plan: parsed.visualAssetPlan,
+    draft_kind: 'prompt_text', ...(inputSource ? {input_source: inputSource} : {}), input, original_text: message.content, segments: parsed.segments, visual_asset_plan: parsed.visualAssetPlan,
     ...(parsed.importWarnings?.length ? { import_warnings: parsed.importWarnings } : {}) };
   return { message_id: message.id, commit_key: `prompt-draft:${digest(JSON.stringify(payload))}`, schema_version: STORYBOARD_PROMPT_DRAFT_SCHEMA,
     source: 'legacy_text_blocks', phase: payload.visual_asset_plan.mode === 'selected' && payload.visual_asset_plan.assets.length ? 'planned' : 'draft', expected_input: input, segments: [], machine_payload: payload };
@@ -209,11 +213,11 @@ export function parseStoryboardPromptDraftImport(value: unknown): StoryboardCanv
     || value.verified_asset_bindings !== undefined || value.reference_project_id !== undefined
     || value.required_contract_version !== undefined || value.require_performance_plan !== undefined) return null;
   const input = normalizeStoryboardDirectorInput(value.expected_input);
-  const rebuilt = buildStoryboardPromptDraftDetail({ id: value.message_id, role: 'assistant', content: value.machine_payload.original_text }, input);
+  const rebuilt = buildStoryboardPromptDraftDetail({ id: value.message_id, role: 'assistant', content: value.machine_payload.original_text }, input, value.machine_payload.input_source === 'reply' ? 'reply' : undefined);
   if (!rebuilt || rebuilt.commit_key !== value.commit_key || rebuilt.phase !== value.phase || JSON.stringify(rebuilt.machine_payload) !== JSON.stringify(value.machine_payload)) return null;
   const draft = rebuilt.machine_payload as StoryboardTextPromptDraft;
   return { schemaVersion: STORYBOARD_PROMPT_DRAFT_SCHEMA, artifactType: STORYBOARD_PROMPT_DRAFT_ARTIFACT, phase: rebuilt.phase as 'planned' | 'draft', promptDraft: true,
-    commitKey: rebuilt.commit_key, messageId: value.message_id, sourceScript: input.segmented_script, originalInput: input, intakeVerified: true,
+    commitKey: rebuilt.commit_key, messageId: value.message_id, sourceScript: input.segmented_script, originalInput: input, intakeVerified: draft.input_source !== 'reply',
     executionMode: storyboardExecutionModeFromIntake(input),
     ...(draft.import_warnings?.length ? { importWarnings: [...draft.import_warnings] } : {}),
     settings: { directorMode: input.director_mode, directorLabel: STORYBOARD_DIRECTOR_MODE_LABELS[input.director_mode], targetDurationSeconds: input.target_duration_seconds, animationStyle: input.animation_style, aspectRatio: input.aspect_ratio },

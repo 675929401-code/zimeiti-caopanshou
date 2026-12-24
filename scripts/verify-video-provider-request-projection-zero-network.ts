@@ -251,7 +251,12 @@ async function main() {
   ]) assert.ok(rollback.includes(token), `ROLLBACK_FORWARD_GUARD_REQUIRED:${token}`);
   assert.match(adapter, /withVideoProviderRequestAudit\(params\.onProviderRequest/u);
   assert.match(route, /onProviderRequest:[\s\S]*persistVideoProviderDispatchReceipt/u);
-  assert.match(route, /sanitizeVideoTraceValue[\s\S]*sanitizeVideoProviderDiagnostic/u);
+  // The current route records a typed terminal event and logs a classified code only.
+  assert.match(route, /classifyVideoProviderError\(message\);\s*recordFailure\(classifiedError\.code, 500\);\s*console\.error\("\[Video\] Submission failed\.", \{ traceId, code: classifiedError\.code \}\)/u);
+  assert.match(route, /sanitizeVideoProviderDiagnostic\(secretError\)/u);
+  const event = route.match(/recordServerOperationPerformanceEventBestEffort\(\{([\s\S]*?)\}\);/u)?.[1] || "";
+  assert.match(event, /error_code: code/u);
+  assert.doesNotMatch(event, /\b(?:prompt|body|error_message|raw|token|api_key)\b/iu);
   assert.doesNotMatch(route, /console\.error\("视频生成错误:",\s*error\)/u);
 
   console.log(JSON.stringify({

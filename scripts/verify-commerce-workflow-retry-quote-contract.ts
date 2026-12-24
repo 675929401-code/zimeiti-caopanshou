@@ -72,6 +72,21 @@ async function main(){
  const saveFailed=await blockedWorkflow('retry-save-failed','save_failed');
  await assert.rejects(()=>workflowModule.quoteWorkflowRetry(owner,saveFailed.workflowId),/重新保存|不能再次生成/);
 
+ const pending=await blockedWorkflow('retry-fees-pending');
+ const prior=store.get<Job>('jobs',pending.jobId,owner)!;
+ store.put('billing',pending.jobId,owner,{status:'refund_pending'});
+ await assert.rejects(()=>workflowModule.quoteWorkflowRetry(owner,pending.workflowId),/费用尚未核清/);
+ store.put('billing',pending.jobId,owner,{status:'refunded'});
+ store.put('jobs',pending.jobId,owner,{...prior,assetIds:['saved-product']});
+ await assert.rejects(()=>workflowModule.quoteWorkflowRetry(owner,pending.workflowId),/已有结果/);
+ store.put('jobs',pending.jobId,owner,{...prior,status:'queued',updatedAt:Date.now()-30000});
+ await assert.rejects(()=>workflowModule.quoteWorkflowRetry(owner,pending.workflowId),/仍在运行/);
+ assert.equal(store.get<Job>('jobs',pending.jobId,owner)?.status,'queued');
+ store.put('jobs',pending.jobId,owner,prior);
+ const allowed=await workflowModule.quoteWorkflowRetry(owner,pending.workflowId);
+ store.put('billing',pending.jobId,owner,{status:'reconciliation_required'});
+ await assert.rejects(()=>workflowModule.confirmWorkflowRetry(owner,pending.workflowId,allowed.id,crypto.randomUUID()),/费用尚未核清/);
+
  const changed=await blockedWorkflow('retry-price-changed');
  const changedQuote=await workflowModule.quoteWorkflowRetry(owner,changed.workflowId);
  store.put('models',model.id,'system',{...model,publicPrice:3,configHash:'2'.repeat(64)});

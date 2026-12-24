@@ -1,31 +1,31 @@
 "use client";
 
-import React, { useState, useCallback, useEffect, useRef } from "react";
+import React, { useState, useCallback, useRef } from "react";
+import dynamic from "next/dynamic";
+import { Eye } from "lucide-react";
+import { PresetDialog } from "@/components/preset-dialog";
+import { bipStep } from "@/lib/business-ip/catalog";
 import {
   createAgentPresetFieldId,
   normalizeAgentPresetFields,
+  normalizeAgentPresetTemplate,
+  type AgentPresetTemplateField,
   toAgentPresetEnvelope,
 } from "@/lib/agent-preset-schema";
 
-export interface PresetTemplateField {
-  id?: string;
-  type: "input" | "select" | "textarea";
-  title: string;
-  placeholder: string;
-  order?: number;
-  options?: string[]; // for select type
-  // 扩展字段：从完整格式 JSON 粘贴时保留，避免丢失
-  required?: boolean;
-  contentPrefix?: string;
-  sendLabel?: boolean;
-  sendText?: string;
-  description?: string;
-  defaultValue?: string;
-}
+const BusinessIpIntakePreview = dynamic(
+  () => import("@/components/chat/business-ip-intake").then((module) => module.BusinessIpIntakePreview),
+  { ssr: false },
+);
+
+export type PresetTemplateField = AgentPresetTemplateField;
 
 interface PresetTemplateEditorProps {
   value: PresetTemplateField[];
   onChange: (fields: PresetTemplateField[]) => void;
+  agentName: string;
+  agentId?: string;
+  agentIconUrl?: string;
 }
 
 /**
@@ -35,7 +35,7 @@ interface PresetTemplateEditorProps {
  * Extra fields are silently ignored.
  */
 function normalizeJsonToFields(parsed: unknown): PresetTemplateField[] {
-  return normalizeAgentPresetFields(parsed).map((field) => ({
+  return normalizeAgentPresetFields(parsed).sort((a, b) => a.order - b.order).map((field) => ({
     id: field.id,
     type: field.type === "text" ? "input" : field.type,
     title: field.label,
@@ -51,7 +51,16 @@ function normalizeJsonToFields(parsed: unknown): PresetTemplateField[] {
   }));
 }
 
-export function PresetTemplateEditor({ value, onChange }: PresetTemplateEditorProps) {
+export function PresetTemplateEditor({ value, onChange, agentName, agentId, agentIconUrl }: PresetTemplateEditorProps) {
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const previewTriggerRef = useRef<HTMLButtonElement>(null);
+  const dedicatedIntake = Boolean(bipStep(agentId));
+  const previewFields = normalizeAgentPresetTemplate(value);
+  const closePreview = () => setPreviewOpen(false);
+  const restorePreviewFocus = (event: Event) => {
+    event.preventDefault();
+    previewTriggerRef.current?.focus();
+  };
   const [mode, setMode] = useState<"template" | "json">("template");
 
   const addField = useCallback((type: "input" | "select" | "textarea") => {
@@ -114,77 +123,59 @@ export function PresetTemplateEditor({ value, onChange }: PresetTemplateEditorPr
   // JSON mode
   const [jsonText, setJsonText] = useState("");
   const [jsonError, setJsonError] = useState("");
-  // 用于标记是否是内部切换导致的 jsonText 变化，避免循环
-  const isInternalUpdateRef = useRef(false);
-
-  // JSON 模式下自动同步到父组件：当 jsonText 变化且当前处于 JSON 模式时，尝试解析并同步
-  useEffect(() => {
-    if (mode !== "json" || isInternalUpdateRef.current) {
-      isInternalUpdateRef.current = false;
-      return;
-    }
-    if (!jsonText.trim()) {
-      // 空内容：清空父组件字段
+  const updateJson = (text: string) => {
+    setJsonText(text);
+    if (!text.trim()) {
+      setJsonError("");
       onChange([]);
       return;
     }
     try {
-      const parsed = JSON.parse(jsonText);
+      const parsed: unknown = JSON.parse(text);
       const fields = normalizeJsonToFields(parsed);
-      // 只有解析成功且字段非空才同步（空数组也可能是用户正在输入中）
-      if (fields.length > 0) {
-        onChange(fields);
-        setJsonError("");
+      const rawFields = Array.isArray(parsed) ? parsed : parsed && typeof parsed === "object"
+        ? (parsed as Record<string, unknown>).fields
+          ?? (parsed as Record<string, unknown>).preset_fields
+          ?? (parsed as Record<string, unknown>).presetFields
+        : null;
+      if (!Array.isArray(rawFields)) {
+        setJsonError("请输入字段数组或包含 fields 的对象。");
+        return;
       }
+      if (fields.length === 0 && rawFields.length > 0) {
+        setJsonError("请至少填写一个有效的字段名称。");
+        return;
+      }
+      setJsonError("");
+      onChange(fields);
     } catch {
-      // JSON 格式暂时不完整，不报错，等用户输完再校验
+      setJsonError("JSON 格式有误，请检查后再预览。");
     }
-  }, [jsonText, mode, onChange]);
+  };
 
   const switchToJson = useCallback(() => {
-    isInternalUpdateRef.current = true;
-    setJsonText(JSON.stringify(toAgentPresetEnvelope(value.map((field, index) => ({
-      ...field,
-      label: field.title,
-      type: field.type === "input" ? "text" : field.type,
-      order: field.order ?? index,
-    }))), null, 2));
+    setJsonText(JSON.stringify(toAgentPresetEnvelope(normalizeAgentPresetTemplate(value)), null, 2));
     setJsonError("");
     setMode("json");
   }, [value]);
-
-  const switchToTemplate = useCallback(() => {
-    try {
-      const parsed = JSON.parse(jsonText);
-      // Normalize — supports legacy arrays, AIWeb format and versioned envelopes
-      const fields = normalizeJsonToFields(parsed);
-      const hasInputFields = Array.isArray(parsed)
-        ? parsed.length > 0
-        : !!parsed && typeof parsed === "object" && Array.isArray((parsed as { fields?: unknown[] }).fields);
-      if (fields.length === 0 && hasInputFields) {
-        setJsonError("未找到有效字段，请确保每个字段包含 title（或 label）");
-        return;
-      }
-      onChange(fields);
-      setMode("template");
-      setJsonError("");
-    } catch {
-      setJsonError("JSON 格式错误，请检查语法");
-    }
-  }, [jsonText, onChange]);
 
   const inputCls =
     "w-full text-sm px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] focus:border-[var(--primary)] focus:ring-1 focus:ring-[var(--primary)]/30 outline-none transition-colors";
 
   return (
     <div>
+      <p className="mb-3 text-xs leading-5 text-[var(--muted-foreground)]">
+        {dedicatedIntake
+          ? "此智能体在应用广场使用专用表单。下方模板适用于通用入口。"
+          : "添加字段后，用户打开智能体时会看到统一的表单弹窗。留空则直接进入聊天。"}
+      </p>
       {/* Mode toggle */}
-      <div className="flex items-center gap-2 mb-3">
+      <div className="flex flex-wrap items-center gap-2 mb-3">
         <button
           type="button"
           onClick={() => {
-            if (mode === "json") switchToTemplate();
-            else setMode("template");
+            if (mode === "json" && jsonError) return;
+            setMode("template");
           }}
           className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
             mode === "template"
@@ -208,9 +199,17 @@ export function PresetTemplateEditor({ value, onChange }: PresetTemplateEditorPr
         >
           JSON 模式
         </button>
-        <span className="text-[10px] text-[var(--muted-foreground)] ml-1">
-          支持直接粘贴 AIWeb / 其他平台 JSON
-        </span>
+        <button
+          ref={previewTriggerRef}
+          type="button"
+          aria-haspopup="dialog"
+          disabled={!dedicatedIntake && (Boolean(jsonError) || !previewFields.length)}
+          onClick={() => setPreviewOpen(true)}
+          className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--muted)] disabled:cursor-default disabled:text-[var(--muted-foreground)]"
+        >
+          <Eye className="size-3.5" aria-hidden="true" />
+          预览用户弹窗
+        </button>
       </div>
 
       {mode === "template" ? (
@@ -223,7 +222,7 @@ export function PresetTemplateEditor({ value, onChange }: PresetTemplateEditorPr
           )}
           {value.map((field, index) => (
             <div
-              key={index}
+              key={field.id ?? index}
               className="relative p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-2"
             >
               {/* Header: type tabs + actions */}
@@ -438,21 +437,39 @@ export function PresetTemplateEditor({ value, onChange }: PresetTemplateEditorPr
           </div>
           <textarea
             value={jsonText}
-            onChange={(e) => {
-              setJsonText(e.target.value);
-              setJsonError("");
-            }}
+            onChange={(e) => updateJson(e.target.value)}
             className="w-full min-h-[200px] p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono text-xs leading-relaxed resize-y focus:border-[var(--primary)] focus:ring-1 focus:ring-[var(--primary)]/30 outline-none"
             placeholder={`AIWeb 格式示例：\n[\n  {\n    "type": "input",\n    "title": "课程主题",\n    "placeholder": "请输入课程主题"\n  },\n  {\n    "type": "select",\n    "title": "课程形式",\n    "placeholder": "请选择",\n    "options": ["线上课程", "线下课程"]\n  }\n]\n\n也支持我们的完整格式：\n[\n  {\n    "type": "text",\n    "label": "课程主题",\n    "placeholder": "请输入课程主题",\n    "sendLabel": true\n  }\n]`}
           />
           {jsonError && (
-            <p className="text-xs text-red-500">{jsonError}</p>
+            <p role="status" className="text-xs text-red-600">{jsonError}</p>
           )}
           <p className="text-[10px] text-[var(--muted-foreground)]">
-            点击「可视化编辑」按钮解析 JSON 并预览，点击「JSON 模式」按钮切换回当前视图
+            支持粘贴 AIWeb 字段数组或本平台的表单 JSON。
           </p>
         </div>
       )}
+      {previewOpen && (dedicatedIntake && agentId ? (
+        <BusinessIpIntakePreview
+          agentId={agentId}
+          agentName={agentName.trim() || "未命名智能体"}
+          iconUrl={agentIconUrl}
+          onClose={closePreview}
+          onCloseAutoFocus={restorePreviewFocus}
+        />
+      ) : (
+        <PresetDialog
+          preview
+          agentId={agentId}
+          agentName={agentName.trim() || "未命名智能体"}
+          agentIconUrl={agentIconUrl || ""}
+          fields={previewFields}
+          onClose={closePreview}
+          onSkip={closePreview}
+          onStart={closePreview}
+          onCloseAutoFocus={restorePreviewFocus}
+        />
+      ))}
     </div>
   );
 }

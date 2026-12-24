@@ -12,6 +12,10 @@ import { clearStoryboardWorkspaceRecovery, inspectStoryboardRecoveryEdits, prese
   readStoryboardRecovery, readStoryboardRecoveryConflicts, storyboardRecoveryContentFingerprint,
   storyboardRecoveryStorageKey, writeStoryboardRecovery } from "../src/lib/storyboard-workspace-recovery";
 
+import { planShot, runShotBatch } from "../src/lib/storyboard-smart-continuity";
+import { removeUnsubmittedRun } from "../src/lib/storyboard-unsaved-runs";
+import { resolveStoryboardInitialVideoModelId, resolveStoryboardVideoSelection } from "../src/lib/storyboard-video-model-selection";
+
 const path = "src/components/storyboard-workbench.tsx";
 const source = readFileSync(path, "utf8");
 const tree = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -29,7 +33,10 @@ function callback(name: string, marker = "") {
   assert.ok(found, `${name}: ${marker}`);
   return found;
 }
-const declarations = ["createId", "createCard", "createRun"].map(name => {
+const defaults = tree.statements.filter(node => ts.isVariableStatement(node)
+  && node.declarationList.declarations.some(d => ["DEFAULT_STORYBOARD_CARD_COUNT", "DEFAULT_STORYBOARD_PROJECT_TITLE", "STORYBOARD_RECOVERY_NOTICE"].includes(d.name.getText(tree))))
+  .map(node => node.getText(tree)).join("\n");
+const declarations = ["createId", "createCard", "createRun", "clearStoryboardRecoveryNotice", "withStoryboardModelSelection", "effectiveImageRatio", "supportedImageRatios", "hasStoryboardProjectContent", "plannedImageReferences", "batchSettings"].map(name => {
   const node = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
   assert.ok(node, name);
   return node.getText(tree);
@@ -50,8 +57,13 @@ const ref = <T>(current: T) => ({ current });
 function workspace(projectId = "") {
   const c: Record<string, any> = { Date, Math, Set, Map, URLSearchParams, Promise, JSON,
     userId: "reset-owner", token: "reset-secret", view: "workbench", requestedProjectId: projectId,
+    lastRecoveryWriteRef: ref(""),
+    planShot, runShotBatch, removeUnsubmittedRun, imageModelsRef: ref([]), videoModelsRef: ref([]), STRICT_GPT_IMAGE_PUBLIC_ID: "fixture-image",
+    WORKBENCH_RATIOS: ["16:9", "9:16", "1:1"], storyboardImageModelSelectionIssue: () => "",
+    effectiveImageResolution: (model: unknown, res: string) => res || (model ? "1K" : ""),
+    resolveStoryboardInitialVideoModelId, resolveStoryboardVideoSelection,
     requestedEntryProjectId: projectId, historyPage: false, recoveryReadReady: true, storageReady: true,
-    projectContext: "ready", confirmedProjectSnapshot: "", pendingAssetAttempts: [], referenceLimit: 8, MAX_CARDS: 20,
+    projectContext: "ready", confirmedProjectSnapshot: "", pendingAssetAttempts: [], allAssetAttempts: [], referenceLimit: 8, MAX_CARDS: 20,
     sessionStorage: storage(), history: [], notice: "", routes: [], canceledTimers: [], acknowledgments: [],
     window: { location: { search: "?projectId=old&entry=agent&handoff=storyboard&autoImport=1" }, clearTimeout: (id: number) => c.canceledTimers.push(id) },
     router: { replace: (url: string) => c.routes.push(url) },
@@ -79,7 +91,7 @@ function workspace(projectId = "") {
     c[`set${name}`] = (value: unknown) => { c[key] = value; };
   }
   const context = vm.createContext(c);
-  vm.runInContext(transpile(`${declarations}\nglobalThis.makeRun = createRun;`), context);
+  vm.runInContext(transpile(`${defaults}\n${declarations}\nglobalThis.makeRun = createRun;`), context);
   c.run = c.makeRun(); c.runRef = ref(c.run);
   for (const name of ["startFreshWorkspace", "saveStoryboardProject", "applyImportedSegments", "confirmAgentHandoff", "confirmGeneralScriptHandoff", "runImageBatch", "runVideoBatch"]) {
     const body = callback(name);
@@ -105,10 +117,25 @@ function assertBlank(c: Record<string, any>, old?: any) {
     assert.equal(old?.cards.some((item: any) => item.id === card.id) || false, false);
   }
   assert.equal(c.run.visualAssetPlan.mode, "off"); assert.equal(c.run.visualAssetPlan.assets.length, 0);
-  for (const key of ["visualAssetWorkspace", "directorIntake", "draftImportNotice", "environmentGroups"]) assert.equal(c.run[key], undefined);
+  for (const key of ["visualAssetWorkspace", "directorIntake", "highEnergyDirector", "draftImportNotice", "environmentGroups"]) assert.equal(c.run[key], undefined);
   StoryboardProjectDocument.parse(createStoryboardPersistenceSnapshot(c.run));
 }
 async function main() {
+  await check("fresh cards select loaded models and inherit only compatible image ratios", () => {
+    const c = workspace();
+    c.imageModelsRef.current = [{ id: "fixture-image", aspectRatios: ["16:9", "1:1"] }];
+    c.videoModelsRef.current = [{ id: "fixture-video", billingUnit:"output_second", aspectRatios: ["16:9"],
+      supportsImageInput:true, durationMode:"fixed", durationSeconds:10, nativeDurations:[10], maxReferenceImages:1 }];
+    c.startFreshWorkspace(true);
+    assert.equal(c.run.imageModelId, "fixture-image");
+    assert.equal(c.run.videoModelId, "fixture-video");
+    const blank = {...c.makeRun(), ratio:"9:16", imageModelId:"fixture-square"};
+    const squares = [{ id: "fixture-square", aspectRatios:["1:1"] }];
+    assert.equal(c.withStoryboardModelSelection(blank, squares, [], true).imageRatio, "1:1");
+    assert.equal(c.withStoryboardModelSelection(blank, squares, [], false).imageRatio, undefined);
+    blank.cards[0].imagePrompt = "preserve project details";
+    assert.equal(c.withStoryboardModelSelection(blank, squares, [], true).imageRatio, undefined);
+  });
   await check("ordinary entry and reload ignore a previous submitted recovery and start with three blank cards", async () => {
     const old = workspace().makeRun(); old.cards[0].videoTaskId = "paid-task-1"; old.cards[0].videoStatus = "running"; old.cards[0].imagePrompt = "old prompt";
     for (let visit = 0; visit < 2; visit++) {
@@ -119,6 +146,37 @@ async function main() {
       assertBlank(c, old); assert.equal(c.storageReady, true); assert.equal(c.projectContext, "ready");
       assert.equal(c.initialRecoveryRef.current, null); assert.equal(c.recoveryProjectId, undefined);
     }
+  });
+  await check("a blank entry never discards a saved project's pending recovery or indexed conflict", async () => {
+    const c = workspace(), previous = c.makeRun();
+    const key = await storyboardRecoveryStorageKey(c.userId, c.token);
+    const base = storyboardRecoveryContentFingerprint(previous);
+    previous.cards[0].imagePrompt = "offline edit";
+    writeStoryboardRecovery(c.sessionStorage, key, previous, base);
+    preserveStoryboardRecoveryConflict(c.sessionStorage, key, { run: { ...previous, title: "older edit" }, baseContentFingerprint: base });
+    c.initialize(); await flush();
+    assertBlank(c, previous);
+    assert.equal(readStoryboardRecovery(c.sessionStorage, key)?.run.cards[0].imagePrompt, "offline edit");
+    assert.equal(readStoryboardRecoveryConflicts(c.sessionStorage, key)[0]?.run.title, "older edit");
+  });
+  await check("a saved workbench snapshot is not an offline edit after replacing a gallery reference", async () => {
+    const c = workspace("project-gallery-01"), old = c.makeRun(); old.id = "project-gallery-01";
+    old.cards[0].referenceImageUrls = ["https://assets.invalid/first.jpg"];
+    const key = await storyboardRecoveryStorageKey(c.userId, c.token);
+    writeStoryboardRecovery(c.sessionStorage, key, old, storyboardRecoveryContentFingerprint(old));
+    const cloud = structuredClone(old); cloud.cards[0].referenceImageUrls = ["https://assets.invalid/second.jpg"];
+    c.initialize(); await flush(); c.projectToRestore = cloud.id; c.cloud.restore = async () => cloud;
+    c.restoreProject(); await flush();
+    assert.equal(c.run.cards[0].referenceImageUrls[0], "https://assets.invalid/second.jpg");
+    assert.equal(c.initialRecoveryRef.current, null);
+    assert.equal(readStoryboardRecoveryConflicts(c.sessionStorage, key).length, 0);
+    const edited = structuredClone(old); edited.cards[0].imagePrompt = "unsaved text";
+    writeStoryboardRecovery(c.sessionStorage, key, edited, storyboardRecoveryContentFingerprint(old));
+    const next = workspace(old.id); next.sessionStorage = c.sessionStorage;
+    next.initialize(); await flush(); next.projectToRestore = cloud.id; next.cloud.restore = async () => cloud;
+    next.restoreProject(); await flush();
+    assert.equal(readStoryboardRecoveryConflicts(c.sessionStorage, key)[0].run.cards[0].imagePrompt, "unsaved text");
+    assert.equal(next.run.cards[0].referenceImageUrls[0], "https://assets.invalid/second.jpg");
   });
   await check("explicit project restore reapplies local edits only to the matching cloud baseline and retains task receipts", async () => {
     const c = workspace("explicit-project-001"), cloud = c.makeRun(); cloud.id = "explicit-project-001";
@@ -217,7 +275,7 @@ async function main() {
   await check("batch clear stops unsubmitted cards without aborting or duplicating the dispatched request", async () => {
     for (const kind of ["images", "videos"]) {
       const c = workspace(), pause = deferred<void>(), response = deferred<any>(), dispatched: string[] = [];
-      const authorization = { runId: c.run.id }; c.batchAuthorizationRef.current = authorization;
+      const authorization = { runId: c.run.id, settings: c.batchSettings(c.run, kind) }; c.batchAuthorizationRef.current = authorization;
       c.delay = () => pause.promise; c.IMAGE_SUBMIT_INTERVAL_MS = 5; c.VIDEO_SUBMIT_INTERVAL_MS = 8;
       c.generateImage = c.prepareAndGenerateVideo = (id: string) => { dispatched.push(id); return response.promise; };
       const ids = c.run.cards.map((card: any) => card.id);

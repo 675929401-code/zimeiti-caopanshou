@@ -22,6 +22,8 @@ async function main() {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     }).outputText;
     const fixtureRequire = (specifier: string): unknown => {
+      // The proxy already uses the in-memory fetch below. Never initialize a real dispatcher.
+      if (specifier === "./chat-connection") return { chatConnectionOptions: {} };
       if (specifier === "node:crypto") return nodeCrypto;
       if (specifier === "@/lib/server-runtime-env") return { ensureServerRuntimeEnvLoaded() {} };
       if (specifier === "@/lib/llm-billing") return { settleLlmUsage: forbidden };

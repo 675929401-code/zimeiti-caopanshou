@@ -1,4 +1,5 @@
 import "server-only";
+import { requireVoiceWalletReady } from "@/lib/server/voice-wallet-ready";
 
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 
@@ -149,6 +150,12 @@ function errorMessage(error: unknown) {
 function throwLifecycleError(error: unknown): never {
   if (error instanceof VoiceGenerationLifecycleError) throw error;
   const message = errorMessage(error);
+  if (/VIDEO_BUDGET_CASH_RESERVED/u.test(message)) {
+    throw new VoiceGenerationLifecycleError('INSUFFICIENT_CASH','其他任务已占用部分现金余额，本次语音未扣费。',402);
+  }
+  if (/INSUFFICIENT_CASH/u.test(message)) {
+    throw new VoiceGenerationLifecycleError('INSUFFICIENT_CASH','现金余额不足，请充值后重试。',402);
+  }
   if (/INSUFFICIENT_CREDITS/u.test(message)) {
     throw new VoiceGenerationLifecycleError("INSUFFICIENT_CREDITS", "积分余额不足", 402);
   }
@@ -206,6 +213,7 @@ export async function beginVoiceGenerationAtomic(input: {
 }) {
   try {
     const db = getSupabaseAdminClient();
+    if (input.priceSnapshot?.voiceWallet === "cash") await requireVoiceWalletReady();
     const { data, error } = await db.rpc("begin_voice_generation_atomic", {
       p_request_id: input.requestId,
       p_user_id: input.userId,

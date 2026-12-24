@@ -87,10 +87,21 @@ export async function GET(request: NextRequest) {
   const recordId = request.nextUrl.searchParams.get("recordId");
   if (recordId) {
     if (!/^[A-Za-z0-9_.:-]{1,256}$/u.test(recordId)) return NextResponse.json({ error: "媒体参数无效" }, { status: 400 });
-    const lookup = await getSupabaseClient().from("image_generation_requests").select("response")
+    const lookup = await getSupabaseClient().from("image_generation_requests").select("response,delivery_asset_id,request_surface:request_snapshot->>surface")
       .eq("record_id", recordId).eq("user_id", user.userId).eq("state", "completed").eq("delivery_state", "delivered").maybeSingle();
     if (lookup.error) return NextResponse.json({ error: "图片交付归属暂时无法确认" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
     const delivery = lookup.data?.response as Record<string, unknown> | undefined;
+    if (delivery?.storyboardArchive === "original.v1" && lookup.data?.request_surface === "storyboard-workbench"
+      && lookup.data.delivery_asset_id && delivery.storageProvider === "tencent_cos" && typeof delivery.storageKey === "string"
+      && delivery.storageKey.startsWith("generated-images/storyboard/")) {
+      const original = await getSupabaseClient().from("user_files")
+        .select("id, storage_key, storage_provider, file_name, file_size, content_type")
+        .eq("user_id", user.userId).eq("id", lookup.data.delivery_asset_id).eq("file_category", "image")
+        .eq("storage_key", delivery.storageKey).eq("storage_provider", "tencent_cos").maybeSingle();
+      if (original.error) return unavailableSourceResponse();
+      if (!original.data) return NextResponse.json({ error: "图片资产不存在或无权访问" }, { status: 404 });
+      return deliverOwnedImage(request, original.data as OwnedImageRow, 0);
+    }
     if (!delivery || delivery.deliveryMode !== "provider_url") return NextResponse.json({ error: "图片记录不存在或无权访问" }, { status: 404 });
     if (delivery.sourceExpiredAt) return NextResponse.json({ error: "上游图片已确认失效，任务与账务凭据仍保留" }, { status: 410, headers: { "Cache-Control": "private, no-store" } });
     try {
@@ -102,6 +113,9 @@ export async function GET(request: NextRequest) {
         ...(request.nextUrl.searchParams.get("download") === "1" ? { "Content-Disposition": 'attachment; filename="generated-image"' } : {}),
       } });
     } catch (error) {
+      if (lookup.data?.request_surface === "storyboard-workbench" && !confirmedImageSourceExpiry(error)) {
+        console.warn("[StoryboardDelivery] original_source_unavailable", recordId);
+      }
       if (confirmedImageSourceExpiry(error)) {
         try { await markImageProviderSourceExpired(recordId, user.userId, String(delivery.providerUrl)); }
         catch { return unavailableSourceResponse(); }

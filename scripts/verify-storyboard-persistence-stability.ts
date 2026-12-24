@@ -50,6 +50,31 @@ async function main() {
     assert.equal(values.get("scope-a:conflict:project-stable"), saved);
     assert.throws(() => preserveStoryboardRecoveryConflict({ ...storage, setItem: () => { throw Error("QuotaExceededError"); } }, "scope-b", recovery));
   });
+  await check("legacy defaults and reordered keys replay once, preserving ordered references and task identity", () => {
+    const values = new Map<string, string>();
+    const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
+    const key = "legacy:conflict:project-stable";
+    const card = { ...local.cards[0], referenceImageUrls: [oldUrl, "https://assets.invalid/b.png"], videoTaskId: "original",
+      visualAssetRefs: [{ ...local.cards[0].visualAssetRefs[0], referenceKinds: ["identity"] }] };
+    const run = { ...local, cards: [card] };
+    const raw = JSON.stringify({ version: 1, scope: key, savedAt: 10, run });
+    values.set(key, raw);
+    const restored = readStoryboardRecovery(storage, key)!.run;
+    const reordered = Object.fromEntries(Object.entries(restored).reverse()) as typeof restored;
+    preserveStoryboardRecoveryConflict(storage, "legacy", { ...recovery, run: reordered });
+    preserveStoryboardRecoveryConflict(storage, "legacy", { ...recovery, run });
+    for (const change of [{ videoTaskId: "another" }, { imagePrompt: "another" }, { visualAssetRefs: [] },
+      { referenceImageUrls: [...card.referenceImageUrls].reverse() }, { referenceImageUrls: [oldUrl, "https://assets.invalid/c.png"] }]) {
+      assert.throws(() => preserveStoryboardRecoveryConflict(storage, "legacy", { ...recovery, run: { ...run, cards: [{ ...card, ...change }] } }), /已有未处理/);
+    }
+    assert.equal(values.get(key), raw);
+    assert.equal(readStoryboardRecoveryConflicts(storage, "legacy").length, 1);
+    for (const broken of ["{", JSON.stringify({ version: 1, scope: "other", savedAt: 10, run }), JSON.stringify({ version: 1, scope: key, savedAt: 10, run: { ...run, cards: [] } })]) {
+      values.set(key, broken);
+      assert.throws(() => preserveStoryboardRecoveryConflict(storage, "legacy", recovery), /无法读取/);
+      assert.equal(values.get(key), broken);
+    }
+  });
   await check("conflict index discovers both drafts after primary switches to a fresh workspace", () => {
     const values = new Map<string, string>(); const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
     preserveStoryboardRecoveryConflict(storage, "scope-index", recovery);

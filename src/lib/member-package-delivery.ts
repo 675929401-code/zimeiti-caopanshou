@@ -15,7 +15,7 @@ export function effectiveMemberStatus(status: string | null | undefined, expires
 }
 
 export type CurrentMembership = {
-  status: "registered" | "trial" | "formal" | "vip" | "expired";
+  status: "registered" | "trial" | "formal" | "vip" | "expired" | "staff" | "unverified";
   profileKey: string | null;
   packageName: string | null;
   expiresAt: string | null;

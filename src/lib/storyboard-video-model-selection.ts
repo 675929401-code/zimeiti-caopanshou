@@ -1,10 +1,11 @@
 import {
   coerceVideoTargetDuration,
+  getVideoBillingUnit,
   getVideoResolutionCapabilities,
   normalizeVideoResolution,
   type VideoModelCapabilitySource,
 } from "@/lib/video-model-capabilities";
-import { isStoryboardImageWorkflow } from "@/lib/storyboard-video-inputs";
+import { isStoryboardImageWorkflow, storyboardAutomaticInputIssue } from "@/lib/storyboard-video-inputs";
 import { getAiVideoPageInputCapabilities } from "@/lib/ai-video-page-capabilities";
 
 export type StoryboardVideoSelectionModel = VideoModelCapabilitySource & {
@@ -37,6 +38,27 @@ export type StoryboardVideoSelectionTarget = {
   resolution?: string;
 };
 
+export type StoryboardVideoFilter = "all" | "image" | "second";
+
+/** Filter the current catalog only. A filter must never rebind a saved model or its price. */
+export function storyboardVideoFitsFilter(
+  model: StoryboardVideoSelectionModel,
+  filter: StoryboardVideoFilter,
+  query: string,
+  publicLabel: string,
+) {
+  if (filter !== "all" && (storyboardVideoModelSelectionIssue(model, { ratio: "", duration: 0 })
+      || !isStoryboardImageWorkflow(model))) return false;
+  if (filter === "second" && getVideoBillingUnit(model) !== "output_second") return false;
+  const normalized = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[\s.·_-]+/gu, "");
+  const source = normalized(publicLabel);
+  return query.trim().split(/\s+/u).every(word => source.includes(normalized(word)));
+}
+
+export function needsStoryboardVideoSubmission(card: { videoStatus: string; videoRetryable?: boolean }) {
+  return card.videoStatus === "idle" || ((card.videoStatus === "failed" || card.videoStatus === "cancelled") && card.videoRetryable === true);
+}
+
 const RESOLUTION_QUALITY_ORDER = ["480p", "720p", "768p", "1080p", "2K", "4K"] as const;
 
 /** An existing selection never silently changes when the live catalog shrinks. */
@@ -52,7 +74,10 @@ export function resolveStoryboardInitialVideoModelId(
     && !storyboardVideoInputModeIssue(model)
   ));
   const ordinary = selectable.filter(model => isStoryboardImageWorkflow(model));
-  const selectedId = ordinary.find(model => /omni.*flash.*10/iu.test(String(model.name)))?.id
+  // New projects follow the catalog order within per-second image workflows.
+  // Existing bindings were returned above and are never repriced by this preference.
+  const selectedId = ordinary.find(model => getVideoBillingUnit(model) === "output_second")?.id
+    || ordinary.find(model => /omni.*flash.*10/iu.test(String(model.name)))?.id
     || ordinary.find(model => /veo.*3.*1.*fast/iu.test(String(model.name)))?.id
     || ordinary[0]?.id || selectable.find(model => {
       const caps = getAiVideoPageInputCapabilities(model);
@@ -117,11 +142,9 @@ export function storyboardVideoReadinessIssue(model: StoryboardVideoSelectionMod
   return "";
 }
 
-/** Model selection is independent of a card's current media inputs.
- * Per-card requirements are validated by resolveStoryboardVideoInputs before submission. */
-export function storyboardVideoInputModeIssue(_model: StoryboardVideoSelectionModel) {
-  void _model;
-  return "";
+/** Only mandatory inputs that this workspace cannot collect block selection. */
+export function storyboardVideoInputModeIssue(model: StoryboardVideoSelectionModel) {
+  return storyboardAutomaticInputIssue(getAiVideoPageInputCapabilities(model));
 }
 
 /**

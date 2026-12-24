@@ -32,19 +32,19 @@ type CallableTarget = {
 };
 
 const PINNED_IMAGE_CONTRACT_DIGESTS = {
-  runImageExactlyOnce: "61b298a4b1d1157516c957b9c090ed67534a4fb3334060a37e7e94fce3c9971e",
-  fetchAuditedImageProviderPost: "152db51d9272f3bd8ca43050eaa8ade772c511b39e36cb0a45d4d807bbc93c96",
-  fetchImageUpstream: "5a5c7f69b8db384a559ee1fa95bcdf4d104708aa4e0c6638a0a0f4ab17d41f42",
-  generateLocalImageCandidate: "db690efc0b48e4e6eff663ce337cf617d3b04053f378441799dc3e21ced49777",
-  submitOnce: "fb4d8575dd08c6a00facdde241a4ff5fe4f93e04a36c95f05158df3f87dd2b3c",
+  runImageExactlyOnce: "b72548d9c1cea06d11ad770bf3c8cac3d21328ced53b76345f6c245d106cbc13",
+  fetchAuditedImageProviderPost: "b07de607227512ccabc91e3710df1435812f0c15c6c3883a43ef5213c4de0d99",
+  fetchImageUpstream: "c944d2185f8f97063ade27066a8f5d1819152b2eaa3f05e3d6d7e8a722c8d94a",
+  generateLocalImageCandidate: "7d41a3334ce72f121a717999ede62f1f3a30c25de2819409a9136191f7a6cf06",
+  submitOnce: "d856793a01ff37baf908e7115806407a99f8c8bfb8cf4e0ed6b74dc7da8fec16",
 } as const;
 
 // These values are intentionally reviewed and updated by hand. They pin the complete
 // executable/type AST of both protected files; this verifier must never derive an
 // expected value from the file it is currently auditing.
 const PINNED_FULL_FILE_AST_DIGESTS = {
-  imageGenerateRoute: "500415d5e6c764a51f49bcc007fa02b9ded1097a093e399f9d60753b1df808b5",
-  imageExactlyOnce: "3c0e6b36588c1ffdf77f3770ee979cc709ea0cf4bbcd88682398897891dcab36",
+  imageGenerateRoute: "f39481e4dfddaaad422547b2d62517850b4f2c30a8fff26d216e701e1e207d3d",
+  imageExactlyOnce: "99048b383e7a61e121547761da02e1314d7063f4d708ff592ff17308dad2336d",
 } as const;
 
 type FullFileAstPin = {
@@ -650,12 +650,15 @@ function assertExactlyOnceBillingBeforeSubmit(source: string, requirePinnedContr
     const tryStatement = submitLocation.block.parent;
     if (index === 0) {
       assert.ok(ts.isBlock(tryStatement.parent) && ts.isIfStatement(tryStatement.parent.parent)
-        && tryStatement.parent.parent.thenStatement === tryStatement.parent
-        && ts.isPropertyAccessExpression(tryStatement.parent.parent.expression)
-        && ts.isIdentifier(tryStatement.parent.parent.expression.expression)
-        && tryStatement.parent.parent.expression.expression.text === "options"
-        && tryStatement.parent.parent.expression.name.text === "persistProviderResult",
-      "checkpoint exactly-once hook pair must be directly inside options.persistProviderResult");
+        && tryStatement.parent.parent.thenStatement === tryStatement.parent,
+      "checkpoint exactly-once hook pair must be directly inside the checkpoint branch");
+      const guard = tryStatement.parent.parent.expression;
+      const option = (node: ts.Node, key: string) => ts.isPropertyAccessExpression(node)
+        && ts.isIdentifier(node.expression) && node.expression.text === "options" && node.name.text === key;
+      assert.ok(option(guard, "persistProviderResult") || (ts.isBinaryExpression(guard)
+        && guard.operatorToken.kind === ts.SyntaxKind.BarBarToken
+        && option(guard.left, "persistProviderResult") && option(guard.right, "prepareEphemeralResult")),
+      "only durable and ephemeral image checkpoint branches may run the guarded hook pair");
     } else {
       assert.ok(tryStatement.parent === runner.body,
         "non-checkpoint exactly-once hook pair must be a direct runner-body try statement");
@@ -678,9 +681,26 @@ function findRunImageSubmitCallback(sourceFile: ts.SourceFile, bindings: Binding
   const protectedPropertyStart = Math.min(options.properties.indexOf(beforeSubmit), options.properties.indexOf(submit));
   assert.equal(options.properties.slice(protectedPropertyStart).filter(ts.isSpreadAssignment).length, 0,
     "runImageExactlyOnce spreads must not override protected submit hooks");
-  assert.ok(beforeSubmit && ts.isPropertyAssignment(beforeSubmit)
-    && ts.isIdentifier(beforeSubmit.initializer) && beforeSubmit.initializer.text === "reserveImageBudgetOnce",
-  "runImageExactlyOnce must bind beforeSubmitOnce directly to reserveImageBudgetOnce");
+  assert.ok(beforeSubmit && ts.isPropertyAssignment(beforeSubmit));
+  const hook = beforeSubmit.initializer;
+  if (ts.isConditionalExpression(hook)) {
+    // The restore-only arm must throw. Fresh dispatches must await the
+    // current storyboard chain, then the unique paid reservation.
+    assert.equal(executableAstDigest(hook, sourceFile),
+      "468e6875cf6c5240ce500cb7277be00d54ecd7818f67e7245cb02345a8accaf0",
+      "restore-only or pre-provider billing guard drift");
+    const budget: ts.VariableDeclaration[] = [];
+    walkAll(sourceFile, node => {
+      if (ts.isVariableDeclaration(node) && node.name.getText(sourceFile) === "reserveImageBudgetOnce") budget.push(node);
+    });
+    assert.equal(budget.length, 1);
+    assert.equal(executableAstDigest(budget[0], sourceFile),
+      "5116d6c945d4998cd0f17d24a0ddf91423522cf4152d2f7524b1f5ab6d52b93c",
+      "price, billing identity, or reservation failure handling drift");
+  } else {
+    assert.ok(ts.isIdentifier(hook) && hook.text === "reserveImageBudgetOnce",
+      "runImageExactlyOnce must bind beforeSubmitOnce directly to reserveImageBudgetOnce");
+  }
   assert.ok(submit && ts.isPropertyAssignment(submit)
     && (ts.isArrowFunction(submit.initializer) || ts.isFunctionExpression(submit.initializer))
     && ts.isBlock(submit.initializer.body), "runImageExactlyOnce must define an executable submitOnce block");

@@ -2,8 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
+import { imageFailureBillingReferenceId } from "@/lib/image-failure-history";
 import { resolveAppRuntimeDir } from "@/lib/runtime-paths";
-import { parseImageRequestRejectionReceipt, type ImageRequestRejection } from "@/lib/image-request-rejection";
+import { imageBudgetMessage, parseImageRequestRejectionReceipt, type ImageRequestRejection } from "@/lib/image-request-rejection";
 import { assertImageDurableMetadata, isImageEphemeralReceipt, matchesImageEphemeralReceipt, type ImageEphemeralReceipt, type ImageTransientDelivery } from "@/lib/image-ephemeral-delivery";
 import {
   assertImageProviderDispatchReceipt,
@@ -146,12 +147,15 @@ export class ImageRequestRejectedError extends ImageExactlyOnceError {
   constructor(readonly rejection: ImageRequestRejection) {
     super(rejection.code, rejection.code === "IMAGE_PROVIDER_LINK_REQUIRED"
       ? "上游未返回可交付的图片链接；系统不会将内嵌图片另存为素材，预留费用将自动释放。"
-      : rejection.code === "IMAGE_BILLING_RESERVATION_REJECTED"
-      ? "本次图片预算预留未成功，未调用生成服务，也未扣费。请检查余额后重新提交。"
+      : rejection.code === "IMAGE_BILLING_RESERVATION_REJECTED" || rejection.code === "STORYBOARD_IMAGE_TIMEOUT"
+        || rejection.code === "STORYBOARD_IMAGE_STOPPED" || rejection.code === "STORYBOARD_IMAGE_NO_RESULT"
+      ? imageBudgetMessage(rejection)
       : rejection.code === "IMAGE_PROVIDER_ADMISSION_BUSY"
         ? "上游生图通道当前并发已满，本次未调用供应商，预留费用将自动释放。"
         : rejection.code === "IMAGE_PROVIDER_ADMISSION_UNAVAILABLE"
           ? "生图并发保护暂不可用，本次未调用供应商，预留费用将自动释放。"
+      : rejection.code === "STORYBOARD_IMAGE_NOT_SAVED"
+        ? "分镜原图未能保存，未交付的图片不计费。请确认费用释放后再试。"
       : rejection.code === "IMAGE_PLATFORM_REQUEST_INTERRUPTED"
         ? "本次图片任务中断且没有取得可交付结果，费用已自动退回。请重新提交一次。"
       : rejection.source === "input"
@@ -492,6 +496,20 @@ function databaseRowToRecord(row: DatabaseImageExactlyOnceRow): ImageExactlyOnce
  * (user_id, client_idempotency_key) constraint. An incomplete/unknown request
  * is intentionally not resubmitted: the caller must reconcile it manually.
  */
+// A user may cancel an intent only before the durable dispatch marker. Once
+// dispatched, keep the original worker, hold and settlement path alive.
+export function storyboardImageClosure(record: ImageExactlyOnceRecord, stop: boolean): ImageRequestRejection | null {
+  if (record.requestSnapshot?.surface !== "storyboard-workbench" || record.response
+    || record.deliveryAssetId || record.deliveryState === "delivered" || record.state === "completed") return null;
+  if (stop) return record.state === "intent" && !record.providerDispatchReceipt && !record.providerSubmissionReceipt
+    ? { source: "platform", code: "STORYBOARD_IMAGE_STOPPED" } : null;
+  const receipt = record.providerSubmissionReceipt;
+  if (record.state !== "failed_unknown" || receipt?.providerProtocol !== "images_generations"
+    || receipt.transportState !== "response_received" || !receipt.responseStatus
+    || receipt.responseStatus < 500 || receipt.responseStatus > 599) return null;
+  return { source: "platform", code: "STORYBOARD_IMAGE_NO_RESULT" };
+}
+
 export class DatabaseImageExactlyOnceStore implements ImageExactlyOnceStore {
   async readProviderPersistenceBinding(input: {
     recordId: string; userId: string; payloadFingerprint: string; persistenceAttemptId: string; result: ImageUrlProviderResult;
@@ -598,6 +616,35 @@ export class DatabaseImageExactlyOnceStore implements ImageExactlyOnceStore {
     if (saved.recordId !== record.recordId || saved.userHash !== record.userHash || saved.payloadFingerprint !== record.payloadFingerprint
       || !confirmed || confirmed.code !== rejection.code || confirmed.source !== rejection.source || confirmed.upstreamStatus !== rejection.upstreamStatus) return null;
     return saved;
+  }
+
+  async closeStoryboardAttempt(record: ImageExactlyOnceRecord, userId: string, stop: boolean) {
+    const rejection = storyboardImageClosure(record, stop);
+    if (!rejection || record.userHash !== sha256(userId)) return null;
+    const db = getSupabaseAdminClient();
+    // Legacy prepaid requests must follow their own refund path. The pay-on-success
+    // trigger releases held funds atomically with the transition out of intent.
+    if (record.requestSnapshot?.billingExempt !== true) {
+      const reference = imageFailureBillingReferenceId(userId, record.clientIdempotencyKey);
+      const legacy = await db.from("wallet_operations").select("idempotency_key").eq("user_id", userId)
+        .in("idempotency_key", [reference, reference + ":release"]).limit(1);
+      if (legacy.error) databaseImageExactlyOnceError(legacy.error);
+      if (!legacy.data || legacy.data.length) return null;
+    }
+    const close = db.from("image_generation_requests")
+      .update({ state: "failed_unknown", response: rejectionReceipt(record, rejection), updated_at: new Date().toISOString() })
+      .eq("record_id", record.recordId).eq("user_id", userId).eq("user_hash", record.userHash)
+      .eq("client_trace_id", record.clientTraceId).eq("payload_fingerprint", record.payloadFingerprint)
+      .eq("request_snapshot->>surface", "storyboard-workbench").eq("state", record.state)
+      .is("response", null).is("delivery_asset_id", null).eq("delivery_state", "held");
+    // The dispatch RPC takes the same row lock and requires an open intent.
+    // Check both markers again in the UPDATE, not just on the earlier read.
+    if (stop) close.is("provider_dispatch_receipt", null).is("provider_submission_receipt", null);
+    const { data, error } = await close.select(IMAGE_RECORD_COLUMNS).maybeSingle();
+    if (error) databaseImageExactlyOnceError(error);
+    if (!data) return null; // A competing completion, checkpoint or stop won. Re-read it.
+    const saved = databaseRowToRecord(data as DatabaseImageExactlyOnceRow);
+    return getImageRequestRejection(saved)?.code === rejection.code ? saved : null;
   }
 
   async markRejectionBillingRelease(record: ImageExactlyOnceRecord, billingRelease: ImageRejectionBillingRelease) {
@@ -1217,7 +1264,7 @@ export async function runImageExactlyOnce(options: {
     recordProviderSubmissionReceipt: (receipt: ImageProviderSubmissionReceipt) => Promise<ImageProviderSubmissionReceipt>;
   }) => Promise<Record<string, unknown>>;
   persistProviderResult?: (result: ImageUrlProviderResult, context: { persistenceAttemptId: string; recordId: string; payloadFingerprint: string }) => Promise<Record<string, unknown>>;
-  prepareEphemeralResult?: (result: ImageInlineProviderResult, recordId: string) => Promise<{ receipt: ImageEphemeralReceipt; transientDelivery: ImageTransientDelivery }>;
+  prepareEphemeralResult?: (result: ImageInlineProviderResult, recordId: string) => Promise<{ receipt: ImageEphemeralReceipt; transientDelivery: ImageTransientDelivery } | { storedResponse: Record<string, unknown> }>;
   billingReferenceId?: string;
 }) {
   assertImageDurableMetadata(options.requestSnapshot);
@@ -1365,6 +1412,28 @@ export async function runImageExactlyOnce(options: {
       if (result.kind === "inline") {
         if (!options.prepareEphemeralResult) throw new ImageExactlyOnceError("IMAGE_EPHEMERAL_STORE_REQUIRED", "临时图片交付尚未就绪，原请求保持锁定", 503);
         const prepared = await options.prepareEphemeralResult(result, claimed.record.recordId);
+        if ("storedResponse" in prepared) {
+          const response = prepared.storedResponse;
+          assertImageDurableMetadata(response);
+          if (options.requestSnapshot?.surface !== "storyboard-workbench" || response.storyboardArchive !== "original.v1"
+            || !response.storageKey || response.selectedModelId !== result.selectedModelId || response.selectedCostPrice !== result.selectedCostPrice) {
+            throw new ImageExactlyOnceError("IMAGE_STORED_RESULT_INVALID", "原图保存记录不匹配，请保留请求号核查", 503);
+          }
+          // The existing save RPC locks the original request and rejects conflicting terminal states.
+          // Never overwrite a lost commit acknowledgement with failed_unknown.
+          ephemeralFinalizationAttempted = true;
+          const pending: ImageExactlyOnceRecord = { ...claimed.record, state: "completed", response };
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const saved = await options.store.save(pending).then(() => pending, () => options.store.get(options).catch(() => null));
+            if (saved?.state === "completed" && saved.recordId === claimed.record.recordId && saved.userHash === claimed.record.userHash
+              && saved.payloadFingerprint === claimed.record.payloadFingerprint && saved.clientTraceId === claimed.record.clientTraceId
+              && saved.response?.storageKey === response.storageKey && saved.response?.originalSha256 === response.originalSha256) {
+              return { response: saved.response!, replayed: false, record: saved };
+            }
+            if (saved && saved.state !== "intent") break;
+          }
+          throw persistencePending();
+        }
         if (!isImageEphemeralReceipt(prepared.receipt) || prepared.receipt.recordId !== claimed.record.recordId
           || prepared.transientDelivery.sha256 !== prepared.receipt.sha256 || prepared.transientDelivery.byteLength !== prepared.receipt.byteLength) {
           throw new ImageExactlyOnceError("IMAGE_EPHEMERAL_METADATA_INVALID", "临时图片收据校验失败，原请求保持锁定", 503);

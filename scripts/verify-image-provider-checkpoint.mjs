@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { z } from 'zod';
 
 // Actual store/CAS/run function, actual generate callbacks and persistence
 // function, and actual status handler. All DB/storage/provider effects are
@@ -106,6 +107,7 @@ function fixture() {
   };
   const modules = {
     'node:crypto': { createHash, randomUUID }, 'node:path': { default: path, ...path }, 'node:fs/promises': {},
+    '@/lib/server/member-permission-authority': { readMemberPermissionSnapshot: async userId => ({ featureNavigationKeys: userId === 'fixture-user' ? ['image_workbench'] : [] }) },
     '@/lib/runtime-paths': { resolveAppRuntimeDir: () => '/fixture-runtime' },
     '@/lib/image-provider-request-audit': {
       imageProviderEvidenceProjection: () => ({}),
@@ -134,6 +136,10 @@ function fixture() {
       require(id) { assert.ok(id in modules, `unstubbed module ${id}`); return modules[id]; } });
     return compiledModule.exports;
   }
+  modules.zod = { z };
+  for (const name of ['generated-image-reference', 'storyboard-chain-contract', 'storyboard-annotation-layout', 'toapis-image-contract', 'image-output-contract']) {
+    modules['@/lib/' + name] = modules['./' + name] = evaluate(readFileSync('src/lib/' + name + '.ts', 'utf8'));
+  }
   modules['@/lib/image-request-rejection'] = evaluate(readFileSync('src/lib/image-request-rejection.ts', 'utf8'));
   modules['@/lib/image-failure-history'] = evaluate(readFileSync('src/lib/image-failure-history.ts', 'utf8'));
   modules['@/lib/image-ephemeral-delivery'] = evaluate(readFileSync('src/lib/image-ephemeral-delivery.ts', 'utf8'));
@@ -144,8 +150,9 @@ function fixture() {
     return evaluate(`module.exports = (${optionsSource});`, {
       imageExactlyOnceStore: store, userId: 'fixture-user', generationIdempotencyKey: 'fixture_image_key', traceId: 'fixture_image_trace',
       generationFingerprint: hash('fixture bound model and request'), effectiveMode: mode, sellingPrice:0.2, billingReferenceId: 'image:fixture_operation_id',
+      request: { signal: new AbortController().signal }, historySurface: "other", storyboardHold: false, STORYBOARD_WORKSPACE_SURFACE: "storyboard-workbench",
       reserveImageBudgetOnce: async () => { calls.reservations++; },
-      resumeSnapshot: null,
+      resumeSnapshot: null, resumeDeliveryOnly: false, assertChainCurrent: async () => {},
       failureRequestSnapshot: { schema: 'image_generation_request_snapshot.v1', surface: 'other', prompt: 'fixture prompt',
         publicModelId: 'pm_fixture', modelName: 'Fixture image model', mode: 'text-to-image', aspectRatio: '1:1',
         resolution: '1K', referenceAssetRefs: [], quotedPriceYuan: 0.2, billingExempt: false },
@@ -160,7 +167,7 @@ function fixture() {
       isRetryableImageUpstreamStatus: () => false, resolveProviderSecret: () => 'fixture-resolved-key',
       resolveImageResolutionPrice: model => model.cost_price,
       expectedImagePixelSize: () => '1024x1024',
-      exactCoverText: '',
+      exactCoverText: '', legacyAcceptedAnnotation: false, deliveryOutputContract: () => ({}),
       writeImageTrace: async event => events.push(event),
       generateLocalImageCandidate: async () => { calls.provider++; if (faults.provider) throw new Error('fixture upstream unknown'); return rawUrl; },
       providerMediaUrl: value => /^https?:/.test(value) ? value : null,
@@ -192,10 +199,12 @@ function fixture() {
     run: mode => lib.runImageExactlyOnce(options(mode)),
     preflight: async (changes = {}) => evaluate(`module.exports = async () => { const previousImageRequest = await imageExactlyOnceStore.get({ userId, clientIdempotencyKey: generationIdempotencyKey, clientTraceId: traceId }); ${preflightSource}\n return { continued: true }; };`, {
       imageExactlyOnceStore: store, userId: 'fixture-user', generationIdempotencyKey: 'fixture_image_key', traceId: 'fixture_image_trace',
-      generationFingerprint: hash('fixture bound model and request'), isAdmin: false, sellingPrice: 0.2, validationControl: null,
+      generationFingerprint: hash('fixture bound model and request'), isAdmin: false, sellingPrice: 0.2, validationControl: null, nativeInvocation: null, publicModelLabel: 'Fixture image model',
       failureRequestSnapshot: { schema: 'image_generation_request_snapshot.v1', surface: 'other', prompt: 'fixture prompt',
         publicModelId: 'pm_fixture', modelName: 'Fixture image model', mode: 'text-to-image', aspectRatio: '1:1',
         resolution: '1K', referenceAssetRefs: [], quotedPriceYuan: 0.2, billingExempt: false },
+      historySurface: "other", STORYBOARD_WORKSPACE_SURFACE: "storyboard-workbench",
+      cashAvailabilityForCharge: async () => { calls.balanceReads++; return { heldCents: 0, availableCents: 0 }; },
       h3OperationId: 'fixture_operation_id', imageBudgetState: {reservation:null}, parseImageFailureRequestSnapshot: modules['@/lib/image-failure-history'].parseImageFailureRequestSnapshot, effectiveMode: 'local', workflowConfig: { appId: '' },
       publicModelLabel: 'Fixture image model', modelConfig: candidate, selectedBillingPublicModelId: 'pm_fixture',
       costPrice: 0.1, ratio: '1:1', effectiveResolution: '1K', deductResult: null, billingReservation: null,
@@ -336,7 +345,7 @@ await test('paid budget is atomically reserved before provider submission and de
   const reserveAt = routeSource.indexOf('imageBudgetState.deduction = await executeCashDeduction({');
   const runnerAt = routeSource.indexOf('const exactResult = await runImageExactlyOnce({');
   assert.ok(reserveAt > 0 && runnerAt > reserveAt, 'wallet reservation callback must be defined before the provider-capable runner');
-  assert.match(routeSource, /beforeSubmitOnce:\s*reserveImageBudgetOnce/u,
+  assert.match(optionsSource, /beforeSubmitOnce:\s*resumeDeliveryOnly\s*\?\s*async\s*\(\)\s*=>\s*\{\s*throw new ImageExactlyOnceError\("IMAGE_DELIVERY_RESUME_ONLY",[^\}]+\}\s*:\s*async\s*\(record\)\s*=>\s*\{\s*await assertChainCurrent\(\);\s*await reserveImageBudgetOnce\?\.\(record\.recordId\);\s*\}/u,
     'the wallet reservation must execute inside the durable-intent winner');
   assert.doesNotMatch(routeSource.slice(reserveAt - 500, runnerAt), /imageExactlyOnceStore\.claim\(/u,
     'the route must not pre-claim and then let the runner claim the same key again');

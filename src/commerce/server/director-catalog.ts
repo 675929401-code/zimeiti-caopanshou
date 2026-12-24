@@ -2,11 +2,13 @@ import observed from '../components/commerce-agent/observed-catalog.json';
 import {createHash} from 'node:crypto';
 import {get,put} from './store';
 import {currentPublishedCommerceConfiguration,publicCommerceCard} from './configuration-platform';
+import {directorScenes} from '../shared/director-scenarios';
 import type {CommerceInputField} from '../shared/configuration-types';
+import {DIRECTOR_SCRIPT_MAX,DIRECTOR_SCRIPT_MIN,DIRECTOR_SCRIPT_DEFAULT} from '../shared/director-parameters';
 import {sharedConfigurationEnabled} from '../../storage/database/configuration-source';
 
 export type DirectorSlot={key:string;label:string;responsibility?:string;min:number;max:number;kinds:string[];maxFileBytes?:number;minDurationSeconds?:number;maxDurationSeconds?:number;cover:string};
-export type DirectorCard={key:string;name:string;description:string;category:string;recommended:boolean;default?:boolean;icon:string;options:string[];inputFields?:CommerceInputField[];slots:DirectorSlot[];catalogVersion?:string;benchmarkConfigVersion?:string;sortOrder?:number;recommendationOrder?:number};
+export type DirectorCard={suppressedScenes?:string[];chatGuide?:string;openingSuggestions?:string[];key:string;name:string;description:string;category:string;recommended:boolean;default?:boolean;icon:string;options:string[];inputFields?:CommerceInputField[];slots:DirectorSlot[];catalogVersion?:string;benchmarkConfigVersion?:string;sortOrder?:number;recommendationOrder?:number};
 export type DirectorEdit={name?:string;description?:string;recommended?:boolean};
 export type DirectorOverlay={disabled:string[];custom:DirectorCard[];edits:Record<string,DirectorEdit>};
 
@@ -17,8 +19,36 @@ function normalizeObservedCard(card:DirectorCard):DirectorCard{
  // and correct the executable contract at this boundary.
  return {...card,slots:card.slots.map(slot=>slot.label.trim()==='声音'?{...slot,kinds:['audio']}:{...slot,kinds:[...slot.kinds]})};
 }
+// Older built-in cards shared the video renderer's 9/3 input preset. Script analysis
+// has a separate contract. Keep published IDs, minima, file restrictions and all custom counts.
+export function effectiveDirectorSlots(key:string,slots:DirectorSlot[]):DirectorSlot[]{
+ const template=base.find(card=>card.key===key)||(Object.values(directorScenes).some(spec=>spec.cardKey===key)?base.find(card=>card.key==='default-director'):undefined);
+ if(!template)return slots;
+ const [picture,second,third]=slots;
+ const voice=third||second;
+ const matches=(s:DirectorSlot|undefined,label:string,kind:string,max:number)=>!!s&&s.label.trim()===label&&s.kinds.length===1&&s.kinds[0]===kind&&s.max===max;
+ if(![2,3].includes(slots.length)||!matches(picture,'图片','image',9)||picture.key!=='reference_1'||
+    !matches(voice,'声音','audio',3)||!['reference_2','reference_3'].includes(voice.key)||
+    (third&&(!matches(second,'角色','image',9)||second.key!=='character')))return slots;
+ return slots.map(s=>{
+   const current=template.slots.find(ref=>ref.label.trim()===s.label.trim()&&ref.kinds.includes(s.kinds[0]));
+   return current&&current.max>s.max?{...s,max:current.max}:s;
+ });
+}
+// The original built-in profile serialized the old platform limit as part of
+// every card. Upgrade that exact preset before hashing the effective catalog.
+// Custom cards, extra fields and individually constrained durations stay intact.
+function effectiveFields(key:string,fields:CommerceInputField[]){
+ const [language,duration,sound]=fields;
+ if(fields.length!==3||!base.some(c=>c.key===key)||language.id!=='spokenLanguage'||language.type!=='select'||
+    sound.id!=='generateAudio'||sound.type!=='boolean'||duration.id!=='scriptDuration'||duration.type!=='number'||
+    duration.title!=='脚本时长（秒）'||duration.description||!duration.required||duration.defaultValue!==DIRECTOR_SCRIPT_DEFAULT||
+    duration.validation?.min!==DIRECTOR_SCRIPT_MIN||![60,80].includes(duration.validation.max??0)||
+    Object.keys(duration.validation).length!==2)return fields;
+ return [language,{...duration,validation:{...duration.validation,max:DIRECTOR_SCRIPT_MAX}},sound];
+}
 function versioned(card:DirectorCard):DirectorCard{
- const stable={key:card.key,name:card.name,description:card.description,category:card.category,recommended:card.recommended,default:card.default===true,icon:card.icon,options:card.options,inputFields:card.inputFields||[],slots:card.slots.map(slot=>({...slot,kinds:[...slot.kinds]}))};
+ const stable={suppressedScenes:card.suppressedScenes,chatGuide:card.chatGuide,openingSuggestions:card.openingSuggestions,key:card.key,name:card.name,description:card.description,category:card.category,recommended:card.recommended,default:card.default===true,icon:card.icon,options:card.options,inputFields:card.inputFields||[],slots:card.slots.map(slot=>({...slot,kinds:[...slot.kinds]}))};
  return {...card,catalogVersion:createHash('sha256').update(JSON.stringify(stable)).digest('hex')};
 }
 const base=(observed.directors as DirectorCard[]).map(normalizeObservedCard).map(versioned);
@@ -36,9 +66,13 @@ function saveOverlay(o:DirectorOverlay){put(BUCKET,ID,OWNER,o);}
 export function directorCatalog(audience:'members'|'admin'='members'):DirectorCard[]{
  const published=currentPublishedCommerceConfiguration();
  if(published){
+ // A deliberately hidden, previously inherited scene must not reappear as a fallback.
+ const suppressedScenes=Object.entries(directorScenes).filter(([,spec])=>published.cards.some(card=>
+   card.stableKey===spec.cardKey&&card.executorType==='director'&&card.status==='published'&&
+   (card.display.visibility==='hidden'||(card.display.visibility==='admins'&&audience==='members')))).map(([task])=>task);
  return published.cards.filter(card=>card.executorType==='director'&&card.status==='published'&&
    (card.display.visibility==='members'||audience==='admin'&&card.display.visibility==='admins'))
-   .map(card=>{const value=publicCommerceCard(card);return versioned({key:value.key,name:value.name,description:value.description,category:value.category,recommended:value.recommended,default:value.key==='default-director',icon:value.icon,options:value.inputFields.filter(field=>field.type==='select').flatMap(field=>field.options||[]),inputFields:value.inputFields,sortOrder:value.sortOrder,slots:value.slots.map(slot=>({key:slot.key,label:slot.label,responsibility:slot.responsibility,min:slot.min,max:slot.max,kinds:slot.kinds,maxFileBytes:slot.maxFileBytes,minDurationSeconds:slot.minDurationSeconds,maxDurationSeconds:slot.maxDurationSeconds,cover:slot.cover}))});});
+   .map(card=>{const value=publicCommerceCard(card);return versioned({...(value.key==='default-director'&&suppressedScenes.length?{suppressedScenes}:{}),chatGuide:value.chatGuide,openingSuggestions:value.openingSuggestions,key:value.key,name:value.name,description:value.description,category:value.category,recommended:value.recommended,default:value.key==='default-director',icon:value.icon,options:value.inputFields.filter(field=>field.type==='select').flatMap(field=>field.options||[]),inputFields:effectiveFields(value.key,value.inputFields),sortOrder:value.sortOrder,slots:effectiveDirectorSlots(value.key,value.slots.map(slot=>({key:slot.key,label:slot.label,responsibility:slot.responsibility,min:slot.min,max:slot.max,kinds:slot.kinds,maxFileBytes:slot.maxFileBytes,minDurationSeconds:slot.minDurationSeconds,maxDurationSeconds:slot.maxDurationSeconds,cover:slot.cover})))});});
  }
  // Once the shared configuration authority is enabled, a missing published
  // release means there is no authoritative overlay. Keep drafting available
@@ -52,7 +86,10 @@ export function directorCatalog(audience:'members'|'admin'='members'):DirectorCa
 export function findDirectorCard(keyOrName:string):DirectorCard|undefined{
  const v=clean(keyOrName);
  const cards=directorCatalog();
- return cards.find(d=>d.key===v||d.name===v)||(v==='默认编导'?cards.find(d=>d.default):undefined);
+ const exact=cards.find(d=>d.key===v);
+ if(exact)return exact;
+ const named=cards.filter(d=>d.name===v);
+ return named.length===1?named[0]:v==='默认编导'?cards.find(d=>d.default):undefined;
 }
 export function directorOverlayReadonly():DirectorOverlay{return overlay();}
 

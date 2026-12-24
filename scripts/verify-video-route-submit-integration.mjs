@@ -57,7 +57,7 @@ class FixtureProviderAdmissionUnavailableError extends Error {
 class FixtureGaoruiProviderAssetError extends Error {}
 const report = { at: new Date().toISOString(), routeSha256: createHash('sha256').update(source).digest('hex'), actualAstBranches: true, realNetworkRequests: 0, databaseWrites: 0, cases: [] };
 function reset() {
-  Object.assign(state, { user: { id: 'fixture-owner', role: 'admin', is_active: true, status: 'active', session_id: 'fixture-session' }, staleJwtRole: 'admin', authDbError: false, signatureValid: true,
+  Object.assign(state, { deferred: [], user: { id: 'fixture-owner', role: 'admin', is_active: true, status: 'active', session_id: 'fixture-session' }, staleJwtRole: 'admin', authDbError: false, signatureValid: true,
     row: { id: 'vt_fixture', user_id: 'fixture-owner', request_fingerprint: 'fixture-fingerprint', status: 'pending', task_id_external: null },
     updateMode: 'ok', bindError: false, providerError: false, providerResult: { taskId: '', status: 'processing', submissionOutcome: 'unknown' },
     providerCalls: 0, bindCalls: 0, submissionFailureCalls: 0, admissionMode: 'available', admissionReleases: 0, healthCalls: [], updates: [], order: [], traces: [], dispatchReceipts: [], submissionReceipts: [],
@@ -94,6 +94,10 @@ assert.equal(typeof sanitizeVideoProviderDiagnostic, 'function');
 assert.equal(sanitizeVideoProviderDiagnostic('Actionable fixture failure https://fixture.invalid/result?token=private'),
   'Actionable fixture failure https://fixture.invalid/result');
 const common = {
+  req: new Request('http://127.0.0.1:5000/api/video/generate'),
+  after: callback => { state.deferred.push(callback); },
+  recordServerOperationPerformanceEventBestEffort: async event => { assert.equal(event.operation, 'video.submit'); },
+  nativeAiAdmissionFailure: error => { if (error?.name === 'ReferenceError') throw error; return null; },
   sanitizeVideoProviderDiagnostic,
   Request, Response, Headers, URL, Date, Error, Buffer, crypto: { randomUUID }, process: { env: { NODE_ENV: 'production' } }, console: { log() {}, warn() {}, error() {} },
   NextResponse: { json: (body, init) => Response.json(body, init) },
@@ -106,7 +110,9 @@ const common = {
   GaoruiProviderAssetError: FixtureGaoruiProviderAssetError,
   personAssetAdmission: { required: false },
   billing: { tokenQuote: undefined },
-  acquireProviderAdmission: async () => {
+  acquireProviderAdmission: async request => {
+    assert.equal(request.memberId, state.row.user_id); assert.equal(request.videoTask, state.row.id);
+    assert.equal(request.signal, common.req.signal);
     if (state.admissionMode === 'busy') throw new FixtureProviderAdmissionBusyError();
     if (state.admissionMode === 'unavailable') throw new FixtureProviderAdmissionUnavailableError();
     return { leaseId: 'fixture-admission', expiresAt: Date.now() + 60_000, release: async () => { state.admissionReleases++; } };
@@ -168,7 +174,7 @@ const submit = compile(`export async function run() { ${outerDeclarations}\ntoke
 const input = () => new Request('http://127.0.0.1:5000/api/video/generate', { headers: { Authorization: 'Bearer fixture-signature-input' } });
 async function test(name, run) {
   reset();
-  try { await run(); report.cases.push({ name, passed: true }); console.log('PASS ' + name); }
+  try { await run(); for (const callback of state.deferred) await callback(); report.cases.push({ name, passed: true }); console.log('PASS ' + name); }
   catch (error) { report.cases.push({ name, passed: false, errorType: error.name, message: String(error.message).slice(0, 300) }); console.log('FAIL ' + name + ': ' + String(error.message).slice(0, 300)); }
 }
 await test('current database demotion overrides old administrator JWT', async () => { state.user.role = 'student'; assert.equal((await auth(input())).effectiveRole, 'student'); assert.equal(state.providerCalls, 0); });
@@ -251,7 +257,22 @@ await test('explicit rejection without provider ID retains submission failure pa
   state.providerResult = { taskId: '', status: 'failed', error: 'Fixture rejection' }; const response = await submit();
   assert.equal(response.status, 502); assert.equal(state.bindCalls, 0); assert.equal(state.submissionFailureCalls, 1); assert.equal(state.healthCalls.length, 1);
 });
-await test('accepted async response does not await accounting or trace telemetry failures', async () => {
+await test('workspace acceptance returns the reserved task without a foreground provider submit', async () => {
+  const index = statements.findIndex(node => ts.isIfStatement(node) && node.expression.getText(tree) === 'workspacePayload');
+  assert.ok(index > bodyIndex && index < submitIndex);
+  const runner = compile(`export async function run() { ${statements[index].getText(tree)} }`, {
+    workspacePayload: 'sealed-fixture', channelConfig: { name: 'test' }, price: 1.25,
+    tokenPendingFinancials: {price: 0, reserved_amount: 1.25, billing_unit: 'token'},
+  }).run;
+  const response = await runner();
+  const body = await response.json();
+  assert.equal(response.status, 202);
+  assert.equal(body.status, 'queued'); assert.equal(body.processing_stage, 'queued');
+  assert.equal(body.task_id, state.row.id); assert.equal(body.business_task_id, state.row.id);
+  assert.equal(body.reserved_amount, 1.25); assert.equal(body.price, 0);
+  assert.equal(state.providerCalls, 0); assert.equal(state.deferred.length, 0);
+});
+await test('accepted async response defers accounting and does not log a success as a fault', async () => {
   const deferred = [];
   const warnings = [];
   const telemetryCalls = [];
@@ -262,7 +283,7 @@ await test('accepted async response does not await accounting or trace telemetry
     result: { contentUrl: 'https://fixture.invalid/content' }, model_id: 'pm_fixture', selectedModel: { name: 'Fixture model' }, price: 1.25,
     videoTiming: { target: 5, submit: 5 }, normalizedTiming: { timelineNormalized: false },
     recordVideoSubmission: async modelId => { telemetryCalls.push(['accounting', modelId]); throw new Error('FIXTURE_ACCOUNTING_FAILED'); },
-    writeVideoTrace: async event => { telemetryCalls.push(['trace', event.phase]); throw new Error('FIXTURE_TRACE_FAILED'); },
+    recordServerOperationPerformanceEventBestEffort: async event => { telemetryCalls.push(['fault', event.outcome]); },
     console: { log() {}, error() {}, warn: (...args) => warnings.push(args.map(String).join(' ')) },
   }).run;
   const response = await responseRunner();
@@ -270,8 +291,8 @@ await test('accepted async response does not await accounting or trace telemetry
   assert.equal(response.status, 200); assert.equal(body.task_id, 'provider-original');
   assert.deepEqual(telemetryCalls, []); assert.equal(deferred.length, 1, 'telemetry must wait until after the response lifecycle');
   await deferred[0]();
-  assert.deepEqual(telemetryCalls, [['accounting', 'fixture-channel'], ['trace', 'submitted']]);
-  assert.equal(warnings.length, 2); assert.match(warnings[0], /Accounting/); assert.match(warnings[1], /Trace/);
+  assert.deepEqual(telemetryCalls, [['accounting', 'fixture-channel']]);
+  assert.equal(warnings.length, 1); assert.match(warnings[0], /Accounting/);
 });
 report.passed = report.cases.every(item => item.passed);
 report.passedCount = report.cases.filter(item => item.passed).length;

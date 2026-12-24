@@ -61,7 +61,13 @@ check("the UI and public catalog use the same capability contract", () => {
   const adminToggle = readFileSync("src/components/admin/StoryboardPromptPushCapabilityToggle.tsx", "utf8");
   const publicStyle = readFileSync("src/lib/storyboard-director-public-output-style.ts", "utf8");
   assert.match(messageItem, /hasStoryboardPromptPushCapability|resolveAgentPromptPushTarget/);
-  assert.match(messageItem, /StructuredStoryboardHandoff/);
+  assert.match(messageItem, /<VideoPromptHandoff/);
+  assert.match(messageItem, /preferredTarget=\{promptPushTarget\}/);
+  const menu = readFileSync("src/components/chat/video-prompt-handoff.tsx", "utf8");
+  assert.match(menu, /<StructuredStoryboardHandoff/);
+  assert.match(menu, /推送到视频制作/);
+  assert.match(menu, /resolveAgentPromptPushTarget/);
+  assert.match(readFileSync("src/components/chat/structured-storyboard-handoff.tsx", "utf8"), /推送到分镜编排/);
   assert.match(messageContent, /hasStoryboardPromptPushCapability|resolveAgentPromptPushTarget/);
   assert.match(adminToggle, /提示词推送目标/);
   assert.match(adminToggle, /<option value="storyboard-workbench">分镜编排/);
@@ -151,6 +157,7 @@ async function verifyActualHandlers() {
     authorizeAgentFieldChanges: async () => null,
     categoryRequiresInternalAccess: async () => false,
     scheduleAutoAvatarForCreatedAgents: () => undefined,
+    schedulePromptSyncPush: () => undefined,
     getSupabaseClient: () => database, canonicalAgentModelBinding,
     AGENT_MODEL_BINDING_COLUMNS: ["id"], storeAvatarIfNeeded: async () => "", assertManagedCoverReference: async () => "",
     replacementSecret: () => undefined, normalizeAgentPresetFields: () => [],

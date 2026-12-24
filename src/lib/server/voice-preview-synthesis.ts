@@ -174,16 +174,10 @@ export async function previewSynthesizeWithModel(speakerId: string, text: string
 
 
 export async function synthesizeConfiguredVoicePreview(speakerId: string, previewText: string, apiKey: string) {
-    // 多模型自动重试策略（实测 2026-07-28 更新）：
-    // 根据音色类型动态排序 model+resource 组合：
-    //   - ICL 音色（ICL_/icl_/S_ 前缀）：优先 seed-icl-2.0
-    //   - saturn 旗舰音色：seed-tts-2.0-expressive → seed-tts-2.0-standard
-    //   - uranus 标准音色：seed-tts-2.0-expressive → seed-tts-2.0-standard
-    //   - 使用音色自带的 resourceId（如有）作为首选
-    // 策略：按音色类型智能排序 → 依次尝试直到成功
+    // 公开预设可能以 ICL_ 开头。目录匹配成功时只尝试合成产品。
     const voiceInfo = findVoiceBySpeakerId(speakerId);
     const voiceResourceId = voiceInfo?.resourceId;
-    const isICL = speakerId.startsWith('ICL_') || speakerId.startsWith('icl_') || speakerId.startsWith('S_');
+    const isICL = !voiceInfo && /^(?:ICL_|icl_|S_)/u.test(speakerId);
 
     // 构建重试列表：音色自带 resourceId 优先，然后按类型排序
     const modelOptions: { model: string; resourceId: string }[] = [];
@@ -201,7 +195,7 @@ export async function synthesizeConfiguredVoicePreview(speakerId: string, previe
       }
       modelOptions.push({ model: 'seed-tts-2.0-expressive', resourceId: 'seed-tts-2.0' });
       modelOptions.push({ model: 'seed-tts-2.0-standard', resourceId: 'seed-tts-2.0' });
-      modelOptions.push({ model: 'seed-icl-2.0', resourceId: 'seed-icl-2.0' });
+      if (!voiceInfo) modelOptions.push({ model: 'seed-icl-2.0', resourceId: 'seed-icl-2.0' });
     }
 
     // 去重（相同 model+resourceId 不重复尝试）

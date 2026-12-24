@@ -1,3 +1,4 @@
+import { videoTaskPercent } from "../src/lib/video-task-progress";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Production catch/snapshot functions run in an isolated VM with a narrow database fixture. */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -35,7 +36,7 @@ const statusFunction = fn("resolveOwnedVideoTaskStatus");
 const statusTry = statusFunction.body?.statements.find(ts.isTryStatement);
 assert.ok(statusTry?.catchClause, "Production provider catch missing");
 const catchCode = statusTry.catchClause.block.getText(statusSource);
-const snapshotCode = ["normalizeProviderProgress", "providerPollMessage", "persistProviderPollSnapshot", "readLocalVideoTaskSnapshot"].map(name => fn(name).getText(statusSource)).join("\n");
+const snapshotCode = ["providerPollMessage", "persistProviderPollSnapshot", "readLocalVideoTaskSnapshot"].map(name => fn(name).getText(statusSource)).join("\n");
 function statusFixture(error: Error, initialStatus = "pending", advanceProvider = true) {
   const row: Record<string, unknown> = { id: "fixture-internal-task", task_id_external: taskId, user_id: "fixture-owner", status: initialStatus,
     billing_state: "provider_submitted", price_charged: 0, billing_idempotency_key: "fixture-original-billing-key", provider_poll_failures: 2,
@@ -50,7 +51,7 @@ function statusFixture(error: Error, initialStatus = "pending", advanceProvider 
     return chain;
   } };
   const isolated = compile(`${snapshotCode}\nexport const executeCatch=async()=>${catchCode};\nexport const read=readLocalVideoTaskSnapshot;\nexport const persist=persistProviderPollSnapshot;`, {
-    err: error, advanceProvider, providerPollFailureContext: { supabase: db, taskIdInternal: row.id, priorFailures: 2 },
+    videoTaskPercent, err: error, advanceProvider, providerPollFailureContext: { supabase: db, taskIdInternal: row.id, priorFailures: 2 },
     classifyVideoProviderError, sanitizeVideoProviderDiagnostic, localVideoTaskFailureMessage,
     videoTerminalErrorResponse: () => null, NextResponse: { json: (body: unknown, init?: unknown) => ({ body, init }) },
     createVideoAccessUrl: async () => "/fixture-playback-ticket", canRetryVideoHistoryTask: () => false,

@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
+import * as progress from "../src/lib/video-task-progress";
+import { STORYBOARD_VIDEO_TASK_LABEL_PREFIX } from "../src/lib/storyboard-video-archive-policy";
 
 const output = ".codex-evidence/storyboard-delivery-audit-20261023/repair/manual-retry-projection";
 const paths = {
@@ -86,6 +88,8 @@ function fixture(rows: Record<string, any>[], options: { ledger?: any[]; ledgerE
     NextResponse: { json: (body: any, init?: any) => ({ status: init?.status || 200, json: async () => body }) },
     classifyVideoProviderError: () => ({ publicMessage: "generation failed", code: "VIDEO_PROVIDER_FAILED", retryable: true }),
     localVideoTaskFailureMessage: () => "", createVideoAccessUrl: async () => "/synthetic-ticket",
+    ...progress, STORYBOARD_VIDEO_TASK_LABEL_PREFIX, readShortDramaVideoBatches: async () => new Set(),
+    videoTaskHistoryCategory: (task: { task_label?: string }) => task.task_label?.startsWith(STORYBOARD_VIDEO_TASK_LABEL_PREFIX) ? "storyboard-workbench" : "video-production",
     publicModelDisplayName: () => "Synthetic video", toPublicModelId: () => "pm_synthetic", getVideoInputContract: () => ({ requiresSourceVideo: false }),
     supportsConfirmedVideoCancellation: () => false,
     parseVideoGenerationRequestSnapshot: (value: any) => { if (value.invalid) throw new Error("INVALID_SNAPSHOT"); return value; },
@@ -102,7 +106,7 @@ function fixture(rows: Record<string, any>[], options: { ledger?: any[]; ledgerE
     attachPlaybackAccessSafe: async (row: any) => row, attachDigitalHumanRetrySources: async (values: any[]) => values,
   };
   const history = compile(extract("history", ["mapTaskRow", "mapTaskRowWithManualRetry", "historySurface", "belongsToHistorySurface", "POLICY_FIELDS", "readHistoryPolicyRows", "getScopedHistory", "dedupeByCardIndex", "GET"]), base);
-  const status = compile(extract("status", ["normalizeProviderProgress", "readLocalVideoTaskSnapshot", "resolveOwnedVideoTaskStatus"]), base);
+  const status = compile(extract("status", ["readOwnedVideoStatusRow", "readLocalVideoTaskSnapshot", "resolveOwnedVideoTaskStatus"]), base);
   return { ...history, ...status, helper, logs, db };
 }
 const request = (query: string) => ({ url: `http://synthetic.invalid/api/video/history?${query}`, nextUrl: new URL(`http://synthetic.invalid/?${query}`) });
@@ -165,7 +169,7 @@ async function main() {
   await check("scoped-single-task-history-restores-original-card-after-refresh", async () => {
     const row = task(), f = fixture([row]);
     const page = await (await f.GET(request(`surface=storyboard-workbench&taskId=${row.id}`))).json();
-    const { hydrateRunVideoTasks } = compile(extract("main", ["hydrateRunVideoTasks"]), { normalizeRemoteVideoStatus: (status: string) => status });
+    const { hydrateRunVideoTasks } = compile(extract("main", ["matchStoryboardVideoTask","hydrateRunVideoTasks"]), { normalizeRemoteVideoStatus: (status: string) => status });
     const run = { id: "project-a", cards: [{ id: "card-a", order: 1, videoTaskId: row.id, videoStatus: "failed", videoRetryable: false, videoPrompt: "original video prompt", imageUrl: "object://synthetic-owned-image" }] };
     const restored = hydrateRunVideoTasks(run, page.tasks);
     assert.equal(restored.cards[0].videoRetryable, true); assert.equal(restored.cards[0].videoTaskId, row.id);

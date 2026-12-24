@@ -13,6 +13,14 @@ async function verify() {
   const prompt = (key:string, id:string) => ({id,promptKey:'director.'+key,version:1,name:key,content:'仅服务端可见 '+id});
   const route = (key:string) => ({operationId:'director.'+key,label:key,modelKind:'agent',version:1,primaryModelId:'fixture'});
   const session = (globalThis as unknown as {commerceConfigurationCache:{value:unknown;checkedAt:number;error?:string}}).commerceConfigurationCache;
+  const builtIn='ecommerce-function-demo';
+  const fields=[{id:'spokenLanguage',type:'select'},{id:'scriptDuration',type:'number',title:'脚本时长（秒）',required:true,defaultValue:15,validation:{min:4,max:60}},{id:'generateAudio',type:'boolean'}];
+  const limited=fields.map(f=>f.validation?{...f,validation:{min:4,max:30}}:f);
+  session.value={cards:[{...card(builtIn,'demo'),inputFields:fields},{...card('custom','c1'),inputFields:fields},{...card('default-director','d1'),inputFields:limited}]};
+  assert.equal(findDirectorCard(builtIn)?.inputFields?.[1].validation?.max,90);
+  assert.equal(findDirectorCard('custom')?.inputFields?.[1].validation?.max,60);
+  assert.equal(findDirectorCard('default-director')?.inputFields?.[1].validation?.max,30);
+  assert.equal(fields[1].validation?.max,60);
   session.value = {cards:[card('alpha','a1')],prompts:[prompt('alpha','a1')],routes:[route('alpha')]};
   session.checkedAt=Date.now();
   const [alpha]=await publicCommerceV2DirectorCatalog();

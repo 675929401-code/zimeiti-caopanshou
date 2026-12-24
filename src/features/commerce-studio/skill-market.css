@@ -4,16 +4,8 @@
 .cs-market-page button{font:inherit;cursor:pointer;color:inherit}
 .cs-market-page button:disabled{opacity:.48;cursor:default}
 .cs-market-layout{display:flex}
-.cs-market-side{box-sizing:border-box;flex:0 0 248px;background:#f9f9f9;padding:0 6px 12px;border-right:1px solid #e5e7eb;overflow:auto}
-.cs-market-side header,.cs-market-bar,.cs-market-bar nav,.cs-market-search,.cs-market-side button,.cs-market-bar button{display:flex;align-items:center}
-.cs-market-side header{height:52px;padding:0 10px;font-size:17px;font-weight:500;justify-content:space-between}
-.cs-market-side button,.cs-market-bar button,.cs-market-categories button,.cs-market-card button,.cs-market-detail button,.cs-connector-close{background:transparent;border:0}
-.cs-market-side header button{width:32px;justify-content:center}
-.cs-market-side>button{width:100%;height:36px;padding:0 10px;gap:8px;text-align:left;font-size:13px;border-radius:8px;margin:8px 0 0}
-.cs-market-side>button.selected,.cs-market-side>button:hover{background:#ebebeb}
-.cs-market-side h3{margin:20px 10px 4px;color:#727272;font-weight:500;font-size:12px}
-.cs-market-side>button.cs-market-thread{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin-top:0}
-.cs-market-side>button.cs-market-scene-back{color:#727272}
+.cs-market-bar,.cs-market-bar nav,.cs-market-search,.cs-market-bar button{display:flex;align-items:center}
+.cs-market-bar button,.cs-market-categories button,.cs-market-card button,.cs-market-detail button,.cs-connector-close{background:transparent;border:0}
 .cs-market-main{flex:1;display:flex;flex-direction:column}
 .cs-market-bar{box-sizing:border-box;height:52px;flex:none;gap:6px;padding:8px 16px}
 .cs-market-bar nav{gap:4px}
@@ -64,11 +56,6 @@
 .cs-market-metrics div{display:flex;flex-direction:column-reverse;gap:4px}
 .cs-market-metrics dd{margin:0;font-size:16px;line-height:24px;font-weight:600}
 .cs-market-metrics dt{font-size:13px;line-height:20px;color:#727272}
-.cs-market-more{margin-top:20px}
-.cs-market-more h3{margin:0;font-size:18px;line-height:28px}
-.cs-market-more p{font-size:14px;line-height:20px;background:#f9f9f9;border-radius:10px;margin:12px 0 0;padding:16px;color:#727272}
-.cs-connector-switch{width:30px;height:16px;border-radius:10px;background:#ccc;padding:2px}
-.cs-connector-switch:before{content:'';display:block;width:12px;height:12px;background:white;border-radius:50%}
 .cs-connector-close{position:absolute;top:16px;right:16px}
 .cs-market-page .cs-custom-connectors[open]{height:min(800px,calc(100dvh - 48px))}
 .cs-custom-connectors>p,.cs-service-dialog p{font-size:14px;color:#717171;line-height:24px}
@@ -86,12 +73,6 @@
 .cs-service-dialog p{margin:0;min-height:72px}
 .cs-service-dialog .cs-market-dark{margin-top:24px;min-width:68px;justify-content:center}
 .cs-service-dialog h2{margin:20px 0}
-.cs-market-page .cs-market-side header{padding-right:4px}
-.cs-market-page .cs-market-side header button{width:36px;height:36px;padding:0;justify-content:center}
-.cs-market-side>button+button:not(.cs-market-thread){margin-top:4px}
-.cs-market-page .cs-market-bar nav{gap:16px}
-.cs-market-page .cs-market-bar nav button:first-child{width:58px}
-.cs-market-page .cs-market-bar nav button:nth-child(2){width:74px}
 .cs-market-page .cs-market-bar button[form=cs-custom-connector-launch]{min-width:136px}
 .cs-market-page .cs-market-search input{height:20px;min-height:0;padding:0;border:0;box-shadow:none;line-height:20px}
 .cs-custom-connectors>h2+p{margin:4px 0 20px}
@@ -104,10 +85,71 @@
 .cs-custom-connectors .cs-connector-form footer button:first-child{width:52px;border:0;background:transparent}
 .cs-custom-connectors .cs-connector-form footer button:last-child{width:61px}
 .cs-custom-connectors .cs-market-empty{padding-top:64px}
-.cs-market-card:has(.cs-connector-switch) .cs-market-info{align-self:start;height:42px}
-.cs-market-card:has(.cs-connector-switch) .cs-market-action{width:36px;height:20px;min-height:0;padding:0}
-.cs-connector-switch{width:36px;height:20px}
-.cs-connector-switch:before{width:16px;height:16px}
-.cs-market-page .cs-market-bar .cs-market-dark:not([form]){min-width:107px}
-.cs-market-card:has(.cs-connector-switch) .cs-market-action{align-self:start;margin-top:14px}
 .cs-service-dialog .cs-market-dark{margin-top:32px}
+
+/* The tools library is separate from chat. Keep the title and filters in view. */
+.cs-market-page{--library-panel:#fff;--library-ink:#20232e;--library-sub:#626b7b;--library-line:#e4e7ed;--library-tint:#eff3ff;--library-accent:#3356c7;--library-bg:#f6f7fa}
+body[data-commerce-appearance=dark] .cs-market-page{--library-panel:#242529;--library-ink:#f6f6f7;--library-sub:#b6bac6;--library-line:#373a41;--library-tint:#293659;--library-accent:#afc5ff;--library-bg:#18191c}
+.cs-market-page .cs-market-main{min-width:0;color:var(--library-ink);background:var(--library-bg)}
+.cs-market-page .cs-market-bar{height:auto;padding:18px clamp(16px,3.6vw,68px);gap:14px;flex-wrap:wrap;background:var(--library-panel);border-bottom:1px solid var(--library-line)}
+.cs-market-bar h1{font-size:22px;font-weight:700;line-height:1.4;margin:0 12px 0 0}
+.cs-market-bar nav button,.cs-market-categories button{color:var(--library-sub)}
+.cs-market-page .cs-market-bar nav button[aria-pressed=true],.cs-market-page .cs-market-categories button[aria-pressed=true]{background:var(--library-tint);color:var(--library-accent);font-weight:600}
+.cs-market-page .cs-market-search{width:clamp(170px,18vw,330px);border-color:var(--library-line);color:var(--library-sub)}
+.cs-market-page .cs-market-search input{color:var(--library-ink)}
+.cs-market-page .cs-market-dark{border:0;background:#3356c7;color:white}
+.cs-market-page .cs-market-scroll{padding:0 clamp(16px,3.6vw,68px) 42px;scrollbar-width:thin}
+.cs-tool-index{max-width:1680px;margin:0 auto}
+.cs-tool-index .cs-market-categories{position:sticky;top:0;z-index:1;display:flex;align-items:center;flex-wrap:wrap;margin:0;padding:20px 0 16px;gap:6px;background:var(--library-bg)}
+.cs-market-categories select{font:inherit;font-size:13px;margin-left:auto;padding:7px 10px;color:var(--library-ink);background:var(--library-panel);border:1px solid var(--library-line);border-radius:8px}
+.cs-tool-index .cs-market-grid{grid-template-columns:repeat(auto-fill,minmax(min(289px,100%),1fr));gap:15px}
+.cs-tool-index .cs-market-card{background:var(--library-panel);border:1px solid var(--library-line);display:grid;grid-template-columns:auto 1fr auto;grid-template-rows:1fr auto;gap:12px 14px;align-items:start;border-radius:16px;padding:20px;transition:border-color .18s,box-shadow .18s}
+.cs-tool-index .cs-market-card:is(:hover,:focus-within){border-color:var(--library-accent);box-shadow:0 5px 16px #162d6310}
+.cs-tool-index .cs-market-info{grid-column:2/4;gap:5px;min-height:66px}
+.cs-tool-index .cs-market-info strong{font-size:16px;font-weight:620;line-height:22px;color:var(--library-ink)}
+.cs-tool-index .cs-market-info small{font-size:13px;color:var(--library-sub);line-height:20px}
+.cs-market-type{grid-column:1/3;font-size:12px;color:var(--library-sub);align-self:center}
+.cs-tool-index .cs-market-action{display:flex;justify-content:center;align-items:center;gap:5px;background:var(--library-tint);color:var(--library-accent);font-size:13px;font-weight:560;width:auto;padding:0 13px;height:32px}
+.cs-tool-index .cs-market-action[data-installed=true]{color:white;background:#355bc9}
+.cs-market-page button:focus-visible{outline:2px solid var(--library-accent);outline-offset:2px}
+.cs-market-search:focus-within{box-shadow:inset 0 -2px var(--library-accent)}
+.cs-tool-index .cs-market-empty button{background:none;border:0;color:var(--library-accent)}
+@media(max-width:1000px){.cs-market-page .cs-market-bar{gap:8px;padding-block:12px}.cs-market-bar nav{width:100%;order:4}.cs-market-page .cs-market-search{flex:1;min-width:125px}.cs-market-bar h1{font-size:18px;margin:0}.cs-market-bar button{padding:0 8px}.cs-tool-index .cs-market-categories{position:static;padding-block:12px}}
+
+/* Use the library palette inside top-layer dialogs as well as the list. */
+.cs-studio .cs-market-page dialog:is(.cs-skill-drawer,.cs-connector-dialog)[open]{
+  color:var(--library-ink);background:var(--library-panel);border-color:var(--library-line)
+}
+.cs-studio .cs-market-page :is(.cs-market-description,.cs-market-version,.cs-market-metrics dt,.cs-market-empty,.cs-custom-connectors>p,.cs-service-dialog p,.cs-connector-tools label){color:var(--library-sub)}
+.cs-market-page :is(.cs-market-metrics,.cs-connector-tools label,.cs-connector-form,.cs-connector-form button,.cs-connector-tools button){border-color:var(--library-line)}
+.cs-market-page .cs-skill-drawer:not(.cs-market-detail) header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}
+.cs-market-page .cs-skill-drawer:not(.cs-market-detail) h2{margin:0;font-size:20px}
+.cs-market-page .cs-skill-drawer:not(.cs-market-detail) header button{border:0;border-radius:8px;background:var(--library-bg);width:32px;height:32px;display:grid;place-items:center}
+.cs-market-page .cs-skill-drawer form button{justify-self:end;padding:10px 18px;border-radius:8px}
+.cs-market-page .cs-skill-drawer :is(form,label,input,textarea){min-width:0;max-width:100%}
+.cs-market-page .cs-skill-drawer textarea{resize:vertical;line-height:1.6}
+.cs-market-page .cs-market-detail-head>div{min-width:0;overflow-wrap:anywhere}
+.cs-market-page .cs-market-actions{flex-wrap:wrap}
+.cs-market-page .cs-market-actions>button:first-child{background:#3356c7;color:white}
+.cs-market-page .cs-market-detail>header button{color:var(--library-sub)}
+.cs-market-page .cs-market-actions button:not(:first-child){background:var(--library-bg);color:var(--library-ink)}
+.cs-market-page :is(.cs-connector-form,.cs-connector-record){background:var(--library-bg);overflow-wrap:anywhere}
+.cs-market-page .cs-custom-connectors .cs-connector-tools button{background:var(--library-bg);color:var(--library-ink)}
+.cs-market-page :is(.cs-connector-tools,.cs-market-search) input{background:transparent}
+.cs-market-page .cs-market-scroll>.cs-market-grid{margin-top:24px;grid-template-columns:repeat(auto-fill,minmax(min(336px,100%),1fr));gap:16px}
+.cs-market-page .cs-connector-card{background:var(--library-panel);border:1px solid var(--library-line);padding:18px}
+.cs-market-page .cs-connector-card .cs-market-action{width:auto;padding-inline:12px;background:var(--library-tint);color:var(--library-accent);font-size:13px}
+.cs-market-page .cs-connector-card .cs-market-info{gap:6px}
+.cs-market-page .cs-connector-card .cs-market-info span{color:var(--library-sub)}
+.cs-market-page .cs-connector-card .cs-market-info small{color:var(--library-sub);font-size:13px;line-height:20px}
+.cs-market-page .cs-connector-tools label:focus-within{box-shadow:inset 0 -2px var(--library-accent)}
+.cs-market-page :is(.cs-market-search,.cs-connector-tools label):focus-within input:focus-visible{outline:0}
+.cs-market-page .cs-market-empty button:hover{text-decoration:underline}
+@media(prefers-reduced-motion:reduce){
+  .cs-market-page .cs-market-card,.cs-market-page button,.cs-member-chat .cs-save-skill button{transition:none}
+}
+.commerce-root.cs-studio .cs-member-chat.cs-chat-empty .ca-chat-main .ca-chat-composer:has(.cs-save-skill){height:auto}
+.cs-member-chat .cs-save-skill{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 8px 10px;font-size:13px;color:#525f74}
+.cs-member-chat .cs-save-skill button{flex:none;border:0;padding:7px 12px;background:#3356c7;color:white;border-radius:8px;cursor:pointer}
+body[data-commerce-appearance=dark] .cs-member-chat .ca-chat-composer:has(.cs-save-skill){background:var(--commerce-night-surface);border-color:var(--account-line)}
+body[data-commerce-appearance=dark] .cs-member-chat .cs-save-skill{color:var(--account-text)}

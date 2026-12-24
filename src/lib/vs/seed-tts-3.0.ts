@@ -94,6 +94,50 @@ export async function readTts3Audio(stream: ReadableStream<Uint8Array>, format: 
   };
 }
 
+// Keep only documented failure categories. Provider bodies can contain account information.
+const accessErrors = new Set([
+  'model_access_denied', 'voice_access_denied', 'insufficient_permissions', 'forbidden',
+  'authorization_error', 'invalid_api_key', 'missing_api_key', 'invalid_authorization_header', 'unauthorized',
+]);
+
+async function tts3FailureCategory(response: Response): Promise<string> {
+  if (![401, 403].includes(response.status) || !response.body) {
+    await response.body?.cancel().catch(() => {});
+    return '';
+  }
+  const reader = response.body.getReader();
+  try {
+    const decoder = new TextDecoder();
+    let text = '';
+    while (text.length < 8192) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value.byteLength > 16384) return '';
+      text += decoder.decode(value, { stream: true });
+    }
+    const data = JSON.parse(text + decoder.decode());
+    const message = String(data.error?.message ?? data.message ?? '').slice(0, 1024);
+    if (response.status === 403 && (data.error?.code ?? data.code) === 'forbidden') {
+      if (/not (?:yet )?(?:opened|enabled|activated|subscribed)|未开通|未激活/iu.test(message)) return '_SERVICE_NOT_ENABLED';
+      if (/project|项目/iu.test(message)) return '_PROJECT_FORBIDDEN';
+      if (/region|country|地区|地域/iu.test(message)) return '_REGION_FORBIDDEN';
+      if (/voice|speaker|音色/iu.test(message)) return '_VOICE_ACCESS_DENIED';
+      if (/model|模型/iu.test(message)) return '_MODEL_ACCESS_DENIED';
+      if (/\bip\b|白名单/iu.test(message)) return '_NETWORK_FORBIDDEN';
+      if (/balance|overdue|arrears|欠费|余额/iu.test(message)) return '_BALANCE_FORBIDDEN';
+    }
+    for (const item of [data.error?.code, data.code, data.error?.type, data.type]) {
+      if (typeof item === 'string' && accessErrors.has(item.toLowerCase())) return '_' + item.toUpperCase();
+    }
+  } catch {
+    // The status alone is still useful for non-JSON errors.
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  return '';
+}
+
 export async function synthesizeTts3(input: Tts3Input, key: string, request: typeof fetch = fetch) {
   return withVoiceProviderSlot(key, async () => {
     const requestId = randomUUID();
@@ -114,8 +158,11 @@ export async function synthesizeTts3(input: Tts3Input, key: string, request: typ
       }),
     });
     if (!response.ok || !response.body) {
-      await response.body?.cancel().catch(() => {});
-      throw new Error('TTS3_HTTP_' + response.status);
+      const reason = 'TTS3_HTTP_' + response.status + await tts3FailureCategory(response);
+      const upstreamLog = response.headers.get('X-Tt-Logid') || '';
+      console.error('[voice-tts3] provider rejected request', { requestId, reason,
+        logId: /^[a-z0-9_-]{12,96}$/iu.test(upstreamLog) ? upstreamLog : undefined });
+      throw new Error(reason);
     }
     return { ...await readTts3Audio(response.body, input.format), logId: requestId };
   });

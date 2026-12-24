@@ -194,6 +194,8 @@ export function adminSkillSourceRequested(searchParams?: URLSearchParams): boole
 }
 
 export interface AdminAccessClientState {
+  cardEditExpiresAt?:string|null;
+  localEngineering?: { available: boolean; active: boolean };
   access: {
     authorityStatus: string;
     integrityValid: boolean;
@@ -467,6 +469,7 @@ export function adminRequirementForRequest(
       operation: `command_center_${view}`,
     };
   }
+  if (pathname === "/api/admin/storyboard-delivery" && !write) return { permission: "logs.view", requireStepUp: false, operation: "storyboard_delivery_read" };
   if (pathname === "/api/admin/external-site-monitor") return { permission: "logs.view", requireStepUp: false, operation: "external_site_monitor_read" };
   if (pathname === "/api/admin/runtime-telemetry") return { permission: "logs.view", requireStepUp: false, operation: "runtime_telemetry_read" };
   if (pathname === "/api/admin/product-usage" && !write) return { permission: "members.view", requireStepUp: false, operation: "product_usage_analytics_read" };

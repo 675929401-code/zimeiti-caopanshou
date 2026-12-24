@@ -477,9 +477,9 @@ html[data-theme="crystal-aurora"] .marketplace-depth {
  * render outside the administration DOM subtree. */
 .admin-light-shell[data-admin-theme="soft-white"],
 body[data-admin-surface-active="true"] {
-  --admin-ui-accent: #255a9e;
-  --admin-ui-selection: #e7f0fc;
-  --admin-ui-focus: #346db8;
+  --admin-ui-accent: #0664ca;
+  --admin-ui-selection: #e8f1ff;
+  --admin-ui-focus: #0664ca;
 }
 
 .admin-light-shell[data-admin-theme="soft-white"],
@@ -501,37 +501,39 @@ body[data-admin-surface-active="true"] :is(
   [data-sonner-toaster]
 ) {
   color-scheme: light;
-  --background: #f5f8fd;
-  --foreground: #1b2732;
+  --background: #f6f6f8;
+  --brand: var(--admin-ui-accent);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --foreground: #1d1d20;
   --card: #ffffff;
-  --card-foreground: #1b2732;
+  --card-foreground: #1d1d20;
   --popover: #ffffff;
-  --popover-foreground: #1b2732;
+  --popover-foreground: #1d1d20;
   --primary: var(--admin-ui-accent);
   --primary-foreground: #ffffff;
-  --secondary: #eef1f4;
-  --secondary-foreground: #465561;
-  --muted: #f4f6f8;
-  --muted-foreground: #566571;
+  --secondary: #eaeaf0;
+  --secondary-foreground: #454850;
+  --muted: #f3f3f6;
+  --muted-foreground: #595d67;
   --accent: var(--admin-ui-selection);
   --accent-foreground: var(--admin-ui-accent);
   --destructive: #b42318;
-  --border: #dce6f2;
-  --input: #b9c9df;
+  --border: #e0e1e6;
+  --input: #c9cbd2;
   --ring: var(--admin-ui-focus);
   --sidebar: #ffffff;
-  --sidebar-foreground: #50606c;
-  --sidebar-border: #e0eaf5;
+  --sidebar-foreground: #444751;
+  --sidebar-border: #e3e4e8;
   --sidebar-accent: var(--admin-ui-selection);
   --sidebar-accent-foreground: var(--admin-ui-accent);
   --sidebar-primary: var(--admin-ui-accent);
   --sidebar-primary-foreground: #ffffff;
-  --font-title-color: #1b2732;
-  --font-body-color: #465561;
-  --font-aux-color: #566571;
-  --scrollbar-track: #f2f4f6;
-  --scrollbar-thumb: #c8d1d9;
-  --scrollbar-thumb-hover: #a2b0bc;
+  --font-title-color: #1d1d20;
+  --font-body-color: #454850;
+  --font-aux-color: #595d67;
+  --scrollbar-track: #f6f6f8;
+  --scrollbar-thumb: #cccdd3;
+  --scrollbar-thumb-hover: #a3a4ac;
   --chart-1: var(--admin-ui-accent);
   --chart-2: #356b86;
   --chart-3: #677f43;
@@ -544,9 +546,7 @@ body[data-admin-surface-active="true"] :is(
 html body .admin-light-shell[data-admin-theme="soft-white"] {
   color: var(--foreground) !important;
   background-color: var(--background) !important;
-  background-image:
-    radial-gradient(ellipse at 18% 0%, #eaf2fc 0%, transparent 53%),
-    radial-gradient(ellipse at 98% 100%, #edf3fc 0%, transparent 62%) !important;
+  background-image: none !important;
 }
 
 .admin-light-shell[data-admin-theme="soft-white"] > header {
@@ -566,7 +566,7 @@ html body .admin-light-shell[data-admin-theme="soft-white"] {
 }
 
 .admin-light-shell[data-admin-theme="soft-white"] main {
-  background-color: transparent;
+  background-color: var(--background);
 }
 
 .admin-light-shell[data-admin-theme="soft-white"] :where(
@@ -629,18 +629,6 @@ body[data-admin-surface-active="true"] :is(
 ) {
   border-color: var(--border) !important;
 }
-
-.admin-light-shell[data-admin-theme="soft-white"] aside button[aria-current="page"] {
-  color: var(--primary) !important;
-  background: var(--admin-ui-selection) !important;
-  box-shadow: inset 2px 0 var(--primary);
-}
-
-.admin-light-shell[data-admin-theme="soft-white"] aside button:not([aria-current="page"]):hover {
-  color: var(--foreground) !important;
-  background: color-mix(in srgb, var(--primary) 7%, var(--card)) !important;
-}
-
 
 /* Tailwind dark variants key off the outer html element. Neutralize the
  * finite set used by administration modules so an OS/public dark mode cannot

@@ -1,6 +1,6 @@
 .dock {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(238px, .32fr);
+  grid-template-columns: minmax(238px, .32fr) minmax(0, 1fr);
   gap: clamp(16px, 2.2vw, 30px);
   align-items: stretch;
   margin-bottom: 10px;

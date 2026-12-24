@@ -1,0 +1,82 @@
+.app-shell[data-square] .promos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sq-gap)}
+.app-shell[data-square] .poster{display:block;position:relative;border-radius:17px;isolation:isolate;overflow:hidden;min-width:0;height:clamp(148px,14.3cqw,225px);text-align:left;container:poster / inline-size;--tone:#225ae4;background:#e9f1ff;box-shadow:inset 0 0 0 1px #2e57980a}
+.app-shell[data-square] .poster:hover{box-shadow:inset 0 0 0 1px #28499214,0 5px 14px #142d570d}
+.app-shell[data-square] .poster-copy{display:flex;align-items:flex-start;justify-content:center;position:relative;z-index:1;height:100%;padding-left:clamp(17px,6.5cqw,40px);pointer-events:none}
+.app-shell[data-square] .poster-copy{flex-direction:column}
+
+@container poster (min-width:520px){
+ .app-shell[data-square] .poster .poster-copy strong{font-size:33px}
+ .app-shell[data-square] .poster .duo{right:9%;aspect-ratio:1.25}
+ .app-shell[data-square] .poster .mic-art{right:2%}
+}
+.app-shell[data-square] .poster-copy strong{font-size:clamp(21px,6.8cqw,34px);line-height:1.25;letter-spacing:-.65px;color:#162747}
+.app-shell[data-square] .poster-copy>span{color:#425978;font-size:clamp(12px,3.73cqw,17px);line-height:1.5;margin-top:8px;white-space:nowrap}
+.app-shell[data-square] .poster-copy b{display:inline-flex;align-items:center;gap:7px;margin-top:clamp(15px,5.6cqw,27px);font-size:clamp(13px,3.65cqw,16px);font-weight:600;color:var(--tone);line-height:1.3;height:clamp(31px,9cqw,39px)}
+.app-shell[data-square] .poster-copy b svg.ic{width:17px;height:17px;transition:transform .18s var(--sq-glide);stroke-width:2.1}
+.app-shell[data-square] .pos-board{background:linear-gradient(115deg,#e9f3ff,#dae9ff 64%,#cbdcff)}
+.app-shell[data-square] .pos-board .poster-copy b{background:linear-gradient(120deg,#316efa,#245bea);height:clamp(31px,9cqw,39px);border-radius:9px;padding:0 14px;color:white;box-shadow:0 4px 10px #215df51c}
+.app-shell[data-square] :is(.slate-art,.mic-art,.scene,.duo){position:absolute;pointer-events:none;transition:transform .29s var(--sq-glide)}
+.app-shell[data-square] .slate-art{height:102%;width:63%;right:0;top:0;overflow:visible;mask-image:linear-gradient(90deg,transparent,#000 23%)}
+.app-shell[data-square] .pos-voice{background:linear-gradient(115deg,#e3f9fa,#d4f4f5 52%,#b8eff2);--tone:#006f80}
+.app-shell[data-square] .mic-art{width:57%;height:104%;top:-1%;right:0}
+.app-shell[data-square] .pos-clone{background:radial-gradient(ellipse at 76% 44%,#fffcf7 0,transparent 41%),linear-gradient(116deg,#fff2e8,#ffe9d9 53%,#ffd7c1);--tone:#a94413}
+.app-shell[data-square] .pos-clone .poster-copy strong{color:#432d2a}
+.app-shell[data-square] .pos-clone .poster-copy>span{color:#765346}
+.app-shell[data-square] .pos-voice .poster-copy strong{color:#0e394b}
+.app-shell[data-square] .pos-voice .poster-copy>span{color:#38616e}
+.app-shell[data-square] .duo{height:78%;aspect-ratio:1.08;max-width:43%;right:6%;top:10%;isolation:isolate}
+.app-shell[data-square] .still{position:absolute;display:block;height:88%;width:54%;border:3px solid #fff;overflow:hidden;border-radius:11px;box-shadow:0 6px 14px #91381329,0 2px 3px #501d1912;transform:rotate(-10deg);top:3%;left:2%}
+.app-shell[data-square] .still:nth-child(2){transform:rotate(9deg);top:10%;left:49%}
+.app-shell[data-square] .still img{width:100%;height:100%;object-fit:cover;object-position:1% center}
+.app-shell[data-square] .still:nth-child(2) img{object-position:97% center}
+.app-shell[data-square] .transfer{display:grid;place-items:center;position:absolute;left:51%;top:54%;transform:translate(-50%,-50%);height:24%;aspect-ratio:1;border-radius:100%;background:#fff;color:#e56c35;box-shadow:0 3px 10px #8139112e}
+.app-shell[data-square] .transfer svg.ic{width:60%;height:60%;stroke-width:2.5}
+.app-shell[data-square] .photo-poster{background:#10172b}
+.app-shell[data-square] .scene{inset:0;width:100%;height:100%;object-fit:cover}
+.app-shell[data-square] .photo-poster:after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,#0b142ae8 0%,#101d34ae 40%,transparent 89%)}
+.app-shell[data-square] .photo-poster .poster-copy>*{color:white}
+@media(prefers-reduced-motion:no-preference){
+ .app-shell[data-square] .poster:hover .poster-copy b svg.ic{transform:translateX(3px)}
+ .app-shell[data-square] .poster:hover :is(.mic-art,.duo,.scene){transform:scale(1.035)}
+}
+@container poster (max-width:284px){
+ .app-shell[data-square] .poster-copy strong{font-size:20px}
+ .app-shell[data-square] .poster-copy>span{display:none}
+ .app-shell[data-square] .poster-copy b{margin-top:16px}
+ .app-shell[data-square] .pos-board .poster-copy b{padding:0 9px}
+ .app-shell[data-square] .duo{height:70%;top:15%}
+}
+@container poster (min-width:285px) and (max-width:324px){
+ .app-shell[data-square] .poster-copy{padding-left:16px}
+ .app-shell[data-square] .poster-copy>span{font-size:11.5px}
+ .app-shell[data-square] .duo{height:70%;top:14%;max-width:40%}
+}
+@container poster (max-width:230px){
+ .app-shell[data-square] .poster-copy strong{font-size:17px}
+ .app-shell[data-square] .poster-copy b{font-size:12px;gap:3px}
+ .app-shell[data-square] .pos-board .poster-copy b{padding:0 6px}
+ .app-shell[data-square] .slate-art{width:56%;right:0}
+ .app-shell[data-square] .mic-art{width:49%;right:0}
+ .app-shell[data-square] .duo{max-width:43%;right:4%}
+ .app-shell[data-square] .still{border-width:2px;border-radius:7px}
+}
+
+html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .poster {
+  box-shadow:inset 0 0 0 1px #c5eaff2e,inset 0 1px #ffffff0f;
+}
+html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .pos-board {
+  background:radial-gradient(ellipse at 74% 49%,#497def88,transparent 58%),linear-gradient(112deg,#183655,#233d74 63%,#364b88);
+}
+html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .pos-clone {
+  background:radial-gradient(ellipse at 72% 50%,#bd744e63,transparent 65%),linear-gradient(120deg,#392b41,#563849 62%,#724248);
+  --tone:#ffc195;
+}
+html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .pos-voice {
+  background:radial-gradient(ellipse at 73% 52%,#16b4be55,transparent 64%),linear-gradient(115deg,#0e3549,#104d61 68%,#126471);
+  --tone:#90f6f6;
+}
+html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .poster .poster-copy strong {color:#fff}
+html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .poster .poster-copy>span {color:#e4f1fc}
+html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .pos-board .poster-copy b {
+  background:var(--night-signal);color:var(--night-on-accent);box-shadow:inset 0 1px #ffffff4a,0 3px 14px #071d4b38;
+}
