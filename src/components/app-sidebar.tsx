@@ -576,7 +576,7 @@ export function AppSidebar({ square, compact = false, isMobile, phoneDrawer = fa
             </div>
           ) : (
             <div className="sidebar-conv-list">
-              {/* 🔒 侧边栏对话列表 — 锁定区域，禁止修改布局/间距/字号 */}
+              {/* 广场与对话页共用历史列表。保留原有行高与头像尺寸。 */}
             {visibleConversations.map((conv, index) => {
               // 从 agents 列表同步获取最新的智能体信息
               // 优先按 id 查找，回退按 botId 查找（处理 chat/route 存储 Coze botId 的情况）
@@ -590,6 +590,8 @@ export function AppSidebar({ square, compact = false, isMobile, phoneDrawer = fa
               // 格式化时间
               const timeStr = formatConversationTime(conv.updatedAt || conv.createdAt);
               const title = square ? conversationTitle(conv) : agentName;
+              const summary = title === agentName ? conv.lastMessage?.trim() || "新对话" : title;
+              const label = square ? `${agentName} · ${summary}` : agentName;
               const group = dateGroup(conv.updatedAt || conv.createdAt);
               const previous = visibleConversations[index - 1];
               return (
@@ -597,8 +599,8 @@ export function AppSidebar({ square, compact = false, isMobile, phoneDrawer = fa
                 {square && (!previous || group !== dateGroup(previous.updatedAt || previous.createdAt)) && <div className="sq-day">{group}</div>}
                 <div className={`sidebar-conv-item${isActive ? " active" : ""}`}>
                   <button type="button"
-                    title={square ? title : undefined}
-                    aria-label={`打开对话：${title}${hasDraft ? "，有草稿" : ""}，${timeStr}`}
+                    title={square ? label : undefined}
+                    aria-label={`打开对话：${label}${hasDraft ? "，有草稿" : ""}，${timeStr}`}
                     aria-current={isActive ? "true" : undefined}
                     className="absolute inset-0 z-[1] cursor-pointer rounded-[inherit] focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
                     onClick={() => handleSelectConversation(conv.id)} />
@@ -607,7 +609,7 @@ export function AppSidebar({ square, compact = false, isMobile, phoneDrawer = fa
                     type="button"
                     onClick={() => setRemoval({ id: conv.id, name: title, owner: composerDraftsRef })}
                     title="删除对话"
-                    aria-label={`删除对话：${title}`}>
+                    aria-label={`删除对话：${label}`}>
                     <svg className="sidebar-conv-delete-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
                     </svg>
@@ -651,10 +653,14 @@ export function AppSidebar({ square, compact = false, isMobile, phoneDrawer = fa
                       </>
                     )}
                   </Avatar>
-                  {/* 智能体名称 + 时间：right 模式时间右对齐对称，below 模式时间居名称下方 */}
+                  {/* 第一行保留智能体和时间，下一行展示当前对话摘要。 */}
                   <span className="sidebar-conv-text">
-                    <span className="sidebar-conv-name" title={title} style={{ fontSize: "clamp(13px, calc(14px * var(--sidebar-scale, 1)), 17px)" }}>{hasDraft && <span className="mr-1 text-[var(--primary)]">草稿</span>}{title}</span>
-                    {square && <span className="sq-subject">{agentName}</span>}
+                    <span className="sidebar-conv-name" title={agentName} style={{ fontSize: "clamp(13px, calc(14px * var(--sidebar-scale, 1)), 17px)" }}>{!square && hasDraft && <span className="mr-1 text-[var(--primary)]">草稿</span>}{agentName}</span>
+                    {square && (
+                      <span className="sq-subject" title={summary}>
+                        {hasDraft && <span className="mr-1 text-[var(--primary)]">草稿</span>}{summary}
+                      </span>
+                    )}
                     {timeStr && (
                       <span className="sidebar-conv-time" title={new Date(conv.updatedAt || conv.createdAt || 0).toLocaleString("zh-CN")} style={{ fontSize: "clamp(10px, calc(11px * var(--sidebar-scale, 1)), 13px)" }}>{timeStr}</span>
                     )}
@@ -665,7 +671,7 @@ export function AppSidebar({ square, compact = false, isMobile, phoneDrawer = fa
             })}
             </div>
           )}
-          {/* 🔒 侧边栏对话列表 — 锁定区域结束 */}
+
       </div>
 
       </HistoryDock>
