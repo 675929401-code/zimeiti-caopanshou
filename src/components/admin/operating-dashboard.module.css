@@ -248,4 +248,3 @@
 .signals button { color: var(--admin-ui-accent, #1264b9); margin-inline-start: auto; font-weight: 550; }
 .signals button:hover { text-decoration: underline; }
 .signals [data-warning] { color: #a13724; font-weight: 600; }
-
