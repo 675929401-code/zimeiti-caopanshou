@@ -163,7 +163,11 @@ async function main() {
     assert.ok(shortcuts.some((item) => item.link_value === route && item.is_active), `missing default shortcut ${route}`);
   }
   assert.ok(!isListedShortcut({ title: "作品历史", link_value: "/media-history" }), "retired media-history shortcut must be filtered");
-  assert.match(sidebar, /fetch\("\/api\/shortcuts"/u, "sidebar must consume the published shortcuts");
+  const shortcutsHook = source("src/components/application-shortcuts.ts");
+  assert.match(sidebar, /useApplicationShortcuts\(grantedFeatureKeys, memberPermission\.status === "ready", memberPermission\.navigationMenu\)/u);
+  assert.match(shortcutsHook, /fetch\("\/api\/shortcuts", \{ cache: "no-store", signal: controller\.signal \}\)/u);
+  assert.match(shortcutsHook, /if \(request !== controller\) return;[\s\S]*?setResponse\(\{ scope, items: data\.shortcuts \}\)/u);
+  assert.match(sidebar, /visibleShortcuts\.map\(/u, "sidebar must render the permission-filtered shortcuts");
   assert.match(source("src/app/media-history/page.tsx"), /MediaHistoryWorkspace/u, "dedicated work history route must remain available");
 
   const appContext = source("src/contexts/app-context.tsx");

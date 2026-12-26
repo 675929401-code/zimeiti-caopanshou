@@ -1,3 +1,4 @@
+import * as depthDirection from '../src/commerce/shared/depth-direction';
 import assert from 'node:assert/strict';
 import * as crypto from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -37,6 +38,7 @@ const model:Model={id:'model',kind:'video',source:'main',modelName:'wan3.0-video
 let current=structuredClone(original) as unknown as schema.DepthSession;
 let assist=structuredClone(linked),quote:DepthQuote|undefined,changeDuringQuote=false,orders=0;
 const modules:Record<string,unknown>={
+ 'depth-direction':depthDirection,
  'node:crypto':crypto,'depth-shot-timing':timing,'depth-video-clone-schema':schema,'depth-reference-mentions':mentions,
  store:{transaction:(fn:()=>unknown)=>fn(),get:(bucket:string,id:string,who:string)=>{
    const row=bucket==='depth-video-clones'?current:bucket==='prompt-assists'?assist:quote;

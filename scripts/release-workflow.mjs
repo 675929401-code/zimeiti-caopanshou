@@ -1436,11 +1436,23 @@ function syncSnapshot() {
     deleted,
     unchanged: nextManifest.files.length - added.length - updated.length,
     nextSourceFingerprint: nextManifest.sourceFingerprint,
+    scope: "managed-source-only",
+    configurationPublished: false,
+    productionFilesDeleted: false,
+    separateChecks: ["agent-prompts", "models", "workspaces", "commerce", "site-settings", "public-assets", "migrations"],
+    planSha256: sha256Buffer(Buffer.from(JSON.stringify({
+      project: policy.projectId, destination: outputRoot, before: previousManifest.sourceFingerprint,
+      after: nextManifest.sourceFingerprint, added, updated,
+      deleted: deleted.map(name => [name, previousByPath.get(name)?.sha256]),
+    }))),
   };
   console.log(JSON.stringify(plan, null, 2));
   if (options.get("--apply") !== "1") {
-    console.log("PLAN ONLY: pass --apply after reviewing this bounded file list.");
+    console.log("PLAN ONLY: after review pass --apply --expected-plan-sha256 " + plan.planSha256);
     return;
+  }
+  if ((deleted.length || options.has("--expected-plan-sha256")) && options.get("--expected-plan-sha256") !== plan.planSha256) {
+    stop("Source sync changed or removal plan not pinned. Review the current plan before applying.", 2);
   }
 
   const sourceByPath = new Map(source.files.map((file) => [file.path, file]));

@@ -101,7 +101,7 @@ async function editAgentBinding(page, agentName, modelId) {
   await selector.waitFor({ state: "visible", timeout: 20_000 });
   await selector.selectOption(modelId);
   await page.getByRole("button", { name: "保存修改", exact: true }).click();
-  await page.getByText("智能体更新成功", { exact: true }).waitFor({ state: "visible", timeout: 20_000 });
+  await page.getByText(/^(智能体已保存到本地，尚未发布到正式站|智能体更新成功)$/u).waitFor({ state: "visible", timeout: 20_000 });
   await selector.waitFor({ state: "hidden", timeout: 20_000 });
 }
 

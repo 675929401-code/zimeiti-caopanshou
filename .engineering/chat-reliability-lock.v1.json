@@ -3,6 +3,7 @@
   "locked": true,
   "createdAt": "2026-10-29T10:43:38.934Z",
   "approval": {
+    "reviewedLayoutHeaders20261226": "Owner approved the reliability plan including the layout credential fix. Reviewed the two app-context changes against R003283. Layout PUT and DELETE keep Authorization and omit the extra body or query credential. No change to chat, member rights, messaging, recovery or billing. Session isolation, layout and stream contract checks passed.",
     "reviewedOutputDockAc474822": "Owner requested a fixed live three-dot indicator and one-click return to the latest output. Reviewed chat-view, message-item, transcript-follow and the scoped scroll stylesheet. Activity is tied to the current local stream or a confirmed running background reply. Reading position controls the arrow independently. Combined the two notices for a locally stopped but still running reply. Ten offline contracts and type checking passed. No send, provider, billing, recovery protocol, code copy or transfer changes.",
     "reviewedLiveReadingD07730fd": "Owner requested live code and transcript tracking, centered wave locator, manual reading and restoration, plus clear stop and history behavior. Reviewed chat-view, app-context and the scoped scroll stylesheet, adding the separate transcript controller to the protected files. Only the original owner history is rechecked. No model resend, billing mutation or provider replay. Verified offline scroll, submitted outcomes, loop isolation, streaming and presentation contracts.",
     "reviewedMeasuredDirectorPreview50ab106c": "Owner requested immediate high-energy card text instead of a counter until settlement. Only public answer deltas on the server-selected measured director path use the existing preview protocol. Final replay, receipt, history, disconnect and prompt safeguards retained. Reviewed handle-stream and app-context changes. Verified with the original 5935 text fragments and blocked settlement, no repaint or duplication, distinct protected and unrelated requests, stopped readers, supplier errors and failed settlement. Local scope only.",
@@ -131,7 +132,7 @@
     },
     {
       "path": "src/contexts/app-context.tsx",
-      "sha256": "b7d8f17c0ed6fa0a2ae0af16c13719ec794b4ae20113e717887dc3fbfc0c02fc"
+      "sha256": "7c14be64d3998e9709674c05c85fc8bccef2848d784e9424e36d161e16a6a1af"
     },
     {
       "path": "src/contexts/chat-utils.ts",

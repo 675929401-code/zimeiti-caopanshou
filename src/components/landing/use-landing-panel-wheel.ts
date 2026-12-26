@@ -13,12 +13,11 @@ function childCanScroll(target: Element, root: HTMLElement, direction: number) {
   return false;
 }
 
-export function useLandingPanelWheel(homeRef: RefObject<HTMLDivElement | null>, paused: boolean) {
+export function useLandingPanelWheel(homeRef: RefObject<HTMLDivElement | null>, paused: boolean, motionEnabled: boolean) {
   useEffect(() => {
     const home = homeRef.current;
     if (!home || paused) return;
 
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const panels = [...home.querySelectorAll<HTMLElement>("main > [data-swh-panel]")];
     const header = home.querySelector("header");
     let lastWheelAt = -Infinity;
@@ -64,7 +63,7 @@ export function useLandingPanelWheel(homeRef: RefObject<HTMLDivElement | null>, 
 
       turned = true;
       blockedUntil = now + TRAVEL_LOCK_MS;
-      const behavior = reduced.matches ? "instant" : "smooth";
+      const behavior = motionEnabled ? "smooth" : "instant";
       // At high zoom, let readers finish the current panel before leaving it.
       if (remaining > 2) {
         home.scrollBy({ top: direction * Math.min(remaining, viewport.bottom - viewportTop), behavior });
@@ -79,5 +78,5 @@ export function useLandingPanelWheel(homeRef: RefObject<HTMLDivElement | null>, 
       home.removeEventListener("wheel", onWheel);
       home.removeEventListener("scrollend", settled);
     };
-  }, [homeRef, paused]);
+  }, [homeRef, paused, motionEnabled]);
 }

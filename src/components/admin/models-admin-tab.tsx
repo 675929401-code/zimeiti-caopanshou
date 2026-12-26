@@ -43,6 +43,7 @@ interface ModelsAdminTabProps {
   onUnlock: () => void;
   onConfigureWorkspace?: () => void;
   onModelsChange: () => void | Promise<void>;
+  onPendingChange?: (pending: boolean) => void;
 }
 
 const inputCls = "w-full px-3 py-2.5 bg-[var(--card)] border border-[var(--border)] rounded-xl text-sm text-[var(--foreground)] outline-none focus:border-[var(--primary)] transition-colors placeholder-[var(--muted-foreground)]";
@@ -57,7 +58,7 @@ export function ModelsAdminTab({
   settingsSaving,
   updateSetting,
   saveModelSettings,
-  onModelsChange,
+  onModelsChange, onPendingChange,
   onUnlock,
   onConfigureWorkspace,
   voicePoolActive, onVoicePoolChange, voicePanel,
@@ -74,6 +75,7 @@ export function ModelsAdminTab({
           onVoicePoolChange={onVoicePoolChange}
           voicePanel={voicePanel}
           onModelsChange={onModelsChange}
+          onPendingChange={onPendingChange}
           canManageModels={canManageModels}
           onConfigureWorkspace={onConfigureWorkspace}
           onUnlock={sensitiveUnlocked ? undefined : onUnlock}

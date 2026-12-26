@@ -40,10 +40,10 @@ function confirmedBaseline(pending,target){
   };
 }
 
-function recordConfirmation(archive,state,pending,target,author,reason){
+function recordConfirmation(archive,state,pending,target,author,reason,source){
   const baseline=confirmedBaseline(pending,target);
   archive.append(state,'prompt-sync-baseline',baseline,author,reason);
-  return {id:pending.id,status:'confirmed',receipt:{
+  return {id:pending.id,status:same(source,pending.source)?'confirmed':'source-changed',receipt:{
     operationId:pending.operationId,target:pending.to,revision:target.revision,digest:target.digest,
     previousRevision:pending.target.revision,journalHash:state.head,
   }};
@@ -95,7 +95,7 @@ export async function promptBatch({archive,localRequest,cloudRequest,ids,authori
         const prior=state.promptBaselines[id];
         if(status==='confirmed'){
           const pending=state.promptPending[id];
-          results.push(recordConfirmation(archive,state,pending,row[pending.to],author,reason));
+          results.push(recordConfirmation(archive,state,pending,row[pending.to],author,reason,row[pending.to==='cloud'?'local':'cloud']));
           continue;
         }
         if(!prior||!same(prior.local,row.local)||!same(prior.cloud,row.cloud)){
@@ -138,7 +138,7 @@ export async function promptBatch({archive,localRequest,cloudRequest,ids,authori
         const outcome=classifyPrompt({local,cloud,pending:state.promptPending[id]});
         if(outcome==='confirmed'){
           const pending=state.promptPending[id];
-          results.push(recordConfirmation(archive,state,pending,pending.to==='cloud'?cloud:local,author,reason));
+          results.push(recordConfirmation(archive,state,pending,pending.to==='cloud'?cloud:local,author,reason,pending.to==='cloud'?local:cloud));
           continue;
         }
       }catch{ /* Preserve the pending event for the next read-only check. */ }

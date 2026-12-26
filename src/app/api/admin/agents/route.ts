@@ -1,5 +1,5 @@
 import { canonicalAgentModelBinding } from '@/lib/agent-model-binding';
-import { schedulePromptSyncPush } from "@/lib/server/prompt-sync-push";
+import { localPublicationState } from "@/lib/server/prompt-sync-push";
 import { isAgentPromptPushTargetConfigurationValid } from '@/lib/storyboard-prompt-push-capability';
 import {
   configurationSourceStatus,
@@ -647,7 +647,7 @@ export async function POST(request: NextRequest) {
       avatar: data.avatar as string | null,
     }], admin.userId);
 
-    return NextResponse.json({ success: true, agent: publicAgent(data as Record<string, unknown>) });
+    return NextResponse.json({ success: true, agent: publicAgent(data as Record<string, unknown>), ...localPublicationState() });
   } catch (err) {
     console.error('Create agent error:', err);
     const imageFailure = agentImageFailure(err, '智能体图片无效');
@@ -949,8 +949,7 @@ export async function PUT(request: NextRequest) {
       invalidateBotsCache();
     }
 
-    schedulePromptSyncPush(agentId);
-    return NextResponse.json({ success: true, agent: publicAgent(data as Record<string, unknown>) });
+    return NextResponse.json({ success: true, agent: publicAgent(data as Record<string, unknown>), ...localPublicationState() });
   } catch (err) {
     if (err instanceof StoryboardDirectorContractActivationError) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: 400 });

@@ -46,6 +46,38 @@ const SEMANTIC_AGENT_AVATAR_ALIASES: Record<string, string> = {
 
 const SEMANTIC_AVATAR_FALLBACK_COUNT = 33;
 
+// Only replace a catalog default for its original agent. A custom upload or
+// another selected avatar always wins, including after a rename.
+const rolePortraits = new Map<string, readonly [previous: string, slug: string]>([
+  ["agent-1787160182534-uk29g4", ["30", "topic-planner"]],
+  ["agent-bip-script-2", ["17", "video-writer"]],
+  ["agent-1780839293491-ggk5ys", ["06", "pet-copy"]],
+  ["agent-aiweb-ffdcb333b52a", ["18", "psychology"]],
+  ["agent-aiweb-6facd43bb0bb", ["10", "audience-radar"]],
+  ["agent-aiweb-bd647c4a4adf", ["15", "sales-script"]],
+  ["agent-aiweb-acc625791107", ["18", "store-launch"]],
+  ["agent-aiweb-780dd9d21bb2", ["27", "store-map"]],
+  ["agent-aiweb-1a6d2786c028", ["33", "brand-design"]],
+  ["agent-1781436844473-9zws4v", ["24", "personas"]],
+  ["agent-1787158019361-luhpqn", ["06", "strengths"]],
+  ["agent-1787158019786-j1eah4", ["24", "compare-accounts"]],
+  ["agent-1787158020426-97mzw2", ["30", "proof-camera"]],
+  ["agent-1787158020744-6hgopa", ["06", "product-offer"]],
+  ["agent-1787158021072-bwsuu5", ["24", "pilot"]],
+  ["agent-1787160183517-6ofqqk", ["06", "follow-up"]],
+  ["agent-1787160183824-6gb7lr", ["23", "campaign-test"]],
+  ["agent-1780656574520-0rmuao", ["24", "product-manager"]],
+  ["agent-aiweb-3f05b2dd7c42", ["26", "json-form"]],
+  ["agent-aiweb-a1b50b0bc5bc", ["27", "architecture"]],
+]);
+
+export function catalogPortrait(agentId: string, previous?: string): string | undefined {
+  const portrait = rolePortraits.get(agentId);
+  if (!portrait || (previous && previous !== `/avatars/cute-semantic/agent-cute-${portrait[0]}.webp`)) return;
+  return `/avatars/roles-v1/${portrait[1]}.webp`;
+}
+
+
 /**
  * 给没有头像字段或头像来源未登记的新增/覆盖智能体提供稳定的本地语义头像，避免退化成首字母圆块。
  * 已登记的头像仍优先走上面的精确映射；应用广场会在远程来源未登记时调用此兜底。
@@ -54,6 +86,8 @@ export function getSemanticAgentAvatarFallback(agentId: string, agentName = ""):
   // The stable id owns the fallback. Renaming a card must not change its face
   // across marketplace, sidebar and chat surfaces.
   const key = agentId.trim() || agentName.trim() || "agent";
+  const portrait = catalogPortrait(key);
+  if (portrait) return portrait;
   let hash = 0;
   for (let index = 0; index < key.length; index += 1) {
     hash = (hash * 31 + key.charCodeAt(index)) >>> 0;

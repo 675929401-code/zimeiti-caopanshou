@@ -157,7 +157,7 @@ async function verifyActualHandlers() {
     authorizeAgentFieldChanges: async () => null,
     categoryRequiresInternalAccess: async () => false,
     scheduleAutoAvatarForCreatedAgents: () => undefined,
-    schedulePromptSyncPush: () => undefined,
+    localPublicationState: () => ({}),
     getSupabaseClient: () => database, canonicalAgentModelBinding,
     AGENT_MODEL_BINDING_COLUMNS: ["id"], storeAvatarIfNeeded: async () => "", assertManagedCoverReference: async () => "",
     replacementSecret: () => undefined, normalizeAgentPresetFields: () => [],

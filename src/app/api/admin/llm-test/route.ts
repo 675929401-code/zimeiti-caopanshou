@@ -158,13 +158,18 @@ export async function POST(req: NextRequest) {
       retryCount: 0,
       ...llmProxyBindingConfig(llmProviderBinding),
     });
+    // The short challenge is independent of the saved business reasoning policy.
+    const probeLimit = llmProviderBinding.thinkingStrategy === "adaptive_summarized" ? 512 : 256;
+    const configuredLimit = Number(effectiveConfiguration.max_reply_tokens);
+    const maxTokens = configuredLimit > 0 ? Math.min(probeLimit, configuredLimit) : probeLimit;
     const expected = "MODEL_CHECK_" + crypto.randomUUID().replaceAll("-", "");
     dispatched = true;
     const result = await proxy.chat({ model: draft.modelName, messages: [
       { role: "system", content: "Return exactly " + expected + " and no additional text." },
       { role: "user", content: "Run the instruction." },
-    ], max_tokens: Math.min(256, Number(effectiveConfiguration.max_reply_tokens) > 0 ? Number(effectiveConfiguration.max_reply_tokens) : 256), enable_thinking: Number(effectiveConfiguration.deep_thinking_type) !== 0 });
+    ], max_tokens: maxTokens, enable_thinking: false });
     const passed = result.content.trim() === expected;
+    const limitReached = !passed && Number(result.usage?.completion_tokens) >= maxTokens;
     let evidence: { id: string; checked_at: string } | null = null;
     if (passed && scope === "saved" && stored?.id) {
       // A successful response to an obsolete configuration cannot authorize the
@@ -204,8 +209,10 @@ export async function POST(req: NextRequest) {
       }
     }
     return NextResponse.json({ success: passed, model_available: passed, scope, configurationHash, latency: Date.now() - started,
-      diagnosticCode: passed ? "INSTRUCTION_CHECK_PASSED" : "INSTRUCTION_CHECK_FAILED",
-      message: passed ? "指定模型已响应并遵守最小系统指令；实际业务输出质量需单独验收" : "上游已响应，但未遵守最小系统指令，不能标记通路验收通过",
+      diagnosticCode: passed ? "INSTRUCTION_CHECK_PASSED" : limitReached ? "INSTRUCTION_CHECK_LIMIT_REACHED" : "INSTRUCTION_CHECK_FAILED",
+      message: passed ? "指定模型已响应并遵守最小系统指令；实际业务输出质量需单独验收"
+        : limitReached ? "验证已用完输出额度，未得到完整的校验回复。请检查思考策略和回复上限，本次未自动重试。"
+        : "上游已响应，但未遵守最小系统指令，不能标记通路验收通过",
       paidProbeUsed: true, usage: result.usage ? { prompt_tokens: result.usage.prompt_tokens, completion_tokens: result.usage.completion_tokens } : null,
       evidence: evidence ? { id: evidence.id, evidenceRecorded: true, checkedAt: evidence.checked_at } : null,
     });

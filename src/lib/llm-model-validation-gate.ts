@@ -15,6 +15,7 @@ export type LlmModelValidationBinding = {
   output_cost_per_million?: unknown;
   cached_cost_per_million?: unknown;
   profit_margin?: unknown;
+  token_rounding_unit?: unknown;
   max_context_rounds?: unknown;
   max_context_tokens?: unknown;
   max_reply_tokens?: unknown;
@@ -88,6 +89,9 @@ export function llmModelValidationConfigurationHash(
     ["outputCostPerMillion", finite(binding.output_cost_per_million)],
     ["cachedCostPerMillion", finite(binding.cached_cost_per_million)],
     ["profitMargin", finite(binding.profit_margin)],
+    // Zero and absent both mean exact billing. Preserve their existing evidence.
+    ...(Number(binding.token_rounding_unit ?? 0) === 0
+      ? [] : [["tokenRoundingUnit", finite(binding.token_rounding_unit)]]),
     ["maxContextRounds", finite(binding.max_context_rounds)],
     ["maxContextTokens", finite(binding.max_context_tokens)],
     ["maxReplyTokens", finite(binding.max_reply_tokens)],

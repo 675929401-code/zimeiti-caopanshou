@@ -35,6 +35,7 @@ import {
   ADMIN_TAB_PERMISSIONS,
   adminRequirementForRequest,
   adminPermissionKeysForTab,
+  canAccessAdminTab,
   hasAdminPermissionRequirement,
   missingAdminPermissionKeys,
 } from "@/lib/admin-governance";
@@ -442,8 +443,17 @@ async function main(): Promise<void> {
 
   assert.match(governanceSource, /pathname\.startsWith\("\/api\/admin\/command-center"\)[\s\S]*commandCenterPermissionKeysForView\(view\)\[0\]/u, "COMMAND_CENTER_VIEW_PROXY_POLICY_MISSING");
   assert.match(governanceSource, /pathname === "\/api\/admin\/runtime-telemetry"[^\n]+permission:\s*"logs\.view"/u, "RUNTIME_TELEMETRY_CENTRAL_POLICY_MISSING");
-  assert.match(selfAccessSource, /hasAdminPermissionRequirement\(access\.permissionKeys, requirement\)/u, "COMMAND_CENTER_ENTRY_PERMISSION_SET_CHECK_MISSING");
-  assert.match(selfAccessSource, /isSuperAdmin[\s\S]*\? true/u, "COMMAND_CENTER_SUPER_ADMIN_TAB_ACCESS_MISSING");
+  assert.match(selfAccessSource, /Object\.keys\(ADMIN_TAB_PERMISSIONS\)\s*\.filter\(\(tab\) => canAccessAdminTab\(tab, access\.adminLevel, access\.permissionKeys\)\)\s*\.map\(\(tab\) => \[tab, true\]\)/u, "COMMAND_CENTER_ENTRY_PERMISSION_SET_CHECK_MISSING");
+  for (const tab of Object.keys(ADMIN_TAB_PERMISSIONS)) {
+    assert.equal(canAccessAdminTab(tab, "super_admin", []), true, tab);
+    assert.equal(canAccessAdminTab(tab, null, adminPermissionKeysForTab(tab)), false, tab);
+    assert.equal(canAccessAdminTab(tab, "admin", []), false, tab);
+  }
+  assert.equal(canAccessAdminTab("super-admin", "admin", ["admin.accounts.manage"]), false);
+  assert.equal(canAccessAdminTab("operating-dashboard", "admin", ["members.view"]), true);
+  assert.equal(canAccessAdminTab("publishing", "admin", ["integrations.manage"]), false);
+  assert.equal(canAccessAdminTab("publishing", "admin", ["integrations.manage", "packages.manage"]), true);
+  assert.equal(canAccessAdminTab("command-center", "super_admin", []), false);
   assert.match(adminPageSource, /function canExposeAdminTab[\s\S]*state\.tabAccess\[tab\] === true/u, "COMMAND_CENTER_CLIENT_PERMISSION_SET_CHECK_MISSING");
   assert.match(adminPageSource, /\.filter\(\(tab, index, tabs\)[\s\S]*canExposeAdminTab\(adminAccess, tab\)/u, "COMMAND_CENTER_CLIENT_PARTIAL_ACCESS_NOT_HIDDEN");
   for (const key of ["dashboard", "health", "sync", "backup"]) {

@@ -2,14 +2,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { ChevronDown, ChevronRight, Clapperboard, Ellipsis, Film, Image as ImageIcon, LayoutGrid,
-  Mic, PanelLeftClose, PanelLeftOpen, Send, ShoppingBag, Sparkles, Wrench, type LucideIcon } from "lucide-react";
+  Mic, Send, ShoppingBag, Sparkles, Wrench, type LucideIcon } from "lucide-react";
 import { useWorkspaceIntent } from "./workspace-route";
 import { compactNames, type AppLink } from "./application-links";
 
 interface Rail {
   items: AppLink[];
-  prefs: { expanded: boolean };
-  update: (change: { expanded: boolean }) => void;
+  expanded: boolean;
   go: (item: AppLink) => void;
   failed: boolean;
   reload: () => void;
@@ -37,7 +36,7 @@ export function ApplicationRail({ square, activeKey, current }: {
   const intent = useWorkspaceIntent();
   const [pending, navigate] = useTransition();
   const [target, setTarget] = useState<string>();
-  const expanded = square.prefs.expanded;
+  const { expanded } = square;
   const [groups, setGroups] = useState<string[]>(["commerce_agent", "toolbox"]);
   const [flyout, setFlyout] = useState<{ key: string; y: number }>();
   const ref = useRef<HTMLElement>(null);
@@ -74,31 +73,50 @@ export function ApplicationRail({ square, activeKey, current }: {
     const scroller = ref.current?.querySelector<HTMLElement>(".sq-app-scroll");
     const row = scroller?.querySelector<HTMLElement>(".sq-app-row[data-selected]");
     if (!scroller || !row) return;
+    if (row.parentElement === scroller.firstElementChild) {
+      scroller.scrollTop = 0;
+      return;
+    }
     const bounds = scroller.getBoundingClientRect(), active = row.getBoundingClientRect();
     if (active.top < bounds.top) scroller.scrollTop += active.top - bounds.top;
     else if (active.bottom > bounds.bottom) scroller.scrollTop += active.bottom - bounds.bottom;
   }, [activeKey, current, expanded, square.items.length]);
   const more = square.items.filter(item => item.key.startsWith("shortcut-"));
   const active = square.items.find(item => item.route === current)?.key ?? activeKey;
+  const highlight = pending && target ? target : active;
+  const lastRow = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const next = ref.current?.querySelector<HTMLElement>(".sq-app-row[data-highlight]");
+    const old = lastRow.current;
+    lastRow.current = next ?? null;
+    if (!next || !old?.isConnected || next === old || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Never sweep the highlight across unrelated menu items on a long jump.
+    const row = next.getBoundingClientRect();
+    const dy = old.getBoundingClientRect().top - row.top;
+    if (!row.height || !dy) return;
+    const nearby = Math.abs(dy) < row.height * 1.6;
+    const travel = nearby ? dy : Math.sign(dy) * 9;
+    next.querySelector(".sq-highlight")?.animate([
+      { translate: "0 " + travel + "px", opacity: nearby ? 1 : .48 },
+      { translate: "none", opacity: 1 },
+    ], { duration: nearby ? 165 : 140, easing: "cubic-bezier(.22,.75,.25,1)" });
+  }, [highlight, expanded, square.items.length]);
   const visible = expanded ? square.items : square.items.filter(item => !item.key.startsWith("shortcut-"));
   if (!expanded && more.length) visible.push({ key: "more", label: "更多", route: "", children: more });
-  return <nav ref={ref} className="sq-apps" aria-label="应用导航" onKeyDown={e => {
+  return <nav ref={ref} className="sq-apps" data-rail-mode={expanded ? "full" : "compact"} aria-label="应用导航" onKeyDown={e => {
     if ((e.key === "Escape" || e.key === "ArrowLeft") && flyout) {
       e.preventDefault();
       setFlyout(undefined);
       ref.current?.querySelector<HTMLButtonElement>('.sq-app-row [aria-expanded="true"]')?.focus();
     }
   }}>
-    <button className="sq-mode" aria-expanded={expanded} aria-label={expanded ? "精简菜单" : "展开菜单"}
-      title={expanded ? "精简菜单" : "展开菜单"} onClick={() => { setFlyout(undefined); square.update({ expanded: !expanded }); }}>
-      {expanded ? <PanelLeftClose size={17}/> : <PanelLeftOpen size={18}/>}
-      {expanded && <span>精简菜单</span>}
-    </button>
+    {expanded && <h2 className="sq-rail-heading">工作台</h2>}
     <div className="sq-app-scroll" onScroll={() => setFlyout(undefined)}>
     {visible.map(item => {
       const Icon = icons[item.key] || LayoutGrid;
       const group = !!item.children?.length;
       const selected = item.key === active || (item.key === "more" && more.some(i => i.key === active));
+      const lit = item.key === highlight || (item.key === "more" && more.some(i => i.key === highlight));
       const open = expanded ? groups.includes(item.key) : flyout?.key === item.key;
       function show(el: HTMLElement) {
         cancel();
@@ -113,7 +131,7 @@ export function ApplicationRail({ square, activeKey, current }: {
         hoverKey.current = item.key;
         show(e.currentTarget);
       }} onMouseLeave={leave}>
-        <div className="sq-app-row" data-selected={selected || undefined}>
+        <div className="sq-app-row" data-selected={selected || undefined} data-highlight={lit || undefined}>
           <button type="button" title={item.label} aria-label={item.label} data-nav-key={item.key} {...intent(item)} aria-busy={(pending && target === item.key) || undefined}
             aria-current={selected ? "page" : undefined} aria-expanded={group ? open : undefined}
             onKeyDown={e => { if (group && e.key === "ArrowRight") {
@@ -130,11 +148,12 @@ export function ApplicationRail({ square, activeKey, current }: {
           </button>
           {expanded && group && <button aria-label={(open ? "收起" : "展开") + item.label} aria-expanded={open}
             onClick={e => toggle(e.currentTarget)}><ChevronDown size={15}/></button>}
+          {lit && <span className="sq-highlight" aria-hidden="true"/>}
         </div>
-        {group && open && <div className={expanded ? "sq-group" : "sq-fly"} style={expanded ? undefined : { top: flyout?.y, "--fly-top": flyout?.y + "px" } as React.CSSProperties}
+        {group && (expanded || open) && <div className={expanded ? "sq-group" : "sq-fly"} inert={!open} style={expanded ? undefined : { top: flyout?.y, "--fly-top": flyout?.y + "px" } as React.CSSProperties}
           onMouseEnter={cancel} onMouseLeave={leave} onFocus={cancel}>
           {!expanded && <strong>{item.label}</strong>}
-          <LinkGroup item={item} current={current} square={{ go: child => select(item, child) }}/>
+          <div className="sq-sub-wrap"><LinkGroup item={item} current={current} square={{ go: child => select(item, child) }}/></div>
         </div>}
       </div>;
     })}

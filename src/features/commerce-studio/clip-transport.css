@@ -7,7 +7,7 @@
 .cs-clip-tools .cs-clip-position>button{color:#1674ae;font:inherit}
 .cs-clip-tools .cs-clip-position>div{display:flex;align-items:center}
 .cs-clip-tools .cs-clip-position input{box-sizing:border-box;width:26px;height:22px;padding:2px;border:0;border-radius:4px;background:#8881;color:inherit;text-align:center;font:inherit;outline:0}
-.cs-clip-tools .cs-clip-position input:focus{box-shadow:inset 0 0 0 1px #4989c1}
+.cs-clip-tools .cs-clip-position input:focus{box-shadow:none;background:color-mix(in srgb,currentColor 12%,transparent)}
 .cs-clip-position [role=alert]{position:absolute;top:38px;z-index:3;padding:5px 8px;border-radius:5px;background:#fff0e6;color:#a23b22}
 .cs-clip-position [role=group] button{font-size:12px}
 .cs-clip-keys{margin:auto;padding:0;text-align:left;width:min(800px,92vw);max-height:84dvh;overflow:auto;border:0;border-radius:15px;color:var(--account-text,#222);background:var(--account-bg,white);box-shadow:0 20px 60px #1112}

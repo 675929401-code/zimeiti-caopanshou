@@ -20,7 +20,9 @@ export function useWorkspaceIntent() {
   return (item: AppLink) => {
     const warm = () => {
       cancel();
-      if (item.external || !/^\/(?:$|(?:storyboard-workbench|video|cover|tools|voice-studio|publish-center|media-history)(?:[/?]|$))/.test(item.route)) return;
+      // For video, cover and tools a partial prefetch only loads the placeholder.
+      // Request the actual page on activation to avoid a second loading transition.
+      if (item.external || !/^\/(?:$|(?:storyboard-workbench|voice-studio|publish-center|media-history)(?:[/?]|$))/.test(item.route)) return;
       const connection = (navigator as Navigator & {connection?: {saveData?: boolean; effectiveType?: string}}).connection;
       if (connection?.saveData || connection?.effectiveType?.includes("2g") || !navigator.onLine) return;
       const href = workspaceHref(item.route);

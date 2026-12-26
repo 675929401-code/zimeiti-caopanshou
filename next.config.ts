@@ -8,7 +8,8 @@ const deploymentVersion = process.env.DEPLOYMENT_VERSION?.trim();
 const nextConfig: NextConfig = {
   // The isolated local-data preview must never share the active dev cache.
   // Production and all other values retain Next's normal output directory.
-  distDir: process.env.LOCAL_ACCEPTANCE_PREVIEW === "true" && [".next-local-acceptance", ".next-local-acceptance-next"].includes(process.env.LOCAL_VALIDATION_DIST_DIR || "")
+  distDir: process.platform === "win32" && process.env.LOCAL_STAGED_BUILD === "1" ? ".next-staged"
+    : process.env.LOCAL_ACCEPTANCE_PREVIEW === "true" && [".next-local-acceptance", ".next-local-acceptance-next"].includes(process.env.LOCAL_VALIDATION_DIST_DIR || "")
     ? process.env.LOCAL_VALIDATION_DIST_DIR
     : process.env.NODE_ENV === 'development' && process.env.LOCAL_VALIDATION_DIST_DIR === '.next-validation'
     ? '.next-validation'
@@ -38,6 +39,8 @@ const nextConfig: NextConfig = {
       './.runtime/**/*',
       './.tmp-e2e/**/*',
       './.codex-temp/**/*',
+      './.next-staged/**/*',
+      ...(process.env.LOCAL_STAGED_BUILD === '1' ? ['./.next/**/*'] : []),
       './.next-validation/**/*',
       './.next-local-acceptance/**/*',
       './.next-local-acceptance-next/**/*',

@@ -4,7 +4,7 @@ import Image from "next/image";
 import heroFilmFrame from "@/assets/landing/editorial/hero-output.webp";
 import liveRouteShot from "@/assets/landing/editorial/method-presenter.webp";
 import { LandingIndustryScripts } from "./landing-industry-scripts";
-import { OrbitalStage } from "./orbital-stage";
+import { OrbitalStage, useLandingMotion } from "./orbital-stage";
 import { useLandingPanelWheel } from "./use-landing-panel-wheel";
 import { RIDER_COPY } from "@/lib/landing-example";
 import heroStoryboard from "@/assets/landing/editorial/hero-cycle-board.webp";
@@ -373,7 +373,8 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onStartExample, onLo
     "--swh-title-end": accent,
   } as CSSProperties;
   const homeRef = useRef<HTMLDivElement>(null);
-  useLandingPanelWheel(homeRef, showLogin || menuOpen);
+  const motion = useLandingMotion();
+  useLandingPanelWheel(homeRef, showLogin || menuOpen, motion.enabled);
   const dialogRef = useRef<HTMLElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const copyResetRef = useRef<number | null>(null);
@@ -468,12 +469,11 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onStartExample, onLo
 
   const scrollTo = (id: string) => {
     setMenuOpen(false);
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    document.getElementById(id)?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+    document.getElementById(id)?.scrollIntoView({ behavior: motion.enabled ? "smooth" : "instant", block: "start" });
   };
 
   return (
-    <div ref={homeRef} className="soft-white-home lf-home" style={brandStyle} data-testid="soft-white-premium-home" data-theme-synced-home="true" data-landing-version="v2">
+    <div ref={homeRef} className="soft-white-home lf-home" style={brandStyle} data-testid="soft-white-premium-home" data-theme-synced-home="true" data-landing-version="v2" data-landing-motion={motion.enabled ? "on" : "off"}>
       <form hidden id="swh-start" action="/" method="get" onSubmit={event => {
         event.preventDefault();
         setMenuOpen(false);
@@ -502,7 +502,7 @@ export function SoftWhiteLanding({ showLogin, onLoginClick, onStartExample, onLo
       </header>
 
       <main className="lf-main">
-        <OrbitalStage suspended={showLogin} onLoginIntent={onLoginIntent} onExample={() => scrollTo("swh-project")} />
+        <OrbitalStage motion={motion} suspended={showLogin} onLoginIntent={onLoginIntent} onExample={() => scrollTo("swh-project")} />
         <ProjectPreview onStartExample={onStartExample} />
         <Production />
         <LandingIndustryScripts />

@@ -28,7 +28,7 @@ const sources = Object.fromEntries(files.map(file => [file, readFileSync(path.jo
 const compile = source => ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;
-const virtualNames = new Set(['@/contexts/app-context', 'next/navigation', '@/components/feature-coming-soon-gate', 'lucide-react']);
+const virtualNames = new Set(['@/contexts/app-context', 'next/navigation', '@/components/member-access-prompt', 'lucide-react']);
 const modules = {}, ids = new Map();
 function collect(file) {
   if (ids.has(file)) return ids.get(file);
@@ -43,7 +43,7 @@ function collect(file) {
     if (virtualNames.has(name)) { modules[id].map[name] = name; continue; }
     const target = name.startsWith('@/')
       ? path.join(projectRoot, 'src', name.slice(2)) + '.ts'
-      : localRequire.resolve(name);
+      : localRequire.resolve(name.startsWith('.') && file.endsWith('.ts') ? name + '.ts' : name);
     modules[id].map[name] = collect(target);
   }
   return id;
@@ -56,17 +56,20 @@ const bootstrap = `
 var process={env:{NODE_ENV:'development'}}, M=${JSON.stringify(modules)}, cache={}, virtual={};
 function load(id){if(virtual[id])return virtual[id];if(cache[id])return cache[id].exports;var m=cache[id]={exports:{}};new Function('require','module','exports',M[id].code)(name=>load(M[id].map[name]),m,m.exports);return m.exports;}
 window.React=load('${react}');window.ReactDOM=load('${dom}');window.flushSync=load('${flush}').flushSync;
-window.AuthContext=React.createContext(null);window.testPath='/video';window.redirects=[];
+// Video now receives the server-approved workspace or a restricted landing.
+// Exercise the client-owned feature boundary on the creation center.
+window.AuthContext=React.createContext(null);window.testPath='/creation-center';window.redirects=[];
 window.testRouter={replace:path=>redirects.push(path)};
 window.finishInitialAuth=undefined;
 const checkBoundaryAuth=()=>new Promise(resolve=>window.finishInitialAuth=resolve);
 virtual['@/contexts/app-context']={useApp:()=>({checkAuth:checkBoundaryAuth,state:{auth:React.useContext(AuthContext)}})};
 virtual['next/navigation']={usePathname:()=>testPath,useRouter:()=>testRouter};
-virtual['@/components/feature-coming-soon-gate']={FeatureComingSoonPage:props=>React.createElement('div',{'data-testid':'coming-soon'},props.title)};
+virtual['@/components/member-access-prompt']={MemberWorkspaceAccess:props=>React.createElement('div',{'data-testid':'workspace-preview'},props.name)};
 virtual['lucide-react']={ShieldAlert:()=>null};window.ActualBoundary=load('${boundary}');
 `;
 const channel = process.env.PLAYWRIGHT_BROWSER_CHANNEL;
-const browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) });
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+const browser = await chromium.launch({ headless: true, ...(channel ? { channel } : { executablePath }) });
 const context = await browser.newContext();
 let networkRequests = 0;
 await context.route('**/*', route => { networkRequests++; return route.abort(); });
@@ -95,7 +98,7 @@ try {
     };
     const anonymous = () => ({ isAuthenticated: false, user: null, token: null });
     const auth = (id = 'owner-A', token = 'ram-A') => ({ isAuthenticated: true, user: { id, role: 'member' }, token });
-    const snapshot = (id = 'owner-A', keys = ['create'], integrityValid = true) => ({
+    const snapshot = (id = 'owner-A', keys = ['marketplace'], integrityValid = true) => ({
       userId: id, role: 'member', featureNavigationKeys: keys, agentNavigationKeys: [], integrityValid,
     });
     const requests = [];
@@ -149,7 +152,7 @@ try {
     for (const value of [
       { name: 'missing-feature', body: { permission: snapshot('owner-A', []) }, status: 200 },
       { name: 'wrong-owner', body: { permission: snapshot('owner-B') }, status: 200 },
-      { name: 'invalid-integrity', body: { permission: snapshot('owner-A', ['create'], false) }, status: 200 },
+      { name: 'invalid-integrity', body: { permission: snapshot('owner-A', ['marketplace'], false) }, status: 200 },
       { name: 'permission-401', body: {}, status: 401 },
       { name: 'permission-500', body: {}, status: 500 },
     ]) {

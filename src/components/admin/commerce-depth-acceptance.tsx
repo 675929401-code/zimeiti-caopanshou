@@ -84,7 +84,7 @@ export function CommerceDepthAcceptance({token,models,busy,submit}:Props){
  return <details className="my-4 rounded-xl border border-[var(--border)] p-3 text-sm">
    <summary className="cursor-pointer font-semibold">深度复刻联合验收</summary>
    <div className="mt-3 grid gap-3">
-     <p className="text-xs text-[var(--muted-foreground)]">使用有权提供的素材。竖屏 9∶16 · 720p · 生成声音。确认报价后才会生成。</p>
+     <p className="text-xs text-[var(--muted-foreground)]">这里包含待验收渠道。会员可选范围请用上方核对工具。请使用有权提供的素材，竖屏 9∶16 · 720p · 生成声音。确认报价后才会生成。</p>
      <button type="button" className={field} disabled={disabled} onClick={()=>void act(read)}>{choices.length?'重新读取目录与素材':'选择模型和素材'}</button>
      {!!choices.length&&<>
        <label>复刻模型<select className={field} disabled={disabled} value={modelId} onChange={e=>{pickModel(e.target.value);changeLimit('');}}>

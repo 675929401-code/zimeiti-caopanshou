@@ -19,11 +19,12 @@ export async function main() {
  try {
  await ctx.addCookies([{name:"auth_token",value:token,url:origin,httpOnly:true}]);
  await ctx.addInitScript(t=>{localStorage.setItem("auth_token",t); localStorage.setItem("active_view","marketplace"); sessionStorage.setItem("entered_app","1");sessionStorage.setItem("trial_dialog_dismissed","1")},token);
- let slow=false;
+ let slow=false, rechargePrefetches=0;
  await ctx.route("**/*",async r=>{
    const req=r.request(),u=new URL(req.url());
    if(u.origin!==origin && /^https?:$/.test(u.protocol))return r.abort();
    if(!["GET","HEAD","OPTIONS"].includes(req.method())) return r.fulfill({json:{success:true}});
+   if(u.pathname==="/recharge" && u.searchParams.has("_rsc")) rechargePrefetches++;
    if(u.pathname==="/api/marketplace-navigation"){report.requests.push(u.pathname+u.search); if(slow)await new Promise(resolve=>setTimeout(resolve,600));}
    if(slow && u.pathname==="/tools" && u.searchParams.has("_rsc"))await new Promise(resolve=>setTimeout(resolve,260));
    return r.continue();
@@ -40,11 +41,40 @@ export async function main() {
  if (!keys.includes("marketplace") || !keys.includes("toolbox")) {
    console.log("Missing permission for the gallery/tools pair. Skipping route sampling.");return;
  }
+ const mode=async expected=>assert.equal(await get(".sq-apps").getAttribute("data-rail-mode"),expected);
+ await mode("full");
+ if (!pre) {
+   const speculative = [];
+   const observe = request => {
+     const url = new URL(request.url());
+     if (url.origin === origin && ["/tools","/video","/cover"].includes(url.pathname) && url.searchParams.has("_rsc")) speculative.push(url.pathname);
+   };
+   p.on("request",observe);
+   try {
+     for (const name of ["create","cover","toolbox"]) {
+       if (!keys.includes(name)) continue;
+       await key(name).hover();
+       await p.waitForTimeout(240);
+     }
+   } finally { p.off("request",observe); }
+   assert.deepEqual(speculative,[],"A menu hover should not preload a placeholder-only route");
+   await p.mouse.move(640,40);
+   await p.waitForTimeout(300);
+ }
  async function track(name,action,visible,wait=850){
   await p.evaluate(route=>{
    const target = ["storyboard_workbench","reduced-editor"].includes(route) ? "[data-storyboard-editor-page]:has(> .sbw-editor)"
     : ["tools","expanded","segment","reduced"].includes(route) ? "[data-tool-tab]" : null;
    const start=performance.now();window.framesLog=[];
+   if(route==="return"){
+     window.legacyMounted=false;
+     window.galleryObserver=new MutationObserver(changes=>{
+       for(const change of changes)for(const node of change.addedNodes){
+         if(node instanceof Element && (node.matches(".catalog-category-track") || node.querySelector(".catalog-category-track")))window.legacyMounted=true;
+       }
+     });
+     window.galleryObserver.observe(document.body,{subtree:true,childList:true});
+   }
    const sample=()=>{
     const app=document.querySelector('.sq-apps [data-nav-key="marketplace"]');
     const b=app?.getBoundingClientRect(), t=Math.round(performance.now()-start);
@@ -88,24 +118,47 @@ export async function main() {
  }
  await p.mouse.move(640,400);
  await track("return",()=>key("marketplace").click(),".sq-heading");
- await get(".sq-mode").click();
+ const legacyMounted=await p.evaluate(()=>{window.galleryObserver.disconnect();return window.legacyMounted;});
+ if(!pre) assert.equal(legacyMounted,false,"Returning to the square mounted the legacy category layout");
+ await mode("full");
  await p.waitForTimeout(430);
  await track("expanded",()=>key("toolbox").click(),'[data-page="tools"]');
  if(!pre) {
    for(const {name,frames} of report.runs) {
+     if (["tools","return","expanded"].includes(name)) {
+       const home=report.runs[0].frames[0], compact=report.runs[0].frames.at(-1);
+       const [from,to]=name==="return"?[compact,home]:[home,compact];
+       assert.ok(home.w>compact.w && compact.n>0 && home.n>0);
+       assert.equal(frames[0].w,from.w);
+       assert.equal(frames.at(-1).w,to.w);
+       let reached=false;
+       for(const f of frames){
+         if(f.w===to.w) reached=true;
+         const expected=reached?to:from;
+         assert.ok(f.n===expected.n && f.y===expected.y && f.x===expected.x && f.w===expected.w,name+" menu disappeared or bounced");
+       }
+       continue;
+     }
      assert.ok(frames.length>0 && frames.every(f=>f.n===frames[0].n && f.n>0 && f.y===frames[0].y && f.x===frames[0].x && f.w===frames[0].w),name+" empty or shifted menu");
    }
    assert.equal(report.requests.filter(x=>x.includes("surface=rail")).length,0);
-   await get(".sq-mode").click();
-   await p.waitForTimeout(300);
+   await mode("compact");
    slow=false;
    for (const [app,selector] of [["create","[data-video-task-pane]"],["storyboard_workbench",".sbw-project-heading"],["voice",".vs-studio-nav"],["cover","[data-cover-workbench]"],["publish_center","[data-testid=publishing-studio]"],["marketplace",".sq-heading"]]){
      if (!keys.includes(app)) continue;
+     const previousRechargeRequests = rechargePrefetches;
      await track(app,()=>key(app).click(),selector,350);
+     if (app === "publish_center") {
+       const recharge = p.getByTestId("studio-cash-footer").locator("a");
+       assert.equal(await recharge.getAttribute("href"),"/recharge");
+       assert.equal(await recharge.textContent(),"充值");
+       assert.equal(rechargePrefetches,previousRechargeRequests,"publishing must not prefetch the payment page");
+     }
      assert.equal(await p.locator(".sq-apps [data-nav-key][aria-current=page]").first().getAttribute("data-nav-key"),app);
      assert.equal(ctx.pages().length,1);
      assert.ok(report.runs.at(-1).frames.every(f=>f.n===keys.length && f.y===report.runs[0].frames[0].y),app+" navigation gap");
    }
+   await mode("full");
    await p.setViewportSize({width:960,height:740});
    await p.emulateMedia({reducedMotion:"reduce"});
    await p.waitForTimeout(350);
@@ -129,7 +182,7 @@ export async function main() {
      assert.ok(frames.every(f=>f.overflow<=1),name+" caused horizontal scrolling");
      if (name==="segment" || name.startsWith("reduced")) assert.ok(travel.every(x=>x===0),name+" should remain still");
      else {
-       assert.ok(Math.max(...travel)>=26 && Math.max(...travel)<=112,name+" expected a short slide from the right");
+       assert.ok(Math.max(...travel)>0 && Math.max(...travel)<=20,name+" expected a subtle slide from the right");
        assert.ok(frames.every(f=>f.motion.filter(m=>m==="wb-enter").length<=1),name+" double entry");
      }
    }

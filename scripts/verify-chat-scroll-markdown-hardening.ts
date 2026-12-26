@@ -52,8 +52,8 @@ async function verifySourceContracts(): Promise<void> {
   assert.match(chatGlass, /\[data-chat-surface="unified-glass"\]::after \{[\s\S]*?mask-image: none;/u, "theme grid must continue behind the composer without a bottom fade band");
   assert.match(chatGlass, /\.chat-canvas\.chat-scroll[\s\S]*?scrollbar-gutter: auto !important/u, "hidden transcript scrollbar must not reserve a side gutter");
   assert.match(chatGlass, /\.chat-shared-rail[\s\S]*?width: calc\(100% - 48px\) !important/u, "shared rails need desktop edge breathing room");
-  assert.match(chatGlass, /\.chat-content-rail[\s\S]*?width: calc\(100% - 96px\) !important/u, "transcript should be slightly narrower than the composer");
-  assert.match(chatGlass, /\.chat-content-rail\.max-w-6xl \{ max-width: 68rem !important; \}/u, "structured blocks need a bounded wide transcript rail");
+  assert.doesNotMatch(chatGlass, /\.chat-content-rail(?:\.max-w-[\w-]+)?\s*\{[^}]*\b(?:width|max-width|padding-inline):/u, "transcript and composer must share horizontal sizing");
+  assert.match(chatGlass, /\.chat-shared-rail\.max-w-6xl \{ max-width: 72rem !important; \}/u, "all three rails share the same width limit");
   assert.match(chatGlass, /\.chat-message-bubble-assistant \.markdown-body :where\([\s\S]*?\.render-layer-final[\s\S]*?\.render-layer-streaming[\s\S]*?\) > :where\([\s\S]*?max-width: 55rem;/u, "prose needs a 55rem Chinese reading measure");
 
   assert.match(renderer, /html:\s*false/u, "raw Markdown HTML must stay disabled");

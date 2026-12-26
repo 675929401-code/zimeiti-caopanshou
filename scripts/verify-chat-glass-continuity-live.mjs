@@ -450,8 +450,10 @@ function assertScene(scene) {
   assert.equal(scene.composer.sendButtonVisible, true, `${scene.theme} lost the send control`);
   assert.match(scene.composer.fileInputAccept, /image\/png/u);
   assert.equal(scene.composer.fileInputMultiple, true);
-  assert.ok(scene.rails.content.width < scene.rails.composer.width, `${scene.theme} transcript must be narrower than composer: ${JSON.stringify(scene.rails)}`);
-  assert.ok(scene.assistant.bounds.width < scene.composer.bounds.width, `${scene.theme} reply must be narrower than composer: ${JSON.stringify({ assistant: scene.assistant.bounds, composer: scene.composer.bounds })}`);
+  for (const edge of ["left","right","width"]) {
+    assert.ok(Math.abs(scene.rails.content[edge] - scene.rails.composer[edge]) <= 0.5, `${scene.theme} rail mismatch: ${edge}`);
+    assert.ok(Math.abs(scene.assistant.bounds[edge] - scene.composer.bounds[edge]) <= 0.5, `${scene.theme} reply mismatch: ${edge}`);
+  }
   assert.ok(Math.abs(scene.rails.content.center - scene.rails.stageCenter) <= 1, `${scene.theme} content rail is not centered`);
   assert.ok(Math.abs(scene.rails.composer.center - scene.rails.stageCenter) <= 1, `${scene.theme} composer rail is not centered`);
   assert.equal(scene.rails.composerComputed.padding, "20px 20px", `${scene.theme} composer lost the R598 side spacing`);

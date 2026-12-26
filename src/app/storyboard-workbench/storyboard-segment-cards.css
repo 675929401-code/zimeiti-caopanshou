@@ -659,29 +659,6 @@ html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .
     color: var(--sbw-theme-fg, var(--foreground));
     font-size: 12px;
   }
-  .sbw-model-search {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding-inline: 9px;
-    height: 33px;
-    color: var(--sbw-theme-muted-fg, var(--muted-foreground));
-    background: var(--sbw-theme-field, var(--muted));
-    border: 1px solid var(--segment-line, var(--border));
-    border-radius: 9px;
-  }
-  .sbw-model-search input[type="search"] {
-    min-width: 0;
-    flex: 1;
-    border: none;
-    height: 100%;
-    background: transparent;
-    color: var(--sbw-theme-fg, var(--foreground));
-    padding: 0;
-    box-shadow: none;
-    outline: none;
-    font: inherit;
-  }
   .sbw-filter-options {
     display: grid;
     grid-template-columns: .7fr 1fr 1fr;
@@ -690,7 +667,7 @@ html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .
     background: var(--sbw-theme-muted, var(--muted));
     gap: 2px;
   }
-  .sbw-video-picker button {
+  .sbw-video-picker :is(.sbw-filter-options button, .sbw-reveal-selection) {
     min-width: 0;
     font-size: 12px;
     font-weight: 550;
@@ -701,8 +678,8 @@ html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .
     cursor: pointer;
     white-space: nowrap;
   }
-  .sbw-video-picker button:is(:hover, [aria-pressed="true"]),
-  .sbw-video-picker .sbw-reveal-selection, .sbw-filter-empty button {
+  .sbw-filter-options button:is(:hover, [aria-pressed="true"]),
+  .sbw-video-picker .sbw-reveal-selection {
     color: var(--sbw-focus, var(--primary));
     background: var(--sbw-theme-card, var(--card));
   }
@@ -715,8 +692,7 @@ html[data-theme][data-mode] [data-storyboard-editor-page] .sbw-root.sbw-editor .
     max-width: 100%;
     overflow: hidden;
   }
-  .sbw-filter-empty { padding-block: 8px; text-align: center; }
-  .sbw-model-search:focus-within, .sbw-video-picker button:focus-visible {
+  .sbw-video-picker button:focus-visible {
     outline: 2px solid var(--sbw-focus, var(--primary));
     outline-offset: 1px;
   }

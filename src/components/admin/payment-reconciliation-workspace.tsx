@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { channelHint, type OrderChannelHint } from "@/lib/payment-channel-inquiry";
 import { MembershipRefundReview } from "@/components/admin/membership-refund-review";
 
 type Order = {
@@ -16,6 +17,7 @@ type Order = {
   credits_amount: number | null;
   payment_provider: string | null;
   status: string;
+  settlementIssues?: string[];
   settlementStatus?: "credited" | "reconciliation_required" | "unavailable" | null;
 };
 
@@ -31,7 +33,7 @@ type OrderInquiry = {
   orderId: string;
   order: Order;
   legacy: "matched" | "missing" | "unavailable" | "conflict";
-  channel: { status: string; amountMatches: boolean } | null;
+  channel: OrderChannelHint | null;
   channelChecked?: boolean;
   refund?: { state: string; updated_at?: string; completed_at?: string | null; released_at?: string | null } | null;
   writePerformed: false;
@@ -82,6 +84,13 @@ function walletValue(wallet: string, value: number | null): string {
   return wallet === "credits" ? `${value.toLocaleString("zh-CN")} 积分` : yuan(value);
 }
 
+const evidenceLabels: Record<string, string> = {
+  PROVIDER_CONFIRMATION_INCOMPLETE: "渠道确认不全",
+  PAYMENT_AMOUNT_SNAPSHOT_INVALID: "应到账金额异常",
+  COMPLETED_WALLET_OPERATION_MISSING: "钱包入账未匹配",
+  MATCHING_WALLET_LEDGER_MISSING: "账本流水未匹配",
+};
+
 function orderSettlement(order: Order): string {
   if (order.type === "membership" && order.settlementStatus === "reconciliation_required") return "会员开通待核对";
   if (order.type === "membership" && order.status === "paid") return order.membership_assignment_id ? "会员已开通" : "会员开通待核对";
@@ -96,18 +105,6 @@ function canRequestRefund(order: Order): boolean {
   return order.type !== "membership" && order.status === "paid" && order.settlementStatus === "credited" && order.payment_provider === "xunhupay"
     && Number.isFinite(order.amount) && order.amount > 0
     && walletAmount != null && Number.isFinite(walletAmount) && walletAmount > 0;
-}
-
-function channelHint(inquiry: OrderInquiry): string {
-  if (inquiry.order.payment_provider === "epay") return "易支付请到渠道后台按原单号核实。";
-  if (inquiry.order.payment_provider !== "xunhupay") return "当前订单渠道待核实。";
-  if (!inquiry.channelChecked) return "可按需查询迅虎渠道。";
-  if (!inquiry.channel) return "渠道状态暂未查到。";
-  if (!inquiry.channel.amountMatches) return "渠道金额与原订单不一致。";
-  if (inquiry.channel.status === "OD") return "渠道显示已收款。";
-  if (inquiry.channel.status === "CD") return "渠道显示已退款。";
-  if (inquiry.channel.status === "WP") return "渠道显示待支付。";
-  return "请以渠道原始回执核实订单状态。";
 }
 
 const REFUND_LABELS: Record<string, string> = {
@@ -218,14 +215,24 @@ export function PaymentReconciliationWorkspace({
     setPage(1);
   }
 
+  function resetLookup(nextNumber: string) {
+    inquiryRequest.current?.abort();
+    inquiryRequest.current = null;
+    setInquiryBusy(false);
+    setInquiry(null);
+    setInquiryMessage("");
+    setOrderNumber(nextNumber);
+  }
+
   const inquire = useCallback(async (orderId: string, queryChannel = false) => {
     const id = orderId.trim();
     if (!id) return;
     inquiryRequest.current?.abort();
     const controller = new AbortController();
     inquiryRequest.current = controller;
+    setOrderNumber(id);
     setInquiryBusy(true);
-    setInquiry(null);
+    setInquiry(previous => queryChannel && previous?.orderId === id ? { ...previous, channel: null, channelChecked: false } : null);
     setInquiryMessage("");
     try {
       const params = new URLSearchParams({ order: id });
@@ -397,10 +404,10 @@ export function PaymentReconciliationWorkspace({
       {view === "orders" && <>
         <form className="flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); void inquire(orderNumber); }}>
           <label className="grid gap-1 text-sm">商户订单号
-            <input className={fieldClass} value={orderNumber} onChange={event => setOrderNumber(event.target.value)} maxLength={128} required />
+            <input className={fieldClass} value={orderNumber} onChange={event => resetLookup(event.target.value)} maxLength={128} disabled={Boolean(action)} required />
           </label>
           <Button type="submit" variant="outline" disabled={inquiryBusy || Boolean(action)}>查询原单</Button>
-          {(inquiry || inquiryMessage) && <Button type="button" variant="ghost" onClick={() => { setInquiry(null); setInquiryMessage(""); setOrderNumber(""); }}>返回订单列表</Button>}
+          {exactLookup && <Button type="button" variant="ghost" disabled={Boolean(action)} onClick={() => resetLookup("")}>返回订单列表</Button>}
           {!exactLookup && <label className="ml-auto grid gap-1 text-sm">订单状态
             <select className={fieldClass} value={statusFilter} onChange={event => { setStatusFilter(event.target.value); setPage(1); }}>
               <option value="">全部状态</option>
@@ -410,16 +417,18 @@ export function PaymentReconciliationWorkspace({
         </form>
         {inquiryMessage && <p role="alert" className="text-sm">{inquiryMessage}</p>}
         {inquiry && <><div className="rounded-md border border-[var(--border)] px-3 py-2 text-sm" role="status">
-          <p className="font-semibold">原单 {inquiry.orderId} · {orderSettlement(inquiry.order)}</p>
+          <p className="break-all font-semibold">原单 {inquiry.orderId} · {orderSettlement(inquiry.order)}</p>
           {inquiry.order.type !== "membership" && <p className="mt-1">历史流水 · {LEGACY_STATES[inquiry.legacy]}。</p>}
           <p className="mt-1">退款记录 · {inquiry.refund ? REFUND_LABELS[inquiry.refund.state] || "退款状态待核对" : inquiry.order.status === "refunded" ? "订单记载已退款" : "暂无退款记录"}。</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span>{channelHint(inquiry)}</span>
+            <span>{inquiryBusy ? "正在查询渠道…" : channelHint(inquiry)}</span>
             {inquiry.order.payment_provider === "xunhupay" && <Button type="button" size="sm" variant="outline"
               disabled={inquiryBusy || Boolean(action)} onClick={() => void inquire(inquiry.orderId, true)}>查询渠道状态</Button>}
           </div>
           {inquiry.order.status !== "refunded" && inquiry.order.settlementStatus !== "credited" && <p className="mt-1">
-            如果渠道已收款，请让渠道重送原签名回调，并按同一订单号核对到账。
+            {inquiry.legacy === "matched" || inquiry.legacy === "conflict"
+              ? "已有相关流水，请核对余额变动和原始回执，避免重复入账。"
+              : "请核对渠道原始回执和到账记录。查单不会改变余额或订单状态。"}
           </p>}
         </div>
         {inquiry.order.type === "membership" && <MembershipRefundReview key={inquiry.orderId}
@@ -448,9 +457,15 @@ export function PaymentReconciliationWorkspace({
                 <td className="px-3 py-2">{order.payment_provider === "xunhupay" ? "迅虎" : order.payment_provider === "epay" ? "易支付" : "—"}</td>
                 <td className="whitespace-nowrap px-3 py-2 tabular-nums">{yuan(order.amount)}</td>
                 <td className="whitespace-nowrap px-3 py-2 tabular-nums">{order.type === "membership" ? order.membership?.name || "会员套餐" : walletValue(order.type, order.type === "credits" ? order.credits_amount : order.amount)}</td>
-                <td className="px-3 py-2">{orderSettlement(order)}</td>
                 <td className="px-3 py-2">
-                  {canAdjust && canRequestRefund(order) ? <Button size="sm" variant="outline" disabled={Boolean(action)}
+                  <span className={order.settlementStatus === "reconciliation_required" ? "font-semibold text-amber-800" : ""}>{orderSettlement(order)}</span>
+                  {order.settlementStatus === "reconciliation_required" && Array.isArray(order.settlementIssues) &&
+                    <small className="mt-1 block leading-5 text-[var(--muted-foreground)]">
+                      {order.settlementIssues.map(code => evidenceLabels[code]).filter(Boolean).join(" · ")}
+                    </small>}
+                </td>
+                <td className="px-3 py-2">
+                  {canAdjust && canRequestRefund(order) ? <Button size="sm" variant="outline" disabled={Boolean(action) || (inquiry != null && inquiry.refund?.state === "unavailable")}
                     onClick={() => openAction({ kind: "refund", order })}>发起全额退款</Button> : "—"}
                 </td>
               </tr>)}</tbody>

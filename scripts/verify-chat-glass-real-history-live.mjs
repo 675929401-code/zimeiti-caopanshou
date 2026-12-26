@@ -310,7 +310,9 @@ function assertRealScene(scene) {
   assert.match(scene.composer.backdropFilter, /blur\(/iu);
   assert.equal(scene.composer.borderWidth, "1px");
   assert.doesNotMatch(scene.composer.backgroundImage, /conic-gradient/iu);
-  assert.ok(scene.assistant.width < scene.composer.width, `${scene.theme}:TRANSCRIPT_NOT_NARROWER_THAN_COMPOSER`);
+  for (const edge of ["left","right","width"]) {
+    assert.ok(Math.abs(scene.assistant[edge] - scene.composer[edge]) <= 0.5, `${scene.theme}:CHAT_EDGE_MISMATCH:${edge}`);
+  }
   assert.ok(Math.abs(scene.rails.contentCenter - scene.rails.stageCenter) <= 1, `${scene.theme}:CONTENT_NOT_CENTERED`);
   assert.ok(Math.abs(scene.rails.composerCenter - scene.rails.stageCenter) <= 1, `${scene.theme}:COMPOSER_NOT_CENTERED`);
   assert.equal(scene.scroll.scrollbarGutter, "auto");

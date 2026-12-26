@@ -19,7 +19,7 @@ import { mutatePublishingGeneric, readPublishingGeneric, readPublishingGenericSt
 import { PublishingStudioDraftSchema,PublishingStudioPlanSchema } from '@/lib/publishing-studio-contract';
 import { mutatePublishingV2,readPublishingV2,projectPublishingV2Mutation } from "./publishing-v2-service";
 import { mutatePublishingV3,readPublishingV3,readPublishingV3Status,type PublishingV3Result } from "./publishing-v3-service";
-import { readPublishingProviderConfiguration, readPublishingProviderConfigurations, readStaticPublishingPlatformCatalog, providerEnvironmentForPlatform } from "./publishing-provider-config";
+import { readPublishingProviderConfiguration, readPublishingProviderConfigurationAsync, readPublishingProviderConfigurationsAsync, readStaticPublishingPlatformCatalog, providerEnvironmentForPlatform } from "./publishing-provider-config";
 import { PublishingProvider,validatePublishingProviderOptions } from "./publishing-provider";
 import { parsePublicImageResolutionPrices } from "@/lib/image-resolution-pricing";
 import { createNativeCsrfCodec,createNativeSelectionCodec } from "./native-operations-csrf";
@@ -159,7 +159,7 @@ async function publicModelCatalog(kind:"chat"|"image"|"video"){
 function nativeModelFacts(model:Row,kind:"chat"|"image"|"video"){const capabilities=object(model.capabilities),ready=capabilities.priceReady===true;const rate=kind==="chat"?null:ready&&typeof model.publicPrice==="number"&&Number.isFinite(model.publicPrice)?model.publicPrice:null;return {nativeModelId:model.id,displayName:model.displayName,logo:model.avatarUrl,capabilities,priceReady:ready,generationReady:ready&&capabilities.generationReady!==false,nativeBilling:{currency:kind==="chat"?"credits":"CNY",unit:capabilities.billingUnit??(kind==="chat"?"token":"per_use"),price:rate},readinessMessage:capabilities.readinessMessage??capabilities.availabilityMessage??""};}
 /** Closed native HTTP mapping. No provider path, owner or URL passthrough. */
 export async function readNativePublishingPlatformDirectory(db: DB, ownerId: string) {
-  const configurations=readPublishingProviderConfigurations();
+  const configurations = await readPublishingProviderConfigurationsAsync();
   const environments=[
    {environment:"domestic" as const,cfg:configurations.domestic},
    {environment:"international" as const,cfg:configurations.international},
@@ -326,7 +326,8 @@ export async function executeNativeOperation(user:AuthUser,db:DB,method:string,p
   return {data:await readPublishingGeneric(user,db,input(PublishingGenericQuerySchema,{...queryObject,resource:"options",bindingId:input(id,path[3]),option:input(PublishingDynamicFieldSchema,path[5])}))};
  }
  if(route==="v2/channels/accounts"&&method==="GET"){
-  const cfg=readPublishingProviderConfiguration();const [browser,official,generic]=await Promise.all([all(db,"pub_accounts",user),all(db,"pub3_account_bindings",user,{connection_id:cfg.namespace,status:"active"}),readNativeGenericAccounts(db,user).catch(reason=>{console.warn("[accounts] generic directory degraded:",reason instanceof Error?reason.message:"unknown");return [];})]);const accounts=[...(await Promise.all([...browser.map(row=>accountProjection(db,user,row,"browser")),...official.map(row=>accountProjection(db,user,row,"official"))])).filter(row=>!row.nativeDisconnected),...generic];return {data:{list:accounts,total:accounts.length}};
+  const cfg = await readPublishingProviderConfigurationAsync();
+  const [browser,official,generic]=await Promise.all([all(db,"pub_accounts",user),all(db,"pub3_account_bindings",user,{connection_id:cfg.namespace,status:"active"}),readNativeGenericAccounts(db,user).catch(reason=>{console.warn("[accounts] generic directory degraded:",reason instanceof Error?reason.message:"unknown");return [];})]);const accounts=[...(await Promise.all([...browser.map(row=>accountProjection(db,user,row,"browser")),...official.map(row=>accountProjection(db,user,row,"official"))])).filter(row=>!row.nativeDisconnected),...generic];return {data:{list:accounts,total:accounts.length}};
  }
  if(path.length===4&&path.slice(0,3).join("/")==="v2/channels/accounts"){
   const accountId=input(id,path[3]);

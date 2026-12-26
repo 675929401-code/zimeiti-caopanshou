@@ -2,12 +2,13 @@
 
 import { useWorkspaceIntent } from "./workspace-route";
 import Image from "next/image";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
-import { ArrowRight, Heart, LayoutGrid, MessageCircle, Search } from "lucide-react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ArrowRight, Clock3, Heart, LayoutGrid, MessageCircle, Search } from "lucide-react";
 import { useApp } from "@/contexts/app-context";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { conversationTitle, searchAliases, defaultPosters, isHistoryRow, type AppLink, type Square } from "./square-navigation";
 
+export const RECENT_CATEGORY = "__recent_agents__";
 const posterOptions: Record<string, [string, string, string?]> = {
   storyboard_workbench: ["把文案拆成镜头", "开始编排"],
   clone: ["用参考视频做带货短片", "开始复刻"],
@@ -46,6 +47,29 @@ export function SquareHeading({ square, search, categories, active, select, favo
   active: string; select: (id: string) => void; favorites?: number;
 }) {
   const selected = defaultPosters.flatMap(key => square.directory.filter(item => item.key === key));
+  const tabs = categories.flatMap(c => c.key === "favorites" ? [c, { key: RECENT_CATEGORY, label: "最近使用" }] : [c]);
+  const row = useRef<HTMLDivElement>(null);
+  const previous = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const bar = row.current;
+    const next = bar?.querySelector<HTMLElement>('button[aria-pressed="true"]');
+    if (!next || !bar) return;
+    const old = previous.current;
+    previous.current = next;
+    if (old === next || (!old && next === bar.firstElementChild)) return;
+    const rect = next.getBoundingClientRect();
+    const bounds = bar.getBoundingClientRect();
+    const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (old?.isConnected && motion && rect.width) {
+      const from = old.getBoundingClientRect();
+      next.querySelector(".sq-line")?.animate([
+        { transform: "translateX(" + (from.left - rect.left) + "px) scaleX(" + from.width / rect.width + ")" },
+        { transform: "none" },
+      ], { duration: 200, easing: "cubic-bezier(.22,.8,.22,1)" });
+    }
+    const dx = Math.min(0, rect.left - bounds.left) || Math.max(0, rect.right - bounds.right);
+    if (dx) bar.scrollBy({ left: dx, behavior: motion ? "smooth" : "instant" });
+  }, [active, tabs.length]);
   return <>
     {selected.length > 0 &&
       <div className="promos" style={{ gridTemplateColumns: "repeat(" + selected.length + ",minmax(0,1fr))" }}>
@@ -55,10 +79,11 @@ export function SquareHeading({ square, search, categories, active, select, favo
     <div className="sq-heading">
       <h1>智能体广场</h1>{search}
     </div>
-    <div className="sq-categories" role="group" aria-label="智能体分类">
-      {categories.map(c => <button key={c.key} data-agent-category={c.key} aria-pressed={c.key === active}
-        onClick={() => select(c.key)}>{c.key === "favorites" && <Heart size={16}/>}{c.label}
-        {c.key === "favorites" && favorites != null && <small>{favorites}</small>}</button>)}
+    <div className="sq-categories" role="group" aria-label="智能体分类" ref={row}>
+      {tabs.map(c => <button key={c.key} data-agent-category={c.key} aria-pressed={c.key === active}
+        onClick={() => select(c.key)}>{c.key === "favorites" && <Heart size={16}/>}{c.key === RECENT_CATEGORY && <Clock3 size={16}/>}{c.label}
+        {c.key === "favorites" && favorites != null && <small>{favorites}</small>}
+        {c.key === active && <span className="sq-line" aria-hidden="true"/>}</button>)}
     </div>
     </div>
   </>;

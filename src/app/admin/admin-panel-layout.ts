@@ -1,0 +1,31 @@
+// Layout is presentation only. Permissions and routes stay with the navigation controller.
+export const panelLayouts = {
+  "operating-dashboard": "overview",
+  users: "directory",
+  feedback: "directory",
+  invitations: "directory",
+  "benefit-packages": "directory",
+  cami: "directory",
+  credits: "ledger",
+  "offline-payments": "ledger",
+  "billing-audit": "ledger",
+  payment: "settings",
+  announcements: "editor",
+  agents: "directory",
+  "aiweb-import": "settings",
+  trash: "directory",
+  models: "directory",
+  connection: "settings",
+  "workspace-models": "editor",
+  publishing: "editor",
+  general: "settings",
+  theme: "editor",
+  layout: "editor",
+  "white-label": "editor",
+  security: "overview",
+  "guard-logs": "ledger",
+  "login-logs": "ledger",
+  "super-admin": "directory",
+} as const;
+
+export type AdminTab = keyof typeof panelLayouts;

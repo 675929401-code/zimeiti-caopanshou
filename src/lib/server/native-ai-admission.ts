@@ -6,7 +6,7 @@ import {
 } from "@/lib/native-ai-contract";
 import type { getSupabaseClient } from "@/storage/database/supabase-client";
 import { readMemberPermissionSnapshot } from "@/lib/server/member-permission-authority";
-import { billableCacheReadRate, effectiveTokenRoundingUnit } from "@/lib/text-model-pricing";
+import { billableCacheReadRate, effectiveTokenRoundingUnit, isLongContextPricing } from "@/lib/text-model-pricing";
 
 type Consumer = Extract<NativeAiConsumer, "main_llm" | "main_image" | "main_video">;
 type Db = Pick<ReturnType<typeof getSupabaseClient>, "rpc">;
@@ -100,7 +100,11 @@ export async function buildNativeAiPriceHash(args: { consumer: Consumer; modelPu
     delete pricing.billableCachedCostPerMillion;
     delete pricing.effectiveTokenRoundingUnit;
   }
-  const allowed = args.consumer === "main_llm" ? ["schemaVersion", "publicModelId", "internalModelId", "modelName", "inputCostPerMillion", "outputCostPerMillion", "cachedCostPerMillion", "profitMargin", "creditsPerYuan", "tokenRoundingEnabled", "tokenRoundingUnit", "tokenRoundingMin", "tokenRoundingMax"]
+  if (args.consumer === "main_llm" && (("longContextPricing" in pricing && !isLongContextPricing(pricing.longContextPricing))
+    || ("cacheWriteCostPerMillion" in pricing && !z.number().finite().nonnegative().safeParse(pricing.cacheWriteCostPerMillion).success))) {
+    return reject("NATIVE_AI_PRICE_INVALID", "模型缓存写入或长上下文价格无效");
+  }
+  const allowed = args.consumer === "main_llm" ? ["schemaVersion", "longContextPricing", "cacheWriteCostPerMillion", "publicModelId", "internalModelId", "modelName", "inputCostPerMillion", "outputCostPerMillion", "cachedCostPerMillion", "profitMargin", "creditsPerYuan", "tokenRoundingEnabled", "tokenRoundingUnit", "tokenRoundingMin", "tokenRoundingMax"]
     : args.consumer === "main_image" ? ["mode", "resolution", "costPrice", "sellingPrice", "imageCount"] : ["priceYuan", "costPriceYuan", "billingUnit", "billingQuantity", "resolution", "explicitlyFree", "tokenQuote"];
   if (Object.keys(pricing).some(key => !allowed.includes(key))) return reject("NATIVE_AI_PRICE_INVALID", "原生价格快照含未开放字段");
   if (args.consumer === "main_video" && pricing.tokenQuote !== undefined) { const tokenQuote = { ...object(pricing.tokenQuote) }; delete tokenQuote.requestPayloadHash; pricing.tokenQuote = tokenQuote; }

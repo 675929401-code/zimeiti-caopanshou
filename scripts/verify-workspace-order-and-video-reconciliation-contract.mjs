@@ -81,6 +81,7 @@ for (const [name, data, ok, expectedStatus, retryable, polls] of [
   const reconciliationSet = new Set();
   const scope = context({ card, token: 'fixture-session', runRef: { current: { id: 'fixture-run', cards: [card] } },
     imageDownloadOwnerRef: { current: 'fixture-owner' }, scopeMountedRef: { current: true },
+    contextReadyRef: { current: false }, navigationRef: { current: false },
     videoSubmissionsRef: { current: new Set() }, videoRequestReconciliationsRef: { current: reconciliationSet },
     localVideoInternalIdsRef: { current: new Set() },
     patchCard(id, patch) { assert.equal(id, card.id); Object.assign(card, patch); },
@@ -101,6 +102,15 @@ for (const [name, data, ok, expectedStatus, retryable, polls] of [
   });
   evaluate(pureStoryboardSource, scope);
   const reconcile = evaluate(`(${reconciliationCallback});`, scope);
+  await reconcile(card.id, 'auto');
+  assert.equal(requests.length, 0, 'unready project must not query');
+  scope.contextReadyRef.current = true;
+  scope.navigationRef.current = true;
+  await reconcile(card.id, 'manual');
+  assert.equal(requests.length, 0, 'navigation must block manual refresh');
+  assert.deepEqual(card, originalCard(), 'blocked reconciliation must not mutate the card');
+  assert.equal(reconciliationSet.size, 0, 'blocked reconciliation must not acquire the lock');
+  scope.navigationRef.current = false;
   await reconcile(card.id, 'auto');
   assert.equal(requests.length, 1, `${name}: one original-request lookup`);
   assert.equal(card.videoStatus, expectedStatus, name);

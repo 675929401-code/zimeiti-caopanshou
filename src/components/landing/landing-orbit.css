@@ -1,32 +1,22 @@
-/* One responsive public page. Account theme and the sign-in drawer retain their
-   independent application styles. Only the active planet image is requested. */
+/* Shared public landing page. The sign-in drawer retains its theme. */
 .lf-home {
-  --paper: #fffaf6;
-  --tint: #f7efeb;
-  --ink: #261c24;
-  --body: #67535a;
-  --edge: #52334329;
-  --accent: #a74029;
-  --sun: #ff7953;
-  --planet: url("../../assets/landing/editorial/orbit-light.webp");
-  --sky: #f6dcca;
-  --sky-glow: #fff0ceaa;
-  --title: linear-gradient(115deg, #9b3428 5%, #cd5a31 51%, #a6415d 97%);
+  --stellar-disk: url("../../assets/landing/editorial/stellar-disk.webp");
+  --paper: #fffefd;
+  --tint: #fcf7f4;
+  --ink: #271e28;
+  --body: #63565d;
+  --edge: #57384521;
+  --accent: #ad3658;
   --bar: 78px;
   --side: max(6vw, (100% - 2000px) / 2);
 }
 html[data-mode="dark"] .lf-home {
-  --paper: #100b16;
-  --tint: #19121f;
-  --ink: #fff7f2;
-  --body: #d4becf;
-  --edge: #f4d0e02e;
-  --accent: #ffb489;
-  --sun: #ff9e72;
-  --planet: url("../../assets/landing/editorial/orbit-dark.webp");
-  --sky: #271120;
-  --sky-glow: #6c244277;
-  --title: linear-gradient(115deg, #ffcf96, #ff9a85 53%, #e7b5fd);
+  --paper: #19141c;
+  --tint: #211b24;
+  --ink: #fff9f5;
+  --body: #d6c7cd;
+  --edge: #f9dce329;
+  --accent: #ffad8f;
 }
 html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][data-testid] {
   background: var(--paper) !important;
@@ -68,7 +58,7 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
   justify-content: space-between;
   color: var(--ink);
   border-bottom: 1px solid var(--edge);
-  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  background: color-mix(in srgb, var(--paper) 95%, transparent);
   backdrop-filter: blur(20px);
 }
 .lf-brand, .lf-footer-brand { gap: 12px; color: inherit; text-decoration: none; }
@@ -108,14 +98,32 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
   height: clamp(54px, 4.4vw, 76px);
   padding: 0 clamp(25px, 2.1vw, 45px);
   font-size: clamp(16px, 1.2vw, 22px);
-  box-shadow: 0 10px 30px #3817291c;
+  box-shadow: 0 2px 5px #5221390d, 0 12px 28px #52213922;
 }
 .lf-home :is(.lf-action,.lf-link,.lf-login-button) svg { transition: transform .25s; }
 .lf-home :is(.lf-action,.lf-login-button):hover { background: var(--accent); color: var(--paper); }
 .lf-home :is(.lf-action,.lf-link,.lf-login-button):hover svg:last-child { transform: translateX(4px); }
 .lf-nav button:hover, .lf-footer button:hover, .lf-home :is(.lf-contact-entry,.lf-watch):hover { color: var(--accent); }
 
+.lf-home .lf-header .theme-switcher-trigger {
+  color: var(--body) !important;
+  border-color: var(--edge) !important;
+  background: transparent !important;
+}
+.lf-home .lf-header .theme-switcher-trigger svg { color: inherit; }
+.lf-home .lf-header .theme-switcher-trigger:is(:hover,[data-state="open"]) {
+  background: var(--tint) !important;
+  color: var(--ink) !important;
+}
+
+html[data-mode="dark"] .lf-hero {
+  --title: linear-gradient(107deg, #ffdc93, #ffa372 38%, #ff92aa 72%, #e6afff);
+  --sun: #ffba6c;
+}
 .lf-hero {
+  --title: linear-gradient(110deg, #b42c41, #dd481d 27%, #ce255e 60%, #973da4);
+  --sun: #ff9a35;
+  color: var(--ink);
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -123,29 +131,105 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
   align-items: center;
   padding: 65px var(--side) 90px;
   min-height: calc(100svh - var(--bar));
-  background: radial-gradient(ellipse 55% 95% at 94% 55%, var(--sky) 30%, transparent 100%), var(--paper);
+  background: radial-gradient(ellipse 63% 91% at 34% 42%, #301727, transparent), #100b14;
 }
-.lf-planet {
+.lf-galaxy {
+  --tilt: -.43rad;
+  --inclination: .69;
   position: absolute;
-  width: min(63vw, 124svh);
+  width: min(77vw, (100svh - var(--bar)) * 1.45);
+  top: 50.2%;
+  left: 72.4%;
   aspect-ratio: 1;
-  top: calc(50% - min(31.5vw, 62svh));
-  left: calc(74% - min(31.5vw, 62svh));
-  background: var(--planet) center / cover no-repeat;
-  mask-image: linear-gradient(90deg, transparent 0, #000 17%, #000 96%, transparent),
-              linear-gradient(transparent, #000 11%, #000 89%, transparent);
-  mask-composite: intersect;
+  transform: translate(-50%, -50%) rotate(var(--tilt));
+  mix-blend-mode: screen;
   pointer-events: none;
 }
-.lf-hero::before {
+.lf-galaxy::before, .lf-galaxy::after, .lf-galaxy > div, .lf-galaxy > div::before {
   content: "";
   position: absolute;
-  inset: -18%;
-  background: radial-gradient(closest-side at 30% 55%, var(--sky-glow), transparent);
-  animation: lf-sunwash 10s ease-in-out infinite alternate;
+  inset: 0;
 }
-.lf-hero > canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.lf-intro { position: relative; }
+.lf-galaxy::before {
+  inset: -17%;
+  background:
+    radial-gradient(ellipse 26% 19% at 69% 46%, #a342a737, transparent),
+    radial-gradient(ellipse 27% 19% at 34% 45%, #ff903c49, transparent),
+    radial-gradient(ellipse 37% 20% at 49% 53%, #c5413722, transparent);
+}
+.lf-galaxy > div { transform: scaleY(var(--inclination)); mix-blend-mode: screen; }
+.lf-galaxy > div::before {
+  /* Tint the dust lanes with the rotating disk, preserving the luminance of the stars. */
+  background:
+    radial-gradient(ellipse 12% 14% at 50% 50%, #ffc976, transparent),
+    conic-gradient(from 42deg, #ffb790, #ff80ab, #dbb1ff, #ffabb3, #ffaf70, #ffdc9b, #ff8889, #dda2ff, #ffb790),
+    var(--stellar-disk) center / contain no-repeat;
+  background-blend-mode: color, color, normal;
+  mask-image: radial-gradient(closest-side, #000 80%, transparent);
+  opacity: .94;
+  animation: lf-spiral 116s linear infinite paused;
+}
+.lf-hero[data-moving="true"] .lf-galaxy > div::before { animation-play-state: running; }
+/* Keep the paused frame when reduced-motion rules clear other animations. */
+@media (prefers-reduced-motion: reduce) {
+  .lf-home[data-landing-motion="off"] .lf-galaxy > div::before {
+    animation: lf-spiral 116s linear infinite paused !important;
+  }
+}
+@keyframes lf-spiral {
+  from { transform: rotate(-.47rad); }
+  to { transform: rotate(calc(1turn - .47rad)); }
+}
+.lf-galaxy::after {
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(ellipse 18% .25% at center, #ffcfb740, transparent),
+    radial-gradient(ellipse 4.4% 3.25% at center, #ffe3a9ba, transparent),
+    radial-gradient(ellipse 11.5% 7.75% at center, #ffac6199, transparent);
+}
+.lf-hero > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+.lf-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #180e19ad, #1a101c69 26%, transparent 56%);
+  pointer-events: none;
+}
+html:not([data-mode="dark"]) .lf-hero {
+  background:
+    radial-gradient(ellipse 56% 87% at 8% 35%, #fff 24%, #fffdfbfa 53%, #fffbf6df 66%, #fff6e763 80%, transparent),
+    radial-gradient(ellipse 36% 35% at 97% 5%, #ffd7988f, transparent),
+    radial-gradient(ellipse 31% 37% at 49% 79%, #ff9d5088, transparent),
+    radial-gradient(ellipse 27% 31% at 98% 80%, #d572fc55, transparent),
+    radial-gradient(ellipse 51% 78% at 79% 49%, #170e21 12%, #1c0a1e 30%, #522145 46%, #d7788a 61%, #ffe1c4 77%, #fffdfb 92%);
+}
+html:not([data-mode="dark"]) .lf-hero::after {
+  background:
+    linear-gradient(0deg, var(--tint) 1%, #fff8f290 11%, transparent 30%),
+    linear-gradient(180deg, #fffcfbe6, #fff1e635 14%, transparent 29%);
+}
+@media (max-width: 760px), (max-aspect-ratio: 4/5) {
+  html:not([data-mode="dark"]) .lf-hero {
+    background:
+      radial-gradient(ellipse 51% 33% at 3% 68%, #ffc76587, transparent),
+      radial-gradient(ellipse 42% 33% at 95% 86%, #bc72f966, transparent),
+      radial-gradient(ellipse min(102vw, 60svh) min(77vw, 48svh) at 53% 74%, #180c20 10%, #431a46 33%, #b64e75 54%, #ffc699 75%, transparent 97%),
+      linear-gradient(160deg, #fff 12%, #fffbf9 43%, #fff6e4);
+  }
+  html:not([data-mode="dark"]) .lf-hero::after {
+    background:
+      linear-gradient(180deg, transparent 31%, #fffbf7cd 39%, transparent 59%),
+      linear-gradient(0deg, var(--tint), transparent 14%);
+  }
+}
+.lf-intro { position: relative; z-index: 1; }
 .lf-label {
   gap: .95em;
   color: var(--accent);
@@ -153,26 +237,6 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
   line-height: 1.5;
   letter-spacing: .13em;
   font-weight: 700;
-}
-.lf-label i {
-  position: relative;
-  display: inline-block;
-  width: 1.7em;
-  height: .72em;
-  border-radius: 50%;
-  border: 1.5px solid;
-  transform: rotate(-22deg);
-}
-.lf-label i::before {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: .88em;
-  height: .88em;
-  transform: translate(-50%, -50%);
-  border-radius: 100%;
-  background: linear-gradient(125deg, var(--sun), var(--accent));
 }
 .lf-intro h1 {
   font-size: clamp(60px, min(7.15vw, 13svh), 178px);
@@ -220,6 +284,7 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
 .lf-watch svg { padding: .43em; border: 1.6px solid; border-radius: 50%; fill: currentColor; width: 1.9em; height: 1.9em; }
 .lf-controls {
   position: absolute;
+  z-index: 1;
   bottom: clamp(18px, 3.5vh, 45px);
   left: var(--side);
   right: var(--side);
@@ -236,13 +301,17 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
   color: var(--ink);
   background: color-mix(in srgb, var(--paper) 78%, transparent);
   backdrop-filter: blur(12px);
+  box-shadow: 0 2px 8px #52213914;
 }
-.lf-hero[data-moving="false"]::before,
+.lf-controls button:last-child:is(:hover,:focus-visible) {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+  background: var(--paper);
+}
 .lf-hero[data-moving="false"] .lf-controls svg,
 .lf-hero[data-moving="false"] .lf-typing span::after { animation: none; }
 .lf-hero[data-moving="false"] .lf-typing span::after { opacity: 0; }
 @keyframes lf-blink { 50% { opacity: 0; } }
-@keyframes lf-sunwash { to { transform: translate(15%, -19%); opacity: .45; } }
 @keyframes lf-nudge { 50% { transform: translateY(5px); } }
 @keyframes lf-develop { from { opacity: .55; transform: scale(1.035); } }
 
@@ -257,6 +326,16 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
 }
 .lf-wrap { margin: auto; width: 100%; max-width: 1570px; min-width: 0; position: relative; }
 .lf-panel:nth-child(even) { background: var(--tint); }
+html[data-mode="light"] .lf-panel { border-top-color: transparent; }
+html[data-mode="light"] .lf-panel:nth-child(even) {
+  background: linear-gradient(var(--paper), var(--tint) 14%, var(--tint) 86%, var(--paper));
+}
+html[data-mode="light"] .lf-panel.lf-project {
+  background: linear-gradient(var(--tint) 86%, var(--paper));
+}
+html[data-mode="light"] .lf-panel.lf-contact {
+  background: linear-gradient(var(--paper), var(--tint) 17%);
+}
 .lf-panel h2 {
   margin: 14px 0 0;
   font-size: clamp(34px, 3.55vw, 68px);
@@ -277,7 +356,7 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
   border-radius: clamp(18px, 1.65vw, 34px);
   overflow: hidden;
   isolation: isolate;
-  background: #2b2228;
+  background: #281b29;
 }
 .lf-split figure { height: clamp(416px, 56vh, 760px); }
 .lf-split figure img, .lf-triptych img {
@@ -294,7 +373,7 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
   inset: auto 0 0;
   color: #fff;
   padding: 52px 7% 5%;
-  background: linear-gradient(transparent, #140d15ce);
+  background: linear-gradient(transparent, #21101bce);
   font-size: clamp(14px, 1.1vw, 18px);
   letter-spacing: .05em;
 }
@@ -303,7 +382,7 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
   display: grid;
   align-content: center;
   gap: 1.2em;
-  background: linear-gradient(140deg, #140b16d9, #1e0f17aa);
+  background: linear-gradient(140deg, #21101bd9, #462338aa);
   padding: 0 10% 5%;
   height: 100%;
 }
@@ -372,11 +451,11 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
 }
 .lf-triptych button:nth-child(2) img { object-position: 50% 10%; }
 .lf-triptych button:last-child img { object-position: 50% 34%; }
-@media (prefers-reduced-motion: no-preference) {
-  .lf-triptych button[data-in-view] { animation: lf-card-enter .74s cubic-bezier(.19,.8,.28,1) var(--delay, 0s) backwards; }
-  .lf-triptych button[data-in-view] img[data-ready] {
-    animation: lf-lens-in 3.2s cubic-bezier(.2,.61,.33,1) var(--delay, 0s) both;
-  }
+.lf-home[data-landing-motion="on"] .lf-triptych button[data-in-view] {
+  animation: lf-card-enter .74s cubic-bezier(.19,.8,.28,1) var(--delay, 0s) backwards;
+}
+.lf-home[data-landing-motion="on"] .lf-triptych button[data-in-view] img[data-ready] {
+  animation: lf-lens-in 3.2s cubic-bezier(.2,.61,.33,1) var(--delay, 0s) both;
 }
 @media (min-width: 761px) and (aspect-ratio > 4/5) {
   .lf-triptych button:nth-child(2) { --delay: .11s; }
@@ -392,12 +471,12 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(transparent 18%, #150e1940 43%, #130a11f5 100%);
+  background: linear-gradient(transparent 18%, #2d162740 43%, #1d0e1ef5 100%);
   transition: background-color .4s;
 }
-.lf-triptych button[aria-expanded="true"]::before { background-color: #1a0e1c9c; }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .lf-triptych button:hover img, .lf-triptych button[aria-expanded="true"] img { transform: scale(1.033); }
+.lf-triptych button[aria-expanded="true"]::before { background-color: #2111239c; }
+@media (hover: hover) {
+  .lf-home[data-landing-motion="on"] .lf-triptych button:is(:hover,[aria-expanded="true"]) img { transform: scale(1.033); }
 }
 .lf-toggle {
   position: absolute;
@@ -409,11 +488,11 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
   height: 41px;
   border: 1px solid #ffffff91;
   border-radius: 50%;
-  background: #2016216b;
+  background: #41283a6b;
   backdrop-filter: blur(10px);
   transition: transform .35s, background-color .25s;
 }
-.lf-triptych button:hover .lf-toggle { background: #180d19cc; }
+.lf-triptych button:hover .lf-toggle { background: #211123cc; }
 .lf-triptych button[aria-expanded="true"] .lf-toggle { transform: rotate(45deg); }
 .lf-method-copy { width: 100%; font-size: clamp(15px, 1.05vw, 20px); line-height: 1.75; }
 .lf-method-copy strong { display: block; margin: 12px 0 5px; font-size: clamp(26px, 2.2vw, 44px); line-height: 1.4; }
@@ -421,7 +500,7 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
 .lf-detail > span { overflow: hidden; min-height: 0; }
 .lf-detail > span > * { display: block; }
 .lf-detail > span > span:first-child { padding: 13px 0 2px; margin-top: 14px; border-top: 1px solid #ffffff4f; }
-.lf-detail b { margin-top: 10px; color: #ffe0b8; }
+.lf-detail b { margin-top: 10px; color: #ffd7ad; }
 .lf-triptych [aria-expanded="true"] .lf-detail { grid-template-rows: 1fr; }
 
 .lf-case-head { justify-content: space-between; align-items: end; gap: 16px; }
@@ -449,8 +528,18 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
   right: -6%;
   width: 69%;
   aspect-ratio: 1;
-  background: var(--planet) center / cover;
+  background: var(--stellar-disk) center / contain no-repeat;
+  transform: rotate(-24deg) scaleY(.69) rotate(-27deg);
+  filter: invert(1) hue-rotate(-55deg);
+  mix-blend-mode: multiply;
+  opacity: .32;
+  pointer-events: none;
   mask-image: radial-gradient(closest-side, #000, #0008 60%, transparent);
+}
+html[data-mode="dark"] .lf-contact::before {
+  mix-blend-mode: screen;
+  filter: hue-rotate(125deg);
+  opacity: .68;
 }
 .lf-end { padding: 3vh 0 9vh; }
 .lf-end h2 { margin: 14px 0 .65em; font-size: clamp(38px, 5.2vw, 99px); }
@@ -530,7 +619,7 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
     background: var(--paper);
     border-block: 1px solid var(--edge);
     padding: 14px var(--side);
-    box-shadow: 0 15px 28px #26102014;
+    box-shadow: 0 15px 28px #4d223e14;
   }
   .lf-header[data-menu-open="true"] .lf-nav { display: flex; justify-content: space-between; }
   .lf-header-actions { gap: 16px; }
@@ -550,15 +639,13 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
     display: block;
     text-align: center;
     padding: clamp(28px, 5svh, 64px) var(--side) calc(min(83vw, 47svh) + 40px);
-    background: radial-gradient(ellipse 85% 50% at 57% 85%, var(--sky), transparent), var(--paper);
   }
-  .lf-planet {
-    width: min(122vw, 64svh);
-    left: calc(47% - min(61vw, 32svh));
-    top: auto;
-    bottom: max(-12vw, -7svh);
-    mask-image: linear-gradient(transparent, #000 15%), linear-gradient(90deg, transparent, #000 14%, #000 91%, transparent);
+  .lf-galaxy {
+    width: min(148vw, 88svh);
+    left: 51%;
+    top: 74%;
   }
+  .lf-hero::after { background: linear-gradient(#180e1999, #1a101c77 32%, transparent 61%); }
   .lf-intro .lf-label, .lf-actions { justify-content: center; }
   .lf-intro h1 { font-size: clamp(45px, min(12vw, 7.6svh), 90px); margin: 15px 0; line-height: 1.18; }
   .lf-intro h1 span { margin-inline: auto; }
@@ -634,21 +721,21 @@ html[data-theme][data-mode] .soft-white-home.lf-home[data-landing-version="v2"][
   .lf-typing { margin: 15px 0 20px; }
   .lf-controls { bottom: 8px; }
 }
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .lf-triptych button::after {
+@media (hover: hover) and (pointer: fine) {
+  .lf-home[data-landing-motion="on"] .lf-triptych button::after {
     content: "";
     position: absolute;
     inset: 0;
     pointer-events: none;
     border-radius: inherit;
-    background: radial-gradient(260px circle at var(--spot-x) var(--spot-y), #ffe1ae40, transparent);
+    background: radial-gradient(260px circle at var(--spot-x) var(--spot-y), #ffd49e45, transparent);
     opacity: 0;
     transition: opacity .32s;
     mix-blend-mode: screen;
   }
-  .lf-triptych button:hover::after { opacity: 1; }
+  .lf-home[data-landing-motion="on"] .lf-triptych button:hover::after { opacity: 1; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .lf-home .lf-main :is(img,button,svg,.lf-toggle,.lf-detail) { animation: none; transition: none; }
-  .lf-triptych button:hover img { transform: none; }
+.lf-home[data-landing-motion="off"] .lf-main :is(img,button,svg,.lf-toggle,.lf-detail) {
+  animation: none;
+  transition: none;
 }

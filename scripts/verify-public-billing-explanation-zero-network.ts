@@ -110,6 +110,14 @@ const markup = renderToStaticMarkup(createElement(TransactionBillingExplanation,
 assert.match(markup, /输入（含缓存）/u);
 assert.match(markup, /输出 0 Token/u);
 assert.match(markup, /缓存命中/u);
+assert.match(markup, /普通输入 1,000 Token/u);
+const cappedReceipt = publicBilling.buildPublicTransactionBillingExplanation({ ...metadata, reservation_budget_exceeded: true }, "credits");
+assert.match(cappedReceipt.message, /差额未扣除/u);
+const writes = publicBilling.toPublicTransactionMetadata({ ...metadata, cache_write_tokens: 300 });
+const split = renderToStaticMarkup(createElement(TransactionBillingExplanation, { explanation, metadata: writes }));
+assert.match(split, /普通输入 700 Token/u);
+assert.match(split, /缓存写入 300 Token/u);
+assert.doesNotMatch(renderToStaticMarkup(createElement(TransactionBillingExplanation, { explanation, metadata: { ...writes, cached_tokens: 1201 } })), /普通输入 -/u);
 assert.doesNotMatch(markup, /积分 \/ 百万 Token/u);
 assert.match(markup, /不代表已完成账务对账/u);
 assert.equal(markup.includes("fixture-private"), false);

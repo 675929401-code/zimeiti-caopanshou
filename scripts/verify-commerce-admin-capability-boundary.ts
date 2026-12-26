@@ -7,6 +7,8 @@ import { adminRequirementForRequest } from "../src/lib/admin-governance";
 const read = (relativePath: string) => fs.readFileSync(path.resolve(relativePath), "utf8");
 
 const centralMatrix = [
+  ["/api/admin/commerce/discovery", "GET", "agents.view", true],
+  ["/api/admin/commerce/discovery", "POST", "agents.manage", true],
   ["/api/admin/commerce", "GET", "prompts.view", true],
   ["/api/admin/commerce/prompts", "GET", "prompts.view", true],
   ["/api/admin/commerce/prompts", "POST", "prompts.edit", true],
@@ -39,6 +41,11 @@ assert.match(helper, /authorizeAdminCapability\(request, permissionKey/u);
 assert.match(helper, /if \(!authorization\.ok\) return \{ response: authorization\.response \}/u);
 
 const routeContracts = [
+  {
+    file: "src/app/api/admin/commerce/discovery/route.ts",
+    permissions: ["agents.view", "prompts.view", "models.view", "agents.manage"],
+    firstRead: "discoveryDisplayOverview()",
+  },
   {
     file: "src/app/api/admin/commerce/route.ts",
     permissions: ["agents.view", "prompts.view", "models.view"],

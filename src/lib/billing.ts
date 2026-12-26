@@ -46,7 +46,7 @@
  *   实际使用1500输出tokens → 取整为2000（余500/1000=50%<60%→1000，但这里是1500，余500，50%<60%→1000）→ 扣 12.5 积分
  */
 
-import { billableCacheReadRate, effectiveTokenRoundingUnit } from "./text-model-pricing";
+import { billableCacheReadRate, effectiveTokenRoundingUnit, pricingForPrompt, type LongContextPricing } from "./text-model-pricing";
 import { getDb } from "./db";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 
@@ -60,6 +60,7 @@ export interface BillingConfig {
   /** 进货价：缓存（元/百万 token） */
   cachedCostPerMillion: number;
   cacheWriteCostPerMillion?: number;
+  longContextPricing?: LongContextPricing;
   /** 利润率 %（如 50 = 50% 利润） */
   profitMargin: number;
   /** 1 元 = 多少积分（默认 50，即 100元=5000积分） */
@@ -233,6 +234,7 @@ export function calculateCredits(
   baseFeeCredits: number = 0,
   cacheWriteTokens = 0,
 ): BillingResult {
+  config = pricingForPrompt(config, promptTokens);
   // ── 关键：promptTokens 包含 cachedTokens，需拆分避免重复计费 ──
   // API 返回的 prompt_tokens 是总输入 token 数（含缓存命中的部分）
   // cached_tokens 是其中缓存命中的部分，价格更低

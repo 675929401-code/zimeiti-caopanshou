@@ -41,7 +41,7 @@ import {bindRevision,resolveDirectorStaging} from './creative-direction';
 import {claimDirectorTurn,currentDirectorScriptBase,currentDirectorScriptContext,verifyDirectorApplication,verifyDirectorAudioReferences} from './director-turn-claim';
 import {parseReferenceBreakdown} from './reference-video-schema';
 import {assembleReferenceCandidates} from './reference-remix';
-import {readCreativeVideoEvidence,creativeVideoEvidenceBytes} from './creative-video-evidence';
+import {readCreativeReportFrames} from './creative-video-evidence';
 import {resolveOperation,validateDirector} from './operation-routing';
 import {findDirectorCard} from './director-catalog';
 import {ensureProviderReference} from './media-reference';
@@ -138,13 +138,28 @@ export function workspaceJobs(owner: string): Job[] {
           )
         )
     )
-    SELECT task.value
+    SELECT task.value,
+      CASE WHEN json_extract(task.value, '$.input.kind') = 'video'
+                AND json_extract(task.value, '$.status') = 'succeeded'
+           THEN (
+             SELECT json_group_array(result.value ORDER BY result.key)
+             FROM json_each(task.value, '$.assetIds') AS result
+             JOIN records AS media ON media.bucket = 'assets'
+               AND media.id = result.value AND media.owner = task.owner
+           )
+      END AS available_video_ids
     FROM ranked_tasks AS ranked
     JOIN records AS task ON task.bucket = 'jobs' AND task.id = ranked.id
     WHERE ranked.rank <= 500
     ORDER BY ranked.updated DESC, ranked.id DESC
   `).all(owner, owner);
-  return rows.map(row => JSON.parse(String(row.value)) as Job);
+  // Removing a video from the library leaves its original job intact.
+  // Only the workspace preview should stop requesting the deleted result.
+  return rows.map(row => {
+    const task = JSON.parse(String(row.value)) as Job;
+    if (row.available_video_ids != null) task.assetIds = JSON.parse(String(row.available_video_ids));
+    return task;
+  });
 }
 export function job(id:string,owner:string){return get<Job>('jobs',id,owner);}
 export function jobOwnsWalletCharge(value:Pick<Job,'input'>){return value.input.rollingChild!==true;}
@@ -330,7 +345,17 @@ async function inputs(value:Job,executionPermit?:JobExecutionPermit){
  const directorMedia:DirectorMediaView[]=[];
  const ordinaryChat=value.input.kind==='agent'&&value.input.purpose==='agent'&&!value.input.skillId;
  if(value.input.purpose===DEPTH_PURPOSE){await verifyDepthBytes(value.owner,value.input);if(!value.input.depthSnapshot)throw Error('深度复刻缺少冻结输入');return prepareDepthPublicInputs(value.owner,value.input.depthSnapshot,guard);}
- if(value.input.purpose==='prompt-assist.breakdown'){const evidence=await readCreativeVideoEvidence(value.owner,value.input.creativeEvidenceId||'');const request=JSON.parse(value.input.prompt);if(evidence.source.assetId!==request.evidence.assetId||evidence.source.sha256!==request.evidence.sha256)throw new ModelChangedBeforeDispatch();for(const frame of evidence.frames)images.push('data:image/jpeg;base64,'+(await creativeVideoEvidenceBytes(value.owner,evidence.id,frame.file)).toString('base64'));return {images,audios,videos};}
+ if(value.input.purpose==='prompt-assist.breakdown'){
+  // Verify the original once, then bind the JPEG sequence to the quoted frame order.
+  const {manifest,frames}=await readCreativeReportFrames(value.owner,value.input.creativeEvidenceId||'');
+  const expected=JSON.parse(value.input.prompt).evidence;
+  if(manifest.source.assetId!==expected.assetId||manifest.source.sha256!==expected.sha256||
+     manifest.id!==expected.id||!Array.isArray(expected.frames)||frames.length!==expected.frames.length||
+     frames.some((frame,i)=>frame.id!==expected.frames[i]?.id||frame.timeSeconds!==expected.frames[i]?.timeSeconds))
+    throw new ModelChangedBeforeDispatch();
+  for(const frame of frames)images.push('data:image/jpeg;base64,'+frame.data.toString('base64'));
+  return {images,audios,videos};
+ }
  const refs=value.input.references||[];
  const resolveAsset=async(ref:{id:string})=>{
   const asset=readAsset(ref.id,value.owner);if(!asset)throw Error('参考素材不存在');await assertAssetIntegrity(asset);if(guard?.()===false)throw Error('参考素材所属任务的执行租约已经失效');

@@ -34,6 +34,7 @@ import { assertFreshLlmModelValidationEvidence, assertLlmEndpointCredentialRepla
  * POST - 鏂板妯″瀷锛堟牴鎹?model_type 鍐欏叆涓嶅悓琛級
  */
 import { getSupabaseClient } from "@/storage/database/supabase-client";
+import { poolAssignments, poolVersion } from "@/lib/server/model-pool-impact";
 import { NextRequest, NextResponse } from "next/server";
 import {
   authorizeAdminCapability,
@@ -60,6 +61,7 @@ import {
   preservePersistedVideoActivationGate,
 } from "@/lib/model-activation-gate";
 import { AUTODL_COMFYUI_WORKFLOW_PROTOCOL } from "@/lib/video-autodl-comfyui-workflow";
+import { inspectTextModelPricing } from "@/lib/text-model-pricing";
 import { shouldSyncLegacyAgentMessagePricing } from "@/lib/text-model-admin-sync";
 import {
   VIDEO_MODEL_SURFACE_ORDER_SETTING_KEY,
@@ -366,11 +368,16 @@ function publicModel<T extends Record<string, unknown>>(model: T): Omit<T, "api_
  * `models.manage` step-up session.
  */
 function readOnlyModel(model: UnifiedModel) {
+  const cfg = model.api_protocol_config || {};
+  const billingUnit = cfg.billing_unit === "token" || cfg.provider_billing_unit === "token" ? "token"
+    : cfg.billing_unit === "output_second" ? "output_second" : "per_use";
   return {
     id: model.id,
     name: model.name,
     model_type: model.model_type,
     billing_mode: model.billing_mode,
+    billing_unit: billingUnit,
+    tiered_price: Object.keys(exchangeRecord(cfg.resolution_prices)).length > 0,
     selling_price: model.cost_per_use,
     price_per_use: model.cost_per_use,
     is_active: model.is_active,
@@ -400,10 +407,14 @@ function textTokenConfigurationError(fields: Record<string, unknown>): string | 
       return `${label}必须是大于或等于 0 的每百万 Token 成本`;
     }
   }
-  const margin = fields.profit_margin;
-  if (margin === null || margin === undefined || String(margin).trim() === ""
-    || !Number.isFinite(Number(margin)) || Number(margin) < 0 || Number(margin) >= 100) {
+  const margin = explicitNonNegativePrice(fields.profit_margin);
+  if (margin === null || margin >= 100) {
     return "利润率必须在 0（含）到 100（不含）之间";
+  }
+  // Check the merged candidate with the same price parser used before a paid request.
+  const pricing = inspectTextModelPricing({ ...fields, token_billing_enabled: true });
+  if (!pricing.priceReady) {
+    return "请核对协议配置、缓存写入成本、长上下文价格和取整单位。长上下文起始量须为正整数，成本须为非负数。";
   }
   const contextTokens = Number(fields.max_context_tokens);
   if (!Number.isFinite(contextTokens) || contextTokens <= 0) {
@@ -423,6 +434,7 @@ export async function GET(req: NextRequest) {
   const models: UnifiedModel[] = [];
 
   try {
+    const initialVersion = canManageModels ? await poolVersion() : null;
     const surfaceOrderResult = await dbClient
       .from("platform_settings")
       .select("setting_value")
@@ -602,6 +614,9 @@ export async function GET(req: NextRequest) {
     }
 
     // Group stats
+    if (coverError || llmError || videoError || !coverModels || !llmModels || !videoModels) {
+      return NextResponse.json({ error: "模型目录未完整读取，请刷新后再操作。" }, { status: 503, headers: EXCHANGE_RESPONSE_HEADERS });
+    }
     const currentModels = models.filter(isCurrentResourceModel);
     // Keep the same submission requirements as the customer-facing selectors.
     // History, balance alerts and transient provider observations never set these flags.
@@ -630,10 +645,23 @@ export async function GET(req: NextRequest) {
         .map(model => modelSheetRow(type, { ...model, api_key_configured: Boolean(String(model.api_key || "").trim()) })));
       return NextResponse.json({ rows: orderedSheetRows(rows.filter(isRelaySheetRow)) }, { headers: EXCHANGE_RESPONSE_HEADERS });
     }
+    if (coverError || llmError || videoError || surfaceOrderResult.error
+        || !Array.isArray(coverModels) || !Array.isArray(llmModels) || !Array.isArray(videoModels)) {
+      return NextResponse.json({ error: "部分模型目录读取失败，请重新读取。", code: "MODEL_DIRECTORY_INCOMPLETE" },
+        { status: 503, headers: { "Cache-Control": "private, no-store" } });
+    }
     const stats = unifiedStats(availableModels);
+    if (canManageModels) {
+      const impact = await poolAssignments(authorization.access.permissionKeys.includes("agents.view"));
+      for (const model of currentModels) Object.assign(model, { impact: impact(model) });
+    }
+    if (canManageModels && (await poolVersion())?.id !== initialVersion?.id) {
+      return NextResponse.json({ error: "模型版本已更新，请重新读取目录。" }, { status: 409, headers: EXCHANGE_RESPONSE_HEADERS });
+    }
 
     return NextResponse.json({
       models: canManageModels ? currentModels : availableModels.map(readOnlyModel),
+      ...(initialVersion ? { currentRelease: initialVersion } : {}),
       stats,
       video_surface_orders: canManageModels ? videoSurfaceOrders : {},
       access: { mode: canManageModels ? "manage" : "read" },
@@ -776,7 +804,7 @@ function prepareModelCreate(model_type: unknown, fields: Record<string, unknown>
         output_cost_per_million: Number(fields.output_cost_per_million),
         cached_cost_per_million: Number(fields.cached_cost_per_million),
         profit_margin: Number(fields.profit_margin),
-        token_rounding_unit: 0,
+        token_rounding_unit: Number(fields.token_rounding_unit ?? 0),
         max_context_rounds: autoMaxContextRounds,
         max_context_tokens: autoMaxContextTokens,
         max_reply_tokens: autoMaxReplyTokens,

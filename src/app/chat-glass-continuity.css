@@ -169,6 +169,7 @@ html[data-theme] [data-chat-surface="unified-glass"] .chat-input-dock::after { b
  * share one exact visual edge. */
 html[data-theme] [data-chat-surface="unified-glass"] .chat-shared-rail {
   width: calc(100% - 48px) !important;
+  padding-inline: 1.25rem !important;
 }
 
 html[data-theme] [data-chat-surface="unified-glass"] .chat-shared-rail.max-w-4xl { max-width: 56rem !important; }
@@ -177,22 +178,12 @@ html[data-theme] [data-chat-surface="unified-glass"] .chat-shared-rail.max-w-6xl
 html[data-theme] [data-chat-surface="unified-glass"] .chat-shared-rail.max-w-full { max-width: 100% !important; }
 
 html[data-theme] [data-chat-surface="unified-glass"] .chat-content-rail {
-  width: calc(100% - 96px) !important;
-  padding-inline: 0 !important;
   padding-top: 26px !important;
   padding-bottom: 30px !important;
   border: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
 }
-
-/* Keep the transcript slightly narrower than the composer while preserving
- * one shared center axis. This improves Chinese line length without creating
- * a second card or a detached column. */
-html[data-theme] [data-chat-surface="unified-glass"] .chat-content-rail.max-w-4xl { max-width: 52rem !important; }
-html[data-theme] [data-chat-surface="unified-glass"] .chat-content-rail.max-w-5xl { max-width: 60rem !important; }
-html[data-theme] [data-chat-surface="unified-glass"] .chat-content-rail.max-w-6xl { max-width: 68rem !important; }
-html[data-theme] [data-chat-surface="unified-glass"] .chat-content-rail.max-w-full { max-width: calc(100% - 96px) !important; }
 
 [data-chat-surface="unified-glass"] .chat-message-row {
   position: relative;
@@ -559,8 +550,6 @@ html[data-theme] [data-chat-surface="unified-glass"] .chat-message-bubble-assist
 }
 
 [data-chat-surface="unified-glass"] .chat-composer-rail {
-  width: auto !important;
-  padding-inline: 1.25rem !important;
   border: 0 !important;
   background: transparent !important;
   box-shadow: none !important;

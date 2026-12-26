@@ -7,7 +7,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 type ModelTools={items:{id:string;label:string}[];open:(id:string)=>void};
 export const CommerceModelTools=createContext<ModelTools|null>(null);
 
-const primary = ['卡片中心','首页配置','任务与账务'];
+const primary = ['卡片中心','首页配置','案例管理','任务与账务'];
 const groups = [
   {name:'创作资料', items:['角色与绑定','提示词与知识']},
   {name:'服务管理', items:['模型路由','模型可用性','运行概览']},
@@ -15,7 +15,7 @@ const groups = [
 ];
 const labels:Record<string,string>={'功能卡片':'字段与素材','角色与绑定':'创作角色','提示词与知识':'公共指令与知识库','模型路由':'工具模型设置','模型可用性':'模型状态','运行概览':'服务运行状态','发布与回滚':'配置历史与发布'};
 export const panels:Record<string,string> = {
-  cards:'卡片中心',home:'首页配置',jobs:'任务与账务',roles:'角色与绑定','scene-prompts':'卡片中心',
+  cards:'卡片中心',home:'首页配置',cases:'案例管理',jobs:'任务与账务',roles:'角色与绑定','scene-prompts':'卡片中心',
   prompts:'提示词与知识',fields:'功能卡片',directors:'卡片中心',routes:'模型路由',models:'模型可用性',
   overview:'运行概览',tests:'卡片验收',releases:'发布与回滚',
 };

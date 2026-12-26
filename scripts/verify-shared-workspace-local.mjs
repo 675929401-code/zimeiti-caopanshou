@@ -88,7 +88,8 @@ export async function main() {
         assert.deepEqual(await p.locator("[data-poster]").evaluateAll(nodes=>nodes.map(x=>x.dataset.poster)),posters);
         assert.equal(await p.getByText("自定义快捷区").count(),0);
       }
-      assert.ok(await p.evaluate(()=>document.querySelector(".sq-mode").getBoundingClientRect().bottom<=document.querySelector(".sq-app-row").getBoundingClientRect().y+1));
+      assert.equal(await first(".sq-apps").getAttribute("data-rail-mode"),"full","old stored preferences must not hide labels");
+      assert.equal(await p.locator(".sq-mode").count(),0);
       const gift=first(".sq-invite");
       assert.ok(await gift.evaluate(a=>getComputedStyle(a,"::after").clipPath!=="none"&&getComputedStyle(a,"::before").animationName!=="none"));
       await p.emulateMedia({reducedMotion:"reduce"});
@@ -124,6 +125,7 @@ export async function main() {
     for(const [key,url,ready] of routes) if(expected.includes(key)) await test(key,async()=>{
       await p.setViewportSize({width:1440,height:900});
       await open(url); await order(); await first(ready).waitFor({timeout:22000});
+      assert.equal(await first(".sq-apps").getAttribute("data-rail-mode"),"compact");
       assert.equal(await first(".sq-app-row [aria-current=page]").getAttribute("data-nav-key"),key);
       assert.equal(await p.locator(".sub-page-back:visible,.sub-page-open:visible,.vs-studio-home:visible,.sub-page-actions .fb-secondary:visible,.sub-page-actions .theme-switcher-trigger:visible,[data-testid=studio-return-main]:visible").count(),0);
       const home=first('[data-nav-key="marketplace"]');
@@ -168,8 +170,9 @@ export async function main() {
         await first("#tool-tab-format").click();
         const input=first('[role=tabpanel]:visible textarea:visible');
         await input.fill("导航切换测试");
-        await first(".sq-mode").click(); await order(); await shot("tools-expanded");
-        await first(".sq-mode").click(); await p.keyboard.press("Escape");
+        await first('[data-nav-key="toolbox"]').hover();
+        await first(".sq-fly").waitFor(); await order(); await shot("tools-compact");
+        await p.keyboard.press("Escape");
         assert.equal(await input.inputValue(),"导航切换测试");
         await first('[data-nav-key="marketplace"]').click();
         await first(".sq-heading").waitFor();

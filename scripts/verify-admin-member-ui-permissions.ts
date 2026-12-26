@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
-const source = readFileSync(path.join(root, "src/app/admin/page.tsx"), "utf8");
+const source = ["page.tsx", "member-dossier.tsx", "use-member-dossier.ts", "offline-payments-tab.tsx", "member-revenue-tab.tsx", "cami-tab.tsx"]
+  .map(file => readFileSync(path.join(root, "src/app/admin", file), "utf8")).join("\n");
 
 for (const permissionKey of [
   "members.manage",
@@ -25,7 +26,7 @@ const chatEffect = source.slice(source.indexOf("const canReadChatList ="), sourc
 assert.match(chatEffect, /if \(!canReadChatList\) return;[\s\S]*?fetch\(\x60\/api\/admin\/user-chats\?/u);
 assert.match(chatEffect, /signal: AbortSignal\.any\(\[controller\.signal/u);
 assert.match(source, /canViewMemberContent && userSubTab === "chats"/u);
-assert.match(source, /const chatPromise = canViewMemberContent/u);
+assert.match(source, /const chats = useSection\(token, canViewMemberContent \? "\/api\/admin\/user-chats/u);
 assert.match(source, /canViewBilling && userSubTab === "recharge"/u);
 assert.match(source, /canViewBilling && userSubTab === "consumption"/u);
 assert.match(source, /hasMembersDeletePermission && user\.id !== currentUserId/u);

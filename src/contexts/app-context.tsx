@@ -4041,7 +4041,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               "Content-Type": "application/json",
               Authorization: `Bearer ${token || ""}`,
             },
-            body: JSON.stringify({ layout, token }),
+            body: JSON.stringify({ layout }),
           });
           const data = await res.json();
           if (data.success) {
@@ -4065,7 +4065,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resetLayoutConfig: async () => {
           const token = state.auth.token;
           invalidateClientBootstrapLayout();
-          const res = await fetch(`/api/settings/layout?token=${token}`, {
+          const res = await fetch("/api/settings/layout", {
             method: "DELETE",
             headers: { Authorization: `Bearer ${token || ""}` },
           });

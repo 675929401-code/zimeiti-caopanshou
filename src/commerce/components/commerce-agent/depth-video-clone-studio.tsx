@@ -3,11 +3,11 @@ import {cashReceiptText} from './cash-receipt-text';
 import {QuoteCashNotice,useCommerceQuoteCash} from './commerce-wallet';
 import {videoSecondsLabel} from './video-preflight';
 import {useJobWalletRefresh} from './use-job-wallet-refresh';
-import {depthSourceSizeIssue,depthSettingsIssue,depthOptionHint,depthResolutions,depthPausedLabel} from '../../shared/depth-model-choice';
-import {cardVideoIssue} from '../../shared/card-video-capabilities';
+import {depthOptionHint,depthResolutions} from '../../shared/depth-model-choice';
 import {workspaceInputs} from '@/commerce/shared/transient-workspace';
 import {useEffect,useRef,useState} from 'react';import {Plus,Maximize2,X,Save,Video,Volume2,Copy,Download,Heart,LoaderCircle} from 'lucide-react';
-import {api,statusLabel,type Runtime,type UIJob} from './runtime-ui';import {AssetPicker} from './asset-picker';import {DEPTH_PURPOSE,defaultDepthConfig,depthConfig,depthImageIds,depthModelDurationOptions,type DepthConfig,type DepthRole} from '../../server/depth-video-clone-schema';import {editDepthMentionText,validateDepthMentions} from '../../server/depth-reference-mentions';import type {publicDepthClone} from '../../server/depth-video-clones';import './depth-video-clone.css';
+import {clipCapabilities,depthMemberIssues,depthMemberModels,depthMemberUrl} from '../../shared/depth-member-catalog';
+import {api,statusLabel,type Runtime,type UIJob} from './runtime-ui';import {AssetPicker} from './asset-picker';import {defaultDepthConfig,depthConfig,depthImageIds,type DepthConfig,type DepthRole} from '../../server/depth-video-clone-schema';import {editDepthMentionText,validateDepthMentions} from '../../server/depth-reference-mentions';import type {publicDepthClone} from '../../server/depth-video-clones';import './depth-video-clone.css';
 type Session=ReturnType<typeof publicDepthClone>;type Quote={id:string;modelName:string;payableTotal:number;sourceBillingSeconds?:number;outputBillingSeconds?:number;inputVideoPriceFactor?:number;maxChargeYuan?:number;saleRate?:number;currency:'CNY';expiresAt:number;duration:number;sourceDuration:number;retrySourceJobId?:string};type History={id:string;title:string;updatedAt:number;elementMode?:boolean;remixMethod?:DepthConfig['remixMethod']};
 function methodTitle(c:Pick<DepthConfig,'elementMode'|'remixMethod'>){
  return c.elementMode?'元素替换':c.remixMethod==='shots'?'分镜复刻':c.remixMethod==='original'?'超越复刻':'深度复刻';
@@ -15,15 +15,12 @@ function methodTitle(c:Pick<DepthConfig,'elementMode'|'remixMethod'>){
 type Model={id:string;fundingPending?:boolean;displayName:string;memberBilling?:{unit?:string;tokenPricing?:unknown;inputVideoPriceFactor?:number;resolutionPrices?:Record<string,number>};memberPrice?:string;publicPrice?:number;tierLabel?:string;capabilities:Record<string,unknown>;generationReady?:boolean;acceptancePending?:boolean;readinessMessage?:string;depthCloneProfileId?:string|null;selectionCompatible?:boolean;selectionIncompatibleReasons?:string[];modeCompatible?:boolean;modeIncompatibleReasons?:string[]};
 type DurationExample={sourceSeconds:20|30|60|70|80;segmentSeconds:number[];note:string};
 type DepthCloneProfile={id:'happywan'|'happywan-prime'|'benchmark-seedance-2-5'|'value-minimax-h3-ref2va'|'seedance-2-0-fast';label:string;role:'benchmark'|'value'|'alternative';status:'ready'|'missing';boundModelId:string|null;boundModelName:string|null;statusMessage:string;officialBoundary:{outputSeconds:{min?:number;max:number};referenceImages:{recommendedMin:number;recommendedMax:number;extendedMax:number;technicalMax:number;extendedStabilityNotice:string};referenceVideos?:{maxCount:number;maxTotalSeconds:number};sourceVideoRecommendedMaxSeconds?:number;notes:string[];sourceUrl:string};durationPolicy:{singleRequestMaxSeconds:number;recommendedSegmentMaxSeconds:number;requiresOrchestrationAboveSeconds:number;executionConnected:false;examples:DurationExample[];note:string}};
-type ModelCatalog={models:Model[];depthFundingPendingIds?:string[];depthPausedNames?:string[];configurationMessage?:string;userSelectable?:boolean;defaultModelId?:string;defaultCompatibleModelId?:string|null;depthCloneProfiles?:DepthCloneProfile[]};
-function clipCapabilities(model?:Model){
- const caps=model?.capabilities;
- if(caps?.billsInputVideoSeconds!==true)return caps;
- return {...caps,durationMode:'discrete',nativeDurations:depthModelDurationOptions(caps,caps.happyWanReference===true?45:15)};
-}
+type ModelCatalog={models:Model[];depthFundingPendingIds?:string[];depthRefreshPending?:boolean;settingsOptions?:{nativeDurations:number[];aspectRatios:string[];resolutionOptions:string[]};configurationMessage?:string;userSelectable?:boolean;defaultModelId?:string;defaultCompatibleModelId?:string|null;depthCloneProfiles?:DepthCloneProfile[]};
 
 const roles:DepthRole[]=['product','person','background','voice'],labels={product:'产品/商品',person:'人物/服装',background:'环境/背景',voice:'参考声音'};
 const strings=(value:unknown,fallback:string[])=>Array.isArray(value)&&value.length?value.map(String):fallback;
+import {depthInstructionExample} from '../../shared/depth-direction';
+import {DepthFrameReview} from './depth-frame-review';
 import {DepthOriginalAnalysis} from './depth-original-analysis';
 import {RemixSource,RemixExample,RemixSettings,RemixMic} from './depth-workbench-media';
 import {Box,UserRound,Images,Mic,Upload,FileText,Film,SquarePen,Clapperboard} from 'lucide-react';
@@ -61,11 +58,12 @@ function DepthProgress({job}:{job:UIJob}) {
  </div>;
 }
 export function DepthVideoCloneStudio({runtime,initialSessionId,elementMode=false,remixMethod,ownerKey:guideOwnerKey,go,onNotice,onBeforeLeaveReady,onOpenEditor,onBack}:{runtime:Runtime;elementMode?:boolean;remixMethod?:DepthConfig['remixMethod'];ownerKey:string;go:(path:string)=>void;initialSessionId?:string;onNotice:(text:string)=>void;onBeforeLeaveReady?:(save:(()=>Promise<boolean>)|null)=>void;onOpenEditor:(assetId:string)=>void;onBack:()=>void}){
- const [session,setSession]=useState<Session>(),[config,setConfig]=useState<DepthConfig>(structuredClone(defaultDepthConfig)),[models,setModels]=useState<Model[]>([]),[modelSelectable,setModelSelectable]=useState(false),[profiles,setProfiles]=useState<DepthCloneProfile[]>([]),[defaultModelId,setDefaultModelId]=useState(''),[modelCatalogError,setModelCatalogError]=useState(''),[history,setHistory]=useState<History[]>([]),[dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[quote,setQuote]=useState<ReviewedQuote>(),[picker,setPicker]=useState<DepthRole|'source'>(),[expanded,setExpanded]=useState(false),[selected,setSelected]=useState('editing'),[queueOpen,setQueueOpen]=useState(true),[tab,setTab]=useState<'preview'|'favorites'>('preview'),[newOpen,setNewOpen]=useState(false),[draftConflict,setDraftConflict]=useState(''),[snapshotOpen,setSnapshotOpen]=useState(false);
+ const [session,setSession]=useState<Session>(),[config,setConfig]=useState<DepthConfig>(structuredClone(defaultDepthConfig)),[catalogModels,setModels]=useState<Model[]>([]),[modelSelectable,setModelSelectable]=useState(false),[profiles,setProfiles]=useState<DepthCloneProfile[]>([]),[defaultModelId,setDefaultModelId]=useState(''),[modelCatalogError,setModelCatalogError]=useState(''),[history,setHistory]=useState<History[]>([]),[dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[quote,setQuote]=useState<ReviewedQuote>(),[picker,setPicker]=useState<DepthRole|'source'>(),[expanded,setExpanded]=useState(false),[selected,setSelected]=useState('editing'),[queueOpen,setQueueOpen]=useState(true),[tab,setTab]=useState<'preview'|'favorites'>('preview'),[newOpen,setNewOpen]=useState(false),[draftConflict,setDraftConflict]=useState(''),[snapshotOpen,setSnapshotOpen]=useState(false);
+ const [loadedCatalog,setLoadedCatalog]=useState(''),[options,setOptions]=useState<ModelCatalog['settingsOptions']>();
+ const refreshModels=useRef<()=>void>(()=>{});
  const current=useRef<Session|undefined>(undefined),currentConfig=useRef(config),dirtyRef=useRef(false),lock=useRef(false),alive=useRef(true),sequence=useRef(0),ownerKey=useRef(''),leave=useRef<()=>Promise<boolean>>(async()=>true),dialog=useRef<HTMLDivElement>(null),draftKey=(id:string)=>'ca-depth-draft:'+id;
  const sourceVideoRef=useRef<HTMLVideoElement>(null);
  const playhead=useRef({key:'',time:0});
- const [pausedModels,setPausedModels]=useState<string[]>([]);
  const [analysisBusy,setAnalysisBusy]=useState(false),analysisPanel=useRef<HTMLDivElement>(null);
  const spokenDrafts=useRef<SpokenDrafts>({}),[rewriteBusy,setRewriteBusy]=useState(false);
  currentConfig.current=config;dirtyRef.current=dirty;
@@ -168,29 +166,50 @@ export function DepthVideoCloneStudio({runtime,initialSessionId,elementMode=fals
  }
  async function prepare(){const s=await save();const d=await api<{session:Session}>('/api/commerce/depth-video-clones',{action:'prepare',id:s.id,revision:s.revision});accept(d.session);}
  function change(next:DepthConfig){if(next.shotTiming&&next.shotTiming.seconds!==next.duration){next={...next,shotTiming:undefined};onNotice('时长已变化，请按新的截取区间重新应用分镜时间表。');}setConfig(next);currentConfig.current=next;dirtyRef.current=true;setDirty(true);setQuote(undefined);}
- // Keep the authored cut and shot timing when inspecting another model.
- // An incompatible choice stays unquotable until the user changes that field.
+ // Never change the saved model, cut or spoken take in response to a catalog refresh.
  function selectModel(modelId:string){change({...config,modelId});}
- const catalogUrl='/api/commerce/models?kind=video&operationId='+encodeURIComponent(DEPTH_PURPOSE)+'&sourceVideos=1&referenceImages=1&generateAudioToggle=1';
- function applyCatalog(catalog:ModelCatalog){
-   const pending=new Set(catalog.depthFundingPendingIds);
-   const eligible=catalog.models.filter(m=>m.memberBilling?.unit==='output_second');
-   setModels(eligible.map(m=>({...m,fundingPending:pending.has(m.id)})));
-   setPausedModels(catalog.depthPausedNames||[]);
-   setModelSelectable(catalog.userSelectable===true);
-   setProfiles(catalog.depthCloneProfiles||[]);
-   setDefaultModelId(catalog.defaultCompatibleModelId||'');
-   setModelCatalogError(catalog.configurationMessage||(!eligible.some(m=>m.depthCloneProfileId)&&!catalog.depthCloneProfiles?.length?'深度复刻方案目录加载失败。':''));
- }
- useEffect(()=>{alive.current=true;let disposed=false;let refresh:ReturnType<typeof setTimeout>|undefined;
- void (async()=>{try{const who=await api<{user:{id:string}}>('/api/commerce/session');ownerKey.current='ca-depth-owner:'+who.user.id+(elementMode?':elements':remixMethod?':'+remixMethod:'');const [ml,hl]=await Promise.allSettled([api<ModelCatalog>(catalogUrl),api<{sessions:History[]}>('/api/commerce/depth-video-clones')]);if(!alive.current)return;if(ml.status==='fulfilled'){if(disposed)return;
-   applyCatalog(ml.value);
-   // One bounded refresh after a slow channel probe. Keep all draft IDs and any frozen quote.
-   if(ml.value.depthFundingPendingIds?.length)refresh=setTimeout(()=>{
-     void api<ModelCatalog>(catalogUrl).then(next=>{if(!disposed&&alive.current)applyCatalog(next);}).catch(()=>{});
-   },2800);
- }else setModelCatalogError('深度复刻模型目录加载失败，请稍后重试。');if(hl.status==='fulfilled')setHistory(hl.value.sessions);const saved=initialSessionId||workspaceInputs.get(ownerKey.current+':session');if(saved){try{await fetchSession(saved,true);return;}catch{setError('原工作区暂时无法读取，已保留原标识与本地草稿，请重试读取。');return;}}
- const contextId=crypto.randomUUID(),d=await api<{session:Session}>('/api/commerce/depth-video-clones',{action:'open',contextId,elementMode,remixMethod});if(alive.current){accept(d.session,true);workspaceInputs.set(ownerKey.current+':session',d.session.id);}}catch(e){if(alive.current)setError((e as Error).message);}})();return()=>{disposed=true;clearTimeout(refresh);persistDraft();alive.current=false;sequence.current++;};},[initialSessionId]);
+ const imageIds=depthImageIds(session?.references||[]);
+ const hasVoice=config.generateAudio&&!!session?.references.some(reference=>reference.slot==='voice');
+ const source=session?.sourceSnapshot;
+ const catalogInput={images:imageIds.length,voice:hasVoice,aspectRatio:config.aspectRatio,
+   resolution:config.resolution,duration:config.duration,source};
+ const catalogUrl=depthMemberUrl(catalogInput);
+ const models=loadedCatalog===catalogUrl?catalogModels:[];
+ useEffect(()=>{
+   let disposed=false,loading=false,last=0,retry:ReturnType<typeof setTimeout>|undefined;
+   const reload=async(recheck=false)=>{
+     if(disposed||loading||(!recheck&&(document.hidden||Date.now()-last<5000)))return;
+     loading=true;last=Date.now();
+     try{
+       const catalog=await api<ModelCatalog>(catalogUrl);
+       if(disposed)return;
+       setModels(depthMemberModels(catalog));
+       setModelSelectable(catalog.userSelectable===true);
+       setProfiles(catalog.depthCloneProfiles||[]);
+       setOptions(catalog.settingsOptions);
+       setDefaultModelId(catalog.defaultCompatibleModelId||'');
+       setModelCatalogError('');
+       if(!recheck&&(catalog.depthRefreshPending||catalog.depthFundingPendingIds?.length))retry=setTimeout(()=>void reload(true),3000);
+     }catch{
+       if(!disposed){setModels([]);setModelCatalogError('未能读取模型，请稍后重试。');}
+     }finally{loading=false;if(!disposed)setLoadedCatalog(catalogUrl);}
+   };
+   const refresh=()=>void reload();
+   refreshModels.current=refresh;
+   refresh();
+   const timer=setInterval(refresh,30000);
+   document.addEventListener('visibilitychange',refresh);
+   window.addEventListener('focus',refresh);
+   return ()=>{disposed=true;clearInterval(timer);clearTimeout(retry);
+     document.removeEventListener('visibilitychange',refresh);window.removeEventListener('focus',refresh);};
+ },[catalogUrl]);
+ useEffect(()=>{alive.current=true;let disposed=false;
+ void (async()=>{try{const who=await api<{user:{id:string}}>('/api/commerce/session');if(disposed)return;
+ ownerKey.current='ca-depth-owner:'+who.user.id+(elementMode?':elements':remixMethod?':'+remixMethod:'');
+ const historyResult=await api<{sessions:History[]}>('/api/commerce/depth-video-clones').catch(()=>null);
+ if(disposed)return;
+ if(historyResult)setHistory(historyResult.sessions);const saved=initialSessionId||workspaceInputs.get(ownerKey.current+':session');if(saved){try{await fetchSession(saved,true);return;}catch{setError('原工作区暂时无法读取，已保留原标识与本地草稿，请重试读取。');return;}}
+ const contextId=crypto.randomUUID(),d=await api<{session:Session}>('/api/commerce/depth-video-clones',{action:'open',contextId,elementMode,remixMethod});if(!disposed&&alive.current){accept(d.session,true);workspaceInputs.set(ownerKey.current+':session',d.session.id);}}catch(e){if(!disposed&&alive.current)setError((e as Error).message);}})();return()=>{disposed=true;persistDraft();alive.current=false;sequence.current++;};},[initialSessionId]);
  useEffect(()=>{
    if(!session?.id||current.current?.id!==session.id||!alive.current)return;
    // Use the existing session deep link. Replacing the current entry keeps
@@ -201,7 +220,18 @@ export function DepthVideoCloneStudio({runtime,initialSessionId,elementMode=fals
  useEffect(()=>{persistDraft();},[config,dirty,session?.revision]);
  leave.current=async()=>{if(lock.current||rewriteBusy||analysisBusy){onNotice('正在保存或提交，请稍后切换');return false;}try{await save();return true;}catch(e){setError((e as Error).message);onNotice((e as Error).message);return false;}};
  useEffect(()=>{onBeforeLeaveReady?.(()=>leave.current());return()=>onBeforeLeaveReady?.(null);},[onBeforeLeaveReady]);
- const preparing=!!session?.preparation&&['queued','running'].includes(session.preparation.status),pending=!!session?.activeJobId,baseDisabled=busy||pending||rewriteBusy||!!draftConflict,disabled=baseDisabled||analysisBusy,selectedCatalogModel=models.find(model=>model.id===(config.modelId||defaultModelId)),chosenModel=selectedCatalogModel?.selectionCompatible===false?undefined:selectedCatalogModel;
+ const preparing=!!session?.preparation&&['queued','running'].includes(session.preparation.status),pending=!!session?.activeJobId,baseDisabled=busy||pending||rewriteBusy||!!draftConflict,disabled=baseDisabled||analysisBusy;
+ const materialIssues=new Map<string,string>(),settingsIssues=new Map<string,string>();
+ for(const model of models){
+   const {material,settings}=depthMemberIssues(model,catalogInput,config.generateAudio);
+   materialIssues.set(model.id,material);
+   settingsIssues.set(model.id,settings);
+ }
+ const profileModels=models.filter(m=>m.generationReady&&!m.fundingPending&&!materialIssues.get(m.id)&&!settingsIssues.get(m.id));
+ const candidates=modelSelectable&&!config.modelId?profileModels:[];
+ const selectedCatalogModel=profileModels.find(model=>model.id===(config.modelId||defaultModelId));
+ const chosenModel=candidates.find(m=>m.depthCloneProfileId==='seedance-2-0-fast')??
+   candidates.find(m=>m.id===defaultModelId)??candidates[0]??selectedCatalogModel;
  useEffect(()=>{if(!session||!preparing&&!pending)return;let live=true,ticking=false;const id=session.id;const timer=setInterval(async()=>{if(ticking||lock.current)return;ticking=true;try{const d=await api<{session:Session}>('/api/commerce/depth-video-clones?id='+id);if(live&&current.current?.id===id){if(dirtyRef.current){const previous=current.current;if(currentConfig.current.duration===previous.config.duration){const merged={...currentConfig.current,duration:d.session.config.duration};currentConfig.current=merged;setConfig(merged);}current.current=d.session;setSession(d.session);if(d.session.error)setError(d.session.error);}else accept(d.session);}}catch(e){if(live)setError((e as Error).message);}finally{ticking=false;}},2000);return()=>{live=false;clearInterval(timer);};},[session?.id,preparing,pending]);
  useEffect(()=>{if(!quote&&!newOpen&&!expanded&&!snapshotOpen)return;const previous=document.activeElement as HTMLElement;dialog.current?.focus();return()=>previous?.focus();},[quote,newOpen,expanded,snapshotOpen]);
  // Keep following the latest receipt when the active job moves into history.
@@ -233,27 +263,21 @@ export function DepthVideoCloneStudio({runtime,initialSessionId,elementMode=fals
  const chosen=(session?.jobs.find(j=>j.id===selected)||session?.activeJob&&session.activeJob.id===selected&&session.activeJob||null) as UIJob|null;
  const visibleJobs=tab==='favorites'?session?.jobs.filter(j=>session.favoriteJobIds.includes(j.id)):session?.jobs;
  const timing=depthDurationGuide(clipCapabilities(chosenModel),session?.sourceSnapshot?.durationSeconds,config.duration);
- const imageIds=depthImageIds(session?.references||[]),hasVoice=config.generateAudio&&!!session?.references.some(reference=>reference.slot==='voice'),hasRequiredReplacement=imageIds.length>0||(!config.elementMode&&!!(config.extraInstruction.trim()||config.analysis?.plan.trim()||config.spokenScript?.trim()&&!speechIssue)), durationOptions=timing.options,aspectOptions=chosenModel?strings(chosenModel.capabilities.aspectRatios,['21:9','16:9','4:3','1:1','3:4','9:16']):['21:9','16:9','4:3','1:1','3:4','9:16'],resolutionOptions=chosenModel?depthResolutions(chosenModel):[];
- // A different source is needed for an incompatible input. A setting conflict
- // can be fixed after selecting a model, so keep those options selectable.
- const materialIssues=new Map<string,string>(),settingsIssues=new Map<string,string>();
- for(const model of models){
-   const guide=depthDurationGuide(clipCapabilities(model),session?.sourceSnapshot?.durationSeconds,config.duration);
-   const issue=depthSourceSizeIssue(model.depthCloneProfileId,session?.sourceSnapshot)
-     ||(guide.tooShort?guide.reason:'')
-     ||cardVideoIssue(model,{generateAudio:config.generateAudio},{images:imageIds.length,videos:1,audios:Number(hasVoice)});
-   materialIssues.set(model.id,issue);
-   settingsIssues.set(model.id,depthSettingsIssue(model,config,session?.sourceSnapshot?guide.options:guide.all));
- }
+ const hasRequiredReplacement=imageIds.length>0||(!config.elementMode&&!!(config.extraInstruction.trim()||config.analysis?.plan.trim()||config.spokenScript?.trim()&&!speechIssue));
+ // Keep settings editable even when the saved channel cannot serve this combination.
+ const durationOptions=source&&options?.nativeDurations.length?options.nativeDurations:timing.options;
+ const aspectOptions=options?.aspectRatios.length?options.aspectRatios:strings(chosenModel?.capabilities.aspectRatios,['21:9','16:9','4:3','1:1','3:4','9:16']);
+ const resolutionOptions=options?.resolutionOptions.length?options.resolutionOptions:chosenModel?depthResolutions(chosenModel):[];
  const optionHint=(model:Model,showRate=true)=>depthOptionHint(model,config.resolution,materialIssues.get(model.id)||'',settingsIssues.get(model.id)||'',showRate);
  const dynamicModelReason=chosenModel&&(materialIssues.get(chosenModel.id)||chosenModel.modeIncompatibleReasons?.[0]||
    timing.reason||settingsIssues.get(chosenModel.id)||(!aspectOptions.includes(config.aspectRatio)?'当前模型不支持所选画幅':''));
- const profileModels=models.filter(model=>model.selectionCompatible!==false&&!!model.depthCloneProfileId),hiddenUnsupportedModelCount=models.length-profileModels.length;
+ const sourceHint=modelSelectable&&!config.modelId
+   ?models.map(m=>depthDurationGuide(clipCapabilities(m))).filter(g=>g.first).sort((a,b)=>a.first-b.first)[0]?.sourceHint??timing.sourceHint
+   :timing.sourceHint;
  const boundProfiles=profiles.filter(profile=>profileModels.some(model=>model.id===profile.boundModelId));
  const selectedProfile=boundProfiles.find(profile=>profile.boundModelId===chosenModel?.id);
- const modelBlockReason=modelCatalogError||(
-   !chosenModel ? (profileModels.length?'请选择可用的复刻模型。':'暂无支持当前素材的复刻模型。')
-     : chosenModel.acceptancePending ? '当前模型待验收，复刻暂未开放。请改选可用模型，原片和替换素材会保留。'
+ const modelBlockReason=loadedCatalog!==catalogUrl?'':modelCatalogError||(
+   !chosenModel ? (profileModels.length?'请选择可用的复刻模型。':'没有匹配的模型，请调整参考素材或视频设置。')
      : chosenModel.generationReady===false ? optionHint(chosenModel)+'。' : dynamicModelReason||''
  );
  const missingTarget=config.elementMode?imageIds.findIndex(id=>!config.targets?.some(t=>t.id===id&&t.source.trim())):-1;
@@ -283,11 +307,13 @@ export function DepthVideoCloneStudio({runtime,initialSessionId,elementMode=fals
     sourceKey={session?.id+':'+original.id} playhead={playhead}/>;
  const previewLabel=chosen?'成片预览':original?'原片预览':'参考示例';
  const settingsSummary=[config.aspectRatio,config.resolution,session?.sourceSnapshot&&config.duration?config.duration+'s':'',config.generateAudio?'有声':'静音'].filter(Boolean).join(' · ');
- function showSource(){
+ function showSource(at?:number){
+   if(at!==undefined&&original)playhead.current={key:session?.id+':'+original.id,time:at};
    setSelected('editing');setTab('preview');
    requestAnimationFrame(()=>{
      const video=sourceVideoRef.current;
      if(!video)return;
+     if(at!==undefined){video.pause();video.currentTime=at+.001;}
      video.scrollIntoView({block:'nearest'});
      video.focus({preventScroll:true});
    });
@@ -320,16 +346,19 @@ export function DepthVideoCloneStudio({runtime,initialSessionId,elementMode=fals
   })}</div>
   <div className="ca-depth-source" data-loaded={!!original}>{original?<>{!previewingSource&&sourcePlayer}
     <div className="ca-remix-file">
-      <button type="button" title={original.name} onClick={showSource}><Film size={16}/><span>{original.name}</span></button>
+      <button type="button" title={original.name} onClick={()=>showSource()}><Film size={16}/><span>{original.name}</span></button>
       <button type="button" disabled={disabled} onClick={()=>setPicker('source')}>更换原视频</button>
       <button type="button" aria-label="移除原视频" title="移除原视频" disabled={disabled} onClick={()=>void run(async()=>{await edit({sourceAssetId:null});})}><X size={15}/></button>
     </div>
   </>:<button aria-label="上传或从素材库选择原视频" disabled={disabled} onClick={()=>setPicker('source')}>
     <Upload size={24}/><strong>添加参考视频</strong>
-    <span>必选 · {timing.sourceHint} · MP4、MOV、WebM · 最大 150 MB</span>
-    {chosenModel&&timing.first&&<span>当前模型单次生成 {timing.label}</span>}
+    <span>必选 · {sourceHint} · MP4、MOV、WebM · 最大 150 MB</span>
+    {chosenModel&&timing.first&&<span>当前模型单次生成 {timing.label}{modelSelectable&&!config.modelId?' · 上传后按原片规格匹配':''}</span>}
     {session?.sourceSnapshot&&<small>原文件已不可用：{session.sourceSnapshot.name}</small>}
   </button>}</div>
+  {session?.sourceAsset&&preparedForDuration&&session.preparation?.result&&
+    <DepthFrameReview key={session.preparation.result.id} clip={session.preparation.result} config={config}
+      source={session.sourceAsset.url} references={session.references} onSeek={showSource}/>}
   {session?.sourceAsset&&session.references.some(r=>r.slot==='person')&&<DepthFacePreview key={session.id} session={session} runtime={runtime} videoRef={sourceVideoRef}
       disabled={disabled||preparing} onApply={applyFace}/>}
   {session&&config.elementMode&&<DepthElementTargets references={session.references} config={config} disabled={disabled} onChange={change}/>}
@@ -350,7 +379,7 @@ export function DepthVideoCloneStudio({runtime,initialSessionId,elementMode=fals
         if(confirmed.config.analysis?.reviewRequired)throw Error('请重新核对创作方案。');
       }}/>
   </div>}
-  {session&&config.remixMethod&&<div className="ca-remix-director"><span>{config.remixMethod==='shots'?(config.shotTiming?'生成时按已应用的分镜时间表拍摄。':'可直接按原片生成，或先拆解并应用动作时间表。'):'应用分析方案后，结合下方口播和素材生成新片。'}</span>
+  {session&&config.remixMethod&&<div className="ca-remix-director"><span>{config.remixMethod==='shots'?(config.shotTiming?'生成时按已应用的分镜时间表拍摄。':'准备原片后可查看关键帧。要复现具体动作时点，请先拆解并应用时间表。'):'应用分析方案后，结合下方口播和素材生成新片。'}</span>
     <button type="button" disabled={disabled||preparing||!session.sourceAssetId} title="独立编导工作区仅带入原片和商品图" onClick={()=>void switchMethod('?mode='+config.remixMethod,true)}>逐镜拆解与编导</button>
   </div>}
   {session&&<DepthSpokenEditor key={session.id} sessionId={session.id} sourceAssetId={session.sourceSnapshot?.hasAudioTrack?session.sourceAsset?.id:undefined} config={config} disabled={disabled}
@@ -367,7 +396,7 @@ export function DepthVideoCloneStudio({runtime,initialSessionId,elementMode=fals
      change(editSpokenScript(live,text));
      onNotice('已放入口播终稿，请核对并确认用稿。');
     }}/>}
-  <div className="ca-depth-extra"><label>补充说明<textarea aria-label={title+'补充说明'} value={config.extraInstruction} maxLength={4000} disabled={disabled} onChange={e=>{const document=editDepthMentionText(config.mentions,e.target.value,imageIds);change({...config,extraInstruction:document.text,mentions:document});}} placeholder="例如：保持原视频动作和镜头，人物按人物/服装图替换，产品按商品图替换。"/></label><small>{config.extraInstruction.length} / 4000</small>
+  <div className="ca-depth-extra"><label>补充说明<textarea aria-label={title+'补充说明'} value={config.extraInstruction} maxLength={4000} disabled={disabled} onChange={e=>{const document=editDepthMentionText(config.mentions,e.target.value,imageIds);change({...config,extraInstruction:document.text,mentions:document});}} placeholder={depthInstructionExample(config)}/></label><small>{config.extraInstruction.length} / 4000</small>
    <RemixMic key={session?.id} disabled={!session||disabled||preparing||!!picker||!!quote||newOpen} notify={onNotice} onText={text=>{
      const draft=currentConfig.current;
      if(!text||session?.id!==current.current?.id||lock.current||draftConflict||current.current?.activeJobId)return;
@@ -380,39 +409,36 @@ export function DepthVideoCloneStudio({runtime,initialSessionId,elementMode=fals
  return <section onKeyDown={e=>{if(e.key!=='Tab'||picker||!quote&&!newOpen&&!expanded&&!snapshotOpen)return;const nodes=Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')||[]).filter(n=>n.offsetParent!==null);const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}} className={'ca-depth-studio'+(queueOpen?'':' ca-depth-noqueue')} aria-label={title+'工作区'}><section className="ca-depth-editor"><header>{session?<RemixMethods go={path=>void switchMethod(path)} elements={!!session.config.elementMode} remixMethod={session.config.remixMethod} ownerKey={guideOwnerKey} showOnEntry={showMethodsOnEntry.current}/>:<strong>正在读取复刻项目…</strong>}<button disabled={disabled||preparing} onClick={()=>setNewOpen(true)}>＋ 新建</button><button onClick={()=>void leave.current().then(ok=>{if(ok)onBack();})}>返回</button></header>{error&&<div className="ca-depth-error" role="alert">{error}<button onClick={()=>void run(async()=>{persistDraft();const id=current.current?.id||initialSessionId||workspaceInputs.get(ownerKey.current+':session');if(!id)throw Error('未能确定当前工作区，请刷新页面重试');await fetchSession(id,true);})}>读取最新状态</button></div>}{draftConflict&&<div className="ca-depth-error"><p>本地修改未覆盖服务器。</p><button onClick={()=>{const a=document.createElement('a'),url=URL.createObjectURL(new Blob([draftConflict],{type:'application/json'}));a.href=url;a.download='深度复刻草稿.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>导出本地草稿</button><button onClick={()=>{workspaceInputs.delete(draftKey(session!.id));accept(current.current!);}}>舍弃本地草稿</button></div>}
  <div className="ca-depth-input">{!expanded&&form}</div>
   <div className="ca-depth-settings">
-   <label className="ca-remix-model"><Clapperboard size={17}/><span>模型</span><select aria-label="深度复刻模型" disabled={disabled||!modelSelectable||profileModels.length===0} value={chosenModel?.id||''} onChange={e=>selectModel(e.target.value)}><option value="">{profileModels.length?'请选择模型':'暂无可选模型'}</option>{profileModels.map(model=>{
+   <label className="ca-remix-model"><Clapperboard size={17}/><span>模型</span><select aria-label="深度复刻模型" onFocus={()=>refreshModels.current()} onPointerDown={()=>refreshModels.current()} disabled={disabled||!modelSelectable||profileModels.length===0} value={chosenModel?.id||''} onChange={e=>selectModel(e.target.value)}><option value="">{profileModels.length?'请选择模型':'请选择其他规格'}</option>{profileModels.map(model=>{
      const hint=optionHint(model);
-     return <option key={model.id} value={model.id} disabled={!model.generationReady||!!materialIssues.get(model.id)}>{model.displayName}{hint?' · '+hint:''}</option>;
-   })}{pausedModels.map(name=><option key={'paused:'+name} value={'paused:'+name} disabled>{name} · {depthPausedLabel}</option>)}
+     return <option key={model.id} value={model.id}>{model.displayName}{hint?' · '+hint:''}</option>;
+   })}
 </select></label>
   <RemixSettings summary={settingsSummary}>
   <label>时长<select aria-label="深度复刻时长" value={durationOptions.includes(Number(config.duration))?config.duration??'':''} disabled={disabled||!session?.sourceSnapshot||preparing||durationOptions.length===0} onChange={e=>{if(e.target.value)change({...config,duration:Number(e.target.value)});}}>{!session?.sourceSnapshot?<option value="">上传原视频后确定</option>:durationOptions.length===0?<option value="">{timing.tooShort?'原片需至少 '+timing.first+' 秒':'暂无可选时长'}</option>:<><option value="" disabled>{config.duration&&!timing.valid?'原 '+config.duration+' 秒不可用，请重选':'请选择原生时长'}</option>{durationOptions.map(value=><option key={value} value={value}>{value}秒 · 原片开头</option>)}</>}</select></label>
-  <label>画幅<select aria-label="深度复刻画幅" value={aspectOptions.includes(config.aspectRatio)?config.aspectRatio:''} disabled={disabled||!chosenModel} onChange={e=>change({...config,aspectRatio:e.target.value})}><option value="" disabled>{chosenModel&&!aspectOptions.includes(config.aspectRatio)?'原 '+config.aspectRatio+' 不可用，请重选':'请选择画幅'}</option>{aspectOptions.map(value=><option key={value}>{value}</option>)}</select></label>
-  <label>分辨率<select aria-label="深度复刻分辨率" value={resolutionOptions.includes(config.resolution)?config.resolution:''} disabled={disabled||!chosenModel} onChange={e=>change({...config,resolution:e.target.value})}><option value="" disabled>{chosenModel&&!resolutionOptions.includes(config.resolution)?'原 '+config.resolution+' 不可用，请重选':'请选择分辨率'}</option>{resolutionOptions.map(value=><option key={value}>{value}</option>)}</select></label>
-  <label className="ca-depth-sound-option"><input aria-label="深度复刻生成声音" type="checkbox" checked={config.generateAudio} disabled={disabled||!chosenModel||chosenModel.capabilities.supportsGenerateAudioToggle!==true} onChange={e=>change({...config,generateAudio:e.target.checked})}/>生成声音</label>
+  <label>画幅<select aria-label="深度复刻画幅" value={aspectOptions.includes(config.aspectRatio)?config.aspectRatio:''} disabled={disabled||!aspectOptions.length} onChange={e=>change({...config,aspectRatio:e.target.value})}><option value="" disabled>{chosenModel&&!aspectOptions.includes(config.aspectRatio)?'原 '+config.aspectRatio+' 不可用，请重选':'请选择画幅'}</option>{aspectOptions.map(value=><option key={value}>{value}</option>)}</select></label>
+  <label>分辨率<select aria-label="深度复刻分辨率" value={resolutionOptions.includes(config.resolution)?config.resolution:''} disabled={disabled||!resolutionOptions.length} onChange={e=>change({...config,resolution:e.target.value})}><option value="" disabled>{chosenModel&&!resolutionOptions.includes(config.resolution)?'原 '+config.resolution+' 不可用，请重选':'请选择分辨率'}</option>{resolutionOptions.map(value=><option key={value}>{value}</option>)}</select></label>
+  <label className="ca-depth-sound-option"><input aria-label="深度复刻生成声音" type="checkbox" checked={config.generateAudio} disabled={disabled} onChange={e=>change({...config,generateAudio:e.target.checked})}/>生成声音</label>
   {chosenModel?.capabilities.audioOutputPolicy==='native-with-local-mute'&&<p className="ca-depth-meta">此线路默认生成有声视频。关闭后，平台会在保存成片前移除音轨。</p>}
   </RemixSettings>
  </div>
-  {(profileModels.length>0||pausedModels.length>0)&&<details className="ca-depth-capability-details">
-   <summary>模型能力与长视频边界 · 可用 {profileModels.filter(m=>m.generationReady&&!m.fundingPending&&!materialIssues.get(m.id)&&!settingsIssues.get(m.id)).length} 个</summary>
-   <p className="ca-depth-meta">仅列出支持原片参考、替换图和声音控制的按秒模型。每次报价会核对本次素材和输出规格。</p>
-   {pausedModels.length>0&&<p className="ca-depth-meta">线路额度不足，暂不可用 · {pausedModels.join('、')}。可切换其他模型，已提交的任务仍在原线路查询。</p>}
+  {profileModels.length>0&&<details className="ca-depth-capability-details">
+   <summary>模型能力与长视频边界 · 可用 {profileModels.length} 个</summary>
+   <p className="ca-depth-meta">此工具仅显示支持原片参考的模型，参考图和声音按实际绑定传入。每次报价会核对本次素材和输出规格。</p>
    <div className="ca-depth-model-list" aria-label="深度复刻模型方案">
     {profileModels.map(model=>{
       const profile=boundProfiles.find(item=>item.boundModelId===model.id);
       const channelTiming=depthDurationGuide(clipCapabilities(model));
       const imageLimit=Math.min(profile?.officialBoundary.referenceImages.technicalMax??Infinity,Number(model.capabilities.maxReferenceImages)||0);
-      const issue=materialIssues.get(model.id);
       const label=profile?.label||model.displayName;
       return <button key={model.id} type="button" aria-label={'选择'+label} aria-pressed={chosenModel?.id===model.id}
-        disabled={disabled||!modelSelectable||!model.generationReady||!!issue} onClick={()=>selectModel(model.id)}>
+        disabled={disabled||!modelSelectable} onClick={()=>selectModel(model.id)}>
         <strong>{label}</strong>
         <span>单次 {channelTiming.label}{imageLimit>0?' · 参考图最多 '+imageLimit+' 张':''}</span>
         <small>{optionHint(model,false)}</small>
       </button>;
     })}
    </div>
-   {hiddenUnsupportedModelCount>0&&<p className="ca-depth-meta">此工具仅显示支持原片参考的模型。</p>}
    {chosenModel&&!selectedProfile&&timing.last&&<p className="ca-depth-meta">单次生成 {timing.label}，仅使用所选开头区间。长片请先在剪辑台分段。</p>}
    {selectedProfile&&<section className="ca-depth-duration-plan" aria-label="当前模型的长视频处理规则">
      {selectedProfile.durationPolicy.examples.length>0&&selectedProfile.durationPolicy.examples.every(example=>example.segmentSeconds.every(seconds=>timing.all.includes(seconds)))&&<>

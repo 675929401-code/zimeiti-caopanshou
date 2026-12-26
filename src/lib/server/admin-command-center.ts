@@ -608,7 +608,7 @@ async function buildSnapshot(hours: number, view: CommandCenterView): Promise<Co
       source: "llm_models",
       drilldownUrl: "/admin?tab=models",
       read: () => db.from("llm_models")
-        .select("id,model_name,api_endpoint,proxy_url,api_key,billing_mode,token_billing_enabled,input_cost_per_million,output_cost_per_million,cached_cost_per_million,profit_margin,max_context_rounds,max_context_tokens,max_reply_tokens,timeout,deep_thinking_type,enable_web_search,api_protocol_config,is_active,is_hidden,updated_at", { count: "exact" })
+        .select("id,model_name,api_endpoint,proxy_url,api_key,billing_mode,token_billing_enabled,input_cost_per_million,output_cost_per_million,cached_cost_per_million,profit_margin,token_rounding_unit,max_context_rounds,max_context_tokens,max_reply_tokens,timeout,deep_thinking_type,enable_web_search,api_protocol_config,is_active,is_hidden,updated_at", { count: "exact" })
         .limit(MAX_MODEL_ROWS_PER_SOURCE)
         .abortSignal(AbortSignal.timeout(QUERY_TIMEOUT_MS)),
     }),

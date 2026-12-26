@@ -39,6 +39,11 @@ const oldRemote = {
   PUBLISHING_EXTERNAL_EXECUTION_ENABLED: "true",
 };
 const env = createLocalStandaloneDatabaseEnv(runtime(), oldRemote);
+const isolated = createLocalStandaloneDatabaseEnv(runtime(), {
+  ...oldRemote, PROMPT_SYNC_CLOUD_URL: "https://example.invalid", PROMPT_SYNC_CLOUD_KEY: "fixture",
+});
+assert.equal(isolated.PROMPT_SYNC_CLOUD_URL, undefined);
+assert.equal(isolated.PROMPT_SYNC_CLOUD_KEY, undefined);
 const database = new URL(env.DATABASE_URL);
 assert.equal(env.COZE_SUPABASE_URL, "http://127.0.0.1:54321");
 assert.equal(env.COZE_SUPABASE_SERVICE_ROLE_KEY, "fixture-service-role-key");

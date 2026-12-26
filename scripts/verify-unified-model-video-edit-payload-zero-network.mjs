@@ -65,7 +65,7 @@ function harness(activeModel = model) {
   const jsx = (type, props) => ({ type, props: props || {} });
   const component = compile('src/components/unified-model-dialog.tsx', name => {
     if (name === 'react') return React;
-    if (name === '@/lib/suanlicheng-jimeng' || name === '@/lib/text-model-pricing') return compile('src/' + name.slice(2) + '.ts', forbidden, { URL });
+    if (name === '@/lib/llm-provider-contract' || name === '@/lib/suanlicheng-jimeng' || name === '@/lib/text-model-pricing') return compile('src/' + name.slice(2) + '.ts', forbidden, { URL });
     if (name === '@radix-ui/react-dialog' || name === './admin/model-editor.module.css') return new Proxy({}, { get: (_, key) => key === '__esModule' ? false : key });
     if (name === './model-badge') return { ModelBadge: 'ModelBadge' };
     if (name === './admin/token-billing-preview') return { TokenBillingPreview: 'TokenBillingPreview' };

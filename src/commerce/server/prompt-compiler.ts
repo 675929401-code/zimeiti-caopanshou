@@ -1,3 +1,4 @@
+import {depthDirection,numberedDepthImages} from '../shared/depth-direction';
 import type { CommerceCardVersion, CommerceKnowledgeDocument } from '../shared/configuration-types';
 
 import {DEPTH_DEFAULT_PROMPT, DEPTH_PURPOSE, type DepthSnapshot} from './depth-video-clone-schema';
@@ -39,8 +40,8 @@ function depthShotDirections(text:string){
 function depthDirections(snapshot: DepthSnapshot) {
   const {config, references, prepared} = snapshot;
   const roles = {product:'商品，外形、材质、颜色和标志', person:'人物，面貌、发型和服装', background:'背景，环境和光线'};
-  const images = (['product','person','background'] as const).flatMap(slot =>
-    references.filter(ref => ref.slot === slot).map(ref => ({id:ref.id,role:roles[slot]})));
+  const guide=depthDirection(config,prepared);
+  const images=numberedDepthImages(references).map(ref=>({id:ref.id,role:roles[ref.slot as keyof typeof roles]}));
   const scope = {
     product:'只替换这件商品的外形、材质、颜色和标志，保持手部动作与接触关系',
     person:'只替换这个人物的面貌、发型和服装，保留动作和站位',
@@ -64,12 +65,13 @@ function depthDirections(snapshot: DepthSnapshot) {
     original ? '超越复刻：按下方独立方案重构首镜、核心冲突、行动与结尾。自行安排景别、镜序和切点，不逐镜照搬原片，不沿用原台词或品牌。' :
       config.remixMethod==='shots' ? '分镜复刻：逐镜遵循参考视频的镜头顺序、切点、景别、运镜和动作节奏，结合指定的新素材或改造要求重新演绎，保持人物和商品连续。' :
       config.elementMode ? '只替换有对应参考图的元素，保留未选区域、动作和遮挡关系。' : '按参考图替换对应元素，保留未指定部分的结构和动作，人物、商品与环境在各镜头中保持一致。',
+    guide.direction,guide.timing,
     config.remixMethod==='shots'&&config.shotTiming ? depthShotDirections(config.shotTiming.text) : '',
     original&&config.analysis ? '已核对的创作方案：'+config.analysis.plan : '',
     config.extraInstruction && ((spoken ? '画面要求（不用于口播）：' : '补充要求：') + config.extraInstruction),
-    !config.generateAudio ? '全片静音。' : spoken
+    !config.generateAudio ? guide.audio : spoken
       ? '原片对白与旁白全部替换。出镜讲解时由本人从首字起开口，嘴唇与下颌逐音节自然运动，脸在画面中不能闭嘴配旁白。商品特写可延续同一人声，切回讲解人立即接上当前音节。按明确指定的画外音要求处理旁白段。只朗读最后一对外引号内的台词一次，逐字完整，念完闭口，无其他人声。\n“' + spoken + '”'
-      : '生成与画面匹配的声音。原声未经转写，不推断原片台词。',
+      : guide.audio,
   ].filter(Boolean).join('\n');
   return {materials, request};
 }

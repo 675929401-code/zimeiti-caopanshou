@@ -165,7 +165,8 @@ async function resolveSemanticModel(): Promise<SelectedSemanticModel | null> {
 export async function getSemanticSegmentationRuntimeCatalog() {
   const selected = await resolveSemanticModel();
   if (!selected) return null;
-  const input = calculateCredits(selected.billingSnapshot.config, 1_000_000, 0, 0);
+  // Display per-million rates for the same standard tier on both sides.
+  const input = calculateCredits({ ...selected.billingSnapshot.config, longContextPricing: undefined }, 1_000_000, 0, 0);
   const output = calculateCredits(selected.billingSnapshot.config, 0, 1_000_000, 0);
   return {
     provider: "OpenAI 兼容通道",

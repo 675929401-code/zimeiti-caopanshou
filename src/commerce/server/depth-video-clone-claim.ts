@@ -1,3 +1,4 @@
+import {numberedDepthImages} from '../shared/depth-direction';
 import {commerceDepthCloneAcceptanceIssues,commerceModelAcceptanceIndex,commerceModelAcceptanceKey} from './model-acceptance';
 import type {AssistSession} from './prompt-assist';
 import {buildShotTiming} from '../shared/depth-shot-timing';
@@ -79,7 +80,7 @@ export function compileDepthInput(snapshot:DepthSnapshot){
  const {remixMethod,targets,analysis,shotTiming}=snapshot.config;
  const method=remixMethod==='shots'?'按原片镜序、切点、景别和节奏，用新素材重新演绎分镜':
   remixMethod==='original'?'依据已核对的独立方案重构开场、冲突、行动和结尾，避免复制原片镜头与台词':undefined;
- const numbered=['product','person','background'].flatMap(role=>snapshot.references.filter(r=>r.slot===role)).map((r,index)=>({number:'@图片'+(index+1),role:r.slot,assetId:r.id,name:r.name}));
+ const numbered=numberedDepthImages(snapshot.references).map((r,index)=>({number:'@图片'+(index+1),role:r.slot,assetId:r.id,name:r.name}));
  const replacements=targets?.map(t=>({image:numbered.find(r=>r.assetId===t.id)?.number,source:t.source,scope:t.scope}));
  return JSON.stringify({task:method||(snapshot.config.elementMode?'按用户标记的参考角色做局部元素替换。只替换有对应参考的商品、人物或背景，保持原片镜头、动作、节奏、未选区域及相互遮挡关系。':'使用真实参考视频进行深度复刻，生成一条新视频'),
   ...(remixMethod==='shots'&&shotTiming?{shotTiming:shotTiming.text}:{}),

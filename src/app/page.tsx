@@ -357,7 +357,7 @@ function HomeContent() {
   const phoneChat = phone && activeView === "chat" && enteredApp;
   const shell = useRef<HTMLDivElement>(null);
   const memberId = state.auth.user?.id;
-  const desktopHome = useDesktopHome(memberId);
+  const desktopHome = useDesktopHome(memberId, navigationMenu);
   const home = !isMobile && !state.editMode && state.auth.isAuthenticated ? desktopHome : undefined;
   const square = useSquare(Boolean(home && enteredApp && (activeView === "chat" || activeView === "marketplace")), activeView === "chat");
   // Resolve an independent window only against this authenticated account's own conversations.
@@ -445,7 +445,7 @@ function HomeContent() {
   }
 
   return (
-    <div ref={shell} data-square={square ? square.chat ? "chat" : "gallery" : undefined} data-expanded={square?.prefs.expanded || undefined} data-home-layout={square ? undefined : home?.layout} data-home-collapsed={isSidebarCollapsed || undefined} data-phone-chat={phoneChat || undefined} className="app-shell h-screen overflow-clip bg-[var(--background)]">
+    <div ref={shell} data-square={square ? square.chat ? "chat" : "gallery" : undefined} data-expanded={square?.expanded || undefined} data-home-layout={square ? undefined : home?.layout} data-home-collapsed={isSidebarCollapsed || undefined} data-phone-chat={phoneChat || undefined} className="app-shell h-screen overflow-clip bg-[var(--background)]">
       {/* 移动端汉堡菜单按钮 */}
       {isMobile && (
         <header className="compact-workbench-header" inert={sidebarOpen}>

@@ -28,11 +28,16 @@ for(const dir of dirs){
         if(d.type!=='decl'||!['outline','box-shadow'].includes(d.prop)||/^(?:none|0(?:px)?)(?:\s|$)/.test(d.value))return;
         const outline=d.prop==='outline';
         const textField=/(?:^|[\s,(])(?:textarea|input|select)(?=[\s,):.])|\[contenteditable(?:=true)?\]|\.cc-node-text/.test(s);
+        // Text fields match :focus-visible on click as well as on Tab.
+        // Permit a neutral surface tint but catch an inset line on any side.
+        const edge = !outline && /\binset\b/.test(d.value) &&
+          /(?:^|\s)(?:0(?:px)?\s+-?[1-9][\d.]*px|-?[1-9][\d.]*px\s+0(?:px)?)(?:\s|$)/.test(d.value);
         const globalFocus=/(?:^|\s):focus(?:-visible)?\s*(?:,|$)/.test(s);
         const square=outline||/0(?:px)?\s+0(?:px)?\s+0(?:px)?\s+[1-9][\d.]*px/.test(d.value);
         const wrapper=/\.react-flow__node(?:-commerce)?\b/.test(s)&&!s.includes('.cc-step');
         const folder=s.includes('cs-folder-art')&&s.includes('aria-pressed');
-        if((outline&&(textField||globalFocus)&&s.includes(':focus')&&!s.includes('input:focus-visible+span'))||(square&&(wrapper||folder))){
+        const fieldSurface=(textField&&!s.includes(':has(input:focus-visible)'))||/\.cs-market-search|\.cs-connector-tools label/.test(s);
+        if((edge&&fieldSurface&&/:(?:hover|focus)/.test(s))||(outline&&(textField||globalFocus)&&s.includes(':focus')&&!s.includes('input:focus-visible+span'))||(square&&(wrapper||folder))){
           problems.push(file+':'+d.source.start.line+' '+s+' → '+d.prop+' '+d.value);
         }
       });

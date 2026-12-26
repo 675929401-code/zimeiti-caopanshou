@@ -1,5 +1,6 @@
 "use client";
 import { parseVideoImport } from "@/lib/video-smart-import";
+import { ModelEmpty, ModelFavoriteFilter, ModelSearch, ModelStar, useModelFavorites } from "@/components/model-favorites";
 import { usePathname } from "next/navigation";
 import pairedLayout from "./paired-layout.module.css";
 import { DEFAULT_VIDEO_PAGE_APPEARANCE, readVideoPageAppearance, videoPageHeadingStyles } from "@/lib/video-page-appearance";
@@ -39,9 +40,6 @@ import {
   resolveBrowserClientAttempt,
 } from "@/lib/browser-client-attempt";
 import { toast } from "sonner";
-import ReactMarkdown from "react-markdown";
-import remarkBreaks from "remark-breaks";
-import rehypeRaw from "rehype-raw";
 import {
   VideoModel,
   VideoTask,
@@ -670,6 +668,8 @@ function normalizePublicVideoModel(value: unknown): VideoPageModel | null {
   };
 }
 
+const rateFormatter = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 8 });
+
 function videoListRateLabel(model: VideoPageModel, requested?: string): string {
   if (!model.priceReady) return "价格待确认";
   if (model.explicitlyFree) return "免费";
@@ -678,7 +678,7 @@ function videoListRateLabel(model: VideoPageModel, requested?: string): string {
     ? quote.resolution.toUpperCase() + " · " : "";
   if (quote.billingUnit === "token") return tier + "按 Token 计费";
   if (!Number.isFinite(quote.publicPrice) || quote.publicPrice <= 0) return "价格待确认";
-  return tier + "¥" + quote.publicPrice.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 8 })
+  return tier + "¥" + rateFormatter.format(quote.publicPrice)
     + (quote.billingUnit === "output_second" ? "/秒" : "/次");
 }
 
@@ -690,6 +690,18 @@ function videoPageQuotedChargeFen(model: VideoPageModel | undefined, resolution:
 }
 
 const VIDEO_SELECTED_MODEL_PREFERENCE_KEY = "ai-video:selected-model:v1";
+
+// Keep prompt edits in the task state, without rewriting the textarea text
+// node on every keystroke. That mutation re-evaluates ancestor :has() rules
+// across the whole workbench. Only external changes need a DOM value write.
+function VideoPromptField({ value, ...props }: Omit<React.ComponentProps<typeof Textarea>, "ref" | "value" | "defaultValue"> & { value: string }) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const input = field.current;
+    if (input && input.value !== value) input.value = value;
+  }, [value, props.disabled]);
+  return <Textarea {...props} ref={field} />;
+}
 
 export default function VideoPage() {
   const { state } = useApp();
@@ -859,13 +871,29 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
   const videoInputPreview = (url: string | undefined) => parseGeneratedImageReferenceUri(url) ? generatedPreviews[url!] || undefined : url;
   const [showHistory, setShowHistory] = useState(false);
   const [modelListOpen, setModelListOpen] = useState(false);
+  const videoStars = useModelFavorites("video", identity.userId, models);
+  const [modelSearch, setModelSearch] = useState("");
+  const matchModel = modelSearch.trim().toLocaleLowerCase();
+  const visibleModels = useMemo(() => models.filter(model => (!videoStars.filter || videoStars.filter.has(model.id))
+    && (!matchModel || [model.name, model.displayName, videoModelInputLabel(model), ...(model.resolutionOptions ?? [])]
+      .join(" ").toLocaleLowerCase().includes(matchModel))), [models, videoStars.filter, matchModel]);
+  const resetModelFilter = () => {
+    setModelSearch("");
+    videoStars.setOnly(false);
+    requestAnimationFrame(revealActiveModel);
+  };
   const [organizing, setOrganizing] = useState(false);
   const modelTrigger = useRef<HTMLButtonElement>(null);
   const modelListId = useId();
-  function foldModels() {
+  function revealActiveModel() {
+    const list = document.getElementById(modelListId);
+    const active = list?.querySelector<HTMLElement>('[data-video-model-id][aria-pressed="true"]');
+    if (list && active) list.scrollTop += active.getBoundingClientRect().top - list.getBoundingClientRect().top - 12;
+  }
+  const foldModels = useCallback(() => {
     setModelListOpen(false);
     modelTrigger.current?.focus({ preventScroll: true });
-  }
+  }, []);
   const [historyRecoveryOpen, setHistoryRecoveryOpen] = useState(false);
   const historyRecoveryActiveRef = useRef(false);
   const [history, setHistory] = useState<VideoTask[]>([]);
@@ -1949,6 +1977,61 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
   const durationOptions = getVideoTargetDurationOptions(selectedModel);
   const resolutionCapabilities = getVideoResolutionCapabilities(selectedModel);
   const selectedResolution = resolveVideoResolution(selectedModel, resolution).resolution;
+
+  // A task edit or a progress tick must not rebuild the entire model catalog.
+  const modelOptions = useMemo(() => {
+    if (showHistory || modelsLoading || modelsLoadError) return null;
+    return visibleModels.map((model) => {
+      const selected = model.id === selectedModelId;
+      const selectable = model.available && model.generationReady;
+      const inputLabel = videoModelInputLabel(model);
+      return (
+        <div key={model.id} className="video-star-row">
+          <button
+            data-workbench-control={mainVideoWorkspace ? undefined : "choice"}
+            type="button"
+            data-video-model-id={model.id}
+            disabled={!selectable}
+            aria-pressed={selected}
+            onClick={() => {
+              if (!selectable) return;
+              setSelectedModelId(model.id);
+              if (modelListOpen && modelTrigger.current?.offsetWidth) foldModels();
+            }}
+            className={`group min-h-[76px] w-full min-w-0 max-w-full rounded-md px-3 py-2.5 text-left ${mainVideoWorkspace
+              ? pairedLayout.modelRow
+              : `border transition-[border-color,background-color,box-shadow] ${selected ? "brand-action" : "border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]/35 hover:bg-[var(--muted)]/45"}`
+            } ${selectable ? "" : "cursor-not-allowed opacity-70"}`}
+            title={model.name}
+          >
+            <span className="grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2">
+              <ModelBadge
+                name={model.name}
+                avatarUrl={model.avatarUrl}
+                identity={[model.displayName, model.provider, model.id]}
+                selected={selected}
+                availability={selectable ? "ready" : "unavailable"}
+                data-video-model-avatar="true"
+              />
+              <span className="min-w-0 max-w-full">
+                <span className="line-clamp-2 block text-[14px] font-semibold leading-5 text-[var(--foreground)] group-aria-pressed:text-[var(--brand-action-fg)]">{model.name}</span>
+                <span className="block text-[12px] font-medium leading-4 tabular-nums text-[var(--primary)] group-aria-pressed:text-[var(--brand-action-fg)]">
+                  {videoListRateLabel(model, selected ? selectedResolution : model.defaultResolution)}
+                </span>
+                {inputLabel && (
+                  <span className={`mt-0.5 block whitespace-normal break-words text-[12px] leading-4 text-[var(--text-secondary)] group-aria-pressed:text-[var(--brand-action-fg)]${publicWorkspace ? ` ${pairedLayout.modelCapabilities}` : ""}`} title={videoModelInputHint(model)}>
+                    {publicWorkspace ? <VideoModelCapabilityPhrases label={inputLabel} /> : inputLabel}
+                  </span>
+                )}
+              </span>
+            </span>
+          </button>
+          <ModelStar favorites={videoStars} id={model.id} name={model.name}/>
+        </div>
+      );
+    });
+  }, [showHistory, modelsLoading, modelsLoadError, visibleModels, selectedModelId, selectedResolution,
+    mainVideoWorkspace, publicWorkspace, modelListOpen, foldModels, videoStars]);
 
   /* ── 切换模型时自动同步时长 ── */
   const prevModelIdRef = useRef<string | null>(null);
@@ -3192,21 +3275,11 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                 <aside data-expanded-models={modelListOpen || undefined}
                   onKeyDown={e => { if (modelListOpen && e.key === "Escape") { e.preventDefault(); foldModels(); } }}
                   className="w-full shrink-0 self-start overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-sm xl:sticky xl:top-2 xl:w-[312px]" aria-label="视频模型列表" data-video-model-list={mainVideoWorkspace ? "creator" : ""}>
-                  <div className="border-b border-[var(--border)] bg-[var(--muted)]/35 px-4 py-3.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-sm font-semibold">视频模型</h2>
-                      <span className="text-xs text-[var(--text-secondary)]">{models.length} 个</span>
-                    </div>
-                  </div>
                   {mainVideoWorkspace && <button type="button" ref={modelTrigger} className={pairedLayout.modelTrigger}
                     data-video-model-trigger aria-expanded={modelListOpen} aria-controls={modelListId}
                     onClick={() => {
                       setModelListOpen(open => !open);
-                      if (!modelListOpen) requestAnimationFrame(() => {
-                        const list = document.getElementById(modelListId);
-                        const active = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
-                        if (list && active) list.scrollTop += active.getBoundingClientRect().top - list.getBoundingClientRect().top - 12;
-                      });
+                      if (!modelListOpen) requestAnimationFrame(revealActiveModel);
                     }}>
                     <span>视频模型</span>
                     <strong>{selectedModel?.name || (modelsLoading ? "正在加载" : "选择模型")}</strong>
@@ -3214,6 +3287,19 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                     <span>{modelListOpen ? "收起" : "切换"} · {models.length}</span>
                     <ChevronDown size={16} aria-hidden="true"/>
                   </button>}
+                  <div className="video-model-filters">
+                    <div className="video-model-heading">
+                      <h2 className="text-sm font-semibold">视频模型</h2>
+                      <span className="text-xs text-[var(--text-secondary)]">{models.length} 个</span>
+                      {!!models.length && <ModelFavoriteFilter favorites={videoStars}/>}
+                    </div>
+                    {!!models.length && <ModelSearch label="搜索视频模型" value={modelSearch} placeholder="搜索型号或画质"
+                      onChange={setModelSearch}/>}
+                    {selectedModel && !!visibleModels.length && !visibleModels.includes(selectedModel) &&
+                      <button className="model-show-selection" type="button" onClick={resetModelFilter}>
+                        仍选用 {selectedModel.name} · 查看
+                      </button>}
+                  </div>
                   <div id={modelListId} className="max-h-72 space-y-1.5 overflow-y-auto p-2.5 xl:max-h-[calc(100vh-190px)]">
                     {modelsLoading ? (
                       <p role="status" className="px-2 py-4 text-center text-xs text-[var(--text-secondary)]">模型目录加载中…</p>
@@ -3224,54 +3310,9 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                         <p>当前暂无可用视频模型</p>
                         <Button data-workbench-action="secondary" variant="outline" size="sm" onClick={() => setModelsReadAttempt((attempt) => attempt + 1)}>重新读取模型</Button>
                       </div>
-                    ) : models.map((model) => {
-
-                      const selected = model.id === selectedModelId;
-                      const selectable = model.available && model.generationReady;
-                      const inputLabel = videoModelInputLabel(model);
-                      return (
-                        <button
-                          data-workbench-control={mainVideoWorkspace ? undefined : "choice"}
-                          key={model.id}
-                          type="button"
-                          data-video-model-id={model.id}
-                          disabled={!selectable}
-                          aria-pressed={selected}
-                          onClick={() => {
-                            if (!selectable) return;
-                            setSelectedModelId(model.id);
-                            if (modelListOpen && modelTrigger.current?.offsetWidth) foldModels();
-                          }}
-                          className={`group min-h-[76px] w-full min-w-0 max-w-full rounded-md px-3 py-2.5 text-left ${mainVideoWorkspace
-                            ? pairedLayout.modelRow
-                            : `border transition-[border-color,background-color,box-shadow] ${selected ? "brand-action" : "border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]/35 hover:bg-[var(--muted)]/45"}`
-                          } ${selectable ? "" : "cursor-not-allowed opacity-70"}`}
-                          title={model.name}
-                        >
-                          <span className="grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2">
-                            <ModelBadge
-                              name={model.name}
-                              avatarUrl={model.avatarUrl}
-                              identity={[model.displayName, model.provider, model.id]}
-                              selected={selected}
-                              availability={selectable ? "ready" : "unavailable"}
-                              data-video-model-avatar="true"
-                            />
-                            <span className="min-w-0 max-w-full">
-                              <span className="line-clamp-2 block text-[14px] font-semibold leading-5 text-[var(--foreground)] group-aria-pressed:text-[var(--brand-action-fg)]">{model.name}</span>
-                              <span className="block text-[12px] font-medium leading-4 tabular-nums text-[var(--primary)] group-aria-pressed:text-[var(--brand-action-fg)]">
-                                {videoListRateLabel(model, selected ? selectedResolution : model.defaultResolution)}
-                              </span>
-                              {inputLabel && (
-                                <span className={`mt-0.5 block whitespace-normal break-words text-[12px] leading-4 text-[var(--text-secondary)] group-aria-pressed:text-[var(--brand-action-fg)]${publicWorkspace ? ` ${pairedLayout.modelCapabilities}` : ""}`} title={videoModelInputHint(model)}>
-                                  {publicWorkspace ? <VideoModelCapabilityPhrases label={inputLabel} /> : inputLabel}
-                                </span>
-                              )}
-                            </span>
-                          </span>
-                        </button>
-                      );
-                    })}
+                    ) : !visibleModels.length ? (
+                      <ModelEmpty favorites={videoStars} reset={resetModelFilter}/>
+                    ) : modelOptions}
                   </div>
                 </aside>
                 <div data-video-task-pane className="w-full min-w-0 flex-1" role={publicWorkspace ? "region" : undefined}
@@ -3653,7 +3694,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                         <label className={pairedLayout.fieldLabel} htmlFor={`${initialBatchSeed}-video-prompt-${task.localId}`}>
                           提示词{cardInputCapabilities.supportsPrompt ? "" : "（此模型不使用）"}
                         </label>
-                        <Textarea
+                        <VideoPromptField
                           id={`${initialBatchSeed}-video-prompt-${task.localId}`}
                           aria-label={`任务${task.cardIndex}提示词`}
                           value={task.prompt}

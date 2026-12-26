@@ -31,7 +31,7 @@ const CONFIG_FIELDS = new Set([
   "channel_group", "min_reference_images", "required_reference_images", "min_reference_audios", "required_reference_audios",
   "min_submit_duration", "max_duration", "exact_duration_only", "aspect_ratio_field", "image_field_type",
   "provider", "protocol", "auth_scheme", "protocol_version", "output_token_field", "thinking_strategy", "thinking_effort_on", "thinking_effort_off",
-  "connection_group", "provider_group_id", "provider_channel", "documentation_url", "cache_write_cost_per_million",
+  "connection_group", "provider_group_id", "provider_channel", "documentation_url", "cache_write_cost_per_million", "long_context_pricing",
   "provider_contract", "reference_transport", "reference_input_mode", "max_reference_images",
   "max_reference_videos", "max_reference_audios", "supported_resolutions", "resolution_options",
   "resolution_prices", "resolution_cost_prices", "reference_image_unit_cost", "reference_image_unit_price",

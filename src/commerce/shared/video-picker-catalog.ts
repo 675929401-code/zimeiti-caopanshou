@@ -6,10 +6,6 @@ export const videoFamilyIcons = {
   Omni:'/commerce-video-families/omni.svg',Magi:'/commerce-video-families/magi.svg',Muse:'/commerce-video-families/muse.svg',
 } as const;
 type Family=keyof typeof videoFamilyIcons;
-export type UnavailableVideoChoice={
-  id:string;displayName:string;memberPrice:string;readinessMessage:string;
-  capabilities:{available:false};generationReady:false;modeCompatible:false;
-};
 export type VideoPickerProfile={name:string;family:Family;aliases:readonly string[];detail:string;tier:'中端'|'中高端'|'高端'};
 export const videoPickerProfiles:readonly VideoPickerProfile[] = [
   {name:'Seedance-2.5',family:'Seedance',tier:'高端',aliases:['seedance-2-5','doubao-seedance-2-5-260628'],detail:'复杂运镜与精细商品展示'},

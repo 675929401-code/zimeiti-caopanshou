@@ -76,7 +76,7 @@ const mocks={
   auth:{requireIdentity:()=>({id:'fixture'})},models:{modelDirectory:async()=>pool,modelMatchesIdentifier},
   store:{get:()=>{throw Error('Unexpected persistent read');}},
 };
-type Directory={unavailableVideoModels?:import('../src/commerce/shared/video-picker-catalog').UnavailableVideoChoice[];defaultModelId?:string|null;depthFundingPendingIds?:string[];depthPausedNames?:string[];pausedVideoIds?:string[];configurationMessage?:string;models:{id:string;generationReady:boolean;acceptancePending:boolean;memberPrice:string}[];defaultCompatibleModelId:string|null};
+type Directory={unavailableVideoModels?:never;defaultModelId?:string|null;depthFundingPendingIds?:string[];depthPausedNames?:string[];pausedVideoIds?:string[];configurationMessage?:string;models:{id:string;generationReady:boolean;acceptancePending:boolean;memberPrice:string}[];defaultCompatibleModelId:string|null};
 const routing=isolated<typeof import('../src/commerce/server/operation-routing')>('src/commerce/server/operation-routing.ts',mocks);
 const route=isolated<typeof import('../src/app/api/commerce/models/route')>('src/app/api/commerce/models/route.ts',{...mocks,'operation-routing':routing});
 async function directory(op:string=DEPTH_PURPOSE,empty=false):Promise<Directory>{
@@ -147,7 +147,7 @@ async function main(){
   const missingDuration=await directory('video.generate');
   assert.equal(missingDuration.defaultCompatibleModelId,null);
   assert.equal(missingDuration.models.length,0);
-  assert.match(missingDuration.unavailableVideoModels?.[0]?.readinessMessage||'',/时长/);
+  assert.equal(missingDuration.unavailableVideoModels,undefined);
   assert.throws(()=>selectPrequoteModel({...quoteRoute,modelId:noDuration.id},[noDuration],{requireStandardVideoCatalog:true}),/时长/);
   const badTier={...relay,secondRates:{defaultResolution:'720p',sale:{'720p':.1},cost:{'720p':.2}}};
   pool.splice(0,pool.length,badTier,direct);
@@ -158,7 +158,7 @@ async function main(){
   const missingCost=await directory('video.generate&duration=10&resolution=720p');
   assert.equal(missingCost.models.length,0);
   assert.equal(missingCost.defaultModelId,null);
-  assert.match(missingCost.unavailableVideoModels?.[0]?.readinessMessage||'',/报价|价格/);
+  assert.equal(missingCost.unavailableVideoModels,undefined);
   const framed={...future,capabilities:{...caps,requiresImage:true,showFirstFrame:true,showLastFrame:true}};
   pool.splice(0,pool.length,framed);
   const blankCanvas=await directory('video.generate&surface=canvas');
@@ -173,15 +173,15 @@ async function main(){
   assert.throws(()=>assertRollingTailFrameCapacity(framed.capabilities,files,roles),/首尾帧/);
   const textOnly={...caps,supportsPrompt:true,supportsImageInput:false,supportsReferenceInput:false};
   pool.splice(0,pool.length,{...future,capabilities:textOnly});
-  assert.equal((await directory('video.generate&duration=10',true)).defaultCompatibleModelId,future.id);
+  assert.equal((await directory('video.generate&duration=10',true)).defaultCompatibleModelId,null);
+  assert.equal((await directory('video.generate&referenceImages=1&duration=10',true)).models.length,0);
   assert.equal((await directory('video.generate&duration=20',true)).models.length,0);
   assert.throws(()=>assertRollingTailFrameCapacity(textOnly,[]),/滚动尾帧/);
   pool.splice(0,pool.length,...priorPool);
   const ordinary=await directory('video.generate');
   assert.ok(ordinary.models.some(m=>m.id===future.id&&m.generationReady));
   assert.ok(ordinary.models.every(m=>![hidden.id,disabled.id,unsupported.id,officialToken.id,perUse.id,malformed.id].includes(m.id)));
-  assert.ok(ordinary.unavailableVideoModels?.some(row=>row.id===unsupported.id&&row.readinessMessage.includes('视频参考')));
-  assert.ok(ordinary.unavailableVideoModels?.every(row=>![hidden.id,disabled.id,officialToken.id,perUse.id].includes(row.id)));
+  assert.equal(ordinary.unavailableVideoModels,undefined);
   pass(officialToken);pass(perUse);pass(direct);pass(future);pass(hidden);pass(unsupported);
   const catalog=await directory();
   assert.equal(catalog.defaultCompatibleModelId,direct.id);
@@ -198,8 +198,14 @@ async function main(){
   assert.ok(!insufficientOrdinary.models.some(row=>row.id===relay.id));
   assert.ok(insufficientOrdinary.pausedVideoIds?.includes(relay.id));
   assert.ok(insufficientOrdinary.models.some(row=>row.id===direct.id));
-  assert.ok(!insufficientOrdinary.unavailableVideoModels?.some(row=>row.id===relay.id||row.id===direct.id));
+  assert.equal(insufficientOrdinary.unavailableVideoModels,undefined);
   insufficient.clear();
+  assert.ok((await directory('video.generate')).models.some(row=>row.id===relay.id));
+  mocks['video-quote-funding'].videoDirectoryFunding=async m=>m.id===relay.id?'unknown':'sufficient';
+  const pendingMember=await directory('video.generate');
+  assert.ok(!pendingMember.models.some(row=>row.id===relay.id));
+  assert.ok(pendingMember.models.some(row=>row.id===direct.id));
+  mocks['video-quote-funding'].videoDirectoryFunding=mockFunding;
   pausedIds.add(relay.id);
   assert.equal((await directory()).defaultCompatibleModelId,direct.id);
   const ordinaryPaused=await directory('video.generate');
@@ -209,14 +215,13 @@ async function main(){
   for(const purpose of [DEPTH_PURPOSE,'video.generate']){
     const empty=await directory(purpose);
     assert.equal(empty.models.length,0);
-    assert.match(empty.configurationMessage||'',/余额不足/);
+    if(purpose===DEPTH_PURPOSE)assert.match(empty.configurationMessage||'',/余额不足/);
+    else assert.doesNotMatch(empty.configurationMessage||'',/余额|额度|上游/);
     if(purpose==='video.generate'){
       assert.equal(empty.defaultModelId,null);
       assert.equal(empty.defaultCompatibleModelId,null);
-      const unavailable=empty.unavailableVideoModels||[];
-      assert.equal(unavailable.filter(row=>row.displayName==='Seedance-2.0-Fast').length,1);
-      assert.ok(unavailable.every(row=>!row.modeCompatible&&!row.generationReady&&!row.capabilities.available));
-    }else assert.equal(empty.unavailableVideoModels,undefined);
+    }
+    assert.equal(empty.unavailableVideoModels,undefined);
   }
   pausedIds.clear();
   assert.equal((await directory()).defaultCompatibleModelId,relay.id);
@@ -298,21 +303,19 @@ async function main(){
     assert.ok(!result.models.some(row=>row.id===prime.id));
     assert.ok(result.pausedVideoIds?.includes(prime.id));
   }
-  const unavailable=(await ordinaryCheck).unavailableVideoModels;
-  assert.equal(unavailable?.length,1);
-  assert.equal(unavailable[0].displayName,'Wan 3.0 Prime');
-  assert.match(unavailable[0].readinessMessage,/额度不足/);
-  assert.equal(unavailable[0].generationReady,false);
+  assert.equal((await ordinaryCheck).unavailableVideoModels,undefined);
   assert.equal((await canvasCheck).unavailableVideoModels,undefined);
   require.extensions['.css']=()=>{};
   const {CommerceVideoPicker}=await import('../src/commerce/components/commerce-agent/video-model-picker');
   const display=renderToStaticMarkup(createElement(CommerceVideoPicker,{
-    selected:h3.id,items:[{id:h3.id,displayName:'MiniMax H3',generationReady:true},...unavailable],
+    selected:h3.id,items:[{id:h3.id,displayName:'MiniMax H3',generationReady:true},
+      {id:prime.id,displayName:'Wan 3.0 Prime',generationReady:false,readinessMessage:'上游额度不足'},
+      {id:'wrong-resolution',displayName:'Kling 4.0',generationReady:true,modeCompatible:false,readinessMessage:'不支持480p'},
+      {id:'pending',displayName:'未校验'}],
     onSelect:()=>assert.fail('unexpected selection'),onClose:()=>assert.fail('unexpected close'),
   }));
-  assert.match(display,/disabled="" aria-label="Wan 3.0 Prime，[^"]*额度不足/u);
+  assert.doesNotMatch(display,/disabled|额度|不支持|Wan|Kling|未校验/u);
   assert.match(display,/aria-label="选择模型 MiniMax H3"/u);
-  assert.ok(display.indexOf('Wan 3.0 Prime')<display.indexOf('MiniMax H3'));
   assert.doesNotMatch(display,/toapis-wan3|secure-skill/i);
   assert.equal(checks,2);
   assert.equal(fundedDepth.defaultCompatibleModelId,h3.id);
@@ -320,6 +323,30 @@ async function main(){
   assert.equal(fundedDepth.depthFundingPendingIds,undefined);
   assert.deepEqual(fundedDepth.depthPausedNames,['Wan 3.0 Prime']);
   assert.equal(cold.depthPausedNames,undefined);
+  // A ten-second 720p selection must be evaluated at that tier's cost,
+  // even when the same deployment also offers cheaper two-second clips.
+  prime.configHash='d'.repeat(64);
+  const fullSize=await directory('video.generate&referenceImages=1&resolution=720p&duration=10',true);
+  assert.equal(estimated.at(-1),'7.203');
+  assert.ok(!fullSize.models.some(row=>row.id===prime.id));
+  assert.equal(fullSize.unavailableVideoModels,undefined);
+  // A ten-second remix charges both the selected input range and the output.
+  // Suppress unfunded deployments and offer a way to adjust incompatible settings.
+  const remix=DEPTH_PURPOSE+'&surface=remix&duration=10&aspectRatio=9:16&sourceVideos=1&referenceImages=2&referenceAudios=1';
+  // The earlier price test changed the configuration. Only certified rows are probed.
+  pass(prime);
+  const quoteable=await directory(remix+'&resolution=720p',true);
+  assert.equal(Number(estimated.at(-1)),14.406);
+  assert.deepEqual(quoteable.models.map(m=>m.id),[h3.id]);
+  assert.equal(quoteable.depthPausedNames,undefined);
+  assert.doesNotMatch(JSON.stringify(quoteable),/上游额度不足|暂停生成|暂未开放/u);
+  const wrongTier=await directory(remix+'&resolution=1080p',true);
+  assert.equal(wrongTier.models.length,0);
+  assert.deepEqual((wrongTier as Directory&{settingsOptions:{resolutionOptions:string[]}}).settingsOptions.resolutionOptions,['720p']);
+  const tooMany=await directory(remix.replace('referenceImages=2','referenceImages=10')+'&resolution=720p',true);
+  assert.equal(tooMany.models.length,0);
+  const badVoice=await directory(remix.replace('referenceAudios=1','referenceAudios=4')+'&resolution=720p',true);
+  assert.equal(badVoice.models.length,0);
   console.log('PASS 带货仅按输出秒、旧单校验、视频池动态目录、原生规格、联合验收、同名优先、固定路由、原报价归属与失效保护');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

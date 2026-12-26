@@ -4,6 +4,7 @@ import path from 'node:path';
 import {billingQuantity,quoteCost,quotePrice} from '../src/commerce/server/billing';
 import {DEPTH_MODEL_CAPABILITY_REQUIREMENTS,DEPTH_PURPOSE,depthConfig,depthModelDurationOptions,validateDepthModel,type DepthSnapshot} from '../src/commerce/server/depth-video-clone-schema';
 import {depthSourceSizeIssue,depthSettingsIssue,depthOptionHint,depthResolutions} from '../src/commerce/shared/depth-model-choice';
+import {depthMemberUrl,depthMemberIssues,depthMemberModels} from '../src/commerce/shared/depth-member-catalog';
 import {classifyDepthCloneModel,depthCloneProfilesForModels,validateSourceVideoDimensions} from '../src/commerce/server/depth-video-clone-model-profiles';
 import {commerceVideoParameters} from '../src/commerce/server/video-media-parameters';
 import {gaoruiSeedanceNativeBody} from '../src/lib/gaorui-seedance-native-contract';
@@ -126,7 +127,15 @@ async function main(){
      {id:'value-minimax-h3-ref2va',label:'MiniMax H3 Ref2VA',role:'value'},
    ]);});
  check('声音开关能力由真实适配器派生且不进入配置哈希',()=>{assert.match(gateway,/supportsCommerceGenerateAudioToggle/u);assert.match(gateway,/secure_skill_doubao_seedance/u);const hashExpression=gateway.match(/const configHash =[^\n]+/u)?.[0]||'';assert.doesNotMatch(hashExpression,/supportsGenerateAudioToggle/u);});
- check('深度复刻只读取本功能发布模型',()=>assert.match(ui,/operationId='\+encodeURIComponent\(DEPTH_PURPOSE\)/u));
+ check('复刻前后台按同一发布目录及素材数量读取模型',()=>{
+   const url=new URL(depthMemberUrl({images:2,voice:true,aspectRatio:'9:16',resolution:'720p',duration:10,
+     source:{width:720,height:1280,durationSeconds:15.04}}),'http://localhost');
+   assert.equal(url.pathname,'/api/commerce/models');
+   assert.deepEqual(Object.fromEntries(url.searchParams),{kind:'video',operationId:DEPTH_PURPOSE,surface:'remix',sourceVideos:'1',
+     referenceImages:'2',referenceAudios:'1',generateAudioToggle:'1',aspectRatio:'9:16',resolution:'720p',duration:'10',
+     sourceWidth:'720',sourceHeight:'1280',sourceSeconds:'15.04'});
+   assert.match(ui,/depthMemberUrl\(catalogInput\)/);
+ });
  check('复刻候选按原片实际大小拦截，和报价共用一条规则',()=>{
    const small={width:400,height:400};
    const reason=depthSourceSizeIssue('seedance-2-0-fast',small);
@@ -135,10 +144,12 @@ async function main(){
    assert.equal(depthSourceSizeIssue('seedance-2-0-fast',{width:720,height:1280}),'');
    assert.equal(depthSourceSizeIssue('seedance-2-0-fast',undefined),'');
    assert.equal(depthSourceSizeIssue('value-minimax-h3-ref2va',small),'');
-   assert.match(ui,/depthSourceSizeIssue\(model.depthCloneProfileId,session\?\.sourceSnapshot\)/u);
+   const input={images:1,voice:false,aspectRatio:'9:16',resolution:'720p',duration:5,source:{...small,durationSeconds:15}};
+   assert.equal(depthMemberIssues({id:'fast',displayName:'Fast',depthCloneProfileId:'seedance-2-0-fast',capabilities:{}},input,true).material,reason);
+   assert.match(ui,/depthMemberIssues\(model,catalogInput,config.generateAudio\)/);
    assert.match(ui,/materialIssues\.get\(chosenModel\.id\)/u);
  });
- check('复刻候选标出需调整的规格，不展示其他分辨率的单价',()=>{
+ check('复刻菜单过滤不符合素材与规格的模型，保留调整设置的入口',()=>{
    const model={generationReady:true,capabilities:{resolutionOptions:['720p'],aspectRatios:['9:16']},memberPrice:'¥0.2/秒'};
    const saved={resolution:'480p',aspectRatio:'9:16',duration:10};
    const issue=depthSettingsIssue(model,saved,[10]);
@@ -152,7 +163,12 @@ async function main(){
    assert.match(depthSettingsIssue(model,fits,[4,5]),/时长/u);
    assert.equal(depthSettingsIssue(model,{...fits,duration:null},[10]),'');
    assert.match(ui,/!materialIssues\.get\(m\.id\)&&!settingsIssues\.get\(m\.id\)/u);
-   assert.match(ui,/disabled=\{!model\.generationReady\|\|!!materialIssues\.get\(model.id\)\}/u);
+   assert.match(ui,/const profileModels=models\.filter/u);
+   assert.match(ui,/images:imageIds\.length,voice:hasVoice/u);
+   assert.match(ui,/loadedCatalog===catalogUrl\?catalogModels:\[\]/u);
+   assert.match(ui,/nativeDurations\.length\?options\.nativeDurations/u);
+   assert.match(ui,/document\.addEventListener\('visibilitychange',refresh\)/u);
+   assert.match(ui,/setInterval\(refresh,30000\)/u);
  });
  check('复刻候选分档报价缺失时不回退默认价，双向按秒单价和暂停原因正确',()=>{
    const model={generationReady:true,capabilities:{billsInputVideoSeconds:true,resolutionOptions:['480p','720p','1080p']},
@@ -161,13 +177,19 @@ async function main(){
    assert.equal(depthOptionHint(model,'720p','',''),'成片 ¥0.90/秒，原片 ¥0.54/秒');
    assert.doesNotMatch(depthOptionHint(model,'480p','',''),/¥/u);
    const pending={...model,generationReady:false,acceptancePending:true};
-   assert.equal(depthOptionHint(pending,'720p','',''),'复刻暂未开放');
-   assert.equal(depthOptionHint({...pending,readinessMessage:'上游额度不足，暂停生成'},'720p','',''),'上游额度不足，暂停生成');
+   assert.equal(depthOptionHint(pending,'720p','',''),'请重新选择可用模型');
+   assert.equal(depthOptionHint({...pending,readinessMessage:'上游额度不足，暂停生成'},'720p','',''),'请重新选择可用模型');
    assert.equal(depthOptionHint({...model,fundingPending:true},'720p','',''),'待核额度');
-   assert.match(ui,/pausedModels\.map\(name=><option [^>]+disabled>\{name\} · \{depthPausedLabel\}/u);
+   assert.doesNotMatch(ui,/pausedModels|复刻暂未开放|上游额度不足/u);
+   const ready={...model,id:'ready',displayName:'Ready',depthCloneProfileId:'fast',memberBilling:{...model.memberBilling,unit:'output_second'}};
+   assert.deepEqual(depthMemberModels({models:[ready,{...ready,acceptancePending:true},{...ready,fundingPending:true},
+     {...ready,id:'checking'},{...ready,generationReady:false},{...ready,modeCompatible:false},{...ready,selectionCompatible:false},
+     {...ready,depthCloneProfileId:null},{...ready,memberPrice:''}],depthFundingPendingIds:['checking']}),[ready]);
+   assert.match(ui,/depthMemberModels\(catalog\)/);
+   assert.match(ui,/candidates\.find\(m=>m\.depthCloneProfileId==='seedance-2-0-fast'\)/);
  });
  check('切换模型不重写画幅、分辨率、时长或分镜时间表',()=>{
-   const picker=ui.slice(ui.indexOf('function selectModel('),ui.indexOf('const catalogUrl='));
+   const picker=ui.slice(ui.indexOf('function selectModel('),ui.indexOf('const imageIds=depthImageIds('));
    assert.ok(picker.includes('change({...config,modelId})'));
    assert.doesNotMatch(picker,/duration:|resolution:|aspectRatio:|shotTiming:/);
    assert.equal(ui.split('不可用，请重选').length-1,3);
@@ -175,14 +197,14 @@ async function main(){
  check('深度复刻页面只呈现已审核画像与长视频边界',()=>{assert.match(ui,/上传或从素材库选择原视频/u);for(const role of ['product','person','background','voice'])assert.match(ui,new RegExp(`'${role}'`));assert.match(ui,/aria-label="深度复刻模型"/u);assert.match(ui,/aria-label="深度复刻时长"/u);assert.match(ui,/benchmark-seedance-2-5/u);assert.match(ui,/value-minimax-h3-ref2va/u);assert.match(ui,/boundProfiles=profiles\.filter\(profile=>profileModels\.some/u);
    // The pool can contain multiple eligible models with no static profile.
    // The picker and the details panel must cover the same model IDs.
-   const details=ui.slice(ui.indexOf('className="ca-depth-model-list"'),ui.indexOf('{hiddenUnsupportedModelCount>'));
+   const details=ui.slice(ui.indexOf('className="ca-depth-model-list"'),ui.indexOf('{chosenModel&&!selectedProfile'));
    assert.match(details,/profileModels\.map\(model=>/u);
    assert.match(details,/boundProfiles\.find\(item=>item\.boundModelId===model\.id\)/u);
    assert.match(details,/profile\?\.label\|\|model\.displayName/u);
-   assert.match(details,/disabled=\{disabled\|\|!modelSelectable\|\|!model\.generationReady\|\|!!issue\}/u);
+   assert.match(details,/disabled=\{disabled\|\|!modelSelectable\}/u);
    assert.match(details,/selectModel\(model\.id\)/u);
    assert.match(ui,/m\.generationReady&&!m\.fundingPending&&!materialIssues\.get\(m\.id\)/u);
-   assert.match(ui,/模型能力与长视频边界/u);assert.match(ui,/selectedProfile\.durationPolicy\.examples\.map/u);assert.match(ui,/selectedProfile\.durationPolicy\.note/u);assert.match(ui,/chosenModel\.acceptancePending/u);assert.match(ui,/当前模型待验收/u);assert.doesNotMatch(ui,/<strong>Seedance 2.5<\/strong>|<strong>MiniMax H3 Ref2VA<\/strong>/u);assert.match(ui,/此工具仅显示支持原片参考的模型/u);assert.doesNotMatch(ui,/当前生成准入|生成验收中|正确模型尚未接通/u);assert.match(ui,/disabled=\{!canGenerate\}/u);});
+   assert.match(ui,/模型能力与长视频边界/u);assert.match(ui,/selectedProfile\.durationPolicy\.examples\.map/u);assert.match(ui,/selectedProfile\.durationPolicy\.note/u);assert.match(ui,/modelSelectable&&!config\.modelId/);assert.doesNotMatch(ui,/<strong>Seedance 2.5<\/strong>|<strong>MiniMax H3 Ref2VA<\/strong>/u);assert.match(ui,/此工具仅显示支持原片参考的模型/u);assert.doesNotMatch(ui,/当前生成准入|生成验收中|正确模型尚未接通/u);assert.match(ui,/disabled=\{!canGenerate\}/u);});
  check('首页复刻菜单支持空白进入和携带素材选择四种去向',()=>{
   assert.deepEqual(remixMethods.map(([name,,,route])=>[name,route]),[
    ['深度复刻','/toolbox/depth-video-clone'],['分镜复刻','/toolbox/depth-video-clone?mode=shots'],

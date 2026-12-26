@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronsUpDown } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 
 type ModelSummary = {
@@ -38,7 +38,7 @@ export function StoryboardInspector({ image, video, billing, imagePickerOpen, on
           disabled={image.disabled} onClick={() => onImagePicker(true)}>
           {image.icon}
           <strong className="sbi-choice-text">{image.name}</strong>
-          <ChevronsUpDown size={16} aria-hidden="true" />
+          <ChevronRight size={16} aria-hidden="true" />
         </button>
         {image.issue && <p role="status">{image.issue}</p>}
         {image.controls}

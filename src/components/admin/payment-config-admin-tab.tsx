@@ -38,11 +38,18 @@ export function PaymentConfigAdminTab({
   const [editingMethod, setEditingMethod] = useState<typeof methods[0] | null>(null);
   const [methodForm, setMethodForm] = useState({ name: "", code: "", icon: "wallet", provider: "xunhupay", is_active: true, sort_order: 0 });
   const [methodSaving, setMethodSaving] = useState(false);
+  const savingMethod = useRef<symbol | null>(null);
+  const [methodReadFailed, setMethodReadFailed] = useState(false);
+  const [methodUncertain, setMethodUncertain] = useState(false);
+  const [methodDirty, setMethodDirty] = useState(false);
+  const [methodNotice, setMethodNotice] = useState<{error: boolean; text: string} | null>(null);
+  const methodLocked = methodsLoading || methodSaving || methodReadFailed || methodUncertain;
 
   // 订单状态
   const orderRead = useRef(0);
   const methodRead = useRef(0);
   const configRead = useRef(0);
+  const savingChannel = useRef<symbol | null>(null);
   const [orderError, setOrderError] = useState("");
   const [copyNotice, setCopyNotice] = useState("");
   const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
@@ -83,13 +90,19 @@ export function PaymentConfigAdminTab({
   const [configLoaded, setConfigLoaded] = useState(false);
   const [configError, setConfigError] = useState("");
   const [configDirty, setConfigDirty] = useState({ xunhu: false, epay: false });
-  const unsavedConfig = sensitiveUnlocked && (configDirty.xunhu || configDirty.epay);
+  const unsavedConfig = sensitiveUnlocked && (configDirty.xunhu || configDirty.epay || methodDirty || methodSaving);
   useEffect(() => { onUnsavedConfigChange(unsavedConfig); }, [onUnsavedConfigChange, unsavedConfig]);
   useEffect(() => () => onUnsavedConfigChange(false), [onUnsavedConfigChange]);
 
   const loadMethods = useCallback(async () => {
     const read = ++methodRead.current;
     if (!token || !sensitiveUnlocked) {
+      savingMethod.current = null;
+      setMethodDirty(false);
+      setMethodSaving(false);
+      setMethodUncertain(false);
+      setMethodNotice(null);
+      setMethodReadFailed(false);
       setMethods([]);
       setMethodStats({});
       setShowMethodForm(false);
@@ -100,17 +113,25 @@ export function PaymentConfigAdminTab({
     try {
       setMethodsLoading(true);
       const res = await fetch("/api/admin/payment-methods", {
+        signal: AbortSignal.timeout(20000),
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (read !== methodRead.current) return;
-        setMethods(data.methods || []);
-        setMethodStats(data.stats || {});
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      if (read !== methodRead.current) return;
+      if (!Array.isArray(data.methods) || data.methods.some((m: typeof methods[number]) =>
+        !m?.id || typeof m.is_active !== "boolean")) throw new Error();
+      setMethods(data.methods);
+      setMethodStats(data.stats || {});
+      setMethodReadFailed(false);
+      return data.methods as typeof methods;
+    } catch {
+      if (read === methodRead.current) {
+        setMethodReadFailed(true);
+        setMethods([]);
+        setMethodStats({});
       }
-    } catch (err) {
-      if (read === methodRead.current) console.error("加载支付方式失败:", err);
     } finally {
       if (read === methodRead.current) setMethodsLoading(false);
     }
@@ -151,10 +172,12 @@ export function PaymentConfigAdminTab({
   }, [token, canViewBilling]);
 
   // 加载支付渠道配置
-  const loadPaymentConfig = useCallback(async (scope?: "xunhu" | "epay") => {
+  const loadPaymentConfig = useCallback(async (scope?: "xunhu" | "epay", expected?: Record<string, string>) => {
     const read = ++configRead.current;
     if (!token || !sensitiveUnlocked) {
       setConfigLoading(false);
+      savingChannel.current = null;
+      setConfigSaving(false);
       setConfigLoaded(false);
       setConfigError("");
       setConfigDirty({ xunhu: false, epay: false });
@@ -174,6 +197,7 @@ export function PaymentConfigAdminTab({
     setConfigError("");
     try {
       const res = await fetch("/api/admin/payment-config", {
+        signal: AbortSignal.timeout(20_000),
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
@@ -181,6 +205,15 @@ export function PaymentConfigAdminTab({
       if (read !== configRead.current) return;
       if (!res.ok) {
         throw new Error(data.error || "支付密钥配置读取失败");
+      }
+      if (!data.settings || typeof data.settings !== "object" || Array.isArray(data.settings)) {
+        throw new Error("支付配置返回不完整，请重新读取。");
+      }
+      if (expected && Object.entries(expected).some(([key, value]) =>
+        key === "xunhu_secret" || key === "epay_key"
+          ? Boolean(value.trim()) && data.settings[key + "_configured"] !== true
+          : data.settings[key] !== value.trim())) {
+        throw new Error("渠道配置与本次提交不一致，请重新读取并核对。");
       }
       if (scope !== "epay") setXunhuConfig({
         xunhu_appid: data.settings?.xunhu_appid || "",
@@ -200,11 +233,12 @@ export function PaymentConfigAdminTab({
       });
       setConfigDirty((current) => scope ? { ...current, [scope]: false } : { xunhu: false, epay: false });
       setConfigLoaded(true);
+      return true;
     } catch (err) {
       if (read !== configRead.current) return;
-      console.error("加载支付配置失败:", err);
       setConfigLoaded(false);
-      setConfigError(err instanceof Error ? err.message : "支付密钥配置读取失败");
+      setConfigError(scope ? "支付配置已提交，未能确认当前配置，请重新读取后核对。"
+        : err instanceof Error ? err.message : "支付密钥配置读取失败");
     } finally {
       if (read === configRead.current) setConfigLoading(false);
     }
@@ -224,7 +258,7 @@ export function PaymentConfigAdminTab({
 
   useEffect(() => {
     void loadMethods();
-    return () => { methodRead.current += 1; };
+    return () => { methodRead.current += 1; savingMethod.current = null; };
   }, [loadMethods]);
 
   useEffect(() => {
@@ -233,67 +267,52 @@ export function PaymentConfigAdminTab({
   }, [loadPaymentConfig]);
 
   // 保存支付方式
-  const handleSaveMethod = async () => {
-    if (!token) return;
-    if (!sensitiveUnlocked) {
-      onRequestUnlock();
-      return;
-    }
+  const savePaymentMethod = async (toggle?: typeof methods[number]) => {
+    if (!token || !sensitiveUnlocked) { onRequestUnlock(); return; }
+    if (savingMethod.current || methodsLoading || methodReadFailed || methodUncertain) return;
+    const id = toggle?.id ?? editingMethod?.id;
+    if (toggle?.is_active && !window.confirm("停用「" + toggle.name + "」后，会员将无法再用它创建新订单。确认停用？")) return;
+    const expected = toggle ? { is_active: !toggle.is_active } : {
+      ...methodForm, name: methodForm.name.trim(), code: methodForm.code.trim().toLowerCase(),
+      provider: methodForm.provider.trim().toLowerCase(), icon: methodForm.icon.trim(),
+    };
+    const attempt = Symbol();
+    savingMethod.current = attempt;
     setMethodSaving(true);
+    setMethodNotice(null);
     try {
-      const url = editingMethod ? "/api/admin/payment-methods" : "/api/admin/payment-methods";
-      const body = editingMethod
-        ? { id: editingMethod.id, ...methodForm }
-        : methodForm;
-      const res = await fetch(url, {
-        method: editingMethod ? "PUT" : "POST",
+      const disable = toggle?.is_active === true;
+      const res = await fetch("/api/admin/payment-methods" + (disable ? "?id=" + encodeURIComponent(toggle.id) : ""), {
+        method: disable ? "DELETE" : id ? "PUT" : "POST", signal: AbortSignal.timeout(20000),
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify(body),
+        body: disable ? undefined : JSON.stringify({ id, ...expected }),
       });
       const data = await res.json();
-      if (res.ok) {
+      if (savingMethod.current !== attempt) return;
+      if (!res.ok && res.status >= 400 && res.status < 500 && res.status !== 408) {
+        setMethodNotice({ error: true, text: data.error || "支付方式未保存，请检查输入和管理权限。" });
+        return;
+      }
+      if (!res.ok || !data.method?.id || (id && data.method.id !== id) || (disable && data.hardDeletePerformed !== false)) throw new Error();
+      const latest = await loadMethods();
+      if (savingMethod.current !== attempt) return;
+      const saved = latest?.find(m => m.id === data.method.id);
+      if (!saved || Object.entries(expected).some(([key, value]) => saved[key as keyof typeof saved] !== value)) throw new Error();
+      if (!toggle) {
         setShowMethodForm(false);
         setEditingMethod(null);
-        setMethodForm({ name: "", code: "", icon: "wallet", provider: "xunhupay", is_active: true, sort_order: 0 });
-        loadMethods();
-      } else {
-        alert(data.error || "保存失败");
+        setMethodDirty(false);
       }
-    } catch (err) {
-      console.error("保存支付方式失败:", err);
-      alert("保存失败");
+      const audited = data.auditStatus === "complete";
+      setMethodNotice({ error: !audited, text: saved.name + "已保存并核对，当前" + (saved.is_active ? "启用。" : "停用。")
+        + (audited ? "" : "操作审计回执不完整，请核查，无需再次提交。") });
+    } catch {
+      if (savingMethod.current !== attempt) return;
+      setMethodUncertain(true);
+      setMethodNotice({ error: true, text: "未能核实保存结果。请重新读取支付方式，核对当前配置后再操作。" });
     } finally {
-      setMethodSaving(false);
+      if (savingMethod.current === attempt) { savingMethod.current = null; setMethodSaving(false); }
     }
-  };
-
-  // 切换启用/禁用
-  const handleToggleActive = async (method: typeof methods[0]) => {
-    if (!token) return;
-    if (!sensitiveUnlocked) {
-      onRequestUnlock();
-      return;
-    }
-    const res = await fetch("/api/admin/payment-methods", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ id: method.id, is_active: !method.is_active }),
-    });
-    if (res.ok) loadMethods();
-  };
-
-  // 删除支付方式
-  const handleDeleteMethod = async (id: string) => {
-    if (!sensitiveUnlocked) {
-      onRequestUnlock();
-      return;
-    }
-    if (!confirm("确定删除该支付方式？")) return;
-    const res = await fetch(`/api/admin/payment-methods?id=${id}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.ok) loadMethods();
   };
 
   // 编辑支付方式
@@ -326,11 +345,14 @@ export function PaymentConfigAdminTab({
       setConfigError("支付配置尚未成功读取，请重新读取后再保存");
       return;
     }
+    if (savingChannel.current) return;
+    const flight = Symbol(configType);
+    savingChannel.current = flight;
     const read = configRead.current;
     setConfigSaving(true);
     setConfigError("");
     try {
-      const body = configType === "xunhu"
+      const body: Record<string, string> = configType === "xunhu"
         ? {
             xunhu_appid: xunhuConfig.xunhu_appid,
             xunhu_secret: xunhuConfig.xunhu_secret,
@@ -346,7 +368,7 @@ export function PaymentConfigAdminTab({
             epay_gateway: epayConfig.epay_gateway,
           };
       const res = await fetch("/api/admin/payment-config", {
-        method: "POST",
+        method: "POST", signal: AbortSignal.timeout(20_000),
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
@@ -356,34 +378,33 @@ export function PaymentConfigAdminTab({
       });
       const data = await res.json().catch(() => ({}));
       if (read !== configRead.current) return;
-      if (res.ok) {
-        setConfigDirty((current) => ({ ...current, [configType]: false }));
-        alert(data.warning || (configType === "xunhu" ? "迅虎支付配置已保存" : "易支付配置已保存"));
-        if (configType === "xunhu") {
-          setXunhuConfig((current) => ({
-            ...current,
-            xunhu_secret: "",
-            xunhu_secret_configured: Boolean(current.xunhu_secret.trim()) || current.xunhu_secret_configured,
-          }));
-        } else {
-          setEpayConfig((current) => ({
-            ...current,
-            epay_key: "",
-            epay_key_configured: Boolean(current.epay_key.trim()) || current.epay_key_configured,
-          }));
-        }
-        await loadPaymentConfig(configType);
-      } else {
+      if (!res.ok) {
         if (res.status === 428 || data.code === "ADMIN_STEP_UP_REQUIRED") onRequestUnlock();
-        throw new Error(data.error || "保存失败");
+        if (res.status >= 500) setConfigLoaded(false);
+        setConfigError(data.error || "支付配置未能确认，请重新读取后核对。");
+        return;
       }
-    } catch (err) {
-      console.error("保存支付配置失败:", err);
-      const message = err instanceof Error ? err.message : "保存失败";
-      setConfigError(message);
-      alert(message);
+      const verified = new Set(Array.isArray(data.verifiedKeys) ? data.verifiedKeys : []);
+      const required = Object.keys(body).filter(key =>
+        (key !== "xunhu_secret" && key !== "epay_key") || body[key].trim());
+      if (data.success !== true || data.verification !== "database-readback" || required.some(key => !verified.has(key))) {
+        setConfigLoaded(false);
+        setConfigError("未收到完整的支付配置保存回执，请重新读取并核对，勿重复提交。");
+        return;
+      }
+      if (await loadPaymentConfig(configType, body) && savingChannel.current === flight) {
+        alert(data.warning || (configType === "xunhu" ? "迅虎支付配置已保存并核对" : "易支付配置已保存并核对"));
+      }
+    } catch {
+      if (savingChannel.current === flight && read === configRead.current) {
+        setConfigLoaded(false);
+        setConfigError("未能确认支付配置保存结果，请重新读取并核对，勿重复提交。");
+      }
     } finally {
-      setConfigSaving(false);
+      if (savingChannel.current === flight) {
+        savingChannel.current = null;
+        setConfigSaving(false);
+      }
     }
   };
 
@@ -455,6 +476,14 @@ export function PaymentConfigAdminTab({
         )}
         {sensitiveUnlocked && configLoaded && !configError && (
           <div className="mt-4 grid gap-3 md:grid-cols-2" data-testid="payment-config-ready">
+            <p className="col-span-full text-sm text-[var(--muted-foreground)]" role="status">
+              {methodsLoading ? "正在核对支付方式…" : methodReadFailed ? "无法核对启用状态，请在支付方式中重读。" :
+                "已启用的支付方式 · 迅虎 " + methods.filter(m => m.provider === "xunhupay" && m.is_active).length
+                  + " 个 · 易支付 " + methods.filter(m => m.provider === "epay" && m.is_active).length + " 个"}
+              {methods.some(m => m.is_active && (m.provider === "xunhupay" ? !xunhuConfig.xunhu_secret_configured : m.provider === "epay" && !epayConfig.epay_key_configured))
+                && "。有已启用渠道未在后台配置密钥，请核对服务端配置。"}
+              <span className="block mt-1 text-xs">仅显示保存的配置和启用状态，未发起支付或回调测试。</span>
+            </p>
             <div className="rounded-xl border border-[#eaecf0] bg-[#f9fafb] px-4 py-3"><p className="text-xs text-[#667085]">迅虎支付</p><p className={`mt-1 text-sm font-bold ${xunhuConfig.xunhu_secret_configured ? "text-emerald-700" : "text-amber-700"}`}>{xunhuConfig.xunhu_secret_configured ? "商户密钥已配置" : "商户密钥未配置"}</p></div>
             <div className="rounded-xl border border-[#eaecf0] bg-[#f9fafb] px-4 py-3"><p className="text-xs text-[#667085]">易支付</p><p className={`mt-1 text-sm font-bold ${epayConfig.epay_key_configured ? "text-emerald-700" : "text-amber-700"}`}>{epayConfig.epay_key_configured ? "商户密钥已配置" : "商户密钥未配置"}</p></div>
           </div>
@@ -540,7 +569,7 @@ export function PaymentConfigAdminTab({
         <div className="flex items-center justify-between mb-6">
           <div>
             <h3 className="text-lg font-semibold tabular-nums">支付方式管理</h3>
-            <p className="text-xs text-[var(--muted-foreground)] mt-1">管理可用的支付方式，配置支付渠道参数</p>
+            <p className="text-xs text-[var(--muted-foreground)] mt-1">点击状态可启用或停用支付方式，停用后保留原订单。</p>
           </div>
           <button
             onClick={() => {
@@ -548,19 +577,32 @@ export function PaymentConfigAdminTab({
                 onRequestUnlock();
                 return;
               }
+              if (methodDirty && !window.confirm("放弃支付方式的未保存修改？")) return;
+              setMethodDirty(false);
               setEditingMethod(null);
               setMethodForm({ name: "", code: "", icon: "wallet", provider: "xunhupay", is_active: true, sort_order: 0 });
               setShowMethodForm(!showMethodForm);
             }}
+            disabled={sensitiveUnlocked && (methodSaving || (!showMethodForm && methodLocked))}
             className={btnPrimary}
           >
             {!sensitiveUnlocked ? "解锁后管理" : showMethodForm ? "收起" : "添加支付方式"}
           </button>
         </div>
 
+        {sensitiveUnlocked && methodNotice && <p role={methodNotice.error ? "alert" : "status"} className={methodNotice.error ? "mb-3 text-sm text-amber-800" : "mb-3 text-sm text-emerald-800"}>{methodNotice.text}</p>}
+        {sensitiveUnlocked && (methodReadFailed || methodUncertain) && <div className="mb-3 flex items-center gap-3 text-sm" role="alert">
+          {methodReadFailed && "支付方式暂时无法读取。"}
+          <button className={btnPrimary} disabled={methodsLoading || methodSaving} onClick={async () => {
+            if (await loadMethods()) {
+              setMethodUncertain(false);
+              setMethodNotice({ error: false, text: "已读取当前支付方式。请与表单逐项比对，避免重复提交。" });
+            }
+          }}>重新读取支付方式</button>
+        </div>}
         {/* 新增/编辑表单 */}
         {sensitiveUnlocked && showMethodForm && (
-          <div className="p-4 bg-[var(--border)]/20 rounded-xl mb-6 space-y-4">
+          <fieldset disabled={methodSaving} onChange={() => setMethodDirty(true)} className="p-4 bg-[var(--border)]/20 rounded-xl mb-6 space-y-4">
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
               <div>
                 <label className={labelCls}>名称 *</label>
@@ -598,10 +640,10 @@ export function PaymentConfigAdminTab({
                 </label>
               </div>
             </div>
-            <button onClick={handleSaveMethod} disabled={methodSaving || !methodForm.name || !methodForm.code} className={`${btnPrimary} ${methodSaving ? 'opacity-50' : ''}`}>
+            <button onClick={() => void savePaymentMethod()} disabled={methodLocked || !methodForm.name.trim() || !methodForm.code.trim()} className={`${btnPrimary} ${methodSaving ? 'opacity-50' : ''}`}>
               {methodSaving ? '保存中...' : editingMethod ? '更新' : '添加'}
             </button>
-          </div>
+          </fieldset>
         )}
 
         {/* 支付方式列表 */}
@@ -615,7 +657,7 @@ export function PaymentConfigAdminTab({
           </div>
         ) : methodsLoading ? (
           <div className="text-center py-8 text-[var(--muted-foreground)] text-sm">加载中...</div>
-        ) : methods.length === 0 ? (
+        ) : methodReadFailed ? null : methods.length === 0 ? (
           <div className="text-center py-8 text-[var(--muted-foreground)] text-sm">暂无支付方式，请添加</div>
         ) : (
           <div className="rounded-xl border border-[var(--border)] overflow-hidden">
@@ -671,7 +713,9 @@ export function PaymentConfigAdminTab({
                     <td className="py-2 px-3 text-xs text-emerald-400">¥{methodStats[m.id]?.totalAmount?.toFixed(2) || "0.00"}</td>
                     <td className="py-2 px-3">
                       <button
-                        onClick={() => handleToggleActive(m)}
+                        disabled={methodLocked || showMethodForm}
+                        aria-label={(m.is_active ? "停用" : "启用") + m.name}
+                        onClick={() => void savePaymentMethod(m)}
                         className={`px-2 py-0.5 rounded text-xs cursor-pointer ${
                           m.is_active
                             ? "bg-emerald-50 text-emerald-800 hover:bg-emerald-500/30"
@@ -684,8 +728,7 @@ export function PaymentConfigAdminTab({
                     <td className="py-2 px-3 text-xs text-[var(--muted-foreground)]">{m.sort_order}</td>
                     <td className="py-2 px-3">
                       <div className="flex gap-2">
-                        <button onClick={() => handleEditMethod(m)} className="text-xs text-blue-400 hover:text-blue-300">编辑</button>
-                        <button onClick={() => handleDeleteMethod(m.id)} className="text-xs text-red-400 hover:text-red-300">删除</button>
+                        <button disabled={methodLocked || showMethodForm} onClick={() => handleEditMethod(m)} className="text-sm text-blue-700 disabled:opacity-50">编辑</button>
                       </div>
                     </td>
                   </tr>

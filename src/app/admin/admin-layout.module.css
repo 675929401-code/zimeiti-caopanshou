@@ -164,7 +164,57 @@
   color: var(--sidebar-accent-foreground);
   background-color: var(--sidebar-accent);
 }
-.main { scrollbar-gutter: stable; }
+.main { scrollbar-gutter: stable; overscroll-behavior-y: contain; }
+.panel {
+  min-width: 0;
+  margin-inline: auto;
+  width: 100%;
+  --panel-gap: clamp(12px, 1vw, 18px);
+  --panel-padding: clamp(14px, 1.25vw, 22px);
+}
+.panel[data-admin-layout="settings"] { max-width: 1160px; }
+.panel[data-admin-layout="editor"] { max-width: 1440px; }
+.panel[data-admin-layout="overview"] { max-width: 1560px; }
+.panel:is([data-admin-layout="directory"],[data-admin-layout="ledger"]) {
+  font-variant-numeric: tabular-nums;
+}
+.panel > :where(section,article,div,form):not([role="dialog"]) { min-width: 0; }
+.panel > :where([class*="space-y-"]) > :where(div,section,article,form) {
+  min-width: 0;
+}
+.panel > :where(section,div,article,form):is([class~="bg-white"],[class~="bg-[var(--card)]"])[class*="border"][class*="rounded"]:not([role="dialog"]) {
+  border-radius: var(--admin-card-radius);
+  border-color: var(--border);
+  padding: var(--panel-padding);
+}
+.panel :where([class~="overflow-x-auto"]) { overscroll-behavior-x: contain; }
+.panel :where(table) :where(th,td) { vertical-align: middle; }
+.panel :where(input,select,textarea) { max-inline-size: 100%; }
+.panel :where(button,summary,a) { touch-action: manipulation; }
+.panelPending,.panelError {
+  display: grid;
+  gap: var(--panel-gap, 14px);
+  border: 1px solid var(--border);
+  border-radius: var(--admin-card-radius);
+  background: var(--card);
+  padding: var(--panel-padding, 18px);
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.panelPending > div { display: grid; gap: 10px; }
+.panelPending i { display: block; border-radius: 6px; height: 12px; background: var(--muted); }
+.panelPending i:first-child { width: 58%; }
+.panelPending i:last-child { width: 78%; }
+.panel[data-admin-layout="overview"] .panelPending > div { grid-template-columns: repeat(3,1fr); }
+.panel[data-admin-layout="overview"] .panelPending i { width: 100%; height: 80px; }
+.panelError strong { color: var(--foreground); font-size: 17px; }
+.panelError button { justify-self: start; padding: 7px 14px; border-radius: 9px; color: var(--primary); background: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .panelPending { animation: panelReveal .13s .12s ease-out backwards; }
+  .panelPending > div { animation: panelPulse .85s .24s ease-in-out infinite alternate; }
+}
+@keyframes panelReveal { from { opacity: 0; } to { opacity: 1; } }
+@keyframes panelPulse { from { opacity: .5; } to { opacity: 1; } }
 .content {
   width: 100%;
   max-width: 1760px;

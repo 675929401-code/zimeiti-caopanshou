@@ -334,7 +334,6 @@ function OriginalAnalysis(props:Props){
  const review=!!bound&&(!!bound.reviewRequired||targetDuration!==s.config.duration);
  const applied=!review&&!!bound&&bound.projectId===project?.id&&bound.jobId===jobId&&bound.plan===plan.trim();
  const otherAnalysis=options.some(p=>p.id!==project?.id&&(p.activeStage==='breakdown'||p.breakdownJobId));
- const tooLong=Number(s.sourceSnapshot?.durationSeconds)>60;
  const canStart=ready&&!quoted&&!pending&&!result&&!inProgress&&!!(project||!options.length);
  return <section data-depth-original-analysis="true" tabIndex={-1} className={css.analysis} aria-label={shots?'分镜复刻原片分析':'超越复刻原片分析'}>
   <header><h3>分析原视频脚本</h3>{result&&<span>{result.sourceDurationSeconds} 秒 · {result.shots.length} 个镜头</span>}</header>
@@ -353,8 +352,8 @@ function OriginalAnalysis(props:Props){
    </select>
   </label>}
   {canStart&&<><p>{otherAnalysis?'这条原片已有分析记录，请从上方选择，避免重复支付。':
-    tooLong?'原片分析目前支持最长 60 秒。请先裁剪，或选择已有拆解。':'先在本机读取原片，再单独确认分析费用。无需先分析商品。'}</p>
-   {!otherAnalysis&&!tooLong&&<button data-depth-analysis-start="true" className={css.primary} type="button" disabled={blocked} onClick={()=>void run('正在准备原片和分析报价',start)}>
+    '先提取首尾、画面变化前后和动作过程的关键帧，再确认逐镜分析费用。无需先分析商品。'}</p>
+   {!otherAnalysis&&<button data-depth-analysis-start="true" className={css.primary} type="button" disabled={blocked} onClick={()=>void run('正在准备原片和分析报价',start)}>
     {project?.preparation?.status==='succeeded'?'获取分析报价':'分析原视频脚本'}</button>}</>}
   {quoted&&<div className={css.quote} role="group" aria-label="原片分析费用确认">
    <strong>{quoted.model.displayName} · ¥{quoted.payableTotal.toFixed(4)}</strong>

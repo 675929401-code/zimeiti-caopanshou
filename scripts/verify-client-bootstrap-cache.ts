@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
 import {
   CLIENT_BOOTSTRAP_CACHE_TTL_MS,
   ClientBootstrapRequestInvalidatedError,
@@ -290,12 +292,63 @@ async function verifyAgentCatalogCoalescing(): Promise<number> {
   return 10;
 }
 
-function verifySourceWiring(): number {
+// Execute the two actual provider callbacks without loading React or sending a request.
+async function verifyLayoutActions(source: string): Promise<number> {
+  const tree = ts.createSourceFile("app-context.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const handlers = new Map<string, string>();
+  const find = (node: ts.Node) => {
+    if (ts.isPropertyAssignment(node) && ts.isArrowFunction(node.initializer)) {
+      const key = node.name.getText(tree);
+      if (key === "saveLayoutConfig" || key === "resetLayoutConfig") {
+        assert.ok(!handlers.has(key), key);
+        handlers.set(key, ts.transpileModule("(" + node.initializer.getText(tree) + ")", {
+          compilerOptions: { target: ts.ScriptTarget.ES2022 },
+        }).outputText);
+      }
+    }
+    ts.forEachChild(node, find);
+  };
+  find(tree);
+  assert.equal(handlers.size, 2);
+  const layout = { cardHeight: 123 };
+  const defaults = { cardHeight: 112 };
+  for (const [name, script] of handlers) {
+    const save = name === "saveLayoutConfig";
+    for (const success of [true, false]) {
+      const actions: unknown[] = [];
+      let requests = 0;
+      let invalidations = 0;
+      const execute = runInNewContext(script, {
+        state: { auth: { token: "local-layout-fixture" } }, DEFAULT_PAGE_LAYOUT: defaults,
+        invalidateClientBootstrapLayout() { invalidations++; },
+        dispatch(action: unknown) { actions.push(action); },
+        async fetch(url: string, init: RequestInit) {
+          requests++;
+          assert.equal(url, "/api/settings/layout", "no credentials or other parameters in the URL");
+          assert.equal(init.method, save ? "PUT" : "DELETE");
+          assert.equal(new Headers(init.headers).get("Authorization"), "Bearer local-layout-fixture");
+          assert.equal(init.body, save ? JSON.stringify({ layout }) : undefined);
+          return { json: async () => ({ success, error: success ? undefined : "LAYOUT_DENIED" }) };
+        },
+      }, { timeout: 3000 });
+      if (success) await execute(layout);
+      else await assert.rejects(execute(layout), /LAYOUT_DENIED/u);
+      assert.equal(requests, 1);
+      assert.equal(invalidations, success ? 2 : 1);
+      assert.deepEqual(JSON.parse(JSON.stringify(actions)), success
+        ? [{ type: "SET_LAYOUT_CONFIG", payload: save ? layout : defaults }] : []);
+    }
+  }
+  return 4;
+}
+
+async function verifySourceWiring(): Promise<number> {
   const projectRoot = fileURLToPath(new URL("..", import.meta.url));
   const readSource = (relativePath: string) => readFileSync(`${projectRoot}/${relativePath}`, "utf8");
   const themeInit = readSource("src/components/theme-init.tsx");
   const appContext = readSource("src/contexts/app-context.tsx");
   const adminPage = readSource("src/app/admin/page.tsx");
+  const account = readSource("src/components/sidebar-account.tsx");
   const marketplace = readSource("src/components/agent-marketplace.tsx");
   const cacheModule = readSource("src/lib/client-bootstrap-cache.ts");
 
@@ -354,15 +407,18 @@ function verifySourceWiring(): number {
     "saving a user theme must remain an explicit auth/me PUT",
   );
   assert.match(appContext, /fetch\(`\/api\/credits\?user_id=/, "credits must remain a fresh dedicated request");
-  assert.match(appContext, /getClientBootstrapAgentCatalog\(token \|\| null\)/, "Agent catalog bootstrap must use the shared token-scoped helper");
+  assert.match(appContext, /getClientBootstrapAgentCatalog\(token \|\| null, \{ force \}\)/, "Agent catalog bootstrap must use the shared token-scoped helper");
   assert.match(marketplace, /getClientBootstrapAgentCatalog\(auth\.token,\s*\{ force: navigationMenu\.publicCatalog !== null \}\)/, "marketplace permissions must share the Agent catalog request");
   assert.doesNotMatch(marketplace, /fetch\(\s*["']\/api\/bots/, "marketplace must not duplicate the Agent catalog request");
 
   assert.match(appContext, /getClientBootstrapLayout\(\{ force \}\)/, "layout mount helper must support explicit freshness");
   assert.match(appContext, /fetchLayoutConfig\(true\)/, "layout visibility/interval refresh must force a fresh value");
   assert.match(appContext, /getClientBootstrapLayout\(\{ force: true \}\)/, "public layout refresh must bypass settled cache");
-  assert.match(appContext, /method: "PUT"/, "layout save semantics must remain present");
-  assert.match(appContext, /method: "DELETE"/, "layout reset semantics must remain present");
+  const layoutChecks = await verifyLayoutActions(appContext);
+  assert.doesNotMatch(account, /fetch\(\s*["']\/api\/auth\/me/);
+  assert.match(account, /getClientBootstrapAuthMe\(token, \{ force: true \}\)/, "never reuse a settled admin identity");
+  assert.match(account, /if \(signal\.aborted\) return;[\s\S]*?fetch\("\/api\/admin\/access-control\/self"/,
+    "cancelling one subscriber must not skip administrator authorization for other callers");
 
   assert.match(cacheModule, /^"use client";/, "the auth-scoped module must be client-only");
   assert.match(cacheModule, /generation/, "cache invalidation must guard against late response writeback");
@@ -371,7 +427,7 @@ function verifySourceWiring(): number {
     CLIENT_BOOTSTRAP_CACHE_TTL_MS > 0 && CLIENT_BOOTSTRAP_CACHE_TTL_MS <= 2_000,
     "bootstrap cache must stay positive and no longer than two seconds",
   );
-  return 34;
+  return 35 + layoutChecks;
 }
 
 async function main(): Promise<void> {
@@ -395,7 +451,7 @@ async function main(): Promise<void> {
     assertions += await verifyLateAuthResponseCannotCrossToken();
     assertions += await verifyLayoutFreshnessContract();
     assertions += await verifyAgentCatalogCoalescing();
-    assertions += verifySourceWiring();
+    assertions += await verifySourceWiring();
   } finally {
     invalidateClientBootstrapCache();
     globalThis.fetch = originalFetch;

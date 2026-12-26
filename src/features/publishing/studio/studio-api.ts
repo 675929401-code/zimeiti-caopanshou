@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { nativeHistoryCoverPath } from '@/lib/native-history-contract'
 import { NativePlatformSchema } from '@/lib/native-operations-contract'
 import { PublishingStudioBootstrapSchema } from '@/lib/publishing-studio-contract'
 import { PublishingV2DraftSchema, PublishingV2PageSchema } from '@/lib/publishing-v2-contract'
@@ -72,8 +73,23 @@ export async function readStudioImport(kind: 'media' | 'draft'): Promise<StudioI
       return [...drafts.items.map((value): StudioImportItem => ({ id: value.id, title: value.title || '未命名稿件', kind: 'draft', storage: 'studio', revision: value.revision, createdAt: value.updatedAt })), ...legacy]
     } catch (error) { if (error instanceof StudioRequestError && error.code === 'NATIVE_OFFICIAL_SCHEMA_NOT_READY') return legacy; throw error }
   }
-  const result = z.object({ list: z.array(z.object({ id: z.string(), filename: z.string(), url: z.string(), type: z.enum(['video', 'image']), createdAt: z.string().optional(), nativeAvailability: z.string() }).passthrough()) }).parse(await studioRequest('history/assets?pageSize=50'))
-  return result.list.filter(value => value.nativeAvailability === 'ready' && value.url).map(value => ({ id: value.id, title: value.filename || '主站作品', kind: value.type, url: value.url, createdAt: value.createdAt }))
+  const result = z.object({ list: z.array(z.object({
+    id: z.string(), filename: z.string(), url: z.string(), type: z.enum(['video', 'image']),
+    createdAt: z.string().optional(), nativeAvailability: z.string(),
+    metadata: z.object({ cover: z.string().nullish() }).nullish(),
+  })) }).parse(await studioRequest('history/assets?pageSize=50'))
+  return result.list.filter(value => value.nativeAvailability === 'ready' && value.url).map(value => {
+    const cover = nativeHistoryCoverPath(value.metadata?.cover) || (value.type === 'image' ? nativeHistoryCoverPath(value.url) : '')
+    let thumbnail = cover
+    if (cover.split('?')[0] === '/api/media-history/content') {
+      const search = new URLSearchParams(cover.split('?')[1])
+      search.delete('download')
+      search.set('thumbnail', 'studio')
+      thumbnail = '/api/media-history/content?' + search.toString()
+    }
+    return { id: value.id, title: value.filename || '主站作品', kind: value.type,
+      url: value.url, thumbnail: thumbnail || undefined, createdAt: value.createdAt }
+  })
 }
 const historySchema = z.object({ id: z.string().uuid(), title: z.string().optional(), accountId: z.string().nullish(), accountType: z.string(), nativeOutcome: z.string(), nativeReportedSuccess: z.boolean().optional(), nativeEvidence: z.string().optional(), nativeReportSource: z.string().optional(), nativeTransport: z.string().optional(), nativeRevision: z.number().int().positive().optional(), nativeConnectionCurrent: z.boolean().optional(), nativeDraftId: z.string().uuid().optional(), nativeDraftVersion: z.number().int().positive().optional(), createdAt: z.string().optional(), workLink: z.string().optional(), publishTime: z.string().optional(), status: z.number().optional() }).passthrough()
 export function projectStudioHistory(input: unknown): StudioHistoryItem {

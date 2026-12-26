@@ -81,6 +81,16 @@ function SpokenRequest(props:Props&{sessionId:string}){
     catch{/* A wallet refresh is independent of the confirmed rewrite. */}
   },[receipt]);
   const fresh=view?.matches&&props.source.trim()===saved?.source&&props.duration===saved?.duration;
+  // The first read may finish before a pasted draft is restored. Match the
+  // existing receipt again after editing stops, never quote or submit here.
+  const draftSource=props.source.trim();
+  useEffect(()=>{
+    if(!saved||hold||pending||!draftSource||
+       (saved.view.state!=='ready'&&saved.view.state!=='quoted')||
+       (draftSource===saved.source&&props.duration===saved.duration))return;
+    const timer=window.setTimeout(()=>void request('read'),450);
+    return ()=>window.clearTimeout(timer);
+  },[draftSource,props.duration,saved,pending,hold,request]);
   const running=view?.state==='running';
   useEffect(()=>{
     if(!running||pending||hold)return;

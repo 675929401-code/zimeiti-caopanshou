@@ -169,8 +169,8 @@ async function main() {
   assert.match(pageSource, /!requiresVideoTaskTracking\(task\) && !task\.taskId && selectedModelSubmissionUnavailable/u, "submitted tasks keep their immutable historical input/result display");
   assert.match(boardSource, /selectedVideoModel && selectedVideoModel\.generationReady !== false\s*\? resolveStoryboardVideoSelection/u, "unknown saved storyboard parameters must not be coerced");
   assert.match(boardSource, /model\.generationReady !== false && <span className="sbw-model-tier"/u, "unknown storyboard card cannot show a placeholder resolution");
-  assert.match(pageSource, /if \(selectable\) setSelectedModelId\(model\.id\)/u);
-  assert.match(boardSource, /disabled=\{Boolean\(selectionIssue\)\}/u);
+  assert.match(pageSource, /data-video-model-id=\{model\.id\}\s*disabled=\{!selectable\}[^>]*?onClick=\{\(\) => \{\s*if \(!selectable\) return;\s*setSelectedModelId\(model\.id\)/u, "unavailable video models must be disabled and rejected before selection");
+  assert.match(boardSource, /disabled=\{videoLocked \|\| Boolean\(selectionIssue\)\}\s*data-model-brand=\{brand\}\s*data-model-id=\{model\.id\}/u, "locked or unavailable storyboard models cannot be selected");
   assert.match(boardSource, /if \(selectionIssue\) \{[\s\S]*?return;[\s\S]*?patchRun/u);
   assert.match(pageSource, /supportsGenerateAudioToggle === true,[\s\S]*?task\.generateAudio/u);
   assert.match(pageSource, /submittedGenerateAudio !== undefined \? \{ generate_audio: submittedGenerateAudio \} : \{\}/u);

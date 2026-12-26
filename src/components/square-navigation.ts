@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { observeWorkspaceMenu } from "./observe-workspace-menu";
 import { workspaceHref } from "./workspace-route";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/contexts/app-context";
+import { useLocalIdList } from "@/hooks/use-local-id-list";
 import { useMemberPermissions } from "./member-permission-boundary";
-import { applicationLinks, useRailPreferences, type AppLink } from "./application-links";
+import { applicationLinks, type AppLink } from "./application-links";
 export type { AppLink } from "./application-links";
 import { requestMarketplaceShowAll } from "@/lib/marketplace-navigation";
 import { MANGA_WORKBENCH_AGENT_ID } from "@/lib/virtual-chat-agents";
@@ -54,28 +56,14 @@ export function usePublishedMenu(enabled: boolean, slot: NavigationSlot) {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (!enabled || !token || status !== "ready") return;
-    let controller: AbortController | undefined;
-    const refresh = async () => {
-      controller?.abort();
-      controller = new AbortController();
-      const { signal } = controller;
-      try {
-        const res = await fetch("/api/marketplace-navigation", {
-          headers: { Authorization: "Bearer " + token }, cache: "no-store", signal,
-        });
-        if (!res.ok) throw Error();
-        const data = await res.json();
-        if (!Array.isArray(data.entries) || !Number.isSafeInteger(data.revision)) throw Error();
-        if (signal.aborted) return;
-        setResponse(publishMenu(slot, { revision: data.revision, entries: data.entries, checkedAt: Date.now() }));
-      } catch {
-        if (signal.aborted) return;
-        setResponse(publishMenu(slot, null));
-      }
-    };
-    if (revision || !slot.current || Date.now() - slot.current.checkedAt > 30_000) void refresh();
-    window.addEventListener("focus", refresh);
-    return () => { controller?.abort(); window.removeEventListener("focus", refresh); };
+    return observeWorkspaceMenu({
+      surface: "square",
+      credential: () => token,
+      initial: revision > 0 || !slot.current || Date.now() - slot.current.checkedAt > 30_000,
+      publish: data => setResponse(publishMenu(slot, data && {
+        revision: data.revision, entries: data.entries, checkedAt: Date.now(),
+      })),
+    });
   }, [enabled, slot, status, token, revision]);
 
   return { menu, failed: response.slot === slot && response.failed, reload: () => setRevision(n => n + 1) };
@@ -87,8 +75,13 @@ export function useSquare(enabled: boolean, chat: boolean) {
   const router = useRouter();
   const { navigationMenu: slot, status, snapshot } = useMemberPermissions();
   const { user } = state.auth;
-  const owner = enabled && user ? "square.v1." + user.id : "";
-  const { prefs, update } = useRailPreferences(owner);
+  const owner = enabled ? user?.id : undefined;
+  const { ids: recentIds, update: remember } = useLocalIdList("square.recent.v1", enabled && user ? user.id : "");
+  const activeAgent = enabled && chat
+    ? state.conversations.find(c => c.id === state.activeConversationId)?.agentId : undefined;
+  useEffect(() => {
+    if (activeAgent) remember(ids => [activeAgent, ...ids.filter(id => id !== activeAgent)].slice(0, 20));
+  }, [activeAgent, remember, state.activeConversationId]);
   const { menu, failed, reload } = usePublishedMenu(enabled, slot);
 
   const [extra, setExtra] = useState<{ slot: typeof slot; links: AppLink[] }>();
@@ -124,30 +117,20 @@ export function useSquare(enabled: boolean, chat: boolean) {
       window.open(item.route, "_blank", "noopener,noreferrer");
     } else router.push(workspaceHref(item.route));
   }
-  // Gallery pinning is per account. A narrow gallery can open a temporary drawer
-  // without replacing the desktop choice.
+  // Page identity determines the rail on the first render, including browser back/forward.
+  // Keep chat history available without reserving a column on small desktops.
   const [narrow, setNarrow] = useState(false);
-  const [narrowPin, setNarrowPin] = useState<string>();
   useLayoutEffect(() => {
-    const screen = window.matchMedia("(max-width: 959px)");
-    const sync = () => { setNarrow(screen.matches); setNarrowPin(undefined); };
+    if (!enabled) return;
+    const screen = window.matchMedia("(max-width: 1099px)");
+    const sync = () => setNarrow(screen.matches);
     sync();
     screen.addEventListener("change", sync);
     return () => screen.removeEventListener("change", sync);
-  }, [owner]);
-  // Each visit to chat starts open. Keep manual changes while switching threads,
-  // without saving them over the gallery preference.
-  const [chatCollapsed, setChatCollapsed] = useState(false);
-  useLayoutEffect(() => { setChatCollapsed(false); }, [owner, chat]);
-  const galleryPinned = narrow ? narrowPin === owner : prefs.pinned;
-  const historyAuto = chat ? chatCollapsed : !galleryPinned;
-  function setHistoryPinned(pinned: boolean) {
-    if (chat) setChatCollapsed(!pinned);
-    else if (narrow) setNarrowPin(pinned ? owner : undefined);
-    else update({ pinned });
-  }
-  return enabled ? { historyAuto, setHistoryPinned, favoritesRequested, showFavorites, prefs, update, chat, items, menu, go, panel, setPanel, setShortcuts,
-    failed, reload,
+  }, [enabled]);
+  const historyAuto = !chat || narrow;
+  return enabled ? { historyAuto, favoritesRequested, showFavorites, expanded: !chat, chat, items, menu, go, panel, setPanel, setShortcuts,
+    failed, reload, recentIds,
     directory: items.flatMap(item => [item, ...(item.children || [])]) } : undefined;
 }
 export type Square = NonNullable<ReturnType<typeof useSquare>>;

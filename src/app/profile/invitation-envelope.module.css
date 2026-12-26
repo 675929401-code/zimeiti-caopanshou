@@ -94,6 +94,25 @@
   white-space: nowrap;
 }
 
+.wish {
+  color: #80452f;
+  font: 500 clamp(10px, 1.67cqw, 16px)/1.6 "KaiTi", "STKaiti", "Songti SC", serif;
+  white-space: nowrap;
+  opacity: 0;
+  translate: 0 4px;
+  transition: opacity 110ms, translate 150ms;
+}
+.art[data-open="true"] .wish {
+  opacity: 1;
+  translate: 0;
+  transition: opacity 220ms 125ms ease-out, translate 300ms 95ms ease-out;
+}
+@container (max-width: 510px) {
+  .inscription { inset: 6% 2% auto; gap: 2px; }
+  .wish { white-space: normal; text-align: center; }
+  .wish > span { white-space: nowrap; }
+}
+
 .tape {
   position: absolute;
   top: 22px;
@@ -154,5 +173,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .letter { transition: none; }
+  .letter, .art[data-open] .wish { transition: none; }
 }

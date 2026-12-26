@@ -1,9 +1,9 @@
 import {videoDirectoryFunding} from '../../../../commerce/server/video-quote-funding';
 import {videoFundingHealth,videoFundingMessage} from '../../../../commerce/server/video-funding-health';
 import {compareVideoChannels,comparableVideoCost,videoInputBillingIssue} from '../../../../commerce/server/video-channel-policy';
-import {commerceProductInputIssue,rollingTailFrameIssue,videoReferenceIssue} from '../../../../commerce/server/video-reference-capabilities';
+import {supportsProductImage,commerceProductInputIssue,rollingTailFrameIssue,videoReferenceIssue} from '../../../../commerce/server/video-reference-capabilities';
 import {commerceUnitRate} from '../../../../commerce/server/main-site-model-pricing';
-import {type UnavailableVideoChoice,memberModelTitle,memberVideoBillingText,inputVideoRateFactor,yuanRate,videoPickerProfile,videoPickerProfiles} from '../../../../commerce/shared/video-picker-catalog';
+import {memberModelTitle,memberVideoBillingText,inputVideoRateFactor,yuanRate,videoPickerProfile,videoPickerProfiles} from '../../../../commerce/shared/video-picker-catalog';
 import {operationFor} from '../../../../commerce/server/operation-routing';
 import {IMAGE_INPUT_CONTRACTS} from '../../../../commerce/image-input-contract';
 import {directorCatalog} from '../../../../commerce/server/director-catalog';
@@ -20,7 +20,8 @@ import {get} from '../../../../commerce/server/store';
 import {commerceConfigurationStatus,currentCommerceModelConfiguration,primePublishedCommerceConfiguration} from '../../../../commerce/server/configuration-platform';
 import {commerceDepthCloneAcceptanceIssues,commerceModelAcceptanceIndex,commerceModelAcceptanceKey,type CommerceModelAcceptanceEvidence} from '../../../../commerce/server/model-acceptance';
 import {json,errorResponse} from '../../../../commerce/server/http';
-import {DEPTH_MODEL_CAPABILITY_REQUIREMENTS,DEPTH_PURPOSE} from '../../../../commerce/server/depth-video-clone-schema';
+import {DEPTH_MODEL_CAPABILITY_REQUIREMENTS,DEPTH_PURPOSE,depthModelDurationOptions} from '../../../../commerce/server/depth-video-clone-schema';
+import {depthSourceSizeIssue} from '../../../../commerce/shared/depth-model-choice';
 import {classifyDepthCloneModel,depthCloneProfilesForModels} from '../../../../commerce/server/depth-video-clone-model-profiles';
 import {isCuratedConfigurationSelectable,classifyCommerceCuratedModel,commerceCuratedProfilesForModels,curatedMainCatalogExecutionReadiness,curatedModelPriority,curatedProfileForModel,independentCommerceChannels,usesCuratedMainCatalogDirectExecution} from '../../../../commerce/server/commerce-curated-model-profiles';
 import {COMMERCE_VIDEO_MAX_TOTAL_DURATION,commerceVideoNativeDurationOptions,resolveCommerceVideoDurationPlan} from '../../../../commerce/shared/video-generation-capabilities';
@@ -128,13 +129,17 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
   const lockedIssue=!fixedAssist&&lockedIds?.some(id=>!isCuratedConfigurationSelectable(kind,id,visible.find(model=>modelMatchesIdentifier(model,id))))?'此场景固定的模型尚未纳入带货可执行目录，请联系管理员调整绑定。':'';
   const releaseIssue=configurationStatus.enabled&&(!published||!published.paidJobsReady)?'当前发布版本尚未开放付费生成':'';
   const depthClone=operationId===DEPTH_PURPOSE&&kind==='video';
+  const remixPicker=depthClone&&q.get('surface')==='remix';
+  const sourceSize=remixPicker&&q.has('sourceWidth')&&q.has('sourceHeight')
+    ?{width:Number(q.get('sourceWidth')),height:Number(q.get('sourceHeight'))}:undefined;
+  const sourceSeconds=Number(q.get('sourceSeconds'))||80;
   const depthRequirements={...policy?.capabilityRequirements,...DEPTH_MODEL_CAPABILITY_REQUIREMENTS};
   const depthPoolEnabled=depthClone&&policy?.userSelectable===true&&published?.paidJobsReady===true;
   // A tool must be usable even before its first upload. For example, face fusion
   // needs two references, while general text-to-image legitimately needs none.
   const imageContract=kind==='image'?IMAGE_INPUT_CONTRACTS.find(item=>'image.'+item.skillId===operationId):undefined;
   const requiredImages=imageContract?.slots.reduce((sum,slot)=>sum+slot.min,0)??0;
-  const needRefs=Math.max(requiredImages,Number(q.get('referenceImages'))||0)||(depthClone?1:null);
+  const needRefs=Math.max(requiredImages,Number(q.get('referenceImages'))||0)||(remixPicker?0:depthClone?1:null);
   const needSourceVideos=Number(q.get('sourceVideos'))||(depthClone?1:0);
   const needReferenceAudios=Number(q.get('referenceAudios'))||0;
   const needAudioToggle=q.get('generateAudioToggle')==='1'||depthClone;
@@ -193,6 +198,20 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
     if(!directVideoDirectory&&needSourceVideos>0&&c.supportsSourceVideoInput!==true){const reason='不支持源视频复刻';reasons.push(reason);selectionReasons.push(reason);}
     if(!directVideoDirectory&&needReferenceAudios>0&&(c.supportsAudioInput!==true||needReferenceAudios>Number(c.maxReferenceAudios||0))){const reason='不支持当前声音参考';reasons.push(reason);selectionReasons.push(reason);}
     if(needAudioToggle&&c.supportsGenerateAudioToggle!==true){reasons.push('声音开关传输尚未验证');if(directVideoDirectory)selectionReasons.push('声音开关传输尚未验证');}
+    if(remixPicker){
+      // A replacement image, voice track and source share the channel's input limit.
+      // Evaluate the whole set before offering either a model or recovery settings.
+      let issue=depthSourceSizeIssue(depthCloneProfileId,sourceSize);
+      try{
+        issue=issue||videoReferenceIssue(c,{images:needRefs||0,audios:needReferenceAudios,videos:needSourceVideos})
+          ||commerceProductInputIssue(c,false);
+      }catch{issue='参考素材配置不完整';}
+      const native=depthModelDurationOptions(c,sourceSeconds);
+      if(!native.length||m.billingUnit!=='output_second')issue=issue||'没有匹配的复刻规格';
+      if(issue){reasons.push(issue);selectionReasons.push(issue);}
+      if(!reasons.length)fitsMaterials.add(m.id);
+      if(duration!==null&&!native.includes(duration))durationIssue='请重新选择原片时长';
+    }
     if(duration!==null&&durationIssue){const reason=durationIssue;reasons.push(reason);selectionReasons.push(reason);}
     if(aspectRatio&&Array.isArray(c.aspectRatios)&&c.aspectRatios.length&&!c.aspectRatios.includes(aspectRatio)){const reason=`不支持画幅${aspectRatio}`;reasons.push(reason);selectionReasons.push(reason);}
     if(selectionReasons.length===0)fitsOtherSettings.add(m.id);
@@ -256,6 +275,9 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
     :[]);
   // Never change the frozen model or its capability hash. This view is only
   // used for future selections and quotes, before choosing a deployment.
+  const canvasDirectory=directVideoDirectory&&q.get('surface')==='canvas'
+    &&Array.from(q.keys()).every(key=>['kind','operationId','surface'].includes(key));
+  const memberPicker=directVideoDirectory&&!canvasDirectory;
   const fundingBlockedIds=new Set<string>(),fundingUnknownIds=new Set<string>();
   if(kind==='video'){
     const paused=videoFundingHealth(user.id);
@@ -269,8 +291,10 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
       .map(async row=>{
         // Depth always bills both the prepared source range and matching output
         // on this channel. Standalone and canvas may use output alone.
-        const shortest=directVideoDirectory?commerceVideoNativeDurationOptions(row.capabilities)[0]??1:4;
-        const status=await videoDirectoryFunding(bindings.get(row.id)!,shortest,directVideoDirectory?0:shortest);
+        const seconds=directVideoDirectory?commerceVideoNativeDurationOptions(row.capabilities)[0]??1:
+          remixPicker?duration??depthModelDurationOptions(row.capabilities,sourceSeconds)[0]??4:4;
+        const status=await videoDirectoryFunding(bindings.get(row.id)!,seconds,directVideoDirectory?0:seconds,
+          memberPicker?costs.get(row.id):undefined,remixPicker?resolution:null);
         if(status==='insufficient')fundingBlockedIds.add(row.id);
         if(status==='unknown')fundingUnknownIds.add(row.id);
       }));
@@ -281,12 +305,17 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
   // resolution reachable, even when it is served by a different deployment.
   // Known aliases define display order, never eligibility. Pool models can be
   // activated without changing this client-facing list of product names.
+  // Never offer an unconfirmed funding check or a text-only product in the
+  // reference editor. The canvas has a separate, node-specific input contract.
+  const eligibleDeployment=(row:typeof annotated[number])=>!fundingBlockedIds.has(row.id)
+    &&(!memberPicker||!fundingUnknownIds.has(row.id)&&supportsProductImage(row.capabilities))
+    &&standardVideoModelReadiness(bindings.get(row.id)!).ready;
   const videoGroups=new Map<string,{name:string;tier:string;rows:typeof annotated}>();
   if(directVideoDirectory){
     for(const profile of videoPickerProfiles)videoGroups.set(profile.name.toLowerCase(),{name:profile.name,tier:profile.tier,rows:[]});
     for(const row of annotated){
       const model=bindings.get(row.id)!;
-      if(fundingBlockedIds.has(row.id)||!standardVideoModelReadiness(model).ready)continue;
+      if(!eligibleDeployment(row))continue;
       const profile=videoPickerProfile(model.modelName||'')||videoPickerProfile(row.displayName);
       const name=profile?.name||row.displayName;
       const key=name.toLowerCase();
@@ -295,11 +324,9 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
       videoGroups.set(key,group);
     }
   }
-  const canvasDirectory=directVideoDirectory&&q.get('surface')==='canvas'
-    &&Array.from(q.keys()).every(key=>['kind','operationId','surface'].includes(key));
   const memberVideos=directVideoDirectory?[...videoGroups.values()].flatMap(profile=>{
     const candidates=profile.rows;
-    const choices=candidates.filter(row=>row.selectionCompatible&&row.generationReady&&row.memberPrice).map(row=>{
+    const choices=candidates.filter(row=>row.selectionCompatible&&row.modeCompatible&&row.generationReady&&row.memberPrice).map(row=>{
       const model=bindings.get(row.id)!;
       return {row,compatible:true,executable:true,releasedAndReady:true,cost:costs.get(row.id)??null,
         billingUnit:model.billingUnit,secureSkill:model.internalModelId?.startsWith('secure-skill-')===true};
@@ -326,39 +353,20 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
     return [{...best.row,displayName:profile.name,tierLabel:profile.tier,memberChannelIds:candidates.map(c=>c.id),memberResolutionOptions}];
   }):[];
   const hasMemberVideoDirectory=memberVideos.length>0;
-  // Presentation-only rows never enter a quote, auto-selection, a canvas
-  // node or the director's generation choices. Keep one reason per product.
-  const unavailableVideoModels:UnavailableVideoChoice[]=[];
-  if(directVideoDirectory&&!canvasDirectory){
-    const availableNames=new Set(memberVideos.map(row=>row.displayName.toLowerCase()));
-    const unavailable=new Map<string,{priority:number;choice:UnavailableVideoChoice}>();
-    for(const row of annotated){
-      const model=bindings.get(row.id)!;
-      if(model.enabled===false||model.source!=='main'||model.billingUnit!=='output_second')continue;
-      const profile=videoPickerProfile(model.modelName||'')||videoPickerProfile(row.displayName);
-      const displayName=profile?.name||row.displayName,key=displayName.toLowerCase();
-      if(!displayName||availableNames.has(key))continue;
-      const paused=fundingBlockedIds.has(row.id);
-      // A compatible deployment that is temporarily offline explains a
-      // missing product better than an incompatible secondary deployment.
-      const priority=Number(row.selectionCompatible)*4+Number(paused)*2+Number(row.generationReady);
-      if((unavailable.get(key)?.priority??-1)>=priority)continue;
-      const readinessMessage=paused?'上游额度不足，暂停生成'
-        :!row.generationReady?row.readinessMessage
-        :row.selectionIncompatibleReasons[0]||'当前规格暂时无法报价';
-      unavailable.set(key,{priority,choice:{id:row.id,displayName,memberPrice:row.memberPrice,
-        generationReady:false,modeCompatible:false,capabilities:{available:false},readinessMessage}});
-    }
-    unavailableVideoModels.push(...Array.from(unavailable.values(),v=>v.choice));
-  }
   // An empty match is recoverable. Only suggest settings from products that
   // accept these files. No alternative is selected or quoted on the user's behalf.
-  const matchingInputs=directVideoDirectory?annotated.filter(row=>!fundingBlockedIds.has(row.id)&&row.generationReady&&fitsMaterials.has(row.id)
-    &&standardVideoModelReadiness(bindings.get(row.id)!).ready):[];
+  const matchingInputs=remixPicker?annotated.filter(row=>row.generationReady&&fitsMaterials.has(row.id)
+    &&(releasedIds.has(row.id)||depthPoolEnabled&&bindings.get(row.id)?.source==='main'||!published)
+    &&!fundingBlockedIds.has(row.id)&&!fundingUnknownIds.has(row.id)):
+    directVideoDirectory?annotated.filter(row=>row.generationReady&&fitsMaterials.has(row.id)&&eligibleDeployment(row)):[];
   const optionValues=(field:'resolutionOptions'|'aspectRatios',matches=matchingInputs)=>
     [...new Set(matches.flatMap(row=>{const values=row.capabilities[field];return Array.isArray(values)?values.map(String).filter(value=>field!=='resolutionOptions'||videoTierPriced(bindings.get(row.id)!,value)):[];}))];
   const compatibleResolutions=optionValues('resolutionOptions',matchingInputs.filter(row=>fitsOtherSettings.has(row.id)));
-  const settingsOptions=directVideoDirectory?{
+  const settingsOptions=remixPicker?{
+    resolutionOptions:optionValues('resolutionOptions'),aspectRatios:optionValues('aspectRatios'),
+    nativeDurations:[...new Set(matchingInputs.flatMap(row=>depthModelDurationOptions(row.capabilities,sourceSeconds)))].sort((a,b)=>a-b),
+    supportsGenerateAudioToggle:matchingInputs.some(row=>row.capabilities.supportsGenerateAudioToggle===true)
+  }:directVideoDirectory?{
     resolutionOptions:compatibleResolutions.length?compatibleResolutions:optionValues('resolutionOptions'),
     ...(!hasMemberVideoDirectory?{
       aspectRatios:optionValues('aspectRatios'),
@@ -372,7 +380,8 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
       .sort((a,b)=>Number(b.generationReady)-Number(a.generationReady)||Number(fundingUnknownIds.has(a.id))-Number(fundingUnknownIds.has(b.id)))
     : releasedVideos;
   const scoped=kind==='video'
-    ?(directVideoDirectory?memberVideos:sceneVideos.filter(m=>!fundingBlockedIds.has(m.id)&&m.selectionCompatible&&(m.generationReady||depthClone&&m.acceptancePending)))
+    ?(directVideoDirectory?memberVideos:sceneVideos.filter(m=>!fundingBlockedIds.has(m.id)&&m.selectionCompatible&&
+      (remixPicker?m.generationReady&&m.modeCompatible&&!fundingUnknownIds.has(m.id):m.generationReady||depthClone&&m.acceptancePending)))
     :fixedAssist?annotated:lockedIds?curatedCandidates.filter(model=>lockedIds.some(id=>modelMatchesIdentifier(model,id))):curatedCandidates;
   const seen=new Set<string>();
   const governed=kind!=='video'?independentCommerceChannels(scoped.filter(model=>kind!=='image'||model.modeCompatible)):scoped.filter(model=>{
@@ -382,13 +391,13 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
   });
   // Explain hidden choices using only the member-facing name. A second deployment
   // of a visible model must never turn the active model into a paused one.
-  const depthPausedNames=depthPoolEnabled?[...new Set(sceneVideos.filter(row=>row.selectionCompatible&&row.depthCloneProfileId&&fundingBlockedIds.has(row.id)
+  const depthPausedNames=depthPoolEnabled&&!remixPicker?[...new Set(sceneVideos.filter(row=>row.selectionCompatible&&row.depthCloneProfileId&&fundingBlockedIds.has(row.id)
     &&!governed.some(m=>m.displayName===row.displayName)).map(row=>row.displayName))]:[];
   const configuredDefault=governed.find(model=>!fundingUnknownIds.has(model.id)&&configuredDefaultIdentifier&&modelMatchesIdentifier(model,configuredDefaultIdentifier))?.id||null;
   const compatible=governed.filter(m=>m.modeCompatible&&(!depthClone||m.selectionCompatible));
   const readyCompatible=compatible.filter(model=>model.generationReady);
   const fundingIssue=!readyCompatible.length&&annotated.some(m=>fundingBlockedIds.has(m.id)&&m.selectionCompatible&&m.memberPrice)
-    ?videoFundingMessage:'';
+    ?memberPicker||remixPicker?'当前没有匹配的可用模型，请调整设置或稍后重试。':videoFundingMessage:'';
   const candidates=kind==='video'||readyCompatible.length?readyCompatible:compatible;
   const preferred=candidates.filter(model=>!fundingUnknownIds.has(model.id));
   const eligible=preferred.length?preferred:candidates;
@@ -401,10 +410,9 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
     defaultModelId:hasMemberVideoDirectory?(eligible[0]?.id||null):kind==='video'?routePreference?.id||ranked[0]?.id||null:configuredDefault||ranked[0]?.id||null,
     defaultCompatibleModelId:hasMemberVideoDirectory?(eligible[0]?.id||null):routePreference?.id||ranked[0]?.id||null,
     memberVideoDirectory:hasMemberVideoDirectory,settingsOptions,
-    ...(unavailableVideoModels.length?{unavailableVideoModels}:{}),
     ...(directVideoDirectory&&fundingBlockedIds.size?{pausedVideoIds:[...fundingBlockedIds]}:{}),
     ...(depthPausedNames.length?{depthPausedNames}:{}),
-    ...(depthPoolEnabled&&fundingUnknownIds.size?{depthFundingPendingIds:governed.filter(m=>fundingUnknownIds.has(m.id)).map(m=>m.id)}:{}),
+    ...(depthPoolEnabled&&fundingUnknownIds.size?remixPicker?{depthRefreshPending:true}:{depthFundingPendingIds:governed.filter(m=>fundingUnknownIds.has(m.id)).map(m=>m.id)}:{}),
     depthCloneProfiles:depthClone?depthCloneProfilesForModels(governed.map(row=>({...bindings.get(row.id)!,displayName:row.displayName,generationReady:row.generationReady}))):undefined,
     curatedProfiles:kind==='agent'||kind==='image'?commerceCuratedProfilesForModels(kind,governed.map(model=>({...bindings.get(model.id)!,generationReady:model.generationReady,displayName:model.displayName}))):undefined,
     operationRequirements:depthClone?depthRequirements:(policy?.capabilityRequirements||{}),

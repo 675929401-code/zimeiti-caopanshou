@@ -6,6 +6,7 @@ import {
   LlmModelValidationError,
   assertFreshLlmModelValidationEvidence,
   llmModelValidationConfigurationHash,
+  pendingLlmConfigurationUpdate,
 } from "../src/lib/llm-model-validation-gate";
 
 const binding = {
@@ -38,6 +39,25 @@ assert.notEqual(hash, llmModelValidationConfigurationHash({
 }, secret));
 
 const now = Date.now();
+const rounded = { ...binding, token_rounding_unit: 100 };
+const active = { ...binding, user_access: "available", is_active: true };
+assert.equal(hash, llmModelValidationConfigurationHash({ ...binding, token_rounding_unit: 0 }, secret));
+assert.notEqual(hash, llmModelValidationConfigurationHash(rounded, secret));
+assert.notEqual(llmModelValidationConfigurationHash(rounded, secret),
+  llmModelValidationConfigurationHash({ ...binding, token_rounding_unit: 500 }, secret));
+assert.throws(() => assertFreshLlmModelValidationEvidence(rounded, secret, {
+  model_id: binding.id, configuration_hash: hash, checked_at: new Date(now - 1_000).toISOString(),
+}, now), /必须先完成当前配置/u);
+assert.equal(pendingLlmConfigurationUpdate(active, { token_rounding_unit: 0 }).is_active, true);
+assert.equal(pendingLlmConfigurationUpdate(active, { token_rounding_unit: 100 }).is_active, false);
+assert.equal(pendingLlmConfigurationUpdate({ ...active, ...rounded }, { token_rounding_unit: 0 }).is_active, false);
+for (const file of [
+  "src/lib/server/agent-catalog-publication-service.ts",
+  "src/lib/server/admin-command-center.ts",
+  "src/app/api/admin/credential-health/route.ts",
+]) {
+  assert.match(fs.readFileSync(file, "utf8"), /cached_cost_per_million,profit_margin,token_rounding_unit,/u);
+}
 const accepted = assertFreshLlmModelValidationEvidence(binding, secret, {
   model_id: binding.id,
   configuration_hash: hash,
@@ -128,7 +148,7 @@ assert.match(localBaseline, /CREATE TABLE public\."llm_models"[\s\S]*?"user_acce
 
 console.log(JSON.stringify({
   passed: true,
-  checks: 49,
+  checks: 59,
   providerCalls: 0,
   databaseWrites: 0,
   credentialValuesPrinted: false,

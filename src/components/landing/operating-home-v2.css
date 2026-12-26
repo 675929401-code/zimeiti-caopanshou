@@ -1810,9 +1810,10 @@ html[data-theme="crystal-aurora"][data-mode="dark"] .soft-white-home[data-landin
     scroll-behavior: auto !important;
     scroll-snap-type: none;
   }
-  .soft-white-home[data-landing-version="v2"] *,
-  .soft-white-home[data-landing-version="v2"] *::before,
-  .soft-white-home[data-landing-version="v2"] *::after {
+  /* An explicit play choice is limited to the public content, never the sign-in drawer. */
+  .soft-white-home[data-landing-version="v2"] :not(:where([data-landing-motion="on"] .lf-main *)),
+  .soft-white-home[data-landing-version="v2"] :not(:where([data-landing-motion="on"] .lf-main *))::before,
+  .soft-white-home[data-landing-version="v2"] :not(:where([data-landing-motion="on"] .lf-main *))::after {
     animation: none !important;
     scroll-behavior: auto !important;
     transition-duration: .01ms !important;

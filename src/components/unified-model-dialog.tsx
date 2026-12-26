@@ -1,6 +1,7 @@
 "use client";
 import { relayTier } from "@/lib/suanlicheng-jimeng";
-import { billableCacheReadRate, costMarkupFromMargin, marginFromCostMarkup } from "@/lib/text-model-pricing";
+import { textRateWarnings } from "./admin/model-billing-change";
+import { billableCacheReadRate, costMarkupFromMargin, marginFromCostMarkup, longContextFields, isLongContextPricing } from "@/lib/text-model-pricing";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import editor from "./admin/model-editor.module.css";
@@ -804,6 +805,26 @@ export default function UnifiedModelDialog({
           </label>
         </div>
 
+        {form.api_protocol_config.long_context_pricing != null && (
+          <fieldset className="space-y-2 rounded-xl border border-slate-200 p-3">
+            <legend className="px-1 text-sm font-medium">长上下文计费</legend>
+            <p className="text-xs text-slate-500">总输入含缓存。达到起始量后，整次请求按下方成本和相同加价率计费。成本单位为元／百万 Token。</p>
+            <div className="grid grid-cols-2 gap-3">
+              {Object.entries(longContextFields).map(([key, label]) => {
+                const tier = asObject(form.api_protocol_config.long_context_pricing);
+                const threshold = key === "minPromptTokens";
+                return <label key={key} className={labelCls + (threshold ? " col-span-2" : "")}>{label}{threshold ? "（Token）" : ""}
+                  <input className={inputCls} type="number" aria-label={"长上下文" + label} min={threshold ? 1 : 0} step={threshold ? 1 : "any"}
+                    value={String(tier[key] ?? "")} onChange={event => setForm({ ...form, api_protocol_config: {
+                      ...form.api_protocol_config, long_context_pricing: { ...tier, [key]: event.target.value === "" ? "" : Number(event.target.value) },
+                    } })} />
+                </label>;
+              })}
+            </div>
+            {!isLongContextPricing(form.api_protocol_config.long_context_pricing) && <p role="alert" className="text-xs text-red-600">请填全成本和正整数起始量，缓存读价不能超过输入价。</p>}
+          </fieldset>
+        )}
+
         <div>
           <label className={labelCls}>成本加价率 (%) <span className="text-red-500">*</span></label>
           <input aria-label="成本加价率" type="number" step="any" min="0" value={displayedMarkup}
@@ -824,7 +845,10 @@ export default function UnifiedModelDialog({
             <div>缓存命中售价：¥{cachedSellPerMillion.toFixed(6)} / 百万Token{calcCached > calcInput && "（按输入价封顶）"}</div>
           </div>
         )}
-        <TokenBillingPreview token={token} input={String(form.input_cost_per_million)} cache={String(form.cached_cost_per_million)} output={String(form.output_cost_per_million)} margin={String(form.profit_margin)} />
+        {textRateWarnings(form).map(message => (
+          <p key={message} role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-900">{message}</p>
+        ))}
+        <TokenBillingPreview token={token} tier={form.api_protocol_config.long_context_pricing != null ? asObject(form.api_protocol_config.long_context_pricing) : undefined} writeRate={String(form.api_protocol_config.cache_write_cost_per_million ?? "")} rounding={form.token_rounding_unit} input={String(form.input_cost_per_million)} cache={String(form.cached_cost_per_million)} output={String(form.output_cost_per_million)} margin={String(form.profit_margin)} />
       </section>
 
       <section className="rounded-xl border border-[var(--border)] p-4 space-y-4">
@@ -1670,7 +1694,7 @@ export default function UnifiedModelDialog({
                 saveData.proxy_url = endpoint;
                 saveData.cost_per_use = 0;
                 saveData.cost_price = 0;
-                saveData.token_rounding_unit = 0;
+                saveData.token_rounding_unit = isEdit ? form.token_rounding_unit : 0;
                 saveData.enable_web_search = isEdit ? model?.enable_web_search : false;
                 // These capabilities may be configured outside the compact text
                 // form. Editing a name or price must preserve their saved values.

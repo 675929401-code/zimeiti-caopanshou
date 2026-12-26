@@ -2030,7 +2030,7 @@ html[data-theme][data-mode] :is(
   :is(button, a)[data-workbench-action="primary"],
   .voice-studio-root.vs-workbench button[class~="text-[var(--primary-foreground)]"][style],
   .sbw-toolbar-actions button.is-primary,
-  :is(.commerce-root button, .commerce-root a):is(.ca-primary, .ca-account-primary, .ca-depth-studio .primary, .detail-studio .primary),
+  :is(.commerce-root button, .commerce-root a):is(.ca-primary, .ca-account-primary, .detail-studio .primary),
   .voice-studio-root button.btn-primary,
   :is(button, a, [role="button"])[class~="bg-primary"][class~="text-primary-foreground"],
   :is(button, a, [role="button"])[class~="bg-[var(--primary)]"]:is(

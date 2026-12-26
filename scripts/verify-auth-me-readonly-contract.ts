@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { effectiveMemberStatus } from "../src/lib/member-package-delivery";
 
 const routePath = fileURLToPath(new URL("../src/app/api/auth/me/route.ts", import.meta.url));
 const routeSource = readFileSync(routePath, "utf8");
@@ -52,21 +53,19 @@ function visit(node: ts.Node): void {
 visit(getHandler.body);
 assert.deepEqual(writeCalls, [], `GET 不得调用数据库写操作或恢复函数：${writeCalls.join(", ")}`);
 
-assert.match(
-  getSource,
-  /let effectiveMemberStatus = user\.member_status \|\| "inactive";/,
-  "GET 必须保留响应层会员状态计算",
-);
-assert.match(
-  getSource,
-  /if \(effectiveMemberStatus === "active" && user\.member_expires_at && new Date\(user\.member_expires_at\) < new Date\(\)\) \{\s*effectiveMemberStatus = "expired";\s*\}/,
-  "GET 必须把已过期的 active 会员在响应层计算为 expired",
-);
-assert.match(
-  getSource,
-  /memberStatus: effectiveMemberStatus/,
-  "GET 响应必须返回计算后的会员状态",
-);
+assert.match(routeSource, /import \{ effectiveMemberStatus \} from "@\/lib\/member-package-delivery"/);
+assert.match(getSource, /memberStatus: effectiveMemberStatus\(user\.member_status, user\.member_expires_at\)/,
+  "GET must use the confirmed membership dates without persisting a change");
+
+const now = Date.parse("2026-01-10T00:00:00Z");
+assert.equal(effectiveMemberStatus(null, null, now), "inactive");
+for (const status of ["active", "trial"]) {
+  assert.equal(effectiveMemberStatus(status, "2026-01-09T23:59:59Z", now), "expired");
+  assert.equal(effectiveMemberStatus(status, "2026-01-10T00:00:00Z", now), "expired");
+  assert.equal(effectiveMemberStatus(status, "2026-01-10T00:00:01Z", now), status);
+  assert.equal(effectiveMemberStatus(status, "invalid", now), "expired");
+  assert.equal(effectiveMemberStatus(status, null, now), status);
+}
 
 console.log(JSON.stringify({
   status: "PASS",

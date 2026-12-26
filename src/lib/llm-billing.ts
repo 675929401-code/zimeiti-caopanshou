@@ -102,6 +102,7 @@ export function buildSelectedModelBillingSnapshot(
       outputCostPerMillion: config.outputCostPerMillion,
       cachedCostPerMillion: config.cachedCostPerMillion,
       ...(config.cacheWriteCostPerMillion !== undefined ? { cacheWriteCostPerMillion: config.cacheWriteCostPerMillion } : {}),
+      ...(config.longContextPricing ? { longContextPricing: { ...config.longContextPricing } } : {}),
       billableCachedCostPerMillion: billableCacheReadRate(config.inputCostPerMillion, config.cachedCostPerMillion),
       effectiveTokenRoundingUnit: effectiveTokenRoundingUnit(config),
       profitMargin: config.profitMargin,
@@ -205,13 +206,15 @@ export async function settleLlmUsage(
   }
 ): Promise<BillingResult> {
   const operationId = buildLlmBillingIdempotencyKey(options.clientRequestId, options.phase);
+  const tier = options.billingSnapshot.config.longContextPricing;
+  const contextReceipt = tier ? { context_price_tier: promptTokens >= tier.minPromptTokens ? "long_context" : "standard" } : {};
   try {
     const result = options.reservation
       ? await settleLlmStreamCredits(
           options.reservation,
           calculateCredits(options.billingSnapshot.config, promptTokens, completionTokens, cachedTokens, options.baseFeeCredits || 0, options.cacheWriteTokens),
           `${agentName} 对话（${model}）`,
-          { phase: options.phase, public_model_id: options.billingSnapshot.publicModelId,
+          { ...contextReceipt, phase: options.phase, public_model_id: options.billingSnapshot.publicModelId,
             internalModelId: options.billingSnapshot.internalModelId, model, agent_name: agentName,
             prompt_tokens: promptTokens, completion_tokens: completionTokens, cached_tokens: cachedTokens,
             ...(options.cacheWriteTokens ? { cache_write_tokens: options.cacheWriteTokens } : {}),
@@ -227,6 +230,8 @@ export async function settleLlmUsage(
         publicModelId: options.billingSnapshot.publicModelId,
         priceSnapshot: options.billingSnapshot.priceSnapshot,
         metadata: {
+          ...contextReceipt,
+          ...(options.cacheWriteTokens ? { cache_write_tokens: options.cacheWriteTokens } : {}),
           internalModelId: options.billingSnapshot.internalModelId,
           modelName: options.billingSnapshot.modelName,
         },

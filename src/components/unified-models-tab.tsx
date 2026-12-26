@@ -5,6 +5,8 @@ import { ArrowUpDown, ArrowUpRight, AudioLines, Ellipsis, FileText, Image as Ima
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CatalogColumns, ChannelTitle, ModelCatalogRow } from "./admin/model-catalog-row";
 import { catalogIdentity } from "./admin/model-catalog-display";
+import { defaultScope, deploymentKey, inScope, needsCheck, pricingIssue, type ModelCheck } from "./admin/model-maintenance";
+import { ModelFilters } from "./admin/model-maintenance-panel";
 import { ModelBadge } from "./model-badge";
 import styles from "./admin/model-catalog.module.css";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -16,7 +18,7 @@ import PlatformConfigurationReleasePanel from "./admin/PlatformConfigurationRele
 import ModelCandidateNotice, { type ModelCandidateNoticeState } from "./admin/ModelCandidateNotice";
 import { readModelCandidateReceipt, modelCandidateRequestUncertain, modelCandidateSaveMessage } from "./admin/model-candidate-receipt";
 import { modelConnectionSummary, modelRelayChannelLetter } from "@/lib/model-connection-summary";
-import { getVideoBillingUnit } from "@/lib/video-model-capabilities";
+import { checkBillingChange, textRateWarnings } from "./admin/model-billing-change";
 import { normalizeDisplayText } from "@/lib/display-normalization";
 
 // ── 模型类型定义 ──
@@ -52,6 +54,7 @@ interface PluginItem {
 }
 
 export interface UnifiedModel {
+  impact?: { agentCount?: number | null; workspaces?: string[] | null };
   duration_seconds?: number;
   supports_image_input?: boolean;
   requires_image?: boolean;
@@ -78,6 +81,8 @@ export interface UnifiedModel {
   sort_order: number;
   // 计费
   billing_mode?: string;
+  billing_unit?: string;
+  tiered_price?: boolean;
   token_billing_enabled?: boolean;
   cost_per_use?: number;
   cost_price?: number;
@@ -134,7 +139,7 @@ export interface UnifiedModel {
 }
 
 interface CredentialHealthPayload {
-  credentials: { credentialId: string; modelId: string; kind: "image" | "text" | "video" }[];
+  credentials: ModelCheck[];
 }
 
 const MODEL_TYPE_CONFIG = {
@@ -152,6 +157,7 @@ interface Props {
   onUnlock?: () => void;
   token: string | null;
   onModelsChange?: () => void;
+  onPendingChange?: (pending: boolean) => void;
   /** 允许新增、编辑、删除、排序、检查连接和发布模型配置。 */
   canManageModels?: boolean;
   /** 允许读取和管理插件名称、价格、激活状态及插件配置。 */
@@ -173,6 +179,8 @@ function toReadOnlyModel(model: UnifiedModel): UnifiedModel {
     is_hidden: model.is_hidden,
     sort_order: model.sort_order,
     billing_mode: model.billing_mode,
+    billing_unit: model.billing_unit,
+    tiered_price: model.tiered_price,
     token_billing_enabled: model.token_billing_enabled,
     selling_price: model.selling_price,
     price_per_use: model.price_per_use,
@@ -195,7 +203,7 @@ function withoutModelSecret(model: UnifiedModel): UnifiedModel {
 export default function UnifiedModelsTab({
   voicePoolActive, onVoicePoolChange, voicePanel,
   token,
-  onModelsChange,
+  onModelsChange, onPendingChange,
   onConfigureWorkspace,
   onUnlock,
   canManageModels = false,
@@ -215,6 +223,9 @@ export default function UnifiedModelsTab({
   const [dialogModelType, setDialogModelType] = useState<ModelType>("video");
   const [searchQuery, setSearchQuery] = useState("");
   const [channelByType, setChannelByType] = useState<Partial<Record<ModelType, string>>>({});
+  const [reviewOnly, setReviewOnly] = useState(false);
+  const [scope, setScope] = useState(defaultScope);
+  const [currentVersion, setCurrentVersion] = useState<number | null>(null);
   const [showOrderView, setShowOrderView] = useState(false);
   const [testingModelId, setTestingModelId] = useState<string | null>(null);
   const [credentialHealth, setCredentialHealth] = useState<CredentialHealthPayload | null>(null);
@@ -251,6 +262,8 @@ export default function UnifiedModelsTab({
   const [quickAddBusy, setQuickAddBusy] = useState(false);
   const [quickAddMsg, setQuickAddMsg] = useState("");
   const [extractPrice, setExtractPrice] = useState<string>("");
+  const [extractBaseline, setExtractBaseline] = useState("");
+  const [pluginError, setPluginError] = useState(false);
   const [extractPriceSaving, setExtractPriceSaving] = useState(false);
   // 插件选择器状态
   const [singleTextPlugins, setSingleTextPlugins] = useState<PluginItem[]>([]);
@@ -276,15 +289,28 @@ export default function UnifiedModelsTab({
     [token],
   );
 
+  const pending = Boolean(pendingOrderType || candidateSaving || candidateUncertain || showDialog
+    || pluginSaving || extractPriceSaving || extractBaseline !== extractPrice);
+  useEffect(() => { onPendingChange?.(pending); }, [onPendingChange, pending]);
+  useEffect(() => () => onPendingChange?.(false), [onPendingChange]);
+  const [catalogError, setCatalogError] = useState(false);
+  const activeRead = useRef<AbortController | null>(null);
   const modelRead = useRef(0);
   const pluginRead = useRef(0);
 
   // ── 加载模型列表 ──
-  const loadModels = useCallback(async () => {
+  const loadModels = useCallback(async (expectedId?: string, inspect = false) => {
     const read = ++modelRead.current;
-    if (!token) return;
+    activeRead.current?.abort();
+    if (!token) return false;
+    const controller = new AbortController();
+    activeRead.current = controller;
+    const options = { headers: authHeaders, cache: "no-store" as const, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) };
+    setCatalogError(false);
     setLoading(true);
     setCredentialHealthError("");
+    setCurrentVersion(null);
+    setCredentialHealth(null);
     if (!canManageModels) {
       setModels(current => current.filter(m => !m.setup_issue && !m.dedicated_config).map(toReadOnlyModel));
       setCredentialHealth(null);
@@ -293,30 +319,46 @@ export default function UnifiedModelsTab({
       setRemoval(null);
     }
     try {
-      const [res, credentialRes] = await Promise.all([
-        fetch("/api/admin/models", { headers: authHeaders }),
-        canManageModels && focusConfigurationId ? fetch("/api/admin/credential-health", { headers: authHeaders }) : Promise.resolve(null),
-      ]);
-      const [modelData, credentialData] = await Promise.all([
-        res.ok ? res.json() : null,
-        credentialRes?.ok ? credentialRes.json() : credentialRes?.json().catch(() => ({})),
-      ]);
-      if (read !== modelRead.current) return;
-      if (modelData) {
-        const nextModels = ((modelData.models || []) as UnifiedModel[]).map(withoutModelSecret);
-        setModels(canManageModels ? nextModels : nextModels.map(toReadOnlyModel));
+      if (canManageModels && focusConfigurationId) {
+        void fetch("/api/admin/credential-health", options).then(async response => {
+          if (!response.ok) throw new Error();
+          const data = await response.json();
+          if (!Array.isArray(data?.credentials)) throw new Error();
+          if (read === modelRead.current) setCredentialHealth(data);
+        }).catch(() => {
+          if (read !== modelRead.current) return;
+          setCredentialHealth(null);
+          setCredentialHealthError("凭据安全状态读取失败");
+        });
       }
-      if (credentialRes?.ok) {
-        setCredentialHealth(credentialData);
-        setCredentialHealthError("");
-      } else if (credentialRes) {
-        setCredentialHealth(null);
-        setCredentialHealthError(credentialData?.error || "凭据安全状态读取失败");
+      const res = await fetch("/api/admin/models", options);
+      const data = res.ok ? await res.json() : null;
+      if (read !== modelRead.current) return false;
+      if ((canManageModels && data?.access?.mode === "read") || !Array.isArray(data?.models) || data.models.some((m: UnifiedModel) => !m?.id || !m.model_type)) throw new Error();
+      if (canManageModels && expectedId && data.currentRelease?.id !== expectedId) throw new Error("发布版本与目录不一致");
+      // Read private credential diagnostics only when the operator asks for them.
+      if (canManageModels && inspect && !focusConfigurationId) {
+        try {
+          const response = await fetch("/api/admin/credential-health", options);
+          const snapshot = response.ok ? await response.json() : null;
+          if (read !== modelRead.current) return false;
+          if (!Array.isArray(snapshot?.credentials)) throw new Error();
+          setCredentialHealth(snapshot);
+        } catch {
+          if (read !== modelRead.current) return false;
+          setCredentialHealthError("凭据与验证状态暂时无法读取");
+        }
       }
-    } catch (error) {
-      if (read === modelRead.current && canManageModels) {
-        setCredentialHealthError(error instanceof Error ? error.message : "凭据安全状态读取失败");
+      if (canManageModels && Number.isSafeInteger(data.currentRelease?.version)) setCurrentVersion(data.currentRelease.version);
+      const nextModels = (data.models as UnifiedModel[]).map(withoutModelSecret);
+      setModels(canManageModels ? nextModels : nextModels.map(toReadOnlyModel));
+      return true;
+    } catch {
+      if (read === modelRead.current) {
+        setCatalogError(true);
+        setModels([]);
       }
+      return false;
     } finally {
       if (read === modelRead.current) setLoading(false);
     }
@@ -324,7 +366,7 @@ export default function UnifiedModelsTab({
 
   useEffect(() => {
     void loadModels();
-    return () => { modelRead.current += 1; };
+    return () => { modelRead.current += 1; activeRead.current?.abort(); };
   }, [loadModels]);
 
   useEffect(() => {
@@ -356,6 +398,7 @@ export default function UnifiedModelsTab({
       return;
     }
     setPluginsLoading(true);
+    setPluginError(false);
     try {
       const [sharedExtractRes, coverRes] = await Promise.all([
         fetch("/api/admin/plugins?role=coze_multifunction_extract", { headers: authHeaders }),
@@ -366,6 +409,7 @@ export default function UnifiedModelsTab({
         coverRes.ok ? coverRes.json() : null,
       ]);
       if (read !== pluginRead.current) return;
+      if (!Array.isArray(sharedExtract?.plugins) || !Array.isArray(cover?.plugins)) throw new Error();
       if (sharedExtract) {
         const plugins = (sharedExtract.plugins || []) as PluginItem[];
         setSingleTextPlugins(plugins);
@@ -375,8 +419,17 @@ export default function UnifiedModelsTab({
         const activePlugin = plugins.find(p => p.is_active);
         setSelectedSingleTextPluginId(activePlugin?.id || plugins[0]?.id || "");
       }
-      if (cover) setCoverPlugins((cover.plugins || []) as PluginItem[]);
-    } catch { /* ignore */ }
+      setCoverPlugins(cover.plugins);
+      return { shared: sharedExtract.plugins as PluginItem[], cover: cover.plugins as PluginItem[] };
+    } catch {
+      if (read === pluginRead.current) {
+        setPluginError(true);
+        setCoverPlugins([]);
+        setSingleTextPlugins([]);
+        setBatchTextPlugins([]);
+        setVideoPlugins([]);
+      }
+    }
     finally {
       if (read === pluginRead.current) setPluginsLoading(false);
     }
@@ -388,8 +441,10 @@ export default function UnifiedModelsTab({
   }, [loadPlugins]);
 
   // ── 保存插件切换（带role，确保互斥逻辑正确） ──
-  const handleSavePlugin = async (pluginId: string, role: string, savingKey: string) => {
-    if (!token || !canManagePlugins) return;
+  const pluginLock = useRef(false);
+  const handleSavePlugin = async (pluginId: string, role: string, savingKey: "shared" | "cover") => {
+    if (!token || !canManagePlugins || pluginLock.current) return;
+    pluginLock.current = true;
     setPluginSaving(savingKey);
     try {
       const res = await fetch("/api/admin/plugins", {
@@ -398,7 +453,11 @@ export default function UnifiedModelsTab({
         body: JSON.stringify({ id: pluginId, is_active: true, role }),
       });
       if (res.ok) {
-        await loadPlugins();
+        const snapshot = await loadPlugins();
+        const active = snapshot?.[savingKey].filter(plugin => plugin.is_active);
+        if (active?.length !== 1 || active[0].id !== pluginId) {
+          alert("插件切换结果未确认，请刷新核对当前生效的插件，勿重复提交。");
+        }
       } else {
         const data = await res.json();
         alert(data.error || "保存失败");
@@ -406,6 +465,7 @@ export default function UnifiedModelsTab({
     } catch {
       alert("网络错误");
     } finally {
+      pluginLock.current = false;
       setPluginSaving(null);
     }
   };
@@ -414,20 +474,25 @@ export default function UnifiedModelsTab({
   useEffect(() => {
     if (!token || !canManagePlugins || !canManagePaymentSettings) {
       setExtractPrice("");
+      setExtractBaseline("");
       return;
     }
+    const controller = new AbortController();
     const loadExtractPrice = async () => {
       try {
-        const res = await fetch("/api/settings/admin?scope=payment", { headers: authHeaders });
+        const res = await fetch("/api/settings/admin?scope=payment", { headers: authHeaders, signal: controller.signal, cache: "no-store" });
         if (res.ok) {
           const data = await res.json();
-          setExtractPrice(String(data.settings?.extract_price_per_use ?? "0.02"));
+          if (controller.signal.aborted || !data?.settings) return;
+          const current = String(data.settings.extract_price_per_use ?? "0.02");
+          setExtractPrice(current);
+          setExtractBaseline(current);
         }
       } catch { /* ignore */ }
     };
-    loadExtractPrice();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, canManagePaymentSettings, canManagePlugins]);
+    void loadExtractPrice();
+    return () => controller.abort();
+  }, [authHeaders, token, canManagePaymentSettings, canManagePlugins]);
 
   const available = models.filter(m => m.is_active && !m.is_hidden && !m.setup_issue && !m.dedicated_config);
   const awaitingSetup = canManageModels ? models.filter(m => !m.is_active || m.is_hidden || m.setup_issue) : [];
@@ -436,7 +501,7 @@ export default function UnifiedModelsTab({
   const typeModels = available.filter((model) => model.model_type === activeType).sort((a, b) =>
     (a.sort_order || 0) - (b.sort_order || 0) || String(a.id).localeCompare(String(b.id)));
   const query = showOrderView && canManageModels ? "" : searchQuery.trim().toLowerCase();
-  const filteredModels = typeModels.filter((m) => {
+  const searchResults = typeModels.filter((m) => {
     if (!query) return true;
     const connection = canManageModels ? catalogIdentity(m) : null;
     const haystack = (canManageModels
@@ -450,7 +515,7 @@ export default function UnifiedModelsTab({
   // ── extract 类型无模型列表，单独处理 ──
   const isExtractTab = canManagePlugins && activeType === "extract";
   const groupedView = canManageModels && !isExtractTab && !showOrderView;
-  const canReorderModels = canManageModels && !isExtractTab && showOrderView && !query;
+  const canReorderModels = canManageModels && !isExtractTab && showOrderView && !query && !candidateSaving && !candidateUncertain && !loading;
   const channelGroups = new Map<string, ReturnType<typeof modelCatalogChannel> & { models: UnifiedModel[] }>();
   if (groupedView) {
     for (const model of typeModels) {
@@ -467,6 +532,17 @@ export default function UnifiedModelsTab({
   const channels = [...channelGroups.values()].sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label, "zh-CN"));
   const savedChannel = channelByType[activeType];
   const selectedChannel = savedChannel && channelGroups.has(savedChannel) ? savedChannel : "all";
+  const reviewAvailable = groupedView;
+  const checks = new Map(credentialHealth?.credentials.map(item => [item.kind + ":" + item.modelId, item]));
+  const inChannel = groupedView ? searchResults.filter(m =>
+    selectedChannel === "all" || modelCatalogChannel(m).id === selectedChannel) : searchResults;
+  const scoped = groupedView ? inChannel.filter(m => inScope(m, scope, checks.get(deploymentKey(m)))) : searchResults;
+  const forReview = reviewAvailable ? scoped.filter(m => pricingIssue(m)) : [];
+  // Counts ignore their own toggle, never the other filters. Sorting always uses the complete type.
+  const pendingChecks = groupedView ? inChannel.filter(m =>
+    inScope(m, { ...scope, check: false }, checks.get(deploymentKey(m))) &&
+    (!reviewOnly || pricingIssue(m)) && needsCheck(m, checks.get(deploymentKey(m)))).length : 0;
+  const filteredModels = reviewAvailable && reviewOnly ? forReview : scoped;
   const matchingModels = new Set(filteredModels.map((model) => model.id));
   const displayedGroups = channels
     .filter((group) => selectedChannel === "all" || group.id === selectedChannel)
@@ -607,20 +683,31 @@ export default function UnifiedModelsTab({
       stagedReleaseId = releaseId;
       setFocusReleaseId(releaseId);
       setModelPoolReleaseRefreshKey(value => value + 1);
-      await requestJson("/api/admin/model-pool-releases", {
+      const checked = await requestJson("/api/admin/model-pool-releases", {
         method: "POST",
         body: JSON.stringify({ action: "validate", releaseId }),
       });
+      if (checked.release?.id !== releaseId || checked.release.status !== "validated") {
+        throw new Error("排序候选尚未通过校验，请到版本管理核对。");
+      }
       const preview = await requestJson(`/api/admin/model-pool-releases?previewReleaseId=${encodeURIComponent(releaseId)}`);
       const previewSha256 = String(preview.preview?.previewSha256 || "");
       if (!/^[a-f0-9]{64}$/u.test(previewSha256)) throw new Error("排序差异预览指纹无效");
+      const candidate = preview.preview?.candidate;
+      if (candidate?.releaseId !== releaseId || !/^[a-f0-9]{64}$/u.test(candidate.snapshotSha256)
+          || candidate.snapshotSha256 !== checked.release.snapshot_sha256) throw new Error("排序预览与已校验候选不一致");
       publishAttempted = true;
-      await requestJson("/api/admin/model-pool-releases", {
+      const published = await requestJson("/api/admin/model-pool-releases", {
         method: "POST",
         body: JSON.stringify({ action: "publish", releaseId, previewSha256 }),
       });
+      if (published.release?.id !== releaseId || published.release.status !== "published"
+          || published.release.is_current !== true || published.release.snapshot_sha256 !== candidate.snapshotSha256) {
+        throw new Error("排序发布回执与预览不一致");
+      }
       const readback = await requestJson("/api/admin/models");
-      const modelById = new Map(((readback.models || []) as UnifiedModel[]).map((model) => [String(model.id), model]));
+      if (readback.access?.mode !== "manage" || !Array.isArray(readback.models)) throw new Error("请重新验证管理身份后核对顺序");
+      const modelById = new Map((readback.models as UnifiedModel[]).filter(m => m.model_type === pendingOrderType).map((model) => [String(model.id), model]));
       const mismatch = pendingOrders.find((order) => Number(modelById.get(order.id)?.sort_order) !== order.sort_order);
       if (mismatch) throw new Error("排序发布后的数据库读回不一致");
       setModels((((readback.models || []) as UnifiedModel[]).map(withoutModelSecret)));
@@ -630,17 +717,18 @@ export default function UnifiedModelsTab({
       setOrderSaveState("saved");
       setCandidateNotice(null);
       onModelsChange?.();
-      setTimeout(() => setOrderSaveState("idle"), 3000);
+      setTimeout(() => setOrderSaveState(current => current === "saved" ? "idle" : current), 3000);
     } catch (cause) {
       setPendingOrderType(null);
       setPendingOrders([]);
-      await loadModels();
+      const refreshed = await loadModels();
       setOrderSaveState("failed");
       const unknown = publishAttempted || modelCandidateRequestUncertain(lastStatus)
         || (!stagedReleaseId && lastStatus != null && lastStatus >= 200 && lastStatus < 300);
       setCandidateUncertain(unknown);
       setModelPoolReleaseRefreshKey(value => value + 1);
-      const message = unknown ? "排序发布结果待确认。已重新读取当前顺序，请核对版本列表和本次候选，勿重复保存。"
+      const message = !refreshed ? "排序结果待核对，当前顺序读取失败，请重读目录并核对版本，勿重复保存。"
+        : unknown ? "排序发布结果待确认。已重新读取当前顺序，请核对版本列表和本次候选，勿重复保存。"
         : `排序候选流程未完成：${cause instanceof Error ? cause.message : "操作未通过"}；当前顺序已重新读取。`;
       setCandidateNotice({ kind: unknown ? "unknown" : stagedReleaseId ? "staged" : "rejected", message,
         ...(stagedReleaseId ? { receipt: { id: stagedReleaseId, version: null } } : {}) });
@@ -650,70 +738,24 @@ export default function UnifiedModelsTab({
     }
   }, [authHeaders, canManageModels, candidateUncertain, loadModels, onModelsChange, orderSaveState, pendingOrderType, pendingOrders]);
 
-  // ── 检查计费字段是否变更 ──
-  const checkBillingChange = (formData: Record<string, unknown>, original: UnifiedModel | null): { changed: boolean; details: string[] } => {
-    if (!original) return { changed: false, details: [] };
-    if (original.model_type === "video") {
-      const details: string[] = [];
-      const oldPrice = Number(original.cost_per_use ?? original.price_per_use ?? original.selling_price ?? 0);
-      const nextPrice = Number(formData.price_per_use ?? formData.cost_per_use ?? oldPrice);
-      const oldCost = Number(original.cost_price ?? 0);
-      const nextCost = Number(formData.cost_price ?? oldCost);
-      if (oldPrice !== nextPrice) details.push(`售价: ${oldPrice} → ${nextPrice}`);
-      if (oldCost !== nextCost) details.push(`成本价: ${oldCost} → ${nextCost}`);
-      if (getVideoBillingUnit(original) !== getVideoBillingUnit(formData)) details.push("计费单位发生变化");
-      const previous = (original.api_protocol_config || {}) as Record<string, unknown>;
-      const next = (formData.api_protocol_config || previous) as Record<string, unknown>;
-      for (const [key, label] of [["resolution_prices", "分辨率售价"], ["resolution_cost_prices", "分辨率成本"]]) {
-        const before = (previous[key] || {}) as Record<string, unknown>;
-        const after = (next[key] || {}) as Record<string, unknown>;
-        if ([...new Set([...Object.keys(before), ...Object.keys(after)])].some(resolution =>
-          before[resolution] === undefined || after[resolution] === undefined
-            ? before[resolution] !== after[resolution]
-            : Number(before[resolution]) !== Number(after[resolution]))) details.push(`${label}发生变化`);
-      }
-      return { changed: details.length > 0, details };
-    }
-    const billingFields: Array<{ key: string; label: string; formKey?: string }> = [
-      { key: "cost_price", label: "进货价" },
-      { key: "selling_price", label: "售价" },
-      { key: "cost_per_use", label: "单次成本" },
-      { key: "price_per_use", label: "单次售价" },
-      { key: "input_cost_per_million", label: "输入成本(元/百万Token)" },
-      { key: "output_cost_per_million", label: "输出成本(元/百万Token)" },
-      { key: "cached_cost_per_million", label: "缓存成本(元/百万Token)" },
-      { key: "profit_margin", label: "销售毛利率(%)" },
-    ];
-    const details: string[] = [];
-    for (const { key, label, formKey } of billingFields) {
-      const fk = formKey || key;
-      const oldVal = (original as unknown as Record<string, unknown>)[key];
-      const newVal = formData[fk];
-      if (newVal != null && oldVal != null && Number(newVal) !== Number(oldVal)) {
-        details.push(`${label}: ${oldVal} → ${newVal}`);
-      } else if (newVal != null && oldVal == null) {
-        details.push(`${label}: (空) → ${newVal}`);
-      } else if (newVal == null && oldVal != null) {
-        details.push(`${label}: ${oldVal} → (空)`);
-      }
-    }
-    return { changed: details.length > 0, details };
-  };
-
   // ── 保存模型 ──
   const handleSave = async (formData: Record<string, unknown>) => {
     if (!token || !canManageModels || candidateWriteLock.current || candidateUncertain) return;
     const isEdit = !!formData.id;
 
+    if (!isEdit && formData.model_type === "text") {
+      const warnings = textRateWarnings(formData);
+      if (warnings.length && !confirm(warnings.join("\n") + "\n\n仍要保存此候选配置吗？")) return;
+    }
     // 编辑时检查计费字段变更，需二次确认
     if (isEdit && editingModel) {
       const { changed, details } = checkBillingChange(formData, editingModel);
       if (changed) {
         const confirmed = confirm(
           `⚠️ 计费规则变更确认\n\n` +
-          `以下计费字段发生变更，将影响用户扣费金额：\n\n` +
+          `以下配置发生变化。对话成本单位为元／百万 Token。\n\n` +
           details.map(d => `• ${d}`).join("\n") +
-          `\n\n变更后新提交的任务按新价格计费，已结算记录不受影响。\n确定保存？`
+          `\n\n先保存候选，核对并发布后才影响新任务，已结算记录不变。\n确定保存候选？`
         );
         if (!confirmed) return;
       }
@@ -755,7 +797,10 @@ export default function UnifiedModelsTab({
       setShowDialog(false);
       setEditingModel(null);
       setModelPoolReleaseRefreshKey((value) => value + 1);
-      await loadModels();
+      if (!await loadModels()) {
+        setCandidateNotice({ kind: "staged", receipt, message: modelCandidateSaveMessage(receipt, "候选已保存，当前目录未能刷新。请重读目录，无需重新保存。") });
+        return;
+      }
       onModelsChange?.();
     } catch (error) {
       if (savedReceipt) {
@@ -807,7 +852,7 @@ export default function UnifiedModelsTab({
 
   // ── 保存文案提取单价 ──
   const handleSaveExtractPrice = async () => {
-    if (!token || !canManagePlugins || !canManagePaymentSettings) return;
+    if (!token || !canManagePlugins || !canManagePaymentSettings || !extractBaseline || extractPriceSaving) return;
     const price = Number(extractPrice);
     if (!extractPrice.trim() || !Number.isFinite(price) || price < 0) {
       alert("请输入有效的单价（不能为负数）");
@@ -820,11 +865,15 @@ export default function UnifiedModelsTab({
         headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({ extract_price_per_use: String(price) }),
       });
-      if (res.ok) {
-        alert("文案提取单价保存成功");
-      } else {
-        alert("保存失败");
+      const receipt = await res.json().catch(() => null);
+      if (!res.ok || receipt?.success !== true || receipt.verification !== "database-readback"
+          || !Array.isArray(receipt.verifiedKeys) || !receipt.verifiedKeys.includes("extract_price_per_use")) {
+        alert("单价保存结果未确认，请刷新核对。");
+        return;
       }
+      setExtractPrice(String(price));
+      setExtractBaseline(String(price));
+      alert("文案提取单价已保存并核对。");
     } catch {
       alert("网络错误");
     } finally {
@@ -989,7 +1038,8 @@ export default function UnifiedModelsTab({
         </div>}
         <ModelCatalogRow
           model={m} managed={canManageModels} sorting={canReorderModels}
-          checking={testingModelId === modelId} editingLocked={candidateSaving || candidateUncertain}
+          check={canManageModels ? checks.get(deploymentKey(m)) : undefined}
+          checking={testingModelId === modelId} editingLocked={candidateSaving || candidateUncertain || !!pendingOrderType}
           removing={removing === mt + ":" + modelId} ordering={pendingOrders.length > 0}
           onCheck={() => void checkVideoConnection(modelId)} onEdit={() => handleEdit(m)}
           onDelete={() => void handleDelete(m)}
@@ -1025,7 +1075,7 @@ export default function UnifiedModelsTab({
             <button type="button" aria-label="批量导入与导出" onClick={() => setShowExchange(true)} disabled={candidateSaving || candidateUncertain || pendingOrders.length > 0}><ArrowUpDown />导入导出</button>
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
-                <button type="button" aria-label="更多管理操作" ref={versionsTrigger} disabled={candidateSaving}><Ellipsis /></button>
+                <button type="button" aria-label="更多管理操作" ref={versionsTrigger} disabled={candidateSaving || !!pendingOrderType}><Ellipsis /></button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className={styles.menu} onCloseAutoFocus={event => {
                 if (versionsOpen || pasteOpen || recoveryOpen) event.preventDefault();
@@ -1038,7 +1088,7 @@ export default function UnifiedModelsTab({
                 {activeType === "video" && <DropdownMenuItem onSelect={() => setPasteOpen(true)} disabled={candidateUncertain}>粘贴配置</DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>
-            <button type="button" className={styles.primary} onClick={() => handleAdd(activeType)} disabled={candidateSaving || candidateUncertain}>
+            <button type="button" className={styles.primary} onClick={() => handleAdd(activeType)} disabled={candidateSaving || candidateUncertain || loading || catalogError || !!pendingOrderType}>
               <Plus />添加{tc.label}
             </button>
           </>}
@@ -1114,7 +1164,12 @@ export default function UnifiedModelsTab({
             <DialogDescription className="sr-only">查看模型变更，发布或撤回待处理的版本。</DialogDescription>
             <PlatformConfigurationReleasePanel token={token} kind="model-pool" inDialog
               refreshKey={modelPoolReleaseRefreshKey} focusReleaseId={focusReleaseId}
-              onPublished={() => { setCandidateNotice(null); void loadModels(); onModelsChange?.(); }} />
+              onPublished={async id => {
+                setCandidateNotice(null);
+                const verified = await loadModels(id);
+                onModelsChange?.();
+                return verified;
+              }} />
           </DialogContent>
         </Dialog>
       )}
@@ -1148,6 +1203,7 @@ export default function UnifiedModelsTab({
                   return;
                 }
                 if (voicePoolActive) onVoicePoolChange(false);
+                if (activeType !== type) { setScope(defaultScope); setReviewOnly(false); }
                 setActiveType(type);
               }}>
               <Icon aria-hidden />{label}<span>{typeCounts[type] || 0}</span>
@@ -1195,6 +1251,11 @@ export default function UnifiedModelsTab({
             </div>
           ) : <span>全部{tc.label} · {typeModels.length} 个</span>}
           <div className={styles.viewControls}>
+            {reviewAvailable && <button type="button" data-rate-review="" aria-pressed={reviewOnly}
+              title="查看价差为负、售价等于非零成本、输出成本为零或价格未配齐的模型"
+              onClick={() => setReviewOnly(current => !current)}>
+              待核价 <span>{forReview.length}</span>
+            </button>}
             <button type="button" disabled={Boolean(pendingOrderType)} onClick={() => setShowOrderView(current => !current)}>
               <ListFilter aria-hidden />{showOrderView ? "返回渠道分组" : "调整模型排序"}
             </button>
@@ -1202,6 +1263,12 @@ export default function UnifiedModelsTab({
         </div>
       )}
 
+      {groupedView && !loading && typeModels.length > 0 && <>
+        <ModelFilters models={typeModels} matching={filteredModels.length} filters={scope} onChange={setScope}
+          version={currentVersion} pendingChecks={pendingChecks} refresh={() => void loadModels(undefined, true)}
+          locked={candidateSaving || !!pendingOrderType} />
+        {credentialHealthError && <p role="status" className={styles.readFailure}>{credentialHealthError}，请重新检查。</p>}
+      </>}
       {canManageModels && !isExtractTab && showOrderView && (
         <div data-testid="model-order-save-bar" className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
           orderSaveState === "dirty" ? "border-blue-300 bg-blue-50 text-blue-800"
@@ -1255,7 +1322,8 @@ export default function UnifiedModelsTab({
             </div>
 
             {/* 文案提取单价兼容设置（仅当无插件时显示） */}
-            {singleTextPlugins.length === 0 && canManagePaymentSettings && (
+            {pluginError && <p role="alert" className={styles.readFailure}>插件列表读取失败。<button type="button" onClick={() => void loadPlugins()}>重新读取</button></p>}
+            {!pluginError && !pluginsLoading && singleTextPlugins.length === 0 && canManagePaymentSettings && (
               <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 space-y-3">
                 <div className="flex items-center gap-2">
                   <span className="text-sm">⚠️</span>
@@ -1268,15 +1336,16 @@ export default function UnifiedModelsTab({
                     type="number"
                     step="0.01"
                     min="0"
+                    disabled={!extractBaseline || extractPriceSaving}
                     value={extractPrice}
                     onChange={(e) => setExtractPrice(e.target.value)}
                     className="w-28 px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-lg font-bold text-[var(--foreground)] outline-none focus:border-[var(--primary)] transition"
-                    placeholder="0.02"
+                    placeholder={extractBaseline ? "0.02" : "待核对"}
                   />
                   <span className="text-sm text-[var(--muted-foreground)]">元/次</span>
                   <button
                     onClick={handleSaveExtractPrice}
-                    disabled={extractPriceSaving}
+                    disabled={!extractBaseline || extractPriceSaving}
                     className="ml-auto px-4 py-2 rounded-lg bg-teal-600 text-white font-bold hover:bg-teal-700 transition disabled:opacity-50"
                   >
                     {extractPriceSaving ? "保存中..." : "保存单价"}
@@ -1501,6 +1570,11 @@ export default function UnifiedModelsTab({
           </svg>
           加载中...
         </div>
+      ) : catalogError ? (
+        <div className={styles.readFailure} role="alert">
+          当前模型目录读取失败，请重新读取后核对配置。
+          <button type="button" onClick={() => void loadModels()}>重读目录</button>
+        </div>
       ) : !hasVisibleModels && typeModels.length > 0 ? (
         <div className="rounded-xl border border-dashed border-[var(--border)] px-4 py-10 text-center text-sm text-[var(--muted-foreground)]">
           <p>当前筛选下没有匹配的{tc.label}</p>
@@ -1509,6 +1583,8 @@ export default function UnifiedModelsTab({
             className="mt-2 rounded px-2 py-1 text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
             onClick={() => {
               setSearchQuery("");
+              setReviewOnly(false);
+              setScope(defaultScope);
               setChannelByType((current) => ({ ...current, [activeType]: "all" }));
             }}
           >
@@ -1552,8 +1628,13 @@ export default function UnifiedModelsTab({
           )}
         </div>
       ) : (
-        <div className={styles.list}>
+        <div className={canManageModels ? styles.list : styles.readList}>
+          {!canManageModels && <div className={styles.readHeader}>
+            <span role="status">{tc.label} · {filteredModels.length} 项{query ? "匹配" : ""}</span>
+            <span>计费方式与售价</span>
+          </div>}
           {/* ── 封面工作流插件选择器（仅绘图模型Tab显示） ── */}
+          {canManagePlugins && activeType === "drawing" && pluginError && <p role="alert" className={styles.readFailure}>插件列表读取失败。<button type="button" onClick={() => void loadPlugins()}>重新读取</button></p>}
           {canManagePlugins && activeType === "drawing" && coverPlugins.length > 0 && (
             <div className="rounded-xl border border-purple-500/20 bg-purple-500/5 p-4 space-y-3">
               <div className="flex items-center gap-2">

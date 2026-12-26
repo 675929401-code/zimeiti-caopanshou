@@ -39,6 +39,10 @@
   box-shadow: 0 14px 44px -8px #101f3f26, 0 3px 10px #1525450a;
   transform-origin: var(--radix-dropdown-menu-content-transform-origin);
 }
+.menu[data-square-account][data-side="top"] {
+  width: min(var(--radix-dropdown-menu-trigger-width), var(--radix-dropdown-menu-content-available-width));
+  --account-offset: 0 7px;
+}
 .menu[data-square-account] [data-slot="dropdown-menu-item"] {
   min-height: 40px;
   font-size: 14px;
@@ -57,5 +61,5 @@
 @media (prefers-reduced-motion:reduce) {
   .menu[data-square-account] { animation: none !important; }
 }
-@keyframes accountEnter { from { transform: translateX(-7px) scale(.975); opacity: 0; } }
-@keyframes accountExit { to { transform: translateX(-4px) scale(.985); opacity: 0; } }
+@keyframes accountEnter { from { translate: var(--account-offset, -7px 0); scale: .975; opacity: 0; } }
+@keyframes accountExit { to { translate: var(--account-offset, -4px 0); scale: .985; opacity: 0; } }

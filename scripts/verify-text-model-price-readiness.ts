@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { calculateCredits, type BillingConfig } from "@/lib/billing";
 import { readChatTokenUsage } from "@/lib/reported-token-usage";
-import { resolveSelectedModelBillingConfig } from "@/lib/llm-billing";
+import { buildPublicTransactionBillingExplanation } from "@/lib/public-billing-explanation";
+import { quoteLlmStreamReservation } from "@/lib/llm-credit-reservation";
+import { buildSelectedModelBillingSnapshot, resolveSelectedModelBillingConfig } from "@/lib/llm-billing";
 import { buildMangaAgentModelCatalog } from "@/lib/manga-agent-model-policy";
 import { containsForbiddenPublicModelKey, toPublicModelDto } from "@/lib/public-model-dto";
 import {
@@ -55,6 +57,38 @@ const readyModel: Record<string, unknown> = {
   api_endpoint: "https://provider-private.invalid/v1",
 };
 
+const longRates = { minPromptTokens: 272_000, inputCostPerMillion: 10, outputCostPerMillion: 37.5,
+  cachedCostPerMillion: 0.5, cacheWriteCostPerMillion: 12.5 };
+const tierModel = { ...readyModel, input_cost_per_million: 5, output_cost_per_million: 25,
+  cached_cost_per_million: 0.25, profit_margin: 100 / 6, token_rounding_unit: 0,
+  api_protocol_config: { cache_write_cost_per_million: 6.25, long_context_pricing: { ...longRates } } };
+const tierSnapshot = buildSelectedModelBillingSnapshot("pm_fixture", tierModel, globalBilling)!;
+assert.deepEqual(tierSnapshot.priceSnapshot.longContextPricing, longRates);
+tierModel.api_protocol_config.long_context_pricing.inputCostPerMillion = 999;
+for (const total of [271_999, 272_000, 272_001]) {
+  const high = total >= longRates.minPromptTokens;
+  const cached = 200_000, write = 60_000, output = 40_000;
+  const cost = ((total - cached - write) * (high ? 10 : 5) + output * (high ? 37.5 : 25)
+    + cached * (high ? 0.5 : 0.25) + write * (high ? 12.5 : 6.25)) / 1_000_000;
+  const charge = calculateCredits(tierSnapshot.config, total, output, cached, 0, write);
+  assert.ok(Math.abs(charge.actualCostRmb - cost) < 1e-8);
+  assert.equal(charge.creditsCharged, Math.ceil(cost * 6000 - 1e-8) / 100);
+  const history = buildPublicTransactionBillingExplanation({ price_snapshot: tierSnapshot.priceSnapshot, prompt_tokens: total }, "credits");
+  assert.equal(history.status, "snapshot");
+  assert.ok(history.message.includes(high ? "长上下文档" : "标准档"));
+  assert.ok(!JSON.stringify(history).includes("inputCostPerMillion"));
+}
+for (const bad of [null, {}, { ...longRates, minPromptTokens: 0 }, { ...longRates, minPromptTokens: 1.5 },
+  { ...longRates, cacheWriteCostPerMillion: NaN }, { ...longRates, outputCostPerMillion: -1 },
+  { ...longRates, cachedCostPerMillion: 11 }, { ...longRates, field: true }]) {
+  assert.equal(inspectTextModelPricing({ ...tierModel, api_protocol_config: { long_context_pricing: bad } }).priceReady, false);
+}
+for (const size of [4, 272_000]) {
+  const reserve = quoteLlmStreamReservation({ model: "test", max_tokens: 32,
+    messages: [{ role: "user", content: "x".repeat(size) }] }, tierSnapshot.config, 1)!;
+  const worst = calculateCredits(tierSnapshot.config, reserve.inputBudget, 32, 0, 0, reserve.inputBudget);
+  assert.equal(reserve.amount, worst.creditsCharged);
+}
 const readiness = inspectTextModelPricing(readyModel);
 assert.equal(readiness.priceReady, true, "explicit zero costs and zero margin are valid model-owned prices");
 assert.deepEqual(resolveSelectedModelBillingConfig(readyModel, globalBilling), {
@@ -196,6 +230,7 @@ console.log(JSON.stringify({
   networkCalls: 0,
   databaseWrites: 0,
   checks: {
+    contextTierThresholdsAndCacheReservations: "passed",
     explicitModelPriceRequired: "passed",
     noGlobalPriceInheritance: "passed",
     publicCatalogReadinessAndRedaction: "passed",

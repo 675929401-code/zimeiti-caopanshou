@@ -1,15 +1,16 @@
 "use client";
 
-import { Suspense, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CircleUserRound } from "lucide-react";
 import { useMemberPermissions } from "./member-permission-boundary";
+import { observeWorkspaceMenu } from "./observe-workspace-menu";
 import { usePublishedMenu } from "./square-navigation";
 import { usePlatformBranding, platformBrandLogoUrl, handlePlatformBrandLogoError } from "@/hooks/use-platform-branding";
 import { useApp } from "@/contexts/app-context";
 import { featurePermissionForPath } from "@/lib/member-permissions";
 import type { MarketplaceNavigationEntry } from "@/lib/marketplace-navigation-version";
-import { applicationLinks, useRailPreferences, type AppLink } from "./application-links";
+import { applicationLinks, type AppLink } from "./application-links";
 import { shortcutLinks, useApplicationShortcuts } from "./application-shortcuts";
 import { workspaceHref } from "./workspace-route";
 import { ApplicationRail } from "./application-rail";
@@ -40,7 +41,7 @@ function MainFrame({ children, pathname }: Frame) {
     return { userId: snapshot.userId, entries: menu.entries.filter(entry => allowed.has(entry.featureKey)) };
   }, [auth.token, auth.isAuthenticated, auth.user, status, snapshot, menu]);
   return <WorkspaceFrame pathname={pathname} currentMenu={verified} scope={navigationMenu} failed={failed || status === "error"}
-    reload={status === "error" ? refresh : reload} account={<SidebarAccount square authority={authority}/>}>{children}</WorkspaceFrame>;
+    reload={status === "error" ? refresh : reload} account={<SidebarAccount square expanded={false} authority={authority}/>}>{children}</WorkspaceFrame>;
 }
 
 // Direct publishing visits run without AppProvider. Never bootstrap chats or wallet listeners here.
@@ -52,37 +53,15 @@ function PublishingFrame(props: Frame) {
   const [menu, setMenu] = useState<Menu>();
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    let controller: AbortController | undefined;
-    const refresh = async () => {
-      controller?.abort();
-      controller = new AbortController();
-      const { signal } = controller;
-      try {
-        const credential = localStorage.getItem("auth_token");
-        if (!credential) throw Error();
-        const response = await fetch("/api/marketplace-navigation?surface=rail", {
-          cache: "no-store", headers: { Authorization: "Bearer " + credential }, signal,
-        });
-        const result = response.ok && await response.json();
-        if (!result?.userId || !Array.isArray(result.entries)) throw Error();
-        if (!signal.aborted) { setMenu(result); setFailed(false); }
-      } catch {
-        if (!signal.aborted) { setMenu(undefined); setFailed(true); }
-      }
-    };
-    const sync = (event: StorageEvent) => {
-      if (event.key === "auth_token" || !event.key) { setMenu(undefined); void refresh(); }
-    };
-    void refresh();
-    window.addEventListener("focus", refresh);
-    window.addEventListener("storage", sync);
-    return () => {
-      controller?.abort();
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener("storage", sync);
-    };
-  }, [retry]);
+  useEffect(() => observeWorkspaceMenu({
+    surface: "rail",
+    credential: () => localStorage.getItem("auth_token"),
+    reset: () => setMenu(undefined),
+    publish: data => {
+      setMenu(data?.userId ? { userId: data.userId, entries: data.entries } : undefined);
+      setFailed(!data?.userId);
+    },
+  }), [retry]);
   return <WorkspaceFrame {...props} currentMenu={menu} failed={failed} reload={() => setRetry(n => n + 1)}
     account={<a className="wb-profile" href="/profile" title="个人中心">
       <CircleUserRound size={22}/><span>个人中心</span></a>}/>;
@@ -102,40 +81,13 @@ function WorkspaceBrand() {
 function WorkspaceFrame({ children, pathname, currentMenu, scope, account, failed, reload }: Frame & {
   currentMenu?: Menu; scope?: object; account: ReactNode; failed: boolean; reload: () => void;
 }) {
-  const [overlay, setOverlay] = useState(false);
-  const [temporary, setTemporary] = useState(false);
   const router = useRouter();
-  const { prefs, update } = useRailPreferences(currentMenu ? "square.v1." + currentMenu.userId : "");
   const allowed = useMemo(() => new Set<string>(currentMenu?.entries.map(e => e.featureKey)), [currentMenu]);
   const { visibleShortcuts } = useApplicationShortcuts(allowed, !!currentMenu, scope);
   const items = useMemo(() => applicationLinks(currentMenu?.entries || [], allowed, shortcutLinks(visibleShortcuts)),
     [currentMenu, allowed, visibleShortcuts]);
-  useLayoutEffect(() => {
-    const screen = window.matchMedia("(max-width: 1199px)");
-    const sync = () => { setOverlay(screen.matches); setTemporary(false); };
-    sync();
-    screen.addEventListener("change", sync);
-    return () => screen.removeEventListener("change", sync);
-  }, [pathname]);
-  useEffect(() => {
-    if (!temporary) return;
-    const close = (event: Event) => {
-      if (event.target instanceof Element && !event.target.closest(".sq-apps,.sq-account,[role=menu]")) setTemporary(false);
-    };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setTemporary(false); };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("focusin", close);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("focusin", close);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [temporary]);
 
-  const expanded = overlay ? temporary : prefs.expanded;
   function go(item: AppLink) {
-    setTemporary(false);
     if (item.external) window.open(item.route, "_blank", "noopener,noreferrer");
     else if (pathname === "/tools" && item.route.startsWith("/tools?tab=")) {
       // Same workspace, same mounted editors. Let Next's native history bridge
@@ -143,15 +95,14 @@ function WorkspaceFrame({ children, pathname, currentMenu, scope, account, faile
       if (item.route !== location.pathname + location.search) history.pushState(null, "", item.route);
     } else if (item.route !== pathname) router.push(workspaceHref(item.route));
   }
-  return <div className="workbench-nav" data-expanded={expanded || undefined} data-page={pathname}>
+  return <div className="workbench-nav" data-page={pathname}>
     <WorkspaceBrand/>
     <Suspense fallback={null}>
       <RouteRail pathname={pathname} square={{
-        items, go, prefs: { expanded }, failed, reload,
-        update: change => overlay ? setTemporary(change.expanded) : update(change),
+        items, go, expanded: false, failed, reload,
       }}/>
     </Suspense>
-    <div className="sq-account" data-rail={!expanded || undefined}>{account}</div>
+    <div className="sq-account" data-rail>{account}</div>
     <div className="wb-stage">{children}</div>
   </div>;
 }

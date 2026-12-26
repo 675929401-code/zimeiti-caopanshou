@@ -1,3 +1,4 @@
+import * as depthDirection from '../src/commerce/shared/depth-direction';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
@@ -37,6 +38,7 @@ function asset(id:string){
 }
 const files=(key:string)=>readFileSync('src/commerce/server/'+key+'.ts','utf8');
 const modules:Record<string,unknown>={
+ 'depth-direction':depthDirection,
  'node:crypto':crypto,'depth-video-clone-schema':schema,'video-reference-capabilities':capability,
  'prequote-model-selection':selection,
  'operation-routing':{operationFor:()=>({id:schema.DEPTH_PURPOSE,modelId:model.id,promptId:'prompt'}),resolveOperation:()=>({modelId:model.id})},
@@ -71,6 +73,7 @@ const end=preprocess.indexOf('\n}',start);
 assert(start>0&&end>start);
 const depthOwnedBytes=async(_owner:string,id:string)=>({asset:asset(id)});
 const media=isolated<typeof import('../src/commerce/server/depth-video-preprocess')>(preprocess.slice(start,end+2),{
+ numberedDepthImages:depthDirection.numberedDepthImages,
  depthOwnedBytes,ensureDepthClipReference:async()=>'https://example.invalid/source.mp4',
  ensureProviderReference:async(item:{id:string})=>{uploads.push(item.id);return {providerReferenceUrl:'https://example.invalid/'+item.id};},
 });

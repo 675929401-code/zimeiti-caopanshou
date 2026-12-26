@@ -48,6 +48,14 @@ const modules = [...navigationMatch[1].matchAll(
   tabs: [...match[3].matchAll(/"([^"]+)"/gu)].map((tabMatch) => tabMatch[1]),
 }));
 const mappedTabs = modules.flatMap((module) => module.tabs);
+const layoutSource = fs.readFileSync(path.join(projectRoot, "src/app/admin/admin-panel-layout.ts"), "utf8");
+const layouts = [...layoutSource.matchAll(/^  "?([\w-]+)"?: "(overview|directory|ledger|settings|editor)",/gmu)];
+assert.equal(layouts.length, validTabs.length);
+assert.deepEqual(new Set(layouts.map(match => match[1])), new Set(validTabs), "每个栏目必须指定且只指定一种布局");
+assert.match(source, /<AdminPanel tab=\{activeTab\}/u);
+for (const panel of ["cami", "offline-payments", "member-revenue", "coze-import", "aiweb-import"]) {
+  assert.ok(source.includes('dynamic(() => import("./' + panel + '-tab")'), panel + " 应按需加载");
+}
 
 assert.equal(validTabs.length, 26, "当前后台必须登记 26 个 tab");
 assert.equal(new Set(validTabs).size, 26, "VALID_TABS 不能包含重复项");

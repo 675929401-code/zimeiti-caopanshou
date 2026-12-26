@@ -18,12 +18,19 @@ class CatalogMemory {
   filter(category: string, query: string) { this.position = { category, query, top: 0 }; }
 }
 
-export function useDesktopHome(owner?: string) {
+// The navigation slot is replaced on logout, account switch or a new grant.
+// Keep the reading position across client-side routes only, never on disk.
+const catalogPositions = new WeakMap<object, CatalogMemory>();
+
+export function useDesktopHome(owner: string | undefined, slot: object) {
   const [choice, setChoice] = useState<{ owner: string; layout: HomeLayout }>();
-  // Search terms and scroll position live only within this page and account.
-  const memory = useMemo(() => new CatalogMemory(owner), [owner]);
+  const memory = useMemo(() => {
+    const saved = catalogPositions.get(slot);
+    return saved && saved.owner === owner ? saved : new CatalogMemory(owner);
+  }, [owner, slot]);
   useEffect(() => {
     if (!owner) return;
+    catalogPositions.set(slot, memory);
     const key = "desktop.home." + owner;
     let layout = requestedHome();
     try {
@@ -31,10 +38,12 @@ export function useDesktopHome(owner?: string) {
       else layout = validHome(sessionStorage.getItem(key)) ?? validHome(localStorage.getItem(key));
     } catch {}
     setChoice({ owner, layout: layout ?? "studio" });
-  }, [owner]);
-  if (!owner || choice?.owner !== owner) return;
+  }, [owner, memory, slot]);
+  // The desktop shell must be available on the first authenticated render.
+  // Waiting for storage here would mount and measure the legacy gallery first.
+  if (!owner) return;
   return {
-    layout: choice.layout, memory,
+    layout: choice?.owner === owner ? choice.layout : "studio" as const, memory,
     select(layout: HomeLayout) {
       setChoice({ owner, layout });
       try { sessionStorage.setItem("desktop.home." + owner, layout); } catch {}

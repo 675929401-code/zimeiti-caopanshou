@@ -134,12 +134,13 @@ checks.push('student-own-ledger-isolated-public-projection-extra-field-canary-an
 const snapshot = result.body.transactions[0];
 assert.equal(snapshot.balance_after, 0); assert.equal(snapshot.amount, -4.64); assert.equal(snapshot.description, '通用 描述');
 assert.deepEqual(snapshot.metadata, { agent_name: '公开智能体', prompt_tokens: 1200, completion_tokens: 300, cached_tokens: 200,
-  total_tokens: 1500, credits_charged: 4.64, sell_price_rmb: 0.0928, selling_price: 0.0928, public_model_id: publicModelId });
+  total_tokens: 1500, credits_charged: 4.64, public_model_id: publicModelId });
 assert.equal(snapshot.billingExplanation.status, 'snapshot'); assert.equal(snapshot.billingExplanation.walletLink.status, 'linked');
-assert.deepEqual([snapshot.billingExplanation.price.inputCreditsPerMillion, snapshot.billingExplanation.price.outputCreditsPerMillion, snapshot.billingExplanation.price.cachedCreditsPerMillion], [1000, 2000, 200]);
-assert.equal(snapshot.billingExplanation.price.tokenRoundingUnit, 0); assert.equal(snapshot.billingExplanation.price.creditsPerYuan, 50);
-assert.equal(snapshot.billingExplanation.baseFeeCredits, 3);
-checks.push('actual-selected-model-snapshot-cache-rates-explicit-zero-rounding-and-zero-balance');
+assert.match(snapshot.billingExplanation.message, /Token 不取整/u);
+for (const key of ["price", "baseFeeCredits", "selling_price", "sell_price_rmb"]) {
+  assert.equal(key in snapshot.billingExplanation || key in snapshot.metadata, false);
+}
+checks.push('actual-selected-model-snapshot-zero-rounding-zero-balance-private-rates-omitted');
 
 const legacy = result.body.transactions[1], invalid = result.body.transactions[2], recharge = result.body.transactions[3];
 assert.equal(legacy.balance_after, '0'); assert.equal(legacy.metadata.prompt_tokens, 0); assert.equal(legacy.description, '积分消耗');

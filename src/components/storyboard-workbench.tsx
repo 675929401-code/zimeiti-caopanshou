@@ -1,5 +1,5 @@
 "use client";
-import { Search as ModelSearchIcon } from "lucide-react";
+import { ModelEmpty, ModelFavoriteFilter, ModelSearch, ModelStar, useModelFavorites } from "./model-favorites";
 import { StoryboardInspector } from "./storyboard-inspector";
 import { continuityPrompt, planShot, runShotBatch, sourceStillCurrent, storyboardCastIssue, type ShotContinuity, type ShotSource } from "@/lib/storyboard-smart-continuity";
 import { resolveAiVideoInputAspectRatio } from "@/lib/ai-video-page-capabilities";
@@ -47,7 +47,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TicketedVideo, MediaLightbox, type PreviewMedia } from "@/components/storyboard-media-preview";
 import { StoryboardFrameImage } from "@/components/storyboard-frame-image";
 import { requestVideoAccessUrl } from "@/lib/storyboard-video-access";
@@ -7885,12 +7885,16 @@ function UserStoryboardWorkbench({
   const [imageModelIndicator, setImageModelIndicator] = useState<{ top: number; height: number } | null>(null);
   const [modelQuery, setModelQuery] = useState("");
   const [modelFilter, setModelFilter] = useState<StoryboardVideoFilter>("all");
-  const displayedVideoIds = useMemo(() => new Set(videoModels.filter(model => storyboardVideoFitsFilter(
+  const imageStars = useModelFavorites("image", userId, imageModels);
+  const videoStars = useModelFavorites("video", userId, videoModels);
+  const imageFilter = imageStars.filter, videoFilter = videoStars.filter;
+  const displayedVideoIds = useMemo(() => new Set(videoModels.filter(model => (!videoFilter || videoFilter.has(model.id)) && storyboardVideoFitsFilter(
     model, modelFilter, modelQuery,
     [publicModelName(model), compactVideoModelName(model), modelChannelCode(model) ? "渠道" + modelChannelCode(model) : "",
       ...model.resolutionOptions, ...Object.values(model.resolutionLabels || {})].join(" "),
-  )).map(model => model.id)), [videoModels, modelFilter, modelQuery]);
-  const filteredVideoList = modelFilter !== "all" || Boolean(modelQuery.trim());
+  )).map(model => model.id)), [videoModels, modelFilter, modelQuery, videoFilter]);
+  const filteredVideoList = videoStars.only || modelFilter !== "all" || Boolean(modelQuery.trim());
+  const resetVideoFilters = () => { videoStars.setOnly(false); setModelFilter("all"); setModelQuery(""); };
   const [videoModelIndicator, setVideoModelIndicator] = useState<{ top: number; height: number } | null>(null);
   useEffect(() => {
     const measure = (list: HTMLDivElement | null) => {
@@ -7902,14 +7906,14 @@ function UserStoryboardWorkbench({
       setVideoModelIndicator(measure(videoModelListRef.current));
     });
     return () => cancelAnimationFrame(frame);
-  }, [run.imageModelId, run.videoModelId, imageModels.length, displayedVideoIds, projectContext, view, imagePickerOpen]);
+  }, [run.imageModelId, run.videoModelId, imageModels.length, imageFilter, displayedVideoIds, projectContext, view, imagePickerOpen]);
 
   useEffect(() => {
     const list = videoModelListRef.current;
     if (!list) return;
     const active = list.querySelector<HTMLButtonElement>("button.is-active");
     list.scrollTop = active && !filteredVideoList ? Math.max(0, active.offsetTop - list.clientHeight / 2 + active.offsetHeight / 2) : 0;
-  }, [displayedVideoIds, filteredVideoList, projectContext, view, imagePickerOpen]);
+  }, [modelQuery, modelFilter, filteredVideoList, videoStars.only, videoModels.length, projectContext, view, imagePickerOpen]);
 
   const referenceCreation = (<>
     <StoryboardVisualAssetsDrawer legacyTurnaround={run.directorIntake?.phase === "assets"} open={true} onOpenChange={() => undefined} presentation={view === "visual-assets" ? "page" : "inline"} canGenerate={projectContext === "ready" && !navigating} canApply={projectContext === "ready" && !referenceOnly && !navigating && (!requestedSlotId || Boolean(run.visualAssetWorkspace?.drafts.some(draft => draft.planId === requestedSlotId) || run.visualAssetPlan?.assets.some(asset => asset.id === requestedSlotId)))} targetSlotId={requestedSlotId}
@@ -7961,10 +7965,13 @@ function UserStoryboardWorkbench({
   const imageControls = (
     <div className="sbw-control-group is-image">
       <span className="sbw-control-tag">{run.directorIntake?.phase === "assets" ? "三视图比例" : compactEditor ? "画幅" : "分镜图比例"}</span>
-      <div className="sbw-ratio-control" aria-label="图片比例">
+      <div className="sbw-ratio-control" role="group" aria-label="图片比例">
         {WORKBENCH_RATIOS.map((value) => {
           const disabled = imageSettingsLocked || !activeImageRatioOptions.includes(value);
-          return <button key={value} type="button" aria-pressed={activeImageRatio === value} disabled={disabled} title={disabled ? "当前图片模型不支持此比例" : `图片比例 ${value}`} className={activeImageRatio === value ? "is-active" : ""} onClick={() => { imagePreference.current = { id: run.id, ratio: value }; patchRun({ imageRatio: value }); }}>{value}</button>;
+          return <button key={value} type="button" data-ratio={value} aria-pressed={activeImageRatio === value} disabled={disabled}
+            title={imageSettingsLocked ? "当前生图设置已锁定" : disabled ? "当前图片模型不支持此比例" : `图片比例 ${value}`}
+            className={activeImageRatio === value ? "is-active" : ""}
+            onClick={() => { imagePreference.current = { id: run.id, ratio: value }; patchRun({ imageRatio: value }); }}>{value}</button>;
         })}
       </div>
       {compactEditor && <span className="sbi-label">清晰度</span>}
@@ -7988,8 +7995,14 @@ function UserStoryboardWorkbench({
   const videoControls = (
     <div className="sbw-control-group is-video">
       {!compactEditor && <span className="sbw-control-tag">视频比例</span>}
-      <div className="sbw-ratio-control" aria-label="视频比例">
-        {WORKBENCH_RATIOS.map(value => <button key={value} type="button" aria-pressed={run.ratio === value} disabled={Boolean(batchMode) || activeVideoModel?.generationReady === false || preferredVideoPresetActive || !activeVideoRatioOptions.includes(value)} title={preferredVideoPresetActive ? `当前预设视频比例 ${run.videoContract!.ratio}` : `视频比例 ${value}`} className={run.ratio === value ? "is-active" : ""} onClick={() => { videoPreference.current = { id: run.id, ratio: value, duration: videoPreference.current?.id === run.id ? videoPreference.current.duration : run.videoDuration }; patchRun({ ratio: value }); }}>{value}</button>)}
+      <div className="sbw-ratio-control" role="group" aria-label="视频比例">
+        {WORKBENCH_RATIOS.map(value => <button key={value} type="button" data-ratio={value} aria-pressed={run.ratio === value}
+          disabled={Boolean(batchMode) || activeVideoModel?.generationReady === false || preferredVideoPresetActive || !activeVideoRatioOptions.includes(value)}
+          title={preferredVideoPresetActive ? `当前预设视频比例 ${run.videoContract!.ratio}` : !activeVideoRatioOptions.includes(value) ? "当前视频模型不支持此比例" : `视频比例 ${value}`}
+          className={run.ratio === value ? "is-active" : ""} onClick={() => {
+            videoPreference.current = { id: run.id, ratio: value, duration: videoPreference.current?.id === run.id ? videoPreference.current.duration : run.videoDuration };
+            patchRun({ ratio: value });
+          }}>{value}</button>)}
       </div>
       {compactEditor && <span className="sbi-label">清晰度</span>}
       <select className="sbw-resolution-select" aria-label="视频分辨率" value={activeVideoResolution} disabled={Boolean(batchMode) || activeVideoModel?.generationReady === false || preferredVideoPresetActive || (activeVideoModel?.resolutionOptions.length || 0) <= 1} title={activeVideoModel?.resolutionOptions.length ? videoResolutionDisplayLabel(activeVideoModel, activeVideoResolution) : "清晰度由模型自动确定"} onChange={(event) => patchRun({ videoResolution: event.target.value })}>
@@ -8101,7 +8114,10 @@ function UserStoryboardWorkbench({
             }}
           />}
           <section hidden={compactEditor && !imagePickerOpen} className="sbw-model-section sbw-image-model-section" aria-label="生图模型">
-            <header><span>生图模型</span><small className="sbw-model-hint">{imageModelCatalogState === "loading" && imageModels.length === 0 ? "读取中" : `${imageModels.length} 个模型 · ${selectableImageModelCount} 个可选`}</small></header>
+            <header><span>生图模型</span>
+              <small className="sbw-model-hint" title={`${imageModels.length} 个模型 · ${selectableImageModelCount} 个可选`}>{imageModelCatalogState === "loading" && !imageModels.length ? "读取中" : `${selectableImageModelCount} 个可选`}</small>
+              {!!imageModels.length && <ModelFavoriteFilter favorites={imageStars}/>}
+            </header>
             {imageModelCatalogState === "loading" && imageModels.length === 0 && (
               <p className="sbw-model-catalog-state" role="status"><Loader2 className="animate-spin" />正在读取可用生图模型…</p>
             )}
@@ -8112,11 +8128,14 @@ function UserStoryboardWorkbench({
               <div className="sbw-model-catalog-state"><span>当前暂无已配置生图模型</span><button type="button" onClick={() => setModelCatalogReloadKey((value) => value + 1)}><RotateCcw />重新加载</button></div>
             )}
             {run.imageModelId && !activeImageModel && <p role="status">原生图模型当前不可选，请手动选择。</p>}
+            {imageFilter && !!imageModels.length && !imageStars.count && <ModelEmpty favorites={imageStars} reset={() => imageStars.setOnly(false)}/>}
             <div className="sbw-model-list sbw-image-model-list" ref={imageModelListRef}>
               {imageModelIndicator && <span className="sbw-model-indicator" aria-hidden="true" style={{ height: imageModelIndicator.height, transform: `translateY(${imageModelIndicator.top}px)` }} />}
               {imageModels.map((model) => {
+                if (imageFilter && !imageFilter.has(model.id)) return null;
                 const capabilities = getImageModelCapabilities(model);
                 const displayName = storyboardImageModelName(model);
+                const channelCode = compactEditor ? modelChannelCode(model) : "";
                 const modelLimit = capabilities.supportsReferenceInput ? Math.min(MAX_REFERENCES, capabilities.maxReferenceImages) : 0;
                 const imageUse = !modelLimit ? "仅文本生图" : [
                   "参考图 ≤ " + modelLimit + " 张",
@@ -8131,8 +8150,8 @@ function UserStoryboardWorkbench({
                   ? capabilities.resolutionOptions.join("/")
                   : preferredResolution;
                 return (
+                  <Fragment key={model.id}>
                   <button
-                    key={model.id}
                     type="button"
                     disabled={Boolean(selectionIssue) || imageSettingsLocked}
                     data-model-brand={brand}
@@ -8156,9 +8175,10 @@ function UserStoryboardWorkbench({
                     />
                     <span className="sbw-model-copy">
                       <strong title={displayName}>
-                        <span className="sbw-model-name">{displayName}</span>
+                        <span className="sbw-model-name">{channelCode ? storyboardImageModelName(model, false) : displayName}</span>
                       </strong>
                       <small className="sbw-model-meta" title={`默认 ${capabilities.defaultResolution} · ${capabilities.referenceCapabilityLabel}`}>
+                        {channelCode && <span className="sbw-model-channel">渠道{channelCode}</span>}
                         <span className="sbw-model-tier" title={`支持 ${resolutionSummary}`}>{preferredResolution}</span>
                         <span className="sbw-model-price" title={capabilities.resolutionOptions.map(res => res + " · " + unitPriceLabel(model.priceReady, storyboardImagePrice(model, res), "次")).join("，") + (model.referenceImageUnitPrice ? " · 参考图另计 ¥" + model.referenceImageUnitPrice + "/张" : "")}>{unitPriceLabel(model.priceReady, storyboardImagePrice(model, preferredResolution), "次")}</span>
                         {!compactEditor && <span className="sbw-model-cap">{capabilities.referenceCapabilityLabel}</span>}
@@ -8189,13 +8209,17 @@ function UserStoryboardWorkbench({
                       )}
                     </span>
                   </button>
+                  <ModelStar favorites={imageStars} id={model.id} name={displayName}/>
+                  </Fragment>
                 );
               })}
             </div>
           </section>
 
           <section hidden={compactEditor && imagePickerOpen} className="sbw-model-section sbw-video-model-section" aria-label="视频模型">
-            <header><span>视频模型</span><small className="sbw-model-hint" title={videoModels.length ? videoCatalogSummary : undefined}>{videoCatalogHint}</small></header>
+            <header><span>视频模型</span><small className="sbw-model-hint" title={videoModels.length ? videoCatalogSummary : undefined}>{videoCatalogHint}</small>
+              {!!videoModels.length && <ModelFavoriteFilter favorites={videoStars}/>}
+            </header>
             {videoModelCatalogState === "loading" && videoModels.length === 0 && (
               <p className="sbw-model-catalog-state" role="status"><Loader2 className="animate-spin" />正在读取可用视频模型…</p>
             )}
@@ -8207,21 +8231,16 @@ function UserStoryboardWorkbench({
             )}
             {run.videoModelId && !activeVideoModel && <p role="status">原视频模型当前不可选，请手动选择。</p>}
             {!!videoModels.length && <div className="sbw-video-picker">
-              <label className="sbw-model-search">
-                <ModelSearchIcon size={14} aria-hidden="true" />
-                <input type="search" aria-label="搜索视频模型或渠道" placeholder="搜索型号、渠道或画质" value={modelQuery}
-                  onChange={e => setModelQuery(e.currentTarget.value)} />
-              </label>
+              <ModelSearch label="搜索视频模型或渠道" placeholder="搜索型号、渠道或画质" value={modelQuery} onChange={setModelQuery}/>
               <div className="sbw-filter-options" role="group" aria-label="筛选视频模型">
                 {([["all", "全部"], ["image", "图生视频"], ["second", "按秒图生"]] as const).map(([value, text]) =>
                   <button key={value} type="button" aria-pressed={modelFilter === value}
                     onClick={() => setModelFilter(value)}>{text}</button>)}
               </div>
-              {filteredVideoList && activeVideoModel && !displayedVideoIds.has(activeVideoModel.id) &&
+              {filteredVideoList && displayedVideoIds.size > 0 && activeVideoModel && !displayedVideoIds.has(activeVideoModel.id) &&
                 <button className="sbw-reveal-selection" type="button" title={publicModelName(activeVideoModel)}
-                  onClick={() => { setModelFilter("all"); setModelQuery(""); }}>仍选用 {compactVideoModelName(activeVideoModel)} · 查看</button>}
-              {displayedVideoIds.size === 0 && <div role="status" className="sbw-filter-empty">未找到匹配型号
-                <button type="button" onClick={() => { setModelFilter("all"); setModelQuery(""); }}>清除筛选</button></div>}
+                  onClick={resetVideoFilters}>仍选用 {compactVideoModelName(activeVideoModel)} · 查看</button>}
+              {displayedVideoIds.size === 0 && <ModelEmpty favorites={videoStars} reset={resetVideoFilters}/>}
             </div>}
             <div className="sbw-model-list sbw-video-model-list" ref={videoModelListRef}>
               {videoModelIndicator && <span className="sbw-model-indicator" aria-hidden="true" style={{ height: videoModelIndicator.height, transform: `translateY(${videoModelIndicator.top}px)` }} />}
@@ -8243,8 +8262,8 @@ function UserStoryboardWorkbench({
                 const inputLabel = selectionIssue || (!isStoryboardImageWorkflow(model)
                   ? "仅文字 · 不使用分镜图" : "使用本段分镜图 · " + selectionTarget.duration + " 秒");
                 return (
+                  <Fragment key={model.id}>
                   <button
-                    key={model.id}
                     type="button"
                     disabled={videoLocked || Boolean(selectionIssue)}
                     data-model-brand={brand}
@@ -8336,6 +8355,8 @@ function UserStoryboardWorkbench({
                       )}
                     </span>
                   </button>
+                  <ModelStar favorites={videoStars} id={model.id} name={fullDisplayName}/>
+                  </Fragment>
                 );
               })}
             </div>

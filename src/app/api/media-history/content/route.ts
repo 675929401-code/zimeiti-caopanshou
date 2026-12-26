@@ -49,6 +49,26 @@ function safeFileName(value: unknown, index: number): string {
   return cleaned.slice(0, 160) || `image-${index + 1}.png`;
 }
 
+// A listing reads only a small derivative after the same ownership check as
+// the original. Never replace a full download or a publishing input with it.
+async function imageTile(request: NextRequest, bytes: Uint8Array) {
+  if (request.nextUrl.searchParams.get("thumbnail") !== "studio" ||
+      request.nextUrl.searchParams.get("download") === "1") return null;
+  try {
+    const { default: sharp } = await import("sharp");
+    const tile = await sharp(bytes, { limitInputPixels: 48_000_000 })
+      .rotate().resize(480, 360, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 82 }).toBuffer();
+    return new NextResponse(new Uint8Array(tile), { headers: {
+      "Content-Type": "image/webp", "Content-Length": String(tile.byteLength),
+      "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox",
+    } });
+  } catch {
+    return unavailableSourceResponse();
+  }
+}
+
 async function deliverOwnedImage(request: NextRequest, file: OwnedImageRow, index: number) {
   const contentType = String(file.content_type || "").split(";")[0].trim().toLowerCase();
   const declaredSize = Number(file.file_size) || 0;
@@ -61,6 +81,8 @@ async function deliverOwnedImage(request: NextRequest, file: OwnedImageRow, inde
     if (bytes.byteLength > MAX_IMAGE_BYTES) {
       return NextResponse.json({ error: "图片超过在线读取上限" }, { status: 413 });
     }
+    const tile = await imageTile(request, bytes);
+    if (tile) return tile;
     const download = request.nextUrl.searchParams.get("download") === "1";
     const fileName = safeFileName(file.file_name, index);
     const asciiFileName = fileName.replace(/[^\x20-\x7E]/g, "_").replace(/["\\]/g, "_");
@@ -107,6 +129,8 @@ export async function GET(request: NextRequest) {
     try {
       const result = await readProviderImage(delivery, false, { recordId, userId: user.userId });
       if (!result) throw new Error("IMAGE_SOURCE_EMPTY");
+      const tile = await imageTile(request, result.buffer);
+      if (tile) return tile;
       return new NextResponse(result.buffer, { headers: {
         "Content-Type": result.contentType, "Content-Length": String(result.buffer.length),
         "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox",
@@ -116,6 +140,7 @@ export async function GET(request: NextRequest) {
       if (lookup.data?.request_surface === "storyboard-workbench" && !confirmedImageSourceExpiry(error)) {
         console.warn("[StoryboardDelivery] original_source_unavailable", recordId);
       }
+      if (request.nextUrl.searchParams.get("thumbnail") === "studio") return unavailableSourceResponse();
       if (confirmedImageSourceExpiry(error)) {
         try { await markImageProviderSourceExpired(recordId, user.userId, String(delivery.providerUrl)); }
         catch { return unavailableSourceResponse(); }

@@ -1,3 +1,4 @@
+import {numberedDepthImages} from '../shared/depth-direction';
 import type {DepthMentionDocument} from './depth-reference-mentions';
 import {classifyDepthCloneModel, validateSourceVideoDimensions} from './depth-video-clone-model-profiles';
 import type {Model} from './models';
@@ -22,7 +23,7 @@ export type DepthConfig={
  elementMode?:boolean;modelId:string;duration:number|null;aspectRatio:string;resolution:string;generateAudio:boolean;extraInstruction:string;mentions:DepthMentionDocument};
 export const defaultDepthConfig:DepthConfig={modelId:'',duration:null,aspectRatio:'9:16',resolution:'720p',generateAudio:true,extraInstruction:'',mentions:{text:'',mentions:[]}};
 export type DepthSource={assetId:string;sha256:string;name:string;type:string;bytes:number;durationSeconds:number;startTimestampSeconds:number;width:number;height:number;fps:number;frameCount:number;hasAudioTrack:boolean};
-export type DepthPrepared={id:string;version:string;source:DepthSource;clip:{sha256:string;bytes:number;durationSeconds:number;hasAudioTrack:boolean};range:{mode:'leading';start:0;end:number};facts:{audioUnderstanding:'unknown';sourceBlackSegments:{start:number;end:number}[];clipBlackTail:boolean};createdAt:number};
+export type DepthPrepared={id:string;version:string;source:DepthSource;clip:{sha256:string;bytes:number;durationSeconds:number;hasAudioTrack:boolean};range:{mode:'leading';start:0;end:number};facts:{audioUnderstanding:'unknown';sourceBlackSegments:{start:number;end:number}[];clipBlackTail:boolean;timeline?:ReturnType<typeof import('./reference-frame-sampling').depthClipTimeline>};createdAt:number};
 export type DepthPreparation={id:string;status:'queued'|'running'|'succeeded'|'failed';sourceAssetId:string;sourceSha256:string;targetDuration:number|null;result?:DepthPrepared;error?:string;startedAt:number;workerId?:string;leaseUntil?:number;recoveryAttempts?:number};
 export type DepthSession={id:string;owner:string;contextId:string;revision:number;createdAt:number;updatedAt:number;sourceAssetId:string|null;sourceSha256:string|null;sourceSnapshot?:DepthSource;references:DepthReference[];config:DepthConfig;preparation?:DepthPreparation;activeJobId?:string;history:string[];favoriteJobIds:string[];error?:string};
 export type DepthSnapshot={sessionId:string;revision:number;source:DepthSource;prepared:DepthPrepared;references:(DepthReference&{sha256:string;name:string;type:string;bytes:number})[];config:DepthConfig;retrySourceJobId?:string};
@@ -95,7 +96,7 @@ export function depthQuoteConfig(config:DepthConfig):DepthConfig{
  delete frozen.spokenConfirmed;
  return take?{...frozen,...take}:frozen;
 }
-export const depthImageIds=(refs:DepthReference[])=>['product','person','background'].flatMap(slot=>refs.filter(r=>r.slot===slot).map(r=>r.id));
+export const depthImageIds=(refs:DepthReference[])=>numberedDepthImages(refs).map(r=>r.id);
 export function depthModelDurationOptions(capabilities:Record<string,unknown>,sourceDuration:number):number[]{
  const sourceLimit=Math.min(capabilities.happyWanReference===true?45:COMMERCE_REFERENCE_MAX_DURATION,Math.max(4,Math.floor(sourceDuration+1e-6))),mode=String(capabilities.durationMode||'');
  if(mode==='range'){

@@ -18,9 +18,19 @@ const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const contractSource = readFileSync(root + 'src/lib/platform-configuration-contract.ts', 'utf8');
 const contractModule = { exports: {} };
+const surfaceSource = readFileSync(root + 'src/lib/workspace-surface-contract.ts', 'utf8');
+const surfaceModule = { exports: {} };
+runInNewContext(ts.transpileModule(surfaceSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
+  module: surfaceModule, exports: surfaceModule.exports,
+});
+assert.ok(surfaceModule.exports.WORKSPACE_SURFACE_KIND, 'WORKSPACE_CONTRACT_REQUIRED');
 runInNewContext(ts.transpileModule(contractSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
   module: contractModule, exports: contractModule.exports,
-  require: name => { assert.equal(name, 'node:crypto', 'UNEXPECTED_CONTRACT_DEPENDENCY'); return { createHash }; },
+  require: name => {
+    if (name === '@/lib/workspace-surface-contract') return surfaceModule.exports;
+    assert.equal(name, 'node:crypto', 'UNEXPECTED_CONTRACT_DEPENDENCY');
+    return { createHash };
+  },
 });
 const emptyPoolValidation = contractModule.exports.validateModelPoolSnapshot({ schema: 'model-pool-config/v1', models: [] });
 assert.equal(emptyPoolValidation.ok, false, 'REAL_PUBLISH_VALIDATOR_MUST_REJECT_EMPTY_POOL');

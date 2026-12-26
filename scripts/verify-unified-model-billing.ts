@@ -86,8 +86,8 @@ check("text and virtual Agent settle the selected published model", () => {
 check("image generation uses the selected public model price and pre-provider cash reservation", () => {
   containsAll(source.imageRoute, [
     "findModelByPublicId(",
-    'resolveImageResolutionPrice(modelConfig!, effectiveResolution, "cost")',
-    'resolveImageResolutionPrice(modelConfig!, effectiveResolution, "selling")',
+    'resolveImageResolutionPrice(modelConfig!, effectiveResolution, "cost", references.length)',
+    'resolveImageResolutionPrice(modelConfig!, effectiveResolution, "selling", references.length)',
     "selectedBillingPublicModelId",
     "executeCashDeduction({",
     'idempotencyKey: billingReferenceId',
@@ -176,14 +176,15 @@ check("administrator privileges never create a role-based billing exemption", ()
   ]);
   containsAll(source.videoRoute, ["const billingExempt = false"]);
   containsAll(source.voiceRoute, [
-    "const effectiveExemption = quotedAmount <= 0",
+    "const effectiveExemption = prior?.billingExempt ?? confirmedCredits <= 0",
     "billingExempt: effectiveExemption",
   ]);
   containsAll(source.extractionRoute, ["const billingExempt = false"]);
   containsAll(source.digitalHumanLongCreate, [
     "billingExempt: false",
     "const lockedPriceYuan = quote.lockedTotalYuan",
-    "if (wallet.balance + 0.0001 < lockedPriceYuan)",
+    "const availableCents = await availableCashForCharge(input.userId)",
+    "if (availableCents < Math.round((lockedPriceYuan + Number.EPSILON) * 100))",
   ]);
   assert.doesNotMatch(source.digitalHumanLongCreate, /input\.admin\s*\?\s*0\s*:\s*quote\.lockedTotalYuan/u);
   assert.doesNotMatch(source.digitalHumanLongCreate, /if\s*\(\s*!input\.admin\s*&&\s*wallet\.balance/u);
@@ -193,12 +194,12 @@ check("administrator privileges never create a role-based billing exemption", ()
   }
   containsAll(source.commerceAdmin, [
     "adminWalletCharge:number",
-    "管理员钱包将扣 ¥${quoted.quote.adminWalletCharge.toFixed(4)}",
+    "管理员钱包将扣 ¥${quote.adminWalletCharge.toFixed(4)}",
     "管理员与普通用户执行同一钱包扣费规则",
   ]);
   assert.doesNotMatch(source.commerceAdmin, /管理员钱包扣费(?:为|\s*)\s*¥?0/u);
-  containsAll(source.videoPage, ["cashBalance < selectedPrice && (", "maxChargeYuan"]);
-  assert.doesNotMatch(source.videoPage, /!isAdmin\s*&&\s*cashBalance\s*<\s*selectedPrice/u);
+  containsAll(source.videoPage, ["cashBalance < cardQuoteFen / 100 &&", "tokenBilling.maxChargeYuan > cashBalance"]);
+  assert.doesNotMatch(source.videoPage, /!isAdmin\s*&&\s*(?:cashBalance\s*<\s*(?:selectedPrice|cardQuoteFen)|tokenBilling\.maxChargeYuan\s*>\s*cashBalance)/u);
   containsAll(source.digitalHumanSpeech, ["(credits ?? 0) < quote"]);
   assert.doesNotMatch(source.digitalHumanSpeech, /!admin\s*&&\s*\(credits\s*\?\?\s*0\)\s*<\s*quote/u);
   for (const value of [

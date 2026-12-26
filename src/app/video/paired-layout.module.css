@@ -351,7 +351,6 @@
     display: flex;
     flex-direction: column;
   }
-  .creator [data-video-model-list] > :first-child { flex: none; }
   .creator [data-video-model-list] > :last-child {
     flex: 1;
     min-height: 0;
@@ -408,12 +407,6 @@
 :global(html[data-mode="light"]) .matchedCreator [data-video-model-list="creator"] {
   border-color: var(--video-frame);
   border-radius: 14px;
-}
-
-:global(html[data-mode="light"]) .matchedCreator [data-video-model-list="creator"] > :first-child {
-  background: var(--video-tint);
-  color: var(--video-accent);
-  border-color: var(--video-divider);
 }
 
 :global(html[data-mode="light"]) .matchedCreator [data-video-model-list="creator"] .modelRow {
@@ -622,7 +615,13 @@
 @media (max-width:999px) {
   .matchedCreator [data-video-creator-layout] { padding-inline: 14px; }
   .matchedCreator [data-video-creator-columns] { gap: 10px; }
-  .matchedCreator [data-video-model-list] > :first-child,
+  .matchedCreator [data-video-model-list] :global(.video-model-heading) { display: contents; }
+  .matchedCreator [data-video-model-list] :global(.video-model-heading) :is(h2, span) { display: none; }
+  .matchedCreator [data-video-model-list] :global(.video-model-filters) {
+    grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  }
+  .matchedCreator [data-video-model-list] :global(.model-search-field) { grid-area: 1 / 1; }
+  .matchedCreator [data-video-model-list] :global(.model-show-selection) { grid-column: 1 / -1; }
   .matchedCreator [data-video-model-list]:not([data-expanded-models]) > :last-child { display: none; }
   .matchedCreator [data-video-model-list] > :last-child { max-height: min(40dvh,330px); overscroll-behavior: contain; }
   .matchedCreator .modelTrigger {

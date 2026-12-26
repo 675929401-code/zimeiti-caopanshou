@@ -9,6 +9,8 @@ const { preserveUnchangedVideoEditPayload } = (() => {
     else delete require.extensions[".css"];
   }
 })();
+import { checkBillingChange, textRateWarnings } from "../src/components/admin/model-billing-change";
+import type { UnifiedModel } from "../src/components/unified-models-tab";
 import { marginFromCostMarkup } from "../src/lib/text-model-pricing";
 import { relayTier } from "../src/lib/suanlicheng-jimeng";
 import assert from "node:assert/strict";
@@ -38,7 +40,7 @@ function harness(fetcher: (url: string, init?: RequestInit) => unknown) {
     pendingOrderType: "video", pendingOrders: [{ id: "video-fixture", sort_order: 10 }], orderSaveState: "dirty",
     readModelCandidateReceipt, modelCandidateRequestUncertain, modelCandidateSaveMessage, withoutModelSecret: (value: unknown) => value,
     fetch: (url: string, init?: RequestInit) => { state.requests.push({ url, method: init?.method || "GET" }); return fetcher(url, init); },
-    checkBillingChange: () => ({ changed: false }), confirm: () => true,
+    checkBillingChange: () => ({ changed: false }), textRateWarnings, confirm: () => true,
     setShowDialog: (value: boolean) => { if (!value) state.closed++; }, setEditingModel() {},
     setModelPoolReleaseRefreshKey: () => { state.refreshes++; }, loadModels: async () => {}, onModelsChange() {},
     setFocusReleaseId: (id: string) => { state.focus = id; }, alert: (value: string) => state.alerts.push(value),
@@ -60,6 +62,24 @@ function harness(fetcher: (url: string, init?: RequestInit) => unknown) {
 
 async function main() {
   const checks: string[] = [];
+  const base = { id: "fixture", model_name: "example", is_active: true, sort_order: 1 };
+  const textModel: UnifiedModel = { ...base, model_type: "text", profit_margin: 0, input_cost_per_million: 3,
+    api_protocol_config: {cache_write_cost_per_million: 12} };
+  const risk = { model_type: "text", input_cost_per_million: 2, cached_cost_per_million: 3, output_cost_per_million: 0, profit_margin: 20 };
+  assert.match(textRateWarnings(risk).join(" "), /¥0\.5.*50%.*输出成本为零/u);
+  assert.match(textRateWarnings({ ...risk, input_cost_per_million: 0 })[0], /无法覆盖/u);
+  assert.deepEqual(textRateWarnings({ ...risk, output_cost_per_million: 8, profit_margin: marginFromCostMarkup(50) }), []);
+  assert.deepEqual(textRateWarnings({ ...risk, cached_cost_per_million: "", output_cost_per_million: null }), []);
+  assert.deepEqual(textRateWarnings({ ...risk, model_type: "video" }), []);
+  assert.match(checkBillingChange(risk, textModel).details.join(" "), /缓存命中售价低于/u);
+  assert.equal(checkBillingChange({ name: "new name" }, textModel).changed, false);
+  const change = checkBillingChange({ profit_margin: marginFromCostMarkup(20), api_protocol_config: {} }, textModel);
+  assert.equal(change.details.length, 2);
+  assert.match(change.details.join(" "), /20%.*毛利率.*16.666667%/u);
+  assert.match(change.details.join(" "), /缓存写入成本.*12.*未设/u);
+  const video: UnifiedModel = { ...base, model_type: "video", api_protocol_config: { token_cost_prices_per_million: { "720p:reference_video": 4 } } };
+  assert.match(checkBillingChange({ api_protocol_config: { token_cost_prices_per_million: { "720p:reference_video": 0 } } }, video).details.join(" "), /720p:reference_video.*4.*0/u);
+  checks.push("markup-write-cost-and-tier-diff-no-false-positives-on-partial-patch");
   assert.deepEqual(readModelCandidateReceipt(receiptBody), { id: "fixture-release-105", version: 105 });
   for (const invalid of [{}, { success: true, model: { id: "legacy-success" } }, { ...receiptBody, published: true }, { ...receiptBody, result: { release: {} } }]) {
     assert.throws(() => readModelCandidateReceipt(invalid));
@@ -104,6 +124,12 @@ async function main() {
   assert.equal(refresh.context.candidateUncertain, false);
   checks.push("known-saved-candidate-survives-directory-refresh-error");
 
+  const failedRead = harness(() => response(202, receiptBody));
+  failedRead.context.loadModels = async () => false;
+  await failedRead.context.handleSave({model_type: "text"});
+  assert.match(String(failedRead.state.notices.at(-1)?.message), /无需重新保存/u);
+  assert.equal(failedRead.state.requests.length, 1);
+  checks.push("candidate-receipt-retained-after-failed-catalog-read");
   const retired = harness(() => { throw Error("no directory refresh"); });
   const target = { id: "video-fixture", model_type: "video", name: "fixture video" };
   let rows = [target, { ...target, model_type: "drawing" }, { ...target, id: "other" }];
@@ -154,11 +180,12 @@ async function main() {
   const sort = harness((_url, init) => {
     const body = init?.body ? JSON.parse(String(init.body)) : {};
     if (init?.method === "PATCH") return response(202, receiptBody);
-    if (body.action === "validate") return response(200, { ok: true });
+    if (body.action === "validate") return response(200, { ok: true, release: { id: body.releaseId, status: "validated", snapshot_sha256: "c".repeat(64) } });
     if (body.action === "publish") throw new Error("fixture-lost-publish-response");
-    return response(200, { preview: { previewSha256: "a".repeat(64) } });
+    return response(200, { preview: { previewSha256: "a".repeat(64), candidate: { releaseId: "fixture-release-105", snapshotSha256: "c".repeat(64) } } });
   });
   await sort.context.savePendingOrder();
+  assert.equal(sort.state.requests.length, 4);
   assert.equal(sort.context.candidateUncertain, true);
   assert.equal(sort.state.notices.at(-1)?.kind, "unknown");
   assert.equal((sort.state.notices.at(-1)?.receipt as { id: string }).id, "fixture-release-105");

@@ -1104,7 +1104,9 @@ html[data-theme="lattice"] .soft-white-home {
 
 @media (prefers-reduced-motion: reduce) {
   .soft-white-home { scroll-behavior: auto; }
-  .soft-white-home *, .soft-white-home *::before, .soft-white-home *::after {
+  .soft-white-home :not(:where([data-landing-motion="on"] .lf-main *)),
+  .soft-white-home :not(:where([data-landing-motion="on"] .lf-main *))::before,
+  .soft-white-home :not(:where([data-landing-motion="on"] .lf-main *))::after {
     animation-duration: .01ms !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;

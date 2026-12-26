@@ -66,7 +66,7 @@ export function DepthSpokenEditor({sessionId,sourceAssetId,config,disabled,canEn
       使用口播稿需要开启生成声音。
       {canEnableSound&&<button type="button" disabled={disabled} onClick={()=>onChange({...config,generateAudio:true})}>开启生成声音</button>}
     </div>}
-    <p>{mode==='auto'&&(config.generateAudio?'台词由模型自由生成。':'当前输出静音视频。')}识别稿需手动核对后使用，参考声音仅用于音色。{mode!=='auto'&&'模型生成的台词和口型可能与终稿有差异，无法保证逐字同步。'}</p>
+    <p>{mode==='auto'&&(config.generateAudio?'根据画面和已确认的信息创作口播，不照搬原片对白。':'当前输出静音视频。')}识别稿需手动核对后使用，参考声音仅用于音色。{mode!=='auto'&&'模型生成的台词和口型可能与终稿有差异，无法保证逐字同步。'}</p>
   </section>;
 }
 

@@ -78,7 +78,7 @@ export async function checkVideoQuoteFunding(model:Model,cost:number){
 
 // The authenticated catalog omits protocol. The gateway independently verifies
 // the ID, configuration hash and actual protocol. Other channels are unaffected.
-export async function videoDirectoryFunding(model:Model,minimumSeconds:number,sourceSeconds=0):Promise<Status|'not-applicable'>{
+export async function videoDirectoryFunding(model:Model,minimumSeconds:number,sourceSeconds=0,outputCost?:number|null,resolution?:string|null):Promise<Status|'not-applicable'>{
   const toApis=model.protocol==='toapis_video'||(model.protocol===undefined&&model.provider?.toLowerCase()==='toapis'
     &&model.capabilities?.billsInputVideoSeconds===true&&(['wan3.0-video','wan3.0-video-prime'].includes(model.modelName||'')
       ||model.capabilities.happyWanReference===true&&['happywan','happywan-prime'].includes(model.modelName||'')));
@@ -88,7 +88,12 @@ export async function videoDirectoryFunding(model:Model,minimumSeconds:number,so
     ||!Number.isInteger(minimumSeconds)||minimumSeconds<1)return 'unknown';
   const factor=model.capabilities?.happyWanReference===true?model.capabilities.inputVideoPriceFactor:1;
   if((factor!==1&&factor!==0.6)||!Number.isInteger(sourceSeconds)||sourceSeconds<0)return 'unknown';
-  const minimum=Math.min(...rates)*(minimumSeconds+sourceSeconds*factor);
+  // The editor knows the requested duration and resolution. Never certify
+  // a long, high-resolution clip using the cheapest short clip's threshold.
+  const rate=resolution?model.secondRates?.cost?.[resolution]:Math.min(...rates);
+  if(rate==null||!Number.isFinite(rate)||rate<=0)return 'unknown';
+  const minimum=outputCost!=null&&Number.isFinite(outputCost)&&outputCost>0
+    ?outputCost:rate*(minimumSeconds+sourceSeconds*factor);
   const entry=entryFor(model,minimum),now=Date.now();
   const fallback=knownLow(entry,now)?'insufficient':'unknown';
   if(entry.retryAt>now&&entry.until>now)return fallback==='insufficient'?fallback:entry.status;
@@ -98,7 +103,7 @@ export async function videoDirectoryFunding(model:Model,minimumSeconds:number,so
       .then(status=>record(entry,status,now)).finally(()=>{entry.pending=undefined;});
   }
   // Bound the directory response, not the probe. Its eventual result is used
-  // by subsequent requests. An unknown line remains selectable, below ready ones.
+  // by subsequent requests. Each surface decides how to handle a pending check.
   return new Promise(resolve=>{
     const timer=setTimeout(()=>resolve(knownLow(entry,Date.now())?'insufficient':'unknown'),directoryWaitMs);
     void entry.pending!.then(status=>{clearTimeout(timer);resolve(status);});

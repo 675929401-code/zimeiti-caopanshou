@@ -25,7 +25,7 @@ export function SquareChrome({ square, brand, count, notify }: {
           <ExternalLink size={16}/>独立窗口
         </button> : <button className="sq-find" title={canBrowse ? "搜索应用、智能体和对话" : "切换应用"}
           aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" onClick={() => setPanel(canBrowse ? "search" : "switch")}>
-          {canBrowse ? <Search size={16}/> : <CornerDownRight size={16}/>}<span>{canBrowse ? "快速查找" : "切换应用"}</span><kbd>Ctrl K</kbd>
+          {canBrowse ? <Search size={16}/> : <CornerDownRight size={16}/>}<span>{canBrowse ? "全局搜索" : "切换应用"}</span><kbd>Ctrl K</kbd>
         </button>}
         <div className="sq-services">
           <UserThemeSwitcher labeled label="切换主题"/>

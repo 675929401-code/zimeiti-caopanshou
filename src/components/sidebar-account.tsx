@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, ChevronRight, Gift, Heart, LayoutDashboard, LogOut, MessageSquare, Shield } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, Gift, Heart, LayoutDashboard, LogOut, MessageSquare, Shield } from "lucide-react";
 import type { AdminAccessClientState } from "@/lib/admin-governance";
 import { useApp } from "@/contexts/app-context";
 import { PartnerMenuLink } from "@/components/partner-entry";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { FeedbackComposer, feedbackOrigin, type FeedbackOrigin } from "@/components/member-feedback-composer";
-import { readPaymentWallet } from "@/lib/payment-wallet-client";
+import { getClientBootstrapAuthMe } from "@/lib/client-bootstrap-cache";
+import { readPaymentWallet, type PaymentWallet } from "@/lib/payment-wallet-client";
 import accountMenuStyles from "./sidebar-account-menu.module.css";
 import {
   DropdownMenu,
@@ -19,26 +20,33 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 // Use the signed-in main wallet. A missing or stale response never becomes a zero balance.
-function SidebarBalance() {
-  const { state: { auth, cashBalance } } = useApp();
+function SidebarBalance({ expanded, descriptionId }: { expanded: boolean; descriptionId: string }) {
+  const { state: { auth, cashBalance, credits } } = useApp();
   const id = auth.user?.id, token = auth.token;
-  const [snapshot, setSnapshot] = useState<{ id: string; token: string; amount: number }>();
+  const [snapshot, setSnapshot] = useState<{ token: string; wallet: PaymentWallet }>();
   useEffect(() => {
     if (!id || !token) return;
     let current = true;
     function refresh() {
       if (!token || !id) return;
       void readPaymentWallet(token).then(wallet => {
-        if (current) setSnapshot(wallet?.userId === id ? { id, token, amount: wallet.cashBalance } : undefined);
+        if (current) setSnapshot(wallet?.userId === id ? { token, wallet } : undefined);
       });
     }
     refresh();
     window.addEventListener("focus", refresh);
     return () => { current = false; window.removeEventListener("focus", refresh); };
-  }, [id, token, cashBalance]);
-  const value = snapshot && snapshot.id === id && snapshot.token === token ? "¥" + snapshot.amount.toFixed(2) : "";
-  return <span className="sq-balance" title={value ? "现金余额 " + value : "暂未获取现金余额"}>
-    {value && <><span>现金余额 </span>{value}</>}
+  }, [id, token, cashBalance, credits.remaining]);
+
+  const wallet = snapshot && snapshot.wallet.userId === id && snapshot.token === token ? snapshot.wallet : null;
+  const cash = wallet ? "¥" + wallet.cashBalance.toFixed(2) : "—";
+  const points = wallet ? wallet.credits.toLocaleString("zh-CN") : "—";
+  const description = wallet ? "现金余额 " + cash + (expanded ? "，积分 " + points : "") : "暂未获取余额";
+  return <span className="sq-wallet" id={descriptionId} title={description} aria-label={description} role="group">
+    {expanded ? <>
+      <span className="sq-balance">现金<b>{cash}</b></span>
+      <span className="sq-points">积分<b>{points}</b></span>
+    </> : <span className="sq-balance">{cash}</span>}
   </span>;
 }
 
@@ -57,7 +65,11 @@ export function useVerifiedAdministrator() {
       const { signal } = pending;
       // Keep a verified identity stable while rechecking this same session. A mismatch or error revokes it.
       try {
-        const res = await fetch("/api/auth/me", { cache: "no-store", headers: { Authorization: "Bearer " + token }, signal });
+        // Join a concurrent route check for this exact session, never reuse a settled identity.
+        // Only cancel this consumer. The page may still be waiting on the shared request.
+        if (!token) return;
+        const res = await getClientBootstrapAuthMe(token, { force: true });
+        if (signal.aborted) return;
         const data = res.ok && await res.json();
         if (signal.aborted) return;
         if (!token || !id || data?.user?.id !== id || data?.user?.role !== "admin") {
@@ -84,13 +96,14 @@ export function useVerifiedAdministrator() {
 }
 
 
-export function SidebarAccount({ square, authority, onNavigate, onFavorites, chat }: {
-  square: boolean; authority: ReturnType<typeof useVerifiedAdministrator>;
+export function SidebarAccount({ square, expanded, authority, onNavigate, onFavorites, chat }: {
+  square: boolean; expanded?: boolean; authority: ReturnType<typeof useVerifiedAdministrator>;
   onNavigate?: () => void; onFavorites?: () => void; chat?: boolean;
 }) {
   const { state: { auth, activeConversationId }, logout } = useApp();
   const router = useRouter();
   const user = auth.user;
+  const walletDescription = useId();
   const accountMenuTrigger = useRef<HTMLButtonElement>(null);
   const [feedbackSource,setFeedbackSource] = useState<{ owner: string; origin: FeedbackOrigin } | null>(null);
   useEffect(() => { setFeedbackSource(null); }, [user?.id]);
@@ -117,6 +130,7 @@ export function SidebarAccount({ square, authority, onNavigate, onFavorites, cha
           ref={accountMenuTrigger}
           data-testid="sidebar-user-menu-trigger"
           aria-label="打开账号菜单"
+          aria-describedby={square ? walletDescription : undefined}
           title={square ? [user?.displayName, roleLabel].filter(Boolean).join(" · ") : undefined}
           className="user-menu-btn flex-1 min-w-0 flex items-center gap-2.5 px-0.5 py-1 rounded-lg cursor-pointer"
         >
@@ -136,9 +150,9 @@ export function SidebarAccount({ square, authority, onNavigate, onFavorites, cha
           </AvatarFallback>
         </Avatar>
         {square ? <>
-          <span className="sq-identity"><strong>{user?.displayName}</strong><SidebarBalance/></span>
+          <span className="sq-identity"><strong>{user?.displayName}</strong><SidebarBalance expanded={!!expanded} descriptionId={walletDescription}/></span>
           <span className="sq-role" data-admin={isAdmin || undefined}>{roleLabel}</span>
-          <ChevronRight size={16}/>
+          {expanded ? <ChevronUp size={16}/> : <ChevronRight size={16}/>}
         </> : <><div className="flex-1 text-left min-w-0 flex flex-col items-start gap-px">
           <div className="flex items-center gap-1.5 w-full min-w-0">
             <p className="text-[clamp(12px,calc(13px*var(--sidebar-scale,1)),16px)] font-semibold text-[var(--foreground)] truncate leading-tight">{user?.displayName}</p>
@@ -160,11 +174,11 @@ export function SidebarAccount({ square, authority, onNavigate, onFavorites, cha
       </button>
     </DropdownMenuTrigger>
     <DropdownMenuContent
-      align={square ? "end" : "start"}
+      align={square ? (expanded ? "center" : "end") : "start"}
       alignOffset={square ? 0 : -11}
-      side={square ? "right" : "top"}
-      sideOffset={square ? 12 : 13}
-      collisionPadding={square ? 12 : undefined}
+      side={square && !expanded ? "right" : "top"}
+      sideOffset={square ? (expanded ? 8 : 12) : 13}
+      collisionPadding={square ? (expanded ? 8 : 12) : undefined}
       data-square-account={square ? "" : undefined}
       data-testid="sidebar-account-menu"
       onInteractOutside={(event) => {

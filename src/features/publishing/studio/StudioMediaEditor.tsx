@@ -6,14 +6,20 @@ import { FileImage, Film, FolderInput, Hash, ImagePlus, Info, Maximize2, Plus, T
 import type { PublishingStudioController } from "./types";
 import { fileSize } from "./StudioPrimitives";
 import { StudioMediaLightbox } from "./StudioMediaLightbox";
+import { SelectedThumbnail, useStudioPreviewUrl } from "./StudioThumbnail";
 import styles from "./Studio.module.css";
 export function MediaPanel({ work }: { work: PublishingStudioController }) {
   const input = useRef<HTMLInputElement>(null);
   const inlineVideo = useRef<HTMLVideoElement>(null);
   const [dragging, setDragging] = useState(false);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ id: string; lastId: string }>();
   const [zoomOrigin, setZoomOrigin] = useState<DOMRect | null>(null);
-  const active = work.draft.media.find(item => item.id === activeId) || work.draft.media[0];
+  const last = work.draft.media.at(-1);
+  const active = (selection && selection.lastId === last?.id && work.draft.media.find(item => item.id === selection.id)) || last;
+  const previewUrl = useStudioPreviewUrl(active);
+  const ratio = active?.width && active.height ? active.width / active.height : 16 / 9;
+  const portrait = ratio < 1;
+  const format = Math.abs(ratio - 16 / 9) < 0.01 ? "16:9" : Math.abs(ratio - 9 / 16) < 0.01 ? "9:16" : ratio === 1 ? "1:1" : "";
   const video = work.draft.contentType === "video";
   const openImport = () => void work.openImport();
   const add = (files: File[]) => { if (files.length) void work.addFiles(files); };
@@ -43,25 +49,31 @@ export function MediaPanel({ work }: { work: PublishingStudioController }) {
       </div>
     </div> : <>
       <div className={styles.preview}>
-        <div className={styles.previewStage}>
-          {active.url ? active.kind === "video"
-            ? <video ref={inlineVideo} data-testid="studio-media-preview" src={active.url} controls playsInline preload="metadata" poster={work.draft.cover?.url} />
-            : <img data-testid="studio-media-preview" src={active.url} alt={active.name} />
+        <div className={styles.previewStage} style={{ aspectRatio: String(ratio) }}
+          data-shape={portrait ? "portrait" : ratio === 1 ? "square" : "landscape"}>
+          {portrait && previewUrl && active.kind === "image" &&
+            <img className={styles.previewBackdrop} src={previewUrl} alt="" aria-hidden="true" />}
+          {portrait && previewUrl && active.kind === "video" &&
+            <video key={previewUrl} src={previewUrl + "#t=0.1"} className={styles.previewBackdrop}
+              muted playsInline preload="metadata" tabIndex={-1} aria-hidden="true" disablePictureInPicture />}
+          {previewUrl ? active.kind === "video"
+            ? <video ref={inlineVideo} data-testid="studio-media-preview" src={previewUrl} controls playsInline preload="metadata" poster={work.draft.cover?.url} />
+            : <img data-testid="studio-media-preview" src={previewUrl} alt={active.displayTitle || active.name} />
             : <span>{active.error || "正在读取素材…"}</span>}
         </div>
         <div className={styles.previewCaption}>
-          <div><strong title={active.name}>{active.name}</strong><span>{fileSize(active.size)}{active.width && active.height ? ` · ${active.width} × ${active.height}` : ""}{active.duration ? ` · ${Math.round(active.duration)} 秒` : ""}</span></div>
+          <div><strong title={active.name}>{active.displayTitle || active.name}</strong><span>{fileSize(active.size)}{active.width && active.height ? ` · ${active.width} × ${active.height}` : ""}{active.width && active.height && format ? " · " + format : ""}{active.duration ? ` · ${Math.round(active.duration)} 秒` : ""}</span></div>
           {active.url && <button type="button" className={styles.iconButton} aria-label="放大预览素材" onClick={event => {
             inlineVideo.current?.pause();
             const card = event.currentTarget.closest(`.${styles.preview}`);
             setZoomOrigin((card ?? event.currentTarget).getBoundingClientRect());
           }}><Maximize2 size={16} /></button>}
-          <button type="button" className={styles.iconButton} aria-label={`移除素材 ${active.name}`} disabled={!!work.busy} onClick={() => work.removeMedia(active.id)}><Trash2 size={16} /></button>
+          <button type="button" className={styles.iconButton} aria-label={`移除素材 ${active.displayTitle || active.name}`} disabled={!!work.busy} onClick={() => work.removeMedia(active.id)}><Trash2 size={16} /></button>
         </div>
       </div>
       <div className={styles.thumbnails}>
-        {work.draft.media.map(item => <button type="button" key={item.id} aria-label={`预览 ${item.name}`} aria-pressed={active.id === item.id} className={styles.thumbnail} onClick={() => setActiveId(item.id)}>
-          {item.kind === "image" && item.url ? <img src={item.url} alt="" /> : <Film size={20} />}
+        {work.draft.media.map(item => <button type="button" key={item.id} aria-label={`预览 ${item.displayTitle || item.name}`} aria-pressed={active.id === item.id} className={styles.thumbnail} onClick={() => setSelection({ id: item.id, lastId: last?.id ?? item.id })}>
+          <SelectedThumbnail media={item} />
         </button>)}
         <button type="button" className={styles.thumbnail} disabled={!!work.busy} aria-label="继续添加素材" onClick={() => input.current?.click()}><Plus size={20} /></button>
       </div>
@@ -69,7 +81,7 @@ export function MediaPanel({ work }: { work: PublishingStudioController }) {
     <p className={styles.mediaHint}><Info size={14} />{active ? active.stage === "provider" ? "素材已传至发布平台，最终状态以发布记录为准。" : active.stage === "main" ? "已选入本站作品，确认发布后按通道传输。" : "素材当前仅在本地预览，保存或发布时才会传输。" : "素材与文案仅属于这份发布稿。"}</p>
     {video && work.draft.media.length > 1 && <p className={styles.mediaHint}><Info size={14} />已选入多条视频，请在各账号的单独调整中选择一条。</p>}
     {active && <button type="button" className={styles.quietButton} data-testid="studio-import-button" disabled={!!work.busy} onClick={openImport}><FolderInput size={16} />从已有作品导入</button>}
-    {active?.url && zoomOrigin && <StudioMediaLightbox media={active} cover={work.draft.cover?.url} origin={zoomOrigin} onClose={() => setZoomOrigin(null)} />}
+    {active && previewUrl && zoomOrigin && <StudioMediaLightbox media={{ ...active, name: active.displayTitle || active.name, url: previewUrl }} cover={work.draft.cover?.url} origin={zoomOrigin} onClose={() => setZoomOrigin(null)} />}
   </section>;
 }
 

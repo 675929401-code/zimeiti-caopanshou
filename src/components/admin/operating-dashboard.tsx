@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { CurrentModelSignals } from './current-model-signals';
 import { Activity, Banknote, CalendarDays, CircleDollarSign, Clapperboard, LockKeyhole, RefreshCw, UserRoundPlus, UsersRound } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { offsetDashboardDate, shanghaiToday, validDashboardRange, type OperatingDashboard as Report } from '@/lib/operating-dashboard';
@@ -74,8 +75,8 @@ function StoryboardDelivery({ token }: { token: string }) {
   </section>;
 }
 
-export function OperatingDashboard({ token, deliveryAllowed, financeAllowed, unlocked, onUnlock, partnerScope, reportPage, portal=false }: {
-  deliveryAllowed?: boolean; partnerScope?: string; portal?: boolean; reportPage?: "overview" | "analysis" | "daily";
+export function OperatingDashboard({ token, openModelPool, deliveryAllowed, financeAllowed, unlocked, onUnlock, partnerScope, reportPage, portal=false }: {
+  openModelPool?: () => void; deliveryAllowed?: boolean; partnerScope?: string; portal?: boolean; reportPage?: "overview" | "analysis" | "daily";
   token: string; financeAllowed: boolean; unlocked: boolean; onUnlock: () => void;
 }) {
   const [source,setSource] = useState('all');
@@ -147,6 +148,17 @@ export function OperatingDashboard({ token, deliveryAllowed, financeAllowed, unl
         <Card title="活跃会员" value={count(t.active)} unit="人" icon={Activity} tone="amber" daily={management ? data.days.map(day=>day.active) : undefined} detail={`区间去重 · 其中实际创作 ${count(t.creators)} 人`}/>
         <Card title="创作使用量" value={count(t.jobs)} unit="次" icon={Clapperboard} tone="purple" daily={management ? data.days.map(day=>day.jobs) : undefined} detail={`成功 ${count(t.delivered)} · 失败 ${count(t.failed)} · 进行中 ${count(t.running)}` + (t.cancelled?` · 取消 ${t.cancelled}`:'') + (t.unknown?` · 待核实 ${t.unknown}`:'')}/>
       </div>
+      {management && <div className={styles.insights}>
+        <div className={styles.signals}>
+          <strong>区间转化</strong>
+          <span>活跃会员创作率 {t.active ? (t.creators / t.active * 100).toFixed(1) + "%" : "—"}</span>
+          <span>人均创作 {t.creators ? (t.jobs / t.creators).toFixed(1) + " 次" : "—"}</span>
+          {f && <span>活跃会员充值率 {t.active ? (f.payers / t.active * 100).toFixed(1) + "%" : "—"}</span>}
+          <span data-warning={t.unknown + t.failed > 0 || undefined}>失败 {count(t.failed)} · 待核实 {count(t.unknown)}</span>
+          <small>按区间去重人数计算，人均创作仅计提交过创作的会员。</small>
+        </div>
+        {openModelPool && withFinance && f && <CurrentModelSignals key={revision} token={token} onOpen={openModelPool} />}
+      </div>}
       <div className={styles.analysis}>
         <section className={styles.panel}><div className={styles.panelHead}>
           <h2>每日趋势</h2><div className={styles.chartTools}>

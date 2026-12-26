@@ -126,7 +126,7 @@ export default function PlatformConfigurationReleasePanel({
   token: string;
   kind: ReleaseKind;
   refreshKey?: number;
-  onPublished?: () => void;
+  onPublished?: (releaseId: string) => void | Promise<boolean>;
   focusReleaseId?: string | null;
   expandSignal?: number;
   inDialog?: boolean;
@@ -202,22 +202,39 @@ export default function PlatformConfigurationReleasePanel({
     panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [expandSignal]);
 
+  const readSequence = useRef(0);
+  const mutationPending = useRef(false);
   const load = useCallback(async () => {
-    if (!token) return;
+    const sequence = ++readSequence.current;
+    if (!token) return null;
     setError("");
     try {
       const response = await fetch(endpoint, {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
-      setOverview(await json<Overview>(response));
+      const data = await json<Overview>(response);
+      if (sequence !== readSequence.current) return null;
+      if (!Array.isArray(data?.releases) || typeof data.runtimeEnforcement?.ready !== "boolean"
+          || !(data.current === null || typeof data.current?.id === "string")) {
+        throw new Error("版本列表返回不完整，请刷新核对。");
+      }
+      setOverview(data);
+      return data;
     } catch (cause) {
-      setOverview(null);
-      setError(messageOf(cause));
+      if (sequence === readSequence.current) {
+        setOverview(null);
+        setPreview(null);
+        setError(messageOf(cause));
+      }
+      return null;
     }
   }, [endpoint, token]);
 
-  useEffect(() => { void load(); }, [load, refreshKey]);
+  useEffect(() => {
+    void load();
+    return () => { readSequence.current += 1; };
+  }, [load, refreshKey]);
 
   const candidates = useMemo(() => (overview?.releases || []).filter((row) =>
     row.is_current !== true && ["draft", "validated"].includes(String(row.status))), [overview]);
@@ -234,6 +251,11 @@ export default function PlatformConfigurationReleasePanel({
         cache: "no-store",
       });
       const data = await json<{ preview: Preview }>(response);
+      if (data.preview?.candidate?.releaseId !== releaseId || data.preview.kind !== kind
+          || !/^[a-f0-9]{64}$/u.test(data.preview.previewSha256)
+          || !/^[a-f0-9]{64}$/u.test(data.preview.candidate.snapshotSha256)) {
+        throw new Error("差异预览与所选版本不一致，请重新读取。");
+      }
       setPreview(data.preview);
       setNotice("请核对以下变更。");
     } catch (cause) {
@@ -288,7 +310,7 @@ export default function PlatformConfigurationReleasePanel({
 
   const mutate = async (action: "validate" | "publish" | "rollback", row: Row) => {
     const releaseId = String(row.id || "");
-    if (!releaseId) return;
+    if (!releaseId || mutationPending.current || busy) return;
     if (action === "publish") {
       if (preview?.candidate.releaseId !== releaseId) {
         setError("请先读取该候选的差异预览，再发布同一版本。");
@@ -296,7 +318,8 @@ export default function PlatformConfigurationReleasePanel({
       }
       if (!window.confirm(`确认把${label}候选 v${version(row)} 原子发布为当前版本？`)) return;
     }
-    setBusy(`${action}:${releaseId}`);
+    mutationPending.current = true;
+    setBusy(action + ":" + releaseId);
     setError("");
     setNotice("");
     try {
@@ -310,14 +333,40 @@ export default function PlatformConfigurationReleasePanel({
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      await json(response);
+      const result = await json<{ ok: boolean; release: Row }>(response);
       setPreview(null);
-      setNotice(action === "validate" ? "候选已重新校验。" : action === "rollback" ? "已从历史版本建立回滚候选，请预览后发布。" : "发布成功。");
-      await load();
-      if (action === "publish") onPublished?.();
+      if (action === "publish") {
+        const expected = preview!.candidate;
+        const matches = (record?: Row | null) => record?.id === releaseId
+          && record.is_current === true && record.status === "published"
+          && version(record) === expected.releaseVersion && record.snapshot_sha256 === expected.snapshotSha256;
+        const refreshed = await load();
+        if (!result?.ok || !matches(result.release) || !matches(refreshed?.current)) {
+          setError("发布结果待确认。请刷新并核对当前版本是否为 v" + version(row) + "，不要重复提交。");
+          return;
+        }
+        if (await onPublished?.(releaseId) === false) {
+          setError("版本 v" + version(row) + " 已发布，但未能确认列表读到该版本。请重读目录，勿重复发布。");
+          return;
+        }
+        setNotice("已核对当前版本 v" + version(row) + "，配置已发布。");
+      } else {
+        if (!result?.ok || !result.release?.id || (action === "validate" && result.release.id !== releaseId)) {
+          throw new Error("版本回执不完整，请刷新核对。");
+        }
+        if (await load()) {
+          if (action === "validate" && result.release.status !== "validated") {
+            setError("本次校验未通过，候选仍是草稿，请检查下方问题。");
+          } else {
+            setNotice(action === "validate" ? "候选已通过校验。" : "已从历史版本建立回滚候选，请预览后发布。");
+          }
+        }
+      }
     } catch (cause) {
-      setError(messageOf(cause));
+      setPreview(null);
+      setError(messageOf(cause) + (action === "publish" ? " 请先刷新核对当前版本，再决定是否重新发布。" : ""));
     } finally {
+      mutationPending.current = false;
       setBusy("");
     }
   };
@@ -373,7 +422,7 @@ export default function PlatformConfigurationReleasePanel({
             {(!inDialog || runtime?.ready === false) && <span className={runtime?.ready ? "text-xs text-green-700" : "text-xs text-amber-700"}>
               {runtime?.ready ? "数据库门禁已读回" : "暂时无法发布"}
             </span>}
-            <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-[#475467]">当前 {overview?.current ? `v${version(overview.current)}` : "未发布"}</span>
+            <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-[#475467]">当前 {overview?.current ? `v${version(overview.current)}` : overview ? "未发布" : "待核对"}</span>
             {candidates.length > 0 && <span className="rounded-full bg-[#eff4ff] px-2 py-0.5 text-[11px] font-semibold text-[#175cd3]">候选 {candidates.length}</span>}
           </div>
           {!inDialog && <p className="mt-1 text-xs leading-5 text-[#667085]">请核对变更后发布。</p>}
@@ -410,7 +459,7 @@ export default function PlatformConfigurationReleasePanel({
 
       {expanded && (
         <div className="mt-4 space-y-3">
-          {candidates.length === 0 ? (
+          {!overview ? <p className="text-sm text-stone-600">{error ? "暂时无法核对候选，请刷新版本列表。" : "正在读取版本…"}</p> : candidates.length === 0 ? (
             <div className="rounded-md border border-dashed border-[#d0d5dd] bg-white px-4 py-5 text-center text-xs text-[#667085]">暂无未发布候选。编辑模型、排序或调整工作台分配后会自动建立候选。</div>
           ) : [...candidates].sort((a,b) => Number(b.id === focusReleaseId) - Number(a.id === focusReleaseId)).map((row) => {
             const checked = validation(row);

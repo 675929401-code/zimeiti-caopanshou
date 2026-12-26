@@ -1,7 +1,6 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
@@ -114,7 +113,11 @@ export async function runNativeAgentSdkTurn(rawInput: NativeAgentSdkTurnInput, p
     const workerPath = path.join(taskDirectory, "sdk-worker.mjs");
     await writeFile(guardPath, NATIVE_AGENT_NETWORK_GUARD, { mode: 0o600 });
     await writeFile(workerPath, NATIVE_AGENT_SDK_WORKER, { mode: 0o600 });
-    const dependencyRequire = createRequire(path.join(process.cwd(), "integrations/aitoearn-agent-runtime/package.json"));
+    // Resolve from the deployed integration, even when the host app is bundled.
+    // Node must own this lookup so the worker receives real file URLs.
+    const dependencyRequire = process.getBuiltinModule("module").createRequire(
+      path.join(process.cwd(), "integrations/aitoearn-agent-runtime/package.json"),
+    );
     const toolSchemas = Object.fromEntries(["read_draft", "save_draft"].map(kind => {
       const schema = NativeAgentToolSchema.options.find(candidate => candidate.shape.kind.value === kind);
       if (!schema) throw new Error("NATIVE_AGENT_RUNTIME_TOOL_SCHEMA_MISSING");

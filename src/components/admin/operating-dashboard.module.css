@@ -240,3 +240,12 @@
 .delivery summary { cursor: pointer; }
 .delivery li { padding-block: 3px; overflow-wrap: anywhere; }
 .delivery code { user-select: all; font-size: 12px; }
+.insights { margin: 12px 0; border: 1px solid var(--line); border-radius: 14px; background: white; padding-inline: 17px; }
+.signals { display: flex; flex-wrap: wrap; gap: 7px 20px; align-items: baseline; color: #293342; font-size: 14px; padding-block: 13px; font-variant-numeric: tabular-nums; }
+.signals + .signals { border-top: 1px solid var(--line); }
+.signals strong { min-width: 140px; font-weight: 630; }
+.signals small { font-size: 12px; color: var(--muted); }
+.signals button { color: var(--admin-ui-accent, #1264b9); margin-inline-start: auto; font-weight: 550; }
+.signals button:hover { text-decoration: underline; }
+.signals [data-warning] { color: #a13724; font-weight: 600; }
+

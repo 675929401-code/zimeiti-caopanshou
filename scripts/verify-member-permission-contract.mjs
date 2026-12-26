@@ -55,8 +55,10 @@ assert.match(catalog, /request\?\.surface === STORYBOARD_WORKSPACE_SURFACE && \[
 const storyboardWrites = catalog.match(/request\?\.method === "POST" && request\.surface === STORYBOARD_WORKSPACE_SURFACE\s*&& \[([^\]]+)\]\.includes\(path\)\) \{\s*return "storyboard_workbench"/u);
 assert.ok(storyboardWrites, "only scoped POST requests use the storyboard write permissions");
 assert.deepEqual(storyboardWrites[1].match(/"[^"]+"/gu)?.map(value => JSON.parse(value)), [
-  "/api/image/generate", "/api/video/generate", "/api/video/cancel", "/api/image-workbench/persist",
+  "/api/image/generate", "/api/image/status", "/api/video/generate", "/api/video/cancel", "/api/image-workbench/persist",
 ]);
+const statusRoute = read("src/app/api/image/status/route.ts");
+assert.match(statusRoute,/export async function POST[\s\S]*?searchParams\.get\("surface"\) !== "storyboard-workbench"[\s\S]*?userId: user\.id[\s\S]*?if \(stop\) return savedSurface === "storyboard-workbench"/u);
 assert.ok(imageGenerateRoute.indexOf('throw new ImageGenerationInputError("STORYBOARD_IMAGE_SCOPE_INVALID"') > imageGenerateRoute.indexOf('if (storyboardOnly) {'));
 assert.ok(imageGenerateRoute.indexOf('throw new ImageGenerationInputError("STORYBOARD_IMAGE_SCOPE_INVALID"') < imageGenerateRoute.indexOf('nativeInput.invocation = await resolveNativeAiConsumer'));
 const videoAdmission = videoGenerateRoute.indexOf("await authorizeStoryboardVideoSubmission(");

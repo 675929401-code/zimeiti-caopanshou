@@ -18,7 +18,8 @@ export type ProfileTransaction = TransactionBase & (
   | { category: "credits" | "cash"; description: string; balanceAfter: number | null;
       entryKind?: WalletEntryKind; metadata?: Record<string, unknown> | null; billingExplanation?: PublicTransactionBillingExplanation }
   | { category: "payment"; status: string; tradeOrderId: string | null; paidAt: string | null;
-      membershipName?: string | null; needsReview?: boolean }
+      membershipName?: string | null; needsReview?: boolean;
+      settlementStatus?: "credited" | "reconciliation_required" | "unavailable" }
   | { category: "video"; status: string; modelName: string | null; modelId: string | null; aspectRatio: string | null;
       durationSeconds: number | null; prompt: string | null; errorMessage: string | null }
 );
@@ -45,7 +46,10 @@ function present(transaction: ProfileTransaction) {
     const title = membership ? normalizeDisplayText(transaction.membershipName, "会员套餐")
       : transaction.type === "credits" ? "积分充值" : transaction.type === "cash" ? "现金充值" : "在线支付";
     return { title, category: membership ? "会员订单" : "支付订单", amount: amountLabel(transaction.amount, false),
-      balance: "—", status: transaction.needsReview ? "待核对" : (paymentStatuses[transaction.status] ?? "—") };
+      balance: "—", status: !membership && transaction.status === "paid"
+        ? transaction.settlementStatus === "credited" ? "已到账"
+          : transaction.settlementStatus === "unavailable" ? "到账待查询" : "到账待核对"
+        : transaction.needsReview ? "待核对" : (paymentStatuses[transaction.status] ?? "—") };
   }
   if (transaction.category === "video") {
     return { title: "视频生成 · " + normalizeDisplayText(transaction.modelName || transaction.modelId, "未知模型"),
@@ -130,6 +134,11 @@ export function ProfileTransactions({ rows, selectedId, onSelect, formatTime }: 
             </dl>
             {(selected.category === "credits" || selected.category === "cash") &&
               <TransactionBillingExplanation explanation={selected.billingExplanation} metadata={selected.metadata} />}
+            {selected.category === "payment" && selected.type !== "membership" && selected.status === "paid"
+              && selected.settlementStatus !== "credited" && <p className="text-sm leading-relaxed text-[var(--muted-foreground)]">
+                {selected.settlementStatus === "unavailable" ? "暂时无法读取到账凭证。" : "订单已标记支付，到账凭证还不完整。"}
+                请勿重复付款。可查看支付状态，或向客服提供订单号核对。
+              </p>}
             {selected.category === "payment" && selected.tradeOrderId && <Button asChild size="sm" variant="outline">
               <a href={"/payment/result?order=" + encodeURIComponent(selected.tradeOrderId)}>查看支付状态</a>
             </Button>}

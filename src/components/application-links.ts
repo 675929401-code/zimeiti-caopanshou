@@ -1,6 +1,5 @@
 "use client";
 
-import { useLayoutEffect, useState } from "react";
 import { DEFAULT_MARKETPLACE_NAVIGATION, type MarketplaceNavigationEntry } from "@/lib/marketplace-navigation-version";
 import { featurePermissionForPath } from "@/lib/member-permissions";
 import { TOOL_TABS } from "@/app/tools/toolbox-tabs";
@@ -17,32 +16,6 @@ export const compactNames: Record<string, string> = {
   marketplace: "广场", storyboard_workbench: "分镜", create: "视频", voice: "声音", cover: "封面",
   youcai: "漫剧", commerce_agent: "带货", publish_center: "发布", toolbox: "工具",
 };
-
-// Only presentation preferences belong to this browser. Ignore legacy poster choices.
-type Preferences = { pinned: boolean; expanded: boolean };
-const defaults: Preferences = { pinned: false, expanded: false };
-
-function readPrefs(key: string): Preferences {
-  try {
-    const value = JSON.parse(localStorage.getItem(key) || "null");
-    return { pinned: value?.pinned === true, expanded: value?.expanded === true };
-  } catch { return defaults; }
-}
-
-export function useRailPreferences(owner: string) {
-  const [selection, setSelection] = useState({ owner: "", value: defaults });
-  const prefs = selection.owner === owner ? selection.value : defaults;
-  useLayoutEffect(() => {
-    setSelection({ owner, value: owner ? readPrefs(owner) : defaults });
-  }, [owner]);
-  function update(changes: Partial<Preferences>) {
-    if (!owner) return;
-    const value = { ...prefs, ...changes };
-    setSelection({ owner, value });
-    try { localStorage.setItem(owner, JSON.stringify(value)); } catch { /* keep in memory */ }
-  }
-  return { prefs, update };
-}
 
 // Preserve published positions, even for an entry that also exists as a tool tab.
 // Only legacy shortcuts are deduplicated against the managed destinations.

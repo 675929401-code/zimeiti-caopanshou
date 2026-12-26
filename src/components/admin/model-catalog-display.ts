@@ -1,7 +1,7 @@
 import type { UnifiedModel } from "../unified-models-tab";
 import { normalizeDisplayText } from "@/lib/display-normalization";
 import { modelConnectionSummary } from "@/lib/model-connection-summary";
-import { billableCacheReadRate } from "@/lib/text-model-pricing";
+import { billableCacheReadRate, isLongContextPricing } from "@/lib/text-model-pricing";
 import { getVideoBillingUnit } from "@/lib/video-model-capabilities";
 
 export function catalogIdentity(model: UnifiedModel) {
@@ -58,6 +58,16 @@ function line(label: string, unit: string, cost: number | null, sale: number | n
   return { label, unit, cost, sale, gap, saleUnit: credits ? "积分/次" : unit };
 }
 
+// Only the unlocked catalog may derive a review flag from private rates.
+export function textRateReview(model: UnifiedModel, rates = catalogRates(model)) {
+  if (model.model_type !== "text" || (!model.token_billing_enabled && model.billing_mode !== "token")) return "";
+  if (rates.some(r => r.cost === null || r.sale === null)) return "价格未配齐";
+  if (rates.some(r => r.label === "缓存读" && r.gap !== null && r.gap < 0)) return "缓存价差为负";
+  if (rates.some(r => r.gap !== null && r.gap < 0)) return "价差为负";
+  if (rates.some(r => r.label === "输出" && r.cost === 0)) return "输出单价为零";
+  return "";
+}
+
 // Keep the visible amounts and their difference on the very same rate card.
 export function catalogRates(model: UnifiedModel) {
   const cfg = model.api_protocol_config || {};
@@ -72,6 +82,11 @@ export function catalogRates(model: UnifiedModel) {
     const rows = [token("输入", input), token("输出", numeric(model.output_cost_per_million)),
       token("缓存读", cached, input !== null && cached !== null ? billableCacheReadRate(input, cached) : null)];
     if (cfg.cache_write_cost_per_million != null) rows.push(token("缓存写", numeric(cfg.cache_write_cost_per_million)));
+    const tier = cfg.long_context_pricing;
+    if (isLongContextPricing(tier)) {
+      rows.push(token("输入 ≥ " + tier.minPromptTokens.toLocaleString("zh-CN"), tier.inputCostPerMillion),
+        token("长档输出", tier.outputCostPerMillion), token("长档缓存读", tier.cachedCostPerMillion), token("长档缓存写", tier.cacheWriteCostPerMillion));
+    }
     return rows;
   }
   const billing = model.model_type === "video" ? getVideoBillingUnit(model) : "per_use";

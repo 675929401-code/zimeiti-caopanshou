@@ -126,9 +126,9 @@ assert.match(modelsAdminTab, /const canManageModels = canManageModelsPermission 
 assert.match(modelsAdminTab, /canManageModelsPermission \? \([\s\S]*?<UnifiedModelsTab[\s\S]*?: \([\s\S]*?<UnifiedModelsReadOnlyAdminTab/u, "MODEL_MANAGEMENT_CHUNK_SELECTION_GATE_MISSING");
 assert.match(page, /if \(canManageAgentConfiguration\) \{\s*void loadLlmModels\(\);\s*\}/u, "AGENT_MODEL_CATALOG_PREFETCH_GATE_MISSING");
 assert.doesNotMatch(page, /if \(permissions\.has\("models\.view"\)\) \{\s*void loadLlmModels\(\);\s*void loadDrawingModels\(\);\s*\}/u, "MODEL_READ_MUST_NOT_PREFETCH_MEMBER_CATALOGS");
-assert.match(unifiedModelsTab, /fetch\("\/api\/admin\/models", \{ headers: authHeaders \}\)/u, "MODEL_READ_MUST_USE_SANITIZED_ADMIN_DTO");
+assert.match(unifiedModelsTab, /const options = \{ headers: authHeaders, cache: "no-store" as const, signal: AbortSignal\.any\(\[controller\.signal, AbortSignal\.timeout\(\d+\)\]\) \};[\s\S]*?fetch\("\/api\/admin\/models", options\)/u, "MODEL_READ_MUST_USE_SANITIZED_ADMIN_DTO");
 assert.doesNotMatch(unifiedModelsTab, /\/api\/video\/channel-health/u, "MODEL_CATALOG_MUST_NOT_FETCH_MAINTENANCE_HISTORY");
-assert.match(unifiedModelsTab, /canManageModels && focusConfigurationId \? fetch\("\/api\/admin\/credential-health"/u, "MODEL_CREDENTIAL_PREFETCH_MANAGE_GATE_MISSING");
+assert.match(unifiedModelsTab, /if \(canManageModels && focusConfigurationId\) \{\s*void fetch\("\/api\/admin\/credential-health", options\)/u, "MODEL_CREDENTIAL_PREFETCH_MANAGE_GATE_MISSING");
 assert.match(page, /canManagePlugins=\{hasIntegrationSettingsPermission\}/u, "MODEL_PLUGIN_SELF_PERMISSION_PROP_MISSING");
 assert.match(modelsAdminTab, /canManagePlugins=\{canManagePlugins && sensitiveUnlocked\}/u, "MODEL_PLUGIN_PROP_GATE_MISSING");
 assert.match(page, /canManagePaymentSettings=\{hasPaymentSettingsPermission\}/u, "MODEL_PAYMENT_SELF_PERMISSION_PROP_MISSING");
@@ -156,7 +156,7 @@ assert.ok(loadSettingsSource.includes("if (read !== settingsRead.current || !sen
 assert.ok(loadSettingsSource.indexOf('fetch("/api/settings/appearance"') < loadSettingsSource.indexOf("if (read !== settingsRead.current || !sensitiveUnlocked || !sensitiveUnlockedRef.current"), "PLATFORM_APPEARANCE_MUST_LOAD_BEFORE_STEP_UP_GATE");
 assert.ok(loadSettingsSource.indexOf("if (read !== settingsRead.current || !sensitiveUnlocked || !sensitiveUnlockedRef.current") < loadSettingsSource.indexOf("/api/settings/admin?scope="), "PLATFORM_INTERNAL_SETTINGS_MUST_REMAIN_BEHIND_STEP_UP_GATE");
 assert.doesNotMatch(page, /adminAccess\?\.stepUp\.status !== "ready"/u, "PLATFORM_SETTINGS_STALE_STEP_UP_GATE_FORBIDDEN");
-assert.match(page, /if \(read !== settingsRead\.current \|\| !sensitiveUnlockedRef\.current\) return;[\s\S]{0,140}const scopedSettings/u, "PLATFORM_SETTINGS_INFLIGHT_RELOCK_GUARD_MISSING");
+assert.match(page, /if \(read !== settingsRead\.current \|\| !sensitiveUnlockedRef\.current\) return;\s*const newer = editedSince<PlatformSettings>\([^\n]+\);\s*const loaded = responses\.flatMap\([^\n]+\);\s*const scopedSettings/u, "PLATFORM_SETTINGS_INFLIGHT_RELOCK_GUARD_MISSING");
 assert.match(page, /if \(sensitiveUnlocked\) return;[\s\S]*?setSettings\(createDefaultPlatformSettings\(\)\);[\s\S]*?setCozeTestResult\(null\);[\s\S]*?\}, \[sensitiveUnlocked\]\);/u, "PLATFORM_SETTINGS_LOCK_SNAPSHOT_CLEAR_MISSING");
 assert.match(page, /if \(needsPublicAppearance \|\| \(pageSettingScopes\.length > 0 && sensitiveUnlocked\)\) void loadSettings\(\);/u, "PLATFORM_APPEARANCE_READ_MUST_FOLLOW_ACTIVE_PAGE");
 assert.match(page, /required\.filter\(\(scope\) => readableSettingScopes\.includes\(scope\)\)/u, "PLATFORM_SETTINGS_SCOPES_MUST_INTERSECT_WITH_GRANTS");
@@ -181,9 +181,26 @@ assert.match(modelsRoute, /function readOnlyModel\(model: UnifiedModel\)/u, "MOD
 assert.match(modelsRoute, /const availableModels = currentModels\.filter\(row => row\.is_active && !row\.is_hidden && !row\.setup_issue && !row\.dedicated_config\)/u, "READ_ONLY_MODELS_MUST_BE_AVAILABLE");
 assert.match(modelsRoute, /models: canManageModels \? currentModels : availableModels\.map\(readOnlyModel\)/u, "MODEL_SERVER_PROJECTION_MISSING");
 assert.match(modelsRoute, /readAdminStepUpSnapshot\(req, authorization\.actor\.userId, "models\.manage"\)/u, "MODEL_SENSITIVE_READ_STEP_UP_MISSING");
-for (const forbiddenField of ["api_endpoint", "api_key_configured", "cost_price", "provider", "protocol_type", "admin_notes", "api_protocol_config", "proxy_url"]) {
-  const projection = modelsRoute.match(/function readOnlyModel\(model: UnifiedModel\) \{([\s\S]*?)\n\}/u)?.[1] || "";
-  assert.ok(!projection.includes(forbiddenField), `MODEL_READ_ONLY_DTO_EXPOSES_${forbiddenField.toUpperCase()}`);
+// The mapper reads private configuration to derive two public flags. Verify
+// its actual output, including the values of those flags, rather than banning
+// private property names anywhere in its implementation.
+{
+  const mapper = modelsRoute.match(/function readOnlyModel\(model: UnifiedModel\) \{[\s\S]*?\n\}/u)?.[0];
+  assert.ok(mapper);
+  const subject = vm.runInNewContext(ts.transpileModule(mapper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText + "\nreadOnlyModel", { exchangeRecord: value => value || {} });
+  const privateFields = ["api_endpoint", "api_key_configured", "cost_price", "provider", "protocol_type", "admin_notes", "api_protocol_config", "proxy_url", "api_key", "profit_margin"];
+  const projected = subject({
+    ...Object.fromEntries(privateFields.map(key => [key, "private-marker"])),
+    id: "read-only", name: "fixture", model_type: "video",
+    api_protocol_config: { provider_billing_unit: "token", provider: "private-marker", resolution_prices: { hd: 1 } },
+  });
+  assert.equal(projected.id, "read-only");
+  assert.equal(projected.billing_unit, "token");
+  assert.equal(projected.tiered_price, true);
+  for (const key of privateFields) assert.ok(!(key in projected), "MODEL_READ_ONLY_DTO_EXPOSES_" + key);
+  assert.ok(!JSON.stringify(projected).includes("private-marker"));
 }
 assert.match(workspaceModelsRoute, /\.filter\(\(model\) => model\.visibleNow\)/u, "WORKSPACE_READ_ONLY_PUBLIC_MODELS_ONLY_MISSING");
 assert.match(workspaceModelsRoute, /provider:\s*""[\s\S]*?costLabels:\s*\[\]/u, "WORKSPACE_READ_ONLY_INTERNAL_FIELDS_NOT_REMOVED");

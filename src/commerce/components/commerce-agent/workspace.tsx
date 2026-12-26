@@ -133,7 +133,7 @@ type Model = { id: string; memberPrice?:string; memberResolutionOptions?:string[
 type ModelKind = 'image' | 'video' | 'agent';
 type VideoPromptUsage={characters:number;limit:number;condensed:boolean};
 type EditorEstimate={key:string;revision:string;modelId:string;price?:number;usage?:VideoPromptUsage;issue?:string};
-type ModelCatalogState = { unavailableVideoModels?:import('../../shared/video-picker-catalog').UnavailableVideoChoice[];pausedVideoIds?:string[];defaultModelId?:string;routeVersion?:number;releaseVersion?:number;settingsOptions?:{resolutionOptions:string[];aspectRatios?:string[];nativeDurations?:number[];supportsGenerateAudioToggle?:boolean}; configurationReady: boolean; userSelectable: boolean; error: string };
+type ModelCatalogState = { pausedVideoIds?:string[];defaultModelId?:string;routeVersion?:number;releaseVersion?:number;settingsOptions?:{resolutionOptions:string[];aspectRatios?:string[];nativeDurations?:number[];supportsGenerateAudioToggle?:boolean}; configurationReady: boolean; userSelectable: boolean; error: string };
 type Material = { partnerId?:string; sha256?:string; serverId?: string; id: string; name: string; url: string; type: string; size: number; slot: string; blob?: Blob };
 
 // Preview URLs can be revoked and CSP disallows fetch(blob:). Keep the original
@@ -544,7 +544,7 @@ function CommerceBody({ ownerKey }: { ownerKey: string }) {
   const videoSourceCapabilityIssue=videoCapabilities&&(videoCapabilities.requiresSourceVideo&&!selectedVideoSourceCount?'当前模型需要源视频，请从首页 → 爆款裂变 → 深度复刻上传参考原片。':selectedVideoSourceCount&&(!videoCapabilities.supportsSourceVideoInput||selectedVideoSourceCount>Number(videoCapabilities.maxReferenceVideos??1))?'当前模型不支持这些视频参考，请从首页 → 爆款裂变 → 深度复刻上传原片，或更换支持源视频的模型。':'');
   const videoSelectionIssue=tab==='video'&&!modelsLoading.video&&!model
     ?modelCatalogs.video.pausedVideoIds?.includes(modelIds.video)
-      ?'原视频线路上游额度不足，已暂停新报价。请换用其他可用模型，或稍后刷新。'
+      ?'原选模型当前不可用，请重新选择模型或稍后重试。'
       :modelCatalogs.video.error||(videoQueryCurrent?modelCatalogs.video.settingsOptions?.nativeDurations?.length
       ?'当前设置没有匹配的模型，请调整清晰度、画幅、时长或声音。':'没有模型能同时接收这些素材，请调整参考图片、视频或音频。':'正在核对素材与模型。')
     :'';
@@ -1727,7 +1727,7 @@ function CommerceBody({ ownerKey }: { ownerKey: string }) {
           const data=await request;
           if(!active)return;
           if(!Array.isArray(data?.models))throw Error('MODEL_DIRECTORY_UNAVAILABLE');
-          const values: Model[] = data.models.filter((item: Model) => item && typeof item.id === 'string' && typeof item.displayName === 'string' && item.capabilities && typeof item.capabilities === 'object' && (modelKind!=='video'||item.memberBilling?.unit==='output_second'));
+          const values: Model[] = data.models.filter((item: Model) => item && typeof item.id === 'string' && typeof item.displayName === 'string' && item.capabilities && typeof item.capabilities === 'object' &&(modelKind!=='video'||item.memberBilling?.unit==='output_second'&&item.generationReady===true&&item.modeCompatible!==false&&item.selectionCompatible!==false&&canConfigureModel(item)));
           if (!active) return;
           loadedModelQueries.current[modelKind]={url,at:Date.now()};
           if(modelKind==='video'&&data.memberVideoDirectory)for(const item of values){
@@ -1747,8 +1747,7 @@ function CommerceBody({ ownerKey }: { ownerKey: string }) {
             const next=sameSku?modelSelectionId(sameSku):modelKind==='video'&&!data.memberVideoDirectory?availableModelId(values.map(item=>({...item,id:modelSelectionId(item)})),current[modelKind],preferredSelection):configuredModelId(values,current[modelKind],preferredSelection,modelKind==='video'&&data.userSelectable!==false);
             return {...current,[modelKind]:next};
           });
-          const unavailableVideoModels=modelKind==='video'&&Array.isArray(data.unavailableVideoModels)?data.unavailableVideoModels:undefined;
-          setModelCatalogs(current=>({...current,[modelKind]:{unavailableVideoModels,pausedVideoIds:modelKind==='video'?data.pausedVideoIds:undefined,settingsOptions:data.settingsOptions,defaultModelId:data.defaultModelId,routeVersion:data.routeVersion,releaseVersion:data.releaseVersion,configurationReady:data.configurationReady===true,userSelectable:data.userSelectable!==false,error:modelKind==='video'&&!values.length&&!unavailableVideoModels?.length?String(data.configurationMessage||''):''}}));
+          setModelCatalogs(current=>({...current,[modelKind]:{pausedVideoIds:modelKind==='video'?data.pausedVideoIds:undefined,settingsOptions:data.settingsOptions,defaultModelId:data.defaultModelId,routeVersion:data.routeVersion,releaseVersion:data.releaseVersion,configurationReady:data.configurationReady===true,userSelectable:data.userSelectable!==false,error:modelKind==='video'&&!values.length&&!data.pausedVideoIds?.length?String(data.configurationMessage||''):''}}));
         } catch (reason) {
           if(active){
             delete loadedModelQueries.current[modelKind];
@@ -1760,8 +1759,24 @@ function CommerceBody({ ownerKey }: { ownerKey: string }) {
       }));
       loading=false;
     }
-    void load(); const timer=setInterval(()=>void load(),30000); return () => { active = false; clearInterval(timer); };
-  }, [tab,imageQuery,videoQuery,editorRestored,imageRecovering,videoRecovering,catalogRetry,creation.video?.keepVideoModel]);
+    // Recheck on return from a top-up and on opening the picker. Share any
+    // ongoing request and keep the existing selection while refreshing.
+    const refreshVideo=()=>{
+      if(tab!=='video'||document.hidden)return;
+      const previous=loadedModelQueries.current.video;
+      if(previous&&Date.now()-previous.at>=5000)previous.at=0;
+      void load();
+    };
+    if(tab==='video'&&modelOpen)refreshVideo();else void load();
+    const timer=setInterval(()=>{if(!document.hidden)void load();},30000);
+    window.addEventListener('focus',refreshVideo);
+    document.addEventListener('visibilitychange',refreshVideo);
+    return () => {
+      active=false;clearInterval(timer);
+      window.removeEventListener('focus',refreshVideo);
+      document.removeEventListener('visibilitychange',refreshVideo);
+    };
+  }, [tab,imageQuery,videoQuery,editorRestored,imageRecovering,videoRecovering,catalogRetry,creation.video?.keepVideoModel,modelOpen]);
   const loadLibrary = useCallback(async () => {
     try { const rows = await listMaterials(); libraryRef.current.forEach(item => URL.revokeObjectURL(item.url)); const next = rows.sort((a, b) => b.createdAt - a.createdAt).map(item => ({ ...item, url: URL.createObjectURL(item.blob) })); libraryRef.current = next; setLibrary(next); }
     catch { showNotice('素材库暂时无法读取，请检查浏览器存储权限。'); }
@@ -2848,7 +2863,7 @@ function CommerceBody({ ownerKey }: { ownerKey: string }) {
             {tab==='image'&&<ImageReferenceControls document={imageDocument} references={imageEditingReferences()} slots={getImageInputContract(skillId).slots} showMenu={mentionOpen} textarea={imageTextarea.current} onChange={commitImageEditorEdit} onClose={()=>setMentionOpen(false)} onError={showNotice}/>}
             <div className="ca-prompt-bottom"><span>{editorText.length} / {tab === 'image' ? imagePromptLimit : 12000}</span>{tab === 'image' && <button type="button" className="ca-image-mic" aria-label={listening?'停止语音输入':'语音输入'} aria-pressed={listening} onClick={()=>toggleVoiceInput()}><Mic size={16}/></button>}{tab === 'video' && <div className="ca-video-helper-actions"><button type="button" aria-label={listening?'停止语音输入':'语音输入'} aria-pressed={listening} onClick={()=>toggleVoiceInput()}><Mic size={16}/></button><button onClick={openVideoDirector}><Sparkles size={13} />超级编导</button></div>}</div></div>
           {modelProblem&&<button type="button" className="cs-model-issue" title={modelProblem} onClick={()=>{if(modelCatalogs[mediaKind].error){retryCatalog();return;}setSettingsOpen(false);setModelOpen(true);}}>{modelProblem}</button>}
-          <div className="ca-settings-row">{modelOpen&&<div className="ca-model-popover-host" data-testid={`commerce-${mediaKind}-model-list`}><ModelPopover imagePicker={mediaKind==='image'} routeOrder={mediaKind==='video'} items={[...pickerModels(models[mediaKind],mediaKind as ModelKind),...(mediaKind==='video'?modelCatalogs.video.unavailableVideoModels||[]:[])]} selected={modelIds[mediaKind]} onSelect={id=>setModelIds(current=>({...current,[mediaKind]:id}))} onClose={()=>setModelOpen(false)}>{modelDetails}</ModelPopover></div>}<div className="ca-parameter-anchor" data-testid={`commerce-${mediaKind}-model-picker`}>{modelSelect}</div><div className="ca-parameter-anchor">{settingsOpen&&<MediaSettings kind={tab==='video'?'video':'image'} capabilities={tab==='video'&&modelCatalogs.video.settingsOptions?.resolutionOptions.length
+          <div className="ca-settings-row">{modelOpen&&<div className="ca-model-popover-host" data-testid={`commerce-${mediaKind}-model-list`}><ModelPopover imagePicker={mediaKind==='image'} routeOrder={mediaKind==='video'} items={mediaKind==='video'&&!videoQueryCurrent?[]:pickerModels(models[mediaKind],mediaKind as ModelKind)} selected={modelIds[mediaKind]} onSelect={id=>setModelIds(current=>({...current,[mediaKind]:id}))} onClose={()=>setModelOpen(false)}>{modelDetails}</ModelPopover></div>}<div className="ca-parameter-anchor" data-testid={`commerce-${mediaKind}-model-picker`}>{modelSelect}</div><div className="ca-parameter-anchor">{settingsOpen&&<MediaSettings kind={tab==='video'?'video':'image'} capabilities={tab==='video'&&modelCatalogs.video.settingsOptions?.resolutionOptions.length
       ?{...model?.capabilities,...modelCatalogs.video.settingsOptions}
       :model?.capabilities||{}} memberBilling={tab==='video'&&!videoQueryCurrent?undefined:model?.memberBilling} compatibilityIssue={tab==='video'?applicationCapabilityIssue:undefined} aspectRatio={aspectRatio} resolution={resolution} format={format} duration={duration} generateAudio={outputAudio} onGenerateAudio={value=>{if(value&&promptMuted){showNotice('创作要求指定了静音，请先修改文字再开启声音。');return;}setVideoGenerateAudio(value);}} onRatio={setAspectRatio} onResolution={setResolution} onFormat={setFormat} imageQuality={effectiveImageQuality} onImageQuality={setImageQuality} onDuration={setDuration} onClose={()=>setSettingsOpen(false)}/>}<button data-popover-trigger data-testid={`commerce-${mediaKind}-settings-trigger`} aria-expanded={settingsOpen} onClick={() => {setSettingsOpen(!settingsOpen);setModelOpen(false);}}><SlidersHorizontal size={18} /><span>{tab === 'image' ? '图片设置' : '视频设置'}<strong>{aspectRatio} · {tab==='video'?resolution.toUpperCase():resolution} · {tab === 'image' ? [imageQualityLabel,nativeImageSize?`${nativeImageSize.width}×${nativeImageSize.height}`:null,format].filter(Boolean).join(' · ') : `${duration}s`}</strong></span><ChevronDown size={13} /></button></div></div>
           {tab==='video'&&videoQueryCurrent&&!applicationCapabilityIssue&&model?.modeCompatible!==false&&model?.generationReady&&videoDurationPlan&&!videoDurationPlan.native&&<small className="ca-production-summary" style={{display:'block',fontSize:12,lineHeight:1.55,margin:'6px 2px'}}>{duration} 秒成片 · {videoSegmentSummary(videoDurationPlan.segments)} · 逐段续接后合成一条视频</small>}

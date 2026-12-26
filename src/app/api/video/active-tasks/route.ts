@@ -18,9 +18,8 @@ import {
 import { reconcileStaleVideoSubmissionsForUser } from "@/lib/video-submission-reconciliation";
 import { readShortDramaVideoBatches, videoTaskHistoryCategory } from "@/lib/server/video-workspace-source";
 
-async function resolveOwnedImagePreview(value: unknown, userId: string) {
-  const raw = String(value || "").trim();
-  if (!raw || !parseAutodlH3AssetRef(raw)) return raw;
+async function loadOwnedImagePreview(raw: string, userId: string) {
+  if (!parseAutodlH3AssetRef(raw)) return raw;
   try {
     return await signAutodlH3OwnedAssetRefForUser({
       userId,
@@ -32,6 +31,51 @@ async function resolveOwnedImagePreview(value: unknown, userId: string) {
     // existence, or signing cannot be revalidated for the current user.
     return "";
   }
+}
+
+// Jobs can finish while the editor is closed. Both queries must restore the
+// same owned inputs and parameters, without reusing a private provider URL.
+const recoveryColumns = "id, model_id, client_request_id, task_label, prompt, first_frame_url, last_frame_url, reference_image_url, aspect_ratio, duration_seconds, resolution, status, batch_id, batch_topic, card_index";
+
+function createRecoveryMapper() {
+  // Batch tasks often reuse one asset. Share in-flight checks only within this GET.
+  const previews = new Map<string, Promise<string>>();
+  function resolveOwnedImagePreview(value: unknown, userId: string) {
+    const raw = String(value || "").trim();
+    if (!raw) return "";
+    const key = JSON.stringify([userId, raw]);
+    let preview = previews.get(key);
+    if (!preview) {
+      preview = loadOwnedImagePreview(raw, userId);
+      previews.set(key, preview);
+    }
+    return preview;
+  }
+
+  return async (t: Record<string, unknown>, userId: string) => {
+    const [firstFrameUrl, lastFrameUrl, referenceImageUrl] = await Promise.all([
+      resolveOwnedImagePreview(t.first_frame_url, userId),
+      resolveOwnedImagePreview(t.last_frame_url, userId),
+      resolveOwnedImagePreview(t.reference_image_url, userId),
+    ]);
+    return {
+      id: t.id,
+      taskId: t.id,
+      modelId: toPublicModelId("video", String(t.model_id || "")),
+      taskLabel: t.task_label || "",
+      prompt: t.prompt || "",
+      firstFrameUrl,
+      lastFrameUrl,
+      referenceImageUrl,
+      aspectRatio: t.aspect_ratio || (t.status === "completed" ? "" : "16:9"),
+      resolution: t.resolution || "",
+      durationSeconds: t.duration_seconds || (t.status === "completed" ? null : 5),
+      status: t.status,
+      batchId: t.batch_id || "",
+      batchTopic: t.batch_topic || "",
+      cardIndex: t.card_index || 0,
+    };
+  };
 }
 
 export async function GET(request: NextRequest) {
@@ -53,7 +97,7 @@ export async function GET(request: NextRequest) {
     // 表示上游已完成、正在确认播放源或结算，刷新后仍必须恢复。
     const { data, error } = await supabase
       .from("video_tasks")
-      .select("id, model_id, client_request_id, task_label, prompt, first_frame_url, last_frame_url, reference_image_url, aspect_ratio, duration_seconds, status, batch_id, batch_topic, card_index, created_at, resolution, provider_progress, provider_status_message, provider_last_polled_at, provider_poll_failures")
+      .select(`${recoveryColumns}, created_at, provider_progress, provider_status_message, provider_last_polled_at, provider_poll_failures`)
       .eq("user_id", userId)
       .is("history_hidden_at", null)
       .in("status", ["pending", "queued", "processing", "generating", "finalizing", "billing_pending"])
@@ -68,7 +112,7 @@ export async function GET(request: NextRequest) {
     const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
     const { data: recentCompleted, error: completedError } = await supabase
       .from("video_tasks")
-      .select("id, model_id, client_request_id, task_label, prompt, first_frame_url, status, thumbnail_url, batch_id, batch_topic, card_index, completed_at, price_charged")
+      .select(`${recoveryColumns}, thumbnail_url, completed_at, price_charged`)
       .eq("user_id", userId)
       .is("history_hidden_at", null)
       .eq("status", "completed")
@@ -82,31 +126,13 @@ export async function GET(request: NextRequest) {
 
     const shortDramaBatches = await readShortDramaVideoBatches(userId, [...(data || []), ...(recentCompleted || [])]);
     const belongsToPage = (task: Record<string, unknown>) => videoTaskHistoryCategory(task, shortDramaBatches) === "video-production";
+    const recoveryFields = createRecoveryMapper();
     const tasks = await Promise.all(
       (data || [])
         .filter(belongsToPage)
         .map(async (t: Record<string, unknown>) => {
-          const [firstFrameUrl, lastFrameUrl, referenceImageUrl] = await Promise.all([
-            resolveOwnedImagePreview(t.first_frame_url, userId),
-            resolveOwnedImagePreview(t.last_frame_url, userId),
-            resolveOwnedImagePreview(t.reference_image_url, userId),
-          ]);
           return {
-            id: t.id,
-            taskId: t.id,
-            modelId: toPublicModelId("video", String(t.model_id || "")),
-            taskLabel: t.task_label || "",
-            prompt: t.prompt || "",
-            firstFrameUrl,
-            lastFrameUrl,
-            referenceImageUrl,
-            aspectRatio: t.aspect_ratio || "16:9",
-            resolution: t.resolution || "",
-            durationSeconds: t.duration_seconds || 5,
-            status: t.status,
-            batchId: t.batch_id || "",
-            batchTopic: t.batch_topic || "",
-            cardIndex: t.card_index || 0,
+            ...await recoveryFields(t, userId),
             createdAt: t.created_at,
             progress: videoTaskPercent(t.status, t.provider_progress),
             providerStatusMessage: t.provider_status_message || "",
@@ -127,20 +153,10 @@ export async function GET(request: NextRequest) {
             scope: "playback",
             videoPage: true,
           });
-          const firstFrameUrl = await resolveOwnedImagePreview(t.first_frame_url, userId);
           return {
-            id: t.id,
-            taskId: t.id,
-            modelId: toPublicModelId("video", String(t.model_id || "")),
-            taskLabel: t.task_label || "",
-            prompt: t.prompt || "",
-            firstFrameUrl,
-            status: t.status,
+            ...await recoveryFields(t, userId),
             videoUrl: safeVideoUrl,
             thumbnailUrl: t.thumbnail_url || "",
-            batchId: t.batch_id || "",
-            batchTopic: t.batch_topic || "",
-            cardIndex: t.card_index || 0,
             completedAt: t.completed_at || "",
             priceCharged: Number(t.price_charged) || 0,
           };

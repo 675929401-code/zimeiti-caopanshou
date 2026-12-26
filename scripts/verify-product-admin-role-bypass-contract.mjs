@@ -23,12 +23,13 @@ excludes(trials, "payload.role !== 'admin'", '管理员角色不得绕过试用�
 
 const voiceTts = 'src/app/api/voice/tts/route.ts';
 includes(voiceTts, 'publicVoiceResponse(await response.json())', 'TTS 必须统一返回公共 DTO');
-includes(voiceTts, 'const effectiveExemption = quotedAmount <= 0;', '语音免扣只能来自零价格，不能来自管理员角色');
+includes(voiceTts, 'const confirmedCredits = prior?.quotedCredits ?? quotedAmount;', '重试使用原报价，新单使用当次报价');
+includes(voiceTts, 'const effectiveExemption = prior?.billingExempt ?? confirmedCredits <= 0;', '重试沿用原单免扣状态，新单只允许零价免扣');
 excludes(voiceTts, "if (user.role === 'admin') return response", '管理员不得读取 TTS 原始供应商响应');
 excludes(voiceTts, 'effectiveExemption = userRole', '管理员角色不得改变语音扣费');
 
 const voiceStatus = 'src/app/api/voice/generation-status/route.ts';
-includes(voiceStatus, 'publicVoiceResponse(record.response)', '语音状态必须统一返回公共 DTO');
+includes(voiceStatus, 'publicVoiceResponse(playableResponse, { omitStorageLocator: true })', '语音状态必须统一返回公共 DTO');
 excludes(voiceStatus, "user.role === 'admin'", '管理员不得读取语音状态原始供应商响应');
 
 const storyboard = 'src/app/api/storyboard/projects/route.ts';
@@ -49,7 +50,10 @@ excludes(videoPoll, 'payload.role', '视频轮询不得根据管理员角色放�
 const chat = 'src/app/api/chat/route.ts';
 includes(chat, 'if (verifiedUserId) {', '管理员与普通用户必须通过同一产品权限和余额预检');
 includes(chat, 'checkPromptInjectionAsync(message, { isAdmin: false })', '管理员不得绕过提示词注入防护');
-includes(chat, 'isAdmin: false,', '管理员不得绕过对话结算');
+includes(chat, 'settle: async ({ usage }) => settleLlmUsage(', '对话必须经过统一结算');
+const settlement = source('src/lib/llm-billing.ts').split('export async function settleLlmUsage(')[1];
+assert.match(settlement, /await settleLlmStreamCredits\([\s\S]*?: await deductCreditsWithAgentBilling\([\s\S]*?if \(!result.success/);
+assert.doesNotMatch(settlement.replace('userRole: options.isAdmin ? "admin" : "student"', ''), /\bisAdmin\b(?!: boolean)/, '角色只用于扣款后的收益记录，不得绕过对话结算');
 excludes(chat, 'userRole !== "admin"', '管理员角色不得跳过对话产品门禁');
 excludes(chat, '_preIsAdmin', '管理员角色不得跳过请求安全或频率限制');
 
@@ -78,7 +82,7 @@ includes(governance, 'pathname.startsWith("/api/admin/commerce")', '独立的后
 includes(governance, '"agents.manage" : "agents.view"', '后台 Commerce 配置必须继续区分读写能力');
 
 const sidebar = 'src/components/app-sidebar.tsx';
-includes(sidebar, 'next.push(STORYBOARD_WORKBENCH_SHORTCUT, COVER_STUDIO_SHORTCUT, COMMERCE_AGENT_SHORTCUT)', '记录当前产品入口可见性，避免误报入口已闭环');
+includes(sidebar, 'useApplicationShortcuts(grantedFeatureKeys, memberPermission.status === "ready", memberPermission.navigationMenu)', '记录当前产品入口可见性，避免误报入口已闭环');
 
 console.log(JSON.stringify({
   passed: true,

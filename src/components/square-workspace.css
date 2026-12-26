@@ -1,27 +1,44 @@
 @import "./square-posters.css";
 
 /* Only the authenticated desktop shell. The account sits in the application rail. History shares the canvas with the gallery. */
-.app-shell[data-square], .sq-dialog, .sq-user-info, .workbench-nav {
+.app-shell[data-square], .sq-dialog, .sq-user-info, .workbench-nav, .sq-history-tip {
   --sq-ink:#17243e; --sq-dim:#53647e; --sq-mute:#5c6e89; --sq-blue:#245bec;
-  --sq-surface:white; --sq-line:#e0e7f2; --sq-bg:#f6f8fc; --sq-hover:#eaf1ff; --sq-history:#f9fafe;
+  --sq-surface:white; --sq-line:#e0e7f2; --sq-bg:#f6f8fc; --sq-hover:#eaf1ff; --sq-history:#f9fafe; --sq-preview:#646f80;
   --sq-glide:cubic-bezier(.2,.7,.2,1);
 }
-html[data-theme=lattice][data-mode=dark] :is(.app-shell[data-square],.sq-dialog,.sq-user-info,.workbench-nav) {
+html[data-theme=soft-white] .app-shell[data-square=gallery] {
+  --sq-bg:var(--soft-white-workspace-paper,#f7faff);
+  --sq-line:var(--soft-white-workspace-edge,#dce6f1);
+  --sq-hover:var(--soft-white-workspace-selection,#e7f0ff);
+}
+html[data-theme=lattice][data-mode=dark] :is(.app-shell[data-square],.sq-dialog,.sq-user-info,.workbench-nav,.sq-history-tip) {
   --sq-ink:var(--night-ink); --sq-dim:var(--night-muted); --sq-mute:var(--night-faint); --sq-blue:var(--night-accent);
   --sq-surface:var(--night-chrome); --sq-line:var(--night-line); --sq-bg:var(--night-canvas);
-  --sq-hover:var(--night-selected); --sq-history:var(--night-panel);
+  --sq-hover:var(--night-selected); --sq-history:var(--night-panel); --sq-preview:var(--night-faint);
 }
 .app-shell[data-square] {
-  --sq-top:68px; --sq-bottom:104px; --sq-menu:clamp(72px,4.9vw,82px); --sq-list:clamp(232px,16.5vw,284px);
+  --sq-top:68px; --sq-bottom:104px; --sq-menu:clamp(72px,4.9vw,82px); --sq-list:clamp(252px,18vw,292px);
   --sq-left:calc(var(--sq-menu) + var(--sq-list)); --sq-pad:clamp(26px,2.2vw,56px);
-  /* The two introductory areas share a baseline without measuring scroll content. */
-  --sq-banner:clamp(148px, calc((100vw - var(--sq-left) - 2 * var(--sq-pad)) * .151), 206px);
-  --sq-lead:clamp(18px,1.75vw,36px); --sq-gap:clamp(14px,1.1vw,22px);
+  --sq-wide:0px;
+  --sq-banner:clamp(148px, var(--sq-available) * .151, 206px + 22 * var(--sq-wide));
+  --sq-lead:clamp(18px,1.75vw,36px); --sq-gap:clamp(14px,1.1vw,22px + 2 * var(--sq-wide));
   color:var(--sq-ink); font-family:"Microsoft YaHei UI","PingFang SC",sans-serif;
 }
 .app-shell[data-square][data-expanded] { --sq-bottom:76px; --sq-menu:clamp(219px,15.4vw,262px) }
-.app-shell[data-square][data-home-collapsed] { --sq-list:0px }
-.app-shell[data-square=chat][data-home-collapsed] { --sq-left:calc(var(--sq-menu) + clamp(36px,2.9vw,56px)) }
+.app-shell[data-square][data-home-collapsed] {
+  --sq-list:0px;
+  --sq-tab:clamp(31px,2.25vw,36px);
+}
+.app-shell[data-square=gallery] {
+  /* Center the posters, toolbar and grid in the space after the menu.
+     Keep the history tab clear on narrow displays and grow both gutters together. */
+  --sq-stage:calc(100vw - var(--sq-left));
+  --sq-gutter:max(var(--sq-pad),(var(--sq-stage) - 700px) * .09);
+  --sq-available:min(2000px,var(--sq-stage) - 2 * var(--sq-gutter));
+  --sq-wide:clamp(0px,(var(--sq-available) - 1560px) / 440,1px);
+}
+/* Reserve the visible history tab only. Its larger pointer target floats over the gutter. */
+.app-shell[data-square=chat][data-home-collapsed] { --sq-left:calc(var(--sq-menu) + var(--sq-tab)) }
 html[data-theme] .app-shell[data-square] > .app-sidebar-frame,
 html[data-theme] .app-shell[data-square] > .app-sidebar-frame > div {
   display:contents!important; transform:none!important; translate:none!important; transition:none!important;
@@ -35,7 +52,7 @@ html[data-theme] .app-shell[data-square] > .app-main-stage {
 .sq-dialog button:focus-visible {outline:2px solid var(--sq-blue);outline-offset:-2px}
 .sq-top,.sq-apps,.sq-account,.sq-history-heading,.sq-heading,.sq-categories,.sq-dialog {color:var(--sq-ink)}
 .sq-top,.sq-services,.sq-brand,.sq-heading,.sq-history-heading,.sq-user-info,.sq-categories,
-.sq-top :is(button,a),.sq-history-heading button,.sq-categories button {
+.sq-top :is(button,a),.sq-categories button {
   display:flex; align-items:center; gap:7px; white-space:nowrap;
 }
 .sq-top { position:fixed; z-index:44; inset:0 0 auto; padding:0 var(--sq-pad) 0 22px; height:var(--sq-top);
@@ -84,13 +101,135 @@ html[data-theme] .app-shell[data-square] .sq-services .sq-invite svg {color:curr
 .sq-bell {position:relative}
 .sq-bell sup {position:absolute;right:-4px;top:-2px;background:#ea426d;color:white;min-width:16px;padding:0 3px;border-radius:12px;font:10px/16px system-ui}
 html[data-theme] .app-shell[data-square] .sq-services :is(button,a):hover,
-.sq-sub button:hover,.sq-mode:hover,.sq-find:hover,.sq-history-heading button:hover,
+.sq-sub button:hover,.sq-find:hover,
 .sq-dialog button:not(:disabled):hover {color:var(--sq-blue)!important;background:var(--sq-hover)!important}
 .app-shell[data-square=chat] .chat-stage-header [title="返回应用广场"] {display:none}
 .app-shell[data-square=chat] .chat-stage-header>div:first-child,
 .app-shell[data-square=chat] .chat-stage-header>div:first-child>div {min-width:0}
 .app-shell[data-square=chat] .chat-stage-header>div:last-child {flex:none}
 .app-shell[data-square=chat] [data-testid=chat-agent-name] {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+/* A docked history panel adds visual weight on the left. Use only spare space
+   for optical alignment, keeping the same column for every part of the chat. */
+@media (min-width: 768px) {
+  .app-shell[data-square=chat] [data-chat-surface="unified-glass"] {
+    --rail-limit: clamp(68rem, 47vw, 73rem);
+    --rail-inset: clamp(20px, 2.5vw, 44px);
+    --rail-gap: max(var(--rail-inset), (100% - var(--rail-limit)) / 2);
+    --rail-shift: 0px;
+    --reply-inset: 16px;
+    --composer-overlap: clamp(36px, 5vh, 56px);
+    --jump-gap: 14px;
+  }
+  .app-shell[data-square=chat]:not([data-home-collapsed]) [data-chat-surface="unified-glass"] {
+    --rail-shift: clamp(0px, (var(--rail-gap) - var(--rail-inset)) * .14, 64px);
+  }
+  .app-shell[data-square=chat] [data-chat-surface] .chat-stage-header {
+    padding-inline: calc(var(--rail-gap) - var(--rail-shift)) calc(var(--rail-gap) + var(--rail-shift));
+  }
+  html[data-theme] .app-shell[data-square=chat] [data-chat-surface="unified-glass"] .chat-shared-rail {
+    width: calc(100% - 2 * var(--rail-inset)) !important;
+    max-width: var(--rail-limit) !important;
+    padding-inline: 0 !important;
+    margin-inline: calc(var(--rail-gap) - var(--rail-shift)) auto !important;
+  }
+  html[data-theme] .app-shell[data-square=chat] [data-chat-surface="unified-glass"] .chat-shared-rail.chat-content-rail {
+    padding-bottom: calc(var(--composer-overlap) + 12px) !important;
+  }
+  /* The transcript runs under the glass. Keep the same space at its end so
+     scroll-to-latest follows the actual dock height, including a multiline draft. */
+  .app-shell[data-square=chat] [data-chat-surface] .chat-input-dock {
+    margin-top: calc(-1 * (var(--composer-overlap) + var(--jump-gap)));
+    padding-block: var(--jump-gap) 12px !important;
+    pointer-events: none;
+  }
+  .app-shell[data-square=chat] .chat-composer-rail {
+    pointer-events: auto;
+  }
+  .app-shell[data-square=chat] .chat-canvas {
+    scroll-padding-bottom: calc(var(--composer-overlap) + 16px);
+    mask-image: linear-gradient(#000 calc(100% - var(--composer-overlap)), transparent 100%);
+  }
+  /* Keep inline notices (including a temporary @ confirmation) clear of the transcript.
+     The absolutely positioned agent picker does not occupy a row. */
+  .app-shell[data-square=chat] [data-chat-surface]:has(.chat-composer-rail > :not([role=dialog]) ~ .chat-composer-rainbow) {
+    --composer-overlap: 0px;
+  }
+  html[data-mode=light] .app-shell[data-square=chat] .chat-composer-rail {
+    --chat-glass-composer: linear-gradient(160deg, rgb(255 255 255 / 78%), rgb(255 255 255 / 91%));
+    --chat-glass-composer-shadow: 0 4px 18px -4px rgb(25 49 78 / 10%), inset 0 1px rgb(255 255 255 / 82%);
+  }
+  .app-shell[data-square=chat] .chat-composer-rainbow textarea {
+    padding-inline: calc(var(--reply-inset) - 1px) !important;
+  }
+  /* Native content sizing keeps the transcript still during temporary auto-height
+     measurements. Browsers without support retain the existing resize behavior. */
+  @supports (field-sizing: content) {
+    .app-shell[data-square=chat] .chat-composer-rainbow textarea {
+      field-sizing: content;
+      height: auto !important;
+      overflow-y: auto !important;
+      max-height: min(32vh, 282px) !important;
+    }
+    .app-shell[data-square=chat] .chat-composer-rainbow:has([aria-label="收起输入框"]) textarea {
+      max-height: min(40vh, 500px) !important;
+    }
+  }
+  /* When a draft is present, leave room for the expand button at the top right. */
+  .app-shell[data-square=chat] .chat-composer-rainbow textarea:not(:placeholder-shown) {
+    padding-inline-end: 40px !important;
+  }
+  .app-shell[data-square=chat] .chat-composer-rainbow textarea + div {
+    padding-inline: calc(var(--reply-inset) - 10px);
+  }
+  .app-shell[data-square=chat] .chat-message-actions-assistant {
+    margin-inline-start: calc(var(--reply-inset) - 8px);
+  }
+  .app-shell[data-square=chat] .markdown-body .render-layer > .code-block-plaintext {
+    container-type: inline-size;
+  }
+  .app-shell[data-square=chat] .markdown-body .render-layer > .code-block-plaintext .code-block-header {
+    padding-inline: calc(var(--reply-inset) - 1px);
+  }
+  .app-shell[data-square=chat] .markdown-body .render-layer > .code-block-plaintext .code-block-pre > code {
+    /* Subtract the two equal native scrollbar gutters from the card inset. */
+    padding-inline: max(4px, var(--reply-inset) - 1px - (100cqi - 100%) / 2) !important;
+  }
+  .app-shell[data-square=chat] .markdown-body .render-layer > .code-block-plaintext:last-child {
+    margin-bottom: 0;
+  }
+  /* A classic scrollbar inside a long prompt must not shift its text to the left. */
+  .app-shell[data-square=chat] .markdown-body .code-block-wrapper.code-block-plaintext .code-block-pre {
+    scrollbar-gutter: stable both-edges;
+  }
+  /* Cards and dividers share the composer's outer edges. Prose has a reading inset,
+     aligned with the card captions, including while a reply is streaming. */
+  html[data-theme] .app-shell[data-square=chat] [data-chat-surface="unified-glass"] .chat-message-bubble-assistant.chat-message-bubble-assistant {
+    padding-inline: 0 !important;
+    padding-bottom: 6px !important;
+  }
+  .app-shell[data-square=chat] [data-chat-surface] .chat-message-bubble-assistant .markdown-body
+    :is(.render-layer-final,.render-layer-streaming) > :is(p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote) {
+    margin-inline: var(--reply-inset);
+    max-width: calc(100% - 2 * var(--reply-inset));
+  }
+  .app-shell[data-square=chat] [data-chat-surface] .markdown-body :is(.render-layer-final,.render-layer-streaming) > hr {
+    max-width: 100%;
+    height: 1px;
+    margin-block: 22px;
+    background: var(--chat-line);
+  }
+  .app-shell[data-square=chat] .markdown-body .code-block-wrapper .copy-code-button:not(.copied) {
+    opacity: 1;
+    color: var(--sq-dim);
+  }
+  html[data-mode=dark] .app-shell[data-square=chat] .copy-code-button:not(.copied)::before {
+    filter: invert(1);
+  }
+  .app-shell[data-square=chat] .markdown-body .code-block-wrapper :is(.copy-code-button:not(.copied),.code-block-expand-button):is(:hover,:focus-visible) {
+    color: var(--sq-blue);
+    background: var(--sq-hover);
+  }
+}
 @media(max-width:1290px){
   .sq-top {gap:10px;padding-left:16px}
   .sq-top .sq-find {margin-left:0}
@@ -103,32 +242,37 @@ html[data-theme] .app-shell[data-square] .sq-services :is(button,a):hover,
 /* The fly-out is fixed outside the scrolling strip's clipping rectangle. */
 .sq-apps {position:fixed;z-index:42;left:0;top:var(--sq-top);bottom:var(--sq-bottom);width:var(--sq-menu);display:flex;flex-direction:column;
   background:var(--sq-surface);border-right:1px solid var(--sq-line)}
-.sq-app-scroll {min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;padding:4px 9px 10px;scrollbar-width:none}
-.sq-apps .sq-mode {display:flex;align-items:center;justify-content:center;flex:none;gap:10px;font-size:13px;
-  font-weight:550;width:38px;height:36px;margin:clamp(8px,1.3vh,16px) auto 5px;border-radius:10px;color:var(--sq-dim)}
-[data-expanded] .sq-apps .sq-mode {width:auto;justify-content:flex-start;margin-inline:14px;padding-left:12px}
-.sq-mode svg {width:19px;height:19px}
+.sq-app-scroll {min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;padding:clamp(10px,1.6vh,18px) 9px 10px;scrollbar-width:none}
 .sq-sub button[aria-current=page] {color:var(--sq-blue);background:var(--sq-hover);font-weight:600}
 .sq-app-row {border-radius:12px;display:flex;align-items:center;gap:3px;margin-bottom:2px}
 .sq-app-row button {min-width:0;flex:1;display:flex;position:relative;align-items:center;justify-content:center;gap:5px;
   height:clamp(51px,6.95vh,68px);flex-direction:column;font-size:12px;font-weight:600;line-height:1.35;border-radius:10px}
 .sq-app-row svg,.sq-history-heading svg {color:var(--sq-dim)}
-.sq-app-row[data-selected] {background:var(--sq-hover);color:var(--sq-blue)}
-.sq-app-row[data-selected] svg {color:var(--sq-blue)}
-.sq-app-row button[aria-busy=true] {color:var(--sq-blue);background:var(--sq-hover)}
+.sq-app-row {position:relative}
+.sq-highlight {position:absolute;inset:0;border-radius:inherit;background:var(--sq-hover);pointer-events:none}
+.sq-app-row button {z-index:1}
+.sq-app-row[data-highlight],.sq-app-row[data-highlight] svg {color:var(--sq-blue)}
+.sq-group {display:grid;grid-template-rows:1fr}
+.sq-group[inert] {grid-template-rows:0fr;opacity:0}
+.sq-group .sq-sub-wrap {min-height:0;overflow:hidden}
+@media(prefers-reduced-motion:no-preference) {
+  .sq-group {transition:grid-template-rows .2s var(--sq-glide),opacity .15s}
+  .sq-app-row button svg {transition:color .15s,transform .2s var(--sq-glide)}
+}
 .sq-app-row button[aria-busy=true] svg {color:inherit}
 .sq-app-row button[aria-busy=true]::after {
   content:"";position:absolute;bottom:2px;left:25%;width:50%;height:2px;border-radius:3px;background:currentColor;
 }
 @media (prefers-reduced-motion:no-preference) {
   /* A cache hit has no spinner or forced waiting period. */
-  .sq-app-row button[aria-busy=true]::after {animation:wb-wait .85s .16s ease-in-out infinite alternate backwards}
+  .sq-app-row button[aria-busy=true]::after {animation:wb-wait .82s .11s ease-in-out infinite alternate, wb-wait-in .11s step-end backwards}
   .sq-app-row button[data-nav-key]:active {scale:.97}
   .sq-app-row button[data-nav-key] {transition:scale .14s var(--sq-glide)}
+  @keyframes wb-wait-in { from {opacity:0} to {opacity:1} }
   @keyframes wb-wait {
-    0% {transform:translateX(-35%) scaleX(.25);opacity:0}
-    45% {opacity:1}
-    100% {transform:translateX(35%) scaleX(.56);opacity:.7}
+    0% {transform:translateX(-32%) scaleX(.28);opacity:.38}
+    50% {transform:scaleX(.68);opacity:1}
+    100% {transform:translateX(32%) scaleX(.28);opacity:.38}
   }
 }
 .sq-app-row:not([data-selected]):hover {background:color-mix(in srgb,var(--sq-ink) 5%,var(--sq-surface))}
@@ -147,8 +291,59 @@ html[data-theme] .app-shell[data-square] .sq-services :is(button,a):hover,
 [data-expanded] .sq-app-row button:nth-child(2) {flex:none;width:32px;height:36px}
 [data-expanded] .sq-app-row button:nth-child(2)[aria-expanded=true] svg {transform:rotate(180deg)}
 [data-expanded] .sq-app {margin-bottom:4px}
-[data-expanded] .sq-app:first-child {margin-bottom:12px}
+/* A shared edge and equal icon axes keep the two-column groups aligned with the current page. */
+.app-shell[data-square=gallery][data-expanded] .sq-apps {
+  --nav-axis:22px;--nav-separation:clamp(2px,5vh - 36px,4px);
+}
+.app-shell[data-square=gallery][data-expanded] .sq-app {margin-block:0 var(--nav-separation)}
+.app-shell[data-square=gallery][data-expanded] .sq-app-row {border-radius:11px;margin:0;gap:0}
+.app-shell[data-square=gallery][data-expanded] .sq-app-row button:first-child {
+  height:clamp(40px,5.5vh,48px);gap:10px;font-weight:600;
+  padding-inline:calc(var(--nav-axis) - 10px) 8px;
+}
+.app-shell[data-square=gallery][data-expanded] .sq-app-row button:first-child svg {
+  width:20px;height:20px;flex-shrink:0
+}
+.app-shell[data-square=gallery][data-expanded] .sq-app-row button:nth-child(2) {
+  width:36px;margin-inline-end:calc(var(--nav-axis) - 18px);
+}
+.app-shell[data-square=gallery][data-expanded] .sq-group .sq-sub {
+  gap:2px 8px;padding:4px 6px;margin:0 0 var(--nav-separation);border:0;border-radius:11px;
+  background:color-mix(in srgb,var(--sq-ink) 3%,var(--sq-surface));
+}
+.app-shell[data-square=gallery][data-expanded] .sq-group .sq-sub button {
+  padding:clamp(5px,2.5vh - 13px,7px) 2px;text-align:center;line-height:20px;font-weight:500
+}
+html[data-mode=light] .app-shell[data-square=gallery][data-expanded] .sq-apps {
+  --sq-ink:#191919;--sq-blue:var(--sq-ink);--sq-dim:#545454;--sq-hover:#f3f4f5
+}
+html[data-mode=light] .app-shell[data-square=gallery][data-expanded] .sq-group .sq-sub button {
+  color:var(--sq-ink)
+}
+html[data-mode=light] .app-shell[data-square=gallery][data-expanded] .sq-group .sq-sub button:is(:hover,:focus-visible) {
+  background:#fff!important;box-shadow:0 1px 4px #31271c14
+}
 .sq-group .sq-sub {border-bottom:1px solid var(--sq-line);padding:0 2px 10px;margin-bottom:8px}
+
+/* Only the group caption is decorative. All destinations share the same button layout. */
+.sq-rail-heading {
+  display:flex;align-items:center;justify-content:center;gap:12px;
+  margin:0;padding:clamp(10px,1.5vh,18px) 12px 4px;
+  font-size:14px;line-height:22px;font-weight:600;letter-spacing:.08em;color:var(--sq-ink);
+}
+.sq-rail-heading::before,.sq-rail-heading::after {
+  content:"";flex:1;max-width:40px;height:1px;
+  background:linear-gradient(90deg,transparent,currentColor);opacity:.22;
+}
+.sq-rail-heading::after {transform:scaleX(-1)}
+.sq-rail-heading + .sq-app-scroll {padding-top:4px}
+.sq-apps[data-rail-mode=full] .sq-highlight {
+  inset:0 auto 0 0;margin-block:auto;width:3px;height:18px;
+  border-radius:2px;background:var(--sq-ink);
+}
+.sq-apps[data-rail-mode=full] .sq-app-row[data-selected]:hover {
+  background:color-mix(in srgb,var(--sq-ink) 5%,var(--sq-surface))
+}
 
 /* Keep the same history component and account trigger in both views. */
 html[data-theme][data-mode] .app-shell[data-square] .app-sidebar-frame .sidebar-shell {
@@ -158,49 +353,56 @@ html[data-theme][data-mode] .app-shell[data-square] .app-sidebar-frame .sidebar-
   transform:none!important;filter:none!important;backdrop-filter:none!important;box-shadow:none!important;contain:none!important;
 }
 html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell::before {content:none!important}
+.app-shell[data-square] :is(.sq-history-dock,.sq-edge) {
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI","PingFang SC","Noto Sans SC","Microsoft YaHei UI",sans-serif;
+}
 /* Only the moving pane is animated. The grid keeps its dimensions, position and scroll offset. */
 .sq-history-dock {position:relative;flex:1;min-height:0;display:flex;flex-direction:column;width:100%}
 .app-shell[data-square][data-home-collapsed] .sidebar-shell {
-  --sq-zone:clamp(36px,2.9vw,56px);--sq-tab:clamp(29px,2vw,32px);
+  --sq-zone:clamp(36px,2.9vw,56px);
 }
 .app-shell[data-square=gallery][data-home-collapsed] {--sq-pad:clamp(36px,2.9vw,56px)}
 .app-shell[data-square] .sidebar-shell .sq-edge {
-  /* Dock to the rail. The empty gutter above and below must not open history. */
-  position:absolute;z-index:3;left:0;top:max(0px,calc(36% - 50px));width:min(40px,var(--sq-zone));height:min(100px,100%);
+  position:absolute;z-index:3;left:0;top:clamp(0px,12%,100% - 212px);
+  width:min(42px,var(--sq-zone));height:min(100%,clamp(168px,21dvh,212px));
   padding:0;cursor:pointer;display:grid;place-items:center start;
   color:var(--sq-dim);background:transparent;border:0;
 }
+.sq-edge-shape {
+  position:absolute;left:-1px;top:0;width:calc(var(--sq-tab) + 1px);height:100%;
+  fill:var(--sq-surface);stroke:var(--sq-line);filter:drop-shadow(3px 1px 4px #102b550c);
+}
 .sq-edge>span {
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;
-  width:var(--sq-tab);height:90px;border-radius:0 13px 13px 0;
-  border:1px solid var(--sq-line);border-left:0;background:var(--sq-surface);
-  box-shadow:3px 2px 9px -4px #102b5526;font-size:12px;font-weight:550;line-height:1;
+  position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
+  width:var(--sq-tab);font-size:13px;font-weight:500;line-height:1.2;
 }
-.sq-edge>span>span {writing-mode:vertical-rl;letter-spacing:2px;text-indent:2px}
-.sq-edge>span>svg:first-child {color:color-mix(in srgb,var(--sq-blue) 70%,var(--sq-dim));stroke-width:1.85}
-.sq-edge>span>svg:last-child {color:var(--sq-mute);width:12px;height:12px}
-.sq-edge:is(:hover,:focus-visible,[aria-expanded=true])>span {
-  background:color-mix(in srgb,var(--sq-blue) 6%,var(--sq-surface));color:var(--sq-blue);
-  border-color:color-mix(in srgb,var(--sq-blue) 36%,var(--sq-line));
+.sq-edge>span>span {writing-mode:vertical-rl;text-orientation:upright;letter-spacing:2px;white-space:nowrap}
+.sq-edge>span>svg:first-child {color:var(--sq-blue);stroke-width:1.8}
+.sq-edge>span>svg:last-child {color:var(--sq-mute)}
+.sq-edge:is(:hover,:focus-visible,[aria-expanded=true])>span,
+.sq-edge:is(:hover,:focus-visible,[aria-expanded=true])>span>svg {color:var(--sq-blue)}
+.sq-edge:is(:hover,:focus-visible,[aria-expanded=true]) .sq-edge-shape {
+  fill:color-mix(in srgb,var(--sq-blue) 6%,var(--sq-surface));
+  stroke:color-mix(in srgb,var(--sq-blue) 36%,var(--sq-line));
 }
-.sq-edge:is(:hover,:focus-visible)>span>svg:last-child {color:inherit}
 .app-shell[data-square] .sidebar-shell .sq-edge:focus-visible {outline:0}
-.sq-edge:focus-visible>span {outline:2px solid var(--sq-blue);outline-offset:-2px}
+.sq-edge:focus-visible .sq-edge-shape {stroke:var(--sq-blue);stroke-width:2px}
 @media(prefers-reduced-motion:no-preference) {
-  .sq-edge>span {transition:color .16s ease,background-color .16s ease,border-color .16s ease}
+  .sq-edge-shape {transition:fill .16s ease,stroke .16s ease}
+  .sq-edge>span {transition:color .16s ease}
   .sq-edge>span>svg:last-child {transition:transform .18s var(--sq-glide)}
   .sq-edge:is(:hover,:focus-visible)>span>svg:last-child {transform:translateX(2px)}
 }
 .app-shell[data-square][data-home-collapsed] .sidebar-shell .sq-history-dock {
   /* Keep the original tab clickable for users who pause before clicking. */
-  position:absolute;z-index:2;inset:0 auto 0 var(--sq-tab);width:clamp(278px,19vw,334px);overflow:hidden;
+  position:absolute;z-index:2;inset:0 auto 0 var(--sq-tab);width:min(clamp(288px, 16vw + 64px, 320px), calc(100dvw - var(--sq-menu) - var(--sq-tab) - 12px));overflow:hidden;
   background:var(--sq-surface);border-inline:1px solid var(--sq-line);border-radius:14px 18px 18px 14px;
   box-shadow:9px 5px 30px -9px #0c224729;transform:translate3d(-100%,0,0);opacity:0;visibility:hidden;pointer-events:none;
   transition:transform 200ms cubic-bezier(.4,0,.6,.4),opacity 155ms ease-in,visibility 0s linear 200ms;
 }
 .app-shell[data-square][data-home-collapsed] .sidebar-shell .sq-history-dock[data-open] {
   transform:translate3d(0,0,0);opacity:1;visibility:visible;pointer-events:auto;
-  transition:transform 300ms cubic-bezier(.18,.84,.22,1),opacity 185ms ease-out,visibility 0s;
+  transition:transform 225ms cubic-bezier(.2,.8,.22,1),opacity 145ms ease-out,visibility 0s;
 }
 .app-shell[data-square][data-home-collapsed] .sidebar-shell .sq-account {z-index:3}
 
@@ -210,27 +412,25 @@ html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell::before {cont
 html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sq-new {margin:0!important;padding:0 16px 10px!important}
 html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .new-chat-btn {
   background:linear-gradient(110deg,#2c63ee,#2055dc)!important; color:white!important; height:40px!important;
-  border-radius:10px!important;border:0!important;font-size:14px!important;box-shadow:0 2px 6px #245bec14!important;
+  border-radius:10px!important;border:0!important;font-size:14px!important;font-weight:550!important;box-shadow:0 2px 6px #245bec14!important;
 }
 html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .sidebar-shell .new-chat-btn {
   background:var(--night-signal)!important;color:var(--night-on-accent)!important;
   box-shadow:inset 0 1px 0 #ffffff42,0 4px 18px #19c5ea1c!important;
 }
-.sq-history-heading {flex:none;padding:var(--sq-lead) 13px 0 16px;font-size:16px;gap:2px}
+.sq-history-heading {flex:none;padding:clamp(14px,2.2vh,22px) 13px 0 16px;font-size:16px;gap:2px}
 .sq-history-mark {position:relative;display:grid;place-items:center;width:32px;height:32px;border-radius:10px;
   background:linear-gradient(140deg,var(--sq-hover),color-mix(in srgb,var(--sq-blue) 16%,var(--sq-surface)));
   box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sq-blue) 9%,transparent)}
 .sq-history-mark::after {content:"";position:absolute;right:3px;top:3px;width:8px;aspect-ratio:1;background:var(--sq-blue);
   clip-path:polygon(50% 0,64% 36%,100% 50%,64% 64%,50% 100%,36% 64%,0 50%,36% 36%)}
-.sq-history-heading strong {display:flex;align-items:center;gap:7px;margin-right:auto;line-height:1.4}
+.sq-history-heading strong {display:flex;align-items:center;gap:8px;margin-right:auto;font-weight:600;line-height:22px}
 .sq-history-heading strong svg {color:var(--sq-blue)}
-.sq-history-heading button:is(:hover,[aria-expanded=true]) svg {color:var(--sq-blue)}
-.sq-history-heading button {justify-content:center;width:32px;height:32px;border-radius:8px}
 .app-shell[data-square] .home-history-search,.sq-query {display:flex;align-items:center;gap:8px;margin:5px 14px;padding:8px 10px;
   background:var(--sq-surface);border:1px solid var(--sq-line);border-radius:9px;color:var(--sq-dim);font-size:13px}
 .app-shell[data-square] .sq-history-dock .home-history-search {
   flex:none;height:36px;outline:none;position:relative;inset:auto;width:auto;padding:0 10px;border-radius:10px;
-  margin:calc((var(--sq-banner) - 108px) / 2) 16px;
+  margin:16px 16px 12px;
 }
 .app-shell[data-square] .sq-history-dock .home-history-search input {
   height:100%;width:100%;padding:0!important;box-shadow:none!important;font-size:13px;color:var(--sq-ink)
@@ -241,40 +441,49 @@ html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .sidebar-shell 
 html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-scroll {padding:0 7px 16px 9px!important;background:none!important;scrollbar-width:thin;scrollbar-color:transparent transparent;overscroll-behavior:contain}
 html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-scroll:is(:hover,:focus-within) {scrollbar-color:var(--sq-line) transparent}
 html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-conv-list {display:block!important; padding:0!important}
-.sq-day {font-size:12px;color:var(--sq-mute);padding:13px 10px 6px}
+.sq-day {font-size:12px;line-height:18px;font-weight:500;color:var(--sq-mute);padding:14px 8px 4px}
 .sq-day:first-child {padding-top:6px}
 html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-conv-item {
-  display:flex!important;align-items:center!important;gap:10px!important;position:relative;height:57px!important;padding:7px 10px!important;
+  content-visibility:auto;
+  display:flex!important;align-items:center!important;gap:10px!important;position:relative;height:60px!important;padding:8px!important;
   margin:0!important;border:0!important;background:transparent!important;box-shadow:none!important;border-radius:10px!important;
 }
-html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-conv-item:is(.active,:hover,:focus-within) {background:var(--sq-hover)!important}
+html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-conv-item:is(.active,:hover,:has(:focus-visible)) {background:var(--sq-hover)!important}
+html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-conv-item [data-slot=avatar] {
+  box-shadow:0 1px 3px #102b5517!important;
+}
 html[data-theme][data-mode] .app-shell[data-square] .sidebar-conv-item .sidebar-conv-text {
-  flex:1;min-width:0;display:grid!important;grid-template-columns:minmax(0,1fr) auto;row-gap:3px!important;column-gap:4px;
+  flex:1;min-width:0;display:grid!important;grid-template-columns:minmax(0,1fr) minmax(30px,max-content);row-gap:3px!important;column-gap:6px;
   text-align:left;line-height:1.45!important;align-items:center;padding:0!important;
 }
 html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-conv-item .sidebar-conv-name,
 .sq-subject {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+.sq-history-tip {position:fixed;z-index:50;pointer-events:none;max-width:310px;padding:10px 14px;overflow-wrap:anywhere;
+  font-size:13px;line-height:1.7;color:var(--sq-ink);background:var(--sq-surface);border:1px solid var(--sq-line);
+  border-radius:11px;box-shadow:0 6px 24px #10244615;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
+.app-shell[data-square] .sidebar-conv-text mark {background:color-mix(in srgb,var(--sq-blue) 14%,transparent);color:var(--sq-blue);border-radius:3px}
 html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-conv-item .sidebar-conv-name {
-  grid-area:1/1;font-size:13px!important;color:var(--sq-ink)!important;font-weight:500!important;line-height:1.45!important}
+  grid-area:1/1;font-size:14px!important;color:var(--sq-ink)!important;font-weight:460!important;line-height:20px!important;
+}
 html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-conv-item.active .sidebar-conv-name {color:var(--sq-blue)!important}
 .app-shell[data-square] .sq-subject {
-  grid-area:2/1/3/-1;font-size:12px;font-weight:400;line-height:1.5;
-  color:var(--sq-mute);
+  grid-area:2/1/3/-1;font-size:13px;font-weight:400;line-height:18px;color:var(--sq-preview);
 }
 html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-conv-item .sidebar-conv-time {
-  grid-area:1/2;min-width:30px;text-align:right;font-variant-numeric:tabular-nums;
-  font-size:11px!important;font-weight:400!important;color:var(--sq-mute)!important;position:static!important;
-  transition:none!important;
+  grid-area:1/2;min-width:30px;margin:0;padding:0;text-align:right;font-variant-numeric:tabular-nums;
+  font-size:12px!important;line-height:18px!important;font-weight:400!important;color:var(--sq-preview)!important;
+  position:static!important;opacity:1!important;transition:none!important;
 }
 html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-conv-item .sidebar-conv-delete {
-  z-index:3;top:5px!important;bottom:auto!important;right:7px!important;transform:none!important;
+  z-index:3;top:7px!important;bottom:auto!important;right:8px!important;transform:none!important;opacity:0!important;
   width:30px;height:26px;border-radius:7px;background:transparent!important;box-shadow:none!important;
   color:var(--sq-dim)!important;pointer-events:none;cursor:pointer;transition:color .12s,background-color .12s!important;
 }
 .app-shell[data-square] .sidebar-conv-delete::before {content:none!important}
 .app-shell[data-square] .sidebar-conv-delete svg {position:static!important;width:15px;height:15px}
-html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-conv-item:is(:hover,:focus-within) .sidebar-conv-time {visibility:hidden;opacity:0!important}
-html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-conv-item:is(:hover,:focus-within) .sidebar-conv-delete {pointer-events:auto;opacity:1}
+/* A previous mouse click keeps focus on the open button. Only keyboard focus should keep the delete action visible. */
+html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-conv-item:is(:hover,:has(:focus-visible)) .sidebar-conv-time {opacity:0!important}
+html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-conv-item:is(:hover,:has(:focus-visible)) .sidebar-conv-delete {pointer-events:auto;opacity:1!important}
 html[data-theme][data-mode] .app-shell[data-square] .sidebar-shell .sidebar-conv-item .sidebar-conv-delete:is(:hover,:focus-visible) {
   color:var(--destructive)!important;background:var(--sq-surface)!important;
 }
@@ -298,18 +507,24 @@ html[data-theme][data-mode] :is(.app-shell[data-square],.workbench-nav) .sq-acco
 /* In the full menu, let the amount use the width of both name and badge. */
 html[data-theme][data-mode] :is(.app-shell[data-square] .sidebar-shell,.workbench-nav) .sq-account:not([data-rail]) .user-menu-btn {
   display:grid;grid-template-columns:36px minmax(0,1fr) auto 14px;grid-template-rows:auto auto;
-  grid-template-areas:"avatar name role arrow" "avatar balance balance arrow";
+  grid-template-areas:"avatar name role arrow" "avatar balance balance balance";
   gap:1px 6px!important;padding:7px 5px!important;text-align:left;
 }
 .sq-account:not([data-rail]) [data-slot=avatar] {grid-area:avatar}
 .sq-account:not([data-rail]) .sq-identity {display:contents}
 .sq-account:not([data-rail]) strong {grid-area:name}
 .sq-account:not([data-rail]) .sq-role {grid-area:role;padding:1px 5px}
-.sq-account:not([data-rail]) .sq-balance {grid-area:balance;min-width:0}
+.sq-account:not([data-rail]) .sq-wallet {
+  grid-area:balance;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 clamp(8px,var(--sq-menu) - 215px,14px);
+  line-height:17px;color:var(--sq-dim);
+}
+.sq-account:not([data-rail]) .sq-wallet > span {
+  display:inline-flex;align-items:baseline;gap:4px;max-width:100%;font-size:12px;
+  font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.sq-wallet b {font-weight:500;color:var(--sq-ink)}
 .sq-account:not([data-rail]) button>svg {grid-area:arrow;width:14px}
 .sq-identity {flex:1;display:flex;flex-direction:column;gap:2px;text-align:left;min-width:0}
-.sq-balance {font-size:12px;color:var(--sq-dim);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sq-balance:empty {display:none}
 .sq-role {flex:none;color:var(--sq-dim);background:var(--sq-bg);border:1px solid var(--sq-line);border-radius:6px;font-size:11px;padding:2px 7px;white-space:nowrap}
 .sq-role[data-admin] {background:var(--sq-hover);color:var(--sq-blue)}
 .sq-user-info {gap:8px;padding:6px 5px 10px;font-size:14px;color:var(--sq-ink);border-bottom:1px solid var(--sq-line);margin-bottom:6px}
@@ -319,9 +534,12 @@ html[data-theme][data-mode] :is(.app-shell[data-square] .sidebar-shell,.workbenc
 html[data-theme][data-mode] :is(.app-shell[data-square] .sidebar-shell,.workbench-nav) .sq-account[data-rail] .user-menu-btn {
   padding:6px 0!important;flex-direction:column;justify-content:center;gap:6px!important;
 }
-.sq-account[data-rail] :is(strong,button>svg,.sq-balance span,.sq-role:not([data-admin])) {display:none}
+.sq-account[data-rail] :is(strong,button>svg,.sq-role:not([data-admin])) {display:none}
 .sq-account[data-rail] .sq-identity {order:-1;flex:none;text-align:center;width:100%}
-.sq-account[data-rail] .sq-balance {font-size:11.5px;line-height:17px;font-weight:550;color:var(--sq-ink)}
+.sq-account[data-rail] .sq-balance {
+  display:block;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:11.5px;line-height:17px;font-weight:550;color:var(--sq-ink)
+}
 .sq-account[data-rail] .sq-role {font-size:11px;line-height:15px;font-weight:550;border:0;background:none;padding:0}
 @media(max-height:850px) {
   :is(.app-shell[data-square],.workbench-nav):not([data-expanded]) .sq-app-row button {height:clamp(46px,calc((100dvh - var(--sq-top) - var(--sq-bottom) - var(--sq-lead) - 89px)/9),56px)}
@@ -331,11 +549,16 @@ html[data-theme][data-mode] :is(.app-shell[data-square] .sidebar-shell,.workbenc
 html[data-theme][data-mode] .app-shell[data-square=gallery] :is(.app-main-stage,.marketplace-shell,.marketplace-scroll) {
   color:var(--sq-ink)!important; background:var(--sq-bg)!important; border:0!important; box-shadow:none!important;
 }
-html[data-theme][data-mode] .app-shell[data-square] .marketplace-shell .marketplace-scroll {
-  padding:0 var(--sq-pad) 44px!important;scroll-padding-top:124px;overscroll-behavior:contain;scrollbar-width:thin;
+html[data-theme][data-mode] .app-shell[data-square=gallery] .marketplace-shell .marketplace-scroll {
+  padding:0 0 44px!important;scroll-padding-top:124px;overscroll-behavior:contain;scrollbar-width:thin;scroll-behavior:auto!important;
+  scrollbar-gutter:stable both-edges;
 }
-html[data-theme][data-mode] .app-shell[data-square] .marketplace-shell .marketplace-scroll>div {
-  container:square / inline-size;max-width:1660px!important;margin:0 auto;padding:var(--sq-lead) 0 0!important;width:100%;
+/* Keep the scrolling viewport on one layer from the first wheel event. */
+.app-shell[data-square=gallery] .marketplace-shell .marketplace-scroll {
+  will-change:scroll-position;transform:translateZ(0);
+}
+html[data-theme][data-mode] .app-shell[data-square=gallery] .marketplace-shell .marketplace-scroll>div {
+  container:square / inline-size;max-width:var(--sq-available)!important;margin:0 auto;padding:var(--sq-lead) 0 0!important;width:100%;
 }
 .app-shell[data-square] .promos {margin-bottom:clamp(10px,1.15vw,22px)}
 .app-shell[data-square] .sq-toolbar {
@@ -353,21 +576,21 @@ html[data-theme][data-mode] .app-shell[data-square] .marketplace-scroll .marketp
 .app-shell[data-square] .poster:only-child .poster-copy {padding-left:4%}
 .app-shell[data-square] .poster:only-child :is(.slate-art,.mic-art) {width:44%}
 .sq-heading {gap:7px}
-.sq-heading h1 {margin:0 auto 0 0;font-size:clamp(21px,1.48vw,26px);line-height:1.4;font-weight:700;letter-spacing:-.4px;color:var(--sq-ink)}
-.sq-heading .marketplace-search {width:clamp(180px,15vw,280px);margin-right:0}
+.sq-heading h1 {margin:0 auto 0 0;font-size:clamp(21px,1.48vw,26px + 3 * var(--sq-wide));line-height:1.4;font-weight:700;letter-spacing:-.4px;color:var(--sq-ink)}
+.sq-heading .marketplace-search {width:clamp(180px,15vw,280px + 28 * var(--sq-wide));margin-right:0}
 html[data-theme][data-mode] .app-shell[data-square] .sq-heading .marketplace-search input {
-  display:block;height:34px!important;width:100%;padding:0 30px 0 34px!important;
+  display:block;height:calc(34px + 4 * var(--sq-wide))!important;width:100%;padding:0 30px 0 34px!important;
   background:var(--sq-surface)!important;border:1px solid var(--sq-line)!important;color:var(--sq-ink)!important;
-  font-size:13px!important;box-shadow:none!important;border-radius:10px!important;
+  font-size:calc(13px + var(--sq-wide))!important;box-shadow:none!important;border-radius:10px!important;
 }
 .sq-heading .marketplace-search>svg {color:var(--sq-mute);pointer-events:none}
 .sq-heading .marketplace-search .catalog-search-clear {position:absolute;right:9px;top:50%;transform:translateY(-50%);color:var(--sq-mute)}
-.sq-categories {overflow-x:auto;scrollbar-width:thin;gap:clamp(21px,2vw,40px);border-bottom:1px solid var(--sq-line);
+.sq-categories {overflow-x:auto;scrollbar-width:thin;gap:clamp(21px,2vw,40px + 4 * var(--sq-wide));border-bottom:1px solid var(--sq-line);
   margin:6px 0 0}
-.sq-categories button {position:relative;flex:none;gap:7px;font-size:clamp(15px,.94vw,16px);color:var(--sq-dim);padding:13px 0 12px;line-height:23px}
+.sq-categories button {position:relative;flex:none;gap:7px;font-size:clamp(15px,.94vw,16px + 1.5 * var(--sq-wide));color:var(--sq-dim);padding:13px 0 12px;line-height:23px}
 .sq-categories button:is(:hover,[aria-pressed=true]) {color:var(--sq-blue)}
 .sq-categories button[aria-pressed=true] {font-weight:650}
-.sq-categories button[aria-pressed=true]::after {content:"";position:absolute;bottom:0;left:0;right:0;height:3px;background:currentColor;border-radius:3px 3px 0 0}
+.sq-categories .sq-line {position:absolute;bottom:0;left:0;right:0;height:3px;background:currentColor;border-radius:3px 3px 0 0;transform-origin:left;pointer-events:none}
 .sq-categories small {font-size:12px;border-radius:5px;background:var(--sq-hover);padding:0 6px;line-height:18px;color:var(--sq-blue)}
 html[data-theme][data-mode] .app-shell[data-square] .marketplace-scroll .marketplace-agent-grid {
   display:grid!important;width:100%!important;max-width:none!important;gap:var(--sq-gap)!important;zoom:1!important;
@@ -382,22 +605,34 @@ html[data-theme][data-mode] .app-shell[data-square] .marketplace-scroll .marketp
   .sq-categories button {font-size:14px}
 }
 html[data-theme][data-mode] .app-shell[data-square] .marketplace-shell .marketplace-agent-grid > [data-agent-card-id] {
+  /* This box still measures against the square. Reserve its exact row height even
+     when the browser skips the contents. Descendants use the tile as container. */
+  --sq-tile-width:calc((100cqw + var(--sq-gap)) / var(--sq-cols,2) - var(--sq-gap));
+  height:calc(clamp(122px,106px + .06 * var(--sq-tile-width),132px) + 14 * var(--sq-wide));
+  /* The fixed-size tile stays put. Its reappearing text must not move the scroll position. */
+  content-visibility:auto;overflow-anchor:none;
   container:agent-tile / inline-size;
   min-width:0!important;border-radius:15px!important;isolation:isolate;box-shadow:0 2px 6px #16345e03;
+  contain:layout paint;will-change:auto!important;
 }
-html[data-theme][data-mode] .app-shell[data-square] .marketplace-shell .marketplace-agent-grid .agent-card-hover {
-  display:flex!important;align-items:center!important;flex-direction:row!important;gap:clamp(10px,4cqw,16px)!important;
-  min-width:0!important;min-height:0!important;height:clamp(122px,calc(106px + 6cqw),132px)!important;
-  padding:clamp(10px,4.6cqw,19px)!important;
+html[data-theme][data-mode] .app-shell[data-square] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid [data-agent-card-id] .agent-card-hover {
+  display:flex!important;align-items:center!important;flex-direction:row!important;gap:clamp(10px,4cqw,16px + 2 * var(--sq-wide))!important;
+  min-width:0!important;min-height:0!important;height:100%!important;
+  padding:clamp(10px,4.6cqw,19px + 2 * var(--sq-wide))!important;
   background:var(--sq-surface)!important;box-shadow:none!important;border:1px solid var(--sq-line)!important;
-  border-radius:15px!important;transition:border-color .15s ease!important;transform:none!important;
+  border-radius:15px!important;transition:border-color .15s ease!important;transform:none!important;will-change:auto!important;backdrop-filter:none!important;
 }
-html[data-theme][data-mode] .app-shell[data-square] .marketplace-shell .marketplace-agent-grid [data-agent-card-id]:is(:hover,:focus-within) .agent-card-hover {
-  border-color:color-mix(in srgb,var(--sq-blue) 55%,var(--sq-line))!important;
+.app-shell[data-square=gallery] .marketplace-agent-grid .agent-card-hover::before,
+.app-shell[data-square=gallery] .marketplace-agent-grid .agent-card-hover::after {content:none!important}
+.app-shell[data-square=gallery] .marketplace-agent-grid .marketplace-agent-avatar img {
+  filter:none!important;transform:none!important;transition:none!important;
+}
+html[data-theme][data-mode] .app-shell[data-square] .marketplace-shell[data-marketplace-layout] .marketplace-agent-grid [data-agent-card-id]:is(:focus-visible,:has(:focus-visible)) .agent-card-hover {
+  border-color:var(--sq-blue)!important;
 }
 html[data-theme][data-mode] .app-shell[data-square] .marketplace-agent-grid .marketplace-agent-avatar-wrap {margin:0!important;transform:none!important}
 html[data-theme][data-mode] .app-shell[data-square] .marketplace-agent-grid .marketplace-agent-avatar-wrap .marketplace-agent-avatar {
-  --sq-portrait:clamp(56px,calc(36px + 9cqw),74px);
+  --sq-portrait:clamp(56px,36px + 9cqw,74px + 8 * var(--sq-wide));
   width:var(--sq-portrait)!important;height:var(--sq-portrait)!important;border-radius:22%!important;
   box-shadow:0 3px 9px #152b4d14,0 0 0 1px #17243e08;transform:none!important;border:none!important;
 }
@@ -405,22 +640,22 @@ html[data-theme][data-mode] .app-shell[data-square] .marketplace-agent-grid .mar
   min-width:0!important;transform:none!important;padding:0!important;text-align:left!important;
 }
 html[data-theme][data-mode] .app-shell[data-square] .marketplace-agent-grid .marketplace-agent-title {
-  font-size:clamp(15px,calc(12px + 1.3cqw),17.5px)!important;font-weight:650!important;line-height:1.5!important;color:var(--sq-ink)!important;
+  font-size:clamp(15px,12px + 1.3cqw,17.5px + 1.5 * var(--sq-wide))!important;font-weight:600!important;line-height:1.5!important;color:var(--sq-ink)!important;
   letter-spacing:0!important;padding-right:17px!important;transform:none!important;max-width:100%;font-family:inherit!important;
 }
 html[data-theme][data-mode] .app-shell[data-square] .marketplace-agent-grid .marketplace-agent-description {
-  margin-top:6px!important;font-size:clamp(13.5px,calc(12px + .6cqw),14.5px)!important;color:var(--sq-dim)!important;font-weight:400!important;
+  margin-top:6px!important;font-size:calc(clamp(13.5px,12px + .6cqw,14.5px) + 1.5 * var(--sq-wide))!important;color:var(--sq-dim)!important;font-weight:400!important;
   line-height:1.62!important;letter-spacing:0!important;display:-webkit-box!important;-webkit-line-clamp:2!important;
-  -webkit-box-orient:vertical!important;overflow:hidden!important;white-space:normal!important;text-wrap:balance;
-  overflow-wrap:anywhere;word-break:normal;
+  -webkit-box-orient:vertical!important;overflow:hidden!important;white-space:normal!important;
+  overflow-wrap:anywhere;word-break:normal;text-wrap:wrap;
 }
 /* Share one stationary field across the scroll area and its sticky header.
    Only the cards transmit light. Text and pinned controls stay opaque. */
-html[data-theme=lattice][data-mode=dark] .app-shell[data-square=gallery] .marketplace-scroll,
+html[data-theme=lattice][data-mode=dark] .app-shell[data-square=gallery] .marketplace-scroll {background:transparent!important}
+html[data-theme=lattice][data-mode=dark] .app-shell[data-square=gallery] .marketplace-shell,
 html[data-theme=lattice][data-mode=dark] .app-shell[data-square=gallery] .sq-toolbar {
   background:var(--night-grid),var(--night-backdrop)!important;
   background-size:48px 48px,48px 48px,100% 100%,100% 100%,100% 100%!important;
-  background-attachment:fixed!important;
   box-shadow:none!important;
 }
 html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .sq-top {
@@ -432,14 +667,13 @@ html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .marketplace-sh
   border-color:rgb(151 209 249 / 20%)!important;
   box-shadow:inset 0 1px rgb(215 248 255 / 5%),0 4px 14px rgb(3 13 34 / 9%)!important;
 }
-html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .marketplace-shell[data-marketplace-layout]:not([data-custom-card-bg]) .marketplace-agent-grid > [data-agent-card-id]:is(:hover,:focus-within) .agent-card-hover {
+html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .marketplace-shell[data-marketplace-layout]:not([data-custom-card-bg]) .marketplace-scroll:not([data-browsing]) .marketplace-agent-grid > [data-agent-card-id]:is(:hover,:focus-within) .agent-card-hover {
   background:linear-gradient(138deg,#6ce5fa22,#88afff0c),var(--layout-card-bg,var(--night-glass))!important;
-  border-color:rgb(var(--night-accent-rgb) / 60%)!important;
 }
-html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .sq-categories button[aria-pressed=true]::after {
+html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .sq-categories .sq-line {
   background:var(--night-signal);
 }
-html[data-theme=lattice][data-mode=dark] .app-shell[data-square] .sq-heading .marketplace-search input:focus {
+html[data-theme][data-mode] .app-shell[data-square=gallery] .sq-heading .marketplace-search input:focus {
   border-color:var(--sq-blue)!important;box-shadow:var(--ui-focus)!important;
 }
 /* Change prose by the card's own width, including when either left pane is expanded. */
@@ -462,7 +696,7 @@ html[data-theme][data-mode] .app-shell[data-square] .marketplace-agent-grid [dat
   .app-shell[data-square][data-expanded] {--sq-menu:202px}
 }
 @media (prefers-reduced-motion:no-preference) {
-  .app-shell[data-square] :is(.sq-mode,.sq-app-row,.sq-find,.sq-history-heading button,.home-history-search) {
+  .app-shell[data-square] :is(.sq-app-row,.sq-find,.home-history-search) {
     transition:background-color .16s ease,color .16s ease,box-shadow .18s ease,border-color .18s ease;
   }
   .app-shell[data-square] :is(.sq-new button,.sq-history-mark,.sq-app-row svg,.sq-heading button svg) {transition:scale .19s var(--sq-glide),transform .21s var(--sq-glide),box-shadow .2s ease}
@@ -472,15 +706,43 @@ html[data-theme][data-mode] .app-shell[data-square] .marketplace-agent-grid [dat
   .app-shell[data-square] .sq-app-row:hover button:first-child>svg:first-child {transform:translateY(-1px)}
   .app-shell[data-square] .sq-new button:active {scale:.977}
   .app-shell[data-square] .sq-history-dock:focus-within .sq-history-mark {transform:rotate(-5deg)}
-  .app-shell[data-square] .sq-categories button[aria-pressed=true]::after {animation:sq-underline .22s var(--sq-glide)}
   .app-shell[data-square] .sq-fly {animation:sq-fly-in .2s var(--sq-glide)}
 }
-@keyframes sq-underline {from {scale:.4 1;opacity:.4}}
+.sq-versioned {display:flex}
+.sq-versioned span {overflow:hidden;text-overflow:ellipsis}
+.sq-versioned span:last-child {flex:none;max-width:62%;font-size:.94em;align-self:center}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  /* Lift the entire tile from its bottom edge, keeping the pointer inside even
+     when it enters through the last pixel. Grid measurements stay unchanged. */
+  .app-shell[data-square=gallery] .marketplace-agent-grid > [data-agent-card-id]:not([draggable=true]) {
+    transform-origin:center bottom;
+    transition:scale .2s var(--sq-glide),box-shadow .2s var(--sq-glide);
+  }
+  .app-shell[data-square=gallery] .marketplace-agent-avatar-wrap {
+    transition:scale .2s var(--sq-glide)!important;
+  }
+  html[data-theme][data-mode] .app-shell[data-square=gallery] .marketplace-scroll:not([data-browsing]) .marketplace-agent-grid > [data-agent-card-id]:hover:not([draggable=true]):has(.agent-card-hover:not([aria-disabled=true])) {
+    scale:1.018;
+    box-shadow:0 8px 22px -6px rgb(18 34 60 / 16%),0 2px 5px rgb(18 34 60 / 4%);
+    & .marketplace-agent-avatar-wrap {scale:1.03}
+  }
+  .app-shell[data-square=gallery] [data-agent-favorite-toggle][aria-pressed=true]:focus svg {animation:sq-heart .23s ease}
+  @keyframes sq-heart {50% {scale:1.18}}
+}
+.app-shell[data-square=gallery] .marketplace-scroll[data-browsing] [data-agent-card-id],
+.app-shell[data-square=gallery] .marketplace-scroll[data-browsing] [data-agent-card-id] .agent-card-hover {
+  transition:none!important;translate:none!important;
+}
 @keyframes sq-fly-in {from {translate:-6px 0;opacity:0}}
 
 @media(max-width:1023px) {
-  .app-shell[data-square] {--sq-menu:66px;--sq-list:214px;--sq-top:56px;--sq-pad:14px;--sq-lead:14px}
+  .app-shell[data-square] {--sq-menu:66px;--sq-list:232px;--sq-top:56px;--sq-pad:14px;--sq-lead:14px}
   .app-shell[data-square][data-expanded] {--sq-menu:184px}
+  html[data-theme][data-mode] .app-shell[data-square=chat]:not([data-home-collapsed]) .sidebar-conv-item {
+    gap:8px!important;padding-inline:6px!important;
+  }
+  html[data-theme][data-mode] .app-shell[data-square=chat]:not([data-home-collapsed]) .sidebar-conv-item .sidebar-conv-name {font-size:13px!important}
+  .app-shell[data-square=chat]:not([data-home-collapsed]) .sq-subject {font-size:12px}
   .app-shell[data-square] .sq-services .theme-switcher-trigger>span,.sq-find kbd {display:none}
   .app-shell[data-square] .sq-brand {gap:7px;font-size:15px}
   .app-shell[data-square] .sq-top {padding-left:14px}

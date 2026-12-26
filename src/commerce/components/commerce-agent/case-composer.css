@@ -39,10 +39,10 @@ body[data-commerce-appearance=dark] dialog.cb-dialog{color-scheme:dark}
 .cb-dialog :is(input,textarea){box-sizing:border-box;padding:9px 11px;width:100%;display:block;margin-top:6px;min-height:40px;max-height:42dvh;
  border-radius:9px;border:1px solid color-mix(in srgb,var(--cb-control) 50%,var(--cb-line));resize:vertical;color:var(--cb-ink);font:inherit;font-weight:400;line-height:1.5;background:var(--cb-surface)}
 /* The host also styles fields in dialogs mounted directly on body.
-   Keep one neutral focus edge and an explicit forced-colors fallback. */
+   Keep a quiet focus fill and an explicit forced-colors fallback. */
 body[data-commerce-appearance] dialog.cb-dialog :is(input,textarea):focus{
- border-color:var(--cb-focus);box-shadow:inset 0 0 0 1px var(--cb-focus);
- outline:none!important;background:var(--cb-surface)
+ box-shadow:none;
+ outline:none!important;background:var(--cb-fill)
 }
 body[data-commerce-appearance] dialog.cb-dialog :is(button,summary):focus-visible{
  outline:2px solid var(--cb-focus)!important;outline-offset:1px

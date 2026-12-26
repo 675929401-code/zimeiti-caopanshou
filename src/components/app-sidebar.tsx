@@ -114,6 +114,20 @@ function SidebarProfile({ horizontal = false }: { horizontal?: boolean } = {}) {
   );
 }
 
+function highlightHistory(value: string, term: string) {
+  if (!term) return value;
+  const lower = value.toLocaleLowerCase();
+  const parts = [];
+  let start = 0;
+  for (let i = lower.indexOf(term); i !== -1; i = lower.indexOf(term, start)) {
+    parts.push(value.slice(start, i), <mark key={i}>{value.slice(i, i + term.length)}</mark>);
+    start = i + term.length;
+  }
+  return [...parts, value.slice(start)];
+}
+
+const historyClock = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+
 function dateGroup(timestamp: number) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -176,7 +190,8 @@ export function AppSidebar({ square, compact = false, isMobile, phoneDrawer = fa
   const [historyFilter, setHistoryFilter] = useState("");
   useEffect(() => { setHistoryFilter(""); setShortcutsOpen(false); }, [user?.id]);
   const historyTerm = compact ? historyFilter.trim().toLocaleLowerCase() : "";
-  const visibleConversations = [...conversations]
+  const squareHistory = !!square;
+  const visibleConversations = useMemo(() => conversations
     .filter((conv) => {
       // Conversation history belongs to the signed-in account. Keep it
       // visible while the optional marketplace permission snapshot is loading
@@ -184,21 +199,19 @@ export function AppSidebar({ square, compact = false, isMobile, phoneDrawer = fa
       // conversations disappear from the sidebar.
       if (!auth?.isAuthenticated || !user) return false;
       if (!isHistoryRow(conv, draftIds)) return false;
-      if (historyTerm && ![conv.title, conv.agentName, conv.lastMessage, square ? conversationTitle(conv) : "",
+      if (historyTerm && ![conv.title, conv.agentName, conv.lastMessage, squareHistory ? conversationTitle(conv) : "",
         agents.find(a => a.id === conv.agentId || a.botId === conv.agentId)?.name,
       ].some(value => value?.toLocaleLowerCase().includes(historyTerm))) return false;
       return true;
     })
-    .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+    .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)),
+    [conversations, auth?.isAuthenticated, user, draftIds, historyTerm, squareHistory, agents],
+  );
   const formatConversationTime = (timestamp?: number) => {
     if (!timestamp) return "";
     const date = new Date(timestamp);
     if (Number.isNaN(date.getTime())) return "";
-    const clock = date.toLocaleTimeString("zh-CN", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    });
+    const clock = historyClock.format(date);
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
     if (date.getTime() >= startOfToday.getTime()) return clock;
@@ -514,7 +527,7 @@ export function AppSidebar({ square, compact = false, isMobile, phoneDrawer = fa
       </div>
 
       </>}
-      <HistoryDock square={square}>
+      <HistoryDock key={user?.id} square={square}>{() => <>
       {square && historySearch}
       {/* 新建对话：沿用应用广场访问权限。打开已有会话不走这里。 */}
       {canUseMarketplace && <div className="sq-new px-2.5 pb-2 pt-1 shrink-0">
@@ -590,7 +603,11 @@ export function AppSidebar({ square, compact = false, isMobile, phoneDrawer = fa
               // 格式化时间
               const timeStr = formatConversationTime(conv.updatedAt || conv.createdAt);
               const title = square ? conversationTitle(conv) : agentName;
-              const summary = title === agentName ? conv.lastMessage?.trim() || "新对话" : title;
+              const original = title === agentName ? conv.lastMessage?.trim() || "新对话" : title;
+              const hit = square && historyTerm && ![agentName, original].some(t => t.toLocaleLowerCase().includes(historyTerm))
+                ? [conv.title, conv.lastMessage, conv.agentName].find(t => t?.toLocaleLowerCase().includes(historyTerm)) : "";
+              const summary = hit ? (hit.toLocaleLowerCase().indexOf(historyTerm) > 12 ? "…" : "") +
+                hit.slice(Math.max(0, hit.toLocaleLowerCase().indexOf(historyTerm) - 12)).slice(0, 160) : original;
               const label = square ? `${agentName} · ${summary}` : agentName;
               const group = dateGroup(conv.updatedAt || conv.createdAt);
               const previous = visibleConversations[index - 1];
@@ -599,7 +616,7 @@ export function AppSidebar({ square, compact = false, isMobile, phoneDrawer = fa
                 {square && (!previous || group !== dateGroup(previous.updatedAt || previous.createdAt)) && <div className="sq-day">{group}</div>}
                 <div className={`sidebar-conv-item${isActive ? " active" : ""}`}>
                   <button type="button"
-                    title={square ? label : undefined}
+                    data-preview={square ? summary : undefined}
                     aria-label={`打开对话：${label}${hasDraft ? "，有草稿" : ""}，${timeStr}`}
                     aria-current={isActive ? "true" : undefined}
                     className="absolute inset-0 z-[1] cursor-pointer rounded-[inherit] focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
@@ -655,10 +672,10 @@ export function AppSidebar({ square, compact = false, isMobile, phoneDrawer = fa
                   </Avatar>
                   {/* 第一行保留智能体和时间，下一行展示当前对话摘要。 */}
                   <span className="sidebar-conv-text">
-                    <span className="sidebar-conv-name" title={agentName} style={{ fontSize: "clamp(13px, calc(14px * var(--sidebar-scale, 1)), 17px)" }}>{!square && hasDraft && <span className="mr-1 text-[var(--primary)]">草稿</span>}{agentName}</span>
+                    <span className="sidebar-conv-name" title={agentName} style={{ fontSize: "clamp(13px, calc(14px * var(--sidebar-scale, 1)), 17px)" }}>{!square && hasDraft && <span className="mr-1 text-[var(--primary)]">草稿</span>}{square ? highlightHistory(agentName, historyTerm) : agentName}</span>
                     {square && (
                       <span className="sq-subject" title={summary}>
-                        {hasDraft && <span className="mr-1 text-[var(--primary)]">草稿</span>}{summary}
+                        {hasDraft && <span className="mr-1 text-[var(--primary)]">草稿</span>}{highlightHistory(summary, historyTerm)}
                       </span>
                     )}
                     {timeStr && (
@@ -673,20 +690,19 @@ export function AppSidebar({ square, compact = false, isMobile, phoneDrawer = fa
           )}
 
       </div>
-
-      </HistoryDock>
+      </>}</HistoryDock>
 
       {/* 广场账号只占应用导航底部，历史独立延伸到视口下沿。 */}
       <div
         className="sq-account mt-auto shrink-0"
-        data-rail={(square && !square.prefs.expanded) || undefined}
+        data-rail={(square && !square.expanded) || undefined}
         style={{
           borderTop: '1px solid color-mix(in srgb, var(--sidebar-border) 60%, transparent)',
         }}
       >
         {/* 用户菜单 — 玻璃卡：触发器与通知铃铛兄弟布局 */}
         <div className="sidebar-glass-card hoverable mx-2 mb-1.5 mt-2 rounded-xl flex items-center gap-1 pl-2.5 pr-1 py-1.5 transition-all duration-300">
-          <SidebarAccount square={!!square} authority={authority} onNavigate={onNavigate} chat={view === "chat"}
+          <SidebarAccount square={!!square} expanded={square?.expanded} authority={authority} onNavigate={onNavigate} chat={view === "chat"}
             onFavorites={square && canUseMarketplace ? () => {
               dispatch({ type: "SET_ACTIVE_VIEW", payload: "marketplace" });
               square.setPanel(null);

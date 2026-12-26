@@ -23,9 +23,16 @@ export function nativeHistoryMediaPath(value: unknown): string {
   if (parsed.origin !== "https://native.invalid" || parsed.hash) return "";
   return /^\/api\/(?:media-history\/(?:content|commerce\/content\/[A-Za-z0-9_-]+)|video\/storage\/[A-Za-z0-9_-]+)$/u.test(parsed.pathname) ? `${parsed.pathname}${parsed.search}` : "";
 }
+/** Covers are preview-only. Never broaden the set of media eligible for import. */
+export function nativeHistoryCoverPath(value: unknown): string {
+  if (typeof value !== "string") return "";
+  if (/^\/api\/video\/thumbnail\/[A-Za-z0-9_-]+(?:\?[^\\#\r\n\0]*)?$/u.test(value)) return value;
+  const path = nativeHistoryMediaPath(value);
+  return path.startsWith("/api/media-history/") ? path : "";
+}
 export function projectNativeHistoryMedia(row: Row, resource: "assets" | "videos") {
   const url = nativeHistoryMediaPath(row.previewPath);
-  const cover = nativeHistoryMediaPath(row.thumbnailPath);
+  const cover = nativeHistoryCoverPath(row.thumbnailPath);
   const kind = row.kind === "video" ? "video" : "image";
   const common = { nativeSource: "main_site_media_history", nativePublishingReady: false, nativeAvailability: url ? "ready" : "unavailable" };
   if (resource === "assets") return {

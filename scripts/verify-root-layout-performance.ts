@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
+import { DEFAULT_THEME, DEFAULT_MODE_PREFERENCE, LIGHT_THEMES, VALID_THEMES, THEME_MODE_PREFERENCES } from "../src/lib/themes";
+import { INDEPENDENT_STUDIO_PATH, STUDIO_HOST_THEME } from "../src/lib/workspace-palette";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const layout = readFileSync(`${projectRoot}/src/app/layout.tsx`, "utf8");
 const themes = readFileSync(`${projectRoot}/src/lib/themes.ts`, "utf8");
 const switcher = readFileSync(`${projectRoot}/src/components/user-theme-switcher.tsx`, "utf8");
+const adminPage = readFileSync(projectRoot + "/src/app/admin/page.tsx", "utf8");
 const appContext = readFileSync(`${projectRoot}/src/contexts/app-context.tsx`, "utf8");
 
 assert.match(
@@ -102,15 +105,15 @@ assert.match(layout, /localStorage\.getItem\('platform_theme'\)/, "hydration 前
 assert.match(layout, /localStorage\.getItem\('platform_theme_mode'\)/, "hydration 前只能读取最近一次已验证的平台模式");
 assert.match(layout, /localStorage\.getItem\('user_theme_preference'\)/, "登录态已验证偏好必须参与首屏防闪烁");
 assert.match(layout, /localStorage\.getItem\('user_theme_mode_preference'\)/, "登录态主题合同必须同时验证兼容模式值");
-assert.match(layout, /lightThemes\.indexOf\(selectedTheme\) >= 0 \? 'light' : 'dark'/, "三套主题必须使用固定明暗模式");
+assert.match(layout, /lightThemes\.indexOf\(selectedTheme\) >= 0 \? 'light' : 'dark'/, "各主题必须使用固定明暗模式");
 assert.match(layout, /renderedTheme = selectedTheme/, "主页、登录和应用必须渲染同一个主题 key");
 assert.match(layout, /setAttribute\('data-mode-preference', selectedModePreference\)/, "客户端必须在 hydration 前发布模式偏好");
 assert.doesNotMatch(layout, /theme-stellar-blue/, "已下线的极光蓝不得重新进入根布局");
 assert.match(layout, /<ThemeInit \/>/, "必须保留 ThemeInit 颜色设置同步链路");
 
-for (const theme of ["lattice", "soft-white", "crystal-aurora"]) {
-  assert.match(themes, new RegExp(`"${theme}"`), `主题注册表缺少 ${theme}`);
-}
+assert.deepEqual(VALID_THEMES, ["soft-white", "lattice"]);
+assert.equal(DEFAULT_THEME, "soft-white");
+assert.deepEqual(LIGHT_THEMES, ["soft-white"]);
 assert.match(themes, /THEME_MODE_PREFERENCES = \["system", "light", "dark"\]/, "持久化必须兼容历史模式值");
 assert.match(themes, /DEFAULT_MODE_PREFERENCE: ThemeModePreference = "light"/, "平台缺省模式必须保持浅色");
 assert.match(themes, /return normalizeTheme\(theme\)/, "选择主题必须直接成为实际渲染主题");
@@ -119,7 +122,7 @@ assert.match(appContext, /settingsData\.settings\?\.theme_mode/, "无用户偏�
 assert.match(appContext, /safeRemove\(STORAGE_KEYS\.USER_THEME_PREFERENCE\)/, "DB 空主题偏好必须清理跨账号本机主题残留");
 assert.match(appContext, /safeRemove\(STORAGE_KEYS\.USER_THEME_MODE_PREFERENCE\)/, "DB 空主题偏好必须清理跨账号本机模式残留");
 assert.match(appContext, /resolveAppearance\(platformTheme, platformMode\)/, "平台主题与模式必须作为一个外观合同应用");
-assert.match(appContext, /invalidateClientBootstrapAppearance\(\)/, "后台保存平台默认后必须失效外观缓存");
+assert.match(adminPage, /invalidateClientBootstrapAppearance\(\)/, "后台保存平台默认后必须失效外观缓存");
 
 const themeBootStart = layout.indexOf("var allowedThemes =");
 const themeBootEndMarker = "} catch(e) {}";
@@ -127,27 +130,34 @@ const themeBootEnd = layout.indexOf(themeBootEndMarker, themeBootStart);
 assert.ok(themeBootStart >= 0 && themeBootEnd > themeBootStart, "必须能隔离首屏主题脚本");
 const themeBoot = layout
   .slice(themeBootStart, themeBootEnd)
-  .replace("${SERIALIZED_VALID_THEMES}", JSON.stringify(["lattice", "soft-white", "crystal-aurora"]))
-  .replace("${SERIALIZED_LIGHT_THEMES}", JSON.stringify(["soft-white"]))
-  .replace("${SERIALIZED_MODE_PREFERENCES}", JSON.stringify(["system", "light", "dark"]))
-  .replace("${SERIALIZED_DEFAULT_THEME}", JSON.stringify("lattice"))
-  .replace("${SERIALIZED_DEFAULT_MODE_PREFERENCE}", JSON.stringify("light"));
+  .replace("${SERIALIZED_VALID_THEMES}", JSON.stringify(VALID_THEMES))
+  .replace("${SERIALIZED_LIGHT_THEMES}", JSON.stringify(LIGHT_THEMES))
+  .replace("${SERIALIZED_MODE_PREFERENCES}", JSON.stringify(THEME_MODE_PREFERENCES))
+  .replace("${SERIALIZED_DEFAULT_THEME}", JSON.stringify(DEFAULT_THEME))
+  .replace("${SERIALIZED_DEFAULT_MODE_PREFERENCE}", JSON.stringify(DEFAULT_MODE_PREFERENCE))
+  .replace("${INDEPENDENT_STUDIO_PATH}", INDEPENDENT_STUDIO_PATH.toString())
+  .replace("${JSON.stringify(STUDIO_HOST_THEME)}", JSON.stringify(STUDIO_HOST_THEME));
 const themeBootScript = new Script(`(function(){try {${themeBoot}} catch (error) { throw error; }})();`);
 
 function runThemeBoot({
   platformTheme = null,
   modePreference = null,
   systemDark = false,
+  pathname = "/",
+  serverTheme = DEFAULT_THEME,
 }: {
   platformTheme?: string | null;
   modePreference?: string | null;
   systemDark?: boolean;
+  pathname?: string;
+  serverTheme?: string;
 }) {
   const storage = new Map<string, string>();
-  const attributes = new Map<string, string>([["data-theme-selection", "lattice"], ["data-theme", "lattice"], ["data-mode-preference", "system"], ["data-mode", "dark"]]);
+  const attributes = new Map<string, string>([["data-theme-selection", serverTheme], ["data-theme", serverTheme]]);
   if (platformTheme !== null) storage.set("platform_theme", platformTheme);
   if (modePreference !== null) storage.set("platform_theme_mode", modePreference);
   themeBootScript.runInNewContext({
+    location: { pathname },
     localStorage: {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => storage.set(key, String(value)),
@@ -168,13 +178,20 @@ function runThemeBoot({
   };
 }
 
-assert.deepEqual(runThemeBoot({ systemDark: false }), { selection: "lattice", theme: "lattice", modePreference: "light", mode: "dark" });
-assert.deepEqual(runThemeBoot({ systemDark: true }), { selection: "lattice", theme: "lattice", modePreference: "light", mode: "dark" });
-assert.deepEqual(runThemeBoot({ platformTheme: "stellar-blue", modePreference: "light" }), { selection: "lattice", theme: "lattice", modePreference: "light", mode: "dark" });
-assert.deepEqual(runThemeBoot({ platformTheme: "crystal-aurora", modePreference: "system", systemDark: false }), { selection: "crystal-aurora", theme: "crystal-aurora", modePreference: "system", mode: "dark" });
-assert.deepEqual(runThemeBoot({ platformTheme: "crystal-aurora", modePreference: "system", systemDark: true }), { selection: "crystal-aurora", theme: "crystal-aurora", modePreference: "system", mode: "dark" });
-assert.deepEqual(runThemeBoot({ platformTheme: "lattice", modePreference: "light" }), { selection: "lattice", theme: "lattice", modePreference: "light", mode: "dark" });
-assert.deepEqual(runThemeBoot({ platformTheme: "retired-theme", modePreference: "dark" }), { selection: "lattice", theme: "lattice", modePreference: "dark", mode: "dark" });
+for (const systemDark of [false, true]) {
+  for (const platformTheme of [null, "soft-white", "stellar-blue", "crystal-aurora", "retired-theme"]) {
+    assert.deepEqual(runThemeBoot({ platformTheme, systemDark }),
+      { selection: "soft-white", theme: "soft-white", modePreference: "light", mode: "light" });
+  }
+  assert.deepEqual(runThemeBoot({ platformTheme: "lattice", systemDark, modePreference: "system" }),
+    { selection: "lattice", theme: "lattice", modePreference: "system", mode: "dark" });
+}
+assert.deepEqual(runThemeBoot({ serverTheme: "lattice", platformTheme: "retired-theme", modePreference: "light" }),
+  { selection: "lattice", theme: "lattice", modePreference: "light", mode: "dark" });
+for (const pathname of ["/commerce", "/commerce-agent", "/youcai", "/youcai/project"]) {
+  assert.deepEqual(runThemeBoot({ platformTheme: "lattice", pathname }),
+    { selection: "lattice", theme: "soft-white", modePreference: "light", mode: "light" });
+}
 
 assert.doesNotMatch(layout, /\beval\s*\(/, "根布局不得引入 eval，保持现有 CSP 兼容边界");
 assert.doesNotMatch(layout, /new\s+Function\s*\(/, "根布局不得引入 new Function，保持现有 CSP 兼容边界");

@@ -37,6 +37,7 @@ const rows = {
     owned('video-pending', { model_id: 'pm_fixture', status: 'processing', price_charged: 0.4, created_at: at(7) }),
     owned('other-video', { model_id: 'pm_fixture', status: 'completed', price_charged: 9, created_at: at(11) }, OTHER),
   ],
+  wallet_operations: [], wallet_ledger_entries: [],
   payment_orders: [
     owned('payment-cash', { type: 'cash', amount: '20.50', credits_amount: null, status: 'paid', created_at: at(10), unexpected_field: 'fixture-unselected' }),
     owned('payment-credits', { type: 'credits', amount: '8.00', credits_amount: 800, status: 'paid', created_at: at(9) }),
@@ -46,10 +47,10 @@ const rows = {
   video_models: [{ id: 'pm_fixture', name: 'Fixture video' }],
   users: [{ id: OWNER, credits: 350, cash_balance: 10.25 }, { id: OTHER, credits: 9000, cash_balance: 900 }],
 };
-const paymentColumns = new Set(['id', 'type', 'amount', 'status', 'payment_method', 'credits_amount', 'trade_order_id', 'paid_at', 'created_at', 'membership_name:membership_snapshot->>name', 'membership_review_code']);
+const paymentColumns = new Set(['id', 'user_id', 'payment_provider', 'provider_trade_order_id', 'provider_transaction_id', 'provider_paid_amount', 'provider_confirmed_at', 'type', 'amount', 'status', 'payment_method', 'credits_amount', 'trade_order_id', 'paid_at', 'created_at', 'membership_name:membership_snapshot->>name', 'membership_review_code']);
 let networkCalls = 0;
 
-function fixture({ actorId = OWNER, paymentError = null, paymentThrows = false, token = 'fixture-valid' } = {}) {
+function fixture({ actorId = OWNER, evidenceFailure = false, paymentError = null, paymentThrows = false, token = 'fixture-valid' } = {}) {
   const queries = [], errors = [];
   let clientCalls = 0;
   class Query {
@@ -78,6 +79,7 @@ function fixture({ actorId = OWNER, paymentError = null, paymentThrows = false, 
         const ownerColumn = this.table === 'users' ? 'id' : 'user_id';
         assert.ok(this.filters.some(filter => filter.kind === 'eq' && filter.column === ownerColumn && filter.value === actorId), `Missing authenticated owner constraint: ${this.table}`);
       }
+      if (evidenceFailure && this.table === 'wallet_ledger_entries') return { data: null, error: { message: 'fixture' } };
       if (this.table === 'payment_orders') {
         assert.ok(this.columns.every(column => paymentColumns.has(column)), 'Unknown payment-order projection column');
         if (paymentThrows) throw new Error('PAYMENT_FIXTURE_QUERY_THROW');
@@ -109,6 +111,7 @@ function fixture({ actorId = OWNER, paymentError = null, paymentThrows = false, 
     '@/lib/member-wallet-history': wallet,
     '@/lib/public-billing-explanation': publicBilling,
     '@/lib/server/beijing-date-boundary': beijingDate,
+    '@/lib/server/member-topup-status': require('../src/lib/server/member-topup-status.ts'),
     '@/lib/current-api-user': {
       authorizeCurrentApiUser: async request => request.headers.get('authorization') === 'Bearer fixture-valid'
         ? { ok: true, user: { userId: actorId } }
@@ -162,11 +165,50 @@ for (const [scenario, totals] of Object.entries(expectedTotals)) {
     const credits = transactions.find(row => row.id === 'payment-credits');
     if (type === "credits") assert.equal(cash, undefined); else { assert.equal(cash.amount, 20.5); assert.equal(cash.cashAmount, 20.5); assert.equal(cash.creditsAmount, null); }
     if (type === "cash") assert.equal(credits, undefined); else { assert.equal(credits.amount, 8); assert.equal(credits.creditsAmount, 800); assert.equal(credits.cashAmount, null); }
+    for (const row of transactions.filter(row => row.category === 'payment' && row.status === 'paid' && row.type !== 'membership')) {
+      assert.equal(row.settlementStatus, 'reconciliation_required');
+      assert.equal(row.needsReview, true);
+      assert.equal('provider_transaction_id' in row || 'user_id' in row, false);
+    }
     assert.equal(paymentQueries[0].columns.includes('cash_amount'), false);
     assert.equal(JSON.stringify(transactions).includes('unexpected_field'), false);
     assert.equal(JSON.stringify(transactions).includes('fixture-unselected'), false);
   }
   checks.push(`actual-route-${scenario}-owner-sort-count-wallet-semantics`);
+}
+
+// A paid marker alone is insufficient. Verify the complete positive path,
+// mismatches, duplicates and evidence storage outages through the real route.
+{
+  const saved = rows.payment_orders;
+  const evidence = { payment_provider: "fixture-provider", provider_transaction_id: "private-receipt",
+    provider_confirmed_at: at(10), status: "paid", created_at: at(10) };
+  for (const type of ["cash", "credits"]) {
+    const trade = "fixture-" + type;
+    const amount = type === "credits" ? 800 : 20.5;
+    const order = owned(trade, { ...evidence, type, trade_order_id: trade, provider_trade_order_id: trade,
+      provider_paid_amount: 20.5, amount: 20.5, credits_amount: type === "credits" ? amount : null });
+    const op = owned("op", { wallet: type, amount, delta: amount, balance_before: 1, balance_after: amount + 1,
+      operation_kind: type === "credits" ? "credit_topup" : "cash_topup", idempotency_key: "payment:" + trade, status: "completed" });
+    const entry = { ...op, operation_id: "op" };
+    for (const scenario of ["confirmed", "duplicate", "amount", "other-owner", "provider", "unavailable"]) {
+      rows.payment_orders = [scenario === "provider" ? {...order, provider_paid_amount: 0.01} : order];
+      rows.wallet_operations = [op];
+      rows.wallet_ledger_entries = scenario === "duplicate" ? [entry, entry] :
+        [scenario === "amount" ? {...entry, delta: 1} : scenario === "other-owner" ? {...entry, user_id: OTHER} : entry];
+      const test = fixture({evidenceFailure: scenario === "unavailable"});
+      const { status, body } = await test.run("type=" + type + "&transactionType=recharge");
+      assert.equal(status, 200);
+      const payment = body.data.transactions.find(row => row.id === trade);
+      assert.equal(payment.settlementStatus, scenario === "confirmed" ? "credited" :
+        scenario === "unavailable" ? "unavailable" : "reconciliation_required", scenario);
+      assert.doesNotMatch(JSON.stringify(body), /private-receipt|fixture-provider|provider_transaction_id|provider_confirmed_at/u);
+      assert.equal(test.queries.filter(q => q.table === "wallet_operations" || q.table === "wallet_ledger_entries").length, 2);
+      checks.push(type + "-settlement-" + scenario);
+    }
+  }
+  rows.payment_orders = saved;
+  rows.wallet_operations = []; rows.wallet_ledger_entries = [];
 }
 
 const page = fixture();

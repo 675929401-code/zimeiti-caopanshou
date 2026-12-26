@@ -1,10 +1,5 @@
 "use client";
 
-import { CamiAmountFields } from "@/components/admin/cami-amount-fields";
-import { parseCamiAmount } from "@/lib/cami-amount";
-import { MemberWalletHistory } from "@/components/admin/member-wallet-history";
-import { RechargeTimelineEntries } from "@/components/admin/recharge-timeline-panel";
-import type { RechargeReconciliationModel } from "@/lib/server/admin-recharge-read-model";
 import { adminPasswordError } from "@/lib/admin-password-policy";
 import { buildHomeLoginPath } from "@/lib/admin-entry";
 
@@ -12,12 +7,12 @@ import memberStyles from "./member-directory.module.css";
 import layoutStyles from "./admin-layout.module.css";
 import walletStyles from "./wallet-layout.module.css";
 import { WalletPresets, WalletPreview } from "./wallet-layout";
-import { AdminWorkspaceProjectNav, AdminWorkspaceProjectSelect } from "./admin-workspace-project-nav";
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { AdminWorkspaceProjectNav, AdminWorkspaceProjectSelect, useAdminBranches } from "./admin-workspace-project-nav";
+import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { copyToClipboard, resolveAvatarUrl } from "@/lib/utils";
+import { resolveAvatarUrl } from "@/lib/utils";
 import { renderMarkdown, parseThinkTags } from "@/lib/markdown-renderer";
 import type {
   WorkspaceProjectId,
@@ -59,7 +54,6 @@ import {
 import type { OutputStyle } from "@/types/coze";
 import type { PresetTemplateField } from "@/components/preset-template-editor";
 import type { PromptVersionHistoryHandle } from "@/components/prompt-version-history";
-import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { AdminSearchField } from "./admin-search-field";
@@ -94,51 +88,63 @@ import {
   type AdminPlatformSettingScope,
 } from "@/lib/platform-settings-contract";
 
+import { type UserInfo, inputCls, labelCls, cardCls, btnPrimary, btnGhost, isFixtureUser, formatAdminDate, downloadAdminReconciliation } from "./admin-panel-shared";
+import { editedSince, mergeSettingsReply, verifiedSettingsPatch } from "./settings-receipt";
+import { AdminPanel, AdminPanelLoading } from "./admin-panel";
+import type { AdminTab } from "./admin-panel-layout";
+
+const MemberDossier = dynamic(() => import("./member-dossier"), { ssr: false, loading: AdminPanelLoading });
+const OfflinePaymentsTab = dynamic(() => import("./offline-payments-tab"), { ssr: false, loading: AdminPanelLoading });
+const RevenueTab = dynamic(() => import("./member-revenue-tab"), { ssr: false, loading: AdminPanelLoading });
+const AIWebImportTab = dynamic(() => import("./aiweb-import-tab"), { ssr: false, loading: AdminPanelLoading });
+const CozeImportTab = dynamic(() => import("./coze-import-tab"), { ssr: false, loading: AdminPanelLoading });
+const CamiTab = dynamic(() => import("./cami-tab"), { ssr: false, loading: AdminPanelLoading });
+
 const SuperAdminGovernancePanel = dynamic(
   () => import("@/components/admin/super-admin-governance-panel").then((module) => module.SuperAdminGovernancePanel),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[#d0d5dd] bg-white p-8 text-sm text-[#667085]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
-const OperatingDashboard = dynamic(() => import("@/components/admin/operating-dashboard").then(module => module.OperatingDashboard), { ssr: false });
+const OperatingDashboard = dynamic(() => import("@/components/admin/operating-dashboard").then(module => module.OperatingDashboard), { ssr: false, loading: AdminPanelLoading });
 const WorkspaceModelsAdminTab = dynamic(
   () => import("@/components/admin/WorkspaceModelsAdminTab").then((module) => module.WorkspaceModelsAdminTab),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[#d0d5dd] bg-white p-8 text-sm text-[#667085]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const StoryboardPresetsAdminTab = dynamic(
   () => import("@/components/admin/StoryboardPresetsAdminTab").then((module) => module.StoryboardPresetsAdminTab),
-  { ssr: false, loading: () => <div className="p-6 text-sm text-[var(--muted-foreground)]">正在加载角色预设…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const CoverStylesAdminTab = dynamic(
   () => import("@/components/admin/CoverStylesAdminTab").then((module) => module.CoverStylesAdminTab),
-  { ssr: false, loading: () => <div className="p-6 text-sm text-[var(--muted-foreground)]">正在加载封面风格…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const CommerceAgentAdminTab = dynamic(
   () => import("@/components/admin/CommerceAgentAdminTab").then((module) => module.CommerceAgentAdminTab),
-  { ssr: false, loading: () => <div className="p-6 text-sm text-[#667085]">正在加载带货创作后台…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
-const NativeAgentRuntimeAdmin = dynamic(() => import("@/components/admin/NativeAgentRuntimeAdmin").then(module => module.NativeAgentRuntimeAdmin), { ssr: false });
+const NativeAgentRuntimeAdmin = dynamic(() => import("@/components/admin/NativeAgentRuntimeAdmin").then(module => module.NativeAgentRuntimeAdmin), { ssr: false, loading: AdminPanelLoading });
 const PublishingAdminTab = dynamic(
   () => import("@/components/admin/PublishingAdminTab"),
-  { ssr: false, loading: () => <div className="p-6 text-sm text-[var(--muted-foreground)]">正在加载发布管理…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const ManjuWorkbenchAdminTab = dynamic(
   () => import("@/components/admin/ManjuWorkbenchAdminTab").then((module) => module.ManjuWorkbenchAdminTab),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[#d0d5dd] bg-white p-8 text-sm text-[#667085]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const SecurityCenterAdminTab = dynamic(
   () => import("@/components/admin/security-center-admin-tab").then((module) => module.SecurityCenterAdminTab),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const GuardLogsAdminTab = dynamic(
   () => import("@/components/admin/guard-logs-admin-tab").then((module) => module.GuardLogsAdminTab),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const LoginLogsAdminTab = dynamic(
   () => import("@/components/admin/login-logs-admin-tab").then((module) => module.LoginLogsAdminTab),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const PaymentConfigAdminTab = dynamic(
   () => import("@/components/admin/payment-config-admin-tab").then((module) => module.PaymentConfigAdminTab),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const LlmOriginalProvenancePanel = dynamic(
   () => import("@/components/admin/llm-original-provenance-panel").then((module) => module.LlmOriginalProvenancePanel),
@@ -146,108 +152,68 @@ const LlmOriginalProvenancePanel = dynamic(
 
 const ModelsAdminTab = dynamic(
   () => import("@/components/admin/models-admin-tab").then((module) => module.ModelsAdminTab),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载已授权模型目录…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const IntegrationSettingsAdminTab = dynamic(
   () => import("@/components/admin/integration-settings-admin-tab").then((module) => module.IntegrationSettingsAdminTab),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载已授权外部服务配置…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const PresetTemplateEditor = dynamic(
   () => import("@/components/preset-template-editor").then((module) => module.PresetTemplateEditor),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const PromptVersionHistory = dynamic(
   () => import("@/components/prompt-version-history").then((module) => module.default),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const BillingAuditPanel = dynamic(
   () => import("@/components/billing-audit-panel").then((module) => module.BillingAuditPanel),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const DigitalHumanAdminTab = dynamic(
   () => import("@/components/admin/DigitalHumanAdminTab").then((module) => module.DigitalHumanAdminTab),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const VoiceStudioAdminTab = dynamic(
   () => import("@/components/admin/VoiceStudioAdminTab").then((module) => module.VoiceStudioAdminTab),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const WorkspaceVideoAppearance = dynamic(
   () => import("@/components/admin/WorkspaceVideoAppearance").then((module) => module.WorkspaceVideoAppearance),
 );
 const PluginManagementTab = dynamic(
   () => import("@/components/admin/PluginManagementTab").then((module) => module.PluginManagementTab),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const AnnouncementAdminPanel = dynamic(
   () => import("@/components/admin/announcement-admin-panel").then((module) => module.AnnouncementAdminPanel),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
-const MemberFeedbackPanel = dynamic(() => import("@/components/member-feedback-panel").then(m => m.MemberFeedbackPanel));
+const MemberFeedbackPanel = dynamic(() => import("@/components/member-feedback-panel").then(m => m.MemberFeedbackPanel), { loading: AdminPanelLoading });
 const InvitationAttributionPanel = dynamic(
   () => import("@/components/admin/invitation-attribution-panel").then((module) => module.InvitationAttributionPanel),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const MemberPackageAssignmentDialog = dynamic(
   () => import("@/components/admin/member-package-assignment-dialog").then((module) => module.MemberPackageAssignmentDialog),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const MemberPackageTemplateManager = dynamic(
   () => import("@/components/admin/member-package-template-manager").then((module) => module.MemberPackageTemplateManager),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const PlatformBrandSettingsPanel = dynamic(
   () => import("@/components/admin/platform-brand-settings-panel").then((module) => module.PlatformBrandSettingsPanel),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const WhiteLabelReadinessPanel = dynamic(
   () => import("@/components/admin/white-label-console").then((module) => module.default),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
 const LayoutTab = dynamic(
   () => import("@/components/admin/LayoutTab").then((module) => module.default),
-  { ssr: false, loading: () => <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]">正在加载授权模块…</div> },
+  { ssr: false, loading: AdminPanelLoading },
 );
-
-interface UserInfo {
-  id: string;
-  username?: string;
-  name: string;
-  displayName?: string; // deprecated, use name
-  phone: string;
-  email: string;
-  role: string;
-  credits: number;
-  cashBalance?: number;
-  cash_balance?: number; // deprecated, use cashBalance
-  is_active?: boolean;
-  isActive?: boolean;
-  status?: string;
-  memberStatus?: string;
-  packageDeliveryLevel?: number | null;
-  last_sign_in_at?: string | null;
-  lastActive?: string;
-  created_at?: string;
-  createdAt?: string;
-  allowed_categories?: string[] | null;
-  allowedCategories?: string[] | null;
-  allowed_navigation_keys?: string[] | null;
-  allowedNavigationKeys?: string[] | null;
-  featureNavigationKeys?: string[] | null;
-  permissionRevision?: number;
-  totalCreditRecharge?: number;
-  totalCashRecharge?: number;
-  totalCreditConsume?: number;
-  totalCashConsume?: number;
-  accountKind?: "normal" | "fixture" | "suspicious";
-  accountFlags?: {
-    isFixture?: boolean;
-    isSuspicious?: boolean;
-    label?: string | null;
-    reasons?: string[];
-  };
-  accountFlagReasons?: string[];
-}
 
 interface AdminUserDeleteVerification {
   token: string;
@@ -520,7 +486,7 @@ function normalizePlatformThemeMode(themeValue: string, _themeModeValue: string)
   return modeForTheme(normalizeTheme(themeValue));
 }
 
-type Tab = "operating-dashboard" | "super-admin" | "workspace-models" | "publishing" | "agents" | "trash" | "users" | "feedback" | "invitations" | "credits" | "offline-payments" | "general" | "theme" | "connection" | "layout" | "models" | "announcements" | "security" | "guard-logs" | "login-logs" | "benefit-packages" | "cami" | "aiweb-import" | "payment" | "billing-audit" | "white-label";
+type Tab = AdminTab;
 type UserSubTab = "members" | "recharge" | "consumption" | "chats";
 type MemberFilter = "students" | "admins" | "all" | "fixtures";
 type MembershipStatusFilter = "any" | "inactive" | "trial" | "active" | "expired";
@@ -733,2461 +699,19 @@ function normalizeWorkspaceProject(value: unknown): WorkspaceProjectId | null {
 const FALLBACK_CATEGORIES = ["通用", "视频生成", "视频带货", "文案/撰写", "营销策略", "商业IP打造", "同城实体引流", "数据分析", "其他"];
 
 // Dark theme input classes
-const inputCls = "w-full px-3 py-2.5 bg-[var(--card)] border border-[var(--border)] rounded-xl text-sm text-[var(--foreground)] outline-none focus:border-[var(--primary)] transition-colors placeholder-[var(--muted-foreground)]";
-const labelCls = "block text-sm text-[var(--secondary-foreground)] mb-1.5";
-const cardCls = "bg-[var(--card)] rounded-lg p-4 border border-[var(--border)]";
-const btnPrimary = "px-4 py-2.5 bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] rounded-xl text-sm font-semibold hover:bg-[var(--accent)] hover:border-[var(--primary)]/30 transition-colors";
-const btnGhost = "px-4 py-2.5 text-[var(--secondary-foreground)] rounded-xl text-sm hover:bg-[var(--border)] transition-colors";
-
-function isFixtureUser(user?: UserInfo | null): boolean {
-  return Boolean(user?.accountFlags?.isFixture || user?.accountKind === "fixture");
-}
-
 function getUserAccountStatus(user: UserInfo): "active" | "suspended" | "blocked" {
   if (user.status === "blocked" || user.status === "suspended" || user.status === "active") return user.status;
   return (user.isActive ?? user.is_active) === false ? "suspended" : "active";
-}
-
-function formatAdminDate(value?: string | null): string {
-  if (!value) return "暂无";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "暂无";
-  const parts = new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const valueOf = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value || "--";
-  return `${valueOf("year")}-${valueOf("month")}-${valueOf("day")} ${valueOf("hour")}:${valueOf("minute")}`;
-}
-
-async function downloadAdminReconciliation(url: string, token: string | null, fallbackName: string) {
-  const response = await fetch(url, { headers: { Authorization: `Bearer ${token || ""}` }, cache: "no-store" });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.error || "对账文件生成失败");
-  }
-  if (!/^text\/csv(?:;|$)/i.test(response.headers.get("content-type") || "")) throw new Error("对账接口暂未返回 CSV 文件");
-  const blob = await response.blob();
-  if (!blob.size) throw new Error("对账文件为空");
-  const disposition = response.headers.get("content-disposition") || "";
-  const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
-  let fileName = fallbackName;
-  try { if (encodedName) fileName = decodeURIComponent(encodedName); } catch { /* Keep the local UTF-8 filename. */ }
-  const objectUrl = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = objectUrl;
-  anchor.download = fileName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
 }
 
 function formatAccountFlagReasons(user: UserInfo): string {
   return (user.accountFlagReasons || user.accountFlags?.reasons || []).join("、");
 }
 
-type OfflinePaymentReceipt = {
-  id: string;
-  user_id: string;
-  payment_channel: "wechat" | "alipay" | "bank_transfer" | "cash" | "other";
-  business_type: string;
-  amount: number;
-  currency: string;
-  paid_at: string;
-  merchant_reference?: string | null;
-  payer_reference_masked?: string | null;
-  note?: string | null;
-  status: "confirmed" | "voided";
-  activation_event_id?: string | null;
-  created_at: string;
-  voided_at?: string | null;
-  void_reason?: string | null;
-  user?: { id: string; username?: string; display_name?: string; phone?: string; email?: string; member_status?: string } | null;
-};
-
-function localDateTimeInputValue() {
-  const now = new Date();
-  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-  return now.toISOString().slice(0, 16);
-}
-
-function OfflinePaymentsTab({
-  token,
-  users,
-  focusUserId = "",
-  focusUserLabel = "",
-  onClearFocus,
-  onMemberChanged,
-  onOpenMember,
-  showToast,
-  hasWalletAdjustPermission,
-  canAdjustWallet,
-  hasBillingExportPermission,
-  canExportBilling,
-  onRequestUnlock,
-}: {
-  token: string | null;
-  users: UserInfo[];
-  focusUserId?: string;
-  focusUserLabel?: string;
-  onClearFocus?: () => void;
-  onOpenMember?: (userId: string) => void;
-  onMemberChanged: () => unknown | Promise<unknown>;
-  showToast: (type: "success" | "error", text: string) => void;
-  hasWalletAdjustPermission: boolean;
-  canAdjustWallet: boolean;
-  hasBillingExportPermission: boolean;
-  canExportBilling: boolean;
-  onRequestUnlock: () => void;
-}) {
-  const eligibleUsers = useMemo(() => users.filter((user) => user.role !== "admin" && !isFixtureUser(user)), [users]);
-  const [receipts, setReceipts] = useState<OfflinePaymentReceipt[]>([]);
-  const [summary, setSummary] = useState({ confirmedCount: 0, confirmedAmount: 0, voidedCount: 0, wechatAmount: 0, truncated: false });
-  const [loadingReceipts, setLoadingReceipts] = useState(false);
-  const [receiptReadError, setReceiptReadError] = useState("");
-  const receiptReadRevision = useRef(0);
-  const [submitting, setSubmitting] = useState(false);
-  const [page, setPage] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
-  const [statusFilter, setStatusFilter] = useState("");
-  const [channelFilter, setChannelFilter] = useState("");
-  const [search, setSearch] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const submissionKeyRef = useRef("");
-  const showToastRef = useRef(showToast);
-  const [form, setForm] = useState({
-    userId: focusUserId,
-    paymentChannel: "wechat",
-    amount: "3980",
-    paidAt: localDateTimeInputValue(),
-    merchantReference: "",
-    payerReferenceMasked: "",
-    note: "",
-  });
-
-  useEffect(() => {
-    if (focusUserId) setForm((current) => ({ ...current, userId: focusUserId }));
-  }, [focusUserId]);
-  useEffect(() => { showToastRef.current = showToast; }, [showToast]);
-
-  const setFormField = (key: keyof typeof form, value: string) => {
-    submissionKeyRef.current = "";
-    setConfirmed(false);
-    setForm((current) => ({ ...current, [key]: value }));
-  };
-
-  const loadReceipts = useCallback(async () => {
-    if (!token) return;
-    const read = ++receiptReadRevision.current;
-    setLoadingReceipts(true);
-    setReceiptReadError("");
-    try {
-      const params = new URLSearchParams({ page: String(page), pageSize: "30" });
-      if (focusUserId) params.set("userId", focusUserId);
-      if (statusFilter) params.set("status", statusFilter);
-      if (channelFilter) params.set("channel", channelFilter);
-      if (search.trim()) params.set("search", search.trim());
-      const response = await fetch(`/api/admin/offline-payments?${params}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (read !== receiptReadRevision.current) return;
-      if (!response.ok) throw new Error(payload.error || "线下收款凭证加载失败");
-      setReceipts(payload.receipts || []);
-      setSummary({
-        confirmedCount: Number(payload.summary?.confirmedCount || 0),
-        confirmedAmount: Number(payload.summary?.confirmedAmount || 0),
-        voidedCount: Number(payload.summary?.voidedCount || 0),
-        wechatAmount: Number(payload.summary?.wechatAmount || 0),
-        truncated: Boolean(payload.summary?.truncated),
-      });
-      setTotalCount(Number(payload.totalCount || 0));
-    } catch (error) {
-      if (read === receiptReadRevision.current) {
-        setReceiptReadError(error instanceof Error ? error.message : "线下收款凭证加载失败");
-        setReceipts([]);
-        setTotalCount(0);
-      }
-    } finally {
-      if (read === receiptReadRevision.current) setLoadingReceipts(false);
-    }
-  }, [channelFilter, focusUserId, page, search, statusFilter, token]);
-
-  useEffect(() => {
-    void loadReceipts();
-    return () => { receiptReadRevision.current += 1; };
-  }, [loadReceipts]);
-
-  const submitReceipt = async () => {
-    if (!hasWalletAdjustPermission) return;
-    if (!canAdjustWallet) {
-      onRequestUnlock();
-      return;
-    }
-    const amount = Number(form.amount);
-    if (!form.userId || !Number.isFinite(amount) || amount <= 0 || !form.paidAt) {
-      showToast("error", "请选择学员并填写有效金额和付款时间");
-      return;
-    }
-    if (form.paymentChannel !== "cash" && form.merchantReference.trim().length < 4) {
-      showToast("error", "非现金收款必须填写至少 4 位可核对交易流水号");
-      return;
-    }
-    if (!confirmed) {
-      showToast("error", "请先确认已经核对到账事实与学员归属");
-      return;
-    }
-    const target = eligibleUsers.find((user) => user.id === form.userId);
-    if (!target || target.memberStatus === "active") {
-      showToast("error", "该学员不可执行首次学费补录与激活");
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const idempotencyKey = submissionKeyRef.current || `offline-payment:${form.userId}:${crypto.randomUUID()}`;
-      submissionKeyRef.current = idempotencyKey;
-      const response = await fetch("/api/admin/offline-payments", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-        body: JSON.stringify({
-          ...form,
-          amount,
-          paidAt: new Date(form.paidAt).toISOString(),
-          businessType: "membership_tuition",
-          idempotencyKey,
-        }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.error || "线下收款补录失败");
-      submissionKeyRef.current = "";
-      setConfirmed(false);
-      setForm((current) => ({ ...current, merchantReference: "", payerReferenceMasked: "", note: "", paidAt: localDateTimeInputValue() }));
-      showToast("success", "线下收款凭证已入账，会员已激活。邀请奖励可在邀请关系查看。");
-      await Promise.resolve(onMemberChanged());
-      await loadReceipts();
-    } catch (error) {
-      showToast("error", `${error instanceof Error ? error.message : "线下收款补录失败"}。如网络中断，请直接重试当前表单，系统会复用同一操作编号。`);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const voidReceipt = async (receipt: OfflinePaymentReceipt) => {
-    if (!hasWalletAdjustPermission) return;
-    if (!canAdjustWallet) {
-      onRequestUnlock();
-      return;
-    }
-    const reason = window.prompt("请输入作废原因（至少 4 个字）。作废只冲销凭证，不会自动停用会员，需另行复核会员状态。", "");
-    if (reason === null) return;
-    if (reason.trim().length < 4) {
-      showToast("error", "作废原因至少填写 4 个字");
-      return;
-    }
-    if (!window.confirm(`确认作废收款凭证 ${receipt.merchant_reference || receipt.id}？原凭证会永久保留。`)) return;
-    try {
-      const idempotencyKey = `offline-payment-void:${receipt.id}:${crypto.randomUUID()}`;
-      const response = await fetch("/api/admin/offline-payments", {
-        method: "PATCH",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-        body: JSON.stringify({ receiptId: receipt.id, voidReason: reason.trim(), idempotencyKey }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.error || "凭证作废失败");
-      showToast("success", "凭证已作废并保留审计记录；请到学员档案单独复核是否停用会员");
-      await loadReceipts();
-    } catch (error) {
-      showToast("error", error instanceof Error ? error.message : "凭证作废失败");
-    }
-  };
-
-  const exportAll = async () => {
-    if (!hasBillingExportPermission) return;
-    if (!canExportBilling) {
-      onRequestUnlock();
-      return;
-    }
-    setExporting(true);
-    try {
-      const params = new URLSearchParams({ format: "csv" });
-      if (focusUserId) params.set("userId", focusUserId);
-      await downloadAdminReconciliation(`/api/admin/reconciliation/recharges?${params}`, token, "会员资金完整对账.csv");
-      showToast("success", focusUserId ? "已下载该学员的完整资金对账" : "已下载公司完整会员资金对账");
-    } catch (error) {
-      showToast("error", error instanceof Error ? error.message : "对账下载失败");
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  const selectedUser = eligibleUsers.find((user) => user.id === form.userId);
-  const channelLabels: Record<string, string> = { wechat: "微信转账", alipay: "支付宝转账", bank_transfer: "银行转账", cash: "现金", other: "其他" };
-  const totalPages = Math.max(1, Math.ceil(totalCount / 30));
-
-  return (
-    <div className="space-y-5" data-testid="offline-payments-workspace">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-black text-[var(--foreground)]">线下收款与会员激活</h2>
-          <p className="mt-1 text-sm text-[var(--muted-foreground)]">先核验微信/支付宝/银行到账，再由同一事务生成收款凭证并激活会员；邀请礼包不会自动发放。</p>
-        </div>
-        {hasBillingExportPermission && (
-          <button type="button" onClick={() => void exportAll()} disabled={exporting} className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-2 text-sm font-semibold text-[var(--foreground)] hover:border-[var(--primary)]/40 disabled:opacity-50">
-            {exporting ? "正在汇总..." : focusUserId ? "下载该学员完整对账" : "下载公司完整资金对账"}
-          </button>
-        )}
-      </div>
-
-      {focusUserId && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-4 py-3">
-          <p className="text-sm text-[var(--foreground)]">当前从学员档案进入：<strong>{focusUserLabel || focusUserId}</strong>，凭证列表已限定到该学员。</p>
-          <button type="button" onClick={() => { setFormField("userId", ""); onClearFocus?.(); }} className="text-xs font-semibold text-emerald-600 hover:underline">查看全部学员</button>
-        </div>
-      )}
-
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(320px,0.75fr)]">
-        {hasWalletAdjustPermission && (
-        <section className={`${cardCls} space-y-5`}>
-          <div>
-            <h3 className="text-base font-bold text-[var(--foreground)]">补录已到账学费</h3>
-            <p className="mt-1 text-xs leading-relaxed text-[var(--muted-foreground)]">适用于学员线下支付 3980 元学费。系统只保存交易流水号和付款方脱敏尾号，不保存微信昵称、完整账号或聊天截图。</p>
-          </div>
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="md:col-span-2">
-              <label className={labelCls}>学员 *</label>
-              <select value={form.userId} onChange={(event) => setFormField("userId", event.target.value)} className={inputCls} data-testid="offline-payment-user">
-                <option value="">请选择注册学员</option>
-                {eligibleUsers.map((user) => <option key={user.id} value={user.id} disabled={user.memberStatus === "active"}>{user.name || user.displayName || user.username || user.phone || user.email}{user.memberStatus === "active" ? "（已是正式会员）" : ""}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className={labelCls}>收款渠道 *</label>
-              <select value={form.paymentChannel} onChange={(event) => setFormField("paymentChannel", event.target.value)} className={inputCls}>
-                {Object.entries(channelLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className={labelCls}>实收金额（元）*</label>
-              <input type="number" min="0.01" step="0.01" value={form.amount} onChange={(event) => setFormField("amount", event.target.value)} className={inputCls} />
-            </div>
-            <div>
-              <label className={labelCls}>付款时间 *</label>
-              <input type="datetime-local" value={form.paidAt} onChange={(event) => setFormField("paidAt", event.target.value)} className={inputCls} />
-            </div>
-            <div>
-              <label className={labelCls}>{form.paymentChannel === "cash" ? "收据/凭证号（可选）" : "交易流水号 *"}</label>
-              <input value={form.merchantReference} onChange={(event) => setFormField("merchantReference", event.target.value)} className={inputCls} placeholder={form.paymentChannel === "wechat" ? "微信支付账单详情中的交易单号" : "可唯一核对的渠道流水号"} />
-            </div>
-            <div>
-              <label className={labelCls}>付款方脱敏标识（可选）</label>
-              <input value={form.payerReferenceMasked} onChange={(event) => setFormField("payerReferenceMasked", event.target.value)} className={inputCls} placeholder="例如 ****2468，只填尾号" />
-            </div>
-            <div>
-              <label className={labelCls}>内部备注（可选）</label>
-              <input value={form.note} onChange={(event) => setFormField("note", event.target.value)} className={inputCls} placeholder="例如：财务已在微信账单核对" />
-            </div>
-          </div>
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-amber-500/25 bg-amber-500/8 px-4 py-3 text-sm leading-relaxed text-[var(--foreground)]">
-            <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-1 h-4 w-4" />
-            <span>我已核对真实到账、付款金额、付款时间和学员归属。提交后将生成不可删除的财务凭证并激活会员，但不会自动赠送积分、现金或邀请礼包。</span>
-          </label>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-[var(--muted-foreground)]">当前对象：{selectedUser ? (selectedUser.name || selectedUser.displayName || selectedUser.username) : "尚未选择"}</p>
-            <button type="button" onClick={() => void submitReceipt()} disabled={submitting || !confirmed} className={`${btnPrimary} disabled:cursor-not-allowed disabled:opacity-40`} data-testid="offline-payment-submit">{submitting ? "正在入账..." : "确认入账并激活会员"}</button>
-          </div>
-        </section>
-        )}
-
-        <aside className={`${cardCls} h-fit space-y-4`}>
-          <div>
-            <h3 className="text-base font-bold text-[var(--foreground)]">数据安全边界</h3>
-            <p className="mt-1 text-xs text-[var(--muted-foreground)]">财务凭证仅管理员可读；普通会员与匿名访问均被数据库权限拒绝。</p>
-          </div>
-          <div className="space-y-3 text-sm text-[var(--secondary-foreground)]">
-            <p><strong className="text-[var(--foreground)]">最小化采集：</strong>只录流水号和脱敏尾号，不录完整微信号、身份证或支付截图。</p>
-            <p><strong className="text-[var(--foreground)]">防重复入账：</strong>渠道 + 流水号永久唯一，重复提交复用同一操作编号。</p>
-            <p><strong className="text-[var(--foreground)]">不可篡改：</strong>原凭证不能删除或覆盖；错误记录只能填写原因后作废。</p>
-            <p><strong className="text-[var(--foreground)]">职责分离：</strong>收款只完成会员激活，邀请礼包必须另行人工确认与推送。</p>
-          </div>
-        </aside>
-      </div>
-
-      {!loadingReceipts && !receiptReadError && <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <div className={`${cardCls} p-4`}><p className="text-xs text-[var(--muted-foreground)]">已确认线下收款</p><p className="mt-1 text-2xl font-black text-emerald-600">¥{summary.confirmedAmount.toFixed(2)}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{summary.confirmedCount} 笔</p></div>
-        <div className={`${cardCls} p-4`}><p className="text-xs text-[var(--muted-foreground)]">其中微信转账</p><p className="mt-1 text-2xl font-black text-green-600">¥{summary.wechatAmount.toFixed(2)}</p></div>
-        <div className={`${cardCls} p-4`}><p className="text-xs text-[var(--muted-foreground)]">已作废凭证</p><p className={`mt-1 text-2xl font-black ${summary.voidedCount ? "text-amber-600" : "text-[var(--foreground)]"}`}>{summary.voidedCount}</p></div>
-        <div className={`${cardCls} p-4`}><p className="text-xs text-[var(--muted-foreground)]">当前筛选记录</p><p className="mt-1 text-2xl font-black text-[var(--foreground)]">{totalCount}</p>{summary.truncated && <p className="mt-1 text-xs text-amber-600">汇总超过 10 万条，请使用对账导出</p>}</div>
-      </div>}
-
-      <section className={`${cardCls} space-y-4`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h3 className="text-base font-bold text-[var(--foreground)]">线下收款凭证</h3><p className="mt-1 text-xs text-[var(--muted-foreground)]">凭证状态与会员状态分开管理；作废凭证后系统不会擅自停用会员。</p></div>
-          <div className="flex flex-wrap gap-2">
-            <input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm" placeholder="搜索流水号/备注" />
-            <select value={channelFilter} onChange={(event) => { setChannelFilter(event.target.value); setPage(1); }} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"><option value="">全部渠道</option>{Object.entries(channelLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-            <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"><option value="">全部状态</option><option value="confirmed">已确认</option><option value="voided">已作废</option></select>
-            <button type="button" onClick={() => void loadReceipts()} className={btnGhost}>{loadingReceipts ? "加载中..." : "刷新"}</button>
-          </div>
-        </div>
-        {receiptReadError ? <p role="alert" className="text-sm">{receiptReadError} <button type="button" className="underline" onClick={() => void loadReceipts()}>重新读取</button></p>
-          : loadingReceipts ? <p role="status" className="py-3 text-sm">正在读取收款凭证…</p> : <>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] text-sm">
-            <thead><tr className="border-b border-[var(--border)] text-left text-xs text-[var(--muted-foreground)]"><th className="px-3 py-3">付款时间</th><th className="px-3 py-3">学员</th><th className="px-3 py-3">渠道 / 流水号</th><th className="px-3 py-3 text-right">实收</th><th className="px-3 py-3">凭证状态</th><th className="px-3 py-3">会员激活</th><th className="px-3 py-3 text-right">操作</th></tr></thead>
-            <tbody>
-              {receipts.map((receipt) => (
-                <tr key={receipt.id} className="border-b border-[var(--border)]/70 align-top last:border-0">
-                  <td className="px-3 py-3 whitespace-nowrap">{formatAdminDate(receipt.paid_at)}</td>
-                  <td className="px-3 py-3"><p className="font-semibold text-[var(--foreground)]">{receipt.user?.display_name || receipt.user?.username || "未知学员"}</p><p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{receipt.user?.phone || receipt.user?.email || receipt.user_id}</p>{onOpenMember && <button type="button" className="mt-1 text-xs text-[var(--primary)] underline" onClick={() => onOpenMember(receipt.user_id)}>查看会员档案</button>}</td>
-                  <td className="px-3 py-3"><p>{channelLabels[receipt.payment_channel] || receipt.payment_channel}</p><p className="mt-0.5 max-w-[260px] break-all font-mono text-xs text-[var(--muted-foreground)]">{receipt.merchant_reference || "无流水号"}</p>{receipt.payer_reference_masked && <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">付款方 {receipt.payer_reference_masked}</p>}</td>
-                  <td className="px-3 py-3 text-right font-bold text-[var(--foreground)]">¥{Number(receipt.amount || 0).toFixed(2)}</td>
-                  <td className="px-3 py-3"><span className={`rounded-full px-2 py-1 text-xs font-semibold ${receipt.status === "confirmed" ? "bg-emerald-500/10 text-emerald-600" : "bg-amber-500/10 text-amber-600"}`}>{receipt.status === "confirmed" ? "已确认" : "已作废"}</span>{receipt.void_reason && <p className="mt-1 max-w-[220px] text-xs text-amber-600">{receipt.void_reason}</p>}</td>
-                  <td className="px-3 py-3">{receipt.activation_event_id ? <span className="text-emerald-600">已生成激活事件</span> : <span className="text-amber-600">待人工核对</span>}</td>
-                  <td className="px-3 py-3 text-right">{receipt.status === "confirmed" && hasWalletAdjustPermission ? <button type="button" onClick={() => void voidReceipt(receipt)} className="text-xs font-semibold text-red-500 hover:underline">作废凭证</button> : <span className="text-xs text-[var(--muted-foreground)]">原记录保留</span>}</td>
-                </tr>
-              ))}
-              {!loadingReceipts && receipts.length === 0 && <tr><td colSpan={7} className="px-4 py-12 text-center text-sm text-[var(--muted-foreground)]">暂无符合条件的线下收款凭证</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        <div className="flex items-center justify-between gap-3 border-t border-[var(--border)] pt-4 text-sm"><span className="text-[var(--muted-foreground)]">第 {page} / {totalPages} 页，共 {totalCount} 条</span><div className="flex gap-2"><button type="button" disabled={page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))} className={`${btnGhost} disabled:opacity-40`}>上一页</button><button type="button" disabled={page >= totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))} className={`${btnGhost} disabled:opacity-40`}>下一页</button></div></div>
-        </>}
-      </section>
-    </div>
-  );
-}
-
-// ── 收益统计组件（充值记录 / 消费明细，嵌入学员管理子Tab） ──
-function RevenueTab({ token, showToast, allCategories, initialSubTab, hideHeader, hideSubTabs, hasBillingExportPermission, canExportBilling, onRequestUnlock }: { token: string | null; showToast: (type: "success" | "error", text: string) => void; allCategories: { id: string; name: string; icon?: string; visibility?: string }[]; initialSubTab?: "recharge" | "consumption"; hideHeader?: boolean; hideSubTabs?: boolean; hasBillingExportPermission: boolean; canExportBilling: boolean; onRequestUnlock: () => void }) {
-  // 子Tab：充值记录 / 消费明细
-  const [subTab, setSubTab] = useState<"recharge" | "consumption">(initialSubTab || "recharge");
-  const [startDate, setStartDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 30);
-    return d.toISOString().slice(0, 10);
-  });
-  const [endDate, setEndDate] = useState(() => new Date().toISOString().slice(0, 10));
-
-  // ── 充值记录 ──
-  type LedgerRow = {
-    id: string; userName: string; phone: string; email: string;
-    amount: number; description: string; category: "credits" | "cash"; displayAt: string;
-  };
-  const [rechargePage, setRechargePage] = useState(1);
-  const [rechargeType, setRechargeType] = useState("");
-  const ledgerRequest = useRef<AbortController | null>(null);
-  const ledgerSnapshot = useRef<{ filter: string; token: string; at: string } | null>(null);
-  const [rechargeLedger, setRechargeLedger] = useState<{
-    filter: string; token: string; page: number; snapshotAt: string;
-    rows: LedgerRow[]; totalCount: number; loading: boolean; error: string;
-  } | null>(null);
-  const reconciliationRequest = useRef<AbortController | null>(null);
-  const [rechargeEvidence, setRechargeEvidence] = useState<{
-    filter: string;
-    token: string;
-    data: Pick<RechargeReconciliationModel, "summary" | "timeline" | "dataQuality"> | null;
-    error: string;
-    loading: boolean;
-  } | null>(null);
-  const rechargeFilter = JSON.stringify([startDate, endDate, rechargeType]);
-  const currentRechargeEvidence = rechargeEvidence?.filter === rechargeFilter && rechargeEvidence.token === token ? rechargeEvidence : null;
-  const rechargeSummary = currentRechargeEvidence?.data?.summary;
-  const currentLedger = rechargeLedger?.filter === rechargeFilter && rechargeLedger.token === token ? rechargeLedger : null;
-  const rechargeRecords = currentLedger?.page === rechargePage ? currentLedger.rows : [];
-  const rechargeTotalCount = currentLedger?.totalCount ?? 0;
-  const rechargeListLoading = currentLedger?.page !== rechargePage || currentLedger.loading;
-  const [rechargeExporting, setRechargeExporting] = useState<"ledger" | "full" | null>(null);
-
-  const rechargeParams = useCallback(() => {
-    const params = new URLSearchParams();
-    if (startDate) params.set("startDate", startDate);
-    if (endDate) params.set("endDate", endDate);
-    if (rechargeType) params.set("category", rechargeType);
-    return params;
-  }, [endDate, rechargeType, startDate]);
-
-  // ── 消费明细 ──
-  type ConsumptionRecord = {
-    id: string; userName: string; modelId: string; costPrice: number; sellingPrice: number; profit: number;
-    recordType: string; createdAt: string; creditsCharged: number; cashCharged: number;
-  };
-  const [consumptionPage, setConsumptionPage] = useState(1);
-  const [consumptionType, setConsumptionType] = useState("");
-  const consumptionRequest = useRef<AbortController | null>(null);
-  const [consumptionResult, setConsumptionResult] = useState<{
-    filter: string; token: string; page: number; rows: ConsumptionRecord[]; totalCount: number; loading: boolean; error: string;
-  } | null>(null);
-  const consumptionFilter = JSON.stringify([startDate, endDate, consumptionType]);
-  const currentConsumption = consumptionResult?.filter === consumptionFilter && consumptionResult.token === token ? consumptionResult : null;
-  const consumptionRecords = currentConsumption?.page === consumptionPage ? currentConsumption.rows : [];
-  const consumptionTotalCount = currentConsumption?.totalCount ?? 0;
-  const consumptionLoading = currentConsumption?.page !== consumptionPage || currentConsumption.loading;
-
-  const recordTypeLabels: Record<string, string> = {
-    chat: "智能体对话", video: "视频生成", image: "封面制作",
-    deep_thinking: "深度思考", extract: "文案提取",
-  };
-
-  // ── 充值记录加载 ──
-  const fetchRechargeRecords = useCallback(async () => {
-    if (!token) return;
-    ledgerRequest.current?.abort();
-    const controller = new AbortController();
-    ledgerRequest.current = controller;
-    const snapshot = ledgerSnapshot.current;
-    const asOf = snapshot?.filter === rechargeFilter && snapshot.token === token ? snapshot.at : "";
-    const params = rechargeParams();
-    params.set("view", "ledger");
-    params.set("page", String(rechargePage));
-    params.set("pageSize", "20");
-    if (asOf) params.set("snapshotAt", asOf);
-    setRechargeLedger((current) => ({
-      filter: rechargeFilter, token, page: rechargePage, snapshotAt: "",
-      totalCount: current?.filter === rechargeFilter && current.token === token ? current.totalCount : 0,
-      rows: [], loading: true, error: "",
-    }));
-    try {
-      const response = await fetch(`/api/admin/reconciliation/recharges?${params}`, {
-        headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
-      });
-      const data = await response.json().catch(() => null);
-      if (controller.signal.aborted) return;
-      if (!response.ok) throw new Error(typeof data?.error === "string" ? data.error : "充值流水暂不可用");
-      if (!Array.isArray(data?.rows) || !Number.isSafeInteger(data.totalCount) || data.totalCount < 0
-        || data.rows.length > 20 || data.page !== rechargePage || data.pageSize !== 20
-        || typeof data.snapshotAt !== "string" || (asOf && data.snapshotAt !== asOf)) throw new Error("充值流水回执不完整");
-      ledgerSnapshot.current = { filter: rechargeFilter, token, at: data.snapshotAt };
-      const lastPage = Math.max(1, Math.ceil(data.totalCount / 20));
-      if (rechargePage > lastPage) {
-        setRechargePage(lastPage);
-        return;
-      }
-      setRechargeLedger({
-        filter: rechargeFilter, token, page: rechargePage, snapshotAt: data.snapshotAt,
-        totalCount: data.totalCount, rows: data.rows, loading: false, error: "",
-      });
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      setRechargeLedger({
-        filter: rechargeFilter, token, page: rechargePage, snapshotAt: "",
-        totalCount: 0, rows: [], loading: false,
-        error: error instanceof Error ? error.message : "充值流水暂不可用",
-      });
-    } finally {
-      if (ledgerRequest.current === controller) ledgerRequest.current = null;
-    }
-  }, [rechargeFilter, rechargePage, rechargeParams, token]);
-
-  const fetchRechargeEvidence = useCallback(async () => {
-    if (!token) return;
-    reconciliationRequest.current?.abort();
-    const controller = new AbortController();
-    reconciliationRequest.current = controller;
-    const previous = (current: typeof rechargeEvidence) => current?.filter === rechargeFilter && current.token === token ? current.data : null;
-    setRechargeEvidence((current) => ({ filter: rechargeFilter, token, data: previous(current), error: "", loading: true }));
-    const params = rechargeParams();
-    params.set("summaryOnly", "1");
-    params.set("timelineKind", "online_payment");
-    params.set("timelineLimit", "30");
-    try {
-      const response = await fetch(`/api/admin/reconciliation/recharges?${params}`, {
-        headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
-      });
-      const data = await response.json().catch(() => null);
-      if (controller.signal.aborted) return;
-      if (!response.ok || !data?.summary || !data?.dataQuality || !Array.isArray(data?.timeline?.events)) throw new Error("充值核对服务暂不可用");
-      setRechargeEvidence({ filter: rechargeFilter, token, data, error: "", loading: false });
-    } catch {
-      if (controller.signal.aborted) return;
-      setRechargeEvidence({ filter: rechargeFilter, token, data: null, error: "充值核对读取失败，请在当前筛选下重新查询。", loading: false });
-    } finally {
-      if (reconciliationRequest.current === controller) reconciliationRequest.current = null;
-    }
-  }, [rechargeFilter, rechargeParams, token]);
-
-  const displayNumber = (value: number | null | undefined) => value == null ? "暂不可用" : value.toLocaleString("zh-CN");
-  const displayCash = (value: number | null | undefined) => value == null ? "暂不可用" : `¥${value.toFixed(2)}`;
-
-  // ── 消费明细加载 ──
-  const fetchConsumptionRecords = useCallback(async () => {
-    if (!token) return;
-    consumptionRequest.current?.abort();
-    const controller = new AbortController();
-    consumptionRequest.current = controller;
-    const params = new URLSearchParams({ period: "detail", page: String(consumptionPage), page_size: "20" });
-    if (startDate) params.set("start_date", startDate);
-    if (endDate) params.set("end_date", endDate);
-    if (consumptionType) params.set("record_type", consumptionType);
-    setConsumptionResult((current) => ({
-      filter: consumptionFilter, token, page: consumptionPage, rows: [],
-      totalCount: current?.filter === consumptionFilter && current.token === token ? current.totalCount : 0,
-      loading: true, error: "",
-    }));
-    try {
-      const response = await fetch(`/api/admin/revenue?${params}`, {
-        headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
-      });
-      const data = await response.json().catch(() => null);
-      if (controller.signal.aborted) return;
-      if (!response.ok) throw new Error(typeof data?.error === "string" ? data.error : "消费明细暂不可用");
-      if (!Array.isArray(data?.records) || !Number.isSafeInteger(data.totalCount) || data.totalCount < 0 || data.records.length > 20) {
-        throw new Error("消费明细回执不完整");
-      }
-      const lastPage = Math.max(1, Math.ceil(data.totalCount / 20));
-      if (consumptionPage > lastPage) {
-        setConsumptionPage(lastPage);
-        return;
-      }
-      setConsumptionResult({
-        filter: consumptionFilter, token, page: consumptionPage, rows: data.records, totalCount: data.totalCount, loading: false, error: "",
-      });
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      setConsumptionResult({
-        filter: consumptionFilter, token, page: consumptionPage, rows: [], totalCount: 0, loading: false,
-        error: error instanceof Error ? error.message : "消费明细暂不可用",
-      });
-    } finally {
-      if (consumptionRequest.current === controller) consumptionRequest.current = null;
-    }
-  }, [consumptionFilter, consumptionPage, consumptionType, endDate, startDate, token]);
-
-  useEffect(() => {
-    if (subTab === "recharge") void fetchRechargeRecords();
-    return () => ledgerRequest.current?.abort();
-  }, [fetchRechargeRecords, subTab]);
-  useEffect(() => {
-    if (subTab === "recharge") void fetchRechargeEvidence();
-    return () => reconciliationRequest.current?.abort();
-  }, [fetchRechargeEvidence, subTab]);
-
-  useEffect(() => {
-    if (subTab === "consumption") void fetchConsumptionRecords();
-    return () => consumptionRequest.current?.abort();
-  }, [fetchConsumptionRecords, subTab]);
-
-  const refreshRecharge = () => {
-    ledgerRequest.current?.abort();
-    ledgerSnapshot.current = null;
-    if (rechargePage === 1) void fetchRechargeRecords();
-    else setRechargePage(1);
-    void fetchRechargeEvidence();
-  };
-
-  const exportRechargeReconciliation = async (view: "ledger" | "full") => {
-    if (!hasBillingExportPermission || rechargeExporting) return;
-    if (!canExportBilling) {
-      onRequestUnlock();
-      return;
-    }
-    if (view === "ledger" && !currentLedger?.snapshotAt) return;
-    setRechargeExporting(view);
-    try {
-      const params = rechargeParams();
-      params.set("format", "csv");
-      if (view === "ledger" && currentLedger) {
-        params.set("view", "ledger");
-        params.set("snapshotAt", currentLedger.snapshotAt);
-      }
-      await downloadAdminReconciliation(`/api/admin/reconciliation/recharges?${params}`, token,
-        view === "ledger" ? "会员充值流水.csv" : "会员充值对账.csv");
-      showToast("success", view === "ledger" ? "已下载当前筛选下的充值流水" : "已下载完整充值对账表");
-    } catch (error) {
-      showToast("error", error instanceof Error ? error.message : "对账文件下载失败");
-    } finally {
-      setRechargeExporting(null);
-    }
-  };
-
-  return (
-    <div className="space-y-5">
-      {!hideHeader && (
-        <div>
-          <h3 className="text-lg font-bold">经营数据中心</h3>
-          <p className="text-sm text-[var(--muted-foreground)] mt-1">收益统计 · 学员消费 · 流水明细（管理员使用不计入统计）</p>
-        </div>
-      )}
-
-      {/* 子Tab切换 */}
-      {!hideSubTabs && (
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-[var(--muted)]/30 w-fit">
-          {[
-            { key: "recharge", label: "充值记录", icon: Wallet },
-            { key: "consumption", label: "消费明细", icon: FileText },
-          ].map(tab => (
-            <button key={tab.key} onClick={() => setSubTab(tab.key as typeof subTab)}
-              className={`flex items-center gap-1.5 px-4 py-2 rounded-md text-sm font-medium transition ${
-                subTab === tab.key ? "bg-[var(--primary)] text-white shadow-sm" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              }`}>
-              <tab.icon className="h-4 w-4" />
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* ── 充值记录 ── */}
-      {subTab === "recharge" && (
-        <>
-          {/* 汇总卡片 */}
-          <div className="grid grid-cols-2 gap-4 xl:grid-cols-6">
-            <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">统一钱包积分入账</div>
-              <div className="text-2xl font-bold text-blue-600">{displayNumber(rechargeSummary?.totalCreditsCredited)}{rechargeSummary?.totalCreditsCredited != null && <span className="text-sm font-normal"> 积分</span>}</div>
-            </div>
-            <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">统一钱包现金入账</div>
-              <div className="text-2xl font-bold text-green-600">{displayCash(rechargeSummary?.totalCashCredited)}</div>
-            </div>
-            <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">统一钱包入账笔数</div>
-              <div className="text-2xl font-bold text-[var(--foreground)]">{displayNumber(rechargeSummary?.creditedOperationCount)}</div>
-            </div>
-            <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">到账凭证待核对</div>
-              <div className={`text-2xl font-bold ${(rechargeSummary?.paidOrderWalletEvidenceMissingCount ?? 0) > 0 ? "text-amber-600" : "text-[var(--foreground)]"}`}>{displayNumber(rechargeSummary?.paidOrderWalletEvidenceMissingCount)}</div>
-            </div>
-            <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">线下会员学费</div>
-              <div className="text-2xl font-bold text-emerald-600">{displayCash(rechargeSummary?.offlineConfirmedAmount)}</div>
-              <div className="mt-1 text-[10px] text-[var(--muted-foreground)]">{rechargeSummary?.offlineConfirmedCount != null ? `${displayNumber(rechargeSummary.offlineConfirmedCount)} 笔确认` : "凭证来源暂不可用"}</div>
-            </div>
-            <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">作废线下凭证</div>
-              <div className={`text-2xl font-bold ${(rechargeSummary?.offlineVoidedCount ?? 0) > 0 ? "text-amber-600" : "text-[var(--foreground)]"}`}>{displayNumber(rechargeSummary?.offlineVoidedCount)}</div>
-            </div>
-          </div>
-
-          {/* 筛选栏 */}
-          <div className="flex items-center gap-4 flex-wrap">
-            <select aria-label="充值类型" value={rechargeType} onChange={e => { setRechargeType(e.target.value); setRechargePage(1); }}
-              className="px-3 py-2 rounded-lg border bg-[var(--background)] text-[var(--foreground)] text-sm">
-              <option value="">全部类型</option>
-              <option value="credits">积分充值</option>
-              <option value="cash">现金充值</option>
-            </select>
-            <input type="date" aria-label="起始日期" value={startDate} onChange={e => { setStartDate(e.target.value); setRechargePage(1); }}
-              className="px-3 py-2 rounded-lg border bg-[var(--background)] text-[var(--foreground)] text-sm" />
-            <input type="date" aria-label="结束日期" value={endDate} onChange={e => { setEndDate(e.target.value); setRechargePage(1); }}
-              className="px-3 py-2 rounded-lg border bg-[var(--background)] text-[var(--foreground)] text-sm" />
-            <button onClick={refreshRecharge} disabled={rechargeListLoading || currentRechargeEvidence?.loading}
-              className="px-4 py-2 rounded-lg bg-[var(--primary)] text-white text-sm font-medium hover:opacity-90 transition disabled:opacity-50">
-              {rechargeListLoading || currentRechargeEvidence?.loading ? "加载中..." : "查询"}
-            </button>
-            {hasBillingExportPermission && (
-              <>
-                <button type="button" onClick={() => void exportRechargeReconciliation("ledger")} disabled={Boolean(rechargeExporting) || !currentLedger?.snapshotAt}
-                  className="px-4 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] text-sm font-semibold disabled:opacity-50">
-                  {rechargeExporting === "ledger" ? "正在导出流水..." : "下载充值流水 CSV"}
-                </button>
-                <button type="button" onClick={() => void exportRechargeReconciliation("full")} disabled={Boolean(rechargeExporting)}
-                  className="px-4 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] text-sm font-semibold disabled:opacity-50">
-                  {rechargeExporting === "full" ? "正在汇总..." : "下载完整对账表 CSV"}
-                </button>
-              </>
-            )}
-          </div>
-
-          <div className={`${cardCls} p-4`}>
-            {currentRechargeEvidence?.error && <p role="alert" className="mb-3 text-sm text-amber-700">{currentRechargeEvidence.error}</p>}
-            {currentRechargeEvidence?.data && currentRechargeEvidence.data.dataQuality.status !== "complete" && (
-              <p role="status" className="mb-3 text-sm text-amber-700">部分凭证来源暂不可用，对应记录仍待核对。</p>
-            )}
-            <RechargeTimelineEntries
-              title="在线充值对账时间线"
-              timeline={currentRechargeEvidence?.data?.timeline ?? null}
-              loading={!currentRechargeEvidence || currentRechargeEvidence.loading}
-              error={currentRechargeEvidence?.error}
-            />
-          </div>
-
-          <section className={`${cardCls} overflow-x-auto p-0`} aria-label="充值流水">
-            <div className="border-b border-[var(--border)] px-4 py-3">
-              <h3 className="text-sm font-semibold">充值流水</h3>
-              <p className="mt-1 text-xs text-[var(--muted-foreground)]">按北京时间查看流水。流水导出含当前筛选的全部页，完整对账表还包含订单及其他账务凭证。</p>
-            </div>
-            {currentLedger?.error && <div className="px-4 py-3 text-sm text-amber-700" role="alert">
-              {currentLedger.error} <button type="button" onClick={() => void fetchRechargeRecords()} className="ml-2 underline">重新读取流水</button>
-            </div>}
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] bg-[var(--muted)]/30">
-                  <th className="text-left px-4 py-3 font-medium text-[var(--muted-foreground)]">时间</th>
-                  <th className="text-left px-4 py-3 font-medium text-[var(--muted-foreground)]">学员</th>
-                  <th className="text-left px-4 py-3 font-medium text-[var(--muted-foreground)]">联系方式</th>
-                  <th className="text-center px-4 py-3 font-medium text-[var(--muted-foreground)]">类型</th>
-                  <th className="text-right px-4 py-3 font-medium text-[var(--muted-foreground)]">金额</th>
-                  <th className="text-left px-4 py-3 font-medium text-[var(--muted-foreground)]">说明</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rechargeRecords.length === 0 ? (
-                  <tr><td colSpan={6} className="text-center py-8 text-[var(--muted-foreground)]">{rechargeListLoading ? "正在读取流水…" : currentLedger?.error ? "当前流水未能读取" : "当前筛选没有充值流水"}</td></tr>
-                ) : rechargeRecords.map(r => (
-                  <tr key={r.id} className="border-b border-[var(--border)] hover:bg-[var(--muted)]/20 transition">
-                    <td className="px-4 py-3 text-[var(--muted-foreground)] text-xs whitespace-nowrap">
-                      {r.displayAt || "-"}
-                    </td>
-                    <td className="px-4 py-3 font-medium text-[var(--primary)] hover:underline">{r.userName || "未知"}</td>
-                    <td className="px-4 py-3 text-[var(--muted-foreground)] text-xs">{r.phone || r.email || "-"}</td>
-                    <td className="px-4 py-3 text-center">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
-                        r.category === "credits" ? "bg-blue-100 text-blue-700" : "bg-green-100 text-green-700"
-                      }`}>
-                        {r.category === "credits" ? "积分" : "现金"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono font-medium text-green-600">
-                      {r.category === "credits" ? `+${r.amount}` : `+¥${r.amount.toFixed(2)}`}
-                    </td>
-                    <td className="px-4 py-3 text-[var(--muted-foreground)] text-xs max-w-[200px] truncate" title={r.description}>{r.description || "-"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-
-          {/* 分页 */}
-          {Math.ceil(rechargeTotalCount / 20) > 1 && (
-            <div className="flex items-center justify-center gap-2">
-              <button onClick={() => setRechargePage(p => Math.max(1, p - 1))} disabled={rechargeListLoading || rechargePage <= 1}
-                className="px-3 py-1.5 rounded border text-sm hover:bg-[var(--muted)]/20 disabled:opacity-40">上一页</button>
-              <span className="text-sm text-[var(--muted-foreground)]">{rechargePage} / {Math.ceil(rechargeTotalCount / 20)}（共{rechargeTotalCount}条）</span>
-              <button onClick={() => setRechargePage(p => Math.min(Math.ceil(rechargeTotalCount / 20), p + 1))} disabled={rechargeListLoading || rechargePage >= Math.ceil(rechargeTotalCount / 20)}
-                className="px-3 py-1.5 rounded border text-sm hover:bg-[var(--muted)]/20 disabled:opacity-40">下一页</button>
-            </div>
-          )}
-        </>
-      )}
-
-      {/* ── 消费明细 ── */}
-      {subTab === "consumption" && (
-        <>
-          {/* 筛选栏 */}
-          <div className="flex items-center gap-4 flex-wrap">
-            <select aria-label="消费类型" value={consumptionType} onChange={e => { setConsumptionType(e.target.value); setConsumptionPage(1); }}
-              className="px-3 py-2 rounded-lg border bg-[var(--background)] text-[var(--foreground)] text-sm">
-              <option value="">全部类型</option>
-              <option value="chat">智能体对话</option>
-              <option value="video">视频生成</option>
-              <option value="image">封面制作</option>
-              <option value="deep_thinking">深度思考</option>
-              <option value="extract">文案提取</option>
-            </select>
-            <input type="date" aria-label="起始日期" value={startDate} onChange={e => { setStartDate(e.target.value); setConsumptionPage(1); }}
-              className="px-3 py-2 rounded-lg border bg-[var(--background)] text-[var(--foreground)] text-sm" />
-            <input type="date" aria-label="结束日期" value={endDate} onChange={e => { setEndDate(e.target.value); setConsumptionPage(1); }}
-              className="px-3 py-2 rounded-lg border bg-[var(--background)] text-[var(--foreground)] text-sm" />
-            <button onClick={fetchConsumptionRecords} disabled={consumptionLoading}
-              className="px-4 py-2 rounded-lg bg-[var(--primary)] text-white text-sm font-medium hover:opacity-90 transition disabled:opacity-50">
-              {consumptionLoading ? "加载中..." : "查询"}
-            </button>
-          </div>
-
-          {/* 消费汇总 */}
-          <div className="grid grid-cols-3 gap-4">
-            <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">本页积分消耗</div>
-              <div className="text-2xl font-bold text-amber-600">{!consumptionLoading && !currentConsumption?.error ? consumptionRecords.reduce((s, r) => s + r.creditsCharged, 0).toFixed(2) : "暂不可用"} <span className="text-sm font-normal">积分</span></div>
-            </div>
-            <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">本页现金消耗</div>
-              <div className="text-2xl font-bold text-red-500">{!consumptionLoading && !currentConsumption?.error ? `¥${consumptionRecords.reduce((s, r) => s + r.cashCharged, 0).toFixed(2)}` : "暂不可用"}</div>
-            </div>
-            <div className={`${cardCls} p-4 text-center`}>
-              <div className="text-xs text-[var(--muted-foreground)] mb-1">筛选范围消费笔数</div>
-              <div className="text-2xl font-bold text-[var(--foreground)]">{currentConsumption?.loading || currentConsumption?.error || !currentConsumption ? "暂不可用" : consumptionTotalCount}</div>
-            </div>
-          </div>
-
-          {currentConsumption?.error && <div className="text-sm text-amber-700" role="alert">
-            {currentConsumption.error} <button type="button" onClick={fetchConsumptionRecords} className="ml-2 underline">重新读取消费明细</button>
-          </div>}
-          {/* 消费明细表格 */}
-          <div className={`${cardCls} overflow-hidden p-0`}>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] bg-[var(--muted)]/30">
-                  <th className="text-left px-4 py-3 font-medium text-[var(--muted-foreground)]">时间</th>
-                  <th className="text-left px-4 py-3 font-medium text-[var(--muted-foreground)]">学员</th>
-                  <th className="text-left px-4 py-3 font-medium text-[var(--muted-foreground)]">类型</th>
-                  <th className="text-left px-4 py-3 font-medium text-[var(--muted-foreground)]">模型/任务</th>
-                  <th className="text-right px-4 py-3 font-medium text-[var(--muted-foreground)]">扣费</th>
-                  <th className="text-right px-4 py-3 font-medium text-[var(--muted-foreground)]">售价</th>
-                  <th className="text-right px-4 py-3 font-medium text-[var(--muted-foreground)]">成本</th>
-                  <th className="text-right px-4 py-3 font-medium text-[var(--muted-foreground)]">利润</th>
-                </tr>
-              </thead>
-              <tbody>
-                {consumptionRecords.length === 0 ? (
-                  <tr><td colSpan={8} className="text-center py-8 text-[var(--muted-foreground)]">{consumptionLoading ? "正在读取消费明细…" : currentConsumption?.error ? "当前消费明细未能读取" : "当前筛选没有消费明细"}</td></tr>
-                ) : consumptionRecords.map(r => (
-                  <tr key={r.id} className="border-b border-[var(--border)] hover:bg-[var(--muted)]/20 transition">
-                    <td className="px-4 py-3 text-[var(--muted-foreground)] text-xs whitespace-nowrap">
-                      {formatAdminDate(r.createdAt)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="text-xs font-medium">{r.userName}</span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
-                        r.recordType === "video" ? "bg-purple-100 text-purple-700" :
-                        r.recordType === "chat" ? "bg-blue-100 text-blue-700" :
-                        r.recordType === "image" ? "bg-pink-100 text-pink-700" :
-                        r.recordType === "deep_thinking" ? "bg-amber-100 text-amber-700" :
-                        r.recordType === "extract" ? "bg-teal-100 text-teal-700" :
-                        "bg-gray-100 text-gray-700"
-                      }`}>
-                        {recordTypeLabels[r.recordType] || r.recordType}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-[var(--foreground)] text-xs max-w-[200px] truncate" title={r.modelId}>{r.modelId}</td>
-                    <td className="px-4 py-3 text-right font-mono text-xs">
-                      {r.creditsCharged > 0 ? (
-                        <span className="text-amber-600">-{r.creditsCharged.toFixed(2)}<span className="text-[10px] ml-0.5 opacity-70">积分</span></span>
-                      ) : r.cashCharged > 0 ? (
-                        <span className="text-red-500">-¥{r.cashCharged.toFixed(2)}<span className="text-[10px] ml-0.5 opacity-70">现金</span></span>
-                      ) : (
-                        <span className="text-[var(--muted-foreground)]">-</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right text-green-600 font-mono">¥{r.sellingPrice.toFixed(4)}</td>
-                    <td className="px-4 py-3 text-right text-orange-500 font-mono">¥{r.costPrice.toFixed(4)}</td>
-                    <td className="px-4 py-3 text-right text-blue-600 font-mono font-medium">¥{r.profit.toFixed(4)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* 分页 */}
-          {Math.ceil(consumptionTotalCount / 20) > 1 && (
-            <div className="flex items-center justify-center gap-2">
-              <button onClick={() => setConsumptionPage(p => Math.max(1, p - 1))} disabled={consumptionLoading || consumptionPage <= 1}
-                className="px-3 py-1.5 rounded border text-sm hover:bg-[var(--muted)]/20 disabled:opacity-40">上一页</button>
-              <span className="text-sm text-[var(--muted-foreground)]">{consumptionPage} / {Math.ceil(consumptionTotalCount / 20)}（共{consumptionTotalCount}条）</span>
-              <button onClick={() => setConsumptionPage(p => Math.min(Math.ceil(consumptionTotalCount / 20), p + 1))} disabled={consumptionLoading || consumptionPage >= Math.ceil(consumptionTotalCount / 20)}
-                className="px-3 py-1.5 rounded border text-sm hover:bg-[var(--muted)]/20 disabled:opacity-40">下一页</button>
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
-// ============ 试用套餐管理 Tab ============
-interface TrialPlanInfo {
-  id: string;
-  name: string;
-  description: string;
-  credits: number;
-  duration_days: number;
-  is_active: boolean;
-  sort_order: number;
-  created_at: string;
-  updated_at: string;
-  agent_ids?: string[];
-}
-
-// ============ AIWeb 导入 Tab ============
-function AIWebImportTab({ token, categories, onImportComplete }: { token: string | null; categories: string[]; onImportComplete: () => void }) {
-  const [aiwebUrl, setAiwebUrl] = useState("");
-  const [aiwebUsername, setAiwebUsername] = useState("");
-  const importInFlight = useRef(false);
-  const [aiwebPassword, setAiwebPassword] = useState("");
-  const [targetCategory, setTargetCategory] = useState("");
-  const [skipExisting, setSkipExisting] = useState(true);
-  const [importing, setImporting] = useState(false);
-  const [importResult, setImportResult] = useState<{
-    success: boolean;
-    summary: { total: number; created: number; skipped: number; errors: number };
-    categories: Array<{ id: string; name: string }>;
-    results: Array<{ name: string; status: string; error?: string }>;
-  } | null>(null);
-  const [error, setError] = useState("");
-
-  const handleImport = async () => {
-    if (importInFlight.current) return;
-    if (!aiwebUrl.trim().startsWith("https://") || !aiwebUsername.trim() || !aiwebPassword || !categories.includes(targetCategory)) {
-      setError("请填写 HTTPS 平台地址和账号，并选择导入分类。");
-      return;
-    }
-    if (!window.confirm(`将 AIWeb 智能体导入「${targetCategory}」，新导入的智能体默认停用。继续吗？`)) return;
-    importInFlight.current = true;
-    setImporting(true);
-    setError("");
-    setImportResult(null);
-    try {
-      const resp = await fetch("/api/admin/aiweb-import", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          aiwebUrl,
-          aiwebUsername,
-          aiwebPassword,
-          targetCategory,
-          importOptions: { skipExisting, activate: false },
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok || data.error) {
-        setError(data.error || "导入失败");
-      } else {
-        setImportResult(data);
-        if (data.summary?.created > 0) {
-          onImportComplete();
-        }
-      }
-    } catch {
-      setError("未能确认导入结果，请先到智能体列表核对。");
-    } finally {
-      importInFlight.current = false;
-      setAiwebPassword("");
-      setImporting(false);
-    }
-  };
-
-  return (
-    <div className={cardCls}>
-      <h3 className="text-lg font-bold text-[var(--foreground)] mb-1">AIWeb 智能体导入</h3>
-      <p className="text-xs text-[var(--muted-foreground)] mb-6">导入提示词、预设和模型配置。导入后先停用，可在列表中检查配置再启用。</p>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-        <div>
-          <label htmlFor="aiweb-import-url" className={labelCls}>AIWeb 平台地址</label>
-          <input className={inputCls} id="aiweb-import-url" type="url" value={aiwebUrl} onChange={e => setAiwebUrl(e.target.value)} placeholder="https://" disabled={importing} />
-        </div>
-        <div>
-          <label className={labelCls}>管理员用户名</label>
-          <input className={inputCls} value={aiwebUsername} onChange={e => setAiwebUsername(e.target.value)} autoComplete="off" disabled={importing} />
-        </div>
-        <div>
-          <label className={labelCls}>管理员密码</label>
-          <input className={inputCls} type="password" autoComplete="new-password" disabled={importing} value={aiwebPassword} onChange={e => setAiwebPassword(e.target.value)} placeholder="AIWeb后台登录密码" />
-        </div>
-        <div>
-          <label className={labelCls}>导入到分类</label>
-          <select className={inputCls} value={targetCategory} onChange={e => setTargetCategory(e.target.value)}>
-            <option value="">选择分类</option>
-            {categories.map(name => <option key={name} value={name}>{name}</option>)}
-          </select>
-        </div>
-      </div>
-
-      <div className="flex items-center gap-3 mb-6">
-        <label className="flex items-center gap-2 text-sm text-[var(--secondary-foreground)] cursor-pointer">
-          <input type="checkbox" checked={skipExisting} onChange={e => setSkipExisting(e.target.checked)} className="rounded" />
-          跳过已存在的同名智能体
-        </label>
-      </div>
-
-      <div className="flex gap-3 mb-6">
-        <button onClick={handleImport} disabled={importing || !token} className={`${btnPrimary} ${importing ? 'opacity-50 cursor-not-allowed' : ''}`}>
-          {importing ? (
-            <span className="flex items-center gap-2">
-              <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
-              正在导入...
-            </span>
-          ) : "开始导入"}
-        </button>
-      </div>
-
-      {error && (
-        <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl mb-4">
-          <p className="text-sm text-red-400">{error}</p>
-        </div>
-      )}
-
-      {importResult && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-3 gap-4">
-            <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-4 text-center">
-              <div className="text-2xl font-bold text-emerald-400">{importResult.summary.created}</div>
-              <div className="text-xs text-emerald-400/70 mt-1">成功导入</div>
-            </div>
-            <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 text-center">
-              <div className="text-2xl font-bold text-amber-400">{importResult.summary.skipped}</div>
-              <div className="text-xs text-amber-400/70 mt-1">跳过</div>
-            </div>
-            <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-4 text-center">
-              <div className="text-2xl font-bold text-red-400">{importResult.summary.errors}</div>
-              <div className="text-xs text-red-400/70 mt-1">失败</div>
-            </div>
-          </div>
-
-          {importResult.categories && importResult.categories.length > 0 && (
-            <div>
-              <h4 className="text-sm font-semibold text-[var(--foreground)] mb-2">源平台分类</h4>
-              <div className="flex flex-wrap gap-2">
-                {importResult.categories.map((c: { id: string; name: string }) => (
-                  <span key={c.id} className="px-2 py-1 bg-[var(--border)] rounded-lg text-xs text-[var(--secondary-foreground)]">{c.name}</span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {importResult.results && importResult.results.length > 0 && (
-            <div>
-              <h4 className="text-sm font-semibold text-[var(--foreground)] mb-2">导入明细</h4>
-              <div className="max-h-[400px] overflow-y-auto rounded-xl border border-[var(--border)]">
-                <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-[var(--card)]">
-                    <tr className="border-b border-[var(--border)]">
-                      <th className="py-2 px-3 text-left text-[var(--muted-foreground)]">智能体名称</th>
-                      <th className="py-2 px-3 text-left text-[var(--muted-foreground)]">状态</th>
-                      <th className="py-2 px-3 text-left text-[var(--muted-foreground)]">说明</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {importResult.results.map((r: { name: string; status: string; error?: string }, i: number) => (
-                      <tr key={i} className="border-b border-[var(--border)]/50">
-                        <td className="py-2 px-3 text-[var(--foreground)]">{r.name}</td>
-                        <td className="py-2 px-3">
-                          {r.status === 'created' && <span className="text-emerald-400">已导入</span>}
-                          {r.status === 'skipped' && <span className="text-amber-400">已跳过</span>}
-                          {r.status === 'error' && <span className="text-red-400">失败</span>}
-                        </td>
-                        <td className="py-2 px-3 text-[var(--muted-foreground)] text-xs">{r.error || '-'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="mt-6 p-4 bg-[var(--border)]/30 rounded-xl">
-        <h4 className="text-sm font-semibold text-[var(--foreground)] mb-2">导入说明</h4>
-        <ul className="text-xs text-[var(--muted-foreground)] space-y-1.5">
-          <li>1. 输入 AIWeb 后台的管理员账号密码（默认账号 super）</li>
-          <li>2. 导入的智能体会自动转换预设卡片格式（AIWeb JSON → 我们 PresetField）</li>
-          <li>3. 模型映射：DPC系列→deepseek，Claude系列→claude，GPT系列→gpt，GLM系列→glm</li>
-          <li>4. 提示词和预设配置会完整保留并自动转换</li>
-          <li>5. 导入后可在"智能体管理"中逐个调整模型、计费等细节配置</li>
-        </ul>
-      </div>
-    </div>
-  );
-}
-
-// ============ Coze 工作空间导入 Tab ============
-function CozeImportTab({ token, categories, onImportComplete }: { token: string | null; categories: string[]; onImportComplete: () => void }) {
-  const operationInFlight = useRef(false);
-  const [workspaceId, setWorkspaceId] = useState("");
-  const [botNames, setBotNames] = useState("");
-  const [targetCategory, setTargetCategory] = useState("");
-  const [defaultModel, setDefaultModel] = useState("deepseek-v4-flash");
-  const [defaultCost, setDefaultCost] = useState(10);
-  const [previewBots, setPreviewBots] = useState<Array<{ bot_id: string; bot_name: string; description: string; icon_url: string; already_imported: boolean; selected?: boolean }>>([]);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [importResult, setImportResult] = useState<{
-    success: boolean;
-    summary: { total: number; created: number; skipped: number; errors: number };
-    results: Array<{ name: string; status: string; error?: string }>;
-  } | null>(null);
-  const [error, setError] = useState("");
-
-  // 预览工作空间中的智能体列表
-  const handlePreview = async () => {
-    if (operationInFlight.current) return;
-    if (!workspaceId.trim()) {
-      setError("请输入 Coze 工作空间 ID");
-      return;
-    }
-    operationInFlight.current = true;
-    setPreviewLoading(true);
-    setError("");
-    setImportResult(null);
-    setPreviewBots([]);
-    try {
-      const resp = await fetch(`/api/admin/coze-import?workspace_id=${encodeURIComponent(workspaceId.trim())}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await resp.json();
-      if (!resp.ok || data.error) {
-        setError(data.error || "获取列表失败");
-      } else {
-        setPreviewBots((data.bots || []).map((b: { bot_id: string; bot_name: string; description: string; icon_url: string; already_imported: boolean }) => ({
-          ...b,
-          selected: !b.already_imported, // 默认选中未导入的
-        })));
-        if (data.bots?.length === 0) {
-          setError("该工作空间中没有找到智能体");
-        }
-      }
-    } catch (err) {
-      setError(`请求失败: ${String(err)}`);
-    } finally {
-      operationInFlight.current = false;
-      setPreviewLoading(false);
-    }
-  };
-
-  // 切换智能体选择
-  const toggleBot = (botId: string) => {
-    setPreviewBots(prev => prev.map(b => b.bot_id === botId ? { ...b, selected: !b.selected } : b));
-  };
-
-  // 全选/取消全选
-  const toggleAll = () => {
-    const allSelected = previewBots.filter(b => !b.already_imported).every(b => b.selected);
-    setPreviewBots(prev => prev.map(b => b.already_imported ? b : { ...b, selected: !allSelected }));
-  };
-
-  // 开始导入
-  const handleImport = async () => {
-    if (operationInFlight.current) return;
-    if (!workspaceId.trim() || !categories.includes(targetCategory)) { setError("请填写工作空间 ID 并选择导入分类。"); return; }
-    const selectedBots = previewBots.filter(b => b.selected && !b.already_imported);
-    const nameList = botNames.trim() ? botNames.trim().split(/[,，\n]+/).map(s => s.trim()).filter(Boolean) : [];
-
-    if (selectedBots.length === 0 && nameList.length === 0) {
-      setError("请选择要导入的智能体或输入智能体名称");
-      return;
-    }
-
-    operationInFlight.current = true;
-    setImporting(true);
-    setError("");
-    setImportResult(null);
-    try {
-      const resp = await fetch("/api/admin/coze-import", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          workspace_id: workspaceId.trim(),
-          ...(nameList.length > 0 ? { bot_names: nameList } : { bot_ids: selectedBots.map(bot => bot.bot_id) }),
-          category: targetCategory,
-          model: defaultModel,
-          cost_per_message: defaultCost,
-          is_active: false,
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok || data.error) {
-        setError(data.error || "导入失败");
-      } else {
-        setImportResult(data);
-        if (data.summary?.created > 0) {
-          onImportComplete();
-        }
-      }
-    } catch (err) {
-      setError(`请求失败: ${String(err)}`);
-    } finally {
-      operationInFlight.current = false;
-      setImporting(false);
-    }
-  };
-
-  return (
-    <div className={cardCls}>
-      <h3 className="text-lg font-bold text-[var(--foreground)] mb-1">Coze 工作空间导入</h3>
-      <p className="text-xs text-[var(--muted-foreground)] mb-6">预览工作空间并选择智能体。导入后先停用，请检查模型、计费和提示词再启用。</p>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-        <div className="md:col-span-2">
-          <label htmlFor="coze-import-workspace" className={labelCls}>Coze 工作空间 ID</label>
-          <div className="flex gap-2">
-            <input className={inputCls} id="coze-import-workspace" value={workspaceId} disabled={previewLoading || importing}
-              onChange={event => { setWorkspaceId(event.target.value); setPreviewBots([]); setBotNames(""); setImportResult(null); setError(""); }} placeholder="例如: 7617638254287913001（从 code.coze.cn/w/xxx 地址中提取）" />
-            <button onClick={handlePreview} disabled={previewLoading || importing} className={`${btnPrimary} shrink-0 ${previewLoading ? 'opacity-50 cursor-not-allowed' : ''}`}>
-              {previewLoading ? "加载中..." : "预览"}
-            </button>
-          </div>
-        </div>
-        <div className="md:col-span-2">
-          <label className={labelCls}>指定智能体名称（可选，逗号或换行分隔，不填则导入预览中勾选的）</label>
-          <textarea className={inputCls + " min-h-[80px] resize-y"} value={botNames} onChange={e => setBotNames(e.target.value)} placeholder={"例如:\n文生视频3D风格8秒版\n文生视频2D风格10秒\n宠物科普动画导演10秒"} />
-        </div>
-        <div>
-          <label className={labelCls}>导入到分类</label>
-          <select className={inputCls} value={targetCategory} onChange={e => setTargetCategory(e.target.value)}>
-            <option value="">选择分类</option>
-            {categories.map(name => <option key={name} value={name}>{name}</option>)}
-          </select>
-        </div>
-        <div>
-          <label className={labelCls}>默认模型</label>
-          <input className={inputCls} value={defaultModel} onChange={e => setDefaultModel(e.target.value)} placeholder="glm-5.1" />
-        </div>
-        <div>
-          <label className={labelCls}>每次对话积分消耗</label>
-          <input className={inputCls} type="number" value={defaultCost} onChange={e => setDefaultCost(Number(e.target.value))} min={0} />
-        </div>
-      </div>
-
-      {/* 预览列表 */}
-      {previewBots.length > 0 && (
-        <div className="mb-6">
-          <div className="flex items-center justify-between mb-3">
-            <h4 className="text-sm font-semibold text-[var(--foreground)]">工作空间智能体列表（共 {previewBots.length} 个）</h4>
-            <button onClick={toggleAll} className="text-xs text-[var(--primary)] hover:underline">
-              {previewBots.filter(b => !b.already_imported).every(b => b.selected) ? "取消全选" : "全选"}
-            </button>
-          </div>
-          <div className="max-h-[400px] overflow-y-auto rounded-xl border border-[var(--border)]">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-[var(--card)]">
-                <tr className="border-b border-[var(--border)]">
-                  <th className="py-2 px-3 text-left w-10"></th>
-                  <th className="py-2 px-3 text-left text-[var(--muted-foreground)]">智能体名称</th>
-                  <th className="py-2 px-3 text-left text-[var(--muted-foreground)]">描述</th>
-                  <th className="py-2 px-3 text-left text-[var(--muted-foreground)]">状态</th>
-                </tr>
-              </thead>
-              <tbody>
-                {previewBots.map((bot) => (
-                  <tr key={bot.bot_id} className={`border-b border-[var(--border)]/50 ${bot.already_imported ? 'opacity-50' : ''}`}>
-                    <td className="py-2 px-3">
-                      <input
-                        type="checkbox"
-                        checked={bot.selected || false}
-                        disabled={bot.already_imported}
-                        onChange={() => toggleBot(bot.bot_id)}
-                        className="rounded"
-                      />
-                    </td>
-                    <td className="py-2 px-3 text-[var(--foreground)] font-medium">{bot.bot_name}</td>
-                    <td className="py-2 px-3 text-[var(--muted-foreground)] text-xs max-w-[200px] truncate">{bot.description || '-'}</td>
-                    <td className="py-2 px-3">
-                      {bot.already_imported
-                        ? <span className="text-amber-400 text-xs">已导入</span>
-                        : <span className="text-emerald-400 text-xs">待导入</span>
-                      }
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      <div className="flex gap-3 mb-6">
-        <button onClick={handleImport} disabled={importing || previewLoading || !token} className={`${btnPrimary} ${importing ? 'opacity-50 cursor-not-allowed' : ''}`}>
-          {importing ? (
-            <span className="flex items-center gap-2">
-              <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
-              正在导入...
-            </span>
-          ) : `导入选中的智能体为 LLM 类型`}
-        </button>
-      </div>
-
-      {error && (
-        <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl mb-4">
-          <p className="text-sm text-red-400">{error}</p>
-        </div>
-      )}
-
-      {importResult && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-3 gap-4">
-            <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-4 text-center">
-              <div className="text-2xl font-bold text-emerald-400">{importResult.summary.created}</div>
-              <div className="text-xs text-emerald-400/70 mt-1">成功导入</div>
-            </div>
-            <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 text-center">
-              <div className="text-2xl font-bold text-amber-400">{importResult.summary.skipped}</div>
-              <div className="text-xs text-amber-400/70 mt-1">跳过</div>
-            </div>
-            <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-4 text-center">
-              <div className="text-2xl font-bold text-red-400">{importResult.summary.errors}</div>
-              <div className="text-xs text-red-400/70 mt-1">失败</div>
-            </div>
-          </div>
-
-          {importResult.results && importResult.results.length > 0 && (
-            <div>
-              <h4 className="text-sm font-semibold text-[var(--foreground)] mb-2">导入明细</h4>
-              <div className="max-h-[400px] overflow-y-auto rounded-xl border border-[var(--border)]">
-                <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-[var(--card)]">
-                    <tr className="border-b border-[var(--border)]">
-                      <th className="py-2 px-3 text-left text-[var(--muted-foreground)]">智能体名称</th>
-                      <th className="py-2 px-3 text-left text-[var(--muted-foreground)]">状态</th>
-                      <th className="py-2 px-3 text-left text-[var(--muted-foreground)]">说明</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {importResult.results.map((r: { name: string; status: string; error?: string }, i: number) => (
-                      <tr key={i} className="border-b border-[var(--border)]/50">
-                        <td className="py-2 px-3 text-[var(--foreground)]">{r.name}</td>
-                        <td className="py-2 px-3">
-                          {r.status === 'created' && <span className="text-emerald-400">已导入</span>}
-                          {r.status === 'skipped' && <span className="text-amber-400">已跳过</span>}
-                          {r.status === 'error' && <span className="text-red-400">失败</span>}
-                        </td>
-                        <td className="py-2 px-3 text-[var(--muted-foreground)] text-xs">{r.error || '-'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="mt-6 p-4 bg-[var(--border)]/30 rounded-xl">
-        <h4 className="text-sm font-semibold text-[var(--foreground)] mb-2">导入说明</h4>
-        <ul className="text-xs text-[var(--muted-foreground)] space-y-1.5">
-          <li>1. 输入目标 Coze 工作空间 ID（从 code.coze.cn/w/xxx 地址中的数字部分获取）</li>
-          <li>2. 点击"预览"查看工作空间中的所有智能体</li>
-          <li>3. 勾选要导入的智能体，或在文本框中输入指定名称（逗号或换行分隔）</li>
-          <li>4. 导入的智能体将以 <strong>LLM 类型</strong> 创建，提取原 Coze 智能体的 system_prompt</li>
-          <li>5. 导入后可在"智能体管理"中逐个调整模型、计费等细节配置</li>
-          <li>6. 需要先在“模型与外部服务”中配置好 Coze API Token</li>
-        </ul>
-      </div>
-    </div>
-  );
-}
-
-// ============ 卡密管理 Tab ============
-function CamiTab({ token, users, focusUserId = "", focusUserLabel = "", onClearFocus, onOpenMember, onRequestUnlock, onOpenTemplates, canManagePackages, canAdjustWallet, canViewMembers, canViewMemberCards }: { token: string | null; users: UserInfo[]; focusUserId?: string; focusUserLabel?: string; onClearFocus?: () => void; onOpenMember?: () => void; onRequestUnlock?: () => void; onOpenTemplates?: () => void; canManagePackages: boolean; canAdjustWallet: boolean; canViewMembers: boolean; canViewMemberCards: boolean }) {
-  type CamiCodeRow = { id: string; card_kind?: "membership" | "recharge"; code: string; credits: number; cash_balance: number; duration_days: number; plan_name: string; is_used: boolean; used_by: string | null; used_at: string | null; batch_id: string; created_at: string; expires_at: string | null; assigned_to?: string | null; assigned_at?: string | null; delivery_notification_id?: string | null; redemption_notification_id?: string | null; allowed_categories?: string[] | null; allowed_categories_status?: 'none' | 'stable' | 'legacy-resolved' | 'legacy-unresolved'; feature_navigation_keys?: string[] | null; profile_key?: string | null; profile_version?: number | null; package_assignment_id?: string | null; can_copy?: boolean; available_for_copy?: boolean; allowed_category_names?: string[] };
-  type CamiPackageOption = { key: string; version: number; name: string; membershipStatus: string; durationDays: number; credits: number; cashAmount: number; featureNavigationKeys: string[]; agentNavigationKeys: string[] };
-  type CamiMemberContext = {
-    member: { id: string; username?: string | null; display_name?: string | null; phone?: string | null; email?: string | null; member_status?: string | null; member_expires_at?: string | null; created_at?: string | null; last_sign_in_at?: string | null };
-    packageState: {
-      current?: { package_name?: string; membership_status?: string; profile_key?: string | null; profile_version?: number | null; created_at?: string; member_expires_at?: string | null } | null;
-      trialDelivered: boolean;
-      trialAssignment?: { package_name?: string; created_at?: string; member_expires_at?: string | null } | null;
-      confirmedOfflinePayment?: { amount?: number; paid_at?: string; payment_channel?: string } | null;
-      pendingCards: Array<{ id: string; plan_name?: string; assigned_at?: string }>;
-      recentCards: Array<{ id: string; plan_name?: string | null; assigned_at?: string | null; used_at?: string | null; expires_at?: string | null; is_used: boolean }>;
-      invitation?: { id: string; invited_at?: string; invitee_activated?: boolean; activated_at?: string | null } | null;
-    };
-  };
-  const [codes, setCodes] = useState<CamiCodeRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [listError, setListError] = useState("");
-  const [cardFilter, setCardFilter] = useState<"all" | "available" | "pending" | "redeemed" | "expired">("all");
-  const [manageCardsError, setManageCardsError] = useState("");
-  const [loadingCards, setLoadingCards] = useState(true);
-  const [focusedHistory, setFocusedHistory] = useState<CamiMemberContext | null>(null);
-  const [historyError, setHistoryError] = useState("");
-  const [historyRevision, setHistoryRevision] = useState(0);
-  const [assignmentNotice, setAssignmentNotice] = useState("");
-  const [copyingStock, setCopyingStock] = useState(false);
-  const listRequestRef = useRef<AbortController | null>(null);
-  const stockOnly = canViewMemberCards && Boolean(focusUserId);
-  const [showCreate, setShowCreate] = useState(false);
-  const [createConfirm, setCreateConfirm] = useState(false);
-  const [cardKind, setCardKind] = useState<"membership" | "recharge">("membership");
-  const [cardCash, setCardCash] = useState("");
-  const [cardCredits, setCardCredits] = useState("");
-  const createBusy = useRef(false);
-  const [createForm, setCreateForm] = useState({ count: 1, profileKey: '', profileVersion: 0, expires_days: 30, prefix: 'AH' });
-  const [camiPackages, setCamiPackages] = useState<CamiPackageOption[]>([]);
-  const [creating, setCreating] = useState(false);
-  const [createResult, setCreateResult] = useState<{ batch_id: string; codes: string[]; created: number } | null>(null);
-  const [revealedCamiIds, setRevealedCamiIds] = useState<Set<string>>(() => new Set());
-  const [revealedStockCodes, setRevealedStockCodes] = useState<Record<string, string>>({});
-  const [revealingStockId, setRevealingStockId] = useState("");
-  const camiRevealRequest = useRef<AbortController | null>(null);
-  const [assigningCard, setAssigningCard] = useState<CamiCodeRow | null>(null);
-  const [assignmentUserId, setAssignmentUserId] = useState("");
-  const [assignmentBusy, setAssignmentBusy] = useState(false);
-  const [assignmentPassword, setAssignmentPassword] = useState("");
-  const [assignmentConfirmed, setAssignmentConfirmed] = useState(false);
-  const [assignmentContext, setAssignmentContext] = useState<CamiMemberContext | null>(null);
-  const assignmentContextRequest = useRef<AbortController | null>(null);
-  const [assignmentContextLoading, setAssignmentContextLoading] = useState(false);
-  const [assignmentError, setAssignmentError] = useState("");
-  const assignableUsers = useMemo(() => canViewMembers ? users.filter((user) => user.role !== "admin" && !isFixtureUser(user)) : [], [canViewMembers, users]);
-  const selectedCreatePackage = useMemo(() => camiPackages.find((item) => item.key === createForm.profileKey && item.version === createForm.profileVersion) || null, [camiPackages, createForm.profileKey, createForm.profileVersion]);
-  const [camiCategoryNames, setCamiCategoryNames] = useState<Record<string, string>>({});
-  const isRechargeCard = cardKind === "recharge";
-  const defaultCash = isRechargeCard ? 0 : selectedCreatePackage?.cashAmount ?? 0;
-  const defaultCredits = isRechargeCard ? 0 : selectedCreatePackage?.credits ?? 0;
-  const issueCash = cardCash === "" ? defaultCash : parseCamiAmount(cardCash, 2);
-  const issueCredits = cardCredits === "" ? defaultCredits : parseCamiAmount(cardCredits, 6);
-  const canCreateCards = (isRechargeCard ? canAdjustWallet && ((issueCash ?? 0) > 0 || (issueCredits ?? 0) > 0) : Boolean(selectedCreatePackage))
-    && issueCash !== null && issueCredits !== null && Number.isInteger(createForm.count)
-    && createForm.count >= 1 && createForm.count <= 500 && Number.isInteger(createForm.expires_days)
-    && createForm.expires_days >= 0 && createForm.expires_days <= 36500;
-  const switchCardKind = (kind: "membership" | "recharge") => {
-    if (kind === cardKind) return;
-    setCardKind(kind);
-    setCardCash("");
-    setCardCredits("");
-    setCreateResult(null);
-    setCreateConfirm(false);
-    setManageCardsError("");
-  };
-  const canSendCard = (card: CamiCodeRow) => canViewMemberCards && !card.is_used && !card.assigned_to
-    && Boolean(card.profile_key) && Number(card.profile_version) > 0 && Array.isArray(card.feature_navigation_keys)
-    && (!card.expires_at || Date.parse(card.expires_at) > Date.now());
-  const maskCamiCode = (value: string) => value.replace(/[A-Za-z0-9]/gu, "•");
-  const toggleCamiReveal = (id: string) => {
-    setRevealedCamiIds((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const loadCodes = useCallback(async (targetPage = 1) => {
-    if (!token) return;
-    listRequestRef.current?.abort();
-    const controller = new AbortController();
-    listRequestRef.current = controller;
-    camiRevealRequest.current?.abort();
-    setRevealingStockId("");
-    setRevealedStockCodes({});
-    setLoadingCards(true);
-    setListError("");
-    try {
-      const url = new URLSearchParams({ page: String(targetPage), size: "20" });
-      if (stockOnly) url.set("view", "assignable");
-      else if (cardFilter !== "all") url.set("status", cardFilter);
-      const response = await fetch(`/api/admin/cami?${url}`, {
-        headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "卡密读取失败");
-      if (controller.signal.aborted) return;
-      setCodes(data.codes || []);
-      setTotal(data.total || 0);
-      setPage(targetPage);
-    } catch (error) {
-      if (!controller.signal.aborted) setListError(error instanceof Error ? error.message : "卡密读取失败");
-    } finally {
-      if (!controller.signal.aborted) setLoadingCards(false);
-    }
-  }, [stockOnly, cardFilter, canManagePackages, token]);
-
-  const refreshCards = () => {
-    void loadCodes(page);
-    setHistoryRevision((current) => current + 1);
-  };
-
-  useEffect(() => {
-    setFocusedHistory(null);
-    setHistoryError("");
-    if (!stockOnly || !token) return;
-    const controller = new AbortController();
-    const readHistory = async () => {
-      try {
-        const response = await fetch(`/api/admin/cami?member_id=${encodeURIComponent(focusUserId)}`, {
-          headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || "会员发卡记录读取失败");
-        if (controller.signal.aborted) return;
-        setFocusedHistory(data as CamiMemberContext);
-        setHistoryError("");
-      } catch (error) {
-        if (!controller.signal.aborted) setHistoryError(error instanceof Error ? error.message : "会员发卡记录读取失败");
-      }
-    };
-    void readHistory();
-    const interval = window.setInterval(() => {
-      if (!document.hidden) void readHistory();
-    }, 30000);
-    return () => { controller.abort(); window.clearInterval(interval); };
-  }, [focusUserId, historyRevision, stockOnly, token]);
-
-  const loadCamiPackages = useCallback(async () => {
-    if (!token || !canManagePackages) {
-      setCamiPackages([]);
-      return;
-    }
-    const response = await fetch('/api/admin/member-packages', {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: 'no-store',
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      setManageCardsError(payload.error || '正式会员套餐模板读取失败');
-      return;
-    }
-    setCamiCategoryNames(Object.fromEntries((payload.resources?.agents || []).map((option: { key: string; label: string }) => [option.key, option.label])));
-    const activePackages = (Array.isArray(payload.templates) ? payload.templates : [])
-      .filter((item: CamiPackageOption) => item.membershipStatus === 'active');
-    setCamiPackages(activePackages);
-    setCreateForm((current) => {
-      if (activePackages.some((item: CamiPackageOption) => item.key === current.profileKey && item.version === current.profileVersion)) return current;
-      const preferred = activePackages.find((item: CamiPackageOption) => item.key === 'formal_member') || activePackages[0];
-      return preferred ? { ...current, profileKey: preferred.key, profileVersion: preferred.version } : current;
-    });
-  }, [canManagePackages, token]);
-
-  const loadAssignmentContext = useCallback(async (userId: string) => {
-    if (!token || !userId || !canManagePackages || !canViewMembers) {
-      setAssignmentContext(null);
-      return;
-    }
-    assignmentContextRequest.current?.abort();
-    const controller = new AbortController();
-    assignmentContextRequest.current = controller;
-    setAssignmentContext(null);
-    setAssignmentContextLoading(true);
-    setAssignmentError('');
-    try {
-      const response = await fetch(`/api/admin/cami?member_id=${encodeURIComponent(userId)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: 'no-store', signal: controller.signal,
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.error || '学员状态读取失败');
-      if (!controller.signal.aborted) setAssignmentContext(payload as CamiMemberContext);
-    } catch (contextError) {
-      if (controller.signal.aborted) return;
-      setAssignmentContext(null);
-      setAssignmentError(contextError instanceof Error ? contextError.message : '学员状态读取失败');
-    } finally {
-      if (!controller.signal.aborted) setAssignmentContextLoading(false);
-    }
-  }, [canManagePackages, canViewMembers, token]);
-
-  useEffect(() => {
-    void loadCodes();
-    return () => {
-      listRequestRef.current?.abort();
-      camiRevealRequest.current?.abort();
-    };
-  }, [loadCodes]);
-
-  useEffect(() => {
-    if (canManagePackages) void loadCamiPackages();
-    else {
-      setAssigningCard(null);
-      setCreateConfirm(false);
-      setCreateResult(null);
-      setRevealedCamiIds(new Set());
-      camiRevealRequest.current?.abort();
-      setRevealedStockCodes({});
-      setRevealingStockId("");
-    }
-  }, [canManagePackages, loadCamiPackages]);
-
-  useEffect(() => {
-    if (canViewMembers && focusUserId && assignableUsers.some((user) => user.id === focusUserId)) setAssignmentUserId(focusUserId);
-  }, [assignableUsers, canViewMembers, focusUserId]);
-
-  useEffect(() => {
-    if (!canManagePackages || !canViewMembers || !assigningCard || !assignmentUserId) {
-      setAssignmentContext(null);
-      return;
-    }
-    void loadAssignmentContext(assignmentUserId);
-    return () => assignmentContextRequest.current?.abort();
-  }, [assigningCard, assignmentUserId, canManagePackages, canViewMembers, loadAssignmentContext]);
-
-  const handleCreate = async () => {
-    if (!canManagePackages || !createConfirm || !canCreateCards || createBusy.current) return;
-    createBusy.current = true;
-    setCreateConfirm(false);
-    setCreating(true);
-    setManageCardsError("");
-    try {
-      const resp = await fetch('/api/admin/cami', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          ...createForm,
-          kind: cardKind,
-          ...(isRechargeCard ? { profileKey: "", profileVersion: 0 } : {}),
-          ...(canAdjustWallet && cardCash !== "" ? { cashAmount: cardCash } : {}),
-          ...(canAdjustWallet && cardCredits !== "" ? { credits: cardCredits } : {}),
-        }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || data.success !== true) throw new Error(data.error || "生成结果未确认，请刷新库存核对。");
-      setCreateResult(data);
-      void loadCodes();
-    } catch (error) {
-      setManageCardsError(error instanceof Error ? error.message : "生成结果未确认，请刷新库存核对。");
-    } finally {
-      createBusy.current = false;
-      setCreating(false);
-    }
-  };
-
-  const handleDeleteBatch = async (batchId: string) => {
-    if (!canManagePackages) { onRequestUnlock?.(); return; }
-    if (!confirm('删除本批次尚未绑定的库存卡？删除后不能恢复。')) return;
-    setManageCardsError("");
-    try {
-      const resp = await fetch('/api/admin/cami?batch_id=' + encodeURIComponent(batchId), {
-        method: 'DELETE', headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || data.success !== true) throw new Error(data.error || "删除结果未确认，请刷新库存核对。");
-      setCreateResult(current => current?.batch_id === batchId ? null : current);
-      setAssignmentNotice("已删除 " + Number(data.deleted || 0) + " 张未绑定卡密。");
-      void loadCodes();
-    } catch (error) {
-      setManageCardsError(error instanceof Error ? error.message : "删除结果未确认，请刷新库存核对。");
-    }
-  };
-
-  const handleAssignCard = async () => {
-    if (!canManagePackages || !canViewMembers) return;
-    if (!assigningCard || !assignmentUserId || assignmentBusy) return;
-    const target = assignableUsers.find((user) => user.id === assignmentUserId);
-    if (!target) { alert("请选择有效学员"); return; }
-    if (assignmentContext?.member.id !== assignmentUserId || assignmentContextLoading) { setAssignmentError("请先等待学员状态核对完成"); return; }
-    if (!assignmentPassword) { setAssignmentError("请输入管理员操作密码"); return; }
-    if (!assignmentConfirmed) { setAssignmentError("请勾选已核对学员和套餐"); return; }
-    const idempotencyKey = `cami-assignment:${assigningCard.id}:${crypto.randomUUID()}`;
-    setAssignmentBusy(true);
-    setAssignmentError("");
-    try {
-      const verifyResponse = await fetch("/api/auth/verify-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ password: assignmentPassword, purpose: "admin_cami_assignment" }),
-      });
-      const verifyPayload = await verifyResponse.json().catch(() => ({}));
-      const reauthToken = verifyPayload?.camiAssignmentVerification?.token;
-      if (!verifyResponse.ok || typeof reauthToken !== "string" || !reauthToken) {
-        throw new Error(verifyPayload.error || "管理员密码验证失败");
-      }
-      const response = await fetch("/api/admin/cami", {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-          "Idempotency-Key": idempotencyKey,
-          "x-admin-cami-assignment-reauth": reauthToken,
-        },
-        body: JSON.stringify({ cardId: assigningCard.id, userId: assignmentUserId, idempotencyKey }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.error || "卡密推送失败");
-      setAssignmentNotice(`“${assigningCard.plan_name || "会员套餐"}”已发给${target.name || target.displayName || target.username || "该会员"}。`);
-      setShowCreate(false);
-      setCreateResult(null);
-      setRevealedCamiIds(new Set());
-      setHistoryRevision((current) => current + 1);
-      setAssigningCard(null);
-      setAssignmentUserId("");
-      setAssignmentPassword("");
-      setAssignmentConfirmed(false);
-      setAssignmentContext(null);
-      await loadCodes(codes.length === 1 && stockOnly ? Math.max(1, page - 1) : page);
-    } catch (error) {
-      setAssignmentError(error instanceof Error ? error.message : "卡密推送失败");
-    } finally {
-      setAssignmentBusy(false);
-    }
-  };
-
-  const handleCopyCodes = (codesList: string[]) => {
-    copyToClipboard(codesList.join('\n')).then((ok) => {
-      alert(ok ? '已复制到剪贴板' : '复制失败，请选中文本后手动复制');
-    });
-  };
-
-  // 一键复制单条卡密（带视觉反馈）
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const handleCopySingleCode = (codeStr: string, id: string) => {
-    copyToClipboard(codeStr).then((ok) => {
-      if (ok) {
-        setCopiedId(id);
-        setTimeout(() => setCopiedId(null), 1500);
-      } else {
-        alert('复制失败，请选中文本后手动复制');
-      }
-    });
-  };
-
-  const requestStockCode = async (id: string, copy: boolean) => {
-    if (!token || !canManagePackages || !codes.some(card => card.id === id && card.available_for_copy)) return;
-    if (!copy && revealedStockCodes[id]) {
-      setRevealedStockCodes(current => Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)));
-      return;
-    }
-    camiRevealRequest.current?.abort();
-    const controller = new AbortController();
-    camiRevealRequest.current = controller;
-    setRevealingStockId(id);
-    setManageCardsError("");
-    try {
-      const params = new URLSearchParams({ card_id: id, reveal: "1" });
-      const response = await fetch("/api/admin/cami?" + params, {
-        headers: { Authorization: "Bearer " + token }, cache: "no-store", signal: controller.signal,
-      });
-      const body = await response.json().catch(() => ({}));
-      if (controller.signal.aborted) return;
-      const card = response.ok ? body.codes?.find((item: CamiCodeRow) => item.id === id && item.can_copy) : null;
-      if (!card || typeof card.code !== "string") throw new Error(body.error || "这张卡已无法显示，请刷新卡密记录。");
-      if (copy) handleCopySingleCode(card.code, id);
-      else setRevealedStockCodes(current => ({ ...current, [id]: card.code }));
-    } catch (error) {
-      if (!controller.signal.aborted) setManageCardsError(error instanceof Error ? error.message : "卡密暂时无法读取。");
-    } finally {
-      if (!controller.signal.aborted) setRevealingStockId("");
-    }
-  };
-
-  const copyStock = async (batchId?: string) => {
-    if (!canManagePackages || !token || copyingStock) return;
-    setCopyingStock(true);
-    try {
-      const stock = new Set<string>();
-      const size = 100;
-      for (let stockPage = 1, totalPages = 1; stockPage <= totalPages; stockPage++) {
-        const params = new URLSearchParams({ view: stockOnly ? "assignable" : "stock", page: String(stockPage), size: String(size), reveal: "1" });
-        if (batchId) params.set("batch_id", batchId);
-        const response = await fetch(`/api/admin/cami?${params}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || "库存卡密读取失败");
-        if (stockPage === 1) totalPages = Math.ceil(Number(data.total || 0) / size);
-        for (const card of (data.codes || []) as CamiCodeRow[]) if (card.can_copy) stock.add(card.code);
-      }
-      if (!stock.size) { alert("没有可用的未绑定库存卡"); return; }
-      alert(await copyToClipboard([...stock].join("\n")) ? `已复制 ${stock.size} 张库存卡` : "复制失败，请重试");
-    } catch (error) {
-      alert(error instanceof Error ? error.message : "复制库存失败");
-    } finally {
-      setCopyingStock(false);
-    }
-  };
-
-  return (
-    <div className={cardCls}>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-2xl font-bold text-[var(--foreground)]">卡密管理</h3>
-          <p className="mt-1 text-sm text-[var(--muted-foreground)]">生成会员激活卡和钱包充值卡，查看发放与兑换记录。</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={refreshCards} disabled={loadingCards} className={btnGhost}>刷新记录</button>
-          {(canManagePackages || onRequestUnlock) && <button type="button" onClick={() => canManagePackages ? setShowCreate(!showCreate) : onRequestUnlock?.()} className={btnPrimary}>{showCreate && canManagePackages ? "收起生成" : "生成卡密"}</button>}
-        </div>
-      </div>
-
-      {manageCardsError && <p role="alert" className="mb-3 text-sm text-rose-700">{manageCardsError}</p>}
-      {assignmentNotice && <p role="status" className="mb-4 rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700">{assignmentNotice}</p>}
-      {stockOnly && (
-        <section data-testid="member-cami-history" className="mb-5 rounded-xl border border-[var(--border)] bg-[var(--card)]">
-          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border)] px-4 py-3">
-            <div>
-              <h4 className="font-semibold">{focusedHistory?.member.display_name || focusedHistory?.member.username || focusUserLabel || "所选会员"}的发卡记录</h4>
-              <p className="mt-1 text-xs text-[var(--muted-foreground)]">最近 20 张关联卡。下方库存可用于继续发卡。</p>
-            </div>
-            <div className="flex gap-3 text-sm text-[var(--primary)]">
-              {onOpenMember && <button type="button" onClick={onOpenMember} className="hover:underline">返回会员档案</button>}
-              <button type="button" onClick={onClearFocus} className="hover:underline">查看全站卡密</button>
-            </div>
-          </div>
-          {historyError ? <p role="alert" className="px-4 py-3 text-sm text-rose-700">{historyError}</p> : !focusedHistory ? (
-            <p className="px-4 py-3 text-sm text-[var(--muted-foreground)]">正在读取发卡记录…</p>
-          ) : focusedHistory.packageState.recentCards.length ? (
-            <ul className="divide-y divide-[var(--border)]">
-              {focusedHistory.packageState.recentCards.map((card) => (
-                <li key={card.id} className="grid grid-cols-[1fr_7rem_1fr_1fr] gap-2 px-4 py-2 text-sm">
-                  <span>{card.plan_name || "会员卡"}</span>
-                  <span>{card.is_used ? "已兑换" : card.expires_at && Date.parse(card.expires_at) <= Date.now() ? "已过期" : "待兑换"}</span>
-                  <span className="text-xs text-[var(--muted-foreground)]">发放　{card.assigned_at ? formatAdminDate(card.assigned_at) : "未记录"}</span>
-                  <span className="text-xs text-[var(--muted-foreground)]">兑换　{card.used_at ? formatAdminDate(card.used_at) : "—"}</span>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="px-4 py-3 text-sm text-[var(--muted-foreground)]">这位会员还没有发卡或兑换记录。</p>}
-        </section>
-      )}
-
-      {/* 创建表单 */}
-      {canManagePackages && showCreate && (
-        <div className="p-4 bg-[var(--border)]/20 rounded-xl mb-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex gap-1 rounded-xl border border-[var(--border)] p-1" aria-label="卡密类型">
-              <button type="button" aria-pressed={!isRechargeCard} onClick={() => switchCardKind("membership")} className={!isRechargeCard ? btnPrimary : btnGhost}>会员激活卡</button>
-              {canAdjustWallet && <button type="button" aria-pressed={isRechargeCard} onClick={() => switchCardKind("recharge")} className={isRechargeCard ? btnPrimary : btnGhost}>钱包充值卡</button>}
-            </div>
-            {!isRechargeCard && onOpenTemplates && <button type="button" className={btnGhost} onClick={onOpenTemplates}>配置权益卡</button>}
-          </div>
-          <p data-testid="cami-package-boundary" className="text-xs text-[var(--muted-foreground)]">
-            {isRechargeCard ? "兑换后直接存入现金或积分钱包。" : "兑换后按当前权益卡版本开通会员。"}
-          </p>
-          <div className="grid grid-cols-3 gap-4">
-            {!isRechargeCard && <div>
-              <label htmlFor="cami-template" className={labelCls}>会员权益卡</label>
-              <select id="cami-template" data-testid="cami-package-template-select" className={inputCls}
-                value={createForm.profileKey ? createForm.profileKey + ":" + createForm.profileVersion : ""}
-                onChange={event => {
-                  const selected = camiPackages.find(item => item.key + ":" + item.version === event.target.value);
-                  if (!selected) return;
-                  setCreateForm(current => ({ ...current, profileKey: selected.key, profileVersion: selected.version }));
-                  setCardCash("");
-                  setCardCredits("");
-                }}>
-                <option value="">请选择权益模板</option>
-                {camiPackages.map(item => <option key={item.key + ":" + item.version} value={item.key + ":" + item.version}>{item.name}</option>)}
-              </select>
-            </div>}
-            <div>
-              <label htmlFor="cami-count" className={labelCls}>生成数量</label>
-              <input id="cami-count" className={inputCls} type="number" min={1} max={500} value={Number.isNaN(createForm.count) ? "" : createForm.count}
-                onChange={event => setCreateForm(current => ({ ...current, count: event.target.valueAsNumber }))} />
-            </div>
-            <div>
-              <label htmlFor="cami-expiry" className={labelCls}>卡密有效天数</label>
-              <input id="cami-expiry" className={inputCls} type="number" min={0} max={36500} value={Number.isNaN(createForm.expires_days) ? "" : createForm.expires_days}
-                onChange={event => setCreateForm(current => ({ ...current, expires_days: event.target.valueAsNumber }))} placeholder="0 表示长期有效" />
-            </div>
-          </div>
-          {canAdjustWallet && (isRechargeCard || selectedCreatePackage) && (
-            <CamiAmountFields kind={cardKind} cash={cardCash} credits={cardCredits} defaultCash={defaultCash} defaultCredits={defaultCredits} onCash={setCardCash} onCredits={setCardCredits} />
-          )}
-          {(issueCash === null || issueCredits === null) && <p role="status" className="text-xs text-rose-700">请检查现金金额或积分的小数位数及数值范围。</p>}
-          {!isRechargeCard && selectedCreatePackage && (
-            <div data-testid="cami-package-template-preview" className="grid grid-cols-3 gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-xs">
-              <div><p className="text-[var(--muted-foreground)]">会员期限</p><p className="mt-1 font-semibold">{selectedCreatePackage.durationDays === 0 ? "长期有效" : selectedCreatePackage.durationDays + " 天"}</p></div>
-              <div><p className="text-[var(--muted-foreground)]">兑换到账</p><p className="mt-1 font-semibold">{(issueCredits ?? 0).toLocaleString()} 积分 · ¥{(issueCash ?? 0).toFixed(2)}</p></div>
-              <div><p className="text-[var(--muted-foreground)]">访问权限</p><p className="mt-1 font-semibold">{selectedCreatePackage.featureNavigationKeys.length} 项业务 · {selectedCreatePackage.agentNavigationKeys.length} 个智能体分类</p>
-                {selectedCreatePackage.agentNavigationKeys.length > 0 && <p className="mt-1 break-words text-[var(--muted-foreground)]">{selectedCreatePackage.agentNavigationKeys.map(key => camiCategoryNames[key] || "历史分类").join("、")}</p>}
-              </div>
-            </div>
-          )}
-          <button type="button" onClick={() => setCreateConfirm(true)} disabled={creating || !canCreateCards} className={btnPrimary + " disabled:opacity-50"}>
-            {creating ? "生成中…" : "核对并生成"}
-          </button>
-          {createConfirm && canCreateCards && (
-            <div className="fixed inset-0 z-[80] grid place-items-center bg-black/45 p-5">
-              <div role="dialog" aria-modal="true" aria-label="核对生成卡密" className="w-full max-w-lg space-y-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
-                <h4 className="text-lg font-semibold">核对生成卡密</h4>
-                <p className="text-sm">将生成 <strong>{createForm.count}</strong> 张{isRechargeCard ? "钱包充值卡" : "「" + selectedCreatePackage?.name + "」激活卡"}。</p>
-                <p className="text-sm">每张到账 <strong>¥{(issueCash ?? 0).toFixed(2)}</strong> 现金和 <strong>{(issueCredits ?? 0).toLocaleString()}</strong> 积分。</p>
-                <p className="text-sm text-[var(--muted-foreground)]">卡密{createForm.expires_days === 0 ? "长期有效" : createForm.expires_days + " 天后过期"}。</p>
-                <div className="flex justify-end gap-2">
-                  <button type="button" className={btnGhost} onClick={() => setCreateConfirm(false)}>取消</button>
-                  <button type="button" className={btnPrimary} onClick={() => void handleCreate()}>确认生成</button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {createResult && (
-            <div className="mt-4 p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm text-emerald-400 font-medium">已生成 {createResult.created} 张卡密</span>
-                <button onClick={() => handleCopyCodes(createResult.codes)} className="text-xs px-3 py-1 bg-emerald-500/20 text-emerald-400 rounded-lg hover:bg-emerald-500/30">复制全部</button>
-              </div>
-              <div className="max-h-[200px] overflow-y-auto text-xs text-[var(--muted-foreground)] space-y-0.5">
-                {createResult.codes.map((c, i) => (
-                  <div key={i} className="flex items-center gap-1.5 group">
-                    <span className="font-mono tracking-wider">{revealedCamiIds.has(`new-${i}`) ? c : maskCamiCode(c)}</span>
-                    <button type="button" onClick={() => toggleCamiReveal(`new-${i}`)} className="shrink-0 rounded px-1 text-[10px] font-bold text-emerald-500 hover:bg-emerald-500/10">{revealedCamiIds.has(`new-${i}`) ? "隐藏" : "显示"}</button>
-                    <button
-                      onClick={() => handleCopySingleCode(c, `new-${i}`)}
-                      className="shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 hover:bg-emerald-500/10 transition-all"
-                      title="复制"
-                    >
-                      {copiedId === `new-${i}` ? (
-                        <svg className="w-3 h-3 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
-                      ) : (
-                        <svg className="w-3 h-3 text-emerald-400/60" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
-                      )}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* 卡密列表 */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 text-xs text-[var(--muted-foreground)]">
-          {stockOnly ? "可发送库存" : <label className="flex items-center gap-2 whitespace-nowrap">状态
-            <select aria-label="卡密状态" className={inputCls} value={cardFilter} onChange={event => setCardFilter(event.target.value as typeof cardFilter)}>
-              <option value="all">全部卡密</option><option value="available">可用库存</option>
-              <option value="pending">待兑换</option><option value="redeemed">已兑换</option><option value="expired">已过期</option>
-            </select>
-          </label>}
-          <span className="whitespace-nowrap">共 {total} 张</span>
-        </div>
-        <div className="flex items-center gap-2">
-          {canManagePackages && (stockOnly || cardFilter === "all" || cardFilter === "available") && <button type="button" onClick={() => void copyStock()} disabled={copyingStock || loadingCards || total === 0} className={btnGhost}>
-            复制可用库存
-          </button>}
-        </div>
-      </div>
-      {listError && <p role="alert" className="mb-3 text-sm text-rose-700">{listError}。点击「刷新记录」重试。</p>}
-      <div className="rounded-xl border border-[var(--border)] overflow-hidden" aria-busy={loadingCards}>
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-[var(--border)] bg-[var(--border)]/30">
-              <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium">卡密</th>
-              <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium">套餐</th>
-              <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium">会员权益</th>
-              <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium">套餐权限快照</th>
-              <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium">发放与兑换</th>
-              <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium">兑换截止</th>
-              <th className="py-2.5 px-3 text-left text-[var(--muted-foreground)] font-medium">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {codes.length === 0 ? (
-              <tr><td colSpan={7} className="py-8 text-center text-[var(--muted-foreground)]">{loadingCards ? "正在读取卡密…" : stockOnly ? "暂无可发送库存。请先选套餐生成激活卡。" : cardFilter === "all" ? "暂无卡密" : "该状态下暂无卡密"}</td></tr>
-            ) : codes.map(c => {
-              const expired = Boolean(c.expires_at && Date.parse(c.expires_at) <= Date.now());
-              const recipient = canViewMembers ? users.find(user => user.id === (c.is_used ? c.used_by : c.assigned_to)) : undefined;
-              const recipientLabel = recipient?.name || recipient?.displayName || recipient?.username;
-              const statusText = c.is_used ? "已兑换" : c.assigned_to
-                ? (expired ? "已发放 · 已过期" : "已发放 · 待兑换")
-                : expired ? "库存已过期" : "库存未绑定";
-              const statusClass = expired && !c.is_used ? "bg-amber-500/10 text-amber-800"
-                : c.is_used ? "bg-gray-500/10 text-[var(--secondary-foreground)]"
-                : c.assigned_to ? "bg-blue-500/10 text-blue-700" : "bg-emerald-500/10 text-emerald-700";
-              const eventTime = c.is_used ? c.used_at : c.assigned_at;
-              return (
-              <tr key={c.id} data-testid={`cami-row-${c.id}`} className="border-b border-[var(--border)]/50 hover:bg-[var(--border)]/10">
-                <td className="py-2 px-3">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-xs tracking-wider text-[var(--foreground)]">{canManagePackages && c.available_for_copy && revealedStockCodes[c.id] ? revealedStockCodes[c.id] : maskCamiCode(c.code)}</span>
-                    {canManagePackages && c.available_for_copy ? <>
-                      <button type="button" onClick={() => void requestStockCode(c.id, false)} disabled={revealingStockId === c.id} className="shrink-0 rounded px-1 text-[10px] font-bold text-[var(--muted-foreground)] hover:bg-[var(--border)]/50">{revealedStockCodes[c.id] ? "隐藏" : "显示"}</button>
-                      <button
-                        onClick={() => void requestStockCode(c.id, true)}
-                        disabled={revealingStockId === c.id}
-                        className="shrink-0 p-1 rounded hover:bg-[var(--border)]/50 transition-colors"
-                        title="复制库存卡密"
-                      >
-                        {copiedId === c.id ? (
-                          <svg className="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
-                        ) : (
-                          <svg className="w-3.5 h-3.5 text-[var(--muted-foreground)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
-                        )}
-                      </button>
-                    </> : null}
-                  </div>
-                </td>
-                <td className="py-2 px-3 text-[var(--secondary-foreground)]"><p>{c.plan_name || '-'}</p>{c.profile_key ? <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">模板 v{c.profile_version}</p> : c.card_kind !== "recharge" && <p className="mt-1 text-[10px] text-amber-500">历史卡</p>}</td>
-                <td className="py-2 px-3 text-xs">
-                  {c.card_kind !== "recharge" && c.duration_days === 0 && <span className="font-medium text-[var(--foreground)]">长期会员</span>}
-                  {c.card_kind !== "recharge" && c.duration_days > 0 && <span className="font-medium text-[var(--foreground)]">{c.duration_days} 天会员</span>}
-                  {(c.credits > 0 || c.cash_balance > 0) && <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">{Number(c.credits || 0).toLocaleString()} 积分 · ¥{Number(c.cash_balance || 0).toFixed(2)}</p>}
-                </td>
-                <td className="py-2 px-3 text-xs">
-                  {c.card_kind === "recharge" ? "钱包到账" : c.profile_key
-                    ? <details><summary className="cursor-pointer">{c.feature_navigation_keys?.length || 0} 项业务 · {c.allowed_categories?.length || 0} 个智能体分类</summary>
-                      {c.allowed_category_names?.length ? <p className="mt-1 break-words text-[var(--muted-foreground)]">{c.allowed_category_names.join("、")}</p> : null}
-                    </details>
-                    : c.allowed_categories_status === 'legacy-unresolved'
-                    ? <span className="text-amber-500">历史权限（待重新配置）</span>
-                    : Array.isArray(c.allowed_categories) && c.allowed_categories.length > 0
-                      ? c.allowed_category_names?.join('、') || "历史分类"
-                      : <span className="text-[var(--muted-foreground)]">不追加智能体权限</span>}
-                </td>
-                <td className="py-2 px-3">
-                  <span className={"rounded px-2 py-0.5 text-xs " + statusClass}>{statusText}</span>
-                  {recipientLabel && <p className="mt-1 text-xs text-[var(--secondary-foreground)]">{recipientLabel}</p>}
-                  {eventTime && <time dateTime={eventTime} className="mt-1 block whitespace-nowrap text-[11px] tabular-nums text-[var(--muted-foreground)]">{formatAdminDate(eventTime)}</time>}
-                </td>
-                <td className="py-2 px-3 text-xs tabular-nums text-[var(--muted-foreground)]">
-                  {c.expires_at ? <time dateTime={c.expires_at} className="whitespace-nowrap">{formatAdminDate(c.expires_at)}</time> : "长期可兑换"}
-                </td>
-                <td className="py-2 px-3">
-                  {!c.is_used && (
-                    <div className="flex items-center gap-2">
-                      {canSendCard(c) && <button onClick={() => { if (!canManagePackages) { onRequestUnlock?.(); return; } setAssigningCard(c); setAssignmentUserId(focusUserId && assignableUsers.some((user) => user.id === focusUserId) ? focusUserId : ""); setAssignmentPassword(""); setAssignmentConfirmed(false); setAssignmentError(""); setAssignmentContext(null); }} className="text-xs font-semibold text-emerald-600 hover:text-emerald-500">发送激活卡</button>}
-                      {canManagePackages && c.available_for_copy && <button type="button" onClick={() => void copyStock(c.batch_id)} disabled={copyingStock} className="text-xs text-blue-500 hover:text-blue-400">复制批次</button>}
-                      {canManagePackages && !c.assigned_to && <button type="button" onClick={() => void handleDeleteBatch(c.batch_id)} className="text-xs text-red-500 hover:text-red-400">删除批次库存</button>}
-                    </div>
-                  )}
-                </td>
-              </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {total > 20 && (
-        <div className="flex items-center justify-center gap-3 mt-4">
-          <button onClick={() => loadCodes(page - 1)} disabled={page <= 1} className="text-xs px-3 py-1.5 bg-[var(--border)]/30 rounded-lg disabled:opacity-50">上一页</button>
-          <span className="text-xs text-[var(--muted-foreground)]">{page} / {Math.ceil(total / 20)}</span>
-          <button onClick={() => loadCodes(page + 1)} disabled={page >= Math.ceil(total / 20)} className="text-xs px-3 py-1.5 bg-[var(--border)]/30 rounded-lg disabled:opacity-50">下一页</button>
-        </div>
-      )}
-
-      {canManagePackages && canViewMembers && assigningCard && (
-        <div data-testid="cami-assignment-dialog" className="fixed inset-0 z-[80] flex items-center justify-center bg-black/45 p-5" role="dialog" aria-modal="true" aria-label="发送会员激活卡">
-          <div className="max-h-[calc(100vh-48px)] w-full max-w-4xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-bold text-emerald-600">会员激活路径 · 兑换后生效</p>
-                <h3 className="mt-1 text-xl font-black text-[var(--foreground)]">发送会员激活卡</h3>
-                <p className="mt-1 text-xs leading-relaxed text-[var(--muted-foreground)]">系统把激活卡绑定到学员账号并推送站内通知；学员无需复制或聊天，在个人中心一键兑换后才会开通会员。</p>
-              </div>
-              <button
-                type="button"
-                disabled={assignmentBusy}
-                onClick={() => { setAssigningCard(null); setAssignmentUserId(""); setAssignmentPassword(""); setAssignmentConfirmed(false); setAssignmentContext(null); setAssignmentError(""); }}
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[var(--border)] text-lg text-[var(--muted-foreground)] hover:bg-[var(--muted)] disabled:opacity-50"
-                aria-label="关闭发送激活卡"
-              >×</button>
-            </div>
-
-            <div className="mt-4 grid grid-cols-4 gap-3 rounded-2xl border border-violet-500/20 bg-violet-500/7 p-3.5 text-sm">
-              <div><p className="text-xs text-[var(--muted-foreground)]">激活套餐</p><p className="mt-1 font-black text-[var(--foreground)]">{assigningCard.plan_name || "会员套餐"}</p></div>
-              <div><p className="text-xs text-[var(--muted-foreground)]">会员期限</p><p className="mt-1 font-black text-[var(--foreground)]">{assigningCard.duration_days === 0 ? "长期正式会员" : `${assigningCard.duration_days} 天`}</p></div>
-              <div><p className="text-xs text-[var(--muted-foreground)]">兑换到账</p><p className="mt-1 font-black text-[var(--foreground)]">{Number(assigningCard.credits || 0).toLocaleString()} 积分 · ¥{Number(assigningCard.cash_balance || 0).toFixed(2)}</p></div>
-              <div><p className="text-xs text-[var(--muted-foreground)]">权限快照</p><p className="mt-1 font-black text-[var(--foreground)]">{Array.isArray(assigningCard.feature_navigation_keys) ? assigningCard.feature_navigation_keys.length : 0} 项业务 · {Array.isArray(assigningCard.allowed_categories) ? assigningCard.allowed_categories.length : 0} 个智能体分类</p></div>
-               <p className="col-span-4 break-all text-[11px] text-[var(--muted-foreground)]">激活凭证：<span className="font-mono font-semibold tracking-wider text-[var(--foreground)]">{maskCamiCode(assigningCard.code)}</span> · 绑定后学员只能一键激活，明文不会发送或进入其剪贴板{assigningCard.profile_key ? ` · 模板 ${assigningCard.profile_key} v${assigningCard.profile_version}` : " · 历史卡"}</p>
-            </div>
-
-            <label className="mt-4 block text-sm font-semibold text-[var(--foreground)]">选择学员
-              <select
-                value={assignmentUserId}
-                onChange={(event) => { setAssignmentUserId(event.target.value); setAssignmentPassword(""); setAssignmentConfirmed(false); setAssignmentError(""); }}
-                className={`${inputCls} mt-2`}
-              >
-                <option value="">请选择真实学员</option>
-                {assignableUsers.map((user) => <option key={user.id} value={user.id}>{user.name || user.displayName || user.phone || user.email} · {user.memberStatus === "active" ? "已激活" : "未激活"}</option>)}
-              </select>
-            </label>
-
-            {assignmentContextLoading && <div className="mt-4 rounded-xl border border-[var(--border)] p-4 text-sm text-[var(--muted-foreground)]">正在核对学员状态、体验包、线下收款和待兑换卡……</div>}
-            {assignmentContext && !assignmentContextLoading && (
-              <div data-testid="cami-assignment-member-context" className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--background)]/40 p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-black text-[var(--foreground)]">{assignmentContext.member.display_name || assignmentContext.member.username || assignmentContext.member.phone || assignmentContext.member.email || "当前学员"}</p>
-                    <p className="mt-1 text-xs text-[var(--muted-foreground)]">注册于 {assignmentContext.member.created_at ? new Date(assignmentContext.member.created_at).toLocaleString() : "时间未知"}</p>
-                  </div>
-                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${assignmentContext.member.member_status === "active" ? "bg-emerald-500/12 text-emerald-600" : assignmentContext.member.member_status === "trial" ? "bg-blue-500/12 text-blue-600" : "bg-amber-500/12 text-amber-600"}`}>
-                    {assignmentContext.member.member_status === "active" ? "正式会员" : assignmentContext.member.member_status === "trial" ? "试用会员" : "尚未激活"}
-                  </span>
-                </div>
-                <div className="mt-3 grid grid-cols-4 gap-3 text-xs">
-                  <div data-testid="cami-trial-delivery-state" className="rounded-xl border border-[var(--border)] p-3">
-                    <p className="font-bold text-[var(--foreground)]">体验包</p>
-                    <p className="mt-1 leading-relaxed text-[var(--muted-foreground)]">
-                      {assignmentContext.member.member_status === "active"
-                        ? "已正式激活，不再重复推送体验包"
-                        : assignmentContext.packageState.trialDelivered
-                          ? `已推送${assignmentContext.packageState.trialAssignment?.package_name ? `“${assignmentContext.packageState.trialAssignment.package_name}”` : "体验包"}${assignmentContext.packageState.trialAssignment?.member_expires_at ? `，有效至 ${new Date(assignmentContext.packageState.trialAssignment.member_expires_at).toLocaleString()}` : ""}`
-                          : "尚未推送体验包"}
-                    </p>
-                    {assignmentContext.member.member_status !== "active" && !assignmentContext.packageState.trialDelivered && assignmentContext.packageState.invitation?.id && (
-                      <button type="button" onClick={() => window.location.assign(`/admin?tab=invitations&member=${encodeURIComponent(assignmentContext.member.id)}`)} className="mt-2 font-bold text-blue-600 hover:underline">去邀请关系派发体验包</button>
-                    )}
-                  </div>
-                  <div className="rounded-xl border border-[var(--border)] p-3">
-                    <p className="font-bold text-[var(--foreground)]">线下付款</p>
-                    <p className="mt-1 leading-relaxed text-[var(--muted-foreground)]">
-                      {assignmentContext.packageState.confirmedOfflinePayment
-                        ? `已确认 ¥${Number(assignmentContext.packageState.confirmedOfflinePayment.amount || 0).toFixed(2)}${assignmentContext.packageState.confirmedOfflinePayment.paid_at ? ` · ${new Date(assignmentContext.packageState.confirmedOfflinePayment.paid_at).toLocaleString()}` : ""}`
-                        : "未找到已确认的会员学费补录；赠送激活卡也可继续，但请在确认项中说明依据"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[var(--border)] p-3">
-                    <p className="font-bold text-[var(--foreground)]">当前套餐</p>
-                    <p className="mt-1 leading-relaxed text-[var(--muted-foreground)]">{assignmentContext.packageState.current?.package_name || "暂无套餐记录"}{assignmentContext.packageState.current?.created_at ? ` · ${new Date(assignmentContext.packageState.current.created_at).toLocaleString()}` : ""}</p>
-                  </div>
-                  <div className={`rounded-xl border p-3 ${assignmentContext.packageState.pendingCards.length > 0 ? "border-rose-500/30 bg-rose-500/8" : "border-[var(--border)]"}`}>
-                    <p className="font-bold text-[var(--foreground)]">待兑换激活卡</p>
-                    <p className={`mt-1 leading-relaxed ${assignmentContext.packageState.pendingCards.length > 0 ? "text-rose-600" : "text-[var(--muted-foreground)]"}`}>
-                      {assignmentContext.packageState.pendingCards.length > 0
-                        ? `已有 ${assignmentContext.packageState.pendingCards.length} 张待兑换：${assignmentContext.packageState.pendingCards.map((card) => card.plan_name || card.id).join("、")}；请先处理原卡`
-                        : "无待兑换卡，可继续发送"}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="mt-3 rounded-xl border border-blue-500/20 bg-blue-500/8 p-3 text-xs leading-relaxed text-blue-700">学员兑换激活卡后，会员状态、访问权限和赠送额度一并生效。相关邀请奖励按该条记录的发放规则处理。</div>
-
-            <label className="mt-3 block text-sm font-semibold text-[var(--foreground)]">管理员操作密码
-              <input
-                data-testid="cami-assignment-admin-password"
-                type="password"
-                autoComplete="current-password"
-                value={assignmentPassword}
-                onChange={(event) => { setAssignmentPassword(event.target.value); setAssignmentError(""); }}
-                className={`${inputCls} mt-2`}
-                placeholder="输入当前管理员密码，5 分钟内本次操作有效"
-              />
-            </label>
-            <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-xl border border-amber-500/25 bg-amber-500/8 p-3 text-xs leading-relaxed text-amber-800">
-              <input data-testid="cami-assignment-confirmed" type="checkbox" checked={assignmentConfirmed} onChange={(event) => { setAssignmentConfirmed(event.target.checked); setAssignmentError(""); }} className="mt-0.5 h-4 w-4" />
-              <span>我已核对学员、套餐、付款或赠送依据，确认此卡只发给当前学员；发送后需由学员本人兑换。</span>
-            </label>
-            {assignmentError && <p role="alert" className="mt-3 rounded-xl bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-600">{assignmentError}</p>}
-            <div className="mt-4 flex justify-end gap-3">
-              <button type="button" disabled={assignmentBusy} onClick={() => { setAssigningCard(null); setAssignmentUserId(""); setAssignmentPassword(""); setAssignmentConfirmed(false); setAssignmentContext(null); setAssignmentError(""); }} className={btnGhost}>取消</button>
-              <button
-                data-testid="cami-assignment-submit"
-                type="button"
-                disabled={assignmentBusy || assignmentContextLoading || !assignmentUserId || !assignmentContext || !assignmentPassword || !assignmentConfirmed || assignmentContext.packageState.pendingCards.length > 0}
-                onClick={() => void handleAssignCard()}
-                className={`${btnPrimary} disabled:cursor-not-allowed disabled:opacity-50`}
-              >{assignmentBusy ? "密码复核并推送中..." : "验证密码并发送激活卡"}</button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function TrialPlansTab({ token, agents }: { token: string | null; agents: AgentInfo[] }) {
-  const [plans, setPlans] = useState<TrialPlanInfo[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [showForm, setShowForm] = useState(false);
-  const [editingPlan, setEditingPlan] = useState<TrialPlanInfo | null>(null);
-  const [form, setForm] = useState({ name: "", description: "", credits: 100, duration_days: 7, is_active: true, sort_order: 0 });
-  const [selectedAgentIds, setSelectedAgentIds] = useState<string[]>([]);
-  const [saving, setSaving] = useState(false);
-
-  const fetchPlans = useCallback(async () => {
-    if (!token) return;
-    try {
-      setLoading(true);
-      setLoadError("");
-      const res = await fetch("/api/admin/trial-plans", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "试用套餐目录读取失败");
-      setPlans(data.plans || []);
-    } catch (err) {
-      console.error("获取试用套餐失败:", err);
-      setLoadError(err instanceof Error ? err.message : "试用套餐目录读取失败");
-    } finally {
-      setLoading(false);
-    }
-  }, [token]);
-
-  useEffect(() => { fetchPlans(); }, [fetchPlans]);
-
-  const openCreate = () => {
-    setEditingPlan(null);
-    setForm({ name: "", description: "", credits: 100, duration_days: 7, is_active: true, sort_order: 0 });
-    setSelectedAgentIds([]);
-    setShowForm(true);
-  };
-
-  const openEdit = (plan: TrialPlanInfo) => {
-    setEditingPlan(plan);
-    setForm({ name: plan.name, description: plan.description, credits: plan.credits, duration_days: plan.duration_days, is_active: plan.is_active, sort_order: plan.sort_order });
-    setSelectedAgentIds(plan.agent_ids || []);
-    setShowForm(true);
-  };
-
-  const savePlan = async () => {
-    if (!token || !form.name.trim()) return;
-    setSaving(true);
-    try {
-      const url = editingPlan ? `/api/admin/trial-plans?id=${editingPlan.id}` : "/api/admin/trial-plans";
-      const method = editingPlan ? "PUT" : "POST";
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ ...form, agent_ids: selectedAgentIds }),
-      });
-      if (res.ok) {
-        setShowForm(false);
-        fetchPlans();
-      } else {
-        const data = await res.json();
-        alert(data.error || "保存失败");
-      }
-    } catch (err) {
-      console.error("保存试用套餐失败:", err);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const deletePlan = async (id: string) => {
-    if (!token || !confirm("确认删除此试用套餐？")) return;
-    try {
-      const res = await fetch(`/api/admin/trial-plans?id=${id}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) fetchPlans();
-    } catch (err) {
-      console.error("删除试用套餐失败:", err);
-    }
-  };
-
-  const toggleActive = async (plan: TrialPlanInfo) => {
-    if (!token) return;
-    try {
-      const res = await fetch(`/api/admin/trial-plans?id=${plan.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ ...plan, agent_ids: plan.agent_ids || [], is_active: !plan.is_active }),
-      });
-      if (res.ok) fetchPlans();
-    } catch (err) {
-      console.error("切换状态失败:", err);
-    }
-  };
-
-  const toggleAgent = (agentId: string) => {
-    setSelectedAgentIds(prev =>
-      prev.includes(agentId) ? prev.filter(id => id !== agentId) : [...prev, agentId]
-    );
-  };
-
-  return (
-    <div className="space-y-6">
-      <div className="rounded-2xl border border-blue-500/25 bg-blue-500/8 p-4 text-sm leading-6 text-blue-700" data-testid="trial-plan-separation-note">
-        <strong>试用套餐目录与邀请礼包分开管理。</strong> 本页保留原有试用套餐的新增、编辑、启停和智能体选择；它不会自动派发邀请码礼包，也不会自行产生支付订单。邀请注册赠送请到“权益与礼包”，真实收款与订单请到“资金与计费”。
-        <div className="mt-3 flex gap-2"><a href="/admin?tab=benefit-packages" className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white">去权益与礼包</a><a href="/admin?tab=payment" className="rounded-lg border border-blue-500/30 px-3 py-1.5 text-xs font-bold text-blue-700">去支付配置</a></div>
-      </div>
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-lg font-semibold text-[var(--foreground)]">试用套餐管理</h3>
-          <p className="text-sm text-[var(--muted-foreground)] mt-1">配置新注册用户可选择的试用套餐，包括可用智能体、积分数和试用时长</p>
-        </div>
-        <button onClick={openCreate} className="px-4 py-2 bg-[var(--primary)] text-[var(--primary-foreground)] rounded-lg text-sm font-medium hover:opacity-90 transition-opacity">
-          + 新增套餐
-        </button>
-      </div>
-
-      {loadError ? (
-        <div role="alert" className="rounded-2xl border border-rose-500/25 bg-rose-500/8 p-5 text-sm font-semibold text-rose-600">{loadError}。系统未用空数据冒充真实套餐。</div>
-      ) : loading ? (
-        <div className="text-center py-10 text-[var(--muted-foreground)]">加载中...</div>
-      ) : plans.length === 0 ? (
-        <div className="text-center py-10 text-[var(--muted-foreground)]">暂无试用套餐，请点击上方按钮新增</div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {plans.map(plan => {
-            const planAgents = agents.filter(a => (plan.agent_ids || []).includes(a.id));
-            return (
-              <div key={plan.id} className={`bg-[var(--card)] rounded-xl border p-5 space-y-3 transition-all ${plan.is_active ? "border-[var(--border)]" : "border-[var(--border)] opacity-60"}`}>
-                <div className="flex items-center justify-between">
-                  <h4 className="font-semibold text-[var(--foreground)] text-base">{plan.name}</h4>
-                  <span className={`text-xs px-2 py-0.5 rounded-full ${plan.is_active ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400"}`}>
-                    {plan.is_active ? "启用" : "停用"}
-                  </span>
-                </div>
-                {plan.description && <p className="text-xs text-[var(--muted-foreground)]">{plan.description}</p>}
-                <div className="grid grid-cols-2 gap-2 text-sm">
-                  <div className="bg-[var(--secondary)] rounded-lg p-2 text-center">
-                    <div className="text-lg font-bold text-[var(--primary)]">{plan.credits}</div>
-                    <div className="text-xs text-[var(--muted-foreground)]">积分</div>
-                  </div>
-                  <div className="bg-[var(--secondary)] rounded-lg p-2 text-center">
-                    <div className="text-lg font-bold text-[var(--primary)]">{plan.duration_days}</div>
-                    <div className="text-xs text-[var(--muted-foreground)]">天</div>
-                  </div>
-                </div>
-                {planAgents.length > 0 && (
-                  <div className="space-y-1">
-                    <div className="text-xs font-medium text-[var(--muted-foreground)]">可用智能体 ({planAgents.length})</div>
-                    <div className="flex flex-wrap gap-1">
-                      {planAgents.slice(0, 5).map(a => (
-                        <span key={a.id} className="text-xs bg-[var(--secondary)] px-2 py-0.5 rounded-full text-[var(--foreground)] truncate max-w-[120px]">{a.name}</span>
-                      ))}
-                      {planAgents.length > 5 && <span className="text-xs text-[var(--muted-foreground)]">+{planAgents.length - 5}个</span>}
-                    </div>
-                  </div>
-                )}
-                <div className="flex items-center gap-2 pt-2 border-t border-[var(--border)]">
-                  <button onClick={() => openEdit(plan)} className="flex-1 py-1.5 text-xs bg-[var(--secondary)] rounded-lg hover:opacity-80 transition-opacity text-[var(--foreground)]">编辑</button>
-                  <button onClick={() => toggleActive(plan)} className="flex-1 py-1.5 text-xs bg-[var(--secondary)] rounded-lg hover:opacity-80 transition-opacity text-[var(--foreground)]">{plan.is_active ? "停用" : "启用"}</button>
-                  <button onClick={() => deletePlan(plan.id)} className="flex-1 py-1.5 text-xs bg-red-50 text-red-600 rounded-lg hover:opacity-80 transition-opacity dark:bg-red-900/20 dark:text-red-400">删除</button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* 新增/编辑弹窗 */}
-      {showForm && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[100] flex items-center justify-center">
-          <div className="bg-[var(--card)] rounded-2xl shadow-2xl border border-[var(--border)] p-6 w-[640px] max-w-[90vw] max-h-[85vh] overflow-y-auto">
-            <h3 className="text-lg font-semibold text-[var(--foreground)] mb-4">{editingPlan ? "编辑试用套餐" : "新增试用套餐"}</h3>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-[var(--foreground)] mb-1">套餐名称 *</label>
-                <input value={form.name} onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))} className="w-full px-3 py-2 bg-[var(--secondary)] border border-[var(--border)] rounded-lg text-sm text-[var(--foreground)]" placeholder="如：新用户体验包" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-[var(--foreground)] mb-1">套餐描述</label>
-                <textarea value={form.description} onChange={(e) => setForm(f => ({ ...f, description: e.target.value }))} className="w-full px-3 py-2 bg-[var(--secondary)] border border-[var(--border)] rounded-lg text-sm text-[var(--foreground)] h-20 resize-none" placeholder="描述套餐内容和权益" />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-[var(--foreground)] mb-1">赠送积分</label>
-                  <input type="number" value={form.credits} onChange={(e) => setForm(f => ({ ...f, credits: Number(e.target.value) }))} className="w-full px-3 py-2 bg-[var(--secondary)] border border-[var(--border)] rounded-lg text-sm text-[var(--foreground)]" min={0} />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-[var(--foreground)] mb-1">试用天数</label>
-                  <input type="number" value={form.duration_days} onChange={(e) => setForm(f => ({ ...f, duration_days: Number(e.target.value) }))} className="w-full px-3 py-2 bg-[var(--secondary)] border border-[var(--border)] rounded-lg text-sm text-[var(--foreground)]" min={1} />
-                </div>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-[var(--foreground)] mb-1">排序（数字越小越靠前）</label>
-                <input type="number" value={form.sort_order} onChange={(e) => setForm(f => ({ ...f, sort_order: Number(e.target.value) }))} className="w-full px-3 py-2 bg-[var(--secondary)] border border-[var(--border)] rounded-lg text-sm text-[var(--foreground)]" min={0} />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-[var(--foreground)] mb-2">
-                  可用智能体 <span className="text-[var(--muted-foreground)] font-normal">(已选 {selectedAgentIds.length} 个)</span>
-                </label>
-                <div className="max-h-48 overflow-y-auto border border-[var(--border)] rounded-lg p-2 space-y-1 bg-[var(--secondary)]">
-                  {agents.filter(a => a.is_active !== false).map(agent => (
-                    <label key={agent.id} className="flex items-center gap-2 px-2 py-1.5 hover:bg-[var(--accent)] rounded cursor-pointer">
-                      <input type="checkbox" checked={selectedAgentIds.includes(agent.id)} onChange={() => toggleAgent(agent.id)} className="rounded border-[var(--border)]" />
-                      <span className="text-sm text-[var(--foreground)] truncate">{agent.name}</span>
-                      <span className="text-xs text-[var(--muted-foreground)] ml-auto">{agent.source || "coze"}</span>
-                    </label>
-                  ))}
-                  {agents.filter(a => a.is_active !== false).length === 0 && (
-                    <div className="text-xs text-[var(--muted-foreground)] py-2 text-center">暂无可用智能体</div>
-                  )}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <input type="checkbox" checked={form.is_active} onChange={(e) => setForm(f => ({ ...f, is_active: e.target.checked }))} className="rounded" />
-                <label className="text-sm text-[var(--foreground)]">立即启用</label>
-              </div>
-            </div>
-            <div className="flex justify-end gap-3 mt-6">
-              <button onClick={() => setShowForm(false)} className="px-4 py-2 text-sm bg-[var(--secondary)] rounded-lg hover:opacity-80 text-[var(--foreground)]">取消</button>
-              <button onClick={savePlan} disabled={saving || !form.name.trim()} className="px-4 py-2 text-sm bg-[var(--primary)] text-[var(--primary-foreground)] rounded-lg hover:opacity-90 disabled:opacity-50">{saving ? "保存中..." : "保存"}</button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function AdminPage() {
   const token = safeLocalStorageGet(STORAGE_KEYS.AUTH_TOKEN);
   const currentUserId = safeJsonParse<{id?: string}>(safeLocalStorageGet(STORAGE_KEYS.AUTH_USER), {})?.id ?? "";
-  const authHeaders: Record<string, string> = { "Content-Type": "application/json", Authorization: `Bearer ${token || ""}` };
+  const authHeaders = useMemo(() => ({ "Content-Type": "application/json", Authorization: `Bearer ${token || ""}` }), [token]);
   const router = useRouter();
   const platformBranding = usePlatformBranding();
   const platformLogoUrl = platformBrandLogoUrl(platformBranding, "square");
@@ -3204,10 +728,12 @@ export default function AdminPage() {
   }, []);
 
   const [activeTab, setActiveTab] = useState<Tab>("operating-dashboard");
-  const [moduleExpandOverride, setModuleExpandOverride] = useState<Record<string, boolean>>({});
+  const currentModule = ADMIN_PRIMARY_NAVIGATION.find(item => item.tabs.includes(activeTab));
+  const branches = useAdminBranches(currentModule?.root);
   const [hasUnsavedBenefitTemplate, setHasUnsavedBenefitTemplate] = useState(false);
   const [hasUnsavedCoverConfiguration, setHasUnsavedCoverConfiguration] = useState(false);
   const [hasUnsavedMarketplaceNavigation, setHasUnsavedMarketplaceNavigation] = useState(false);
+  const [hasPendingModels, setHasPendingModels] = useState(false);
   const [hasUnsavedWorkspaceModelOrder, setHasUnsavedWorkspaceModelOrder] = useState(false);
   const [hasUnsavedPublishingService, setHasUnsavedPublishingConfiguration] = useState(false);
   const [hasUnsavedNativePublishing, setHasUnsavedNativePublishing] = useState(false);
@@ -3225,8 +751,8 @@ export default function AdminPage() {
   const [voicePoolActive, setVoicePoolActive] = useState(false);
   const mainScrollRef = useRef<HTMLElement>(null);
   const [navSearch, setNavSearch] = useState("");
-  useEffect(() => {
-    mainScrollRef.current?.scrollTo({ top: 0 });
+  useLayoutEffect(() => {
+    mainScrollRef.current?.scrollTo({ top: 0, left: 0, behavior: "instant" });
   }, [activeTab, workspaceProject]);
   const [importMode, setImportMode] = useState<"aiweb" | "coze">("aiweb");
   const [userSubTab, setUserSubTab] = useState<UserSubTab>("members");
@@ -3383,6 +909,8 @@ export default function AdminPage() {
   const trashedAgentsAbortControllerRef = useRef<AbortController | null>(null);
   const [settings, setSettings] = useState<PlatformSettings>(createDefaultPlatformSettings);
   const settingsRead = useRef(0);
+  const settingsFlight = useRef<symbol | null>(null);
+  const settingEdits = useRef(new Map<keyof PlatformSettings, number>());
   const [scopeReadStatus, setScopeReadStatus] = useState<Partial<Record<AdminPlatformSettingScope, "loading" | "ready" | "error">>>({});
   const [settingsBaseline, setSettingsBaseline] = useState<PlatformSettings>(createDefaultPlatformSettings);
   const lockedSettings = useMemo(() => createDefaultPlatformSettings(), []);
@@ -3412,7 +940,7 @@ export default function AdminPage() {
   const hasUnsavedLayout = LAYOUT_SETTING_FIELDS.some((key) => settingsDirtyKeys.includes(key));
 
   useEffect(() => {
-    if (!hasUnsavedAdminSettings && !hasUnsavedMarketplaceNavigation && !hasUnsavedWorkspaceModelOrder
+    if (!hasUnsavedAdminSettings && !hasUnsavedMarketplaceNavigation && !hasUnsavedWorkspaceModelOrder && !hasPendingModels
       && !hasUnsavedBenefitTemplate && !hasUnsavedCoverConfiguration && !hasUnsavedPublishingConfiguration
       && !hasUnsavedVideoAppearance && !hasUnsavedWorkspacePlugin && !hasUnsavedPaymentConfig && !hasUnsavedBrandDraft && !themeDraft) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -3421,24 +949,30 @@ export default function AdminPage() {
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [hasUnsavedAdminSettings, hasUnsavedMarketplaceNavigation, hasUnsavedWorkspaceModelOrder, hasUnsavedBenefitTemplate, hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, hasUnsavedVideoAppearance, hasUnsavedWorkspacePlugin, hasUnsavedPaymentConfig, hasUnsavedBrandDraft, themeDraft]);
+  }, [hasUnsavedAdminSettings, hasUnsavedMarketplaceNavigation, hasUnsavedWorkspaceModelOrder, hasPendingModels, hasUnsavedBenefitTemplate, hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, hasUnsavedVideoAppearance, hasUnsavedWorkspacePlugin, hasUnsavedPaymentConfig, hasUnsavedBrandDraft, themeDraft]);
 
   const confirmLeaveWithChanges = useCallback((leavesWorkspace: boolean) => {
+    if (settingsFlight.current) {
+      showMessage("error", "设置正在保存，请等待保存结果再切换栏目。");
+      return false;
+    }
     if (agentDraftDirty.current && !window.confirm("智能体还有未保存修改。确定离开？")) return false;
     if (hasUnsavedBrandDraft && (activeTab === "general" || activeTab === "white-label")) {
       return window.confirm("品牌资料仍有待保存或核对的修改。确定离开？");
     }
-    if (hasUnsavedLayout && activeTab === "layout" && !window.confirm("布局有未保存修改。确定离开？")) return false;
+    if (hasUnsavedAdminSettings && !window.confirm(hasUnsavedLayout && activeTab === "layout"
+      ? "布局有未保存修改。确定离开？" : "当前设置有未保存修改，离开会丢弃这些修改。确定离开？")) return false;
     if (hasUnsavedBenefitTemplate) return window.confirm("权益与礼包有未保存或待核对的修改。确定离开？");
     if (hasUnsavedCoverConfiguration) return window.confirm("封面模板管理有尚未保存的修改，是否离开？");
     if (hasUnsavedPublishingConfiguration) return window.confirm("发布管理有尚未保存的修改，是否离开？");
     if (hasUnsavedMarketplaceNavigation) return window.confirm("应用广场导航有未保存修改，确定离开？");
     if (hasUnsavedVideoAppearance) return window.confirm("视频页面设置有尚未保存的修改，是否离开？");
     if (hasUnsavedWorkspacePlugin) return window.confirm("工具箱插件有尚未保存或待核对的修改，是否离开？");
-    if (activeTab === "payment" && hasUnsavedPaymentConfig) return window.confirm("商户渠道配置尚未保存。离开将放弃修改，确定离开？");
+    if (activeTab === "payment" && hasUnsavedPaymentConfig) return window.confirm("支付方式或商户渠道有未保存的修改，确定离开？");
+    if (activeTab === "models" && hasPendingModels && !window.confirm("模型资源池有未保存或待核对的操作，确定离开？")) return false;
     if (leavesWorkspace && hasUnsavedWorkspaceModelOrder) return window.confirm("工作台还有未保存的模型排序，确定离开？");
     return true;
-  }, [activeTab, hasUnsavedBrandDraft, hasUnsavedLayout, hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, hasUnsavedMarketplaceNavigation, hasUnsavedWorkspaceModelOrder, hasUnsavedBenefitTemplate, hasUnsavedVideoAppearance, hasUnsavedWorkspacePlugin, hasUnsavedPaymentConfig]);
+  }, [activeTab, hasUnsavedAdminSettings, hasUnsavedBrandDraft, hasUnsavedLayout, hasUnsavedCoverConfiguration, hasUnsavedPublishingConfiguration, hasUnsavedMarketplaceNavigation, hasUnsavedWorkspaceModelOrder, hasPendingModels, hasUnsavedBenefitTemplate, hasUnsavedVideoAppearance, hasUnsavedWorkspacePlugin, hasUnsavedPaymentConfig]);
 
   const openAdminTab = useCallback((tab: Tab, historyMode: "push" | "replace" = "push", modelType?: "voice") => {
     const nextTab = visibleAdminTabSet.has(tab) ? tab : firstAllowedTab;
@@ -3703,33 +1237,17 @@ export default function AdminPage() {
   }, [canManageMemberPermissions]);
   useEffect(() => () => editAccessRequestRef.current?.abort(), []);
   const [viewingUserTransactions, setViewingUserTransactions] = useState<UserInfo | null>(null);
-  const memberDossierRequestRef = useRef<AbortController | null>(null);
-  const [transactionData, setTransactionData] = useState<any>(null);
-  const [transactionLoading, setTransactionLoading] = useState(false);
-  const [transactionTab, setTransactionTab] = useState<"lifecycle" | "all" | "credits" | "cash" | "consumption" | "video" | "daily" | "login">("lifecycle");
-  const [transactionFilter, setTransactionFilter] = useState<"all" | "recharge" | "consume">("all");
-  const [loginLogs, setLoginLogs] = useState<Array<any>>([]);
-  const [loginLogsLoading, setLoginLogsLoading] = useState(false);
-  const [memberUsageSummary, setMemberUsageSummary] = useState<{ login: { total: number; success: number; failed: number; today: number }; conversationCount: number } | null>(null);
-  const [memberLifecycle, setMemberLifecycle] = useState<{ events: Array<{ id: string; kind: string; title: string; detail: string; occurredAt: string; status: string }>; summary?: { memberStatus?: string; invitationCount?: number; receivedRewardCount?: number; cardCount?: number; offlinePaymentCount?: number } } | null>(null);
-  const [memberLifecycleRetrying, setMemberLifecycleRetrying] = useState(false);
-  useEffect(() => () => memberDossierRequestRef.current?.abort(), []);
+  const [dossierVersion, setDossierVersion] = useState(0);
+  const openMemberDossier = (member: UserInfo) => {
+    setViewingUserTransactions(member);
+    setDossierVersion(version => version + 1);
+  };
   const [memberExportingId, setMemberExportingId] = useState("");
   const [showAddAgent, setShowAddAgent] = useState(false);
   const [addPresetFields, setAddPresetFields] = useState<PresetTemplateField[]>([]);
   const [addAgentCoverUrl, setAddAgentCoverUrl] = useState("");
   const [addAgentCoverPreview, setAddAgentCoverPreview] = useState("");
   const [addAgentCoverUploading, setAddAgentCoverUploading] = useState(false);
-  const [showImportCoze, setShowImportCoze] = useState(false);
-  const [showImportByIds, setShowImportByIds] = useState(false);
-  const [importByIdsText, setImportByIdsText] = useState("");
-  const [importByIdsCategory, setImportByIdsCategory] = useState("其他");
-  const [importByIdsLoading, setImportByIdsLoading] = useState(false);
-  const [importByIdsResult, setImportByIdsResult] = useState<{ imported: number; skipped: number; failed: number; details?: { imported: Array<{ bot_id: string; name: string }>; skipped: Array<{ bot_id: string; reason: string }>; failed: Array<{ bot_id: string; reason: string }> } } | null>(null);
-  const [fetchBotInfoLoading, setFetchBotInfoLoading] = useState(false);
-  const [cozeBots, setCozeBots] = useState<Array<{ bot_id: string; bot_name: string; description: string; icon_url: string; already_imported: boolean; selected?: boolean; category?: string }>>([]);
-  const [importLoading, setImportLoading] = useState(false);
-  const [importResult, setImportResult] = useState<{ imported: number; skipped: number } | null>(null);
   const [newUser, setNewUser] = useState({ phone: "", email: "", emailVerificationCode: "", password: "", displayName: "", role: "student", credits: 0, allowedCategories: [] as string[] });
   const [memberSecurityDialog, setMemberSecurityDialog] = useState<{
     kind: "identity_change" | "password_reset";
@@ -3913,13 +1431,16 @@ export default function AdminPage() {
   }, [activeTab, walletRateVersion, settingsBaseline.credits_per_yuan]);
   const walletBusyRef = useRef(false);
   const usersRequestSequenceRef = useRef(0);
+  const usersRequest = useRef<AbortController | null>(null);
+  const categoryRequest = useRef<AbortController | null>(null);
+  const modelRequest = useRef<AbortController | null>(null);
   const memberWorkspaceRef = useRef<HTMLDivElement | null>(null);
   const memberListViewSnapshotRef = useRef<MemberListViewSnapshot | null>(null);
   const adminUserDeleteVerificationRef = useRef<AdminUserDeleteVerification | null>(null);
   const deletingUserIdsRef = useRef(new Set<string>());
   const [deletingUserIds, setDeletingUserIds] = useState<string[]>([]);
   const [pendingWalletAttempts, setPendingWalletAttempts] = useState<PendingAdminWalletAttempt[]>([]);
-  const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [message, setMessage] = useState<{ type: "success" | "error"; text: string; temporary?: boolean } | null>(null);
   useEffect(() => {
     const restore = () => {
       try { setPendingWalletAttempts(readPendingAdminWalletAttempts(userInfo?.id || "")); }
@@ -3935,11 +1456,11 @@ export default function AdminPage() {
   useEffect(() => {
     if (sensitiveUnlocked) return;
     usersRequestSequenceRef.current += 1;
-    memberDossierRequestRef.current?.abort();
-    memberDossierRequestRef.current = null;
+    usersRequest.current?.abort();
+    categoryRequest.current?.abort();
+    modelRequest.current?.abort();
+    setLlmModels([]);
     setViewingUserTransactions(null);
-    setTransactionData(null);
-    setMemberLifecycle(null);
     setWalletReview(null);
     agentsRequestSequenceRef.current += 1;
     agentsAbortControllerRef.current?.abort();
@@ -3952,6 +1473,11 @@ export default function AdminPage() {
     opPasswordAbortControllerRef.current = null;
     // A step-up lock or expiry must remove every value previously returned by
     // /api/settings/admin, including unknown keys added by a newer server.
+    settingsRead.current += 1;
+    settingsFlight.current = null;
+    settingEdits.current.clear();
+    setThemePushing(false);
+    setSettingsSaving(false);
     setSettings(createDefaultPlatformSettings());
     setSettingsBaseline(createDefaultPlatformSettings());
     setScopeReadStatus({});
@@ -3966,8 +1492,6 @@ export default function AdminPage() {
     setViewingAgentPrompt(null);
     closeAgentEditor();
     setShowAddAgent(false);
-    setShowImportCoze(false);
-    setShowImportByIds(false);
     setShowVideoModelDialog(false);
     setEditingVideoModel(null);
     setNewAgent((current) => ({
@@ -3988,11 +1512,25 @@ export default function AdminPage() {
     setOpPasswordLoading(false);
   }, [sensitiveUnlocked]);
   useEffect(() => () => {
+    usersRequest.current?.abort();
+    categoryRequest.current?.abort();
+    modelRequest.current?.abort();
     agentsAbortControllerRef.current?.abort();
     trashedAgentsAbortControllerRef.current?.abort();
     opPasswordAbortControllerRef.current?.abort();
   }, []);
-  const [categories, setCategories] = useState<AdminAgentCategory[]>([]);
+  const [categoryRead, setCategoryRead] = useState<{ internal: boolean; rows: AdminAgentCategory[] }>();
+  const { categories, displayCounts } = useMemo(() => {
+    const counts = new Map<string, number>();
+    const displayCounts = new Map<string, number>();
+    for (const agent of agents) {
+      const key = displayCategory(agent);
+      counts.set(agent.category, (counts.get(agent.category) ?? 0) + 1);
+      displayCounts.set(key, (displayCounts.get(key) ?? 0) + 1);
+    }
+    const rows = categoryRead?.internal === canViewInternalTools ? categoryRead.rows : [];
+    return { categories: rows.map(row => ({ ...row, agent_count: counts.get(row.name) ?? 0 })), displayCounts };
+  }, [agents, categoryRead, canViewInternalTools]);
   // 动态分类列表：优先用API返回的分类，兜底用FALLBACK_CATEGORIES
   const categoryOptions = categories.length > 0 ? categories.map(c => c.name) : FALLBACK_CATEGORIES;
   const [llmModels, setLlmModels] = useState<Array<{
@@ -4050,8 +1588,6 @@ export default function AdminPage() {
   const [categorySortSaving, setCategorySortSaving] = useState(false);
   const [categoryCreating, setCategoryCreating] = useState(false);
   const [pendingAgentSortOrders, setPendingAgentSortOrders] = useState<Record<string, number>>({});
-  const [showImportCoding, setShowImportCoding] = useState(false);
-  const [importCodingText, setImportCodingText] = useState("");
   // 拖拽分类迁移状态
   const [draggedAgentId, setDraggedAgentId] = useState<string | null>(null);
   const [dragOverCategoryId, setDragOverCategoryId] = useState<string | null>(null);
@@ -4134,10 +1670,6 @@ export default function AdminPage() {
       setActionConfirmBusy(false);
     }
   };
-  const [importCodingCategory, setImportCodingCategory] = useState("其他");
-  const [importCodingLoading, setImportCodingLoading] = useState(false);
-  const [importCodingResult, setImportCodingResult] = useState<{ imported: number; skipped: number; failed: number; details?: { imported: Array<{ name: string; project_id: string }>; skipped: Array<{ name: string; reason: string }>; failed: Array<{ name: string; reason: string }> } } | null>(null);
-  const [importCodingParsed, setImportCodingParsed] = useState<Array<{ name: string; api_url: string; project_id: string; api_token: string; valid: boolean; error?: string }>>([]);
   const [migrateToCategory, setMigrateToCategory] = useState("");
   const [importCozeLoading, setImportCozeLoading] = useState(false);
   const [importCozeResult, setImportCozeResult] = useState<{ imported: number; updated: number; skipped: number; failed: number; total: number; details: Array<{ name: string; status: string; error?: string }> } | null>(null);
@@ -4219,7 +1751,7 @@ export default function AdminPage() {
     try {
       const response = await fetch("/api/admin/agents/batch-model", {
         method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
+        headers: authHeaders,
         body: JSON.stringify(batchModelPlan),
       });
       const body = await response.json().catch(() => ({})) as {
@@ -4471,6 +2003,9 @@ export default function AdminPage() {
   const loadUsers = useCallback(async ({ background = false } = {}): Promise<boolean> => {
     if (!token) return false;
     const requestSequence = ++usersRequestSequenceRef.current;
+    usersRequest.current?.abort();
+    const controller = new AbortController();
+    usersRequest.current = controller;
     if (!background) setMemberDirectoryState("loading");
     try {
       // Complete directory shared by the member list and the account selectors.
@@ -4482,11 +2017,11 @@ export default function AdminPage() {
         if (page > 1) params.set("page", String(page));
         const res = await fetch(`/api/admin/users?${params}`, {
           headers: { Authorization: `Bearer ${token}` },
-          cache: "no-store",
+          cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
         });
         if (!res.ok) throw new Error("MEMBER_DIRECTORY_UNAVAILABLE");
         const data = await res.json();
-        if (requestSequence !== usersRequestSequenceRef.current || (canViewBilling && !sensitiveUnlockedRef.current)) return false;
+        if (controller.signal.aborted || requestSequence !== usersRequestSequenceRef.current || (canViewBilling && !sensitiveUnlockedRef.current)) return false;
         if (!Number.isInteger(data.totalCount) || data.totalCount < 0 || !Array.isArray(data.users)
           || (total !== undefined && data.totalCount !== total)) {
           throw new Error("MEMBER_DIRECTORY_INCOMPLETE");
@@ -4504,8 +2039,10 @@ export default function AdminPage() {
       setMemberDirectoryState("ready");
       return true;
     } catch {
-      if (requestSequence === usersRequestSequenceRef.current) setMemberDirectoryState("unavailable");
+      if (!controller.signal.aborted && requestSequence === usersRequestSequenceRef.current) setMemberDirectoryState("unavailable");
       return false;
+    } finally {
+      if (usersRequest.current === controller) usersRequest.current = null;
     }
   }, [token, canViewBilling]);
 
@@ -4759,7 +2296,7 @@ export default function AdminPage() {
     if (!canManageAgents || trashReadState !== "ready") return;
     await runAgentRowAction(agent.id, async () => {
     try {
-      const res = await fetch("/api/admin/agents/restore", { method: "POST", headers: { ...authHeaders, "Content-Type": "application/json" }, body: JSON.stringify(buildAgentMutationPayload(agent, {})) });
+      const res = await fetch("/api/admin/agents/restore", { method: "POST", headers: authHeaders, body: JSON.stringify(buildAgentMutationPayload(agent, {})) });
       const data = await res.json();
       if (res.ok) { showSuccessAndSync("已恢复"); loadAgents(); loadTrashedAgents(); }
       else if (res.status === 409) { showMessage("error", "该智能体已在另一端更新，请刷新回收站后重试。"); loadTrashedAgents(); }
@@ -4788,38 +2325,39 @@ export default function AdminPage() {
   };
 
   const loadCategories = useCallback(async () => {
+    categoryRequest.current?.abort();
+    const controller = new AbortController();
+    categoryRequest.current = controller;
     try {
       const query = canViewInternalTools ? "?include_internal=1" : "";
-      const res = await fetch(`/api/admin/categories${query}`, { headers: authHeaders });
-      if (res.ok) {
-        const data = await res.json();
-        const cats = data.categories || [];
-        // Enrich with agent counts
-        const agentCounts: Record<string, number> = {};
-        for (const a of agents) {
-          agentCounts[a.category] = (agentCounts[a.category] || 0) + 1;
-        }
-        const hydratedCategories: AdminAgentCategory[] = cats.map((c: AdminAgentCategory) => ({
-          ...c,
-          agent_count: agentCounts[c.name] || 0,
-        }));
-        setCategories(hydratedCategories);
-      }
-    } catch {/* */}
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+      const res = await fetch(`/api/admin/categories${query}`, { headers: authHeaders, signal: controller.signal });
+      const data = res.ok && await res.json();
+      if (controller.signal.aborted || (canViewInternalTools && !sensitiveUnlockedRef.current)) return;
+      if (Array.isArray(data?.categories)) setCategoryRead({ internal: canViewInternalTools, rows: data.categories });
+      else setMessage({ type: "error", text: "分类列表暂时无法读取，请重试。" });
+    } catch {
+      if (!controller.signal.aborted) setMessage({ type: "error", text: "分类列表暂时无法读取，请重试。" });
+    } finally {
+      if (categoryRequest.current === controller) categoryRequest.current = null;
+    }
   }, [authHeaders, canViewInternalTools]);
 
-  // 加载 LLM 模型预设列表
   const loadLlmModels = useCallback(async () => {
+    if (!canManageAgentConfiguration || !sensitiveUnlockedRef.current || modelRequest.current) return;
+    const controller = new AbortController();
+    modelRequest.current = controller;
     try {
-      const res = await fetch("/api/llm-models?admin=1", { headers: authHeaders });
-      if (res.ok) {
-        const data = await res.json();
-        setLlmModels(data.models || []);
-      }
-    } catch {/* */}
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authHeaders]);
+      const res = await fetch("/api/llm-models?admin=1", { headers: authHeaders, signal: controller.signal });
+      const data = res.ok && await res.json();
+      if (controller.signal.aborted || !sensitiveUnlockedRef.current) return;
+      if (!Array.isArray(data?.models)) throw new Error("MODEL_LIST_UNAVAILABLE");
+      setLlmModels(data.models);
+    } catch {
+      if (!controller.signal.aborted) setMessage({ type: "error", text: "模型列表暂时无法读取，请重试。" });
+    } finally {
+      if (modelRequest.current === controller) modelRequest.current = null;
+    }
+  }, [authHeaders, canManageAgentConfiguration]);
 
   const loadDrawingModels = useCallback(async () => {
     if (!token || !canManageModelSettings) return;
@@ -4851,108 +2389,14 @@ export default function AdminPage() {
     if (activeTab === "general") void loadDrawingModels();
   }, [activeTab, loadDrawingModels]);
 
-  // Sync agent counts when agents change
-  useEffect(() => {
-    setCategories((prev) => {
-      if (prev.length === 0) return prev;
-      const agentCounts: Record<string, number> = {};
-      for (const a of agents) {
-        agentCounts[a.category] = (agentCounts[a.category] || 0) + 1;
-      }
-      return prev.map((c) => ({ ...c, agent_count: agentCounts[c.name] || 0 }));
-    });
-  }, [agents]);
-
-  // Fetch Coze bots for batch import
-  const handleFetchCozeBots = async () => {
-    setImportLoading(true);
-    setImportResult(null);
-    try {
-      const res = await fetch("/api/admin/agents/import", { headers: authHeaders });
-      if (res.ok) {
-        const data = await res.json();
-        setCozeBots((data.bots || []).map((b: { bot_id: string; bot_name: string; description: string; icon_url: string; already_imported: boolean }) => ({
-          ...b,
-          selected: !b.already_imported,
-          category: "其他",
-        })));
-        setShowImportCoze(true);
-      } else {
-        const data = await res.json();
-        alert(data.error || "获取智能体列表失败，请先在平台设置中配置连接");
-      }
-    } catch {
-      alert("网络错误，无法连接到智能体平台");
-    } finally {
-      setImportLoading(false);
-    }
-  };
-
-  // Batch import selected Coze bots
-  const handleImportCozeBots = async () => {
-    const selectedBots = cozeBots.filter((b) => b.selected && !b.already_imported);
-    if (selectedBots.length === 0) {
-      alert("请选择要导入的智能体");
-      return;
-    }
-    setImportLoading(true);
-    try {
-      const res = await fetch("/api/admin/agents/import", {
-        method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          bots: selectedBots.map((b) => ({
-            bot_id: b.bot_id,
-            name: b.bot_name,
-            description: b.description,
-            icon_url: b.icon_url,
-            category: b.category,
-          })),
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setImportResult({ imported: data.imported, skipped: data.skipped });
-        loadAgents();
-      } else {
-        const data = await res.json();
-        alert(data.error || "导入失败");
-      }
-    } catch {
-      alert("网络错误");
-    } finally {
-      setImportLoading(false);
-    }
-  };
-
-  // Toggle bot selection
-  const toggleBotSelection = (botId: string) => {
-    setCozeBots((prev) =>
-      prev.map((b) => (b.bot_id === botId ? { ...b, selected: !b.selected } : b))
-    );
-  };
-
-  // Set category for a bot
-  const setBotCategory = (botId: string, category: string) => {
-    setCozeBots((prev) =>
-      prev.map((b) => (b.bot_id === botId ? { ...b, category } : b))
-    );
-  };
-
-  // Select/deselect all
-  const toggleSelectAll = () => {
-    const allSelected = cozeBots.filter((b) => !b.already_imported).every((b) => b.selected);
-    setCozeBots((prev) =>
-      prev.map((b) => (b.already_imported ? b : { ...b, selected: !allSelected }))
-    );
-  };
-
   const loadSettings = useCallback(async () => {
+    if (settingsFlight.current) return;
     const read = ++settingsRead.current;
+    const revisions = new Map(settingEdits.current);
     try {
       // 品牌外观本身是前台公开启动配置；只有拥有品牌权限的管理员页面才加载它。
       if (needsPublicAppearance) {
-        const response = await fetch("/api/settings/appearance", { headers: authHeaders, cache: "no-store" });
+        const response = await fetch("/api/settings/appearance", { headers: authHeaders, cache: "no-store", signal: AbortSignal.timeout(20_000) });
         if (response.ok) {
           const data = await response.json();
           if (read !== settingsRead.current) return;
@@ -4978,7 +2422,7 @@ export default function AdminPage() {
       }));
       const responses = await Promise.allSettled(pageSettingScopes.map(async (scope) => {
         const response = await fetch(`/api/settings/admin?scope=${scope}`, {
-          headers: authHeaders,
+          headers: authHeaders, signal: AbortSignal.timeout(20_000),
           cache: "no-store",
         });
         if (!response.ok) return null;
@@ -4992,6 +2436,7 @@ export default function AdminPage() {
         return { scope, settings: scopedSettings };
       }));
       if (read !== settingsRead.current || !sensitiveUnlockedRef.current) return;
+      const newer = editedSince<PlatformSettings>(revisions, settingEdits.current);
       const loaded = responses.flatMap(result => result.status === "fulfilled" && result.value ? [result.value] : []);
       const scopedSettings = Object.assign({}, ...loaded.map(result => result.settings));
       const loadedScopes = new Set(loaded.map((result) => result.scope));
@@ -5002,12 +2447,11 @@ export default function AdminPage() {
       if (pageSettingScopes.includes("brand")) setLayoutRead(loaded.some(result => result.scope === "brand") ? "ready" : "error");
       setSettings((prev) => {
         const theme = normalizeTheme(scopedSettings.theme || prev.theme);
-        const nextSettings = {
-          ...prev,
+        const nextSettings = mergeSettingsReply<PlatformSettings>(prev, {
           ...scopedSettings,
           theme,
           theme_mode: normalizePlatformThemeMode(theme, scopedSettings.theme_mode || prev.theme_mode),
-        };
+        }, newer);
         if (grantedPermissionKeys.has("brand.settings.manage")) applyThemeColorSettings(nextSettings);
         return nextSettings;
       });
@@ -5020,7 +2464,11 @@ export default function AdminPage() {
           theme_mode: normalizePlatformThemeMode(theme, scopedSettings.theme_mode || prev.theme_mode),
         };
       });
-    } catch {/* */}
+    } catch {
+      if (read !== settingsRead.current || !sensitiveUnlockedRef.current) return;
+      if (needsPublicAppearance) setLayoutRead("error");
+      setScopeReadStatus(current => ({...current, ...Object.fromEntries(pageSettingScopes.map(scope => [scope, "error"]))}));
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, sensitiveUnlocked, token, pageSettingScopes, needsPublicAppearance]);
 
@@ -5089,7 +2537,7 @@ export default function AdminPage() {
       opPasswordAbortControllerRef.current = controller;
       const res = await fetch("/api/settings/operation-password", {
         method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
+        headers: authHeaders,
         body: JSON.stringify(body),
         signal: controller.signal,
       });
@@ -5153,7 +2601,7 @@ export default function AdminPage() {
     try {
       const res = await fetch("/api/admin/video-test", {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders },
+        headers: authHeaders,
         body: JSON.stringify({ modelId }),
       });
       const data = await res.json();
@@ -5235,7 +2683,7 @@ export default function AdminPage() {
         const isNew = !videoModelsList.find(m => m.id === model.id);
         const res = await fetch("/api/admin/video-models", {
           method: isNew ? "POST" : "PUT",
-          headers: { "Content-Type": "application/json", ...authHeaders },
+          headers: authHeaders,
           body: JSON.stringify(model),
         });
         if (!res.ok) { const data = await res.json().catch(() => ({})); errorMsg += `保存${model.name || model.id}失败: ${data.error || "未知错误"}\n`; }
@@ -5261,7 +2709,7 @@ export default function AdminPage() {
         // 编辑：直接调用后端PUT
         const res = await fetch("/api/admin/video-models", {
           method: "PUT",
-          headers: { "Content-Type": "application/json", ...authHeaders },
+          headers: authHeaders,
           body: JSON.stringify(model),
         });
         if (!res.ok) {
@@ -5275,7 +2723,7 @@ export default function AdminPage() {
         // 新增：直接调用后端POST
         const res = await fetch("/api/admin/video-models", {
           method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders },
+          headers: authHeaders,
           body: JSON.stringify(model),
         });
         if (!res.ok) {
@@ -5314,32 +2762,56 @@ export default function AdminPage() {
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
+  // Only the panels with a directory, member picker or focused member need the full roster.
+  const panelReady = !!userInfo && visibleAdminTabSet.has(activeTab);
+  const needsMembers = panelReady && canViewMembers && (
+    ["users", "credits", "cami", "offline-payments", "benefit-packages"].includes(activeTab)
+    || (!!memberContextId && (activeTab === "invitations" || activeTab === "login-logs"))
+  );
+  const needsAgents = panelReady && activeTab === "agents" && grantedPermissionKeys.has("agents.view");
+  const needsCategories = panelReady && grantedPermissionKeys.has("agents.view") &&
+    (needsAgents || activeTab === "aiweb-import" || (activeTab === "users" && (userSubTab === "consumption" || userSubTab === "recharge")));
+
   useEffect(() => {
-    if (!userInfo || !adminAccess) return;
-    const permissions = new Set(adminAccess.access.permissionKeys);
-    if (permissions.has("members.view")) void loadUsers();
-    if (permissions.has("agents.view")) {
-      void loadAgents();
-      void loadCategories();
-    }
+    if (!needsMembers) return;
+    void loadUsers();
+    const interval = setInterval(() => {
+      if (!usersRequest.current) void loadUsers({ background: true });
+    }, 10 * 60 * 1000);
+    return () => {
+      clearInterval(interval);
+      usersRequest.current?.abort();
+    };
+  }, [needsMembers, loadUsers, sensitiveUnlocked]);
+  useEffect(() => {
+    if (!needsCategories) return;
+    void loadCategories();
+    return () => categoryRequest.current?.abort();
+  }, [needsCategories, loadCategories, sensitiveUnlocked]);
+  useEffect(() => {
+    if (!needsAgents) return;
+    void loadAgents();
     if (canManageAgentConfiguration) {
       void loadLlmModels();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userInfo, adminAccess, canManageAgentConfiguration, loadUsers]);
+    return () => {
+      agentsAbortControllerRef.current?.abort();
+      modelRequest.current?.abort();
+      modelRequest.current = null;
+    };
+  }, [needsAgents, loadAgents, loadLlmModels, canManageAgentConfiguration, sensitiveUnlocked]);
 
   useEffect(() => {
+    // A confirmed section change drops only the previous draft. A failed
+    // read must not make another section's cached fields writable.
+    setScopeReadStatus({});
+    if (sensitiveUnlocked) {
+      setSettings(settingsBaseline);
+      settingEdits.current.clear();
+    }
     if (needsPublicAppearance || (pageSettingScopes.length > 0 && sensitiveUnlocked)) void loadSettings();
     return () => { settingsRead.current += 1; };
   }, [loadSettings, needsPublicAppearance, pageSettingScopes.length, sensitiveUnlocked]);
-
-  // 每10分钟自动刷新用户列表（同步余额等实时数据）
-  useEffect(() => {
-    if (!userInfo || !adminAccess?.access.permissionKeys.includes("members.view")) return;
-    const interval = setInterval(() => { loadUsers(); }, 10 * 60 * 1000);
-    return () => clearInterval(interval);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userInfo, adminAccess?.access.permissionKeys, loadUsers]);
 
   useEffect(() => {
     if ((userSubTab === "recharge" || userSubTab === "consumption") && !hasBillingViewPermission) {
@@ -5350,7 +2822,14 @@ export default function AdminPage() {
     }
   }, [hasBillingViewPermission, canViewMemberContent, userSubTab]);
 
-  const showMessage = (type: "success" | "error", text: string) => { setMessage({ type, text }); setTimeout(() => setMessage(null), 3000); };
+  const showMessage = useCallback((type: "success" | "error", text: string) => {
+    setMessage({ type, text, temporary: true });
+  }, []);
+  useEffect(() => {
+    if (!message?.temporary) return;
+    const timer = window.setTimeout(() => setMessage(current => current === message ? null : current), 3000);
+    return () => window.clearTimeout(timer);
+  }, [message]);
   const showSuccessAndSync = (text: string) => { showMessage("success", text); };
 
   const sendMemberVerificationCode = async (payload: {
@@ -6019,7 +3498,7 @@ export default function AdminPage() {
       if (!canEditPrompts) delete agentData.systemPrompt;
       const res = await fetch("/api/admin/agents", { method: "POST", headers: authHeaders, body: JSON.stringify(agentData) });
       const data = await res.json();
-      if (res.ok) { showSuccessAndSync(`智能体 ${newAgent.name} 创建成功`); setShowAddAgent(false); setAddShowAdvanced(false); setNewAgent({ name: "", description: "", avatar: "", category: "通用", source: "llm", botId: "", model: "deepseek-v4-flash", systemPrompt: "", costPerMessage: 10, sortOrder: 0, cozeCodingApiUrl: "", cozeCodingApiToken: "", cozeCodingProjectId: "", isActive: true, output_style: undefined, enable_think_tags: false, proxyUrl: "", deepThinkingType: 0, deductDeepThink: 1, maxContextRounds: 0, maxContextTokens: 0, maxReplyTokens: 16384, timeout: 300, enableWebSearch: false, temperature: undefined, response_format: undefined, token_billing_enabled: false, input_cost_per_million: undefined, output_cost_per_million: undefined, cached_cost_per_million: undefined, profit_margin: undefined, token_rounding_unit: 0, modelId: "", frequencyLimit: 50, imageParsing: "none", fileParsing: "none", guide_message: "" }); setAvatarPreview(""); setAddAgentSource("llm"); setAddPresetFields([]); setAddAgentCoverUrl(""); setAddAgentCoverPreview(""); setPendingAddAvatarKey(""); setPendingAddCoverKey(""); loadAgents(); }
+      if (res.ok) { showSuccessAndSync(data.publication?.production === "not-requested" ? `智能体 ${newAgent.name} 已在本地创建，尚未发布到正式站` : `智能体 ${newAgent.name} 创建成功`); setShowAddAgent(false); setAddShowAdvanced(false); setNewAgent({ name: "", description: "", avatar: "", category: "通用", source: "llm", botId: "", model: "deepseek-v4-flash", systemPrompt: "", costPerMessage: 10, sortOrder: 0, cozeCodingApiUrl: "", cozeCodingApiToken: "", cozeCodingProjectId: "", isActive: true, output_style: undefined, enable_think_tags: false, proxyUrl: "", deepThinkingType: 0, deductDeepThink: 1, maxContextRounds: 0, maxContextTokens: 0, maxReplyTokens: 16384, timeout: 300, enableWebSearch: false, temperature: undefined, response_format: undefined, token_billing_enabled: false, input_cost_per_million: undefined, output_cost_per_million: undefined, cached_cost_per_million: undefined, profit_margin: undefined, token_rounding_unit: 0, modelId: "", frequencyLimit: 50, imageParsing: "none", fileParsing: "none", guide_message: "" }); setAvatarPreview(""); setAddAgentSource("llm"); setAddPresetFields([]); setAddAgentCoverUrl(""); setAddAgentCoverPreview(""); setPendingAddAvatarKey(""); setPendingAddCoverKey(""); loadAgents(); }
       else { showMessage("error", data.error || "创建失败"); }
     } catch { showMessage("error", "未能确认新增结果，请先刷新列表核对。"); }
     finally { agentAddInFlight.current = false; setAgentAddBusy(false); }
@@ -6039,221 +3518,6 @@ export default function AdminPage() {
     setAddPresetFields([]);
     setAddAgentSource("llm");
     setAddShowAdvanced(false);
-  };
-
-  // Auto-fetch bot info from Coze when Bot ID is entered
-  const handleFetchBotInfo = async () => {
-    if (!newAgent.botId.trim()) {
-      showMessage("error", "请先输入 Bot ID");
-      return;
-    }
-    setFetchBotInfoLoading(true);
-    try {
-      const res = await fetch("/api/admin/agents/fetch-info", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders },
-        body: JSON.stringify({ bot_id: newAgent.botId.trim() }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setNewAgent({
-          ...newAgent,
-          name: data.name || newAgent.name,
-          description: data.description || newAgent.description,
-          avatar: data.icon_url || newAgent.avatar,
-        });
-        if (data.icon_url) setAvatarPreview(data.icon_url);
-        showMessage("success", `已获取：${data.name || "未知"}`);
-      } else {
-        showMessage("error", data.error || "获取失败，请检查 Bot ID 和 API 配置");
-      }
-    } catch {
-      showMessage("error", "网络错误，无法连接智能体平台");
-    } finally {
-      setFetchBotInfoLoading(false);
-    }
-  };
-
-  // Batch import by Bot IDs
-  const handleImportByIds = async () => {
-    // Extract Bot IDs from text: supports raw IDs, URLs, and "BotID|名称" format
-    const extractBotIds = (text: string): string[] => {
-      const ids = new Set<string>();
-      // Pattern 1: URL containing /bot/ followed by digits (code.coze.cn/w/xxx/bot/BOTID)
-      const botUrlPattern = /\/bot\/(\d+)/g;
-      let match;
-      while ((match = botUrlPattern.exec(text)) !== null) {
-        if (match[1]) ids.add(match[1]);
-      }
-      // Pattern 2: URL containing /p/ followed by digits (code.coze.cn/p/PROJECTID - 扣子编程项目)
-      const projectUrlPattern = /\/p\/(\d+)/g;
-      while ((match = projectUrlPattern.exec(text)) !== null) {
-        if (match[1]) ids.add(match[1]);
-      }
-      // Pattern 3: "BotID|名称" format or standalone numeric IDs
-      const parts = text.split(/[\n,;，；\s]+/);
-      for (const part of parts) {
-        const trimmed = part.trim();
-        if (!trimmed) continue;
-        // Skip URLs
-        if (trimmed.startsWith('http')) continue;
-        // Support "BotID|名称" format - extract the ID part
-        const pipeMatch = trimmed.match(/^(\d{5,})\|/);
-        if (pipeMatch && pipeMatch[1]) {
-          ids.add(pipeMatch[1]);
-        } else if (/^\d{10,}$/.test(trimmed) && !ids.has(trimmed)) {
-          ids.add(trimmed);
-        }
-      }
-      return Array.from(ids);
-    };
-
-    // Extract name mapping from "BotID|名称" format
-    const extractNameMap = (text: string): Map<string, string> => {
-      const nameMap = new Map<string, string>();
-      const parts = text.split(/[\n,;，；]+/);
-      for (const part of parts) {
-        const trimmed = part.trim();
-        const pipeMatch = trimmed.match(/^(\d{5,})\|(.+)$/);
-        if (pipeMatch && pipeMatch[1] && pipeMatch[2]) {
-          nameMap.set(pipeMatch[1], pipeMatch[2].trim());
-        }
-      }
-      return nameMap;
-    };
-
-    const ids = extractBotIds(importByIdsText);
-    if (ids.length === 0) {
-      showMessage("error", "未识别到 Bot ID，请粘贴智能体链接或输入 Bot ID");
-      return;
-    }
-    const nameMap = extractNameMap(importByIdsText);
-    // Convert nameMap to plain object for JSON serialization
-    const names: Record<string, string> = {};
-    nameMap.forEach((v, k) => { names[k] = v; });
-    
-    setImportByIdsLoading(true);
-    setImportByIdsResult(null);
-    try {
-      const res = await fetch("/api/admin/agents/import-by-ids", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders },
-        body: JSON.stringify({ bot_ids: ids, category: importByIdsCategory, names }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setImportByIdsResult(data);
-        if (data.imported > 0) {
-          showSuccessAndSync(`成功导入 ${data.imported} 个智能体`);
-          loadAgents();
-        }
-      } else {
-        showMessage("error", data.error || "导入失败");
-      }
-    } catch {
-      showMessage("error", "网络错误");
-    } finally {
-      setImportByIdsLoading(false);
-    }
-  };
-
-  // Parse curl snippets for Coze Coding import
-  const handleParseCodingCurls = () => {
-    const text = importCodingText.trim();
-    if (!text) { setImportCodingParsed([]); return; }
-
-    // Split by double newlines or "curl" commands to identify individual entries
-    const blocks = text.split(/\n\s*\n/).filter(b => b.trim());
-    // Also split if there are multiple curl commands
-    const curlBlocks: string[] = [];
-    for (const block of blocks) {
-      if (block.includes("curl")) {
-        // Might have multiple curl commands in one block
-        const parts = block.split(/(?=curl\s)/g).filter(p => p.trim());
-        curlBlocks.push(...parts);
-      } else {
-        curlBlocks.push(block);
-      }
-    }
-
-    const parsed = curlBlocks.map(block => {
-      // Extract URL
-      const urlMatch = block.match(/["']?(https?:\/\/[a-z0-9-]+\.coze\.site\/stream_run)["']?/i);
-      const apiUrl = urlMatch ? urlMatch[1] : "";
-
-      // Extract project_id
-      const projectIdMatch = block.match(/"project_id"\s*:\s*"?(\d{10,})"?/);
-      const projectId = projectIdMatch ? projectIdMatch[1] : "";
-
-      // Extract token
-      let apiToken = "";
-      const tokenMatch = block.match(/Authorization["']?\s*:\s*["']?\s*Bearer\s+([\w.\-]+)/i);
-      if (tokenMatch) {
-        apiToken = tokenMatch[1];
-      }
-      if (!apiToken) {
-        const jwtMatch = block.match(/(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/);
-        if (jwtMatch) apiToken = jwtMatch[1];
-      }
-
-      // Generate name from URL subdomain
-      const subdomain = apiUrl ? apiUrl.replace(/^https?:\/\//, '').split('.')[0] : "";
-      const name = subdomain ? `智能体-${subdomain}` : "未命名智能体";
-
-      const errors: string[] = [];
-      if (!apiUrl) errors.push("未找到 API 地址");
-      if (!projectId) errors.push("未找到 Project ID");
-      if (!apiToken) errors.push("未找到 Token");
-
-      return { name, api_url: apiUrl, project_id: projectId, api_token: apiToken, valid: errors.length === 0, error: errors.length > 0 ? errors.join("；") : undefined };
-    });
-
-    setImportCodingParsed(parsed);
-  };
-
-  // Update a parsed coding agent's name
-  const updateCodingParsedName = (index: number, name: string) => {
-    setImportCodingParsed(prev => prev.map((p, i) => i === index ? { ...p, name } : p));
-  };
-
-  // Batch import parsed coding agents
-  const handleImportCoding = async () => {
-    const validAgents = importCodingParsed.filter(p => p.valid);
-    if (validAgents.length === 0) {
-      showMessage("error", "没有可导入的智能体，请检查信息是否完整");
-      return;
-    }
-
-    setImportCodingLoading(true);
-    try {
-      const res = await fetch("/api/admin/agents/import-coding", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders },
-        body: JSON.stringify({
-          agents: validAgents.map(a => ({
-            name: a.name,
-            api_url: a.api_url,
-            project_id: a.project_id,
-            api_token: a.api_token,
-            category: importCodingCategory,
-          })),
-        }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setImportCodingResult(data);
-        if (data.imported > 0) {
-          showSuccessAndSync(`成功导入 ${data.imported} 个编程智能体`);
-          loadAgents();
-        }
-      } else {
-        showMessage("error", data.error || "导入失败");
-      }
-    } catch {
-      showMessage("error", "网络错误");
-    } finally {
-      setImportCodingLoading(false);
-    }
   };
 
   const uploadAgentImage = async (file: File, purpose: "avatar" | "cover") => {
@@ -6493,7 +3757,9 @@ export default function AdminPage() {
           originalImages.avatar !== editingAgent.avatar ? originalImages.avatar : "",
           originalImages.cover !== (editingAgent.cover_url || "") ? originalImages.cover : "",
         ].filter(Boolean);
-        showSuccessAndSync("智能体更新成功");
+        showSuccessAndSync(data.publication?.production === "not-requested"
+          ? "智能体已保存到本地，尚未发布到正式站"
+          : "智能体更新成功");
         setPendingEditAvatarKey("");
         setPendingEditCoverKey("");
         closeAgentEditor(saveSession);
@@ -6811,7 +4077,7 @@ export default function AdminPage() {
     setAgentSortSaving(true);
     try {
       const res = await fetch("/api/admin/agents/reorder", {
-        method: "PUT", headers: { ...authHeaders, "Content-Type": "application/json" },
+        method: "PUT", headers: authHeaders,
         body: JSON.stringify({ agents: entries }),
       });
       const data = await res.json().catch(() => ({}));
@@ -7019,100 +4285,6 @@ const handleDeleteCategory = async () => {
       () => { setCashTopupUserId(""); setCashTopupAmount(50); setCashNotifyUser(false); });
   };
 
-  const closeMemberDossier = () => {
-    memberDossierRequestRef.current?.abort();
-    memberDossierRequestRef.current = null;
-    setViewingUserTransactions(null);
-  };
-
-  const readMemberLifecycle = async (userId: string, signal: AbortSignal): Promise<NonNullable<typeof memberLifecycle>> => {
-    const response = await fetch(`/api/admin/users/lifecycle?userId=${encodeURIComponent(userId)}`, {
-      headers: authHeaders, cache: "no-store", signal,
-    });
-    const data = await response.json();
-    if (!response.ok || !Array.isArray(data.events) || typeof data.summary?.memberStatus !== "string") {
-      throw new Error("MEMBER_LIFECYCLE_UNAVAILABLE");
-    }
-    return { events: data.events, summary: data.summary };
-  };
-
-  const retryMemberLifecycle = async () => {
-    const signal = memberDossierRequestRef.current?.signal;
-    if (!viewingUserTransactions || !canViewBilling || !signal || signal.aborted || memberLifecycleRetrying) return;
-    setMemberLifecycleRetrying(true);
-    try {
-      const lifecycle = await readMemberLifecycle(viewingUserTransactions.id, signal);
-      if (!signal.aborted) setMemberLifecycle(lifecycle);
-    } catch {
-      if (!signal.aborted) setMemberLifecycle(null);
-    } finally {
-      if (!signal.aborted) setMemberLifecycleRetrying(false);
-    }
-  };
-
-  const loadUserTransactions = async (user: UserInfo) => {
-    memberDossierRequestRef.current?.abort();
-    const controller = new AbortController();
-    memberDossierRequestRef.current = controller;
-    const { signal } = controller;
-    setViewingUserTransactions(user);
-    setTransactionLoading(true);
-    setTransactionData(null);
-    setMemberUsageSummary(null);
-    setMemberLifecycle(null);
-    setMemberLifecycleRetrying(false);
-    setLoginLogs([]);
-    setTransactionTab(canViewBilling ? "lifecycle" : canViewMemberSecurity ? "login" : "all");
-    setTransactionFilter("all");
-    try {
-      const billingPromise = canViewBilling
-        ? fetch(`/api/admin/user-transactions?userId=${encodeURIComponent(user.id)}`, { headers: authHeaders, signal })
-        : Promise.resolve(null);
-      const loginPromise = canViewMemberSecurity
-        ? fetch(`/api/admin/login-logs?userId=${encodeURIComponent(user.id)}&pageSize=50`, { headers: authHeaders, signal })
-        : Promise.resolve(null);
-      const lifecyclePromise = canViewBilling
-        ? readMemberLifecycle(user.id, signal)
-        : Promise.resolve(null);
-      const chatPromise = canViewMemberContent
-        ? fetch(`/api/admin/user-chats?user_id=${encodeURIComponent(user.id)}&pageSize=1`, { headers: authHeaders, signal })
-        : Promise.resolve(null);
-      const [billingResult, loginResult, chatResult, lifecycleResult] = await Promise.allSettled([
-        billingPromise,
-        loginPromise,
-        chatPromise,
-        lifecyclePromise,
-      ]);
-      if (signal.aborted) return;
-      const billingResponse = billingResult.status === "fulfilled" ? billingResult.value : null;
-      const loginResponse = loginResult.status === "fulfilled" ? loginResult.value : null;
-      const chatResponse = chatResult.status === "fulfilled" ? chatResult.value : null;
-      const [billingData, loginData, chatData] = await Promise.all([
-        billingResponse?.json().catch(() => ({})) || Promise.resolve({}),
-        loginResponse?.json().catch(() => ({})) || Promise.resolve({}),
-        chatResponse?.json().catch(() => ({})) || Promise.resolve({}),
-      ]);
-      if (signal.aborted) return;
-      if (canViewBilling && (!billingResponse?.ok || !billingData.success)) {
-        showMessage("error", billingData.error || "资金档案加载失败");
-      }
-      const nextTransactionData = billingResponse?.ok && billingData.success
-        ? billingData.data
-        : { summary: {}, transactions: [], revenueSummary: {}, revenueRecords: [], videoRecords: [], dailyStats: [], paymentOrders: [] };
-      setTransactionData(nextTransactionData);
-      setLoginLogs(loginResponse?.ok ? (loginData.logs || loginData.data || []) : []);
-      setMemberUsageSummary({
-        login: loginResponse?.ok ? (loginData.summary || { total: 0, success: 0, failed: 0, today: 0 }) : { total: 0, success: 0, failed: 0, today: 0 },
-        conversationCount: chatResponse?.ok ? Number(chatData.total || 0) : 0,
-      });
-      setMemberLifecycle(lifecycleResult.status === "fulfilled" ? lifecycleResult.value : null);
-    } catch {
-      if (!signal.aborted) showMessage("error", "档案读取失败，请重试");
-    } finally {
-      if (!signal.aborted) setTransactionLoading(false);
-    }
-  };
-
   const exportMemberReconciliation = async (user: UserInfo) => {
     if (!canExportBilling) {
       if (hasBillingExportPermission) setUnlockDialogRequested(true);
@@ -7128,27 +4300,6 @@ const handleDeleteCategory = async () => {
       showMessage("error", error instanceof Error ? error.message : "会员充值对账下载失败");
     } finally {
       setMemberExportingId("");
-    }
-  };
-
-  // 加载用户登录日志
-  const loadLoginLogs = async (userId: string) => {
-    if (!canViewMemberSecurity) return;
-    setLoginLogsLoading(true);
-    try {
-      const res = await fetch(`/api/admin/login-logs?userId=${userId}&pageSize=50`, { headers: authHeaders });
-      const data = await res.json();
-      if (res.ok) {
-        setLoginLogs(data.logs || data.data || []);
-        setMemberUsageSummary((current) => ({
-          login: data.summary || { total: 0, success: 0, failed: 0, today: 0 },
-          conversationCount: current?.conversationCount || 0,
-        }));
-      }
-    } catch {
-      // 静默失败
-    } finally {
-      setLoginLogsLoading(false);
     }
   };
 
@@ -7168,6 +4319,7 @@ const handleDeleteCategory = async () => {
       showMessage("error", "保存前需要读取当前配置。请先重新读取再试。");
       return false;
     }
+    if (settingsFlight.current) return false;
     const sourceSettings = settings;
     const theme = normalizeTheme(sourceSettings.theme);
     const s = {
@@ -7180,11 +4332,17 @@ const handleDeleteCategory = async () => {
         .map((key) => [key, s[key]])
         .filter((entry): entry is [string, string] => typeof entry[1] === "string"),
     );
+    const flight = Symbol(scope);
+    const read = settingsRead.current;
+    const revisions = new Map(settingEdits.current);
+    settingsFlight.current = flight;
+    const isCurrent = () => settingsFlight.current === flight && sensitiveUnlockedRef.current && read === settingsRead.current;
     setSettingsSaving(true);
     try {
       const res = await fetch(`/api/settings/admin?scope=${scope}`, {
         method: "POST",
         headers: authHeaders,
+        signal: AbortSignal.timeout(20_000),
         body: JSON.stringify(scopedPayload),
       });
       const receipt = await res.json().catch(() => ({})) as {
@@ -7193,6 +4351,7 @@ const handleDeleteCategory = async () => {
         verification?: string;
         error?: string;
       };
+      if (!isCurrent()) return false;
       if (res.ok) {
         const verifiedKeys = new Set(Array.isArray(receipt.verifiedKeys) ? receipt.verifiedKeys : []);
         const expectedVerifiedKeys = Object.entries(scopedPayload)
@@ -7209,8 +4368,9 @@ const handleDeleteCategory = async () => {
           return false;
         }
         if (fieldKeys.includes("page_layout")) {
-          const publishedResponse = await fetch("/api/settings/layout", { cache: "no-store" });
+          const publishedResponse = await fetch("/api/settings/layout", { cache: "no-store", signal: AbortSignal.timeout(20_000) });
           const published = await publishedResponse.json().catch(() => ({}));
+          if (!isCurrent()) return false;
           const expected = readMarketplaceLayout(s.page_layout, s.card_layout);
           if (!publishedResponse.ok || !published.layout || JSON.stringify(readMarketplaceLayout(published.layout)) !== JSON.stringify(expected)) {
             showMessage("error", "布局保存已提交，但会员端读回尚未确认。请重新读取当前布局后核对。");
@@ -7219,44 +4379,13 @@ const handleDeleteCategory = async () => {
           invalidateClientBootstrapLayout();
           announceMarketplaceLayout();
         }
-        const savedFieldValues = Object.fromEntries(fieldKeys.map((key) => [
-          key,
-          ADMIN_SECRET_SETTING_FIELDS.has(key) ? "" : s[key],
-        ])) as Partial<PlatformSettings>;
-        setSettings((current) => ({
-          ...current,
-          ...savedFieldValues,
-          ...(scope === "integrations" ? {
-            ...(fieldKeys.includes("coze_api_token") ? {
-              coze_api_token: "",
-              coze_api_token_configured: Boolean(s.coze_api_token.trim()) || current.coze_api_token_configured,
-            } : {}),
-            ...(fieldKeys.includes("coze_coding_api_token") ? {
-              coze_coding_api_token: "",
-              coze_coding_api_token_configured: Boolean(s.coze_coding_api_token.trim()) || current.coze_coding_api_token_configured,
-            } : {}),
-            ...(fieldKeys.includes("extract_api_token") ? {
-              extract_api_token: "",
-              extract_api_token_configured: Boolean(s.extract_api_token.trim()) || current.extract_api_token_configured,
-            } : {}),
-            ...(fieldKeys.includes("email_smtp_pass") ? {
-              email_smtp_pass: "",
-              email_smtp_pass_configured: Boolean(s.email_smtp_pass.trim()) || current.email_smtp_pass_configured,
-            } : {}),
-          } : {}),
-          ...(scope === "models" ? {
-            ...(fieldKeys.includes("cover_workflow_token") ? {
-              cover_workflow_token: "",
-              cover_workflow_token_configured: Boolean(s.cover_workflow_token.trim()) || current.cover_workflow_token_configured,
-            } : {}),
-            ...(fieldKeys.includes("thinking_model_api_key") ? {
-              thinking_model_api_key: "",
-              thinking_model_api_key_configured: Boolean(s.thinking_model_api_key.trim()) || current.thinking_model_api_key_configured,
-            } : {}),
-          } : {}),
-        }));
+        const savedFieldValues = verifiedSettingsPatch<PlatformSettings>(scopedPayload, ADMIN_SECRET_SETTING_FIELDS, verifiedKeys);
+        const newer = editedSince<PlatformSettings>(revisions, settingEdits.current);
+        setSettings(current => mergeSettingsReply(current, savedFieldValues, newer));
         setSettingsBaseline((current) => ({ ...current, ...savedFieldValues }));
-        if (showSuccess) showSuccessAndSync(fieldKeys.includes("page_layout")
+        if (fieldKeys.some(key => newer.has(key))) {
+          showMessage("success", "上次提交已保存，后续修改还未保存。");
+        } else if (showSuccess) showSuccessAndSync(fieldKeys.includes("page_layout")
           ? "布局已保存并与会员端配置核对一致"
           : "设置已保存，并已完成数据库读回确认");
         return true;
@@ -7265,10 +4394,14 @@ const handleDeleteCategory = async () => {
         return false;
       }
     } catch {
-      showMessage("error", "保存失败");
+      if (isCurrent()) showMessage("error", "未能确认保存结果，请重新读取并核对。");
       return false;
+    } finally {
+      if (settingsFlight.current === flight) {
+        settingsFlight.current = null;
+        setSettingsSaving(false);
+      }
     }
-    finally { setSettingsSaving(false); }
   };
 
   const pushDefaultTheme = async () => {
@@ -7281,15 +4414,22 @@ const handleDeleteCategory = async () => {
       return;
     }
     if (!window.confirm(`将「${themeName}」发布为前台默认主题？已有有效个人选择的会员继续使用个人主题。`)) return;
+    if (settingsFlight.current || !sensitiveUnlockedRef.current) return;
+    const flight = Symbol("theme");
+    const read = settingsRead.current;
+    settingsFlight.current = flight;
+    const isCurrent = () => settingsFlight.current === flight && sensitiveUnlockedRef.current && read === settingsRead.current;
     setThemePushing(true);
     try {
       const res = await fetch("/api/settings/admin?scope=brand", {
         method: "POST",
         headers: { ...authHeaders, "Idempotency-Key": crypto.randomUUID() },
         cache: "no-store",
+        signal: AbortSignal.timeout(20_000),
         body: JSON.stringify({ theme, theme_mode: themeMode }),
       });
       const data = await res.json().catch(() => ({}));
+      if (!isCurrent()) return;
       if (!res.ok) {
         showMessage("error", data.error || "默认主题推送失败");
         return;
@@ -7304,9 +4444,10 @@ const handleDeleteCategory = async () => {
 
       const publicResponse = await fetch(`/api/settings/appearance?published_at=${encodeURIComponent(data.publishedAt || "")}`, {
         cache: "no-store",
-        headers: { "Cache-Control": "no-cache" },
+        headers: { "Cache-Control": "no-cache" }, signal: AbortSignal.timeout(20_000),
       });
       const publicAppearance = await publicResponse.json().catch(() => ({}));
+      if (!isCurrent()) return;
       const publicTheme = publicAppearance.settings?.theme;
       const publicMode = normalizeThemeModePreference(publicAppearance.settings?.theme_mode);
       if (
@@ -7330,17 +4471,20 @@ const handleDeleteCategory = async () => {
       window.dispatchEvent(new Event("theme-updated"));
       showSuccessAndSync(`“${themeName}”已发布并通过全站读回校验`);
     } catch {
-      showMessage("error", "默认主题推送失败");
+      if (isCurrent()) showMessage("error", "未能确认主题发布结果，请重新读取当前主题。");
     } finally {
-      setThemePushing(false);
+      if (settingsFlight.current === flight) {
+        settingsFlight.current = null;
+        setThemePushing(false);
+      }
     }
   };
   const updateSetting = (key: keyof PlatformSettings, value: string) => {
-    setSettings({ ...settings, [key]: value });
+    settingEdits.current.set(key, (settingEdits.current.get(key) ?? 0) + 1);
+    setSettings(current => ({ ...current, [key]: value }));
   };
 
   const activeTabAllowed = visibleAdminTabSet.has(activeTab);
-  const currentModule = ADMIN_PRIMARY_NAVIGATION.find(module => module.tabs.includes(activeTab));
   const currentSectionIndex = currentModule ? ADMIN_NAV_SECTIONS.findIndex(section => section.roots.includes(currentModule.root)) : -1;
   const currentPageName = activeTab === "workspace-models"
     ? WORKSPACE_PROJECT_NAVIGATION.find(project => project.id === workspaceProject)?.label
@@ -7368,7 +4512,7 @@ const handleDeleteCategory = async () => {
         data-theme="soft-white"
         data-mode="light"
       >
-        <div className="text-[var(--muted-foreground)]">加载中...</div>
+        <div className="w-full max-w-md px-5"><AdminPanelLoading /></div>
       </div>
     );
   }
@@ -7508,17 +4652,17 @@ const handleDeleteCategory = async () => {
                       const selected = allowedTabs.includes(activeTab);
                       const workspace = module.root === "workspace-models";
                       const collapsible = workspace || allowedTabs.length > 1;
-                      const expanded = collapsible && (moduleExpandOverride[module.root] ?? selected);
+                      const expanded = collapsible && branches.open.has(module.root);
                       const groupId = "admin-branch-" + module.root;
                       return (
                         <div key={module.root}>
                           <button type="button" className={layoutStyles.primary}
                             onClick={() => {
-                              if (!selected || !collapsible) {
+                              if (!collapsible || (!selected && !expanded)) {
                                 if (workspace) openWorkspaceProject(workspaceProject);
                                 else openAdminTab(targetTab);
                               }
-                              if (collapsible) setModuleExpandOverride(current => ({ ...current, [module.root]: !selected || !expanded }));
+                              if (collapsible) branches.toggle(module.root);
                             }}
                             aria-expanded={collapsible ? expanded : undefined}
                             aria-controls={expanded ? groupId : undefined}
@@ -7583,8 +4727,8 @@ const handleDeleteCategory = async () => {
             </div>
           </section>
         ) : (
-          <>
-        {activeTab === "operating-dashboard" && token && <OperatingDashboard key={currentUserId} token={token} deliveryAllowed={grantedPermissionKeys.has("logs.view")} financeAllowed={hasBillingViewPermission} unlocked={sensitiveUnlocked} onUnlock={() => setUnlockDialogRequested(true)} />}
+          <AdminPanel tab={activeTab} title={currentPageName || currentModule?.title || "管理后台"} project={activeTab === "workspace-models" ? workspaceProject : undefined}>
+        {activeTab === "operating-dashboard" && token && <OperatingDashboard key={currentUserId} token={token} openModelPool={hasModelSettingsPermission && visibleAdminTabSet.has("models") ? () => openAdminTab("models") : undefined} deliveryAllowed={grantedPermissionKeys.has("logs.view")} financeAllowed={hasBillingViewPermission} unlocked={sensitiveUnlocked} onUnlock={() => setUnlockDialogRequested(true)} />}
         {activeTab === "super-admin" && token && adminAccess && (
           <SuperAdminGovernancePanel
             token={token}
@@ -7612,10 +4756,10 @@ const handleDeleteCategory = async () => {
             <div className={layoutStyles.agentFilters}>
               <h2 title="按应用广场展示分类筛选。调整分类归属和权限请打开分类管理。">前台展示分类</h2>
               <div className="flex flex-wrap gap-1.5">
-                {[BIP_CATEGORY, ...TASK_CATEGORIES.map((category) => category.key), ...new Set(agents.map((agent) => displayCategory(agent)).filter((key) => key !== BIP_CATEGORY && !TASK_CATEGORIES.some((category) => category.key === key)))].map((key) => (
+                {[BIP_CATEGORY, ...TASK_CATEGORIES.map((category) => category.key), ...Array.from(displayCounts.keys()).filter((key) => key !== BIP_CATEGORY && !TASK_CATEGORIES.some((category) => category.key === key))].map((key) => (
                   <button key={key} type="button" aria-pressed={selectedDisplayCategory === key} onClick={() => { setSelectedCategoryId(null); setSelectedDisplayCategory((current) => current === key ? null : key); }}
                     className={`rounded-md border px-2.5 py-1.5 text-xs ${selectedDisplayCategory === key ? "border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--primary)]" : "border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]"}`}>
-                    {adminDisplayCategoryLabel(key)} <span className="text-xs text-[var(--muted-foreground)]">{agents.filter((agent) => displayCategory(agent) === key).length}</span>
+                    {adminDisplayCategoryLabel(key)} <span className="text-xs text-[var(--muted-foreground)]">{displayCounts.get(key) ?? 0}</span>
                   </button>
                 ))}
               </div>
@@ -7662,7 +4806,7 @@ const handleDeleteCategory = async () => {
                 {categories.map((cat) => {
                   const isSelected = selectedCategoryId === cat.id;
                   const isDragOver = dragOverCategoryId === cat.id;
-                  const catAgentCount = agents.filter(a => a.category === cat.name).length;
+                  const catAgentCount = cat.agent_count;
                   const canEditCategory = canManageAgents && (canManageInternalTools
                     || (cat.visibility !== "private" && cat.name !== "自用"));
                   return (
@@ -7772,7 +4916,7 @@ const handleDeleteCategory = async () => {
                                 try {
                                   const res = await fetch("/api/admin/categories", {
                                     method: "PUT",
-                                    headers: { "Content-Type": "application/json", ...authHeaders },
+                                    headers: authHeaders,
                                     body: JSON.stringify({ categoryId: cat.id, visibility }),
                                   });
                                   if (res.ok) { await loadCategories(); showSuccessAndSync("可见性已更新"); }
@@ -8417,126 +5561,6 @@ const handleDeleteCategory = async () => {
                     <button onClick={handleCancelAddAgent} className={btnGhost}>取消</button>
                     <button type="button" onClick={handleAddAgent} disabled={agentAddBusy || avatarUploading || addAgentCoverUploading} className={`${btnPrimary} disabled:opacity-50`}>{agentAddBusy ? "创建中…" : "确认新增"}</button>
                   </div>
-                </div>
-              </div>
-            )}
-
-            {/* Batch Import Coze Coding Agents */}
-            {showImportCoding && (
-              <div className={`${cardCls} mb-4`}>
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-semibold text-[var(--foreground)]">批量导入智能体</h3>
-                  <button onClick={() => { setShowImportCoding(false); setImportCodingParsed([]); setImportCodingResult(null); }} className={btnGhost}>关闭</button>
-                </div>
-
-                <div className="p-3 rounded-lg bg-[var(--brand)]/5 border border-[var(--brand)]/15 mb-4 text-xs text-[var(--secondary-foreground)] space-y-1.5">
-                  <p className="text-[var(--brand)] font-medium">操作步骤：</p>
-                  <p>1. 打开 <span className="text-[var(--foreground)]">code.coze.cn</span> → 进入项目 → 点击「部署」</p>
-                  <p>2. 点击「API 访问」→ 复制 <span className="text-[var(--foreground)]">curl</span> 代码（包含 URL + Token + project_id）</p>
-                  <p>3. 每个智能体的 curl 代码粘贴到下方，用空行分隔多个智能体</p>
-                  <p>4. 点击「解析」→ 确认信息 → 点击「导入」</p>
-                </div>
-
-                {/* Import result */}
-                {importCodingResult && (
-                  <div className="mb-4 p-3 rounded-lg bg-[var(--brand)]/10 border border-[var(--brand)]/20 text-sm">
-                    <p className="text-[var(--brand)] font-medium">导入完成</p>
-                    <div className="mt-1.5 text-xs space-y-1">
-                      <p className="text-[var(--success)]">成功导入 {importCodingResult.imported} 个</p>
-                      {importCodingResult.skipped > 0 && <p className="text-yellow-400">跳过 {importCodingResult.skipped} 个（已存在）</p>}
-                      {importCodingResult.failed > 0 && <p className="text-[var(--destructive)]">失败 {importCodingResult.failed} 个</p>}
-                    </div>
-                    {importCodingResult.details?.imported && importCodingResult.details.imported.length > 0 && (
-                      <div className="mt-2 space-y-1">
-                        {importCodingResult.details.imported.map((b, i) => (
-                          <div key={i} className="flex items-center gap-2 text-xs">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)]" />
-                            <span className="text-[var(--foreground)]">{b.name}</span>
-                            <span className="text-[var(--muted-foreground)]">{b.project_id}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {importCodingResult.details?.failed && importCodingResult.details.failed.length > 0 && (
-                      <div className="mt-2 space-y-1">
-                        {importCodingResult.details.failed.map((b, i) => (
-                          <div key={i} className="flex items-center gap-2 text-xs">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--destructive)]" />
-                            <span className="text-[var(--foreground)]">{b.name}</span>
-                            <span className="text-[var(--destructive)]">{b.reason}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="space-y-4">
-                  <div>
-                    <label className={labelCls}>粘贴 curl 代码（每个智能体用空行分隔）</label>
-                    <textarea
-                      value={importCodingText}
-                      onChange={(e) => setImportCodingText(e.target.value)}
-                      className={`${inputCls} h-36 resize-y font-mono text-xs`}
-                      placeholder={`粘贴每个智能体的 curl 代码，用空行分隔：\ncurl --location --request POST "https://brq56xbs3b.coze.site/stream_run" \\\n  --header "Authorization: Bearer eyJhbGci..." \\\n  --header "Content-Type: application/json" \\\n  --data '{"project_id": 7641259861149368358, ...}'\n\n（空行分隔下一个智能体）\ncurl --location --request POST "https://xxxxx.coze.site/stream_run" \\\n  --header "Authorization: Bearer eyJhbGci..." \\\n  --data '{"project_id": 9876543210, ...}'`}
-                    />
-                  </div>
-
-                  <div className="flex items-end gap-3">
-                    <div className="w-48">
-                      <label className={labelCls}>统一分类</label>
-                      <select value={importCodingCategory} onChange={(e) => setImportCodingCategory(e.target.value)} className={inputCls}>
-                        {categories.map((c) => <option key={c.id} value={c.name}>{c.icon} {c.name}</option>)}
-                      </select>
-                    </div>
-                    <button
-                      onClick={handleParseCodingCurls}
-                      disabled={!importCodingText.trim()}
-                      className="px-4 py-2 text-sm rounded-lg bg-[#FF9500]/20 text-[#FF9500] border border-[#FF9500]/30 hover:bg-[#FF9500]/30 transition-colors disabled:opacity-40"
-                    >
-                      解析 curl
-                    </button>
-                  </div>
-
-                  {/* Parsed results */}
-                  {importCodingParsed.length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-xs text-[var(--secondary-foreground)]">已解析 {importCodingParsed.length} 个智能体，{importCodingParsed.filter(p => p.valid).length} 个信息完整可导入：</p>
-                      {importCodingParsed.map((p, i) => (
-                        <div key={i} className={`p-3 rounded-lg border text-xs ${p.valid ? "bg-[var(--success)]/5 border-[var(--success)]/20" : "bg-[var(--destructive)]/5 border-[var(--destructive)]/20"}`}>
-                          <div className="flex items-center gap-2 mb-1.5">
-                            <span className={`w-2 h-2 rounded-full ${p.valid ? "bg-[var(--success)]" : "bg-[var(--destructive)]"}`} />
-                            {p.valid ? (
-                              <input
-                                value={p.name}
-                                onChange={(e) => updateCodingParsedName(i, e.target.value)}
-                                className="bg-transparent border-b border-[var(--border)] text-[var(--foreground)] text-sm px-1 py-0.5 flex-1 focus:border-[var(--brand)] outline-none"
-                                placeholder="智能体名称"
-                              />
-                            ) : (
-                              <span className="text-[var(--destructive)]">{p.error}</span>
-                            )}
-                          </div>
-                          {p.valid && (
-                            <div className="flex gap-4 text-[var(--muted-foreground)]">
-                              <span>API: {p.api_url.replace(/https?:\/\//, '').split('/')[0]}</span>
-                              <span>ID: {p.project_id}</span>
-                              <span>Token: {p.api_token.slice(0, 20)}...</span>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                      <div className="flex gap-3 pt-2">
-                        <button
-                          onClick={handleImportCoding}
-                          disabled={importCodingLoading || importCodingParsed.filter(p => p.valid).length === 0}
-                          className={btnPrimary + " disabled:opacity-40 disabled:cursor-not-allowed"}
-                        >
-                          {importCodingLoading ? "导入中..." : `导入 ${importCodingParsed.filter(p => p.valid).length} 个智能体`}
-                        </button>
-                      </div>
-                    </div>
-                  )}
                 </div>
               </div>
             )}
@@ -9651,7 +6675,7 @@ const handleDeleteCategory = async () => {
                       <td><span className={accountTone}>{accountLabel}</span></td>
                       <td className={memberStyles.date}>{formatAdminDate(user.createdAt || user.created_at)}</td>
                       <td><div data-testid="member-primary-actions" className={memberStyles.links}>
-                        {!showingFixtures && <><button type="button" onClick={() => loadUserTransactions(user)}>运营档案</button>
+                        {!showingFixtures && <><button type="button" onClick={() => openMemberDossier(user)}>运营档案</button>
                         {hasMemberPermissionsManagePermission && <button type="button" onClick={() => void openUserAccessEditor(user)}>编辑访问权限</button>}
                         <button type="button" data-testid="member-more-actions" aria-expanded={expandedMemberId === user.id} aria-controls={`member-detail-${user.id}`} onClick={() => setExpandedMemberId(expandedMemberId === user.id ? null : user.id)}>{expandedMemberId === user.id ? "收起" : "更多操作"}</button></>}
                         {hasMembersDeletePermission && user.id !== currentUserId && user.role !== "admin" && (
@@ -10306,7 +7330,10 @@ const handleDeleteCategory = async () => {
           sensitiveUnlocked && layoutRead === "ready" ? (
             <LayoutTab
               settings={settings}
-              setSettings={setSettings}
+              setSettings={update => {
+                settingEdits.current.set("page_layout", (settingEdits.current.get("page_layout") ?? 0) + 1);
+                setSettings(update);
+              }}
               saveSettings={() => void saveSettings("brand", true, LAYOUT_SETTING_FIELDS)}
               onReload={() => void loadSettings()}
               settingsSaving={settingsSaving || !canManageBrandSettings}
@@ -10393,6 +7420,7 @@ const handleDeleteCategory = async () => {
             updateSetting={updateSetting}
             saveModelSettings={() => void saveSettings("models", true, COVER_WORKFLOW_SETTING_FIELDS)}
             onModelsChange={loadLlmModels}
+            onPendingChange={setHasPendingModels}
           />
         )}
 
@@ -10519,7 +7547,7 @@ const handleDeleteCategory = async () => {
               },
               result: benefitDelivery && canManagePackages ? {
                 text: benefitDelivery.text,
-                onOpenHistory: canViewBilling ? () => void loadUserTransactions(benefitDelivery.user) : undefined,
+                onOpenHistory: canViewBilling ? () => openMemberDossier(benefitDelivery.user) : undefined,
               } : undefined,
             } : undefined}
           />
@@ -10564,7 +7592,7 @@ const handleDeleteCategory = async () => {
             onClearFocus={clearMemberContext}
             onOpenMember={memberContextUser && canViewMembers ? () => {
               openMemberModule("users", memberContextUser.id);
-              void loadUserTransactions(memberContextUser);
+              openMemberDossier(memberContextUser);
             } : undefined}
             onRequestUnlock={hasPackagesManagePermission ? () => setUnlockDialogRequested(true) : undefined}
             onOpenTemplates={visibleAdminTabSet.has("benefit-packages") ? () => openAdminTab("benefit-packages") : undefined}
@@ -10585,6 +7613,9 @@ const handleDeleteCategory = async () => {
           />
         )}
 
+          </AdminPanel>
+        )}
+        {activeTabAllowed && <>
         {/* 统一模型编辑对话框 - 由 UnifiedModelsTab 内部管理 */}
 
         {/* ====== 学员邮箱与密码安全操作弹窗 ====== */}
@@ -10656,7 +7687,7 @@ const handleDeleteCategory = async () => {
             onChanged={async (resultMessage) => {
               if (packageAssignment.template) setBenefitDelivery({ user: packageUser, text: resultMessage });
               await loadUsers();
-              if (viewingUserTransactions?.id === packageUser.id) await loadUserTransactions(packageUser);
+              if (viewingUserTransactions?.id === packageUser.id) openMemberDossier(packageUser);
               showSuccessAndSync(resultMessage);
             }}
           />
@@ -10818,434 +7849,38 @@ const handleDeleteCategory = async () => {
           </div>
         )}
 
-        {/* ====== 交易明细弹窗（全局） ====== */}
-        {viewingUserTransactions && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={closeMemberDossier}>
-            <div role="dialog" aria-modal="true" aria-labelledby="member-dossier-title" className="bg-[var(--card)] rounded-2xl border border-[var(--border)] w-full max-w-4xl max-h-[85vh] shadow-2xl flex flex-col" onClick={(e) => e.stopPropagation()}>
-              {/* Header */}
-              <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border)] shrink-0">
-                <div>
-                  <h3 id="member-dossier-title" className="text-lg font-semibold text-[var(--foreground)]">学员 360° 运营档案</h3>
-                  <p className="text-sm text-[var(--muted-foreground)]">
-                    {viewingUserTransactions.name || viewingUserTransactions.displayName || viewingUserTransactions.username}
-                    {viewingUserTransactions.phone && <span className="ml-2">({viewingUserTransactions.phone})</span>}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  {hasMemberPermissionsManagePermission && <button type="button" onClick={() => {
-                    const member = viewingUserTransactions;
-                    closeMemberDossier();
-                    void openUserAccessEditor(member);
-                  }} className={btnGhost}>编辑访问权限</button>}
-                  {hasBillingExportPermission && <button type="button" disabled={memberExportingId === viewingUserTransactions.id} onClick={() => void exportMemberReconciliation(viewingUserTransactions)} className="rounded-lg border border-blue-500/25 bg-blue-500/8 px-3 py-2 text-xs font-semibold text-blue-600 disabled:opacity-50">{memberExportingId === viewingUserTransactions.id ? "导出中..." : "下载全部充值记录"}</button>}
-                  {hasWalletAdjustPermission && visibleAdminTabSet.has("offline-payments") && viewingUserTransactions.role !== "admin" && !isFixtureUser(viewingUserTransactions) && viewingUserTransactions.memberStatus !== "active" && <button type="button" onClick={() => { const user = viewingUserTransactions; closeMemberDossier(); openMemberModule("offline-payments", user.id); }} className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-600">补录收款并激活</button>}
-                  {visibleAdminTabSet.has("invitations") && viewingUserTransactions.role !== "admin" && <button type="button" onClick={() => { const user = viewingUserTransactions; closeMemberDossier(); openMemberModule("invitations", user.id); }} className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-600">邀请奖励</button>}
-                  {hasPackagesManagePermission && visibleAdminTabSet.has("cami") && viewingUserTransactions.role !== "admin" && !isFixtureUser(viewingUserTransactions) && <button type="button" onClick={() => { const user = viewingUserTransactions; closeMemberDossier(); openMemberModule("cami", user.id); }} className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-600">发卡与兑换记录</button>}
-                  {visibleAdminTabSet.has("login-logs") && <button type="button" onClick={() => { const user = viewingUserTransactions; closeMemberDossier(); openMemberModule("login-logs", user.id); }} className="rounded-lg bg-slate-500/10 px-3 py-2 text-xs font-semibold text-slate-600">完整登录审计</button>}
-                  <button onClick={closeMemberDossier} aria-label="关闭运营档案" className="ml-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors">
-                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
-                  </button>
-                </div>
-              </div>
-
-              {/* Loading */}
-              {transactionLoading && (
-                <div className="flex-1 flex items-center justify-center py-20">
-                  <div className="animate-spin w-8 h-8 border-2 border-[var(--primary)] border-t-transparent rounded-full"></div>
-                </div>
-              )}
-
-              {/* Content */}
-              {!transactionLoading && transactionData && (
-                <>
-                  <div className="grid grid-cols-1 gap-3 border-b border-[var(--border)] px-6 py-4 md:grid-cols-4">
-                    {canViewMemberSecurity && <>
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">今日成功登录</p>
-                      <p className="mt-1 text-xl font-black text-emerald-600">{memberUsageSummary?.login.today ?? 0}<span className="ml-1 text-xs font-medium">次</span></p>
-                      <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">最近：{formatAdminDate(viewingUserTransactions.last_sign_in_at || viewingUserTransactions.lastActive)}</p>
-                    </div>
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">累计登录审计</p>
-                      <p className="mt-1 text-sm font-bold text-[var(--foreground)]">成功 {memberUsageSummary?.login.success ?? 0} · <span className="text-red-500">失败 {memberUsageSummary?.login.failed ?? 0}</span></p>
-                      <p className="mt-1 text-[10px] text-[var(--muted-foreground)]">合计 {memberUsageSummary?.login.total ?? 0} 次尝试</p>
-                    </div>
-                    </>}
-                    {canViewMemberContent && <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">聊天档案</p>
-                      <p className="mt-1 text-xl font-black text-violet-600">{memberUsageSummary?.conversationCount ?? 0}<span className="ml-1 text-xs font-medium">个会话</span></p>
-                      <button type="button" onClick={() => { const member = viewingUserTransactions;
-                        const name = member.name || member.displayName || member.username || "所选会员";
-                        const label = member.username && member.username !== name ? `${name}（${member.username}）` : name;
-                        closeMemberDossier();
-                        setChatListLoading(true);
-                        setChatMember({ id: member.id, label });
-                        setChatListSearch("");
-                        setChatAppliedSearch("");
-                        setChatListPage(1);
-                        setUserSubTab("chats"); }} className="mt-1 text-[10px] font-semibold text-violet-600 hover:underline">查询聊天记录</button>
-                    </div>}
-                    {canViewBilling && (
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">累计实际消耗</p>
-                      <p className="mt-1 text-sm font-bold text-[var(--foreground)]">{Number(transactionData.summary.totalCreditsConsumed || 0).toLocaleString()} 积分</p>
-                      <p className="mt-1 text-xs font-bold text-red-500">¥{Number(transactionData.summary.totalCashConsumed || 0).toFixed(2)} 现金</p>
-                    </div>
-                    )}
-                  </div>
-                  {/* 概览统计卡片 */}
-                  {canViewBilling && (
-                  <div className="grid grid-cols-3 md:grid-cols-6 gap-3 px-6 py-4 border-b border-[var(--border)] shrink-0">
-                    <div className="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3">
-                      <p className="text-[10px] text-[var(--muted-foreground)] uppercase tracking-wider mb-1">积分余额</p>
-                      <p data-testid="member-dossier-credits" className="text-lg font-bold text-[var(--primary)]">{transactionData.summary.creditBalance?.toLocaleString() ?? '—'}</p>
-                      <p className="text-[10px] text-[var(--muted-foreground)] mt-1">充 {transactionData.summary.totalCreditsRecharged?.toLocaleString()} · 赠 {transactionData.summary.totalCreditsBenefits?.toLocaleString()} · 耗 {transactionData.summary.totalCreditsConsumed?.toLocaleString()}</p>
-                    </div>
-                    <div className="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3">
-                      <p className="text-[10px] text-[var(--muted-foreground)] uppercase tracking-wider mb-1">现金余额</p>
-                      <p className="text-lg font-bold text-emerald-600">{transactionData.summary.cashBalance == null ? "—" : `¥${Number(transactionData.summary.cashBalance).toFixed(2)}`}</p>
-                      <p className="text-[10px] text-[var(--muted-foreground)] mt-1">充 ¥{transactionData.summary.totalCashRecharged?.toFixed(2)} · 赠 ¥{transactionData.summary.totalCashBenefits?.toFixed(2)} · 耗 ¥{transactionData.summary.totalCashConsumed?.toFixed(2)}</p>
-                    </div>
-                    <div className="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3">
-                      <p className="text-[10px] text-[var(--muted-foreground)] mb-1">💬 对话</p>
-                      <p className="text-lg font-bold text-[var(--primary)]">{transactionData.revenueSummary?.chat?.count ?? 0}次</p>
-                      <p className="text-[10px] text-[var(--muted-foreground)] mt-1">¥{(transactionData.revenueSummary?.chat?.totalSelling ?? 0).toFixed(2)}</p>
-                    </div>
-                    <div className="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3">
-                      <p className="text-[10px] text-[var(--muted-foreground)] mb-1">🎬 视频</p>
-                      <p className="text-lg font-bold text-violet-600">{transactionData.revenueSummary?.video?.count ?? 0}次</p>
-                      <p className="text-[10px] text-[var(--muted-foreground)] mt-1">¥{(transactionData.revenueSummary?.video?.totalSelling ?? 0).toFixed(2)}</p>
-                    </div>
-                    <div className="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3">
-                      <p className="text-[10px] text-[var(--muted-foreground)] mb-1">🎨 封面</p>
-                      <p className="text-lg font-bold text-pink-600">{transactionData.revenueSummary?.image?.count ?? 0}次</p>
-                      <p className="text-[10px] text-[var(--muted-foreground)] mt-1">¥{(transactionData.revenueSummary?.image?.totalSelling ?? 0).toFixed(2)}</p>
-                    </div>
-                    <div className="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3">
-                      <p className="text-[10px] text-[var(--muted-foreground)] mb-1">📋 提取</p>
-                      <p className="text-lg font-bold text-amber-600">{(transactionData.revenueSummary?.extract?.count ?? 0) + (transactionData.revenueSummary?.deep_thinking?.count ?? 0)}次</p>
-                      <p className="text-[10px] text-[var(--muted-foreground)] mt-1">¥{((transactionData.revenueSummary?.extract?.totalSelling ?? 0) + (transactionData.revenueSummary?.deep_thinking?.totalSelling ?? 0)).toFixed(2)}</p>
-                    </div>
-                  </div>
-                  )}
-
-                  {/* Tab切换 */}
-                  <div className="flex items-center gap-1 px-6 pt-3 pb-2 border-b border-[var(--border)] shrink-0 flex-wrap">
-                    {[
-                      { key: "lifecycle" as const, label: "权益与到账记录" },
-                      { key: "all" as const, label: "全部记录" },
-                      { key: "credits" as const, label: "积分记录" },
-                      { key: "cash" as const, label: "现金记录" },
-                      { key: "consumption" as const, label: "消费明细" },
-                      { key: "video" as const, label: "视频明细" },
-                      { key: "daily" as const, label: "每日统计" },
-                      { key: "login" as const, label: "登录记录" },
-                    ].filter((tab) => tab.key === "login" ? canViewMemberSecurity : canViewBilling).map((tab) => (
-                      <button
-                        key={tab.key}
-                        onClick={() => {
-                          setTransactionTab(tab.key);
-                          if (tab.key === "login" && viewingUserTransactions) {
-                            loadLoginLogs(viewingUserTransactions.id);
-                          }
-                        }}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                          transactionTab === tab.key
-                            ? "bg-[var(--primary)] text-[var(--background)]"
-                            : "text-[var(--muted-foreground)] hover:bg-[var(--border)]"
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                    {/* 充值/消耗筛选 */}
-                    {canViewBilling && (transactionTab === "all" || transactionTab === "credits" || transactionTab === "cash") && (
-                      <div className="ml-auto flex items-center gap-1">
-                        {[
-                          { key: "all" as const, label: "全部" },
-                          { key: "recharge" as const, label: "充值" },
-                          { key: "consume" as const, label: "消耗" },
-                        ].map((f) => (
-                          <button
-                            key={f.key}
-                            onClick={() => setTransactionFilter(f.key)}
-                            className={`px-2 py-1 rounded text-[10px] font-medium transition-colors ${
-                              transactionFilter === f.key
-                                ? "bg-[var(--foreground)] text-[var(--background)]"
-                                : "text-[var(--muted-foreground)] hover:bg-[var(--border)]"
-                            }`}
-                          >
-                            {f.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 列表区域 */}
-                  <div className="flex-1 overflow-y-auto px-6 py-3">
-                    {!canViewBilling && !canViewMemberSecurity && !canViewMemberContent && (
-                      <div data-testid="member-dossier-minimal-view" className="py-10 text-center text-sm text-[var(--muted-foreground)]">当前岗位可通过档案上方的已授权入口处理会员业务。</div>
-                    )}
-                    {canViewBilling && transactionTab === "lifecycle" && !memberLifecycle && (
-                      <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 px-4 py-3 text-sm">
-                        <p>会员生命周期暂时无法读取</p>
-                        <button type="button" className={btnGhost} onClick={() => void retryMemberLifecycle()} disabled={memberLifecycleRetrying}>
-                          {memberLifecycleRetrying ? "正在读取…" : "重试读取生命周期"}
-                        </button>
-                      </div>
-                    )}
-                    {canViewBilling && transactionTab === "lifecycle" && memberLifecycle && (
-                      <div className="space-y-3" data-testid="member-benefit-timeline">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="text-xs text-[var(--muted-foreground)]">从会员操作和后台发放记录自动汇总</p>
-                          <button type="button" className={btnGhost} onClick={() => void loadUserTransactions(viewingUserTransactions)} disabled={transactionLoading}>刷新权益记录</button>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
-                          <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3"><p className="text-[10px] text-[var(--muted-foreground)]">当前会员状态</p><p className="mt-1 text-sm font-bold text-[var(--foreground)]">{memberLifecycle?.summary?.memberStatus === "active" ? "正式会员" : memberLifecycle?.summary?.memberStatus === "trial" ? "试用会员" : memberLifecycle?.summary?.memberStatus === "expired" ? "会员过期" : "未激活"}</p></div>
-                          <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3"><p className="text-[10px] text-[var(--muted-foreground)]">成功邀请人数</p><p className="mt-1 text-sm font-bold text-[var(--foreground)]">{memberLifecycle?.summary?.invitationCount ?? 0}</p></div>
-                          <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3"><p className="text-[10px] text-[var(--muted-foreground)]">已收邀请礼包</p><p className="mt-1 text-sm font-bold text-[var(--foreground)]">{memberLifecycle?.summary?.receivedRewardCount ?? 0}</p></div>
-                          <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3"><p className="text-[10px] text-[var(--muted-foreground)]">关联会员卡</p><p className="mt-1 text-sm font-bold text-[var(--foreground)]">{memberLifecycle?.summary?.cardCount ?? 0}</p></div>
-                          <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3"><p className="text-[10px] text-[var(--muted-foreground)]">确认线下收款</p><p className="mt-1 text-sm font-bold text-[var(--foreground)]">{memberLifecycle?.summary?.offlinePaymentCount ?? 0}</p></div>
-                        </div>
-                        {(memberLifecycle?.events || []).map((event, index) => (
-                          <div key={event.id} className="flex gap-3 rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-3">
-                            <div className="flex flex-col items-center"><span className={`mt-1 h-2.5 w-2.5 rounded-full ${event.status === "sent" || event.status === "completed" || event.status === "active" || event.status === "activated" || event.status === "redeemed" ? "bg-emerald-500" : event.status === "waiting" || event.status === "draft" || event.status === "registered" ? "bg-amber-500" : "bg-slate-400"}`} />{index < (memberLifecycle?.events.length || 0) - 1 && <span className="mt-1 h-full min-h-6 w-px bg-[var(--border)]" />}</div>
-                            <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-[var(--foreground)]">{event.title}</p><time className="text-[10px] text-[var(--muted-foreground)]">{formatAdminDate(event.occurredAt)}</time></div><p className="mt-1 text-xs leading-relaxed text-[var(--muted-foreground)]">{event.detail}</p></div>
-                          </div>
-                        ))}
-                        {(!memberLifecycle?.events || memberLifecycle.events.length === 0) && <div className="py-8 text-center text-sm text-[var(--muted-foreground)]">暂无生命周期事件</div>}
-                      </div>
-                    )}
-                    {/* 全部/积分/现金记录 Tab */}
-                    {canViewBilling && token && (transactionTab === "all" || transactionTab === "credits" || transactionTab === "cash") && (
-                      <MemberWalletHistory
-                        key={viewingUserTransactions.id + ":" + transactionTab}
-                        token={token}
-                        userId={viewingUserTransactions.id}
-                        wallet={transactionTab}
-                        filter={transactionFilter}
-                      />
-                    )}
-
-                    {/* 消费明细 Tab — 所有费用类型汇总 */}
-                    {canViewBilling && transactionTab === "consumption" && (
-                      <div className="space-y-3">
-                        {/* 消费类型汇总卡片 */}
-                        {transactionData.revenueSummary && (
-                          <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-                            {[
-                              { key: "chat", label: "智能体对话", icon: "💬", color: "text-[var(--primary)]" },
-                              { key: "video", label: "视频生成", icon: "🎬", color: "text-violet-600" },
-                              { key: "image", label: "封面生成", icon: "🎨", color: "text-pink-600" },
-                              { key: "extract", label: "文案/视频提取", icon: "📋", color: "text-amber-600" },
-                              { key: "deep_thinking", label: "深度思考", icon: "🧠", color: "text-indigo-600" },
-                            ].map((cat) => {
-                              const s = transactionData.revenueSummary[cat.key] || { count: 0, totalSelling: 0, totalCost: 0 };
-                              if (s.count === 0) return null;
-                              return (
-                                <div key={cat.key} className="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3">
-                                  <div className="flex items-center gap-1.5 mb-1">
-                                    <span className="text-sm">{cat.icon}</span>
-                                    <span className="text-[10px] text-[var(--muted-foreground)]">{cat.label}</span>
-                                  </div>
-                                  <p className={`text-lg font-bold ${cat.color}`}>{s.count}次</p>
-                                  <p className="text-[10px] text-[var(--muted-foreground)] mt-0.5">
-                                    消费 ¥{s.totalSelling.toFixed(2)}
-                                  </p>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {/* 消费明细列表 */}
-                        {transactionData.revenueRecords?.length === 200 && (
-                          <p className="text-xs text-[var(--muted-foreground)]">下方显示最近 200 笔消费记录，上方汇总包含全部消费。</p>
-                        )}
-                        {transactionData.revenueRecords && transactionData.revenueRecords.length > 0 ? (
-                          <div className="space-y-2">
-                            {transactionData.revenueRecords.map((r: any) => {
-                              const typeMap: Record<string, { label: string; badge: string; icon: string }> = {
-                                chat: { label: "智能体对话", badge: "bg-[var(--primary)]/10 text-[var(--primary)]", icon: "💬" },
-                                video: { label: "视频生成", badge: "bg-violet-500/10 text-violet-600", icon: "🎬" },
-                                image: { label: "封面生成", badge: "bg-pink-500/10 text-pink-600", icon: "🎨" },
-                                extract: { label: "文案/视频提取", badge: "bg-amber-500/10 text-amber-600", icon: "📋" },
-                                deep_thinking: { label: "深度思考", badge: "bg-indigo-500/10 text-indigo-600", icon: "🧠" },
-                              };
-                              const t = typeMap[r.recordType] || { label: r.recordType || "未知", badge: "bg-gray-500/10 text-gray-600", icon: "📌" };
-
-                              return (
-                                <div key={r.id} className="flex items-center justify-between px-4 py-3 rounded-xl bg-[var(--background)] border border-[var(--border)] hover:border-[var(--foreground)]/20 transition-colors">
-                                  <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-2 mb-0.5">
-                                      <span className="text-sm">{t.icon}</span>
-                                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${t.badge}`}>{t.label}</span>
-                                    </div>
-                                    <p className="text-sm text-[var(--foreground)] truncate">{r.modelId || t.label}</p>
-                                    <p className="text-[10px] text-[var(--muted-foreground)] mt-0.5">
-                                      {new Date(r.createdAt).toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}
-                                      <span className="ml-2">成本 ¥{r.costPrice.toFixed(2)}</span>
-                                    </p>
-                                  </div>
-                                  <div className="text-base font-bold text-red-500 whitespace-nowrap ml-4">
-                                    ¥{r.sellingPrice.toFixed(2)}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div className="text-center py-8 text-[var(--muted-foreground)] text-sm">暂无消费记录</div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* 视频明细 Tab */}
-                    {canViewBilling && transactionTab === "video" && (
-                      <div className="space-y-2">
-                        {transactionData.videoTasks?.map((v: any) => (
-                          <div key={v.id} className="flex items-center justify-between px-4 py-3 rounded-xl bg-[var(--background)] border border-[var(--border)] hover:border-[var(--foreground)]/20 transition-colors">
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2 mb-0.5">
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-violet-500/10 text-violet-600">视频</span>
-                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${v.status === "completed" ? "bg-emerald-500/10 text-emerald-600" : "bg-yellow-500/10 text-yellow-600"}`}>
-                                  {v.status === "completed" ? "完成" : v.status}
-                                </span>
-                              </div>
-                              <p className="text-sm text-[var(--foreground)]">{v.modelId}</p>
-                              <p className="text-[10px] text-[var(--muted-foreground)] mt-0.5">
-                                {new Date(v.createdAt).toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}
-                                {v.aspectRatio && <span className="ml-2">{v.aspectRatio}</span>}
-                                {v.durationSeconds && <span className="ml-2">{v.durationSeconds}秒</span>}
-                              </p>
-                            </div>
-                            <div className="text-base font-bold text-red-500 whitespace-nowrap ml-4">
-                              ¥{Number(v.priceCharged).toFixed(2)}
-                            </div>
-                          </div>
-                        ))}
-                        {(!transactionData.videoTasks || transactionData.videoTasks.length === 0) && (
-                          <div className="text-center py-8 text-[var(--muted-foreground)] text-sm">暂无视频记录</div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* 每日统计 Tab */}
-                    {canViewBilling && transactionTab === "daily" && (
-                      <div>
-                        <table className="w-full">
-                          <thead>
-                            <tr className="border-b border-[var(--border)]">
-                              <th className="text-left py-2 text-xs font-medium text-[var(--muted-foreground)]">日期</th>
-                              <th className="text-right py-2 text-xs font-medium text-[var(--muted-foreground)]">积分充值</th>
-                              <th className="text-right py-2 text-xs font-medium text-[var(--muted-foreground)]">积分消耗</th>
-                              <th className="text-right py-2 text-xs font-medium text-[var(--muted-foreground)]">现金充值</th>
-                              <th className="text-right py-2 text-xs font-medium text-[var(--muted-foreground)]">现金消耗</th>
-                              <th className="text-right py-2 text-xs font-medium text-[var(--muted-foreground)]">视频数</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {transactionData.dailyStats?.map((d: any) => (
-                              <tr key={d.date} className="border-b border-[var(--border)] hover:bg-[var(--muted)]/30">
-                                <td className="py-2 text-xs">{d.date}</td>
-                                <td className="py-2 text-xs text-right text-emerald-600">+{d.creditsRecharged?.toLocaleString() ?? 0}</td>
-                                <td className="py-2 text-xs text-right text-red-500">-{d.creditsConsumed?.toLocaleString() ?? 0}</td>
-                                <td className="py-2 text-xs text-right text-emerald-600">+¥{d.cashRecharged?.toFixed(2) ?? "0.00"}</td>
-                                <td className="py-2 text-xs text-right text-red-500">-¥{d.cashConsumed?.toFixed(2) ?? "0.00"}</td>
-                                <td className="py-2 text-xs text-right">{d.videoCount ?? 0}</td>
-                              </tr>
-                            ))}
-                            {(!transactionData.dailyStats || transactionData.dailyStats.length === 0) && (
-                              <tr><td colSpan={6} className="text-center py-8 text-[var(--muted-foreground)] text-sm">暂无数据</td></tr>
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-
-                    {/* 在线支付记录（底部折叠区） */}
-                    {canViewBilling && transactionTab === "all" && transactionData.paymentOrders && transactionData.paymentOrders.length > 0 && (
-                      <div className="mt-6">
-                        <h4 className="text-sm font-semibold text-[var(--foreground)] mb-2">在线支付订单</h4>
-                        <div className="space-y-2">
-                          {transactionData.paymentOrders.map((o: any) => {
-                            const statusMap: Record<string, { label: string; cls: string }> = {
-                              paid: { label: "订单记录已支付", cls: "bg-amber-500/10 text-amber-700" },
-                              pending: { label: "待支付", cls: "bg-yellow-500/10 text-yellow-600" },
-                              expired: { label: "已过期", cls: "bg-[var(--border)] text-[var(--muted-foreground)]" },
-                              failed: { label: "支付失败", cls: "bg-red-500/10 text-red-700" },
-                              refunded: { label: "已退款", cls: "bg-[var(--muted)] text-[var(--foreground)]" },
-                            };
-                            const st = statusMap[o.status] || { label: "状态待核对", cls: "text-[var(--muted-foreground)]" };
-                            return (
-                              <div key={o.id} className="flex items-center justify-between px-4 py-3 rounded-xl bg-[var(--background)] border border-[var(--border)]">
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex items-center gap-2 mb-0.5">
-                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${st.cls}`}>{st.label}</span>
-                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-600">{o.type === "credits" ? "积分" : "现金"}</span>
-                                    {o.paymentProvider && <span className="text-[10px] text-[var(--muted-foreground)]">{o.paymentProvider}</span>}
-                                    {visibleAdminTabSet.has("billing-audit") && o.tradeOrderId && <button type="button"
-                                      onClick={() => { closeMemberDossier(); openPaymentAudit(o.tradeOrderId); }}
-                                      className="text-xs text-[var(--primary)] underline">核对支付原单</button>}
-                                  </div>
-                                  <p className="text-sm text-[var(--foreground)]">¥{Number(o.amount).toFixed(2)}{o.creditsAmount ? ` = ${o.creditsAmount}积分` : ""}</p>
-                                  <p className="text-[10px] text-[var(--muted-foreground)] mt-0.5">
-                                    {new Date(o.createdAt).toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}
-                                    {o.paidAt && <span className="ml-2">订单记录时间 {new Date(o.paidAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>}
-                                  </p>
-                                </div>
-                                <div className="text-base font-bold text-amber-600 whitespace-nowrap ml-4">¥{Number(o.amount).toFixed(2)}</div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* 登录记录 Tab */}
-                    {canViewMemberSecurity && transactionTab === "login" && (
-                      <div className="space-y-2 max-h-[400px] overflow-y-auto">
-                        <table className="w-full text-sm">
-                          <thead>
-                            <tr className="border-b border-[var(--border)]">
-                              <th className="text-left py-2 px-2 text-[var(--muted-foreground)] font-medium text-xs">时间</th>
-                              <th className="text-left py-2 px-2 text-[var(--muted-foreground)] font-medium text-xs">IP地址</th>
-                              <th className="text-left py-2 px-2 text-[var(--muted-foreground)] font-medium text-xs">设备</th>
-                              <th className="text-left py-2 px-2 text-[var(--muted-foreground)] font-medium text-xs">状态</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {loginLogs.map((log: any) => (
-                              <tr key={log.id} className="border-b border-[var(--border)]/50 hover:bg-[var(--muted)]/30">
-                                <td className="py-2 px-2 text-xs">{new Date(log.created_at).toLocaleString("zh-CN")}</td>
-                                <td className="py-2 px-2 text-xs font-mono">{log.ip_address || "-"}</td>
-                                <td className="py-2 px-2 text-xs max-w-[200px] truncate" title={log.user_agent || ""}>{log.user_agent?.substring(0, 60) || "-"}</td>
-                                <td className="py-2 px-2">
-                                  {log.status === "success" ? (
-                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-500/10 text-emerald-600">成功</span>
-                                  ) : (
-                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-red-500/10 text-red-600" title={log.fail_reason || ""}>失败</span>
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
-                            {loginLogs.length === 0 && (
-                              <tr><td colSpan={4} className="text-center py-8 text-[var(--muted-foreground)] text-sm">暂无登录记录</td></tr>
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
+        {viewingUserTransactions && token && canViewMembers && (
+          <MemberDossier
+            key={[currentUserId, viewingUserTransactions.id, dossierVersion, canViewBilling, canViewMemberSecurity, canViewMemberContent].join(":")}
+            viewingUserTransactions={viewingUserTransactions}
+            closeMemberDossier={() => setViewingUserTransactions(null)}
+            token={token}
+            canViewBilling={canViewBilling}
+            canViewMemberSecurity={canViewMemberSecurity}
+            canViewMemberContent={canViewMemberContent}
+            hasMemberPermissionsManagePermission={hasMemberPermissionsManagePermission}
+            hasBillingExportPermission={hasBillingExportPermission}
+            hasWalletAdjustPermission={hasWalletAdjustPermission}
+            hasPackagesManagePermission={hasPackagesManagePermission}
+            visibleAdminTabSet={visibleAdminTabSet}
+            memberExportingId={memberExportingId}
+            exportMemberReconciliation={exportMemberReconciliation}
+            openUserAccessEditor={openUserAccessEditor}
+            openMemberModule={openMemberModule}
+            openPaymentAudit={openPaymentAudit}
+            openChats={(member) => {
+              const name = member.name || member.displayName || member.username || "所选会员";
+              const label = member.username && member.username !== name ? `${name}（${member.username}）` : name;
+              setChatListLoading(true);
+              setChatMember({ id: member.id, label });
+              setChatListSearch("");
+              setChatAppliedSearch("");
+              setChatListPage(1);
+              setUserSubTab("chats");
+            }}
+          />
         )}
-
-          </>
-        )}
+        </>}
 
         {/* 操作密码确认对话框 */}
         <Dialog open={showActionConfirm} onOpenChange={(open) => {

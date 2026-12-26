@@ -45,13 +45,9 @@ export function depthSettingsIssue(model:OptionModel, settings:Settings, duratio
   return '';
 }
 
-export const depthPausedLabel='上游额度不足，暂停生成';
 
 export function depthOptionHint(model:OptionModel, resolution:string, materialIssue:string, settingsIssue:string, showRate=true) {
-  if (!model.generationReady) {
-    if (/(?:上游|渠道|线路)额度不足/.test(model.readinessMessage||'')) return depthPausedLabel;
-    return model.acceptancePending?'复刻暂未开放':'当前暂不可用';
-  }
+  if (!model.generationReady) return '请重新选择可用模型';
   if (materialIssue) return materialIssue.split('。')[0];
   if (settingsIssue) return settingsIssue;
   if (model.fundingPending) return showRate?'待核额度':'渠道额度待核，报价时复查';

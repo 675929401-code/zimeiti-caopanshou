@@ -57,9 +57,9 @@ async function readCandidates(provider: "xunhupay" | "epay", limit: number) {
 /**
  * Read-only discovery for schedulers and administrators.
  *
- * This path performs no provider call and no database mutation. It deliberately
- * reports EPay as callback-only because this repository has no verified active
- * query protocol for an arbitrary EPay gateway.
+ * List discovery and evidence=local do not contact providers. An explicit
+ * Xunhu order lookup can fetch a channel hint. Neither path posts money.
+ * EPay remains callback-only.
  */
 export async function GET(request: NextRequest) {
   const authorization = await authorizeAdminCapability(request, "billing.view", {
@@ -237,7 +237,7 @@ export async function POST(request: NextRequest) {
     let checked = 0;
     let recovered = 0;
     let unresolved = 0;
-    let providerRefunded = 0;
+    let providerCancelled = 0;
     let providerNotFound = 0;
     let providerQueryErrors = 0;
     const recoveredOrders: string[] = [];
@@ -254,8 +254,9 @@ export async function POST(request: NextRequest) {
           continue;
         }
         if (confirmation.status === "CD") {
-          providerRefunded += 1;
-          outcomes.push({ orderRef, outcome: "provider_reports_refunded_manual_review" });
+          providerCancelled += 1;
+          unresolved += 1;
+          outcomes.push({ orderRef, outcome: "provider_reports_cancelled_manual_review" });
           continue;
         }
         if (confirmation.status === "NOT_FOUND") {
@@ -315,7 +316,7 @@ export async function POST(request: NextRequest) {
       checked,
       recovered,
       unresolved,
-      providerRefunded,
+      providerCancelled,
       providerNotFound,
       providerQueryErrors,
       epayCallbackOnly: epay.count,

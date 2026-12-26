@@ -4,7 +4,7 @@
   "kind": "public-assets",
   "assetPolicySha256": "64793c5fae84c2f93d434f6d0c2409021494315d19f3a1ebd4de1d0abe3f2124",
   "contentAddressing": "sha256-files-and-asset-policy",
-  "assetVersion": "sha256-987c814adf01d96ba690f311ea0fc5dd96d1de6fd299b41e063ed09a4b35a87e",
+  "assetVersion": "sha256-c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
   "files": [
     {
       "path": "public/avatars/agent-cyber-01.png",
@@ -815,6 +815,106 @@
       "path": "public/avatars/qianchuan-copy-v1.png",
       "bytes": 1909589,
       "sha256": "c60a71ec156ad4cbd43b9abd761b80e7c208e49b8b3e62326077d063741b391d"
+    },
+    {
+      "path": "public/avatars/roles-v1/architecture.webp",
+      "bytes": 17634,
+      "sha256": "a4a9514f588e1c37e1437e49645c8353a81ab13e546709976cc20ba75a064c38"
+    },
+    {
+      "path": "public/avatars/roles-v1/audience-radar.webp",
+      "bytes": 18402,
+      "sha256": "f3efe08c444cb7a4e03c126ad4cc9f03a63acbb3c825bc2c63f9545779e8c391"
+    },
+    {
+      "path": "public/avatars/roles-v1/brand-design.webp",
+      "bytes": 19462,
+      "sha256": "408a10230b01650807461678a99721de59add675dcf9349e707c3d3e989cbfae"
+    },
+    {
+      "path": "public/avatars/roles-v1/campaign-test.webp",
+      "bytes": 17478,
+      "sha256": "c10a675071f0bcb9dfa1884f56b8e7a4c3704afd8ff433293a1358b804ea6ba3"
+    },
+    {
+      "path": "public/avatars/roles-v1/compare-accounts.webp",
+      "bytes": 18404,
+      "sha256": "ddecc2c0437e35ec60419a8b99fb2275eeb3ff214f127a16285d01b97f12a329"
+    },
+    {
+      "path": "public/avatars/roles-v1/follow-up.webp",
+      "bytes": 14290,
+      "sha256": "307d095d89be78184243e44fcfb31febcb289649509f4e2e35de9fc1d9bbdc11"
+    },
+    {
+      "path": "public/avatars/roles-v1/json-form.webp",
+      "bytes": 18094,
+      "sha256": "a65bcd1e53217b9625ad38c56c3e2013121c36d1ad3f8f83382f082668b9c7bc"
+    },
+    {
+      "path": "public/avatars/roles-v1/personas.webp",
+      "bytes": 13526,
+      "sha256": "70345fc2153df07d2f1097cbea04c9cd12c4dbc11c6b3dc88d15b48651d6c056"
+    },
+    {
+      "path": "public/avatars/roles-v1/pet-copy.webp",
+      "bytes": 16932,
+      "sha256": "7e7dfd841e2d3fed39c3df86f192facab6e05052ee23cdc19437f8c1c7c8de0f"
+    },
+    {
+      "path": "public/avatars/roles-v1/pilot.webp",
+      "bytes": 20098,
+      "sha256": "9a8304ca56dd175288c94b0346cb668bc7bdcf40d49fd31e0831218f3a9426ac"
+    },
+    {
+      "path": "public/avatars/roles-v1/product-manager.webp",
+      "bytes": 15300,
+      "sha256": "0ab2e2ac926ffe6b7690b1350f249de6a4b9fa92a2d8afc0067c2abfa79aaa26"
+    },
+    {
+      "path": "public/avatars/roles-v1/product-offer.webp",
+      "bytes": 18018,
+      "sha256": "b0e89bcb020ef8cbbef1355b7ed514ded5bd4e42f98177a6f7fb25fafa9d06a7"
+    },
+    {
+      "path": "public/avatars/roles-v1/proof-camera.webp",
+      "bytes": 18694,
+      "sha256": "30bd4c25fb9bd2f542a4f0e41a169e65b9a94e5a044af7222a27e9360bb05fa5"
+    },
+    {
+      "path": "public/avatars/roles-v1/psychology.webp",
+      "bytes": 16050,
+      "sha256": "d83099718ebf0b6dc2558c0b7eb9910a3a4f5cdc555d0928311677ee7e8df0bc"
+    },
+    {
+      "path": "public/avatars/roles-v1/sales-script.webp",
+      "bytes": 16160,
+      "sha256": "1b5f55c6e8c935a19b6850a97fc52a87c90281295f717ebb6f6cc968829dbb31"
+    },
+    {
+      "path": "public/avatars/roles-v1/store-launch.webp",
+      "bytes": 16810,
+      "sha256": "8aafcaa74b5a2cca6ced18f65a01970ece3eabf0b1962524e703139baf960fa3"
+    },
+    {
+      "path": "public/avatars/roles-v1/store-map.webp",
+      "bytes": 18454,
+      "sha256": "1bb961fa0dc88e7ac4311c6d7743b6d74101f2467ef69d55ac5c68a47ffcee37"
+    },
+    {
+      "path": "public/avatars/roles-v1/strengths.webp",
+      "bytes": 19644,
+      "sha256": "f83a30a80e2a8ae8d9ce31e67beeaf72b9f0e2cf8d33c003e3dd48cd2c5eeead"
+    },
+    {
+      "path": "public/avatars/roles-v1/topic-planner.webp",
+      "bytes": 18618,
+      "sha256": "1a2f107d5c92be3d1f86ce594d522887b5b7134a0eed05478bb47c008b734d32"
+    },
+    {
+      "path": "public/avatars/roles-v1/video-writer.webp",
+      "bytes": 14122,
+      "sha256": "355190ecf0265a4fd3899025a0150abf22216cb87a8277f9eceb11d87cb72322"
     },
     {
       "path": "public/avatars/ruoxi.jpg",
@@ -7807,8 +7907,8 @@
       "sha256": "880a5ff2404449bfef6e02f1d07cd34f6479971a54e344c0df8bb362f905327a"
     }
   ],
-  "fileCount": 1560,
-  "totalBytes": 3147253151,
-  "digest": "987c814adf01d96ba690f311ea0fc5dd96d1de6fd299b41e063ed09a4b35a87e",
+  "fileCount": 1580,
+  "totalBytes": 3147599341,
+  "digest": "c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
   "mutableUploadsIncluded": false
 }

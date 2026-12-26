@@ -1,7 +1,8 @@
 "use client";
 
 import { squareBlurbs } from "./square-card-copy";
-import { SquareFinder, SquareHeading } from "./square-gallery";
+import { RECENT_CATEGORY, SquareFinder, SquareHeading } from "./square-gallery";
+import { galleryDockTop, useGalleryScroll } from "./use-gallery-scroll";
 import { usePublishedMenu, type Square } from "./square-navigation";
 import { HomeHeading, HomeSwitch, type DesktopHome } from "./home-catalog";
 import { chooseHomeAgents, navigationOverflow } from "@/lib/home-selection";
@@ -240,6 +241,7 @@ export function AgentMarketplace({ home, square }: { square?: Square; home?: Des
   const pathname = usePathname();
   const { state, dispatch, startChat, sendMessage, setPendingPresetMessage, selectConversation, fetchAgents } = useApp();
   const { agents, view, layoutConfig, editMode, auth, isLoadingAgents } = state;
+  const squareMode = !!square;
 
   useEffect(() => {
     let requestId = 0;
@@ -1072,11 +1074,11 @@ export function AgentMarketplace({ home, square }: { square?: Square; home?: Des
 
   useEffect(() => {
     if (homeMemory && (isLearnerPermissionLoading || !navigationLoaded)) return;
-    if (!visibleCatKeys.includes(activeCategory)) {
+    if (!visibleCatKeys.includes(activeCategory) && !(squareMode && activeCategory === RECENT_CATEGORY)) {
       setActiveCategory("all");
       setViewFilter("all");
     }
-  }, [activeCategory, visibleCatKeys, homeMemory, isLearnerPermissionLoading, navigationLoaded]);
+  }, [activeCategory, visibleCatKeys, homeMemory, isLearnerPermissionLoading, navigationLoaded, squareMode]);
 
   const handleCatDragStart = (key: string) => { setDragCatKey(key); };
   const handleCatDragOver = (e: React.DragEvent, key: string) => { e.preventDefault(); setDragOverCatKey(key); };
@@ -1321,11 +1323,21 @@ export function AgentMarketplace({ home, square }: { square?: Square; home?: Des
   }, [agents, isAdmin, isPermissionControlledIdentity, learnerPermissionIsCurrent, learnerPermissionSnapshot.agentIds,
     learnerPermissionSnapshot.navigationKeys, learnerPermissionSnapshot.status, dbCategories, categoriesByName, viewOnlyCategoryNames]);
 
-  const squareMode = !!square;
+  const recentIds = square?.recentIds;
+  const viewingRecent = squareMode && activeCategory === RECENT_CATEGORY;
   const filteredAgents = useMemo(() => {
     let filtered = directoryAgents;
     // 收藏是附加归属，不会改变智能体原分类；仅“我的收藏”视图按收藏关系收窄。
-    if (favoritesLoaded && activeCategory === FAVORITES_CATEGORY) {
+    if (viewingRecent) {
+      // A stored ID never grants visibility. Resolve old bot IDs only within the live directory.
+      const usable = directoryAgents.filter(a => a.is_active && !isUnboundCatalogAgent(a) && !isAgentViewOnlyForUser(a));
+      const lookup = new Map(usable.map(a => [a.id, a]));
+      for (const a of usable) if (a.botId && !lookup.has(a.botId)) lookup.set(a.botId, a);
+      const history = [...state.conversations].filter(c => c.source !== "video" && (c.lastMessage || c.messages.length))
+        .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+      const ids = [...(recentIds ?? []), ...history.map(c => c.agentId)];
+      filtered = [...new Set(ids.flatMap(id => lookup.get(id || "") ?? []))].slice(0, 20);
+    } else if (favoritesLoaded && activeCategory === FAVORITES_CATEGORY) {
       filtered = filtered.filter((agent) => favoriteAgentIds.has(agent.id));
     } else if (activeCategory === FAVORITES_CATEGORY) {
       // An unread/failed first snapshot is not an empty collection. Keep the
@@ -1333,7 +1345,7 @@ export function AgentMarketplace({ home, square }: { square?: Square; home?: Des
       // agent or submit the inverse favorite operation.
       filtered = [];
     }
-    if (activeCategory !== "all" && activeCategory !== FAVORITES_CATEGORY) {
+    if (!viewingRecent && activeCategory !== "all" && activeCategory !== FAVORITES_CATEGORY) {
       filtered = filtered.filter(agent => {
         const key = getIndependentAgentCategoryKey(categoriesByName.get(agent.category || "通用"));
         return key ? key === activeCategory : matchesDisplayCategory(agent, activeCategory);
@@ -1351,12 +1363,13 @@ export function AgentMarketplace({ home, square }: { square?: Square; home?: Des
       ));
     }
     return filtered;
-  }, [squareMode, directoryAgents, activeCategory, viewFilter, searchQuery, isAgentViewOnlyForUser, categoriesByName, favoriteAgentIds, favoritesLoaded, getAgentName, getAgentDesc]);
+  }, [viewingRecent, recentIds, state.conversations, squareMode, directoryAgents, activeCategory, viewFilter, searchQuery, isAgentViewOnlyForUser, categoriesByName, favoriteAgentIds, favoritesLoaded, getAgentName, getAgentDesc]);
 
   // 智能体排序：分类级排序 + 分类内sort_order排序
   // 规则：1) "全部"视图下，按侧边栏分类顺序排列，越靠左的分类其智能体越靠前
   //       2) 分类内按 sort_order 排序（拖拽可调整，新添加的智能体默认靠后）
   const sortedAgents = useMemo(() => {
+    if (viewingRecent) return filteredAgents;
     if (activeCategory === "all") {
       // 获取分类顺序（排除"all"项）
       const catKeys = visibleCatKeys.filter(k => k !== "all" && k !== FAVORITES_CATEGORY);
@@ -1395,9 +1408,10 @@ export function AgentMarketplace({ home, square }: { square?: Square; home?: Des
       // 特定分类：按 sort_order 排序
       return [...filteredAgents].sort(compareAgentOrder);
     }
-  }, [filteredAgents, visibleCatKeys, activeCategory, displayCategoryForAgent]);
+  }, [filteredAgents, visibleCatKeys, activeCategory, displayCategoryForAgent, viewingRecent]);
 
   const homeResults = useRef<HTMLDivElement>(null);
+  const attachGallery = useGalleryScroll(homeResults, squareMode && view === "marketplace", activeCategory, searchQuery);
   const ResultsBody = square ? "section" : React.Fragment;
   const layout = square ? undefined : home?.layout;
   const favoritesRequested = square?.favoritesRequested;
@@ -1442,18 +1456,15 @@ export function AgentMarketplace({ home, square }: { square?: Square; home?: Des
   }, [homeMemory, view]);
 
   const previousLayout = useRef(layout);
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!homeMemory || view !== "marketplace") return;
     const saved = homeMemory.get();
     if (saved.category !== activeCategory || saved.query !== searchQuery || previousLayout.current !== layout) {
       // When browsing deep in a list, keep filters at the top and show the first matching row.
       const scroller = homeResults.current;
-      const promos = squareMode && scroller?.querySelector<HTMLElement>(".promos");
-      const dockAt = promos && scroller
-        ? Math.ceil(promos.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top +
-          scroller.scrollTop + parseFloat(getComputedStyle(promos).marginBottom)) : 0;
+      const dockAt = squareMode && scroller ? galleryDockTop(scroller) : 0;
       homeMemory.filter(activeCategory, searchQuery);
-      if (dockAt > 0 && saved.top >= dockAt - 1) homeMemory.scroll(dockAt);
+      if (dockAt > 0 && Math.max(saved.top, scroller?.scrollTop ?? 0) >= dockAt / 2) homeMemory.scroll(dockAt);
     }
     previousLayout.current = layout;
     if (!homeResults.current || isLearnerPermissionLoading || isLoadingAgents) return;
@@ -1791,7 +1802,7 @@ export function AgentMarketplace({ home, square }: { square?: Square; home?: Des
               aria-label={square ? "搜索智能体" : "搜索应用"}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={square ? "搜索智能体" : home ? (activeCategory === "all" ? "搜索助手名称或创作需求" : "在当前分类中搜索") : "搜索应用..."}
+              placeholder={square ? (activeCategory === "all" ? "搜索智能体" : "在当前分类中搜索") : home ? (activeCategory === "all" ? "搜索助手名称或创作需求" : "在当前分类中搜索") : "搜索应用..."}
                 onKeyDown={event => {
                   if (home && event.key === "Escape" && !event.nativeEvent.isComposing) setSearchQuery("");
                 }}
@@ -2630,9 +2641,9 @@ export function AgentMarketplace({ home, square }: { square?: Square; home?: Des
       })()}
 
       {/* 智能体卡片网格（仅应用广场） */}
-      {view === "marketplace" && <div ref={homeResults}
+      {view === "marketplace" && <div ref={attachGallery}
         onScroll={homeMemory ? event => { homeMemory.scroll(event.currentTarget.scrollTop); } : undefined}
-        className="marketplace-scroll marketplace-depth flex-1 min-h-0 px-5 overflow-y-auto overflow-x-hidden sm:px-10">
+        className={"marketplace-scroll flex-1 min-h-0 px-5 overflow-y-auto overflow-x-hidden sm:px-10" + (square ? "" : " marketplace-depth")}>
         <div>
         {square && <SquareHeading square={square} search={catalogSearch}
           categories={Array.from(new Set(visibleCatKeys)).flatMap(key => {
@@ -2728,6 +2739,8 @@ export function AgentMarketplace({ home, square }: { square?: Square; home?: Des
                     ? "没有匹配的收藏智能体"
                     : activeCategory === FAVORITES_CATEGORY
                       ? "还没有收藏智能体"
+                    : viewingRecent && !searchQuery.trim()
+                      ? "打开智能体后，最近使用的助手会显示在这里"
                     : agents.length > 0
                       ? "没有符合当前筛选的智能体"
                       : "暂无智能体"}
@@ -2897,7 +2910,9 @@ export function AgentMarketplace({ home, square }: { square?: Square; home?: Des
                       transform: `translate(${cl.titleOffsetX || 0}px, ${cl.titleOffsetY || 0}px)`,
                     }}
                   >
-                    {displayName}
+                    {square && displayName.includes("｜")
+                      ? <span className="sq-versioned"><span>{displayName.slice(0, displayName.indexOf("｜"))}</span><span>{displayName.slice(displayName.indexOf("｜"))}</span></span>
+                      : displayName}
                   </h3>
                   <p
                     title={square && displayDesc !== "暂无描述" ? displayDesc : undefined}
@@ -2949,8 +2964,8 @@ export function AgentMarketplace({ home, square }: { square?: Square; home?: Des
                 <div
                   data-agent-card-id={agent.id}
                   data-agent-display-category={displayCategoryForAgent(agent)}
-                  className={`group/agent relative overflow-hidden select-none ${animateFirstVisit && idx < MARKETPLACE_ANIMATED_CARD_COUNT ? "animate-card-enter" : ""} ${isAgentDragging ? "opacity-40 scale-95" : ""} ${isAgentDragOver && editMode && isAdmin ? "ring-2 ring-[var(--primary)] ring-offset-1 rounded-xl" : ""}`}
-                  style={{ animationDelay: animateFirstVisit && idx < MARKETPLACE_ANIMATED_CARD_COUNT ? `${idx * 0.04}s` : undefined, touchAction: 'manipulation' }}
+                  className={`group/agent relative overflow-hidden select-none ${!square && animateFirstVisit && idx < MARKETPLACE_ANIMATED_CARD_COUNT ? "animate-card-enter" : ""} ${isAgentDragging ? "opacity-40 scale-95" : ""} ${isAgentDragOver && editMode && isAdmin ? "ring-2 ring-[var(--primary)] ring-offset-1 rounded-xl" : ""}`}
+                  style={{ animationDelay: !square && animateFirstVisit && idx < MARKETPLACE_ANIMATED_CARD_COUNT ? `${idx * 0.04}s` : undefined, touchAction: 'manipulation' }}
                   {...(editMode && isAdmin ? {
                     draggable: true,
                     onDragStart: () => handleAgentDragStart(agent.id),

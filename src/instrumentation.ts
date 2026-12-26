@@ -2,6 +2,9 @@ export async function register() {
   // instrumentation is bundled for multiple runtimes. Lifecycle control is a
   // Node-only server concern and must never be pulled into Edge/browser builds.
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  // A temporary local startup probe must never start a second worker.
+  if (process.platform === "win32" && process.env.LOCAL_PREVIEW_PROBE === "1"
+    && process.env.HOSTNAME === "127.0.0.1" && process.env.PORT === "5002") return;
   const { ensureServerRuntimeEnvLoaded } = await import("@/lib/server-runtime-env");
   ensureServerRuntimeEnvLoaded();
   const { installAuthNetworkObserver } = await import("@/lib/server/auth-request-network");

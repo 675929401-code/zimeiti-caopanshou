@@ -1,3 +1,4 @@
+import {memberDisplay} from './discovery-display';
 import {discoveryThumbnail} from './discovery-thumbnail';
 import {COMMERCE_VIDEO_MAX_TOTAL_DURATION} from '../shared/video-generation-capabilities';
 import fs from 'node:fs/promises';
@@ -45,7 +46,7 @@ export async function discoveryCatalog():Promise<DiscoveryCatalog>{
 }
 function itemIn(catalog:DiscoveryCatalog,id:string){const item=catalog.items.find(item=>item.id===uuid(id));if(!item)fail('DISCOVERY_NOT_FOUND','公开案例不存在',404);return item;}
 function isLiked(owner:string|undefined,id:string){return !!owner&&get<{liked:boolean}>(likeBucket,digest(owner+'\0'+id),owner)?.liked===true;}
-function galleryCover(item:DiscoveryItem) {
+export function galleryCover(item:DiscoveryItem) {
  const source = item.assets.find(asset=>asset.url===item.coverUrl);
  if (!source || source.mimeType.startsWith('image/')) return {coverUrl:item.coverUrl,coverWidth:item.coverWidth,coverHeight:item.coverHeight};
  // Some published canvas covers point to a video node. Use a still from its own case.
@@ -56,7 +57,7 @@ function galleryCover(item:DiscoveryItem) {
  return {videoCover:source.mimeType.startsWith('video/'),coverUrl:preview?.url||'',coverWidth:preview?.width,coverHeight:preview?.height};
 }
 export async function discoveryHome(owner?:string,cardsOnly=false){
- const catalog=await discoveryCatalog();
+ const catalog=memberDisplay(await discoveryCatalog());
  // The mixed feed is curated. Category tabs, search and saved items need every
  // published card, but never the full asset lists or draft snapshots up front.
  const order=cardsOnly?catalog.order:(catalog.homeOrder||catalog.order);
@@ -67,8 +68,8 @@ export async function discoveryHome(owner?:string,cardsOnly=false){
  return {...catalog,order,likedIds,totalAvailable:catalog.items.length,
   items:cardsOnly?items.map(item=>({...item,...galleryCover(item),assets:[],snapshot:{}})):items};
 }
-export async function discoveryItem(id:string,owner?:string){const item=itemIn(await discoveryCatalog(),id);return {item,liked:isLiked(owner,id)};}
-export async function setDiscoveryLiked(owner:string,id:string,liked:unknown){if(typeof liked!=='boolean')fail('INVALID_LIKE','请明确收藏或取消收藏');const item=itemIn(await discoveryCatalog(),id);return transaction(()=>{const key=digest(owner+'\0'+id),old=get<{liked:boolean}>(likeBucket,key,owner);if(old?.liked!==liked)put(likeBucket,key,owner,{itemId:id,liked,updatedAt:Date.now()});return {itemId:id,liked,sourceLikes:item.sourceLikes,likeCount:item.sourceLikes+(liked?1:0)};});}
+export async function discoveryItem(id:string,owner?:string){const item=itemIn(memberDisplay(await discoveryCatalog()),id);return {item,liked:isLiked(owner,id)};}
+export async function setDiscoveryLiked(owner:string,id:string,liked:unknown){if(typeof liked!=='boolean')fail('INVALID_LIKE','请明确收藏或取消收藏');const item=itemIn(memberDisplay(await discoveryCatalog()),id);return transaction(()=>{const key=digest(owner+'\0'+id),old=get<{liked:boolean}>(likeBucket,key,owner);if(old?.liked!==liked)put(likeBucket,key,owner,{itemId:id,liked,updatedAt:Date.now()});return {itemId:id,liked,sourceLikes:item.sourceLikes,likeCount:item.sourceLikes+(liked?1:0)};});}
 
 export function checkedDiscoveryMirror(asset:DiscoveryAsset):DiscoveryAsset&{mediaKind:'image'|'video'|'audio'} {
  const mediaKind=asset?.kind==='thumbnail'?'image':asset?.kind;
@@ -78,10 +79,15 @@ export function checkedDiscoveryMirror(asset:DiscoveryAsset):DiscoveryAsset&{med
  if(!new RegExp('^/commerce/discovery/media/'+asset.sha256+'\\.[a-z0-9]{2,8}$').test(asset.url))fail('INVALID_MIRROR_PATH','仅允许复制已校验的本地案例媒体',422);
  return {...asset,mediaKind:mediaKind as 'image'|'video'|'audio'};
 }
-async function mirrorBytes(asset:DiscoveryAsset){
+export async function checkDiscoveryFile(asset:DiscoveryAsset){
  checkedDiscoveryMirror(asset);const root=await fs.realpath(path.join(path.dirname(catalogPath()),'media')),candidate=await fs.realpath(path.join(root,path.posix.basename(asset.url))),relative=path.relative(root,candidate);
  if(relative.startsWith('..')||path.isAbsolute(relative)||relative.includes(path.sep))fail('INVALID_MIRROR_PATH','案例媒体路径超出镜像目录',422);
- const stat=await fs.stat(candidate);if(!stat.isFile()||stat.size!==asset.bytes)fail('MIRROR_MISMATCH','案例参考文件长度与公开快照不符',422);const bytes=await fs.readFile(candidate);
+ const stat=await fs.stat(candidate);
+ if(!stat.isFile()||stat.size!==asset.bytes)fail('MIRROR_MISMATCH','案例参考文件长度与公开快照不符',422);
+ return candidate;
+}
+async function mirrorBytes(asset:DiscoveryAsset){
+ const bytes=await fs.readFile(await checkDiscoveryFile(asset));
  if(bytes.length!==asset.bytes||digest(bytes)!==asset.sha256)fail('MIRROR_MISMATCH','案例参考文件校验失败',422);validateMediaBytes(bytes,asset.mimeType);return bytes;
 }
 export async function discoveryMedia(fileName:string,thumbnail=false){
@@ -90,11 +96,20 @@ export async function discoveryMedia(fileName:string,thumbnail=false){
  if(!matches.length)fail('DISCOVERY_MEDIA_NOT_FOUND','案例媒体不存在',404);
  const first=matches[0];if(matches.some(asset=>asset.sha256!==first.sha256||asset.bytes!==first.bytes||asset.mimeType!==first.mimeType))fail('CATALOG_INVALID','案例媒体标识对应多个不同文件',503);
  if(thumbnail){
-  if(!first.mimeType.startsWith('image/')||!catalog.items.some(item=>galleryCover(item).coverUrl===url))fail('DISCOVERY_MEDIA_NOT_FOUND','案例封面不存在',404);
+  const previewable=first.mimeType.startsWith('image/')&&catalog.items.some(item=>
+    galleryCover(item).coverUrl===url||
+    (item.kind!=='canvas'&&catalog.order[item.kind].includes(item.id)&&
+      item.assets.some(asset=>asset.url===url&&asset.kind==='image'&&asset.role==='reference')));
+  if(!previewable)fail('DISCOVERY_MEDIA_NOT_FOUND','案例预览图不存在',404);
   const bytes=await discoveryThumbnail(first.sha256,()=>mirrorBytes(first));
   return {bytes,mimeType:'image/webp',sha256:digest(bytes),bytesLength:bytes.length};
  }
  return {bytes:await mirrorBytes(first),mimeType:first.mimeType,sha256:first.sha256,bytesLength:first.bytes};
+}
+export function checkDiscoveryDraft(item:DiscoveryItem){
+ // Run exactly the same reference, prompt and generation checks as a new copy.
+ // Planning a draft allocates no files, database records or provider jobs.
+ return imageVideoDraft(item,'case-preview').draft;
 }
 function imageVideoDraft(item:DiscoveryItem,owner:string):{draft:DiscoveryDraft;media:CopyMedia[]}{
  if(item.kind==='canvas')return fail('CANVAS_CONVERSION_NOT_READY','画布模板需要完整转换核对，当前尚未开放复制',422,[{code:'CANVAS_CONTRACT_REQUIRED',message:'不得过滤节点或降级为普通生成'}]);
@@ -197,7 +212,7 @@ export async function copyDiscoveryItem(owner:string,itemId:string,operationId:s
  uuid(itemId);uuid(operationId);const key=copyKey(owner,operationId);let reservation=get<CopyRecord>(copyBucket,key,owner);
  if(reservation&&reservation.itemId!==itemId)fail('COPY_ID_CONFLICT','同一个操作号不能复制不同案例',409);
  const review=get<CanvasReview>('discovery-canvas-reviews',key,owner);if(review){if(review.itemId!==itemId)fail('COPY_ID_CONFLICT','同一个操作号不能复制不同案例',409);return copyCanvasReview(owner,review.item,operationId,sourceImageId,outfitImages);}
- if(!reservation){const item=itemIn(await discoveryCatalog(),itemId);if(item.kind==='canvas')return copyCanvasReview(owner,item,operationId,sourceImageId,outfitImages);reservation=transaction(()=>{const current=get<CopyRecord>(copyBucket,key,owner);if(current){if(current.itemId!==itemId)fail('COPY_ID_CONFLICT','同一个操作号不能复制不同案例',409);return current;}if(get<CanvasReview>('discovery-canvas-reviews',key,owner))fail('COPY_ID_CONFLICT','同一个操作号不能复制不同案例',409);const {draft,media}=imageVideoDraft(item,owner);const result:DiscoveryCopyResult={operationId,itemId,status:'completed',kind:item.kind as 'image'|'video',draft};const value:CopyRecord={id:key,owner,operationId,itemId,state:'pending',createdAt:Date.now(),source:{itemSha256:digest(JSON.stringify(item)),capturedAt:item.capturedAt,sourceUrl:item.sourceUrl,generation:item.snapshot.generation},media,result};put(copyBucket,key,owner,value);return value;});}
+ if(!reservation){const item=itemIn(memberDisplay(await discoveryCatalog()),itemId);if(item.kind==='canvas')return copyCanvasReview(owner,item,operationId,sourceImageId,outfitImages);reservation=transaction(()=>{const current=get<CopyRecord>(copyBucket,key,owner);if(current){if(current.itemId!==itemId)fail('COPY_ID_CONFLICT','同一个操作号不能复制不同案例',409);return current;}if(get<CanvasReview>('discovery-canvas-reviews',key,owner))fail('COPY_ID_CONFLICT','同一个操作号不能复制不同案例',409);const {draft,media}=imageVideoDraft(item,owner);const result:DiscoveryCopyResult={operationId,itemId,status:'completed',kind:item.kind as 'image'|'video',draft};const value:CopyRecord={id:key,owner,operationId,itemId,state:'pending',createdAt:Date.now(),source:{itemSha256:digest(JSON.stringify(item)),capturedAt:item.capturedAt,sourceUrl:item.sourceUrl,generation:item.snapshot.generation},media,result};put(copyBucket,key,owner,value);return value;});}
  if(reservation.state==='completed')return viewResult(reservation);
  try{
   return materializeAssets(owner,reservation.media.map(media=>({asset:media.asset,loadBytes:()=>mirrorBytes(media.mirror)})),tx=>{const current=get<CopyRecord>(copyBucket,key,owner);if(!current)fail('COPY_NOT_FOUND','复制记录不存在，请保留原操作号重试',409);if(current.state==='completed'){tx.skip();return viewResult(current);}
