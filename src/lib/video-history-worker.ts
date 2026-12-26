@@ -227,7 +227,7 @@ export async function reconcileVideoHistoryBatch() {
           return;
         }
         const response = await refreshOwnedVideoTaskStatus({ userId: owner.data.id, role: owner.data.role === 'admin' ? 'admin' : 'student' },
-          new URLSearchParams({ taskId: task.task_id_external, modelId: task.model_id }));
+          new URLSearchParams({ taskId: task.task_id_external, modelId: task.model_id }), task.id);
         // Consume the in-process response; no credentials or provider URLs enter logs.
         const snapshot = await response.json().catch(() => ({})) as WorkerStatusSnapshot;
         if (!response.ok) {

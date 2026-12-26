@@ -1,3 +1,4 @@
+import { inspectStoryboardReply } from './storyboard-plain-prompt-draft';
 import MarkdownIt from 'markdown-it';
 import { STORYBOARD_PROMPT_DRAFT_SCHEMA, STORYBOARD_PROMPT_DRAFT_ARTIFACT } from './storyboard-legacy-prompt-draft';
 import { normalizeStoryboardDirectorInput, STORYBOARD_DIRECTOR_MODE_LABELS } from './storyboard-director-protocol';
@@ -47,10 +48,11 @@ function read(text: string): AgentStoryboardPromptDraft['segments'] | null {
     // not discard them and import just the following image/video pairs.
     if (/三视图|视觉资产|角色参考|参考图|turnaround|reference[ _-]?asset|<!--|storyboard_director_/iu.test(context)) return null;
     const kind = label(context);
+    if (!kind) return null;
     const prompt = text.slice(offsets[startLine + 1], offsets[endLine - 1]);
     if (!prompt.trim() || prompt.length > 50000) return null;
     const cleanContext = context.replace(/^[\s\S]*(?:\n|^)/u, (match) => match).trim();
-    if (!pending) pending = { kind: kind!, prompt, context: cleanContext };
+    if (!pending) pending = { kind, prompt, context: cleanContext };
     else if (pending.kind !== kind) {
       const imageBlock = kind === 'image' ? { prompt, context: cleanContext } : pending;
       const videoBlock = kind === 'video' ? { prompt, context: cleanContext } : pending;
@@ -73,6 +75,8 @@ function read(text: string): AgentStoryboardPromptDraft['segments'] | null {
 export function buildAgentStoryboardPromptDraftDetail(message: { id: string; role: string; content: string; isStreaming?: boolean; error?: string; streamStatus?: string }): StructuredAgentOutputReadyDetail | null {
   if (!message.id?.trim() || message.id.length > 256 || message.role !== 'assistant' || message.isStreaming || message.error || typeof message.content !== 'string'
     || message.content.length > 500000 || FAILED.test(message.content) || /error|failed|aborted|unknown|stopped|已停止|已终止|失败|中断/iu.test(message.streamStatus || '')) return null;
+  const shape = inspectStoryboardReply(message.content);
+  if (shape.modeError || shape.hasAssets || shape.declaredMode === 'reference') return null;
   const segments = read(message.content); if (!segments) return null;
   const payload: AgentStoryboardPromptDraft = { schema_version: STORYBOARD_PROMPT_DRAFT_SCHEMA, artifact_type: STORYBOARD_PROMPT_DRAFT_ARTIFACT, draft_kind: 'agent_prompt_text', original_text: message.content, warning: WARNING, segments };
   return { message_id: message.id, commit_key: `agent-prompt-draft:${digest(JSON.stringify(payload))}`, schema_version: STORYBOARD_PROMPT_DRAFT_SCHEMA, source: 'legacy_text_blocks', phase: 'draft', segments: [], machine_payload: payload };
@@ -92,9 +96,10 @@ export function parseAgentStoryboardPromptDraftImport(value: unknown): Storyboar
   }
   if (!rebuilt || !exact(value, rebuilt)) return null;
   const draft = rebuilt.machine_payload as AgentStoryboardPromptDraft;
+  const executionMode = inspectStoryboardReply(draft.original_text).declaredMode === 'chained' ? 'chained' : 'ordinary';
   const ratios = new Set(draft.original_text.match(/(?<!\d)(?:16:9|9:16)(?!\d)/gu));
-  const input = normalizeStoryboardDirectorInput({ segmented_script: draft.segments.map(segment => `${segment.source_index}. ${segment.narration}`).join('\n\n'), aspect_ratio: ratios.size === 1 ? [...ratios][0] : '16:9', target_duration_seconds: 10, animation_style: '未指定（请核对原提示词）', visual_asset_mode: 'off', special_notes: `${WARNING}\n\n原始智能体输出（完整保留）：\n${draft.original_text}` });
-  return { schemaVersion: STORYBOARD_PROMPT_DRAFT_SCHEMA, artifactType: STORYBOARD_PROMPT_DRAFT_ARTIFACT, phase: 'draft', promptDraft: true, intakeVerified: false, executionMode: 'ordinary', commitKey: rebuilt.commit_key, messageId: value.message_id, sourceScript: input.segmented_script, originalInput: input, legacyDraftWarning: WARNING,
+  const input = normalizeStoryboardDirectorInput({ segmented_script: draft.segments.map(segment => `${segment.source_index}. ${segment.narration}`).join('\n\n'), aspect_ratio: ratios.size === 1 ? [...ratios][0] : '16:9', target_duration_seconds: 10, animation_style: '未指定（请核对原提示词）', visual_asset_mode: executionMode === 'chained' ? '串联模式' : 'off', special_notes: `${WARNING}\n\n原始智能体输出（完整保留）：\n${draft.original_text}` });
+  return { schemaVersion: STORYBOARD_PROMPT_DRAFT_SCHEMA, artifactType: STORYBOARD_PROMPT_DRAFT_ARTIFACT, phase: 'draft', promptDraft: true, intakeVerified: false, executionMode, commitKey: rebuilt.commit_key, messageId: value.message_id, sourceScript: input.segmented_script, originalInput: input, legacyDraftWarning: WARNING,
     settings: { directorMode: input.director_mode, directorLabel: STORYBOARD_DIRECTOR_MODE_LABELS[input.director_mode], targetDurationSeconds: 10, animationStyle: input.animation_style, aspectRatio: input.aspect_ratio },
     segments: draft.segments.map(segment => ({ segmentId: `agent_prompt_${segment.source_index}`, sourceIndex: segment.source_index, narration: segment.narration, imagePrompt: segment.image_prompt, videoPrompt: segment.video_prompt, panelCount: 4, layout: 'two_by_two', pacingMode: 'medium', actualShotCount: 0, shotTimeRanges: [], panoramicAnchorRole: null, continuityLinks: [], characterAssets: [], semanticVisualizations: [] })) };
 }

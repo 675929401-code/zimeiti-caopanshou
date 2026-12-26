@@ -23,26 +23,26 @@ await fs.mkdir(outputDirectory, { recursive: true });
 const pages = [
   {
     id: 'hot-video-remix',
-    path: '/commerce/toolbox/hot-video-remix',
+    path: '/commerce/toolbox/hot-video-remix?mode=batch',
     root: '[aria-label="爆款视频二创工作台"]',
-    heading: '爆款视频二创',
-    requiredText: ['本机处理', '源视频与顺序', '成片设置', '任务与成片'],
-    disabledAction: '生成 0 元处理报价',
+    heading: '爆款裂变',
+    requiredText: ['免费合成', '上传视频', '视频片段', '画面与音频', '裂变视频', '最近'],
+    disabledAction: '查看剪辑方案',
   },
   {
     id: 'voice-synthesis',
     path: '/commerce/toolbox/voice-synthesis',
     root: '[data-testid="commerce-voice-synthesis"]',
     heading: '语音合成',
-    requiredText: ['报价与确认分离', '文字与音色', '声音参数', '任务与结果'],
+    requiredText: ['语音合成', '文字与音色', '声音参数', '获取准确报价', '任务与结果'],
     disabledAction: '获取准确报价',
   },
   {
     id: 'digital-human',
     path: '/commerce/toolbox/digital-human',
     root: '[aria-label="数字人工作区"]',
-    heading: 'AI 数字人',
-    requiredText: ['人物视频', '台词与声音', '生成设置', '作品与任务'],
+    heading: '数字人',
+    requiredText: ['数字人', '上传形象', '音频输入', '生成设置', '历史', '预览'],
     disabledAction: '生成数字人视频',
     revealCommerceAudio: true,
   },
@@ -56,7 +56,7 @@ const pages = [
   },
   {
     id: 'video-generation-adjacent',
-    path: '/commerce/toolbox/video-generation',
+    path: '/commerce/toolbox/video-generation?mode=direct',
     root: '[data-testid="commerce-workspace"][data-tab="video"]',
     heading: null,
     requiredText: ['视频设置'],
@@ -138,6 +138,16 @@ async function measure(rootSelector) {
       .filter(visible)
       .map((node) => Number.parseFloat(getComputedStyle(node).fontSize || '0'))
       .filter((value) => Number.isFinite(value) && value > 0);
+    const smallText = [...root.querySelectorAll('button,label,input,select,textarea,p,small,strong,h1,h2,h3')]
+      .filter(visible)
+      .filter((node) => Number.parseFloat(getComputedStyle(node).fontSize) < (innerWidth === 390 ? 11 : 12))
+      .map((node) => {
+        const chain = [];
+        for (let el = node; el && el !== root && chain.length < 8; el = el.parentElement) {
+          chain.unshift([el.localName, ...el.classList].join('.'));
+        }
+        return chain.join(' > ') + ' ' + getComputedStyle(node).fontSize;
+      });
     const controls = [...root.querySelectorAll('button,input,select,textarea')]
       .filter(visible)
       .map((node) => {
@@ -163,6 +173,7 @@ async function measure(rootSelector) {
         width: Math.round(rootBox.width),
       },
       rootOverflowsViewport: rootBox.left < -2 || rootBox.right > innerWidth + 2 || root.scrollWidth > root.clientWidth + 2,
+      smallText: [...new Set(smallText)],
       minimumVisibleTextPx: textNodes.length ? Math.min(...textNodes) : 0,
       controlCount: controls.length,
       controlsOutsideViewport: controls.filter((item) => item.left < -2 || item.right > innerWidth + 2),
@@ -178,13 +189,23 @@ async function audit(target, viewport) {
   if (target.heading) await page.getByRole('heading', { name: target.heading, exact: true }).first().waitFor({ state: 'visible', timeout: 30_000 });
   if (target.inputLabel) await page.getByRole('textbox', { name: target.inputLabel, exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
   if (target.revealCommerceAudio) {
-    const uploadTab = page.getByRole('tab', { name: '上传现成音频', exact: true });
+    const uploadTab = page.getByRole('tab', { name: '上传或录音', exact: true });
     await uploadTab.waitFor({ state: 'visible', timeout: 30_000 });
     await uploadTab.click();
+    const library = page.locator('summary').filter({hasText:'使用已有配音'});
+    if (await library.count()) await library.click();
     await page.locator('[aria-label="带货 Agent 配音资产"]').waitFor({ state: 'visible', timeout: 30_000 });
   }
   await page.waitForTimeout(800);
   const bodyText = (await page.locator('body').innerText()).replace(/\s+/gu, ' ');
+  if (target.id === 'digital-human') {
+    const recent = page.getByRole('complementary', {name:'最近数字人任务'});
+    if (viewport.width > 940) await recent.waitFor({state:'visible', timeout:5000});
+    const history = page.getByRole('button',{name:'历史',exact:true});
+    await history.click();
+    assert.equal(await history.getAttribute('aria-pressed'), 'true', '历史入口不可用');
+    await page.getByRole('button',{name:'预览',exact:true}).click();
+  }
   for (const text of target.requiredText) assert.match(bodyText, new RegExp(text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u'), `${target.id} 缺少可见文案：${text}`);
   let disabledAction = null;
   if (target.disabledAction) {
@@ -195,7 +216,15 @@ async function audit(target, viewport) {
   }
   const layout = await measure(target.root);
   assert.ok(layout, `${target.id} 根容器不存在`);
-  assert.equal(layout.pathname, target.path, `${target.id} 精确路径不一致`);
+  console.log(target.id, viewport.width, layout.minimumVisibleTextPx, layout.horizontalOverflowPx, layout.rootOverflowsViewport, layout.controlsOutsideViewport.length);
+  if (layout.smallText.length || layout.controlsOutsideViewport.length) {
+    console.log(JSON.stringify({id:target.id, width:viewport.width, small:layout.smallText, overflow:layout.controlsOutsideViewport}));
+  }
+  const expected = new URL(target.path, origin);
+  assert.equal(layout.pathname, expected.pathname, `${target.id} 精确路径不一致`);
+  for (const [key, value] of expected.searchParams) {
+    assert.equal(new URL(page.url()).searchParams.get(key), value, `${target.id} 工具模式不一致`);
+  }
   assert.equal(layout.applicationErrorVisible, false, `${target.id} 显示应用错误`);
   assert.equal(layout.horizontalOverflowPx, 0, `${target.id} 页面横向溢出`);
   assert.equal(layout.rootOverflowsViewport, false, `${target.id} 根容器或内部内容横向溢出`);
@@ -256,9 +285,14 @@ try {
   });
   page.on('dialog', (dialog) => dialog.dismiss());
 
+  report.failedChecks = [];
   for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
-    for (const target of pages) report.pages.push(await audit(target, viewport));
+    for (const target of pages) {
+      try { report.pages.push(await audit(target, viewport)); }
+      catch(error) { report.failedChecks.push({id:target.id,width:viewport.width,error:String(error.message).slice(0,230)}); }
+    }
   }
+  assert.deepEqual(report.failedChecks, [], '以下页面未通过检查');
 
   assert.equal(report.paidMutationAttempts.length, 0, '只读浏览器验收期间出现生成、报价、确认或任务提交请求');
   assert.equal(report.benchmarkBatchAttempts.length, 0, '对标视频批次提交必须保持为 0');

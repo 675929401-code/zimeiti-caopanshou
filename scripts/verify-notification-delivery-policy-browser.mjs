@@ -402,9 +402,11 @@ try {
   await accountToast.getByRole("button", { name: "查看详情" }).click();
   await assertTitle(accountReader, offlineNewest.title, "ACCOUNT_DETAIL_LOST_ID");
   await accountReader.getByRole("button", { name: "关闭账号消息" }).click();
-  await assertTitle(accountToast, offlineNewest.title, "ACCOUNT_CLOSE_LOST_UNREAD");
+  await assertTitle(accountToast, offlineOlder.title, "CLOSED_ACCOUNT_REMINDER_REPEATED");
+  assert.equal(inbox.find(item => item.id === offlineNewest.id)?.is_read, false);
   assert.equal(report.readAttempts.length, 0);
-  await accountToast.getByRole("button", { name: "查看详情" }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("open-account-notifications")));
+  await assertTitle(accountReader, offlineNewest.title, "DISMISSED_MESSAGE_MUST_REMAIN_IN_INBOX");
   for (const message of [/保存失败/u, /无效业务回执/u]) {
     await accountReader.getByRole("button", { name: "已知晓" }).click();
     await accountReader.getByRole("alert").getByText(message).waitFor({ state: "visible" });
@@ -425,7 +427,7 @@ try {
   inbox = [];
   const urgentLogin = { ...announcementOfflineNewest, priority: "urgent" };
   const normalInbox = { ...announcementOfflineOlder, require_ack: false };
-  announcementInbox = [normalInbox, urgentLogin];
+  announcementInbox = [urgentLogin, normalInbox];
   const systemPage = await context.newPage();
   systemPage.on("pageerror", error => report.pageErrors.push(error.message));
   await systemPage.goto(ORIGIN, { waitUntil: "domcontentloaded" });
@@ -445,23 +447,24 @@ try {
   await reader.getByRole("button", { name: "暂时关闭公告" }).click();
   await reader.waitFor({ state: "hidden" });
   assert.equal(report.announcementReadAttempts.length, 0);
-  await assertTitle(toast, urgentLogin.title, "CLOSE_DID_NOT_KEEP_PENDING_UNREAD");
+  await assertTitle(toast, normalInbox.title, "DISMISSED_ANNOUNCEMENT_REPEATED");
+  assert.equal(urgentLogin.is_read, false);
   assert.equal(await toast.getByRole("button", { name: "已知晓" }).count(), 0);
   const reloginPage = await context.newPage();
   await reloginPage.goto(ORIGIN, { waitUntil: "domcontentloaded" });
   const reloginReader = reloginPage.getByTestId("announcement-reader");
-  await assertTitle(reloginReader, urgentLogin.title, "DISMISSED_UNREAD_MUST_RETURN_ON_NEW_LOGIN");
+  const reloginToast = reloginPage.getByTestId("announcement-online-toast");
+  await assertTitle(reloginToast, normalInbox.title, "NEW_TAB_REPEATED_CLOSED_REMINDER");
+  assert.equal(await reloginReader.isVisible(), false);
+  await reloginPage.evaluate(() => window.dispatchEvent(new Event("open-announcements")));
+  await assertTitle(reloginReader, urgentLogin.title, "EXPLICIT_REOPEN_MUST_SHOW_UNREAD");
   await reloginPage.keyboard.press("Escape");
   await reloginReader.waitFor({ state: "hidden" });
   assert.equal(report.announcementReadAttempts.length, 0);
-  const reloginToast = reloginPage.getByTestId("announcement-online-toast");
-  await assertTitle(reloginToast, urgentLogin.title, "ESCAPE_MUST_KEEP_CORNER_PENDING");
-  await reloginToast.getByRole("button", { name: "暂时关闭站内信" }).click();
-  await reloginToast.waitFor({ state: "hidden" });
-  assert.equal(report.announcementReadAttempts.length, 0);
+  await assertTitle(reloginToast, normalInbox.title, "ESCAPE_MUST_KEEP_OTHER_PENDING");
   await reloginPage.close();
-  await toast.getByRole("button", { name: "查看详情" }).click();
-  await assertTitle(reader, urgentLogin.title, "TOAST_TO_WRONG_DETAIL");
+  await systemPage.evaluate(() => window.dispatchEvent(new Event("open-announcements")));
+  await assertTitle(reader, urgentLogin.title, "INBOX_TO_WRONG_DETAIL");
   for (const message of [/保存失败/u, /无效业务回执/u]) {
     await reader.getByTestId("announcement-mark-read").click();
     await reader.getByRole("alert").getByText(message).waitFor({ state: "visible" });

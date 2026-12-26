@@ -142,7 +142,7 @@ export type NormalizedImageGenerationInput = {
   coverText?: string;
   referenceImageUrls: string[];
   presetReferences?: ImagePresetReference[];
-  referenceUsage?: "general" | "character-identity";
+  referenceUsage?: "general" | "character-identity" | "character-restyle";
   imageUrl?: string;
   clientTraceId?: string;
   clientIdempotencyKey?: string;
@@ -198,8 +198,8 @@ export function normalizeImageGenerationInput(value: unknown): NormalizedImageGe
   if (resolution && !RESOLUTIONS.has(resolution)) {
     throw new ImageGenerationInputError("IMAGE_RESOLUTION_UNSUPPORTED", "图片分辨率格式不受支持", 422);
   }
-  const referenceUsage = optionalString(value.referenceUsage, "参考图用途", 32) as "general" | "character-identity" | undefined;
-  if (referenceUsage && referenceUsage !== "general" && referenceUsage !== "character-identity") {
+  const referenceUsage = optionalString(value.referenceUsage, "参考图用途", 32) as "general" | "character-identity" | "character-restyle" | undefined;
+  if (referenceUsage && referenceUsage !== "general" && referenceUsage !== "character-identity" && referenceUsage !== "character-restyle") {
     throw new ImageGenerationInputError("IMAGE_REFERENCE_USAGE_INVALID", "参考图用途不受支持", 422);
   }
   if (value.referenceImageUrls != null && !Array.isArray(value.referenceImageUrls)) {
@@ -207,6 +207,10 @@ export function normalizeImageGenerationInput(value: unknown): NormalizedImageGe
   }
   const submittedReferences = Array.isArray(value.referenceImageUrls) ? value.referenceImageUrls : [];
   const hasInputImage = value.imageUrl != null;
+  if (referenceUsage === "character-restyle" && (value.historySurface !== "storyboard-workbench" || chain || hasInputImage
+    || submittedReferences.length !== (value.resumeDeliveryOnly === true ? 0 : 1))) {
+    throw new ImageGenerationInputError("IMAGE_REFERENCE_USAGE_INVALID", "重新定妆仅支持分镜工作台的一张已选角色图", 422);
+  }
   if (submittedReferences.length + (hasInputImage ? 1 : 0) > MAX_IMAGE_REFERENCES) {
     throw new ImageGenerationInputError(
       "IMAGE_REFERENCE_LIMIT_EXCEEDED",

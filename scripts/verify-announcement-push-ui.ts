@@ -64,9 +64,15 @@ assert.match(accountCenter, /currentAppToastOwner\(\) === "account"/u, "账号�
 assert.match(routeProvider, /import \{ AnnouncementPopup \} from "@\/components\/announcement-popup"/);
 assert.match(routeProvider, /<AnnouncementPopup \/>/);
 assert.match(layout, /import "\.\/dialog-theme\.css"/);
-assert.match(dialog, /<DialogPortal data-slot="dialog-portal">[\s\S]*?<DialogOverlay \/>/u, "公告和通知必须通过 Radix Portal 渲染到顶层");
+assert.match(dialog, /<DialogPortal data-slot="dialog-portal">[\s\S]*?<DialogOverlay className=\{overlayClassName\} \/>/u, "公告和通知必须通过 Radix Portal 渲染到顶层");
 assert.match(dialogTheme, /html\[data-theme="lattice"\][\s\S]*?--dialog-shell:[\s\S]*?--dialog-raised:/u, "深空晶必须有分层弹层表面");
 assert.match(dialogTheme, /html\[data-theme="crystal-aurora"\][\s\S]*?--dialog-shell:[\s\S]*?--dialog-raised:/u, "黑曜霓彩必须有分层弹层表面");
+const deferral = source("src/hooks/use-defer-tool-notifications.ts");
+assert.match(deferral, /!phone && pathname === "\/" && state\.view === "chat"\) return true/u);
+for (const surface of [popup, accountCenter]) {
+  assert.match(surface, /useDeferToolNotifications\(pathname\)/u);
+  assert.match(surface, /!hideCornerReminder && [^\n]*\(\s*<PushNotificationReminder/u);
+}
 assert.doesNotMatch(home, /AnnouncementPopup/);
 assert.doesNotMatch(sidebar, /<AnnouncementPopup|import \{ AnnouncementPopup/);
 assert.match(sidebar, /new Event\(accountNotificationUnread > 0 \? "open-account-notifications" : "open-announcements"\)/);

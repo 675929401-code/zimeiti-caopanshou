@@ -1,12 +1,13 @@
 import { z } from "zod";
 import type { StoryboardVisualAssetPlan } from "./storyboard-workbench";
 import type { StoryboardVisualAssetWorkspace } from "./storyboard-visual-asset-workspace";
-import { StoryboardDirectorAssetConfirmationSchema } from "./storyboard-director-asset-confirmation";
+import { DirectorSelectedImageSchema, StoryboardDirectorAssetConfirmationSchema } from "./storyboard-director-asset-confirmation";
 import { collectStoryboardDirectorReferenceBindings } from "./storyboard-director-reference-verification";
 
 export const StoryboardDirectorIntakeStateSchema = z.object({
   phase: z.enum(["assets", "planned"]),
   sourceMessageId: z.string().max(200),
+  selectedImages: z.array(DirectorSelectedImageSchema).max(32).optional(),
   confirmedAssets: z.array(StoryboardDirectorAssetConfirmationSchema).max(32).optional(),
   input: z.object({
     schema_version: z.literal("storyboard_director_input.v1"),

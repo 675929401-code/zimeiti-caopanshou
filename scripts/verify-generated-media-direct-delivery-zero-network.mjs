@@ -39,6 +39,7 @@ const ephemeral = load('src/lib/image-ephemeral-delivery.ts', { 'node:crypto': c
 const audit = load('src/lib/image-provider-request-audit.ts', { 'node:crypto': crypto }, { Request, TextDecoder });
 let boundDatabase;
 const exact = load('src/lib/image-exactly-once.ts', {
+  '@/lib/image-failure-history': { imageFailureBillingReferenceId() { throw Error('Unexpected billing in delivery fixture'); } },
   'node:crypto': crypto, 'node:path': path,
   'node:fs/promises': new Proxy({}, { get() { return () => { throw Error('Filesystem effects forbidden'); }; } }),
   '@/storage/database/supabase-client': { getSupabaseAdminClient() { if (!boundDatabase) throw Error('Database effects forbidden'); return boundDatabase; } },
@@ -105,7 +106,7 @@ assert.equal(legacyFlagModule.exports({}, 'ordinary accepted text'), false);
 let downloads = 0;
 const callbackModule = { exports: {} };
 runInNewContext(ts.transpileModule(`module.exports = (${callbackText});`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, {
-  module: callbackModule, providerMediaUrl: delivery.providerMediaUrl, effectiveMode: 'local', resumeSnapshot: null, legacyAcceptedAnnotation,
+  module: callbackModule, historySurface: 'cover', STORYBOARD_WORKSPACE_SURFACE: 'storyboard-workbench', providerMediaUrl: delivery.providerMediaUrl, effectiveMode: 'local', resumeSnapshot: null, legacyAcceptedAnnotation,
   candidates: [{ id: 'fixture-model', provider: 'fixture', api_endpoint: 'https://provider.invalid/v1/images/generations' }],
   workflowConfig: {}, ImageExactlyOnceError: exact.ImageExactlyOnceError, ImageRequestRejectedError: exact.ImageRequestRejectedError,
   AUTODL_H3_SELFHOST_PROVIDER: 'autodl_h3_selfhost', AUTODL_H3_IMAGE_MAX_BYTES: 1024, AUTODL_H3_IMAGE_RESULT_TIMEOUT_MS: 1000,
@@ -134,7 +135,7 @@ function inlineCallback() {
   const module = { exports: {} };
   const code = `${prepareBytesText}\nmodule.exports = (${inlineCallbackText});`;
   runInNewContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, {
-    module, Buffer, candidates: [{ id: 'fixture-model', provider: 'fixture', api_endpoint: 'https://provider.invalid/v1/images/generations' }],
+    module, Buffer, historySurface: 'cover', STORYBOARD_WORKSPACE_SURFACE: 'storyboard-workbench', candidates: [{ id: 'fixture-model', provider: 'fixture', api_endpoint: 'https://provider.invalid/v1/images/generations' }],
     references: [], effectiveMode: 'local', effectiveResolution: '1K', ratio: '1:1', costPrice: 0.1, workflowConfig: {}, legacyAcceptedAnnotation,
     resolveImageResolutionPrice: () => 0.1, ImageExactlyOnceError: exact.ImageExactlyOnceError, ImageRequestRejectedError: exact.ImageRequestRejectedError,
     decodeInlineImage: ephemeral.decodeInlineImage, createImageEphemeralDelivery: ephemeral.createImageEphemeralDelivery,
@@ -246,7 +247,7 @@ recoveryFetch=async (url,init)=>{
 };
 const h3CallbackModule={exports:{}};
 runInNewContext(ts.transpileModule(`module.exports=(${callbackText});`,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{
-  module:h3CallbackModule,URL,providerMediaUrl:delivery.providerMediaUrl,effectiveMode:'local',resumeSnapshot:null,legacyAcceptedAnnotation,
+  module:h3CallbackModule,URL,historySurface:'cover',STORYBOARD_WORKSPACE_SURFACE:'storyboard-workbench',providerMediaUrl:delivery.providerMediaUrl,effectiveMode:'local',resumeSnapshot:null,legacyAcceptedAnnotation,
   candidates:[{id:'fixture-model',provider:selfhost.AUTODL_H3_SELFHOST_PROVIDER,api_endpoint:imageEndpoint}],workflowConfig:{},
   ImageExactlyOnceError:exact.ImageExactlyOnceError,ImageRequestRejectedError:exact.ImageRequestRejectedError,
   AUTODL_H3_SELFHOST_PROVIDER:selfhost.AUTODL_H3_SELFHOST_PROVIDER,AUTODL_H3_SELFHOST_SECRET_REF:selfhost.AUTODL_H3_SELFHOST_SECRET_REF,

@@ -29,14 +29,18 @@ function evaluate(code, globals) {
   const translated = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } });
   return vm.runInNewContext(translated.outputText, globals);
 }
+const history = {};
+evaluate(readFileSync("src/lib/storyboard-history-export.ts", "utf8"), {exports:history});
 const exports = {};
 evaluate(imageResultSource, { exports });
+const smart = {};
+evaluate(readFileSync("src/lib/storyboard-smart-continuity.ts", "utf8"), {exports:smart});
 const helpers = [
   "hasValidatedImage",
   "isImageValidationPending",
   "isCompletedInlineImageReceipt",
   "isUnavailableCompletedInlineImage",
-  "imageAttemptNeedsResolution",
+  "imageAttemptNeedsResolution", "plannedImageReferences", "plannedCastIssue",
 ].map(declaration).join("\n");
 const summary = effect ? declaration("summarizeImageBatchOutcome") : "";
 const a = { id: "one", imageStatus: "idle", imagePrompt: "镜头一", referenceImageUrls: [] };
@@ -56,7 +60,7 @@ function fixture(initial, committed, results) {
   const requests = [];
   let snapshot = null;
   const context = {
-    ...exports,
+    ...exports, hasHistoryContent: history.hasHistoryContent,
     batchMode: "",
     batchAuthorizationRef: { current: null },
     initialReferenceAdoptionRef: { current: false },
@@ -73,7 +77,7 @@ function fixture(initial, committed, results) {
     runRef: { current: { id: "project-a", cards: initial } },
     activeImageSelectionIssue: "",
     activeImageRatioIssue: "",
-    imageCapabilities: { maxReferenceImages: 4 },
+    ...smart, referenceLimit: 4, activeImageModel: {}, imageCapabilities: { maxReferenceImages: 4, maxCharacterReferences: 1 },
     ensureInitialReferencesAdopted: async () => true,
     buildBatchAuthorization: (kind, ids) => ({ kind, cardIds: [...ids], runId: "project-a" }),
     setBatchMode() {},
@@ -124,6 +128,14 @@ const mixed = fixture([a, b, c, d], [done, { ...failed, id: b.id }, { ...queued,
 await mixed.dispatch();
 assert.deepEqual(mixed.requests, ["one", "two", "three", "four"]);
 assert.match(mixed.commit(), /成功1个，失败1个，生成中1个，已生成但原图不可用1个/u);
+
+const empty = { id: "blank", imageStatus: "idle", videoStatus: "idle", imagePrompt: "  ", visualAssetSelectionMode: "project",
+  visualAssetRefs: [{ assetId: "inherited", ownedReferenceUrl: "automatic" }], referenceImageUrls: ["automatic"] };
+const withSpacers = fixture([a, empty, b], [done, empty, { ...done, id: b.id }], [{cardId:a.id,imageUrl:done.imageUrl}, {cardId:b.id,imageUrl:done.imageUrl}]);
+await withSpacers.dispatch();
+assert.deepEqual(withSpacers.requests, ["one", "two"]);
+assert.equal(history.hasHistoryContent({ ...empty, referenceImageUrls: ["manual"] }), true);
+assert.equal(history.hasHistoryContent({ ...empty, videoPrompt: "镜头前移" }), true);
 
 const notDispatched = fixture([a], [a], [null]);
 await notDispatched.dispatch();

@@ -55,7 +55,7 @@ assert.doesNotMatch(workspacePage, /voice_id: string;[\s\S]{0,500}voice_type: st
 
 assert.match(userVoicesRoute, /\.eq\('user_id', user\.id\)/);
 assert.match(userVoicesRoute, /\.select\('id,voice_type,voice_name,speaker_id,language,source_info,created_at,updated_at'\)/);
-assert.match(userVoicesRoute, /voices: visibleRecords\.map\(toUserVoiceDto\)/);
+assert.match(userVoicesRoute, /voices: visibleRecords\.map\(item => \(\{\s*\.\.\.toUserVoiceDto\(item\),\s*authorizationStatus: completed === null \? 'unknown' : completed\.has\(String\(item\.id\)\) \? 'available' : 'unavailable'/);
 assert.match(userVoicesRoute, /Cache-Control', 'private, no-store'/);
 assert.match(userVoicesRoute, /VOICE_USER_CATALOG_UNAVAILABLE/);
 const userVoicesPostStart = userVoicesRoute.indexOf('export async function POST');

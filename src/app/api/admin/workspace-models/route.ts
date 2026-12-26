@@ -39,7 +39,8 @@ import {
   parseWorkspaceModelCandidateBlocks,
   parseWorkspaceModelAssignmentOverrides,
 } from "@/lib/workspace-model-assignment-settings";
-import { stageLegacyWorkspaceMutation } from "@/lib/server/platform-configuration-compatibility";
+import { saveWorkspaceModelMutation, stageLegacyWorkspaceMutation } from "@/lib/server/platform-configuration-compatibility";
+import { sameOrigin } from "@/commerce/server/auth";
 import { isVideoCatalogDisplaySurface } from "@/lib/video-workspace-catalog";
 import { isRetiredVideoWorkspaceModel } from "@/lib/server/video-workspace-eligibility";
 import { publicVideoModelCompatibilityMessage, publicVideoModelInputCompatibilityCode } from "@/lib/video-model-public-status";
@@ -48,7 +49,7 @@ import { getVideoInputContract } from "@/lib/video-input-contract";
 import { videoBillingAdapterAdmission, videoOperatorSubmissionAdmission } from "@/lib/video-model-availability";
 
 import { workspaceCatalogReadbackSource, type WorkspaceCatalogReadbackModel } from "@/lib/workspace-catalog-readback";
-import { readCurrentPlatformConfiguration } from "@/lib/server/platform-configuration-admin";
+import { PlatformConfigurationError, readCurrentPlatformConfiguration } from "@/lib/server/platform-configuration-admin";
 
 async function readWorkspacePublication() {
   try {
@@ -355,9 +356,9 @@ async function readCatalog() {
         fallbackOrder: Number(model.sort_order) || 0,
         ...modelPresentation(surface.kind, model),
       };
-    }).filter((model) => (model.publishable || model.assigned
-      || (isVideoCatalogDisplaySurface(surface.id) && model.catalogDisplayable))
-      && !isWorkspaceModelCandidateBlocked(candidateBlocks, model.id)).sort((left, right) => {
+    }).filter((model) => model.assigned || (model.catalogDisplayable
+      && (model.compatible || isVideoCatalogDisplaySurface(surface.id))
+      && !isWorkspaceModelCandidateBlocked(candidateBlocks, model.id))).sort((left, right) => {
       if (left.assigned !== right.assigned) return left.assigned ? -1 : 1;
       const leftConfigured = left.order !== null;
       const rightConfigured = right.order !== null;
@@ -450,7 +451,9 @@ export async function GET(request: NextRequest) {
   const canManageModels = authorization.access.permissionKeys.includes("models.manage")
     && (await readAdminStepUpSnapshot(request, authorization.actor.userId, "models.manage")).status === "ready";
   try {
-    const [catalog, publication] = await Promise.all([readCatalog(), readWorkspacePublication()]);
+    // A concurrent commit may make this version stale, but never newer than the list being edited.
+    const publication = await readWorkspacePublication();
+    const catalog = await readCatalog();
     return NextResponse.json({
       ...(canManageModels ? catalog : readOnlyCatalog(catalog)),
       publication,
@@ -491,11 +494,11 @@ async function updateAssignment(input: {
       throw new Error(compatibility.issues[0]?.message || "该模型与当前工作台能力不匹配");
     }
   }
-  return stageLegacyWorkspaceMutation({
+  return {
     actorId: input.actorId,
-    mutation: { action: "assign", surface: input.surface, modelId: input.modelId, enabled: input.enabled },
+    mutation: { action: "assign" as const, surface: input.surface, modelId: input.modelId, enabled: input.enabled },
     changeNote: `${input.surface} ${input.enabled ? "分配" : "移除"}模型 ${input.modelId}`,
-  });
+  };
 }
 
 async function updateOrder(input: {
@@ -517,16 +520,19 @@ async function updateOrder(input: {
   if (input.kind === "video" && result.data?.some(isRetiredVideoWorkspaceModel)) {
     throw new Error("已退役视频模型不能加入工作台排序");
   }
-  return stageLegacyWorkspaceMutation({
+  return {
     actorId: input.actorId,
-    mutation: { action: "reorder", surface: input.surface, orderedModelIds: input.modelIds },
+    mutation: { action: "reorder" as const, surface: input.surface, orderedModelIds: input.modelIds },
     changeNote: `${input.surface} 模型排序`,
-  });
+  };
 }
 
 export async function POST(request: NextRequest) {
   const authorization = await authorizeWorkspaceWrite(request);
   if (!authorization.ok) return authorization.response;
+  try { sameOrigin(request); } catch {
+    return NextResponse.json({ error: "请求来源无效" }, { status: 403, headers: noStoreHeaders });
+  }
   const admin = authorization.actor;
   try {
     const body = record(await request.json());
@@ -536,15 +542,30 @@ export async function POST(request: NextRequest) {
     if (!definition(surface) || !["image", "video"].includes(kind)) {
       return NextResponse.json({ error: "工作台参数无效" }, { status: 400, headers: noStoreHeaders });
     }
-    const result = action === "assign"
+    if (action === "assign" && (typeof body.enabled !== "boolean" || typeof body.modelId !== "string" || !body.modelId.trim())) {
+      return NextResponse.json({ error: "请选择要操作的模型" }, { status: 400, headers: noStoreHeaders });
+    }
+    const command = action === "assign"
       ? await updateAssignment({ actorId: admin.userId, kind, surface, modelId: String(body.modelId || "").trim(), enabled: body.enabled === true })
       : action === "reorder"
         ? await updateOrder({ actorId: admin.userId, kind, surface, modelIds: Array.isArray(body.modelIds) ? body.modelIds.map(String).map((value) => value.trim()).filter(Boolean) : [] })
         : null;
-    if (!result) return NextResponse.json({ error: "未知操作" }, { status: 400, headers: noStoreHeaders });
+    if (!command) return NextResponse.json({ error: "未知操作" }, { status: 400, headers: noStoreHeaders });
+    if (body.applyImmediately === true) {
+      const version = body.expectedVersion;
+      if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) {
+        return NextResponse.json({ error: "请重新读取模型列表后再试。" }, { status: 409, headers: noStoreHeaders });
+      }
+      await saveWorkspaceModelMutation(command, version);
+      return NextResponse.json({ success: true, published: true }, { headers: noStoreHeaders });
+    }
+    const result = await stageLegacyWorkspaceMutation(command);
     return NextResponse.json({ success: true, staged: true, published: false, result }, { status: 202, headers: noStoreHeaders });
   } catch (error) {
-    console.error("[WorkspaceModels/Admin] POST failed:", error);
+    if (error instanceof PlatformConfigurationError && !["WORKSPACE_CHANGED", "WORKSPACE_LAST_MODEL", "WORKSPACE_INVALID"].includes(error.code)) {
+      console.error("[WorkspaceModels/Admin] POST failed:", error.code);
+      return NextResponse.json({ error: "保存未能确认，请核对当前模型列表。" }, { status: 409, headers: noStoreHeaders });
+    }
     return NextResponse.json({ error: error instanceof Error ? error.message : "工作台模型配置保存失败" }, { status: 409, headers: noStoreHeaders });
   }
 }

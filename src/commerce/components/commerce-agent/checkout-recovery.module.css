@@ -1,0 +1,10 @@
+.recovery{--ink:#18372d;--muted:#405f55;--bg:#f0f8f4;--line:#c6ded4;--action:#075d47;flex:0 0 auto;overflow:auto;max-height:24vh;color:var(--ink);background:var(--bg);border-bottom:1px solid var(--line);padding:8px 18px;font-size:13px;line-height:1.6}
+:global([data-mode='dark']) .recovery{--ink:#faf8ff;--muted:#dfd9ed;--bg:#2b263c;--line:#54486b;--action:#d5c8ff}
+.row{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;min-width:0}
+.row+.row{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
+.text{display:flex;align-items:baseline;flex:1 1 290px;gap:2px 12px;flex-wrap:wrap;overflow-wrap:anywhere}
+.text span{color:var(--muted)}
+.recovery .row button{display:inline-flex;align-items:center;gap:5px;background:transparent;border:1px solid var(--line);border-radius:8px;padding:5px 10px;cursor:pointer;white-space:nowrap;font-size:13px;font-weight:550;color:var(--action)!important;-webkit-text-fill-color:var(--action)!important}
+.row button:focus-visible{outline:2px solid var(--action);outline-offset:2px}
+.row button:disabled{opacity:.65;cursor:wait}
+.row button:hover:not(:disabled){border-color:var(--action)}

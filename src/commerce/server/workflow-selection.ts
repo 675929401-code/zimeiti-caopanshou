@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
-import {executionEdges,edgeType} from '../shared/canvas-schema';
+import {executionEdges} from '../shared/canvas-schema';
+import {executionPayload} from '../shared/canvas-fingerprint';
 import type {CanvasMentionDocument} from '../shared/canvas-mentions';
 
 export type WorkflowNode={id:string;data:{label:string;kind:'text'|'image'|'video'|'audio';prompt:string;modelId?:string;skillId?:string;mode?:string;assetIds?:string[];resolution?:string;aspectRatio?:string;duration?:number;outputFormat?:string;generateAudio?:boolean;mention_document?:CanvasMentionDocument}};
@@ -24,7 +25,7 @@ export function nodeFingerprints(nodes:WorkflowNode[],edges:WorkflowEdge[]){
   if(visiting.has(id))throw Error('画布存在循环依赖');
   const node=nodes.find(n=>n.id===id);if(!node)throw Error('画布依赖节点不存在');
   visiting.add(id);const d=node.data;
-  const content={kind:d.kind,mode:d.mode||(d.kind==='text'?'input':'generate'),prompt:d.prompt,modelId:d.modelId||'',skillId:d.skillId||'default',assetIds:d.assetIds||[],resolution:d.resolution||'',aspectRatio:d.aspectRatio||'',duration:d.duration||0,outputFormat:d.outputFormat||'',generateAudio:d.generateAudio===undefined?'':String(d.generateAudio),mentionDocument:d.mention_document?createHash('sha256').update(JSON.stringify(d.mention_document)).digest('hex'):'',parents:edges.filter(e=>e.target===id).map(e=>({source:e.source,role:e.data?.role||'',...(edgeType(e)==='instruction'?{edgeType:'instruction'}:{}),fingerprint:visit(e.source)}))};
+  const content=executionPayload(id,d,edges,d.mention_document?createHash('sha256').update(JSON.stringify(d.mention_document)).digest('hex'):'',visit);
   result[id]=createHash('sha256').update(JSON.stringify(content)).digest('hex');visiting.delete(id);return result[id];
  }
  nodes.forEach(n=>visit(n.id));return result;

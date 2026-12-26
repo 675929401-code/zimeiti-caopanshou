@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { isUnavailableCompletedStoryboardImage } from '../src/lib/storyboard-image-result-state';
+import { collectStoryboardDirectorReferenceBindings } from '../src/lib/storyboard-director-reference-verification';
+import { StoryboardDirectorIntakeStateSchema } from '../src/lib/storyboard-director-resume';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { affectedVisualAssetCards, mutateVisualAssetSlot, prepareSelectedCardSourceUpdate, requestedVisualAssetIds, rollbackSelectionTransaction, type SelectionCard } from '../src/lib/storyboard-visual-asset-selection';
 import { markVisualAssetMediaStale } from '../src/lib/storyboard-visual-asset-media-state';
 import { adoptFirstStoryboardReference } from '../src/lib/storyboard-first-reference-adoption';
-import { confirmStoryboardDirectorAsset, hasStoryboardDirectorAssetConfirmation, pruneStoryboardDirectorAssetConfirmations } from '../src/lib/storyboard-director-asset-confirmation';
+import { confirmStoryboardDirectorAsset, hasDirectorSelectedImage, hasStoryboardDirectorAssetConfirmation, pruneStoryboardDirectorAssetConfirmations } from '../src/lib/storyboard-director-asset-confirmation';
 import type { StoryboardDirectorIntakeState } from '../src/lib/storyboard-director-resume';
 import { removeStoryboardReference } from '../src/lib/storyboard-reference-removal';
 import { VIDEO_HISTORY_SETTLED_BILLING_STATES } from '../src/lib/video-history-policy';
@@ -26,6 +29,7 @@ const callbackNames = ['applyVisualAssets', 'withFirstReferenceAdoption', 'saveV
 function walk(node: ts.Node) {
   if (ts.isVariableDeclaration(node) && node.initializer) {
     const name = node.name.getText(tree);
+    if (name === 'referenceLimit') extracted.set(name, node.initializer.getText(tree));
     if (callbackNames.includes(name) && ts.isCallExpression(node.initializer)) extracted.set(name, node.initializer.arguments[0].getText(tree));
     if (name === 'directorConfirmedSlots') extracted.set(name, node.initializer.getText(tree));
   }
@@ -108,7 +112,7 @@ function harness(before: Document, saveResult = true, options: FixtureOptions = 
     throw new Error('Unexpected fixture IO: ' + method + ' ' + url);
   };
   const context: Record<string, unknown> = {
-    Error, Date, JSON, structuredClone, URL, encodeURIComponent, referenceOnly: false, referenceLimit: 8, token: 'token', userId: 'user', runRef,
+    isUnavailableCompletedStoryboardImage, Error, Date, JSON, structuredClone, URL, encodeURIComponent, referenceOnly: false, referenceLimit: 8, token: 'token', userId: 'user', runRef,
     contextReadyRef: { current: true }, navigationRef: { current: false }, scopeMountedRef: { current: true },
     visualAssetMutationRef: { current: false }, imageSubmissionsRef: { current: new Set<string>() }, videoSubmissionsRef: { current: new Set<string>() },
     boardExportLocksRef: { current: new Set<string>() }, visualAssetGenerationRef: { current: false }, pendingAssetAttempts: [], referenceUploadPending: [],
@@ -128,7 +132,7 @@ function harness(before: Document, saveResult = true, options: FixtureOptions = 
     saveVisualAssetContext: async (value: Document) => { counts.save++; saved.push(structuredClone(value)); return saveResult; },
     saveStoryboardVisualAssetCandidates: (input: Parameters<typeof saveStoryboardVisualAssetCandidates>[0]) => saveStoryboardVisualAssetCandidates({ ...input, request: fixtureRequest }),
     fetch: fixtureRequest,
-    visualAssetSelectionError: (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback,
+    visualAssetSelectionError: (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback + String(error),
     resolveVisualAssetUrls: async (plan: StoryboardVisualAssetPlan) => { counts.resolve++; return plan.assets.filter(asset => asset.source).map(asset => ({ assetId: asset.source!.assetId, previewUrl: '/owned/' + asset.source!.assetId })); },
   };
   context.rememberVisualAssetCandidate = actual('rememberVisualAssetCandidate', context);
@@ -164,7 +168,7 @@ function assertCanonical(run: Document, expectedSaved?: boolean) {
   if (expectedSaved !== undefined) assert.equal(candidate.saved, expectedSaved);
 }
 function assertDrawerSelection(run: Document, expectedCount: number) {
-  const slots = actual('directorConfirmedSlots', { run, hasStoryboardDirectorAssetConfirmation }, false);
+  const slots = actual('directorConfirmedSlots', { run, hasDirectorSelectedImage, hasStoryboardDirectorAssetConfirmation }, false);
   const context = { run, directorConfirmedSlots: slots, selectedAssets: [{ planId: item.planId, assetId: run.visualAssetPlan.assets[0].source?.assetId }] };
   assert.equal((actual('drawer_selectedAssets', context, false) as unknown[]).length, expectedCount);
   assert.equal((actual('drawer_selectedSlotIds', context, false) as unknown[]).length, expectedCount);
@@ -180,6 +184,40 @@ function legacyFixture() {
 }
 const checks: string[] = [];
 async function main() {
+  const limit = (imageModelId: string, maxReferenceImages: number) => actual('referenceLimit', {
+    run: { imageModelId }, MAX_REFERENCES: 9, imageCapabilities: { supportsReferenceInput: maxReferenceImages > 0, maxReferenceImages },
+  }, false);
+  assert.equal(limit('', 0), 9);
+  assert.equal(limit('text-only', 0), 0);
+  assert.equal(limit('single', 1), 1);
+  assert.equal(limit('multi', 15), 9);
+  for (const selected of [
+    { source: 'platform-preset', assetId: 'preset-studio3d-w01', presetId: 'preset-studio3d-w01', presetRevision: 1 },
+    { assetId: '052c9b10-aa6d-48d7-895a-b185283d006a', storageKey: 'private/a.png' },
+  ]) {
+    const before = fixture();
+    before.directorIntake!.phase = 'planned';
+    before.directorIntake!.input.aspect_ratio = '16:9';
+    before.cards = [1, 2, 3].map(n => ({ ...before.cards[0], id: 'card-' + n, imagePrompt: '镜头' + n }));
+    const h = harness(before);
+    const asset = { ...item, ...selected, historyRecordId: undefined, previewUrl: '/owned/' + selected.assetId };
+    assert.equal(await h.apply({ type: 'upsert', slotId: item.planId, asset }, false), true, h.counts.error);
+    const current = structuredClone(h.runRef.current);
+    const intake = StoryboardDirectorIntakeStateSchema.parse(current.directorIntake);
+    assert.equal(h.counts.operation, 0);
+    assert.equal(intake.selectedImages?.length, 1);
+    assert.equal(intake.confirmedAssets?.length, 0);
+    assertDrawerSelection(current, 1);
+    assert.ok(current.cards.every(card => card.referenceImageUrls.includes(asset.previewUrl)));
+    assert.deepEqual(collectStoryboardDirectorReferenceBindings(current, intake.input, 'workbench'), []);
+    assert.throws(() => collectStoryboardDirectorReferenceBindings(current, intake.input));
+    const source = current.visualAssetPlan.assets[0].source!;
+    if (source.kind === 'platform-preset') source.presetRevision = 2;
+    else source.storageKey = 'different.png';
+    assert.throws(() => collectStoryboardDirectorReferenceBindings(current, intake.input, 'workbench'));
+    assert.equal(pruneStoryboardDirectorAssetConfirmations(current)?.selectedImages?.length, 0);
+    checks.push('planned-explicit-use-three-cards-' + selected.assetId);
+  }
   {
     const h = harness(fixture());
     assert.equal(await h.generate(), item);
@@ -203,7 +241,7 @@ async function main() {
     const before = fixture(true, true); before.visualAssetWorkspace.candidates = [item];
     const snapshot = structuredClone(before);
     const h = harness(before, saveResult);
-    const slots = actual('directorConfirmedSlots', { run: before, hasStoryboardDirectorAssetConfirmation }, false);
+    const slots = actual('directorConfirmedSlots', { run: before, hasDirectorSelectedImage, hasStoryboardDirectorAssetConfirmation }, false);
     const drawerContext = { run: before, directorConfirmedSlots: slots, selectedAssets: [{ planId: item.planId, assetId: item.assetId }] };
     assert.equal((actual('drawer_selectedAssets', drawerContext, false) as unknown[]).length, 0);
     assert.equal((actual('drawer_selectedSlotIds', drawerContext, false) as unknown[]).length, 0);

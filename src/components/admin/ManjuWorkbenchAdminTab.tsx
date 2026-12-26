@@ -340,7 +340,7 @@ export function ManjuWorkbenchAdminTab({ token, onOpenModels, onOpenVoiceStudio 
 
       <footer className={styles.footerActions}>
         <button type="button" onClick={onOpenModels}>前往统一模型管理</button>
-        <button type="button" onClick={onOpenVoiceStudio}>前往智音工坊配置</button>
+        <button type="button" onClick={onOpenVoiceStudio}>前往语音模型</button>
         <span>本页不修改模型、不调用模型，也不产生积分或外部费用。</span>
       </footer>
     </section>

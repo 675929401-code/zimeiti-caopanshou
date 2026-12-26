@@ -5,7 +5,9 @@ import ts from 'typescript';
 import { resolveStoryboardInitialVideoModelId, storyboardVideoErrorMessage, storyboardTaskCanCancel, storyboardTaskCanRequestTermination } from '../src/lib/storyboard-video-model-selection.ts';
 
 const component = 'src/components/storyboard-workbench.tsx';
-const before = '.codex-backups/20260902-232120-storyboard-video-binding/storyboard-workbench.tsx';
+import { storyboardSubmitGlobals } from './storyboard-submit-fixture.mjs';
+import { resolveStoryboardExecutionMode } from '../src/lib/storyboard-chain-contract.ts';
+import { normalizeStoryboardVisualAssetWorkspace } from '../src/lib/storyboard-visual-asset-workspace.ts';
 const cases = [];
 const check = async (name, action) => { await action(); cases.push(name); };
 function actual(file, names, globals = {}) {
@@ -35,17 +37,14 @@ await check('explicit model switch and its settings survive restore of a contrac
   const draft = { id: 'contract-fixture', ratio: '9:16', imageResolution: '2K', videoResolution: '720p', videoDuration: 15,
     videoModelId: 'pm_selected_other', videoContract: { modelId: 'pm_old_preset', ratio: '16:9', resolution: '2K', duration: 10 },
     cards: [{ id: 'card', order: 1, narration: '', referenceImageUrls: [], imageStatus: 'idle', videoStatus: 'idle' }] };
-  const globals = { WORKBENCH_RATIOS: ['16:9', '9:16', '1:1'], MAX_REFERENCES: 9, inferStoryboardNarration: () => '' };
+  const globals = { resolveStoryboardExecutionMode, normalizeStoryboardVisualAssetWorkspace, WORKBENCH_RATIOS: ['16:9', '9:16', '1:1'], MAX_REFERENCES: 9, inferStoryboardNarration: () => '' };
   const names = ['normalizeRun', 'normalizeVideoContract', 'isWorkbenchRatio'];
-  const old = actual(before, names, globals).normalizeRun(draft); assert.equal(old.videoModelId, 'pm_old_preset');
-  const next = actual(component, [...names, 'normalizeLegacyImageError'], globals).normalizeRun(draft);
+  const next = actual(component, [...names, 'normalizeLegacyImageError', 'isUnsubmittedReferencePreflightFailure'], globals).normalizeRun(draft);
   assert.equal(next.videoModelId, 'pm_selected_other'); assert.equal(next.ratio, '9:16'); assert.equal(next.videoDuration, 15); assert.equal(next.videoResolution, '720p');
 });
-const oldError = actual(before, ['friendlyVideoError']).friendlyVideoError;
 const newError = actual(component, ['friendlyVideoError'], { storyboardVideoErrorMessage }).friendlyVideoError;
 for (const [message, status] of [['Provider quota insufficient', 402], ['Download video failed: 403 Forbidden', 403], ['渠道账户额度暂不可用', 503]]) {
   await check(`provider message is not renamed to account error: ${status}`, () => {
-    if (status !== 503) assert.notEqual(oldError(message, status), message);
     assert.equal(newError(message, status), message);
   });
 }
@@ -66,14 +65,12 @@ await check('remote capability remains bound to the submitted model while termin
 await check('actual history hydrator persists public model, duration and cancellation-only changes', () => {
   const run = { id: 'run', cards: [{ id: 'card', order: 1, videoTaskId: 'task', videoTaskModelId: 'internal-old', videoStatus: 'failed' }] };
   const tasks = [{ id: 'business', batchId: 'run', cardIndex: 1, taskIdExternal: 'task', modelId: 'internal-old', publicModelId: 'pm_original', modelName: 'Original model', durationSeconds: 15, supportsRemoteCancel: false, status: 'failed', canRetry: true, billingState: 'failed', priceCharged: 0 }];
-  const old = actual(before, ['hydrateRunVideoTasks', 'normalizeRemoteVideoStatus']).hydrateRunVideoTasks(run, tasks);
-  assert.equal(old, run);
-  const next = actual(component, ['hydrateRunVideoTasks', 'normalizeRemoteVideoStatus']).hydrateRunVideoTasks(run, tasks);
+  const next = actual(component, ['matchStoryboardVideoTask', 'hydrateRunVideoTasks', 'normalizeRemoteVideoStatus']).hydrateRunVideoTasks(run, tasks);
   assert.notEqual(next, run); assert.equal(next.cards[0].videoTaskModelId, 'pm_original'); assert.equal(next.cards[0].videoTaskDuration, 15); assert.equal(next.cards[0].videoTaskModelName, 'Original model'); assert.equal(next.cards[0].videoSupportsRemoteCancel, false); assert.equal(next.cards[0].videoRetryable, true); assert.equal(next.cards[0].videoBillingState, 'failed'); assert.equal(next.cards[0].videoPriceCharged, 0);
 });
 function generateFixture(file, mode, cardPatch = {}) {
-  const model = { ...identity, supportsPrompt: true, supportsRemoteCancel: false };
-  const runRef = { current: { id: 'run', videoModelId: model.id, ratio: '16:9', videoDuration: 10, videoResolution: '720p', cards: [{ id: 'card', order: 1, imageUrl: 'https://fixture.invalid/image.png', imagePrompt: 'fixture', videoPrompt: 'fixture motion', videoStatus: 'idle', ...cardPatch }] } };
+  const model = { ...identity, resolutionOptions: ['720p'], nativeDurations: [10], defaultDuration: 10, maxReferenceImages: 1, supportsPrompt: true, supportsRemoteCancel: false };
+  const runRef = { current: { id: 'run', videoModelId: model.id, ratio: '16:9', videoDuration: 10, videoResolution: '720p', cards: [{ id: 'card', order: 1, imageUrl: 'https://fixture.invalid/image.png', imagePrompt: 'fixture', referenceImageUrls: [], imageStatus: 'done', imageValidatedAt: 123, videoPrompt: 'fixture motion', videoStatus: 'idle', ...cardPatch }] } };
   const requests = []; const notices = []; const saves = []; let release;
   const holding = new Promise(resolve => { release = resolve; });
   const globals = {
@@ -100,13 +97,12 @@ function generateFixture(file, mode, cardPatch = {}) {
       return { ok: true, status: 200, json: async () => ({ task_id: 'task_original', model_id: 'internal-original', status: 'pending' }) };
     },
   };
-  const handler = actual(file, ['generateVideo'], globals).generateVideo;
+  const handler = actual(file, ['storyboardCardVideoInputIssue', 'generateVideo'], storyboardSubmitGlobals(globals)).generateVideo;
   return { handler, runRef, requests, notices, saves, release };
 }
-await check('old actual callback mislabeled unknown submission failed; new keeps same identity queued', async () => {
-  const old = generateFixture(before, 'network'); await old.handler('card'); assert.equal(old.runRef.current.cards[0].videoStatus, 'failed');
+await check('uncertain receipt keeps the same identity queued', async () => {
   const next = generateFixture(component, 'network'); await next.handler('card'); const card = next.runRef.current.cards[0];
-  assert.equal(card.videoStatus, 'queued'); assert.equal(card.videoClientRequestId, 'original-client-request'); assert.equal(card.videoTaskModelId, identity.id); assert.equal(card.videoTaskDuration, 10); assert.equal(card.videoSupportsRemoteCancel, false);
+  assert.equal(card.videoStatus, 'queued', JSON.stringify(next.notices)); assert.equal(card.videoClientRequestId, 'original-client-request'); assert.equal(card.videoTaskModelId, identity.id); assert.equal(card.videoTaskDuration, 10); assert.equal(card.videoSupportsRemoteCancel, false);
   await next.handler('card'); assert.equal(next.requests.length, 1);
 });
 await check('actual callback uses selected public model and binds returned internal task to that selection', async () => {
@@ -122,12 +118,14 @@ await check('accepted 503 receipt binds the original business task before pollin
   assert.equal(next.runRef.current.cards[0].videoTaskId, 'vt_accepted_original');
   assert.equal(next.requests.length, 1);
 });
-await check('optional project index failure preserves one durable video submission identity', async () => {
+await check('project save failure restores the card and blocks dispatch until the binding is durable', async () => {
   const next = generateFixture(component, 'save-fail'); await next.handler('card');
-  assert.equal(next.saves.length, 1); assert.equal(next.requests.length, 1);
-  assert.equal(next.runRef.current.cards[0].videoClientRequestId, 'original-client-request');
+  assert.equal(next.saves.length, 1); assert.equal(next.requests.length, 0);
+  assert.equal(next.runRef.current.cards[0].videoClientRequestId, undefined);
+  assert.equal(next.runRef.current.cards[0].videoStatus, 'idle');
+  assert.match(next.notices.at(-1), /保存确认/);
   await next.handler('card');
-  assert.equal(next.requests.length, 1);
+  assert.equal(next.requests.length, 0);
 });
 await check('confirmed retryable failure creates a fresh request on the first click', async () => {
   const next = generateFixture(component, 'accepted', { videoStatus: 'failed', videoRetryable: true, videoClientRequestId: 'old-client-request', videoClientRequestFingerprint: 'original-payload-fingerprint' });
@@ -193,7 +191,7 @@ await check('paused browser monitoring resumes the same task without a new submi
   }).resumeVideoMonitoring;
   await resume('card');
   assert.equal(runRef.current.cards[0].videoMonitoringPaused, undefined);
-  assert.deepEqual(polls, [['card', 'task_original', identity.id, '']]);
+  assert.deepEqual(polls, [['card', 'task_original', identity.id]]);
 });
 const report = { passed: true, cases: cases.length, scenarios: cases, actualCallbacks: true, providerRequests: 0, browserRequests: 0, databaseWrites: 0 };
 fs.mkdirSync('.codex-evidence/storyboard-video-binding-20260902', { recursive: true });

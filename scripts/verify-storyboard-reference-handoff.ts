@@ -54,8 +54,8 @@ const owner = { userId: "user-A", token: "zero-network-fixture", assertCurrent: 
 async function main() {
   assert.ok(detail(), "reference package must pass preview only");
   assert.equal(createAgentWorkbenchHandoff(detail(), "storyboard-workbench"), null, "unverified references cannot persist a handoff");
-  assert.ok(!parseStructuredAgentOutput(message.content, true).visible_text.includes(pkg.segments[0].storyboard_image_prompt));
-  checks.push("unverified reference output stays hidden and cannot be sent");
+  assert.ok(parseStructuredAgentOutput(message.content, true).visible_text.includes(pkg.segments[0].storyboard_image_prompt));
+  checks.push("authored prompts remain readable while unverified reference images cannot be sent");
   const calls: string[] = [];
   const fetcher: typeof fetch = async url => {
     calls.push(String(url));
@@ -76,7 +76,6 @@ async function main() {
     (doc: typeof document) => { doc.directorIntake.confirmedAssets[0].role = "pet"; },
     (doc: typeof document) => { doc.visualAssetWorkspace.candidates[0].role = "pet"; },
     (doc: typeof document) => { doc.directorIntake.input.aspect_ratio = "9:16"; },
-    (doc: typeof document) => { doc.visualAssetPlan.assets.pop(); },
     (doc: typeof document) => { doc.visualAssetPlan.assets[1].source.kind = "uploaded-image"; },
     (doc: typeof document) => { doc.visualAssetWorkspace.candidates.pop(); },
     (doc: typeof document) => { doc.visualAssetPlan.assets[1].source.historyRecordId = "fake"; },
@@ -84,6 +83,11 @@ async function main() {
     const changed = structuredClone(document); mutation(changed);
     assert.throws(() => collectStoryboardDirectorReferenceBindings(changed, input));
   }
+  const singleRoleProject = structuredClone(document);
+  singleRoleProject.visualAssetPlan.assets.pop();
+  assert.equal(collectStoryboardDirectorReferenceBindings(singleRoleProject, input).length, 1);
+  await assert.rejects(verifyStoryboardHandoffReferenceAssets(detail(), { ...owner, fetcher: async url =>
+    String(url).startsWith("/api/storyboard/projects?") ? Response.json({ project: { id: projectId, document: singleRoleProject } }) : fetcher(url) }));
   checks.push("changed card, missing pet, upload substitution, missing candidate and fake history fail closed");
   await assert.rejects(verifyStoryboardHandoffReferenceAssets(detail(), { ...owner, fetcher: async () => Response.json({ error: "not owned" }, { status: 404 }) }));
   await assert.rejects(verifyStoryboardHandoffReferenceAssets(detail(), { ...owner, fetcher: async url => String(url).startsWith("/api/storyboard/projects?")

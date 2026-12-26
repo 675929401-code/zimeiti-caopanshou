@@ -156,9 +156,38 @@ assert.ok(
   "结果地址必须先通过 DNS/私网安全校验，再决定 /content 兜底",
 );
 
+const seedanceRegionHost = "ark-acg-ap-southeast-1.tos-ap-southeast-1.volces.com";
+const seedanceAccess = { protocolType: "secure_skill_doubao_seedance", apiEndpoint: "https://token.secure-skill.com" };
+const regionVideo = "https://" + seedanceRegionHost + "/task/video.mp4?signature=kept";
+assert.equal(trustedVideoProviderResultHostname(regionVideo, seedanceAccess), seedanceRegionHost);
+for (const [url, model] of [
+  [regionVideo, { ...seedanceAccess, apiEndpoint: "https://token.secure-skill.com.example" }],
+  [regionVideo, { ...seedanceAccess, protocolType: "secure_skill_grok_video" }],
+  [regionVideo.replace(".com/", ".com.example/"), seedanceAccess],
+  [regionVideo.replace(".mp4", ".html"), seedanceAccess],
+  [regionVideo.replace("https:", "http:"), seedanceAccess],
+  [regionVideo.replace(".com/", ".com:5100/"), seedanceAccess],
+] as const) assert.throws(() => trustedVideoProviderResultHostname(url, model), /VIDEO_PROVIDER_RESULT_/);
+
+const beijingHost = "ark-acg-cn-beijing.tos-cn-beijing.volces.com";
+const officialAccess = { ...seedanceAccess, apiEndpoint: "https://ark.cn-beijing.volces.com" };
+assert.equal(trustedVideoProviderResultHostname("https://"+beijingHost+"/result.mp4", officialAccess),beijingHost);
+assert.throws(()=>trustedVideoProviderResultHostname("https://"+beijingHost+".example/result.mp4", officialAccess));
+assert.throws(()=>trustedVideoProviderResultHostname(regionVideo, officialAccess));
+
+const retalkHost = "dashscope-7c2c.oss-cn-shanghai.aliyuncs.com";
+const retalk = { protocolType: "dashscope_video_retalk", apiEndpoint: "https://dashscope.aliyuncs.com/api/v1/services" };
+const retalkSigned = "https://" + retalkHost + "/clip.mp4?Expires=123&OSSAccessKeyId=fixture&Signature=demo%2Bvalue";
+assert.equal(trustedVideoProviderResultHostname(retalkSigned, retalk), retalkHost);
+assert.equal(trustedVideoProviderResultHostname(retalkSigned.split("?")[0], retalk), "");
+assert.equal(trustedVideoProviderResultHostname(retalkSigned.replace("dashscope-7c2c", "other"), retalk), "");
+assert.equal(trustedVideoProviderResultHostname(retalkSigned.replace(".mp4", ".txt"), retalk), "");
+assert.equal(trustedVideoProviderResultHostname(retalkSigned, { ...retalk, apiEndpoint: "https://relay.example/api" }), "");
+assert.equal(trustedVideoProviderResultHostname(retalkSigned, { ...retalk, protocolType: "other" }), "");
+assert.throws(() => trustedVideoProviderResultHostname(retalkSigned.replace("https:", "http:"), retalk));
 console.log(JSON.stringify({
   passed: true,
-  checks: 28,
+  checks: 45,
   currentOmniResultHost: "media-r2-pg-us.quillbox.win",
   gaoruiProtocolContentFallback: true,
   otherProtocolsRemainDomainBound: true,

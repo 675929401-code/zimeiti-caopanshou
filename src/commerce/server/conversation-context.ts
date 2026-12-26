@@ -12,6 +12,18 @@ export type ConversationContextSnapshot={
 // This is a local payload bound, not a claim about any provider's token capacity.
 export const CONTEXT_MAX_CHARACTERS=120000;
 export const CONTEXT_MAX_MESSAGES=400;
+
+/** Reserve one slot for the role, output contract and current material map. */
+export function gatewayMessageWindow(raw:unknown[]){
+  const messages=raw.filter((value):value is {role:string; content:string|unknown[]}=>{
+    if(!value||typeof value!=='object')return false;
+    const {role,content}=value as Record<string,unknown>;
+    return (role==='system'||role==='user'||role==='assistant')&&
+      (typeof content==='string'||Array.isArray(content));
+  });
+  if(messages.length<=24)return messages;
+  return messages[0].role==='system'?[messages[0],...messages.slice(-23)]:messages.slice(-24);
+}
 function digest(value:Omit<ConversationContextSnapshot,'sha256'>){return createHash('sha256').update(JSON.stringify(value)).digest('hex');}
 
 /** Capture successful history while createJob's transaction owns the new turn. */

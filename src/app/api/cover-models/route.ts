@@ -1,3 +1,4 @@
+import { storyboardNativeLabels } from "@/lib/storyboard-native-resolution";
 import { catalogRatesForMember, withoutCatalogRates } from "@/lib/server/member-model-catalog";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
@@ -157,6 +158,7 @@ export async function GET(request: Request) {
     const publicationById = new Map(publicationStates.map(entry => [String(entry.model.id || ""), entry]));
     const configuredModels = ((configuredRowsResult.data || []) as Record<string, unknown>[])
       .map((model): Record<string, unknown> => publicationById.get(String(model.id || ""))?.model || model)
+      .filter(model => model.provider !== "retired_configuration" && !String(model.id || "").startsWith("ad17cafe-"))
       .filter(model => includeAutodlH3Selfhost || model.provider !== AUTODL_H3_SELFHOST_PROVIDER)
       .filter(model => {
         // General creation workbenches expose the complete configured catalog.
@@ -258,6 +260,7 @@ export async function GET(request: Request) {
         maxCharacterReferences: Number(model.maxCharacterReferences) || 0,
         referenceCapabilityLabel: String(model.referenceCapabilityLabel || "仅文本生图"),
         resolutionPrices: publicImageResolutionPrices(model),
+        ...(surface === "storyboard-workbench" ? { resolutionLabels: storyboardNativeLabels(model) } : {}),
         referenceImageUnitPrice: Number(imageProtocolConfig(model).reference_image_unit_price ?? 0),
         ...(model.provider === AUTODL_H3_SELFHOST_PROVIDER
           ? {

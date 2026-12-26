@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ChartNoAxesColumn } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { VoiceGeneration } from '@/lib/types';
+import { voiceMoney } from '@/lib/vs/voice-wallet';
 
 const USAGE_PAGE_SIZE = 100;
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
@@ -12,7 +13,7 @@ type Usage = {
   tasks: number;
   completed: number;
   seconds: number;
-  credits: number;
+  cash: number;
 };
 
 export default function VoiceWorkspaceUsage({ token, refreshKey }: { token?: string | null; refreshKey: string }) {
@@ -40,7 +41,7 @@ export default function VoiceWorkspaceUsage({ token, refreshKey }: { token?: str
           tasks: payload.data.items.length,
           completed: settled.length,
           seconds: settled.reduce((total, item) => total + (item.outputDuration ?? 0), 0),
-          credits: settled.reduce((total, item) => total + item.cost, 0),
+          cash: settled.reduce((total, item) => item.voiceWallet === 'cash' ? total + (item.voicePayment ?? 0) : total, 0),
         });
       } catch {
         if (!controller.signal.aborted) setError(true);
@@ -54,7 +55,7 @@ export default function VoiceWorkspaceUsage({ token, refreshKey }: { token?: str
       <PopoverTrigger className="vs-workspace-usage-trigger"><ChartNoAxesColumn size={16} aria-hidden="true" />用量统计</PopoverTrigger>
       <PopoverContent align="end" sideOffset={8} className="w-80 rounded-xl p-4" aria-label="工作台用量">
         <h2 className="text-sm font-semibold">工作台用量</h2>
-        <p className="mt-1 text-xs text-muted-foreground">最近 {USAGE_PAGE_SIZE} 条任务 · 本账号完成记录</p>
+        <p className="mt-1 text-xs text-muted-foreground">最近 {USAGE_PAGE_SIZE} 条任务 · 仅统计已完成订单</p>
         {!token ? <p className="mt-3 text-sm">登录后查看用量。</p>
           : error ? <div role="alert" className="mt-3 flex flex-wrap gap-2 text-sm">
             <span>用量暂时无法读取。</span>
@@ -63,7 +64,7 @@ export default function VoiceWorkspaceUsage({ token, refreshKey }: { token?: str
             : <dl className="mt-3 grid grid-cols-3 gap-2 tabular-nums" data-voice-usage-ready>
               <div><dt className="text-xs text-muted-foreground">完成任务</dt><dd className="mt-1 text-lg font-semibold">{number.format(usage.completed)}<span className="text-xs font-normal text-muted-foreground"> / {number.format(usage.tasks)}</span></dd></div>
               <div><dt className="text-xs text-muted-foreground">成品时长</dt><dd className="mt-1 text-lg font-semibold">{number.format(usage.seconds)}<span className="ml-1 text-xs font-normal text-muted-foreground">秒</span></dd></div>
-              <div><dt className="text-xs text-muted-foreground">实扣积分</dt><dd className="mt-1 text-lg font-semibold">{number.format(usage.credits)}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">现金实付</dt><dd className="mt-1 break-all text-base font-semibold">{voiceMoney(usage.cash)}</dd></div>
             </dl>}
       </PopoverContent>
     </Popover>

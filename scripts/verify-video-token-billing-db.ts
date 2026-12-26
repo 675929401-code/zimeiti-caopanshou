@@ -99,6 +99,24 @@ async function imageCharge(amount: number, suffix: string) {
 async function state(f: Fixture) {
   return (await client.query("select billing_unit,billing_price_yuan::text price,billing_cost_price_yuan::text cost,billing_reserved_yuan::text reserved,billing_token_usage,billing_token_quote,billing_state,status from public.video_tasks where id=$1", [f.task.p_task_id])).rows[0];
 }
+async function storyboardHold(name: string) {
+  const key = 'shot_' + tag + name, id = sha(fixtureUserId + '\0' + key), fingerprint = sha(key);
+  const ref = 'image:h3_' + sha(fixtureUserId + ':' + key).slice(0,48);
+  await client.query("select public.claim_image_generation_request_v2($1,$2,$3,$4,$4,$5,$6::jsonb)",
+    [id,fixtureUserId,sha(fixtureUserId),key,fingerprint,{schema:'image_generation_request_snapshot.v1',prompt:'test',publicModelId:'test',modelName:'test',
+      mode:'text-to-image',aspectRatio:'16:9',resolution:'1K',referenceAssetRefs:[],surface:'storyboard-workbench',billingExempt:false,quotedPriceYuan:0.2}]);
+  const reserve = () => client.query("select public.reserve_storyboard_image_v1($1,$2,$3,$4,0.20,'{}') as result",
+    [fixtureUserId,id,fingerprint,ref]);
+  assert.equal((await reserve()).rows[0].result.reserved,true);
+  const hash = sha('file');
+  const original = {storyboardArchive:'original.v1',storageProvider:'tencent_cos',fileSize:500,originalSha256:hash,
+    width:1280,height:720,storageKey:`generated-images/storyboard/2026/12/21/${id}-${hash}.png`};
+  const save = (payload:Json=original) => client.query("select public.save_image_generation_request($1,$2,'completed',$3::jsonb)",[id,fingerprint,payload]);
+  return {id,save,reserve};
+}
+async function cashView() {
+  return (await client.query('select public.read_generation_cash_v1($1) as cash',[fixtureUserId])).rows[0].cash;
+}
 async function walletCount() {
   return Number((await client.query("select count(*) n from public.wallet_operations where user_id=$1", [fixtureUserId])).rows[0].n);
 }
@@ -197,7 +215,7 @@ try {
     assert.equal(security.service, true); assert.equal(security.anon, false); assert.equal(security.authenticated, false);
   }
   stages.push("service-role-only-rpc-contracts");
-  modelId = (await client.query("select id::text id from public.video_models where id=$1",
+  modelId = (await client.query("select id::text id from public.video_models where provider='secure_skill_doubao_seedance' order by (id=$1) desc, id limit 1",
     ["secure-skill-doubao-seedance-2-0-g37"])).rows[0]?.id;
   assert.ok(modelId, "EXISTING_SEEDANCE_MODEL_ID_REQUIRED_NO_MODEL_WRITES_ALLOWED");
   await verifyConcurrentRollbackHolds();
@@ -236,13 +254,54 @@ try {
       "23514", "VIDEO_TOKEN_WALLET_CHARGE_BLOCKED");
     assert.equal(await walletCount(), 0); assert.equal(Number((await state(f)).price), 2);
   });
-  await scenario("exceeded-quote-keeps-original-hold-and-never-charges", async () => {
+  await scenario("exceeded-quote-keeps-original-cap-and-never-charges", async () => {
     const f = fixture(fixtureUserId, "exceeded"); await reserve(client, f);
     const result = await usage(client, f, 4_000_000);
     assert.equal(result.billing_state, "quote_exceeded"); assert.equal(Number(result.price_yuan), 6);
     assert.equal(Number(result.billing_token_usage.saleAmountYuan), 8);
     await expectError(client, () => settle(client, f), "23514", "VIDEO_TOKEN_SETTLEMENT_BLOCKED");
     assert.equal(await walletCount(), 0);
+  });
+  await scenario("confirmed-over-cap-releases-cash-without-settlement", async () => {
+    await client.query("update public.users set cash_balance=6.090067 where id=$1", [fixtureUserId]);
+    const f = fixture(fixtureUserId, "overcap-release"); await reserve(client, f);
+    await expectError(client, () => imageCharge(0.20, "held"), "P0001", "VIDEO_BUDGET_CASH_RESERVED");
+    assert.equal((await usage(client, f, 4_000_000)).billing_state, "quote_exceeded");
+    await expectError(client, () => settle(client, f), "23514", "VIDEO_TOKEN_SETTLEMENT_BLOCKED");
+    assert.equal(await walletCount(), 0);
+    assert.equal((await imageCharge(0.20, "image-after-review")).success, true);
+    assert.equal((await imageCharge(0.20, "image-after-review")).already_fulfilled, true);
+    assert.equal(await walletCount(), 1);
+    assert.equal((await reserve(client, fixture(fixtureUserId, "reuse-available", 5))).created, true);
+    await expectError(client, () => imageCharge(1, "other-live-hold"), "P0001", "VIDEO_BUDGET_CASH_RESERVED");
+  });
+  await scenario("image-hold-guards-cash-and-charges-once-only-for-saved-original", async () => {
+    const task=await storyboardHold('ok');
+    assert.equal(await walletCount(),0);
+    assert.deepEqual(await cashView(),{cashCents:1000,heldCents:20});
+    await expectError(client,()=>imageCharge(9.81,"blocked-by-image"),"P0001","VIDEO_BUDGET_CASH_RESERVED");
+    await expectError(client,()=>reserve(client,fixture(fixtureUserId,"competing-video",10)),"P0001","VIDEO_BUDGET_RESERVATION_INSUFFICIENT");
+    await expectError(client,()=>task.save({}),"P0001","STORYBOARD_ORIGINAL_REQUIRED");
+    assert.equal(await walletCount(),0);
+    await task.save();await task.save();
+    assert.equal(await walletCount(),1);
+    assert.deepEqual(await cashView(),{cashCents:980,heldCents:0});
+  });
+  await scenario("image-failure-and-timeout-never-charge-even-on-late-success", async () => {
+    const failed=await storyboardHold('failed');
+    await client.query("update public.image_generation_requests set state='failed_unknown' where record_id=$1",[failed.id]);
+    assert.deepEqual(await cashView(),{cashCents:1000,heldCents:0});
+    const timed=await storyboardHold('expired');
+    await client.query("reset role");
+    await client.query("update public.storyboard_image_cash_holds set expires_at=now()-interval '1 second' where record_id=$1",[timed.id]);
+    await client.query("set local role service_role");
+    assert.deepEqual(await cashView(),{cashCents:1000,heldCents:0});
+    await expectError(client,timed.save,"P0001","STORYBOARD_HOLD_EXPIRED");
+    const expire=()=>client.query("select public.expire_storyboard_image_v1($1,$2) as expired",[fixtureUserId,timed.id]);
+    assert.equal((await expire()).rows[0].expired,true);
+    assert.equal((await expire()).rows[0].expired,false);
+    await expectError(client,timed.save,"22023","IMAGE_IDEMPOTENCY_UNKNOWN_TERMINAL");
+    assert.equal(await walletCount(),0);
   });
   await scenario("exact-decimal-rounding-and-zero-amount-review", async () => {
     const precise = fixture(fixtureUserId, "decimal", 6, 38.088, 31.74); await reserve(client, precise);

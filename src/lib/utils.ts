@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { getSemanticAgentAvatarFallback, getSemanticAgentAvatarUrl } from '@/lib/agent-avatar-aliases';
+import { catalogPortrait, getSemanticAgentAvatarFallback, getSemanticAgentAvatarUrl } from '@/lib/agent-avatar-aliases';
 
 const LOCAL_AVATAR_THUMBNAILS: Readonly<Record<string, string>> = {
   '/avatars/soft-placement-v1.png': '/avatars/optimized/soft-placement-v1-256.jpg',
@@ -116,7 +116,7 @@ export function resolveAgentAvatarUrl(
   const resolved = resolveAvatarUrl(avatar, renditionWidth);
   const requiresStableFallback = !resolved
     || /^https?:\/\//iu.test(resolved);
-  if (!requiresStableFallback) return resolved;
+  if (!requiresStableFallback) return catalogPortrait(agentId || "", resolved) ?? resolved;
   return getSemanticAgentAvatarFallback(agentId || agentName || 'agent', agentName || '智能体');
 }
 

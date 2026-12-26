@@ -15,7 +15,18 @@ const OWNER_ID='b5cccb94-1d77-4e14-9391-fb3e6f823486';
 const ID=/^[a-zA-Z0-9][a-zA-Z0-9_-]{1,160}$/u,UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu;
 function demand(ok,code){if(!ok)throw new Error(code);}
 function exactQuery(url,keys){demand(url.searchParams.size===keys.length&&keys.every(k=>url.searchParams.getAll(k).length===1)&&[...url.searchParams.keys()].every(k=>keys.includes(k)),'OWNER_UNAPPROVED_QUERY');}
+// Dedicated GET scope. Never expose these routes to publication or prompt writers.
+const diagnosticPaths=new Set(['/api/version','/api/admin/agent-catalog-publications?view=index',
+ '/api/admin/configuration-identity','/api/admin/model-pool-releases','/api/admin/workspace-model-releases',
+ '/api/admin/commerce','/api/admin/commerce/releases','/api/admin/workspace-models/navigation','/api/admin/credential-health']);
 export function createCatalogRequestPolicy(options){
+ if(options.mode==='inventory'){
+  checkedAuthority(options.authority);
+  demand(Array.isArray(options.scopeIds)&&options.scopeIds.length===0,'OWNER_INVENTORY_ONLY');
+  return {validate(req){
+   demand(req?.method==='GET'&&Object.keys(req).length===2&&diagnosticPaths.has(req.path),'INVENTORY_GET_ONLY');
+  }};
+ }
  const o=JSON.parse(JSON.stringify(options));checkedAuthority(o.authority);demand(['read','publish'].includes(o.mode)&&Array.isArray(o.scopeIds)&&new Set(o.scopeIds).size===o.scopeIds.length&&o.scopeIds.every(id=>ID.test(id)),'OWNER_EXACT_SCOPE_REQUIRED');
  const ids=new Set(o.scopeIds),receipts=new Set(o.pendingKeys??[]),previews=new Map(),used=new Set();demand([...receipts].every(k=>UUID.test(k)),'OWNER_PENDING_KEYS_INVALID');
  if(o.mode==='publish')validateReleaseManifest(o.manifest,{expectedHash:o.expectedManifestHash,approval:o.approval,scopeIds:o.scopeIds,requireWrite:true});
@@ -81,7 +92,8 @@ function createCatalogHttpsRequester({address}={}){
   return new Promise((resolve,reject)=>{
    const req=https.request({hostname:address??'zyuani8.com',servername:'zyuani8.com',port:443,path:u.pathname+u.search,method,headers,rejectUnauthorized:true,agent},response=>{
     if(response.statusCode>=300&&response.statusCode<400){response.resume();reject(new Error('OWNER_REDIRECT_FORBIDDEN'));return;}
-    const chunks=[];let length=0;response.on('data',chunk=>{length+=chunk.length;if(length>8*1024*1024){req.destroy();reject(new Error('OWNER_RESPONSE_TOO_LARGE'));return;}chunks.push(chunk);});
+    const limit=(u.pathname==='/api/admin/model-pool-releases'?96:u.pathname==='/api/admin/commerce'?32:8)*1024*1024;
+    const chunks=[];let length=0;response.on('data',chunk=>{length+=chunk.length;if(length>limit){req.destroy();reject(new Error('OWNER_RESPONSE_TOO_LARGE'));return;}chunks.push(chunk);});
     response.on('error',()=>reject(new Error('HTTP_OUTCOME_UNKNOWN_NO_RETRY')));
     response.on('end',()=>{for(const raw of response.headers['set-cookie']??[]){const first=raw.split(';',1)[0],n=first.indexOf('='),key=first.slice(0,n);if(n>0&&['auth_token','zimeiti_admin_step_up'].includes(key))cookies.set(key,first.slice(n+1));}
      let result;try{result=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{reject(new Error('OWNER_RESPONSE_UNREADABLE_NO_RETRY'));return;}resolve({status:response.statusCode,body:result});});

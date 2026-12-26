@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import {billingQuantity,quoteCost,quotePrice} from '../src/commerce/server/billing';
+import {packetDuration,checkedVideoSeconds,isWanInputMetered,withVerifiedSourceSeconds} from '../src/commerce/server/video-source-billing';
+import type {DepthSnapshot} from '../src/commerce/server/depth-video-clone-schema';
+
+const wan={internalModelId:'toapis-wan3-0-video-prime',publicPrice:.86436,costPrice:.7203,billingUnit:'output_second' as const};
+const clip=(n:number)=>({kind:'video' as const,duration:n,depthSnapshot:{prepared:{range:{start:0,end:n},clip:{durationSeconds:n,bytes:1000}}} as DepthSnapshot});
+async function check(){
+  assert.ok(isWanInputMetered(wan));
+  assert.ok(isWanInputMetered({...wan,internalModelId:'toapis-wan3-0-video'}));
+  assert.ok(isWanInputMetered({...wan,internalModelId:'new',capabilities:{billsInputVideoSeconds:true}}));
+  assert.ok(!isWanInputMetered({...wan,billingUnit:'token'}));
+  assert.equal(packetDuration('#tb 0: 1/24\n0,0,48,24,1,0\n0,0,0,24,2,0\n0,0,24,24,5,0'),3);
+  assert.throws(()=>packetDuration('invalid'));
+  assert.throws(()=>packetDuration('#tb 0: 1/24\n0,1,1,0,1,0'));
+  assert.equal(checkedVideoSeconds(8,10),8);
+  assert.equal(checkedVideoSeconds(193/24,10),8);
+  assert.equal(checkedVideoSeconds(9.01,10),9);
+  assert.equal(checkedVideoSeconds(9.20,10),10);
+  assert.equal(checkedVideoSeconds(15.01,15),15);
+  assert.equal(checkedVideoSeconds(15,15),15);
+  for(const n of [.95,15.05,-1,NaN])assert.throws(()=>checkedVideoSeconds(n,10));
+  assert.throws(()=>checkedVideoSeconds(15,16));
+  const legacy=clip(10),measured=await withVerifiedSourceSeconds(legacy,wan);
+  assert.equal(billingQuantity(legacy,wan),10);
+  assert.equal(quotePrice(legacy,wan),8.64);
+  assert.equal(quoteCost(legacy,wan),7.203);
+  assert.equal(billingQuantity(measured,wan),20);
+  assert.equal(quoteCost(measured,wan),14.406);
+  assert.equal(quotePrice(measured,wan),17.29);
+  const mix={...legacy,sourceBillingSeconds:8};
+  assert.equal(quoteCost(mix,wan),12.9654);
+  assert.equal(quotePrice(mix,wan),15.56);
+  assert.equal(billingQuantity(mix,wan),18);
+  assert.equal(await withVerifiedSourceSeconds(legacy,{...wan,internalModelId:'elsewhere'}),legacy);
+  assert.equal(await withVerifiedSourceSeconds(legacy,wan,[]),legacy);
+  await assert.rejects(()=>withVerifiedSourceSeconds(mix,wan));
+  await assert.rejects(()=>withVerifiedSourceSeconds(clip(16),wan));
+  await assert.rejects(()=>withVerifiedSourceSeconds({...legacy,rollingPlan:{segments:[5,5]}},wan));
+  await assert.rejects(()=>withVerifiedSourceSeconds(legacy,wan,[{id:'pending',type:'video/mp4'}]));
+  assert.throws(()=>billingQuantity({...mix,sourceBillingSeconds:0},wan));
+  console.log('PASS input / output seconds, existing orders, confirmed cost, timing and forged quantities');
+}
+check().catch(e=>{console.error(e);process.exitCode=1});

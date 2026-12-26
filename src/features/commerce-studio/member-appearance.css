@@ -18,9 +18,24 @@ body[data-commerce-appearance=dark] .commerce-root.cs-studio :is(.ca-content,.cs
   background-color:var(--account-bg);
   border-color:var(--account-line);
 }
-body[data-commerce-appearance=dark] .cs-home-backdrop::before {
-  background:linear-gradient(to bottom,rgb(46 56 66 / .8),rgb(15 15 15 / .57) 45%,#181818),url('/commerce/home-spotlight.jpg') center / cover no-repeat;
+/* Workspace headings use --ca-ink even when the rest of the surface inherits color. */
+body[data-commerce-appearance=dark] .commerce-root.cs-studio :is(.cs-home .cs-scenes>h2,.cs-market-page) {
+  --ca-ink:var(--account-text);
 }
+body[data-commerce-appearance=dark] .cs-speedway {
+  background:linear-gradient(#17263d,#242c3b 56%,#181818);
+}
+body[data-commerce-appearance=dark] .cs-speedway::before {opacity:.14}
+body[data-commerce-appearance=dark] .cs-race-car {
+  mask-image:linear-gradient(90deg,transparent 35%,#000 73%),linear-gradient(transparent 20%,#000 54%,#000 73%,transparent 96%);
+}
+@media(max-width:800px){
+  body[data-commerce-appearance=dark] .cs-race-car {
+    mask-image:linear-gradient(90deg,transparent 36%,#000 70%,#000 96%,transparent),linear-gradient(transparent 18%,#000 52%,#000 74%,transparent 84%);
+  }
+}
+body[data-commerce-appearance=dark] .cs-light-trails {opacity:.45}
+body[data-commerce-appearance=dark] .cs-home .cs-hero h1 span {color:#7fc2ff}
 body[data-commerce-appearance=dark] .commerce-root.cs-studio :is(.ca-rail,.cs-scenes-nav,.cs-market-side,.ca-chat-history,.ca-editor,.ca-preview,.ca-recent,.ca-prompt-box,.ca-director-composer,.cs-mini-grid button,.cs-shortcuts button,.cs-home-wallet>button,.cs-home-wallet-menu,.cs-market-detail,.cs-connector-dialog,.cs-market-search,.cs-asset-dialog,.detail-config,.detail-main,.detail-history) {
   background-color:var(--commerce-night-surface);
   color:var(--account-text);

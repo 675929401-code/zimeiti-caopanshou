@@ -158,7 +158,7 @@ export function featurePermissionForApiPath(
     return "storyboard_workbench";
   }
   if (request?.method === "POST" && request.surface === STORYBOARD_WORKSPACE_SURFACE
-    && ["/api/image/generate", "/api/video/generate", "/api/video/cancel", "/api/image-workbench/persist"].includes(path)) {
+    && ["/api/image/generate", "/api/image/status", "/api/video/generate", "/api/video/cancel", "/api/image-workbench/persist"].includes(path)) {
     return "storyboard_workbench";
   }
   return API_FEATURE_PREFIXES.find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`))?.[1] || null;

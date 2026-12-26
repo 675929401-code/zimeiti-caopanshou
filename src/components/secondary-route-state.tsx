@@ -41,12 +41,12 @@ const actionStyle = {
 
 export function SecondaryRouteLoading({ label }: { label: string }) {
   return (
-    <main style={shellStyle}>
+    <main style={shellStyle} data-workspace-loading>
       <section style={cardStyle} role="status" aria-live="polite" aria-busy="true">
         <LoaderCircle size={30} aria-hidden="true" className="animate-spin text-[var(--primary)]" />
         <strong>正在打开{label}…</strong>
         <span className="text-sm text-[var(--muted-foreground)]">正在加载页面资源，不会创建任务或产生费用。</span>
-        <Link href="/" style={actionStyle}>
+        <Link href="/" prefetch={false} style={actionStyle}>
           <ArrowLeft size={17} aria-hidden="true" />
           返回应用广场
         </Link>
@@ -76,7 +76,7 @@ export function SecondaryRouteError({
             <RotateCcw size={17} aria-hidden="true" />
             重新加载
           </button>
-          <Link href="/" style={actionStyle}>
+          <Link href="/" prefetch={false} style={actionStyle}>
             <ArrowLeft size={17} aria-hidden="true" />
             返回应用广场
           </Link>

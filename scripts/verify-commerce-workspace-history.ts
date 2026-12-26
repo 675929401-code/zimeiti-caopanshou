@@ -17,7 +17,7 @@ async function main() {
     id: string,
     kind: JobInput['kind'],
     input: Partial<JobInput> = {},
-    options: { owner?: string; historySurface?: string } = {},
+    options: { owner?: string; historySurface?: string; assetIds?: string[] } = {},
   ) => {
     const actor = options.owner ?? owner;
     put('jobs', id, actor, {
@@ -26,7 +26,7 @@ async function main() {
       input: { kind, requestId: 'request-' + id, prompt: 'history fixture', ...input },
       model: { kind, displayName: 'fixture', publicPrice: 0 },
       status: 'succeeded',
-      assetIds: [],
+      assetIds: options.assetIds || [],
       historySurface: options.historySurface,
     });
   };
@@ -47,7 +47,11 @@ async function main() {
     const secondSession = createSession({ id: other, mainUserId: 'member-b', name: 'test-b', role: 'user' });
     insert('old-image', 'image');
     insert('ordinary-image-revision', 'image', { imageRevisionQuoteId: 'revision' });
-    insert('old-video', 'video');
+    const originalIds = ['second', 'deleted', 'someone-else', 'first'];
+    insert('old-video', 'video', {}, { assetIds: originalIds });
+    put('assets', 'first', owner, { id: 'first' });
+    put('assets', 'second', owner, { id: 'second' });
+    put('assets', 'someone-else', other, { id: 'someone-else' });
     insert('rolling-parent', 'video', { rollingPlan: { segments: [5, 5] } });
     insert('regular-chat', 'agent', { purpose: 'agent' });
     insert('detail-row', 'image', { detailRowId: 'screen-1' });
@@ -70,6 +74,13 @@ async function main() {
     const independentJobs = ['old-image', 'old-video', 'ordinary-image-revision', 'regular-chat', 'rolling-parent'];
     assert.deepEqual(await readIds(firstSession), independentJobs);
     assert.deepEqual(await readIds(secondSession), ['isolated-other-image']);
+    const previewIds = async (scoped: boolean) => {
+      const response = await GET(request(firstSession, scoped));
+      const data = await response.json() as { jobs: Array<{ id: string; assetIds: string[] }> };
+      return data.jobs.find(row => row.id === 'old-video')?.assetIds;
+    };
+    assert.deepEqual(await previewIds(true), ['second', 'first']);
+    assert.deepEqual(await previewIds(false), originalIds);
     const legacyList = await readIds(firstSession, false);
     assert.ok(['detail-row', 'depth-video', 'rolling-child', 'old-canvas-image', 'old-canvas-video', 'new-canvas-image']
       .every(id => legacyList.includes(id)));

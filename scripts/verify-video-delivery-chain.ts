@@ -58,7 +58,7 @@ assert(
 assert(!statusRoute.includes("?token=${encodeURIComponent(token)}"), "播放地址泄露主登录令牌");
 assert(storageRoute.includes('params.set("media_ticket", await createVideoAccessTicket({'), "存储回退缺少任务绑定媒体票据");
 assert(storageRoute.includes('authorizeVideoMediaRequest(req, taskId, "playback")'), "存储路由未委托统一媒体鉴权");
-assert(videoMediaAuth.includes("verifyVideoAccessTicket(ticket, { taskId, scope })"), "统一媒体鉴权未校验任务与播放票据范围");
+assert(videoMediaAuth.includes("verifyVideoAccessTicket(ticket, { taskId, scope, videoPage: params.get('surface') === 'video-page' })"), "统一媒体鉴权未校验任务与播放票据范围");
 assert(!storageRoute.includes("params.set(\"token\""), "存储路由仍把主登录令牌转发到代理 URL");
 
 assert(canvas.includes('headers: { Range: "bytes=0-63" }'), "播放器缺少小字节源探测");

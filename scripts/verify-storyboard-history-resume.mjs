@@ -105,7 +105,12 @@ const browserStorage = storageFixture();
 const attempts = actualModule('src/lib/browser-client-attempt.ts', {
   window: { localStorage: browserStorage },
 });
-const imageOutputContract = actualModule('src/lib/image-output-contract.ts');
+const imageOutputContract = actualModule('src/lib/image-output-contract.ts', {
+  require(name) {
+    assert.equal(name, './toapis-image-contract');
+    return actualModule('src/lib/toapis-image-contract.ts');
+  },
+});
 const oldFingerprint = await attempts.buildClientRequestFingerprint({
   runId: requestSnapshot.runId,
   cardId: requestSnapshot.cardId,
@@ -359,7 +364,9 @@ function generateFixture(card, options = {}) {
     imageSubmissionsRef: { current: new Set() },
     imageSubmissionOperationsRef: { current: new Map() },
     submittedRunIdsRef: { current: new Set() },
-    imageModels: [normalModel],
+    imageModels: [normalModel], MAX_REFERENCES: 16,
+    ...actualModule("src/lib/storyboard-smart-continuity.ts"),
+    ...actualModule("src/lib/storyboard-workspace-access.ts"),
     STRICT_GPT_IMAGE_PUBLIC_ID: 'strict-fixture-model',
     WORKBENCH_RATIOS: ['16:9', '9:16', '1:1'],
     IMAGE_GENERATION_ATTEMPTS: 2,

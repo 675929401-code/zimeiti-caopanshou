@@ -7,7 +7,8 @@ import { classifyVideoProviderError } from "@/lib/video-error-policy";
 import { canRetryVideoHistoryTask, videoTokenBillingMessage } from "@/lib/video-history-presentation";
 import { correctVideoModelBindingDisplayName, stripVideoModelOperationalAnnotation } from "@/lib/video-model-display-name";
 import { videoTaskHistoryCategory } from "@/lib/server/video-workspace-source";
-import { isStoryboardVideoTask, storyboardVideoRetainedUntil } from "@/lib/storyboard-video-archive-policy";
+import { isVideoHistoryExplicitlyHidden } from "@/lib/video-history-policy";
+import { isStoryboardVideoTask, storyboardVideoRetainedUntil, usableStoryboardArchive, STORYBOARD_VIDEO_TASK_LABEL_PREFIX } from "@/lib/storyboard-video-archive-policy";
 
 import {
   type MediaHistoryCommerceRole,
@@ -63,7 +64,7 @@ interface PublicMediaHistoryItem {
 function safeStatus(value: unknown): MediaStatus {
   const status = String(value || "").toLowerCase();
   if (["queued", "pending"].includes(status)) return "queued";
-  if (["processing", "generating", "finalizing", "submitting", "image_downloading", "video_generating"].includes(status)) return "processing";
+  if (["processing", "running", "in_progress", "generating", "finalizing", "billing_pending", "submitting", "image_downloading", "video_generating"].includes(status)) return "processing";
   if (status === "completed") return "completed";
   if (status === "cancelled") return "cancelled";
   return "failed";
@@ -121,10 +122,11 @@ async function loadVideoRows(db: MediaDb, userId: string) {
   while (true) {
     const result = await db
       .from("video_tasks")
-      .select("id, client_request_id, model_id, task_label, aspect_ratio, duration_seconds, status, video_url, error_message, submission_error_code, billing_state, provider_result_url, provider_dispatch_receipt, provider_submission_receipt, source_expired_at, price_charged, created_at, completed_at, storyboard_archive_expires_at, storage_url, batch_id, batch_topic, card_index, video_models(name,model_name,protocol_type)")
+      .select("id, client_request_id, model_id, task_label, aspect_ratio, duration_seconds, status, video_url, error_message, submission_error_code, billing_state, provider_result_url, provider_dispatch_receipt, provider_submission_receipt, history_hidden_at, source_expired_at, price_charged, created_at, completed_at, storyboard_archive_expires_at, storage_url, batch_id, batch_topic, card_index, video_models(name,model_name,protocol_type)")
       .eq("user_id", userId)
-      .is("history_hidden_at", null)
-      .is("source_expired_at", null)
+      // A provider expiry can coexist with an owned 72-hour archive.
+      // Validate the archive key, TTL and explicit removal before projecting any row.
+      .or(`and(history_hidden_at.is.null,source_expired_at.is.null),and(task_label.like.${STORYBOARD_VIDEO_TASK_LABEL_PREFIX}%,status.eq.completed,source_expired_at.not.is.null,storage_url.not.is.null)`)
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
       .range(cursor, cursor + chunkSize - 1);
@@ -133,7 +135,11 @@ async function loadVideoRows(db: MediaDb, userId: string) {
       break;
     }
     const batch = (result.data || []) as Record<string, unknown>[];
-    rows.push(...batch.filter((row) => !String(row.task_label || "").startsWith("digital-human:") || isCurrentDigitalHumanTask(row)));
+    rows.push(...batch.filter((row) => {
+      if (isVideoHistoryExplicitlyHidden(row)) return false;
+      if (row.source_expired_at) return usableStoryboardArchive(row);
+      return !String(row.task_label || "").startsWith("digital-human:") || isCurrentDigitalHumanTask(row);
+    }));
     cursor += batch.length;
     if (batch.length < chunkSize) break;
   }
@@ -635,7 +641,7 @@ async function buildMediaHistoryAccountSnapshot(
     const freeCanvas = categoryKey === "free-canvas";
     const publishing = categoryKey === "publish-center";
     const humanTitle = row.task_label === "digital-human:video" ? "视频改口型" : "照片说话";
-    const cardIndex = Number(row.card_index || 0);
+    const cardIndex = typeof row.card_index === "number" && Number.isSafeInteger(row.card_index) && row.card_index > 0 ? row.card_index : 0;
     const configuredModel = relationModel(row.video_models);
     const configuredModelName = String(configuredModel.name || "");
     const sourceExpiredAt = String(row.source_expired_at || "");
@@ -653,10 +659,10 @@ async function buildMediaHistoryAccountSnapshot(
       || String(row.provider_result_url || "").trim()
       || String(row.video_url || "").trim(),
     );
-    const deliveryReady = rawStatus === "completed" && hasAuthenticatedDeliverySource && !sourceExpiredAt;
+    const deliveryReady = rawStatus === "completed" && hasAuthenticatedDeliverySource && (!sourceExpiredAt || usableStoryboardArchive(row));
     const previewPath = deliveryReady ? `/api/video/storage/${encodeURIComponent(recordId)}` : "";
     const thumbnailPath = deliveryReady ? `/api/video/thumbnail/${encodeURIComponent(recordId)}` : "";
-    const status = rawStatus === "completed" && !deliveryReady ? "failed" : rawStatus;
+    const status = !storyboard && rawStatus === "completed" && !deliveryReady ? "failed" : rawStatus;
     return retainedMediaHistoryItem({
       id: `video:${recordId}`,
       kind: "video",
@@ -815,9 +821,12 @@ async function buildMediaHistoryAccountSnapshot(
 
   const retainedExpiredCount = [...retainedVideos, ...retainedImages, ...retainedDeliveredImages]
     .filter(entry => entry.expired).length;
+  // Count source-expired rows only once. Those admitted by loadVideoRows
+  // still have a platform archive and follow its retention deadline instead.
+  const archivedSourceCount = videoPage.rows.filter(row => row.source_expired_at).length;
   const expiredCount = sourceEnumerationFailed || videoExcludedPage.failed
     ? null
-    : videoExcludedPage.count + retainedExpiredCount;
+    : Math.max(0, videoExcludedPage.count - archivedSourceCount) + retainedExpiredCount;
   const merged = stableDedupe([...videos, ...images]);
   const sourceFailures = [
     ...(videoPage.failed ? ["视频任务"] : []),

@@ -262,6 +262,12 @@ export interface VoiceGeneration {
   /** 本次任务可核验的计费状态 */
   billingState?: 'not_charged' | 'exempt' | 'fully_refunded' | 'charged' | 'unknown';
   /** 原始扣费积分 */
+  voiceWallet?: 'cash' | 'credits';
+  voicePayment?: number;
+  voiceRefund?: number;
+  billableCharacters?: number;
+  billedSeconds?: number;
+  originalDuration?: number;
   chargedCredits?: number;
   /** 已退款积分 */
   refundedCredits?: number;

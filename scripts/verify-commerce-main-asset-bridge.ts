@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import type {StorageProviderType} from '../src/storage/object';
 import type {Asset} from '../src/commerce/server/assets';
@@ -87,24 +89,53 @@ async function main(){
  assert.equal(cleanupCalls,1,'来源映射写入失败必须回收刚创建的 Commerce 资产');
 
  const bridgeSource=readFileSync(new URL('../src/commerce/server/main-asset-bridge.ts',import.meta.url),'utf8');
- const routeSource=readFileSync(new URL('../src/app/api/commerce/main-assets/route.ts',import.meta.url),'utf8');
+ const retired=await import('../src/app/api/commerce/main-assets/route');
+ const libraryRoute=readFileSync(new URL('../src/app/api/commerce/asset-library/route.ts',import.meta.url),'utf8');
  const contentRouteSource=readFileSync(new URL('../src/app/api/storage/files/[id]/content/route.ts',import.meta.url),'utf8');
  const pickerSource=readFileSync(new URL('../src/commerce/components/commerce-agent/asset-picker.tsx',import.meta.url),'utf8');
  assert.match(bridgeSource,/\.eq\('id',id\)\.eq\('user_id',mainUserId\)/u,'生产查询必须同时约束 id 与 user_id');
  assert.match(bridgeSource,/storageManager\.readBounded/u);
  assert.match(bridgeSource,/storeAsset\(owner,bytes,type,name\)/u);
- assert.match(routeSource,/sameOrigin\(request\)[\s\S]*authorizeCurrentCommerceIdentity/u);
- assert.match(routeSource,/parseMainAssetImportRequest/u);
- assert.doesNotMatch(routeSource,/body\.(?:url|storage_key|userId)/u);
+ // The independent editor no longer offers a main-site import. Verify the
+ // retired endpoint as well as the active account-bound library.
+ for(const route of [retired.GET,retired.POST]){
+  const response=route();
+  assert.equal(response.status,410);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+ }
+ assert.match(libraryRoute,/requireIdentity\(request\)[\s\S]*queryAssetLibrary\(user\.id,/u);
+ assert.match(libraryRoute,/sameOrigin\(request\)[\s\S]*updateLibraryAssets\(user\.id,/u);
  assert.match(contentRouteSource,/lookupQuery = lookupQuery\.eq\("user_id", user\.userId\)/u,'同源内容 URL 必须再次按主站用户验权');
  assert.match(contentRouteSource,/"Cache-Control": "private, no-store"/u);
- assert.match(pickerSource,/>主站资产</u);
- assert.match(pickerSource,/\/api\/commerce\/main-assets/u);
- assert.match(pickerSource,/selectedAsset\.source==='main'[\s\S]*\.asset/u,'主站素材必须先导入为 Commerce 资产再回传');
+ assert.doesNotMatch(pickerSource,/\/api\/commerce\/main-assets|>主站资产</u);
+ assert.match(pickerSource,/\/api\/commerce\/asset-library\?/u);
+ const originalDir=process.env.COMMERCE_DATA_DIR;
+ const isolated=mkdtempSync(join(tmpdir(),'commerce-library-isolation-'));
+ process.env.COMMERCE_DATA_DIR=isolated;
+ const store=await import('../src/commerce/server/store');
+ try{
+  const {queryAssetLibrary,saveAssetFolder}=await import('../src/commerce/server/asset-library');
+  const other='commerce-owner-b';
+  store.put('assets','mine',owner,asset('mine'));
+  store.put('assets','theirs',other,{...asset('theirs'),owner:other});
+  const find=(user:string,ids:string)=>queryAssetLibrary(user,new URLSearchParams({ids})).assets;
+  assert.deepEqual(find(owner,'mine,theirs').map(row=>row.id),['mine']);
+  assert.deepEqual(find(other,'mine'),[]);
+  const [mine]=find(owner,'mine');
+  assert.equal(mine.url,'/api/commerce/assets/mine');
+  assert.equal('owner' in mine,false);
+  const folder=saveAssetFolder(owner,{name:'样品'});
+  assert.throws(()=>queryAssetLibrary(other,new URLSearchParams({folder:folder.id})),/文件夹不存在/u);
+ }finally{
+  store.db().close();
+  if(originalDir===undefined)delete process.env.COMMERCE_DATA_DIR;
+  else process.env.COMMERCE_DATA_DIR=originalDir;
+  rmSync(isolated,{recursive:true,force:true});
+ }
  assert.equal(networkCalls,0);
  console.log(JSON.stringify({
-  passed:36,networkCalls,databaseReads:0,databaseWrites:0,providerCalls:0,paidCalls:0,
-  checks:['exact-id-only-request','id-and-user-double-ownership','current-account-route-guard','media-only','150mb-limit','bounded-server-key-read','magic-sha-store-wiring','idempotent-replay','concurrent-idempotency','atomic-mapping-cleanup','safe-list-response','safe-import-response','picker-import-before-select'],
+  passed:true,networkCalls,fixture:'isolated-sqlite',businessDatabaseWrites:0,providerCalls:0,paidCalls:0,
+  checks:['exact-id-only-request','id-and-user-double-ownership','current-account-route-guard','media-only','150mb-limit','bounded-server-key-read','magic-sha-store-wiring','idempotent-replay','concurrent-idempotency','atomic-mapping-cleanup','safe-list-response','safe-import-response','retired-import-410','owner-scoped-library','cross-account-asset-and-folder-isolation'],
  }));
 }
 

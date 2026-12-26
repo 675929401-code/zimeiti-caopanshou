@@ -1,11 +1,26 @@
 import Image from "next/image";
-import { Check, Copy, Layers3, Target, Video } from "lucide-react";
+import { Check, Copy, Video } from "lucide-react";
 import { useState } from "react";
 import commutePhoto from "@/assets/landing/editorial/case-commute.webp";
 import kidsPhoto from "@/assets/landing/editorial/case-kids.webp";
 import deskPhoto from "@/assets/landing/editorial/case-desk.webp";
+import teaPhoto from "@/assets/landing/editorial/case-sparkling-tea.webp";
 
 const examples = [
+  {
+    id: "tea",
+    aim: "用气泡、声音和光线，拍出冰饮的清凉感。",
+    industry: "饮品广告",
+    title: "怎么把一杯橙茶拍得清爽？",
+    photo: teaPhoto,
+    photoAlt: "午后阳光穿过冰橙茶，杯中气泡沿着橙片向上升",
+    caption: "逆光近景 · 让光穿过橙片和气泡",
+    beats: [
+      { label: "开场", line: "想知道夏天是什么声音吗？听。", shot: "贴近杯口，录下冰块落进玻璃杯的声音。" },
+      { label: "讲解", line: "一片鲜橙，半杯冷泡茶。苏打水沿杯壁慢慢倒，气泡就顺着橙片冒上来。", shot: "逆光拍橙片，镜头跟着气泡慢慢上移。" },
+      { label: "结尾", line: "趁冰还没化，来一口夏天。", shot: "拉远到窗边的整杯橙茶，留一秒环境声。" },
+    ],
+  },
   {
     id: "commute",
     aim: "用全身和腰线两个画面，讲清楚一套通勤穿搭的比例。",
@@ -50,12 +65,6 @@ const examples = [
   },
 ] as const;
 
-const caseBenefits = [
-  { Icon: Target, title: "选题来自真实问题", text: "从用户关心的事出发，明确视频要回答什么。" },
-  { Icon: Video, title: "口播对应具体镜头", text: "每段写清楚要说什么、现场要拍到什么。" },
-  { Icon: Layers3, title: "下一条接着做", text: "脚本、素材和成片留在项目里，下一次可以复用。" },
-] as const;
-
 export function LandingIndustryScripts() {
   const [selected, setSelected] = useState(0);
   const [copyResult, setCopyResult] = useState<{ id: string; success: boolean }>();
@@ -74,67 +83,50 @@ export function LandingIndustryScripts() {
   const copyFailed = copyResult?.id === example.id && !copyResult.success;
 
   return (
-    <section className="swh-section swh-industry-scripts" id="swh-industry-scripts"
-      aria-labelledby="swh-industry-title" data-swh-reveal data-swh-panel>
-      <span id="swh-value" className="swh-case-anchor" aria-hidden="true" />
-      <div className="swh-section-heading swh-heading-row swh-case-heading">
-        <div>
-          <p>制作案例</p>
-          <h2 id="swh-industry-title">一个用户问题，<span className="swh-section-emphasis">怎么变成能拍的视频？</span></h2>
+    <section className="lf-panel lf-cases" id="swh-industry-scripts" data-swh-panel aria-labelledby="swh-industry-title">
+      <div className="lf-wrap" id="swh-value">
+        <div className="lf-case-head">
+          <div>
+            <p className="lf-label"><i aria-hidden="true" />脚本案例</p>
+            <h2 id="swh-industry-title">每一句，都有镜头</h2>
+          </div>
+          <div className="lf-options" role="group" aria-label="选择案例行业">
+            {examples.map(({ id, industry }, index) => (
+              <button type="button" key={id} aria-pressed={selected === index}
+                onClick={() => { setSelected(index); setCopyResult(undefined); }}>{industry}</button>
+            ))}
+          </div>
         </div>
-        <div className="swh-industry-switcher" role="group" aria-label="选择案例行业">
-          {examples.map(({ id, industry }, index) => (
-            <button type="button" key={id} aria-pressed={selected === index}
-              onClick={() => { setSelected(index); setCopyResult(undefined); }}>
-              {industry}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="swh-industry-card">
-        <div className="swh-case-visual">
-          <figure className="swh-case-photo">
-            <Image key={example.id} src={example.photo} alt={example.photoAlt} placeholder="blur"
-              sizes="(max-width: 960px) 90vw, (max-width: 1520px) 43vw, 650px" />
+        <div className="lf-split">
+          <figure>
+            <Image key={example.id} src={example.photo} alt={example.photoAlt}
+              sizes="(max-width: 760px) 92vw, (max-width: 1600px) 42vw, 710px" />
             <figcaption>{example.caption}</figcaption>
           </figure>
-          <div className="swh-industry-aim">
-            <strong>这条视频要解决什么</strong>
-            <p>{example.aim}</p>
-          </div>
-        </div>
-        <article className="swh-industry-draft" aria-labelledby="swh-industry-draft-title">
-          <div className="swh-industry-draft-heading">
+          <article aria-labelledby="swh-industry-draft-title">
             <h3 id="swh-industry-draft-title">{example.title}</h3>
-            <button type="button" className="swh-industry-copy" onClick={copyScript}>
-              {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+            <p>{example.aim}</p>
+            <ol className="lf-case-beats" aria-label="口播与对应镜头">
+              {example.beats.map(beat => (
+                <li key={beat.label}>
+                  <span>{beat.label}</span>
+                  <div>
+                    <p>{beat.line}</p>
+                    <p className="lf-case-direction"><Video size={15} aria-hidden="true" /><span>{beat.shot}</span></p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+            <button type="button" className="lf-link" onClick={copyScript}>
+              {copied ? <Check size={16} /> : <Copy size={16} />}
               {copied ? "已复制" : copyFailed ? "重试复制" : "复制口播"}
             </button>
-          </div>
-          <ol className="swh-case-beats" aria-label="口播与对应镜头">
-            {example.beats.map(beat => (
-              <li key={beat.label}>
-                <span>{beat.label}</span>
-                <div>
-                  <p>{beat.line}</p>
-                  <p className="swh-case-direction"><Video size={15} aria-hidden="true" /><span>{beat.shot}</span></p>
-                </div>
-              </li>
-            ))}
-          </ol>
-          <span className="swh-industry-copy-status" role="status">
-            {copyResult?.id === example.id && (copyResult.success ? "口播正文已复制。" : "复制未成功，请选中正文复制。")}
-          </span>
-        </article>
+            <span role="status" className={copyFailed ? "lf-error" : "sr-only"}>
+              {copyResult?.id === example.id && (copyResult.success ? "口播正文已复制。" : "复制未成功，请选中正文复制。")}
+            </span>
+          </article>
+        </div>
       </div>
-      <ul className="swh-case-benefits" aria-label="同一项目如何延续">
-        {caseBenefits.map(({ Icon, title, text }) => (
-          <li key={title}>
-            <Icon size={19} aria-hidden="true" />
-            <div><strong>{title}</strong><p>{text}</p></div>
-          </li>
-        ))}
-      </ul>
     </section>
   );
 }

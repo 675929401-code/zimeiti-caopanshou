@@ -1,0 +1,94 @@
+/* Video generation and the director share the same desktop columns. */
+.commerce-root.cs-studio .ca-content > .ca-studio[data-kind=video] {
+ --vs-accent:var(--cb-ink);--vs-tint:var(--cb-fill);--vs-panel:var(--cb-surface);
+ --vs-base:var(--cb-fill);--vs-ink:var(--cb-ink);--vs-mute:var(--cb-muted);--vs-edge:var(--cb-line);
+ padding:24px 16px;gap:12px;color:var(--vs-ink);background:var(--vs-panel);
+}
+.commerce-root.cs-studio .ca-content > .ca-studio[data-kind=video] > :is(.ca-editor,.ca-task-queue,.ca-preview) {
+ box-sizing:border-box;min-height:0;min-width:0;height:100%;max-height:none;border:1px solid var(--vs-edge);
+ border-radius:16px;background:var(--vs-panel);box-shadow:none;align-self:stretch;
+}
+.commerce-root.cs-studio .ca-studio[data-kind=video] > .ca-editor {padding:10px;gap:8px}
+.commerce-root.cs-studio .ca-studio[data-kind=video] > .ca-task-queue {padding:10px;gap:8px}
+.commerce-root.cs-studio .ca-studio[data-kind=video] > .ca-preview:has(>.vs-view) {overflow:auto;padding:12px 16px;scrollbar-width:thin}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .ca-editor-heading > button:first-child {
+ min-width:0;flex:1;text-align:left;border-radius:9px;
+ background:linear-gradient(90deg,var(--vs-base),transparent);color:var(--vs-ink)
+}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .ca-editor-heading > button:first-child small {
+ font-size:10px;font-weight:400;color:var(--vs-mute);white-space:nowrap;text-overflow:ellipsis;overflow:hidden
+}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .ca-prompt-box{padding:14px}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .ca-generate-row>.ca-primary{border-radius:12px}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .ca-queue-card{display:flex;align-items:center;border:1px solid transparent;border-radius:13px;min-height:68px;margin:0 0 4px;padding:8px!important;gap:9px!important;color:var(--vs-ink)}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .ca-queue-card:is(:hover,.active){background:var(--vs-base);border-color:var(--vs-edge)}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .ca-queue-card>span{flex:0 0 32px;width:32px;height:42px;background:var(--vs-base);border-radius:9px;color:var(--vs-mute)}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .ca-queue-card>div{min-width:0;flex:1}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .ca-queue-card strong{font-weight:550;font-size:13px;white-space:nowrap;display:block;text-overflow:ellipsis;overflow:hidden;line-height:1.6;color:inherit}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .ca-queue-card :is(small,em){font-size:11px;color:var(--vs-mute);line-height:1.5;display:inline-block;margin-right:5px}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .ca-queue-card[data-state=succeeded] :is(small,span){color:var(--vs-accent)}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .ca-queue-card[data-state=failed] :is(small,span){color:#b2493f}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .vs-view {
+ display:grid;flex:1;align-content:center;justify-items:center;gap:12px;margin:auto;
+ min-height:min-content;width:100%;max-width:790px;box-sizing:border-box;
+ padding:clamp(8px,1vw,20px);color:var(--vs-ink);text-align:center;
+}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .vs-view h2 {
+ font-size:clamp(17px,1.2vw,21px);line-height:1.35;font-weight:650;color:var(--vs-ink);margin:0;max-width:100%
+}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .vs-view p {
+ font-size:14px;line-height:1.55;color:var(--vs-mute);margin:0;max-width:100%
+}
+.cs-studio .vs-view .vs-reel {position:relative;min-width:0;width:100%;max-width:760px;margin:6px auto}
+.cs-studio .vs-view .vs-standby {
+ display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;pointer-events:none;
+ user-select:none;box-shadow:none;border:0;background:transparent;
+ mask-image:linear-gradient(to right,transparent,#000 15% 85%,transparent),linear-gradient(to bottom,transparent,#000 18% 77%,transparent);
+ mask-composite:intersect
+}
+.cs-studio .vs-view .vs-reel button {
+ position:absolute;right:6px;bottom:6px;display:grid;place-items:center;width:30px;height:30px;
+ color:var(--vs-ink);background:var(--vs-base);border-radius:50%;border:1px solid var(--vs-edge);opacity:0;
+}
+.cs-studio .vs-view .vs-reel:is(:hover,:focus-within) button {opacity:1}
+body[data-commerce-appearance=dark] .cs-studio .vs-view .vs-standby{filter:brightness(.83)}
+@media(max-width:1190px){
+ .commerce-root.cs-studio .ca-content>.ca-studio[data-kind=video][data-mode]{--studio-edit:348px;--studio-recent:152px;padding:10px;gap:9px}
+}
+@media(max-height:750px){
+ .commerce-root.cs-studio .ca-content>.ca-studio[data-kind=video][data-mode]{padding-block:10px}
+}
+html[data-theme=lattice] .commerce-root.cs-studio .ca-studio[data-kind=video] :is(.ca-editor-heading,.ca-editor-heading button,.ca-tabs button,.cs-queue-heading button,.ca-director-composer footer button,.ca-director-slot,.ca-director-composer,.cs-director-prepare button,.ca-settings-row>button,.ca-settings-row .ca-model-select,.ca-prompt-bottom,.ca-prompt-bottom button){color:var(--vs-ink);background:var(--vs-panel);border-color:var(--vs-edge)}
+html[data-theme=lattice] .commerce-root.cs-studio .ca-studio[data-kind=video] .ca-queue-card[data-state=failed] :is(small,span){color:#ffae9f}
+
+
+.commerce-root.cs-studio .ca-studio[data-mode=director] .vs-director-example {
+ flex:1;min-width:0;min-height:0;overflow:auto;display:flex;container-type:inline-size;padding:clamp(6px,3%,32px);color:var(--cb-ink);scrollbar-width:thin;
+ & article {width:min(100%,510px);margin:auto;overflow-wrap:anywhere;}
+ & header {display:flex;align-items:center;gap:13px;margin-bottom:22px;}
+ & header img {flex:none;border-radius:12px;object-fit:cover;}
+ & h2 {font-size:16px;line-height:1.45;font-weight:600;margin:0;}
+ & header p {color:var(--cb-muted);font-size:13px;line-height:1.6;margin:3px 0 0;}
+ & .vs-sample {padding:clamp(16px,2vw,30px);background:var(--cb-fill);border-radius:16px;}
+ & small {color:var(--cb-muted);font-size:12px;}
+ & h3 {margin:6px 0 14px;font-size:clamp(18px,1.4vw,22px);font-weight:600;line-height:1.45;}
+ & ol {list-style:none;margin:0;padding:0;}
+ & li {display:grid;grid-template-columns:2.4em 1fr;gap:14px;align-items:baseline;padding:14px 0;border-top:1px solid var(--cb-line);}
+ & li:last-child {padding-bottom:0;}
+ & li b {font-size:12px;color:var(--cb-muted);font-weight:500;}
+ & li p {margin:0;font-size:14px;line-height:1.85;letter-spacing:.015em;}
+}
+
+@container (max-width:320px) {
+ .commerce-root.cs-studio .ca-studio[data-mode=director] .vs-director-example {
+   & header {display:block;margin-bottom:14px;}
+   & header img {display:none;}
+   & header h2 {font-size:15px;}
+   & header p {font-size:12px;line-height:1.55;}
+   & .vs-sample {padding:14px 12px;border-radius:11px;}
+   & h3 {font-size:16px;line-height:1.4;margin:4px 0 10px;text-wrap:balance;}
+   & li {display:block;padding:9px 0;}
+   & li b {display:block;margin-bottom:4px;font-size:11px;}
+   & li p {font-size:13px;line-height:1.65;}
+ }
+}

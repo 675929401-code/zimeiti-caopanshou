@@ -216,8 +216,12 @@ export function usePublishingStudio(): PublishingStudioController {
       const targetIds = new Set(payload.targets.map(value => value.accountId)), nextAccounts = accountsRef.current.map(value => ({ ...value, selected: targetIds.has(value.id) }))
       accountsRef.current = nextAccounts; setAccounts(nextAccounts); setSavedDraft(null); replaceDraft(raw)
     } else {
-      const value = await readStudioMedia({ id: crypto.randomUUID(), name: item.title, url: item.url, kind: item.kind, size: 0, status: 'reading' }); current()
-      const selected = [...draftRef.current.media, value]
+      const existing = item.url && draftRef.current.media.find(media => media.url === item.url)
+      const value = existing || await readStudioMedia({ id: crypto.randomUUID(), name: item.title, url: item.url, kind: item.kind, size: 0, status: 'reading' }); current()
+      if (draftRef.current.media.some(media => media.id === value.id)) {
+        setImportOpen(false); setNotice('该作品已在本次素材中，无需重复导入'); return
+      }
+      const selected = [...draftRef.current.media, { ...value, displayTitle: item.title?.trim() || value.name }]
       if (new Set(selected.map(value => value.kind)).size > 1 || selected.length > 30) throw new Error('请先清空不同类型素材；素材池最多 30 份同类型内容')
       patchDraft({ contentType: item.kind, media: selected })
     }

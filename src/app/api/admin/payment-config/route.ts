@@ -159,6 +159,21 @@ export async function POST(request: NextRequest) {
       clearEpayConfigCache();
     }
 
+    // A successful upsert is not a receipt. Read the normalized values again
+    // (including secrets) on the server and return only the names we verified.
+    const persisted = keys.length
+      ? await database.from("platform_settings").select("setting_key,setting_value").in("setting_key", keys)
+      : { data: [], error: null };
+    const confirmed = new Map((persisted.data || []).map(
+      (row: { setting_key: string; setting_value: string | null }) => [row.setting_key, row.setting_value] as const,
+    ));
+    if (persisted.error || keys.some(key => confirmed.get(key) !== values[key])) {
+      await auditPaymentConfig(request, authorization, "failure", "PAYMENT_CONFIG_READBACK_MISMATCH", { changedKeys });
+      return NextResponse.json({
+        code: "PAYMENT_CONFIG_READBACK_MISMATCH",
+        error: "支付配置已提交，数据库读回未确认。请重新读取后核对，勿重复提交。",
+      }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
     const resultAudited = await auditPaymentConfig(request, authorization, "success", "PAYMENT_CONFIG_UPDATED", {
       changedKeys,
       ignoredKeys: patch.ignoredKeys,
@@ -166,6 +181,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         success: true,
+        verification: "database-readback",
+        verifiedKeys: keys,
         changedKeys,
         ignoredKeys: patch.ignoredKeys,
         auditStatus: resultAudited ? "complete" : "authorized_intent_only",
@@ -182,7 +199,7 @@ export async function POST(request: NextRequest) {
         ? { settingKey: error.settingKey }
         : {}),
     });
-    console.error("Failed to update payment configuration:", error);
+    console.error("Failed to update payment configuration:", code);
     return error instanceof PlatformSettingValidationError
       ? NextResponse.json(
           { error: error.message, code: error.code, setting_key: error.settingKey },

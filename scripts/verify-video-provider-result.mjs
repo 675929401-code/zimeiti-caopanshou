@@ -22,7 +22,11 @@ assert.equal(api.resolveVideoProviderResultUrl('/v1/h3/videos/task/content', end
 assert.equal(api.resolveVideoProviderResultUrl('https://cdn.example/a.mp4', endpoint), 'https://cdn.example/a.mp4');
 assert.throws(() => api.resolveVideoProviderResultUrl('file:///secret', endpoint));
 assert.throws(() => api.resolveVideoProviderResultUrl(['https://', 'user:password@provider.example/a'].join(''), endpoint));
-const mp4 = fs.readFileSync('.codex-evidence/video-real-e2e-20260902/paper-video.mp4').subarray(0, 1024);
+// ISO BMFF signature fixture for header and byte-limit checks. No local recording required.
+const mp4 = Buffer.alloc(1024);
+mp4.writeUInt32BE(24, 0);
+mp4.write('ftypisom', 4);
+mp4.write('isommp42', 16);
 responseFactory = () => new Response(mp4, { headers: { 'content-type': 'video/mp4', 'content-length': String(mp4.length) } });
 const result = await api.readVideoProviderResult('/v1/task/content', endpoint, 'fixture-key');
 assert.equal(result.buffer.length, mp4.length);

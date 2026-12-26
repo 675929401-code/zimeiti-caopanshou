@@ -33,7 +33,7 @@ async function main() {
       assert.equal(table, "platform_settings");
       const builder = { select: () => builder, eq: (field: string, value: string) => {
         assert.equal(field, "setting_key"); assert.equal(value, STORYBOARD_PRESET_SETTING_KEY); return builder;
-      }, maybeSingle: async () => { lookups++; return { data: { setting_value: JSON.stringify(catalog) }, error: null }; } };
+      }, maybeSingle: async () => { lookups++; return { data: { setting_value: JSON.stringify(catalog), updated_at: new Date(0).toISOString() }, error: null }; } };
       return builder;
     } } as unknown as SupabaseClient;
     const deps: StoryboardPresetDependencies = { db, sign: async (storageKey) => { signs++; assert.equal(storageKey, key); return fresh; }, copySource: async () => { throw new Error("READ_MUST_NOT_COPY"); } };

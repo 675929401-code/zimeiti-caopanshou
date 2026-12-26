@@ -92,7 +92,7 @@ async function qualifyModel(fields:PublicationFields,agentId:string,current:Publ
   };
   const before=await guard();
   const {data:model,error}=await db.from("llm_models")
-    .select("id,name,model_name,description,category,is_active,is_hidden,user_access,api_key,api_endpoint,proxy_url,billing_mode,token_billing_enabled,input_cost_per_million,output_cost_per_million,cached_cost_per_million,profit_margin,max_context_rounds,max_context_tokens,max_reply_tokens,timeout,deep_thinking_type,enable_web_search,api_protocol_config")
+    .select("id,name,model_name,description,category,is_active,is_hidden,user_access,api_key,api_endpoint,proxy_url,billing_mode,token_billing_enabled,input_cost_per_million,output_cost_per_million,cached_cost_per_million,profit_margin,token_rounding_unit,max_context_rounds,max_context_tokens,max_reply_tokens,timeout,deep_thinking_type,enable_web_search,api_protocol_config")
     .eq("id",id).maybeSingle();
   if(error)dbFailure(error);
   if(model?.user_access!=="available")throw new PublicationFailure("CATALOG_CURRENT_MODEL_REQUIRED",409);

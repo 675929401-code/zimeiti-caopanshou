@@ -1,0 +1,7 @@
+.cc-editor .cc-node-saved-prompts{display:flex;justify-content:flex-end;align-items:center;margin:0 0 4px}
+.cc-editor .cc-node-saved-prompts .ca-user-prompt-actions{gap:3px}
+.cc-editor .cc-node-saved-prompts .ca-user-prompt-actions>button{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:6px;color:var(--muted);background:transparent}
+.cc-editor .cc-node-saved-prompts .ca-user-prompt-actions>button:hover{background:var(--hover);color:var(--ink)}
+.cc-editor .cc-node-saved-prompts .ca-user-prompt-actions>button:disabled{opacity:.45;cursor:default}
+.cc-editor .cc-node-saved-prompts .ca-user-prompt-dialog{--surface:white;--ink:#252933;--muted:#5c6677;--line:#e0e2e7}
+.cc-editor .cc-node-saved-prompts .ca-user-prompt-form .ca-user-prompt-reference-toggle input{width:15px;height:15px;margin:0}

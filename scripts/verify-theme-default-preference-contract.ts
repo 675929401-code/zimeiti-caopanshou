@@ -14,20 +14,32 @@ import {
   resolveRenderedTheme,
   resolveThemeModeForTheme,
 } from "../src/lib/themes";
+import { INDEPENDENT_STUDIO_PATH, STUDIO_HOST_THEME, usesWorkspacePalette } from "../src/lib/workspace-palette";
 import { evaluateUserAppearanceLease } from "../src/lib/user-appearance-preference-contract";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const read = (relativePath: string) => readFileSync(`${projectRoot}/${relativePath}`, "utf8");
 
+// Only the two independent studios need a fixed host under their own local
+// appearance controls. Neither a shared prefix nor a film-tool alias opts in.
+assert.equal(STUDIO_HOST_THEME, "soft-white");
+for (const route of ["/commerce", "/commerce/rebuild", "/commerce-agent", "/youcai", "/youcai/video", "/youcai/voice-studio/workspace"]) {
+  assert.ok(INDEPENDENT_STUDIO_PATH.test(route), route);
+  assert.equal(usesWorkspacePalette(route), false, route);
+}
+for (const route of ["/", "/video", "/tools", "/storyboard-workbench", "/youcai-tv", "/commerce-other", "/tools/film-studio"]) {
+  assert.equal(INDEPENDENT_STUDIO_PATH.test(route), false, route);
+}
+
 const expectedThemes = [
   ["soft-white", "柔光白"],
-  ["lattice", "深空晶"],
+  ["lattice", "极光蓝"],
 ] as const;
 
 assert.deepEqual(
   ADMIN_THEME_OPTIONS.map(({ id, name }) => [id, name]),
   expectedThemes,
-  "后台主题必须按柔光白、深空晶排列，保留两个现行稳定 key",
+  "后台主题必须按柔光白、极光蓝排列，保留两个现行稳定 key",
 );
 assert.deepEqual(
   USER_THEME_OPTIONS.map(({ id, label }) => [id, label]),
@@ -41,7 +53,7 @@ for (const [, displayName] of expectedThemes) {
 assert.equal(DEFAULT_THEME, "soft-white", "未配置平台主题时必须回退到柔光白");
 assert.equal(DEFAULT_MODE_PREFERENCE, "light", "未配置平台模式时必须保持柔光白浅色");
 assert.equal(USER_APPEARANCE_PREFERENCE_TTL_MS, 7 * 24 * 60 * 60 * 1000, "用户外观租约必须恰好七天");
-assert.equal(normalizeTheme("stellar-blue"), "soft-white", "已移除的极光蓝必须回退到柔光白");
+assert.equal(normalizeTheme("stellar-blue"), "soft-white", "旧键 stellar-blue 不得恢复为新主题");
 assert.deepEqual(VALID_THEMES, ["soft-white", "lattice"]);
 assert.equal(normalizeTheme("crystal-aurora"), "soft-white");
 assert.equal(normalizeThemeModePreference("system"), "system");
@@ -52,8 +64,8 @@ assert.equal(resolveThemeModeForTheme("lattice", "system", false), "dark");
 assert.equal(resolveThemeModeForTheme("lattice", "system", true), "dark");
 assert.equal(resolveThemeModeForTheme("soft-white", "system", true), "light", "柔光白不能被系统夜间切成深色");
 assert.equal(resolveThemeModeForTheme("crystal-aurora", "system", true), "light");
-assert.equal(resolveRenderedTheme("lattice", "system", "light"), "lattice", "深空晶选择必须始终渲染深空晶");
-assert.equal(resolveRenderedTheme("lattice", "system", "dark"), "lattice", "深空晶选择必须始终渲染深空晶");
+assert.equal(resolveRenderedTheme("lattice", "system", "light"), "lattice", "极光蓝选择必须始终渲染极光蓝");
+assert.equal(resolveRenderedTheme("lattice", "system", "dark"), "lattice", "极光蓝选择必须始终渲染极光蓝");
 assert.equal(resolveRenderedTheme("crystal-aurora", "system", "dark"), "soft-white");
 assert.equal(resolveRenderedTheme("crystal-aurora", "system", "light"), "soft-white");
 assert.equal(resolveRenderedTheme("soft-white", "system", "dark"), "soft-white", "柔光白必须始终保持白色");

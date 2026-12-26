@@ -2,6 +2,7 @@ type StoryboardPreferences = {
   imageModelId: string;
   videoModelId: string;
   ratio: "16:9" | "9:16" | "1:1";
+  imageRatio?: "16:9" | "9:16" | "1:1";
   imageResolution: string;
   videoResolution: string;
   videoDuration: number;
@@ -14,7 +15,10 @@ function projectPreferences(value: Partial<StoryboardPreferences>): Partial<Stor
     const text = value[field];
     if (typeof text === "string" && text.length <= 200) result[field] = text;
   }
-  if (value.ratio === "16:9" || value.ratio === "9:16" || value.ratio === "1:1") result.ratio = value.ratio;
+  for (const key of ["ratio", "imageRatio"] as const) {
+    const ratio = value[key];
+    if (ratio === "16:9" || ratio === "9:16" || ratio === "1:1") result[key] = ratio;
+  }
   if (typeof value.videoDuration === "number" && value.videoDuration > 0 && Number.isFinite(value.videoDuration)) {
     result.videoDuration = value.videoDuration;
   }

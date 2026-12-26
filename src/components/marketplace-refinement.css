@@ -19,27 +19,26 @@
 /* Keep the light catalog surface through the compact desktop zoom range. */
 @media (min-width: 768px) {
   html[data-theme="soft-white"][data-mode="light"] .marketplace-shell[data-catalog-refinement] {
-    --catalog-rule: #e9e1f1;
+    --catalog-rule: var(--workspace-edge, #e9e1f1);
     --catalog-surface: #fff;
-    --catalog-ink: #282433;
-    --catalog-secondary: #564d65;
-    --catalog-accent: #654297;
-    --catalog-tint: #f2eaff;
+    --catalog-ink: #203449;
+    --catalog-secondary: #455b70;
+    --catalog-accent: var(--workspace-action, #654297);
+    --catalog-tint: var(--workspace-selection, #f2eaff);
     --catalog-filter-ink: var(--catalog-accent);
-    --catalog-filter-tint: var(--catalog-tint);
     --catalog-filter-marker: var(--catalog-accent);
     --catalog-configured-card-fill: var(--layout-card-bg);
-    --marketplace-field: #fff;
-    /* The shared first two layers use a repeating grid size. */
+    --marketplace-field: #f7fafc;
+    /* Reserve the two repeating grid slots. Both glows stay at the viewport bottom. */
     --creation-grid-image: none, none,
-      radial-gradient(ellipse 65% 76% at 100% 11%, #e4d2ff 0%, #f0e5ff 34%, transparent 100%),
-      linear-gradient(112deg, #fff 0% 53%, #faf6ff 100%);
+      radial-gradient(ellipse 62% 62% at 21% 100%, var(--catalog-glow-left, #c9efef) 0%, color-mix(in srgb, var(--catalog-glow-left, #c9efef) 58%, transparent) 41%, transparent 100%),
+      radial-gradient(ellipse 61% 65% at 89% 100%, var(--catalog-glow-right, #e4d2ff) 0%, color-mix(in srgb, var(--catalog-glow-right, #e4d2ff) 58%, transparent) 41%, transparent 100%);
     background-color: var(--marketplace-field) !important;
-    background-attachment: scroll !important;
+    background-attachment: fixed !important;
   }
 
   html[data-theme="soft-white"][data-mode="light"] .marketplace-shell[data-catalog-refinement] .marketplace-depth {
-    /* Use the same white-to-violet field behind both the rails and the card list. */
+    /* Only the cards scroll over the stationary shell. */
     background: transparent !important;
   }
 
@@ -47,30 +46,37 @@
     --catalog-card-glass: linear-gradient(
       145deg,
       color-mix(in srgb, var(--catalog-configured-card-fill), #fff 84%),
-      color-mix(in srgb, var(--catalog-configured-card-fill), rgb(248 244 255 / .86) 72%)
+      color-mix(in srgb, var(--catalog-configured-card-fill), var(--catalog-glass-tail, rgb(248 244 255 / .86)) 72%)
     );
     --layout-card-bg: var(--catalog-card-glass);
     --catalog-description: color-mix(in srgb, var(--layout-description-color, var(--catalog-secondary)) 72%, #342943);
   }
 
   html[data-theme="soft-white"][data-mode="light"] .marketplace-shell[data-catalog-refinement]:not([data-custom-card-bg]) .marketplace-agent-grid .agent-card-hover {
-    border-color: #e6daf2 !important;
+    border-color: var(--catalog-rule) !important;
     background: var(--catalog-card-glass) !important;
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / .92), 0 4px 13px rgb(65 42 96 / .05) !important;
+    box-shadow: none !important;
     backdrop-filter: none !important;
   }
+}
+
+html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid [data-agent-card-id] .marketplace-agent-title {
+  display: block !important;
+  white-space: nowrap !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Desktop marketplace refinement. */
 @media (min-width: 1024px) {
   html[data-theme="lattice"][data-mode="dark"] .marketplace-shell[data-catalog-refinement] {
-    --catalog-rule: var(--lattice-workbench-line);
+    --catalog-rule: var(--workspace-edge, var(--lattice-workbench-line));
     --catalog-surface: var(--lattice-workbench-glass);
     --catalog-input: var(--lattice-workbench-glass-control);
     --catalog-ink: var(--lattice-workbench-ink);
     --catalog-secondary: var(--lattice-workbench-muted);
-    --catalog-accent: var(--lattice-workbench-accent);
-    --catalog-tint: var(--lattice-workbench-selected);
+    --catalog-accent: var(--workspace-action, var(--lattice-workbench-accent));
+    --catalog-tint: var(--workspace-selection, var(--lattice-workbench-selected));
   }
 
   html[data-theme="lattice"][data-mode="dark"] .marketplace-shell[data-catalog-refinement]:not([data-custom-card-bg]) {
@@ -112,24 +118,9 @@
     border-radius: 8px !important;
   }
 
-  html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .primary-nav-rail [data-primary-nav-style="plain-tabs"] .nav-pill:is(.nav-pill-active, [aria-current="page"]) {
-    color: var(--catalog-accent) !important;
-    font-weight: 650 !important;
-  }
-
-  html[data-theme="soft-white"][data-mode="light"] .marketplace-shell[data-catalog-refinement] .primary-nav-rail [data-primary-nav-style="plain-tabs"] .nav-pill[data-nav-key="marketplace"],
-  html[data-theme="soft-white"][data-mode="light"] .marketplace-shell[data-catalog-refinement] .primary-nav-rail [data-primary-nav-style="plain-tabs"] .nav-pill[data-nav-key="marketplace"] .nav-pill-icon {
-    --nav-icon-color: var(--catalog-ink);
-    color: var(--catalog-ink) !important;
-  }
-
-  html[data-theme="soft-white"][data-mode="light"] .marketplace-shell[data-catalog-refinement] .nav-pill[data-nav-key="marketplace"] svg.nav-pill-icon {
-    stroke: currentColor;
-  }
-
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .primary-nav-rail .nav-pill :where(svg, img) {
-    width: clamp(14px, var(--layout-nav-icon-size), 17px) !important;
-    height: clamp(14px, var(--layout-nav-icon-size), 17px) !important;
+    width: clamp(18px, var(--layout-nav-icon-size), 20px) !important;
+    height: clamp(18px, var(--layout-nav-icon-size), 20px) !important;
   }
 
   @media (min-width: 1720px) {
@@ -157,7 +148,8 @@
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-category-scroll .category-tab {
     position: relative;
     min-height: 34px !important;
-    padding: 5px 8px !important;
+    /* Align the 18px filter glyphs with the 20px navigation glyphs. */
+    padding: 5px 10px 5px 6px !important;
     font-size: 14px !important;
     line-height: 1.25;
     border: 0 !important;
@@ -168,7 +160,6 @@
   }
 
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-category-scroll .category-tab:is(:hover, [aria-pressed="true"]) {
-    background: var(--catalog-filter-tint, var(--catalog-tint)) !important;
     color: var(--catalog-filter-ink, var(--catalog-accent)) !important;
   }
 
@@ -176,8 +167,11 @@
     font-weight: 650 !important;
   }
 
-  html[data-theme="soft-white"][data-mode="light"] .marketplace-shell[data-catalog-refinement] .category-tab[data-agent-category="all"] .cat-tab-icon svg {
-    stroke: var(--catalog-filter-ink);
+  .marketplace-shell[data-catalog-refinement] .category-tab[data-agent-category="favorites"] > span[aria-label] {
+    font-variant-numeric: tabular-nums;
+    line-height: 18px;
+    color: var(--plaza-ink, var(--catalog-secondary));
+    background: color-mix(in srgb, currentColor 8%, transparent);
   }
 
   .marketplace-shell[data-catalog-refinement] .catalog-category-indicator {
@@ -187,7 +181,8 @@
     width: var(--category-marker-width, 0px);
     height: 2px;
     border-radius: 2px;
-    background: var(--catalog-filter-marker, var(--catalog-accent));
+    color: var(--workspace-action, var(--catalog-filter-marker, var(--catalog-accent)));
+    background: linear-gradient(currentColor, currentColor) center / 24px 100% no-repeat;
     transform: translateX(var(--category-marker-offset, 0px));
     pointer-events: none;
   }
@@ -207,69 +202,77 @@
 
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-scroll {
     container: marketplace-results / inline-size;
-    padding: 20px clamp(24px, 3vw, 64px) 32px !important;
+    padding: 22px 0 36px !important;
   }
 
-  @media (min-width: 1800px) {
-    html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-scroll {
-      padding-inline: 24px !important;
-    }
+  /* Measure the space beside the sidebar before taking out the two gutters. */
+  html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-scroll > div {
+    padding-inline: clamp(36px, 4%, 104px) !important;
   }
 
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid {
     --catalog-columns: 1;
-    --catalog-column-limit: 304px;
-    --catalog-grid-gap: 16px;
+    --catalog-column-limit: 360px;
+    --catalog-grid-gap: 18px;
     max-width: calc(var(--catalog-columns) * (var(--catalog-column-limit) + var(--catalog-grid-gap)) - var(--catalog-grid-gap)) !important;
     grid-template-columns: repeat(var(--catalog-columns), minmax(0, 1fr)) !important;
-    gap: var(--catalog-grid-gap) !important;
+    gap: var(--catalog-grid-row-gap, 18px) var(--catalog-grid-gap) !important;
     margin-inline: auto;
     zoom: 1;
   }
 
-  /* Breakpoints use the results width after the sidebar and content padding. */
-  @container marketplace-results (min-width: 520px) {
+  @container marketplace-results (min-width: 700px) {
     html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid {
       --catalog-columns: 2;
     }
   }
 
-  @container marketplace-results (min-width: 792px) {
+  @container marketplace-results (min-width: 1024px) {
     html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid {
       --catalog-columns: 3;
     }
   }
 
-  @container marketplace-results (min-width: 1060px) {
+  /* Keep wide screens at four columns, even with the sidebar closed. */
+  @container marketplace-results (min-width: 1376px) {
     html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid {
       --catalog-columns: 4;
+      --catalog-column-limit: 428px;
     }
   }
 
-  @container marketplace-results (min-width: 1328px) {
+  /* Keep the large portrait at wide desktop widths, with a smaller card frame. */
+  @container marketplace-results (min-width: 2000px) {
     html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid {
-      --catalog-columns: 5;
+      --catalog-grid-gap: 26px;
+      --catalog-grid-row-gap: 22px;
+      --catalog-card-inset: 15.4px;
+      --catalog-avatar-width: 108.8px;
+      --catalog-avatar-gap: 12px;
+    }
+
+    html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid > * {
+      max-height: 158px;
     }
   }
 
-  @container marketplace-results (min-width: 1664px) {
-    html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid {
-      --catalog-column-limit: 336px;
-    }
-
-    html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid > [data-agent-card-id] .agent-card-hover {
-      min-height: max(120px, 39.5cqw) !important;
-    }
+  /* Size the grid item so loading, preview and interactive cards use the same frame. */
+  html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid > * {
+    width: 100%;
+    min-width: 0;
+    min-height: 132px !important;
+    aspect-ratio: 2.7;
+    border-radius: 14px;
   }
 
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid > [data-agent-card-id] {
     overflow: visible;
-    border-radius: 14px;
   }
 
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid .agent-card-hover {
-    height: max(120px, calc(var(--layout-card-height) + 7px)) !important;
-    min-height: 120px !important;
+    width: 100%;
+    height: 100% !important;
+    min-height: 0 !important;
     border: 1px solid var(--catalog-rule) !important;
     box-shadow: none !important;
     border-radius: 14px !important;
@@ -277,16 +280,45 @@
     will-change: auto;
   }
 
+  /* Keep the portrait, title and summary together as the card grows. */
+  html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid .agent-card-hover:has(> .marketplace-agent-avatar-wrap + .marketplace-agent-copy) {
+    padding: 10px var(--catalog-card-inset, 3.55cqw) 4px !important;
+    gap: var(--catalog-avatar-gap, 2.15cqw) !important;
+  }
+
+  html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid .marketplace-agent-avatar-wrap:has(+ .marketplace-agent-copy) {
+    /* Balance the extra top padding reserved for the favorite above the title. */
+    margin-block-end: 6px !important;
+  }
+
+  html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid .marketplace-agent-avatar-wrap:has(+ .marketplace-agent-copy) .marketplace-agent-avatar {
+    flex-basis: auto;
+    /* Follow 61.8% of the 132–176px card height. Keep the title space on narrow cards. */
+    width: min(var(--catalog-avatar-width, 22.75cqw), var(--layout-avatar-width) * 1.32) !important;
+    height: min(clamp(81.6px, 24.72cqw, 108.8px), var(--layout-avatar-height) * 1.4) !important;
+    border: 0 !important;
+    border-radius: max(17%, var(--layout-avatar-radius)) !important;
+    box-shadow: none !important;
+    transform: none !important;
+    mask-image: radial-gradient(ellipse 70% 72% at 50% 47%, #000 52%, rgb(0 0 0 / .92) 63%, rgb(0 0 0 / .58) 77%, transparent 97%);
+  }
+
+  html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid .marketplace-agent-avatar-wrap:has(+ .marketplace-agent-copy) .marketplace-agent-avatar > :is(img, div) {
+    border-radius: inherit !important;
+    transform: none !important;
+  }
+
+  html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid .marketplace-agent-avatar-wrap + .marketplace-agent-copy {
+    /* The favorite sits above the title, leaving the full line available for the name. */
+    padding-inline-end: 0 !important;
+  }
+
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement]:not([data-custom-card-bg="true"]) .marketplace-agent-grid .agent-card-hover {
     background: var(--catalog-surface) !important;
   }
 
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid .marketplace-agent-title {
-    display: -webkit-box !important;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    white-space: normal !important;
-    font-size: 16px !important;
+    font-size: clamp(16px, 4.78cqw, 18px) !important;
     color: var(--layout-title-color, var(--catalog-ink)) !important;
     line-height: 1.25 !important;
   }
@@ -297,12 +329,14 @@
     margin-top: 4px;
     overflow: hidden;
     -webkit-line-clamp: 2 !important;
-    font-size: 14px !important;
+    font-size: clamp(14px, 4.32cqw, 16px) !important;
     color: var(--catalog-description, var(--layout-description-color, var(--catalog-secondary))) !important;
     line-height: 1.45 !important;
   }
 
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] [data-agent-card-id] > [data-agent-favorite-toggle] {
+    top: 2px;
+    right: 6px;
     border: 0;
     border-radius: 50%;
     background: transparent;
@@ -327,11 +361,11 @@
       transition: transform 230ms var(--catalog-press), width 230ms var(--catalog-press);
     }
 
-    html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] :is(.nav-pill, .category-tab, [data-agent-favorite-toggle], .marketplace-agent-grid .agent-card-hover) {
+    html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] :is(.nav-pill, .category-tab, [data-agent-favorite-toggle]) {
       transition: scale 145ms var(--catalog-press), translate 180ms var(--catalog-press) !important;
     }
 
-    html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] :is(.nav-pill, .category-tab, [data-agent-favorite-toggle], .marketplace-agent-grid .agent-card-hover):active:not(:disabled):not([aria-disabled="true"]) {
+    html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] :is(.nav-pill, .category-tab, [data-agent-favorite-toggle]):active:not(:disabled):not([aria-disabled="true"]) {
       scale: .975;
       transition-duration: 65ms !important;
     }
@@ -344,8 +378,7 @@
 
     @media (hover: hover) {
       .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid .agent-card-hover:hover:not(:active):not([aria-disabled="true"]) {
-        translate: 0 -2px;
-        border-color: var(--catalog-accent) !important;
+        border-color: var(--workspace-selection-edge, var(--catalog-accent)) !important;
       }
     }
   }
@@ -370,7 +403,7 @@
 /* A maximized desktop browser at 200% can enter this tablet-width layout. */
 @media (768px <= width < 1024px) {
   html[data-theme][data-mode] .marketplace-shell[data-catalog-refinement] .marketplace-agent-grid {
-    max-width: 624px !important;
+    max-width: 676px !important;
     gap: 14px !important;
   }
 }
@@ -414,12 +447,12 @@
   }
 
   html[data-theme="soft-white"][data-mode="light"] body:has(.marketplace-shell[data-catalog-refinement]) .app-sidebar-frame .sidebar-conv-item.active {
-    background: var(--soft-white-workspace-selection) !important;
-    box-shadow: inset 2px 0 var(--soft-white-workspace-accent) !important;
+    background: var(--workspace-selection, var(--soft-white-workspace-selection)) !important;
+    box-shadow: inset 1px 0 var(--workspace-highlight, var(--soft-white-workspace-accent)) !important;
   }
 
   html[data-theme="soft-white"][data-mode="light"] body:has(.marketplace-shell[data-catalog-refinement]) .app-sidebar-frame .sidebar-conv-item.active .sidebar-conv-name {
-    color: var(--soft-white-workspace-accent);
+    color: var(--workspace-action, var(--soft-white-workspace-accent));
   }
 
   html[data-theme="soft-white"][data-mode="light"] body:has(.marketplace-shell[data-catalog-refinement]) .app-sidebar-frame .sidebar-conv-time {

@@ -23,6 +23,7 @@ const context = vm.createContext({
   Date: { now: () => now }, JSON, Math,
   window: { setTimeout: (callback: () => void, delay: number) => { const id = ++serial; timers.set(id, { due: now + delay, callback }); return id; }, clearTimeout: (id: number) => timers.delete(id) },
   projectAutosaveRef, lastProjectSaveAtRef: { current: new Map([[original.id, now]]) },
+  initialReferenceBlockedRef: { current: new Set() }, visualAssetMutationRef: { current: false },
   view: "workbench", contextReadyRef: { current: true }, navigating: false, navigationRef: { current: false }, storageReady: true,
   cloudReady: true, visualAssetSaving: false, exportingBoardIds: new Set(), submittedRunIdsRef: { current: new Set([original.id]) }, hasSubmittedWork: () => true,
   run: runRef.current, runRef, confirmedProjectSnapshot: original.id + ":" + JSON.stringify(original), cloud: { saveRetryAt: 0 },

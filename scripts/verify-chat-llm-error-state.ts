@@ -4,6 +4,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import { reducer, initialState, type Action } from "../src/contexts/chat-reducer";
 import type { Conversation } from "../src/types/coze";
+import { CHAT_STREAM_RESULT_UNKNOWN_MESSAGE, classifyChatStreamFailure } from "../src/contexts/chat-recovery-policy";
 
 // Execute the production consumer's actual branches, without mounting React,
 // connecting a provider, or copying the transition logic into this test.
@@ -21,7 +22,7 @@ function findIf(condition: string): ts.IfStatement {
 }
 const sseError = findIf("data.error");
 const incomplete = findIf("expectsSseCompletion && !receivedDoneSignal");
-const caught = findIf("isUserAborted");
+const caught = findIf('failureKind === "user_stopped"');
 const silentConsole = { log() {}, warn() {}, error() {} };
 function execute(node: ts.IfStatement, values: Record<string, unknown> = {}) {
   const actions: Action[] = [];
@@ -32,6 +33,9 @@ function execute(node: ts.IfStatement, values: Record<string, unknown> = {}) {
     fullContent: "", reasoningContent: "", finalContent: "（无回复内容）", sseChunkCount: 0,
     receivedDoneSignal: false, expectsSseCompletion: true, sseStreamEndReason: "not_started",
     streamStartTime: Date.now(), streamErrored: false,
+    CHAT_STREAM_RESULT_UNKNOWN_MESSAGE, resultUnknown: false, responseFailed: false, awaitingResponseHeaders: false,
+    failureKind: classifyChatStreamFailure({ userStopped: !!values.isUserAborted, watchdogAborted: !!values.isWatchdogAborted,
+      abortLike: !!values.isAbortError, signalAborted: !!values.isSignalAborted, sseStarted: false }),
     isUserAborted: false, continueAfterDisconnect: true, isWatchdogAborted: false, isSignalAborted: false, isAbortError: false,
     responseErrorMessage: null, error: new Error("fixture disconnect"),
     classifyError: () => ({ userMessage: "网络错误" }), console: silentConsole,
@@ -68,28 +72,37 @@ test("partial output plus SSE unknown preserves text and unknown metadata throug
   assert.match(assistant.content, /^已有回复/u);
 });
 test("successful SSE completion and non-stream JSON do not get failure metadata", () => {
-  assert.equal(execute(incomplete, { receivedDoneSignal: true }).actions.length, 0);
-  assert.equal(execute(incomplete, { expectsSseCompletion: false }).actions.length, 0);
+  assert.equal(execute(incomplete, { receivedDoneSignal: true, fullContent: "完整正文" }).actions.length, 0);
+  assert.equal(execute(incomplete, { expectsSseCompletion: false, fullContent: "完整正文" }).actions.length, 0);
   assert.equal(execute(sseError, { data: { choices: [{ delta: { content: "⚠ 是普通正文" } }] } }).actions.length, 0);
+});
+test("a completed stream or JSON containing only analysis has no delivered answer", () => {
+  for (const options of [{ receivedDoneSignal: true }, { expectsSseCompletion: false }]) {
+    const { actions, context } = execute(incomplete, { ...options, reasoningContent: "摘要" });
+    assert.equal(context.responseFailed, true);
+    assert.match(apply(actions)[1].error || "", /没有返回正文/u);
+    assert.doesNotMatch(context.finalContent, /摘要/u);
+  }
 });
 test("EOF missing completion marks unknown even with zero content chunks", () => {
   const { actions } = execute(incomplete);
-  assert.match(apply(actions)[1].error || "", /最终结果暂未确认/u);
+  assert.equal(apply(actions)[1].error, CHAT_STREAM_RESULT_UNKNOWN_MESSAGE);
 });
 test("partial EOF records unknown and retains received content", () => {
   const { actions, context } = execute(incomplete, { sseChunkCount: 4, fullContent: "部分正文", finalContent: "部分正文" });
   assert.match(context.finalContent, /^部分正文/u);
-  assert.match(apply(actions)[1].error || "", /避免重复发送/u);
+  assert.equal(apply(actions)[1].error, CHAT_STREAM_RESULT_UNKNOWN_MESSAGE);
 });
-test("user cancellation retains prior stop semantics without marking assistant failure", () => {
-  const { actions } = execute(caught, { isUserAborted: true, fullContent: "部分正文" });
-  assert.equal(actions.some(a => a.type === "MARK_MESSAGE_ERROR"), false);
+test("user cancellation retains prior output and explicitly marks reception stopped", () => {
+  const { actions, context } = execute(caught, { isUserAborted: true, fullContent: "部分正文" });
+  assert.match(apply(actions)[1].error || "", /已停止接收/u);
+  assert.equal(context.resultUnknown, true);
   assert.match(apply(actions)[1].content, /^部分正文/u);
 });
 test("automatic cancellation marks assistant unknown and retains output", () => {
   const { actions } = execute(caught, { isSignalAborted: true, fullContent: "部分正文" });
   const assistant = apply(actions)[1];
-  assert.match(assistant.error || "", /最终结果暂未确认/u);
+  assert.equal(assistant.error, CHAT_STREAM_RESULT_UNKNOWN_MESSAGE);
   assert.match(assistant.content, /^部分正文/u);
 });
 test("exception after partial content marks assistant failure without dropping content", () => {
@@ -98,9 +111,11 @@ test("exception after partial content marks assistant failure without dropping c
   assert.equal(assistant.error, "本次回复等待超时");
   assert.match(assistant.content, /^部分正文/u);
 });
-test("empty exception preserves existing user error and removes only assistant placeholder", () => {
+test("empty exception marks both the user and the assistant", () => {
   const messages = apply(execute(caught).actions);
-  assert.equal(messages.length, 1);
+  assert.equal(messages.length, 2);
+  assert.equal(messages[1].error, "本次回复等待超时");
+  assert.equal(messages[1].content, messages[1].error);
   assert.equal(messages[0].role, "user");
   assert.equal(messages[0].error, "网络错误");
 });

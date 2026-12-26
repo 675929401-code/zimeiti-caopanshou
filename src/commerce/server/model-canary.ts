@@ -1,6 +1,11 @@
+import {withVerifiedSourceSeconds} from './video-source-billing';
+import {commerceVideoBillingIssue} from './prequote-model-selection';
 import crypto, { createHash } from 'node:crypto';
+import { assertDepthAvailable, originalCanary, withDepthConfirmation } from './model-canary-recovery';
 import { billingQuantity, getJobBillingState, quoteCost, quotePrice } from './billing';
 import {validateImageInput,validateImageOutputSettings} from '../image-input-contract';
+import {depthAcceptanceDuration} from './depth-video-clone-schema';
+import {classifyDepthCloneModel} from './depth-video-clone-model-profiles';
 import { readAsset } from './assets';
 import { createJob, job, runJob, type JobInput } from './jobs';
 import { selectedModel, type Kind, type Model } from './models';
@@ -16,7 +21,7 @@ import {createVideoTokenQuote,getVideoTokenPublicPricing,type VideoTokenQuoteSna
 import {readCommerceTokenCanaryBilling} from './main-video-token-wallet';
 
 type CanaryQuote={
-  schema:'commerce-model-canary-quote/v1';id:string;actorId:string;owner:string;marker:string;input:JobInput;inputFingerprint:string;
+  schema:'commerce-model-canary-quote/v1';scenario?:'depth';id:string;actorId:string;owner:string;marker:string;input:JobInput;inputFingerprint:string;
   modelId:string;modelConfigHash:string;publicPrice:number;costPrice:number|null;billingUnit:Model['billingUnit'];quantity:number;tokenCheckout?:VideoTokenQuoteSnapshot;
   estimatedProviderCost:number;ordinaryUserPrice:number;createdAt:number;expiresAt:number;status:'quoted'|'submitted'|'completed';jobId?:string;
 };
@@ -24,26 +29,41 @@ type CanaryQuote={
 function fingerprint(value:unknown){return createHash('sha256').update(stableJson(value)).digest('hex');}
 function strings(value:unknown,max=15){if(!Array.isArray(value)||value.length>max)throw Error('canary 素材列表无效');return value.map((item)=>String(item||'')).filter(Boolean);}
 function firstString(value:unknown,fallback:string){return Array.isArray(value)&&value.length?String(value[0]):fallback;}
-function publicQuote(value:CanaryQuote){return {id:value.id,marker:value.marker,kind:value.input.kind,modelId:value.modelId,inputFingerprint:value.inputFingerprint,billingUnit:value.billingUnit,quantity:value.quantity,estimatedProviderCost:value.estimatedProviderCost,ordinaryUserPrice:value.ordinaryUserPrice,adminWalletCharge:value.ordinaryUserPrice,expiresAt:value.expiresAt,status:value.status,jobId:value.jobId};}
+function publicQuote(value:CanaryQuote){return {id:value.id,marker:value.marker,kind:value.input.kind,modelId:value.modelId,inputFingerprint:value.inputFingerprint,billingUnit:value.billingUnit,quantity:value.quantity,...(value.input.sourceBillingSeconds?{sourceBillingSeconds:value.input.sourceBillingSeconds,outputBillingSeconds:value.input.duration}:{}),estimatedProviderCost:value.estimatedProviderCost,ordinaryUserPrice:value.ordinaryUserPrice,adminWalletCharge:value.ordinaryUserPrice,expiresAt:value.expiresAt,status:value.status,jobId:value.jobId};}
 
 export async function createModelCanaryQuote(actorId:string,owner:string,raw:Record<string,unknown>){
+  if('sourceBillingSeconds' in raw||'outputBillingSeconds' in raw)throw Error('视频计费秒数须由服务端核实');
   const kind=String(raw.kind||'') as Kind;if(!['agent','image','video'].includes(kind))throw Error('请选择需要验收的模型类型');
   const model=await selectedModel(kind,String(raw.modelId||''));
+  const billingIssue=commerceVideoBillingIssue(model);if(billingIssue)throw Error(billingIssue);
   if(model.source!=='main'||model.capabilities.executionSupported===false)throw Error('该模型当前没有接通主站执行桥接');
   const usesTokenBilling=model.billingUnit==='token';
-  if(usesTokenBilling&&(kind!=='video'||!model.tokenRates||typeof raw.maxChargeYuan!=='number'))throw Error('请填写 Token 视频验证的最高扣款金额');
+  if(usesTokenBilling&&!model.directorPricing&&(kind!=='video'||!model.tokenRates||typeof raw.maxChargeYuan!=='number'))throw Error('请填写 Token 视频验证的最高扣款金额');
   if(!usesTokenBilling&&(model.costPrice===null||!Number.isFinite(model.costPrice)||model.costPrice<0))throw Error('模型成本未配置，不能创建付费 canary');
   if(!usesTokenBilling&&(!Number.isFinite(model.publicPrice)||model.publicPrice<Number(model.costPrice)||(model.publicPrice===0&&model.capabilities.explicitlyFree!==true)))throw Error('模型售价或利润配置不完整，不能创建 canary');
   const ids=strings(raw.referenceAssetIds??[]);
-  const referenceAssets=ids.map(id=>readAsset(id,owner));
-  if(referenceAssets.some(asset=>!asset))throw Error('canary 素材不存在或不属于管理员工作区');
+  const referenceAssets=ids.map(id=>{
+    const asset=readAsset(id,owner);
+    if(!asset)throw Error('canary 素材不存在或不属于管理员工作区');
+    return asset;
+  });
+  const depth=raw.scenario==='depth';
+  const nativeSample=depth?depthAcceptanceDuration(model.capabilities):null;
+  if(depth)assertDepthAvailable(actorId,owner);
+  if(depth){
+    const slots=['video/','image/','audio/'];
+    if(kind!=='video'||!classifyDepthCloneModel(model)||model.capabilities.supportsAudioInput!==true||model.capabilities.supportsGenerateAudioToggle!==true)
+      throw Error('请选择能够同时接收视频、图片和参考音频的复刻模型');
+    if(ids.length!==3||slots.some((type,i)=>!referenceAssets[i]?.type.startsWith(type)))throw Error('请按顺序选取原视频、替换图和参考音频');
+    if(nativeSample===null)throw Error('当前模型未提供竖屏 720p 的可用原生时长，请重新读取目录。');
+    if(raw.duration!==nativeSample||raw.generateAudio!==true||raw.aspectRatio!=='9:16'||raw.resolution!=='720p')throw Error(`联合验收需要 ${nativeSample} 秒、竖屏 720p 和声音输出，请重新读取目录。`);
+  }
   if(kind==='video'){
-    await validateVideoReferenceDimensions(model,referenceAssets);
-    for(const asset of referenceAssets)await ensureProviderReference(asset!);
+    await validateVideoReferenceDimensions(model,referenceAssets,nativeSample??undefined);
   }
   const marker=`COMMERCE-CANARY-${new Date().toISOString().replace(/[-:.TZ]/g,'').slice(0,14)}-${crypto.randomUUID().slice(0,8)}`;
   const quoteId=crypto.randomUUID();
-  const base={requestId:quoteId,kind,modelId:model.id,purpose:'commerce-canary',prompt:`[${marker}] 只执行一次真实生成与持久化验收。生成内容使用中性虚构商品，不声明价格、功效、销量或认证。`} as JobInput;
+  const base={requestId:quoteId,kind,modelId:model.id,purpose:'commerce-canary',prompt:`[${marker}] 只执行一次真实生成与持久化验收。生成内容使用中性虚构商品，不声明价格、功效、销量或认证。${depth?'取原片开头'+nativeSample+'秒的动作与构图，以参考图片中的商品替换原片主体。保留商品外观、颜色和轮廓。按参考音频的节奏匹配画面，输出清晰可听的声音。':''}`} as JobInput;
   let input:JobInput=kind==='agent'?{...base,references:ids.map((id,index)=>({id,slot:`reference-${index+1}`}))}:base;
   if(kind==='image')input={...base,skillId:'default',aspectRatio:String(raw.aspectRatio||firstString(model.capabilities.aspectRatios,'1:1')),resolution:String(raw.resolution||firstString(model.capabilities.resolutionOptions,'1024x1024')),format:'PNG',references:ids.map((id)=>({id,slot:'reference'}))};
   if(kind==='image'){
@@ -56,26 +76,35 @@ export async function createModelCanaryQuote(actorId:string,owner:string,raw:Rec
     const audio=commerceVideoSupportsAudioToggle(model.capabilities)?raw.generateAudio:raw.generateAudio===true?true:undefined;
     assertCommerceVideoAudioSetting(model.capabilities,audio);
     input={...base,duration,aspectRatio:String(raw.aspectRatio||firstString(model.capabilities.aspectRatios,'9:16')),resolution:String(raw.resolution||firstString(model.capabilities.resolutionOptions,'720p')),...(typeof audio==='boolean'?{generateAudio:audio}:{}),references:ids.map((id,index)=>({id,slot:`reference-${index+1}`}))};
+    input=await withVerifiedSourceSeconds(input,model,referenceAssets);
+    for(const asset of referenceAssets)await ensureProviderReference(asset);
   }
   const pricingModel={api_protocol_config:model.tokenRates};
-  const tokenCheckout=usesTokenBilling?createVideoTokenQuote(pricingModel,{
+  const tokenCheckout=usesTokenBilling&&!model.directorPricing?createVideoTokenQuote(pricingModel,{
     resolution:String(input.resolution||'').toLowerCase(),hasReferenceVideo:referenceAssets.some(asset=>asset?.type.startsWith('video/')),
     maxChargeYuan:Number(raw.maxChargeYuan),priceVersion:getVideoTokenPublicPricing(pricingModel)?.priceVersion||'',
   }):undefined;
-  const quantity=tokenCheckout?0:billingQuantity(input,model),estimatedProviderCost=tokenCheckout?0:quoteCost(input,model),ordinaryUserPrice=tokenCheckout?.maxChargeYuan??quotePrice(input,model);
+  const quantity=usesTokenBilling?0:billingQuantity(input,model),estimatedProviderCost=usesTokenBilling?0:quoteCost(input,model),ordinaryUserPrice=model.directorPricing?0:tokenCheckout?.maxChargeYuan??quotePrice(input,model);
   const now=Date.now();const quote:CanaryQuote={schema:'commerce-model-canary-quote/v1',id:quoteId,actorId,owner,marker,input,inputFingerprint:fingerprint(tokenCheckout?{input,tokenCheckout}:input),modelId:model.id,modelConfigHash:model.configHash,publicPrice:model.publicPrice,costPrice:model.costPrice,billingUnit:model.billingUnit,quantity,estimatedProviderCost,ordinaryUserPrice,...(tokenCheckout?{tokenCheckout}:{}),createdAt:now,expiresAt:now+10*60_000,status:'quoted'};
+  if(depth)quote.scenario='depth';
   put('model-canary-quotes',quote.id,owner,quote);return publicQuote(quote);
 }
 
 export async function confirmModelCanaryQuote(actorId:string,owner:string,quoteId:string,inputFingerprint:string){
   const quote=get<CanaryQuote>('model-canary-quotes',quoteId,owner);if(!quote||quote.actorId!==actorId)throw Error('canary 报价不存在或不属于当前管理员');
-  if(quote.inputFingerprint!==inputFingerprint)throw Error('canary 输入指纹不一致');if(quote.expiresAt<Date.now())throw Error('canary 报价已过期，请重新报价');
-  if(quote.jobId){const existing=job(quote.jobId,owner);if(!existing)throw Error('原 canary 任务正在创建，请按原任务核对');if(existing.configurationSnapshot?.quoteId!==quote.id||existing.configurationSnapshot.inputFingerprint!==quote.inputFingerprint||existing.configurationSnapshot.clientRequestId!==quote.id)throw Error('原 canary 任务缺少完整报价快照');return {quote:publicQuote(quote),job:existing};}
+  if(quote.inputFingerprint!==inputFingerprint)throw Error('canary 输入指纹不一致');
+  const existing=originalCanary(actorId,owner,quoteId);
+  if(existing)return {quote:publicQuote({...quote,jobId:existing.id,status:quote.status==='completed'?'completed':'submitted'}),job:existing};
+  if(quote.expiresAt<Date.now())throw Error('canary 报价已过期，请重新报价');
+  const submit=async()=>{
   const model=await selectedModel(quote.input.kind,quote.modelId);
+  const billingIssue=commerceVideoBillingIssue(model);if(billingIssue)throw Error(billingIssue);
   if(model.configHash!==quote.modelConfigHash||model.publicPrice!==quote.publicPrice||model.costPrice!==quote.costPrice||model.billingUnit!==quote.billingUnit)throw Error('模型配置或价格已经变化，请重新创建 canary 报价');
   const created=await createJob(owner,quote.input,undefined,{adminCanaryModelId:quote.modelId,quoteBinding:{quoteId:quote.id,inputFingerprint:quote.inputFingerprint,clientRequestId:quote.id,tokenCheckout:quote.tokenCheckout}});
   transaction(()=>{const current=get<CanaryQuote>('model-canary-quotes',quote.id,owner);if(!current)throw Error('canary 报价状态丢失');current.status='submitted';current.jobId=created.id;put('model-canary-quotes',current.id,owner,current);});
   void runJob(created.id,owner).catch(()=>{});return {quote:publicQuote({...quote,status:'submitted',jobId:created.id}),job:created};
+  };
+  return quote.scenario==='depth'?withDepthConfirmation(actorId,owner,submit):submit();
 }
 
 export async function registerModelCanaryEvidence(actorId:string,owner:string,jobId:string){

@@ -175,7 +175,7 @@ export async function proxy(request: NextRequest, lifecycle?: NextFetchEvent) {
   }
 
   // ── 2. 静态资源只加安全头 ──
-  if (STATIC_EXTENSIONS.some((ext) => pathname.endsWith(ext))) {
+  if (!pathname.startsWith("/api/commerce/") && STATIC_EXTENSIONS.some((ext) => pathname.endsWith(ext))) {
     const response = NextResponse.next();
     applySecurityHeaders(response, request);
     return response;
@@ -203,6 +203,26 @@ export async function proxy(request: NextRequest, lifecycle?: NextFetchEvent) {
   // Proxy only annotates security telemetry. Authoritative session and role
   // checks happen inside each protected route, where the database is available.
   const identity = await extractUserIdentity(request as unknown as Request, verifyTokenSignature);
+
+  // The product cookie identifies a workspace. It cannot outlive the main
+  // login or grant access to a different account's assets after a switch.
+  // The session endpoint verifies the main token itself before rebinding.
+  if (pathname.startsWith("/api/commerce/") && pathname !== "/api/commerce/session"
+    && request.cookies.has("commerce_session") && method !== "OPTIONS") {
+    const { identity: commerceIdentity } = await import("@/commerce/server/auth");
+    const workspace = commerceIdentity(request);
+    if (workspace) {
+      const current = await authorizeToken(getTokenFromHeaders(request.headers) || "");
+      if (!current.ok || current.actor.userId !== workspace.mainUserId) {
+        const response = NextResponse.json(current.ok
+          ? { code: "COMMERCE_ACCOUNT_CHANGED", error: "账号已切换，请重新进入带货创作。" }
+          : { code: current.code, error: current.error },
+        { status: current.ok ? 403 : current.status, headers: { "Cache-Control": "private, no-store" } });
+        applySecurityHeaders(response, request);
+        return response;
+      }
+    }
+  }
 
   // ── 管理后台页面服务端门禁 ──
   // The URL itself is not a secret. What must remain secret is the rendered

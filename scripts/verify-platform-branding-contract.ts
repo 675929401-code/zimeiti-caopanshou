@@ -83,7 +83,7 @@ assert.match(migration, /NOT snapshot \? 'contact'[\s\S]*?jsonb_typeof\(snapshot
   "legacy brand snapshots must remain valid while new contact payloads are validated");
 assert.match(adminPanel, /data-testid="platform-brand-contact-settings"[\s\S]*?联系人或客服名称[\s\S]*?微信号[\s\S]*?联系电话[\s\S]*?联系邮箱/u,
   "brand admin must expose the complete contact draft form");
-assert.match(landing, /id="swh-contact"[\s\S]*?复制微信号[\s\S]*?swh-contact-qr-grid/u,
+assert.match(landing, /id="swh-contact"[\s\S]*?复制微信号[\s\S]*?lf-contact-qr-grid/u,
   "published contact information must close the public display and copy flow");
 
 console.log("platform branding contract verification passed");

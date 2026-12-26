@@ -1,3 +1,4 @@
+import { relayTier } from "@/lib/suanlicheng-jimeng";
 /** Parse non-sensitive model hints; all configuration writes use the detailed form. */
 import { NextRequest, NextResponse } from "next/server";
 import { getTokenFromHeaders } from "@/lib/auth";
@@ -25,6 +26,7 @@ function parseLine(text: string) {
     if (!Number.isFinite(price) || price < 0) throw new Error("售价须为明确的非负有限数值");
     rest = rest.replace(priceMatch[0], " ");
   }
+  if (relayTier(base, rest.trim())) return { base, host: url.hostname, model: rest.trim(), price };
   const tokens = rest.trim().split(/\s+/u).filter(Boolean);
   if (tokens.length !== 1 || !/^[A-Za-z0-9][A-Za-z0-9._-]{1,159}$/u.test(tokens[0])) {
     throw new Error("请填写一个精确模型名；协议、计费单位和能力在详细配置中确认");

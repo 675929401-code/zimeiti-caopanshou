@@ -1,5 +1,6 @@
 "use client";
 
+import { publicBillingLabel } from "./public-billing-label";
 import { useCallback, useEffect, useState } from "react";
 
 interface ReadOnlyModelRow {
@@ -7,6 +8,8 @@ interface ReadOnlyModelRow {
   name: string;
   model_type?: string;
   billing_mode?: string;
+  billing_unit?: string;
+  tiered_price?: boolean;
   selling_price?: number;
   price_per_use?: number;
   is_active?: boolean;
@@ -39,7 +42,8 @@ export function UnifiedModelsReadOnlyAdminTab({ token }: { token: string | null 
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload?.error || "模型目录读取失败");
-      setModels(Array.isArray(payload?.models) ? payload.models : []);
+      if (!Array.isArray(payload?.models)) throw new Error("模型目录不完整，请重新读取");
+      setModels(payload.models);
     } catch (loadError) {
       if (signal?.aborted && signal.reason !== "timeout") return;
       setModels([]);
@@ -93,7 +97,6 @@ export function UnifiedModelsReadOnlyAdminTab({ token }: { token: string | null 
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {models.map((model) => {
-            const price = Number(model.selling_price ?? model.price_per_use ?? 0);
             return (
               <article key={model.id} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4">
                 <div className="flex items-start justify-between gap-3">
@@ -107,8 +110,8 @@ export function UnifiedModelsReadOnlyAdminTab({ token }: { token: string | null 
                 </div>
                 {model.description && <p className="mt-3 line-clamp-2 text-xs leading-5 text-[var(--secondary-foreground)]">{model.description}</p>}
                 <div className="mt-4 flex items-center justify-between border-t border-[var(--border)] pt-3 text-xs">
-                  <span className="text-[var(--muted-foreground)]">{model.billing_mode || "平台计费"}</span>
-                  <span className="font-semibold text-[var(--foreground)]">{Number.isFinite(price) ? `¥${price.toFixed(4)}` : "价格未提供"}</span>
+                  <span className="text-[var(--muted-foreground)]">计费方式</span>
+                  <span className="font-semibold text-[var(--foreground)]">{publicBillingLabel(model)}</span>
                 </div>
               </article>
             );

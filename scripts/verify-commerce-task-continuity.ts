@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import {assertDistinctImages,beginCreation,chatCheckpoint,projectCreation,readCreationTask,replyRecords,reviseCreation} from '../src/commerce/components/commerce-agent/creation-task';
+import {bindRecoveredMaterials,type MaterialReference} from '../src/commerce/components/commerce-agent/material-recovery';
+import {parseHomeDraft} from '../src/features/commerce-studio/home-recovery';
+import {FACTS_ONLY,VIDEO_SOUND_REFERENCE} from '../src/commerce/shared/chat-materials';
+
+const owner='commerce-agent:owner:test-a:v2';
+const ref=(id:string,slot='reference',type='image/png',serverId?:string):MaterialReference=>({id,slot,type,serverId,name:'只供本地显示.png'});
+const product=ref('p','reference','image/png','product');
+const spec=ref('s',FACTS_ONLY,'image/png','spec');
+const voice=ref('v',VIDEO_SOUND_REFERENCE,'audio/wav','voice');
+const actor=ref('c','character');
+const footage=ref('f','reference','video/mp4');
+const all=[product,spec,voice,actor,footage];
+const job={id:'j1',input:{kind:'agent',prompt:'写稿',conversationId:'t1',references:[
+  {id:'product',slot:'reference'},{id:'spec',slot:FACTS_ONLY},{id:'voice',slot:VIDEO_SOUND_REFERENCE}
+]},configuration:{cardVersion:8,promptVersion:11,quoteId:'must-not-copy'}};
+const start=beginCreation(owner,'agent','花店样本',{thread:'t1',versions:job.configuration,scene:'ecommerce',skill:'script'});
+const chat=reviseCreation(start,'agent',all);
+const video=projectCreation(chat,'video');
+assert.deepEqual(video.materials.map(m=>[m.id,m.slot]),[['p','reference'],['v','sound'],['c','character'],['f','reference']]);
+const image=projectCreation(chat,'image');
+assert.notEqual(image.task.revisionId,projectCreation(chat,'image').task.revisionId);
+assert.equal(readCreationTask(image.task,owner)?.revisionId,image.task.revisionId);
+assert.deepEqual(image.materials.map(m=>m.id),['p','c']);
+for(const [kind,projection] of [['image',image],['video',video]] as const){
+  const task=readCreationTask(JSON.parse(JSON.stringify(projection.task)),owner)!;
+  const back=projectCreation(reviseCreation(task,kind,projection.materials),'agent');
+  assert.equal(back.task.id,start.id);
+  assert.equal(back.task.revision,2);
+  assert.equal(back.task.goal,'花店样本');
+  assert.equal(back.task.skill,'script');
+  assert.equal(back.task.scene,'ecommerce');
+  assert.deepEqual(back.task.versions,{cardVersion:8,promptVersion:11});
+  assert.deepEqual(back.materials.map(m=>[m.id,m.slot]),all.map(m=>[m.id,m.slot]));
+}
+const revised=reviseCreation(image.task,'image',[image.materials[1],ref('new')]);
+const changed=projectCreation(revised,'agent');
+assert.equal(changed.materials.some(m=>m.id==='p'),false);
+assert.equal(changed.materials.find(m=>m.id==='c')?.slot,'character');
+assert.equal(changed.materials.find(m=>m.id==='s')?.slot,FACTS_ONLY);
+assert.equal(changed.materials.at(-1)?.id,'new');
+assert.notEqual(chatCheckpoint('初稿',all),chatCheckpoint('改稿',all));
+assert.notEqual(chatCheckpoint('初稿',all),chatCheckpoint('初稿',[product,{...spec,slot:'reference'},voice,actor,footage]));
+assert.throws(()=>readCreationTask(chat,'commerce-agent:owner:test-b:v2'),/账号/);
+assert.throws(()=>readCreationTask({...chat,shown:['absent']},owner),/素材/);
+assert.throws(()=>reviseCreation(video.task,'video',[{...product,serverId:'replacement'}]),/身份/);
+assert.throws(()=>reviseCreation(video.task,'video',[spec]),/身份/);
+assert.throws(()=>reviseCreation(start,'agent',[product,product]),/重复/);
+assert.throws(()=>reviseCreation(start,'agent',[{...spec,type:'video/mp4'}]),/用途/);
+assert.throws(()=>projectCreation(reviseCreation(start,'agent',[{...voice,slot:'sound'}]),'video'),/勾选/);
+assert.throws(()=>projectCreation(reviseCreation(start,'home',[voice]),'video'),/勾选/);
+const duplicate=reviseCreation(start,'agent',[product,spec,ref('same-file','reference','image/png','spec')]);
+assert.deepEqual(projectCreation(duplicate,'video').materials.map(m=>m.id),['p']);
+const same=replyRecords({...job,input:{...job.input,references:[{id:'product',slot:'reference'},{id:'product',slot:'character'}]}},'t1','j1',['product','product']);
+assert.equal(same.length,2);
+assert.notEqual(same[0].id,same[1].id);
+const ids=['product','spec','voice'];
+assert.deepEqual(replyRecords(job,'t1','j1',ids).map(r=>r.slot),['reference',FACTS_ONLY,VIDEO_SOUND_REFERENCE]);
+assert.throws(()=>replyRecords(job,'t2','j1',ids),/核实/);
+assert.throws(()=>replyRecords(job,'t1','j2',ids),/核实/);
+assert.throws(()=>replyRecords(job,'t1','j1',[...ids].reverse()),/顺序/);
+assert.throws(()=>replyRecords(undefined,'t1',undefined,ids),/核实/);
+const local={id:product.id,name:'wrong',type:'image/png',size:1,blob:new Blob(['x'])};
+const lost=bindRecoveredMaterials([product],[],[local]);
+assert.deepEqual(lost.materials,[]);
+assert.deepEqual(lost.missing,[product.name]);
+const doc={document:{version:1,text:'花束',mentions:[]},materials:[],mode:'video'};
+assert.equal(parseHomeDraft(JSON.stringify({...doc,creationId:start.id})).creationId,start.id);
+assert.equal(parseHomeDraft(JSON.stringify(doc)).creationId,undefined);
+assert.throws(()=>parseHomeDraft(JSON.stringify({...doc,creationId:'https://untrusted'})));
+const transient={...product,url:'blob:temporary',blob:local.blob};
+const persisted=JSON.stringify(reviseCreation(start,'agent',[transient]));
+assert.doesNotMatch(persisted,/blob|quoteId|must-not-copy|requestId|applicationId|auth_token/);
+async function verifyAliases(){
+  const localImage={...spec,blob:new Blob(['fixture'])};
+  await assert.rejects(assertDistinctImages([localImage,{...product,blob:new Blob(['fixture'])}]),/重复图片/);
+  await assert.rejects(assertDistinctImages([{...spec,sha256:'a'.repeat(64)},{...product,sha256:'a'.repeat(64)}]),/重复图片/);
+  await assert.rejects(assertDistinctImages([localImage,product]),/核实/);
+  await assertDistinctImages([localImage,{...product,blob:new Blob(['different'])}]);
+  console.log('PASS task continuity / projections, identity, old drafts, replies, hidden sources, aliases, ownership and recovery');
+}
+void verifyAliases();

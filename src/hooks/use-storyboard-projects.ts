@@ -36,6 +36,7 @@ export function useStoryboardProjects<T extends { id: string }>(userId: string, 
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const [listError, setListError] = useState("");
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [saveRetryAt, setSaveRetryAt] = useState(0);
   const retryAt = useRef(0);
@@ -96,6 +97,7 @@ export function useStoryboardProjects<T extends { id: string }>(userId: string, 
   const refresh = useCallback(async (offset = 0) => {
     if (!alive.current || ownerRef.current !== owner) return;
     const sequence = ++listSequence.current;
+    setListError("");
     const mutation = mutations.current;
     setLoading(true);
     try {
@@ -108,7 +110,9 @@ export function useStoryboardProjects<T extends { id: string }>(userId: string, 
       setNextOffset(result.nextOffset);
     } catch (error) {
       if (alive.current && ownerRef.current === owner && !isExpectedRequestAbort(error)) {
-        setMessage(error instanceof Error ? error.message : "最近任务读取失败，请重试");
+        const detail = error instanceof Error ? error.message : "最近任务读取失败，请重试";
+        setListError(detail);
+        setMessage(detail);
       }
     } finally { if (alive.current && ownerRef.current === owner && sequence === listSequence.current) setLoading(false); }
   }, [owner, request]);
@@ -139,9 +143,9 @@ export function useStoryboardProjects<T extends { id: string }>(userId: string, 
     return () => window.clearTimeout(timer);
   }, [saveRetryAt]);
 
-  const save = useCallback((document: T, manual = false, canSave?: () => boolean): Promise<boolean> => {
+  const save = useCallback((document: T, manual = false, canSave?: () => boolean, batchCheckpoint = false): Promise<boolean> => {
     const fingerprint = JSON.stringify(document);
-    const operation = queue.current.then(async () => {
+    const persist = async (): Promise<boolean> => {
       if (!alive.current || ownerRef.current !== owner || canSave?.() === false || (blocked.current.has(document.id) && !manual)) return false;
       if (retryAt.current > Date.now()) {
         setMessage(cooldownMessage(retryAt.current));
@@ -202,6 +206,23 @@ export function useStoryboardProjects<T extends { id: string }>(userId: string, 
         setMessage(transient ? cooldownMessage(retryAt.current) : error instanceof Error ? error.message : "保存未确认，当前页面内容仍保留，请重试");
         return false;
       }
+    };
+    const operation = queue.current.then(async () => {
+      // Wait inside this project's write queue. Retry the exact save only;
+      // never call a generator or change the expected revision on a timeout.
+      if (!batchCheckpoint) return persist();
+      for (let pass = 0; pass < 3; pass++) {
+        if (!alive.current || ownerRef.current !== owner || canSave?.() === false) return false;
+        const remaining = retryAt.current - Date.now();
+        if (remaining > 0) {
+          if (remaining > 60_000) return false;
+          setMessage(`等待保存分镜，${Math.ceil(remaining / 1000)} 秒后自动重试`);
+          await new Promise<void>(resolve => window.setTimeout(resolve, remaining));
+        }
+        if (await persist()) return true;
+        if (blocked.current.has(document.id) || retryAt.current <= Date.now()) return false;
+      }
+      return false;
     });
     queue.current = operation;
     return operation;
@@ -245,5 +266,5 @@ export function useStoryboardProjects<T extends { id: string }>(userId: string, 
     }
   }, [owner, request]);
 
-  return { projects, ready, loading, message, nextOffset, saveRetryAt, refresh, save, restore, remove };
+  return { projects, ready, loading, message, listError, nextOffset, saveRetryAt, refresh, save, restore, remove };
 }

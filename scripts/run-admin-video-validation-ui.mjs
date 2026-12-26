@@ -47,12 +47,12 @@ await context.route('**/*', async route => {
 page.on('pageerror', error => pageErrors.push(error.name));
 try {
   await page.goto(`${origin}/admin?tab=models`, { waitUntil: 'load', timeout: 60000 });
-  await page.getByPlaceholder('搜索模型...').waitFor({ state: 'visible', timeout: 30000 });
+  await page.getByRole('textbox', { name: '搜索模型' }).waitFor({ state: 'visible', timeout: 30000 });
   for (const [index, entry] of cases.entries()) {
     stage = `validation-${index + 1}`;
     const card = page.locator(`[data-model-id="${entry.modelId}"]`);
     await card.getByRole('button', { name: '连接检查（不生成）', exact: true }).waitFor({ state: 'visible' });
-    await card.getByRole('button', { name: '真实生成验证', exact: true }).click();
+    await card.locator('[data-model-more]').click(); await page.locator('[data-model-validate]').click();
     const dialog = page.getByRole('dialog', { name: '视频模型真实验证' });
     await dialog.getByRole('button', { name: '提交一次真实验证', exact: true }).waitFor({ state: 'visible', timeout: 30000 });
     assert.equal(await dialog.getByRole('button', { name: '提交一次真实验证', exact: true }).isDisabled(), true);
@@ -74,7 +74,7 @@ try {
     await dialog.screenshot({ path: `${reportDirectory}/${index + 1}-minimum-inputs.png` });
     await dialog.getByRole('button', { name: '关闭视频验证', exact: true }).click();
     await page.evaluate(attempt => localStorage.setItem(`admin-video-validation:v1:${attempt.userId}:${attempt.proof.model.id}`, JSON.stringify(attempt)), entry.attempt);
-    await card.getByRole('button', { name: '真实生成验证', exact: true }).click();
+    await card.locator('[data-model-more]').click(); await page.locator('[data-model-validate]').click();
     await dialog.getByText('验证生成已完成', { exact: true }).waitFor({ state: 'visible', timeout: 30000 });
     await dialog.getByRole('button', { name: '启用此配置', exact: true }).waitFor({ state: 'visible' });
     await page.waitForFunction(() => { const video = document.querySelector('[role="dialog"] video'); return video?.readyState >= 1 && video.videoWidth > 0 && !video.error; }, null, { timeout: 30000 });
@@ -88,8 +88,8 @@ try {
       const bytes = await readFile(filePath); assert.ok(bytes.length > 10000); download = { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
     }
     await page.reload({ waitUntil: 'load' });
-    await page.getByPlaceholder('搜索模型...').waitFor({ state: 'visible', timeout: 30000 });
-    await page.locator(`[data-model-id="${entry.modelId}"]`).getByRole('button', { name: '真实生成验证', exact: true }).click();
+    await page.getByRole('textbox', { name: '搜索模型' }).waitFor({ state: 'visible', timeout: 30000 });
+    await page.locator(`[data-model-id="${entry.modelId}"]`).locator('[data-model-more]').click(); await page.locator('[data-model-validate]').click();
     await dialog.getByText('验证生成已完成', { exact: true }).waitFor({ state: 'visible', timeout: 30000 });
     const state = await page.evaluate(({ userId, modelId }) => JSON.parse(localStorage.getItem(`admin-video-validation:v1:${userId}:${modelId}`)), { userId: actor.user.id, modelId: entry.modelId });
     assert.equal(state.status, 'completed'); assert.equal(state.proof.validationKey, entry.attempt.proof.validationKey); assert.equal(state.businessTaskId, entry.dto.existingTask.businessTaskId);

@@ -87,7 +87,8 @@ async function verifySourceAndMigrationContract() {
   assert.match(route, /const billingReferenceId = `image:\$\{h3OperationId\}`/u);
   assert.match(route, /executeCashDeduction\(\{[\s\S]*?amount: sellingPrice,[\s\S]*?idempotencyKey: billingReferenceId/u);
   assert.match(route, /if \(!imageBudgetState\.deduction\.success\)[\s\S]*?IMAGE_BILLING_RESERVATION_REJECTED/u);
-  assert.match(route, /beforeSubmitOnce: reserveImageBudgetOnce/u);
+  assert.match(route, /beforeSubmitOnce: resumeDeliveryOnly \? async \(\) => \{\s*throw new ImageExactlyOnceError\("IMAGE_DELIVERY_RESUME_ONLY"[^;]+;\s*\} : async \(record\) => \{\s*await assertChainCurrent\(\);\s*await reserveImageBudgetOnce\?\.\(record\.recordId\);\s*\},\s*submitOnce:/u);
+  assert.match(route, /submitOnce: async \(receiptContext\) => \{\s*await assertChainCurrent\(\);\s*if \(resumeDeliveryOnly\) throw new ImageExactlyOnceError\("IMAGE_DELIVERY_RESUME_ONLY"/u);
 
   assert.match(exactStore, /claim_image_generation_request/u);
   assert.match(exactStore, /save_image_generation_request/u);

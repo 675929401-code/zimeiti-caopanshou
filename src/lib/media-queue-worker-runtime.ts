@@ -1,4 +1,6 @@
 import 'server-only';
+import { startStoryboardDeliveryMonitor, stopStoryboardDeliveryMonitor, storyboardDeliveryMonitorStatus } from '@/lib/server/storyboard-delivery-monitor';
+import { startWorkspaceVideoWorker, stopWorkspaceVideoWorker } from "@/lib/server/workspace-video-worker";
 import { startInvitationMonthlyRewardsWorker, stopInvitationMonthlyRewardsWorker } from '@/lib/invitation-monthly-rewards-worker';
 import { startStoryboardVideoArchiveWorker, stopStoryboardVideoArchiveWorker, storyboardVideoArchiveWorkerStatus } from '@/lib/storyboard-video-archive-worker';
 import { startVideoHistoryWorker, stopVideoHistoryWorker, videoHistoryWorkerStatus } from '@/lib/video-history-worker';
@@ -58,7 +60,9 @@ export async function stopMediaQueueWorkerRuntime(reason = 'shutdown') {
   runtime.shutdown = Promise.all([
     stopInvitationMonthlyRewardsWorker(drainTimeoutMs()),
     stopVideoHistoryWorker(drainTimeoutMs()),
+    stopWorkspaceVideoWorker(drainTimeoutMs()),
     stopStoryboardVideoArchiveWorker(drainTimeoutMs()),
+    stopStoryboardDeliveryMonitor(drainTimeoutMs()),
     stopUserContentRetentionWorker(drainTimeoutMs()),
     stopDigitalVideoQueueWorker(drainTimeoutMs()),
     stopDigitalHumanLongWorker(drainTimeoutMs()),
@@ -99,20 +103,24 @@ export function startMediaQueueWorkerRuntime() {
   process.env.DIGITAL_VIDEO_QUEUE_WORKER = '1';
   process.env.DIGITAL_HUMAN_LONG_WORKER = '1';
   const ordinary = startDigitalVideoQueueWorker();
+  const workspaceVideo = startWorkspaceVideoWorker();
   const videoHistory = startVideoHistoryWorker();
   const storyboardArchive = startStoryboardVideoArchiveWorker();
+  const storyboardDelivery = startStoryboardDeliveryMonitor();
   const userContentRetention = startUserContentRetentionWorker();
   const long = startDigitalHumanLongWorker();
   const commerceRolling = startCommerceRollingWorker();
   const commerceOrdinary = startCommerceOrdinaryWorker();
-  runtime.started = Boolean(ordinary || long || videoHistory || storyboardArchive || userContentRetention || commerceRolling || commerceOrdinary);
+  runtime.started = Boolean(workspaceVideo || ordinary || long || videoHistory || storyboardArchive || storyboardDelivery || userContentRetention || commerceRolling || commerceOrdinary);
   installSignalHandlers();
   console.info('[MediaQueueWorker] started', {
     pid: process.pid,
     instance: process.env.NODE_APP_INSTANCE || process.env.pm_id || '0',
     ordinary: Boolean(ordinary),
+    workspaceVideo: Boolean(workspaceVideo),
     videoHistory: Boolean(videoHistory),
     storyboardArchive: Boolean(storyboardArchive),
+    storyboardDelivery: Boolean(storyboardDelivery),
     userContentRetention: Boolean(userContentRetention),
     long: Boolean(long),
     commerceRolling: Boolean(commerceRolling),
@@ -129,6 +137,7 @@ export function mediaQueueWorkerRuntimeStatus() {
     ordinary: digitalVideoQueueWorkerStatus(),
     videoHistory: videoHistoryWorkerStatus(),
     storyboardArchive: storyboardVideoArchiveWorkerStatus(),
+    storyboardDelivery: storyboardDeliveryMonitorStatus(),
     userContentRetention: userContentRetentionWorkerStatus(),
     long: digitalHumanLongWorkerStatus(),
     commerceRolling: commerceRollingWorkerStatus(),

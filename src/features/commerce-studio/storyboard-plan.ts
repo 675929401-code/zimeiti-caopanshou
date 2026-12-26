@@ -1,7 +1,9 @@
+import {sceneRecord} from '@/commerce/shared/additional-director-scenes';
 import type {DirectorScene} from '@/commerce/shared/director-scenarios';
 import {storyboards} from './scene-storyboards';
 
 const cameras:Record<DirectorScene,readonly string[]>={
+ ...sceneRecord(row=>['建立空间与主体，交代'+row.fields[0],'通过动作和细节呈现'+row.fields[1],'保持视轴，跟随主体完成'+row.fields[2],'回到首镜的视觉线索，落在'+row.fields[3]]),
  'personal-story':['人物中景建立讲述环境','特写呈现转折相关的实物','跟随人物完成当时的关键动作','回到叙述者现在的反应'],
  'personal-diary':['广角建立环境与时段','中景跟随日常动作','近景留住可观察的细节','用结束动作或环境声收尾'],
  'personal-advice':['中景说明操作对象','近景摆明准备材料','连续特写展示步骤','对照完成状态与检查点'],

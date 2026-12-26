@@ -1,0 +1,97 @@
+/* The results belong to the manuscript. Keep the inspector and the payment footer independent. */
+[data-voice-workspace="synthesis"].voice-studio-root[data-studio-desk] {
+  & .vs-writing-column {container:voice-paper / inline-size}
+  & .vs-take-list {
+    display:flex;flex-direction:column;min-width:0;min-height:0;container:voice-takes / inline-size;
+    color:var(--studio-ink);margin:0 var(--studio-edge);border-top:1px solid var(--studio-line);
+    padding-block:10px;flex:none;
+  }
+  & .vs-take-label {display:flex;flex:none;align-items:center;justify-content:space-between;min-height:34px;gap:6px}
+  & .vs-take-label h2 {margin:0;font-size:15px;line-height:1.4;color:var(--paper-ink);font-weight:610}
+  & .vs-take-label a {font-size:12px;line-height:2;color:var(--studio-sub);text-decoration:none}
+  & .vs-take-label a:hover {color:var(--studio-ink);text-decoration:underline;text-underline-offset:3px}
+  & .vs-take-list ul {list-style:none;padding:0;margin:4px -4px 0 0;min-height:0;max-height:154px;overflow:auto;
+    overscroll-behavior-y:contain;scrollbar-width:thin;scrollbar-color:var(--studio-line) transparent;overflow-anchor:none}
+  & .vs-take {
+    position:relative;margin-right:4px;padding:12px 0 4px;font-size:12px;line-height:1.5;
+    font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+  }
+  & .vs-take-line {display:flex;align-items:center;min-width:0;gap:10px;padding-right:25px}
+  & .vs-take-main {flex:1;min-width:0}
+  & .vs-take-main strong {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    font-size:13px;line-height:1.55;font-weight:570;color:var(--studio-ink)}
+  & .vs-take-meta {display:flex;align-items:center;flex-wrap:wrap;gap:0 9px;color:var(--studio-sub);font-size:11.5px;line-height:1.65}
+  & .vs-take-bill {display:flex;flex-wrap:wrap;gap:0 8px;font-variant-numeric:tabular-nums;font-size:11.5px;line-height:1.65}
+  & .vs-take-meta>*, & .vs-take-bill>* {white-space:nowrap}
+  @container voice-takes (max-width:303px) {
+    & .vs-take-meta, & .vs-take-bill {gap:0 6px;font-size:11px}
+  }
+  & .vs-take-play,& .vs-take-wave {
+    display:inline-flex;align-items:center;justify-content:center;padding:0;flex:none;
+    width:34px;height:34px;border-radius:50%;border:0;color:var(--studio-ink);background:var(--desk-soft);
+    transition:color .16s,background .16s,transform .16s;
+  }
+  & .vs-take-play:hover,& .vs-take-play:active,& .vs-take[data-playing] .vs-take-play {
+    background:var(--studio-ink);color:var(--studio-base)
+  }
+  & .vs-take-play:active {transform:scale(.94)}
+  & .vs-take-line>span:has(.vs-take-download) {flex:none;max-width:36%}
+  & .vs-take-download,& .vs-take-info summary {
+    color:var(--studio-sub);display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;
+    padding:3px;font-weight:500;font-size:12px;min-height:28px;cursor:pointer;border-radius:7px;
+  }
+  & .vs-take-download:hover,& .vs-take-info summary:hover {background:var(--desk-soft);color:var(--studio-ink)}
+  & .vs-take-info summary {position:absolute;right:0;top:18px;width:24px;list-style:none}
+  & .vs-take-info summary::-webkit-details-marker {display:none}
+  & .vs-take-info>div {color:var(--studio-sub);margin-top:3px;line-height:1.8;padding:8px 12px;background:var(--desk-soft);border-radius:10px;max-height:205px;overflow:auto}
+  & .vs-take-seek {
+    display:block;-webkit-appearance:none;appearance:none;width:calc(100% - 44px);height:14px;min-height:0;
+    border:0;padding:0;margin:0 0 0 44px;background:transparent;cursor:pointer;box-shadow:none;
+  }
+  & .vs-take-seek::-webkit-slider-runnable-track {
+    height:2px;border-radius:5px;background:linear-gradient(90deg,var(--studio-ink) var(--played),var(--studio-line) var(--played));
+  }
+  & .vs-take-seek::-webkit-slider-thumb {-webkit-appearance:none;appearance:none;width:8px;height:8px;margin-top:-3px;
+    border-radius:50%;background:var(--studio-ink);opacity:0;transition:opacity .18s}
+  & .vs-take-seek:is(:hover,:focus-visible)::-webkit-slider-thumb {opacity:1}
+  & .vs-take-seek::-moz-range-track {height:2px;background:var(--studio-line)}
+  & .vs-take-seek::-moz-range-progress {height:2px;background:var(--studio-ink)}
+  & .vs-take-seek::-moz-range-thumb {height:8px;width:8px;border:0;background:var(--studio-ink)}
+  & .vs-take :is(summary,button,input):focus-visible {outline:2px solid var(--studio-sub);outline-offset:1px}
+  & .vs-take-failed,& .vs-take p[role="alert"] {display:flex;align-items:flex-start;gap:9px;color:var(--vs-danger,#ba4244);padding:10px 0}
+  & .vs-take-failed svg {flex:none}
+  & .vs-take-pending .vs-take-line {padding-right:0}
+  & .vs-take-wave {gap:2px;background:color-mix(in srgb,#7083f8 10%,transparent)}
+  & .vs-take-wave i {width:2px;height:13px;border-radius:4px;background:#7189ec}
+  & .vs-take-wave i:nth-child(1) {height:7px;background:#37b9ed;animation-delay:-.6s}
+  & .vs-take-wave i:nth-child(2) {height:14px;background:#568ef5;animation-delay:-.45s}
+  & .vs-take-wave i:nth-child(3) {height:18px;animation-delay:-.3s}
+  & .vs-take-wave i:nth-child(4) {height:12px;background:#a07be6;animation-delay:-.15s}
+  & .vs-take-wave i:nth-child(5) {height:7px;background:#e382b8}
+  & .vs-take-track {margin:5px 0 6px 44px;height:3px;border-radius:6px;overflow:hidden;background:var(--studio-line)}
+  & .vs-take-track span {display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#37b9ed,#6385ed,#ae80ec,#ed91b8)}
+  @media (prefers-reduced-motion:no-preference) {
+    & .vs-take-wave i {animation-name:vs-take-wave-pulse;animation-duration:.9s;animation-timing-function:ease-in-out;animation-iteration-count:infinite}
+    & .vs-take-track span {transition:width .4s linear}
+    & .vs-take:first-child {animation:vs-take-in .2s ease-out}
+  }
+  @container voice-paper (min-width:780px) {
+    & .vs-compose-panel:has(>.vs-take-list) {
+      display:grid;grid-template-columns:minmax(0,1fr) clamp(286px,27cqw,386px);
+      grid-template-rows:minmax(0,1fr) auto;align-items:stretch;
+    }
+    & .vs-compose-panel:has(>.vs-take-list)>.vs-composition-inputs {grid-area:1/1;--studio-edge:clamp(19px,3cqw,48px)}
+    & .vs-compose-panel>.vs-take-list {
+      grid-area:1/2;min-height:0;margin:19px 0 20px;padding:0 clamp(16px,1.75cqw,28px);
+      border-top:0;border-left:1px solid var(--studio-line);
+    }
+    & .vs-take-list ul {flex:1;contain:size;max-height:none;margin-top:7px}
+    & .vs-compose-panel:has(>.vs-take-list)>.vs-synthesis-actions {grid-column:1/-1;grid-row:2}
+    &[data-synthesis-mode="audio-gen"] .vs-compose-panel>.vs-take-list {min-height:255px}
+  }
+  @container voice-paper (max-width:779px) {
+    & .vs-compose-panel:has(>.vs-take-list)>.vs-composition-inputs {min-height:240px}
+  }
+}
+@keyframes vs-take-wave-pulse {0%,100% {transform:scaleY(.4)} 48% {transform:scaleY(1)}}
+@keyframes vs-take-in {from {opacity:.3;transform:translateY(-3px)} to {opacity:1;transform:none}}

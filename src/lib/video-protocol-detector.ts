@@ -1,3 +1,4 @@
+import { jimengTier, JIMENG_TASKS } from "./suanlicheng-jimeng";
 /** Read-only configuration discovery. Generation and persistence belong to explicit workflows. */
 import { SafeFetchError } from "./safe-fetch";
 import { readVideoModelCatalog } from "./video-model-catalog";
@@ -58,6 +59,7 @@ const PROTOCOL_REGISTRY: ProtocolDef[] = [
     mode: "async",
     endpoint: "/api/v1/comfyui/comfyui_workflow/minimax_h3_image_audio_to_video_v2",
   },
+  { id: "newapi_video", name: "算力橙 · Seedance 按秒", description: "即梦分组，按固定分辨率提交和查询视频任务", keywords: [], domains: [], mode: "async", endpoint: JIMENG_TASKS },
   {
     id: "suanlicheng_video",
     name: "算力橙 LC · MiniMax H3",
@@ -201,7 +203,8 @@ export async function autoDetectVideoProtocol(req: DetectRequest, reader: ModelC
   const host = url.hostname.toLowerCase();
   const model = req.modelName.toLowerCase();
   const domainMatches = (domain: string) => domain.includes(".") && (host === domain || host.endsWith(`.${domain}`));
-  const protocol = (host === "token.secure-skill.com" && isSecureSkillNativeVideoModel(req.modelName)
+  const protocol = (jimengTier(req.apiEndpoint, req.modelName) ? PROTOCOL_REGISTRY.find(p => p.id === "newapi_video") : undefined)
+    || (host === "token.secure-skill.com" && isSecureSkillNativeVideoModel(req.modelName)
     ? PROTOCOL_REGISTRY.find(p => p.id === "secure_skill_video") : undefined)
     || PROTOCOL_REGISTRY.find(p => p.domains.some(domainMatches) && p.keywords.some(k => model.includes(k)))
     || PROTOCOL_REGISTRY.find(p => p.domains.some(domainMatches) && p.keywords.length === 0);

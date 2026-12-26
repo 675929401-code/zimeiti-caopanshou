@@ -37,6 +37,10 @@ async function main() {
   const sourceEdit = model({ id: "source-edit", name: "Omni Flash · ≤10秒 · 视频编辑", supportsImageInput: false, requiresSourceVideo: true, workflowInputMode: "text", maxReferenceImages: 0 });
   const directBoard = model({ id: "direct-board", name: "普通图生视频", maxReferenceImages: 1, requiresImage: true });
   const normalFlash = model({ ...directBoard, id: "normal-flash", name: "Omni Flash · 10秒 · 图生视频" });
+  const perSecond = model({ ...directBoard, id: "per-second", billingUnit: "output_second" });
+  assert.equal(resolveStoryboardInitialVideoModelId("", [normalFlash, perSecond]), perSecond.id);
+  assert.equal(resolveStoryboardInitialVideoModelId("normal-flash", [normalFlash, perSecond]), normalFlash.id);
+  assert.equal(resolveStoryboardInitialVideoModelId("", [normalFlash, {...perSecond,priceReady:false}]), normalFlash.id);
   const requiredAudio = model({ id: "requires-audio", name: "Omni Flash 10", minReferenceAudios: 1, maxReferenceAudios: 1 });
   const requiredTail = model({ id: "requires-tail", name: "Omni Flash 10", requiresLastFrame: true, requiresFirstFrame: true, maxReferenceImages: 2 });
   const pureText = model({ id: "text-fallback", supportsImageInput: false, workflowInputMode: "text", maxReferenceImages: 0 });
@@ -54,10 +58,9 @@ async function main() {
     storyboardVideoModelSelectionIssue(model({ supportsImageInput: false }), target),
     "",
   );
-  assert.equal(
-    storyboardVideoModelSelectionIssue(model({ requiresSourceVideo: true }), target),
-    "",
-  );
+  assert.match(storyboardVideoModelSelectionIssue(model({ requiresSourceVideo: true }), target), /源视频/u);
+  assert.match(storyboardVideoModelSelectionIssue(model({ minReferenceImages: 2, maxReferenceImages: 3 }), target), /2张图片/u);
+  assert.equal(storyboardVideoModelSelectionIssue(model({ minReferenceImages: 1, maxReferenceImages: 3 }), target), "");
   assert.equal(
     storyboardVideoModelSelectionIssue(model({ aspectRatios: ["9:16"] }), target),
     "",
@@ -107,11 +110,11 @@ async function main() {
   assert.match(resolveStoryboardVideoInputs(sourceModel, { videoPrompt: "编辑视频" }).issue, /源视频/u);
   assert.equal(resolveStoryboardVideoInputs(sourceModel, { videoPrompt: "编辑视频", videoInputs: { sourceVideoUrl: "https://assets.example.invalid/source.mp4" } }).issue, "");
   const frameModel = model({ workflowInputMode: "first_last_frame", requiresFirstFrame: true, requiresLastFrame: true });
-  assert.equal(storyboardVideoModelSelectionIssue(frameModel, target), "");
+  assert.match(storyboardVideoModelSelectionIssue(frameModel, target), /尾帧/u);
   assert.match(resolveStoryboardVideoInputs(frameModel, { videoPrompt: "连续动作", imageUrl: "https://assets.example.invalid/board.png" }).issue, /尾帧/u);
   assert.equal(resolveStoryboardVideoInputs(frameModel, { videoPrompt: "连续动作", imageUrl: "https://assets.example.invalid/board.png", videoInputs: { lastFrameUrl: "https://assets.example.invalid/last.png" } }).issue, "");
   const audioModel = model({ workflowInputMode: "image_audio_lipsync", supportsAudioInput: true, minReferenceAudios: 1, maxReferenceAudios: 1 });
-  assert.equal(storyboardVideoModelSelectionIssue(audioModel, target), "");
+  assert.match(storyboardVideoModelSelectionIssue(audioModel, target), /音频/u);
   assert.match(resolveStoryboardVideoInputs(audioModel, { videoPrompt: "对口型", imageUrl: "https://assets.example.invalid/board.png" }).issue, /音频/u);
   assert.ok(storyboardVideoModelSelectionIssue(model({ generationReady: false }), target));
   assert.ok(storyboardVideoModelSelectionIssue(model({ available: false }), target));

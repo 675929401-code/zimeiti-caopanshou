@@ -9,6 +9,7 @@
  */
 
 import crypto from 'crypto';
+import { describeOrderQuery, readOrderHint } from './payment-channel-inquiry';
 import { getSupabaseClient } from '@/storage/database/supabase-client';
 
 // ─── 默认值（环境变量回退） ─────────────────────────────
@@ -510,26 +511,16 @@ async function readQueryEnvelope(tradeOrderId: string) {
   return { result: parsed as Record<string, unknown>, secret: config.secret };
 }
 
-function orderHint(result: Record<string, unknown>, orderId: string) {
-  if (String(result.errcode) !== "0" || !result.data || typeof result.data !== "object" || Array.isArray(result.data)) return null;
-  const data = result.data as Record<string, unknown>;
-  if (data.out_trade_order !== orderId || !["OD", "WP", "CD"].includes(String(data.status))) return null;
-  const raw = data.total_amount;
-  if ((typeof raw !== "number" && typeof raw !== "string") || !/^\d+(?:\.\d{1,2})?$/u.test(String(raw)) || !Number.isFinite(Number(raw)) || Number(raw) <= 0) return null;
-  return { status: String(data.status), amount: Number(raw), hasTransactionId: typeof data.transaction_id === "string" && Boolean(data.transaction_id.trim()) };
-}
-
 /** Read-only channel statement for billing administrators. Never a wallet receipt. */
 export async function inspectXunhuOrder(orderId: string, expectedYuan: number) {
   const envelope = await readQueryEnvelope(orderId);
-  const hint = envelope && orderHint(envelope.result, orderId);
-  return hint ? { status: hint.status, amountMatches: hint.amount === expectedYuan, hasTransactionId: hint.hasTransactionId } : null;
+  return envelope ? describeOrderQuery(envelope.result, orderId, expectedYuan) : null;
 }
 
 export class XunhuOrderNeedsReview extends XunhuIntegrityError {}
 
 export async function queryOrderStatus(tradeOrderId: string): Promise<{
-  status: 'OD' | 'WP' | 'CD' | 'NOT_FOUND';  // OD=已支付, WP=待支付, CD=已退款
+  status: 'OD' | 'WP' | 'CD' | 'NOT_FOUND';  // OD=已支付, WP=待支付, CD=已取消
   tradeOrderId?: string;
   totalAmount?: string;
   paidDate?: string | null;
@@ -540,7 +531,7 @@ export async function queryOrderStatus(tradeOrderId: string): Promise<{
     const envelope = await readQueryEnvelope(tradeOrderId);
     if (!envelope) return null;
     const { result, secret } = envelope;
-    const hint = orderHint(result, tradeOrderId);
+    const hint = readOrderHint(result, tradeOrderId);
     if (hint?.status === "OD" || hint?.status === "CD") {
       throw new XunhuOrderNeedsReview("渠道有交易记录，请核对签名回调及钱包流水");
     }

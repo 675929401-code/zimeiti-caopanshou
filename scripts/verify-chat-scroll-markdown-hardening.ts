@@ -35,12 +35,13 @@ async function verifySourceContracts(): Promise<void> {
     "chat view must expose exactly one scroll-to-latest control",
   );
   const inputDockIndex = chatView.indexOf('className="chat-input-dock');
-  const buttonIndex = chatView.indexOf('data-testid="chat-scroll-to-latest"');
+  const buttonIndex = chatView.indexOf('<ScrollToLatestControl');
+  assert.match(chatView, /function ScrollToLatestControl[\s\S]*?data-testid="chat-scroll-to-latest"/u);
   assert(inputDockIndex >= 0 && buttonIndex > inputDockIndex, "scroll control must be anchored inside the input dock");
   assert.match(chatView, /bottom-full z-40/u, "scroll control rail must sit completely above the input dock");
-  assert.match(chatView, /aria-label=\{isConvStreaming/u, "scroll control needs a streaming-aware accessible label");
+  assert.match(chatView, /aria-label=\{isStreaming/u, "scroll control needs a streaming-aware accessible label");
   assert.match(chatView, /data-testid="chat-streaming-latest-indicator"/u, "streaming control needs a three-dot status marker");
-  assert.match(chatView, /isConvStreaming\(activeConv\.id\) && "is-streaming"/u, "three-dot wave must be tied to actual streaming state");
+  assert.match(chatView, /isStreaming && "is-streaming"/u, "three-dot wave must be tied to actual streaming state");
   assert.match(chatGlass, /\.chat-latest-jump\.is-streaming \.chat-latest-dots[\s\S]*?opacity: 1/u, "streaming must show the three-dot wave");
   assert.match(chatGlass, /\.chat-latest-arrow[\s\S]*?opacity: 1/u, "idle history scrolling must show the arrow directly");
   assert.equal(occurrenceCount(chatView, "chat-shared-rail"), 3, "messages, latest control and composer must share one centered rail");
@@ -51,8 +52,8 @@ async function verifySourceContracts(): Promise<void> {
   assert.match(chatGlass, /\[data-chat-surface="unified-glass"\]::after \{[\s\S]*?mask-image: none;/u, "theme grid must continue behind the composer without a bottom fade band");
   assert.match(chatGlass, /\.chat-canvas\.chat-scroll[\s\S]*?scrollbar-gutter: auto !important/u, "hidden transcript scrollbar must not reserve a side gutter");
   assert.match(chatGlass, /\.chat-shared-rail[\s\S]*?width: calc\(100% - 48px\) !important/u, "shared rails need desktop edge breathing room");
-  assert.match(chatGlass, /\.chat-content-rail[\s\S]*?width: calc\(100% - 96px\) !important/u, "transcript should be slightly narrower than the composer");
-  assert.match(chatGlass, /\.chat-content-rail\.max-w-6xl \{ max-width: 68rem !important; \}/u, "structured blocks need a bounded wide transcript rail");
+  assert.doesNotMatch(chatGlass, /\.chat-content-rail(?:\.max-w-[\w-]+)?\s*\{[^}]*\b(?:width|max-width|padding-inline):/u, "transcript and composer must share horizontal sizing");
+  assert.match(chatGlass, /\.chat-shared-rail\.max-w-6xl \{ max-width: 72rem !important; \}/u, "all three rails share the same width limit");
   assert.match(chatGlass, /\.chat-message-bubble-assistant \.markdown-body :where\([\s\S]*?\.render-layer-final[\s\S]*?\.render-layer-streaming[\s\S]*?\) > :where\([\s\S]*?max-width: 55rem;/u, "prose needs a 55rem Chinese reading measure");
 
   assert.match(renderer, /html:\s*false/u, "raw Markdown HTML must stay disabled");
@@ -64,14 +65,14 @@ async function verifySourceContracts(): Promise<void> {
     /streamingRenderKey\s*=\s*`\$\{messageId\s*\|\|\s*"anonymous-message"\}:\$\{fallbackStreamingRenderKey\}`/u,
     "message stream keys must combine the message ID with a per-mount identity",
   );
-  assert.match(messageContent, /renderStreamingText\(processedText, streamingRenderKey\)/u, "message renderer must pass a stable stream key");
+  assert.match(messageContent, /renderStreamingText\(streamingText, streamingRenderKey\)/u, "message renderer must pass a stable stream key");
   assert.match(messageContent, /clearStreamingCache\(streamingRenderKey\)/u, "message renderer must clear only its own stream state");
   assert.match(messageContent, /STREAM_MORPH_INTERVAL_MS\s*=\s*16/u, "streaming DOM morphs must be capped to one paint frame");
   assert.match(messageContent, /streaming-typewriter-caret/u, "streaming output needs a stable keyed caret");
 
   assert.match(
     appContext,
-    /if \(!instantlyPaintedStreamKeysRef\.current\.has\(key\)\)[\s\S]*?if \(streamingRafRef\.current === null\) flushStreamingUpdate\(\);[\s\S]*?return;/u,
+    /if \(!instantlyPaintedStreamKeysRef\.current\.has\(key\) \|\| firstBodyPaint\)[\s\S]*?if \(streamingRafRef\.current === null\) flushStreamingUpdate\(\);[\s\S]*?return;/u,
     "a second stream must join an already scheduled RAF instead of orphaning its handle",
   );
   assert.match(
@@ -99,10 +100,12 @@ async function verifySourceContracts(): Promise<void> {
   }
 
   const nonStreamingStart = appContext.indexOf("// Non-streaming JSON response");
-  const finalUpdateStart = appContext.indexOf("// Final update", nonStreamingStart);
+  const finalUpdateStart = appContext.indexOf("let finalContent = fullContent;", nonStreamingStart);
   assert(nonStreamingStart >= 0 && finalUpdateStart > nonStreamingStart, "non-streaming JSON branch is missing");
   const nonStreamingSlice = appContext.slice(nonStreamingStart, finalUpdateStart);
-  assert.match(nonStreamingSlice, /fullContent = rawContent;/u, "non-streaming JSON must retain the complete response");
+  assert.match(nonStreamingSlice, /rawContent = typeof choice\.message\.content === "string" \? choice\.message\.content : "";[\s\S]*?readAnswer\(\);/u, "non-streaming JSON must retain the complete response");
+  assert.match(appContext, /const readAnswer = [\s\S]*?fullContent = shouldParseThinkTags \? rawContent\.trim\(\) : rawContent;/u,
+    "the shared parser must keep the complete untagged JSON response");
   assert.doesNotMatch(
     nonStreamingSlice,
     /dispatch\(\{/u,

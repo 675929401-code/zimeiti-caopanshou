@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { enterDispatchQueue, retrySeconds } from './provider-dispatch-queue';
 import { createHash } from 'node:crypto';
 
 type Waiter = { start: () => void; timer: ReturnType<typeof setTimeout> };
@@ -5,11 +7,40 @@ type SlotPool = { active: number; waiters: Waiter[] };
 const shared = globalThis as typeof globalThis & { __voiceProviderSlots?: Map<string, SlotPool> };
 const pools = shared.__voiceProviderSlots ??= new Map<string, SlotPool>();
 
-/** One Web process owns voice dispatch in the supported deployment topology.
- * Share slots across route bundles, both dialogue roles and preview synthesis.
- * This is not a distributed limiter; extra Web replicas require one first.
- */
+// Propagate the authenticated member to parallel dialogue turns without
+// attaching user details to the provider request or storing a raw credential.
+const contexts = new AsyncLocalStorage<{ memberId: string; signal: AbortSignal }>();
+export function withVoiceMember<T>(memberId: string, signal: AbortSignal, run: () => Promise<T>) {
+  return contexts.run({ memberId, signal }, run);
+}
+
 export async function withVoiceProviderSlot<T>(credential: string, run: () => Promise<T>): Promise<T> {
+  const actor = contexts.getStore();
+  if (!actor) return withLocalSlot(credential, run);
+  const lease = await enterDispatchQueue({
+    ...actor, provider: 'voice', channel: 'voice', model: 'tts',
+  }).catch(() => { throw new Error('VOICE_PROVIDER_QUEUE_BUSY'); });
+  try {
+    return await withLocalSlot(credential, async () => {
+      actor.signal.throwIfAborted();
+      const reply = await run();
+      if (reply instanceof Response && reply.status === 429) {
+        await lease.cooldown?.(retrySeconds(reply.headers.get('retry-after')));
+      }
+      return reply;
+    });
+  } catch (error) {
+    if (error instanceof Error && /\b429\b|45000292|quota exceeded for types: concurrency|too many requests/i.test(error.message)) {
+      await lease.cooldown?.();
+    }
+    throw error;
+  } finally {
+    await lease.release().catch(() => console.warn('[Voice] admission release not confirmed'));
+  }
+}
+
+// Preserve the per-credential limit shared with preview and legacy jobs.
+async function withLocalSlot<T>(credential: string, run: () => Promise<T>): Promise<T> {
   const key = createHash('sha256').update(credential).digest('hex');
   const pool = pools.get(key) ?? { active: 0, waiters: [] };
   pools.set(key, pool);

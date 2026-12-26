@@ -27,6 +27,8 @@ export interface CommerceInputField {
 }
 
 export interface CommerceCardDisplay {
+  chatGuide?: string;
+  openingSuggestions?: string[];
   name: string;
   description: string;
   category: string;
@@ -104,7 +106,7 @@ export interface PublishedCommerceConfiguration {
   releaseVersion: number;
   manifestSha256: string;
   publishedAt: string;
-  validationMode: 'full' | 'migration-baseline';
+  validationMode: 'full' | 'migration-baseline' | 'local-director-trial';
   paidJobsReady: boolean;
   cards: CommerceCardVersion[];
   prompts: CommercePromptVersion[];
@@ -122,6 +124,7 @@ export interface CommercePromptPackageIdentity {
   promptVersion: number;
   promptContentSha256: string;
   skillContractSha256: string;
+  role?: { key:string; versionId:string; version:number; target:string; instructionSha256:string };
   packageSha256: string;
   benchmarkReference?: {
     source: 'benchmark-observed-catalog';
@@ -177,6 +180,8 @@ export interface CommerceJobSnapshot {
 }
 
 export interface PublicCommerceCard {
+  chatGuide?: string;
+  openingSuggestions?: string[];
   key: string;
   version: number;
   name: string;

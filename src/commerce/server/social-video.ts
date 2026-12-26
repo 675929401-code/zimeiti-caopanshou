@@ -15,7 +15,7 @@ import type {AuthorizedCommerceMainAccount} from './main-account-access';
 type Provider={endpoint:string;key:string;price:number;cost:number};
 type Status='quoted'|'charging'|'dispatching'|'polling'|'unknown'|'saving'|'settling'|'done'|'refunding'|'failed';
 type Job={platform?:'xiaohongshu';mediaLink?:boolean;notePage?:string;id:string;owner:string;workId:string;created:number;status:Status;price:number;cost:number;providerVersion:string;providerOrigin:string;
- mainUserId?:string;userRole?:'admin'|'student';task?:string;error?:string;title?:string;caption?:string;likes?:number;cover?:string;media?:string;asset?:ReturnType<typeof publicAsset>;charged?:boolean};
+ mainUserId?:string;userRole?:'admin'|'student';task?:string;error?:string;title?:string;caption?:string;likes?:number;cover?:string;media?:string;asset?:ReturnType<typeof publicAsset>;charged?:boolean;refunded?:boolean};
 const bucket='social-video-jobs';
 function config():Provider {
  let config:Provider;
@@ -48,7 +48,12 @@ async function fetchOriginalMedia(url:string,maxBytes=120*1024*1024){
   return safeFetch(url,{...options,networkPolicy:'fixed-public-dns-pinned'});
  }
 }
-function pub(j:Job){return {id:j.id,platform:j.platform||'douyin',mediaLink:j.mediaLink,workId:j.workId,created:j.created,status:j.status,price:j.price,error:j.error,charged:j.charged===true,...(j.status==='done'?{title:j.title,caption:j.caption,likes:j.likes,asset:j.asset}:{})};}
+function pub(j:Job){return {id:j.id,platform:j.platform||'douyin',mediaLink:j.mediaLink,workId:j.workId,created:j.created,status:j.status,price:j.price,error:j.error,charged:j.charged===true,refunded:j.refunded===true,...(j.status==='done'?{title:j.title,caption:j.caption,likes:j.likes,asset:j.asset}:{})};}
+// Recovery after a lost acknowledgement must never advance a charge or dispatch.
+export function readSocialVideo(owner:string,id:string){
+ const job=get<Job>(bucket,id,owner);
+ return job?pub(job):undefined;
+}
 export function socialHistory(owner:string){return list<Job>(bucket,owner).filter(j=>j.status!=='quoted').slice(0,30).map(pub);}
 export async function socialCover(owner:string,id:string){
  const job=get<Job>(bucket,id,owner);
@@ -86,7 +91,7 @@ export async function advanceSocialVideo(owner:string,account:AuthorizedCommerce
  if(!lease)return pub(read());const current=()=>recordLeaseIsCurrent(lease);
  try{
   const j=read();const save=()=>{if(!current())throw Error('原任务正在处理');put(bucket,j.id,owner,j);};
-  if(['done','failed','unknown'].includes(j.status))return pub(j);
+  if(['done','failed','unknown'].includes(j.status)||(!confirm&&j.status==='charging'))return pub(j);
   if(j.platform==='xiaohongshu'){
    if(j.status==='quoted'){
     if(!confirm)return pub(j);
@@ -118,7 +123,7 @@ export async function advanceSocialVideo(owner:string,account:AuthorizedCommerce
   if(j.mainUserId!==account.mainUserId)throw Error('原单钱包不匹配');
   if(j.status==='charging'){
    const debit=await deductCash(account.mainUserId,j.price,'带货创作 · 抖音作品解析','commerce-social-'+j.id);
-   if(!debit.success){j.error='原单扣款未完成，请检查余额后刷新';save();return pub(j);}
+   if(!debit.success){j.error='原单扣款未完成，请核对余额后再继续原单支付';save();return pub(j);}
    j.charged=true;j.error=undefined;j.status='dispatching';save();
    let response:Response;
    try{response=await fetch(root(p)+'/async_run',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+p.key,'Content-Type':'application/json'},body:JSON.stringify({share_text:source(j),mode:'video',max_count:1,min_likes:0}),signal:AbortSignal.timeout(20000)});}
@@ -148,7 +153,7 @@ export async function advanceSocialVideo(owner:string,account:AuthorizedCommerce
    j.asset=publicAsset(a);j.media=undefined;j.status='settling';save();
   }
   if(j.status==='settling'){await recordRevenue({userId:account.mainUserId,userRole:j.userRole!,modelId:'commerce-social-video',taskId:'commerce-social-'+id,costPrice:j.cost,sellingPrice:j.price,cashCharged:j.price,recordType:'extract'});j.status='done';j.error=undefined;save();}
-  if(j.status==='refunding'){const refund=await refundCash(account.mainUserId,j.price,'带货创作 · 作品解析失败退款','commerce-social-'+id+'-refund');if(!refund.success)throw Error('原单退款待核对，请刷新');j.status='failed';j.charged=false;save();}
+  if(j.status==='refunding'){const refund=await refundCash(account.mainUserId,j.price,'带货创作 · 作品解析失败退款','commerce-social-'+id+'-refund');if(!refund.success)throw Error('原单退款待核对，请刷新');j.status='failed';j.charged=false;j.refunded=true;save();}
   return pub(j);
  }finally{releaseRecordLease(lease);}
 }

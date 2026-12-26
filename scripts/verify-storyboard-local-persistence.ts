@@ -275,6 +275,9 @@ assert.equal(initializationContext.initialRecoveryRef.current, null, "ordinary e
 assert.equal(initializationContext.contextReadyRef.current, true);
 assert.equal(initializationContext.submittedRunIdsRef.current.has(recoveryRun.id), false);
 const writeProbe = { storageReady: false, view: "workbench", contextReadyRef: { current: true },
+  requestedProjectId: "", projectToRestore: null, historyPage: false, discardedRecoveryRunIdsRef: { current: new Set() },
+  hasStoryboardProjectContent: () => true, stashUnsubmittedRun: () => {}, setLocalRunStatus: () => {},
+  lastRecoveryWriteRef: { current: "" }, readStoryboardRecovery, storyboardRecoveryContentFingerprint, preserveStoryboardRecoveryConflict,
   recoveryOverwriteBlockedRef: { current: false }, runRef: { current: recoveryRun },
   recoveryKeyRef: { current: keyA }, confirmedRecoveryBaseRef: { current: "" }, run: recoveryRun, writes: 0, sessionStorage,
   confirmedProjectSnapshot: "", submittedRunIdsRef: { current: new Set<string>() }, hasSubmittedWork: () => false,
@@ -386,6 +389,12 @@ try {
   assert.deepEqual(readStoryboardPreferences("owner"), preferences);
   assert.deepEqual(JSON.parse(browserValues.get("storyboard:preferences:v1:owner")!), preferences);
   assert.deepEqual(readStoryboardPreferences("other"), {});
+  const splitRatios = { ...preferences, imageRatio: "1:1" as const };
+  writeStoryboardPreferences("owner", splitRatios);
+  assert.deepEqual(readStoryboardPreferences("owner"), splitRatios);
+  assert.deepEqual(readStoryboardPreferences("other"), {});
+  browserValues.set("storyboard:preferences:v1:owner", JSON.stringify({ ...preferences, imageRatio: "invalid" }));
+  assert.deepEqual(readStoryboardPreferences("owner"), preferences);
   browserValues.set("storyboard:preferences:v1:owner", "{");
   assert.deepEqual(readStoryboardPreferences("owner"), {});
 } finally { Reflect.deleteProperty(globalThis, "localStorage"); }

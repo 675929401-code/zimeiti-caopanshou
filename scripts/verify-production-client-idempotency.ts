@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { resolveStoryboardAutomaticVideoInputs } from "../src/lib/storyboard-automatic-video-inputs";
+import type { AiVideoPageCapabilitySource } from "../src/lib/ai-video-page-capabilities";
 
 type Check = { name: string; passed: boolean; detail: string };
 
@@ -54,16 +56,28 @@ requireTokens("video-page:finalizing-is-active", videoPage, [
 ]);
 requireTokens("video-type:finalizing", videoTypes, ['"processing" | "finalizing" | "completed"']);
 
-requireTokens("storyboard:whole-reference-owned-key", storyboard, [
-  "function normalizeStoryboardVideoImageReference",
-  "const submissionImageRef = normalizeStoryboardVideoImageReference(card.imageRef)",
-  "const submissionImageStorageKey = card.imageStorageKey",
-  "image_storage_key: submissionImageStorageKey",
-  "image_url: submissionImageUrl",
+requireTokens("storyboard:current-input-request", storyboard, [
+  "const submissionVideoInputs = resolveStoryboardAutomaticVideoInputs(model, { ...card, videoPrompt: executionPrompt })",
+  "...submissionVideoInputs.requestFields,",
 ]);
+const imageModel: AiVideoPageCapabilitySource = { workflowInputMode: "flexible_image", supportsImageInput: true, minReferenceImages: 1, maxReferenceImages: 1 };
+const frame = { videoPrompt: "当前分镜", imageUrl: "https://assets.example.invalid/board.png", imageStorageKey: "storyboards/board.png" };
+const owned = resolveStoryboardAutomaticVideoInputs(imageModel, frame);
+checks.push({
+  name: "storyboard:whole-reference-owned-key",
+  passed: !owned.issue && owned.usesStoryboardImage && owned.requestFields.image_storage_key === frame.imageStorageKey
+    && owned.requestFields.image_url === frame.imageUrl && owned.identity.storyboardImageStorageKey === frame.imageStorageKey,
+  detail: "both request and identity bind the current owned storyboard",
+});
+const fullRef = { schema: "generated_image_ref.v1" as const, recordId: "a".repeat(64) };
+const typed = resolveStoryboardAutomaticVideoInputs(imageModel, {
+  ...frame, imageRef: { ...fullRef, transform: { kind: "crop", x: 0, y: 0, width: 20, height: 20 } },
+});
 checks.push({
   name: "storyboard:no-implicit-panel-crop",
-  passed: !storyboard.includes("first_storyboard_panel") && !storyboard.includes('transform: { kind: "crop"'),
+  passed: !typed.issue && typed.usesStoryboardImage && typed.requestFields.image_ref?.recordId === fullRef.recordId
+    && !typed.requestFields.image_ref.transform && !typed.requestFields.image_url && !typed.requestFields.image_storage_key
+    && !storyboard.includes("first_storyboard_panel") && !storyboard.includes('transform: { kind: "crop"'),
   detail: "the complete 4/5-panel reference remains the input unless an explicit split workflow is added",
 });
 requireTokens("storyboard:all-model-idempotency", storyboard, [
@@ -76,7 +90,8 @@ requireTokens("storyboard:all-model-idempotency", storyboard, [
 
 requireTokens("voice-workspace:shared-idempotent-submit", voiceWorkspace, [
   "const submitVoiceRequest = async",
-  "buildClientRequestFingerprint(payload)",
+  "buildClientRequestFingerprint({ ...payload, voiceWallet })",
+  "const storageKey = workbenchUserStorageKey(",
   "resolveBrowserClientAttempt({",
   "'Idempotency-Key': attempt.clientRequestId",
   "client_request_id: attempt.clientRequestId",

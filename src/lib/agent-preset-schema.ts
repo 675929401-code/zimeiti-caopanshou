@@ -17,6 +17,30 @@ export interface AgentPresetField {
   defaultValue?: string;
 }
 
+/** The administrative form can temporarily contain unnamed fields. */
+export type AgentPresetTemplateField = Omit<Partial<AgentPresetField>, "type" | "label" | "placeholder"> & {
+  title: string;
+  type: "input" | "select" | "textarea";
+  placeholder: string;
+};
+
+export function agentPresetTemplateDraft(fields: readonly AgentPresetTemplateField[]): AgentPresetField[] {
+  return fields.map(({ title, type, id, options, required, sendLabel, ...field }, order) => ({
+    ...field,
+    id: id || createAgentPresetFieldId(),
+    label: title,
+    type: type === "input" ? "text" : type,
+    options: type === "select" ? options || [] : [],
+    required: required ?? false,
+    sendLabel: sendLabel ?? true,
+    order,
+  }));
+}
+
+export function normalizeAgentPresetTemplate(fields: readonly AgentPresetTemplateField[]): AgentPresetField[] {
+  return normalizeAgentPresetFields(agentPresetTemplateDraft(fields)).map((field, order) => ({ ...field, order }));
+}
+
 export interface AgentPresetEnvelope {
   schema_version: typeof AGENT_PRESET_SCHEMA_VERSION;
   fields: AgentPresetField[];

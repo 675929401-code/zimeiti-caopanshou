@@ -252,19 +252,40 @@ try {
     await assert.rejects(() => run({ pending: true, beforeVision: true }), /密钥变更/u);
     await assert.rejects(() => run({ after: { endpoint: "https://changed.invalid" } }), /能力单独变更/u);
   });
-  await test("actual UI handler treats unexpected JSON as unknown and prevents a second manual submit", async () => {
-    const ui = readFileSync(new URL("../src/components/unified-models-tab.tsx", import.meta.url), "utf8");
-    const handler = ui.slice(ui.indexOf("  const handleVisionValidation = async"), ui.indexOf("  // ── 删除模型", ui.indexOf("  const handleVisionValidation = async")));
-    for (const body of [{}, { error: "gateway" }, null]) {
-      const states = {}, locks = { current: new Set() }; let submissions = 0;
-      const module = compile(handler + "\nexport { handleVisionValidation };", {}, {
-        token: "fixture", canManageModels: true, authHeaders: {}, visionActions: states, textActionLocks: locks,
-        window: { confirm: () => true }, setVisionActions: update => Object.assign(states, update(states)),
-        fetch: async () => { submissions++; return { ok: false, status: 503, json: async () => body }; },
-      });
-      await module.handleVisionValidation({ id, name: "fixture", image_parsing: "none" });
-      assert.equal(states[id].unknown, true); await module.handleVisionValidation({ id, name: "fixture", image_parsing: "none" });
-      assert.equal(submissions, 1);
+  await test("paid admission checks re-read before sending and stop on an ambiguous receipt", async () => {
+    const source = readFileSync(new URL("../src/components/admin/model-pool-probe.ts", import.meta.url), "utf8");
+    for (const bad of [{}, { error: "gateway" }, null, { success: true }, { success: false, paidProbeUsed: true }, "offline"]) {
+      const storage = new Map();
+      const globals = { navigator: {}, localStorage: {
+        getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key),
+      }};
+      const target = { modelTable: "llm_models", targetId: "fixture", probeId: id, needsVision: true, textPassed: true, passed: false };
+      let probe = compile(source, {}, globals);
+      let attempts = 0, rows = [target];
+      const read = async () => { probe.reconcileProbes("release", rows); return rows; };
+      const action = { releaseId: "release", target, read, send: async vision => {
+        assert.equal(vision, true); attempts++;
+        if (bad === "offline") throw Error("offline");
+        return { ok: bad?.success === true, json: async () => bad };
+      }};
+      await assert.rejects(probe.runPoolProbe(action), /待核对/u);
+      probe = compile(source, {}, globals); // new component / reload
+      await assert.rejects(probe.runPoolProbe(action), /待核对/u);
+      assert.equal(attempts, 1);
+      await probe.runPoolProbe({ ...action, acknowledge: true });
+      assert.equal(attempts, 1);
+      assert.equal(storage.size, 0);
+      rows = [{ ...target, passed: true, visionPassed: true }];
+      await probe.runPoolProbe(action);
+      assert.equal(attempts, 1);
+      rows = [target];
+      await probe.runPoolProbe({ ...action, target: { ...target, textPassed: false } });
+      assert.equal(attempts, 1, "old text click must not send a vision probe");
+      await probe.runPoolProbe({ ...action, send: async () => {
+        rows = [{ ...target, passed: true, visionPassed: true }];
+        return { ok: true, json: async () => ({ success: true, evidence: { evidenceRecorded: true } }) };
+      }});
+      assert.equal(storage.size, 0);
     }
   });
   await test("central publisher invokes visual gate before atomic publication; UI locks unknown probes", () => {
@@ -273,9 +294,9 @@ try {
     assert.ok(publisher.indexOf("await assertNewVisionCapabilityEvidence(releaseId)") < publisher.indexOf('rpc("publish_platform_configuration_release_atomic"'));
     assert.ok(admin.includes('.eq("configuration_hash", expectedHash)'));
     assert.ok(admin.includes("pendingCredentials.some(change => change.modelKey === `${entry.configuration.legacyTable}:${entry.configuration.legacyId}`)"));
-    const ui = readFileSync(new URL("../src/components/unified-models-tab.tsx", import.meta.url), "utf8");
-    assert.ok(ui.includes("visionActions[model.id]?.unknown")); assert.ok(ui.includes("textActionLocks.current.add(model.id)"));
-    assert.ok(ui.includes('capability: "vision"')); assert.ok(ui.includes("结果待核对"));
+    const ui = readFileSync(new URL("../src/components/admin/ModelPoolAdmissionChecks.tsx", import.meta.url), "utf8");
+    assert.ok(ui.includes("pending.has(row.probeId)") && ui.includes("await runPoolProbe("));
+    assert.ok(ui.includes('capability: "vision"') && ui.includes("结果待核对"));
   });
   assert.equal(networkCalls, 0);
   console.log(JSON.stringify({ passed: true, checks: checks.length, cases: checks, networkCalls, databaseCalls: 0, providerCalls: 0,

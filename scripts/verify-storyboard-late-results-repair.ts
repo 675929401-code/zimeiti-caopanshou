@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
+import { STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE } from "../src/lib/storyboard-workspace-access";
+import { videoChargeInMinorUnits } from "../src/lib/video-model-capabilities";
 import ts from "typescript";
 
 const sourcePath = "src/components/storyboard-workbench.tsx";
-const output = ".codex-evidence/storyboard-delivery-audit-20261023/repair/late-results";
+const output = process.env.STORYBOARD_TEST_DIR || ".codex-evidence/storyboard-delivery-audit-20261023/repair/late-results";
 const source = readFileSync(sourcePath, "utf8");
 const sourceHash = createHash("sha256").update(source).digest("hex");
 const tree = ts.createSourceFile(sourcePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -38,6 +40,7 @@ function compile(code: string, context: Record<string, any>): any {
     fetch: (...args: any[]) => context.fetch(...args) });
   return vm.runInNewContext(js, { Error, TypeError, Object, Array, String, Number, Boolean, JSON, Set, Map, Promise,
     Date, Blob, AbortController, AbortSignal, DOMException, Response, console, URL, setTimeout, clearTimeout,
+    STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE, videoChargeInMinorUnits,
     fetch: () => { throw new Error("REAL_NETWORK_FORBIDDEN"); }, ...context, ...deadlineExports });
 }
 function deferred<T>() {
@@ -70,6 +73,7 @@ function imageFixture() {
     requestSnapshot, clientIdempotencyKey: "request-a", clientTraceId: "trace-a", imageClientRequestFingerprint: "fingerprint-a",
     recovering: false, modelName: "Synthetic model", imageSubmissionOwner: "user-a\0token-a", expectedImageInput: "same-input",
     imageProviderDispatched: true, completedInlineReceipt: null, runRef,
+    previousImage: undefined, sourceStillCurrent: () => true, continuityPrompt: (snapshot: typeof requestSnapshot) => snapshot.prompt,
     scopeMountedRef: { current: true }, contextReadyRef: { current: true }, navigationRef: { current: false },
     imageDownloadOwnerRef: { current: "user-a\0token-a" }, imageSubmissionsRef: { current: new Set(["card-a"]) },
     imageOperation, imageSubmissionOperationsRef: { current: new Map([["card-a", imageOperation]]) },
@@ -142,7 +146,11 @@ function videoFixture() {
     submissionOwner: "user-a\0token-a", scopeMountedRef: { current: true }, contextReadyRef: { current: true }, navigationRef: { current: false },
     imageDownloadOwnerRef: { current: "user-a\0token-a" }, model: { id: "model-a", supportsRemoteCancel: false }, modelName: "Synthetic model", duration: 10,
     stableVideoClientRequestId: "video-request-a", preparedClientRequestId: "video-request-a", videoClientRequestFingerprint: "video-fingerprint-a",
-    storyboardProductionVideoFingerprint: () => "video-content-a", videoOperation, submissionController,
+    storyboardAutomaticVideoProductionFingerprint: () => "video-content-a", videoOperation, submissionController,
+    submissionAspectRatio: "16:9", quotedPrice: 1, submissionVideoInputIdentity: JSON.stringify({ image: card.imageUrl }),
+    submissionVideoInputs: { usesStoryboardImage: true, requestFields: { image_url: card.imageUrl } },
+    resolveStoryboardAutomaticVideoInputs: (_model: unknown, shot: typeof card) => ({ identity: { image: shot.imageUrl } }),
+    localVideoInternalIdsRef: { current: new Set() }, rememberVideoConfirmation() {}, cacheCompletedStoryboardVideo() {},
     videoSubmissionOperationsRef: { current: new Map([["card-a", videoOperation]]) }, videoSubmissionsRef: { current: new Set(["card-a"]) },
     videoSubmissionControllersRef: { current: new Map([["card-a", submissionController]]) },
     setRun: (value: any) => log.updates.push(value),
@@ -261,8 +269,9 @@ async function main() {
     assert.equal(JSON.stringify(test.runRef.current), before); assert.equal(test.log.updates.length, 0);
   });
   await check("positive control: current video response is displayed and owned controller is removed", async () => {
-    const test = videoFixture(); test.context.fetch = async () => ({ ok: true, json: async () => ({ status: "completed", task_id: "video-task-a", video_url: "https://synthetic.invalid/new.mp4" }) });
+    const test = videoFixture(); test.context.fetch = async () => ({ ok: true, json: async () => ({ status: "completed", task_id: "video-task-a", business_task_id: "internal-task-a", video_url: "https://synthetic.invalid/new.mp4" }) });
     await videoRunner(test)(); assert.equal(test.runRef.current.cards[0].videoUrl, "https://synthetic.invalid/new.mp4");
+    assert.equal(test.runRef.current.cards[0].videoTaskId, "internal-task-a");
     assert.equal(test.context.videoSubmissionControllersRef.current.size, 0); assert.equal(test.context.videoSubmissionsRef.current.size, 0);
   });
   await check("actual video POST deadline preserves original request key and unknown outcome without replay or clearing", async () => {
@@ -340,6 +349,8 @@ async function main() {
     const context = { userId: "user-a", token: "token-a", view: "workbench", runRef: { current: { id: "project-a", videoModelId: "model-a", ratio: "16:9", videoDuration: 5, cards: [card] } },
       imageDownloadOwnerRef: { current: "user-a\0token-a" }, scopeMountedRef: { current: true }, contextReadyRef: { current: true }, navigationRef: { current: false },
       initialReferenceBlockedRef: { current: new Set() }, boardExportLocksRef: { current: new Set() }, videoSubmissionsRef: { current: new Set() },
+      resolveStoryboardExecutionMode: () => "independent", storyboardCardVideoInputIssue: () => "",
+      resolveStoryboardAutomaticVideoInputs: () => ({ usesStoryboardImage: true, requiresStoryboardImage: true }),
       batchAuthorizationRef: { current: null }, videoModels: [model], verifyPlannedDirectorReferences: async () => () => {},
       needsStoryboardBoardExport: () => false, isActiveVideoStatus: () => false, hasValidatedImage: () => true, assertBatchAuthorization() {},
       storyboardImageRatioIssue: () => "", effectiveImageRatio: () => "16:9", storyboardVideoModelSelectionIssue: () => "", effectiveVideoDuration: () => 5,

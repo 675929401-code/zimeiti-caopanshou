@@ -11,10 +11,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 const source = readFileSync("src/components/storyboard-workbench.tsx", "utf8");
 const tree = ts.createSourceFile("storyboard-workbench.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const names = ["firstText", "firstNumber", "firstOptionalNumber", "firstOptionalBoolean", "firstBoolean", "stringList", "numberList", "isWorkbenchRatio", "normalizeVideoModel", "videoResolutionDisplayLabel"];
+const names = ["firstText", "firstNumber", "firstOptionalNumber", "firstOptionalBoolean", "firstBoolean", "stringList", "numberList", "isWorkbenchRatio", "normalizeVideoModel", "unitPriceLabel", "videoResolutionDisplayLabel"];
 const declarations = tree.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text || "")).map(node => node.getText(tree)).join("\n");
 const context = { ...capabilities, ...publicStatus, readVideoDurationBehavior, WORKBENCH_RATIOS: ["16:9", "9:16", "1:1", "4:3", "3:4"], exports: {} as { normalizeVideoModel: (record: unknown) => Record<string, unknown>; label: (model: unknown, key: string) => string } };
-runInNewContext(ts.transpileModule(declarations + "\nexports.normalizeVideoModel=normalizeVideoModel; exports.label=videoResolutionDisplayLabel;", { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, context);
+runInNewContext(ts.transpileModule(declarations + "\nexports.normalizeVideoModel=normalizeVideoModel; exports.label=videoResolutionDisplayLabel;exports.unitPriceLabel=unitPriceLabel;", { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, context);
 const fixtures = [
   { name: "H3", label: "768P", duration: 1, unit: "output_second", price: 0.2 },
   { name: "Muse", label: "模型默认画质", duration: 8, unit: "per_use", price: 0.7 },
@@ -70,8 +70,8 @@ for (const model of [diagnosticOnly, paused]) {
   runInNewContext(ts.transpileModule(`module.exports = { render: () => (${rows[0].getText(tree)}) };`, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText, { module: rowModule, exports: rowModule.exports, require: (id: string) => { assert.equal(id, "react/jsx-runtime"); return jsxRuntime; },
-    model, selectionIssue: selectionIssue(model), displayName: model.name, fullDisplayName: model.name, brand: "generic", channelLabel: "渠道A",
-    priceLabel: "¥0.20/次", inputLabel: "图生视频", preferredResolution: "720p", run: { videoModelId: "" }, compactEditor: true, showAdminModelIds: false,
+    model, videoLocked: false, selectionIssue: selectionIssue(model), displayName: model.name, fullDisplayName: model.name, brand: "generic", channelLabel: "渠道A",
+    ...context.exports, resolveVideoCharge: capabilities.resolveVideoCharge, inputLabel: "图生视频", preferredResolution: "720p", run: { videoModelId: "" }, compactEditor: true, showAdminModelIds: false,
     ModelBadge: () => null, videoResolutionDisplayLabel: context.exports.label, videoModelInputHint: () => "需参考图" });
   const html = renderToStaticMarkup(rowModule.exports.render());
   assert.match(html, /挂牌画质模型/u, "paused models must remain visible in the actual row");

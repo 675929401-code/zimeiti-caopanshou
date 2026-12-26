@@ -10,6 +10,7 @@ import { parse as parseDotenv } from "dotenv";
 
 const projectRoot = process.cwd();
 const CUSTOMER_JWT_TTL = "30m";
+const TEMPORARY_SESSION_PREFIX = "readonly-customer-";
 const VERIFIER_MINIMUM_SESSION_REMAINING_MS = 30 * 60_000;
 const TEMPORARY_DATABASE_SESSION_TTL_MS = 60 * 60_000;
 assert.ok(
@@ -93,93 +94,95 @@ assert.ok(sessionsResponse.ok && Array.isArray(sessions), "Active local customer
 const sessionCandidates = sessions.flatMap((session) => {
   const actor = eligibleUsers.find((user) => user.id === session?.user_id);
   const sessionId = String(session?.session_id || "").trim();
+  // Another runner owns its temporary login and will remove it as soon as it exits.
+  if (sessionId.startsWith(TEMPORARY_SESSION_PREFIX)) return [];
   return actor && sessionId ? [{ actor, sessionId }] : [];
 });
 let temporarySessionId = "";
-if (sessionCandidates.length === 0) {
-  const fixtureActor = eligibleUsers[0];
-  temporarySessionId = `readonly-customer-${randomUUID()}`;
-  const temporarySessionCreatedAt = Date.now();
-  const temporarySessionExpiresAt = temporarySessionCreatedAt + TEMPORARY_DATABASE_SESSION_TTL_MS;
-  assert.ok(
-    temporarySessionExpiresAt - temporarySessionCreatedAt > VERIFIER_MINIMUM_SESSION_REMAINING_MS,
-    "Temporary database session does not have enough verifier headroom",
-  );
-  const createSessionResponse = await fetch(new URL("/rest/v1/user_auth_sessions", supabase), {
-    method: "POST",
-    headers: {
-      apikey: runtime.serviceRoleKey,
-      Authorization: `Bearer ${runtime.serviceRoleKey}`,
-      "Content-Type": "application/json",
-      Prefer: "return=minimal",
-    },
-    body: JSON.stringify({
-      user_id: fixtureActor.id,
-      session_id: temporarySessionId,
-      created_at: new Date(temporarySessionCreatedAt).toISOString(),
-      expires_at: new Date(temporarySessionExpiresAt).toISOString(),
-      revoked_at: null,
-      revoke_reason: null,
-    }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  assert.ok(createSessionResponse.ok, "Temporary local customer session could not be created");
-  sessionCandidates.push({ actor: fixtureActor, sessionId: temporarySessionId });
-}
-
-const secrets = [...new Set([
-  process.env.JWT_SECRET,
-  runtime.jwtSecret,
-  localEnvironment.JWT_SECRET,
-].map((value) => String(value || "").trim()).filter((value) => value.length >= 16))];
-assert.ok(secrets.length > 0, "Local JWT secret is unavailable");
-
-// Local previews can outlive a runtime switch, so select the matching key via
-// a protected read-only endpoint. Never print or persist the candidate token.
-// The temporary database session deliberately has more verifier headroom than
-// this short-lived JWT and is still deleted with an exact-id zero-row readback.
-let verifiedToken = "";
-let actor = null;
-for (const sessionCandidate of sessionCandidates) {
-  for (const secret of secrets) {
-    const candidate = await new SignJWT({
-      userId: sessionCandidate.actor.id,
-      username: sessionCandidate.actor.username,
-      role: "student",
-      displayName: sessionCandidate.actor.display_name || sessionCandidate.actor.username,
-      sessionId: sessionCandidate.sessionId,
-    })
-      .setProtectedHeader({ alg: "HS256" })
-      .setIssuedAt()
-      .setExpirationTime(CUSTOMER_JWT_TTL)
-      .sign(new TextEncoder().encode(secret));
-    const identity = await fetch(`${origin}/api/media-history?limit=1&offset=0&category=all&kind=all&q=&includeTotal=true`, {
-      headers: { Authorization: `Bearer ${candidate}` },
+try {
+  if (sessionCandidates.length === 0) {
+    const fixtureActor = eligibleUsers[0];
+    temporarySessionId = `${TEMPORARY_SESSION_PREFIX}${randomUUID()}`;
+    const temporarySessionCreatedAt = Date.now();
+    const temporarySessionExpiresAt = temporarySessionCreatedAt + TEMPORARY_DATABASE_SESSION_TTL_MS;
+    assert.ok(
+      temporarySessionExpiresAt - temporarySessionCreatedAt > VERIFIER_MINIMUM_SESSION_REMAINING_MS,
+      "Temporary database session does not have enough verifier headroom",
+    );
+    const createSessionResponse = await fetch(new URL("/rest/v1/user_auth_sessions", supabase), {
+      method: "POST",
+      headers: {
+        apikey: runtime.serviceRoleKey,
+        Authorization: `Bearer ${runtime.serviceRoleKey}`,
+        "Content-Type": "application/json",
+        Prefer: "return=minimal",
+      },
+      body: JSON.stringify({
+        user_id: fixtureActor.id,
+        session_id: temporarySessionId,
+        created_at: new Date(temporarySessionCreatedAt).toISOString(),
+        expires_at: new Date(temporarySessionExpiresAt).toISOString(),
+        revoked_at: null,
+        revoke_reason: null,
+      }),
       signal: AbortSignal.timeout(10_000),
     });
-    if (identity.ok) {
-      verifiedToken = candidate;
-      actor = sessionCandidate.actor;
-      break;
-    }
+    assert.ok(createSessionResponse.ok, "Temporary local customer session could not be created");
+    sessionCandidates.push({ actor: fixtureActor, sessionId: temporarySessionId });
   }
-  if (verifiedToken) break;
-}
-assert.ok(verifiedToken, "Local preview customer session could not be verified");
-assert.ok(actor, "Local preview customer identity could not be verified");
-const readOnlyIdentity = {
-  id: String(actor.id),
-  username: String(actor.username),
-  displayName: String(actor.display_name || actor.username),
-  display_name: String(actor.display_name || actor.username),
-  role: "student",
-};
 
-process.env.R267_CUSTOMER_TOKEN = verifiedToken;
-process.env.LOCAL_NAV_ORIGIN = origin;
-process.env.LOCAL_NAV_READONLY_CUSTOMER = JSON.stringify(readOnlyIdentity);
+  const secrets = [...new Set([
+    process.env.JWT_SECRET,
+    runtime.jwtSecret,
+    localEnvironment.JWT_SECRET,
+  ].map((value) => String(value || "").trim()).filter((value) => value.length >= 16))];
+  assert.ok(secrets.length > 0, "Local JWT secret is unavailable");
 
-try {
+  // Local previews can outlive a runtime switch, so select the matching key via
+  // a protected read-only endpoint. Never print or persist the candidate token.
+  // The temporary database session deliberately has more verifier headroom than
+  // this short-lived JWT and is still deleted with an exact-id zero-row readback.
+  let verifiedToken = "";
+  let actor = null;
+  for (const sessionCandidate of sessionCandidates) {
+    for (const secret of secrets) {
+      const candidate = await new SignJWT({
+        userId: sessionCandidate.actor.id,
+        username: sessionCandidate.actor.username,
+        role: "student",
+        displayName: sessionCandidate.actor.display_name || sessionCandidate.actor.username,
+        sessionId: sessionCandidate.sessionId,
+      })
+        .setProtectedHeader({ alg: "HS256" })
+        .setIssuedAt()
+        .setExpirationTime(CUSTOMER_JWT_TTL)
+        .sign(new TextEncoder().encode(secret));
+      const identity = await fetch(`${origin}/api/media-history?limit=1&offset=0&category=all&kind=all&q=&includeTotal=true`, {
+        headers: { Authorization: `Bearer ${candidate}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (identity.ok) {
+        verifiedToken = candidate;
+        actor = sessionCandidate.actor;
+        break;
+      }
+    }
+    if (verifiedToken) break;
+  }
+  assert.ok(verifiedToken, "Local preview customer session could not be verified");
+  assert.ok(actor, "Local preview customer identity could not be verified");
+  const readOnlyIdentity = {
+    id: String(actor.id),
+    username: String(actor.username),
+    displayName: String(actor.display_name || actor.username),
+    display_name: String(actor.display_name || actor.username),
+    role: "student",
+  };
+
+  process.env.R267_CUSTOMER_TOKEN = verifiedToken;
+  process.env.LOCAL_NAV_ORIGIN = origin;
+  process.env.LOCAL_NAV_READONLY_CUSTOMER = JSON.stringify(readOnlyIdentity);
+
   const targetModule = await import(pathToFileURL(path.resolve(projectRoot, target)).href);
   if (typeof targetModule.main === "function") await targetModule.main(process.argv.slice(2));
 } finally {

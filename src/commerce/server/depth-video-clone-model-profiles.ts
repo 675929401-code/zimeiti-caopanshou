@@ -1,7 +1,9 @@
+import {depthSourceSizeIssue} from '../shared/depth-model-choice';
 import type {Model} from './models';
+import {videoReferenceLimit} from './video-reference-capabilities';
 import {toPublicModelId} from '../../lib/public-model-dto';
 
-export type DepthCloneProfileId='benchmark-seedance-2-5'|'value-minimax-h3-ref2va'|'seedance-2-0-fast';
+export type DepthCloneProfileId='benchmark-seedance-2-5'|'value-minimax-h3-ref2va'|'seedance-2-0-fast'|'pool-reference-video'|'happywan'|'happywan-prime';
 export type DepthCloneProfileRole='benchmark'|'value'|'alternative';
 
 export type DepthCloneDurationExample={
@@ -43,9 +45,10 @@ export type DepthCloneProfilePublic={
 };
 
 type DepthCloneModelLike=Pick<Model,'id'|'displayName'|'kind'|'capabilities'>
-  & Partial<Pick<Model,'modelName'>>
+  & Partial<Pick<Model,'modelName'|'source'|'configHash'|'internalModelId'|'enabled'|'provider'|'protocol'|'billingUnit'|'providerBillingUnit'>>
   & {generationReady?:boolean};
 
+const SEEDANCE_20_FAST_FAMILY=/(?:^|[^a-z0-9])(?:doubao[-_. ]*)?seedance[-_. ]*2(?:[-_. ]*0)?[-_. ]*fast(?:[^a-z0-9]|$)/iu;
 const SEEDANCE_25_FAMILY=/(?:^|[^a-z0-9])(?:doubao[-_. ]*)?seedance[-_. ]*2[-_. ]*5(?:[^a-z0-9]|$)/iu;
 const MINIMAX_H3_REF2VA_FAMILY=/(?:^|[^a-z0-9])(?:minimax[-_. ]*)?h3(?:[-_. ]*base)?[-_. ]*ref2va(?:[^a-z0-9]|$)/iu;
 
@@ -65,7 +68,7 @@ function supportsReplacementImages(capabilities:Record<string,unknown>):boolean{
 }
 
 /**
- * Checks reviewed families or the explicitly assigned channel. Capabilities are a
+ * Identifies known input boundaries and fully described pool models. Capabilities are a
  * mandatory second gate, so a familiar display name cannot make an ordinary
  * image-to-video model selectable.
  */
@@ -73,8 +76,26 @@ export function classifyDepthCloneModel(model:DepthCloneModelLike):DepthClonePro
   if(model.kind!=='video')return null;
   const capabilities=model.capabilities||{};
   if(capabilities.supportsSourceVideoInput!==true||!supportsReplacementImages(capabilities))return null;
-  if(model.id===toPublicModelId('video','gaorui-seedance-2-0-fast-video')&&capabilities.supportsAudioInput===true&&capabilities.supportsGenerateAudioToggle===true&&Number(capabilities.maxReferenceImages)>=1&&Number(capabilities.maxReferenceAudios)>=1)return 'seedance-2-0-fast';
   const identity=identityText(model);
+  const jointInput=capabilities.supportsAudioInput===true&&capabilities.supportsGenerateAudioToggle===true
+    &&Number(capabilities.maxReferenceImages)>=1&&Number(capabilities.maxReferenceAudios)>=1;
+  const trustedPool=jointInput&&model.source==='main'&&model.enabled!==false
+    &&model.internalModelId&&model.modelName&&/^[a-f0-9]{64}$/i.test(model.configHash||'')
+    &&capabilities.available===true&&capabilities.executionSupported===true
+    &&!capabilities.firstFrameInputOnly&&!capabilities.requiresLastFrame
+    &&videoReferenceLimit(capabilities)>=1&&Number(capabilities.maxReferenceFiles??3)>=3;
+  // Never infer the independent input rate or source limit from a display name.
+  // An incomplete HappyWan row must also be ineligible for the generic pool fallback.
+  if(capabilities.happyWanReference===true||/happy[-_. ]?wan/i.test(identity+' '+(model.internalModelId||''))){
+    const sku=model.modelName;
+    if(!trustedPool||(sku!=='happywan'&&sku!=='happywan-prime')||model.provider!=='toapis'||
+      (model.protocol!==undefined&&model.protocol!=='toapis_video')||model.billingUnit!=='output_second'||
+      model.providerBillingUnit||capabilities.happyWanReference!==true||capabilities.billsInputVideoSeconds!==true||
+      capabilities.inputVideoPriceFactor!==(sku==='happywan-prime'?0.6:1))return null;
+    return sku;
+  }
+  if(SEEDANCE_20_FAST_FAMILY.test(identity)||model.id===toPublicModelId('video','gaorui-seedance-2-0-fast-video'))
+    return jointInput?'seedance-2-0-fast':null;
   if(SEEDANCE_25_FAMILY.test(identity)&&Number(capabilities.maxReferenceImages||0)>=1)return 'benchmark-seedance-2-5';
   if(MINIMAX_H3_REF2VA_FAMILY.test(identity)
     &&Number(capabilities.maxReferenceImages||0)>=9
@@ -83,13 +104,30 @@ export function classifyDepthCloneModel(model:DepthCloneModelLike):DepthClonePro
     &&Number(capabilities.maxReferenceAudios||0)>=3
     &&Number(capabilities.maxReferenceFiles||0)>=12
     &&capabilities.audioRequiresVisualReference===true)return 'value-minimax-h3-ref2va';
+  // The pool supplies the native limits. The quote and worker separately require
+  // a matching joint-input acceptance record for this exact configuration.
+  if(!MINIMAX_H3_REF2VA_FAMILY.test(identity)&&trustedPool)return 'pool-reference-video';
   return null;
 }
 
-const PROFILE_SPECS:ReadonlyArray<Omit<DepthCloneProfilePublic,'status'|'boundModelId'|'boundModelName'|'statusMessage'>>=[
+type ProfileSpec=Omit<DepthCloneProfilePublic,'status'|'boundModelId'|'boundModelName'|'statusMessage'>;
+function happyWanSpec(id:'happywan'|'happywan-prime'):ProfileSpec{
+  const prime=id==='happywan-prime';
+  // Describe the intersection of this editor, the source clip and the provider contract.
+  return {id,label:prime?'HappyWan Prime':'HappyWan',role:'alternative',
+    officialBoundary:{supportsSourceVideo:true,outputSeconds:{min:4,max:45},
+      referenceImages:{recommendedMin:0,recommendedMax:9,extendedMax:9,technicalMax:9,extendedStabilityNotice:'按商品、人物和背景分别添加图片。'},
+      referenceVideos:{maxCount:1,maxTotalSeconds:45},referenceAudios:{maxCount:1,maxTotalSeconds:45,cannotBeOnlyReference:false},
+      maxReferenceFiles:11,sourceVideoRecommendedMaxSeconds:45,sourceUrl:'/api/video/models?surface=commerce-agent',
+      notes:['原片与成片分别按秒计费。原片每秒价格为成片的'+(prime?'60%':'100%')+'。','生成时使用原片开头片段，最长 45 秒。']},
+    durationPolicy:{singleRequestMaxSeconds:45,recommendedSegmentMaxSeconds:45,requiresOrchestrationAboveSeconds:45,
+      executionConnected:false,examples:[],note:'单次复刻支持 4–45 秒，时长不能超过原片。'}};
+}
+const PROFILE_SPECS:ReadonlyArray<ProfileSpec>=[
+  happyWanSpec('happywan'),happyWanSpec('happywan-prime'),
   {
     id:'benchmark-seedance-2-5',
-    label:'Seedance 2.5 · 对标复刻',
+    label:'Seedance 2.5',
     role:'benchmark',
     officialBoundary:{
       supportsSourceVideo:true,
@@ -121,13 +159,13 @@ const PROFILE_SPECS:ReadonlyArray<Omit<DepthCloneProfilePublic,'status'|'boundMo
     },
   },
   {
-    id:'seedance-2-0-fast',label:'Seedance 2.0 Fast · 高瑞',role:'alternative',
+    id:'seedance-2-0-fast',label:'Seedance 2.0 Fast',role:'alternative',
     officialBoundary:{supportsSourceVideo:true,outputSeconds:{min:4,max:15},referenceImages:{recommendedMin:1,recommendedMax:5,extendedMax:9,technicalMax:9,extendedStabilityNotice:'参考图按商品、人物和背景职责提交。'},notes:['该渠道支持源视频、参考图片与独立声音参考。'],sourceUrl:'/api/video/models?surface=commerce-agent'},
     durationPolicy:{singleRequestMaxSeconds:15,recommendedSegmentMaxSeconds:15,requiresOrchestrationAboveSeconds:15,executionConnected:false,examples:[],note:'单次生成支持 4–15 秒，超过原生长度请分段处理。'},
   },
   {
     id:'value-minimax-h3-ref2va',
-    label:'MiniMax H3 Ref2VA · 性价比',
+    label:'MiniMax H3 Ref2VA',
     role:'value',
     officialBoundary:{
       supportsSourceVideo:true,
@@ -173,13 +211,8 @@ function isGenerationReady(model:DepthCloneModelLike):boolean{
 }
 
 export function validateSourceVideoDimensions(profile:DepthCloneProfileId|null,width:number,height:number) {
-  if (profile !== 'seedance-2-0-fast') return;
-  const pixels = width * height;
-  const ratio = width / height;
-  if (!Number.isInteger(width) || !Number.isInteger(height) || Math.min(width,height) < 300 ||
-      Math.max(width,height) > 6000 || ratio < 0.4 || ratio > 2.5 || pixels < 407696 || pixels > 8295044) {
-    throw Error(`参考视频为 ${width}×${height}，不符合 Seedance 2.0 Fast 输入规格。请使用宽高均在 300–6000 像素、宽高比在 0.4–2.5、总像素在 407696–8295044 的视频，例如 1280×720。`);
-  }
+  const issue=depthSourceSizeIssue(profile,{width,height});
+  if (issue) throw Error(issue);
 }
 
 export function depthCloneProfilesForModels(models:ReadonlyArray<DepthCloneModelLike>):DepthCloneProfilePublic[]{

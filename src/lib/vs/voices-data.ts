@@ -8,6 +8,8 @@
 // - ICL_uranus_*_tob：声音复刻 2.0 预设角色音色（合成用 resource_id = seed-tts-2.0, model = seed-tts-2.0-expressive）
 // - en_*_uranus：多语种英文音色
 
+import { SEED_AUDIO_PRESET_ROWS } from './seed-audio-preset-rows';
+
 export interface VoiceData {
   speakerId: string;
   name: string;
@@ -19,12 +21,13 @@ export interface VoiceData {
   gender: string;
   resourceId?: string;   // 对应的 X-Api-Resource-Id（默认 seed-tts-2.0）
   supportsCommand?: boolean; // 是否支持指令遵循（context_texts）
+  ageBand?: string;
   specialTags?: string[];    // 特殊标签（抖音同款/豆包同款等）
   dialects?: string[];       // 支持的方言（仅 zh_female_vv_uranus_bigtts 支持）
 }
 
 // ============ 豆包语音合成 2.0 标准版（uranus）============
-export const OFFICIAL_VOICES: VoiceData[] = [
+const curatedVoices: VoiceData[] = [
   { speakerId: 'zh_female_shuangkuaisisi_uranus_bigtts', name: '爽快思思 2.0', description: '爽朗自然的女声', type: 'official', category: '热门推荐', tags: ['爽朗', '自然'], language: 'zh-cn', gender: 'female', supportsCommand: true },
   { speakerId: 'zh_male_shaonianzixin_uranus_bigtts', name: '少年梓辛 2.0', description: '清朗有活力的少年男声', type: 'official', category: '热门推荐', tags: ['少年', '清朗'], language: 'zh-cn', gender: 'male', supportsCommand: true },
   // ========== 通用场景 ==========
@@ -159,56 +162,81 @@ export const OFFICIAL_VOICES: VoiceData[] = [
   { speakerId: 'zh_male_xuanyijieshuo_uranus_bigtts', name: '悬疑解说 2.0', description: '悬疑解说有声阅读男声', type: 'official', category: '热门推荐', tags: ['悬疑', '解说', '有声'], language: 'zh-cn', gender: 'male', supportsCommand: true, specialTags: ['抖音同款', '豆包同款', '剪映同款'] },
   { speakerId: 'zh_female_shaoergushi_uranus_bigtts', name: '少儿故事 2.0', description: '少儿故事有声阅读女声', type: 'official', category: '影视解说', tags: ['少儿', '故事', '有声'], language: 'zh-cn', gender: 'female', supportsCommand: true },
 
-  // ========== 角色扮演 ICL 预设（resource_id = seed-icl-2.0）==========
-  { speakerId: 'ICL_uranus_zh_female_kefuwanjun_tob', name: '客服婉君 2.0', description: '客服婉君角色女声', type: 'official', category: '商业播报', tags: ['客服', '婉君', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_aojiaonvyou_tob', name: '傲娇女友 2.0', description: '傲娇女友角色女声', type: 'official', category: '短视频配音', tags: ['傲娇', '女友', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true, specialTags: ['豆包同款', '猫箱同款'] },
-  { speakerId: 'ICL_uranus_zh_female_aomanjiaosheng_tob', name: '傲慢娇声 2.0', description: '傲慢娇声角色女声', type: 'official', category: '短视频配音', tags: ['傲慢', '娇声', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true, specialTags: ['猫箱同款'] },
-  { speakerId: 'ICL_uranus_zh_female_xiemeinvwang_tob', name: '邪魅女王 2.0', description: '邪魅女王角色女声', type: 'official', category: '短视频配音', tags: ['邪魅', '女王', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_bingjiaojiejie_tob', name: '病娇姐姐 2.0', description: '病娇姐姐角色女声', type: 'official', category: '短视频配音', tags: ['病娇', '姐姐', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true, specialTags: ['豆包同款', '猫箱同款'] },
-  { speakerId: 'ICL_uranus_zh_female_bingjiaomengmei_tob', name: '病娇萌妹 2.0', description: '病娇萌妹角色女声', type: 'official', category: '短视频配音', tags: ['病娇', '萌妹', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true, specialTags: ['猫箱同款'] },
-  { speakerId: 'ICL_uranus_zh_female_chengshuwenrou_tob', name: '成熟温柔 2.0', description: '成熟温柔角色女声', type: 'official', category: '情感治愈', tags: ['成熟', '温柔', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true, specialTags: ['猫箱同款'] },
-  { speakerId: 'ICL_uranus_zh_female_chengshujiejie_tob', name: '成熟姐姐 2.0', description: '成熟姐姐角色女声', type: 'official', category: '商业播报', tags: ['成熟', '姐姐', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true, specialTags: ['豆包同款', '猫箱同款'] },
-  { speakerId: 'ICL_uranus_zh_female_chunzhenshaonv_tob', name: '纯真少女 2.0', description: '纯真少女角色女声', type: 'official', category: '短视频配音', tags: ['纯真', '少女', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true, specialTags: ['豆包同款'] },
-  { speakerId: 'ICL_uranus_zh_female_chunchenvsheng_tob', name: '纯澈女生 2.0', description: '纯澈女生角色女声', type: 'official', category: '短视频配音', tags: ['纯澈', '女生', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_wumeikeren_tob', name: '妩媚可人 2.0', description: '妩媚可人角色女声', type: 'official', category: '短视频配音', tags: ['妩媚', '可人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_guaiqiaokeer_tob', name: '乖巧可儿 2.0', description: '乖巧可儿客服女声', type: 'official', category: '商业播报', tags: ['乖巧', '可儿', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_heainainai_tob', name: '和蔼奶奶 2.0', description: '和蔼奶奶角色女声', type: 'official', category: '短视频配音', tags: ['奶奶', '和蔼', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_huopodiaoman_tob', name: '活泼刁蛮 2.0', description: '活泼刁蛮角色女声', type: 'official', category: '短视频配音', tags: ['活泼', '刁蛮', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true, specialTags: ['猫箱同款'] },
-  { speakerId: 'ICL_uranus_zh_female_huoponvhai_tob', name: '活泼女孩 2.0', description: '活泼女孩角色女声', type: 'official', category: '短视频配音', tags: ['活泼', '女孩', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_jiaohannvwang_tob', name: '娇憨女王 2.0', description: '娇憨女王角色女声', type: 'official', category: '短视频配音', tags: ['娇憨', '女王', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true, specialTags: ['猫箱同款'] },
-  { speakerId: 'ICL_uranus_zh_female_jiaoruoluoli_tob', name: '娇弱萝莉 2.0', description: '娇弱萝莉角色女声', type: 'official', category: '短视频配音', tags: ['娇弱', '萝莉', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true, specialTags: ['猫箱同款'] },
-  { speakerId: 'ICL_uranus_zh_female_jiaxiaozi_tob', name: '假小子 2.0', description: '假小子角色女声', type: 'official', category: '角色动漫', tags: ['假小子', '角色', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true, specialTags: ['豆包同款', '猫箱同款'] },
+  // ========== 公开角色预设（ICL_ 是音色名的一部分，合成资源为 seed-tts-2.0）==========
+  { speakerId: 'ICL_uranus_zh_female_kefuwanjun_tob', name: '客服婉君 2.0', description: '客服婉君角色女声', type: 'official', category: '商业播报', tags: ['客服', '婉君', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_aojiaonvyou_tob', name: '傲娇女友 2.0', description: '傲娇女友角色女声', type: 'official', category: '短视频配音', tags: ['傲娇', '女友', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true, specialTags: ['豆包同款', '猫箱同款'] },
+  { speakerId: 'ICL_uranus_zh_female_aomanjiaosheng_tob', name: '傲慢娇声 2.0', description: '傲慢娇声角色女声', type: 'official', category: '短视频配音', tags: ['傲慢', '娇声', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true, specialTags: ['猫箱同款'] },
+  { speakerId: 'ICL_uranus_zh_female_xiemeinvwang_tob', name: '邪魅女王 2.0', description: '邪魅女王角色女声', type: 'official', category: '短视频配音', tags: ['邪魅', '女王', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_bingjiaojiejie_tob', name: '病娇姐姐 2.0', description: '病娇姐姐角色女声', type: 'official', category: '短视频配音', tags: ['病娇', '姐姐', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true, specialTags: ['豆包同款', '猫箱同款'] },
+  { speakerId: 'ICL_uranus_zh_female_bingjiaomengmei_tob', name: '病娇萌妹 2.0', description: '病娇萌妹角色女声', type: 'official', category: '短视频配音', tags: ['病娇', '萌妹', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true, specialTags: ['猫箱同款'] },
+  { speakerId: 'ICL_uranus_zh_female_chengshuwenrou_tob', name: '成熟温柔 2.0', description: '成熟温柔角色女声', type: 'official', category: '情感治愈', tags: ['成熟', '温柔', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true, specialTags: ['猫箱同款'] },
+  { speakerId: 'ICL_uranus_zh_female_chengshujiejie_tob', name: '成熟姐姐 2.0', description: '成熟姐姐角色女声', type: 'official', category: '商业播报', tags: ['成熟', '姐姐', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true, specialTags: ['豆包同款', '猫箱同款'] },
+  { speakerId: 'ICL_uranus_zh_female_chunzhenshaonv_tob', name: '纯真少女 2.0', description: '纯真少女角色女声', type: 'official', category: '短视频配音', tags: ['纯真', '少女', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true, specialTags: ['豆包同款'] },
+  { speakerId: 'ICL_uranus_zh_female_chunchenvsheng_tob', name: '纯澈女生 2.0', description: '纯澈女生角色女声', type: 'official', category: '短视频配音', tags: ['纯澈', '女生', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_wumeikeren_tob', name: '妩媚可人 2.0', description: '妩媚可人角色女声', type: 'official', category: '短视频配音', tags: ['妩媚', '可人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_guaiqiaokeer_tob', name: '乖巧可儿 2.0', description: '乖巧可儿客服女声', type: 'official', category: '商业播报', tags: ['乖巧', '可儿', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_heainainai_tob', name: '和蔼奶奶 2.0', description: '和蔼奶奶角色女声', type: 'official', category: '短视频配音', tags: ['奶奶', '和蔼', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_huopodiaoman_tob', name: '活泼刁蛮 2.0', description: '活泼刁蛮角色女声', type: 'official', category: '短视频配音', tags: ['活泼', '刁蛮', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true, specialTags: ['猫箱同款'] },
+  { speakerId: 'ICL_uranus_zh_female_huoponvhai_tob', name: '活泼女孩 2.0', description: '活泼女孩角色女声', type: 'official', category: '短视频配音', tags: ['活泼', '女孩', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_jiaohannvwang_tob', name: '娇憨女王 2.0', description: '娇憨女王角色女声', type: 'official', category: '短视频配音', tags: ['娇憨', '女王', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true, specialTags: ['猫箱同款'] },
+  { speakerId: 'ICL_uranus_zh_female_jiaoruoluoli_tob', name: '娇弱萝莉 2.0', description: '娇弱萝莉角色女声', type: 'official', category: '短视频配音', tags: ['娇弱', '萝莉', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true, specialTags: ['猫箱同款'] },
+  { speakerId: 'ICL_uranus_zh_female_jiaxiaozi_tob', name: '假小子 2.0', description: '假小子角色女声', type: 'official', category: '角色动漫', tags: ['假小子', '角色', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true, specialTags: ['豆包同款', '猫箱同款'] },
 
   // ========== 模拟真人 · 情感级音色（ICL 接近真人）==========
-  { speakerId: 'ICL_uranus_zh_female_wenrounvshen_tob', name: '温柔女神 2.0', description: '温柔女神，接近真人', type: 'official', category: '模拟真人', tags: ['温柔', '女神', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_zhixinjiejie_tob', name: '知心姐姐 2.0', description: '知心姐姐，接近真人', type: 'official', category: '模拟真人', tags: ['知心', '姐姐', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_yuanqitianmei_tob', name: '元气甜妹 2.0', description: '元气甜妹，接近真人', type: 'official', category: '模拟真人', tags: ['元气', '甜妹', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_bingruoshaonv_tob', name: '病弱少女 2.0', description: '病弱少女，接近真人', type: 'official', category: '模拟真人', tags: ['病弱', '少女', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_jinglingxiangdao_tob', name: '精灵向导 2.0', description: '精灵向导，接近真人', type: 'official', category: '模拟真人', tags: ['精灵', '向导', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_tianmeijiaoqiao_tob', name: '甜美娇俏 2.0', description: '甜美娇俏，接近真人', type: 'official', category: '模拟真人', tags: ['甜美', '娇俏', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_qinglenggaoya_tob', name: '清冷高雅 2.0', description: '清冷高雅，接近真人', type: 'official', category: '模拟真人', tags: ['清冷', '高雅', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_xingganmeihuo_tob', name: '性感魅惑 2.0', description: '性感魅惑，接近真人', type: 'official', category: '模拟真人', tags: ['性感', '魅惑', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_qingxinshaonv_tob', name: '倾心少女 2.0', description: '倾心少女，接近真人', type: 'official', category: '模拟真人', tags: ['倾心', '少女', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_rouguhunshi_tob', name: '柔骨魂师 2.0', description: '柔骨魂师，接近真人', type: 'official', category: '模拟真人', tags: ['柔骨', '魂师', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_ruanmengtuanzi_tob', name: '软萌团子 2.0', description: '软萌团子，接近真人', type: 'official', category: '模拟真人', tags: ['软萌', '团子', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_tianmeihuopo_tob', name: '甜美活泼 2.0', description: '甜美活泼，接近真人', type: 'official', category: '模拟真人', tags: ['甜美', '活泼', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_tiaopigongzhu_tob', name: '调皮公主 2.0', description: '调皮公主，接近真人', type: 'official', category: '模拟真人', tags: ['调皮', '公主', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_xiemeiyujie_tob', name: '邪魅御姐 2.0', description: '邪魅御姐，接近真人', type: 'official', category: '模拟真人', tags: ['邪魅', '御姐', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_linjuayi_tob', name: '邻居阿姨 2.0', description: '邻居阿姨，接近真人', type: 'official', category: '模拟真人', tags: ['邻居', '阿姨', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_kailangtingting_tob', name: '开朗婷婷 2.0', description: '开朗婷婷，接近真人', type: 'official', category: '模拟真人', tags: ['开朗', '婷婷', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_kaixinxiaohong_tob', name: '开心小鸿 2.0', description: '开心小鸿，接近真人', type: 'official', category: '模拟真人', tags: ['开心', '小鸿', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_lingdongxinxin_tob', name: '灵动欣欣 2.0', description: '灵动欣欣，接近真人', type: 'official', category: '模拟真人', tags: ['灵动', '欣欣', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_lixingyuanzi_tob', name: '理性圆子 2.0', description: '理性圆子，接近真人', type: 'official', category: '模拟真人', tags: ['理性', '圆子', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_nuanxinqianqian_tob', name: '暖心茜茜 2.0', description: '暖心茜茜，接近真人', type: 'official', category: '模拟真人', tags: ['暖心', '茜茜', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_qingtianmeimei_tob', name: '清甜莓莓 2.0', description: '清甜莓莓，接近真人', type: 'official', category: '模拟真人', tags: ['清甜', '莓莓', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_qingtiantaotao_tob', name: '清甜桃桃 2.0', description: '清甜桃桃，接近真人', type: 'official', category: '模拟真人', tags: ['清甜', '桃桃', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_qingxixiaoxue_tob', name: '清晰小雪 2.0', description: '清晰小雪，接近真人', type: 'official', category: '模拟真人', tags: ['清晰', '小雪', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_ruanmengtangtang_tob', name: '软萌糖糖 2.0', description: '软萌糖糖，接近真人', type: 'official', category: '模拟真人', tags: ['软萌', '糖糖', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_tianmeixiaoju_tob', name: '甜美小橘 2.0', description: '甜美小橘，接近真人', type: 'official', category: '模拟真人', tags: ['甜美', '小橘', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
-  { speakerId: 'ICL_uranus_zh_female_tianmeixiaoyu_tob', name: '甜美小雨 2.0', description: '甜美小雨，接近真人', type: 'official', category: '模拟真人', tags: ['甜美', '小雨', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-icl-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_wenrounvshen_tob', name: '温柔女神 2.0', description: '温柔女神，接近真人', type: 'official', category: '模拟真人', tags: ['温柔', '女神', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_zhixinjiejie_tob', name: '知心姐姐 2.0', description: '知心姐姐，接近真人', type: 'official', category: '模拟真人', tags: ['知心', '姐姐', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_yuanqitianmei_tob', name: '元气甜妹 2.0', description: '元气甜妹，接近真人', type: 'official', category: '模拟真人', tags: ['元气', '甜妹', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_bingruoshaonv_tob', name: '病弱少女 2.0', description: '病弱少女，接近真人', type: 'official', category: '模拟真人', tags: ['病弱', '少女', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_jinglingxiangdao_tob', name: '精灵向导 2.0', description: '精灵向导，接近真人', type: 'official', category: '模拟真人', tags: ['精灵', '向导', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_tianmeijiaoqiao_tob', name: '甜美娇俏 2.0', description: '甜美娇俏，接近真人', type: 'official', category: '模拟真人', tags: ['甜美', '娇俏', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_qinglenggaoya_tob', name: '清冷高雅 2.0', description: '清冷高雅，接近真人', type: 'official', category: '模拟真人', tags: ['清冷', '高雅', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_xingganmeihuo_tob', name: '性感魅惑 2.0', description: '性感魅惑，接近真人', type: 'official', category: '模拟真人', tags: ['性感', '魅惑', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_qingxinshaonv_tob', name: '倾心少女 2.0', description: '倾心少女，接近真人', type: 'official', category: '模拟真人', tags: ['倾心', '少女', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_rouguhunshi_tob', name: '柔骨魂师 2.0', description: '柔骨魂师，接近真人', type: 'official', category: '模拟真人', tags: ['柔骨', '魂师', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_ruanmengtuanzi_tob', name: '软萌团子 2.0', description: '软萌团子，接近真人', type: 'official', category: '模拟真人', tags: ['软萌', '团子', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_tianmeihuopo_tob', name: '甜美活泼 2.0', description: '甜美活泼，接近真人', type: 'official', category: '模拟真人', tags: ['甜美', '活泼', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_tiaopigongzhu_tob', name: '调皮公主 2.0', description: '调皮公主，接近真人', type: 'official', category: '模拟真人', tags: ['调皮', '公主', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_xiemeiyujie_tob', name: '邪魅御姐 2.0', description: '邪魅御姐，接近真人', type: 'official', category: '模拟真人', tags: ['邪魅', '御姐', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_linjuayi_tob', name: '邻居阿姨 2.0', description: '邻居阿姨，接近真人', type: 'official', category: '模拟真人', tags: ['邻居', '阿姨', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_kailangtingting_tob', name: '开朗婷婷 2.0', description: '开朗婷婷，接近真人', type: 'official', category: '模拟真人', tags: ['开朗', '婷婷', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_kaixinxiaohong_tob', name: '开心小鸿 2.0', description: '开心小鸿，接近真人', type: 'official', category: '模拟真人', tags: ['开心', '小鸿', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_lingdongxinxin_tob', name: '灵动欣欣 2.0', description: '灵动欣欣，接近真人', type: 'official', category: '模拟真人', tags: ['灵动', '欣欣', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_lixingyuanzi_tob', name: '理性圆子 2.0', description: '理性圆子，接近真人', type: 'official', category: '模拟真人', tags: ['理性', '圆子', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_nuanxinqianqian_tob', name: '暖心茜茜 2.0', description: '暖心茜茜，接近真人', type: 'official', category: '模拟真人', tags: ['暖心', '茜茜', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_qingtianmeimei_tob', name: '清甜莓莓 2.0', description: '清甜莓莓，接近真人', type: 'official', category: '模拟真人', tags: ['清甜', '莓莓', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_qingtiantaotao_tob', name: '清甜桃桃 2.0', description: '清甜桃桃，接近真人', type: 'official', category: '模拟真人', tags: ['清甜', '桃桃', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_qingxixiaoxue_tob', name: '清晰小雪 2.0', description: '清晰小雪，接近真人', type: 'official', category: '模拟真人', tags: ['清晰', '小雪', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_ruanmengtangtang_tob', name: '软萌糖糖 2.0', description: '软萌糖糖，接近真人', type: 'official', category: '模拟真人', tags: ['软萌', '糖糖', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_tianmeixiaoju_tob', name: '甜美小橘 2.0', description: '甜美小橘，接近真人', type: 'official', category: '模拟真人', tags: ['甜美', '小橘', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
+  { speakerId: 'ICL_uranus_zh_female_tianmeixiaoyu_tob', name: '甜美小雨 2.0', description: '甜美小雨，接近真人', type: 'official', category: '模拟真人', tags: ['甜美', '小雨', '接近真人', 'ICL'], language: 'zh-cn', gender: 'female', resourceId: 'seed-tts-2.0', supportsCommand: true },
 ];
 
 // ============ 场景分类 ============
+const presetLocales: Readonly<Record<string, string>> = {
+  zh: 'zh-cn', en: 'en-us', pt: 'pt-br', mx: 'es-mx', es: 'es-es', ja: 'ja-jp', ko: 'ko-kr',
+  de: 'de-de', fr: 'fr-fr', it: 'it-it', ru: 'ru-ru', ar: 'ar', id: 'id-id', th: 'th-th',
+  vi: 'vi-vn', ms: 'ms-my', tl: 'fil-ph',
+};
+
+function publicVoices() {
+  const byId = new Map(curatedVoices.map(voice => [voice.speakerId, voice]));
+  for (const [speakerId, name, label, scene, age] of SEED_AUDIO_PRESET_ROWS) {
+    const existing = byId.get(speakerId);
+    const [lang, gender] = speakerId.replace(/^ICL_uranus_/u, '').split('_', 2);
+    const language = label === '英式英语' ? 'en-gb' : presetLocales[lang];
+    const style = label.replace(/^语种：/u, '');
+    byId.set(speakerId, {
+      ...existing, speakerId, name, language, gender, ageBand: age, type: 'official', resourceId: 'seed-tts-2.0',
+      category: existing?.category || scene,
+      description: existing?.description || [style, scene].join(' · '),
+      tags: [...new Set([...(existing?.tags || []), style, scene, '即梦同款'])],
+    });
+  }
+  return byId;
+}
+const publicById = publicVoices();
+export const OFFICIAL_VOICES: VoiceData[] = [...publicById.values()];
+
 export const CATEGORIES = ['模拟真人', '热门推荐', '影视解说', '角色动漫', '情感治愈', '短视频配音', '商业播报'];
 
 export const CATEGORY_GROUPS: Record<string, { label: string; icon: string }> = {
@@ -223,12 +251,12 @@ export const CATEGORY_GROUPS: Record<string, { label: string; icon: string }> = 
 
 // ============ 资源 ID（X-Api-Resource-Id）枚举 ============
 // 注意：所有 TTS 合成（含 ICL 预设角色）统一用 seed-tts-2.0
-// seed-icl-2.0 仅用于声音复刻/声音设计接口，不用于语音合成
+// seed-icl-2.0 用于复刻、设计及相应个人授权音色。
 export const RESOURCE_IDS = [
   { value: 'seed-tts-2.0', label: '语音合成 2.0（所有音色统一使用）' },
   { value: 'seed-tts-1.0', label: '语音合成 1.0（旧版音色）' },
   { value: 'seed-tts-1.0-concurr', label: '语音合成 1.0 并发版' },
-  { value: 'seed-icl-2.0', label: '声音复刻 2.0（仅克隆/设计接口）' },
+  { value: 'seed-icl-2.0', label: '声音复刻 2.0（个人授权音色）' },
   { value: 'seed-icl-1.0', label: '声音复刻 1.0' },
   { value: 'seed-icl-1.0-concurr', label: '声音复刻 1.0 并发版' },
 ] as const;
@@ -320,19 +348,25 @@ export const AUDIO_FORMATS = [
 export const SAMPLE_RATES = [8000, 16000, 22050, 24000, 32000, 44100, 48000] as const;
 
 // ============ 明确语种 explicit_language ============
-export const EXPLICIT_LANGUAGES = [
-  { value: '', label: '不指定（默认中英混）' },
-  { value: 'zh-cn', label: '中文（中英混）' },
-  { value: 'en', label: '仅英文' },
-  { value: 'ja', label: '仅日文' },
-  { value: 'es-mx', label: '仅墨西哥西班牙语' },
-  { value: 'id', label: '仅印尼语' },
-  { value: 'pt-br', label: '仅巴西葡萄牙语' },
-  { value: 'ko', label: '仅韩语（仅 ICL 2.0 model_type=5）' },
-  { value: 'de', label: '仅德语（仅 DIT 复刻）' },
-  { value: 'fr', label: '仅法语（仅 DIT 复刻）' },
-  { value: 'crosslingual', label: '多语种前端（ICL 1.0）' },
+// https://docs.volcengine.com/docs/doubao-voice/unidirectional-streaming-text-to-speech-http?lang=zh
+const baseLanguages = [
+  ['zh-cn','中文（支持中英混读）'], ['en','英语'], ['ja','日语'], ['es-mx','西班牙语（墨西哥）'],
+  ['id','印尼语'], ['pt-br','葡萄牙语（巴西）'], ['pt','葡萄牙语（葡萄牙）'], ['ko','韩语'], ['it','意大利语'],
+  ['de','德语'], ['fr','法语'], ['th','泰语'], ['vi','越南语'], ['ru','俄语'], ['fil','菲律宾语'],
+  ['ms','马来语'], ['ar','阿拉伯语'], ['pl','波兰语'], ['tr','土耳其语'], ['sv','瑞典语'],
 ] as const;
+const extendedLanguages = [
+  ['nl','荷兰语'], ['no','挪威语'], ['uk','乌克兰语'], ['fi','芬兰语'], ['da','丹麦语'], ['cs','捷克语'],
+  ['hu','匈牙利语'], ['el','希腊语'], ['ro','罗马尼亚语'], ['hi','印地语'], ['es-es','西班牙语（西班牙）'],
+] as const;
+export const EXPLICIT_LANGUAGES = [...baseLanguages,...extendedLanguages].map(([value,label])=>({value,label}));
+export function tts2LanguagesFor(speakers: string[]) {
+  const allowAll = speakers.length > 0 && speakers.every(id=>/^zh_.+_uranus_bigtts$/.test(id));
+  return allowAll ? EXPLICIT_LANGUAGES : EXPLICIT_LANGUAGES.slice(0,baseLanguages.length);
+}
+export function tts2SupportsSubtitles(language: string) {
+  return ['','auto','zh-cn','en'].includes(language);
+}
 
 // ============ 明确方言 explicit_dialect（仅 zh_female_vv_uranus_bigtts 支持）============
 export const EXPLICIT_DIALECTS = [
@@ -368,14 +402,14 @@ export function getVoicesByCategory(voices: VoiceData[], category: string): Voic
 
 // 根据 speakerId 查找音色数据
 export function findVoiceBySpeakerId(speakerId: string): VoiceData | undefined {
-  return OFFICIAL_VOICES.find(v => v.speakerId === speakerId);
+  return publicById.get(speakerId);
 }
 
 // 根据音色ID获取对应的 resource_id（X-Api-Resource-Id 请求头）
 // 实测结论（2026-07-26）：
 //   - 合成接口统一使用 seed-tts-2.0 作为 X-Api-Resource-Id
 //   - seed-tts-2.0-standard 作为 resource_id 未授权（45000030）
-//   - seed-icl-2.0 仅用于训练接口(voice_clone/voice_design)，合成时与 speaker 不匹配（55000000）
+//   - 公开预设误用复刻资源 seed-icl-2.0 时可能返回 55000000。
 export function getResourceIdBySpeaker(_speakerId: string): string {
   return 'seed-tts-2.0';
 }
@@ -385,8 +419,8 @@ export function getResourceIdBySpeaker(_speakerId: string): string {
 //   - seed-tts-2.0 不是有效的 model 值（45000001 InvalidModel）
 //   - seed-tts-2.0-expressive：uranus/ICL 音色可用，saturn 音色也可用
 //   - seed-tts-2.0-standard：saturn 音色可用，uranus 音色报 not granted
-//   - seed-icl-2.0：ICL 音色可用（搭配 resourceId=seed-icl-2.0）
-// 策略：默认用 expressive，调用方在 not granted 时降级到 standard
+//   - 个人复刻音色沿用授权记录指定的模型，公开预设使用 expressive。
+// 付费请求冻结报价模型，不在提交后切换产品。
 export function getDefaultModelBySpeaker(_speakerId: string): string {
   return 'seed-tts-2.0-expressive';
 }

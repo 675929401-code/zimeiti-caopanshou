@@ -1,4 +1,5 @@
 import { parseGeneratedImageReferenceUri } from "@/lib/generated-image-reference";
+import { storyboardVideoSource, type StoryboardVideoSource } from "./storyboard-video-source";
 
 const DRAFT_VERSION = 1;
 export const VIDEO_PAGE_DRAFT_MAX_CARDS = 40;
@@ -7,6 +8,7 @@ const MAX_URLS = 12;
 
 export interface VideoPageDraftCard {
   localId: number;
+  storyboardSource?: StoryboardVideoSource;
   prompt?: string;
   negativePrompt?: string;
   durationSeconds?: number | null;
@@ -57,8 +59,10 @@ function normalize(value: unknown): VideoPageDraftCard | null {
     || (!clientRequestId && ["pending", "queued", "processing", "generating", "finalizing", "billing_pending", "completed"].includes(String(row.status)))) return null;
   const localId = Number(row.localId);
   if (!Number.isSafeInteger(localId) || localId < 1) return null;
+  const source = storyboardVideoSource(row.storyboardSource);
   return {
     localId,
+    ...(source ? { storyboardSource: source } : {}),
     ...(clientRequestId && clientRequestFingerprint ? {
       status: "failed" as const,
       clientRequestId,

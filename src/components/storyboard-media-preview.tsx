@@ -8,6 +8,9 @@ import { requestVideoAccessUrl } from "@/lib/storyboard-video-access";
 
 export type PreviewMedia = {
   url: string;
+  printUrl?: string;
+  order?: number;
+  hasCaptions?: boolean;
   type: "image" | "video";
   poster?: string;
   taskId?: string;
@@ -159,6 +162,10 @@ const PREVIEW_ZOOM_STEP = 0.1;
 
 export function MediaLightbox({ media, onClose }: { media: PreviewMedia; onClose: () => void }) {
   const [zoom, setZoom] = useState(1);
+  const [original, setOriginal] = useState(false);
+  const [pixels, setPixels] = useState(false);
+  const [size, setSize] = useState("");
+  const displayUrl = !original && media.printUrl ? media.printUrl : media.url;
   const [isFullscreen, setIsFullscreen] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -175,7 +182,7 @@ export function MediaLightbox({ media, onClose }: { media: PreviewMedia; onClose
     onCloseRef.current();
   }, []);
 
-  useEffect(() => { setZoom(1); }, [media.url]);
+  useEffect(() => { setZoom(1); setPixels(false); setOriginal(false); setSize(""); }, [media.url]);
 
   useEffect(() => {
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -209,16 +216,27 @@ export function MediaLightbox({ media, onClose }: { media: PreviewMedia; onClose
     aria-label={media.type === "video" ? "视频放大预览" : "故事板图片放大预览"}
     onMouseDown={(event) => event.target === event.currentTarget && close()}>
     <div className="sbw-lightbox-toolbar" role="toolbar" aria-label="媒体预览工具栏">
+      {media.type === "image" && <>
+        <span className="sbw-original-size">{size}</span>
+        {media.printUrl ? <>
+          <button type="button" className="sbw-preview-mode" onClick={() => setOriginal(value => !value)}>{original ? "查看排版" : "查看原图"}</button>
+          <a className="sbw-preview-mode" href={media.printUrl} download={`分镜${media.order || ""}-统一排版.png`}>下载排版图</a>
+        </> : media.hasCaptions && <span className="sbw-original-size">原图</span>}
+        <button type="button" className="sbw-preview-mode" aria-pressed={pixels}
+          onClick={() => { setZoom(1); setPixels(value => !value); }}>{pixels ? "适应窗口" : "原始像素"}</button>
+      </>}
       <button type="button" aria-label="缩小预览" title="缩小 10%" disabled={zoom <= PREVIEW_ZOOM_MIN} onClick={() => updateZoom(-PREVIEW_ZOOM_STEP)}><ZoomOut /></button>
-      <output aria-live="polite" aria-label="当前缩放比例">{Math.round(zoom * 100)}%</output>
+      <output aria-live="polite" aria-label="当前缩放比例">{media.type === "image" && !pixels ? "适应 " : ""}{Math.round(zoom * 100)}%</output>
       <button type="button" aria-label="放大预览" title="放大 10%" disabled={zoom >= PREVIEW_ZOOM_MAX} onClick={() => updateZoom(PREVIEW_ZOOM_STEP)}><ZoomIn /></button>
       <button type="button" aria-label={isFullscreen ? "退出全屏" : "进入全屏"} title={isFullscreen ? "退出全屏" : "进入全屏"} onClick={() => void toggleFullscreen().catch(() => undefined)}><Maximize2 /></button>
       <button ref={closeButtonRef} type="button" aria-label="关闭预览" title="关闭预览（Esc）" onClick={close}><X /></button>
     </div>
-    <div className="sbw-lightbox-stage" onMouseDown={(event) => event.target === event.currentTarget && close()}>
+    <div className="sbw-lightbox-stage" data-pixels={pixels || undefined} onMouseDown={(event) => event.target === event.currentTarget && close()}>
       {media.type === "video"
         ? <VideoPreview {...media} autoPlay style={{ transform: `scale(${zoom})` }} />
-        : <img src={media.url} alt="故事板原图预览" style={{ transform: `scale(${zoom})` }} />}
+        : <img src={displayUrl} alt={displayUrl === media.url ? "故事板原图预览" : "故事板统一排版预览"}
+            onLoad={event => setSize(event.currentTarget.naturalWidth + " × " + event.currentTarget.naturalHeight)}
+            style={pixels ? { zoom } : { transform: `scale(${zoom})` }} />}
     </div>
   </div>, document.body);
 }

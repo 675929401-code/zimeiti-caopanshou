@@ -20,10 +20,11 @@ import { useApp } from "@/contexts/app-context";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { resolveAgentAvatarUrl } from "@/lib/utils";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
-import { Bot, Copy, Check, RotateCw, Sparkles, Search, Brain, Maximize2, Minimize2, ChevronDown, ChevronUp, ChevronRight, ClipboardCopy, Home, Film, X, ImagePlus, Palette, Save, Type, AlignLeft, AlignCenter, AlignJustify, Minus, Tag, Loader2, CheckCircle2, Volume2, VolumeX, Trash2, Pencil } from "lucide-react";
+import { Bot, Copy, Check, RotateCw, Sparkles, Search, Brain, Maximize2, Minimize2, ArrowDown, ChevronUp, ChevronRight, ClipboardCopy, Home, Film, X, ImagePlus, Palette, Save, Type, AlignLeft, AlignCenter, AlignJustify, Minus, Tag, Loader2, CheckCircle2, Volume2, VolumeX, Trash2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { cn, extractPureText, copyToClipboard } from "@/lib/utils";
 import scrollBehavior from "./chat/chat-scroll-behavior.module.css";
+import { attachTranscriptFollow } from "./chat/transcript-follow";
 
 // Extracted sub-components
 import { MessageContent, StreamingContentWrapper } from "./chat/message-content";
@@ -32,10 +33,12 @@ import { MessageBubble, inferAgentInstruction } from "./chat/message-item";
 import { ChatErrorBoundary } from "./chat/chat-error-boundary";
 import { ChatModelSwitcher } from "./chat/chat-model-switcher";
 import { useChatModelSelection } from "@/hooks/use-chat-model-selection";
+import { useChatThinking } from "@/hooks/use-chat-thinking";
 import { canSelectPublicChatModel } from "@/lib/chat-model-switching-policy";
 import { extractAllStructuredPrompts } from "./chat/message-content";
 import { NavButton } from "@/components/sub-page-header";
 import React, { useState, useRef, useEffect, useMemo, useCallback, useSyncExternalStore } from "react";
+import { useComposerDraft } from "@/contexts/composer-drafts";
 import { useRouter } from "next/navigation";
 import type { Message } from "@/types/coze";
 import { fuzzyMatch } from "@/lib/pinyin";
@@ -55,8 +58,7 @@ import { BusinessIpFlow } from "@/components/chat/business-ip-flow";
 import { chatContinuationText } from "@/lib/chat-regeneration-policy";
 
 const VIDEO_TASK_ORDER_CONTEXT_RE = /(?:\u65b9\u6848|\u5206\u6bb5|\u6bb5\u843d|\u56fe\u7247|\u56fe\u50cf|\u4efb\u52a1|\u5361\u7247|\u7b2c|\u955c\u5934|\u5206\u955c|task|part|segment|section|scene|shot)\s*[\[\u3010\uff08(]?\s*(?:\d{1,2}|[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341])/i;
-const CHAT_SCROLL_LATEST_THRESHOLD_PX = 80;
-const CHAT_OUTCOME_UNKNOWN_RE = /上游返回 503|(?:最终结果|结果|终态).{0,12}(?:暂未确认|不明)|避免重复发送|禁止重复提交|RECONCILIATION_REQUIRED|RESULT_UNKNOWN/iu;
+const CHAT_OUTCOME_UNKNOWN_RE = /已停止接收|上游返回 503|(?:最终结果|结果|终态).{0,12}(?:暂未确认|不明)|避免重复发送|禁止重复提交|RECONCILIATION_REQUIRED|RESULT_UNKNOWN/iu;
 
 // Scrolling should only update the small latest-message control, not re-render
 // the entire transcript (whose message actions intentionally use live closures).
@@ -79,32 +81,48 @@ function createLatestButtonStore() {
 
 type LatestButtonStore = ReturnType<typeof createLatestButtonStore>;
 
-function ScrollToLatestControl({ store, hasMessages, isStreaming, widthClass, onResume }: {
+function ScrollToLatestControl({ store, hasMessages, isStreaming: receiving, backgroundRunning, widthClass, onResume }: {
   store: LatestButtonStore;
   hasMessages: boolean;
   isStreaming: boolean;
+  backgroundRunning: boolean;
   widthClass: string;
   onResume: () => void;
 }) {
   const visible = useSyncExternalStore(store.subscribe, store.getSnapshot, () => false);
-  if (!visible || !hasMessages) return null;
+  const isStreaming = receiving || backgroundRunning;
+  const showButton = visible && hasMessages;
+  if (!showButton && !isStreaming) return null;
+
+  // Activity follows the request. The arrow follows reading position. Both
+  // share the composer's center line, even as the transcript and draft grow.
+  const activity = (
+    <span className="chat-latest-dots" aria-hidden="true" data-testid="chat-streaming-latest-indicator">
+      <span className="chat-latest-dot" />
+      <span className="chat-latest-dot" />
+      <span className="chat-latest-dot" />
+    </span>
+  );
   return (
     <div className={`chat-latest-rail chat-shared-rail pointer-events-none absolute inset-x-0 bottom-full z-40 ${widthClass} mx-auto`}>
-      <button
-        type="button"
-        onClick={onResume}
-        className={cn("chat-latest-jump pointer-events-auto absolute z-40 inline-flex items-center justify-center", isStreaming && "is-streaming")}
-        aria-label={isStreaming ? "有新内容，回到最新消息" : "回到最新消息"}
-        title={isStreaming ? "正在生成新内容，回到最新消息" : "回到最新消息"}
-        data-testid="chat-scroll-to-latest"
-      >
-        <span className="chat-latest-dots" aria-hidden="true" data-testid="chat-streaming-latest-indicator">
-          <span className="chat-latest-dot" />
-          <span className="chat-latest-dot" />
-          <span className="chat-latest-dot" />
-        </span>
-        <ChevronDown className="chat-latest-arrow" aria-hidden="true" data-testid="chat-latest-arrow" />
-      </button>
+      {showButton ? (
+        <button
+          type="button"
+          onClick={onResume}
+          className={cn(scrollBehavior.jump, "chat-latest-jump pointer-events-auto absolute z-40 inline-flex items-center justify-center", isStreaming && "is-streaming")}
+          aria-label={isStreaming ? "回到最新消息并跟随输出" : "回到最新消息"}
+          title={backgroundRunning ? "回到最新消息，等待后台回复" : receiving ? "回到最新消息并跟随输出" : "回到最新消息"}
+          data-testid="chat-scroll-to-latest"
+        >
+          <ArrowDown className="chat-latest-arrow" strokeWidth={2} aria-hidden="true" data-testid="chat-latest-arrow" />
+          {activity}
+        </button>
+      ) : (
+        <div className="chat-latest-busy">
+          {receiving && <span role="status" className="sr-only">正在生成回复</span>}
+          {activity}
+        </div>
+      )}
     </div>
   );
 }
@@ -124,9 +142,10 @@ function findNearestVideoTaskOrderContext(text: string): string {
 
 export function ChatView() {
   const { state, sendMessage, abortCurrentStream, isConvStreaming, dispatch, setPendingPresetMessage, deleteMessage,
-    checkConversationReply, recoveredReplyStatus } = useApp();
+    checkConversationReply, recoveredReplyStatus, composerDraftsRef } = useApp();
   const activeReplyId = state.activeConversationId;
   const locallyStreaming = !!activeReplyId && isConvStreaming(activeReplyId);
+  const backgroundRunning = !locallyStreaming && recoveredReplyStatus === "running";
   useEffect(() => {
     if (!activeReplyId || locallyStreaming || (recoveredReplyStatus !== "running" && recoveredReplyStatus !== "unavailable")) return;
     let cancelled = false;
@@ -141,16 +160,11 @@ export function ChatView() {
   const router = useRouter();
   const isAdmin = state.auth.user?.role === "admin";
   const canSwitchAssistant = isAdmin;
-  const [inputValue, setInputValue] = useState("");
+  const { inputValue, setInputValue, pendingImages, setPendingImages, editingMessageId, setEditingMessageId } =
+    useComposerDraft(composerDraftsRef, activeReplyId);
   const composingRef = useRef(false);
   const [showMentionDropdown, setShowMentionDropdown] = useState(false);
   const [mentionSearch, setMentionSearch] = useState("");
-  // 改写：记录被替换的用户消息；发送成功后由 sendMessage 截断旧分支并换上新内容
-  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
-  useEffect(() => {
-    setEditingMessageId(null);
-  }, [state.activeConversationId]);
-
   // @mention 临时提示：发送@消息后短暂显示；本次只做一次性转发，不接管后续对话
   const [mentionTip, setMentionTip] = useState<{ agentName: string; agentId: string; agentIconUrl: string } | null>(null);
 
@@ -383,39 +397,14 @@ export function ChatView() {
     return () => document.removeEventListener('click', handleClick);
   }, []);
 
-  const [pendingImages, setPendingImages] = useState<{ key: string; url: string; name: string }[]>([]);
-  type ComposerDraft = {
-    text: string;
-    images: { key: string; url: string; name: string }[];
-    editingMessageId: string | null;
-  };
-  const composerDraftsRef = useRef(new Map<string, ComposerDraft>());
-  const composerScopeKey = `${state.auth.user?.id || "anonymous"}:${state.activeConversationId || "none"}:${state.auth.token || ""}`;
-  const composerScopeRef = useRef(composerScopeKey);
-  const composerSnapshotRef = useRef<ComposerDraft>({ text: inputValue, images: [], editingMessageId: null });
-  const pendingImageScopeRef = useRef({ key: composerScopeKey });
+  const pendingImageScopeRef = useRef<symbol | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
-  // Keep the complete composer per account + conversation. A navigation or
-  // account switch saves the old draft, restores the new scope, and also
-  // invalidates in-flight uploads so a late response cannot cross the boundary.
-  useEffect(() => {
-    composerSnapshotRef.current = { text: inputValue, images: pendingImages, editingMessageId };
-  }, [inputValue, pendingImages, editingMessageId]);
-
-  useEffect(() => {
-    const previousScope = composerScopeRef.current;
-    composerDraftsRef.current.set(previousScope, composerSnapshotRef.current);
-    composerScopeRef.current = composerScopeKey;
-    pendingImageScopeRef.current = { key: composerScopeKey };
-    const emptyDraft: ComposerDraft = { text: "", images: [], editingMessageId: null };
-    const draft = composerDraftsRef.current.get(composerScopeKey) || emptyDraft;
-    setInputValue(draft.text);
-    setPendingImages(draft.images);
-    setEditingMessageId(draft.editingMessageId);
-    composerSnapshotRef.current = draft;
-  }, [composerScopeKey]);
+  React.useLayoutEffect(() => {
+    pendingImageScopeRef.current = Symbol();
+    return () => { pendingImageScopeRef.current = null; };
+  }, [composerDraftsRef, activeReplyId]);
 
   // 联网搜索保留为唯一的对话能力开关。自由对话的模型和深度思考
   // 由服务端固定策略控制，避免浏览器状态导致能力漂移。
@@ -424,78 +413,12 @@ export function ChatView() {
     setWebSearchOverride(false);
     setMentionTip(null);
   }, [state.activeAgentId, state.activeConversationId]);
-  // 深度思考：默认来自智能体配置（管理员），用户在聊天页可覆盖；
-  // 用户选择按「用户 × 智能体」持久化到服务端，换设备/升级部署都不丢。
-  const [deepThinkingPreference, setDeepThinkingPreference] = useState<{ value: boolean; source: string; stored: boolean } | null>(null);
-  const deepThinkingAgentId = state.activeAgentId;
-  useEffect(() => {
-    let active = true;
-    setDeepThinkingPreference(null);
-    const token = state.auth.token || localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
-    if (!deepThinkingAgentId || deepThinkingAgentId.startsWith("__") || !token) return () => { active = false; };
-    void fetch(`/api/user-preferences?scope=agent&target_id=${encodeURIComponent(deepThinkingAgentId)}&key=deep_thinking`, {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    }).then(async (res) => {
-      if (!res.ok) return null;
-      const data = await res.json();
-      return typeof data?.value === "boolean"
-        ? { value: data.value as boolean, source: String(data.source || ""), stored: Boolean(data.stored) }
-        : null;
-    }).then((value) => { if (active && value) setDeepThinkingPreference(value); }).catch(() => {});
-    return () => { active = false; };
-  }, [deepThinkingAgentId, state.auth.token]);
-
-  const toggleDeepThinking = useCallback(async () => {
-    const agentId = state.activeAgentId;
-    if (!agentId || agentId.startsWith("__")) return;
-    const token = state.auth.token || localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
-    if (!token) { toast.error("请先登录后再切换深度思考"); return; }
-    const next = !(deepThinkingPreference?.value ?? false);
-    setDeepThinkingPreference({ value: next, source: "user", stored: true });
-    try {
-      const res = await fetch("/api/user-preferences", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ scope: "agent", target_id: agentId, key: "deep_thinking", value: next }),
-      });
-      if (!res.ok) throw new Error("PREFERENCE_SAVE_FAILED");
-      const data = await res.json();
-      if (typeof data?.value === "boolean") setDeepThinkingPreference({ value: data.value, source: "user", stored: true });
-      toast.success(next ? "深度思考已开启：下一条消息生效" : "深度思考已关闭：下一条消息生效");
-    } catch {
-      setDeepThinkingPreference((prev) => (prev ? { ...prev, value: !next } : prev));
-      toast.error("深度思考偏好保存失败，请稍后重试");
-    }
-  }, [deepThinkingPreference, state.activeAgentId, state.auth.token]);
-
-  const resetDeepThinking = useCallback(async () => {
-    const agentId = state.activeAgentId;
-    if (!agentId || agentId.startsWith("__")) return;
-    const token = state.auth.token || localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
-    if (!token) return;
-    try {
-      const res = await fetch(`/api/user-preferences?scope=agent&target_id=${encodeURIComponent(agentId)}&key=deep_thinking`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error("PREFERENCE_RESET_FAILED");
-      const data = await res.json();
-      if (typeof data?.value === "boolean") {
-        setDeepThinkingPreference({ value: data.value, source: String(data.source || ""), stored: false });
-      }
-      toast.success("已恢复为智能体默认设置");
-    } catch {
-      toast.error("恢复默认失败，请稍后重试");
-    }
-  }, [state.activeAgentId, state.auth.token]);
-
   // Image upload handler
   const handleImageUpload = useCallback(async (files: FileList | File[]) => {
     const allowedTypes = ["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp"];
     const maxSize = 5 * 1024 * 1024; // 5MB
     const fileArray = Array.from(files);
-    const uploadScope = pendingImageScopeRef.current.key;
+    const uploadScope = pendingImageScopeRef.current;
 
     for (const file of fileArray) {
       if (!allowedTypes.includes(file.type)) {
@@ -523,7 +446,7 @@ export function ChatView() {
         if (data.success && data.key) {
           // The user may have switched account/conversation while the upload
           // was in flight. Never attach a completed upload to the new scope.
-          if (pendingImageScopeRef.current.key !== uploadScope) continue;
+          if (!uploadScope || pendingImageScopeRef.current !== uploadScope) continue;
           setPendingImages(prev => [...prev, { key: data.key, url: data.url, name: file.name }]);
         } else {
           toast.error(`${file.name}：${data.error || "上传结果无效，请重试"}`);
@@ -533,11 +456,11 @@ export function ChatView() {
         toast.error(`${file.name}：${message}`);
       }
     }
-  }, [state.auth.token]);
+  }, [state.auth.token, setPendingImages]);
 
   const removePendingImage = useCallback((index: number) => {
     setPendingImages(prev => prev.filter((_, i) => i !== index));
-  }, []);
+  }, [setPendingImages]);
 
   // Drag & drop handlers for input area
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -594,168 +517,34 @@ export function ChatView() {
     const canonicalId = state.agents.find((agent) => agent.id === targetAgentId || agent.botId === targetAgentId)?.id || targetAgentId;
     return canonicalId === modelTargetAgentId ? chatModelOverride ?? undefined : undefined;
   };
+  const { preference: deepThinkingPreference, loading: thinkingLoading, saving: thinkingSaving,
+    toggle: toggleDeepThinking, reset: resetDeepThinking } = useChatThinking(
+    modelTargetAgent?.source === "llm" ? modelTargetAgentId : null, state.auth.token,
+  );
+  const deepThinkingForTarget = (targetId: string | null | undefined) => {
+    const agent = state.agents.find(a => a.id === targetId || a.botId === targetId);
+    const id = agent?.id || targetId;
+    if (id === FREE_CHAT_AGENT_ID) return FREE_CHAT_DEEP_THINKING_TYPE;
+    if (!id || id !== modelTargetAgentId || !deepThinkingPreference) return undefined;
+    if (!deepThinkingPreference.value) return 0;
+    // A configured two-stage agent must retain its original mode when enabled.
+    return (agent?.deepThinkingType ?? agent?.deep_thinking_type) === 1 ? 1 : 2;
+  };
+  const presetThinkingMode = deepThinkingForTarget(modelTargetAgentId);
 
-  // A single scroll controller owns the transcript position. Layout changes must
-  // never be mistaken for user scrolling, otherwise streaming content oscillates.
-  const autoFollowRef = useRef(true);
-  const needScrollToBottomRef = useRef(false);
-  const userPausedFollowRef = useRef(false);
   const [latestButtonStore] = useState(createLatestButtonStore);
-  const autoScrollRafRef = useRef<number | null>(null);
-  const touchStartYRef = useRef<number | null>(null);
-
-  const prevConvIdRef = useRef<string | null>(null);
-
-  const scrollToBottomNow = useCallback(() => {
+  const transcriptFollow = useRef<ReturnType<typeof attachTranscriptFollow> | null>(null);
+  const resumeAutoFollow = useCallback(() => transcriptFollow.current?.resume(), []);
+  React.useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el) return;
-    const bottomTop = Math.max(0, el.scrollHeight - el.clientHeight);
-    if (Math.abs(el.scrollTop - bottomTop) > 1) {
-      el.scrollTop = bottomTop;
-    }
-    needScrollToBottomRef.current = false;
-    autoFollowRef.current = true;
-    userPausedFollowRef.current = false;
-    latestButtonStore.setVisible(false);
-  }, [latestButtonStore]);
-
-  const scheduleScrollToBottom = useCallback(() => {
-    if (autoScrollRafRef.current !== null) return;
-    autoScrollRafRef.current = requestAnimationFrame(() => {
-      autoScrollRafRef.current = null;
-      if (needScrollToBottomRef.current || autoFollowRef.current) {
-        scrollToBottomNow();
-      }
-    });
-  }, [scrollToBottomNow]);
-
-  const resumeAutoFollow = useCallback(() => {
-    autoFollowRef.current = true;
-    needScrollToBottomRef.current = true;
-    userPausedFollowRef.current = false;
-    latestButtonStore.setVisible(false);
-    scheduleScrollToBottom();
-  }, [latestButtonStore, scheduleScrollToBottom]);
-
-  const pauseAutoFollow = useCallback(() => {
-    const wasFollowing = autoFollowRef.current || needScrollToBottomRef.current;
-    autoFollowRef.current = false;
-    needScrollToBottomRef.current = false;
-    userPausedFollowRef.current = true;
-    if (!wasFollowing) return;
-    const el = scrollRef.current;
-    if (el && el.scrollHeight - el.scrollTop - el.clientHeight > CHAT_SCROLL_LATEST_THRESHOLD_PX) {
-      latestButtonStore.setVisible(true);
-    }
-  }, [latestButtonStore]);
-
-  useEffect(() => {
+    if (!el || !hasActiveConversation) return;
+    const controller = attachTranscriptFollow(el, latestButtonStore.setVisible);
+    transcriptFollow.current = controller;
     return () => {
-      if (autoScrollRafRef.current !== null) {
-        cancelAnimationFrame(autoScrollRafRef.current);
-        autoScrollRafRef.current = null;
-      }
+      controller.disconnect();
+      transcriptFollow.current = null;
     };
-  }, []);
-
-  // A conversation switch always starts at the latest message.
-  useEffect(() => {
-    const currentConvId = state.activeConversationId;
-    const prevConvId = prevConvIdRef.current;
-    if (!hasActiveConversation) {
-      prevConvIdRef.current = null;
-      return;
-    }
-    if (currentConvId !== prevConvId) {
-      autoFollowRef.current = true;
-      needScrollToBottomRef.current = true;
-      userPausedFollowRef.current = false;
-      latestButtonStore.setVisible(false);
-      prevConvIdRef.current = currentConvId;
-      scheduleScrollToBottom();
-    }
-  }, [state.activeConversationId, hasActiveConversation, latestButtonStore, scheduleScrollToBottom]);
-
-  const handleScroll = useCallback(() => {
-    if (!scrollRef.current) return;
-    const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
-    const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
-    const nearBottom = distanceFromBottom <= CHAT_SCROLL_LATEST_THRESHOLD_PX;
-    const atBottom = distanceFromBottom <= 2;
-    const shouldFollow = nearBottom && (!userPausedFollowRef.current || atBottom);
-    const shouldShowButton = !nearBottom || (userPausedFollowRef.current && !atBottom);
-    latestButtonStore.setVisible(shouldShowButton);
-    if (shouldFollow) {
-      // Reaching the bottom, by any input method, resumes following.
-      needScrollToBottomRef.current = false;
-      autoFollowRef.current = true;
-      if (atBottom) userPausedFollowRef.current = false;
-    } else {
-      // Scrollbar dragging, keyboard scrolling and assistive input do not emit
-      // wheel/touch events. Any position away from the latest message pauses
-      // follow mode so the next streamed token cannot snap the reader down.
-      needScrollToBottomRef.current = false;
-      autoFollowRef.current = false;
-    }
-  }, [latestButtonStore]);
-
-  // This listener never cancels scrolling; explicitly marking it passive keeps
-  // that contract clear while preserving immediate user-intent detection.
-  useEffect(() => {
-    const container = scrollRef.current;
-    if (!container) return;
-    const onWheel = (event: WheelEvent) => {
-      if (event.deltaY < 0) pauseAutoFollow();
-    };
-    container.addEventListener("wheel", onWheel, { passive: true });
-    return () => container.removeEventListener("wheel", onWheel);
-  }, [state.activeConversationId, hasActiveConversation, pauseAutoFollow]);
-
-  const handleTouchStart = useCallback((event: React.TouchEvent<HTMLDivElement>) => {
-    touchStartYRef.current = event.touches[0]?.clientY ?? null;
-  }, []);
-
-  const handleTouchMove = useCallback((event: React.TouchEvent<HTMLDivElement>) => {
-    const currentY = event.touches[0]?.clientY;
-    const startY = touchStartYRef.current;
-    if (currentY !== undefined && startY !== null && currentY > startY + 4) {
-      pauseAutoFollow();
-    }
-    touchStartYRef.current = currentY ?? null;
-  }, [pauseAutoFollow]);
-
-  const handleScrollPointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (event.target === event.currentTarget && event.clientX >= rect.right - 16) {
-      pauseAutoFollow();
-    }
-  }, [pauseAutoFollow]);
-
-  const shouldAutoScroll = useCallback(() => {
-    return needScrollToBottomRef.current || autoFollowRef.current;
-  }, []);
-
-  // ResizeObserver is the only layout-driven scroll writer. This covers message
-  // insertion, token growth, delayed media and final Markdown rendering.
-  useEffect(() => {
-    const container = scrollRef.current;
-    if (!container) return;
-    const contentEl = container.firstElementChild as HTMLElement | null;
-    if (!contentEl) return;
-
-    const observer = new ResizeObserver(() => {
-      if (shouldAutoScroll()) {
-        scheduleScrollToBottom();
-      } else {
-        const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
-        const shouldShowButton = distanceFromBottom > CHAT_SCROLL_LATEST_THRESHOLD_PX
-          || (userPausedFollowRef.current && distanceFromBottom > 2);
-        latestButtonStore.setVisible(shouldShowButton);
-      }
-    });
-    observer.observe(contentEl);
-    return () => observer.disconnect();
-  }, [state.activeConversationId, hasActiveConversation, latestButtonStore, shouldAutoScroll, scheduleScrollToBottom]);
+  }, [state.activeConversationId, hasActiveConversation, latestButtonStore]);
 
   // Auto-send pending preset message from context
   useEffect(() => {
@@ -767,11 +556,11 @@ export function ChatView() {
         setPendingPresetMessage(null);
         return;
       }
+      // Wait for the existing reads, not a fixed delay. The next task also
+      // lets a replaced conversation cancel its pending send before submission.
+      if (!activeConv?.messagesLoaded || thinkingLoading) return;
       const timer = setTimeout(() => {
         setPendingPresetMessage(null);
-        const deepThinking = state.activeAgentId === FREE_CHAT_AGENT_ID
-          ? FREE_CHAT_DEEP_THINKING_TYPE
-          : undefined;
         const webSearch = webSearchOverride || shouldAutoEnableWebSearch(msg.content)
           ? true
           : undefined;
@@ -781,14 +570,15 @@ export function ChatView() {
           undefined,
           chatModelOverride ?? undefined,
           undefined,
-          deepThinking,
+          presetThinkingMode,
           webSearch,
         );
-      }, 500);
+      }, 0);
       return () => clearTimeout(timer);
     }
   }, [state.pendingPresetMessage, state.activeConversationId, state.activeAgentId, isBipProject,
-    webSearchOverride, chatModelOverride, sendMessage, setPendingPresetMessage]);
+    activeConv?.messagesLoaded, thinkingLoading, presetThinkingMode,
+    webSearchOverride, chatModelOverride, sendMessage, setPendingPresetMessage, setInputValue]);
 
   // Filter agents for mention (supports name + pinyin initials)
   const mentionAgents = useMemo(
@@ -888,8 +678,6 @@ export function ChatView() {
     }, SEND_DEBOUNCE_MS);
     resumeAutoFollow();
 
-    console.log(`[handleSend] 🔵 CALLED: content="${trimmed?.slice(0,30)}...", activeConv=${activeConv?.id}, isConvStreaming=${activeConv ? isConvStreaming(activeConv.id) : 'no-conv'}`);
-
     // Build message content
     let messageContent = trimmed;
     let apiContent: string | undefined; // 实际发送给API的内容（协同时与展示内容不同）
@@ -944,13 +732,7 @@ export function ChatView() {
     const targetAgentId = mentionedAgentId || preservedAgentId || state.activeAgentId;
     // 覆盖仅属于当前目标；@ 其他智能体时保留该智能体自己的模型。
     const targetModelOverride = modelOverrideForTarget(targetAgentId);
-    // 自由对话由服务端固定策略控制；普通智能体按「用户偏好 > 智能体默认」解析，
-    // 用户显式选择时带 override，避免被智能体配置覆盖。
-    const deepThinkingValue = targetAgentId === FREE_CHAT_AGENT_ID
-      ? FREE_CHAT_DEEP_THINKING_TYPE
-      : (targetAgentId === state.activeAgentId && deepThinkingPreference
-        ? (deepThinkingPreference.value ? 2 : 0)
-        : undefined);
+    const deepThinkingValue = deepThinkingForTarget(targetAgentId);
     const webSearchValue = webSearchOverride || shouldAutoEnableWebSearch(apiContent || messageContent)
       ? true
       : undefined;
@@ -968,26 +750,21 @@ export function ChatView() {
     // 改写只截取本次请求上下文；保留旧消息与历史，避免新请求失败时丢失原内容。
     const branch = editingMessage ? { truncateFromMessageId: editingMessage.id } : undefined;
     // ★ 先暂存待发送内容，受理成功后才真正清空
-    const imagesToRestore = pendingImages;
-    const sendScope = pendingImageScopeRef.current.key;
-    setInputValue("");
-    setPendingImages([]);
+    const sendScope = pendingImageScopeRef.current;
+    const draftToRestore = composerDraftsRef.get(activeConv.id);
+    composerDraftsRef.clear(activeConv.id);
     setShowMentionDropdown(false);
     // Reset textarea height after send
     if (inputRef.current) {
       inputRef.current.style.height = 'auto';
     }
 
-    if (editingMessage) setEditingMessageId(null);
     const accepted = await sendMessage(contentToSend, mentionedAgentId || preservedAgentId, imageKeys, targetModelOverride, apiContent, deepThinkingValue, webSearchValue, undefined, undefined, branch);
     if (accepted === false) {
       // 确认拒绝或失败时保留输入；结果未知已由发送器处理，不走此分支。
-      if (pendingImageScopeRef.current.key === sendScope) {
-        if (editingMessage) setEditingMessageId(editingMessage.id);
-        setInputValue(current => current || contentToSend);
-        if (imagesToRestore.length) setPendingImages(imagesToRestore);
-      }
-      if (pendingImageScopeRef.current.key === sendScope && !activeConv?.messagesLoaded) toast.warning("对话尚未加载，请稍后发送。");
+      // Restore only to the conversation that initiated the send. Never replace new input.
+      if (!composerDraftsRef.getIndex().has(activeConv.id)) composerDraftsRef.put(activeConv.id, draftToRestore);
+      if (pendingImageScopeRef.current === sendScope && !activeConv.messagesLoaded) toast.warning("对话尚未加载，请稍后发送。");
     }
   };
 
@@ -1136,10 +913,11 @@ export function ChatView() {
                   <Search className="h-3.5 w-3.5" />
                 </button>
               )}
-              {activeAgent?.source === "llm" && state.activeAgentId !== FREE_CHAT_AGENT_ID && (
+              {activeAgent?.source === "llm" && modelTargetAgentId !== FREE_CHAT_AGENT_ID && (
                 <>
                   <button
                     type="button"
+                    disabled={thinkingSaving || thinkingLoading}
                     onClick={(e) => { e.stopPropagation(); void toggleDeepThinking(); }}
                     className={cn(
                       "ml-1 flex h-7 items-center gap-1 rounded-md border px-1.5 transition-all",
@@ -1162,6 +940,7 @@ export function ChatView() {
                   {deepThinkingPreference?.stored && (
                     <button
                       type="button"
+                      disabled={thinkingSaving}
                       onClick={(e) => { e.stopPropagation(); void resetDeepThinking(); }}
                       className="flex h-7 items-center rounded-md border border-[var(--border)] px-1.5 text-[10px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                       title="恢复为智能体默认设置"
@@ -1205,10 +984,6 @@ export function ChatView() {
       <div
         className={`${scrollBehavior.transcript} chat-canvas flex-1 overflow-y-auto chat-scroll relative${activeConv && isConvStreaming(activeConv.id) ? ' chat-streaming' : ''}`}
         ref={scrollRef}
-        onScroll={handleScroll}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onPointerDown={handleScrollPointerDown}
       >
         <div className={`chat-content-rail chat-shared-rail py-8 space-y-3 ${contentWidthClass} mx-auto`}>
           {activeConv?.messages?.length === 0 && (
@@ -1247,6 +1022,7 @@ export function ChatView() {
               key={msg.id}
               message={msg.role === "user" && msg.error && activeConv.messages[idx + 1]?.role === "assistant" && activeConv.messages[idx + 1]?.error
                 ? { ...msg, error: undefined } : msg}
+              processingInBackground={backgroundRunning && idx === activeConv.messages.length - 1}
               allMessages={activeConv?.messages}
               outputStyle={agentOutputStyle}
               responseFormat={activeAgent?.responseFormat ?? activeAgent?.response_format}
@@ -1296,9 +1072,7 @@ export function ChatView() {
                   if (prevUserMsg) {
                     // Keep the original reply and append a new attempt, using
                     // the context before this reply without duplicating its user.
-                    const retryDeepThinking = state.activeAgentId === FREE_CHAT_AGENT_ID
-                      ? FREE_CHAT_DEEP_THINKING_TYPE
-                      : undefined;
+                    const retryDeepThinking = deepThinkingForTarget(msg.agentId || prevUserMsg.agentId || activeConv?.agentId);
                     const retryWebSearch = webSearchOverride || shouldAutoEnableWebSearch(prevUserMsg.content)
                       ? true
                       : undefined;
@@ -1327,9 +1101,7 @@ export function ChatView() {
                   }
                   const previousError = msg.error;
                   dispatch({ type: "CLEAR_MESSAGE_ERROR", payload: { conversationId: activeConv?.id, messageId: msg.id } });
-                  const retryDeepThinking = state.activeAgentId === FREE_CHAT_AGENT_ID
-                    ? FREE_CHAT_DEEP_THINKING_TYPE
-                    : undefined;
+                  const retryDeepThinking = deepThinkingForTarget(msg.agentId || activeConv?.agentId);
                   const retryWebSearch = webSearchOverride || shouldAutoEnableWebSearch(msg.content)
                     ? true
                     : undefined;
@@ -1352,9 +1124,6 @@ export function ChatView() {
                 }
               } : undefined}
               onContinue={msg.role === "assistant" && !msg.isStreaming && !isChatOutcomeUnknown(msg) && /(?:\[已终止\]|输出中断|网络中断|连接中断)/.test(msg.content || "") ? () => {
-                const retryDeepThinking = state.activeAgentId === FREE_CHAT_AGENT_ID
-                  ? FREE_CHAT_DEEP_THINKING_TYPE
-                  : undefined;
                 const msgIdx = activeConv?.messages?.findIndex((item) => item.id === msg.id) ?? -1;
                 const previousUserMessage = msgIdx > 0
                   ? activeConv?.messages?.slice(0, msgIdx).reverse().find((item) => item.role === "user")
@@ -1369,7 +1138,7 @@ export function ChatView() {
                   previousUserMessage?.images,
                   modelOverrideForTarget(msg.agentId || previousUserMessage?.agentId || activeConv?.agentId),
                   continuationInstruction,
-                  retryDeepThinking,
+                  deepThinkingForTarget(msg.agentId || previousUserMessage?.agentId || activeConv?.agentId),
                   webSearchOverride ? true : undefined,
                   false,
                   undefined,
@@ -1407,12 +1176,19 @@ export function ChatView() {
           store={latestButtonStore}
           hasMessages={activeConv.messages.length > 0}
           isStreaming={isConvStreaming(activeConv.id)}
+          backgroundRunning={backgroundRunning}
           widthClass={contentWidthClass}
           onResume={resumeAutoFollow}
         />
         <div className={`chat-composer-rail chat-shared-rail relative ${contentWidthClass} mx-auto`}>
-          {recoveredReplyStatus === "running" && !locallyStreaming && (
-            <div role="status" className="mb-2 text-sm text-[var(--muted-foreground)]">智能体正在回复…</div>
+          {backgroundRunning && (
+            <div role="status" className="chat-reply-progress">
+              {activeConv.messages.at(-1)?.error?.includes("已停止接收") ? "已停止实时接收，" : ""}
+              原回复仍在后台生成，完成后会自动更新。
+            </div>
+          )}
+          {recoveredReplyStatus === "unavailable" && !locallyStreaming && (
+            <div role="status" className="chat-reply-progress">正在重新查询原回复的状态。</div>
           )}
           {recoveredReplyStatus === "needs_confirmation" && !locallyStreaming && activeConv.messages.at(-1)?.role === "user" && (
             <div role="alert" className="mb-2 text-sm text-[var(--muted-foreground)]">上一次请求未收到完整回复。</div>
@@ -1638,7 +1414,7 @@ export function ChatView() {
               <div className="flex items-center gap-1">
                 {/* Stop or Send button */}
                 {activeConv && isConvStreaming(activeConv.id) ? (
-                  <button onClick={() => abortCurrentStream(activeConv.id)} className="chat-composer-action flex-shrink-0 w-9 h-9 rounded-full flex items-center justify-center transition-all bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] hover:bg-red-500/10 hover:text-red-500 hover:border-red-300" title="停止接收；已提交的付费任务继续处理并按实际用量结算" aria-label="停止接收">
+                  <button onClick={() => abortCurrentStream(activeConv.id)} className="chat-composer-action flex-shrink-0 w-9 h-9 rounded-full flex items-center justify-center transition-all bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] hover:bg-red-500/10 hover:text-red-500 hover:border-red-300" title="停止接收。若无法取消，完整回复将存入历史，付费任务按原单实际用量结算" aria-label="停止接收">
                     <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor" /></svg>
                   </button>
                 ) : (

@@ -8,6 +8,12 @@ export const MODEL_BRAND_OPTIONS = [
   { key: "vidu", label: "Vidu", asset: "/model-brands/vidu.svg" },
   { key: "gk", label: "GK", asset: "/model-brands/gk.svg" },
   { key: "qwen", label: "通义千问", asset: "/model-brands/qwen.svg" },
+  { key: "wan", label: "通义万相", asset: "/model-brands/wan.png" },
+  { key: "alicloud", label: "阿里云", asset: "/model-brands/alibabacloud.svg" },
+  { key: "magi", label: "Magi", asset: "/model-brands/sandai.svg" },
+  { key: "deepseek", label: "DeepSeek", asset: "/model-brands/deepseek.svg" },
+  { key: "claude", label: "Claude", asset: "/model-brands/claude.svg" },
+  { key: "zhipu", label: "智谱", asset: "/model-brands/zhipu.svg" },
   { key: "generic", label: "通用 AI", asset: "/model-brands/generic.svg" },
 ] as const;
 
@@ -23,11 +29,17 @@ export function resolveModelBrand(...values: Array<string | null | undefined>): 
     if (/minimax|海螺|hailuo/u.test(identity)) return "minimax";
     if (/kling|可灵/u.test(identity)) return "kling";
     if (/vidu/u.test(identity)) return "vidu";
+    if (/万相|(?:^|[^a-z0-9])wan(?=[\s._-]|\d|$)/u.test(identity)) return "wan";
+    if (/阿里声动|(?:^|[^a-z0-9])wanx(?:[-_.\s]|$)/u.test(identity)) return "alicloud";
+    if (/(?:^|[^a-z0-9])magi(?=[\d\s._-]|$)/u.test(identity)) return "magi";
+    if (/deepseek|深度求索/u.test(identity)) return "deepseek";
+    if (/claude|anthropic/u.test(identity)) return "claude";
+    if (/智谱|(?:^|[^a-z0-9])(?:chat)?glm(?=[\d\s._-]|$)/u.test(identity)) return "zhipu";
     if (/gk[-\s]?video|gk[-\s]?3(?:\.5)?/u.test(identity)) return "gk";
     if (/qwen|通义|千问/u.test(identity)) return "qwen";
     if (/chatgpt|gpt(?:[-_\s]|\d|$)|dall.?e|\bopenai\b.*\bomni\b|\bomni\b.*\bopenai\b/u.test(identity)) return "openai";
     if (/gemini|veo|imagen|nano.?banana/u.test(identity)) return "google";
-    if (/seedance|doubao|dreamina|即梦|豆包/u.test(identity)) return "bytedance";
+    if (/seedance|seedream|doubao|dreamina|即梦|豆包|火山视觉/u.test(identity)) return "bytedance";
     if (/grok/u.test(identity)) return "xai";
   }
   // Omni is a public family alias, not evidence of an upstream brand.

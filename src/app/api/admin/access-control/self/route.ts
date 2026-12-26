@@ -1,3 +1,5 @@
+import {readCardEditExpiry} from '@/lib/server/commerce-edit-session';
+import { isEngineeringSession, localSuperAdmin } from "@/lib/server/local-admin-engineering";
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeAdminToken } from "@/lib/admin-auth";
 import { getTokenFromHeaders } from "@/lib/auth";
@@ -11,6 +13,7 @@ import {
   readAdminAccessSnapshot,
   readAdminMaintenanceLockSnapshot,
   readAdminStepUpSnapshot,
+  getAdminStepUpToken,
 } from "@/lib/server/admin-governance-authority";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 
@@ -35,6 +38,7 @@ export async function GET(request: NextRequest) {
   }
 
   const isSuperAdmin = access.adminLevel === "super_admin";
+  const engineeringAvailable = localSuperAdmin(request, access);
   const maintenanceLock = isSuperAdmin ? await readAdminMaintenanceLockSnapshot() : null;
   const grantedCatalog = ADMIN_PERMISSION_CATALOG.filter((permission) =>
     access.permissionKeys.includes(permission.key),
@@ -68,6 +72,11 @@ export async function GET(request: NextRequest) {
       profileActive: access.profileActive,
       updatedAt: access.updatedAt,
     },
+    localEngineering: {
+      available: engineeringAvailable,
+      active: engineeringAvailable && stepUp.status === "ready" && isEngineeringSession(getAdminStepUpToken(request)),
+    },
+    cardEditExpiresAt:await readCardEditExpiry(request,authorization.actor.userId,access,'prompts.view'),
     stepUp: { status: stepUp.status, expiresAt: stepUp.expiresAt, authMethod: stepUp.authMethod },
     maintenanceLock: {
       status: maintenanceLock?.status || "inactive",

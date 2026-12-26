@@ -6,6 +6,7 @@ import {
   ADMIN_PERMISSION_CATALOG,
   ADMIN_PERMISSION_KEYS,
   ADMIN_TAB_PERMISSIONS,
+  adminPermissionCatalogForSelf,
   adminRequirementForRequest,
   canAccessAdminTab,
   hasAdminPermissionRequirement,
@@ -41,7 +42,8 @@ assert.deepEqual(
 );
 assert.deepEqual(
   ownerOnlyAdminPermissionKeys(["prompts.view", "prompts.edit", "internal_tools.manage", "members.view"]),
-  ["prompts.view", "prompts.edit", "internal_tools.manage"],
+  [],
+  "explicit business grants are separate from owner-only administration",
 );
 assert.ok(
   !normalizeDelegableAdminPermissionKeys(ADMIN_PERMISSION_KEYS).includes("admin.accounts.manage"),
@@ -49,14 +51,30 @@ assert.ok(
 );
 assert.deepEqual(
   normalizeDelegableAdminPermissionKeys(["prompts.edit"]),
-  [],
-  "private prompt editing is reserved to the owner",
+  ["agents.view", "prompts.view", "prompts.edit"],
+  "owner-assigned prompt editing must retain both review capabilities",
 );
 assert.deepEqual(
   normalizeDelegableAdminPermissionKeys(["models.manage"]),
-  [],
-  "internal model management is reserved to the owner",
+  ["models.view", "models.manage"],
+  "owner-assigned model management requires model review",
 );
+assert.deepEqual(normalizeDelegableAdminPermissionKeys(["internal_tools.manage"]), ["agents.view", "internal_tools.manage"]);
+assert.deepEqual(ADMIN_OWNER_ONLY_PERMISSION_KEYS, ["admin.accounts.manage", "backups.manage", "deployment.execute"]);
+for (const key of ["prompts.view", "prompts.edit", "internal_tools.manage", "models.manage"]) {
+  assert.equal(adminPermissionCatalogForSelf([], "admin").some(item => item.key === key), false);
+  const grants = normalizeDelegableAdminPermissionKeys([key]);
+  const record = adminPermissionCatalogForSelf(grants, "admin").find(item => item.key === key);
+  assert.equal(record?.isDelegable, true);
+  assert.equal(record?.grantorRequirement, "super_admin");
+  assert.equal(record?.executorRequirement, "explicit_grant");
+  assert.equal(record?.stepUpRequired, true);
+  assert.equal(hasAdminPermissionRequirement(grants.filter(item => item !== key), key), false);
+}
+for (const key of ADMIN_OWNER_ONLY_PERMISSION_KEYS) {
+  assert.equal(normalizeDelegableAdminPermissionKeys([key]).length, 0);
+  assert.equal(adminPermissionCatalogForSelf([key], "admin").length, 0);
+}
 assert.deepEqual(
   normalizeDelegableAdminPermissionKeys(["members.delete"]),
   ["members.view", "members.delete"],
@@ -191,8 +209,16 @@ assert.equal(ADMIN_TAB_PERMISSIONS.general, "brand.settings.manage");
 assert.equal(ADMIN_TAB_PERMISSIONS.theme, "brand.settings.manage");
 assert.equal(ADMIN_TAB_PERMISSIONS.layout, "brand.settings.manage");
 assert.equal(ADMIN_TAB_PERMISSIONS.connection, "models.manage");
-for (const tab of ["models", "connection", "workspace-models", "storyboard-presets", "cover-styles", "aiweb-import"]) {
-  assert.equal(canAccessAdminTab(tab, "admin", ADMIN_PERMISSION_KEYS), false, tab);
+for (const [tab, minimum] of Object.entries({
+  models: ["models.view"], connection: ["models.manage"], "workspace-models": ["models.view"],
+  "storyboard-presets": ["models.manage"], "cover-styles": ["prompts.view"], "aiweb-import": ["agents.manage", "prompts.edit"],
+})) {
+  assert.equal(canAccessAdminTab(tab, "admin", []), false, tab);
+  assert.equal(canAccessAdminTab(tab, "admin", normalizeDelegableAdminPermissionKeys(minimum)), true, tab);
+  for (const revoked of minimum) {
+    assert.equal(canAccessAdminTab(tab, "admin", ADMIN_PERMISSION_KEYS.filter(key => key !== revoked)), false, tab + ":" + revoked);
+  }
+  assert.equal(canAccessAdminTab(tab, "admin", ADMIN_PERMISSION_KEYS), true, tab);
   assert.equal(canAccessAdminTab(tab, "super_admin", ADMIN_PERMISSION_KEYS), true, tab);
 }
 assert.equal(canAccessAdminTab("publishing", "admin", ["integrations.manage", "packages.manage"]), true);

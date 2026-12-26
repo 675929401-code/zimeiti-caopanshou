@@ -1,3 +1,4 @@
+import {editOrigin,linkEdit} from './conversation-work-index';
 import {createHash,randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -46,6 +47,7 @@ export type HotVideoRemixAspectRatio='9:16'|'16:9'|'1:1';
 export type HotVideoRemixStatus='queued'|'running'|'succeeded'|'failed';
 
 export type HotVideoRemixQuoteInput={
+  briefId?:string;
   requestId:string;
   sourceAssetIds:string[];
   bgmAssetId?:string;
@@ -87,6 +89,7 @@ export type HotVideoRemixSettings={
 };
 
 export type HotVideoRemixQuote={
+  briefId?:string;
   schema:'commerce-hot-video-remix-quote/v1';
   id:string;
   owner:string;
@@ -117,6 +120,7 @@ export type HotVideoRemixOutputProbe={
 };
 
 export type HotVideoRemixJob={
+  removedFromHistoryAt?:number;
   schema:'commerce-hot-video-remix-job/v1';
   id:string;
   owner:string;
@@ -360,7 +364,9 @@ export async function quoteHotVideoRemix(owner:string,input:HotVideoRemixQuoteIn
   if(!Array.isArray(input.sourceAssetIds)||input.sourceAssetIds.length<1||input.sourceAssetIds.length>MAX_SOURCES||new Set(input.sourceAssetIds).size!==input.sourceAssetIds.length)throw Error(`请选择 1–${MAX_SOURCES} 个不重复的视频素材`);
   const settings=normalizedSettings(input);
   const requestKey=`${owner}:hot-video-remix-quote:${input.requestId}`;
-  const requestFingerprint=sha({sourceAssetIds:input.sourceAssetIds,bgmAssetId:input.bgmAssetId||null,settings,clips:Array.isArray(input.clips)?input.clips.map(value=>({assetId:String(value.assetId||''),start:round(Number(value.start)),duration:round(Number(value.duration))})):null});
+  const origin=editOrigin(owner,input.briefId,'mix',input.sourceAssetIds);
+  const linkage=origin?{briefId:origin.id}:{};
+  const requestFingerprint=sha({...linkage,sourceAssetIds:input.sourceAssetIds,bgmAssetId:input.bgmAssetId||null,settings,clips:Array.isArray(input.clips)?input.clips.map(value=>({assetId:String(value.assetId||''),start:round(Number(value.start)),duration:round(Number(value.duration))})):null});
   const requestRow=db().prepare('SELECT job_id FROM requests WHERE request_key=?').get(requestKey) as {job_id?:string}|undefined;
   if(requestRow?.job_id){
     const existing=get<HotVideoRemixQuote>(HOT_VIDEO_REMIX_QUOTE_BUCKET,String(requestRow.job_id),owner);
@@ -383,7 +389,7 @@ export async function quoteHotVideoRemix(owner:string,input:HotVideoRemixQuoteIn
   }
   const clipPlan=exactPlan(input,sourceSnapshots,settings)||automaticPlan(sourceSnapshots,settings.targetDuration);
   const normalized={
-    requestId:input.requestId,
+    ...linkage,requestId:input.requestId,
     sourceAssetIds:[...input.sourceAssetIds],
     ...(input.bgmAssetId?{bgmAssetId:input.bgmAssetId}:{}),
     sourceSnapshots,
@@ -401,8 +407,21 @@ export async function quoteHotVideoRemix(owner:string,input:HotVideoRemixQuoteIn
 }
 
 export function confirmHotVideoRemix(owner:string,quoteId:string){
-  if(!validId(quoteId))throw Error('报价身份无效');
+  return transaction(()=>confirmInTransaction(owner,quoteId));
+}
+
+export function confirmRemixPair(owner:string,ids:unknown){
+  if(!Array.isArray(ids)||ids.length!==2||ids.some(id=>typeof id!=='string')||ids[0]===ids[1])throw Error('请选择两个不同的混剪方案');
   return transaction(()=>{
+    const output=ids.map(id=>confirmInTransaction(owner,id));
+    const [a,b]=output.map(v=>v.job);
+    if(JSON.stringify(a.clipPlan)===JSON.stringify(b.clipPlan))throw Error('两个混剪方案相同，请调整片段顺序');
+    return output;
+  });
+}
+
+function confirmInTransaction(owner:string,quoteId:string){
+  if(!validId(quoteId))throw Error('报价身份无效');
     const quote=get<HotVideoRemixQuote>(HOT_VIDEO_REMIX_QUOTE_BUCKET,quoteId,owner);
     if(!quote)throw Error('报价不存在或不属于当前账号');
     if(quote.jobId){
@@ -419,15 +438,31 @@ export function confirmHotVideoRemix(owner:string,quoteId:string){
       sourceSnapshots:quote.sourceSnapshots.map(item=>({...item})),...(quote.bgmSnapshot?{bgmSnapshot:{...quote.bgmSnapshot}}:{}),
       clipPlan:quote.clipPlan.map(item=>({...item})),settings:{...quote.settings},events:[{at:now,stage:'queued'}],createdAt:now,updatedAt:now,
     };
+    linkEdit(owner,quote.briefId,'mix',quote.sourceAssetIds,id);
     quote.jobId=id;
     put(HOT_VIDEO_REMIX_JOB_BUCKET,id,owner,job);
     put(HOT_VIDEO_REMIX_QUOTE_BUCKET,quote.id,owner,quote);
     return {job:publicHotVideoRemixJob(job),created:true};
-  });
 }
 
 export const readHotVideoRemix=(id:string,owner:string)=>get<HotVideoRemixJob>(HOT_VIDEO_REMIX_JOB_BUCKET,id,owner);
-export const listHotVideoRemixes=(owner:string)=>list<HotVideoRemixJob>(HOT_VIDEO_REMIX_JOB_BUCKET,owner).map(publicHotVideoRemixJob);
+export const listHotVideoRemixes=(owner:string)=>list<HotVideoRemixJob>(HOT_VIDEO_REMIX_JOB_BUCKET,owner).filter(job=>!job.removedFromHistoryAt).map(publicHotVideoRemixJob);
+
+// Keep the original task for quote replay and the asset for other projects.
+export function removeHotVideoRemixes(owner:string,ids:unknown){
+  if(!Array.isArray(ids)||!ids.length||ids.length>100||ids.some(id=>typeof id!=='string'||!id||id.length>128))throw Error('请选择 1 至 100 条二创记录');
+  return transaction(()=>{
+    const records=[...new Set<string>(ids)].map(id=>{
+      const job=readHotVideoRemix(id,owner);
+      if(!job)throw Error('二创记录不存在或已不可访问');
+      if(job.status!=='succeeded'&&job.status!=='failed')throw Error('请等待任务完成再移除');
+      return job;
+    });
+    const now=Date.now();
+    for(const job of records)if(!job.removedFromHistoryAt)put(HOT_VIDEO_REMIX_JOB_BUCKET,job.id,owner,{...job,removedFromHistoryAt:now});
+    return {removed:records.map(job=>job.id)};
+  });
+}
 
 function pushEvent(value:HotVideoRemixJob,stage:HotVideoRemixEvent['stage']){value.events.push({at:Date.now(),stage});value.updatedAt=Date.now();}
 function persistWithLease(value:HotVideoRemixJob,lease:DurableRecordLease){
@@ -458,13 +493,15 @@ async function verifyFrozenInputs(value:HotVideoRemixJob,guard:()=>boolean){
 
 function videoFilter(settings:HotVideoRemixSettings){return `scale=${settings.width}:${settings.height}:force_original_aspect_ratio=increase,crop=${settings.width}:${settings.height},setsar=1,fps=${settings.fps},format=yuv420p,setpts=PTS-STARTPTS`;}
 
+// Keep lossless audio between cuts. AAC priming on every intermediate file
+// otherwise overlaps timestamps at joins and shortens the mixed track.
 async function normalizeClip(value:HotVideoRemixJob,clip:HotVideoRemixClip,snapshot:HotVideoRemixSourceSnapshot,output:string,guard:()=>boolean){
   if(!guard())throw Error('爆款视频二创执行租约已经失效');
   const duration=String(clip.duration),source=assetPath(clip.assetId);
   if(value.settings.preserveSourceAudio&&snapshot.hasAudio){
-    await runFFmpeg(['-hide_banner','-nostdin','-y','-ss',String(clip.start),'-protocol_whitelist','file,pipe','-i',source,'-t',duration,'-filter_complex',`[0:v:0]${videoFilter(value.settings)}[v];[0:a:0]aresample=${value.settings.audioSampleRate},aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=0:${duration},asetpts=PTS-STARTPTS[a]`,'-map','[v]','-map','[a]','-map_metadata','-1','-c:v','libx264','-threads','2','-preset','veryfast','-crf','21','-r',String(value.settings.fps),'-fps_mode','cfr','-c:a','aac','-ar',String(value.settings.audioSampleRate),'-ac','2','-t',duration,'-movflags','+faststart',output],240_000);
+    await runFFmpeg(['-hide_banner','-nostdin','-y','-ss',String(clip.start),'-protocol_whitelist','file,pipe','-i',source,'-t',duration,'-filter_complex',`[0:v:0]${videoFilter(value.settings)}[v];[0:a:0]aresample=${value.settings.audioSampleRate},aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=0:${duration},asetpts=PTS-STARTPTS[a]`,'-map','[v]','-map','[a]','-map_metadata','-1','-c:v','libx264','-threads','2','-preset','veryfast','-crf','21','-r',String(value.settings.fps),'-fps_mode','cfr','-c:a','pcm_s16le','-ar',String(value.settings.audioSampleRate),'-ac','2','-t',duration,'-movflags','+faststart',output],240_000);
   }else{
-    await runFFmpeg(['-hide_banner','-nostdin','-y','-ss',String(clip.start),'-protocol_whitelist','file,pipe','-i',source,'-f','lavfi','-t',duration,'-i',`anullsrc=r=${value.settings.audioSampleRate}:cl=stereo`,'-filter_complex',`[0:v:0]${videoFilter(value.settings)}[v];[1:a:0]atrim=0:${duration},asetpts=PTS-STARTPTS[a]`,'-map','[v]','-map','[a]','-map_metadata','-1','-c:v','libx264','-threads','2','-preset','veryfast','-crf','21','-r',String(value.settings.fps),'-fps_mode','cfr','-c:a','aac','-ar',String(value.settings.audioSampleRate),'-ac','2','-t',duration,'-movflags','+faststart',output],240_000);
+    await runFFmpeg(['-hide_banner','-nostdin','-y','-ss',String(clip.start),'-protocol_whitelist','file,pipe','-i',source,'-f','lavfi','-t',duration,'-i',`anullsrc=r=${value.settings.audioSampleRate}:cl=stereo`,'-filter_complex',`[0:v:0]${videoFilter(value.settings)}[v];[1:a:0]atrim=0:${duration},asetpts=PTS-STARTPTS[a]`,'-map','[v]','-map','[a]','-map_metadata','-1','-c:v','libx264','-threads','2','-preset','veryfast','-crf','21','-r',String(value.settings.fps),'-fps_mode','cfr','-c:a','pcm_s16le','-ar',String(value.settings.audioSampleRate),'-ac','2','-t',duration,'-movflags','+faststart',output],240_000);
   }
   if(!guard())throw Error('爆款视频二创执行租约已经失效');
 }
@@ -477,27 +514,29 @@ async function renderFinal(value:HotVideoRemixJob,work:string,guard:()=>boolean,
   for(const clip of value.clipPlan){
     const snapshot=snapshotById.get(clip.assetId);
     if(!snapshot)throw Error('冻结片段计划缺少素材快照');
-    const output=path.join(work,`clip-${String(clip.order).padStart(2,'0')}.mp4`);
+    const output=path.join(work,`clip-${String(clip.order).padStart(2,'0')}.mov`);
     await normalizeClip(value,clip,snapshot,output,guard);
     normalized.push(output);
   }
   pushEvent(value,'clips-normalized');persistWithLease(value,lease);
-  const listFile=path.join(work,'concat.txt'),combined=path.join(work,'combined.mp4');
+  const listFile=path.join(work,'concat.txt'),combined=path.join(work,'combined.mov');
   await fs.writeFile(listFile,normalized.map(concatLine).join('\n'),'utf8');
-  await runFFmpeg(['-hide_banner','-nostdin','-y','-f','concat','-safe','0','-protocol_whitelist','file,pipe','-i',listFile,'-map','0:v:0','-map','0:a:0','-c','copy','-movflags','+faststart',combined],180_000);
+  await runFFmpeg(['-hide_banner','-nostdin','-y','-f','concat','-safe','0','-protocol_whitelist','file,pipe','-i',listFile,'-map','0:v:0','-map','0:a:0','-c:v','copy','-af','asetpts=N/SR/TB,apad,atrim=0:'+value.settings.targetDuration,'-c:a','pcm_s16le','-movflags','+faststart',combined],180_000);
   if(!guard())throw Error('爆款视频二创执行租约已经失效');
   pushEvent(value,'concatenated');persistWithLease(value,lease);
   const output=path.join(work,'result.mp4'),target=String(value.settings.targetDuration);
   if(value.bgmSnapshot){
     const bgm=assetPath(value.bgmSnapshot.assetId);
+    // Align both resampled streams to the same block size before mixing, then
+    // cut the final padded block to the quoted duration.
     const sourceAudio=value.settings.preserveSourceAudio
-      ?`[0:a:0]aresample=${value.settings.audioSampleRate},atrim=0:${target},asetpts=PTS-STARTPTS[source];[1:a:0]aresample=${value.settings.audioSampleRate},volume=${value.settings.bgmVolume},atrim=0:${target},asetpts=PTS-STARTPTS[music];[source][music]amix=inputs=2:duration=first:dropout_transition=0[aout]`
+      ?`[0:a:0]aresample=${value.settings.audioSampleRate},atrim=0:${target},asetpts=PTS-STARTPTS,asetnsamples=n=1024:p=1[source];[1:a:0]aresample=${value.settings.audioSampleRate},volume=${value.settings.bgmVolume},atrim=0:${target},asetpts=PTS-STARTPTS,asetnsamples=n=1024:p=1[music];[source][music]amix=inputs=2:duration=longest:dropout_transition=0,asetpts=N/SR/TB,apad,atrim=0:${target}[aout]`
       :`[1:a:0]aresample=${value.settings.audioSampleRate},volume=${value.settings.bgmVolume},atrim=0:${target},asetpts=PTS-STARTPTS[aout]`;
     await runFFmpeg(['-hide_banner','-nostdin','-y','-i',combined,'-stream_loop','-1','-protocol_whitelist','file,pipe','-i',bgm,'-filter_complex',sourceAudio,'-map','0:v:0','-map','[aout]','-map_metadata','-1','-c:v','copy','-c:a','aac','-ar',String(value.settings.audioSampleRate),'-ac','2','-t',target,'-movflags','+faststart',output],180_000);
     if(!guard())throw Error('爆款视频二创执行租约已经失效');
     pushEvent(value,'bgm-mixed');persistWithLease(value,lease);
   }else{
-    await runFFmpeg(['-hide_banner','-nostdin','-y','-i',combined,'-map','0:v:0',...(value.settings.preserveSourceAudio?['-map','0:a:0','-c:a','copy']:['-an']),'-map_metadata','-1','-c:v','copy','-t',target,'-movflags','+faststart',output],120_000);
+    await runFFmpeg(['-hide_banner','-nostdin','-y','-i',combined,'-map','0:v:0',...(value.settings.preserveSourceAudio?['-map','0:a:0','-c:a','aac','-b:a','192k']:['-an']),'-map_metadata','-1','-c:v','copy','-t',target,'-movflags','+faststart',output],120_000);
   }
   return output;
 }

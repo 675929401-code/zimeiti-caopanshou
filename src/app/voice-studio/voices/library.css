@@ -1,0 +1,104 @@
+/* Keep the full catalogue in the same visual language as the in-editor picker. */
+[data-primary-voice-studio] [data-voice-library].vs-page-container {
+  --card-gap:clamp(12px,1.1vw,18px);
+  width:min(1520px,93%); padding:clamp(24px,3vw,46px) 0 48px;
+  & .vl-header, & .vl-title, & .vl-gender, & .vl-categories, & .vl-result-title {
+    display:flex; align-items:center;
+  }
+  & .vl-header {gap:16px; flex-wrap:wrap; margin:0 0 22px}
+  & .vl-title {gap:16px; margin-right:auto}
+  & h1 {font-size:clamp(26px,2vw,34px); font-weight:650; letter-spacing:-.04em; line-height:1.35; margin:0}
+  & .vl-title .vs-studio-artwork {width:120px; height:70px; margin:-12px 0; position:static}
+  & .vl-search {position:relative; width:clamp(242px,25vw,380px); color:var(--support)}
+  & .vl-search>svg, & .vl-search button {position:absolute; top:50%; transform:translateY(-50%)}
+  & .vl-search>svg {left:15px; pointer-events:none}
+  & .vl-search input {
+    color:var(--ink); background:var(--paper); border:1px solid var(--creator-editor-stroke,var(--hairline)); height:40px;
+    width:100%; padding:0 40px; font-size:14px; border-radius:20px;
+  }
+  & .vl-search button {right:6px; display:grid; place-items:center; width:28px; height:28px; border-radius:50%}
+  & .vl-search button:hover {background:var(--quiet); color:var(--ink)}
+  & .vl-gender {border:1px solid var(--hairline); border-radius:22px; padding:3px; gap:2px; background:var(--paper)}
+  & .vl-gender button, & .vl-categories button, & .vl-pagination {
+    display:inline-flex; gap:6px; align-items:center; justify-content:center; background:transparent;
+    border:0; border-radius:18px; color:var(--support); font-size:14px; font-weight:500;
+    white-space:nowrap; padding:7px 14px; min-height:32px; line-height:18px;
+  }
+  & .vl-categories {
+    padding:0 0 16px; flex-wrap:wrap; gap:6px clamp(2px,.42vw,8px); border-bottom:1px solid var(--hairline);
+  }
+  & .vl-categories button {padding:8px clamp(10px,.95vw,16px)}
+  & .vl-categories small {font-size:12px; font-variant-numeric:tabular-nums}
+  & :is(.vl-gender,.vl-categories) button:hover, & .vl-pagination:hover {color:var(--ink); background:color-mix(in srgb,var(--ink) 6%,transparent)}
+  & :is(.vl-gender,.vl-categories) button[aria-pressed=true], & .vl-pagination[aria-pressed=true] {background:var(--ink); color:var(--paper)}
+  & .vl-pagination {min-width:36px; height:36px; padding-inline:10px}
+  & .vl-section, & .vl-result-title {margin-top:26px}
+  & .vl-section h2, & .vl-result-title {margin-bottom:14px}
+  & h2 {color:var(--ink); font-size:18px; font-weight:610; line-height:1.5; letter-spacing:-.01em}
+  & .vl-result-title {gap:12px}
+  & .vl-result-title span {color:var(--support); font-size:13px; font-variant-numeric:tabular-nums}
+  & .vl-grid {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--card-gap)}
+  & .vl-grid .skeleton {height:88px; border-radius:15px}
+  & .vl-card {
+    position:relative; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center;
+    column-gap:13px; border:1px solid var(--hairline); min-height:88px;
+    padding:12px 13px 12px 16px; background:var(--paper); border-radius:16px;
+  }
+  & .vl-card:has(button:hover), & .vl-card[data-playing=true] {
+    border-color:color-mix(in srgb,var(--ink) 23%,transparent); box-shadow:0 4px 14px #13142109;
+  }
+  & .vl-preview {position:relative; width:52px; height:52px; border-radius:50%; padding:0; display:block; background:none; border:0}
+  & .vl-preview:disabled {opacity:.42}
+  & .vl-wait {position:absolute; inset:0; margin:auto; z-index:1; color:white; box-shadow:0 0 0 8px #1b1b20; border-radius:50%; background:#1b1b20}
+  & .vl-preview[aria-busy=true]>span {opacity:.6}
+  & .vl-info {display:grid; min-width:0; gap:5px}
+  & .vl-info h3, & .vl-info p, & .vl-info small {
+    overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin:0; line-height:1.45;
+  }
+  & .vl-info h3 {font-size:15px; color:var(--ink); font-weight:610}
+  & .vl-info p {color:var(--support); font-size:13px}
+  & .vl-info small {font-size:12px; color:var(--support)}
+  & .vl-actions {display:flex; gap:3px; align-items:center}
+  & .vl-actions button {display:inline-flex; align-items:center; justify-content:center; height:32px; min-width:30px; border-radius:16px; color:var(--support)}
+  & .vl-actions .vl-use {background:var(--quiet); color:var(--ink); padding:0 10px; gap:2px; font-size:13px; font-weight:520}
+  & .vl-card[data-playing=true] .vl-use, & .vl-actions .vl-use:is(:hover,:focus-visible) {background:var(--ink); color:var(--paper)}
+  & .vl-favorite:is([aria-pressed=true],:hover), & .vl-remove:hover {color:var(--heart)}
+  & .vl-favorite:hover, & .vl-remove:hover {background:color-mix(in srgb, var(--heart) 8%, transparent)}
+  & .vl-listen-error {grid-column:1/-1; color:var(--vl-error); font-size:13px; margin-top:9px; overflow-wrap:anywhere}
+  & .vl-retry {display:flex; align-items:center; gap:14px; padding:16px 0; color:var(--support)}
+  & .vl-retry button {color:var(--ink); text-decoration:underline; text-underline-offset:3px}
+  @media (max-width:1360px) { & .vl-grid {grid-template-columns:repeat(3,minmax(0,1fr))} }
+  @media (max-width:1080px) {
+    & .vl-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+    & .vl-categories button {font-size:13px}
+  }
+  @media (max-width:800px) {
+    & .vl-title {width:100%}
+    & .vl-search {flex:1 1 230px}
+    & .vl-card {gap:10px; padding:12px}
+    & .vl-preview {width:46px; height:46px}
+    & .vl-categories {gap:5px}
+    & .vl-categories button {padding-inline:9px}
+  }
+  @media (max-width:690px) {
+    & .vl-grid {grid-template-columns:minmax(0,1fr)}
+    & .vl-header {gap:12px; margin-bottom:16px}
+    & .vl-title .vs-studio-artwork {height:58px; width:94px}
+  }
+  @media (max-width:452px) {
+    & .vl-search {flex-basis:100%}
+    & .vl-categories button svg {display:none}
+    & .vl-actions:has(.vl-remove) {display:grid; grid-template-columns:repeat(2,auto)}
+    & .vl-actions:has(.vl-remove) .vl-use {grid-column:1/-1}
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    & .vl-wait {animation:vl-load .95s linear infinite}
+    & button {transition:background-color .17s, color .16s, scale .18s var(--snap)}
+    & button:enabled:active {scale:.96}
+    & .vl-card {transition:border-color .18s,box-shadow .22s}
+    & .vl-actions svg {transition:transform .24s var(--snap)}
+    & .vl-use:enabled:hover svg {transform:translate(1px,-1px)}
+    & .vl-favorite:enabled:hover svg {transform:scale(1.1)}
+  }
+}
+@keyframes vl-load {to {transform:rotate(1turn)}}

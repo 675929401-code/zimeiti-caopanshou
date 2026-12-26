@@ -17,6 +17,7 @@ type Offer = MemberCheckoutOffer & {
   description: string; days: number; points: number; walletCash: number; headline: string; blurb: string;
   canPurchase: boolean; features?: string[];
   blockedByPendingOrder?: boolean;
+  unavailableReason?: string | null;
   checkoutState: "available" | "staff" | "opened" | "covered" | "unavailable";
 };
 type PendingMembershipOrder = MemberCheckoutOffer & { pendingOrderId: string; needsReview: boolean };
@@ -26,6 +27,8 @@ const membershipDate = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
 const membershipLabel: Record<CurrentMembership["status"], string> = {
+  staff: "管理员",
+  unverified: "会员身份待核对",
   registered: "未开通套餐",
   trial: "体验套餐",
   formal: "正式会员",
@@ -60,43 +63,59 @@ function OfferTerms({ offer }: { offer: Offer }) {
   </div>;
 }
 
-function MembershipPlanCard({ offer, additionalFeatures, showUpgrade, purchaseBlocked, onChoose }: {
+const checkoutMessages: Record<string, string> = {
+  price_unavailable: "两档售价暂不支持升级，请联系客服。",
+  term_unavailable: "升级会缩短当前有效期，请联系客服核对。",
+  source_unknown: "原套餐身份待核对，请联系客服。",
+  checkout_disabled: "此套餐暂未开放在线支付。",
+  payment_unavailable: "微信支付暂不可用，请稍后再试。",
+  callback_unavailable: "付款通知尚未接通，暂不能扫码支付。",
+  quote_unavailable: "暂时无法确认价格，请刷新后再试。",
+};
+
+function MembershipPlanCard({ offer, purchaseBlocked, onChoose }: {
   offer: Offer;
-  additionalFeatures: string[];
-  showUpgrade: boolean;
   purchaseBlocked: boolean;
   onChoose: (event: MouseEvent<HTMLButtonElement>, offer: Offer) => void;
 }) {
   const Icon = offer.id === "super_vip" ? Crown : BadgeCheck;
-  const label = showUpgrade ? `升级${offer.name}` : `开通${offer.name}`;
+  const upgrade = offer.purchaseKind === "upgrade" && !!offer.upgradeCreditCents && offer.priceCents !== offer.listPriceCents;
+  const current = offer.checkoutState === "opened";
+  const status = current ? "当前套餐" : offer.checkoutState === "covered" ? "已包含"
+    : offer.checkoutState === "staff" ? "管理员无需购买" : null;
+  const canPay = !purchaseBlocked && !status && offer.canPurchase;
   return <article className={styles.plan} data-plan={offer.id} data-testid="profile-membership-plan" aria-labelledby={`member-plan-${offer.id}`}>
     <div className={styles.planHeading}>
       <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
       <h3 id={`member-plan-${offer.id}`}>{offer.name}</h3>
-      {offer.checkoutState === "opened" && <span className={styles.opened} data-testid="profile-membership-opened">
-        <CircleCheck size={14} aria-hidden="true" />已开通
-      </span>}
     </div>
     <div className={styles.planPrice}>
       {offer.priceCents !== null && <strong>{yuan.format(offer.priceCents / 100)}</strong>}
-      <span>{offer.days ? `有效期 ${offer.days} 天` : "长期有效"}</span>
+      <span>{upgrade ? "升级实付 · " : ""}{offer.days ? `有效期 ${offer.days} 天` : "长期有效"}</span>
+    </div>
+    <div className={styles.detail}>
+      {upgrade && <p className={styles.difference}>原价 {yuan.format((offer.listPriceCents ?? 0) / 100)}，抵扣 {yuan.format((offer.upgradeCreditCents ?? 0) / 100)}</p>}
+      {offer.description && <p>{offer.description}</p>}
     </div>
     <dl className={styles.planBenefits}>
-      <div><dt>赠送积分</dt><dd>{offer.points.toLocaleString("zh-CN")} 积分</dd></div>
-      <div><dt>赠送钱包余额</dt><dd>{yuan.format(offer.walletCash)}</dd></div>
+      <div><dt>{upgrade ? "本次补发积分" : "赠送积分"}</dt><dd>{(offer.grantPoints ?? offer.points).toLocaleString("zh-CN")} 积分</dd></div>
+      <div><dt>{upgrade ? "本次补发钱包余额" : "赠送钱包余额"}</dt><dd>{yuan.format(offer.grantWalletCash ?? offer.walletCash)}</dd></div>
     </dl>
-    {additionalFeatures.length > 0
-      ? <p className={styles.difference}>额外开放 {additionalFeatures.join("、")}</p>
-      : !offer.features?.length && offer.description ? <p className={styles.difference}>{offer.description}</p> : null}
     <div className={styles.planActions}>
-      {offer.canPurchase && !purchaseBlocked && <Button type="button" className={styles.purchase} onClick={event => onChoose(event, offer)}>{label}</Button>}
-      {!purchaseBlocked && offer.checkoutState === "unavailable" && <p className={styles.planStatus}>线上开通暂不可用</p>}
-      {offer.checkoutState === "covered" && <p className={styles.planStatus}>当前等级无需重复开通</p>}
+      {canPay && <Button type="button" className={styles.purchase} onClick={event => onChoose(event, offer)}>
+        {upgrade ? `升级 · 实付 ${yuan.format((offer.priceCents ?? 0) / 100)}` : `购买${offer.name}`}
+      </Button>}
+      {status && <span className={styles.opened} data-testid={current ? "profile-membership-opened" : undefined}>
+        {current && <CircleCheck size={15} aria-hidden="true" />}{status}
+      </span>}
+      {!status && !canPay && <p className={styles.planStatus}>{purchaseBlocked
+        ? "请先查看原订单" : checkoutMessages[offer.unavailableReason || ""] || "暂时无法购买，请联系客服。"}</p>}
     </div>
-    {Boolean(offer.features?.length) && <details className={styles.featureList}>
-      <summary>查看可用栏目</summary>
-      <ul>{offer.features?.map(feature => <li key={feature}>{feature}</li>)}</ul>
-    </details>}
+    <section className={styles.featureList} aria-label="可用功能">
+      <h4>可用功能</h4>
+      {offer.features?.length ? <ul>{offer.features.map(feature => <li key={feature}>{feature}</li>)}</ul>
+        : <p>暂无已配置的功能</p>}
+    </section>
   </article>;
 }
 
@@ -148,7 +167,7 @@ export function ProfileMembershipOffer({ token, canActivate }: { token: string; 
           </div>
         </div>
         {membership && <dl className={styles.membership} aria-label="当前会员状态" data-testid="profile-current-membership" data-status={membership.status}>
-          <div><dt>当前套餐</dt><dd>{membership.packageName || membershipLabel[membership.status]}
+          <div><dt>当前套餐</dt><dd>{membership.status === "unverified" ? membershipLabel.unverified : membership.packageName || membershipLabel[membership.status]}
             {membership.status === "trial" && <span className={styles.trial}>体验中</span>}
           </dd></div>
           {Number.isFinite(expiry)
@@ -167,13 +186,8 @@ export function ProfileMembershipOffer({ token, canActivate }: { token: string; 
         <p role="status" className="text-sm">会员套餐暂时无法读取。</p>
         <Button type="button" variant="outline" onClick={refreshOffer}>重新读取</Button>
       </div> : data && offers.length > 0 ? <div className={styles.plans} data-single={offers.length === 1}>
-        {offers.map(offer => {
-          const other = offers.find(candidate => candidate.id !== offer.id);
-          const additionalFeatures = offer.features?.filter(feature => other?.features && !other.features.includes(feature)) ?? [];
-          return <MembershipPlanCard key={offer.id} offer={offer} additionalFeatures={additionalFeatures}
-            showUpgrade={Boolean(paidMembership && offer.canPurchase)}
-            purchaseBlocked={Boolean(pendingOrder || offer.blockedByPendingOrder)} onChoose={choose} />;
-        })}
+        {offers.map(offer => <MembershipPlanCard key={offer.id} offer={offer}
+          purchaseBlocked={Boolean(pendingOrder || offer.blockedByPendingOrder)} onChoose={choose} />)}
       </div> : !data && <p className="text-sm text-[var(--text-secondary)]" role="status">正在读取会员套餐…</p>}
       <footer className={styles.footer}>
         {offers.some(offer => offer.canPurchase) && !failed && <p>微信扫码支付，付款确认后自动开通。</p>}

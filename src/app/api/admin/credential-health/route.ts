@@ -158,7 +158,7 @@ export async function GET(request: NextRequest) {
     const db = getSupabaseAdminClient();
     const [cover, text, video, bindings, llmValidations, imageValidations, videoHealth] = await Promise.all([
       db.from("cover_models").select("id,name,model_name,provider,api_key,is_active,is_hidden,updated_at"),
-      db.from("llm_models").select("id,name,model_name,api_endpoint,proxy_url,api_key,billing_mode,token_billing_enabled,input_cost_per_million,output_cost_per_million,cached_cost_per_million,profit_margin,max_context_rounds,max_context_tokens,max_reply_tokens,timeout,deep_thinking_type,enable_web_search,api_protocol_config,is_active,is_hidden,updated_at"),
+      db.from("llm_models").select("id,name,model_name,api_endpoint,proxy_url,api_key,billing_mode,token_billing_enabled,input_cost_per_million,output_cost_per_million,cached_cost_per_million,profit_margin,token_rounding_unit,max_context_rounds,max_context_tokens,max_reply_tokens,timeout,deep_thinking_type,enable_web_search,api_protocol_config,is_active,is_hidden,updated_at"),
       db.from("video_models").select("id,name,model_name,provider,api_key,is_active,is_hidden"),
       db.from("platform_model_credential_bindings").select("model_key,updated_at"),
       db.from("llm_model_validation_evidence").select("model_id,configuration_hash,checked_at"),

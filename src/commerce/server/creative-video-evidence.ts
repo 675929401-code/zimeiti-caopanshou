@@ -1,13 +1,13 @@
+import {sampleReferenceFrames} from './reference-frame-sampling';
 import fs from 'node:fs/promises';
-import {existsSync} from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import ffmpegPath from 'ffmpeg-static';
+import {commerceFfmpegExecutable} from './commerce-ffmpeg';
 import sharp from 'sharp';
 import {runtimeDir} from './store';
 import {readAsset,validateMediaBytes,type Asset} from './assets';
-import {COMMERCE_VIDEO_MAX_TOTAL_DURATION} from '../shared/video-generation-capabilities';
+import {COMMERCE_REFERENCE_MAX_DURATION} from '../shared/video-generation-capabilities';
 
 // A local evidence contract, not an implementation of the benchmark's private
 // backend. Audio is preserved, never presented as understood or transcribed.
@@ -16,7 +16,7 @@ export type CreativeVideoProfile={id:string;maxDurationSeconds:number;recommende
 export const CREATIVE_VIDEO_PROFILES={
  tutorial30:{id:'tutorial-recommendation-30',maxDurationSeconds:30,recommendedDurationSeconds:30,maxFrames:24},
  component60:{id:'public-component-limit-60',maxDurationSeconds:60,recommendedDurationSeconds:30,maxFrames:24},
- longForm80:{id:'commerce-long-form-80',maxDurationSeconds:COMMERCE_VIDEO_MAX_TOTAL_DURATION,recommendedDurationSeconds:30,maxFrames:32},
+ longForm80:{id:'commerce-long-form-80',maxDurationSeconds:COMMERCE_REFERENCE_MAX_DURATION,recommendedDurationSeconds:30,maxFrames:32},
 } as const satisfies Record<string,CreativeVideoProfile>;
 type Profile=Required<CreativeVideoProfile>;
 type Artifact={file:string;sha256:string;bytes:number};
@@ -38,7 +38,7 @@ const hex=/^[a-f0-9]{64}$/;
 const uuid=/^[a-f0-9-]{36}$/;
 const inFlight=new Map<string,Promise<CreativeVideoEvidence>>();
 function profileValue(value:CreativeVideoProfile):Profile{
- if(!value||!/^[-a-zA-Z0-9_]{1,80}$/.test(value.id)||!Number.isFinite(value.maxDurationSeconds)||value.maxDurationSeconds<=0||value.maxDurationSeconds>COMMERCE_VIDEO_MAX_TOTAL_DURATION||!Number.isFinite(value.recommendedDurationSeconds)||value.recommendedDurationSeconds<=0||value.recommendedDurationSeconds>value.maxDurationSeconds||!Number.isInteger(value.maxFrames??24)||(value.maxFrames??24)<4||(value.maxFrames??24)>48)throw Error(`请指定有效的视频证据处理规则（最长不超过${COMMERCE_VIDEO_MAX_TOTAL_DURATION}秒）`);
+ if(!value||!/^[-a-zA-Z0-9_]{1,80}$/.test(value.id)||!Number.isFinite(value.maxDurationSeconds)||value.maxDurationSeconds<=0||value.maxDurationSeconds>COMMERCE_REFERENCE_MAX_DURATION||!Number.isFinite(value.recommendedDurationSeconds)||value.recommendedDurationSeconds<=0||value.recommendedDurationSeconds>value.maxDurationSeconds||!Number.isInteger(value.maxFrames??24)||(value.maxFrames??24)<4||(value.maxFrames??24)>48)throw Error(`请指定有效的视频证据处理规则（最长不超过${COMMERCE_REFERENCE_MAX_DURATION}秒）`);
  return {id:value.id,maxDurationSeconds:value.maxDurationSeconds,recommendedDurationSeconds:value.recommendedDurationSeconds,maxFrames:value.maxFrames??24};
 }
 function childPath(root:string,name:string){const resolved=path.resolve(root,name);if(resolved===path.resolve(root)||!resolved.startsWith(path.resolve(root)+path.sep))throw Error('视频证据路径越界');return resolved;}
@@ -52,8 +52,8 @@ async function ownedSource(owner:string,assetId:string,expected?:string){
 // Same bundled FFmpeg resolution as media-tools, with a larger but bounded
 // diagnostic buffer: scene logs must not silently lose early transitions.
 async function ffmpeg(args:string[],timeout=90000){
- const executable=process.env.COMMERCE_FFMPEG_PATH||(existsSync(path.join(runtimeDir(),'bin','ffmpeg.exe'))?path.join(runtimeDir(),'bin','ffmpeg.exe'):(ffmpegPath&&existsSync(ffmpegPath)?ffmpegPath:'ffmpeg'));if(!executable)throw Error('本地视频处理程序未安装');
- return new Promise<string>((resolve,reject)=>{let log='',settled=false;const child=spawn(executable,['-hide_banner','-nostdin','-threads','2',...args],{windowsHide:true,shell:false,stdio:['ignore','ignore','pipe']});const finish=(error?:Error)=>{if(settled)return;settled=true;clearTimeout(timer);error?reject(error):resolve(log);};const timer=setTimeout(()=>{child.kill();finish(Error('视频证据处理超时'));},timeout);child.stderr.on('data',chunk=>{log+=chunk.toString();if(log.length>2*1024*1024){child.kill();finish(Error('视频诊断信息过多，请裁剪较短片段'));}});child.on('error',()=>finish(Error('本地视频处理程序无法启动')));child.on('close',code=>finish(code===0?undefined:Error('视频无法完整解码或提取证据')));});
+ const executable=commerceFfmpegExecutable();if(!executable)throw Error('本地视频处理程序未安装');
+ return new Promise<string>((resolve,reject)=>{let log='',settled=false;const child=spawn(executable,['-hide_banner','-nostdin','-threads','2',...args],{windowsHide:true,shell:false,stdio:['ignore','ignore','pipe']});const finish=(error?:Error)=>{if(settled)return;settled=true;clearTimeout(timer);if(error)reject(error);else resolve(log);};const timer=setTimeout(()=>{child.kill();finish(Error('视频证据处理超时'));},timeout);child.stderr.on('data',chunk=>{log+=chunk.toString();if(log.length>2*1024*1024){child.kill();finish(Error('视频诊断信息过多，请裁剪较短片段'));}});child.on('error',()=>finish(Error('本地视频处理程序无法启动')));child.on('close',code=>finish(code===0?undefined:Error('视频无法完整解码或提取证据')));});
 }
 async function artifact(file:string):Promise<Artifact>{const bytes=await fs.readFile(file);return {file:path.basename(file),sha256:sha(bytes),bytes:bytes.length};}
 function durationFromHeader(log:string){const m=log.match(/Duration:\s*(\d+):(\d+):([\d.]+)/);return m?Number(m[1])*3600+Number(m[2])*60+Number(m[3]):null;}
@@ -64,11 +64,6 @@ function packetFacts(text:string){
 }
 function audioTracks(log:string){const input=log.split('Output #')[0];return [...input.matchAll(/Stream #0:(\d+)[^\r\n]*?Audio:\s*([^\r\n]+)/g)].map(m=>{const fields=m[2].split(',').map(s=>s.trim()),rate=fields.findIndex(s=>/^\d+ Hz$/.test(s));return {streamIndex:Number(m[1]),codec:fields[0],sampleRate:rate>=0?Number(fields[rate].split(' ')[0]):null,layout:rate>=0?fields[rate+1]||null:null};});}
 function pcmWav(bytes:Buffer){if(bytes.toString('ascii',0,4)!=='RIFF'||bytes.toString('ascii',8,12)!=='WAVE')throw Error('音频提取格式无效');let offset=12,rate=0,channels=0,bits=0,data=0;while(offset+8<=bytes.length){const name=bytes.toString('ascii',offset,offset+4),length=bytes.readUInt32LE(offset+4),start=offset+8;if(start+length>bytes.length)throw Error('音频提取文件不完整');if(name==='fmt '&&length>=16){if(bytes.readUInt16LE(start)!==1)throw Error('音频提取不是PCM');channels=bytes.readUInt16LE(start+2);rate=bytes.readUInt32LE(start+4);bits=bytes.readUInt16LE(start+14);}if(name==='data')data+=length;offset=start+length+(length%2);}if(!rate||!channels||!bits||!data)throw Error('音轨存在但未提取到有效音频');return {sampleRate:rate,channels,durationSeconds:data/(rate*channels*bits/8)};}
-function chooseFrames(duration:number,fps:number,cuts:number[],max:number,timestamps:number[]){
- const last=timestamps.at(-1)??0,points=new Map<number,{reasons:Set<string>;requested:number}>();const add=(time:number,reason:string)=>{const requested=Math.max(0,Math.min(last,time)),t=timestamps.find(value=>value>=requested-1e-7)??last;const previous=points.get(t);if(previous)previous.reasons.add(reason);else points.set(t,{reasons:new Set([reason]),requested});};
- add(0,'first');add(last,'last');const uniform=Math.min(10,Math.max(2,Math.floor(max/2)));for(let i=1;i<uniform-1;i++)add(last*i/(uniform-1),'uniform');
- const candidates=cuts.flatMap(t=>[{time:Math.max(0,t-1/fps),reason:'before-cut'},{time:t,reason:'after-cut'}]);const remaining=max-points.size;const count=Math.min(remaining,candidates.length);for(let i=0;i<count;i++){const c=candidates[Math.floor(i*candidates.length/count)];add(c.time,c.reason);}return [...points].sort(([a],[b])=>a-b).map(([time,value])=>({time,requested:value.requested,reasons:[...value.reasons]}));
-}
 async function verifiedManifest(root:string,owner:string,id:string):Promise<CreativeVideoEvidence|undefined>{
  if(!hex.test(id))throw Error('视频证据ID无效');const directory=childPath(root,id);try{const stat=await fs.lstat(directory);if(stat.isSymbolicLink()||!stat.isDirectory())throw Error('视频证据目录无效');const file=path.join(directory,'manifest.json');await regularFile(file);const raw=await fs.readFile(file,'utf8');if(raw.length>500000)throw Error('视频证据清单过大');const m=JSON.parse(raw) as CreativeVideoEvidence;if(m.id!==id||m.ownerHash!==ownerKey(owner)||m.version!==CREATIVE_EVIDENCE_VERSION)throw Error('视频证据来源或版本无效');const profile=profileValue(m.profile);const expectedId=sha(JSON.stringify({owner:ownerKey(owner),assetId:m.source.assetId,sha256:m.source.sha256,version:CREATIVE_EVIDENCE_VERSION,profile}));if(expectedId!==id)throw Error('视频证据指纹无效');if(!Array.isArray(m.frames)||!m.frames.length||m.frames.length>profile.maxFrames)throw Error('视频证据帧清单无效');const files=[...m.frames,...(m.audio.extracted?[m.audio.extracted]:[])];for(const a of files){if(!/^(?:frame-\d{3}\.jpg|audio\.wav)$/.test(a.file))throw Error('视频证据文件名无效');const source=childPath(directory,a.file);const stat=await regularFile(source);if(stat.size!==a.bytes||sha(await fs.readFile(source))!==a.sha256)throw Error('视频证据文件损坏');}return m;}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return undefined;throw error;}
 }
@@ -91,8 +86,8 @@ async function buildEvidence(owner:string,asset:Asset,bytes:Buffer,profile:Profi
   const firstLog=await ffmpeg(['-protocol_whitelist','file,pipe','-i',source,'-map','0:v:0','-an','-frames:v','1','-vf','showinfo','-f','null','-'],20000);const dimensions=firstLog.match(/\bs:(\d+)x(\d+)/);if(!dimensions)throw Error('无法读取实际解码的视频尺寸');const width=Number(dimensions[1]),height=Number(dimensions[2]);if(!width||!height||width*height>4096*4096)throw Error('参考视频尺寸超出当前证据处理能力');const fps=packets.count/packets.duration;if(!Number.isFinite(fps)||fps<=0||fps>240)throw Error('参考视频实际帧率超出当前处理能力');
   const scan=await ffmpeg(['-copyts','-protocol_whitelist','file,pipe','-i',source,'-map','0:v:0','-an','-vf',"blackdetect=d=0.1:pix_th=0.1:pic_th=0.98,select='gt(scene,0.3)',showinfo",'-f','null','-']);const normalize=(time:number)=>Math.max(0,Math.min(packets.duration,time-packets.start));const cuts=[...new Set([...scan.matchAll(/pts_time:([\d.-]+)/g)].map(m=>normalize(Number(m[1]))).filter(t=>t>1e-6&&t<packets.duration))].sort((a,b)=>a-b);if(cuts.length>500)throw Error('视频切镜过密，请先缩短素材');
   const blackSegments=[...scan.matchAll(/black_start:([\d.-]+) black_end:([\d.-]+) black_duration:([\d.]+)/g)].map(m=>({start:normalize(Number(m[1])),end:normalize(Number(m[2])),duration:Number(m[3])}));const tail=blackSegments.find(s=>s.end>=packets.duration-Math.max(.12,1.1/fps));const frames:CreativeVideoFrame[]=[];
-  for(const [index,point] of chooseFrames(packets.duration,fps,cuts,profile.maxFrames,packets.timestamps).entries()){
-   await options.assertCurrent?.();const file=path.join(work,`frame-${String(index+1).padStart(3,'0')}.jpg`);const log=await ffmpeg(['-y','-copyts','-ss',String(point.time),'-protocol_whitelist','file,pipe','-i',source,'-map','0:v:0','-an','-frames:v','1','-vf','scale=min(1024\\,iw):-2,showinfo','-q:v','2',file],20000);const timestamp=log.match(/pts_time:([\d.-]+)/);if(!timestamp)throw Error('视频帧缺少实际时间戳');const timeSeconds=normalize(Number(timestamp[1]));const a=await artifact(file);const metadata=await sharp(await fs.readFile(file)).metadata();const frameWidth=Number(metadata.width),frameHeight=Number(metadata.height);if(!Number.isFinite(frameWidth)||frameWidth<=0||!Number.isFinite(frameHeight)||frameHeight<=0||metadata.format!=='jpeg')throw Error('视频帧不是有效JPEG');frames.push({...a,id:'frame-'+(index+1),timeSeconds,requestedTimeSeconds:point.requested,width:frameWidth,height:frameHeight,reasons:point.reasons});
+  for(const [index,point] of sampleReferenceFrames(packets.duration,cuts,profile.maxFrames,packets.timestamps).entries()){
+   await options.assertCurrent?.();const file=path.join(work,`frame-${String(index+1).padStart(3,'0')}.jpg`);const log=await ffmpeg(['-y','-copyts','-ss',Math.max(0,point.time-0.0001).toFixed(6),'-protocol_whitelist','file,pipe','-i',source,'-map','0:v:0','-an','-frames:v','1','-vf','scale=min(1024\\,iw):-2,showinfo','-q:v','2',file],20000);const timestamp=log.match(/pts_time:([\d.-]+)/);if(!timestamp)throw Error('视频帧缺少实际时间戳');const timeSeconds=normalize(Number(timestamp[1]));const a=await artifact(file);const metadata=await sharp(await fs.readFile(file)).metadata();const frameWidth=Number(metadata.width),frameHeight=Number(metadata.height);if(!Number.isFinite(frameWidth)||frameWidth<=0||!Number.isFinite(frameHeight)||frameHeight<=0||metadata.format!=='jpeg')throw Error('视频帧不是有效JPEG');frames.push({...a,id:'frame-'+(index+1),timeSeconds,requestedTimeSeconds:point.requested,width:frameWidth,height:frameHeight,reasons:point.reasons});
   }
   const tracks=audioTracks(packetLog);let extracted:CreativeVideoEvidence['audio']['extracted'];if(tracks.length){const file=path.join(work,'audio.wav');await ffmpeg(['-y','-protocol_whitelist','file,pipe','-i',source,'-map','0:a:0','-vn','-t',String(packets.duration),'-ac','1','-ar','16000','-c:a','pcm_s16le',file]);const pcm=pcmWav(await fs.readFile(file));extracted={...await artifact(file),...pcm,coverage:'first-audio-track-clipped-to-video-duration'};}
   await ownedSource(owner,asset.id,asset.sha256);await options.assertCurrent?.();
@@ -101,4 +96,19 @@ async function buildEvidence(owner:string,asset:Asset,bytes:Buffer,profile:Profi
  }finally{if(await fs.stat(work).catch(()=>null))await cleanup(work);}
 }
 export async function readCreativeVideoEvidence(owner:string,id:string){const root=await ensureRoot();const manifest=await verifiedManifest(root,owner,id);if(!manifest)throw Error('视频证据不存在或尚未完成');await ownedSource(owner,manifest.source.assetId,manifest.source.sha256);return manifest;}
+// Validate the original once per report, then bind each included image to its digest.
+export async function readCreativeReportFrames(owner:string,id:string){
+ const manifest=await readCreativeVideoEvidence(owner,id);
+ if(manifest.frames.reduce((sum,f)=>sum+f.bytes,0)>24*1024*1024)throw Error('参考画面过大，请缩短视频后重试');
+ const folder=childPath(await ensureRoot(),id),frames=[];
+ for(const f of manifest.frames){
+  if(!/^frame-\d{3}\.jpg$/.test(f.file))throw Error('画面文件无效');
+  const file=childPath(folder,f.file);
+  await regularFile(file);
+  const data=await fs.readFile(file);
+  if(data.length!==f.bytes||sha(data)!==f.sha256)throw Error('画面已变更，请重新读取原片');
+  frames.push({...f,data});
+ }
+ return {manifest,frames};
+}
 export async function creativeVideoEvidenceBytes(owner:string,id:string,file:string){const m=await readCreativeVideoEvidence(owner,id);const item=[...m.frames,...(m.audio.extracted?[m.audio.extracted]:[])].find(a=>a.file===file);if(!item)throw Error('视频证据文件不存在');const bytes=await fs.readFile(childPath(childPath(await ensureRoot(),id),item.file));if(sha(bytes)!==item.sha256)throw Error('视频证据文件损坏');return bytes;}

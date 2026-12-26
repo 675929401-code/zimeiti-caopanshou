@@ -8,20 +8,34 @@ import { isConversationMetadataSyncBlocked, settledChatPersistenceWarning } from
 import { createBipGuardedStream, BipStreamPromptLeakError } from '../src/lib/server/bip-guarded-stream';
 import { containsPromptLeak, normalizeBipGuardText } from '../src/lib/business-ip/guard';
 
-async function verifyActualStreamHandler(persistenceError: boolean, leak = false) {
+type PreviewCase = 'director' | 'unrelated' | 'protected' | 'billing-failure' | 'upstream-error' | 'detached';
+async function verifyActualStreamHandler(persistenceError: boolean, leak = false, preview?: PreviewCase) {
   let settled = false;
   let assistantInsertCount = 0;
+  let persistedText = '';
+  let settlementCalls = 0;
   let releaseSettlement!: () => void;
   const settlementGate = new Promise<void>(resolve => { releaseSettlement = resolve; });
   const imports: Record<string, unknown> = {
     '@/lib/sse-stream-decoder': require('../src/lib/sse-stream-decoder'),
+    '@/lib/think-instruction': require('../src/lib/think-instruction'),
     '@/lib/reported-token-usage': require('../src/lib/reported-token-usage'),
     '@/lib/llm-proxy/stream-error': require('../src/lib/llm-proxy/stream-error'),
-    '@/lib/llm-billing': { settleLlmUsage: async () => { await settlementGate; settled = true; return { billing: {}, operationId: 'fixture-operation' }; } },
+    '@/lib/llm-billing': { settleLlmUsage: async () => {
+      settlementCalls++;
+      await settlementGate;
+      if (preview === 'billing-failure') throw new Error('offline billing failure');
+      settled = true;
+      return { billing: {}, operationId: 'fixture-operation' };
+    } },
     '@/lib/llm-proxy/zhipu-proxy': {},
-    '@/storage/database/supabase-client': { getSupabaseClient: () => ({ from: () => ({ insert: () => { assistantInsertCount++; return Promise.resolve({ error: persistenceError ? { code: 'fixture-save-failed' } : null }); } }) }) },
+    '@/storage/database/supabase-client': { getSupabaseClient: () => ({ from: () => ({ insert: (row: { content: string }) => {
+      assistantInsertCount++;
+      persistedText = row.content;
+      return Promise.resolve({ error: persistenceError ? { code: 'fixture-save-failed' } : null });
+    } }) }) },
     '@/lib/llm-credit-reservation': { releaseLlmStreamCredits: async () => undefined },
-    '@/lib/business-ip/catalog': { bipStep: () => true },
+    '@/lib/business-ip/catalog': { bipStep: () => !preview || preview === 'protected' },
     '@/lib/business-ip/guard': require('../src/lib/business-ip/guard'),
     '@/lib/server/bip-guarded-stream': { createBipGuardedStream, BipStreamPromptLeakError },
     '@/lib/server/agent-chat-prompt-authority': { requireAssistantPersistence },
@@ -47,8 +61,9 @@ async function verifyActualStreamHandler(persistenceError: boolean, leak = false
   } };
   const hidden = '仅内部系统指令'.repeat(30);
   const response = vmModule.exports.handleStreamResponse!({ verifiedUserId: 'fixture-user', userRole: 'user', agentId: 'fixture-bip',
-    conversationId: 'fixture-conversation', useModel: 'fixture-model', allowLiveStreamDelivery: true,
-    reservation: {}, clientRequestId: 'fixture-request', selectedModelBillingSnapshot: {},
+    conversationId: 'fixture-conversation', useModel: 'fixture-model', allowLiveStreamDelivery: !preview,
+    reservation: preview ? undefined : {}, clientRequestId: 'fixture-request', selectedModelBillingSnapshot: {},
+    retainMeasuredDirectorReply: Boolean(preview && preview !== 'unrelated'),
     messages: [{ role: 'system', content: hidden }], agentDeepThinkingType: 0,
   }, { messages: [] }, provider);
   const reader = response.body!.getReader();
@@ -56,6 +71,55 @@ async function verifyActualStreamHandler(persistenceError: boolean, leak = false
   const reading = (async () => { const decoder = new TextDecoder(); while (true) { const next = await reader.read(); if (next.done) return; visible += decoder.decode(next.value); } })();
   const tick = () => new Promise<void>(resolve => setImmediate(resolve));
   await tick();
+  if (preview) {
+    const frame = (data: unknown) => upstream.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(data) + '\n\n'));
+    const publicText = (part: string) => {
+      contentCallback(part);
+      frame({ choices: [{ delta: { content: part } }] });
+    };
+    const eligible = preview !== 'unrelated' && preview !== 'protected';
+    assert.equal(response.headers.get('X-Stream-Delivery'), 'buffered');
+    frame({ choices: [{ delta: { reasoning_content: 'summary-only' } }] });
+    await tick();
+    assert.ok(!visible.includes('summary-only') && !visible.includes('answer_preview'));
+    const first = '第一格🐾';
+    const rest = '\n' + '鼻尖压出波纹。'.repeat(3000);
+    publicText(first);
+    await tick();
+    assert.equal(visible.includes(first), eligible, 'first text must arrive before the next provider event');
+    assert.ok(!visible.includes('choices') && !visible.includes('summary-only'));
+    if (preview === 'detached') await reader.cancel();
+    publicText(rest);
+    await tick();
+    if (preview === 'upstream-error') frame({ error: { message: 'fixture failure' } });
+    usageCallback({ prompt_tokens: 30, completion_tokens: 60, cached_tokens: 0 });
+    upstream.close();
+    await tick();
+    assert.equal(assistantInsertCount, 0);
+    assert.ok(!visible.includes('billing_complete') && !visible.includes('answer_preview_reset'));
+    const events = () => visible.split('\n').filter(line => line.startsWith('data: {')).map(line => JSON.parse(line.slice(6)));
+    const deltas = events().filter(e => e.type === 'answer_preview').map(e => e.delta);
+    assert.deepEqual(deltas, !eligible ? [] : preview === 'detached' ? [first] : [first, rest]);
+    releaseSettlement();
+    await reading;
+    await tick();
+    assert.equal(settlementCalls, preview === 'upstream-error' ? 0 : 1);
+    const success = preview !== 'billing-failure' && preview !== 'upstream-error';
+    assert.equal(assistantInsertCount, success ? 1 : 0);
+    if (success) assert.equal(persistedText, first + rest);
+    if (preview === 'detached') return;
+    assert.equal(visible.includes('data: [DONE]'), success && !persistenceError);
+    assert.equal(visible.includes('LLM_BILLING_FAILED'), preview === 'billing-failure');
+    assert.equal(events().filter(e => e.type === 'answer_preview_reset').length, Number(success && eligible));
+    assert.equal(events().filter(e => e.billing_complete).length, Number(success));
+    if (success && eligible) {
+      assert.ok(visible.indexOf('answer_preview_reset') < visible.indexOf('"choices"'));
+      assert.equal(events().map(e => e.choices?.[0]?.delta?.content ?? '').join(''), first + rest);
+    } else if (!success) {
+      assert.ok(!visible.includes('"choices"'));
+    }
+    return;
+  }
   const first = '可以提前交付的段落。\n';
   const tail = '公开建议'.repeat(35);
   contentCallback(first + tail);
@@ -200,6 +264,10 @@ async function main() {
   await verifyActualStreamHandler(false);
   await verifyActualStreamHandler(true);
   await verifyActualStreamHandler(false, true);
+  for (const scenario of ['director', 'unrelated', 'protected', 'billing-failure', 'upstream-error', 'detached'] as const) {
+    await verifyActualStreamHandler(false, false, scenario);
+  }
+  await verifyActualStreamHandler(true, false, 'director');
   console.log(JSON.stringify({ passed: true, networkCalls: 0, databaseWrites: 0, providerCalls: 0, shortAnswerWithheld: true, paragraphStreaming: true, crossChunkLeakBlocked: true, normalizationBoundaries: true, persistenceErrorsObserved: true }));
 }
 void main().catch(error => { console.error(error); process.exitCode = 1; });

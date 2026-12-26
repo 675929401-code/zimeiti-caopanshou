@@ -3,6 +3,7 @@ import {
   WORKSPACE_SURFACE_KIND,
   applyModelPoolCompatibilityMutation,
   applyWorkspaceModelCompatibilityMutation,
+  validateWorkspaceModelSnapshot,
   normalizeModelPoolSnapshot,
   stableConfigurationJson,
   normalizeWorkspaceModelSnapshot,
@@ -17,6 +18,8 @@ import {
 } from "@/lib/platform-configuration-contract";
 import {
   createPlatformConfigurationCandidate,
+  discardPlatformConfigurationCandidate,
+  publishPlatformConfigurationRelease,
   stagePlatformModelCandidateWithCredentials,
   resumePlatformModelMutation,
   PlatformConfigurationMutationOutcomeUnknown,
@@ -42,6 +45,9 @@ import { getImageModelCapabilities } from "@/lib/image-model-capabilities";
 import { resolveImageProviderContract } from "@/lib/image-provider-contract";
 import { IMAGE_MODEL_READINESS_KEYS } from "@/lib/image-model-extra-configuration";
 import { MODEL_MUTATION_REQUEST_UUID, modelMutationLegacyId, type PlatformCredentialChange } from "@/lib/server/platform-configuration-pending-credentials";
+import { isCurrentResourceModel, isPermanentlyRetiredModel } from "@/lib/model-retirement";
+import { forceNewVideoModelPending } from "@/lib/model-activation-gate";
+import { isTextModelEligible } from "@/lib/text-model-eligibility";
 
 type Row = Record<string, unknown>;
 export type LegacyModelTable = "cover_models" | "video_models" | "llm_models" | "chat_models";
@@ -415,6 +421,7 @@ function mergePublishedImageEdit(published: ModelPoolEntry, physical: ModelPoolE
 
 export async function stageLegacyModelPoolUpsert(input: {
   actorId: string;
+  restore?: { updatedAt: string };
   requestId: string;
   requestPayload: Row;
   table: LegacyModelTable;
@@ -465,11 +472,50 @@ export async function stageLegacyModelPoolUpsert(input: {
   const scopedBase = mediaUpsert || textUpsert ? await readCurrentPlatformConfiguration("model-pool") : null;
   if (mediaUpsert && !scopedBase) throw new PlatformConfigurationError("MODEL_POOL_CURRENT_RELEASE_REQUIRED", "图片和视频变更需要已发布的模型池基础版本");
   const previous = scopedBase?.snapshot.models.find((model) => model.kind === entry.kind && model.id === entry.id);
-  if (previous?.catalogState === "retired") entry.catalogState = "retired";
+  if (input.restore) {
+    const blocked = (reason: string) => new PlatformConfigurationError("PLATFORM_CONFIGURATION_RESTORE_BLOCKED", reason);
+    const hiddenChat = input.table === "llm_models" && existing.user_access === "hidden";
+    if (!scopedBase || !input.id || !input.restore.updatedAt || input.restore.updatedAt !== existing.updated_at
+        || string(existing.id) !== legacyId || (existing.is_active !== false && existing.is_hidden !== true && !hiddenChat)
+        || !isCurrentResourceModel(existing) || isPermanentlyRetiredModel(existing) || isPermanentlyRetiredModel(merged)
+        || !isCurrentResourceModel(merged) || input.requestPayload.method !== "PUT") {
+      throw blocked("配置已变更或已删除，请重新核对模型。");
+    }
+    if (input.table === "llm_models" && (!previous || !isTextModelEligible(merged) || !isTextModelEligible(existing)
+        || (previous.configuration.userAccess !== "available" && !(hiddenChat && previous.configuration.userAccess === "hidden")))) {
+      throw blocked("此配置未授权普通对话使用，请在原权限范围内重新接入。");
+    }
+    if (secret && /^(?:secret|env):\/\//iu.test(secret)) {
+      throw blocked("请填写渠道密钥，或留空使用原密钥。");
+    }
+    if (scopedBase.snapshot.models.some(model => model.kind === entry.kind && model.id !== entry.id
+      && model.catalogState === "enabled" && model.modelName === entry.modelName && model.endpoint === entry.endpoint
+      && model.provider === entry.provider && model.name === entry.name)) {
+      throw blocked("相同的模型已在使用，请核对现有配置。");
+    }
+    const { checkRestoredModelCatalog } = await import("./relay-catalog");
+    const issue = await checkRestoredModelCatalog(string(existing.api_endpoint || existing.proxy_url),
+      entry.endpoint, entry.modelName, string(merged.api_key));
+    if (issue) throw blocked(issue);
+    if (input.table === "video_models" && !previous) {
+      // A withdrawn video can still be referenced by old jobs. The release
+      // transaction forbids reusing that physical ID for a new catalogue row.
+      const fresh = forceNewVideoModelPending({ ...merged, id: generatedId });
+      entry = entryFromLegacyRow(input.table, fresh);
+      credentialChanges.splice(0, credentialChanges.length, {
+        model_key: input.table + ":" + generatedId, credential_ref: credentialRef(input.table, generatedId),
+        secret_value: string(merged.api_key),
+      });
+    }
+  } else if (previous?.catalogState === "retired") entry.catalogState = "retired";
   if (input.table === "cover_models" && !imageCreate && previous) {
     if (string(existing.id) !== legacyId) throw new PlatformConfigurationError("PLATFORM_CONFIGURATION_IMAGE_PHYSICAL_BASE_NOT_FOUND", "无法读取已发布图片目标的物理基线");
     entry = mergePublishedImageEdit(previous, entryFromLegacyRow(input.table, existing), entry);
     if (credentialChanges.length) entry.credentialRef = credentialRef(input.table, legacyId);
+  }
+  if (input.restore) {
+    entry.catalogState = "enabled";
+    if (input.table === "llm_models") entry.configuration.userAccess = "available";
   }
   if (scopedBase && credentialChanges.length === 0) {
     delete entry.credentialRef;
@@ -480,7 +526,7 @@ export async function stageLegacyModelPoolUpsert(input: {
     ...(scopedBase ? { expectedBase: { releaseId: string(scopedBase.release.id), snapshotSha256: string(scopedBase.release.snapshot_sha256) } } : {}),
     ...(input.table === "video_models" ? { operation: "video-upsert-only" as const } : {}),
   });
-  try { const preview = await previewPlatformConfigurationRelease("model-pool", string(release.id)); return { release, preview, modelId: entry.id, legacyId }; }
+  try { const preview = await previewPlatformConfigurationRelease("model-pool", string(release.id)); return { release, preview, modelId: entry.id, legacyId: string(entry.configuration.legacyId) }; }
   catch { throw new PlatformConfigurationMutationOutcomeUnknown(input.requestId, string(release.id), "preview"); }
 }
 
@@ -588,7 +634,8 @@ async function currentOrBootstrapWorkspace() {
     readCurrentPlatformConfiguration("model-pool"),
   ]);
   if (!pool) throw new PlatformConfigurationError("WORKSPACE_MODEL_POOL_NOT_CURRENT", "请先发布模型池版本，再创建工作台候选");
-  if (!current) return bootstrapWorkspaceSnapshot();
+  if (!current) return { snapshot: await bootstrapWorkspaceSnapshot(), version: 0, pool: pool.snapshot };
+  const version = Number(current.release.release_version);
 
   const poolIdentity = {
     releaseId: string(pool.release.id),
@@ -596,7 +643,7 @@ async function currentOrBootstrapWorkspace() {
   };
   if (current.snapshot.modelPoolRelease.releaseId === poolIdentity.releaseId
       && current.snapshot.modelPoolRelease.snapshotSha256 === poolIdentity.snapshotSha256) {
-    return current.snapshot;
+    return { snapshot: current.snapshot, version, pool: pool.snapshot };
   }
 
   // A model-pool publication supersedes the dependency identity of the current
@@ -617,11 +664,12 @@ async function currentOrBootstrapWorkspace() {
         - (enabled.get(right)?.sortOrder ?? Number.MAX_SAFE_INTEGER) || left.localeCompare(right)));
     return [surface, { ...existing, assignedModelIds, orderedModelIds }];
   }));
-  return normalizeWorkspaceModelSnapshot({
+  const snapshot = normalizeWorkspaceModelSnapshot({
     schema: "workspace-model-config/v1",
     modelPoolRelease: poolIdentity,
     surfaces,
   });
+  return { snapshot, version, pool: pool.snapshot };
 }
 
 export async function stageInitialWorkspaceModelCandidate(input: { actorId: string; changeNote?: string }) {
@@ -637,14 +685,54 @@ export async function stageInitialWorkspaceModelCandidate(input: { actorId: stri
   );
 }
 
-export async function stageLegacyWorkspaceMutation(input: {
+type WorkspaceMutation = {
   actorId: string;
   mutation: WorkspaceModelCompatibilityMutation;
   changeNote: string;
-}) {
-  const current = await currentOrBootstrapWorkspace();
+};
+
+export async function stageLegacyWorkspaceMutation(input: WorkspaceMutation) {
+  const { snapshot: current } = await currentOrBootstrapWorkspace();
   const next = applyWorkspaceModelCompatibilityMutation(current, input.mutation);
   return createMutationCandidate(input.actorId, "workspace-models", next, input.changeNote);
+}
+
+/** One editor command owns one candidate. Never apply a pending draft from another edit. */
+export async function saveWorkspaceModelMutation(input: WorkspaceMutation, expectedVersion: number) {
+  const { actorId, mutation, changeNote } = input;
+  const { snapshot, version, pool } = await currentOrBootstrapWorkspace();
+  const surface = snapshot.surfaces[mutation.surface];
+  const conflict = () => new PlatformConfigurationError("WORKSPACE_CHANGED", "模型列表已更新，请核对后再操作。");
+  if (mutation.action === "assign") {
+    const assigned = surface?.assignedModelIds.includes(mutation.modelId) ?? false;
+    if (assigned === mutation.enabled && version > 0) return;
+  }
+  if (version !== expectedVersion) throw conflict();
+  const next = applyWorkspaceModelCompatibilityMutation(snapshot, mutation);
+  if (version > 0 && stableConfigurationJson(next) === stableConfigurationJson(snapshot)) return;
+  const validation = validateWorkspaceModelSnapshot(next, pool);
+  if (!validation.ok) {
+    if (mutation.action === "assign" && !mutation.enabled && surface?.assignedModelIds.length === 1) {
+      throw new PlatformConfigurationError("WORKSPACE_LAST_MODEL", "此工作台至少需要一个模型，请先添加替代模型。");
+    }
+    throw new PlatformConfigurationError("WORKSPACE_INVALID", "模型池与工作台配置不匹配，请重新读取后再试。");
+  }
+
+  const kind = "workspace-models";
+  const candidate = await createPlatformConfigurationCandidate(actorId, kind, next, changeNote);
+  const releaseId = String(candidate.id);
+  try {
+    const preview = await previewPlatformConfigurationRelease(kind, releaseId);
+    // A concurrent write before preview must not become the base of our older snapshot.
+    if ((preview.current?.releaseVersion ?? 0) !== version) throw conflict();
+    await publishPlatformConfigurationRelease(actorId, kind, releaseId, preview.previewSha256);
+  } catch (error) {
+    // The conditional discard can only affect this still-unpublished candidate.
+    await discardPlatformConfigurationCandidate(actorId, kind, releaseId).catch(() => {
+      console.warn("[WorkspaceModels] Could not discard pending edit", releaseId);
+    });
+    throw error;
+  }
 }
 
 export const PLATFORM_CONFIGURATION_COMPATIBILITY_TABLES = Object.freeze(Object.keys(TABLE_KIND) as LegacyModelTable[]);

@@ -4,7 +4,7 @@
   "kind": "public-assets",
   "assetPolicySha256": "64793c5fae84c2f93d434f6d0c2409021494315d19f3a1ebd4de1d0abe3f2124",
   "contentAddressing": "sha256-files-and-asset-policy",
-  "assetVersion": "sha256-83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
+  "assetVersion": "sha256-c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
   "files": [
     {
       "path": "public/avatars/agent-cyber-01.png",
@@ -815,6 +815,106 @@
       "path": "public/avatars/qianchuan-copy-v1.png",
       "bytes": 1909589,
       "sha256": "c60a71ec156ad4cbd43b9abd761b80e7c208e49b8b3e62326077d063741b391d"
+    },
+    {
+      "path": "public/avatars/roles-v1/architecture.webp",
+      "bytes": 17634,
+      "sha256": "a4a9514f588e1c37e1437e49645c8353a81ab13e546709976cc20ba75a064c38"
+    },
+    {
+      "path": "public/avatars/roles-v1/audience-radar.webp",
+      "bytes": 18402,
+      "sha256": "f3efe08c444cb7a4e03c126ad4cc9f03a63acbb3c825bc2c63f9545779e8c391"
+    },
+    {
+      "path": "public/avatars/roles-v1/brand-design.webp",
+      "bytes": 19462,
+      "sha256": "408a10230b01650807461678a99721de59add675dcf9349e707c3d3e989cbfae"
+    },
+    {
+      "path": "public/avatars/roles-v1/campaign-test.webp",
+      "bytes": 17478,
+      "sha256": "c10a675071f0bcb9dfa1884f56b8e7a4c3704afd8ff433293a1358b804ea6ba3"
+    },
+    {
+      "path": "public/avatars/roles-v1/compare-accounts.webp",
+      "bytes": 18404,
+      "sha256": "ddecc2c0437e35ec60419a8b99fb2275eeb3ff214f127a16285d01b97f12a329"
+    },
+    {
+      "path": "public/avatars/roles-v1/follow-up.webp",
+      "bytes": 14290,
+      "sha256": "307d095d89be78184243e44fcfb31febcb289649509f4e2e35de9fc1d9bbdc11"
+    },
+    {
+      "path": "public/avatars/roles-v1/json-form.webp",
+      "bytes": 18094,
+      "sha256": "a65bcd1e53217b9625ad38c56c3e2013121c36d1ad3f8f83382f082668b9c7bc"
+    },
+    {
+      "path": "public/avatars/roles-v1/personas.webp",
+      "bytes": 13526,
+      "sha256": "70345fc2153df07d2f1097cbea04c9cd12c4dbc11c6b3dc88d15b48651d6c056"
+    },
+    {
+      "path": "public/avatars/roles-v1/pet-copy.webp",
+      "bytes": 16932,
+      "sha256": "7e7dfd841e2d3fed39c3df86f192facab6e05052ee23cdc19437f8c1c7c8de0f"
+    },
+    {
+      "path": "public/avatars/roles-v1/pilot.webp",
+      "bytes": 20098,
+      "sha256": "9a8304ca56dd175288c94b0346cb668bc7bdcf40d49fd31e0831218f3a9426ac"
+    },
+    {
+      "path": "public/avatars/roles-v1/product-manager.webp",
+      "bytes": 15300,
+      "sha256": "0ab2e2ac926ffe6b7690b1350f249de6a4b9fa92a2d8afc0067c2abfa79aaa26"
+    },
+    {
+      "path": "public/avatars/roles-v1/product-offer.webp",
+      "bytes": 18018,
+      "sha256": "b0e89bcb020ef8cbbef1355b7ed514ded5bd4e42f98177a6f7fb25fafa9d06a7"
+    },
+    {
+      "path": "public/avatars/roles-v1/proof-camera.webp",
+      "bytes": 18694,
+      "sha256": "30bd4c25fb9bd2f542a4f0e41a169e65b9a94e5a044af7222a27e9360bb05fa5"
+    },
+    {
+      "path": "public/avatars/roles-v1/psychology.webp",
+      "bytes": 16050,
+      "sha256": "d83099718ebf0b6dc2558c0b7eb9910a3a4f5cdc555d0928311677ee7e8df0bc"
+    },
+    {
+      "path": "public/avatars/roles-v1/sales-script.webp",
+      "bytes": 16160,
+      "sha256": "1b5f55c6e8c935a19b6850a97fc52a87c90281295f717ebb6f6cc968829dbb31"
+    },
+    {
+      "path": "public/avatars/roles-v1/store-launch.webp",
+      "bytes": 16810,
+      "sha256": "8aafcaa74b5a2cca6ced18f65a01970ece3eabf0b1962524e703139baf960fa3"
+    },
+    {
+      "path": "public/avatars/roles-v1/store-map.webp",
+      "bytes": 18454,
+      "sha256": "1bb961fa0dc88e7ac4311c6d7743b6d74101f2467ef69d55ac5c68a47ffcee37"
+    },
+    {
+      "path": "public/avatars/roles-v1/strengths.webp",
+      "bytes": 19644,
+      "sha256": "f83a30a80e2a8ae8d9ce31e67beeaf72b9f0e2cf8d33c003e3dd48cd2c5eeead"
+    },
+    {
+      "path": "public/avatars/roles-v1/topic-planner.webp",
+      "bytes": 18618,
+      "sha256": "1a2f107d5c92be3d1f86ce594d522887b5b7134a0eed05478bb47c008b734d32"
+    },
+    {
+      "path": "public/avatars/roles-v1/video-writer.webp",
+      "bytes": 14122,
+      "sha256": "355190ecf0265a4fd3899025a0150abf22216cb87a8277f9eceb11d87cb72322"
     },
     {
       "path": "public/avatars/ruoxi.jpg",
@@ -2667,6 +2767,11 @@
       "sha256": "bc3d9bd7c714d4bd55a3627a03fbc6855e03ef0924a24ad91bfb7fbac5763a8e"
     },
     {
+      "path": "public/model-brands/alibabacloud.svg",
+      "bytes": 656,
+      "sha256": "73ea97baf919edb3d888a77cd45b21574e190a80124a59e199ea6953a28a959c"
+    },
+    {
       "path": "public/model-brands/bytedance-v2.svg",
       "bytes": 1159,
       "sha256": "613ba577dfc23de42e6f7a01ded20abde213a9370320be44061cda6b0bccf91d"
@@ -2675,6 +2780,16 @@
       "path": "public/model-brands/bytedance.svg",
       "bytes": 509,
       "sha256": "ac270ab9b6c9d5b19c18f0111cdc78e656fc9c249fc000c6eab2e446cdad58b3"
+    },
+    {
+      "path": "public/model-brands/claude.svg",
+      "bytes": 1696,
+      "sha256": "a3101f3047a119aa11825ad9369510f0c472428c8c52d420e31bc62db44a8364"
+    },
+    {
+      "path": "public/model-brands/deepseek.svg",
+      "bytes": 2164,
+      "sha256": "deba5f98a5c1796e20fcac3149bcd7eb8a32f0bdd04d048819400b1f28bd1439"
     },
     {
       "path": "public/model-brands/doubao.svg",
@@ -2732,14 +2847,29 @@
       "sha256": "90f8eea72605b49e2049104a254fd46469c4dd8c67b49a7e87eb61773ad2ebc8"
     },
     {
+      "path": "public/model-brands/sandai.svg",
+      "bytes": 2831,
+      "sha256": "bbc8850558497e0645a75d2274a849c7cf303fafa9b3f9d5bb483beb9c324a93"
+    },
+    {
       "path": "public/model-brands/vidu.svg",
       "bytes": 1632,
       "sha256": "23544bf8ffea4ad178bdf77267c35ed3fb6fa4275f1e502ed4c0ddb1e94635bb"
     },
     {
+      "path": "public/model-brands/wan.png",
+      "bytes": 4861,
+      "sha256": "9dda78d28bed40ccabb3d44e283d101b25d7b1bbe4817547f23b35fb2139ef90"
+    },
+    {
       "path": "public/model-brands/xai.svg",
       "bytes": 226,
       "sha256": "8757350e06408e7a1ebdad3318e09cd30a1b5a55b286f328d50bb1b455eaa373"
+    },
+    {
+      "path": "public/model-brands/zhipu.svg",
+      "bytes": 3597,
+      "sha256": "8174e65ff71647d5c705c920c953a82bd723d9e3e42887bdd4ffc9dfe51207a0"
     },
     {
       "path": "public/official-home/hero-eye-original.png",
@@ -3137,6 +3267,11 @@
       "sha256": "02c7337fe47621726455fa69e7937d427b192f1046c9b004d5dc663c648e86c6"
     },
     {
+      "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-3.vtt",
+      "bytes": 257,
+      "sha256": "5f1d9720ed513e0262aa488b1b577b62cc672b6462c99d08b5a786f13c8b34de"
+    },
+    {
       "path": "public/product-assets/voice-studio/template-previews/complete-lipstick-demo-en-2.mp4",
       "bytes": 3497176,
       "sha256": "ec2337458ac2b5d3a15a0ea09611c230ac19c625de251cba38edf122e614d165"
@@ -3217,6 +3352,11 @@
       "sha256": "cc0e2f6cbf10d6eec94998875189a66718e76d470410c69f839b9d5d7ccfbf22"
     },
     {
+      "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-3.vtt",
+      "bytes": 251,
+      "sha256": "d86dc21e280c0a4ee523426c05fa292e3cc3830506884c24b3f2477a641045d0"
+    },
+    {
       "path": "public/product-assets/voice-studio/template-previews/complete-outfit-demo-en-2.mp4",
       "bytes": 3891985,
       "sha256": "1618ac15f15cba4de4f100570eb3d749c577066242756c2cc38094df4af23193"
@@ -3280,6 +3420,11 @@
       "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-2.webm",
       "bytes": 2870237,
       "sha256": "b7f3696c6749d418e516e668453a9b74fa95323f6c439d5882f1393997151cde"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-3.vtt",
+      "bytes": 208,
+      "sha256": "d8126df65b054794b7b725b16161a8617063ccb826bfa3e7e488c2fc8ec6d61e"
     },
     {
       "path": "public/product-assets/voice-studio/template-previews/complete-piano-window-en-2.mp4",
@@ -3362,6 +3507,11 @@
       "sha256": "7d1565977158c302a6741ac3354ea4e58012c637081e427e62a9956f2e8deb7e"
     },
     {
+      "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-3.vtt",
+      "bytes": 205,
+      "sha256": "a8fab7ab79f397fc409e26f028e988f3fd019839d6f7dbb458715d3648fcfe55"
+    },
+    {
       "path": "public/product-assets/voice-studio/template-previews/complete-river-drive-en-2.mp4",
       "bytes": 31883553,
       "sha256": "f93527e74c8bc8498a7a42582d9a5089fa7607fae1d7476fd9d0c2b2acdb45aa"
@@ -3425,6 +3575,11 @@
       "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-2.webm",
       "bytes": 4959351,
       "sha256": "ca0872e276086838ca028fc76c73a5450f48a9ba25cb18581f21903d424b3efd"
+    },
+    {
+      "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-3.vtt",
+      "bytes": 251,
+      "sha256": "60d1d1b6df9a0cd9e55dfc888a83c6d940974d5ca263ed98f9676818cc20d732"
     },
     {
       "path": "public/product-assets/voice-studio/template-previews/complete-sofa-store-en-2.mp4",
@@ -7752,8 +7907,8 @@
       "sha256": "880a5ff2404449bfef6e02f1d07cd34f6479971a54e344c0df8bb362f905327a"
     }
   ],
-  "fileCount": 1549,
-  "totalBytes": 3147236174,
-  "digest": "83c5144a2f5d95477f5fd75bbae1d416cb60856628da568276c1016bf19af9eb",
+  "fileCount": 1580,
+  "totalBytes": 3147599341,
+  "digest": "c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
   "mutableUploadsIncluded": false
 }

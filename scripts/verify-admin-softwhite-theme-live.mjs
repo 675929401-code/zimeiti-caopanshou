@@ -190,13 +190,13 @@ try {
     else assert.deepEqual(palette, baseline, `ADMIN_PALETTE_DRIFT_${scenario.theme}_${scenario.mode}`);
     report.scenarios.push({ ...scenario, palette });
   }
-  assert.equal(baseline.variables.background, "#f5f8fd", "ADMIN_BACKGROUND_TOKEN");
+  assert.equal(baseline.variables.background, "#f6f6f8", "ADMIN_BACKGROUND_TOKEN");
   assert.equal(baseline.variables.card, "#ffffff", "ADMIN_CARD_TOKEN");
-  assert.equal(baseline.variables.primary, "#255a9e", "ADMIN_PRIMARY_TOKEN");
-  assert.equal(baseline.workspace?.variables.background, "#f5f8fd", "ADMIN_PATROL_BACKGROUND_TOKEN");
+  assert.equal(baseline.variables.primary, "#0664ca", "ADMIN_PRIMARY_TOKEN");
+  assert.equal(baseline.workspace?.variables.background, "#f6f6f8", "ADMIN_PATROL_BACKGROUND_TOKEN");
   assert.equal(baseline.workspace?.variables.card, "#ffffff", "ADMIN_PATROL_CARD_TOKEN");
-  assert.equal(baseline.workspace?.variables.foreground, "#1b2732", "ADMIN_PATROL_TEXT_TOKEN");
-  assert.equal(baseline.workspace?.variables.primary, "#255a9e", "ADMIN_PATROL_ACCENT_TOKEN");
+  assert.equal(baseline.workspace?.variables.foreground, "#1d1d20", "ADMIN_PATROL_TEXT_TOKEN");
+  assert.equal(baseline.workspace?.variables.primary, "#0664ca", "ADMIN_PATROL_ACCENT_TOKEN");
   assert.equal(baseline.workspace?.colorScheme, "light", "ADMIN_PATROL_COLOR_SCHEME");
   assert.equal(await page.getByTestId("ops-patrol-panel").count(), 0);
   assert.equal(patrolRequests.length, 0);
@@ -248,8 +248,8 @@ try {
       foregroundToken: style.getPropertyValue("--foreground").trim(), inputColorScheme: inputStyle?.colorScheme || null,
     };
   });
-  assert.equal(report.portal.backgroundToken, "#f5f8fd", "ADMIN_PORTAL_BACKGROUND_TOKEN");
-  assert.equal(report.portal.foregroundToken, "#1b2732", "ADMIN_PORTAL_FOREGROUND_TOKEN");
+  assert.equal(report.portal.backgroundToken, "#f6f6f8", "ADMIN_PORTAL_BACKGROUND_TOKEN");
+  assert.equal(report.portal.foregroundToken, "#1d1d20", "ADMIN_PORTAL_FOREGROUND_TOKEN");
   assert.equal(report.portal.colorScheme, "light", "ADMIN_PORTAL_COLOR_SCHEME");
   assert.equal(report.portal.inputColorScheme, "light", "ADMIN_PORTAL_INPUT_COLOR_SCHEME");
   assert.equal(report.portal.stepUpDialog, true, "ADMIN_STEP_UP_DIALOG_ROLE");
@@ -286,10 +286,10 @@ try {
   assert.equal(report.help.mode, "light", "ADMIN_HELP_FIXED_MODE");
   assert.equal(report.help.bodyScoped, "true", "ADMIN_HELP_BODY_SCOPE");
   assert.equal(report.help.colorScheme, "light", "ADMIN_HELP_COLOR_SCHEME");
-  assert.equal(report.help.backgroundToken, "#f5f8fd", "ADMIN_HELP_BACKGROUND_TOKEN");
-  assert.equal(report.help.foregroundToken, "#1b2732", "ADMIN_HELP_FOREGROUND_TOKEN");
+  assert.equal(report.help.backgroundToken, "#f6f6f8", "ADMIN_HELP_BACKGROUND_TOKEN");
+  assert.equal(report.help.foregroundToken, "#1d1d20", "ADMIN_HELP_FOREGROUND_TOKEN");
   assert.equal(report.help.cardToken, "#ffffff", "ADMIN_HELP_CARD_TOKEN");
-  assert.equal(report.help.primaryToken, "#255a9e", "ADMIN_HELP_PRIMARY_TOKEN");
+  assert.equal(report.help.primaryToken, "#0664ca", "ADMIN_HELP_PRIMARY_TOKEN");
   assert.equal(report.help.overflowX, false, "ADMIN_HELP_HORIZONTAL_OVERFLOW");
   const helpShot = path.join(evidenceDir, "admin-help-softwhite-under-crystal-dark-1440x900.png");
   await page.screenshot({ path: helpShot, fullPage: false });

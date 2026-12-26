@@ -10,7 +10,7 @@ import { parseStoryboardDirectorIntake } from "@/lib/storyboard-director-intake"
 import { collectStoryboardDirectorReferenceBindings } from "@/lib/storyboard-director-reference-verification";
 import { STORYBOARD_PERFORMANCE_CONTRACT_VERSION, storyboardPerformanceActivationTime } from "./storyboard-director-performance";
 import { buildStoryboardPromptDraftDetail } from "./storyboard-prompt-draft";
-import { buildPlainPromptDraftDetail, buildPlainPromptDraftDetailFromReply } from "./storyboard-plain-prompt-draft";
+import { buildPlainPromptDraftDetail, deriveStoryboardReplyInput } from "./storyboard-plain-prompt-draft";
 
 export const AGENT_WORKBENCH_HANDOFF_SCHEMA_VERSION = "agent_workbench_handoff.v1";
 export const AGENT_WORKBENCH_HANDOFF_TTL_MS = 2 * 60 * 1_000;
@@ -165,23 +165,6 @@ export function resolveStoryboardHandoffContract(
 }
 
 /** This gate permits manual draft conversion; it does not establish LLM completion. */
-/** 回复自身的段落标题可用于建立 Nth 段 ↔ Nth 卡映射；接收卡 script 未编号时用它补齐。 */
-function deriveReplyIntake(message: { content: string }, expectedInput?: StoryboardDirectorInput): StoryboardDirectorInput | undefined {
-  const headings = [...message.content.matchAll(/(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?(?:段落|分段|第)\s*(\d+)\s*(?:段)?(?:\*\*)?\s*[｜|:：\-—]?\s*([^\n]*)/gu)];
-  const narrations: string[] = [];
-  for (const match of headings) {
-    const raw = (match[2] ?? "").replace(/\*\*/gu, "").trim().replace(/^[:：\-—\s]+/u, "");
-    const narration = raw.match(/^【([^】]+)】/u)?.[1]?.trim() ?? raw.replace(/^原文(?:案)?\s*[:：]\s*/u, "").replace(/^【|】$/gu, "").trim();
-    if (narration) narrations.push(narration);
-  }
-  if (!narrations.length || narrations.length > 100) return undefined;
-  const base = (expectedInput ?? {}) as unknown as Record<string, unknown>;
-  return normalizeStoryboardDirectorInput({
-    ...base,
-    segmented_script: narrations.map((narration, index) => `${index + 1}.【${narration}】`).join("\n"),
-    visual_asset_mode: base.visual_asset_mode || "普通模式",
-  } as never);
-}
 export function buildHomepageStoryboardDraftDetail(message: {
   id: string;
   role: "user" | "assistant";
@@ -193,34 +176,36 @@ export function buildHomepageStoryboardDraftDetail(message: {
 options: { previewAssetVerification?: boolean; referenceProjectId?: string; verifiedAssetBindings?: StoryboardVerifiedAssetBinding[]; allowLegacyUnverified?: boolean; requirePerformancePlan?: boolean; allowQualityWarnings?: boolean } = {},
 ): StructuredAgentOutputReadyDetail | null {
   if (message.role !== "assistant" || message.isStreaming || message.error || !message.id.trim()) return null;
-  // Text handoff does not require the model's performance/quality self-review.
-  // Original-card matching and fresh media ownership remain separate checks.
-  const promptDraft = buildStoryboardPromptDraftDetail(message, expectedInput);
-  if (promptDraft) return promptDraft;
-  const plainPromptDraft = expectedInput
-    ? buildPlainPromptDraftDetail(message, expectedInput)
-    : buildPlainPromptDraftDetailFromReply(message);
-  if (plainPromptDraft) return plainPromptDraft;
-  // 接收卡是一个自然段、由导演自行拆段时，用回复自身的段落标题建立映射。
-  const derivedIntake = deriveReplyIntake(message, expectedInput);
-  if (derivedIntake) {
-    const derivedPromptDraft = buildStoryboardPromptDraftDetail(message, derivedIntake)
-      ?? buildPlainPromptDraftDetail(message, derivedIntake);
-    if (derivedPromptDraft) return derivedPromptDraft;
-  }
   const explicitFailure = /(?:最终结果|结果|终态).{0,12}(?:暂未确认|不明)|避免重复发送|禁止重复提交|RECONCILIATION_REQUIRED|RESULT_UNKNOWN|\[已终止\]|\[已停止接收[^\]]*\]|输出中断|网络中断|连接中断|^发送失败：/iu;
   if (explicitFailure.test(message.content)
     || /(?:error|failed|aborted|unknown|stopped|已停止|已终止|失败|中断)/iu.test(message.streamStatus || "")) return null;
   const result = parseStructuredAgentOutput(message.content, true, { expectedInput, requirePerformancePlan: options.requirePerformancePlan, allowQualityWarnings: options.allowQualityWarnings === true });
-  if (result.status !== "valid" || result.kind !== "storyboard_director" || result.source !== "stable_json") return null;
-  const detail = buildStructuredAgentOutputReadyDetail(message.id, result);
-  if (detail && expectedInput) detail.expected_input = expectedInput;
-  if (detail && requiredContractVersion) detail.required_contract_version = requiredContractVersion;
-  if (detail && options.requirePerformancePlan) detail.require_performance_plan = true;
-  if (detail && detail.phase !== "planned" && options.referenceProjectId) detail.reference_project_id = options.referenceProjectId;
-  if (detail && detail.phase !== "planned" && options.verifiedAssetBindings) detail.verified_asset_bindings = options.verifiedAssetBindings;
-  if (detail && options.allowLegacyUnverified && isRecord(detail.machine_payload) && !detail.machine_payload.production_contract_version) detail.legacy_input_compatibility = true;
-  return detail && parseStoryboardCanvasImport(detail, { assetVerification: options.previewAssetVerification ? "preview" : "required", allowQualityWarnings: options.allowQualityWarnings === true }) ? detail : null;
+  if (result.status === "valid" && result.kind === "storyboard_director" && result.source === "stable_json") {
+    const detail = buildStructuredAgentOutputReadyDetail(message.id, result);
+    if (detail && expectedInput) detail.expected_input = expectedInput;
+    if (detail && requiredContractVersion) detail.required_contract_version = requiredContractVersion;
+    if (detail && options.requirePerformancePlan) detail.require_performance_plan = true;
+    if (detail && detail.phase !== "planned" && options.referenceProjectId) detail.reference_project_id = options.referenceProjectId;
+    if (detail && detail.phase !== "planned" && options.verifiedAssetBindings) detail.verified_asset_bindings = options.verifiedAssetBindings;
+    if (detail && options.allowLegacyUnverified && isRecord(detail.machine_payload) && !detail.machine_payload.production_contract_version) detail.legacy_input_compatibility = true;
+    if (detail && parseStoryboardCanvasImport(detail, { assetVerification: options.previewAssetVerification ? "preview" : "required", allowQualityWarnings: options.allowQualityWarnings === true })) return detail;
+  }
+  // A strict caller must not receive a text draft in place of a required execution plan.
+  // Chat explicitly opts into editable drafts, without granting production approval.
+  if (options.requirePerformancePlan && !options.allowQualityWarnings) return null;
+  // Text handoff does not require the model's performance/quality self-review.
+  // Original-card matching and fresh media ownership remain separate checks.
+  const promptDraft = buildStoryboardPromptDraftDetail(message, expectedInput);
+  if (promptDraft) return promptDraft;
+  const plainPromptDraft = buildPlainPromptDraftDetail(message, expectedInput);
+  if (plainPromptDraft) return plainPromptDraft;
+  const derivedIntake = deriveStoryboardReplyInput(message.content, expectedInput);
+  if (derivedIntake) {
+    const derivedPromptDraft = buildStoryboardPromptDraftDetail(message, derivedIntake, expectedInput ? undefined : "reply")
+      ?? buildPlainPromptDraftDetail(message, derivedIntake);
+    if (derivedPromptDraft) return derivedPromptDraft;
+  }
+  return null;
 }
 
 /** Resolve real adopted images under the current account before revealing or sending reference boards. */

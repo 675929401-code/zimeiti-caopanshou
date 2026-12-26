@@ -43,11 +43,22 @@ containsAll(workspace, [
   'data-voice-output-region',
   'className="vs-compose-panel"',
   'aria-describedby="voice-synthesis-fee"',
-  '{result && (',
-  'data-voice-output-card="ready"',
+  '<VoiceResultList token={identity.token} list={results}',
+  'results.remember(',
 ], 'workspace composition');
 assert.ok(!workspace.includes('第3行左：空白占位'), 'workspace still carries a meaningless empty grid placeholder');
-assert.ok(workspace.indexOf('{result && (') < workspace.indexOf('data-voice-output-card="ready"'), 'result card is not guarded by the durable result state');
+const resultList = read('src/components/vs/VoiceResultList.tsx');
+const recovery = read('src/components/vs/useVoiceMediaRecovery.ts');
+containsAll(recovery, ["workbenchUserStorageKey('voice-media-pending', identity.userId)", 'saved.id !== attempt.id',
+  'data?.clientRequestId !== pending || data.phase !== phase', 'pendingStartedAt: attempt?.startedAt',
+  "sessionStorage.setItem(key + ':speech'", "sessionStorage.setItem(key + ':scene'", "data.state === 'completed'"], 'order recovery');
+assert.ok(!recovery.includes('/api/voice/tts') && !recovery.includes('JSON.stringify({ ...draft, token'));
+containsAll(resultList, ['estimatedPercent(task.startedAt, task.estimateMs)', 'Math.min(94,', 'if (disconnected) return;',
+  'window.clearInterval(timer)', 'onTimeUpdate=', 'aria-label="预计合成进度"', 'assets.has(asset)'], 'estimated progress and playback');
+assert.ok(resultList.indexOf('已退 {voicePayment') > resultList.indexOf('<details className="vs-take-info"'));
+
+assert.ok(!workspace.includes('查看合成结果') && !workspace.includes('href="#voice-synthesis-result"'));
+containsAll(resultList, ['data-voice-output-card="ready"', 'data-voice-output-card="pending"', '预计进度', 'list.rows.map(', 'audioUrl={row.audioUrl}', 'resolvePlayableAudio(', 'if (!task && !failure && !list.rows.length && !list.readError) return null;', "item.status === 'success'"], 'inline audio results');
 containsAll(css, [
   '.voice-studio-root .vs-history-flyout',
   'width: 44px;',
@@ -74,11 +85,17 @@ containsAll(workspace, [
   "submitVoiceRequest('mix'",
   "submitVoiceRequest('seed-audio'",
   "mode === 'single' ? handleSynthesize",
-  'disabled={synthesizing || !quoteReady',
+  '<VoiceReferenceGuide locked={blocked}',
+  'onUpload={file => void handleUploadAudio(file)}',
+  'disabled={blocked || !quoteReady || !isModeAvailable(mode)',
 ], 'TTS and explicit button dispatch');
+const blockingConditions = workspace.match(/const blocked = ([^;]+);/)?.[1]?.split(/\s*\|\|\s*/) ?? [];
+for (const flag of ['synthesizing', 'Boolean(pendingMedia)', 'arrangingAudioPrompt', 'uploadingAudio', 'extractingAudio', 'loadingTemplateSource']) {
+  assert.ok(blockingConditions.includes(flag), `Generation must be blocked while ${flag} is active`);
+}
 const selectionHandlers = workspace.slice(
   workspace.indexOf('const handleSynthesisModelChange'),
-  workspace.indexOf('// -------- 主渲染 --------'),
+  workspace.indexOf('const basicVoiceControls', workspace.indexOf('const handleSynthesisModeChange')),
 );
 assert.ok(selectionHandlers.length > 0, 'model selection handlers missing');
 assert.ok(!selectionHandlers.includes('fetch('), 'model or mode selection must not submit a request');
@@ -93,11 +110,13 @@ containsAll(imitate, [
   'disabled={providerStatus !== \'available\'',
 ], 'voice imitation chain');
 containsAll(voices, [
-  "fetch('/api/voice/list?page=1&limit=500'",
+  'new URLSearchParams({page:String(page),limit:String(pageSize)})',
+  "read('/api/voice/list?'+query)",
   'router.push(`/voice-studio/workspace?speaker=${encodeURIComponent(voice.speakerId)}&preload=true`)',
-  'aria-pressed={isActive}',
+  'aria-pressed={activeCategory === value}',
+  'aria-pressed={gender === g.value}',
 ], 'voice library chain');
-containsAll(extractionGate, ['useToolRuntimeCatalog(token)', 'quote?.available', '取消不会提交请求或产生扣费'], 'extraction readiness gate');
+containsAll(extractionGate, ['useToolRuntimeCatalog(token)', 'quote?.available', '取消不会扣费'], 'extraction readiness gate');
 containsAll(extraction, [
   "fetch('/api/extract'",
   "'Idempotency-Key': attempt.clientRequestId",

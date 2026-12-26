@@ -1,3 +1,18 @@
+/** Adapter and stored snapshots use percentage points. Only a delivered task is complete. */
+export function videoTaskPercent(status: unknown, value: unknown): number | null {
+  const state = String(status ?? "").trim().toLowerCase();
+  if (["completed", "success", "succeeded", "done"].includes(state)) return 100;
+  if (!["pending", "queued", "processing", "running", "generating", "in_progress"].includes(state)) return null;
+  if (typeof value !== "number" && !(typeof value === "string" && /^\d+(?:\.\d+)?%?$/.test(value.trim()))) return null;
+  const percent = typeof value === "number" ? value : Number(value.trim().replace(/%$/, ""));
+  return Number.isFinite(percent) && percent >= 0 && percent < 100 ? Math.floor(percent) : null;
+}
+
+export function videoSnapshotDetail(status: unknown, message: unknown): string {
+  return ["pending", "queued", "processing", "running", "generating", "in_progress"].includes(String(status))
+    ? String(message ?? "") : "";
+}
+
 type ProgressInput = {
   status?: unknown; processingStage?: unknown; taskIdExternal?: unknown;
   errorCode?: unknown; submission_outcome?: unknown; task_submitted?: unknown; business_task_id?: unknown;

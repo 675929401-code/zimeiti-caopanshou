@@ -27,8 +27,8 @@ function streamRows(rows: object[]) {
 }
 
 async function main() {
-  assert.equal(SEED_AUDIO_PRESET_VOICES.length, 250);
-  assert.equal(new Set(SEED_AUDIO_PRESET_VOICES.map(voice => voice.speakerId)).size, 250);
+  assert.equal(SEED_AUDIO_PRESET_VOICES.length, 504);
+  assert.equal(new Set(SEED_AUDIO_PRESET_VOICES.map(voice => voice.speakerId)).size, 504);
   assert.equal(findSeedAudioPresetVoice('zh_female_tuanzi_uranus_bigtts')?.name, '团子 2.0');
   assert.equal(findSeedAudioPresetVoice('en_male_tim_uranus_bigtts')?.language, 'en-us');
   assert.equal(findSeedAudioPresetVoice('multi_female_tuanzi_v3_uranus_bigtts'), undefined);
@@ -150,7 +150,18 @@ async function main() {
     seed.run('s', '音频分轨', ARK_AUDIO_TASKS['audio-separation'].modelId, .35, 1, .35, '分钟');
     assert.equal(canUseAdvancedVoice(TTS3_MODEL, 'user'), false);
     assert.equal((await listAdvancedVoiceModels('user')).length, 0);
+    assert.equal((await listAdvancedVoiceModels('admin')).length, 3);
+    for (const role of ['admin', 'student', 'user']) {
+      assert.equal(canUseAdvancedVoice(TTS3_MODEL, role), false);
+      assert.equal((await listAdvancedVoiceModels(role)).includes(TTS3_MODEL), false);
+    }
+    process.env.VOICE_VERIFIED_MODELS = TTS3_MODEL;
+    for (const role of ['admin', 'student', 'user']) {
+      assert.equal(canUseAdvancedVoice(TTS3_MODEL, role), true);
+      assert.equal((await listAdvancedVoiceModels(role)).includes(TTS3_MODEL), true);
+    }
     assert.equal((await listAdvancedVoiceModels('admin')).length, 4);
+    delete process.env.VOICE_TTS3_KEY_SOURCE;
     delete process.env.VOLCENGINE_TTS3_API_KEY;
     assert.equal((await listAdvancedVoiceModels('admin')).includes(TTS3_MODEL), false);
     assert.equal(calculateVoiceCost(11, TTS3_MODEL, 50)?.charCount, 11);

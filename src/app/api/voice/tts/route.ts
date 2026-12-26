@@ -1,4 +1,4 @@
-import { wholeWalletCredits } from "@/lib/wallet-credit-conversion";
+import { acceptsVoiceOrderWallet, VOICE_ORDER_WALLET, type VoiceWallet } from '@/lib/vs/voice-wallet';
 import { readVoiceCatalog } from '@/lib/voice-studio/catalog';
 // 语音合成 API
 // POST /api/voice/tts
@@ -7,20 +7,17 @@ import { readVoiceCatalog } from '@/lib/voice-studio/catalog';
 //   A) 传统 TTS：text + speaker → seed-tts-2.0 语音合成
 //   B) 音频生成：textPrompt + 可选参考音频 → Seed Audio 1.0 / 1.5
 //
-// 扣费链路（v2 — 字符数/分钟计价）：
-//   1. 解析用户身份（withAuth）
-//   2. 计算预计费用：字符数 × ModelConfig定价 × (1+利润率) 或 按分钟计价
-//   3. 检查余额并扣减积分（CAS原子模式）
-//   4. 调用 TTS 引擎合成 或 Seed-Audio 生成
-//   5. 成功 → 写入 voice_billing_records；失败 → 退款
+// 新现金订单确认单价后只检查余额，成品落库时按计费字符或原始秒数原子扣款。
+// 历史订单按原始价格快照和已扣金额恢复。
 import { after, NextResponse } from 'next/server';
 import { joinVoiceAudio } from '@/lib/voice-audio-join';
 import { TTSEngine } from '@/lib/types';
+import { withVoiceMember } from '@/lib/voice-provider-concurrency';
 import { routeTTS } from '@/lib/tts/router';
 import { getAllVoices, getAllEngineConfigs } from '@/lib/voice-store';
 import { withAuth, AuthUser } from '@/lib/api-middleware';
 import { calculateVoiceCost, inferModelId, roundVoiceAccounting } from '@/lib/vs/pricing';
-import { getDefaultModelBySpeaker } from '@/lib/vs/voices-data';
+import { findVoiceBySpeakerId, getDefaultModelBySpeaker, tts2LanguagesFor, tts2SupportsSubtitles } from '@/lib/vs/voices-data';
 import { storageManager, type StorageProviderType } from '@/storage/object';
 import { safeUploadFileName, validateUploadBuffer } from '@/lib/file-upload-security';
 import { inspectAudioSignature } from '@/lib/audio-file-signature';
@@ -50,6 +47,8 @@ import { ArkSeedAudioError, downloadArkSeedAudioResult, generateArkSeedAudio, ge
 import { ARK_AUDIO_TASKS, VOICE_DUBBING_LANGUAGES, isArkAudioTask, TTS3_MODEL, TTS3_PROVIDER_MODEL, TTS3_MAX_TEXT } from '@/lib/vs/advanced-voice-config';
 import { canUseAdvancedVoice, getTts3Key } from '@/lib/server/advanced-voice-access';
 import { countTts3BillableCharacters, synthesizeTts3 } from '@/lib/vs/seed-tts-3.0';
+import {isTts3Language,tts3AlignmentAvailable} from '@/lib/vs/tts3-languages';
+import {TTS3_SAMPLE_RATES} from '@/lib/vs/advanced-voice-config';
 import { findTts3Voice } from '@/lib/vs/tts3-voices';
 import { findOwnedVoiceSubtitle, findOwnedVoiceUpload, saveOwnedVoiceMedia, VOICE_MEDIA_LIMIT, type ArkVoiceMedia } from '@/lib/server/voice-media-assets';
 import { findDubbingTailFadeStart, silenceDubbingTail } from '@/lib/server/voice-dubbing-silence';
@@ -151,6 +150,7 @@ type VoiceBillingOperation = {
   creditsPerYuan: number;
   payloadFingerprint: string;
   confirmedQuote?: unknown;
+  voiceWallet?: VoiceWallet;
   costBreakdown?: VoiceCostBreakdown | null;
   providerCandidates?: string[];
   historySnapshot: Record<string, unknown>;
@@ -164,10 +164,12 @@ type VoiceLifecycleContext = {
   modelId: string;
   payloadFingerprint: string;
   quotedCredits: number;
+  payOnDelivery: boolean;
   chargeCredits: number;
   refundedCredits: number;
   assetId: string | null;
   billingExempt: boolean;
+  voiceWallet: VoiceWallet;
   userRole: AuthUser['role'];
   costPriceRmb: number;
   creditsPerYuan: number;
@@ -318,8 +320,8 @@ async function ensureVoiceRevenue(
     ? responseData.billing as Record<string, unknown>
     : {};
   const responseCost = Number(billing.costPriceRmb);
-  const netCredits = Math.max(0, lifecycle.chargeCredits - lifecycle.refundedCredits);
-  const sellingPrice = lifecycle.creditsPerYuan > 0 ? netCredits / lifecycle.creditsPerYuan : 0;
+  const netCredits = roundVoiceAccounting(Math.max(0, lifecycle.chargeCredits - lifecycle.refundedCredits));
+  const sellingPrice = lifecycle.creditsPerYuan > 0 ? roundVoiceAccounting(netCredits / lifecycle.creditsPerYuan) : 0;
   try {
     await recordRevenue({
       userId: lifecycle.userId,
@@ -329,7 +331,8 @@ async function ensureVoiceRevenue(
       costPrice: Number.isFinite(responseCost) && responseCost >= 0 ? responseCost : lifecycle.costPriceRmb,
       sellingPrice,
       recordType: 'voice',
-      creditsCharged: netCredits,
+      creditsCharged: lifecycle.voiceWallet === 'cash' ? 0 : netCredits,
+      cashCharged: lifecycle.voiceWallet === 'cash' ? sellingPrice : 0,
     });
   } catch {
     throw new VoiceGenerationLifecycleError(
@@ -350,22 +353,24 @@ async function deductCredits(
   try {
     const breakdown = operation.costBreakdown;
     const historySurface = voiceHistorySourceFromRequestId(operation.clientRequestId);
-    const requiresConfirmation = historySurface === 'workspace' || historySurface === 'imitate' || operation.confirmedQuote !== undefined;
+    const requiresConfirmation = operation.voiceWallet !== undefined || historySurface === 'workspace' || historySurface === 'imitate' || operation.confirmedQuote !== undefined;
     const prior = requiresConfirmation
       ? await getVoiceGenerationStatus({ userId, clientRequestId: operation.clientRequestId, phase: operation.phase })
       : null;
-    if (prior && prior.payloadFingerprint !== operation.payloadFingerprint) {
+    if (prior && (prior.payloadFingerprint !== operation.payloadFingerprint
+      || (prior.priceSnapshot.voiceWallet ?? 'credits') !== (operation.voiceWallet ?? 'credits'))) {
       return { success: false, remaining: 0, code: 'VOICE_REQUEST_CONFLICT', status: 409,
         error: '原请求参数与当前内容不一致，请先查询原语音任务。' };
     }
     const publishedUnitPrice = breakdown ? breakdown.pricing.costPrice * (1 + breakdown.pricing.profitMargin / 100) : null;
     const expected = publishedUnitPrice !== null
-      ? voiceQuoteConfirmation(quotedAmount, operation.creditsPerYuan, publishedUnitPrice)
+      ? voiceQuoteConfirmation(quotedAmount, operation.creditsPerYuan, publishedUnitPrice, operation.voiceWallet)
       : null;
     if (requiresConfirmation && !prior) {
       const confirmed = readVoiceQuoteConfirmation(operation.confirmedQuote);
-      if (!confirmed || !expected || confirmed.credits !== expected.credits
-        || confirmed.creditsPerYuan !== expected.creditsPerYuan || confirmed.unitPriceFen !== expected.unitPriceFen) {
+      if (!confirmed || !expected || confirmed.voiceWallet !== expected.voiceWallet || confirmed.credits !== expected.credits
+        || confirmed.creditsPerYuan !== expected.creditsPerYuan || confirmed.unitPriceFen !== expected.unitPriceFen
+        || confirmed.unitPriceYuan !== expected.unitPriceYuan) {
         return {
           success: false,
           remaining: 0,
@@ -380,8 +385,12 @@ async function deductCredits(
     // Replay the original values even when the published quote has changed.
     const confirmedCredits = prior?.quotedCredits ?? quotedAmount;
     const effectiveExemption = prior?.billingExempt ?? confirmedCredits <= 0;
-    const chargeCredits = prior?.chargeCredits ?? (effectiveExemption ? 0 : confirmedCredits);
+    const payOnDelivery = prior ? prior.priceSnapshot.settlement === 'delivery-v3'
+      : operation.voiceWallet === 'cash' && !effectiveExemption;
+    const chargeCredits = prior?.chargeCredits ?? (effectiveExemption || payOnDelivery ? 0 : confirmedCredits);
     const priceSnapshot = prior?.priceSnapshot ?? (breakdown ? {
+      voiceWallet: operation.voiceWallet ?? 'credits',
+      ...(payOnDelivery ? { settlement: 'delivery-v3', unitPriceRmb: publishedUnitPrice, unitCostRmb: breakdown.pricing.costPrice, unit: breakdown.pricing.unit } : {}),
       creditsToCharge: breakdown.creditsToCharge,
       costPriceRmb: breakdown.costPriceRmb,
       sellPriceRmb: breakdown.sellPriceRmb,
@@ -420,10 +429,12 @@ async function deductCredits(
       modelId: operation.modelId,
       payloadFingerprint: operation.payloadFingerprint,
       quotedCredits: result.record.quotedCredits,
+      payOnDelivery: result.record.priceSnapshot.settlement === 'delivery-v3',
       chargeCredits: result.record.chargeCredits,
       refundedCredits: result.record.refundedCredits,
       assetId: result.record.assetId,
       billingExempt: result.record.billingExempt,
+      voiceWallet: result.record.priceSnapshot.voiceWallet === 'cash' ? 'cash' : 'credits',
       userRole,
       costPriceRmb: Number(result.record.priceSnapshot.costPriceRmb || breakdown?.costPriceRmb || 0),
       creditsPerYuan: Number(result.record.priceSnapshot.creditsPerYuan || operation.creditsPerYuan || 0),
@@ -434,7 +445,7 @@ async function deductCredits(
     return {
       success: result.success,
       remaining: Number.isFinite(walletBalance) ? walletBalance : 0,
-      error: result.success ? undefined : '该语音任务正在处理或终态未知，已禁止重复调用上游。',
+      error: result.success ? undefined : '这笔语音任务仍在确认中，请在生成历史查看进度。',
       code: result.code || undefined,
       status: result.success ? 200 : 409,
       alreadyFulfilled: result.alreadyFulfilled,
@@ -493,6 +504,23 @@ async function refundCredits(
   }
 }
 
+// Only discard this attempt's output after the failure is durably terminal.
+// A lost successful response must never remove a paid, recoverable asset.
+async function discardUnpaidOutput(
+  lifecycle: VoiceLifecycleContext,
+  primary: PersistedAudio | null,
+  artifacts?: SavedVoiceArtifact[],
+) {
+  if (!lifecycle.payOnDelivery || lifecycle.chargeCredits !== 0 || !primary) return;
+  for (const file of artifacts?.length ? artifacts : [primary]) {
+    try {
+      await storageManager.delete(file.storageKey, file.storageProvider);
+    } catch {
+      console.error('[voice-tts] unpaid asset cleanup pending', { requestId: lifecycle.requestId });
+    }
+  }
+}
+
 async function finalizeVoiceLifecycle(
   lifecycle: VoiceLifecycleContext,
   assetId: string,
@@ -501,6 +529,26 @@ async function finalizeVoiceLifecycle(
   response: Record<string, unknown>,
   metadata: Record<string, unknown> = {},
 ) {
+  // The wallet entry and the completed asset are committed together in PostgreSQL.
+  const receipt = response.data as Record<string, unknown>;
+  const amount = lifecycle.payOnDelivery
+    ? roundVoiceAccounting(Number(receipt.cost))
+    : roundVoiceAccounting(Math.max(0, lifecycle.chargeCredits - lifecycle.refundedCredits));
+  if (lifecycle.payOnDelivery && (!Number.isFinite(amount) || amount <= 0 || amount > lifecycle.quotedCredits)) {
+    throw new VoiceGenerationLifecycleError('VOICE_LIFECYCLE_INPUT_INVALID','无法核对成品金额，本次未扣费。',409);
+  }
+  const cash = roundVoiceAccounting(amount / lifecycle.creditsPerYuan);
+  if (response.data && typeof response.data === 'object') {
+    const data = response.data as Record<string,unknown>;
+    Object.assign(data, { voiceWallet: lifecycle.voiceWallet, retailPrice: cash,
+      ...(lifecycle.payOnDelivery ? { cashCharged: cash, settlement: 'delivery-v3' } : {}),
+      paidAmount: lifecycle.voiceWallet === 'cash' ? cash : amount,
+      refundedAmount: roundVoiceAccounting(lifecycle.refundedCredits / (lifecycle.voiceWallet === 'cash' ? lifecycle.creditsPerYuan : 1)) });
+    if (data.billing && typeof data.billing === 'object') Object.assign(data.billing, {
+      voiceWallet: lifecycle.voiceWallet, creditsCharged: lifecycle.voiceWallet === 'cash' ? 0 : amount,
+      cashCharged: lifecycle.voiceWallet === 'cash' ? cash : 0,
+    });
+  }
   const result = await finalizeVoiceGenerationAtomic({
     requestId: lifecycle.requestId,
     userId: lifecycle.userId,
@@ -511,6 +559,8 @@ async function finalizeVoiceLifecycle(
     response,
     metadata,
   });
+  lifecycle.chargeCredits = result.record.chargeCredits;
+  lifecycle.refundedCredits = result.record.refundedCredits;
   await ensureVoiceRevenue(lifecycle, result.response);
   return result.response;
 }
@@ -521,7 +571,7 @@ function voiceClaimFailureResponse(
 ): NextResponse {
   const message = claim.code === 'INSUFFICIENT_CREDITS' && insufficientMessage
     ? insufficientMessage
-    : claim.error || '语音任务未能安全进入原子执行状态';
+    : claim.error || '暂时无法提交配音，请稍后再试。';
   const quoteRejected = isVoiceQuoteRejection(claim.code);
   return NextResponse.json({
     success: false,
@@ -551,7 +601,7 @@ function volcanoUnavailableResponse(): NextResponse {
   return NextResponse.json({
     success: false,
     code: 'VOICE_PROVIDER_UNAVAILABLE',
-    message: '火山引擎未配置 API Key，当前不可用；本次未调用上游、未扣费。',
+    message: '当前配音服务暂不可用，本次未扣费。',
     data: {
       provider: 'volcano',
       available: false,
@@ -599,7 +649,7 @@ async function resolveVoiceBillingQuote(
       errorResponse: NextResponse.json({
         success: false,
         code: 'VOICE_PRICE_NOT_CONFIGURED',
-        message: '当前语音模型未配置有效成本价和利润率，本次未调用上游、未扣费。',
+        message: '暂时无法核算本次费用，请稍后重试。本次未扣费。',
         data: {
           modelId,
           upstreamSubmitted: false,
@@ -667,7 +717,7 @@ async function rejectUnauthorizedSpeakers(
       return NextResponse.json({
         success: false,
         code: 'VOICE_SPEAKER_FORBIDDEN',
-        message: '所选音色不存在、已下架或不属于当前账号，本次未调用上游、未扣费。',
+        message: '这个音色暂不可用，请重新选择。本次未扣费。',
         data: { upstreamSubmitted: false, creditsCharged: 0 },
       }, { status: 403 });
     }
@@ -747,6 +797,20 @@ async function prepareSeedAudioReferences(
     }
   }
   return prepared;
+}
+
+// 旧页面可能仍携带复刻报价。报价与提交走同一检查，避免替用户切换计价产品。
+function publicVoiceConflict(speaker: string, target: FrozenVolcanoVoiceTarget) {
+  return target.billingModelId === 'seed-icl-2.0' && Boolean(findVoiceBySpeakerId(speaker.trim()));
+}
+
+function publicVoiceConflictResponse() {
+  return NextResponse.json({
+    success: false,
+    code: 'VOICE_MODEL_RESOURCE_CONFLICT',
+    message: '公开音色不能使用复刻模型。请刷新页面后重新选择音色，本次未扣费。',
+    data: { upstreamSubmitted: false, creditsCharged: 0 },
+  }, { status: 400 });
 }
 
 function freezeVolcanoVoiceTarget(
@@ -941,16 +1005,16 @@ async function handleSeedAudio(
   let costPrice = costBreakdown.costPriceRmb;
   let retailPrice = creditsToCharge / creditsPerYuan;
 
-  if (body.operation === 'quote') return voiceQuoteResponse(user, modelId, charCount, costBreakdown, creditsPerYuan, reservationSeconds);
+  if (body.operation === 'quote') return voiceQuoteResponse(user, modelId, charCount, costBreakdown, creditsPerYuan, reservationSeconds, body.voiceWallet);
 
-  // 3. 原子建立任务并按主站钱包协议扣费；角色不改变价格。
+  // 3. 创建幂等任务并锁定费率。新现金订单到成品入库时才结算。
   const deductResult = await deductCredits(user.id, creditsToCharge, {
     clientRequestId,
     phase: 'seed-audio',
     modelId,
     creditsPerYuan,
     payloadFingerprint,
-    confirmedQuote: body.confirmed_voice_quote,
+    voiceWallet: body.voiceWallet, confirmedQuote: body.confirmed_voice_quote,
     costBreakdown,
     historySnapshot: createVoiceHistorySnapshot({
       voiceModelName: mediaConfig?.label || (arkAudio ? '音频生成 1.5' : '音频生成 1.0'),
@@ -965,14 +1029,14 @@ async function handleSeedAudio(
   if (!deductResult.success) {
     return voiceClaimFailureResponse(
       deductResult,
-      `积分不足，本次需要${creditsToCharge}积分（最长 ${reservationSeconds} 秒预留，完成后按实际时长结算），当前余额${deductResult.remaining}积分，请充值`,
+      body.voiceWallet === VOICE_ORDER_WALLET ? '现金余额不足，请充值后重试。' : `积分不足，本次需要${creditsToCharge}积分（最长 ${reservationSeconds} 秒预留，完成后按实际时长结算），当前余额${deductResult.remaining}积分，请充值`,
     );
   }
   const lifecycle = deductResult.lifecycle!;
   if (deductResult.alreadyFulfilled) {
     return replayCompletedVoiceResponse(deductResult.response, lifecycle);
   }
-  if (media) {
+  if (media || (arkAudio && body.asyncVoice === true && voiceHistorySourceFromRequestId(clientRequestId) === 'workspace')) {
     after(async () => {
       try {
         await runAudioGeneration();
@@ -1017,7 +1081,7 @@ async function handleSeedAudio(
         }, arkApiKey);
         meteredDuration = audioResult.originalDuration;
         providerLogId = audioResult.logId;
-        if (media && audioResult.originalDuration > reservationSeconds) {
+        if (audioResult.originalDuration > reservationSeconds) {
           throw new ArkSeedAudioError('ARK_AUDIO_USAGE_EXCEEDS_QUOTE', undefined, providerLogId);
         }
       } else {
@@ -1032,6 +1096,9 @@ async function handleSeedAudio(
           speechRate: speechRate || 0,
           loudnessRate: loudnessRate || 0,
         });
+      }
+      if (!Number.isFinite(audioResult.originalDuration) || audioResult.originalDuration <= 0 || audioResult.originalDuration > reservationSeconds) {
+        throw new Error('VOICE_BILLABLE_DURATION_INVALID');
       }
     } catch (error: unknown) {
       audioResult = null;
@@ -1098,11 +1165,11 @@ async function handleSeedAudio(
         storageFailure,
         reason: invalidReference ? 'invalid_reference' : unauthorized ? 'authorization' : 'result_unavailable',
       });
-      errorMsg = failedStage === 'storage' ? '音频已生成，但保存失败。本次费用已退回。'
-        : arkFailure?.code === 'ARK_AUDIO_USAGE_EXCEEDS_QUOTE' ? '生成音频超出本次报价的时长上限。本次积分已退回。'
+      errorMsg = failedStage === 'storage' ? '音频已生成，但保存失败。本次未扣费。'
+        : arkFailure?.code === 'ARK_AUDIO_USAGE_EXCEEDS_QUOTE' ? '生成的音频超过时长上限，本次未扣费。'
         : invalidReference ? '参考音频未能识别，请换一段清晰的人声录音后重试。本次未扣费。'
-        : overdue ? '火山方舟账户余额或计费权限异常，请联系管理员核对。本次积分已退回。'
-        : unauthorized ? '语音服务授权暂不可用，请联系管理员。本次未扣费。'
+        : overdue ? '音频服务暂不可用，本次未扣费。'
+        : unauthorized ? '当前配音服务暂不可用，本次未扣费。'
         : '音频生成暂未完成，请稍后重试。本次未扣费。';
     }
     // 5. 生成或资产持久化失败：原子写失败终态并退回本任务全部实扣。
@@ -1125,14 +1192,16 @@ async function handleSeedAudio(
     let actualCreditsCharged = deducted ? lifecycle.chargeCredits-lifecycle.refundedCredits : 0;
     if (audioResult) {
       const seconds = audioResult.originalDuration;
-      const actualRmb=Math.max(0.01,Math.round(costBreakdown.pricing.costPrice*(1+costBreakdown.pricing.profitMargin/100)*seconds/60*100)/100);
-      const actualCredits=Math.min(creditsToCharge,wholeWalletCredits(actualRmb, creditsPerYuan, "ceil"));
-      costPrice=roundVoiceAccounting(costBreakdown.pricing.costPrice*seconds/60);retailPrice=actualCredits/creditsPerYuan;
+      const pricing = costBreakdown.pricing;
+      const actualRmb = roundVoiceAccounting(pricing.costPrice * (1 + pricing.profitMargin / 100) * seconds / 60);
+      const actualCredits = roundVoiceAccounting(actualRmb * creditsPerYuan);
+      costPrice = roundVoiceAccounting(pricing.costPrice * seconds / 60);
+      retailPrice = actualRmb;
       if (deducted && lifecycle.chargeCredits-lifecycle.refundedCredits>actualCredits) {
-        try {await refundCredits(lifecycle,lifecycle.chargeCredits-lifecycle.refundedCredits-actualCredits,'duration_settlement','音色模仿按实际时长结算退回差额',{code:'VOICE_DURATION_SETTLED',durationSeconds:seconds},false);}
+        try {await refundCredits(lifecycle,lifecycle.chargeCredits-lifecycle.refundedCredits-actualCredits,'duration_settlement','声音制作按原始生成时长退回预留差额',{code:'VOICE_DURATION_SETTLED',durationSeconds:seconds},false);}
         catch(error){return voiceLifecycleErrorResponse(error);}
       }
-      actualCreditsCharged=deducted ? lifecycle.chargeCredits-lifecycle.refundedCredits : 0;
+      actualCreditsCharged=lifecycle.payOnDelivery ? actualCredits : deducted ? lifecycle.chargeCredits-lifecycle.refundedCredits : 0;
     }
 
     // 6. voice_generation_requests 是账号历史事实源；不再依赖单机 generations.json。
@@ -1202,7 +1271,7 @@ async function handleSeedAudio(
         generationId,
         providerTaskId,
         responsePayload,
-        { route: '/api/voice/tts', mode: mediaTask ?? 'seed-audio' },
+        { route: '/api/voice/tts', mode: mediaTask ?? 'seed-audio', voice_id: preparedReferences.find(reference => reference.speaker)?.speaker },
       );
     } catch (finalizeError) {
       if (finalizeError instanceof VoiceGenerationLifecycleError && finalizeError.code === 'VOICE_REVENUE_PENDING') {
@@ -1222,11 +1291,12 @@ async function handleSeedAudio(
       } catch (refundError) {
         return voiceLifecycleErrorResponse(refundError);
       }
+      await discardUnpaidOutput(lifecycle, persistedAudio, savedArtifacts);
       return voiceLifecycleErrorResponse(finalizeError);
     }
 
     // 7. 写入计费记录
-    if (deducted && costBreakdown) {
+    if (!lifecycle.payOnDelivery && deducted && costBreakdown) {
       try {
         const balanceBefore = user.credits;
         const { data: userAfter } = await supabase
@@ -1293,14 +1363,14 @@ async function handleMixSynthesize(
   const retailPrice = creditsToCharge / creditsPerYuan;
 
   const requestTraceId = buildVoiceTraceId(clientRequestId, 'mix');
-  if (body.operation === 'quote') return voiceQuoteResponse(user, modelId, charCount, costBreakdown, creditsPerYuan);
+  if (body.operation === 'quote') return voiceQuoteResponse(user, modelId, charCount, costBreakdown, creditsPerYuan, undefined, body.voiceWallet);
   const deductResult = await deductCredits(user.id, creditsToCharge, {
     clientRequestId,
     phase: 'mix',
     modelId,
     creditsPerYuan,
     payloadFingerprint,
-    confirmedQuote: body.confirmed_voice_quote,
+    voiceWallet: body.voiceWallet, confirmedQuote: body.confirmed_voice_quote,
     costBreakdown,
     historySnapshot: createVoiceHistorySnapshot({
       voiceModelName: '混音合成',
@@ -1315,7 +1385,7 @@ async function handleMixSynthesize(
   if (!deductResult.success) {
     return voiceClaimFailureResponse(
       deductResult,
-      `积分不足，本次需要${creditsToCharge}积分（${retailPrice}元），当前余额${deductResult.remaining}积分，请充值`,
+      body.voiceWallet === VOICE_ORDER_WALLET ? '现金余额不足，请充值后重试。' : `积分不足，本次需要${creditsToCharge}积分（${retailPrice}元），当前余额${deductResult.remaining}积分，请充值`,
     );
   }
   const lifecycle = deductResult.lifecycle!;
@@ -1386,7 +1456,7 @@ async function handleMixSynthesize(
     }, { status: 502 });
   }
 
-  const actualCreditsCharged = deducted ? creditsToCharge : 0;
+  const actualCreditsCharged = lifecycle.payOnDelivery || deducted ? creditsToCharge : 0;
   const generationId = lifecycle.requestId;
 
   const responsePayload: Record<string, unknown> = {
@@ -1434,7 +1504,7 @@ async function handleMixSynthesize(
       generationId,
       requestTraceId,
       responsePayload,
-      { route: '/api/voice/tts', mode: 'mix' },
+      { route: '/api/voice/tts', mode: 'mix', voice_id: 'custom_mix_bigtts' },
     );
   } catch (finalizeError) {
     if (finalizeError instanceof VoiceGenerationLifecycleError && finalizeError.code === 'VOICE_REVENUE_PENDING') {
@@ -1454,11 +1524,12 @@ async function handleMixSynthesize(
     } catch (refundError) {
       return voiceLifecycleErrorResponse(refundError);
     }
+    await discardUnpaidOutput(lifecycle, persistedAudio);
     return voiceLifecycleErrorResponse(finalizeError);
   }
 
   // 仅在终态、资产和历史都成功后记录成功计费。
-  if (deducted && costBreakdown) {
+  if (!lifecycle.payOnDelivery && deducted && costBreakdown) {
     try {
       const { data: userAfter } = await supabase.from('users').select('credits').eq('id', user.id).single();
       await supabase.from('voice_billing_records').insert({
@@ -1527,7 +1598,13 @@ async function handleDualTTS(
   // 禁止在扣费后跨计价产品降级，避免“按 A 价格、由 B 模型交付”。
   const target1 = freezeVolcanoVoiceTarget(speaker, modelVersion, resourceId);
   const target2 = freezeVolcanoVoiceTarget(speaker2, modelVersion2 ?? modelVersion, modelVersion2 === undefined ? resourceId : undefined);
-  if (modelVersion2 !== undefined && resourceId && resolvePublishedVoiceModelId(resourceId) !== target1.billingModelId) {
+  if ((target1.billingModelId === 'seed-icl-2.0' || target2.billingModelId === 'seed-icl-2.0') && voiceInstruction) {
+    return NextResponse.json({success:false,message:'复刻音色不支持共用表达指令，未扣费。'},{status:400});
+  }
+  if (publicVoiceConflict(speaker, target1) || publicVoiceConflict(speaker2, target2)) {
+    return publicVoiceConflictResponse();
+  }
+  if (resourceId && resolvePublishedVoiceModelId(resourceId) !== target1.billingModelId) {
     return NextResponse.json({
       success: false,
       code: 'VOICE_MODEL_RESOURCE_CONFLICT',
@@ -1554,14 +1631,14 @@ async function handleDualTTS(
     sellPriceRmb: quote1.costBreakdown.sellPriceRmb + quote2.costBreakdown.sellPriceRmb,
     costPriceRmb: quote1.costBreakdown.costPriceRmb + quote2.costBreakdown.costPriceRmb,
     profitRmb: quote1.costBreakdown.profitRmb + quote2.costBreakdown.profitRmb,
-    creditsToCharge: quote1.costBreakdown.creditsToCharge + quote2.costBreakdown.creditsToCharge,
+    creditsToCharge: roundVoiceAccounting(quote1.costBreakdown.creditsToCharge + quote2.costBreakdown.creditsToCharge),
   };
   let creditsToCharge = costBreakdown.creditsToCharge;
   let costPrice = costBreakdown.costPriceRmb;
   let retailPrice = creditsToCharge / creditsPerYuan;
   const payloadFingerprint = buildVoicePayloadFingerprint('dual', modelId, body);
 
-  if (body.operation === 'quote') return voiceQuoteResponse(user, modelId, totalCharCount, costBreakdown, creditsPerYuan);
+  if (body.operation === 'quote') return voiceQuoteResponse(user, modelId, totalCharCount, costBreakdown, creditsPerYuan, undefined, body.voiceWallet);
 
   // 3. 原子建立持久任务并按主站钱包规则扣费；角色不改变价格。
   const deductResult = await deductCredits(user.id, creditsToCharge, {
@@ -1570,7 +1647,7 @@ async function handleDualTTS(
     modelId,
     creditsPerYuan,
     payloadFingerprint,
-    confirmedQuote: body.confirmed_voice_quote,
+    voiceWallet: body.voiceWallet, confirmedQuote: body.confirmed_voice_quote,
     costBreakdown,
     providerCandidates: [target1.providerModelId, target2.providerModelId],
     historySnapshot: createVoiceHistorySnapshot({
@@ -1586,7 +1663,7 @@ async function handleDualTTS(
   if (!deductResult.success || !deductResult.lifecycle) {
     return voiceClaimFailureResponse(
       deductResult,
-      `积分不足，本次需要${creditsToCharge}积分（${retailPrice}元），当前余额${deductResult.remaining}积分，请充值`,
+      body.voiceWallet === VOICE_ORDER_WALLET ? '现金余额不足，请充值后重试。' : `积分不足，本次需要${creditsToCharge}积分（${retailPrice}元），当前余额${deductResult.remaining}积分，请充值`,
     );
   }
   const lifecycle = deductResult.lifecycle;
@@ -1627,7 +1704,7 @@ async function handleDualTTS(
     if (emotionIntensity && emotionIntensity > 0.5) {
       audioParams.emotion_scale = Math.min(5, Math.max(1, Math.round(emotionIntensity * 2.5)));
     }
-    if (subtitleTimestamp) audioParams.enable_timestamp = true;
+    if (subtitleTimestamp) audioParams.enable_subtitle = true;
 
     // 构建完整 additions
     const additions: Record<string, any> = {};
@@ -1637,10 +1714,10 @@ async function handleDualTTS(
     if (silenceFinal && silenceFinal > 0) additions.silence_duration = silenceFinal;
     if (language && language !== 'auto') additions.explicit_language = language;
     if (dialect && dialect !== 'mandarin' && dialect !== 'auto') additions.explicit_dialect = dialect;
-    if (langDetect) additions.enable_language_detector = true;
-    if (filterMd) additions.disable_markdown_filter = true;
+    if (langDetect && (!language || language==='auto')) additions.enable_auto_language_recognition = true;
+    if (filterMd || latex) additions.disable_markdown_filter = true;
     if (filterEmoji) additions.disable_emoji_filter = true;
-    if (latex) additions.enable_latex_tn = true;
+    if (latex) additions.latex_parser = 'v2';
     if (useCache) additions.cache_config = { text_type: 1, use_cache: true };
     if (aigcTag) additions.aigc_watermark = true;
     if (silenceSeg) additions.mute_cut_threshold = '200';
@@ -1714,7 +1791,7 @@ async function handleDualTTS(
       const failedQuote = hasError1 ? quote1.costBreakdown : quote2.costBreakdown;
       const failedRefundCredits = lifecycle.billingExempt ? 0 : failedQuote.creditsToCharge;
       try {
-        await refundCredits(
+        if (!lifecycle.payOnDelivery) await refundCredits(
           lifecycle,
           failedRefundCredits,
           hasError1 ? 'dual-role1' : 'dual-role2',
@@ -1799,14 +1876,14 @@ async function handleDualTTS(
     }
 
     combinedDuration = persistedAudio.duration;
-    const actualCreditsCharged = Math.max(0, lifecycle.chargeCredits - lifecycle.refundedCredits);
+    const actualCreditsCharged = lifecycle.payOnDelivery ? roundVoiceAccounting(creditsToCharge) : Math.max(0, lifecycle.chargeCredits - lifecycle.refundedCredits);
     const generationId = lifecycle.requestId;
 
     const r1Final = !hasError1 ? result1 as { audioUrl: string; duration: number } : null;
     const r2Final = !hasError2 ? result2 as { audioUrl: string; duration: number } : null;
     const successResponse: Record<string, unknown> = {
       success: true,
-      message: hasError1 || hasError2 ? '部分音频已生成，失败角色费用已退回' : '双人合成成功',
+      message: hasError1 || hasError2 ? '部分音频已生成，仅按成功角色计费' : '双人合成成功',
       data: {
         terminalStatus: 'completed',
         lifecycleState: 'completed',
@@ -1821,7 +1898,7 @@ async function handleDualTTS(
         duration1: r1Final ? joined.partDurations[0] : 0,
         duration2: r2Final ? joined.partDurations[hasError1 ? 0 : 1] : 0,
         partialSuccess: hasError1 || hasError2,
-        warnings: hasError1 || hasError2 ? ['仅保留合成成功的角色音频，失败角色的费用已退回。'] : [],
+        warnings: hasError1 || hasError2 ? ['仅保留合成成功的角色音频，失败角色不收费。'] : [],
         cost: actualCreditsCharged,
         costPrice,
         retailPrice,
@@ -1833,7 +1910,7 @@ async function handleDualTTS(
           size: persistedAudio.size,
         },
         billing: {
-          charCount: totalCharCount,
+          charCount: hasError1 ? quote2.costBreakdown.charCount : hasError2 ? quote1.costBreakdown.charCount : totalCharCount,
           modelId,
           modelName: costBreakdown.pricing.name,
           unit: costBreakdown.pricing.unit,
@@ -1863,6 +1940,7 @@ async function handleDualTTS(
           provider: 'volcano',
           provider_models: [target1.providerModelId, target2.providerModelId],
           partial_success: hasError1 || hasError2,
+          voice_id: [!hasError1 && speaker, !hasError2 && speaker2].filter(Boolean).join('+'),
         },
       );
     } catch (finalizeError) {
@@ -1883,11 +1961,12 @@ async function handleDualTTS(
       } catch (refundError) {
         return voiceLifecycleErrorResponse(refundError);
       }
+      await discardUnpaidOutput(lifecycle, persistedAudio);
       return voiceLifecycleErrorResponse(finalizeError);
     }
 
     // 8. 仅在终态、资产和历史都成功后写入成功计费。
-    if (deducted && costBreakdown) {
+    if (!lifecycle.payOnDelivery && deducted && costBreakdown) {
       try {
         const balanceBefore = user.credits;
         const { data: userAfter } = await supabase.from('users').select('credits').eq('id', user.id).single();
@@ -1937,14 +2016,15 @@ async function handleDualTTS(
   }
 }
 
-function voiceQuoteResponse(user: AuthUser, modelId: string, charCount: number, breakdown: VoiceCostBreakdown, creditsPerYuan: number, reservationSeconds?: number) {
+function voiceQuoteResponse(user: AuthUser, modelId: string, charCount: number, breakdown: VoiceCostBreakdown, creditsPerYuan: number, reservationSeconds?: number, voiceWallet?: VoiceWallet) {
   void user;
   return NextResponse.json({ success: true, data: {
     quoteOnly: true, modelId, charCount, unit: breakdown.pricing.unit,
     quotedCredits: breakdown.creditsToCharge,
-    retailPrice: breakdown.creditsToCharge / creditsPerYuan,
+    retailPrice: reservationSeconds ? null : roundVoiceAccounting(breakdown.creditsToCharge / creditsPerYuan),
+    billingTiming: 'on_delivery',
     confirmation: voiceQuoteConfirmation(breakdown.creditsToCharge, creditsPerYuan,
-      breakdown.pricing.costPrice * (1 + breakdown.pricing.profitMargin / 100)),
+      breakdown.pricing.costPrice * (1 + breakdown.pricing.profitMargin / 100), voiceWallet),
     ...(reservationSeconds ? { reservationSeconds, settlement: 'actual_output_seconds' } : {}),
   } }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
@@ -1954,13 +2034,20 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
   let activeLifecycle: VoiceLifecycleContext | null = null;
   try {
     const body = await req.json() as Record<string, any>;
+    if (!acceptsVoiceOrderWallet(body.voiceWallet)) {
+      return NextResponse.json({ success: false, code: 'VOICE_WALLET_INVALID', message: '配音现已改为现金支付，请刷新页面并重新确认费用。' }, { status: 400 });
+    }
     const quoteOnly = body.operation === 'quote';
     const isTts3 = body.model === TTS3_MODEL;
     const tts3Voice = isTts3 && typeof body.speaker === 'string' ? findTts3Voice(body.speaker) : undefined;
     if (isTts3 && !canUseAdvancedVoice(TTS3_MODEL, user.role)) return volcanoUnavailableResponse();
     if (isTts3 && (!tts3Voice || ![undefined, 'single', 'long-text'].includes(body.mode)
+      || (body.format !== undefined && !['mp3','ogg_opus'].includes(body.format))
+      || (body.sampleRate !== undefined && !TTS3_SAMPLE_RATES.some(rate=>body.sampleRate===rate))
+      || (body.language !== undefined && !isTts3Language(body.language))
+      || ((body.subtitle === true || body.subtitleTimestamp === true) && !tts3AlignmentAvailable(body.language ?? 'auto'))
       || body.voiceId !== undefined || body.speakerId !== undefined || body.engine !== undefined || body.resourceId !== undefined
-      || body.textPrompt !== undefined || body.mixSpeakers !== undefined || body.ssml !== undefined || body.format === 'wav'
+      || body.textPrompt !== undefined || body.mixSpeakers !== undefined || body.ssml !== undefined
       || (body.format === 'ogg_opus' && body.sampleRate !== undefined && body.sampleRate !== 48000)
       || [body.speechRate, body.loudnessRate].some(rate => rate !== undefined && (!Number.isInteger(rate) || rate < -50 || rate > 100))
       || (body.pitchRate !== undefined && (!Number.isInteger(body.pitchRate) || body.pitchRate < -12 || body.pitchRate > 12))
@@ -1978,7 +2065,21 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
     }
     if (body.format !== undefined && !['mp3', 'wav', 'ogg_opus'].includes(body.format)) return NextResponse.json({ success: false, message: '请选择MP3、WAV或OGG音频格式' }, { status: 400 });
     if (body.sampleRate !== undefined && ![8000,16000,22050,24000,32000,44100,48000].includes(body.sampleRate)) return NextResponse.json({ success: false, message: '音频采样率不受支持' }, { status: 400 });
-    if (body.format === 'ogg_opus' && body.sampleRate !== undefined && ![8000,16000,24000,48000].includes(body.sampleRate)) return NextResponse.json({ success: false, message: 'OGG音频请选择8、16、24或48kHz采样率' }, { status: 400 });
+    if (body.format === 'ogg_opus') {
+      if (body.sampleRate !== undefined && body.sampleRate !== 48000) return NextResponse.json({ success: false, message: 'Ogg Opus 仅支持 48 kHz，未扣费。' }, { status: 400 });
+      body.sampleRate = 48000;
+    }
+    if (!isTts3 && !body.textPrompt && body.mediaTask === undefined && body.mode !== 'mix') {
+      const speakers = [body.speaker ?? body.speakerId, ...(body.mode==='dual' ? [body.speaker2] : [])].map(id=>typeof id === 'string' ? id : '');
+      if (body.language && body.language !== 'auto' && !tts2LanguagesFor(speakers).some(item=>item.value===body.language))
+        return NextResponse.json({success:false,message:'当前音色不支持所选朗读语种，未扣费。'},{status:400});
+      if ((body.subtitle || body.enableSubtitle || body.subtitleTimestamp) && (body.langDetect || !tts2SupportsSubtitles(body.language || 'auto')))
+        return NextResponse.json({success:false,message:'2.0 仅支持中英文字幕，请调整朗读语种或关闭字幕，未扣费。'},{status:400});
+      if ((body.silenceFinal !== undefined && (!Number.isInteger(body.silenceFinal) || body.silenceFinal<0 || body.silenceFinal>30000))
+        || [body.speechRate,body.loudnessRate].some(v=>v!==undefined && (!Number.isInteger(v)||v< -50||v>100))
+        || (body.pitchRate !== undefined && (!Number.isInteger(body.pitchRate)||body.pitchRate< -12||body.pitchRate>12)))
+        return NextResponse.json({success:false,message:'声音参数超出支持范围，未扣费。'},{status:400});
+    }
     for (const field of ['text', 'text2']) {
       const limit = field === 'text' ? (isTts3 && body.mode !== 'long-text' ? TTS3_MAX_TEXT : voiceTextLimit(body.mode)) : VOICE_SINGLE_TEXT_LIMIT;
       if (body[field] !== undefined && (typeof body[field] !== 'string' || body[field].length > limit)) {
@@ -1990,6 +2091,12 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
     const clientIdentity = resolveClientRequestId(req, quoteOnly ? { ...body, client_request_id: 'voice-quote-validation' } : body);
     if (clientIdentity.errorResponse) return clientIdentity.errorResponse;
     const clientRequestId = clientIdentity.clientRequestId!;
+    // The independent canvas and digital-human flows do not use studio quotes.
+    // Keep their existing unquoted contract, never reinterpret a points quote as consent to cash.
+    const source = voiceHistorySourceFromRequestId(clientRequestId);
+    const unquotedTool = (source === 'free-canvas' || source === 'digital-human')
+      && !quoteOnly && body.confirmed_voice_quote === undefined && body.voiceWallet === undefined;
+    if (!unquotedTool) body.voiceWallet = VOICE_ORDER_WALLET;
     const speakerRejection = isTts3 ? null : await rejectUnauthorizedSpeakers(user, supabase, body);
     if (speakerRejection) return speakerRejection;
 
@@ -2027,7 +2134,7 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
       return NextResponse.json({ success: false, message: `文案最多 ${textLimit.toLocaleString('zh-CN')} 字符` }, { status: 400 });
     }
 
-    const charCount = isTts3 ? countTts3BillableCharacters(billingText) : billingText.length;
+    const charCount = isTts3 ? countTts3BillableCharacters(billingText) : Array.from(billingText).length;
     const segmented = body.mode === 'long-text' && billingText.length > (isTts3 ? TTS3_MAX_TEXT : VOICE_SINGLE_TEXT_LIMIT);
 
     // 2. 查找声音
@@ -2073,6 +2180,12 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
         customResourceId,
       )
       : null;
+    if (frozenVolcanoTarget?.billingModelId === 'seed-icl-2.0' && (body.voiceInstruction || body.contextTexts?.length)) {
+      return NextResponse.json({ success:false,message:'当前复刻音色不支持表达指令，请清除指令后再试，未扣费。' },{status:400});
+    }
+    if (frozenVolcanoTarget && publicVoiceConflict(speakerId, frozenVolcanoTarget)) {
+      return publicVoiceConflictResponse();
+    }
     if (frozenVolcanoTarget && customResourceId
       && resolvePublishedVoiceModelId(customResourceId) !== frozenVolcanoTarget.billingModelId) {
       return NextResponse.json({
@@ -2101,7 +2214,7 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
     const tts3Key = isTts3 ? getTts3Key() : '';
     if (isTts3 && !tts3Key) {
       return NextResponse.json({ success: false, code: 'VOICE_PROVIDER_UNAVAILABLE',
-        message: '语音合成 3.0 尚未配置可用于该模型的 API Key。本次未调用上游、未扣费。' }, { status: 503 });
+        message: 'Seed TTS 3.0 当前不可用，请切换到 2.0 继续配音。' }, { status: 503 });
     }
     if (!isTts3 && engine === 'volcano' && !(await isVolcanoConfigured())) return volcanoUnavailableResponse();
 
@@ -2112,7 +2225,7 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
     const creditsToCharge = costBreakdown.creditsToCharge;
     const costPrice = costBreakdown.costPriceRmb;
     const retailPrice = creditsToCharge / creditsPerYuan;
-    if (quoteOnly) return voiceQuoteResponse(user, modelId, charCount, costBreakdown, creditsPerYuan);
+    if (quoteOnly) return voiceQuoteResponse(user, modelId, charCount, costBreakdown, creditsPerYuan, undefined, body.voiceWallet);
     const payloadFingerprint = buildVoicePayloadFingerprint('tts', modelId, body);
 
     // 6. 原子建立持久任务并按主站钱包规则扣费；角色不改变价格。
@@ -2122,7 +2235,7 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
       modelId,
       creditsPerYuan,
       payloadFingerprint,
-      confirmedQuote: body.confirmed_voice_quote,
+      voiceWallet: body.voiceWallet, confirmedQuote: body.confirmed_voice_quote,
       costBreakdown,
       providerCandidates: frozenVolcanoTarget ? [frozenVolcanoTarget.providerModelId] : [modelId],
       historySnapshot: createVoiceHistorySnapshot({
@@ -2138,7 +2251,7 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
     if (!deductResult.success || !deductResult.lifecycle) {
       return voiceClaimFailureResponse(
         deductResult,
-        `积分不足，本次需要${creditsToCharge}积分（${retailPrice}元），当前余额${deductResult.remaining}积分，请充值`,
+        body.voiceWallet === VOICE_ORDER_WALLET ? '现金余额不足，请充值后重试。' : `积分不足，本次需要${creditsToCharge}积分（${retailPrice}元），当前余额${deductResult.remaining}积分，请充值`,
       );
     }
     const lifecycle = deductResult.lifecycle;
@@ -2207,9 +2320,11 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
       } catch (error) {
         const code = error instanceof Error && /^TTS3_[A-Z0-9_.-]{1,96}$/u.test(error.message) ? error.message : 'TTS3_UNAVAILABLE';
         console.error('[voice-tts3] synthesis failed', { requestTraceId, code });
-        ttsResult = { success: false, message: /^TTS3_HTTP_(401|403)$/u.test(code)
-          ? '火山引擎拒绝了语音合成 3.0 请求，请联系管理员检查模型开通状态和专用密钥。'
-          : '语音合成 3.0 暂未完成，请稍后重试。' };
+        ttsResult = { success: false, message: code === 'TTS3_HTTP_403_VOICE_ACCESS_DENIED'
+          ? '这个音色暂不可用，请换一个音色。'
+          : /^TTS3_HTTP_(401|403)(_|$)/u.test(code)
+          ? 'Seed TTS 3.0 当前不可用，请切换到 2.0 继续配音。'
+          : 'Seed TTS 3.0 没有返回完整的音频，请检查任务记录。' };
       }
     } else if (engine === 'volcano') {
       const inferredModel = frozenVolcanoTarget!.providerModelId;
@@ -2248,13 +2363,13 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
           // 方言（默认'mandarin'=不发送，让引擎自动识别）
           if (dialect && dialect !== 'mandarin' && dialect !== 'auto') additions.explicit_dialect = dialect;
           // 自动语种识别（默认false=不发送）
-          if (langDetect) additions.enable_language_detector = true;
-          // Markdown过滤（默认false=不发送，true表示禁用过滤）
-          if (filterMd) additions.disable_markdown_filter = true;
-          // Emoji过滤（默认false=不发送，true表示禁用过滤）
+          if (langDetect && (!language || language==='auto')) additions.enable_auto_language_recognition = true;
+          // 按官方字段约定，true 表示移除 Markdown 标记
+          if (filterMd || latex) additions.disable_markdown_filter = true;
+          // 按官方字段约定，true 表示移除 Emoji
           if (filterEmoji) additions.disable_emoji_filter = true;
           // LaTeX公式（默认false=不发送）
-          if (latex) additions.enable_latex_tn = true;
+          if (latex) additions.latex_parser = 'v2';
           // 缓存（默认false=不发送）
           if (useCache) additions.cache_config = { text_type: 1, use_cache: true };
           // AIGC水印（默认false=不发送）
@@ -2277,7 +2392,7 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
             audioParams.emotion_scale = Math.min(5, Math.max(1, Math.round(emotionIntensity * 2.5)));
           }
           if (finalSubtitle) audioParams.enable_subtitle = true;
-          if (subtitleTimestamp) audioParams.enable_timestamp = true;
+          if (subtitleTimestamp) audioParams.enable_subtitle = true;
 
           const options = {
             speaker: speakerId,
@@ -2393,7 +2508,7 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
         return voiceLifecycleErrorResponse(refundError);
       }
     }
-    let actualCreditsCharged = Math.max(0, lifecycle.chargeCredits - lifecycle.refundedCredits);
+    const actualCreditsCharged = lifecycle.payOnDelivery && ttsResult.success ? lifecycle.quotedCredits : Math.max(0, lifecycle.chargeCredits - lifecycle.refundedCredits);
 
     // 9. 成功与失败历史都由原子生命周期表记录；不再写单机 JSON。
     const generationId = lifecycle.requestId;
@@ -2402,6 +2517,9 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
     if (!ttsResult.success) {
       return NextResponse.json({
         ...ttsResult,
+        message: isTts3 && ttsResult.message && lifecycle.chargeCredits > 0 && lifecycle.refundedCredits >= lifecycle.chargeCredits
+          ? ttsResult.message + ' 本次费用已退回。'
+          : ttsResult.message,
         code: 'VOICE_GENERATION_FAILED',
         data: {
           terminalStatus: 'refunded',
@@ -2453,6 +2571,7 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
         successResponse,
         {
           provider: engine,
+          voice_id: voiceId || directSpeakerId,
           provider_model: frozenVolcanoTarget?.providerModelId || modelId,
         },
       );
@@ -2475,11 +2594,12 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
       } catch (refundError) {
         return voiceLifecycleErrorResponse(refundError);
       }
+      await discardUnpaidOutput(lifecycle, persistedAudio);
       return voiceLifecycleErrorResponse(finalizeError);
     }
 
     // 10. 写入计费记录（voice_billing_records）
-    if (deducted && costBreakdown) {
+    if (!lifecycle.payOnDelivery && deducted && costBreakdown) {
       try {
         const balanceBefore = user.credits;
         const { data: userAfter } = await supabase
@@ -2549,7 +2669,7 @@ async function handleTTS(user: AuthUser, supabase: any, req: Request): Promise<R
 // ─── 路由导出 ───
 export async function POST(request: Request) {
   return withAuth(request, async (user, client, req) => {
-    const response = await handleTTS(user, client, req);
+    const response = await withVoiceMember(user.id, req.signal, () => handleTTS(user, client, req));
     return NextResponse.json(publicVoiceResponse(await response.json()), { status: response.status, headers: response.headers });
   });
 }

@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 
-const pageSource = readFileSync("src/app/media-history/page.tsx", "utf8");
+const pageSource = readFileSync("src/components/media-history-workspace.tsx", "utf8");
 const sourceFile = ts.createSourceFile(
-  "media-history-page.tsx",
+  "media-history-workspace.tsx",
   pageSource,
   ts.ScriptTarget.Latest,
   true,

@@ -2,7 +2,7 @@ import "server-only";
 import type { AuthUser, getSupabase } from "../api-middleware";
 import { PublishingAuthorizationBindingSchema, PublishingAuthorizationPlatformSchema } from "../publishing-authorization-contract";
 import { PublishingError } from "./publishing-service";
-import { readPublishingProviderConfiguration, readPublishingProviderConfigurations } from "./publishing-provider-config";
+import { readPublishingProviderConfigurationsAsync } from "./publishing-provider-config";
 import { genericPublishingFieldPolicy, providerSupportsWeChatPlatformDraft } from '../publishing-generic-validation';
 
 type DB = ReturnType<typeof getSupabase>;
@@ -49,7 +49,7 @@ function accountDto(row: Row, ownerId: string, cfg: Configuration) {
 export async function readNativeGenericAccounts(db: DB, user: AuthUser, dependencies: NativeGenericAccountsDependencies = {}) {
   const configurations = dependencies.configuration
     ? [dependencies.configuration()]
-    : Object.values(readPublishingProviderConfigurations());
+    : Object.values(await readPublishingProviderConfigurationsAsync());
   const result: ReturnType<typeof accountDto>[] = [];
   // The local acceptance proxy resets overlapping PostgREST reads; keep the
   // two environment namespaces sequential and retry a transient failure once.
@@ -77,7 +77,7 @@ export async function readNativeGenericAccounts(db: DB, user: AuthUser, dependen
 export async function readNativeGenericAccount(db: DB, user: AuthUser, accountId: string, dependencies: NativeGenericAccountsDependencies = {}) {
   const configurations = dependencies.configuration
     ? [dependencies.configuration()]
-    : Object.values(readPublishingProviderConfigurations());
+    : Object.values(await readPublishingProviderConfigurationsAsync());
   const rows: Array<ReturnType<typeof accountDto> | null> = [];
   for (const cfg of configurations) {
     const query = () => db.from("pub4_account_bindings").select(columns).eq("owner_id", user.id).eq("connection_id", cfg.namespace).eq("id", accountId).maybeSingle();

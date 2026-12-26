@@ -242,10 +242,12 @@ for (const marker of [
   "retryAssetIds.length !== originalImageUrls.length",
   "retryModel.capabilities?.imageParsing !== true",
   "persistOwnedImageAttachmentHistory",
-  'const canSelectModel = state.auth.user?.role === "admin"',
+  'const canSelectModel = authenticated && Boolean(privateOwnerId)',
   "const requestModelId = canSelectModel ? selectedModelId : undefined",
   "modelId: requestModelId",
-  "sessionStorage.removeItem(MODEL_STORAGE_KEY)",
+  "sessionStorage.getItem(chatModelSelectionStorageKey(modelScope))",
+  "modelSelection.scope === modelScope",
+  "!findChatModelOption(modelGroups, modelId)",
   "attachmentAssetIds",
   'aria-label="关闭命令与创作技能"',
   'aria-label="关闭提示词库"',
@@ -307,8 +309,8 @@ assert.equal(
 assert.equal(officialAgent.includes('fetch("/api/chat-models"'), false, "the branch must not fall back to the generic model list");
 assert.match(
   officialAgent,
-  /\{canSelectModel \? \(\s*<label className=\{styles\.modelSelect\}>/u,
-  "only administrators may see the official Agent model selector",
+  /\{canSelectModel \? \(\s*<ChatModelSwitcher\s/u,
+  "authenticated users choose from the scoped public catalog",
 );
 assert.ok(messageItem.includes("function MessageImage"), "chat history must render validated inline image data directly");
 assert.ok(messageItem.includes("SAFE_INLINE_CHAT_IMAGE"), "chat history must reject arbitrary inline image URLs");
@@ -333,7 +335,8 @@ assert.ok(attachmentMigration.includes("ENABLE ROW LEVEL SECURITY"));
 assert.ok(attachmentRollback.includes("DROP TABLE IF EXISTS conversation_message_attachments"));
 for (const marker of [
   "shouldRejectOrdinaryChatModelOverride(modelAccessInput)",
-  'code: "MODEL_OVERRIDE_ADMIN_ONLY"',
+  'code: "MODEL_SELECTION_INVALID"',
+  'shouldRejectOrdinaryUnpublishedChatModel({',
   "hasImageInput(messages)",
   "isImageParsingEnabled(llmModelRow?.image_parsing)",
   "MODEL_IMAGE_INPUT_UNSUPPORTED",
@@ -344,10 +347,10 @@ for (const marker of [
 const serverImageGateIndex = llmRoute.indexOf("MODEL_IMAGE_INPUT_UNSUPPORTED");
 assert.ok(serverImageGateIndex > llmRoute.indexOf("llmModelByNameConfig = llmModelRow"), "server image gate must run after final public model resolution");
 for (const laterSideEffect of [
-  "rateInfo.count++",
+  "rateInfo.count += 1",
   "const selectedModelBillingSnapshot = await getSelectedModelBillingSnapshot",
   "const creditsCheck = await checkCreditsBalance",
-  "const finalMessages = await prepareContext",
+  "await composeLlmRequestMessages(",
   "await llmRequestAttemptStore.claim",
   "const chatRequest: ChatRequest",
 ]) {

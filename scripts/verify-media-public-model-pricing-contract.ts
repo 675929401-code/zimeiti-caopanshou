@@ -262,7 +262,10 @@ assert.match(imageRoute, /model\.is_active !== true\s*\? disabledImageModelMessa
 assert.doesNotMatch(imageRoute, /成本价或销售价缺失/u);
 assert.match(storyboardWorkbench, /!model\.available \|\| !model\.priceReady/u);
 assert.match(storyboardWorkbench, /quoted_video_charge_fen: videoChargeInMinorUnits\(quotedPrice\)/u);
-assert.match(storyboardWorkbench, /本次生成 ¥\$\{activeVideoPrice\.toFixed\(2\)\}/u);
+assert.match(storyboardWorkbench, /const activeVideoPrice = effectiveVideoCharge\(activeVideoModel, activeVideoResolution, activeVideoDuration\)/u);
+assert.match(storyboardWorkbench, /const segmentQuote = activeVideoModel\?\.generationReady && activeVideoModel\.priceReady && Number\.isFinite\(activeVideoPrice\)\s*\? activeVideoModel\.explicitlyFree \? "视频生成免费" : .视频 ¥\$\{activeVideoPrice\.toFixed\(2\)\}\/段，成功后扣费/u);
+assert.match(storyboardWorkbench, /!compactEditor && activeVideoModel && segmentQuote &&[\s\S]*?\{segmentQuote\}/u);
+assert.match(storyboardWorkbench, /const videoDetails = \[segmentQuote,[\s\S]*?aria-description=\{compactEditor && videoDetails \? videoDetails : undefined\}/u);
 const quoteAdmission = videoGenerateRoute.indexOf("confirmedQuote !== videoChargeInMinorUnits(");
 assert.ok(quoteAdmission > 0 && quoteAdmission < videoGenerateRoute.indexOf("await bridgeGeneratedImageForVideoProvider("));
 assert.ok(quoteAdmission < videoGenerateRoute.indexOf("await reserveVideoGenerationTask("));

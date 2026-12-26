@@ -407,6 +407,10 @@ function normalizeSettingValue(key: string, value: string): string {
     throw new PlatformSettingValidationError(`${key} 必须是六位十六进制颜色`, "INVALID_THEME_COLOR", key);
   } else if (BOOLEAN_STRING_KEYS.has(key) && !["true", "false"].includes(trimmed)) {
     throw new PlatformSettingValidationError(`${key} 只能是 true 或 false`, "INVALID_BOOLEAN_SETTING", key);
+  } else if (key === "credits_per_yuan" && (!/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/u.test(trimmed) || !(Number(trimmed) > 0))) {
+    throw new PlatformSettingValidationError("每元兑换积分必须是大于零的数值", "INVALID_NUMBER_SETTING", key);
+  } else if (key === "profit_margin" && (!trimmed || Number(trimmed) >= 100)) {
+    throw new PlatformSettingValidationError("毛利率必须在 0% 至 100% 之间，不能达到 100%", "INVALID_NUMBER_SETTING", key);
   } else if (NON_NEGATIVE_NUMBER_KEYS.has(key) && trimmed) {
     const number = Number(trimmed);
     if (!Number.isFinite(number) || number < 0 || number > 1_000_000_000) {

@@ -5,6 +5,10 @@ import {planAliLongDigitalHumanVideo} from '../src/features/digital-human/long-v
 import {HUMAN_PRESETS} from '../src/features/digital-human/presets';
 
 const read=(path:string)=>readFileSync(path,'utf8');
+import {resolveRouteProviderSurface} from '../src/lib/route-provider-surface';
+assert.equal(resolveRouteProviderSurface('/commerce/toolbox/digital-human'),'main');
+assert.equal(resolveRouteProviderSurface('/commerce/toolbox/digital-human/'),'main');
+assert.equal(resolveRouteProviderSurface('/commerce/toolbox/video-generation'),'commerce');
 const route=read('src/app/commerce/toolbox/digital-human/page.tsx');
 const catchAll=read('src/app/commerce/[...view]/page.tsx');
 const catalog=read('src/commerce/components/commerce-agent/catalog.ts');
@@ -14,11 +18,11 @@ const hotStyles=read('src/commerce/components/commerce-agent/hot-video-remix.css
 const page=read('src/app/digital-human/page.tsx');
 const generateRoute=read('src/app/api/digital-human/generate/route.ts');
 
-assert.match(route,/redirect\(['"]\/commerce\/toolbox\/video-generation['"]\)/u,'Retired commerce bookmarks must lead to the video workbench');
+assert.ok(route.includes("export {default} from '@/app/digital-human/page'"),'Commerce must use the same photo and video creation runtime');
 assert.match(catchAll,/toolbox\/hot-video-remix/u,'hot remix must be an allowed Commerce workspace route');
 assert.doesNotMatch(catchAll,/toolbox\/digital-human/u,'digital human must remain a real static route rather than a second workspace implementation');
-assert.doesNotMatch(catalog,/name:\s*['"]数字人视频['"]/u,'The retired commerce digital human tool must stay out of the home tool list');
-assert.doesNotMatch(workspace,/window\.location\.href\s*=\s*['"]\/commerce\/toolbox\/digital-human['"]/u,'The workspace must not open the retired route');
+assert.match(catalog,/name:\s*'数字人', tool: 7/u,'The shared digital-human tool is listed once in the commerce shortcuts');
+assert.ok(workspace.includes("router.push('/commerce/toolbox/digital-human')"),'Digital-human must navigate through a guarded page transition');
 assert.match(page,/pathname\.startsWith\(['"]\/commerce\/['"]\)\s*\?\s*['"]\/commerce['"]\s*:\s*['"]\/['"]/u,'shared digital-human page must preserve the Commerce return context');
 assert.match(workspace,/['"]\/toolbox\/hot-video-remix['"]/u,'hot remix must be wired into the Commerce workspace router');
 assert.match(workspace,/HotVideoRemixStudio/u,'hot remix workspace must render a functioning studio rather than a dead link');
@@ -31,8 +35,8 @@ assert.match(hotStudio,/\/api\/commerce\/hot-video-remix/u,'hot remix controls m
 assert.match(hotStudio,/type=['"]number['"] min=\{2\} max=\{60\}/u,'hot remix must constrain target duration to 2–60 seconds');
 for(const ratio of ['9:16','16:9','1:1'])assert.match(hotStudio,new RegExp(`value=["']${ratio}["']`),`hot remix must expose ${ratio}`);
 assert.match(hotStudio,/preserveSourceAudio,bgmVolume/u,'hot remix must submit source-audio and BGM-volume choices');
-assert.match(hotStudio,/不调用外部模型、不扣主站钱包/u,'zero-fee confirmation must state the real execution boundary');
-assert.match(hotStudio,/任务可离开页面后继续，返回时按原记录读回/u,'hot remix must expose durable history semantics');
+assert.match(hotStudio,/¥0\.00<\/strong>免费合成/u,'the user must see the zero price before starting the edit');
+assert.match(hotStudio,/离开页面后仍会继续合成，回来即可查看结果/u,'hot remix must expose durable history semantics');
 assert.match(hotStudio,/selectedUrl\?<video/u,'a successful durable result must be previewable');
 assert.match(hotStudio,/moveSource\(index,-1\)[\s\S]*moveSource\(index,1\)/u,'source-video ordering controls must be wired');
 assert.match(hotStyles,/\.ca-hot-remix\{[^}]*height:100%[^}]*overflow-y:auto/u,'hot remix must own vertical scrolling inside the Commerce shell');

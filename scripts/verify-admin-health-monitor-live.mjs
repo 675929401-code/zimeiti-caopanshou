@@ -104,13 +104,8 @@ export async function main(args = []) {
 
     await page.getByRole("navigation", { name: "管理后台功能导航" }).getByRole("button", { name: "模型资源池", exact: true }).click();
     await page.waitForURL(url => url.searchParams.get("tab") === "models");
-    await page.getByText("视频通道监测", { exact: true }).waitFor({ state: "visible", timeout: 45_000 });
-    await page.getByText(/供应商余额：当前渠道未接入受支持的只读余额接口/u).waitFor({ state: "visible" });
-    await page.getByRole("button", { name: "刷新状态", exact: true }).waitFor({ state: "visible", timeout: 60_000 });
-    const summary = await page.locator("[data-video-channel-health-summary]").innerText();
-    assert.match(summary, /启用通道/u);
-    assert.match(summary, /已验证正常/u);
-    assert.match(summary, /阻断待处理/u);
+    await page.getByRole("heading", { name: "模型资源池", exact: true }).waitFor({ state: "visible", timeout: 45_000 });
+    assert.equal(await page.locator("[data-video-channel-health-summary]").count(), 0, "VIDEO_HEALTH_PAGE_SUMMARY_REMOVED");
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: path.join(outputDir, "models-mobile.png"), fullPage: true });

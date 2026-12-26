@@ -96,14 +96,14 @@ export function computeLocalBuildFingerprint(rootInput = process.cwd(), { omitFi
   return { schemaVersion: RECEIPT_SCHEMA_VERSION, fingerprint, fileCount: files.length };
 }
 
-export function writeLocalBuildFingerprintReceipt(rootInput, outputInput, expectedFingerprint) {
+export function writeLocalBuildFingerprintReceipt(rootInput, outputInput, expectedFingerprint, staged = false) {
   const root = path.resolve(rootInput);
   const outputPath = path.resolve(root, outputInput);
   const current = computeLocalBuildFingerprint(root);
   if (expectedFingerprint && current.fingerprint !== expectedFingerprint) {
     throw new Error("source changed while the local production bundle was building; discard this bundle and rebuild");
   }
-  const buildIdPath = path.join(root, ".next", "BUILD_ID");
+  const buildIdPath = path.join(root, staged ? ".next-staged" : ".next", "BUILD_ID");
   if (!fs.existsSync(buildIdPath)) throw new Error("cannot write local build receipt without .next/BUILD_ID");
   const receipt = {
     ...current,
@@ -118,14 +118,14 @@ export function writeLocalBuildFingerprintReceipt(rootInput, outputInput, expect
   return receipt;
 }
 
-export function verifyLocalBuildFingerprintReceipt(rootInput, inputInput) {
+export function verifyLocalBuildFingerprintReceipt(rootInput, inputInput, staged = false) {
   const root = path.resolve(rootInput);
   const inputPath = path.resolve(root, inputInput);
   if (!fs.existsSync(inputPath)) {
     throw new Error("local production bundle has no source fingerprint receipt; run the production build first");
   }
   const receipt = JSON.parse(fs.readFileSync(inputPath, "utf8"));
-  const buildIdPath = path.join(root, ".next", "BUILD_ID");
+  const buildIdPath = path.join(root, staged ? ".next-staged" : ".next", "BUILD_ID");
   const buildId = fs.existsSync(buildIdPath) ? fs.readFileSync(buildIdPath, "utf8").trim() : "";
   const current = computeLocalBuildFingerprint(root);
   if (receipt?.schemaVersion !== RECEIPT_SCHEMA_VERSION

@@ -1,3 +1,4 @@
+import { pruneStoryboardDirectorAssetConfirmations } from '../src/lib/storyboard-director-asset-confirmation';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -53,7 +54,7 @@ async function main() {
     const runRef = { current: structuredClone(before) };
     const original = runRef.current; let saves = 0;
     const apply = vm.runInNewContext(ts.transpileModule(`(${callback})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, {
-      referenceOnly: false, contextReadyRef: { current: true }, navigationRef: { current: false }, visualAssetMutationRef: { current: false }, imageSubmissionsRef: { current: new Set() },
+      pruneStoryboardDirectorAssetConfirmations, initialReferenceBlockedRef: { current: new Set() }, referenceOnly: false, contextReadyRef: { current: true }, navigationRef: { current: false }, visualAssetMutationRef: { current: false }, imageSubmissionsRef: { current: new Set() },
       visualAssetGenerationRef: { current: false }, pendingAssetAttempts: outcome === 'pending-asset' ? [{ planId: 'person_main' }] : [],
       videoSubmissionsRef: { current: new Set() }, boardExportLocksRef: { current: new Set() }, VIDEO_HISTORY_SETTLED_BILLING_STATES: ['settled', 'not_required'],
       referenceUploadPending: outcome === 'pending-upload' ? [{ contextId: 'project', draft: { planId: 'person_main' } }] : [],

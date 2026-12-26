@@ -1,0 +1,49 @@
+.cs-agent-skill-selection .cs-create-skill {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+  min-width:0;
+  font-size:13px;
+}
+.cs-create-skill .cs-logo-brief {
+  flex-basis:100%;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+}
+.cs-create-skill .cs-logo-brief input:not([type=checkbox]) {
+  flex:1 1 110px;
+  width:0;
+  min-width:90px;
+  padding:6px 8px;
+  border:1px solid #e2e5e9;
+  background:#fff;
+  border-radius:8px;
+  color:#202124;
+  font:inherit;
+}
+.cs-create-skill .cs-logo-brief input:not([type=checkbox]):focus {
+  border-color:#a5b6d0;
+}
+.cs-create-skill .cs-logo-brief label, .cs-create-skill button {
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  white-space:nowrap;
+}
+.cs-create-skill .cs-logo-brief input[type=checkbox] {
+  width:14px;
+  height:14px;
+  accent-color:#161616;
+}
+.cs-create-skill button {
+  color:#292929;
+  padding:5px 9px;
+  background:#f1f2f4;
+  border-radius:7px;
+}
+.cs-create-skill button:hover {background:#e7e9ed}
+.cs-create-skill button:disabled {opacity:.55}
+.cs-agent-skill-selection .cs-create-skill small[role=alert] {color:#a83b2c}

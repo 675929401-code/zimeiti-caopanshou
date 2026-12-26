@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import vm from "node:vm";
 import ts from "typescript";
 import * as validation from "../src/lib/llm-model-validation-gate";
@@ -17,9 +18,12 @@ const baseModel = {
 let model: Record<string, unknown> = structuredClone(baseModel);
 let published = true;
 let allowed = true;
-let mutateDuringProbe = false;
+let mutateDuringProbe: boolean | "rounding" = false;
 let instructionPass = true;
 let mockDispatches = 0;
+let probeTokens = 0;
+let probeThinking: boolean | undefined;
+let consumed = 1;
 let evidenceWrites = 0;
 let lastConfiguration: Record<string, unknown> = {};
 const db = { from(table: string) {
@@ -32,6 +36,9 @@ const db = { from(table: string) {
   return query;
 } };
 const modules: Record<string, unknown> = {
+  "node:crypto": { createHash },
+  "@/lib/server/model-pool-admission": { isPrivatePoolTextProbe: async () => false },
+  "@/lib/server/llm-vision-validation": {},
   "next/server": { NextResponse: { json: (body: unknown, init?: ResponseInit) => Response.json(body, init) } },
   "@/storage/database/supabase-client": { getSupabaseClient: () => db },
   "@/lib/server/admin-governance-authority": { authorizeAdminCapability: async (_req: unknown, capability: string, options: { requireStepUp: boolean }) => { assert.equal(capability, "models.manage"); assert.equal(options.requireStepUp, true); return allowed ? { ok: true, actor: { userId: "fixture-admin" } } : { ok: false, response: Response.json({ error: "Forbidden" }, { status: 403 }) }; } },
@@ -45,11 +52,14 @@ const modules: Record<string, unknown> = {
   "@/lib/server/platform-configuration-admin": { PlatformConfigurationError: ConfigurationError },
   "@/lib/llm-proxy/proxy": { LLMProxy: class {
     constructor(config: Record<string, unknown>) { lastConfiguration = config; }
-    async chat(request: { model: string; messages: Array<{ content: string }> }) {
+    async chat(request: { model: string; max_tokens: number; enable_thinking: boolean; messages: Array<{ content: string }> }) {
       mockDispatches++;
-      if (mutateDuringProbe) model = { ...model, max_reply_tokens: 8192 };
+      probeTokens = request.max_tokens;
+      probeThinking = request.enable_thinking;
+      if (mutateDuringProbe === "rounding") model = { ...model, token_rounding_unit: 500 };
+      else if (mutateDuringProbe) model = { ...model, max_reply_tokens: 8192 };
       const expected = /Return exactly (\S+) and/u.exec(request.messages[0].content)![1];
-      return { content: instructionPass ? expected : "wrong", usage: { prompt_tokens: 1, completion_tokens: 1 } };
+      return { content: instructionPass ? expected : "wrong", usage: { prompt_tokens: 1, completion_tokens: consumed } };
     }
   } },
 };
@@ -62,10 +72,15 @@ vm.runInNewContext(compiled, {
 }, { filename: "llm-test-real-route.fixture.cjs" });
 
 let cases = 0;
-async function run(body: Record<string, unknown>, config: { published?: boolean; allowed?: boolean; mutate?: boolean; pass?: boolean } = {}) {
+async function run(body: Record<string, unknown>, config: { published?: boolean; allowed?: boolean; mutate?: boolean | "rounding"; pass?: boolean; adaptive?: boolean; cap?: number; consumed?: number } = {}) {
   cases++;
   model = structuredClone(baseModel); published = config.published !== false; allowed = config.allowed !== false;
-  mutateDuringProbe = config.mutate === true; instructionPass = config.pass !== false; mockDispatches = 0; evidenceWrites = 0;
+  mutateDuringProbe = config.mutate ?? false; instructionPass = config.pass !== false; mockDispatches = 0; evidenceWrites = 0;
+  consumed = config.consumed ?? 1;
+  if (config.adaptive) model = {
+    ...model, max_reply_tokens: config.cap ?? 4096, deep_thinking_type: 2,
+    api_protocol_config: { ...baseModel.api_protocol_config, thinking_strategy: "adaptive_summarized", supports_adaptive_thinking: true, supports_thinking_summary: true },
+  };
   const response = await exportsObject.POST!({ json: async () => body });
   return { status: response.status, body: await response.json() };
 }
@@ -84,8 +99,27 @@ async function main() {
   assert.equal(result.status, 409); assert.equal(mockDispatches, 0); assert.equal(evidenceWrites, 0);
   result = await run({ scope: "saved", model_id: "fixture" }, { mutate: true });
   assert.equal(result.status, 409); assert.equal(result.body.diagnosticCode, "VALIDATION_CONFIGURATION_CHANGED"); assert.equal(mockDispatches, 1); assert.equal(evidenceWrites, 0);
+  result = await run({ scope: "saved", model_id: "fixture" }, { mutate: "rounding" });
+  assert.equal(result.status, 409); assert.equal(result.body.diagnosticCode, "VALIDATION_CONFIGURATION_CHANGED");
+  assert.equal(mockDispatches, 1); assert.equal(evidenceWrites, 0);
   result = await run({ scope: "saved", model_id: "fixture" }, { pass: false });
   assert.equal(result.body.success, false); assert.equal(evidenceWrites, 0);
+  assert.equal(result.body.diagnosticCode, "INSTRUCTION_CHECK_FAILED");
+  assert.equal(probeTokens, 256);
+  result = await run({ scope: "saved", model_id: "fixture" }, { adaptive: true });
+  assert.equal(result.body.success, true);
+  assert.equal(probeThinking, false);
+  assert.equal(probeTokens, 512);
+  assert.equal(model.deep_thinking_type, 2);
+  assert.equal(lastConfiguration.retryCount, 0);
+  assert.equal(evidenceWrites, 1);
+  result = await run({ scope: "saved", model_id: "fixture" }, { adaptive: true, pass: false, cap: 48, consumed: 48 });
+  assert.equal(probeTokens, 48);
+  assert.equal(result.body.diagnosticCode, "INSTRUCTION_CHECK_LIMIT_REACHED");
+  assert.equal(result.body.success, false);
+  assert.equal(result.body.paidProbeUsed, true);
+  assert.equal(mockDispatches, 1);
+  assert.equal(evidenceWrites, 0);
   result = await run({ scope: "saved", agent_id: "agent-fixture" });
   assert.equal(result.body.success, true); assert.equal(evidenceWrites, 1);
   result = await run({ scope: "saved", model_id: "fixture" }, { allowed: false });

@@ -194,6 +194,8 @@ export function adminSkillSourceRequested(searchParams?: URLSearchParams): boole
 }
 
 export interface AdminAccessClientState {
+  cardEditExpiresAt?:string|null;
+  localEngineering?: { available: boolean; active: boolean };
   access: {
     authorityStatus: string;
     integrityValid: boolean;
@@ -389,6 +391,9 @@ export function adminRequirementForRequest(
   if (pathname === "/api/admin/commerce") {
     return { permission: "prompts.view", requireStepUp: true, operation: "commerce_configuration_overview" };
   }
+  if (pathname === "/api/admin/commerce/discovery") {
+    return { permission: write ? "agents.manage" : "agents.view", requireStepUp: true, operation: write ? "commerce_discovery_manage" : "commerce_discovery_view" };
+  }
   if (pathname.startsWith("/api/admin/commerce/models/canary")) {
     return { permission: "models.manage", requireStepUp: true, operation: "commerce_model_canary" };
   }
@@ -467,6 +472,7 @@ export function adminRequirementForRequest(
       operation: `command_center_${view}`,
     };
   }
+  if (pathname === "/api/admin/storyboard-delivery" && !write) return { permission: "logs.view", requireStepUp: false, operation: "storyboard_delivery_read" };
   if (pathname === "/api/admin/external-site-monitor") return { permission: "logs.view", requireStepUp: false, operation: "external_site_monitor_read" };
   if (pathname === "/api/admin/runtime-telemetry") return { permission: "logs.view", requireStepUp: false, operation: "runtime_telemetry_read" };
   if (pathname === "/api/admin/product-usage" && !write) return { permission: "members.view", requireStepUp: false, operation: "product_usage_analytics_read" };

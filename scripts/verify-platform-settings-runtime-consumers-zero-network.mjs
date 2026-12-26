@@ -12,6 +12,7 @@ const fixedTime = Date.parse('2026-10-31T00:00:00.000Z');
 const sourceFiles = new Set([
   'src/app/api/settings/admin/route.ts', 'src/app/api/settings/route.ts',
   'src/lib/email.ts', 'src/lib/billing.ts', 'src/lib/coze-api.ts',
+  'src/lib/text-model-pricing.ts', 'src/lib/invitation-nav-copy.ts',
   'src/app/api/llm/llm-state.ts', 'src/lib/platform-settings-contract.ts',
   'src/lib/server/platform-settings-runtime-cache.ts',
   'src/lib/server/platform-secret-settings.ts', 'src/lib/server/platform-settings-reserved.ts',
@@ -109,6 +110,7 @@ export function createHarness({ upstreamFetch, avatarRequest, runtimeEnv = {} } 
     revisionId: 'fixture-revision', revisionVersion: 1, publishedAt: '2026-10-30T00:00:00.000Z' };
   const mocks = {
     'server-only': {},
+    './cover-style-config': { COVER_STYLE_SETTING_KEY: 'cover.style.catalog.v1' },
     'next/server': { NextResponse: { json: (body, options) => Response.json(body, options) } },
     '@/storage/database/supabase-client': { getSupabaseAdminClient: () => dbFor('admin'), getSupabaseClient: () => dbFor('consumer') },
     '@/lib/db': { getDb: async () => dbFor('billing') },
@@ -323,6 +325,7 @@ for (const surface of requestedSurface ? [requestedSurface] : ['admin', 'legacy'
     ['invalid billing number', { credits_per_yuan: '-1' }, {}, 'INVALID_NUMBER_SETTING'],
     ['unknown field', { unsafe_runtime_field: 'x' }, {}, 'PLATFORM_SETTING_NOT_ALLOWED'],
     ['wrong value type', { credits_per_yuan: 100 }, {}, 'PLATFORM_SETTING_TYPE_INVALID'],
+    ['reserved cover style catalog', { 'cover.style.catalog.v1': '{}' }, {}, 'VERSIONED_PLATFORM_SETTING_KEY'],
     ['reserved versioned field', { 'manju.config.v1.fixture': '{}' }, {}, 'VERSIONED_PLATFORM_SETTING_KEY'],
     ['malformed JSON', {}, { body: '{' }, 'PLATFORM_SETTINGS_REQUEST_INVALID'],
   ]) {

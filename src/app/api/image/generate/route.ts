@@ -1,3 +1,4 @@
+import { storeStoryboardOriginal } from "@/lib/server/storyboard-image-archive";
 import { resolveNativeAiImageInput } from "@/lib/server/native-main-media";
 import type { NativeAiInvocation } from "@/lib/server/native-ai-admission";
 import { resolveNativeAiConsumer, admitNativeAiConsumer, buildNativeAiPriceHash, toNativeAiReservationAmount, NativeAiAdmissionError, nativeAiAdmissionFailure } from "@/lib/server/native-ai-admission";
@@ -20,6 +21,7 @@ import { verifyToken } from "@/lib/auth";
 import { authorizeAdminToken } from "@/lib/admin-auth";
 import { authorizeAdminCapability } from "@/lib/server/admin-governance-authority";
 import { checkAndCollectDebt, refundCash } from "@/lib/billing";
+import { cashAvailabilityForCharge } from "@/lib/available-cash-for-charge";
 import { executeCashDeduction } from "@/lib/billing-executor";
 import { recordRevenue } from "@/lib/revenue";
 import { buildApiRootEndpoint, buildOpenAIEndpoint } from "@/lib/api-endpoints";
@@ -64,6 +66,7 @@ import { resolveImageResolutionPrice } from "@/lib/image-resolution-pricing";
 import { IMAGE_FIXED_OUTPUT_COUNT, type ImagePublishedProtocol } from "@/lib/image-parameter-contract";
 import { parseImageDimensions, type ImageDimensions } from "@/lib/image-dimensions";
 import { configuredImagePixelSizeFor, configuredImageDeliveryPixelSizeFor, validateImageOutputContract, IMAGE_OUTPUT_POLICY_V1, IMAGE_OUTPUT_POLICY_V2, parsePixelSize } from "@/lib/image-output-contract";
+import { storyboardNativeSize } from "@/lib/storyboard-native-resolution";
 import { renderCoverComposition } from "@/lib/cover-composition-server";
 import { isRestorableImageExactText, isValidImageExactText, parseAcceptedLegacyStoryboardAnnotationPanels, parseStoryboardAnnotationPanels, parseStoryboardAnnotationText } from "@/lib/storyboard-annotation-layout";
 import {
@@ -606,23 +609,13 @@ function explicitImageProviderRejection(status: number, raw: string): ImageReque
     return { source: "provider", code: "IMAGE_REFERENCE_REJECTED", upstreamStatus: status };
   }
   const code = String(structured?.code || structured?.type || payload?.code || "");
-  // 中转把供应商的确定性失败包装成通用 5xx 时，响应体仍会给出明确失败语义
-  // （如 secure-skill 网关的 "Upstream request failed"/"Upstream service
-  // temporarily unavailable"）。这类响应表示本次派发未产出图片，必须按确定性
-  // 拒绝处理；否则记录会停在 failed_unknown 并永久禁止重新提交（用户侧死锁）。
-  // 仅匹配明确的失败文案：不含 JSON 的裸 5xx、网关超时等仍保持 fail-closed。
-  if (status >= 500 && status <= 599
-    && /upstream (?:request )?(?:failed|service temporarily unavailable)|upstream service (?:is )?unavailable|no available (?:compatible )?accounts?/iu.test(message)) {
-    return {
-      source: "provider",
-      code: "IMAGE_UPSTREAM_REQUEST_REJECTED",
-      upstreamStatus: status,
-      providerConfirmedRejection: true,
-    };
-  }
-  // bad_response_status_code：New API 系中转明确报告上游渠道返回非2xx（如 lconai 403 Forbidden），
-  // 是确定性拒绝而非结果未知；漏列会把验证 canary 落成 unknown 并永久锁行、无法复测。
-  if (message && /^(?:model_not_found|invalid_api_key|invalid_request_error|no_available_channel|bad_response_status_code)$/u.test(code)) {
+  // A gateway can lose a response after accepting a billable request. An
+  // unqualified 5xx or bad_response_status_code cannot authorize a second
+  // POST. Require a typed refusal or an explicit, non-transient upstream 4xx.
+  const wrappedRefusal = code === "bad_response_status_code"
+    && /\b(?:400|401|402|403|404|405|413|415|422)\s+(?:bad request|unauthorized|payment required|forbidden|not found|method not allowed|payload too large|unsupported media type|unprocessable (?:entity|content))\b/iu.test(message)
+    && !/\b(?:408|425|429|499|5\d\d|timeout|timed out)\b/iu.test(message);
+  if (message && (/^(?:model_not_found|invalid_api_key|invalid_request_error|no_available_channel)$/u.test(code) || wrappedRefusal)) {
     return {
       source: "provider",
       code: "IMAGE_UPSTREAM_REQUEST_REJECTED",
@@ -1392,6 +1385,9 @@ export async function POST(request: NextRequest) {
         "IMAGE_TRACE_ID_REQUIRED",
       );
     }
+    if (historySurface === STORYBOARD_WORKSPACE_SURFACE && !requestedIdempotencyKey) {
+      return imageParameterRejection("分镜生图需要独立的请求编号", "IMAGE_CLIENT_KEY_REQUIRED");
+    }
     const generationIdempotencyKey = requestedIdempotencyKey
       || `admin_${createHash("sha256").update(traceId).digest("hex").slice(0, 48)}`;
     traceNodeId = clientNodeId || "";
@@ -1799,8 +1795,16 @@ export async function POST(request: NextRequest) {
     const basePrompt = exactCoverText
       ? buildCoverTextPrompt(exactCoverText, style || "", ratio, prompt)
       : (style ? `${prompt.trim()}，风格：${style}` : prompt.trim());
-    const identityReferenceOnly = referenceUsage === "character-identity" && references.length > 0;
-    const scenePrompt = identityReferenceOnly
+    const restyle = referenceUsage === "character-restyle";
+    const identityReferenceOnly = (referenceUsage === "character-identity" || restyle) && references.length > 0;
+    // The source prompt remains immutable for status recovery and idempotency.
+    const subjectGuidance = historySurface === STORYBOARD_WORKSPACE_SURFACE && references.length && !body.chainContext && !restyle
+      ? "\n参考图只提供主体外形、配色和识别特征。画风、材质、光影、场景、动作与分格按文字提示词绘制。若画风不同，以文字描述为准。未指定的配角按剧情自然生成，不复制主角。按目标画幅重新构图，不沿用参考图的宽高比或白底。人物身上的背包、相机、帽子等可卸配件仅在文字要求时保留，单独指定的商品和道具仍按分镜呈现。"
+      : "";
+    const wardrobe = historySurface === STORYBOARD_WORKSPACE_SURFACE && identityReferenceOnly && !restyle
+      ? "\n分镜中同一主角的脸、发型、体型及图中可见衣服、裤子、鞋以选定角色图为准。相冲突的默认穿搭不叠加，图中看不到的服饰才用文字补足。原文明示剧情换装时仅更新相应衣物。临时沾附物不改变衣料和缝线。"
+      : "";
+    const scenePrompt = identityReferenceOnly && !restyle
       ? [
           "生成任务：参考图只用于锁定角色身份与固定造型，请从空白画布重新生成完整分镜关键帧，不要编辑或复刻角色定妆图。",
           basePrompt,
@@ -1808,18 +1812,23 @@ export async function POST(request: NextRequest) {
         ].join("\n")
       : basePrompt;
     const chainReferenceInstruction = body.chainContext && !resumeSnapshot ? buildStoryboardChainReferenceInstruction(body.chainContext) : "";
-    const fullPrompt = `${ratioConstraint}\n${scenePrompt}${chainReferenceInstruction ? "\n"+chainReferenceInstruction : ""}`;
+    const fullPrompt = `${ratioConstraint}\n${scenePrompt}${subjectGuidance}${wardrobe}${chainReferenceInstruction ? "\n"+chainReferenceInstruction : ""}`;
     const workflowPromptBase = exactCoverText
       ? buildCoverTextPrompt(exactCoverText, style || "", ratio, prompt)
       : (style
         ? `请生成一张抖音封面图，主题是：${prompt.trim()}，风格：${style}，尺寸比例：${ratio}`
         : `请生成一张抖音封面图，主题是：${prompt.trim()}，尺寸比例：${ratio}`);
+    const storyboardPrimaryTarget = historySurface === STORYBOARD_WORKSPACE_SURFACE && modelConfig && effectiveMode === "local"
+      ? storyboardNativeSize(modelConfig, effectiveResolution, ratio) : undefined;
     const outputPixelSize = resumeSnapshot?.outputPixelSize
+      || (storyboardPrimaryTarget && previousImageRequest
+        ? parseImageFailureRequestSnapshot(previousImageRequest.requestSnapshot)?.outputPixelSize
+        : storyboardPrimaryTarget)
       || expectedImagePixelSize(modelConfig, effectiveResolution, ratio);
     const providerProtocol: ImagePublishedProtocol = resumeSnapshot
       ? resumeSnapshot.providerProtocol || (effectiveMode === "workflow" ? "cover_workflow" : "images_generations")
       : (effectiveMode === "workflow" ? "cover_workflow" : resolveImageProviderContract(modelConfig!).requestProtocol);
-    const workflowPrompt = `${workflowPromptBase}。输出画幅：${ratio}；清晰度档位：${effectiveResolution}；目标像素尺寸：${outputPixelSize}。${chainReferenceInstruction ? "\n"+chainReferenceInstruction : ""}`;
+    const workflowPrompt = `${workflowPromptBase}。输出画幅：${ratio}；清晰度档位：${effectiveResolution}；目标像素尺寸：${outputPixelSize}。${subjectGuidance}${chainReferenceInstruction ? "\n"+chainReferenceInstruction : ""}`;
     const candidates = effectiveMode === "local" && modelConfig
       ? restrictImageCandidatesForNoRetry(
           localModelCandidates.length > 0 ? localModelCandidates : [modelConfig],
@@ -1835,7 +1844,9 @@ export async function POST(request: NextRequest) {
     const candidateDeliveryTargets = resumeSnapshot ? [] : candidates.length
       ? candidates.map(candidate => [candidate.id, outputPolicyVersion.version === IMAGE_OUTPUT_POLICY_V1.version
           ? expectedImagePixelSize(candidate, effectiveResolution, ratio)
-          : expectedImageDeliveryPixelSize(candidate, effectiveResolution, ratio)] as const)
+          : previousOutputPolicy?.candidatePixelSizes[candidate.id]
+            ?? (historySurface === STORYBOARD_WORKSPACE_SURFACE ? storyboardNativeSize(candidate, effectiveResolution, ratio) : undefined)
+            ?? expectedImageDeliveryPixelSize(candidate, effectiveResolution, ratio)] as const)
       : [[`workflow:${workflowConfig.appId}`, outputPolicyVersion.version === IMAGE_OUTPUT_POLICY_V1.version
           ? outputPixelSize : configuredImageDeliveryPixelSizeFor(null, effectiveResolution, ratio)] as const];
     if (candidateDeliveryTargets.some(([, target]) => !target)) {
@@ -2018,17 +2029,18 @@ export async function POST(request: NextRequest) {
       if (sellingPrice > 0) {
         // This request has no existing claim and has not reserved funds or contacted a provider.
         const unsubmitted = { requestAccepted: false, upstreamCalled: false, taskSubmitted: false, billed: false };
-        const { data: user, error: balanceError } = await dbClient.from("users").select("cash_balance").eq("id", userId).single();
-        if (balanceError || !user || user.cash_balance == null || !Number.isFinite(Number(user.cash_balance))) {
+        const balance = await cashAvailabilityForCharge(userId).catch(() => null);
+        if (!balance) {
           return NextResponse.json({
-            error: "暂时无法读取余额，请稍后重试", code: "BILLING_LEDGER_UNAVAILABLE", retryable: true, ...unsubmitted,
+            error: "暂时无法读取可用余额，请稍后重试", code: "BILLING_LEDGER_UNAVAILABLE", retryable: true, ...unsubmitted,
           }, { status: 503 });
         }
-        if (Number(user.cash_balance) < sellingPrice) {
-          return NextResponse.json(
-            { error: `现金余额不足，本次生成图片需要 ¥${sellingPrice.toFixed(2)}`, code: "INSUFFICIENT_BALANCE", ...unsubmitted },
-            { status: 402 },
-          );
+        if (balance.availableCents < Math.round(sellingPrice * 100)) {
+          const used = balance.heldCents > 0 ? `，其他任务预留 ¥${(balance.heldCents / 100).toFixed(2)}` : "";
+          return NextResponse.json({
+            error: `生图需要 ¥${sellingPrice.toFixed(2)}，可用 ¥${(balance.availableCents / 100).toFixed(2)}${used}。未扣费。`,
+            code: "INSUFFICIENT_BALANCE", ...unsubmitted,
+          }, { status: 402 });
         }
         const debtResult = await checkAndCollectDebt(userId);
         if (!debtResult.canProceed && debtResult.failureCode === "DEBT_LEDGER_UNAVAILABLE") {
@@ -2053,10 +2065,10 @@ export async function POST(request: NextRequest) {
 
     if (validationControl) await validationControl.claim(generationFingerprint);
 
-    // Atomically reserve the user's budget before any paid provider call.
-    // This uses the wallet's idempotent charge as the reservation: a definite
-    // provider rejection is released below, while an unknown/provider-complete
-    // outcome keeps the same operation bound to the original request.
+    // New storyboard requests reserve spendable cash only. Saving the verified
+    // original and capturing the charge are a single database transaction.
+    // Existing requests retain their original wallet and reconciliation path.
+    const storyboardHold = historySurface === STORYBOARD_WORKSPACE_SURFACE && !previousImageRequest;
     const userVisibleModelLabel = effectiveMode === "workflow"
       ? "工作流"
       : publicModelLabel || publicModelDisplayName(modelConfig! as unknown as Record<string, unknown>);
@@ -2067,20 +2079,12 @@ export async function POST(request: NextRequest) {
         manualReferences:referenceImageUrls });
       } catch { throw new ImageRequestRejectedError({source:"input",code:"IMAGE_REFERENCE_READ_FAILED"}); }
     };
-    const reserveImageBudgetOnce = sellingPrice > 0 ? async () => {
+    const reserveImageBudgetOnce = sellingPrice > 0 ? async (recordId: string) => {
       const quotedProfitRmb = Math.max(0, Math.round((sellingPrice - costPrice) * 10_000) / 10_000);
       const quotedProfitMargin = costPrice > 0
         ? Math.round((quotedProfitRmb / costPrice) * 10_000) / 100
         : null;
-      imageBudgetState.deduction = await executeCashDeduction({
-        userId,
-        amount: sellingPrice,
-        idempotencyKey: billingReferenceId,
-        modelName: userVisibleModelLabel,
-        description: `图片生成预算预留 ${userVisibleModelLabel}`,
-        phase: "image_provider_reservation",
-        publicModelId: selectedBillingPublicModelId,
-        priceSnapshot: {
+      const priceSnapshot = {
           price_yuan: sellingPrice,
           quoted_cost_price_yuan: costPrice,
           quoted_profit_yuan: quotedProfitRmb,
@@ -2089,13 +2093,39 @@ export async function POST(request: NextRequest) {
           resolution: effectiveResolution,
           requested_public_model_id: selectedBillingPublicModelId,
           requested_model_id: modelConfig?.id || `workflow:${workflowConfig.appId}`,
-        },
-        metadata: {
+        };
+      const metadata = {
           route: "/api/image/generate",
           trace_id: traceId,
           image_operation_id: h3OperationId,
-          reservation: true,
-        },
+          reservation: !storyboardHold,
+        };
+      if (storyboardHold) {
+        const { data, error } = await dbClient.rpc("reserve_storyboard_image_v1", {
+          p_actor: userId, p_record: recordId, p_fingerprint: generationFingerprint,
+          p_reference: billingReferenceId, p_amount: sellingPrice,
+          p_metadata: { ...metadata, phase: "storyboard_image_delivered", model_name: userVisibleModelLabel,
+            public_model_id: selectedBillingPublicModelId, price_snapshot: priceSnapshot,
+            cash_charged: sellingPrice, billing_source: "billing-executor" },
+        });
+        const result = data as { reserved?: boolean } | null;
+        if (error || result?.reserved !== true) {
+          throw new ImageRequestRejectedError({
+            source: "input", code: "IMAGE_BILLING_RESERVATION_REJECTED",
+            ...(!error && result?.reserved === false ? { balanceChanged: true } : {}),
+          });
+        }
+        return;
+      }
+      imageBudgetState.deduction = await executeCashDeduction({
+        userId,
+        amount: sellingPrice,
+        idempotencyKey: billingReferenceId,
+        modelName: userVisibleModelLabel,
+        description: `图片生成预算预留 ${userVisibleModelLabel}`,
+        phase: "image_provider_reservation",
+        publicModelId: selectedBillingPublicModelId,
+        priceSnapshot, metadata,
       });
       if (!imageBudgetState.deduction.success) {
         throw new ImageRequestRejectedError({
@@ -2120,16 +2150,15 @@ export async function POST(request: NextRequest) {
       payloadFingerprint: generationFingerprint,
       requestSnapshot: failureRequestSnapshot,
       billingReferenceId,
-      ...(sellingPrice > 0 ? { rejectionBilling: { referenceId: billingReferenceId, amount: sellingPrice } } : {}),
+      ...(sellingPrice > 0 && !storyboardHold ? { rejectionBilling: { referenceId: billingReferenceId, amount: sellingPrice } } : {}),
       // runImageExactlyOnce first stores the durable intent and invokes this
       // hook only for its unique creator. Concurrent/replayed requests cannot
       // reserve the wallet or reach the provider callback.
       beforeSubmitOnce: resumeDeliveryOnly ? async () => {
         throw new ImageExactlyOnceError("IMAGE_DELIVERY_RESUME_ONLY", "仅可恢复原图片交付，不能创建新请求或预留费用", 409);
-      } : async () => {
+      } : async (record) => {
         await assertChainCurrent();
-
-        await reserveImageBudgetOnce?.();
+        await reserveImageBudgetOnce?.(record.recordId);
       },
       submitOnce: async (receiptContext) => {
         await assertChainCurrent();
@@ -2148,6 +2177,8 @@ export async function POST(request: NextRequest) {
           try {
             workflowAdmissionLease = await acquireProviderAdmission({
               provider: "cover_workflow",
+              memberId: userId,
+              signal: request.signal,
               channel: workflowConfig.apiUrl,
               model: workflowConfig.appId,
             });
@@ -2299,6 +2330,8 @@ export async function POST(request: NextRequest) {
           try {
             candidateAdmissionLease = await acquireProviderAdmission({
               provider: candidate.provider || "unknown",
+              memberId: userId,
+              signal: request.signal,
               channel: candidate.api_endpoint || candidate.id,
               model: candidate.model_name || candidate.name || candidate.id,
             });
@@ -2347,6 +2380,7 @@ export async function POST(request: NextRequest) {
                   code: "IMAGE_GENERATION_ERROR",
                   upstreamTarget: "",
                 });
+            if (failure.upstreamStatus === 429) await candidateAdmissionLease?.cooldown?.();
             finalFailure = failure;
             const hasNextCandidate = index + 1 < candidates.length;
             await writeImageTrace({
@@ -2399,6 +2433,14 @@ export async function POST(request: NextRequest) {
           coverText: exactCoverText,
           legacyAccepted: legacyAcceptedAnnotation,
         });
+        if (historySurface === STORYBOARD_WORKSPACE_SURFACE) {
+          try {
+            return { storedResponse: await storeStoryboardOriginal(recordId, result, prepared, prepared.contentType || decoded.contentType) };
+          } catch {
+            // An inline result has no provider checkpoint. No receipt was saved and no file was issued.
+            throw new ImageRequestRejectedError({ source: "platform", code: "STORYBOARD_IMAGE_NOT_SAVED" });
+          }
+        }
         return createImageEphemeralDelivery({
           recordId, buffer: prepared.buffer, contentType: prepared.contentType || decoded.contentType,
           width: prepared.dimensions.width, height: prepared.dimensions.height,
@@ -2416,7 +2458,7 @@ export async function POST(request: NextRequest) {
         }
         const providerUrl = providerMediaUrl(result.rawUrl);
         if (!providerUrl) throw new ImageRequestRejectedError({ source: "provider", code: "IMAGE_PROVIDER_LINK_REQUIRED" });
-        // Inspect bytes in memory; deliver the original link without copying.
+        // Verify the original bytes before deciding how this surface delivers them.
         let ownedResultRecovery: { kind: "image"; expectedJobId: string; apiKey: string } | undefined;
         if (result.provider === AUTODL_H3_SELFHOST_PROVIDER) {
           const bound = await imageExactlyOnceStore.readProviderPersistenceBinding({
@@ -2444,6 +2486,9 @@ export async function POST(request: NextRequest) {
           coverText: exactCoverText,
           legacyAccepted: legacyAcceptedAnnotation,
         });
+        if (historySurface === STORYBOARD_WORKSPACE_SURFACE && !exactCoverText.trim()) {
+          return storeStoryboardOriginal(persistence.recordId, result, prepared, prepared.contentType || validated.contentType);
+        }
         if (exactCoverText.trim()) {
           // The composed bytes differ from the provider image. Keep them held
           // until delivery confirms the original bill and binds the owned asset.
@@ -2771,7 +2816,7 @@ export async function POST(request: NextRequest) {
          code: error.code, traceId, state: billingReleaseConfirmed ? "rejected" : "billing_release_pending",
          rejectionState: "rejected",
          canRecover: false, canResubmit: billingReleaseConfirmed, sameKeyCanResubmit: false,
-         upstreamCalled: error.rejection.source === "provider",
+         upstreamCalled: error.rejection.source === "provider" || error.rejection.code === "STORYBOARD_IMAGE_NOT_SAVED",
          billed: Boolean(billingReservation),
          billingHeld: Boolean(billingReservation),
          billingReleaseState: billingReleaseConfirmed ? "confirmed" : "pending",

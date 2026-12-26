@@ -8,7 +8,8 @@ import { readPublicImageResult, validatePublicImageResultUrl } from "../src/lib/
 import { SafeFetchError } from "../src/lib/safe-fetch";
 import { renderCoverComposition } from "../src/lib/cover-composition-server";
 import { parseImageDimensions } from "../src/lib/image-dimensions";
-import { validateImageOutputContract } from "../src/lib/image-output-contract";
+import { parseStoryboardAnnotationPanels } from "../src/lib/storyboard-annotation-layout";
+import { IMAGE_OUTPUT_POLICY_V1, validateImageOutputContract } from "../src/lib/image-output-contract";
 import { validateUploadBuffer } from "../src/lib/file-upload-security";
 import { ImageRequestRejectedError } from "../src/lib/image-exactly-once";
 
@@ -47,9 +48,13 @@ async function main() {
 
   const route = "src/app/api/image/generate/route.ts", source = readFileSync(route, "utf8");
   const tree = ts.createSourceFile(route, source, ts.ScriptTarget.Latest, true);
-  const functions: string[] = []; let persist = ""; const textCalls: boolean[] = [];
+  const functions: string[] = []; let persist = ""; let contract = ""; const textCalls: boolean[] = [];
   function walk(node: ts.Node) {
     if (ts.isFunctionDeclaration(node) && ["exactTextPlan", "prepareGeneratedImageBytes"].includes(node.name?.text || "")) functions.push(node.getText(tree));
+    if (ts.isVariableDeclaration(node) && node.name.getText(tree) === "deliveryOutputContract" && node.initializer) {
+      assert.equal(contract, "");
+      contract = node.initializer.getText(tree);
+    }
     if (ts.isPropertyAssignment(node) && node.name.getText(tree) === "persistProviderResult") persist = node.initializer.getText(tree);
     if (ts.isCallExpression(node) && node.expression.getText(tree) === "prepareGeneratedImageBytes") textCalls.push(node.arguments[0].getText(tree).includes("coverText: exactCoverText"));
     ts.forEachChild(node, walk);
@@ -59,7 +64,7 @@ async function main() {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText, { Buffer, Error, createHash, ...context });
   const helpers = compile(`${functions.join("\n")}\n({prepareGeneratedImageBytes, exactTextPlan});`, {
-    parseImageDimensions, validateImageOutputContract, ImageRequestRejectedError, renderCoverComposition,
+    parseStoryboardAnnotationPanels, parseImageDimensions, validateImageOutputContract, ImageRequestRejectedError, renderCoverComposition,
   });
   const background = await sharp({ create: { width: 2048, height: 1152, channels: 3, background: "#26545d" } }).png().toBuffer();
   const options = { buffer: background, aspectRatio: "16:9", resolution: "2K", expectedPixelSize: "2048x1152" };
@@ -88,7 +93,11 @@ async function main() {
   checks.push("Post-composition orientation/dimensions are revalidated before delivery");
   const candidate = { id: "fixture-model", provider: "fixture", api_endpoint: "https://fixture.invalid/api" };
   let stored: Buffer | undefined;
-  const context = { candidates: [candidate], effectiveMode: "local", resumeSnapshot: null, AUTODL_H3_SELFHOST_PROVIDER: "selfhost",
+  assert.ok(contract, "Use the image route's actual output contract");
+  const deliveryOutputContract = compile(`(${contract});`, {
+    outputPolicy: null, outputPixelSize: options.expectedPixelSize, resumeSnapshot: null, IMAGE_OUTPUT_POLICY_V1,
+  });
+  const context = { deliveryOutputContract, legacyAcceptedAnnotation: false, candidates: [candidate], effectiveMode: "local", resumeSnapshot: null, AUTODL_H3_SELFHOST_PROVIDER: "selfhost",
     providerMediaUrl: (url: string) => url, readPublicImageResult: async () => ({ buffer: background, contentType: "image/png", url: "https://fixture.invalid/image.png" }),
     AUTODL_H3_IMAGE_MAX_BYTES: 30_000_000, AUTODL_H3_IMAGE_RESULT_TIMEOUT_MS: 30_000, AUTODL_H3_IMAGE_CONTENT_TYPES: ["image/png"],
     validateUploadBuffer, ratio: "16:9", effectiveResolution: "2K", expectedImagePixelSize: () => "2048x1152",

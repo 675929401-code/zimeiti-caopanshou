@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
+import { normalizeAgentPresetFields } from "../src/lib/agent-preset-schema";
 import * as activation from "../src/lib/storyboard-director-contract-activation";
 import { hasStoryboardNarrativeRuntimeContract } from "../src/lib/storyboard-director-identity";
 
@@ -18,7 +19,7 @@ function evaluate<T>(code: string, context: Record<string, unknown>): T {
   return vm.runInNewContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, { ...context, exports: {} }) as T;
 }
 const buildPayload = evaluate<(current: Row, original: Row, canEdit: boolean) => Record<string, unknown>>(
-  `const AGENT_EDITABLE_FIELDS = ${variable("AGENT_EDITABLE_FIELDS")};\n${["comparableAgentValue", "normalizedAgentPresetFields", "buildAgentUpdatePayload"].map(declaration).join("\n")}\nbuildAgentUpdatePayload;`, {},
+  `const AGENT_EDITABLE_FIELDS = ${variable("AGENT_EDITABLE_FIELDS")};\n${["comparableAgentValue", "normalizedAgentPresetFields", "buildAgentUpdatePayload"].map(declaration).join("\n")}\nbuildAgentUpdatePayload;`, { normalizeAgentPresetFields },
 );
 const fileChange = (nodes(node => ts.isJsxAttribute(node) && node.name.getText(ast) === "onChange" && Boolean(node.initializer?.getText(ast).includes("new FileReader()")) && Boolean(node.initializer?.getText(ast).includes("setEditingAgent")))[0] as ts.JsxAttribute).initializer as ts.JsxExpression;
 const editor = nodes(node => ts.isJsxSelfClosingElement(node) && node.tagName.getText(ast) === "StoryboardDirectorContractEditor")[0] as ts.JsxSelfClosingElement;

@@ -48,7 +48,10 @@ for (const presetPath of presetPaths) {
 }
 assert.doesNotMatch(avatarPresets, /agent-cyber/u, "个人预设头像不能继续使用写实赛博人物组");
 assert.doesNotMatch(avatarPresets, /cute-semantic/u, "个人预设头像不能复用应用广场原头像素材");
-assert.match(profile, /参考应用广场气质重新设计的原创动画人物/u, "个人中心必须说明预设头像是原创重设计而非主页素材复用");
+// Verify what users can actually select. Marketing copy is not proof of asset isolation.
+assert.match(profile, /onClick=\{\(\) => void saveAvatarPreset\(preset\.src\)\}[\s\S]*?<img src=\{preset\.src\}/u, "预览和保存必须指向同一预设头像");
+assert.equal(new Set(presetMatches).size, 8, "预设头像路径不能重复");
+assert.match(profile, /<SheetDescription>[^<]*预设头像[^<]*上传图片/u, "头像设置必须说明两种来源");
 assert.match(avatarRoute, /requireOwnershipRecord: true/u, "上传头像必须登记资产归属");
 assert.match(avatarRoute, /validateUploadBuffer/u, "上传头像必须校验真实文件类型");
 assert.match(avatarRoute, /publicRead: true/u, "个人头像必须返回稳定可读URL");
@@ -68,7 +71,11 @@ assert.match(profile, /profile-avatar-settings-dialog/u, "头像设置必须收�
 assert.match(profile, /profile-open-avatar-settings/u, "个人资料卡必须提供明确头像设置入口");
 assert.doesNotMatch(profile, /min-w-\[390px\].*选择个人头像/su, "头像选择器不能再占据个人中心顶部横排");
 
-assert.match(profile, /AssetAvailabilityBar/u, "资产概览必须使用单色可用量进度条");
+// The two wallets show absolute balances. Gifted funds make a recharge ratio misleading.
+assert.match(profile, /data-testid="profile-wallets"[\s\S]*?\(\["credits", "cash"\] as const\)\.map\(kind => \([\s\S]*?<OverviewWallet key=\{kind\} kind=\{kind\}/u, "资产概况必须同时显示积分及现金钱包");
+assert.match(profile, /balance=\{assets\?\.\[kind\]\.balance \?\? \(kind === "credits" \? user\.credits : cashBalance\)\}/u, "余额及缺省值必须属于各自钱包");
+assert.match(profile, /totals=\{assets\?\.\[kind\]\} onRecharge=\{\(\) => setRechargeType\(kind\)\}/u, "统计及充值入口必须使用同一钱包");
+assert.match(profile, /format\(balance\)[\s\S]*?onClick=\{onRecharge\}[\s\S]*?totalRecharged[\s\S]*?totalGifted[\s\S]*?totalConsumed/u, "双钱包必须展示余额、充值、赠送和消耗");
 assert.doesNotMatch(profile, /assets\.cash\.totalConsumed \/ assets\.cash\.totalRecharged/u, "现金进度条不能继续使用双段旧算法");
 assert.doesNotMatch(profile, /assets\.credits\.totalConsumed \/ assets\.credits\.totalRecharged/u, "积分进度条不能继续使用双段旧算法");
 
@@ -84,7 +91,7 @@ assert.match(emailTemplate, /normalizeDisplayText/u, "邮件品牌名必须修�
 
 console.log(JSON.stringify({
   passed: true,
-  checks: 53,
+  checks: 51 + presetPaths.length * 3,
   paidCalls: 0,
   productionWrites: 0,
 }, null, 2));

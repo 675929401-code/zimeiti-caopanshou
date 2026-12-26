@@ -14,6 +14,8 @@ import { MediaHistoryVideoNetworkError, requestMediaHistoryVideoUrl } from "@/li
 import { offlineAccessAllowed, recordOfflineSession, recordOfflineTask, subscribeOfflineAuthRevocation, suspendOfflineTask } from "@/lib/media-history-offline-auth";
 import { publishVideoHistoryRemoval, subscribeVideoHistoryRemovals } from "@/lib/video-history-removal-sync";
 import { StoryboardHistoryBrowser } from "./storyboard-history-browser";
+import { VideoTaskReceipt } from "./video-task-receipt";
+import { videoHistoryCost } from "@/lib/video-member-receipt";
 import "./storyboard-history-panel.css";
 
 export interface VideoHistoryItem {
@@ -640,7 +642,7 @@ function VideoHistoryPanelContent({ open, onClose, userId, token, items, loading
         <div className="sbh-card-body"><div className="sbh-card-title"><strong>{item.cardIndex == null ? item.taskLabel || "视频" : `第 ${item.cardIndex + 1} 段`}</strong><span>{item.durationSeconds || item.duration ? `${item.durationSeconds || item.duration}秒` : ""}</span></div><p className="sbh-model" title={item.modelName}>{compactPublicVideoModelName(item.modelName || "视频模型")}</p>{item.errorMessage && !isActiveStatus(item.status) && <p className="sbh-card-error" title={item.errorMessage}>{item.errorMessage}</p>}
         {surface === "storyboard-workbench" && deliveryLabel(item) && <p className={`sbh-delivery is-${item.deliveryState}`} role="status">{deliveryLabel(item)}</p>}
         {onToggleSelect && item.status === "completed" && <label className="sbh-select"><input type="checkbox" checked={Boolean(isSelected(item.taskId))} onChange={() => onToggleSelect(item.taskId)} />选择视频</label>}
-        <details className="sbh-details"><summary>参数与详情</summary><p>{item.createdAt ? new Date(item.createdAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "时间未记录"}</p>{item.prompt && <p>{item.prompt}</p>}<p>{[item.resolution, item.aspectRatio].filter(Boolean).join(" · ")}</p><p>{item.priceCharged != null ? `费用 ¥${Number(item.priceCharged).toFixed(2)}` : "费用以任务记录为准"}</p>{item.errorMessage && <p>{item.errorMessage}</p>}{onRetry && item.canRetry && <button type="button" onClick={() => onRetry(item.taskId)}>载入参数</button>}</details></div>
+        <details className="sbh-details"><summary>参数与详情</summary><p>{item.createdAt ? new Date(item.createdAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "时间未记录"}</p>{item.prompt && <p>{item.prompt}</p>}<p>{[item.resolution, item.aspectRatio].filter(Boolean).join(" · ")}</p><p>{videoHistoryCost(item.billingState, item.priceCharged)}</p>{surface === "video-page" && <VideoTaskReceipt key={userId + ":" + item.taskId} taskId={item.taskId} token={token} />}{item.errorMessage && <p>{item.errorMessage}</p>}{onRetry && item.canRetry && <button type="button" onClick={() => onRetry(item.taskId)}>载入参数</button>}</details></div>
       </article>)}</div></section>)}</section>)}
       {hasMore && <button className="sbh-load-more" type="button" onClick={onLoadMore} disabled={loading}>{loading ? "加载中…" : "加载更多历史"}</button>}
       {recoveryContent && <details className="sbh-recovery"><summary>未完成项目与参数恢复</summary>{recoveryContent}</details>}

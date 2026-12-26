@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
+import { receiptSettled, validReceiptAmount } from "@/lib/payment-receipt";
 import { notifyPaymentCredited, paymentPollDelay, readPaymentWallet, type PaymentWallet } from "@/lib/payment-wallet-client";
 import { useApp } from "@/contexts/app-context";
 import { Card, CardContent } from "@/components/ui/card";
@@ -88,6 +89,7 @@ function PaymentResultContent() {
         if (!current()) return;
         if (response.status === 401) { setStatus("login"); return; }
         if (!response.ok || order?.trade_order_id !== tradeOrderId) { setStatus("unavailable"); return; }
+        if (!validReceiptAmount(order)) { setOrderInfo(null); setStatus("unavailable"); return; }
         setOrderInfo({ amount: Number(order.amount), type: order.type, tradeOrderId, membership: order.membership });
         const currentRefund = (order.refund ?? null) as RefundSummary | null;
         setRefund(currentRefund);
@@ -103,13 +105,13 @@ function PaymentResultContent() {
         }
         if (currentRefund?.status === "processing" || currentRefund?.status === "reconciliation_required") {
           setStatus(currentRefund.status === "processing" ? "refund_processing" : "refund_reconciliation");
-        } else if (order?.status === "paid" && order?.balance_credited === true) {
+        } else if (order?.status === "paid" && order?.balance_credited === true && receiptSettled(order)) {
           setStatus("success");
-          notifyPaymentCredited(actorToken);
+          notifyPaymentCredited(actorToken, order.type === "membership");
           if (order.type === "membership") void checkAuth();
           await refreshWallet();
           return;
-        } else if (order.status === "reconciliation_required" || order.settlement_status === "reconciliation_required") {
+        } else if (order.status === "paid" || order.status === "reconciliation_required" || order.settlement_status === "reconciliation_required") {
           setStatus("reconciliation");
         } else if (order.status === "expired") { setStatus("expired"); return; }
         else if (order.status === "pending") setStatus("pending");

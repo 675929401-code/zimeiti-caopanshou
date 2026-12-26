@@ -1,0 +1,51 @@
+.cs-projects{width:100%;min-width:0;color:inherit;font-size:14px;line-height:20px}
+.cs-projects .cp-line{display:flex;align-items:center;min-width:0;min-height:36px;padding:0 4px;border-radius:8px;gap:2px}
+.cs-projects .cp-line:hover,.cs-projects .cp-line.is-selected,.cs-projects .cp-options button:hover{background:color-mix(in srgb,currentColor 6%,transparent)}
+.cs-projects .cp-heading{margin:16px 0 0;padding:0 10px;color:var(--commerce-night-muted,#848484);font-weight:500}
+.cs-projects .cp-line.cp-heading{padding:0 4px}
+.cs-projects .cp-line button{display:flex;align-items:center;justify-content:center;flex:0 0 auto;gap:6px;width:28px;height:30px;background:transparent;border:0;border-radius:6px;color:inherit;padding:0;margin:0;font-size:14px;font-weight:400}
+.cs-projects .cp-line button:hover{background:color-mix(in srgb,currentColor 7%,transparent)}
+.cs-projects .cp-line .cp-name{flex:1 1 auto;min-width:0;width:auto;justify-content:flex-start;gap:6px;padding:0 6px;text-align:left;background:none}
+.cs-projects .cp-name span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cs-projects .cp-name svg{flex-shrink:0}
+.cs-projects .cp-children{padding-left:18px}
+.cs-projects .cp-line .cp-action{color:var(--commerce-night-muted,#757575)}
+@media (hover:hover){.cs-projects .cp-line:not(:hover):not(:focus-within) .cp-action:not([aria-expanded=true]){opacity:0}}
+.cs-projects .cp-dialog{position:fixed;inset:0;margin:auto;padding:22px;width:min(408px,92vw);border:1px solid #8883;border-radius:18px;color:inherit;background:var(--account-surface,#fff);box-shadow:0 16px 60px #0002}
+.cs-projects .cp-dialog::backdrop{background:rgb(0 0 0 / 26%)}
+.cs-projects .cp-dialog .cp-line{justify-content:space-between;padding:0;background:none;font-size:17px}
+.cs-projects .cp-dialog input{width:100%;box-sizing:border-box;padding:11px 12px;margin:18px 0 0;background:transparent;color:inherit;border:1px solid #8885;border-radius:9px}
+.cs-projects .cp-dialog input:focus{outline:none;border-color:var(--cb-ink,#777)}
+.cs-projects .cp-dialog p{margin:14px 0 0;overflow-wrap:anywhere}
+.cs-projects .cp-dialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:22px}
+.cs-projects .cp-dialog footer button,.cs-projects .cp-options button{padding:8px 14px;border:1px solid #8883;border-radius:8px;color:inherit;font-size:14px}
+.cs-projects .cp-dialog button.cp-submit{background:#161616;color:white}
+.cs-projects [role=alert],.cs-projects .cp-dialog button.cp-remove{color:#d94040;margin-right:auto}
+.cs-projects .cp-options{max-height:45vh;overflow:auto;margin-top:12px;display:grid;gap:4px}
+.cs-projects .cp-options button{text-align:left;overflow-wrap:anywhere}
+.cs-projects button:disabled{opacity:.45;cursor:default}
+.cs-projects .cp-heading .cp-name{font-weight:500;color:var(--commerce-night-muted,#858585)}
+.cs-projects .cp-heading .cp-name svg{opacity:0}
+.cs-projects .cp-heading:is(:hover,:focus-within) .cp-name svg,.cs-projects .cp-heading [aria-expanded=false] svg{opacity:1}
+.cs-projects .cp-line.cp-thread{position:relative;margin-bottom:1px}
+.cs-projects .cp-thread .cp-name{height:36px}
+.cs-projects .cp-thread .cp-action{position:absolute;right:4px;height:28px}
+.cs-projects .cp-thread:is(:hover,:focus-within,:has([aria-expanded=true])) .cp-name{padding-right:32px}
+.cs-projects .cp-thread .cp-action[aria-expanded=true]{opacity:1}
+.cs-projects .cp-thread-menu{
+ position:fixed;inset:auto;margin:0;box-sizing:border-box;width:154px;padding:4px;
+ background:var(--account-surface,#fff);color:var(--account-text,#202124);
+ border:1px solid var(--cb-line,#0002);border-radius:11px;box-shadow:0 6px 24px #0002
+}
+.cs-projects .cp-thread-menu button{display:flex;align-items:center;gap:10px;width:100%;height:36px;padding:0 10px;border:0;border-radius:6px;color:inherit;background:transparent;cursor:pointer;font:inherit;text-align:left}
+.commerce-root.cs-studio .cs-projects .cp-thread-menu button:is(:hover,:focus-visible){background:color-mix(in srgb,currentColor 9%,transparent);box-shadow:none;outline:0}
+.commerce-root.cs-studio .cs-projects .cp-thread-menu button{justify-content:flex-start}
+.commerce-root.cs-studio .cs-projects .cp-thread-menu button:focus-visible{outline:1px solid var(--cb-control);outline-offset:-1px}
+.commerce-root.cs-studio .cs-projects .cp-thread .cp-action[aria-expanded=true]{color:var(--cb-ink);background:var(--cb-hover)}
+.cs-projects .cp-thread-menu hr{margin:4px 0;border:0;border-top:1px solid #8883}
+.cs-projects .cp-thread-menu .cp-danger{color:#bf3434}
+.cs-projects .cp-dialog button.cp-danger{background:#b83232}
+body[data-commerce-appearance=dark] .cs-projects :is(.cp-dialog,.cp-thread-menu){background:var(--cb-surface,#252527);color:var(--cb-ink,#eee)}
+body[data-commerce-appearance=dark] .cs-projects .cp-thread-menu button.cp-danger{color:#ff938e}
+body[data-commerce-appearance=dark] .cs-projects .cp-dialog button.cp-submit{background:#f4f4f4;color:#171717}
+body[data-commerce-appearance=dark] .cs-projects .cp-dialog button.cp-danger{background:#b83232;color:white}

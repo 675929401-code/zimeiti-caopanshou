@@ -61,6 +61,16 @@ export function normalizeRateLimitPath(method: string, path: string): string {
   const normalizedMethod = method.toUpperCase();
   const canonicalPath = path.length > 1 ? path.replace(/\/+$/u, "") : path;
   if (RATE_LIMITS[`${normalizedMethod}:${canonicalPath}`]) return canonicalPath;
+  // The two workbench polling reads share one bounded budget, independent of
+  // the entry and configuration reads needed to open another tool.
+  if (normalizedMethod === "GET" && (canonicalPath === "/api/commerce/jobs" || canonicalPath === "/api/commerce/conversations")) {
+    return "/api/commerce/:workspace-poll";
+  }
+  // All public detail ids share a single budget. Opening the gallery must not
+  // consume the account checks or the editor polling budget.
+  if (normalizedMethod === "GET" && /^\/api\/commerce\/v1\/discover\/items\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu.test(canonicalPath)) {
+    return "/api/commerce/v1/discover/items/:id";
+  }
   // Asset previews, thumbnails and byte ranges share one read budget across all files.
   if (normalizedMethod === "GET" && /^\/api\/commerce\/assets\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu.test(canonicalPath)) {
     return "/api/commerce/assets/:id";
@@ -73,10 +83,17 @@ export function normalizeRateLimitPath(method: string, path: string): string {
 export const RATE_LIMITS: Record<string, RateLimitConfig> = {
   // Browsing gallery cards and loading their model options are independent of polling jobs and assets.
   "GET:/api/commerce/v1/discover/home": { windowMs: 60_000, maxRequests: 240 },
+  "GET:/api/commerce/v1/discover/items/:id": { windowMs: 60_000, maxRequests: 240 },
+  "GET:/api/commerce/session": { windowMs: 60_000, maxRequests: 240 },
+  "GET:/api/commerce/home-catalog": { windowMs: 60_000, maxRequests: 240 },
+  "GET:/api/commerce/asset-library": { windowMs: 60_000, maxRequests: 240 },
   "GET:/api/commerce/v1/director-catalog": { windowMs: 60_000, maxRequests: 240 },
   "GET:/api/commerce/models": { windowMs: 60_000, maxRequests: 240 },
   "GET:/api/commerce/assets": { windowMs: 60_000, maxRequests: 240 },
   "GET:/api/commerce/assets/:id": { windowMs: 60_000, maxRequests: 240 },
+  // A full pass loads 200 packaged photos. Keep catalogue
+  // reads bounded separately, without changing any upload or generation budget.
+  "GET:/api/commerce/cast": { windowMs: 60_000, maxRequests: 480 },
   "POST:/api/auth/register": { windowMs: 60 * 60 * 1000, maxRequests: 5 },
   "POST:/api/auth/login": { windowMs: 5 * 60 * 1000, maxRequests: 20 },
   "POST:/api/auth/login-email": { windowMs: 5 * 60 * 1000, maxRequests: 20 },
@@ -457,6 +474,7 @@ export function validateBrowserWriteSource(
   return { allowed: true, browserRequest: true };
 }
 
+import { commerceRecordingPage } from './commerce-media-permissions';
 export const SECURITY_HEADERS: Record<string, string> = {
   "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
   "X-Content-Type-Options": "nosniff",
@@ -494,6 +512,7 @@ function isLocalPreviewHost(host: string): boolean {
 export function getSecurityHeadersForHost(host: string, _pathname = ""): Record<string, string> {
   const pathname = _pathname || "";
   const headers = { ...SECURITY_HEADERS };
+  if (commerceRecordingPage(_pathname)) headers['Permissions-Policy']='camera=(), microphone=(self), geolocation=()';
 
   // API、后台和登录后的工作台不属于公开 SEO 面。This is an
   // indexing/cache hint only; authentication and authorization remain the

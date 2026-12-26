@@ -45,6 +45,7 @@ const calls = [];
 const log = (label, result) => async value => { calls.push({ label, value }); return result; };
 const modules = {
   'server-only': {},
+  './depth-video-token': { matchesDepthWalletQuote: () => false },
   '@/storage/database/supabase-client': { getSupabaseAdminClient: () => ({}) },
   '@/lib/video-budget-reservation': {
     buildVideoGenerationRequestSnapshot(value) { return value; },
@@ -76,6 +77,7 @@ const modules = {
   },
   './store': { get: (_bucket, id, owner) => id === job.id && owner === job.owner ? job : undefined },
   './assets': { readAsset() { throw Error('NO_ASSET_FIXTURE'); } },
+  '@/lib/video-doubao-seedance-relay': { isDoubaoSeedanceModel: value => value === 'doubao-seedance-2-5-260628' },
 };
 
 const bridge = load('src/commerce/server/main-video-token-wallet.ts', name => {
@@ -84,6 +86,31 @@ const bridge = load('src/commerce/server/main-video-token-wallet.ts', name => {
 });
 assert.equal(bridge.isCommerceNativeVideoTokenModel(model), true);
 assert.equal(bridge.isCommerceNativeVideoTokenModel({ ...model, protocol_type: 'other' }), false);
+const secureSkill = { ...model, model_name: 'doubao-seedance-2-5-260628', protocol_type: 'secure_skill_doubao_seedance',
+  provider: 'secure_skill_doubao_seedance', api_endpoint: 'https://token.secure-skill.com/',
+  api_protocol_config: { ...model.api_protocol_config, provider_channel: 'secure-skill:48' } };
+assert.equal(bridge.isCommerceNativeVideoTokenModel(secureSkill), true);
+assert.equal(bridge.isCommerceNativeVideoTokenModel({ ...secureSkill, api_endpoint: 'https://other.invalid/' }), false);
+assert.equal(bridge.isCommerceNativeVideoTokenModel({ ...secureSkill, api_protocol_config: { ...secureSkill.api_protocol_config, provider_channel: 'secure-skill:37' } }), false);
+assert.equal(bridge.isCommerceNativeVideoTokenModel({ ...secureSkill, model_name: 'unknown-video' }), false);
+const official = { ...secureSkill,api_endpoint:'https://ark.cn-beijing.volces.com',api_protocol_config:{
+  ...model.api_protocol_config,provider_channel:'volcengine-ark-direct',billing_unit:'token',
+  submit_path:'/api/v3/contents/generations/tasks',poll_path:'/api/v3/contents/generations/tasks/{id}',
+  result_url_path:'content.video_url',usage_total_tokens_path:'usage.total_tokens',usage_completion_tokens_path:'usage.completion_tokens'}};
+assert.equal(bridge.isCommerceNativeVideoTokenModel(official),true);
+for(const endpoint of ['https://ark.cn-beijing.volces.com.example','http://ark.cn-beijing.volces.com','https://u@ark.cn-beijing.volces.com','https://ark.cn-beijing.volces.com/a','https://token.secure-skill.com']){
+ assert.equal(bridge.isCommerceNativeVideoTokenModel({...official,api_endpoint:endpoint}),false);
+}
+for(const patch of [{token_billing_adapter_ready:false},{public_billing_pending:true},{provider_channel:'secure-skill:48'},{usage_total_tokens_path:undefined},{poll_path:'bad'},{billing_unit:'per_use'}]){
+ assert.equal(bridge.isCommerceNativeVideoTokenModel({...official,api_protocol_config:{...official.api_protocol_config,...patch}}),false);
+}
+const nativeRelay={...official,api_endpoint:'https://relay.example.com',api_protocol_config:{...official.api_protocol_config,provider_channel:'separate-group',result_hostnames:['media.example.com']}};
+assert.equal(bridge.isCommerceNativeVideoTokenModel(nativeRelay),true);
+assert.equal(bridge.isCommerceNativeVideoTokenModel({...nativeRelay,api_protocol_config:{...nativeRelay.api_protocol_config,result_hostnames:[]}}),false);
+const secureSkillCheckout = await bridge.prepareCommerceVideoWallet({ ...input, model: secureSkill });
+assert.equal(secureSkillCheckout.wallet.taskIdInternal, 'vt_original');
+assert.equal(secureSkillCheckout.wallet.maxChargeYuan, 8.25);
+
 await assert.rejects(bridge.prepareCommerceVideoWallet({ ...input, owner: 'other-owner' }), /CHECKOUT_MISMATCH/u);
 await assert.rejects(bridge.prepareCommerceVideoWallet({ ...input, dispatchSha256: 'c'.repeat(64) }), /CHECKOUT_MISMATCH/u);
 await assert.rejects(bridge.prepareCommerceVideoWallet({ ...input, params: { ...params, duration: 6 } }), /CHECKOUT_MISMATCH/u);

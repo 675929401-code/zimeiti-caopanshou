@@ -4,6 +4,8 @@ import type { PublishingPlatformMetadata } from '@/lib/publishing-generic-contra
 
 export type StudioPlatformKey = z.infer<typeof NativePlatformSchema>
 export interface StudioMedia {
+  /** Label shown in the editor only. Keep name and file.name intact for publishing. */
+  displayTitle?: string
   id: string; name: string; url?: string; kind: 'video' | 'image'; size: number
   width?: number; height?: number; duration?: number
   status: 'reading' | 'ready' | 'uploading' | 'error'; error?: string; progress?: number

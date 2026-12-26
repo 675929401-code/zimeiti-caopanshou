@@ -339,8 +339,9 @@ function main() {
     ? policy?.services?.web?.buildDirectory || ".next"
     : policy?.services?.voice?.buildDirectory || "voice-platform/.next";
 
-  const standaloneRoot = path.join(root, ...normalize(standaloneRelative).split("/"));
-  const buildRoot = path.join(root, ...normalize(buildRelative).split("/"));
+  const staged = service === "web" && options.has("--local-candidate");
+  const standaloneRoot = staged ? path.join(root, ".next-staged", "standalone") : path.join(root, ...normalize(standaloneRelative).split("/"));
+  const buildRoot = staged ? path.join(root, ".next-staged") : path.join(root, ...normalize(buildRelative).split("/"));
   const staticRoot = path.join(buildRoot, "static");
   const buildIdPath = path.join(buildRoot, "BUILD_ID");
   const serverEntrypoint = path.join(standaloneRoot, "server.js");

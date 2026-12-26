@@ -24,7 +24,15 @@ async function main(){
   const quotes=await import('../src/commerce/server/quotes');
   const jobs=await import('../src/commerce/server/jobs');
   const owner='director-contract-owner';
-  const agentModel={id:'3a998bfc-aab4-4f8f-9128-b27498894a7b',modelName:'claude-sonnet-4-6',displayName:'Claude Sonnet 4.6 合同夹具',kind:'agent' as const,source:'main' as const,enabled:true,publicPrice:1.5,costPrice:1,billingUnit:'per_use' as const,configHash:'a'.repeat(64),protocol:'openai-chat',endpoint:'https://example.invalid',capabilities:{available:true,executionSupported:true,credentialsConfigured:true,endpointConfigured:true,protocolConfigured:true,imageParsing:true}};
+  const {billingConfigFromSettingsRows}=await import('../src/lib/billing');
+  const {buildSelectedModelBillingSnapshot}=await import('../src/lib/llm-billing');
+  const agentModelId='3a998bfc-aab4-4f8f-9128-b27498894a7b';
+  const directorPricing=buildSelectedModelBillingSnapshot(agentModelId,{
+    id:agentModelId,model_name:'claude-sonnet-4-6',token_billing_enabled:true,input_cost_per_million:2,
+    output_cost_per_million:10,cached_cost_per_million:0.2,profit_margin:40,
+  },billingConfigFromSettingsRows([]));
+  assert(directorPricing);
+  const agentModel={internalModelId:agentModelId,directorPricing,id:agentModelId,modelName:'claude-sonnet-4-6',displayName:'Claude Sonnet 4.6 合同夹具',kind:'agent' as const,source:'main' as const,enabled:true,publicPrice:0,costPrice:0,billingUnit:'token' as const,configHash:'a'.repeat(64),protocol:'openai-chat',endpoint:'https://example.invalid',capabilities:{available:true,executionSupported:true,credentialsConfigured:true,endpointConfigured:true,protocolConfigured:true,imageParsing:true}};
   const videoModel={id:'director-video-fixture',displayName:'可选视频能力',kind:'video' as const,source:'custom' as const,enabled:true,publicPrice:0.2,costPrice:0.1,billingUnit:'output_second' as const,configHash:'d'.repeat(64),protocol:'video-task',endpoint:'https://example.invalid',capabilities:{available:true,executionSupported:true,nativeDurations:[15],aspectRatios:['9:16'],resolutionOptions:['720p'],maxReferenceImages:9,maxReferenceAudios:1,supportsAudioInput:true,supportsGenerateAudioToggle:true}};
   store.put('settings','main-model-source','system',{enabled:false});
   store.put('settings','defaults','system',{agent:agentModel.id,video:videoModel.id});
@@ -104,11 +112,18 @@ async function main(){
   const memberScript=output.directorDisplayText(parsed,references,true);
   assert.deepEqual([...memberScript.matchAll(/^## (.+)$/gmu)].map(m=>m[1]),['剧情概述','素材与主体','场景与视觉设定','镜头/时间轴','保持与禁止']);
   for(const shot of parsed.script!.shots){
-    assert.ok(memberScript.includes(shot.visual)&&memberScript.includes(shot.camera));
+    // The fixture has one product at file position 1. Both projections must
+    // keep its exact action and give it the same selectable attachment tag.
+    const taggedVisual=shot.visual.replaceAll('参考1','@图片1');
+    assert.ok(memberScript.includes(taggedVisual)&&memberScript.includes(shot.camera));
+    assert.ok(visibleOutput.includes(taggedVisual.replace(/。$/u,'')+'；参考@图片1；'));
     assert.ok(memberScript.includes(shot.speech)&&memberScript.includes(shot.music));
   }
   assert.match(memberScript,/\[镜头1｜0-5s｜/u);
-  assert.match(visibleOutput,/@图片1/);
+  assert.match(visibleOutput,/人物右手拿起@图片1商品并正面展示包装；参考@图片1；/u);
+  assert.doesNotMatch(memberScript+visibleOutput,/参考1商品/u);
+  const saved=visibleOutput.replace('拿起@图片1商品','拿起参考1商品').replace('@图片1商品包装','参考1商品包装');
+  assert.equal(output.directorGenerationText(parsed,references,saved),saved);
   assert.match(visibleOutput,/\(轻柔背景音乐\)/);
   assert.match(visibleOutput,/<室内轻微环境声、拿起包装的轻响>/);
   assert.match(visibleOutput,/\{人物A：先看它的包装和使用方式。\}/);
@@ -135,6 +150,11 @@ async function main(){
   for(const card of cards){
     const cardSettings={...settings,skillKey:card.key};
     const cardReferences=card.slots.flatMap(slot=>Array.from({length:slot.min},(_,index)=>({id:slot.kinds.includes('image')?imageId:audioId,slot:slot.key,instanceId:`${card.key}-${slot.key}-${index}`})));
+    if(card.key!=='default-director'&&!cardReferences.length&&card.slots.some(s=>s.max>0)){
+      assert.throws(()=>claims.validateDirectorReferences(owner,cardSettings,[],'我想给一盏绿色台灯拍反转短剧'),/请先添加图片/);
+      const first=card.slots.find(s=>s.kinds.includes('image')&&s.label!=='角色'&&s.max>0)!;
+      cardReferences.push({id:imageId,slot:first.key,instanceId:card.key+'-required-media'});
+    }
     const validated=claims.validateDirectorReferences(owner,cardSettings,cardReferences);
     const cardReply=structuredClone(reply) as any;cardReply.skillKey=card.key;cardReply.script.materials=validated.map((reference,index)=>({referenceNumber:index+1,observation:`参考${index+1}可见内容`,inherit:[`继承${reference.slot}职责`],exclude:['不继承无关背景']}));cardReply.script.shots.forEach((shot:any)=>{shot.referenceNumbers=validated.map((_,index)=>index+1);});
     const cardRaw=validated.length?JSON.stringify(cardReply):JSON.stringify(cardReply).replaceAll('参考1','本轮商品');
@@ -143,13 +163,17 @@ async function main(){
 
   const conversationId='33333333-3333-4333-8333-333333333333';
   director.openDirector(owner,conversationId,settings);
-  await assert.rejects(()=>director.quoteDirectorTurn(owner,{id:conversationId,operationId:'44444444-4444-4444-8444-444444444444',message:'生成脚本',expectedScriptMessageId:null,settings,references:[]}),new RegExp(`需要 ${requiredImageSlot.min}–${requiredImageSlot.max} 个素材`));
+  await assert.rejects(()=>director.quoteDirectorTurn(owner,{id:conversationId,operationId:'44444444-4444-4444-8444-444444444444',message:'生成脚本',expectedScriptMessageId:null,settings,references:[]}),/请先添加图片/);
   await assert.rejects(()=>director.quoteDirectorTurn(owner,{id:conversationId,operationId:'55555555-5555-4555-8555-555555555555',message:'生成脚本',expectedScriptMessageId:null,settings,references:[{id:audioId,slot:'reference_1'}]}),/不能用于/);
   await assert.rejects(()=>claims.verifyDirectorAudioReferences(owner,settings,[{id:imageId,slot:'reference_1',instanceId:'product-instance'},{id:longAudioId,slot:'reference_4',instanceId:'long-voice'}]),/不能超过 15 秒/);
   const firstOperation='66666666-6666-4666-8666-666666666666';
   const firstReferences=[{id:imageId,slot:'reference_1',instanceId:'product-instance'},{id:audioId,slot:'reference_4',instanceId:'voice-instance'}];
   const firstQuote=await director.quoteDirectorTurn(owner,{id:conversationId,operationId:firstOperation,message:'请基于商品图和声音参考生成15秒可信口播',expectedScriptMessageId:null,settings,references:firstReferences});
-  assert.equal(firstQuote.payableTotal,1.5);
+  assert.equal(firstQuote.payableTotal,0);
+  assert.equal(firstQuote.billingUnit,'token');
+  assert.equal(firstQuote.textTokenBilling,true);
+  assert.equal(firstQuote.settlement,'main-site-credits');
+  assert.match(firstQuote.submissionHold||'',/绑定主站账号/);
   assert.equal(firstQuote.model.id,undefined);
   assert.equal(firstQuote.model.displayName,agentModel.displayName);
   assert.equal('costPrice' in firstQuote.model,false);
@@ -165,6 +189,17 @@ async function main(){
   assert.ok(scriptMessageId);
   assert.equal(synchronized.messages.find(message=>message.id===scriptMessageId)?.business?.state,'ready');
   const application=director.applyDirector(owner,{id:conversationId,messageId:scriptMessageId,expectedScriptMessageId:scriptMessageId,settings,references:firstReferences,videoSettings:{aspectRatio:'9:16',resolution:'720p'}});
+  const reapply={id:conversationId,messageId:scriptMessageId,expectedScriptMessageId:scriptMessageId,settings,references:firstReferences,videoSettings:{aspectRatio:'9:16',resolution:'720p'}};
+  const restored=director.applyDirector(owner,{...reapply,references:firstReferences.map((r,i)=>({...r,instanceId:'new-local-handle-'+i}))});
+  assert.deepEqual(restored.sourceReferences,application.sourceReferences);
+  assert.equal(restored.script,application.script);
+  assert.equal(restored.jobId,application.jobId);
+  assert.throws(()=>director.applyDirector(owner,{...reapply,references:[...firstReferences].reverse()}),/顺序/);
+  assert.throws(()=>director.applyDirector(owner,{...reapply,settings:{...settings,generateAudio:false}}),/声音/);
+  assert.throws(()=>director.applyDirector(owner,{...reapply,settings:{...settings,durationSeconds:12}}),/时长/);
+  assert.throws(()=>director.applyDirector(owner,{...reapply,references:[{...firstReferences[0],sceneRole:'character'},firstReferences[1]]}),/角色|用途|商品/);
+  assert.throws(()=>director.applyDirector('not-the-owner',reapply));
+  assert.throws(()=>director.applyDirector(owner,{...reapply,messageId:conversationId}),/最新/);
   assert.equal(application.outputProtocol,'director-script/v2');
   assert.equal(application.sourceContentHash,claims.directorContentHash(firstJob.text));
   assert.equal(application.sourceConfigurationHash,claims.directorSourceConfigurationHash(firstJob));

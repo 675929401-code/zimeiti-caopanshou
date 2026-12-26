@@ -7,6 +7,7 @@ const AttemptSchema = z.object({
   name: z.string(), prompt: z.string(), modelId: z.string().min(1), modelName: z.string(),
   tags: z.array(z.string().trim().min(1).max(32)).max(12).optional(), customCategory: z.string().trim().max(40).optional(),
   derivedFromAssetId: z.string().min(1).max(240).optional(),
+  restyle: z.literal(true).optional(),
   identityState: z.enum(["current", "young", "senior"]).optional(),
   resolution: z.string(), ratio: z.string(), quotedPrice: z.number().finite().nonnegative(),
   clientTraceId: z.string().min(8), clientIdempotencyKey: z.string().min(8), createdAt: z.string(),

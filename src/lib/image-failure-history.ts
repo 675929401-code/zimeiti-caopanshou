@@ -1,7 +1,7 @@
 import { StoryboardChainRequestSchema, type StoryboardChainRequest } from "@/lib/storyboard-chain-contract";
 import { createHash } from "node:crypto";
 import { imageOutputPolicyVersion, type ImageOutputPolicySnapshot } from "@/lib/image-output-contract";
-import { parseImageRequestRejectionReceipt, type ImageRequestRejection } from "@/lib/image-request-rejection";
+import { imageBudgetMessage, parseImageRequestRejectionReceipt, type ImageRequestRejection } from "@/lib/image-request-rejection";
 import { isRestorableImageExactText, isValidImageExactText } from "@/lib/storyboard-annotation-layout";
 
 export const IMAGE_FAILURE_HISTORY_SURFACE = "image-workbench" as const;
@@ -54,7 +54,8 @@ export type ImageFailureRequestSnapshot = {
   outputPixelSize?: string;
   outputPolicy?: ImageOutputPolicySnapshot;
   imageCount?: 1;
-  referenceUsage?: "general" | "character-identity";
+  referenceUsage?: "general" | "character-identity" | "character-restyle";
+  identityAction?: "restyle";
   payloadFingerprint?: string;
   deliveryRequirement?: "recoverable_reference";
   chainContext?: StoryboardChainRequest;
@@ -152,7 +153,13 @@ export function createImageFailureRequestSnapshot(input: {
       payloadFingerprint: input.payloadFingerprint,
     } : {}),
   };
-  return parseImageFailureRequestSnapshot(snapshot);
+  const parsed = parseImageFailureRequestSnapshot(snapshot);
+  // claim_image_generation_request_v2 accepts just general and character-identity.
+  // Persist the action separately and reconstruct it before resuming the original request.
+  if (parsed?.referenceUsage === "character-restyle") {
+    return { ...parsed, referenceUsage: "character-identity", identityAction: "restyle" };
+  }
+  return parsed;
 }
 
 export function parseImageFailureRequestSnapshot(value: unknown): ImageFailureRequestSnapshot | null {
@@ -177,6 +184,10 @@ export function parseImageFailureRequestSnapshot(value: unknown): ImageFailureRe
     || (row.exactCoverText !== undefined && !isRestorableImageExactText(row.exactCoverText))) return null;
   if ((row.mode === "text-to-image") !== (row.referenceAssetRefs.length === 0)) return null;
   const v2 = row.schema === "image_generation_request_snapshot.v2";
+  if (row.identityAction !== undefined && (row.identityAction !== "restyle" || row.referenceUsage !== "character-identity")) return null;
+  const restyle = row.identityAction === "restyle" || row.referenceUsage === "character-restyle";
+  if (restyle && (!v2 || row.surface !== "storyboard-workbench" || row.mode !== "image-to-image"
+    || row.referenceAssetRefs?.length !== 1 || row.chainContext)) return null;
   const policy = row.outputPolicy;
   const policyVersion = imageOutputPolicyVersion(policy?.version);
   if (policy !== undefined && (!v2 || !policy || typeof policy !== "object" || Array.isArray(policy)
@@ -193,7 +204,7 @@ export function parseImageFailureRequestSnapshot(value: unknown): ImageFailureRe
     || typeof row.providerProtocol !== "string" || !PROVIDER_PROTOCOLS.has(row.providerProtocol)
     || typeof row.outputPixelSize !== "string" || !PIXEL_SIZE.test(row.outputPixelSize)
     || row.imageCount !== 1
-    || (row.referenceUsage !== "general" && row.referenceUsage !== "character-identity")
+    || (row.referenceUsage !== "general" && row.referenceUsage !== "character-identity" && row.referenceUsage !== "character-restyle")
     || typeof row.payloadFingerprint !== "string" || !PAYLOAD_FINGERPRINT.test(row.payloadFingerprint)
   )) return null;
   return {
@@ -218,7 +229,7 @@ export function parseImageFailureRequestSnapshot(value: unknown): ImageFailureRe
       outputPixelSize: row.outputPixelSize!,
       ...(policy ? { outputPolicy: { ...policy, candidatePixelSizes: { ...policy.candidatePixelSizes } } } : {}),
       imageCount: 1,
-      referenceUsage: row.referenceUsage!,
+      referenceUsage: restyle ? "character-restyle" : row.referenceUsage!,
       payloadFingerprint: row.payloadFingerprint!,
     } : {}),
   };
@@ -229,7 +240,8 @@ export function parseImageTerminalFailure(response: unknown, payloadFingerprint:
 }
 
 export function imageTerminalFailureMessage(failure: ImageTerminalFailure) {
-  if (failure.code === "IMAGE_BILLING_RESERVATION_REJECTED") return "本次图片预算预留未成功，未调用生成服务，也未扣费。请检查余额后重新提交。";
+  if (failure.code === "IMAGE_BILLING_RESERVATION_REJECTED" || failure.code === "STORYBOARD_IMAGE_TIMEOUT"
+    || failure.code === "STORYBOARD_IMAGE_STOPPED" || failure.code === "STORYBOARD_IMAGE_NO_RESULT") return imageBudgetMessage(failure);
   if (failure.code === "IMAGE_PROVIDER_ADMISSION_BUSY") return "上游生图通道当前繁忙，本次未调用供应商，预留费用将自动核对并释放。请稍后重新提交。";
   if (failure.code === "IMAGE_PROVIDER_ADMISSION_UNAVAILABLE") return "生图并发保护暂不可用，本次未调用供应商，预留费用将自动核对并释放。请稍后重新提交。";
   if (failure.code === "IMAGE_PLATFORM_REQUEST_INTERRUPTED") return "本次图片任务中断且没有取得可交付结果，费用已自动退回。请重新提交一次。";

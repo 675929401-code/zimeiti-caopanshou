@@ -33,6 +33,29 @@ assert.equal(checkRateLimit("asset-budget-check", "GET", assetRoutes[0]).allowed
 assert.equal(checkRateLimit("asset-budget-check", "GET", "/api/commerce/assets").allowed, true);
 assert.equal(checkRateLimit("asset-budget-check", "GET", "/api/commerce/jobs").allowed, true);
 
+const discoveryRoutes = assetRoutes.map(route => route.replace("/assets/", "/v1/discover/items/"));
+for (const route of discoveryRoutes) {
+  assert.equal(normalizeRateLimitPath("GET", route), "/api/commerce/v1/discover/items/:id");
+  assert.equal(normalizeRateLimitPath("POST", route + "/copy"), "/api/commerce");
+}
+for (let index = 0; index < 240; index += 1) {
+  assert.equal(checkRateLimit("gallery-budget-check", "GET", discoveryRoutes[index % 2]).allowed, true);
+}
+assert.equal(checkRateLimit("gallery-budget-check", "GET", discoveryRoutes[1]).allowed, false);
+for (const path of ["session", "asset-library", "jobs", "conversations", "hot-video-remix"]) {
+  const remaining = checkRateLimit("gallery-budget-check", "GET", "/api/commerce/" + path);
+  assert.equal(remaining.allowed, true);
+  assert.equal(remaining.limit, 240);
+}
+for (let index = 0; index < 240; index += 1) {
+  const list = index % 2 ? "jobs" : "conversations";
+  assert.equal(checkRateLimit("editor-poll-check", "GET", "/api/commerce/" + list).allowed, true);
+}
+assert.equal(checkRateLimit("editor-poll-check", "GET", "/api/commerce/jobs").allowed, false);
+assert.equal(checkRateLimit("editor-poll-check", "GET", "/api/commerce/conversations").allowed, false);
+assert.equal(checkRateLimit("editor-poll-check", "GET", "/api/commerce/voice-synthesis").allowed, true);
+assert.equal(checkRateLimit("editor-poll-check", "GET", "/api/commerce/home-catalog").allowed, true);
+assert.equal(normalizeRateLimitPath("POST", "/api/commerce/jobs"), "/api/commerce");
 const rotatingPathIp = "198.51.100.240";
 for (let index = 0; index < 60; index += 1) {
   assert.equal(

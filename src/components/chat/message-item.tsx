@@ -8,7 +8,6 @@ import { cn } from "@/lib/utils";
 import { copyToClipboard, resolveAgentAvatarUrl } from "@/lib/utils";
 import { reportChatReplyIssue } from "@/lib/diagnostic-sentry";
 import { ReasoningBlock } from "@/components/chat/reasoning-block";
-import { StructuredStoryboardHandoff } from "@/components/chat/structured-storyboard-handoff";
 import { storyboardPromptVisibleText } from "@/lib/storyboard-prompt-draft";
 import { officialStoryboardDirectorIdentity } from "@/lib/storyboard-director-identity";
 import { StreamingContentWrapper } from "@/components/chat/message-content";
@@ -37,12 +36,31 @@ interface ChatMessage {
   reasoningContent?: string;
   isStreaming?: boolean;
   streamStatus?: string;
+  reasoningComplete?: boolean;
+  timestamp?: number;
   images?: string[];
   generatedImages?: GeneratedImage[]; // 生图模型输出
   error?: string; // 发送失败时的错误信息
 }
 
-// ======================== 辅助函数 ========================
+
+// Keep the clock independent of the transcript and out of the live region.
+// No generated text or estimated completion time is implied by a heartbeat.
+function ChatWaitElapsed({ startedAt }: { startedAt: number }) {
+  const elapsed = () => Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+  const [seconds, setSeconds] = useState(elapsed);
+  useEffect(() => {
+    const timer = window.setInterval(() => setSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000))), 1000);
+    return () => window.clearInterval(timer);
+  }, [startedAt]);
+  if (!seconds) return null;
+  return (
+    <span aria-hidden="true" data-testid="chat-wait-elapsed" className="chat-wait-elapsed tabular-nums">
+      已用 {seconds} 秒
+    </span>
+  );
+}
+
 
 /** 提取纯文本内容（去掉 markdown 语法） */
 function extractPureText(text: string): string {
@@ -133,7 +151,7 @@ function MessageImage({ value, index }: { value: string; index: number }) {
 
 // ======================== MessageBubble ========================
 
-const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onContinue, onDelete, onEdit, fontSize, outputStyle, onStyleChange, onSaveStyleAsTemplate, responseFormat, primaryAgentId, conversationId, ownerUserId }: { message: ChatMessage; allMessages?: ChatMessage[]; onRetry?: () => void; onContinue?: () => void; onDelete?: () => void; onEdit?: (content: string) => void; fontSize?: number; outputStyle?: OutputStyle; onStyleChange?: (style: OutputStyle) => void; onSaveStyleAsTemplate?: () => void; responseFormat?: string; primaryAgentId?: string; conversationId?: string; ownerUserId?: string }) {
+const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onContinue, onDelete, onEdit, fontSize, outputStyle, onStyleChange, onSaveStyleAsTemplate, responseFormat, primaryAgentId, conversationId, ownerUserId, processingInBackground }: { message: ChatMessage; processingInBackground?: boolean; allMessages?: ChatMessage[]; onRetry?: () => void; onContinue?: () => void; onDelete?: () => void; onEdit?: (content: string) => void; fontSize?: number; outputStyle?: OutputStyle; onStyleChange?: (style: OutputStyle) => void; onSaveStyleAsTemplate?: () => void; responseFormat?: string; primaryAgentId?: string; conversationId?: string; ownerUserId?: string }) {
   const isUser = message.role === "user";
   const agentId = message.agentId || primaryAgentId;
   const promptPushTarget = resolveAgentPromptPushTarget(agentId, outputStyle);
@@ -160,7 +178,10 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
   const failure = recordedError || (legacyFailure ? visibleText : "");
   const isOutcomeUnknown = /未收到完整回复|站内积分结算失败|回复保存到会话时失败|上游返回 503|(?:最终结果|结果|终态).{0,12}(?:暂未确认|不明)|避免重复发送|禁止重复提交|RECONCILIATION_REQUIRED|RESULT_UNKNOWN/u.test(failure);
   const canRetrySafely = Boolean(onRetry && !isOutcomeUnknown);
-  const errorLabel = failure.includes("已停止接收") ? "已停止接收回复。"
+  // While the server confirms this last request is running, its combined
+  // stop/processing receipt is displayed once at the composer.
+  const stoppedLocally = !isUser && failure.includes("已停止接收");
+  const errorLabel = stoppedLocally ? "已停止实时接收，请在对话历史中核对最终结果。"
     : isOutcomeUnknown && !/上游返回 503|站内积分结算失败|回复保存到会话时失败/u.test(failure) ? "模型连接中断，未收到完整回复。" : failure;
   // Some historical clients appended the transport error to the model text.
   // Only strip that exact recorded suffix, preserving any real partial answer.
@@ -170,6 +191,26 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
     : visibleText;
   const hasVisibleText = Boolean(replyText.trim());
   const hasVisibleOutput = Boolean(hasVisibleText || message.images?.length || message.generatedImages?.length);
+  const hasSummary = !isUser && Boolean(message.reasoningContent?.trim());
+  const status = !isUser && !failure ? (
+    <span className="chat-progress-row">
+      <span
+        role="status"
+        aria-live={message.isStreaming ? "polite" : "off"}
+        data-testid="chat-output-status"
+        data-state={message.isStreaming ? "streaming" : hasVisibleOutput ? "completed" : "empty"}
+      >
+        {message.isStreaming ? (
+          <><Loader2 size={15} className="motion-safe:animate-spin" aria-hidden="true" />{message.streamStatus || "智能体正在准备回复"}</>
+        ) : hasVisibleOutput ? (
+          <><CheckCircle2 size={14} aria-hidden="true" />已完成</>
+        ) : "等待输出"}
+      </span>
+      {message.isStreaming && !hasVisibleOutput && !!message.timestamp && (
+        <ChatWaitElapsed key={message.id} startedAt={message.timestamp} />
+      )}
+    </span>
+  ) : null;
   const sendFeedback = async () => {
     if (feedbackInFlight.current || feedback.state === "received") return;
     feedbackInFlight.current = true;
@@ -311,39 +352,17 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
             ? "chat-message-bubble-assistant chat-message-bubble-failed text-[var(--foreground)] w-full"
             : cn(
               "chat-message-bubble-assistant text-[var(--foreground)] w-full",
-              message.isStreaming && "chat-message-bubble-streaming"
+              message.isStreaming && !hasSummary && hasVisibleText && "chat-message-bubble-streaming"
             )
       )}>
-        {!isUser && !failure && (
-          <div
-            className={cn(
-              "mb-1.5 inline-flex items-center gap-1.5 text-[11px] leading-none",
-              message.isStreaming
-                ? "text-[var(--primary)]"
-                : isFailed
-                  ? "text-red-500"
-                  : "text-[var(--text-secondary)]",
-            )}
-            role="status"
-            aria-live={message.isStreaming ? "polite" : "off"}
-            data-testid="chat-output-status"
-            data-state={message.isStreaming ? "streaming" : isOutcomeUnknown ? "unknown" : isFailed ? "failed" : hasVisibleOutput ? "completed" : "empty"}
-          >
-            {message.isStreaming ? (
-              <><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />{message.streamStatus || "智能体正在准备回复"}</>
-            ) : hasVisibleOutput ? (
-              <><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />已完成</>
-            ) : (
-              <>等待输出</>
-            )}
-          </div>
-        )}
-        {message.reasoningContent?.trim() && (
-          <ReasoningBlock content={message.reasoningContent} isThinking={!!message.isStreaming && !hasVisibleText}
-            interrupted={isFailed || isOutcomeUnknown || /\[(?:已终止|已停止接收)/u.test(visibleText)} defaultCollapsed={true} />
-        )}
+        {hasSummary ? (
+          <ReasoningBlock content={message.reasoningContent!}
+            status={status}
+            isThinking={!!message.isStreaming && !hasVisibleText && !message.reasoningComplete && !failure}
+            interrupted={isFailed || isOutcomeUnknown || /\[(?:已终止|已停止接收)/u.test(visibleText)} />
+        ) : status}
 
-        {(hasVisibleText || !failure) && <StreamingContentWrapper text={replyText} messageId={message.id} isUser={isUser} outputStyle={!hasStoryboardPromptPush && showFormatBar ? localStyle : outputStyle} fontSize={fontSize} isStreaming={message.isStreaming} hasReasoning={!!message.reasoningContent?.trim()} responseFormat={responseFormat} agentId={agentId} />}
+        {(hasVisibleText || (!failure && !hasSummary)) && <StreamingContentWrapper text={replyText} messageId={message.id} isUser={isUser} outputStyle={!hasStoryboardPromptPush && showFormatBar ? localStyle : outputStyle} fontSize={fontSize} isStreaming={message.isStreaming} hasReasoning={hasSummary} responseFormat={responseFormat} agentId={agentId} />}
 
         {message.images && message.images.length > 0 && (
           <div className="flex flex-wrap gap-2 mt-2">
@@ -363,8 +382,8 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
         )}
       </div>
 
-      {failure && (
-        <div className="chat-message-state" role="alert" data-testid="chat-message-status" data-state="network-error">
+      {failure && !(stoppedLocally && processingInBackground) && (
+        <div className="chat-message-state" role={stoppedLocally ? "status" : "alert"} data-testid="chat-message-status" data-state={stoppedLocally ? "stopped" : "network-error"}>
           <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{errorLabel}</span>
           {canRetrySafely && <button type="button" className="chat-message-state-action" onClick={onRetry}>
@@ -400,10 +419,9 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
           {!hasStoryboardPromptPush && <button onClick={() => setShowFormatBar(!showFormatBar)} className={cn("chat-message-action p-1 rounded-md transition-colors", showFormatBar ? "text-[var(--primary)] bg-[var(--primary)]/10" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)]")} title="格式调节" aria-label="调节回复格式">
             <Palette className="w-3.5 h-3.5" />
           </button>}
-          {hasStoryboardPromptPush ? (
-            <StructuredStoryboardHandoff message={message} conversationId={conversationId} ownerUserId={ownerUserId} required variant="icon" />
-          ) : promptPushTarget === "video" ? (
-            <VideoPromptHandoff ref={videoHandoffRef} message={message} conversationId={conversationId} ownerUserId={ownerUserId} />
+          {promptPushTarget ? (
+            <VideoPromptHandoff ref={videoHandoffRef} message={message} conversationId={conversationId} ownerUserId={ownerUserId}
+              preferredTarget={promptPushTarget} agentId={agentId} />
           ) : <span role="status" className="text-[11px] text-[var(--muted-foreground)]">推送目标无效，请管理员重新选择</span>}
           </>}
           {isFailed && (

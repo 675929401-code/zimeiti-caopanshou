@@ -3,7 +3,7 @@
  *
  * 当前在线主题：
  *   soft-white     柔光白（固定浅色主题）
- *   lattice        暮夜紫（固定深色，沿用已保存偏好的 key）
+ *   lattice        极光蓝（固定深色，沿用已保存偏好的 key）
  *
  * 安全机制：
  *   所有入口（用户偏好 DB / localStorage / 管理员设置）必须经过
@@ -42,10 +42,10 @@ const THEME_CATALOG = [
     dot: "#FFFFFF", dotBorder: "#8F8D9B", ring: "rgba(126,125,139,0.35)",
   },
   {
-    id: "lattice", label: "暮夜紫", mode: "dark",
-    description: "深夜蓝底色、半透紫色面板与柔和焦点",
-    accent: "#B6A8FF", bg: "#101120", sidebar: "#191B30",
-    dot: "#B6A8FF", dotBorder: "rgba(255,255,255,0.20)", ring: "rgba(182,168,255,0.24)",
+    id: "lattice", label: "极光蓝", mode: "dark",
+    description: "深海蓝底色，青蓝微光与半透明卡片",
+    accent: "#6CE5FA", bg: "#0C192D", sidebar: "#11223A",
+    dot: "#6CE5FA", dotBorder: "#459BC4", ring: "rgba(75,205,238,0.27)",
   },
 ] as const;
 

@@ -30,34 +30,36 @@ export default function Header() {
   return (
     <header className="vs-studio-header sticky top-0 z-40">
       <div className="vs-studio-header-inner">
-        <button
-          type="button"
-          className="vs-studio-home"
-          onPointerEnter={() => router.prefetch('/')}
-          onFocus={() => router.prefetch('/')}
-          onClick={() => {
-            dispatch({ type: 'SET_ACTIVE_VIEW', payload: 'marketplace' });
-            router.push('/');
-          }}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M3 11.5L12 3l9 8.5" /><path d="M5.5 10v10h13V10M9.5 20v-6h5v6" />
-          </svg>
-          返回主页
-        </button>
-
-        <Link href="/voice-studio/workspace" prefetch={false} className="vs-studio-logo" aria-label="进入智音工坊语音合成">
-          <span className="vs-studio-logo-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="9" y="3" width="6" height="11" rx="3" />
-              <path d="M5 11a7 7 0 0014 0M12 18v3M8.5 21h7" />
+        <div className="vs-studio-leading">
+          <button
+            type="button"
+            className="vs-studio-home"
+            onPointerEnter={() => router.prefetch('/')}
+            onFocus={() => router.prefetch('/')}
+            onClick={() => {
+              dispatch({ type: 'SET_ACTIVE_VIEW', payload: 'marketplace' });
+              router.push('/');
+            }}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 11.5L12 3l9 8.5" /><path d="M5.5 10v10h13V10M9.5 20v-6h5v6" />
             </svg>
-          </span>
-          <span className="vs-studio-brand-copy">
-            <strong>智音工坊</strong>
-            <small>VOICE STUDIO</small>
-          </span>
-        </Link>
+            返回主页
+          </button>
+
+          <Link href="/voice-studio/workspace" prefetch={false} className="vs-studio-logo" aria-label="进入智音工坊语音合成">
+            <span className="vs-studio-logo-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="9" y="3" width="6" height="11" rx="3" />
+                <path d="M5 11a7 7 0 0014 0M12 18v3M8.5 21h7" />
+              </svg>
+            </span>
+            <span className="vs-studio-brand-copy">
+              <strong>智音工坊</strong>
+              <small>VOICE STUDIO</small>
+            </span>
+          </Link>
+        </div>
 
         <div className="vs-studio-header-actions">
           <nav className="vs-studio-nav" aria-label="智音工坊功能导航">

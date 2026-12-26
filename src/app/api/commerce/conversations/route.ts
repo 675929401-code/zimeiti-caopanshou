@@ -1,30 +1,29 @@
+import {visibleThreads} from '../../../../commerce/server/recent-history';
 import {requireIdentity,sameOrigin} from '../../../../commerce/server/auth';
-import {get,list,put,remove} from '../../../../commerce/server/store';
+import {chatProjects,changeChatProject,deleteMemberConversation} from '../../../../commerce/server/member-chat-projects';
+import {get,list,put} from '../../../../commerce/server/store';
 import type {Conversation} from '../../../../commerce/server/jobs';
 import type {DirectorConversation} from '../../../../commerce/server/director-conversation-schema';
+import {memberTranscript} from '../../../../commerce/server/member-transcript';
 import {inspectDirectorMessage} from '../../../../commerce/server/director-turn-claim';
 import {json,errorResponse} from '../../../../commerce/server/http';
 export const runtime='nodejs';export const dynamic='force-dynamic';
-function memberTranscript(conversation:Conversation,owner:string):Conversation{
-  if(!conversation.messages.some(m=>m.role==='assistant'&&m.jobId&&/^\s*(?:`{3}json\s*)?\{/.test(m.content)))return conversation;
-  const director=get<DirectorConversation>('director-conversations',conversation.id,owner);
-  if(!director)return conversation;
-  const replies=new Map(director.messages.filter(m=>m.role==='assistant'&&m.outputProtocol).map(m=>[m.jobId,m]));
-  return {...conversation,messages:conversation.messages.map(message=>{
-    const reply=message.role==='assistant'&&message.jobId?replies.get(message.jobId):undefined;
-    if(!reply)return message;
-    const display=inspectDirectorMessage({...reply,content:message.content});
-    return {...message,content:display.displayText};
-  })};
-}
 export async function GET(request:Request){
   try{
     const owner=requireIdentity(request).id;
-    const conversations=list<Conversation>('conversations',owner).map(item=>memberTranscript(item,owner));
-    return json({conversations});
+    const projects=chatProjects(owner);
+    const conversations=visibleThreads(owner,list<Conversation>('conversations',owner),new Set(projects.flatMap(p=>p.threads))).map(item=>memberTranscript(item,id=>get<DirectorConversation>('director-conversations',id,owner),inspectDirectorMessage));
+    return json({conversations,projects});
   }catch(e){return errorResponse(e);}
 }
-export async function DELETE(request:Request){try{sameOrigin(request);const user=requireIdentity(request);const {id}=await request.json();remove('conversations',id,user.id);return json({ok:true});}catch(e){return errorResponse(e);}}
+export async function POST(request:Request){
+  try{
+    sameOrigin(request);
+    const owner=requireIdentity(request).id;
+    return json(changeChatProject(owner,await request.json()));
+  }catch(e){return errorResponse(e);}
+}
+export async function DELETE(request:Request){try{sameOrigin(request);const user=requireIdentity(request);const {id}=await request.json();deleteMemberConversation(user.id,id);return json({ok:true});}catch(e){return errorResponse(e);}}
 export async function PATCH(request:Request){
   try{
     sameOrigin(request);const user=requireIdentity(request);

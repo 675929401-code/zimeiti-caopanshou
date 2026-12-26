@@ -14,6 +14,11 @@ export function fixedAssistBinding(route:Binding|undefined,cards:readonly Direct
     && (route.fallbackModelIds||[]).every(id=>id===internalId||id===publicId());
 }
 
+// Only the server-quoted, purpose-free canvas text operation may use this binding.
+export function fixedCanvasTextRoute(route:Binding|undefined,purpose?:string){
+  return !purpose && route?.id==='agent.chat' && fixedAssistBinding(route);
+}
+
 type WorkflowInput={purpose?:string;assistQuoteId?:string;detailQuoteId?:string;directorTurn?:{operationId:string;conversationId:string;settings:{skillKey:string}};conversationId?:string};
 export function matchesFixedWorkflowRequest(id:string,input:WorkflowInput,requestId?:string){
   if(id==='agent.chat')return input.purpose==='agent'&&typeof input.conversationId==='string'&&/^[a-f0-9-]{36}$/i.test(input.conversationId);

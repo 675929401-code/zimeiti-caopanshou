@@ -20,6 +20,7 @@ export function InvitationEnvelope() {
               <div className={styles.inscription}>
                 <span className={styles.seal} aria-hidden="true">文</span>
                 <span className={styles.salutation}>致创作伙伴</span>
+                <span className={styles.wish}>下一部作品，<span>想和你一起完成。</span></span>
               </div>
             </div>
           </div>

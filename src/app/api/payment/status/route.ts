@@ -391,7 +391,7 @@ async function queryPaymentPlatform(
       return { paid: false, conclusive: true };
     }
 
-    // WP=待支付，CD=已退款
+    // WP=待支付，CD=已取消（查单与退款使用不同状态）
     console.log(`[支付状态] 迅虎查询订单 ${tradeOrderId} 状态: ${result.status}`);
     return { paid: false, conclusive: result.status === 'WP', requiresReview: result.status === 'CD' };
   } catch (err) {

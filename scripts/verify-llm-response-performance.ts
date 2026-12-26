@@ -52,6 +52,53 @@ async function main() {
   assert.equal(cancelled, true);
   assert.deepEqual(events.filter(e => e.phase === "response.terminal").map(e => e.outcome), ["cancelled"]);
   checks.push("live first frame and consumer cancellation propagate without duplicate terminal");
+  const progress = frame({ type: "generation_progress", received_chars: 8 });
+  const reasoning = frame({ choices: [{ delta: { reasoning_content: "private reasoning" } }] });
+  const probe = fixture([encoder.encode(delivery + progress + progress + reasoning), encoder.encode(text + text + billing + done)]);
+  const probeReader = probe.response.body!.getReader();
+  await probeReader.read();
+  assert.deepEqual(probe.events.map(e => e.phase), ["response.first_byte", "response.first_progress", "response.first_reasoning"]);
+  await probeReader.read();
+  assert.deepEqual(probe.events.map(e => e.phase), [
+    "response.first_byte", "response.first_progress", "response.first_reasoning", "response.first_answer", "response.settlement",
+  ]);
+  assert.equal((await probeReader.read()).done, true);
+  assert.equal(probe.events.at(-1)?.phase, "response.terminal");
+  assert.equal(JSON.stringify(probe.events).includes("private reasoning"), false);
+  checks.push("heartbeat, progress, first answer and settlement are separate; no speculative draining or content in timing events");
+
+  const previews = fixture([
+    encoder.encode(delivery + frame({ type: "generation_progress", phase: "thinking", activity: true })),
+    encoder.encode(frame({ type: "thinking_preview", delta: "可展示摘要" })),
+    encoder.encode(frame({ type: "answer_preview", delta: "正文预览" }) + billing + done),
+  ]);
+  await previews.response.text();
+  assert.deepEqual(previews.events.map(e => e.phase), [
+    "response.first_byte", "response.first_progress", "response.first_reasoning", "response.first_answer", "response.settlement", "response.terminal",
+  ]);
+  assert.doesNotMatch(JSON.stringify(previews.events), /可展示摘要|正文预览/u);
+  checks.push("preview timings reflect the actual first visible content without logging it");
+
+  const logged: string[] = [];
+  const log = console.info;
+  const oldTimingFlag = process.env.LLM_CHAT_PERFORMANCE_LOG;
+  try {
+    process.env.LLM_CHAT_PERFORMANCE_LOG = "1";
+    console.info = (...values: unknown[]) => { logged.push(values.map(String).join(" ")); };
+    const slow = fixture([encoder.encode(delivery + progress + reasoning + text + billing + done)]);
+    await slow.response.text();
+  } finally {
+    console.info = log;
+    if (oldTimingFlag === undefined) delete process.env.LLM_CHAT_PERFORMANCE_LOG;
+    else process.env.LLM_CHAT_PERFORMANCE_LOG = oldTimingFlag;
+  }
+  assert.equal(logged.length, 1);
+  assert.match(logged[0], /"delivery":"live"/u);
+  assert.match(logged[0], /"firstAnswerMs":\d+/u);
+  assert.match(logged[0], /"firstReasoningMs":\d+/u);
+  assert.doesNotMatch(logged[0], /private reasoning|你好/u);
+  checks.push("one content-free stream timing log per diagnostic request");
+
   const brokenEvents: OperationPerformanceEvent[] = [];
   const brokenTrace = createOperationPerformanceTrace({ domain: "chat", operation: "llm.chat_request", route: "/api/llm" }, e => { brokenEvents.push(e); });
   const broken = observeLlmPerformanceResponse(new Response(new ReadableStream({ start(c) { c.error(new Error("fixture disconnected")); } }), { headers: { "content-type": "text/event-stream" } }), brokenTrace);

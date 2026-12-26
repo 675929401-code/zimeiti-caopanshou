@@ -1,25 +1,33 @@
+import {videoFailureNotice} from '../../lib/video-submission-diagnostics';
+import {checkoutUnresolved} from './checkout-receipt';
+import {memberModelTitle} from '../shared/video-picker-catalog';
 import {commerceUnitRate} from './main-site-model-pricing';
 import {get,put,list,db,transaction,claim} from './store';
 import {assertCanvasExecutionAllowed} from './canvas-import-review';
-import {createJob,runJob,refreshJob,job,type JobInternalContext} from './jobs';
+import {createJob,runJob,refreshJob,retrySave,job,validateCanvasJob,type JobInternalContext} from './jobs';
 import {readAsset} from './assets';
 import {IMAGE_SKILLS} from '../components/commerce-agent/catalog';
 import {selectDependencies,nodeFingerprints} from './workflow-selection';
 import {graphOrder,executionEdges} from '../shared/canvas-schema';
-import {verifyWorkflowRoles,workflowInput,canvasJobInput} from './workflow-inputs';
+import {verifyWorkflowRoles,workflowInput,canvasJobInput,canvasQuoteInput} from './workflow-inputs';
 import {verifyPlanAssetBytes,type AgentPlanExecution} from './agent-plan-compiler';
-import {selectedModel} from './models';
+import {selectedModel,type Model} from './models';
+import {checkVideoQuoteFunding} from './video-quote-funding';
+import {isWanInputMetered,withVerifiedSourceSeconds} from './video-source-billing';
+import {resolveCommerceVideoDurationPlan} from '../shared/video-generation-capabilities';
 import {resolveOperation} from './operation-routing';
-import {billingQuantity,fixedQuoteUnit,quoteCost,quotePrice,chargeAggregateQuoteAtConfirm,refundAggregateQuoteBeforeDispatch,releaseAggregateUnallocatedLines,type CommerceAggregateBillingLine} from './billing';
+import {billingQuantity,fixedQuoteUnit,quoteCost,quotePrice,getAggregateBillingState,chargeAggregateQuoteAtConfirm,refundAggregateQuoteBeforeDispatch,releaseAggregateUnallocatedLines,type CommerceAggregateBillingLine} from './billing';
 import {createHash} from 'node:crypto';
 import {assertPublishedCommercePaidJobsReady,currentPublishedCommerceConfiguration,primePublishedCommerceConfiguration,stableJson} from './configuration-platform';
 import {readMaterializedCanvasCertification} from './discovery-canvas-certification';
 import {requireCommerceModelAcceptance} from './model-acceptance';
+import {fixedAssistModel,fixedCanvasTextRoute} from './fixed-assist-model';
+import {commerceVideoBillingIssue,assertStandardVideoModelReady,usesStandardVideoModelCatalog} from './prequote-model-selection';
 import {assertCuratedMainCatalogExecutionReady,usesCuratedMainCatalogDirectExecution} from './commerce-curated-model-profiles';
 type Node={id:string;data:{label:string;kind:'text'|'image'|'video'|'audio';prompt:string;modelId?:string;skillId?:string;mode?:string;assetIds?:string[];resolution?:string;aspectRatio?:string;duration?:number;outputFormat?:string;generateAudio?:boolean;}};
 type Edge={source:string;target:string;data?:{role?:string;edgeType?:'instruction'|'reference'|'derived'}};
 type Output={text:string;assets:{id:string;slot:string}[];};
-type CanvasStepBillingSnapshot={nodeId:string;label:string;kind:'agent'|'image'|'video';operationId:string;modelId:string;modelName:string;modelConfigHash:string;billingUnit:'per_use'|'output_second';quantity:number;unitCost:number;estimatedTotalCost:number;unitPrice:number;payableTotal:number};
+type CanvasStepBillingSnapshot={sourceBillingSeconds?:number;referenceCount?:number;pendingReferenceCount?:number;nodeId:string;label:string;kind:'agent'|'image'|'video';operationId:string;modelId:string;modelName:string;modelConfigHash:string;billingUnit:'per_use'|'output_second';quantity:number;unitCost:number;estimatedTotalCost:number;unitPrice:number;payableTotal:number};
 type CanvasQuoteExecution={quoteId:string;quoteFingerprint:string;clientRequestId:string;releaseId?:string;releaseVersion?:number;manifestSha256?:string;steps:Record<string,CanvasStepBillingSnapshot>};
 type MaterializedSnapshotExecution={sourceSha256:string;graphSha256:string;billingMode:'zero-cost-owned-assets'};
 type CanvasWorkflowQuote={version:1;id:string;owner:string;canvasId:string;selected?:string[];graphFingerprint:string;executionMode:'generation'|'materialized-snapshot';materializedSnapshot?:MaterializedSnapshotExecution;createdAt:number;expiresAt:number;currency:'CNY';estimatedTotalCost:number;payableTotal:number;profitAmount:number;releaseId?:string;releaseVersion?:number;manifestSha256?:string;status:'quoted'|'consumed'|'expired';items:CanvasStepBillingSnapshot[];clientRequestId?:string;workflowId?:string};
@@ -33,22 +41,110 @@ type AggregateStepBillingSnapshot=Pick<CanvasStepBillingSnapshot,'nodeId'|'kind'
 function aggregateLine(snapshot:AggregateStepBillingSnapshot):CommerceAggregateBillingLine{return {key:snapshot.nodeId,kind:snapshot.kind,modelId:snapshot.modelId,modelConfigHash:snapshot.modelConfigHash,billingUnit:snapshot.billingUnit,quantity:snapshot.quantity,estimatedTotalCost:snapshot.estimatedTotalCost,payableTotal:snapshot.payableTotal};}
 function aggregateJobContext(quoteId:string,quoteFingerprint:string,clientRequestId:string,nodeId:string,snapshot:AggregateStepBillingSnapshot,release?:{releaseId?:string;releaseVersion?:number;manifestSha256?:string}):JobInternalContext{return {aggregateBilling:{quoteId,quoteFingerprint,clientRequestId,nodeId,item:aggregateLine(snapshot),...(release?.releaseId?{releaseId:release.releaseId,releaseVersion:release.releaseVersion,manifestSha256:release.manifestSha256}:{})}};}
 export function workflows(owner:string){return list<Workflow>('workflows',owner);}
-export function publicWorkflow(value:Workflow){const {owner:_,agentPlanExecution:__,canvasQuoteExecution:___,materializedSnapshotExecution:____,...rest}=value;return {...rest,steps:Object.fromEntries(Object.entries(rest.steps).map(([id,{billingAttempt:_____,billingRelease:______,...step}])=>[id,step])),nodes:rest.nodes.map((node)=>node.data.kind==='video'?node:{...node,data:Object.fromEntries(Object.entries(node.data).filter(([key])=>key!=='modelId')) as Node['data']})};}
-async function verifyPlanBillingSnapshot(node:Node,input:ReturnType<typeof canvasJobInput>,execution:AgentPlanExecution,planStep:NonNullable<AgentPlanExecution['steps'][string]>){
+// A saved run may predate the current UI. Translate at the public boundary
+// so recovery works without rewriting old jobs, invoices or provider evidence.
+function workflowNotice(value:Workflow){
+ if(value.status!=='blocked')return value.error;
+ const entry=Object.entries(value.steps).find(([,s])=>['unknown','save_failed','failed'].includes(s.status));
+ const label=value.nodes.find(n=>n.id===entry?.[0])?.data.label||'当前步骤';
+ const raw=value.error||'';
+ const message=(reason:string)=>label+'：'+reason;
+ const recheck=value.agentPlanExecution?'重新核对原任务':'核对原任务并继续';
+ if(entry?.[1].status==='save_failed')return message('已有生成结果，保存未完成。请选择“重试保存原结果并继续”，无需重新生成。');
+ if(entry?.[1].status==='unknown'||/VIDEO_SUBMISSION_UNCONFIRMED|PROVIDER_RESULT_UNCONFIRMED|VIDEO_PROVIDER_POLL_UNCONFIRMED/u.test(raw)){
+  if(/VIDEO_TOKEN_BILLING_REVIEW|费用超出本次上限|实际费用需要核对/u.test(raw))
+   return message('视频已生成，实际费用仍需核对。请保留原任务，不要重新提交。');
+  const reason=/VIDEO_SUBMISSION_UNCONFIRMED/u.test(raw)?'尚未确认视频请求是否已受理':
+   /VIDEO_PROVIDER_POLL_UNCONFIRMED/u.test(raw)?'暂时查不到视频处理进度':'暂时无法确认生成结果';
+  return message(reason+'，后续步骤已暂停。请点“'+recheck+'”，不要重复生成。');
+ }
+ if(entry?.[1].status==='failed'){
+  const code=raw.match(/\bVIDEO_(?:SUBMISSION_REJECTED_[A-Z]+|PROVIDER_FAILED)\b/u)?.[0];
+  const reason=videoFailureNotice(code)||'本次生成失败。';
+  return message(reason+'后续步骤已暂停。请先获取失败步骤的新报价，确认后再重试。');
+ }
+ // Keep useful local guidance while suppressing raw codes and diagnostics.
+ if(!raw||!/[\u3400-\u9fff]/u.test(raw)||/[A-Z]{2,}_|https?:|Bearer\s|[A-Za-z0-9_-]{30,}/iu.test(raw))
+  return '画布执行已暂停。请先核对原任务，确认处理状态后再继续。';
+ return raw;
+}
+export function publicWorkflow(value:Workflow){const {owner:_,agentPlanExecution:__,canvasQuoteExecution:___,materializedSnapshotExecution:____,...rest}=value;return {...rest,error:workflowNotice(value),steps:Object.fromEntries(Object.entries(rest.steps).map(([id,{billingAttempt:_____,billingRelease:______,...step}])=>[id,step])),nodes:rest.nodes.map((node)=>node.data.kind==='video'?node:{...node,data:Object.fromEntries(Object.entries(node.data).filter(([key])=>key!=='modelId')) as Node['data']})};}
+type WorkflowPricingInput = ReturnType<typeof canvasJobInput> & { sourceBillingSeconds?:number };
+type WorkflowPricingAsset = {id:string;type:string;owner?:string;sha256?:string};
+async function pricedWorkflowInput(owner:string,input:WorkflowPricingInput,model:Model,projected?:readonly WorkflowPricingAsset[]):Promise<WorkflowPricingInput>{
+ if(input.kind!=='video'||!isWanInputMetered(model))return input;
+ const assets=projected??input.references.map(ref=>{
+  const asset=readAsset(ref.id,owner);
+  if(!asset)throw Error('源素材已删除或不可用，请重新选择并报价');
+  return asset;
+ });
+ // Canvas preflight uses id/type placeholders for unfinished upstream nodes.
+ // Never estimate their length from the requested output or charge before probing.
+ if(assets.some(a=>a.type.startsWith('video/')&&!a.owner&&!a.sha256))throw Error('请先单独生成上游视频，再选择当前节点重新报价。源视频的实际时长会计入费用。');
+ const measured=await withVerifiedSourceSeconds(input,model,assets);
+ if(measured.sourceBillingSeconds!==undefined)resolveCommerceVideoDurationPlan(model.capabilities,input.duration,{allowRolling:false});
+ return measured;
+}
+
+async function restoreBilledSource(owner:string,input:WorkflowPricingInput,model:Model,snapshot:{quantity:number;sourceBillingSeconds?:number}){
+ // An already confirmed legacy line has no source charge. Keep its original quantity.
+ if(snapshot.sourceBillingSeconds===undefined)return;
+ const verified=await pricedWorkflowInput(owner,input,model);
+ if(verified.sourceBillingSeconds!==snapshot.sourceBillingSeconds)throw Error('源视频时长已变化，请重新报价');
+ input.sourceBillingSeconds=verified.sourceBillingSeconds;
+}
+
+async function verifyPlanBillingSnapshot(owner:string,node:Node,input:WorkflowPricingInput,execution:AgentPlanExecution,planStep:NonNullable<AgentPlanExecution['steps'][string]>){
  const snapshot=planStep.billingSnapshot;if(!execution.quoteId||!execution.quoteFingerprint||!execution.clientRequestId||!snapshot)throw Error('执行计划缺少已确认的服务端报价快照');
  const route=resolveOperation(input),model=await selectedModel(input.kind,route.modelId);
  if(route.id!==snapshot.operationId||route.modelId!==snapshot.modelId||node.data.modelId!==snapshot.modelId||model.configHash!==snapshot.modelConfigHash||model.billingUnit!==snapshot.billingUnit||commerceUnitRate(input,model,'sale')!==snapshot.unitPrice||commerceUnitRate(input,model,'cost')!==snapshot.unitCost)throw Error('执行计划对应的模型配置或价格已经变化，请重新报价');
+ await restoreBilledSource(owner,input,model,snapshot);
  if(billingQuantity(input,model)!==snapshot.quantity||quoteCost(input,model)!==snapshot.estimatedTotalCost||quotePrice(input,model)!==snapshot.payableTotal)throw Error('执行计划计费数量已经变化，请重新报价');
 }
-async function verifyCanvasBillingSnapshot(input:ReturnType<typeof canvasJobInput>,execution:CanvasQuoteExecution,snapshot:CanvasStepBillingSnapshot){
- const route=resolveOperation(input),model=await selectedModel(input.kind,route.modelId);
- if(route.id!==snapshot.operationId||route.modelId!==snapshot.modelId||model.configHash!==snapshot.modelConfigHash||model.billingUnit!==snapshot.billingUnit||commerceUnitRate(input,model,'sale')!==snapshot.unitPrice||commerceUnitRate(input,model,'cost')!==snapshot.unitCost)throw Error(`“${snapshot.label}”的模型配置或价格已经变化，请重新报价`);
+function canvasOperation(input:ReturnType<typeof canvasJobInput>){
+ const route=resolveOperation(input);
+ if(input.kind==='image'&&input.modelId&&route.modelId!==input.modelId){
+  throw Error('画布所选图片模型已不可用，请重新选择后再报价');
+ }
+ return route;
+}
+async function verifyCanvasModel(route:ReturnType<typeof resolveOperation>,model:Awaited<ReturnType<typeof selectedModel>>,existingOrder=false){
+ const billingIssue=commerceVideoBillingIssue(model);
+ if(!existingOrder&&billingIssue)throw Error(billingIssue);
+ if(fixedCanvasTextRoute(route)){
+  if(!currentPublishedCommerceConfiguration()||!fixedAssistModel(model))throw Error('画布文本模型与已发布的固定绑定不一致，请刷新后重试');
+  await requireCommerceModelAcceptance(model);
+  return true;
+ }
+ // Match the standard video quote path only for a selectable, explicitly
+ // selected video.generate model. Default/fixed video still needs acceptance.
+ if(route.selection==='user-selection'&&usesStandardVideoModelCatalog(route)){
+  assertStandardVideoModelReady(model,existingOrder);
+  return true;
+ }
+ const direct=usesCuratedMainCatalogDirectExecution(model.kind);
+ if(direct)assertCuratedMainCatalogExecutionReady(model);
+ return direct;
+}
+async function verifyCanvasBillingSnapshot(owner:string,input:WorkflowPricingInput,execution:CanvasQuoteExecution,snapshot:CanvasStepBillingSnapshot){
+ const route=canvasOperation(input),model=await selectedModel(input.kind,route.modelId);
+ await verifyCanvasModel(route,model,true);
+ await restoreBilledSource(owner,input,model,snapshot);
+ if(route.id!==snapshot.operationId||model.id!==snapshot.modelId||model.configHash!==snapshot.modelConfigHash||model.billingUnit!==snapshot.billingUnit||commerceUnitRate(input,model,'sale')!==snapshot.unitPrice||commerceUnitRate(input,model,'cost')!==snapshot.unitCost)throw Error(`“${snapshot.label}”的模型配置或价格已经变化，请重新报价`);
  if(billingQuantity(input,model)!==snapshot.quantity||quoteCost(input,model)!==snapshot.estimatedTotalCost||quotePrice(input,model)!==snapshot.payableTotal)throw Error(`“${snapshot.label}”的计费数量已经变化，请重新报价`);
  if(!execution.quoteId||!execution.quoteFingerprint||!execution.clientRequestId)throw Error('画布执行缺少已确认的父报价快照');
 }
-async function verifyRetryBillingSnapshot(input:ReturnType<typeof canvasJobInput>,attempt:WorkflowRetryBillingAttempt){
+async function verifyRetryBillingSnapshot(owner:string,input:WorkflowPricingInput,attempt:WorkflowRetryBillingAttempt){
  const execution:CanvasQuoteExecution={quoteId:attempt.quoteId,quoteFingerprint:attempt.quoteFingerprint,clientRequestId:attempt.clientRequestId,...(attempt.releaseId?{releaseId:attempt.releaseId,releaseVersion:attempt.releaseVersion,manifestSha256:attempt.manifestSha256}:{}),steps:{[attempt.snapshot.nodeId]:attempt.snapshot}};
- await verifyCanvasBillingSnapshot(input,execution,attempt.snapshot);
+ await verifyCanvasBillingSnapshot(owner,input,execution,attempt.snapshot);
+}
+// A long-lived account may have more than 500 runs across all canvases.
+// Scope the lookup before ordering or limiting it, including in recovery.
+export function latestCanvasWorkflow(owner:string,canvasId:string):Workflow|undefined{
+ const row=db().prepare(`SELECT value FROM records WHERE bucket='workflows' AND owner=?
+   AND json_extract(value,'$.canvasId')=?
+   ORDER BY json_extract(value,'$.createdAt') DESC,updated DESC,id DESC LIMIT 1`).get(owner,canvasId);
+ return row?JSON.parse(String(row.value)):undefined;
 }
 function canvasWorkflowHistory(owner:string,canvasId:string):Workflow[]{return db().prepare("SELECT value FROM records WHERE bucket='workflows' AND owner=? AND json_extract(value,'$.canvasId')=? ORDER BY updated DESC").all(owner,canvasId).map(row=>JSON.parse(String(row.value)));}
 function verifyPreviousWorkflowTerminals(owner:string,history:Workflow[]){
@@ -75,17 +171,46 @@ function prepareWorkflow(owner:string,canvasId:string,selected?:string[]){
  const graphFingerprint=createHash('sha256').update(stableJson({canvasId,title:canvas.title,nodes,edges,selection,fingerprints,reused:Object.entries(steps).filter(([,step])=>step.reused).map(([id])=>id).sort()})).digest('hex');
  return {canvas,history,nodes,edges,selection,fingerprints,steps,graphFingerprint};
 }
-function publicCanvasQuote(value:CanvasWorkflowQuote){return {id:value.id,canvasId:value.canvasId,graphFingerprint:value.graphFingerprint,executionMode:value.executionMode,currency:value.currency,payableTotal:value.payableTotal,releaseVersion:value.releaseVersion,expiresAt:value.expiresAt,status:value.status,items:value.items.map(item=>({nodeId:item.nodeId,label:item.label,kind:item.kind,model:{...(item.kind==='video'?{id:item.modelId}:{}),displayName:item.modelName},billingUnit:item.billingUnit,quantity:item.quantity,payableTotal:item.payableTotal}))};}
+function publicCanvasQuote(value:CanvasWorkflowQuote){return {id:value.id,canvasId:value.canvasId,graphFingerprint:value.graphFingerprint,executionMode:value.executionMode,currency:value.currency,payableTotal:value.payableTotal,releaseVersion:value.releaseVersion,expiresAt:value.expiresAt,status:value.status,items:value.items.map(item=>({nodeId:item.nodeId,referenceCount:item.referenceCount,pendingReferenceCount:item.pendingReferenceCount,label:item.label,kind:item.kind,model:{...(item.kind==='video'?{id:item.modelId}:{}),displayName:memberModelTitle(item.modelName)},billingUnit:item.billingUnit,quantity:item.quantity,payableTotal:item.payableTotal}))};}
+// Funding is advisory until checkout. Recheck the verified line totals at
+// first confirmation, but never interfere with recovery of an existing debit.
+function canvasVideoFunding(){
+ const lines=new Map<string,{model:Model;costUnits:number}>();
+ return {
+  add(model:Model,cost:number){
+   if(model.kind!=='video'||model.source!=='main'||!isWanInputMetered(model)||cost<=0)return;
+   // Catalog rows can omit protocol. Other providers sharing a Wan SKU
+   // must not inherit the ToAPIs account check.
+   if(model.protocol?model.protocol!=='toapis_video':model.provider!=='toapis'&&!model.internalModelId?.startsWith('toapis-'))return;
+   const key=model.id+':'+model.configHash;
+   lines.set(key,{model,costUnits:(lines.get(key)?.costUnits??0)+Math.round(cost*10000)});
+  },
+  async check(quote?:Pick<CanvasWorkflowQuote,'id'|'owner'|'expiresAt'>){
+   const replay=()=>quote&&getAggregateBillingState(quote.owner,quote.id);
+   if(!lines.size||replay())return;
+   try{
+    await Promise.all([...lines.values()].map(({model,costUnits})=>checkVideoQuoteFunding(model,costUnits/10000)));
+    if(quote&&quote.expiresAt<Date.now())throw Error('画布报价已过期，请重新报价');
+   }catch(error){
+    // Another confirmation can have committed a wallet intent during the probe.
+    if(!replay())throw error;
+   }
+  }
+ };
+}
+
 export async function quoteCanvasWorkflow(owner:string,canvasId:string,selected?:string[]){
  const materialized=readMaterializedCanvasCertification(owner,canvasId);
  if(workflows(owner).filter(r=>['running','waiting'].includes(r.status)).length>=2)throw Error('已有两份画布正在运行');
  const prepared=prepareWorkflow(owner,canvasId,selected);
- const needsPublishedVideo=!materialized&&prepared.nodes.some(node=>!prepared.steps[node.id].reused&&node.data.mode!=='input'&&node.data.kind==='video');
- if(!materialized)await primePublishedCommerceConfiguration({required:needsPublishedVideo&&process.env.SHARED_CONFIGURATION_ENABLED==='1'});
- if(needsPublishedVideo)assertPublishedCommercePaidJobsReady();
- const published=needsPublishedVideo?currentPublishedCommerceConfiguration():undefined,certification=materialized&&readMaterializedCanvasCertification(owner,canvasId),items:CanvasStepBillingSnapshot[]=[];
- for(const node of prepared.nodes){const step=prepared.steps[node.id];if(step.reused||node.data.mode==='input'||node.data.kind==='text'&&node.data.mode!=='generate')continue;if(node.data.kind==='audio')throw Error('音频生成模型尚未配置');const draft=canvasJobInput(node,{prompt:node.data.prompt,references:[]});const route=resolveOperation(draft),model=await selectedModel(draft.kind,route.modelId),catalogDirect=usesCuratedMainCatalogDirectExecution(draft.kind);if(catalogDirect)assertCuratedMainCatalogExecutionReady(model);if(!model.configHash)throw Error(`“${node.data.label}”的模型配置哈希缺失，已停止报价`);if(published&&!catalogDirect)await requireCommerceModelAcceptance(model,`“${node.data.label}”使用的模型`);const input={...draft,modelId:route.modelId},quantity=billingQuantity(input,model),estimatedTotalCost=quoteCost(input,model),payableTotal=quotePrice(input,model);if(payableTotal<estimatedTotalCost)throw Error(`“${node.data.label}”的模型售价低于成本`);if(payableTotal===0&&model.capabilities.explicitlyFree!==true)throw Error(`“${node.data.label}”的 0 元模型没有明确标记免费`);items.push({nodeId:node.id,label:node.data.label,kind:input.kind,operationId:route.id,modelId:model.id,modelName:model.displayName,modelConfigHash:model.configHash,billingUnit:fixedQuoteUnit(model),quantity,unitCost:commerceUnitRate(input,model,'cost'),estimatedTotalCost,unitPrice:commerceUnitRate(input,model,'sale'),payableTotal});}
+ const needsPublishedRoute=!materialized&&prepared.nodes.some(node=>!prepared.steps[node.id].reused&&node.data.mode!=='input'&&(node.data.kind==='video'||node.data.kind==='text'&&node.data.mode==='generate'));
+ if(!materialized)await primePublishedCommerceConfiguration({required:needsPublishedRoute&&process.env.SHARED_CONFIGURATION_ENABLED==='1'});
+ if(needsPublishedRoute)assertPublishedCommercePaidJobsReady();
+ const published=needsPublishedRoute?currentPublishedCommerceConfiguration():undefined,certification=materialized&&readMaterializedCanvasCertification(owner,canvasId),items:CanvasStepBillingSnapshot[]=[];
+ const verifiedAssets=new Set<string>(),funding=canvasVideoFunding();
+ for(const node of prepared.nodes){const step=prepared.steps[node.id];if(step.reused||node.data.mode==='input'||node.data.kind==='text'&&node.data.mode!=='generate')continue;if(node.data.kind==='audio')throw Error('音频生成模型尚未配置');const {draft,assets,referenceCount,pendingReferenceCount}=await canvasQuoteInput(owner,node,prepared.nodes,prepared.edges,prepared.steps,verifiedAssets);const route=canvasOperation(draft),model=await selectedModel(draft.kind,route.modelId),catalogDirect=await verifyCanvasModel(route,model);validateCanvasJob({...draft,modelId:route.modelId,requestId:step.requestId},model,assets,route.id);if(!model.configHash)throw Error(`“${node.data.label}”的模型配置哈希缺失，已停止报价`);if(published&&!catalogDirect)await requireCommerceModelAcceptance(model,`“${node.data.label}”使用的模型`);const input=await pricedWorkflowInput(owner,{...draft,modelId:route.modelId},model,assets),quantity=billingQuantity(input,model),estimatedTotalCost=quoteCost(input,model),payableTotal=quotePrice(input,model);if(payableTotal<estimatedTotalCost)throw Error(`“${node.data.label}”的模型售价低于成本`);if(payableTotal===0&&model.capabilities.explicitlyFree!==true)throw Error(`“${node.data.label}”的 0 元模型没有明确标记免费`);funding.add(model,estimatedTotalCost);items.push({nodeId:node.id,...(input.sourceBillingSeconds!==undefined?{sourceBillingSeconds:input.sourceBillingSeconds}:{}),referenceCount,pendingReferenceCount,label:node.data.label,kind:input.kind,operationId:route.id,modelId:model.id,modelName:memberModelTitle(model.displayName,model.modelName),modelConfigHash:model.configHash,billingUnit:fixedQuoteUnit(model),quantity,unitCost:commerceUnitRate(input,model,'cost'),estimatedTotalCost,unitPrice:commerceUnitRate(input,model,'sale'),payableTotal});}
  if(!items.length&&!certification)throw Error('所选范围没有需要调用模型的节点');
+ if(!certification)await funding.check();
  const now=Date.now(),estimatedTotalCost=Math.round(items.reduce((sum,item)=>sum+item.estimatedTotalCost,0)*10000)/10000,payableTotal=Math.round(items.reduce((sum,item)=>sum+item.payableTotal,0)*10000)/10000;
  const value:CanvasWorkflowQuote={version:1,id:crypto.randomUUID(),owner,canvasId,selected:prepared.selection,graphFingerprint:prepared.graphFingerprint,executionMode:certification?'materialized-snapshot':'generation',...(certification?{materializedSnapshot:{sourceSha256:certification.sourceSha256,graphSha256:certification.graphSha256,billingMode:certification.billingMode}}:{}),createdAt:now,expiresAt:now+600000,currency:'CNY',estimatedTotalCost,payableTotal,profitAmount:Math.round((payableTotal-estimatedTotalCost)*10000)/10000,...(published&&!certification?{releaseId:published.releaseId,releaseVersion:published.releaseVersion,manifestSha256:published.manifestSha256}:{}),status:'quoted',items};
  put('canvas-workflow-quotes',value.id,owner,value);return publicCanvasQuote(value);
@@ -95,17 +220,19 @@ export async function confirmCanvasWorkflow(owner:string,quoteId:string,clientRe
  const quote=get<CanvasWorkflowQuote>('canvas-workflow-quotes',quoteId,owner);if(!quote)throw Error('画布报价不存在或不属于当前账号');if(quote.graphFingerprint!==graphFingerprint)throw Error('画布报价指纹不一致');
  if(quote.workflowId){if(quote.clientRequestId!==clientRequestId)throw Error('该画布报价已由另一客户端请求确认');const previous=get<Workflow>('workflows',quote.workflowId,owner);if(!previous)throw Error('画布报价已确认但执行记录待对账');return previous;}
  if(quote.expiresAt<Date.now()){put('canvas-workflow-quotes',quote.id,owner,{...quote,status:'expired'});throw Error('画布报价已过期，请重新报价');}
- const needsPublishedVideo=quote.executionMode!=='materialized-snapshot'&&quote.items.some(item=>item.kind==='video');
- if(quote.executionMode!=='materialized-snapshot')await primePublishedCommerceConfiguration({force:Boolean(quote.releaseId),required:needsPublishedVideo&&process.env.SHARED_CONFIGURATION_ENABLED==='1'});
- if(needsPublishedVideo)assertPublishedCommercePaidJobsReady();
+ const needsPublishedRoute=quote.executionMode!=='materialized-snapshot'&&quote.items.some(item=>item.kind==='video'||item.kind==='agent');
+ if(quote.executionMode!=='materialized-snapshot')await primePublishedCommerceConfiguration({force:Boolean(quote.releaseId),required:needsPublishedRoute&&process.env.SHARED_CONFIGURATION_ENABLED==='1'});
+ if(needsPublishedRoute)assertPublishedCommercePaidJobsReady();
  const prepared=prepareWorkflow(owner,quote.canvasId,quote.selected);if(prepared.graphFingerprint!==quote.graphFingerprint)throw Error('画布或所选节点已变化，请重新报价');
- const published=needsPublishedVideo?currentPublishedCommerceConfiguration():undefined;if(quote.releaseId&&(!published||published.releaseId!==quote.releaseId||published.releaseVersion!==quote.releaseVersion||published.manifestSha256!==quote.manifestSha256))throw Error('画布报价对应的配置版本已经变化，请重新报价');
+ const published=needsPublishedRoute?currentPublishedCommerceConfiguration():undefined;if(quote.releaseId&&(!published||published.releaseId!==quote.releaseId||published.releaseVersion!==quote.releaseVersion||published.manifestSha256!==quote.manifestSha256))throw Error('画布报价对应的配置版本已经变化，请重新报价');
  const chargeNodes=prepared.nodes.filter(node=>!prepared.steps[node.id].reused&&node.data.mode!=='input'&&!(node.data.kind==='text'&&node.data.mode!=='generate'));
  if(chargeNodes.length!==quote.items.length||chargeNodes.some(node=>!quote.items.some(item=>item.nodeId===node.id)))throw Error('画布执行节点与报价不一致');
  const certification=quote.executionMode==='materialized-snapshot'?readMaterializedCanvasCertification(owner,quote.canvasId):undefined;
  if(quote.executionMode==='materialized-snapshot'&&(!quote.materializedSnapshot||!certification||certification.sourceSha256!==quote.materializedSnapshot.sourceSha256||certification.graphSha256!==quote.materializedSnapshot.graphSha256||certification.billingMode!==quote.materializedSnapshot.billingMode||quote.items.length||chargeNodes.length||quote.payableTotal!==0||quote.estimatedTotalCost!==0))throw Error('素材快照认证已经变化，请重新报价');
- if(quote.executionMode!=='materialized-snapshot')for(const item of quote.items){const node=prepared.nodes.find(value=>value.id===item.nodeId)!;const draft=canvasJobInput(node,{prompt:node.data.prompt,references:[]}),route=resolveOperation(draft),model=await selectedModel(draft.kind,route.modelId),input={...draft,modelId:route.modelId};if(usesCuratedMainCatalogDirectExecution(draft.kind))assertCuratedMainCatalogExecutionReady(model);if(route.id!==item.operationId||model.id!==item.modelId||model.configHash!==item.modelConfigHash||model.billingUnit!==item.billingUnit||commerceUnitRate(input,model,'cost')!==item.unitCost||commerceUnitRate(input,model,'sale')!==item.unitPrice||billingQuantity(input,model)!==item.quantity||quoteCost(input,model)!==item.estimatedTotalCost||quotePrice(input,model)!==item.payableTotal)throw Error(`“${item.label}”的模型、能力或价格已经变化，请重新报价`);}
- if(quote.executionMode!=='materialized-snapshot')await chargeAggregateQuoteAtConfirm({id:quote.id,owner:quote.owner,payableTotal:quote.payableTotal,estimatedTotalCost:quote.estimatedTotalCost,items:quote.items.map(item=>({key:item.nodeId,kind:item.kind,modelId:item.modelId,modelConfigHash:item.modelConfigHash,billingUnit:item.billingUnit,quantity:item.quantity,estimatedTotalCost:item.estimatedTotalCost,payableTotal:item.payableTotal}))},`带货Agent 画布执行 · ${quote.items.length} 个生成节点`);
+ const verifiedAssets=new Set<string>(),funding=canvasVideoFunding();
+ if(quote.executionMode!=='materialized-snapshot')for(const item of quote.items){const node=prepared.nodes.find(value=>value.id===item.nodeId)!;const {draft,assets,referenceCount,pendingReferenceCount}=await canvasQuoteInput(owner,node,prepared.nodes,prepared.edges,prepared.steps,verifiedAssets);if(referenceCount!==(item.referenceCount??0)||pendingReferenceCount!==(item.pendingReferenceCount??0))throw Error('画布参考素材已变化，请重新报价');const route=canvasOperation(draft),model=await selectedModel(draft.kind,route.modelId);await verifyCanvasModel(route,model);const input=await pricedWorkflowInput(owner,{...draft,modelId:route.modelId},model,assets);if(input.sourceBillingSeconds!==item.sourceBillingSeconds)throw Error('源视频计费时长已变化，请重新报价');validateCanvasJob({...input,requestId:prepared.steps[node.id].requestId},model,assets,route.id);if(route.id!==item.operationId||model.id!==item.modelId||model.configHash!==item.modelConfigHash||model.billingUnit!==item.billingUnit||commerceUnitRate(input,model,'cost')!==item.unitCost||commerceUnitRate(input,model,'sale')!==item.unitPrice||billingQuantity(input,model)!==item.quantity||quoteCost(input,model)!==item.estimatedTotalCost||quotePrice(input,model)!==item.payableTotal)throw Error(`“${item.label}”的模型、能力或价格已经变化，请重新报价`);funding.add(model,item.estimatedTotalCost);}
+ if(quote.executionMode!=='materialized-snapshot')await funding.check(quote);
+ if(quote.executionMode!=='materialized-snapshot')await chargeAggregateQuoteAtConfirm({id:quote.id,owner:quote.owner,payableTotal:quote.payableTotal,estimatedTotalCost:quote.estimatedTotalCost,items:quote.items.map(item=>({key:item.nodeId,kind:item.kind,modelId:item.modelId,modelConfigHash:item.modelConfigHash,billingUnit:item.billingUnit,quantity:item.quantity,estimatedTotalCost:item.estimatedTotalCost,payableTotal:item.payableTotal}))},`带货Agent 画布执行 · ${quote.items.length} 个生成节点`,'on_delivery');
  try{return transaction(()=>{const current=get<CanvasWorkflowQuote>('canvas-workflow-quotes',quote.id,owner)!;if(current.workflowId){if(current.clientRequestId!==clientRequestId)throw Error('该画布报价已由另一客户端请求确认');const previous=get<Workflow>('workflows',current.workflowId,owner);if(!previous)throw Error('画布执行记录待对账');return previous;}const confirmation=claim(`${owner}:canvas-workflow-quote:${quote.id}`,quote.graphFingerprint,clientRequestId);if(!confirmation.created&&confirmation.id!==clientRequestId)throw Error('该画布报价已由另一客户端请求确认');const execution:CanvasQuoteExecution|undefined=quote.executionMode==='materialized-snapshot'?undefined:{quoteId:quote.id,quoteFingerprint:quote.graphFingerprint,clientRequestId,...(quote.releaseId?{releaseId:quote.releaseId,releaseVersion:quote.releaseVersion,manifestSha256:quote.manifestSha256}:{}),steps:Object.fromEntries(quote.items.map(item=>[item.nodeId,item]))};const workflow=createWorkflowInTransaction(owner,quote.canvasId,quote.selected,undefined,execution,quote.materializedSnapshot);put('canvas-workflow-quotes',quote.id,owner,{...current,status:'consumed',clientRequestId,workflowId:workflow.id});return workflow;});}catch(error){const currentQuote=get<CanvasWorkflowQuote>('canvas-workflow-quotes',quote.id,owner);if(quote.executionMode!=='materialized-snapshot'&&!currentQuote?.workflowId)await refundAggregateQuoteBeforeDispatch(owner,quote.id);throw error;}
 }
 
@@ -119,13 +246,18 @@ function retryWorkflowFingerprint(value:Workflow,items:WorkflowRetryItem[],publi
 }
 
 function publicWorkflowRetryQuote(value:WorkflowRetryQuote){
- return {schema:value.schema,id:value.id,workflowId:value.workflowId,workflowFingerprint:value.workflowFingerprint,currency:value.currency,payableTotal:value.payableTotal,releaseVersion:value.releaseVersion,expiresAt:value.expiresAt,status:value.status,items:value.items.map(item=>({nodeId:item.nodeId,label:item.label,kind:item.kind,retryReason:item.retryReason,model:{...(item.kind==='video'?{id:item.modelId}:{}),displayName:item.modelName},billingUnit:item.billingUnit,quantity:item.quantity,payableTotal:item.payableTotal}))};
+ return {schema:value.schema,id:value.id,workflowId:value.workflowId,workflowFingerprint:value.workflowFingerprint,currency:value.currency,payableTotal:value.payableTotal,releaseVersion:value.releaseVersion,expiresAt:value.expiresAt,status:value.status,items:value.items.map(item=>({nodeId:item.nodeId,label:item.label,kind:item.kind,retryReason:item.retryReason,model:{...(item.kind==='video'?{id:item.modelId}:{}),displayName:memberModelTitle(item.modelName)},billingUnit:item.billingUnit,quantity:item.quantity,payableTotal:item.payableTotal}))};
 }
 
 async function prepareWorkflowRetry(owner:string,id:string,refresh:boolean){
  const initial=get<Workflow>('workflows',id,owner);if(!initial)throw Error('执行记录不存在');assertCanvasExecutionAllowed(owner,initial.canvasId,initial.nodes);
  if(initial.status!=='blocked')throw Error('只有被明确阻断的执行记录可以为失败节点重新报价');
- if(refresh)for(const step of Object.values(initial.steps))if(step.jobId&&step.status!=='succeeded')await refreshJob(step.jobId,owner);
+ // Quoting a retry may poll an existing request, never dispatch a queued one.
+ if(refresh)for(const step of Object.values(initial.steps)){
+  if(!step.jobId||step.status==='succeeded')continue;
+  const original=job(step.jobId,owner);
+  if(original&&['unknown','processing'].includes(original.status))await refreshJob(original.id,owner);
+ }
  let value=get<Workflow>('workflows',id,owner)!;
  // A crash may happen after the wallet accepted an unstarted-line refund but
  // before billingRelease was projected onto the workflow. Replaying uses the
@@ -144,32 +276,37 @@ async function prepareWorkflowRetry(owner:string,id:string,refresh:boolean){
   const source=job(step.jobId,owner);if(!source)throw Error('原失败任务记录不存在，已停止重新报价');
   if(source.status==='unknown')throw Error('原任务结果仍未知，只能继续查询原任务，不能重新提交');
   if(source.status==='save_failed')throw Error('原任务已有供应商结果，请先重新保存，不能再次生成');
+  if(source.status==='failed'&&checkoutUnresolved(source))throw Error('原任务已有结果或费用尚未核清，请先核对原任务。');
   if(source.status==='failed')candidates.push({nodeId,sourceJobId:source.id,retryReason:'failed'});
   else if(source.status==='succeeded')throw Error('原任务已经成功，请先核对并恢复原结果');
   else throw Error('原任务仍在运行，只能继续查询原任务，不能重新提交');
  }
  if(!candidates.length)throw Error('没有可重新报价的失败节点或已退款未启动节点');
- const needsPublishedVideo=candidates.some(({nodeId})=>value.nodes.find(node=>node.id===nodeId)?.data.kind==='video');
- await primePublishedCommerceConfiguration({required:needsPublishedVideo&&process.env.SHARED_CONFIGURATION_ENABLED==='1'});
- if(needsPublishedVideo)assertPublishedCommercePaidJobsReady();
- const published=needsPublishedVideo?currentPublishedCommerceConfiguration():undefined,items:WorkflowRetryItem[]=[];
+ const needsPublishedRoute=candidates.some(({nodeId})=>value.nodes.some(node=>node.id===nodeId&&(node.data.kind==='video'||node.data.kind==='text'&&node.data.mode==='generate')));
+ await primePublishedCommerceConfiguration({required:needsPublishedRoute&&process.env.SHARED_CONFIGURATION_ENABLED==='1'});
+ if(needsPublishedRoute)assertPublishedCommercePaidJobsReady();
+ const published=needsPublishedRoute?currentPublishedCommerceConfiguration():undefined,items:WorkflowRetryItem[]=[],funding=canvasVideoFunding();
  for(const retryItem of candidates){
   const node=value.nodes.find(candidate=>candidate.id===retryItem.nodeId);if(!node)throw Error('重试节点已经不存在，已停止重新报价');
   const planStep=value.agentPlanExecution?.steps[node.id];if(planStep)await verifyPlanAssetBytes(owner,planStep.references);
-  const assembled=workflowInput(owner,node,value.nodes,value.edges,value.steps,planStep),draft=canvasJobInput(node,assembled),route=resolveOperation(draft),model=await selectedModel(draft.kind,route.modelId),input={...draft,modelId:route.modelId},catalogDirect=usesCuratedMainCatalogDirectExecution(draft.kind);
-  if(catalogDirect)assertCuratedMainCatalogExecutionReady(model);
+  const assembled=workflowInput(owner,node,value.nodes,value.edges,value.steps,planStep),draft=canvasJobInput(node,assembled),route=planStep?resolveOperation(draft):canvasOperation(draft),model=await selectedModel(draft.kind,route.modelId),catalogDirect=await verifyCanvasModel(route,model);
+  const projected=!planStep&&draft.kind==='video'&&isWanInputMetered(model)?await canvasQuoteInput(owner,node,value.nodes,value.edges,value.steps,new Set<string>()):undefined;
+  const input=await pricedWorkflowInput(owner,{...(projected?.draft??draft),modelId:route.modelId},model,projected?.assets);
   if(!model.configHash)throw Error(`“${node.data.label}”的模型配置哈希缺失，已停止重新报价`);
   if(published&&!catalogDirect)await requireCommerceModelAcceptance(model,`“${node.data.label}”使用的模型`);
   const quantity=billingQuantity(input,model),estimatedTotalCost=quoteCost(input,model),payableTotal=quotePrice(input,model);
   if(payableTotal<estimatedTotalCost)throw Error(`“${node.data.label}”的模型售价低于成本`);
   if(payableTotal===0&&model.capabilities.explicitlyFree!==true)throw Error(`“${node.data.label}”的 0 元模型没有明确标记免费`);
-  items.push({nodeId:node.id,...(retryItem.sourceJobId?{sourceJobId:retryItem.sourceJobId}:{}),retryReason:retryItem.retryReason,label:node.data.label,kind:input.kind,operationId:route.id,modelId:model.id,modelName:model.displayName,modelConfigHash:model.configHash,billingUnit:fixedQuoteUnit(model),quantity,unitCost:commerceUnitRate(input,model,'cost'),estimatedTotalCost,unitPrice:commerceUnitRate(input,model,'sale'),payableTotal});
+  funding.add(model,estimatedTotalCost);
+  items.push({nodeId:node.id,...(input.sourceBillingSeconds!==undefined?{sourceBillingSeconds:input.sourceBillingSeconds}:{}),...(retryItem.sourceJobId?{sourceJobId:retryItem.sourceJobId}:{}),retryReason:retryItem.retryReason,label:node.data.label,kind:input.kind,operationId:route.id,modelId:model.id,modelName:memberModelTitle(model.displayName,model.modelName),modelConfigHash:model.configHash,billingUnit:fixedQuoteUnit(model),quantity,unitCost:commerceUnitRate(input,model,'cost'),estimatedTotalCost,unitPrice:commerceUnitRate(input,model,'sale'),payableTotal});
  }
- return {value,published,items,fingerprint:retryWorkflowFingerprint(value,items,published)};
+ return {value,published,items,funding,fingerprint:retryWorkflowFingerprint(value,items,published)};
 }
 
 export async function quoteWorkflowRetry(owner:string,id:string){
- const prepared=await prepareWorkflowRetry(owner,id,true),now=Date.now(),estimatedTotalCost=Math.round(prepared.items.reduce((sum,item)=>sum+item.estimatedTotalCost,0)*10000)/10000,payableTotal=Math.round(prepared.items.reduce((sum,item)=>sum+item.payableTotal,0)*10000)/10000;
+ const prepared=await prepareWorkflowRetry(owner,id,true);
+ await prepared.funding.check();
+ const now=Date.now(),estimatedTotalCost=Math.round(prepared.items.reduce((sum,item)=>sum+item.estimatedTotalCost,0)*10000)/10000,payableTotal=Math.round(prepared.items.reduce((sum,item)=>sum+item.payableTotal,0)*10000)/10000;
  const quote:WorkflowRetryQuote={schema:'commerce-workflow-retry-quote/v1',id:crypto.randomUUID(),owner,workflowId:id,workflowFingerprint:prepared.fingerprint,createdAt:now,expiresAt:now+600000,currency:'CNY',estimatedTotalCost,payableTotal,profitAmount:Math.round((payableTotal-estimatedTotalCost)*10000)/10000,...(prepared.published?{releaseId:prepared.published.releaseId,releaseVersion:prepared.published.releaseVersion,manifestSha256:prepared.published.manifestSha256}:{}),status:'quoted',items:prepared.items};
  put('workflow-retry-quotes',quote.id,owner,quote);return publicWorkflowRetryQuote(quote);
 }
@@ -182,7 +319,8 @@ export async function confirmWorkflowRetry(owner:string,id:string,quoteId:string
  const prepared=await prepareWorkflowRetry(owner,id,false),published=prepared.published;
  if(quote.releaseId&&(!published||published.releaseId!==quote.releaseId||published.releaseVersion!==quote.releaseVersion||published.manifestSha256!==quote.manifestSha256))throw Error('失败节点报价对应的配置版本已经变化，请重新报价');
  if(prepared.fingerprint!==quote.workflowFingerprint||stableJson(prepared.items)!==stableJson(quote.items))throw Error('失败节点、模型、素材或价格已经变化，请重新报价');
- await chargeAggregateQuoteAtConfirm({id:quote.id,owner:quote.owner,payableTotal:quote.payableTotal,estimatedTotalCost:quote.estimatedTotalCost,items:quote.items.map(item=>({key:item.nodeId,kind:item.kind,modelId:item.modelId,modelConfigHash:item.modelConfigHash,billingUnit:item.billingUnit,quantity:item.quantity,estimatedTotalCost:item.estimatedTotalCost,payableTotal:item.payableTotal}))},`带货Agent 失败节点重试 · ${quote.items.length} 个生成节点`);
+ await prepared.funding.check(quote);
+ await chargeAggregateQuoteAtConfirm({id:quote.id,owner:quote.owner,payableTotal:quote.payableTotal,estimatedTotalCost:quote.estimatedTotalCost,items:quote.items.map(item=>({key:item.nodeId,kind:item.kind,modelId:item.modelId,modelConfigHash:item.modelConfigHash,billingUnit:item.billingUnit,quantity:item.quantity,estimatedTotalCost:item.estimatedTotalCost,payableTotal:item.payableTotal}))},`带货Agent 失败节点重试 · ${quote.items.length} 个生成节点`,'on_delivery');
  try{return transaction(()=>{
   const currentQuote=get<WorkflowRetryQuote>('workflow-retry-quotes',quote.id,owner)!;if(currentQuote.status==='consumed'){if(currentQuote.clientRequestId!==clientRequestId)throw Error('该失败节点报价已由另一客户端请求确认');return get<Workflow>('workflows',id,owner)!;}
   const confirmation=claim(`${owner}:workflow-retry-quote:${quote.id}`,quote.workflowFingerprint,clientRequestId);if(!confirmation.created&&confirmation.id!==clientRequestId)throw Error('该失败节点报价已由另一客户端请求确认');
@@ -191,7 +329,7 @@ export async function confirmWorkflowRetry(owner:string,id:string,quoteId:string
    const step=value.steps[item.nodeId],source=step?.jobId?job(step.jobId,owner):undefined;
    if(!step)throw Error(`“${item.label}”的重试节点已经不存在，请重新报价`);
    if(item.retryReason==='failed'){
-    if(!item.sourceJobId||source?.id!==item.sourceJobId||source.status!=='failed')throw Error(`“${item.label}”的原失败任务已经变化，请重新报价`);
+    if(!item.sourceJobId||source?.id!==item.sourceJobId||source.status!=='failed'||checkoutUnresolved(source))throw Error(`“${item.label}”的原失败任务已经变化，请重新报价`);
    }else if(step.jobId||!step.billingRelease){
     throw Error(`“${item.label}”的已退款未启动状态已经变化，请重新报价`);
    }
@@ -227,13 +365,52 @@ async function releaseUnstartedWorkflowBilling(value:Workflow){
  save(value,false);
 }
 export function pauseWorkflow(id:string,owner:string){const value=get<Workflow>('workflows',id,owner);if(!value)throw Error('执行记录不存在');if(['running','waiting'].includes(value.status)){value.status='paused';save(value);}return value;}
-export async function resumeWorkflow(id:string,owner:string,retryFailed=false){
- const original=get<Workflow>('workflows',id,owner);if(!original)throw Error('执行记录不存在');assertCanvasExecutionAllowed(owner,original.canvasId,original.nodes);if(!['blocked','paused'].includes(original.status))return original;
+export async function resumeWorkflow(id:string,owner:string,retryFailed=false,retryOriginalSave=false){
+ const original=get<Workflow>('workflows',id,owner);
+ if(!original)throw Error('执行记录不存在');
+ assertCanvasExecutionAllowed(owner,original.canvasId,original.nodes);
+ if(!['blocked','paused'].includes(original.status))return original;
  if(retryFailed)throw Error('失败节点需要重新选择并取得新报价，不能复用旧报价再次扣费');
- for(const step of Object.values(original.steps))if(step.jobId&&step.status!=='succeeded')await refreshJob(step.jobId,owner);
- const database=db();database.exec('BEGIN IMMEDIATE');try{const value=get<Workflow>('workflows',id,owner)!;if(!['blocked','paused'].includes(value.status)){database.exec('COMMIT');return value;}
- for(const step of Object.values(value.steps)){if(!step.jobId||step.status==='succeeded')continue;const current=job(step.jobId,owner);if(!current)throw Error('原任务记录不存在');if(current.status==='failed'){if(!retryFailed)throw Error('原任务已明确失败，可以选择重试失败步骤');step.requestId=crypto.randomUUID();step.jobId=undefined;step.status='pending';step.output=undefined;}else if(current.status==='save_failed')throw Error('原任务已有结果，请先重试保存原结果');else if(current.status==='unknown')throw Error('上游结果仍未确认，已查询原任务，请稍后核对');else step.status='running';}
- value.status='waiting';value.error=undefined;save(value,false);database.exec('COMMIT');return value;}catch(error){database.exec('ROLLBACK');throw error;}
+ if(retryOriginalSave&&(original.status!=='blocked'||!Object.values(original.steps).some(step=>step.jobId&&step.status==='save_failed')))throw Error('当前没有可重试保存的原结果，请先核对原任务');
+ // Only an explicit save action may recover a persisted provider result.
+ // Polling, ordinary resume and background workers never opt in to this.
+ for(const step of Object.values(original.steps)){
+  if(!step.jobId||step.status==='succeeded')continue;
+  const current=job(step.jobId,owner);
+  if(retryOriginalSave&&step.status==='save_failed'&&current?.status==='save_failed'){
+   if(current.input.requestId!==step.requestId)throw Error('节点与原任务不一致，请刷新画布');
+   await retrySave(step.jobId,owner);
+  }else if(current&&['unknown','processing'].includes(current.status))await refreshJob(step.jobId,owner);
+ }
+ let newlyFailed=false;
+ const value=transaction(()=>{
+  const run=get<Workflow>('workflows',id,owner);
+  if(!run)throw Error('执行记录不存在');
+  if(!['blocked','paused'].includes(run.status))return run;
+  assertCanvasExecutionAllowed(owner,run.canvasId,run.nodes);
+  let error='';
+  for(const [nodeId,step] of Object.entries(run.steps)){
+   if(!step.jobId||step.status==='succeeded')continue;
+   const current=job(step.jobId,owner);
+   if(!current)throw Error('原任务记录不存在');
+   // A late provider response can change an unknown step into a failed
+   // or save-only step. Persist that distinction so the next action is valid.
+   if(current.status==='failed'||current.status==='save_failed'||current.status==='unknown'){
+    if(current.status==='failed'&&step.status!=='failed')newlyFailed=true;
+    step.status=current.status;
+    const label=run.nodes.find(n=>n.id===nodeId)?.data.label||'当前节点';
+    const reason=current.status==='failed'?'原任务已确认失败，可为失败节点重新报价。':
+      current.status==='save_failed'?'原结果尚未保存，请重试保存，无需重新生成。':'原任务结果仍在核对，请稍后再查。';
+    error ||= label+'：'+(current.error||reason);
+   }else step.status='running';
+  }
+  run.status=error?'blocked':'waiting';
+  run.error=error||undefined;
+  save(run,false);
+  return run;
+ });
+ if(newlyFailed)await releaseUnstartedWorkflowBilling(value);
+ return value;
 }
 export async function advanceWorkflow(id:string,owner:string){
  if(running.has(id))return;const value=get<Workflow>('workflows',id,owner);if(!value||['blocked','succeeded','paused'].includes(value.status))return;running.add(id);
@@ -252,13 +429,13 @@ export async function advanceWorkflow(id:string,owner:string){
     const assembled=workflowInput(owner,node,value.nodes,value.edges,value.steps,planStep),jobInput={requestId:step.requestId,...canvasJobInput(node,assembled)};
     let jobContext:JobInternalContext|undefined;
     if(retryAttempt){
-     await verifyRetryBillingSnapshot(jobInput,retryAttempt);
+     await verifyRetryBillingSnapshot(owner,jobInput,retryAttempt);
      jobContext=aggregateJobContext(retryAttempt.quoteId,retryAttempt.quoteFingerprint,step.requestId,nodeId,retryAttempt.snapshot,retryAttempt);
     }else if(planStep&&value.agentPlanExecution){
-     await verifyPlanBillingSnapshot(node,jobInput,value.agentPlanExecution,planStep);
+     await verifyPlanBillingSnapshot(owner,node,jobInput,value.agentPlanExecution,planStep);
      jobContext=aggregateJobContext(value.agentPlanExecution.quoteId!,value.agentPlanExecution.quoteFingerprint!,step.requestId,nodeId,{nodeId,kind:jobInput.kind,...planStep.billingSnapshot!},value.agentPlanExecution);
     }else if(canvasSnapshot&&value.canvasQuoteExecution){
-     await verifyCanvasBillingSnapshot(jobInput,value.canvasQuoteExecution,canvasSnapshot);
+     await verifyCanvasBillingSnapshot(owner,jobInput,value.canvasQuoteExecution,canvasSnapshot);
      jobContext=aggregateJobContext(value.canvasQuoteExecution.quoteId,value.canvasQuoteExecution.quoteFingerprint,step.requestId,nodeId,canvasSnapshot,value.canvasQuoteExecution);
     }
     const created=await createJob(owner,jobInput,node.data.kind==='image'?{imageWorkflowContext:{workflowId:value.id,targetNodeId:nodeId}}:undefined,jobContext);

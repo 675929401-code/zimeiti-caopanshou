@@ -672,13 +672,14 @@ export function PlatformBrandSettingsPanel({
           <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${dirty ? "bg-amber-500/10 text-amber-700" : "bg-emerald-500/10 text-emerald-700"}`}>{dirty ? "本地未保存" : state.draft ? "草稿已保存" : "当前兼容版本"}</span>
         </div>
         <div className="p-5">
-          <div data-testid="brand-live-preview" className="relative overflow-hidden rounded-2xl border border-white/70 p-5 text-white shadow-lg" style={{ background: `linear-gradient(120deg, ${previewPrimary}, ${previewAccent})` }}>
-            <div className="absolute -right-10 -top-12 h-36 w-36 rounded-full bg-white/15 blur-2xl" aria-hidden="true" />
-            <div className="relative flex items-center gap-4">
-              <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl bg-white shadow-sm"><img src={currentSquarePreview} alt="" className="h-full w-full scale-[1.025] object-cover" /></span>
-              <div className="min-w-0"><p className="truncate text-xl font-black">{brand.name || "未命名平台"}</p><p className="mt-1 text-sm text-white/85">{brand.slogan || "尚未填写品牌标语"}</p></div>
+          <div data-testid="brand-live-preview" className="overflow-hidden rounded-2xl border border-[var(--border)] pt-4" style={{ background: `linear-gradient(120deg, ${previewPrimary}, ${previewAccent})` }}>
+            <div className="bg-[var(--card)] p-5 text-[var(--foreground)]">
+              <div className="flex items-center gap-4">
+                <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl bg-white shadow-sm"><img src={currentSquarePreview} alt="" className="h-full w-full scale-[1.025] object-cover" /></span>
+                <div className="min-w-0"><p className="truncate text-xl font-semibold">{brand.name || "未命名平台"}</p><p className="mt-1 text-sm text-[var(--secondary-foreground)]">{brand.slogan || "尚未填写品牌标语"}</p></div>
+              </div>
+              <p className="mt-4 max-w-3xl text-sm leading-5 text-[var(--muted-foreground)]">{brand.welcomeMessage || brand.description || "发布后，用户将在登录页和主站看到这里的品牌信息。"}</p>
             </div>
-            <p className="relative mt-4 max-w-3xl text-xs leading-5 text-white/80">{brand.welcomeMessage || brand.description || "发布后，用户将在登录页和主站看到这里的品牌信息。"}</p>
           </div>
           <dl className="mt-4 grid gap-3 text-sm md:grid-cols-3" data-testid="brand-placement-preview">
             <div className="min-w-0 rounded-xl border border-[var(--border)] p-3"><dt className="mb-1 text-xs font-semibold text-[var(--muted-foreground)]">登录欢迎语</dt><dd className="break-words font-semibold">回到{brand.shortName || brand.name || "工作台"}</dd><dd className="mt-1 break-words text-xs">{brand.welcomeMessage || "继续你的项目、任务与作品记录。"}</dd></div>

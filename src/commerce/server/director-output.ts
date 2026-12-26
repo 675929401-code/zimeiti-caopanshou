@@ -1,3 +1,4 @@
+import {bindDirectorPositions,directorPositionPattern,referenceNames,normalizeExplicitReferences,directorTagPattern} from '../shared/director-reference-names';
 import {DIRECTOR_REFERENCE_LIMIT,type DirectorReply,type DirectorScript,type DirectorReference,type DirectorSettings,type DirectorOutputProtocol} from './director-conversation-schema';
 import {assertDirectorVisibleOutputFormat} from './director-prompt-compiler';
 import {spokenUnitLimit,spokenUnits} from '../shared/spoken-timing';
@@ -147,10 +148,60 @@ export function parseDirectorOutput(raw:string,settings:DirectorSettings,referen
  if(Math.abs(previous-settings.durationSeconds)>0.000001)return fail('分镜总时长与本轮目标时长不一致');
  if(v2&&settings.generateAudio&&!shots.some(shot=>[shot.speech,shot.ambient,shot.foley,shot.music].some(value=>value.trim())))return fail('有声脚本必须包含至少一项明确声音计划');
  const script:DirectorScript={title:text(s.title,'标题',200),creativeDirection:text(s.creativeDirection,'创意方向'),...(factLedger?{factLedger}:{}),story:text(s.story,'剧情概述'),setting:text(s.setting,'全片设定'),...(characters?{characters}:{}),materials,...(productContinuity?{productContinuity}:{}),shots,...(conversionClose?{conversionClose}:{}),preserve:lines(s.preserve,'保持约束',1),forbid:lines(s.forbid,'禁止约束',1)};
- for(const match of JSON.stringify(script).matchAll(/(?:@图片|参考)\s*(\d+)/g))referenceNumber(Number(match[1]),references.length);
- const reply:DirectorReply={schema:protocol,replyType:'script',skillKey:settings.skillKey,durationSeconds:settings.durationSeconds,spokenLanguage:settings.spokenLanguage,generateAudio:settings.generateAudio,questions:[],script};
+ if(v2)stripUnboundCastAnnotations(script,references);
+ // Normalize explicit numbered references in the validated V2 script only.
+ // Keep the original receipt and enforce the same index and shot checks.
+ const source=JSON.stringify(script,(_key,value)=>v2&&typeof value==='string'
+   ?normalizeExplicitReferences(value):value);
+ for(const match of source.matchAll(directorPositionPattern)){
+   const start=referenceNumber(Number(match[1]),references.length);
+   if(match[2]&&referenceNumber(Number(match[2]),references.length)<start)return fail('参考素材编号范围无效');
+ }
+ // V1 image numbers are global file positions. In V2 each type has its own
+ // counter, so a sixth file does not make @图片6 a valid user-facing tag.
+ if(v2){
+   const labels=new Set(referenceNames(references));
+   for(const match of source.matchAll(directorTagPattern)){
+     const tag='@'+match[1]+match[2];
+     if(!labels.has(tag))return fail('脚本引用了不存在的素材 '+tag);
+   }
+ }else for(const match of source.matchAll(/@图片\s*(\d+)/g))referenceNumber(Number(match[1]),references.length);
+ const reply:DirectorReply={schema:protocol,replyType:'script',skillKey:settings.skillKey,durationSeconds:settings.durationSeconds,spokenLanguage:settings.spokenLanguage,generateAudio:settings.generateAudio,questions:[],script:v2?JSON.parse(source) as DirectorScript:script};
  if(directorGenerationText(reply,references).length>20000)return fail('生成正文超过视频输入的20000字限制，请减少重复描述后再应用');
  return reply;
+}
+
+// The cast list is not an asset list. Some models decorate a fictional name
+// with its cast ordinal even for product-only input. Remove only redundant
+// annotations on a declared name. Do not guess who a standalone tag means,
+// change evidence/lines, renumber files or repair an actual cast binding.
+function stripUnboundCastAnnotations(script:DirectorScript,references:DirectorReference[]){
+ const cast=script.characters||[];
+ if(!cast.length||!references.length||referenceNames(references).some(tag=>tag.startsWith('@角色')))return;
+ const names=cast.map(c=>c.id.trim()).filter(n=>n.length>=2&&!/[@＠]|^角色\d+$/u.test(n));
+ const clean=(line:string)=>{
+   const normalized=normalizeExplicitReferences(line);
+   return normalized.replace(/[ \t]*(?:（@角色([1-9]\d*)）|\(@角色([1-9]\d*)\)|@角色([1-9]\d*))(?!\d)/gu,
+     (token,wide,round,bare,offset:number)=>{
+       if(Number(wide||round||bare)>cast.length)return token;
+       const left=normalized.slice(0,offset);
+       return names.some(name=>left.endsWith(name))?'':token;
+     });
+ };
+ script.setting=clean(script.setting);
+ script.story=clean(script.story);
+ script.creativeDirection=clean(script.creativeDirection);
+ for(const c of cast){
+   c.identity=clean(c.identity);
+   c.relationships=clean(c.relationships);
+   c.continuity=clean(c.continuity);
+ }
+ for(const shot of script.shots){
+   shot.visual=clean(shot.visual);
+   shot.camera=clean(shot.camera);
+ }
+ script.preserve=script.preserve.map(clean);
+ if(script.conversionClose)script.conversionClose=clean(script.conversionClose);
 }
 
 /** Deterministic quality blockers used before a director canary can be accepted. */
@@ -163,6 +214,8 @@ export function directorCanaryQualityIssues(reply:DirectorReply){
   const alternative=(actionOnly?actionAlternative:/或/u).exec(clause);
   if(!alternative)return false;
   const before=clause.slice(0,alternative.index);
+  const negativeAction=/^(?:不(?:新增|添加|另行|额外|引入|增加|改变|改动|替换|显示|移动|切换|使用|插入|补造|补画|叠加|允许|出现|虚构|拍摄|编造|展示|旋转|打开|露出|外加|书写|改写|触碰|突出|提供|生成|放入|更换|放置|搭配|调整|拿起))/u;
+  if (actionOnly && negativeAction.test(before.trim()) && !/(?:但是|随后|另外|然后|改为|可选|则|还是|也可|选择|改用|也能|但|却)/u.test(before)) return false;
   const prohibition=actionOnly?/(?:禁止|避免|不得|不要|不能|不可|不在|不被)/u:/(?:禁止|避免|不|无|没有)/u;
   return !prohibition.test(before);
  });
@@ -184,7 +237,8 @@ export function directorCanaryQualityIssues(reply:DirectorReply){
  return issues;
 }
 
-function directorReferenceLabel(number:number,references:DirectorReference[]){
+function directorReferenceLabel(number:number,references:DirectorReference[],legacy=false){
+ if(!legacy)return referenceNames(references)[number-1];
  const reference=references[number-1];
  const media=`${reference?.type||''} ${reference?.name||''}`.toLowerCase();
  const kind=media.includes('video')||/\.(?:mp4|mov|webm|mkv)$/u.test(media)?'视频':media.includes('audio')||/\.(?:mp3|wav|m4a|aac|flac)$/u.test(media)?'音频':'图片';
@@ -195,8 +249,8 @@ function directorShotTitle(id:string,index:number){
  return id.match(/^镜头\d+｜(.+)$/u)?.[1]?.trim()||`镜头${index+1}`;
 }
 
-function directorShotText(shot:DirectorScript['shots'][number],index:number,references:DirectorReference[]){
- const referenceText=shot.referenceNumbers.length?`参考${shot.referenceNumbers.map(number=>directorReferenceLabel(number,references)).join('、')}`:'';
+function directorShotText(shot:DirectorScript['shots'][number],index:number,references:DirectorReference[],legacy=false){
+ const referenceText=shot.referenceNumbers.length?`参考${shot.referenceNumbers.map(number=>directorReferenceLabel(number,references,legacy)).join('、')}`:'';
  const audio=[shot.music?`(${shot.music})`:'',[shot.ambient,shot.foley].filter(Boolean).length?`<${[shot.ambient,shot.foley].filter(Boolean).join('、')}>`:'',shot.speech?`{${shot.speech}}`:''].filter(Boolean).join(' ');
  const body=[shot.visual,referenceText,shot.camera,audio].filter(Boolean).join('；');
  return `**[镜头${index+1}：${shot.start}-${shot.end}s｜${directorShotTitle(shot.id,index)}]**\n\n"${body}"`;
@@ -208,47 +262,89 @@ function directorShotText(shot:DirectorScript['shots'][number],index:number,refe
  * The internal v2 JSON keeps stronger fact, continuity and validation fields,
  * while the public script follows the benchmark-observed five-section format.
  */
-export function directorGenerationText(reply:DirectorReply,references:DirectorReference[]=[]){
+export function tidyDirectorJoins(text:string){
+ // The model can finish a field with a full stop. Do not double the separator
+ // when neighbouring fields are assembled into one sentence.
+ return text.replace(/。+(?=[，、；。])/gu,'');
+}
+
+export function directorGenerationText(reply:DirectorReply,references:DirectorReference[]=[],savedText?:string){
  if(reply.replyType!=='script'||!reply.script)return '';
  const s=reply.script;
  const characters=s.characters?.length?s.characters.map(character=>`${character.id}（${character.identity}）：${character.appearance}；服装 ${character.wardrobe}；关系 ${character.relationships}；连续性 ${character.continuity}`).join('\n'):'本片无人物角色。';
  const keep=[s.setting,...(s.productContinuity||[]),...s.preserve].filter(Boolean).join('；');
- const output=[
+ const oldAudio='按逐镜头标注同步生成人声、环境声、拟音与音乐。';
+ const shotAudio='只生成各镜标明的声音。未标明的镜头静音。';
+ const render=(audio:string,legacy=false)=>[
   '## 剧情梗概',
   `${s.story}\n\n创意核心与风格：${s.creativeDirection}`,
   '## 素材与职责',
   ...(s.materials.length?s.materials.map(material=>{
-   const label=directorReferenceLabel(material.referenceNumber,references);
-   return `- ${label.replace('@','')}：${material.observation}；采用 ${material.inherit.join('；')}；不采用 ${material.exclude.join('；')||'无额外排除项'}。`;
+   const label=directorReferenceLabel(material.referenceNumber,references,legacy);
+   return `- ${legacy?label.replace('@',''):label}：${material.observation}；采用 ${material.inherit.join('；')}；不采用 ${material.exclude.join('；')||'无额外排除项'}。`;
   }):['本轮没有外部参考素材，全部画面按用户已确认的文字设定生成。']),
   '## 主体与全片设定',
-  `人物与关系：\n${characters}\n\n全片保持：\n${keep}${s.conversionClose?`\n\n转化收尾：\n${s.conversionClose}`:''}\n\n声音：\n${reply.generateAudio?'按逐镜头标注同步生成人声、环境声、拟音与音乐。':'全片无声，不生成口播、音乐、环境声或拟音。'}`,
+  `人物与关系：\n${characters}\n\n全片保持：\n${keep}${s.conversionClose?`\n\n转化收尾：\n${s.conversionClose}`:''}\n\n声音：\n${reply.generateAudio?audio:'全片无声，不生成口播、音乐、环境声或拟音。'}`,
   '## 镜头 / 时间轴',
-  ...s.shots.map((shot,index)=>directorShotText(shot,index,references)),
+  ...s.shots.map((shot,index)=>directorShotText(shot,index,references,legacy)),
   '## 始终禁止',
   s.forbid.join('；')
  ].join('\n\n');
- return assertDirectorVisibleOutputFormat(output);
+ // Old applied scripts are hash-bound. Never trust saved text as input,
+ // only preserve an exact match with the old projection of this same reply.
+ if(savedText){
+  for(const audio of reply.generateAudio?[shotAudio,oldAudio]:[shotAudio]){
+   const original=render(audio);
+   if(savedText===render(audio,true)||savedText===original||savedText===tidyDirectorJoins(original))return assertDirectorVisibleOutputFormat(savedText);
+  }
+ }
+ const text=tidyDirectorJoins(render(shotAudio));
+ return assertDirectorVisibleOutputFormat(reply.schema==='director-script/v2'?bindDirectorPositions(text,referenceNames(references)):text);
 }
 
 export function directorDisplayText(reply:DirectorReply,references:DirectorReference[]=[],currentScene=false){
  if(reply.replyType==='needs_input')return '请补充以下信息：\n\n'+reply.questions.map((question,index)=>`${index+1}. ${question}`).join('\n');
  const script=reply.script;
  if(!currentScene||!script||reply.schema!=='director-script/v2')return directorGenerationText(reply,references);
- const materials=script.materials.map(m=>[directorReferenceLabel(m.referenceNumber,references),m.observation,'采用 '+m.inherit.join('、'),m.exclude.length?'不采用 '+m.exclude.join('、'):''].filter(Boolean).join(' · '));
- const cast=(script.characters||[]).map(c=>[c.identity,c.appearance,c.wardrobe,c.relationships,c.continuity].filter(Boolean).join('，'));
+ const labelsByFile=referenceNames(references);
+ const bind=(line:string)=>bindDirectorPositions(line,labelsByFile);
+ const materials=[...script.materials].sort((a,b)=>a.referenceNumber-b.referenceNumber).map(m=>{
+   const label=labelsByFile[m.referenceNumber-1];
+   const observation=m.observation.replace('参考'+m.referenceNumber+'中可见','可见').replace(label,'').replace(/^[，：、: ]+/, '');
+   return label+'：'+[observation,'采用 '+m.inherit.join('、'),m.exclude.length?'不采用 '+m.exclude.join('、'):''].filter(Boolean).join('。');
+ });
+ // Only infer a name from one explicit actor binding. Never assign by cast order.
+ const actors=(script.characters||[]).flatMap(c=>{
+   const explicit=labelsByFile.filter(t=>t.startsWith('@角色')&&new RegExp(t+'(?![0-9])').test(c.identity));
+   const matches=explicit.length?explicit:script.materials.filter(m=>m.observation.includes(c.id))
+     .map(m=>labelsByFile[m.referenceNumber-1]).filter(t=>t?.startsWith('@角色'));
+   return matches.length===1&&c.id.length>1&&!c.id.includes('@')?[{name:c.id,label:matches[0]}]:[];
+ });
+ const linkPeople=(value:string,allowed?:string[])=>actors.reduce((line,{name,label})=>{
+   if(!line.includes(name)||line.includes(label)||allowed&&!allowed.includes(label))return line;
+   const tail=line.slice(line.indexOf(name)+name.length);
+   if(/^\s*[(（]?\s*@角色/u.test(tail))return line;
+   return line.replace(name,()=>name+' '+label+' ');
+ },value);
+ const cast=(script.characters||[]).map(c=>linkPeople([c.id===c.identity?c.identity:c.id+'（'+c.identity+'）',c.appearance,c.wardrobe,c.relationships,c.continuity].filter(Boolean).join('，')));
  const shots=script.shots.map((s,i)=>{
   const labels=s.referenceNumbers.map(n=>directorReferenceLabel(n,references));
-  const audio=reply.generateAudio?[s.ambient,s.foley,s.music].filter(Boolean).join('；'):'全片无声';
+  const audio=reply.generateAudio?[
+   s.ambient&&'环境声 · '+s.ambient,s.foley&&'动作音效 · '+s.foley,s.music&&'配乐 · '+s.music,
+  ].filter(Boolean).join('\n'):'';
+  const action=linkPeople(bind(s.visual),labels),camera=linkPeople(bind(s.camera),labels);
+  const remaining=labels.filter(t=>![action,camera,bind(audio)].some(text=>new RegExp(t+'(?![0-9])').test(text)));
   return [`**[镜头${i+1}｜${s.start}-${s.end}s｜${directorShotTitle(s.id,i)}]**`,
-   '表演与台词：'+[s.visual,labels.join('、'),reply.generateAudio?s.speech:''].filter(Boolean).join('\n'),
-   '摄影设计：'+s.camera,audio?'转场与配乐：'+audio:''].filter(Boolean).join('\n\n');
+   '**表演与台词**',action,reply.generateAudio&&s.speech?'台词 · '+s.speech:'',
+   '**摄影设计**',camera,
+   audio?'**声音与配乐**':'',audio||(!reply.generateAudio?(i===0?'全片无声':''):!s.speech?'本镜静音':''),
+   remaining.length?'本镜另用 '+remaining.join('、'):''].filter(Boolean).join('\n\n');
  });
- return ['## 剧情概述',script.story,'## 素材与主体',
-  materials.length?'素材与职责：\n'+materials.join('\n'):'使用用户确认的文字设定。',
-  cast.length?'主体与关系：\n'+cast.join('\n'):'',
-  '## 场景与视觉设定',[script.setting,script.creativeDirection].filter(Boolean).join('\n'),
+ return bind(tidyDirectorJoins(['## 剧情概述',script.story,'## 素材与主体',
+  materials.length?'- '+materials.join('\n- '):'使用用户确认的文字设定。',
+  cast.length?'**主体与关系**\n\n- '+cast.join('\n- '):'',
+  '## 场景与视觉设定',[linkPeople(script.setting),script.creativeDirection].filter(Boolean).join('\n\n'),
   '## 镜头/时间轴',...shots,'## 保持与禁止',
-  '始终保持\n'+[...(script.productContinuity||[]),...script.preserve].join('\n'),
-  '始终禁止\n'+script.forbid.join('\n'),script.conversionClose?'收尾要求：'+script.conversionClose:''].filter(Boolean).join('\n\n');
+  '**始终保持**\n\n- '+[...(script.productContinuity||[]),...script.preserve].map(s=>linkPeople(s)).join('\n- '),
+  '**始终禁止**\n\n- '+script.forbid.join('\n- '),script.conversionClose?'收尾要求：'+script.conversionClose:''].filter(Boolean).join('\n\n')));
 }

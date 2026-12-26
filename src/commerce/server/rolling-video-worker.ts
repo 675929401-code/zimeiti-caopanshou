@@ -61,22 +61,24 @@ export function releaseCommerceRollingLease(lease:CommerceRollingLease){
 
 export function commerceRollingCandidates(limit=4,now=Date.now()):CommerceRollingCandidate[]{
   const safeLimit=Math.max(1,Math.min(20,Math.trunc(limit)||4));
-  const rows=db().prepare(`SELECT id,owner,value,updated FROM records
+  // Exclude cooled-down, exhausted and leased parents before LIMIT. Otherwise
+  // a handful of unavailable parents can prevent every newer job from running.
+  const rows=db().prepare(`SELECT id,owner,json_extract(value,'$.status') AS status,updated FROM records
     WHERE bucket='jobs'
       AND json_extract(value,'$.input.rollingPlan') IS NOT NULL
       AND COALESCE(json_extract(value,'$.input.rollingChild'),0)=0
-      AND (json_extract(value,'$.status') IN ('queued','running','processing','unknown','saving','save_failed')
-        OR (json_extract(value,'$.status')='succeeded' AND json_extract(value,'$.rollingState.temporaryAssetsCleanupStatus') IN ('pending','failed')))
-    ORDER BY updated ASC LIMIT ?`).all(safeLimit);
-  return rows.flatMap((row)=>{
-    const value=JSON.parse(String(row.value)) as Job;
-    if(value.status==='save_failed'){
-      const attempts=Number(value.rollingState?.restitchAttempts||0);
-      if(attempts>=MAX_AUTOMATIC_RESTITCH_ATTEMPTS||Number(value.rollingState?.restitchRetryAt||0)>now)return [];
-    }
-    if(value.status==='succeeded'&&Number(value.rollingState?.temporaryAssetsCleanupRetryAt||0)>now)return [];
-    return [{id:String(row.id),owner:String(row.owner),status:value.status,updatedAt:Number(row.updated||0)}];
-  });
+      AND NOT EXISTS (SELECT 1 FROM records lease WHERE lease.bucket=? AND lease.id=records.id
+        AND lease.owner=records.owner AND json_extract(lease.value,'$.expiresAt')>?)
+      AND (json_extract(value,'$.status') IN ('queued','running','processing','unknown')
+        OR (json_extract(value,'$.status')='saving' AND COALESCE(json_extract(value,'$.cashRetryAt'),0)<=?)
+        OR (json_extract(value,'$.status')='save_failed'
+          AND COALESCE(json_extract(value,'$.rollingState.restitchAttempts'),0)<?
+          AND COALESCE(json_extract(value,'$.rollingState.restitchRetryAt'),0)<=?)
+        OR (json_extract(value,'$.status')='succeeded'
+          AND json_extract(value,'$.rollingState.temporaryAssetsCleanupStatus') IN ('pending','failed')
+          AND COALESCE(json_extract(value,'$.rollingState.temporaryAssetsCleanupRetryAt'),0)<=?))
+    ORDER BY updated ASC LIMIT ?`).all(LEASE_BUCKET,now,now,MAX_AUTOMATIC_RESTITCH_ATTEMPTS,now,now,safeLimit);
+  return rows.map(row=>({id:String(row.id),owner:String(row.owner),status:row.status as Job['status'],updatedAt:Number(row.updated||0)}));
 }
 
 async function syncOwningWorkflows(parent:Job){
@@ -95,6 +97,7 @@ async function syncOwningWorkflows(parent:Job){
 export async function processCommerceRollingJob(id:string,owner:string,workerId:string,options:ProcessOptions={}){
   const value=job(id,owner);
   if(!value?.input.rollingPlan||value.input.rollingChild)return undefined;
+  if(value.status==='saving'&&!options.forceRestitch&&Number(value.cashRetryAt||0)>(options.now??Date.now()))return value;
   if(value.status==='save_failed'&&!options.forceRestitch){
     if(Number(value.rollingState?.restitchAttempts||0)>=MAX_AUTOMATIC_RESTITCH_ATTEMPTS)return value;
     if(Number(value.rollingState?.restitchRetryAt||0)>Date.now())return value;

@@ -1,5 +1,11 @@
+import { suanlichengVideoDefaults } from "@/lib/suanlicheng-jimeng";
+import { checkSecureSkillCatalog } from '@/lib/server/relay-catalog';
+import { isRelaySheetRow, modelSheetRow, orderedSheetRows } from "@/lib/model-exchange-sheet";
 import { createHash } from "node:crypto";
 import { isRegisteredVideoProtocol } from "@/lib/video-adapter";
+import { readGaoruiPersonAssetAdmission } from "@/lib/gaorui-person-asset-admission";
+import { videoBillingAdapterAdmission, videoOperatorSubmissionAdmission } from "@/lib/video-model-availability";
+import { isTextModelEligible, isPublishedTextModelEligible } from "@/lib/text-model-eligibility";
 import {
   completeModelExchangeConnection, exchangeRecord, isExchangeType, MODEL_EXCHANGE_BYTES,
   parseModelExchangeRow, readModelExchangeManifest,
@@ -10,7 +16,7 @@ import {
 } from "@/lib/server/model-exchange";
 import { modelPoolMutationRequest, modelPoolMutationFailure, resumeModelPoolMutationResponse } from "@/lib/server/model-pool-mutation-http";
 import { imageModelAdminMetadata } from "@/lib/image-model-admin-fields";
-import { RETIRED_MODEL_PROVIDER, isPermanentlyRetiredModel, modelRetirementPatch } from "@/lib/model-retirement";
+import { RETIRED_MODEL_PROVIDER, isCurrentResourceModel, isPermanentlyRetiredModel, modelRetirementPatch } from "@/lib/model-retirement";
 import { updateVideoModelAtomic } from "@/lib/video-model-atomic-update";
 import { pendingImageConfigurationUpdate } from "@/lib/image-model-availability";
 import { ImageAdminValidationError } from "@/lib/image-admin-validation";
@@ -28,6 +34,7 @@ import { assertFreshLlmModelValidationEvidence, assertLlmEndpointCredentialRepla
  * POST - 鏂板妯″瀷锛堟牴鎹?model_type 鍐欏叆涓嶅悓琛級
  */
 import { getSupabaseClient } from "@/storage/database/supabase-client";
+import { poolAssignments, poolVersion } from "@/lib/server/model-pool-impact";
 import { NextRequest, NextResponse } from "next/server";
 import {
   authorizeAdminCapability,
@@ -54,6 +61,7 @@ import {
   preservePersistedVideoActivationGate,
 } from "@/lib/model-activation-gate";
 import { AUTODL_COMFYUI_WORKFLOW_PROTOCOL } from "@/lib/video-autodl-comfyui-workflow";
+import { inspectTextModelPricing } from "@/lib/text-model-pricing";
 import { shouldSyncLegacyAgentMessagePricing } from "@/lib/text-model-admin-sync";
 import {
   VIDEO_MODEL_SURFACE_ORDER_SETTING_KEY,
@@ -288,6 +296,8 @@ export interface UnifiedModel {
   // 閫氱敤瀛楁
   is_active: boolean;
   is_hidden: boolean;
+  setup_issue?: string;
+  dedicated_config?: boolean;
   sort_order: number;
   provider: string;
   protocol_type: string;
@@ -358,11 +368,16 @@ function publicModel<T extends Record<string, unknown>>(model: T): Omit<T, "api_
  * `models.manage` step-up session.
  */
 function readOnlyModel(model: UnifiedModel) {
+  const cfg = model.api_protocol_config || {};
+  const billingUnit = cfg.billing_unit === "token" || cfg.provider_billing_unit === "token" ? "token"
+    : cfg.billing_unit === "output_second" ? "output_second" : "per_use";
   return {
     id: model.id,
     name: model.name,
     model_type: model.model_type,
     billing_mode: model.billing_mode,
+    billing_unit: billingUnit,
+    tiered_price: Object.keys(exchangeRecord(cfg.resolution_prices)).length > 0,
     selling_price: model.cost_per_use,
     price_per_use: model.cost_per_use,
     is_active: model.is_active,
@@ -392,10 +407,14 @@ function textTokenConfigurationError(fields: Record<string, unknown>): string | 
       return `${label}必须是大于或等于 0 的每百万 Token 成本`;
     }
   }
-  const margin = fields.profit_margin;
-  if (margin === null || margin === undefined || String(margin).trim() === ""
-    || !Number.isFinite(Number(margin)) || Number(margin) < 0 || Number(margin) >= 100) {
+  const margin = explicitNonNegativePrice(fields.profit_margin);
+  if (margin === null || margin >= 100) {
     return "利润率必须在 0（含）到 100（不含）之间";
+  }
+  // Check the merged candidate with the same price parser used before a paid request.
+  const pricing = inspectTextModelPricing({ ...fields, token_billing_enabled: true });
+  if (!pricing.priceReady) {
+    return "请核对协议配置、缓存写入成本、长上下文价格和取整单位。长上下文起始量须为正整数，成本须为非负数。";
   }
   const contextTokens = Number(fields.max_context_tokens);
   if (!Number.isFinite(contextTokens) || contextTokens <= 0) {
@@ -415,6 +434,7 @@ export async function GET(req: NextRequest) {
   const models: UnifiedModel[] = [];
 
   try {
+    const initialVersion = canManageModels ? await poolVersion() : null;
     const surfaceOrderResult = await dbClient
       .from("platform_settings")
       .select("setting_value")
@@ -520,7 +540,7 @@ export async function GET(req: NextRequest) {
           is_active: m.is_active !== false,
           is_hidden: m.is_hidden === true,
           sort_order: m.sort_order || 0,
-          provider: String(protocolConfig.provider || ""),
+          provider: m.provider === RETIRED_MODEL_PROVIDER ? RETIRED_MODEL_PROVIDER : String(protocolConfig.provider || ""),
           protocol_type: String(protocolConfig.protocol || ""),
           max_context_rounds: m.max_context_rounds ?? 0,
           max_context_tokens: m.max_context_tokens ?? 0,
@@ -594,11 +614,54 @@ export async function GET(req: NextRequest) {
     }
 
     // Group stats
-    const currentModels = models.filter(model => model.provider !== RETIRED_MODEL_PROVIDER && !String(model.id).startsWith("ad17cafe-"));
-    const stats = unifiedStats(currentModels);
+    if (coverError || llmError || videoError || !coverModels || !llmModels || !videoModels) {
+      return NextResponse.json({ error: "模型目录未完整读取，请刷新后再操作。" }, { status: 503, headers: EXCHANGE_RESPONSE_HEADERS });
+    }
+    const currentModels = models.filter(isCurrentResourceModel);
+    // Keep the same submission requirements as the customer-facing selectors.
+    // History, balance alerts and transient provider observations never set these flags.
+    for (const model of currentModels) {
+      if (!model.is_active || model.is_hidden) {
+        model.setup_issue = "原配置已退出发布，请核对型号和分组。";
+      } else if (model.model_type === "text") {
+        if (!isTextModelEligible(model)) model.dedicated_config = true;
+        else if (!isPublishedTextModelEligible(model)) model.setup_issue = "当前对话权限未开放，请核对型号及访问范围。";
+      } else if (model.model_type === "video") {
+        const billing = videoBillingAdapterAdmission(model.api_protocol_config);
+        const operator = videoOperatorSubmissionAdmission(model.api_protocol_config, model);
+        const person = readGaoruiPersonAssetAdmission({ ...model });
+        if (!billing.ready) model.setup_issue = "按 Token 结算配置未通过校验。";
+        else if (!operator.ready) model.setup_issue = operator.message;
+        else if (!person.ready) model.setup_issue = person.message || "请核对真人素材登记费用。";
+      }
+    }
+    const availableModels = currentModels.filter(row => row.is_active && !row.is_hidden && !row.setup_issue && !row.dedicated_config);
+    if (req.nextUrl.searchParams.get("scope") === "exchange-sheet") {
+      if (!canManageModels) return NextResponse.json({ error: "请先完成模型管理二次验证" }, { status: 403, headers: EXCHANGE_RESPONSE_HEADERS });
+      if (coverError || llmError || videoError) return NextResponse.json({ error: "部分模型目录读取失败，请重新导出" }, { status: 503, headers: EXCHANGE_RESPONSE_HEADERS });
+      const visibleIds = new Set(availableModels.map(row => row.model_type + ":" + row.id));
+      const groups: Array<readonly [UnifiedModel["model_type"], Array<Record<string, unknown>> | null]> = [["drawing", coverModels], ["text", llmModels], ["video", videoModels]];
+      const rows = groups.flatMap(([type, group]) => (group || []).filter(model => visibleIds.has(type + ":" + model.id))
+        .map(model => modelSheetRow(type, { ...model, api_key_configured: Boolean(String(model.api_key || "").trim()) })));
+      return NextResponse.json({ rows: orderedSheetRows(rows.filter(isRelaySheetRow)) }, { headers: EXCHANGE_RESPONSE_HEADERS });
+    }
+    if (coverError || llmError || videoError || surfaceOrderResult.error
+        || !Array.isArray(coverModels) || !Array.isArray(llmModels) || !Array.isArray(videoModels)) {
+      return NextResponse.json({ error: "部分模型目录读取失败，请重新读取。", code: "MODEL_DIRECTORY_INCOMPLETE" },
+        { status: 503, headers: { "Cache-Control": "private, no-store" } });
+    }
+    const stats = unifiedStats(availableModels);
+    if (canManageModels) {
+      const impact = await poolAssignments(authorization.access.permissionKeys.includes("agents.view"));
+      for (const model of currentModels) Object.assign(model, { impact: impact(model) });
+    }
+    if (canManageModels && (await poolVersion())?.id !== initialVersion?.id) {
+      return NextResponse.json({ error: "模型版本已更新，请重新读取目录。" }, { status: 409, headers: EXCHANGE_RESPONSE_HEADERS });
+    }
 
     return NextResponse.json({
-      models: canManageModels ? currentModels : currentModels.map(readOnlyModel),
+      models: canManageModels ? currentModels : availableModels.map(readOnlyModel),
+      ...(initialVersion ? { currentRelease: initialVersion } : {}),
       stats,
       video_surface_orders: canManageModels ? videoSurfaceOrders : {},
       access: { mode: canManageModels ? "manage" : "read" },
@@ -741,7 +804,7 @@ function prepareModelCreate(model_type: unknown, fields: Record<string, unknown>
         output_cost_per_million: Number(fields.output_cost_per_million),
         cached_cost_per_million: Number(fields.cached_cost_per_million),
         profit_margin: Number(fields.profit_margin),
-        token_rounding_unit: 0,
+        token_rounding_unit: Number(fields.token_rounding_unit ?? 0),
         max_context_rounds: autoMaxContextRounds,
         max_context_tokens: autoMaxContextTokens,
         max_reply_tokens: autoMaxReplyTokens,
@@ -782,6 +845,8 @@ function prepareModelCreate(model_type: unknown, fields: Record<string, unknown>
       return `${base}-${platform}`;
     };
 
+    const relayDefaults = suanlichengVideoDefaults(fields);
+    if (relayDefaults) Object.assign(fields, relayDefaults, { provider: relayDefaults.protocol_type });
     const usesAutodlH3Selfhost = fields.provider === AUTODL_H3_SELFHOST_PROVIDER
       || fields.protocol_type === AUTODL_H3_SELFHOST_PROTOCOL;
     const protocolType = usesAutodlH3Selfhost
@@ -871,7 +936,7 @@ async function readExchangeRequest(request: NextRequest): Promise<Record<string,
       length += part.value.length;
       if (length > MODEL_EXCHANGE_BYTES) {
         await reader.cancel();
-        throw new Error("文件超过 256 KB");
+        throw new Error("文件超过 2 MB");
       }
       chunks.push(part.value);
     }
@@ -885,7 +950,7 @@ async function readExchangeRequest(request: NextRequest): Promise<Record<string,
 async function handleModelExchange(req: NextRequest, actorId: string) {
   let body;
   try { body = await readExchangeRequest(req); }
-  catch { return NextResponse.json({ error: "文件格式无效或超过 256 KB" }, { status: 400, headers: EXCHANGE_RESPONSE_HEADERS }); }
+  catch { return NextResponse.json({ error: "文件格式无效或超过 2 MB" }, { status: 400, headers: EXCHANGE_RESPONSE_HEADERS }); }
   const action = body.action;
   if (action !== "preview" && action !== "stage") return NextResponse.json({ error: "未知批量操作" }, { status: 400, headers: EXCHANGE_RESPONSE_HEADERS });
   let rows: unknown[];
@@ -915,12 +980,12 @@ async function handleModelExchange(req: NextRequest, actorId: string) {
       const fields = completeModelExchangeConnection(input, credential);
       const identity = modelExchangeDuplicateKey(input.type, fields);
       const short = { row: rowNo, name: fields.name, type: input.type, endpoint: fields.api_endpoint, protocol: fields.protocol_type };
-      if (seen.has(identity)) throw new Error("本批存在重复部署");
-      seen.add(identity);
       if (existing.has(identity)) {
         preview.push({ ...short, status: "exists", message: "已存在，本批跳过" });
         continue;
       }
+      if (seen.has(identity)) throw new Error("本批存在重复部署");
+      seen.add(identity);
       const newModel = prepareModelCreate(input.type, { ...fields, api_key: credential.apiKey });
       if (newModel instanceof NextResponse) {
         const err = await newModel.json();
@@ -929,7 +994,9 @@ async function handleModelExchange(req: NextRequest, actorId: string) {
       const protocol = exchangeRecord(fields.api_protocol_config);
       const pricing = input.type === "text"
         ? { input: fields.input_cost_per_million, output: fields.output_cost_per_million, cache: fields.cached_cost_per_million, margin: fields.profit_margin }
-        : { cost: fields.cost_price, sell: fields.cost_per_use, unit: protocol.billing_unit || "per_use", resolutionPrices: protocol.resolution_prices };
+        : { cost: fields.cost_price, sell: fields.cost_per_use, unit: protocol.billing_unit || "per_use", resolutionPrices: protocol.resolution_prices,
+          resolutionCosts: protocol.resolution_cost_prices, referenceCost: protocol.reference_image_unit_cost, referenceSale: protocol.reference_image_unit_price,
+          tokenCosts: protocol.token_cost_prices_per_million, tokenSales: protocol.token_sale_prices_per_million };
       preview.push({ ...short, status: "ready", pricing });
       signatures.push(credential.digest);
       prepared.push({ row: rowNo, type: input.type, values: newModel.values });
@@ -960,6 +1027,13 @@ export async function POST(req: NextRequest) {
 
   try {
     if (req.nextUrl.searchParams.get("mode") === "exchange") return await handleModelExchange(req, admin.userId);
+    if (req.nextUrl.searchParams.get("mode") === "relay-catalog") {
+      try {
+        return NextResponse.json(await checkSecureSkillCatalog(req.signal), { headers: EXCHANGE_RESPONSE_HEADERS });
+      } catch {
+        return NextResponse.json({ error: "暂未读到 A 站目录，请刷新后查看。原有模型配置未变动" }, { status: 503, headers: EXCHANGE_RESPONSE_HEADERS });
+      }
+    }
     const body = await req.json();
     const mutationRequest = modelPoolMutationRequest(req, body);
     const resumedMutation = await resumeModelPoolMutationResponse(admin.userId, mutationRequest);
@@ -1013,7 +1087,8 @@ export async function PUT(req: NextRequest) {
     const mutationRequest = modelPoolMutationRequest(req, body);
     const resumedMutation = await resumeModelPoolMutationResponse(admin.userId, mutationRequest);
     if (resumedMutation) return resumedMutation;
-    const { model_type, id, ...fields } = body;
+    const { model_type, id, restore_model, restore_updated_at, ...fields } = body;
+    const restore = restore_model === true ? { updatedAt: String(restore_updated_at ?? "") } : undefined;
     if (invalidExplicitPriceField(fields, model_type === "text" ? ["input_cost_per_million", "output_cost_per_million", "cached_cost_per_million"] : ["cost_price", "cost_per_use", "price_per_use"])) {
       return NextResponse.json({ error: "填写的成本或售价必须是明确的非负金额", code: "MODEL_PRICE_CONFIGURATION_REQUIRED" }, { status: 400 });
     }
@@ -1079,6 +1154,7 @@ export async function PUT(req: NextRequest) {
 
       const result = await stageLegacyModelPoolUpsert({
         ...mutationRequest,
+        restore,
         actorId: admin.userId,
         table: "cover_models",
         id: String(id),
@@ -1182,6 +1258,11 @@ export async function PUT(req: NextRequest) {
       // Keep the stored prices and rounding when editing only the channel or credential.
       if (fields.token_rounding_unit !== undefined) updateFields.token_rounding_unit = fields.token_rounding_unit;
       updateFields.api_protocol_config = textProtocolConfig;
+      if (restore) {
+        // Only the verified reactivation transaction can change access.
+        delete updateFields.user_access;
+        delete updateFields.is_active;
+      }
       let pendingFields: Record<string, unknown>;
       try {
         pendingFields = pendingLlmConfigurationUpdate(currentTextModel, updateFields);
@@ -1192,6 +1273,7 @@ export async function PUT(req: NextRequest) {
 
       const result = await stageLegacyModelPoolUpsert({
         ...mutationRequest,
+        restore,
         actorId: admin.userId,
         table: "llm_models",
         id: String(id),
@@ -1211,6 +1293,13 @@ export async function PUT(req: NextRequest) {
         return NextResponse.json({ error: currentVideoError.message }, { status: 500 });
       }
       if (!currentVideoModel) return NextResponse.json({ error: "视频模型不存在" }, { status: 404 });
+      if (["model_name", "api_endpoint", "cost_price", "price_per_use", "cost_per_use", "api_protocol_config", "protocol_type"].some(k => k in fields)) {
+        const defaults = suanlichengVideoDefaults({
+          ...currentVideoModel, ...fields,
+          api_protocol_config: { ...currentVideoModel.api_protocol_config, ...fields.api_protocol_config },
+        });
+        if (defaults) Object.assign(fields, defaults, { provider: defaults.protocol_type });
+      }
       const usesAutodlH3Selfhost = currentVideoModel?.provider === AUTODL_H3_SELFHOST_PROVIDER
         || currentVideoModel?.protocol_type === AUTODL_H3_SELFHOST_PROTOCOL
         || fields.provider === AUTODL_H3_SELFHOST_PROVIDER
@@ -1284,6 +1373,7 @@ export async function PUT(req: NextRequest) {
 
       const result = await stageLegacyModelPoolUpsert({
         ...mutationRequest,
+        restore,
         actorId: admin.userId,
         table: "video_models",
         id: String(id),

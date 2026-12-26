@@ -19,8 +19,10 @@ async function main(){
   store.put('settings','defaults','system',{agent:agentModel.id,image:imageModel.id});
   store.put('models',agentModel.id,'system',agentModel);
   store.put('models',imageModel.id,'system',imageModel);
-  const referenceId='11111111-1111-4111-8111-111111111111';
-  store.put('assets',referenceId,owner,{id:referenceId,owner,name:'商品参考.png',type:'image/png',size:128,sha256:'a'.repeat(64),createdAt:Date.now(),origin:'upload'});
+  const {storeAsset}=await import('../src/commerce/server/assets');
+  const sharp=(await import('sharp')).default;
+  const png=await sharp({create:{width:64,height:64,channels:3,background:'#227766'}}).png().toBuffer();
+  const referenceId=(await storeAsset(owner,png,'image/png','商品参考.png')).id;
   const assist=assists.openAssist(owner,{contextId:'22222222-2222-4222-8222-222222222222',references:[{id:referenceId,slot:'reference'}],videoSettings:{resolution:'720p',duration:15,aspectRatio:'9:16',generateAudio:true}});
   const assistQuote=await assists.quoteAssist(owner,assist.id,assist.revision,'analyze');
   assert.equal(assistQuote.payableTotal,1.5);

@@ -158,7 +158,12 @@ test("chat intake uses the exact preceding card and rejects incomplete or ambigu
   assert.equal(readStoryboardIntakeForMessage(messages, "assistant-A", "cinematic")?.aspect_ratio, "16:9");
   assert.equal(readStoryboardIntakeForMessage(messages, "assistant-B", "narrative")?.director_mode, "cinematic");
   assert.equal(readStoryboardIntakeForMessage(messages, "assistant-B", "cinematic")?.aspect_ratio, "9:16");
-  for (const content of ["继续", "segmented_script: 原文\naspect_ratio: 9:16", `${card}\naspect_ratio: 9:16`, card.replace("16:9", "1:1")]) {
+  const historical = readStoryboardIntakeForMessage([...messages.slice(0, 2), { ...messages[2], content: "segmented_script: 原文\naspect_ratio: 9:16" }, messages[3]], "assistant-B");
+  assert.equal(historical?.aspect_ratio, "9:16");
+  assert.equal(historical?.target_duration_seconds, 10);
+  const unmatched = readStoryboardIntakeForMessage([...messages.slice(0, 2), { ...messages[2], content: card.replace("16:9", "1:1") }, messages[3]], "assistant-B");
+  assert.equal(unmatched?.aspect_ratio, "16:9");
+  for (const content of ["继续", `${card}\naspect_ratio: 9:16`]) {
     assert.equal(readStoryboardIntakeForMessage([...messages.slice(0, 2), { ...messages[2], content }, messages[3]], "assistant-B"), undefined);
   }
 });

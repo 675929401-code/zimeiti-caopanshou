@@ -93,8 +93,8 @@ check(liveVerifier.includes('page.goto(`${origin}/admin/help`'), "ADMIN_HELP_LIV
 check(liveVerifier.includes('root.setAttribute("data-theme", "crystal-aurora")'), "ADMIN_HELP_LIVE_PUBLIC_DARK_THEME_INCLUDED");
 check(liveVerifier.includes('assert.equal(report.help.theme, "soft-white"'), "ADMIN_HELP_LIVE_FIXED_THEME_ASSERTED");
 check(liveVerifier.includes('assert.equal(report.help.colorScheme, "light"'), "ADMIN_HELP_LIVE_LIGHT_SCHEME_ASSERTED");
-check(liveVerifier.includes('assert.equal(report.help.backgroundToken, "#f5f8fd"'), "ADMIN_HELP_LIVE_SOFTWHITE_TOKEN_ASSERTED");
-check(liveVerifier.includes('assert.equal(baseline.workspace?.variables.background, "#f5f8fd"'), "ADMIN_PATROL_LIVE_BACKGROUND_ASSERTED");
+check(liveVerifier.includes('assert.equal(report.help.backgroundToken, "#f6f6f8"'), "ADMIN_HELP_LIVE_SOFTWHITE_TOKEN_ASSERTED");
+check(liveVerifier.includes('assert.equal(baseline.workspace?.variables.background, "#f6f6f8"'), "ADMIN_PATROL_LIVE_BACKGROUND_ASSERTED");
 check(liveVerifier.includes('assert.equal(baseline.workspace?.variables.card, "#ffffff"'), "ADMIN_PATROL_LIVE_PANEL_ASSERTED");
 check(liveVerifier.includes('url.pathname === "/api/settings/appearance"'), "ADMIN_THEME_LIVE_READS_PUBLIC_APPEARANCE");
 check(liveVerifier.includes('url.pathname === "/api/settings/admin"'), "ADMIN_THEME_LIVE_OBSERVES_SENSITIVE_BOUNDARY");

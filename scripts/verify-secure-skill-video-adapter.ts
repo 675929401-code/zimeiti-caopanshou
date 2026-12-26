@@ -45,6 +45,26 @@ async function main() {
     assert.equal(requestBody.resolution, "1080p");
     assert.equal(requestBody.seconds, 3);
 
+    const listedReference = "https://example.com/workbench-reference.png";
+    for (const modelName of ["grok-imagine-video-1.5", "grok-imagine-video-1.5-preview"]) {
+      const fromWorkbench = await submitVideoTask({
+        ...previewConfig,
+        model_name: modelName,
+        api_protocol_config: { max_reference_images: 1 },
+      }, {
+        prompt: "Keep the subject from the uploaded reference.",
+        imageUrls: [listedReference],
+        duration: 8,
+        aspectRatio: "16:9",
+        resolutionTier: "720p",
+      });
+      assert.equal(fromWorkbench.taskId, "adapter-smoke-task");
+      assert.equal(requestBody.model, modelName);
+      assert.deepEqual(requestBody.input_reference, { image_url: listedReference });
+      assert.equal(requestBody.reference_images, undefined);
+      assert.equal(requestBody.seconds, 8);
+    }
+
     const fastConfig: VideoModelConfig = {
       ...previewConfig,
       id: "grok-imagine-video-1-5-fast-chA",

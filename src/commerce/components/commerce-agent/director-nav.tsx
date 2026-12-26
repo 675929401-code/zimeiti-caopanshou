@@ -3,7 +3,7 @@
 import {PanelLeftClose,PanelLeftOpen} from 'lucide-react';
 import {DIRECTOR_GROUPS} from './catalog';
 
-export type DirectorNavCard={key:string;name:string;description:string;category:string;icon?:string;default?:boolean};
+export type DirectorNavCard={modelLabel?:string;plannedModelLabel?:string;pendingActivation?:boolean;directoryGroups?:import('../../shared/card-directory').DirectoryGroup[];section?:number;position?:number;suppressedScenes?:string[];key:string;name:string;description:string;category:string;icon?:string;sortOrder?:number;default?:boolean};
 const GROUP_ORDER=Object.keys(DIRECTOR_GROUPS);
 
 export function DirectorNav({cards,activeKey,collapsed,onToggle,onPick,issue,onRetry}:{cards:DirectorNavCard[];activeKey:string;collapsed:boolean;onToggle:()=>void;onPick:(key:string)=>void;issue:string;onRetry:()=>void}){

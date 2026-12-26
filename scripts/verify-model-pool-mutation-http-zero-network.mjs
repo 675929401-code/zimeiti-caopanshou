@@ -103,7 +103,7 @@ vm.runInNewContext(ts.transpileModule(post.getText(routeAst), { compilerOptions:
 });
 for (const status of ['published', 'superseded']) {
   originalRelease = { id: candidateId, status, is_current: status === 'published' };
-  const response = await handlers.POST({ ...request('/api/admin/models'),
+  const response = await handlers.POST({ ...request('/api/admin/models'), nextUrl: new URL('http://127.0.0.1:5000/api/admin/models'),
     headers: new Headers({ 'Idempotency-Key': operationId }), method: 'POST',
     url: 'http://127.0.0.1:5000/api/admin/models', json: async () => ({ model_type: 'text', name: 'same-original-form' }) });
   const replay = await response.json();

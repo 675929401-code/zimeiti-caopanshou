@@ -132,7 +132,7 @@ try {
   assert.match(imageFailureRetryEligibility("charged").retryBlockReason || "", /对账或退款/u);
   assert.equal(imageFailureRetryEligibility("unknown").canLoadForRetry, false);
 
-  const [migration, storyboardSurfaceMigration, exactSurfaceMigration, exactSurfaceRollback, store, generationRoute, requestContract, historyRoute, component, storyboardComponent, coverRoute, coverComponent, coverAttempt, readiness, databaseContractText] = await Promise.all([
+  const [migration, storyboardSurfaceMigration, exactSurfaceMigration, exactSurfaceRollback, store, generationRoute, requestContract, historyRoute, shortcutLayout, storyboardComponent, coverRoute, coverComponent, coverAttempt, readiness, databaseContractText] = await Promise.all([
     readFile(path.join(root, "supabase/migrations/20260915231500_image_generation_failure_history.sql"), "utf8"),
     readFile(path.join(root, "supabase/migrations/20260920104000_storyboard_image_request_snapshot_surface.sql"), "utf8"),
     readFile(path.join(root, "supabase/migrations/20260929153000_image_history_surface_expansion.sql"), "utf8"),
@@ -141,7 +141,7 @@ try {
     readFile(path.join(root, "src/app/api/image/generate/route.ts"), "utf8"),
     readFile(path.join(root, "src/lib/image-generation-request.ts"), "utf8"),
     readFile(path.join(root, "src/app/api/image-workbench/failure-history/route.ts"), "utf8"),
-    readFile(path.join(root, "src/components/image-workbench.tsx"), "utf8"),
+    readFile(path.join(root, "src/lib/shortcut-layout.ts"), "utf8"),
     readFile(path.join(root, "src/components/storyboard-workbench.tsx"), "utf8"),
     readFile(path.join(root, "src/app/api/cover/history/route.ts"), "utf8"),
     readFile(path.join(root, "src/components/cover-studio.tsx"), "utf8"),
@@ -169,8 +169,9 @@ try {
   }
   assert(generationRoute.includes("createImageFailureRequestSnapshot"));
   assert(generationRoute.includes("clientNodeId, clientNodeTitle, historySurface"));
-  assert(requestContract.includes('historySurface?: "image-workbench"'));
-  assert(component.includes('historySurface: "image-workbench"'));
+  assert.match(requestContract, /historySurface\?: [^;]*"image-workbench"/);
+  assert.match(shortcutLayout, /const retiredTargets = .*"\/image-workbench"/);
+  assert(storyboardComponent.includes('historySurface: "storyboard-workbench"'));
   assert(generationRoute.includes("requestSnapshot: failureRequestSnapshot"));
   assert(readiness.includes('"claim_image_generation_request_v2"'));
   const imageRequestTable = databaseContract.tables.find(table => table.name === "image_generation_requests");
@@ -259,23 +260,33 @@ try {
   assert(coverRetryBlock.includes("原参考图仅保存安全哈希，请重新上传"));
   assert.equal(coverRetryBlock.includes("/api/image/generate"), false);
   assert.equal(coverRetryBlock.includes("runCoverGeneration"), false);
-  assert(coverComponent.includes("失败参数已载入，尚未调用模型"));
+  assert(coverRetryBlock.includes("失败参数已载入，可核对后重新提交。"));
   assert(coverComponent.includes('historySurface: "cover-studio"'));
   assert(coverComponent.includes("selectedHistoryTask.retryBlockReason"));
 
-  const retryStart = component.indexOf("const loadFailureForRetry");
-  const retryEnd = component.indexOf("const addHistoryPrompts", retryStart);
-  const retryBlock = component.slice(retryStart, retryEnd);
+  // The standalone workbench was retired. The live storyboard action must
+  // load a fresh draft without replaying the failed provider or billing key.
+  const retryStart = storyboardComponent.indexOf("const prepareStoryboardImageFailureRetry =");
+  const retryEnd = storyboardComponent.indexOf("}, [imageModels]);", retryStart);
   assert(retryStart > 0 && retryEnd > retryStart);
-  assert(retryBlock.includes("if (!record.canLoadForRetry)"));
-  assert(retryBlock.includes('setJobs([{ id: createId("job"), prompt: record.prompt, status: "idle" }])'));
-  assert(!retryBlock.includes("generationKey"));
-  assert(!retryBlock.includes("/api/image/generate"));
-  assert(component.includes("失败请求参数已载入，尚未调用模型"));
-  assert(component.includes("请核对当前价格后点击生成，系统会新建请求号"));
-  assert(component.includes('disabled={!record.canLoadForRetry}'));
-  assert(component.includes("请先完成账务对账"));
-  assert(component.includes("activeReferenceLimit > 0 ? `当前模型上限 ${activeReferenceLimit} 张` : \"当前模型不支持\""));
+  const retryBlock = storyboardComponent.slice(retryStart, retryEnd);
+  assert.match(retryBlock, /if \(!record.canLoadForRetry\)[\s\S]*return;[\s\S]*createRun\(1\)/);
+  assert(retryBlock.includes('createId("storyboard-image-retry")'));
+  assert(retryBlock.includes("imagePrompt: record.prompt"));
+  assert(retryBlock.includes("不会自动提交"));
+  assert.doesNotMatch(retryBlock, /generationKey|clientIdempotencyKey|fetch\(|\/api\/image\/generate|generateImage\(/);
+  assert(storyboardComponent.includes('disabled={!record.canLoadForRetry}'));
+  assert(storyboardComponent.includes("等待费用确认"));
+  const limitExpression = storyboardComponent.match(/const referenceLimit = ([^;]+);/)?.[1];
+  assert(limitExpression);
+  const limitFor = (imageModelId: string, supportsReferenceInput: boolean, maxReferenceImages: number) =>
+    vm.runInNewContext(limitExpression, {
+      run: { imageModelId }, imageCapabilities: { supportsReferenceInput, maxReferenceImages }, MAX_REFERENCES: 9,
+    }, { timeout: 500 });
+  assert.equal(limitFor("", false, 0), 9, "allow gallery selection in an unconfigured draft");
+  assert.equal(limitFor("text-only", false, 4), 0);
+  assert.equal(limitFor("two-reference", true, 2), 2);
+  assert.equal(limitFor("large", true, 12), 9);
 
   assert.equal(networkCalls, 0);
   console.log(JSON.stringify({
@@ -289,7 +300,7 @@ try {
       softHide: true,
       loadOnlyRetry: true,
       migrationFailClosed: true,
-      dynamicReferenceLabel: true,
+      storyboardReferenceCapability: true,
       coverFailureHistory: true,
       coverLoadOnlyRetry: true,
       coverPendingPointerIsOpaque: true,

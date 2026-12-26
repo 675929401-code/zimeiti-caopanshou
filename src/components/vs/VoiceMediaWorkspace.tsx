@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import videoFormats from '@/lib/vs/seed-audio-video-formats.json';
 import { Upload } from 'lucide-react';
 import { ARK_AUDIO_TASKS, VOICE_DUBBING_LANGUAGES, type ArkAudioTask } from '@/lib/vs/advanced-voice-config';
 import { VOICE_DUBBING_SUBTITLE_LIMIT } from '@/lib/vs/voice-dubbing-subtitles';
@@ -8,7 +9,7 @@ import AudioPlayer from './AudioPlayer';
 import AudioDownloadButton from './AudioDownloadButton';
 import type { VoiceArtifact } from '@/lib/vs/voice-artifacts';
 
-export type VoiceMediaSource = { assetId: string; name: string; duration: number; templateFile?: string };
+export type VoiceMediaSource = { assetId: string; name: string; duration: number; templateFile?: string; previewFile?: File };
 export type VoiceDubbingSubtitle = VoiceMediaSource & { cueCount: number };
 export type VoiceMediaMode = 'describe' | ArkAudioTask;
 
@@ -39,6 +40,7 @@ export async function uploadVoiceMedia(
   return {
     assetId: reply.data.assetId, name, duration: reply.data.duration, cueCount: reply.data.cueCount ?? 0,
     templateFile: typeof input === 'string' ? input : undefined,
+    previewFile: kind === 'media' && typeof input !== 'string' ? input : undefined,
   };
 }
 
@@ -57,11 +59,42 @@ export function VoiceMediaTaskSwitcher({ mode, setMode, busy }: {
   );
 }
 
-export function VoiceMediaInput({ task, token, source, onSource, exampleSource, exampleSubtitle, language, onLanguage, dubbing, busy, available }: {
+function SourcePreview({source, audio, caption}: {source: VoiceMediaSource; audio:boolean; caption?:string}) {
+  const video = useRef<HTMLVideoElement>(null);
+  const sound = useRef<HTMLAudioElement>(null);
+  const [failed,setFailed] = useState(false);
+  useEffect(()=>{
+    const player = video.current ?? sound.current;
+    if(!player || !source.previewFile) return;
+    const url = URL.createObjectURL(source.previewFile);
+    player.src = url;
+    return ()=>{player.pause();player.removeAttribute('src');URL.revokeObjectURL(url);};
+  },[source.previewFile]);
+  const original = source.templateFile;
+  const fallback = original && (videoFormats as Record<string,string>)[source.name];
+  const compatible = fallback && original.slice(0,original.lastIndexOf('/')+1)+fallback;
+  return <div className="vs-source-preview">
+    {audio ? <audio ref={sound} controls preload="metadata" aria-label="分轨前原声" src={original} onError={()=>setFailed(true)}/> :
+      <video ref={video} controls playsInline preload="metadata" aria-label="配音前原片"
+        onLoadedMetadata={event=>{
+          const current = event.currentTarget;
+          if (!current.videoWidth && compatible && !current.currentSrc.endsWith('.webm')) current.src = compatible;
+        }}
+        onError={()=>setFailed(true)}>
+        {original && <source src={original}/>}
+        {compatible && <source src={compatible} type="video/webm"/>}
+        {caption && original && <track kind="captions" src={caption} srcLang="zh" label="原声字幕" default/>}
+      </video>}
+    {failed && <small role="status">浏览器无法播放原件，请检查素材格式。</small>}
+  </div>;
+}
+
+export function VoiceMediaInput({ task, token, source, onSource, exampleSource, exampleSubtitle, sourceCaption, language, onLanguage, dubbing, busy, available }: {
   task: ArkAudioTask; token: string; source?: VoiceMediaSource;
   onSource: (source: VoiceMediaSource | undefined) => void;
   exampleSource?: string;
   exampleSubtitle?: string;
+  sourceCaption?: string;
   language: string; onLanguage: (language: string) => void; busy: boolean;
   dubbing: {
     useSubtitle: boolean; onUseSubtitle: (useSubtitle: boolean) => void;
@@ -92,7 +125,8 @@ export function VoiceMediaInput({ task, token, source, onSource, exampleSource, 
     }
   }
   return (
-    <div className="vs-audio-media-input">
+    <div className="vs-audio-media-input" data-source-ready={!!source || undefined}>
+      {source && <SourcePreview key={source.assetId} source={source} audio={isAudio} caption={source.templateFile===exampleSource ? sourceCaption : undefined}/>}
       {!available && <p role="status">当前环境未开放{ARK_AUDIO_TASKS[task].label}，可查看和编辑模板。</p>}
       <input type="file" hidden ref={picker} disabled={!available} accept={isAudio ? '.mp3,.wav' : '.mp4,.mov'}
         onChange={event => { const file = event.target.files?.[0]; if (file) void upload(file, 'media'); }} />
@@ -103,7 +137,7 @@ export function VoiceMediaInput({ task, token, source, onSource, exampleSource, 
       {exampleSource && exampleSource !== source?.templateFile && <button type="button" disabled={!available || busy || Boolean(uploading)}
         onClick={() => void upload(exampleSource, 'media')}>{(source ? '换成' : '载入') + '示例' + noun}</button>}
       {source && <>
-        <span title={source.name}>{source.name} · {source.duration.toFixed(1)} 秒</span>
+        <span className="vs-import-name" title={source.name}>{source.name} · {source.duration.toFixed(1)} 秒</span>
         <button type="button" disabled={busy || Boolean(uploading)} onClick={() => onSource(undefined)}>移除</button>
       </>}
       {!source && !uploading && <span>{isAudio ? 'MP3 或 WAV · 2–360 秒' : 'MP4 或 MOV · 4–360 秒 · 建议 720p，12–60 帧/秒'}</span>}

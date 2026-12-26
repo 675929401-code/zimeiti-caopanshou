@@ -25,7 +25,7 @@ const checks = [
   ["creator uses wider ergonomic rail", page.includes('max-w-[1760px]') && page.includes('xl:w-[312px]')],
   ["public task cards reserve empty tracks up to three per row", page.includes('pairedLayout.taskGrid') && layout.includes('.creator .taskGrid') && layout.includes('repeat(auto-fill,') && layout.includes('var(--third-of-row)')],
   ["creator content keeps a flexible desktop rail", page.includes("flex flex-col items-stretch gap-4 xl:flex-row xl:items-start") && page.includes('className="w-full min-w-0 flex-1"')],
-  ["desktop action bar can wrap safely", page.includes('className="mt-3 flex flex-wrap items-center gap-2 sm:gap-3"')],
+  ["desktop action bar can wrap safely", /<div className=\{.mt-3 flex flex-wrap items-center gap-2 sm:gap-3 \$\{pairedLayout\.batchActions\}/u.test(page) && layout.includes(".batchActions > div:first-child input { min-width: 0; }")],
   ["task cards use compact radius", page.includes("data-video-task-card") && page.includes("rounded-lg border bg-[var(--card)]")],
   ["configuration controls follow theme tokens", !page.includes("#0b1728") && !page.includes("#29425b")],
 ];

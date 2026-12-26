@@ -307,9 +307,10 @@ const root = process.cwd();
 const routeSource = readFileSync(resolve(root, "src/app/api/admin/reconciliation/recharges/route.ts"), "utf8");
 const componentSource = readFileSync(resolve(root, "src/components/admin/recharge-timeline-panel.tsx"), "utf8");
 const componentCss = readFileSync(resolve(root, "src/components/admin/recharge-timeline-panel.module.css"), "utf8");
-const adminPage = readFileSync(resolve(root, "src/app/admin/page.tsx"), "utf8");
+const adminPage = readFileSync(resolve(root, "src/app/admin/member-revenue-tab.tsx"), "utf8");
+const memberDossier = readFileSync(resolve(root, "src/app/admin/member-dossier.tsx"), "utf8");
 assert(adminPage.includes('<RechargeTimelineEntries') && adminPage.includes('params.set("timelineKind", "online_payment")'), "真实资金页应接入在线订单时间线");
-assert(adminPage.includes("openPaymentAudit(o.tradeOrderId)"), "会员档案原始订单应按原单号直达到账证据");
+assert(memberDossier.includes("openPaymentAudit(o.tradeOrderId)"), "会员档案原始订单应按原单号直达到账证据");
 for (const table of ["payment_orders", "wallet_operations", "wallet_ledger_entries", "credit_transactions", "cash_transactions", "payment_refund_attempts", "offline_payment_receipts", "member_activation_events", "member_package_assignments"]) {
   assert(routeSource.includes(`\"${table}\"`), `API 缺少只读来源 ${table}`);
 }

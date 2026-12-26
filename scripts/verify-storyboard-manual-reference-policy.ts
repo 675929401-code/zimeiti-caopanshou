@@ -22,7 +22,7 @@ for (const [id, role] of [['manual_person', 'character'], ['manual_pet', 'pet'],
   assert.equal(restored.mode, 'selected');
   assert.deepEqual(restored.assets, [asset(id, role)]);
   assert.deepEqual(restored.generationPolicy, manualPolicy);
-  assert.deepEqual(restored.defaultAssetIds, role === 'prop' ? [] : [id]);
+  assert.deepEqual(restored.defaultAssetIds, [id]);
 }
 assert.deepEqual(off, offSnapshot, 'adoption must not mutate the original off plan');
 assert.deepEqual(roundTrip(mutateVisualAssetSlot(undefined, { type: 'upsert', asset: asset('manual_new', 'pet') })).generationPolicy, manualPolicy);
@@ -31,7 +31,7 @@ let manual = off;
 for (const [id, role] of [['manual_person', 'character'], ['manual_pet', 'pet'], ['manual_prop', 'prop']] as const) {
   manual = roundTrip(mutateVisualAssetSlot(manual, { type: 'upsert', asset: asset(id, role) }));
 }
-assert.deepEqual(manual.defaultAssetIds, ['manual_person', 'manual_pet']);
+assert.deepEqual(manual.defaultAssetIds, ['manual_person', 'manual_pet', 'manual_prop']);
 assert.deepEqual(manual.generationPolicy, manualPolicy);
 const replacement = { ...manual.assets[0], source: { kind: 'uploaded-image' as const, assetId: 'replacement_person', storageKey: 'uploads/replacement_person.png' } };
 assert.deepEqual(roundTrip(mutateVisualAssetSlot(manual, { type: 'upsert', asset: replacement })).assets[0].source, replacement.source);

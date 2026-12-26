@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import vm from "node:vm";
 import ts from "typescript";
-import type { StreamCallbacks } from "../src/lib/llm-proxy/types";
+import type { ProxyConfig, StreamCallbacks } from "../src/lib/llm-proxy/types";
 
 type FixtureModule = { exports: Record<string, unknown> };
 type Usage = { prompt_tokens: number; completion_tokens: number; cached_tokens: number };
@@ -38,6 +38,8 @@ async function main() {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
     }).outputText;
     const fixtureRequire = (specifier: string): unknown => {
+      // The proxy already uses the in-memory fetch below. Never initialize a real dispatcher.
+      if (specifier === "./chat-connection") return { chatConnectionOptions: {} };
       if (specifier === "@/lib/server-runtime-env") return { ensureServerRuntimeEnvLoaded() {} };
       if (specifier === "server-only") return {};
       if (specifier.startsWith("@/storage/") || specifier === "pg") { effects.databaseCalls += 1; throw new Error("OFFLINE_DATABASE_FORBIDDEN"); }
@@ -68,7 +70,8 @@ async function main() {
   }, ...(usage ? { usage } : {}) });
   const stop = event({ type: "message_stop" });
   const done = "data: [DONE]\n\n";
-  const run = async (input: string, protocol: "anthropic_messages" | "openai_chat" = "anthropic_messages", fragmented = false) => {
+  const run = async (input: string, protocol: "anthropic_messages" | "openai_chat" = "anthropic_messages", fragmented = false,
+    thinkingStrategy?: ProxyConfig["thinkingStrategy"], enableThinking?: boolean) => {
     const encoded = new TextEncoder().encode(input);
     const upstream = new ReadableStream<Uint8Array>({ start(controller) {
       if (fragmented) for (let index = 0; index < encoded.length; index += 3) controller.enqueue(encoded.slice(index, index + 3));
@@ -76,11 +79,11 @@ async function main() {
       controller.close();
     } });
     nextResponse = new Response(upstream, { status: 200, headers: { "Content-Type": "text/event-stream" } });
-    const callbacks = { content: [] as string[], usages: [] as Usage[], errors: [] as string[], done: 0 };
-    const callbackPort: StreamCallbacks = { onContent: value => callbacks.content.push(value), onUsage: value => callbacks.usages.push(plain(value)),
-      onError: error => callbacks.errors.push(error.message), onDone: () => { callbacks.done += 1; } };
-    const proxy = new LLMProxy({ apiBase: "https://offline.invalid", apiKey: "offline-placeholder", protocol, defaultModel: "offline-model", timeout: 1, retryCount: 0 });
-    const stream = await proxy.chatStream({ model: "offline-model", messages: [{ role: "user", content: "Offline contract" }], max_tokens: 20 }, callbackPort);
+    const callbacks = { activity: 0, content: [] as string[], summaries: [] as string[], usages: [] as Usage[], errors: [] as string[], done: 0 };
+    const callbackPort: StreamCallbacks = { onThinkingActivity: () => {callbacks.activity++;}, onContent: value => callbacks.content.push(value), onUsage: value => callbacks.usages.push(plain(value)),
+      onReasoning: text => callbacks.summaries.push(text), onError: error => callbacks.errors.push(error.message), onDone: () => { callbacks.done += 1; } };
+    const proxy = new LLMProxy({ apiBase: "https://offline.invalid", apiKey: "offline-placeholder", protocol, defaultModel: "offline-model", timeout: 1, retryCount: 0, thinkingStrategy });
+    const stream = await proxy.chatStream({ model: "offline-model", messages: [{ role: "user", content: "Offline contract" }], max_tokens: 20, enable_thinking: enableThinking }, callbackPort);
     const output = await new Response(stream).text();
     const frames: Frame[] = output.split(/\r?\n/u).filter(line => line.startsWith("data: ")).flatMap(line => {
       try { return [JSON.parse(line.slice(6)) as Frame]; } catch { return []; }
@@ -89,8 +92,12 @@ async function main() {
   };
 
   const normal = await run(start({ input_tokens: 7, output_tokens: 0, cache_read_input_tokens: 2, cache_creation_input_tokens: 3 })
+    + event({type:'content_block_delta', delta:{type:'thinking_delta',thinking:'fixture-private-a'}})
+    + event({type:'content_block_delta', delta:{type:'thinking_delta',thinking:'fixture-private-b'}})
     + text("你好🙂") + delta("end_turn", { output_tokens: 11 }) + stop, "anthropic_messages", true);
   check("native end_turn has exactly one evidence frame", normal.terminals.length, 1);
+  check("activity notification once",normal.callbacks.activity,1);
+  check("activity private fields withheld",!normal.output.includes("fixture-private"));
   const terminal = normal.terminals[0];
   check("native confirmed reason retained in standard choice", terminal.choices?.[0]?.finish_reason, "end_turn");
   check("standard terminal delta is empty object", terminal.choices?.[0]?.delta, {});
@@ -153,8 +160,25 @@ async function main() {
   check("zero real network calls", effects.realNetworkCalls, 0);
   check("zero database calls", effects.databaseCalls, 0);
   check("zero secret loads", effects.secretLoads, 0);
-  check("only six required stream cases exercised", effects.mockFetchCalls, 6);
-  console.log(JSON.stringify({ status: "passed", streamCases: 6, assertions: checks.length, checks, effects }, null, 2));
+  const nativeSummary = start({ input_tokens: 5 })
+    + event({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } })
+    + event({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "可读摘要" } })
+    + event({ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "fixture-private-signature" } })
+    + event({ type: "content_block_stop", index: 0 })
+    + event({ type: "content_block_start", index: 1, content_block: { type: "redacted_thinking", data: "fixture-private-redacted" } })
+    + event({ type: "content_block_delta", index: 1, delta: { type: "thinking_delta", thinking: "fixture-private-untrusted" } })
+    + event({ type: "content_block_stop", index: 1 })
+    + text("正文") + delta("end_turn", { output_tokens: 4 }) + stop;
+  const summarized = await run(nativeSummary, "anthropic_messages", true, "adaptive_summarized", true);
+  check("provider-declared summary arrives independently of answer", summarized.callbacks.summaries.join(""), "可读摘要");
+  check("summary is a reasoning delta on the wire", summarized.frames.find(frame => frame.choices?.[0]?.delta?.reasoning_content)?.choices?.[0]?.delta?.reasoning_content, "可读摘要");
+  check("signature and redacted blocks are excluded", !summarized.output.includes("fixture-private"));
+  check("summary never enters the answer", summarized.callbacks.content.join(""), "正文");
+  const omitted = await run(nativeSummary, "anthropic_messages", false, "adaptive_summarized", false);
+  check("a real empty thinking block can signal activity once", omitted.callbacks.activity, 1);
+  check("no summary is surfaced unless requested", !omitted.output.includes("可读摘要"));
+  check("stream cases remain single upstream attempts", effects.mockFetchCalls, 8);
+  console.log(JSON.stringify({ status: "passed", streamCases: 8, assertions: checks.length, checks, effects }, null, 2));
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

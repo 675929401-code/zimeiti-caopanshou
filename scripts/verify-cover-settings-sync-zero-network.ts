@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import * as reserved from "../src/lib/server/platform-settings-reserved";
@@ -35,12 +35,23 @@ function load(file: string) {
     require(id: string) { assert.ok(Object.hasOwn(mappings, id), id); return mappings[id]; } });
   return container.exports as { POST(request: Request): Promise<Response> };
 }
-const importRoute = load("src/app/api/admin/sync/import/route.ts"), exportRoute = load("src/app/api/admin/sync/export/route.ts");
+const syncPath = (name: string) => ["ts", "js", "tsx", "jsx"].map(ext => "src/app/api/admin/sync/" + name + "/route." + ext).find(file => existsSync(file));
 const request = (data: unknown, authenticated = true) => new Request("http://fixture.invalid/api/admin/sync/import", {
   method: "POST", headers: { "Content-Type": "application/json", ...(authenticated ? { Authorization: "Bearer fixture" } : {}) }, body: JSON.stringify({ data, mode: "merge" }),
 });
 const checks: string[] = [];
 async function main() {
+  const inbound = syncPath("import"), outbound = syncPath("export");
+  assert.ok(reserved.isReservedPlatformSettingKey(key));
+  assert.deepEqual(reserved.findReservedPlatformSettingKeys(rows), [key, "manju.config.v1.test"]);
+  if (!inbound && !outbound) {
+    // The two generic handlers are retired. Exercise writes against both active
+    // settings routes in verify-platform-settings-runtime-consumers-zero-network.
+    console.log(JSON.stringify({ passed: true, genericSyncRoutes: "retired", reservedKeys: 2, writes }));
+    return;
+  }
+  assert.ok(inbound && outbound, "Partial restoration of generic sync requires a fresh review");
+  const importRoute = load(inbound), exportRoute = load(outbound);
   const snapshot = JSON.stringify(rows);
   assert.equal((await importRoute.POST(request({}, false))).status, 401);
   allowed = false; assert.equal((await exportRoute.POST(request({}))).status, 403); allowed = true;

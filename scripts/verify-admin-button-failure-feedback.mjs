@@ -4,8 +4,10 @@ import vm from 'node:vm';
 import ts from 'typescript';
 
 const filename = 'src/app/admin/page.tsx';
-const source = ts.createSourceFile(filename, fs.readFileSync(filename, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const parse = path => ts.createSourceFile(path, fs.readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const admin = parse(filename), stock = parse("src/app/admin/cami-tab.tsx");
 function callback(name, context) {
+  const source = ["handleCopyCodes", "handleCopySingleCode", "requestStockCode"].includes(name) ? stock : admin;
   let initializer;
   function walk(node) {
     if (ts.isVariableDeclaration(node) && node.name.getText(source) === name) initializer = node.initializer;
@@ -15,13 +17,13 @@ function callback(name, context) {
   assert.ok(initializer, `${name} missing`);
   if (ts.isCallExpression(initializer) && initializer.expression.getText(source) === 'useCallback') initializer = initializer.arguments[0];
   const compiled = ts.transpileModule(`globalThis.subject = (${initializer.getText(source)});`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
-  const scope = vm.createContext({ URLSearchParams, DOMException, console: { error() {} }, ...context });
+  const scope = vm.createContext({ URLSearchParams, DOMException, AbortSignal, AbortController, console: { error() {} }, ...context });
   vm.runInContext(compiled, scope, { timeout: 1000 });
   return scope.subject;
 }
 
 let checks = 0;
-for (const name of ['handleCopyCodes', 'handleCopySingleCode', 'handleCopyBatchUnused', 'handleCopyAllUnused']) {
+for (const name of ['handleCopyCodes', 'handleCopySingleCode']) {
   for (const copied of [false, true]) {
     const notices = [], selected = [];
     const handler = callback(name, {
@@ -29,13 +31,33 @@ for (const name of ['handleCopyCodes', 'handleCopySingleCode', 'handleCopyBatchU
       setCopiedId: value => selected.push(value), setTimeout() {},
       codes: [{ batch_id: 'batch', code: 'audit-code', is_used: false, assigned_to: null }],
     });
-    const argument = name === 'handleCopyCodes' ? ['audit-code'] : name === 'handleCopyBatchUnused' ? 'batch' : 'audit-code';
+    const argument = name === 'handleCopyCodes' ? ['audit-code'] : 'audit-code';
     await handler(argument, 'item');
     await Promise.resolve();
     if (!copied) { assert.ok(notices.some(text => text.includes('复制失败'))); assert.equal(selected.length, 0); }
     else assert.ok(selected.length > 0 || notices.some(text => text.includes('已复制')));
     checks++;
   }
+}
+
+// Stock codes now require an individual, authorized reveal before copying.
+for (const scenario of ["forbidden", "denied", "missing", "wrong-id", "granted"]) {
+  const errors = [], copied = [], requests = [];
+  await callback("requestStockCode", {
+    token: "audit-admin", canManagePackages: scenario !== "forbidden",
+    codes: [{ id: "stock", available_for_copy: true }], camiRevealRequest: { current: null },
+    setRevealingStockId() {}, setManageCardsError: msg => { if (msg) errors.push(msg); },
+    fetch: async url => {
+      requests.push(url);
+      const code = { id: scenario === "wrong-id" ? "other" : "stock", can_copy: true, code: "audit-code" };
+      return { ok: scenario !== "denied", json: async () => ({ codes: scenario === "missing" ? [] : [code] }) };
+    },
+    handleCopySingleCode: value => copied.push(value),
+  })("stock", true);
+  assert.equal(requests.length, scenario === "forbidden" ? 0 : 1);
+  assert.deepEqual(copied, scenario === "granted" ? ["audit-code"] : []);
+  assert.equal(errors.length, ["forbidden", "granted"].includes(scenario) ? 0 : 1);
+  checks++;
 }
 
 for (const networkFailure of [false, true]) {
@@ -47,8 +69,6 @@ for (const networkFailure of [false, true]) {
     diagUpdatingId: null, diagPage: 1, diagDetailId: null,
     loadDiagLogs: () => refreshed.push('logs'), loadDiagDetail: () => refreshed.push('detail'),
   };
-  await callback('updateDiagStatus', common)('audit-log', 'resolved');
-  assert.equal(refreshed.length, 0); assert.equal(errors.length, 1); checks++;
   const notices = [];
   await callback('handleUserStatus', { ...common, canManageMembers: true, hasMembersManagePermission: true,
     currentUserId: 'administrator', isFixtureUser: () => false, confirm: () => true,
@@ -57,15 +77,35 @@ for (const networkFailure of [false, true]) {
   assert.equal(refreshed.length, 0); assert.equal(notices[0].type, 'error'); checks++;
 }
 
-{
-  const errors = [], loaded = [];
-  await callback('loadDiagLogs', {
-    setDiagLoading() {}, setDiagError: message => { if (message) errors.push(message); },
-    diagFilterType: '', diagFilterSeverity: '', diagFilterStatus: '', authHeaders: {},
-    fetch: async () => ({ ok: false, json: async () => ({ error: 'AUDIT_DENIED' }) }),
-    setDiagLogs: rows => loaded.push(rows), setDiagTotal() {}, setDiagPage() {}, setDiagSummary() {},
-  })();
-  assert.equal(loaded.length, 0); assert.deepEqual(errors, ['AUDIT_DENIED']); checks++;
+// The old diagnostic panel was removed. Exercise the current API's error
+// responses directly, without enabling real reads, writes or downloads.
+for (const operation of ["list", "export", "update"]) {
+  for (const denied of [true, false]) {
+    const file = "src/app/api/admin/diagnostic-logs/" + (operation === "list" ? "" : "[id]/") + "route.ts";
+    const js = ts.transpileModule(fs.readFileSync(file, "utf8"), {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    }).outputText;
+    let reads = 0;
+    const failure = { error: { message: "audit failed" } };
+    const dependencies = {
+      authorizeAdminToken: async () => denied ? { ok: false, status: 403 } : { ok: true },
+      authorizeAdminCapability: async () => denied ? { ok: false, response: new Response(null, { status: 403 }) } : { ok: true },
+      getSupabaseClient() {
+        reads++;
+        return { from: () => ({ select() {return this;}, eq() {return this;}, order() {return this;},
+          range: () => failure, maybeSingle: async () => failure }) };
+      },
+    };
+    const api = {};
+    vm.runInNewContext(js, { exports: api, require: () => dependencies, URL, Response }, { timeout: 1000 });
+    const url = new URL("https://audit.invalid/?format=json");
+    const result = await api[operation === "update" ? "PUT" : "GET"]({
+      url: url.href, nextUrl: url, headers: new Headers(), json: async () => ({ status: "resolved" }),
+    }, { params: Promise.resolve({ id: "12345678-1234-1234-1234-123456789abc" }) });
+    assert.equal(result.status, denied ? 403 : operation === "list" ? 500 : 503);
+    assert.equal(reads, denied ? 0 : 1);
+    checks++;
+  }
 }
 
 {
@@ -88,27 +128,14 @@ for (const networkFailure of [false, true]) {
   assert.equal(notices[0].type, 'success'); assert.ok(notices[0].text.includes('接口已响应')); checks++;
 }
 
-for (const fixture of [
-  { ok: false, body: { error: 'AUDIT_DOWNLOAD_DENIED' } },
-  { ok: true, body: { error: 'not a record' } },
-  { ok: true, body: { id: 'audit-log', context: null, created_at: '2026-10-16T00:00:00Z' } },
-]) {
-  const errors = [], downloads = [];
-  await callback('handleDownloadDiagLog', {
-    token: 'audit-admin', setDiagError: message => { if (message) errors.push(message); },
-    fetch: async () => ({ ok: fixture.ok, json: async () => fixture.body }),
-    downloadDiagLog: record => downloads.push(record),
-  })('audit-log');
-  const valid = fixture.ok && fixture.body.id === 'audit-log';
-  assert.equal(downloads.length, valid ? 1 : 0); assert.equal(errors.length, valid ? 0 : 1); checks++;
-}
-
 for (const scenario of ['locked', 'ungranted', 'allowed', 'relocked-during-read']) {
   const requests = [], updates = [];
   const unlockedRef = { current: scenario !== 'locked' };
   await callback('loadSettings', {
     grantedPermissionKeys: new Set(), authHeaders: {}, sensitiveUnlocked: scenario !== 'locked',
-    sensitiveUnlockedRef: unlockedRef, readableSettingScopes: scenario === 'ungranted' ? [] : ['brand'],
+    sensitiveUnlockedRef: unlockedRef, pageSettingScopes: scenario === 'ungranted' ? [] : ['brand'],
+    activeTab: "layout", settingsFlight: {current: null}, settingsRead: {current: 0}, settingEdits: {current: new Map()},
+    needsPublicAppearance: false, setScopeReadStatus() {}, setLayoutRead() {}, editedSince: () => new Set(),
     fetch: async url => {
       requests.push(url);
       if (scenario === 'relocked-during-read') unlockedRef.current = false;

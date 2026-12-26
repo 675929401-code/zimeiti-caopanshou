@@ -1,4 +1,5 @@
-import {assets,publicAsset,type Asset} from './assets';
+import {personalAssets} from './asset-library';
+import {publicAsset,type Asset} from './assets';
 import {voiceJobs,type CommerceVoiceJob} from './voice-jobs';
 
 export const COMMERCE_DIGITAL_HUMAN_AUDIO_BRIDGE_VERSION='commerce-digital-human-audio-bridge/v1' as const;
@@ -46,5 +47,5 @@ export function selectDigitalHumanAudioCandidates(
 }
 
 export function listDigitalHumanAudioCandidates(owner:string){
- return selectDigitalHumanAudioCandidates(owner,assets(owner),voiceJobs(owner));
+ return selectDigitalHumanAudioCandidates(owner,personalAssets(owner),voiceJobs(owner));
 }

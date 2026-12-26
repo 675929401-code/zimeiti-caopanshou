@@ -1,7 +1,11 @@
+import * as historyExport from "../src/lib/storyboard-history-export";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
+import * as archivePolicy from "../src/lib/storyboard-video-archive-policy";
+import * as videoState from "../src/lib/storyboard-project-video-state";
+import { createStoryboardPersistenceSnapshot } from "../src/lib/storyboard-local-persistence";
 
 type VideoTaskFixture = {
   id: string;
@@ -11,6 +15,8 @@ type VideoTaskFixture = {
   completed_at: string;
   source_expired_at: string | null;
   history_hidden_at: string | null;
+  task_label: string;
+  storage_url: string;
 };
 
 const routeSource = readFileSync("src/app/api/storyboard/projects/route.ts", "utf8");
@@ -56,6 +62,7 @@ function projectRow() {
         imageUrl: "https://assets.example/storyboard.png",
         videoStatus: "done",
         videoTaskId: "provider-task-fixture",
+        videoTaskModelId: "model-fixture",
         videoUrl: "https://old.example/video.mp4",
         videoContentUrl: "https://old.example/content.mp4",
         videoThumbnailUrl: "https://old.example/thumbnail.jpg",
@@ -106,19 +113,18 @@ function loadRoute(task: VideoTaskFixture) {
     if (name === "@/lib/api-middleware") return {
       withAuth: (_request: Request, callback: (user: { id: string }, db: unknown) => unknown) => callback({ id: "owner-fixture" }, database),
     };
+    if (name === "@/lib/storyboard-history-export") return historyExport;
     if (name === "@/lib/storyboard-project-contract") return {
       StoryboardProjectDocument: { parse: (value: unknown) => value },
       StoryboardProjectId: { parse: (value: unknown) => value },
       deriveStoryboardSubmittedAt: () => "2026-10-09T01:00:00.000Z",
       sortStoryboardProjectsBySubmission: (projects: unknown[]) => projects,
     };
-    if (name === "@/lib/storyboard-project-video-state") return {
-      collectStoryboardVideoTaskIds: (documents: Array<{ cards?: Array<{ videoTaskId?: string }> }>) => [...new Set(documents.flatMap((document) => (document?.cards || []).map((card) => card.videoTaskId).filter(Boolean)))],
-      findStoryboardVideoTask: (card: { videoTaskId?: string }, tasks: VideoTaskFixture[]) => tasks.find((item) => item.id === card.videoTaskId || item.task_id_external === card.videoTaskId),
-      normalizeStoryboardVideoTaskStatus: (status: unknown) => String(status) === "completed" ? "done" : null,
-      reconcileStoryboardProjectVideoTasks: <T>(document: T) => structuredClone(document),
-      shouldRetainStoryboardProject: () => true,
-    };
+    if (name === "@/lib/storyboard-video-archive-policy") return archivePolicy;
+    if (name === "@/lib/storyboard-project-video-state") return { ...videoState, shouldRetainStoryboardProject: () => true };
+    if (name === "@/lib/storyboard-local-persistence") return { createStoryboardPersistenceSnapshot };
+    if (["@/lib/server/storyboard-image-archive", "@/lib/storyboard-image-read", "@/lib/server/storyboard-chain-reference", "@/lib/generated-image-reference", "@/lib/server/generated-image-reference",
+      "@/lib/storyboard-image-result-state"].includes(name)) return {};
     if (name === "@/storage/object") return { storageManager: { getSignedUrl: async () => "https://signed.example/image" } };
     if (name === "@/lib/video-access-ticket") return {
       createVideoAccessUrl: async (input: { scope: string }) => {
@@ -142,7 +148,9 @@ const baseTask: VideoTaskFixture = {
   task_id_external: "provider-task-fixture",
   model_id: "model-fixture",
   status: "completed",
-  completed_at: "2026-10-09T01:00:00.000Z",
+  completed_at: new Date().toISOString(),
+  task_label: "分镜工作台分段1",
+  storage_url: "https://fixture.invalid/video.mp4",
   source_expired_at: null,
   history_hidden_at: null,
 };
@@ -156,6 +164,13 @@ async function readDetail(task: VideoTaskFixture) {
 }
 
 async function main() {
+  const pending = { ...projectRow().document.cards[0], videoStatus: "running", videoClientRequestId: "request-two" };
+  const first = { ...baseTask, client_request_id: "request-one" };
+  const second = { ...baseTask, id: "local-two", client_request_id: "request-two" };
+  assert.equal(videoState.findStoryboardVideoTask(pending, [first]), undefined);
+  assert.equal(videoState.findStoryboardVideoTask(pending, [first, second]), second);
+  assert.equal(videoState.findStoryboardVideoTask({ ...pending, videoClientRequestId: "" }, [first, second]), undefined);
+  assert.equal(videoState.findStoryboardVideoTask({ ...pending, videoTaskId: first.id }, [first]), undefined);
   for (const fixture of [
     { field: "source_expired_at", value: "2026-10-09T02:00:00.000Z", message: /视频源已过期/u },
     { field: "history_hidden_at", value: "2026-10-09T02:00:00.000Z", message: /已从历史中移除/u },
@@ -165,7 +180,7 @@ async function main() {
     assert.equal(route.ticketScopes.length, 0, `${fixture.field} 不得签发任何媒体票据`);
     assert.equal(route.writes(), 0);
     assert.equal(card.videoTaskId, baseTask.id, "详细工程保留本站任务号用于追溯");
-    assert.equal(card.videoStatus, "failed");
+    assert.equal(card.videoStatus, "done", "素材过期不能把已完成的生成误判为失败");
     assert.equal(card.videoRetryable, false, "不可播放结果不得被现有 UI 当作可重试任务");
     assert.match(String(card.videoError), fixture.message);
     assert.match(String(card.videoError), /不会自动重新提交/u);
@@ -178,15 +193,25 @@ async function main() {
     assert.equal(listResponse.status, 200);
     const listPayload = await listResponse.json() as { projects: Array<{ cards: Array<Record<string, unknown>> }> };
     const summary = listPayload.projects[0].cards[0];
+    assert.equal(summary.videoExpiresAt, new Date(Date.parse(baseTask.completed_at) + 72 * 3600_000).toISOString());
     assert.equal(summary.videoTaskId, "", "最近任务不得为不可播放结果暴露可换票的任务号");
     assert.equal(summary.videoUrl, "");
     assert.equal(summary.videoThumbnailUrl, "");
-    assert.equal(summary.videoStatus, "failed");
+    assert.equal(summary.videoStatus, "done", "列表与项目详情的生成状态必须一致");
     assert.match(String(summary.videoError), fixture.message);
     assert.equal(listRoute.ticketScopes.length, 0);
     assert.equal(listRoute.writes(), 0);
   }
 
+  const expired = await readDetail({ ...baseTask, completed_at: new Date(Date.now() - 73 * 3600_000).toISOString() });
+  assert.equal(expired.card.videoStatus, "done");
+  assert.equal(expired.card.videoUrl, undefined);
+  assert.equal(expired.route.ticketScopes.length, 0);
+  assert.match(String(expired.card.videoError), /保留期/);
+  const cached = await readDetail({ ...baseTask, source_expired_at: new Date().toISOString(),
+    storage_url: "object://tencent_cos/videos/scoped/storyboard-delivery/fixture.mp4" });
+  assert.equal(cached.card.videoError, undefined);
+  assert.match(String(cached.card.videoUrl), /media_ticket=fixture/u);
   const fresh = await readDetail(baseTask);
   assert.deepEqual(fresh.route.ticketScopes.sort(), ["playback", "thumbnail"], "未过期完成任务必须保留原有播放与缩略图票据");
   assert.equal(fresh.card.videoTaskId, baseTask.id);

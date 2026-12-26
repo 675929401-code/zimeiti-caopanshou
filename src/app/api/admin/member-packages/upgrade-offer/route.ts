@@ -40,6 +40,22 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: "第二档套餐应与主推套餐不同，请填写有效价格" }, { status: 400 });
   }
   const db = getSupabaseAdminClient();
+  // Older clients omit the second slot. Validate the actual pair at this revision.
+  const existing = hasAdditional ? null : await readUpgradeSettings(db);
+  if (existing?.error) return NextResponse.json({ error: "会员升级设置暂时无法读取" }, { status: 503 });
+  const secondKey = hasAdditional ? body.additionalProfileKey : existing?.data?.additional_profile_key;
+  const secondPrice = hasAdditional ? body.additionalPriceCents : existing?.data?.additional_price_cents;
+  if (secondKey) {
+    if (secondKey === body.profileKey) return NextResponse.json({ error: "请为两档选择不同套餐" }, { status: 400 });
+    const prices = new Map<string, number>([
+      [body.profileKey, body.priceCents], [secondKey, secondPrice],
+    ]);
+    const formal = prices.get("formal_member");
+    const premium = prices.get("super_vip");
+    if (formal !== undefined && premium !== undefined && premium <= formal) {
+      return NextResponse.json({ error: "超级 VIP 售价须高于正式会员售价，请核对两档金额" }, { status: 400 });
+    }
+  }
   const keys = [body.profileKey, body.popupProfileKey, ...(hasAdditional && body.additionalProfileKey ? [body.additionalProfileKey] : [])];
   const templates = await activeUpgradeTemplates(db).in("profile_key", keys);
   if (templates.error) return NextResponse.json({ error: "套餐暂时无法读取" }, { status: 503 });

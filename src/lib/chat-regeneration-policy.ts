@@ -2,7 +2,7 @@ import type { Message } from "@/types/coze";
 import { storyboardPromptVisibleText } from "./storyboard-prompt-draft";
 
 const PERSISTED_MESSAGE_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu;
-const INTERRUPTED_REPLY = /(?:\[已终止\]|\[已停止接收；[^\]]*\]|\n---\n\*?[^\n]*(?:输出中断|网络中断|连接中断)[^\n]*\*?)\s*$/u;
+const INTERRUPTED_REPLY = /(?:\[已终止\]|\[已停止接收[。；][^\]]*\]|\n---\n\*?[^\n]*(?:输出中断|网络中断|连接中断)[^\n]*\*?)\s*$/u;
 
 /** Local rendering IDs are never database branch anchors. */
 export function persistedChatMessageId(message?: Pick<Message, "id" | "serverMessageId">): string | undefined {

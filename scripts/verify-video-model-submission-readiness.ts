@@ -27,9 +27,9 @@ const pureSources = new Set([
   "src/lib/video-model-capabilities.ts", "src/lib/video-model-surface.ts",
   "src/lib/video-model-availability.ts", "src/lib/video-channel-health-circuit.ts",
   "src/lib/video-token-billing.ts", "src/lib/gaorui-video-contract-admission.ts",
-  "src/lib/public-model-dto.ts", "src/lib/video-duration-behavior.ts",
+  "src/lib/video-model-display-name.ts", "src/lib/model-connection-summary.ts", "src/lib/public-model-dto.ts", "src/lib/video-duration-behavior.ts",
   "src/lib/video-model-public-status.ts", "src/lib/model-retirement.ts",
-  "src/lib/video-workspace-catalog.ts", "src/lib/gaorui-person-asset-admission.ts",
+  "src/lib/workspace-model-assignment-settings.ts", "src/lib/video-workspace-catalog.ts", "src/lib/gaorui-person-asset-admission.ts",
 ]);
 const pureCache = new Map<string, unknown>();
 function compile(source: string) {
@@ -154,7 +154,7 @@ const baseModel = { id: "fixture-model", name: "Fixture video", model_name: "gro
 function publicAdmission(model: Record<string, unknown>, compatible = true) {
   return run(`${endpointSource}\n${publicAdmissionSource}\n({ available, priceReady, generationReady, compatibilityCode, capabilitiesVerified,
     readinessMessage: ${readinessInitializerSource} });`, {
-    ...common, m: model, protocolConfig: model.api_protocol_config, billingUnit: "per_use", tokenPricing: null,
+    ...common, nativeCatalog: false, m: model, protocolConfig: model.api_protocol_config, billingUnit: "per_use", tokenPricing: null,
     resolutionTier: "720p", durationCapabilities: { defaultDuration: 5 }, requestedSurface: "storyboard-workbench",
     surfaceCompatibility: { compatible, issues: [] },
   }) as { available: boolean; priceReady: boolean; generationReady: boolean; compatibilityCode: string; capabilitiesVerified: boolean; readinessMessage: string };
@@ -173,8 +173,8 @@ function verifyPublicCopyAndAdmissions() {
     ["missing price", { price_per_use: undefined }, true, false, "VIDEO_PRICE_UNCONFIGURED"],
     ["missing cost", { cost_price: undefined }, true, false, "VIDEO_PRICE_UNCONFIGURED"],
     ["no credential", { api_key: "" }, true, false, "VIDEO_CONFIGURATION_PENDING"],
-    ["unknown creation contract", { model_name: "seedance-2.0" }, true, false, "VIDEO_CAPABILITIES_UNVERIFIED"],
-    ["capabilities unknown", { api_protocol_config: { capability_contract_verified: false } }, true, false, "VIDEO_CAPABILITIES_UNVERIFIED"],
+    ["unknown creation contract", { model_name: "seedance-2.0" }, true, false, "VIDEO_CONFIGURATION_PENDING"],
+    ["diagnostic flag without pause", { api_protocol_config: { capability_contract_verified: false } }, true, true, ""],
     ["paused", { api_protocol_config: { generation_paused: true } }, true, false, "VIDEO_MODEL_SUBMISSION_PAUSED"],
     ["inactive", { is_active: false }, true, false, "VIDEO_MODEL_INACTIVE"],
     ["surface incompatible", {}, false, false, "VIDEO_CONFIGURATION_PENDING"],
@@ -199,14 +199,15 @@ function verifyPublicCopyAndAdmissions() {
     assert.equal(Object.hasOwn(safe.capabilities, "activationReady"), false);
   }
   const retired = { ...baseModel, provider: retirement.RETIRED_MODEL_PROVIDER, is_active: false, is_hidden: true, api_key: "" };
-  const surfaceMatches = run(`${declaration(publicAst, "modelMatchesSurface")}; modelMatchesSurface(row, "storyboard-workbench");`, {
-    row: retired, RETIRED_MODEL_PROVIDER: retirement.RETIRED_MODEL_PROVIDER,
-    AUTODL_H3_SELFHOST_PROTOCOL: "autodl_h3_selfhost", isDigitalHumanWorkspaceModel: modelSurface.isDigitalHumanWorkspaceModel,
-  });
-  assert.equal(surfaceMatches, false, "retired tombstones are excluded before public submission selection");
+  const retiredGuard = run(`${declaration(ast(read("src/lib/server/video-workspace-eligibility.ts")), "isRetiredVideoWorkspaceModel")}; isRetiredVideoWorkspaceModel;`, {
+    RETIRED_MODEL_PROVIDER: retirement.RETIRED_MODEL_PROVIDER, AUTODL_H3_SELFHOST_PROTOCOL: "autodl_h3_selfhost",
+  }) as (row: Record<string, unknown>) => boolean;
+  assert.match(modelsRoute, /\.filter\(\(row\) => !isRetiredVideoWorkspaceModel\(row\)\)/u);
+  assert.equal(retiredGuard(retired), true);
+  assert.equal(retiredGuard(baseModel), false);
   assert.equal(adminAdmission(retired).publishable, false, "retired tombstone cannot be published");
   const adminVideos = run(`${initializer(adminAst, "videos").getText(adminAst)};`, {
-    videoResult: { data: [baseModel, retired] }, RETIRED_MODEL_PROVIDER: retirement.RETIRED_MODEL_PROVIDER,
+    videoResult: { data: [baseModel, retired] }, isRetiredVideoWorkspaceModel: retiredGuard,
   }) as unknown[];
   assert.equal(adminVideos.length, 1, "admin video pool filters retired tombstones");
   assert.equal(publicAdmission(retired).generationReady, false);

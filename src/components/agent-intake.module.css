@@ -15,9 +15,8 @@
   --dialog-text: #e7f5fa;
   --dialog-muted: #b5cbd5;
   --dialog-border: #385b6b;
-  --dialog-accent: #6ee7e0;
-  --dialog-accent-foreground: #072b31;
-  --dialog-shell-radius: 18px;
+  --dialog-accent: var(--workspace-action, #6ee7e0);
+  --dialog-accent-foreground: var(--workspace-action-text, #072b31);
   --dialog-panel-radius: 10px;
   --dialog-shadow: 0 24px 72px rgba(0, 8, 18, .5);
 }
@@ -33,7 +32,6 @@
   --dialog-border: #37586b;
   --dialog-accent: #28d5c0;
   --dialog-accent-foreground: #062622;
-  --dialog-shell-radius: 18px;
   --dialog-panel-radius: 10px;
   --dialog-shadow: 0 24px 72px rgba(0, 0, 0, .55);
 }
@@ -58,59 +56,314 @@
   --dialog-shadow: 0 24px 64px rgba(18, 36, 30, .20), 0 5px 18px rgba(18, 36, 30, .10);
 }
 
-:global(html[data-theme="soft-white"]) .surface.surface [data-slot="dialog-title"] {
-  font-family: inherit !important;
-  font-weight: 650;
-}
-
-.surface :is(input, textarea, select)::placeholder {
-  color: var(--dialog-muted);
-  opacity: 1;
-}
-
-/* Beat platform theme rules only inside intake portals. */
-:global(html[data-theme]) .surface.surface :is(button, input, textarea, select) {
-  border-radius: 10px !important;
-}
-
-:global(html[data-theme]) .businessSurface.businessSurface {
+/* Both forms use the same desktop frame. Only the middle section scrolls. */
+:global(html[data-theme]) .surface.surface {
+  --dialog-shell-radius: 20px;
+  --edge: color-mix(in srgb, var(--dialog-border) 68%, var(--dialog-shell));
+  --tint: color-mix(in srgb, var(--dialog-accent) 7%, var(--dialog-shell));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   width: min(760px, calc(100vw - 64px));
   max-width: 760px;
   max-height: min(820px, calc(100dvh - 64px));
   padding: 24px;
-  gap: 18px;
+  gap: 20px;
 }
 
-.businessSurface [data-slot="dialog-header"] {
-  flex-shrink: 0;
-  padding-right: 24px;
-  gap: 8px;
+.surface .header {
+  display: flex;
+  flex-direction: row;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  padding-right: 38px;
 }
 
-.businessSurface .body {
-  scrollbar-gutter: stable;
-  overscroll-behavior: contain;
-  padding-right: 8px;
+.portrait {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 14px;
 }
 
-.businessSurface fieldset button {
-  min-height: 40px;
-  padding: 9px 12px;
+.surface .header [data-slot="dialog-title"] {
+  font-family: inherit !important;
+  font-size: 19px;
+  font-weight: 650;
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
-.businessSurface textarea {
+.surface .header [data-slot="dialog-description"] {
+  margin-top: 4px;
+  line-height: 1.55;
+  font-weight: 400;
+}
+
+:global(html[data-theme]) .surface.surface [data-slot="dialog-close"] {
+  position: absolute;
+  inset: 24px 22px auto auto;
+  display: grid;
+  place-items: center;
+  color: var(--dialog-muted);
+  background: var(--dialog-subtle);
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50% !important;
+  cursor: pointer;
+  opacity: 1;
+}
+
+:global(html[data-theme]) .surface.surface [data-slot="dialog-close"]:hover {
+  color: var(--dialog-text);
+  background: var(--edge);
+}
+
+.surface .body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dialog-border) transparent;
+  /* Reserve room for focus outlines and put any scrollbar in the outer gutter. */
+  margin: -4px -16px -4px -4px;
+  padding: 4px 16px 4px 4px;
+}
+
+.body > * + * {
+  margin-block-start: 18px;
+}
+
+.profile, .profileFields {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.field, .profile label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  align-content: start;
+}
+
+.surface label, .choices legend, .result h3 {
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 600;
+}
+
+.hint, .optional, .note, .result p {
+  color: var(--dialog-muted);
+  font-size: 13px;
   line-height: 1.6;
+  font-weight: 400;
 }
 
-.businessSurface [data-slot="dialog-footer"] {
-  flex-shrink: 0;
-  border-top: 1px solid var(--dialog-border);
-  padding-top: 16px;
-  gap: 10px;
+.optional {
+  margin-inline-start: 4px;
+  font-size: 12px;
 }
 
-.businessSurface [data-slot="dialog-footer"] button {
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+.pair > * {
+  min-width: 0;
+}
+
+.fullWidth {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 560px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .surface[data-intake-preview] .footer {
+    flex-wrap: wrap;
+  }
+
+  .surface[data-intake-preview] .note {
+    flex-basis: 100%;
+  }
+}
+
+.profile {
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--edge);
+}
+
+:global(html[data-theme]) .surface.surface :is(button, input, textarea, select) {
+  border-radius: 10px !important;
+}
+
+.surface .body :is(textarea, input, select) {
+  display: block;
   min-height: 40px;
-  padding-inline: 18px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--dialog-text);
+  border: 1px solid var(--edge);
+  background-color: var(--dialog-body);
+  box-shadow: none !important;
+  transition: background-color 130ms ease, border-color 130ms ease;
+  scroll-margin: 6px;
+}
+
+.surface .body :is(textarea, input)::placeholder {
+  color: var(--dialog-muted);
+  opacity: 1;
+}
+
+.surface .body :is(textarea, input, select):hover:not(:disabled) {
+  border-color: var(--dialog-border);
+}
+
+:global(html[data-theme]) .surface.surface .body :is(textarea, input, select):focus {
+  border-color: var(--dialog-accent) !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+:global(html[data-theme]) .surface.surface .body :is(textarea, input, select)[aria-invalid="true"] {
+  border-color: var(--dialog-danger-fg) !important;
+}
+
+.validation {
+  flex: 1;
+  color: var(--dialog-danger-fg);
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .surface .body :is(textarea, input, select) { transition: none; }
+}
+
+.surface .body textarea {
+  min-height: 80px;
+  resize: vertical;
+  padding: 10px 12px;
+}
+
+.choices {
+  min-width: 0;
+}
+
+.choices > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 13px;
+  margin-top: 7px;
+  background: var(--dialog-subtle);
+}
+
+.surface .choices > [data-count="5"] button {
+  flex-basis: 30%;
+}
+
+.surface .choices button {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--dialog-text);
+  cursor: pointer;
+}
+
+.surface .choices button:hover {
+  background: color-mix(in srgb, var(--dialog-shell) 70%, transparent);
+}
+
+.surface .choices button[aria-pressed="true"] {
+  color: var(--dialog-accent);
+  font-weight: 600;
+  border-color: var(--edge);
+  background: var(--dialog-shell);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 9%);
+}
+
+.result {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: var(--tint);
+}
+
+.result svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--dialog-accent);
+}
+
+.result h3 {
+  margin-bottom: 3px;
+}
+
+.surface .footer {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--edge);
+}
+
+.note {
+  margin-right: auto;
+}
+
+.surface .footer button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 88px;
+  min-height: 40px;
+  padding: 8px 18px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--dialog-text);
+  background: var(--dialog-subtle);
+  border: 0;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.surface .footer button.primary {
+  background: var(--dialog-accent);
+  color: var(--dialog-accent-foreground);
+}
+
+.surface .footer button:disabled {
+  opacity: .62;
+  cursor: default;
+}
+
+.surface .footer button:enabled:hover {
+  filter: brightness(.94);
 }

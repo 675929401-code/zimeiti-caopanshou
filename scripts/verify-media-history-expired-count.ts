@@ -156,12 +156,12 @@ async function verifyRouteComposition(): Promise<void> {
   const route = await readFile(path.join(process.cwd(), "src/app/api/media-history/route.ts"), "utf8");
   assert.match(
     route,
-    /loadVideoRows[\s\S]*?\.is\("history_hidden_at", null\)[\s\S]*?\.is\("source_expired_at", null\)/u,
-    "可见列表仍必须在数据库层排除隐藏和已确认过期的视频",
+    /loadVideoRows[\s\S]*?\.eq\("user_id", userId\)[\s\S]*?and\(history_hidden_at.is.null,source_expired_at.is.null\),and\(task_label.like.[^)]*source_expired_at.not.is.null,storage_url.not.is.null\)[\s\S]*?isVideoHistoryExplicitlyHidden\(row\)[\s\S]*?usableStoryboardArchive\(row\)/u,
+    "查询按用户隔离，只允许保留期内的有效分镜存档补回，同时排除主动移除的记录",
   );
   assert.match(
     route,
-    /videoExcludedPage\.count \+ retainedExpiredCount/u,
+    /Math\.max\(0, videoExcludedPage\.count - archivedSourceCount\) \+ retainedExpiredCount/u,
     "过期统计必须合并数据库确认过期计数与仍在可见枚举中判定过期的媒体",
   );
   assert.match(

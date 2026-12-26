@@ -7,7 +7,7 @@ import {runtimeDir} from './store';
 const pending = new Map<string,Promise<Buffer>>();
 const thumbnailWidth = 480;
 
-/** The caller resolves a published cover and verifies its source bytes on a cache miss. */
+/** Only catalog covers and registered reference images can request a preview. */
 export async function discoveryThumbnail(hash:string, readOriginal:()=>Promise<Buffer>) {
   if (!/^[0-9a-f]{64}$/.test(hash)) throw Error('INVALID_DISCOVERY_COVER');
   const directory = path.join(runtimeDir(), 'discovery-thumbnails', '480-v1');

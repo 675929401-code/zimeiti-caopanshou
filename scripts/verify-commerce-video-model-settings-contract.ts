@@ -1,6 +1,6 @@
 import {compareVideoChannels} from '../src/commerce/server/video-channel-policy';
 import {commerceProductInputIssue,videoReferenceIssue} from '../src/commerce/server/video-reference-capabilities';
-import {memberVideoBillingText} from '../src/commerce/shared/video-picker-catalog';
+import {memberVideoBillingText,videoPickerProfile,memberModelTitle} from '../src/commerce/shared/video-picker-catalog';
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { modelsInRouteOrder, orderedModelCandidateIds } from "../src/commerce/server/prequote-model-selection";
@@ -101,8 +101,22 @@ for (const field of ["referenceImages", "sourceVideos", "referenceAudios", "dura
   assert.match(route, new RegExp(`q\\.get\\('${field}'\\)`, "u"), `model API must consume ${field}`);
 }
 assert.ok(workspace.includes('video:videoQuery') && workspace.includes('videoQuery=videoModelCatalogUrl('));
-assert.ok(workspace.includes('[skillId,selectedImageCount,videoQuery]') && workspace.includes('!videoQueryCurrent'));
-assert.match(workspace, /requireVideoAudioToggle=videoGenerateAudio===false\|\|Boolean\(boundVideoApplication\)/u);
+const catalogDeps=workspace.match(/\},\s*\[([^\]]*\bcatalogRetry\b[^\]]*)\]\);/u)?.[1]?.split(',').map(value=>value.trim());
+for(const dep of ['tab','imageQuery','videoQuery','editorRestored','imageRecovering','videoRecovering','catalogRetry','creation.video?.keepVideoModel']){
+  assert.ok(catalogDeps?.includes(dep),'模型目录需响应 '+dep);
+}
+assert.ok(workspace.includes("if(modelKind==='video'&&pinned&&current.video)return current;"),'已指定的视频模型不得被目录默认项覆盖');
+assert.ok(workspace.includes("tab!=='agent' && tab!==modelKind"));
+assert.ok(workspace.includes('modelCatalogs[mediaKind].error){retryCatalog()'));
+for(const kind of ['image','video']){
+  assert.ok(workspace.includes('!'+kind+'QueryCurrent'));
+  assert.ok(workspace.includes('!'+kind+'Recovering&&loadedModelQueries.current.'+kind+'?.url==='+kind+'Query'));
+}
+assert.ok(workspace.includes('estimate?.key===estimateKey'));
+assert.doesNotMatch(workspace,/setDuration\(targets\.reduce/u);
+assert.match(workspace, /outputAudio=videoGenerateAudio&&!promptMuted/u);
+assert.match(workspace, /requireVideoAudioToggle=!outputAudio\|\|Boolean\(boundVideoApplication\)/u);
+assert.equal(workspace.match(/videoAudioToggleSupported\?outputAudio:undefined/gu)?.length,2,'估价与提交使用同一声音状态');
 assert.match(workspace, /data-testid=\{`commerce-\$\{mediaKind\}-settings-trigger`\}/u);
 assert.match(workspace, /compatibilityIssue=\{tab==='video'\?applicationCapabilityIssue:undefined\}/u);
 assert.ok(workspace.includes("resolution.toUpperCase()") && workspace.includes("`${duration}s`"));
@@ -112,11 +126,22 @@ assert.equal(memberVideoBillingText({unit:'output_second',unitPrice:0.7},'720p')
 assert.equal(memberVideoBillingText({unit:'output_second',resolutionPrices:{'480p':0.4318,'720p':0.86436}},'720P'),'¥0.86436/秒');
 assert.equal(memberVideoBillingText({unit:'output_second',resolutionPrices:{'720p':0.86436}},'1080p'),'按秒计费');
 assert.equal(memberVideoBillingText({unit:'token'},'720p'),'按实际 Token 计费');
+assert.equal(memberVideoBillingText({unit:'token',tokenRate:51.1},'720p'),'¥51.10/百万 Token');
+assert.equal(commerceProductInputIssue({supportsPrompt:true,supportsImageInput:false},false,false),'');
+assert.ok(commerceProductInputIssue({supportsPrompt:false,supportsImageInput:true},false,false));
+assert.equal(memberModelTitle('DeepSeek-V4-Flash (官方直连)'),'DeepSeek-V4-Flash');
+assert.equal(memberModelTitle('豆包 Seedream 5.5 · 渠道 A'),'Seedream 5.5');
+assert.equal(memberModelTitle('Gemini 3 Pro Image（Nano Banana Pro）'),'Gemini 3 Pro Image');
+assert.equal(memberModelTitle('豆包 · Seedream 5.0 Pro (高清版)'),'Seedream 5.0 Pro');
+assert.equal(memberModelTitle('Seedance 2.5 · 720P · 渠道E','seedance2.5-720p-按秒'),'Seedance-2.5');
+assert.equal(videoPickerProfile('seedance-2-0-mini-480p-i2v')?.tier,'中端');
+assert.equal(videoPickerProfile('seedance2.5-flash-720p-按秒')?.tier,'中高端');
+assert.equal(videoPickerProfile('Seedance-2.5')?.tier,'高端');
 assert.match(referenceUi, /按当前素材与设置实时核对；费用以提交前报价为准。/u);
 assert.ok(referenceUi.includes('compatibilityIssue&&<p') && referenceUi.includes('role="alert"'));
 
 console.log(JSON.stringify({
-  passed: 51,
+  passed: 59,
   networkCalls: 0,
   providerCalls: 0,
   walletCalls: 0,

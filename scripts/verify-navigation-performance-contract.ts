@@ -78,9 +78,13 @@ assert.match(routeShell, /onFocus=\{\(\) => \{[\s\S]*?router\.prefetch\(item\.hr
 assert.match(officialHome, /function Link\([\s\S]*?prefetch=\{false\}/u, "漫剧首页链接不得因进入视口批量预取全部路由");
 assert.match(officialHome, /onPointerEnter=\{\(event\) => \{[\s\S]*?prefetchOnIntent\(\)/u, "漫剧首页应按鼠标意图预取单一路由");
 assert.match(officialHome, /onFocus=\{\(event\) => \{[\s\S]*?prefetchOnIntent\(\)/u, "漫剧首页应按键盘意图预取单一路由");
-assert.match(appContext, /getClientBootstrapAgentCatalog\(token \|\| null\)/u, "主客户端首次加载必须复用短时单飞 Agent 目录请求");
+assert.match(appContext, /getClientBootstrapAgentCatalog\(token \|\| null, \{ force \}\)/u, "主客户端首次加载必须复用短时单飞 Agent 目录请求");
 assert.equal(clientBootstrap.match(/fetch\("\/api\/bots\?shape=agents"/gu)?.length, 1, "Agent 目录单飞帮助器必须请求单数组响应");
-assert.equal(appContext.match(/fetch\("\/api\/bots\?shape=agents"/gu)?.length, 1, "消息发送兜底必须直接重读单数组 Agent 响应");
+assert.match(appContext, /const loadAgentCatalog = useCallback\(async \(force = false\)[\s\S]+?const fetchAgents = useCallback\(async \(\) => \{ await loadAgentCatalog\(\)/u,
+  "首次加载目录必须走默认缓存策略");
+assert.match(appContext, /const sendMessage = useCallback[\s\S]*?const agents = await loadAgentCatalog\(true\)/u,
+  "发送时目录缺失必须强制刷新");
+assert.doesNotMatch(appContext, /fetch\("\/api\/bots\?shape=agents"/u, "不得绕开统一目录加载器重复请求");
 assert.match(botsRoute, /url\.searchParams\.get\("shape"\) === "agents"[\s\S]*?\? \{ agents: formattedAgents, navigationKeys:/u, "Agent 接口必须支持不重复序列化的单数组响应并返回导航权限键");
 assert.match(botsRoute, /: \{ bots: formattedAgents, agents: formattedAgents, navigationKeys:/u, "Agent 接口必须保留旧调用方兼容响应与导航权限键");
 assert.match(conversationCache, /export function isBrowserConversationCacheEnabled\(\): false \{\s*return false;/u, "浏览器对话正文缓存必须永久停用");

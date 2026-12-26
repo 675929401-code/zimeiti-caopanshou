@@ -7,16 +7,17 @@ import { StoryboardVisualAssetWorkspaceSchema } from "@/lib/storyboard-visual-as
 import { StoryboardDirectorExecutionSchema } from "@/lib/storyboard-director-execution";
 import { StoryboardDirectorIntakeStateSchema } from "@/lib/storyboard-director-resume";
 
-export const StoryboardImageRequestSnapshotPersistenceFields = ["chainContext","runId","cardId","cardOrder","prompt","modelId","aspectRatio","resolution","exactText","referenceImageUrls","visualAssetRefs","strictSingleSubmit","attemptOrdinal"] as const;
-export const WorkbenchCardPersistenceFields = ["chainAnchorConfirmation","continuousImageInputFingerprint","continuousVideoInputFingerprint","directorExecution","id","order","sourceNumber","label","narration","imagePrompt","imageExactText","imageTextLayoutEnabled","imageAnnotationIssue","videoPrompt","videoInputs","referenceImageUrls","visualAssetRefs","visualAssetRefsMode","visualAssetSelectionMode","sceneId","sceneZone","styleLock","sceneLock","camera","dynamicState","capabilityGaps","bottomPanelRole","qualityChecks","wardrobeChangeEvents","imageStatus","imageMediaState","imageDeliveryExpectedPixelSize","imageOutputPolicyVersion","imageReferenceState","imageUrl","imageRef","imageRecordId","imageDeliveryMode","imageAssetId","imageStorageKey","imageWidth","imageHeight","videoSourceImageUrl","imageError","imageSubmittedAt","imageValidatedAt","imageModelIdUsed","imageModelNameUsed","imageClientRequestId","imageClientTraceId","imageClientRequestFingerprint","imageRequestSnapshot","imageAttemptOrdinal","imageQuotedPrice","imagePriceCharged","imageBillingState","imageRecoveryReady","imageRetryBlocked","videoStatus","videoUrl","videoError","videoTaskId","videoClientRequestId","videoClientRequestFingerprint","videoSameRequestKeyRequired","videoTaskModelId","videoTaskModelName","videoTaskDuration","videoSupportsRemoteCancel","videoContentUrl","videoProgress","videoStartedAt","videoLastCheckedAt","videoStatusDetail","videoPollFailures","videoMonitoringPaused","videoLifecycle","videoLifecycleError","videoRetryable","videoBillingState","videoPriceCharged"] as const;
+export const StoryboardImageRequestSnapshotPersistenceFields = ["continuityCardId","continuityRecordId","chainContext","runId","cardId","cardOrder","prompt","modelId","aspectRatio","resolution","exactText","referenceImageUrls","visualAssetRefs","strictSingleSubmit","attemptOrdinal"] as const;
+export const WorkbenchCardPersistenceFields = ["continuityChoice","chainAnchorConfirmation","continuousImageInputFingerprint","continuousVideoInputFingerprint","directorExecution","id","order","sourceNumber","label","narration","imagePrompt","imageExactText","imageTextLayoutEnabled","imageAnnotationIssue","videoPrompt","videoInputs","referenceImageUrls","visualAssetRefs","visualAssetRefsMode","visualAssetSelectionMode","sceneId","sceneZone","styleLock","sceneLock","camera","dynamicState","capabilityGaps","bottomPanelRole","qualityChecks","wardrobeChangeEvents","imageStatus","imageMediaState","imageDeliveryExpectedPixelSize","imageOutputPolicyVersion","imageReferenceState","imageUrl","imageRef","imageRecordId","imageDeliveryMode","imageAssetId","imageStorageKey","imageWidth","imageHeight","videoSourceImageUrl","imageError","imageSubmittedAt","imageWaitStopped","imageValidatedAt","imageModelIdUsed","imageModelNameUsed","imageClientRequestId","imageClientTraceId","imageClientRequestFingerprint","imageRequestSnapshot","imageAttemptOrdinal","imageQuotedPrice","imagePriceCharged","imageBillingState","imageRecoveryReady","imageRetryBlocked","videoStatus","videoUrl","videoError","videoTaskId","videoClientRequestId","videoClientRequestFingerprint","videoSameRequestKeyRequired","videoTaskModelId","videoTaskModelName","videoTaskDuration","videoSupportsRemoteCancel","videoContentUrl","videoProgress","videoStartedAt","videoLastCheckedAt","videoStatusDetail","videoPollFailures","videoMonitoringPaused","videoLifecycle","videoLifecycleError","videoRetryable","videoBillingState","videoPriceCharged"] as const;
 export const WorkbenchVideoContractPersistenceFields = ["modelId","resolution","duration","ratio"] as const;
-export const WorkbenchRunPersistenceFields = ["executionMode","chainRevision","draftImportNotice","directorIntake","id","createdAt","updatedAt","lastSubmittedAt","ratio","imageRatio","imageResolution","videoResolution","videoDuration","imageModelId","videoModelId","videoContract","wardrobePlan","visualAssetPlan","visualAssetWorkspace","environmentGroups","cards","title"] as const;
+export const WorkbenchRunPersistenceFields = ["smartContinuity","executionMode","chainRevision","highEnergyDirector","draftImportNotice","directorIntake","id","createdAt","updatedAt","lastSubmittedAt","ratio","imageRatio","imageResolution","videoResolution","videoDuration","imageModelId","videoModelId","videoContract","wardrobePlan","visualAssetPlan","visualAssetWorkspace","environmentGroups","cards","title"] as const;
 
 export const StoryboardProjectId = z.string().regex(/^[A-Za-z0-9:_-]{8,160}$/u);
 const status = z.enum(["idle", "queued", "running", "done", "failed", "cancelled"]);
 export const StoryboardProjectDocument = z.object({
   id: StoryboardProjectId,
   title: z.string().trim().min(1).max(160),
+  smartContinuity: z.boolean().optional(),
   executionMode: StoryboardExecutionModeSchema.optional(),
   chainRevision: z.number().int().positive().optional(),
   createdAt: z.number().finite().nonnegative(),
@@ -32,6 +33,7 @@ export const StoryboardProjectDocument = z.object({
   wardrobePlan: StoryboardWardrobePlanSchema.optional(),
   directorIntake: StoryboardDirectorIntakeStateSchema.optional(),
   draftImportNotice: z.string().max(12000).optional(),
+  highEnergyDirector: z.literal(true).optional(),
   visualAssetPlan: StoryboardVisualAssetPlanSchema.optional(),
   environmentGroups: z.array(StoryboardEnvironmentGroupSchema).max(24).optional(),
   visualAssetWorkspace: StoryboardVisualAssetWorkspaceSchema.optional(),
@@ -39,8 +41,14 @@ export const StoryboardProjectDocument = z.object({
     id: z.string().min(1).max(160),
     order: z.number().int().positive(),
     imagePrompt: z.string().max(50000),
+    continuityChoice: z.enum(["auto", "previous", "cut"]).optional(),
     chainAnchorConfirmation: StoryboardChainAnchorConfirmationSchema.optional(),
-    imageRequestSnapshot: z.object({ chainContext: StoryboardChainRequestSchema.optional() }).passthrough().optional(),
+    imageRequestSnapshot: z.object({
+      chainContext: StoryboardChainRequestSchema.optional(),
+      continuityCardId: z.string().min(1).max(160).optional(),
+      continuityRecordId: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+    }).passthrough().refine(value => Boolean(value.continuityCardId) === Boolean(value.continuityRecordId)
+      && !(value.continuityCardId && value.chainContext), "上段来源不完整或重复").optional(),
     imageAnnotationIssue: z.string().min(1).max(2000).optional(),
     videoPrompt: z.string().max(50000),
     videoInputs: StoryboardVideoInputsSchema.optional(),
@@ -54,6 +62,7 @@ export const StoryboardProjectDocument = z.object({
     styleLock: z.string().trim().min(20).max(500).optional(),
     sceneLock: z.string().trim().min(12).max(500).optional(),
     imageStatus: status,
+    imageWaitStopped: z.boolean().optional(),
     imageMediaState: z.enum(["expired", "unavailable"]).optional(),
     imageDeliveryExpectedPixelSize: z.string().regex(/^[1-9]\d{1,5}x[1-9]\d{1,5}$/u).optional(),
     imageOutputPolicyVersion: z.enum(["image_output_policy.v1", "image_output_policy.v2"]).optional(),
@@ -91,10 +100,19 @@ export interface StoryboardProjectSummary {
   updatedAt: string;
   submittedAt: string | null;
   cardCount: number;
+  videoModelId?: string;
   cards?: StoryboardProjectCardSummary[];
 }
 
 export interface StoryboardProjectCardSummary {
+  narration?: string;
+  label?: string;
+  hasImagePrompt?: boolean;
+  hasVideoPrompt?: boolean;
+  videoRetryable?: boolean;
+  imageRecoveryReady?: boolean;
+  hasContent?: boolean;
+  imageRetryBlocked?: boolean;
   id: string;
   order: number;
   imageStatus: string;
@@ -103,6 +121,9 @@ export interface StoryboardProjectCardSummary {
   videoTaskId: string;
   videoUrl: string;
   videoThumbnailUrl: string;
+  videoExpiresAt?: string;
+  imageMediaState?: string;
+  imageAssetId?: string;
 }
 
 function finiteSubmissionTime(value: unknown, now: number): number | null {

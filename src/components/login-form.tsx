@@ -42,6 +42,7 @@ export function LoginForm({
   footerNote,
   footerTextColor,
   embedded = false,
+  showEmailRecovery = false,
 }: {
   initialMode?: LoginMode;
   initialInvitationCode?: string; inviteRequired?: boolean;
@@ -51,6 +52,7 @@ export function LoginForm({
   footerNote?: string;
   footerTextColor?: string;
   embedded?: boolean;
+  showEmailRecovery?: boolean;
 } = {}) {
   const { login, register } = useApp();
   const publicBranding = usePlatformBranding();
@@ -768,20 +770,33 @@ export function LoginForm({
                     </div>
                   </div>
 
-                  <label className="login-remember-row flex cursor-pointer select-none items-center gap-2 text-xs text-white/70">
-                    <input
-                      type="checkbox"
-                      checked={rememberLogin}
-                      onChange={(event) => {
-                        const next = event.target.checked;
-                        setRememberLogin(next);
-                        try { localStorage.setItem("remember_login", next ? "1" : "0"); } catch {}
-                      }}
-                      className="h-4 w-4 rounded border-white/30 bg-white/10 accent-[var(--primary)]"
-                      aria-label="记住登录，30 天内免密"
-                    />
-                    <span>记住登录（30 天内免密）</span>
-                  </label>
+                  <div className={showEmailRecovery ? "flex flex-wrap items-center justify-between gap-2" : "contents"}>
+                    <label className="login-remember-row flex cursor-pointer select-none items-center gap-2 text-xs text-white/70">
+                      <input
+                        type="checkbox"
+                        checked={rememberLogin}
+                        onChange={(event) => {
+                          const next = event.target.checked;
+                          setRememberLogin(next);
+                          try { localStorage.setItem("remember_login", next ? "1" : "0"); } catch {}
+                        }}
+                        className="h-4 w-4 rounded border-white/30 bg-white/10 accent-[var(--primary)]"
+                        aria-label="记住登录，30 天内免密"
+                      />
+                      <span>记住登录（30 天内免密）</span>
+                    </label>
+                    {showEmailRecovery && modeEnabled("email") && (
+                      <button type="button" className="swh-inline-action" onClick={() => {
+                        if (account.includes("@") && account !== email) {
+                          setEmail(account);
+                          setEmailCode("");
+                        }
+                        setError("");
+                        setMode("email");
+                        requestAnimationFrame(() => emailFormRef.current?.querySelector("input")?.focus());
+                      }}>忘记密码？</button>
+                    )}
+                  </div>
 
                   {error && (
                     <div role="alert" className="login-form-error rounded-lg bg-red-500/15 backdrop-blur-sm px-4 py-3 text-sm text-red-200 border border-red-400/20">
@@ -810,6 +825,7 @@ export function LoginForm({
               ) : mode === "email" ? (
                 /* 邮箱验证码登录 */
                 <form ref={emailFormRef} onSubmit={handleEmailLogin} action="#" method="post" data-react-managed className="space-y-4">
+                  {showEmailRecovery && <p className="text-xs leading-relaxed">用绑定邮箱的验证码即可登录。如需重置已忘记的密码，请联系平台客服。</p>}
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.3)]">邮箱地址</label>
                     <input

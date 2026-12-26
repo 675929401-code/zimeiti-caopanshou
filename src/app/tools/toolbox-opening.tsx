@@ -6,12 +6,11 @@ import navigation from "./tools-navigation.module.css";
 
 export function ToolboxOpening() {
   return (
-    <div className={styles.page} data-page="tools">
+    <div className={styles.page} data-page="tools" data-workspace-loading>
       <ToolsPageHeader title="效率工具" />
       <main className={styles.main}>
         <section className={styles.workbenchFrame} aria-label="效率工具工作区">
           <div className={navigation.dock}>
-            <div className={navigation.feature} aria-hidden="true" />
             <nav className={styles.toolRail} aria-label="工具功能">
               <div className={navigation.tabs}>
                 {TOOL_TABS.map(({ id, label, detail, Icon }) => (
@@ -22,6 +21,7 @@ export function ToolboxOpening() {
                 ))}
               </div>
             </nav>
+            <div className={navigation.feature} aria-hidden="true" />
           </div>
           <section className={styles.stage} aria-busy="true">
             <p className={styles.loading} role="status">正在打开编辑区…</p>

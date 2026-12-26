@@ -131,7 +131,7 @@ for (const relativePath of traceExcludedCheckoutRoots) {
 }
 
 if (process.argv.includes("--artifact")) {
-  const standaloneRoot = path.join(root, ".next", "standalone");
+  const standaloneRoot = path.join(root, process.argv.includes("--local-candidate") ? ".next-staged" : ".next", "standalone");
   assert.ok(fs.statSync(standaloneRoot).isDirectory(), "standalone output is missing");
   const leakedRoots = [...new Set([...forbiddenRuntimeRoots, ...mutableStandaloneRoots])]
     .filter((relativePath) => fs.existsSync(path.join(standaloneRoot, relativePath)));

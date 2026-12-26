@@ -59,9 +59,17 @@ export function MemberUpgradeSettings({ token, canManage, onUnlock }: {
     return () => controller.abort();
   }, [load]);
 
+  const mainCents = Math.round(Number(profilePrice) * 100);
+  const secondCents = Math.round(Number(additionalPrice) * 100);
+  const prices = new Map([[settings?.profile_key, mainCents], [settings?.additional_profile_key, secondCents]]);
+  const formal = prices.get("formal_member");
+  const premium = prices.get("super_vip");
+  const difference = formal && premium ? premium - formal : null;
+  const invalidPrice = difference !== null && difference <= 0;
+
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!settings || !token || busy) return;
+    if (!settings || !token || busy || invalidPrice) return;
     if (!canManage) { onUnlock(); return; }
     setBusy(true);
     setMessage("");
@@ -70,10 +78,10 @@ export function MemberUpgradeSettings({ token, canManage, onUnlock }: {
         method: "PUT", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
         body: JSON.stringify({
           revision: settings.revision, profileKey: settings.profile_key, popupProfileKey: settings.popup_profile_key,
-          priceCents: Math.round(Number(profilePrice) * 100), popupPriceCents: popupPrice.trim() ? Math.round(Number(popupPrice) * 100) : null,
+          priceCents: mainCents, popupPriceCents: popupPrice.trim() ? Math.round(Number(popupPrice) * 100) : null,
           profileCheckout: settings.profile_online_checkout, popupCheckout: settings.popup_online_checkout,
           additionalProfileKey: settings.additional_profile_key,
-          additionalPriceCents: settings.additional_profile_key ? Math.round(Number(additionalPrice) * 100) : null,
+          additionalPriceCents: settings.additional_profile_key ? secondCents : null,
           additionalCheckout: Boolean(settings.additional_profile_key && settings.additional_online_checkout),
           showInProfile: settings.show_in_profile, showOnTrialExhaustion: settings.show_on_trial_exhaustion,
           profileHeadline: settings.profile_headline, profileBlurb: settings.profile_blurb,
@@ -94,7 +102,7 @@ export function MemberUpgradeSettings({ token, canManage, onUnlock }: {
     <div className="mb-4 flex items-center justify-between gap-3">
       <div>
         <h3 className="font-semibold">线上开通与升级弹窗</h3>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">套餐模板决定到账的积分、现金和权限。这里配置个人中心与体验积分用完时的弹窗，以及微信扫码开通。</p>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">套餐名称、说明、有效期、赠送额度和功能来自已发布的模板。改名后等级不变，已下单的价格和权益保留。</p>
       </div>
       <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void load()}>重新读取</Button>
     </div>
@@ -103,15 +111,15 @@ export function MemberUpgradeSettings({ token, canManage, onUnlock }: {
         <fieldset disabled={busy} className="grid gap-2 rounded-lg border border-[var(--border)] p-3">
           <legend className="px-1 font-medium">个人中心订购</legend>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.show_in_profile} onChange={e => setSettings({ ...settings, show_in_profile: e.target.checked })} /> 展示会员套餐</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.profile_online_checkout} onChange={e => setSettings({ ...settings, profile_online_checkout: e.target.checked })} /> 开启微信扫码开通</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.profile_online_checkout} onChange={e => setSettings({ ...settings, profile_online_checkout: e.target.checked })} /> 允许第一档微信开通</label>
           <label className="grid gap-1 text-sm">第一档套餐
             <select className={selectClass} value={settings.profile_key} onChange={e => setSettings({ ...settings, profile_key: e.target.value })}>
               {templates.filter(template => template.profile_key !== settings.additional_profile_key)
                 .map(template => <option key={template.profile_key} value={template.profile_key}>{template.name}</option>)}
             </select>
           </label>
-          <label className="grid gap-1 text-sm">卡片标题<Input value={settings.profile_headline} maxLength={60} required onChange={e => setSettings({ ...settings, profile_headline: e.target.value })} /></label>
-          <label className="grid gap-1 text-sm">卡片说明<Input value={settings.profile_blurb} maxLength={240} onChange={e => setSettings({ ...settings, profile_blurb: e.target.value })} /></label>
+          <label className="grid gap-1 text-sm">订购区标题<Input value={settings.profile_headline} maxLength={60} required onChange={e => setSettings({ ...settings, profile_headline: e.target.value })} /></label>
+          <label className="grid gap-1 text-sm">订购区说明<Input value={settings.profile_blurb} maxLength={240} onChange={e => setSettings({ ...settings, profile_blurb: e.target.value })} /></label>
           <label className="grid gap-1 text-sm">第一档售价（元）<Input type="number" required min="0.01" max={settings.profile_online_checkout ? 50000 : 1000000} step="0.01" value={profilePrice} onChange={e => setProfilePrice(e.target.value)} /></label>
           <div className="mt-2 grid gap-2 border-t border-[var(--border)] pt-3">
             <label className="grid gap-1 text-sm">第二档套餐
@@ -129,6 +137,11 @@ export function MemberUpgradeSettings({ token, canManage, onUnlock }: {
                 step="0.01" value={additionalPrice} onChange={e => setAdditionalPrice(e.target.value)} /></label>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.additional_online_checkout}
                 onChange={e => setSettings({ ...settings, additional_online_checkout: e.target.checked })} /> 允许第二档微信开通</label>
+              {invalidPrice ? <p role="alert" className="text-sm text-[var(--destructive)]">超级 VIP 售价须高于正式会员售价</p>
+                : difference !== null && <div role="status" className="rounded-lg bg-[var(--muted)] px-3 py-2 text-sm">
+                  <p className="font-medium tabular-nums">升级补差价　¥{(difference / 100).toLocaleString("zh-CN", { minimumFractionDigits: 2 })}</p>
+                  <p className="mt-1 text-[var(--text-secondary)]">按当前两档售价计算。有效正式会员升级时，只补发积分和钱包赠送差额。</p>
+                </div>}
             </>}
           </div>
         </fieldset>
@@ -146,7 +159,7 @@ export function MemberUpgradeSettings({ token, canManage, onUnlock }: {
           <label className="grid gap-1 text-sm">推荐价格（元）<Input type="number" required={settings.popup_online_checkout} min="0.01" max={settings.popup_online_checkout ? 50000 : 1000000} step="0.01" value={popupPrice} onChange={e => setPopupPrice(e.target.value)} /></label>
         </fieldset>
       </div>
-      <Button type="submit" disabled={busy}>{busy ? "保存中…" : canManage ? "保存升级设置" : "解锁后保存"}</Button>
+      <Button type="submit" disabled={busy || invalidPrice}>{busy ? "保存中…" : canManage ? "保存升级设置" : "解锁后保存"}</Button>
     </form>}
     {message && <p className="mt-2 text-sm" role="status">{message}</p>}
   </section>;

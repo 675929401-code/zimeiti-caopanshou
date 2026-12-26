@@ -35,10 +35,11 @@ check('unknown code language never becomes video',()=>{assert.equal(video('### �
 check('image-only body never becomes video',()=>{assert.equal(video('![图片](https://fixture.invalid/image.png)'),null);});
 check('unclassified ordinary code never becomes video',()=>{assert.equal(video(fence('ordinary content')),null);});
 check('explicit ordinary agent manual draft reaches actual bridge',()=>{const fixture=buildDestinationFixture({segments:2});const detail=manual('synthetic-ordinary-agent',explicit,message(fixture.replyText));assert.ok(detail);const plan=parseStoryboardCanvasImport(detail);assert.ok(plan);assert.equal(plan.intakeVerified,false);assert.equal(plan.executionMode,'ordinary');assert.equal(plan.segments.length,2);});
-check('manual refuses official, implicit legacy, missing explicit, intake and any protected contract',()=>{
+check('official directors and explicitly configured agents retain draft-only fallback; unknown targets, intake and protected contracts block it',()=>{
  const reply=buildDestinationFixture({segments:2}).replyText;
- for(const id of ['agent-1786843330392-emdjv2','agent-1786633444187-594spj'])assert.equal(manual(id,explicit,message(reply)),null);
- for(const style of [{},undefined,{storyboardPromptHandoff:{enabled:true}},{storyboardPromptHandoff:{target:'video'}},{storyboardPromptHandoff:{target:'unknown'}}])assert.equal(manual('agent-1793171231055-r9qzu6',style,message(reply)),null);
+ for(const id of ['agent-1786843330392-emdjv2','agent-1786633444187-594spj'])assert.ok(manual(id,explicit,message(reply)));
+ for(const style of [{},undefined,{storyboardPromptHandoff:{enabled:true}},{storyboardPromptHandoff:{target:'video'}},{storyboardPromptHandoff:{target:'unknown'}}])assert.equal(manual('synthetic-ordinary-agent',style,message(reply)),null);
+ for(const style of [{storyboardPromptHandoff:{target:'video'}},{storyboardPromptHandoff:{target:'unknown'}}, {...explicit,production_contract_version:'active'}])assert.equal(manual('agent-1786843330392-emdjv2',style,message(reply)),null);
  assert.equal(manual('synthetic-ordinary-agent',explicit,message(reply),true),null);
  for(const key of ['production_contract_version','production_contract_activated_at','performance_contract','performance_contract_activated_at'])for(const value of [undefined,null,false,'invalid'])assert.equal(manual('synthetic-ordinary-agent',{...explicit,[key]:value},message(reply)),null);
  assert.equal(manual('synthetic-ordinary-agent',explicit,message(buildDestinationFixture({reference:true}).replyText)),null);

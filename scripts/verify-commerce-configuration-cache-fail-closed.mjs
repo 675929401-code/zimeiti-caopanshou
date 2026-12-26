@@ -40,6 +40,7 @@ const context = vm.createContext({
     if (specifier === '@/storage/database/supabase-client') return { getSupabaseAdminClient: () => database };
     if (specifier === '@/storage/database/configuration-source') return { sharedConfigurationEnabled: () => true };
     if (specifier === './commerce-curated-model-profiles') return { isCuratedConfigurationSelectable: () => true };
+    if (specifier === './commerce-model-replacements') return { resolveCommerceModelBindings: async config => config };
     throw new Error(`Unexpected dependency: ${specifier}`);
   },
 });
@@ -73,6 +74,7 @@ await assert.rejects(
   /COMMERCE_CONFIG_RELEASE_MISSING/u,
 );
 assert.equal(platform.currentPublishedCommerceConfiguration(), null, 'missing current release must evict the previously cached release');
+assert.equal(platform.currentCommerceModelConfiguration(), null, 'effective model bindings must be evicted with the release');
 assert.deepEqual(
   { loaded: platform.commerceConfigurationStatus().loaded, error: platform.commerceConfigurationStatus().error },
   { loaded: false, error: 'COMMERCE_CONFIG_RELEASE_MISSING' },

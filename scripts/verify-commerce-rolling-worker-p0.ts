@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {freezeRollingContext} from '../src/commerce/server/video-reference-dispatch';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -174,7 +175,7 @@ async function main(){
 
 function parentJob(id:string,owner:string,model:Record<string,unknown>,status:JobStatus,segments:number[]){
   const now=Date.now();
-  return {id,owner,input:{requestId:`00000000-0000-4000-8000-${id.padEnd(12,'0').slice(0,12)}`,kind:'video',modelId:String(model.id),prompt:'固定商品主体，连续生成。',duration:segments.reduce((sum,value)=>sum+value,0),aspectRatio:'9:16',resolution:'720p',rollingPlan:{segments}},model,configurationSnapshot:{releaseId:'fixture',releaseVersion:1,manifestSha256:'fixture',promptVersionId:'video.generate',promptVersion:1,knowledgeVersionIds:[],routeVersionId:'video.generate',routeVersion:1,modelConfigHash:String(model.configHash)},status,createdAt:now,updatedAt:now,assetIds:[],promptVersion:1,compiledPrompt:'fixture rolling prompt'} as unknown as import('../src/commerce/server/jobs').Job;
+  return {id,owner,input:{requestId:`00000000-0000-4000-8000-${id.padEnd(12,'0').slice(0,12)}`,kind:'video',modelId:String(model.id),prompt:'固定商品主体，连续生成。',duration:segments.reduce((sum,value)=>sum+value,0),aspectRatio:'9:16',resolution:'720p',rollingPlan:{segments}},model,configurationSnapshot:{releaseId:'fixture',releaseVersion:1,manifestSha256:'fixture',promptVersionId:'video.generate',promptVersion:1,knowledgeVersionIds:[],routeVersionId:'video.generate',routeVersion:1,modelConfigHash:String(model.configHash)},status,createdAt:now,updatedAt:now,assetIds:[],promptVersion:1,compiledPrompt:freezeRollingContext({systemPrompt:'fixture rolling prompt',knowledge:[],named:true,director:false})} as unknown as import('../src/commerce/server/jobs').Job;
 }
 
 type JobStatus=import('../src/commerce/server/jobs').Job['status'];

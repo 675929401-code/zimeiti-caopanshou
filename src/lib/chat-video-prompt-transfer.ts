@@ -1,3 +1,4 @@
+import { isSingleTextVideoDraft, isVideoIntakeQuestion, readSegmentedVideoTransfer } from './architect-video-prompt-transfer';
 import MarkdownIt from 'markdown-it';
 import { getCodeBlockPresentation, isPlaintextCodeLanguage } from './code-block-presentation';
 import { isLikelyVideoPrompt, type VideoTaskTransferPayload } from './video-task-transfer';
@@ -9,8 +10,9 @@ const parser = new MarkdownIt({ html: false });
 
 /** Build a draft from this reply only. Never collect previous assistant replies
  * or rewrite literal prompt words through the legacy UI-text sanitizer. */
-export function buildChatVideoPromptTransfer(text: string, codeBlockIndex?: number, expectedCodeText?: string): VideoTaskTransferPayload | null {
+export function buildChatVideoPromptTransfer(text: string, codeBlockIndex?: number, expectedCodeText?: string, agentId?: string): VideoTaskTransferPayload | null {
   if (!isChatPromptDeliveryMessageReady({ role: 'assistant', content: text }) || text.length > 500_000) return null;
+  if (isVideoIntakeQuestion(text)) return null;
   const lines = text.split('\n');
   const sourceLines = text.match(/[^\r\n]*(?:\r\n|\n|\r|$)/gu) || [];
   const fences = parser.parse(text, {}).filter(token => token.type === 'fence' || token.type === 'code_block');
@@ -31,6 +33,8 @@ export function buildChatVideoPromptTransfer(text: string, codeBlockIndex?: numb
       })) };
     }
   }
+  const segmented = readSegmentedVideoTransfer(text, codeBlockIndex, expectedCodeText);
+  if (segmented !== undefined) return segmented;
   let videoOrder = 0;
   for (const [index, token] of fences.entries()) {
     const language = token.info.trim().split(/\s/u)[0] || '';
@@ -50,7 +54,9 @@ export function buildChatVideoPromptTransfer(text: string, codeBlockIndex?: numb
     }
     const purpose = getCodeBlockPresentation(content, language, context).purpose;
     if (purpose === 'image-prompt' || !content.trim()) continue;
-    if (purpose !== 'video-prompt' && !isLikelyVideoPrompt(`${context}\n${content}`, language)) continue;
+    const manualText = Boolean(agentId && codeBlockIndex === undefined && !context && fences.length === 1
+      && /^(?:text|txt|plaintext|prompt)$/iu.test(language) && isSingleTextVideoDraft(content));
+    if (!manualText && purpose !== 'video-prompt' && !isLikelyVideoPrompt(`${context}\n${content}`, language)) continue;
     videoOrder++;
     candidates.push({ index, item: { order: videoOrder, prompt: content, label: `任务${videoOrder}`, title: context.replace(/^\s*#+\s*/u, '').trim() || `视频提示词 ${videoOrder}`, source: 'chat-code' } });
   }
@@ -81,7 +87,7 @@ export function buildChatVideoPromptTransfer(text: string, codeBlockIndex?: numb
   if (!items.length && !fences.length && codeBlockIndex === undefined
     && !/(?:生图|图片|图像|image)\s*(?:Prompt|提示词)/iu.test(text)
     && text.replace(/!\[[^\]]*\]\([^)]*\)/gu, '').trim()
-    && isLikelyVideoPrompt(text)) {
+    && (isLikelyVideoPrompt(text) || (agentId && isSingleTextVideoDraft(text)) || /^(?:镜头|画面|运镜|航拍|特写|摄影机|camera\b|cinematic\b).{3,}/iu.test(text.trim()))) {
     items.push({ order: 1, prompt: text.trim(), label: '任务1', title: '来自当前智能体回复', source: 'chat-message' });
   }
   return items.length ? { version: 1, createdAt: Date.now(), mode: items.length > 1 ? 'batch' : 'single', items } : null;

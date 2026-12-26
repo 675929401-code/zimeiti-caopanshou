@@ -6,7 +6,7 @@ export type HomeScenario = (typeof SCENARIOS)[number];
 export type HomeQuickTool = (typeof HOME_QUICK_TOOLS)[number] & { icon: string };
 export type HomeCatalog = { scenarios: HomeScenario[]; imageSkills: HomeImageSkill[]; quickTools: HomeQuickTool[] };
 
-const QUICK_TOOL_ICONS = ['canvas', 'editor', 'enhance', 'watermark', 'subtitle', 'character'];
+const QUICK_TOOL_ICONS = ['canvas', 'editor', 'enhance', 'watermark', 'subtitle', 'character', 'digital-human'];
 const baseline: HomeCatalog = {
   scenarios: [...SCENARIOS],
   imageSkills: [...IMAGE_SKILLS],

@@ -20,7 +20,61 @@ export function effectiveTokenRoundingUnit(config: BillingConfig): number {
     : 0;
 }
 
+/** The supplier selects one schedule for the entire request using raw input, including cache hits. */
+export interface LongContextPricing {
+  minPromptTokens: number;
+  inputCostPerMillion: number;
+  outputCostPerMillion: number;
+  cachedCostPerMillion: number;
+  cacheWriteCostPerMillion: number;
+}
+
+export const longContextFields = {
+  minPromptTokens: "起始输入量",
+  inputCostPerMillion: "输入成本",
+  outputCostPerMillion: "输出成本",
+  cachedCostPerMillion: "缓存读取成本",
+  cacheWriteCostPerMillion: "缓存写入成本",
+} as const;
+
+export function isLongContextPricing(value: unknown): value is LongContextPricing {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const tier = value as Record<string, unknown>;
+  return Object.keys(tier).length === Object.keys(longContextFields).length
+    && Object.keys(longContextFields).every(key => {
+      const rate = tier[key];
+      return typeof rate === "number" && Number.isFinite(rate) && rate >= 0 && rate <= 1e9;
+    })
+    && Number.isSafeInteger(tier.minPromptTokens) && Number(tier.minPromptTokens) > 0
+    && Number(tier.cachedCostPerMillion) <= Number(tier.inputCostPerMillion);
+}
+
+export function pricingForPrompt(config: BillingConfig, promptTokens: number): BillingConfig {
+  const tier = config.longContextPricing;
+  if (!tier) return config;
+  if (!isLongContextPricing(tier)) throw new Error("长上下文价格无效");
+  const base = { ...config };
+  delete base.longContextPricing;
+  if (promptTokens < tier.minPromptTokens) return base;
+  return {
+    ...base, inputCostPerMillion: tier.inputCostPerMillion, outputCostPerMillion: tier.outputCostPerMillion,
+    cachedCostPerMillion: tier.cachedCostPerMillion, cacheWriteCostPerMillion: tier.cacheWriteCostPerMillion,
+  };
+}
+
+/** Use the highest reachable rates only for the hold. Settlement uses the measured input. */
+export function reservationPricing(config: BillingConfig, inputBudget: number): BillingConfig {
+  const selected = pricingForPrompt(config, inputBudget);
+  return {
+    ...selected,
+    inputCostPerMillion: Math.max(config.inputCostPerMillion, config.cacheWriteCostPerMillion ?? 0,
+      selected.inputCostPerMillion, selected.cacheWriteCostPerMillion ?? 0),
+    outputCostPerMillion: Math.max(config.outputCostPerMillion, selected.outputCostPerMillion),
+  };
+}
+
 export interface TextModelTokenPricing {
+  longContextPricing?: LongContextPricing;
   inputCostPerMillion: number;
   outputCostPerMillion: number;
   cachedCostPerMillion: number;
@@ -88,7 +142,10 @@ export function inspectTextModelPricing(
   const inputCostPerMillion = finiteNonNegative(modelRow.input_cost_per_million);
   const outputCostPerMillion = finiteNonNegative(modelRow.output_cost_per_million);
   const cachedCostPerMillion = finiteNonNegative(modelRow.cached_cost_per_million);
-  const writeRate = (modelRow.api_protocol_config as Record<string, unknown> | null)?.cache_write_cost_per_million;
+  const protocol = modelRow.api_protocol_config;
+  const tier = (protocol as Record<string, unknown> | null)?.long_context_pricing;
+  const malformedProtocol = protocol != null && (typeof protocol !== "object" || Array.isArray(protocol));
+  const writeRate = (protocol as Record<string, unknown> | null)?.cache_write_cost_per_million;
   const cacheWriteCostPerMillion = isExplicit(writeRate) ? finiteNonNegative(writeRate) : undefined;
   const profitMargin = finiteNonNegative(modelRow.profit_margin);
   const tokenRoundingUnit = isExplicit(modelRow.token_rounding_unit)
@@ -99,10 +156,14 @@ export function inspectTextModelPricing(
     inputCostPerMillion === null
     || outputCostPerMillion === null
     || cachedCostPerMillion === null
+    || malformedProtocol
+    || (tier !== undefined && !isLongContextPricing(tier))
     || cacheWriteCostPerMillion === null
     || profitMargin === null
     || profitMargin >= 100
     || tokenRoundingUnit === null
+    || !Number.isSafeInteger(tokenRoundingUnit)
+    || tokenRoundingUnit > 1_000_000_000
   ) {
     return {
       priceReady: false,
@@ -118,6 +179,7 @@ export function inspectTextModelPricing(
     pricing: {
       inputCostPerMillion,
       outputCostPerMillion,
+      ...(tier !== undefined ? { longContextPricing: { ...tier } } : {}),
       cachedCostPerMillion,
       ...(cacheWriteCostPerMillion !== undefined ? { cacheWriteCostPerMillion } : {}),
       profitMargin,
@@ -135,6 +197,7 @@ export function publicTextModelBillingCapabilities(
 ): Record<string, PublicModelCapability> {
   const readiness = inspectTextModelPricing(modelRow);
   const explicitlyFree = readiness.priceReady
+    && !readiness.pricing.longContextPricing
     && readiness.pricing.inputCostPerMillion === 0
     && readiness.pricing.outputCostPerMillion === 0
     && readiness.pricing.cachedCostPerMillion === 0 && !readiness.pricing.cacheWriteCostPerMillion;
@@ -155,6 +218,7 @@ export function toSelectedModelBillingConfig(
   const readiness = inspectTextModelPricing(modelRow);
   if (!readiness.priceReady) return undefined;
   return {
+    ...(readiness.pricing.longContextPricing ? { longContextPricing: readiness.pricing.longContextPricing } : {}),
     inputCostPerMillion: readiness.pricing.inputCostPerMillion,
     outputCostPerMillion: readiness.pricing.outputCostPerMillion,
     cachedCostPerMillion: readiness.pricing.cachedCostPerMillion,

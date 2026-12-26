@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { getSupabaseAdminClient } from '@/storage/database/supabase-client';
 import { stableJson } from './configuration-platform';
+import { creativeDirection } from './creative-direction';
+import { commercialRolePrompt } from './commercial-instruction';
+import { isDirectorScene } from '../shared/director-scenarios';
 
 type Row = Record<string, unknown>;
 export type CardAcceptanceScenario = 'standard'|'revision'|'minimum';
@@ -22,9 +25,24 @@ export function cardQualityDimensions(executorType:unknown,scenario:CardAcceptan
   return String(executorType)==='director'&&scenario!=='revision'?value.filter((key)=>key!=='revisionPreservation'):[...value];
 }
 
+// A previous approval must not silently approve a changed built-in profile.
+// Both the DB row and its runtime projection have the same operation ID.
+function cardRoleProfile(card:Row,roleVersionId?:string,scene?:{key:string}){
+  const operation=String(object(card.model_policy??card.modelPolicy).operationId||'');
+  if(operation.startsWith('image.'))return commercialRolePrompt({kind:'image',skillId:operation.slice(6)});
+  if(!operation.startsWith('director.'))return;
+  const task=scene?.key.replace(/^scene-brief\./u,'');
+  const settings={skillKey:operation.slice(9),sceneTask:isDirectorScene(task)?task:undefined,selections:{},durationSeconds:15,generateAudio:true,spokenLanguage:'中文'};
+  return creativeDirection({settings,references:[],expectedScriptMessageId:null,outputProtocol:'director-script/v2'},'',!!roleVersionId);
+}
+
 /** Hash only fields that can affect input, prompt compilation, execution or output. */
-export function cardContractHash(card:Row){
+export function cardContractHash(card:Row,roleVersionId?:string,scene?:{key:string;versionId:string|null;contentSha256:string}){
+  const roleProfile=cardRoleProfile(card,roleVersionId,scene);
   const payload={
+    ...(roleProfile?{roleProfile}:{}),
+    ...(roleVersionId?{roleVersionId}:{}),
+    ...(scene?{scene:{key:scene.key,versionId:scene.versionId,contentSha256:scene.contentSha256}}:{}),
     id:String(card.id||''),cardId:String(card.card_id||card.cardId||''),version:Number(card.version||0),
     display:object(card.display),materialSlots:card.material_slots??card.materialSlots??[],inputFields:card.input_fields??card.inputFields??[],
     executorType:String(card.executor_type||card.executorType||''),promptVersionId:card.prompt_version_id??card.promptVersionId??null,

@@ -605,6 +605,30 @@
     linear-gradient(145deg, #f7f6f1, var(--route-bg));
 }
 
+/* Shared soft-white pages. The two independent studios opt out at the route boundary. */
+:global(html[data-workspace-palette][data-theme="soft-white"][data-mode="light"]) .shell:not([data-manju-runtime]) {
+  --route-bg: var(--workspace-canvas);
+  --route-panel: var(--workspace-paper);
+  --route-panel-hover: var(--workspace-hover);
+  --route-line: var(--workspace-edge);
+  --route-text: var(--workspace-ink);
+  --route-muted: var(--workspace-muted);
+  --route-accent: var(--workspace-action);
+  --route-active: var(--workspace-action);
+  --route-avatar: var(--workspace-action);
+  background: var(--route-bg);
+}
+
+:global(html[data-workspace-palette][data-theme="soft-white"][data-mode="light"]) .shell .main[data-testid="app-route-content"] {
+  background: var(--route-bg);
+}
+
+:global(html[data-workspace-palette][data-theme="soft-white"][data-mode="light"]) .desktopSidebar:not([data-youcai="true"]) .navigationLink[data-active="true"] {
+  color: var(--workspace-action-hover);
+  background: var(--workspace-selection);
+  box-shadow: inset 3px 0 var(--workspace-highlight);
+}
+
 /* Companion modes and the stellar-blue family. These tokens stay local to the
  * ordinary desktop route shell so protected product workbenches keep ownership
  * of their internal controls. */
@@ -819,4 +843,9 @@
 
 :global(html[data-theme="crystal-aurora"][data-mode="dark"]) .desktopSidebar:not([data-youcai="true"]) .navigationLink[data-active="true"] {
   color: #ffffff !important;
+}
+
+@media (min-width: 768px) {
+  :global(.workbench-nav) .shell > .desktopSidebar { display: none; }
+  :global(.workbench-nav) .shell > .main { margin-left: 0; }
 }

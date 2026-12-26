@@ -45,13 +45,16 @@ const gatewaySource = fs.readFileSync(
   new URL('../src/app/api/commerce-model-gateway/route.ts', import.meta.url),
   'utf8',
 );
-assert.match(gatewaySource, /return \{ costPrice, publicPrice, billingUnit, configHash, verifiedAt \};/);
+assert.match(gatewaySource, /return \{ costPrice, publicPrice, billingUnit, configHash, verifiedAt, /);
+assert.ok(gatewaySource.includes('...(secondRates?{secondRates}:{})'));
+assert.ok(gatewaySource.includes('...(tokenRates?{tokenRates}:{})'));
+assert.ok(gatewaySource.includes("...(kind==='image'?{imageRates:commerceImageRates(config)}:{})"));
 assert.match(gatewaySource, /\{costPrice:null,publicPrice:null,billingUnit:'per_use',configHash:'',verifiedAt:null\}/);
 assert.match(gatewaySource, /accepted\.get\(`\$\{kind\}:\$\{String\(entry\.id\|\|''\)\}:\$\{snapshot\.configHash\}`\)/);
 
 console.log(JSON.stringify({
   suite: 'commerce-agent-fixed-price',
-  passed: 18,
+  passed: 21,
   networkCalls: 0,
   providerCalls: 0,
   walletWrites: 0,

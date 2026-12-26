@@ -9,19 +9,18 @@ assert.doesNotMatch(sidebar, /sb-credit-(?:label|value|icon-tile)/u, "侧栏不�
 
 assert.doesNotMatch(sidebar, /const MEDIA_HISTORY_SHORTCUT/u, "快捷导航不得再定义作品历史入口");
 assert.doesNotMatch(sidebar, /next\.splice\([^\n]*MEDIA_HISTORY_SHORTCUT/u, "快捷导航不得重新插入作品历史入口");
-assert.match(
-  sidebar,
-  /const isMediaHistoryShortcut[\s\S]*?item\.link_value === "\/media-history"[\s\S]*?"作品历史"/u,
-  "后台遗留的作品历史快捷项必须继续被过滤",
-);
-assert.doesNotMatch(sidebar, /\u4f5c\u54c1\u76f4\u8fbe/u, "快捷导航不得出现错误命名");
-
-const extractNormalizerStart = sidebar.indexOf("const isExtractShortcut");
-const extractNormalizerEnd = sidebar.indexOf("const isToolboxShortcut", extractNormalizerStart);
-const extractNormalizer = sidebar.slice(extractNormalizerStart, extractNormalizerEnd);
-assert.match(extractNormalizer, /item\.link_value === "\/tools\?tab=text"/u, "快捷入口归一化必须识别当前文案提取路由");
-assert.match(extractNormalizer, /item\.link_value === "\/extract"/u, "快捷入口归一化必须吞掉后台遗留旧路由");
-assert.match(extractNormalizer, /title === "文案提取"/u, "快捷入口归一化必须吞掉后台遗留文案提取标题");
+const layout = await readFile(new URL("../src/lib/shortcut-layout.ts", import.meta.url), "utf8");
+const route = await readFile(new URL("../src/app/api/shortcuts/route.ts", import.meta.url), "utf8");
+assert.match(route, /const shortcuts = projectShortcutLayout\(/);
+assert.match(layout, /const current = rows\.filter\(isListedShortcut\)/);
+assert.match(layout, /!retiredTargets\.has\(item\.link_value\) && !retiredTitles\.has\(item\.title\)/);
+for (const value of ["/media-history", "/extract", "/tools?tab=text"]) {
+  assert(layout.split("\n").some(line => line.startsWith("const retiredTargets =") && line.includes(JSON.stringify(value))));
+}
+for (const title of ["作品历史", "文案提取", "视频提取"]) {
+  assert(layout.split("\n").some(line => line.startsWith("const retiredTitles =") && line.includes(JSON.stringify(title))));
+}
+assert.doesNotMatch(sidebar, /作品直达/u, "快捷导航不得出现错误命名");
 
 assert.doesNotMatch(sidebar, /next\.splice\([^\n]*MEDIA_HISTORY_SHORTCUT/u, "快捷导航不得重新插入作品历史入口");
 assert.doesNotMatch(sidebar, /next\.splice\([^\n]*EXTRACT_SHORTCUT/u, "快捷导航不得重新插入文案提取入口");

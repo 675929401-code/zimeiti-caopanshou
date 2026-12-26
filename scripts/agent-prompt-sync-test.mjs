@@ -5,6 +5,27 @@ import {randomUUID} from 'node:crypto';
 import {Archive,PRIVATE_ROOT,bytesHash} from './agent-catalog-release-core.mjs';
 import {createPromptSyncPolicy,promptReadPath,promptBatch} from './agent-prompt-sync.mjs';
 import {checkedAuthority} from './agent-catalog-release-readers.mjs';
+import {createCatalogRequestPolicy} from './agent-catalog-release-owner.mjs';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+
+test('obsolete startup and save calls cannot access either database',()=>{
+  const file=fileURLToPath(new URL('./sync-agent-prompts.mjs',import.meta.url));
+  for(const mode of ['pull','push','auto']){
+    const r=spawnSync(process.execPath,[file,'--mode='+mode,'--apply'],{encoding:'utf8'});
+    assert.equal(r.status,1);assert.match(r.stderr,/LEGACY_WRITE_DISABLED/);
+  }
+});
+test('inventory sessions have a fixed, read-only route list',()=>{
+  const policy=createCatalogRequestPolicy({mode:'inventory',scopeIds:[],authority:{
+    origin:'https://zyuani8.com',profileId:'formal-production-owner-v1',version:authority.version}});
+  const path='/api/admin/model-pool-releases';
+  policy.validate({method:'GET',path});
+  for(const req of [{method:'PUT',path},{method:'POST',path},{method:'GET',path,body:{}},
+    {method:'GET',path:path+'?extra=1'},{method:'GET',path:'/api/admin/users'}]){
+    assert.throws(()=>policy.validate(req),/INVENTORY_GET_ONLY/);
+  }
+});
 
 const id='agent-prompt-test';
 const authority=checkedAuthority({origin:'https://zyuani8.com',profileId:'formal-production-owner-v1',
@@ -116,7 +137,7 @@ test('a newer source edit during a write remains eligible on a later pass',async
   await compare(f,'pull');
   f.cloud.edit('cloud first');
   f.local.afterCommit=()=>{f.cloud.edit('cloud second');f.local.afterCommit=null;};
-  await compare(f,'pull');
+  assert.equal((await compare(f,'pull')).results[0].status,'source-changed');
   assert.equal(f.local.row.system_prompt,'cloud first');
   assert.equal((await compare(f,'plan')).rows[0].status,'pull');
   await compare(f,'pull');

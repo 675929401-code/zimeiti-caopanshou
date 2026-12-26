@@ -50,10 +50,10 @@ export const WORKSPACE_PROJECT_NAVIGATION: readonly WorkspaceProjectNavigationEn
   { id: "film", label: "影视工坊", description: "关键帧与镜头视频", group: "内容生产", surfaceIds: ["film-studio-image", "film-studio-video"] },
   { id: "publish-center", label: "发布中心", description: "会员发布平台、排序与开放渠道", group: "内容生产", memberHref: "/publish-center?tab=accounts", surfaceIds: ["publish-center-image", "publish-center-video"] },
   { id: "commerce", label: "带货 Agent", description: "带货创作页面与配置", group: "专项能力", memberHref: "/commerce", surfaceIds: ["commerce-generation-video", "commerce-video"] },
-  { id: "voice", label: "智音工坊", description: "音色与 TTS 引擎", group: "专项能力", memberHref: "/voice-studio/workspace", specializedTarget: "voice-studio" },
+  { id: "voice", label: "智音工坊", description: "会员音色目录与可用状态", group: "专项能力", memberHref: "/voice-studio/workspace", specializedTarget: "voice-studio" },
   { id: "manju", label: "漫剧工作台", description: "漫剧生产能力", group: "专项能力", memberHref: "/youcai", specializedTarget: "manju-workbench" },
   { id: "tools", label: "内容工具箱", description: "管理工作台使用的插件", group: "专项能力", memberHref: "/tools", specializedTarget: "plugins" },
-  { id: "marketplace-navigation", label: "应用广场导航", description: "设置会员端一级导航的名称、可见性和顺序", group: "配置与模板", memberHref: "/" },
+  { id: "marketplace-navigation", label: "左侧菜单排序", description: "调整主站左侧应用菜单的名称、显示和顺序", group: "配置与模板", memberHref: "/" },
   { id: "presets", label: "分镜角色预设", description: "角色图审核与发布", group: "配置与模板", memberHref: "/storyboard-workbench", embeddedTab: "storyboard-presets" },
   { id: "cover-templates", label: "封面模板管理", description: "拆解规则与封面提示词", group: "配置与模板", memberHref: "/cover", embeddedTab: "cover-styles" },
 ];

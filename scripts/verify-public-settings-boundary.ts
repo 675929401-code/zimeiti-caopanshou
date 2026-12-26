@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import ts from "typescript";
+import { normalizePlatformAppearance } from "../src/lib/themes";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -207,6 +208,7 @@ const compiled = ts.transpileModule(executableSource, {
   compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const sandbox: {
+  normalizePlatformAppearance: typeof normalizePlatformAppearance;
   __publicSettingsContract?: {
     PUBLIC_DATABASE_SETTING_KEYS: readonly string[];
     buildPublicSettingsDto: (
@@ -214,7 +216,7 @@ const sandbox: {
       branding: Record<string, unknown>,
     ) => { settings: Record<string, string> };
   };
-} = {};
+} = { normalizePlatformAppearance };
 vm.runInNewContext(compiled, sandbox, { filename: routePath });
 const runtimeContract = sandbox.__publicSettingsContract;
 assert.ok(runtimeContract, "public DTO projector must be executable in isolation");
@@ -296,10 +298,10 @@ assert.match(homeSource, /d\.settings\?\.page_layout/u);
 assert.match(homeSource, /d\.settings\?\.card_layout/u);
 assert.match(
   adminPageSource,
-  /if \(!sensitiveUnlocked \|\| !sensitiveUnlockedRef\.current \|\| readableSettingScopes\.length === 0\) return;[\s\S]*?readableSettingScopes\.map[\s\S]*?fetch\(`\/api\/settings\/admin\?scope=\$\{scope\}`/u,
+  /required\.filter\(\(scope\) => readableSettingScopes\.includes\(scope\)\)[\s\S]*?if \(read !== settingsRead\.current \|\| !sensitiveUnlocked \|\| !sensitiveUnlockedRef\.current \|\| pageSettingScopes\.length === 0\) return;[\s\S]*?pageSettingScopes\.map[\s\S]*?fetch\(`\/api\/settings\/admin\?scope=\$\{scope\}`/u,
   "admin page must read only granted scopes after step-up is ready",
 );
-assert.match(adminPageSource, /if \(!sensitiveUnlockedRef\.current\) return;[\s\S]*?setSettings\(\(prev\)/u, "relocking during a settings read must discard its sensitive response");
+assert.match(adminPageSource, /if \(read !== settingsRead\.current \|\| !sensitiveUnlockedRef\.current\) return;[\s\S]*?setSettings\(\(prev\)/u, "relocking during a settings read must discard its sensitive response");
 
 console.log(JSON.stringify({
   status: "PASS",

@@ -22,6 +22,15 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ code: "MEMBER_PERMISSION_INTEGRITY_INVALID" }, { status: 403, headers });
     }
     const { published } = await readMarketplaceNavigation(false);
+    // Workbenches, including direct visits to publishing, share one authenticated projection.
+    if (request.nextUrl.searchParams.get("surface") === "rail") {
+      const allowed = new Set(permissions.featureNavigationKeys);
+      return NextResponse.json({
+        userId: authorization.actor.userId,
+        revision: published.revision,
+        entries: marketplaceNavigationForMember(published.entries).filter(entry => allowed.has(entry.featureKey)),
+      }, { headers });
+    }
     return NextResponse.json({
       revision: published.revision,
       entries: marketplaceNavigationForMember(published.entries),

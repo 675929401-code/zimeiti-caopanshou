@@ -37,23 +37,14 @@ function assignedIds(catalog, surfaceId) {
   return surface.models.filter((model) => model.assigned).map((model) => String(model.id));
 }
 
-async function publishOrder(surfaceId, kind, modelIds) {
-  const staged = await api("/api/admin/workspace-models", {
+async function restoreOrder(catalog) {
+  const currentOrder = assignedIds(catalog, targetSurface);
+  if (JSON.stringify(currentOrder) === JSON.stringify(originalOrder)) return;
+  assert.deepEqual(currentOrder, [targetFirstId, originalOrder[0], ...originalOrder.slice(2)], "OTHER_ORDER_CHANGE_DETECTED");
+  await api("/api/admin/workspace-models", {
     method: "POST",
-    body: JSON.stringify({ action: "reorder", kind, surface: surfaceId, modelIds }),
-  });
-  const releaseId = String(staged.result?.release?.id || "");
-  assert.ok(releaseId, "WORKSPACE_ORDER_RELEASE_ID_REQUIRED");
-  await api("/api/admin/workspace-model-releases", {
-    method: "POST",
-    body: JSON.stringify({ action: "validate", releaseId }),
-  });
-  const preview = await api(`/api/admin/workspace-model-releases?previewReleaseId=${encodeURIComponent(releaseId)}`);
-  const previewSha256 = String(preview.preview?.previewSha256 || "");
-  assert.match(previewSha256, /^[a-f0-9]{64}$/u, "WORKSPACE_ORDER_PREVIEW_SHA_REQUIRED");
-  await api("/api/admin/workspace-model-releases", {
-    method: "POST",
-    body: JSON.stringify({ action: "publish", releaseId, previewSha256 }),
+    body: JSON.stringify({ action: "reorder", surface: targetSurface, kind: "video", modelIds: originalOrder,
+      applyImmediately: true, expectedVersion: catalog.publication.version }),
   });
 }
 
@@ -151,9 +142,7 @@ try {
   assert.equal(response?.status(), 200, "WORKSPACE_PAGE_HTTP_200_REQUIRED");
   const initialSaveBar = page.locator('[data-testid="workspace-model-order-save-bar"]:visible').first();
   await initialSaveBar.waitFor({ state: "visible" });
-  const workspaceProject = initialSaveBar.locator('xpath=ancestor::div[@data-workspace-project][1]');
-  const modelTypeSwitch = workspaceProject.locator('[aria-label="模型类型"]:visible').first();
-  await modelTypeSwitch.locator(":scope > button").filter({ hasText: /^生视频模型$/u }).click();
+  await page.getByTestId("workspace-tab-surface-storyboard-video").click();
   const saveBar = page.locator('[data-testid="workspace-model-order-save-bar"][data-surface-id="storyboard-video"]');
   await saveBar.waitFor({ state: "visible" });
   assert.equal(await saveBar.getAttribute("data-save-state"), "idle", "INITIAL_ORDER_STATE_MUST_BE_IDLE");
@@ -165,20 +154,20 @@ try {
   assert.equal(workspaceMutationRequests, 0, "REORDER_MUST_REMAIN_LOCAL_BEFORE_SAVE");
   assert.equal(await page.locator("tbody tr[data-model-row]").first().getAttribute("data-model-row"), targetFirstId, "DRAFT_ORDER_NOT_RENDERED");
 
-  await modelTypeSwitch.locator(":scope > button").filter({ hasText: /^生图模型$/u }).click();
+  await page.getByTestId("workspace-tab-surface-storyboard-image").click();
   assert.equal(await page.locator('[data-testid="workspace-model-order-save-bar"]').getAttribute("data-surface-id"), "storyboard-image", "SURFACE_SWITCH_FAILED");
   assert.equal(await page.locator('[data-testid="workspace-model-order-save-bar"]').getAttribute("data-save-state"), "idle", "OTHER_SURFACE_MUST_KEEP_INDEPENDENT_STATE");
-  await modelTypeSwitch.locator(":scope > button").filter({ hasText: /^生视频模型$/u }).click();
+  await page.getByTestId("workspace-tab-surface-storyboard-video").click();
   assert.equal(await page.locator('[data-testid="workspace-model-order-save-bar"]').getAttribute("data-save-state"), "dirty", "VIDEO_SURFACE_DRAFT_MUST_SURVIVE_TAB_SWITCH");
 
   const dirtyScreenshot = path.join(evidenceDir, "storyboard-video-order-dirty.png");
   await page.screenshot({ path: dirtyScreenshot, fullPage: true });
   report.screenshots.push(path.relative(process.cwd(), dirtyScreenshot));
-  await page.locator('[data-testid="workspace-model-order-save"]').click();
   orderChanged = true;
-  await page.getByText(/排序已保存并发布，刷新页面仍会保持/u).waitFor({ state: "visible", timeout: 30_000 });
+  await page.locator('[data-testid="workspace-model-order-save"]').click();
+  await page.getByText("排序已保存", { exact: true }).waitFor({ state: "visible", timeout: 30_000 });
   report.workspaceMutationRequestsAfterSave = workspaceMutationRequests;
-  assert.equal(workspaceMutationRequests, 1, "EXPLICIT_SAVE_MUST_STAGE_EXACTLY_ONE_ORDER_MUTATION");
+  assert.equal(workspaceMutationRequests, 1, "EXPLICIT_SAVE_MUST_SEND_EXACTLY_ONE_ORDER_MUTATION");
 
   const changedCatalog = await api("/api/admin/workspace-models");
   report.changedFirstId = assignedIds(changedCatalog, targetSurface)[0] || null;
@@ -190,8 +179,7 @@ try {
   await page.reload({ waitUntil: "domcontentloaded" });
   const reloadedInitialSaveBar = page.locator('[data-testid="workspace-model-order-save-bar"]:visible').first();
   await reloadedInitialSaveBar.waitFor({ state: "visible" });
-  const reloadedWorkspaceProject = reloadedInitialSaveBar.locator('xpath=ancestor::div[@data-workspace-project][1]');
-  await reloadedWorkspaceProject.locator('[aria-label="模型类型"]:visible').first().locator(":scope > button").filter({ hasText: /^生视频模型$/u }).click();
+  await page.getByTestId("workspace-tab-surface-storyboard-video").click();
   report.refreshedFirstId = await page.locator("tbody tr[data-model-row]").first().getAttribute("data-model-row");
   assert.equal(report.refreshedFirstId, targetFirstId, "ORDER_REFRESH_PERSISTENCE_FAILED");
   const persistedScreenshot = path.join(evidenceDir, "storyboard-video-order-after-refresh.png");
@@ -228,9 +216,7 @@ try {
 } finally {
   try {
     const current = await api("/api/admin/workspace-models").catch(() => null);
-    if (current && (orderChanged || JSON.stringify(assignedIds(current, targetSurface)) !== JSON.stringify(originalOrder))) {
-      await publishOrder(targetSurface, "video", originalOrder);
-    }
+    if (current && orderChanged) await restoreOrder(current);
     const restored = await api("/api/admin/workspace-models").catch(() => null);
     report.cleanup.restored = Boolean(restored) && JSON.stringify(assignedIds(restored, targetSurface)) === JSON.stringify(originalOrder)
       && JSON.stringify(assignedIds(restored, "storyboard-image")) === JSON.stringify(protectedImageOrder)

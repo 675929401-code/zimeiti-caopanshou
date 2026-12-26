@@ -52,6 +52,12 @@ const imports = {
  '@/lib/safe-media-fetch': {trustedRelayHostnamesFromEnv:()=>[],safeMediaFetch:async(url,options)=>{calls.push({url,options});assert.ok(plan.length,'unexpected fetch '+url);return {response:await plan.shift()(url,options),finalUrl:url};}},
  '@/lib/provider-secret': {resolveProviderSecret:()=> 'mock-only-secret'},
  '@/lib/video-source-expiry': {markVideoUpstreamSourceExpired:async()=>{expiryCalls++;}},
+ '@/lib/server/video-workspace-source': load('src/lib/server/video-workspace-source.ts', {
+  '@/lib/media-history-contract': load('src/lib/media-history-contract.ts', {}),
+  '@/lib/storyboard-video-archive-policy': archivePolicy,
+  '@/storage/database/supabase-client': { getSupabaseClient() { throw Error('UNEXPECTED_PROJECT_LOOKUP'); } },
+ }),
+ '@/lib/storyboard-workspace-access': load('src/lib/storyboard-workspace-access.ts', {}),
  '@/lib/video-stream-prefix': stream,
  '@/lib/storyboard-video-archive-policy': archivePolicy,
  '@/lib/video-history-policy':historyPolicy,

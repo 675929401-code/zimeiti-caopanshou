@@ -221,7 +221,8 @@ pass(
     && paymentTab.includes("setConfigLoaded(false)")
     && paymentTab.includes("xunhu_secret: \"\"")
     && paymentTab.includes("epay_key: \"\"")
-    && /void loadPaymentConfig\(\);[\s\S]*?\[sensitiveUnlocked, token\]/u.test(paymentTab),
+    && /loadPaymentConfig = useCallback[\s\S]*?\[sensitiveUnlocked, token\]/u.test(paymentTab)
+    && /void loadPaymentConfig\(\);[\s\S]*?configRead\.current \+= 1;[\s\S]*?\[loadPaymentConfig\]/u.test(paymentTab),
 );
 
 pass(
@@ -252,7 +253,10 @@ pass(
   "后台支付配置读写只使用专用 payment-config API",
   dedicatedConfigCalls.length === 2
     && !paymentTab.includes("/api/settings/admin")
-    && paymentTab.includes("await loadPaymentConfig()"),
+    && paymentTab.includes("await loadPaymentConfig(configType, body)")
+    && paymentTab.includes('data.verification !== "database-readback"')
+    && paymentConfigRoute.includes("PAYMENT_CONFIG_READBACK_MISMATCH")
+    && paymentConfigRoute.includes("verifiedKeys: keys"),
 );
 
 const providerSelect = blockBetween(

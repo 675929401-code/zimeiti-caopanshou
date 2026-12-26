@@ -186,7 +186,8 @@ const referencePackage = { ...structuredClone(fixture), input: referenceInput, v
 const referenceDetail = { ...detail(referencePackage), expected_input: referenceInput, reference_project_id: "owned-project-123" };
 const referenceOutput = `模型越过三视图阶段的分镜正文。\n\`\`\`json\n${JSON.stringify(referencePackage)}\n\`\`\``;
 const unverifiedDisplay = parseStructuredAgentOutput(referenceOutput, true);
-assert.ok(!unverifiedDisplay.visible_text.includes(referencePackage.segments[0].storyboard_image_prompt));
+// Prompt readability precedes asset adoption. Import below still requires verified bindings.
+assert.ok(unverifiedDisplay.visible_text.includes(referencePackage.segments[0].storyboard_image_prompt));
 assert.ok(!unverifiedDisplay.visible_text.includes("模型越过三视图阶段"));
 assert.ok(parseStructuredAgentOutput(referenceOutput, true, { hostVerifiedReferenceAssets: true })
   .visible_text.includes(referencePackage.segments[0].storyboard_image_prompt));

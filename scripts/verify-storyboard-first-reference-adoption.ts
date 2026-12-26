@@ -43,9 +43,9 @@ async function main() {
     assert.deepEqual(before, snapshot); assert.equal(h.current().visualAssetPlan!.assets[0].source!.assetId, item.assetId);
     assert.deepEqual(h.current().visualAssetWorkspace, before.visualAssetWorkspace);
     assert.equal(h.current().cards[0].prompt, before.cards[0].prompt);
-    assert.equal(h.current().cards[0].referenceImageUrls.length, role === 'character' || role === 'pet' ? 1 : 0);
-    assert.deepEqual(h.current().visualAssetPlan!.defaultAssetIds, role === 'character' || role === 'pet' ? [item.planId] : []);
-    done(role + ' registers exact source; only identities join defaults');
+    assert.equal(h.current().cards[0].referenceImageUrls.length, role !== 'environment' ? 1 : 0);
+    assert.deepEqual(h.current().visualAssetPlan!.defaultAssetIds, role !== 'environment' ? [item.planId] : []);
+    done(role + ' registers exact source; people, pets and unscoped objects join defaults');
   }
   {
     const item = candidate(); const h = harness(document([item], [])); const result = await adoptFirstStoryboardReference(h.input);

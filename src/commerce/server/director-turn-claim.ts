@@ -1,8 +1,12 @@
-import {directorReferenceLayout} from '../shared/director-reference-layout';
+import {normalizeDirectorSegments} from '../shared/director-duration-guide';
+import {referenceNames,referenceProblem} from '../shared/director-reference-names';
+import {directorInputRequirement,directorReferenceLayout} from '../shared/director-reference-layout';
 import {isDirectorScene} from '../shared/director-scenarios';
 import {get,put} from './store';
+import {directorProviderNotice} from './provider-failure-classification';
 import observedCatalog from '../components/commerce-agent/observed-catalog.json';
-import {assetBytes,readAsset} from './assets';
+import {assetBytes,readAsset,publicAsset,type Asset} from './assets';
+import {privateVoicePairs} from './member-cast';
 import {probeGeneratedAudioDuration} from '../../lib/digital-human-media';
 import {createHash} from 'node:crypto';
 import {parseDirectorOutput,directorDisplayText,directorGenerationText,isStructuredDirectorOutput} from './director-output';
@@ -54,39 +58,53 @@ export function validateDirectorSelections(settings:DirectorSettings,spec=findDi
 }
 
 /** Re-resolve every asset and enforce this card's slot count, file size and media-role contract. */
-export function validateDirectorReferences(owner:string,settings:DirectorSettings,value:unknown):DirectorReference[]{
+export function validateDirectorReferences(owner:string,settings:DirectorSettings,value:unknown,brief?:string):DirectorReference[]{
   if(!Array.isArray(value)||value.length>DIRECTOR_REFERENCE_LIMIT)throw new DirectorConflict(`编导参考素材最多${DIRECTOR_REFERENCE_LIMIT}项`,'DIRECTOR_REFERENCES_INVALID',400);
   const spec=validateDirectorSelections(settings),counts=new Map(spec.slots.map(slot=>[slot.key,0]));
   const layout=directorReferenceLayout(spec,settings.sceneTask);
   let actorCount=0;
   const mediaCounts={image:0,video:0,audio:0};
-  const references=value.map((item,index)=>{
+  const files:Asset[]=[];
+  const references:DirectorReference[]=value.map((item,index)=>{
     const raw=item as Partial<DirectorReference>|null;
     if(!raw||!uuid(raw.id)||typeof raw.slot!=='string'||raw.slot.length>100||raw.instanceId!==undefined&&(typeof raw.instanceId!=='string'||raw.instanceId.length>120))throw new DirectorConflict(`第 ${index+1} 项素材引用格式不正确`,'DIRECTOR_REFERENCES_INVALID',400);
     const slot=spec.slots.find(candidate=>candidate.key===raw.slot);
     if(!slot)throw new DirectorConflict(`第 ${index+1} 项素材没有对应当前编导卡的已发布职责`,'DIRECTOR_REFERENCE_ROLE_INVALID',400);
     const asset=readAsset(raw.id,owner);
     if(!asset)throw new DirectorConflict('参考素材不存在或不可用','DIRECTOR_ASSET_MISSING',404);
+    files.push(asset);
     const kind=mediaKind(asset.type);
     if(kind && kind!=='document' && ++mediaCounts[kind]>DIRECTOR_MEDIA_LIMITS[kind])throw new DirectorConflict(`同一编导任务的 ${kind} 素材最多 ${DIRECTOR_MEDIA_LIMITS[kind]} 个`,'DIRECTOR_REFERENCES_INVALID',400);
     if(!kind||!slot.kinds.includes(kind))throw new DirectorConflict(`素材“${asset.name}”不能用于“${slot.label}”职责`,'DIRECTOR_REFERENCE_TYPE_INVALID',400);
     if(slot.maxFileBytes!==undefined&&asset.size>slot.maxFileBytes)throw new DirectorConflict(`素材“${asset.name}”超过“${slot.label}”文件大小限制`,'DIRECTOR_REFERENCE_SIZE_INVALID',400);
     counts.set(slot.key,(counts.get(slot.key)||0)+1);
-    if(raw.sceneRole!==undefined){
-      if(raw.sceneRole!=='character'||kind!=='image'||slot.key!==layout.actor?.key)throw new DirectorConflict('角色必须绑定到本场景的图片素材','DIRECTOR_REFERENCE_ROLE_INVALID',400);
+    if(raw.sceneRole!==undefined||slot.key===layout.nativeActor?.key){
+      if((raw.sceneRole!==undefined&&raw.sceneRole!=='character')||kind!=='image'||slot.key!==layout.actor?.key)throw new DirectorConflict('角色必须绑定到本场景的图片素材','DIRECTOR_REFERENCE_ROLE_INVALID',400);
       if(++actorCount>layout.actorMax)throw new DirectorConflict('已超过本场景的角色参考数量','DIRECTOR_REFERENCE_COUNT_INVALID',400);
     }
-    return {id:asset.id,slot:slot.key,...(raw.sceneRole?{sceneRole:raw.sceneRole}:{}),instanceId:raw.instanceId||asset.id,name:asset.name,type:asset.type};
+    return {id:asset.id,slot:slot.key,...(raw.sceneRole||slot.key===layout.nativeActor?.key?{sceneRole:'character' as const}:{}),instanceId:raw.instanceId||asset.id,name:asset.name,type:asset.type};
   });
+  const pictures=references.filter(r=>r.slot===layout.product?.key&&!r.sceneRole&&r.type?.startsWith('image/')).length;
+  const missing=directorInputRequirement(layout,pictures,references.length);
+  if(missing)throw new DirectorConflict(missing,'DIRECTOR_REFERENCE_COUNT_INVALID',400);
   for(const slot of spec.slots){const count=counts.get(slot.key)||0;if(count<slot.min||count>slot.max)throw new DirectorConflict(`“${slot.label}”需要 ${slot.min}–${slot.max} 个素材，当前为 ${count} 个`,'DIRECTOR_REFERENCE_COUNT_INVALID',400);}
-  if(layout.product&&references.filter(r=>r.slot===layout.product?.key&&!r.sceneRole&&r.type.startsWith('image/')).length<layout.productMinimum)throw new DirectorConflict(settings.sceneTask?.startsWith('personal-')?'请先添加图片':'请在图片栏添加商品参考图','DIRECTOR_REFERENCE_COUNT_INVALID',400);
+  const labels=referenceNames(references);
+  const profiles=privateVoicePairs(owner,files,labels);
+  for(const [j,entry] of references.entries()){
+    if(!labels[j].startsWith('@声音'))continue;
+    const i=profiles.get(j);
+    const actor=i===undefined?publicAsset(files[j]).partnerId:files[i].id;
+    if(actor&&references.some(ref=>ref.sceneRole==='character'&&ref.id===actor))entry.partnerId=actor;
+  }
+  const issue=referenceProblem(brief||'',labels);
+  if(issue)throw new DirectorConflict(issue,'DIRECTOR_REFERENCES_INVALID',400);
   return references;
 }
 
 function audioExtension(type:string){return type==='audio/mpeg'?'.mp3':type==='audio/mp4'?'.m4a':type==='audio/x-wav'?'.wav':'.'+type.split('/')[1];}
 /** Server-side duration gate. Audio stays opaque to the text model and is only retained for the downstream video model. */
-export async function verifyDirectorAudioReferences(owner:string,settings:DirectorSettings,value:unknown){
-  const references=validateDirectorReferences(owner,settings,value),spec=findDirectorCard(settings.skillKey)!;
+export async function verifyDirectorAudioReferences(owner:string,settings:DirectorSettings,value:unknown,brief?:string){
+  const references=validateDirectorReferences(owner,settings,value,brief),spec=findDirectorCard(settings.skillKey)!;
   for(const reference of references){
     const asset=readAsset(reference.id,owner);if(!asset?.type.startsWith('audio/'))continue;
     let duration:number;try{duration=await probeGeneratedAudioDuration(await assetBytes(asset),audioExtension(asset.type));}catch{throw new DirectorConflict(`无法读取声音素材“${asset.name}”的实际时长，请重新上传有效音频`,'DIRECTOR_AUDIO_DURATION_INVALID',400);}
@@ -97,20 +115,26 @@ export async function verifyDirectorAudioReferences(owner:string,settings:Direct
 }
 
 /** Bind revisions to the exact validated script instead of relying on an informal chat-history hint. */
-export function currentDirectorScriptContext(owner:string,input:JobInput){
+export function currentDirectorScriptBase(owner:string,input:JobInput){
   const context=(input as JobInput&{directorTurn?:DirectorTurnContext}).directorTurn;
-  if(!context?.expectedScriptMessageId)return '';
+  if(!context?.expectedScriptMessageId)return undefined;
   const conversation=requireDirector(owner,context.conversationId);
   const message=conversation.messages.find(candidate=>candidate.id===context.expectedScriptMessageId&&candidate.role==='assistant');
   if(!message||message.status!=='completed')throw new DirectorConflict('当前脚本版本不存在或尚未完成','DIRECTOR_STALE_SCRIPT');
   const business=inspectDirectorMessage(message);
   if(business.state!=='ready'||!business.generationText)throw new DirectorConflict('当前脚本版本未通过结构校验','DIRECTOR_SCRIPT_NOT_READY');
+  return {...message,business};
+}
+export function currentDirectorScriptContext(owner:string,input:JobInput){
+  const message=currentDirectorScriptBase(owner,input);
+  if(!message)return '';
+  const {business}=message;
   return `脚本消息ID：${message.id}\n脚本内容SHA-256：${business.sourceContentHash}\n以下是必须作为本轮修改基准的完整当前脚本；只改用户明确要求的部分，其余镜头和约束逐项保留：\n${message.content}`;
 }
 export function inspectDirectorMessage(message:DirectorMessage):DirectorBusinessResult {
  const sourceContentHash=directorContentHash(message.content);
  if(!message.outputProtocol||!isStructuredDirectorOutput(message.content))return {version:1,state:'legacy_unverified',sourceContentHash,displayText:message.content,error:'原回复已保留，但不是可校验的新格式。可复制查看；请升级自定义编导提示词或继续要求输出完整新格式脚本。'};
- try{const reply=parseDirectorOutput(message.content,message.settings,message.references,message.outputProtocol);return {version:1,state:reply.replyType==='script'?'ready':'needs_input',sourceContentHash,displayText:directorDisplayText(reply,message.references,!!message.settings.sceneTask||measuredDirectorKeys.has(message.settings.skillKey)),...(reply.replyType==='script'?{generationText:directorGenerationText(reply,message.references)}:{}),reply};}
+ try{const reply=parseDirectorOutput(message.content,message.settings,message.references,message.outputProtocol);return {version:1,state:reply.replyType==='script'?'ready':'needs_input',sourceContentHash,displayText:directorDisplayText(reply,message.references,!!message.settings.sceneTask||measuredDirectorKeys.has(message.settings.skillKey)),...(reply.replyType==='script'?{generationText:directorGenerationText(reply,message.references,message.business?.generationText)}:{}),reply};}
  catch(error){return {version:1,state:'invalid',sourceContentHash,displayText:'这份回复尚未通过脚本校验，原文已保留。',error:error instanceof Error?error.message:'脚本格式无效'};}
 }
 function migrateDirectorBusiness(value:DirectorConversation){
@@ -153,9 +177,9 @@ export function synchronizeDirector(owner:string,value:DirectorConversation) {
     else {message.status='completed';message.error=undefined;message.business=inspectDirectorMessage(message);if(message.business.state==='ready')value.latestScriptMessageId=message.id;}
     value.activeJobId=null;
   } else if(['failed','save_failed'].includes(original.status)) {
-    message.status='failed';message.error=original.error||'脚本生成失败';value.activeJobId=null;
+    message.status='failed';message.error=directorProviderNotice(original.error)||original.error||'脚本生成失败';value.activeJobId=null;
   } else if(original.status==='unknown') {
-    message.status='unknown';message.error='原任务结果待核对，请勿重复提交';
+    message.status='unknown';message.error=directorProviderNotice(original.error)||'原任务结果待核对，请勿重复提交';
   } else {message.status=original.status==='queued'?'pending':'streaming';message.error=undefined;}
   value.updatedAt=Math.max(value.updatedAt,original.updatedAt);
   put('director-conversations',value.id,owner,value);
@@ -175,8 +199,9 @@ function validateClaimSettings(value:unknown):asserts value is DirectorSettings 
   if(!value||typeof value!=='object'||Array.isArray(value))return invalid();
   const raw=value as Record<string,unknown>,keys=['skillKey','selections','spokenLanguage','durationSeconds','generateAudio'];
   if(raw.sceneTask!==undefined&&(!isDirectorScene(raw.sceneTask)||raw.skillKey!=='default-director'))return invalid();
-  if(Object.keys(raw).some(key=>key!=='sceneTask'&&!keys.includes(key))||keys.some(key=>!Object.hasOwn(raw,key)))return invalid();
+  if(Object.keys(raw).some(key=>key!=='sceneTask'&&key!=='scriptSegments'&&!keys.includes(key))||keys.some(key=>!Object.hasOwn(raw,key)))return invalid();
   if(typeof raw.skillKey!=='string'||normalizedDirectorKey(raw.skillKey)!==raw.skillKey||!Number.isInteger(raw.durationSeconds)||Number(raw.durationSeconds)<DIRECTOR_SCRIPT_MIN||Number(raw.durationSeconds)>DIRECTOR_SCRIPT_MAX||typeof raw.spokenLanguage!=='string'||!DIRECTOR_LANGUAGES.some(lang=>lang===raw.spokenLanguage)||typeof raw.generateAudio!=='boolean')return invalid();
+  if(raw.scriptSegments!==undefined&&!normalizeDirectorSegments(raw.scriptSegments,Number(raw.durationSeconds)))return invalid();
   const selections=raw.selections;
   if(!selections||typeof selections!=='object'||Array.isArray(selections)||Object.keys(selections).length>20||JSON.stringify(selections).length>8000||Object.entries(selections).some(([key,item])=>!key||key.length>80||!['string','boolean','number'].includes(typeof item)&&!(Array.isArray(item)&&item.every(part=>typeof part==='string'))||typeof item==='number'&&!Number.isFinite(item)))return invalid();
   validateDirectorSelections(value as DirectorSettings);
@@ -189,7 +214,7 @@ export function claimDirectorTurn(owner:string,input:JobInput,jobId:string) {
   if(context.outputProtocol!==undefined&&!['director-script/v1','director-script/v2'].includes(context.outputProtocol))throw new DirectorConflict('编导输出协议版本不受支持','DIRECTOR_PROTOCOL_INVALID',400);
   if(input.kind!=='agent'||input.purpose!=='director'||input.conversationId!==context.conversationId||input.requestId!==context.operationId)throw new DirectorConflict('编导任务上下文不一致','DIRECTOR_INPUT_MISMATCH');
   validateClaimSettings(context.settings);
-  const references=validateDirectorReferences(owner,context.settings,context.references);
+  const references=validateDirectorReferences(owner,context.settings,context.references,input.prompt);
   if(normalizedDirectorKey(input.director)!==context.settings.skillKey||input.scriptDuration!==context.settings.durationSeconds||input.spokenLanguage!==context.settings.spokenLanguage||(input.generateAudio!==undefined&&typeof input.generateAudio!=='boolean')||(input.generateAudio??true)!==context.settings.generateAudio)throw new DirectorConflict('实际编导路由、语言、时长或声音与本轮设置声明不一致','DIRECTOR_SETTINGS_MISMATCH');
   const value=synchronizeDirector(owner,requireDirector(owner,context.conversationId));
   if(value.activeJobId)throw new DirectorConflict('此编导会话仍有未结束任务，请查看原任务','DIRECTOR_ACTIVE');
@@ -204,7 +229,7 @@ export function claimDirectorTurn(owner:string,input:JobInput,jobId:string) {
 }
 
 /** Same boundary as verifyAssistApplication, before a video can be sent to a provider. */
-export function verifyDirectorApplication(owner:string,input:JobInput) {
+export function verifyDirectorApplication(owner:string,input:JobInput,onVerified?:(reply:NonNullable<DirectorBusinessResult['reply']>)=>void) {
   const id=(input as JobInput&{directorApplicationId?:string}).directorApplicationId;if(!id)return;
   const a=get<DirectorApplication>('director-applications',id,owner);
   if(!a)throw new DirectorConflict('编导应用记录不存在','DIRECTOR_APPLICATION_MISSING');
@@ -212,6 +237,6 @@ export function verifyDirectorApplication(owner:string,input:JobInput) {
   const conversation=requireDirector(owner,a.conversationId);
   const effectiveLatest=a.outputProtocol?conversation.latestScriptMessageId:(conversation.latestScriptMessageId||conversation.legacyLatestScriptMessageId);
   if(conversation.activeJobId||effectiveLatest!==a.messageId||input.kind!=='video'||input.prompt!==a.script||input.parentJobId!==a.jobId||JSON.stringify(input.references||[])!==JSON.stringify(a.references)||input.duration!==a.videoSettings.duration||input.aspectRatio!==a.videoSettings.aspectRatio||input.resolution!==a.videoSettings.resolution||(input.generateAudio??true)!==a.videoSettings.generateAudio)throw new DirectorConflict('当前正文、素材、参数或脚本版本与编导应用不一致，请重新应用或解除来源绑定','DIRECTOR_APPLICATION_CHANGED');
-  if(a.outputProtocol){const message=conversation.messages.find(m=>m.id===a.messageId&&m.role==='assistant');if(!message||message.status!=='completed')throw new DirectorConflict('来源脚本已经不可用','DIRECTOR_APPLICATION_CHANGED');const business=inspectDirectorMessage(message);const source=get<Job>('jobs',a.jobId,owner);const configurationMatches=a.sourceConfigurationHash?!!source&&directorSourceConfigurationHash(source)===a.sourceConfigurationHash:a.outputProtocol==='director-script/v1';if(!source||source.status!=='succeeded'||source.input.purpose!=='director'||source.input.conversationId!==a.conversationId||!configurationMatches)throw new DirectorConflict('来源脚本任务或配置快照已经变化，请重新应用','DIRECTOR_APPLICATION_CHANGED');if(business.state!=='ready'||business.sourceContentHash!==a.sourceContentHash||business.generationText!==a.script)throw new DirectorConflict('来源脚本正文或校验版本已变化，请重新应用','DIRECTOR_APPLICATION_CHANGED');}
+  if(a.outputProtocol){const message=conversation.messages.find(m=>m.id===a.messageId&&m.role==='assistant');if(!message||message.status!=='completed')throw new DirectorConflict('来源脚本已经不可用','DIRECTOR_APPLICATION_CHANGED');const business=inspectDirectorMessage(message);const source=get<Job>('jobs',a.jobId,owner);const configurationMatches=a.sourceConfigurationHash?!!source&&directorSourceConfigurationHash(source)===a.sourceConfigurationHash:a.outputProtocol==='director-script/v1';if(!source||source.status!=='succeeded'||source.input.purpose!=='director'||source.input.conversationId!==a.conversationId||!configurationMatches)throw new DirectorConflict('来源脚本任务或配置快照已经变化，请重新应用','DIRECTOR_APPLICATION_CHANGED');if(business.state!=='ready'||business.sourceContentHash!==a.sourceContentHash||business.generationText!==a.script)throw new DirectorConflict('来源脚本正文或校验版本已变化，请重新应用','DIRECTOR_APPLICATION_CHANGED');if(business.reply)onVerified?.(business.reply);}
   return a;
 }

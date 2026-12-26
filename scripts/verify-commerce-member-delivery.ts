@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import {mkdirSync,mkdtempSync,readFileSync} from 'node:fs';
+import path from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {unzipSync,strFromU8} from 'fflate';
+import {db,put} from '../src/commerce/server/store';
+import {storeAsset,readAsset,assetBytes,deleteAsset} from '../src/commerce/server/assets';
+import {runFFmpeg} from '../src/commerce/server/media-tools';
+import {saveCaptions,restoreCaptions,captionVersions} from '../src/commerce/server/caption-drafts';
+import {openReferenceProject} from '../src/commerce-v2/server/reference-projects';
+import {startAssistPreparation,runAssistPreparation} from '../src/commerce/server/prompt-assist-reference';
+import {readAssist} from '../src/commerce/server/prompt-assist';
+import {exportReferenceReport} from '../src/commerce/server/reference-report';
+
+async function test(){
+ const root=path.resolve('.codex-evidence','commerce-member-delivery');
+ mkdirSync(root,{recursive:true});
+ const dir=mkdtempSync(path.join(root,'member-report-'));
+ process.env.COMMERCE_DATA_DIR=dir;
+ await runFFmpeg(['-nostdin','-f','lavfi','-i','testsrc2=size=480x270:rate=24:duration=4','-c:v','libx264','-threads','2','-pix_fmt','yuv420p','sample.mp4'],30000,4000,dir);
+ const a='delivery-a',b='delivery-b';
+ const clip=await storeAsset(a,readFileSync(path.join(dir,'sample.mp4')),'video/mp4','蓝色&白色.mp4');
+ const value={assetId:clip.id,language:'zh',target:'英文',bilingual:true,srt:'未完成的校对稿',highlight:'校对'};
+ const first=saveCaptions(a,value);
+ assert.deepEqual(saveCaptions(a,value),first);
+ const second=saveCaptions(a,{...value,srt:'第二版'});
+ assert.notEqual(first.id,second.id);
+ assert.equal(captionVersions(a,clip.id).length,2);
+ assert.equal(restoreCaptions(a,first.id,clip.id).draft.srt,value.srt);
+ assert.throws(()=>restoreCaptions(a,first.id,randomUUID()));
+ assert.throws(()=>restoreCaptions(b,first.id,''));
+ assert.throws(()=>saveCaptions(b,value));
+ assert.throws(()=>saveCaptions(a,{...value,srt:'X'.repeat(500001)}));
+ assert.throws(()=>saveCaptions(a,{...value,highlight:'1'.repeat(81)}));
+ assert.equal(captionVersions(b,'').length,0);
+ const project=openReferenceProject(a,undefined,randomUUID(),'shots','保持原片节奏',{videoAssetId:clip.id});
+ await assert.rejects(exportReferenceReport(a,project.id,project.revision));
+ const pending=startAssistPreparation(a,project.id,project.revision);
+ await runAssistPreparation(a,project.id,pending.preparation!.id);
+ const ready=readAssist(a,project.id);
+ assert.equal(ready.preparation?.status,'succeeded',ready.preparation?.error);
+ await assert.rejects(exportReferenceReport(b,ready.id,ready.revision));
+ await assert.rejects(exportReferenceReport(a,ready.id,ready.revision-1));
+ const reports=await Promise.all([1,2].map(()=>exportReferenceReport(a,ready.id,ready.revision)));
+ assert.equal(reports[0].id,reports[1].id);
+ assert.equal(readAsset(reports[0].id,b),undefined);
+ const files=unzipSync(await assetBytes(readAsset(reports[0].id,a)!));
+ const xml=strFromU8(files['word/document.xml']);
+ assert.ok(xml.includes('无音轨')&&xml.includes('蓝色&amp;白色')&&xml.includes('尚未生成语义拆解'));
+ const frames=ready.preparation!.evidence!.frames;
+ assert.equal(Object.keys(files).filter(name=>name.endsWith('.jpg')).length,frames.length);
+ assert.ok(frames.length>1);
+ // This is a synthetic, isolated analysis payload, never a live paid order.
+ ready.confirmedCopy='0-2 | 字幕 | 文案甲\n2-4 | 字幕 | 文案乙';
+ ready.breakdown={script:'上一个已经保存的脚本',sourceDurationSeconds:4,shootingMethod:null,contentType:null,
+   shots:[{start:0,end:4,frameIds:[frames[0].id],visualText:'<字幕>',action:'举杯',camera:'近景',transition:'直接切换'}],
+   audio:{track:'missing',speech:'unknown',music:'unknown'},uncertainties:['背景待核对']};
+ ready.revision++;
+ put('prompt-assists',ready.id,a,ready);
+ const enriched=await exportReferenceReport(a,ready.id,ready.revision);
+ assert.notEqual(enriched.id,reports[0].id);
+ const next=strFromU8(unzipSync(await assetBytes(readAsset(enriched.id,a)!))['word/document.xml']);
+ assert.ok(!next.includes('<w:br')&&next.includes('文案甲</w:t></w:r></w:p>')&&next.includes('文案乙</w:t></w:r></w:p>'));
+ assert.ok(next.includes('举杯')&&next.includes('近景')&&next.includes('&lt;字幕&gt;')&&next.includes('上一个已经保存的脚本'));
+ await deleteAsset(a,clip.id);
+ const textOnly=restoreCaptions(a,first.id,'');
+ assert.ok(textOnly.missing&&textOnly.draft.srt===value.srt&&!textOnly.draft.assetId);
+ await assert.rejects(exportReferenceReport(a,ready.id,ready.revision));
+ db().close();
+ console.log('PASS captions: versioning, duplicate, incomplete text, length, wrong user and asset, deleted source');
+ console.log('PASS report: '+frames.length+' frames, no audio, duplicate, independent saved analysis fixture, ownership and stale revision');
+}
+void test().catch(e=>{console.error(e);process.exitCode=1;});

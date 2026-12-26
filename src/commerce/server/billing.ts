@@ -1,3 +1,4 @@
+import {happyWanSourceFactor,isHappyWanName,toApisWanBillingSeconds} from '../../lib/toapis-video-contract';
 import {commerceUnitRate} from './main-site-model-pricing';
 /**
  * 带货 Agent 的主站钱包权威层。
@@ -6,7 +7,9 @@ import {commerceUnitRate} from './main-site-model-pricing';
  * 扣款和退款使用任务 ID 派生的稳定幂等键，所有重试都复用同一笔业务操作。
  */
 import {createHash} from 'node:crypto';
-import {deductCash, refundCash} from '@/lib/billing';
+import {calculateCredits,deductCash, refundCash} from '@/lib/billing';
+import {checkCreditsBalance,settleLlmUsage} from '@/lib/llm-billing';
+import {readChatTokenUsage,hasDeliveredUsage} from '@/lib/reported-token-usage';
 import {recordRevenue} from '@/lib/revenue';
 import {claim, db, get, put, remove, transaction} from './store';
 import type {Job,JobInput} from './jobs';
@@ -20,6 +23,7 @@ export type CommerceBillingState={
   fingerprint:string;
   status:'awaiting_result'|'not_charged'|'charge_pending'|'exempt'|'zero_price'|'charged'|'refund_pending'|'refunded'|'revenue_pending'|'revenue_recorded'|'reconciliation_required';
   amount:number;
+  creditsCharged?:number;
   costAmount:number;
   profitAmount:number;
   costSource:'configured_estimate'|'provider_actual';
@@ -47,7 +51,7 @@ export type CommerceBillingState={
   updatedAt:number;
 };
 
-export type PublicCommerceBillingState=Pick<CommerceBillingState,'schema'|'jobId'|'status'|'amount'|'alreadyFulfilled'|'balanceAfter'|'chargedAt'|'refundedAt'|'revenueRecordedAt'|'revenueTaskId'|'lastError'|'retryCount'|'updatedAt'>;
+export type PublicCommerceBillingState=Pick<CommerceBillingState,'schema'|'jobId'|'status'|'amount'|'creditsCharged'|'alreadyFulfilled'|'balanceAfter'|'chargedAt'|'refundedAt'|'revenueRecordedAt'|'revenueTaskId'|'lastError'|'retryCount'|'updatedAt'>;
 
 export type CommerceAggregateBillingLine={
   key:string;
@@ -73,7 +77,7 @@ export type CommerceAggregateBillingState={
   quoteId:string;
   owner:string;
   fingerprint:string;
-  status:'charge_pending'|'exempt'|'zero_price'|'charged'|'refund_pending'|'refunded'|'reconciliation_required';
+  status:'per_result'|'charge_pending'|'exempt'|'zero_price'|'charged'|'refund_pending'|'refunded'|'reconciliation_required';
   amount:number;
   costAmount:number;
   profitAmount:number;
@@ -123,10 +127,26 @@ export function fixedQuoteUnit(model:Pick<Model,'billingUnit'>):'per_use'|'outpu
   return model.billingUnit;
 }
 
-export function billingQuantity(input:Pick<JobInput,'kind'|'duration'|'rollingPlan'>,model:Pick<Model,'billingUnit'>):number{
+export function billingQuantity(input:Pick<JobInput,'kind'|'duration'|'rollingPlan'> & {sourceBillingSeconds?:number},model:Pick<Model,'billingUnit'>&Partial<Pick<Model,'capabilities'|'modelName'>>):number{
   const unit=fixedQuoteUnit(model);
   if(input.kind!=='video')return 1;
-  if(unit==='output_second')return Number(input.duration||0);
+  if(unit==='output_second'){
+    const output=Number(input.duration||0);
+    // Only the authenticated gateway's exact HappyWan contract opts in.
+    // Compute a quantity in output-price units, keeping the source duration intact.
+    if(model.capabilities?.happyWanReference===true){
+      if(!isHappyWanName(model.modelName)||model.capabilities.billsInputVideoSeconds!==true
+        ||model.capabilities.inputVideoPriceFactor!==happyWanSourceFactor(model.modelName))
+        throw Error('HappyWan 原片费率不匹配，请刷新后重新报价');
+      return toApisWanBillingSeconds(model.modelName,output,input.sourceBillingSeconds!==undefined,input.sourceBillingSeconds);
+    }
+    // Existing orders have no sourceBillingSeconds and retain the original quantity.
+    if(input.sourceBillingSeconds===undefined)return output;
+    const source=input.sourceBillingSeconds;
+    if(!Number.isInteger(source)||source<1||source>15||!Number.isInteger(output)||output<2||source+output>30)
+      throw Error('视频计费秒数无效，请重新确认原片和输出时长');
+    return output+source;
+  }
   return input.rollingPlan?.segments.length||1;
 }
 
@@ -151,8 +171,8 @@ export function quoteCost(input:Pick<JobInput,'kind'|'duration'|'rollingPlan'|'r
   return Math.round(unit*quantity*10000)/10000;
 }
 
-export function jobPrice(job:Job):number{return quotePrice(job.input,job.model);}
-export function jobCost(job:Job):number{return quoteCost(job.input,job.model);}
+export function jobPrice(job:Job):number{return job.model.directorPricing?stateFor(job)?.amount??0:quotePrice(job.input,job.model);}
+export function jobCost(job:Job):number{return job.model.directorPricing?directorActualUsage(job)?.price.actualCostRmb??0:quoteCost(job.input,job.model);}
 export function providerCost(job:Job,fallback=jobCost(job)):{amount:number;source:CommerceBillingState['costSource']} {
   const records=[job.usage,...(job.usage&&typeof job.usage==='object'?[...(Object.values(job.usage as Record<string,unknown>).filter((value)=>value&&typeof value==='object'))]:[])];
   for(const value of records){if(!value||typeof value!=='object')continue;const row=value as Record<string,unknown>;for(const key of ['costCny','cost_cny','cost_yuan','totalCostCny','total_cost_cny','total_cost_yuan']){const amount=Number(row[key]);if(Number.isFinite(amount)&&amount>=0&&amount<1_000_000)return {amount:Math.round(amount*10000)/10000,source:'provider_actual'};}}
@@ -232,12 +252,12 @@ async function resolvePendingAggregateCharge(pending:CommerceAggregateBillingSta
 
 /** One wallet debit for an already validated multi-step quote. Provider work is
  * still forbidden until each child job is bound to this immutable receipt. */
-export async function chargeAggregateQuoteAtConfirm(quote:CommerceAggregateBillingQuote,label:string):Promise<CommerceAggregateBillingState>{
+export async function chargeAggregateQuoteAtConfirm(quote:CommerceAggregateBillingQuote,label:string,timing:'on_delivery'|'prepaid'='prepaid'):Promise<CommerceAggregateBillingState>{
   validateAggregateQuote(quote);
   const expected=aggregateFingerprint(quote),previous=getAggregateBillingState(quote.owner,quote.id);
   if(previous){
     if(previous.fingerprint!==expected||previous.amount!==quote.payableTotal||previous.costAmount!==quote.estimatedTotalCost)throw Error('父报价账务快照与当前报价不一致');
-    if(['exempt','zero_price','charged'].includes(previous.status))return previous;
+    if(['per_result','exempt','zero_price','charged'].includes(previous.status))return previous;
     if(previous.status==='charge_pending'){const resolved=await resolvePendingAggregateCharge(previous,label);if(!['exempt','zero_price','charged'].includes(resolved.status))throw Error(`父报价预扣恢复后状态为 ${resolved.status}，已停止派发`);return resolved;}
     throw Error('父报价账务需要人工对账，已停止重复扣款和派发');
   }
@@ -250,6 +270,22 @@ export async function chargeAggregateQuoteAtConfirm(quote:CommerceAggregateBilli
   };
   if(!binding.mainUserId)throw Error('带货身份尚未绑定主站账号，已拒绝父报价扣款和任务创建');
   if(quote.payableTotal<=0)return saveAggregateState({...base,mainUserId:binding.mainUserId,mainRole:binding.mainRole});
+  // A new plan only checks capacity here. Each delivered step owns a
+  // distinct wallet operation; an unstarted step has no debit to reverse.
+  if(timing==='on_delivery'){
+    const {availableCashForCharge}=await import('@/lib/available-cash-for-charge');
+    const available=await availableCashForCharge(binding.mainUserId);
+    return transaction(()=>{
+      const concurrent=getAggregateBillingState(quote.owner,quote.id);
+      if(concurrent){
+        if(concurrent.fingerprint!==expected||concurrent.status!=='per_result')throw Error('父报价已变化，请重新报价');
+        return concurrent;
+      }
+      const issue=directorCashHold(quote.owner,available,quote.payableTotal,'','计划');
+      if(issue)throw Error(issue);
+      return saveAggregateState({...base,status:'per_result',mainUserId:binding.mainUserId,mainRole:binding.mainRole});
+    });
+  }
   const pending=saveAggregateState({...base,status:'charge_pending',mainUserId:binding.mainUserId,mainRole:binding.mainRole});
   return resolvePendingAggregateCharge(pending,label);
 }
@@ -263,7 +299,7 @@ export async function refundAggregateQuoteBeforeDispatch(owner:string,quoteId:st
   if(state.status==='charge_pending')state=await resolvePendingAggregateCharge(state,'带货Agent 父报价预扣恢复');
   if(state.status==='refunded')return state;
   if(state.status==='reconciliation_required')throw Error('父报价退款结果需要人工对账');
-  if(state.status==='exempt'||state.status==='zero_price'){
+  if(state.status==='per_result'||state.status==='exempt'||state.status==='zero_price'){
     const refunded={...state,status:'refunded' as const,refundedAt:Date.now(),updatedAt:Date.now()};
     put('aggregate-billing',quoteId,owner,refunded);return refunded;
   }
@@ -286,11 +322,13 @@ export async function refundAggregateQuoteBeforeDispatch(owner:string,quoteId:st
  * wallet a second time. */
 export function bindJobToAggregateCharge(job:Job,quoteId:string,item:CommerceAggregateBillingLine):CommerceBillingState{
   const parent=getAggregateBillingState(job.owner,quoteId);
-  if(!parent||!['exempt','zero_price','charged'].includes(parent.status))throw Error('父报价尚未完成钱包预扣，已停止子任务派发');
+  if(!parent||!['per_result','exempt','zero_price','charged'].includes(parent.status))throw Error('父报价尚未完成钱包预扣，已停止子任务派发');
   const released=get<CommerceAggregateLineRelease>('aggregate-line-releases',`${quoteId}:${item.key}`,job.owner);
   if(released)throw Error('父报价本行已经进入未启动退款，不能再绑定任务');
   const amount=jobPrice(job),costAmount=jobCost(job),quantity=billingQuantity(job.input,job.model);
   if(item.kind!==job.input.kind||item.modelId!==job.model.id||item.modelConfigHash!==job.model.configHash||item.billingUnit!==job.model.billingUnit||item.quantity!==quantity||item.payableTotal!==amount||item.estimatedTotalCost!==costAmount)throw Error('子任务与父报价计费快照不一致');
+  const agreed=parent.items.find(line=>line.key===item.key);
+  if(!agreed||Object.keys(agreed).some(key=>agreed[key as keyof CommerceAggregateBillingLine]!==item[key as keyof CommerceAggregateBillingLine]))throw Error('子任务与已确认的父报价行不一致');
   const lineFingerprint=createHash('sha256').update(JSON.stringify(item)).digest('hex');
   const lineClaim=claim(`${job.owner}:aggregate-line:${quoteId}:${item.key}`,lineFingerprint,`job:${job.id}`);
   if(!lineClaim.created&&lineClaim.id!==`job:${job.id}`)throw Error('父报价本行已经由退款或其他任务占用');
@@ -298,8 +336,8 @@ export function bindJobToAggregateCharge(job:Job,quoteId:string,item:CommerceAgg
   if(previous){assertSameJob(job,previous,amount);if(previous.parentQuoteId!==quoteId||previous.parentLineKey!==item.key)throw Error('子任务已经绑定其他父报价或计费行');return previous;}
   const state:CommerceBillingState={
     schema:'commerce-billing/v1',jobId:job.id,owner:job.owner,fingerprint:fingerprint(job,amount),
-    status:parent.status,amount,costAmount,profitAmount:Math.round((amount-costAmount)*10000)/10000,
-    costSource:'configured_estimate',chargeKey:parent.chargeKey,refundKey:`commerce-aggregate-${quoteId}-job-${job.id}-refund`,
+    status:parent.status==='per_result'?(amount>0?'awaiting_result':'zero_price'):parent.status,amount,costAmount,profitAmount:Math.round((amount-costAmount)*10000)/10000,
+    costSource:'configured_estimate',chargeKey:parent.status==='per_result'?'commerce-job-'+job.id:parent.chargeKey,refundKey:`commerce-aggregate-${quoteId}-job-${job.id}-refund`,
     parentQuoteId:quoteId,parentLineKey:item.key,mainUserId:parent.mainUserId,walletOperationId:parent.walletOperationId,
     alreadyFulfilled:parent.alreadyFulfilled,balanceAfter:parent.balanceAfter,chargedAt:parent.chargedAt,
     adminExempt:parent.adminExempt,mainRole:parent.mainRole,updatedAt:Date.now(),
@@ -316,7 +354,7 @@ async function releaseAggregateLine(owner:string,quoteId:string,lineKey:string):
   const claimed=transaction(()=>{
     const parent=getAggregateBillingState(owner,quoteId);
     if(!parent)throw Error('父报价账务不存在');
-    if(!['charged','zero_price','exempt'].includes(parent.status))throw Error(`父报价状态为 ${parent.status}，不能释放未启动计费行`);
+    if(!['per_result','charged','zero_price','exempt'].includes(parent.status))throw Error(`父报价状态为 ${parent.status}，不能释放未启动计费行`);
     const item=parent.items?.find(candidate=>candidate.key===lineKey);
     if(!item)throw Error('父报价不包含待释放计费行');
     if(aggregateLineAllocation(owner,quoteId,lineKey))return undefined;
@@ -365,12 +403,14 @@ export function aggregateBillingConservation(owner:string,quoteId:string){
   const releases=db().prepare("SELECT value FROM records WHERE bucket='aggregate-line-releases' AND owner=? AND json_extract(value,'$.quoteId')=?").all(owner,quoteId).map(row=>JSON.parse(String(row.value)) as CommerceAggregateLineRelease);
   const allocatedAmount=Math.round(allocations.reduce((sum,row)=>sum+row.amount,0)*10000)/10000;
   const releasedAmount=Math.round(releases.filter(row=>row.status==='refunded').reduce((sum,row)=>sum+row.amount,0)*10000)/10000;
-  return {debitedAmount:parent.amount,allocatedAmount,releasedAmount,unsettledAmount:Math.round((parent.amount-allocatedAmount-releasedAmount)*10000)/10000,allocations,releases};
+  // Allocation is a quote commitment, never evidence of an actual payment.
+  const debitedAmount=parent.status==='per_result'?Math.round(allocations.filter(line=>['charged','revenue_pending','revenue_recorded'].includes(line.status)).reduce((sum,line)=>sum+line.amount,0)*100)/100:parent.amount;
+  return {debitedAmount,allocatedAmount,releasedAmount,unsettledAmount:Math.round((parent.amount-allocatedAmount-releasedAmount)*10000)/10000,allocations,releases};
 }
 
 function stateFor(job:Job){return get<CommerceBillingState>('billing',job.id,job.owner);}
 function saveState(value:CommerceBillingState){value.updatedAt=Date.now();put('billing',value.jobId,value.owner,value);return value;}
-function assertSameJob(job:Job,state:CommerceBillingState,amount:number){if(state.fingerprint!==fingerprint(job,amount))throw Error('账务快照与任务内容不一致，已拒绝重复操作');}
+export function assertSameJob(job:Job,state:CommerceBillingState,amount:number){if(state.fingerprint!==fingerprint(job,amount))throw Error('账务快照与任务内容不一致，已拒绝重复操作');}
 function kindLabel(kind:string){return kind==='agent'?'对话':kind==='image'?'图片生成':'视频生成';}
 
 export function publicBillingState(value:CommerceBillingState):PublicCommerceBillingState{
@@ -379,6 +419,7 @@ export function publicBillingState(value:CommerceBillingState):PublicCommerceBil
     jobId:value.jobId,
     status:value.status,
     amount:value.amount,
+    ...(value.status==='revenue_recorded'&&value.creditsCharged!==undefined?{creditsCharged:value.creditsCharged}:{}),
     alreadyFulfilled:value.alreadyFulfilled,
     balanceAfter:value.balanceAfter,
     chargedAt:value.chargedAt,
@@ -403,6 +444,8 @@ async function resolvePendingJobCharge(job:Job,pending:CommerceBillingState):Pro
   if(pending.status!=='charge_pending'||!pending.mainUserId)throw Error('任务预扣意图缺少原用户快照，已停止钱包操作');
   const result=await deductCash(pending.mainUserId,pending.amount,`带货Agent ${kindLabel(job.input.kind)} · ${job.model.displayName}`,pending.chargeKey);
   if(!result.success){
+    // Keep a post-delivery intent even if the wallet reply was lost.
+    if(job.cashOnResult)throw Error('结果已保存，等待原单结算。请勿重新生成。');
     if(job.directorResultToSettle)throw Error('合格拆解稿已保存，原单尚待结算：'+(result.error||'主站钱包暂不可用'));
     transaction(()=>{const current=stateFor(job);if(current?.status==='charge_pending'&&current.fingerprint===pending.fingerprint)remove('billing',job.id,job.owner);});
     throw Error(`钱包扣费失败（余额不足或账户异常）：${result.error||'请检查主站钱包'}。本次未提交生成。`);
@@ -420,14 +463,15 @@ async function resolvePendingJobCharge(job:Job,pending:CommerceBillingState):Pro
   }
 }
 
-function directorCashHold(owner:string, availableCents:number, amount:number, excludeJobId=''){
+function directorCashHold(owner:string, availableCents:number, amount:number, excludeJobId='',label='拆解'){
   const pending=db().prepare(`SELECT COALESCE(sum(round(json_extract(b.value,'$.amount')*100)),0) AS cents
     FROM records b JOIN records j ON j.bucket='jobs' AND j.id=b.id AND j.owner=b.owner
     WHERE b.bucket='billing' AND b.owner=? AND b.id<>?
-      AND json_extract(b.value,'$.status')='awaiting_result'
+      AND json_extract(b.value,'$.status') IN ('awaiting_result','charge_pending')
+      AND coalesce(json_extract(b.value,'$.creditsCharged'),0)=0
       AND json_extract(j.value,'$.status') IN ('queued','running','processing','saving')`).get(owner,excludeJobId);
   const spendable=Math.max(0,availableCents-Number(pending?.cents||0));
-  if(spendable<Math.round(amount*100))return '可用余额 ¥'+(spendable/100).toFixed(2)+'，本次拆解需 ¥'+amount.toFixed(2)+'。未提交，未扣款。';
+  if(spendable<Math.round(amount*100))return '可用余额 ¥'+(spendable/100).toFixed(2)+'，本次'+label+'需 ¥'+amount.toFixed(2)+'。未提交，未扣款。';
 }
 
 export async function directorQuoteCashHold(owner:string, amount:number){
@@ -439,8 +483,108 @@ export async function directorQuoteCashHold(owner:string, amount:number){
   return directorCashHold(owner,available,amount);
 }
 
-/** 普通生成按既有报价扣款。编导先核可用余额，保存可应用脚本之后复用同一任务号结算。 */
+type TextSnapshot=NonNullable<Model['directorPricing']>;
+export async function directorCreditHold(owner:string,snapshot:TextSnapshot) {
+  const {mainUserId}=bindingFor(owner);
+  if(!mainUserId)return '带货身份尚未绑定主站账号，请重新登录';
+  const {getSupabaseAdminClient}=await import('@/storage/database/supabase-client');
+  const {data,error}=await getSupabaseAdminClient().from('users').select('credits,credits_reserved').eq('id',mainUserId).single();
+  const remaining=error||!data||data.credits==null?NaN:Number(data.credits)-Number(data.credits_reserved??0);
+  if(!Number.isFinite(remaining))return '无法核对可用积分，请稍后重试';
+  const check=await checkCreditsBalance(remaining,false,undefined,snapshot.config);
+  return check?String((await check.json()).error||'积分不足'):undefined;
+}
+export function directorActualUsage(job:Job){
+  const snapshot=job.model.directorPricing;
+  if(!snapshot||snapshot.publicModelId!==job.model.id||snapshot.internalModelId!==job.model.internalModelId||
+    job.input.kind!=='agent'||job.model.kind!=='agent'||job.model.source!=='main'||job.model.billingUnit!=='token')return;
+  const usage=readChatTokenUsage(job.usage as Record<string,unknown>|undefined);
+  if(!hasDeliveredUsage(usage))return;
+  return {usage,price:calculateCredits(snapshot.config,usage.prompt_tokens,usage.completion_tokens,usage.cached_tokens,0,usage.cache_write_tokens)};
+}
+async function billDirectorCredits(job:Job,prepare:boolean,snapshot:TextSnapshot):Promise<CommerceBillingState>{
+  const {mainUserId,mainRole}=bindingFor(job.owner);
+  if(!mainUserId||!job.directorBillsOnResult||!job.configurationSnapshot?.quoteId||snapshot.publicModelId!==job.model.id||
+    snapshot.internalModelId!==job.model.internalModelId||job.model.source!=='main'||job.model.kind!=='agent'||job.model.billingUnit!=='token')
+    throw Error('对话积分结算身份不完整，已停止派发');
+  const prior=stateFor(job);
+  if(prior){
+    assertSameJob(job,prior,prior.amount);
+    if(prior.mainUserId!==mainUserId||prior.owner!==job.owner)throw Error('编导账单与当前账号不符');
+    if(prior.status==='revenue_recorded'||prepare&&prior.status==='awaiting_result')return prior;
+    if(prepare||!['awaiting_result','charge_pending'].includes(prior.status))throw Error('原单需核对，请勿再次提交');
+  }
+  if(prepare){
+    const hold=await directorCreditHold(job.owner,snapshot);
+    if(hold)throw Error(hold);
+    return saveState({schema:'commerce-billing/v1',owner:job.owner,jobId:job.id,mainUserId,mainRole,
+      fingerprint:fingerprint(job,0),status:'awaiting_result',amount:0,costAmount:0,profitAmount:0,
+      costSource:'configured_estimate',chargeKey:'commerce-director-'+job.id,refundKey:'commerce-refund-'+job.id,updatedAt:Date.now()});
+  }
+  if(!prior||!job.directorResultToSettle)throw Error('尚无通过校验的编导结果');
+  const actual=directorActualUsage(job);
+  if(!actual){
+    saveState({...prior,status:'reconciliation_required',lastError:'供应商未返回完整用量，未扣分，请核对原单'});
+    throw Error('缺少真实用量回执，不能按估算扣分');
+  }
+  const {usage,price}=actual;
+  if(prior.status==='charge_pending'&&(prior.creditsCharged!==price.creditsCharged||prior.amount!==price.sellPriceRmb))throw Error('原单用量不一致');
+  const pending=saveState({...prior,status:'charge_pending',amount:price.sellPriceRmb,costAmount:price.actualCostRmb,
+    fingerprint:fingerprint(job,price.sellPriceRmb),profitAmount:price.sellPriceRmb-price.actualCostRmb,
+    creditsCharged:price.creditsCharged,actualCostAmount:price.actualCostRmb,costSource:'provider_actual'});
+  // The main-site service owns both credit deduction and its matching revenue receipt.
+  const settled=await settleLlmUsage(mainUserId,job.route?.label||'带货编导',snapshot.modelName,
+    usage.prompt_tokens,usage.completion_tokens,usage.cached_tokens,undefined,
+    {isAdmin:mainRole==='admin',clientRequestId:pending.chargeKey,phase:'response',billingSnapshot:snapshot,cacheWriteTokens:usage.cache_write_tokens});
+  if(!settled.success||!settled.operationId||settled.billing?.creditsCharged!==price.creditsCharged)throw Error('主站积分回执尚未确认');
+  return saveState({...pending,status:'revenue_recorded',chargedAt:Date.now(),revenueRecordedAt:Date.now(),
+    walletOperationId:settled.operationId,revenueTaskId:settled.operationId,balanceAfter:settled.balanceAfter,alreadyFulfilled:settled.alreadyFulfilled});
+}
+
+/** Check main wallet capacity without a debit. Never use a paid legacy
+ * parent as a fresh per-step order, even after a worker restart. */
+async function prepareResultCash(job:Job,userId:string,amount:number,base:CommerceBillingState){
+  const {availableCashForCharge}=await import('@/lib/available-cash-for-charge');
+  const available=await availableCashForCharge(userId);
+  return transaction(()=>{
+    const current=stateFor(job);
+    if(current){
+      assertSameJob(job,current,amount);
+      if(current.mainUserId!==userId||current.status!=='awaiting_result')throw Error('原单账务已变化，未派发');
+    }
+    const hold=directorCashHold(job.owner,available,amount,job.id,kindLabel(job.input.kind));
+    if(hold)throw Error(hold);
+    return current||saveState({...base,status:'awaiting_result',mainUserId:userId});
+  });
+}
+
+/** Called only for validated text or private, complete media, before release. */
+export async function settleDeliveredCash(job:Job,assetId?:string):Promise<CommerceBillingState>{
+  if(!job.cashOnResult||job.input.rollingChild||job.configurationSnapshot?.tokenCheckout||job.model.directorPricing)
+    throw Error('当前订单未采用结果结算');
+  const intent=transaction(()=>{
+    const current=stateFor(job);
+    if(!current||!current.mainUserId)throw Error('原任务缺少主站钱包身份');
+    assertSameJob(job,current,jobPrice(job));
+    if(['charged','zero_price','exempt','revenue_pending','revenue_recorded','charge_pending'].includes(current.status))return current;
+    if(current.status!=='awaiting_result'||current.settlement)throw Error('原任务已经关闭，拒绝再次扣款');
+    if(job.status!=='saving'&&!job.input.rollingPlan)throw Error('未确认有效结果，拒绝扣款');
+    if(job.input.kind==='agent'){
+      if(!job.cashTextToSettle?.trim())throw Error('没有有效正文，拒绝扣款');
+    }else{
+      const file=assetId?get<{id:string;jobId:string;type:string;size:number}>('pending-job-assets',assetId,job.owner):undefined;
+      if(!file||file.id!==assetId||file.jobId!==job.id||file.size<=0||!file.type.startsWith(job.input.kind+'/'))throw Error('未确认原任务文件，拒绝扣款');
+    }
+    return saveState({...current,status:'charge_pending'});
+  });
+  const state=intent.status==='charge_pending'?await resolvePendingJobCharge(job,intent):intent;
+  if(!['charged','zero_price','exempt','revenue_pending','revenue_recorded'].includes(state.status))throw Error('主站结算回执尚未确认');
+  return state;
+}
+
+/** Legacy prepayment receipts and the director credit protocol stay intact. */
 export async function chargeJobAtDispatch(job:Job, prepareOnly = false):Promise<CommerceBillingState>{
+  if(job.model.directorPricing)return billDirectorCredits(job,prepareOnly,job.model.directorPricing);
   const configuredPrice=Number(job.model.publicPrice);
   if(!Number.isFinite(configuredPrice)||configuredPrice<0||(configuredPrice===0&&job.model.capabilities?.explicitlyFree!==true))throw Error('模型售价未完成可信配置：0 元模型必须由管理员显式标记 explicitlyFree=true，已停止派发');
   const amount=jobPrice(job);
@@ -448,6 +592,12 @@ export async function chargeJobAtDispatch(job:Job, prepareOnly = false):Promise<
   const previous=stateFor(job);
   if(previous){
     assertSameJob(job,previous,amount);
+    if(job.cashOnResult&&previous.status==='awaiting_result'){
+      const {mainUserId}=bindingFor(job.owner);
+      if(!mainUserId||mainUserId!==previous.mainUserId)throw Error('主站账号绑定已变化，未派发');
+      return prepareResultCash(job,mainUserId,amount,previous);
+    }
+    if(job.cashOnResult&&previous.status==='charge_pending')throw Error('原单已进入结果结算，不能再次派发');
     if(previous.status==='awaiting_result'){
       if(prepareOnly)return previous;
       if(!job.directorResultToSettle)throw Error('编导稿尚未通过校验');
@@ -464,6 +614,7 @@ export async function chargeJobAtDispatch(job:Job, prepareOnly = false):Promise<
   };
   if(!binding.mainUserId)throw Error('带货身份尚未绑定主站账号，已拒绝派发和扣费');
   if(amount<=0)return saveState({...base,mainUserId:binding.mainUserId,mainRole:binding.mainRole});
+  if(job.cashOnResult)return prepareResultCash(job,binding.mainUserId,amount,{...base,mainRole:binding.mainRole});
   if(prepareOnly){
     const {availableCashForCharge}=await import('@/lib/available-cash-for-charge');
     const available=await availableCashForCharge(binding.mainUserId);
@@ -487,6 +638,7 @@ export function closeDirectorWithoutCharge(job:Job){
 /** 仅确认失败的任务可调用；unknown 与 save_failed 都不得自动退款。 */
 export async function refundFailedJob(job:Job):Promise<CommerceBillingState|undefined>{
   if(job.status!=='failed')throw Error('只有明确失败的任务可以退款；unknown 与 save_failed 必须保留原扣款并继续核对原请求');
+  if(job.model.directorPricing)return closeDirectorWithoutCharge(job);
   let state=stateFor(job);
   if(!state)return undefined;
   assertSameJob(job,state,jobPrice(job));
@@ -526,6 +678,7 @@ export async function refundFailedJob(job:Job):Promise<CommerceBillingState|unde
 
 /** 成功交付后记收入；不改变钱包扣款结果。 */
 export async function recordJobRevenue(job:Job):Promise<CommerceBillingState|undefined>{
+  if(job.model.directorPricing)return stateFor(job);
   let state=stateFor(job);
   if(!state)return undefined;
   assertSameJob(job,state,jobPrice(job));

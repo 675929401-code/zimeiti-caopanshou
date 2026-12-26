@@ -21,7 +21,11 @@ assert.match(migration, /'protocol',\s*'chat_completions'/u);
 assert.match(migration, /'protocol',\s*'volcengine_images_v3'/u);
 assert.match(migration, /'reference_transport',\s*'chat_inline_data'/u);
 assert.match(migration, /'result_delivery_hosts'[\s\S]*ark-acg-cn-beijing\.tos-cn-beijing\.volces\.com/u);
-assert.match(route, /"ark-acg-cn-beijing\.tos-cn-beijing\.volces\.com"/u);
+// Image delivery now validates the network destination in the shared reader.
+const network = fs.readFileSync("src/lib/image-result-network.ts", "utf8");
+assert.match(route, /await readPublicImageResult\(providerUrl,/u);
+assert.match(network, /validateSafeUrl\(url,/u);
+assert.match(network, /safeFetch\(/u);
 assert.doesNotMatch(route, /\*\.tos-cn-beijing\.volces\.com/u, "wildcard result hosts are forbidden");
 assert.match(rollback, /- ARRAY\[/u);
 assert.doesNotMatch(migration, /api_key|credential|secret/iu, "migration must not contain credentials");

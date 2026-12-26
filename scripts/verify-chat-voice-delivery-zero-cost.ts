@@ -29,7 +29,11 @@ assert.ok(!chatView.includes("/api/chat-models") && !chatView.includes("切换�
 assert.ok(!chatView.includes("selectedPublicModelId"), "generic chat must not send a model override");
 assert.ok(!llmRoute.includes("FREE_CHAT_ADMIN_ONLY"), "ordinary free chat must remain open");
 assert.ok(llmRoute.includes("FREE_CHAT_DEFAULT_MODEL_KEY") && llmRoute.includes("FREE_CHAT_DEEP_THINKING_TYPE"), "free chat must use the fixed GPT-5.6 reasoning policy");
-assert.ok(llmRoute.includes("MODEL_OVERRIDE_ADMIN_ONLY"), "ordinary agent model override must be rejected server-side");
+assert.match(llmRoute,
+  /if \(clientProxyUrl\.trim\(\) \|\| adminInternalModelRequested \|\| adminSecurityBypassRequested\)[\s\S]{0,600}authorizeAdminCapability\(capabilityRequest, "models\.manage"[\s\S]{0,100}requireStepUp: true[\s\S]{0,300}"llm_internal_model_override"[\s\S]{0,100}if \(!modelAccess\.ok\) return modelAccess\.response/u,
+  "internal model overrides must require step-up and return any authorization failure");
+assert.match(llmRoute, /!canSelectPublicChatModel\(agentId, agentRow\)[\s\S]{0,240}AGENT_MODEL_SELECTION_UNSUPPORTED[\s\S]{0,100}status: 403/u,
+  "public model selection must be rejected for a fixed-model agent");
 assert.ok(
   legacyConversationRoute.includes('authorizeAdminCapability(request, "agents.view"')
     && legacyConversationRoute.includes('operation: "raw_conversations_read"'),

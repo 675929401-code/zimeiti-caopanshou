@@ -100,9 +100,10 @@ export function invalidatePaymentWallet(token: string) {
   try { localStorage.setItem(signalKey, JSON.stringify([userId, Date.now(), Math.random()])); } catch { /* Same-tab refresh remains available. */ }
 }
 
-export function notifyPaymentCredited(token: string) {
+export function notifyPaymentCredited(token: string, membership = false) {
   if (!currentUserId(token)) return;
   invalidatePaymentWallet(token);
+  if (membership) window.dispatchEvent(new Event("member-permissions:refresh"));
   window.dispatchEvent(new Event("refresh-account-notifications"));
 }
 

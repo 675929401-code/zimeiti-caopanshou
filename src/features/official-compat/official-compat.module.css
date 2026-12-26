@@ -761,3 +761,34 @@
     justify-items: start;
   }
 }
+
+/* Recharge, referral and resource views share the main site's action palette. */
+:global(html[data-workspace-palette][data-theme="soft-white"][data-mode="light"]) .page {
+  color: var(--workspace-ink);
+
+  .pageHeader, .comingHero, .loginCopy {
+    background: var(--workspace-canvas);
+    border-color: var(--workspace-edge);
+  }
+  :is(.pageHeader, .comingHero, .sectionHeading, .purchaseCard, .resourceCard, .loginCopy, .previewCard) :is(h1, h2) {
+    color: var(--workspace-ink);
+  }
+  :is(.pageHeader, .comingHero, .sectionHeading, .purchaseCard, .resourceCard, .loginCopy, .previewCard) p,
+  .balanceStrip span, .statsGrid span {
+    color: var(--workspace-muted);
+  }
+  .eyebrow, .resourceCategory, .balanceStrip strong, .statsGrid strong,
+  .sectionHeading, .codeList code, .resourceArrow {
+    color: var(--workspace-action);
+  }
+  .headerIcon, .heroIcon, .resourceIcon, .comingBadge,
+  .purchaseIcon, .recordAvatar, .codeList button {
+    color: var(--workspace-action);
+    background: var(--workspace-selection);
+    border-color: var(--workspace-selection-edge);
+  }
+  .searchBox:focus-within, .resourceCard:hover {
+    border-color: var(--workspace-highlight);
+    box-shadow: var(--workspace-focus-shadow);
+  }
+}

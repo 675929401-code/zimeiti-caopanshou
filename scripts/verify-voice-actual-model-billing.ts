@@ -9,7 +9,7 @@ const checks: Array<[string, boolean]> = [
   ['provider variants map to published Seed ICL 2.0 pricing', source.includes("return 'seed-icl-2.0';")],
   ['unknown provider model is not silently remapped', source.includes('return normalized;')],
   ['missing published price fails closed before upstream', source.includes("code: 'VOICE_PRICE_NOT_CONFIGURED'")],
-  ['single TTS freezes provider model before quote', source.includes('const frozenVolcanoTarget = engine === \'volcano\'')],
+  ['single TTS freezes provider model before quote', source.includes("const frozenVolcanoTarget = isTts3 ?") && source.includes("billingModelId: TTS3_MODEL } : engine === 'volcano'") && source.indexOf('const frozenVolcanoTarget =') < source.lastIndexOf('await resolveVoiceBillingQuote(charCount, modelId)')],
   ['single TTS charges frozen published model', source.includes('frozenVolcanoTarget?.billingModelId || inferModelId')],
   ['single TTS sends only frozen provider model', source.includes('model: inferredModel,') && source.includes('resourceId: frozenVolcanoTarget!.providerResourceId')],
   ['single TTS persists actual provider and billing model IDs', source.includes('providerModelId: inferredModel') && source.includes('billingModelId: modelId')],

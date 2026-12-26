@@ -1,3 +1,48 @@
+import {buildApiRootEndpoint, buildOpenAIEndpoint} from '@/lib/api-endpoints';
+import type {ImageResolution} from '@/lib/image-model-capabilities';
+import type {ImageProviderContract} from '@/lib/image-provider-contract';
+import {buildSecureSkillImagePayload, validateSecureSkillGpt25SyncInput} from '@/lib/secure-skill-image-adapter';
+import {buildSecureSkillAsyncImagePayload, buildToApisStandardImagePayload, TOAPIS_STANDARD_IMAGE_CONTRACT} from '@/lib/secure-skill-async-image-adapter';
+
+type ImageGatewayConfig = Record<string, unknown>;
+
+export function commerceImageGenerationRequest(input: {
+  endpoint: string;
+  modelName: string;
+  provider: string;
+  prompt: string;
+  resolution: ImageResolution;
+  aspectRatio: string;
+  pixelSize: string;
+  referenceImageUrls: string[];
+  maxReferenceImages: number;
+  config: ImageGatewayConfig;
+  contract: ImageProviderContract;
+}) {
+  const {endpoint, config, contract} = input;
+  const isAsync = contract.requestProtocol === 'images_generations_async';
+  const toApis = config.adapter_contract === TOAPIS_STANDARD_IMAGE_CONTRACT;
+  if (input.referenceImageUrls.length > 0 && contract.referenceTransport !== 'generations_url_array') {
+    throw new Error('IMAGE_REFERENCE_TRANSPORT_INVALID');
+  }
+  const submitPath = typeof config.submit_path === 'string' ? config.submit_path : '/v1/images/generations';
+  const url = isAsync ? buildApiRootEndpoint(endpoint, submitPath) : buildOpenAIEndpoint(endpoint, 'images/generations');
+  if (toApis) return {url, body:buildToApisStandardImagePayload(input)};
+  if (isAsync) return {url, body:buildSecureSkillAsyncImagePayload(input)};
+  const syncInput = {...input, providerContract:String(config.provider_contract || ''),
+    adapterContract:typeof config.adapter_contract === 'string' ? config.adapter_contract : undefined,
+    quality:typeof config.quality === 'string' ? config.quality : undefined};
+  const issue = validateSecureSkillGpt25SyncInput({...syncInput, ...contract, protocolConfig:config});
+  if (issue) throw new Error(issue.code);
+  return {url, body:buildSecureSkillImagePayload(syncInput)};
+}
+
+export function commerceImagePollUrl(endpoint:string, config:ImageGatewayConfig, receiptId:string) {
+  const id = encodeURIComponent(receiptId);
+  if (typeof config.poll_path !== 'string') return buildOpenAIEndpoint(endpoint, `images/generations/${id}`);
+  return buildApiRootEndpoint(endpoint, config.poll_path.replaceAll('{id}', id));
+}
+
 /** Protocol contract for the independent commerce model capability only. */
 export function commerceChatImageBody(model:string,prompt:string,references:string[],ratio:string,resolution:string){
  const dimensions:Record<string,[number,number]>={'1:1':[1,1],'9:16':[9,16],'16:9':[16,9],'3:4':[3,4],'4:3':[4,3],'4:5':[4,5],'5:4':[5,4],'2:3':[2,3],'3:2':[3,2]};

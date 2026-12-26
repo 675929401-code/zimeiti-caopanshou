@@ -24,13 +24,12 @@ const overviews: Partial<Record<WorkspaceProjectId, Overview>> = {
     description: "配置会员发布时能看到的平台、排列顺序和可用渠道。",
   },
   commerce: {
-    description: "从带货首页的会员卡片进入配置，管理编导、模型路由与发布版本。",
+    description: "",
   },
   voice: {
-    description: "管理会员语音合成所用的音色、计费和服务配置。",
+    description: "管理会员语音合成可用的音色与试听。",
     items: [
       { title: "会员音色目录", description: "查询已收录的音色并管理可用状态。", action: "管理音色", target: "workspace-voice-catalog" },
-      { title: "合成与克隆计价", description: "调整服务模型的计费单位、单价和启用状态。", action: "管理计价", target: "workspace-voice-pricing" },
     ],
   },
   tools: {
@@ -59,7 +58,7 @@ export function WorkspaceConfigurationOverview({ project, memberHref }: {
       <div className={styles.heroRow}>
         <div>
           <h2>{project.label}</h2>
-          <p>{overview?.description ?? project.description}</p>
+          {project.id !== "commerce" && <p>{overview?.description ?? project.description}</p>}
         </div>
         {memberHref && <a href={memberHref} target="_blank" rel="noopener noreferrer" data-testid="workspace-member-entry" className={styles.button}>
           <ExternalLink size={16} aria-hidden="true" />{project.id === "free-canvas" ? "打开管理员预览" : "打开会员页面"}

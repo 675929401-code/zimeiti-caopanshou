@@ -14,8 +14,24 @@ process.env.PUBLIC_ASSET_ROOT = path.resolve('public');
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 let imported = 0;
 try {
-  for (const id of ['audio15-cn-doc1118-2-01', 'audio15-cn-doc1118-2-02', 'split-three']) {
-    const template = templates.find(item => item.id === id)!;
+  const captions = new Set<string>();
+  const sources: Array<{
+    mode: string; title: string; sourceFile: string; sourceCaption?: string;
+    videoPreview?: { caption?: string; file: string };
+    translatedPreviews?: Array<{ file: string; caption?: string }>;
+  }> = templates;
+  for (const template of sources) {
+    // The original and every translated preview have separate <track> URLs.
+    const tracks = [template.sourceCaption, template.videoPreview?.caption,
+      ...(template.translatedPreviews ?? []).map(variant => variant.caption)];
+    for (const name of tracks) {
+      if (!name || captions.has(name)) continue;
+      assert.match(name, /^[\w-]+\.vtt$/u, template.title);
+      const content = await fs.readFile(path.join('public', prefix, name), 'utf8');
+      assert.match(content.trimStart(), /^WEBVTT\b/u, name);
+      assert.match(content, /\d{2}:\d{2}:\d{2}\.\d{3} --> \d{2}:\d{2}:\d{2}\.\d{3}/u, name);
+      captions.add(name);
+    }
     const file = await readVoiceTemplateSource(template.mode as ArkAudioTask, false, prefix + template.sourceFile, limit);
     const original = await fs.readFile(path.join('public', prefix, template.sourceFile));
     assert.equal(file.name, template.sourceFile);
@@ -36,7 +52,7 @@ try {
   await rejected('video-voiceover', false, prefix + first.sourceFile, 1, 503);
   process.env.PUBLIC_ASSET_ROOT = path.resolve('.codex-evidence/no-such-template-root');
   await rejected('video-voiceover', false, prefix + first.sourceFile, limit, 503);
-  console.log(JSON.stringify({ passed: true, importedOriginals: imported, rejectedInputs: 10, networkRequests: 0, paidRequests: 0 }));
+  console.log(JSON.stringify({ passed: true, importedOriginals: imported, captionFiles: captions.size, rejectedInputs: 10, networkRequests: 0, paidRequests: 0 }));
 } finally {
   if (previousRoot === undefined) delete process.env.PUBLIC_ASSET_ROOT;
   else process.env.PUBLIC_ASSET_ROOT = previousRoot;

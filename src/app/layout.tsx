@@ -19,6 +19,8 @@ import "./dialog-theme.css";
 // after the shared shell guards so both themes render one glass surface.
 import "./chat-glass-continuity.css";
 import "./theme-midnight.css";
+import "./workspace-palette.css";
+import "./creator-interactions.css";
 import { ThemeInit } from "@/components/theme-init";
 import { RouteProviderBoundary } from "@/components/route-provider-boundary";
 import { EnteredAppCookieBoundary } from "@/components/entered-app-cookie-boundary";
@@ -32,6 +34,7 @@ import {
   resolveRenderedTheme,
   resolveThemeModeForTheme,
 } from "@/lib/themes";
+import { INDEPENDENT_STUDIO_PATH, STUDIO_HOST_THEME } from "@/lib/workspace-palette";
 import { readPlatformAppearance } from "@/lib/server/platform-appearance";
 import { PlatformBrandingProvider } from "@/hooks/use-platform-branding";
 import { PartnerLoginRedirect } from "@/components/partner-entry";
@@ -340,6 +343,8 @@ export default async function RootLayout({
             var selectedModePreference = hasValidatedUserAppearance ? cachedUserMode : platformModePreference;
             var selectedMode = lightThemes.indexOf(selectedTheme) >= 0 ? 'light' : 'dark';
             var renderedTheme = selectedTheme;
+            var studioHost = ${INDEPENDENT_STUDIO_PATH}.test(location.pathname);
+            if (studioHost) renderedTheme = ${JSON.stringify(STUDIO_HOST_THEME)};
             if (serverIsAuthoritative) {
               localStorage.setItem('platform_theme', platformTheme);
               localStorage.setItem('platform_theme_mode', platformModePreference);
@@ -349,7 +354,7 @@ export default async function RootLayout({
             document.documentElement.setAttribute('data-theme-selection', selectedTheme);
             document.documentElement.setAttribute('data-theme', renderedTheme);
             document.documentElement.setAttribute('data-mode-preference', selectedModePreference);
-            document.documentElement.setAttribute('data-mode', selectedMode);
+            document.documentElement.setAttribute('data-mode', studioHost ? 'light' : selectedMode);
           } catch(e) {}
           var phoneViewport = window.matchMedia(${JSON.stringify(PHONE_VIEWPORT)});
           function applyPhonePalette() {

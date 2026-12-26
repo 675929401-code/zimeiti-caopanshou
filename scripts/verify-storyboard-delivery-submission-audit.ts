@@ -4,6 +4,7 @@
  * Writes only new evidence. Exit 0 requires all five historical bugs to be
  * absent. Exit 1 means a regression or incomplete fixture; it is never a pass.
  */
+import { hasHistoryContent } from "../src/lib/storyboard-history-export";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
@@ -11,6 +12,16 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import vm from "node:vm";
 import ts from "typescript";
+import * as imageResultState from "../src/lib/storyboard-image-result-state";
+import { STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE } from "../src/lib/storyboard-workspace-access";
+import { normalizeStoryboardVideoInputs } from "../src/lib/storyboard-video-inputs";
+import { resolveAiVideoInputAspectRatio } from "../src/lib/ai-video-page-capabilities";
+import { videoChargeInMinorUnits } from "../src/lib/video-model-capabilities";
+import { STORYBOARD_VIDEO_SUBMIT_DEADLINE_MS } from "../src/lib/storyboard-request-deadline";
+import * as autoInputs from "../src/lib/storyboard-automatic-video-inputs";
+import { planShot, storyboardCastIssue, continuityPrompt, sourceStillCurrent } from "../src/lib/storyboard-smart-continuity";
+import { needsStoryboardVideoSubmission } from "../src/lib/storyboard-video-model-selection";
+import * as chain from "../src/lib/storyboard-chain-contract";
 import {
   activeStoryboardVisualAssetRefs, defaultVisualAssetIdsForCard, removeVisualAssetBindings, rollbackVisualAssetMode, suspendVisualAssetBindings,
   unresolvedVisualAssetBindingIds,
@@ -41,6 +52,9 @@ const outputDir = path.resolve(process.env.STORYBOARD_DELIVERY_AUDIT_OUTPUT_DIR?
   || path.join(evidenceRoot, "submission"));
 const outputRelative = path.relative(process.cwd(), outputDir).split(path.sep).join("/");
 const source = readFileSync(componentPath, "utf8");
+const referenceLimit = source.match(/const MAX_REFERENCES = (\d+);/u);
+assert.ok(referenceLimit, "Use the workbench reference limit in the submission fixture");
+const MAX_REFERENCES = Number(referenceLimit[1]);
 const loadedComponentSha256 = createHash("sha256").update(source).digest("hex");
 let unexpectedNetworkRequests = 0;
 globalThis.fetch = (async () => { unexpectedNetworkRequests++; throw new Error("UNEXPECTED_REAL_NETWORK_FORBIDDEN"); }) as typeof fetch;
@@ -71,7 +85,7 @@ function visit(node: ts.Node) {
 }
 visit(tree);
 const noop = () => undefined;
-const helperNames = ["effectiveImageRatio", "batchSettings", "batchCardInput", "assertBatchSnapshotCurrent",
+const helperNames = ["storyboardCardVideoInputIssue", "effectiveImageRatio", "batchSettings", "batchCardInput", "assertBatchSnapshotCurrent",
   "assertBatchAuthorization", "storyboardImageSubmissionInput", "allowsIndependentReferenceRatio", "isCompletedInlineImageReceipt", "imageAttemptNeedsResolution", "hasValidatedImage", "isActiveVideoStatus"];
 const helperCode = helperNames.map(name => {
   const node = nodes.get(name); assert.ok(node, `Current helper exists: ${name}`); return node.getText(tree);
@@ -81,7 +95,8 @@ function actual(name: string, context: Record<string, unknown>): Callable {
   const compiled = ts.transpileModule(`${helperCode}\n(${node.getText(tree)});`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText;
-  return vm.runInNewContext(compiled, { Error, Date, URL, AbortSignal, AbortController, Symbol, console, ...context }) as Callable;
+  return vm.runInNewContext(compiled, { Error, Date, URL, AbortSignal, AbortController, Symbol, console, workspaceGenerationRef: { current: 1 }, STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE, normalizeStoryboardVideoInputs, ...imageResultState, resolveAiVideoInputAspectRatio, ...autoInputs, ...chain,
+    hasHistoryContent, MAX_REFERENCES, planShot, storyboardCastIssue, continuityPrompt, sourceStillCurrent, needsStoryboardVideoSubmission, ...context }) as Callable;
 }
 function line(text: string) {
   const index = source.indexOf(text); assert.ok(index >= 0, `Source evidence exists: ${text}`);
@@ -107,6 +122,7 @@ function imageFixture() {
     imageSubmissionsRef: { current: new Set() }, token: "fixture-token", userId: "fixture-user",
     imageSubmissionOperationsRef: { current: new Map<string, symbol>() }, videoSubmissionOperationsRef: { current: new Map<string, symbol>() },
     imageDownloadOwnerRef: { current: "fixture-user\0fixture-token" }, initialReferenceBlockedRef: { current: new Set() },
+    inspectStoryboardImageAttempt: async () => null,
     setNotice: (value: string) => notices.push(value), isOwnedStoryboardBoard, batchAuthorizationRef: { current: null },
     inferStoryboardNarration: () => "", validateStoryboardNarrationCapacity: () => ({ ok: true }),
     ensureInitialReferencesAdopted: async () => true, imageModels: [{ id: "fixture-image-model" }],
@@ -192,7 +208,7 @@ async function auditRemovedCardDispatch() {
   findings.push({ id: "SUBMISSION-002", priority: "P1", status: "FIXED_IN_RETEST", title: "生图异步预检期间删除卡片后停止保存与派发",
     expected: "异步提交预检阻止界面删除；若卡片被外部替换/删除，保存和付费派发前终止。",
     observed: { phases, note: "Retest the original resolver interleaving and the subsequent asynchronous fingerprint boundary separately." },
-    source: [line("const removeCard = useCallback"), line("const refreshed = await refreshStoryboardVisualAssetReferences"),
+    source: [line("const removeCard = useCallback"), line("await refreshStoryboardVisualAssetReferences({ card, plan: current.visualAssetPlan"),
       line("const assertImageSubmissionCurrent = () =>"), line('const response = await fetch("/api/image/generate", {')], ...zeroEffects });
 }
 
@@ -202,13 +218,19 @@ function videoBatchFixture(card: Card) {
   let batches = 0, saveBoardCalls = 0;
   const events: string[] = [];
   const authorizations: Array<{ started: Set<string>; inputs: Map<string, string> }> = [];
-  const model = { id: "fixture-video-model", supportsPrompt: true, billingUnit: "per_video" };
+  const model = { id: "fixture-video-model", workflowInputMode: "flexible_image", supportsImageInput: true, minReferenceImages: 1, maxReferenceImages: 1, supportsPrompt: true, billingUnit: "per_video" };
   const owned = { assetId: "owned-board-a", storageKey: "fixture/board.png", url: "https://fixture.invalid/board.png", width: 1600, height: 900 };
   const context: Record<string, unknown> = { ...fixture.context,
     run: fixture.runRef.current, batchMode: "", videoBatchPreflightRef: { current: false }, activeVideoSelectionIssue: null,
     videoPromptRequired: true, storyboardImageRatioIssue: () => null, activeImageRatio: "16:9", activeVideoModel: model,
-    activeVideoResolution: "1080p", activeVideoDuration: 10, tokenChargeConsentRef: { current: {} },
-    setBatchMode: noop, videoSubmissionsRef: { current: new Set() }, videoSubmissionControllersRef: { current: new Map() },
+    batchVideoBlockedReason: "", activeVideoResolution: "1080p", activeVideoDuration: 10, tokenChargeConsentRef: { current: {} },
+    setBatchMode: noop, rememberVideoConfirmation: noop,
+    setVideoBatchOutcome: (value: { runId: string; owner: string; cardIds: string[] }) => {
+      assert.equal(value.runId, fixture.runRef.current.id);
+      assert.equal(value.owner, "fixture-user\0fixture-token");
+      fixture.notices.push(String(actual("summarizeVideoBatchOutcome", {})(fixture.runRef.current.cards, value.cardIds)));
+    }, videoChargeInMinorUnits, STORYBOARD_VIDEO_SUBMIT_DEADLINE_MS,
+    videoSubmissionsRef: { current: new Set() }, videoSubmissionControllersRef: { current: new Map() },
     videoModels: [model], needsStoryboardBoardExport, prepareStoryboardVideo, rollbackStoryboardBoardBinding,
     storyboardVideoModelSelectionIssue: () => null, effectiveVideoDuration: () => 10, effectiveVideoResolution: () => "1080p",
     storyboardVideoPromptViolation: () => null, setPreparingVideoIds: noop, resolveVideoTokenBillingConsent: () => undefined,
@@ -225,11 +247,12 @@ function videoBatchFixture(card: Card) {
       assert.equal(input.stillCurrent(), true); saveBoardCalls++; events.push("owned-board-export"); return owned;
     },
     saveStoryboardProject: async (document: Run) => { fixture.saves.push(structuredClone(document)); events.push("project-save"); return true; },
-    fetch: async (url: string, init: { body: string }) => {
+    fetchStoryboardJson: async (url: string, init: { body: string }) => {
       assert.equal(url, "/api/video/generate");
+      assert.equal(JSON.parse(init.body).quoted_video_charge_fen, 55);
       fixture.posts.push({ url, body: JSON.parse(init.body), currentCardIds: fixture.runRef.current.cards.map(item => item.id) });
       events.push("video-dispatch");
-      return { ok: true, status: 200, json: async () => ({ status: "completed", task_id: "fixture-video-task-a", video_url: "https://fixture.invalid/completed.mp4", billing_state: "settled", price: 0.55 }) };
+      return { response: { ok: true, status: 200 }, data: { status: "completed", task_id: "fixture-video-task-a", video_url: "https://fixture.invalid/completed.mp4", billing_state: "settled", price: 0.55 } };
     },
   };
   context.buildBatchAuthorization = actual("buildBatchAuthorization", context);
@@ -251,14 +274,15 @@ async function auditCancelledBatch() {
   const fixture = videoBatchFixture({ ...imageFixture().card, imageStatus: "done", imageUrl: "https://fixture.invalid/storyboard.png",
     imageValidatedAt: 1, videoStatus: "cancelled", videoRetryable: true });
   await actual("batchVideos", fixture.context)();
-  assert.equal(fixture.counts().batches, 1); assert.equal(fixture.posts.length, 1);
+  assert.equal(fixture.counts().batches, 1); assert.equal(fixture.posts.length, 1, JSON.stringify(fixture.notices));
   assert.equal(fixture.authorizations[0].started.has("card-a"), true, "The real single-use batch guard must consume authorization");
   assert.equal(fixture.runRef.current.cards[0].videoStatus, "done");
   assert.ok(!fixture.notices.includes("所有视频已经完成"));
   findings.push({ id: "SUBMISSION-003", priority: "P2", status: "FIXED_IN_RETEST", title: "批量视频接纳已取消且可重试的分段，并执行一次有效授权",
     expected: "已取消且确认可重试的卡片应与单卡重新生成保持一致，至少不得报告已完成。",
     observed: { ...fixture.counts(), originalStatus: "cancelled", retryable: true, simulatedProviderDispatches: fixture.posts.length, authorizationConsumed: true, notices: fixture.notices },
-    source: [line('const cardIds = run.cards.filter((card) => card.videoStatus === "idle"'), line('if (!cardIds.length) return setNotice("所有视频已经完成");')], ...zeroEffects });
+    source: [line("const cardIds = run.cards.filter(card => hasHistoryContent(card) && needsStoryboardVideoSubmission(card))"),
+      externalLine("src/lib/storyboard-video-model-selection.ts", "export function needsStoryboardVideoSubmission("), line('if (!cardIds.length) return setNotice("所有视频已经完成");')], ...zeroEffects });
 }
 async function auditInlineBatch() {
   const card: Card = { ...imageFixture().card, imageStatus: "done", imageUrl: "blob:http://127.0.0.1:5000/fixture-original",
@@ -272,14 +296,14 @@ async function auditInlineBatch() {
   assert.equal(fixture.authorizations[0].started.has("card-a"), true);
   assert.equal((fixture.posts[0].body as Record<string, unknown>).image_url, "https://fixture.invalid/board.png");
   assert.equal(fixture.runRef.current.cards[0].videoStatus, "done");
-  assert.ok(fixture.notices.includes("批量视频结束：成功1个，失败0个"));
+  assert.ok(fixture.notices.includes("批量视频结束：成功1个"));
   assert.ok(!fixture.notices.includes("请先保存分镜图后再生成视频。"));
   findings.push({ id: "SUBMISSION-004", priority: "P2", status: "FIXED_IN_RETEST", title: "批量视频先保存临时分镜并更新授权输入，再提交一次视频",
     expected: "与单卡流程一致，先保存并核验临时分镜，再冻结批量输入并提交；或在启动前明确提示缺少保存。",
     observed: { imageIsValidated: true, imageNeedsExport: true, saveBoardCalls: fixture.counts().saveBoardCalls,
       simulatedProviderDispatches: fixture.posts.length, events: fixture.events, notices: fixture.notices },
     source: [line("const runVideoBatch = useCallback"), line("requests.push(prepareAndGenerateVideo(cardIds[index], authorization));"),
-      line("if (boardExportLocksRef.current.has(cardId) || card && needsStoryboardBoardExport(card))"), line("await prepareStoryboardVideo({ cardId")], ...zeroEffects });
+      line("const needsBoardSave = resolvedVideoInputs.requiresStoryboardImage && needsStoryboardBoardExport(card)"), line("await prepareStoryboardVideo({ cardId")], ...zeroEffects });
 }
 async function auditReferenceMode() {
   const asset = { id: "asset_person", role: "character" as const, name: "人物", identityLock: "人物身份脸型和服装保持一致", allowedChanges: [],
@@ -324,7 +348,7 @@ async function auditReferenceMode() {
     observed: { beforeRequested: before, afterRequested: after, afterSelectionMode: runRef.current.cards[0].visualAssetSelectionMode,
       nextImageReferenceUrls: refreshed.referenceImageUrls, ordinarySubmission: ordinaryBody, manualReferencePreserved: true, notices },
     source: [line('cards: mode === "off"'), externalLine("src/lib/storyboard-visual-asset-binding.ts", "export function suspendVisualAssetBindings"),
-      line("const refreshed = await refreshStoryboardVisualAssetReferences")], ...zeroEffects });
+      line("await refreshStoryboardVisualAssetReferences({ card, plan: current.visualAssetPlan")], ...zeroEffects });
 }
 
 async function checkDirectorAssetsCompatibility() {
@@ -370,7 +394,8 @@ function legacyFixtureChecks() {
 
 async function main() {
   prepareEvidenceDirectory();
-  const auditedFiles = [componentPath, "src/lib/storyboard-visual-asset-binding.ts", "src/lib/storyboard-visual-asset-selection.ts", "src/lib/storyboard-reference-removal.ts",
+  const auditedFiles = [componentPath, "src/lib/storyboard-smart-continuity.ts", "src/lib/storyboard-video-model-selection.ts",
+    "src/lib/storyboard-visual-asset-binding.ts", "src/lib/storyboard-visual-asset-selection.ts", "src/lib/storyboard-reference-removal.ts",
     "src/lib/storyboard-continuous-production.ts",
     "src/lib/storyboard-visual-asset-submission.ts", "src/lib/storyboard-board-export.ts", "src/lib/storyboard-video-preparation.ts", "src/lib/storyboard-video-retry.ts", "scripts/verify-storyboard-delivery-submission-audit.ts"];
   const hashes = auditedFiles.map(file => ({ file, sha256: createHash("sha256").update(readFileSync(file)).digest("hex") }));
@@ -384,6 +409,7 @@ async function main() {
   assert.equal(findings.length, 5); assert.ok(findings.every(finding => finding.status === "FIXED_IN_RETEST"));
   assert.equal(unexpectedNetworkRequests, 0);
   const legacyTests = process.env.STORYBOARD_DELIVERY_AUDIT_RUN_LEGACY === "1" ? legacyFixtureChecks() : [];
+  assert.ok(legacyTests.every(test => test.exitCode === 0), JSON.stringify(legacyTests.filter(test => test.exitCode !== 0)));
   for (const identity of hashes) assert.equal(createHash("sha256").update(readFileSync(identity.file)).digest("hex"), identity.sha256,
     `${identity.file} must not change during this audit`);
   const receipt = { schema: "storyboard-delivery-submission-acceptance.v2", completedAt: new Date().toISOString(),

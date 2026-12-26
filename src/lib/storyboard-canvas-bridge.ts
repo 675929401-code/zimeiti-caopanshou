@@ -43,7 +43,7 @@ import { StoryboardVisualAssetPlanSchema } from "@/lib/storyboard-workbench";
 import type { StoryboardPerformancePlan } from "./storyboard-director-performance";
 import { parseStoryboardPromptDraftImport } from "./storyboard-prompt-draft";
 import { parseAgentStoryboardPromptDraftImport } from "./agent-storyboard-prompt-draft";
-import { parsePlainPromptDraftImport } from "./storyboard-plain-prompt-draft";
+import { parsePlainPromptDraftImport, readStoryboardDraftSettings } from "./storyboard-plain-prompt-draft";
 import type { StoryboardExecutionMode } from "./storyboard-chain-contract";
 import { storyboardExecutionModeFromIntake } from "./storyboard-creation-mode";
 
@@ -188,7 +188,19 @@ export function parseStoryboardCanvasImport(
   const manualDraft = parseAgentStoryboardPromptDraftImport(value);
   if (manualDraft) {
     if (options.expectedInput || options.requiredContractVersion !== undefined || options.requirePerformancePlan === true) return null;
-    return manualDraft;
+    // Derive settings only after the original source text and all pairs have
+    // been rebuilt. Neither the sender's wire format nor the project key changes.
+    if (!isRecord(value) || !isRecord(value.machine_payload) || typeof value.machine_payload.original_text !== "string") return null;
+    const { ratio, duration } = readStoryboardDraftSettings(value.machine_payload.original_text);
+    const aspectRatio = ratio === "9:16" ? ratio : "16:9";
+    const warning = manualDraft.legacyDraftWarning?.replace("10秒时长", duration + "秒时长");
+    return {
+      ...manualDraft,
+      legacyDraftWarning: warning,
+      originalInput: { ...manualDraft.originalInput, target_duration_seconds: duration, aspect_ratio: aspectRatio,
+        special_notes: manualDraft.originalInput.special_notes.replace("10秒时长", duration + "秒时长") },
+      settings: { ...manualDraft.settings, targetDurationSeconds: duration, aspectRatio },
+    };
   }
   const plainDraft = parsePlainPromptDraftImport(value);
   if (plainDraft) {
@@ -198,6 +210,7 @@ export function parseStoryboardCanvasImport(
   }
   const promptDraft = parseStoryboardPromptDraftImport(value);
   if (promptDraft) {
+    if (options.requiredContractVersion !== undefined || options.requirePerformancePlan === true) return null;
     if (options.expectedInput && JSON.stringify(normalizeStoryboardDirectorInput(options.expectedInput)) !== JSON.stringify(normalizeStoryboardDirectorInput(promptDraft.originalInput))) return null;
     return promptDraft;
   }

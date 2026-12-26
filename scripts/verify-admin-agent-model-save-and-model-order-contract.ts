@@ -54,16 +54,16 @@ const upsertStart = modelCompatibility.indexOf("export async function stageLegac
 const upsertEnd = modelCompatibility.indexOf("export async function stageLegacyModelPoolCatalogState(", upsertStart);
 assert.ok(upsertStart >= 0 && upsertEnd > upsertStart, "MODEL_UPSERT_HANDLER_REQUIRED");
 const upsertHandler = modelCompatibility.slice(upsertStart, upsertEnd);
-assert.match(upsertHandler, /const scopedUpsert = input\.table === "cover_models" \|\| input\.table === "video_models"/u, "IMAGE_VIDEO_UPSERT_MUST_HAVE_EXPLICIT_SCOPE");
-assert.match(upsertHandler, /const scopedBase = scopedUpsert \? await readCurrentPlatformConfiguration\("model-pool"\) : null/u, "IMAGE_VIDEO_UPSERT_MUST_READ_IMMUTABLE_CURRENT_BASE");
-assert.match(upsertHandler, /scopedUpsert && !scopedBase[\s\S]*MODEL_POOL_CURRENT_RELEASE_REQUIRED/u, "IMAGE_VIDEO_UPSERT_REQUIRES_PUBLISHED_BASE");
+assert.match(upsertHandler, /const mediaUpsert = input\.table === "cover_models" \|\| input\.table === "video_models"/u, "IMAGE_VIDEO_UPSERT_MUST_HAVE_EXPLICIT_SCOPE");
+assert.match(upsertHandler, /const textUpsert = input\.table === "llm_models";\s*const scopedBase = mediaUpsert \|\| textUpsert \? await readCurrentPlatformConfiguration\("model-pool"\) : null/u, "IMAGE_VIDEO_UPSERT_MUST_READ_IMMUTABLE_CURRENT_BASE");
+assert.match(upsertHandler, /mediaUpsert && !scopedBase[\s\S]*MODEL_POOL_CURRENT_RELEASE_REQUIRED/u, "IMAGE_VIDEO_UPSERT_REQUIRES_PUBLISHED_BASE");
 assert.match(upsertHandler, /applyModelPoolCompatibilityMutation\(scopedBase \? scopedBase\.snapshot : await currentModelPoolWithLiveBindings\(\), \{ action: "upsert", entry \}\)/u, "TEXT_UPSERT_MUST_RECONCILE_LIVE_BINDINGS");
 assert.match(upsertHandler, /expectedBase: \{ releaseId: string\(scopedBase\.release\.id\), snapshotSha256: string\(scopedBase\.release\.snapshot_sha256\) \}/u, "IMAGE_VIDEO_UPSERT_MUST_BIND_RELEASE_AND_SNAPSHOT");
 assert.match(upsertHandler, /input\.table === "video_models" \? \{ operation: "video-upsert-only" as const \}/u, "ONLY_VIDEO_UPSERT_MAY_SELECT_VIDEO_OPERATION");
 
 // Execute the actual snapshot-selection and credential-preservation block in
 // RAM. Its persistence dependencies only capture arguments; none loads a DB client.
-const snapshotStart = upsertHandler.indexOf("  const scopedUpsert =");
+const snapshotStart = upsertHandler.indexOf("  const mediaUpsert =");
 const snapshotEnd = upsertHandler.indexOf("  try { const preview =", snapshotStart);
 assert.ok(snapshotStart >= 0 && snapshotEnd > snapshotStart, "MODEL_UPSERT_SNAPSHOT_BLOCK_REQUIRED");
 const snapshotProgram = ts.transpileModule(
@@ -108,7 +108,7 @@ async function verifyUpsertSnapshot(table: string, options: { noCurrent?: boolea
   const kind = table === "video_models" ? "video" : table === "cover_models" ? "image" : "agent";
   const entry = fixtureEntry(table === "video_models" ? "video-fixture" : table === "cover_models" ? "image-fixture" : "edited-fixture", kind, "https://edited.invalid/model", "secret://fixture/new-binding");
   const credentials = options.newCredential ? [{ credential_ref: entry.credentialRef }] : [];
-  if (options.noCurrent) {
+  if (options.noCurrent && table !== "llm_models") {
     await assert.rejects(fixtureModule.exports({ table }, entry, credentials), /MODEL_POOL_CURRENT_RELEASE_REQUIRED/u);
     assert.equal(liveReads, 0);
     return;
@@ -116,24 +116,24 @@ async function verifyUpsertSnapshot(table: string, options: { noCurrent?: boolea
   const staged = await fixtureModule.exports({ table }, entry, credentials);
   assert.equal(staged.snapshot.models.find(model => model.id === entry.id)?.endpoint, entry.endpoint);
   assert.equal(staged.credentialChanges, credentials);
-  if (table === "video_models" || table === "cover_models") {
-    assert.equal(liveReads, 0, "IMAGE_VIDEO_UPSERT_MUST_NOT_IMPORT_UNRELATED_LIVE_DRIFT");
+  if (!options.noCurrent) {
+    assert.equal(liveReads, 0, "MODEL_UPSERT_MUST_NOT_IMPORT_UNRELATED_LIVE_DRIFT");
     assert.deepEqual(staged.snapshot.models.find(model => model.id === unchangedAgent.id), options.unbound ? withoutCredential(unchangedAgent) : unchangedAgent);
     assert.equal(staged.expectedBase?.releaseId, "release-fixture");
     assert.equal(staged.expectedBase?.snapshotSha256, "a".repeat(64));
     assert.equal(staged.operation, table === "video_models" ? "video-upsert-only" : undefined);
     assert.equal(staged.snapshot.models.find(model => model.id === entry.id)?.credentialRef,
-      options.newCredential ? "secret://fixture/new-binding" : options.unbound ? undefined : table === "video_models" ? "secret://fixture/current-video" : "secret://fixture/current-image");
+      options.newCredential ? "secret://fixture/new-binding" : options.unbound || table === "llm_models" ? undefined : table === "video_models" ? "secret://fixture/current-video" : "secret://fixture/current-image");
   } else {
-    assert.equal(liveReads, 1, "TEXT_UPSERT_MUST_REFRESH_LIVE_BINDINGS");
+    assert.equal(liveReads, 1, "TEXT_UPSERT_WITHOUT_RELEASE_MUST_REFRESH_LIVE_BINDINGS");
     assert.equal(staged.snapshot.models.find(model => model.id === unchangedAgent.id)?.endpoint, "https://live-drift.invalid/v1");
     assert.equal(staged.expectedBase, undefined);
   }
 }
 assert.match(
   modelCompatibility,
-  /export async function stageLegacyModelPoolCatalogState[\s\S]*const snapshot = await currentModelPoolWithLiveBindings\(\)/u,
-  "MODEL_CATALOG_STATE_MUST_RECONCILE_LIVE_BINDINGS",
+  /export async function stageLegacyModelPoolCatalogState[\s\S]*const published = await readCurrentPlatformConfiguration\("model-pool"\);\s*const snapshot = published\?\.snapshot \?\? await currentModelPoolWithLiveBindings\(\)/u,
+  "MODEL_CATALOG_STATE_MUST_PREFER_PUBLISHED_BINDINGS",
 );
 assert.match(
   modelCompatibility,
@@ -174,6 +174,8 @@ async function main() {
   await verifyUpsertSnapshot("cover_models", { newCredential: true });
   await verifyUpsertSnapshot("cover_models", { noCurrent: true });
   await verifyUpsertSnapshot("llm_models");
+  await verifyUpsertSnapshot("llm_models", { noCurrent: true });
+  await verifyUpsertSnapshot("llm_models", { newCredential: true });
 
   console.log(JSON.stringify({
     passed: true,
@@ -187,7 +189,7 @@ async function main() {
       "unchanged legacy media does not block model binding saves",
       "model ordering is local until explicit save",
       "explicit save validates, previews, publishes, and reads back",
-      "text upserts and ordering refresh live bindings without expanding release membership",
+      "text edits use the published base when available and ordering preserves release membership",
       "image and video upserts preserve unrelated published entries and bind the exact base release and snapshot",
       "image and video upserts preserve current credential references unless new credentials are supplied",
       "only video upserts set the video-specific SQL operation marker",

@@ -10,6 +10,7 @@ import { BrandFooter } from "@/components/brand-footer";
 import { useApp } from "@/contexts/app-context";
 import { resolveWorkbenchIdentity } from "@/lib/workbench-user-storage";
 import { clearRetiredSegmenterDraft, consumeExtractSegmentDraft } from "@/lib/extract-segment-handoff";
+import { downloadToolText } from "@/lib/download-tool-text";
 import {
   countChars,
   DURATION_MODES,
@@ -86,7 +87,9 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
     listRequest.current++;
   }, []);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const inputInitializedRef = useRef(false);
+  const [pendingText, setPendingText] = useState("");
+  const segmentActive = !toolboxHost || toolboxHost.activeTab === "segment";
+  const checkedHandoff = useRef(false);
 
   // 历史记录状态
   const [showHistory, setShowHistory] = useState(false);
@@ -111,18 +114,30 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
     if (auth.isAuthenticated && auth.user?.id && auth.token) setAuthRestoring(false);
   }, [auth]);
 
-  // Only an explicit "送去分段" handoff may prefill this editor. Consume it
-  // once; ordinary typing and results never survive a refresh or later visit.
+  // Tool panels stay mounted while hidden. Check for a new one-use handoff
+  // on each return, and keep any draft visible until a replacement is approved.
   useEffect(() => {
-    if (inputInitializedRef.current) return;
-    if (!ownerUserId && authRestoring) return;
+    if (!segmentActive) {
+      checkedHandoff.current = false;
+      detailRequest.current = { version: detailRequest.current.version + 1, id: "" };
+      return;
+    }
+    if (checkedHandoff.current || (!ownerUserId && authRestoring)) return;
+    checkedHandoff.current = true;
     clearRetiredSegmenterDraft(ownerUserId);
     if (ownerUserId) {
-      try { setInputText(consumeExtractSegmentDraft(ownerUserId)); } catch { setInputText(""); }
+      try {
+        const incoming = consumeExtractSegmentDraft(ownerUserId);
+        if (incoming) {
+          if (!inputText) setInputText(incoming);
+          setPendingText(inputText && inputText !== incoming ? incoming : "");
+        }
+      } catch {
+        setSegmentNotice("无法读取传入的文案，请复制后粘贴。");
+      }
     }
-    inputInitializedRef.current = true;
     setInputReady(true);
-  }, [authRestoring, ownerUserId]);
+  }, [authRestoring, inputText, ownerUserId, segmentActive]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -237,9 +252,10 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
 
   const saveResultToHistory = useCallback(async (nextResult: SegmentResult, verifyOnly = false) => {
     if (!auth.token || !auth.user?.id) return;
-    const task = saveTask.current ?? { id: uuidV7(), busy: false, legacy: false };
-    if (task.busy) return;
-    task.busy = true;
+    const prior = saveTask.current;
+    if (prior?.busy) return;
+    const task = { id: prior?.id ?? uuidV7(), busy: true, legacy: prior?.legacy ?? false };
+    let legacyWrite = task.legacy;
     saveTask.current = task;
     setSaveState("busy");
     const title = inputText.slice(0, 30) + (inputText.length > 30 ? "..." : "");
@@ -263,7 +279,7 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
       // Only a confirmed missing RPC can take the original pre-migration write path.
       // Later checks on that path only read the owner's history, including after a lost response.
       if (!verifyOnly && response.status === 501 && data?.state === "legacy_only" && data.operation_id === task.id) {
-        task.legacy = true;
+        legacyWrite = true;
         response = await submit(true);
         const legacy = await response.json().catch(() => null);
         data = response.ok ? { operation_id: task.id, state: "saved", record: legacy?.record } : legacy;
@@ -306,7 +322,7 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
         setSegmentNotice("分段已完成，保存状态待确认。可查询这次保存，原文和结果均可继续使用。");
       }
     } finally {
-      task.busy = false;
+      if (saveTask.current === task) saveTask.current = { ...task, busy: false, legacy: legacyWrite };
     }
   }, [auth.token, auth.user?.id, duration, inputText, mode, inputCharCount]);
 
@@ -321,6 +337,7 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
       setSegmentNotice('正在恢复文案输入，请稍后再分段');
       return;
     }
+    detailRequest.current = { version: detailRequest.current.version + 1, id: "" };
     setSegmenting(true);
     setSaved(false);
     setSegmentNotice(null);
@@ -382,11 +399,19 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
   }, [result, inputText]);
 
   const handlePaste = useCallback(async () => {
+    const request = { version: detailRequest.current.version + 1, id: "" };
+    detailRequest.current = request;
     try {
       const text = await navigator.clipboard.readText();
+      if (detailRequest.current !== request) return;
+      if (!text.trim()) {
+        setSegmentNotice("剪贴板中没有可粘贴的文字，已保留当前稿件。");
+        return;
+      }
       handleInputChange(text);
-      setSegmentNotice(text ? '已从剪贴板粘贴文案。' : '剪贴板中没有可粘贴的文字。');
+      setSegmentNotice('已从剪贴板粘贴文案。');
     } catch {
+      if (detailRequest.current !== request) return;
       setSegmentNotice('浏览器未授予剪贴板读取权限，请使用 Ctrl+V 粘贴。');
     }
   }, [handleInputChange]);
@@ -628,6 +653,14 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
                   </div>
                 </div>
                 {!inputReady && <p role="status" aria-live="polite" className="px-4 py-2 text-xs text-muted-foreground">正在恢复文案输入...</p>}
+                {pendingText && (
+                  <div role="status" className="flex flex-wrap items-center gap-2 px-4 py-2 text-xs">
+                    <span>收到新文案，是否替换当前内容和分段结果？</span>
+                    <button type="button" className="rounded-lg border px-3 py-2" onClick={() => setPendingText("")}>保留当前</button>
+                    <button type="button" className="brand-action rounded-lg px-3 py-2" disabled={segmenting || saveState === "busy"}
+                      onClick={() => { handleInputChange(pendingText); setPendingText(""); }}>使用新文案</button>
+                  </div>
+                )}
                 <textarea
                   ref={textareaRef}
                   aria-label="需要分段的文案"
@@ -724,7 +757,7 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
                   boxShadow: embedded ? "var(--toolbox-crystal-shadow)" : "var(--vs-glass-shadow)",
                 }}
               >
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <AlignLeft className="w-4 h-4" style={{ color: "var(--primary)" }} />
                     <span className="text-sm font-bold" style={{ color: embedded ? "var(--foreground)" : "var(--primary)" }}>分段结果</span>
@@ -732,7 +765,12 @@ function SegmenterForAccount({ ownerUserId }: { ownerUserId: string }) {
                       {mode.label}（{mode.desc}）
                     </span>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" className="toolbox-result-action rounded-lg border px-3 py-1.5 text-xs font-semibold"
+                      onClick={() => {
+                        try { downloadToolText("分段结果", formatSegmentedCopy(result, inputText)); }
+                        catch { setSegmentNotice("未能下载，请确认分段内容后重试或复制结果。"); }
+                      }}>下载 TXT</button>
                     <button
                       onClick={handleCopy}
                       className="toolbox-result-action flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors hover:opacity-90"

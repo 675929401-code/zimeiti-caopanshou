@@ -1,5 +1,5 @@
 import type { StoryboardDirectorInput, StoryboardVerifiedAssetBinding } from "./storyboard-director-protocol";
-import { hasStoryboardDirectorAssetConfirmation, storyboardDirectorCandidateMatchesDraft } from "./storyboard-director-asset-confirmation";
+import { hasDirectorSelectedImage, hasStoryboardDirectorAssetConfirmation, storyboardDirectorCandidateMatchesDraft } from "./storyboard-director-asset-confirmation";
 
 function record(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -14,6 +14,7 @@ function record(value: unknown): value is Record<string, unknown> {
 export function collectStoryboardDirectorReferenceBindings(
   document: unknown,
   expectedInput: StoryboardDirectorInput,
+  purpose: "resume" | "workbench" = "resume",
 ): StoryboardVerifiedAssetBinding[] {
   if (!record(document) || !record(document.directorIntake) || !["assets", "planned"].includes(String(document.directorIntake.phase))
     || !record(document.directorIntake.input)) {
@@ -43,24 +44,31 @@ export function collectStoryboardDirectorReferenceBindings(
     throw new Error("参考模式必须先在计划中声明至少一项人物或宠物资产，并完成对应三视图。");
   }
   if (new Set(assets.map(asset => asset.id)).size !== assets.length) throw new Error("三视图资产标识重复，请在原项目重新核对。");
-  return assets.map(asset => {
+  // Chat continuation still requires original generation receipts. Only a
+  // complete plan in the workbench can use explicitly adopted library images.
+  return assets.filter(asset => purpose !== "workbench" || !hasDirectorSelectedImage(
+    { phase: intake.phase, selectedImages: intake.selectedImages }, asset,
+  )).map(asset => {
     const source = asset.source;
     const hasTurnaround = Array.isArray(asset.referencePrompts) && asset.referencePrompts.some(prompt => record(prompt)
       && prompt.kind === "turnaround" && typeof prompt.prompt === "string" && prompt.prompt.trim());
     if (!hasTurnaround || typeof asset.id !== "string" || !record(source) || source.kind !== "generated-image-history"
       || typeof source.assetId !== "string" || typeof source.historyRecordId !== "string" || !/^[a-f0-9]{64}$/u.test(source.historyRecordId)
       || source.assetId !== `generated_${source.historyRecordId}` || source.storageKey !== undefined) {
+      if (purpose === "workbench" && intake.phase === "planned") {
+        throw new Error("请从图库选择、上传或生成角色参考图，点击“使用这张”后再制作分镜。");
+      }
       throw new Error("人物或宠物三视图尚未生成并采用，不能用上传图片或提示词描述代替实际三视图。");
     }
     const candidate = candidates.find(value => record(value) && value.planId === asset.id
       && value.role === asset.role && value.assetId === source.assetId && value.historyRecordId === source.historyRecordId);
     if (!record(candidate) || candidate.source === "platform-preset"
       || candidate.storageKey !== undefined || intake.phase === "planned" && candidate.projectId !== document.id) {
-      throw new Error("已采用的三视图与项目生成候选不匹配，请回到原项目重新确认并保存。");
+      throw new Error("已采用的参考图与项目生成候选不匹配，请回到原项目重新确认并保存。");
     }
     if (intake.phase === "planned") {
       const draft = Array.isArray(workspace.drafts) ? workspace.drafts.find(value => record(value) && value.planId === asset.id && value.role === asset.role) : undefined;
-      if (!record(draft) || typeof draft.prompt !== "string") throw new Error("角色提示词已改变，请生成并确认与当前提示词一致的三视图。");
+      if (!record(draft) || typeof draft.prompt !== "string") throw new Error("角色提示词已改变，请生成并确认与当前提示词一致的参考图。");
       if (!storyboardDirectorCandidateMatchesDraft({ planId: String(candidate.planId), role: String(candidate.role), prompt: String(candidate.prompt || "") },
         { planId: String(draft.planId), role: String(draft.role), prompt: draft.prompt },
         { role: String(asset.role), identityLock: typeof asset.identityLock === "string" ? asset.identityLock : undefined })) throw new Error("三视图与当前角色提示词不一致，请重新生成并逐项确认。");

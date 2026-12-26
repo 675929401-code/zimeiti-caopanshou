@@ -50,22 +50,6 @@
   .back { position: absolute; inset-inline-start: calc((1088px - 100vw) / 2); }
 }
 .headingBar h1 { margin: 0; font-size: 1.1875rem; font-weight: 690; white-space: nowrap; }
-.billLink {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 5px;
-  margin-inline-start: auto;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 5px 9px;
-  color: var(--primary);
-  font-size: .875rem;
-  font-weight: 620;
-  white-space: nowrap;
-}
-.billLink:hover { background: var(--muted); }
-.billLink svg { width: 14px; height: 14px; }
 .navigation { display: flex; flex-wrap: wrap; gap: 0 24px; }
 .navigation button {
   display: inline-flex;

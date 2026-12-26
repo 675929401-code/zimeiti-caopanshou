@@ -5,13 +5,16 @@ import Link from 'next/link';
 import { useAppScopedRouter } from '@/hooks/use-app-scoped-router';
 import { useApp } from '@/contexts/app-context';
 import { resolveWorkbenchIdentity, workbenchUserStorageKey } from '@/lib/workbench-user-storage';
+import { VOICE_ORDER_WALLET, voiceMoney } from '@/lib/vs/voice-wallet';
+import { invalidatePaymentWallet } from '@/lib/payment-wallet-client';
 import { downloadOwnedAudio } from '@/lib/vs/owned-audio';
 import { seedAudioSampleRates, type SeedAudioSampleRate } from '@/lib/vs/seed-audio-config';
-import { isVoiceQuoteRejection, readVoiceQuoteConfirmation, type VoiceQuoteConfirmation } from '@/lib/voice-quote-confirmation';
+import { voiceQuoteRate, isVoiceQuoteRejection, readVoiceQuoteConfirmation, type VoiceQuoteConfirmation } from '@/lib/voice-quote-confirmation';
 import AudioPlayer from '@/components/vs/AudioPlayer';
 import VoiceStudioArtwork from '@/components/vs/VoiceStudioArtwork';
 import ReferenceAudioSelector from '@/components/vs/ReferenceAudioSelector';
-import { PencilLine, Settings2 } from 'lucide-react';
+import { PencilLine, RotateCcw } from 'lucide-react';
+import Slider from '@/components/vs/ui/Slider';
 import {
   buildClientRequestFingerprint,
   readBrowserClientAttempt,
@@ -40,6 +43,7 @@ interface ResultInfo {
   audioUrl: string;
   duration: number;
   originalDuration: number;
+  paidAmount?: number;
   assetId: string;
   generationId: string;
 }
@@ -67,7 +71,7 @@ export default function ImitatePage() {
 }
 function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
  const attemptKey=workbenchUserStorageKey('voice-imitate:generate',userId);
- const [quote,setQuote]=useState<{reserveCredits:number;unitPrice:number;confirmation:VoiceQuoteConfirmation}|null>(null);
+ const [quote,setQuote]=useState<{unitPrice:number;confirmation:VoiceQuoteConfirmation}|null>(null);
  const [quoteError,setQuoteError]=useState('');
  const [quoteRevision,setQuoteRevision]=useState(0);
  const [recovering,setRecovering]=useState(false);
@@ -86,11 +90,13 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
        });
        const data = await response.json();
        const confirmation = readVoiceQuoteConfirmation(data.data?.confirmation);
-       if (!response.ok || !confirmation || confirmation.credits !== data.data.reserveCredits) {
+       if (!response.ok || !confirmation || confirmation.voiceWallet !== VOICE_ORDER_WALLET
+         || confirmation.credits !== data.data.reserveCredits || !Number.isSafeInteger(data.data.maxSeconds) || data.data.maxSeconds < 1) {
          throw new Error(customerVoiceError(data.message, '音色模仿价格暂时无法读取'));
        }
        if (!controller.signal.aborted) setQuote({
-         reserveCredits: confirmation.credits, unitPrice: confirmation.unitPriceFen / 100, confirmation,
+         unitPrice: voiceQuoteRate(confirmation),
+         confirmation,
        });
      } catch (error) {
        if (!controller.signal.aborted) setQuoteError(customerVoiceError(error instanceof Error ? error.message : '', '音色模仿价格暂时无法读取'));
@@ -233,6 +239,7 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
       const validRefs = refsPayload.filter(Boolean);
 
       const body: Record<string, unknown> = {
+        voiceWallet: VOICE_ORDER_WALLET,
         textPrompt: textPrompt.trim(),
         references: validRefs,
         format: audioConfig.format,
@@ -266,6 +273,7 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
         }),
       });
       const d = await res.json().catch(() => ({}));
+      invalidatePaymentWallet(token);
       if (isVoiceQuoteRejection(d.code)) {
         setQuote(null);
         setQuoteRevision(value => value + 1);
@@ -286,6 +294,7 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
           audioUrl: durableAudioUrl,
           duration: Number(d.data.duration || 0),
           originalDuration: Number(d.data.originalDuration ?? d.data.duration ?? 0),
+          paidAmount: d.data.paidAmount,
           assetId,
           generationId,
         };
@@ -339,6 +348,7 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
             generationId: task.generationId,
             duration: task.response?.data?.duration || 0,
             originalDuration: task.response?.data?.originalDuration || 0,
+            paidAmount: task.response?.data?.voiceWallet === 'cash' ? task.response.data.paidAmount : undefined,
           });
           clearBrowserClientAttempt(attemptKey, attempt.clientRequestId);
           setRecovering(false);
@@ -348,7 +358,7 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
           stopPolling();
           clearBrowserClientAttempt(attemptKey, attempt.clientRequestId);
           setRecovering(false);
-          setError(customerVoiceError(task.error?.message, '原任务未完成，已退回扣费'));
+          setError(customerVoiceError(task.error?.message, '原任务未完成，本次未收费'));
         }
       } catch (error) {
         if (!alive) return;
@@ -362,12 +372,11 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
     return stopPolling;
   }, [generating, attemptKey, token, refreshHistory, recoveryRevision]);
   return (
-    <div className="voice-studio-root bg-[var(--vs-bg)] text-[var(--vs-text)]">
+    <div className="voice-studio-root vs-imitation bg-[var(--vs-bg)] text-[var(--vs-text)]">
       <div className="vs-page-container">
         {/* Hero 徽章 + 标题 + 描述 */}
         <div className="vs-page-hero vs-page-hero-illustrated">
           <VoiceStudioArtwork variant="imitation" />
-          <div className="vs-page-kicker">VOICE IMITATION</div>
           <h1 className="vs-page-title">
             音色模仿
           </h1>
@@ -376,7 +385,7 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
           </p>
         </div>
 
-        <div className={`mb-5 rounded-xl border px-4 py-3 text-sm ${providerStatus === 'available' ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300' : 'border-amber-400/30 bg-amber-400/10 text-amber-300'}`}>
+        <div role="status" data-service={providerStatus} className={`mb-5 rounded-xl border px-4 py-3 text-sm ${providerStatus === 'available' ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300' : 'border-amber-400/30 bg-amber-400/10 text-amber-300'}`}>
           {providerStatus === 'checking'
             ? '正在检查音色模仿服务；确认前不会提交生成或产生费用。'
             : providerStatus === 'available'
@@ -483,93 +492,29 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
             </p>
           </div>
 
-          {/* 右：音频配置 */}
-          <div className="bg-[var(--vs-card)] border border-[var(--vs-border)] rounded-2xl p-6">
+          <section className="vs-tuning bg-[var(--vs-card)] border border-[var(--vs-border)] rounded-2xl p-6" aria-labelledby="tuning-title">
             <div className="flex items-center gap-3 mb-5">
-              <Settings2 className="h-6 w-6 text-[var(--vs-primary)]" aria-hidden="true" />
-              <div className="flex-1">
-                <h2 className="text-xl font-bold text-[var(--vs-text)]">音频配置</h2>
-                <p className="text-sm text-[var(--vs-text-muted)] mt-1">
-                  调整输出音频的格式、采样率和音调
-                </p>
-              </div>
+              <svg className="vs-tuning-mark" viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" fill="var(--vs-card)" aria-hidden="true">
+                <path d="M2.5 5.5h19M2.5 12h19M2.5 18.5h19"/>
+                <circle cx="8" cy="5.5" r="2.25"/>
+                <circle cx="16" cy="12" r="2.25"/>
+                <circle cx="10" cy="18.5" r="2.25"/>
+              </svg>
+              <h2 id="tuning-title" className="flex-1 text-xl font-bold text-[var(--vs-text)]">音频配置</h2>
+              <button type="button" className="vs-tuning-reset" aria-label="重置语速、音量和音调"
+                disabled={!audioConfig.speechRate && !audioConfig.loudnessRate && !audioConfig.pitchRate}
+                onClick={() => setAudioConfig(c => ({ ...c, speechRate: 0, loudnessRate: 0, pitchRate: 0 }))}>
+                <RotateCcw size={14} strokeWidth={1.6} aria-hidden="true" />重置
+              </button>
             </div>
 
             <div className="space-y-5">
-              {/* 语速 */}
-              <div>
-                <div className="flex justify-between items-center mb-2.5">
-                  <label className="text-base font-medium text-[var(--vs-text)]">语速</label>
-                  <span className="text-base font-mono text-[var(--vs-primary)]">
-                    {audioConfig.speechRate > 0 ? '+' : ''}{audioConfig.speechRate}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  aria-label="语速"
-                  min={-50}
-                  max={100}
-                  step={5}
-                  value={audioConfig.speechRate}
-                  onChange={(e) => setAudioConfig((c) => ({ ...c, speechRate: Number(e.target.value) }))}
-                  className="w-full accent-[var(--vs-primary)]"
-                />
-                <div className="flex justify-between text-sm text-[var(--vs-text-muted)] mt-1.5">
-                  <span>-50</span>
-                  <span>0（默认）</span>
-                  <span>+100</span>
-                </div>
-              </div>
-
-              {/* 音量 */}
-              <div>
-                <div className="flex justify-between items-center mb-2.5">
-                  <label className="text-base font-medium text-[var(--vs-text)]">音量</label>
-                  <span className="text-base font-mono text-[var(--vs-primary)]">
-                    {audioConfig.loudnessRate > 0 ? '+' : ''}{audioConfig.loudnessRate}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  aria-label="音量"
-                  min={-50}
-                  max={100}
-                  step={5}
-                  value={audioConfig.loudnessRate}
-                  onChange={(e) => setAudioConfig((c) => ({ ...c, loudnessRate: Number(e.target.value) }))}
-                  className="w-full accent-[var(--vs-primary)]"
-                />
-                <div className="flex justify-between text-sm text-[var(--vs-text-muted)] mt-1.5">
-                  <span>-50</span>
-                  <span>0（默认）</span>
-                  <span>+100</span>
-                </div>
-              </div>
-
-              {/* 音调 */}
-              <div>
-                <div className="flex justify-between items-center mb-2.5">
-                  <label className="text-base font-medium text-[var(--vs-text)]">音调</label>
-                  <span className="text-base font-mono text-[var(--vs-primary)]">
-                    {audioConfig.pitchRate > 0 ? '+' : ''}{audioConfig.pitchRate}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  aria-label="音调"
-                  min={-12}
-                  max={12}
-                  step={1}
-                  value={audioConfig.pitchRate}
-                  onChange={(e) => setAudioConfig((c) => ({ ...c, pitchRate: Number(e.target.value) }))}
-                  className="w-full accent-[var(--vs-primary)]"
-                />
-                <div className="flex justify-between text-sm text-[var(--vs-text-muted)] mt-1.5">
-                  <span>-12（低沉）</span>
-                  <span>0（默认）</span>
-                  <span>+12（高亢）</span>
-                </div>
-              </div>
+              <Slider label="语速" min={-50} max={100} step={5} value={audioConfig.speechRate} showZero
+                onChange={speechRate => setAudioConfig(c => ({ ...c, speechRate }))} />
+              <Slider label="音量" min={-50} max={100} step={5} value={audioConfig.loudnessRate} showZero
+                onChange={loudnessRate => setAudioConfig(c => ({ ...c, loudnessRate }))} />
+              <Slider label="音调" min={-12} max={12} value={audioConfig.pitchRate} showZero lowHint="低沉" highHint="高亢"
+                onChange={pitchRate => setAudioConfig(c => ({ ...c, pitchRate }))} />
 
               {/* 格式 + 采样率 */}
               <div className="grid grid-cols-2 gap-4 pt-3 border-t border-[var(--vs-border)]">
@@ -614,7 +559,7 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
                 </div>
               </div>
             </div>
-          </div>
+          </section>
         </div>
 
         {/* 第 2 行：输入文案（满宽） */}
@@ -667,7 +612,7 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
 
         {/* 第 3 行：生成按钮 + 结果 */}
         <div className="mt-5 flex flex-col gap-5 min-w-0">
-          <p className="text-sm text-[var(--vs-text-muted)]" role={quoteError||recoveryError?'alert':'status'}>{recovering?'正在确认原模仿任务，请勿重复提交。':recoveryError?<>{recoveryError}，为避免重复扣费已关闭新提交。 <button type="button" className="underline" onClick={()=>setRecoveryRevision(value=>value+1)}>重新确认原任务</button></>:quoteError?<>{quoteError}，已关闭提交。 <button type="button" className="underline" onClick={()=>setQuoteRevision(value=>value+1)}>重新读取价格</button></>:quote ? '当前模型：Seed-Audio 1.0 · ¥'+quote.unitPrice+'/分钟，按原始生成时长结算。预留 '+quote.reserveCredits+' 积分（最长120秒），完成退差额，失败全退。':'正在读取音色模仿价格…'}</p>
+          <p className="text-sm text-[var(--vs-text-muted)]" role={quoteError||recoveryError?'alert':'status'}>{recovering?'正在确认原模仿任务，请勿重复提交。':recoveryError?<>{recoveryError}，为避免重复扣费已关闭新提交。 <button type="button" className="underline" onClick={()=>setRecoveryRevision(value=>value+1)}>重新确认原任务</button></>:quoteError?<>{quoteError}，已关闭提交。 <button type="button" className="underline" onClick={()=>setQuoteRevision(value=>value+1)}>重新读取价格</button></>:quote ? <>Seed Audio 1.0 · 约 {voiceMoney(quote.unitPrice / 60)}/秒（{voiceMoney(quote.unitPrice)}/分钟）。生成成功后按原始时长扣费，失败不收费。</>:'正在读取音色模仿价格…'}</p>
           <div className="flex justify-center">
             <button
               data-workbench-action="primary"
@@ -706,7 +651,8 @@ function ImitateWorkspace({userId,token}:{userId:string;token:string}) {
                 <div>
                   <p className="text-lg font-bold text-[var(--vs-text)]">模仿完成</p>
                   <p className="text-sm text-[var(--vs-text-muted)] mt-0.5">
-                    原始时长 {result.originalDuration.toFixed(1)} 秒 · 处理后 {result.duration.toFixed(1)} 秒
+                    原始时长 {result.originalDuration} 秒 · 处理后 {result.duration.toFixed(1)} 秒
+                    {typeof result.paidAmount === 'number' && <> · 实扣 {voiceMoney(result.paidAmount)}</>}
                   </p>
 
                 </div>

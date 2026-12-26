@@ -1,6 +1,16 @@
+import {PROMPT_HISTORY_SIZE,restorePromptBody} from '../shared/card-prompt-history';
+import {directorOutputContract} from './director-output';
+import {compileDirectorPromptLayers} from './director-prompt-compiler';
+import {directorWelcomeFields} from '../shared/director-openings';
+import {recommendedCardChecks,retainDraftSettings} from '../shared/card-checks';
+import {readRole,rolePrefix,type RoleBinding} from '../shared/commerce-roles';
+import {trialScene} from './director-trial-scene';
+import {directorScenes,isDirectorScene} from '../shared/director-scenarios';
+import {directorModelReadiness} from './director-model-readiness';
+import {releaseRoleIndex,roleEntries} from './commerce-roles';
 import { getSupabaseAdminClient } from '@/storage/database/supabase-client';
 import { modelMatchesIdentifier,models, type Kind } from './models';
-import { invalidatePublishedCommerceConfiguration, manifestHash, primePublishedCommerceConfiguration } from './configuration-platform';
+import { commerceCardVersion, invalidatePublishedCommerceConfiguration, manifestHash, primePublishedCommerceConfiguration } from './configuration-platform';
 import type { CommerceReleaseManifest } from '../shared/configuration-types';
 import { commerceModelAcceptanceIndex, commerceModelAcceptanceKey } from './model-acceptance';
 import { cardAcceptanceKey, cardContractHash, commerceCardAcceptanceIndex } from './card-acceptance';
@@ -138,14 +148,19 @@ export function evaluateCommerceCardContractTests(card:Row,checkedAt=new Date().
   return {ok:issues.length===0&&results.length>=3,issues,testCases:results,checkedAt,mode:'deterministic-contract' as const};
 }
 
-export async function runCardContractTests(actorId:string,versionId:string){
+export async function runCardContractTests(actorId:string,versionId:string,fillEmpty=false){
   if(!UUID.test(actorId)||!UUID.test(versionId))throw Error('管理员或卡片版本 ID 无效');const db=getSupabaseAdminClient();const selected=await db.from('commerce_card_versions').select('*').eq('id',versionId).maybeSingle();if(selected.error||!selected.data)throw Error('卡片版本不存在');const status=String(selected.data.status);if(!['draft','pending_validation','validated'].includes(status))throw Error('已发布、停用或归档的卡片版本不可修改；请先保存新版本');
-  const result=evaluateCommerceCardContractTests(selected.data);const prior=object(selected.data.validation_result),validation={...prior,contractTestsPassed:result.ok,contractTestMode:result.mode,contractTestIssues:result.issues,contractTestedAt:result.checkedAt,contractTestedBy:actorId};const updated=await db.from('commerce_card_versions').update({test_cases:result.testCases,validation_result:validation,status:result.ok?'pending_validation':'draft'}).eq('id',versionId).eq('status',status).select('*').maybeSingle();if(updated.error||!updated.data)throw Error('卡片版本在测试期间已变化，请重新读取');return {version:updated.data,result};
+  const source=selected.data;
+  const tests=array(source.test_cases);
+  const target=fillEmpty&&tests.length===0?{...source,test_cases:recommendedCardChecks(source.executor_type)}:source;
+  const result=evaluateCommerceCardContractTests(target);const prior=object(selected.data.validation_result),validation={...prior,contractTestsPassed:result.ok,contractTestMode:result.mode,contractTestIssues:result.issues,contractTestedAt:result.checkedAt,contractTestedBy:actorId};const updated=await db.from('commerce_card_versions').update({test_cases:result.testCases,validation_result:validation,status:result.ok?'pending_validation':'draft'}).eq('id',versionId).eq('status',status).select('*').maybeSingle();if(updated.error||!updated.data)throw Error('卡片版本在测试期间已变化，请重新读取');return {version:updated.data,result};
 }
-function modelRequirementIssues(label:string,model:Awaited<ReturnType<typeof models>>[number]|undefined,migrationBaseline:boolean,accepted:boolean,requirements:Record<string,unknown>={},warnings:string[]=[],allowVideoToken=false):string[]{
+function modelRequirementIssues(label:string,model:Awaited<ReturnType<typeof models>>[number]|undefined,migrationBaseline:boolean,accepted:boolean,requirements:Record<string,unknown>={},warnings:string[]=[],allowDirectorToken=false):string[]{
   if(!model)return [`${label}不可用`];
+  if(model.kind==='video'&&model.billingUnit!=='output_second')return [`${label}仅允许按实际输出秒数计费的视频模型`];
   const usesTokenBilling=model.billingUnit==='token';
-  if(usesTokenBilling&&(!allowVideoToken||model.kind!=='video'||model.source!=='main'||!model.tokenRates))return [`${label}没有可用的实际费用结算合同`];
+  const textTokens=allowDirectorToken&&model.kind==='agent'&&model.source==='main'&&model.directorPricing?.publicModelId===model.id;
+  if(usesTokenBilling&&!textTokens)return [`${label}没有可用的实际费用结算合同`];
   const issues:string[]=[];
   if(model.capabilities.available===false||model.capabilities.executionSupported===false)issues.push(`${label}生成链路未就绪`);
   const priceIssues:string[]=[];
@@ -154,7 +169,7 @@ function modelRequirementIssues(label:string,model:Awaited<ReturnType<typeof mod
     if(model.costPrice===null||!Number.isFinite(model.costPrice)||model.costPrice<0||model.costPrice===0&&model.capabilities.explicitlyFree!==true)priceIssues.push(`${label}成本不完整`);
   }
   if(migrationBaseline)warnings.push(...priceIssues.map((item)=>`${item}，迁移基线保持付费任务关闭`));else issues.push(...priceIssues);
-  if(model.costPrice!==null&&Number.isFinite(model.costPrice)&&model.publicPrice<model.costPrice)issues.push(`${label}售价低于成本`);
+  if(!textTokens&&model.costPrice!==null&&Number.isFinite(model.costPrice)&&model.publicPrice<model.costPrice)issues.push(`${label}售价低于成本`);
   if(!model.configHash)issues.push(`${label}缺少模型配置哈希`);if(!migrationBaseline&&!accepted)issues.push(`${label}尚无当前配置哈希的带货真实 canary 证据`);
   for(const [key,required] of Object.entries(requirements)){const actual=model.capabilities[key];if(Array.isArray(required)){if(!Array.isArray(actual)||required.some((item)=>!actual.includes(item)))issues.push(`${label}不满足能力 ${key}`);}else if(typeof required==='number'){if(!Number.isFinite(Number(actual))||Number(actual)<required)issues.push(`${label}不满足能力 ${key}>=${required}`);}else if(required!==undefined&&actual!==required)issues.push(`${label}不满足能力 ${key}`);}
   return issues;
@@ -173,12 +188,30 @@ export async function commerceAdminOverview() {
     primePublishedCommerceConfiguration({ force: true, required: false }),
   ]);
   for (const result of [cards, cardVersions, prompts, knowledge, routes, releases]) if (result.error) throw Error(`共享配置表不可用：${result.error.message}`);
-  return { cards: cards.data || [], cardVersions: cardVersions.data || [], prompts: prompts.data || [], knowledge: knowledge.data || [], routes: routes.data || [], releases: releases.data || [], current: current ? { releaseId: current.releaseId, releaseVersion: current.releaseVersion, manifestSha256: current.manifestSha256, publishedAt: current.publishedAt, manifest: {schema:'commerce-config/v1',cardVersionIds:current.cards.map(row=>row.id),promptVersionIds:current.prompts.map(row=>row.id),knowledgeDocumentIds:current.knowledge.map(row=>row.id),operationRouteIds:current.routes.map(row=>row.id),defaultModels:current.defaultModels} } : null };
+  // Keep the live version visible even after more than 500 subsequent drafts.
+  const promptRows:Row[]=[...(prompts.data||[])];
+  const shown=new Set(promptRows.map(row=>String(row.id)));
+  const missing=(current?.prompts||[]).map(p=>p.id).filter(id=>!shown.has(id));
+  if(missing.length)promptRows.push(...await rows('commerce_prompt_versions',missing));
+  return { cards: cards.data || [], cardVersions: cardVersions.data || [], prompts: promptRows, knowledge: knowledge.data || [], routes: routes.data || [], releases: releases.data || [], current: current ? { releaseId: current.releaseId, releaseVersion: current.releaseVersion, manifestSha256: current.manifestSha256, publishedAt: current.publishedAt, manifest: {schema:'commerce-config/v1',cardVersionIds:current.cards.map(row=>row.id),promptVersionIds:current.prompts.map(row=>row.id),knowledgeDocumentIds:current.knowledge.map(row=>row.id),operationRouteIds:current.routes.map(row=>row.id),defaultModels:current.defaultModels} } : null };
 }
 
 export async function saveCardDraft(actorId: string, raw: Row) {
   const stableKey = clean(raw.stableKey, 80).toLowerCase();
   if (!KEY.test(stableKey)) throw Error('卡片唯一键格式无效');
+  let source:Row|undefined;
+  if(raw.editedVersionId!==undefined){
+    const id=String(raw.editedVersionId);
+    if(!UUID.test(id))throw Error('请先选择要修改的卡片版本');
+    [source]=await rows('commerce_card_versions',[id]);
+    if(!source)throw Error('草稿已经变化，请重新读取');
+    raw=retainDraftSettings(raw,source);
+  } else if(raw.baseVersionId!==undefined){
+    const id=String(raw.baseVersionId);
+    if(!UUID.test(id))throw Error('请重新选择卡片草稿');
+    [source]=await rows('commerce_card_versions',[id]);
+    if(!source)throw Error('卡片已变化，请重新读取');
+  }
   const display = object(raw.display);
   if (!clean(display.name, 80) || !clean(display.description, 300)) throw Error('卡片名称和简介必填');
   const slots = array(raw.materialSlots);
@@ -194,19 +227,30 @@ export async function saveCardDraft(actorId: string, raw: Row) {
   for(const value of fields){const field=object(value),fieldId=clean(field.id,80),type=clean(field.type,20),validation=object(field.validation);if(!FORM_KEY.test(fieldId)||fieldIds.has(fieldId)||!FIELD_TYPES.has(type)||!clean(field.title,100)||typeof field.required!=='boolean')throw Error('输入字段配置无效');if(type==='select'&&(!Array.isArray(field.options)||field.options.length<1||field.options.length>100))throw Error(`选择字段 ${fieldId} 缺少合法选项`);if(typeof validation.pattern==='string'&&(validation.pattern.length>120||/[\\][1-9]|\(\?[=!<]/.test(validation.pattern)))throw Error(`输入字段 ${fieldId} 的正则校验超出安全范围`);fieldIds.add(fieldId);}
   const executorType = clean(raw.executorType, 40);
   if (!EXECUTORS.has(executorType)) throw Error('执行器必须选择平台已审核的能力模板');
+  const welcome=executorType==='director'?directorWelcomeFields(display):{};
   if(executorType==='director')synthesizedCardInput({executor_type:executorType,material_slots:slots});
   rejectExecutableConfiguration({inputFields:fields,outputContract:object(raw.outputContract),qualityRules:object(raw.qualityRules),modelPolicy:object(raw.modelPolicy),videoDefaults:object(raw.videoDefaults)});
   const db = getSupabaseAdminClient();
   let { data: card } = await db.from('commerce_cards').select('*').eq('stable_key', stableKey).maybeSingle();
+  if(source&&(!card||source.card_id!==card.id))throw Error('卡片标识已变化，请重新读取');
+  if(raw.createOnly===true&&card)throw Error('前台卡片标识已存在，请换一个标识或编辑原卡');
+  if(raw.createOnly===true&&executorType==='director'){
+    const reserved=Object.entries(directorScenes).find(([scene,spec])=>scene===stableKey||spec.cardKey===stableKey);
+    if(reserved && (raw.adoptScene!==reserved[0]||reserved[1].cardKey!==stableKey))throw Error('该标识已用于现有编导场景，请在卡片中心编辑对应编导');
+    if(raw.adoptScene!==undefined&&!reserved)throw Error('该场景的卡片标识已变化，请重新读取');
+    if(object(raw.modelPolicy).operationId!=='director.'+stableKey)throw Error('新编导卡片需要独立的功能路由');
+    if(raw.promptVersionId)throw Error('新建编导请先保存独立草稿，再绑定基础提示词');
+  }
   if (!card) {
     const created = await db.from('commerce_cards').insert({ stable_key: stableKey, status: 'draft', created_by: actorId }).select('*').single();
     if (created.error) throw Error(`创建卡片失败：${created.error.message}`);
     card = created.data;
   }
   const version = await nextVersion('commerce_card_versions', 'card_id', String(card.id));
+  if(source&&Number(source.version)+1!==version)throw Error('已经有更新的草稿。请重新读取，避免覆盖其他管理员的修改。');
   const payload = {
     card_id: card.id, version,
-    display: { name: clean(display.name, 80), description: clean(display.description, 300), category: clean(display.category || '自定义', 80), icon: clean(display.icon || '/commerce/reference/director-custom.png', 500), recommended: display.recommended === true, sortOrder: Number(display.sortOrder) || 0, visibility: ['members', 'admins', 'hidden'].includes(String(display.visibility)) ? display.visibility : 'admins' },
+    display: { ...welcome, name: clean(display.name, 80), description: clean(display.description, 300), category: clean(display.category || '自定义', 80), icon: clean(display.icon || '/commerce/reference/director-custom.png', 500), recommended: display.recommended === true, sortOrder: Number(display.sortOrder) || 0, visibility: ['members', 'admins', 'hidden'].includes(String(display.visibility)) ? display.visibility : 'admins' },
     material_slots: slots, input_fields: fields, executor_type: executorType,
     prompt_version_id: UUID.test(String(raw.promptVersionId || '')) ? raw.promptVersionId : null,
     knowledge_document_ids: ids(raw.knowledgeDocumentIds), output_contract: object(raw.outputContract), quality_rules: object(raw.qualityRules),
@@ -219,24 +263,62 @@ export async function saveCardDraft(actorId: string, raw: Row) {
   return inserted.data;
 }
 
+export async function cardPromptHistory(key:string){
+  if(!key||key.length>120||key.startsWith('role.'))throw Error('请选择卡片提示词。');
+  const result=await getSupabaseAdminClient().from('commerce_prompt_versions')
+    .select('id,prompt_key,version,name,content,created_at,status').eq('prompt_key',key)
+    .order('version',{ascending:false}).limit(PROMPT_HISTORY_SIZE);
+  if(result.error)throw Error('暂时无法读取本卡提示词记录。');
+  return (result.data||[]) as Row[];
+}
+
 export async function savePromptDraft(actorId: string, raw: Row) {
-  const promptKey = clean(raw.promptKey, 120); const content = clean(raw.content, 50_000); const name = clean(raw.name, 160);
+  const promptKey = clean(raw.promptKey, 120); let content = clean(raw.content, 50_000), name = clean(raw.name, 160);
+  if(raw.kind==='card-history'){
+    const history=await cardPromptHistory(promptKey);
+    const copy=restorePromptBody(history,promptKey,String(raw.restoreVersionId||''),Number(raw.expectedLatest));
+    content=copy.content;name=copy.name;raw={...raw,changeNote:copy.changeNote};
+  }
+  if(raw.kind==='director-instructions'){
+    const key=promptKey.slice('director.'.length);
+    if(!promptKey.startsWith('director.')||!KEY.test(key)||!content)throw Error('请核对编导标识和系统提示词');
+    if(String(raw.content||'').trim().length>50000)throw Error('提示词最多 50000 字');
+    if(content.includes('【runtime:director-script-v2】')||content.includes('【回复业务协议 director-script/v2】'))throw Error('请仅填写编导职责和方法，系统会自动附加脚本格式');
+    content=compileDirectorPromptLayers([
+      {kind:'skill',id:'admin-director',content,sourceId:'fire-agent-independent-core'},
+      {kind:'runtime',id:'director-script-v2',content:directorOutputContract+'\n本编导 skillKey 为 '+key+'。严格沿用本轮语言、时长和声音设置。',sourceId:'fire-agent-independent-core'},
+    ]);
+  }
+  if(raw.kind==='role'||promptKey.startsWith(rolePrefix)){
+    if(raw.kind!=='role'||!/^role\.[a-z0-9-]{3,80}$/.test(promptKey))throw Error('请在角色库编辑角色和绑定范围');
+    const definition=readRole(raw.definition);
+    const overview=await commerceAdminOverview();
+    const targets=new Set(roleEntries(overview.cards,overview.cardVersions).map(row=>row.key));
+    if(definition.enabled&&definition.targets.some(key=>!targets.has(key)))throw Error('入口已变化，请重新读取前台卡片');
+    content=JSON.stringify(definition);
+  }
   if (!promptKey || !name || !content) throw Error('提示词标识、名称和正文必填');
   const version = await nextVersion('commerce_prompt_versions', 'prompt_key', promptKey);
+  if(raw.expectedLatest!==undefined&&Number(raw.expectedLatest)!==version-1)throw Error('提示词已有更新，请刷新后再保存。');
+  if(raw.kind==='role'&&raw.baseVersion!==version-1)throw Error('该角色有更新，请重新读取后再保存');
   const result = await getSupabaseAdminClient().from('commerce_prompt_versions').insert({ prompt_key: promptKey, version, name, content, source: 'independent-implementation', change_note: clean(raw.changeNote, 500), status: 'draft', created_by: actorId }).select('*').single();
   if (result.error) throw Error(`保存提示词版本失败：${result.error.message}`); return result.data;
 }
 
 export async function bindDirectorPromptDraft(actorId: string, cardVersionId: string, promptVersionId: string) {
   if (!UUID.test(cardVersionId) || !UUID.test(promptVersionId)) throw Error('编导卡片或提示词版本无效');
-  const configuration = await primePublishedCommerceConfiguration({ force: true, required: true });
-  const card = configuration?.cards.find(item => item.id === cardVersionId && item.executorType === 'director');
-  if (!card) throw Error('当前编导卡片已变化，请重新读取');
-  const currentPrompt = configuration?.prompts.find(item => card.promptVersionId ? item.id === card.promptVersionId : item.promptKey === `director.${card.stableKey}`);
+  const configuration = await primePublishedCommerceConfiguration({ force: true, required: false });
+  const live = configuration?.cards.find(item => item.id === cardVersionId && item.executorType === 'director');
+  const [row] = await rows('commerce_card_versions',[cardVersionId]);
+  if(row.executor_type!=='director'||(!live&&!['draft','pending_validation','validated'].includes(String(row.status))))throw Error('当前编导卡片已变化，请重新读取');
+  const [identity]=await rows('commerce_cards',[String(row.card_id)]);
+  if(Number(row.version)+1!==await nextVersion('commerce_card_versions','card_id',String(row.card_id)))throw Error('存在更新的卡片草稿，请从卡片中心读取最新版本再绑定');
+  const card=live||commerceCardVersion(row,String(identity.stable_key));
+  const currentPrompt = live&&configuration?.prompts.find(item => card.promptVersionId ? item.id === card.promptVersionId : item.promptKey === `director.${card.stableKey}`);
   const expectedKey = currentPrompt?.promptKey ?? `director.${card.stableKey}`;
   const selected = await getSupabaseAdminClient().from('commerce_prompt_versions').select('id,prompt_key,status').eq('id', promptVersionId).maybeSingle();
   if (selected.error || selected.data?.status !== 'draft' || selected.data.prompt_key !== expectedKey) throw Error('请选择此编导的提示词草稿');
-  return saveCardDraft(actorId, { ...card, promptVersionId, changeNote: '更新编导绑定的提示词版本' });
+  return saveCardDraft(actorId, { ...card, baseVersionId:cardVersionId, testCases:[],promptVersionId, changeNote: '更新编导绑定的提示词版本' });
 }
 
 export async function saveKnowledgeDraft(actorId: string, raw: Row) {
@@ -252,8 +334,18 @@ export async function saveRouteDraft(actorId: string, raw: Row) {
   if (!operationId || !['agent', 'image', 'video'].includes(kind)) throw Error('功能路由标识或模型类型无效');
   const primaryModelId = clean(raw.primaryModelId, 200); if (!primaryModelId) throw Error('主模型必填');
   const fallbackModelIds=array(raw.fallbackModelIds).map((value)=>clean(value,200)).filter(Boolean);if(new Set(fallbackModelIds).size!==fallbackModelIds.length||fallbackModelIds.includes(primaryModelId))throw Error('候补模型不能重复或与主模型相同');
-  if(raw.userSelectable===true&&kind!=='video'&&![primaryModelId,...fallbackModelIds].every(modelId=>isCuratedConfigurationSelectable(kind,modelId)))throw Error('对话或生图普通用户选模只能使用带货 Agent 已审核白名单');
-  const available = await models(kind); for(const modelId of [primaryModelId,...fallbackModelIds])if(!available.some((model)=>modelMatchesIdentifier(model,modelId)))throw Error(`模型 ${modelId} 不在主站 ${kind} 模型库`);
+  const director=operationId.startsWith('director.');
+  if(director&&(kind!=='agent'||raw.userSelectable===true))throw Error('编导卡请指定后台对话模型');
+  const available = await models(kind,director);
+  for(const modelId of [primaryModelId,...fallbackModelIds]){
+    const model=available.find(entry=>modelMatchesIdentifier(entry,modelId));
+    if(!model)throw Error('模型不在主站可用目录中');
+    if(raw.userSelectable===true&&kind!=='video'&&!isCuratedConfigurationSelectable(kind,modelId,model))throw Error('请选用主站已支持的对话或生图模型');
+    if(director){
+      const readiness=directorModelReadiness(model);
+      if(!readiness.ready)throw Error(readiness.reason);
+    }
+  }
   const version = await nextVersion('commerce_operation_routes', 'operation_id', operationId);
   const capabilityRequirements={...object(raw.capabilityRequirements),...fixedOperationRequirements(operationId)};rejectExecutableConfiguration(capabilityRequirements,'能力要求');
   const result = await getSupabaseAdminClient().from('commerce_operation_routes').insert({ operation_id: operationId, version, label: clean(raw.label || operationId, 200), model_kind: kind, primary_model_id: primaryModelId, fallback_model_ids: fallbackModelIds, capability_requirements: capabilityRequirements, user_selectable: raw.userSelectable === true, status: 'draft', change_note: clean(raw.changeNote, 500), created_by: actorId }).select('*').single();
@@ -295,11 +387,25 @@ export async function saveRouteDraftBatch(actorId: string, raw: Row) {
 
 async function rows(table: string, selectedIds: string[]): Promise<Row[]> { if (!selectedIds.length) return []; const result = await getSupabaseAdminClient().from(table).select('*').in('id', selectedIds); if (result.error || (result.data || []).length !== selectedIds.length) throw Error(`${table} 所选版本不完整`); return result.data || []; }
 
-export async function validateReleaseManifest(manifest: CommerceReleaseManifest, migrationBaseline = false) {
+export async function validateReleaseManifest(manifest: CommerceReleaseManifest, migrationBaseline = false, reportMissingScore?: (id: string, issue: string) => void) {
+  function missingScore(id: unknown, issue: string) {
+    issues.push(issue);
+    reportMissingScore?.(String(id), issue);
+  }
   const issues: string[] = [];
   const warnings: string[] = [];
   if (manifest.schema !== 'commerce-config/v1') issues.push('配置协议版本无效');
   const [cards, prompts, knowledge, routes] = await Promise.all([rows('commerce_card_versions', ids(manifest.cardVersionIds)), rows('commerce_prompt_versions', ids(manifest.promptVersionIds)), rows('commerce_knowledge_documents', ids(manifest.knowledgeDocumentIds)), rows('commerce_operation_routes', ids(manifest.operationRouteIds))]);
+  let bindings=new Map<string,RoleBinding>();
+  if(prompts.some(row=>String(row.prompt_key).startsWith(rolePrefix))){
+    const identities=await rows('commerce_cards',Array.from(new Set(cards.map(row=>String(row.card_id)))));
+    try{bindings=releaseRoleIndex(prompts,cards,routes,new Map(identities.map(row=>[String(row.id),String(row.stable_key)])));}
+    catch(error){issues.push(error instanceof Error?error.message:'角色绑定无效');}
+    for(const card of cards){
+      const id=String(card.card_id),key=identities.find(item=>String(item.id)===id)?.stable_key;
+      if(card.executor_type==='director'&&bindings.has('director.'+key)&&object(card.model_policy).operationId!=='director.'+key)issues.push('卡片 '+key+' 与角色的功能路由不一致');
+    }
+  }
   const cardAcceptance=migrationBaseline?new Map<string,Row>():await commerceCardAcceptanceIndex();
   if (!cards.length) issues.push('至少需要一张卡片'); if (!prompts.length) issues.push('至少需要一个提示词版本'); if (!routes.length) issues.push('至少需要一条功能路由');
   const promptIds = new Set(prompts.map((row) => String(row.id))); const knowledgeIds = new Set(knowledge.map((row) => String(row.id)));
@@ -309,27 +415,44 @@ export async function validateReleaseManifest(manifest: CommerceReleaseManifest,
     for (const id of array(card.knowledge_document_ids).map(String)) if (!knowledgeIds.has(id)) issues.push(`卡片版本 ${card.id} 的知识版本未进入同一发布`);
     const testCases=array(card.test_cases);if (!migrationBaseline && (testCases.length < 3||testCases.some((item)=>object(item).status!=='passed'))) issues.push(`卡片版本 ${card.id} 的三个管理员测试案例尚未全部通过`);
     if(!migrationBaseline&&(!Object.keys(object(card.output_contract)).length||!Object.keys(object(card.quality_rules)).length))issues.push(`卡片版本 ${card.id} 缺少输出合同或质检规则`);
-    const contractHash=cardContractHash(card),standardEvidence=cardAcceptance.get(cardAcceptanceKey(String(card.id),contractHash,'standard'));
-    if (!migrationBaseline && (!standardEvidence || Number(standardEvidence.overall_score) < 90)) issues.push(`卡片版本 ${card.id} 尚未达到 90 分并通过标准创作真实 canary`);
+    const contractHash=cardContractHash(card,bindings.get(String(object(card.model_policy).operationId))?.versionId),standardEvidence=cardAcceptance.get(cardAcceptanceKey(String(card.id),contractHash,'standard'));
+    if (!migrationBaseline && (!standardEvidence || Number(standardEvidence.overall_score) < 90)) missingScore(card.id, `卡片版本 ${card.id} 尚未达到 90 分并通过标准创作真实 canary`);
     if (!migrationBaseline && String(card.executor_type)==='director') {
+      if(object(card.model_policy).operationId==='director.default-director'){
+        const sources=prompts.map(p=>({id:String(p.id),version:Number(p.version),promptKey:String(p.prompt_key),content:String(p.content??'')}));
+        for(const [target,binding] of bindings){
+          if(!target.startsWith('scene.'))continue;
+          const task=target.slice(6);
+          if(!isDirectorScene(task))continue; // Unknown bindings are rejected by releaseRoleIndex.
+          try{
+            const scene=trialScene({stableKey:'default-director',executorType:'director',modelPolicy:object(card.model_policy)},task,sources);
+            const hash=cardContractHash(card,binding.versionId,scene);
+            for(const kind of ['standard','revision'] as const){
+              const evidence=cardAcceptance.get(cardAcceptanceKey(String(card.id),hash,kind));
+              if(!evidence||!(Number(evidence.overall_score)>=90))issues.push('场景「'+directorScenes[task].name+'」角色 v'+binding.version+' 缺少同场景通过的'+(kind==='revision'?'改稿':'标准创作')+'记录');
+            }
+          }catch(error){issues.push(error instanceof Error?error.message:'场景提示词配置无效');}
+        }
+      }
       const revisionEvidence=cardAcceptance.get(cardAcceptanceKey(String(card.id),contractHash,'revision'));
-      if(!revisionEvidence||Number(revisionEvidence.overall_score)<90)issues.push(`编导卡片版本 ${card.id} 尚未达到 90 分并通过局部改稿真实 canary`);
+      if(!revisionEvidence||Number(revisionEvidence.overall_score)<90)missingScore(card.id, `编导卡片版本 ${card.id} 尚未达到 90 分并通过局部改稿真实 canary`);
     }
   }
   const operationIds=routes.map((route)=>String(route.operation_id));if(new Set(operationIds).size!==operationIds.length)issues.push('同一发布不能包含同一功能的多个路由版本');
   const catalogs=new Map<Kind,Awaited<ReturnType<typeof models>>>();for(const kind of ['agent','image','video'] as const)catalogs.set(kind,await models(kind));
+  const directorModels=routes.some(row=>String(row.operation_id).startsWith('director.'))?await models('agent',true):[];
   const acceptance=await commerceModelAcceptanceIndex();
   const accepted=(model:Awaited<ReturnType<typeof models>>[number]|undefined)=>Boolean(model&&(usesCuratedMainCatalogDirectExecution(model.kind)&&curatedMainCatalogExecutionReadiness(model).ready||acceptance.has(commerceModelAcceptanceKey(model.kind,model.id,model.configHash))));
   for (const route of routes) {
     const kind = String(route.model_kind) as Kind;
     if(!['agent','image','video'].includes(kind)){issues.push(`路由 ${route.operation_id} 模型类型无效`);continue;}
     if(['disabled','archived'].includes(String(route.status)))issues.push(`路由 ${route.operation_id} 已停用或归档`);
-    if(route.user_selectable===true&&kind!=='video'&&![String(route.primary_model_id),...array(route.fallback_model_ids).map(String)].every(modelId=>isCuratedConfigurationSelectable(kind,modelId)))issues.push(`路由 ${route.operation_id} 的普通用户选模超出带货 Agent 已审核白名单`);
+    if(route.user_selectable===true&&kind!=='video'&&![String(route.primary_model_id),...array(route.fallback_model_ids).map(String)].every(modelId=>isCuratedConfigurationSelectable(kind,modelId,catalogs.get(kind)?.find(model=>modelMatchesIdentifier(model,modelId)))))issues.push(`路由 ${route.operation_id} 的普通用户选模超出带货 Agent 已审核白名单`);
     const fallbackIds=array(route.fallback_model_ids).map(String);if(new Set(fallbackIds).size!==fallbackIds.length||fallbackIds.includes(String(route.primary_model_id)))issues.push(`路由 ${route.operation_id} 的候补模型重复或与主模型相同`);
     const storedRequirements=object(route.capability_requirements),fixedRequirements=fixedOperationRequirements(String(route.operation_id));
     for(const [key,value] of Object.entries(fixedRequirements))if(storedRequirements[key]!==value)issues.push(`路由 ${route.operation_id} 缺少固定能力要求 ${key}`);
     const requirements={...storedRequirements,...fixedRequirements};
-    const catalog=catalogs.get(kind)||[];for(const [index,modelId] of [String(route.primary_model_id),...fallbackIds].entries()){const model=catalog.find((entry)=>modelMatchesIdentifier(entry,modelId));issues.push(...modelRequirementIssues(`路由 ${route.operation_id} 的${index===0?'主模型':`候补模型${index}`} ${modelId}`,model,migrationBaseline,accepted(model),requirements,warnings,route.operation_id==='video.generate'&&route.user_selectable===true));}
+    const catalog=kind==='agent'&&String(route.operation_id).startsWith('director.')?directorModels:catalogs.get(kind)||[];for(const [index,modelId] of [String(route.primary_model_id),...fallbackIds].entries()){const model=catalog.find((entry)=>modelMatchesIdentifier(entry,modelId));issues.push(...modelRequirementIssues(`路由 ${route.operation_id} 的${index===0?'主模型':`候补模型${index}`} ${modelId}`,model,migrationBaseline,accepted(model),requirements,warnings,String(route.operation_id).startsWith('director.')));}
   }
   for (const kind of ['agent', 'image', 'video'] as const){const modelId=manifest.defaultModels[kind];if(!modelId)issues.push(`缺少 ${kind} 默认模型`);else{const model=catalogs.get(kind)?.find((entry)=>modelMatchesIdentifier(entry,modelId));issues.push(...modelRequirementIssues(`${kind} 默认模型 ${modelId}`,model,migrationBaseline,accepted(model),{},warnings));}}
   return { ok: issues.length === 0, issues, warnings: [...new Set(warnings)], counts: { cards: cards.length, prompts: prompts.length, knowledge: knowledge.length, routes: routes.length }, migrationBaseline, checkedAt: new Date().toISOString() };
@@ -378,6 +501,11 @@ export function applySelectedCommerceVersions(
 }
 
 export async function createScopedReleaseDraft(actorId: string, raw: Row) {
+  const {manifest, scopedBase} = await scopedReleaseSelection(raw);
+  return createReleaseDraft(actorId, {...manifest}, scopedBase);
+}
+
+export async function scopedReleaseSelection(raw: Row) {
   const current = await getSupabaseAdminClient().from('commerce_config_releases')
     .select('id,manifest,manifest_sha256').eq('is_current',true).eq('status','published').maybeSingle();
   if (current.error) throw Error('无法读取当前发布版本');
@@ -395,8 +523,9 @@ export async function createScopedReleaseDraft(actorId: string, raw: Row) {
     const [currentRows,selected] = await Promise.all([rows(item.table,before),rows(item.table,selectedIds[index])]);
     return [item.field,applySelectedCommerceVersions(before,selected,currentRows,item.key,item.field==='knowledgeDocumentIds')] as const;
   }));
-  return createReleaseDraft(actorId,{...Object.fromEntries(collections),defaultModels:base?.defaultModels??raw.defaultModels},
-    {releaseId:currentId,manifestSha256:current.data ? String(current.data.manifest_sha256) : null});
+  const manifest = {schema:'commerce-config/v1', ...Object.fromEntries(collections),
+    defaultModels:base?.defaultModels??raw.defaultModels} as CommerceReleaseManifest;
+  return {manifest, scopedBase:{releaseId:currentId,manifestSha256:current.data ? String(current.data.manifest_sha256) : null}};
 }
 
 function scopedBaseMetadata(row: Row) {
@@ -485,7 +614,14 @@ export async function publishRelease(actorId: string, releaseId: string, migrati
   const manifest = existing.data.manifest as CommerceReleaseManifest; const validation = await validateReleaseManifest(manifest, migrationBaseline);const priorValidation=object(existing.data.validation_result);
   const publishedValidation=migrationBaseline?{...validation,migrationBaseline:true,productionCanaryComplete:false,...(priorValidation.migrationSha256?{migrationSha256:priorValidation.migrationSha256}:{}),...(priorValidation.sourceReleaseId?{sourceReleaseId:priorValidation.sourceReleaseId}:{}),...(priorValidation.migrationBaselinePatch?{migrationBaselinePatch:true}:{}),...(priorValidation.migrationProvenanceRecoveredFrom?{migrationProvenanceRecoveredFrom:priorValidation.migrationProvenanceRecoveredFrom}:{})}:{...validation,...scopedBaseMetadata(existing.data)};
   if (!validation.ok) { await db.from('commerce_config_releases').update({ status: 'draft', validation_result: publishedValidation }).eq('id', releaseId); throw Error(`发布校验未通过：${validation.issues.join('；')}`); }
-  const staged=await db.from('commerce_config_releases').update({ status: 'validated', validation_result: publishedValidation }).eq('id', releaseId).eq('is_current',false).in('status',['draft','validated']).select('id,manifest_sha256').maybeSingle();
+  return commitCheckedRelease(actorId,preview,publishedValidation);
+}
+
+async function commitCheckedRelease(actorId: string, preview: CommerceReleasePreview, publishedValidation: Row) {
+  const releaseId=preview.candidate.releaseId;
+  const db=getSupabaseAdminClient();
+  const staged=await db.from('commerce_config_releases').update({ status: 'validated', validation_result: publishedValidation }).eq('id',releaseId)
+    .eq('manifest_sha256',preview.candidate.manifestSha256).eq('is_current',false).in('status',['draft','validated']).select('id,manifest_sha256').maybeSingle();
   if(staged.error||!staged.data||String(staged.data.manifest_sha256)!==preview.candidate.manifestSha256)throw Error('发布候选在校验后已经变化，请重新预览');
   const result = await db.rpc('publish_commerce_config_release_atomic', {
     p_release_id: releaseId,
@@ -501,6 +637,13 @@ export async function publishRelease(actorId: string, releaseId: string, migrati
   const runtime=await primePublishedCommerceConfiguration({force:true,required:true});
   if(!runtime||runtime.releaseId!==releaseId||runtime.manifestSha256!==preview.candidate.manifestSha256)throw Error('原子发布后的运行配置读回身份不一致');
   return readback.data;
+}
+
+// Local trials are independent of normal publish and migration approvals.
+export async function activateLocalDirectors(request: import('next/server').NextRequest, actorId:string, raw:Row) {
+  const {checkLocalDirectorTrial}=await import('./local-director-trial');
+  const {preview,validation}=await checkLocalDirectorTrial(request,actorId,raw);
+  return commitCheckedRelease(actorId,preview,validation);
 }
 
 export async function rollbackRelease(actorId: string, targetId: string) {

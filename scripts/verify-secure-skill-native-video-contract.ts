@@ -43,6 +43,18 @@ async function main() {
     await blocked(magi, { duration: 4 });
     await blocked(magi, { duration: 31 });
     await blocked(magi, { resolution: "720p" });
+    const magiPerUse: VideoModelConfig = { ...magi, model_name: "magi-2-times", api_protocol_config: { ...magi.api_protocol_config, billing_unit: "per_use" } };
+    const head = "https://images.fixture.invalid/first.png", tail = "https://images.fixture.invalid/last.png";
+    const byReference = await submitted(magiPerUse, { prompt: "Offline Magi", duration: 8, aspectRatio: "9:16", resolutionTier: "1080p", imageUrls: [head, tail] });
+    assert.deepEqual(byReference.request.body, { model: "magi-2-times", prompt: "Offline Magi", duration: 8, resolution: "1080p", aspect_ratio: "9:16", reference_images: [head, tail] });
+    const frames = await submitted(magiPerUse, { prompt: "Offline Magi", duration: 15, resolutionTier: "1080p", imageUrl: head, lastFrameUrl: tail });
+    assert.deepEqual(frames.request.body, { model: "magi-2-times", prompt: "Offline Magi", duration: 15, resolution: "1080p", aspect_ratio: "16:9", first_frame_url: head, last_frame_url: tail });
+    await blocked(magiPerUse, { lastFrameUrl: tail });
+    await blocked(magiPerUse, { imageUrl: head, lastFrameUrl: tail, sourceVideoUrl: "https://media.fixture.invalid/source.mp4" });
+    await blocked(magiPerUse, { aspectRatio: "2:1" });
+    assert.equal((await pollVideoTask(magiPerUse, "original-task")).status, "success");
+    assert.equal(requests.at(-1)!.url, "https://fixture.invalid/v1/videos/original-task");
+    checks += 4;
     let result = await submitted(muse, { prompt: "Offline Muse", duration: 1, aspectRatio: "16:9", resolutionTier: "720p" });
     assert.equal(result.request.url, "https://fixture.invalid/v1/videos");
     assert.deepEqual(result.request.body, { model: "muse-video", prompt: "Offline Muse", duration: 1, aspect_ratio: "16:9" }); checks += 2;

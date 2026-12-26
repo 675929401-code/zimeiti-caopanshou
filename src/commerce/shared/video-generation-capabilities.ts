@@ -6,8 +6,30 @@ import {
   type VideoModelCapabilitySource,
 } from "@/lib/video-model-capabilities";
 
-export const COMMERCE_VIDEO_MAX_TOTAL_DURATION = 80;
+import {DIRECTOR_SCRIPT_MAX} from './director-parameters';
+
+// An authored timeline can span more than one clip. Uploaded sources retain
+// their own verified decoding and clone limits.
+export const COMMERCE_VIDEO_MAX_TOTAL_DURATION = DIRECTOR_SCRIPT_MAX;
+export const COMMERCE_REFERENCE_MAX_DURATION = 80;
 export const COMMERCE_ROLLING_SEGMENT_SECONDS = 15;
+export const COMMERCE_EXTENDED_SEGMENT_SECONDS = 30;
+
+// A longer native clip is useful only if the next call can take the tail
+// image. Preserve the original conservative limit for incomplete capability
+// snapshots. File counts, audio and billing restrictions are checked separately.
+function rollingLimit(source:VideoModelCapabilitySource) {
+  const raw=source as Record<string,unknown>;
+  return (raw.supportsImageInput===true || raw.supportsReferenceInput===true)
+    && Number(raw.maxReferenceImages)>0
+    ? COMMERCE_EXTENDED_SEGMENT_SECONDS : COMMERCE_ROLLING_SEGMENT_SECONDS;
+}
+
+export function videoSegmentSummary(segments:readonly number[]) {
+  if(segments.length===1)return '单段生成 '+segments[0]+' 秒';
+  if(segments.every(value=>value===segments[0]))return segments.length+' 段 × '+segments[0]+' 秒';
+  return segments.length+' 段（'+segments.join(' + ')+' 秒）';
+}
 
 type DurationPlanOptions = {
   allowRolling?: boolean;
@@ -44,7 +66,9 @@ export function commerceVideoNativeDurationOptions(source: VideoModelCapabilityS
     : Array.isArray(raw.durationOptions)
       ? raw.durationOptions
       : null;
-  if (direct) return uniquePositive(direct.map(Number));
+  // The public catalog serializes ranges with an empty discrete list.
+  // Use the declared bounds and step, keeping explicit discrete options authoritative.
+  if (direct && (direct.length || raw.durationMode !== "range")) return uniquePositive(direct.map(Number));
   const capabilities = getVideoDurationCapabilities(source);
   const values = getVideoTargetDurationOptions(source);
   return uniquePositive(values.length ? values : capabilities.nativeDurations.length
@@ -60,9 +84,10 @@ export function planCommerceVideoSegments(
   requested: number,
   nativeDurations: readonly number[],
   maximum = COMMERCE_VIDEO_MAX_TOTAL_DURATION,
+  segmentLimit = COMMERCE_ROLLING_SEGMENT_SECONDS,
 ) {
   const options = uniquePositive(nativeDurations)
-    .filter((value) => value <= COMMERCE_ROLLING_SEGMENT_SECONDS)
+    .filter((value) => value <= segmentLimit)
     .sort((left, right) => right - left);
   if (!Number.isFinite(requested) || requested <= 0 || requested > maximum || !options.length) return null;
   const scale = scaleFor([requested, ...options]);
@@ -102,10 +127,11 @@ export function resolveCommerceVideoDurationPlan(
   }
   const native = nativeOptions.some((value) => Math.abs(value - requested) < 1e-8);
   if (native) return { requested, native: true, segments: [requested], nativeOptions, rollingOptions: [] };
-  const rollingOptions = nativeOptions.filter((value) => value <= COMMERCE_ROLLING_SEGMENT_SECONDS);
+  const limit=rollingLimit(source);
+  const rollingOptions = nativeOptions.filter((value) => value <= limit);
   const segments = options.allowRolling === false
     ? null
-    : planCommerceVideoSegments(requested, rollingOptions, maximum);
+    : planCommerceVideoSegments(requested, rollingOptions, maximum, limit);
   if (!segments) throw new Error(
     requested > Math.max(0, ...nativeOptions)
       ? "该时长无法用当前模型的原生时长稳定分段"

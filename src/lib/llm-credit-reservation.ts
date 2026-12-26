@@ -1,4 +1,5 @@
 import { calculateCredits, type BillingConfig, type BillingResult, type CreditDeductionResult } from "@/lib/billing";
+import { reservationPricing } from "@/lib/text-model-pricing";
 import type { ChatRequest } from "@/lib/llm-proxy";
 import type { LlmRequestAttemptExecution } from "@/lib/llm-request-idempotency";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
@@ -47,8 +48,7 @@ export function quoteLlmStreamReservation(request: ChatRequest, config: BillingC
   const roundingAllowance = config.tokenRoundingEnabled ? Math.max(config.tokenRoundingMin, Math.min(config.tokenRoundingMax, config.tokenRoundingUnit)) * 2 : 0;
   const inputBudget = estimateLlmReservationInputBudget(request.messages, roundingAllowance);
   const outputBudget = maxOutput;
-  const maximumInputRate = Math.max(config.inputCostPerMillion, config.cacheWriteCostPerMillion ?? 0);
-  const quote = calculateCredits({ ...config, inputCostPerMillion: maximumInputRate }, inputBudget, outputBudget, 0);
+  const quote = calculateCredits(reservationPricing(config, inputBudget), inputBudget, outputBudget, 0);
   if (!Number.isFinite(quote.creditsCharged) || quote.creditsCharged < 0) return null;
   return { amount: quote.creditsCharged, inputBudget, outputBudget, maxOutput };
 }

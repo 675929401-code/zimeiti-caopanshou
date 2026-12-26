@@ -151,7 +151,7 @@ const BROWSER_ROUTE_TARGETS = Object.freeze({
   "/tools/film-studio/create/general-script": Object.freeze({ service: "web", expectedRoute: "/tools/text/general-script" }),
   "/tools/film-studio/create/upload-script": Object.freeze({ service: "web", expectedRoute: "/tools/text/upload-script" }),
   "/commerce/settings": Object.freeze({ service: "web", expectedRoute: "/commerce" }),
-  "/commerce/toolbox/digital-human": Object.freeze({ service: "web", expectedRoute: "/commerce/toolbox/video-generation" }),
+  "/commerce/toolbox/digital-human": Object.freeze({ service: "web", expectedRoute: "/commerce/toolbox/digital-human" }),
   "/extract": Object.freeze({ service: "web", expectedRoute: "/tools?tab=text" }),
   "/formatter": Object.freeze({ service: "web", expectedRoute: "/tools?tab=format" }),
   "/segmenter": Object.freeze({ service: "web", expectedRoute: "/tools?tab=segment", expectedTool: "segment" }),

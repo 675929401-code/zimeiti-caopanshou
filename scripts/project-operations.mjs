@@ -28,6 +28,8 @@ export function readLatestOperation(root) {
 }
 
 export function recordOperation(rootInput, input) {
+  // The editor's optional journal is separate from app and release audits.
+  if (process.env.ZIMEITI_OPERATION_LOG !== '1') return null;
   const root = path.resolve(rootInput);
   const directory = operationsDirectory(root);
   fs.mkdirSync(directory, {recursive:true});

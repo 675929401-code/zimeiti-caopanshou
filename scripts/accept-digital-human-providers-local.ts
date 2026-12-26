@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { humanBillingSeconds, humanQuote } from "../src/features/digital-human/client-state";
+import { planHumanDuration } from "../src/features/digital-human/duration-policy";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -100,7 +102,55 @@ async function loadHistory(token: string) {
   return Array.isArray(body.tasks) ? body.tasks as JsonRecord[] : [];
 }
 
-async function inspectTask(runtime: Runtime, userId: string, taskId: string) {
+export function cashCents(value:unknown){
+  assert.ok((typeof value==="number" || typeof value==="string" && value.trim()) && Number.isFinite(Number(value)), "INVALID_CASH_VALUE");
+  const cents=Math.round((Number(value)+Number.EPSILON)*100);
+  assert.ok(Number.isSafeInteger(cents),"INVALID_CASH_VALUE");
+  return cents;
+}
+
+// One task must own one completed cash debit and exactly one matching ledger row.
+// A balance delta across the whole run is not evidence for an individual order.
+export async function verifyDigitalCash(input:{
+  userId:string; key:string; operationId:unknown; state:unknown; price:unknown; charged:unknown;
+  historical:boolean; exempt:boolean; long:boolean; expectedPrice?:number;
+  read:(table:string,query:Record<string,string>)=>Promise<JsonRecord[]>;
+}){
+  assert.ok(input.userId&&input.key,"MISSING_CASH_RECEIPT_IDENTITY");
+  const query={user_id:"eq."+input.userId,idempotency_key:"eq."+input.key,limit:"2"};
+  const shared="user_id,wallet,operation_kind,idempotency_key,delta,balance_before,balance_after";
+  const [ops,entries]=await Promise.all([
+    input.read("wallet_operations",{...query,select:"id,status,amount,"+shared}),
+    input.read("wallet_ledger_entries",{...query,select:"id,operation_id,"+shared}),
+  ]);
+  const locked=cashCents(input.price), charged=cashCents(input.charged);
+  assert.equal(Number(input.charged),charged/100,"INVALID_CASH_PRECISION");
+  if(input.exempt){
+    assert.ok(input.historical,"NEW_TASK_UNEXPECTEDLY_EXEMPT");
+    assert.equal(input.state,input.long?"settled":"not_required","LEGACY_EXEMPT_STATE_INVALID");
+    if(input.long)assert.equal(locked,0,"LEGACY_EXEMPT_PRICE_INVALID");
+    assert.ok(locked>=0&&charged===0&&!input.operationId&&!ops.length&&!entries.length,"LEGACY_EXEMPT_RECEIPT_CONFLICT");
+  }else{
+    assert.equal(input.state,"settled","CASH_NOT_SETTLED");
+    assert.ok(locked>0&&charged===locked,"LOCKED_PRICE_CHARGE_MISMATCH");
+    if(input.expectedPrice!==undefined)assert.equal(locked,cashCents(input.expectedPrice),"CASH_QUOTE_CHANGED");
+    assert.equal(ops.length,1,"CASH_OPERATION_COUNT_INVALID");
+    assert.equal(entries.length,1,"CASH_LEDGER_COUNT_INVALID");
+    const op=ops[0],entry=entries[0];
+    assert.ok(input.operationId&&String(op.id)===String(input.operationId)&&String(entry.operation_id)===String(op.id),"CASH_OPERATION_BINDING_MISMATCH");
+    assert.ok(op.status==="completed"&&Number(op.amount)===charged/100,"CASH_OPERATION_NOT_CONFIRMED");
+    for(const item of [op,entry]){
+      assert.ok(item.user_id===input.userId&&item.idempotency_key===input.key&&item.wallet==="cash"&&item.operation_kind==="cash_charge","CASH_IDENTITY_MISMATCH");
+      assert.equal(Number(item.delta),-charged/100,"CASH_DEBIT_MISMATCH");
+      assert.equal(cashCents(item.balance_before)-cashCents(item.balance_after),charged,"CASH_BALANCE_CHAIN_INVALID");
+    }
+    assert.equal(cashCents(op.balance_before),cashCents(entry.balance_before),"CASH_LEDGER_BEFORE_MISMATCH");
+    assert.equal(cashCents(op.balance_after),cashCents(entry.balance_after),"CASH_LEDGER_AFTER_MISMATCH");
+  }
+  return {settlement:input.exempt?"historical_exempt":"cash_settled",operationCount:ops.length,ledgerEntryCount:entries.length};
+}
+
+async function inspectTask(runtime: Runtime, userId: string, taskId: string, expected?:{requestId:string;modelId:string;price:number;unit:string;seconds:number;resolution:string}) {
   const select = [
     "id", "user_id", "model_id", "task_id_external", "client_request_id", "request_fingerprint",
     "status", "billing_price_yuan", "billing_cost_price_yuan", "billing_unit", "billing_quantity",
@@ -110,6 +160,15 @@ async function inspectTask(runtime: Runtime, userId: string, taskId: string) {
   const rows = await restGet(runtime, "video_tasks", { select, id: `eq.${taskId}`, user_id: `eq.${userId}`, limit: "1" });
   assert.equal(rows.length, 1, "VIDEO_TASK_PERSISTENCE_MISSING");
   const row = rows[0];
+  assert.ok(row.status==="completed"&&row.completed_at&&row.user_id===userId&&row.id===taskId,"TASK_INCOMPLETE_OR_WRONG_OWNER");
+  const digest=createHash("sha256").update(`video-task:v1:${userId}:${row.client_request_id}`).digest("hex");
+  assert.ok(row.id==="vt_"+digest.slice(0,40)&&row.billing_idempotency_key==="video-terminal:"+digest,"TASK_IDEMPOTENCY_BINDING_INVALID");
+  if(expected){
+    assert.ok(row.client_request_id===expected.requestId&&row.model_id===expected.modelId&&row.resolution===expected.resolution,"TASK_INPUT_BINDING_INVALID");
+    assert.ok(row.billing_exempt===false&&row.explicitly_free===false,"NEW_TASK_CASH_REQUIRED");
+    assert.equal(row.billing_unit,expected.unit,"TASK_BILLING_UNIT_CHANGED");
+    assert.ok(Number(row.duration_seconds)===expected.seconds&&Number(row.billing_quantity)===(row.billing_unit==="output_second"?expected.seconds:1),"TASK_BILLING_QUANTITY_MISMATCH");
+  }
   const storageUrl = String(row.storage_url || "");
   const stable = storageUrl.startsWith("object://tencent_cos/");
   let ownedAsset: JsonRecord | null = null;
@@ -125,16 +184,12 @@ async function inspectTask(runtime: Runtime, userId: string, taskId: string) {
     ownedAsset = assets[0] || null;
   }
   const billingKey = String(row.billing_idempotency_key || "");
-  const operations = billingKey ? await restGet(runtime, "wallet_operations", {
-    select: "id,operation_kind,status,amount,delta,created_at",
-    user_id: `eq.${userId}`,
-    idempotency_key: `eq.${billingKey}`,
-  }) : [];
-  const ledger = billingKey ? await restGet(runtime, "wallet_ledger_entries", {
-    select: "id,wallet,delta,balance_before,balance_after,created_at",
-    user_id: `eq.${userId}`,
-    idempotency_key: `eq.${billingKey}`,
-  }) : [];
+  const settlement=await verifyDigitalCash({
+    userId,key:billingKey,operationId:row.billing_operation_id,state:row.billing_state,
+    price:row.billing_price_yuan,charged:row.price_charged,historical:!expected,
+    exempt:row.billing_exempt===true||row.explicitly_free===true,long:false,expectedPrice:expected?.price,
+    read:(table,query)=>restGet(runtime,table,query),
+  });
   return {
     id: row.id,
     modelId: row.model_id,
@@ -151,8 +206,7 @@ async function inspectTask(runtime: Runtime, userId: string, taskId: string) {
       exempt: row.billing_exempt === true,
       explicitlyFree: row.explicitly_free === true,
       chargedYuan: Number(row.price_charged),
-      operationCount: operations.length,
-      ledgerEntryCount: ledger.length,
+      ...settlement,
     },
     result: {
       providerReceiptRetained: Boolean(row.provider_result_url),
@@ -176,22 +230,15 @@ async function verifyExistingTask(input: { runtime: Runtime; token: string; user
   assert.match(input.taskId, /^vt_[a-f0-9]{40}$/u, "EXISTING_TASK_ID_INVALID");
   const task = await inspectTask(input.runtime, input.userId, input.taskId);
   assert.equal(task.status, "completed", "EXISTING_TASK_NOT_COMPLETED");
-  assert.equal(task.billing.exempt, true, "ADMIN_EXEMPTION_NOT_RECORDED");
-  assert.equal(task.billing.state, "not_required", "ADMIN_BILLING_STATE_INVALID");
-  assert.equal(task.billing.chargedYuan, 0, "ADMIN_WALLET_WAS_CHARGED");
-  assert.equal(task.billing.operationCount, 0, "ADMIN_WALLET_OPERATION_CREATED");
-  assert.equal(task.billing.ledgerEntryCount, 0, "ADMIN_WALLET_LEDGER_CREATED");
   assert.equal(task.result.stableObjectRetained, true, "STABLE_OBJECT_RECEIPT_MISSING");
   assert.ok(task.result.ownedAsset, "OWNED_DELIVERY_ASSET_MISSING");
   const history = await loadHistory(input.token);
   const historyRow = history.find((row) => String(row.id || "") === input.taskId);
   assert.ok(historyRow, "HISTORY_RECORD_MISSING");
+  assert.equal(cashCents(historyRow.priceCharged),cashCents(task.billing.chargedYuan),"HISTORY_CASH_MISMATCH");
   const publicModelId = String(historyRow.publicModelId || historyRow.modelId || "");
   assert.ok(publicModelId, "HISTORY_PUBLIC_MODEL_ID_MISSING");
   assert.equal(String(historyRow.modelId || ""), publicModelId, "HISTORY_MODEL_BINDING_MISMATCH");
-  const catalogResult = await api(input.token, "/api/video/models?surface=digital-human", { cache: "no-store" });
-  assert.ok(catalogResult.response.ok && Array.isArray(catalogResult.body.models), "PUBLIC_DIGITAL_MODEL_CATALOG_UNAVAILABLE");
-  assert.ok((catalogResult.body.models as JsonRecord[]).some((model) => String(model.id || "") === publicModelId), "HISTORY_MODEL_NOT_CURRENTLY_SELECTABLE");
   const playbackUrl = String(historyRow.videoUrl || "");
   assert.ok(playbackUrl, "HISTORY_PLAYBACK_TICKET_MISSING");
   const playback = await readVideoHead(input.token, playbackUrl);
@@ -223,6 +270,9 @@ async function runOne(input: {
   spec: ModelSpec;
   personAssetId: string;
   audioAssetId: string;
+  price:number;
+  unit:string;
+  seconds:number;
   evidenceDir: string;
 }) {
   const publicModelId = input.publicModelId;
@@ -231,7 +281,9 @@ async function runOne(input: {
   const modelLabel = String(input.rawModel.name || input.rawModel.id);
   const progressPath = path.join(input.evidenceDir, `${input.spec.protocol}-${input.spec.reqKey || "default"}-${requestId}.json`);
   const trace: JsonRecord[] = [];
-  console.log(JSON.stringify({ event: "submit", model: modelLabel, requestId, at: startedAt }));
+  const intent={model:modelLabel,requestId,expectedCashYuan:input.price,billingUnit:input.unit,seconds:input.seconds,at:startedAt};
+  await writeFile(progressPath,JSON.stringify({...intent,state:"submitting"},null,2),{flag:"wx"});
+  console.log(JSON.stringify({event:"submit",...intent}));
   let submission: { response: Response; body: JsonRecord };
   try {
     submission = await api(input.token, "/api/digital-human/generate", {
@@ -254,6 +306,7 @@ async function runOne(input: {
   }
   const submittedTaskId = String(submission.body.task_id || submission.body.taskId || "");
   const businessTaskId = String(submission.body.business_task_id || submittedTaskId);
+  await writeFile(progressPath,JSON.stringify({...intent,businessTaskId,taskId:submittedTaskId,state:"awaiting_confirmation"},null,2));
   trace.push({
     at: new Date().toISOString(),
     phase: "submit",
@@ -275,6 +328,7 @@ async function runOne(input: {
     return uncertain;
   }
 
+  assert.ok(submission.response.ok&&submission.body.task_submitted!==false,"SUBMIT_STATUS_CONFLICT_CHECK_ORIGINAL_TASK");
   let terminal: JsonRecord = {};
   const deadline = Date.now() + 25 * 60_000;
   let lastProgressPrint = 0;
@@ -294,7 +348,8 @@ async function runOne(input: {
       priceCharged: Number(body.priceCharged) || 0,
     };
     trace.push(checkpoint);
-    await writeFile(progressPath, JSON.stringify({ model: modelLabel, requestId, taskId: submittedTaskId, state, trace, replayed: false }, null, 2));
+    await writeFile(progressPath, JSON.stringify({ ...intent, businessTaskId, taskId: submittedTaskId, state, trace, replayed: false }, null, 2));
+    assert.ok(response.ok&&state!=="unknown","POLL_UNCONFIRMED_CHECK_ORIGINAL_TASK");
     if (Date.now() - lastProgressPrint >= 30_000 || TERMINAL.has(state)) {
       console.log(JSON.stringify({ event: "poll", model: modelLabel, requestId, taskId: submittedTaskId, status: state, stage: checkpoint.processingStage, at: checkpoint.at }));
       lastProgressPrint = Date.now();
@@ -325,13 +380,14 @@ async function runOne(input: {
   const historyRow = history.find((row) => String(row.clientRequestId || "") === requestId)
     || history.find((row) => String(row.id || "") === businessTaskId);
   assert.ok(historyRow, "HISTORY_RECORD_MISSING");
-  const task = await inspectTask(input.runtime, input.userId, String(historyRow.id || businessTaskId));
+  assert.ok(historyRow.status==="completed"&&historyRow.clientRequestId===requestId&&historyRow.publicModelId===publicModelId,"HISTORY_RECEIPT_MISMATCH");
+  if(submission.body.business_task_id)assert.equal(historyRow.id,submission.body.business_task_id,"BUSINESS_TASK_MISMATCH");
+  const task = await inspectTask(input.runtime, input.userId, String(historyRow.id || businessTaskId),{
+    requestId,modelId:String(input.rawModel.id),price:input.price,unit:input.unit,seconds:input.seconds,resolution:input.spec.resolution,
+  });
   assert.equal(task.status, "completed", "TASK_NOT_COMPLETED");
-  assert.equal(task.billing.exempt, true, "ADMIN_EXEMPTION_NOT_RECORDED");
-  assert.equal(task.billing.state, "not_required", "ADMIN_BILLING_STATE_INVALID");
-  assert.equal(task.billing.chargedYuan, 0, "ADMIN_WALLET_WAS_CHARGED");
-  assert.equal(task.billing.operationCount, 0, "ADMIN_WALLET_OPERATION_CREATED");
-  assert.equal(task.billing.ledgerEntryCount, 0, "ADMIN_WALLET_LEDGER_CREATED");
+  assert.ok(task.requestFingerprintPresent&&task.providerTaskBound,"TASK_RECEIPT_INCOMPLETE");
+  assert.equal(cashCents(historyRow.priceCharged),cashCents(task.billing.chargedYuan),"HISTORY_CASH_MISMATCH");
   assert.equal(task.result.stableObjectRetained, true, "STABLE_OBJECT_RECEIPT_MISSING");
   assert.ok(task.result.ownedAsset, "OWNED_DELIVERY_ASSET_MISSING");
 
@@ -378,10 +434,16 @@ async function main() {
   const onlySpec = process.argv.find((value) => value.startsWith("--only="))?.slice("--only=".length) || "";
   const runtimePath = process.argv.find((value) => value.startsWith("--runtime="))?.slice("--runtime=".length) || DEFAULT_RUNTIME_PATH;
   if (!execute) {
-    console.log(JSON.stringify({ mode: "plan", providerCalls: 0, databaseWrites: 0, command: "--execute --confirm-paid-provider-calls" }, null, 2));
+    console.log(JSON.stringify({ mode: "plan", providerCalls: 0, databaseWrites: 0, cashDebits:0,
+      notice:"新任务会产生真实供应商费用，交付成功后按单扣本站现金。历史核验只查原单。",
+      command: "--execute --confirm-paid-provider-calls --confirm-cash-deduction",existing:"--execute --verify-existing-task=<vt_id>" }, null, 2));
     return;
   }
-  assert.equal(confirmed, true, "PAID_PROVIDER_CONFIRMATION_REQUIRED");
+  if(process.argv.some(arg=>arg.startsWith("--verify-existing-task")))assert.match(verifyExistingTaskId,/^vt_[a-f0-9]{40}$/u,"EXISTING_TASK_ID_INVALID");
+  if(!verifyExistingTaskId){
+    assert.equal(confirmed, true, "PAID_PROVIDER_CONFIRMATION_REQUIRED");
+    assert.ok(process.argv.includes("--confirm-cash-deduction"),"REAL_CASH_DEDUCTION_CONFIRMATION_REQUIRED");
+  }
   const runtime = JSON.parse((await readFile(runtimePath, "utf8")).replace(/^\uFEFF/u, "")) as Runtime;
   assert.equal(runtime.localOnly, true, "LOCAL_RUNTIME_REQUIRED");
   assert.equal(runtime.host, "127.0.0.1", "LOCAL_RUNTIME_HOST_REQUIRED");
@@ -435,8 +497,7 @@ async function main() {
     protocol_type: "in.(autodl_comfyui_workflow,dashscope_video_retalk,dashscope_wan_s2v,volcengine_digital_human)",
     order: "sort_order",
   });
-  const modelsResponse = await fetch(`${ORIGIN}/api/video/models?surface=digital-human`, { cache: "no-store", signal: AbortSignal.timeout(20_000) });
-  const publicModels = await responseJson(modelsResponse);
+  const {response:modelsResponse,body:publicModels}=await api(token,"/api/video/models?surface=digital-human",{cache:"no-store"});
   assert.ok(modelsResponse.ok && Array.isArray(publicModels.models), "PUBLIC_DIGITAL_MODEL_CATALOG_UNAVAILABLE");
   const selectedModels = selectedSpecs.map((spec) => {
     const model = rawModels.find((row) => {
@@ -450,7 +511,10 @@ async function main() {
     assert.equal(model.is_hidden, false, `MODEL_HIDDEN:${String(model.name)}`);
     const publicModel = (publicModels.models as JsonRecord[]).find((entry) => String(entry.displayName || "") === String(model.name || ""));
     assert.ok(publicModel?.id, `MODEL_NOT_PUBLICLY_SELECTABLE:${String(model.name)}`);
-    return { spec, model, publicModelId: String(publicModel.id) };
+    const capabilities=asObject(publicModel.capabilities);
+    assert.ok(capabilities.available===true&&capabilities.generationReady!==false,"MODEL_NOT_READY");
+    assert.ok(["per_use","output_second"].includes(String(capabilities.billingUnit)),"UNSUPPORTED_CASH_QUOTE_UNIT");
+    return {spec,model,publicModelId:String(publicModel.id),priceModel:{publicPrice:Number(publicModel.publicPrice),capabilities}};
   });
 
   const assets = await restGet(runtime, "user_files", {
@@ -463,7 +527,7 @@ async function main() {
   const audio = assets.find((row) => row.file_category === "audio" && row.source === "digital-human-input" && Number(asObject(row.meta).duration) >= 3.5 && Number(asObject(row.meta).duration) <= 5);
   const video = assets.find((row) => row.file_category === "video" && Number(asObject(row.meta).duration) >= Number(asObject(audio?.meta).duration) && Number(asObject(row.meta).duration) <= 6);
   const image = assets.find((row) => row.file_category === "image");
-  assert.ok(audio && video && image, "OWNED_MINIMAL_DIGITAL_HUMAN_ASSETS_REQUIRED");
+  assert.ok(audio && selectedModels.every(({spec})=>spec.mode==="video"?video:image), "OWNED_MINIMAL_DIGITAL_HUMAN_ASSETS_REQUIRED");
 
   const balanceBeforeResponse = await api(token, "/api/cash/balance", { cache: "no-store" });
   assert.ok(balanceBeforeResponse.response.ok, "BALANCE_READ_BEFORE_FAILED");
@@ -472,7 +536,14 @@ async function main() {
   const evidenceDir = path.resolve("artifacts", runId);
   await mkdir(evidenceDir, { recursive: true });
   const results: JsonRecord[] = [];
-  for (const { spec, model, publicModelId } of selectedModels) {
+  for (const { spec, model, publicModelId,priceModel } of selectedModels) {
+    const person=spec.mode==="video"?video:image;
+    assert.ok(person,"PERSON_ASSET_MISSING");
+    const plan=planHumanDuration(priceModel.capabilities,spec.mode,Number(asObject(person.meta).duration)||0,Number(asObject(audio.meta).duration),"",Number(audio.file_size));
+    assert.ok(!plan.error&&plan.seconds>0,"DIGITAL_HUMAN_DURATION_UNSUPPORTED");
+    const seconds=humanBillingSeconds(priceModel,plan.seconds);
+    const price=humanQuote(priceModel,spec.resolution,plan.seconds);
+    assert.ok(seconds>0&&Number.isFinite(price)&&price>0,"CASH_QUOTE_UNAVAILABLE");
     const result = await runOne({
       runtime,
       token,
@@ -480,12 +551,12 @@ async function main() {
       rawModel: model,
       publicModelId,
       spec,
-      personAssetId: String(spec.mode === "video" ? video.id : image.id),
+      personAssetId: String(person.id),price,seconds,unit:String(priceModel.capabilities.billingUnit),
       audioAssetId: String(audio.id),
       evidenceDir,
     });
     results.push(result);
-    if (result.state === "submission_unknown") break;
+    if (result.state !== "completed") break;
   }
   const balanceAfterResponse = await api(token, "/api/cash/balance", { cache: "no-store" });
   assert.ok(balanceAfterResponse.response.ok, "BALANCE_READ_AFTER_FAILED");
@@ -497,10 +568,10 @@ async function main() {
     localRuntimeOnly: true,
     localRestOrigin: "http://127.0.0.1:54321",
     siteOrigin: ORIGIN,
-    adminBillingExempt: true,
+    billing:"cash_on_delivery",
     balanceBefore,
     balanceAfter,
-    balanceUnchanged: balanceBefore === balanceAfter,
+    confirmedCashYuan:results.reduce((sum,value)=>sum+cashCents(asObject(asObject(value.task).billing).chargedYuan??0),0)/100,
     requestedModelCount: selectedSpecs.length,
     attemptedModelCount: results.length,
     completedModelCount: results.filter((result) => result.state === "completed").length,
@@ -513,7 +584,7 @@ async function main() {
   console.log(JSON.stringify({
     runId,
     evidence: path.join(evidenceDir, "summary.json"),
-    balanceUnchanged: report.balanceUnchanged,
+    confirmedCashYuan:report.confirmedCashYuan,
     completed: report.completedModelCount,
     attempted: report.attemptedModelCount,
     states: results.map((result) => ({ model: result.model, state: result.state, errorCode: result.errorCode || null })),
@@ -522,10 +593,9 @@ async function main() {
   }, null, 2));
   assert.equal(report.unknownSubmissionCount, 0, "SUBMISSION_UNKNOWN_REQUIRES_MANUAL_RECONCILIATION");
   assert.equal(report.completedModelCount, selectedSpecs.length, "DIGITAL_HUMAN_PROVIDER_ACCEPTANCE_INCOMPLETE");
-  assert.equal(report.balanceUnchanged, true, "ADMIN_BALANCE_CHANGED");
 }
 
-main().catch((error) => {
+if(/^accept-digital-human-providers-local\.(?:ts|[cm]?js)$/u.test(path.basename(process.argv[1]||"")))main().catch((error) => {
   const message = error instanceof Error ? cleanText(error.message, 500) : "UNKNOWN";
   console.error(JSON.stringify({ ok: false, error: message, credentialsPrinted: false, requestReplayCount: 0 }));
   process.exitCode = 1;

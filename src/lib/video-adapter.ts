@@ -1,3 +1,6 @@
+import {videoRejectionCategory, toApisTerminalFailureCode, type VideoRejection} from './video-submission-diagnostics';
+import { gaoruiOmniBody, jimengVideoBody } from "./relay-video-bodies";
+import { jimengTier, JIMENG_TASKS } from "./suanlicheng-jimeng";
 import { createHash } from "node:crypto";
 import { seedanceRelayBody } from "./video-seedance-relay";
 import { gaoruiSeedanceNativeParameters, gaoruiSeedanceNativeBody, isGaoruiSeedanceNativeModel, isGaoruiSeedanceNativePollModel } from "./gaorui-seedance-native-contract";
@@ -6,8 +9,16 @@ import { gaoruiH3NativeBody, isGaoruiH3NativeModel } from "./gaorui-h3-native-co
 import { gaoruiGrokNativeBody, isGaoruiGrokNativeModel } from "./gaorui-grok-native-contract";
 import type { GaoruiTrustedPersonAsset } from "./gaorui-provider-asset-contract";
 import { secureSkillKlingBody } from "./video-secure-skill-kling";
+import {
+  isSecureSkillH3Reference, secureSkillH3ReferenceBody,
+  SECURE_SKILL_H3_REFERENCE_CONTRACT, SECURE_SKILL_H3_REFERENCE_SUBMIT,
+} from "./video-secure-skill-h3-reference";
 import { isSecureSkillNativeVideoModel, secureSkillNativeVideoBody, secureSkillWan3Media } from "./video-secure-skill-native";
-import { doubaoSeedanceTaskBody, isDoubaoSeedanceModel } from "./video-doubao-seedance-relay";
+import {
+  SECURE_SKILL_WAN3_DASHSCOPE_CONTRACT, WAN3_DASHSCOPE_ORIGIN, WAN3_DASHSCOPE_SUBMIT,
+  isSecureSkillWan3Dashscope, secureSkillWan3DashscopeBody,
+} from "./video-secure-skill-wan3-dashscope";
+import { detectDoubaoSeedanceEndpoint, doubaoSeedanceTaskBody, isDirectArkSeedance, validateDoubaoSeedanceParameters } from "./video-doubao-seedance-relay";
 import { parseVideoTokenUsage, type VideoTokenUsage } from "./video-token-billing";
 import { toApisVideoBody, TOAPIS_VIDEO_ENDPOINT } from "./toapis-video-contract";
 import { submitVolcDigitalHuman, pollVolcDigitalHuman } from './volcengine-digital-human';
@@ -119,6 +130,10 @@ export interface VideoGenerateParams {
   commerceReferenceSubmission?: boolean;
   /** 源视频URL（视频编辑模型如omni_flash_abra_edit需要） */
   sourceVideoUrl?: string;
+  /** Verified by the commerce server. Never accept raw seconds from the browser or send them to the provider. */
+  sourceBillingSeconds?: number;
+  /** Explicit Ark video task intent. A source clip alone does not imply permission to edit its duration. */
+  seedanceVideoMode?: "reference" | "edit" | "extend";
   /** Explicitly preserve the full audio by extending VideoRetalk source frames. */
   videoExtension?: boolean;
   /** 参考音频URL（数字人口播、口型同步与多模态视频生成） */
@@ -165,6 +180,7 @@ export interface VideoTaskResult {
   needsProxy?: boolean;
   /** A dispatched request without a reliable acknowledgement must not be resubmitted. */
   submissionOutcome?: "unknown";
+  submissionRejection?: VideoRejection;
   /** Redacted receipt facts for reconciling an unknown upstream submission. */
   submissionReceipt?: VideoSubmissionReceiptEvidence;
 }
@@ -204,6 +220,13 @@ export interface VideoModelConfig {
 
 /** 通用OpenAPI视频协议配置 — 数据驱动，配置即生效 */
 export interface ApiProtocolConfig {
+  adapter_contract?: string;
+  price_cny_per_usd?: number;
+  bills_input_video_seconds?: boolean;
+  max_reference_files?: number;
+  provider_group_id?: number | string;
+  max_reference_videos?: number;
+  provider_channel?: string;
   /** Explicit provider wire family; distinct from acceptance/canary diagnostics. */
   protocol_family?: "seedance_native_content";
   /** Whether this provider group accepts an optional reference video. */
@@ -454,8 +477,36 @@ export function validateVideoParameterContract(
   const plainSeedance = config.protocol_type === "gaorui_video" && ["seedance-2.0", "seedance-2.5"].includes(String(config.model_name));
   const firstFrame = typeof params.imageUrl === "string" && Boolean(params.imageUrl.trim());
   const adaptiveFirstFrame = plainSeedance && config.model_name === "seedance-2.5" && firstFrame && gaoruiVideoCreateContractAdmission(config).ready;
-  const acceptsAdaptive = config.protocol_type === "gaorui_video" && isGaoruiSeedanceNativeModel(config.model_name)
-    && (!plainSeedance || (firstFrame && gaoruiVideoCreateContractAdmission(config).ready));
+  const doubao = config.protocol_type === "secure_skill_doubao_seedance";
+  let ark = false;
+  if (doubao) {
+    try {
+      ark = isDirectArkSeedance(config);
+      if (ark) validateDoubaoSeedanceParameters(config, params);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "方舟视频参数无效";
+      const parameter = /时长/u.test(message) ? "duration" : /画幅/u.test(message) ? "aspectRatio"
+        : /计费档/u.test(message) ? "resolution" : /声音开关/u.test(message) ? "generateAudio"
+        : /负面提示词/u.test(message) ? "negativePrompt" : "mediaInputs";
+      return { status: 422, code: "VIDEO_PARAMETER_UNSUPPORTED_BY_PROTOCOL", parameter, message };
+    }
+  }
+  if (config.api_protocol_config?.adapter_contract === SECURE_SKILL_H3_REFERENCE_CONTRACT) {
+    try { secureSkillH3ReferenceBody(config, params); } catch (error) {
+      const message = error instanceof Error ? error.message : "H3 视频参数无效";
+      const parameter = /时长/u.test(message) ? "duration" : /画幅/u.test(message) ? "aspectRatio"
+        : /分辨率/u.test(message) ? "resolution" : /有声/u.test(message) ? "generateAudio"
+        : /反向提示词/u.test(message) ? "negativePrompt" : "mediaInputs";
+      return { status: 422, code: "VIDEO_PARAMETER_UNSUPPORTED_BY_PROTOCOL", parameter, message };
+    }
+  }
+  const wanDashscope = isSecureSkillWan3Dashscope(config);
+  if (config.api_protocol_config?.adapter_contract === SECURE_SKILL_WAN3_DASHSCOPE_CONTRACT && !wanDashscope)
+    return { status: 422, code: "VIDEO_PARAMETER_UNSUPPORTED_BY_PROTOCOL", parameter: "mediaInputs",
+      message: "万相视频模型与渠道协议不匹配，本次未提交上游" };
+  const acceptsAdaptive = wanDashscope || ark || (doubao && config.model_name === "doubao-seedance-2-5-flash-261115")
+    || (config.protocol_type === "gaorui_video" && isGaoruiSeedanceNativeModel(config.model_name)
+      && (!plainSeedance || (firstFrame && gaoruiVideoCreateContractAdmission(config).ready)));
   if ((adaptiveFirstFrame && params.aspectRatio !== "adaptive") || (params.aspectRatio === "adaptive" && !acceptsAdaptive)) {
     return { status: 422, code: "VIDEO_PARAMETER_UNSUPPORTED_BY_PROTOCOL", parameter: "aspectRatio",
       message: adaptiveFirstFrame ? "当前型号带首帧时须选择跟随首帧比例 adaptive，本次未计费、未提交上游" : "当前输入须选择固定合法画幅，本次未计费、未提交上游",
@@ -1914,6 +1965,7 @@ function videoSubmissionWithoutTask(
     return {
       taskId: "",
       status: "failed",
+      submissionRejection: videoRejectionCategory(resp.status,details),
       error: `${provider}: ${(details || `上游拒绝提交（HTTP ${resp.status}）`).slice(0, 300)}`,
       submissionReceipt,
     };
@@ -2141,9 +2193,10 @@ async function generateGaoruiVideo(config: VideoModelConfig, params: VideoGenera
   const modelName = config.model_name || "grok-imagine-1.0-video";
   const createContract = gaoruiVideoCreateContractAdmission({ ...config, model_name: modelName });
   if (!createContract.ready) throw new Error(`${createContract.code}: ${createContract.message}`);
-  if (isGaoruiH3NativeModel(modelName) || isGaoruiGrokNativeModel(modelName)) {
+  if (isGaoruiH3NativeModel(modelName) || isGaoruiGrokNativeModel(modelName) || modelName === "omni_flash-1.2") {
     const h3 = isGaoruiH3NativeModel(modelName);
-    const body = h3 ? gaoruiH3NativeBody(config, params) : gaoruiGrokNativeBody({ ...config, model_name: modelName }, params);
+    const body = modelName === "omni_flash-1.2" ? gaoruiOmniBody(config, params)
+      : h3 ? gaoruiH3NativeBody(config, params) : gaoruiGrokNativeBody({ ...config, model_name: modelName }, params);
     const acknowledgement = await videoSubmitOnce(submitUrl, {
       method: "POST",
       headers: { Authorization: `Bearer ${config.api_key}`, "Content-Type": "application/json", Accept: "application/json" },
@@ -2153,7 +2206,7 @@ async function generateGaoruiVideo(config: VideoModelConfig, params: VideoGenera
     const { resp, data } = acknowledgement;
     const locationId = resp.headers.get("Location")?.match(/\/videos\/([^/?#]+)/)?.[1];
     const taskId = videoSubmissionTaskId(data.task_id, data.id, locationId);
-    if (!taskId) return videoSubmissionWithoutTask(resp, data, h3 ? "高瑞 H3 提交" : "高瑞 Grok 提交");
+    if (!taskId) return videoSubmissionWithoutTask(resp, data, h3 ? "高瑞 H3 提交" : modelName === "omni_flash-1.2" ? "高瑞 Omni 提交" : "高瑞 Grok 提交");
     const status = safeStr(data.status, "processing").toLowerCase(), progress = safeNum(data.progress, 0);
     return { taskId, status: ["queued", "pending", "submitted"].includes(status) && !progress ? "queued" : "processing", progress };
   }
@@ -2325,7 +2378,7 @@ async function generateGaoruiVideo(config: VideoModelConfig, params: VideoGenera
   if (!taskId) return videoSubmissionWithoutTask(resp, data, "高瑞提交");
 
   const status = safeStr(data.status, "processing").toLowerCase();
-  const rawProgress = safeNum(data.progress, 0);
+  const rawProgress = extractVideoTaskProgress(data);
   const isQueued = (status === "queued" || status === "pending" || status === "submitted") && !rawProgress;
   return { taskId, status: isQueued ? "queued" : "processing", progress: rawProgress };
 }
@@ -2366,14 +2419,18 @@ async function pollGaoruiVideo(config: VideoModelConfig, taskId: string): Promis
       console.warn(`${GR_LOG} 轮询5xx(${resp.status})，保持processing: ${errMsg}`);
       return { taskId, status: "processing", progress: null };
     }
+    if (resp.status === 400 && /task[_ ](?:not[_ ](?:exist|found)|expired)|任务不存在|任务已过期/iu.test(providerMessage)) {
+      return { taskId, status: "failed", error: "任务不存在或已过期" };
+    }
     throw Object.assign(new Error(errMsg), { videoProviderQueryHttpStatus: resp.status });
   }
 
   const data = await safeParseJson(resp);
   const status = safeStr(data.status, "processing").toLowerCase();
 
+  // Gaorui may return a provider alias. Always retain the original authenticated query ID.
   const isNativeSeedance = isGaoruiSeedanceNativePollModel(config.model_name);
-  if (isNativeSeedance && ["expired", "cancelled", "canceled"].includes(status)) {
+  if (["expired", "cancelled", "canceled"].includes(status)) {
     const providerError = data.error && typeof data.error === "object" && !Array.isArray(data.error)
       ? safeStr((data.error as Record<string, unknown>).message) : safeStr(data.error);
     const cancelled = status !== "expired";
@@ -2508,15 +2565,17 @@ async function pollGaoruiVideo(config: VideoModelConfig, taskId: string): Promis
 
 /** New API (openclaw) 连接预检 */
 async function checkNewApiHealth(baseUrl: string, apiKey: string): Promise<{ ok: boolean; latencyMs: number; error?: string }> {
-  const url = baseUrl.replace(/\/+$/, '') + '/v1/videos';
+  const url = baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '') + '/v1/models';
   const start = Date.now();
   try {
     const resp = await fetch(url, {
-      method: 'GET',
+      method: 'GET', redirect: 'error',
       headers: { 'Authorization': `Bearer ${apiKey}`, 'Accept': 'application/json' },
       signal: AbortSignal.timeout(5_000),
     });
-    return { ok: resp.status < 500, latencyMs: Date.now() - start };
+    const directory = resp.ok ? await resp.json().catch(() => null) : null;
+    const ok = resp.ok && Array.isArray(directory?.data);
+    return { ok, latencyMs: Date.now() - start, ...(!ok ? { error: "无法读取上游模型目录（HTTP " + resp.status + "）" } : {}) };
   } catch (e: unknown) {
     return { ok: false, latencyMs: Date.now() - start, error: (e as Error).message };
   }
@@ -2526,7 +2585,8 @@ async function checkNewApiHealth(baseUrl: string, apiKey: string): Promise<{ ok:
 async function generateNewApiVideo(config: VideoModelConfig, params: VideoGenerateParams): Promise<VideoTaskResult> {
   const baseUrl = config.api_endpoint.replace(/\/+$/, '').replace(/\/v1\/?$/, '');
   const apiKey = config.api_key || '';
-  const submitUrl = baseUrl + '/v1/videos';
+  const jimeng = jimengTier(config.api_endpoint, config.model_name);
+  const submitUrl = baseUrl + (jimeng ? JIMENG_TASKS : '/v1/videos');
   const proto = config.api_protocol_config || {};
   const requestFormat = proto.request_format || "json";
   const durationSec = params.duration || config.duration_seconds;
@@ -2538,7 +2598,10 @@ async function generateNewApiVideo(config: VideoModelConfig, params: VideoGenera
   if (/^[A-Za-z0-9._:-]{8,240}$/u.test(idempotencyKey)) headers["Idempotency-Key"] = idempotencyKey;
 
   let requestBody: BodyInit;
-  if (requestFormat === "multipart") {
+  if (jimeng) {
+    headers["Content-Type"] = "application/json";
+    requestBody = JSON.stringify(jimengVideoBody(config, params));
+  } else if (requestFormat === "multipart") {
     const form = new FormData();
     form.set("model", String(config.model_name || ""));
     form.set("prompt", params.prompt);
@@ -2614,7 +2677,7 @@ async function generateNewApiVideo(config: VideoModelConfig, params: VideoGenera
   // One provider POST only: a lost acknowledgement is not a confirmed failure.
   try {
     const response = await fetch(submitUrl, {
-      method: "POST", headers,
+      method: "POST", headers, redirect: "error",
       body: requestBody, signal: AbortSignal.timeout(30_000),
     });
     let data: Record<string, unknown>;
@@ -2631,7 +2694,7 @@ async function generateNewApiVideo(config: VideoModelConfig, params: VideoGenera
       return { taskId: "", status: "failed", error: String(data.message || detail.message || `上游拒绝提交（HTTP ${response.status}）`) };
     }
     const nested = data.data && typeof data.data === "object" ? data.data as Record<string, unknown> : {};
-    const taskId = safeStr(data.id) || safeStr(data.task_id) || safeStr(nested.id);
+    const taskId = videoSubmissionTaskId(data.id, data.task_id, nested.id, nested.task_id);
     return taskId ? { taskId, status: "queued", progress: null } : videoSubmissionUnknown();
   } catch { return videoSubmissionUnknown(); }
 }
@@ -2640,13 +2703,14 @@ async function generateNewApiVideo(config: VideoModelConfig, params: VideoGenera
 async function pollNewApiVideo(config: VideoModelConfig, taskId: string): Promise<VideoTaskResult> {
   const baseUrl = config.api_endpoint.replace(/\/+$/, '').replace(/\/v1\/?$/, '');
   const apiKey = config.api_key || '';
-  const pollUrl = `${baseUrl}/v1/videos/${encodeURIComponent(taskId)}`;
+  const jimeng = jimengTier(config.api_endpoint, config.model_name);
+  const pollUrl = baseUrl + (jimeng ? JIMENG_TASKS : "/v1/videos") + "/" + encodeURIComponent(taskId);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30_000);
 
   try {
     const resp = await fetch(pollUrl, {
-      method: 'GET',
+      method: 'GET', redirect: 'error',
       headers: { 'Authorization': `Bearer ${apiKey}`, 'Accept': 'application/json' },
       signal: controller.signal,
     });
@@ -2691,11 +2755,41 @@ async function pollNewApiVideo(config: VideoModelConfig, taskId: string): Promis
       };
     }
 
-    // 进度
-    const progress = safeNum((data as Record<string, unknown>).progress, null);
+    const receiptId = videoSubmissionTaskId(data.id, data.task_id);
+    // LConAI Seedance can expose the engine's cgt ID after accepting a task_ ID.
+    // Never copy the mismatched response URL. Verify media for our original
+    // receipt via the authenticated, same-origin content resource instead.
+    if (resp.ok && baseUrl === "https://n.lconai.com"
+      && /^seedance[-.]/i.test(String(config.model_name))
+      && /^task_[a-z0-9]{32}$/i.test(taskId)
+      && /^cgt-\d{14}-[a-z0-9]{5}$/i.test(String(receiptId))
+      && (!data.task_id || data.task_id === taskId)
+      && rawStatus === "completed" && data.object === "video"
+      && (data.metadata as { volc?: { provider_status?: string } } | undefined)?.volc?.provider_status === "completed") {
+      const contentUrl = pollUrl + "/content";
+      const proof = await fetch(contentUrl, {
+        method: "GET", redirect: "error", signal: controller.signal,
+        headers: { Authorization: "Bearer " + apiKey, Range: "bytes=0-31", Accept: "video/mp4" },
+      });
+      const total = Number(/^bytes 0-31\/(\d+)$/i.exec(proof.headers.get("content-range") || "")?.[1]);
+      if (proof.status === 206 && total > 32 && total <= 512 * 1024 * 1024
+        && proof.headers.get("content-length") === "32"
+        && proof.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "video/mp4") {
+        const prefix = new Uint8Array(await proof.arrayBuffer());
+        if (prefix.length === 32 && String.fromCharCode(...prefix.subarray(4, 8)) === "ftyp") {
+          return { taskId, status: "success", progress: 100, videoUrl: contentUrl, needsProxy: true };
+        }
+      } else await proof.body?.cancel().catch(() => undefined);
+    }
+    if (!resp.ok || (receiptId && receiptId !== taskId)) {
+      return { taskId, status: "processing", progress: null,
+        error: !resp.ok ? "视频状态查询暂时异常" : "VIDEO_TASK_RECEIPT_ID_MISMATCH" };
+    }
+    const progress = extractVideoTaskProgress(data);
 
-    // 视频URL提取（优先顶层 video_url，兼容 url / output.video_url / metadata.video_url）
-    let videoUrl = safeStr((data as Record<string, unknown>).video_url);
+    // Native Seedance returns content.video_url. Older relays return a top-level URL.
+    let videoUrl = (jimeng && data.content && typeof data.content === "object"
+      ? safeStr((data.content as Record<string, unknown>).video_url) : "") || safeStr(data.video_url);
     if (!videoUrl) {
       videoUrl = safeStr((data as Record<string, unknown>).url);
     }
@@ -2728,6 +2822,7 @@ async function pollNewApiVideo(config: VideoModelConfig, taskId: string): Promis
 
     // 状态映射——严格与上游同步
     if (['completed', 'succeeded', 'success'].includes(rawStatus)) {
+      if (!videoUrl) return { taskId, status: "processing", progress: null };
       // 标记是否需要代理播放：/content 端点需要 API key 认证，浏览器无法直接播放
       const needsProxy = !!videoUrl && videoUrl.includes("/v1/videos/") && videoUrl.endsWith("/content");
       return {
@@ -2739,7 +2834,7 @@ async function pollNewApiVideo(config: VideoModelConfig, taskId: string): Promis
       };
     }
 
-    if (['failed', 'error', 'failure', 'cancelled', 'canceled', 'terminated'].includes(rawStatus)) {
+    if (['failed', 'error', 'failure', 'cancelled', 'canceled', 'terminated', 'expired'].includes(rawStatus)) {
       return {
         taskId,
         status: 'failed',
@@ -2749,10 +2844,10 @@ async function pollNewApiVideo(config: VideoModelConfig, taskId: string): Promis
       };
     }
 
-    // queued / in_progress / processing 等 → 继续等待
+    // A queued status is separate from an upstream render percentage.
     return {
       taskId,
-      status: 'processing',
+      status: ['queued', 'pending', 'submitted'].includes(rawStatus) ? 'queued' : 'processing',
       progress,
       videoUrl: '',
     };
@@ -3052,14 +3147,7 @@ async function pollYunwuVideo(config: VideoModelConfig, taskId: string): Promise
 
 
   // 读取上游返回的 progress（防御性校验）
-  let progress: number | null = null;
-  const rawProgress = yunwuExtract(data, "progress");
-  progress = safeNum(rawProgress, -1) ?? -1;
-  if (progress >= 0) {
-    progress = Math.min(progress / 100, 1); // 归一化到 0~1，防超界
-  } else {
-    progress = null;
-  }
+  const progress = extractVideoTaskProgress({ progress: yunwuExtract(data, "progress") });
 
   return {
     taskId,
@@ -3119,7 +3207,7 @@ export function extractVideoTaskProgress(data: Record<string, unknown>): number 
   for (const path of paths) {
     const raw = secureSkillGet(data, path);
     const normalized = typeof raw === "string" ? raw.trim().replace(/%$/u, "") : raw;
-    if (normalized === "" || normalized === null || normalized === undefined) continue;
+    if (normalized === "" || (typeof normalized !== "number" && typeof normalized !== "string")) continue;
     const value = Number(normalized);
     if (Number.isFinite(value) && value >= 0 && value <= 100) return value;
   }
@@ -3147,7 +3235,7 @@ function secureSkillVideoUrl(data: Record<string, unknown>): string {
 
 async function generateSecureSkillGrokVideo(config: VideoModelConfig, params: VideoGenerateParams): Promise<VideoTaskResult> {
   const modelName = config.model_name || config.id || config.name;
-  const referenceImage = params.imageUrl || params.referenceImageUrl || "";
+  const referenceImage = params.imageUrl || params.referenceImageUrl || params.imageUrls?.[0] || "";
   const h3Images = uniquePublicUrls([
     params.imageUrl,
     params.referenceImageUrl,
@@ -3388,25 +3476,48 @@ async function generateSecureSkillSeedance(config: VideoModelConfig, params: Vid
   return { taskId, status: secureSkillStatus(String(data.status || "queued")), videoUrl: secureSkillVideoUrl(data) || undefined, progress: extractVideoTaskProgress(data) };
 }
 
+function h3Diagnostic(value: unknown): string {
+  return sanitizeVideoProviderDiagnostic(value).replace(/https?:\/\/[^\s"'<>]+/giu, "[url-redacted]");
+}
+
+// A request trace is not a video task. Only accept the two task identifiers.
+function h3ReceiptId(data: Record<string, unknown>): string {
+  for (const { record } of secureSkillReceiptRecords(data)) {
+    if (record.task_id != null || record.id != null) return secureSkillReceiptTaskId(record.task_id ?? record.id);
+  }
+  return "";
+}
+
 async function generateSecureSkillVideo(config: VideoModelConfig, params: VideoGenerateParams): Promise<VideoTaskResult> {
-  if (!isSecureSkillNativeVideoModel(config.model_name)) return generateSecureSkillGrokVideo(config, params);
-  const body = secureSkillNativeVideoBody(config, params);
+  const h3 = isSecureSkillH3Reference(config);
+  if (!h3 && !isSecureSkillNativeVideoModel(config.model_name)) return generateSecureSkillGrokVideo(config, params);
+  const body = h3 ? secureSkillH3ReferenceBody(config, params) : secureSkillNativeVideoBody(config, params);
   const providerRequestKey = secureSkillProviderRequestKey(params);
-  const submitUrl = buildOpenAIEndpoint(config.api_endpoint, "videos");
+  const submitUrl = h3 ? SECURE_SKILL_H3_REFERENCE_SUBMIT : buildOpenAIEndpoint(config.api_endpoint, "videos");
   const acknowledgement = await videoSubmitOnce(submitUrl, {
     method: "POST",
-    headers: { Authorization: `Bearer ${config.api_key}`, "Content-Type": "application/json", Accept: "application/json" },
+    ...(h3 ? { redirect: "error" as const } : {}),
+    headers: { Authorization: `Bearer ${config.api_key}`, "Content-Type": "application/json", Accept: "application/json",
+      ...(h3 ? secureSkillIdempotencyHeaders(providerRequestKey) : {}) },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(180_000),
   });
   const receipt = secureSkillSubmissionReceipt(submitUrl, providerRequestKey, acknowledgement || undefined);
   if (!acknowledgement) return videoSubmissionUnknown(receipt);
   const { resp, data } = acknowledgement;
-  const taskId = secureSkillTaskIdFromBody(data)
+  const taskId = h3 ? h3ReceiptId(data) : secureSkillTaskIdFromBody(data)
     || secureSkillTaskIdFromLocation(resp.headers.get("Location"), submitUrl, ["videos"]);
-  if (!taskId) return videoSubmissionWithoutTask(resp, data, "Secure Skill native video API", receipt);
-  const videoUrl = secureSkillVideoUrl(data);
+  if (!taskId) {
+    if (h3 && (resp.status === 408 || resp.status === 502)) return videoSubmissionUnknown(receipt);
+    const result = videoSubmissionWithoutTask(resp, data, "Secure Skill native video API", receipt);
+    return h3 && result.error ? { ...result, error: h3Diagnostic(result.error) } : result;
+  }
   const status = secureSkillStatus(String(data.status || secureSkillGet(data, "data.status") || "queued"));
+  if (h3 && status === "failed") {
+    const reason = secureSkillGet(data, "error.message") || data.error || data.message || "H3 视频生成失败";
+    return { taskId, status, error: h3Diagnostic(reason) };
+  }
+  const videoUrl = h3 && status !== "success" ? "" : secureSkillVideoUrl(data);
   return { taskId, status: status === "success" && !videoUrl ? "processing" : status, videoUrl: videoUrl || undefined, progress: extractVideoTaskProgress(data) };
 }
 
@@ -3415,12 +3526,14 @@ async function generateSecureSkillDoubaoSeedance(
   params: VideoGenerateParams,
 ): Promise<VideoTaskResult> {
   const body = doubaoSeedanceTaskBody(config, params);
+  const direct = isDirectArkSeedance(config);
   const providerRequestKey = secureSkillProviderRequestKey(params);
   const submitUrl = buildApiRootEndpoint(config.api_endpoint, "/api/v3/contents/generations/tasks");
   const acknowledgement = await videoSubmitOnce(
     submitUrl,
     {
       method: "POST",
+      ...(direct ? { redirect: "error" as const } : {}),
       headers: {
         Authorization: `Bearer ${config.api_key}`,
         "Content-Type": "application/json",
@@ -3452,6 +3565,7 @@ async function pollSecureSkillDoubaoSeedance(
   config: VideoModelConfig,
   taskId: string,
 ): Promise<VideoTaskResult> {
+  const direct = isDirectArkSeedance(config);
   const resp = await fetch(
     buildApiRootEndpoint(
       config.api_endpoint,
@@ -3459,6 +3573,7 @@ async function pollSecureSkillDoubaoSeedance(
     ),
     {
       method: "GET",
+      ...(direct ? { redirect: "error" as const } : {}),
       headers: { Authorization: `Bearer ${config.api_key}`, Accept: "application/json" },
       signal: AbortSignal.timeout(30_000),
     },
@@ -3503,16 +3618,22 @@ async function pollSecureSkillDoubaoSeedance(
 }
 
 async function pollSecureSkillGrokVideo(config: VideoModelConfig, taskId: string): Promise<VideoTaskResult> {
-  const pollUrl = buildOpenAIEndpoint(config.api_endpoint, `videos/${encodeURIComponent(taskId)}`);
+  const h3 = isSecureSkillH3Reference(config);
+  if (h3 && (!taskId || secureSkillReceiptTaskId(taskId) !== taskId)) throw Error("H3_TASK_ID_INVALID");
+  const pollUrl = h3 ? SECURE_SKILL_H3_REFERENCE_SUBMIT + "/" + encodeURIComponent(taskId)
+    : buildOpenAIEndpoint(config.api_endpoint, `videos/${encodeURIComponent(taskId)}`);
   const resp = await fetch(pollUrl, {
     method: "GET",
+    ...(h3 ? { redirect: "error" as const } : {}),
     headers: { "Authorization": `Bearer ${config.api_key}` },
     signal: AbortSignal.timeout(30_000),
   });
 
   const data = await resp.json().catch(async () => ({ error: await resp.text().catch(() => "") })) as Record<string, unknown>;
+  if (h3 && (!data || typeof data !== "object" || Array.isArray(data)))
+    return { taskId, status: "processing", progress: null, error: "VIDEO_TASK_RECEIPT_UNREADABLE" };
   if (!resp.ok) {
-    if (resp.status >= 500 || resp.status === 429) {
+    if (resp.status >= 500 || resp.status === 429 || (h3 && resp.status === 408)) {
       return {
         taskId,
         status: "processing",
@@ -3523,7 +3644,7 @@ async function pollSecureSkillGrokVideo(config: VideoModelConfig, taskId: string
     const message = typeof data.error === "string"
       ? data.error
       : (data.error as Record<string, unknown> | undefined)?.message || data.message || JSON.stringify(data).slice(0, 300);
-    return { taskId, status: "failed", error: String(message).slice(0, 300) };
+    return { taskId, status: "failed", error: (h3 ? h3Diagnostic(message) : String(message)).slice(0, 300) };
   }
 
   const status = secureSkillStatus(String(data.status || secureSkillGet(data, "data.status") || "processing"));
@@ -3532,7 +3653,10 @@ async function pollSecureSkillGrokVideo(config: VideoModelConfig, taskId: string
     const receiptId = secureSkillTaskIdFromBody(data);
     if (receiptId && receiptId !== taskId) return { taskId, status: "processing", progress: null, error: "VIDEO_TASK_RECEIPT_ID_MISMATCH" };
   }
-  const videoUrl = secureSkillVideoUrl(data);
+  if (h3 && secureSkillReceiptRecords(data).some(({ record }) =>
+    (record.task_id != null || record.id != null) && secureSkillReceiptTaskId(record.task_id ?? record.id) !== taskId))
+    return { taskId, status: "processing", progress: null, error: "VIDEO_TASK_RECEIPT_ID_MISMATCH" };
+  const videoUrl = h3 && status !== "success" ? "" : secureSkillVideoUrl(data);
   const error = typeof data.error === "string"
     ? data.error
     : (data.error as Record<string, unknown> | undefined)?.message;
@@ -3545,7 +3669,7 @@ async function pollSecureSkillGrokVideo(config: VideoModelConfig, taskId: string
     taskId,
     status,
     videoUrl: videoUrl || undefined,
-    error: status === "failed" ? String(error || data.message || "Video generation failed") : undefined,
+    error: status === "failed" ? (h3 ? h3Diagnostic : String)(error || data.message || "Video generation failed") : undefined,
     progress: extractVideoTaskProgress(data),
   };
 }
@@ -3576,8 +3700,10 @@ async function generateSecureSkillFlowJob(config: VideoModelConfig, params: Vide
   const modelName = config.model_name || config.id || config.name;
   const isOmniEdit = /omni_video_edit/i.test(modelName);
   const isOmni = /^omni$/i.test(modelName);
-  const isVeo = /^veo_3_1_/i.test(modelName);
-  const isVeoText = /^veo_3_1_t2v_/i.test(modelName);
+  const isOmniFlash = /^omni-1\.2-flash$/i.test(modelName);
+  const isVeoQuality = /^veo_(?:fast|lite|quan)$/i.test(modelName);
+  const isVeo = /^veo_3_1_/i.test(modelName) || isVeoQuality;
+  const isVeoText = /^veo_3_1_t2v(?:_|$)/i.test(modelName);
   const isVeoInterpolation = /^veo_3_1_interpolation_/i.test(modelName);
   const isVeoImage = /^veo_3_1_i2v_/i.test(modelName);
   const isVeoReference = /^veo_3_1_r2v(?:_|$)/i.test(modelName);
@@ -3596,13 +3722,17 @@ async function generateSecureSkillFlowJob(config: VideoModelConfig, params: Vide
     };
   }
 
+  const aspectRatio = params.aspectRatio || "16:9";
+  const protocolConfig = config.api_protocol_config || {};
+  const maxReferences = Math.max(1, Math.min(7, Number(protocolConfig.max_reference_images) || 5));
   let referenceImages = uniquePublicUrls([
     params.imageUrl,
     params.referenceImageUrl,
     params.lastFrameUrl,
     ...(params.imageUrls || []),
-  ], Math.max(1, Math.min(5, Number(config.api_protocol_config?.max_reference_images) || 5)));
-  if (isVeoInterpolation) {
+  ], maxReferences);
+  const orderedFrames = isVeoInterpolation || Boolean(params.lastFrameUrl && (isVeoQuality || isVeoImage));
+  if (orderedFrames) {
     // First and last frames are positional inputs. The same image in both slots
     // is valid (for a loop), and unrelated references cannot fill a missing slot.
     referenceImages = [
@@ -3611,12 +3741,12 @@ async function generateSecureSkillFlowJob(config: VideoModelConfig, params: Vide
     ];
   }
   if (isVeoText) referenceImages = [];
-  const minimumImages = isVeoInterpolation ? 2 : (isVeoImage || isVeoReference ? 1 : 0);
+  const minimumImages = orderedFrames ? 2 : (isVeoImage || isVeoReference ? 1 : 0);
   if (referenceImages.length < minimumImages) {
     return {
       taskId: "",
       status: "failed",
-      error: isVeoInterpolation
+      error: orderedFrames
         ? "当前 VEO 首尾帧模型需要首帧和尾帧两张图片。"
         : "当前 VEO 图生/参考图模型至少需要一张参考图。",
     };
@@ -3635,16 +3765,20 @@ async function generateSecureSkillFlowJob(config: VideoModelConfig, params: Vide
 
   if (params.sourceVideoUrl) {
     body.video_url = params.sourceVideoUrl;
-  } else if (isOmni || isVeo) {
+  } else if (isOmni || isOmniFlash || isVeo) {
+    const tier = params.resolutionTier?.toLowerCase();
+    const omniGeneration = isOmni || isOmniFlash;
     body.generationConfig = {
       videoConfig: {
-        aspectRatio: params.aspectRatio || "16:9",
-        // VEO has a fixed duration; the channel still requires its selected ratio.
-        ...(isOmni ? { duration: params.duration || config.duration_seconds || 8 } : {}),
+        aspectRatio,
+        // Veo jobs have fixed duration. Omni generations require the selected seconds.
+        ...(omniGeneration ? { duration: params.duration || config.duration_seconds || 8 } : {}),
+        ...(omniGeneration && tier ? { resolution: tier } : {}),
       },
     };
+    if (isVeo) body.resolution = isVeoQuality && tier ? tier : "720p";
+    if (orderedFrames && !isVeoInterpolation) body.mode = "image";
   }
-  if (isVeo) body.resolution = "720p";
 
   const providerRequestKey = secureSkillProviderRequestKey(params);
   const submitUrl = buildOpenAIEndpoint(config.api_endpoint, "jobs");
@@ -3724,7 +3858,7 @@ function secureSkillWan3Resolution(value?: string): "480P" | "720P" | "1080P" {
   throw new Error("WAN3_RESOLUTION_UNSUPPORTED");
 }
 
-async function generateSecureSkillWan3Video(config: VideoModelConfig, params: VideoGenerateParams): Promise<VideoTaskResult> {
+function secureSkillWan3StandardBody(config: VideoModelConfig, params: VideoGenerateParams) {
   const modelName = config.model_name || config.id || config.name;
   const media = secureSkillWan3Media(config, params);
   const duration = exactNativeIntegerDuration(config, params);
@@ -3743,17 +3877,24 @@ async function generateSecureSkillWan3Video(config: VideoModelConfig, params: Vi
     prompt_extend: false,
   };
   if (media.length > 0) body.media = media;
+  return body;
+}
 
+async function generateSecureSkillWan3Video(config: VideoModelConfig, params: VideoGenerateParams): Promise<VideoTaskResult> {
+  const dashscope = isSecureSkillWan3Dashscope(config);
+  const body = dashscope ? secureSkillWan3DashscopeBody(config, params) : secureSkillWan3StandardBody(config, params);
   const providerRequestKey = secureSkillProviderRequestKey(params);
   const headers: Record<string, string> = {
     "Authorization": `Bearer ${config.api_key}`,
     "Content-Type": "application/json",
     "Accept": "application/json",
     ...secureSkillIdempotencyHeaders(providerRequestKey, true),
+    ...(dashscope ? { "X-DashScope-Async": "enable" } : {}),
   };
-  const submitUrl = buildOpenAIEndpoint(config.api_endpoint, "videos/generations");
+  const submitUrl = dashscope ? WAN3_DASHSCOPE_SUBMIT : buildOpenAIEndpoint(config.api_endpoint, "videos/generations");
   const acknowledgement = await videoSubmitOnce(submitUrl, {
     method: "POST",
+    ...(dashscope ? { redirect: "error" as const } : {}),
     headers,
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(180_000),
@@ -3763,9 +3904,17 @@ async function generateSecureSkillWan3Video(config: VideoModelConfig, params: Vi
   }
   const { resp, data } = acknowledgement;
   const submissionReceipt = secureSkillSubmissionReceipt(submitUrl, providerRequestKey, acknowledgement);
-  const taskId = secureSkillTaskIdFromBody(data)
-    || secureSkillTaskIdFromLocation(resp.headers.get("Location"), submitUrl, ["tasks", "videos"]);
+  // A DashScope request_id or Location alone never identifies an accepted task.
+  const taskId = dashscope ? secureSkillReceiptTaskId(secureSkillGet(data, "output.task_id"))
+    : secureSkillTaskIdFromBody(data)
+      || secureSkillTaskIdFromLocation(resp.headers.get("Location"), submitUrl, ["tasks", "videos"]);
   if (!taskId) return videoSubmissionWithoutTask(resp, data, "Secure Skill Wan3 API", submissionReceipt);
+  if (dashscope) {
+    const status = secureSkillStatus(String(secureSkillGet(data, "output.task_status") || "PENDING"));
+    // The shared status endpoint provides the deliverable, even for a fast completion.
+    return { taskId, status: status === "success" ? "processing" : status,
+      ...(status === "failed" ? { error: "Wan3 video generation failed" } : {}) };
+  }
   return {
     taskId,
     status: secureSkillStatus(String(data.status || secureSkillGet(data, "data.status") || "queued")),
@@ -3775,14 +3924,18 @@ async function generateSecureSkillWan3Video(config: VideoModelConfig, params: Vi
 }
 
 async function pollSecureSkillWan3Video(config: VideoModelConfig, taskId: string): Promise<VideoTaskResult> {
-  const resp = await fetch(buildOpenAIEndpoint(config.api_endpoint, `videos/tasks/${encodeURIComponent(taskId)}`), {
+  const dashscope = isSecureSkillWan3Dashscope(config);
+  if (dashscope && (!taskId || secureSkillReceiptTaskId(taskId) !== taskId)) throw Error("WAN3_TASK_ID_INVALID");
+  const pollPath = `videos/tasks/${encodeURIComponent(taskId)}`;
+  const resp = await fetch(dashscope ? WAN3_DASHSCOPE_ORIGIN + "/v1/" + pollPath : buildOpenAIEndpoint(config.api_endpoint, pollPath), {
     method: "GET",
+    ...(dashscope ? { redirect: "error" as const } : {}),
     headers: { "Authorization": `Bearer ${config.api_key}`, "Accept": "application/json" },
     signal: AbortSignal.timeout(30_000),
   });
   const data = await resp.json().catch(async () => ({ error: await resp.text().catch(() => "") })) as Record<string, unknown>;
   if (!resp.ok) {
-    if (resp.status >= 500 || resp.status === 429) {
+    if (resp.status >= 500 || resp.status === 429 || (dashscope && resp.status === 408)) {
       return { taskId, status: "processing", progress: null, error: `Wan3 状态接口暂时异常（HTTP ${resp.status}），正在重试` };
     }
     const message = typeof data.error === "string"
@@ -3790,9 +3943,16 @@ async function pollSecureSkillWan3Video(config: VideoModelConfig, taskId: string
       : (data.error as Record<string, unknown> | undefined)?.message || data.message || JSON.stringify(data).slice(0, 300);
     return { taskId, status: "failed", error: String(message).slice(0, 300) };
   }
-  const status = secureSkillStatus(String(data.status || secureSkillGet(data, "data.status") || "processing"));
-  const videoUrl = secureSkillVideoUrl(data)
-    || String(data.download_url || secureSkillGet(data, "data.download_url") || "");
+  if (dashscope && (!data || typeof data !== "object" || Array.isArray(data))) {
+    return { taskId, status: "processing", progress: null, error: "VIDEO_TASK_RECEIPT_UNREADABLE" };
+  }
+  if (dashscope && [data.task_id, data.id].some(value => value != null && secureSkillReceiptTaskId(value) !== taskId)) {
+    return { taskId, status: "processing", progress: null, error: "VIDEO_TASK_RECEIPT_ID_MISMATCH" };
+  }
+  const status = secureSkillStatus(String(data.status || (!dashscope && secureSkillGet(data, "data.status")) || "processing"));
+  const videoUrl = dashscope
+    ? (status === "success" ? [data.video_url, data.url, data.download_url].find((value): value is string => typeof value === "string" && !!value.trim()) : undefined)
+    : secureSkillVideoUrl(data) || String(data.download_url || secureSkillGet(data, "data.download_url") || "");
   const error = typeof data.error === "string"
     ? data.error
     : (data.error as Record<string, unknown> | undefined)?.message || data.message;
@@ -3813,8 +3973,9 @@ export function autoDetectProtocol(apiEndpoint: string, modelName?: string): str
   if (url.includes("autodl.art") && (url.includes("comfyui") || model.includes("minimax_h3") || model.includes("minimax-h3"))) {
     return AUTODL_COMFYUI_WORKFLOW_PROTOCOL;
   }
+  if (jimengTier(apiEndpoint, modelName)) return "newapi_video";
   if (url.includes("pro.nat6.net")) return "suanlicheng_video";
-  try { if (new URL(apiEndpoint).hostname === "token.secure-skill.com" && isDoubaoSeedanceModel(model)) return "secure_skill_doubao_seedance"; } catch {}
+  if (detectDoubaoSeedanceEndpoint(apiEndpoint, model)) return "secure_skill_doubao_seedance";
   try { if (new URL(apiEndpoint).hostname === "token.secure-skill.com" && model === "seedance-2.5") return "secure_skill_seedance_video"; } catch {}
   try { if (new URL(apiEndpoint).hostname === "token.secure-skill.com" && model === "kling-video-v4") return "secure_skill_kling_video"; } catch {}
 
@@ -4396,7 +4557,14 @@ async function pollDashscopeWanS2v(
     if (!videoUrl) {
       return { taskId, status: "failed", error: "DashScope 任务成功但未返回视频 URL" };
     }
-    return { taskId, status: "success", videoUrl, progress: 100 };
+    // DashScope sometimes returns signed OSS links with an HTTP scheme.
+    // Preserve the signed path/query byte for byte and only upgrade its OSS buckets.
+    const dashscopeOssResultUrl =
+      new URL(config.api_endpoint).origin === "https://dashscope.aliyuncs.com" &&
+      /^http:\/\/[a-z0-9-]+\.oss-cn-[a-z0-9-]+\.aliyuncs\.com\//i.test(videoUrl)
+        ? videoUrl.replace(/^http:/i, "https:")
+        : videoUrl;
+    return { taskId, status: "success", videoUrl: dashscopeOssResultUrl, progress: 100 };
   }
   if (status === "CANCELED" || status === "CANCELLED") {
     return {
@@ -4419,8 +4587,14 @@ async function pollDashscopeWanS2v(
 /** The submission handlers are also the public catalog's protocol authority. */
 function toApisResult(config: VideoModelConfig, taskId: string, data: Record<string, unknown>): VideoTaskResult {
   const status = String(data.status || '');
-  if (data.id !== taskId || data.model !== config.model_name) return { taskId, status: 'processing', error: 'ToAPIs 回执身份尚未核实' };
-  if (status === 'failed' || status === 'cancelled') return { taskId, status: 'failed', error: String(extractByPath(data, 'error.message') || 'ToAPIs 任务失败').slice(0, 300) };
+  if (!taskId || !config.model_name || data.id !== taskId || data.model !== config.model_name) {
+    return { taskId, status: 'processing', error: 'VIDEO_PROVIDER_POLL_UNCONFIRMED' };
+  }
+  if (status === 'failed' || status === 'cancelled') {
+    // A contradictory result is not evidence of a failure. Keep the original order open.
+    if (extractByPath(data, 'result.data.0.url')) return { taskId, status: 'processing', error: 'VIDEO_PROVIDER_POLL_UNCONFIRMED' };
+    return { taskId, status: 'failed', error: status === 'failed' ? toApisTerminalFailureCode(data.error) : 'VIDEO_PROVIDER_FAILED' };
+  }
   if (status === 'completed') {
     const url = extractByPath(data, 'result.data.0.url');
     if (typeof url === 'string' && url.startsWith('https://')) return { taskId, status: 'success', videoUrl: url, usage: parseVideoTokenUsage(data) };
@@ -4501,6 +4675,7 @@ async function submitVideoTaskWithProtocol(config: VideoModelConfig, params: Vid
   // 当用户只上传“参考图”而没有上传“首帧”时，如果该模型支持图片输入，
   // 则把参考图提升为真正的图片输入，避免部分协议忽略 referenceImageUrl 导致上游实际拿不到图。
   if (config.protocol_type !== "secure_skill_seedance_video" && config.protocol_type !== "toapis_video"
+    && config.protocol_type !== "secure_skill_doubao_seedance" && !isSecureSkillWan3Dashscope(config) && !isSecureSkillH3Reference(config)
     && !(config.protocol_type === "gaorui_video" && (isGaoruiSeedanceNativeModel(config.model_name) || isGaoruiH3NativeModel(config.model_name) || isGaoruiGrokNativeModel(config.model_name)))
     && !normalizedParams.imageUrl && normalizedParams.referenceImageUrl && config.supports_image_input) {
     normalizedParams = {
@@ -4526,6 +4701,10 @@ async function submitVideoTaskWithProtocol(config: VideoModelConfig, params: Vid
 const TERMINAL_EXPIRED_PROVIDER_PATTERN = /(?:task|job|任务|作业)[^。]{0,12}(?:not[_\s-]?found|不存在|过期|已失效)|(?:not[_\s-]?found|expired|gone|unknown[_\s-]?task)/iu;
 
 export async function pollVideoTask(config: VideoModelConfig, taskId: string, contentUrl?: string): Promise<VideoTaskResult> {
+  if (config.api_protocol_config?.adapter_contract === SECURE_SKILL_WAN3_DASHSCOPE_CONTRACT && !isSecureSkillWan3Dashscope(config))
+    throw Error("WAN3_DASHSCOPE_CONTRACT_MISMATCH");
+  if (config.api_protocol_config?.adapter_contract === SECURE_SKILL_H3_REFERENCE_CONTRACT && !isSecureSkillH3Reference(config))
+    throw Error("H3_REFERENCE_CONTRACT_MISMATCH");
   const result = await pollVideoTaskWithProtocol(config, taskId, contentUrl);
   if (result.status !== "processing" && result.status !== "queued") return result;
   const diagnostic = String(result.error || "");

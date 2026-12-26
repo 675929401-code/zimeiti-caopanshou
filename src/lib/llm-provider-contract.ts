@@ -1,6 +1,9 @@
 export type LlmRequestProtocol = "openai_chat" | "anthropic_messages";
 export type LlmAuthScheme = "bearer" | "x-api-key";
-export type LlmThinkingStrategy = "provider_default" | "adaptive_low";
+export type LlmThinkingStrategy = "provider_default" | "adaptive_low" | "adaptive_summarized" | "thinking_type" | "reasoning_effort";
+export const LLM_REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type LlmReasoningEffort = (typeof LLM_REASONING_EFFORTS)[number];
+export type LlmThinkingEfforts = { enabled: LlmReasoningEffort; disabled: LlmReasoningEffort };
 export type LlmOutputTokenField = "max_tokens" | "max_completion_tokens";
 
 export type LlmProviderBinding = {
@@ -9,6 +12,7 @@ export type LlmProviderBinding = {
   authScheme: LlmAuthScheme;
   protocolVersion?: string;
   thinkingStrategy?: LlmThinkingStrategy;
+  thinkingEfforts?: LlmThinkingEfforts;
   outputTokenField?: LlmOutputTokenField;
 };
 
@@ -56,9 +60,13 @@ export class LlmProviderBindingError extends Error {
  * model names are deliberately not inspected here: a relay may expose several
  * incompatible protocols on the same origin.
  */
+export function configuredLlmProvider(source: LlmBindingSource): string {
+  return configuredString(record(source.api_protocol_config), "provider") || String(source.provider || "").trim();
+}
+
 export function resolveLlmProviderBinding(source: LlmBindingSource): LlmProviderBinding {
   const config = record(source.api_protocol_config);
-  const provider = configuredString(config, "provider") || String(source.provider || "").trim();
+  const provider = configuredLlmProvider(source);
   const rawProtocol = (
     configuredString(config, "protocol", "protocol_type")
     || String(source.protocol_type || "").trim()
@@ -74,11 +82,28 @@ export function resolveLlmProviderBinding(source: LlmBindingSource): LlmProvider
   const protocolVersion = configuredString(config, "protocol_version")
     || (protocol === "anthropic_messages" ? "2023-06-01" : undefined);
   const strategy = configuredString(config, "thinking_strategy");
-  if (strategy && strategy !== "provider_default" && strategy !== "adaptive_low") {
+  if (strategy && strategy !== "provider_default" && strategy !== "adaptive_low" && strategy !== "adaptive_summarized"
+    && strategy !== "thinking_type" && strategy !== "reasoning_effort") {
     throw new LlmProviderBindingError("不支持的思考策略");
   }
-  if (strategy === "adaptive_low" && (protocol !== "anthropic_messages" || config.supports_adaptive_thinking !== true)) {
-    throw new LlmProviderBindingError("adaptive low 需要 Anthropic 协议及已确认的自适应思考能力配置");
+  if ((strategy === "adaptive_low" || strategy === "adaptive_summarized")
+    && (protocol !== "anthropic_messages" || config.supports_adaptive_thinking !== true)) {
+    throw new LlmProviderBindingError("此思考策略需要 Anthropic 协议及已确认的自适应思考能力");
+  }
+  if (strategy === "adaptive_summarized" && config.supports_thinking_summary !== true) {
+    throw new LlmProviderBindingError("请先确认该通道和型号支持思考摘要");
+  }
+  if ((strategy === "thinking_type" || strategy === "reasoning_effort") && protocol !== "openai_chat") {
+    throw new LlmProviderBindingError("此思考策略需要兼容 OpenAI Chat Completions 的协议");
+  }
+  let thinkingEfforts: LlmThinkingEfforts | undefined;
+  if (strategy === "reasoning_effort") {
+    const enabled = LLM_REASONING_EFFORTS.find(value => value === config.thinking_effort_on);
+    const disabled = LLM_REASONING_EFFORTS.find(value => value === config.thinking_effort_off);
+    if (!enabled || !disabled || LLM_REASONING_EFFORTS.indexOf(enabled) <= LLM_REASONING_EFFORTS.indexOf(disabled)) {
+      throw new LlmProviderBindingError("请按通道已验证的档位填写开关参数，开启档位须高于关闭档位");
+    }
+    thinkingEfforts = { enabled, disabled };
   }
   const outputField = configuredString(config, "output_token_field");
   if (outputField && outputField !== "max_tokens" && outputField !== "max_completion_tokens") {
@@ -87,7 +112,8 @@ export function resolveLlmProviderBinding(source: LlmBindingSource): LlmProvider
   if (protocol === "anthropic_messages" && outputField === "max_completion_tokens") {
     throw new LlmProviderBindingError("Anthropic Messages 仅支持 max_tokens 输出参数");
   }
-  return { provider, protocol, authScheme, protocolVersion, ...(strategy ? { thinkingStrategy: strategy as LlmThinkingStrategy } : {}), ...(outputField ? { outputTokenField: outputField as LlmOutputTokenField } : {}) };
+  return { provider, protocol, authScheme, protocolVersion, ...(strategy ? { thinkingStrategy: strategy as LlmThinkingStrategy } : {}),
+    ...(thinkingEfforts ? { thinkingEfforts } : {}), ...(outputField ? { outputTokenField: outputField as LlmOutputTokenField } : {}) };
 }
 
 export function canonicalLlmProtocolConfig(source: LlmBindingSource): Record<string, unknown> {
@@ -111,6 +137,7 @@ export function llmProxyBindingConfig(binding: LlmProviderBinding) {
     authScheme: binding.authScheme,
     protocolVersion: binding.protocolVersion,
     thinkingStrategy: binding.thinkingStrategy,
+    thinkingEfforts: binding.thinkingEfforts,
     outputTokenField: binding.outputTokenField,
   } as const;
 }

@@ -1,19 +1,21 @@
 'use client';
 import './video-model-picker.css';
 import {useLayoutEffect,useRef,useState} from 'react';
-import {videoPickerProfile,videoFamilyIcons} from '../../shared/video-picker-catalog';
+import {videoPickerProfile,videoPickerProfiles,videoFamilyIcons} from '../../shared/video-picker-catalog';
 
 type Choice = {
-  id:string; displayName:string; generationReady?:boolean;
+  id:string; displayName:string; generationReady?:boolean; memberPrice?:string; readinessMessage?:string; modeCompatible?:boolean;
 };
 type Props = {items:Choice[];selected:string;onSelect:(id:string)=>void;onClose:()=>void};
 
 export function CommerceVideoPicker({items,selected,onSelect,onClose}:Props) {
   const list=useRef<HTMLDivElement>(null);
-  const entries=items.map(model=>({model,profile:videoPickerProfile(model.displayName)}));
+  const entries=items.filter(model=>model.generationReady===true&&model.modeCompatible!==false).map(model=>({model,profile:videoPickerProfile(model.displayName)}));
+  const rank=(entry:typeof entries[number])=>entry.profile?videoPickerProfiles.indexOf(entry.profile):videoPickerProfiles.length;
+  entries.sort((a,b)=>rank(a)-rank(b));
   const familyOf=(entry:typeof entries[number])=>entry.profile?.family||'其他模型';
   const families=[...new Set(entries.map(familyOf))];
-  const [activeFamily,setActiveFamily]=useState(entries.find(entry=>entry.model.id===selected)?.profile?.family||families[0]);
+  const [activeFamily,setActiveFamily]=useState<typeof families[number]>(entries.find(entry=>entry.model.id===selected)?.profile?.family||families[0]);
   useLayoutEffect(()=>{
     const container=list.current;
     const row=container?.querySelector<HTMLElement>('[aria-pressed="true"]');
@@ -21,7 +23,7 @@ export function CommerceVideoPicker({items,selected,onSelect,onClose}:Props) {
     const bottom=row.getBoundingClientRect().bottom-container.getBoundingClientRect().bottom;
     if(bottom>0)container.scrollTop+=bottom;
   },[selected]);
-  function jump(family:string) {
+  function jump(family:typeof families[number]) {
     const container=list.current;
     const row=container?.querySelector<HTMLElement>('[data-family="'+family+'"]');
     if(!container||!row)return;
@@ -29,9 +31,10 @@ export function CommerceVideoPicker({items,selected,onSelect,onClose}:Props) {
     setActiveFamily(family);
     row.focus({preventScroll:true});
   }
+  if(!entries.length)return <p className="ca-no-model">当前素材与设置没有匹配的模型，请调整分辨率、时长或参考素材。</p>;
   return <>
     <nav aria-label="视频模型系列">{families.map(family=><button type="button" key={family} title={family}
-      aria-label={'定位到 '+family} aria-pressed={activeFamily===family} onClick={()=>jump(family)}>
+      aria-label={'定位到 '+family} aria-pressed={(families.includes(activeFamily)?activeFamily:families[0])===family} onClick={()=>jump(family)}>
       {family==='其他模型'?'⋯':<img src={videoFamilyIcons[family]} alt=""/>}
     </button>)}</nav>
     <div className="ca-video-model-rows" ref={list}>
@@ -40,11 +43,11 @@ export function CommerceVideoPicker({items,selected,onSelect,onClose}:Props) {
         const description=profile?.detail||'';
         return <button type="button" key={model.id} data-family={familyOf(entry)} data-model-id={model.id}
           data-generation-ready={model.generationReady===true} aria-pressed={model.id===selected}
-          aria-label={'选择模型 '+model.displayName}
+          aria-label={'选择模型 '+model.displayName} title={[model.displayName,profile?.tier,model.memberPrice,description].filter(Boolean).join(' · ')}
           onClick={()=>{onSelect(model.id);onClose();}}>
           <span className="ca-video-brand-tile">{profile&&<img src={videoFamilyIcons[profile.family]} alt=""/>}</span>
-          <span className="ca-video-option-copy"><span className="ca-video-option-name">{model.displayName}{profile?.name==='Seedance-2.5-Flash'&&<span className="ca-video-new">NEW</span>}</span>
-            <span className="ca-video-option-summary">{description}</span></span>
+          <span className="ca-video-option-copy"><span className="ca-video-option-name">{model.displayName}{profile&&<span className="ca-video-tier">{profile.tier}</span>}</span>
+            <span className="ca-video-option-summary">{model.memberPrice&&<b>{model.memberPrice}</b>}<span>{description}</span></span></span>
         </button>;
       })}
     </div>

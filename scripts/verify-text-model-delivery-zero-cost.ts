@@ -114,11 +114,13 @@ const streamHandler = source("src/app/api/llm/handle-stream.ts");
 for (const marker of [
   'fetch("/api/youcai/chat-models"',
   "payload.policy?.defaultModelId",
-  "options.some((model) => model.id === current)",
-  "options.some((model) => model.id === stored)",
+  "pendingSelection.scope === modelScope ? pendingSelection.id : stored",
+  "options.some((model) => model.id === scopedChoice)",
+  "setModelSelection({ scope: modelScope, id: initialModelId })",
   "options.some((model) => model.id === policyDefault)",
   "models.find((model) => model.id === selectedModelId)",
-  "selectedModelId,",
+  "const requestModelId = canSelectModel ? selectedModelId : undefined",
+  "modelId: requestModelId,",
 ]) {
   assert.ok(officialAgent.includes(marker), `missing browser model-selection contract: ${marker}`);
 }
@@ -160,7 +162,7 @@ for (const [name, upstreamIndex] of [
 }
 assert.ok(providerStartIndex > claimIndex && providerStartIndex < deepThinkingIndex, "durable provider-start marker must fence model submission");
 assert.ok(llmRoute.includes("completeLlmAttemptResponse"), "successful model responses must pass through durable completion persistence");
-assert.ok(llmRoute.includes('if (streamQuote && streamQuote.amount > 0)'));
+assert.ok(llmRoute.includes('if (streamQuote && streamQuote.amount > 0 && !settleMeasuredInput)'));
 assert.ok(llmRoute.includes('await reserveLlmStreamCredits(activeLlmAttempt!, streamQuote.amount,'));
 assert.ok(llmRoute.includes('streamQuote?.amount === 0 || Boolean(streamReservation)'));
 assert.ok(llmRoute.includes('streamReservation ? "reservation_authorized_live_delivery"'));

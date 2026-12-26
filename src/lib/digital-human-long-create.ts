@@ -9,7 +9,7 @@ import {
   LongVideoPlanError,
   type LongVideoBoundary,
 } from '@/features/digital-human/long-video-segmentation';
-import { checkCashBalance } from '@/lib/billing-executor';
+import { availableCashForCharge } from '@/lib/available-cash-for-charge';
 import { ownedDigitalHumanAsset } from '@/lib/digital-human-assets';
 import { digitalModelHash, digitalProviderKey } from '@/lib/digital-video-dispatch';
 import { DigitalHumanLongError, reserveLongDigitalHumanJob } from '@/lib/digital-human-long-repository';
@@ -140,12 +140,6 @@ export async function createLongDigitalHumanJob(input: CreateLongDigitalHumanInp
   const quote = quoteAliLongDigitalHumanVideo(plan, unitCharge.publicPrice);
   const lockedPriceYuan = quote.lockedTotalYuan;
   const lockedCostYuan = Math.round(plan.totalDurationSeconds * unitCharge.costPrice * 10_000) / 10_000;
-  const wallet = await checkCashBalance(input.userId);
-  if (!wallet.exists) throw new DigitalHumanLongError('DIGITAL_HUMAN_LONG_WALLET_UNAVAILABLE', '本站钱包暂时无法读取');
-  if (wallet.balance + 0.0001 < lockedPriceYuan) {
-    throw new DigitalHumanLongError('INSUFFICIENT_CASH_BALANCE', `本站钱包余额不足，本次预计费用 ¥${quote.lockedTotalYuan.toFixed(2)}`, 402);
-  }
-
   const model = {
     ...raw,
     api_key: resolveProviderSecret(raw.api_key),
@@ -203,7 +197,38 @@ export async function createLongDigitalHumanJob(input: CreateLongDigitalHumanInp
     durationSeconds: segment.durationSeconds,
     boundaryKind: segment.endBoundary,
   }));
-  const reservation = await reserveLongDigitalHumanJob(parent, segments);
+  // A replay is a receipt lookup. Never gate it on the balance left after the
+  // original submission, and never start a new parent if lookup is unavailable.
+  let prior;
+  try {
+    prior = await db.from('digital_human_long_jobs')
+      .select('id,user_id,client_request_id,request_fingerprint,provider_key,model_hash,state')
+      .eq('user_id', input.userId).eq('client_request_id', input.clientRequestId).maybeSingle();
+    if (prior.error || (prior.data !== null && !prior.data?.state)) throw Error('LONG_LOOKUP_FAILED');
+  } catch {
+    throw new DigitalHumanLongError('DIGITAL_HUMAN_LONG_LOOKUP_UNAVAILABLE', '原任务暂时无法核对，请稍后查询原单', 503);
+  }
+  let reservation;
+  if (prior.data !== null) {
+    const row = prior.data;
+    if (row.user_id !== input.userId || row.client_request_id !== input.clientRequestId ||
+        row.id !== parentId || row.request_fingerprint !== fingerprint ||
+        row.provider_key !== providerKey || row.model_hash !== modelHash) {
+      throw new DigitalHumanLongError('VIDEO_REQUEST_IDEMPOTENCY_CONFLICT', '同一请求编号已绑定不同参数，请新建任务', 409);
+    }
+    reservation = { created: false, state: row.state };
+  } else {
+    // The wallet guard enforces video holds again when the merged result settles.
+    const availableCents = await availableCashForCharge(input.userId).catch(() => null);
+    if (availableCents === null || !Number.isSafeInteger(availableCents) || availableCents < 0) {
+      throw new DigitalHumanLongError('DIGITAL_HUMAN_LONG_WALLET_UNAVAILABLE', '暂时无法核对现金余额和在途预留，本次未提交', 503);
+    }
+    if (availableCents < Math.round((lockedPriceYuan + Number.EPSILON) * 100)) {
+      throw new DigitalHumanLongError('INSUFFICIENT_CASH_BALANCE',
+        `扣除在途预留后新单可用 ¥${(availableCents / 100).toFixed(2)}，本次预计费用 ¥${lockedPriceYuan.toFixed(2)}。请等待在途任务结算或充值。`, 402);
+    }
+    reservation = await reserveLongDigitalHumanJob(parent, segments);
+  }
   return {
     taskId: parentId,
     status: String(reservation.state || 'queued'),

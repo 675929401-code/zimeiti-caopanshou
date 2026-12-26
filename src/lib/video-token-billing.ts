@@ -83,10 +83,11 @@ export function createVideoTokenQuote(model: PricingModel, input: {
     throw new Error("VIDEO_TOKEN_PRICING_CLASS_UNSUPPORTED");
   }
   const pricingClass = input.hasReferenceVideo ? "reference_video" : "no_reference_video";
-  const key = `${input.resolution}:${pricingClass}`;
+  const resolution = input.resolution.trim().toLowerCase();
+  const key = `${resolution}:${pricingClass}`;
   if (!rate(costs[key]) || !rate(publicPricing.salePricesPerMillion[key])) throw new Error("VIDEO_TOKEN_PRICING_CLASS_UNSUPPORTED");
   return {
-    schema: "video_token_quote.v1", resolution: input.resolution, pricingClass,
+    schema: "video_token_quote.v1", resolution, pricingClass,
     saleYuanPerMillionTokens: publicPricing.salePricesPerMillion[key],
     costYuanPerMillionTokens: costs[key], priceVersion: publicPricing.priceVersion,
     maxChargeYuan: input.maxChargeYuan,

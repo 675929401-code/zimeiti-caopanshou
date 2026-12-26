@@ -21,7 +21,9 @@ import {
  positioningTemplateForSituation,
  type PositioningChoice,
 } from '@/lib/business-ip/intake';
-import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription,DialogFooter} from '@/components/ui/dialog';
+import {Check, FileCheck2} from 'lucide-react';
+import {Dialog,DialogContent,DialogFooter} from '@/components/ui/dialog';
+import {AgentIntakeHeader} from '../agent-intake-header';
 import {Button} from '@/components/ui/button';
 import styles from '../agent-intake.module.css';
 
@@ -94,19 +96,19 @@ const ROLE_INTAKES:Record<string,StepIntake>={
  },
  'agent-bip-script-2':{
   title:'短视频文案成稿 · 把选题写成完整文案',
-  description:'给一个选题、创作简报、旧稿或几条真实素材即可。可以写真人口播、不露脸解说或字幕型文案，不需要先懂文案结构。',
+  description:'用选题、旧稿或真实素材，写成真人口播、不露脸解说或字幕型文案。',
   mainLabel:'粘贴选题、旧稿或这次想讲的事',
-  placeholder:'例如：选题Q-03“开荒保洁为什么不能只比价格”；真实素材是同一面积可能因胶渍和柜体数量不同而工时不同。',
+  placeholder:'例如，同样是 100 平方米的开荒保洁，为什么报价不同？想用清理胶渍和擦洗柜体的实际工时讲清楚。',
   actions:[
    {value:'写一条全新的短视频文案',label:'写一条新稿'},
    {value:'重写我已有的文案',label:'重写现有稿'},
    {value:'同一选题写多个角度',label:'写多个角度'},
   ],
   fields:[
-   {id:'facts',label:'必须使用的真实细节',hint:'经历、案例、步骤或数据；没有就留空，不能编造。'},
-   {id:'format',label:'时长和表达形式',hint:'例如45秒、真人口播、不露脸解说或字幕型；不填默认按抖音自然口播处理。'},
+   {id:'facts',label:'必须使用的真实细节',hint:'可以写亲身经历、案例、步骤或数据。'},
+   {id:'format',label:'时长和表达形式',hint:'例如 45 秒，真人口播。留空默认用抖音自然口播。'},
   ],
-  result:'一条可直接拍摄的完整短视频文案、2个备用开头、必要拍摄提示和事实缺口；口播/解说稿可直接朗读，字幕型按画面阅读节奏输出。',
+  result:'一条可直接拍摄的完整短视频文案、2 个备用开头、拍摄提示和待核实的细节。',
  },
   'agent-1787160183236-5fi3w8':{
    title:'咨询回复与跟进 · 先建业务资料包，再粘贴顾客原话',
@@ -148,16 +150,55 @@ const ROLE_INTAKES:Record<string,StepIntake>={
 };
 
 function ChoiceGroup({title,choices,value,onChange,testId}:{title:string;choices:PositioningChoice[];value:string;onChange:(value:string)=>void;testId:string}) {
- return <fieldset className="space-y-2" data-testid={testId}>
-  <legend className="text-sm font-semibold text-[var(--foreground)]">{title}</legend>
-  <div className="grid gap-2 sm:grid-cols-2">
-   {choices.map(choice=><button key={choice.value} type="button" aria-pressed={value===choice.value} onClick={()=>onChange(choice.value)} className={`rounded-xl border px-3 py-2.5 text-left text-sm transition-colors ${value===choice.value?'border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--primary)]':'border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)]/60'}`}>{choice.label}</button>)}
+ return <fieldset className={styles.choices} data-testid={testId}>
+  <legend>{title}</legend>
+  <div data-count={choices.length}>
+   {choices.map(choice=>(
+    <button key={choice.value} type="button" aria-pressed={value===choice.value} onClick={()=>onChange(choice.value)}>
+     {value===choice.value && <Check size={15} strokeWidth={2.5} aria-hidden="true" />}
+     {choice.label}
+    </button>
+   ))}
   </div>
  </fieldset>;
 }
 
-export function BusinessIpIntake({agentId,conversationId,open,onClose,onCloseAutoFocus,onPrepare,onSkip,supplement=false}:{agentId:string;conversationId?:string;open:boolean;onClose:()=>void;onCloseAutoFocus?:(event:Event)=>void;onPrepare:(text:string,meta?:{businessProfileId?:string})=>void|Promise<void>;onSkip?:()=>void;supplement?:boolean}) {
+function IntakeResult({children}:{children:React.ReactNode}) {
+ return <section className={styles.result}>
+  <FileCheck2 size={18} aria-hidden="true" />
+  <div><h3>你会得到</h3>{children}</div>
+ </section>;
+}
+
+interface BusinessIpIntakeProps {
+ agentId:string;
+ conversationId?:string;
+ open:boolean;
+ onClose:()=>void;
+ onCloseAutoFocus?:(event:Event)=>void;
+ onPrepare:(text:string,meta?:{businessProfileId?:string})=>void|Promise<void>;
+ onSkip?:()=>void;
+ supplement?:boolean;
+}
+
+export function BusinessIpIntake(props:BusinessIpIntakeProps) {
  const {state}=useApp();
+ return <BusinessIpIntakeForm {...props} state={state}/>;
+}
+
+export function BusinessIpIntakePreview({agentId,agentName,iconUrl,onClose,onCloseAutoFocus}:{
+ agentId:string;agentName:string;iconUrl?:string;onClose:()=>void;onCloseAutoFocus?:(event:Event)=>void;
+}) {
+ return <BusinessIpIntakeForm agentId={agentId} open onClose={onClose} onCloseAutoFocus={onCloseAutoFocus}
+   onPrepare={onClose} onSkip={onClose} previewAgent={{agentName,iconUrl}}/>;
+}
+
+function BusinessIpIntakeForm({
+ agentId,conversationId,open,onClose,onCloseAutoFocus,onPrepare,onSkip,supplement=false,state,previewAgent,
+}:BusinessIpIntakeProps & {
+ state?:ReturnType<typeof useApp>['state'];previewAgent?:{agentName:string;iconUrl?:string};
+}) {
+ const preview=Boolean(previewAgent);
  const [description,setDescription]=useState('');
  const [values,setValues]=useState<Record<string,string>>({});
  const [action,setAction]=useState('');
@@ -186,13 +227,15 @@ export function BusinessIpIntake({agentId,conversationId,open,onClose,onCloseAut
  const profileLoadRequestRef=useRef(0);
  const assistantPackageAppliedRef=useRef('');
  const step=bipStep(agentId);
+ const agent=state?.agents.find(item=>item.id===agentId);
+ const identity={agentId,agentName:previewAgent?.agentName||agent?.name||step?.name||'商业IP智能体',iconUrl:previewAgent?.iconUrl||agent?.iconUrl};
  const isConsultation=agentId===BUSINESS_IP_CONSULTATION_AGENT_ID;
- const token=state.auth.token;
+ const token=state?.auth.token;
  const setProfileDirty=(value:boolean)=>{
   businessProfileDirtyRef.current=value;
   setBusinessProfileDirty(value);
  };
- const activeConversation=conversationId?state.conversations.find(conversation=>conversation.id===conversationId):undefined;
+ const activeConversation=conversationId?state?.conversations.find(conversation=>conversation.id===conversationId):undefined;
  const latestAssistantBusinessData=isConsultation&&conversationId
   ? [...(activeConversation?.messages||[])].reverse().reduce<string|null>((found,message)=>found||(message.role==='assistant'?extractBusinessIpProfileDataFromOutput(message.content):null),null)
   : null;
@@ -445,28 +488,25 @@ export function BusinessIpIntake({agentId,conversationId,open,onClose,onCloseAut
      ? '例如：已发过30条，但来的人很杂；想保留现有昵称，重新理清人群和内容。'
      : '例如：做过8年幼师，朋友常问亲子沟通，不想让孩子出镜，每周能拍3条。';
   const submit=()=>onPrepare(buildPositioningIntakeText({situation:positioningSituation,goal:positioningGoal,profile:positioningProfile,supplement}));
-  return <Dialog open={open} onOpenChange={value=>{if(!value)onClose();}}><DialogContent onCloseAutoFocus={onCloseAutoFocus} className={`${styles.surface} ${styles.businessSurface} flex max-h-[88dvh] flex-col overflow-hidden sm:max-w-xl`} data-testid="business-ip-intake">
-   <DialogHeader>
-    <DialogTitle>{supplement?'补充你的经历或想法':'商业IP定位 · 帮你找到方向'}</DialogTitle>
-    <DialogDescription>先选你的起点，下面会换成对应模板。从零个人不用先有产品；实体商家则从真实生意、顾客问题和可拍现场开始。不会的地方可以空着。</DialogDescription>
-   </DialogHeader>
-   <div className={`${styles.body} min-h-0 space-y-4 overflow-y-auto pr-1`}>
+  return <Dialog open={open} onOpenChange={value=>{if(!value)onClose();}}><DialogContent onCloseAutoFocus={onCloseAutoFocus} className={styles.surface} data-testid="business-ip-intake" data-intake-preview={preview || undefined}>
+   <AgentIntakeHeader {...identity} title={supplement?'补充你的经历或想法':'商业IP定位 · 帮你找到方向'}
+    description="选择最接近你的情况，模板会跟着切换。个人可以从经历说起，商家可以从生意和顾客说起。" />
+   <div className={styles.body}>
     <ChoiceGroup title="你现在最像哪种情况？" choices={POSITIONING_SITUATIONS} value={positioningSituation} onChange={chooseSituation} testId="positioning-situation" />
     <ChoiceGroup title="你做自媒体最想得到什么？" choices={POSITIONING_GOALS} value={positioningGoal} onChange={setPositioningGoal} testId="positioning-goal" />
-    <label className="block space-y-2 text-sm">
+    <label className={styles.field}>
      <span className="font-semibold text-[var(--foreground)]">照着这个模板说说你自己</span>
-    <span className="block text-xs leading-5 text-[var(--text-secondary)]">知道多少写多少，写“不知道”也可以。{positioningExample}</span>
+     <span className={styles.hint}>{positioningExample}</span>
      <textarea value={positioningProfile} onChange={e=>setPositioningProfile(e.target.value)} aria-label="照着模板说说你自己" rows={6} maxLength={12000} className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-3 text-sm leading-6 outline-none focus:border-[var(--primary)]" />
     </label>
-    <div className="rounded-lg bg-[var(--muted)] px-3 py-2 text-xs leading-5 text-[var(--text-secondary)]">
-     <p className="font-semibold text-[var(--foreground)]">你会得到</p>
+    <IntakeResult>
      <p>系统会先识别你属于哪类起点，再给1个主方向、最多2个备选、适合服务的人、内容方向、商业路径、14天试跑和两张下游交接卡。</p>
-     <p className="mt-1">从零个人主要看经历、特长和现实条件；实体商家主要看本地顾客的购买问题、真实现场、服务范围和承接能力，不会把两套问题混在一起。</p>
-    </div>
+    </IntakeResult>
    </div>
-   <DialogFooter>
+   <DialogFooter className={styles.footer}>
+   {preview&&<span className={styles.note}>预览模式 · 不发送或保存</span>}
     <Button variant="outline" onClick={()=>onPrepare(POSITIONING_GUIDED_START)}>我说不清，先问我</Button>
-    <Button onClick={submit} disabled={!canSubmit}>{supplement?'加入输入框':'开始定位'}</Button>
+    <Button variant="ghost" className={styles.primary} onClick={submit} disabled={!canSubmit}>{supplement?'加入输入框':'开始定位'}</Button>
    </DialogFooter>
   </DialogContent></Dialog>;
  }
@@ -488,7 +528,7 @@ export function BusinessIpIntake({agentId,conversationId,open,onClose,onCloseAut
    try{
    if(!hasContent){onSkip?.();return;}
    let preparedBusinessProfileId=businessProfileId||undefined;
-   if(isConsultation&&(businessProfileDirty||(conversationId&&businessProfileId&&(businessProfileBindingStale||boundBusinessProfileId!==businessProfileId)))){
+   if(isConsultation&&!preview&&(businessProfileDirty||(conversationId&&businessProfileId&&(businessProfileBindingStale||boundBusinessProfileId!==businessProfileId)))){
     const saved=await saveAndBindBusinessProfile();
     if(!saved)return;
     preparedBusinessProfileId=saved.id;
@@ -513,33 +553,42 @@ export function BusinessIpIntake({agentId,conversationId,open,onClose,onCloseAut
     setBusinessProfilePreparing(false);
    }
   };
- const profileControlsDisabled=(isConsultation&&!businessProfileLoaded)||businessProfileLoading||businessProfileSaving||businessProfileSwitching||businessProfilePreparing;
+ const profileControlsDisabled=(isConsultation&&!preview&&!businessProfileLoaded)||businessProfileLoading||businessProfileSaving||businessProfileSwitching||businessProfilePreparing;
  const needsConversationBinding=Boolean(conversationId&&businessProfileId&&(businessProfileBindingStale||boundBusinessProfileId!==businessProfileId));
- const renderField=(field:Field)=><label key={field.id} className="block space-y-1 text-sm">
-   <span>{field.label} <span className="text-xs text-[var(--text-secondary)]">选填</span></span>
+ const renderField=(field:Field)=><label key={field.id} className={styles.field}>
+   <span>{field.label} <span className={styles.optional}>选填</span></span>
    <textarea value={values[field.id]||''} disabled={isConsultation&&profileControlsDisabled} onChange={e=>{setValues(v=>({...v,[field.id]:e.target.value}));if(isConsultation)setProfileDirty(true);}} aria-label={field.label} rows={field.id==='businessData'?8:field.id==='industryKnowledge'||field.id==='offerAndDelivery'||field.id==='customerEvidence'?4:2} maxLength={field.id==='businessData'?BUSINESS_IP_PROFILE_MAX_DATA:12000} placeholder={field.hint} className="w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm outline-none focus:border-[var(--primary)] disabled:opacity-60" />
  </label>;
- return <Dialog open={open} onOpenChange={value=>{if(!value)onClose();}}><DialogContent onCloseAutoFocus={onCloseAutoFocus} className={`${styles.surface} ${styles.businessSurface} flex max-h-[88dvh] flex-col overflow-hidden sm:max-w-2xl`} data-testid="business-ip-intake">
-  <DialogHeader><DialogTitle>{supplement?'补充本项目资料':config.title}</DialogTitle><DialogDescription>{supplement?'已有资料不用重填，只写新增或更正；不会的地方可以留空。':config.description} 填写后先进入草稿，发送才开始分析。</DialogDescription></DialogHeader>
-  <div className={`${styles.body} min-h-0 space-y-4 overflow-y-auto pr-1`}>
-   {isConsultation&&<section className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--muted)]/40 p-3" data-testid="business-profile-manager">
+ return <Dialog open={open} onOpenChange={value=>{if(!value)onClose();}}><DialogContent onCloseAutoFocus={onCloseAutoFocus} className={styles.surface} data-testid="business-ip-intake" data-intake-preview={preview || undefined}>
+  <AgentIntakeHeader {...identity} title={supplement?'补充本项目资料':config.title}
+   description={supplement?'只填写新增或需要更正的资料，其他内容可以留空。':config.description} />
+  <div className={styles.body}>
+   {isConsultation&&<section className={styles.profile} data-testid="business-profile-manager">
     <div><p className="text-sm font-semibold text-[var(--foreground)]">我的业务资料包</p><p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">这里保存的是你自己的业务事实，不是平台提示词。请由你本人选择要用于当前顾客对话的业务；绑定后，这个对话只读取这项业务，切换其他业务不会串档。</p></div>
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="space-y-1 text-sm"><span>给当前顾客对话绑定哪项业务</span><select value={businessProfileId} disabled={profileControlsDisabled} onChange={event=>void activateBusinessProfile(event.target.value)} aria-label="给当前顾客对话绑定哪项业务" className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2"><option value="">新建一项业务</option>{businessProfiles.map(profile=><option key={profile.id} value={profile.id}>{profile.name} · v{profile.version} · {businessIpProfileStatusLabel(profile.status)}{boundBusinessProfileId===profile.id&&!businessProfileBindingStale?' · 当前已绑定':''}</option>)}</select></label>
       <label className="space-y-1 text-sm"><span>这项业务叫什么</span><input value={businessProfileName} disabled={profileControlsDisabled} onChange={event=>{setBusinessProfileName(event.target.value);setProfileDirty(true);}} maxLength={80} aria-label="这项业务叫什么" placeholder="例如：抖音自媒体陪跑" className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 disabled:opacity-60" /></label>
      <div className="space-y-1 text-sm sm:col-span-2"><span>资料可用程度</span><p className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2">{businessIpProfileStatusLabel(businessProfileStatus)} <span className="text-xs text-[var(--text-secondary)]">由整理结果和关键事实完整度判断，手工补充后先回到草稿</span></p></div>
     </div>
-     <div className="flex flex-wrap items-center gap-2"><Button type="button" variant="outline" disabled={profileControlsDisabled||(!businessProfileDirty&&!needsConversationBinding)||!(values.businessData||values.offerAndDelivery||values.industryKnowledge||values.customerEvidence||values.policy||values.boundary||'').trim()} onClick={()=>void handleBusinessProfileSave()}>{businessProfileSaving?'保存中…':!businessProfileDirty&&needsConversationBinding?'重新绑定资料':businessProfileId?'更新业务资料':'保存业务资料'}</Button><span className="text-xs text-[var(--text-secondary)]">顾客姓名、电话、地址不要放进业务资料包；每位顾客仍要单独新建对话。</span></div>
+     <div className="flex flex-wrap items-center gap-2"><Button type="button" variant="outline" disabled={preview||profileControlsDisabled||(!businessProfileDirty&&!needsConversationBinding)||!(values.businessData||values.offerAndDelivery||values.industryKnowledge||values.customerEvidence||values.policy||values.boundary||'').trim()} onClick={()=>void handleBusinessProfileSave()}>{businessProfileSaving?'保存中…':!businessProfileDirty&&needsConversationBinding?'重新绑定资料':businessProfileId?'更新业务资料':'保存业务资料'}</Button><span className="text-xs text-[var(--text-secondary)]">顾客姓名、电话、地址不要放进业务资料包；每位顾客仍要单独新建对话。</span></div>
     {businessProfileNotice&&<p role="status" className="text-xs text-emerald-600">{businessProfileNotice}</p>}
     {businessProfileError&&<p role="alert" className="text-xs text-red-600">{businessProfileError}</p>}
    </section>}
    <ChoiceGroup title="这次想做什么？" choices={config.actions} value={action} onChange={setAction} testId="business-ip-action" />
    {config.secondary&&<ChoiceGroup title={config.secondary.title} choices={config.secondary.choices} value={secondaryAction} onChange={setSecondaryAction} testId="business-ip-depth" />}
-   <label className="block space-y-2 text-sm font-medium"><span>{supplement?'这次补充或更正什么':config.mainLabel}</span><textarea autoFocus value={description} onChange={e=>setDescription(e.target.value)} aria-label="本环节主要资料" placeholder={config.placeholder} rows={5} maxLength={12000} className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-3 text-sm font-normal leading-6 outline-none focus:border-[var(--primary)]" /></label>
-   {config.fields.length>0&&<div className="space-y-3 rounded-xl border border-[var(--border)] p-3"><p className="text-sm font-semibold">有的话再补充</p>{config.fields.map(renderField)}</div>}
-   <div className="rounded-lg bg-[var(--muted)] px-3 py-2 text-xs leading-5 text-[var(--text-secondary)]"><p className="font-semibold text-[var(--foreground)]">你会得到</p><p>{config.result}</p></div>
-   <p className="text-xs text-[var(--text-secondary)]">不会的地方可以留空，助手只会追问会改变结果的关键信息。换客户请新建对话，避免资料混用。</p>
+   <label className={styles.field}>
+    <span>{supplement?'这次补充或更正什么':config.mainLabel}</span>
+    <textarea autoFocus={!isConsultation} value={description} onChange={e=>setDescription(e.target.value)} aria-label="本环节主要资料" placeholder={config.placeholder} rows={4} maxLength={12000} className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-3 text-sm font-normal leading-6 outline-none focus:border-[var(--primary)]" /></label>
+   {config.fields.length>0&&<div className={isConsultation?styles.profileFields:styles.pair}>
+    {config.fields.map(renderField)}
+   </div>}
+   <IntakeResult><p>{config.result}</p></IntakeResult>
   </div>
-  <DialogFooter>{onSkip&&<Button variant="outline" disabled={businessProfilePreparing} onClick={onSkip}>先聊再补充</Button>}<Button onClick={()=>void prepare()} disabled={!hasContent||profileControlsDisabled}>{businessProfilePreparing?'处理中…':supplement?'加入当前草稿':isConsultation?'进入小助理':'发给智能体'}</Button></DialogFooter>
+  <DialogFooter className={styles.footer}>
+   {preview&&<span className={styles.note}>预览模式 · 不发送或保存</span>}
+   {!supplement&&<span className={styles.note}>先加入草稿，发送后才开始分析。</span>}
+   {onSkip&&<Button variant="outline" disabled={businessProfilePreparing} onClick={onSkip}>先聊再补充</Button>}
+   <Button variant="ghost" className={styles.primary} onClick={()=>void prepare()} disabled={!hasContent||profileControlsDisabled}>{businessProfilePreparing?'处理中…':supplement?'加入当前草稿':isConsultation?'进入小助理':'发给智能体'}</Button>
+  </DialogFooter>
  </DialogContent></Dialog>;
 }

@@ -3,6 +3,18 @@ import {retainCanvasImportReview,CanvasImportReviewRequired} from './canvas-impo
 import {readAsset} from './assets';
 import {normalizeCanvasGraph,type CanvasDocument,type CanvasGraph} from '../shared/canvas-schema';
 export class CanvasConflict extends Error{}
+
+// Member drafts may round-trip a selection from the public image picker.
+// Fixed text routes, provider identifiers and sharing/imports stay private.
+// Keep a saved public selection even after a catalogue change: the editor
+// must show it as unavailable, and quoting must never choose a replacement.
+export function memberCanvasGraph<T extends Pick<CanvasGraph,'nodes'>>(graph:T):T{
+ return {...graph,nodes:(graph.nodes||[]).map(node=>{
+  const {modelId,...data}=node.data;
+  if(!modelId||data.kind==='video'||(data.kind==='image'&&data.mode!=='input'&&/^pm_[a-zA-Z0-9_-]{24}$/.test(modelId)))return node;
+  return {...node,data};
+ })};
+}
 export function verifyCanvasAssets(owner:string,graph:Pick<CanvasGraph,'nodes'>){
  for(const node of graph.nodes){
   for(const id of [...(node.data.assetIds||[]),...(node.data.resultAssetIds||[])]){const asset=readAsset(id,owner);if(!asset)throw Error(`“${node.data.label}”的素材不存在或不属于当前账号`);if(!asset.type.startsWith(node.data.kind+'/'))throw Error(`“${node.data.label}”的素材类型不匹配`);}
@@ -20,7 +32,11 @@ export function saveCanvasWithinTransaction(owner:string,value:Record<string,any
  const row=db().prepare("SELECT owner FROM records WHERE bucket='canvases' AND id=?").get(value.id);if(row&&row.owner!==owner)throw Error('FORBIDDEN');
  const previous=get<CanvasDocument>('canvases',value.id,owner);if(value.expectedRevision!==(previous?.revision||0))throw new CanvasConflict('画布已在其他页面修改，请保留本机修改并核对服务器版本');
  const normalized=normalizeCanvasGraph(value);
- const graph={...normalized,nodes:normalized.nodes.map((node)=>node.data.kind==='video'?node:{...node,data:Object.fromEntries(Object.entries(node.data).filter(([key])=>key!=='modelId')) as typeof node.data})};verifyCanvasAssets(owner,graph);
+ const graph=memberCanvasGraph(normalized);
+ if(normalized.nodes.some((node,index)=>node.data.kind==='image'&&node.data.mode!=='input'&&node.data.modelId&&!graph.nodes[index].data.modelId)){
+  throw Error('画布图片模型标识无效，请从模型列表重新选择');
+ }
+ verifyCanvasAssets(owner,graph);
  const importReview=retainCanvasImportReview(owner,value.id,graph);
  if(value.importReview&&!importReview)throw Error('导入审查信息须由原始案例创建，不能从客户端伪造');
  if(importReview&&!importReview.representationReady&&(graph.nodes.length||graph.edges.length||graph.groups.length))throw new CanvasImportReviewRequired();

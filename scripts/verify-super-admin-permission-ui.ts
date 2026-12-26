@@ -15,6 +15,8 @@ import {
 import {
   ADMIN_STEP_UP_DURATION_MINUTES,
   ADMIN_STEP_UP_RATE_LIMIT,
+  LOCAL_ADMIN_DURATIONS,
+  normalizeAdminStepUpDurationMinutes,
 } from "../src/lib/admin-step-up-contract";
 import {
   ADMIN_CORE_TECH_PERMISSION_KEYS,
@@ -134,7 +136,16 @@ assert.match(selfRoute, /\.filter\(\(tab\) => canAccessAdminTab\(tab, access\.ad
 assert.match(authoritySource, /permissionKeysForAdminLevel\(adminLevel, row\.permission_keys\)/u, "database snapshots must strip stale owner-only grants for ordinary admins");
 assert.match(authoritySource, /access\.adminLevel !== "super_admin" && OWNER_ONLY_PERMISSION_SET\.has\(permissionKey\)/u, "every centralized capability check must reject owner-only access for ordinary admins");
 assert.match(authoritySource, /reasonCode: "SUPER_ADMIN_REQUIRED"/u, "owner-only denial must be auditable");
-assert.deepEqual([...ADMIN_STEP_UP_DURATION_MINUTES], [10, 20], "step-up UI and API must only offer 10 or 20 minutes");
+assert.deepEqual([...ADMIN_STEP_UP_DURATION_MINUTES], [10, 20], "standard environments retain the short durations");
+assert.deepEqual([...LOCAL_ADMIN_DURATIONS], [10, 20, 480]);
+assert.equal(normalizeAdminStepUpDurationMinutes(480), 10);
+assert.equal(normalizeAdminStepUpDurationMinutes(480, true), 480);
+for (const invalid of [481, -1, Infinity, "480", true, null, [480]]) {
+  assert.equal(normalizeAdminStepUpDurationMinutes(invalid, true), 10);
+}
+assert.match(unlockControl, /state\?\.localEngineering\?\.available === true/);
+assert.match(unlockRoute, /localSuperAdmin\(request, access\)/);
+assert.match(unlockRoute, /LOCAL_ENGINEERING_FORBIDDEN/);
 assert.deepEqual(ADMIN_STEP_UP_RATE_LIMIT, {
   routeKey: "admin-step-up-unlock",
   windowSeconds: 900,

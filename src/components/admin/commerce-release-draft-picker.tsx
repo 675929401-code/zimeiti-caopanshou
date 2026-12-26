@@ -16,7 +16,7 @@ type Data = {
 
 const sections = [
   { field: 'cardVersionIds', label: '卡片', collection: 'cardVersions', identity: 'card_id' },
-  { field: 'promptVersionIds', label: '提示词', collection: 'prompts', identity: 'prompt_key' },
+  { field: 'promptVersionIds', label: '角色与提示词', collection: 'prompts', identity: 'prompt_key' },
   { field: 'knowledgeDocumentIds', label: '知识', collection: 'knowledge', identity: 'knowledge_key' },
   { field: 'operationRouteIds', label: '模型路由', collection: 'routes', identity: 'operation_id' },
 ] as const;
@@ -61,7 +61,7 @@ export function CommerceReleaseDraftPicker({ data, manifest, busy, create }: {
                   ? [...(previous[field] || []), id]
                   : (previous[field] || []).filter(value => value !== id) }));
               }} />
-              <span>{String(display?.name || row.label || row.name || key)} · {active ? '生效 v' + active.version : '未发布'} → {row.enabled === false ? '停用草稿' : '草稿 v' + row.version}</span>
+              <span>{field==='promptVersionIds'&&key.startsWith('role.')?'角色 · ':''}{String(display?.name || row.label || row.name || key)} · {active ? '生效 v' + active.version : '未发布'} → {row.enabled === false ? '停用草稿' : '草稿 v' + row.version}</span>
             </label>;
           })}
         </div>

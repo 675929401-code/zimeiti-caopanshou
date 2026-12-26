@@ -1,11 +1,10 @@
-import path from 'node:path';import fs from 'node:fs/promises';import {existsSync} from 'node:fs';import {spawn} from 'node:child_process';import ffmpegPath from 'ffmpeg-static';
-import {runtimeDir} from './store';import type {FrameMode,ExtractedFrame} from '../frame-extraction-types';
+import path from 'node:path';import fs from 'node:fs/promises';import {spawn} from 'node:child_process';import {commerceFfmpegExecutable} from './commerce-ffmpeg';
+import type {FrameMode,ExtractedFrame} from '../frame-extraction-types';
 export type DecodedFrame={decodeIndex:number;pts:number;duration:number};
 export type FrameProbe={frames:DecodedFrame[];cutIndices:number[];timeBase:{numerator:number;denominator:number};duration:number;durationTicks:number;startPts:number};
 export type PlannedFrame=Omit<ExtractedFrame,'assetId'|'sourceAssetId'>;
 export class FrameCapacityError extends Error{readonly code='CAPACITY_EXCEEDED';constructor(public requiredSlots:number,public availableSlots:number){super(`此方式需要 ${requiredSlots} 个图片位置，画布当前可用 ${availableSlots} 个。请腾出位置或更换抽帧方式。`);}}
-function ffmpeg(){const executable=process.env.COMMERCE_FFMPEG_PATH||(existsSync(path.join(runtimeDir(),'bin','ffmpeg.exe'))?path.join(runtimeDir(),'bin','ffmpeg.exe'):(ffmpegPath&&existsSync(ffmpegPath)?ffmpegPath:'ffmpeg'));if(!executable)throw Error('视频处理程序未安装');return executable;}
-async function command(args:string[],line:(value:string)=>void,timeout=180000){return new Promise<void>((resolve,reject)=>{const child=spawn(ffmpeg(),args,{windowsHide:true,shell:false,stdio:['ignore','ignore','pipe']});let pending='',done=false,error:Error|undefined;const stop=(reason:Error)=>{error=reason;child.kill();};const timer=setTimeout(()=>stop(Error('视频抽帧超时，请缩短视频后重试')),timeout);
+async function command(args:string[],line:(value:string)=>void,timeout=180000){return new Promise<void>((resolve,reject)=>{const child=spawn(commerceFfmpegExecutable(),args,{windowsHide:true,shell:false,stdio:['ignore','ignore','pipe']});let pending='',done=false,error:Error|undefined;const stop=(reason:Error)=>{error=reason;child.kill();};const timer=setTimeout(()=>stop(Error('视频抽帧超时，请缩短视频后重试')),timeout);
  child.stderr.on('data',chunk=>{if(error)return;pending+=chunk.toString();if(pending.length>262144&&!pending.includes('\n')){stop(Error('视频信息异常，无法安全读取'));return;}let end;while((end=pending.indexOf('\n'))>=0){const value=pending.slice(0,end);pending=pending.slice(end+1);try{line(value);}catch(e){stop(e instanceof Error?e:Error('视频信息无效'));return;}}});
  child.on('error',()=>{if(done)return;done=true;clearTimeout(timer);reject(Error('视频处理程序无法启动'));});child.on('close',code=>{if(done)return;done=true;clearTimeout(timer);if(error){reject(error);return;}try{if(pending)line(pending);if(code!==0)throw Error('视频解码或抽帧失败，请检查原视频');resolve();}catch(e){reject(e);}});
  });}

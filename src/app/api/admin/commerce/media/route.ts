@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCommerceAdmin } from '@/lib/commerce-admin-auth';
+import { checkAvatar } from '@/commerce/shared/card-creation';
 import { deleteSharedMedia, listSharedMedia, storeSharedMedia } from '@/commerce/server/shared-media';
 
 export const runtime = 'nodejs';
@@ -23,6 +24,7 @@ export async function POST(request: NextRequest) {
     const form = await request.formData();
     const file = form.get('file');
     if (!(file instanceof File)) throw Error('请选择文件');
+    if (form.get('purpose') === 'card-avatar') checkAvatar(file);
     const media = await storeSharedMedia(Buffer.from(await file.arrayBuffer()), file.type, file.name);
     return NextResponse.json({ ok: true, media }, { status: 201 });
   } catch (error) {

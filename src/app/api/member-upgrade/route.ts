@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeToken, getTokenFromHeaders } from "@/lib/auth";
-import { activeUpgradeTemplates, readUpgradeSettings } from "@/lib/server/member-upgrade-offer";
+import { activeUpgradeTemplates, readMemberCheckoutQuote, readUpgradeSettings } from "@/lib/server/member-upgrade-offer";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 import { effectiveMemberStatus, type CurrentMembership } from "@/lib/member-package-delivery";
 import { PRIMARY_NAVIGATION } from "@/lib/marketplace-navigation";
@@ -28,7 +28,9 @@ export async function GET(request: NextRequest) {
     || user.credits == null || Number(user.credits) > 0)) {
     return NextResponse.json({ offer: null }, { headers });
   }
-  let membership: CurrentMembership | null = null;
+  let membership: CurrentMembership | null = staff
+    ? { status: "staff", profileKey: null, packageName: null, expiresAt: null }
+    : null;
   if (!popup && !staff) {
     const entitled = user.member_status === "trial" || user.member_status === "active";
     const expiresAt = (entitled || user.member_status === "expired") ? user.member_expires_at : null;
@@ -39,11 +41,19 @@ export async function GET(request: NextRequest) {
       : null;
     if (currentPackage?.error) return NextResponse.json({ error: "当前套餐暂时无法读取" }, { status: 503, headers });
     const packageRow = currentPackage?.data;
+    // Show the current published name for the stable package key. Keep the
+    // assignment snapshot for receipts and as a fallback for retired templates.
+    const publishedName = packageRow?.profile_key
+      ? await db.from("member_permission_profiles").select("name")
+        .eq("profile_key", packageRow.profile_key).eq("is_active", true)
+        .order("version", { ascending: false }).limit(1).maybeSingle()
+      : null;
     let status: CurrentMembership["status"] = "registered";
     if (effectiveStatus === "expired") status = "expired";
     else if (effectiveStatus === "trial") status = "trial";
-    else if (effectiveStatus === "active") status = packageRow?.profile_key === "super_vip" ? "vip" : "formal";
-    membership = { status, profileKey: packageRow?.profile_key ?? null, packageName: packageRow?.package_name ?? null, expiresAt };
+    else if (effectiveStatus === "active") status = packageRow?.profile_key === "super_vip" ? "vip"
+      : packageRow?.profile_key === "formal_member" ? "formal" : "unverified";
+    membership = { status, profileKey: packageRow?.profile_key ?? null, packageName: publishedName?.data?.name || packageRow?.package_name || null, expiresAt };
   }
   const candidates = popup
     ? [{key: settings.popup_profile_key, price: settings.popup_price_cents, enabled: settings.popup_online_checkout}]
@@ -71,6 +81,10 @@ export async function GET(request: NextRequest) {
     surface: "profile" as const,
     name: String(orderSnapshot?.name || "会员套餐"),
     priceCents: Math.round(Number(pendingOrder.amount) * 100),
+    listPriceCents: orderSnapshot?.list_price_cents ?? orderSnapshot?.price_cents,
+    purchaseKind: orderSnapshot?.purchase_kind ?? "purchase",
+    upgradeCreditCents: orderSnapshot?.upgrade_credit_cents,
+    grantPoints: orderSnapshot?.points, grantWalletCash: orderSnapshot?.cash_amount, days: orderSnapshot?.duration_days,
     pendingOrderId: pendingOrder.trade_order_id,
     needsReview: Boolean(pendingOrder.membership_review_code),
   } : null;
@@ -79,23 +93,37 @@ export async function GET(request: NextRequest) {
     return template ? [{ ...candidate, template }] : [];
   });
   const offers = await Promise.all(active.map(async ({key, price, enabled, template}) => {
-    const eligible = !staff ? await db.rpc("can_purchase_member_package", {
-      p_user_id: auth.actor.userId, p_profile_key: key,
-    }) : null;
+    const quote = staff ? null : await readMemberCheckoutQuote(db, auth.actor.userId, key, popup ? "trial_exhausted" : "profile");
+    const quoted = quote?.data;
+    const quoteMatches = quoted?.offer_revision === Number(settings.revision) && quoted?.profile_version === Number(template.version);
+    const payableCents = quoteMatches && Number.isSafeInteger(quoted?.payable_cents) ? quoted!.payable_cents : null;
+    const amountValid = payableCents !== null && payableCents > 0 && payableCents <= 5000000;
     const pendingOrderId = popup && pendingCheckout && key === pendingCheckout.id ? pendingCheckout.pendingOrderId : null;
     const online = enabled && typeof price === "number" && price > 0 && price <= 5000000 && wechatAvailable;
-    const canPurchase = eligible?.data === true && !eligible.error && online && !pending?.error && !pendingOrder;
-    const opened = membership?.profileKey === key
-      || (key === "formal_member" && membership?.status === "formal" && !membership.profileKey);
-    const covered = effectiveStatus === "active" && !eligible?.error && eligible?.data === false;
+    const opened = membership?.profileKey === key;
+    const covered = membership?.status === "vip" && key !== membership.profileKey;
+    const canPurchase = !opened && !covered && !staff && amountValid && !quote?.error && online && !pending?.error && !pendingOrder;
+    const unavailableReason = membership?.status === "unverified" ? "source_unknown"
+      : quote?.error || pending?.error ? "quote_unavailable"
+      : quoted?.reason && quoted.reason !== "not_eligible" ? quoted.reason
+      : !enabled ? "checkout_disabled"
+      : !wechatAvailable ? "payment_unavailable"
+      : !amountValid ? "quote_unavailable"
+      : null;
     const featureKeys = normalizeFeatureNavigationKeys(template.feature_navigation_keys);
     return {
       id: key,
       version: Number(template.version),
       revision: Number(settings.revision),
-      name: template.name,
+      name: pendingOrderId ? pendingCheckout?.name : template.name,
       description: template.description,
-      priceCents: pendingOrderId ? pendingCheckout?.priceCents ?? price : price,
+      priceCents: pendingOrderId ? pendingCheckout?.priceCents ?? price : payableCents ?? price,
+      listPriceCents: price,
+      purchaseKind: quoted?.kind === "upgrade" ? "upgrade" : "purchase",
+      upgradeCreditCents: quoteMatches ? quoted?.credit_cents ?? null : null,
+      grantPoints: quoteMatches ? quoted?.grant_points ?? null : null,
+      grantWalletCash: quoteMatches ? quoted?.grant_cash ?? null : null,
+      unavailableReason,
       canPurchase,
       checkoutState: staff ? "staff" : opened ? "opened" : covered ? "covered" : canPurchase ? "available" : "unavailable",
       paymentMethod: online || pendingOrderId ? "wechat" : null,
@@ -108,6 +136,7 @@ export async function GET(request: NextRequest) {
       points: Number(template.credits),
       walletCash: Number(template.cash_amount),
       features: PRIMARY_NAVIGATION.filter(item => featureKeys.includes(item.key)).map(item => item.label),
+      ...(pendingOrderId ? pendingCheckout : {}),
     };
   }));
   return NextResponse.json({ offer: offers[0] || null, ...(popup ? {} : { offers, membership, pendingOrder: pendingCheckout }) }, { headers });

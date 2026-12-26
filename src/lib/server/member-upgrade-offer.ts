@@ -11,3 +11,27 @@ export function activeUpgradeTemplates(db: ReturnType<typeof getSupabaseAdminCli
 export function readUpgradeSettings(db: ReturnType<typeof getSupabaseAdminClient>) {
   return db.from("member_upgrade_offer_settings").select(upgradeSettingsColumns).eq("singleton", true).single();
 }
+
+export type MemberCheckoutQuote = {
+  kind?: "purchase" | "upgrade";
+  payable_cents: number | null;
+  list_cents?: number;
+  credit_cents?: number | null;
+  grant_points?: number;
+  grant_cash?: number;
+  profile_version?: number;
+  offer_revision?: number;
+  reason?: "not_eligible" | "source_unknown" | "price_unavailable" | "term_unavailable" | null;
+};
+
+export async function readMemberCheckoutQuote(
+  db: ReturnType<typeof getSupabaseAdminClient>,
+  userId: string,
+  profileKey: string,
+  surface: "profile" | "trial_exhausted",
+) {
+  const { data, error } = await db.rpc("quote_member_package_checkout", {
+    p_user_id: userId, p_profile_key: profileKey, p_surface: surface,
+  });
+  return { data: data as MemberCheckoutQuote | null, error };
+}

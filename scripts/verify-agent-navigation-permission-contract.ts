@@ -72,7 +72,8 @@ assert.match(bots, /new Set\(permission\.agentNavigationKeys\)/);
 assert.match(bots, /categoryRecord\.is_active === false/);
 assert.match(bots, /uniqueAgentCategory\(categories,\s*category\)/);
 assert.match(bots, /requiresOwnerAgentAccess\(\{ category, user_access: agent\.user_access \}, categoryRecord\)/);
-assert.match(bots, /isAdmin = await canReadOwnerInternalAgentCatalog\(request\)/);
+assert.match(bots, /const \[isAdmin, permission\] = await Promise\.all\(\[\s*payload\.role === "admin" \? canReadOwnerInternalAgentCatalog\(request\) : false,\s*readMemberPermissionSnapshot\(payload\.userId,/);
+assert.match(bots, /if \(permission\.authorityStatus !== "ready" \|\| !permission\.integrityValid\) \{\s*throw new Error/);
 assert.match(bots, /ownerSelfUse = isAdmin && hasCurrentSelfUseGrant\(permission\)/);
 assert.match(bots, /category === "自用" && !ownerSelfUse/);
 
@@ -104,7 +105,7 @@ for (const route of ["src/app/api/chat/route.ts", "src/app/api/llm/route.ts"]) {
   assert.match(source, /resolveAllowedAgentNavigationKeys/);
   assert.match(source, /agentCat\.is_active === false/);
   assert.match(source, /const ownerScopeRequired = requiresOwnerAgentAccess\((?:serverAgent|agentRow), dispatchCategory\)/);
-  assert.match(source, /ownerScopeRequired && await canUseOwnerInternalAgent\(request\)/);
+  assert.match(source, /const ownerScopeVerified = \(ownerScopeRequired \|\| localOwnerPreview\) && await canUseOwnerInternalAgent\(request\)/);
   assert.match(source, /ownerScopeRequired && !ownerScopeVerified/);
   assert.match(source, /isViewOnlyAgentAccess\((?:serverAgent|agentRow), dispatchCategory, ownerScopeVerified\)/);
   assert.match(source, /尚未配置可用导航栏/);
@@ -128,7 +129,7 @@ assert.match(adminUsers, /finalRole === 'admin' \? null : requestedNavigationKey
 
 const adminCami = read("src/app/api/admin/cami/route.ts");
 assert.match(adminCami, /normalizeAllowedAgentNavigationKeys/);
-assert.match(adminCami, /navigationKeys\.length > 0 \? navigationKeys : null/);
+assert.match(adminCami, /allowed_categories: navigationKeys\.length \? navigationKeys : null/);
 const redeemCami = read("src/app/api/cami/route.ts");
 assert.match(redeemCami, /rpc\("redeem_cami_membership_atomic"/);
 assert.match(redeemCami, /p_idempotency_key: clientRequestId/);

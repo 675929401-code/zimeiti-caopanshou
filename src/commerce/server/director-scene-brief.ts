@@ -1,6 +1,8 @@
-import {directorScenes,type DirectorScene} from '../shared/director-scenarios';
+import {sceneRecord} from '../shared/additional-director-scenes';
+import {directorScenes,sceneBriefKey,type DirectorScene} from '../shared/director-scenarios';
 
 const briefs:Record<DirectorScene,string>={
+ ...sceneRecord(row=>row.fields.join(' → ')+'。'+row.direction),
  'personal-story':'用当事人的视角讲述一件有时间顺序的经历。只使用用户确认的人物、行动和结果。可用一件真实物件作为今昔过渡。碰到缺失的关键经历先提问。说明采用了哪张参考图的哪些视觉细节，以及哪些背景无需沿用。在脚本内保留人物关系、时间线、声音和禁止添加的信息。改动只涉及最后一镜时，先沿用前两镜原文与起止秒数，再单独检查最后一秒的动作和声音。收尾交代现在的感受。',
  'personal-diary':'以时间或空间串联真实生活片段。用环境声、手部动作、光线和物品变化交代时序。镜头里的状态变化要能检查：开始时出现的待办项目在完成以后才有记号，其余项目保持原状。保留指定环境声。没有提供的地点、关系和人物经历留作待确认的信息。',
  'personal-advice':'围绕一个可以演示的问题，先说明适用条件，再把用户确认的经验写成镜头可拍的步骤。用实物操作或前后状态检查结果。用户要求分栏、勾选或排序时，明确手落在哪一处、完成后改变哪一项，让观众能跟着重做。保留适用范围和限制。',
@@ -14,7 +16,7 @@ const briefs:Record<DirectorScene,string>={
  'absurd-selling':'建立一个夸张但内部自洽的世界规则，并在前两个镜头内交代清楚，之后每一步都遵守同一规则。离谱的事情按规则顺理成章地发生，商品是规则成立的关键一环。商品保持真实外形与可见细节，夸张的是情境不是功效；设定无法自洽时先向用户确认规则。',
  'reverse-attribution-ad':'先确定希望观众记住的那一个画面或一句话，再反推什么情境能让人自然得出这个结论，把这个情境拍成连续镜头。全片只服务一个记忆点，不堆第二个卖点；归因链条每一步都要有画面证据，商品出场是归因的落点而不是打断。',
 };
-export function sceneBriefKey(scene:DirectorScene){return 'scene-brief.'+scene;}
+export {sceneBriefKey};
 export function sceneBriefContent(scene:DirectorScene,prompts:readonly {promptKey:string;content:string}[]=[]){
  return prompts.find(row=>row.promptKey===sceneBriefKey(scene))?.content||briefs[scene];
 }
@@ -22,5 +24,5 @@ export function sceneDirection(scene:DirectorScene|undefined,references:readonly
  if(!scene)return '';
  return ['本轮用户选择的创作场景：'+directorScenes[scene].name,sceneBriefContent(scene,prompts),
  ...references.map((r,i)=>'参考'+(i+1)+'的用途：'+(r.sceneRole==='character'?'角色身份与造型，保持人物连续':r.type?.startsWith('audio/')?'声音参考，文字阶段不可声称听清内容':'商品或场景外观，保留可见特征')),
- '将可用参考素材编号分配给具体镜头。事实够用时直接写完整脚本，给出有起止时间的镜头；逐镜给出表演与台词、摄影设计、转场与配乐，尊重无声设置；局部改稿核对相邻镜头对原动作的指代，只修改受影响镜头及其引用，保持其余事实、内容和时间连续。沿用执行卡的输出协议、skillKey 和计费路由。'].join('\n');
+ '将可用参考素材编号分配给具体镜头。事实够用时直接写完整脚本，给出有起止时间的镜头；逐镜写清画面和摄影设计。只在需要时安排台词、环境声、动作音效或配乐。明确的无声段落保持安静，整片静音时不写任何声音；局部改稿核对相邻镜头对原动作的指代，只修改受影响镜头及其引用，保持其余事实、内容和时间连续。沿用执行卡的输出协议、skillKey 和计费路由。'].join('\n');
 }

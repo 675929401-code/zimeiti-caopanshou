@@ -1,0 +1,73 @@
+/* The action and the model are siblings. A star stays usable even on a disabled row. */
+.sbw-root .sbw-model-rail .sbw-model-list:has(> .model-star-slot) {
+  display:grid!important; grid-template-columns:minmax(0,1fr) 0; grid-auto-rows:max-content;
+  align-content:start; column-gap:0!important;
+}
+.sbw-root .sbw-model-list > .model-star-slot {position:relative;grid-column:2;align-self:stretch;min-width:0}
+.sbw-root .sbw-model-list:has(> .model-star-slot) > button .sbw-model-copy > strong {padding-inline-end:26px!important}
+.video-star-row {position:relative;min-width:0}
+.video-star-row [data-video-model-id] .line-clamp-2 {padding-inline-end:22px}
+.video-star-row > .model-star-slot {position:absolute;inset:0 0 0 auto;width:0}
+html[data-theme] .model-star-slot button[data-model-star] {
+  position:absolute;z-index:2;inset:2px 3px auto auto;display:grid;place-items:center;width:28px;height:28px;
+  min-width:0;min-height:0;margin:0;padding:0;border:0;border-radius:8px;color:var(--text-secondary);
+  background:transparent;box-shadow:none;cursor:pointer;
+}
+html[data-theme] .model-star-slot button[data-model-star] svg {width:16px;height:16px;color:inherit}
+/* Keep the hit box still. On touch screens and the current row the star is always visible. */
+@media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
+  .model-star-slot [data-model-star][aria-pressed=false] svg {opacity:0}
+  button:is(.is-active,[aria-pressed=true],:hover,:focus-visible) + .model-star-slot [data-model-star] svg,
+  .model-star-slot [data-model-star]:is(:hover,:focus-visible) svg {opacity:1}
+}
+html[data-theme] .model-star-slot button[data-model-star]:hover {background:color-mix(in srgb,var(--primary) 10%,transparent)}
+html[data-theme] .model-star-slot button[data-model-star][aria-pressed=true] {color:#b36b00}
+html[data-mode=dark] .model-star-slot button[data-model-star][aria-pressed=true] {color:#ffca65}
+html[data-theme] button[data-model-favorites] {
+  flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;
+  min-height:28px;border-radius:8px;color:var(--text-secondary);cursor:pointer;
+  background:color-mix(in srgb,var(--foreground) 5%,var(--card));
+  margin-left:auto;padding:0 7px;border:0;font-size:12px;font-weight:500;
+}
+html[data-theme] button[data-model-favorites] b {font:inherit;font-weight:600;font-variant-numeric:tabular-nums}
+html[data-theme] button[data-model-favorites]:hover {color:var(--primary)}
+html[data-theme] button[data-model-favorites][aria-pressed=true] {
+  color:var(--primary);background:color-mix(in srgb,var(--primary) 11%,var(--card));
+}
+html[data-theme] :is([data-model-favorites],[data-model-star],.model-filter-empty button):focus-visible {
+  outline:2px solid var(--primary);outline-offset:-2px;
+}
+.model-filter-empty {flex:none;padding:12px 2px;font-size:12px;line-height:1.6;text-align:center;color:var(--text-secondary)}
+.model-filter-empty strong {display:block;font-weight:600;font-size:13px;color:var(--foreground);margin-bottom:2px}
+.model-filter-empty button,.video-model-filters .model-show-selection {
+  display:block;margin:4px auto 0;font-size:12px;min-height:28px;color:var(--primary);cursor:pointer;
+}
+.video-model-filters {display:grid;grid-template-columns:minmax(0,1fr);gap:9px;padding:12px 12px 2px;flex:none}
+.video-model-heading {display:flex;align-items:center;gap:7px;white-space:nowrap}
+.model-search-field {
+  display:flex;align-items:center;gap:7px;min-width:0;height:34px;padding:0 3px 0 10px;
+  background:color-mix(in srgb,var(--foreground) 5%,var(--card));border-radius:9px;color:var(--text-secondary);
+}
+.model-search-field:focus-within {outline:2px solid var(--primary);outline-offset:-1px;background:var(--card)}
+.model-search-field > svg {flex:none}
+html[data-theme] .model-search-field input[type=search] {
+  min-width:0;flex:1;height:100%;background:transparent;border:0;padding:0;box-shadow:none;outline:none;
+  color:var(--foreground);font-size:13px;
+}
+.model-search-field input::-webkit-search-cancel-button {appearance:none}
+.model-search-field button {
+  display:grid;place-items:center;width:28px;height:28px;flex:none;padding:0;background:transparent;
+  color:var(--text-secondary);cursor:pointer;border:0;border-radius:7px;
+}
+.model-search-field button:is(:hover,:focus-visible) {color:var(--foreground)}
+.model-search-field button svg {
+  width:16px;height:16px;border-radius:50%;padding:2px;background:currentColor;stroke:var(--card);
+}
+.video-model-filters .model-show-selection {width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+@media(max-width:999px) {
+  [data-video-model-list=creator]:not([data-expanded-models]) .video-model-filters {display:none}
+}
+@media(prefers-reduced-motion:no-preference) {
+  [data-model-star] svg {transition:opacity .13s ease-out}
+  [data-model-star],[data-model-favorites] {transition:color .14s ease,background-color .14s ease}
+}

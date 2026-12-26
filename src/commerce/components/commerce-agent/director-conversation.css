@@ -75,3 +75,11 @@
   opacity: .68;
   cursor: default;
 }
+.ca-director-conversation .ca-director-welcome .ca-spoken-openings button {font-size:13px; min-height:36px; height:auto; line-height:1.45; white-space:normal;}
+.ca-director-conversation .ca-spoken-openings button[aria-pressed=true] {background:#e8f3ff;border-color:#3883d9;color:#155397;box-shadow:inset 0 0 0 1px #3883d9;}
+.ca-director-conversation .ca-director-welcome small {margin-top:8px;color:#506179;font-size:12px}
+.ca-director-conversation .ca-spoken-structure {margin:12px auto 0;color:#49566b;font-size:13px;}
+.ca-spoken-structure summary {padding:6px 10px;cursor:pointer}
+.ca-spoken-structure ol {text-align:left;padding-left:24px;line-height:1.6;}
+.ca-director-conversation .ca-spoken-structure button {border:0;background:transparent;color:inherit;font-size:13px;min-height:30px;text-align:left}
+.ca-director-conversation .ca-director-welcome :is(summary,button):focus-visible {outline:2px solid #2461cc;outline-offset:2px}

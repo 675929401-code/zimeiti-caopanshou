@@ -1,3 +1,4 @@
+import {COMMERCE_REFERENCE_MAX_DURATION} from '../shared/video-generation-capabilities';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {runFFmpeg} from './media-tools';
@@ -69,7 +70,7 @@ export function findReferenceDissolves(raw: Buffer): ReferenceTransitionWindow[]
 
 const scans=new Map<string,Promise<ReferenceTransitionWindow[]>>();
 export function readReferenceDissolves(assetId: string, sha256: string, duration: number) {
-  if(!/^[a-f0-9-]{36}$/i.test(assetId)||!/^[a-f0-9]{64}$/u.test(sha256)||!Number.isFinite(duration)||duration<=0||duration>60)throw Error('参考过渡检测输入无效');
+  if(!/^[a-f0-9-]{36}$/i.test(assetId)||!/^[a-f0-9]{64}$/u.test(sha256)||!Number.isFinite(duration)||duration<=0||duration>COMMERCE_REFERENCE_MAX_DURATION)throw Error('参考过渡检测输入无效');
   const key=sha256+':'+duration;
   const cached=scans.get(key);
   if(cached)return cached;

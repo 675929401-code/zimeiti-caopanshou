@@ -50,33 +50,33 @@
 }
 
 :global(html[data-theme="lattice"][data-mode="dark"]) .dialog {
-  --startup-fg: var(--night-ink, #f2f0fb);
-  --startup-muted: var(--night-muted, #bcb8d1);
-  --startup-accent: var(--night-accent, #b6a8ff);
-  --startup-border: var(--night-line, #393750);
+  --startup-fg: var(--night-ink, #f1f9ff);
+  --startup-muted: var(--night-muted, #bed3e9);
+  --startup-accent: var(--night-accent, #6ce5fa);
+  --startup-border: var(--night-line, #304863);
   background:
-    radial-gradient(ellipse at 50% 36%, rgb(96 76 174 / 24%), transparent 42rem),
-    radial-gradient(ellipse at 83% 88%, rgb(119 69 128 / 17%), transparent 46rem),
-    var(--night-deep, #0b0c17);
+    radial-gradient(ellipse at 50% 36%, rgb(36 178 217 / 21%), transparent 42rem),
+    radial-gradient(ellipse at 83% 88%, rgb(90 89 194 / 17%), transparent 46rem),
+    var(--night-deep, #091528);
 }
 
 :global(html[data-theme="lattice"][data-mode="dark"]) .mark {
   border-radius: 29px;
-  background: rgb(189 175 255 / 6%);
-  box-shadow: inset 0 0 0 1px rgb(189 175 255 / 14%), 0 16px 40px rgb(9 6 29 / 36%);
+  background: rgb(108 229 250 / 6%);
+  box-shadow: inset 0 0 0 1px rgb(108 229 250 / 14%), 0 16px 40px rgb(3 13 27 / 36%);
 }
 
 :global(html[data-theme="lattice"][data-mode="dark"]) .ring {
   inset: 5px;
   border-width: 1.5px;
-  border-right-color: rgb(182 168 255 / 32%);
+  border-right-color: rgb(108 229 250 / 32%);
 }
 
 :global(html[data-theme="lattice"][data-mode="dark"]) .elapsed {
   padding: 3px 12px;
   border: 1px solid var(--startup-border);
   border-radius: 999px;
-  background: rgb(189 175 255 / 5%);
+  background: rgb(108 229 250 / 5%);
 }
 
 .content {

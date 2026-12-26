@@ -4,3 +4,13 @@
   overscroll-behavior-x: contain;
   overscroll-behavior-y: auto;
 }
+
+/* Reserve the same space for the activity badge whether the transcript is
+   short, full, paused, or being resized by a multiline draft. */
+.jump:global(.chat-latest-jump.is-streaming) {
+  bottom: 20px;
+}
+@media (forced-colors: active) {
+  .jump:global(.chat-latest-jump) { border: 1px solid ButtonText; }
+  .jump :global(.chat-latest-dot) { background: ButtonText; }
+}

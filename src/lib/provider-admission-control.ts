@@ -1,6 +1,7 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { DispatchTimeout, enterDispatchQueue, retrySeconds, type DispatchLease } from "./provider-dispatch-queue";
 import { resolveAppRuntimeDir } from "@/lib/runtime-paths";
 
 type RuntimeEnvironment = Readonly<Record<string, string | undefined>>;
@@ -24,6 +25,10 @@ export type ProviderAdmissionRequest = {
   provider: string;
   channel: string;
   model: string;
+  memberId?: string;
+  videoTask?: string;
+  signal?: AbortSignal;
+  waitMs?: number;
   ttlMs?: number;
   globalLimit?: number;
   providerLimit?: number;
@@ -31,11 +36,7 @@ export type ProviderAdmissionRequest = {
   modelLimit?: number;
 };
 
-export type ProviderAdmissionLease = {
-  leaseId: string;
-  expiresAt: number;
-  release(): Promise<void>;
-};
+export type ProviderAdmissionLease = DispatchLease;
 
 type ProviderAdmissionControllerOptions = {
   rootDir?: string;
@@ -135,7 +136,7 @@ export class ProviderAdmissionBusyError extends Error {
 
   constructor(
     readonly retryAfterSeconds: number,
-    readonly scope: "global" | "provider" | "channel" | "model",
+    readonly scope: "global" | "provider" | "channel" | "model" | "member",
   ) {
     super("上游通道当前并发已满，本次尚未调用供应商，请稍后重试");
     this.name = "ProviderAdmissionBusyError";
@@ -395,6 +396,13 @@ export class ProviderAdmissionController {
 let sharedController: ProviderAdmissionController | null = null;
 
 export function acquireProviderAdmission(request: ProviderAdmissionRequest): Promise<ProviderAdmissionLease> {
+  if ("memberId" in request) {
+    // A database failure must not create a second, uncoordinated pool.
+    return enterDispatchQueue({ ...request, memberId: request.memberId || "" }).catch(error => {
+      if (error instanceof DispatchTimeout) throw new ProviderAdmissionBusyError(error.seconds, error.scope);
+      throw new ProviderAdmissionUnavailableError();
+    });
+  }
   sharedController ||= new ProviderAdmissionController();
   return sharedController.acquire(request);
 }
@@ -403,11 +411,14 @@ export async function holdProviderAdmissionUntilResponseEnds(
   response: Response,
   lease: ProviderAdmissionLease,
 ): Promise<Response> {
+  if (response.status === 429) await lease.cooldown?.(retrySeconds(response.headers.get("Retry-After")));
   if (!response.body) {
     await lease.release();
     return response;
   }
   const reader = response.body.getReader();
+  const continueAfterDisconnect = response.headers.get("X-LLM-Continue-After-Disconnect") === "true";
+  let detached = false;
   let settleInFlight: Promise<void> | null = null;
   const settle = async () => {
     settleInFlight ||= lease.release().catch((error) => {
@@ -424,20 +435,24 @@ export async function holdProviderAdmissionUntilResponseEnds(
           const { done, value } = await reader.read();
           if (done) {
             await settle();
-            controller.close();
+            if (!detached) controller.close();
             return;
           }
-          controller.enqueue(value);
+          if (!detached) controller.enqueue(value);
         }
       } catch (error) {
         await reader.cancel(error).catch(() => undefined);
         await settle().catch((releaseError) => {
           console.error("[ProviderAdmission] response-error lease release failed", releaseError instanceof Error ? releaseError.message : "unknown");
         });
-        controller.error(error);
+        if (!detached) controller.error(error);
       }
     },
     async cancel(reason) {
+      detached = true;
+      // Keep reading the admitted operation until the provider and durable
+      // attempt finish. Disconnecting the viewer does not free its quota slot.
+      if (continueAfterDisconnect) return;
       await reader.cancel(reason).catch(() => undefined);
       await settle();
     },

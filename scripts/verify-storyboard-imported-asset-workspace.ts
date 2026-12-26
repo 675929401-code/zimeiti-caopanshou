@@ -1,3 +1,4 @@
+import { visibleStoryboardReference } from '../src/lib/storyboard-initial-reference-adoption';
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
@@ -9,7 +10,7 @@ export async function runImportedAssetWorkspaceChecks() {
   let checks = 0;
   const check = (operation: () => void) => { operation(); checks++; };
   const board = { imageModelId: "board-c", imageResolution: "2K", imageRatio: "9:16" as const, ratio: "16:9" as const };
-  check(() => assert.deepEqual(storyboardReferenceImageSettings(board), { modelId: "board-c", resolution: "2K", ratio: "9:16" }));
+  check(() => assert.deepEqual(storyboardReferenceImageSettings(board), { modelId: "board-c", resolution: "2K", ratio: "16:9" }));
   const reference = { modelId: "reference-a", resolution: "1K", ratio: "1:1" as const };
   const independent = { ...board, visualAssetWorkspace: normalizeStoryboardVisualAssetWorkspace({
     generationSettings: reference, drafts: [], candidates: [],
@@ -91,7 +92,7 @@ export async function runImportedAssetWorkspaceChecks() {
     visualAssetRefs: [{ assetId: "character_main", role: "character", referenceKinds: ["identity"] },
       { assetId: "pet_main", role: "pet", referenceKinds: ["identity"] }],
   }));
-  async function runImport(proposed: typeof plan | undefined, activePlan = plan, blocked?: "generating" | "upload" | "pending") {
+  async function runImport(proposed: typeof plan | undefined, activePlan = plan, blocked?: "generating" | "upload" | "pending" | "other" | "same" | "target") {
     let serial = 0, stored: Record<string, unknown> | undefined, requests = 0;
     const old = { id: "old-project", ratio: "16:9", videoDuration: 10, cards: [], visualAssetPlan: structuredClone(activePlan),
       visualAssetWorkspace: { generationSettings: { modelId: "OLD_SETTINGS", resolution: "1K", ratio: "1:1" }, drafts: [{ planId: "old_slot", prompt: "OLD_DRAFT" }],
@@ -99,10 +100,10 @@ export async function runImportedAssetWorkspaceChecks() {
     const oldBytes = JSON.stringify(old);
     const current = { current: old };
     const sandbox = {
-      createImportedStoryboardVisualAssetWorkspace, visualAssetMutationRef: { current: false }, runRef: current, MAX_CARDS: 80,
+      createImportedStoryboardVisualAssetWorkspace, visualAssetMutationRef: { current: false }, runRef: current, workspaceGenerationRef: { current: 0 }, MAX_CARDS: 80,
       visualAssetGenerationRef: { current: blocked === "generating" },
       referenceUploadOperationRef: { current: blocked === "upload" ? "pending-upload" : null },
-      pendingAssetAttempts: blocked === "pending" ? [{ requestId: "unresolved-request" }] : [],
+      allAssetAttempts: blocked === "pending" ? [{ requestId: "unresolved-request" }] : blocked === "other" ? [{ projectId: "another" }] : blocked === "same" ? [{ projectId: "old-project" }] : blocked === "target" ? [{ projectId: "new-target" }] : [],
       setVisualAssetSaving() {}, setNotice() {}, imageAttemptNeedsResolution: () => false, isActiveVideoStatus: () => false,
       resolveVisualAssetUrls: async () => [], referenceLimit: 8, requestedVisualAssetIds: () => [],
       bindVisualAssetPlan: (card: object) => ({ card: { ...card, referenceImageUrls: [], visualAssetRefs: [] }, missing: [], overLimit: [] }),
@@ -113,9 +114,9 @@ export async function runImportedAssetWorkspaceChecks() {
       fetch: () => { requests++; throw Error("NETWORK_FORBIDDEN"); },
     };
     const invoke = vm.runInNewContext(compile(`(${callback})`), sandbox) as (input: object) => Promise<string>;
-    const returned = await invoke({ segments: importedSegments, ...(proposed !== undefined ? { visualAssetPlan: proposed } : {}),
+    const returned = await invoke({ ...(blocked === "target" ? { projectId: "new-target" } : {}), ...(proposed === undefined && activePlan.mode==='selected' ? { executionMode:'reference' } : {}), segments: importedSegments, ...(proposed !== undefined ? { visualAssetPlan: proposed } : {}),
       title: "真实导入", ratio: "16:9", videoDuration: 10, successNotice: "已导入" });
-    if (blocked) {
+    if (blocked && blocked !== "other") {
       check(() => assert.equal(returned, null));
       check(() => assert.equal(stored, undefined));
       check(() => assert.equal(JSON.stringify(old), oldBytes));
@@ -134,6 +135,9 @@ export async function runImportedAssetWorkspaceChecks() {
     check(() => assert.deepEqual(cards.map(c => c.videoPrompt), importedSegments.map(c => c.videoPrompt)));
     return stored;
   }
+  await runImport(plan, plan, "other");
+  await runImport(plan, plan, "same");
+  await runImport(plan, plan, "target");
   const imported = await runImport(plan);
   const importedCards = imported.cards as Array<{ visualAssetRefs: Array<{ assetId: string }> }>;
   check(() => assert.ok(importedCards.every(card => card.visualAssetRefs.every(ref => plan.assets.some(a => a.id === ref.assetId)))));
@@ -145,12 +149,12 @@ export async function runImportedAssetWorkspaceChecks() {
 
   // Execute the drawer's actual automatic result selection expression.
   const drawer = readFileSync("src/components/storyboard-visual-assets-drawer.tsx", "utf8");
-  const resultLine = drawer.split("\n").find(line => line.trim().startsWith("const result = generated.find("));
+  const resultLine = drawer.split("\n").find(line => line.trim().startsWith("const result = visibleStoryboardReference("));
   assert.ok(resultLine);
   const selectResult = (generated: object[], candidates: object[], selectedAssets: object[], projectId: string) =>
     vm.runInNewContext(resultLine.replace("const result =", "globalThis.result =") + "\nresult", {
       generated, props: { candidates, selectedAssets, projectId }, draft: { planId: "character_main" },
-      isStoryboardVisualAssetCandidateForProject,
+      isStoryboardVisualAssetCandidateForProject, visibleStoryboardReference,
     });
   const oldCandidate = { planId: "character_main", projectId: "old-project", assetId: "old-image" };
   const newCandidate = { planId: "character_main", projectId: "new-project", assetId: "new-image" };

@@ -1,4 +1,7 @@
-import {memberChatInstruction} from './member-chat-skills';
+import type {RoleBinding} from '../shared/commerce-roles';
+import {commercialRolePrompt} from './commercial-instruction';
+import {creativeDirection} from './creative-direction';
+import type {DirectorTurnContext} from './director-conversation-schema';
 import {createHash} from 'node:crypto';
 import observedCatalog from '../components/commerce-agent/observed-catalog.json';
 import {IMAGE_SKILLS} from '../components/commerce-agent/catalog';
@@ -6,7 +9,7 @@ import {baselineDirectorCatalog,findDirectorCard} from './director-catalog';
 import type {CommercePromptPackageIdentity} from '../shared/configuration-types';
 import type {PromptTemplate} from './prompts';
 
-type PromptPackageInput={kind:'agent'|'image'|'video';purpose?:string;director?:string;skillId?:string};
+type PromptPackageInput={directorTurn?:DirectorTurnContext;prompt?:string;kind:'agent'|'image'|'video';purpose?:string;director?:string;skillId?:string};
 type ObservedImageSkill={key:string;name:string;default?:boolean;version:number;benchmarkConfigVersion:string;benchmarkSkillPackVersionId:string};
 type ObservedDirectorSkill={key:string;name:string;default?:boolean;benchmarkConfigVersion:string};
 
@@ -39,26 +42,35 @@ function directorContract(keyOrName:string){
  return{effective,benchmark};
 }
 
-export function resolveCommercePromptPackageIdentity(input:PromptPackageInput,options:{prompt:Pick<PromptTemplate,'id'|'version'|'content'>;promptVersionId?:string;authority:'published-release'|'curated-main-catalog'|'legacy-local'}):CommercePromptPackageIdentity{
+export function resolveCommercePromptPackageIdentity(input:PromptPackageInput,options:{role?:RoleBinding;trialInstruction?:string;prompt:Pick<PromptTemplate,'id'|'version'|'content'>;promptVersionId?:string;authority:'published-release'|'curated-main-catalog'|'legacy-local'}):CommercePromptPackageIdentity{
  const promptContentSha256=hash(options.prompt.content);
  let skillKind:CommercePromptPackageIdentity['skillKind']='generic';
  let localSkillId=options.prompt.id;
  let skillContractSha256=hash({kind:'generic',promptId:options.prompt.id});
  let benchmarkReference:CommercePromptPackageIdentity['benchmarkReference'];
- const skillInstruction=memberChatInstruction(input);
- if(skillInstruction && input.skillId){
-  localSkillId=input.skillId;skillContractSha256=hash({skillId:localSkillId,instruction:skillInstruction});
+ const skillInstruction=commercialRolePrompt(input,options.role);
+ if(input.kind==='video'){
+  skillContractSha256=hash({kind:'video',promptId:options.prompt.id,instruction:skillInstruction});
+ }else if(options.trialInstruction){
+  skillContractSha256=hash({kind:'director-trial',promptId:options.prompt.id,instruction:options.trialInstruction});
+ }else if(skillInstruction && input.kind==='agent'){
+  localSkillId=input.skillId||localSkillId;skillContractSha256=hash({skillId:localSkillId,instruction:skillInstruction});
  }else if(input.kind==='image'){
   const {skill,benchmark}=imageContract(input.skillId||'default');
-  skillKind='image-skill';localSkillId=skill.id;skillContractSha256=hash(skill);
+  skillKind='image-skill';localSkillId=skill.id;skillContractSha256=skillInstruction?hash({skill,instruction:skillInstruction}):hash(skill);
   benchmarkReference={source:'benchmark-observed-catalog',contractOnly:true,skillId:benchmark.key,configVersion:benchmark.benchmarkConfigVersion,versionId:benchmark.benchmarkSkillPackVersionId,version:benchmark.version};
  }else if(input.kind==='agent'&&input.purpose==='director'){
   const {effective,benchmark}=directorContract(input.director||'default-director');
-  skillKind='director-skill';localSkillId=effective.key;skillContractSha256=effective.catalogVersion||hash(effective);
+  skillKind='director-skill';localSkillId=effective.key;
+  const profile=creativeDirection(input.directorTurn,input.prompt||'',!!options.role);
+  const catalog=effective.catalogVersion||hash(effective);
+  skillContractSha256=profile?hash({catalog,profile}):catalog;
   if(benchmark)benchmarkReference={source:'benchmark-observed-catalog',contractOnly:true,skillId:benchmark.key,configVersion:benchmark.benchmarkConfigVersion};
  }
  const promptVersionId=options.promptVersionId||`catalog:${options.prompt.id}:v${options.prompt.version}:${promptContentSha256.slice(0,16)}`;
- const unsigned={schema:'commerce-prompt-package/v1' as const,authority:options.authority,skillKind,localSkillId,promptVersionId,promptVersion:options.prompt.version,promptContentSha256,skillContractSha256,...(benchmarkReference?{benchmarkReference}:{})};
+ const role=options.role;
+ const roleStamp=role?{role:{key:role.key,versionId:role.versionId,version:role.version,target:role.target,instructionSha256:hash(role.instruction)}}:{};
+ const unsigned={...roleStamp,schema:'commerce-prompt-package/v1' as const,authority:options.authority,skillKind,localSkillId,promptVersionId,promptVersion:options.prompt.version,promptContentSha256,skillContractSha256,...(benchmarkReference?{benchmarkReference}:{})};
  return{...unsigned,packageSha256:hash(unsigned)};
 }
 

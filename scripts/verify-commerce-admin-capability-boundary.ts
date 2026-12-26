@@ -7,17 +7,19 @@ import { adminRequirementForRequest } from "../src/lib/admin-governance";
 const read = (relativePath: string) => fs.readFileSync(path.resolve(relativePath), "utf8");
 
 const centralMatrix = [
+  ["/api/admin/commerce/discovery", "GET", "agents.view", true],
+  ["/api/admin/commerce/discovery", "POST", "agents.manage", true],
   ["/api/admin/commerce", "GET", "prompts.view", true],
   ["/api/admin/commerce/prompts", "GET", "prompts.view", true],
   ["/api/admin/commerce/prompts", "POST", "prompts.edit", true],
-  ["/api/admin/commerce/cards", "GET", "agents.view", false],
-  ["/api/admin/commerce/cards", "POST", "agents.manage", true],
-  ["/api/admin/commerce/cards/canary", "GET", "agents.manage", true],
+  ["/api/admin/commerce/cards", "GET", "models.manage", true],
+  ["/api/admin/commerce/cards", "POST", "models.manage", true],
+  ["/api/admin/commerce/cards/canary", "GET", "models.manage", true],
   ["/api/admin/commerce/models/canary", "GET", "models.manage", true],
   ["/api/admin/commerce/routes", "GET", "models.view", false],
   ["/api/admin/commerce/routes", "POST", "models.manage", true],
   ["/api/admin/commerce/releases", "GET", "prompts.view", true],
-  ["/api/admin/commerce/releases", "POST", "agents.manage", true],
+  ["/api/admin/commerce/releases", "POST", "prompts.edit", true],
   ["/api/admin/commerce/jobs", "GET", "billing.view", false],
   ["/api/admin/commerce/jobs", "POST", "wallet.adjust", true],
   ["/api/admin/commerce/jobs/trace", "GET", "logs.view", false],
@@ -39,6 +41,11 @@ assert.match(helper, /authorizeAdminCapability\(request, permissionKey/u);
 assert.match(helper, /if \(!authorization\.ok\) return \{ response: authorization\.response \}/u);
 
 const routeContracts = [
+  {
+    file: "src/app/api/admin/commerce/discovery/route.ts",
+    permissions: ["agents.view", "prompts.view", "models.view", "agents.manage"],
+    firstRead: "discoveryDisplayOverview()",
+  },
   {
     file: "src/app/api/admin/commerce/route.ts",
     permissions: ["agents.view", "prompts.view", "models.view"],
@@ -96,7 +103,12 @@ assert.match(commercePanel, /canManageCards\?\['功能卡片','卡片验收'\]/u
 assert.match(commercePanel, /canManageModels\?\['模型可用性'\]/u);
 assert.match(commercePanel, /canManageCards\?\['发布与回滚'\]/u);
 assert.match(commercePanel, /canEditPrompts&&<button/u);
-assert.match(commercePanel, /canManageModels&&<section[^>]*><h3[^>]*>保存路由新版本/u);
+assert.match(commercePanel, /canManageModels&&<section[^>]*>[\s\S]*?mutate\('\/api\/admin\/commerce\/routes'/u);
+assert.match(commercePanel, /disabled=\{!route\.operationId\.trim\(\)\|\|isCardOperation\(route\.operationId\.trim\(\)\)\}/u);
+const cardCenter = read("src/components/admin/commerce-card-center-panel.tsx");
+assert.match(cardCenter, /const editingPrompt = canEditPrompts && canManageCards/u);
+assert.match(cardCenter, /disabled=\{!canManageModels\|\|busy/u);
+assert.doesNotMatch(commercePanel, /<CommerceDirectorBindingsPanel|<PromptDrawer/u);
 assert.match(commercePanel, /\.\.\.\(canViewJobs\?\['任务与账务'\]:\[\]\)/u);
 assert.match(commercePanel, /async function loadJobs\(offset=0\)\{\s*if\(!canViewJobs\)return;/u);
 assert.match(commercePanel, /\{canViewJobs&&tab==='任务与账务'/u);

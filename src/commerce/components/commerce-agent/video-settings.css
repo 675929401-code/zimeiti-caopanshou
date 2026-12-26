@@ -45,4 +45,23 @@
 .ca-video-duration input[type=range]::-moz-range-track {height:2px;background:#eee}
 .ca-video-duration input[type=range]::-moz-range-progress {height:2px;background:#181818}
 .ca-video-duration input[type=range]::-moz-range-thumb {width:8px;height:8px;border:2px solid white;border-radius:50%;background:#181818}
-.commerce-root.cs-studio .ca-video-settings .ca-video-duration input:focus-visible {outline:1px solid #717171}
+.commerce-root.cs-studio .ca-video-settings .ca-video-duration input:focus-visible {border-color:#aab6c6}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .ca-editor .ca-video-settings button[role=radio] {background:var(--cb-surface,#f8f8f8);color:var(--cb-muted,#535353);font-weight:400}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .ca-editor .ca-video-settings button[role=radio]:hover {background:var(--cb-hover,#eee)}
+.commerce-root.cs-studio .ca-studio[data-kind=video] .ca-editor .ca-video-settings button[role=radio][aria-checked=true] {background:color-mix(in srgb,var(--cb-ink,#141414) 9%,var(--cb-surface,#fff));color:var(--cb-ink,#181818);font-weight:600}
+.commerce-root.cs-studio .ca-video-settings button[role=radio]:focus-visible{outline:2px solid #407dbd;outline-offset:-2px}
+
+.commerce-root .ca-editor .ca-video-sound-note {
+  display:block;flex:none;min-width:0;max-width:100%;overflow-wrap:anywhere;
+  color:var(--cb-muted,#616a77);font-size:12px;font-weight:400;line-height:18px;margin:1px 0 5px;
+}
+.commerce-root.cs-studio .ca-video-settings .ca-video-audio-explanation,
+.ca-library-dialog .ca-voice-route-tip {
+  font:400 12px/1.55 var(--ca-model-face,system-ui);color:#566071;white-space:normal;
+}
+.commerce-root.cs-studio .ca-video-settings .ca-video-audio-explanation {margin-top:6px}
+.ca-library-dialog .ca-voice-route-tip {flex:none;padding:10px 16px 0}
+/* Keep the notice in the same content column as the asset search. */
+@media (min-width:801px) {
+  .ca-library-dialog[data-private-images] .ca-voice-route-tip {margin-left:208px}
+}

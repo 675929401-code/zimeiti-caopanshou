@@ -1,3 +1,4 @@
+import {priceReadiness} from '../src/commerce/server/prequote-model-selection';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -50,6 +51,14 @@ async function main(){
     assert.equal(classifyCommerceCuratedModel({...sol61,id:'b2d69050-308f-4aa0-bc98-418a0c2a3f5f',internalModelId:'b2d69050-308f-4aa0-bc98-418a0c2a3f5f'}),null);
     assert.equal(classifyCommerceCuratedModel(fixture('agent','different-max-channel','Claude Max','claude-sonnet-4-6')),null);
     assert.equal(classifyCommerceCuratedModel(fixture('agent','different-story-channel','Sol 长输出','gpt-5.6-sol')),null);
+  });
+  check('管理员可为编导选中模型池中启用的 Claude Opus 5.5',()=>{
+    const id='3af4f2e6-a51f-44f6-ad17-9e6412147c81';
+    const opus=fixture('agent',id,'Claude Opus 5.5','claude-opus-5-5');
+    assert.equal(classifyCommerceCuratedModel(opus),'agent-claude-opus-5-5');
+    assert.equal(isCuratedConfigurationSelectable('agent',toPublicModelId('llm',id)),true);
+    assert.equal(classifyCommerceCuratedModel({...opus,modelName:'claude-sonnet-5-5'}),null);
+    assert.equal(curatedMainCatalogExecutionReadiness({...opus,capabilities:{...opus.capabilities,credentialsConfigured:false}}).ready,false);
   });
   check('生图白名单绑定当前稳定内部身份',()=>{
     assert.deepEqual([seedream,gpt2,sunburst,banana].map(classifyCommerceCuratedModel),[
@@ -151,15 +160,25 @@ async function main(){
     source('src/commerce/server/workflows.ts'),source('src/commerce/server/agent-plans.ts'),
     source('src/commerce/server/detail-sets.ts'),source('src/commerce/server/commerce-curated-model-profiles.ts'),
   ]);
+  check('参考视频按量报价仅对视频模型生效',()=>{
+    const tokenRates={token_sale_prices_per_million:{'720p:reference_video':5,'720p:no_reference_video':3},
+      token_cost_prices_per_million:{'720p:reference_video':4,'720p:no_reference_video':2}};
+    for(const m of [claude,seedream])assert.equal(priceReadiness({...m,tokenRates,billingUnit:'token'},true).ready,false);
+    const video={...fixture('video','video','测试视频'),tokenRates,billingUnit:'token' as const};
+    assert.equal(priceReadiness(video).ready,false);
+    assert.equal(priceReadiness(video,true).ready,true);
+  });
   check('API 保持目录选择与付费生成准入分离',()=>{
     assert.match(api,/selectionAvailable/u);assert.match(api,/configurationSelectable/u);assert.match(api,/generationReady/u);
     assert.match(api,/commerceCuratedProfilesForModels/u);assert.match(api,/internalModelId:________/u);
     assert.match(api,/curatedMainCatalogExecutionReadiness/u);
-    assert.match(api,/configurationReady:!lockedIssue&&!releaseIssue/u);assert.match(api,/lockedIds\.some\(id=>modelMatchesIdentifier\(model,id\)\)/u);assert.match(api,/const pricing=priceReadiness\(m,directVideoDirectory\)/u);
+    assert.match(api,/configurationReady:!lockedIssue&&!releaseIssue/u);assert.match(api,/lockedIds\.some\(id=>modelMatchesIdentifier\(model,id\)\)/u);assert.match(api,/const pricing=priceReadiness\(m,directVideoDirectory\|\|depthClone\)/u);
     assert.match(api,/usesCuratedMainCatalogDirectExecution\(kind\)\?policy\?\.userSelectable!==false/u);
     assert.match(api,/:curatedCandidates;/u);
   });
+  const checkoutStorage = await source('src/commerce/server/checkout-receipt.ts');
   check('路由与报价拒绝白名单外模型并绑定公开模型快照',()=>{
+    assert.match(checkoutStorage,/put\(quotes,quote\.id,quote\.owner,quote\)/u);
     const jobCreate=jobs.slice(jobs.indexOf('export async function createJob'));
     assert.match(routing,/所选模型不在带货 Agent 已审核白名单/u);
     assert.match(routing,/modelMatchesIdentifier\(requested,id\)/u);
@@ -167,24 +186,32 @@ async function main(){
     assert.ok(quotes.includes("quote.input.kind==='video'?{id:quote.modelId}"));
     assert.match(quotes,/model\.id !== quote\.modelId/u);
     assert.match(quotes,/required: sharedConfigurationRequired/u);assert.match(quotes,/if\(sharedConfigurationRequired\)assertPublishedCommercePaidJobsReady/u);
-    assert.match(quotes,/if \(published && !catalogDirect\) await requireCommerceModelAcceptance/u);
+    assert.match(quotes,/if \(published && !catalogDirect && !standardVideoSelection\) await requireCommerceModelAcceptance/u);
     assert.match(quotes,/const published = currentPublishedCommerceConfiguration\(\)/u);
     assert.match(jobs,/classifyCommerceCuratedModel/u);
     assert.match(jobs,/sharedConfigurationRequired=!adminCanary&&!cardCanary&&!input\.rollingChild/u);
     assert.match(jobs,/if\(catalogDirect\)assertCuratedMainCatalogExecutionReady\(model\)/u);
     assert.match(jobs,/const published=currentPublishedCommerceConfiguration\(\)/u);
-    assert.ok(quotes.indexOf('if(catalogDirect)assertCuratedMainCatalogExecutionReady(model)')<quotes.indexOf("put('commerce-quotes'"));
+    const readyIndex = quotes.indexOf('if(catalogDirect)assertCuratedMainCatalogExecutionReady(model)');
+    const saveIndex = quotes.indexOf('saveCheckout(quote,prior)');
+    assert.ok(readyIndex >= 0 && saveIndex > readyIndex, '报价须在模型就绪检查通过后保存');
     assert.ok(jobCreate.indexOf('if(catalogDirect)assertCuratedMainCatalogExecutionReady(model)')<jobCreate.indexOf('return transaction(()=>'));
     assert.doesNotMatch(quotes,/if \(published && catalogDirect\) await requireCommerceModelAcceptance/u);
   });
-  check('详情、计划与画布重试保持目录直通，视频仍保留发布门禁',()=>{
+  check('详情、计划与画布重试保留目录直通，并核验视频和固定文本的发布绑定',()=>{
     assert.match(detailSets,/assertCuratedMainCatalogExecutionReady\(model\)/u);
     assert.doesNotMatch(detailSets,/profitAmount:[^\r\n]*\.\.\.\(published\?/u);
     assert.match(agentPlans,/const needsPublishedVideo=value\.selected\.some/u);
     assert.match(agentPlans,/published=needsPublishedVideo\?currentPublishedCommerceConfiguration\(\):undefined/u);
-    assert.match(workflows,/needsPublishedVideo=candidates\.some/u);
-    assert.match(workflows,/if\(catalogDirect\)assertCuratedMainCatalogExecutionReady\(model\)/u);
+    assert.match(workflows,/needsPublishedRoute=candidates\.some[^\r\n]*kind==='video'[^\r\n]*kind==='text'[^\r\n]*mode==='generate'/u);
+    assert.match(workflows,/if\(needsPublishedRoute\)assertPublishedCommercePaidJobsReady\(\)/u);
+    assert.match(workflows,/if\(fixedCanvasTextRoute\(route\)\)\{\s*if\(!currentPublishedCommerceConfiguration\(\)\|\|!fixedAssistModel\(model\)\)throw[^\r\n]*\s*await requireCommerceModelAcceptance\(model\)/u);
+    assert.equal(workflows.match(/await verifyCanvasModel\(route,model(?:,true)?\)/gu)?.length,4,'报价、确认、重试和执行前都必须核验画布模型');
+    assert.match(jobs,/fixedCanvas=!!canvasBill\?\.releaseId&&!!canvasBill.quoteId&&canvasBill.clientRequestId===input.requestId&&fixedCanvasTextRoute\(route,input.purpose\)/u);
+    assert.match(workflows,/const direct=usesCuratedMainCatalogDirectExecution\(model.kind\);\s*if\(direct\)assertCuratedMainCatalogExecutionReady\(model\)/u);
     assert.match(workflows,/if\(published&&!catalogDirect\)await requireCommerceModelAcceptance/u);
+    assert.match(workflows,/if\(route.selection==='user-selection'&&usesStandardVideoModelCatalog\(route\)\)\{\s*assertStandardVideoModelReady\(model,existingOrder\)/u);
+    assert.match(jobs,/value.historySurface==='canvas'&&value.route\?\.selection==='user-selection'&&usesStandardVideoModelCatalog\(value.route\)\)assertStandardVideoModelReady\(current,true\)/u);
     assert.doesNotMatch(profilesSource,/pendingMessage:'[^']*(?:canary|验收)/u);
   });
   check('内部网关提供精确身份且公开模型 API 剥离内部字段',()=>{

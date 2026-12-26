@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {detailPriceLabel,detailReferencePricing} from '../src/commerce/shared/detail-reference-pricing';
+import {commerceUnitRate} from '../src/commerce/server/main-site-model-pricing';
+
+const screen=(...ids:string[])=>({referenced_image_asset_ids:ids});
+const one=screen('a'),other=screen('b'),two=screen('a','b'),three=screen('a','b','c');
+const model={publicPrice:.2,imageRates:{resolution_prices:{'1K':.2},reference_image_unit_price:.05}};
+const rate=(count:number)=>commerceUnitRate({kind:'image',resolution:'1K',references:Array(count)},model,'sale');
+const label=(pricing:ReturnType<typeof detailReferencePricing>)=>detailPriceLabel(pricing,'¥'+rate(pricing.references).toFixed(2)+'/张');
+const example=detailReferencePricing(2,[one,other],[one,other]);
+assert.equal(example.references,1);
+assert.equal(label(example),'¥0.25/张');
+assert.equal(rate(example.references)*2,.50);
+assert.equal(label(detailReferencePricing(2,[],[one,other])),'¥0.25/张');
+assert.equal(label(detailReferencePricing(2,[one],[one,two])),'¥0.25/张');
+assert.equal(label(detailReferencePricing(2,[two],[one,two])),'¥0.30/张');
+const mixed=detailReferencePricing(5,[one,three],[one,three,two]);
+assert.equal(mixed.references,3);
+assert.equal(label(mixed),'按屏报价');
+assert.equal(label(detailReferencePricing(2,[],[one,two])),'按屏报价');
+assert.equal(label(detailReferencePricing(2,[],[])),'参考价 ¥0.30/张');
+assert.equal(detailReferencePricing(0,[],[]).references,1);
+assert.equal(label(detailReferencePricing(2,[screen(),two],[one,two])),'请补齐每屏引用图');
+assert.equal(detailPriceLabel(example,undefined),'模型');
+console.log('PASS detail preview pricing: pending, completed, single, mixed, estimate, invalid references, 1K catalog and total');

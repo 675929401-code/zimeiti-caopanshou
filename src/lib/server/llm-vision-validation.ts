@@ -187,7 +187,8 @@ export function visionCandidateBinding(before: ModelPoolEntry | undefined, after
   return { ...stored, id, model_name: after.modelName, api_endpoint: after.endpoint,
     billing_mode: p.billingMode ?? c.billingMode ?? "credit", token_billing_enabled: c.tokenBillingEnabled ?? false,
     input_cost_per_million: p.inputCostPerMillion ?? null, output_cost_per_million: p.outputCostPerMillion ?? null, cached_cost_per_million: p.cachedCostPerMillion ?? null,
-    profit_margin: c.profitMargin ?? null, max_context_rounds: c.maxContextRounds ?? 12, max_context_tokens: c.maxContextTokens ?? 64000,
+    profit_margin: c.profitMargin ?? null, token_rounding_unit: c.tokenRoundingUnit ?? 0,
+    max_context_rounds: c.maxContextRounds ?? 12, max_context_tokens: c.maxContextTokens ?? 64000,
     max_reply_tokens: c.maxReplyTokens ?? 4096, timeout: c.timeout ?? 300, deep_thinking_type: cap.deepThinkingType ?? stored.deep_thinking_type ?? 0,
     enable_web_search: cap.webSearch ?? stored.enable_web_search ?? false,
     api_protocol_config: c.protocolConfig ?? stored.api_protocol_config ?? {}, image_parsing: "gpt_vision" };

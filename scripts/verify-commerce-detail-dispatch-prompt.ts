@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {detailDispatchText} from '../src/commerce/shared/detail-dispatch-prompt';
+const refs=Array.from({length:12},(_,i)=>({id:'asset-'+(i+1)}));
+const second={index:2,referenced_image_asset_ids:[refs[1].id]};
+assert.equal(detailDispatchText('以参考图@图片2为杯沿近景依据',second,refs),'以参考图@图片1为杯沿近景依据');
+assert.equal(detailDispatchText('一只蓝釉杯，图片2',second,refs),'一只蓝釉杯，图片2');
+const mixed={index:3,referenced_image_asset_ids:[refs[11].id,refs[0].id,refs[1].id]};
+assert.equal(detailDispatchText('@图片1、@图片2、@图片12、@图片1',mixed,refs),'@图片2、@图片3、@图片1、@图片2');
+for(const k of [1,0,3,23])assert.throws(()=>detailDispatchText('@图片'+k,second,refs),/第 2 屏.*没有绑定/);
+assert.deepEqual(second.referenced_image_asset_ids,['asset-2']);
+assert.equal(refs[1].id,'asset-2');
+console.log('PASS detail screen references, mixed/repeated/invalid and immutable source');

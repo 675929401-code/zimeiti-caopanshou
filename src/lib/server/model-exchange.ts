@@ -5,7 +5,7 @@ import { resolveProviderSecret } from "@/lib/provider-secret";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 import {
   modelExchangeConnectionBase, MODEL_EXCHANGE_LIMIT, MODEL_EXCHANGE_TABLES,
-  type ExchangeType, exchangeRecord, modelExchangeEndpoint,
+  type ExchangeType, exchangeRecord, modelExchangeEndpoint, exchangeRouteGroup, exchangeGroupValue,
 } from "@/lib/model-exchange";
 import {
   normalizeModelPoolSnapshot, type ModelPoolSnapshot,
@@ -49,7 +49,7 @@ export function modelExchangeDuplicateKey(type: ExchangeType, fields: Data) {
   return JSON.stringify([
     type, String(fields.model_name).toLowerCase(), path,
     String(fields.protocol_type || config.protocol || "").toLowerCase(),
-    String(config.connection_group || config.provider_group_id || "").toLowerCase(),
+    exchangeRouteGroup(config),
   ]);
 }
 
@@ -121,7 +121,7 @@ const reuseTable = { agent: "llm_models", image: "cover_models" } as const;
 const reuseType = { agent: "text", image: "drawing" } as const;
 const reuseId = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,179}$/u;
 const reuseUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-const reuseTransportKeys = ["provider_contract", "connection_group", "provider_group_id", "provider_channel", "auth_scheme"] as const;
+const reuseTransportKeys = ["provider_contract", "connection_group", "channel_group", "provider_group_name", "provider_group_id", "provider_channel", "auth_scheme"] as const;
 
 function candidateCredentialInput(input: unknown) {
   const body = exchangeRecord(input);
@@ -172,7 +172,7 @@ function credentialReusePhysicalId(entry: ModelPoolSnapshot["models"][number], k
 
 function sameCredentialRoute(target: ModelPoolSnapshot["models"][number], source: Awaited<ReturnType<typeof readModelExchangeCredential>>, kind: CredentialReuseKind) {
   const config = exchangeRecord(target.configuration.protocolConfig);
-  const missing = (value: unknown) => typeof value === "string" ? value.trim() : "";
+  const missing = exchangeGroupValue;
   const option = (key: string, value: unknown) => missing(value) || (kind === "agent" && key === "auth_scheme" ? "bearer" : "");
   return target.provider === source.provider && target.protocol === source.protocol &&
     modelExchangeEndpoint(target.endpoint).href === modelExchangeEndpoint(source.endpoint).href &&

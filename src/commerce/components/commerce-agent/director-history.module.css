@@ -1,0 +1,15 @@
+.trigger,.head button,.body button{font:inherit;color:inherit;cursor:pointer;background:transparent;border:0}
+.trigger,.head button{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;gap:4px;border-radius:8px;padding:6px!important;min-height:30px;font-size:12px!important}
+.trigger:hover,.head button:hover,.row:hover,.row[aria-current=true]{background:var(--ca-hover,#f0f1f3)}
+.trigger:disabled,.body button:disabled{cursor:default;opacity:.6}
+.dialog{position:fixed;inset:0;margin:auto;width:min(510px,92vw);padding:0;max-height:78dvh;border:1px solid #e3e6eb;border-radius:16px;background:#fff;color:#202124;box-shadow:0 18px 66px #17203320;text-align:left}
+.dialog::backdrop{background:#141b2638}
+.head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 14px 20px;border-bottom:1px solid #eee;font-size:15px}
+.body{max-height:calc(78dvh - 70px);overflow:auto;overscroll-behavior:contain;padding:8px}
+.body .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;text-align:left;width:100%;border-radius:9px;padding:12px 10px;font-size:14px;line-height:1.55}
+.row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row small,.body p,.body .more{font-size:12px;color:#69717f;white-space:nowrap}
+.body .more,.body p{text-align:center;display:block;padding:12px;margin:0;width:100%;white-space:normal}
+.body p[role=alert]{color:#9c3b26}
+@media(max-width:1380px){.trigger span{display:none}}
+@media(max-width:480px){.body .row{grid-template-columns:1fr;gap:3px}}

@@ -126,7 +126,7 @@ function persisted(fresh) {
     effectiveImageUrl: fresh.imageUrl, effectiveLastFrameUrl: fresh.lastFrameUrl, effectiveReferenceImageUrl: fresh.referenceImageUrl, effectiveReferenceImageUrls: fresh.imageUrls,
     channelConfig: { id: 'model', protocol_type: 'fixture' }, billing: {}, executionPrompt: prompt, prompt, promptNormalizations: [], negative_prompt: '', effectiveAudioUrl: '', effectiveReferenceAudioUrls: [], effectiveSourceVideoUrl: '', body,
     generateAudio: undefined, videoTiming: { target: 5, submit: 5 }, aspect_ratio: '16:9', selectedResolution: '720p', dispatch: undefined, adapterParams: fresh, image_storage_key: '', audio_url: '', referenceAudioUrls: [], source_video_url: '', ownedPageAssetRefs: new Map(),
-    snapshotFps: null, snapshotSeed: null, snapshotGenerateAudio: null, publicRequestedModelId: 'public-model', routingSnapshot: { configVersion: 'a'.repeat(64) },
+    nativeInvocation: false, snapshotFps: null, snapshotSeed: null, snapshotGenerateAudio: null, publicRequestedModelId: 'public-model', routingSnapshot: { configVersion: 'a'.repeat(64) },
     buildVideoRequestFingerprint: input => crypto.createHash('sha256').update(JSON.stringify(input)).digest('hex'), buildVideoGenerationRequestSnapshot: input => input, buildVideoRequestAssetRefs: input => input };
   runInNewContext(compile(`${fingerprintCode}\n${snapshotCode}\nmodule.exports={requestFingerprint,requestSnapshot};`), globals);
   return module.exports;
@@ -179,7 +179,7 @@ assert.ok(ts.isCallExpression(retryCall) && ts.isArrowFunction(retryCall.argumen
 const ratiosSource = readFileSync('src/lib/ai-video-page-capabilities.ts', 'utf8');
 const ratiosAst = ts.createSourceFile('capabilities.ts', ratiosSource, ts.ScriptTarget.Latest, true);
 const actualAudioState = load('src/lib/video-generate-audio-state.ts');
-const retryProgram = compile(`${declaration(pageAst, 'hasExistingVideoWork').getText(pageAst)}\nconst ${declaration(pageAst, 'emptyCard').getText(pageAst)};\nconst AI_VIDEO_PAGE_ASPECT_RATIOS = ${declaration(ratiosAst, 'AI_VIDEO_PAGE_ASPECT_RATIOS').initializer.getText(ratiosAst)};\nmodule.exports=${retryCall.arguments[0].getText(pageAst)};`);
+const retryProgram = compile(`${declaration(pageAst, 'hasExistingVideoWork').getText(pageAst)}\nconst ${declaration(pageAst, 'emptyCard').getText(pageAst)};\nconst AI_VIDEO_PAGE_ASPECT_RATIOS = ${declaration(ratiosAst, 'AI_VIDEO_PAGE_ASPECT_RATIOS').initializer.getText(ratiosAst)};\n${declaration(ratiosAst, 'getAiVideoPageAspectRatios').getText(ratiosAst).replace(/^export /, '')}\nmodule.exports=${retryCall.arguments[0].getText(pageAst)};`);
 function retryFixture(current = [], confirmation = true) {
   const module = { exports: {} }, tasksRef = { current }, nextLocalId = { current: 10 }, state = { confirmations: 0, closed: 0, errors: [], notices: [] };
   runInNewContext(retryProgram, {

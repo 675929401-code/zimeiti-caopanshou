@@ -14,13 +14,11 @@ import { useEffect, useRef, useState, useCallback } from "react";
  * - 渐进式轮询：首次 30s 后检查，之后每 3 分钟检查一次
  * - 醒目的卡片式弹窗 + 脉冲动画 + 渐变强调
  */
-export function VersionChecker() {
+export function VersionChecker({workspace=false}:{workspace?:boolean}={}) {
   const currentHash = useRef<string>("");
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [newVersion, setNewVersion] = useState<string>("");
-  const checked = useRef(false);
-  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const handleReload = useCallback(() => {
     window.location.reload();
@@ -31,28 +29,20 @@ export function VersionChecker() {
   }, []);
 
   useEffect(() => {
-    // 首次加载记录当前版本
-    fetch("/api/version", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((data) => {
-        currentHash.current = data.hash || "";
-        // 开发环境(hash=dev)不检测版本变化
-        if (data.hash === "dev") return;
-        checked.current = true;
-      })
-      .catch(() => {});
-
+    const controller=new AbortController();
+    let running=false;
     const checkForUpdate = async () => {
-      if (!checked.current) return;
-
+      if (running || (workspace && document.hidden && currentHash.current)) return;
+      running=true;
       try {
-        const res = await fetch("/api/version", { cache: "no-store" });
+        const res = await fetch("/api/version", { cache: "no-store", signal:AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]) });
+        if (!res.ok) return;
         const data = await res.json();
 
         // 开发环境跳过
-        if (data.hash === "dev") return;
-
-        const newHash = data.hash || "";
+        if (controller.signal.aborted || data.hash === "dev" || !data.hash || data.hash === "unknown") return;
+        const newHash = workspace ? data.buildId || data.hash : data.hash;
+        if (!currentHash.current) { currentHash.current=newHash;return; }
 
         // git hash 变化才是真正的代码更新
         if (newHash && newHash !== currentHash.current && newHash !== "dev") {
@@ -63,27 +53,34 @@ export function VersionChecker() {
         }
       } catch {
         // 网络错误静默忽略
-      }
+      } finally { running=false; }
     };
 
     // 渐进式轮询策略：
     // - 首次检查延迟 30s（给页面加载缓冲）
     // - 之后每 3 分钟检查一次（比 5 分钟更及时，又不至于太频繁）
-    const initialTimer = setTimeout(() => {
+    void checkForUpdate();
+    let interval:number|undefined;
+    const initialTimer = window.setTimeout(() => {
       checkForUpdate();
-      const interval = setInterval(checkForUpdate, 3 * 60 * 1000);
-      timersRef.current.push(interval as unknown as ReturnType<typeof setTimeout>);
+      interval = window.setInterval(checkForUpdate, 3 * 60 * 1000);
     }, 30 * 1000);
-
-    timersRef.current.push(initialTimer);
+    if(workspace)document.addEventListener('visibilitychange',checkForUpdate);
 
     return () => {
-      timersRef.current.forEach((t) => clearTimeout(t));
-      timersRef.current = [];
+      controller.abort();
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange',checkForUpdate);
     };
-  }, []);
+  }, [workspace]);
 
   if (!updateAvailable || dismissed) return null;
+  if(workspace)return <div role="status" className="ca-version-update">
+    <span>工作台有新版本</span>
+    <a href={window.location.pathname+window.location.search} target="_blank" rel="noopener noreferrer" onClick={handleDismiss}>新窗口打开</a>
+    <button type="button" onClick={handleDismiss}>稍后</button>
+  </div>;
 
   return (
     <div

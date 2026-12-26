@@ -6,13 +6,14 @@ import { wholeWalletCredits } from "../wallet-credit-conversion";
  * 定价公式（加价率模式）：
  *   售价 = costPrice × (1 + profitMargin / 100)
  *   实际费用 = 售价 × (字符数 / 1000)        [千字符单位]
- *   实际费用 = 售价 × 调用次数               [次/分钟单位]
+ *   实际费用 = 售价 × 原始秒数 ÷ 60           [分钟单位]
  * 
  * costPrice 自动计算：
  *   costPrice = totalPrice ÷ totalChars × 1000   [千字符单位]
  */
 
 import Database from 'better-sqlite3';
+import { findVoiceBySpeakerId } from './voices-data';
 import { resolveVoiceSqlitePath } from '@/lib/voice-studio/database-path';
 import { hasVoiceServiceBillingUnit } from './model-config';
 import { ARK_AUDIO_TASKS } from './advanced-voice-config';
@@ -153,6 +154,11 @@ export function roundVoiceAccounting(value: number): number {
   return Math.round(value * 1_000_000) / 1_000_000;
 }
 
+export function roundVoiceSale(sale: number, minimum = 0): number {
+  const floorFen = Math.ceil(Math.round(minimum * 1_000_000) / 10_000);
+  return Math.max(1, floorFen, Math.round(sale * 100)) / 100;
+}
+
 /**
  * 计算 TTS 合成的费用明细
  * 
@@ -167,6 +173,7 @@ export function calculateVoiceCost(
   creditsPerYuan: number = 50,
   /** 按分钟计价时的音频时长（秒），默认60秒=1分钟 */
   durationSeconds?: number,
+  settlement: 'standard' | 'commerce-cash' = 'standard',
 ): CostBreakdown | null {
   if (charCount <= 0) return null;
 
@@ -184,9 +191,9 @@ export function calculateVoiceCost(
     costPriceRmb = pricing.costPrice * multiplier;
   } else if (pricing.unit === '分钟') {
     // 按分钟计价：根据实际音频时长计算
-    // 预扣费时传 durationSeconds=undefined → 默认按1分钟计
-    // 生成完成后可按实际时长重新计算
-    const minutes = durationSeconds ? Math.max(durationSeconds / 60, 1/60) : 1;
+    // 未指定时长时返回每分钟目录价。订单按供应商返回的原始秒数结算。
+    const minutes = durationSeconds === undefined ? 1 : durationSeconds / 60;
+    if (!Number.isFinite(minutes) || minutes <= 0) return null;
     const perSecond = isSeedAudioModel(modelId) || Object.values(ARK_AUDIO_TASKS).some(task => task.modelId === modelId);
     const billableMinutes = perSecond ? minutes : Math.ceil(minutes);
     sellPriceRmb = unitPrice * billableMinutes;
@@ -197,12 +204,14 @@ export function calculateVoiceCost(
     costPriceRmb = pricing.costPrice;
   }
 
-  // 最少收费 0.01 元
-  sellPriceRmb = Math.max(0.01, Math.round(sellPriceRmb * 100) / 100);
   costPriceRmb = roundVoiceAccounting(costPriceRmb);
+  // Both workbenches settle metered voice orders on the same six-decimal ledger.
+  const metered = pricing.unit === '千字符' || pricing.unit === '分钟';
+  const minimum = settlement === 'commerce-cash' && pricing.unit === '千字符' ? costPriceRmb : 0;
+  sellPriceRmb = metered ? roundVoiceAccounting(sellPriceRmb) : roundVoiceSale(sellPriceRmb, minimum);
 
   const profitRmb = roundVoiceAccounting(sellPriceRmb - costPriceRmb);
-  const creditsToCharge = wholeWalletCredits(sellPriceRmb, creditsPerYuan, "ceil");
+  const creditsToCharge = metered ? roundVoiceAccounting(sellPriceRmb * creditsPerYuan) : wholeWalletCredits(sellPriceRmb, creditsPerYuan, "ceil");
 
   return {
     charCount,
@@ -214,20 +223,11 @@ export function calculateVoiceCost(
   };
 }
 
-/**
- * 根据 speaker/voice 信息推断 modelId
- * 2.0 音色 → seed-tts-2.0, ICL 音色 → seed-icl-2.0
- */
+/** 公开预设的完整 ID 优先于私人音色的历史命名规则。 */
 export function inferModelId(speakerId: string, engine?: string): string {
-  // 如果引擎明确指定了克隆/复刻类型
-  if (engine === 'volcano') {
-    // 火山引擎：根据 speakerId 前缀判断
-    if (speakerId?.startsWith('ICL_') || speakerId?.startsWith('S_')) {
-      return 'seed-icl-2.0';
-    }
-    // 默认语音合成 2.0
-    return 'seed-tts-2.0';
+  if (engine === 'volcano' && !findVoiceBySpeakerId(speakerId) &&
+      (speakerId?.startsWith('ICL_') || speakerId?.startsWith('S_'))) {
+    return 'seed-icl-2.0';
   }
-  // 兜底
   return 'seed-tts-2.0';
 }

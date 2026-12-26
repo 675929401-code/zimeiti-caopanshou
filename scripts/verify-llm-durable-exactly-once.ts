@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { holdProviderAdmissionUntilResponseEnds } from "../src/lib/provider-admission-control";
 import {
   completeLlmAttemptResponse,
   finalizeLlmAttemptFromThrownError,
@@ -93,6 +94,32 @@ async function testJsonSuccessReplay() {
   assert.equal(await replay.text(), originalBody);
   assert.equal(replay.headers.get("X-LLM-Replayed"), "true");
   assert.equal(replay.headers.get("X-LLM-Result-Reference"), store.record.resultReference);
+}
+
+async function testViewerLeavesBeforeMeasuredDirectorSettlement() {
+  const store = new CaptureStore();
+  let upstream!: ReadableStreamDefaultController<Uint8Array>;
+  const source = new ReadableStream<Uint8Array>({ start(controller) { upstream = controller; } });
+  const response = await completeLlmAttemptResponse(store, execution(store), new Response(source, {
+    headers: { "Content-Type": "text/event-stream", "X-LLM-Continue-After-Disconnect": "true" },
+  }));
+  let releases = 0;
+  let onRelease!: () => void;
+  const released = new Promise<void>(resolve => { onRelease = resolve; });
+  const viewer = await holdProviderAdmissionUntilResponseEnds(response, {
+    leaseId: "director-fixture", expiresAt: Date.now() + 5000,
+    async release() { releases++; onRelease(); },
+  });
+  await viewer.body!.cancel();
+  assert.equal(store.record.state, "running");
+  assert.equal(releases, 0);
+  upstream.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"原回复"}}]}\n\ndata: {"billing_complete":true,"operation_id":"llm:measured:response"}\n\ndata: [DONE]\n\n'));
+  upstream.close();
+  await released;
+  assert.equal(releases, 1);
+  assert.equal(store.record.state, "succeeded");
+  assert.equal(store.finalizations.length, 1);
+  assert.match(await responseForLlmAttemptClaim({ action: "replay", record: store.record }).text(), /原回复/u);
 }
 
 async function testSseSuccessReplay() {
@@ -248,6 +275,7 @@ async function main() {
   );
   await testJsonSuccessReplay();
   await testSseSuccessReplay();
+  await testViewerLeavesBeforeMeasuredDirectorSettlement();
   await testCozeEventCompletionReplay();
   await testUnknownAndSafeFailureClassification();
   await testExplicitRelayFailureAndUnknownPrecedence();

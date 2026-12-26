@@ -105,7 +105,7 @@ ok(/upload-ticket/u.test(bridge)&&/upload-session/u.test(bridge),'bridge must re
 ok(!/api\/digital-human\/(?:generate|long-generate)/u.test(bridge),'bridge must never submit a digital-human generation');
 ok(!/api\/(?:cash|voice\/tts|commerce\/voice-synthesis)/u.test(bridge),'bridge must never charge or synthesize audio');
 ok(/import \{ CommerceAudioAssetPicker \} from '@\/features\/digital-human\/CommerceAudioAssetPicker'/u.test(page),'shared digital-human page must import the Commerce picker');
-ok(/backHref\s*===\s*['"]\/commerce['"]\s*&&\s*<CommerceAudioAssetPicker/u.test(page),'Commerce picker must render only inside the Commerce route context');
+ok(/backHref\s*===\s*['"]\/commerce['"]\s*&&\s*<details className=\{styles\.savedAudio\}><summary>使用已有配音<\/summary><CommerceAudioAssetPicker[^>]*\/><\/details>/u.test(page),'Commerce picker must render only inside the Commerce route context');
 ok(/if \(locked\.current \|\| pending \|\| commerceAudioPending/u.test(page),'submit handler must reject while Commerce audio transfer is pending');
 ok(/className=\{styles\.generateButton\}[^>]+disabled=\{[^}]*commerceAudioPending/u.test(page),'generate button must remain disabled while Commerce audio transfer is pending');
 

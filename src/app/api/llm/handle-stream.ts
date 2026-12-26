@@ -6,6 +6,7 @@
  */
 
 import { hasDeliveredUsage, missingUsageReceipt } from "@/lib/reported-token-usage";
+import { parseThinkTags } from "@/lib/think-instruction";
 import type { ChatRequest, LLMProxy } from "@/lib/llm-proxy";
 import { SseEventStreamDecoder, type DecodedSseEvent } from "@/lib/sse-stream-decoder";
 import { LlmResponseStartError, LlmStreamError, upstreamStreamError, responseStartError, sanitizeLlmSafeDiagnostics } from "@/lib/llm-proxy/stream-error";
@@ -51,11 +52,18 @@ export interface StreamHandlerContext {
   selectedModelBillingSnapshot: SelectedModelBillingSnapshot;
   allowLiveStreamDelivery?: boolean;
   streamDeliveryReason?: string;
+  retainMeasuredDirectorReply?: boolean;
   reservation?: LlmStreamReservation;
 
   // Messages
   messages: ChatMessage[];
   userMessageSaved: { value: boolean };
+}
+
+// Match the chat renderer at completion. A tagged summary alone is not a delivered answer.
+function hasReplyBody(content: string | undefined, mode: number): boolean {
+  if (!content?.trim()) return false;
+  return mode <= 0 || !/<think/iu.test(content) || !!parseThinkTags(content).displayContent;
 }
 
 // ── 流式响应 ──
@@ -104,10 +112,18 @@ export function handleStreamResponse(
       // normalized suffix; short answers remain held until terminal settlement.
       const liveDelivery = ctx.allowLiveStreamDelivery === true;
       const protectedDelivery = protectPrompt && liveDelivery ? createBipGuardedStream(protectedPrompt) : null;
+      // Only the server-admitted, input-metered high-energy card can preview
+      // answer text here. Keep the authoritative SSE and receipt behind settlement.
+      const previewDirector = ctx.retainMeasuredDirectorReply === true && !!ctx.conversationId
+        && !liveDelivery && !protectPrompt && !ctx.reservation;
+      let previewSent = false;
       const bufferedResponseChunks: Uint8Array[] = [];
       const deliveryDecoder = new SseEventStreamDecoder();
       let lastProgressAt = 0;
       let lastProgressChars = 0;
+      let reportedPhase: "thinking" | "answer" | undefined;
+      let hasAnswerText = false;
+      let hasSummaryText = false;
       let reservationNeedsReconciliation = false;
       let liveContentDelivered = false;
       let upstreamError: LlmStreamError | null = null;
@@ -125,6 +141,34 @@ export function handleStreamResponse(
         if (outerClosed) return;
         try { controller.close(); } catch { /* already closed */ }
         outerClosed = true;
+      };
+      const reportPhase = (phase: "thinking" | "answer") => {
+        if (reportedPhase === phase || reportedPhase === "answer" || liveContentDelivered) return;
+        reportedPhase = phase;
+        safeEnqueue(encoder.encode(`data: ${JSON.stringify({
+          type: "generation_progress", phase, activity: true,
+        })}\n\n`));
+      };
+      const onContent = (text: string) => {
+        fullContent += text;
+        if (previewDirector && text && !outerClosed && !upstreamError) {
+          // The native adapter calls onContent only for public text deltas.
+          // Never forward the upstream payload, thinking, or tool data here.
+          if (safeEnqueue(encoder.encode(`data: ${JSON.stringify({
+            type: "answer_preview", delta: text, stream_delivery: "buffered",
+          })}\n\n`))) previewSent = true;
+        }
+        if (!hasAnswerText && text.trim()) {
+          hasAnswerText = true;
+          if (protectPrompt) reportPhase("answer");
+        }
+      };
+      const onReasoning = (text: string) => {
+        reasoningContent += text;
+        if (!hasSummaryText && text.trim()) {
+          hasSummaryText = true;
+          if (protectPrompt) reportPhase("thinking");
+        }
       };
       const deliverEvent = (event: DecodedSseEvent) => {
         if (event.data.trim() === "[DONE]" || upstreamError) return;
@@ -150,12 +194,15 @@ export function handleStreamResponse(
         }
         else if (!protectPrompt) {
           bufferedResponseChunks.push(chunk);
+          if (previewSent) return; // Text itself renews the viewer's activity timer.
           const receivedChars = fullContent.length + reasoningContent.length;
+          const phase = hasAnswerText ? "answer" : "thinking";
           const now = Date.now();
-          if (receivedChars > 0 && (lastProgressAt === 0 || now - lastProgressAt >= 800 || receivedChars - lastProgressChars >= 240)) {
+          if ((hasAnswerText || hasSummaryText) && (reportedPhase !== phase || lastProgressAt === 0 || now - lastProgressAt >= 800 || receivedChars - lastProgressChars >= 240)) {
+            reportedPhase = phase;
             safeEnqueue(encoder.encode(`data: ${JSON.stringify({
               type: "generation_progress",
-              phase: "generating",
+              phase,
               received_chars: receivedChars,
             })}\n\n`));
             lastProgressAt = now;
@@ -195,7 +242,7 @@ export function handleStreamResponse(
         };
         startHeartbeat();
 
-        // ── 响应交付：允许真流式时立即透传；否则结算成功前只缓冲正文 ──
+        // The official copy of a buffered answer is released only after settlement.
         const pipeResponse = (stream: ReadableStream<Uint8Array>) => stream.pipeTo(new WritableStream({
           write(chunk) {
             for (const event of deliveryDecoder.push(chunk)) deliverEvent(event);
@@ -206,8 +253,8 @@ export function handleStreamResponse(
             // A provider error after partial text must never settle as success.
             if (upstreamError) throw upstreamError;
             // ★ 空内容安全网
-            if (!fullContent && (!reasoningContent || protectPrompt)) {
-              const emptyErr = `模型 ${ctx.useModel} 未返回任何内容，请重试或切换模型`;
+            if (!hasReplyBody(fullContent, ctx.agentDeepThinkingType)) {
+              const emptyErr = "模型未返回正文，本次未交付。";
               console.error(`[LLM Route] ⚠️ 流完成但内容为空: model=${ctx.useModel}, agent=${ctx.agentName}`);
               recordModelFailure(ctx.useModel, "empty_response");
               safeEnqueue(encoder.encode(`data: ${JSON.stringify({ error: emptyErr, code: "LLM_EMPTY_RESPONSE", done: false })}\n\n`));
@@ -226,6 +273,11 @@ export function handleStreamResponse(
                 if (delta) safeEnqueue(encoder.encode(`data: ${JSON.stringify({choices:[{delta:{content:delta},finish_reason:null}]})}\n\n`));
               }
               if (!liveDelivery) {
+                // The client compares the settled copy off screen. Keep the
+                // painted preview in place through billing and persistence.
+                if (previewSent) safeEnqueue(encoder.encode(`data: ${JSON.stringify({
+                  type: "answer_preview_reset", stream_delivery: "buffered", source: "measured_director",
+                })}\n\n`));
                 for (const chunk of bufferedResponseChunks) {
                   if (!safeEnqueue(chunk)) break;
                 }
@@ -299,8 +351,7 @@ export function handleStreamResponse(
             apiBase: ctx.apiBase,
             apiKey: ctx.useApiKey,
             timeout: Math.min(ctx.agentTimeout, 300),
-            onContent: (text) => { fullContent += text; },
-            onReasoning: (text) => { reasoningContent += text; },
+            onContent, onReasoning,
             onUsage: (usage) => {
               usageData = usage;
             },
@@ -310,8 +361,8 @@ export function handleStreamResponse(
           });
         } else {
           proxyStream = await proxy!.chatStream(chatRequest, {
-            onContent: (text) => { fullContent += text; },
-            onReasoning: (text) => { reasoningContent += text; },
+            onContent, onReasoning,
+            onThinkingActivity: () => reportPhase("thinking"),
             onUsage: (usage) => {
               usageData = usage;
             },
@@ -387,7 +438,7 @@ export function handleStreamResponse(
       "X-Stream-Delivery-Reason": protectPrompt
         ? (ctx.allowLiveStreamDelivery === true ? "prompt_guarded_live_withheld_suffix" : "prompt_output_review")
         : ctx.streamDeliveryReason || (ctx.allowLiveStreamDelivery === true ? "live_delivery_allowed" : "buffer_until_atomic_settlement"),
-      ...(ctx.reservation ? { "X-LLM-Continue-After-Disconnect": "true" } : {}),
+      ...(ctx.reservation || ctx.retainMeasuredDirectorReply ? { "X-LLM-Continue-After-Disconnect": "true" } : {}),
     },
   });
 }
@@ -409,7 +460,7 @@ export async function handleNonStreamResponse(
 
   const tokenUsage = result.usage;
   const protectPrompt = Boolean(bipStep(ctx.agentId));
-  if (protectPrompt && !result.content.trim()) {
+  if (!hasReplyBody(result.content, ctx.agentDeepThinkingType)) {
     return new Response(JSON.stringify({error:'模型未返回正文，本次未交付。',code:'LLM_EMPTY_RESPONSE',retryable:false,stream_delivery:'buffered',stream_delivery_reason:'non_stream_requested'}),{status:422,headers:{'Content-Type':'application/json','X-Stream-Delivery':'buffered','X-Stream-Delivery-Reason':'non_stream_requested'}});
   }
   if (protectPrompt && containsPromptLeak(result.content, ctx.messages.filter(m=>m.role==='system').map(m=>messageText(m.content)).join('\n'))) {

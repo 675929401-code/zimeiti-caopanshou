@@ -1,3 +1,4 @@
+import { readMemberTopupStatuses, type MemberTopupStatus } from "@/lib/server/member-topup-status";
 import { classifyWalletEntry, readWalletTotals, WALLET_GIFT_SOURCES, WALLET_SPEND_TYPES, WALLET_TOPUP_TYPES } from "@/lib/member-wallet-history";
 import { NextRequest, NextResponse } from 'next/server';
 import { authorizeCurrentApiUser } from '@/lib/current-api-user';
@@ -185,12 +186,13 @@ export async function GET(request: NextRequest) {
 
     // === 支付订单记录 ===
     let paymentOrders: any[] = [];
+    let orderEvidence: Record<string, unknown>[] = [];
     let paymentTotal = 0;
 
     if (['all', 'membership', 'recharge'].includes(transactionType)) {
       let paymentQuery = client
         .from('payment_orders')
-        .select('id, type, amount, status, payment_method, credits_amount, trade_order_id, paid_at, created_at, membership_name:membership_snapshot->>name, membership_review_code', { count: 'exact' })
+        .select('id, user_id, payment_provider, provider_trade_order_id, provider_transaction_id, provider_paid_amount, provider_confirmed_at, type, amount, status, payment_method, credits_amount, trade_order_id, paid_at, created_at, membership_name:membership_snapshot->>name, membership_review_code', { count: 'exact' })
         .eq('user_id', userId)
         .order('created_at', { ascending: false }).order('id', { ascending: false });
 
@@ -206,6 +208,7 @@ export async function GET(request: NextRequest) {
       const { data: pData, count: pTotal } = await readPrefix(paymentQuery);
 
       if (pData) {
+        orderEvidence = pData;
         paymentOrders = pData.map((o: any) => ({
           id: o.id,
           category: 'payment' as const,
@@ -233,6 +236,16 @@ export async function GET(request: NextRequest) {
       ...videoTasks,
       ...paymentOrders,
     ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(from, end);
+
+    // Only the displayed page needs evidence, even for a deep history search.
+    const visible = new Set(allTransactions.filter(t => t.category === "payment").map(t => t.id));
+    const settlements = await readMemberTopupStatuses(client, userId, orderEvidence.filter(order => visible.has(order.id)));
+    for (const row of allTransactions) {
+      if (row.category !== "payment" || row.status !== "paid" || row.type === "membership") continue;
+      const status: MemberTopupStatus = settlements.get(String(row.id)) ?? "unavailable";
+      row.settlementStatus = status;
+      row.needsReview = status === "reconciliation_required";
+    }
 
     // === 总计统计 ===
     const [creditTotals,cashTotals] = await Promise.all([
@@ -271,7 +284,7 @@ export async function GET(request: NextRequest) {
           total: creditTotal + cashTotal + videoTotal + paymentTotal,
         },
       },
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     const message = err instanceof Error ? err.message : "";
     const diagnostic = ["WALLET_HISTORY_READ_FAILED", "WALLET_TOTALS_UNAVAILABLE", "WALLET_BALANCE_UNAVAILABLE"].includes(message)

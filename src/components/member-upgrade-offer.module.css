@@ -41,8 +41,9 @@
 .plan {
   --plan-tone: var(--primary);
   min-width: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-row: span 6;
+  grid-template-rows: subgrid;
   gap: 10px;
   padding: 16px 18px 13px;
   border: 1px solid var(--border);
@@ -55,10 +56,24 @@
 }
 :global(html[data-theme="lattice"]) .plan[data-plan="super_vip"] { --plan-tone: #b8caff; }
 :global(html[data-theme="crystal-aurora"]) .plan[data-plan="super_vip"] { --plan-tone: #78dcc8; }
-.planHeading { flex-wrap: wrap; gap: 7px; }
+.planHeading { overflow-wrap: anywhere; flex-wrap: wrap; gap: 7px; }
 .planHeading > svg { color: var(--plan-tone); }
 .planHeading h3 { margin: 0; font-size: 1.125rem; font-weight: 680; }
-.opened { gap: 4px; margin-left: auto; color: var(--primary); font-size: .75rem; white-space: nowrap; }
+.opened, .planStatus {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  color: color-mix(in srgb, var(--foreground) 76%, var(--card));
+  background: color-mix(in srgb, var(--foreground) 7%, var(--card));
+  font-size: .875rem;
+}
+.detail { font-size: .875rem; line-height: 1.55; overflow-wrap: anywhere; }
+.detail p { margin: 0; }
+.detail p + p { margin-top: 4px; }
 .planPrice { align-items: baseline; flex-wrap: wrap; gap: 4px 9px; }
 .planPrice strong {
   font-size: clamp(1.6rem, 2.6vw, 2.1rem);
@@ -69,18 +84,19 @@
 .planBenefits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin: 2px 0 0; }
 .planBenefits dd { margin: 1px 0 0; font-weight: 620; font-size: .9375rem; font-variant-numeric: tabular-nums; }
 .difference { margin: 0; color: var(--plan-tone); font-size: .8125rem; line-height: 1.55; }
-.planActions { margin-top: auto; }
-.planActions:empty { display: none; }
-.purchase { width: 100%; }
-.featureList { color: var(--text-secondary); font-size: .8125rem; }
-.featureList summary { width: fit-content; cursor: pointer; }
+.planActions { align-self: end; }
+.purchase { width: 100%; height: auto; min-height: 36px; white-space: normal; overflow-wrap: anywhere; }
+.featureList { border-top: 1px solid var(--border); padding-top: 12px; font-size: .875rem; }
+.featureList h4 { margin: 0; font-weight: 600; }
 .featureList ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin: 6px 0 0;
-  padding-left: 14px;
-  list-style: disc;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px 10px;
+  margin: 9px 0 0;
+  padding: 0;
+  list-style: none;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 .pending {
   margin-bottom: 12px;

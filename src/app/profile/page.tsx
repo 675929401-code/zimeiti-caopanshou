@@ -7,7 +7,7 @@ import { notifyPaymentCredited, onlineRechargeNoticeHref, subscribePaymentWallet
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ArrowDown, ArrowLeft, ChevronRight, Coins, Copy, CreditCard, Check, Gift, Eye, EyeOff, ReceiptText, RefreshCw, UsersRound, Wallet } from "lucide-react";
+import { ArrowLeft, ChevronRight, Coins, Copy, CreditCard, Check, Gift, Eye, EyeOff, ReceiptText, RefreshCw, UsersRound, Wallet } from "lucide-react";
 import { RechargeDialog } from "@/components/recharge-dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ProfileTransactions, type ProfileTransaction } from "./profile-transactions";
@@ -59,8 +59,11 @@ const assetAnchors: Partial<Record<ProfileTab, string>> = {
   records: "profile-transactions",
 };
 
-function profileHref(tab: ProfileTab) {
-  return tab === "cami" ? "/profile" : "/profile?tab=" + tab;
+function profileHref(tab: ProfileTab, fromCommerce: boolean) {
+  const params = new URLSearchParams();
+  if (tab !== "cami") params.set("tab", tab);
+  if (fromCommerce) params.set("from", "commerce");
+  return params.size ? "/profile?" + params.toString() : "/profile";
 }
 
 const invitationPageSize = 5;
@@ -288,6 +291,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
   const [inviteCodePage, setInviteCodePage] = useState(1);
   const [inviteRecordPage, setInviteRecordPage] = useState(1);
   const [inviteRewardPage, setInviteRewardPage] = useState(1);
+  const fromCommerce = searchParams.get("from") === "commerce";
   const activeTab = resolveProfileTab(searchParams.get("tab"));
   const activeSection = sectionFor(activeTab);
   const securityAction: SecurityAction | null = activeTab === "password" || activeTab === "phone" || activeTab === "email" ? activeTab : null;
@@ -297,7 +301,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
   useEffect(() => {
     if (!profileReady || activeSection !== "cami") return;
     if (window.location.hash === "#profile-invitations") {
-      window.history.replaceState(null, "", profileHref("invitation"));
+      window.history.replaceState(null, "", profileHref("invitation", fromCommerce));
       scrollArea.current?.scrollTo(0, 0);
       return;
     }
@@ -305,7 +309,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
     if (!anchor) return;
     const frame = requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView());
     return () => cancelAnimationFrame(frame);
-  }, [activeTab, activeSection, profileReady]);
+  }, [activeTab, activeSection, profileReady, fromCommerce]);
   const selectTab = (tab: ProfileTab, replace = false) => {
     if (tab === activeTab && (tab !== "cami" || !window.location.hash)) {
       if (tab === "cami") scrollArea.current?.scrollTo(0, 0);
@@ -318,7 +322,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
       window.history.back();
       return;
     }
-    const url = profileHref(tab);
+    const url = profileHref(tab, fromCommerce);
     const state = openSecurityPanel && (activeTab === "security" || fromSettings) ? { profileSecurityFrom: "security" } : null;
     if (replace) window.history.replaceState(state, "", url);
     else window.history.pushState(state, "", url);
@@ -341,7 +345,8 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
     allowed_categories?: string[];
   } | null>(null);
   const [cashBalance, setCashBalance] = useState(0);
-  const [rechargeType, setRechargeType] = useState<"cash" | "credits" | null>(null);
+  const [rechargeType, setRechargeType] = useState<"cash" | "credits" | null>(() =>
+    fromCommerce && searchParams.get("recharge") === "cash" ? "cash" : null);
 
   // 刷新资产数据（充值成功后调用）
   const refreshAssets = useCallback(async () => {
@@ -491,7 +496,7 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
       const headers = { Authorization: `Bearer ${scope.token}` };
 
       // 先获取用户信息（包含积分）
-      const meRes = await fetch("/api/auth/me", { headers });
+      const meRes = await fetch("/api/auth/me", { headers, cache: "no-store" });
       if (!isCurrent()) return;
 
       let userData: Record<string, unknown> | null = null;
@@ -1289,16 +1294,16 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
       <header className={profileStyles.header}>
         <div className={profileStyles.frame}>
           <div className={profileStyles.headingBar}>
-            <button type="button" aria-label="返回工作台" className={profileStyles.back}
-              onClick={() => { if (!isScopeCurrent()) return; dispatch({ type: "SET_ACTIVE_VIEW", payload: "marketplace" }); router.push("/"); }}>
-              <ArrowLeft aria-hidden="true" />返回
+            <button type="button" aria-label={fromCommerce ? "返回带货 Agent 首页" : "返回工作台"} className={profileStyles.back}
+              onClick={() => {
+                if (!isScopeCurrent()) return;
+                if (fromCommerce) { router.replace("/commerce"); return; }
+                dispatch({ type: "SET_ACTIVE_VIEW", payload: "marketplace" });
+                router.push("/");
+              }}>
+              <ArrowLeft aria-hidden="true" /><span>返回</span>
             </button>
             <h1>个人中心</h1>
-            {activeSection === "cami" && (
-              <a className={profileStyles.billLink} href="#profile-transactions">
-                <ReceiptText aria-hidden="true" />查看账单<ArrowDown aria-hidden="true" />
-              </a>
-            )}
           </div>
           <nav aria-label="个人中心" data-testid="profile-tab-navigation" className={profileStyles.navigation}>
             {profileSections.map(section => (

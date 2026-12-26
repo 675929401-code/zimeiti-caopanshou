@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { SubPageHeader } from "@/components/sub-page-header";
+import { legacyOrder, orderedHistorySelection, shotFile } from "@/lib/storyboard-history-export";
 import { MediaHistoryVideoPreview } from "@/components/media-history-video-preview";
 import { MediaHistoryImageResource } from "@/lib/media-history-image-resource";
 import { useApp } from "@/contexts/app-context";
@@ -200,6 +201,8 @@ function safeDownloadName(item: MediaHistoryItem, mime = ""): string {
     "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov",
   };
   const suffix = extension[mime.split(";")[0].trim().toLowerCase()];
+  const order = legacyOrder(item);
+  if (order) return shotFile(order, item.project, item.kind, suffix);
   return suffix ? `${base}.${suffix}` : base;
 }
 
@@ -1030,7 +1033,7 @@ export function MediaHistoryWorkspace({ onBack, workspaceCategory, recoveryConte
   }, [accountScope, downloadItem]);
 
   const downloadSelected = useCallback(async () => {
-    const requested = Array.from(selected.values());
+    const requested = orderedHistorySelection(Array.from(selected.values()));
     if (!requested.length || !accountScope) return;
     const sequence = ++batchSequence.current;
     const controller = new AbortController();

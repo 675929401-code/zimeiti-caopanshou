@@ -52,7 +52,7 @@ export function imageDeliveryRecoveryRequest(
     clientIdempotencyKey: string; clientTraceId: string;
     modelId: string; ratio: string; resolution: string;
     historySurface: "storyboard-workbench";
-    referenceUsage: "general" | "character-identity";
+    referenceUsage: "general" | "character-identity" | "character-restyle";
   },
 ): NormalizedImageGenerationInput | null {
   if (status.state !== "provider_completed_pending_delivery" || status.canRecover !== true

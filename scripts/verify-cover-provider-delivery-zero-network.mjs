@@ -42,6 +42,7 @@ function pure(relative) {
   const common = { "server-only": {}, "node:crypto": { createHash, randomUUID }, "node:fs": { existsSync }, sharp: { default: sharp }, zod: { z } };
   const definitions = {
     "src/lib/cover-composition.ts": {},
+    "src/lib/cover-history-retention.ts": {},
     "src/lib/storyboard-annotation-layout.ts": {},
     "src/lib/image-ephemeral-delivery.ts": {},
     "src/lib/cover-material-composition.ts": {},
@@ -221,7 +222,8 @@ function fixture(options = {}) {
     "@/lib/image-ephemeral-delivery": ephemeral,
     "@/lib/server/generated-image-reference": { readGeneratedImageMaterial: async () => ({ buffer: source }) },
     "@/lib/image-failure-history": { imageFailureBillingReferenceId: (userId, requestKey) => `image:h3_${sha(`${userId}:${requestKey}`).slice(0, 48)}` } });
-  const render = compile("src/app/api/cover/render/route.ts", { ...shared, zod: { z }, "@/lib/cover-composition": composition,
+  const render = compile("src/app/api/cover/render/route.ts", { ...shared,
+    "@/lib/cover-history-retention": pure("src/lib/cover-history-retention.ts"), zod: { z }, "@/lib/cover-composition": composition,
     "@/lib/cover-composition-server": renderer, "@/lib/auth": { getTokenFromHeaders: () => "fixture-token" },
     "@/app/api/image-workbench/persist/route": { POST: async request => {
       const body = await request.json(); state.counts.persist += 1;
@@ -240,7 +242,7 @@ function fixture(options = {}) {
     assert.equal(input.clientIdempotencyKey, key); assert.equal(input.clientTraceId, key);
     if (!state.files.some(file => file.id === backgroundId)) state.files.push({ id: backgroundId, user_id: ownerA,
       storage_key: "fixture/background.png", storage_provider: "tencent_cos", file_category: "image", content_type: "image/png", file_size: source.length,
-      ...(options.native ? { meta: { coverGeneratedExport: { nativePlan: clone(input.plan) } } } : {}) });
+      source: "image-workbench", meta: { coverGeneratedExport: { schema: "cover_generated_export/1", ...(options.native ? { nativePlan: clone(input.plan) } : {}) } } });
     state.storage.set("fixture/background.png", source);
     state.afterExport?.();
     return { success: true, persisted: true, cloudStored: true, userId: ownerA, recordId, assetId: backgroundId, historyRecordId: exportHistoryId,

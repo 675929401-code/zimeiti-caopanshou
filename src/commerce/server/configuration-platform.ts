@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { getSupabaseAdminClient } from '@/storage/database/supabase-client';
-import { sharedConfigurationEnabled } from '@/storage/database/configuration-source';
+import { configurationSourceStatus, sharedConfigurationEnabled } from '@/storage/database/configuration-source';
 import type {
   CommerceCardVersion,
   CommerceKnowledgeDocument,
@@ -10,11 +10,13 @@ import type {
   PublishedCommerceConfiguration,
   PublicCommerceCard,
 } from '../shared/configuration-types';
-import {isCuratedConfigurationSelectable} from './commerce-curated-model-profiles';
+import {isCuratedConfigurationSelectable,isCuratedRouteCandidate,matchesCuratedPoolIdentity} from './commerce-curated-model-profiles';
+import { resolveCommerceModelBindings } from './commerce-model-replacements';
 
 type Row = Record<string, unknown>;
 type CacheState = {
   value?: PublishedCommerceConfiguration;
+  modelBindings?: PublishedCommerceConfiguration;
   checkedAt: number;
   error?: string;
   nextRead?: number;
@@ -67,7 +69,7 @@ function parseManifest(value: unknown): CommerceReleaseManifest {
   };
 }
 
-function card(row: Row, cardKey: string): CommerceCardVersion {
+export function commerceCardVersion(row: Row, cardKey: string): CommerceCardVersion {
   return {
     id: String(row.id), cardId: String(row.card_id), stableKey: cardKey, version: Number(row.version),
     display: object(row.display) as unknown as CommerceCardVersion['display'],
@@ -120,10 +122,9 @@ export async function primePublishedCommerceConfiguration(options: { force?: boo
     if (superseded()) return latestSettledValue();
     if (error) throw Error('COMMERCE_CONFIG_RELEASE_UNAVAILABLE');
     if (!release) throw Error('COMMERCE_CONFIG_RELEASE_MISSING');
-    if (!options.force && options.verifyCurrent && cache.value && !cache.error
+    if (!options.force && options.verifyCurrent && cache.value && !cache.error && Date.now() - cache.checkedAt < CACHE_MS
       && cache.value.releaseId === String(release.id) && cache.value.manifestSha256 === release.manifest_sha256) {
       cache.settledRead = read;
-      cache.checkedAt = Date.now();
       return cache.value;
     }
     const manifest = parseManifest(release.manifest);
@@ -143,25 +144,62 @@ export async function primePublishedCommerceConfiguration(options: { force?: boo
     const keys = new Map<string, string>(((cards || []) as Row[]).map((row) => [String(row.id), String(row.stable_key)]));
     const releaseValidation = object(release.validation_result);
     const migrationBaseline = releaseValidation.migrationBaseline === true;
+    // A local trial records the full quality report but never grants a production release.
+    const trial = object(releaseValidation.localDirectorTrial);
+    const localTrial = releaseValidation.localDirectorTrial !== undefined;
+    if (localTrial) {
+      const source = configurationSourceStatus();
+      if (source.configuration !== 'local-acceptance' || source.businessData !== 'local' ||
+          process.env.LOCAL_ACCEPTANCE_PREVIEW !== 'true' || migrationBaseline ||
+          trial.manifestSha256 !== calculated || trial.routingReady !== true || !trial.baseReleaseId) {
+        throw Error('COMMERCE_LOCAL_DIRECTOR_TRIAL_INVALID');
+      }
+    }
     const value: PublishedCommerceConfiguration = {
       releaseId: String(release.id), releaseVersion: Number(release.release_version), manifestSha256: calculated,
       publishedAt: String(release.published_at || release.created_at),
-      validationMode: migrationBaseline ? 'migration-baseline' : 'full',
-      paidJobsReady: releaseValidation.ok === true && !migrationBaseline,
-      cards: cardRows.map((row) => card(row, keys.get(String(row.card_id)) || '')),
+      validationMode: localTrial ? 'local-director-trial' : migrationBaseline ? 'migration-baseline' : 'full',
+      paidJobsReady: !migrationBaseline && (localTrial ? trial.routingReady === true : releaseValidation.ok === true),
+      cards: cardRows.map((row) => commerceCardVersion(row, keys.get(String(row.card_id)) || '')),
       prompts: promptRows.map(prompt), knowledge: knowledgeRows.map(knowledge), routes: routeRows.map(route),
       defaultModels: manifest.defaultModels,
     };
-    const invalidSelectableRoute=value.routes.some((item)=>item.userSelectable&&item.modelKind!=='video'&&![item.primaryModelId,...item.fallbackModelIds].every(modelId=>isCuratedConfigurationSelectable(item.modelKind,modelId)));
-    if (value.cards.some((item) => !item.stableKey) || invalidSelectableRoute) throw Error('COMMERCE_CONFIG_RELEASE_INVALID');
+    // Published releases keep their stable IDs. An additional channel must
+    // resolve to an exact product in the main pool, never to a display label.
+    const additional={agent:new Set<string>(),image:new Set<string>()};
+    for(const item of value.routes){
+      const kind=item.modelKind;
+      if(!item.userSelectable||kind==='video')continue;
+      for(const id of [item.primaryModelId,...item.fallbackModelIds]){
+        if(isCuratedConfigurationSelectable(kind,id))continue;
+        if(!isCuratedRouteCandidate(kind,id))throw Error('COMMERCE_CONFIG_RELEASE_INVALID');
+        additional[kind].add(id);
+      }
+    }
+    for(const kind of ['agent','image'] as const){
+      if(!additional[kind].size)continue;
+      const {data,error}=await getSupabaseAdminClient().from(kind==='agent'?'llm_models':'cover_models')
+        .select('id,model_name,provider,channel:api_protocol_config->>provider');
+      if(error||!data||[...additional[kind]].some(id=>!data.some((row:{id:unknown;model_name:unknown;provider:unknown;channel?:unknown})=>matchesCuratedPoolIdentity(kind,id,row))))
+        throw Error('COMMERCE_CONFIG_RELEASE_INVALID');
+    }
+    if (value.cards.some((item) => !item.stableKey)) throw Error('COMMERCE_CONFIG_RELEASE_INVALID');
+    const modelBindings = await resolveCommerceModelBindings(value, async (table, ids) => {
+      const { data, error } = await getSupabaseAdminClient().from(table)
+        .select('id,model_name,provider,is_active,is_hidden').in('id', ids);
+      // A failed identity read must never authorize a replacement.
+      return error ? [] : data || [];
+    });
     if (superseded()) return latestSettledValue();
     cache.settledRead = read;
+    cache.modelBindings = modelBindings;
     cache.value = value; cache.checkedAt = Date.now(); cache.error = undefined;
     return value;
   } catch (error) {
     if (superseded()) return latestSettledValue();
     cache.settledRead = read;
     cache.value = undefined;
+    cache.modelBindings = undefined;
     cache.checkedAt = Date.now(); cache.error = error instanceof Error ? error.message : 'COMMERCE_CONFIG_UNAVAILABLE';
     if (required) throw error;
     return null;
@@ -170,6 +208,10 @@ export async function primePublishedCommerceConfiguration(options: { force?: boo
 
 export function currentPublishedCommerceConfiguration(): PublishedCommerceConfiguration | null {
   return cache.value || null;
+}
+
+export function currentCommerceModelConfiguration(): PublishedCommerceConfiguration | null {
+  return cache.modelBindings || currentPublishedCommerceConfiguration();
 }
 
 export function assertPublishedCommercePaidJobsReady(): void {
@@ -189,6 +231,8 @@ export function commerceConfigurationStatus() {
 
 export function publicCommerceCard(value: CommerceCardVersion): PublicCommerceCard {
   return {
+    ...(value.display.chatGuide ? {chatGuide:value.display.chatGuide} : {}),
+    ...(value.display.openingSuggestions?.length ? {openingSuggestions:value.display.openingSuggestions} : {}),
     key: value.stableKey, version: value.version, name: value.display.name, description: value.display.description,
     category: value.display.category, icon: value.display.icon, recommended: value.display.recommended,
     sortOrder: value.display.sortOrder,

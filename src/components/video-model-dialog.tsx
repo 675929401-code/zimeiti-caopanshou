@@ -2,6 +2,9 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 
 const PROTOCOL_OPTIONS = [
+  { value: "gaorui_video", label: "渠道 C · 高瑞视频", desc: "提交和查询 /v1/videos" },
+  { value: "toapis_video", label: "渠道 D · ToAPIs 视频", desc: "按上游规格计费，提交和查询 /v1/videos/generations" },
+  { value: "newapi_video", label: "New API 视频 · 含算力橙即梦", desc: "算力橙 Seedance 按秒型号使用 jimeng 分组，自动匹配分辨率与查询路径" },
   { value: "suanlicheng_video", label: "算力橙 LC · MiniMax H3", desc: "先上传素材，再提交 /v1/h3/videos/generations 并异步轮询" },
   { value: "secure_skill_grok_video", label: "渠道A Grok 视频", desc: "POST /v1/videos -> GET /v1/videos/{id}" },
   { value: "secure_skill_flow_jobs", label: "渠道A Flow Jobs", desc: "VEO / Omni：POST /v1/jobs -> GET /v1/jobs/{id}" },

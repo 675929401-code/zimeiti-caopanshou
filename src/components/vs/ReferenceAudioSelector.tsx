@@ -223,7 +223,7 @@ export default function ReferenceAudioSelector({ onSelect, currentAudio }: Props
   const requestExtractLink = () => {
     if (!linkUrl.trim() || extracting) return;
     if (!runtimeGate.ready) {
-      setActionError('视频解析通道或价格尚未就绪，暂不能提交链接提取。');
+      setActionError('暂时无法从链接提取音频，请稍后重试或上传文件。');
       return;
     }
     setActionError('');

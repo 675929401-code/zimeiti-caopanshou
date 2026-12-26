@@ -6,6 +6,10 @@ export const operationPerformancePhases = [
   "database.read",
   "upstream.wait",
   "response.first_byte",
+  "response.first_progress",
+  "response.first_reasoning",
+  "response.first_answer",
+  "response.settlement",
   "result.persistence",
   "response.terminal",
 ] as const;

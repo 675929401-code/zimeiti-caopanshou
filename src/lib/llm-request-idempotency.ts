@@ -717,7 +717,10 @@ export async function completeLlmAttemptResponse(
     },
   });
   const outgoing = new Headers(response.headers);
-  outgoing.set("Cache-Control", "no-store");
+  // The outermost SSE response owns the wire headers. Disable intermediary
+  // transformations that can coalesce small events until a compression flush.
+  outgoing.set("Cache-Control", "no-store, no-transform");
+  outgoing.set("X-Accel-Buffering", "no");
   outgoing.set("X-LLM-Replayed", "false");
   outgoing.set("X-LLM-Attempt-Id", execution.record.recordId);
   return new Response(wrapped, { status: response.status, headers: outgoing });

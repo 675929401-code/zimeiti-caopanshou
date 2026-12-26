@@ -116,11 +116,12 @@ const baseBindings = () => ({
   formatElapsed: () => '已等待 10 秒', formatLastChecked: lastChecked, clockNow: 1_000,
 });
 const boardFrame = jsx(boardTree, 'sbw-loading-state sbw-realtime-state', true);
-const boardHeader = jsx(boardTree, 'sbw-status-pair');
+const boardHeader = jsx(boardTree, 'sbw-card-details');
 function boardMarkup(): string {
   const bindings = baseBindings();
   const confirmingVideoSubmission = evaluate<boolean>(condition, bindings);
-  const scope = { ...bindings, confirmingVideoSubmission };
+  const scope = { ...bindings, confirmingVideoSubmission, hasCardError: false, paintFeedbackInPreview: false,
+    knownVideoProgress: card.videoProgress, viewStatus: { status: card.videoStatus, label: statusText(card.videoStatus) } };
   return renderToStaticMarkup(evaluate<() => React.ReactNode>(`() => (<>${boardHeader}{${boardFrame}}</>)`, scope)());
 }
 function assertNeutral(html: string) {

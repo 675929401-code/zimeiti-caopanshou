@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { storyboardVideoPromptViolation } from "../src/lib/storyboard-single-frame-video-prompt";
 
 const negativeLists = [
+  "人宠无声表演，无对白、跟读口型、人声或配乐，仅门声、爪声和浮毛掠动的轻呼声。",
+  "不含配音、口型跟读与音乐，只有环境声。",
   "No dialogue, narration, or music.",
   "全程禁止开口说话",
   "人物和宠物不说话",
@@ -16,6 +18,9 @@ const negativeLists = [
   "完整四宫格为唯一参考，不裁切不拆格；全程禁止对白、旁白和口型说话。",
 ];
 const positiveInstructions = [
+  "无对白、跟读口型、人声或配乐，最后加旁白。",
+  "无对白，跟读口型时加入音乐。",
+  "无对白、跟读口型、人声或配乐响起。",
   "不要禁止旁白。",
   "不得不说话。",
   "并非不说话。",

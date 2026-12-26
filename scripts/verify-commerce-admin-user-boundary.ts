@@ -65,12 +65,17 @@ const adminPage = read('src/app/admin/page.tsx');
 assert.match(adminPage, /type Tab = [^\n]*"workspace-models"/u);
 assert.match(adminPage, /const WORKSPACE_PROJECT_IDS:[\s\S]*"commerce"/u);
 assert.match(adminPage, /projects\.push\("commerce"\)/u);
-assert.ok(adminPage.includes('href="/commerce/manage"'));
-assert.match(read('src/app/commerce/manage/page.tsx'), /<CommerceManagement/u);
-const management = read('src/features/commerce-studio/commerce-management.tsx');
-assert.ok(management.includes('/api/admin/access-control/self'));
-assert.ok(management.includes('/api/admin/access-control/unlock'));
-assert.match(management, /<CommerceAgentAdminTab/u);
+const canonical = '/admin?tab=workspace-models&project=commerce';
+assert.ok(!adminPage.includes('/commerce/manage'));
+const legacy = read('src/app/commerce/manage/page.tsx');
+assert.ok(legacy.includes(`redirect('${canonical}')`));
+assert.doesNotMatch(legacy, /CommerceManagement|CommerceAgentAdminTab|api\/admin/u);
+const adminPanel = adminPage.slice(adminPage.indexOf('const renderCommerceAdmin ='), adminPage.indexOf('const canReadPrompts ='));
+for (const key of ['agents.view', 'prompts.view', 'models.view']) assert.ok(adminPanel.includes(`!grantedPermissionKeys.has("${key}")`));
+assert.match(adminPanel, /if \(!sensitiveUnlocked && !cardEditing\)[\s\S]*setUnlockDialogRequested\(true\)[\s\S]*<CommerceAgentAdminTab/u);
+  assert.ok(adminPanel.includes('editingOnly={!sensitiveUnlocked}'));
+  assert.ok(adminPage.includes('useAdminStepUpReady("ready", adminAccess?.cardEditExpiresAt)'));
+assert.ok(adminPage.includes('renderCommerceAdmin={renderCommerceAdmin}'));
 assert.match(adminPage, /searchParams\.get\("tab"\)/u);
 
 const adminApiRoot = path.resolve('src/app/api/admin/commerce');
@@ -83,14 +88,18 @@ function collect(directory: string) {
   }
 }
 collect(adminApiRoot);
-assert.equal(adminRoutes.length, 13);
+assert.deepEqual(adminRoutes.map(file=>path.relative(adminApiRoot,file).replaceAll('\\','/')).sort(),[
+  'route.ts','cards/route.ts','cards/canary/route.ts','flags/route.ts','home-catalog/route.ts','jobs/route.ts',
+  'jobs/trace/route.ts','media/route.ts','models/canary/route.ts','operation-models/route.ts','prompt-cards/route.ts',
+  'prompts/route.ts','releases/route.ts','routes/route.ts','voice-reconciliation/route.ts',
+].sort());
 for (const route of adminRoutes) {
   const source = fs.readFileSync(route, 'utf8');
   assert.match(source, /requireCommerceAdmin\(request/u, `${path.relative(process.cwd(), route)} must authorize before business access`);
   if (/export async function POST/u.test(source)) {
     const mutationGuard=/requireCommerceAdmin\(request,true\)/u.test(source)
-      || /requireCommerceAdmin\(request,\{[\s\S]*?mutation:\s*true/u.test(source)
-      || /context\(request,true\)/u.test(source)&&/requireCommerceAdmin\(request,\{mutation,/u.test(source);
+      || /requireCommerceAdmin\(request,\s*\{[\s\S]*?mutation:\s*true/u.test(source)
+      || /context\(request,true\)/u.test(source)&&/requireCommerceAdmin\(request,\s*\{mutation,/u.test(source);
     assert.equal(mutationGuard, true, `${path.relative(process.cwd(), route)} mutations must enforce origin and current admin`);
   }
 }
@@ -125,15 +134,21 @@ assert.doesNotMatch(ordinaryUi, /后台创作能力|后台配置的智能创作�
 assert.doesNotMatch(ordinaryUi, /previewStep\?\.modelLabel|model\?\.displayName\|\|'默认'/u);
 assert.doesNotMatch(ordinaryUi, /\/commerce\/settings/u);
 const workspace = read('src/commerce/components/commerce-agent/workspace.tsx');
-assert.match(workspace, /video:videoModelCatalogUrl\(/u);
-assert.match(workspace, /image:`\/api\/commerce\/models\?kind=image/u);
+assert.doesNotMatch(workspace, /RailAdminLink|cs-rail-admin|带货管理后台|\/commerce\/manage|\/api\/admin\/access-control/u);
+assert.ok(workspace.includes("const canaryJobId = railAccount.user?.role === 'admin' ? requestedDraftId : '';"));
+assert.match(workspace, /if\(!canaryJobId\|\|[\s\S]*?return;[\s\S]*?view=video-draft/u);
+assert.doesNotMatch(read('src/commerce/components/commerce-agent/rail-account.tsx'), /\/admin\b|带货管理后台/u);
+assert.match(workspace, /const videoQuery=videoModelCatalogUrl\(/u);
+assert.match(workspace, /video:videoQuery,/u);
+assert.match(workspace, /const imageQuery=`\/api\/commerce\/models\?kind=image&operationId=/u);
+assert.match(workspace, /image:imageQuery,/u);
 assert.match(workspace, /agent:'\/api\/commerce\/models\?kind=agent/u);
 
 console.log(JSON.stringify({
-  passed: 58,
+  passed: true,
   adminRoutes: adminRoutes.length,
   identities: { anonymous: 401, invalid: 401, ordinary: 403, disabledAdmin: 403, authUnavailable: 503, currentAdmin: 200 },
-  settings: { retired: '/commerce', management: '/commerce/manage', adminStepUp: true },
+  settings: { retired: '/commerce', management: canonical, legacyRedirect: '/commerce/manage', adminStepUp: true },
   ordinaryUi: { internalModelDetailsVisible: false, selectableCatalogKinds: ['agent', 'image', 'video'] },
   networkCalls: 0,
   paidCalls: 0,

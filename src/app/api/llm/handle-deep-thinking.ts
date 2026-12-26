@@ -68,6 +68,12 @@ export async function handleDeepThinkingType1(
     let reasoningContent = "";
     let thinkingUsage = { prompt_tokens: 0, completion_tokens: 0, cached_tokens: 0 };
     const encoder = new TextEncoder();
+    // The normalized proxy emits its own isolated [DONE] event. Only the
+    // enclosing response may end this two-phase conversation, including on
+    // durable replay (where the outer live terminal filter is not involved).
+    const phaseEnd = encoder.encode("data: [DONE]\n\n");
+    const phaseFinished = (chunk: Uint8Array) =>
+      chunk.length === phaseEnd.length && phaseEnd.every((byte, index) => chunk[index] === byte);
 
     const mergedStream = new ReadableStream({
       async start(controller) {
@@ -161,7 +167,7 @@ export async function handleDeepThinkingType1(
           // 思考内容先在服务端缓冲；只有该阶段原子结算成功后才交付。
           await proxyStream.pipeTo(new WritableStream({
             write(chunk) {
-              bufferedThinkingChunks.push(chunk.slice());
+              if (!phaseFinished(chunk)) bufferedThinkingChunks.push(chunk.slice());
             },
             close() { /* 思考阶段结束，继续后续流程 */ },
             abort() { throw new Error("THINK_STREAM_ABORTED"); },
@@ -261,7 +267,7 @@ export async function handleDeepThinkingType1(
             // 最终回答同样先缓冲，结算成功后再交付。
             await chatStream.pipeTo(new WritableStream({
               write(chunk) {
-                bufferedAnswerChunks.push(chunk.slice());
+                if (!phaseFinished(chunk)) bufferedAnswerChunks.push(chunk.slice());
               },
               async close() {
                 // ★ 空内容安全网

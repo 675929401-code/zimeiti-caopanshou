@@ -78,7 +78,7 @@ function harness() {
   const cache = new Map();
   const allowed = new Set([
     "src/lib/cover-composition.ts", "src/lib/cover-workbench-contract.ts", "src/lib/cover-workbench-prompts.ts", "src/lib/cover-reference-layout.ts",
-    "src/lib/image-resolution-pricing.ts", "src/lib/llm-request-idempotency.ts",
+    "src/lib/llm-conversation-reply-status.ts", "src/lib/image-resolution-pricing.ts", "src/lib/llm-request-idempotency.ts",
     "src/lib/server/cover-request-body.ts",
     "src/lib/server/cover-prepare-repository.ts", "src/lib/server/cover-prepare-service.ts",
     "src/lib/server/cover-workflow-publication.ts", "src/lib/server/cover-analysis-message-preparation.ts", "src/lib/server/cover-analysis-authority.ts",

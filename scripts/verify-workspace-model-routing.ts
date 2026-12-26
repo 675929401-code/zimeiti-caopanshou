@@ -198,10 +198,12 @@ assert.equal(
 );
 const workspaceMutations = workspaceAdminRoute.slice(workspaceAdminRoute.indexOf("async function updateAssignment"));
 assert.doesNotMatch(workspaceMutations, /platform_settings"\)\.upsert/u, "workspace mutations must not bypass the versioned control plane");
-assert.equal(workspaceMutations.match(/stageLegacyWorkspaceMutation/gu)?.length, 2, "assignment and reorder must stage versioned candidates");
+assert.match(workspaceMutations, /body\.applyImmediately === true[\s\S]*await saveWorkspaceModelMutation\(command, version\)[\s\S]*published: true/u, "only an explicit editor save may publish a checked command");
+assert.match(workspaceMutations, /await stageLegacyWorkspaceMutation\(command\)/u, "legacy clients must still receive a candidate");
 assert.match(workspaceMutations, /staged:\s*true,\s*published:\s*false/u, "workspace mutation response must not imply immediate publication");
 const compatibilitySource = fs.readFileSync("src/lib/server/platform-configuration-compatibility.ts", "utf8");
 assert.match(compatibilitySource, /stageLegacyWorkspaceMutation[\s\S]*?createMutationCandidate\(input\.actorId, "workspace-models"/u, "workspace mutations must create auditable release candidates");
+assert.match(compatibilitySource, /saveWorkspaceModelMutation[\s\S]+validateWorkspaceModelSnapshot\(next, pool\)[\s\S]+createPlatformConfigurationCandidate[\s\S]+previewPlatformConfigurationRelease[\s\S]+preview\.current\?\.releaseVersion[\s\S]+publishPlatformConfigurationRelease\(actorId, kind, releaseId, preview\.previewSha256\)/u);
 
 const publicVideoCatalogRoute = fs.readFileSync("src/app/api/video/models/route.ts", "utf8");
 const publicImageCatalogRoute = fs.readFileSync("src/app/api/cover-models/route.ts", "utf8");

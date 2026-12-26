@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import type { BillingConfig } from "../billing";
+import { reservationPricing } from "../text-model-pricing";
 import type { SelectedModelBillingSnapshot } from "../llm-billing";
 import type { LlmStreamReservation } from "../llm-credit-reservation";
 import type { LlmRequestAttemptExecution, LlmRequestAttemptRecord, LlmRequestAttemptStore } from "../llm-request-idempotency";
@@ -280,7 +281,9 @@ export async function createNativeAgentLlmAccountingAdapter(options: NativeAgent
     async quote({ binding, inputTokens, outputTokens }) {
       const config = binding.pricing.config;
       const rounding = config.tokenRoundingEnabled ? Math.max(config.tokenRoundingMin, Math.min(config.tokenRoundingMax, config.tokenRoundingUnit)) : 0;
-      const quote = calculateCredits({ ...config, inputCostPerMillion: Math.max(config.inputCostPerMillion, config.cachedCostPerMillion) }, inputTokens + rounding * 2, outputTokens + rounding, 0);
+      const budget = inputTokens + rounding * 2;
+      const rates = reservationPricing(config, budget);
+      const quote = calculateCredits({ ...rates, inputCostPerMillion: Math.max(rates.inputCostPerMillion, rates.cachedCostPerMillion) }, budget, outputTokens + rounding, 0);
       wallet.validateLlmStreamReservationSettlement({ amount: quote.creditsCharged }, quote);
       return quote.creditsCharged;
     },

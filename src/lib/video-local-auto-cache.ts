@@ -170,7 +170,9 @@ export class VideoLocalAutoCache {
     const timer = setTimeout(() => { timedOut = true; entry.controller.abort(); }, READ_TIMEOUT_MS);
     try {
       const query = new URLSearchParams({ surface: this.surface, taskId: entry.taskId });
-      const response = await withAbort(entry.controller.signal, this.fetcher(`/api/video/history?${query.toString()}`, {
+      // Browser fetch rejects the cache instance as its receiver.
+      const fetcher = this.fetcher;
+      const response = await withAbort(entry.controller.signal, fetcher(`/api/video/history?${query.toString()}`, {
         method: "GET", headers: { Authorization: `Bearer ${this.token}` },
         cache: "no-store", redirect: "error", signal: entry.controller.signal,
       }));

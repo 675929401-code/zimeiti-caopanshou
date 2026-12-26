@@ -1,0 +1,14 @@
+.detail{border:1px solid #dce1e9;border-radius:10px;font-size:13px;color:#344054;background:#fff;min-width:0}
+.detail summary{cursor:pointer;padding:11px 12px;color:#1c2d46;font-weight:600}
+.detail summary span{float:right;font-weight:400;color:#576884}
+.sheet{padding:0 12px 14px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.sheet .tools{display:flex;align-items:center;justify-content:space-between}
+.sheet button{padding:5px 10px;color:#1b57ae;background:#f2f6ff;border-radius:7px;border:0;cursor:pointer}
+.sheet article h4{margin:14px 0 6px;font-size:14px;color:#213047}
+.sheet article dl{margin:0}
+.sheet article dl div{display:grid;grid-template-columns:6em minmax(0,1fr);gap:8px;border-top:1px solid #e5eaf1;padding:7px 0}
+.sheet dt{color:#475467}
+.sheet dd{margin:0}
+.sheet small{font-size:12px;color:#546680}
+.sheet aside{background:#fff7e8;color:#67440a;padding:10px;border-radius:7px;margin-top:8px}
+.sheet p{margin:6px 0}

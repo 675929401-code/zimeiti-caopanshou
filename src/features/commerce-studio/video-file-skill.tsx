@@ -6,6 +6,8 @@ import { api, type Runtime, type UIAsset } from '@/commerce/components/commerce-
 
 import {isVideoProductionSkill,type VideoProductionSkill} from '@/commerce/shared/member-video-production';
 import {VideoProductionAction} from './video-production-action';
+import {ChatSource} from './chat-source';
+import type {SoundInput} from './agent-sound';
 
 type Tracks = {audio:UIAsset; video:UIAsset};
 function AudioTracks({assetId}: {assetId:string}) {
@@ -28,7 +30,7 @@ function AudioTracks({assetId}: {assetId:string}) {
   </div>;
 }
 
-export function VideoFileSkill({runtime, skill}: {runtime:Runtime; skill:'video-frame'|'demux'|VideoProductionSkill}) {
+export function VideoFileSkill({runtime, skill,attachments=[]}: {runtime:Runtime; attachments?:SoundInput[];skill:'video-frame'|'demux'|VideoProductionSkill}) {
   const [assetId, setAssetId] = useState('');
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
@@ -47,6 +49,7 @@ export function VideoFileSkill({runtime, skill}: {runtime:Runtime; skill:'video-
   }
 
   return <div className="cs-frame-skill" aria-label={title}>
+    <ChatSource runtime={runtime} attachments={attachments} disabled={uploading} selected={assetId} setSource={id=>{setAssetId(id);setError('');}}/>
     <label>源视频 <select aria-label={frames?'截帧源视频':skill==='demux'?'分离源视频':title+'源视频'} value={assetId} disabled={uploading} onChange={e => setAssetId(e.target.value)}>
       <option value="">从素材库选择</option>
       {videos.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}

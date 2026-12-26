@@ -34,7 +34,8 @@ function query(table) {
     eq(key,value) { filters.push(row=>row[key] === value); return builder; },
     in(key,values) { filters.push(row=>values.includes(row[key])); return builder; },
     or(text) {
-      if (text.includes("transaction_type")) filters.push(row=>recharges.includes(row.type) || recharges.includes(row.transaction_type));
+      if (table==="users" && text==="status.is.null,status.neq.deleted") filters.push(row=>row.status!=="deleted");
+      else if (text.includes("transaction_type")) filters.push(row=>recharges.includes(row.type) || recharges.includes(row.transaction_type));
       else if (text.startsWith("created_at.is.null,created_at.lt.")) filters.push(row=>!row.created_at || micros(row.created_at) < micros(text.slice("created_at.is.null,created_at.lt.".length)));
       else throw new Error("Unexpected fixture OR");
       return builder;
@@ -113,11 +114,12 @@ for (const wallet of ["cash","credits"]) {
   entries.push(fromWallet(wallet,"end","2026-11-24T15:59:59.999999Z",
     {description:wallet==="cash" ? '充值备注，含"双引号"' : "=中文单元格公式"}));
   entries.push(fromWallet(wallet,"after-end","2026-11-24T16:00:00.000000Z"));
-  entries.push(fromWallet(wallet,"micro-"+wallet,wallet==="credits" ? "2026-11-24T15:59:59.888888Z" : "2026-11-24T15:59:59.888889Z"));
+  entries.push(fromWallet(wallet,"micro-"+wallet,wallet==="credits" ? "2026-11-24T15:59:59.888888Z" : "2026-11-24T15:59:59.888889Z",{user_id:"removed-member"}));
   entries.push(fromWallet(wallet,"not-a-topup","2026-11-24T03:30:00.000Z",{type:"consume"}));
   tables.set(aliases[wallet],entries);
 }
-tables.set("users",[{id:"fixture-member",display_name:"演示会员",phone:"",email:"member@example.invalid"}]);
+tables.set("users",[{id:"fixture-member",status:null,display_name:"演示会员",phone:"",email:"member@example.invalid"},
+  {id:"removed-member",status:"deleted",display_name:"已删原名",phone:"private-phone",email:"removed@example.invalid"}]);
 const expense = (id, created_at, index, overrides = {}) => ({
   id, created_at, user_id: "fixture-member", model_id: "合成消费-" + id, record_type: index % 2 ? "chat" : "extract",
   billing_exempt: false, cost_price: "0.25", selling_price: "1.00", profit: "0.75", credits_charged: index, cash_charged: "0.10",
@@ -158,6 +160,8 @@ await main();
 }
 
 async function main() {
+  assert.throws(()=>query("users").or("status.is.null,status.neq.unknown"),/Unexpected fixture OR/);
+  assert.throws(()=>query("other").or("status.is.null,status.neq.deleted"),/Unexpected fixture OR/);
 
   const oldResponse=await before(new Request("http://local.test/api/admin/user-transactions?type=recharge&page=1&page_size=20"));
   assert.equal((await oldResponse.json()).transactions.length,40);
@@ -193,6 +197,10 @@ async function main() {
   const cashOnly=await (await request({category:"cash",page:"1"})).json();
   assert(cashOnly.rows.every(row=>row.category==="cash"));
   const first=await (await request({page:"1"})).json();
+  const removed=first.rows.filter(row=>row.userId==="removed-member");
+  assert.equal(removed.length,2);
+  assert(removed.every(row=>row.userName==="历史或已删除会员" && !row.phone && !row.email));
+  assert.equal(first.rows.find(row=>row.id==="cash:end").userName,"演示会员");
   assert(first.rows.findIndex(row=>row.id==="cash:micro-cash") < first.rows.findIndex(row=>row.id==="credits:micro-credits"));
   const last=await (await request({page:String(Math.ceil(expected.length/20))})).json();
   assert.deepEqual(last.rows.map(row=>row.id),expected.slice((Math.ceil(expected.length/20)-1)*20));
@@ -205,6 +213,13 @@ async function main() {
   const [header,...csv]=parseCsv(bytes.subarray(3).toString("utf8"));
   assert.equal(header[1],"时间（北京时间）");
   assert.deepEqual(csv.map(row=>row[0]),expected);
+  for (const wallet of ["cash","credits"]) {
+    const rows=csv.filter(row=>row[0].startsWith(wallet+":"));
+    const sum=rows.reduce((total,row)=>total+Math.round(Number(row[6])*100),0);
+    assert.equal(sum,1273*(wallet==="cash"?1970:2500));
+    assert.deepEqual(rows.find(row=>row[0]===wallet+":micro-"+wallet).slice(2,5),["历史或已删除会员","",""]);
+  }
+  assert.doesNotMatch(bytes.toString("utf8"),/已删原名|private-phone|removed@example/);
   assert.equal(csv.find(row=>row[0]==="cash:end")[8],'充值备注，含"双引号"');
   assert.equal(csv.find(row=>row[0]==="credits:end")[8],"'=中文单元格公式");
   assert.equal(csv[0][1],first.rows[0].displayAt);

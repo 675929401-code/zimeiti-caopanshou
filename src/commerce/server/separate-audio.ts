@@ -49,3 +49,21 @@ export async function separateAudio(owner: string, assetId: string, format: 'mp4
     } finally { await fs.rm(folder, { recursive:true, force:true }); }
   });
 }
+
+// Prepare a short-lived, audio-only upload for the site's separation model.
+// Never store an unbilled conversion in the skill history.
+export async function extractSoundSource(bytes:Buffer,mime:string) {
+  const {validateUploadBuffer}=await import('@/lib/file-upload-security');
+  const media=validateUploadBuffer(bytes,mime);
+  if(!['video/mp4','video/quicktime','audio/mp4','audio/aac','audio/ogg','audio/webm','video/webm'].includes(media.contentType))
+    throw Error('请使用 MP4、MOV 视频或 MP3、WAV 音频。');
+  const dir=await fs.mkdtemp(path.join(runtimeDir(),'sound-input-'));
+  try {
+    const input=path.join(dir,'input'),output=path.join(dir,'track.mp3');
+    await fs.writeFile(input,bytes);
+    await runFFmpeg(['-hide_banner','-nostdin','-protocol_whitelist','file,pipe','-format_whitelist','mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,ogg,aac',
+      '-i',input,'-map','0:a:0','-t','361','-vn','-sn','-dn','-map_metadata','-1','-ac','2','-ar','44100','-c:a','libmp3lame','-b:a','192k',output],60000)
+      .catch(()=>{throw Error('未能读取音轨，请确认原片有声音。');});
+    return await fs.readFile(output);
+  } finally {await fs.rm(dir,{recursive:true,force:true});}
+}

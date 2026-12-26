@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   const gender = searchParams.get('gender') || '';
   const type = searchParams.get('type') || '';
   const page = Math.max(1, parseInt(searchParams.get('page') || '1') || 1);
-  const limit = Math.min(500, Math.max(1, parseInt(searchParams.get('limit') || '60') || 60));
+  const limit = Math.min(1000, Math.max(1, parseInt(searchParams.get('limit') || '60') || 60));
 
   const collection=searchParams.get('collection');
   let list = readVoiceCatalog(false, collection === 'seed-audio-1.5').map(({adminId,...voice})=>voice);

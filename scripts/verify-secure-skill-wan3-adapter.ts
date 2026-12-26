@@ -38,6 +38,8 @@ async function main() {
   }) as typeof fetch;
 
   try {
+    await assert.rejects(() => submitVideoTask(config, { prompt: "Out of range", duration: 45 }), /2–30/u);
+    assert.equal(requests.length, 0);
     const submitted = await submitVideoTask(config, {
       prompt: "Keep the subject consistent and follow the audio rhythm.",
       imageUrl: "https://cdn.example.com/first.png",
@@ -45,7 +47,7 @@ async function main() {
       imageUrls: ["https://cdn.example.com/extra.png", "https://cdn.example.com/style.png"],
       sourceVideoUrl: "https://cdn.example.com/camera.mp4",
       audioUrl: "https://cdn.example.com/rhythm.mp3",
-      duration: 45,
+      duration: 30,
       aspectRatio: "9:16",
       resolutionTier: "1080p",
       idempotencyKey: "wan3-idempotency-001",

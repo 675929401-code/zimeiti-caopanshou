@@ -1,3 +1,4 @@
+import { StoryboardVisualAssetPlanSchema } from './storyboard-workbench';
 import {
   normalizeStoryboardDirectorInput,
   parseSegmentedScript,
@@ -43,11 +44,22 @@ export interface PlainPromptDraft {
   import_warnings?: string[];
 }
 
-const WARNING = '纯文本提示词草稿：已按原接收卡分段和模式导入生图/视频提示词，未生成图片、未采用参考资产、未通过生产合同；请在工作台逐段核对后生成。';
-const IMAGE_LABEL = /^(?:\*\*)?\s*(?:#{1,6}\s*)?(?:生图|图片|图像|分镜图|storyboard\s*image)\s*(?:Prompt|提示词)(?:\*\*)?\s*[:：]?\s*$/iu;
-const VIDEO_LABEL = /^(?:\*\*)?\s*(?:#{1,6}\s*)?(?:图生视频|视频|video)\s*(?:Prompt|提示词)(?:\*\*)?\s*[:：]?\s*$/iu;
-const SEGMENT_HEADING = /^(?:\*\*)?\s*(?:#{1,6}\s*)?(?:段落|分段|第)\s*(\d+)\s*(?:段)?(?:\*\*)?\s*[｜|:：\-—]?\s*(.*)$/u;
-const ASSET_HEADING = /^\s*(?:#{1,6}\s*)?(?:\*\*)?\s*视觉资产\s*(\d+)?\s*[:：]?\s*(.*)$/u;
+const WARNING = '已按分段导入生图和视频提示词，请在工作台核对后生成。';
+const IMAGE_LABEL = /^(?:故事板分镜图文生图|故事板生图|文生图|生图|图片|图像|分镜图|storyboard\s*image)\s*(?:Prompt|提示词)(?:\s*[（(][^()（）\n]{1,80}[）)])?\s*(?:[:：](?:第一个代码框.*)?)?$/iu;
+const VIDEO_LABEL = /^(?:图生视频|文生视频|视频|video)\s*(?:Prompt|提示词)(?:\s*[（(][^()（）\n]{1,80}[）)])?\s*(?:[:：](?:第二个代码框.*)?)?$/iu;
+const SEGMENT_HEADING = /^(?:(?:(?:原文案(?:内容)?)?段落|分段|分镜段)\s*(\d+)|第\s*(\d+)\s*段)(?:\s*[（(]分段文案[）)])?(?=[\s｜|:：＋+【—-]|$)\s*[｜|:：＋+—-]?\s*(.*)$/u;
+function segmentHeading(line: string) {
+  const named = line.match(SEGMENT_HEADING);
+  if (named) return { index: Number(named[1] || named[2]), narration: narrationOf(named[3]) };
+  const numbered = line.match(/^(\d+)\s*\\?[.、]\s*【([^】]+)】$/u);
+  return numbered ? { index: Number(numbered[1]), narration: numbered[2].trim() } : undefined;
+}
+const ASSET_HEADING = /^视觉资产\s*\d*\s*[:：]\s*(.+)$/u;
+const FENCE_LINE = /^(\x60{3,}|~{3,})(.*)$/u;
+function headingText(line: string) {
+  return line.trim().replace(/^#{1,6}\s*/u, '').replace(/\*\*/gu, '').trim();
+}
+
 const MATERIAL_SUFFIX = /^(?:整体风格|画幅|设定|统一设定|说明|备注|风格锁|场景锁)/u;
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -79,7 +91,7 @@ function plan(modeValue: 'off' | 'selected', assets: PlainAsset[]) {
 }
 function narrationOf(heading: string): string {
   const raw = clean(heading).replace(/^[:：\-—\s]+/u, '');
-  const quoted = raw.match(/^【([^】]+)】/u)?.[1];
+  const quoted = raw.match(/^(?:(?:原?文案|原文)\s*[:：]\s*)?【([^】]+)】/u)?.[1];
   if (quoted) return quoted.trim();
   return raw.replace(/^原文(?:案)?\s*[:：]\s*/u, '').replace(/^【|】$/gu, '').trim();
 }
@@ -93,26 +105,25 @@ export function readPlainPromptDraft(
   if (!originals.length || originals.length > 100) return null;
   if (/<!--|storyboard_director_/u.test(body)) return null;
   const lines = body.split(/\r\n?|\n/u);
-  let inFence = false;
+  let fence = '';
   const segments: PlainSegment[] = [];
   const assets: PlainAsset[] = [];
   let currentIndex = 0;
+  let fieldClosed = false;
+  const observed = inspectStoryboardReply(body).narrations;
   let currentKind: 'image' | 'video' | null = null;
   let currentAsset: { name: string; body: string[] } | null = null;
   let imageBuffer: string[] = [];
   let videoBuffer: string[] = [];
-  let lastSegmentHeading = '';
-
-  const flushKind = () => {
-    if (!currentKind || currentIndex < 1) return;
-    if (currentKind === 'image') imageBuffer = imageBuffer;
-    currentKind = null;
-  };
+  let invalidAsset = false;
   const flushAsset = () => {
     if (!currentAsset) return;
     const prompt = currentAsset.body.join('\n').trim();
-    if (prompt && assets.length < 16) {
-      const role: 'character' | 'pet' = /宠物|动物|狗|猫|pet/iu.test(currentAsset.name) ? 'pet' : 'character';
+    const name = currentAsset.name;
+    const role = /^(?:人物|人类|角色|character)(?:\s|[·:：-]|$)/iu.test(name) ? 'character'
+      : /宠物|动物|狗|猫|pet/iu.test(name) ? 'pet' : /人物|人类|角色|character/iu.test(name) ? 'character' : undefined;
+    if (!role || !prompt || prompt.length > 50000 || assets.length >= 16 || assets.some(asset => asset.name === name)) invalidAsset = true;
+    else {
       assets.push({
         id: `plain_${role}_${assets.length + 1}`,
         role,
@@ -125,7 +136,7 @@ export function readPlainPromptDraft(
     currentAsset = null;
   };
   const flushSegment = () => {
-    flushKind();
+    currentKind = null;
     if (currentIndex < 1) return;
     const image = imageBuffer.join('\n').trim();
     const video = videoBuffer.join('\n').trim();
@@ -146,65 +157,65 @@ export function readPlainPromptDraft(
   for (const rawLine of lines) {
     const line = rawLine.replace(/^\s*>\s?/u, '');
     const trimmed = line.trim();
-    if (/^(?:\x60{3,}|~{3,})/u.test(trimmed)) { inFence = !inFence; continue; }
-    if (inFence) {
-      if (currentAsset) currentAsset.body.push(trimmed);
-      else if (currentKind === 'image') imageBuffer.push(trimmed);
-      else if (currentKind === 'video') videoBuffer.push(trimmed);
+    const delimiter = trimmed.match(FENCE_LINE);
+    if (fence) {
+      if (delimiter && delimiter[1][0] === fence[0] && delimiter[1].length >= fence.length && !delimiter[2].trim()) { fence = ''; fieldClosed = true; continue; }
+      if (currentAsset) currentAsset.body.push(rawLine);
+      else if (currentKind === 'image') imageBuffer.push(rawLine);
+      else if (currentKind === 'video') videoBuffer.push(rawLine);
       continue;
     }
+    if (delimiter) {
+      if (fieldClosed || (!currentKind && !currentAsset) || !/^(?:text|txt|prompt)?$/iu.test(delimiter[2].trim())) return null;
+      fence = delimiter[1];
+      continue;
+    }
+    const heading = headingText(trimmed);
     if (!trimmed) {
       if (currentKind === 'image') imageBuffer.push('');
       else if (currentKind === 'video') videoBuffer.push('');
       else if (currentAsset) currentAsset.body.push('');
       continue;
     }
-    const segmentMatch = !IMAGE_LABEL.test(trimmed) && !VIDEO_LABEL.test(trimmed) ? trimmed.match(SEGMENT_HEADING) : null;
-    const assetMatch = !IMAGE_LABEL.test(trimmed) && !VIDEO_LABEL.test(trimmed) ? trimmed.match(ASSET_HEADING) : null;
+    const segmentMatch = segmentHeading(heading);
     if (segmentMatch) {
       flushSegment();
       flushAsset();
-      const nextIndex = Number(segmentMatch[1]);
-      if (!Number.isInteger(nextIndex) || nextIndex !== segments.length + (imageBuffer.length || videoBuffer.length ? 1 : 1)) {
-        // 段落序号必须连续；不连续的回复不猜。
-      }
-      if (nextIndex !== segments.length + 1) return null;
-      const narration = narrationOf(segmentMatch[2] ?? '');
+      const nextIndex = segmentMatch.index;
+      fieldClosed = false;
+      if (nextIndex !== currentIndex + 1 || segments.length !== currentIndex) return null;
+      const narration = segmentMatch.narration || observed[nextIndex - 1];
       const original = originals[nextIndex - 1]?.narration;
-      if (original && narration && narration !== original) return null;
+      if (!original || (narration && narration !== original)) return null;
       currentIndex = nextIndex;
-      lastSegmentHeading = narration || original || '';
-      currentKind = null;
       continue;
     }
+    const assetMatch = heading.match(ASSET_HEADING);
     if (assetMatch) {
-      flushSegment();
-      currentAsset && flushAsset();
-      const name = clean(assetMatch[2] ?? '');
-      currentAsset = { name, body: [] };
-      currentKind = null;
+      if (currentIndex || mode(input) !== 'selected' || assets.length >= 16) return null;
+      flushAsset();
+      fieldClosed = false;
+      currentAsset = { name: assetMatch[1], body: [] };
       continue;
     }
-    if (IMAGE_LABEL.test(trimmed)) {
-      flushSegment();
-      currentIndex = currentIndex || 0;
-      currentKind = 'image';
-      imageBuffer = [];
+    if (currentAsset && /^(?:三视图生图|角色参考图|视觉资产)\s*(?:Prompt|提示词)[:：]?$/iu.test(heading)) continue;
+    if (IMAGE_LABEL.test(heading) || VIDEO_LABEL.test(heading)) {
+      const kind = IMAGE_LABEL.test(heading) ? 'image' : 'video';
+      if (!currentIndex || currentAsset || currentKind === kind || (kind === 'image' ? imageBuffer : videoBuffer).length) return null;
+      currentKind = kind;
+      fieldClosed = false;
       continue;
     }
-    if (VIDEO_LABEL.test(trimmed)) {
-      currentKind = 'video';
-      videoBuffer = [];
-      continue;
-    }
+    if (fieldClosed) continue;
     if (MATERIAL_SUFFIX.test(trimmed) && !currentKind && !currentAsset) continue;
     if (currentAsset) { currentAsset.body.push(trimmed); continue; }
     if (currentKind === 'image') imageBuffer.push(trimmed);
     else if (currentKind === 'video') videoBuffer.push(trimmed);
   }
+  if (fence) return null;
   flushSegment();
   flushAsset();
-  if (segments.length !== originals.length) return null;
+  if (invalidAsset || segments.length !== originals.length) return null;
   if (segments.some((segment, index) => segment.source_index !== index + 1)) return null;
   if (mode(input) === 'selected' && assets.length === 0) {
     // 角色参考模式必须至少有一个角色/宠物参考；没有就当作不完整回复。
@@ -232,6 +243,7 @@ export function buildPlainPromptDraftDetail(
   if (declared && storyboardExecutionModeFromIntake({ visual_asset_mode: declared }) !== storyboardExecutionModeFromIntake(input)) {
     warnings.push(`原接收卡与回复文字的模式说明不一致，已按原接收卡保留。`);
   }
+  if (!StoryboardVisualAssetPlanSchema.safeParse(plan(selected, parsed.assets)).success) return null;
   const payload: PlainPromptDraft = {
     schema_version: STORYBOARD_PROMPT_DRAFT_SCHEMA,
     artifact_type: STORYBOARD_PROMPT_DRAFT_ARTIFACT,
@@ -271,6 +283,8 @@ export function parsePlainPromptDraftImport(value: unknown): StoryboardCanvasImp
     promptDraft: true,
     intakeVerified: false,
     executionMode,
+    visualAssetPlan: StoryboardVisualAssetPlanSchema.parse(draft.visual_asset_plan),
+    importWarnings: draft.import_warnings,
     commitKey: rebuilt.commit_key,
     messageId: value.message_id,
     sourceScript: draft.input.segmented_script,
@@ -302,25 +316,91 @@ export function parsePlainPromptDraftImport(value: unknown): StoryboardCanvasImp
   };
 }
 
-/** 没有接收卡的导演（如原版微调测试版）：用回复自身的段落标题推导输入，默认普通模式。 */
-export function buildPlainPromptDraftDetailFromReply(
-  message: { id: string; role: string; content: string; isStreaming?: boolean; error?: string; streamStatus?: string },
-): StructuredAgentOutputReadyDetail | null {
-  const headings = [...message.content.matchAll(/(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?(?:段落|分段|第)\s*(\d+)\s*(?:段)?(?:\*\*)?\s*[｜|:：\-—]?\s*([^\n]*)/gu)];
+/** Only top-level headings describe cards. Numbered shots inside prompt fences are literal content. */
+export function inspectStoryboardReply(text: string) {
   const narrations: string[] = [];
-  for (const match of headings) {
-    const narration = narrationOf(match[2] ?? '');
-    if (narration) narrations.push(narration);
+  const declarations = new Set<string>();
+  let hasAssets = false;
+  let fence = '';
+  let segmentError = '';
+  let modeError = '';
+  let inPrompts = false;
+  let pendingNarration = false;
+  for (const line of text.split(/\r?\n/u)) {
+    const delimiter = line.trim().match(FENCE_LINE);
+    if (delimiter) {
+      if (!fence) fence = delimiter[1];
+      else if (delimiter[1][0] === fence[0] && delimiter[1].length >= fence.length && !delimiter[2].trim()) fence = '';
+      continue;
+    }
+    if (fence) continue;
+    const heading = headingText(line);
+    const segment = segmentHeading(heading);
+    if (segment) {
+      const index = segment.index;
+      if (index !== narrations.length + 1 && !segmentError) segmentError = '分段编号应为 ' + (narrations.length + 1) + '，实际为 ' + index + '。请补齐缺段或修正重复编号。';
+      narrations.push(segment.narration);
+      pendingNarration = !segment.narration;
+      inPrompts = true;
+      continue;
+    }
+    if (IMAGE_LABEL.test(heading) || VIDEO_LABEL.test(heading)) {
+      pendingNarration = false;
+      inPrompts = true;
+    }
+    if (pendingNarration && heading) {
+      pendingNarration = false;
+      if (!MATERIAL_SUFFIX.test(heading)) narrations[narrations.length - 1] = narrationOf(heading);
+    }
+    if (inPrompts) continue;
+    if (ASSET_HEADING.test(heading)) hasAssets = true;
+    const field = heading.match(/^(?:创作模式|执行模式|视觉资产模式|模式|execution_mode|visual_asset_mode)\s*[:：]\s*(.+)$/iu);
+    if (!field) continue;
+    const mode = storyboardExecutionModeFromIntake({ visual_asset_mode: field[1] });
+    if (mode) declarations.add(mode);
+    else modeError = '无法识别回复中的模式“' + field[1].slice(0,30) + '”。请指定普通模式、角色参考模式或串联模式。';
   }
-  if (!narrations.length) return null;
-  const segmented = narrations.map((narration, index) => `${index + 1}.【${narration}】`).join('\n');
-  const input = normalizeStoryboardDirectorInput({
-    segmented_script: segmented,
-    aspect_ratio: '16:9',
-    target_duration_seconds: 10,
+  if (fence && !segmentError) segmentError = '提示词代码框尚未闭合，请补齐后再推送。';
+  if (declarations.size > 1) modeError = '回复声明了多种创作模式，请保留一种后再推送。';
+  const declaredMode = [...declarations][0];
+  if (hasAssets && declaredMode && declaredMode !== 'reference') modeError = '模式声明与独立角色参考资产冲突，请核对创作模式。';
+  return { narrations, declaredMode, hasAssets, segmentError, modeError };
+}
+
+/** Use only explicit clip settings. Shot time ranges, character counts and scene
+ * numbers are not clip durations. Verified intake values always take precedence. */
+export function readStoryboardDraftSettings(text: string) {
+  const ratios = new Set(text.match(/(?<!\d)(?:16\s*[:：]\s*9|9\s*[:：]\s*16|1\s*[:：]\s*1)(?!\d)/gu)?.map(ratio => ratio.replace(/\s*[:：]\s*/u, ':')));
+  const durations = new Set<number>();
+  for (const match of text.matchAll(/(?:^|[\n，,。；;|｜（(])[ \t*]*(?:(?:视频|片段|分段|单段|每段|目标视频)?时长\s*[:：=]?\s*|每段\s*)(\d+(?:\.\d+)?)\s*(?:秒|s\b)/giu)) {
+    durations.add(Number(match[1]));
+  }
+  const [value] = durations;
+  const duration = durations.size === 1 && (value === 8 || value === 15) ? value : 10;
+  return { ratio: ratios.size === 1 ? [...ratios][0] : '16:9', duration } as const;
+}
+
+export function deriveStoryboardReplyInput(text: string, original?: StoryboardDirectorInput) {
+  const { narrations, declaredMode, hasAssets, segmentError, modeError } = inspectStoryboardReply(text);
+  if (segmentError || (!original?.visual_asset_mode && modeError) || !narrations.length || narrations.length > 100) return undefined;
+  if (original) {
+    // Split an unnumbered script only when every original character survives, in order.
+    const compact = (value: string) => value.replace(/\s+/gu, '');
+    if (!original.visual_asset_mode) {
+      const numbered = parseSegmentedScript(original.segmented_script);
+      if (numbered.length === narrations.length && numbered.every((row, i) => !narrations[i] || row.narration === narrations[i])) {
+        return normalizeStoryboardDirectorInput({ ...original, visual_asset_mode: declaredMode || (hasAssets ? 'reference' : 'ordinary') });
+      }
+    }
+    if (narrations.some(n => !n) || compact(original.segmented_script) !== compact(narrations.join(''))) return undefined;
+  }
+  const { ratio, duration } = readStoryboardDraftSettings(text);
+  return normalizeStoryboardDirectorInput({
     animation_style: '未指定（以回复提示词为准）',
-    visual_asset_mode: '普通模式',
-    special_notes: '',
+    aspect_ratio: ratio,
+    target_duration_seconds: duration,
+    ...original,
+    segmented_script: narrations.map((narration, index) => (index + 1) + '.【' + (narration || '分段 ' + (index + 1)) + '】').join('\n'),
+    visual_asset_mode: original?.visual_asset_mode || (declaredMode === 'chained' ? '串联模式' : declaredMode === 'reference' || hasAssets ? '角色参考模式' : '普通模式'),
   });
-  return buildPlainPromptDraftDetail(message, input);
 }

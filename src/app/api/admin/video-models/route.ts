@@ -1,3 +1,4 @@
+import { suanlichengVideoDefaults } from "@/lib/suanlicheng-jimeng";
 import { modelPoolMutationRequest, modelPoolMutationFailure, resumeModelPoolMutationResponse } from "@/lib/server/model-pool-mutation-http";
 import { NextRequest, NextResponse } from "next/server";
 import { updateVideoModelAtomic } from "@/lib/video-model-atomic-update";
@@ -91,6 +92,16 @@ const PROTOCOL_PRESETS: Record<string, ProtocolPreset> = {
     responsePath: { taskId: "data.task_id", status: "data.status", videoUrl: "data.results.0.url" },
     statusValues: { processing: "RUNNING", success: "SUCCESS", failed: "FAILED" },
     pollEndpoint: "{base_url}/comfyui/comfyui_workflow/result/{task_id}",
+  },
+  newapi_video: {
+    name: "New API · 视频（含算力橙即梦）",
+    description: "根据站点和型号选择异步视频接口，算力橙按秒规格使用即梦分组。",
+    urlPattern: "{base_url}/v1/videos", method: "POST",
+    headers: { Authorization: "Bearer {api_key}", "Content-Type": "application/json" },
+    bodyTemplate: { model: "{model_id}", prompt: "{prompt}" },
+    responsePath: { taskId: "id", status: "status", videoUrl: "video_url" },
+    statusValues: { processing: "processing", success: "completed", failed: "failed" },
+    pollEndpoint: "{base_url}/v1/videos/{task_id}",
   },
   suanlicheng_video: {
     name: "算力橙 LC · MiniMax H3",
@@ -357,6 +368,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Model name and API endpoint are required" }, { status: 400 });
     }
 
+    const defaults = suanlichengVideoDefaults(body);
+    if (defaults) Object.assign(body, defaults, { provider: defaults.protocol_type });
     const detectedProtocol = String(body.protocol_type || "").trim();
     const provider = String(body.provider || "").trim();
     if (!detectedProtocol || !provider) {

@@ -3,11 +3,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {draftAudioCues, parseCopyCues, validateSemanticBeats} from '../src/commerce/shared/reference-copy';
-import {parseReferenceBreakdown,parseRemixScript,renderRemixScript} from '../src/commerce/server/reference-video-schema';
+import {parseReferenceBreakdown,parseRemixScript,renderRemixScript,validateEditedScript} from '../src/commerce/server/reference-video-schema';
 import {transferableStaging} from '../src/commerce/server/reference-staging';
+import {referenceScriptInput,referenceBatchInput} from '../src/commerce/server/reference-script-context';
+import {assembleReferenceCandidates} from '../src/commerce/server/reference-remix';
+import {consumeReferenceResult} from '../src/commerce/server/prompt-assist-reference';
+import type {Job} from '../src/commerce/server/jobs';
 import {findReferenceDissolves} from '../src/commerce/server/reference-transition-evidence';
 import {openReferenceProject, referenceProjects} from '../src/commerce-v2/server/reference-projects';
 import {readAssist, editAssist} from '../src/commerce/server/prompt-assist';
+import {referenceRevisionInput,assembleReferenceScript} from '../src/commerce/server/reference-remix';
+import {recordAssistVersion,applyAssist} from '../src/commerce/server/prompt-assist-reference';
+import {verifyAssistApplication} from '../src/commerce/server/prompt-assist-claim';
+import type {AssistSession} from '../src/commerce/server/prompt-assist';
 import {put} from '../src/commerce/server/store';
 
 process.env.COMMERCE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'commerce-reference-project-'));
@@ -19,6 +27,20 @@ const next=openReferenceProject(owner,undefined,request);
 assert.equal(openReferenceProject(owner,undefined,request).id,next.id);
 assert.equal(referenceProjects(owner).length,2);
 assert.equal(referenceProjects(other).length,0);
+{
+ const visitor='reopen-fixture',open=(mode:'shots'|'original',hint?:string,copy?:string,account=visitor)=>
+   openReferenceProject(account,undefined,crypto.randomUUID(),mode,copy,undefined,hint);
+ const blank=open('shots');
+ assert.equal(open('shots',blank.id).id,blank.id);
+ assert.equal(referenceProjects(visitor).length,1);
+ assert.notEqual(open('original',blank.id).id,blank.id);
+ assert.notEqual(open('shots',blank.id,undefined,'separate-account').id,blank.id);
+ assert.notEqual(open('shots').id,blank.id);
+ const written=open('shots',blank.id,'用我给的口播');
+ assert.notEqual(written.id,blank.id);
+ assert.notEqual(open('shots',written.id).id,written.id);
+ assert.equal(referenceProjects(visitor).find(p=>p.id===written.id)?.untouched,false);
+}
 assert.throws(()=>openReferenceProject(other,first.id));
 assert.throws(()=>readAssist(other,first.id));
 assert.equal(openReferenceProject(owner,first.id).id,first.id);
@@ -87,12 +109,74 @@ const clipSettings={duration:4,generateAudio:true,aspectRatio:'9:16',resolution:
 const draft={style:'演示',targetDurationSeconds:4,shots:[{start:0,end:4,prompt:'展示新商品',referenceAssetIds:['fixture-product'],sound:'planned',voiceover:'看这层渐变'}]};
 const draftRhythm=[{targetStart:0,targetEnd:4,maxSpokenUnits:20,staging:closeUp}];
 assert.match(renderRemixScript(parseRemixScript(JSON.stringify(draft),exampleRefs,clipSettings,draftRhythm),exampleRefs),/景别与角度：俯拍，特写/u);
+const editable=renderRemixScript(parseRemixScript(JSON.stringify(draft),exampleRefs,clipSettings,draftRhythm),exampleRefs);
+assert.equal(validateEditedScript(editable,exampleRefs,clipSettings),editable);
+assert.throws(()=>validateEditedScript(editable.replace('看这层渐变','多'.repeat(21)),exampleRefs,clipSettings),/台词超过/);
+assert.throws(()=>validateEditedScript(editable.replace('按本镜声音设计执行','静音'),exampleRefs,clipSettings),/静音/);
+assert.throws(()=>validateEditedScript(editable.replace('参考：@图片1','参考：@图片2'),exampleRefs,clipSettings),/图片|素材/);
 const scoredDraft={...draft,shots:[{...draft.shots[0],audioDesign:'收束时加入轻快器乐'}]};
 assert.match(renderRemixScript(parseRemixScript(JSON.stringify(scoredDraft),exampleRefs,clipSettings,draftRhythm),exampleRefs),/声音设计：收束时加入轻快器乐/u);
 assert.throws(()=>parseRemixScript(JSON.stringify({...scoredDraft,shots:[{...scoredDraft.shots[0],sound:'none',voiceover:''}]}),
  exampleRefs,{...clipSettings,generateAudio:false},draftRhythm),/静音视频/u);
 assert.throws(()=>parseRemixScript(JSON.stringify({...draft,shots:[{...draft.shots[0],voiceover:'一二三四五六七八九十'.repeat(3)}]}),exampleRefs,clipSettings,draftRhythm),/台词超过镜头时长/u);
 const referenceVideo={assetId:'source',sha256:'hash',fileName:'test.mp4',profile:'component60' as const};
+const currentProduct={
+  ...first,referenceVideo,references:exampleRefs,videoSettings:clipSettings,
+  analysis:{product:'双头眉笔',category:'彩妆',productFeatures:['两端形状不同'],sellingPoints:[],audience:[],scenes:[],uncertainties:['两端具体功能'],references:[{id:exampleRefs[0].id,description:'两端可见'}]},
+  breakdown:parseReferenceBreakdown(JSON.stringify({...base,semantics:[beat]}),evidence,cues),
+  config:{...first.config,extraInstruction:'不要口播'},
+};
+const studio:AssistSession={...currentProduct,id:crypto.randomUUID(),analysisJobId:'product-ok',breakdownJobId:'source-ok',scriptJobId:'script-ok',
+  videoSettings:{...clipSettings,generateAudio:false},script:renderRemixScript({
+    style:'白色桌面',targetDurationSeconds:4,
+    shots:['顶光落在笔身','收束到笔尖'].map((prompt,i)=>({start:i*2,end:i*2+2,prompt,referenceAssetIds:['fixture-product'],sound:'none',voiceover:''})),
+  },exampleRefs)};
+recordAssistVersion(studio,'generated');
+assert.equal(studio.versions?.[0].validated,true);
+const one={index:1,instruction:'只改画面为暖光',versionId:studio.currentVersionId!};
+const single=referenceRevisionInput(studio,one);
+const originalText=studio.script!;
+const changed=assembleReferenceScript(JSON.stringify({index:1,picture:'暖光落在笔尖'}),exampleRefs,single);
+assert.equal(changed,originalText.replace('收束到笔尖','暖光落在笔尖'));
+for(const invalid of [
+  {index:0,picture:'动错了镜头'},{index:1,picture:'收束到笔尖'},{index:1,picture:'看 @图片2'},
+  {index:1,picture:'一行\n## 5–8 秒'},{index:1,picture:'全新画面',voiceover:'不许换台词'},
+])assert.throws(()=>assembleReferenceScript(JSON.stringify(invalid),exampleRefs,single));
+assert.throws(()=>referenceRevisionInput(studio,{...one,index:2}));
+assert.throws(()=>referenceRevisionInput(studio,{...one,versionId:'stale'}));
+assert.throws(()=>referenceRevisionInput(studio,{...one,instruction:'  '}));
+put('prompt-assists',studio.id,owner,studio);
+const applied=applyAssist(owner,studio.id,studio.revision);
+const quoteInput={assistApplicationId:applied.id,kind:'video' as const,prompt:applied.script,
+  parentJobId:applied.scriptJobId,references:studio.references,...studio.videoSettings};
+verifyAssistApplication(owner,quoteInput);
+assert.throws(()=>verifyAssistApplication(other,quoteInput));
+assert.throws(()=>verifyAssistApplication(owner,{...quoteInput,duration:8}));
+assert.throws(()=>editAssist(owner,studio.id,studio.revision,{targetVideo:{...clipSettings,duration:80}}));
+const switched=editAssist(owner,studio.id,studio.revision,{approach:'original',targetVideo:{...clipSettings,duration:8}});
+assert.equal(switched.script,undefined);
+assert.equal(switched.breakdownJobId,'source-ok');
+assert.equal(switched.analysisJobId,'product-ok');
+assert.equal(referenceScriptInput(switched).previousScript,undefined);
+assert.equal(referenceScriptInput(switched).rhythm[0].staging,undefined);
+assert.throws(()=>verifyAssistApplication(owner,quoteInput));
+const recovered=editAssist(owner,studio.id,switched.revision,{restoreVersionId:one.versionId});
+assert.equal(recovered.script,originalText);
+assert.deepEqual(recovered.videoSettings,studio.videoSettings);
+assert.equal(recovered.originalApproach,false);
+verifyAssistApplication(owner,quoteInput);
+const storyboard=referenceScriptInput(currentProduct);
+assert.deepEqual(storyboard.rhythm.map(r=>[r.targetStart,r.targetEnd,r.maxSpokenUnits]),[[0,2,0],[2,4,0]]);
+assert.match(storyboard.rhythm[0].objective,/悬念/);
+assert.match(storyboard.rhythm[1].objective,/眉笔两端/);
+assert.doesNotMatch(JSON.stringify(storyboard),/原来卡住|抽屉|卡扣/);
+assert.equal(storyboard.rhythm[0].staging?.camera,'fixed');
+const originalPlan=referenceScriptInput({...currentProduct,originalApproach:true,rewriteAngle:'demonstration'});
+assert.equal(originalPlan.rhythm[0].staging,undefined);
+assert.match(originalPlan.rhythm[0].objective,/起手/);
+assert.doesNotMatch(renderRemixScript(parseRemixScript(JSON.stringify(draft),exampleRefs,clipSettings,draftRhythm),exampleRefs),/fixture-product/);
+assert.throws(()=>parseRemixScript(JSON.stringify({...draft,shots:[{...draft.shots[0],prompt:'按@图片2展示'}]}),exampleRefs,clipSettings,draftRhythm),/图片编号/);
+assert.throws(()=>parseRemixScript(JSON.stringify({...draft,shots:[{...draft.shots[0],sound:'none'}]}),exampleRefs,clipSettings,draftRhythm),/静音镜头/);
 put('prompt-assists',first.id,owner,{...first,referenceVideo,preparation:{id:'p',referenceRevision:0,status:'succeeded',evidence},script:'旧脚本',breakdownJobId:'old-job'});
 const edited=editAssist(owner,first.id,first.revision,{confirmedCopy:copy});
 assert.equal(edited.confirmedCopy,copy);
@@ -115,6 +199,42 @@ assert.throws(()=>openReferenceProject(owner,first.id,undefined,'shots','不可�
 for(const id of ['fixture-product-first','fixture-product-replacement']) {
   put('assets',id,owner,{id,owner,type:'image/png'});
 }
+const silent=openReferenceProject(owner,undefined,crypto.randomUUID(),'original','全程静音，只看画面');
+assert.equal(silent.videoSettings.generateAudio,false);
+const sourceId='home-source';
+put('assets',sourceId,owner,{id:sourceId,owner,type:'video/mp4',name:'本地原片.mp4',sha256:'demo-hash'});
+const media={videoAssetId:sourceId,productAssetIds:['fixture-product-replacement','fixture-product-first']};
+const homeId=crypto.randomUUID();
+const home=openReferenceProject(owner,undefined,homeId,'shots','第一张是商品，第二张只作场景参考',media);
+const reloaded=readAssist(owner,home.id);
+assert.equal(reloaded.referenceVideo?.assetId,sourceId);
+assert.equal(reloaded.referenceVideo?.sha256,'demo-hash');
+assert.equal(reloaded.referenceVideo?.profile,'component60');
+assert.equal(reloaded.referenceRevision,1);
+assert.equal(reloaded.config.extraInstruction,'第一张是商品，第二张只作场景参考');
+assert.deepEqual(reloaded.references.map(r=>r.id),media.productAssetIds);
+assert.equal(reloaded.preparation,undefined);
+assert.equal(reloaded.activeJobId,undefined);
+assert.equal(reloaded.analysisJobId,undefined);
+assert.equal(openReferenceProject(owner,undefined,homeId,'shots','重复点击',media).id,home.id);
+assert.equal(openReferenceProject(owner,home.id).config.extraInstruction,reloaded.config.extraInstruction);
+const beforeInvalid=referenceProjects(owner).length;
+for(const invalid of [{videoAssetId:'fixture-product-first'},{videoAssetId:' '},{productAssetIds:[sourceId]},
+ {productAssetIds:['missing']},{productAssetIds:['fixture-product-first','fixture-product-first']},
+ {productAssetIds:Array.from({length:10},(_,n)=>'image-'+n)},{videoAssetId:sourceId,productAssetIds:['missing']}]){
+ assert.throws(()=>openReferenceProject(owner,undefined,crypto.randomUUID(),'shots','',invalid));
+}
+assert.throws(()=>openReferenceProject(owner,home.id,undefined,'shots',undefined,media));
+assert.throws(()=>openReferenceProject(other,undefined,crypto.randomUUID(),'shots','',media));
+assert.throws(()=>openReferenceProject(other,undefined,crypto.randomUUID(),'shots','',{productAssetIds:media.productAssetIds}));
+assert.equal(referenceProjects(other).length,0);
+assert.equal(referenceProjects(owner).length,beforeInvalid);
+assert.equal(openReferenceProject(owner).id,home.id);
+const imagesOnly=openReferenceProject(owner,undefined,crypto.randomUUID(),'shots','',{productAssetIds:media.productAssetIds});
+assert.equal(imagesOnly.referenceVideo,undefined);
+const attached=editAssist(owner,imagesOnly.id,imagesOnly.revision,{referenceVideoAssetId:sourceId});
+assert.deepEqual(attached.references,reloaded.references);
+assert.equal(openReferenceProject(owner,undefined,crypto.randomUUID(),'shots','',{videoAssetId:sourceId}).references.length,0);
 put('prompt-assists',launched.id,owner,{...launched,breakdownJobId:'fixture-breakdown'});
 const firstProduct=editAssist(owner,launched.id,launched.revision,{productAssetIds:['fixture-product-first']});
 assert.equal(firstProduct.config.extraInstruction,launched.config.extraInstruction);
@@ -122,4 +242,57 @@ const newProduct=editAssist(owner,launched.id,firstProduct.revision,{productAsse
 assert.equal(newProduct.config.extraInstruction,'');
 assert.equal(newProduct.breakdownJobId,'fixture-breakdown');
 assert.equal(newProduct.analysisJobId,undefined);
+
+// One confirmed script job yields independent versions. No external dispatch.
+const multi:AssistSession={...studio,id:crypto.randomUUID(),versions:[],currentVersionId:undefined,script:undefined,scriptJobId:undefined};
+const directions=['problem','demonstration','scene'];
+const requestSet=referenceBatchInput(multi,directions);
+assert.equal(requestSet.candidateCount,3);
+assert.equal('previousScript' in requestSet,false);
+assert.equal(new Set(requestSet.directions.map(d=>d.objectives[0])).size,3);
+assert.doesNotMatch(JSON.stringify(requestSet),/原来卡住|抽屉|卡扣/);
+for(const bad of [[],['problem'],['problem','problem'],['scene','other'],['problem',{}],null,'scene'])
+  assert.throws(()=>referenceBatchInput(multi,bad),/创作角度/);
+const candidates=requestSet.outputSchema.candidates.map((draft,i)=>({...draft,style:'柔和自然光',
+ shots:draft.shots.map((shot,k)=>({...shot,prompt:[
+   ['指尖在两端之间停顿','将不同形状的两端并列呈现'],
+   ['手握中部轻转笔身','沿轮廓呈现端部'],
+   ['梳妆镜前放下化妆包','从包旁拿起眉笔对着光'],
+ ][i][k]}))}));
+const asJson=(rows:unknown[])=>JSON.stringify({candidates:rows});
+const assemble=(rows:unknown[])=>assembleReferenceCandidates(asJson(rows),multi.references,requestSet);
+assert.deepEqual(assemble([...candidates].reverse()).map(x=>x.angle),directions);
+assert.throws(()=>assemble(candidates.slice(1)),/数量/);
+assert.throws(()=>assemble([candidates[0],candidates[1],candidates[0]]),/角度/);
+const changeOpening=(patch:object)=>[...candidates.slice(0,2),{...candidates[2],shots:[
+  {...candidates[2].shots[0],...patch},candidates[2].shots[1],
+]}];
+assert.throws(()=>assemble(changeOpening({prompt:'指尖在两端之间 停顿！'})),/相同开场/);
+assert.throws(()=>assemble(changeOpening({start:1})));
+assert.throws(()=>assemble(changeOpening({referenceAssetIds:['wrong']})),/商品/);
+assert.throws(()=>assemble(changeOpening({voiceover:'台词'})),/静音/);
+const fakeJob=(rows:unknown[])=>({id:'group-one',input:{purpose:'prompt-assist.remix-script',prompt:JSON.stringify(requestSet)},text:asJson(rows)}) as Job;
+assert.throws(()=>consumeReferenceResult(multi,fakeJob(changeOpening({end:0}))));
+assert.equal(multi.versions?.length,0);
+consumeReferenceResult(multi,fakeJob(candidates));
+put('prompt-assists',multi.id,owner,multi);
+const reopened=readAssist(owner,multi.id);
+assert.equal(reopened.versions?.length,3);
+assert.equal(new Set(reopened.versions!.map(v=>v.id)).size,3);
+assert.equal(new Set(reopened.versions!.map(v=>v.scriptJobId)).size,1);
+assert.equal(reopened.currentVersionId,reopened.versions![0].id);
+assert.throws(()=>readAssist(other,multi.id));
+const second=editAssist(owner,multi.id,reopened.revision,{restoreVersionId:reopened.versions![1].id});
+assert.equal(second.rewriteAngle,'demonstration');
+assert.match(second.script!,/轻转笔身/);
+assert.throws(()=>editAssist(owner,multi.id,reopened.revision,{restoreVersionId:reopened.versions![2].id}),/其他窗口/);
+const selected=applyAssist(owner,multi.id,second.revision);
+assert.equal(selected.versionId,second.currentVersionId);
+assert.equal(selected.script,second.script);
+const scene=editAssist(owner,multi.id,second.revision,{restoreVersionId:reopened.versions![2].id});
+assert.equal(scene.rewriteAngle,'scene');
+assert.match(scene.script!,/梳妆镜/);
+assert.notEqual(applyAssist(owner,multi.id,scene.revision).id,selected.id);
+assert.equal(readAssist(owner,multi.id).versions!.length,3);
+console.log('Multi-direction scripts passed: set validation, timing, material and sound, atomic save, restore, account isolation and distinct applications.');
 console.log('Reference-first workflow passed: owner isolation, idempotent projects, source timing, semantic evidence, stale revisions, legacy results and script invalidation.');

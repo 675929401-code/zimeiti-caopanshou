@@ -202,6 +202,7 @@ export interface Message {
   isStreaming?: boolean;
   streamStatus?: string; // 长耗时流的实时阶段/已接收进度，不混入最终正文
   reasoningContent?: string;
+  reasoningComplete?: boolean; // A two-stage stream can finish analysis before the first reply delta.
   images?: string[]; // 图片 URL 列表
   // 生图模型输出（model_type=drawing 时使用）
   generatedImages?: {

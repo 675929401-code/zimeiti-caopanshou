@@ -24,6 +24,7 @@ for (const [image, file] of [["none", "none"], ["gpt_vision", "global"], ["rever
       image_parsing: image, file_parsing: file, input_cost_per_million: "0.6", output_cost_per_million: "3",
       cached_cost_per_million: "0.06", profit_margin: "10", temperature: "", response_format: "",
       provider: "custom", protocol_type: "openai_chat", api_protocol_config: {} },
+    isEdit: true, model: { enable_web_search: false, max_context_rounds: 8 },
     modelName: "existing-model", endpoint: "https://fixture.invalid/v1", getLlmProviderPreset: () => ({ provider: "custom" }), result: null,
   };
   vm.runInNewContext(javascript, context, { timeout: 1000 });
