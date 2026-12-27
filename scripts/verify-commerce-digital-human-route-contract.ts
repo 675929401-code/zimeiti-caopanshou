@@ -18,7 +18,9 @@ const hotStyles=read('src/commerce/components/commerce-agent/hot-video-remix.css
 const page=read('src/app/digital-human/page.tsx');
 const generateRoute=read('src/app/api/digital-human/generate/route.ts');
 
-assert.ok(route.includes("export {default} from '@/app/digital-human/page'"),'Commerce must use the same photo and video creation runtime');
+assert.ok(route.includes("import DigitalHumanPage from '@/app/digital-human/page'"),'Commerce must use the same photo and video creation runtime');
+assert.match(route, /<WorkspaceIdentity>\s*\{\(owner\) => <DigitalHumanPage key=\{owner\} \/>\}\s*<\/WorkspaceIdentity>/u,
+  'Direct links must wait for a bound commerce identity before mounting wallet and audio controls');
 assert.match(catchAll,/toolbox\/hot-video-remix/u,'hot remix must be an allowed Commerce workspace route');
 assert.doesNotMatch(catchAll,/toolbox\/digital-human/u,'digital human must remain a real static route rather than a second workspace implementation');
 assert.match(catalog,/name:\s*'数字人', tool: 7/u,'The shared digital-human tool is listed once in the commerce shortcuts');

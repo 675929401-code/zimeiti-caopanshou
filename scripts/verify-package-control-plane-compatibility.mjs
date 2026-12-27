@@ -97,6 +97,11 @@ await assert.rejects(main(['--output','x','--output','y']),/COMPAT_ARGUMENT_INVA
 await assert.rejects(main(['--root','x']),/COMPAT_ARGUMENT_INVALID/u);checks.push('missing CLI arguments rejected');
 const workflow=fs.readFileSync(path.join(root,'.github/workflows/control-plane-compatibility.yml'),'utf8');
 check('workflow binds main original artifact and only control package upload',()=>{assert.match(workflow,/github\.ref == 'refs\/heads\/main'/u);assert.match(workflow,/artifact-ids: '13102719744'/u);assert.match(workflow,/run-id: '41356526504'/u);assert.match(workflow,/persist-credentials: false/u);assert.match(workflow,/actions: read/u);assert.doesNotMatch(workflow,/pnpm|npm install|build-release|package-standalone|ssh|scp|--execute|DATABASE_URL/iu);});
-check('push trigger paths exactly equal single exported allowlist',()=>{const paths=[...workflow.matchAll(/^      - '([^']+)'$/gmu)].map(m=>m[1]);assert.deepEqual(paths.sort(),[...ALLOWED_PATHS].sort());});
+check('only deployer changes trigger automatic compatibility packaging',()=>{
+  const paths=[...workflow.matchAll(/^      - '([^']+)'$/gmu)].map(m=>m[1]);
+  assert.deepEqual(paths.sort(),['scripts/deploy-artifact-vnext.sh','scripts/deployment-control-plane.mjs']);
+  for(const name of paths)assert.ok([...ALLOWED_PATHS].includes(name));
+  assert.match(workflow,/^  workflow_dispatch:/mu);
+});
 check('cancellation follows source preflight and precedes Node setup and packaging',()=>{assert.ok(workflow.indexOf('inspectSource(process.cwd())')<workflow.indexOf('await cancelAutomaticCandidate'));assert.ok(workflow.indexOf('await cancelAutomaticCandidate')<workflow.indexOf('actions/setup-node@'));assert.match(workflow,/actions: write/u);assert.match(workflow,/verify-control-plane-compatibility-proof\.mjs --original-bundle/u);});
 process.stdout.write(JSON.stringify({status:'passed',checks:checks.length,details:checks})+'\n');
