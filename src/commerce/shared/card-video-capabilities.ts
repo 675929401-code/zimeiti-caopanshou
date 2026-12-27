@@ -6,8 +6,12 @@ type CardModel={memberBilling?:{unit?:string};generationReady?:boolean;capabilit
 
 /** A card submits a single native request. No rolling, implicit trimming or usage-price conversion. */
 export function cardVideoIssue(model:CardModel,settings:Shape,refs?:VideoReferences){
-  const c=model.capabilities;
   if(model.memberBilling?.unit!=='output_second')return '请选择按输出秒计费的模型';
+  return singleVideoInputIssue(model,settings,refs);
+}
+
+export function singleVideoInputIssue(model:CardModel,settings:Shape,refs?:VideoReferences){
+  const c=model.capabilities;
   if(model.generationReady===false||c.available===false||c.executionSupported===false)return '当前模型暂不可用';
   try{
     if(refs){

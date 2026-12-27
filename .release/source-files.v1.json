@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "7cb598fb1c44072e07094c73255fb7f7e33c6e9efa9c71be5078c5cc99233a03",
-  "sourceFingerprint": "00c252e2b429b70a1d8dbe9dac709d8876450f1870c76a74317bf70ceb0f118a",
+  "sourceFingerprint": "052a0fe75eb0fa5132f4242484091fb6761608d84031c8dc59b64aee89a0eec1",
   "assetManifestSha256": "d06a13964babe8b1d480014182742e4967964d68f36b30166fea349640f33b49",
   "assetDigest": "c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
   "assetVersion": "sha256-c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
   "fileCount": 6634,
-  "totalBytes": 133709523,
+  "totalBytes": 133715063,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2659,7 +2659,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "de379d365abc7466e3e69b6011ee6c958dd85e578a3dd7c7b2e02186d534d00f"
+      "sha256": "d7a5c5dac217664882e917ad1222ef827ae38d71227ae5e4f6957a76df8d30ba"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -9143,8 +9143,8 @@
     },
     {
       "path": "scripts/verify-commerce-video-pool-routing.ts",
-      "bytes": 25066,
-      "sha256": "e6cc0af7a97c0067dadaa146f4841a86b2472045486d0bc2d52e101098c2191b"
+      "bytes": 27414,
+      "sha256": "466d5f44085359a09783dfa2d33002fb4d191aa42d8fdbcfeb44a1576cbf1dfc"
     },
     {
       "path": "scripts/verify-commerce-video-pricing-priority.ts",
@@ -16448,8 +16448,8 @@
     },
     {
       "path": "src/app/api/commerce/models/route.ts",
-      "bytes": 36486,
-      "sha256": "1b3000d646ca6b46d6a2613c42c9b24a304a61f719d4a6c245bdd1f0e0e02b33"
+      "bytes": 36906,
+      "sha256": "03a0a94b11804d1f05e04a2ef685be8d608b22f872cc36ff8638a4eb975ec6b9"
     },
     {
       "path": "src/app/api/commerce/operations/route.ts",
@@ -19658,8 +19658,8 @@
     },
     {
       "path": "src/commerce/components/commerce-agent/depth-video-clone-studio.tsx",
-      "bytes": 59418,
-      "sha256": "3d09d466acc413c279aeb04ae4c746be553bcd010656089d444c71bacd630e2f"
+      "bytes": 60186,
+      "sha256": "e34aa202037dcba74c8d81e7623e28dfcbc59cdc837a1186282a86063ddec6d6"
     },
     {
       "path": "src/commerce/components/commerce-agent/depth-video-clone.css",
@@ -20498,8 +20498,8 @@
     },
     {
       "path": "src/commerce/server/depth-video-clones.ts",
-      "bytes": 26614,
-      "sha256": "ee28850961ccd272402dc78eaa9e92cadbeb8f752891360ef296243ab912a0b2"
+      "bytes": 26678,
+      "sha256": "4f128803a72b403a58652ac46c92a4fe5f380833097d2676833cc36ec0c29066"
     },
     {
       "path": "src/commerce/server/depth-video-preprocess.ts",
@@ -20738,8 +20738,8 @@
     },
     {
       "path": "src/commerce/server/jobs.ts",
-      "bytes": 98048,
-      "sha256": "599ad13c8522cfd0b1a8fa0839b13130db7d6ec99d9513aecf2d42daf669a219"
+      "bytes": 98376,
+      "sha256": "4bc2ff89f96ecd9bd904308fb56376e1dc7026e5c47d77124bf53639988416cd"
     },
     {
       "path": "src/commerce/server/lip-source.ts",
@@ -20878,8 +20878,8 @@
     },
     {
       "path": "src/commerce/server/prequote-model-selection.ts",
-      "bytes": 14489,
-      "sha256": "413e9bd23808cc23c1711ff06f5c0fcb3c3add8d3fedb1b64d1a959d320b9ceb"
+      "bytes": 15122,
+      "sha256": "6e2e351d26a062885dda48d94eceeaccb399ce0647e138e0566b5ca53d4bd533"
     },
     {
       "path": "src/commerce/server/product-evidence.ts",
@@ -21288,8 +21288,8 @@
     },
     {
       "path": "src/commerce/shared/card-video-capabilities.ts",
-      "bytes": 1805,
-      "sha256": "81ae7510d75514c25c4ffd8c77a44324f29f472ecae3f776da205a44c8d8c2ab"
+      "bytes": 1954,
+      "sha256": "b5262bda4218f4251dcaa580c8b15a7d554b8885d0d1d5b250041d7fade8ca29"
     },
     {
       "path": "src/commerce/shared/character-profile.ts",
@@ -21348,8 +21348,8 @@
     },
     {
       "path": "src/commerce/shared/depth-member-catalog.ts",
-      "bytes": 2726,
-      "sha256": "2c0819c7b1c2fc43a226b798210745141263b3bb69017e9ad950d03d7e070c37"
+      "bytes": 3556,
+      "sha256": "4a620bd335203a641c6aea2a51a78f5fd4144fdc2eeeca1a0175b88effeea40e"
     },
     {
       "path": "src/commerce/shared/depth-model-choice.ts",

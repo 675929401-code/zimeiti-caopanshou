@@ -10,6 +10,8 @@ import * as videoSettings from '../src/commerce/shared/video-generation-capabili
 import {assertVideoMaterialContract} from '../src/commerce/server/video-material-contract';
 import {assertRollingTailFrameCapacity} from '../src/commerce/server/video-reference-capabilities';
 import {cardVideoIssue} from '../src/commerce/shared/card-video-capabilities';
+import {depthMemberModels, depthMemberIssues, depthUsagePricing, type DepthMemberModel} from '../src/commerce/shared/depth-member-catalog';
+import {depthTokenCheckout} from '../src/commerce/server/depth-video-token';
 import {toPublicModelId} from '../src/lib/public-model-dto';
 import {DEPTH_PURPOSE} from '../src/commerce/server/depth-video-clone-schema';
 import {classifyDepthCloneModel,validateSourceVideoDimensions} from '../src/commerce/server/depth-video-clone-model-profiles';
@@ -178,6 +180,37 @@ async function main(){
   assert.equal((await directory('video.generate&duration=20',true)).models.length,0);
   assert.throws(()=>assertRollingTailFrameCapacity(textOnly,[]),/滚动尾帧/);
   pool.splice(0,pool.length,...priorPool);
+  // A native usage channel is opt-in for a verified reference workflow only.
+  const seed:Model={...officialToken,...model('native-seed','doubao-seedance-2-5-260628','Seedance 2.5'),
+    provider:'secure_skill_doubao_seedance',billingUnit:'token',capabilities:{...caps,resolutionOptions:['720p','1080p']}};
+  pool.push(seed);
+  const picker=DEPTH_PURPOSE+'&surface=remix&aspectRatio=9:16&duration=10&resolution=';
+  const offered=async(resolution='720p')=>(await directory(picker+resolution)).models.find(m=>m.id===seed.id);
+  assert.equal(await offered(),undefined);
+  pass(seed);
+  const selected=await offered() as unknown as DepthMemberModel;
+  assert.equal(selected.id,seed.id);
+  assert.equal(selected.memberBilling?.unit,'token');
+  assert.match(selected.memberPrice!,/9\.00\/百万 Token/);
+  assert.equal(depthMemberModels({models:[selected]}).length,1);
+  const settings={images:1,voice:true,resolution:'720p',aspectRatio:'9:16',duration:10,
+    source:{width:720,height:1280,durationSeconds:12}};
+  assert.deepEqual(depthMemberIssues(selected,settings,true),{material:'',settings:''});
+  const pricing=depthUsagePricing(selected,'720p')!;
+  assert.equal(pricing.rate,9);
+  assert.equal(depthUsagePricing(selected,'1080p'),undefined);
+  const consent={modelId:seed.id,maxChargeYuan:2,priceVersion:pricing.priceVersion};
+  assert.equal(depthTokenCheckout(seed,'720p',consent)?.saleYuanPerMillionTokens,9);
+  assert.throws(()=>depthTokenCheckout(seed,'720p',{...consent,priceVersion:'expired'}));
+  assert.equal(await offered('1080p'),undefined);
+  assert.equal((await directory('video.generate')).models.some(row=>row.id===seed.id),false);
+  assert.ok(cardVideoIssue(selected,settings,refs));
+  assert.ok(depthPoolModelIssue({...seed,providerBillingUnit:'per_request'}));
+  assert.ok(depthPoolModelIssue({...seed,tokenRates:undefined}));
+  assert.ok(depthPoolModelIssue({...seed,source:'custom'}));
+  pausedIds.add(seed.id);assert.equal(await offered(),undefined);pausedIds.delete(seed.id);
+  seed.configHash='c'.repeat(64);assert.equal(await offered(),undefined);
+  pool.pop();
   const ordinary=await directory('video.generate');
   assert.ok(ordinary.models.some(m=>m.id===future.id&&m.generationReady));
   assert.ok(ordinary.models.every(m=>![hidden.id,disabled.id,unsupported.id,officialToken.id,perUse.id,malformed.id].includes(m.id)));
@@ -347,6 +380,6 @@ async function main(){
   assert.equal(tooMany.models.length,0);
   const badVoice=await directory(remix.replace('referenceAudios=1','referenceAudios=4')+'&resolution=720p',true);
   assert.equal(badVoice.models.length,0);
-  console.log('PASS 带货仅按输出秒、旧单校验、视频池动态目录、原生规格、联合验收、同名优先、固定路由、原报价归属与失效保护');
+  console.log('PASS 普通带货按输出秒、复刻专用参考视频用量报价、旧单校验、视频池动态目录、原生规格、联合验收、同名优先、固定路由、原报价归属与失效保护');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

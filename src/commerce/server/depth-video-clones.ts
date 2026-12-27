@@ -155,7 +155,7 @@ export async function quoteDepthClone(owner:string,id:string,revision:number,ret
  const requested=poolRequest?s.config.modelId:resolveOperation({...scene,modelId:s.config.modelId||undefined}).modelId;
  const model=await selectedModel('video',requested);
  if(videoFundingHealth(owner)(model))throw Error(videoFundingMessage);
- const billingIssue=commerceVideoBillingIssue(model);
+ const billingIssue=commerceVideoBillingIssue(model,published?.paidJobsReady===true);
  if(billingIssue)throw Error(billingIssue);
  if(!model.configHash)throw Error('深度复刻模型配置哈希缺失，已停止报价');
  if(poolRequest&&requested!==model.id)throw new ModelChangedBeforeDispatch();
@@ -164,11 +164,11 @@ export async function quoteDepthClone(owner:string,id:string,revision:number,ret
    await requireCommerceDepthCloneAcceptance(model);
  }
  validateDepthModel(model,snapshot);
+ const tokenCheckout=depthTokenCheckout(model,snapshot.config.resolution,consent);
  const quoteId=crypto.randomUUID();
  let input:JobInput={requestId:quoteId,kind:'video',purpose:DEPTH_PURPOSE,modelId:model.id,depthQuoteId:quoteId,depthSnapshot:snapshot,prompt:compileDepthInput(snapshot),references:[{id:prepared.source.assetId,slot:'source-video'},...snapshot.references.map(r=>({id:r.id,slot:r.slot}))],duration:prepared.range.end,aspectRatio:s.config.aspectRatio,resolution:s.config.resolution,generateAudio:s.config.generateAudio};
  input=await withVerifiedSourceSeconds(input,model,undefined,owner);
  await prepareDepthPublicInputs(owner,snapshot);
- const tokenCheckout=depthTokenCheckout(model,snapshot.config.resolution,consent);
  const unitPrice=tokenCheckout?.saleYuanPerMillionTokens??commerceUnitRate(input,model,'sale');
  const unitCost=tokenCheckout?.costYuanPerMillionTokens??commerceUnitRate(input,model,'cost');
  const estimatedTotalCost=tokenCheckout?0:quoteCost(input,model);
@@ -178,7 +178,7 @@ export async function quoteDepthClone(owner:string,id:string,revision:number,ret
   // A linked breakdown may have been replaced while the clip and quote were being prepared.
   if(snapshot.config.shotTiming||current.config.shotTiming)assertDepthAnalysis(owner,current.sourceAssetId,current.sourceSha256,current.config,snapshot);
   put('depth-video-quotes',q.id,owner,q);});return {id:q.id,modelName:memberModelTitle(q.modelName,model.modelName),payableTotal:q.payableTotal,currency:'CNY' as const,...(tokenCheckout?{maxChargeYuan:tokenCheckout.maxChargeYuan,saleRate:tokenCheckout.saleYuanPerMillionTokens}:{}),expiresAt:q.expiresAt,duration:prepared.range.end,...(input.sourceBillingSeconds?{sourceBillingSeconds:input.sourceBillingSeconds,outputBillingSeconds:input.duration,...(model.capabilities.happyWanReference===true?{inputVideoPriceFactor:inputVideoRateFactor(model.capabilities)}:{})}:{}),sourceDuration:prepared.source.durationSeconds,retrySourceJobId};}
-export async function confirmDepthClone(owner:string,quoteId:string){const q=get<DepthQuote>('depth-video-quotes',quoteId,owner);if(!q)throw Error('深度复刻报价不存在');if(q.jobId){const existing=job(q.jobId,owner);if(!existing)throw Error('原深度复刻任务记录待对账');if(existing.configurationSnapshot?.quoteId!==q.id||existing.configurationSnapshot.inputFingerprint!==q.inputFingerprint||existing.configurationSnapshot.clientRequestId!==q.input.requestId)throw Error('原深度复刻任务缺少完整报价快照');return {sessionId:q.sessionId,jobId:q.jobId};}if(q.expiresAt<Date.now())throw Error('深度复刻报价已过期');await primePublishedCommerceConfiguration({force:Boolean(q.releaseId),required:process.env.SHARED_CONFIGURATION_ENABLED==='1'});assertPublishedCommercePaidJobsReady();const published=currentPublishedCommerceConfiguration();if(q.releaseId&&(!published||published.releaseId!==q.releaseId||published.releaseVersion!==q.releaseVersion||published.manifestSha256!==q.manifestSha256))throw Error('深度复刻报价对应的配置版本已经变化，请重新报价');const model=await selectedModel('video',q.modelId);const billingIssue=commerceVideoBillingIssue(model);if(billingIssue)throw Error(billingIssue);if(model.configHash!==q.modelConfigHash||modelIdentity(model)!==q.modelFingerprint||depthRouteFingerprint(q.input)!==q.routeFingerprint||depthInputFingerprint(q.input,q.tokenCheckout)!==q.inputFingerprint||(model.billingUnit==='token')!==!!q.tokenCheckout)throw new ModelChangedBeforeDispatch();if(!q.input.depthSnapshot)throw Error('深度复刻报价缺少冻结输入');const current=required(owner,q.sessionId);
+export async function confirmDepthClone(owner:string,quoteId:string){const q=get<DepthQuote>('depth-video-quotes',quoteId,owner);if(!q)throw Error('深度复刻报价不存在');if(q.jobId){const existing=job(q.jobId,owner);if(!existing)throw Error('原深度复刻任务记录待对账');if(existing.configurationSnapshot?.quoteId!==q.id||existing.configurationSnapshot.inputFingerprint!==q.inputFingerprint||existing.configurationSnapshot.clientRequestId!==q.input.requestId)throw Error('原深度复刻任务缺少完整报价快照');return {sessionId:q.sessionId,jobId:q.jobId};}if(q.expiresAt<Date.now())throw Error('深度复刻报价已过期');await primePublishedCommerceConfiguration({force:Boolean(q.releaseId),required:process.env.SHARED_CONFIGURATION_ENABLED==='1'});assertPublishedCommercePaidJobsReady();const published=currentPublishedCommerceConfiguration();if(q.releaseId&&(!published||published.releaseId!==q.releaseId||published.releaseVersion!==q.releaseVersion||published.manifestSha256!==q.manifestSha256))throw Error('深度复刻报价对应的配置版本已经变化，请重新报价');const model=await selectedModel('video',q.modelId);const billingIssue=commerceVideoBillingIssue(model,published?.paidJobsReady===true);if(billingIssue)throw Error(billingIssue);if(model.configHash!==q.modelConfigHash||modelIdentity(model)!==q.modelFingerprint||depthRouteFingerprint(q.input)!==q.routeFingerprint||depthInputFingerprint(q.input,q.tokenCheckout)!==q.inputFingerprint||(model.billingUnit==='token')!==!!q.tokenCheckout)throw new ModelChangedBeforeDispatch();if(!q.input.depthSnapshot)throw Error('深度复刻报价缺少冻结输入');const current=required(owner,q.sessionId);
  if(current.revision!==q.revision||current.activeJobId)throw Error('深度复刻内容已变化，请重新报价');
  validateDepthRemix(current.config,current.references,true);
  assertDepthAnalysis(owner,current.sourceAssetId,current.sourceSha256,current.config,q.input.depthSnapshot);
