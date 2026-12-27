@@ -680,7 +680,7 @@ const codeTrackManifest = read("deploy/manifests/public-code-track.v1.txt")
   .split(/\r?\n/u)
   .map((line) => line.trim())
   .filter((line) => line && !line.startsWith("#"));
-assert.equal(codeTrackManifest.length, 197, "public code-track manifest count drifted");
+assert.equal(codeTrackManifest.length, 199, "public code-track manifest count drifted");
 assert.equal(new Set(codeTrackManifest).size, codeTrackManifest.length, "public code-track manifest contains duplicates");
 function assertGitPathNotIgnored(relativePath, label) {
   const result = spawnSync("git", ["check-ignore", "--quiet", "--no-index", "--", relativePath], {
@@ -1252,6 +1252,8 @@ for (const file of [
   "public/commerce-video-families/bytedance.svg",
   "public/commerce-video-families/kling.svg",
   "public/commerce-video-families/qwen.svg",
+  "public/square/board.svg",
+  "public/square/voice.svg",
 ]) {
   const bytes = fs.readFileSync(path.join(root, file));
   const digest = crypto.createHash("sha256").update(bytes).digest("hex");
@@ -1430,6 +1432,9 @@ const origins = { web: "http://127.0.0.1:4011", voice: "http://127.0.0.1:4012" }
 for (const [route, expected, tool] of [
   ["/admin", "/admin?tab=operating-dashboard", null],
   ["/login", "/?login=1", null],
+  ["/forgot-password", "/forgot-password", null],
+  ["/commerce/manage", "/admin?tab=workspace-models&project=commerce", null],
+  ["/tools", "/tools?tab=text", null],
   ["/formatter", "/tools?tab=format", null],
   ["/segmenter", "/tools?tab=segment", "segment"],
   ["/tools/utility", "/tools/utility?tab=text", "text"],
@@ -1439,7 +1444,7 @@ for (const [route, expected, tool] of [
   assert.equal(target.expectedUrl.pathname + target.expectedUrl.search, expected);
   assert.equal(target.expectedTool, tool);
   assert.equal(reviewedRouteHelpers.matchesReviewedRoute(new URL(expected, origins.web), target.expectedUrl), true);
-  assert.equal(target.anonymous, route === "/login");
+  assert.equal(target.anonymous, route === "/login" || route === "/forgot-password");
   const wrongTab = new URL(expected, origins.web);
   wrongTab.searchParams.set("tab", "unreviewed");
   assert.equal(reviewedRouteHelpers.matchesReviewedRoute(wrongTab, target.expectedUrl), false);

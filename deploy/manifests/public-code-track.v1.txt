@@ -194,4 +194,6 @@ short-drama/previews/inspiration-paper-fox-v1.webp
 short-drama/previews/inspiration-product-film-v1.webp
 short-drama/previews/inspiration-silent-pet-v1.webp
 short-drama/previews/manifest.json
+square/board.svg
+square/voice.svg
 youcai-media/v1/source-manifest.json

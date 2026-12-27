@@ -134,6 +134,8 @@ const REQUIRED_PACKAGED_WEB_ASSETS = [
   ["/commerce-video-families/bytedance.svg", 902, "9f25c13c0dff75f071e8fa24a9921ca8c3518e01f34357d8b2d1ba57c77406e4"],
   ["/commerce-video-families/kling.svg", 522, "9bba4a3e840e9c8eb7f8446923a9ce9086bc37b128cfb65a0ccd02dc19c60aa7"],
   ["/commerce-video-families/qwen.svg", 1790, "dcb3ba2f2b55ccbacbade0ca0bf98921fbaf8a07848972974b4a9bf8077376cf"],
+  ["/square/board.svg", 9070, "75ed05fc6dc7f9a5b1e02aa8bb2895d54c2b82ac5117e063628ee4aa2327bdc0"],
+  ["/square/voice.svg", 6146, "fca317657b7624b9bf73383e592eb11f12910ceab91372ae35b5cc6e829cb500"],
 ].map(([urlPath, bytes, sha256]) => ({ path: `public${urlPath}`, urlPath, bytes, sha256, contentType: "image/svg+xml" }));
 // The release scope is shared by the Web and Voice candidates. Keep the
 // user-visible route identity in the signed evidence, while opening each route
@@ -148,6 +150,8 @@ const BROWSER_ROUTE_TARGETS = Object.freeze({
   "/admin": Object.freeze({ service: "web", expectedRoute: "/admin?tab=operating-dashboard" }),
   "/login": Object.freeze({ service: "web", expectedRoute: "/?login=1", anonymous: true }),
   "/register": Object.freeze({ service: "web", expectedRoute: "/register", anonymous: true }),
+  "/forgot-password": Object.freeze({ service: "web", expectedRoute: "/forgot-password", anonymous: true }),
+  "/commerce/manage": Object.freeze({ service: "web", expectedRoute: "/admin?tab=workspace-models&project=commerce" }),
   "/tools/film-studio/create/general-script": Object.freeze({ service: "web", expectedRoute: "/tools/text/general-script" }),
   "/tools/film-studio/create/upload-script": Object.freeze({ service: "web", expectedRoute: "/tools/text/upload-script" }),
   "/commerce/settings": Object.freeze({ service: "web", expectedRoute: "/commerce" }),
@@ -193,6 +197,11 @@ const BENIGN_READ_ONLY_API_ABORT_PATHS = new Set([
 // When a desktop page closes, Next may cancel its speculative RSC read. Confirm
 // the same request against the same candidate before accepting that cancellation.
 const RECHECK_WORKSPACE_PREFETCH = new Set([
+  ...["/commerce", "/commerce/toolbox/digital-human"].flatMap((from) =>
+    ["/commerce", "/commerce/agent-chat", "/commerce/toolbox/video-generation",
+      "/commerce/toolbox/image-generation", "/commerce/skills", "/commerce/assets"]
+      .map((to) => `${from}|${to}`)),
+  "/forgot-password|/", "/forgot-password|/login", "/forgot-password|/register",
   "/commerce|/", "/workspace-access|/", "/workspace-access|/profile",
   "/youcai|/", "/youcai|/youcai/profile",
 ]);
@@ -454,6 +463,21 @@ async function startCandidateDatabaseFixture(port) {
     }
     if (url.pathname.startsWith("/rest/v1/rpc/") && requestMethod !== "POST") {
       rejectMethod("POST");
+      return;
+    }
+    if (url.pathname === "/rest/v1/rpc/read_generation_cash_v1") {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk) => { if (body.length <= 1024) body += chunk; });
+      request.on("end", () => {
+        let actor;
+        try { if (body.length <= 1024) actor = JSON.parse(body)?.p_actor; } catch { /* reject below */ }
+        if (actor !== admin.id) {
+          sendJson(request, response, 403, { code: "INVALID_FIXTURE_ACTOR" });
+          return;
+        }
+        sendJson(request, response, 200, { cashCents: admin.cash_balance, heldCents: 0 });
+      });
       return;
     }
     if (url.pathname === "/rest/v1/rpc/read_admin_access_snapshot") {
@@ -882,6 +906,13 @@ function prepareState(root, checkoutRoot, schemaDatabase, service) {
       "--output-root", stateRoot, "--output", voiceDatabase],
     { code: "VOICE_FIXTURE_PREPARATION_FAILED", timeout: 120_000 });
   }
+  if (service === "web") {
+    // The isolated empty database has no media worker. Its read-only monitor
+    // snapshot lives only inside this candidate's temporary APP_RUNTIME_DIR.
+    fs.writeFileSync(path.join(runtimeDir, "storyboard-delivery-status.json"), JSON.stringify({
+      checkedAt: Date.now(), images: 0, videos: 0, checkedFiles: 0, count: 0, issues: [], partial: false, recovered: 0,
+    }), { flag: "wx", mode: 0o600 });
+  }
   const voicePricingFixture = seedCandidateVoicePricingCatalog(voiceDatabase);
   const catalogPath = path.join(discoveryDir, "catalog.json");
   fs.writeFileSync(catalogPath, `${JSON.stringify({ schema: 1, items: [], order: { video: [], image: [], canvas: [] }, homeOrder: { video: [], image: [], canvas: [] } })}\n`, { mode: 0o600 });
@@ -1255,6 +1286,12 @@ async function runBrowserAcceptance(serviceOrigins, routes, screenshotRoot, auth
     for (const [index, route] of routes.entries()) {
       const target = resolveBrowserRouteTarget(route, serviceOrigins);
       const page = await (target.anonymous ? anonymousContext : context).newPage();
+      // Exercise the default tab independently of the preceding /segmenter bookmark.
+      if (route === "/tools") await page.addInitScript(() => {
+        if (location.pathname !== "/tools") return;
+        localStorage.removeItem("toolbox_active_tab");
+        localStorage.removeItem("toolbox_active_tab_ready");
+      });
       const routeFailures = [];
       let responseStatus = null;
       let finalPath = "";
@@ -1332,6 +1369,14 @@ async function runBrowserAcceptance(serviceOrigins, routes, screenshotRoot, auth
           item.requestDurationMs = requestStartedAt.has(request) ? Date.now() - requestStartedAt.get(request) : null;
         }
         const benignNavigationKey = `${resolveBenignNavigationSourceRoute(route)}|${pathname}`;
+        // Next can cancel the first RSC fetch while resolving this legacy
+        // redirect. Only retry its exact reviewed URL (apart from _rsc).
+        const redirectedAdminRead = route === "/commerce/manage" && pathname === "/admin"
+          && !nextRouterPrefetch && (() => {
+            const url = new URL(request.url());
+            url.searchParams.delete("_rsc");
+            return matchesReviewedRoute(url, target.expectedUrl);
+          })();
         const utilityIdentity = route === "/tools/utility" && pagePhase === "checking" && error === "net::ERR_ABORTED"
           ? reviewedUtilityRscIdentity(request, target.baseUrl) : null;
         const benignReadOnlyApiAbort = sameOrigin && item.method === "GET"
@@ -1343,8 +1388,8 @@ async function runBrowserAcceptance(serviceOrigins, routes, screenshotRoot, auth
           && nextRouterPrefetch && BENIGN_NAVIGATION_ABORT_KEYS.has(benignNavigationKey)) {
           benignNavigationAborts.push(item);
         } else if (sameOrigin && item.method === "GET" && resourceType === "fetch"
-          && error === "net::ERR_ABORTED" && nextRouterPrefetch && requestHeaders.rsc === "1"
-          && RECHECK_WORKSPACE_PREFETCH.has(benignNavigationKey)) {
+          && error === "net::ERR_ABORTED" && requestHeaders.rsc === "1"
+          && ((nextRouterPrefetch && RECHECK_WORKSPACE_PREFETCH.has(benignNavigationKey)) || redirectedAdminRead)) {
           workspacePrefetchAborts.push({ item, url: request.url(), headers: requestHeaders, pagePhase });
         } else if (benignReadOnlyApiAbort) {
           benignNavigationAborts.push(item);
@@ -1395,6 +1440,18 @@ async function runBrowserAcceptance(serviceOrigins, routes, screenshotRoot, auth
         pagePhase = "checking";
         responseStatus = response?.status() ?? null;
         await page.waitForTimeout(1_500);
+        // A loading shell or sign-in redirect is not proof of a working studio.
+        if (route === "/commerce") await page.getByTestId("commerce-workspace").waitFor({ state: "visible", timeout: 20_000 });
+        if (route === "/voice-studio/admin") await page.getByText("验证身份后即可查看音色和使用统计。", { exact: true })
+          .waitFor({ state: "visible", timeout: 15_000 });
+        if (route === "/commerce/manage") {
+          await page.getByText("带货创作后台需要完成敏感操作验证后读取。", { exact: true })
+            .waitFor({ state: "visible", timeout: 15_000 });
+        }
+        if (route === "/forgot-password") await page.getByRole("region", { name: "找回访问权限表单", exact: true })
+          .waitFor({ state: "visible", timeout: 15_000 });
+        if (route === "/tools") await page.locator('#tool-tab-text[aria-selected="true"]')
+          .waitFor({ state: "visible", timeout: 15_000 });
         const finalUrl = new URL(page.url());
         finalPath = finalUrl.pathname;
         finalSearch = finalUrl.search;

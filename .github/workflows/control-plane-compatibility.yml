@@ -4,16 +4,11 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    # A compatibility package requires changes to both control files. Generated
+    # release metadata alone belongs to the normal candidate workflow.
     paths:
       - 'scripts/deploy-artifact-vnext.sh'
       - 'scripts/deployment-control-plane.mjs'
-      - 'scripts/verify-prestop-adopt-readiness-compat.mjs'
-      - 'scripts/verify-control-plane-compatibility-proof.mjs'
-      - '.github/workflows/control-plane-compatibility.yml'
-      - 'scripts/package-control-plane-compatibility.mjs'
-      - 'scripts/verify-package-control-plane-compatibility.mjs'
-      - 'public/version.json'
-      - '.release/source-files.v1.json'
 
 permissions:
   actions: read

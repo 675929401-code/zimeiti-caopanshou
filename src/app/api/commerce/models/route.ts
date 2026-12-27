@@ -88,6 +88,10 @@ function canvasVideoVariant(model:Model){
 
 // The base price can be valid while a selected resolution cannot be quoted.
 function videoTierPriced(model:Model,resolution?:string){
+  if(model.billingUnit==='token'){
+    const pricing=getVideoTokenPublicPricing({api_protocol_config:model.tokenRates});
+    return !!pricing?.salePricesPerMillion[(resolution||'720p').toLowerCase()+':reference_video'];
+  }
   try{
     const input={kind:'video',resolution},sale=commerceUnitRate(input,model,'sale'),cost=commerceUnitRate(input,model,'cost');
     return Number.isFinite(sale)&&Number.isFinite(cost)&&cost>=0&&sale>=cost&&(sale>0||model.capabilities.explicitlyFree===true);
@@ -123,12 +127,14 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
     catch{acceptanceAvailable=false;}
   }
   const availableModels=fixedAssist?values.filter(fixedAssistModel):filterModelsByVisibility(kind,values);
-  const visible=kind==='video'?availableModels.filter(m=>!commerceVideoBillingIssue(m)):availableModels;
-  const billingIssue=kind==='video'&&availableModels.length&&!visible.length?'当前没有按输出秒计费的带货视频模型，请更换可用渠道。':'';
+  const depthClone=operationId===DEPTH_PURPOSE&&kind==='video';
+  const depthCheckout=depthClone&&published?.paidJobsReady===true;
+  const visible=kind==='video'?availableModels.filter(m=>!commerceVideoBillingIssue(m,depthCheckout)):availableModels;
+  const billingIssue=kind==='video'&&availableModels.length&&!visible.length
+    ?depthClone?'没有匹配的复刻模型，请调整视频设置。':'当前没有按输出秒计费的带货视频模型，请更换可用渠道。':'';
   const lockedIds=policy&&policy.userSelectable===false&&usesCuratedMainCatalogDirectExecution(kind)?[policy.primaryModelId,...policy.fallbackModelIds]:null;
   const lockedIssue=!fixedAssist&&lockedIds?.some(id=>!isCuratedConfigurationSelectable(kind,id,visible.find(model=>modelMatchesIdentifier(model,id))))?'此场景固定的模型尚未纳入带货可执行目录，请联系管理员调整绑定。':'';
   const releaseIssue=configurationStatus.enabled&&(!published||!published.paidJobsReady)?'当前发布版本尚未开放付费生成':'';
-  const depthClone=operationId===DEPTH_PURPOSE&&kind==='video';
   const remixPicker=depthClone&&q.get('surface')==='remix';
   const sourceSize=remixPicker&&q.has('sourceWidth')&&q.has('sourceHeight')
     ?{width:Number(q.get('sourceWidth')),height:Number(q.get('sourceHeight'))}:undefined;
@@ -207,7 +213,7 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
           ||commerceProductInputIssue(c,false);
       }catch{issue='参考素材配置不完整';}
       const native=depthModelDurationOptions(c,sourceSeconds);
-      if(!native.length||m.billingUnit!=='output_second')issue=issue||'没有匹配的复刻规格';
+      if(!native.length)issue=issue||'没有匹配的复刻规格';
       if(issue){reasons.push(issue);selectionReasons.push(issue);}
       if(!reasons.length)fitsMaterials.add(m.id);
       if(duration!==null&&!native.includes(duration))durationIssue='请重新选择原片时长';
@@ -216,7 +222,7 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
     if(aspectRatio&&Array.isArray(c.aspectRatios)&&c.aspectRatios.length&&!c.aspectRatios.includes(aspectRatio)){const reason=`不支持画幅${aspectRatio}`;reasons.push(reason);selectionReasons.push(reason);}
     if(selectionReasons.length===0)fitsOtherSettings.add(m.id);
     if(resolution&&Array.isArray(c.resolutionOptions)&&c.resolutionOptions.length&&!c.resolutionOptions.some((r:string)=>String(r).toLowerCase()===resolution)){const reason=`不支持${resolution}`;reasons.push(reason);selectionReasons.push(reason);}
-    const tierUnpriced=kind==='video'&&m.billingUnit==='output_second'&&!videoTierPriced(m,resolution||undefined);
+    const tierUnpriced=kind==='video'&&(m.billingUnit==='output_second'||depthCheckout&&m.billingUnit==='token')&&!videoTierPriced(m,resolution||undefined);
     if(tierUnpriced){const reason='该分辨率价格未就绪，请更换规格或模型';reasons.push(reason);selectionReasons.push(reason);}
     const name=String(m.displayName||'')+' '+String(m.modelName||'')+' '+String(m.id||'');
     const tier=kind==='video'?tierOf('video',name,m.id):kind==='image'?tierOf('image',name,m.id):1;
@@ -381,7 +387,7 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
     : releasedVideos;
   const scoped=kind==='video'
     ?(directVideoDirectory?memberVideos:sceneVideos.filter(m=>!fundingBlockedIds.has(m.id)&&m.selectionCompatible&&
-      (remixPicker?m.generationReady&&m.modeCompatible&&!fundingUnknownIds.has(m.id):m.generationReady||depthClone&&m.acceptancePending)))
+      (remixPicker?m.generationReady&&m.modeCompatible&&!fundingUnknownIds.has(m.id):m.generationReady||depthClone&&m.acceptancePending&&m.memberBilling?.unit!=='token')))
     :fixedAssist?annotated:lockedIds?curatedCandidates.filter(model=>lockedIds.some(id=>modelMatchesIdentifier(model,id))):curatedCandidates;
   const seen=new Set<string>();
   const governed=kind!=='video'?independentCommerceChannels(scoped.filter(model=>kind!=='image'||model.modeCompatible)):scoped.filter(model=>{

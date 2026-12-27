@@ -67,18 +67,30 @@ export function usesStandardVideoModelCatalog(route: {
 }
 
 /** Applies to new Commerce video orders only. Never infer a second rate from a task or usage rate. */
-export function commerceVideoBillingIssue(model: Pick<Model,'kind'|'billingUnit'|'providerBillingUnit'>): string {
+export function commerceVideoBillingIssue(
+  model: Pick<Model,'kind'|'billingUnit'|'providerBillingUnit'> & Partial<Pick<Model,'provider'|'source'|'tokenRates'>>,
+  depthQuote = false,
+): string {
   if (model.kind !== 'video') return '';
   if (model.providerBillingUnit === 'per_use' || model.providerBillingUnit === 'per_request')
     return '该模型按次计费，带货视频仅支持按输出秒计费的模型。';
   if (model.billingUnit === 'output_second') return '';
+  // Only the dedicated depth checkout binds the reference-video tariff,
+  // owner, model and member-approved ceiling. Never turn usage into a second rate.
+  if (depthQuote && model.billingUnit === 'token' && model.source === 'main' &&
+      model.provider === 'secure_skill_doubao_seedance' &&
+      getVideoTokenCheckoutRates({api_protocol_config:model.tokenRates})) return '';
   return model.billingUnit === 'token' ? '该模型按 Token 计费，带货视频仅支持按输出秒计费的模型。'
     : model.billingUnit === 'per_use' ? '该模型按次计费，带货视频仅支持按输出秒计费的模型。'
     : '带货视频仅支持按输出秒计费的模型，请更换模型。';
 }
 
 export function standardVideoModelReadiness(model: Model, existingOrder = false): { ready: boolean; reason: string } {
-  const billingIssue = commerceVideoBillingIssue(model);
+  return videoModelReadiness(model, existingOrder, false);
+}
+
+function videoModelReadiness(model: Model, existingOrder: boolean, depthQuote: boolean) {
+  const billingIssue = commerceVideoBillingIssue(model, depthQuote);
   if (!existingOrder && billingIssue) return { ready:false, reason:billingIssue };
   if (model.kind !== 'video' || model.source !== 'main' || (!videoPickerProfile(model.modelName || '') && !(model.internalModelId && model.modelName && model.capabilities.available === true))) {
     return { ready: false, reason: '请选择当前带货视频目录中的模型' };
@@ -95,7 +107,7 @@ export function standardVideoModelReadiness(model: Model, existingOrder = false)
 }
 
 export function depthPoolModelIssue(model: Model, requirements: Record<string,unknown> = {}): string {
-  const ready = standardVideoModelReadiness(model);
+  const ready = videoModelReadiness(model, false, true);
   if (!ready.ready) return ready.reason;
   const c = model.capabilities;
   if (!classifyDepthCloneModel(model) || c.supportsGenerateAudioToggle !== true || c.firstFrameInputOnly || c.requiresLastFrame)

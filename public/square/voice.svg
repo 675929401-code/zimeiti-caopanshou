@@ -1,0 +1,79 @@
+<svg id="still" viewBox="0 0 260 200" xmlns="http://www.w3.org/2000/svg" class="mic-art" aria-hidden="true" fill="none">
+<style>
+  /* Two syllables travel from the capsule outwards. The pedestal stays still. */
+  @media (prefers-reduced-motion: no-preference) {
+    .levels g {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: speak 2.8s ease-in-out infinite;
+      animation-delay: var(--lag);
+    }
+    .echo { transform-origin: 133px 103px; animation: echo 2.8s ease-out infinite; }
+    .echo.second { animation-delay: -1.75s; }
+    .lamp { animation: signal 2.8s ease-in-out infinite; }
+  }
+  @keyframes speak {
+    0%, 100% { transform: scaleY(.52); opacity: .68; }
+    10% { transform: scaleY(1.06); opacity: 1; }
+    18% { transform: scaleY(.61); opacity: .78; }
+    28% { transform: scaleY(.86); opacity: .88; }
+    38% { transform: scaleY(.33); opacity: .58; }
+    49% { transform: scaleY(1.2); opacity: 1; }
+    60% { transform: scaleY(.65); opacity: .77; }
+    70% { transform: scaleY(.93); opacity: .94; }
+    84% { transform: scaleY(.43); opacity: .58; }
+  }
+  @keyframes echo {
+    0%, 6% { transform: scale(.9); opacity: 0; }
+    18% { opacity: .44; }
+    48%, 100% { transform: scale(1.65); opacity: 0; }
+  }
+  @keyframes signal {
+    0%, 37%, 80%, 100% { fill: #20afc3; }
+    10%, 49% { fill: #e4ffff; }
+  }
+  /* External SVGs don't inherit the embedding document's motion preference on every browser. */
+  :root:target * { animation: none !important; }
+</style>
+<defs>
+<linearGradient id="mint"><stop stop-color="#258FBD"/><stop offset=".18" stop-color="#51DAD8"/><stop offset=".43" stop-color="#9AFFFF"/><stop offset=".69" stop-color="#2ECAD2"/><stop offset="1" stop-color="#0082A7"/></linearGradient>
+<linearGradient id="stem" x1="0" y1="0" x2=".4" y2="1"><stop stop-color="#fff"/><stop offset=".34" stop-color="#9affff"/><stop offset="1" stop-color="#00a0b8"/></linearGradient>
+<linearGradient id="glass" x1=".3" y1="0" x2=".6" y2="1"><stop stop-color="#fff"/><stop offset=".46" stop-color="#c6fff9"/><stop offset="1" stop-color="#55c3e1"/></linearGradient>
+<linearGradient id="metal"><stop stop-color="#d4faff"/><stop offset=".3" stop-color="#fff"/><stop offset=".9" stop-color="#79e0e9"/><stop offset="1" stop-color="#4da6d8"/></linearGradient>
+<radialGradient id="shade"><stop stop-color="#00699b" stop-opacity=".35"/><stop offset="1" stop-color="#16a9c7" stop-opacity="0"/></radialGradient>
+<linearGradient id="dot" x1=".3" y1="0" x2=".6" y2="1"><stop stop-color="#fff"/><stop offset=".55" stop-color="#81f8ef"/><stop offset="1" stop-color="#13a9d1"/></linearGradient>
+<filter id="m-shadow" x="-60%" y="-40%" width="230%" height="210%"><feDropShadow dx="2" dy="7" stdDeviation="5" flood-color="#0b8fb2" flood-opacity=".27"/></filter>
+</defs>
+<g stroke="#fff" stroke-width="1.5" opacity=".69"><ellipse cx="137" cy="103" rx="122" ry="60" transform="rotate(-29 137 103)"/><ellipse cx="137" cy="103" rx="102" ry="74" transform="rotate(-44 137 103)"/></g>
+<g class="levels" opacity=".54" fill="#18bcc6">
+  <g style="--lag:-2800ms"><rect x="69.5" y="99" width="5" height="12" rx="2.5"/><rect x="191.5" y="99" width="5" height="12" rx="2.5"/></g>
+  <g style="--lag:-2714ms"><rect x="59.5" y="93.5" width="5" height="23" rx="2.5"/><rect x="201.5" y="93.5" width="5" height="23" rx="2.5"/></g>
+  <g style="--lag:-2628ms"><rect x="49.5" y="80.5" width="5" height="49" rx="2.5"/><rect x="211.5" y="80.5" width="5" height="49" rx="2.5"/></g>
+  <g style="--lag:-2542ms"><rect x="39.5" y="72" width="5" height="66" rx="2.5"/><rect x="221.5" y="72" width="5" height="66" rx="2.5"/></g>
+  <g style="--lag:-2456ms"><rect x="29.5" y="88.5" width="5" height="33" rx="2.5"/><rect x="231.5" y="88.5" width="5" height="33" rx="2.5"/></g>
+  <g style="--lag:-2370ms"><rect x="19.5" y="78.5" width="5" height="53" rx="2.5"/><rect x="241.5" y="78.5" width="5" height="53" rx="2.5"/></g>
+  <g style="--lag:-2284ms"><rect x="9.5" y="95" width="5" height="20" rx="2.5"/><rect x="251.5" y="95" width="5" height="20" rx="2.5"/></g>
+</g>
+<g fill="none" stroke="#0bb9cc" stroke-width="1.5" stroke-linecap="round">
+  <path class="echo" opacity="0" d="M79 69Q58 102 79 136M187 69Q208 102 187 136"/>
+  <path class="echo second" opacity="0" d="M79 69Q58 102 79 136M187 69Q208 102 187 136"/>
+</g>
+<ellipse cx="132" cy="179" rx="81" ry="13" fill="url(#shade)"/>
+<g filter="url(#m-shadow)">
+<path d="M99 171v5c2 10 69 10 70 0v-5" fill="url(#mint)"/><ellipse cx="134" cy="171" rx="35" ry="7.5" fill="url(#glass)" stroke="#edffff"/>
+<rect x="127" y="136" width="14" height="36" rx="4" fill="url(#mint)" stroke="url(#glass)"/>
+<g transform="rotate(14 134 94)">
+<path d="M94 84v19a41 41 0 0 0 82 0V84" stroke="#067d9d" stroke-width="12" stroke-linecap="round"/>
+<path d="M92 82v19a41 41 0 0 0 82 0V82" stroke="url(#stem)" stroke-width="10" stroke-linecap="round"/>
+<path d="M90 81v19q0 38 40 41" stroke="white" opacity=".86" stroke-width="2" stroke-linecap="round"/>
+<rect x="102" y="22" width="63" height="105" rx="31.5" fill="url(#mint)" stroke="#e0ffff" stroke-width="1.6"/>
+<rect x="108" y="26" width="44" height="96" rx="22" fill="#fff" opacity=".13"/>
+<path d="M110 46q8-24 33-18" stroke="#fff" stroke-width="3.5" stroke-linecap="round" opacity=".72"/>
+<g stroke="#0489a9" stroke-width="5" stroke-linecap="round"><path d="M111 55h15m-16 11h16m-16 11h16m-15 11h15m16-33h16m-16 11h16m-16 11h16m-16 11h16"/></g>
+<g stroke="#baffff" stroke-width="1.4" stroke-linecap="round"><path d="M111 58h15m-16 11h16m-16 11h16m-15 11h15m16-33h16m-16 11h16m-16 11h16m-16 11h16"/></g>
+<path d="M103 96q28 9 61 0v1a30.5 30.5 0 0 1-61 0" fill="url(#metal)" stroke="#EFFFFF"/>
+<circle class="lamp" cx="134" cy="111" r="5.5" fill="#50C7CF" stroke="white" stroke-width="1.8"/>
+<circle cx="93" cy="86" r="7.5" fill="url(#glass)" stroke="white"/><circle cx="174" cy="86" r="7.5" fill="url(#glass)" stroke="white"/>
+</g></g>
+<circle cx="205" cy="45" r="10" fill="url(#dot)"/><circle cx="71" cy="151" r="7" fill="url(#dot)"/>
+<path d="M75 36q1 12 12 13-11 1-12 13-1-12-12-13 11-1 12-13m117 107q1 9 10 10-9 1-10 10-1-9-10-10 9-1 10-10" fill="#fff"/></svg>

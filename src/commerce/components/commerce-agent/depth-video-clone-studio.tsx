@@ -1,18 +1,19 @@
 'use client';
 import {cashReceiptText} from './cash-receipt-text';
 import {QuoteCashNotice,useCommerceQuoteCash} from './commerce-wallet';
-import {videoSecondsLabel} from './video-preflight';
+import {useVideoPreflight,videoSecondsLabel} from './video-preflight';
 import {useJobWalletRefresh} from './use-job-wallet-refresh';
 import {depthOptionHint,depthResolutions} from '../../shared/depth-model-choice';
 import {workspaceInputs} from '@/commerce/shared/transient-workspace';
 import {useEffect,useRef,useState} from 'react';import {Plus,Maximize2,X,Save,Video,Volume2,Copy,Download,Heart,LoaderCircle} from 'lucide-react';
-import {clipCapabilities,depthMemberIssues,depthMemberModels,depthMemberUrl} from '../../shared/depth-member-catalog';
+import type {DepthMemberModel} from '../../shared/depth-member-catalog';
+import {clipCapabilities,depthMemberIssues,depthMemberModels,depthMemberUrl,depthUsagePricing} from '../../shared/depth-member-catalog';
 import {api,statusLabel,type Runtime,type UIJob} from './runtime-ui';import {AssetPicker} from './asset-picker';import {defaultDepthConfig,depthConfig,depthImageIds,type DepthConfig,type DepthRole} from '../../server/depth-video-clone-schema';import {editDepthMentionText,validateDepthMentions} from '../../server/depth-reference-mentions';import type {publicDepthClone} from '../../server/depth-video-clones';import './depth-video-clone.css';
 type Session=ReturnType<typeof publicDepthClone>;type Quote={id:string;modelName:string;payableTotal:number;sourceBillingSeconds?:number;outputBillingSeconds?:number;inputVideoPriceFactor?:number;maxChargeYuan?:number;saleRate?:number;currency:'CNY';expiresAt:number;duration:number;sourceDuration:number;retrySourceJobId?:string};type History={id:string;title:string;updatedAt:number;elementMode?:boolean;remixMethod?:DepthConfig['remixMethod']};
 function methodTitle(c:Pick<DepthConfig,'elementMode'|'remixMethod'>){
  return c.elementMode?'元素替换':c.remixMethod==='shots'?'分镜复刻':c.remixMethod==='original'?'超越复刻':'深度复刻';
 }
-type Model={id:string;fundingPending?:boolean;displayName:string;memberBilling?:{unit?:string;tokenPricing?:unknown;inputVideoPriceFactor?:number;resolutionPrices?:Record<string,number>};memberPrice?:string;publicPrice?:number;tierLabel?:string;capabilities:Record<string,unknown>;generationReady?:boolean;acceptancePending?:boolean;readinessMessage?:string;depthCloneProfileId?:string|null;selectionCompatible?:boolean;selectionIncompatibleReasons?:string[];modeCompatible?:boolean;modeIncompatibleReasons?:string[]};
+type Model={id:string;fundingPending?:boolean;displayName:string;memberBilling?:DepthMemberModel['memberBilling'];memberPrice?:string;publicPrice?:number;tierLabel?:string;capabilities:Record<string,unknown>;generationReady?:boolean;acceptancePending?:boolean;readinessMessage?:string;depthCloneProfileId?:string|null;selectionCompatible?:boolean;selectionIncompatibleReasons?:string[];modeCompatible?:boolean;modeIncompatibleReasons?:string[]};
 type DurationExample={sourceSeconds:20|30|60|70|80;segmentSeconds:number[];note:string};
 type DepthCloneProfile={id:'happywan'|'happywan-prime'|'benchmark-seedance-2-5'|'value-minimax-h3-ref2va'|'seedance-2-0-fast';label:string;role:'benchmark'|'value'|'alternative';status:'ready'|'missing';boundModelId:string|null;boundModelName:string|null;statusMessage:string;officialBoundary:{outputSeconds:{min?:number;max:number};referenceImages:{recommendedMin:number;recommendedMax:number;extendedMax:number;technicalMax:number;extendedStabilityNotice:string};referenceVideos?:{maxCount:number;maxTotalSeconds:number};sourceVideoRecommendedMaxSeconds?:number;notes:string[];sourceUrl:string};durationPolicy:{singleRequestMaxSeconds:number;recommendedSegmentMaxSeconds:number;requiresOrchestrationAboveSeconds:number;executionConnected:false;examples:DurationExample[];note:string}};
 type ModelCatalog={models:Model[];depthFundingPendingIds?:string[];depthRefreshPending?:boolean;settingsOptions?:{nativeDurations:number[];aspectRatios:string[];resolutionOptions:string[]};configurationMessage?:string;userSelectable?:boolean;defaultModelId?:string;defaultCompatibleModelId?:string|null;depthCloneProfiles?:DepthCloneProfile[]};
@@ -237,19 +238,29 @@ export function DepthVideoCloneStudio({runtime,initialSessionId,elementMode=fals
  // Keep following the latest receipt when the active job moves into history.
  useJobWalletRefresh(session?.activeJob || session?.jobs[0]);
  const speechIssue=spokenIssue(config);
+ const preflight=useVideoPreflight();
  const quoteCash=useCommerceQuoteCash(quote?.id,quote?.payableTotal);
  async function requestQuote(retrySourceJobId?:string){
   await run(async()=>{
    if(speechIssue)throw Error(speechIssue);
    const intended=spokenReview(currentConfig.current);
-   if(chosenModel?.memberBilling?.unit!=='output_second')throw Error('请选择按输出秒计费的复刻模型。');
    if(!chosenModel?.generationReady)throw Error('请选择已可生成的复刻模型。');
    const s=await save(modelSelectable?chosenModel.id:undefined);
    if(modelSelectable&&s.config.modelId!==chosenModel.id)throw Error('复刻模型已变化，请重新确认。');
    const saved=spokenReview(s.config);
    if(saved.script!==intended.script||saved.sound!==intended.sound||saved.label!==intended.label)throw Error('保存的口播或声音设置已变化，请重新核对后再报价。');
    const spoken=spokenReview(s.config,s.config.generateAudio?s.assets.find(asset=>asset.slot==='voice')?.name:undefined);
-   const d=await api<{quote:Quote}>('/api/commerce/depth-video-clones',{action:'quote',id:s.id,revision:s.revision,retrySourceJobId});
+   let tokenBilling;
+   if(chosenModel.memberBilling?.unit!=='output_second'){
+     const pricing=depthUsagePricing(chosenModel,s.config.resolution);
+     if(!pricing||!s.config.duration)throw Error('复刻规格或参考视频费率已变化，请重新选择模型。');
+     const decision=await preflight.ask({kind:'budget',model:chosenModel.displayName,rate:pricing.rate,
+       duration:s.config.duration,resolution:s.config.resolution,withVideo:true});
+     if(!decision?.maxChargeYuan)return;
+     if(current.current?.id!==s.id||current.current.revision!==s.revision||dirtyRef.current)throw Error('工作区已变化，请重新确认扣款上限。');
+     tokenBilling={modelId:chosenModel.id,priceVersion:pricing.priceVersion,maxChargeYuan:decision.maxChargeYuan};
+   }
+   const d=await api<{quote:Quote}>('/api/commerce/depth-video-clones',{action:'quote',id:s.id,revision:s.revision,retrySourceJobId,tokenBilling});
    if(current.current?.id!==s.id||current.current.revision!==s.revision||dirtyRef.current)throw Error('工作区已变化，请核对口播和素材后重新报价。');
    setQuote({...d.quote,sessionId:s.id,revision:s.revision,spoken});
   });
@@ -407,6 +418,7 @@ export function DepthVideoCloneStudio({runtime,initialSessionId,elementMode=fals
   </div><div className="ca-depth-mentions">{imageIds.map((id,i)=><button key={id} disabled={disabled} onClick={()=>{const text=config.extraInstruction+' @图片'+(i+1),mentions=editDepthMentionText(config.mentions,text,imageIds);change({...config,extraInstruction:text,mentions});}}>@图片{i+1}</button>)}</div>{config.mentions.mentions.some(m=>m.status==='missing')&&<p role="alert" className="ca-depth-error">补充说明中的图片引用已失效，请重新选择或删除。</p>}
  </>;
  return <section onKeyDown={e=>{if(e.key!=='Tab'||picker||!quote&&!newOpen&&!expanded&&!snapshotOpen)return;const nodes=Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')||[]).filter(n=>n.offsetParent!==null);const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}} className={'ca-depth-studio'+(queueOpen?'':' ca-depth-noqueue')} aria-label={title+'工作区'}><section className="ca-depth-editor"><header>{session?<RemixMethods go={path=>void switchMethod(path)} elements={!!session.config.elementMode} remixMethod={session.config.remixMethod} ownerKey={guideOwnerKey} showOnEntry={showMethodsOnEntry.current}/>:<strong>正在读取复刻项目…</strong>}<button disabled={disabled||preparing} onClick={()=>setNewOpen(true)}>＋ 新建</button><button onClick={()=>void leave.current().then(ok=>{if(ok)onBack();})}>返回</button></header>{error&&<div className="ca-depth-error" role="alert">{error}<button onClick={()=>void run(async()=>{persistDraft();const id=current.current?.id||initialSessionId||workspaceInputs.get(ownerKey.current+':session');if(!id)throw Error('未能确定当前工作区，请刷新页面重试');await fetchSession(id,true);})}>读取最新状态</button></div>}{draftConflict&&<div className="ca-depth-error"><p>本地修改未覆盖服务器。</p><button onClick={()=>{const a=document.createElement('a'),url=URL.createObjectURL(new Blob([draftConflict],{type:'application/json'}));a.href=url;a.download='深度复刻草稿.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>导出本地草稿</button><button onClick={()=>{workspaceInputs.delete(draftKey(session!.id));accept(current.current!);}}>舍弃本地草稿</button></div>}
+ {preflight.modal}
  <div className="ca-depth-input">{!expanded&&form}</div>
   <div className="ca-depth-settings">
    <label className="ca-remix-model"><Clapperboard size={17}/><span>模型</span><select aria-label="深度复刻模型" onFocus={()=>refreshModels.current()} onPointerDown={()=>refreshModels.current()} disabled={disabled||!modelSelectable||profileModels.length===0} value={chosenModel?.id||''} onChange={e=>selectModel(e.target.value)}><option value="">{profileModels.length?'请选择模型':'请选择其他规格'}</option>{profileModels.map(model=>{
