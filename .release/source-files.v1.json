@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "fc3f8517c979e41a9ea7688a7c9d2248c4806141e9d773f76667d6704408a716",
-  "sourceFingerprint": "1f6f3b1f52f45e07a5fee57ae240a99e0fa8a74364a9df55924eb7bcb460dca7",
+  "sourceFingerprint": "c3dc576f16eca764656d5a89a950e3492ab5001a6682054434b999c3262d7179",
   "assetManifestSha256": "d06a13964babe8b1d480014182742e4967964d68f36b30166fea349640f33b49",
   "assetDigest": "c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
   "assetVersion": "sha256-c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
   "fileCount": 5417,
-  "totalBytes": 126309906,
+  "totalBytes": 126310906,
   "files": [
     {
       "path": ".cnb.yml",
@@ -883,8 +883,8 @@
     },
     {
       "path": "eslint.config.mjs",
-      "bytes": 6076,
-      "sha256": "42914bf8ae5bcb3f20623d3dec9fbe0d5884596d3eb2c0faaa5845a3690d8096"
+      "bytes": 7076,
+      "sha256": "e406c551ca732815056cde9d1df7d36b5418815db3b9ba8abf643efaab48200d"
     },
     {
       "path": "INTEGRATION-PLAN.md",
@@ -2699,7 +2699,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "a62e75456772e188f36f42e2234b271b599b88d5e27d10742ca57708c9663ca0"
+      "sha256": "7c40d18258265d20401f7d778027b93577e73b74f5e69264267781f7af15f2cc"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",

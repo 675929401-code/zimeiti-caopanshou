@@ -1,6 +1,21 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
 import nextTs from 'eslint-config-next/typescript';
 import nextVitals from 'eslint-config-next/core-web-vitals';
 import { defineConfig, globalIgnores } from 'eslint/config';
+
+const ocrBundleHashes = {
+  'public/creator-ocr/tesseract-core-lstm.wasm.js': '775a35df6f2ae100e02609443e6bd5cafcd07983dd6175454ca4a432a7730687',
+  'public/creator-ocr/tesseract.min.js': '10fff78484067759c43028a02a72d76d0b90eb17302bb23b58a9ec5410bc928b',
+  'public/creator-ocr/worker.min.js': '38645599043239c0eb6db08a6504a92dcdc292200535f3e9339cd77c4443b842',
+};
+for (const [name, expected] of Object.entries(ocrBundleHashes)) {
+  const bytes = readFileSync(new URL(name, import.meta.url));
+  if (createHash('sha256').update(bytes).digest('hex') !== expected) {
+    throw new Error('Review the upgraded OCR bundle before linting: ' + name);
+  }
+}
 
 const syntaxRules = [
   {
@@ -103,6 +118,12 @@ const eslintConfig = defineConfig([
     },
   },
   // Override default ignores of eslint-config-next.
+  // These upstream browser bundles preserve a receiver using a local alias.
+  // A new or edited bundle must be reviewed before this single exception applies.
+  {
+    files: Object.keys(ocrBundleHashes),
+    rules: { '@typescript-eslint/no-this-alias': 'off' },
+  },
   globalIgnores([
     // Default ignores of eslint-config-next:
     '.next/**',
