@@ -5,8 +5,10 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
+import { checkPublicDelivery } from "./public-delivery.mjs";
 
 const root = process.cwd();
+checkPublicDelivery(root);
 const baseUrlIndex = process.argv.indexOf("--base-url");
 const baseUrl = baseUrlIndex >= 0 ? String(process.argv[baseUrlIndex + 1] || "").replace(/\/$/u, "") : "";
 const mediaRoot = path.join(root, "public", "youcai-media", "v1");

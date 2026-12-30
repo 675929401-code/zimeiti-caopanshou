@@ -3,13 +3,13 @@
   "projectId": "zimeiti-caopanshou",
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
-  "policySha256": "29f1bba64901eff56f544575821c4952ef21fb543e87c78c7d68ab1ce31b68b3",
-  "sourceFingerprint": "16a8f648bb900af7e0446d81f4b94396b2dba8b72eff6e1abcc2fe58cf74990e",
+  "policySha256": "fc3f8517c979e41a9ea7688a7c9d2248c4806141e9d773f76667d6704408a716",
+  "sourceFingerprint": "c3dc576f16eca764656d5a89a950e3492ab5001a6682054434b999c3262d7179",
   "assetManifestSha256": "d06a13964babe8b1d480014182742e4967964d68f36b30166fea349640f33b49",
   "assetDigest": "c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
   "assetVersion": "sha256-c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
-  "fileCount": 5340,
-  "totalBytes": 107630237,
+  "fileCount": 5417,
+  "totalBytes": 126310906,
   "files": [
     {
       "path": ".cnb.yml",
@@ -158,8 +158,13 @@
     },
     {
       "path": "deploy/manifests/public-code-track.v1.txt",
-      "bytes": 8869,
-      "sha256": "2449a3ad45f0cbbf522d76966dfbe25bb3cb0aae01ec644b6eda22e64e1b5181"
+      "bytes": 12040,
+      "sha256": "b513d5750bd322e4775ecc24e86ed10a4bd81fa1e383caa22ff7513d7c397149"
+    },
+    {
+      "path": "deploy/manifests/public-local-only.v1.json",
+      "bytes": 73221,
+      "sha256": "37c3bd31238e034b89d89f9bf7de8b62dd64c8057466f0c85d4b16cd0378a1e6"
     },
     {
       "path": "deploy/manifests/release-candidate-plan.v1.json",
@@ -233,8 +238,8 @@
     },
     {
       "path": "deploy/policies/release-policy.json",
-      "bytes": 50737,
-      "sha256": "29f1bba64901eff56f544575821c4952ef21fb543e87c78c7d68ab1ce31b68b3"
+      "bytes": 59447,
+      "sha256": "fc3f8517c979e41a9ea7688a7c9d2248c4806141e9d773f76667d6704408a716"
     },
     {
       "path": "deploy/rollback/20261109010000_publish_center_membership_and_execution.sql",
@@ -878,8 +883,8 @@
     },
     {
       "path": "eslint.config.mjs",
-      "bytes": 6076,
-      "sha256": "42914bf8ae5bcb3f20623d3dec9fbe0d5884596d3eb2c0faaa5845a3690d8096"
+      "bytes": 7076,
+      "sha256": "e406c551ca732815056cde9d1df7d36b5418815db3b9ba8abf643efaab48200d"
     },
     {
       "path": "INTEGRATION-PLAN.md",
@@ -1372,6 +1377,21 @@
       "sha256": "9bba4a3e840e9c8eb7f8446923a9ce9086bc37b128cfb65a0ccd02dc19c60aa7"
     },
     {
+      "path": "public/commerce-video-families/magi.svg",
+      "bytes": 170,
+      "sha256": "369cc859b0f060941ec43d6672be82e3a84ff84daf6dff1ebbb5a1a0ec6bd27c"
+    },
+    {
+      "path": "public/commerce-video-families/muse.svg",
+      "bytes": 209,
+      "sha256": "0e184d69112833d4c75f4c8df99ee65e4e9fb0912d7217e396f36177e7d49c8a"
+    },
+    {
+      "path": "public/commerce-video-families/omni.svg",
+      "bytes": 228,
+      "sha256": "10a75d1f2b484c8440f8801080a9126cf3dc40f4ce3a063a33125e5ce5373961"
+    },
+    {
       "path": "public/commerce-video-families/qwen.svg",
       "bytes": 1790,
       "sha256": "dcb3ba2f2b55ccbacbade0ca0bf98921fbaf8a07848972974b4a9bf8077376cf"
@@ -1400,6 +1420,11 @@
       "path": "public/commerce/canvas-guide-4.jpg",
       "bytes": 516346,
       "sha256": "f45286a576f7f9e1a852ed95bc40c29bc79195a85fb1f288af26dc80d5460e6a"
+    },
+    {
+      "path": "public/commerce/creation-standby.webp",
+      "bytes": 59234,
+      "sha256": "999222caf788d18b5818117bf8c996bda4b68613ebacee49337c7e934353fd64"
     },
     {
       "path": "public/commerce/detail-set/benefit-highlight.jpg",
@@ -1560,6 +1585,11 @@
       "path": "public/commerce/home-tools/character.svg",
       "bytes": 394,
       "sha256": "0b1061b5d22ac582ea1c171783d92f12f6a907ed4aff5da889c268ae3d5c4e79"
+    },
+    {
+      "path": "public/commerce/home-tools/digital-human.svg",
+      "bytes": 322,
+      "sha256": "738d3e91a7e690984150cdb15cff07b64c779c4a13ce1129c8ec2086700702ba"
     },
     {
       "path": "public/commerce/home-tools/editor.svg",
@@ -2047,6 +2077,91 @@
       "sha256": "185b8bf7d2daf5b54983aebbde1bdee64a04b829e1e1006a8225395de18763bf"
     },
     {
+      "path": "public/commerce/scene-previews/atelier/brand.mp4",
+      "bytes": 1119279,
+      "sha256": "07ec64d06160a28ad79019eb804c6354999f73053ec2b3792f17911adf793aaa"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/brand.webp",
+      "bytes": 150546,
+      "sha256": "33b2d53893c9ac913ec10cf4b0fb5ab1f791373f224ac45bce1d93978a19f826"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/detail.mp4",
+      "bytes": 723638,
+      "sha256": "cb2310c04747e4e56d44d920e77fc64378c224311b4872d3baf117ee16c7e9ac"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/detail.webp",
+      "bytes": 56290,
+      "sha256": "c0d209c57f1200564614e3f72509bf6af6d81ead01c5ada8d6004dc12ba35c35"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/drama.mp4",
+      "bytes": 985977,
+      "sha256": "db1cb908dfa0f8496035d1475c856c1bc7b9a2b77ae44dec04d08af9111fc2ff"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/drama.webp",
+      "bytes": 106738,
+      "sha256": "97eaa2c40138f82ec0902fb320bb2274f510570ec6a67dd8c69e6b49b5942b1b"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/ecommerce.mp4",
+      "bytes": 573537,
+      "sha256": "c6dbe84a38897574a0d36958caeacf319e4dc89452663323186941dcc94a4c35"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/ecommerce.webp",
+      "bytes": 58140,
+      "sha256": "239aa6f78c06a65134feb9e7d4bfc4c74ad1cbde0de2bb8e48640b55959252ae"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/image-create.mp4",
+      "bytes": 365045,
+      "sha256": "c092cabac62adb7986b2d4afefeb80a10cf02ccfa9213c70bd3a859cae853d47"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/image-create.webp",
+      "bytes": 70198,
+      "sha256": "8af22c899fabae378f26f771530b92025c061d63a0f9b66b818e95d81297f4de"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/local.mp4",
+      "bytes": 1062285,
+      "sha256": "8126170ca10c66d2ea37479c3ccc10d33bcf198176dc5b22f291fd795c1dc8ec"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/local.webp",
+      "bytes": 159642,
+      "sha256": "9d837443e9ba686105bd7bb9adffc74a6dcec92dec9d49c25a00f14c65afc38a"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/race.webp",
+      "bytes": 178496,
+      "sha256": "0689e79fbbb73cb52b82d177fa0055b0a53f97883bcd0bd5f09b3efaa8bb2520"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/replicate-left.mp4",
+      "bytes": 811429,
+      "sha256": "2386648a856da6e3fe6137ebd2b275e6aae5525508c70770a94faddcb2834802"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/replicate-left.webp",
+      "bytes": 77910,
+      "sha256": "9099ae7984cd3cbf7ce7215074290818e9032188f508ea3a10a578723178452c"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/replicate-right.mp4",
+      "bytes": 806475,
+      "sha256": "3b65064c61ba7d84b4be7319020b264175324724cc58fd77022bff7c80d20431"
+    },
+    {
+      "path": "public/commerce/scene-previews/atelier/replicate-right.webp",
+      "bytes": 91788,
+      "sha256": "d413bcabf91b1e3c1fbf72a4d7a3c683abc5a72476cf9c2f8d69254d848ef396"
+    },
+    {
       "path": "public/commerce/scene-previews/brand.mp4",
       "bytes": 1426269,
       "sha256": "8e5933065e6b8d1f7bc9845fb8b8d7b2a0b2f68b3509dea32207aa081bb4b852"
@@ -2060,6 +2175,141 @@
       "path": "public/commerce/scene-previews/detail.webp",
       "bytes": 80806,
       "sha256": "ccf5e4136d1a8a0826e41cbe597fe6c63c5a48374c55aa067308b2f0bbfe6b6c"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/alien-tutor.jpg",
+      "bytes": 11753,
+      "sha256": "2147a6793db47b1acb382a0a440abe428114e5e9bb77bac5cf1c913accb8dc81"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/art-form.jpg",
+      "bytes": 7553,
+      "sha256": "aed9566ce34ae5cb532d2fa9a8ebd8aa8340541c59db4f4a7d16b83336e189e3"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/art-motion.jpg",
+      "bytes": 6792,
+      "sha256": "296cde3104c94c5c58e6521b5f7d1e1444cdc27244e31ed67d899d8c05272af8"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-campus.jpg",
+      "bytes": 10076,
+      "sha256": "6d5bfc46600f947e8d9d78438e636835c007e5965aeadf65a400451c6a5d3960"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-family.jpg",
+      "bytes": 9854,
+      "sha256": "a6535a9fe9a0f3fff830546e36163206028dbed1eee00cce93b9c4aa9141c651"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-fantasy.jpg",
+      "bytes": 9860,
+      "sha256": "d1ee15e1ec08963415291329e1f923797aa57a91176789cd92a00fc75e2d146d"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-healer.jpg",
+      "bytes": 11734,
+      "sha256": "e1affd7332753a4fa67603d0174cc7eb22ecc03bab87838419f3948c3a44f937"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-inherit.jpg",
+      "bytes": 10889,
+      "sha256": "d3586e45a3dfc03c3ce02ba6707633cf8a468397be96100cb2bcf2c4478187e0"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-kids.jpg",
+      "bytes": 10134,
+      "sha256": "1c44c8a44fddb232de811e4c690edfefec9714200acaf935b7e20ae82cad7e80"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-mystery.jpg",
+      "bytes": 10403,
+      "sha256": "b2412eec95dd26e4f41b9364ef4b61e2f71c248228ee5575678f722e64850fdd"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-office.jpg",
+      "bytes": 9913,
+      "sha256": "53ab9c92af585688609c409292120ca3e6924c3d701c9e4dd3a9c6e0a204a5dd"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-palace.jpg",
+      "bytes": 11183,
+      "sha256": "ebe8baeadb0d1c6f8cd1823d5f33cfc89c0e96b93c171bdc42340e7316d5a53e"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-reclaim.jpg",
+      "bytes": 10058,
+      "sha256": "e30fd953f865287b29ede5b9a0f82a73a432b7372bc842bd1e2919485426014f"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-return.jpg",
+      "bytes": 9469,
+      "sha256": "1539925603edd197a3fdff575a2dea4d1722180db8c086994faff8643fd03afe"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-romance.jpg",
+      "bytes": 12044,
+      "sha256": "61b8d3c323d7bc37dd8867ec0725ff8d7d8ce87ebaa5e7c76fd966ad0787a622"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-silver.jpg",
+      "bytes": 12694,
+      "sha256": "38100ed2e6a7dd329d1e99c30f6ee5fc4ec7abd00fc82d158c936ae06e3c8e36"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-system.jpg",
+      "bytes": 12877,
+      "sha256": "38598f8a3ab66e6773f1ee21a0bdc25c0ee5128ee35b657916b9b7d4df6ee221"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-village.jpg",
+      "bytes": 13197,
+      "sha256": "9ca296cc2256179a94f43ffef029145334728727dd5f54348aa40479c7b74f27"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/drama-vow.jpg",
+      "bytes": 11603,
+      "sha256": "d9e695d0bb418edcd84af1d0dafac9064cc4104efdb76b4c70c6823302b92e13"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/lux-form.jpg",
+      "bytes": 7996,
+      "sha256": "b49579bbe837fd1d5f568a68eda6838ec70f0bb9932e30c98c687fd3ba1d1ba8"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/lux-motion.jpg",
+      "bytes": 8899,
+      "sha256": "ef12b11d6e5f3924957c89880fd9b76632f4ba3404f8999f22e27d0bf1276835"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/thai-comedy.jpg",
+      "bytes": 15111,
+      "sha256": "578ae57ae885cae6346c5471a1466edb889d2801203c43784f36a31e71a2f3b8"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/thai-heart.jpg",
+      "bytes": 12469,
+      "sha256": "2b17c25d67dc7ef3d10bceb6746c4205cd91a7b5bd0c2a8de2954bf3d671dab7"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/thai-visual.jpg",
+      "bytes": 8300,
+      "sha256": "812107806da6797ae7835fd37ad442e4862ea094ba40e326068b4e7cc72fdc38"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/turn-product.jpg",
+      "bytes": 10595,
+      "sha256": "10ca0c1dec9e275bb4e06f2999f1f0f507a691d9775c95d5d010d346fa1f418e"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/turn-proof.jpg",
+      "bytes": 11650,
+      "sha256": "5ff0befc82ba460fffa33e029ab96425921dfdb1ff2d3d4d441e1466f84828f8"
+    },
+    {
+      "path": "public/commerce/scene-previews/directors/turn-store.jpg",
+      "bytes": 14864,
+      "sha256": "85d31a2ea9f7406682ae27fcf77c01aa2c775516223e2b9cea8a1f44ad204151"
     },
     {
       "path": "public/commerce/scene-previews/drama.mp4",
@@ -2097,6 +2347,51 @@
       "sha256": "ba6980433c206260052168cc578765344f82619bf1624908e865600b1600e166"
     },
     {
+      "path": "public/commerce/scene-previews/remix/drama-0.webp",
+      "bytes": 8706,
+      "sha256": "048d64d72b8eb0f3a9884c1aebc07469309ab8cc912679a75aa82c85231a5190"
+    },
+    {
+      "path": "public/commerce/scene-previews/remix/drama-1.webp",
+      "bytes": 13238,
+      "sha256": "cb6df6d21b696bb12c7cc929c8eade1ec490514873187636344ac338393e54ca"
+    },
+    {
+      "path": "public/commerce/scene-previews/remix/drama-2.webp",
+      "bytes": 23960,
+      "sha256": "bc1d38b5db3a9ee3fa195b21897df985eb61cfbd04c2e84e9239feb429fc0d75"
+    },
+    {
+      "path": "public/commerce/scene-previews/remix/ecommerce-0.webp",
+      "bytes": 6936,
+      "sha256": "dfb80c75c8c19224245cd666ab806cc42b0527ce813cd12b56c7e7498f46ddee"
+    },
+    {
+      "path": "public/commerce/scene-previews/remix/ecommerce-1.webp",
+      "bytes": 13042,
+      "sha256": "a79364b779b6efe41da1a6c45023f0e2fd34eded758fcd1057be717285ae8481"
+    },
+    {
+      "path": "public/commerce/scene-previews/remix/ecommerce-2.webp",
+      "bytes": 14082,
+      "sha256": "e171094c3aeba442d5d4e030c09319afbe038c350b660c12ffac5c149dacedd2"
+    },
+    {
+      "path": "public/commerce/scene-previews/remix/replicate-left-0.webp",
+      "bytes": 33078,
+      "sha256": "d316bc2c62bb80d0cc72fef1321facb341a0bcc5c9895b19a0d9684497e37f4e"
+    },
+    {
+      "path": "public/commerce/scene-previews/remix/replicate-left-1.webp",
+      "bytes": 24392,
+      "sha256": "1b1b03f11bbd63278b5ecd9eb32dbbeffd187709a3c53c9ad1beb114d00a548c"
+    },
+    {
+      "path": "public/commerce/scene-previews/remix/replicate-left-2.webp",
+      "bytes": 20556,
+      "sha256": "1258cab1dd23d8d1a497a203495f163f175279bf8731419204b1c4fa4cf821c1"
+    },
+    {
       "path": "public/commerce/scene-previews/replicate.mp4",
       "bytes": 1339696,
       "sha256": "69048ed9f49fd6af99f71237d67c2917429c1932f6d572083d45b6b0638eb359"
@@ -2132,14 +2427,94 @@
       "sha256": "b23dd14fd15e49163bdb46657ba01f0bd97e7ddebd68bb6db0bfea85bd7440e3"
     },
     {
+      "path": "public/commerce/video-creation-preview.webm",
+      "bytes": 1596784,
+      "sha256": "9076a1731ff88ab1ea223c6c6aff0de5c9510bf1e0503c9ed4439799454108bc"
+    },
+    {
       "path": "public/commerce/video-icon.png",
       "bytes": 18294,
       "sha256": "c1f1f59b2071644df2c3d1595b430f1cbe3d2d6f982dcfe26992596206acfce7"
     },
     {
+      "path": "public/creator-ocr/chi_sim.traineddata.gz",
+      "bytes": 1718768,
+      "sha256": "b8a23f10c7de500891eb458a8adc9cc58ab7f242f08b7d149f5e9aea4ad5db7c"
+    },
+    {
+      "path": "public/creator-ocr/eng.traineddata.gz",
+      "bytes": 2952873,
+      "sha256": "45b4cb346724ac1774f1c36f42f182b887bcdb28ebe63e6fff90ac41f3fcff91"
+    },
+    {
+      "path": "public/creator-ocr/LICENSE",
+      "bytes": 11357,
+      "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1"
+    },
+    {
+      "path": "public/creator-ocr/LICENSE.md",
+      "bytes": 11357,
+      "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1"
+    },
+    {
+      "path": "public/creator-ocr/tesseract-core-lstm.wasm.js",
+      "bytes": 3954181,
+      "sha256": "775a35df6f2ae100e02609443e6bd5cafcd07983dd6175454ca4a432a7730687"
+    },
+    {
+      "path": "public/creator-ocr/tesseract.min.js",
+      "bytes": 62961,
+      "sha256": "10fff78484067759c43028a02a72d76d0b90eb17302bb23b58a9ec5410bc928b"
+    },
+    {
+      "path": "public/creator-ocr/tesseract.min.js.LICENSE.txt",
+      "bytes": 149,
+      "sha256": "cdf963ced7d25a0f98901a547647b4d6e2dbe0197fd78c87a059a87b0e542fe2"
+    },
+    {
+      "path": "public/creator-ocr/worker.min.js",
+      "bytes": 111162,
+      "sha256": "38645599043239c0eb6db08a6504a92dcdc292200535f3e9339cd77c4443b842"
+    },
+    {
+      "path": "public/creator-ocr/worker.min.js.LICENSE.txt",
+      "bytes": 466,
+      "sha256": "45f54171aeaa1d10c0c1a66f374b7bba1f02472b1487fbe892eec04f840002ac"
+    },
+    {
       "path": "public/favicon.ico",
       "bytes": 7961,
       "sha256": "53a6b055364d32d22255de440345e2b60586e4534b698a6faacbfbbf977ac1ca"
+    },
+    {
+      "path": "public/ip-guide/draft.jpg",
+      "bytes": 18948,
+      "sha256": "f11e823930a08067e9935289a060b81e540c3a41a27f4d36686c4df4f4466468"
+    },
+    {
+      "path": "public/ip-guide/home.jpg",
+      "bytes": 58195,
+      "sha256": "c87de8634fdd8601217545837de093a276073e5e4462954e78fe783e07aa8d67"
+    },
+    {
+      "path": "public/ip-guide/publish.jpg",
+      "bytes": 32821,
+      "sha256": "6fd367e8143d844d9090244530020a6de5d15376a741b7b1abdbf5349c74e818"
+    },
+    {
+      "path": "public/ip-guide/review.jpg",
+      "bytes": 56350,
+      "sha256": "b1309ef5f866ddd208358b7590a82214d9b0371fbce1110c7564af85846366c3"
+    },
+    {
+      "path": "public/ip-guide/start.jpg",
+      "bytes": 52965,
+      "sha256": "11c9242c9ddf7cb44df25aa2473fa954dbe726a400a70091d3cd625b3edbf717"
+    },
+    {
+      "path": "public/ip-guide/topic.jpg",
+      "bytes": 38077,
+      "sha256": "dd1a47c0043ca895f5f5bcf378f387872d87603c41714061bed5657f0317db8e"
     },
     {
       "path": "public/model-brands/bytedance-v2.svg",
@@ -2324,7 +2699,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "83d91e2b6f94a4e3d83b792f806cf8b69120e5ec4b015ab04ab3956ac60946bb"
+      "sha256": "7c40d18258265d20401f7d778027b93577e73b74f5e69264267781f7af15f2cc"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -4867,6 +5242,11 @@
       "sha256": "617610e1467c0bd1adc3f421eaabeeddc2d5412335fabdfa2938f800b32d2d16"
     },
     {
+      "path": "scripts/public-delivery.mjs",
+      "bytes": 5516,
+      "sha256": "34fccf176d11a0dd95e75f09eff7d941629f992e4956658226e06cee77c1a8ee"
+    },
+    {
       "path": "scripts/publish-commerce-migration-baseline-local.mjs",
       "bytes": 2101,
       "sha256": "7643e7c4acae80d0873a441085a3d40d1aa8f2b0ce87521bb438c459c1893f7f"
@@ -5733,8 +6113,8 @@
     },
     {
       "path": "scripts/run-release-browser-acceptance.mjs",
-      "bytes": 97057,
-      "sha256": "1833fe6ee8fc71186d2f7d69a3d201000084c77ef6dc240e6919962de4b00059"
+      "bytes": 98481,
+      "sha256": "b4fbb02238561a9cfd214aff64bd48f5ce27389af663648f8afa396067f75a5a"
     },
     {
       "path": "scripts/run-release-targeted-regressions.mjs",
@@ -5868,8 +6248,8 @@
     },
     {
       "path": "scripts/staged-local-preview.mjs",
-      "bytes": 13533,
-      "sha256": "ed07c875fbe030eca4739cef53b201c05452c9c1d6978b7d07a7dab9911b17ef"
+      "bytes": 13613,
+      "sha256": "2d848d18f110f467f729fc9c9a67b23194ccb8b72de7b6cedc79f44d88122550"
     },
     {
       "path": "scripts/start-local-acceptance.mjs",
@@ -7278,8 +7658,8 @@
     },
     {
       "path": "scripts/verify-public-asset-contract.mjs",
-      "bytes": 10577,
-      "sha256": "d353ddfd2579db1c3bb00800a726ebfb0d544bf02ef66a785ab1e7a6fb38b1af"
+      "bytes": 10665,
+      "sha256": "b9703b8579c72df86c768a548e15c63abfc2205682d6dae876b872708b4588a4"
     },
     {
       "path": "scripts/verify-public-asset-release.mjs",
@@ -7290,6 +7670,11 @@
       "path": "scripts/verify-public-configuration-parity-zero-network.mjs",
       "bytes": 29588,
       "sha256": "f45ba3f46bb7fced4f0e6ce6c04af33b5c038c872686727fd8280f0fdc39bda4"
+    },
+    {
+      "path": "scripts/verify-public-delivery.mjs",
+      "bytes": 2273,
+      "sha256": "d745e523868a020019af6a01573910124aa38389a8d59c15f2fc8008bb7924ff"
     },
     {
       "path": "scripts/verify-publishing-native-browser-local.mjs",
@@ -7378,8 +7763,8 @@
     },
     {
       "path": "scripts/verify-release-workflow.mjs",
-      "bytes": 136891,
-      "sha256": "fd15e150aa09ec17fde8596d7dad875420d5ad3e1e8ede4051ef52eee3e28e41"
+      "bytes": 137127,
+      "sha256": "f28bad87cc20603ef6ec30bccbdabfdf1f938fe7653ed9a880e26ea0361f26bb"
     },
     {
       "path": "scripts/verify-render-nginx-config-vnext.mjs",

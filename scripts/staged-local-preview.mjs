@@ -57,6 +57,7 @@ function run(step, args, env = {}) {
   if (result.error || result.status !== 0) throw new Error(step + " failed");
 }
 async function compile() {
+  run("public delivery inventory", ["scripts/public-delivery.mjs", "--write"]);
   if (fs.existsSync(staged)) {
     checkedDirectory(root, staged);
     assert.ok(fs.existsSync(path.join(staged, "BUILD_ID")) || fs.existsSync(path.join(staged, "diagnostics")));

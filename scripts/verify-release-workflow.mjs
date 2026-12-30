@@ -680,7 +680,10 @@ const codeTrackManifest = read("deploy/manifests/public-code-track.v1.txt")
   .split(/\r?\n/u)
   .map((line) => line.trim())
   .filter((line) => line && !line.startsWith("#"));
-assert.equal(codeTrackManifest.length, 199, "public code-track manifest count drifted");
+assert.ok(codeTrackManifest.length > 0, "public code-track manifest is empty");
+// Verify the actual source tree instead of relying on an obsolete fixed file count.
+const { checkPublicDelivery } = await import("./public-delivery.mjs");
+checkPublicDelivery(root);
 assert.equal(new Set(codeTrackManifest).size, codeTrackManifest.length, "public code-track manifest contains duplicates");
 function assertGitPathNotIgnored(relativePath, label) {
   const result = spawnSync("git", ["check-ignore", "--quiet", "--no-index", "--", relativePath], {
@@ -1775,7 +1778,8 @@ for (const marker of [
   'source: "git-tracked-verifier-fixture-bound-to-candidate-asset-manifest"',
   "requiredAssetResponses",
   "BROWSER_REQUIRED_ASSET_INVALID",
-  "contentType !== asset.contentType",
+  "!typeMatches(asset.contentType, contentType)",
+  "addPackagedChecks(extracted.web.payloadRoot);",
   "receipt.sha256 !== asset.sha256",
   "toolchainCommit",
   "candidateArchiveSha256",
