@@ -52,7 +52,7 @@ runInNewContext(compile(readFileSync('src/lib/video-task-progress.ts', 'utf8')),
   module: progressModule, exports: progressModule.exports,
 });
 const confirmationKeySource = storyboardSource.match(/function storyboardVideoConfirmationKey\([\s\S]*?\r?\n\}/u)?.[0];
-const storyboardStart = storyboardSource.indexOf('  const imageDownloadOwnerRef = useRef(');
+const storyboardStart = storyboardSource.indexOf('  const historyAccess = useMemo(');
 const storyboardEnd = storyboardSource.indexOf('  }, [userId, token]);', storyboardStart) + '  }, [userId, token]);'.length;
 const anchorSource = storyboardSource.match(/function triggerDownload\([\s\S]*?\r?\n\}/u)?.[0];
 assert.ok(storyboardStart > 0 && storyboardEnd > storyboardStart && anchorSource && confirmationKeySource);
@@ -67,7 +67,7 @@ function storyboardHarness() {
   let refIndex = 0, stateIndex = 0, cleanups = [];
   const effect = callback => { const cleanup = callback(); if (typeof cleanup === 'function') cleanups.push(cleanup); };
   const sandbox = {
-    module, shotFile: historyExport.exports.shotFile, userId: 'owner', token: 'synthetic', scopeMountedRef: mounted, run, runRef: { current: run },
+    module, useMemo: factory => factory(), shotFile: historyExport.exports.shotFile, userId: 'owner', token: 'synthetic', scopeMountedRef: mounted, run, runRef: { current: run },
     cloud: { save: async () => { throw new Error('CLOUD_WRITE_FORBIDDEN'); }, saveRetryAt: 0 },
     useRef: initial => { const index = refIndex++; return refs[index] ||= { current: initial }; },
     // Preserve lazy initialization and functional state updates across renders.

@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "29f1bba64901eff56f544575821c4952ef21fb543e87c78c7d68ab1ce31b68b3",
-  "sourceFingerprint": "836ec2139b0052934c6a27bf632b8fdf0a9db513ec70f3b5d9a428f53a4142e4",
+  "sourceFingerprint": "16a8f648bb900af7e0446d81f4b94396b2dba8b72eff6e1abcc2fe58cf74990e",
   "assetManifestSha256": "d06a13964babe8b1d480014182742e4967964d68f36b30166fea349640f33b49",
   "assetDigest": "c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
   "assetVersion": "sha256-c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
   "fileCount": 5340,
-  "totalBytes": 107630073,
+  "totalBytes": 107630237,
   "files": [
     {
       "path": ".cnb.yml",
@@ -2324,7 +2324,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "6135cacdfd106c7b130d9321e03f6d1bed3c32c9f9077a436215d208882c81da"
+      "sha256": "83d91e2b6f94a4e3d83b792f806cf8b69120e5ec4b015ab04ab3956ac60946bb"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -6883,8 +6883,8 @@
     },
     {
       "path": "scripts/verify-generated-image-download.mjs",
-      "bytes": 12043,
-      "sha256": "954f1f640f787936df7ac0d047d32a71bf672bf9f77c275d339144ba192f62a0"
+      "bytes": 12067,
+      "sha256": "ebc942f83f0830ee1c27425b2d27bce59609df976525f2c676769bc3b69fde4f"
     },
     {
       "path": "scripts/verify-generated-image-provider-url-policy-zero-network.mjs",
@@ -6893,8 +6893,8 @@
     },
     {
       "path": "scripts/verify-generated-image-reference-zero-network.mjs",
-      "bytes": 24819,
-      "sha256": "9a8ca9aedab26ee89984fbc45cf781076bb8b98d558005c6853315a4c3182987"
+      "bytes": 24959,
+      "sha256": "966bd7cdc408a5ffedb4846ea5a0a010d97f066a76fd0b9b6265e7382306168b"
     },
     {
       "path": "scripts/verify-generated-media-direct-delivery-zero-network.mjs",
