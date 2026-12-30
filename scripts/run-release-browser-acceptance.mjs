@@ -1273,7 +1273,7 @@ async function runBrowserAcceptance(serviceOrigins, routes, screenshotRoot, auth
         };
         requiredAssetResponses.push(receipt);
         await response.dispose();
-        if (receipt.status !== 200 || contentType !== asset.contentType
+        if (receipt.status !== 200 || !typeMatches(asset.contentType, contentType)
           || receipt.bytes !== asset.bytes || receipt.sha256 !== asset.sha256) {
           blockingFailures.push({ route: asset.urlPath, code: "BROWSER_REQUIRED_ASSET_INVALID", detail: JSON.stringify(receipt) });
         }
@@ -1682,6 +1682,29 @@ async function stopChild(child) {
   if (child.exitCode === null) fail("CANDIDATE_PROCESS_CLEANUP_FAILED", String(child.pid));
 }
 
+// Verify what the running server actually sends against the immutable source snapshot.
+// Do not materialize fixture copies for packaged files.
+function addPackagedChecks(checkoutRoot) {
+  const manifest = JSON.parse(fs.readFileSync(path.join(checkoutRoot,".release/source-files.v1.json"),"utf8"));
+  const pinned = new Set(REQUIRED_PACKAGED_WEB_ASSETS.map(a=>a.path));
+  const types = {".svg":"image/svg+xml",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp",".png":"image/png",".mp4":"video/mp4",".webm":"video/webm",".js":"text/javascript",".gz":"application/gzip"};
+  for(const file of manifest.files){
+    if(!file.path.startsWith("public/")||pinned.has(file.path))continue;
+    const contentType=types[path.extname(file.path)];
+    if(!contentType)continue;
+    const urlPath=file.path.slice(6);
+    assertPublicPath(urlPath);
+    REQUIRED_PACKAGED_WEB_ASSETS.push({path:file.path,urlPath,bytes:file.bytes,sha256:file.sha256,contentType});
+  }
+}
+function assertPublicPath(p) {
+  if(!/^\/[a-zA-Z0-9_./-]+$/u.test(p)||p.startsWith("//")||p.includes(".."))throw new Error("unsafe public URL "+p);
+}
+function typeMatches(expected,actual){
+  return expected===actual || (expected==="text/javascript" && actual==="application/javascript")
+    || (expected==="application/gzip" && ["application/x-gzip","application/octet-stream"].includes(actual));
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const checkoutRoot = requireDirectory(args.get("--checkout-root") || process.cwd(), "checkout-root");
@@ -1744,6 +1767,7 @@ async function main() {
 
   const extracted = {};
   for (const service of bundle.subject.services) extracted[service] = extractCandidate(candidateRoot, workRoot, bundle, service);
+  addPackagedChecks(extracted.web.payloadRoot);
   const assets = prepareAssetMetadata(workRoot, checkoutRoot, extracted.web.payloadRoot, extracted.web.manifest);
   const schemaDatabase = createSchemaDatabase(checkoutRoot, workRoot);
   const states = {};
