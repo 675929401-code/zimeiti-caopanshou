@@ -94,6 +94,18 @@ export function useStoryboardProjects<T extends { id: string }>(userId: string, 
     } finally { window.clearTimeout(timeout); requests.current.delete(controller); }
   }, [owner, token]);
 
+  // Rehydrate only the active history entries. Preserve pagination, the open
+  // editor and any edits/saves that raced the read.
+  const refreshShotStatus = useCallback(async (id: string) => {
+    if (!alive.current || ownerRef.current !== owner) return;
+    const sequence = listSequence.current, mutation = mutations.current;
+    const result = await request("?summary=1&id=" + encodeURIComponent(id));
+    if (!alive.current || ownerRef.current !== owner || sequence !== listSequence.current || mutation !== mutations.current) return;
+    const next = result.project as StoryboardProjectSummary;
+    if (!next || next.id !== id || !Array.isArray(next.cards)) return;
+    setProjects(current => current.map(item => item.id === id && item.revision <= next.revision ? next : item));
+  }, [owner, request]);
+
   const refresh = useCallback(async (offset = 0) => {
     if (!alive.current || ownerRef.current !== owner) return;
     const sequence = ++listSequence.current;
@@ -266,5 +278,5 @@ export function useStoryboardProjects<T extends { id: string }>(userId: string, 
     }
   }, [owner, request]);
 
-  return { projects, ready, loading, message, listError, nextOffset, saveRetryAt, refresh, save, restore, remove };
+  return { projects, ready, loading, message, listError, nextOffset, saveRetryAt, refresh, refreshShotStatus, save, restore, remove };
 }

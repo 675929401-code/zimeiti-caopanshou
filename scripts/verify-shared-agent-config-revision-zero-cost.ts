@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
@@ -22,7 +22,7 @@ const categoriesRoute = read('src/app/api/admin/categories/route.ts');
 const promptVersionsRoute = read('src/app/api/admin/prompt-versions/route.ts');
 const agentConfigCas = read('src/lib/server/agent-config-cas.ts');
 const cacheSource = read('src/lib/bots-cache.ts');
-const importRoute = read('src/app/api/admin/sync/import/route.ts');
+assert.equal(existsSync(resolve(root,'src/app/api/admin/sync/import/route.ts')),false,'retired bulk sync import must remain closed');
 const importCozeRoute = read('src/app/api/admin/agents/import-coze/route.ts');
 const adminPage = read('src/app/admin/page.tsx');
 const marketplace = read('src/components/agent-marketplace.tsx');
@@ -109,16 +109,17 @@ assert.ok(
 );
 
 assert.match(adminPage, /function buildAgentMutationPayload[\s\S]*?expected_revision: revision/u);
-assert.match(adminPage, /handleToggleAgentActive[\s\S]{0,500}buildAgentMutationPayload/u);
-assert.match(adminPage, /handleSaveAgentSortOrders[\s\S]{0,900}buildAgentMutationPayload/u);
-assert.match(adminPage, /handleMoveAgentToCategory[\s\S]{0,700}buildAgentMutationPayload/u);
+assert.match(adminPage, /const updateAgentListField[\s\S]{0,500}buildAgentMutationPayload\(agent, changes\)/u);
+assert.match(adminPage, /handleToggleAgentActive[\s\S]{0,180}updateAgentListField\(/u);
+assert.match(adminPage, /handleSaveAgentSortOrders[\s\S]{0,900}expected_revision: snapshots\[id\]\.revision[\s\S]{0,320}agents\/reorder[\s\S]{0,150}agents: entries/u);
+assert.match(adminPage, /handleMoveAgentToCategory[\s\S]{0,700}updateAgentListField\(agent, \{ category: targetCategory \}/u);
 assert.match(adminPage, /handleRestoreAgent[\s\S]{0,700}buildAgentMutationPayload/u);
 assert.match(adminPage, /permanent=1&expected_revision=/u);
 assert.match(adminPage, /user_access: e\.target\.value/u);
 
 assert.match(marketplace, /loadAdminAgentRevisions\(auth\.token, newOrder\)/u);
 assert.match(marketplace, /agents: newOrder\.map\(\(id\) => \(\{ id, expected_revision: revisions\.get\(id\) \}\)\)/u);
-assert.match(marketplace, /expected_revision: revisions\.get\(agent\.id\), category: categoryName/u);
+assert.match(marketplace, /expected_revision: revisions\.get\(agent\.id\), category: persistedCategory/u);
 assert.doesNotMatch(marketplace, /JSON\.stringify\(\{ agentIds: newOrder \}\)/u);
 
 assert.match(chatView, /for \(const path of \["\/api\/admin\/agents", "\/api\/admin\/agents\?include_internal=1"\]\)/u);
@@ -131,14 +132,7 @@ assert.match(promptHistory, /prompt_hash\?: string/u);
 assert.match(cacheSource, /if \(sharedConfigurationEnabled\(\)\) \{[\s\S]*?cache\.clear\(\);[\s\S]*?return null;/u);
 assert.match(cacheSource, /export function setBotsCache[\s\S]*?if \(sharedConfigurationEnabled\(\)\) \{[\s\S]*?cache\.clear\(\);[\s\S]*?return;/u);
 
-assert.match(importRoute, /verifyAdminToken\(token\)/u);
-assert.match(importRoute, /payload\.role !== 'admin'/u);
-assert.match(importRoute, /sharedConfigurationEnabled\(\)[\s\S]*?hasOwnProperty\.call\(importData, 'agents'\)/u);
-assert.match(importRoute, /code: 'SHARED_AGENT_IMPORT_FORBIDDEN'[\s\S]*?status: 409/u);
-assert.ok(
-  importRoute.indexOf("code: 'SHARED_AGENT_IMPORT_FORBIDDEN'") < importRoute.indexOf('for (const tableName of SYNC_TABLES)'),
-  'shared agents import must be rejected before any table write loop',
-);
+assert.match(categoriesRoute, /if \(movedAgentIds\.length > 0\)[\s\S]*?status: 409/u);
 
 const previousSharedMode = process.env.SHARED_CONFIGURATION_ENABLED;
 try {

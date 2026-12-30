@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CAPTION_TEXT_LIMIT, isUsableClipRange, TIMELINE_CLIP_LIMIT } from "./timeline-captions";
 import {
   ShortDramaAspectRatioSchema,
   ShortDramaClientRequestIdSchema,
@@ -39,16 +40,17 @@ export const ProductionTimelineClipSchema = z
     shotId: ProductionShotIdSchema,
     assetId: ProductionAssetIdSchema,
     enabled: z.boolean().default(true),
+    captionText: z.string().max(CAPTION_TEXT_LIMIT).optional(),
     startSeconds: z.number().finite().min(0).max(3_600),
     endSeconds: z.number().finite().min(0.1).max(3_600),
   })
   .strict()
-  .refine((value) => value.endSeconds > value.startSeconds, {
-    message: "时间线片段结束时间必须晚于开始时间",
+  .refine((value) => isUsableClipRange(value.startSeconds, value.endSeconds), {
+    message: "每个时间线片段至少保留 0.1 秒",
     path: ["endSeconds"],
   });
 
-const ProductionTimelineSchema = z.array(ProductionTimelineClipSchema).max(240);
+export const ProductionTimelineSchema = z.array(ProductionTimelineClipSchema).max(TIMELINE_CLIP_LIMIT);
 
 export const ProductionJobLookupIdSchema = z
   .string()
@@ -143,6 +145,8 @@ export const AssembleProductionFinalRequestSchema = z
     action: z.literal(ProductionActionSchema.enum.assemble_final),
     clientRequestId: ShortDramaClientRequestIdSchema,
     burnSubtitles: z.boolean().optional().default(true),
+    expectedProjectRevision: z.number().int().min(1).optional(),
+    captionDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     timeline: ProductionTimelineSchema.optional(),
   })
   .strict();

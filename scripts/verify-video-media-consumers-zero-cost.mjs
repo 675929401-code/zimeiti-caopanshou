@@ -48,10 +48,11 @@ await test('actual cancel final status check cannot cancel an already generated 
   let tasks = [{ localId: 1, taskId: 'task', clientRequestId: 'key', status: 'processing', videoUrl: 'stale' }]; const calls = [], notices = [];
   const api = evaluate(cancel + '\nexports.cancelTask = cancelTask;', { ...media, tasksRef: { current: tasks }, auth: { token: 'fixture-token' }, duration: 5,
     setTasks: fn => { tasks = fn(tasks); }, toast: { info: m => notices.push(m), success: m => notices.push(m) },
-    fetch: async (url, options) => { calls.push([url, options?.method || 'GET']); if (url.startsWith('/api/video/status?')) return { json: async () => unavailable }; if (url === '/api/cash/balance') return { json: async () => ({ balance: 10 }) }; throw new Error('UNEXPECTED_MUTATION'); },
+    AbortSignal, isActiveVideoTaskStatus: state => state === 'processing', taskHeading: () => '检查',
+    fetch: async (url, options) => { calls.push([url, options?.method || 'GET']); if (url.startsWith('/api/video/status?')) return { ok: true, json: async () => unavailable }; if (url === '/api/cash/balance') return { json: async () => ({ balance: 10 }) }; throw new Error('UNEXPECTED_MUTATION'); },
     setCashBalance: () => {}, refreshHistoryFirstPage: () => {},
   });
-  await api.cancelTask(1);
+  await api.cancelTask(1, new AbortController().signal);
   assert.equal(tasks[0].status, 'completed'); assert.equal(tasks[0].videoUrl, ''); assert.equal(tasks[0].clientRequestId, 'key'); assert.equal(tasks[0].priceCharged, 3.5);
   assert.equal(calls.some(([, method]) => method === 'POST'), false); assert.ok(notices.includes(unavailable.errorMessage));
 });

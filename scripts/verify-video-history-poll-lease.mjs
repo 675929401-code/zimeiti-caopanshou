@@ -125,6 +125,14 @@ const db = {
     throw new Error(`UNEXPECTED_RPC:${name}`);
   },
   from(table) {
+    if (table === 'video_tasks') {
+      const query = {
+        select() { return query; }, eq() { return query; }, not() { return query; },
+        neq() { return query; }, or() { return query; }, order() { return query; },
+        async range() { return { data: [], error: null }; },
+      };
+      return query;
+    }
     assert.equal(table, 'users');
     let ownerId = '';
     const chain = {
@@ -137,7 +145,8 @@ const db = {
 };
 const refresh = async (_owner, params) => {
   refreshed.push(params.get('taskId'));
-  return new Response('{}');
+  // Only a terminal result should immediately release the lease.
+  return Response.json({ status: 'completed' });
 };
 const workerA = loadWorker({ db, refresh, pid: 101, instance: 'a' });
 const workerB = loadWorker({ db, refresh, pid: 202, instance: 'b' });

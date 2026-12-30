@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { attachTranscriptFollow } from "../src/components/chat/transcript-follow";
 import { frameCaptions, fitFrameCaptions, locateFrameBands } from "../src/lib/storyboard-frame-layout";
-import { storyboardNativeSize } from "../src/lib/storyboard-native-resolution";
+import { storyboardNativeLabels, storyboardNativeSize } from "../src/lib/storyboard-native-resolution";
 import { validateImageOutputContract, configuredImageDeliveryPixelSizeFor } from "../src/lib/image-output-contract";
 import { storyboardImageClosure, DatabaseImageExactlyOnceStore, type ImageExactlyOnceRecord } from "../src/lib/image-exactly-once";
 
@@ -21,6 +21,31 @@ assert.equal(validateImageOutputContract({ ...native, width: 3839 })?.code, "IMA
 assert.equal(validateImageOutputContract({ ...native, width: 1920, height: 1080 })?.code, "IMAGE_OUTPUT_RESOLUTION_MISMATCH");
 assert.equal(validateImageOutputContract({ ...hv, expectedPixelSize: "4096x2304" })?.code, "IMAGE_OUTPUT_RESOLUTION_MISMATCH");
 assert.equal(configuredImageDeliveryPixelSizeFor({}, "4K", "16:9"), "4096x2304");
+
+const g76 = { provider: model.provider, model_name: "gpt-image-2.5-sunburst", api_protocol_config: {
+  provider_contract: model.api_protocol_config.provider_contract, protocol: "images_generations",
+  provider_group_id: "76", submit_path: "/v1/images/generations",
+} };
+assert.deepEqual(storyboardNativeLabels(g76), ["4K 16:9 3840×2160"]);
+const target = storyboardNativeSize(g76, "4K", "16:9");
+for (const provider_channel of ["secure-skill:44", "secure-skill:76", undefined]) {
+  const current = { ...model, api_protocol_config: { ...g76.api_protocol_config, provider_channel } };
+  assert.equal(storyboardNativeSize(current, "4K", "16:9"), "3840x2160");
+  assert.equal(storyboardNativeSize(current, "2K", "16:9"), "2560x1440");
+}
+assert.equal(storyboardNativeSize({ ...model, api_protocol_config: { ...model.api_protocol_config, provider_group_id: "99" } }, "4K", "16:9"), undefined);
+assert.equal(target, "3840x2160");
+assert.equal(validateImageOutputContract({ ...hv, expectedPixelSize: target }), null);
+assert.equal(validateImageOutputContract({ ...hv, expectedPixelSize: target, width: 3839 })?.code, "IMAGE_OUTPUT_RESOLUTION_MISMATCH");
+assert.equal(storyboardNativeSize(g76, "4K", "9:16"), undefined);
+assert.equal(storyboardNativeSize(g76, "4K", "1:1"), undefined);
+assert.equal(storyboardNativeSize({ ...g76, model_name: "gpt-image-2.5-flare" }, "4K", "16:9"), undefined);
+for (const overrides of [
+  { provider_group_id: "44" }, { provider_group_id: undefined }, { provider_channel: "secure-skill:44" },
+  { output_pixel_size_by_resolution: { "4K": "4096x2304" } }, { submit_path: "/different" },
+  { protocol: "images_edits" }, { provider_contract: "unknown" },
+]) assert.equal(storyboardNativeSize({ ...g76, api_protocol_config: { ...g76.api_protocol_config, ...overrides } }, "4K", "16:9"), undefined);
+assert.equal(storyboardNativeSize({ ...g76, api_protocol_config: { ...g76.api_protocol_config, provider_group_id: 76 } }, "4K", "16:9"), target);
 
 const lines = ["A dog tugs on a rope as its owner braces.", "Its ears spring up.", "The rope goes slack.", "It lands in a heap."];
 const source = "16:9 2×2\n" + lines.map((line, i) => '英文栏实印文字：“Frame ' + (i + 1) + ': ' + line + '”').join("\n");

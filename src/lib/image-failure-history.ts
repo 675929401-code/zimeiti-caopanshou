@@ -249,11 +249,13 @@ export function imageTerminalFailureMessage(failure: ImageTerminalFailure) {
   if (failure.code === "IMAGE_REFERENCE_REJECTED") return "参考图未通过生成服务检查，本次未生成图片。请检查参考图后重新提交。";
   if (failure.code === "IMAGE_UPSTREAM_ACCOUNT_UNAVAILABLE") return "当前渠道没有可用账户，本次未生成图片。请更换模型或稍后重新提交。";
   if (failure.code === "IMAGE_UPSTREAM_TERMINAL_EVENT") return "生成服务已明确结束本次请求，未生成图片。请稍后重新提交。";
-  if (failure.code === "IMAGE_OUTPUT_ASPECT_RATIO_MISMATCH") {
-    return `上游返回 ${failure.actualDimensions || "未知尺寸"}，与所选 ${failure.expectedAspectRatio || "画幅"} 不一致；结果未发放且未扣费。`;
-  }
-  if (failure.code === "IMAGE_OUTPUT_RESOLUTION_MISMATCH") {
-    return `上游返回 ${failure.actualDimensions || "未知尺寸"}，未达到所选 ${failure.expectedResolution || "分辨率"}；结果未发放且未扣费。`;
+  if (failure.code === "IMAGE_OUTPUT_ASPECT_RATIO_MISMATCH" || failure.code === "IMAGE_OUTPUT_RESOLUTION_MISMATCH") {
+    // The receipt freezes the original target. Billing is reported separately from the ledger.
+    const target = failure.expectedDimensions ? `（原目标 ${failure.expectedDimensions}）` : "";
+    const reason = failure.code === "IMAGE_OUTPUT_ASPECT_RATIO_MISMATCH"
+      ? `与所选 ${failure.expectedAspectRatio || "画幅"} 不一致`
+      : `未达到所选 ${failure.expectedResolution || "分辨率"}`;
+    return `上游返回 ${failure.actualDimensions || "未知尺寸"}，${reason}${target}，结果未发放。`;
   }
   return "生成服务未接受本次请求。请检查输入或更换可用模型后重新提交。";
 }

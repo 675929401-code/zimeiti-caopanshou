@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { readImageGenerationInput } from "../src/lib/image-generation-request";
 import {
   AssembleProductionFinalRequestSchema,
   DeleteProductionTakeRequestSchema,
@@ -128,6 +129,7 @@ const sources = Object.fromEntries(await Promise.all([
   "src/app/api/short-drama/drama-script/route.ts",
   "src/lib/short-drama/general-script-storyboard-bridge.ts",
   "src/lib/short-drama/production-service.ts",
+  "src/lib/short-drama/render-timeline.ts",
   "src/lib/short-drama/production-repository.ts",
   "src/app/api/image/generate/route.ts",
   "src/app/api/drama/projects/previews/route.ts",
@@ -148,11 +150,24 @@ check("entity generation persists stable assets versions and settlements", ["per
 check("production route dispatches entity image generation", sources["src/app/api/short-drama/projects/[projectId]/production/route.ts"].includes("generateProductionEntityImage"));
 check("shot editor limits references to nine", /\.slice\(0,\s*9\)/.test(sources["src/features/film-studio-project/film-studio-shot-panel.tsx"])
   && /referenceAssetUris\.length\s*<\s*9/.test(sources["src/features/film-studio-project/film-studio-shot-panel.tsx"]));
-check("image gateway preserves nine references", /\.slice\(0,\s*9\)/.test(sources["src/app/api/image/generate/route.ts"]));
+const referenceImageUrls = Array.from({ length: 9 }, (_, i) => "https://example.com/ref-" + i + ".png");
+const imageInput = { prompt: "验证九张参考图", modelId: "fixture", referenceImageUrls };
+const imageRequest = (urls: string[]) => new Request("http://127.0.0.1/api/image/generate", {
+  method: "POST", body: JSON.stringify({ ...imageInput, referenceImageUrls: urls }),
+});
+const parsedReferences = await readImageGenerationInput(imageRequest(referenceImageUrls));
+check("image gateway preserves nine references",
+  sources["src/app/api/image/generate/route.ts"].includes("readImageGenerationInput(")
+  && JSON.stringify(parsedReferences.referenceImageUrls) === JSON.stringify(referenceImageUrls));
+await assert.rejects(() => readImageGenerationInput(imageRequest([...referenceImageUrls, "https://example.com/extra.png"])),
+  { code: "IMAGE_REFERENCE_LIMIT_EXCEEDED" });
 check("production verifies and signs owned reference assets", sources["src/lib/short-drama/production-service.ts"].includes("signAutodlH3OwnedAssetRefForUser"));
 check("TAKE deletion is soft deletion", sources["src/lib/short-drama/production-repository.ts"].includes("deleted_at: new Date().toISOString()"));
 check("shot TAKE selection is revision guarded", sources["src/lib/short-drama/production-repository.ts"].includes('.eq("revision", expectedRevision)'));
-check("timeline export performs real FFmpeg trim", sources["src/lib/short-drama/production-service.ts"].includes('action: "trim"'));
+check("timeline export trims input, bounds output frames and validates the encoded master",
+  sources["src/lib/short-drama/production-service.ts"].includes("await renderFilmTimeline(")
+  && ["await runFfmpeg(", '"-ss", String(clip.startSeconds)', "trim=end_frame=", "atrim=end_sample=", "await probeMovie(output)"]
+    .every((signal) => sources["src/lib/short-drama/render-timeline.ts"].includes(signal)));
 check("timeline is persisted in project source payload", sources["src/lib/short-drama/production-service.ts"].includes("productionTimelineUpdatedAt"));
 check("production route dispatches all TAKE and timeline actions", ["updateProductionTake", "deleteProductionTake", "saveProductionTimeline"].every((name) => sources["src/app/api/short-drama/projects/[projectId]/production/route.ts"].includes(name)));
 check("workbench exposes TAKE manager", sources["src/features/film-studio-project/film-studio-production-panel.tsx"].includes("film-takes-"));

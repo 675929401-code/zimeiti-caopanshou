@@ -26,6 +26,8 @@ import {
 
 export const dynamic = "force-dynamic";
 import { coverHistoryCutoff, isCoverRenderTrace } from "@/lib/cover-history-retention";
+import { coverCreationModes } from "@/lib/cover-creation-scenario";
+import { classifyCoverHistory } from "@/lib/server/cover-history-scenarios";
 
 const PAGE_SIZE = 20;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iu;
@@ -222,6 +224,10 @@ export async function GET(request: NextRequest) {
   const authorization = await authorizeCurrentApiUser(request);
   if (!authorization.ok) return authorization.response;
   const page = Number(request.nextUrl.searchParams.get("page") || 1);
+  const scenario = request.nextUrl.searchParams.get("scenario");
+  if (scenario !== null && !coverCreationModes.some(mode => mode === scenario)) {
+    return NextResponse.json({ error: "封面类型无效" }, { status: 400 });
+  }
   if (!Number.isSafeInteger(page) || page < 1 || page > 10000) {
     return NextResponse.json({ error: "历史页码无效" }, { status: 400 });
   }
@@ -363,11 +369,23 @@ export async function GET(request: NextRequest) {
     return byTime || right.id.localeCompare(left.id);
   });
 
+  let visibleRecords = records;
+  let visibleAttempts = activeAttempts;
+  if (scenario) {
+    try {
+      const modes = await classifyCoverHistory(userId, [...records, ...activeAttempts.map(item => item.task)]);
+      visibleRecords = records.flatMap((record, i) => modes[i] === scenario ? [{ ...record, creationScenario: modes[i] }] : []);
+      visibleAttempts = activeAttempts.filter((_, i) => modes[records.length + i] === scenario)
+        .map(item => ({ ...item, task: { ...item.task, creationScenario: scenario } }));
+    } catch {
+      return NextResponse.json({ error: "暂时无法核对封面来源，请刷新历史作品" }, { status: 503 });
+    }
+  }
   return NextResponse.json({
-    records,
+    records: visibleRecords,
     asOf,
-    activeAttempt,
-    activeAttempts,
+    activeAttempt: scenario ? visibleAttempts[0] || null : activeAttempt,
+    activeAttempts: visibleAttempts,
     activeAttemptReady: attemptReconciliationReady && !attemptsLoaded.error,
     ...(reconciled.error ? {
       attemptState: {

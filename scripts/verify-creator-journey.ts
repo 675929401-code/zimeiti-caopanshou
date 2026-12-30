@@ -1,0 +1,82 @@
+import {analyse,reviewNumbers} from '@/lib/business-ip/creator-metrics';
+import assert from 'node:assert/strict';
+import type {Message} from '@/types/coze';
+import {readyAnswer,usableCreator,sourceTurn,publishingFields,combinedPost,PUBLISH_AGENT,PUBLISH_TASK} from '@/lib/business-ip/creator';
+import {validSelection,prepareCreatorTurn} from '@/lib/server/creator-turn';
+import {creatorAdvice} from '@/lib/server/creator-advice';
+import {readFileSync} from 'node:fs';
+import {BIP_STEPS} from '@/lib/business-ip/catalog';
+import {applicableMethods} from '@/lib/server/creator-advice';
+async function run(){
+ const common='给一条周末能拍的题';
+ const domains=['家里养猫','遛狗','家有孩子','厨房收纳','摄影','背单词'];
+ for(const d of domains){
+  assert.equal(applicableMethods(d).length,1);
+  assert.equal(applicableMethods(d+' '+common).length,1);
+ }
+ assert.deepEqual(applicableMethods(common),[]);
+ assert.equal(applicableMethods('养猫、养狗、学习').length,2);
+ for(const {id} of BIP_STEPS)assert(creatorAdvice(id,'养猫').length>80);
+ assert(!creatorAdvice(BIP_STEPS[5].id,'养猫').includes('DY001'));
+ assert(creatorAdvice(BIP_STEPS[1].id,'养猫').includes('DY001'));
+ assert(!creatorAdvice(BIP_STEPS[1].id,'养猫').includes('DY030'));
+ assert(creatorAdvice(BIP_STEPS[6].id,'播放 2,000，转发 40').includes('20 次'));
+ const clientSource=readFileSync('src/components/chat-view.tsx','utf8');
+ const llm=readFileSync('src/app/api/llm/route.ts','utf8');
+ const prepare=readFileSync('src/lib/server/llm-standard-request-preparation.ts','utf8');
+ assert(llm.includes('shouldAutoEnableRuntimeWebSearch(messageText')&&prepare.includes('return shouldAutoEnableWebSearch(text)'));
+ assert(llm.includes('CATEGORY_ACCESS_DENIED')&&llm.indexOf('CATEGORY_ACCESS_DENIED')<llm.indexOf('await prepareCreatorTurn('));
+ assert(clientSource.includes('a.id!==PUBLISH_AGENT||!usableCreator(a)'));
+ const chat=readFileSync('src/components/chat/message-item.tsx','utf8');
+ assert(chat.includes('<StreamingContentWrapper text={replyText}')&&chat.includes('const replyText = errorOffset')&&chat.includes('visibleText.slice(0, errorOffset)'));
+ const cami=readFileSync('src/app/admin/cami-tab.tsx','utf8');
+ assert(cami.includes('不追加智能体权限')&&cami.includes('套餐权限快照'));
+ assert(readFileSync('src/lib/business-ip/prompts.ts','utf8').includes('给下一步用的资料：当前业务、确认事实与来源'));
+ console.log('OK: creator guidance, role isolation, six lanes, member gate, current web, content, handoff and package checks');
+
+ const metric=analyse('播放 2,000，转发 40，完播率 21%，5秒完播率 62%，平均播放时长 15秒，片长 30秒');
+ assert.deepEqual(metric.out,[['平均观看占比','50%'],['每千播转发','20 次'],['原表完播率','21%']]);
+ assert.equal(metric.x.五秒,62);
+ assert.equal(analyse('播放量\n1.2万').x.播放,12000);
+ assert.equal(analyse('播放量 12,000').x.播放,12000);
+ assert.equal(analyse('播放量 12,000,000').x.播放,12000000);
+ assert.equal(analyse('刚发20分钟，80 播，转发2').x.播放,80);
+ assert.equal(analyse('播放量 0，评论 1').out.length,0);
+ assert.equal(analyse('播放量 --').x.播放,undefined);
+ assert.equal(analyse('完播率12.5').x.完播,undefined);
+ assert.equal(analyse('播放量 3 播放量 9').x.播放,undefined);
+ assert.equal(analyse('片长 1分15秒').x.片长,75);
+ assert.equal(analyse('完播率101%').x.完播,undefined);
+ assert.equal(analyse('播放 -1').x.播放,undefined);
+ assert.equal(analyse('播放 100，评论 0').x.评论,0);
+ assert.match(reviewNumbers('本条：播放300\n同条件样本1：播放100\n同条件样本2：播放200').at(-1)!,/中位数 150/);
+ assert.equal(reviewNumbers('截图1：播放300\n截图2：播放310').length,2);
+ console.log('OK: 16 checks for units, zeroes, unknown, conflicts, snapshots, comparison');
+ assert.equal(analyse('刚发 20 分钟，80 播放，2 转发。').x.转发,2);
+ assert.equal(analyse('播放 2000 转发 40').x.播放,2000);
+ assert.equal(publishingFields('相关话题：\n#猫咪 #生活')[0]?.text,'#猫咪 #生活');
+ const mid='137fb2e1-597b-435a-8766-c2875c10cc04', uid='owner', cid='work';
+ const answer={id:mid,role:'assistant',content:'乙稿，只知道猫在窗边睡了。'} as Message;
+ const source={...answer,user_id:uid,conversation_id:cid,agent_id:'writer',created_at:new Date().toISOString()};
+ assert(usableCreator({id:PUBLISH_AGENT,is_active:true,user_access:'available'}));
+ assert(!usableCreator({id:PUBLISH_AGENT,is_active:false}));
+ assert(!usableCreator({id:PUBLISH_AGENT,is_active:true,user_access:'hidden'}));
+ assert(!usableCreator({id:'another',is_active:true}));
+ assert(readyAnswer(answer));
+ for(const dirty of [{role:'user'},{isStreaming:true},{id:'unsaved'},{error:'x'},{content:'[已终止]'}])assert(!readyAnswer({...answer,...dirty} as Message));
+ for(const invalid of [{user_id:'b'},{conversation_id:'c'},{id:'a'},{role:'user'},{created_at:'1999-02-02'},{content:'发送失败'}]){
+   assert(!validSelection({...source,...invalid},uid,cid,mid,'2022-01-01'));
+ }
+ const query={from(){return this},select(){return this},eq(){return this},gt(){return this},maybeSingle(){return {data:source,error:null}}};
+ const history=[{role:'assistant',content:'甲稿'},{role:'user',content:sourceTurn(answer,PUBLISH_TASK)}];
+ const prepared=await prepareCreatorTurn(query as never,PUBLISH_AGENT,uid,cid,history);
+ assert(prepared&&prepared.history.length===1);assert(!JSON.stringify(prepared.history).includes('甲稿'));assert(JSON.stringify(prepared.history).includes('乙稿'));
+ assert.equal(await prepareCreatorTurn(query as never,PUBLISH_AGENT,'another',cid,history),null);
+ assert.equal(await prepareCreatorTurn(query as never,PUBLISH_AGENT,uid,'another',history),null);
+ assert.equal(history.length,2);
+ const parsed=publishingFields('**发布标题：** 窗边那一觉\n作品描述：换了个位置\n封面大字：它睡了\n搜索问法：猫窝放在哪\n相关话题：#养猫 #猫窝\n选帧建议：猫睡觉\n无字底图提示词：竖幅\n叠字位置：左上\n备选标题：窗边');
+ assert.equal(parsed.length,9);assert.equal(combinedPost(parsed),'窗边那一觉\n换了个位置\n#养猫 #猫窝');
+ assert.equal(creatorAdvice('unknown',''),'');assert(creatorAdvice(PUBLISH_AGENT,'').includes('选帧建议'));
+ console.log('OK: selection, access filter, 6 invalid sources, 2 versions, signed-in scope, 9 fields, post copy');
+}
+void run();

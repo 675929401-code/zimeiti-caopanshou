@@ -1,11 +1,11 @@
 "use client";
 
+import { observeWorkspaceUpdates } from "@/lib/workspace-updates";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { observeWorkspaceMenu } from "./observe-workspace-menu";
 import { workspaceHref } from "./workspace-route";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/contexts/app-context";
-import { useLocalIdList } from "@/hooks/use-local-id-list";
 import { useMemberPermissions } from "./member-permission-boundary";
 import { applicationLinks, type AppLink } from "./application-links";
 export type { AppLink } from "./application-links";
@@ -58,6 +58,7 @@ export function usePublishedMenu(enabled: boolean, slot: NavigationSlot) {
     if (!enabled || !token || status !== "ready") return;
     return observeWorkspaceMenu({
       surface: "square",
+      watch: read => observeWorkspaceUpdates("menu", read),
       credential: () => token,
       initial: revision > 0 || !slot.current || Date.now() - slot.current.checkedAt > 30_000,
       publish: data => setResponse(publishMenu(slot, data && {
@@ -76,12 +77,6 @@ export function useSquare(enabled: boolean, chat: boolean) {
   const { navigationMenu: slot, status, snapshot } = useMemberPermissions();
   const { user } = state.auth;
   const owner = enabled ? user?.id : undefined;
-  const { ids: recentIds, update: remember } = useLocalIdList("square.recent.v1", enabled && user ? user.id : "");
-  const activeAgent = enabled && chat
-    ? state.conversations.find(c => c.id === state.activeConversationId)?.agentId : undefined;
-  useEffect(() => {
-    if (activeAgent) remember(ids => [activeAgent, ...ids.filter(id => id !== activeAgent)].slice(0, 20));
-  }, [activeAgent, remember, state.activeConversationId]);
   const { menu, failed, reload } = usePublishedMenu(enabled, slot);
 
   const [extra, setExtra] = useState<{ slot: typeof slot; links: AppLink[] }>();
@@ -130,7 +125,7 @@ export function useSquare(enabled: boolean, chat: boolean) {
   }, [enabled]);
   const historyAuto = !chat || narrow;
   return enabled ? { historyAuto, favoritesRequested, showFavorites, expanded: !chat, chat, items, menu, go, panel, setPanel, setShortcuts,
-    failed, reload, recentIds,
+    failed, reload,
     directory: items.flatMap(item => [item, ...(item.children || [])]) } : undefined;
 }
 export type Square = NonNullable<ReturnType<typeof useSquare>>;

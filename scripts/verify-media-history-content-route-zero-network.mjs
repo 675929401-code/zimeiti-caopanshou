@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import * as storageRead from '../src/lib/media-storage-read-status.ts';
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
@@ -62,6 +63,7 @@ const db = { from(table) {
   return query;
 } };
 const mocks = {
+  '@/lib/media-storage-read-status': storageRead,
   'next/server': { NextResponse: TestNextResponse },
   '@/lib/current-api-user': { authorizeCurrentApiUser: async () => currentUser
     ? { ok: true, user: { userId: currentUser } }
@@ -126,6 +128,15 @@ assert.equal(provider.status, 200);
 assert.equal(await provider.text(), 'provider-fixture');
 assert.equal(provider.headers.get('content-disposition'), 'attachment; filename="generated-image"');
 assert.deepEqual(JSON.parse(JSON.stringify(providerReads)), [{ recordId: 'provider-a', userId: userA }]);
+const originalRead = mocks['@/storage/object'].storageManager.read;
+mocks['@/storage/object'].storageManager.read = async () => { throw new Error('COS_ACCOUNT_IN_ARREARS'); };
+const paused = await request('assetId=' + assetUuid);
+assert.equal(paused.status, 503);
+assert.equal(await storageRead.storageReadNotice(paused), storageRead.STORAGE_PAUSED);
+mocks['@/storage/object'].storageManager.read = async () => { throw new Error('451 unrelated'); };
+assert.equal((await request('assetId=' + assetUuid)).headers.get('x-media-fallback'), 'source-unavailable');
+mocks['@/storage/object'].storageManager.read = originalRead;
+assert.equal((await request('assetId=' + assetUuid)).status, 200);
 currentUser = null;
 const beforeUnauthorized = queries.length;
 assert.equal((await request('id=gallery&index=0')).status, 401);

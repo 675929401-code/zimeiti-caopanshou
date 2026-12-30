@@ -286,13 +286,13 @@ export async function pollSuanlichengVideo(
       signal: AbortSignal.timeout(30_000),
     });
   } catch {
-    return { taskId, status: "processing", progress: null, error: "算力橙状态查询暂时不可达，正在重试" };
+    return { taskId, status: "processing", progress: null, queryHttpStatus: 0, error: "算力橙状态查询暂时不可达，正在重试" };
   }
 
   const data = await readJson(response);
   if (!response.ok) {
     // A failed query does not establish a failed paid generation. Keep the same task.
-    return { taskId, status: "processing", progress: null, error: "算力橙状态查询暂不可用，正在确认原任务" };
+    return { taskId, status: "processing", progress: null, queryHttpStatus: response.status, error: "算力橙状态查询暂不可用，正在确认原任务" };
   }
 
   const status = normalizeStatus(data.status || getByPath(data, "data.status"));

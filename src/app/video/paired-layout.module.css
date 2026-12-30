@@ -44,6 +44,53 @@
   box-shadow: none;
 }
 
+.creator [data-video-model-list="creator"] .modelRow > span {
+  align-items: center;
+}
+.creator [data-video-model-list="creator"] .modelRow > span > span:last-child {
+  display: grid;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.creator .modelRow :global(.line-clamp-2) {
+  font-size: 14px;
+  line-height: 19px;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.catalogTools {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.catalogTools :is(select, button) {
+  min-height: 30px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: inherit;
+  padding-inline: 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.catalogTools select { flex: 1; min-width: 0; }
+.catalogTools button { display: inline-flex; align-items: center; }
+.catalogTools :is(select, button):is(:hover, :focus-visible, [aria-expanded="true"]) {
+  color: var(--primary);
+  border-color: var(--primary);
+}
+.catalogNote, .catalogIssues {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.catalogIssues > div { padding: 12px 4px; border-bottom: 1px solid var(--border); }
+.catalogIssues strong { display: block; overflow-wrap: anywhere; color: var(--foreground); font-size: 13px; }
+.catalogIssues button { color: var(--primary); padding-block: 4px; }
+
 .creator [data-video-model-list="creator"] .modelRow[aria-pressed="true"] {
   --video-model-tint: color-mix(in srgb, var(--primary) 15%, transparent);
 }

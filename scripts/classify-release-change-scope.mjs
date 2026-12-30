@@ -639,7 +639,17 @@ function main() {
   }
 }
 
-try {
+// Local estimates use the native rules, without issuing a trusted Git-range receipt.
+export function previewManagedScope(policy, changes) {
+  assertPolicy(policy);
+  const result = classifyChanges(policy, { kind: "fixture", trustedBase: false, changes }, false);
+  return { classification: result.classification, failClosed: result.failClosed,
+    reasons: uniqueSorted(result.reasons.map(item => item.code)),
+    validations: uniqueSorted([...policy.requiredValidations.all, ...policy.requiredValidations[result.classification]]),
+    browserAcceptance: result.browserAcceptance, authoritative: false };
+}
+
+if (import.meta.main !== false) try {
   main();
 } catch (error) {
   const code = error instanceof Error ? error.message : "UNKNOWN_ERROR";

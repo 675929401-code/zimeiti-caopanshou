@@ -6,9 +6,6 @@ import { chromium } from "playwright";
 
 const require = createRequire(import.meta.url);
 const root = process.cwd();
-const output = path.resolve(".codex-evidence/media-history-page-preview-contract-20260929");
-fs.mkdirSync(output, { recursive: true });
-
 function packagePath(name) {
   const packageRoot = path.join(root, "node_modules/.pnpm");
   const entry = fs.readdirSync(packageRoot).find((value) => value.startsWith(`${name}@`));
@@ -17,16 +14,16 @@ function packagePath(name) {
 }
 
 const { build } = require(packagePath("esbuild"));
-const pageSource = fs.readFileSync(path.join(root, "src/app/media-history/page.tsx"), "utf8");
+const pageSource = fs.readFileSync(path.join(root, "src/components/media-history-workspace.tsx"), "utf8");
 const previewStart = pageSource.indexOf("function LazyMediaPreview(");
-const previewEnd = pageSource.indexOf("\nexport default function MediaHistoryPage", previewStart);
+const previewEnd = pageSource.indexOf("\nexport interface MediaHistoryWorkspaceProps", previewStart);
 assert.ok(previewStart >= 0 && previewEnd > previewStart, "must extract the actual LazyMediaPreview source");
 const lazyMediaPreviewSource = pageSource.slice(previewStart, previewEnd);
 
 const fixtureSource = `
   import React, { useEffect, useRef, useState } from "react";
   import { createRoot } from "react-dom/client";
-  import { MediaHistoryVideoPreview } from "./src/components/media-history-video-preview";
+  import { MediaHistoryImageResource } from "./src/lib/media-history-image-resource";
 
   type MediaStatus = "queued" | "processing" | "completed" | "failed" | "cancelled";
   interface MediaHistoryItem {
@@ -50,6 +47,7 @@ const fixtureSource = `
   ${lazyMediaPreviewSource}
 
   const token = "fixture-account-token";
+  const imageResource = new MediaHistoryImageResource("fixture", token);
   const items: Array<{ wrapper: string; item: MediaHistoryItem }> = [
     { wrapper: "completed-image", item: { id: "image:visible", kind: "image", title: "完成图片", status: "completed", previewPath: "/api/media-history/content?id=visible", thumbnailPath: "" } },
     { wrapper: "completed-video", item: { id: "video:visible", kind: "video", title: "完成视频", status: "completed", previewPath: "/api/video/storage/visible-video", thumbnailPath: "/api/video/thumbnail/visible-video" } },
@@ -64,7 +62,7 @@ const fixtureSource = `
         key={item.id}
         data-fixture={wrapper}
         className={index === items.length - 1 ? "offscreen" : "onscreen"}
-      ><LazyMediaPreview item={item} token={token} /></section>)}
+      ><LazyMediaPreview item={item} token={token} imageResource={imageResource} onOpen={() => {}} /></section>)}
     </main>;
   }
 
@@ -87,7 +85,7 @@ const transparentPng = Buffer.from(
 const origin = "http://media-history-page.test";
 const requests = [];
 const pageErrors = [];
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, channel: process.platform === "win32" ? "msedge" : undefined });
 
 try {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
@@ -138,7 +136,6 @@ try {
   assert.ok(requests.every((request) => request.method === "GET"));
   assert.ok(requests.every((request) => request.authorization === "Bearer fixture-account-token"));
 
-  await page.screenshot({ path: path.join(output, "lazy-previews.png"), fullPage: true });
   const report = {
     ok: true,
     mode: "actual LazyMediaPreview source bundled into an isolated browser; all HTTP responses are fixtures",
@@ -155,7 +152,6 @@ try {
     databaseWrites: 0,
     paidRequests: 0,
   };
-  fs.writeFileSync(path.join(output, "report.json"), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 } finally {
   await browser.close();

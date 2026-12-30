@@ -67,6 +67,7 @@ export type CoverGenerationTask = {
   prompt: string;
   source: "生成";
   imageOrigin?: "original" | "generated";
+  creationScenario?: import("./cover-creation-scenario").CoverCreationScenario;
   briefText?: string;
   createdAt: string;
   taskNo: number;
@@ -245,6 +246,8 @@ function persistedCoverTask(value: unknown): CoverGenerationTask | undefined {
     subtitle: row.subtitle,
     prompt: row.prompt,
     ...(row.imageOrigin === "original" || row.imageOrigin === "generated" ? { imageOrigin: row.imageOrigin } : {}),
+    ...(row.creationScenario && ["script", "product", "reference", "background"].includes(row.creationScenario)
+      ? { creationScenario: row.creationScenario } : {}),
     source: "生成",
     createdAt: row.createdAt,
     taskNo: Number(row.taskNo),
@@ -503,8 +506,9 @@ export function sortCoverHistoryLatestFirst(records: CoverGenerationTask[]) {
   });
 }
 
-export async function fetchCoverAccountHistory(token: string, page = 1, signal?: AbortSignal, fetcher: typeof fetch = fetch, asOf?: string) {
+export async function fetchCoverAccountHistory(token: string, page = 1, signal?: AbortSignal, fetcher: typeof fetch = fetch, asOf?: string, scenario?: import("./cover-creation-scenario").CoverCreationScenario) {
   const query = new URLSearchParams({ page: String(page) });
+  if (scenario) query.set("scenario", scenario);
   if (asOf && page > 1) query.set("asOf", asOf);
   const response = await fetcher(`/api/cover/history?${query}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal });
   const data = await response.json().catch(() => ({}));

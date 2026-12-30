@@ -30,6 +30,15 @@ assert.ok(intake);
 assert.deepEqual(intake.missingFields, []);
 assert.equal(intake.input.aspect_ratio, "9:16");
 assert.equal(intake.input.dog_breed, "金毛");
+assert.equal(intake.input.cat_breed, undefined);
+const paired = parseStoryboardDirectorIntake(card + "\n猫咪品种：布偶猫");
+assert.equal(paired?.input.cat_breed, "布偶猫");
+assert.equal(paired?.input.dog_breed, "金毛");
+assert.equal(paired?.input.special_notes, intake.input.special_notes);
+assert.equal(paired?.fieldSources.cat_breed, "submitted");
+assert.deepEqual(paired?.missingFields, []);
+assert.deepEqual(parseStoryboardDirectorIntake(card + "\ncat_breed: 布偶猫")?.input, paired?.input);
+assert.ok(parseStoryboardDirectorIntake(card + "\ncat_breed: 布偶猫\n猫咪品种：暹罗猫")?.missingFields.includes("duplicate:cat_breed"));
 assert.equal(intake.input.owner_gender, "男主人");
 assert.equal(intake.input.special_notes, "蓝色衬衫、米白裤、白鞋。\n项圈：红色；每段服装完全一致。");
 assert.equal(intake.input.visual_asset_mode, "普通模式");
@@ -84,6 +93,12 @@ const detail = (pkg: unknown, withInput = true) => ({
   ...(withInput ? { expected_input: intake.input } : {}),
 });
 assert.deepEqual(validateStoryboardDirectorPackage(fixture, intake.input, { stage: "planning" }), []);
+assert.ok(paired);
+const pairedPackage = { ...fixture, input: paired.input };
+assert.deepEqual(validateStoryboardDirectorPackage(pairedPackage, paired.input, { stage: "planning" }), []);
+assert.ok(validateStoryboardDirectorPackage(pairedPackage, intake.input, { stage: "planning" }).includes("input_cat_breed_mismatch"));
+assert.ok(validateStoryboardDirectorPackage(fixture, paired.input, { stage: "planning" }).includes("input_cat_breed_mismatch"));
+assert.equal(parseStoryboardDirectorPackage(JSON.stringify(pairedPackage))?.input.cat_breed, "布偶猫");
 assert.ok(parseStoryboardCanvasImport(detail(fixture))?.intakeVerified);
 assert.equal(parseStoryboardCanvasImport(detail(fixture, false)), null);
 assert.equal(parseStoryboardCanvasImport(detail(fixture, false), { allowLegacyUnverified: true }), null,

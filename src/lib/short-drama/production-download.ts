@@ -4,8 +4,7 @@ import type { ShortDramaAuthorizationContext } from "./permissions";
 import { ShortDramaProjectRepository } from "./repository";
 import { ShortDramaProductionError, ShortDramaProductionRepository } from "./production-repository";
 
-const MAX_DOWNLOAD_BYTES = 128 * 1024 * 1024;
-const MAX_SUBTITLE_BYTES = 1024 * 1024;
+import { MAX_DOWNLOAD_BYTES, MAX_SUBTITLE_BYTES } from "./film-delivery-limits";
 const STORAGE_READ_TIMEOUT_MS = 45_000;
 
 export interface OwnedFilmDownload {

@@ -391,6 +391,47 @@ export async function createPlatformConfigurationCandidate(
   });
 }
 
+// Compare the effective keys in server memory. Different reference names and
+// deployment IDs can otherwise look independent while sharing one relay key.
+export async function assertDedicatedVideoCredentials(
+  targets: Array<{ id: string; key: string }>,
+  client?: ReturnType<typeof getSupabaseAdminClient>,
+) {
+  if (!targets.length) return;
+  const db = client ?? getSupabaseAdminClient();
+  const unavailable = () => new PlatformConfigurationError("VIDEO_KEY_CHECK_UNAVAILABLE", "暂时无法核对视频密钥归属，请刷新后重试。");
+  const conflict = () => new PlatformConfigurationError("VIDEO_KEY_ALREADY_BOUND", "每个视频型号需要独立密钥。请在对应分组创建新密钥后再保存。");
+  const effective = (value: string) => {
+    try {
+      const key = resolveProviderSecret(value.trim()).trim();
+      if (key) return key;
+    } catch { /* No raw provider error or key may leave this check. */ }
+    throw unavailable();
+  };
+  const owners = new Set<string>();
+  const current = new Map<string, string>();
+  for (let offset = 0; ; offset += 250) {
+    const { data, error } = await db.from("video_models")
+      .select("id,api_key,provider").eq("is_active", true).order("id").range(offset, offset + 249);
+    if (error || !Array.isArray(data)) throw unavailable();
+    for (const row of data) {
+      if (!row.api_key || row.provider === "retired_configuration" || row.id.startsWith("ad17cafe-")) continue;
+      const key = effective(row.api_key);
+      current.set(row.id, key);
+      owners.add(key);
+    }
+    if (data.length < 250) break;
+  }
+  const pending = new Set<string>();
+  for (const target of targets) {
+    const key = effective(target.key);
+    // A price-only edit must remain possible while old shared keys are split.
+    if (current.get(target.id) === key) continue;
+    if (owners.has(key) || pending.has(key)) throw conflict();
+    pending.add(key);
+  }
+}
+
 /** Candidate plus pending credentials are written by one database transaction only. */
 export async function stagePlatformModelCandidateWithCredentials(input: {
   actorId: string; requestId: string; requestPayload: Row; snapshot: ModelPoolSnapshot;
@@ -409,6 +450,9 @@ export async function stagePlatformModelCandidateWithCredentials(input: {
   if (input.expectedBase && (!current || String(current.id) !== input.expectedBase.releaseId || String(current.snapshot_sha256) !== input.expectedBase.snapshotSha256)) {
     throw new PlatformConfigurationError("PLATFORM_CONFIGURATION_CURRENT_CHANGED", "模型池基础版本已变化，请重新创建候选");
   }
+  await assertDedicatedVideoCredentials(input.credentialChanges
+    .filter(change => change.model_key.startsWith("video_models:"))
+    .map(change => ({ id: change.model_key.slice("video_models:".length), key: change.secret_value })));
   let staged;
   try { staged = await getSupabaseAdminClient().rpc("stage_model_pool_candidate_with_credentials_atomic", {
     p_actor_id: actorId, p_request_id: input.requestId, p_request_payload: input.requestPayload,

@@ -86,8 +86,12 @@ async function main() {
   assert.deepEqual(requests.at(-1)?.body, {model: "minimax-h3", prompt: base.prompt, duration: 15, ratio: "16:9", resolution: "720p"});
   await submitVideoTask(config, {...base, imageUrl: image});
   assert.deepEqual(requests.at(-1)?.body?.image_urls, [image]);
-  await submitVideoTask(config, {...base, imageUrls: Array.from({length:9}, (_,i) => image+i),
-    audioUrls: Array.from({length:3}, (_,i) => audio+i), sourceVideoUrl: video});
+  const twelve = {...base, imageUrls: Array.from({length:9}, (_,i) => image+i),
+    audioUrls: Array.from({length:3}, (_,i) => audio+i)};
+  const beforeLimit = requests.length;
+  await assert.rejects(() => submitVideoTask(config, {...twelve, sourceVideoUrl: video}), /参考素材总数最多 12 个/);
+  assert.equal(requests.length, beforeLimit, "13 references must be rejected before dispatch");
+  await submitVideoTask(config, twelve);
   assert.equal((requests.at(-1)?.body?.image_urls as string[]).length, 9);
   assert.equal((requests.at(-1)?.body?.audio_urls as string[]).length, 3);
   for (const lost of ["lost", "malformed", {request_id: "trace"}, {task_id: "../other"}]) {

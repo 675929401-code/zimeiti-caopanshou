@@ -8,7 +8,7 @@ type ImageChoice = ImageModelIdentity & {
   id: string; available: boolean; generationReady: boolean; priceReady: boolean;
   aspectRatios?: readonly string[]; minReferenceImages?: number; requiresImage?: boolean;
 };
-type VideoChoice = StoryboardVideoSelectionModel & { id: string; supportsPrompt: boolean };
+type VideoChoice = StoryboardVideoSelectionModel & { id: string; supportsPrompt: boolean; displayName?: string; name?: string; variantLabel?: string; directoryWarning?: string };
 
 const voiceLabel = /^(?:原文旁白|旁白文案|(?:后期|画外)?旁白|画外音|后期配音|解说词|VO|voice[- ]?over)(?:[（(](?:后期|后期配音|另配|后期另配)[）)])?\s*[:：]\s*(.+)$/iu;
 const postOnly = /^(?:旁白[（(](?:后期|后期配音|另配)[）)]|旁白后期配|(?:旁白|配音|画外音)(?:由)?后期(?:另配|配音|添加|录制|制作|配制|加入|处理)|后期(?:另配|添加|加入|录制)?(?:旁白|配音|画外音)|旁白另配)$/u;
@@ -87,6 +87,15 @@ export function matchStoryboardImport<I extends ImageChoice, V extends VideoChoi
   };
   const image = images.find(m => m.id === current.imageModelId && fitsImage(m)) || images.find(fitsImage);
   const fitsVideo = (model: V) => matchesStoryboardVideo(model, ratio, duration);
-  const video = videos.find(m => m.id === current.videoModelId && fitsVideo(m)) || videos.find(fitsVideo);
+  // Only the original, verified intake can constrain a family. Never infer it from the output text.
+  const profile = plan.intakeVerified ? plan.originalInput?.video_model_profile?.trim() || "" : "";
+  const family = /^Grok\b/i.test(profile) ? /grok/i
+    : /^MiniMax\s*H3/i.test(profile) ? /minimax[\s-]*h3/i
+    : /^Omni/i.test(profile) ? /omni.*flash|flash.*omni/i : null;
+  const compatible = videos.filter(m => !m.directoryWarning && fitsVideo(m)
+    && (!family || family.test(m.displayName || m.name || "")));
+  const video = compatible.find(m => m.id === current.videoModelId)
+    || (family && compatible.find(m => m.variantLabel === "A" && !/preview/i.test(m.displayName || m.name || "")))
+    || compatible[0];
   return { image, video, ratio, imageRatio, duration, maxRefs, maxCast };
 }

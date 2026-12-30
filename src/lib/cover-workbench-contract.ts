@@ -168,7 +168,11 @@ export const CoverVisualObservationSchema = z.object({
 });
 export type CoverVisualObservation = z.infer<typeof CoverVisualObservationSchema>;
 const analysisFields = ["topic", "primaryTitle", "secondaryTitle", "visualBrief.subject", "visualBrief.action", "visualBrief.scene", "visualBrief.emotion"] as const;
-const evidenceBase = { id: nonempty(100), quote: nonempty(2000), fields: z.array(z.enum(analysisFields)).min(1).max(7) };
+// A provider may additionally label the conclusions that already cite this
+// evidence. These labels never substitute for a title or visual description.
+const breakdownEvidenceFields = ["contentBreakdown.summary", "contentBreakdown.keyPoints", "contentBreakdown.logic", "contentBreakdown.coverFocus"] as const;
+const evidenceFields = [...analysisFields, ...breakdownEvidenceFields] as const;
+const evidenceBase = { id: nonempty(100), quote: nonempty(2000), fields: z.array(z.enum(evidenceFields)).min(1).max(evidenceFields.length) };
 const EvidenceSchema = z.discriminatedUnion("source", [
   z.object({ ...evidenceBase, source: z.literal("text") }).strict(),
   z.object({ ...evidenceBase, source: z.literal("manual_title") }).strict(),
@@ -206,6 +210,17 @@ export const CoverContentAnalysisSchema = z.object({
 }).strict().superRefine((value, ctx) => {
   if (value.status === "ready" && (!value.topic.trim() || !value.primaryTitle.trim() || !value.titleCandidates.length || !value.visualBrief.subject.trim() || value.missingInformation.length)) ctx.addIssue({ code: "custom", message: "就绪计划缺少主题、标题或画面主体" });
   if (value.status === "needs_input" && value.missingInformation.length !== 1) ctx.addIssue({ code: "custom", message: "材料不足时需要一个明确问题" });
+  const breakdown = value.contentBreakdown;
+  for (const [index, evidence] of value.evidence.entries()) {
+    for (const [fieldIndex, field] of evidence.fields.entries()) {
+      if (!field.startsWith("contentBreakdown.")) continue;
+      const key = field.slice("contentBreakdown.".length) as keyof NonNullable<typeof breakdown>;
+      const cited = breakdown && (key === "keyPoints"
+        ? breakdown.keyPoints.some(point => point.evidenceRefs.includes(evidence.id))
+        : breakdown[key].evidenceRefs.includes(evidence.id));
+      if (!cited) ctx.addIssue({ code: "custom", path: ["evidence", index, "fields", fieldIndex], message: "拆解依据必须由对应结论引用" });
+    }
+  }
 });
 export type CoverContentAnalysis = z.infer<typeof CoverContentAnalysisSchema>;
 const commercialMarkers = ["全网最低", "医用级", "根治", "包治", "永久有效", "绝对安全", "零风险", "稳赚", "保证销量", "销量第一"];

@@ -1,3 +1,4 @@
+import { memberDirectoryResponse } from "@/lib/server/member-directory-response";
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeToken, getTokenFromHeaders } from "@/lib/auth";
 import { marketplaceNavigationForMember } from "@/lib/marketplace-navigation-version";
@@ -25,16 +26,16 @@ export async function GET(request: NextRequest) {
     // Workbenches, including direct visits to publishing, share one authenticated projection.
     if (request.nextUrl.searchParams.get("surface") === "rail") {
       const allowed = new Set(permissions.featureNavigationKeys);
-      return NextResponse.json({
+      return memberDirectoryResponse(request, {
         userId: authorization.actor.userId,
         revision: published.revision,
         entries: marketplaceNavigationForMember(published.entries).filter(entry => allowed.has(entry.featureKey)),
-      }, { headers });
+      });
     }
-    return NextResponse.json({
+    return memberDirectoryResponse(request, {
       revision: published.revision,
       entries: marketplaceNavigationForMember(published.entries),
-    }, { headers });
+    });
   } catch {
     return NextResponse.json({ code: "NAVIGATION_STATE_UNAVAILABLE" }, { status: 503, headers });
   }

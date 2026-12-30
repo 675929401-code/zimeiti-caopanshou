@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import sharp from 'sharp';
+import { storageReadNotice } from '../src/lib/media-storage-read-status.ts';
 import * as zod from 'zod';
 assert.equal(process.version, 'v24.19.0');
 const compile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -12,6 +13,7 @@ const fetched = [];
 let responseFactory = () => new Response(png, { headers: { 'content-type': 'image/png' } }), checks = 0;
 const module = { exports: {} };
 runInNewContext(compile(readFileSync('src/lib/generated-image-download.ts', 'utf8')), { module, exports: module.exports,
+  require: name => { assert.equal(name, './media-storage-read-status'); return { storageReadNotice }; },
   Blob, Uint8Array, AbortSignal, AbortController, Set, Error, fetch: async (url, options) => { fetched.push({ url, options }); return responseFactory(options); } });
 const helper = module.exports;
 const check = condition => { assert.ok(condition); checks++; };

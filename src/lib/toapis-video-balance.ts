@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { TOAPIS_VIDEO_ENDPOINT } from './toapis-video-contract';
+import { isToApisVideoEndpoint } from './toapis-video-contract';
 
 type Channel = {
   protocol_type?: unknown;
@@ -12,9 +12,9 @@ const pending = new Map<string, Promise<[number | null,number | null]>>();
 
 // An unlimited API key does not imply an unlimited user account.
 // These two read-only endpoints both report remain_balance in USD.
-async function readLimit(key: string, path: 'user/balance' | 'balance'): Promise<number | null> {
+async function readLimit(origin: string, key: string, path: 'user/balance' | 'balance'): Promise<number | null> {
   try {
-    const response = await fetch('https://toapis.com/v1/' + path, {
+    const response = await fetch(origin + '/v1/' + path, {
       method: 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(3500),
       headers: { Authorization: 'Bearer ' + key },
     });
@@ -32,16 +32,17 @@ async function readLimit(key: string, path: 'user/balance' | 'balance'): Promise
 }
 
 export async function toApisVideoFundingStatus(config: Channel, costYuan: unknown): Promise<'sufficient'|'insufficient'|'unknown'> {
-  if (config.protocol_type !== 'toapis_video' || config.api_endpoint !== TOAPIS_VIDEO_ENDPOINT
+  if (config.protocol_type !== 'toapis_video' || !isToApisVideoEndpoint(config.api_endpoint)
       || typeof config.api_key !== 'string' || !config.api_key.trim()
       || typeof costYuan !== 'number' || !Number.isFinite(costYuan) || costYuan <= 0) return 'unknown';
   const rate = (config.api_protocol_config as { price_cny_per_usd?: unknown } | null)?.price_cny_per_usd;
   if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) return 'unknown';
   const key = config.api_key.trim();
-  const digest = createHash('sha256').update(key).digest('hex');
+  const origin = new URL(config.api_endpoint).origin;
+  const digest = createHash('sha256').update(origin + '\0' + key).digest('hex');
   let check = pending.get(digest);
   if (!check) {
-    check = Promise.all([readLimit(key, 'user/balance'), readLimit(key, 'balance')])
+    check = Promise.all([readLimit(origin, key, 'user/balance'), readLimit(origin, key, 'balance')])
       .finally(() => pending.delete(digest));
     pending.set(digest, check);
   }

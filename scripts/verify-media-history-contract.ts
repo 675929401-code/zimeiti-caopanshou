@@ -114,7 +114,7 @@ async function verifySourceContracts() {
   const errorExpression = route.slice(mappingStart, mappingEnd).match(/errorMessage:([\s\S]*?),\s*aspectRatio:/u)?.[1];
   assert.ok(errorExpression, "actual video error projection must be found");
   const normalizeStatus = new Function("value", statusBody);
-  const projectError = new Function("rawStatus", "hasAuthenticatedDeliverySource", "rawError", "modelName", "classifyVideoProviderError", "videoTokenBillingMessage", "row", `return (${errorExpression});`);
+  const projectError = new Function("rawStatus", "hasAuthenticatedDeliverySource", "rawError", "modelName", "classifyVideoProviderError", "videoTokenBillingMessage", "row", "attention", `return (${errorExpression});`);
   const errorFor = (status: string, rawError: string, hasDelivery = true, billingState: string | null = null) => projectError(normalizeStatus(status), hasDelivery, rawError, "公开视频模型", classifyVideoProviderError, videoTokenBillingMessage, { billing_state: billingState });
   for (const status of ["pending", "queued", "processing", "generating", "finalizing", "submitting"]) {
     assert.equal(errorFor(status, "供应商已接收任务，等待生成终态"), "", `${status} progress must not become a failure`);

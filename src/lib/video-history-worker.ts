@@ -23,6 +23,7 @@ type WorkerStatusSnapshot = {
   processingStage?: unknown;
   providerPollFailures?: unknown;
   errorCode?: unknown;
+  elapsedSeconds?: unknown;
 };
 
 function fixedWorkerDiagnostic(value: unknown) {
@@ -55,17 +56,44 @@ function missingLeaseRpc(error: unknown) {
       && /(?:schema cache|not find|does not exist|undefined function)/iu.test(description));
 }
 
+// For pre-migration installations and failed lease writes, retain a bounded
+// local cooldown as well. Never use this map to infer an order's outcome.
+const fallbackCooldowns = new Map<string, number>();
+let legacyOffset = 0;
 async function legacyVideoHistoryTasks(db: ReturnType<typeof getSupabaseAdminClient>): Promise<AcceptedTask[]> {
-  const { data, error } = await db.from('video_tasks')
-    .select('id,user_id,model_id,task_id_external,task_label,provider_last_polled_at')
-    .in('status', ['pending', 'queued', 'processing', 'generating', 'finalizing', 'billing_pending'])
-    .not('task_id_external', 'is', null).neq('task_id_external', '')
-    .or('task_label.is.null,task_label.not.like.digital-human:%')
-    .order('provider_last_polled_at', { ascending: true, nullsFirst: true })
-    .order('created_at', { ascending: true }).order('id', { ascending: true })
-    .range(0, VIDEO_HISTORY_POLL_BATCH_SIZE - 1);
-  if (error) throw new Error('VIDEO_HISTORY_WORKER_READ_FAILED');
-  return ((data || []) as AcceptedTask[]).filter(task => !String(task.task_id_external).startsWith('h3q_'));
+  const tasks = new Map<string, AcceptedTask>();
+  const page = VIDEO_HISTORY_POLL_BATCH_SIZE * 4;
+  const now = Date.now();
+  // Scan past local H3 jobs and cooling tasks, without a full table scan per tick.
+  for (let scan = 0; scan < 4 && tasks.size < VIDEO_HISTORY_POLL_BATCH_SIZE; scan++) {
+    const { data, error } = await db.from('video_tasks')
+      .select('id,user_id,model_id,task_id_external,task_label,provider_last_polled_at,provider_poll_failures,provider_status_message')
+      .in('status', ['pending', 'queued', 'processing', 'generating', 'finalizing', 'billing_pending'])
+      .not('task_id_external', 'is', null).neq('task_id_external', '')
+      .or('task_label.is.null,task_label.not.like.digital-human:%')
+      .order('provider_last_polled_at', { ascending: true, nullsFirst: true })
+      .order('created_at', { ascending: true }).order('id', { ascending: true })
+      .range(legacyOffset, legacyOffset + page - 1);
+    if (error) throw new Error('VIDEO_HISTORY_WORKER_READ_FAILED');
+    for (const task of data || []) {
+      if (!task.id || !task.user_id || !task.model_id || !task.task_id_external
+        || String(task.task_id_external).startsWith('h3q_') || (fallbackCooldowns.get(task.id) || 0) > now) continue;
+      const last = Date.parse(String(task.provider_last_polled_at || ''));
+      const failures = Number(task.provider_poll_failures) || 0;
+      if (failures > 0 && last <= now && last + 1000 * pollCooldownSeconds(false, {
+        providerPollFailures: failures,
+        errorCode: String(task.provider_status_message || '').includes('查询权限异常') ? 'CHANNEL_AUTH_INVALID' : undefined,
+      }) > now) continue;
+      tasks.set(task.id, task);
+      if (tasks.size === VIDEO_HISTORY_POLL_BATCH_SIZE) break;
+    }
+    if ((data || []).length < page || tasks.size === VIDEO_HISTORY_POLL_BATCH_SIZE) {
+      legacyOffset = 0;
+      break;
+    }
+    legacyOffset += page;
+  }
+  return [...tasks.values()];
 }
 
 function missingLeaseColumns(error: unknown) {
@@ -152,10 +180,10 @@ async function claimVideoHistoryTasks(
       task_id_external: String(row.provider_task_id || ''),
       leaseOwner,
     })).filter(task => task.id && task.user_id && task.model_id && task.task_id_external);
-    const billingPending = claimed.length < VIDEO_HISTORY_POLL_BATCH_SIZE
-      ? await claimBillingPendingTasks(db, leaseOwner, VIDEO_HISTORY_POLL_BATCH_SIZE - claimed.length).catch(() => [])
-      : [];
-    return [...claimed, ...billingPending];
+    // A continuously full generation queue must not starve completed jobs awaiting billing.
+    const billingPending = await claimBillingPendingTasks(db, leaseOwner,
+      Math.max(1, VIDEO_HISTORY_POLL_BATCH_SIZE - claimed.length)).catch(() => []);
+    return [...claimed, ...billingPending.filter(job => !claimed.some(task => task.id === job.id))];
   }
   if (!missingLeaseRpc(error)) throw new Error('VIDEO_HISTORY_WORKER_CLAIM_FAILED');
   if (!globalWorker.__videoHistoryLeaseFallbackWarned) {
@@ -170,8 +198,21 @@ function pollCooldownSeconds(responseOk: boolean, snapshot: WorkerStatusSnapshot
   const stage = String(snapshot.processingStage || '').toLowerCase();
   if (['completed', 'failed', 'cancelled', 'expired'].includes(status)) return 0;
   if (!responseOk) {
-    const failures = Math.max(0, Math.min(3, Number(snapshot.providerPollFailures) || 0));
+    // An accepted task with invalid query credentials must retain its original
+    // route and reservation. Keep checking, but avoid hammering it every 30s.
+    if (snapshot.errorCode === 'CHANNEL_AUTH_INVALID' && Number(snapshot.providerPollFailures) >= 10) return 6 * 3600;
+    if (snapshot.errorCode === 'VIDEO_ROUTING_SNAPSHOT_UNAVAILABLE') return 300;
+    const cap = snapshot.errorCode === 'CHANNEL_AUTH_INVALID' ? 7 : 3;
+    const failures = Math.max(0, Math.min(cap, Math.trunc(Number(snapshot.providerPollFailures) || 0)));
     return VIDEO_HISTORY_POLL_FAILURE_COOLDOWN_SECONDS * (2 ** failures);
+  }
+  if (stage === 'billing_review' || snapshot.errorCode === 'VIDEO_TOKEN_BILLING_REVIEW') return 3600;
+  if (snapshot.errorCode === 'VIDEO_TOKEN_USAGE_PENDING') return 120;
+  if (['pending', 'queued', 'processing', 'generating'].includes(status) && stage !== 'finalizing') {
+    const age = Number(snapshot.elapsedSeconds);
+    if (age >= 24 * 3600) return 900;
+    if (age >= 3600) return 180;
+    if (age >= 20 * 60) return 60;
   }
   if (status === 'queued') return 30;
   if (status === 'billing_pending' || stage === 'billing') return 15;
@@ -185,13 +226,23 @@ async function deferVideoHistoryTask(
   task: ClaimedTask,
   seconds: number,
 ) {
-  if (!task.leaseOwner || seconds <= 0) return false;
-  const { data, error } = await db.from('video_tasks').update({
-    provider_poll_lease_owner: null,
-    provider_poll_lease_until: new Date(Date.now() + seconds * 1000).toISOString(),
-  }).eq('id', task.id).eq('provider_poll_lease_owner', task.leaseOwner)
-    .select('id').maybeSingle();
-  return !error && Boolean(data?.id);
+  if (seconds <= 0) return;
+  const until = Date.now() + seconds * 1000;
+  if (task.leaseOwner) {
+    try {
+      const { data, error } = await db.from('video_tasks').update({
+        provider_poll_lease_owner: null,
+        provider_poll_lease_until: new Date(until).toISOString(),
+      }).eq('id', task.id).eq('provider_poll_lease_owner', task.leaseOwner)
+        .select('id').maybeSingle();
+      if (!error && data?.id) {
+        fallbackCooldowns.delete(task.id);
+        return;
+      }
+    } catch { /* Keep the original lease until expiry. */ }
+    console.warn('[VideoHistoryWorker] poll delay not persisted, retaining existing lease');
+  }
+  fallbackCooldowns.set(task.id, until);
 }
 
 async function releaseVideoHistoryTask(
@@ -216,14 +267,20 @@ export async function reconcileVideoHistoryBatch() {
     claimVideoHistoryTasks(db, workerId()),
   ]);
   if (claimed.status === 'rejected') throw claimed.reason;
+  for (const [id, until] of fallbackCooldowns) if (until <= Date.now()) fallbackCooldowns.delete(id);
   const tasks = claimed.value;
   for (let i = 0; i < tasks.length; i += VIDEO_HISTORY_POLL_CONCURRENCY) {
     await Promise.allSettled(tasks.slice(i, i + VIDEO_HISTORY_POLL_CONCURRENCY).map(async task => {
-      let deferred = false;
+      let cooldown = VIDEO_HISTORY_POLL_FAILURE_COOLDOWN_SECONDS;
       try {
+        const remaining = (fallbackCooldowns.get(task.id) || 0) - Date.now();
+        if (remaining > 0) {
+          cooldown = Math.ceil(remaining / 1000);
+          return;
+        }
         const owner = await db.from('users').select('id,role').eq('id', task.user_id).maybeSingle();
         if (owner.error || !owner.data) {
-          deferred = await deferVideoHistoryTask(db, task, 120).catch(() => false);
+          cooldown = 120;
           return;
         }
         const response = await refreshOwnedVideoTaskStatus({ userId: owner.data.id, role: owner.data.role === 'admin' ? 'admin' : 'student' },
@@ -238,17 +295,16 @@ export async function reconcileVideoHistoryBatch() {
             errorCode: fixedWorkerDiagnostic(snapshot.errorCode),
           });
         }
-        const cooldown = pollCooldownSeconds(response.ok, snapshot);
-        if (cooldown > 0) deferred = await deferVideoHistoryTask(db, task, cooldown).catch(() => false);
+        cooldown = pollCooldownSeconds(response.ok, snapshot);
       } catch (error) {
         console.warn('[VideoHistoryWorker] task refresh exception', {
           taskId: task.id,
           modelId: task.model_id,
           error: fixedWorkerDiagnostic(error instanceof Error ? error.message : error),
         });
-        deferred = await deferVideoHistoryTask(db, task, VIDEO_HISTORY_POLL_FAILURE_COOLDOWN_SECONDS).catch(() => false);
       } finally {
-        if (!deferred) await releaseVideoHistoryTask(db, task);
+        if (cooldown > 0) await deferVideoHistoryTask(db, task, cooldown);
+        else await releaseVideoHistoryTask(db, task);
       }
     }));
   }

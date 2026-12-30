@@ -9,24 +9,28 @@ export function coverExportName(ratio: string, mime = "image/png") {
   return `封面-${ratio.replace(":", "x")}.${extensions[mime as ImageType] || "png"}`;
 }
 
-export async function chooseCoverFile(ratio: string, previewType?: string) {
+type SaveTarget = { handle: FileSystemFileHandle; mime: ImageType | "application/zip" };
+
+export async function chooseCoverFile(ratio: string, previewType?: string, name?: string, zip = false, zipDescription = "封面原图压缩包"): Promise<SaveTarget | null> {
   const host = window as CoverPickerWindow;
   if (!host.showSaveFilePicker) return null;
-  const mime: ImageType = previewType && Object.hasOwn(extensions, previewType) ? previewType as ImageType : "image/png";
+  const mime = zip ? "application/zip" : previewType && Object.hasOwn(extensions, previewType) ? previewType as ImageType : "image/png";
+  const extension = mime === "application/zip" ? "zip" : extensions[mime];
   try {
     const handle = await host.showSaveFilePicker({
-      startIn: "desktop", suggestedName: coverExportName(ratio, mime), excludeAcceptAllOption: true,
-      types: [{ description: "封面图片", accept: { [mime]: ["." + extensions[mime]] } }],
+      startIn: "desktop", suggestedName: name || coverExportName(ratio, mime), excludeAcceptAllOption: true,
+      types: [{ description: zip ? zipDescription : "封面图片", accept: { [mime]: ["." + extension] } }],
     });
     return { handle, mime };
   } catch (error) {
-    // Embedded browsers can expose the API while disallowing its native UI.
-    if (error instanceof DOMException && error.name === "SecurityError") return null;
+    // A sandboxed browser may expose a picker but refuse to show it.
+    if (error instanceof DOMException && ["SecurityError", "NotSupportedError"].includes(error.name)) return null;
     throw error;
   }
 }
 
-export async function writeCoverFile(file: { handle: FileSystemFileHandle; mime: ImageType }, blob: Blob) {
+export async function writeCoverFile(file: SaveTarget, blob: Blob) {
+  if ((file.mime === "application/zip") !== (blob.type === "application/zip")) throw new Error("保存格式与文件内容不一致。");
   let content = blob;
   if (blob.type.split(";")[0] !== file.mime) {
     // A legacy image can finish loading after the user picked the suggested PNG.

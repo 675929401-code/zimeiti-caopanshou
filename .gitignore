@@ -326,3 +326,14 @@ Desktop.ini
 
 # Reviewed commerce guide asset.
 !public/commerce/guides/member-guide.docx
+
+# Reviewed IP tutorial screenshots, local OCR data and public example index.
+!public/ip-guide/start.jpg
+!public/ip-guide/home.jpg
+!public/ip-guide/topic.jpg
+!public/ip-guide/draft.jpg
+!public/ip-guide/publish.jpg
+!public/ip-guide/review.jpg
+!public/creator-ocr/chi_sim.traineddata.gz
+!public/creator-ocr/eng.traineddata.gz
+!docs/IP八卡公开样本索引-20261229.csv

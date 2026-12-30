@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { autoDetectProtocol, pollVideoTask, submitVideoTask, validateVideoParameterContract, type VideoModelConfig } from "../src/lib/video-adapter";
-import { doubaoSeedanceTaskBody as body, doubaoSeedanceResolutions as resolutions } from "../src/lib/video-doubao-seedance-relay";
+import { directArkAdaptiveFirstFrame, doubaoSeedanceTaskBody as body, doubaoSeedanceResolutions as resolutions } from "../src/lib/video-doubao-seedance-relay";
+import { resolveAiVideoInputAspectRatio } from "../src/lib/ai-video-page-capabilities";
 
 const root = "https://ark.cn-beijing.volces.com";
 const channel = "volcengine-ark-direct";
@@ -20,6 +21,19 @@ const imageUrl = urls(1)[0], lastFrameUrl = urls(2)[1], audioUrl = urls(1,"wav")
 const roles = (result: Record<string,unknown>) => (result.content as Array<{role?:string;type:string}>).map(i => i.role || i.type);
 
 async function main() {
+  for (const id of [flash, flagship, "doubao-seedance-2-5-260628"]) {
+    const c = model(id);
+    assert.equal(directArkAdaptiveFirstFrame(c), true);
+    const caps = { firstFrameRatioPolicy: directArkAdaptiveFirstFrame(c) ? "adaptive" : undefined };
+    const aspectRatio = resolveAiVideoInputAspectRatio(caps, "16:9", { imageUrl });
+    assert.equal(aspectRatio, "adaptive");
+    assert.equal(validateVideoParameterContract(c, { ...base, imageUrl, aspectRatio })?.code, undefined);
+    assert.equal(resolveAiVideoInputAspectRatio(caps, "9:16", {}), "9:16");
+    assert.equal(validateVideoParameterContract(c, { ...base, imageUrls: [imageUrl] })?.code, undefined);
+    assert.equal(directArkAdaptiveFirstFrame({ ...c, api_endpoint: root + ".invalid" }), false);
+    assert.equal(directArkAdaptiveFirstFrame({ ...c, api_endpoint: "https://token.secure-skill.com", api_protocol_config: { provider_channel: "secure-skill:48" } }), false);
+  }
+  assert.equal(directArkAdaptiveFirstFrame(model(mini)), false);
   const original = globalThis.fetch;
   const calls: string[] = [];
   globalThis.fetch = async (input, init) => {

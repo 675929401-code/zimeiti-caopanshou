@@ -20,7 +20,7 @@ const checks = [
   ["adapter maps H3 reference inputs", adapter.includes("ref_image_") && adapter.includes("referenceImageUrl") && adapter.includes("imageUrls")],
   ["catalog keeps configured models available without an acceptance evidence gate", !modelsRoute.includes('from("video_channel_health")') && !modelsRoute.includes("evaluateVideoChannelCircuit(health)") && modelsRoute.includes("const generationReady = available") && !modelsRoute.includes("activationReady: model.activationReady") && modelsRoute.includes("generationReady: model.generationReady") && !route.includes("inspectVideoModelActivationReadiness")],
   ["workspace admin keeps acceptance evidence diagnostic only", adminModelsRoute.includes("inspectVideoModelActivationReadiness(activationBinding)") && !adminModelsRoute.includes("&& activation.ready") && adminModelsRoute.includes("activationReady: activation.ready")],
-  ["assigned unready models stay visible but are clearly non-submittable", adminModelsRoute.includes("model.publishable || model.assigned") && adminModelsUi.includes("已添加，但当前不可提交") && adminModelsUi.includes("model.availabilityMessage")],
+  ["assigned unready models stay visible but are clearly non-submittable", /\.filter\(\(model\)\s*=>\s*model\.assigned\s*\|\|\s*\(model\.catalogDisplayable/.test(adminModelsRoute) && adminModelsRoute.includes("const visibleNow = assigned && catalogDisplayable") && adminModelsUi.includes("已添加，但当前不可提交") && adminModelsUi.includes("model.availabilityMessage")],
 ];
 
 const failed = checks.filter(([, ok]) => !ok);

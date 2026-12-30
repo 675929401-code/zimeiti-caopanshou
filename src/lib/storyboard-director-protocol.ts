@@ -146,6 +146,7 @@ export interface StoryboardDirectorInput {
   /** Original submitted choices. Resolved character identities belong in asset locks. */
   owner_gender?: string;
   dog_breed?: string;
+  cat_breed?: string;
   video_model_profile?: string;
   visual_asset_mode?: string;
 }
@@ -667,6 +668,7 @@ export const STORYBOARD_DIRECTOR_INPUT_ALIASES = {
   special_notes: ["special_notes", "storyboard_special_requirements", "special_requirements", "特殊备注", "特殊要求"],
   owner_gender: ["owner_gender", "主人性别"],
   dog_breed: ["dog_breed", "狗狗品种", "宠物品种"],
+  cat_breed: ["cat_breed", "猫咪品种", "猫猫品种", "猫品种"],
   video_model_profile: ["video_model_profile", "生成模型", "视频模型"],
   visual_asset_mode: ["visual_asset_mode", "视觉资产模式", "创作模式", "角色参考模式"],
   legacy_character: ["storyboard_character_setting", "character_setting", "角色设定"],
@@ -728,7 +730,7 @@ export function normalizeStoryboardDirectorInput(input: unknown): StoryboardDire
     aspect_ratio: normalizeRatio(firstString(source, INPUT_ALIASES.aspect_ratio)),
     target_duration_seconds: normalizeTargetDuration(firstValue(source, INPUT_ALIASES.target_duration_seconds)),
     special_notes: [legacyCharacter, specialNotes].filter(Boolean).join("；"),
-    ...Object.fromEntries((["owner_gender", "dog_breed", "video_model_profile", "visual_asset_mode"] as const)
+    ...Object.fromEntries((["owner_gender", "dog_breed", "cat_breed", "video_model_profile", "visual_asset_mode"] as const)
       .flatMap((key) => {
         const value = firstString(source, INPUT_ALIASES[key]);
         return value ? [[key, value]] : [];
@@ -780,6 +782,21 @@ export function storyboardShotCountRule(
 export function parseSegmentedScript(text: string): StoryboardScriptSegment[] {
   const normalized = text.replace(/\r\n?/g, "\n").trim();
   if (!normalized) return [];
+
+  // The intake card may use 第1段【…】. Only interpret complete, quoted
+  // rows as labels, so 第1段讲的是… and punctuation inside prose stay literal.
+  if (normalized.startsWith("第")) {
+    const rows = normalized.split("\n").filter(line => line.trim());
+    const quoted = rows.map(line => line.trim().match(/^第[ \t]*(\d+)[ \t]*段[ \t]*[：:]?[ \t]*【(.*)】$/u));
+    if (quoted.every((match): match is RegExpMatchArray => match !== null)) {
+      if (quoted.some(([, index, body], i) => Number(index) !== i + 1 || !body.trim())) return [];
+      return quoted.map(([, , body], i) => ({
+        segment_id: `segment_${String(i + 1).padStart(3, "0")}`,
+        source_index: i + 1,
+        narration: body.trim(),
+      }));
+    }
+  }
 
   const starts = [...normalized.matchAll(/(?:^|\n)\s*(\d+)\s*(?:\\?\.|、)\s*/g)];
   if (starts.length === 0) {
@@ -953,7 +970,7 @@ export function parseStoryboardDirectorPackage(text: string): StoryboardDirector
     if (strictInput.schema_version !== STORYBOARD_DIRECTOR_INPUT_SCHEMA_VERSION
       || ["segmented_script", "animation_style", "video_model_profile", "visual_asset_mode"]
       .some((key) => typeof strictInput[key] !== "string" || !String(strictInput[key]).trim())
-      || ["owner_gender", "dog_breed"].some(key => strictInput[key] !== undefined
+      || ["owner_gender", "dog_breed", "cat_breed"].some(key => strictInput[key] !== undefined
         && (typeof strictInput[key] !== "string" || !String(strictInput[key]).trim()))
       || typeof strictInput.special_notes !== "string"
       || strictInput.director_mode !== source.director_mode
@@ -1301,17 +1318,17 @@ export function validateStoryboardDirectorPackage(
   const expectedSegments = expectedInput ? parseSegmentedScript(expectedInput.segmented_script) : [];
   if (expectedInput) {
     const fields = ["segmented_script", "director_mode", "animation_style", "aspect_ratio", "target_duration_seconds", "special_notes",
-      "owner_gender", "dog_breed", "video_model_profile", "visual_asset_mode"] as const;
+      "owner_gender", "dog_breed", "cat_breed", "video_model_profile", "visual_asset_mode"] as const;
     for (const field of fields) {
       const expected = expectedInput[field];
-      // Older cards did not have the four extended choices. Never manufacture
+      // Older cards did not have these extended choices. Never manufacture
       // those choices while checking their historic output.
       if (expected === undefined && !strictContract) continue;
       // Owner/breed are scoped optional choices. Matching omission is valid;
       // a model-supplied choice that the card never submitted still mismatches.
-      if (expected === undefined && pkg.input[field] === undefined && (field === "owner_gender" || field === "dog_breed")) continue;
+      if (expected === undefined && pkg.input[field] === undefined && (field === "owner_gender" || field === "dog_breed" || field === "cat_breed")) continue;
       if (!strictContract && options.allowLegacyMissingChoices && pkg.input[field] === undefined
-        && ["owner_gender", "dog_breed", "video_model_profile", "visual_asset_mode"].includes(field)) continue;
+        && ["owner_gender", "dog_breed", "cat_breed", "video_model_profile", "visual_asset_mode"].includes(field)) continue;
       if (expected === undefined || pkg.input[field] !== expected) {
         issues.push(field === "target_duration_seconds" ? "input_target_duration_mismatch" : `input_${field}_mismatch`);
       }

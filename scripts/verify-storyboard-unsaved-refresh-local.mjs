@@ -54,10 +54,11 @@ export async function main() {
     await reload();
     assert.equal(await page.evaluate(key => localStorage.getItem(key), legacyKey), null);
     assert.equal(await page.evaluate(key => localStorage.getItem(key + "-other-account"), legacyKey), "保留");
+    await page.locator('[data-picker="video"]').click();
     const model = page.locator('.sbw-video-model-list button[data-model-selectable="true"]').nth(1);
     await model.click();
     const modelId = await model.getAttribute("data-model-id");
-    await title.fill("刷新回归长文项目");
+    // Keep the new draft unnamed. Giving it a title explicitly opts into account autosave.
     for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "添加分镜", exact: true }).click();
     const longText = marker.repeat(2000);
     for (let i = 1; i <= 6; i++) {
@@ -66,10 +67,23 @@ export async function main() {
     }
     await page.waitForTimeout(1600);
     assert.equal(await cards.count(), 6);
-    const containsMarker = await page.evaluate(text => [localStorage, sessionStorage].some(storage => Object.values(storage).some(value => value.includes(text))), marker);
-    assert.equal(containsMarker, false, "长文进入了浏览器持久化或会话存储");
+    // Unsubmitted cards can only be recovered on explicit request in this
+    // account's session. A normal reload always opens a new, blank workspace.
+    const locations = await page.evaluate(({ text, id }) => {
+      const keys = Object.keys(sessionStorage).filter(key => sessionStorage.getItem(key).includes(text));
+      return [Object.values(localStorage).some(value => value.includes(text)), keys.length,
+        keys.every(key => key.startsWith("storyboard_workspace_recovery_v1:")),
+        keys.every(key => key.includes(":" + encodeURIComponent(id) + ":")), keys.every(key => key.includes(":unsubmitted:"))];
+    }, { text: marker, id: user.id });
+    assert.deepEqual(locations, [false, 1, true, true, true], "未提交输入必须只保存在当前账户的标签页草稿中");
     await reload();
+    await page.getByRole("button", { name: "恢复上次输入", exact: true }).click();
+    assert.equal(await cards.count(), 6);
+    assert.ok(await image(1).inputValue() === longText && await video(6).inputValue() === longText, "手动恢复时长文丢失");
+    await reload();
+    await page.locator('[data-picker="video"]').click();
     await page.locator(`.sbw-video-model-list button[data-model-id="${modelId}"].is-active`).waitFor();
+    await page.keyboard.press("Escape");
     await image(1).fill("立即刷新");
     await reload();
     await video(1).fill("仅此一段交给视频");
@@ -83,6 +97,13 @@ export async function main() {
     assert.equal(await image(2).inputValue(), "第二段只留原页", "同标签后退应能继续源稿");
     await reload();
     assert.equal(fixture.projectWrites.length, 0, "普通编辑创建了账户项目");
+    const namedSave = page.waitForResponse(response => new URL(response.url()).pathname === "/api/storyboard/projects"
+      && response.request().method() === "POST" && response.ok(), { timeout: 10000 });
+    await title.fill("命名项目自动保存回归");
+    await image(1).fill("仅命名后自动保存");
+    await namedSave;
+    assert.equal(fixture.latestDocument()?.title, "命名项目自动保存回归");
+    await reload();
     await title.fill("显式保存回归");
     await image(1).fill("主动保存的分镜");
     await page.getByRole("button", { name: "保存项目", exact: true }).click();
@@ -98,6 +119,6 @@ export async function main() {
     assert.equal(fixture.latestDocument().cards[0].imagePrompt, "主动保存的分镜");
     assert.deepEqual(errors, []);
     assert.deepEqual(mutations.filter(item => /storyboard|generate|billing/.test(item)), []);
-    console.log(JSON.stringify({ shortPrompt: "cleared", immediateReload: "cleared", longTextCharacters: 12 * longText.length, legacyDraft: "removed for owner only", preferences: "retained", videoHandoffAndBack: "passed", savedProjectFixture: "restored", externalRequests: 0, pageErrors: errors, blockedMutations: mutations }));
+    console.log(JSON.stringify({ shortPrompt: "blank", manualRecovery: "restored", namedProject: "autosaved", immediateReload: "blank", longTextCharacters: 12 * longText.length, legacyDraft: "removed for owner only", preferences: "retained", videoHandoffAndBack: "passed", savedProjectFixture: "restored", externalRequests: 0, pageErrors: errors, blockedMutations: mutations }));
   } finally { await browser.close(); }
 }

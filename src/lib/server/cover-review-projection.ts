@@ -51,6 +51,10 @@ function publicAnalysisQuote(value: unknown): Obj {
   return { modelId: string(quote.modelId) || "", modelName: string(quote.modelName) || "", amount: finite(quote.amount) ?? null,
     unit: "credits", policy: quote.policy === "reuse_completed_analysis" ? "reuse_completed_analysis" : "actual_usage" };
 }
+export function projectCoverEstimate(value: unknown) {
+  const quote = object(value);
+  return { analysis: publicAnalysisQuote(quote.analysis), image: publicImageQuote(quote.image) };
+}
 function publicStyle(preparation: Obj) {
   const style = object(preparation.style), runtime = object(preparation.frozenStyleRuntime), release = object(runtime.release);
   const styleKey = string(style.key) || "reference-adaptive";

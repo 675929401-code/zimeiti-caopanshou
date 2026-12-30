@@ -49,6 +49,16 @@ function task(input: StoryboardVideoTaskSnapshot): StoryboardVideoTaskSnapshot {
   };
 }
 
+for (const state of ["quote_exceeded", "billing_review"]) {
+  const review = reconcileStoryboardProjectVideoTasks({ cards:[card("pending-bill")] }, [
+    task({ id:"pending-bill",status:"finalizing",billing_state:state,price_charged:0 }),
+  ]).cards[0];
+  equal(review.videoStatus, "running", "do not authorize a second paid generation during review");
+  equal(review.videoMonitoringPaused, true, "an account review needs manual attention");
+  equal(review.videoRetryable, false, "no regeneration before review");
+  equal(review.videoLifecycle, undefined, "do not present review as rendering");
+  matches(String(review.videoStatusDetail), /视频已生成.*核对/u, "show provider completion and review");
+}
 const sensitiveFailure = "Bearer super-secret-token https://provider.example/jobs/1?token=leak 401 unauthorized";
 const failedDocument = reconcileStoryboardProjectVideoTasks(
   { cards: [card("task-failed")] },
@@ -150,7 +160,8 @@ equal(isStoryboardProjectRecentBeijingDay("2026-09-24T15:59:59.000Z", now), true
 equal(isStoryboardProjectRecentBeijingDay("2026-09-23T16:00:00.000Z", now), true, "Beijing day before yesterday must be retained");
 equal(isStoryboardProjectRecentBeijingDay("2026-09-23T15:59:59.000Z", now), false, "older terminal project must fall outside the three-day window");
 equal(isStoryboardProjectRecentBeijingDay("2026-09-26T16:00:00.000Z", now), false, "future calendar days must not be retained");
-equal(shouldRetainStoryboardProject(failedDocument, "2026-09-23T15:59:59.000Z", now), false, "old reconciled terminal project must be filtered out");
+equal(shouldRetainStoryboardProject(failedDocument, "2026-09-23T15:59:59.000Z", now), true, "project history remains visible independently of a video file expiry");
+equal(shouldRetainStoryboardProject(null, "2026-09-23T15:59:59.000Z", now), false, "an absent project cannot be restored");
 equal(shouldRetainStoryboardProject({ cards: [card("still-active")] }, "2026-09-20T00:00:00.000Z", now), true, "old active project must remain visible");
 
 console.log(JSON.stringify({

@@ -1,5 +1,6 @@
 import {withVerifiedSourceSeconds} from './video-source-billing';
 import {checkVideoQuoteFunding} from './video-quote-funding';
+import {inVideoWorkspace} from './workspace-video-placement';
 import {videoCatalogForNewQuote} from './video-funding-health';
 import {inputVideoRateFactor,memberModelTitle} from '../shared/video-picker-catalog';
 import {audioOnlyReferenceIssue,directVideoPrompt} from '../shared/direct-video-brief';
@@ -170,7 +171,9 @@ export async function createCommerceQuote(owner: string, raw: unknown, internal:
   const referenceAssets=(input.references||[]).map((ref)=>{const asset=readAsset(ref.id,owner);if(!asset)throw Error('报价引用的素材不存在或不属于当前账号');return asset;});
   const director=route.id.startsWith('director.')&&input.purpose==='director'&&!!input.directorTurn?.outputProtocol;
   const liveModels=await models(input.kind as Kind,director);
-  const catalog=input.kind==='video'?videoCatalogForNewQuote(owner,liveModels):liveModels;
+  const lane=standardVideoSelection?'generation':route.id===DEPTH_PURPOSE&&route.selection==='user-selection'?'remix':null;
+  const scopedModels=lane&&!internal.taskRequestId&&!input.parentJobId?liveModels.filter(m=>inVideoWorkspace(m,lane)):liveModels;
+  const catalog=input.kind==='video'?videoCatalogForNewQuote(owner,scopedModels):liveModels;
   const selected=selectPrequoteModel(route,standardVideoSelection?filterModelsByVisibility('video',catalog):catalog,{
     requireCuratedMainCatalog:catalogDirect,
     requireStandardVideoCatalog:standardVideoSelection,

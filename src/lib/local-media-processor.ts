@@ -189,6 +189,7 @@ export async function processLocalMedia(options: LocalMediaProcessOptions): Prom
 export async function burnSrtSubtitles(
   video: LocalMediaInput,
   subtitles: string,
+  frame?: { width: number; height: number },
 ): Promise<LocalMediaProcessResult> {
   if (!video.bytes.length) throw new Error("字幕合成需要有效视频");
   if (!subtitles.trim()) throw new Error("字幕内容不能为空");
@@ -201,7 +202,8 @@ export async function burnSrtSubtitles(
       fs.writeFile(inputPath, video.bytes),
       fs.writeFile(subtitlePath, `\uFEFF${subtitles}`, "utf8"),
     ]);
-    const filter = `subtitles='${subtitleFilterPath(subtitlePath)}':charenc=UTF-8:force_style='FontSize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H90000000,BorderStyle=1,Outline=2,Shadow=0,MarginV=42,Alignment=2'`;
+    const fontSize = frame && frame.width < frame.height ? 13 : frame && frame.width === frame.height ? 15 : 18;
+    const filter = `subtitles='${subtitleFilterPath(subtitlePath)}':charenc=UTF-8:force_style='FontSize=${fontSize},PrimaryColour=&H00FFFFFF,OutlineColour=&H90000000,BorderStyle=1,Outline=2,Shadow=0,MarginV=${frame ? 24 : 42},Alignment=2'`;
     await runFfmpeg([
       "-y", "-i", inputPath, "-vf", filter,
       "-map", "0:v:0", "-map", "0:a?",

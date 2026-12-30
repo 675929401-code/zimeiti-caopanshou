@@ -1,0 +1,9 @@
+.actions,.tools,.versions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.actions{max-width:var(--chat-content-width,860px);margin:4px auto 20px;font-size:14px;line-height:1.55}
+.actions button,.actions summary,.modal button:not([data-slot="dialog-close"]){display:inline-flex;align-items:center;gap:6px;color:var(--muted-foreground);padding:7px 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer;background:var(--card);font-size:14px}
+.actions button:hover,.actions summary:hover,.actions .next,.modal button[aria-pressed=true]{color:var(--primary);border-color:color-mix(in srgb,var(--primary) 40%,var(--border));background:color-mix(in srgb,var(--primary) 6%,var(--card))}
+.actions details[open]{width:100%}.tools{padding:8px 0}.modal{width:min(610px,94vw);max-height:88vh;overflow:auto;border-radius:20px;padding:26px;gap:16px;background:var(--card);color:var(--foreground)}
+.versions,.paper{max-height:20vh;overflow:auto}.paper{white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;border-radius:12px;background:var(--muted);font-size:15px;line-height:1.8}
+.versions button{width:100%;text-align:left;overflow-wrap:anywhere}.instruction{color:var(--muted-foreground);font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.modal textarea{display:block;resize:vertical;font-size:15px;line-height:1.6;width:100%;margin-top:8px;padding:12px;border-radius:10px;border:1px solid var(--border);background:var(--background)}
+.modal .confirm:not([data-slot="dialog-close"]){background:var(--primary);color:var(--primary-foreground)}.actions button:disabled,.modal button:disabled{opacity:.5;cursor:not-allowed}

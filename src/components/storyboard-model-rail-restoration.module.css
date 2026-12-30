@@ -32,6 +32,79 @@
 /* One public model row reserves name, full specification/price and purpose.
    ID controls retain their existing behavior in a uniformly taller variant. */
 .publicRail { --sbw-public-model-row-height: 72px; }
+.rail .searchRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.rail .searchRow > :first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.timeTrigger {
+  text-align: start;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.rail .timeTrigger:disabled {
+  opacity: 1;
+  cursor: default;
+  background-image: none !important;
+}
+.timePanel {
+  width: 272px;
+  max-height: var(--radix-popover-content-available-height);
+  overflow: auto;
+  padding: 12px;
+  border-radius: 14px;
+  font-size: 13px;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 10%);
+}
+.timePanel p {
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 6px 6px 10px;
+  color: var(--muted-foreground);
+}
+.timePanel button {
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  border-radius: 7px;
+  min-height: 32px;
+}
+.timePanel button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.timePanel button:hover {
+  background-color: var(--muted);
+}
+.timePanel button[aria-pressed="true"] {
+  color: var(--primary);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+}
+.autoTime {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 8px;
+  width: 100%;
+}
+.timeChoices {
+  display: grid;
+  grid-template-columns: repeat(5,minmax(0,1fr));
+  gap: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .timePanel { animation: none !important; }
+}
 .publicRail:has(:global(.sbw-model-id-copy)) { --sbw-public-model-row-height: 90px; }
 :global(html[data-theme][data-mode] .sbw-root.sbw-editor .sbw-main) .publicRail {
   :global(.sbw-model-list) { gap: 0; }
@@ -98,6 +171,23 @@
     line-height: 14px;
   }
   :global(.sbw-model-copy > .sbw-model-id-copy) { grid-row: 4; min-height: 0; line-height: 12px; }
+  :global(.sbw-video-model-list > button .sbw-model-icon[data-model-badge]) {
+    width: 40px;
+    min-width: 40px;
+    max-width: 40px;
+    height: 40px;
+    flex-basis: 40px;
+  }
+  :global(.sbw-video-model-list > button .sbw-model-copy .sbw-model-name) {
+    font-size: 13px;
+    line-height: 16px;
+    font-weight: 600;
+  }
+  :global(.sbw-video-model-list > button .sbw-model-copy .sbw-model-meta > span),
+  :global(.sbw-video-model-list > button .sbw-model-copy > .sbw-model-need) {
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+  }
 }
 :global(html[data-theme][data-mode] .sbw-root.sbw-editor .sbw-main) .publicRail:has(:global(.sbw-model-id-copy)) :global(.sbw-model-copy) {
   grid-template-rows: 16px 18px 14px 18px;
@@ -115,4 +205,68 @@
 }
 :global(html[data-theme][data-mode] .sbw-root.sbw-editor .sbw-main) .publicRail :global(.sbw-video-model-section > header) {
   --sbw-editor-panel-accent: color-mix(in srgb, var(--sbw-public-model-info, var(--info)) 80%, var(--foreground));
+}
+
+:global(html[data-theme][data-mode] .sbw-root.sbw-editor .sbw-main) .publicRail :global(.sbw-video-model-list) {
+  > button {
+    height: auto;
+    min-height: 64px;
+    max-height: none;
+    padding-block: 10px;
+    border-radius: 10px;
+    column-gap: 11px;
+    grid-template-columns: 40px minmax(0,1fr);
+  }
+  > button :global(.sbw-model-icon[data-model-badge]) {
+    border-radius: 11px;
+    border: 0;
+    box-shadow: none;
+    overflow: hidden;
+  }
+  > button :global(.sbw-model-icon) img { padding: 0; }
+  > button :global(.sbw-model-copy) {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: stretch;
+    min-width: 0;
+    gap: 5px;
+  }
+  > button :global(.sbw-model-copy > strong) {
+    min-height: 18px;
+    line-height: 18px;
+    padding-inline-end: 21px;
+    max-width: 100%;
+  }
+  > button :global(.sbw-model-copy .sbw-model-name) {
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 18px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  > button :global(.sbw-model-copy .sbw-model-meta) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 7px;
+    min-width: 0;
+    max-height: none;
+    height: auto;
+    align-items: baseline;
+    font-variant-numeric: tabular-nums;
+  }
+  > button :global(.sbw-model-copy .sbw-model-meta > span) {
+    font-size: 11.5px;
+    line-height: 16px;
+    font-weight: 450;
+    white-space: nowrap;
+  }
+  > button :global(.sbw-model-copy .sbw-model-meta .sbw-model-price) {
+    font-weight: 600;
+    margin-inline-start: auto;
+  }
+}
+.length {
+  color: var(--sbw-editor-muted, var(--muted-foreground));
 }

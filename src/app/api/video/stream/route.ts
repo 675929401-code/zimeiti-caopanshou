@@ -115,7 +115,8 @@ export async function GET(request: NextRequest) {
   return new Response(stream, {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-store, must-revalidate",
+      "Cache-Control": "private, no-cache, no-store, no-transform, must-revalidate",
+      Vary: "Authorization, Cookie",
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
     },

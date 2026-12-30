@@ -37,7 +37,7 @@ export function writeStoryboardRecovery(storage: RecoveryStorage, key: string, r
   storage.setItem(key, raw);
 }
 
-const runEditFields = ["executionMode", "chainRevision","title", "ratio", "imageRatio", "imageResolution", "videoResolution", "videoDuration", "imageModelId", "videoModelId", "videoContract", "wardrobePlan", "visualAssetPlan", "visualAssetWorkspace", "environmentGroups"];
+const runEditFields = ["executionMode", "chainRevision","title", "ratio", "imageRatio", "imageResolution", "videoResolution", "videoDuration", "videoDurationMode", "imageModelId", "videoModelId", "videoContract", "wardrobePlan", "visualAssetPlan", "visualAssetWorkspace", "environmentGroups"];
 const cardEditFields = ["chainAnchorConfirmation","order", "sourceNumber", "label", "narration", "imagePrompt", "imageExactText", "imageTextLayoutEnabled", "imageAnnotationIssue", "videoPrompt", "videoInputs", "referenceImageUrls", "visualAssetRefs", "visualAssetRefsMode", "visualAssetSelectionMode", "sceneId", "sceneZone", "styleLock", "sceneLock", "camera", "dynamicState", "capabilityGaps", "bottomPanelRole", "qualityChecks", "wardrobeChangeEvents"];
 const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
 const pick = (object: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter(key => object[key] !== undefined).map(key => [key, object[key]]));

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { confirmedVideoCharge, hasVideoAcceptance } from '../src/lib/storyboard-video-batch.ts';
 import ts from 'typescript';
 import { resolveStoryboardInitialVideoModelId, storyboardVideoErrorMessage, storyboardTaskCanCancel, storyboardTaskCanRequestTermination } from '../src/lib/storyboard-video-model-selection.ts';
 
@@ -23,7 +24,7 @@ function actual(file, names, globals = {}) {
   }
   visit(tree); for (const name of names) assert.ok(snippets.has(name), name);
   const source = [...snippets.values()].join('\n') + `\nglobalThis.result = { ${names.join(',')} };`;
-  const context = vm.createContext({ Date, Number, String, JSON, Error, Set, Map, AbortController, ...globals });
+  const context = vm.createContext({ Date, Number, String, JSON, Error, Set, Map, AbortController, confirmedVideoCharge, hasVideoAcceptance, updateVideoChannel() {}, ...globals });
   vm.runInContext(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, context);
   return context.result;
 }
@@ -80,7 +81,7 @@ function generateFixture(file, mode, cardPatch = {}) {
     setNotice: value => notices.push(value), isActiveVideoStatus: value => ['running', 'queued'].includes(value), hasValidatedImage: () => true,
     effectiveVideoDuration: (_model, value) => value, effectiveVideoResolution: (_model, value) => value, inferStoryboardNarration: () => '', narrationCharacterCount: () => 0,
     submittedVideoPrompt: value => value, storyboardVideoModelSelectionIssue: () => '', storyboardImageRatioIssue: () => '', validateVideoInputContract: () => null, getAiVideoPageInputCapabilities: () => ({}), publicModelName: item => item.name, compactVideoModelName: item => item.name,
-    archiveRunSnapshot() {}, setExpandedVideoCards() {}, window: { setTimeout() {} }, STRICT_AUTODL_H3_SELFHOST_PUBLIC_ID: 'selfhost', isMultiPanelStoryboardPrompt: () => false, isPublicHttpMediaUrl: () => true,
+    archiveRunSnapshot() {}, setExpandedVideoCards() {}, window: { setTimeout() {}, confirm(message) { assert.match(message, /确认发起分段.+新视频任务/); return true; } }, STRICT_AUTODL_H3_SELFHOST_PUBLIC_ID: 'selfhost', isMultiPanelStoryboardPrompt: () => false, isPublicHttpMediaUrl: () => true,
     buildClientRequestFingerprint: async () => 'original-payload-fingerprint', resolveBrowserClientAttempt: input => ({ clientRequestId: input.previousTerminal ? 'new-client-request' : 'original-client-request' }), clearBrowserClientAttempt() {},
     createStoryboardPersistenceSnapshot: value => value,
     saveStoryboardProject: async snapshot => { saves.push(snapshot); return mode !== 'save-fail'; },
@@ -127,7 +128,7 @@ await check('project save failure restores the card and blocks dispatch until th
   await next.handler('card');
   assert.equal(next.requests.length, 0);
 });
-await check('confirmed retryable failure creates a fresh request on the first click', async () => {
+await check('confirmed retryable failure creates a fresh request after quote confirmation', async () => {
   const next = generateFixture(component, 'accepted', { videoStatus: 'failed', videoRetryable: true, videoClientRequestId: 'old-client-request', videoClientRequestFingerprint: 'original-payload-fingerprint' });
   await next.handler('card');
   assert.equal(next.requests.length, 1);
@@ -172,8 +173,8 @@ await check('unsupported upstream cancellation pauses only browser monitoring an
   assert.equal(runRef.current.cards[0].videoTaskId, 'task_original');
   assert.equal(runRef.current.cards[0].videoClientRequestId, 'original-client-request');
   assert.equal(runRef.current.cards[0].videoMonitoringPaused, true);
-  assert.match(runRef.current.cards[0].videoStatusDetail, /上游任务未取消/u);
-  assert.match(notices.at(-1), /后台仍会查询原任务/u);
+  assert.match(runRef.current.cards[0].videoStatusDetail, /无法撤回，后台继续追踪，交付后按原单结算/u);
+  assert.match(notices.at(-1), /后台继续追踪.*历史中查看或点继续查询/u);
 });
 await check('paused browser monitoring resumes the same task without a new submission', async () => {
   const task = { id: 'card', order: 1, videoStatus: 'running', videoTaskId: 'task_original', videoTaskModelId: identity.id, videoClientRequestId: 'original-client-request', videoMonitoringPaused: true };

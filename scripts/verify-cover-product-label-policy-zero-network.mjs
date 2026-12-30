@@ -50,7 +50,7 @@ function make(previous = false) {
   // production modules still use its exact strict VM loader. This preserves
   // native assert/diagnostics array prototypes rather than weakening asserts.
   const ports = { module, exports: module.exports, root, assert, createHash, randomUUID,
-    readFileSync: read, path, vm, sharp, ts, z, NextRequest, Request, Response, Buffer, URL, URLSearchParams, AbortSignal,
+    readFileSync: read, path, vm, sharp, ts, z, NextRequest, BillingCatalogRequest: class extends Request {}, Request, Response, Buffer, URL, URLSearchParams, AbortSignal,
     Error, structuredClone, console, fetch: forbidden };
   const install = new Function(...Object.keys(ports), harnessCompiled.outputText);
   install(...Object.values(ports));
@@ -84,8 +84,13 @@ const unchangedAnalysis = [
     ({ ...current.materials("unchanged_preserved_analysis"), ...(imageMode ? { imageMode } : {}), assets: [{ assetId: "00000000-0000-4000-8000-000000000003", role }] }))),
   { ...current.materials("unchanged_description_analysis"), contentKind: "product" },
 ];
+// The older intake predates this shared evidence rule. Check that this exact
+// line is the only change to each non-composition analysis message.
+const evidenceRule = "contentBreakdown只输出可供用户审核的内容结论，不输出内部推理。summary、logic、coverFocus为单个结论对象，keyPoints必须有1至4项；ready与needs_input的字段要求由固定JSON协议核验。所有事实均须有当前材料来源，不得补造未发生的剧情。";
 for (const input of unchangedAnalysis) {
-  assert.equal(JSON.stringify(prompts.compileCoverAnalysisMessages(input)), JSON.stringify(oldPrompts.compileCoverAnalysisMessages(input)), "Unaffected analysis messages must preserve every old byte");
+  const expected = oldPrompts.compileCoverAnalysisMessages(input);
+  expected[0].content = expected[0].content.replace("口播的表达逻辑来自", evidenceRule + "\n口播的表达逻辑来自");
+  assert.equal(JSON.stringify(prompts.compileCoverAnalysisMessages(input)), JSON.stringify(expected), "Only the shared evidence rule may differ from the old analysis snapshot");
   assert.equal(Object.hasOwn(prompts.coverAnalysisDependencySnapshot(input), "materialExplicitConstraintsVersion"), false, "Unaffected dependencies must not acquire the optional material marker");
 }
 const composeAnalysis = { ...current.materials("compose_explicit_rules"), imageMode: "compose", assets: [{ assetId: "00000000-0000-4000-8000-000000000003", imageNumber: 1, role: "style_reference" }] };
@@ -93,7 +98,7 @@ const changedMessages = prompts.compileCoverAnalysisMessages(composeAnalysis);
 assert.equal(JSON.parse(changedMessages[1].content).materialExplicitConstraintsVersion, material.COVER_MATERIAL_EXPLICIT_CONSTRAINTS_VERSION);
 assert.ok(changedMessages[0].content.includes("fields覆盖visualBrief.scene及visualBrief.action"));
 assert.ok(changedMessages[0].content.includes("primaryTitle必须实际换行表达"));
-checks.push("15 noncompose animation/preserved/description analysis outputs are byte-identical to intake without a material dependency marker; compose explicit constraints are separately versioned; native/title-line function bytes and fixed asset serialization remain unchanged");
+checks.push("15 noncompose analysis outputs match intake plus the shared evidence rule, with unchanged native/title-line functions and no material marker");
 
 const ids = ["00000000-0000-4000-8000-000000000003", "00000000-0000-4000-8000-000000000004", "00000000-0000-4000-8000-000000000005"];
 const numbers = [9, 2, 5];
@@ -149,7 +154,7 @@ let exampleAnalysis;
   const h = make(), input = configure(h, true);
   assert.equal(material.coverProductLabelCandidates(material.resolveCoverMaterialBindings(input)).length, 0, "Initial UI style roles alone do not authorize packaging text");
   const prepared = await h.post({ action: "prepare", materials: input }); assert.equal(prepared.status, 200);
-  assert.equal(prepared.snapshot.style.version, "1.1.0");
+  assert.equal(prepared.snapshot.style.version, "1.2.0");
   const done = await h.analyzeAndConfirm({ action: "analyze", operationId: prepared.body.operationId, consent: { analysis: true, image: true } });
   assert.equal(done.status, 200); assert.equal(h.state.gatewayCalls, 1);
   const parent = h.state.parents.find(row => row.id === prepared.body.operationId), child = h.confirmationFor(parent.id);
@@ -172,7 +177,7 @@ let exampleAnalysis;
   checks.push("frozen safe-frame composition avoids a duplicate raw title band while retaining the exact bound readable product-surface packaging exception; reference cover titles and invented text remain forbidden");
 }
 {
-  const h = make(), input = configure(h, false);
+  const h = make(), input = { ...configure(h, false), contentKind: "product" };
   const prepared = await h.post({ action: "prepare", materials: input });
   const analyzed = await h.post({ action: "analyze", operationId: prepared.body.operationId, consent: { analysis: true } });
   assert.equal(analyzed.body.status, "review_ready");
@@ -183,6 +188,9 @@ let exampleAnalysis;
     headers: { authorization: "Bearer fixture-only", "content-type": "application/json" }, body: JSON.stringify(raw) }));
   assert.equal(confirmed.status, 200, JSON.stringify(await confirmed.clone().json()));
   const child = h.confirmationFor(prepared.body.operationId);
+  assert.match(child.result.generationInput.prompt, /商品是第一视觉焦点/);
+  assert.match(child.result.generationInput.prompt, /保留暗部层次、接触阴影/);
+  assert.doesNotMatch(child.result.generationInput.prompt, /保留可供应用排字的自然低细节区域/);
   assertAllowed(child.result.generationInput.prompt, ids.slice(0, 2));
   assert.deepEqual(child.materials.assets.map(asset => asset.assetId), ids, "Edits array order must not reorder actual images");
   assert.equal(h.state.parents[0].result.analysis.materialUsage.every(item => item.role === "style_reference"), true);

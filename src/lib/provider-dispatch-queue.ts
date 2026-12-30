@@ -32,7 +32,7 @@ export function dispatchSpec(input: DispatchRequest, env: NodeJS.ProcessEnv = pr
   let host = input.provider.trim().toLowerCase();
   try { host = new URL(input.channel).hostname.toLowerCase(); } catch { /* Non-URL adapter. */ }
   const vendor = host === "n.lconai.com" || host === "s.lconai.com" ? "lconai.com"
-    : /^(?:www\.)?toapis\.(?:com|cn)$/.test(host) ? "toapis.com" : host;
+    : /^(?:(?:www|api)\.)?toapis\.(?:com|cn)$/.test(host) ? "toapis.com" : host;
   if (!vendor || !input.memberId || !input.model) throw new Error("INVALID_DISPATCH_BINDING");
   const vendorCap = cap(env.PROVIDER_ADMISSION_PROVIDER_LIMIT, vendor === "voice" ? 4 : 6);
   return {

@@ -94,6 +94,28 @@ async function main() {
   assert.equal(deliveryIssue("image", { ...pending, release: "pending" }, now), "settlement");
   assert.equal(deliveryIssue("image", { ...pending, state: "failed_unknown", schema: "image_request_rejection.v1", release: "confirmed" }, now), null);
   const inspect = createStoryboardInspector();
+  const open = { ...video, status: "pending", created_at: new Date(now - 8 * 86400000).toISOString() };
+  assert.equal(deliveryIssue("video", { ...open, provider_poll_failures: 52171, provider_status_message: "原任务状态查询权限异常" }, now), "videoAuth");
+  assert.equal(deliveryIssue("video", { ...open, submission_error_code: "VIDEO_SUBMIT_OUTCOME_UNKNOWN" }, now), "videoUnknown");
+  assert.equal(deliveryIssue("video", { ...open, status: "finalizing", billing_state: "quote_exceeded" }, now), "settlement");
+  const channelFailure = { ...video, status: "failed", billing_state: "not_charged", model_id: "id1",
+    route_endpoint: "https://example.invalid/private", route_group: "14", route_protocol: "jobs",
+    submission_error_code: "CHANNEL_QUOTA_UNAVAILABLE" };
+  const run = (extra: DeliveryRow[], incomplete = false) => inspect(now, async function* (kind) {
+    if (kind !== "video") return;
+    for (const n of [2, 1, 3]) yield { ...channelFailure, id: "fail" + n, created_at: new Date(now - (5 - n) * 60000).toISOString() };
+    yield* extra;
+    if (incomplete) throw Error("missing page");
+  }, { repair: async () => false, check: async () => true });
+  const recent = { ...channelFailure, id: "recent", created_at: new Date(now - 1000).toISOString(), submission_error_code: "VIDEO_CONTENT_REJECTED" };
+  const grouped = await run([{ ...recent, route_group: "13" }, { ...recent, id: "b", route_endpoint: "https://other.invalid" },
+    { ...recent, id: "c", model_id: "id2" }, { ...recent, id: "d", status: "cancelled" }, { ...recent, id: "e", task_label: "其他" }]);
+  assert.deepEqual(grouped.issues, [{ kind: "video", id: "fail3", reason: "channelReject" }]);
+  assert.doesNotMatch(JSON.stringify(grouped), /example|private|route_endpoint/);
+  assert.equal((await run([recent])).count, 0);
+  assert.equal((await run([{ ...available, ...recent, status: "completed", billing_state: "settled" }])).count, 0);
+  const partial = await run([], true);
+  assert.equal(partial.partial, true); assert.equal(partial.count, 0);
   async function* source(kind: "image" | "video"): AsyncIterable<DeliveryRow> { yield kind === "image" ? pending : available; }
   const ok = { repair: async () => true, check: async () => true };
   const failedRead = { repair: async () => false, check: async () => false };

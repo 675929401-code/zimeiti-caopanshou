@@ -66,10 +66,10 @@ function StoryboardDelivery({ token }: { token: string }) {
     : report.images + report.videos === 0 ? "暂无近期任务" : "未发现异常";
   return <section className={styles.delivery} aria-label="分镜作品交付" data-alert={report === null || !!(report?.partial || report?.count)}>
     <div><strong>分镜作品交付</strong><span role="status">{state}</span>
-      {report && <small>全站近 72 小时 · 图片 {report.images} · 视频 {report.videos} · 本轮抽查 {report.checkedFiles} 份文件
+      {report && <small>近 72 小时及更早未结视频 · 图片 {report.images} · 视频 {report.videos} · 本轮抽查 {report.checkedFiles} 份文件
         {report.recovered > 0 && ` · 已恢复 ${report.recovered} 项`} · {new Date(report.checkedAt).toLocaleTimeString("zh-CN")} 更新</small>}</div>
     {!!report?.issues.length && <details><summary>查看异常记录{report.count > report.issues.length ? "（前 20 项）" : ""}</summary>
-      <ul>{report.issues.map(i => <li key={i.kind+i.id}>{i.kind === "image" ? "图片" : "视频"} · {deliveryReasons[i.reason]} <code>{i.id}</code></li>)}</ul>
+      <ul>{report.issues.map(i => <li key={i.kind+i.id+i.reason}>{i.kind === "image" ? "图片" : "视频"} · {deliveryReasons[i.reason]} <code>{i.id}</code></li>)}</ul>
       <small>请按任务编号核对原记录。保存和费用确认期间请勿重提生成。</small>
     </details>}
   </section>;

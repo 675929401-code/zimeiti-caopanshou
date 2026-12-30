@@ -1,3 +1,4 @@
+import { videoWaitNotice } from "@/lib/video-task-progress";
 import { DIGITAL_HUMAN_TASK_FILTER, isCurrentDigitalHumanTask } from '@/lib/digital-human-task';
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeCurrentApiUser } from "@/lib/current-api-user";
@@ -55,6 +56,7 @@ interface PublicMediaHistoryItem {
   downloadPath: string;
   preview: MediaHistoryCommercePreview;
   errorMessage: string;
+  attentionLabel?: string;
   aspectRatio: string;
   durationSeconds: number | null;
   expiresAt: string | null;
@@ -66,7 +68,7 @@ function safeStatus(value: unknown): MediaStatus {
   if (["queued", "pending"].includes(status)) return "queued";
   if (["processing", "running", "in_progress", "generating", "finalizing", "billing_pending", "submitting", "image_downloading", "video_generating"].includes(status)) return "processing";
   if (status === "completed") return "completed";
-  if (status === "cancelled") return "cancelled";
+  if (["cancelled", "canceled"].includes(status)) return "cancelled";
   return "failed";
 }
 
@@ -122,7 +124,7 @@ async function loadVideoRows(db: MediaDb, userId: string) {
   while (true) {
     const result = await db
       .from("video_tasks")
-      .select("id, client_request_id, model_id, task_label, aspect_ratio, duration_seconds, status, video_url, error_message, submission_error_code, billing_state, provider_result_url, provider_dispatch_receipt, provider_submission_receipt, history_hidden_at, source_expired_at, price_charged, created_at, completed_at, storyboard_archive_expires_at, storage_url, batch_id, batch_topic, card_index, video_models(name,model_name,protocol_type)")
+      .select("id, client_request_id, model_id, task_label, aspect_ratio, duration_seconds, status, video_url, error_message, submission_error_code, billing_state, provider_result_url, task_id_external, provider_poll_failures, provider_dispatch_receipt, provider_submission_receipt, history_hidden_at, source_expired_at, price_charged, created_at, completed_at, storyboard_archive_expires_at, storage_url, batch_id, batch_topic, card_index, video_models(name,model_name,protocol_type)")
       .eq("user_id", userId)
       // A provider expiry can coexist with an owned 72-hour archive.
       // Validate the archive key, TTL and explicit removal before projecting any row.
@@ -653,6 +655,8 @@ async function buildMediaHistoryAccountSnapshot(
     const chargedRaw = row.price_charged;
     const charged = chargedRaw === null || chargedRaw === undefined || chargedRaw === "" ? null : Number(chargedRaw);
     const rawStatus = safeStatus(row.status);
+    const attention = videoWaitNotice({ status: row.status, startedAt: row.created_at, errorCode: row.submission_error_code,
+      taskIdExternal: row.task_id_external || undefined, providerPollFailures: row.provider_poll_failures, billingState: row.billing_state });
     const archiveExpiry = rawStatus === "completed" && isStoryboardVideoTask(row) ? storyboardVideoRetainedUntil(row) : null;
     const hasAuthenticatedDeliverySource = Boolean(
       String(row.storage_url || "").trim()
@@ -688,8 +692,10 @@ async function buildMediaHistoryAccountSnapshot(
       preview: previewContract("video", previewPath, thumbnailPath),
       errorMessage: rawStatus === "completed" && !hasAuthenticatedDeliverySource
         ? "任务已标记完成，但没有可验证的交付地址，暂不可预览或下载。"
-        : rawStatus === "failed" && rawError ? classifyVideoProviderError(rawError, modelName).publicMessage : videoTokenBillingMessage(row.billing_state),
+        : rawStatus === "failed" && rawError ? classifyVideoProviderError(rawError, modelName).publicMessage
+        : videoTokenBillingMessage(row.billing_state) || attention?.detail || "",
       aspectRatio: String(row.aspect_ratio || ""),
+      attentionLabel: attention?.label,
       durationSeconds: Number.isFinite(Number(row.duration_seconds)) ? Number(row.duration_seconds) : null,
     }, sourceExpiredAt || upstreamMediaExpiry(row.provider_submission_receipt) || upstreamMediaExpiry(row.provider_dispatch_receipt), archiveExpiry);
   });

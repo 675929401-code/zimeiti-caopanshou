@@ -12,6 +12,9 @@ import * as activation from "../src/lib/model-activation-gate";
 import * as pricing from "../src/lib/text-model-pricing";
 import * as inputCapability from "../src/lib/llm-input-capability";
 import { coverAnalysisBillingFingerprint } from "../src/lib/server/cover-analysis-authority";
+import { assertCoverAnalysisMessageBudget } from "../src/lib/server/cover-analysis-message-preparation";
+import { buildSelectedModelBillingSnapshot } from "../src/lib/llm-billing";
+import { billingConfigFromSettingsRows } from "../src/lib/billing";
 
 const effects = { network: 0, database: 0, provider: 0, secret: 0 };
 const forbidden = () => { effects.network++; throw new Error("LIVE_EFFECT_FORBIDDEN"); };
@@ -31,15 +34,17 @@ const modelPolicy = load("src/lib/manga-agent-model-policy.ts", { "@/lib/model-a
   "@/lib/public-model-dto": publicIds, "@/lib/text-model-eligibility": eligibility, "@/lib/text-model-pricing": pricing });
 const catalog = defaults.createDefaultCoverStyleCatalog();
 let creditsPerYuan: number | null = 50;
+const settings = billingConfigFromSettingsRows([]);
 const runtime = load("src/lib/server/cover-admin-runtime.ts", { "server-only": {}, zod: { z },
   "@/storage/database/supabase-client": { getSupabaseClient: () => { effects.database++; throw new Error("LIVE_DATABASE_FORBIDDEN"); } },
   "@/lib/llm-billing": { getSelectedModelBillingSnapshot: async (publicId: string, row: Record<string, unknown>) => {
     assert.equal(publicId, `pm_fixture_${row.id}`);
-    return creditsPerYuan === null ? undefined : { priceSnapshot: { publicId, creditsPerYuan } };
+    return creditsPerYuan === null ? undefined : buildSelectedModelBillingSnapshot(publicId, row, { ...settings, creditsPerYuan });
   } },
   "../manga-agent-model-policy": modelPolicy, "../public-model-dto": publicIds, "../text-model-eligibility": eligibility,
   "../llm-input-capability": inputCapability, "../cover-workbench-prompts": compiler, "./cover-style-config": config,
   "./cover-analysis-authority": { coverAnalysisBillingFingerprint },
+  "./cover-analysis-message-preparation": { assertCoverAnalysisMessageBudget },
   "./cover-workflow-publication": publication, "./cover-style-defaults": defaults,
   "./cover-style-store": { loadCoverStyleCatalog: async () => ({ catalog }), publishedCoverWorkflow: () => defaults.createDefaultCoverWorkflowRelease() },
 }) as unknown as typeof import("../src/lib/server/cover-admin-runtime");
@@ -49,7 +54,18 @@ const model = (id: string, image: unknown, sort: number) => ({ id, name: `Fixtur
   max_context_tokens: 65_536, max_reply_tokens: 6000 });
 const rows = [model("text", false, 0), model("vision", true, 1), { ...model("hidden", true, 2), is_hidden: true },
   { ...model("unpriced", true, 3), output_cost_per_million: null }, model("typo", "yes-but-unknown", 4)];
-const db = { from(table: string) { assert.equal(table, "llm_models"); return { select: () => ({ order: async () => ({ data: rows, error: null }) }) }; } } as unknown as Parameters<typeof runtime.readCoverAnalysisModelOptions>[0];
+function modelDatabase(source: Record<string, unknown>[]) {
+  return { from(table: string) {
+    assert.equal(table, "llm_models");
+    return { select(fields: string) {
+      const columns = fields.split(",");
+      assert.ok(!columns.includes("*") && !columns.includes("api_key"));
+      const data = source.map(row => Object.fromEntries(columns.map(key => [key, row[key]])));
+      return { order: () => ({ order: async () => ({ data, error: null }) }) };
+    } };
+  } } as unknown as Parameters<typeof runtime.readCoverAnalysisModelOptions>[0];
+}
+const db = modelDatabase(rows);
 const base = defaults.createDefaultCoverWorkflowRelease();
 async function main() {
   const autoText = runtime.selectCoverAnalysisModel(rows, base, false), autoImage = runtime.selectCoverAnalysisModel(rows, base, true);
@@ -67,6 +83,21 @@ async function main() {
   checks.push("private model DTO is allowlisted and publication accepts complete immutable release targets while enforcing the vision slot");
   const beforeRateChange = await runtime.resolveCoverAnalysisModel(pinned, false, db);
   assert.match(beforeRateChange.billingFingerprint || "", /^[a-f0-9]{64}$/u);
+  for (const protocol of [
+    { cache_write_cost_per_million: 0 }, { cache_write_cost_per_million: 1.25 },
+    { long_context_pricing: { minPromptTokens: 32000, inputCostPerMillion: 3, outputCostPerMillion: 5,
+      cachedCostPerMillion: 1, cacheWriteCostPerMillion: 4 } },
+  ]) {
+    const full = { ...model("vision", true, 1), api_protocol_config: protocol };
+    const quote = await runtime.resolveCoverAnalysisModel(pinned, false, modelDatabase([full]));
+    const dispatch = buildSelectedModelBillingSnapshot(quote.id, full, settings);
+    assert.ok(dispatch);
+    assert.equal(quote.billingFingerprint, coverAnalysisBillingFingerprint(dispatch.priceSnapshot), "quote must match full LLM pricing");
+    assert.notEqual(quote.billingFingerprint, beforeRateChange.billingFingerprint);
+    assert.equal(quote.fingerprint, beforeRateChange.fingerprint);
+    assert.ok(!Object.hasOwn(quote, "api_protocol_config"));
+  }
+  checks.push("projected cover quotes match dispatch with zero or nonzero cache writes and long-context rates");
   creditsPerYuan = 100;
   const afterRateChange = await runtime.resolveCoverAnalysisModel(pinned, false, db);
   assert.equal(afterRateChange.fingerprint, beforeRateChange.fingerprint);
@@ -112,7 +143,7 @@ async function main() {
   dormant.entries[0].releases.push(draft); dormant.entries[0].draftReleaseId = draft.releaseId;
   publication.validateCoverWorkflowPublication(dormant);
   const tinyRows = rows.map(row => row.id === "vision" ? { ...row, max_context_tokens: 20_000 } : row);
-  const tinyDb = { from: () => ({ select: () => ({ order: async () => ({ data: tinyRows, error: null }) }) }) } as unknown as typeof db;
+  const tinyDb = modelDatabase(tinyRows);
   await assert.rejects(() => runtime.validateCoverWorkflowModels(pinned, tinyDb, catalog), /上下文预算/u);
   checks.push("publication rejects UTF-8 duplicated frozen generation rules and actual pinned context overflow; an unrelated oversized draft cannot block an active release");
   await assert.rejects(() => runtime.previewCoverAnalysisRuntime({ mode: "script", injected: true } as never, db), /格式无效/u);

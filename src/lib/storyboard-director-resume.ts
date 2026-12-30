@@ -19,6 +19,7 @@ export const StoryboardDirectorIntakeStateSchema = z.object({
     special_notes: z.string().max(10000),
     owner_gender: z.string().max(200).optional(),
     dog_breed: z.string().max(200).optional(),
+    cat_breed: z.string().max(200).optional(),
     video_model_profile: z.string().max(200).optional(),
     visual_asset_mode: z.string().max(200).optional(),
   }).strict(),
@@ -35,11 +36,11 @@ export function buildStoryboardDirectorResumeCard(run: {
   const intake = StoryboardDirectorIntakeStateSchema.parse(run.directorIntake);
   collectStoryboardDirectorReferenceBindings(run, intake.input);
   const input = intake.input;
-  const keys = ["segmented_script", "director_mode", "animation_style", "aspect_ratio", "target_duration_seconds", "owner_gender", "dog_breed", "video_model_profile", "visual_asset_mode", "special_notes"] as const;
+  const keys = ["segmented_script", "director_mode", "animation_style", "aspect_ratio", "target_duration_seconds", "owner_gender", "dog_breed", "cat_breed", "video_model_profile", "visual_asset_mode", "special_notes"] as const;
   return [
     "```director_assets_receipt",
     JSON.stringify({ projectId: run.id }),
     "```",
-    ...keys.map(key => `${key}: ${input[key] ?? ""}`),
+    ...keys.filter(key => key !== "cat_breed" || input.cat_breed).map(key => `${key}: ${input[key] ?? ""}`),
   ].join("\n");
 }

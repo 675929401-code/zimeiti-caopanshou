@@ -1,3 +1,7 @@
+import { getAiVideoPageInputCapabilities } from "@/lib/ai-video-page-capabilities";
+import { storyboardAutomaticInputIssue } from "@/lib/storyboard-video-inputs";
+import { WorkspaceDirectoryReadbackRequest } from "@/lib/server/member-model-catalog";
+import { videoCatalogIssue } from "@/lib/video-page-catalog";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
 import {
@@ -48,6 +52,7 @@ import { videoModelInputLabel } from "@/lib/video-model-selection-state";
 import { getVideoInputContract } from "@/lib/video-input-contract";
 import { videoBillingAdapterAdmission, videoOperatorSubmissionAdmission } from "@/lib/video-model-availability";
 
+import { toPublicModelId } from "@/lib/public-model-dto";
 import { workspaceCatalogReadbackSource, type WorkspaceCatalogReadbackModel } from "@/lib/workspace-catalog-readback";
 import { PlatformConfigurationError, readCurrentPlatformConfiguration } from "@/lib/server/platform-configuration-admin";
 
@@ -330,6 +335,7 @@ async function readCatalog() {
         : videoOrderForSurface(videoOrders, surface.id, id);
       return {
         id,
+        publicId: toPublicModelId(surface.kind === "image" ? "cover" : "video", id),
         name: String(model.name || model.model_name || id),
         icon_url: String(model.icon_url || ""),
         modelName: String(model.model_name || ""),
@@ -382,6 +388,7 @@ function readOnlyCatalog(catalog: Awaited<ReturnType<typeof readCatalog>>) {
         .filter((model) => model.visibleNow)
         .map((model) => ({
           id: model.id,
+          publicId: model.publicId,
           name: model.name,
           icon_url: model.icon_url,
           modelName: "",
@@ -427,15 +434,25 @@ async function readPublicWorkspaceCatalog(request: NextRequest, surface: string)
     // Use the same public projection as the workbench. This read is governed
     // by the admin catalog permission, without forwarding a member identity.
     const read = kind === "image" ? (await import("@/app/api/cover-models/route")).GET : (await import("@/app/api/video/models/route")).GET;
-    const response = await read(new Request(url));
+    const response = await read(new WorkspaceDirectoryReadbackRequest(url));
     const body = await response.json();
     if (!response.ok || body.error || !Array.isArray(body.models)) throw new Error("PUBLIC_WORKSPACE_CATALOG_UNAVAILABLE");
     const models: WorkspaceCatalogReadbackModel[] = body.models.map((model: Record<string, unknown>) => {
       const { id, displayName, variantLabel, capabilities } = model || {};
       if (typeof id !== "string" || typeof displayName !== "string") throw new Error("PUBLIC_WORKSPACE_MODEL_INVALID");
-      const flags = capabilities as { available?: boolean; generationReady?: boolean } | undefined;
+      const flags = capabilities as Record<string, unknown> | undefined;
+      const baseReady = flags?.available === true && flags.generationReady === true && flags.priceReady === true;
+      const catalogIssue = flags && kind === "video" ? videoCatalogIssue(flags) : "";
+      const inputs = flags && surface === "storyboard-video" ? getAiVideoPageInputCapabilities(flags) : null;
+      const inputIssue = inputs ? storyboardAutomaticInputIssue(inputs) : "";
+      const selectable = baseReady && !catalogIssue && !inputIssue;
+      // Only expose fixed labels. Never copy an upstream message or private binding.
+      const unavailableReason = !baseReady ? (flags?.priceReady === false ? "价格待确认" : "当前配置未满足提交条件")
+        : catalogIssue ? (flags?.availabilityCode === "MODEL_NOT_LISTED" ? "当前渠道目录未列出此型号" : "渠道目录待核对")
+        : inputIssue && inputs?.requiresFirstFrame && inputs.requiresLastFrame
+          ? "需要首帧和尾帧，请在视频创作中使用" : inputIssue.replace("视频制作", "视频创作");
       return { id, displayName, variantLabel: typeof variantLabel === "string" ? variantLabel : "",
-        selectable: flags?.available !== false && flags?.generationReady !== false };
+        selectable, ...(!selectable && unavailableReason ? { unavailableReason } : {}) };
     });
     return NextResponse.json({ models }, { headers: noStoreHeaders });
   } catch {

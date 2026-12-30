@@ -1,4 +1,5 @@
 import { isStoryboardOriginal } from "../src/lib/server/storyboard-image-archive";
+import { storageReadFailure } from "../src/lib/media-storage-read-status";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -71,7 +72,8 @@ async function main() {
         return { ...a, url: "https://fixture.invalid/recovered.png" };
       }, createStoryboardPersistenceSnapshot, generatedImagePreviewUrl, storyboardImageReceiptMatchesCard, storyboardImageUnavailablePatch,
       validateOwnedGeneratedImageReceipt: (input: Parameters<typeof validateOwnedGeneratedImageReceipt>[0]) => validateOwnedGeneratedImageReceipt(input, deps),
-      mediaFields: ["imageUrl", "videoSourceImageUrl", "videoUrl", "videoContentUrl"], mapCurrentReferenceMarkers: () => {}, collectStoryboardVideoTaskIds: () => [] });
+      mediaFields: ["imageUrl", "videoSourceImageUrl", "videoUrl", "videoContentUrl"], mapCurrentReferenceMarkers: () => {},
+      collectStoryboardVideoTaskIds: () => [], collectMissingStoryboardReceipts: () => [] });
     const cardDocument = base() as ReturnType<typeof base> & { cards: Array<ReturnType<typeof base>["cards"][number] & { imageClientRequestId?: string; imageMediaState?: string; imageUrl?: string; imageValidatedAt?: number }> };
     if (requestId) cardDocument.cards[0].imageClientRequestId = "request-a";
     if (legacyWithoutRef) delete (cardDocument.cards[0] as { imageRef?: unknown }).imageRef;
@@ -127,6 +129,7 @@ async function main() {
       if (name === "@/lib/current-api-user") return { authorizeCurrentApiUser: async () => ({ ok: true, user: { userId: "owner" } }) };
       if (name === "@/storage/database/supabase-client") return { getSupabaseClient: () => ({ from: () => builder }) };
       if (name === "@/lib/media-history-gallery") return { parseMediaHistoryGallery };
+      if (name === "@/lib/media-storage-read-status") return { storageReadFailure };
       if (name === "@/storage/object") return { storageManager: {} };
       if (name === "@/lib/image-provider-delivery") return { readProviderImage: async () => { throw Error(failure || "TEMPORARY_NETWORK"); }, confirmedImageSourceExpiry: (error: Error) => error.message === "CONFIRMED_EXPIRED", markImageProviderSourceExpired: async () => { expiryMarks++; } };
       throw Error("UNEXPECTED_IMPORT:" + name);

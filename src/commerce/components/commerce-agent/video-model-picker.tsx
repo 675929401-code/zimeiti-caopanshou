@@ -1,7 +1,7 @@
 'use client';
 import './video-model-picker.css';
 import {useLayoutEffect,useRef,useState} from 'react';
-import {videoPickerProfile,videoPickerProfiles,videoFamilyIcons} from '../../shared/video-picker-catalog';
+import {videoPickerProfile,videoFamilyIcons} from '../../shared/video-picker-catalog';
 
 type Choice = {
   id:string; displayName:string; generationReady?:boolean; memberPrice?:string; readinessMessage?:string; modeCompatible?:boolean;
@@ -11,8 +11,7 @@ type Props = {items:Choice[];selected:string;onSelect:(id:string)=>void;onClose:
 export function CommerceVideoPicker({items,selected,onSelect,onClose}:Props) {
   const list=useRef<HTMLDivElement>(null);
   const entries=items.filter(model=>model.generationReady===true&&model.modeCompatible!==false).map(model=>({model,profile:videoPickerProfile(model.displayName)}));
-  const rank=(entry:typeof entries[number])=>entry.profile?videoPickerProfiles.indexOf(entry.profile):videoPickerProfiles.length;
-  entries.sort((a,b)=>rank(a)-rank(b));
+  // Preserve the workspace order. Families are jump links only.
   const familyOf=(entry:typeof entries[number])=>entry.profile?.family||'其他模型';
   const families=[...new Set(entries.map(familyOf))];
   const [activeFamily,setActiveFamily]=useState<typeof families[number]>(entries.find(entry=>entry.model.id===selected)?.profile?.family||families[0]);

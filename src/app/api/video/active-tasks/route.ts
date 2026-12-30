@@ -6,6 +6,7 @@
  * 即使 localStorage 缓存过期或被清除，也能继续跟踪任务进度。
  */
 import { videoTaskPercent } from "@/lib/video-task-progress";
+import { confirmedVideoCharge } from "@/lib/video-charge-evidence";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { authorizeCurrentApiUser } from "@/lib/current-api-user";
@@ -97,7 +98,7 @@ export async function GET(request: NextRequest) {
     // 表示上游已完成、正在确认播放源或结算，刷新后仍必须恢复。
     const { data, error } = await supabase
       .from("video_tasks")
-      .select(`${recoveryColumns}, created_at, provider_progress, provider_status_message, provider_last_polled_at, provider_poll_failures`)
+      .select(`${recoveryColumns}, created_at, provider_progress, provider_status_message, provider_last_polled_at, provider_poll_failures, submission_error_code, billing_state`)
       .eq("user_id", userId)
       .is("history_hidden_at", null)
       .in("status", ["pending", "queued", "processing", "generating", "finalizing", "billing_pending"])
@@ -134,6 +135,9 @@ export async function GET(request: NextRequest) {
           return {
             ...await recoveryFields(t, userId),
             createdAt: t.created_at,
+            billingState: t.billing_state || undefined,
+            processingStage: ["pending", "queued"].includes(String(t.status))
+              && t.submission_error_code === "VIDEO_SUBMIT_OUTCOME_UNKNOWN" ? "confirming_submission" : undefined,
             progress: videoTaskPercent(t.status, t.provider_progress),
             providerStatusMessage: t.provider_status_message || "",
             providerLastPolledAt: t.provider_last_polled_at || "",
@@ -158,7 +162,7 @@ export async function GET(request: NextRequest) {
             videoUrl: safeVideoUrl,
             thumbnailUrl: t.thumbnail_url || "",
             completedAt: t.completed_at || "",
-            priceCharged: Number(t.price_charged) || 0,
+            priceCharged: confirmedVideoCharge(t.price_charged),
           };
         }),
     );

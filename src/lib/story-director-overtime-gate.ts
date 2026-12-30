@@ -25,7 +25,7 @@ const DURATION_LINE = /^\s*(?:target_duration_seconds|目标视频时长|分段�
 
 // These are reception-card fields, not narration. In particular, numbered
 // examples in special_notes must not become additional production segments.
-const HIGH_ENERGY_METADATA_LINE = /^\s*(?:target_duration_seconds|storyboard_target_duration_seconds|target_duration|duration_seconds|animation_style|storyboard_visual_style|visual_style|aspect_ratio|storyboard_aspect_ratio|owner_gender|dog_breed|storyboard_format|special_notes|storyboard_special_requirements|special_requirements|目标视频时长|分段时长|每段时长|单段视频时长|视频时长|时长|视频比例|画面比例|画幅比例|主人性别|狗狗品种|犬种|动画风格|3D动画风格|画面风格|故事板形态|特殊备注|特殊要求)\s*[：:]/iu;
+const HIGH_ENERGY_METADATA_LINE = /^\s*(?:target_duration_seconds|storyboard_target_duration_seconds|target_duration|duration_seconds|animation_style|storyboard_visual_style|visual_style|aspect_ratio|storyboard_aspect_ratio|owner_gender|dog_breed|cat_breed|storyboard_format|special_notes|storyboard_special_requirements|special_requirements|目标视频时长|分段时长|每段时长|单段视频时长|视频时长|时长|视频比例|画面比例|画幅比例|主人性别|狗狗品种|犬种|猫咪品种|猫猫品种|猫品种|动画风格|3D动画风格|画面风格|故事板形态|特殊备注|特殊要求)\s*[：:]/iu;
 const NOTES_LINE = /^\s*(?:special_notes|storyboard_special_requirements|special_requirements|特殊备注|特殊要求)\s*[：:]/iu;
 
 export type StoryDirectorTimingInput = {
@@ -55,7 +55,12 @@ export function parseStoryDirectorTimingInput(agentId: unknown, input: string): 
     segments.push({ number: active.number, text });
     active = null;
   };
-  for (const line of input.split(/\r?\n/u)) {
+  for (const rawLine of input.split(/\r?\n/u)) {
+    // A manually pasted first item can share its line with the field label.
+    // Never strip labels in the middle of a paragraph, or after a metadata boundary.
+    const line: string = highEnergy && !active && !segments.length && !stopped
+      ? rawLine.replace(/^\s*(?:segmented_script|分段文案)\s*[：:]\s*(?=1\s*(?:\\?\.|、))/iu, "")
+      : rawLine;
     if (NOTES_LINE.test(line)) { finishSegment(); break; }
     const duration = line.match(DURATION_LINE);
     if (duration) {

@@ -19,13 +19,14 @@
   border: 0;
   background: radial-gradient(ellipse at 50% 44%, #e5f2ed, #f8fbfa 65%);
   color: var(--startup-fg);
+  /* Keep the same alignment until the dialog actually leaves the top layer. */
+  place-items: center;
   opacity: 0;
   transition: opacity 160ms cubic-bezier(.4, 0, 1, 1), display 160ms allow-discrete, overlay 160ms allow-discrete;
 }
 
 .dialog[open] {
   display: grid;
-  place-items: center;
   opacity: 1;
 }
 

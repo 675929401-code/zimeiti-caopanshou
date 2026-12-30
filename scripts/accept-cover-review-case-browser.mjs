@@ -92,26 +92,30 @@ try {
     await page.getByRole("article", { name: "方案阅读稿" }).waitFor({ timeout: 120_000 });
   } else {
     const modes = { script: "动画封面", product: "商品封面", reference: "参考封面", background: "原图排版" };
-    await page.getByRole("navigation", { name: "封面制作方式" }).getByRole("button", { name: modes[scenario.mode], exact: true }).click();
+    await page.getByRole("button", { name: modes[scenario.mode], exact: true }).click();
     await page.locator("#cover-workbench-text").fill(scenario.text);
     if (scenario.assets?.length) { await page.locator('input[type="file"]').setInputFiles(scenario.assets.map(item => path.resolve(item.path)));
       await page.waitForFunction(() => !document.body.innerText.includes("正在上传…"), undefined, { timeout: 120_000 }); }
     if (scenario.mode === "script") {
+      await page.getByTestId("cover-style-menu").click();
       await page.getByRole("group", { name: "画面风格", exact: true }).getByRole("button", { name: new RegExp(scenario.style === "funny-cartoon" ? "趣味反差" : "暖光叙事") }).click();
     }
     if (scenario.mode !== "background") { await page.locator("#cover-workbench-model").selectOption(scenario.modelId); await page.locator("#cover-workbench-resolution").selectOption(scenario.resolution); }
-    await page.getByRole("button", { name: new RegExp(`^${scenario.ratio}`) }).click();
-    await page.getByRole("button", { name: "下一步：拆解内容", exact: true }).click();
-    await page.getByRole("button", { name: /确认费用并拆解|^生成封面$/u }).waitFor(); await captures;
+    await page.getByRole("group", { name: "封面尺寸" }).getByRole("button", { name: scenario.ratio, exact: true }).click();
+    assert.equal(await page.locator(`[data-cover-ratio="${scenario.ratio}"]`).getAttribute("aria-pressed"), "true");
+    await page.getByTestId("cover-analysis-model-name").waitFor();
   }
-  const prepared = [...report.replies].reverse().find(item => item.body.kind === "analysis")?.body;
-  assert.ok(prepared?.operationId, "A durable analysis operation must exist before consent");
+  await captures;
+  const prepared = [...report.replies].reverse().find(item => scenario.reuseAnalysisOperationId
+    ? item.body.kind === "analysis" : item.path.endsWith("/prepare") && item.body.quote)?.body;
+  assert.ok(prepared?.quote?.analysis, "A current read-only estimate is required before consent");
+  if (scenario.reuseAnalysisOperationId) assert.equal(prepared.operationId, scenario.reuseAnalysisOperationId);
   if (scenario.mode !== "background") assert.ok(prepared.quote?.image?.ready && prepared.quote.image.amount <= scenario.maximumImageYuan, "Live quote must match the case ceiling");
   await page.screenshot({ path: path.join(directory, "prepared.png") });
   if (!executePaid) { report.status = "prepared_without_paid_calls"; }
   else {
     if (prepared.status !== "review_ready") {
-      await consentMarker("analysis"); await page.getByRole("button", { name: "确认费用并拆解", exact: true }).click();
+      await consentMarker("analysis"); await page.getByRole("button", { name: "拆解内容", exact: true }).click();
       await page.getByRole("article", { name: "方案阅读稿" }).waitFor({ timeout: 240_000 });
     }
     await captures;
@@ -119,11 +123,13 @@ try {
     if (scenario.edits?.primaryTitle) await page.getByLabel("方案封面标题", { exact: true }).fill(scenario.edits.primaryTitle);
     if (scenario.edits?.visualBrief?.action) await page.getByLabel("方案动作与画面关系", { exact: true }).fill(scenario.edits.visualBrief.action);
     await page.screenshot({ path: path.join(directory, "review-before-confirmation.png") });
+    const parent = [...report.replies].reverse().find(item => item.body.kind === "analysis" && item.body.status === "review_ready")?.body;
+    assert.ok(parent?.operationId, "A durable analysis operation must exist before image consent");
+    if (scenario.mode !== "background") assert.ok(parent.quote?.image?.ready && Number.isFinite(parent.quote.image.amount) && parent.quote.image.amount <= scenario.maximumImageYuan);
     // The UI's single confirmation click performs the private compile and then
     // submits exactly one image; reserve both markers before that click.
     await consentMarker("confirmation"); await consentMarker("image");
     await page.getByRole("button", { name: "生成封面", exact: true }).click();
-  await page.getByRole("button", { name: "确认方案并生成封面", exact: true }).click();
     const end = Date.now() + 12 * 60_000;
     while (Date.now() < end) {
       await captures;
@@ -145,15 +151,20 @@ try {
       const visible = page.getByRole("img", { name: `封面：${delivered.task.title}`, exact: true }); await visible.waitFor();
       await visible.evaluate(img => img.complete && img.naturalWidth > 0 ? Promise.resolve() : new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; }));
       await page.screenshot({ path: path.join(directory, "completed.png") });
-      const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "下载封面", exact: true }).click()]);
+      const downloadOriginal = async () => {
+        await page.getByRole("button", { name: "另存为…", exact: true }).click();
+        const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "使用浏览器下载" }).click()]);
+        return file;
+      };
+      const download = await downloadOriginal();
       const outputFile = path.join(directory, "download.png"); await download.saveAs(outputFile);
       const bytes = await fs.readFile(outputFile), metadata = await sharp(bytes).metadata();
       assert.equal(metadata.width, delivered.task.outputWidth); assert.equal(metadata.height, delivered.task.outputHeight);
       report.downloads.push({ file: outputFile, sha256: digest(bytes), width: metadata.width, height: metadata.height, filename: download.suggestedFilename() });
       await page.getByRole("button", { name: "历史作品", exact: true }).click();
-      const card = page.locator(`[data-cover-asset-id="${delivered.task.assetId}"][data-cover-history-id="${delivered.task.historyRecordId}"]`);
+      const card = page.getByRole("dialog").locator(`[data-cover-asset-id="${delivered.task.assetId}"][data-cover-history-id="${delivered.task.historyRecordId}"]`);
       await card.waitFor(); await card.click();
-      const [second] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "下载封面", exact: true }).click()]);
+      const second = await downloadOriginal();
       const secondFile = path.join(directory, "history-download.png"); await second.saveAs(secondFile);
       assert.equal(digest(await fs.readFile(secondFile)), digest(bytes));
       report.historyReadback = { assetId: delivered.task.assetId, historyRecordId: delivered.task.historyRecordId, downloadSha256: digest(bytes), exactMatch: true };

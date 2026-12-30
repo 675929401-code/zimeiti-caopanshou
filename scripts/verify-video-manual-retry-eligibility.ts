@@ -86,7 +86,7 @@ function routeFixture(options: DbOptions & { markResult?: boolean; result?: any;
     providerAdmissionError: options.providerAdmissionError || null, markVideoSubmissionFailed: async () => { calls.mark++; return options.markResult !== false; },
     canManuallyRetryUnsubmittedVideoTask: async (args: any) => { calls.helper++; return canRetry(args); },
     taskIdInternal: taskIdentity.taskIdInternal, userId, requestFingerprint: "a".repeat(64), tokenPendingFinancials: options.token ? { price: 0, reserved_amount: 0.5, billing_unit: "token" } : undefined,
-    writeVideoTrace: async () => undefined, recordVideoTerminalOutcome: async () => undefined,
+    recordFailure: () => undefined, writeVideoTrace: async () => undefined, recordVideoTerminalOutcome: async () => undefined,
     bindVideoProviderTask: async () => { calls.binds++; }, persistVideoProviderSubmissionReceipt: async () => { calls.receipts++; },
     traceId: "fixture-trace", normalizedClientRequestId: requestId, traceModelId: "fixture-model", traceTaskLabel: "分镜工作台", tracePromptHash: "fixture-hash", submitStart: Date.now(), totalMs: 12,
     model_id: "fixture-model", selectedModel: { id: "fixture-model", model_name: "Fixture video", protocol_type: "fixture", api_endpoint: "https://fixture.invalid" },

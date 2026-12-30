@@ -43,6 +43,18 @@ export function isDirectArkSeedance(config: VideoModelConfig): boolean {
   return true;
 }
 
+// Direct Ark treats an opening frame as a ratio constraint. The same model ID
+// can also be sold by a relay that accepts a fixed ratio for an image reference.
+export function directArkAdaptiveFirstFrame(row: {
+  model_name?: unknown; protocol_type?: unknown; api_endpoint?: unknown; api_protocol_config?: unknown;
+}): boolean {
+  if (row.protocol_type !== "secure_skill_doubao_seedance") return false;
+  const model = String(row.model_name || "").trim();
+  if (MODEL_LIMITS[model]?.maxDuration !== 30) return false;
+  try { return isDirectArkSeedance(row as VideoModelConfig); }
+  catch { return false; } // Invalid routes are rejected by the submit adapter.
+}
+
 function arkResolutions(model: string): readonly string[] {
   if (model === "doubao-seedance-2-6-261215") return ["720p", "1080p", "4k"];
   if (model === "doubao-seedance-2-0-260128" || model === "doubao-seedance-2-5-260628") return ["480p", "720p", "1080p", "4k"];

@@ -2,6 +2,8 @@ import {
   coerceVideoTargetDuration,
   getVideoBillingUnit,
   getVideoResolutionCapabilities,
+  getVideoTargetDurationOptions,
+  videoSupportedDurationLabel,
   normalizeVideoResolution,
   type VideoModelCapabilitySource,
 } from "@/lib/video-model-capabilities";
@@ -10,6 +12,7 @@ import { getAiVideoPageInputCapabilities } from "@/lib/ai-video-page-capabilitie
 
 export type StoryboardVideoSelectionModel = VideoModelCapabilitySource & {
   supportsImageInput: boolean;
+  variantLabel?: string;
   requiresImage?: boolean;
   requiresSourceVideo: boolean;
   aspectRatios: readonly string[];
@@ -28,6 +31,8 @@ export type StoryboardVideoSelectionModel = VideoModelCapabilitySource & {
   priceReady?: boolean;
   generationReady?: boolean;
   readinessMessage?: string;
+  directoryUnconfirmed?: boolean;
+  directoryWarning?: string;
   verificationNotice?: string;
   availabilityMessage?: string;
 };
@@ -47,15 +52,16 @@ export function storyboardVideoFitsFilter(
   query: string,
   publicLabel: string,
 ) {
-  if (filter !== "all" && (storyboardVideoModelSelectionIssue(model, { ratio: "", duration: 0 })
-      || !isStoryboardImageWorkflow(model))) return false;
+  if (storyboardVideoModelSelectionIssue(model, { ratio: "", duration: 0 })) return false;
+  if (filter !== "all" && !isStoryboardImageWorkflow(model)) return false;
   if (filter === "second" && getVideoBillingUnit(model) !== "output_second") return false;
   const normalized = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[\s.·_-]+/gu, "");
   const source = normalized(publicLabel);
   return query.trim().split(/\s+/u).every(word => source.includes(normalized(word)));
 }
 
-export function needsStoryboardVideoSubmission(card: { videoStatus: string; videoRetryable?: boolean }) {
+export function needsStoryboardVideoSubmission(card: { videoStatus: string; videoRetryable?: boolean; videoSameRequestKeyRequired?: boolean }) {
+  if (card.videoSameRequestKeyRequired) return false;
   return card.videoStatus === "idle" || ((card.videoStatus === "failed" || card.videoStatus === "cancelled") && card.videoRetryable === true);
 }
 
@@ -74,9 +80,10 @@ export function resolveStoryboardInitialVideoModelId(
     && !storyboardVideoInputModeIssue(model)
   ));
   const ordinary = selectable.filter(model => isStoryboardImageWorkflow(model));
-  // New projects follow the catalog order within per-second image workflows.
+  // Only new projects prefer channel A among ready per-second image workflows.
   // Existing bindings were returned above and are never repriced by this preference.
-  const selectedId = ordinary.find(model => getVideoBillingUnit(model) === "output_second")?.id
+  const perSecond = ordinary.filter(model => getVideoBillingUnit(model) === "output_second");
+  const selectedId = perSecond.find(model => model.variantLabel?.trim().toUpperCase() === "A")?.id || perSecond[0]?.id
     || ordinary.find(model => /omni.*flash.*10/iu.test(String(model.name)))?.id
     || ordinary.find(model => /veo.*3.*1.*fast/iu.test(String(model.name)))?.id
     || ordinary[0]?.id || selectable.find(model => {
@@ -131,14 +138,16 @@ function resolutionQuality(resolution: string) {
 }
 
 /**
- * Acceptance prose remains diagnostic. Only the structured generation switch
- * blocks submission; current price, activity and configuration have their own gates.
+ * A failed directory read cannot restore a missing identifier to the picker.
+ * Keep it discoverable in the status dialog and leave old orders untouched.
  */
 export function storyboardVideoReadinessIssue(model: StoryboardVideoSelectionModel) {
   if (model.generationReady === false) {
     return String(model.readinessMessage || model.verificationNotice || "").trim()
       || "当前模型生成尚未验收";
   }
+  if (model.directoryUnconfirmed) return "暂时无法核对渠道目录，请刷新后再选";
+  if (model.directoryWarning) return "本次目录未列出该型号，请刷新或改选";
   return "";
 }
 
@@ -146,6 +155,39 @@ export function storyboardVideoReadinessIssue(model: StoryboardVideoSelectionMod
 export function storyboardVideoInputModeIssue(model: StoryboardVideoSelectionModel) {
   return storyboardAutomaticInputIssue(getAiVideoPageInputCapabilities(model));
 }
+
+/** Retain the complete directory for diagnostics and old orders. Only offer
+ * exact, executable lengths for a switch. A handoff contract belongs to one
+ * model and must never expand another model's capabilities. */
+export function storyboardDurationChoices<T extends StoryboardVideoSelectionModel & { id: string }>(
+  models: readonly T[], contract?: { modelId: string; duration: number },
+) {
+  const bySeconds = new Map<number, T[]>();
+  const unavailable: Array<{ model: T; reason: string }> = [];
+  const selectable: T[] = [];
+  for (const model of models) {
+    const reason = storyboardVideoModelSelectionIssue(model, { ratio: "", duration: 0 });
+    if (reason) {
+      unavailable.push({ model, reason });
+      continue;
+    }
+    selectable.push(model);
+    const required = contract?.modelId === model.id ? contract.duration : undefined;
+    for (const seconds of new Set(getVideoTargetDurationOptions(model))) {
+      if (!Number.isFinite(seconds) || seconds <= 0 || (required !== undefined && seconds !== required)) continue;
+      const candidates = bySeconds.get(seconds) ?? [];
+      candidates.push(model);
+      bySeconds.set(seconds, candidates);
+    }
+  }
+  return { bySeconds, selectable, unavailable, seconds: [...bySeconds.keys()].sort((a, b) => a - b) };
+}
+
+export function storyboardSelectionLabel(usesImage: boolean, model: VideoModelCapabilitySource) {
+  return (usesImage ? "分镜图" : "仅文字") + " · " + videoSupportedDurationLabel(model);
+}
+
+export const storyboardDurationSummary = videoSupportedDurationLabel;
 
 /**
  * Pick a default resolution without silently moving the user to a dearer

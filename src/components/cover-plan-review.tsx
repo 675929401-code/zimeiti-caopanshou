@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Copy, Pencil, RotateCcw, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { copyToClipboard } from "@/lib/utils";
 import { coverAnimationBrief } from "@/lib/cover-animation-brief";
@@ -32,7 +32,59 @@ export function reviewDraftFromAnalysis(analysis: CoverContentAnalysis): CoverRe
   return coverReviewPlanFromAnalysis(analysis);
 }
 
-export function CoverPlanReview({ actionHost, editing, onEditingChange, analysis, draft, disabled, onChange, onReset, onGenerate, canGenerate, feeText, error, generating, confirmed, editableMaterialRoles, animationBrief }: {
+type SavedCoverPlan = { draft: CoverReviewDraft; evidence: { id: string; quote: string }[] };
+
+function CoverPlanDocument({ draft, evidence, children }: SavedCoverPlan & { children?: React.ReactNode }) {
+  return <article id="cover-plan-body" className={styles.planDocument} aria-label="方案阅读稿">
+      <header><span>封面标题</span><h2>{draft.primaryTitle}</h2>{draft.secondaryTitle && <p>{draft.secondaryTitle}</p>}</header>
+      <section><h3>文案拆解</h3><p>{draft.contentBreakdown?.summary || draft.topic}</p>
+        {Boolean(draft.contentBreakdown?.keyPoints.length) && <ul>{draft.contentBreakdown!.keyPoints.map((point, i) => <li key={i}>{point}</li>)}</ul>}
+      </section>
+      <section><h3>画面构想</h3>
+        {draft.contentBreakdown?.coverFocus && <p>{draft.contentBreakdown.coverFocus}</p>}
+        <dl>{[["主体", draft.visualBrief.subject], ["场景", draft.visualBrief.scene], ["动作", draft.visualBrief.action], ["情绪", draft.visualBrief.emotion]].filter(([,value]) => value).map(([label, value]) =>
+          <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      </section>
+      {Boolean(draft.materialUsage?.length) && <section><h3>图片用途</h3><dl>{draft.materialUsage!.map(item =>
+        <div key={item.assetId}><dt>@图{item.imageNumber}</dt><dd>{COVER_REVIEW_MATERIAL_ROLE_LABELS[item.role]}</dd></div>)}</dl></section>}
+      {evidence.length > 0 && <section className={styles.reviewDetails}><h3>查看原文依据</h3>{evidence.map(item => <blockquote key={item.id}>{item.quote}</blockquote>)}</section>}
+      {children}
+    </article>;
+}
+
+export function CoverHistoryReview({ token, assetId, historyRecordId }: {
+  token: string; assetId: string; historyRecordId: string;
+}) {
+  const [plan, setPlan] = useState<SavedCoverPlan | null>(null);
+  const [state, setState] = useState<"loading" | "missing" | "error">("loading");
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = new URLSearchParams({ assetId, historyRecordId });
+    void fetch(`/api/cover-workbench/history-plan?${query}`, {
+      headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
+    }).then(async response => {
+      if (!response.ok) throw new Error("COVER_HISTORY_UNAVAILABLE");
+      const data: { plan: SavedCoverPlan | null } = await response.json();
+      if (controller.signal.aborted) return;
+      if (data.plan) setPlan(data.plan);
+      else setState("missing");
+    }).catch(() => { if (!controller.signal.aborted) setState("error"); });
+    return () => controller.abort();
+  }, [assetId, historyRecordId, token, retry]);
+
+  if (plan) return <section className={styles.reviewPanel} aria-label="已确认的拆解方案"><CoverPlanDocument {...plan} /></section>;
+  return <div className={styles.reviewPlaceholder} role="status">
+    {state === "loading" ? "正在读取这张封面的拆解方案…" : state === "missing" ? "这张历史封面没有可读取的拆解方案，仍可查看和下载成图。"
+      : <>拆解方案暂时无法读取。<button className={styles.textButton} type="button"
+        onClick={() => { setState("loading"); setRetry(value => value + 1); }}>重新读取</button></>}
+  </div>;
+}
+
+export function CoverPlanReview({ actionHost, editing, onEditingChange, analysis, draft, disabled, onChange, onReset, onGenerate, canGenerate, feeText, error, generating, confirmed, editableMaterialRoles, animationBrief, completed, pair, pairStep }: {
+  completed?: boolean;
+  pair?: boolean;
+  pairStep?: number;
   actionHost?: HTMLElement | null;
   editing: boolean; onEditingChange: (editing: boolean) => void;
   analysis: CoverContentAnalysis; draft: CoverReviewDraft; disabled: boolean; onChange: (draft: CoverReviewDraft) => void;
@@ -40,8 +92,6 @@ export function CoverPlanReview({ actionHost, editing, onEditingChange, analysis
   animationBrief?: { style: string; ratio: string };
 }) {
   const [copyResult, setCopyResult] = useState({ text: "", ok: false });
-  const [consent, setConsent] = useState<{ draft: CoverReviewDraft; feeText: string } | null>(null);
-  const confirming = consent?.draft === draft && consent.feeText === feeText && canGenerate;
   const brief = animationBrief ? coverAnimationBrief(draft, animationBrief.style, animationBrief.ratio) : "";
   const visual = (field: keyof CoverReviewDraft["visualBrief"], value: string) => onChange({ ...draft, visualBrief: { ...draft.visualBrief, [field]: value } });
   const breakdown = (field: "summary" | "logic" | "coverFocus", value: string) => {
@@ -56,37 +106,22 @@ export function CoverPlanReview({ actionHost, editing, onEditingChange, analysis
       </section>;
   const actions = <div className={styles.reviewActions} aria-label="生成确认">
       <div className={styles.planTools}>
-        {!confirmed && !confirming && <button type="button" aria-pressed={editing} aria-controls="cover-plan-body" disabled={disabled}
-          onClick={() => { setConsent(null); onEditingChange(!editing); }}>
+        {!confirmed && <button type="button" aria-pressed={editing} aria-controls="cover-plan-body" disabled={disabled}
+          onClick={() => onEditingChange(!editing)}>
           {editing ? <Check size={14} /> : <Pencil size={14} />}{editing ? "完成编辑" : "编辑方案"}</button>}
-        {editing && !confirmed && !confirming && <button type="button" disabled={disabled} onClick={onReset}><RotateCcw size={13} />恢复拆解结果</button>}
-        {confirming && !disabled && <button type="button" onClick={() => { setConsent(null); onEditingChange(true); }}>返回编辑</button>}
+        {editing && !confirmed && <button type="button" disabled={disabled} onClick={onReset}><RotateCcw size={13} />恢复拆解结果</button>}
         {confirmed && <strong>已确认方案</strong>}
       </div>
-      <span aria-live="polite">{feeText}</span>
+      <span id="cover-confirmed-image-price" aria-live="polite">{feeText}</span>
       {error && <span role="status" className={styles.inlineError}>{error}</span>}
-      <button type="button" data-workbench-action="primary" className={styles.primary} disabled={!canGenerate || disabled} onClick={() => {
-        if (confirming || confirmed) { setConsent(null); onGenerate(); }
-        else { onEditingChange(false); setConsent({ draft, feeText }); }
-      }}><Sparkles size={15} />{generating ? "正在制作封面…" : confirmed ? "继续已确认的生成" : confirming ? "确认方案并生成封面" : "生成封面"}</button>
+      <button type="button" data-workbench-action="primary" className={styles.primary} aria-describedby="cover-confirmed-image-price"
+        disabled={!canGenerate || disabled} onClick={onGenerate}><Sparkles size={15} />
+        {generating ? pairStep ? `生成中 ${pairStep}/2` : "正在生成封面…" : confirmed ? "继续已确认的生成" : pair ? "生成 2 张" : actionHost ? "生成封面" : "确认方案并生成封面"}</button>
     </div>;
   return <section className={styles.reviewPanel} aria-label="确认封面方案">
-    {actionHost ? createPortal(actions, actionHost) : actions}
-    {!editing || confirmed ? <article id="cover-plan-body" className={styles.planDocument} aria-label="方案阅读稿">
-      <header><span>封面标题</span><h2>{draft.primaryTitle}</h2>{draft.secondaryTitle && <p>{draft.secondaryTitle}</p>}</header>
-      <section><h3>文案拆解</h3><p>{draft.contentBreakdown?.summary || draft.topic}</p>
-        {Boolean(draft.contentBreakdown?.keyPoints.length) && <ul>{draft.contentBreakdown!.keyPoints.map((point, i) => <li key={i}>{point}</li>)}</ul>}
-      </section>
-      <section><h3>画面构想</h3>
-        {draft.contentBreakdown?.coverFocus && <p>{draft.contentBreakdown.coverFocus}</p>}
-        <dl>{[["主体", draft.visualBrief.subject], ["场景", draft.visualBrief.scene], ["动作", draft.visualBrief.action], ["情绪", draft.visualBrief.emotion]].filter(([,value]) => value).map(([label, value]) =>
-          <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-      </section>
-      {Boolean(draft.materialUsage?.length) && <section><h3>图片用途</h3><dl>{draft.materialUsage!.map(item =>
-        <div key={item.assetId}><dt>@图{item.imageNumber}</dt><dd>{COVER_REVIEW_MATERIAL_ROLE_LABELS[item.role]}</dd></div>)}</dl></section>}
-      <section className={styles.reviewDetails}><h3>查看原文依据</h3>{analysis.evidence.map(item => <blockquote key={item.id}>{item.quote}</blockquote>)}</section>
-      {promptDetails}
-    </article> : <div id="cover-plan-body" className={styles.reviewFields}>
+    {!completed && (actionHost ? createPortal(actions, actionHost) : actions)}
+    {!editing || confirmed || completed ? <CoverPlanDocument draft={draft} evidence={analysis.evidence}>{promptDetails}</CoverPlanDocument>
+    : <div id="cover-plan-body" className={styles.reviewFields}>
       <section className={styles.breakdown} aria-label="文案拆解"><h3>文案拆解</h3>
         <label className={styles.reviewLabel}>内容主题<textarea aria-label="方案内容主题" rows={2} maxLength={500} disabled={disabled || confirmed} value={draft.topic} onChange={event => onChange({ ...draft, topic: event.target.value })} /></label>
         {draft.contentBreakdown && <>

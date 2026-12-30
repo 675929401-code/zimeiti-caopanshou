@@ -109,6 +109,7 @@ const common = {
   ProviderAdmissionUnavailableError: FixtureProviderAdmissionUnavailableError,
   GaoruiProviderAssetError: FixtureGaoruiProviderAssetError,
   personAssetAdmission: { required: false },
+  storyboardOnly: false, prepareBoard: undefined,
   billing: { tokenQuote: undefined },
   acquireProviderAdmission: async request => {
     assert.equal(request.memberId, state.row.user_id); assert.equal(request.videoTask, state.row.id);
@@ -176,6 +177,33 @@ async function test(name, run) {
   reset();
   try { await run(); for (const callback of state.deferred) await callback(); report.cases.push({ name, passed: true }); console.log('PASS ' + name); }
   catch (error) { report.cases.push({ name, passed: false, errorType: error.name, message: String(error.message).slice(0, 300) }); console.log('FAIL ' + name + ': ' + String(error.message).slice(0, 300)); }
+}
+// Use the route's lookup and prior-order handling. The catalogue fixture never reaches a provider.
+const lookupStart = source.indexOf('let dbSelectedModel = null;');
+const lookupEnd = source.indexOf('if (needsWorkspaceQuote && isRetiredVideoWorkspaceModel(', lookupStart);
+assert.ok(lookupStart > 0 && lookupEnd > lookupStart);
+const lookupBlock = ts.transpileModule('(async()=>{' + source.slice(lookupStart, lookupEnd) + 'return { matched: selectedModel.id };})()',
+  { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+for (const [kind, prior, expected] of [['ready', false, 200], ['missing', false, 404], ['timeout', false, 503],
+  ['offline', false, 503], ['malformed', false, 503], ['timeout', true, 503]]) {
+  await test('model lookup ' + kind + (prior ? ' preserves the original task' : ''), async () => {
+    const db = { from(t) { assert.equal(t,'video_models'); return this; }, select() { return this; }, eq(k) {
+      if (k === 'is_active') return this;
+      if (kind === 'offline') throw new Error('offline');
+      if (kind === 'timeout') return { data: [], error: { code: '57014' } };
+      return { data: kind === 'malformed' ? null : kind === 'ready' ? [{id:'sample'}] : [], error: null };
+    }};
+    const result = await vm.runInNewContext(lookupBlock, { db, model_id:'pm_selected', findModelByPublicId: (_kind,rows) => rows[0],
+      privilegedModelOperationAuthorized:false, adminValidationRequested:false, needsWorkspaceQuote:true, storyboardOnly:true,
+      hasExistingVideoRequest:prior, previousRoute:null, workspaceVideoRoute:row=>row, sanitizeVideoProviderDiagnostic:()=>'', console:{warn(){}},
+      refusalTrace:()=>({trace_id:'simulated'}), NextResponse:{json:(body,meta)=>({ ...body, status:meta.status })} });
+    if (expected === 200) { assert.equal(result.matched,'sample'); return; }
+    assert.equal(result.status,expected);
+    assert.equal(result.error_code,expected === 404 ? 'STORYBOARD_VIDEO_MODEL_RETIRED' : 'VIDEO_MODEL_LOOKUP_UNAVAILABLE');
+    assert.equal(result.task_submitted,prior ? null : false);
+    assert.equal(result.retryable,expected === 503 && !prior);
+    assert.equal(state.providerCalls,0);
+  });
 }
 await test('current database demotion overrides old administrator JWT', async () => { state.user.role = 'student'; assert.equal((await auth(input())).effectiveRole, 'student'); assert.equal(state.providerCalls, 0); });
 await test('current database administrator overrides old student JWT', async () => { state.staleJwtRole = 'student'; assert.equal((await auth(input())).effectiveRole, 'admin'); });

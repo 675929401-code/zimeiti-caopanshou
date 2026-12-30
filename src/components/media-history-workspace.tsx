@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { SubPageHeader } from "@/components/sub-page-header";
 import { legacyOrder, orderedHistorySelection, shotFile } from "@/lib/storyboard-history-export";
+import { readVerifiedVideo } from "@/lib/storyboard-history-media";
+import { chooseStoryboardFolder, saveFailure, saveInStoryboardFolder, saveStoryboardVideoAs } from "@/lib/storyboard-video-save";
 import { MediaHistoryVideoPreview } from "@/components/media-history-video-preview";
 import { MediaHistoryImageResource } from "@/lib/media-history-image-resource";
 import { useApp } from "@/contexts/app-context";
@@ -139,6 +141,7 @@ interface MediaHistoryItem {
   thumbnailPath: string;
   downloadPath: string;
   errorMessage: string;
+  attentionLabel?: string;
   aspectRatio: string;
   durationSeconds: number | null;
   expiresAt: string | null;
@@ -192,6 +195,10 @@ function formatTime(value: string): string {
     hour: "2-digit",
     minute: "2-digit",
   }).format(date);
+}
+
+function isStoryboardVideo(item: MediaHistoryItem) {
+  return item.categoryKey === "storyboard-workbench" && item.kind === "video";
 }
 
 function safeDownloadName(item: MediaHistoryItem, mime = ""): string {
@@ -265,6 +272,7 @@ function normalizeItem(value: unknown): MediaHistoryItem | null {
     thumbnailPath: String(item.thumbnailPath || preview.thumbnailPath || ""),
     downloadPath: String(item.downloadPath || ""),
     errorMessage: String(item.errorMessage || ""),
+    attentionLabel: String(item.attentionLabel || ""),
     aspectRatio: String(item.aspectRatio || ""),
     durationSeconds: typeof item.durationSeconds === "number" && Number.isFinite(item.durationSeconds)
       ? item.durationSeconds
@@ -489,7 +497,7 @@ function MediaPreviewDialog({ item, token, userId, imageResource, onClose, onDow
           <div><dt>费用</dt><dd>{item.cost == null ? item.costNote : `¥${item.cost.toFixed(2)}`}</dd></div>
           <div><dt>有效期</dt><dd>{item.expiresAt ? `${formatTime(item.expiresAt)} 到期` : "以作品状态为准"}</dd></div>
         </dl>
-        {item.downloadPath && <button type="button" className={styles.dialogDownload} disabled={downloading} onClick={onDownload}><Download aria-hidden="true" />{downloading ? "正在准备…" : "下载到电脑"}</button>}
+        {item.downloadPath && <button type="button" className={styles.dialogDownload} disabled={downloading} onClick={onDownload}><Download aria-hidden="true" />{downloading ? "正在准备…" : isStoryboardVideo(item) ? "视频另存为" : "下载到电脑"}</button>}
         {downloadMessage && <p className={styles.dialogDownloadStatus} role={downloadMessage.error ? "alert" : "status"}>{downloadMessage.text}</p>}
         <p className={styles.dialogHint}>需要长期保存的作品，请及时下载到电脑。</p>
        </aside>
@@ -962,24 +970,14 @@ export function MediaHistoryWorkspace({ onBack, workspaceCategory, recoveryConte
     };
   }, [hasActiveItems, isAuthenticated, loadHistory, loading, loadingMore]);
 
-  const downloadItem = useCallback(async (item: MediaHistoryItem, signal: AbortSignal) => {
+  const downloadItem = useCallback(async (item: MediaHistoryItem, signal: AbortSignal, folder?: FileSystemDirectoryHandle) => {
     if (!token || !accountScope || !item.downloadPath) throw new Error("该作品暂无可用下载");
     if (currentScope.current !== accountScope) throw new Error("账号已切换，下载已停止");
-    signal = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
-    if (item.localOnly) {
-      if (!offlineMode || !currentUserId) throw new Error("本机副本状态已变化，请刷新历史");
-      const blob = await loadOfflineVideo(item, currentUserId, token, signal);
-      if (currentScope.current !== accountScope || signal.aborted) throw new Error("账号已切换，下载已停止");
-      const blobUrl = URL.createObjectURL(blob);
-      downloadUrls.current.add(blobUrl);
-      const anchor = document.createElement("a");
-      anchor.href = blobUrl;
-      anchor.download = safeDownloadName(item, blob.type);
-      document.body.appendChild(anchor); anchor.click(); anchor.remove();
-      window.setTimeout(() => { URL.revokeObjectURL(blobUrl); downloadUrls.current.delete(blobUrl); }, 1_000);
-      return;
-    }
-    if (item.kind === "video") {
+    const ensureCurrent = () => {
+      signal.throwIfAborted();
+      if (currentScope.current !== accountScope) throw new Error("账号已切换，下载已停止");
+    };
+    const checkVideo = async (signal: AbortSignal) => {
       const playbackUrl = await requestMediaHistoryVideoUrl(item.previewPath, token, { signal, userId: currentUserId || undefined });
       const preflight = await fetch(playbackUrl, { headers: { Range: "bytes=0-0" }, cache: "no-store", signal });
       const type = preflight.headers.get("content-type")?.toLowerCase() || "";
@@ -996,8 +994,44 @@ export function MediaHistoryWorkspace({ onBack, workspaceCategory, recoveryConte
       }
       await preflight.body?.cancel().catch(() => undefined);
       if (currentScope.current !== accountScope || signal.aborted) throw new Error("账号已切换，下载已停止");
-      const mediaUrl = await requestMediaHistoryVideoUrl(item.previewPath, token, { download: true, filename: safeDownloadName(item), signal, userId: currentUserId || undefined });
-      if (currentScope.current !== accountScope || signal.aborted) throw new Error("账号已切换，下载已停止");
+    };
+    const ticket = (signal: AbortSignal) => requestMediaHistoryVideoUrl(item.previewPath, token, {
+      download: true, filename: safeDownloadName(item), signal, userId: currentUserId || undefined,
+    });
+    const loadLocal = (signal: AbortSignal) => {
+      if (!offlineMode || !currentUserId) throw new Error("本机副本状态已变化，请刷新历史");
+      return loadOfflineVideo(item, currentUserId, token, signal);
+    };
+    if (item.kind === "video" && (isStoryboardVideo(item) || folder)) {
+      const read = async () => {
+        ensureCurrent();
+        const deadline = AbortSignal.any([signal, AbortSignal.timeout(180_000)]);
+        if (!item.localOnly) await checkVideo(deadline);
+        const blob = item.localOnly ? await loadLocal(deadline) : (await readVerifiedVideo(() => ticket(deadline), deadline)).blob;
+        ensureCurrent();
+        return blob;
+      };
+      if (!folder) return saveStoryboardVideoAs(safeDownloadName(item, "video/mp4"), signal, read);
+      const video = await read();
+      return saveInStoryboardFolder(folder, safeDownloadName(item, video.type), video, signal);
+    }
+    signal = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
+    if (item.localOnly) {
+      const blob = await loadLocal(signal);
+      ensureCurrent();
+      const blobUrl = URL.createObjectURL(blob);
+      downloadUrls.current.add(blobUrl);
+      const anchor = document.createElement("a");
+      anchor.href = blobUrl;
+      anchor.download = safeDownloadName(item, blob.type);
+      document.body.appendChild(anchor); anchor.click(); anchor.remove();
+      window.setTimeout(() => { URL.revokeObjectURL(blobUrl); downloadUrls.current.delete(blobUrl); }, 1_000);
+      return;
+    }
+    if (item.kind === "video") {
+      await checkVideo(signal);
+      const mediaUrl = await ticket(signal);
+      ensureCurrent();
       const anchor = document.createElement("a");
       anchor.href = mediaUrl;
       anchor.download = safeDownloadName(item);
@@ -1013,7 +1047,8 @@ export function MediaHistoryWorkspace({ onBack, workspaceCategory, recoveryConte
     }
     const blob = await response.blob();
     if (!blob.type.startsWith("image/")) throw new Error("返回的图片格式无效");
-    if (currentScope.current !== accountScope || signal.aborted) throw new Error("账号已切换，下载已停止");
+    ensureCurrent();
+    if (folder) return saveInStoryboardFolder(folder, safeDownloadName(item, blob.type), blob, signal);
     const blobUrl = URL.createObjectURL(blob);
     downloadUrls.current.add(blobUrl);
     const anchor = document.createElement("a");
@@ -1027,40 +1062,65 @@ export function MediaHistoryWorkspace({ onBack, workspaceCategory, recoveryConte
     const controller = new AbortController();
     downloadAbort.current?.abort(); downloadAbort.current = controller;
     setOpeningId(item.id); setError(""); setDownloadStatus(""); setPreviewDownloadMessage(null);
-    try { await downloadItem(item, controller.signal); if (!controller.signal.aborted) { const message = `已向浏览器发起“${item.title}”下载，请查看下载列表。`; setDownloadStatus(message); setPreviewDownloadMessage({ id: item.id, text: message, error: false }); } }
-    catch (reason) { if (!controller.signal.aborted) { const message = reason instanceof DOMException && reason.name === "TimeoutError" ? "下载准备超时，请重试" : reason instanceof Error ? reason.message : "媒体文件暂时不可用"; setError(message); setPreviewDownloadMessage({ id: item.id, text: message, error: true }); } }
+    try {
+      const saved = await downloadItem(item, controller.signal);
+      if (controller.signal.aborted) return;
+      const message = saved || `已向浏览器发起“${item.title}”下载，请查看下载列表。`;
+      setDownloadStatus(message);
+      setPreviewDownloadMessage({ id: item.id, text: message, error: false });
+    } catch (reason) {
+      if (controller.signal.aborted) return;
+      const cancelled = reason instanceof Error && reason.name === "AbortError";
+      const message = saveFailure(reason);
+      if (cancelled) setDownloadStatus(message); else setError(message);
+      setPreviewDownloadMessage({ id: item.id, text: message, error: !cancelled });
+    }
     finally { if (downloadAbort.current === controller) { downloadAbort.current = null; setOpeningId(null); } }
   }, [accountScope, downloadItem]);
 
   const downloadSelected = useCallback(async () => {
     const requested = orderedHistorySelection(Array.from(selected.values()));
-    if (!requested.length || !accountScope) return;
+    if (!requested.length || !accountScope || currentScope.current !== accountScope) return;
+    if (requested.length === 1 && isStoryboardVideo(requested[0])) return downloadOne(requested[0]);
     const sequence = ++batchSequence.current;
     const controller = new AbortController();
     downloadAbort.current?.abort(); downloadAbort.current = controller;
     setDownloadingBatch(true); setError("");
+    let folder: FileSystemDirectoryHandle | undefined;
+    if (requested.some(isStoryboardVideo)) {
+      setDownloadStatus("请选择保存文件夹…");
+      try { folder = await chooseStoryboardFolder(); }
+      catch (error) {
+        if (downloadAbort.current === controller && !controller.signal.aborted) {
+          downloadAbort.current = null;
+          setDownloadingBatch(false);
+          setDownloadStatus(saveFailure(error));
+        }
+        return;
+      }
+    }
     let initiated = 0;
     const failures: string[] = [];
     for (const item of requested) {
       if (currentScope.current !== accountScope || batchSequence.current !== sequence || controller.signal.aborted) break;
       setDownloadStatus(`正在准备 ${initiated + failures.length + 1}/${requested.length}：${item.title}`);
-      try { await downloadItem(item, controller.signal); initiated += 1; await new Promise((resolve) => window.setTimeout(resolve, 350)); }
+      try { await downloadItem(item, controller.signal, folder); initiated += 1; if (!folder) await new Promise((resolve) => window.setTimeout(resolve, 350)); }
       catch (reason) { failures.push(`${item.title}：${reason instanceof DOMException && reason.name === "TimeoutError" ? "下载准备超时，请重试" : reason instanceof Error ? reason.message : "下载失败"}`); }
     }
     if (currentScope.current === accountScope && batchSequence.current === sequence && !controller.signal.aborted) {
-      setDownloadStatus(`已向浏览器发起 ${initiated} 项下载${failures.length ? `，${failures.length} 项准备失败` : ""}。请查看浏览器下载列表；如被拦截，请允许多个文件下载。`);
+      setDownloadStatus(folder ? "已保存 " + initiated + " / " + requested.length + " 项到 " + folder.name : `已向浏览器发起 ${initiated} 项下载${failures.length ? `，${failures.length} 项准备失败` : ""}。请查看浏览器下载列表；如被拦截，请允许多个文件下载。`);
       if (failures.length) setError(failures.join("；"));
       setDownloadingBatch(false);
     }
     if (downloadAbort.current === controller) downloadAbort.current = null;
-  }, [accountScope, downloadItem, selected]);
+  }, [accountScope, downloadItem, downloadOne, selected]);
 
   const cancelBatchDownload = useCallback(() => {
     batchSequence.current += 1;
     downloadAbort.current?.abort();
     downloadAbort.current = null;
     setDownloadingBatch(false);
-    setDownloadStatus("已停止准备后续下载；已发起的下载请在浏览器下载列表中查看。");
+    setDownloadStatus("已停止准备后续文件。已保存的文件会保留。");
   }, []);
 
   const clearSelectionForFilterChange = useCallback(() => {
@@ -1343,7 +1403,7 @@ export function MediaHistoryWorkspace({ onBack, workspaceCategory, recoveryConte
                         <p title={`${item.project} · ${item.segment}`}>{item.project} · {item.segment}</p>
                       </div>
                       <span className={`${styles.status} ${styles[item.status]}`}>
-                        {STATUS_LABEL[item.status]}
+                        {item.attentionLabel || STATUS_LABEL[item.status]}
                       </span>
                     </div>
 
@@ -1379,7 +1439,7 @@ export function MediaHistoryWorkspace({ onBack, workspaceCategory, recoveryConte
                       )}
                       {item.status === "completed" && item.downloadPath && (
                         <button type="button" disabled={Boolean(openingId) || downloadingBatch} onClick={() => void downloadOne(item)}>
-                          <Download aria-hidden="true" /><span>下载到电脑</span>
+                          <Download aria-hidden="true" /><span>{isStoryboardVideo(item) ? "视频另存为" : "下载到电脑"}</span>
                         </button>
                       )}
                       {item.removable && !(item.categoryKey === "storyboard-workbench" && item.kind === "video") && ["completed", "failed", "cancelled"].includes(item.status) && (

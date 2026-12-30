@@ -1,3 +1,4 @@
+import { memberDirectoryResponse } from "@/lib/server/member-directory-response";
 import { storyboardNativeLabels } from "@/lib/storyboard-native-resolution";
 import { catalogRatesForMember, withoutCatalogRates } from "@/lib/server/member-model-catalog";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
@@ -182,9 +183,8 @@ export async function GET(request: Request) {
       .map((model): Record<string, unknown> => ({ ...model, name: cleanImageModelText(model, model.name), model_name: cleanImageModelText(model, model.model_name), ...publicImageModelCapabilities(model) }))
       .sort((left, right) => {
         const priorityDifference = publicImageCatalogPriority(left) - publicImageCatalogPriority(right);
-        // Cover and publishing follow the administrator's workspace order.
-        // Other image workbenches retain their family-grouped presentation.
-        if (orderSurface !== "cover-studio" && !nativeCatalog && priorityDifference !== 0) return priorityDifference;
+        // An explicit workspace position wins across model families. Unpinned
+        // models still use the familiar family order below.
         const leftSurfaceOrder = requestedWorkspaceSurface ? imageModelSurfaceSortOrder(surfaceOrders, orderSurface, left.id) : null;
         const rightSurfaceOrder = requestedWorkspaceSurface ? imageModelSurfaceSortOrder(surfaceOrders, orderSurface, right.id) : null;
         if ((leftSurfaceOrder !== null) !== (rightSurfaceOrder !== null)) return leftSurfaceOrder !== null ? -1 : 1;
@@ -274,7 +274,7 @@ export async function GET(request: Request) {
         });
       });
     const visibleModels = await catalogRatesForMember(request) ? models : models.map(withoutCatalogRates);
-    return NextResponse.json({ models: visibleModels }, { headers: noStoreHeaders });
+    return memberDirectoryResponse(request, { models: visibleModels });
   } catch (error) {
     console.error("[CoverModels/Public] GET error:", error);
     return NextResponse.json({

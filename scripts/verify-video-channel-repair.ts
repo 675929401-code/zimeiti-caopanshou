@@ -14,6 +14,19 @@ const scopedClientQuota = classifyVideoProviderError("Client Key 限定范围中
 assert.equal(scopedClientQuota.code, "CHANNEL_QUOTA_UNAVAILABLE");
 assert.equal(scopedClientQuota.category, "account_quota");
 
+const legacyGroup = classifyVideoProviderError('Secure Skill Flow Jobs API: Model "omni" is not supported by any configured account in this group: model_not_found');
+assert.equal(legacyGroup.code, "MODEL_CHANNEL_UNAVAILABLE");
+assert.doesNotMatch(legacyGroup.publicMessage, /过期|重新提交|configured|omni/u);
+assert.equal(classifyVideoProviderError('Model "omni" is not supported by any configured account').code, "MODEL_CHANNEL_UNAVAILABLE");
+assert.equal(classifyVideoProviderError("quota_not_enough").code, "CHANNEL_QUOTA_UNAVAILABLE");
+assert.equal(classifyVideoProviderError("token expired").code, "CHANNEL_AUTH_INVALID");
+for (const raw of ["task not found", "job_has_expired", "task_not_found", "task ID abc-123 was not found", "job_id_not_found", "任务已过期", "unknown task"]) {
+  assert.equal(classifyVideoProviderError(raw).code, "VIDEO_TASK_TERMINAL_EXPIRED");
+}
+for (const raw of ["404 not found", "reference image not found", "signed URL expired", "endpoint gone", "unknown task status", "Jobs API: model_not_found"]) {
+  assert.notEqual(classifyVideoProviderError(raw).code, "VIDEO_TASK_TERMINAL_EXPIRED");
+}
+
 const signedDiagnostic = sanitizeVideoProviderDiagnostic("download video failed: status=403 url=https://media.example/video.mp4?q-ak=temporary&q-signature=secret#private-fragment");
 assert.match(signedDiagnostic, /download video failed: status=403/u);
 const diagnosticUrl = new URL(signedDiagnostic.match(/https?:\/\/[^\s]+/u)?.[0] || "");

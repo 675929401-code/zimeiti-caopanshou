@@ -7,9 +7,10 @@ import styles from "./cover-workbench.module.css";
 
 export type CoverStyleChoice = Pick<CoverStylePublic, "styleKey" | "displayName" | "description">;
 
-export function CoverStylePicker({ choices, value, disabled, loading, error, onChange, onReload }: {
+export function CoverStylePicker({ choices, value, disabled, loading, error, onChange, onReload, renderSample }: {
   choices: CoverStyleChoice[]; value: string; disabled: boolean; loading: boolean; error: string;
   onChange: (value: string) => void; onReload: () => void;
+  renderSample?: (key: string) => React.ReactNode;
 }) {
   const [query, setQuery] = useState("");
   const searchable = choices.length > 6;
@@ -19,6 +20,7 @@ export function CoverStylePicker({ choices, value, disabled, loading, error, onC
     <div className={styles.styleOptions}>
       {filtered.map(item => <button type="button" key={item.styleKey} data-style-choice={item.styleKey} data-workbench-control="choice"
         disabled={disabled || loading} aria-pressed={item.styleKey === value} onClick={() => onChange(item.styleKey)}>
+        {renderSample?.(item.styleKey)}
         <span><strong>{item.displayName}</strong><small>{item.description}</small></span>{item.styleKey === value && <Check size={15} />}
       </button>)}
     </div>

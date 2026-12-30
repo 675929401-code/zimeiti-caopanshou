@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { localDevelopmentSet } from "./lib/release-development-files.mjs";
 import { assertLocalReleaseAccepted } from "./local-revision.mjs";
 
 const rawArguments = process.argv.slice(2);
@@ -245,7 +246,19 @@ function looksSensitive(relativePath, filePath, bytes) {
 
 function collectSourceFiles() {
   const failures = [];
-  const files = [];
+  let files = [];
+  let development;
+  let developmentDigest;
+  let localOnly;
+  const developmentManifest = policy.source.localDevelopmentManifest;
+  if (developmentManifest !== undefined) {
+    const file = absoluteFrom(sourceRoot, "deploy/policies/local-development-files.v1.json");
+    const info = fs.lstatSync(file);
+    if (!info.isFile() || info.size > 512 * 1024) stop("unsafe local development manifest", 2);
+    const raw = fs.readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+    developmentDigest = sha256Buffer(Buffer.from(raw));
+    development = localDevelopmentSet(developmentManifest, JSON.parse(raw));
+  }
   const seen = new Set();
 
   function addFile(relativePath, filePath) {
@@ -268,6 +281,10 @@ function collectSourceFiles() {
       return;
     }
     const canonical = canonicalSourceBuffer(filePath, normalized);
+    if (normalized === developmentManifest && sha256Buffer(canonical) !== developmentDigest) {
+      failures.push("local development manifest changed while selecting release inputs");
+    }
+    development?.observe(normalized, canonical);
     files.push({ path: normalized, bytes: canonical.length, sha256: sha256Buffer(canonical), absolutePath: filePath });
     seen.add(normalized);
   }
@@ -308,6 +325,13 @@ function collectSourceFiles() {
   for (const relativeDirectory of policy.source.roots || []) walk(normalize(relativeDirectory));
 
   files.sort((left, right) => left.path.localeCompare(right.path, "en"));
+  if (development) {
+    const required = ["topLevelFiles", "requiredBuildPaths", "preSnapshotVerifiers"]
+      .flatMap((key) => policy.source[key] ?? []).map(normalize);
+    const selection = development.partition(files, required, failures);
+    files = selection.retained;
+    localOnly = selection.stats;
+  }
   const includedPaths = new Set(files.map((file) => file.path));
   for (const requiredPath of policy.source.requiredBuildPaths || []) {
     if (!includedPaths.has(normalize(requiredPath))) {
@@ -327,7 +351,7 @@ function collectSourceFiles() {
     const marker = forbiddenProductionMarkers.find((candidate) => content.includes(candidate));
     if (marker) failures.push(`production source references forbidden public evidence path ${marker}: ${file.path}`);
   }
-  return { files, bytes, failures, fingerprint: canonicalDigest(files) };
+  return { files, bytes, failures, localOnly, optional: development?.optional, fingerprint: canonicalDigest(files) };
 }
 
 function collectAssetFiles({ hash = false } = {}) {
@@ -1059,6 +1083,8 @@ function printAudit() {
       files: source.files.length,
       bytes: source.bytes,
       maxBytes: policy.source.maxBytes,
+      freeBytes: policy.source.maxBytes - source.bytes,
+      localOnly: source.localOnly,
       fingerprint: source.fingerprint,
     },
     externalAssets: {
@@ -1425,8 +1451,23 @@ function syncSnapshot() {
     if (!previous) added.push(file.path);
     else if (previous.sha256 !== file.sha256 || !fs.existsSync(absoluteFrom(outputRoot, file.path))) updated.push(file.path);
   }
+  // Reclassifying an offline tool is not a deletion request. Keep existing
+  // tracked copies only with byte equivalence, exactly as in reconciliation.
+  const retainedDevelopment = [];
+  const changedDevelopment = [];
+  const tracked = source.optional ? new Set(gitCommand(outputRoot, ["ls-files", "--cached", "-z"]).split("\0")) : null;
   for (const file of previousManifest.files || []) {
-    if (!nextByPath.has(file.path)) deleted.push(file.path);
+    if (nextByPath.has(file.path)) continue;
+    if (source.optional?.has(file.path)) {
+      if (!isRetainedSourceTrackedFile(outputRoot, file.path, tracked, nextByPath)) {
+        changedDevelopment.push(file.path);
+        continue;
+      }
+      retainedDevelopment.push(file.path);
+    } else deleted.push(file.path);
+  }
+  if (changedDevelopment.length) {
+    stop("local development reclassification requires review: " + JSON.stringify(changedDevelopment.sort()), 2);
   }
   const plan = {
     projectId: policy.projectId,
@@ -1434,6 +1475,7 @@ function syncSnapshot() {
     added,
     updated,
     deleted,
+    retainedDevelopment,
     unchanged: nextManifest.files.length - added.length - updated.length,
     nextSourceFingerprint: nextManifest.sourceFingerprint,
     scope: "managed-source-only",
@@ -1442,7 +1484,7 @@ function syncSnapshot() {
     separateChecks: ["agent-prompts", "models", "workspaces", "commerce", "site-settings", "public-assets", "migrations"],
     planSha256: sha256Buffer(Buffer.from(JSON.stringify({
       project: policy.projectId, destination: outputRoot, before: previousManifest.sourceFingerprint,
-      after: nextManifest.sourceFingerprint, added, updated,
+      after: nextManifest.sourceFingerprint, added, updated, retainedDevelopment,
       deleted: deleted.map(name => [name, previousByPath.get(name)?.sha256]),
     }))),
   };

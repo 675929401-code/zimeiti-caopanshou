@@ -8,9 +8,9 @@ import { StoryboardDirectorExecutionSchema } from "@/lib/storyboard-director-exe
 import { StoryboardDirectorIntakeStateSchema } from "@/lib/storyboard-director-resume";
 
 export const StoryboardImageRequestSnapshotPersistenceFields = ["continuityCardId","continuityRecordId","chainContext","runId","cardId","cardOrder","prompt","modelId","aspectRatio","resolution","exactText","referenceImageUrls","visualAssetRefs","strictSingleSubmit","attemptOrdinal"] as const;
-export const WorkbenchCardPersistenceFields = ["continuityChoice","chainAnchorConfirmation","continuousImageInputFingerprint","continuousVideoInputFingerprint","directorExecution","id","order","sourceNumber","label","narration","imagePrompt","imageExactText","imageTextLayoutEnabled","imageAnnotationIssue","videoPrompt","videoInputs","referenceImageUrls","visualAssetRefs","visualAssetRefsMode","visualAssetSelectionMode","sceneId","sceneZone","styleLock","sceneLock","camera","dynamicState","capabilityGaps","bottomPanelRole","qualityChecks","wardrobeChangeEvents","imageStatus","imageMediaState","imageDeliveryExpectedPixelSize","imageOutputPolicyVersion","imageReferenceState","imageUrl","imageRef","imageRecordId","imageDeliveryMode","imageAssetId","imageStorageKey","imageWidth","imageHeight","videoSourceImageUrl","imageError","imageSubmittedAt","imageWaitStopped","imageValidatedAt","imageModelIdUsed","imageModelNameUsed","imageClientRequestId","imageClientTraceId","imageClientRequestFingerprint","imageRequestSnapshot","imageAttemptOrdinal","imageQuotedPrice","imagePriceCharged","imageBillingState","imageRecoveryReady","imageRetryBlocked","videoStatus","videoUrl","videoError","videoTaskId","videoClientRequestId","videoClientRequestFingerprint","videoSameRequestKeyRequired","videoTaskModelId","videoTaskModelName","videoTaskDuration","videoSupportsRemoteCancel","videoContentUrl","videoProgress","videoStartedAt","videoLastCheckedAt","videoStatusDetail","videoPollFailures","videoMonitoringPaused","videoLifecycle","videoLifecycleError","videoRetryable","videoBillingState","videoPriceCharged"] as const;
+export const WorkbenchCardPersistenceFields = ["removedFromEditor","continuityChoice","chainAnchorConfirmation","continuousImageInputFingerprint","continuousVideoInputFingerprint","directorExecution","id","order","sourceNumber","label","narration","imagePrompt","imageExactText","imageTextLayoutEnabled","imageAnnotationIssue","videoPrompt","videoInputs","referenceImageUrls","visualAssetRefs","visualAssetRefsMode","visualAssetSelectionMode","sceneId","sceneZone","styleLock","sceneLock","camera","dynamicState","capabilityGaps","bottomPanelRole","qualityChecks","wardrobeChangeEvents","imageStatus","imageMediaState","imageDeliveryExpectedPixelSize","imageOutputPolicyVersion","imageReferenceState","imageUrl","imageRef","imageRecordId","imageDeliveryMode","imageAssetId","imageStorageKey","imageWidth","imageHeight","videoSourceImageUrl","imageError","imageSubmittedAt","imageWaitStopped","imageValidatedAt","imageModelIdUsed","imageModelNameUsed","imageClientRequestId","imageClientTraceId","imageClientRequestFingerprint","imageRequestSnapshot","imageAttemptOrdinal","imageQuotedPrice","imagePriceCharged","imageBillingState","imageRecoveryReady","imageRetryBlocked","videoStatus","videoUrl","videoError","videoTaskId","videoClientRequestId","videoClientRequestFingerprint","videoSameRequestKeyRequired","videoTaskModelId","videoTaskModelName","videoTaskDuration","videoSupportsRemoteCancel","videoContentUrl","videoProgress","videoStartedAt","videoLastCheckedAt","videoStatusDetail","videoPollFailures","videoMonitoringPaused","videoLifecycle","videoLifecycleError","videoRetryable","videoBillingState","videoPriceCharged"] as const;
 export const WorkbenchVideoContractPersistenceFields = ["modelId","resolution","duration","ratio"] as const;
-export const WorkbenchRunPersistenceFields = ["smartContinuity","executionMode","chainRevision","highEnergyDirector","draftImportNotice","directorIntake","id","createdAt","updatedAt","lastSubmittedAt","ratio","imageRatio","imageResolution","videoResolution","videoDuration","imageModelId","videoModelId","videoContract","wardrobePlan","visualAssetPlan","visualAssetWorkspace","environmentGroups","cards","title"] as const;
+export const WorkbenchRunPersistenceFields = ["smartContinuity","executionMode","chainRevision","highEnergyDirector","draftImportNotice","directorIntake","id","createdAt","updatedAt","lastSubmittedAt","ratio","imageRatio","imageResolution","videoResolution","videoDuration","videoDurationMode","imageModelId","videoModelId","videoContract","wardrobePlan","visualAssetPlan","visualAssetWorkspace","environmentGroups","cards","title"] as const;
 
 export const StoryboardProjectId = z.string().regex(/^[A-Za-z0-9:_-]{8,160}$/u);
 const status = z.enum(["idle", "queued", "running", "done", "failed", "cancelled"]);
@@ -28,6 +28,7 @@ export const StoryboardProjectDocument = z.object({
   imageResolution: z.string().max(80),
   videoResolution: z.string().max(80),
   videoDuration: z.number().finite().positive().max(3600),
+  videoDurationMode: z.enum(["auto", "manual"]).optional(),
   imageModelId: z.string().max(200),
   videoModelId: z.string().max(200),
   wardrobePlan: StoryboardWardrobePlanSchema.optional(),
@@ -63,6 +64,7 @@ export const StoryboardProjectDocument = z.object({
     sceneLock: z.string().trim().min(12).max(500).optional(),
     imageStatus: status,
     imageWaitStopped: z.boolean().optional(),
+    removedFromEditor: z.boolean().optional(),
     imageMediaState: z.enum(["expired", "unavailable"]).optional(),
     imageDeliveryExpectedPixelSize: z.string().regex(/^[1-9]\d{1,5}x[1-9]\d{1,5}$/u).optional(),
     imageOutputPolicyVersion: z.enum(["image_output_policy.v1", "image_output_policy.v2"]).optional(),
@@ -105,11 +107,23 @@ export interface StoryboardProjectSummary {
 }
 
 export interface StoryboardProjectCardSummary {
+  imageSubmittedAt?: number;
+  videoStartedAt?: number;
+  imageError?: string;
+  videoStatusDetail?: string;
   narration?: string;
   label?: string;
+  samePromptCardId?: string;
   hasImagePrompt?: boolean;
   hasVideoPrompt?: boolean;
   videoRetryable?: boolean;
+  videoMonitoringPaused?: boolean;
+  videoBillingState?: string;
+  videoPriceCharged?: number;
+  videoSameRequestKeyRequired?: boolean;
+  imageWaitStopped?: boolean;
+  imageBillingState?: string;
+  imagePriceCharged?: number;
   imageRecoveryReady?: boolean;
   hasContent?: boolean;
   imageRetryBlocked?: boolean;

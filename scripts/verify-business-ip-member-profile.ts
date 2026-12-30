@@ -170,7 +170,7 @@ const messageItem = read('src/components/chat/message-item.tsx');
 assert.ok(messageItem.includes('bipStep(message.agentId || primaryAgentId)'), 'BIP visibility must follow the message agent across history and multi-agent chats');
 assert.ok(messageItem.includes('businessIpMemberVisibleText(rawVisibleText)'), 'BIP chat rendering must hide internal handoff data');
 assert.ok(messageItem.includes('copyToClipboard(extractPureText(visibleText))'), 'default copy must copy only the member-readable layer');
-assert.ok(messageItem.includes('<StreamingContentWrapper text={visibleText}'), 'streaming and final rendering must share the filtered member-readable layer');
+assert.ok(messageItem.includes('const replyText = errorOffset') && messageItem.includes('visibleText.slice(0, errorOffset)') && messageItem.includes('<StreamingContentWrapper text={replyText}'), 'streaming and final rendering must share the filtered member-readable layer');
 
 const appContext = read('src/contexts/app-context.tsx');
 assert.ok(appContext.includes('startChat: (agentId: string, requestedConversationId?: string)'), 'chat runtime must accept a pre-bound conversation id');

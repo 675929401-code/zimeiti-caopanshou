@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { SseEventStreamDecoder } from '../src/lib/sse-stream-decoder.ts';
+import { confirmedVideoCharge, videoStatusOutcome } from '../src/lib/storyboard-video-batch.ts';
+import { videoWaitNotice } from '../src/lib/video-task-progress.ts';
+import { storyboardBillingReview } from '../src/lib/storyboard-history-export.ts';
 
 // Execute the workbench's actual callbacks with a fake clock and in-memory transport.
 const text = readFileSync('src/components/storyboard-workbench.tsx', 'utf8');
@@ -33,6 +36,7 @@ const fixture = () => {
   const run = { id: 'project', cards: [card] };
   const requests = [], timers = new Set(), patches = [], events = [], replies = [];
   const ctx = {
+    confirmedVideoCharge, videoStatusOutcome, storyboardBillingReview, videoWaitNotice, batchAuthorizationRef: { current: null }, updateVideoChannel() {},
     run, runRef: { current: run }, userId: 'u', token: 't', storageReady: true,
     imageDownloadOwnerRef: { current: 'u\0t' }, contextReadyRef: { current: true },
     scopeMountedRef: { current: true }, navigationRef: { current: false },
@@ -66,6 +70,27 @@ const fixture = () => {
   return { ctx, card, run, requests, timers, patches, events, replies, ...ctx.api };
 };
 const ok = data => ({ response: { ok: true }, data });
+// Check an unconfirmed failed task exactly once. Never use the current picker
+// model or turn a single click into indefinite monitoring.
+for (const [reply, status, retry, paused] of [
+  [ok({ status: "failed", retryable: true, billingState: "failed", priceCharged: 0 }), "failed", true, undefined],
+  [ok({ status: "failed", retryable: true, billingState: "pending", priceCharged: 0 }), "failed", false, undefined],
+  [ok({ status: "failed", retryable: true, billingState: "failed", priceCharged: null }), "failed", false, undefined],
+  [ok({ status: "completed", videoUrl: "/original", priceCharged: 2 }), "done", false, undefined],
+  [ok({ status: "processing" }), "running", false, true],
+  [ok({ status: "??" }), "failed", false, undefined],
+  [{ response: { ok: false, status: 503 }, data: {} }, "failed", false, undefined],
+]) {
+  const { card, requests, replies, startPolling } = fixture();
+  Object.assign(card, { videoStatus: "failed", videoTaskId: "business", videoTaskModelId: "pm_original", videoRetryable: false });
+  replies.push(reply);
+  await Promise.all([1, 2].map(() => startPolling(card.id, "business", "pm_original", true)));
+  assert.equal(requests.length, 1);
+  assert.match(requests[0], /status\?taskId=business&modelId=pm_original&surface=storyboard-workbench/);
+  assert.equal(card.videoStatus, status);
+  assert.equal(card.videoRetryable, retry);
+  assert.equal(card.videoMonitoringPaused, paused);
+}
 // The third and later in-flight monitors must leave connections for saves.
 // Exercise real startPolling registration, ownership guards and cleanup.
 for (const active of [0, 1, 2, 5, 11]) {
@@ -136,8 +161,66 @@ const current = { ...old, id: 'business', clientRequestId: 'new', taskIdExternal
   assert.equal(requests.length, 1);
   assert.equal(card.videoStatus, 'failed');
   assert.equal(card.videoSameRequestKeyRequired, true);
+  assert.equal(card.videoPriceCharged, undefined);
+  assert.doesNotMatch(card.videoError, /未扣费/u);
   assert.equal(card.videoClientRequestId, 'new');
   stop();
+}
+for (const status of [401,403,404,429,503,200]) {
+  const { monitor, timers, requests, card, replies, reconcileVideoRequest } = fixture();
+  const max = status === 503 || status === 200 ? 5 : 1;
+  const unresolved = { response: { ok: status === 200, status }, data: { found: false, canResubmit: false } };
+  for (let i=0; i<max; ++i) replies.push(unresolved);
+  const stop=monitor(); await tick();
+  for (let i=0; i<12; ++i) { for (const retry of timers) retry(); await tick(); }
+  assert.equal(requests.length,max);
+  assert.equal(card.videoMonitoringPaused,true);
+  assert.equal(card.videoRetryable,false);
+  replies.push(unresolved);
+  await reconcileVideoRequest(card.id,"manual");
+  for (const retry of timers) retry(); await tick();
+  assert.equal(requests.length,max+1);
+  assert.equal(card.videoMonitoringPaused,true);
+  replies.push(ok({found:true,businessTaskId:'original',modelId:'model',status:'processing'}));
+  await reconcileVideoRequest(card.id,'manual');
+  assert.equal(card.videoTaskId,'original');
+  assert.equal(card.videoMonitoringPaused,true);
+  assert.equal(requests.length,max+2);
+  assert.ok(requests.every(url=>url.startsWith('/api/video/request-status?')));
+  stop();
+}
+{
+  const { monitor, requests, card } = fixture();
+  card.videoStartedAt=Date.now()-901000;
+  const stop=monitor();await tick();
+  assert.equal(requests.length,0);
+  assert.equal(card.videoMonitoringPaused,true);
+  stop();
+}
+for (const [fields, message] of [
+  [{status:'pending', processingStage:'confirming_submission', errorCode:'VIDEO_SUBMIT_OUTCOME_UNKNOWN'}, /尚未确认/],
+  [{status:'processing', providerPollFailures:5}, /暂停自动查询/],
+  [{status:'processing', startedAt:new Date(Date.now()-31*60_000).toISOString()}, /30 分钟/],
+]) {
+  const { card, events, pollVideo, requests } = fixture();
+  card.videoTaskId = 'business';
+  events.push(['status',fields]);
+  await pollVideo(card.id, 'business', 'pm_original', new AbortController().signal);
+  assert.equal(card.videoMonitoringPaused, true);
+  assert.equal(card.videoTaskId,'business');
+  assert.match(card.videoStatusDetail,message);
+  assert.equal(requests.length,1);
+}
+for (const billingState of ['quote_exceeded', 'billing_review']) {
+  const { card, events, pollVideo, requests } = fixture();
+  card.videoTaskId = 'business';
+  events.push(['status', { status: 'processing', billingState }]);
+  await pollVideo(card.id, 'business', 'pm_original', new AbortController().signal);
+  assert.equal(card.videoMonitoringPaused, true);
+  assert.equal(card.videoBillingState, billingState);
+  assert.equal(card.videoRetryable, false);
+  assert.equal(card.videoTaskId, 'business');
+  assert.equal(requests.length, 1, 'review must not restart the status loop');
 }
 for (const [reply, status, url] of [
   [{ status: 'done', video_url: '/late' }, 'done', '/late'],

@@ -11,6 +11,7 @@ import {
   createImageFailureRequestSnapshot,
   imageFailureBillingReferenceId,
   imageFailureRetryEligibility,
+  imageTerminalFailureMessage,
   parseImageFailureRequestSnapshot,
   parseImageTerminalFailure,
 } from "../src/lib/image-failure-history";
@@ -208,7 +209,18 @@ try {
   assert(generationRoute.includes("requestAccepted: false"));
   assert(storyboardComponent.includes("typed.requestAccepted === false"));
   assert(storyboardComponent.includes('typed.code === "IMAGE_REQUEST_SNAPSHOT_INVALID"'));
-  assert(storyboardComponent.includes('imageModelCatalogState === "loading" && imageModels.length === 0 ? "读取中"'));
+  assert.match(storyboardComponent, /imageModelCatalogState === "loading" && imageModels\.length === 0 && \(\s*<p[^>]*role="status"[^>]*>[^<]*<Loader2[^>]*>正在读取可用生图模型/);
+  assert(storyboardComponent.includes("noModelLabel(imageModelCatalogState)"));
+  assert.match(storyboardComponent, /status === "loading" \? "正在读取…" : status === "error" \? "读取失败，查看模型"/);
+  const oldSize = imageTerminalFailureMessage({
+    source: "provider", code: "IMAGE_OUTPUT_RESOLUTION_MISMATCH", actualDimensions: "3840x2160",
+    expectedResolution: "4K", expectedDimensions: "4096x2304",
+  });
+  assert.match(oldSize, /3840x2160.*4K.*4096x2304.*结果未发放/);
+  assert.doesNotMatch(oldSize, /未扣费|已扣|退款/);
+  assert.match(imageTerminalFailureMessage({
+    source: "provider", code: "IMAGE_OUTPUT_ASPECT_RATIO_MISMATCH", actualDimensions: "1024x1024", expectedAspectRatio: "16:9",
+  }), /1024x1024.*16:9 不一致，结果未发放/);
   for (const token of [
     '.eq("user_id", userId)',
     '.eq("state", "failed_unknown")',

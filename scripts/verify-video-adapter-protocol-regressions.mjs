@@ -673,15 +673,40 @@ await test("NewAPI completed result removes browser-only URL fragments", async (
   assert.equal(calls.length, 1);
 });
 
-for (const status of [400, 401, 403]) {
-  await test(`NewAPI polling HTTP ${status} is a deterministic failure`, async () => {
+for (const status of [400, 401, 403, 404]) {
+  await test(`NewAPI polling HTTP ${status} keeps the original order while query is unavailable`, async () => {
     responseFactory = json({ error: { message: `fixture HTTP ${status}` } }, status);
     const result = await adapter.pollVideoTask(baseConfig("newapi_video"), "newapi-task");
-    assert.equal(result.status, "failed");
-    assert.match(String(result.error), new RegExp(String(status), "u"));
+    assert.equal(result.status, "processing");
+    assert.equal(result.taskId, "newapi-task");
+    assert.equal(result.queryHttpStatus, status);
+    assert.equal(result.progress, null);
+    if (status === 401 || status === 403) assert.match(result.error, /权限异常.*勿重复生成/u);
+    else assert.match(result.error, /重试查询/u);
+    assert.equal(calls[0].method, "GET");
     assert.equal(calls.length, 1);
   });
 }
+
+for (const status of [200, 404]) {
+  await test(`NewAPI HTTP ${status} proxy HTML is not a terminal job receipt`, async () => {
+    responseFactory = async () => new Response("<html>gateway</html>", { status });
+    const result = await adapter.pollVideoTask(baseConfig("newapi_video"), "newapi-task");
+    assert.equal(result.taskId, "newapi-task");
+    assert.equal(result.status, "processing");
+    assert.equal(result.queryHttpStatus, status === 200 ? 0 : status);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, "GET");
+  });
+}
+
+await test("NewAPI provider-confirmed missing task remains terminal", async () => {
+  responseFactory = json({ error: { code: "task_not_exist" } }, 404);
+  const result = await adapter.pollVideoTask(baseConfig("newapi_video"), "newapi-task");
+  assert.equal(result.status, "failed");
+  assert.match(result.error, /不存在或已过期/u);
+  assert.equal(calls.length, 1);
+});
 
 await test("NewAPI polling HTTP 429 remains retryable", async () => {
   responseFactory = json({ error: { message: "rate limited" } }, 429);

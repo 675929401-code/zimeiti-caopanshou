@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { CoverPrepareRow } from "./cover-prepare-repository";
 
-export const COVER_ANALYSIS_RECOVERY_VERSION = "cover-analysis-recovery/4";
+export const COVER_ANALYSIS_RECOVERY_VERSION = "cover-analysis-recovery/5";
 export const COVER_RECOVERABLE_ANALYSIS_CODES: readonly string[] = [
   "ANALYSIS_SCHEMA_INVALID", "ANALYSIS_EVIDENCE_INVALID", "ANALYSIS_UNGROUNDED_CLAIM", "COVER_ANALYSIS_FORMAT_INVALID",
 ];
@@ -9,8 +9,13 @@ const sha = (value: string) => createHash("sha256").update(value).digest("hex");
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 export function canRecoverPaidCoverAnalysis(row: CoverPrepareRow): boolean {
   const previous = object(row.result?.analysisRecovery);
-  if (previous.schemaVersion === COVER_ANALYSIS_RECOVERY_VERSION && previous.outcome === "not_recoverable"
-    && previous.childRecordId === row.analysis_attempt_id) return false;
+  if (previous.outcome === "not_recoverable" && previous.childRecordId === row.analysis_attempt_id) {
+    if (previous.schemaVersion === COVER_ANALYSIS_RECOVERY_VERSION) return false;
+    // Only the evidence field vocabulary changed since v4. Do not reprocess
+    // other terminal failures just because the parser version advanced.
+    if (previous.schemaVersion === "cover-analysis-recovery/4" && (row.error_code !== "ANALYSIS_SCHEMA_INVALID"
+      || !/^evidence\.\d+\.fields\.\d+$/u.test(String(object(row.result?.analysisIssue).fieldPath)))) return false;
+  }
   return row.preparation.recordKind !== "confirmation" && row.state === "failed" && COVER_RECOVERABLE_ANALYSIS_CODES.includes(row.error_code || "")
     && typeof row.billing.credits_charged === "number" && Number.isFinite(row.billing.credits_charged) && row.billing.credits_charged > 0
     && Boolean(row.billing.operation_id) && row.consent?.analysis === true

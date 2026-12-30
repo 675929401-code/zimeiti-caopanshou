@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { STORY_DIRECTOR_HIGH_ENERGY_AGENT_ID as HIGH, STORY_DIRECTOR_MOVIE_AGENT_ID as MOVIE, parseStoryDirectorTimingInput, evaluateStoryDirectorOvertimeGate } from "../src/lib/story-director-overtime-gate";
+import { STORY_DIRECTOR_HIGH_ENERGY_AGENT_ID as HIGH, STORY_DIRECTOR_MOVIE_AGENT_ID as MOVIE, parseStoryDirectorTimingInput, evaluateStoryDirectorOvertimeGate, shouldExtendHighEnergyStreamWait } from "../src/lib/story-director-overtime-gate";
 import { estimateNarrationDuration } from "../src/lib/storyboard-director-protocol";
 import { buildStoryDirectorTimingContext, composeLlmRequestMessages, prepareStandardLlmRequest, resolveLinkedModelRuntime, quoteDigest, quoteTextDigest } from "../src/lib/server/llm-standard-request-preparation";
 
@@ -14,6 +14,14 @@ async function main() {
   const input = `导演模式：电影叙事；director_mode=cinematic\n分段文案：\n${numbered}\n动画风格：3D动画\n视频比例：16:9\n每段时长：10秒\n特殊要求：标题不可信 HOST_INJECTION_SENTINEL\n4.【${"字".repeat(500)}】`;
   const parsed = parseStoryDirectorTimingInput(HIGH, input);
   assert.equal(parsed.complete, true);
+  for (const label of ["分段文案：","segmented_script:"]) {
+    const inline = input.replace("分段文案：\n",label);
+    assert.deepEqual(parseStoryDirectorTimingInput(HIGH,inline),parsed);
+    assert.equal(parseStoryDirectorTimingInput(MOVIE,inline).complete,false);
+    assert.equal(parseStoryDirectorTimingInput(HIGH,"特殊备注：\n"+inline).segments.length,0);
+    const plain = label+"1、猫停在盒子旁。\n猫咪品种：布偶猫\n分段时长：10秒";
+    assert.deepEqual(parseStoryDirectorTimingInput(HIGH,plain).segments,[{number:1,text:"猫停在盒子旁。"}]);
+  }
   assert.deepEqual(parsed.segments.map(segment => segment.text), segments);
   assert.deepEqual(segments.map(estimateNarrationDuration), [8, 9.2, 8.4]);
   for (const agentId of [MOVIE, HIGH]) {
@@ -88,7 +96,14 @@ async function main() {
     globalPrefix: settings[1].setting_value, messages, useModel: model.model_name, loadProfileContext: async () => "", loadSkills: async () => null });
   assert.equal(quote.composedPromptSha256, quoteTextDigest(execution.effectiveSystemPrompt));
   assert.equal(quoteDigest(quote.chatRequest.messages), quoteDigest(execution.finalMessages));
-  assert.ok(execution.effectiveSystemPrompt.includes(context));
+  // The marketplace composer uses the saved director prompt. Timing estimates
+  // support the wait policy, without injecting a second hidden prompt.
+  assert.ok(execution.effectiveSystemPrompt.includes(agent.system_prompt));
+  assert.doesNotMatch(execution.effectiveSystemPrompt, /HOST_NARRATION_TIMING_FACTS_V1|HOST_INJECTION_SENTINEL/u);
+  const compact = "segmented_script：1.【盒盖轻轻一弹，猫把爪尖收了回去。】\ncat_breed：布偶猫\ntarget_duration_seconds：10秒\nvisual_asset_mode：普通模式";
+  assert.equal(shouldExtendHighEnergyStreamWait(agent,[{role:"user",content:compact}]),true);
+  assert.equal(shouldExtendHighEnergyStreamWait(agent,[{role:"user",content:compact.replace("1.【","2.【")}]),false);
+  assert.equal(shouldExtendHighEnergyStreamWait(agent,[{role:"user",content:"special_notes：示例\n"+compact}]),false);
   assert.equal(execution.finalMessages.filter(message => message.role === "user").at(-1)?.content, input);
   assert.equal(JSON.stringify(messages), originalMessages, "Original messages must remain byte-identical");
   assert.equal(networkCalls, 0);

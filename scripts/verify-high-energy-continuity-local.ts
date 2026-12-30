@@ -40,6 +40,17 @@ assert.match(buildStoryboardThreeViewPrompt("character", undefined, "青年", fa
 assert.match(buildStoryboardThreeViewPrompt("character", undefined, "青年", false, "turnaround"), /近背面/);
 const stale = Object.freeze({ narration: "她紧张了。", imagePrompt: "造型固定：黄色卫衣。Frame 2: She grabs her drawstrings.", videoPrompt: "她拉住帽绳向后退。" });
 assert.equal(highEnergyShotReview(stale, false), "");
+const board = (count: number, labels: number[]) => highEnergyShotReview({
+  imagePrompt: Array.from({length:count},(_,i)=>"第"+(i+1)+"格 高光：猫耳转动。").join("\n")
+    + "\n英文栏实印文字：" + labels.map(n=>"Frame "+n+": The cat turns.").join("\n"),
+  videoPrompt:"猫抬起头。"
+},false);
+assert.match(board(4,[1]), /第 2、3、4 格/);
+assert.match(board(5,[1,2,3,4]), /第 5 格/);
+assert.match(board(4,[1,2,3,4,4]), /重复/);
+assert.equal(board(4,[1,3,2,4]),"");
+assert.equal(board(5,[1,2,3,4,5]),"");
+assert.equal(board(1,[]),"");
 assert.match(highEnergyShotReview(stale, true), /卫衣.*drawstrings.*帽绳/);
 assert.equal(highEnergyShotReview({ ...stale, imagePrompt: "按本段采用图，衣摆回落。", videoPrompt: "固定机位，指尖松开衣襟，避免画面定格。" }, true), "");
 assert.match(highEnergyShotReview({ ...stale, videoPrompt: "画面定格两秒。" }, false), /主体/);

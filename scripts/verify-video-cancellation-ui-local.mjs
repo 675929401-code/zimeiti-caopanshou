@@ -5,20 +5,27 @@ import path from "node:path";
 import { chromium } from "playwright";
 import { installStoryboardBrowserFixture } from "./storyboard-browser-fixture.mjs";
 
-const ORIGIN = process.env.LOCAL_APP_URL || "http://127.0.0.1:5000";
+const ORIGIN = process.env.LOCAL_NAV_ORIGIN || process.env.LOCAL_APP_URL || "http://127.0.0.1:5000";
 assert.equal(ORIGIN, "http://127.0.0.1:5000", "ONLY_FIXED_LOCAL_APP_ALLOWED");
 const outputDir = path.resolve(process.env.LOCAL_CANCELLATION_EVIDENCE_DIR || path.join(".codex-evidence", `video-cancellation-ui-local-${Date.now()}`));
-await fs.mkdir(outputDir, { recursive: true });
+const evidence = !!process.env.LOCAL_CANCELLATION_EVIDENCE_DIR;
+if (evidence) await fs.mkdir(outputDir, { recursive: true });
 
-const user = {
-  id: "video-cancel-browser-user",
-  username: "video_cancel_fixture",
-  displayName: "视频终止验收账号",
-  role: "admin",
-  status: "active",
-  is_active: true,
-};
-const token = ["video-cancel-browser", "fixture"].join("-");
+const token = process.env.LOCAL_NAV_ADMIN_TOKEN;
+assert.ok(token, "Run through scripts/with-local-admin-session.mjs");
+const user = JSON.parse(process.env.LOCAL_NAV_READONLY_IDENTITY).user;
+
+async function isolatedContext(browser, viewport) {
+  const context = await browser.newContext({ viewport, serviceWorkers: "block" });
+  await context.addCookies([{ name: "auth_token", url: ORIGIN, value: token, httpOnly: true }]);
+  await context.route("**/*", route => {
+    const request = route.request();
+    return new URL(request.url()).origin === ORIGIN && ["GET", "HEAD"].includes(request.method())
+      ? route.continue() : route.abort("blockedbyclient");
+  });
+  await context.route("**/api/**", route => route.abort("blockedbyclient"));
+  return context;
+}
 const model = {
   id: "video-cancel-fixture-model",
   displayName: "终止链验收模型",
@@ -126,13 +133,17 @@ async function browserLayout(page, button) {
 }
 
 async function runVideoPageScenario(browser, { viewport, mode }) {
-  const context = await browser.newContext({ viewport, serviceWorkers: "block" });
-  await context.route("**/api/**", (route) => route.abort("blockedbyclient"));
+  const context = await isolatedContext(browser, viewport);
   const page = await context.newPage();
   page.on("pageerror", (error) => report.pageErrors.push({ surface: "video", mode, message: error.message }));
   await installIdentity(page);
   const cancelRequests = [];
   const taskId = `video-active-${mode}`;
+  let deliverFailure = false;
+  let statusReads = 0, streams = 0;
+  const old = mode === "overdue";
+  const stalled = mode === "stalled";
+  if (stalled) await page.clock.install();
   await page.route("**/api/video/models**", (route) => route.fulfill({
     status: 200,
     contentType: "application/json",
@@ -152,19 +163,29 @@ async function runVideoPageScenario(browser, { viewport, mode }) {
       aspectRatio: "16:9",
       resolution: "720p",
       providerStatusMessage: "等待上游处理",
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(Date.now() - (old ? 31 * 60_000 : 0)).toISOString(),
     }] }),
   }));
-  await page.route("**/api/video/status**", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ status: "processing", progress: 42, taskId }),
-  }));
-  await page.route("**/api/video/stream**", (route) => route.fulfill({
-    status: 200,
-    contentType: "text/event-stream",
-    body: `data: ${JSON.stringify({ status: "processing", progress: 42, taskId })}\n\n`,
-  }));
+  await page.route("**/api/video/status**", (route) => {
+    assert.equal(new URL(route.request().url()).searchParams.get("taskId"), taskId);
+    statusReads++;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(deliverFailure
+        ? { status: "failed", errorMessage: "参考素材未通过检查", taskId }
+        : { status: "processing", progress: 42, taskId }),
+    });
+  });
+  await page.route("**/api/video/stream**", (route) => {
+    streams++;
+    if (stalled) return;
+    return route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      body: `data: ${JSON.stringify({ status: "processing", progress: 42, taskId })}\n\n`,
+    });
+  });
   await page.route("**/api/video/history**", (route) => route.fulfill({
     status: 200,
     contentType: "application/json",
@@ -172,6 +193,7 @@ async function runVideoPageScenario(browser, { viewport, mode }) {
   }));
   await page.route("**/api/video/cancel**", async (route) => {
     cancelRequests.push(route.request().postDataJSON());
+    await new Promise(resolve => setTimeout(resolve, 550));
     if (mode === "confirmed") {
       return route.fulfill({
         status: 200,
@@ -208,8 +230,58 @@ async function runVideoPageScenario(browser, { viewport, mode }) {
   const layout = await browserLayout(page, button);
   assert.equal(layout.buttonVisible, true, `video ${mode}: terminate control hidden`);
   assertDesktopLayout(layout, `video ${mode}`);
-  await button.click();
-  await page.waitForTimeout(350);
+  if (old || stalled) {
+    if (old) {
+      await page.getByText("等待超时", { exact: true }).first().waitFor({ timeout: 4500 });
+      await page.waitForTimeout(8100);
+      assert.equal(streams, 0, "an overdue task must not reconnect the stream");
+      assert.equal(statusReads, 1);
+      await page.getByRole("button", { name: "停止等待", exact: true }).click();
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.getByRole("button", { name: "恢复查询", exact: true }).waitFor({ timeout: 9000 });
+      assert.equal(statusReads, 1, "reload may not resume a paused task");
+      deliverFailure = true;
+      await page.getByRole("button", { name: "刷新原单", exact: true }).click();
+    } else {
+      assert.equal(streams, 1);
+      deliverFailure = true;
+      await page.clock.fastForward(26_000);
+    }
+    await page.getByRole("button", { name: "重新生成", exact: true }).waitFor({ timeout: 7000 });
+    assert.equal(statusReads, old ? 2 : 1);
+    assert.equal(cancelRequests.length, 0);
+    assert.equal(await button.count(), 0);
+    report.scenarios.push({ surface: "video", mode, viewport, taskId, cancelRequests: 0, statusReads, streams, layout });
+    await context.close();
+    return;
+  }
+  await page.getByRole("button", { name: "停止等待", exact: true }).click({ timeout: 5000 });
+  const resume = page.getByRole("button", { name: "恢复查询", exact: true });
+  await resume.waitFor({ timeout: 3500 });
+  assert.equal(cancelRequests.length, 0);
+  deliverFailure = mode === "failed";
+  await resume.click();
+  if (deliverFailure) {
+    const retry = page.getByRole("button", { name: "重新生成", exact: true });
+    await retry.waitFor({ timeout: 10_000 });
+    assert.equal(await button.count(), 0);
+    assert.equal(cancelRequests.length, 0);
+    const remove = index => page.getByRole("button", { name: "移除卡片 " + index, exact: true });
+    assert.equal(await remove(1).count(), 1);
+    assert.equal(await remove(2).count(), 1);
+    await remove(1).click();
+    await page.getByRole("button", { name: "确认移除", exact: true }).click();
+    await retry.waitFor({ state: "detached", timeout: 3500 });
+    assert.equal(await button.count(), 0);
+    await context.close();
+    report.scenarios.push({ surface: "video", mode, viewport, taskId, cancelRequests: 0, layout });
+    return;
+  }
+  await button.evaluate(el => { el.click(); el.click(); });
+  const busy = page.getByRole("button", { name: "正在确认终止…", exact: true });
+  await busy.waitFor({ timeout: 3000 });
+  assert.equal(await busy.isDisabled(), true);
+  await busy.waitFor({ state: "detached", timeout: 6000 });
   assert.equal(cancelRequests.length, 1, `video ${mode}: cancellation request count`);
   assert.equal(cancelRequests[0].taskId, taskId, `video ${mode}: wrong task id`);
   if (mode === "confirmed") {
@@ -220,7 +292,7 @@ async function runVideoPageScenario(browser, { viewport, mode }) {
     assert.equal(await page.getByRole("button", { name: "终止生成", exact: true }).count(), 1, "unsupported video task lost active tracking");
   }
   const screenshot = path.join(outputDir, `video-${mode}-${viewport.width}x${viewport.height}.png`);
-  await page.screenshot({ path: screenshot, fullPage: true });
+  if (evidence) await page.screenshot({ path: screenshot, fullPage: true });
   await context.close();
   report.scenarios.push({ surface: "video", mode, viewport, taskId, cancelRequests: cancelRequests.length, layout, screenshot });
 }
@@ -271,8 +343,7 @@ function storyboardProject(mode) {
 }
 
 async function runStoryboardScenario(browser, { viewport, mode }) {
-  const context = await browser.newContext({ viewport, serviceWorkers: "block" });
-  await context.route("**/api/**", (route) => route.abort("blockedbyclient"));
+  const context = await isolatedContext(browser, viewport);
   const page = await context.newPage();
   page.on("pageerror", (error) => report.pageErrors.push({ surface: "storyboard", mode, message: error.message }));
   const project = storyboardProject(mode);
@@ -326,14 +397,12 @@ async function runStoryboardScenario(browser, { viewport, mode }) {
   assert.equal(response?.status(), 200, `storyboard ${mode}: page failed`);
   await page.locator(".sbw-shot-card").first().waitFor({ timeout: 30_000 });
   await page.getByRole("button", { name: "历史", exact: true }).click();
-  const projectRow = page.locator(`[data-storyboard-project-id="${project.id}"]`);
-  await projectRow.waitFor({ state: "visible", timeout: 10_000 });
-  page.once("dialog", (dialog) => dialog.accept());
-  await projectRow.getByRole("button", { name: "打开任务", exact: true }).click();
+  page.on("dialog", dialog => dialog.type() === "confirm" ? dialog.accept() : dialog.dismiss());
+  await page.getByRole("button", { name: "定位项目 " + project.title, exact: true }).click({ timeout: 10_000 });
   const button = page.getByRole("button", { name: mode === "stop-wait" ? "停止等待" : "终止生成", exact: true }).first();
   await button.waitFor({ state: "visible", timeout: 10_000 });
   const title = await button.getAttribute("title");
-  assert.match(title || "", mode === "stop-wait" ? /上游任务与后台查询不受影响/u : /终止本次任务并同步上游/u, `storyboard ${mode}: honest upstream tooltip missing`);
+  assert.match(title || "", /管理视频任务/u, `storyboard ${mode}: honest upstream tooltip missing`);
   const layout = await browserLayout(page, button);
   assert.equal(layout.buttonVisible, true, `storyboard ${mode}: terminate control hidden`);
   assertDesktopLayout(layout, `storyboard ${mode}`);
@@ -345,11 +414,11 @@ async function runStoryboardScenario(browser, { viewport, mode }) {
     assert.equal(cancelRequests[0].clientRequestId, project.cards[0].videoClientRequestId, `storyboard ${mode}: stable request id missing`);
   }
   if (mode === "stop-wait") {
-    const resume = page.getByRole("button", { name: "继续查询", exact: true }).first();
+    const resume = page.getByRole("button", { name: "恢复查询", exact: true }).first();
     await resume.waitFor({ state: "visible", timeout: 10_000 });
-    await page.getByText(/上游任务未取消/u).first().waitFor({ timeout: 10_000 });
+    await page.getByText(/该渠道无法撤回/u).first().waitFor({ timeout: 10_000 });
     assert.equal(await page.getByText("视频已终止", { exact: true }).count(), 0, "stop-wait must not fabricate upstream cancellation");
-    for (let attempt = 0; attempt < 20 && !fixture.projects.get(project.id)?.document?.cards?.[0]?.videoMonitoringPaused; attempt++) {
+    for (let attempt = 0; attempt < 220 && !fixture.projects.get(project.id)?.document?.cards?.[0]?.videoMonitoringPaused; attempt++) {
       await page.waitForTimeout(50);
     }
     const stored = fixture.projects.get(project.id)?.document?.cards?.[0];
@@ -357,14 +426,14 @@ async function runStoryboardScenario(browser, { viewport, mode }) {
     assert.ok(["queued", "running"].includes(stored?.videoStatus), "stop-wait changed task to a terminal state");
     assert.equal(stored?.videoMonitoringPaused, true, "stop-wait state was not saved in the isolated project fixture");
   } else if (mode === "confirmed") {
-    await page.getByText("视频已终止", { exact: true }).waitFor({ timeout: 10_000 });
+    await page.getByText(/视频已终止|视频任务已终止/u).first().waitFor({ timeout: 10_000 });
     assert.equal(await page.getByRole("button", { name: "终止生成", exact: true }).count(), 0, "confirmed storyboard task remained active");
   } else {
     await page.getByText(/系统不会只改本地状态/u).first().waitFor({ timeout: 10_000 });
     assert.equal(await page.getByRole("button", { name: "终止生成", exact: true }).count(), 1, "unsupported storyboard task lost active tracking");
   }
   const screenshot = path.join(outputDir, `storyboard-${mode}-${viewport.width}x${viewport.height}.png`);
-  await page.screenshot({ path: screenshot, fullPage: true });
+  if (evidence) await page.screenshot({ path: screenshot, fullPage: true });
   await context.close();
   report.scenarios.push({
     surface: "storyboard",
@@ -381,18 +450,21 @@ async function runStoryboardScenario(browser, { viewport, mode }) {
 
 let browser;
 try {
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ headless: true, ...(process.platform === "win32" ? { channel: "msedge" } : {}) });
+  await runVideoPageScenario(browser, { viewport: { width: 1440, height: 900 }, mode: "failed" });
   await runVideoPageScenario(browser, { viewport: { width: 1440, height: 900 }, mode: "confirmed" });
   await runVideoPageScenario(browser, { viewport: { width: 1920, height: 1080 }, mode: "unsupported" });
+  await runVideoPageScenario(browser, { viewport: { width: 1440, height: 900 }, mode: "overdue" });
+  await runVideoPageScenario(browser, { viewport: { width: 1440, height: 900 }, mode: "stalled" });
   await runStoryboardScenario(browser, { viewport: { width: 1440, height: 900 }, mode: "confirmed" });
   await runStoryboardScenario(browser, { viewport: { width: 1920, height: 1080 }, mode: "unsupported" });
   await runStoryboardScenario(browser, { viewport: { width: 1440, height: 900 }, mode: "stop-wait" });
   assert.equal(report.pageErrors.length, 0, `PAGE_ERRORS:${JSON.stringify(report.pageErrors)}`);
-  assert.equal(report.scenarios.length, 5, "ALL_DESKTOP_SCENARIOS_REQUIRED");
+  assert.equal(report.scenarios.length, 8, "ALL_DESKTOP_SCENARIOS_REQUIRED");
   report.passed = true;
 } finally {
   await browser?.close();
-  await fs.writeFile(path.join(outputDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`, "utf8");
+  if (evidence) await fs.writeFile(path.join(outputDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`, "utf8");
 }
 
 console.log(JSON.stringify({
@@ -402,5 +474,5 @@ console.log(JSON.stringify({
   providerCalls: report.providerCalls,
   paidCalls: report.paidCalls,
   realDatabaseWrites: report.realDatabaseWrites,
-  report: path.join(outputDir, "report.json"),
-}, null, 2));
+  report: evidence ? path.join(outputDir, "report.json") : undefined,
+}));

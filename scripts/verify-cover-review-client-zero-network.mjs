@@ -35,7 +35,7 @@ function declaration(statements, name, ast) {
   return (functions.length ? functions[0].getText(ast) : `const ${variables[0].getText(ast)};`).replace(/^export /u, "");
 }
 const realHandlers = ["adoptTask", "receiveState", "makeSnapshot", "prepareRequest", "applyPrepared", "reviewRequest",
-  "changeReviewDraft", "receiveReviewExecution", "confirmAndGenerate", "primaryAction", "recover", "restorePrepared"];
+  "changeReviewDraft", "receiveReviewExecution", "preparePair", "submitVersion", "confirmAndGenerate", "primaryAction", "recover", "restorePrepared"];
 const realValues = ["editorInputs", "fingerprint", "originalMaterial", "originalLayout", "referenceCount", "freshBinding", "originalOrderDisplay", "currentOwner", "persistPending"];
 const helpers = ["message", "uuid", "isRecord", "canonicalCoverValue", "isSavedCoverTask", "inferCoverScenario", "coverOriginalOrderDisplay"];
 const historyPath = "src/lib/cover-generation-attempt.ts";
@@ -49,7 +49,7 @@ const extracted = [
 ].join("\n\n");
 const setters = ["results", "selected", "notice", "uncertain", "pending", "binding", "analysisBinding", "title", "titleStyle",
   "error", "busy", "recoveryIssue", "reviewDraft", "confirmed", "recoverable", "text", "materials", "styleKey", "ratio", "modelId",
-  "resolution", "preserveLegacyContentKind", "manualTitle", "materialRevision"];
+  "resolution", "preserveLegacyContentKind", "manualTitle", "materialRevision", "pairStep"];
 const setterNames = setters.map(key => `set${key[0].toUpperCase()}${key.slice(1)}`);
 const source = `module.exports.createRender = function createRender(state, refs, environment) {
   const { text, materials, styleKey, ratio, modelId, resolution, title, manualTitle, titleStyle, scenario,
@@ -106,7 +106,7 @@ const viewCompiled = ts.transpileModule(viewSource, { fileName: "actual-cover-wo
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX }, reportDiagnostics: true });
 assert.deepEqual((viewCompiled.diagnostics || []).filter(item => item.category === ts.DiagnosticCategory.Error), []);
 const jsx = (type, props) => ({ type, props: props || {} });
-const viewGlobals = Object.fromEntries(["SubPageHeader", "Check", "Download", "FileText", "History", "ImagePlus", "Images", "Loader2", "RefreshCw", "Save", "ShoppingBag", "Sparkles", "X", "AppScopedLink", "UserThemeSwitcher", "CoverStylePicker", "CoverPlanReview"].map(name => [name, name]));
+const viewGlobals = Object.fromEntries(["SubPageHeader", "Check", "ChevronDown", "Crop", "Layers3", "Palette", "Clapperboard", "CoverModePicker", "CoverEdition", "CoverRecentRail", "Download", "FileText", "History", "ImagePlus", "Images", "Loader2", "RefreshCw", "Save", "ShoppingBag", "Sparkles", "X", "AppScopedLink", "UserThemeSwitcher", "CoverStylePicker", "CoverPlanReview"].map(name => [name, name]));
 const metadataModule = { exports: {} };
 const metadataSource = ["COVER_CREATION_SCENARIOS", "coverMaterialLabels", "isSavedCoverTask"].map(name => declaration(clientAst.statements, name, clientAst)).join("\n")
   + "\nmodule.exports={COVER_CREATION_SCENARIOS,coverMaterialLabels,isSavedCoverTask};";
@@ -216,6 +216,34 @@ function completed(edits) {
       ratio: "3:4", prompt: "", imageOrigin: "generated", source: "生成", status: "done", cloudStored: true,
       assetId: "fixture-output", historyRecordId: "fixture-history", url: "/api/fixture/owned-output" } };
 }
+{
+  const test = fixture();
+  const materials = test.render().makeSnapshot().materials;
+  const quote = prepared(materials).quote;
+  test.enqueue("prepare", body => prepared(body.materials));
+  test.enqueue("analyze", reviewReady(materials, analysis));
+  await test.invoke("primaryAction", quote);
+  assert.equal(test.requests.length, 2);
+  assert.deepEqual(test.requests[1].body, { operationId, consent: { analysis: true } });
+  assert.equal(test.state.binding.result.status, "review_ready");
+  assert.equal(test.state.pending.phase, "review");
+  assert.equal(test.state.confirmed, null);
+  test.verifyIdle();
+  checks.push("one click on the displayed quote prepares and analyzes only");
+}
+for (const change of [{ image: { amount: .7 } }, { analysis: { amount: 0, policy: "reuse_completed_analysis" } },
+  { analysis: { modelId: "replaced" } }]) {
+  const test = fixture();
+  const quote = prepared(test.render().makeSnapshot().materials).quote;
+  for (const field in change) Object.assign(quote[field], change[field]);
+  test.enqueue("prepare", body => prepared(body.materials));
+  await test.invoke("primaryAction", quote);
+  assert.equal(test.requests.length, 1);
+  assert.equal(test.state.binding.result.status, "prepared");
+  assert.match(test.state.notice, /费用已更新/u);
+  test.verifyIdle();
+}
+checks.push("changed model, loss of free reuse and image price changes stop before analysis");
 async function reachReview(test, outputAnalysis = analysis) {
   test.enqueue("prepare", body => prepared(body.materials));
   await test.invoke("primaryAction");
@@ -233,6 +261,59 @@ async function reachReview(test, outputAnalysis = analysis) {
   assert.equal(test.state.reviewDraft.primaryTitle, outputAnalysis.primaryTitle);
   return parent;
 }
+
+// Two originals share one reviewed script. Neither the second analysis nor a
+// stale/failed first delivery can trigger a second paid image accidentally.
+for (const outcome of ["both", "price-change", "paid-analysis", "first-unknown", "second-unknown", "second-failed"]) {
+  const test = fixture();
+  const one = await reachReview(test);
+  const edits = { ...plain(test.state.reviewDraft), primaryTitle: "停下来，看看它" };
+  await test.invoke("changeReviewDraft", edits);
+  let two;
+  const otherId = "d2189d89-9f16-4eff-9f07-c9a62b707162", otherChild = "aecabc92-5125-4f14-8c2e-048756b19561";
+  test.enqueue("prepare", body => {
+    two = { ...prepared(body.materials), operationId: otherId };
+    two.quote.analysis = { amount: 0, policy: "reuse_completed_analysis", unit: "credits" };
+    if (outcome === "paid-analysis") two.quote.analysis = one.quote.analysis;
+    if (outcome === "price-change") two.quote.image.amount += .01;
+    return two;
+  });
+  if (outcome !== "price-change" && outcome !== "paid-analysis") {
+    test.enqueue("analyze", () => ({ ...two, status: "review_ready", analysis: one.analysis, analysisHash,
+      analysisBilling: { creditsCharged: 0, reusedFromOperationId: one.operationId } }));
+    test.enqueue("confirm", confirmed(one, edits));
+    test.enqueue("execute", outcome === "first-unknown" ? { confirmationId: childId, status: "unknown", canPoll: false } : completed(edits));
+    if (outcome !== "first-unknown") {
+      test.enqueue("confirm", () => ({ ...confirmed(two, edits), operationId: otherChild, confirmationId: otherChild }));
+      const output = completed(edits);
+      test.enqueue("execute", outcome === "both" ? { ...output, confirmationId: otherChild,
+        task: { ...output.task, id: "other", historyRecordId: "other-history", assetId: "second-asset", prepareOperationId: otherChild, ratio: "4:3" } }
+        : { confirmationId: otherChild, status: outcome === "second-unknown" ? "unknown" : "failed", canPoll: false });
+    }
+  }
+  const run = test.render().confirmAndGenerate;
+  await Promise.all([run(true), run(true)]);
+  test.verifyIdle();
+  assert.equal(two.materials.outputRatio, "4:3");
+  assert.equal(two.materials.text, one.materials.text);
+  assert.notEqual(two.materials.clientRequestId, one.materials.clientRequestId);
+  const confirmations = test.requests.filter(r => r.url.endsWith("/confirm")).map(r => r.body);
+  if (outcome === "price-change" || outcome === "paid-analysis") {
+    assert.equal(test.requests.length, 3); assert.equal(confirmations.length, 0);
+    assert.equal(test.state.pending.operationId, one.operationId);
+  } else if (outcome === "first-unknown") {
+    assert.equal(confirmations.length, 1); assert.equal(test.state.pending.operationId, childId);
+  } else {
+    assert.deepEqual(confirmations.map(r => r.operationId), [one.operationId, otherId]);
+    assert.notEqual(confirmations[0].clientRequestId, confirmations[1].clientRequestId);
+    assert.deepEqual(confirmations.map(r => r.edits), [edits, edits]);
+    assert.equal(test.state.ratio, "4:3");
+    assert.equal(test.state.results.length, outcome === "both" ? 2 : 1);
+    assert.equal(test.state.pending?.operationId, outcome === "both" ? undefined : outcome === "second-unknown" ? otherChild : otherId);
+  }
+  assert.equal(test.state.pairStep, 0);
+}
+checks.push("paired covers verify free reuse, total price, independent confirmations, single-flight and partial recovery");
 
 {
   const test = fixture();
@@ -585,7 +666,7 @@ function selectedEditorProjection(state, originalOrderDisplay = null) {
     + names.map(name => declaration(hook.body.statements, name, clientAst)).join("\n")
     + "\nresult = { editableSelected, dirty, plan, previewSourceAssetId };";
   const compiledProjection = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-  const context = { automaticLayoutTaskId: "", ...state, originalOrderDisplay, originalLayout: state.scenario === "background", originalMaterial: state.materials[0],
+  const context = { automaticLayoutTaskId: "", historyPreview: null, ...state, originalOrderDisplay, originalLayout: state.scenario === "background", originalMaterial: state.materials[0],
     coverGeneratedOverlayPolicy: compositionModule.exports.coverGeneratedOverlayPolicy, coverGeneratedOverlayTitleStyle: compositionModule.exports.coverGeneratedOverlayTitleStyle,
     coverTextRendering: compositionModule.exports.coverTextRendering, coverOutputSizes: compositionModule.exports.COVER_OUTPUT_SPECS, result: null };
   vm.runInNewContext(compiledProjection, context);

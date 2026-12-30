@@ -1,4 +1,5 @@
 import { stripVideoModelOperationalAnnotation } from "./video-model-display-name";
+import { confirmedVideoCharge } from "./video-charge-evidence";
 
 type HistoryIdentity = { id: string; createdAt: string; taskLabel?: string; batchTopic?: string; cardIndex?: number };
 
@@ -33,11 +34,11 @@ export function videoHistoryTitle(task: HistoryIdentity): string {
 export function canRetryVideoHistoryTask(task: Record<string, unknown>): boolean {
   const errorCode = String(task.submission_error_code || '');
   if (task.status !== 'failed' || errorCode.includes('UNKNOWN') || task.provider_result_url) return false;
+  // Never offer another paid request for an ambiguous or non-zero charge.
+  if (confirmedVideoCharge(task.price_charged) !== 0) return false;
   if (errorCode === 'VIDEO_SUBMISSION_CONFIRMATION_EXPIRED') {
     return String(task.billing_state || '') === 'submission_failed'
-      && !task.task_id_external
-      && Number(task.price_charged || 0) === 0;
+      && !task.task_id_external;
   }
-  return ['failed', 'not_required'].includes(String(task.billing_state))
-    || !task.billing_state && Number(task.price_charged || 0) === 0;
+  return ['failed', 'not_required'].includes(String(task.billing_state));
 }

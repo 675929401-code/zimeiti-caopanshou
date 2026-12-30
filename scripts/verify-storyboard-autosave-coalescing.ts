@@ -20,7 +20,7 @@ const runRef = { current: structuredClone(original) };
 const projectAutosaveRef: { current: null | { timer: number; runId: string; owner: string; dueAt: number } } = { current: null };
 const saved: typeof original[] = [];
 const context = vm.createContext({
-  Date: { now: () => now }, JSON, Math,
+  Date: { now: () => now }, JSON, Math, namedProjectId: null,
   window: { setTimeout: (callback: () => void, delay: number) => { const id = ++serial; timers.set(id, { due: now + delay, callback }); return id; }, clearTimeout: (id: number) => timers.delete(id) },
   projectAutosaveRef, lastProjectSaveAtRef: { current: new Map([[original.id, now]]) },
   initialReferenceBlockedRef: { current: new Set() }, visualAssetMutationRef: { current: false },

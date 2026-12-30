@@ -421,6 +421,10 @@ export function adminRequirementForRequest(
   if (pathname.startsWith("/api/admin/prompt-versions") || pathname.startsWith("/api/admin/commerce/prompts") || pathname.startsWith("/api/admin/manju-workbench/prompts")) {
     return { permission: write ? "prompts.edit" : "prompts.view", requireStepUp: true, operation: write ? "prompt_edit" : "prompt_view" };
   }
+  if (pathname === "/api/admin/square-layout" && ["GET", "PUT"].includes(method.toUpperCase())) {
+    return { permission: write ? "agents.manage" : "agents.view", requireStepUp: write,
+      operation: write ? "square_layout_publish" : "square_layout_view" };
+  }
   if (pathname === "/api/admin/agents/health-check") return { permission: "models.manage", requireStepUp: true, operation: "agent_provider_check" };
   if (pathname === "/api/admin/agents/import-coze") return { permission: "prompts.edit", requireStepUp: true, operation: "agent_import" };
   // Public catalog mutation is an agents.manage capability. The route adds

@@ -1,3 +1,5 @@
+import { storageReadNotice } from "./media-storage-read-status";
+
 export type ImageDownloadSource =
   | { kind: "inline_ephemeral"; blob: Blob }
   | { kind: "provider_url"; recordId: string }
@@ -23,7 +25,7 @@ export async function readImageDownloadBlob(source: ImageDownloadSource, token: 
     headers: { Authorization: "Bearer " + token }, cache: "no-store", redirect: "error",
     signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
   });
-  if (!response.ok) throw new Error("图片当前不可下载；任务与费用收据仍保留");
+  if (!response.ok) throw new Error(await storageReadNotice(response) || "图片当前不可下载；任务与费用收据仍保留");
   const type = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
   if (!validTypes.has(type) || Number(response.headers.get("content-length")) > maximumBytes) throw new Error("图片类型或大小异常；任务与费用收据仍保留");
   if (!response.body) throw new Error("图片内容为空；任务与费用收据仍保留");

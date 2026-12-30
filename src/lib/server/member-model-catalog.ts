@@ -5,6 +5,10 @@ import type { PublicModelDto } from "@/lib/public-model-dto";
 // The marker belongs to this Request object and cannot arrive in an HTTP request.
 export class BillingCatalogRequest extends Request {}
 
+// Internal read after the workspace-admin permission check. Use the same
+// channel listing as a member without granting access to a member's rates.
+export class WorkspaceDirectoryReadbackRequest extends Request {}
+
 export async function catalogRatesForMember(request?: Request) {
   if (request instanceof BillingCatalogRequest) return true;
   const token = request && getTokenFromHeaders(request.headers);

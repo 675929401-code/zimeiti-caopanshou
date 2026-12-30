@@ -80,6 +80,7 @@ function harness() {
     "src/lib/cover-composition.ts", "src/lib/cover-workbench-contract.ts", "src/lib/cover-workbench-prompts.ts", "src/lib/cover-reference-layout.ts",
     "src/lib/llm-conversation-reply-status.ts", "src/lib/image-resolution-pricing.ts", "src/lib/llm-request-idempotency.ts",
     "src/lib/server/cover-request-body.ts",
+    "src/lib/cover-creation-scenario.ts", "src/lib/server/cover-history-scenarios.ts",
     "src/lib/server/cover-prepare-repository.ts", "src/lib/server/cover-prepare-service.ts",
     "src/lib/server/cover-workflow-publication.ts", "src/lib/server/cover-analysis-message-preparation.ts", "src/lib/server/cover-analysis-authority.ts",
     "src/lib/server/cover-analysis-business-defaults.ts",
@@ -556,6 +557,9 @@ const attached = imageParts.filter(part => part.type === "image_url"); assert.eq
 assert.match(imageParts[1].text, /实际第1张图片，@图9/u); assert.match(imageParts[3].text, /实际第2张图片，@图2/u);
 assert.ok(imageParts[1].text.includes(referenceId) && imageParts[3].text.includes(extraAssetId));
 assert.match(composeReady.snapshot.generationInput.prompt, /编号与图片资产固定绑定/u);
+assert.match(composeReady.snapshot.generationInput.prompt, /重新设计机位与前后景/u);
+assert.match(composeReady.snapshot.generationInput.prompt, /依据场景时间和实际光源/u);
+assert.doesNotMatch(composeReady.snapshot.generationInput.prompt, /保留可供应用排字的自然低细节区域/u);
 assert.ok(composeReady.snapshot.generationInput.prompt.includes("@图9") && composeReady.snapshot.generationInput.prompt.includes("@图2"));
 const allReferences = await composed.guard.validatePreparedCoverGeneration({ userId: ownerA, task: clone(composeReady.snapshot.task),
   generationInput: clone(composeReady.snapshot.generationInput), ...composeReady.snapshot.generationIdentity,
@@ -583,6 +587,9 @@ assert.equal(productPrepared.status, 200); assert.equal(productPrepared.snapshot
 assert.equal(productPrepared.snapshot.materials.imageMode, undefined);
 const productReady = await productOnly.analyzeAndConfirm({ action: "analyze", operationId: productPrepared.snapshot.operationId, consent: { analysis: true, image: true } });
 assert.equal(productReady.snapshot.status, "plan_ready", JSON.stringify(productReady.snapshot.analysisIssue));
+assert.match(productReady.snapshot.generationInput.prompt, /商品是第一视觉焦点/u);
+assert.match(productReady.snapshot.generationInput.prompt, /保留可供应用排字的自然低细节区域/u);
+assert.match(productReady.snapshot.generationInput.prompt, /不虚构演示效果/u);
 assert.equal(productReady.snapshot.renderPlan.animationStyleId, "photo-real");
 assert.equal(productReady.snapshot.layoutPlan, undefined, "Description-only products must not inherit a benchmark layout");
 assert.match(productOnly.state.gatewayBodies[0].messages[0].content, /没有商品照片.*创意示意图/u);

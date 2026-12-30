@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { VIDEO_TASK_DRAFT_TTL_MS } from "../src/lib/video-task-transfer";
 import { VIDEO_WORKFLOW_DRAFT_TTL_MS } from "../src/lib/video-workflow-draft";
@@ -13,8 +13,8 @@ const taskTransfer = source("src/lib/video-task-transfer.ts");
 const workflowDraft = source("src/lib/video-workflow-draft.ts");
 const youcaiRouting = source("src/lib/youcai-agent-routing.ts");
 const videoPage = source("src/app/video/page.tsx");
-const messageItem = source("src/components/chat/message-item.tsx");
-const imageWorkbench = source("src/components/image-workbench.tsx");
+const chatMessages = ["chat/message-item", "chat/message-content", "chat/image-gallery", "chat/video-prompt-handoff", "chat-view"]
+  .map(file => source("src/components/" + file + ".tsx")).join("\n");
 const storyboardWorkbench = source("src/components/storyboard-workbench.tsx");
 const extractRoute = source("src/app/extract/page.tsx");
 const generalScriptRoute = source("src/app/tools/text/general-script/page.tsx");
@@ -44,14 +44,20 @@ assert.ok(workflowApply >= 0 && workflowClear > workflowApply, "video page must 
 assert.doesNotMatch(videoPage, /localStorage\.getItem\([\s\S]{0,100}video_smart_import_text/u, "video page must not revive legacy smart-import text");
 assert.doesNotMatch(videoPage, /addEventListener\("storage"/u, "session-only handoffs must not rely on cross-tab localStorage events");
 assert.doesNotMatch(videoPage, /mergeVideoWorkflowDraft/u, "ordinary video-page edits must not recreate a browser draft");
-assert.doesNotMatch(messageItem, /localStorage\.setItem\("video_smart_import_text"/u, "chat fallback must use the scoped transfer helper");
-assert.equal((messageItem.match(/if \(!dispatched\)/gu) || []).length, 3, "all message-to-video branches must fail closed if handoff storage fails");
-assert.doesNotMatch(messageItem, /window\.open\("\/video"/u, "message handoff must keep sessionStorage in the current tab");
-assert.match(imageWorkbench, /临时交接 2 分钟内有效，读取一次即清除/u);
-assert.match(imageWorkbench, /window\.location\.assign\(`\/video\?workflow=/u, "image-to-video handoff must navigate in the current tab");
+assert.doesNotMatch(chatMessages, /localStorage\.setItem\(["']video_smart_import_text/u, "chat fallback must use the scoped transfer helper");
+assert.equal((chatMessages.match(/dispatchVideoTaskTransfer\(/gu) || []).length, 6);
+assert.equal((chatMessages.match(/if \(!(?:dispatched|dispatchVideoTaskTransfer\([^\n]+\))\)\s*\{[^}]*return;/gu) || []).length, 6,
+  "all live message, gallery, prompt and chat-to-video branches must stop on storage failure");
+assert.doesNotMatch(chatMessages, /window\.open\(["']\/video/u, "message handoff must keep sessionStorage in the current tab");
+assert.equal(existsSync(path.join(root, "src/components/image-workbench.tsx")), false);
+assert.match(source("src/contexts/app-context.tsx"), /独立 AI 生图工作台已下线/u);
+assert.match(storyboardWorkbench, /const handoffId = stageStoryboardVideoWorkflowDraft\([\s\S]*?if \(!handoffId\) \{[^}]*return;[\s\S]*?router\.push\(.\/video\?storyboardHandoff=/u,
+  "the active storyboard-to-video handoff must check the draft and use the current tab");
+assert.match(videoPage, /setTasks\(next\);\s*closeStoryboardHandoff\(id\)/u, "accepted storyboard draft must be consumed");
 
 assert.doesNotMatch(storyboardWorkbench, /localStorage\.setItem/u, "storyboard must not persist prompts, references or terminal results in localStorage");
-assert.match(storyboardWorkbench, /localStorage\.removeItem\(key\)/u, "storyboard must delete old full snapshot keys");
+assert.match(storyboardWorkbench, /localStorage\.removeItem\(legacyKey\)/u, "storyboard must delete old full snapshot keys");
+assert.match(storyboardWorkbench, /localStorage\.removeItem\(workbenchUserStorageKey\(legacyKey, userId\)\)/u, "clear scoped legacy snapshots too");
 assert.match(storyboardWorkbench, /sessionStorage\.getItem\(handoffStorageKey\)/u, "general-script handoff must use account-scoped session storage");
 assert.match(storyboardWorkbench, /sessionStorage\.removeItem\(handoffStorageKey\)/u, "general-script handoff must be once-consumed");
 

@@ -36,7 +36,7 @@ const PUBLIC_CAPABILITY_KEYS = new Set([
   "workflowInputMode", "referenceAspectRatioPolicy", "supportsPrompt", "requiresFirstFrame", "requiresLastFrame",
   "showFirstFrame", "showLastFrame", "showReferenceImages", "showAudioInputs", "firstFrameRatioPolicy",
   "minReferenceImages", "minReferenceAudios",
-  "durationMode", "minDuration", "maxDuration", "defaultDuration", "nativeDurations", "durationStep",
+  "durationMode", "minDuration", "maxDuration", "defaultDuration", "nativeDurations", "durationStep", "variablePerUseDuration",
   "resolutionTier", "resolutionOptions", "defaultResolution", "resolutionPrices", "referenceImageUnitPrice", "resolutionLabels", "aspectRatios",
   "requestPixelSizes", "verifiedOutputPixelSizes",
   "directVerifiedCombinations", "verificationNotice",
@@ -184,6 +184,10 @@ function sanitizeCapabilities(
       // Preserve the field shape, deriving only fixed public input/status
       // copy from an allowlisted code. Raw diagnostics are never forwarded.
       if (key === "readinessMessage" || key === "verificationNotice" || key === "availabilityMessage") {
+        if (key === "readinessMessage" && capabilities.generationReady === false) {
+          if (capabilities.availabilityCode === "GROUP_MODEL_UNAVAILABLE") return [[key, "当前分组未列出，请刷新或改选型号"] as const];
+          if (capabilities.availabilityCode === "LEGACY_ALIAS_UNAVAILABLE") return [[key, "旧版已不可用，请改选其他型号"] as const];
+        }
         if (key === "availabilityMessage" && capabilities.billingUnit === "token" && capabilities.priceReady === false) {
           return [[key, "模型计费配置待确认，暂不可提交"] as const];
         }

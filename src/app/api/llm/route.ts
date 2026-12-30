@@ -37,6 +37,8 @@ import {
   resolveLlmProviderBinding,
 } from "@/lib/llm-provider-contract";
 import { checkPromptInjectionAsync, getBlockMessage, logGuardBlock, type GuardResult } from "@/lib/prompt-guard";
+import { creatorCard } from "@/lib/business-ip/creator";
+import { prepareCreatorTurn } from "@/lib/server/creator-turn";
 import { bipAllowsSkills, bipStep } from "@/lib/business-ip/catalog";
 import { checkBipInput, messageText } from "@/lib/business-ip/guard";
 import type { ChatRequest } from "@/lib/llm-proxy";
@@ -1015,6 +1017,9 @@ export async function POST(request: Request) {
     // ── 读取智能体级配置 ──
     let agentApiKey = "";
     let modelPresetConfig: Record<string, unknown> | null = null;
+    const creatorTurn = (!quoteBound && agentRow?.id === agentId && agentRow?.source === "llm" && typeof agentId==="string" && creatorCard(agentId) && !authorizedCoverWorkflow && !mangaSkillOrchestration && !isCanvasInternalWorkflow)
+      ? await prepareCreatorTurn(client,agentId,verifiedUserId,conversationId,messages) : undefined;
+    if (creatorTurn===null) return Response.json({ error:"选中的回答已失效或不在本对话。请重新选择，或直接粘贴文案。",code:"CREATOR_SOURCE_UNAVAILABLE",retryable:false },{status:422});
     let agentFrequencyLimit: number | null = null;
     let modelIdFetchPromise: Promise<Record<string, unknown> | null> | null = null;
 
@@ -1490,10 +1495,13 @@ export async function POST(request: Request) {
         agentMaxReplyTokens = composed.agentMaxReplyTokens;
       } else composed = await composeLlmRequestMessages({
       agentId, agentName, agentRow, mangaSkillOrchestration, isCanvasInternalWorkflow, verifiedUserId,
-      body, globalPrefix, messages, useModel, agentDeepThinkingType, agentDeductDeepThink,
+      body, globalPrefix, messages:creatorTurn?.history ?? messages, useModel, agentDeepThinkingType, agentDeductDeepThink,
       agentMaxContextRounds, agentMaxContextTokens, agentMaxReplyTokens, agentTimeout,
       agentEnableWebSearch, agentTemperature, agentResponseFormat, beginPreparationStage, logger: console,
-      loadProfileContext: () => buildBusinessIpConsultationProfileContext({ client, userId: verifiedUserId, agentId, conversationId }),
+      loadProfileContext: async () => {
+        const profile=await buildBusinessIpConsultationProfileContext({ client, userId: verifiedUserId, agentId, conversationId });
+        return [profile,creatorTurn?.advice].filter(Boolean).join("\n\n");
+      },
       loadSkills: async () => (await import("@/lib/skill-registry")).injectSkillsForAgent(agentId),
       onBasePrompt: (prompt: string, revision: unknown) => {
         const identity = agentPromptAuditIdentity(prompt, revision);

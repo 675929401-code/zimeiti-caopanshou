@@ -1,5 +1,6 @@
 "use client";
 
+import { notifyWorkspaceUpdate } from "@/lib/workspace-updates";
 import { useCallback, useEffect, useState } from "react";
 import { DEFAULT_VIDEO_PAGE_APPEARANCE, VIDEO_PAGE_HEADING_RANGES, readVideoPageAppearance, videoPageHeadingStyles, type VideoPageAppearance } from "@/lib/video-page-appearance";
 import styles from "./workspace-configuration.module.css";
@@ -64,7 +65,8 @@ export function WorkspaceVideoAppearance({ token, unlocked, canEdit, onUnlock, o
       }));
       const current = await readSnapshot(await fetch(endpoint, { cache: "no-store" }));
       if (current.revision !== written.revision) throw new Error("保存后读取到了更新版本，请重新核对");
-      setSaved(current); setDraft(current.config); setNotice("已保存，会员页重新打开后会显示此设置。");
+      notifyWorkspaceUpdate("video-appearance");
+      setSaved(current); setDraft(current.config); setNotice("已保存，打开的视频创作页会自动更新。");
     } catch (cause) { setError((cause as Error).message || "保存结果待核对"); }
     finally { setBusy(""); }
   }

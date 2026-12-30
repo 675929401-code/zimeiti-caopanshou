@@ -14,6 +14,9 @@ declare module "sharp" {
     jpeg(options?: Record<string, unknown>): SharpPipeline;
     webp(options?: Record<string, unknown>): SharpPipeline;
     toFormat(format: "png" | "jpeg" | "webp", options?: Record<string, unknown>): SharpPipeline;
+    removeAlpha(): SharpPipeline;
+    greyscale(): SharpPipeline;
+    flatten(options?: { background?: string | Record<string, number> }): SharpPipeline;
     raw(): SharpPipeline;
     toBuffer(): Promise<Buffer>;
     toBuffer(options: { resolveWithObject: true }): Promise<{ data: Buffer; info: { width: number; height: number } }>;

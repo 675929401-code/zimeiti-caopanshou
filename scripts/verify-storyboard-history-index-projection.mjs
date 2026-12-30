@@ -5,6 +5,7 @@ import ts from "typescript";
 import * as archive from "../src/lib/storyboard-video-archive-policy.ts";
 import { isVideoHistoryExplicitlyHidden } from "../src/lib/video-history-policy.ts";
 import { resolveMediaHistoryRetention } from "../src/lib/media-history-contract.ts";
+import { videoWaitNotice } from "../src/lib/video-task-progress.ts";
 import { videoTokenBillingMessage } from "../src/lib/video-history-presentation.ts";
 
 // Exercise the real history projection and hydration boundary. All fixtures stay
@@ -14,8 +15,10 @@ const source = readFileSync(componentPath, "utf8");
 const tree = ts.createSourceFile(componentPath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const route = readFileSync('src/app/api/media-history/route.ts', 'utf8');
 const api = ts.createSourceFile('route.ts', route, ts.ScriptTarget.Latest, true);
+const { confirmedVideoCharge } = await import("../src/lib/storyboard-video-batch.ts");
 const sandbox = {
-  ...archive, isVideoHistoryExplicitlyHidden, resolveMediaHistoryRetention, videoTokenBillingMessage,
+  confirmedVideoCharge,
+  ...archive, isVideoHistoryExplicitlyHidden, resolveMediaHistoryRetention, videoTokenBillingMessage, videoWaitNotice,
   mediaHistoryProjectUuid: () => null, shortDramaProjects: new Map(), isCurrentDigitalHumanTask: () => false,
   publicModelBaseName: () => 'model', publicVariantLabel: () => 'variant',
   stripVideoModelOperationalAnnotation: name => name, correctVideoModelBindingDisplayName: name => name,

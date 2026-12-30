@@ -8,7 +8,7 @@ import { createStoryboardPersistenceSnapshot, sanitizeStoryboardPersistenceValue
 import { parseStoryboardCanvasImport } from "../src/lib/storyboard-canvas-bridge";
 import { StoryboardProjectDocument } from "../src/lib/storyboard-project-contract";
 import { storyboardRecoveryStorageKey, readStoryboardRecovery, readStoryboardRecoveryConflicts, clearStoryboardWorkspaceRecovery, writeStoryboardRecovery, storyboardRecoveryContentFingerprint, inspectStoryboardRecoveryEdits, preserveStoryboardRecoveryConflict } from "../src/lib/storyboard-workspace-recovery";
-import { collectStoryboardVideoTaskIds } from "../src/lib/storyboard-project-video-state";
+import { collectMissingStoryboardReceipts, collectStoryboardVideoTaskIds } from "../src/lib/storyboard-project-video-state";
 import { readStoryboardPreferences, writeStoryboardPreferences } from "../src/lib/storyboard-preferences";
 import { storyboardProjectAutosaveFingerprint } from "../src/lib/storyboard-project-autosave";
 
@@ -115,7 +115,7 @@ async function nativePackageRoundtrip() {
   let databaseCalls = 0;
   const db = { from() { databaseCalls++; throw new Error("DATABASE_FORBIDDEN_IN_NATIVE_PERSISTENCE_VERIFIER"); } };
   const context = {
-    structuredClone, URL, createStoryboardPersistenceSnapshot, collectStoryboardVideoTaskIds,
+    structuredClone, URL, createStoryboardPersistenceSnapshot, collectStoryboardVideoTaskIds, collectMissingStoryboardReceipts,
     mediaFields: ["imageUrl", "videoSourceImageUrl", "videoUrl", "videoContentUrl"],
     calls: {} as {
       stabilize: (database: unknown, owner: string, input: unknown) => Promise<unknown>;
@@ -317,7 +317,7 @@ type SaveProbe = { timers: Array<() => void>; saves: Array<{ document: unknown; 
 function autosaveFixture(run: Record<string, unknown>, confirmedProjectSnapshot = "") {
   const probe: SaveProbe = { timers: [], saves: [] };
   const context = {
-    exports: {}, run, storageReady: true,
+    exports: {}, run, storageReady: true, namedProjectId: "",
     view: "workbench", contextReadyRef: { current: true }, navigating: false, visualAssetSaving: false, exportingBoardIds: new Set(),
     cloudReady: true, userId: "offline-user", token: "offline-session",
     initialReferenceBlockedRef: { current: new Set() }, confirmedProjectSnapshot,

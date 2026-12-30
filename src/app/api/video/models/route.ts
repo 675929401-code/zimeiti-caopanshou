@@ -1,4 +1,7 @@
-import { catalogRatesForMember, withoutCatalogRates } from "@/lib/server/member-model-catalog";
+import { memberDirectoryResponse } from "@/lib/server/member-directory-response";
+import { flowAdmissionMessage, storyboardFlowListing } from "@/lib/server/video-flow-catalog";
+import { withVideoWorkspaceDurations } from "@/lib/video-workspace-durations";
+import { catalogRatesForMember, withoutCatalogRates, WorkspaceDirectoryReadbackRequest } from "@/lib/server/member-model-catalog";
 import { humanDurationCapabilities } from '@/features/digital-human/duration-policy';
 import { NextResponse } from "next/server";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
@@ -8,7 +11,7 @@ import {
   getVideoBillingUnit,
 } from "@/lib/video-model-capabilities";
 import { getVideoTokenPublicPricing } from "@/lib/video-token-billing";
-import { doubaoSeedanceResolutions } from "@/lib/video-doubao-seedance-relay";
+import { directArkAdaptiveFirstFrame, doubaoSeedanceResolutions } from "@/lib/video-doubao-seedance-relay";
 import { SEEDANCE_RELAY_RESOLUTIONS } from "@/lib/video-seedance-relay";
 import { getVideoInputContract } from "@/lib/video-input-contract";
 import { isRegisteredVideoProtocol } from "@/lib/video-adapter";
@@ -222,7 +225,7 @@ export async function GET(request: Request) {
     // history are administrator diagnostics and do not control catalog visibility.
     const supabase = getSupabaseClient();
     const [orderSettingResult, assignmentSettingResult] = await Promise.all([
-      orderSurface
+      orderSurface || commerceLibrary
         ? supabase.from("platform_settings").select("setting_value")
           .eq("setting_key", VIDEO_MODEL_SURFACE_ORDER_SETTING_KEY).maybeSingle()
         : Promise.resolve({ data: null, error: null }),
@@ -259,7 +262,9 @@ export async function GET(request: Request) {
         row,
         workspaceSurface,
       ));
-    const rankedModels: RankedVideoModel[] = rows.map((m) => {
+    const rankedModels: RankedVideoModel[] = rows.map((row) => {
+      const m = requestedSurface === "storyboard-workbench" || requestedSurface === "video-page"
+        ? withVideoWorkspaceDurations(row) : row;
       const durationCapabilities = getVideoDurationCapabilities(m);
       const total = Number(m.total_requests) || 0;
       const success = Number(m.success_count) || 0;
@@ -455,6 +460,12 @@ export async function GET(request: Request) {
       });
     }
 
+    const memberCatalog = await catalogRatesForMember(request);
+    const checkListings = (requestedSurface === "storyboard-workbench" || requestedSurface === "video-page")
+      && (request instanceof WorkspaceDirectoryReadbackRequest || (memberCatalog && request.headers.get("x-storyboard-directory") === "1"));
+    const listings = checkListings
+      ? await Promise.all(publicWorkspaceModels.map(model => storyboardFlowListing(model.row)))
+      : [];
     const models = publicWorkspaceModels.map((model, index) => toPublicModelDto("video", model.row, index, {
       ...humanDurationCapabilities(model.row),
       type: "video",
@@ -468,7 +479,8 @@ export async function GET(request: Request) {
       minReferenceAudios: model.minReferenceAudios,
       supportsAudioInput: model.supportsAudioInput,
       workflowInputMode: model.workflowInputMode,
-      ...(model.row.protocol_type === "gaorui_video" && model.row.model_name === "seedance-2.5" && gaoruiVideoCreateContractAdmission(model.row).ready ? { firstFrameRatioPolicy: "adaptive" } : {}),
+      ...((model.row.protocol_type === "gaorui_video" && model.row.model_name === "seedance-2.5" && gaoruiVideoCreateContractAdmission(model.row).ready)
+        || directArkAdaptiveFirstFrame(model.row) ? { firstFrameRatioPolicy: "adaptive" } : {}),
       referenceAspectRatioPolicy: model.referenceAspectRatioPolicy,
       supportsPrompt: model.supportsPrompt,
       requiresFirstFrame: model.requiresFirstFrame,
@@ -485,6 +497,8 @@ export async function GET(request: Request) {
       supportsGenerateAudioToggle: model.supportsGenerateAudioToggle,
       durationStep: model.durationStep,
       durationMode: model.durationCapabilities.mode,
+      ...(model.row.model_name === "magi-2-times" && model.durationCapabilities.mode === "discrete"
+        && model.durationCapabilities.nativeDurations.length > 1 ? { variablePerUseDuration: true } : {}),
       minDuration: model.durationCapabilities.minDuration,
       maxDuration: model.durationCapabilities.maxDuration,
       defaultDuration: model.durationCapabilities.defaultDuration,
@@ -499,15 +513,33 @@ export async function GET(request: Request) {
       aspectRatios: model.aspectRatios,
       available: model.available,
       priceReady: model.priceReady,
-      generationReady: model.generationReady,
-      readinessMessage: model.readinessMessage,
+      generationReady: model.generationReady && !flowAdmissionMessage(listings[index]),
+      ...(listings[index] ? { availabilityCode: listings[index] } : {}),
+      readinessMessage: flowAdmissionMessage(listings[index]) || model.readinessMessage,
       availabilityMessage: model.availabilityMessage,
       compatibilityCode: model.compatibilityCode,
       capabilitiesVerified: model.capabilitiesVerified,
     }, model.tokenPricing));
 
-    const visibleModels = await catalogRatesForMember(request) ? models : models.map(withoutCatalogRates);
-    return NextResponse.json({ models: visibleModels }, { headers: { "Cache-Control": "private, no-store" } });
+    // Preserve both assignments on the shared bridge. Keep display order out of
+    // capability snapshots, pricing and the identity of already quoted jobs.
+    const directory = commerceLibrary ? models.map((model, index) => {
+      const { row } = publicWorkspaceModels[index];
+      const placements: Partial<Record<"generation" | "remix", number>> = {};
+      for (const [key, surface, storage] of [
+        ["generation", "commerce-generation-video", "commerce-generation-video"],
+        ["remix", "commerce-video", "commerce-agent"],
+      ] as const) {
+        if (isWorkspaceModelAssigned(assignmentOverrides, "video", row, surface)
+          && evaluateWorkspaceModelCompatibility("video", row, surface).compatible) {
+          placements[key] = videoModelSurfaceSortOrder(surfaceOrders, storage, row.id) ?? Number.MAX_SAFE_INTEGER;
+        }
+      }
+      return { ...model, commercePlacements: placements };
+    }) : models;
+    const visibleModels = memberCatalog ? directory : directory.map(withoutCatalogRates);
+    const workspaceOrdered = Boolean(orderSurface && publicWorkspaceModels.some(m => m.surfaceSortOrder !== null));
+    return memberDirectoryResponse(request, { models: visibleModels, ...(workspaceOrdered ? { workspaceOrdered: true } : {}) });
   } catch {
     return NextResponse.json(
       { error: "视频模型列表暂不可用，请稍后刷新", code: "VIDEO_MODEL_CATALOG_UNAVAILABLE", models: [] },

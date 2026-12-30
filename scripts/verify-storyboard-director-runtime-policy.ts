@@ -90,7 +90,7 @@ async function main(): Promise<void> {
   const originalAgent = structuredClone(agent), originalModel = structuredClone(model);
   const body = { agentId: agent.id, messages: [{ role: "system", content: "Untrusted client prompt" }, { role: "user", content: "Compile a bounded scene." }],
     stream: true, maxReplyTokens: 10000, client_request_id: "offline-policy-request" };
-  const expectedProfile = { id: "storyboard-high-energy-b-v6-adaptive-low-v1", thinkingMode: "adaptive", effort: "low" };
+  const expectedProfile = { id: "storyboard-high-energy-b-v6-adaptive-low-v1", thinkingMode: "adaptive", effort: "low" } as const;
   const profileInput = { agentId: agent.id, serverPrompt: prompt, model };
   const ultraAgent = { ...agent, system_prompt: ultraPrompt, enable_web_search: true };
   check("ultra exact server identity grants text only", resolveStoryboardDirectorTextOnly({ agentId: agent.id, serverPrompt: ultraPrompt }), true);
@@ -115,9 +115,12 @@ async function main(): Promise<void> {
     check(`ultra thinking ${thinking} marker not provider payload`, Object.hasOwn(request, "trustedTextOnly"), false);
     check(`ultra thinking ${thinking} profile not provider payload`, Object.hasOwn(request, "anthropic_thinking_profile"), false);
   }
-  const forgedRuntime = core.resolveLinkedModelRuntime({ ...body, trustedTextOnly: true }, { ...agent, system_prompt: "unknown" }, model);
+  const forgedRuntime = core.resolveLinkedModelRuntime({ ...body, trustedTextOnly: true }, { ...agent, id: "other-agent", system_prompt: "unknown" }, model);
   check("client cannot grant trusted text only", forgedRuntime.trustedTextOnly, undefined);
-  const b8Profile = { id: "storyboard-high-energy-b-v8-adaptive-low-v1", thinkingMode: "adaptive", effort: "low" };
+  check("wrong source cannot grant trusted text only", core.resolveLinkedModelRuntime({ ...body, trustedTextOnly: true }, { ...agent, source: "other" }, model).trustedTextOnly, undefined);
+  check("official card retains text only on prompt revision", core.resolveLinkedModelRuntime(body, { ...agent, system_prompt: "updated" }, model).trustedTextOnly, true);
+  // Frozen prompt helpers and native adapters still support old profiles. Linked cards now use the saved identity.
+  const b8Profile = { id: "storyboard-high-energy-b-v8-adaptive-low-v1", thinkingMode: "adaptive", effort: "low" } as const;
   const b8ProfileInput = { ...profileInput, serverPrompt: b8Prompt };
   check("exact B8 binding selects its own adaptive low profile", resolveStoryboardDirectorAnthropicProfile(b8ProfileInput), b8Profile);
   check("B8 unknown prompt digest fails closed", resolveStoryboardDirectorAnthropicProfile({ ...b8ProfileInput, serverPrompt: `${b8Prompt.trim()}修改` }), undefined);
@@ -149,7 +152,7 @@ async function main(): Promise<void> {
     check(`${label} keeps linked thinking semantics`, core.resolveLinkedModelRuntime(body, agent, changedModel).agentDeepThinkingType, 2);
   }
   check("linked model native thinking remains enabled", core.resolveLinkedModelRuntime(body, agent, model).agentDeepThinkingType, 2);
-  check("manual disable cannot misquote mandatory adaptive thinking", core.resolveLinkedModelRuntime({ ...body, deepThinkingType: 0, deepThinkingOverridden: true }, agent, model).agentDeepThinkingType, 2);
+  check("official card respects explicit thinking off", core.resolveLinkedModelRuntime({ ...body, deepThinkingType: 0, deepThinkingOverridden: true }, agent, model).agentDeepThinkingType, 0);
   check("legacy prompt model wins over agent zero", core.resolveLinkedModelRuntime(body, { ...agent, system_prompt: "Old prompt" }, model).agentDeepThinkingType, 2);
   check("legacy manual override retained", core.resolveLinkedModelRuntime({ ...body, deepThinkingType: 0, deepThinkingOverridden: true }, { ...agent, system_prompt: "Old prompt" }, model).agentDeepThinkingType, 0);
   check("client prompt and profile cannot substitute server prompt", core.resolveLinkedModelRuntime({ ...body, system_prompt: prompt, serverPrompt: prompt, anthropic_thinking_profile: expectedProfile }, { ...agent, system_prompt: "Old prompt" }, model).anthropic_thinking_profile, undefined);
@@ -158,13 +161,13 @@ async function main(): Promise<void> {
   const storySearchText = "很多人第一反应是上网搜攻略，结果越看越慌。";
   const searchRuntime = core.resolveLinkedModelRuntime({ ...body, enableWebSearch: true, enableWebSearchOverridden: true }, { ...agent, enable_web_search: true }, { ...model, enable_web_search: true });
   check("trusted text-only compiler disables configured and client search", searchRuntime.agentEnableWebSearch, false);
-  check("source narrative never requests host search", core.shouldAutoEnableRuntimeWebSearch(storySearchText, searchRuntime.anthropic_thinking_profile), false);
+  check("source narrative never requests host search", core.shouldAutoEnableRuntimeWebSearch(storySearchText, searchRuntime.anthropic_thinking_profile, searchRuntime.trustedTextOnly), false);
   check("ordinary narrative search heuristic unchanged", core.shouldAutoEnableRuntimeWebSearch(storySearchText), true);
   check("ordinary explicit search unchanged", core.shouldAutoEnableRuntimeWebSearch("帮我联网查一下"), true);
   check("ordinary no-search unchanged", core.shouldAutoEnableRuntimeWebSearch("编写宠物故事"), false);
   const legacySearch = core.resolveLinkedModelRuntime({ ...body, anthropic_thinking_profile: expectedProfile }, { ...agent, system_prompt: previousB5Prompt }, { ...model, enable_web_search: true });
   check("client cannot grant text-only trusted profile", legacySearch.anthropic_thinking_profile, undefined);
-  check("legacy model search configuration unchanged", legacySearch.agentEnableWebSearch, true);
+  check("official card with legacy text keeps search off", legacySearch.agentEnableWebSearch, false);
 
   const snapshot = { agent, model, actor: { id: actorId, is_active: true, status: "active", role: "student" }, skills: [], readsVerified: true as const,
     settings: [{ setting_key: "credits_per_yuan", setting_value: "50" }, { setting_key: "global_system_prefix", setting_value: "Offline presentation." }] };
@@ -199,8 +202,8 @@ async function main(): Promise<void> {
     check(`narrative thinking ${thinking} marker is not a provider field`, Object.hasOwn(quoted.chatRequest, "trustedTextOnly"), false);
   }
   const legacyNarrative = core.resolveLinkedModelRuntime({ ...ultraBody, agentId: STORY_DIRECTOR_MOVIE_AGENT_ID }, { ...narrativeAgent, system_prompt: legacyNarrativePrompt }, { ...model, enable_web_search: true });
-  check("legacy cinematic keeps configured search behavior", legacyNarrative.agentEnableWebSearch, true);
-  check("legacy cinematic gets no trusted text-only authority", legacyNarrative.trustedTextOnly, undefined);
+  check("saved narrative card keeps search off with legacy text", legacyNarrative.agentEnableWebSearch, false);
+  check("saved narrative identity keeps text-only authority", legacyNarrative.trustedTextOnly, true);
   await assert.rejects(() => core.prepareStandardLlmRequest({ ...ultraBody, trustedTextOnly: true }, ultraSnapshot, actorId, "pm_offline_policy", { sourceVersion: "R_FIXTURE", buildId: "BUILD_FIXTURE" }));
   checks.push("quote rejects client trusted text-only marker");
   const composed = await core.composeLlmRequestMessages({ ...parameters, agentId: agent.id, agentName: agent.name, agentRow: agent,
@@ -209,10 +212,10 @@ async function main(): Promise<void> {
   const actualRequest = core.buildLlmChatRequest(model.model_name, composed.finalMessages, { ...parameters, agentDeepThinkingType: composed.agentDeepThinkingType,
     agentMaxContextRounds: composed.agentMaxContextRounds, agentMaxContextTokens: composed.agentMaxContextTokens }, true);
   check("quote and actual use identical provider request", actualRequest, prepared.chatRequest);
-  check("quote includes exact adaptive low profile", prepared.chatRequest.anthropic_thinking_profile, expectedProfile);
-  check("actual includes exact adaptive low profile", actualRequest.anthropic_thinking_profile, expectedProfile);
+  check("quote has no legacy effort override", prepared.chatRequest.anthropic_thinking_profile, undefined);
+  check("actual has no legacy effort override", actualRequest.anthropic_thinking_profile, undefined);
   check("quote and actual retain native thinking", [prepared.chatRequest.enable_thinking, actualRequest.enable_thinking], [true, true]);
-  check("quote retains existing reasoning output multiplier", prepared.reservation.outputBudget, 1800);
+  check("quote caps output budget at the card limit", prepared.reservation.outputBudget, agent.max_reply_tokens);
   check("quote pins trusted model metadata", ["api_endpoint", "provider", "api_protocol_config"].every(field => (core.STANDARD_MODEL_FIELDS as readonly string[]).includes(field)));
   check("input records not mutated", [agent, model], [originalAgent, originalModel]);
   await assert.rejects(() => core.prepareStandardLlmRequest({ ...body, model_overridden: true }, snapshot, actorId, "pm_offline_policy", { sourceVersion: "R_FIXTURE", buildId: "BUILD_FIXTURE" }));
@@ -236,29 +239,33 @@ async function main(): Promise<void> {
     agentDeepThinkingType: b8Composed.agentDeepThinkingType, agentMaxContextRounds: b8Composed.agentMaxContextRounds,
     agentMaxContextTokens: b8Composed.agentMaxContextTokens }, true);
   check("B8 quote and actual provider requests are identical", b8Prepared.chatRequest, b8ActualRequest);
-  check("B8 quote and actual use exact B8 profile", [b8Prepared.chatRequest.anthropic_thinking_profile, b8ActualRequest.anthropic_thinking_profile], [b8Profile, b8Profile]);
+  check("B8 quote and actual omit legacy effort profile", [b8Prepared.chatRequest.anthropic_thinking_profile, b8ActualRequest.anthropic_thinking_profile], [undefined, undefined]);
   check("B8 quote and actual force configured/client search off", [b8Prepared.parameters.agentEnableWebSearch, b8Parameters.agentEnableWebSearch], [false, false]);
-  check("B8 narrative search heuristic disabled", core.shouldAutoEnableRuntimeWebSearch(storySearchText, b8Parameters.anthropic_thinking_profile), false);
+  check("B8 narrative search heuristic disabled", core.shouldAutoEnableRuntimeWebSearch(storySearchText, b8Parameters.anthropic_thinking_profile, b8Parameters.trustedTextOnly), false);
   check("B8 has no search tools", b8Prepared.chatRequest.tools || [], []);
-  check("B8 unknown SHA retains search defaults", core.resolveLinkedModelRuntime(b8Body, { ...b8Agent, system_prompt: `${b8Prompt.trim()}修改` }, b8Model).agentEnableWebSearch, true);
+  check("B8 updated text on saved card cannot re-enable search", core.resolveLinkedModelRuntime(b8Body, { ...b8Agent, system_prompt: `${b8Prompt.trim()}修改` }, b8Model).agentEnableWebSearch, false);
+  check("ordinary agent retains search defaults", core.resolveLinkedModelRuntime(b8Body, { ...b8Agent, id: "ordinary" }, b8Model).agentEnableWebSearch, true);
+  const b8LegacyRequest = { ...b8ActualRequest, anthropic_thinking_profile: b8Profile };
+  check("linked B8 request preserves provider defaults", native.__buildClaudeMessagesBody(b8ActualRequest, model.api_endpoint, model.model_name, false).thinking, undefined);
+  const legacyRequest = { ...actualRequest, anthropic_thinking_profile: expectedProfile };
   for (const stream of [false, true]) {
-    const nativeB8 = native.__buildClaudeMessagesBody(b8ActualRequest, model.api_endpoint, model.model_name, stream);
+    const nativeB8 = native.__buildClaudeMessagesBody(b8LegacyRequest, model.api_endpoint, model.model_name, stream);
     check(`B8 native stream=${stream} adaptive low body`, [nativeB8.thinking, nativeB8.output_config], [{ type: "adaptive" }, { effort: "low" }]);
     check(`B8 native stream=${stream} internal profile not sent`, Object.hasOwn(nativeB8, "anthropic_thinking_profile"), false);
   }
-  check("B8 native wrong host gets no adaptive low body", native.__buildClaudeMessagesBody(b8ActualRequest, "https://other.example", model.model_name, true).thinking, undefined);
+  check("B8 native wrong host gets no adaptive low body", native.__buildClaudeMessagesBody(b8LegacyRequest, "https://other.example", model.model_name, true).thinking, undefined);
   for (const stream of [false, true]) {
-    const nativeBody = native.__buildClaudeMessagesBody(actualRequest, model.api_endpoint, model.model_name, stream);
+    const nativeBody = native.__buildClaudeMessagesBody(legacyRequest, model.api_endpoint, model.model_name, stream);
     check(`native stream=${stream} adaptive body`, nativeBody.thinking, { type: "adaptive" });
     check(`native stream=${stream} low effort body`, nativeBody.output_config, { effort: "low" });
     check(`native stream=${stream} bounded output`, nativeBody.max_tokens, 1200);
     check(`native stream=${stream} internal profile not sent`, Object.hasOwn(nativeBody, "anthropic_thinking_profile"), false);
   }
-  const oldRequest = { ...actualRequest, anthropic_thinking_profile: undefined };
+  const oldRequest = actualRequest;
   check("ordinary native request preserves provider defaults", native.__buildClaudeMessagesBody(oldRequest, model.api_endpoint, model.model_name, false).thinking, undefined);
-  check("wrong host native request gets no profile", native.__buildClaudeMessagesBody(actualRequest, "https://other.example", model.model_name, false).thinking, undefined);
-  check("wrong model native request gets no profile", native.__buildClaudeMessagesBody(actualRequest, model.api_endpoint, "claude-sonnet-5-5", false).thinking, undefined);
-  const openAiBody = native.__buildOpenAiBody(actualRequest, model.api_endpoint, model.model_name, false);
+  check("wrong host native request gets no profile", native.__buildClaudeMessagesBody(legacyRequest, "https://other.example", model.model_name, false).thinking, undefined);
+  check("wrong model native request gets no profile", native.__buildClaudeMessagesBody(legacyRequest, model.api_endpoint, "claude-sonnet-5-5", false).thinking, undefined);
+  const openAiBody = native.__buildOpenAiBody(legacyRequest, model.api_endpoint, model.model_name, false);
   check("OpenAI protocol gets no adaptive body", openAiBody.thinking, undefined);
   check("OpenAI protocol gets no low effort body", openAiBody.output_config, undefined);
 
@@ -282,7 +289,16 @@ async function main(): Promise<void> {
     const actualType = vm.runInNewContext(branchScript, { agentRow: agent, model_overridden: modelOverridden, isVirtualAgent: false,
       modelPresetConfig: model, modelIdData: null, body, resolveLinkedModelRuntime: core.resolveLinkedModelRuntime,
       LlmQuotePreparationError: core.LlmQuotePreparationError });
-    check(`actual route model_overridden=${modelOverridden}`, actualType, modelOverridden ? { type: 2 } : { type: 2, profile: expectedProfile });
+    check(`actual route model_overridden=${modelOverridden}`, actualType, { type: 2 });
+  }
+  const policyStart = routeSource.indexOf("    trustedTextOnly = isStoryboardTextOnlyAgent(agentId, agentRow);");
+  const policyEnd = routeSource.indexOf("    const lastUserInput =", policyStart);
+  assert.ok(policyStart > routeSource.indexOf(linkedBranch) && policyEnd > policyStart);
+  const policyBranch = routeSource.slice(policyStart, policyEnd);
+  for (const [label, row, isOfficial] of [["saved", agent, true], ["wrong source", { ...agent, source: "other" }, false], ["wrong row", { ...agent, id: "other" }, false]] as const) {
+    const resolved = vm.runInNewContext(`let agentEnableWebSearch=true, agentDeepThinkingType=1, trustedTextOnly; ${policyBranch}; [trustedTextOnly,agentEnableWebSearch,agentDeepThinkingType];`,
+      { agentId: agent.id, agentRow: row, isStoryboardTextOnlyAgent: core.isStoryboardTextOnlyAgent });
+    check(`actual override branch enforces server identity: ${label}`, resolved, isOfficial ? [true, false, 0] : [false, true, 1]);
   }
   const searchStart = routeSource.indexOf("    const semanticWebSearchRequested =");
   const searchEnd = routeSource.indexOf("    let billingModelRow =", searchStart);
@@ -290,15 +306,15 @@ async function main(): Promise<void> {
   const searchBranch = routeSource.slice(searchStart, searchEnd);
   for (const [label, profile, trustedTextOnly, expected] of [["trusted B6", expectedProfile, false, false], ["trusted B8", b8Profile, false, false], ["trusted ultra", undefined, true, false], ["ordinary chat", undefined, false, true]] as const) {
     const actual = vm.runInNewContext(ts.transpileModule(`let agentEnableWebSearch=false; ${searchBranch}; agentEnableWebSearch;`, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
-      { lastUserInput: { content: storySearchText }, messageText: (value: string) => value, anthropic_thinking_profile: profile, trustedTextOnly,
+      { authorizedCoverWorkflowPrompt: undefined, lastUserInput: { content: storySearchText }, messageText: (value: string) => value, anthropic_thinking_profile: profile, trustedTextOnly,
         shouldAutoEnableRuntimeWebSearch: core.shouldAutoEnableRuntimeWebSearch });
     check(`actual route search branch ${label}`, actual, expected);
   }
   check("no provider or database effects", effects, { database: 0, provider: 0 });
   console.log(JSON.stringify({ passed: true, assertions: checks.length, promptTrimSha256: STORYBOARD_HIGH_ENERGY_B_V6_PROMPT_SHA256,
     exactAgentId: STORY_DIRECTOR_HIGH_ENERGY_AGENT_ID, exactModelId: STORYBOARD_HIGH_ENERGY_B_V6_MODEL_ID,
-    anthropicThinkingProfile: expectedProfile, modelOverridePolicyApplied: false,
-    quoteAndActualAdaptiveLow: true, nativeThinkingEnabled: true, effects, checks }, null, 2));
+    legacyAdapterProfile: expectedProfile, modelOverridePolicyApplied: false,
+    quoteAndActualAdaptiveLow: false, nativeThinkingEnabled: true, effects, checks }, null, 2));
 }
 
 main().catch((error) => {

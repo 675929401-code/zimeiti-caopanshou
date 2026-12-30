@@ -74,7 +74,7 @@ export default function AgentSearchToolbar({
       </div>
       <p id="admin-agent-search-summary" role="status" aria-live="polite" className="mt-2 text-xs text-[var(--muted-foreground)]">
         显示 {matchedCount} / {scopeCount} 个{categoryName ? `（当前分类：${categoryName}；全部 ${totalCount} 个）` : "智能体"}
-        {isSearching ? "；搜索期间暂停拖拽排序，清空搜索后恢复。" : "。"}
+        {isSearching ? "。可跨搜索结果多选。" : "。"}
       </p>
       {showAvatarScopeHint && isSearching && <p className="mt-1 text-xs text-[var(--muted-foreground)]">批量头像仍按全列表中符合条件的智能体执行，不受搜索影响。</p>}
     </section>

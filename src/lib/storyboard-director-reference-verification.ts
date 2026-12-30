@@ -25,7 +25,7 @@ export function collectStoryboardDirectorReferenceBindings(
   const confirmations = intake.confirmedAssets;
   const inputFields: Array<keyof StoryboardDirectorInput> = [
     "schema_version", "segmented_script", "director_mode", "animation_style", "aspect_ratio", "target_duration_seconds",
-    "special_notes", "visual_asset_mode", "video_model_profile", "owner_gender", "dog_breed",
+    "special_notes", "visual_asset_mode", "video_model_profile", "owner_gender", "dog_breed", "cat_breed",
   ];
   if (inputFields.some(key => savedInput[key] !== expectedInput[key])) {
     throw new Error("续写卡与原三视图项目的接收信息不一致，请使用原项目复制的完整续写卡。");

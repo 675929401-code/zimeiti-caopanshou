@@ -41,6 +41,7 @@ import type {
 import { STORYBOARD_PROMPT_DRAFT_SCHEMA, parseLegacyStoryboardDraftImport } from "@/lib/storyboard-legacy-prompt-draft";
 import { StoryboardVisualAssetPlanSchema } from "@/lib/storyboard-workbench";
 import type { StoryboardPerformancePlan } from "./storyboard-director-performance";
+import { numberedStoryboardHighlights } from "./high-energy-shot-review";
 import { parseStoryboardPromptDraftImport } from "./storyboard-prompt-draft";
 import { parseAgentStoryboardPromptDraftImport } from "./agent-storyboard-prompt-draft";
 import { parsePlainPromptDraftImport, readStoryboardDraftSettings } from "./storyboard-plain-prompt-draft";
@@ -167,6 +168,22 @@ function mapVisualAssetPlan(value: StoryboardDirectorPackage["visual_asset_plan"
   };
 }
 
+// Validated older text drafts always carried a four-panel placeholder.
+// Only correct a conclusive five-panel layout in the receiving plan. Never
+// edit the signed source, prompts, timing, media bindings or production contracts.
+function withDraftPanelLayout(plan: StoryboardCanvasImportPlan): StoryboardCanvasImportPlan {
+  return {
+    ...plan,
+    segments: plan.segments.map(segment => {
+      const text = segment.imagePrompt;
+      if (segment.panelCount !== 4 || numberedStoryboardHighlights(text).join(",") !== "1,2,3,4,5"
+        || !/(?:2\s*[×x]\s*2|上方四格)/iu.test(text)
+        || !/(?:底部|下方|底排|第\s*[五5]\s*格|图\s*5)[^。\n]{0,20}(?:全宽|通宽|通栏|横跨|横贯)/u.test(text)) return segment;
+      return { ...segment, panelCount: 5, layout: "four_plus_panorama" };
+    }),
+  };
+}
+
 /**
  * Converts only the stable machine package into a canvas plan. Object property order,
  * Markdown headings and code-fence order are deliberately irrelevant here.
@@ -194,25 +211,25 @@ export function parseStoryboardCanvasImport(
     const { ratio, duration } = readStoryboardDraftSettings(value.machine_payload.original_text);
     const aspectRatio = ratio === "9:16" ? ratio : "16:9";
     const warning = manualDraft.legacyDraftWarning?.replace("10秒时长", duration + "秒时长");
-    return {
+    return withDraftPanelLayout({
       ...manualDraft,
       legacyDraftWarning: warning,
       originalInput: { ...manualDraft.originalInput, target_duration_seconds: duration, aspect_ratio: aspectRatio,
         special_notes: manualDraft.originalInput.special_notes.replace("10秒时长", duration + "秒时长") },
       settings: { ...manualDraft.settings, targetDurationSeconds: duration, aspectRatio },
-    };
+    });
   }
   const plainDraft = parsePlainPromptDraftImport(value);
   if (plainDraft) {
     if (options.requiredContractVersion !== undefined || options.requirePerformancePlan === true) return null;
     if (options.expectedInput && JSON.stringify(normalizeStoryboardDirectorInput(options.expectedInput)) !== JSON.stringify(normalizeStoryboardDirectorInput(plainDraft.originalInput))) return null;
-    return plainDraft;
+    return withDraftPanelLayout(plainDraft);
   }
   const promptDraft = parseStoryboardPromptDraftImport(value);
   if (promptDraft) {
     if (options.requiredContractVersion !== undefined || options.requirePerformancePlan === true) return null;
     if (options.expectedInput && JSON.stringify(normalizeStoryboardDirectorInput(options.expectedInput)) !== JSON.stringify(normalizeStoryboardDirectorInput(promptDraft.originalInput))) return null;
-    return promptDraft;
+    return withDraftPanelLayout(promptDraft);
   }
   const draft = parseLegacyStoryboardDraftImport(value);
   if (draft) {
@@ -220,7 +237,7 @@ export function parseStoryboardCanvasImport(
     if (options.requiredContractVersion !== undefined || options.requirePerformancePlan === true) return null;
     if (options.expectedInput && JSON.stringify(normalizeStoryboardDirectorInput(options.expectedInput))
       !== JSON.stringify(normalizeStoryboardDirectorInput(draft.originalInput))) return null;
-    return draft;
+    return withDraftPanelLayout(draft);
   }
   if (!isRecord(value)
     || value.source !== "stable_json"

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 
 const require = createRequire(import.meta.url);
@@ -14,12 +14,8 @@ const packagePath = name => {
 };
 const { build } = require(packagePath('esbuild'));
 const ffmpeg = require(packagePath('ffmpeg-static'));
-const output = path.resolve('.codex-evidence/media-history-native-preview-20260916');
-fs.mkdirSync(output, { recursive: true });
-const videoFile = path.join(output, 'fixture.mp4');
-const generation = spawnSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=10', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', videoFile], { encoding: 'utf8' });
-assert.equal(generation.status, 0, generation.stderr);
-const video = fs.readFileSync(videoFile);
+const video = execFileSync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10",
+  "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1"], { windowsHide: true });
 const bundle = await build({
   stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client';
     import {MediaHistoryVideoPreview} from './src/components/media-history-video-preview';
@@ -29,7 +25,7 @@ const bundle = await build({
     resolveDir: root, loader: 'tsx' },
   bundle: true, write: false, platform: 'browser', format: 'iife', define: { 'process.env.NODE_ENV': '"production"' },
 });
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, channel: process.platform === "win32" ? "msedge" : undefined });
 const origin = 'http://media-preview.test';
 const requests = [], errors = [];
 let ticketCount = 0;
@@ -66,7 +62,6 @@ try {
   assert.equal(ticketCount, 1);
   assert.equal(await page.locator('video').getAttribute('preload'), 'metadata');
   assert.equal(await page.locator('video').getAttribute('autoplay'), null);
-  await page.screenshot({ path: path.join(output, 'decoded-first-frame.png') });
   await page.locator('video').dispatchEvent('error');
   await page.getByRole('button', { name: '预览暂不可用，点击重试' }).click();
   await page.waitForFunction(() => document.querySelector('video')?.readyState >= 2);
@@ -97,6 +92,5 @@ try {
   assert.ok(requests.every(value => !value.hasAccountTokenInUrl));
   assert.deepEqual(errors, []);
   const report = { ok: true, mode: 'actual source bundled into isolated browser; every HTTP response is a fixture', checks: ['native decoded frame before play', 'metadata preload', 'no autoplay', 'Range media requests', 'no whole-file blob fetch', 'account token remains in ticket request header', 'retry refreshes ticket', 'download-scoped URL', 'invalid path/login rejected before request'], requests, pageErrors: errors, supplierRequests: 0, databaseWrites: 0, productBuilds: 0 };
-  fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 } finally { await browser.close(); }

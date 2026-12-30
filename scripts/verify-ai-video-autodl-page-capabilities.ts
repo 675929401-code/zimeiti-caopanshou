@@ -10,10 +10,10 @@ import {
 import {
   AUTODL_HOSTED_H3_WORKFLOWS,
   buildAutoDLHostedH3VideoRecord,
+  RETIRED_AUTODL_HOSTED_H3_WORKFLOWS,
 } from "../src/lib/autodl-hosted-h3-workflow-catalog";
 
-function publicCapabilitySource(index: number) {
-  const spec = AUTODL_HOSTED_H3_WORKFLOWS[index]!;
+function publicCapabilitySource(spec: typeof AUTODL_HOSTED_H3_WORKFLOWS[number]) {
   const record = buildAutoDLHostedH3VideoRecord(spec);
   const config = record.api_protocol_config;
   return {
@@ -143,8 +143,14 @@ const expected = [
   { mode: "multi_image_audio", prompt: true, first: false, last: false, images: true, minImages: 0, maxImages: 9, audio: true, minAudio: 0, maxAudio: 3 },
 ] as const;
 
+const specs = [...AUTODL_HOSTED_H3_WORKFLOWS, ...RETIRED_AUTODL_HOSTED_H3_WORKFLOWS];
+assert.deepEqual(AUTODL_HOSTED_H3_WORKFLOWS.map(spec => spec.modelId.split("hosted-")[1]).sort(), ["image-audio-v2", "lightx2v-v5", "text"]);
+const variants = ["lightx2v-v5", "text", "first-last", "lightx2v-v5-15s", "image-audio", "image-audio-v2", "image-audio-v2-15s"];
+assert.equal(specs.length, expected.length);
 for (const [index, expectation] of expected.entries()) {
-  const source = publicCapabilitySource(index);
+  const spec = specs.find(item => item.modelId === "minimax-h3-autodl-hosted-" + variants[index]);
+  assert.ok(spec);
+  const source = publicCapabilitySource(spec);
   const controls = getAiVideoPageInputCapabilities(source);
   assert.equal(controls.mode, expectation.mode, `${source.id}: mode`);
   assert.equal(controls.supportsPrompt, expectation.prompt, `${source.id}: prompt`);
@@ -167,9 +173,9 @@ console.log(JSON.stringify({
   paid_requests: 0,
   capability_contracts_checked: 5,
   workflows_checked: expected.length,
-  defaults: AUTODL_HOSTED_H3_WORKFLOWS.map((spec, index) => ({
+  defaults: AUTODL_HOSTED_H3_WORKFLOWS.map(spec => ({
     workflow: spec.workflowId,
-    resolution: getAiVideoPageDefaultResolution(publicCapabilitySource(index)),
-    inputMode: getAiVideoPageInputCapabilities(publicCapabilitySource(index)).mode,
+    resolution: getAiVideoPageDefaultResolution(publicCapabilitySource(spec)),
+    inputMode: getAiVideoPageInputCapabilities(publicCapabilitySource(spec)).mode,
   })),
 }, null, 2));

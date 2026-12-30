@@ -133,7 +133,7 @@ export async function PUT(request: NextRequest) {
       if (linkedAgentsError) return NextResponse.json({ error: "读取分类智能体失败" }, { status: 500 });
       if ((linkedAgents || []).length > 0) {
         return NextResponse.json({
-          error: "分类改名会批量修改智能体配置；在多行 revision 原子 CAS 就绪前已阻止该操作。",
+          error: "该原始分类仍有关联的智能体（含回收站）。如需修改前台栏目名称，请使用广场分组与排序。",
           code: "AGENT_BATCH_CAS_TRANSACTION_REQUIRED",
           affected_agents: linkedAgents?.length || 0,
         }, { status: 409 });
@@ -230,8 +230,7 @@ export async function DELETE(request: NextRequest) {
     const { data: agentsToMove, error: agentsToMoveError } = await client
       .from("agents")
       .select("id")
-      .eq("category", cat.name)
-      .is("deleted_at", null);
+      .eq("category", cat.name);
     if (agentsToMoveError) {
       return NextResponse.json({ error: `读取分类智能体失败: ${agentsToMoveError.message}` }, { status: 500 });
     }
@@ -239,7 +238,7 @@ export async function DELETE(request: NextRequest) {
 
     if (movedAgentIds.length > 0) {
       return NextResponse.json({
-        error: "删除非空分类会批量修改智能体配置；在多行 revision 原子 CAS 就绪前已阻止该操作。",
+        error: "该原始分类仍有关联的智能体（含回收站），请先处理关联后再删除。调整广场展示请使用广场分组与排序。",
         code: "AGENT_BATCH_CAS_TRANSACTION_REQUIRED",
         affected_agents: movedAgentIds.length,
       }, { status: 409 });

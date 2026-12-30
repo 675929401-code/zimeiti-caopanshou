@@ -9,11 +9,14 @@ import { resolveStoryboardVideoSameKeyRetryAttempt } from '../src/lib/storyboard
 import { resolveAiVideoInputAspectRatio } from '../src/lib/ai-video-page-capabilities.ts';
 import { storyboardVideoModelSelectionIssue } from '../src/lib/storyboard-video-model-selection.ts';
 import { resolveVideoTokenBillingConsent, videoChargeInMinorUnits } from '../src/lib/video-model-capabilities.ts';
+import { storyboardClipTiming } from '../src/lib/storyboard-clip-timing.ts';
+import { hasVideoAcceptance, channelPauseMessage, confirmedVideoCharge } from '../src/lib/storyboard-video-batch.ts';
 import * as workspace from '../src/lib/storyboard-workspace-access.ts';
 
 export function storyboardSubmitGlobals(env) {
   return {
-    ...env, ...workspace, resolveStoryboardExecutionMode, resolveStoryboardAutomaticVideoInputs,
+    ...env, ...workspace, storyboardClipTiming, hasVideoAcceptance, channelPauseMessage, confirmedVideoCharge,
+    channelPausesRef: { current: new Map() }, updateVideoChannel() {}, resolveStoryboardExecutionMode, resolveStoryboardAutomaticVideoInputs,
     compileStoryboardDirectorVideoPrompt, storyboardVideoPromptViolation, needsStoryboardBoardExport,
     resolveStoryboardVideoSameKeyRetryAttempt, resolveAiVideoInputAspectRatio,
     storyboardAutomaticVideoProductionFingerprint, storyboardVideoModelSelectionIssue,

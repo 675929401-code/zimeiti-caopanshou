@@ -158,6 +158,9 @@ async function main() {
       [{ status: "queued", progress: 0 }, "queued", undefined],
       [{ status: "running", progress: 35 }, "processing", undefined],
       [{ status: "expired" }, "failed", undefined],
+      [{ status: "rejected" }, "failed", undefined],
+      [{ status: " TIMED_OUT " }, "failed", undefined],
+      [{ status: "video_generation_failed" }, "failed", undefined],
       [{ status: "cancelled" }, "failed", "cancelled"],
       [{ status: "canceled" }, "failed", "cancelled"],
       [{ status: "failed", error: { code: "INVALID_MEDIA", message: "Offline media rejected" } }, "failed", undefined],
@@ -180,7 +183,17 @@ async function main() {
         checks.push(`${model_name}:native-success-content-and-provider-usage-${checks.length}`);
       }
     }
+    for (const model_name of ["seedance-2.0", "seedance-2.5"]) {
+      reply = { id: "original-task", status: "rejected", error: { message: "invalid media" } };
+      const declined = await submit({ ...native, duration: 10 }, { ...config, model_name, api_endpoint: "https://gaorui.cc/v1", api_protocol_config: { protocol_family: "seedance_native_content" } });
+      assert.equal(declined.result.status, "failed");
+      assert.equal(declined.result.taskId, "original-task");
+      checks.push(model_name + ":immediate-decline-retains-id");
+    }
     httpStatus = 404; reply = {};
+    assert.equal((await pollVideoTask(config, "original-task")).status, "processing");
+    checks.push("proxy-404-retains-paid-order");
+    reply = { error: { code: "task_not_exist" } };
     assert.equal((await pollVideoTask(config, "original-task")).status, "failed");
     checks.push("query-404-terminal");
     httpStatus = 503; reply = { message: "Offline unavailable" };

@@ -28,8 +28,9 @@ export function ModelStar({ favorites, id, name }: { favorites: Favorites; id: s
   return <span className="model-star-slot">
     <button type="button" data-model-star={id} aria-label={label + "：" + name} aria-pressed={active}
       title={label + " · " + name} onClick={event => {
-        // Removing a row from a filtered list must not strand keyboard focus.
-        if (favorites.only && active && event.detail === 0) {
+        // The last storyboard favorite restores all rows. Its star stays mounted, while the filter goes away.
+        if (favorites.only && active && event.detail === 0
+          && !(favorites.count === 1 && event.currentTarget.closest(".sbw-model-section"))) {
           event.currentTarget.closest(".sbw-model-section, [data-video-model-list]")
             ?.querySelector<HTMLButtonElement>("[data-model-favorites]")?.focus({ preventScroll: true });
         }
@@ -40,13 +41,14 @@ export function ModelStar({ favorites, id, name }: { favorites: Favorites; id: s
   </span>;
 }
 
-export function ModelFavoriteFilter({ favorites }: { favorites: Favorites }) {
+export function ModelFavoriteFilter({ favorites, scope }: { favorites: Favorites; scope?: "生图" | "视频" }) {
+  if (scope && !favorites.count) return <small className="sbi-star-hint">点星标收藏{scope}模型</small>;
   return <button type="button" data-model-favorites="" aria-pressed={favorites.only}
-    aria-label={"只看收藏，已收藏 " + favorites.count + " 个模型"}
+    aria-label={"只看收藏，已收藏 " + favorites.count + " 个" + (scope || "") + "模型"}
     title={favorites.only ? "显示全部模型" : "只看收藏的模型"}
     onClick={() => favorites.setOnly(!favorites.only)}>
     <Star size={13} strokeWidth={1.8} aria-hidden="true" fill={favorites.only ? "currentColor" : "none"}/>
-    只看收藏{favorites.count > 0 && <b>{favorites.count}</b>}
+    {scope ? scope + "收藏" : "只看收藏"}{favorites.count > 0 && <b>{favorites.count}</b>}
   </button>;
 }
 

@@ -33,6 +33,8 @@ function load(file) {
       if (name.startsWith("node:")) return nativeRequire(name);
       if ([
         "./video-provider-request-audit",
+        "./video-secure-skill-wan3-dashscope",
+        "./video-secure-skill-h3-reference",
         "./video-autodl-comfyui-workflow",
         "./video-doubao-seedance-relay",
         "./video-seedance-relay",
