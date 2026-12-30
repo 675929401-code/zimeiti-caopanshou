@@ -1,0 +1,99 @@
+/* Only the desktop gallery. Use the existing theme and the actual content width,
+   including when the history pane or the application menu is open. */
+.app-shell[data-square=gallery] .sq-title-group {
+  display:flex; align-items:center; gap:8px 14px; flex-wrap:wrap; min-width:0; margin-right:auto;
+}
+.app-shell[data-square=gallery] .sq-heading .sq-pet {
+  display:inline-flex; align-items:center; gap:6px; padding:5px 12px;
+  min-height:32px; font-size:14px; font-weight:550; line-height:20px;
+  max-width:100%;overflow-wrap:anywhere;border-radius:18px; color:var(--sq-blue); background:var(--sq-hover);
+  border:1px solid color-mix(in srgb,var(--sq-blue) 17%,transparent);
+}
+.app-shell[data-square=gallery] .sq-heading .sq-pet:hover {border-color:var(--sq-blue)}
+.app-shell[data-square=gallery] .sq-heading .sq-pet[aria-pressed=true] {
+  border-color:var(--sq-blue); box-shadow:inset 0 0 0 1px var(--sq-blue);font-weight:650;
+}
+.app-shell[data-square=gallery] .sq-toolbar .sq-categories {
+  flex-wrap:wrap; overflow:visible; gap:0 clamp(16px,1.8cqw,38px);
+}
+.app-shell[data-square=gallery] .sq-filters,
+.app-shell[data-square=gallery] .sq-filters :is(.sq-groups,.sq-links,label,button) {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px;
+}
+.app-shell[data-square=gallery] .sq-filters {
+  padding:12px 0 2px; gap:8px 20px; color:var(--sq-dim);font-size:14px;line-height:1.5;
+}
+.app-shell[data-square=gallery] .sq-filters button {
+  color:inherit; cursor:pointer; padding:6px 13px; border-radius:8px; min-height:34px;
+}
+.app-shell[data-square=gallery] .sq-filters button:hover {color:var(--sq-blue);background:var(--sq-hover)}
+.app-shell[data-square=gallery] .sq-filters button[aria-pressed=true] {
+  font-weight:650; background:var(--sq-hover); color:var(--sq-blue);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sq-blue) 22%,transparent);
+}
+.app-shell[data-square=gallery] .sq-filters :is(button,select):focus-visible {
+  outline:2px solid var(--sq-blue);outline-offset:1px;
+}
+.app-shell[data-square=gallery] .sq-filters label {gap:10px}
+.app-shell[data-square=gallery] .sq-filters select {
+  font:inherit;color:var(--sq-ink);background:var(--sq-surface);padding:6px 10px;min-width:165px;
+  border:1px solid var(--sq-line);border-radius:8px;cursor:pointer;
+}
+.app-shell[data-square=gallery] .sq-links {margin-left:auto}
+.app-shell[data-square=gallery] .sq-links button {padding:5px 6px;gap:4px;color:var(--sq-blue);font-size:13px}
+.app-shell[data-square=gallery] .sq-filters span {font-size:13px}
+@container square (max-width:980px) {
+  .app-shell[data-square=gallery] .sq-toolbar .sq-categories {column-gap:clamp(13px,2.6cqw,26px)}
+  .app-shell[data-square=gallery] .sq-categories button {font-size:14px;padding-block:8px}
+  .app-shell[data-square=gallery] .sq-categories:has(button:nth-child(9))::before {
+    content:"";flex-basis:100%;height:0;order:1;
+  }
+  .app-shell[data-square=gallery] .sq-categories:has(button:nth-child(9)) button:not([data-agent-category=all],[data-agent-category=favorites]) {order:2}
+}
+@container square (max-width:640px) {
+  .app-shell[data-square=gallery] .sq-heading {flex-wrap:wrap}
+  .app-shell[data-square=gallery] .sq-title-group {gap:9px}
+  .app-shell[data-square=gallery] .sq-filters button {padding-inline:8px}
+  .app-shell[data-square=gallery] .sq-filters .sq-links {margin-left:0}
+}
+
+/* The compact catalog uses the same published layout as the desktop gallery. */
+.marketplace-shell .sq-compact-catalog .phone-catalog-tabs,
+.marketplace-shell .sq-compact-catalog .sq-compact-groups {
+  display:flex; align-items:center; gap:5px; min-width:0; max-width:100%;
+  overflow-x:auto; overscroll-behavior-inline:contain; scrollbar-width:none;
+}
+.marketplace-shell .sq-compact-catalog .phone-catalog-tabs button {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  flex:1 0 auto; min-height:42px; padding:0 5px; white-space:nowrap; font-size:15px; font-weight:600;
+}
+.marketplace-shell .sq-compact-catalog .phone-catalog-category {display:block;min-width:0}
+.marketplace-shell .sq-compact-catalog .sq-compact-groups {grid-column:1/-1;padding:1px 0 3px;gap:7px}
+.sq-compact-groups button {
+  flex:none; white-space:nowrap; padding:6px 12px; min-height:35px; font-size:14px;
+  color:var(--muted-foreground); border-radius:10px; border:1px solid var(--border); background:var(--card);
+}
+.sq-compact-groups button[aria-pressed=true] {
+  color:var(--primary);border-color:color-mix(in srgb,var(--primary) 36%,var(--border));
+  background:color-mix(in srgb,var(--primary) 8%,var(--card));
+}
+@media (min-width:641px) {
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-category-bar:has(.sq-compact-catalog) {height:auto!important}
+  html[data-theme][data-mode] .marketplace-shell[data-marketplace-layout] .marketplace-category-inner.sq-compact-catalog {
+    height:auto!important;display:grid!important;grid-template-columns:minmax(0,1fr) minmax(125px,auto);
+    grid-template-areas:"tabs tabs" "search category";gap:8px!important;padding:6px 18px 12px!important;
+  }
+  .sq-compact-catalog .phone-catalog-tabs{grid-area:tabs}
+  .sq-compact-catalog .phone-catalog-category{grid-area:category;max-width:230px;border:1px solid var(--border);border-radius:10px;padding:8px;background:var(--card)}
+  .sq-compact-catalog .marketplace-search{grid-area:search;width:100%!important}
+  .sq-compact-catalog .marketplace-category-divider{display:none!important}
+}
+
+/* The regular card remains in place, with its standard activation and favorite controls. */
+.app-shell[data-square=gallery] .marketplace-agent-grid > [data-agent-card-id][data-flow-related] {
+  outline:2px solid color-mix(in srgb,var(--sq-blue) 75%,var(--sq-surface));
+  outline-offset:1px;
+}
+@media (forced-colors:active) {
+  .app-shell[data-square=gallery] .marketplace-agent-grid > [data-flow-related] {outline-color:Highlight}
+}

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 
 import {
   deriveStoryboardSubmittedAt,
@@ -8,6 +9,26 @@ import {
 } from "../src/lib/storyboard-project-contract";
 
 const fixtureNow = Date.parse("2026-09-15T08:00:00.000Z");
+const submissionSource = readFileSync("src/components/storyboard-workbench.tsx", "utf8")
+  .match(/const updatedAt = Date\.now\(\);\s*const submittedAt = recovering[^;]+;\s*const lastSubmittedAt = recovering[^;]+;/u)?.[0];
+assert.ok(submissionSource);
+function storyboardImageSubmissionTimes(recovering: boolean, imageSubmittedAt: number | undefined,
+  lastSubmittedAt: number | undefined, now: number) {
+  return runInNewContext(submissionSource + "\n({ submittedAt, lastSubmittedAt, updatedAt })", {
+    card: { imageSubmittedAt }, runRef: { current: { lastSubmittedAt } }, recovering, Date: { now: () => now },
+  });
+}
+const initial = storyboardImageSubmissionTimes(false, undefined, undefined, fixtureNow);
+assert.equal(initial.submittedAt, fixtureNow);
+assert.equal(initial.lastSubmittedAt, fixtureNow);
+const newerSubmission = fixtureNow + 5000;
+for (const delay of [30_000, 90_000, 240_000]) {
+  const restored = storyboardImageSubmissionTimes(true, initial.submittedAt, newerSubmission, fixtureNow + delay);
+  assert.equal(restored.submittedAt, fixtureNow, "重取已有结果不能重算等待时间");
+  assert.equal(restored.lastSubmittedAt, newerSubmission, "恢复不能挤掉随后提交的项目时间");
+  assert.equal(restored.updatedAt, fixtureNow + delay);
+}
+assert.equal(storyboardImageSubmissionTimes(true, undefined, undefined, fixtureNow).submittedAt, undefined);
 assert.equal(deriveStoryboardSubmittedAt({
   lastSubmittedAt: fixtureNow - 1_000,
   cards: [{ imageSubmittedAt: fixtureNow - 3_000, videoStartedAt: fixtureNow - 2_000 }],
@@ -70,6 +91,12 @@ assert.match(api, /projects\.slice\(offset, offset \+ 50\)/u, "提交时间排�
 assert.match(api, /throw Error\("PROJECT_LIST_LIMIT"\)/u, "无法完整排序时必须失败关闭");
 assert.match(contract, /rightTime - leftTime \|\| right\.id\.localeCompare\(left\.id\)/u, "排序必须有稳定第二键");
 assert.match(workbench, /imageSubmittedAt: submittedAt/u, "生图提交必须记录可靠时间");
+assert.match(workbench, /imageRecoveryReady: recovering,/u, "接收原结果时持续显示交付状态");
+const finalPoll = workbench.slice(workbench.indexOf("const inspectionStarts ="), workbench.indexOf("void inspectActiveImages();"));
+assert.match(finalPoll, /await inspectStoryboardImageAttempt[\s\S]+status.state === "rejected"[\s\S]+if \(lastCheck\)/u,
+  "满 15 分钟先查原任务，处理完可恢复或退回的结果才暂停");
+assert.doesNotMatch(finalPoll.split("await inspectStoryboardImageAttempt")[0], /if \(lastCheck\)/u);
+assert.match(finalPoll, /providerEvidence\?\.transportState === "transport_error"/u);
 assert.match(workbench, /videoStartedAt: submittedAt/u, "视频提交必须记录可靠时间");
 assert.match(workbench, /lastSubmittedAt: submittedAt/u, "项目快照必须记录最近一次提交时间");
 assert.match(workbench, /最近提交[\s\S]*?最近保存/u, "账号工程列表必须分别展示提交时间和保存时间");

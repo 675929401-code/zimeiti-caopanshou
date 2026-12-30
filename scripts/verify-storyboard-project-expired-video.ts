@@ -1,3 +1,4 @@
+import * as singleFramePrompt from "../src/lib/storyboard-single-frame-video-prompt";
 import * as historyExport from "../src/lib/storyboard-history-export";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -120,6 +121,7 @@ function loadRoute(task: VideoTaskFixture) {
       deriveStoryboardSubmittedAt: () => "2026-10-09T01:00:00.000Z",
       sortStoryboardProjectsBySubmission: (projects: unknown[]) => projects,
     };
+    if (name === "@/lib/storyboard-single-frame-video-prompt") return singleFramePrompt;
     if (name === "@/lib/storyboard-video-archive-policy") return archivePolicy;
     if (name === "@/lib/storyboard-project-video-state") return { ...videoState, shouldRetainStoryboardProject: () => true };
     if (name === "@/lib/storyboard-local-persistence") return { createStoryboardPersistenceSnapshot };

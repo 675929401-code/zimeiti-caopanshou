@@ -54,8 +54,14 @@ async function scenario(mode: "image-model" | "hybrid-always" | "hybrid-auto" | 
   const trap = (name: string) => () => { forbidden.push(name); throw new Error(`forbidden: ${name}`); };
   const streamingRef = { current: state.streamingConvIds };
   const context = vm.createContext({
-    state, console: { log() {}, warn() {}, error() {} }, Date,
+    state, console: { log() {}, warn() {}, error() {} }, Date, removing: { current: new Set<string>() },
     streamingConvIdsRef: streamingRef, pendingSendConversationIdsRef: { current: pending },
+    messageLoadGenerationRef: { current: new Map<string, number>() }, authRef: { current: state.auth },
+    saveRecoveredReply: (token: unknown, id: string, status: unknown) => {
+      assert.equal(token, state.auth.token);
+      assert.equal(id, state.conversations[0].id);
+      assert.equal(status, null, "only clearing an old recovery marker is allowed");
+    },
     clientPerformanceNow: () => 1, tryAcquireConversationSend, releaseConversationSend,
     chatBranchContext, persistedChatMessageId, getHybridImageConfig, isImageGenerationModelName, shouldTriggerHybridImage,
     officialStoryboardDirectorIdentity: () => undefined, canSelectPublicChatModel: () => false,

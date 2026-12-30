@@ -70,15 +70,18 @@ function visit(node) {
 }
 visit(source);
 const script = ts.transpile(handlers.join("\n"), { target: ts.ScriptTarget.ES2022 });
-for (const outcome of ["success", "wrong-id", "wrong-hash", "unpublished", "missing-receipt", "failed-refresh", "lost-response"]) {
+for (const outcome of ["success", "wrong-id", "wrong-hash", "unpublished", "missing-receipt", "failed-refresh", "lost-response", "stale-catalog"]) {
   const row = { id: "fixture", release_version: 5, snapshot_sha256: "a".repeat(64), is_current: true, status: "published" };
   let posted = 0, published = 0, error = "", notice = "";
+  const updates = [];
   const context = vm.createContext({
     mutationPending: { current: false }, readSequence: { current: 0 }, token: "fixture", busy: "", label: "模型资源池",
     endpoint: "/fixture", preview: { previewSha256: "b".repeat(64),
       candidate: { releaseId: row.id, releaseVersion: 5, snapshotSha256: row.snapshot_sha256 } },
     window: { confirm: () => true }, setError: text => { error = text; }, setNotice: text => { notice = text; },
-    setOverview() {}, setBusy() {}, setPreview() {}, onPublished() { published++; },
+    setOverview() {}, setBusy() {}, setPreview() {},
+    notifyWorkspaceUpdate(domain) { updates.push(domain); },
+    onPublished(id) { assert.equal(id, row.id); published++; return outcome !== "stale-catalog"; },
     fetch: async (url, init) => {
       assert.equal(url, "/fixture");
       if (init.method === "POST") {
@@ -96,7 +99,10 @@ for (const outcome of ["success", "wrong-id", "wrong-hash", "unpublished", "miss
   vm.runInContext(script, context);
   await Promise.all([context.mutate("publish", row), context.mutate("publish", row)]);
   assert.equal(posted, 1);
-  assert.equal(published, Number(outcome === "success"), outcome);
+  const confirmed = outcome === "success" || outcome === "stale-catalog";
+  assert.deepEqual(updates, confirmed ? ["models"] : [], outcome);
+  assert.equal(published, Number(confirmed), outcome);
+  if (outcome === "stale-catalog") assert.match(error, /已发布.*勿重复发布/);
   assert.equal(Boolean(error), outcome !== "success", outcome);
   assert.equal(Boolean(notice), outcome === "success", outcome);
 }

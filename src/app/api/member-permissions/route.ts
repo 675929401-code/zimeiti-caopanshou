@@ -1,3 +1,4 @@
+import { memberDirectoryResponse } from "@/lib/server/member-directory-response";
 import { NextRequest, NextResponse } from "next/server";
 
 import { authorizeToken, getTokenFromHeaders } from "@/lib/auth";
@@ -30,8 +31,6 @@ export async function GET(request: NextRequest) {
       { status: 403 },
     );
   }
-  return NextResponse.json({ permission: snapshot }, {
-    headers: { "Cache-Control": "private, no-store, max-age=0" },
-  });
+  return memberDirectoryResponse(request, { permission: snapshot });
 }
 

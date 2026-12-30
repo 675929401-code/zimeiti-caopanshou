@@ -99,7 +99,10 @@ async function main() {
   const workbench = await readFile(path.join(process.cwd(), "src/components/storyboard-workbench.tsx"), "utf8");
   assert.match(workbench, /surface=storyboard-workbench/u);
   assert.match(workbench, /activeVideoModel\.resolutionOptions\.map/u, "resolution dropdown must use selected model options only");
-  assert.match(workbench, /activeVideoDurationOptions\.map/u, "duration dropdown must use selected model options only");
+  assert.match(workbench, /choices=\{activeVideoDurationOptions\}/u);
+  const picker = await readFile(path.join(process.cwd(), "src/components/storyboard-duration-picker.tsx"), "utf8");
+  assert.match(picker, /choices\.map/u, "use selected model options only");
+  assert.match(picker, /!choices\.includes\(value\)/u);
   assert.match(workbench, /supportedImageRatios\(activeImageModel\)/u);
   assert.match(workbench, /supportedVideoRatios\(activeVideoModel\)/u);
   assert.match(workbench, /resolveStoryboardVideoSelection\(model/u);

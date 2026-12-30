@@ -31,7 +31,7 @@ const forbidden = () => { forbiddenCalls++; throw Error("REAL_IO_FORBIDDEN"); };
 class NextRequest extends Request { get nextUrl() { return new URL(this.url); } }
 function make() {
   const module = { exports: {} }, ports = { module, root, assert, createHash, randomUUID, readFileSync, path, vm, sharp, ts, z,
-    NextRequest, Request, Response, Buffer, URL, URLSearchParams, AbortSignal, Error, structuredClone, console, fetch: forbidden };
+    NextRequest, BillingCatalogRequest: class extends Request {}, Request, Response, Buffer, URL, URLSearchParams, AbortSignal, Error, structuredClone, console, fetch: forbidden };
   new Function(...Object.keys(ports), code)(...Object.values(ports));
   return module.exports.make();
 }
@@ -90,7 +90,11 @@ async function confirmPaidParent(marker) {
   assert.equal(analyzed.body.status, "review_ready", JSON.stringify(analyzed.body));
   const parent = current.state.parents[0];
   assert.equal(parent.billing.credits_charged, 2);
-  if (marker === undefined) delete parent.preparation.promptDependencies.materialExplicitConstraintsVersion;
+  if (marker === undefined) {
+    // Reconstruct the complete pre-marker snapshot, including its frozen v1.1 art direction.
+    delete parent.preparation.promptDependencies.materialExplicitConstraintsVersion;
+    parent.preparation.style = structuredClone(material.COVER_CUSTOM_COMPOSITION_STYLE_PROFILE);
+  }
   else parent.preparation.promptDependencies.materialExplicitConstraintsVersion = marker;
   const frozen = JSON.stringify(parent), gatewayCalls = current.state.gatewayCalls, childrenBefore = current.state.children.length;
   const response = await current.confirmRoute.POST(current.request({ operationId: parent.id, clientRequestId: "explicit_rules_confirm_paid_parent",
@@ -114,6 +118,8 @@ checks.push("actual confirmation of an already paid parent without a marker pres
 const currentConfirmation = await confirmPaidParent(version);
 assert.equal(currentConfirmation.status, 200);
 assert.ok(currentConfirmation.child.result.generationInput.prompt.includes(version));
+assert.match(currentConfirmation.child.result.generationInput.prompt, /重新设计机位与前后景/);
+assert.match(currentConfirmation.child.result.generationInput.prompt, /统一各素材的色温与投影/);
 assert.equal(currentConfirmation.child.result.generationPromptVersion, `${legacyConfirmation.child.result.generationPromptVersion}+${version}`);
 assert.equal(Object.hasOwn(currentConfirmation.child.result.generationInput, "materialExplicitConstraintsVersion"), false, "Private marker is not part of the public generation payload");
 checks.push("actual new frozen-marker confirmation enables only the new material image rules and records the same version in private generation metadata");
@@ -130,6 +136,8 @@ checks.push("six illegal/unknown frozen markers fail confirmation before a child
 const jsx = (type, props, key) => ({ type, props: props || {}, key });
 const reviewSource = readFileSync("src/components/cover-plan-review.tsx", "utf8"), reviewModule = { exports: {} };
 const reviewImports = { "react/jsx-runtime": { jsx, jsxs: jsx }, "lucide-react": { Check: "Check", RotateCcw: "RotateCcw", Sparkles: "Sparkles" },
+  react: { useState: value => [value, forbidden], useEffect: forbidden }, "react-dom": { createPortal: forbidden },
+  "@/lib/utils": { copyToClipboard: forbidden }, "@/lib/cover-animation-brief": { coverAnimationBrief: forbidden },
   "@/lib/cover-review-contract": h.load("src/lib/cover-review-contract.ts"), "./cover-workbench.module.css": { default: {} } };
 vm.runInNewContext(ts.transpileModule(reviewSource, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText,
   { module: reviewModule, exports: reviewModule.exports, fetch: forbidden, require(id) { assert.ok(Object.hasOwn(reviewImports, id), `Private/unplanned client import: ${id}`); return reviewImports[id]; } });
@@ -143,7 +151,7 @@ assert.equal(review.coverReviewedMaterialUsage({ imageNumber: 3 }, draft), undef
 assert.equal(review.coverReviewedMaterialUsage(rawAssets[2], { ...draft, materialUsage: [...draft.materialUsage, draft.materialUsage[2]] }), undefined);
 checks.push("left effective usage follows the draft only for a unique exact asset ID and image number; order/name/missing/duplicate bindings never substitute");
 const nodes = tree => !tree ? [] : Array.isArray(tree) ? tree.flatMap(nodes) : typeof tree === "object" ? [tree, ...nodes(tree.props?.children)] : [];
-const props = { analysis: { titleCandidates: [], evidence: [] }, disabled: false, confirmed: false, editableMaterialRoles: true,
+const props = { analysis: { titleCandidates: [], evidence: [] }, editing: true, disabled: false, confirmed: false, editableMaterialRoles: true,
   onChange(value) { draft = value; }, onReset: forbidden, onGenerate: forbidden, canGenerate: false, feeText: "免费编辑", error: "", generating: false };
 const render = overrides => review.CoverPlanReview({ ...props, draft, ...overrides });
 const editor = nodes(render()).find(node => node.type === "select" && node.props["aria-label"] === "方案图3用途");

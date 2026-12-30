@@ -20,6 +20,7 @@ export type VideoModelCapabilitySource = {
   maxDuration?: unknown;
   max_duration?: unknown;
   durationMode?: unknown;
+  variablePerUseDuration?: boolean;
   minDuration?: unknown;
   nativeDurations?: unknown;
   durationStep?: unknown;
@@ -473,7 +474,11 @@ export function getVideoDurationCapabilities(model?: VideoModelCapabilitySource)
   }
   // This is the registered per-use PRODUCT duration, not a claim that the
   // provider's underlying model cannot technically produce other durations.
-  if (getVideoBillingUnit(model) === "per_use" && Number.isFinite(registeredDuration) && registeredDuration > 0
+  const variablePerUse = model.api_protocol_config == null
+    ? model.variablePerUseDuration === true || publicCapabilities.variablePerUseDuration === true
+    : model.protocol_type === "secure_skill_video" && model.model_name === "magi-2-times"
+      && protocolConfig.variable_per_use_duration === true && protocolConfig.capability_contract_verified === true;
+  if (!variablePerUse && getVideoBillingUnit(model) === "per_use" && Number.isFinite(registeredDuration) && registeredDuration > 0
     && providerBillingUnit !== "token" && !digitalHuman && !followsSourceVideo) {
     return { mode: "fixed", minDuration: registeredDuration, maxDuration: registeredDuration,
       defaultDuration: registeredDuration, nativeDurations: [registeredDuration] };
@@ -525,6 +530,21 @@ export function getVideoTargetDurationOptions(model?: VideoModelCapabilitySource
   const step = Number.isFinite(configuredStep) && configuredStep > 0 ? configuredStep : 0.5;
   const count = Math.max(1, Math.floor((capabilities.maxDuration - capabilities.minDuration) / step) + 1);
   return Array.from({ length: count }, (_, index) => Math.round((capabilities.minDuration + index * step) * 10) / 10);
+}
+
+/** Model lists describe the input contract, independently of any draft or quote. */
+export function videoSupportedDurationLabel(model: VideoModelCapabilitySource) {
+  if (requiresSourceVideoDuration(model)) return "随源视频时长";
+  const options = [...new Set(getVideoTargetDurationOptions(model))].sort((a, b) => a - b);
+  if (!options.length) return "时长待确认";
+  const first = options[0];
+  if (options.length === 1) return "固定 " + first + " 秒";
+  if (Number.isInteger(first) && options.every((v, i) => v === first + i)) return first + "–" + options.at(-1) + " 秒";
+  const step = Number((options[1] - first).toFixed(4));
+  if (options.length > 4 && options.every((n, i) => Math.abs(n - first - i * step) < 1e-6)) {
+    return first + "–" + options.at(-1) + " 秒，每 " + step + " 秒一档";
+  }
+  return options.join(" / ") + " 秒";
 }
 
 export function coerceVideoTargetDuration(model: VideoModelCapabilitySource | undefined, value: number) {

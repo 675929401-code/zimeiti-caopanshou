@@ -18,7 +18,7 @@ import { COVER_ORIGINAL_LAYOUT_VERSION, COVER_TEXT_RENDERING_VERSION, coverTextR
 import { coverReferenceTitleStyle } from "@/lib/cover-reference-layout";
 import { coverMaterialsWithUsage } from "@/lib/cover-material-usage";
 import type { CoverGenerationPayload, CoverGenerationTask } from "@/lib/cover-generation-attempt";
-import { resolveCoverMaterialBindings, CoverMaterialCompositionError, COVER_CUSTOM_COMPOSITION_STYLE_PROFILE } from "@/lib/cover-material-composition";
+import { resolveCoverMaterialBindings, CoverMaterialCompositionError, COVER_CUSTOM_COMPOSITION_STYLE_PROFILE, coverCompositionArtDirection } from "@/lib/cover-material-composition";
 import { resolveBenchmarkCoverLayout } from "@/lib/cover-benchmark-layout";
 import { CoverPrepareError, coverMaterialFingerprint, findReusableCoverAnalysis, type CoverPrepareRow } from "./cover-prepare-repository";
 import { CoverStyleStoreError, type CoverStyleRuntime, type CoverWorkflowRelease } from "./cover-style-config";
@@ -202,9 +202,12 @@ export async function buildCoverPreparation(requestUrl: string, userId: string, 
       throw new CoverPrepareError(error.code, error.message, error.status);
     }
   }
-  const style = runtime?.style || (materialBindings.imageMode === "compose" || materials.contentKind === "product"
-    ? CoverStyleDefinitionSchema.parse(COVER_CUSTOM_COMPOSITION_STYLE_PROFILE) : materials.assets.some(asset => asset.role === "style_reference")
-    ? CoverStyleDefinitionSchema.parse(COVER_REFERENCE_STYLE_PROFILE) : resolveCoverStyle(materials.styleKey, materials.styleVersion));
+  const composition = materials.contentKind === "product" ? "product" : materialBindings.imageMode === "compose" ? "reference" : null;
+  const style = runtime?.style || (composition
+    ? CoverStyleDefinitionSchema.parse(route !== "original_layout" && options.workflowVersion === 3
+      ? coverCompositionArtDirection(composition, materials.assets.length > 0) : COVER_CUSTOM_COMPOSITION_STYLE_PROFILE)
+    : materials.assets.some(asset => asset.role === "style_reference")
+      ? CoverStyleDefinitionSchema.parse(COVER_REFERENCE_STYLE_PROFILE) : resolveCoverStyle(materials.styleKey, materials.styleVersion));
   const native = route === "new_visual" && materials.contentKind !== "product" && materials.imageMode !== "compose"
     && (Boolean(runtime) || style.key === "cartoon" || style.key === "funny-cartoon");
   const textRendering = { mode: native ? "native" as const : "overlay" as const, version: COVER_TEXT_RENDERING_VERSION };

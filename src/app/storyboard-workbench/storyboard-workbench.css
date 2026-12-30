@@ -320,6 +320,33 @@ body:has(.sbw-root) {
 .sbw-video-stage.has-result > video { height: 200px; }
 .sbw-error-line { margin: 7px 0 0; border-left: 2px solid var(--error); color: var(--error); padding-left: 7px; font-size: 11px; line-height: 1.45; }
 .sbw-billing-line { margin: 6px 0 0; color: var(--muted-foreground); font-size: 11px; line-height: 1.45; }
+.sbw-root .sbw-shot-card .sbw-video-recovery {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.sbw-root .sbw-shot-card .sbw-video-recovery > span { flex: 1 1 180px; }
+.sbw-root .sbw-shot-card .sbw-video-recovery .sbw-abandon-attempt {
+  min-height: 32px;
+  margin: 0;
+  color: var(--foreground);
+  background: var(--background);
+}
+.sbw-root .sbw-shot-card .sbw-video-recovery button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.sbw-root .sbw-shot-card .sbw-attempt-message {
+  order: 1;
+  grid-column: 1 / -1;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+  background-color: color-mix(in srgb, #e18c22 10%, transparent);
+}
 .sbw-media-actions { gap: 5px; margin-top: 7px; }
 .sbw-media-actions > button:not(.is-command) { width: 32px; flex: 0 0 32px; padding: 0; }
 .sbw-media-actions button.is-command { flex: 1; justify-content: flex-start; }
@@ -872,8 +899,7 @@ body:has(.sbw-root) {
   .sbw-reference-drop span { display: none; }
 }
 
-/* Stable storyboard card geometry. Keep this block last so legacy breakpoints cannot
-   reintroduce two-column desktop layouts or state-dependent card heights. */
+/* Keep three desktop columns and stable card heights across states. */
 .sbw-workspace {
   container: storyboard-workspace / inline-size;
 }
@@ -1517,9 +1543,7 @@ body:has(.sbw-root) {
   .sbw-root .sbw-shell { grid-template-columns: minmax(292px, 310px) minmax(0, 1fr); }
 }
 
-/* Keep the page chrome and model rail in place while only the storyboard
-   workspace scrolls. This prevents a long run of cards from dragging the
-   navigation and left-side controls away from the user's focus. */
+/* Only the workspace scrolls. Keep navigation and the model rail fixed. */
 .sbw-root {
   display: flex;
   height: 100vh;
@@ -2107,9 +2131,7 @@ body:has(.sbw-root) {
   }
 }
 
-/* Mobile guardrail: desktop fixed-rail rules must never make the page body wider
-   than the phone viewport. Internal rows may scroll, but the whole workbench
-   should stay visually anchored. */
+/* Keep narrow overflow inside the affected rows. */
 @media (max-width: 900px) {
   html:has(.sbw-root),
   body:has(.sbw-root) {
@@ -2646,8 +2668,7 @@ body:has(.sbw-root) {
   height: 13px;
 }
 
-/* Portal media viewer: keep it above every workbench stacking context and make
-   every action keyboard-visible without changing the page's shared shell. */
+/* Place the viewer above all workbench layers and expose keyboard focus. */
 .sbw-lightbox {
   z-index: 1100;
   display: grid;
@@ -3058,8 +3079,7 @@ body:has(.sbw-root) {
   .sbw-history-project-media { grid-template-columns: 1fr; }
 }
 
-/* The cyan selection used by dark themes washed out on the light workbench.
-   Give the selected ratio a solid, WCAG-friendly foreground/background pair. */
+/* Use a solid selected ratio in light mode for contrast. */
 html[data-mode="light"] .sbw-root .sbw-ratio-control button,
 html:not([data-mode="dark"]) .sbw-root .sbw-ratio-control button {
   border-color: #cbd5e1;
@@ -3082,9 +3102,7 @@ html:not([data-mode="dark"]) .sbw-root .sbw-ratio-control button:focus-visible {
   outline-offset: 2px;
 }
 
-/* Authoritative desktop workbench contract. Keep this final layer scoped to the
-   storyboard root so the 312px rail, three-card grid and semantic palette cannot
-   be changed by earlier compact-layout experiments. */
+/* Desktop editor only: 312px rail, three columns and semantic colors. */
 @media (min-width: 1200px) {
   .sbw-root .sbw-shell {
     grid-template-columns: 312px minmax(0, 1fr);
@@ -3109,9 +3127,7 @@ html:not([data-mode="dark"]) .sbw-root .sbw-ratio-control button:focus-visible {
   }
 }
 
-/* The Manju branch already reserves 192px for its application navigation.
-   At 1280-class widths, keep its nested storyboard usable without changing the
-   standalone /storyboard-workbench contract above. */
+/* The embedded Manju editor also reserves 192px for navigation. */
 @media (min-width: 1200px) and (max-width: 1399px) {
   [data-testid="manju-content"] .sbw-root .sbw-shell {
     grid-template-columns: 248px minmax(0, 1fr);
@@ -3122,9 +3138,7 @@ html:not([data-mode="dark"]) .sbw-root .sbw-ratio-control button:focus-visible {
   }
 }
 
-/* Keep image and video submission actions on the page's semantic primary
-   token. Theme bridge colors may style surfaces, but must not fork commands
-   away from the shared primary/primary-foreground contract. */
+/* Both generation commands inherit primary and primary-foreground. */
 .sbw-root .sbw-media-actions button.is-image-command,
 .sbw-root .sbw-media-actions button.is-video-command {
   border-color: var(--primary) !important;
@@ -3519,9 +3533,7 @@ html:not([data-mode="dark"]) .sbw-root .sbw-ratio-control button.is-active {
 @container storyboard-workspace (min-width:968px) { .sbw-root .sbw-shot-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @container storyboard-workspace (min-width:1280px) { .sbw-root .sbw-shot-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 
-/* 2026-10-17 desktop refinement: keep the production controls on one visual
-   baseline, leave the fixed video duration beside the mode switch, and keep
-   three spacious storyboard cards across the workbench. */
+/* Align production controls. Duration stays beside the mode switch. */
 .sbw-root .sbw-toolbar-settings {
   align-items: center;
   gap: 8px;
@@ -3825,8 +3837,7 @@ html:not([data-mode="dark"]) .sbw-root .sbw-ratio-control button.is-active {
   }
 }
 
-/* 2026-10-17 information architecture refinement: make the workbench read as
-   a short, numbered production flow instead of a stack of equal-weight fields. */
+/* Number steps in production order. */
 .sbw-root .sbw-mode-group {
   display: inline-flex;
   align-items: center;
@@ -4315,9 +4326,7 @@ html:not([data-mode="dark"]) .sbw-root .sbw-ratio-control button.is-active {
   box-shadow: 0 0 0 3px rgba(96, 165, 250, .14), inset 0 1px 0 rgba(255, 255, 255, .05);
 }
 
-/* Keep the field semantics available to assistive technology while giving the
-   prompt itself the visual priority. The first pass uses a slightly taller
-   editor; palette decisions remain in the shared workbench theme. */
+/* Keep accessible field labels while prioritizing the prompt editor. */
 .sbw-root .sbw-prompt-heading {
   justify-content: flex-end;
 }
@@ -4362,16 +4371,12 @@ html:not([data-mode="dark"]) .sbw-root .sbw-ratio-control button.is-active {
   color: #f8fbff;
 }
 
-/* Wide desktop remains three cards across so each prompt and preview keeps a
-   readable width. The fourth card starts the next row instead of shrinking. */
+/* Wrap the fourth card to keep prompts readable. */
 @container storyboard-workspace (min-width: 1280px) {
   .sbw-root .sbw-shot-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-/* At desktop widths where the full control set no longer fits, keep the
-   parameters readable and give production actions their own complete row.
-   The previous nowrap + horizontal-scroll treatment clipped the first image
-   group and the last action at ordinary 1344px desktop viewports. */
+/* Move all production actions to a new row before they overflow. */
 @media (min-width: 1301px) and (max-width: 1600px) {
   .sbw-root .sbw-toolbar {
     display: grid;
@@ -4402,9 +4407,7 @@ html:not([data-mode="dark"]) .sbw-root .sbw-ratio-control button.is-active {
   }
 }
 
-/* The storyboard workspace is narrower than the browser viewport when it is
-   embedded beside a model rail. Use its own container width as the second
-   guard so the same controls never become a clipped horizontal strip. */
+/* Use available workspace width, excluding the rail. */
 @container storyboard-workspace (max-width: 1180px) {
   .sbw-root .sbw-toolbar {
     display: grid;
@@ -5916,10 +5919,7 @@ html[data-mode="light"] .sbw-root .sbw-model-copy .sbw-model-price {
   overflow: hidden;
 }
 
-/* 参考图提示词在分镜内联使用时保持与普通模式一致的紧凑高度。
-   visual-assets-page.css 用 `.svad-surface .svad-reference-slot textarea`
-   + `min-height: max(var(--svad-prompt-height),128px)` + `field-sizing:content`
-   把空框撑到 128px，这里用更高优先级的选择器收回到 84px。 */
+/* Override the assets editor minimum of 128px for inline prompts (84px). */
 .sbw-root .sbw-reference-step .svad-surface .svad-reference-slot textarea,
 .sbw-root .sbw-reference-step .svad-surface .svad-slot-prompt textarea,
 .sbw-root .sbw-reference-step .svad-prompt-label textarea {
@@ -5998,9 +5998,7 @@ html[data-mode="light"] .sbw-root .sbw-model-copy .sbw-model-price {
   object-fit: contain;
 }
 
-/* Keep the OpenAI brand mark readable in the dark model rail. The SVG is
-   rendered through <img>, so its currentColor cannot inherit the page text;
-   recolor the monochrome asset only for dark mode. */
+/* Dark mode only. SVG images cannot inherit currentColor. */
 html[data-mode="dark"] .sbw-root .sbw-model-list > button .sbw-model-icon[data-model-badge-source="brand"][data-model-brand="openai"] {
   border-color: color-mix(in srgb, #7bdcca 62%, var(--border));
   background: color-mix(in srgb, #0f172a 22%, var(--muted));
@@ -6235,10 +6233,8 @@ html[data-theme="soft-white"][data-mode="light"] .sbw-root .sbw-empty-state > sv
 }
 
 
-/* Editor-only visual cleanup: solid theme surfaces and independent model panels.
-   This scope excludes the reference-assets page, history and modal content. */
-/* Capture parent-theme values before the main subtree remaps its local tokens.
-   The root's existing vs-workbench/theme bridge does not read these aliases. */
+/* Editor surfaces only. Exclude assets, history and dialogs. */
+/* Capture parent tokens before local remapping. */
 html[data-theme][data-mode="light"] .sbw-root.sbw-editor {
   --sbw-theme-card: var(--card);
   --sbw-theme-background: var(--background);
@@ -6493,8 +6489,7 @@ html[data-theme][data-mode] .sbw-root.sbw-editor .sbw-main .sbw-shared-media-fra
   display: none;
 }
 
-/* Keep the original prompt sequence contiguous. Supplementary video material
-   follows the 02 prompt and precedes the 03 media result in the flattened grid. */
+/* Supplementary media belongs between prompt 02 and result 03. */
 .sbw-root.sbw-editor .sbw-main .sbw-generation-stack > .sbw-video-flow > .sbw-note {
   order: 2;
 }

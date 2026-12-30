@@ -76,7 +76,7 @@ try {
   await check('ticket helper keeps scope, origin, filename and bearer identity', async () => {
     const f = await fixture();
     await f.page.evaluate(() => window.requestVideoAccessUrl('fixture-owned-task', 'synthetic-token', { scope: 'download', source: 'origin', filename: '分镜 1.webm' }));
-    assert.deepEqual(f.state.tickets.at(-1), { query: { taskId: 'fixture-owned-task', scope: 'download', name: '分镜 1.webm', source: 'origin' }, authorization: 'Bearer synthetic-token' });
+    assert.deepEqual(f.state.tickets.at(-1), { query: { surface: 'storyboard-workbench', taskId: 'fixture-owned-task', scope: 'download', name: '分镜 1.webm', source: 'origin' }, authorization: 'Bearer synthetic-token' });
     await f.context.close();
   });
   await check('invalid ticket options fail before any network request', async () => {
@@ -154,9 +154,9 @@ try {
     const f = await fixture();
     await f.page.evaluate(() => window.setPreviewMedia({ type: 'image', url: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="teal"/></svg>') }));
     for (let index = 0; index < 4; index++) await f.page.getByRole('button', { name: '放大预览', exact: true }).click();
-    assert.equal(await f.page.getByLabel('当前缩放比例').innerText(), '140%'); assert.equal(await f.page.getByRole('button', { name: '放大预览', exact: true }).isDisabled(), true);
+    assert.equal(await f.page.getByLabel('当前缩放比例').innerText(), '适应 140%'); assert.equal(await f.page.getByRole('button', { name: '放大预览', exact: true }).isDisabled(), true);
     for (let index = 0; index < 7; index++) await f.page.getByRole('button', { name: '缩小预览', exact: true }).click();
-    assert.equal(await f.page.getByLabel('当前缩放比例').innerText(), '70%'); await f.page.keyboard.press('Escape');
+    assert.equal(await f.page.getByLabel('当前缩放比例').innerText(), '适应 70%'); await f.page.keyboard.press('Escape');
     assert.equal(await f.page.locator('.sbw-lightbox').count(), 0); await f.context.close();
   });
   await check('changing media identity ignores a stale ticket and starts the new position', async () => {

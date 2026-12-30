@@ -16,6 +16,7 @@ export type StoryboardIdleDraft = {
   imageResolution: string;
   videoResolution: string;
   videoDuration: number;
+  videoDurationMode?: "auto" | "manual";
   imageModelId: string;
   videoModelId: string;
   cards: Array<{
@@ -87,6 +88,7 @@ export function parseStoryboardIdleDraft(raw: string | null): StoryboardIdleDraf
       imageResolution,
       videoResolution,
       videoDuration,
+      ...(value.videoDurationMode === "auto" || value.videoDurationMode === "manual" ? { videoDurationMode: value.videoDurationMode } : {}),
       imageModelId,
       videoModelId,
       cards,

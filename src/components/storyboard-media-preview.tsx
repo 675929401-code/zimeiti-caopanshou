@@ -8,6 +8,7 @@ import { requestVideoAccessUrl } from "@/lib/storyboard-video-access";
 
 export type PreviewMedia = {
   url: string;
+  saveVideo?: () => Promise<string>;
   printUrl?: string;
   order?: number;
   hasCaptions?: boolean;
@@ -125,7 +126,7 @@ function VideoPreview({ url, taskId, token, poster, currentTime, autoPlay = fals
   </div>;
 
   return <>
-    <video key={src} ref={bindVideo} src={src} poster={poster} controls playsInline preload="metadata" style={style}
+    <video key={src} ref={bindVideo} src={src} poster={poster} controls controlsList="nodownload" playsInline preload="metadata" style={style}
       onLoadedMetadata={(event) => {
         const video = event.currentTarget;
         replacingRef.current = false;
@@ -161,6 +162,8 @@ const PREVIEW_ZOOM_MAX = 1.4;
 const PREVIEW_ZOOM_STEP = 0.1;
 
 export function MediaLightbox({ media, onClose }: { media: PreviewMedia; onClose: () => void }) {
+  const [saving, setSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState("");
   const [zoom, setZoom] = useState(1);
   const [original, setOriginal] = useState(false);
   const [pixels, setPixels] = useState(false);
@@ -188,7 +191,7 @@ export function MediaLightbox({ media, onClose }: { media: PreviewMedia; onClose
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const previousOverflow = document.body.style.overflow;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || (event.target instanceof Element && event.target.closest("dialog[open]"))) return;
       event.preventDefault();
       event.stopPropagation();
       close();
@@ -224,6 +227,13 @@ export function MediaLightbox({ media, onClose }: { media: PreviewMedia; onClose
         </> : media.hasCaptions && <span className="sbw-original-size">原图</span>}
         <button type="button" className="sbw-preview-mode" aria-pressed={pixels}
           onClick={() => { setZoom(1); setPixels(value => !value); }}>{pixels ? "适应窗口" : "原始像素"}</button>
+      </>}
+      {media.type === "video" && media.saveVideo && <>
+        {saveStatus && <span className="sbw-original-size" role="status" title={saveStatus}>{saveStatus}</span>}
+        <button type="button" className="sbw-preview-mode" disabled={saving} onClick={async () => {
+          setSaving(true); setSaveStatus("");
+          try { setSaveStatus(await media.saveVideo!()); } finally { setSaving(false); }
+        }}>{saving ? "保存中…" : "另存为"}</button>
       </>}
       <button type="button" aria-label="缩小预览" title="缩小 10%" disabled={zoom <= PREVIEW_ZOOM_MIN} onClick={() => updateZoom(-PREVIEW_ZOOM_STEP)}><ZoomOut /></button>
       <output aria-live="polite" aria-label="当前缩放比例">{media.type === "image" && !pixels ? "适应 " : ""}{Math.round(zoom * 100)}%</output>

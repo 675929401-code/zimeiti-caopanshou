@@ -91,7 +91,7 @@ export function MediaHistoryVideoPreview({ previewPath, title, token, localVideo
     {source && !currentFailure && <video
       key={source}
       src={`${source}#t=0.1`}
-      controls playsInline preload="metadata"
+      controls controlsList={surface === "storyboard-workbench" ? "nodownload" : undefined} playsInline preload="metadata"
       aria-label={`${title} 视频预览`}
       onLoadedMetadata={event => {
         const video = event.currentTarget;

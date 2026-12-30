@@ -19,7 +19,7 @@ report.themeCapture = { settleMs: themeSettleMs, globalButtonBackgroundTransitio
 
 function readCoverButtonColors() {
   const named = [
-    ...[...document.querySelectorAll('nav[aria-label="封面制作方式"] button')].map(node => ({ name: `mode:${node.dataset.scenario}`, node, label: node.querySelector("strong") || node })),
+    ...[...document.querySelectorAll('nav[aria-label="封面制作方式"] button')].map(node => ({ name: node.dataset.scenario ? `mode:${node.dataset.scenario}` : "mode-trigger", node, label: node.querySelector("strong") || node })),
     { name: "style-selector", node: document.querySelector("[data-style-choice][aria-pressed=true]"), label: document.querySelector("[data-style-choice][aria-pressed=true] strong") },
     ...[...document.querySelectorAll('[data-main-cover-workbench] [data-style-choice]')].map(node => ({ name: `style:${node.dataset.styleChoice}`, node, label: node.querySelector("strong") || node })),
     { name: "history", node: [...document.querySelectorAll("button")].find(node => node.textContent.trim() === "历史作品") },
@@ -69,7 +69,7 @@ function buttonContrastMinimum(colors) {
   return Number(ratio.toFixed(4));
 }
 function assertCoverButtonReadability(colors, theme, width) {
-  assert.equal(colors.filter(item => item.name.startsWith("mode:")).length, 4, "All four mode cards must be checked");
+  assert.equal(colors.filter(item => item.name.startsWith("mode:")).length, 4, "All four menu options must be checked");
   assert.ok(colors.some(item => item.name.startsWith("style:")), "Inline style choices must be checked");
   return colors.map(item => {
     assert.notEqual(item.missing, true, `${theme}/${width}/${item.name} missing`);
@@ -113,9 +113,11 @@ try {
     if (url.pathname.startsWith("/api/cover-workbench/")) {
       const body = request.method() === "POST" ? request.postDataJSON() : undefined;
       report.requests.push({ path: url.pathname, method: request.method(), ...(body ? { body } : {}) });
-      if (url.pathname.endsWith("/prepare")) { parent = { workflowVersion: 3, kind: "analysis", operationId: parentId, status: "prepared", materials: body.materials, route: "new_visual",
+      if (url.pathname.endsWith("/prepare")) { const quote = { analysis: { amount: null, unit: "credits", policy: "actual_usage", modelId: "mock", modelName: "分析夹具" }, image: { amount: .1, unit: "yuan", ready: true } };
+        if (body.quoteOnly) return respond(route, { quote });
+        parent = { workflowVersion: 3, kind: "analysis", operationId: parentId, status: "prepared", materials: body.materials, route: "new_visual",
         style: { styleKey: "cartoon", displayName: "暖光叙事", sceneBriefVersion: 1 },
-        quote: { analysis: { amount: null, unit: "credits", modelName: "分析夹具" }, image: { amount: .1, unit: "yuan", ready: true }, imageQuoteHash: "b".repeat(64) } }; return respond(route, parent); }
+        quote: { ...quote, imageQuoteHash: "b".repeat(64) } }; return respond(route, parent); }
       if (url.pathname.endsWith("/analyze")) { assert.deepEqual(body.consent, { analysis: true }); parent = { ...parent, status: "review_ready", analysis, analysisHash: "a".repeat(64) }; return respond(route, parent); }
       if (url.pathname.endsWith("/confirm")) {
         if (rejectNextConfirmation) {
@@ -155,23 +157,31 @@ try {
   for (const width of [1440, 1920]) {
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 1080 });
     await page.goto(origin + "/cover", { waitUntil: "networkidle" });
-    await page.locator("#cover-workbench-style").waitFor();
     for (const theme of ["soft-white", "lattice", "crystal-aurora"]) {
+      await page.getByRole("button", { name: "动画封面", exact: true }).waitFor();
       await page.evaluate(theme => { document.documentElement.dataset.theme = theme; document.documentElement.dataset.mode = theme === "soft-white" ? "light" : "dark"; }, theme);
       const immediateColors = await page.evaluate(readCoverButtonColors);
       // globals.css animates enabled button background-color for 200ms. Text
       // has already adopted the new theme, so an immediate screenshot is not
       // a valid stable-theme readability receipt.
       await page.waitForTimeout(themeSettleMs);
-      const settledColors = assertCoverButtonReadability(await page.evaluate(readCoverButtonColors), theme, width);
-      const metrics = await page.evaluate(() => ({ horizontalOverflow: document.documentElement.scrollWidth > innerWidth + 1, button: [...document.querySelectorAll("button")].find(node => node.textContent.includes("下一步：拆解内容"))?.getBoundingClientRect().toJSON(), text: document.body.innerText }));
+      const modeColors = (await page.evaluate(readCoverButtonColors)).filter(item => item.name.startsWith("mode"));
+      await page.keyboard.press("Escape");
+      await page.getByTestId("cover-style-menu").click();
+      await page.locator("[data-style-choice][aria-pressed=true]").waitFor();
+      const styleColors = (await page.evaluate(readCoverButtonColors)).filter(item => !item.name.startsWith("mode"));
+      const settledColors = assertCoverButtonReadability([...modeColors, ...styleColors], theme, width);
+      await page.keyboard.press("Escape");
+      const metrics = await page.evaluate(() => ({ horizontalOverflow: document.documentElement.scrollWidth > innerWidth + 1, button: [...document.querySelectorAll("button")].find(node => node.textContent.includes("拆解内容"))?.getBoundingClientRect().toJSON(), text: document.body.innerText }));
       assert.equal(metrics.horizontalOverflow, false); assert.ok(metrics.button?.bottom <= (width === 1440 ? 900 : 1080));
       assert.doesNotMatch(metrics.text, /好运降临|哈尼有话讲|查看参考来源/u);
       await screenshot(`empty-${width}-${theme}.png`); report.cases.push({ kind: "empty-layout", width, theme, button: metrics.button,
-        themeReadability: { immediateColors, settledColors, backgroundChangedDuringSettle: immediateColors.some((item, index) => item.backgroundColor !== settledColors[index]?.backgroundColor) } });
+        themeReadability: { immediateColors, settledColors, backgroundChangedDuringSettle: immediateColors.some(item => !item.missing && item.backgroundColor !== settledColors.find(next => next.name === item.name)?.backgroundColor) } });
     }
+    await page.keyboard.press("Escape");
   }
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByTestId("cover-style-menu").click();
   const chooser = page.getByRole("group", { name: "画面风格", exact: true });
   assert.equal(await chooser.locator("[data-style-choice]").count(), 12);
   assert.ok(await chooser.isVisible());
@@ -180,8 +190,7 @@ try {
   await chooser.getByLabel("搜索画面风格").fill("扩展 10"); assert.equal(await chooser.locator("[data-style-choice]").count(), 1);
   await chooser.getByLabel("搜索画面风格").fill(""); report.cases.push({ kind: "12-style-search-and-bounded-selector" });
   await page.locator("#cover-workbench-text").fill("我放下手机，摸摸橘猫。");
-  await page.getByRole("button", { name: "下一步：拆解内容", exact: true }).click();
-  await page.getByRole("button", { name: "确认费用并拆解", exact: true }).click();
+  await page.getByRole("button", { name: "拆解内容", exact: true }).click();
   await page.getByRole("button", { name: "编辑方案", exact: true }).click();
   assert.equal(report.requests.filter(item => /\/(confirm|execute)$/u.test(item.path)).length, 0);
   await page.getByLabel("方案封面标题", { exact: true }).fill("停下来，回应它");
@@ -195,20 +204,18 @@ try {
   await page.reload({ waitUntil: "networkidle" });
   assert.equal(await page.locator("#cover-workbench-text").inputValue(), "");
   assert.equal(report.requests.length, beforeReopen);
-  await page.getByRole("button", { name: "历史作品", exact: true }).click();
   await page.getByRole("button", { name: "打开本模式上次的制作方案" }).click();
   await page.getByRole("article", { name: "方案阅读稿" }).getByRole("heading", { name: "停下来，回应它" }).waitFor();
   assert.deepEqual(report.requests.slice(beforeReopen).map(item => [item.method, item.path]), [["GET", "/api/cover-workbench/operations"]]);
   assert.equal(report.requests.filter(item => /\/(confirm|execute)$/u.test(item.path)).length, 0);
   await screenshot("review-edited-restored.png");
   await page.getByRole("button", { name: "生成封面", exact: true }).click();
-  await page.getByRole("button", { name: "确认方案并生成封面", exact: true }).click();
-  await page.getByRole("button", { name: "下载封面", exact: true }).waitFor();
+  await page.getByRole("button", { name: "另存为…", exact: true }).waitFor();
   const confirmation = report.requests.find(item => item.path.endsWith("/confirm"));
   assert.equal(confirmation.body.edits.primaryTitle, "停下来，回应它");
   assert.ok(confirmation.body.edits.visualBrief.action.includes("左手垂在椅旁"));
   assert.equal(report.requests.filter(item => item.path.endsWith("/analyze")).length, 1);
-  const downloadButton = page.getByRole("button", { name: "下载封面", exact: true });
+  const downloadButton = page.getByRole("button", { name: "另存为…", exact: true });
   await page.evaluate(() => {
     const state = window.coverPickerTest = { mode: "success", options: [], closed: 0, aborted: 0 };
     window.showSaveFilePicker = async options => {
@@ -239,7 +246,14 @@ try {
   assert.equal(automaticDownloads.length, 0);
   report.cases.push({ kind: "desktop-save-location-success-cancel-write-failure", byteIdentical: true });
   await page.evaluate(() => { window.showSaveFilePicker = undefined; });
-  const downloadPromise = page.waitForEvent("download"); await downloadButton.click();
+  await downloadButton.click();
+  const fallback = page.getByRole("dialog", { name: "选择保存位置" });
+  await fallback.getByRole("button", { name: "取消", exact: true }).click();
+  await fallback.waitFor({ state: "hidden" });
+  assert.equal(automaticDownloads.length, 0);
+  await downloadButton.click();
+  const downloadPromise = page.waitForEvent("download");
+  await fallback.getByRole("button", { name: "使用浏览器下载" }).click();
   const download = await downloadPromise; const file = path.join(directory, "fixture-download.png"); await download.saveAs(file);
   assert.equal(createHash("sha256").update(await fs.readFile(file)).digest("hex"), createHash("sha256").update(png).digest("hex"));
   await screenshot("fixture-completed.png"); report.cases.push({ kind: "prepare-analyze-edit-refresh-restore-confirm-execute-download", rawAnalysisUnchanged: analysis.primaryTitle === "它等的，是你的回应", actualProvider: false });
@@ -250,14 +264,12 @@ try {
   child.originalAnalysisBilling = { creditsCharged: 1.23 };
   await page.goto(origin + "/cover", { waitUntil: "networkidle" });
   await page.locator("#cover-workbench-text").fill("新的独立草稿：我关掉屏幕，陪橘猫玩。");
-  await page.getByRole("button", { name: "下一步：拆解内容", exact: true }).click();
-  await page.getByRole("button", { name: "确认费用并拆解", exact: true }).click();
+  await page.getByRole("button", { name: "拆解内容", exact: true }).click();
   await page.getByRole("button", { name: "编辑方案", exact: true }).click();
   await page.getByLabel("方案封面标题", { exact: true }).fill("保留当前修改");
   const executePostsBeforeConflict = report.requests.filter(item => item.path.endsWith("/execute") && item.method === "POST").length;
   rejectNextConfirmation = true;
   await page.getByRole("button", { name: "生成封面", exact: true }).click();
-  await page.getByRole("button", { name: "确认方案并生成封面", exact: true }).click();
   await page.getByRole("alert").filter({ hasText: "夹具原确认订单结果尚未确定，请查询原单" }).waitFor();
   assert.equal(report.requests.filter(item => item.path.endsWith("/execute") && item.method === "POST").length, executePostsBeforeConflict);
   const requestsBeforeOriginalQuery = report.requests.length;
@@ -302,10 +314,9 @@ try {
     const fixtureStart = report.requests.length, blockedBefore = report.blockedWrites.length;
     await page.goto(origin + "/cover", { waitUntil: "networkidle" });
     assert.equal(await page.locator("#cover-workbench-text").inputValue(), "");
-    await page.locator('[data-scenario="product"]').click();
+    await page.getByRole("button", { name: "商品封面", exact: true }).click();
     assert.equal(await page.locator("#cover-workbench-text").inputValue(), "");
     assert.equal(report.requests.length, fixtureStart);
-    await page.getByRole("button", { name: "历史作品", exact: true }).click();
     await page.getByRole("button", { name: "打开本模式上次的制作方案" }).click();
     await page.getByLabel("@图3方案用途", { exact: true }).waitFor();
     assert.equal(await page.getByLabel("@图1方案用途", { exact: true }).innerText(), "方案用途：保留主体外观");
@@ -323,7 +334,7 @@ try {
     assert.deepEqual(rawBefore.images, roleAssetIds.map((_, i) => [String(i + 1), `原任务图片 ${i + 1}`]));
     const roleButton = page.getByRole("button", { name: "编辑@图3方案用途", exact: true }), editor = page.getByLabel("方案图3用途", { exact: true });
     const editorId = await roleButton.getAttribute("aria-controls"); assert.ok(editorId?.includes(roleAssetIds[2]));
-    assert.equal(await page.getByRole("heading", { name: "最近成品" }).count(), 0);
+    assert.equal(await page.getByRole("heading", { name: "最近作品" }).count(), 0);
     await roleButton.focus(); await page.keyboard.press("Enter");
     await page.waitForFunction(id => document.activeElement?.id === id, editorId);
     assert.ok(await page.getByRole("region", { name: "确认封面方案" }).isVisible());

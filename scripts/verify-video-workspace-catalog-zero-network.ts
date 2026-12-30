@@ -1,4 +1,9 @@
+import { memberDirectoryResponse } from "../src/lib/server/member-directory-response";
+import { WorkspaceDirectoryReadbackRequest } from "../src/lib/server/member-model-catalog";
+import { directArkAdaptiveFirstFrame, doubaoSeedanceResolutions } from "../src/lib/video-doubao-seedance-relay";
 import { gaoruiVideoCreateContractAdmission } from "../src/lib/gaorui-video-contract-admission";
+import { withVideoWorkspaceDurations } from "../src/lib/video-workspace-durations";
+import { flowAdmissionMessage } from "../src/lib/server/video-flow-catalog";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -74,10 +79,13 @@ const routeSource = readFileSync("src/app/api/video/models/route.ts", "utf8");
 const tree = ts.createSourceFile("route.ts", routeSource, ts.ScriptTarget.Latest, true);
 const sourceWithoutImports = tree.statements.filter(node => !ts.isImportDeclaration(node)).map(node => node.getText(tree)).join("\n");
 const context = {
+  memberDirectoryResponse, WorkspaceDirectoryReadbackRequest,
+  directArkAdaptiveFirstFrame, doubaoSeedanceResolutions, withVideoWorkspaceDurations, flowAdmissionMessage,
+  storyboardFlowListing: async (row: { id: string }) => row.id === "dual" ? "GROUP_MODEL_UNAVAILABLE" : "",
   gaoruiVideoCreateContractAdmission, ...capabilities, ...inputContract, ...policy, ...assignments, ...order, ...publicDto, ...publicStatus, ...catalog, ...availability,
   getVideoTokenPublicPricing, isDigitalHumanWorkspaceModel,
   getSupabaseClient: () => db,
-  isRegisteredVideoProtocol: (protocol: unknown) => protocol === "fixture-video" || protocol === "gaorui_video",
+  isRegisteredVideoProtocol: (protocol: unknown) => protocol === "fixture-video" || protocol === "gaorui_video" || protocol === "secure_skill_doubao_seedance",
   readGaoruiPersonAssetAdmission: () => ({ ready: true }), supportsConfirmedVideoCancellation: () => false,
   humanDurationCapabilities: () => ({}), requireVideoPriceSnapshot: () => ({}),
   isExplicitlyFreeVideoModel: () => false, // Every model in this fixture uses paid billing.
@@ -91,8 +99,10 @@ const context = {
 runInNewContext(ts.transpileModule(sourceWithoutImports, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, context);
 assert.equal(typeof context.exports.GET, "function");
 
-async function readCatalog(surface: string) {
-  const response = await context.exports.GET!(new Request(`https://fixture.invalid/api/video/models?surface=${surface}`));
+async function readCatalog(surface: string, listings = false) {
+  const response = await context.exports.GET!(new Request(`https://fixture.invalid/api/video/models?surface=${surface}`, {
+    headers: listings ? {"x-storyboard-directory": "1"} : {},
+  }));
   assert.equal(response.status, 200);
   return (await response.json()).models;
 }
@@ -105,6 +115,12 @@ function byName(models: publicDto.PublicModelDto[], name: string) {
 async function main() {
   const storyboard = await readCatalog("storyboard-workbench");
   const video = await readCatalog("video-page");
+  for (const surface of ["storyboard-workbench", "video-page"]) {
+    const checked = await readCatalog(surface, true);
+    assert.equal(byName(checked, "dual").capabilities.generationReady, false);
+    assert.equal(byName(checked, "dual").capabilities.availabilityCode, "GROUP_MODEL_UNAVAILABLE");
+    assert.equal(byName(checked, "image").capabilities.generationReady, true);
+  }
   const expectedNames = rows.slice(0, 8).map(row => row.name).sort();
   assert.deepEqual(storyboard.map(model => model.displayName).sort(), expectedNames);
   assert.deepEqual(video.map(model => model.displayName).sort(), expectedNames);
@@ -169,9 +185,10 @@ async function main() {
   assert.match(pageSource, /!requiresVideoTaskTracking\(task\) && !task\.taskId && selectedModelSubmissionUnavailable/u, "submitted tasks keep their immutable historical input/result display");
   assert.match(boardSource, /selectedVideoModel && selectedVideoModel\.generationReady !== false\s*\? resolveStoryboardVideoSelection/u, "unknown saved storyboard parameters must not be coerced");
   assert.match(boardSource, /model\.generationReady !== false && <span className="sbw-model-tier"/u, "unknown storyboard card cannot show a placeholder resolution");
-  assert.match(pageSource, /data-video-model-id=\{model\.id\}\s*disabled=\{!selectable\}[^>]*?onClick=\{\(\) => \{\s*if \(!selectable\) return;\s*setSelectedModelId\(model\.id\)/u, "unavailable video models must be disabled and rejected before selection");
-  assert.match(boardSource, /disabled=\{videoLocked \|\| Boolean\(selectionIssue\)\}\s*data-model-brand=\{brand\}\s*data-model-id=\{model\.id\}/u, "locked or unavailable storyboard models cannot be selected");
-  assert.match(boardSource, /if \(selectionIssue\) \{[\s\S]*?return;[\s\S]*?patchRun/u);
+  assert.match(pageSource, /data-video-model-id=\{model\.id\}\s*disabled=\{!selectable\}[^>]*?onClick=\{\(\) => \{\s*if \(!selectable\) return;[^}]+setSelectedModelId\(model\.id\)/u, "unavailable video models must be rejected before selection");
+  assert.match(pageSource, /selectableModels = useMemo\(\(\) => models\.filter\(model => model\.available && model\.generationReady\)/u);
+  assert.match(boardSource, /disabled=\{videoLocked\}\s*data-model-brand=\{brand\}\s*data-model-id=\{model\.id\}/u);
+  assert.match(boardSource, /function selectVideoModel\([^{}]*\) \{\s*if \(videoLocked\) return;[\s\S]*?if \(storyboardVideoModelSelectionIssue\(model, resolvedSelection\)[\s\S]*?return;\s*\}\s*const previous/u, "reject unavailable storyboard offers before mutating the selection");
   assert.match(pageSource, /supportsGenerateAudioToggle === true,[\s\S]*?task\.generateAudio/u);
   assert.match(pageSource, /submittedGenerateAudio !== undefined \? \{ generate_audio: submittedGenerateAudio \} : \{\}/u);
   assert.doesNotMatch(boardSource, /generate_audio\s*:/u);
@@ -214,6 +231,16 @@ async function main() {
       assert.equal(model.capabilities.showFirstFrame, true); assert.equal(model.capabilities.showReferenceImages, false);
       assert.equal(model.capabilities.firstFrameRatioPolicy, name.endsWith("2.5") ? "adaptive" : undefined);
     }
+  }
+  // The same model can be served by Ark or by a relay with its own ratio contract.
+  for (const direct of [true, false]) rows.push(fixture(direct ? "ark-direct" : "ark-relay",
+    { protocol_type: "secure_skill_doubao_seedance", model_name: "doubao-seedance-2-5-260628",
+      api_endpoint: direct ? "https://ark.cn-beijing.volces.com" : "https://token.secure-skill.com", supports_image_input: true },
+    { provider_channel: direct ? "volcengine-ark-direct" : "secure-skill:48", max_reference_images: 1 }));
+  for (const surface of ["storyboard-workbench", "video-page"]) {
+    const models = await readCatalog(surface);
+    assert.equal(byName(models, "ark-direct").capabilities.firstFrameRatioPolicy, "adaptive");
+    assert.equal(byName(models, "ark-relay").capabilities.firstFrameRatioPolicy, undefined);
   }
   console.log(JSON.stringify({ passed: true, upstreamRequests: 0, databaseWrites: 0, fixtureCatalogReads: reads, catalogMatrix: expectedNames, unboundCreateContractsGated: normalNames, labels, preservedOtherSurfaceFilters: true, publicReasonsWhitelisted: true, selectionPreserved: true }, null, 2));
 }

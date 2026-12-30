@@ -41,6 +41,8 @@ function fixture(options = {}) {
       select() { return query; }, order(key, options = {}) { orders.push([key, options.ascending !== false]); return query; }, limit() { return query; },
       range(first, last) { range = [first, last]; return query; },
       in(key, values) { filters.push([key, { inValues: values }]); return query; },
+      is(key, value) { return query.eq(key, value); },
+      gt(key, value) { filters.push([key, { after: value }]); return query; },
       then(resolve, reject) { return query.all().then(resolve, reject); },
       eq(key, value) { filters.push([key, value]); state.filters.push({ table, key, value }); return query; },
       insert(row) { inserted = clone(row); return query; },
@@ -59,6 +61,7 @@ function fixture(options = {}) {
         let result = tables[table].filter(row => filters.every(([key, value]) => {
           const actual = key.includes("->>") ? row[key.split("->>")[0]]?.[key.split("->>")[1]] : row[key];
           if (value?.inValues) return value.inValues.includes(actual);
+          if (value?.after) return actual > value.after;
           return key === "plan" ? JSON.stringify(actual) === value : actual === value;
         }));
         for (const [key, ascending] of [...orders].reverse()) result.sort((a, b) => String(a[key]).localeCompare(String(b[key])) * (ascending ? 1 : -1));
@@ -252,6 +255,32 @@ if (path.resolve(process.argv[1] || "") === fileURLToPath(import.meta.url)) {
   assert.equal(conflict.response.status, 409); assert.equal(conflict.body.code, "COVER_CONFIRMATION_KEY_CONFLICT");
   assert.equal(JSON.stringify(f.parent), before); assert.equal(f.state.writes.length, 0);
   checks.push("real confirmation route appends edited immutable child, preserves original analysis/bill, binds distinct image keys, rereads/replays exactly once and returns no private prompt");
+}
+{
+  const f = fixture();
+  const history = f.load("src/app/api/cover-workbench/history-plan/route.ts");
+  const confirmed = await f.confirm({ primaryTitle: "已修改的标题" });
+  const trace = "coverwb_" + confirmed.body.confirmationId;
+  f.state.histories.push({ user_id: owner, asset_id: outputId, history_record_id: historyId, hidden_at: null, created_at: new Date().toISOString() });
+  f.state.attempts.push({ user_id: owner, result_asset_id: outputId, history_record_id: historyId, state: "completed",
+    surface: "cover-studio", client_idempotency_key: trace, client_trace_id: trace });
+  const read = async (id = historyId) => (await history.GET(request(`/api/cover-workbench/history-plan?assetId=${outputId}&historyRecordId=${id}`))).json();
+  const beforeReads = [f.state.mutations.length, f.state.catalogCalls, f.state.renderCalls];
+  const { plan } = await read();
+  assert.equal(plan.draft.primaryTitle, "已修改的标题");
+  assert.ok(plan.evidence.length > 0);
+  assert.deepEqual(Object.keys(plan).sort(), ["draft", "evidence"]);
+  assert.equal((await read(sourceId)).plan, null);
+  f.state.userId = otherOwner;
+  assert.equal((await read()).plan, null);
+  f.state.userId = owner;
+  f.state.attempts[0].client_trace_id = "coverwb_" + parentId;
+  assert.equal((await read()).plan, null);
+  f.state.attempts[0].client_trace_id = trace;
+  f.state.histories[0].hidden_at = new Date().toISOString();
+  assert.equal((await read()).plan, null);
+  assert.deepEqual([f.state.mutations.length, f.state.catalogCalls, f.state.renderCalls], beforeReads);
+  checks.push("history reads only the saved owner's exact confirmed edits and evidence, rejecting crossed, hidden or mismatched records with no new quote or write");
 }
 {
   const f = fixture(); const before = JSON.stringify(f.parent);

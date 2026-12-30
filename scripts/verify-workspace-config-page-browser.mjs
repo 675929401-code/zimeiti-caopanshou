@@ -389,6 +389,7 @@ try {
   const rowCheckbox = page.locator(`[data-testid="agent-batch-model-select-${batchTarget.id}"]`);
   await rowCheckbox.scrollIntoViewIfNeeded();
   await rowCheckbox.check();
+  await page.getByText("批量改模型", { exact: true }).click();
   await page.locator('[data-testid="agent-batch-model-bar"]').waitFor({ state: "visible" });
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="agent-batch-model-select"] option').length > 1, null, { timeout: 30_000 });
   await page.locator('[data-testid="agent-batch-model-select"]').selectOption(beforeModelId);

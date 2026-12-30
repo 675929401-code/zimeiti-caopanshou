@@ -644,9 +644,10 @@ function ProfilePageContent({ scope }: { scope: ClientAccountScope }) {
     const headers = { Authorization: "Bearer " + scope.token };
     const read = async (path: string) => {
       for (let attempt = 0; attempt < 2; attempt++) {
-        if (controller.signal.aborted) break;
+        if (controller.signal.aborted || !isCurrent()) break;
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
         const response = await fetch("/api/invitation/" + path, { headers, cache: "no-store", signal }).catch(() => null);
+        if (controller.signal.aborted || !isCurrent()) break;
         if (response?.ok) {
           const data = await response.json();
           if (data.success) return data;

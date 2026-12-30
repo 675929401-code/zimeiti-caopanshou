@@ -3,6 +3,9 @@
   "locked": true,
   "createdAt": "2026-10-29T10:43:38.934Z",
   "approval": {
+    "reviewedCreatorWorks405702c5": "User requested persistent cross-conversation work archives. Reviewed the six chat-view additions for owner/conversation reset, explicit save and preview, and appending to editable drafts only. Removing those six additions reproduces SHA 2ec7a8b5. Existing generation, retries and billing are unchanged. Six offline chat and extraction contracts passed.",
+    "reviewedPetDirectorDelivery20261229": "User requested per-segment narration, clean copy and direct storyboard transfer for the two newly created pet directors. Reviewed message-item and chat-storyboard-prompt-draft changes scoped by their two persistent IDs and storyboard target. Revalidate against the submitted intake on every handoff. Pet tests passed for 24 plans, 456 rejection cases and 24 correction round trips. Chat output, thinking, submitted outcome, prompt authority, destination, drafts, typewriter and lock regressions passed. No changes to transport, charges, retry or unrelated directors.",
+    "reviewedCreatorRelayDc5d": "Owner requested selected draft handoff to SEO via the reply and @, local data review and follow-up. Reviewed chat-view scope, target model and administrator boundaries, draft recovery, conversation validation. Tested submitted outcome, client reliability, presentation, standard request, lock fixture, extraction, scoped cross-owner cases and TypeScript. No change to wallet, streaming or extraction.",
     "reviewedLayoutHeaders20261226": "Owner approved the reliability plan including the layout credential fix. Reviewed the two app-context changes against R003283. Layout PUT and DELETE keep Authorization and omit the extra body or query credential. No change to chat, member rights, messaging, recovery or billing. Session isolation, layout and stream contract checks passed.",
     "reviewedOutputDockAc474822": "Owner requested a fixed live three-dot indicator and one-click return to the latest output. Reviewed chat-view, message-item, transcript-follow and the scoped scroll stylesheet. Activity is tied to the current local stream or a confirmed running background reply. Reading position controls the arrow independently. Combined the two notices for a locally stopped but still running reply. Ten offline contracts and type checking passed. No send, provider, billing, recovery protocol, code copy or transfer changes.",
     "reviewedLiveReadingD07730fd": "Owner requested live code and transcript tracking, centered wave locator, manual reading and restoration, plus clear stop and history behavior. Reviewed chat-view, app-context and the scoped scroll stylesheet, adding the separate transcript controller to the protected files. Only the original owner history is rechecked. No model resend, billing mutation or provider replay. Verified offline scroll, submitted outcomes, loop isolation, streaming and presentation contracts.",
@@ -156,11 +159,11 @@
     },
     {
       "path": "src/components/chat-view.tsx",
-      "sha256": "0d561316ee8837ce356b2388937f57ef5fb6e9f4892d62e3084fad5a4c6e126c"
+      "sha256": "405702c556ff23282031e480a2863531dc2d502e592b924f4c8c79c63e20df9e"
     },
     {
       "path": "src/components/chat/message-item.tsx",
-      "sha256": "644aa34eb342f3a3b32c6adb343aacfd36dba4ebf093bc950ca3ecb0c8538591"
+      "sha256": "66c9366493d5ce29b196c220fed061bae729bd09cc0c07aa6ec132e2bb25ec90"
     },
     {
       "path": "scripts/run-build.mjs",
@@ -228,7 +231,7 @@
     },
     {
       "path": "src/lib/chat-storyboard-prompt-draft.ts",
-      "sha256": "cc7e6805fd9deb139e29ffbd3e890e6dd1828df07ecb8d7d71cc495e516d93a3"
+      "sha256": "5846f2b4a3bcaab449535e1a86e463c3752c47806101564a7a3e7c4073e16227"
     },
     {
       "path": "src/lib/agent-storyboard-prompt-draft.ts",

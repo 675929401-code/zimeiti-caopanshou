@@ -3,10 +3,14 @@ import { webcrypto } from 'node:crypto';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import * as videoCatalog from '../src/lib/video-page-catalog.ts';
 import * as timing from '../src/lib/video-model-capabilities.ts';
 import * as inputs from '../src/lib/ai-video-page-capabilities.ts';
 import * as contract from '../src/lib/video-input-contract.ts';
 import * as selection from '../src/lib/storyboard-video-model-selection.ts';
+import { hasHistoryContent } from '../src/lib/storyboard-history-export.ts';
+import { storyboardVideoPromptViolation } from '../src/lib/storyboard-single-frame-video-prompt.ts';
+import { StoryboardVideoBatch, planIndependentVideos, channelPauseMessage } from '../src/lib/storyboard-video-batch.ts';
 import { getImageModelCapabilities } from '../src/lib/image-model-capabilities.ts';
 import { isPublicVideoAssetUrl } from '../src/lib/video-public-url.ts';
 import { requiresVideoTaskTracking, persistVideoTaskCheckpoint, finishVideoTaskCheckpoint } from '../src/lib/video-task-checkpoint.ts';
@@ -15,7 +19,7 @@ import { storyboardSubmitGlobals } from './storyboard-submit-fixture.mjs';
 import * as modelStatus from '../src/lib/video-model-public-status.ts';
 import { readVideoDurationBehavior } from '../src/lib/video-duration-behavior.ts';
 import { parsePublicImageResolutionPrices } from '../src/lib/image-resolution-pricing.ts';
-import { getVideoMediaUnavailable } from '../src/lib/video-media-availability.ts';
+import { getVideoMediaUnavailable, videoCompletedDeliveryPatch } from '../src/lib/video-media-availability.ts';
 import { videoGenerateAudioForSubmission } from '../src/lib/video-generate-audio-state.ts';
 import { parseGeneratedImageReferenceUri } from '../src/lib/generated-image-reference.ts';
 import { videoWorkflowImageRequestFields } from '../src/lib/video-workflow-draft.ts';
@@ -24,7 +28,7 @@ import { evaluateWorkspaceModelCompatibility } from '../src/lib/workspace-model-
 const asset = 'https://fixture.example.invalid/reference.png';
 const parse = (filename) => ts.createSourceFile(filename, readFileSync(filename, 'utf8'), ts.ScriptTarget.Latest, true, filename.endsWith('tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
 const transpile = (source) => ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
-const baseGlobals = { ...timing, ...inputs, ...modelStatus, readVideoDurationBehavior, parsePublicImageResolutionPrices, getVideoMediaUnavailable, videoGenerateAudioForSubmission, ...contract, ...selection, getImageModelCapabilities, isPublicVideoAssetUrl, exports: {}, URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder, Error, TypeError, crypto: webcrypto };
+const baseGlobals = { ...videoCatalog, ...timing, ...inputs, ...modelStatus, readVideoDurationBehavior, parsePublicImageResolutionPrices, getVideoMediaUnavailable, videoGenerateAudioForSubmission, ...contract, ...selection, getImageModelCapabilities, isPublicVideoAssetUrl, exports: {}, URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder, Error, TypeError, crypto: webcrypto };
 
 function declarations(tree, names) {
   return tree.statements.filter((node) => ts.isFunctionDeclaration(node) && names.includes(node.name?.text)).map((node) => node.getText(tree).replace(/^export\s/u, '')).join('\n');
@@ -79,7 +83,7 @@ async function runPage(row, taskPatch = {}, options = {}) {
   let tasks = [{ localId: 1, cardIndex: 1, batchId: 'synthetic-batch', batchTopic: 'fixture', status: 'idle', prompt: '合成视频任务', negativePrompt: '', firstFrameUrl: '', lastFrameUrl: '', referenceImageUrl: '', referenceImageUrls: [], referenceAudioUrls: [], sourceVideoUrl: '', taskId: '', ...taskPatch }];
   const globals = { ...baseGlobals,
     tasks, parseGeneratedImageReferenceUri, videoWorkflowImageRequestFields, videoSubmissionConfirmationSignal, refreshHistoryFirstPage() {}, tokenChargeConsent: null, selectedAspectRatio: { value: '16:9' }, selectedModelId: row.id, selectedResolution: '720p', aspectRatio: { value: '16:9' }, duration: 5,
-    tasksRef: { get current() { return tasks; } }, submissionLocksRef: { current: new Set() }, trackingStorageError: '',
+    modelsLoading: false, taskHeading: task => "任务" + task.cardIndex, tasksRef: { get current() { return tasks; } }, submissionLocksRef: { current: new Set() }, trackingStorageError: '',
     requiresVideoTaskTracking, persistVideoTaskCheckpoint, finishVideoTaskCheckpoint,
     localStorage: { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key) },
     identity: { userId: 'synthetic-user' },
@@ -87,7 +91,8 @@ async function runPage(row, taskPatch = {}, options = {}) {
     setTasks: (update) => { tasks = update(tasks); probe.states.push(tasks); },
     toast: { error: (message) => probe.notices.push(message), info: (message) => probe.notices.push(message), success() {} },
     buildClientRequestFingerprint: async () => 'fixture-fingerprint', resolveBrowserClientAttempt: () => ({ clientRequestId: 'fixture-request-id' }), clearBrowserClientAttempt: (...args) => probe.cleared.push(args),
-    cancelledRef: { current: new Set() }, videoDraftKey: 'fixture-draft',
+    cancelledRef: { current: new Set(taskPatch.status === 'cancelled' ? [1] : []) }, videoDraftKey: 'fixture-draft',
+    videoCompletedDeliveryPatch,
     latestStoryboardHandoffRef: { current: null }, writeVideoPageDraft() {}, sseRefs: { current: new Map() }, syncTaskToConversation() {}, loadHistory() {},
     isAmbiguousAutodlH3SubmissionStatus: (status) => status >= 500, reportVideoSubmitFailed() {}, classifyVideoError: String,
     fetch: async (url, init) => {
@@ -154,6 +159,13 @@ async function main() {
   assert.ok(authGuard, 'route still rejects missing authorization');
 
   const plain = await runPage(text, { firstFrameUrl: asset, referenceAudioUrls: [asset] });
+  const resubmitted = await runPage(text, { status: 'cancelled', taskId: 'old', waitStopped: true, storageUrl: 'old', providerPollFailures: 9 });
+  assert.equal(resubmitted.requests.length, 1);
+  assert.equal(resubmitted.finalTask.taskId, 'synthetic-task');
+  assert.equal(resubmitted.finalTask.status, 'queued');
+  assert.equal(resubmitted.finalTask.storageUrl, '');
+  assert.equal(resubmitted.finalTask.waitStopped, false);
+  assert.equal(resubmitted.finalTask.providerPollFailures, 0);
   assert.equal(plain.finalTask.taskId, 'synthetic-task', JSON.stringify(plain.notices));
   assert.equal(plain.requests.length, 1, JSON.stringify(plain.notices));
   assert.equal(plain.requests[0].body.image_url, '', 'hidden stale media is not submitted for text-only models');
@@ -171,7 +183,7 @@ async function main() {
   const audio = { ...image, api_protocol_config: { ...image.api_protocol_config, workflow_input_mode: 'multi_image_audio', supports_audio_input: true, max_reference_audios: 1 } };
   assert.equal((await runPage(audio, { referenceImageUrl: asset, referenceAudioUrls: [asset, 'https://fixture.example.invalid/second.mp3'] })).requests.length, 0);
 
-  const terminalFailure = { status: 502, body: { status: 'failed', business_task_id: 'vt_fixture_terminal', retryable: true, error: '当前首尾帧输入不完整' } };
+  const terminalFailure = { status: 502, body: { status: 'failed', business_task_id: 'vt_fixture_terminal', retryable: true, price: 0, billing_state: 'failed', error: '当前首尾帧输入不完整' } };
   const failedPage = await runPage(text, {}, { response: terminalFailure });
   assert.equal(failedPage.finalTask.status, 'failed');
   assert.equal(failedPage.finalTask.taskId, 'vt_fixture_terminal');
@@ -186,6 +198,12 @@ async function main() {
   assert.equal(failedBoard.finalCard.videoTaskId, 'vt_fixture_terminal');
   assert.equal(failedBoard.finalCard.videoClientRequestId, undefined);
   assert.match(failedBoard.finalCard.videoError, /首尾帧/);
+  const missingReceipt = await runBoard(image, {}, {}, { response: {
+    status: 502, body: { ...terminalFailure.body, price: undefined, billing_state: undefined },
+  } });
+  assert.equal(missingReceipt.finalCard.videoStatus, 'failed');
+  assert.equal(missingReceipt.finalCard.videoRetryable, false);
+  assert.equal(missingReceipt.finalCard.videoClientRequestId, 'fixture-request-id');
   const ambiguousBoard = await runBoard(image, {}, {}, { response: { status: 502, body: { error: 'Gateway timeout' } } });
   assert.equal(ambiguousBoard.finalCard.videoStatus, 'queued');
   assert.equal(ambiguousBoard.finalCard.videoClientRequestId, 'fixture-request-id');
@@ -208,7 +226,7 @@ async function main() {
   assert.equal(unsettled.finalCard.videoClientRequestId, 'fixture-request-id');
   assert.equal(unsettled.finalCard.videoRetryable, false);
   // Exercise the current batch handler with its actual prompt and button guards.
-  const batchNames = new Set(['videoPromptRequired', 'batchVideoMissingPrompts', 'batchVideoBlockedReason']);
+  const batchNames = new Set(['videoPromptRequired', '{ ready: pendingVideos, skipped: skippedVideos }', 'batchVideoBlockedReason']);
   const batchDeclarations = [];
   function collectBatch(node) {
     if (ts.isVariableDeclaration(node) && batchNames.has(node.name.getText(boardTree))) batchDeclarations.push('const ' + node.getText(boardTree) + ';');
@@ -220,13 +238,20 @@ async function main() {
   assert.match(button, /onClick=\{[^}]*batchVideos\(\)\} disabled=\{Boolean\(batchVideoBlockedReason\)\}/);
   for (const supportsPrompt of [true, false]) {
     let calls = 0;
-    const run = { id:'board', cards: [{ id:'shot', videoStatus:'idle', videoPrompt:'' }] };
-    const batch = { ...baseGlobals, run, pendingVideos:run.cards, activeVideoModel:{supportsPrompt},
+    const run = { id:'board', cards: [{ id:'shot', order:1, imageStatus:'done', imageUrl:asset, videoStatus:'idle', videoPrompt:'' }] };
+    const batch = { ...baseGlobals, hasHistoryContent, run, runRef:{current:run}, activeVideoModel:{supportsPrompt},
+      planIndependentVideos, storyboardVideoPromptViolation, channelPauseMessage, channelPausesRef:{current:new Map()},
+      needsStoryboardVideoSubmission:c=>c.videoStatus==='idle', activeChannelPause:'', isActiveVideoStatus:()=>false,
+      resolveStoryboardAutomaticVideoInputs:()=>({usesStoryboardImage:true}), imageAttemptNeedsResolution:()=>false,
+      storyboardCardVideoInputIssue:()=>'', batchSettings:()=> 'fixture', batchCardInput:c=>c.id, navigationRef:{current:false},
+      videoChargeInMinorUnits:price=>Math.round(price*100), compactVideoModelName:()=> 'test', activeVideoResolution:'720p',
+      window:{confirm:summary=>{assert.match(summary,/仅提交分段 1/);return true;}},
       batchMode:'', activeVideoSelectionIssue:'', batchVideoInputIssue:'', batchVideoMissingImages:0,
       batchVideoRatioMismatches:0, videoBatchPreflightRef:{current:false}, workspaceGenerationRef:{current:1},
-      batchAuthorizationRef:{current:null}, buildBatchAuthorization: () => ({runId:run.id}),
+      batchAuthorizationRef:{current:null}, buildBatchAuthorization: () => ({runId:run.id, settings:'fixture',
+        inputs:new Map([['shot','shot']]), clips:new Map([['shot',{duration:5,price:1}]])}),
       userId:'owner', token:'fixture', setNotice() {}, setVideoBatchOutcome() {}, setBatchMode() {},
-      runVideoBatch: async ids => { assert.equal(ids.join(), 'shot'); calls++; },
+      runVideoBatch: async ids => { assert.equal(ids.join(), 'shot'); calls++; const queue = new StoryboardVideoBatch(); queue.dispatched.add('shot'); return queue; },
     };
     const handler = runInNewContext(transpile(batchDeclarations.join('\n') + '\n(' + callback(boardTree,'batchVideos') + ');'), batch);
     await handler();
@@ -266,8 +291,10 @@ async function main() {
   assert.equal(textRequest.requests.length, 1, JSON.stringify(textRequest.notices));
   assert.ok(!textRequest.requests[0].body.image_url && !textRequest.requests[0].body.image_storage_key);
   const result = { passed: true, actualFrontendHandlers: ['video.generate', 'storyboard.generateVideo', 'storyboard.batchVideos'], actualBackendInputGate: true, actualWorkspacePolicy: true, providerRequests: 0, realDatabaseWrites: 0 };
-  mkdirSync('.codex-evidence/video-storyboard-submission-20260902', { recursive: true });
-  writeFileSync('.codex-evidence/video-storyboard-submission-20260902/fixture.json', JSON.stringify(result, null, 2));
+  if (process.env.LOCAL_SUBMISSION_EVIDENCE === '1') {
+    mkdirSync('.codex-evidence/video-storyboard-submission-20260902', { recursive: true });
+    writeFileSync('.codex-evidence/video-storyboard-submission-20260902/fixture.json', JSON.stringify(result, null, 2));
+  }
   console.log(JSON.stringify(result));
 }
 await main();

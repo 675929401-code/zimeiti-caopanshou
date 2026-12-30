@@ -61,6 +61,12 @@ const preferred = { imageModelId: "image", videoModelId: "plain" };
 const selection = matchStoryboardImport(plan, preferred, [{ ...image, id: "earlier" }, image], [{ ...video, id: "earlier" }, video]);
 assert.equal(selection.image?.id, "image");
 assert.equal(selection.video?.id, "plain");
+const grokInput = { ...plan, intakeVerified: true, originalInput: { ...plan.originalInput, video_model_profile: "Grok Imagine（官方图生视频适配）" } };
+const grouped = [{ ...video, name:"MiniMax H3" }, { ...video, name:"grok-imagine-video-1.5", variantLabel:"C", id:"other" }, { ...video, name:"grok-imagine-video-1.5 · G72", variantLabel:"A", id:"same" }];
+assert.equal(matchStoryboardImport(grokInput,preferred,[image],grouped).video?.id,"same");
+assert.equal(matchStoryboardImport(grokInput,{...preferred,videoModelId:"other"},[image],grouped).video?.id,"other");
+assert.equal(matchStoryboardImport(grokInput,preferred,[image],grouped.slice(0,1)).video,undefined);
+assert.equal(matchStoryboardImport({...grokInput,intakeVerified:false},preferred,[image],grouped).video?.id,"plain");
 const multi = { ...video, id: "multi", supportsAudioInput: true, maxReferenceAudios: 3, maxReferenceImages: 5 };
 for (const chosen of [video, multi]) {
   assert.ok(matchesStoryboardVideo(chosen, "9:16", 8));

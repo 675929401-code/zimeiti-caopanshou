@@ -21,9 +21,24 @@ const availability = { exports: {}, require: name => {
 } };
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/video-playback-availability.ts', 'utf8'),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, availability);
-const sandbox = { exports: {}, ...archive, ...availability.exports, NextResponse: { json: (body) => body }, createVideoAccessUrl: async () => { tickets++; return '/ticket'; } };
+const sandbox = { exports: {}, ...archive, ...availability.exports, ...policy('src/lib/video-charge-evidence.ts'), NextResponse: { json: (body) => body }, createVideoAccessUrl: async () => { tickets++; return '/ticket'; } };
 vm.runInNewContext(ts.transpileModule(source.slice(start, end) + '\nexports.snapshot = readLocalVideoTaskSnapshot;', { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, sandbox);
 const cases = [];
+sandbox.videoTaskPercent = () => null;
+for (const [extra, accepted, canCancel] of [
+  [{}, false, true],
+  [{provider_dispatch_started_at:'2026-01-01'}, false, false],
+  [{provider_dispatch_receipt:{attempt:'sent'}}, false, false],
+  [{task_id_external:'fixture-remote-1'}, true, false],
+  [{provider_acknowledged_at:'2026-01-01'}, true, false],
+  [{status:'pending', submission_error_code:'VIDEO_SUBMIT_OUTCOME_UNKNOWN'},false,false],
+]) {
+  const output = await sandbox.exports.snapshot({task:{ id:'vt_fixture', status:'queued', ...extra }, taskId:'vt_fixture'});
+  assert.equal(output.providerAccepted,accepted);
+  assert.equal(output.canCancelQueued,canCancel);
+  assert.equal(JSON.stringify(output).includes('fixture-remote-1'), false);
+  cases.push({ snapshot: Object.keys(extra), accepted, canCancel });
+}
 for (const flags of [{}, { source_expired_at: '2026-10-12' }, { history_hidden_at: '2026-10-12' }, { source_expired_at: 'x', history_hidden_at: 'x' }]) {
  const previous = tickets;
  const result = await sandbox.exports.snapshot({ task: { id: 'owned', status: 'completed', price_charged: 25, billing_state: 'settled', ...flags }, taskId: 'owned', userId: 'owner', userRole: 'student' });

@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { unzipSync } from "fflate";
-import { buildShotArchive, type HistoryShot } from "../src/lib/storyboard-history-export";
+import { buildShotArchive, pairedPromptIds, type HistoryShot } from "../src/lib/storyboard-history-export";
 import { historyTargets, historySelection, sameHistoryTargets, shotNarration } from "../src/lib/storyboard-history-actions";
+
+const first = { id: "9", imagePrompt: "镜头 A", videoPrompt: "动作 A" };
+const same = { ...first, id: "11" };
+assert.deepEqual([...pairedPromptIds([first, same])], [["9","11"],["11","9"]]);
+for (const changed of [{ imagePrompt: "镜头 B" }, { videoPrompt: "动作 B" }, { imagePrompt: "" }]) {
+  assert.equal(pairedPromptIds([first, { ...same, ...changed }]).size, 0);
+}
+assert.equal(pairedPromptIds([first, same, { ...same, id: "13" }]).size, 0);
+assert.equal(pairedPromptIds([{...first, videoPrompt:" "}, {...same, videoPrompt:" "}]).size, 0);
 
 const cards: HistoryShot[] = Array.from({ length: 13 }, (_, i) => ({
   id: "c" + (i+1), order: i + 1, narration: "原始口播" + (i+1),

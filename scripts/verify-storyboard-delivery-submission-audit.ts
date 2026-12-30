@@ -16,12 +16,14 @@ import * as imageResultState from "../src/lib/storyboard-image-result-state";
 import { STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE } from "../src/lib/storyboard-workspace-access";
 import { normalizeStoryboardVideoInputs } from "../src/lib/storyboard-video-inputs";
 import { resolveAiVideoInputAspectRatio } from "../src/lib/ai-video-page-capabilities";
+import { storyboardClipTiming } from "../src/lib/storyboard-clip-timing";
 import { videoChargeInMinorUnits } from "../src/lib/video-model-capabilities";
 import { STORYBOARD_VIDEO_SUBMIT_DEADLINE_MS } from "../src/lib/storyboard-request-deadline";
 import * as autoInputs from "../src/lib/storyboard-automatic-video-inputs";
 import { planShot, storyboardCastIssue, continuityPrompt, sourceStillCurrent } from "../src/lib/storyboard-smart-continuity";
 import { needsStoryboardVideoSubmission } from "../src/lib/storyboard-video-model-selection";
 import * as chain from "../src/lib/storyboard-chain-contract";
+import * as videoBatch from "../src/lib/storyboard-video-batch";
 import {
   activeStoryboardVisualAssetRefs, defaultVisualAssetIdsForCard, removeVisualAssetBindings, rollbackVisualAssetMode, suspendVisualAssetBindings,
   unresolvedVisualAssetBindingIds,
@@ -96,7 +98,7 @@ function actual(name: string, context: Record<string, unknown>): Callable {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText;
   return vm.runInNewContext(compiled, { Error, Date, URL, AbortSignal, AbortController, Symbol, console, workspaceGenerationRef: { current: 1 }, STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE, normalizeStoryboardVideoInputs, ...imageResultState, resolveAiVideoInputAspectRatio, ...autoInputs, ...chain,
-    hasHistoryContent, MAX_REFERENCES, planShot, storyboardCastIssue, continuityPrompt, sourceStillCurrent, needsStoryboardVideoSubmission, ...context }) as Callable;
+    ...videoBatch, hasHistoryContent, MAX_REFERENCES, planShot, storyboardCastIssue, continuityPrompt, sourceStillCurrent, needsStoryboardVideoSubmission, ...context }) as Callable;
 }
 function line(text: string) {
   const index = source.indexOf(text); assert.ok(index >= 0, `Source evidence exists: ${text}`);
@@ -221,6 +223,8 @@ function videoBatchFixture(card: Card) {
   const model = { id: "fixture-video-model", workflowInputMode: "flexible_image", supportsImageInput: true, minReferenceImages: 1, maxReferenceImages: 1, supportsPrompt: true, billingUnit: "per_video" };
   const owned = { assetId: "owned-board-a", storageKey: "fixture/board.png", url: "https://fixture.invalid/board.png", width: 1600, height: 900 };
   const context: Record<string, unknown> = { ...fixture.context,
+    pendingVideos: [card].filter(item => needsStoryboardVideoSubmission(item as Parameters<typeof needsStoryboardVideoSubmission>[0])),
+    skippedVideos: [], channelPausesRef: { current: new Map() }, setChannelPauses: noop,
     run: fixture.runRef.current, batchMode: "", videoBatchPreflightRef: { current: false }, activeVideoSelectionIssue: null,
     videoPromptRequired: true, storyboardImageRatioIssue: () => null, activeImageRatio: "16:9", activeVideoModel: model,
     batchVideoBlockedReason: "", activeVideoResolution: "1080p", activeVideoDuration: 10, tokenChargeConsentRef: { current: {} },
@@ -232,7 +236,7 @@ function videoBatchFixture(card: Card) {
     }, videoChargeInMinorUnits, STORYBOARD_VIDEO_SUBMIT_DEADLINE_MS,
     videoSubmissionsRef: { current: new Set() }, videoSubmissionControllersRef: { current: new Map() },
     videoModels: [model], needsStoryboardBoardExport, prepareStoryboardVideo, rollbackStoryboardBoardBinding,
-    storyboardVideoModelSelectionIssue: () => null, effectiveVideoDuration: () => 10, effectiveVideoResolution: () => "1080p",
+    storyboardVideoModelSelectionIssue: () => null, storyboardClipTiming, effectiveVideoDuration: () => 10, effectiveVideoResolution: () => "1080p",
     storyboardVideoPromptViolation: () => null, setPreparingVideoIds: noop, resolveVideoTokenBillingConsent: () => undefined,
     effectiveVideoCharge: () => 0.55, compactVideoModelName: () => "Fixture video", compileStoryboardDirectorVideoPrompt,
     submittedVideoPrompt: (prompt: string) => prompt, validateVideoInputContract: () => null, getAiVideoPageInputCapabilities: () => ({}),
@@ -281,7 +285,7 @@ async function auditCancelledBatch() {
   findings.push({ id: "SUBMISSION-003", priority: "P2", status: "FIXED_IN_RETEST", title: "批量视频接纳已取消且可重试的分段，并执行一次有效授权",
     expected: "已取消且确认可重试的卡片应与单卡重新生成保持一致，至少不得报告已完成。",
     observed: { ...fixture.counts(), originalStatus: "cancelled", retryable: true, simulatedProviderDispatches: fixture.posts.length, authorizationConsumed: true, notices: fixture.notices },
-    source: [line("const cardIds = run.cards.filter(card => hasHistoryContent(card) && needsStoryboardVideoSubmission(card))"),
+    source: [line("const cardIds = (scope ? candidates.filter(card => !card.removedFromEditor && hasHistoryContent(card) && needsStoryboardVideoSubmission(card)) : pendingVideos)"),
       externalLine("src/lib/storyboard-video-model-selection.ts", "export function needsStoryboardVideoSubmission("), line('if (!cardIds.length) return setNotice("所有视频已经完成");')], ...zeroEffects });
 }
 async function auditInlineBatch() {

@@ -3,6 +3,7 @@
   "projectId": "zimeiti-caopanshou",
   "source": {
     "maxBytes": 134217728,
+    "localDevelopmentManifest": "deploy/policies/local-development-files.v1.json",
     "maxFileBytes": 16777216,
     "topLevelFiles": [
       ".cnb.yml",

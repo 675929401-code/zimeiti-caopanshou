@@ -1,5 +1,6 @@
 "use client";
 
+import { observeWorkspaceUpdates } from "@/lib/workspace-updates";
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { MemberWorkspaceAccess } from "@/components/member-access-prompt";
@@ -61,38 +62,55 @@ export function MemberPermissionProvider({ children }: { children: React.ReactNo
     error: string;
   } | null>(null);
 
-  const refresh = useCallback(async () => {
+  const accepted = useRef<{ epoch: string; tag: string } | null>(null);
+  const refresh = useCallback(async (background = false) => {
     if (!scope?.isCurrent()) return;
     const isCurrent = scope.beginRequest("permissions");
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    setResult({ epoch: scope.epoch, status: "loading", snapshot: null, error: "" });
+    // Never unmount the editor to check an unchanged grant. Reuse is restricted
+    // to the last accepted snapshot in this exact sign-in epoch.
+    const previous = background === true && accepted.current?.epoch === scope.epoch ? accepted.current : null;
+    if (!previous) {
+      accepted.current = null;
+      setResult({ epoch: scope.epoch, status: "loading", snapshot: null, error: "" });
+    }
     try {
       const response = await fetch("/api/member-permissions", {
-        headers: { Authorization: `Bearer ${scope.token}` },
+        headers: { Authorization: `Bearer ${scope.token}`, ...(previous?.tag ? { "If-None-Match": previous.tag } : {}) },
         cache: "no-store",
-        signal: controller.signal,
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
       });
+      if (!isCurrent() || (response.status === 304 && previous?.tag)) return;
+      // A transport outage during a quiet check should not discard unsaved work.
+      // Every action remains authorized by the server. Revoked or mismatched grants fail closed.
+      if (previous && (response.status >= 500 || [408, 429].includes(response.status))) return;
       const body = await response.json().catch(() => ({}));
       if (!isCurrent()) return;
-      if (!response.ok || !body.permission || body.permission.userId !== scope.userId) {
+      if (!response.ok || !body?.permission || body.permission.userId !== scope.userId
+        || !Array.isArray(body.permission.agentNavigationKeys) || !body.permission.agentNavigationKeys.every((key: unknown) => typeof key === "string")
+        || !Array.isArray(body.permission.featureNavigationKeys) || !body.permission.featureNavigationKeys.every((key: unknown) => typeof key === "string")) {
+        accepted.current = null;
         setResult({ epoch: scope.epoch, snapshot: null,
-          error: body.error || "会员权限校验失败",
+          error: typeof body?.error === "string" && body.error ? body.error : "会员权限校验失败",
           status: response.status === 401 ? "anonymous" : "error" });
         return;
       }
+      accepted.current = { epoch: scope.epoch, tag: response.headers.get("etag") ?? "" };
       setResult({ epoch: scope.epoch, status: "ready", snapshot: body.permission as MemberPermissionSnapshot, error: "" });
     } catch {
-      if (!isCurrent()) return;
+      if (!isCurrent() || previous) return;
+      accepted.current = null;
       setResult({ epoch: scope.epoch, snapshot: null, error: "会员权限校验暂不可用", status: "error" });
     }
   }, [scope]);
 
   useEffect(() => {
     void refresh();
-    return () => abortRef.current?.abort();
-  }, [refresh]);
+    const stop = scope ? observeWorkspaceUpdates("permissions", () => void refresh(true)) : undefined;
+    return () => { stop?.(); abortRef.current?.abort(); };
+  }, [refresh, scope]);
   useEffect(() => {
     const handleRefresh = () => { void refresh(); };
     window.addEventListener("member-permissions:refresh", handleRefresh);
@@ -213,6 +231,9 @@ export function MemberFeatureBoundary({ children }: { children: React.ReactNode 
   }, [allowed, authPending, permission.status, preview, requiredFeature, router]);
 
   if (loginRequired && authPending) return <div className="grid min-h-screen place-items-center text-sm text-[var(--muted-foreground)]" role="status">正在核对登录状态…</div>;
+  if (requiredFeature && permission.snapshot && permission.snapshot.userId !== state.auth.user?.id) {
+    return <div role="alert" data-testid="member-feature-owner-changed">账号已切换，请刷新页面后继续。</div>;
+  }
   // The server checks the current account for these workspace routes before
   // rendering either the workspace or its access landing. Reusing the older
   // browser snapshot here can wrongly deny an account after a fresh grant.

@@ -1,3 +1,4 @@
+import {inVideoWorkspace,rankInVideoWorkspace} from '../../../../commerce/server/workspace-video-placement';
 import {videoDirectoryFunding} from '../../../../commerce/server/video-quote-funding';
 import {videoFundingHealth,videoFundingMessage} from '../../../../commerce/server/video-funding-health';
 import {compareVideoChannels,comparableVideoCost,videoInputBillingIssue} from '../../../../commerce/server/video-channel-policy';
@@ -126,8 +127,10 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
     try{acceptance=await commerceModelAcceptanceIndex();acceptanceAvailable=true;}
     catch{acceptanceAvailable=false;}
   }
-  const availableModels=fixedAssist?values.filter(fixedAssistModel):filterModelsByVisibility(kind,values);
   const depthClone=operationId===DEPTH_PURPOSE&&kind==='video';
+  const lane=directVideoDirectory?'generation':depthClone&&policy?.userSelectable!==false?'remix':null;
+  const workspaceValues=lane?values.filter(model=>inVideoWorkspace(model,lane)):values;
+  const availableModels=fixedAssist?workspaceValues.filter(fixedAssistModel):filterModelsByVisibility(kind,workspaceValues);
   const depthCheckout=depthClone&&published?.paidJobsReady===true;
   const visible=kind==='video'?availableModels.filter(m=>!commerceVideoBillingIssue(m,depthCheckout)):availableModels;
   const billingIssue=kind==='video'&&availableModels.length&&!visible.length
@@ -244,7 +247,7 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
       :!verified?'当前配置生成验收中'
       :depthAcceptanceIssues.length?'源视频、替换图与参考声音链路尚未全部通过':'可生成');
     const configurationSelectable=fixedAssist||kind==='video'||Boolean(curatedProfileId&&curatedProfileForModel(m)?.configurationSelectable);
-    const {costPrice:_,secondRates:_secondRates,imageRates:_imageRates,tokenRates:_tokenRates,directorPricing:_directorPricing,billingUnit:__,configHash:___,verifiedAt:____,endpoint:_____,protocol:______,modelName:_______,internalModelId:________,provider:_________,enabled:__________,secret:___________,...safe}=m;
+    const {commercePlacements:_placements,costPrice:_,secondRates:_secondRates,imageRates:_imageRates,tokenRates:_tokenRates,directorPricing:_directorPricing,billingUnit:__,configHash:___,verifiedAt:____,endpoint:_____,protocol:______,modelName:_______,internalModelId:________,provider:_________,enabled:__________,secret:___________,...safe}=m;
     const acceptancePending = depthClone && !unavailable && published?.paidJobsReady === true
       && acceptanceAvailable && (!verified || depthAcceptanceIssues.length > 0)
       && c.available !== false && c.executionSupported !== false;
@@ -358,6 +361,11 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
       .sort((a,b)=>parseInt(a)*(a.endsWith('k')?1000:1)-parseInt(b)*(b.endsWith('k')?1000:1));
     return [{...best.row,displayName:profile.name,tierLabel:profile.tier,memberChannelIds:candidates.map(c=>c.id),memberResolutionOptions}];
   }):[];
+  // A family keeps its earliest eligible channel's position. Routing among
+  // equivalent deployments still uses readiness, funding and channel cost.
+  const generationRank=(row:typeof memberVideos[number])=>Math.min(...row.memberChannelIds
+    .map(id=>rankInVideoWorkspace(bindings.get(id),'generation')));
+  memberVideos.sort((a,b)=>generationRank(a)-generationRank(b));
   const hasMemberVideoDirectory=memberVideos.length>0;
   // An empty match is recoverable. Only suggest settings from products that
   // accept these files. No alternative is selected or quoted on the user's behalf.
@@ -389,6 +397,7 @@ export async function GET(request:Request){try{const user=requireIdentity(reques
     ?(directVideoDirectory?memberVideos:sceneVideos.filter(m=>!fundingBlockedIds.has(m.id)&&m.selectionCompatible&&
       (remixPicker?m.generationReady&&m.modeCompatible&&!fundingUnknownIds.has(m.id):m.generationReady||depthClone&&m.acceptancePending&&m.memberBilling?.unit!=='token')))
     :fixedAssist?annotated:lockedIds?curatedCandidates.filter(model=>lockedIds.some(id=>modelMatchesIdentifier(model,id))):curatedCandidates;
+  if(lane==='remix')scoped.sort((a,b)=>rankInVideoWorkspace(bindings.get(a.id),lane)-rankInVideoWorkspace(bindings.get(b.id),lane));
   const seen=new Set<string>();
   const governed=kind!=='video'?independentCommerceChannels(scoped.filter(model=>kind!=='image'||model.modeCompatible)):scoped.filter(model=>{
     const key=canvasDirectory?model.id:String(model.curatedProfileId||model.displayName).toLowerCase();

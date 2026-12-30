@@ -55,23 +55,24 @@ export function classifyVideoProviderError(
     return { category: "configuration", code: "VIDEO_DURATION_UNSUPPORTED", publicMessage: `${publicModelName}不支持所选时长，请选择该模型开放的秒数`, operatorMessage, retryable: false };
   }
 
-  if (/预扣费额度失败|渠道额度暂不可用|(?:额度|配额).*(?:不可用|不足|耗尽|等待恢复)|user quota is not enough|insufficient[_\s-]*(?:quota|balance|credits?|funds)|quota.*(?:not enough|exceeded|insufficient)|(?:balance|余额).*(?:insufficient|不足)|payment required|arrearage|\b402\b/iu.test(operatorMessage)) {
+  if (/预扣费额度失败|渠道额度暂不可用|(?:额度|配额).*(?:不可用|不足|耗尽|等待恢复)|user quota is not enough|quota[_\s-]not[_\s-]enough|insufficient[_\s-]*(?:quota|balance|credits?|funds)|quota.*(?:not enough|exceeded|insufficient)|(?:balance|余额).*(?:insufficient|不足)|payment required|arrearage|\b402\b/iu.test(operatorMessage)) {
     return {
       category: "account_quota",
       code: "CHANNEL_QUOTA_UNAVAILABLE",
-      publicMessage: `${publicModelName}的渠道额度暂不可用，请联系管理员检查该模型渠道账户`,
+      publicMessage: `${publicModelName}的渠道额度暂不可用，请更换模型或联系管理员处理。无需为此充值本站余额`,
       operatorMessage,
       retryable: false,
     };
   }
 
-  // 上游任务已过期 / 不存在属终止态。若不单独识别，平台会把它当成可重试的
-  // 未知错误一直轮询，用户端永远“处理中”。这里给出稳定、可操作的产品文案。
-  if (/(?:task|job|任务|作业)[^。]{0,12}(?:not[_\s-]?found|不存在|过期|已失效)|(?:not[_\s-]?found|expired|gone|unknown[_\s-]?task)/iu.test(operatorMessage)) {
+  // A model lookup failure during submission is not a missing provider job.
+  // Match only task-specific expiry. An endpoint, token or reference URL may
+  // also say "not found" or "expired", even when no job was created.
+  if (/(?:\b|[_-])(?:task|job)[_\s-]+(?:id[_\s:=#-]+(?:["']?[\w-]{1,96}["']?\s+)?)?(?:(?:has|is|was)[_\s-]+)?(?:not[_\s-]?found|expired|gone)\b|unknown[_\s-]+(?:task|job)(?=$|[.:,，。]|[_\s-]+id\b)|(?:任务|作业)(?:已|已经)?(?:不存在|过期|失效|被删除)/iu.test(operatorMessage)) {
     return {
       category: "provider_unavailable",
       code: "VIDEO_TASK_TERMINAL_EXPIRED",
-      publicMessage: `${publicModelName}的上游任务已过期或不存在，请重新提交本段`,
+      publicMessage: `${publicModelName}的上游任务已过期或不存在，请先核对原任务和扣费状态`,
       operatorMessage,
       retryable: false,
     };
@@ -90,7 +91,7 @@ export function classifyVideoProviderError(
       publicMessage: publicModelName + "无法读取当前参考素材，请重新上传后重试", operatorMessage, retryable: false };
   }
 
-  if (/渠道认证配置异常|invalid api.?key|invalid.?access.?key.?id|access.?denied|invalid token|unauthori[sz]ed|forbidden|authentication|\b401\b|\b403\b/iu.test(operatorMessage)) {
+  if (/渠道认证配置异常|invalid api.?key|invalid.?access.?key.?id|access.?denied|invalid token|unauthori[sz]ed|forbidden|authentication|(?:api[_\s-]?key|token|credential)[_\s-]+(?:has[_\s-]+)?expired|凭据已过期|\b401\b|\b403\b/iu.test(operatorMessage)) {
     return {
       category: "authentication",
       code: "CHANNEL_AUTH_INVALID",
@@ -100,11 +101,11 @@ export function classifyVideoProviderError(
     };
   }
 
-  if (/当前没有可用通道|model[_\s-]?not[_\s-]?found|no available channel|unsupported model|model (?:is )?not (?:found|supported)|模型通道不可用|模型(?:不存在|已下架|不支持)|无可用(?:模型)?通道/iu.test(operatorMessage)) {
+  if (/当前没有可用通道|model[_\s-]?not[_\s-]?found|no available channel|unsupported model|model (?:["'][^"']{1,90}["'] )?(?:is )?not (?:found|supported)|模型通道不可用|模型(?:不存在|已下架|不支持)|无可用(?:模型)?通道/iu.test(operatorMessage)) {
     return {
       category: "model_channel",
       code: "MODEL_CHANNEL_UNAVAILABLE",
-      publicMessage: `${publicModelName}当前没有可用通道，请稍后重试；如持续出现请联系管理员检查该模型渠道配置`,
+      publicMessage: `${publicModelName}当前没有可用通道，请更换模型，或联系管理员检查该模型渠道配置`,
       operatorMessage,
       retryable: false,
     };
@@ -152,11 +153,18 @@ export function classifyVideoProviderError(
     };
   }
 
+  // A failed moderation service says nothing about the submitted content.
+  if (/(?:moderation|safety|content.?filter|审核服务).{0,45}(?:timeout|timed out|unavailable|unreachable|服务异常|超时|不可用)/iu.test(operatorMessage)) {
+    return { category: "provider_unavailable", code: "CHANNEL_SERVICE_UNAVAILABLE",
+      publicMessage: `${publicModelName}的渠道服务暂时不可用，尚未取得检查结论，请稍后查看原任务`,
+      operatorMessage, retryable: true };
+  }
+
   if (/data.?inspection.?failed|sensitive.?content|生成审核|content.?policy|content[_ -]?filter|public_error_(?:image|video|text)_filtered|moderation|safety|内容审核|违规|敏感/iu.test(operatorMessage)) {
     return {
       category: "content_policy",
       code: "VIDEO_CONTENT_REJECTED",
-      publicMessage: `${publicModelName}的内容未通过生成审核，请调整提示词或参考图后重试`,
+      publicMessage: `${publicModelName}的上游返回内容审核未通过。请查看任务详情，核对提示词和参考素材`,
       operatorMessage,
       retryable: false,
     };
@@ -196,6 +204,8 @@ export function localVideoTaskFailureMessage(code: unknown): string | undefined 
 const localFailures:Record<string,string>={
         INSUFFICIENT_CASH_BALANCE:'本站钱包余额不足，请充值后重新生成。本次未扣费。',
         MEMBERSHIP_REQUIRED:'会员状态已失效，请激活或续费后重新生成。本次未扣费。',
+        VIDEO_QUEUE_REVALIDATION_FAILED:'排队超时或账号、素材、模型配置有变。未提交生成服务，请核对后重试。',
+        VIDEO_QUEUE_SUBMISSION_PRECHECK:'视频发送前校验未通过，请检查素材和模型配置后重试。',
         DIGITAL_ACCOUNT_UNAVAILABLE:'账号状态已变更，任务未提交，本次未扣费。',
         DIGITAL_MODEL_UNAVAILABLE:'所选模型暂时不可用，任务未提交，本次未扣费。',
         DIGITAL_MODEL_CONFIGURATION_CHANGED:'模型配置已更新，请重新选择后生成。本次未扣费。',

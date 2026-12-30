@@ -35,7 +35,7 @@ const routeContext = {
 };
 runInNewContext(ts.transpileModule(`export async function inspect(selectedModel: unknown) { ${guard}; return Response.json({ reachedParameterValidation: true }); }`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-}).outputText, { ...routeContext, Response });
+}).outputText, { ...routeContext, Response, source_video_url: undefined, hasPriorWorkspaceRequest: false });
 
 const base: VideoModelConfig = {
   id: "offline-gaorui-contract", name: "Offline contract", provider: "gaorui", protocol_type: "gaorui_video",

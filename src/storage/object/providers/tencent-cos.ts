@@ -20,6 +20,7 @@
 import { Writable } from "node:stream";
 import {createHash} from "node:crypto";
 import { VOICE_MEDIA_LIMIT } from "@/lib/vs/voice-workspace-limits";
+import { filmSourceReadLimit } from "@/lib/short-drama/film-delivery-limits";
 import type {
   IStorageProvider,
   StorageProviderType,
@@ -44,6 +45,7 @@ const CATEGORY_PREFIX: Record<FileCategory, string> = {
 };
 
 function boundedReadMaximum(key: string): number {
+  if (key.startsWith("videos/scoped/short-drama/")) return filmSourceReadLimit(key);
   if (key.startsWith("short-drama/final/") && key.toLowerCase().endsWith(".mp4")) return 128 * 1024 * 1024;
   if (key.startsWith("voice/references/") && /\.(?:mp4|mov)$/iu.test(key)) return VOICE_MEDIA_LIMIT;
   if (/^admin-image-publication\/[a-f0-9]{64}\/ivc_[a-f0-9]{64}\/[a-f0-9]{64}\/[a-f0-9]{64}$/u.test(key)) return 30 * 1024 * 1024;
@@ -54,6 +56,15 @@ function boundedReadError(error?: { statusCode?: number; code?: string; message?
   if (error?.statusCode === 404 && error.code === "NoSuchKey") return new Error("STORAGE_OBJECT_NOT_FOUND");
   if (error?.message === "STORAGE_OBJECT_TOO_LARGE" || error?.message === "STORAGE_READ_TIMEOUT") return new Error(error.message);
   return new Error("STORAGE_OBJECT_READ_FAILED");
+}
+
+// A 451 alone is ambiguous. Only report account arrears when COS explicitly
+// says so. Never send its raw XML, request id or signed URL to the browser.
+function cosReadError(error: Error & { statusCode?: number }, operation: string) {
+  if (error.statusCode === 451 && /\barrears\b|欠费/iu.test(error.message)) {
+    return new Error("COS_ACCOUNT_IN_ARREARS");
+  }
+  return new Error(`[TencentCOS] ${operation}: ${error.message}`);
 }
 
 export class TencentCOSProvider implements IStorageProvider {
@@ -211,7 +222,7 @@ export class TencentCOSProvider implements IStorageProvider {
         },
         (err: Error | null, data: any) => {
           if (err) {
-            reject(new Error(`[TencentCOS] 读取失败: ${err.message}`));
+            reject(cosReadError(err, "读取失败"));
             return;
           }
           resolve(Buffer.from(data.Body));
@@ -376,7 +387,7 @@ export class TencentCOSProvider implements IStorageProvider {
         },
         (err: Error | null, data: { Body?: Buffer | Uint8Array | string } | null) => {
           if (err) {
-            reject(new Error(`[TencentCOS] 范围读取失败: ${err.message}`));
+            reject(cosReadError(err, "范围读取失败"));
             return;
           }
           resolve(Buffer.from(data?.Body || []));

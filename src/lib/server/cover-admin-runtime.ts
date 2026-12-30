@@ -24,7 +24,9 @@ export type CoverAdminRuntimePreview = { systemPrompt: string; userMessage: stri
 export type CoverAnalysisModelSelection = { internalId: string; id: string; displayName: string; imageParsing: boolean;
   maxContextTokens: number; maxReplyTokens: number; fingerprint: string; billingFingerprint?: string };
 type ModelRow = Record<string, unknown>;
-const MODEL_FIELDS = "id,name,model_name,description,category,icon_url,deep_thinking_type,enable_web_search,image_parsing,file_parsing,is_active,is_hidden,sort_order,user_access,token_billing_enabled,input_cost_per_million,output_cost_per_million,cached_cost_per_million,profit_margin,token_rounding_unit,max_context_tokens,max_reply_tokens";
+// Dispatch reads cache-write and long-context prices from api_protocol_config.
+// Keep it server-side so the quote uses the same rates without exposing the protocol.
+const MODEL_FIELDS = "id,name,model_name,description,category,icon_url,deep_thinking_type,enable_web_search,image_parsing,file_parsing,is_active,is_hidden,sort_order,user_access,token_billing_enabled,input_cost_per_million,output_cost_per_million,cached_cost_per_million,profit_margin,token_rounding_unit,api_protocol_config,max_context_tokens,max_reply_tokens";
 const previewSchema = z.object({ mode: z.enum(["script", "product", "reference", "compose"]),
   styleKey: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u).optional(), releaseId: z.string().min(1).max(120).optional(),
   workflowReleaseId: z.string().min(1).max(120).optional(), text: z.string().max(20_000).optional(),

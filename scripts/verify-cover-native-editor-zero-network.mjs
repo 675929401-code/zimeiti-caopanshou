@@ -21,7 +21,7 @@ const script = ts.transpileModule(`${common}\n${body}\nresult = {nativeSelected,
 const cases = [];
 for (const mode of ["native", "overlay", "legacy"]) {
   let edits = 0, notices = [];
-  const context = { originalOrderDisplay: null, generatedOverlayLayout: undefined, selected: { backgroundAssetId: "owned-source", renderPlan: { planVersion: 2,
+  const context = { historyPreview: null, originalOrderDisplay: null, generatedOverlayLayout: undefined, selected: { backgroundAssetId: "owned-source", renderPlan: { planVersion: 2,
     ...(mode !== "legacy" ? { textRendering: { mode, version: "cover-text-rendering/1" } } : {}) } },
     setNotice: value => notices.push(value), setTitle: () => edits++, setManualTitle: () => {}, setTitleStyle: () => edits++,
     manualTitleRef: { current: false }, titleRevision: { current: 0 }, titleStyleTouched: { current: false }, editorRevision: { current: 0 }, bump: () => {}, result: null };
@@ -39,7 +39,7 @@ const previewScript = ts.transpileModule(["output", "previewOutput"].map(n => ex
   + "\nresult = previewOutput;", { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const coverOutputSizes = { "3:4": { width: 1080, height: 1440 }, "16:9": { width: 1920, height: 1080 } };
 for (const editableSelected of [false, true]) {
-  const context = { workbench: { ratio: "16:9", editableSelected, selected: { ratio: "3:4", outputWidth: 1080, outputHeight: 1440 } }, coverOutputSizes, result: null };
+  const context = { showingExample: false, workbench: { ratio: "16:9", editableSelected, selected: { ratio: "3:4", outputWidth: 1080, outputHeight: 1440 } }, coverOutputSizes, result: null };
   vm.runInNewContext(previewScript, context);
   assert.equal(context.result.width, editableSelected ? 1920 : 1080);
   assert.equal(context.result.height, editableSelected ? 1080 : 1440);

@@ -76,7 +76,14 @@ export function ModelExchangePanel({ token, models, activeType, onClose, onStage
   const compactFile = useRef<{name:string; sheets:NonNullable<ReturnType<typeof readModelWorkbook>["compactSheets"]>} | null>(null);
   const [collectionNotes, setCollectionNotes] = useState<Array<{ row: number; model: string; message: string }>>([]);
   const [sourceId, setSourceId] = useState("");
-  const [contents, setContents] = useState("");
+  const [contents, replaceContents] = useState("");
+  const [videoKeys, setVideoKeys] = useState<Record<number, string>>({});
+  // Keys never enter a manifest, a worksheet or a new import's row positions.
+  function setContents(value: string) {
+    replaceContents(value);
+    setVideoKeys({});
+    attempt.current = null;
+  }
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState<"preview" | "stage" | "file" | "export" | null>(null);
   const [message, setMessage] = useState("");
@@ -214,7 +221,7 @@ export function ModelExchangePanel({ token, models, activeType, onClose, onStage
       const res = await fetch("/api/admin/models?mode=exchange", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(requestId ? { "Idempotency-Key": requestId } : {}) },
-        body: JSON.stringify(body),
+        body: JSON.stringify(Object.keys(videoKeys).length ? { ...body, videoKeys } : body),
       });
       status = res.status;
       const result = await res.json();
@@ -258,14 +265,14 @@ export function ModelExchangePanel({ token, models, activeType, onClose, onStage
     <Dialog open onOpenChange={open => { if (!open && !inFlight.current) onClose(); }}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] p-6 sm:max-w-4xl">
         <DialogTitle>批量导入与导出</DialogTitle>
-        <DialogDescription>生图、视频、对话各一表。已接通的分组自动匹配凭据和协议。对话成本按每百万 Token 填写。</DialogDescription>
+        <DialogDescription>生图、视频、对话各一表。视频模板只引用接口配置，预检后逐行填写独立密钥，再次预检。请勿将密钥写进文件。对话成本按每百万 Token 填写。</DialogDescription>
         <div className="mt-2 flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-4">
           <select aria-label="模型类型" value={type} onChange={event => { setType(event.target.value as ExchangeType); setSourceId(""); }} className={action}>
             {Object.entries(kindNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
           <button type="button" className={action} onClick={() => void exportCurrent()} disabled={Boolean(busy || unknownRequest)}><Download size={15} aria-hidden />导出中转站 Excel</button>
           <select aria-label="模板凭据来源" value={sourceId} onChange={event => setSourceId(event.target.value)} className={action + " min-w-52 max-w-80"}>
-            <option value="">模板选择已有渠道凭据</option>
+            <option value="">{type === "video" ? "选择渠道接口模板" : "模板选择已有渠道凭据"}</option>
             {candidates.map(row => <option key={String(row.credential_source)} value={String(row.credential_source)}>{String(row.name)} · {String(row.protocol_type)}</option>)}
           </select>
           <button type="button" className={action} onClick={downloadTemplate}>下载固定模板</button>
@@ -313,7 +320,17 @@ export function ModelExchangePanel({ token, models, activeType, onClose, onStage
               <thead className="sticky top-0 bg-[var(--card)]"><tr><th className="px-3 py-2">行</th><th className="px-3 py-2">模型与接口</th><th className="px-3 py-2">预检结果</th></tr></thead>
               <tbody>{preview.rows.map(row => <tr key={row.row} className="border-t border-[var(--border)]">
                 <td className="px-3 py-2">{sourceRows[row.row - 1] ?? row.row}</td>
-                <td className="max-w-64 break-words px-3 py-2">{row.name}<span className="block text-[var(--muted-foreground)]">{row.protocol}</span></td>
+                <td className="max-w-64 break-words px-3 py-2">{row.name}<span className="block text-[var(--muted-foreground)]">{row.protocol}</span>
+                  {row.type === "video" && row.status !== "exists" && <input type="password" autoComplete="new-password"
+                    aria-label={`第 ${sourceRows[row.row - 1] ?? row.row} 行视频专用密钥`} placeholder="本型号独立密钥"
+                    className="mt-1 w-full rounded border px-2 py-1" disabled={Boolean(busy || unknownRequest)}
+                    value={videoKeys[row.row] ?? ""} onChange={event => {
+                      setVideoKeys({ ...videoKeys, [row.row]: event.target.value });
+                      setPreview({ ...preview, canStage: false, previewSha256: "" });
+                      attempt.current = null;
+                      setMessage("密钥已修改，请重新预检。");
+                    }} />}
+                </td>
                 <td className={`px-3 py-2 ${row.status === "invalid" ? "text-[var(--destructive)]" : "text-[var(--muted-foreground)]"}`}>{pricingSummary(row)}</td>
               </tr>)}</tbody>
             </table>

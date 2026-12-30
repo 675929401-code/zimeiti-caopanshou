@@ -80,6 +80,20 @@ async function main() {
     assert.equal(content?.filter((item) => item.type === "image_url").length, 3);
 
     const polled = await pollVideoTask(config, submitted.taskId);
+    const transport = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => Response.json({id:"wrong-job",status:"completed",video_url:"https://fixture.invalid/wrong.mp4"});
+      const mismatch = await pollVideoTask(config, submitted.taskId);
+      assert.equal(mismatch.status,"processing");
+      assert.equal(mismatch.videoUrl,undefined);
+      assert.equal(mismatch.queryHttpStatus,0);
+      globalThis.fetch = async () => new Response("not json");
+      assert.equal((await pollVideoTask(config, submitted.taskId)).queryHttpStatus,0);
+      globalThis.fetch = async () => Response.json({id:submitted.taskId,status:"failed",error:"confirmed failure"});
+      const failed = await pollVideoTask(config,submitted.taskId);
+      assert.equal(failed.status,"failed");
+      assert.equal(failed.queryHttpStatus,undefined);
+    } finally { globalThis.fetch=transport; }
     assert.equal(requests[1]?.url, "https://token.secure-skill.com/v1/jobs/job_omni_edit_001");
     assert.deepEqual(polled, {
       taskId: "job_omni_edit_001",

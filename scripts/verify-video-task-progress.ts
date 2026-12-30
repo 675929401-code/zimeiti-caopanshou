@@ -5,7 +5,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as jsxRuntime from 'react/jsx-runtime';
 import ts from 'typescript';
-import { videoProgressStatus, videoProgressLabel, videoSubmissionConfirmationSignal, updateVideoConfirmationMap } from '../src/lib/video-task-progress';
+import { videoWaitNotice, videoProgressStatus, videoProgressLabel, videoSubmissionConfirmationSignal, updateVideoConfirmationMap } from '../src/lib/video-task-progress';
 import { boundVideoTaskModel } from '../src/lib/video-model-selection-state';
 
 for (const stage of ['confirming_submission', 'submission_unknown']) {
@@ -111,7 +111,7 @@ const icon = () => React.createElement('svg', { 'aria-hidden': true });
 const baseBindings = () => ({
   card, userId: 'user-a', run: runRef.current, videoConfirmationTasks: markers,
   isActiveVideoStatus, videoNeedsRequestReconciliation: reconciliation, storyboardVideoConfirmationKey: key,
-  statusText, cardStatus, submittedVideoTaskLabel: () => '测试视频 · 15秒', Loader2: icon, Film: icon,
+  reviewMessage: "", waitTimings: new Map(), StoryboardWait: icon, videoSubmissionsRef: {current:new Set()}, statusText, cardStatus, submittedVideoTaskLabel: () => '测试视频 · 15秒', Loader2: icon, Film: icon,
   VIDEO_DELIVERY_STAGES: ['已提交', '上游生成', '接收结果', '完成'], cardVideoStageIndex: () => 0,
   formatElapsed: () => '已等待 10 秒', formatLastChecked: lastChecked, clockNow: 1_000,
 });
@@ -120,12 +120,12 @@ const boardHeader = jsx(boardTree, 'sbw-card-details');
 function boardMarkup(): string {
   const bindings = baseBindings();
   const confirmingVideoSubmission = evaluate<boolean>(condition, bindings);
-  const scope = { ...bindings, confirmingVideoSubmission, hasCardError: false, paintFeedbackInPreview: false,
+  const scope = { ...bindings, compactEditor: true, confirmingVideoSubmission, hasCardError: false, paintFeedbackInPreview: false,
     knownVideoProgress: card.videoProgress, viewStatus: { status: card.videoStatus, label: statusText(card.videoStatus) } };
   return renderToStaticMarkup(evaluate<() => React.ReactNode>(`() => (<>${boardHeader}{${boardFrame}}</>)`, scope)());
 }
 function assertNeutral(html: string) {
-  assert.match(html, /正在确认结果/u);
+  assert.match(html, /正在确认结果|上游尚未确认是否受理/u);
   assert.doesNotMatch(html, /progressbar|aria-valuenow|渲染|收到进度更新|INTERNAL_DIAGNOSTIC|上次查询|已等待|sbw-video-stage-steps|\d+%/u);
 }
 assertNeutral(boardMarkup());
@@ -195,19 +195,19 @@ markers = new Map();
 card.videoTaskId = '';
 evaluate<() => void>(`() => { ${historyMarkerLoop.getText(boardTree)} }`, {
   runRef, tasks: [{ id: 'business-task-a', taskIdExternal: 'provider-restored-task', clientRequestId: 'request-a', status: 'queued' }],
-  rememberVideoConfirmation: remember,
+  matchStoryboardVideoTask: evaluate(functionText('matchStoryboardVideoTask')), rememberVideoConfirmation: remember,
 })();
-card.videoTaskId = 'provider-restored-task';
+card.videoTaskId = 'business-task-a';
 const restoredIdentity = key('user-a', 'run-a', card, card.videoTaskId);
-assert.equal(markers.get(restoredIdentity), false, 'legacy history marker must use the same external tracking ID as hydration');
+assert.equal(markers.get(restoredIdentity), false, 'legacy history marker must use the same internal tracking ID as hydration');
 remember('run-a', card.id, card.videoTaskId, { status: 'pending', processingStage: 'confirming_submission' }, 'request-a');
-assert.equal(markers.get(restoredIdentity), false, 'late pending cannot regress the restored external task');
+assert.equal(markers.get(restoredIdentity), false, 'late pending cannot regress the restored internal task');
 card.videoTaskId = 'business-task-a';
 markers = new Map();
 card.videoClientRequestId = undefined;
 evaluate<() => void>(`() => { ${historyMarkerLoop.getText(boardTree)} }`, {
   runRef, tasks: [{ id: 'business-task-a', taskIdExternal: '', clientRequestId: 'request-a', status: 'pending' }],
-  rememberVideoConfirmation: remember,
+  matchStoryboardVideoTask: evaluate(functionText('matchStoryboardVideoTask')), rememberVideoConfirmation: remember,
 })();
 assert.equal(markers.get(key('user-a', 'run-a', card, card.videoTaskId)), true,
   'an exact restored task must recover confirmation when the old card omitted its client request field');
@@ -216,7 +216,7 @@ card.videoClientRequestId = 'request-a';
 markers = new Map();
 evaluate<() => void>(`() => { ${historyMarkerLoop.getText(boardTree)} }`, {
   runRef, tasks: [{ id: 'business-task-a', taskIdExternal: '', clientRequestId: 'request-b', status: 'pending' }],
-  rememberVideoConfirmation: remember,
+  matchStoryboardVideoTask: evaluate(functionText('matchStoryboardVideoTask')), rememberVideoConfirmation: remember,
 })();
 assert.equal(markers.size, 0, 'two explicit conflicting client request identities must not be merged');
 assert.match(lastChecked(1_000, 1_001), /上次查询/u);
@@ -229,7 +229,7 @@ const videoBindings = {
   task, isActiveVideoTaskStatus: (status: string) => ['pending', 'queued', 'processing', 'generating', 'finalizing'].includes(status),
   videoProgressLabel, Loader2: icon, Square: icon, models: [], boundVideoTaskModel,
   cancelTask: () => { throw new Error('DOM_RENDER_MUST_NOT_CANCEL_TASK'); }, nowTick: 10_000,
-  confirmingVideoSubmission: videoSubmissionConfirmationSignal(task) === true,
+  attention: videoWaitNotice(task), refreshHistoryFirstPage: () => undefined,
 };
 assertNeutral(renderToStaticMarkup(evaluate<() => React.ReactNode>(`() => (${videoFrame})`, videoBindings)()));
 
@@ -243,7 +243,7 @@ for (const unknown of [true, false]) {
     data: { status: 'pending', task_submitted: unknown ? null : true, business_task_id: 'business-task-a',
       submission_outcome: unknown ? 'unknown' : 'accepted', message: 'INTERNAL_DIAGNOSTIC' },
     videoSubmissionConfirmationSignal, taskId: 'business-task-a', localId: 1, clientRequestId: 'request-a',
-    task: { cardIndex: 1 }, currentModel: { id: 'model-a', name: '测试模型' },
+    task: { cardIndex: 1 }, taskHeading: () => '任务1', currentModel: { id: 'model-a', name: '测试模型' },
     selectedModel: { modelName: '测试模型' }, selectedModelId: 'model-a',
     videoCacheSubmissionBinding: () => 'business-task-a',
     setTasks: (update: (tasks: Array<Record<string, unknown>>) => Array<Record<string, unknown>>) => { nextTasks = update(nextTasks); },

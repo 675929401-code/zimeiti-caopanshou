@@ -1,5 +1,5 @@
 import { isCurrentDigitalHumanTask, DIGITAL_HUMAN_TASK_FILTER } from '@/lib/digital-human-task';
-import { videoTaskPercent, videoSnapshotDetail } from "@/lib/video-task-progress";
+import { videoTaskPercent, videoSnapshotDetail, videoWaitNotice } from "@/lib/video-task-progress";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { authorizeCurrentApiUser } from "@/lib/current-api-user";
@@ -14,6 +14,7 @@ import { readShortDramaVideoBatches, videoTaskHistoryCategory } from "@/lib/serv
 import { hideMediaHistoryItem } from "@/lib/media-history-visibility";
 import { removeVideoHistoryThumbnails } from "@/lib/video-history-cleanup";
 import { canRetryVideoHistoryTask, sortVideoHistoryBySubmission, videoTokenBillingMessage } from '@/lib/video-history-presentation';
+import { confirmedVideoCharge } from '@/lib/video-charge-evidence';
 import { canManuallyRetryUnsubmittedVideoTask } from '@/lib/video-manual-retry-eligibility';
 import { isVideoHistoryExpired, isVideoHistoryExplicitlyHidden, isVideoHistoryProtected, videoHistoryTerminalTime, VIDEO_HISTORY_RETENTION_MS, VIDEO_HISTORY_TERMINAL_STATUSES, VIDEO_HISTORY_SETTLED_BILLING_STATES, VIDEO_HISTORY_CLEARABLE_BILLING_STATES, type VideoHistorySurface } from '@/lib/video-history-policy';
 import { isStoryboardArchiveExpired, isStoryboardVideoTask, storyboardVideoDeliveryState, storyboardVideoRetainedUntil, usableStoryboardArchive } from '@/lib/storyboard-video-archive-policy';
@@ -60,6 +61,7 @@ interface VideoTaskRow {
   billingState?: string;
   progress: number | null;
   statusDetail: string;
+  attentionLabel?: string;
   createdAt: string;
   completedAt: string;
   batchId: string;
@@ -83,6 +85,8 @@ function mapTaskRow(t: Record<string, unknown>): VideoTaskRow {
   const model = (t.video_models as Record<string, unknown>) || {};
   const publicModelName = publicModelDisplayName({ ...model, id: t.model_id, name: model.name || "所选视频模型" });
   const internalPublicModelId = t.model_id ? toPublicModelId("video", String(t.model_id)) : "";
+  const attention = videoWaitNotice({ status: t.status, startedAt: t.created_at, billingState: t.billing_state,
+    errorCode: t.submission_error_code, taskIdExternal: t.task_id_external || undefined, providerPollFailures: t.provider_poll_failures });
   const rawError = String(t.error_message ?? "");
   const taskId = String(t.id ?? "");
   let requestSnapshot: VideoGenerationRequestSnapshotV1 | undefined;
@@ -131,16 +135,16 @@ function mapTaskRow(t: Record<string, unknown>): VideoTaskRow {
     status: String(t.status ?? ""),
     videoUrl: t.status === "completed" && (!storyboard || mediaAvailable) ? String(t.video_url ?? "") : "",
     thumbnailUrl: "",
-    errorMessage: rawError && t.status === "failed"
+    errorMessage: t.status === "failed"
       ? localVideoTaskFailureMessage(t.submission_error_code) || classifyVideoProviderError(rawError, publicModelName).publicMessage
-      : mediaMessage || videoTokenBillingMessage(t.billing_state),
-    priceCharged: t.price_charged != null && String(t.price_charged).trim() && Number.isFinite(Number(t.price_charged)) && Number(t.price_charged) >= 0
-      ? Number(t.price_charged) : undefined,
+      : mediaMessage || videoTokenBillingMessage(t.billing_state) || attention?.detail || "",
+    attentionLabel: attention?.label,
+    priceCharged: confirmedVideoCharge(t.price_charged),
     // Missing legacy billing tracking is not an explicitly unresolved charge.
     // Preserve absence across JSON rather than turning null into a protected "" state.
     billingState: t.billing_state == null ? undefined : String(t.billing_state),
     progress: videoTaskPercent(t.status, t.provider_progress),
-    statusDetail: videoSnapshotDetail(t.status, t.provider_status_message),
+    statusDetail: attention?.detail || videoSnapshotDetail(t.status, t.provider_status_message),
     createdAt: String(t.created_at ?? ""),
     completedAt: String(t.completed_at ?? ""),
     batchId: String(t.batch_id ?? ""),
@@ -496,7 +500,7 @@ export async function GET(request: NextRequest) {
     const supabase = getSupabaseClient();
     const userId = user.userId || user.username || "unknown";
 
-    const selectFields = "id, client_request_id, request_fingerprint, request_snapshot, model_id, task_id_external, task_label, prompt, first_frame_url, last_frame_url, reference_image_url, aspect_ratio, resolution, duration_seconds, status, video_url, storage_url, storyboard_archive_expires_at, storyboard_archive_state, thumbnail_url, error_message, submission_error_code, billing_state, provider_result_url, source_expired_at, price_charged, created_at, completed_at, batch_id, batch_topic, card_index, provider_progress, provider_status_message, video_models(name,model_name,protocol_type,api_protocol_config)";
+    const selectFields = "id, client_request_id, request_fingerprint, request_snapshot, model_id, task_id_external, task_label, prompt, first_frame_url, last_frame_url, reference_image_url, aspect_ratio, resolution, duration_seconds, status, video_url, storage_url, storyboard_archive_expires_at, storyboard_archive_state, thumbnail_url, error_message, submission_error_code, billing_state, provider_result_url, source_expired_at, price_charged, created_at, completed_at, batch_id, batch_topic, card_index, provider_progress, provider_status_message, provider_poll_failures, video_models(name,model_name,protocol_type,api_protocol_config)";
     const scopedSurface = historySurface(requestedSurface);
     if (scopedSurface) return await getScopedHistory(request, userId, scopedSurface, selectFields);
     if (!digitalHuman) return NextResponse.json({ error: '历史页面类型无效' }, { status: 400 });

@@ -1,3 +1,4 @@
+import { memberDirectoryResponse } from "@/lib/server/member-directory-response";
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/storage/database/supabase-client";
@@ -17,12 +18,12 @@ function snapshot(raw: string | null) {
   return { stored, revision, config: readVideoPageAppearance(stored) };
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const { data, error } = await getSupabaseAdminClient().from("platform_settings")
     .select("setting_value").eq("setting_key", key).maybeSingle();
   if (error) return NextResponse.json({ error: "视频页面设置暂时无法读取" }, { status: 503, headers });
   const { config, revision } = snapshot(data?.setting_value ?? null);
-  return NextResponse.json({ config, revision }, { headers });
+  return memberDirectoryResponse(request, { config, revision });
 }
 
 export async function PUT(request: NextRequest) {

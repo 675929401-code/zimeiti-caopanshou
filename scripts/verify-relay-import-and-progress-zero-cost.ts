@@ -13,13 +13,18 @@ import { videoPickerProfile } from "../src/commerce/shared/video-picker-catalog"
 async function main() {
   const profiles = ["seedance-2-0-mini-480p-i2v", "seedance-2-0-mini-720p-i2v",
     "seedance-2-0-fast-720p-i2v", "seedance-2-5-720p-i2v"].map(videoPickerProfile);
-  assert.equal(new Set(profiles).size, 4);
+  // The commerce picker groups resolutions under one product. The order
+  // still freezes a specific deployment, protocol, duration and price.
+  assert.equal(new Set(profiles).size, 3);
+  assert.equal(profiles[0], profiles[1]);
+  assert.deepEqual(profiles.map(profile => profile?.name),
+    ["Seedance-2.0-Mini", "Seedance-2.0-Mini", "Seedance-2.0-Fast", "Seedance-2.5"]);
   for (const profile of profiles) {
     assert.ok(profile);
     assert.equal(videoPickerProfile(profile.name), profile);
     assert.equal(profile.family, "Seedance");
   }
-  assert.ok(!profiles.includes(videoPickerProfile("dreamina-seedance-2-0-mini")));
+  assert.equal(videoPickerProfile("dreamina-seedance-2-0-mini"), profiles[0]);
   assert.equal(videoPickerProfile("seedance-2-5-4k-i2v"), undefined);
   const source = { endpoint: "https://relay.invalid", protocol: "newapi_video", provider: "newapi_video",
     config: { provider_group_id: 36, connection_group: "名称", provider_channel: "B1" } };

@@ -5,6 +5,7 @@ import { buildAgentStoryboardPromptDraftDetail } from './agent-storyboard-prompt
 import { buildHomepageStoryboardDraftDetail, readStoryboardIntakeSnapshotForMessage, resolveStoryboardHandoffContract } from './agent-workbench-handoff';
 import { buildHistoricalStoryboardMessageDraft } from './storyboard-legacy-prompt-draft';
 import { isChatPromptDeliveryMessageReady } from './chat-prompt-delivery-state';
+import { isPetDirector, reviewPetDirectorReply } from './pet-director-delivery';
 import type { Message } from '@/types/coze';
 
 /** Manual text import is an explicit opt-in for ordinary agents. It cannot be a
@@ -40,6 +41,11 @@ export function buildCurrentChatStoryboardPromptDetail(
   const style = outputStyle && typeof outputStyle === 'object' && !Array.isArray(outputStyle) ? outputStyle as Record<string, unknown> : undefined;
   const contract = resolveStoryboardHandoffContract(messages, message.id, outputStyle);
   if (contract.error) return null;
+  if (isPetDirector(agentId) && resolveAgentPromptPushTarget(agentId, outputStyle) === 'storyboard-workbench') {
+    if (contract.requiredVersion || contract.requirePerformancePlan) return null;
+    const review = reviewPetDirectorReply(message, messages);
+    return review.ready ? review.detail : null;
+  }
   const intake = readStoryboardIntakeSnapshotForMessage(messages, message.id, style?.director_mode);
   const primary = buildHomepageStoryboardDraftDetail(message, intake?.input, contract.requiredVersion, {
     previewAssetVerification: true, referenceProjectId: intake?.referenceProjectId,

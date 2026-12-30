@@ -10,6 +10,7 @@ const originalFetch = globalThis.fetch;
 let realNetworkAttempts = 0;
 globalThis.fetch = async () => { realNetworkAttempts++; throw new Error('REAL_NETWORK_FORBIDDEN'); };
 const files = ['src/components/admin/DigitalHumanAdminTab.tsx', 'src/features/digital-human/presets.ts', 'src/app/api/admin/video-models/route.ts', 'src/components/admin/model-mutation-request.ts', 'src/components/admin/model-candidate-receipt.ts', 'src/lib/model-price-rounding.ts', 'src/lib/model-activation-gate.ts'];
+files.push('src/lib/suanlicheng-jimeng.ts');
 const sources = Object.fromEntries(await Promise.all(files.map(async file => [file, await fs.readFile(file, 'utf8')])));
 const astFor = file => ts.createSourceFile(file, sources[file], ts.ScriptTarget.Latest, true, file.endsWith('tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
 const tabAst = astFor(files[0]); const routeAst = astFor(files[2]);
@@ -36,6 +37,7 @@ function walk(node) {
 walk(tabAst);
 assert.ok(nodes.get('newForm') && nodes.get('save') && editArrow && candidateHref, 'ACTUAL_PRODUCTION_HANDLERS_AND_CANDIDATE_LINK_REQUIRED');
 const presets = (await tsImport('../src/features/digital-human/presets.ts', import.meta.url)).HUMAN_PRESETS;
+const { suanlichengVideoDefaults } = await tsImport('../src/lib/suanlicheng-jimeng.ts', import.meta.url);
 const { readModelCandidateReceipt, modelCandidateSaveMessage } = await tsImport('../src/components/admin/model-candidate-receipt.ts', import.meta.url);
 const { modelMutationAttempt } = await tsImport('../src/components/admin/model-mutation-request.ts', import.meta.url);
 const { explicitNonNegativePrice, videoPriceConfigurationError } = await tsImport('../src/lib/model-price-rounding.ts', import.meta.url);
@@ -72,7 +74,7 @@ function routeHarness() {
   find(httpAst); assert.ok(mutationNode);
   const context = vm.createContext({ URL, structuredClone, console: { error() {} },
     NextResponse: { json: (data, init = {}) => response(init.status || 200, data) }, requireAdmin: async () => ({ userId: 'fixture-admin' }),
-    resumeModelPoolMutationResponse: async () => null, PlatformConfigurationError,
+    resumeModelPoolMutationResponse: async () => null, PlatformConfigurationError, suanlichengVideoDefaults,
     videoPriceConfigurationError, explicitNonNegativePrice, forceNewVideoModelPending, preservePersistedVideoActivationGate, prepareVideoModelBindingUpdate, ModelActivationGateError,
     RETIRED_MODEL_PROVIDER: 'retired_configuration', MASKED_SECRET: /^(?:[*•●·]+|已配置)$/u,
     getSupabaseAdminClient: () => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }) }),

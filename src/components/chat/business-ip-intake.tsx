@@ -1,4 +1,6 @@
 "use client";
+import {CreatorReader} from './creator-reader';
+import {REVIEW_AGENT} from '@/lib/business-ip/creator';
 import {useEffect,useRef,useState} from 'react';
 import {useApp} from '@/contexts/app-context';
 import {bipStep, BIP_STEPS} from '@/lib/business-ip/catalog';
@@ -44,7 +46,7 @@ const ROLE_INTAKES:Record<string,StepIntake>={
   title:'账号主页包装 · 把定位变成主页',
   description:'有定位报告就直接粘贴；没有也可以说你准备做什么。选一个任务，其余两项都可不填。',
   mainLabel:'粘贴定位结果，或直接说你的情况',
-  placeholder:'例如：我想做“不露脸的Excel职场技巧”，帮助刚入职的人解决表格返工；每周能发2条。',
+  placeholder:'例如，我想拍两只猫的日常，不露脸。昵称里想留个「桃」字，头像能认出两只猫，背景想用家里的窗台。',
   actions:[
    {value:'生成整套账号包装',label:'生成整套包装'},
    {value:'优化现有主页',label:'优化现有主页'},
@@ -54,7 +56,7 @@ const ROLE_INTAKES:Record<string,StepIntake>={
    {id:'existing',label:'现在已有的昵称、简介或头像',hint:'有就粘贴；没有就留空。'},
    {id:'style',label:'喜欢或不想要的感觉',hint:'例如可信、亲切、不像卖课；没有偏好可留空。'},
   ],
-  result:'3套有差异的包装方案、1套推荐版、头像方向与生图提示词、3条置顶内容，以及给对标研究和内容选题的接力包。',
+  result:'优先推荐一个昵称，写好简介和三条置顶，再分别给头像、主页背景的绘图提示词。',
  },
  'agent-1787163731976-5xntwm':{
   title:'对标账号拆解 · 看懂价值，学会变成自己的方法',
@@ -132,20 +134,23 @@ const ROLE_INTAKES:Record<string,StepIntake>={
    result:'首次整理会得到统一格式的《会员业务数据包》、逐项《产品/服务卡》和《行业术语与材料清单》；保存并由你绑定后，当前顾客对话会读取这项业务。粘贴顾客聊天后会形成《当前顾客咨询包》，再给可直接复制的回复、需本人核实的内容和下一步建议。平台通用调度底座始终隐藏。',
  },
  'agent-1787160184111-bj5hi3':{
-  title:'运营数据复盘 · 看清哪里有效、下一轮改什么',
-  description:'有数据就粘贴，没有数据也可以先建立记录表。播放、咨询、预约或成交没记的地方写“未记录”，不要填0。',
-  mainLabel:'粘贴这段时间的数据和你最困惑的问题',
-  placeholder:'例如：14天发6条；其中3条播放、主页访问、有效咨询分别是……预约和成交未记录；想知道下轮先改什么。',
+  title:'运营数据复盘 · 下一条先改哪儿',
+  description:'贴文字或读截图都行。告诉我发了多久、是否投流，没记的数据留空。',
+  mainLabel:'作品数据和你想弄清的问题',
+  placeholder:'例如，刚发 20 分钟，播放 80，转发 2，没投流。还要等多久再看？也可以贴上实发标题、开头和封面。',
   actions:[
-   {value:'复盘现有数据并找主要问题',label:'复盘现有数据'},
+   {value:'只看单条作品',label:'单条作品'},
+   {value:'作品刚发布，先记下数据',label:'刚发布'},
+   {value:'比较同条件作品',label:'多条对比'},
+   {value:'复盘现有数据并找主要问题',label:'经营复盘'},
    {value:'没有数据，先建立记录方法',label:'先建记录表'},
-   {value:'对比两个内容或承接方案',label:'对比两个方案'},
+
   ],
   fields:[
    {id:'definitions',label:'数据是怎么统计的',hint:'周期、是否投流、咨询是否去重、来源是否记录；不知道可留空。'},
    {id:'question',label:'这次最想做的决定',hint:'例如下一轮先改选题、开头还是咨询回复。'},
   ],
-  result:'数据可信度检查、能算的漏斗、一个主要问题、一个7—14天主实验，以及分别回流给前六个环节的修改指令。',
+  result:'先说能看出什么、什么还看不出，再给下一步和复看时间。',
  },
 };
 
@@ -506,6 +511,7 @@ function BusinessIpIntakeForm({
    <DialogFooter className={styles.footer}>
    {preview&&<span className={styles.note}>预览模式 · 不发送或保存</span>}
     <Button variant="outline" onClick={()=>onPrepare(POSITIONING_GUIDED_START)}>我说不清，先问我</Button>
+    {!supplement&&<Button variant="outline" disabled={!canSubmit} onClick={()=>onPrepare(['只给我一个方向和今天能拍的第一题，先不用完整报告。',positioningSituation,positioningGoal,hasProfile?positioningProfile:''].filter(Boolean).join('\n'))}>先看方向和第一题</Button>}
     <Button variant="ghost" className={styles.primary} onClick={submit} disabled={!canSubmit}>{supplement?'加入输入框':'开始定位'}</Button>
    </DialogFooter>
   </DialogContent></Dialog>;
@@ -579,6 +585,8 @@ function BusinessIpIntakeForm({
    <label className={styles.field}>
     <span>{supplement?'这次补充或更正什么':config.mainLabel}</span>
     <textarea autoFocus={!isConsultation} value={description} onChange={e=>setDescription(e.target.value)} aria-label="本环节主要资料" placeholder={config.placeholder} rows={4} maxLength={12000} className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-3 text-sm font-normal leading-6 outline-none focus:border-[var(--primary)]" /></label>
+   {agentId===REVIEW_AGENT&&<><CreatorReader value={description} onAdd={setDescription}/>
+    {action==='比较同条件作品'&&<p className="text-sm">每行写一条，分别用「本条：」「同条件样本1：」「同条件样本2：」开头。只放同账号、相似片长和题材、相同目标、来源与发布后时长的数据。</p>}</>}
    {config.fields.length>0&&<div className={isConsultation?styles.profileFields:styles.pair}>
     {config.fields.map(renderField)}
    </div>}

@@ -9,6 +9,7 @@ function load(file, modules, globals = {}) {
   return module.exports;
 }
 const presentation = load('src/lib/video-history-presentation.ts', {
+  './video-charge-evidence': load('src/lib/video-charge-evidence.ts', {}),
   './video-model-display-name': load('src/lib/video-model-display-name.ts', {}),
 });
 const submitted = [{ id:'old-active', createdAt:'2026-09-01T00:00:00Z', status:'processing' }, { id:'new-failed', createdAt:'2026-09-14T00:00:00Z', status:'failed' }, { id:'middle', createdAt:'2026-09-10T00:00:00Z', status:'completed' }];
@@ -16,7 +17,11 @@ assert.equal(presentation.sortVideoHistoryBySubmission(submitted).map(t => t.id)
 assert.equal(presentation.compactPublicVideoModelName('Wan 3.0 · 480P 0.25元/秒 · 分组40'), 'Wan 3.0');
 assert.equal(presentation.compactPublicVideoModelName('MiniMax H3 电商优化 · 720P · 36'), 'MiniMax H3 电商优化 · 720P');
 assert.equal(presentation.compactPublicVideoModelName('Seedance 2.5 · 旗舰 · 4–30秒 · 1080p待开放'), 'Seedance 2.5 · 旗舰 · 4–30秒 · 1080p');
-assert.equal(presentation.canRetryVideoHistoryTask({ status:'failed', billing_state:'failed' }), true);
+assert.equal(presentation.canRetryVideoHistoryTask({ status:'failed', billing_state:'failed', price_charged: '0.00' }), true);
+for (const amount of [null, undefined, false, '', ' ', -1, 0.4, '1.20']) {
+  assert.equal(presentation.canRetryVideoHistoryTask({ status:'failed', billing_state:'failed', price_charged: amount }), false);
+}
+assert.equal(presentation.canRetryVideoHistoryTask({status:'failed',price_charged:0}), false);
 for (const row of [{ status:'processing', billing_state:'failed' }, { status:'failed', billing_state:'billing_pending' }, { status:'failed', billing_state:'failed', provider_result_url:'private-result' }, { status:'failed', billing_state:'failed', submission_error_code:'VIDEO_SUBMIT_OUTCOME_UNKNOWN' }]) assert.equal(presentation.canRetryVideoHistoryTask(row), false);
 
 const calls = [];
@@ -61,6 +66,7 @@ function statusFixture(task, providerStatus = 'processing') {
     '@/lib/provider-secret':{resolveProviderSecret:()=> 'fixture'},
     '@/lib/video-access-ticket':{createVideoAccessUrl:async()=>'/owned-result'},
     '@/lib/video-history-presentation':presentation,
+    '@/lib/video-charge-evidence':load('src/lib/video-charge-evidence.ts', {}),
     '@/lib/autodl-h3-selfhost':{assertAutodlH3SelfhostModelBinding:()=>{}},
     '@/lib/autodl-h3-lifecycle':{},
     '@/lib/video-terminal-finalizer':{videoTerminalErrorResponse:()=>null,finalizeVideoGenerationSuccess:async input=>{assert.equal(input.userId,'owner');assert.equal(input.taskIdInternal,task.id);finalized++;return{state:'completed',playbackUrl:'/owned-result',priceCharged:0};}},

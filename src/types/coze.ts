@@ -523,6 +523,7 @@ export interface VideoModel {
 }
 
 export interface VideoTask {
+  attentionLabel?: string;
   canRetry?: boolean;
   clientRequestId?: string;
   clientRequestFingerprint?: string;

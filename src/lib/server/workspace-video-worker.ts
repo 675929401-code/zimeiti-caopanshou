@@ -20,6 +20,7 @@ import { recordVideoSubmission, recordVideoTerminalOutcome } from "@/lib/video-t
 import { resumeRequestedVideoCancellation } from "@/lib/video-cancellation-runtime";
 import { refreshOwnedVideoTaskStatus } from "@/lib/video-task-status";
 import { isLocalVideoWorker, openWorkspaceVideo, workspaceVideoEnabled } from "./workspace-video-envelope";
+import { workspaceVideoRoute } from "./workspace-video-route";
 
 type Job = { task_id: string; owner_id: string; lease: string; phase: "waiting" | "posting" | "watching";
   created_at: string; attempts: number };
@@ -63,12 +64,13 @@ async function prepare(job: Job, task: Awaited<ReturnType<typeof loadTask>>) {
     inputs = openWorkspaceVideo(identity, payload);
     snapshot = parseVideoRoutingSnapshot(task.routing_snapshot, task.model_id);
     request = parseVideoGenerationRequestSnapshot(task.request_snapshot);
-    if (buildVideoRoutingSnapshot(row).configVersion !== snapshot.configVersion
+    const current = workspaceVideoRoute(row, { endpoint: snapshot.apiEndpoint, version: snapshot.configVersion });
+    if (buildVideoRoutingSnapshot(current).configVersion !== snapshot.configVersion
       || request.routingConfigHash !== snapshot.configVersion
       || videoGenerationRequestSnapshotHash(request) !== task.request_snapshot_hash
       || inputs.params.idempotencyKey !== buildVideoTaskIdentity(job.owner_id, task.client_request_id).providerIdempotencyKey
       || request.effectivePrompt !== inputs.params.prompt) return null;
-    const price = requireVideoPriceSnapshot(row, request.resolution, request.targetDurationSeconds, {
+    const price = requireVideoPriceSnapshot(current, request.resolution, request.targetDurationSeconds, {
       hasReferenceVideo: Boolean(inputs.params.sourceVideoUrl), maxChargeYuan: task.billing_token_quote?.maxChargeYuan,
       priceVersion: task.billing_token_quote?.priceVersion,
     });

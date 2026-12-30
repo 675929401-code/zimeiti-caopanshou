@@ -98,10 +98,33 @@ const sessionCandidates = sessions.flatMap((session) => {
   if (sessionId.startsWith(TEMPORARY_SESSION_PREFIX)) return [];
   return actor && sessionId ? [{ actor, sessionId }] : [];
 });
+let fixtureActor = eligibleUsers[0];
+const full = process.argv.includes("--all-visible");
+const restricted = process.argv.includes("--restricted-member");
+if (target === "scripts/verify-workspace-updates-local.mjs" && (full || restricted)) {
+  assert.notEqual(full, restricted, "One membership profile at a time");
+  const candidates = [...new Set([...sessionCandidates.map(item => item.actor),
+    ...(process.argv.includes("--existing-session-only") ? [] : eligibleUsers)])];
+  fixtureActor = undefined;
+  for (const actor of candidates) {
+    const response = await fetch(new URL("/rest/v1/rpc/read_member_permission_snapshot", supabase), {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+      headers: { apikey: runtime.serviceRoleKey, Authorization: "Bearer " + runtime.serviceRoleKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_user_id: actor.id }),
+    });
+    assert.ok(response.ok, "Cannot read membership coverage");
+    const snapshot = await response.json();
+    if (snapshot.authority_status !== "ready" || snapshot.integrity_valid !== true || !Array.isArray(snapshot.feature_navigation_keys)) continue;
+    const entitled = ["storyboard_workbench", "create", "cover"].every(key => snapshot.feature_navigation_keys.includes(key));
+    if (entitled === full) { fixtureActor = actor; break; }
+  }
+  assert.ok(fixtureActor, "No active member with the required workspace coverage");
+  sessionCandidates.splice(0, sessionCandidates.length, ...sessionCandidates.filter(item => item.actor.id === fixtureActor.id));
+}
 let temporarySessionId = "";
 try {
   if (sessionCandidates.length === 0) {
-    const fixtureActor = eligibleUsers[0];
+    assert.ok(!process.argv.includes("--existing-session-only"), "No eligible existing local member session");
     temporarySessionId = `${TEMPORARY_SESSION_PREFIX}${randomUUID()}`;
     const temporarySessionCreatedAt = Date.now();
     const temporarySessionExpiresAt = temporarySessionCreatedAt + TEMPORARY_DATABASE_SESSION_TTL_MS;

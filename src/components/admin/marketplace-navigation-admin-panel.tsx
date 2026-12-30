@@ -1,5 +1,6 @@
 "use client";
 
+import { notifyWorkspaceUpdate } from "@/lib/workspace-updates";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   MARKETPLACE_NAVIGATION_DESTINATIONS,
@@ -102,7 +103,7 @@ export function MarketplaceNavigationAdminPanel({
       return;
     }
     if (action !== "draft" && !window.confirm(action === "publish"
-      ? "发布已保存的草稿？会员刷新主站后将看到新的左侧菜单。"
+      ? "发布已保存的草稿？会员端将自动更新左侧菜单。"
       : "重新发布这一历史版本？会员刷新主站后将看到该版本。")) return;
     setBusy(true);
     setError("");
@@ -135,9 +136,10 @@ export function MarketplaceNavigationAdminPanel({
         throw new Error("读回的导航版本与提交内容不一致。");
       }
       replaceState(next);
+      if (action !== "draft") notifyWorkspaceUpdate("menu");
       const label = action === "draft"
-        ? "草稿已保存。发布后，会员刷新主站即可看到新顺序。"
-        : action === "publish" ? "导航已发布并核对版本。会员刷新主站即可看到新顺序。"
+        ? "草稿已保存。发布后会员端会自动更新。"
+        : action === "publish" ? "导航已发布并核对版本。会员端将自动更新。"
           : "历史版本已重新发布并核对版本。";
       setStatus(label);
     } catch (reason) {

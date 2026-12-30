@@ -49,11 +49,11 @@ assert.equal(gate({ ...imageModel, firstFrameRatioPolicy: "adaptive" }, portrait
 assert.match(gate({ ...imageModel, firstFrameRatioPolicy: "adaptive" }, { ...portrait, imageWidth: 1600 }, run), /实际图片/u, "adaptive must not waive actual image dimension validation");
 assert.match(gate(imageModel, { ...valid, imageReferenceState: "stale" }, run), /参考已更换/u);
 assert.equal(gate(textModel, { ...valid, imageReferenceState: "stale" }, run), "", "unused stale image must not block text video");
-assert.match(gate(textModel, card, { ...run, executionMode: "chained" }), /切换独立生成/u);
+assert.match(gate(textModel, card, { ...run, executionMode: "chained" }), /只接收文字.*切换普通生成/u);
 assert.match(gate(textModel, valid, { ...run, smartContinuity: true }), /不.*使用已有分镜图/u, "smart mode must not silently discard a completed image");
 assert.equal(gate(textModel, card, { ...run, smartContinuity: true }), "");
 assert.match(gate(imageModel, { ...card, videoInputs: { useStoryboardImage: false, firstFrameUrl: image } }, { ...run, executionMode: "chained" }), /本段分镜图/u);
-assert.match(gate(textModel, card, { ...run, executionMode: "reference" }), /切换独立生成/u);
+assert.match(gate(textModel, card, { ...run, executionMode: "reference" }), /只接收文字.*切换普通生成/u);
 const frameModel = { ...imageModel, workflowInputMode: "first_last_frame", requiresFirstFrame: true, requiresLastFrame: true, maxReferenceImages: 2 };
 assert.match(gate(frameModel, valid, run), /尾帧/u);
 assert.match(gate(frameModel, { ...valid, videoInputs: { lastFrameUrl: image } }, run), /尾帧/u, "retained tails do not satisfy the simplified workbench");

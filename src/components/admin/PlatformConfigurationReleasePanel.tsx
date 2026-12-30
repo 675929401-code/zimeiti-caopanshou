@@ -1,5 +1,6 @@
 "use client";
 
+import { notifyWorkspaceUpdate } from "@/lib/workspace-updates";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WORKSPACE_SURFACE_KIND } from "@/lib/workspace-surface-contract";
 
@@ -345,6 +346,7 @@ export default function PlatformConfigurationReleasePanel({
           setError("发布结果待确认。请刷新并核对当前版本是否为 v" + version(row) + "，不要重复提交。");
           return;
         }
+        notifyWorkspaceUpdate("models");
         if (await onPublished?.(releaseId) === false) {
           setError("版本 v" + version(row) + " 已发布，但未能确认列表读到该版本。请重读目录，勿重复发布。");
           return;

@@ -5,7 +5,9 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
+  Captions,
   Clapperboard,
+  Scissors,
   Download,
   Film,
   Image as ImageIcon,
@@ -27,6 +29,14 @@ import {
   useState,
 } from "react";
 import styles from "./film-studio-production-panel.module.css";
+import type { ProductionTimelineClip } from "@/lib/short-drama/production-contracts";
+import { TIMELINE_CLIP_LIMIT } from "@/lib/short-drama/timeline-captions";
+import { FilmCaptionEditor, type LocalFilmPreview } from "./film-caption-editor";
+import { FilmTimelineCopyPanel } from "./film-timeline-copy";
+import {
+  captionDigest, inspectFilmTimeline, matchesTimelineReceipt, takeDuration,
+  type FilmTimelineDraft, type FilmTimelineReceipt,
+} from "./film-timeline";
 import { buildFilmVideoSubmission, canSubmitFilmVideo, filmJobModelLabel, filmVideoUnavailableReason } from "@/lib/short-drama/film-video-capabilities";
 import { GeneratedImageReferenceSchema } from "@/lib/generated-image-reference";
 
@@ -60,6 +70,7 @@ interface ProductionShot {
 interface ProductionJob {
   id: string;
   publicJobId: string;
+  clientRequestId: string;
   shotId: string | null;
   stage: string;
   state: string;
@@ -97,16 +108,9 @@ interface ProductionSnapshot {
   jobs: ProductionJob[];
   assets: ProductionAsset[];
   timeline: ProductionTimelineClip[];
+  timelineSaved?: boolean;
+  timelineInvalid?: boolean;
   projectRevision: number;
-}
-
-interface ProductionTimelineClip {
-  id: string;
-  shotId: string;
-  assetId: string;
-  enabled: boolean;
-  startSeconds: number;
-  endSeconds: number;
 }
 
 interface BatchGenerationPlan {
@@ -228,6 +232,32 @@ function validSnapshot(value: unknown): value is ProductionSnapshot {
     && Number(value.projectRevision) >= 1;
 }
 
+function assemblyState(value: unknown, status: number, request: Record<string, unknown>, hasText: boolean) {
+  if (!isRecord(value) || !isRecord(value.job)) return "unknown";
+  const job = value.job;
+  if (!textValue(job.id) || !textValue(job.publicJobId) || job.stage !== "final_assembly"
+    || job.clientRequestId !== request.clientRequestId || !isRecord(job.requestPayload)
+    || job.requestPayload.captionDigest !== request.captionDigest
+    || job.requestPayload.burnSubtitles !== request.burnSubtitles) return "unknown";
+  if (status === 202 && ACTIVE_STATES.has(textValue(job.state))) return "running";
+  if ((status !== 200 && status !== 201) || job.state !== "succeeded"
+    || !Array.isArray(value.assets) || !isRecord(job.resultPayload)) return "unknown";
+  const result = job.resultPayload;
+  const assets = value.assets.filter(isRecord).filter((asset) => asset.jobId === job.id && !asset.shotId
+    && asset.provider === "tencent_cos" && textValue(asset.stableUri).startsWith("object://tencent_cos/")
+    && Number(asset.byteSize) > 0);
+  const master = assets.find((asset) => asset.assetRole === "export" && textValue(asset.id)
+    && asset.id === result.finalAssetId && asset.mimeType === "video/mp4");
+  if (!master || !isRecord(master.metadata) || master.metadata.captionDigest !== request.captionDigest
+    || master.metadata.subtitlesBurned !== request.burnSubtitles
+    || master.metadata.subtitleAssetId !== result.subtitleAssetId) return "unknown";
+  if (hasText && !assets.some((asset) => asset.assetRole === "subtitle" && textValue(asset.id)
+    && asset.id === result.subtitleAssetId && asset.checksumSha256 === request.captionDigest
+    && isRecord(asset.metadata) && asset.metadata.format === "srt")) return "unknown";
+  if (!hasText && result.subtitleAssetId !== null) return "unknown";
+  return "completed";
+}
+
 function normalizeModels(value: unknown): PublicModel[] {
   if (!isRecord(value) || !Array.isArray(value.models)) return [];
   return value.models.flatMap((model): PublicModel[] => {
@@ -273,10 +303,6 @@ function newest<T extends { createdAt: string }>(items: T[]): T | null {
   ))[0] || null;
 }
 
-function takeDuration(asset: ProductionAsset, shot: ProductionShot): number {
-  return Math.max(0.1, finiteNumber(asset.metadata.durationSeconds, shot.durationSeconds || 5));
-}
-
 function selectedTake(
   shot: ProductionShot,
   assets: ProductionAsset[],
@@ -309,7 +335,7 @@ function defaultTimeline(snapshot: ProductionSnapshot): ProductionTimelineClip[]
     .sort((left, right) => left.sequence - right.sequence)
     .flatMap((shot) => {
       const asset = selectedTake(shot, snapshot.assets, "video");
-      return asset ? [createTimelineClip(shot, asset)] : [];
+      return asset ? [{ ...createTimelineClip(shot, asset), id: "take-" + asset.id }] : [];
     });
 }
 
@@ -363,18 +389,38 @@ function fileSizeLabel(value: number | null): string {
   return `${Math.ceil(value / 1024)} KB`;
 }
 
+function TimelineVideoPreview({ src }: { src?: string }) {
+  const [unavailable, setUnavailable] = useState(false);
+  return !src || unavailable ? <span>预览暂不可用</span>
+    : <video controls preload="metadata" src={src} onError={() => setUnavailable(true)} />;
+}
+
 export function FilmStudioProductionPanel({
   stage,
   projectId,
   token,
   creationBlockedMessage,
   onCountsChange,
+  timelineDraft,
+  onTimelineChange,
+  onTimelineSaved,
+  onTimelineSaving,
+  projectTitle,
+  projectRevision,
+  projectSaving = false,
 }: {
   stage: ProductionStage;
   projectId: string;
   token: string;
   creationBlockedMessage?: string;
   onCountsChange?: (counts: PanelCounts) => void;
+  timelineDraft?: FilmTimelineDraft | null;
+  onTimelineChange?: (draft: FilmTimelineDraft | null) => void;
+  onTimelineSaved?: (receipt: FilmTimelineReceipt, priorRevision: number) => void;
+  onTimelineSaving?: (saving: boolean) => void;
+  projectTitle?: string;
+  projectRevision?: number;
+  projectSaving?: boolean;
 }) {
   const [snapshot, setSnapshot] = useState<ProductionSnapshot>(EMPTY_SNAPSHOT);
   const [generatedPreviews, setGeneratedPreviews] = useState<Record<string, string>>({});
@@ -397,8 +443,11 @@ export function FilmStudioProductionPanel({
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<ProductionApiError | null>(null);
   const [notice, setNotice] = useState("");
-  const [pendingKey, setPendingKey] = useState("");
-  const [finalPreviewIssue, setFinalPreviewIssue] = useState<{ assetId: string; sourceMissing: boolean } | null>(null);
+  const [operationKey, setPendingKey] = useState("");
+  const awaitingProject = projectRevision !== undefined && projectRevision > snapshot.projectRevision;
+  const pendingKey = operationKey || (projectSaving || awaitingProject ? "sync-project" : "");
+  const [finalPreviewIssue, setFinalPreviewIssue] = useState<{ assetId: string; sourceMissing: boolean; failedUrl?: string } | null>(null);
+  const [missingSubtitleId, setMissingSubtitleId] = useState("");
   const [imageModels, setImageModels] = useState<PublicModel[]>([]);
   const [videoModels, setVideoModels] = useState<PublicModel[]>([]);
   const [imageModelId, setImageModelId] = useState("");
@@ -407,17 +456,36 @@ export function FilmStudioProductionPanel({
   const [videoResolution, setVideoResolution] = useState("");
   const [videoDuration, setVideoDuration] = useState(10);
   const [burnSubtitles, setBurnSubtitles] = useState(true);
-  const [timelineClips, setTimelineClips] = useState<ProductionTimelineClip[]>([]);
+  const [localDraft, setLocalDraft] = useState<FilmTimelineDraft | null>(null);
+  const draft = onTimelineChange ? timelineDraft : localDraft;
+  const setDraft = onTimelineChange ?? setLocalDraft;
+  const [editingCaptions, setEditingCaptions] = useState(Boolean(draft?.editingCaptions));
+  const [selectedClipId, setSelectedClipId] = useState(draft?.selectedClipId || "");
+  const [showCopy, setShowCopy] = useState(false);
+  const [localPreview, setLocalPreview] = useState<LocalFilmPreview | null>(null);
+  useEffect(() => () => {
+    if (localPreview) URL.revokeObjectURL(localPreview.url);
+  }, [localPreview]);
+  const savedClips = useMemo(() => snapshot.timelineSaved || snapshot.timeline.length
+    ? snapshot.timeline : defaultTimeline(snapshot), [snapshot]);
+  const timelineClips = draft?.clips ?? savedClips;
+  const editRevision = draft?.revision ?? snapshot.projectRevision;
+  const conflict = Boolean(draft && !awaitingProject && editRevision !== snapshot.projectRevision);
+  const repairRequired = Boolean(snapshot.timelineInvalid && !draft);
+  const saveBusy = useRef(false);
+  const assembling = useRef(false);
+  const uncertainAssembly = useRef<{ signature: string; id: string } | null>(null);
+  const loadSequence = useRef(0);
   const [historyLimit, setHistoryLimit] = useState(20);
   const [selectedShotIds, setSelectedShotIds] = useState<Set<string>>(() => new Set());
   const [batchRecovery, setBatchRecovery] = useState<BatchGenerationPlan | null>(null);
   const pollBusyRef = useRef(false);
-  const timelineDirtyRef = useRef(false);
   const retryRequestIdsRef = useRef(new Map<string, string>());
 
   const endpoint = `/api/short-drama/projects/${encodeURIComponent(projectId)}/production`;
 
   const loadSnapshot = useCallback(async (options?: { silent?: boolean; signal?: AbortSignal }) => {
+    const sequence = ++loadSequence.current;
     if (!options?.silent) setLoading(true);
     else setRefreshing(true);
     try {
@@ -427,22 +495,20 @@ export function FilmStudioProductionPanel({
         signal: options?.signal,
       });
       const payload = await parseJsonResponse(response);
+      if (options?.signal?.aborted || sequence !== loadSequence.current) return;
       if (!response.ok) throw apiFailure(payload, "生产数据读取失败");
       if (!validSnapshot(payload)) {
         throw new ProductionApiError("制作服务返回内容不完整，请刷新后重试。", "PRODUCTION_RESPONSE_INVALID");
       }
       setSnapshot(payload);
-      if (!timelineDirtyRef.current) {
-        setTimelineClips(payload.timeline.length ? payload.timeline : defaultTimeline(payload));
-      }
       setError(null);
     } catch (requestError: unknown) {
-      if (options?.signal?.aborted) return;
+      if (options?.signal?.aborted || sequence !== loadSequence.current) return;
       setError(requestError instanceof ProductionApiError
         ? requestError
         : new ProductionApiError(requestError instanceof Error ? requestError.message : "生产数据读取失败"));
     } finally {
-      if (!options?.signal?.aborted) {
+      if (!options?.signal?.aborted && sequence === loadSequence.current) {
         setLoading(false);
         setRefreshing(false);
       }
@@ -468,6 +534,15 @@ export function FilmStudioProductionPanel({
     void loadSnapshot({ signal: controller.signal });
     return () => controller.abort();
   }, [loadSnapshot]);
+
+  // Saving the script advances the shared project revision. Re-read the
+  // production snapshot before another edit so a stale tab cannot overwrite it.
+  useEffect(() => {
+    if (loading || !awaitingProject) return;
+    const controller = new AbortController();
+    void loadSnapshot({ silent: true, signal: controller.signal });
+    return () => controller.abort();
+  }, [awaitingProject, loadSnapshot, loading, projectRevision]);
 
   useEffect(() => {
     if (stage !== "storyboard") return;
@@ -561,29 +636,16 @@ export function FilmStudioProductionPanel({
     [snapshot.assets],
   );
 
-  const timelineIssue = useMemo(() => {
-    const ids = new Set<string>();
-    for (const clip of timelineClips) {
-      if (ids.has(clip.id)) return "时间线片段编号重复";
-      ids.add(clip.id);
-      const shot = snapshot.shots.find((item) => item.id === clip.shotId);
-      const asset = snapshot.assets.find((item) => item.id === clip.assetId);
-      if (!shot || !asset || asset.assetRole !== "video" || asset.shotId !== shot.id || !asset.stableUri) {
-        return "时间线包含已删除、未归档或不属于当前镜头的视频";
-      }
-      if (clip.startSeconds < 0 || clip.endSeconds <= clip.startSeconds || clip.endSeconds > takeDuration(asset, shot) + 0.05) {
-        return `镜头 ${shot.sequence} 的入点或出点超出视频时长`;
-      }
-    }
-    return "";
-  }, [snapshot.assets, snapshot.shots, timelineClips]);
-
-  const enabledTimelineCount = timelineClips.filter((clip) => clip.enabled).length;
-  const assemblyTimelineIssue = timelineIssue
-    || (enabledTimelineCount === 0 ? "至少启用一个视频片段" : "");
-  const timelineDuration = timelineClips
-    .filter((clip) => clip.enabled)
-    .reduce((total, clip) => total + Math.max(0, clip.endSeconds - clip.startSeconds), 0);
+  const inspection = useMemo(() => inspectFilmTimeline(timelineClips, snapshot.shots, snapshot.assets),
+    [timelineClips, snapshot.shots, snapshot.assets]);
+  const timelineIssue = repairRequired ? "原时间线数据不完整，请核对后选择恢复镜头顺序。保存前不会覆盖原稿。" : inspection.issue;
+  const enabledTimelineCount = inspection.entries.length;
+  const assemblyTimelineIssue = conflict ? "项目已更新，请核对版本后合成" : timelineIssue || inspection.assemblyIssue
+    || (localPreview ? "请先结束本机校对，合成只使用项目视频" : "");
+  const timelineDuration = inspection.track.durationMs / 1_000;
+  const showCaptions = editingCaptions && !timelineIssue && enabledTimelineCount > 0;
+  const hasCaptions = Boolean(inspection.track.srt);
+  const assemblyInFlight = snapshot.jobs.some((job) => job.stage === "final_assembly" && ACTIVE_STATES.has(job.state));
 
   const finalExportAsset = useMemo(
     () => newest(snapshot.assets.filter((asset) => asset.assetRole === "export" && !asset.shotId && Boolean(asset.stableUri)
@@ -591,6 +653,8 @@ export function FilmStudioProductionPanel({
     [snapshot.assets, snapshot.jobs],
   );
   const finalSourceMissing = finalPreviewIssue?.assetId === finalExportAsset?.id && finalPreviewIssue?.sourceMissing === true;
+  const previewFailed = finalSourceMissing || (finalPreviewIssue?.assetId === finalExportAsset?.id
+    && finalPreviewIssue?.failedUrl === finalExportAsset?.previewUrl);
 
   const finalSubtitleAsset = useMemo(
     () => finalExportAsset ? snapshot.assets.find((asset) => asset.id === finalExportAsset.metadata.subtitleAssetId
@@ -850,7 +914,7 @@ export function FilmStudioProductionPanel({
   async function deleteTake(shot: ProductionShot, asset: ProductionAsset) {
     const approved = window.confirm("从当前项目删除这个 TAKE？历史任务与计费记录会保留，时间线中引用它的片段需要重新选择。");
     if (!approved) return;
-    const succeeded = await runAction(
+    await runAction(
       `delete-take-${asset.id}`,
       {
         action: "delete_take",
@@ -860,84 +924,158 @@ export function FilmStudioProductionPanel({
       },
       "TAKE 已从项目资产列表移除；任务与结算记录仍保留。",
     );
-    if (succeeded) {
-      setTimelineClips((current) => current.filter((clip) => clip.assetId !== asset.id));
-      timelineDirtyRef.current = true;
-    }
+  }
+
+  function changeTimeline(clips: ProductionTimelineClip[]) {
+    setNotice("");
+    setDraft({ clips, revision: editRevision, editingCaptions, selectedClipId });
+  }
+
+  function focusTimeline(captions: boolean, clipId = selectedClipId) {
+    setEditingCaptions(captions);
+    setSelectedClipId(clipId);
+    if (draft) setDraft({ ...draft, editingCaptions: captions, selectedClipId: clipId });
   }
 
   function editTimelineClip(id: string, patch: Partial<ProductionTimelineClip>) {
-    timelineDirtyRef.current = true;
-    setTimelineClips((current) => current.map((clip) => clip.id === id ? { ...clip, ...patch } : clip));
+    changeTimeline(timelineClips.map((clip) => clip.id === id ? { ...clip, ...patch } : clip));
   }
 
   function moveTimelineClip(index: number, offset: -1 | 1) {
     const target = index + offset;
     if (target < 0 || target >= timelineClips.length) return;
-    timelineDirtyRef.current = true;
-    setTimelineClips((current) => {
-      const next = [...current];
-      [next[index], next[target]] = [next[target], next[index]];
-      return next;
-    });
+    const next = [...timelineClips];
+    [next[index], next[target]] = [next[target], next[index]];
+    changeTimeline(next);
   }
 
   function appendTimelineAsset(assetId: string) {
-    const asset = snapshot.assets.find((item) => item.id === assetId && item.assetRole === "video") || null;
-    const shot = asset ? snapshot.shots.find((item) => item.id === asset.shotId) || null : null;
-    if (!asset || !shot) return;
-    timelineDirtyRef.current = true;
-    setTimelineClips((current) => [...current, createTimelineClip(shot, asset)]);
+    const asset = snapshot.assets.find((item) => item.id === assetId && item.assetRole === "video");
+    const shot = asset && snapshot.shots.find((item) => item.id === asset.shotId);
+    if (!asset || !shot || timelineClips.length >= TIMELINE_CLIP_LIMIT) return;
+    changeTimeline([...timelineClips, createTimelineClip(shot, asset)]);
   }
 
   function resetTimeline() {
-    timelineDirtyRef.current = true;
-    setTimelineClips(defaultTimeline(snapshot));
+    if ((timelineClips.length || repairRequired) && !window.confirm("恢复镜头顺序会重置裁剪和自定义字幕。保存前可放弃本次修改，继续吗？")) return;
+    changeTimeline(defaultTimeline(snapshot));
+  }
+
+  function restoreCopy(clips: ProductionTimelineClip[]) {
+    if (pendingKey || conflict) return "当前版本不能恢复，请先核对项目版本。";
+    const checked = inspectFilmTimeline(clips, snapshot.shots, snapshot.assets);
+    if (checked.issue) return "无法恢复。" + checked.issue;
+    if (!window.confirm("确认用所选副本替换本页编辑？项目原稿会保留到你主动保存时间线。")) return;
+    setLocalPreview(null);
+    setError(null);
+    changeTimeline(clips);
+    setNotice("已从本机副本恢复草稿。请核对后再保存时间线。");
+    setShowCopy(false);
+  }
+
+  function discardTimeline() {
+    if (!window.confirm("放弃本次时间线和字幕修改，读取最新版本？")) return;
+    setDraft(null);
+    setLocalPreview(null);
+    setNotice("");
+    void loadSnapshot({ silent: true });
   }
 
   async function saveTimeline() {
-    if (timelineIssue) {
-      setError(new ProductionApiError(timelineIssue, "TIMELINE_INVALID"));
-      return;
-    }
+    if (saveBusy.current || pendingKey || conflict || timelineIssue) return;
+    saveBusy.current = true;
+    onTimelineSaving?.(true);
     setPendingKey("save-timeline");
     setError(null);
     setNotice("");
     try {
-      await postAction({
+      const result = await postAction({
         action: "save_timeline",
-        expectedProjectRevision: snapshot.projectRevision,
+        expectedProjectRevision: editRevision,
         clips: timelineClips,
       });
-      timelineDirtyRef.current = false;
-      setNotice("时间线已写入项目版本；刷新页面后顺序、启用状态和入出点仍会恢复。");
-      await loadSnapshot({ silent: true });
+      if (!matchesTimelineReceipt(result, timelineClips, editRevision)) {
+        throw new ProductionApiError("保存回执不完整，已保留修改，请核对最新版本", "TIMELINE_SAVE_UNVERIFIED");
+      }
+      ++loadSequence.current;
+      setRefreshing(false);
+      setSnapshot((current) => ({ ...current, timeline: result.timeline, timelineSaved: true,
+        timelineInvalid: false, projectRevision: result.projectRevision }));
+      onTimelineSaved?.(result, editRevision);
+      setDraft(null);
+      setNotice("时间线和字幕已保存到项目版本 " + result.projectRevision + "。");
     } catch (saveError: unknown) {
-      setError(saveError instanceof ProductionApiError
-        ? saveError
-        : new ProductionApiError(saveError instanceof Error ? saveError.message : "时间线保存失败"));
+      const error = saveError instanceof ProductionApiError
+        ? saveError : new ProductionApiError("未确认保存结果，修改仍在页面中，请核对版本");
       await loadSnapshot({ silent: true });
+      setError(error);
     } finally {
+      saveBusy.current = false;
+      onTimelineSaving?.(false);
       setPendingKey("");
     }
   }
 
+  async function assemblyPayload() {
+    return {
+      action: "assemble_final",
+      expectedProjectRevision: editRevision,
+      captionDigest: await captionDigest(inspection.track.srt),
+      burnSubtitles: burnSubtitles && hasCaptions,
+      timeline: timelineClips,
+    };
+  }
+
   async function assembleFinal() {
-    if (snapshot.shots.length === 0 || assemblyTimelineIssue) return;
-    const approved = window.confirm(
-      `将按当前时间线的 ${enabledTimelineCount} 个启用片段生成约 ${timelineDuration.toFixed(1)} 秒的统一 MP4${burnSubtitles ? "并添加旁白字幕" : ""}。\n该步骤在本地合成，不产生生成费用；是否继续？`,
-    );
+    if (assembling.current || assemblyInFlight || pendingKey || !snapshot.shots.length || assemblyTimelineIssue) return;
+    const missing = inspection.omittedShots.length;
+    const approved = window.confirm([
+      "将合成 " + enabledTimelineCount + " 个片段，共 " + timelineDuration.toFixed(2) + " 秒。",
+      missing ? "有 " + missing + " 个镜头未纳入成片。" : "",
+      inspection.warnings ? "有 " + inspection.warnings + " 段字幕建议检查。" : "",
+      !hasCaptions ? "当前整片没有字幕。" : burnSubtitles ? "字幕会嵌入画面，同时保留 SRT。" : "只生成独立 SRT，字幕不嵌入画面。",
+      draft ? "将使用未保存的修改。合成不会代替保存时间线。" : "",
+      "本地合成不产生生成费用，继续吗？",
+    ].filter(Boolean).join("\n"));
     if (!approved) return;
-    await runAction(
-      "assemble-final",
-      {
-        action: "assemble_final",
-        clientRequestId: createClientRequestId("final-assembly"),
-        burnSubtitles,
-        timeline: timelineClips,
-      },
-      "统一成片已完成并写入稳定存储；刷新页面后仍可预览和下载。",
-    );
+    assembling.current = true;
+    setPendingKey("assemble-final");
+    setError(null);
+    setNotice("");
+    let submitted = false;
+    try {
+      const payload = await assemblyPayload();
+      const signature = await captionDigest(JSON.stringify(payload));
+      const prior = uncertainAssembly.current;
+      const ended = prior && snapshot.jobs.some((job) => job.clientRequestId === prior.id && ["succeeded", "failed", "cancelled"].includes(job.state));
+      const id = prior?.signature === signature && !ended ? prior.id : createClientRequestId("final-assembly");
+      const body = { ...payload, clientRequestId: id };
+      uncertainAssembly.current = { id, signature };
+      submitted = true;
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+      const result = await parseJsonResponse(response);
+      if (!response.ok) {
+        if (response.status < 500 && response.status !== 408) uncertainAssembly.current = null;
+        throw apiFailure(result, "合成请求未确认，请先刷新素材并核对任务记录");
+      }
+      const state = assemblyState(result, response.status, body, hasCaptions);
+      if (state === "unknown") throw new ProductionApiError("合成回执不完整，请先核对任务记录。相同内容再次提交会复用本次请求编号。", "FILM_ASSEMBLY_UNVERIFIED");
+      if (state === "completed") uncertainAssembly.current = null;
+      setNotice(state === "running" ? "合成正在执行" : "统一成片已完成并写入稳定存储，可在最近一次成片中下载。");
+      await loadSnapshot({ silent: true });
+    } catch (failure) {
+      if (submitted) await loadSnapshot({ silent: true });
+      setError(failure instanceof ProductionApiError ? failure : submitted
+        ? new ProductionApiError("合成结果尚未确认，请先核对任务记录。相同内容再次提交会复用本次请求编号。", "FILM_ASSEMBLY_UNVERIFIED")
+        : new ProductionApiError("字幕校验未完成，未提交合成。请使用安全连接后重试。"));
+    } finally {
+      assembling.current = false;
+      setPendingKey("");
+    }
   }
 
   async function downloadDurableAsset(asset: ProductionAsset, filename: string) {
@@ -967,10 +1105,14 @@ export function FilmStudioProductionPanel({
       anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
       if (!isSubtitle) setFinalPreviewIssue((current) => current?.assetId === asset.id ? null : current);
+      else setMissingSubtitleId((current) => current === asset.id ? "" : current);
       setNotice(isSubtitle ? "已下载这份成片对应的 SRT 字幕。" : "统一成片已从当前项目的稳定资产下载。");
     } catch (downloadError: unknown) {
       if (!isSubtitle && downloadError instanceof ProductionApiError && downloadError.code === "FILM_EXPORT_SOURCE_MISSING") {
         setFinalPreviewIssue({ assetId: asset.id, sourceMissing: true });
+      }
+      if (isSubtitle && downloadError instanceof ProductionApiError && downloadError.code === "FILM_SUBTITLE_SOURCE_MISSING") {
+        setMissingSubtitleId(asset.id);
       }
       setError(downloadError instanceof ProductionApiError
         ? downloadError
@@ -1079,6 +1221,14 @@ export function FilmStudioProductionPanel({
 
   async function retryFailedJob(job: ProductionJob) {
     if (job.state !== "failed" || pendingKey) return;
+    if (job.stage === "final_assembly") {
+      if (stage !== "final" || assemblyInFlight || assemblyTimelineIssue) {
+        setError(new ProductionApiError(assemblyTimelineIssue || "请在成片步骤确认没有正在合成的任务"));
+        return;
+      }
+      await assembleFinal();
+      return;
+    }
     const request = job.requestPayload;
     const requestId = retryRequestIdsRef.current.get(job.id)
       || createClientRequestId(`retry-${job.stage}`);
@@ -1090,17 +1240,6 @@ export function FilmStudioProductionPanel({
         await submitHistoryRetry(job, { action: "create_plan", clientRequestId: requestId }, "失败的镜头计划已用新任务重新提交。");
         return;
       }
-      if (job.stage === "final_assembly") {
-        if (!window.confirm("按当前已保存时间线重新合成成片？该步骤在本地合成，不产生生成费用。")) return;
-        await submitHistoryRetry(job, {
-          action: "assemble_final",
-          clientRequestId: requestId,
-          burnSubtitles,
-          timeline: timelineClips,
-        }, "失败的成片合成已用新任务重新提交。");
-        return;
-      }
-
       const modelId = textValue(job.modelPublicId) || textValue(request.modelId);
       if (!modelId) throw new ProductionApiError("原任务没有可核验的模型编号，不能重新提交。", "HISTORY_MODEL_NOT_FOUND");
 
@@ -1229,21 +1368,21 @@ export function FilmStudioProductionPanel({
       <header className={styles.header}>
         <div>
           <span className={styles.eyebrow}>{stage === "storyboard" ? "STEP 05 · STORYBOARD" : "STEP 06 · PREVIEW / EXPORT"}</span>
-          <h2>{stage === "storyboard" ? "分镜生产" : "完成视频与统一成片"}</h2>
+          <h2>{stage === "storyboard" ? "分镜生产" : "剪辑与成片"}</h2>
           <p>
             {stage === "storyboard"
               ? "为每个镜头生成图片和视频，完成后自动保存。"
-              : "按镜头顺序合成视频，支持旁白字幕和 MP4 下载。"}
+              : "调整镜头顺序和时长，校对字幕后合成 MP4。剪辑和字幕导出不产生生成费用。"}
           </p>
         </div>
         <button
           className={styles.refreshButton}
           type="button"
-          disabled={refreshing || Boolean(pendingKey)}
+          disabled={refreshing || projectSaving || Boolean(operationKey)}
           onClick={() => void loadSnapshot({ silent: true })}
         >
           <RefreshCw className={refreshing ? styles.spin : undefined} size={16} />
-          刷新真实状态
+          {stage === "final" ? "刷新素材" : "刷新真实状态"}
         </button>
       </header>
 
@@ -1534,24 +1673,28 @@ export function FilmStudioProductionPanel({
         </>
       ) : (
         <div className={styles.finalStack}>
-          <div className={styles.boundaryNotice}>
-            <Film size={20} />
-            <div>
-              <strong>时间线只使用已持久化的视频 TAKE</strong>
-              <span>可以排序、禁用、重复使用并设置入点和出点；本地导出不产生生成费用。</span>
-            </div>
-          </div>
           <section className={styles.timelinePanel} data-testid="film-studio-timeline-editor">
             <div className={styles.timelineHeader}>
               <div>
-                <span className={styles.eyebrow}>EDITABLE TIMELINE</span>
-                <h3>成片时间线</h3>
-                <p>{enabledTimelineCount} 个启用片段 · 约 {timelineDuration.toFixed(1)} 秒 · 项目版本 {snapshot.projectRevision}</p>
+                <div className={styles.timelineModes} role="group" aria-label="时间线编辑方式">
+                  <button type="button" aria-pressed={!showCaptions} onClick={() => focusTimeline(false)}>
+                    <Scissors size={15} />成片时间线
+                  </button>
+                  <button type="button" aria-pressed={showCaptions}
+                    disabled={Boolean(timelineIssue) || !enabledTimelineCount}
+                    onClick={() => focusTimeline(true)}>
+                    <Captions size={16} />字幕校对
+                    {inspection.warnings > 0 && <span className={styles.warningCount}>{inspection.warnings}</span>}
+                  </button>
+                </div>
+                <p>{enabledTimelineCount} 个启用片段 · {timelineDuration.toFixed(2)} 秒 · 版本 {snapshot.projectRevision}
+                  {draft && <b className={styles.unsaved}>未保存</b>}</p>
               </div>
               <div className={styles.timelineToolbar}>
+                {!showCaptions && <>
                 <label>
                   <Plus size={14} />
-                  <select aria-label="添加视频 TAKE 到时间线" value="" disabled={allVideoAssets.length === 0 || Boolean(pendingKey)} onChange={(event) => appendTimelineAsset(event.target.value)}>
+                  <select aria-label="添加视频 TAKE 到时间线" value="" disabled={!allVideoAssets.length || timelineClips.length >= TIMELINE_CLIP_LIMIT || Boolean(pendingKey) || repairRequired} onChange={(event) => appendTimelineAsset(event.target.value)}>
                     <option value="">添加视频 TAKE…</option>
                     {allVideoAssets.map((asset) => {
                       const shot = snapshot.shots.find((item) => item.id === asset.shotId);
@@ -1559,14 +1702,36 @@ export function FilmStudioProductionPanel({
                     })}
                   </select>
                 </label>
-                <button type="button" disabled={Boolean(pendingKey)} onClick={resetTimeline}>恢复当前 TAKE 顺序</button>
-                <button type="button" disabled={Boolean(timelineIssue) || Boolean(pendingKey)} onClick={() => void saveTimeline()}>
+                <button type="button" disabled={Boolean(pendingKey)} onClick={resetTimeline}>恢复镜头顺序</button>
+                </>}
+                <button type="button" aria-expanded={showCopy} onClick={() => setShowCopy(!showCopy)}>剪辑副本</button>
+                {draft && <button type="button" disabled={Boolean(pendingKey)} onClick={discardTimeline}>{conflict ? "放弃修改并更新" : "放弃修改"}</button>}
+                <button type="button" className={styles.saveTimeline} disabled={conflict || Boolean(timelineIssue) || Boolean(pendingKey)} onClick={() => void saveTimeline()}>
                   {pendingKey === "save-timeline" ? <LoaderCircle className={styles.spin} size={14} /> : <Save size={14} />}
                   保存时间线
                 </button>
               </div>
             </div>
             {timelineIssue && <div className={styles.timelineIssue}><AlertTriangle size={14} />{timelineIssue}</div>}
+            {awaitingProject && <div className={styles.timelineIssue} role="status">
+              {refreshing ? "正在同步剧本保存后的项目版本…" : "尚未同步到最新项目版本，请刷新素材。"}
+            </div>}
+            {showCopy && <FilmTimelineCopyPanel projectId={projectId} revision={editRevision} clips={timelineClips}
+              canExport={!repairRequired} disabled={conflict || Boolean(pendingKey)} onRestore={restoreCopy}
+              onClose={() => setShowCopy(false)} />}
+            {conflict && <div className={styles.timelineIssue} role="alert"><AlertTriangle size={16} />
+              项目已从版本 {editRevision} 更新到 {snapshot.projectRevision}。本页修改还在，可先下载剪辑副本，再放弃修改并更新。
+            </div>}
+            {localPreview && <div className={styles.localNotice} role="status">
+              <span>镜头 {localPreview.sequence} 仅本机校对 · {localPreview.name}。文件不会上传或用于合成。</span>
+              <button type="button" onClick={() => setLocalPreview(null)}>结束本机校对</button>
+            </div>}
+            {showCaptions ? (
+              <FilmCaptionEditor entries={inspection.entries} srt={inspection.track.srt} busy={Boolean(pendingKey)}
+                localPreview={localPreview} onLocalPreview={setLocalPreview}
+                selectedId={selectedClipId} onSelect={(id) => focusTimeline(true, id)}
+                onEdit={editTimelineClip} filename={(projectTitle || "漫剧").replace(/[\\/:*?"<>|]/g, "_").slice(0, 70)} />
+            ) : (
             <div className={styles.timelineList}>
               {timelineClips.map((clip, index) => {
                 const shot = snapshot.shots.find((item) => item.id === clip.shotId) || null;
@@ -1576,7 +1741,7 @@ export function FilmStudioProductionPanel({
                   <article className={styles.timelineClip} data-enabled={clip.enabled} key={clip.id}>
                     <div className={styles.timelineIndex}>{String(index + 1).padStart(2, "0")}</div>
                     <div className={styles.timelinePreview}>
-                      {asset?.previewUrl ? <video controls preload="metadata" src={asset.previewUrl} /> : <span>预览暂不可用</span>}
+                      <TimelineVideoPreview key={asset?.previewUrl || clip.id} src={asset?.previewUrl} />
                     </div>
                     <div className={styles.timelineCopy}>
                       <strong>镜头 {shot?.sequence || "-"} · {shot?.title || "视频 TAKE"}</strong>
@@ -1598,52 +1763,60 @@ export function FilmStudioProductionPanel({
                       <button type="button" aria-label="片段上移" disabled={index === 0 || Boolean(pendingKey)} onClick={() => moveTimelineClip(index, -1)}><ArrowUp size={14} /></button>
                       <button type="button" aria-label="片段下移" disabled={index === timelineClips.length - 1 || Boolean(pendingKey)} onClick={() => moveTimelineClip(index, 1)}><ArrowDown size={14} /></button>
                       <button type="button" aria-label="移除片段" disabled={Boolean(pendingKey)} onClick={() => {
-                        timelineDirtyRef.current = true;
-                        setTimelineClips((current) => current.filter((item) => item.id !== clip.id));
+                        if (clip.captionText !== undefined && !window.confirm("移除片段也会移除它的自定义字幕，继续吗？")) return;
+                        changeTimeline(timelineClips.filter((item) => item.id !== clip.id));
                       }}><Trash2 size={14} /></button>
                     </div>
                   </article>
                 );
               })}
-              {timelineClips.length === 0 && <div className={styles.timelineEmpty}>暂无时间线片段，请从已完成的视频 TAKE 中添加。</div>}
+              {!timelineClips.length && !repairRequired && <div className={styles.timelineEmpty}>
+                {allVideoAssets.length ? "从上方添加已完成的视频，或恢复镜头顺序。" : "先到分镜步骤完成视频，再回来剪辑和校对字幕。"}
+              </div>}
             </div>
+            )}
+            {inspection.assemblyIssue && !timelineIssue && !conflict && timelineClips.length > 0 &&
+              <div className={styles.timelineIssue} role="alert"><AlertTriangle size={16} />{assemblyTimelineIssue}</div>}
           </section>
           <div className={styles.assemblyPanel}>
             <div>
               <span className={styles.eyebrow}>FINAL ASSEMBLY</span>
-              <h3>生成可交付整片</h3>
+              <h3>合成 MP4</h3>
               <p>
-                已完成 {completedVideoAssets.length} / {snapshot.shots.length} 个镜头
-                {missingVideoCount > 0 ? `，默认顺序还缺 ${missingVideoCount} 个；也可使用当前自定义时间线` : "，默认顺序完整"}。
+                已登记视频的镜头 {completedVideoAssets.length} / {snapshot.shots.length}
+                {missingVideoCount > 0 && "，还缺 " + missingVideoCount + " 个视频"}。
+                {inspection.omittedShots.length > 0 && "当前剪辑未包含 " + inspection.omittedShots.length + " 个镜头。"}
+                {hasCaptions ? "另存独立 SRT。" : "本次无字幕。"}
               </p>
             </div>
             <label className={styles.subtitleOption}>
               <input
                 type="checkbox"
-                checked={burnSubtitles}
-                disabled={Boolean(pendingKey)}
+                checked={burnSubtitles && hasCaptions}
+                disabled={!hasCaptions || Boolean(pendingKey)}
                 onChange={(event) => setBurnSubtitles(event.target.checked)}
               />
-              输出 SRT 并烧录旁白字幕
+              将字幕嵌入画面
             </label>
             <button
               className={styles.primaryButton}
               type="button"
-              disabled={snapshot.shots.length === 0 || Boolean(assemblyTimelineIssue) || Boolean(pendingKey)}
+              disabled={assemblyInFlight || snapshot.shots.length === 0 || Boolean(assemblyTimelineIssue) || Boolean(pendingKey)}
               title={snapshot.shots.length === 0 ? "请先创建生产镜头" : assemblyTimelineIssue || "使用当前时间线生成统一成片"}
               onClick={() => void assembleFinal()}
             >
               {pendingKey === "assemble-final"
                 ? <LoaderCircle className={styles.spin} size={16} />
                 : <Clapperboard size={16} />}
-              {finalExportAsset ? "重新生成统一成片" : "生成统一成片"}
+              {assemblyInFlight || pendingKey === "assemble-final" ? "合成中…" : finalExportAsset ? "重新生成统一成片" : "生成统一成片"}
             </button>
           </div>
           {finalExportAsset && (
             <article className={styles.finalMaster} data-testid="film-studio-final-master">
-              {finalExportAsset.previewUrl && finalPreviewIssue?.assetId !== finalExportAsset.id ? (
-                <video controls preload="metadata" src={finalExportAsset.previewUrl} onError={() => setFinalPreviewIssue((current) => (
-                  current?.assetId === finalExportAsset.id ? current : { assetId: finalExportAsset.id, sourceMissing: false }
+              {finalExportAsset.previewUrl && !previewFailed ? (
+                <video key={finalExportAsset.previewUrl} controls preload="metadata" src={finalExportAsset.previewUrl} onError={() => setFinalPreviewIssue((current) => (
+                  current?.assetId === finalExportAsset.id && current.sourceMissing ? current
+                    : { assetId: finalExportAsset.id, sourceMissing: false, failedUrl: finalExportAsset.previewUrl }
                 ))} />
               ) : (
                 <div className={styles.finalMediaUnavailable}>
@@ -1657,9 +1830,11 @@ export function FilmStudioProductionPanel({
                 <div>
                   <span>{finalSourceMissing
                     ? "统一成片 · 原文件缺失" : "统一成片"}</span>
-                  <h3>项目最终 MP4</h3>
+                  <h3>最近一次成片</h3>
+                  {draft && <p>本页还有未保存的修改，下载的是这次合成时的文件。</p>}
+                  {finalSubtitleAsset?.id === missingSubtitleId && <p role="status">原配套字幕已无法取回。可在字幕校对中导出当前草稿。</p>}
                   <small>
-                    {finiteNumber(finalExportAsset.metadata.shotCount, snapshot.shots.length)} 个镜头 · {finiteNumber(finalExportAsset.metadata.totalDurationSeconds, 0).toFixed(1)} 秒 · {fileSizeLabel(finalExportAsset.byteSize)}
+                    {finiteNumber(finalExportAsset.metadata.shotCount, snapshot.shots.length)} 个片段 · {finiteNumber(finalExportAsset.metadata.totalDurationSeconds, 0).toFixed(2)} 秒 · {fileSizeLabel(finalExportAsset.byteSize)}
                   </small>
                 </div>
                 <button
@@ -1681,7 +1856,7 @@ export function FilmStudioProductionPanel({
                     {pendingKey === `download-${finalSubtitleAsset.id}`
                       ? <LoaderCircle className={styles.spin} size={15} />
                       : <Download size={15} />}
-                    下载字幕 SRT
+                    {finalSubtitleAsset.id === missingSubtitleId ? "重新核对原字幕" : "下载字幕 SRT"}
                   </button>
                 )}
               </div>
@@ -1746,9 +1921,9 @@ export function FilmStudioProductionPanel({
         </div>
         <div className={styles.jobHistoryList}>
           {orderedJobs.slice(0, historyLimit).map((job) => {
-            const asset = newest(snapshot.assets.filter((candidate) => candidate.jobId === job.id));
+            const asset = newest(snapshot.assets.filter((candidate) => candidate.jobId === job.id && candidate.assetRole !== "subtitle"));
             const billed = Math.max(0, finiteNumber(job.billingSnapshot.actualCashCharged));
-            const canRetry = job.state === "failed" && [
+            const canRetry = job.state === "failed" && (job.stage !== "final_assembly" || stage === "final") && [
               "shot_planning",
               "entity_design",
               "image_generation",

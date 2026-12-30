@@ -1,3 +1,4 @@
+import * as filmLimits from '../src/lib/short-drama/film-delivery-limits.ts';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -14,6 +15,7 @@ let assets,jobs;
 function reset(){owned=true;authenticated=true;bytes=srt;assets=[video,subtitle];jobs=[{id:'job',stage:'final_assembly',state:'succeeded'}];}
 class ProductionError extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code;}}
 const helperContext={exports:{},Buffer,Error,TextDecoder,require(name){
+ if(name==='./film-delivery-limits')return filmLimits;
  if(name==='node:crypto')return {createHash};
  if(name==='@/storage/object')return {storageManager:{async readBounded(key,maxBytes,timeout,provider){assert.equal(provider,'tencent_cos');assert.equal(timeout,45000);assert.equal(maxBytes,assets.find(asset=>asset.objectKey===key)?.byteSize);assert.ok(['owned/final.srt','owned/final.mp4'].includes(key));reads++;if(!bytes)throw new Error('STORAGE_OBJECT_NOT_FOUND');return bytes;}}};
  if(name==='./repository')return {ShortDramaProjectRepository:class{async getProject(user,project){assert.equal(user,'owner');assert.equal(project,projectId);return owned?{}:null;}}};

@@ -13,6 +13,7 @@ import { recordVideoTerminalOutcome } from "@/lib/video-terminal-accounting";
 import { resolveProviderSecret } from "@/lib/provider-secret";
 import { createVideoAccessUrl } from "@/lib/video-access-ticket";
 import { canRetryVideoHistoryTask } from "@/lib/video-history-presentation";
+import { confirmedVideoCharge } from "@/lib/video-charge-evidence";
 import { canManuallyRetryUnsubmittedVideoTask } from "@/lib/video-manual-retry-eligibility";
 import {
   assertAutodlH3SelfhostModelBinding,
@@ -55,7 +56,19 @@ async function pollWithinQueryBudget(config: VideoModelConfig, taskId: string, c
     } catch { /* Keep the task pending until the next scheduled read. */ }
     if (!allowed) return { taskId, status: "processing", progress: null, error: "视频状态查询繁忙，请稍后刷新" };
   }
-  return pollVideoTask(config, taskId, contentUrl);
+  const result = await pollVideoTask(config, taskId, contentUrl);
+  if (result.queryHttpStatus !== undefined) {
+    // Keep the last confirmed progress and let the worker apply read backoff.
+    const status = result.queryHttpStatus;
+    throw Object.assign(new Error(status ? "视频状态查询 HTTP " + status : "视频状态查询未获得有效回执"),
+      { videoProviderQueryHttpStatus: status });
+  }
+  return result;
+}
+
+function videoPollAge(createdAt: unknown) {
+  const started = Date.parse(String(createdAt || ""));
+  return Number.isFinite(started) ? Math.max(0, Math.floor((Date.now() - started) / 1000)) : null;
 }
 
 function providerPollMessage(result: VideoTaskResult, modelName: string) {
@@ -277,7 +290,7 @@ async function readLocalVideoTaskSnapshot(input: {
 }) {
   const status = String(input.task.status || "pending");
   const taskIdInternal = String(input.task.id || "");
-  const priceCharged = Number(input.task.price_charged || 0);
+  const priceCharged = confirmedVideoCharge(input.task.price_charged);
   if (status === "completed") {
     // Generation/accounting stays terminal even when delivery has expired or
     // the user removed the record. Never mint a fresh ticket in either case.
@@ -328,7 +341,7 @@ async function readLocalVideoTaskSnapshot(input: {
       retryable: status === "failed" && (input.task.billing_state === "submission_failed"
         ? await canManuallyRetryUnsubmittedVideoTask({ taskId: taskIdInternal, userId: input.userId }).catch(() => false)
         : !localFailure && canRetryVideoHistoryTask(input.task)),
-      priceCharged: status === "cancelled" ? 0 : priceCharged,
+      priceCharged,
       billingState: String(input.task.billing_state || ""),
     });
   }
@@ -375,6 +388,10 @@ async function readLocalVideoTaskSnapshot(input: {
     status: status === "billing_pending" ? "billing_pending" : status === "finalizing" ? "processing" : status,
     processingStage,
     providerCompleted: status === "finalizing" || status === "billing_pending",
+    // Expose evidence of acknowledgement without disclosing the provider's identifier.
+    providerAccepted: Boolean(input.task.task_id_external || input.task.provider_acknowledged_at),
+    canCancelQueued: status === "queued" && !input.task.task_id_external && !input.task.provider_acknowledged_at
+      && !input.task.provider_dispatch_started_at && !input.task.provider_dispatch_receipt && !input.task.provider_submission_receipt,
     progress,
     videoUrl: "",
     thumbnailUrl: "",
@@ -531,7 +548,8 @@ async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'adm
     if (!existingTask) return NextResponse.json({error:'视频任务不存在'},{status:404});
     contentUrl = String(existingTask.content_url || '');
     providerTaskId = String(existingTask.task_id_external || providerTaskId);
-    if (existingTask?.submission_error_code === "VIDEO_SUBMIT_OUTCOME_UNKNOWN" && !existingTask.task_id_external) {
+    if (["pending", "queued", "submitting"].includes(String(existingTask.status))
+      && existingTask.submission_error_code === "VIDEO_SUBMIT_OUTCOME_UNKNOWN" && !existingTask.task_id_external) {
       return NextResponse.json({ taskId, status: "pending", progress: null, processingStage: "confirming_submission",
         message: "上游提交结果待确认，请保留原任务，暂不要重复生成", errorCode: "VIDEO_SUBMIT_OUTCOME_UNKNOWN", retryable: false });
     }
@@ -640,7 +658,7 @@ async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'adm
           errorMessage: localFailure || existingTask.error_message || existingFailure.publicMessage,
           errorCode: String(existingTask.submission_error_code || existingFailure.code),
           retryable: await canManuallyRetryUnsubmittedVideoTask({ taskId: String(existingTask.id), userId, db: supabase }).catch(() => false),
-          priceCharged: 0,
+          priceCharged: confirmedVideoCharge(existingTask.price_charged),
           billingState: "submission_failed",
         });
       }
@@ -812,9 +830,9 @@ async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'adm
           thumbnailUrl: "",
           errorMessage: classifiedError.publicMessage,
           errorCode: classifiedError.code,
-          retryable: classifiedError.retryable,
-          priceCharged: settledFailure?.priceCharged || 0,
-          billingState: settledFailure?.billingState || "failed",
+          retryable: classifiedError.retryable && confirmedVideoCharge(settledFailure?.priceCharged) === 0,
+          priceCharged: confirmedVideoCharge(settledFailure?.priceCharged),
+          billingState: settledFailure?.billingState,
         });
       }
 
@@ -842,6 +860,7 @@ async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'adm
         errorMessage: providerSnapshot.message,
         progress: providerSnapshot.progress,
         lastSyncedAt: providerSnapshot.lastSyncedAt,
+        elapsedSeconds: videoPollAge(existingTask.created_at),
         priceCharged: 0,
       });
     }
@@ -976,9 +995,9 @@ async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'adm
         thumbnailUrl: "",
         errorMessage: classifiedError.publicMessage,
         errorCode: classifiedError.code,
-        retryable: classifiedError.retryable,
-        priceCharged: settledFailure?.priceCharged || 0,
-        billingState: settledFailure?.billingState || "failed",
+        retryable: classifiedError.retryable && confirmedVideoCharge(settledFailure?.priceCharged) === 0,
+        priceCharged: confirmedVideoCharge(settledFailure?.priceCharged),
+        billingState: settledFailure?.billingState,
       });
     }
 
@@ -1006,6 +1025,7 @@ async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'adm
       errorMessage: providerSnapshot.message,
       progress: providerSnapshot.progress,
       lastSyncedAt: providerSnapshot.lastSyncedAt,
+      elapsedSeconds: videoPollAge(existingTask.created_at),
       priceCharged: 0,
     });
   } catch (err) {
@@ -1047,6 +1067,9 @@ async function resolveOwnedVideoTaskStatus(payload: { userId: string; role: 'adm
       error: classifiedError.publicMessage,
       errorCode: classifiedError.code,
       retryable: classifiedError.retryable,
+      // The worker needs the same counter just persisted, including on failed reads.
+      ...(advanceProvider && providerPollFailureContext
+        ? { providerPollFailures: providerPollFailureContext.priorFailures + 1 } : {}),
     }, { status: 500 });
   }
 }

@@ -37,7 +37,7 @@ export type ProductionRun = {
   smartContinuity?: boolean;
   executionMode?: "ordinary" | "reference" | "chained"; chainRevision?: number;
   id: string; ratio: string; imageRatio?: string; imageResolution: string;
-  videoResolution: string; videoDuration: number; imageModelId: string; videoModelId: string;
+  videoResolution: string; videoDuration: number; videoDurationMode?: "auto" | "manual"; imageModelId: string; videoModelId: string;
   videoContract?: unknown; directorIntake?: StoryboardDirectorIntakeState;
   visualAssetPlan?: StoryboardVisualAssetPlan; visualAssetWorkspace?: StoryboardVisualAssetWorkspace;
   cards: ProductionCard[];
@@ -57,7 +57,7 @@ export function storyboardProductionFingerprint(value: unknown): string {
 export function storyboardProductionPlanFingerprint(run: ProductionRun): string {
   return storyboardProductionFingerprint([
     ...(run.smartContinuity ? [run.cards.map(c => [c.id, c.continuityChoice, c.sceneId, c.sceneZone])] : []),
-    run.id, run.ratio, run.imageRatio, run.imageResolution, run.videoResolution, run.videoDuration,
+    run.id, run.ratio, run.imageRatio, run.imageResolution, run.videoResolution, run.videoDuration, ...(run.videoDurationMode === "auto" ? ["auto"] : []),
     run.imageModelId, run.videoModelId, run.videoContract, run.directorIntake?.input,
     run.visualAssetWorkspace?.generationSettings, run.visualAssetWorkspace?.drafts,
     run.visualAssetPlan?.mode, run.visualAssetPlan?.defaultAssetIds ?? run.visualAssetPlan?.assets.filter(asset => asset.role === "character" || asset.role === "pet").map(asset => asset.id),
@@ -120,7 +120,7 @@ export function storyboardProductionImageFingerprint(run: ProductionRun, card: P
 export function storyboardProductionVideoFingerprint(run: ProductionRun, card: ProductionCard, actualImageSnapshot?: ProductionImageRequestSnapshot): string {
   return storyboardProductionFingerprint([storyboardProductionImageFingerprint(run, card, actualImageSnapshot),
     card.imageRecordId, card.imageAssetId, card.imageStorageKey, card.imageRecordId ? undefined : card.imageUrl,
-    card.videoPrompt, card.directorExecution, run.videoModelId, run.videoResolution, run.videoDuration, run.ratio, run.videoContract,
+    card.videoPrompt, card.directorExecution, run.videoModelId, run.videoResolution, run.videoDuration, ...(run.videoDurationMode === "auto" ? ["auto"] : []), run.ratio, run.videoContract,
     ...(card.videoInputs === undefined ? [] : [normalizeStoryboardVideoInputs(card.videoInputs), card.imageRef ? storyboardVideoImageSubmissionReference(card.imageRef) : undefined])]);
 }
 

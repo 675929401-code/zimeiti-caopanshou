@@ -7,7 +7,8 @@ import {
 } from "@/lib/server/member-content-authority";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { isVideoHistoryExpired, isVideoHistoryExplicitlyHidden } from "@/lib/video-history-policy";
-import { isStoryboardArchiveExpired, isStoryboardVideoTask, usableStoryboardArchive } from "@/lib/storyboard-video-archive-policy";
+import { isStoryboardArchiveExpired, isStoryboardVideoTask, storyboardArchiveObjectKey, usableStoryboardArchive } from "@/lib/storyboard-video-archive-policy";
+import { storageReadFailure } from "@/lib/media-storage-read-status";
 import { STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
 import { isOwnedVideoPageTask } from "@/lib/server/video-workspace-source";
 
@@ -100,6 +101,29 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "任务尚未完成" }, { status: 409 });
   }
 
+  // A successfully signed URL can still lead to an inaccessible archive.
+  // Only check after a playback failure. Never read a caller-provided key,
+  // create another ticket, mark expiry or fall back to a different source.
+  if (request.nextUrl.searchParams.get("checkArchive") === "1") {
+    const key = storyboard && !source && scope === "playback" && usableStoryboardArchive(task)
+      ? storyboardArchiveObjectKey(task.storage_url) : null;
+    const headers = { "Cache-Control": "private, no-store" };
+    if (!key) return NextResponse.json({ checked: false }, { headers });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const { storageManager } = await import("@/storage/object");
+      const bytes = await Promise.race([
+        storageManager.readRange(key, 0, 0, "tencent_cos"),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("READ_TIMEOUT")), 8000); }),
+      ]);
+      return NextResponse.json({ checked: bytes.length === 1 }, { headers });
+    } catch (error) {
+      const failure = storageReadFailure(error, user.role === "admin");
+      return NextResponse.json(failure || { error: "视频文件暂时无法读取，原任务保留" }, {
+        status: 503, headers: { ...headers, "X-Media-Fallback": failure ? "storage-paused" : "source-unavailable" },
+      });
+    } finally { if (timer) clearTimeout(timer); }
+  }
   const url = await createVideoAccessUrl({
     taskId: task.id,
     userId: contentAccess.deliveryIdentity.userId,

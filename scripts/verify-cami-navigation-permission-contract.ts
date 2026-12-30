@@ -46,7 +46,10 @@ assert.match(adminRoute, /resolveAllowedAgentNavigationKeys\(storedGrants, legac
 assert.match(adminRoute, /allowed_categories_status: permissionStatus/u);
 assert.match(adminRoute, /'legacy-unresolved'/u);
 
-const adminPage = readFileSync(resolve("src/app/admin/page.tsx"), "utf8");
+const adminShell = readFileSync(resolve("src/app/admin/page.tsx"), "utf8");
+assert.match(adminShell, /import\("\.\/cami-tab"\)/u);
+assert.match(adminShell, /<CamiTab\b/u);
+const adminPage = readFileSync(resolve("src/app/admin/cami-tab.tsx"), "utf8");
 assert.match(adminPage, /不追加智能体权限/u);
 assert.match(adminPage, /历史权限（待重新配置）/u);
 assert.match(adminPage, />套餐权限快照<\/th>/u);

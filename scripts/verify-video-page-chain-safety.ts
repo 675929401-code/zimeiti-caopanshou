@@ -58,7 +58,7 @@ async function main() {
   assert.match(page, /data-video-model-id=\{model\.id\}[\s\S]*?disabled=\{!selectable\}/u,
     "真正不可用的模型不得在视频页提交");
   assert.match(page, /视频模型目录加载中/u, "模型请求尚未完成时必须显示加载态");
-  assert.match(page, /视频模型目录加载失败，当前编辑内容已保留/u, "目录错误必须与真实空目录区分");
+  assert.match(page, /视频模型目录加载失败。[\s\S]*?setModelsLoadError\(reason \+ "当前编辑内容已保留。"\)/u, "目录错误必须与真实空目录区分");
   assert.match(page, /当前暂无可用视频模型/u, "真实空目录必须给客户可执行的重试提示");
   assert.match(page, /setModelsReadAttempt\(\(attempt\) => attempt \+ 1\)/u, "目录错误后可在原页重新读取，保留作品输入");
   assert.doesNotMatch(page, /请联系管理员配置|待充值|上游余额|管理员显式恢复\s*canary/u, "客户视频页不得暴露内部运维措辞");

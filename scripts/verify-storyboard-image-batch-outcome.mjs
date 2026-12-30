@@ -118,10 +118,14 @@ assert.equal(delivery.imageClientRequestId, "original-delivery");
 const deferredVerification = fixture([a], [uncertain], [null]);
 await deferredVerification.dispatch();
 assert.match(deferredVerification.commit(), /批量生图进度：成功0个，失败0个，待核对1个.*核对原任务与费用.*勿重复提交/u);
-const locked = fixture([uncertain, b], [uncertain, b], []);
+const locked = fixture([uncertain], [uncertain], []);
 await locked.dispatch();
 assert.deepEqual(locked.requests, []);
-assert.match(locked.notices.at(-1), /结果待确认，已禁止批量重放/u);
+assert.match(locked.notices.at(-1), /1 张图片等待核对，未重复提交/u);
+const independent = fixture([uncertain, b], [uncertain, { ...done, id: b.id }], [{ cardId: b.id, imageUrl: done.imageUrl }]);
+await independent.dispatch();
+assert.deepEqual(independent.requests, [b.id]);
+assert.match(independent.commit(), /成功1个，失败0个/u);
 assert.equal(uncertain.imageClientRequestId, "original-uncertain");
 
 const mixed = fixture([a, b, c, d], [done, { ...failed, id: b.id }, { ...queued, id: c.id }, { ...unavailable, id: d.id }], [{ cardId: a.id, imageUrl: done.imageUrl }, null, null, null]);

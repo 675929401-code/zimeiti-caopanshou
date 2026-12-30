@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import * as progress from "../src/lib/video-task-progress";
+import { confirmedVideoCharge } from "../src/lib/storyboard-video-batch";
 import { STORYBOARD_VIDEO_TASK_LABEL_PREFIX } from "../src/lib/storyboard-video-archive-policy";
 
 const output = ".codex-evidence/storyboard-delivery-audit-20261023/repair/manual-retry-projection";
@@ -36,7 +37,7 @@ function compile(code: string, context: Record<string, any> = {}) {
       fetch: () => { throw new Error("REAL_NETWORK_FORBIDDEN"); }, ...context });
 }
 const identity = compile(extract("identity", ["CLIENT_REQUEST_ID_PATTERN", "normalizeVideoClientRequestId", "buildVideoTaskIdentity"]), { createHash, VideoTerminalError: Error });
-const presentation = compile(extract("presentation", ["canRetryVideoHistoryTask", "videoTokenBillingMessage", "sortVideoHistoryBySubmission"]));
+const presentation = compile(extract("presentation", ["canRetryVideoHistoryTask", "videoTokenBillingMessage", "sortVideoHistoryBySubmission"]), { confirmedVideoCharge });
 const checks: Array<{ name: string; passed: boolean }> = [];
 async function check(name: string, action: () => Promise<void> | void) { await action(); checks.push({ name, passed: true }); console.log("PASS " + name); }
 const owner = "synthetic-owner-a";
@@ -84,7 +85,7 @@ function fixture(rows: Record<string, any>[], options: { ledger?: any[]; ledgerE
   compile(helperBody, { exports: helperExports, ...identity, getSupabaseAdminClient: () => db });
   const helper = helperExports.canManuallyRetryUnsubmittedVideoTask;
   const base: Record<string, any> = {
-    ...presentation, canManuallyRetryUnsubmittedVideoTask: helper, getSupabaseClient: () => db,
+    ...presentation, confirmedVideoCharge, canManuallyRetryUnsubmittedVideoTask: helper, getSupabaseClient: () => db,
     NextResponse: { json: (body: any, init?: any) => ({ status: init?.status || 200, json: async () => body }) },
     classifyVideoProviderError: () => ({ publicMessage: "generation failed", code: "VIDEO_PROVIDER_FAILED", retryable: true }),
     localVideoTaskFailureMessage: () => "", createVideoAccessUrl: async () => "/synthetic-ticket",
@@ -169,7 +170,7 @@ async function main() {
   await check("scoped-single-task-history-restores-original-card-after-refresh", async () => {
     const row = task(), f = fixture([row]);
     const page = await (await f.GET(request(`surface=storyboard-workbench&taskId=${row.id}`))).json();
-    const { hydrateRunVideoTasks } = compile(extract("main", ["matchStoryboardVideoTask","hydrateRunVideoTasks"]), { normalizeRemoteVideoStatus: (status: string) => status });
+    const { hydrateRunVideoTasks } = compile(extract("main", ["matchStoryboardVideoTask","hydrateRunVideoTasks"]), { confirmedVideoCharge, normalizeRemoteVideoStatus: (status: string) => status });
     const run = { id: "project-a", cards: [{ id: "card-a", order: 1, videoTaskId: row.id, videoStatus: "failed", videoRetryable: false, videoPrompt: "original video prompt", imageUrl: "object://synthetic-owned-image" }] };
     const restored = hydrateRunVideoTasks(run, page.tasks);
     assert.equal(restored.cards[0].videoRetryable, true); assert.equal(restored.cards[0].videoTaskId, row.id);

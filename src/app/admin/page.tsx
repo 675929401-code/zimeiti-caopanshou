@@ -1,5 +1,6 @@
 "use client";
 
+import { notifyWorkspaceUpdate } from "@/lib/workspace-updates";
 import { adminPasswordError } from "@/lib/admin-password-policy";
 import { buildHomeLoginPath } from "@/lib/admin-entry";
 
@@ -63,8 +64,13 @@ import StoryboardDirectorContractEditor from "@/components/admin/StoryboardDirec
 import StoryboardPromptPushCapabilityToggle from "@/components/admin/StoryboardPromptPushCapabilityToggle";
 import AgentSearchToolbar from "@/components/admin/agent-search-toolbar";
 import { ConfigurationReadbackPanel } from "@/components/admin/configuration-readback-panel";
+import SquareLayoutEditor, {type SquareCommand} from "@/components/admin/square-layout-editor";
+import { displayFilter } from "@/lib/square-arrangement";
+import squareStyles from "@/components/admin/square-layout-editor.module.css";
+import { squareCardName, type SquareLayout } from "@/lib/square-agent-catalog";
+import { squareAdminIndex } from "@/lib/square-layout";
+import { notifySquareDirectory } from "@/components/use-square-layout";
 import { filterAdminAgents, normalizeAdminAgentSearchQuery } from "@/lib/admin-agent-search";
-import { BIP_CATEGORY, BIP_CATEGORY_LABEL, displayCategory, TASK_CATEGORIES } from "@/lib/business-ip/catalog";
 import { hasActivatedStoryboardDirectorContract, STORYBOARD_DIRECTOR_CONTRACT_FIELDS } from "@/lib/storyboard-director-contract-activation";
 import { agentPresetTemplateDraft, normalizeAgentPresetFields, normalizeAgentPresetTemplate, type AgentPresetField } from "@/lib/agent-preset-schema";
 import { readPendingAdminWalletAttempts, submitAdminWalletRequest, type AdminWalletKind, type AdminWalletPayload, type PendingAdminWalletAttempt } from "@/lib/admin-wallet-client";
@@ -72,7 +78,6 @@ import { isQqEmail, normalizeQqEmail } from "@/lib/qq-email";
 import type { MemberEntitlementResources } from "@/lib/server/member-entitlement-resource-catalog";
 import {
   AGENT_NAVIGATION_OPTIONS,
-  getAgentCategoryDisplayName,
   normalizeAllowedAgentNavigationKeys,
 } from "@/lib/agent-category-access";
 import {
@@ -321,10 +326,6 @@ function comparableAgentValue(value: unknown): string {
   return JSON.stringify(value === undefined ? null : value);
 }
 
-function adminDisplayCategoryLabel(key: string): string {
-  if (key === BIP_CATEGORY) return BIP_CATEGORY_LABEL;
-  return TASK_CATEGORIES.find((category) => category.key === key)?.label || getAgentCategoryDisplayName(key);
-}
 
 function normalizedAgentPresetFields(value: AgentInfo["preset_fields"]): PresetFieldConfig[] | null {
   const fields = normalizeAgentPresetFields(value);
@@ -809,7 +810,7 @@ export default function AdminPage() {
     if (!sensitiveUnlocked && !cardEditing) {
       return (
         <div className="rounded-lg border border-dashed border-[#d0d5dd] bg-[#f9fafb] px-6 py-12 text-center text-sm text-[#667085]">
-          <p>带货创作后台需要完成敏感操作验证后读取。</p>
+          <p>查看视频模型可切换上方页签。读取带货卡片与绑定配置需要先验证密码。</p>
           <button type="button" onClick={() => setUnlockDialogRequested(true)} className="mt-4 rounded-md bg-[#2563eb] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1d4ed8]">解锁敏感操作</button>
         </div>
       );
@@ -901,6 +902,7 @@ export default function AdminPage() {
   const agentAddInFlight = useRef(false);
   const [agentAddBusy, setAgentAddBusy] = useState(false);
   const agentDraftDirty = useRef(false);
+  const layoutDraftDirty = useRef(false);
   const [agentDataSource, setAgentDataSource] = useState<{ configuration: string; configurationId?: string | null; businessData: string } | null>(null);
   const [trashedAgents, setTrashedAgents] = useState<AgentInfo[]>([]);
   const agentsRequestSequenceRef = useRef(0);
@@ -956,7 +958,7 @@ export default function AdminPage() {
       showMessage("error", "设置正在保存，请等待保存结果再切换栏目。");
       return false;
     }
-    if (agentDraftDirty.current && !window.confirm("智能体还有未保存修改。确定离开？")) return false;
+    if ((agentDraftDirty.current || layoutDraftDirty.current) && !window.confirm("智能体还有未保存修改。确定离开？")) return false;
     if (hasUnsavedBrandDraft && (activeTab === "general" || activeTab === "white-label")) {
       return window.confirm("品牌资料仍有待保存或核对的修改。确定离开？");
     }
@@ -1520,17 +1522,16 @@ export default function AdminPage() {
     opPasswordAbortControllerRef.current?.abort();
   }, []);
   const [categoryRead, setCategoryRead] = useState<{ internal: boolean; rows: AdminAgentCategory[] }>();
-  const { categories, displayCounts } = useMemo(() => {
+  const categories = useMemo(() => {
     const counts = new Map<string, number>();
-    const displayCounts = new Map<string, number>();
-    for (const agent of agents) {
-      const key = displayCategory(agent);
-      counts.set(agent.category, (counts.get(agent.category) ?? 0) + 1);
-      displayCounts.set(key, (displayCounts.get(key) ?? 0) + 1);
-    }
+    for (const agent of agents) counts.set(agent.category, (counts.get(agent.category) ?? 0) + 1);
     const rows = categoryRead?.internal === canViewInternalTools ? categoryRead.rows : [];
-    return { categories: rows.map(row => ({ ...row, agent_count: counts.get(row.name) ?? 0 })), displayCounts };
+    return rows.map(row => ({ ...row, agent_count: counts.get(row.name) ?? 0 }));
   }, [agents, categoryRead, canViewInternalTools]);
+  const [squareDraft,setSquareDraft]=useState<SquareLayout>();
+  const [squareCommand,setSquareCommand]=useState<SquareCommand>();
+  const squareDirectoryKey=useMemo(()=>JSON.stringify([agents.map(a=>[a.id,a.name,a.category,a.is_active,a.user_access,a.config_revision]),categories.map(c=>[c.name,c.visibility,c.independent_member_access])]),[agents,categories]);
+  const squareIndex=useMemo(()=>squareAdminIndex(squareDraft,agents),[squareDraft,agents]);
   // 动态分类列表：优先用API返回的分类，兜底用FALLBACK_CATEGORIES
   const categoryOptions = categories.length > 0 ? categories.map(c => c.name) : FALLBACK_CATEGORIES;
   const [llmModels, setLlmModels] = useState<Array<{
@@ -1571,38 +1572,27 @@ export default function AdminPage() {
   const [editingCategoryName, setEditingCategoryName] = useState("");
   const [editingCategoryIcon, setEditingCategoryIcon] = useState("");
   const [deleteCategoryId, setDeleteCategoryId] = useState<string | null>(null);
+  const [agentAccessOpen,setAgentAccessOpen]=useState(false);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null); // null=全部
   const [selectedDisplayCategory, setSelectedDisplayCategory] = useState<string | null>(null);
+  const squareFilter=useMemo(()=>displayFilter(squareDraft,selectedDisplayCategory,squareIndex.filters),[squareDraft,selectedDisplayCategory,squareIndex]);
+  useEffect(()=>{
+    if(squareDraft&&selectedDisplayCategory&&!squareFilter)setSelectedDisplayCategory(null);
+  },[squareDraft,selectedDisplayCategory,squareFilter]);
+  useEffect(()=>{setSquareCommand(undefined);setSquareDraft(undefined)},[currentUserId,activeTab]);
   const [agentSearchQuery, setAgentSearchQuery] = useState("");
   const hasAgentSearchQuery = normalizeAdminAgentSearchQuery(agentSearchQuery).length > 0;
   const [agentStatusFilter, setAgentStatusFilter] = useState<"all" | "available" | "inactive" | "hidden">("all");
-  const [agentListPage, setAgentListPage] = useState(1);
   const [agentOrderingMode, setAgentOrderingMode] = useState(false);
-  useEffect(() => { setAgentListPage(1); }, [agentSearchQuery, agentStatusFilter, selectedCategoryId, selectedDisplayCategory]);
   const [agentSortSaving, setAgentSortSaving] = useState(false);
   const agentSortSavingRef = useRef(false);
   const pendingAgentRevisionsRef = useRef<Record<string, { revision: number; category: string }>>({});
-  const canDragAgentRows = canManageAgents && agentOrderingMode && agentStatusFilter === "all"
-    && !hasAgentSearchQuery && !selectedDisplayCategory && !agentSortSaving;
+  const canDragAgentRows = canManageAgents && agentOrderingMode && !agentSortSaving;
   const [pendingSortOrders, setPendingSortOrders] = useState<Record<string, number>>({});
   const [categorySortSaving, setCategorySortSaving] = useState(false);
   const [categoryCreating, setCategoryCreating] = useState(false);
   const [pendingAgentSortOrders, setPendingAgentSortOrders] = useState<Record<string, number>>({});
-  // 拖拽分类迁移状态
-  const [draggedAgentId, setDraggedAgentId] = useState<string | null>(null);
-  const [dragOverCategoryId, setDragOverCategoryId] = useState<string | null>(null);
-  // 智能体列表拖拽排序状态
-  const [dragOverAgentId, setDragOverAgentId] = useState<string | null>(null);
-  const [dragOverPosition, setDragOverPosition] = useState<"before" | "after">("before");
-  // 列表行拖拽状态
-  const [listDragOverIdx, setListDragOverIdx] = useState<number | null>(null);
-  const handleAgentSearchChange = (query: string) => {
-    setAgentSearchQuery(query);
-    setDraggedAgentId(null);
-    setDragOverCategoryId(null);
-    setDragOverAgentId(null);
-    setListDragOverIdx(null);
-  };
+  const handleAgentSearchChange = (query:string)=>setAgentSearchQuery(query);
   // 操作密码确认
   const [pendingAction, setPendingAction] = useState<((verification?: AdminUserDeleteVerification) => void | Promise<void>) | null>(null);
   const [actionPassword, setActionPassword] = useState("");
@@ -1670,7 +1660,6 @@ export default function AdminPage() {
       setActionConfirmBusy(false);
     }
   };
-  const [migrateToCategory, setMigrateToCategory] = useState("");
   const [importCozeLoading, setImportCozeLoading] = useState(false);
   const [importCozeResult, setImportCozeResult] = useState<{ imported: number; updated: number; skipped: number; failed: number; total: number; details: Array<{ name: string; status: string; error?: string }> } | null>(null);
   const [showImportCozeDialog, setShowImportCozeDialog] = useState(false);
@@ -1699,12 +1688,13 @@ export default function AdminPage() {
   const batchModelInFlightRef = useRef(false);
   const [batchModelBusy, setBatchModelBusy] = useState(false);
   useEffect(() => {
-    if (!canManageAgentConfiguration) {
+    if (!canManageAgentConfiguration || activeTab!=="agents") {
+      setAgentAccessOpen(false);setSelectedCategoryId(null);
       setBatchModelPlan(null);
       setBatchModelSelectedIds([]);
       setBatchModelId("");
     }
-  }, [canManageAgentConfiguration]);
+  }, [canManageAgentConfiguration,activeTab]);
   const [batchModelResult, setBatchModelResult] = useState<{
     success: boolean;
     requested: number;
@@ -1714,16 +1704,7 @@ export default function AdminPage() {
     results: Array<{ agentId: string; name: string; ok: boolean; changed?: boolean; error?: string }>;
   } | null>(null);
 
-  const toggleBatchModelAgent = (agentId: string) => {
-    setBatchModelSelectedIds((current) => current.includes(agentId)
-      ? current.filter((id) => id !== agentId)
-      : [...current, agentId]);
-    setBatchModelResult(null);
-  };
-  const toggleBatchModelSelectAll = (agentIds: string[]) => {
-    setBatchModelSelectedIds((current) => agentIds.every((id) => current.includes(id)) ? [] : [...agentIds]);
-    setBatchModelResult(null);
-  };
+
   const clearBatchModelSelection = () => {
     setBatchModelSelectedIds([]);
     setBatchModelId("");
@@ -3286,6 +3267,7 @@ export default function AdminPage() {
         setEditAccessError(data.error || "暂未确认保存结果，请重试核对。");
         return;
       }
+      notifyWorkspaceUpdate("permissions");
       showSuccessAndSync(`已更新 ${editingUserAccess.name || editingUserAccess.displayName || editingUserAccess.username} 的功能权限`);
       setEditingUserAccess(null);
       editAccessSaveRef.current = null;
@@ -3498,7 +3480,11 @@ export default function AdminPage() {
       if (!canEditPrompts) delete agentData.systemPrompt;
       const res = await fetch("/api/admin/agents", { method: "POST", headers: authHeaders, body: JSON.stringify(agentData) });
       const data = await res.json();
-      if (res.ok) { showSuccessAndSync(data.publication?.production === "not-requested" ? `智能体 ${newAgent.name} 已在本地创建，尚未发布到正式站` : `智能体 ${newAgent.name} 创建成功`); setShowAddAgent(false); setAddShowAdvanced(false); setNewAgent({ name: "", description: "", avatar: "", category: "通用", source: "llm", botId: "", model: "deepseek-v4-flash", systemPrompt: "", costPerMessage: 10, sortOrder: 0, cozeCodingApiUrl: "", cozeCodingApiToken: "", cozeCodingProjectId: "", isActive: true, output_style: undefined, enable_think_tags: false, proxyUrl: "", deepThinkingType: 0, deductDeepThink: 1, maxContextRounds: 0, maxContextTokens: 0, maxReplyTokens: 16384, timeout: 300, enableWebSearch: false, temperature: undefined, response_format: undefined, token_billing_enabled: false, input_cost_per_million: undefined, output_cost_per_million: undefined, cached_cost_per_million: undefined, profit_margin: undefined, token_rounding_unit: 0, modelId: "", frequencyLimit: 50, imageParsing: "none", fileParsing: "none", guide_message: "" }); setAvatarPreview(""); setAddAgentSource("llm"); setAddPresetFields([]); setAddAgentCoverUrl(""); setAddAgentCoverPreview(""); setPendingAddAvatarKey(""); setPendingAddCoverKey(""); loadAgents(); }
+      if (res.ok) { showSuccessAndSync(data.publication?.production === "not-requested" ? `智能体 ${newAgent.name} 已在本地创建，尚未发布到正式站` : `智能体 ${newAgent.name} 创建成功`); setShowAddAgent(false); setAddShowAdvanced(false); setNewAgent({ name: "", description: "", avatar: "", category: "通用", source: "llm", botId: "", model: "deepseek-v4-flash", systemPrompt: "", costPerMessage: 10, sortOrder: 0, cozeCodingApiUrl: "", cozeCodingApiToken: "", cozeCodingProjectId: "", isActive: true, output_style: undefined, enable_think_tags: false, proxyUrl: "", deepThinkingType: 0, deductDeepThink: 1, maxContextRounds: 0, maxContextTokens: 0, maxReplyTokens: 16384, timeout: 300, enableWebSearch: false, temperature: undefined, response_format: undefined, token_billing_enabled: false, input_cost_per_million: undefined, output_cost_per_million: undefined, cached_cost_per_million: undefined, profit_margin: undefined, token_rounding_unit: 0, modelId: "", frequencyLimit: 50, imageParsing: "none", fileParsing: "none", guide_message: "" }); setAvatarPreview(""); setAddAgentSource("llm"); setAddPresetFields([]); setAddAgentCoverUrl(""); setAddAgentCoverPreview(""); setPendingAddAvatarKey(""); setPendingAddCoverKey("");
+        notifySquareDirectory();
+        if(data.agent?.id) {setSelectedCategoryId(null);setSelectedDisplayCategory(null);setSquareCommand({id:data.agent.id,tab:selectedDisplayCategory??undefined})}
+        void loadAgents();
+      }
       else { showMessage("error", data.error || "创建失败"); }
     } catch { showMessage("error", "未能确认新增结果，请先刷新列表核对。"); }
     finally { agentAddInFlight.current = false; setAgentAddBusy(false); }
@@ -3905,7 +3891,7 @@ export default function AdminPage() {
     directorContractActionRef.current || Object.keys(buildAgentUpdatePayload(editingAgent, editOriginalAgentRef.current, canEditPrompts))
       .some(key => key !== "agentId" && key !== "expected_revision")
   ));
-  agentDraftDirty.current = agentEditorHasChanges || Object.keys(pendingAgentSortOrders).length > 0;
+  agentDraftDirty.current = agentEditorHasChanges || Object.keys(pendingAgentSortOrders).length > 0 || Object.keys(pendingSortOrders).length > 0;
 
   const handleCancelEdit = () => {
     if (agentEditSessionRef.current !== agentEditSession || agentSaveInFlightRef.current) return;
@@ -3985,10 +3971,10 @@ export default function AdminPage() {
       }
       setNewCategoryName("");
       setNewCategoryIcon("");
-      setSelectedDisplayCategory(null);
+
       setSelectedCategoryId(data.category.id);
       await loadCategories();
-      showSuccessAndSync("分类已创建，可在此分类添加智能体");
+      showSuccessAndSync("授权组已创建");
     } catch {
       showMessage("error", "创建结果未确认，请刷新分类列表后再试。");
     } finally {
@@ -4051,7 +4037,7 @@ export default function AdminPage() {
         Object.entries(current).filter(([categoryId]) => !savedIds.includes(categoryId)),
       ));
       await loadCategories();
-      if (savedIds.length === entries.length) showSuccessAndSync("分类顺序已保存");
+      if (savedIds.length === entries.length) showSuccessAndSync("原始分类顺序已保存");
       else showMessage("error", "部分顺序未确认，未确认的修改仍保留，可继续核对或重试。");
     } finally {
       setCategorySortSaving(false);
@@ -4089,7 +4075,7 @@ export default function AdminPage() {
       pendingAgentRevisionsRef.current = {};
       setPendingAgentSortOrders({});
       const refreshed = await loadAgents();
-      if (refreshed) showSuccessAndSync("智能体排序已保存");
+      if (refreshed) showSuccessAndSync("原始顺序已保存，广场布局未修改");
       else showMessage("error", "排序已保存，但列表刷新失败，请手动刷新。");
     } catch {
       showMessage("error", "排序结果未确认，请刷新核对后再重新排序。");
@@ -4106,35 +4092,43 @@ export default function AdminPage() {
       return;
     }
     const agent = agents.find((item) => item.id === agentId);
-    if (agent) await updateAgentListField(agent, { category: targetCategory }, "智能体已迁移", "迁移分类失败。");
+    if (agent && window.confirm("将「"+agent.name+"」迁移到原始分类「"+targetCategory+"」？可能改变会员可见范围。若只想调整前台位置，请在广场分类中拖动卡片。")) await updateAgentListField(agent, { category: targetCategory }, "智能体已迁移至原始分类", "迁移分类失败。");
   };
 
   // 拖拽排序：在智能体列表中拖拽调整顺序
   // 获取过滤并排序后的智能体列表
   const categoryAgentRows = useMemo(() => {
-    if (selectedDisplayCategory) return agents.filter(agent => displayCategory(agent) === selectedDisplayCategory);
+    if (selectedDisplayCategory) {
+      const members=new Set(squareFilter?.ids);
+      return agents.filter(agent=>members.has(agent.id));
+    }
     const category = selectedCategoryId ? categories.find(item => item.id === selectedCategoryId) : null;
     return category ? agents.filter(agent => agent.category === category.name) : agents;
-  }, [agents, categories, selectedCategoryId, selectedDisplayCategory]);
+  }, [agents, categories, selectedCategoryId, selectedDisplayCategory, squareFilter]);
 
   const filteredAgentRows = useMemo(() => {
-    const searched = filterAdminAgents(categoryAgentRows, agentSearchQuery, llmModels);
+    const searched = filterAdminAgents(categoryAgentRows, agentSearchQuery, llmModels, squareIndex.search);
+    const placement=new Map((squareFilter?.ids??squareDraft?.order??[]).map((id,i)=>[id,i]));
     const order = new Map(categories.map((category, index) => [category.name, index]));
     const matchesStatus = (agent: AgentInfo) => agentStatusFilter === "all"
       || (agentStatusFilter === "hidden" ? agent.user_access === "hidden" : agent.user_access !== "hidden"
         && (agentStatusFilter === "available" ? agent.is_active : !agent.is_active));
     return searched.filter(matchesStatus).sort((a, b) => {
+      if(!selectedCategoryId&&!agentOrderingMode){
+        const diff=(placement.get(a.id)??Infinity)-(placement.get(b.id)??Infinity);
+        if(diff)return diff;
+      }
       const categoryDifference = (order.get(a.category) ?? 999) - (order.get(b.category) ?? 999);
       return categoryDifference || (pendingAgentSortOrders[a.id] ?? a.sort_order ?? 0) - (pendingAgentSortOrders[b.id] ?? b.sort_order ?? 0);
     });
-  }, [agentSearchQuery, agentStatusFilter, categoryAgentRows, categories, llmModels, pendingAgentSortOrders]);
+  }, [agentSearchQuery, agentStatusFilter, categoryAgentRows, categories, llmModels, pendingAgentSortOrders, squareFilter, squareIndex, squareDraft, selectedCategoryId, agentOrderingMode]);
 
-  const pageSize = 24;
-  const batchSelectableAgents = filteredAgentRows.filter((agent) => agent.source === "llm");
-  const agentPageCount = Math.max(1, Math.ceil(filteredAgentRows.length / pageSize));
-  const displayedAgentPage = Math.min(agentListPage, agentPageCount);
-  const agentPageRows = agentOrderingMode && canManageAgents
-    ? filteredAgentRows : filteredAgentRows.slice((displayedAgentPage - 1) * pageSize, displayedAgentPage * pageSize);
+  const squareRows=useMemo(()=>new Map(agents.map(agent=>[agent.id,{
+    id:agent.id,name:squareCardName(agent.id,agent.name),avatar:resolveTrashAvatarSrc(agent),
+    fallback:getSemanticAgentAvatarFallback(agent.id,agent.name),inactive:!agent.is_active,
+    label:squareIndex.labels.get(agent.id)?.join("、")??(squareDraft?"未在广场展示":"读取中…"),
+    description:agent.description??"",selectable:squareIndex.business.has(agent.id)||canManageAgentConfiguration&&agent.source==="llm",
+  }])),[agents,squareDraft,squareIndex,canManageAgentConfiguration]);
   const listedAgentModels = useMemo(() => new Map(llmModels.map(model => [model.id, model.model_name])), [llmModels]);
 
   const handleDragReorderAgent = async (draggedId: string, targetId: string, position: "before" | "after") => {
@@ -4161,12 +4155,11 @@ export default function AdminPage() {
 const handleDeleteCategory = async () => {
     if (!deleteCategoryId) return;
     try {
-      const params = migrateToCategory ? `&migrate_to=${encodeURIComponent(migrateToCategory)}` : "";
-      const res = await fetch(`/api/admin/categories?id=${deleteCategoryId}${params}`, { method: "DELETE", headers: authHeaders });
+      const res = await fetch(`/api/admin/categories?id=${encodeURIComponent(deleteCategoryId)}`, { method: "DELETE", headers: authHeaders });
       const data = await res.json();
       if (data.success) {
-        showSuccessAndSync(migrateToCategory ? `分类已删除，智能体已迁移至"${migrateToCategory}"` : "分类已删除");
-        setDeleteCategoryId(null); setMigrateToCategory("");
+        showSuccessAndSync("空分类已删除");
+        setDeleteCategoryId(null);
         loadCategories(); loadAgents();
       } else { showMessage("error", data.error || "删除失败"); }
     } catch { showMessage("error", "删除失败"); }
@@ -4752,96 +4745,38 @@ const handleDeleteCategory = async () => {
                 内部提示词已临时解锁。查看与修改会写入管理员操作审计，验证到期后自动上锁。
               </div>
             ) : null}
-            {/* Category Management */}
-            <div className={layoutStyles.agentFilters}>
-              <h2 title="按应用广场展示分类筛选。调整分类归属和权限请打开分类管理。">前台展示分类</h2>
-              <div className="flex flex-wrap gap-1.5">
-                {[BIP_CATEGORY, ...TASK_CATEGORIES.map((category) => category.key), ...Array.from(displayCounts.keys()).filter((key) => key !== BIP_CATEGORY && !TASK_CATEGORIES.some((category) => category.key === key))].map((key) => (
-                  <button key={key} type="button" aria-pressed={selectedDisplayCategory === key} onClick={() => { setSelectedCategoryId(null); setSelectedDisplayCategory((current) => current === key ? null : key); }}
-                    className={`rounded-md border px-2.5 py-1.5 text-xs ${selectedDisplayCategory === key ? "border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--primary)]" : "border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]"}`}>
-                    {adminDisplayCategoryLabel(key)} <span className="text-xs text-[var(--muted-foreground)]">{displayCounts.get(key) ?? 0}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-            <details className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--card)]">
-              <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
-                分类管理 <span className="ml-1 font-normal text-[var(--muted-foreground)]">{categories.length} 个</span>
-                {Object.keys(pendingSortOrders).length > 0 && <span className="ml-2 text-xs text-[var(--primary)]">顺序待保存</span>}
-              </summary>
-              <div className="space-y-3 border-t border-[var(--border)] p-3">
+            {canManageAgents&&agentAccessOpen&&<Dialog open onOpenChange={v=>{
+              if(!v){setAgentAccessOpen(false);setSelectedCategoryId(null);setAgentOrderingMode(false);setDeleteCategoryId(null)}
+            }}>
+              <DialogContent className="!max-w-[min(1020px,94vw)] max-h-[86vh] overflow-y-auto">
+                <DialogTitle>会员授权设置</DialogTitle>
+                <DialogDescription>这里管理会员的可见范围。广场展示位置请在智能体管理页面调整。</DialogDescription>
+                <div className="space-y-3">
                 {canManageAgents && <div className="flex flex-wrap items-center gap-2">
                   <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_4rem_auto] items-center gap-2 sm:max-w-sm">
-                    <input value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} className={`${inputCls} min-w-0`} aria-label="新分类名称" placeholder="新分类名称" />
+                    <input value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} className={`${inputCls} min-w-0`} aria-label="新授权分类名称" placeholder="新授权分类名称" />
                     <input value={newCategoryIcon} onChange={(e) => setNewCategoryIcon(e.target.value)} className={`${inputCls} min-w-0`} aria-label="分类图标" placeholder="图标" />
-                    <button type="button" onClick={handleAddCategory} disabled={categoryCreating || !newCategoryName.trim()} className={`${btnPrimary} whitespace-nowrap`}>{categoryCreating ? "正在创建…" : "新增分类"}</button>
+                    <button type="button" onClick={handleAddCategory} disabled={categoryCreating || !newCategoryName.trim()} className={`${btnPrimary} whitespace-nowrap`}>{categoryCreating ? "正在创建…" : "新增授权分类"}</button>
                   </div>
+                  <button type="button" className={btnGhost} onClick={()=>setAgentOrderingMode(v=>!v)}>{agentOrderingMode?"收起授权明细":"查看授权明细"}</button>
                   {Object.keys(pendingSortOrders).length > 0 && (
                     <button type="button" onClick={handleSaveSortOrders} disabled={categorySortSaving} className={btnGhost}>
-                      {categorySortSaving ? "正在保存…" : "保存分类顺序"}
+                      {categorySortSaving ? "正在保存…" : "保存授权分类顺序"}
                     </button>
                   )}
                 </div>}
-              {/* 四宫格分类卡片 — 点击切换过滤智能体列表 + 支持拖拽智能体迁移 */}
-              <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
-                {/* "全部"卡片 */}
-                <button
-                  type="button"
-                  aria-pressed={selectedCategoryId === null && selectedDisplayCategory === null}
-                  className={`bg-[var(--card)] border rounded-xl p-3 text-left transition-colors cursor-pointer select-none ${
-                    selectedCategoryId === null && selectedDisplayCategory === null
-                      ? "border-[var(--primary)] ring-2 ring-[var(--primary)]/20 shadow-md shadow-[var(--primary)]/10"
-                      : "border-[var(--border)] hover:border-[var(--primary)]/50 hover:shadow-sm"
-                  }`}
-                  onClick={() => { setSelectedCategoryId(null); setSelectedDisplayCategory(null); }}
-                >
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="text-base">📋</span>
-                    <span className="text-sm font-semibold text-[var(--foreground)]">全部</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-[var(--muted-foreground)]">{agents.length}个</span>
-                  </div>
-                </button>
+              <div className={squareStyles.accessGrid}>
                 {categories.map((cat) => {
                   const isSelected = selectedCategoryId === cat.id;
-                  const isDragOver = dragOverCategoryId === cat.id;
                   const catAgentCount = cat.agent_count;
                   const canEditCategory = canManageAgents && (canManageInternalTools
                     || (cat.visibility !== "private" && cat.name !== "自用"));
                   return (
                     <div
                       key={cat.id}
-                      className={`relative bg-[var(--card)] border rounded-xl p-3 group transition-all cursor-pointer select-none ${
-                        isSelected
-                          ? "border-[var(--primary)] ring-2 ring-[var(--primary)]/20 shadow-md shadow-[var(--primary)]/10"
-                          : isDragOver
-                            ? "border-[var(--primary)] ring-2 ring-[var(--primary)]/40 bg-[var(--primary)]/5 shadow-lg shadow-[var(--primary)]/20 scale-[1.02]"
-                            : "border-[var(--border)] hover:border-[var(--primary)]/50 hover:shadow-sm"
-                      }`}
-                      onClick={() => { setSelectedDisplayCategory(null); setSelectedCategoryId(isSelected ? null : cat.id); }}
-                      onDragOver={(e) => { if (!canDragAgentRows) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; setDragOverCategoryId(cat.id); }}
-                      onDragLeave={() => setDragOverCategoryId(null)}
-                      onDrop={async (e) => {
-                        if (!canDragAgentRows) return;
-                        e.preventDefault();
-                        setDragOverCategoryId(null);
-                        const agentId = e.dataTransfer.getData("agent-id");
-                        const agentCat = e.dataTransfer.getData("agent-category");
-                        if (agentId && agentCat !== cat.name) {
-                          await handleMoveAgentToCategory(agentId, cat.name);
-                        }
-                      }}
-                    >
-                      {/* 拖拽提示覆盖层 */}
-                      {isDragOver && (
-                        <div className="absolute inset-0 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center z-10 pointer-events-none">
-                          <span className="text-xs font-semibold text-[var(--primary)] bg-[var(--card)]/90 px-3 py-1.5 rounded-lg shadow">释放以迁移到此分类</span>
-                        </div>
-                      )}
-                      {/* 第一行：排序号 + 图标 + 名称 + 编辑图标 */}
-                      <div className="flex items-center gap-1.5 mb-2">
-                        {canEditCategory && <div className="flex items-center gap-0.5">
+                      className={squareStyles.accessCard} data-selected={isSelected}>
+                      <div className={squareStyles.accessHead}>
+                        {canEditCategory && editingCategoryId !== cat.id && <div className={squareStyles.sortIndex}>
                           <input
                             type="number"
                             min={0}
@@ -4854,28 +4789,28 @@ const handleDeleteCategory = async () => {
                               }
                             }}
                             className={`w-8 text-center text-[10px] bg-[var(--background)] border rounded px-0.5 py-0.5 transition-colors ${pendingSortOrders[cat.id] !== undefined ? "border-[var(--primary)] text-[var(--primary)]" : "border-[var(--border)] text-[var(--muted-foreground)]"}`}
-                            title="排序号（越小越靠前）"
+                            aria-label={cat.name+" 授权排序号"} title="排序号（越小越靠前）"
                             onClick={(e) => e.stopPropagation()}
                           />
                         </div>}
                         {canEditCategory && editingCategoryId === cat.id ? (
                           <div className="flex items-center gap-1 flex-1 min-w-0">
                             <input value={editingCategoryIcon} onChange={(e) => setEditingCategoryIcon(e.target.value)} className="w-8 text-center bg-[var(--background)] border border-[var(--border)] rounded px-0.5 py-0.5 text-sm text-[var(--foreground)]" onClick={(e) => e.stopPropagation()} />
-                            <input value={editingCategoryName} onChange={(e) => setEditingCategoryName(e.target.value)} className="flex-1 min-w-0 bg-[var(--background)] border border-[var(--border)] rounded px-1 py-0.5 text-xs text-[var(--foreground)]" autoFocus onClick={(e) => e.stopPropagation()} />
+                            <input disabled={Boolean(cat.agent_count)} title={cat.agent_count ? "非空原始分类暂不支持改名，广场栏目可单独改名" : undefined} value={editingCategoryName} onChange={(e) => setEditingCategoryName(e.target.value)} className="flex-1 min-w-0 bg-[var(--background)] border border-[var(--border)] rounded px-1 py-0.5 text-xs text-[var(--foreground)]" autoFocus onClick={(e) => e.stopPropagation()} />
                             <button onClick={(e) => { e.stopPropagation(); handleUpdateCategory(cat.id); }} className="text-[var(--success)] text-[10px] hover:underline shrink-0">保存</button>
                             <button onClick={(e) => { e.stopPropagation(); setEditingCategoryId(null); }} className="text-[var(--muted-foreground)] text-[10px] hover:underline shrink-0">取消</button>
                           </div>
                         ) : (
                           <>
-                            <span className="text-lg leading-none">{cat.icon || "📌"}</span>
+                            <span className={squareStyles.accessIcon}>{cat.icon || "📌"}</span>
                             <button
                               type="button"
-                              aria-label={`筛选分类 ${cat.name}`}
+                              aria-label={`查看授权 ${cat.name}`}
                               aria-pressed={isSelected}
                               className={layoutStyles.categoryFilter}
                               onClick={(event) => {
                                 event.stopPropagation();
-                                setSelectedDisplayCategory(null);
+                                setAgentOrderingMode(true);
                                 setSelectedCategoryId(isSelected ? null : cat.id);
                               }}
                             >
@@ -4894,21 +4829,21 @@ const handleDeleteCategory = async () => {
                       </div>
                       {/* 第二行：数量 + 可见性标签 + 操作按钮 */}
                       {editingCategoryId !== cat.id && (
-                        <div className="flex items-center justify-between">
+                        <div className={squareStyles.accessFoot}>
                           <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-[var(--muted-foreground)]">{catAgentCount} 个</span>
+                            <span>{catAgentCount} 个智能体</span>
                             {cat.independent_member_access && cat.name !== "自用" && cat.visibility !== "private" &&
                               <span className="text-[10px] text-[var(--primary)]">独立授权</span>}
-                            {cat.visibility === "view_only" && (
+                            {!canEditCategory && cat.visibility === "view_only" && (
                               <span className="text-[9px] px-1.5 py-0 rounded-full bg-blue-500/15 text-blue-500">展示</span>
                             )}
-                            {cat.visibility === "private" && (
+                            {!canEditCategory && cat.visibility === "private" && (
                               <span className="text-[9px] px-1.5 py-0 rounded-full bg-gray-500/15 text-gray-500">私有</span>
                             )}
                           </div>
                           {canEditCategory && <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
                             <select
-                              value={cat.visibility || "normal"}
+                              aria-label={cat.name+" 可见性"} value={cat.visibility || "normal"}
                               onChange={async (e) => {
                                 const visibility = e.currentTarget.value;
                                 const label = e.currentTarget.selectedOptions[0]?.textContent;
@@ -4933,7 +4868,7 @@ const handleDeleteCategory = async () => {
                             </select>
                             {!cat.independent_member_access && cat.name !== "自用" && cat.visibility !== "private" && canManageMemberPermissions &&
                               <button type="button" onClick={() => void enableIndependentCategoryAccess(cat)} className="text-[10px] text-[var(--primary)] hover:underline px-0.5">独立授权</button>}
-                            {canManageInternalTools && <button onClick={() => setDeleteCategoryId(cat.id)} className="text-[10px] text-[var(--destructive)] hover:underline px-0.5">删除</button>}
+                            {canManageInternalTools && <button title={cat.agent_count?"仅空的授权分类可删除":undefined} disabled={Boolean(cat.agent_count)} onClick={() => setDeleteCategoryId(cat.id)} className="text-[10px] text-[var(--destructive)] hover:underline px-0.5">删除</button>}
                           </div>}
                         </div>
                       )}
@@ -4941,25 +4876,44 @@ const handleDeleteCategory = async () => {
                   );
                 })}
               </div>
+                {agentOrderingMode&&<div>
+                  <div className="mb-2 flex items-center gap-3"><strong>{categories.find(c=>c.id===selectedCategoryId)?.name??"授权明细"}</strong>
+                  <button type="button" className={btnGhost} onClick={()=>setSelectedCategoryId(null)}>清除筛选</button></div>
+              {canManageAgents && Object.keys(pendingAgentSortOrders).length > 0 && (
+                <div className="flex items-center justify-between px-4 py-2 bg-blue-500/10 border-b border-blue-500/20">
+                  <span className="text-xs text-blue-600 font-medium">排序已修改，请保存或放弃草稿</span>
+                  <div className="flex gap-2">
+                    <button type="button" disabled={agentSortSaving} onClick={() => { pendingAgentRevisionsRef.current = {}; setPendingAgentSortOrders({}); }} className="px-3 py-1 text-xs text-blue-600 disabled:opacity-50">放弃排序</button>
+                    <button onClick={handleSaveAgentSortOrders} disabled={hasAgentSearchQuery || agentSortSaving} title={hasAgentSearchQuery ? "请先清空搜索再保存排序" : undefined} className="px-3 py-1 bg-blue-500 hover:bg-blue-600 text-white rounded-md text-xs font-medium transition-colors shadow-sm disabled:cursor-not-allowed disabled:opacity-50">
+                      {agentSortSaving ? "保存中…" : "保存排序"}
+                    </button>
+                  </div>
+                </div>
+              )}
+                  {categories.filter(c=>!selectedCategoryId||c.id===selectedCategoryId).map(c=>{
+                    const list=agents.filter(agent=>agent.category===c.name).sort((a,b)=>(pendingAgentSortOrders[a.id]??a.sort_order??0)-(pendingAgentSortOrders[b.id]??b.sort_order??0));
+                    return list.map((agent,i)=><div key={agent.id} className="flex flex-wrap gap-2 items-center py-2 border-b border-[var(--border)] text-xs">
+                      <span className="flex-1">{squareCardName(agent.id,agent.name)}</span><span>{c.name}</span>
+                      <button type="button" disabled={!i||!canDragAgentRows} onClick={()=>void handleDragReorderAgent(agent.id,list[i-1].id,"before")}>上移</button>
+                      <button type="button" disabled={i===list.length-1||!canDragAgentRows} onClick={()=>void handleDragReorderAgent(agent.id,list[i+1].id,"after")}>下移</button>
+                                {canManageAgents && categoryOptions.length > 0 && <select aria-label={`迁移 ${agent.name}`} value="" disabled={agentsReadState !== "ready" || agentRowsBusy.has(agent.id)}
+                                  className="max-w-32 rounded border border-[var(--border)] bg-[var(--background)]"
+                                  onChange={event => { if (event.target.value) void handleMoveAgentToCategory(agent.id, event.target.value); }}>
+                                  <option value="">更改会员授权</option>
+                                  {categoryOptions.filter(category => category !== agent.category).map(category => <option key={category} value={category}>{category}</option>)}
+                                </select>}
+                    </div>)
+                  })}
+                </div>}
               {/* Delete confirmation dialog */}
               {canManageInternalTools && deleteCategoryId && (() => {
                 const cat = categories.find((c) => c.id === deleteCategoryId);
                 if (!cat) return null;
-                const otherCats = categories.filter((c) => c.id !== deleteCategoryId);
                 return (
                   <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
                     <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 w-96">
                       <h3 className="text-[var(--foreground)] font-semibold mb-2">删除分类"{cat.name}"</h3>
-                      <p className="text-sm text-[var(--secondary-foreground)] mb-4">该分类下有 {cat.agent_count ?? 0} 个智能体，请选择迁移方式：</p>
-                      <div className="space-y-3 mb-4">
-                        <div>
-                          <label className="text-xs text-[var(--secondary-foreground)] mb-1 block">迁移到分类：</label>
-                          <select value={migrateToCategory} onChange={(e) => setMigrateToCategory(e.target.value)} className={inputCls}>
-                            <option value="">直接删除（智能体分类置空）</option>
-                            {otherCats.map((c) => <option key={c.id} value={c.name}>{c.icon} {c.name}</option>)}
-                          </select>
-                        </div>
-                      </div>
+                      <p className="text-sm text-[var(--secondary-foreground)] mb-4">仅可删除空的授权组，删除后将清理关联的会员授权。</p>
                       <div className="flex gap-3">
                         <button onClick={handleDeleteCategory} className="px-4 py-2 bg-[var(--destructive)] text-[var(--foreground)] rounded-xl text-sm font-semibold hover:bg-[#FF6B6B] transition-colors">确认删除</button>
                         <button onClick={() => setDeleteCategoryId(null)} className={btnGhost}>取消</button>
@@ -4969,16 +4923,16 @@ const handleDeleteCategory = async () => {
                 );
               })()}
               </div>
-            </details>
-
-            {/* Agent List */}
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="text-lg font-semibold text-[var(--foreground)]">智能体列表 ({filteredAgentRows.length}{selectedCategoryId || selectedDisplayCategory || hasAgentSearchQuery ? ` / ${agents.length}` : ""})</h2>
+              </DialogContent>
+            </Dialog>}
+            <div className="flex flex-wrap items-center justify-between mb-3 gap-2">
+              <h2 className="text-lg font-semibold text-[var(--foreground)]">智能体管理 <span className="text-sm font-normal text-[var(--muted-foreground)]">{agents.length}</span></h2>
               {canManageAgentConfiguration && <div className="flex flex-wrap items-center gap-2">
                 {visibleAdminTabSet.has("aiweb-import") && <button type="button" onClick={() => openAdminTab("aiweb-import")} className={btnGhost}>导入</button>}
                 <details className="relative">
                   <summary className="cursor-pointer rounded-md border border-[var(--border)] px-3 py-2 text-xs">更多工具</summary>
-                  <div className="absolute right-0 z-20 mt-2 grid w-max gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 shadow-sm">
+                  <div className="absolute right-0 z-40 mt-2 grid w-max gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 shadow-sm">
+                      <button type="button" className={btnGhost} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setAgentAccessOpen(true)}}>会员授权设置</button>
                 <button
                   onClick={handleImportCoze}
                   disabled={importCozeLoading}
@@ -5019,7 +4973,7 @@ const handleDeleteCategory = async () => {
                   </div>
                 </details>
                 <button type="button" onClick={() => {
-                  const category = categories.find(item => item.id === selectedCategoryId);
+                  const category=categories.find(item=>item.name!=="自用"&&item.visibility==="normal"&&!item.independent_member_access);
                   if (category) setNewAgent(current => ({ ...current, category: category.name }));
                   setShowAddAgent(true);
                   void loadLlmModels();
@@ -5027,58 +4981,7 @@ const handleDeleteCategory = async () => {
                 }} className={btnPrimary}>+ 添加智能体</button>
               </div>}
             </div>
-            <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)]">
-              {selectedCategoryId || selectedDisplayCategory ? (
-                <span className="text-[var(--primary)] font-medium">
-                  {selectedDisplayCategory ? `前台分类: ${adminDisplayCategoryLabel(selectedDisplayCategory)}` : `原始分类: ${categories.find(c => c.id === selectedCategoryId)?.name || ''}`}
-                  <button onClick={() => { setSelectedCategoryId(null); setSelectedDisplayCategory(null); }} className="ml-2 underline text-[var(--muted-foreground)] hover:text-[var(--foreground)]">查看全部</button>
-                </span>
-              ) : null}
-              {filteredAgentRows.some(agent => agent.source !== "llm") && (
-                <span>LLM {filteredAgentRows.filter(agent => agent.source === "llm").length} · Coze {filteredAgentRows.filter(agent => agent.source !== "llm").length}</span>
-              )}
-            </div>
-            {agentDataSource && (
-              <details className="mb-2 border-t border-[var(--border)] py-1.5">
-                <summary className="cursor-pointer text-xs font-medium text-[var(--muted-foreground)]">配置核对</summary>
-                <p className="my-3 text-sm text-[var(--muted-foreground)]">
-                  {agentDataSource.configuration === "local-acceptance" ? "智能体配置保存到本地验收库。" : "智能体配置保存到当前运行环境。"}
-                  {agentDataSource.businessData === "local" && " 账号和聊天记录使用本地数据库。"}
-                </p>
-                {agentDataSource.configurationId && <p className="mb-3 break-all text-xs text-[var(--muted-foreground)]">配置标识 {agentDataSource.configurationId}</p>}
-                {adminAccess?.access.adminLevel === "super_admin" && (
-                  <ConfigurationReadbackPanel key={`${userInfo?.id}:${sensitiveUnlocked}`} token={token}
-                    sensitiveUnlocked={sensitiveUnlocked} localPreview={agentDataSource.configuration === "local-acceptance"} />
-                )}
-              </details>
-            )}
-            <AgentSearchToolbar
-              value={agentSearchQuery}
-              onChange={handleAgentSearchChange}
-              matchedCount={filteredAgentRows.length}
-              scopeCount={categoryAgentRows.length}
-              totalCount={agents.length}
-              categoryName={selectedDisplayCategory ? adminDisplayCategoryLabel(selectedDisplayCategory) : categories.find((category) => category.id === selectedCategoryId)?.name}
-              isSearching={hasAgentSearchQuery}
-              showAvatarScopeHint={canManageAgentConfiguration}
-              onRefresh={async () => {
-                if (Object.keys(pendingAgentSortOrders).length > 0) { showMessage("error", "请先保存或放弃排序草稿再刷新。"); return; }
-                if (!await loadAgents()) showMessage("error", "智能体列表刷新失败，请检查连接或权限后重试。");
-              }}
-            />
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <label className="flex items-center gap-2 text-sm">
-                展示状态
-                <select value={agentStatusFilter} className="rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5"
-                  onChange={event => setAgentStatusFilter(event.target.value as typeof agentStatusFilter)}>
-                  <option value="all">全部状态</option><option value="available">已启用且可见</option>
-                  <option value="inactive">已停用</option><option value="hidden">已隐藏</option>
-                </select>
-              </label>
-              {canManageAgents && <button type="button" aria-pressed={agentOrderingMode} onClick={() => { setAgentOrderingMode(value => !value); setAgentListPage(1); }}
-                className={btnGhost}>{agentOrderingMode ? "结束排序" : "排序模式"}</button>}
-            </div>
-            {agentOrderingMode && !canDragAgentRows && !agentSortSaving && <p className="mb-2 text-xs text-[var(--muted-foreground)]">清空搜索，取消前台分类与状态筛选后可拖动排序。</p>}
+
             {agentsReadState === "error" && <div role="alert" className="mb-3 text-sm text-[var(--destructive)]">智能体列表刷新失败。请重新读取。</div>}
             {canReadPrompts && viewingPromptAgentId && (() => {
               const promptAgent = agents.find(agent => agent.id === viewingPromptAgentId);
@@ -5221,27 +5124,13 @@ const handleDeleteCategory = async () => {
                     <input type="number" value={newAgent.sortOrder} onChange={(e) => setNewAgent({ ...newAgent, sortOrder: Number(e.target.value) })} className={inputCls} placeholder="100" />
                   </div>
 
-                  {/* App分类 - 标签式选择 */}
-                  <div>
-                    <label className={labelCls}>*App分类</label>
-                    <div className="mt-1.5 flex flex-wrap gap-2">
-                      {categories.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => setNewAgent({ ...newAgent, category: c.name })}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
-                            newAgent.category === c.name
-                              ? 'bg-[var(--foreground)] text-[var(--background)] shadow-sm'
-                              : 'bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--accent)] border border-[var(--border)]'
-                          }`}
-                        >
-                          <span>{c.icon}</span>
-                          <span>{c.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <details className="rounded-lg border border-[var(--border)] p-3">
+                    <summary className="cursor-pointer text-sm">会员可见范围</summary>
+                    <p className="my-2 text-xs text-[var(--muted-foreground)]">使用默认授权组。创建后可直接选择广场分类和位置。</p>
+                    <select aria-label="新智能体会员授权" className={inputCls} value={newAgent.category} onChange={e=>setNewAgent({...newAgent,category:e.target.value})}>
+                      {categories.map(c=><option key={c.id} value={c.name}>{c.name}</option>)}
+                    </select>
+                  </details>
 
                   {/* App描述 */}
                   <div>
@@ -5714,7 +5603,9 @@ const handleDeleteCategory = async () => {
                     </div>
                   </div>
                   <div><label htmlFor="agent-editor-name" className={labelCls}>名称 *</label><input id="agent-editor-name" value={editingAgent.name} onChange={(e) => setEditingAgent({ ...editingAgent, name: e.target.value })} className={inputCls} /></div>
-                  <div><label className={labelCls}>分类 *</label><select value={editingAgent.category} onChange={(e) => setEditingAgent({ ...editingAgent, category: e.target.value })} className={inputCls}>{categories.map((c) => <option key={c.id} value={c.name}>{c.icon} {c.name}</option>)}</select></div>
+                  <details className="rounded-lg border border-[var(--border)] p-2"><summary className="text-sm cursor-pointer">会员授权组</summary>
+                  <div><label className={labelCls}>授权组</label><p className="mb-1 text-xs text-[var(--muted-foreground)]">影响会员权限。广场位置请在管理页拖动调整。</p><select value={editingAgent.category} onChange={(e) => setEditingAgent({ ...editingAgent, category: e.target.value })} className={inputCls}>{categories.map((c) => <option key={c.id} value={c.name}>{c.icon} {c.name}</option>)}</select></div>
+                  </details>
                   <div><label className={labelCls}>使用权限</label><select value={editingAgent.user_access || "available"} onChange={(e) => setEditingAgent({ ...editingAgent, user_access: e.target.value as AgentInfo["user_access"] })} className={inputCls}>
                     <option value="available">可用（正常显示和使用）</option>
                     <option value="view_only">仅展示（只公开名称和简介）</option>
@@ -6139,46 +6030,7 @@ const handleDeleteCategory = async () => {
                 </DialogContent>
               </Dialog>
             )}
-            <div className="bg-[var(--card)] rounded-2xl border border-[var(--border)] overflow-hidden">
-              {/* 拖拽排序保存提示 */}
-              {canManageAgents && Object.keys(pendingAgentSortOrders).length > 0 && (
-                <div className="flex items-center justify-between px-4 py-2 bg-blue-500/10 border-b border-blue-500/20">
-                  <span className="text-xs text-blue-600 font-medium">排序已修改，请保存或放弃草稿</span>
-                  <div className="flex gap-2">
-                    <button type="button" disabled={agentSortSaving} onClick={() => { pendingAgentRevisionsRef.current = {}; setPendingAgentSortOrders({}); }} className="px-3 py-1 text-xs text-blue-600 disabled:opacity-50">放弃排序</button>
-                    <button onClick={handleSaveAgentSortOrders} disabled={hasAgentSearchQuery || agentSortSaving} title={hasAgentSearchQuery ? "请先清空搜索再保存排序" : undefined} className="px-3 py-1 bg-blue-500 hover:bg-blue-600 text-white rounded-md text-xs font-medium transition-colors shadow-sm disabled:cursor-not-allowed disabled:opacity-50">
-                      {agentSortSaving ? "保存中…" : "保存排序"}
-                    </button>
-                  </div>
-                </div>
-              )}
-              {canManageAgentConfiguration && batchModelSelectedIds.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-500/20 bg-blue-500/10 px-4 py-2" data-testid="agent-batch-model-bar">
-                  <span className="text-xs font-medium text-blue-700">已选 {batchModelSelectedIds.length} 个智能体</span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      aria-label="批量设置对话模型"
-                      data-testid="agent-batch-model-select"
-                      value={batchModelId}
-                      onChange={(event) => { setBatchModelId(event.target.value); setBatchModelResult(null); }}
-                      className={inputCls + " h-9 w-64 text-sm"}
-                    >
-                      <option value="">选择对话模型</option>
-                      {llmModels.filter((model) => model.is_active !== false).map((model) => (
-                        <option key={model.id} value={model.id}>{model.name}</option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      disabled={!batchModelId || batchModelBusy || agentsReadState !== "ready"}
-                      onClick={openBatchModelConfirmation}
-                      data-testid="agent-batch-model-apply"
-                      className="rounded-md bg-blue-500 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
-                    >批量设置</button>
-                    <button type="button" onClick={clearBatchModelSelection} className="px-2 py-1.5 text-xs text-blue-700">清除选择</button>
-                  </div>
-                </div>
-              )}
+
               {batchModelResult && (
                 <div role="status" data-testid="agent-batch-model-result" className={`border-b px-4 py-2 text-xs ${batchModelResult.failed > 0 ? "border-amber-200 bg-amber-50 text-amber-900" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>
                   <p className="font-semibold">
@@ -6210,115 +6062,95 @@ const handleDeleteCategory = async () => {
                   </DialogContent>
                 </Dialog>
               )}
+            {token&&<SquareLayoutEditor key={currentUserId} token={token} allowed={grantedPermissionKeys.has("agents.manage")&&agentsReadState==="ready"}
+              directoryKey={squareDirectoryKey} onLayout={setSquareDraft} command={squareCommand}
+              unlocked={canManageAgents} onUnlock={()=>setUnlockDialogRequested(true)} dirtyRef={layoutDraftDirty}
+              active={selectedDisplayCategory??"all"} onFilter={key=>setSelectedDisplayCategory(key==="all"?null:key)}
+              onClearFilters={()=>{handleAgentSearchChange("");setAgentStatusFilter("all")}}
+              selected={batchModelSelectedIds} onSelection={ids=>{
+                setBatchModelSelectedIds(ids);setBatchModelResult(null);setBatchModelId("");
+              }}
+              rows={filteredAgentRows.map(agent=>squareRows.get(agent.id)!)} all={Array.from(squareRows.values())}
+              search={<div className={squareStyles.search}>
+            <AgentSearchToolbar
+              value={agentSearchQuery}
+              onChange={handleAgentSearchChange}
+              matchedCount={filteredAgentRows.length}
+              scopeCount={categoryAgentRows.length}
+              totalCount={agents.length}
+                categoryName={squareFilter?.label}
+              isSearching={hasAgentSearchQuery}
+              showAvatarScopeHint={canManageAgentConfiguration}
+              onRefresh={async () => {
+                if (Object.keys(pendingAgentSortOrders).length > 0) { showMessage("error", "请先保存或放弃排序草稿再刷新。"); return; }
+                if (!await loadAgents()) showMessage("error", "智能体列表刷新失败，请检查连接或权限后重试。");
+              }}
+            />
+              </div>}
+              status={
+                <select aria-label="展示状态" value={agentStatusFilter} className="rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5"
+                  onChange={event => setAgentStatusFilter(event.target.value as typeof agentStatusFilter)}>
+                  <option value="all">全部状态</option><option value="available">已启用且可见</option>
+                  <option value="inactive">已停用</option><option value="hidden">已隐藏</option>
+                </select>
+              }
+              modelTools={canManageAgentConfiguration&&batchModelSelectedIds.every(id=>agents.some(agent=>agent.id===id&&agent.source==="llm"))&&
+                <details className={squareStyles.modelMenu}>
+                  <summary>批量改模型</summary>
+                  <div data-testid="agent-batch-model-bar">
+                    <select
+                      aria-label="批量设置对话模型"
+                      data-testid="agent-batch-model-select"
+                      value={batchModelId}
+                      onChange={(event) => { setBatchModelId(event.target.value); setBatchModelResult(null); }}
+                      className={inputCls + " h-9 w-64 text-sm"}
+                    >
+                      <option value="">选择对话模型</option>
+                      {llmModels.filter((model) => model.is_active !== false).map((model) => (
+                        <option key={model.id} value={model.id}>{model.name}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!batchModelId || batchModelBusy || agentsReadState !== "ready"}
+                      onClick={openBatchModelConfirmation}
+                      data-testid="agent-batch-model-apply"
+                      className="rounded-md bg-blue-500 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+                    >批量设置</button>
+                    <button type="button" onClick={clearBatchModelSelection} className="px-2 py-1.5 text-xs text-blue-700">清除选择</button>
+                  </div>
+                </details>}
+              renderList={board=>
+              <div className={squareStyles.tableWrap}>
               <table className="w-full">
                 <thead className="bg-[var(--card)] border-b border-[var(--border)]">
                   <tr>
                     <th scope="col" className="w-12 px-2 py-3 text-left text-xs font-medium text-[var(--muted-foreground)]">
-                      {canManageAgentConfiguration ? (
-                        <label className="flex items-center gap-1.5" title="选择所有匹配的 LLM 智能体，包含其他页">
-                          <input
-                            type="checkbox"
-                            aria-label="全选所有匹配的 LLM 智能体"
-                            data-testid="agent-batch-model-select-all"
-                            disabled={batchSelectableAgents.length === 0}
-                            checked={batchSelectableAgents.length > 0 && batchSelectableAgents.every((agent) => batchModelSelectedIds.includes(agent.id))}
-                            onChange={() => toggleBatchModelSelectAll(batchSelectableAgents.map((agent) => agent.id))}
-                            className="rounded border-[var(--border)]"
-                          />
-                          <span className="text-[10px] font-normal">批量</span>
-                        </label>
-                      ) : null}
+                      {board.checkAll}
                     </th>
-                    {["智能体", "分类", "模型与计费", "状态", "操作"].map(label => (
+                    {["智能体", "广场分类", "模型与计费", "状态", "操作"].map(label => (
                       <th scope="col" key={label} className="px-3 py-3 text-left text-xs font-medium text-[var(--muted-foreground)]">{label}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
-                  {agentPageRows.map((agent) => {
-                    const isDragTarget = dragOverAgentId === agent.id;
-                    const isDragged = draggedAgentId === agent.id;
-                    return (
-                      <tr key={agent.id}
-                        className={`transition-colors ${isDragged ? "opacity-40 bg-[var(--border)]" : isDragTarget ? "bg-[var(--primary)]/[0.06]" : "hover:bg-[var(--border)]"}`}
-                        draggable={canDragAgentRows}
-                        onDragStart={(e) => {
-                          if (!canDragAgentRows) return;
-                          e.dataTransfer.setData("agent-id", agent.id);
-                          e.dataTransfer.setData("agent-category", agent.category);
-                          e.dataTransfer.effectAllowed = "move";
-                          setDraggedAgentId(agent.id);
-                          setDragOverAgentId(null);
-                        }}
-                        onDragOver={(e) => {
-                          if (!canDragAgentRows) return;
-                          e.preventDefault();
-                          e.dataTransfer.dropEffect = "move";
-                          if (draggedAgentId && draggedAgentId !== agent.id && agents.find((item) => item.id === draggedAgentId)?.category === agent.category) {
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            const midY = rect.top + rect.height / 2;
-                            setDragOverAgentId(agent.id);
-                            setDragOverPosition(e.clientY < midY ? "before" : "after");
-                          }
-                        }}
-                        onDragLeave={(e) => {
-                          if (e.currentTarget.contains(e.relatedTarget as Node)) return;
-                          if (dragOverAgentId === agent.id) {
-                            setDragOverAgentId(null);
-                          }
-                        }}
-                        onDrop={(e) => {
-                          if (!canDragAgentRows) return;
-                          e.preventDefault();
-                          const draggedId = e.dataTransfer.getData("agent-id");
-                          const draggedCat = e.dataTransfer.getData("agent-category");
-                          setDragOverAgentId(null);
-                          setDraggedAgentId(null);
-                          if (!draggedId) return;
-                          if (draggedCat === agent.category && draggedId !== agent.id) {
-                            // 同分类内排序
-                            handleDragReorderAgent(draggedId, agent.id, dragOverPosition);
-                          } else if (draggedCat !== agent.category) showMessage("error", "排序只能在同一原始分类内进行；迁移请使用分类操作。");
-                        }}
-                        onDragEnd={() => { setDraggedAgentId(null); setDragOverAgentId(null); }}
-                      >
-                        {/* 拖拽手柄列 + 插入指示线 */}
-                        <td className="px-1 py-3 relative">
-                          <div className="flex items-center gap-1.5">
-                            {canManageAgentConfiguration && agent.source === "llm" && (
-                              <input
-                                type="checkbox"
-                                aria-label={`选择 ${agent.name}`}
-                                data-testid={`agent-batch-model-select-${agent.id}`}
-                                checked={batchModelSelectedIds.includes(agent.id)}
-                                onChange={() => toggleBatchModelAgent(agent.id)}
-                                onPointerDown={(event) => event.stopPropagation()}
-                                className="rounded border-[var(--border)]"
-                              />
-                            )}
-                            {canDragAgentRows && <span className="cursor-grab active:cursor-grabbing text-[var(--muted-foreground)]/40 hover:text-[var(--muted-foreground)] select-none" title="拖拽排序">⠿</span>}
-                          </div>
-                          {isDragTarget && dragOverPosition === "before" && !isDragged && (
-                            <div className="absolute top-0 left-0 right-0 h-0.5 bg-[var(--primary)] rounded-full z-20 shadow-[0_0_6px_var(--primary)]" />
-                          )}
-                          {isDragTarget && dragOverPosition === "after" && !isDragged && (
-                            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--primary)] rounded-full z-20 shadow-[0_0_6px_var(--primary)]" />
-                          )}
-                        </td>
+                  {filteredAgentRows.map(agent=>(
+                    <tr key={agent.id} {...board.dragging(agent.id)}>
+                      <td className="px-2 py-3"><div className="flex items-center gap-1">{board.check(agent.id)}{board.grip(agent.id)}</div></td>
                         <td className="min-w-[180px] max-w-[360px] px-3 py-2.5">
                           <div className="flex items-center gap-2.5">
-                            <img src={resolveTrashAvatarSrc(agent)} alt="" width={36} height={36} loading="lazy" decoding="async"
+                            <img draggable={false} src={resolveTrashAvatarSrc(agent)} alt="" width={36} height={36} loading="lazy" decoding="async"
                               className="size-9 shrink-0 rounded-lg border border-[var(--border)] object-cover"
                               onError={event => { const image = event.currentTarget; if (!image.dataset.fallback) { image.dataset.fallback = "1"; image.src = getSemanticAgentAvatarFallback(agent.id, agent.name); } }} />
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-medium" title={agent.name}>{agent.name}</p>
+                              <p className="truncate text-sm font-medium" title={agent.name}>{squareCardName(agent.id,agent.name)}</p>
+                              {squareCardName(agent.id,agent.name)!==agent.name && <p className="text-xs text-[var(--muted-foreground)]">原名 {agent.name}</p>}
                               {agent.description && <p className="mt-0.5 truncate text-xs text-[var(--muted-foreground)]" title={agent.description}>{agent.description}</p>}
                             </div>
                           </div>
                         </td>
                         <td className="px-3 py-2.5 text-sm">
-                          <p>{adminDisplayCategoryLabel(displayCategory(agent))}</p>
-                          {agent.category && <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{agent.category}</p>}
+                          <p className={squareStyles.memberships}>{squareIndex.labels.get(agent.id)?.join("、") || (squareDraft?"未在广场展示":"读取中…")}</p>
                         </td>
                         <td className="max-w-[220px] px-3 py-2.5 text-sm">
                           <p className="break-words">{agent.source === "llm"
@@ -6355,7 +6187,9 @@ const handleDeleteCategory = async () => {
                           </div>
                         </td>
                         <td className="min-w-[110px] px-3 py-2.5">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {grantedPermissionKeys.has("agents.manage")&&squareIndex.business.has(agent.id)&&<button type="button" className={squareStyles.adjust}
+                              aria-label={"调整分类 "+squareCardName(agent.id,agent.name)} onClick={()=>board.adjust(agent.id)}>调整分类</button>}
                             {canManageAgentConfiguration && <button type="button" onClick={() => { void openAgentEditor(agent); }}
                               disabled={Boolean(agentDetailBusy) || agentRowsBusy.has(agent.id)} className="whitespace-nowrap text-xs font-medium text-[var(--primary)] disabled:opacity-50">
                               {agentDetailBusy === agent.id ? "读取中…" : "编辑"}
@@ -6366,35 +6200,33 @@ const handleDeleteCategory = async () => {
                                 {canReadPrompts && <button type="button" onClick={() => { void handleViewAgentPrompt(agent); }} className="text-[var(--primary)]">查看提示词</button>}
                                 {canManageAgentConfiguration && <button type="button" onClick={() => { void handleDuplicateAgent(agent); }}
                                   disabled={Boolean(agentDetailBusy) || agentRowsBusy.has(agent.id)} className="disabled:opacity-50">创建副本</button>}
-                                {canManageAgents && categoryOptions.length > 0 && <select aria-label={`迁移 ${agent.name}`} value="" disabled={agentsReadState !== "ready" || agentRowsBusy.has(agent.id)}
-                                  className="max-w-32 rounded border border-[var(--border)] bg-[var(--background)]"
-                                  onChange={event => { if (event.target.value) void handleMoveAgentToCategory(agent.id, event.target.value); }}>
-                                  <option value="">迁移分类</option>
-                                  {categoryOptions.filter(category => category !== agent.category).map(category => <option key={category} value={category}>{category}</option>)}
-                                </select>}
                                 {canManageAgents && <button type="button" onClick={() => handleDeleteAgent(agent)} disabled={agentsReadState !== "ready" || agentRowsBusy.has(agent.id)} className="text-[var(--destructive)] disabled:opacity-50">删除</button>}
                               </div>
                             </details>}
                           </div>
                         </td>
                       </tr>
-                    );
-                  })}
-                  {agentPageRows.length === 0 && <tr><td colSpan={6} className="py-8 text-center text-sm text-[var(--muted-foreground)]">
+                  ))}
+                  {filteredAgentRows.length === 0 && <tr><td colSpan={6} className="py-8 text-center text-sm text-[var(--muted-foreground)]">
                     {agentsReadState === "loading" ? "正在读取智能体…" : agentsReadState === "error" ? "暂时无法显示列表。" : "没有符合当前条件的智能体。"}
                   </td></tr>}
                 </tbody>
               </table>
-              {!agentOrderingMode && agentPageCount > 1 && (
-                <nav aria-label="智能体分页" className="flex items-center justify-between gap-3 border-t border-[var(--border)] px-3 py-2.5 text-sm">
-                  <span className="text-[var(--muted-foreground)]">第 {displayedAgentPage} / {agentPageCount} 页</span>
-                  <div className="flex gap-2">
-                    <button type="button" disabled={displayedAgentPage <= 1} onClick={() => setAgentListPage(displayedAgentPage - 1)} className={`${btnGhost} disabled:opacity-40`}>上一页</button>
-                    <button type="button" disabled={displayedAgentPage >= agentPageCount} onClick={() => setAgentListPage(displayedAgentPage + 1)} className={`${btnGhost} disabled:opacity-40`}>下一页</button>
-                  </div>
-                </nav>
-              )}
-            </div>
+              </div>}/>}
+            {agentDataSource && (
+              <details className="mt-5 mb-2 border-t border-[var(--border)] py-1.5">
+                <summary className="cursor-pointer text-xs font-medium text-[var(--muted-foreground)]">配置核对</summary>
+                <p className="my-3 text-sm text-[var(--muted-foreground)]">
+                  {agentDataSource.configuration === "local-acceptance" ? "智能体配置保存到本地验收库。" : "智能体配置保存到当前运行环境。"}
+                  {agentDataSource.businessData === "local" && " 账号和聊天记录使用本地数据库。"}
+                </p>
+                {agentDataSource.configurationId && <p className="mb-3 break-all text-xs text-[var(--muted-foreground)]">配置标识 {agentDataSource.configurationId}</p>}
+                {adminAccess?.access.adminLevel === "super_admin" && (
+                  <ConfigurationReadbackPanel key={`${userInfo?.id}:${sensitiveUnlocked}`} token={token}
+                    sensitiveUnlocked={sensitiveUnlocked} localPreview={agentDataSource.configuration === "local-acceptance"} />
+                )}
+              </details>
+            )}
           </div>
         )}
 
@@ -7458,6 +7290,7 @@ const handleDeleteCategory = async () => {
               onUnlock={() => setUnlockDialogRequested(true)} onDirtyChange={setHasUnsavedNativePublishing} /> : undefined}
             onProjectChange={openWorkspaceProject}
             renderCommerceAdmin={renderCommerceAdmin}
+            commerceAdminLocked={!sensitiveUnlocked && !cardEditing}
             renderEmbeddedTab={(tab) => {
               if (tab === "storyboard-presets") {
                 if (!grantedPermissionKeys.has("platform.settings.manage")) return null;

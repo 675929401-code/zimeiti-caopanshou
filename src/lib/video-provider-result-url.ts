@@ -147,7 +147,7 @@ export function trustedVideoProviderResultHostname(
       allowed.add(endpointHostname);
     }
   }
-  if (protocolType === "toapis_video" && endpointHostname === "toapis.com") {
+  if (protocolType === "toapis_video" && (endpointHostname === "toapis.com" || endpointHostname === "api.toapis.cn")) {
     allowed.add("files.toapis.xyz");
     allowed.add("ark-acg-cn-beijing.tos-cn-beijing.volces.com");
   }

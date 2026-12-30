@@ -8,6 +8,9 @@ export const deliveryReasons = {
   imageMissing: "图片缺少可用文件",
   imageUnknown: "生图结果待核对",
   videoPolling: "视频进度长时间未更新",
+  videoAuth: "原单查询权限异常，请核对原渠道和凭据，勿重发",
+  videoUnknown: "提交结果未确认，请按原请求查单",
+  channelReject: "同一渠道分组最近三笔均被拒绝，请核对额度、权限和型号",
   videoSave: "视频备份延迟或失败",
   videoMissing: "视频缺少可播放文件",
   settlement: "费用结算或释放待核对",
@@ -59,8 +62,41 @@ export function deliveryIssue(kind: DeliveryIssue["kind"], row: DeliveryRow, now
     if (state === "failed" || (state === "saving" && age(row.completed_at || row.created_at, now) >= 5 * minute)) return "videoSave";
     return null;
   }
-  if (row.status === "billing_pending" && elapsed >= 5 * minute) return "settlement";
+  if (["quote_exceeded", "billing_review"].includes(String(row.billing_state))
+    || row.status === "billing_pending" && elapsed >= 5 * minute) return "settlement";
+  if (Number(row.provider_poll_failures) >= 3 && String(row.provider_status_message).includes("查询权限异常")) return "videoAuth";
+  if (elapsed >= 5 * minute && (row.submission_error_code === "VIDEO_SUBMIT_OUTCOME_UNKNOWN"
+    || row.provider_reconciliation_state === "reconciliation_required")) return "videoUnknown";
   return elapsed >= 30 * minute || age(row.provider_last_polled_at || row.created_at, now) >= 5 * minute ? "videoPolling" : null;
+}
+
+// Keep only three attempts per original route. Never emit an endpoint, credential,
+// error body or prompt in the monitor snapshot. Read order is by id, not time.
+export function channelRejectionTracker(now: number) {
+  const recent = new Map<string, { time: number; id: string; refused: boolean }[]>();
+  const codes = new Set(["CHANNEL_QUOTA_UNAVAILABLE", "CHANNEL_AUTH_INVALID", "MODEL_CHANNEL_UNAVAILABLE", "CHANNEL_RATE_LIMITED"]);
+  return {
+    observe(row: DeliveryRow) {
+      if (!isStoryboardVideoTask(row) || ["cancelled", "canceled"].includes(String(row.status))) return;
+      const time = Date.parse(String(row.created_at));
+      if (!Number.isFinite(time) || time > now || now - time > 72 * 60 * minute) return;
+      const endpoint = String(row.route_endpoint || "").trim().replace(/\/+$/, "");
+      const group = String(row.route_group ?? row.channel_group ?? "").trim();
+      if (!endpoint || !row.route_protocol || !group || !row.model_id) return;
+      const key = JSON.stringify([endpoint, row.route_protocol, group, row.model_id]);
+      const list = recent.get(key) || [];
+      const id = String(row.id);
+      if (list.some(item => item.id === id)) return;
+      list.push({ time, id, refused: row.status === "failed" && codes.has(String(row.submission_error_code)) });
+      list.sort((a, b) => b.time - a.time || b.id.localeCompare(a.id));
+      if (list.length > 3) list.pop();
+      recent.set(key, list);
+    },
+    alerts() {
+      return [...recent.values()].filter(list => list.length === 3 && list.every(item => item.refused))
+        .map(list => list[0].id).sort();
+    },
+  };
 }
 
 export function deliveryTransition(previous: DeliveryReport | undefined, next: DeliveryReport) {

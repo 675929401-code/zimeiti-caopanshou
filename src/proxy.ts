@@ -477,7 +477,14 @@ export async function proxy(request: NextRequest, lifecycle?: NextFetchEvent) {
       });
 
       const response = NextResponse.json(
-        { error: "请求过于频繁，请稍后再试", code: "RATE_LIMITED", retryAfter: Math.ceil((rateResult.resetAt - Date.now()) / 1000) },
+        {
+          error: `请求较多，请在 ${Math.max(1, Math.ceil((rateResult.resetAt - Date.now()) / 1000))} 秒后重试`,
+          code: "RATE_LIMITED", retryAfter: Math.max(1, Math.ceil((rateResult.resetAt - Date.now()) / 1000)),
+          ...(method === "POST" && pathname === "/api/image/generate"
+            ? { state: "rejected", requestAccepted: false, upstreamCalled: false, billed: false } : {}),
+          ...(method === "POST" && pathname === "/api/video/generate"
+            ? { task_submitted: false, error_code: "CHANNEL_RATE_LIMITED", retryable: true } : {}),
+        },
         { status: 429 },
       );
       response.headers.set("Retry-After", String(Math.ceil((rateResult.resetAt - Date.now()) / 1000)));

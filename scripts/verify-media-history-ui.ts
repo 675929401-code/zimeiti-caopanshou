@@ -44,6 +44,7 @@ function runIsolatedBrowserContract(script: string) {
 
 async function main() {
   const [
+    route,
     page,
     styles,
     api,
@@ -54,6 +55,7 @@ async function main() {
     nativePreviewVerifier,
   ] = await Promise.all([
     source("src/app/media-history/page.tsx"),
+    source("src/components/media-history-workspace.tsx"),
     source("src/app/media-history/media-history.module.css"),
     source("src/app/api/media-history/route.ts"),
     source("src/app/api/media-history/content/route.ts"),
@@ -63,9 +65,9 @@ async function main() {
     source("scripts/verify-media-history-native-preview.mjs"),
   ]);
 
-  assert.doesNotMatch(page, /redirect\("\/"\)/, "作品历史页不得再重定向回应用广场");
-  assert.match(page, /export default function MediaHistoryPage\(\)/, "作品历史必须挂载真实聚合页面");
-  assert.match(page, /title="作品历史"/, "页面标题必须与侧栏入口一致");
+  assert.doesNotMatch(route, /redirect\("\/"\)/, "作品历史页不得重定向回应用广场");
+  assert.match(route, /export default async function MediaHistoryPage\([\s\S]*?<MediaHistoryWorkspace [^>]*workspaceCategory=\{category\}/, "按来源挂载作品列表");
+  assert.match(route, /<h1>作品历史<\/h1>/, "页面标题必须与侧栏入口一致");
   assert.match(page, /const isAuthenticated = Boolean\(token && currentUserId\)/, "页面必须同时绑定 token 与当前用户");
   assert.match(
     page,
@@ -88,7 +90,7 @@ async function main() {
   assert.match(page, /rootMargin:\s*["']\d+px 0px["']/, "预览应在接近视区时提前加载，避免滚动后空白");
   assert.match(
     page,
-    /if \(!inViewport \|\| !imagePath \|\| item\.status !== "completed" \|\| !token\) return;/,
+    /if \(!inViewport\) \{[^}]*return; \}\s*if \(!imagePath \|\| item\.status !== "completed" \|\| !token \|\| \(item\.kind === "image" && !imageResource\)\) return;/,
     "只有进入视区且已完成、已登录的作品才能读取图片字节",
   );
   assert.match(page, /headers:\s*\{ Authorization: `Bearer \$\{token\}` \}/, "图片与首帧读取必须使用 Bearer 鉴权");
@@ -103,16 +105,17 @@ async function main() {
   );
   assert.match(
     page,
-    /item\.thumbnailPath && imageState !== "error"[\s\S]*?<img[^>]+视频首帧[\s\S]*?:\s*\([\s\S]*?<MediaHistoryVideoPreview/,
-    "视频卡必须优先展示静态首帧，并在首帧失败时回退原生 Range 预览",
+    /item\.thumbnailPath && imageState !== "error"[\s\S]*?<img[^>]+视频首帧[\s\S]*?点击播放视频[\s\S]*?onClick=\{onOpen\}/,
+    "首帧不可用时仍可通过卡片进入播放预览",
   );
   assert.match(page, /生成完成后显示作品预览/, "运行中作品必须显示明确的等待占位");
   assert.match(page, /任务未交付，暂无可用预览/, "失败作品必须显示明确占位，不能请求破损媒体");
   assert.match(page, /任务已取消，暂无可用预览/, "已取消作品必须显示明确占位");
 
+  assert.match(page, /<MediaHistoryVideoPreview[\s\S]*?previewPath=\{item\.previewPath\}/, "只在用户打开作品后载入视频播放器");
   assert.match(videoPreview, /requestMediaHistoryVideoUrl\(previewPath, token/, "原生视频回退必须先申请短期播放票据");
   assert.match(videoPreview, /src=\{`\$\{source\}#t=0\.1`\}/, "原生视频回退必须定位首帧附近而不是自动播放");
-  assert.match(videoPreview, /controls playsInline preload="metadata"/, "原生视频回退必须仅预载 metadata 并提供显式播放控件");
+  assert.match(videoPreview, /controls controlsList=\{surface === "storyboard-workbench" \? "nodownload" : undefined\} playsInline preload="metadata"/, "原生视频回退必须仅预载 metadata 并提供显式播放控件");
   assert.doesNotMatch(videoPreview, /\bautoPlay\b|\bautoplay\b/, "作品列表中的视频不得自动播放");
   assert.match(videoPreview, /预览暂不可用，点击重试/, "播放票据或 Range 失败后必须允许重新签发重试");
   assert.doesNotMatch(videoPreview, /\.blob\s*\(/, "原生视频预览不得把整段视频读成 Blob");
@@ -125,15 +128,13 @@ async function main() {
   assert.match(nativePreviewVerifier, /Range media requests/, "隔离浏览器门禁必须覆盖原生 Range 请求");
   assert.match(nativePreviewVerifier, /download-scoped URL/, "隔离浏览器门禁必须覆盖下载 scope");
 
-  const openMedia = section(page, /const openMedia = useCallback\(/, /const deleteServerRecord = useCallback\(/, "打开预览与下载");
-  assert.match(openMedia, /if \(item\.kind === "video"\)[\s\S]*?requestMediaHistoryVideoUrl\([\s\S]*?return;/, "视频打开与下载必须在 Blob 分支前走短期票据并直接返回");
-  const videoBranchEnd = openMedia.indexOf("return;");
-  const firstBlobRead = openMedia.indexOf("response.blob()");
-  assert.ok(videoBranchEnd >= 0 && firstBlobRead > videoBranchEnd, "视频分支必须在任何 response.blob() 前结束");
-
+  const download = section(page, /const downloadItem = useCallback\(/, /const downloadOne = useCallback\(/, "作品保存");
+  assert.match(download, /requestMediaHistoryVideoUrl\(item.previewPath, token, \{\s*download: true/, "视频下载需申请独立的下载凭据");
+  assert.match(download, /isStoryboardVideo\(item\)[\s\S]*?readVerifiedVideo\(\(\) => ticket\(deadline\)[\s\S]*?return saveStoryboardVideoAs\([\s\S]*?return saveInStoryboardFolder/, "分镜视频校验后仅在用户选择的位置保存");
+  assert.match(download, /if \(item.kind === "video"\) \{\s*await checkVideo\(signal\);[\s\S]*?await ticket\(signal\);[\s\S]*?anchor.href = mediaUrl;[\s\S]*?return;\s*\}\s*const response = await fetch\(item.downloadPath/, "其他视频仅使用受保护的下载链接，不能落入图片分支");
   assertStableCategories(page, "作品历史页面");
   assert.match(page, /type CategoryKey = MediaHistoryCategoryKey/, "页面分类必须复用统一稳定 key");
-  assert.match(page, /category,\s*\n\s*kind,\s*\n\s*q: serverQuery/, "页面必须把 category、kind、q 交给服务端筛选");
+  assert.match(page, /category,\s*\.\.\.\(workspaceCategory \? \{ scope: workspaceCategory \} : \{\}\),\s*kind,\s*q: serverQuery/, "页面必须把 category、kind、q 交给服务端筛选");
   assert.match(page, /includeTotal:\s*"true"/, "页面必须显式请求权威总数");
   assert.match(page, /setFacets\(readFacets\(data\)\)/, "分类和媒体类型数量必须来自服务端 facets");
   assert.match(page, /page\.total \?\? data\.totalCount \?\? data\.total/, "页面必须优先读取服务端分页总数");
@@ -162,7 +163,8 @@ async function main() {
   assert.match(api, /submission_error_code, billing_state, provider_result_url,[^\n]+price_charged/, "服务端必须读取安全重试所需的提交、计费和供应商终态");
   assert.match(api, /canRetryVideoHistoryTask\(row\)/, "媒体历史必须复用视频历史的安全重试门禁");
   assert.match(api, /retryTask=\$\{encodeURIComponent\(recordId\)\}/, "安全重试地址必须绑定原任务编号");
-  assert.match(api, /mediaHistoryCategoryFromVideoSource\(\{[\s\S]*?storyboard,/, "视频分类必须调用统一来源映射");
+  assert.match(api, /videoTaskHistoryCategory\(row, shortDramaProjects\)/, "视频分类必须调用统一来源映射");
+  assert.match(await source("src/lib/server/video-workspace-source.ts"), /mediaHistoryCategoryFromVideoSource\(/);
   assert.equal(
     mediaHistoryCategoryFromVideoSource({ storyboard: true }),
     "storyboard-workbench",
@@ -191,12 +193,12 @@ async function main() {
   assert.match(styles, /\.preview\s*\{[\s\S]*?aspect-ratio:\s*16\s*\/\s*9/, "图片与视频首帧必须使用稳定预览区域，避免卡片跳动");
   assert.match(page, /confirmation:\s*"REMOVE_HISTORY"/, "从历史移除必须使用独立确认口令");
   assert.match(page, /原始对话、生成文件和账单会保留/, "移除历史前必须明确原始结果与账务仍保留");
-  assert.match(page, /普通视频不设平台固定天数/, "页面必须说明普通视频跟随原始来源有效期");
-  assert.match(page, /确认失效后自动移出历史/, "页面必须说明有证据的失效来源会自动移出历史");
+  assert.match(page, /普通视频的可用时间取决于原始来源/, "页面必须说明普通视频跟随原始来源有效期");
+  assert.match(page, /expiredCount > 0[\s\S]*?已清理[\s\S]*?条过期索引/, "有确认清理数时显示过期索引数量");
   assert.match(page, /下载到电脑长期保存/, "长期保存必须引导用户显式下载到电脑");
   assert.doesNotMatch(page, /cacheVideoLocally|listUserMediaCache|保存浏览器副本|浏览器视频副本/, "作品历史不得提供类硬盘浏览器副本");
   assert.match(api, /resolveMediaHistoryRetention\(/, "服务端必须统一计算上游或回退到期时间");
-  assert.match(api, /expiredCount:\s*snapshot\.expiredCount/, "服务端必须返回自动清理的过期索引数量");
+  assert.match(api, /expiredCount:\s*scope \? null : snapshot\.expiredCount/, "仅全局历史返回过期索引数量，来源页不泄露其他来源的统计");
   const viewportContracts = [
     { width: 1440, mode: "desktop", columns: "auto-fill >= 310px" },
     { width: 1920, mode: "desktop-wide", columns: "auto-fill >= 310px" },

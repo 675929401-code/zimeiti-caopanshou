@@ -1,5 +1,6 @@
 "use client";
 
+import { notifyWorkspaceUpdate, observeWorkspaceUpdates } from "@/lib/workspace-updates";
 import { CommerceModelTools } from "./commerce-admin-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -24,7 +25,7 @@ import styles from "./workspace-configuration.module.css";
 import storyboardStyles from "./storyboard-configuration.module.css";
 import { StoryboardConfigurationHeader } from "./StoryboardConfigurationHeader";
 import { WorkspaceCatalogReadback } from "./WorkspaceCatalogReadback";
-import { workspaceCatalogReadbackSource, type WorkspacePublication } from "@/lib/workspace-catalog-readback";
+import { compareWorkspaceDirectory, workspaceCatalogReadbackSource, type WorkspaceCatalogReadbackModel, type WorkspacePublication } from "@/lib/workspace-catalog-readback";
 import { MarketplaceNavigationAdminPanel } from "./marketplace-navigation-admin-panel";
 import { ModelBadge } from "@/components/model-badge";
 import { isVideoCatalogDisplaySurface } from "@/lib/video-workspace-catalog";
@@ -43,6 +44,7 @@ type SurfaceId = WorkspaceModelSurface;
 type ModelIssue = { code: string; message: string };
 type WorkspaceModel = {
   id: string;
+  publicId: string;
   name: string;
   modelName: string;
   icon_url?: string | null;
@@ -171,6 +173,7 @@ export function WorkspaceModelsAdminTab({
   renderAdminTarget,
   renderEmbeddedTab,
   renderCommerceAdmin,
+  commerceAdminLocked = false,
 }: {
   token: string;
   selectedProject?: WorkspaceProjectId;
@@ -190,6 +193,7 @@ export function WorkspaceModelsAdminTab({
   renderAdminTarget?: (target: WorkspaceSpecializedTarget) => ReactNode;
   renderEmbeddedTab?: (tab: WorkspaceEmbeddedTab) => ReactNode;
   renderCommerceAdmin?: () => ReactNode;
+  commerceAdminLocked?: boolean;
 }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const catalogRead = useRef(0);
@@ -205,6 +209,7 @@ export function WorkspaceModelsAdminTab({
   const [selectedView, setSelectedView] = useState<{ project: WorkspaceProjectId; view: string } | null>(null);
   const [draggedModelId, setDraggedModelId] = useState("");
   const [dragOver, setDragOver] = useState<{ id: string; position: "before" | "after" } | null>(null);
+  const orderBases = useRef<Partial<Record<SurfaceId, string>>>({});
   const [draftOrders, setDraftOrders] = useState<Partial<Record<SurfaceId, string[]>>>({});
   const [orderSaveStates, setOrderSaveStates] = useState<Partial<Record<SurfaceId, OrderSaveState>>>({});
   useEffect(() => {
@@ -269,23 +274,25 @@ export function WorkspaceModelsAdminTab({
   useEffect(() => { onModelOrderDirtyChange?.(orderDraftPending); }, [onModelOrderDirtyChange, orderDraftPending]);
   useEffect(() => () => onModelOrderDirtyChange?.(false), [onModelOrderDirtyChange]);
 
-  const load = useCallback(async (silent = false) => {
+  const load = useCallback(async (silent = false, background?: AbortSignal) => {
     const read = ++catalogRead.current;
     if (!silent) setLoading(true);
     setError("");
     try {
+      const timeout = AbortSignal.timeout(15_000);
       const response = await fetch("/api/admin/workspace-models", {
+        signal: background ? AbortSignal.any([background, timeout]) : timeout,
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
       const nextCatalog = await responseJson<Catalog>(response);
-      if (read !== catalogRead.current) return;
+      if (read !== catalogRead.current || background?.aborted) return;
       if (!Array.isArray(nextCatalog.surfaces)) throw new Error("模型列表暂时无法读取，请重试。");
       const visibleCatalog = canManage ? nextCatalog : toReadOnlyCatalog(nextCatalog);
       setCatalog(visibleCatalog);
       return visibleCatalog;
     } catch (cause) {
-      if (read === catalogRead.current) setError(messageOf(cause));
+      if (read === catalogRead.current && !background?.aborted) setError(messageOf(cause));
     } finally {
       if (read === catalogRead.current) setLoading(false);
     }
@@ -328,6 +335,18 @@ export function WorkspaceModelsAdminTab({
   }, [currentSurface, draft, removingId]);
   const currentOrderSaveState = orderSaveStates[surfaceId] || "idle";
   const mutating = pending !== null;
+  // Do not rebase a draft, a pending write or an open picker on another administrator's changes.
+  useEffect(() => {
+    if (!showModelDirectory || !token || loading || orderDraftPending || mutating || pickerOpen) return;
+    let background: AbortController | undefined;
+    const stop = observeWorkspaceUpdates("models", () => {
+      if (saving.current) return;
+      background?.abort();
+      background = new AbortController();
+      void load(true, background.signal);
+    });
+    return () => { stop(); background?.abort(); };
+  }, [showModelDirectory, token, loading, orderDraftPending, mutating, pickerOpen, load]);
   const filteredModels = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     if (!normalized) return assignedModels;
@@ -360,6 +379,11 @@ export function WorkspaceModelsAdminTab({
     const publication = catalog?.publication;
     if (!publication || publication.status === "unavailable") {
       setError("当前配置暂时无法确认，请重新读取。");
+      return false;
+    }
+    const original = catalog?.surfaces.find(item => item.id === edit.surface);
+    if (edit.action === "reorder" && original && orderBases.current[edit.surface] !== JSON.stringify(original.models.filter(m=>m.assigned).map(m=>m.id))) {
+      setError("原模型列表或顺序已变化。已保留草稿，请放弃本次排序并按最新列表重新调整。");
       return false;
     }
     saving.current = true;
@@ -400,6 +424,25 @@ export function WorkspaceModelsAdminTab({
         setError(failure || "模型列表已变化，请核对后再操作。");
         return false;
       }
+      notifyWorkspaceUpdate(edit.kind);
+      const source = workspaceCatalogReadbackSource(edit.surface);
+      const assigned = readback.surfaces.find(item => item.id === edit.surface);
+      const verifiedRead = catalogRead.current;
+      if (source && assigned) {
+        try {
+          const response = await fetch("/api/admin/workspace-models?readback=" + encodeURIComponent(edit.surface), {
+            headers: { Authorization: `Bearer ${token}` }, cache:"no-store", signal:AbortSignal.timeout(12000),
+          });
+          const { models } = await responseJson<{models:WorkspaceCatalogReadbackModel[]}>(response);
+          const check = compareWorkspaceDirectory(assigned.models, models);
+          if (verifiedRead === catalogRead.current) {
+            if (!check.ok) setError("后台已保存，" + check.summary + "。请查看前台目录，无需重复保存。");
+            else setNotice("已保存，" + check.summary);
+          }
+        } catch {
+          if (verifiedRead === catalogRead.current) setError("后台已保存，前台目录暂未确认。请点「查看前台目录」重新核对。");
+        }
+      } else setNotice("已保存并核对后台列表");
       return true;
     } finally {
       saving.current = false;
@@ -412,12 +455,13 @@ export function WorkspaceModelsAdminTab({
     const saved = await saveEdit({ action: "assign", kind: model.kind, surface: surfaceId, modelId: model.id, enabled });
     if (!saved) return;
     if (enabled) setPickerOpen(false);
-    setNotice(`已${enabled ? "添加" : "移除"} ${model.name}`);
+    // saveEdit reports the independently verified catalog result.
   };
 
   const stageOrder = (models: WorkspaceModel[]) => {
     if (!canManage || !currentSurface || models.length === 0) return;
     const targetSurface = currentSurface.id;
+    orderBases.current[targetSurface] ??= JSON.stringify(currentSurface.models.filter(m=>m.assigned).map(m=>m.id));
     setDraftOrders((current) => ({ ...current, [targetSurface]: models.map((model) => model.id) }));
     setOrderSaveStates((current) => ({ ...current, [targetSurface]: "dirty" }));
     setError("");
@@ -450,6 +494,7 @@ export function WorkspaceModelsAdminTab({
   const discardCurrentOrder = useCallback(() => {
     if (!currentSurface || currentOrderSaveState === "saving") return;
     const targetSurface = currentSurface.id;
+    delete orderBases.current[targetSurface];
     setDraftOrders((current) => {
       const next = { ...current };
       delete next[targetSurface];
@@ -469,12 +514,13 @@ export function WorkspaceModelsAdminTab({
     const saved = await saveEdit({ action: "reorder", kind: currentSurface.kind, surface: targetSurface, modelIds });
     setOrderSaveStates((current) => ({ ...current, [targetSurface]: saved ? "saved" : "failed" }));
     if (!saved) return;
+    delete orderBases.current[targetSurface];
     setDraftOrders((current) => {
       const next = { ...current };
       delete next[targetSurface];
       return next;
     });
-    setNotice("排序已保存");
+    // Confirmation is emitted only after the saved order is read back.
   }, [canManage, currentOrderSaveState, currentSurface, draftOrders, saveEdit]);
 
   const specializedPanel = activeNav?.specializedTarget ? renderAdminTarget?.(activeNav.specializedTarget) : null;
@@ -553,7 +599,7 @@ export function WorkspaceModelsAdminTab({
             </button>
           </header>}
 
-          {!isStoryboard && !activeNav.specializedTarget && !commercePanel && (surfaceTabs.length > 1 || activeNav.id === "commerce") && (
+          {!isStoryboard && !activeNav.specializedTarget && (!commercePanel || commerceAdminLocked) && (surfaceTabs.length > 1 || activeNav.id === "commerce") && (
             <div role="tablist" aria-label="工作台视图" className={styles.surfaceTabs}>
               {activeNav.id === "commerce" && (
                 <button
@@ -563,7 +609,7 @@ export function WorkspaceModelsAdminTab({
                   data-testid="workspace-tab-commerce-admin"
                   onClick={() => goCommerceView("commerce-admin")}
                 >
-                  返回卡片中心
+                  带货创作后台
                 </button>
               )}
               {surfaceTabs.map((tab) => (
@@ -624,7 +670,7 @@ export function WorkspaceModelsAdminTab({
                       <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#98a2b3]" />
                       <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索已添加模型" className="h-10 w-full rounded-md border border-[#d0d5dd] bg-white py-2 pl-9 pr-3 text-sm text-[#344054] outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/10" />
                     </div>
-                    {currentSurface && <WorkspaceCatalogReadback key={currentSurface.id} surface={currentSurface.id} token={token} />}
+                    {currentSurface && <WorkspaceCatalogReadback key={currentSurface.id} surface={currentSurface.id} token={token} assigned={currentSurface.models} />}
                     <button
                       ref={addButton}
                       type="button"

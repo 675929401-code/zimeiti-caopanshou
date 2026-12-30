@@ -1,3 +1,7 @@
+import { videoWaitNotice } from "./video-task-progress";
+import { storyboardBillingReview } from "@/lib/storyboard-history-export";
+import { confirmedVideoCharge } from "./video-charge-evidence";
+import { isStoryboardVideoTask } from "./storyboard-video-archive-policy";
 import { toPublicModelId } from "@/lib/public-model-dto";
 import { classifyVideoProviderError, localVideoTaskFailureMessage } from "@/lib/video-error-policy";
 import { canRetryVideoHistoryTask } from "@/lib/video-history-presentation";
@@ -11,6 +15,8 @@ const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 export type StoryboardVideoStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
 export type StoryboardVideoTaskSnapshot = {
+  batch_id?: unknown;
+  card_index?: unknown;
   id?: unknown;
   task_id_external?: unknown;
   client_request_id?: unknown;
@@ -22,6 +28,8 @@ export type StoryboardVideoTaskSnapshot = {
   status?: unknown;
   error_message?: unknown;
   submission_error_code?: unknown;
+  provider_poll_failures?: unknown;
+  created_at?: unknown;
   billing_state?: unknown;
   price_charged?: unknown;
   provider_result_url?: unknown;
@@ -105,6 +113,29 @@ export function collectStoryboardVideoTaskIds(
   return [...taskIds];
 }
 
+function needsReceiptLookup(card: StoryboardCardLike) {
+  return !normalizedString(card.videoTaskId)
+    && (card.videoStatus === "queued" || card.videoStatus === "running" || card.videoSameRequestKeyRequired === true)
+    && /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/u.test(normalizedString(card.videoClientRequestId));
+}
+
+export function collectMissingStoryboardReceipts(documents: readonly unknown[]) {
+  return [...new Set(documents.flatMap(document => cardsOf(document).filter(needsReceiptLookup)
+    .map(card => normalizedString(card.videoClientRequestId))))];
+}
+
+// Recover a lost POST response on reopen, even outside the recent-history
+// window. The caller scopes the query by owner. Never match by prompt or title.
+function recoverReceipt(document: unknown, card: StoryboardCardLike, tasks: readonly StoryboardVideoTaskSnapshot[]) {
+  if (!needsReceiptLookup(card)) return;
+  const project = normalizedString((document as StoryboardDocumentLike).id);
+  if (!project || !Number.isSafeInteger(card.order) || Number(card.order) < 1) return;
+  const matches = tasks.filter(task => normalizedString(task.client_request_id) === card.videoClientRequestId
+    && normalizedString(task.batch_id) === project && Number(task.card_index) === card.order
+    && isStoryboardVideoTask(task) && sameTaskModel(card, task) && normalizedString(task.id));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 function taskTimestamp(task: StoryboardVideoTaskSnapshot) {
   const timestamp = Date.parse(normalizedString(task.completed_at));
   return Number.isFinite(timestamp) ? timestamp : undefined;
@@ -113,8 +144,9 @@ function taskTimestamp(task: StoryboardVideoTaskSnapshot) {
 function applyTaskMetadata(card: StoryboardCardLike, task: StoryboardVideoTaskSnapshot) {
   const billingState = normalizedString(task.billing_state);
   if (billingState) card.videoBillingState = billingState;
-  const priceCharged = Number(task.price_charged);
-  if (Number.isFinite(priceCharged) && priceCharged >= 0) card.videoPriceCharged = priceCharged;
+  const priceCharged = confirmedVideoCharge(task.price_charged);
+  if (priceCharged !== undefined) card.videoPriceCharged = priceCharged;
+  else if ("price_charged" in task) delete card.videoPriceCharged;
   const lastCheckedAt = taskTimestamp(task);
   if (lastCheckedAt !== undefined) card.videoLastCheckedAt = lastCheckedAt;
 }
@@ -186,17 +218,36 @@ export function reconcileStoryboardProjectVideoTasks<T>(
   if (!input || typeof input !== "object") return input;
   const document = structuredClone(input) as T;
   for (const card of cardsOf(document)) {
-    const task = findStoryboardVideoTask(card, tasks);
+    const task = findStoryboardVideoTask(card, tasks) ?? recoverReceipt(document, card, tasks);
     if (!task) continue;
     const status = normalizeStoryboardVideoTaskStatus(task.status);
     if (!status) continue;
+    if (!card.videoTaskId) {
+      card.videoTaskId = normalizedString(task.id);
+      delete card.videoSameRequestKeyRequired;
+      card.videoRetryable = false;
+      card.videoPollFailures = 0;
+    }
     applyTaskMetadata(card, task);
     if (status === "done" || status === "failed" || status === "cancelled") {
       applyTerminalState(card, task, status);
       continue;
     }
     card.videoStatus = status;
-    card.videoStatusDetail = status === "queued" ? "视频任务正在排队" : "视频任务正在生成";
+    const review = storyboardBillingReview(task.billing_state);
+    const startedAt = Date.parse(String(task.created_at || ""));
+    if (Number.isFinite(startedAt)) card.videoStartedAt = startedAt;
+    const notice = videoWaitNotice({ status: task.status, startedAt: card.videoStartedAt,
+      errorCode: task.submission_error_code, taskIdExternal: task.task_id_external || undefined,
+      providerPollFailures: task.provider_poll_failures, billingState: task.billing_state });
+    if (review || (notice && task.billing_state !== "usage_pending")) {
+      card.videoMonitoringPaused = true;
+      card.videoRetryable = false;
+      delete card.videoProgress;
+      delete card.videoLifecycle;
+    }
+    card.videoStatusDetail = review || notice?.detail || (task.billing_state === "usage_pending" ? "视频已生成，正在核对原任务用量"
+      : status === "queued" ? "视频任务正在排队" : "视频任务正在生成");
     delete card.videoError;
   }
   return document;

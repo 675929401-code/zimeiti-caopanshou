@@ -65,7 +65,8 @@ for (const marker of [
   '账号主页包装交接卡',
   '内容选题策划交接卡',
   '咨询回复业务数据基础卡',
-  '项目接力摘要',
+  '给下一步用的资料：当前业务、确认事实与来源',
+  '采用决定及确认状态、本轮成果、待验证事项',
 ]) assert.ok(promptsSource.includes(marker), marker);
 
 const reportDirectory = path.resolve('.codex-evidence/business-ip-positioning-knowledge-2.1.0');

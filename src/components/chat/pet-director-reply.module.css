@@ -1,0 +1,147 @@
+.delivery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  line-height: 1.75;
+  color: var(--foreground);
+  margin: 8px 0;
+  container-type: inline-size;
+}
+
+.row, .actions, .issue, .row strong, .copy {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.row, .actions, .issue {
+  flex-wrap: wrap;
+}
+
+.row {
+  justify-content: space-between;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.summary > .row strong, .heading strong {
+  font-size: 16px;
+}
+
+.card, .summary, .issue {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+
+.summary, .heading, .prompt, .card summary, .issue {
+  padding: 14px 18px;
+}
+
+.summary > .actions {
+  margin: 6px 0 2px -6px;
+}
+
+.heading {
+  border-radius: 13px 13px 0 0;
+  background-color: color-mix(in srgb, var(--primary) 5%, var(--card));
+}
+
+.heading strong, .prompt strong svg {
+  color: var(--primary);
+}
+
+.prompt {
+  border-top: 1px solid var(--border);
+}
+
+.text {
+  margin-top: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.copy {
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--text-secondary, var(--foreground));
+  cursor: pointer;
+  min-height: 32px;
+}
+
+.copy:hover, .copy:focus-visible, .summary > .row .copy, .issue .copy {
+  color: var(--foreground);
+  background: var(--muted);
+  border-color: var(--border);
+}
+
+.copy:focus-visible, .delivery summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.summary [data-testid="chat-storyboard-draft-handoff"] {
+  padding: 12px 0 0;
+  margin-top: 10px;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+}
+
+.summary [data-testid="chat-storyboard-draft-handoff"] button {
+  min-height: 38px;
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: transparent;
+}
+
+.summary [data-testid="chat-storyboard-draft-handoff"] button:disabled {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  cursor: default;
+}
+
+.summary [data-testid="chat-storyboard-draft-handoff"] button:enabled:hover {
+  filter: brightness(.94);
+}
+
+.summary [data-testid="chat-storyboard-draft-handoff"] p {
+  flex: 1 1 260px;
+}
+
+.delivery summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.original, .issue {
+  font-size: 14px;
+  color: var(--text-secondary, var(--foreground));
+}
+
+.issue {
+  margin-block: 8px;
+  gap: 10px;
+}
+
+.issue strong {
+  color: var(--foreground);
+}
+
+@container (max-width: 480px) {
+  .summary, .heading, .prompt, .card summary { padding: 12px; }
+  .row, .actions { gap: 4px; }
+  .copy { padding: 6px; min-height: 36px; }
+  .summary [data-testid="chat-storyboard-draft-handoff"] button { width: 100%; }
+}

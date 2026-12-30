@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { continuityPrompt } from "../src/lib/storyboard-smart-continuity";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
@@ -97,13 +98,13 @@ const newSnapshotAssignments = nodesMatching(ts.isBinaryExpression).filter(node 
 assert.equal(newSnapshotAssignments.length, 1, "Test must exercise the actual new-image snapshot constructor");
 const imageFetches = nodesMatching(ts.isCallExpression).filter(node => ts.isIdentifier(node.expression) && node.expression.text === "fetch"
   && ts.isStringLiteral(node.arguments[0]) && node.arguments[0].text === "/api/image/generate"
-  && node.arguments[1]?.getText(syntax).includes("requestSnapshot.prompt"));
+  && node.arguments[1]?.getText(syntax).includes("continuityPrompt(requestSnapshot)"));
 assert.equal(imageFetches.length, 1, "Test must exercise the actual storyboard image request body");
 const fetchOptions = imageFetches[0].arguments[1]; assert.ok(ts.isObjectLiteralExpression(fetchOptions));
 const body = fetchOptions.properties.find(property => ts.isPropertyAssignment(property) && property.name.getText(syntax) === "body");
 assert.ok(body && ts.isPropertyAssignment(body) && ts.isCallExpression(body.initializer));
 const payloadExpression = body.initializer.arguments[0]; assert.ok(ts.isObjectLiteralExpression(payloadExpression));
-const requestContext = { clientTraceId: "fixture-trace-key", clientIdempotencyKey: "fixture-request-key" };
+const requestContext = { continuityPrompt, previousImage: undefined, clientTraceId: "fixture-trace-key", clientIdempotencyKey: "fixture-request-key" };
 const createCardDeclaration = syntax.statements.find(statement => ts.isFunctionDeclaration(statement) && statement.name?.text === "createCard");
 assert.ok(createCardDeclaration);
 const createCardModule = { exports: undefined as unknown as (order: number) => Record<string, unknown> };
@@ -116,10 +117,17 @@ let submissionCases = 0;
 for (const sourcePrompt of [invalidPrompt, validPrompt, "只有画面，没有注释"]) {
   for (const legacyFields of [{}, { imageExactText: acceptedLegacy, imageTextLayoutEnabled: true, imageAnnotationIssue: "旧注释格式错误" }]) {
     const candidate = { ...newCard, ...legacyFields, imagePrompt: sourcePrompt };
-    const requestSnapshot = evaluateExpression(newSnapshotAssignments[0].right, {
+    const snapshotContext = { source: {},
       card: candidate, current: run, model: { id: "image-model" }, refreshed: candidate, chainContext: undefined,
       effectiveImageRatio: () => "16:9", effectiveImageResolution: () => "2K", activeStoryboardVisualAssetRefs: () => [],
+    };
+    const requestSnapshot = evaluateExpression(newSnapshotAssignments[0].right, { ...snapshotContext, checkingUnclaimed: false });
+    assert.equal(requestSnapshot.attemptOrdinal, 1);
+    const unclaimed = evaluateExpression(newSnapshotAssignments[0].right, {
+      ...snapshotContext, checkingUnclaimed: true, card: { ...candidate, imageAttemptOrdinal: 2 },
     });
+    assert.equal(unclaimed.attemptOrdinal, 2);
+    assert.equal(unclaimed.prompt, sourcePrompt);
     assert.equal(requestSnapshot.prompt, sourcePrompt);
     assert.equal(Object.hasOwn(requestSnapshot, "chainContext"), false, "Ordinary requests must not acquire chain context");
     assert.equal(Object.hasOwn(requestSnapshot, "exactText"), false, "Old card fields must not reactivate new-request composition");
@@ -157,7 +165,7 @@ for (const unqualified of [
 ]) { assert.throws(() => deriveChain(unqualified, "chain-target"), /确认|未完成/u, "unqualified dependency must stop before snapshot construction"); chainQualificationCases++; }
 assert.throws(() => deriveChain(chainRun, "chain-target", 0), /不支持参考图/u); chainQualificationCases++;
 const chainCard = chainRun.cards[2];
-const chainSnapshot = evaluateExpression(newSnapshotAssignments[0].right, { card: chainCard, current: chainRun, model: { id: "image-model" }, refreshed: { ...chainCard, referenceImageUrls: [], visualAssetRefs: [] }, chainContext: qualifiedChain,
+const chainSnapshot = evaluateExpression(newSnapshotAssignments[0].right, { checkingUnclaimed: false, card: chainCard, current: chainRun, model: { id: "image-model" }, refreshed: { ...chainCard, referenceImageUrls: [], visualAssetRefs: [] }, chainContext: qualifiedChain, source: {},
   effectiveImageRatio: () => "16:9", effectiveImageResolution: () => "2K", activeStoryboardVisualAssetRefs: () => [] });
 assert.equal(snapshotFixtureModule.exports(chainSnapshot), true); assert.equal(Object.hasOwn(chainSnapshot, "exactText"), false);
 assert.equal(JSON.stringify(chainSnapshot.chainContext), JSON.stringify(qualifiedChain));

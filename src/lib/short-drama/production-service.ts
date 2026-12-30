@@ -5,10 +5,8 @@ import { POST as persistImageRoute } from "@/app/api/image-workbench/persist/rou
 import { POST as generateVideoRoute } from "@/app/api/video/generate/route";
 import { GET as pollVideoRoute } from "@/app/api/video/poll/route";
 import { storageManager } from "@/storage/object";
-import {
-  burnSrtSubtitles,
-  processLocalMedia,
-} from "@/lib/local-media-processor";
+import { renderFilmTimeline, TimelineMediaError } from "./render-timeline";
+import { filmSourceReadLimit, FINAL_ASSEMBLY_MAX_SHOTS, FINAL_ASSEMBLY_MAX_SOURCE_BYTES, MAX_SUBTITLE_BYTES } from "./film-delivery-limits";
 import {
   isPersistentVideoUri,
   persistStableVideoFromUrl,
@@ -52,7 +50,7 @@ import type {
   SaveProductionTimelineRequest,
   UpdateProductionTakeRequest,
 } from "./production-contracts";
-import { ProductionTimelineClipSchema } from "./production-contracts";
+import { ProductionTimelineSchema } from "./production-contracts";
 import { GeneratedImageReferenceSchema } from "@/lib/generated-image-reference";
 import { projectGeneratedImageClientReceipt } from "@/lib/generated-image-client-delivery";
 import { resolveGeneratedImageReference } from "@/lib/server/generated-image-reference";
@@ -60,8 +58,6 @@ import { resolveGeneratedImageReference } from "@/lib/server/generated-image-ref
 const PRODUCTION_SURFACE = "short-drama-film-studio";
 const DURABLE_PROVIDER = "tencent_cos";
 const DURABLE_URI_PREFIX = `object://${DURABLE_PROVIDER}/`;
-const FINAL_ASSEMBLY_MAX_SHOTS = 120;
-const FINAL_ASSEMBLY_MAX_SOURCE_BYTES = 512 * 1024 * 1024;
 
 type JsonObject = Record<string, JsonValue>;
 
@@ -97,12 +93,11 @@ function asFiniteNumber(value: unknown, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function timelineFromSourcePayload(sourcePayload: Record<string, JsonValue>): ProductionTimelineClip[] {
-  if (!Array.isArray(sourcePayload.productionTimeline)) return [];
-  return sourcePayload.productionTimeline.flatMap((candidate) => {
-    const parsed = ProductionTimelineClipSchema.safeParse(candidate);
-    return parsed.success ? [parsed.data] : [];
-  });
+function storedTimeline(sourcePayload: Record<string, JsonValue>) {
+  if (sourcePayload.productionTimeline == null) return { saved: false, invalid: false, clips: [] };
+  const parsed = ProductionTimelineSchema.safeParse(sourcePayload.productionTimeline);
+  // Never silently drop one damaged cut or turn a saved empty edit into all TAKEs.
+  return { saved: true, invalid: !parsed.success, clips: parsed.success ? parsed.data : [] };
 }
 
 function takeSelectionKey(assetRole: string): "selectedImageAssetId" | "selectedVideoAssetId" | null {
@@ -1113,11 +1108,14 @@ export async function getProductionState(input: {
   const repository = ShortDramaProductionRepository.fromAuth(input.auth);
   await repository.assertProductionMigrationReady(input.auth.userId, input.projectId);
   const result = await repository.listProduction(input.auth.userId, input.projectId);
+  const timeline = storedTimeline(project.sourcePayload);
   return {
     shots: jsonArray(result.shots),
     jobs: jsonArray(result.jobs),
     assets: jsonArray(await withFreshPreviews(result.assets)),
-    timeline: jsonArray(timelineFromSourcePayload(project.sourcePayload)),
+    timeline: jsonArray(timeline.clips),
+    timelineSaved: timeline.saved,
+    timelineInvalid: timeline.invalid,
     projectRevision: project.revision,
   };
 }
@@ -1261,6 +1259,9 @@ export async function saveProductionTimeline(input: {
   body: SaveProductionTimelineRequest;
 }): Promise<ProductionActionResult> {
   const project = await requireOwnedProject(input.auth, input.projectId);
+  if (project.revision !== input.body.expectedProjectRevision) {
+    throw new ShortDramaProductionError(409, "PROJECT_REVISION_CONFLICT", "项目已在其他窗口更新，请核对最新版本");
+  }
   const repository = ShortDramaProductionRepository.fromAuth(input.auth);
   await repository.assertProductionMigrationReady(input.auth.userId, input.projectId);
   const production = await repository.listProduction(input.auth.userId, input.projectId);
@@ -1274,11 +1275,18 @@ export async function saveProductionTimeline(input: {
       productionTimelineUpdatedAt: new Date().toISOString(),
     },
   });
+  const saved = storedTimeline(updated.sourcePayload);
+  if (!saved.saved || saved.invalid || updated.revision <= project.revision
+      || hashShortDramaRequest(saved.clips) !== hashShortDramaRequest(input.body.clips)) {
+    throw new ShortDramaProductionError(409, "TIMELINE_SAVE_UNVERIFIED", "未能核实保存结果，已保留编辑内容，请刷新核对");
+  }
   return {
     status: 200,
     body: {
-      timeline: jsonArray(timelineFromSourcePayload(updated.sourcePayload)),
+      timeline: jsonArray(saved.clips),
       projectRevision: updated.revision,
+      timelineUpdatedAt: updated.sourcePayload.productionTimelineUpdatedAt,
+      updatedAt: updated.updatedAt,
     },
   };
 }
@@ -2041,6 +2049,9 @@ export async function assembleProductionFinal(input: {
   body: AssembleProductionFinalRequest;
 }): Promise<ProductionActionResult> {
   const project = await requireOwnedProject(input.auth, input.projectId);
+  if (input.body.expectedProjectRevision !== undefined && project.revision !== input.body.expectedProjectRevision) {
+    throw new ShortDramaProductionError(409, "PROJECT_REVISION_CONFLICT", "项目已更新，请核对最新时间线后再合成");
+  }
   const repository = ShortDramaProductionRepository.fromAuth(input.auth);
   await repository.assertProductionMigrationReady(input.auth.userId, input.projectId);
   const production = await repository.listProduction(input.auth.userId, input.projectId);
@@ -2056,9 +2067,12 @@ export async function assembleProductionFinal(input: {
     );
   }
 
-  const persistedTimeline = timelineFromSourcePayload(project.sourcePayload);
-  const requestedTimeline = input.body.timeline ?? persistedTimeline;
-  const usesTimeline = requestedTimeline.length > 0;
+  const persistedTimeline = storedTimeline(project.sourcePayload);
+  if (input.body.timeline === undefined && persistedTimeline.invalid) {
+    throw new ShortDramaProductionError(409, "TIMELINE_INVALID", "已保存的时间线不完整，请重新核对并保存");
+  }
+  const requestedTimeline = input.body.timeline ?? persistedTimeline.clips;
+  const usesTimeline = input.body.timeline !== undefined || persistedTimeline.saved;
   let timelineEntries: Array<{ clip: ProductionTimelineClip; shot: ProductionShot; asset: ProductionAsset }>;
   if (usesTimeline) {
     timelineEntries = validateTimelineClips({
@@ -2103,7 +2117,22 @@ export async function assembleProductionFinal(input: {
     ...entry.shot,
     sequence: index + 1,
     durationSeconds: entry.clip.endSeconds - entry.clip.startSeconds,
+    captionText: entry.clip.captionText,
   }));
+  let subtitleText: string;
+  try {
+    subtitleText = buildShortDramaSrt(assemblyShots);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    throw new ShortDramaProductionError(422, "TIMELINE_CAPTION_TOO_DENSE", error.message);
+  }
+  if (Buffer.byteLength(subtitleText, "utf8") > MAX_SUBTITLE_BYTES) {
+    throw new ShortDramaProductionError(413, "FILM_SUBTITLE_TOO_LARGE", "字幕超过 1 MB 下载上限，请分段导出");
+  }
+  const captionDigest = createHash("sha256").update(subtitleText).digest("hex");
+  if (input.body.captionDigest && input.body.captionDigest !== captionDigest) {
+    throw new ShortDramaProductionError(409, "TIMELINE_CAPTION_CHANGED", "旁白或字幕已更新，请刷新核对后再合成");
+  }
   for (const asset of sourceAssets) {
     const stable = parseStableObjectUri(asset.stableUri);
     if (
@@ -2117,6 +2146,10 @@ export async function assembleProductionFinal(input: {
         "FINAL_ASSEMBLY_SOURCE_NOT_DURABLE",
         "整片合成只接受当前项目内已登记的腾讯 COS 稳定视频资产",
       );
+    }
+    if (asset.byteSize && asset.byteSize > filmSourceReadLimit(asset.objectKey)) {
+      throw new ShortDramaProductionError(413, "FINAL_ASSEMBLY_SOURCE_TOO_LARGE",
+        "单个源视频超过 " + filmSourceReadLimit(asset.objectKey) / (1024 * 1024) + " MB 读取上限，请选择较小的视频");
     }
   }
   const declaredSourceBytes = sourceAssets.reduce(
@@ -2133,6 +2166,7 @@ export async function assembleProductionFinal(input: {
     burnSubtitles: input.body.burnSubtitles,
     sourceAssetIds: sourceAssets.map((asset) => asset.id),
     sourceShotIds: timelineEntries.map((entry) => entry.shot.id),
+    captionDigest,
     timeline: requestedTimeline as unknown as JsonValue,
     usesTimeline,
   });
@@ -2186,57 +2220,48 @@ export async function assembleProductionFinal(input: {
 
   let workingJob = claimed;
   try {
-    const mediaInputs: Array<{ bytes: Buffer; extension: string }> = [];
-    const sourceBytesByAssetId = new Map<string, Buffer>();
-    let actualSourceBytes = 0;
-    for (const entry of timelineEntries) {
-      const asset = entry.asset;
-      let bytes = sourceBytesByAssetId.get(asset.id);
-      if (!bytes) {
-        bytes = await storageManager.read(asset.objectKey, DURABLE_PROVIDER);
-        sourceBytesByAssetId.set(asset.id, bytes);
-      }
-      actualSourceBytes += bytes.length;
-      if (actualSourceBytes > FINAL_ASSEMBLY_MAX_SOURCE_BYTES) {
-        throw new ShortDramaProductionError(413, "FINAL_ASSEMBLY_SOURCE_TOO_LARGE", "整片源视频超过单次安全处理上限");
-      }
-      if (!bytes.length) {
-        throw new ShortDramaProductionError(502, "FINAL_ASSEMBLY_SOURCE_EMPTY", "稳定视频资产内容为空，已停止合成");
-      }
-      if (usesTimeline) {
-        const trimmed = await processLocalMedia({
-          action: "trim",
-          inputs: [{ bytes, extension: ".mp4" }],
-          startSeconds: entry.clip.startSeconds,
-          endSeconds: entry.clip.endSeconds,
-        });
-        mediaInputs.push({ bytes: trimmed.bytes, extension: trimmed.extension });
-      } else {
-        mediaInputs.push({ bytes, extension: ".mp4" });
-      }
-    }
-
     const frame = resolveAssemblyFrameSize(assemblyShots[0]?.aspectRatio || "16:9");
-    const concatenated = mediaInputs.length === 1
-      ? {
-          bytes: mediaInputs[0].bytes,
-          contentType: "video/mp4",
-          extension: ".mp4",
-          filename: `${workingJob.publicJobId}.mp4`,
+    const assetsById = new Map(sourceAssets.map((asset) => [asset.id, asset]));
+    const assembled = await renderFilmTimeline({
+      clips: timelineEntries.map(({ clip }) => clip),
+      frame,
+      burnText: input.body.burnSubtitles ? subtitleText : undefined,
+      async readSource(assetId, remainingBytes) {
+        const asset = assetsById.get(assetId);
+        if (!asset || remainingBytes <= 0) {
+          throw new ShortDramaProductionError(413, "FINAL_ASSEMBLY_SOURCE_TOO_LARGE", "源视频超过单次处理上限");
         }
-      : await processLocalMedia({
-          action: "concat",
-          inputs: mediaInputs,
-          targetWidth: frame.width,
-          targetHeight: frame.height,
-        });
-    const subtitleText = buildShortDramaSrt(assemblyShots);
-    const assembled = input.body.burnSubtitles && subtitleText
-      ? await burnSrtSubtitles(
-          { bytes: concatenated.bytes, extension: concatenated.extension },
-          subtitleText,
-        )
-      : concatenated;
+        const limit = Math.min(remainingBytes, filmSourceReadLimit(asset.objectKey));
+        const knownSize = Number.isSafeInteger(asset.byteSize) && Number(asset.byteSize) > 0 ? Number(asset.byteSize) : null;
+        let bytes: Buffer;
+        try {
+          bytes = await storageManager.readBounded(asset.objectKey, Math.min(limit, knownSize ?? limit), 45_000, DURABLE_PROVIDER);
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "";
+          if (reason === "STORAGE_OBJECT_NOT_FOUND") {
+            throw new ShortDramaProductionError(410, "FINAL_ASSEMBLY_SOURCE_MISSING", "源视频已无法取回，请在剪辑中换用可用的视频");
+          }
+          if (reason === "STORAGE_OBJECT_TOO_LARGE") {
+            if (knownSize && knownSize <= limit) {
+              throw new ShortDramaProductionError(409, "FINAL_ASSEMBLY_SOURCE_CHANGED", "源视频与归档记录不一致，请重新选择");
+            }
+            throw new ShortDramaProductionError(413, "FINAL_ASSEMBLY_SOURCE_TOO_LARGE", "源视频超过读取上限，请更换较小的视频或分段合成");
+          }
+          if (reason === "STORAGE_READ_TIMEOUT") {
+            throw new ShortDramaProductionError(504, "FINAL_ASSEMBLY_SOURCE_TIMEOUT", "读取源视频超时，请稍后核对素材");
+          }
+          throw new ShortDramaProductionError(503, "FINAL_ASSEMBLY_SOURCE_UNAVAILABLE", "暂时无法读取源视频，请稍后核对素材");
+        }
+        if ((asset.byteSize && bytes.length !== asset.byteSize)
+          || (asset.checksumSha256 && createHash("sha256").update(bytes).digest("hex") !== asset.checksumSha256)) {
+          throw new ShortDramaProductionError(409, "FINAL_ASSEMBLY_SOURCE_CHANGED", "源视频与归档记录不一致，请重新选择");
+        }
+        return bytes;
+      },
+    });
+    const editList = requestedTimeline.map(({ id, shotId, assetId, enabled, startSeconds, endSeconds }) => (
+      { id, shotId, assetId, enabled, startSeconds, endSeconds }
+    ));
 
     workingJob = await repository.updateJob(
       input.auth.userId,
@@ -2264,6 +2289,10 @@ export async function assembleProductionFinal(input: {
           meta: { projectId: input.projectId, publicJobId: workingJob.publicJobId },
         },
       );
+      if (subtitleUpload.size !== subtitleBytes.length || !subtitleUpload.key.startsWith("short-drama/final/")
+        || !subtitleUpload.key.endsWith("/" + workingJob.publicJobId + ".srt")) {
+        throw new ShortDramaProductionError(502, "FILM_SUBTITLE_STORAGE_UNVERIFIED", "字幕存储回执不完整，已停止交付");
+      }
       subtitleAsset = await repository.createAsset({
         userId: input.auth.userId,
         projectId: input.projectId,
@@ -2281,7 +2310,7 @@ export async function assembleProductionFinal(input: {
           shotCount: assemblyShots.length,
           totalDurationSeconds: totalShotDuration(assemblyShots),
           burnedIntoVideo: input.body.burnSubtitles,
-          timeline: requestedTimeline as unknown as JsonValue,
+          timeline: editList,
         }),
       });
     }
@@ -2302,6 +2331,10 @@ export async function assembleProductionFinal(input: {
         meta: { projectId: input.projectId, publicJobId: workingJob.publicJobId },
       },
     );
+    if (finalUpload.size !== assembled.bytes.length || !finalUpload.key.startsWith("short-drama/final/")
+      || !finalUpload.key.endsWith("/" + workingJob.publicJobId + ".mp4")) {
+      throw new ShortDramaProductionError(502, "FILM_EXPORT_STORAGE_UNVERIFIED", "成片存储回执不完整，已停止交付");
+    }
     const finalAsset = await repository.createAsset({
       userId: input.auth.userId,
       projectId: input.projectId,
@@ -2321,9 +2354,13 @@ export async function assembleProductionFinal(input: {
         aspectRatio: assemblyShots[0]?.aspectRatio || "16:9",
         width: frame.width,
         height: frame.height,
+        frameCount: assembled.frameCount,
+        videoDuration: assembled.videoDuration,
+        audioDuration: assembled.audioDuration,
+        captionDigest,
         subtitlesBurned: input.body.burnSubtitles && Boolean(subtitleText),
         subtitleAssetId: subtitleAsset?.id || null,
-        timeline: requestedTimeline as unknown as JsonValue,
+        timeline: editList,
       }),
     });
     await repository.createSettlement({
@@ -2354,7 +2391,7 @@ export async function assembleProductionFinal(input: {
           sourceAssetIds: sourceAssets.map((asset) => asset.id),
           shotCount: assemblyShots.length,
           totalDurationSeconds: totalShotDuration(assemblyShots),
-          timeline: requestedTimeline as unknown as JsonValue,
+          timeline: editList,
         }),
         billingSnapshot: {
           billingMode: "free_local_assembly",
@@ -2376,19 +2413,17 @@ export async function assembleProductionFinal(input: {
       ),
     };
   } catch (error) {
+    const failure = error instanceof ShortDramaProductionError ? error
+      : error instanceof TimelineMediaError ? new ShortDramaProductionError(422, error.code, error.message)
+      : new ShortDramaProductionError(500, "FINAL_ASSEMBLY_FAILED", "整片合成失败，请先检查源视频和制作记录");
     await markJobFailureQuietly({
       repository,
       auth: input.auth,
       projectId: input.projectId,
       job: workingJob,
-      error,
+      error: failure,
     });
-    if (error instanceof ShortDramaProductionError) throw error;
-    throw new ShortDramaProductionError(
-      500,
-      "FINAL_ASSEMBLY_FAILED",
-      "整片合成失败，未把任务标记为完成；可检查源视频后创建新请求",
-    );
+    throw failure;
   }
 }
 

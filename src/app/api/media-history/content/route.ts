@@ -4,6 +4,7 @@ import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { storageManager, type StorageProviderType } from "@/storage/object";
 import { confirmedImageSourceExpiry, markImageProviderSourceExpired, readProviderImage } from "@/lib/image-provider-delivery";
 import { parseMediaHistoryGallery } from "@/lib/media-history-gallery";
+import { storageReadFailure } from "@/lib/media-storage-read-status";
 
 const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
 
@@ -69,7 +70,7 @@ async function imageTile(request: NextRequest, bytes: Uint8Array) {
   }
 }
 
-async function deliverOwnedImage(request: NextRequest, file: OwnedImageRow, index: number) {
+async function deliverOwnedImage(request: NextRequest, file: OwnedImageRow, index: number, admin: boolean) {
   const contentType = String(file.content_type || "").split(";")[0].trim().toLowerCase();
   const declaredSize = Number(file.file_size) || 0;
   if (!contentType.startsWith("image/")) return NextResponse.json({ error: "永久资产不是图片" }, { status: 415 });
@@ -97,7 +98,11 @@ async function deliverOwnedImage(request: NextRequest, file: OwnedImageRow, inde
         ...(download ? { "Content-Disposition": `attachment; filename="${asciiFileName}"; filename*=UTF-8''${encodedFileName}` } : {}),
       },
     });
-  } catch {
+  } catch (error) {
+    const failure = storageReadFailure(error, admin);
+    if (failure) return NextResponse.json(failure, { status: 503, headers: {
+      "Cache-Control": "private, no-store", "X-Media-Fallback": "storage-paused",
+    } });
     return unavailableSourceResponse();
   }
 }
@@ -122,7 +127,7 @@ export async function GET(request: NextRequest) {
         .eq("storage_key", delivery.storageKey).eq("storage_provider", "tencent_cos").maybeSingle();
       if (original.error) return unavailableSourceResponse();
       if (!original.data) return NextResponse.json({ error: "图片资产不存在或无权访问" }, { status: 404 });
-      return deliverOwnedImage(request, original.data as OwnedImageRow, 0);
+      return deliverOwnedImage(request, original.data as OwnedImageRow, 0, user.role === "admin");
     }
     if (!delivery || delivery.deliveryMode !== "provider_url") return NextResponse.json({ error: "图片记录不存在或无权访问" }, { status: 404 });
     if (delivery.sourceExpiredAt) return NextResponse.json({ error: "上游图片已确认失效，任务与账务凭据仍保留" }, { status: 410, headers: { "Cache-Control": "private, no-store" } });
@@ -171,7 +176,7 @@ export async function GET(request: NextRequest) {
       .maybeSingle();
     if (lookup.error) return NextResponse.json({ error: "图片资产归属校验失败" }, { status: 500 });
     if (!lookup.data) return NextResponse.json({ error: "图片资产不存在或无权访问" }, { status: 404 });
-    return deliverOwnedImage(request, lookup.data as OwnedImageRow, 0);
+    return deliverOwnedImage(request, lookup.data as OwnedImageRow, 0, user.role === "admin");
   }
 
   const history = await db
@@ -201,5 +206,5 @@ export async function GET(request: NextRequest) {
     .maybeSingle();
   if (lookup.error) return NextResponse.json({ error: "图片资产归属校验失败" }, { status: 500 });
   if (!lookup.data) return NextResponse.json({ error: "图片资产不存在或无权访问" }, { status: 404 });
-  return deliverOwnedImage(request, lookup.data as OwnedImageRow, index);
+  return deliverOwnedImage(request, lookup.data as OwnedImageRow, index, user.role === "admin");
 }

@@ -1,6 +1,6 @@
 import type { VideoGenerateParams, VideoModelConfig } from "./video-adapter";
 import { isPublicHttpsVideoAssetUrl } from "./video-public-url";
-import { jimengTier } from "./suanlicheng-jimeng";
+import { JIMENG_MIN_SECONDS, jimengTier } from "./suanlicheng-jimeng";
 
 function images(params: VideoGenerateParams) {
   if (params.audioUrl || params.audioUrls?.length || params.negativePrompt?.trim()) throw new Error("该规格不支持音频参考或反向提示词");
@@ -15,7 +15,7 @@ export function jimengVideoBody(config: VideoModelConfig, params: VideoGenerateP
   const duration = params.duration ?? config.duration_seconds;
   const ratio = params.aspectRatio ?? "16:9";
   if (!tier || (params.resolutionTier && params.resolutionTier.toLowerCase() !== tier.resolution)
-    || !Number.isInteger(duration) || duration < 8 || duration > tier.max || !["16:9", "9:16", "1:1"].includes(ratio)) {
+    || !Number.isInteger(duration) || duration < JIMENG_MIN_SECONDS || duration > tier.max || !["16:9", "9:16", "1:1"].includes(ratio)) {
     throw new Error("请核对算力橙即梦型号、分辨率、比例和时长");
   }
   const refs = images(params);

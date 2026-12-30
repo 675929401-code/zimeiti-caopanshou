@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as policy from '../src/lib/video-history-policy';
+import * as chargeEvidence from '../src/lib/video-charge-evidence';
 import * as taskProgress from '../src/lib/video-task-progress';
 import * as archive from '../src/lib/storyboard-video-archive-policy';
 import * as digitalHuman from '../src/lib/digital-human-task';
@@ -135,6 +136,7 @@ const stubs: Record<string, unknown> = {
   '@/lib/video-history-presentation': presentation,
   '@/lib/video-history-policy': policy,
   '@/lib/video-task-progress': taskProgress,
+  '@/lib/video-charge-evidence': chargeEvidence,
   '@/lib/storyboard-video-archive-policy': archive,
   '@/lib/video-budget-reservation': { parseVideoGenerationRequestSnapshot: () => null },
 };

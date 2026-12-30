@@ -10,7 +10,7 @@ import { imageFailureBillingReferenceId } from "@/lib/image-failure-history";
 import { isStoryboardOriginal } from "./storyboard-image-archive";
 import { STORYBOARD_ARCHIVE_RETENTION_MS, storyboardArchiveObjectKey, usableStoryboardArchive } from "@/lib/storyboard-video-archive-policy";
 import { isVideoHistoryExplicitlyHidden } from "@/lib/video-history-policy";
-import { deliveryIssue, deliveryTransition, type DeliveryReport, type DeliveryRow, type DeliveryIssue } from "@/lib/storyboard-delivery-health";
+import { channelRejectionTracker, deliveryIssue, deliveryTransition, type DeliveryReport, type DeliveryRow, type DeliveryIssue } from "@/lib/storyboard-delivery-health";
 
 type Kind = DeliveryIssue["kind"];
 type FileCheck = { kind: Kind; id: string; key: string; size?: number; type?: string };
@@ -61,8 +61,8 @@ async function* rows(kind: Kind, now: number) {
         .select("record_id,state,delivery_state,delivery_asset_id,created_at,updated_at,surface:request_snapshot->>surface,schema:response->>schema,rejection:response->>code,release:response->billingRelease->>state,mode:response->>deliveryMode,expired:response->>sourceExpiredAt,hasSource:response->>providerUrl,archive:response->>storyboardArchive,key:response->>storageKey,size:response->>fileSize,mime:response->>contentType")
         .eq("request_snapshot->>surface", "storyboard-workbench").gte("created_at", since)
       : db.from("video_tasks")
-        .select("id,status,billing_state,price_charged,task_label,created_at,completed_at,provider_last_polled_at,history_hidden_at,source_expired_at,storage_url,video_url,provider_result_url,storyboard_archive_state,storyboard_archive_expires_at")
-        .like("task_label", "分镜工作台%").or(`created_at.gte.${since},completed_at.gte.${since},storyboard_archive_expires_at.gt.${new Date(now).toISOString()}`);
+        .select("id,model_id,status,billing_state,price_charged,task_label,created_at,completed_at,provider_last_polled_at,provider_poll_failures,provider_status_message,provider_reconciliation_state,submission_error_code,history_hidden_at,source_expired_at,storage_url,video_url,provider_result_url,storyboard_archive_state,storyboard_archive_expires_at,route_endpoint:routing_snapshot->>apiEndpoint,route_protocol:routing_snapshot->>protocolType,route_group:routing_snapshot->apiProtocolConfig->>provider_group_id,channel_group:routing_snapshot->apiProtocolConfig->>channel_group")
+        .like("task_label", "分镜工作台%").or(`created_at.gte.${since},completed_at.gte.${since},storyboard_archive_expires_at.gt.${new Date(now).toISOString()},status.in.(pending,queued,processing,generating,finalizing,billing_pending),billing_state.in.(reserved,pending,usage_pending,quote_exceeded,billing_review)`);
     if (cursor) query.gt(id, cursor);
     const { data, error } = await query.order(id).limit(pageSize).abortSignal(AbortSignal.timeout(10_000));
     if (error || !Array.isArray(data)) throw Error("STORYBOARD_DELIVERY_SCAN_FAILED");
@@ -80,6 +80,7 @@ export function createStoryboardInspector() {
   return async (now = Date.now(), read: (kind: Kind, now: number) => AsyncIterable<DeliveryRow> = rows, actions = hooks) => {
     const report: DeliveryReport = { checkedAt: now, images: 0, videos: 0, checkedFiles: 0, count: 0, issues: [], partial: false, recovered: 0 };
     const files: FileCheck[] = [], held: string[] = [];
+    const channels = channelRejectionTracker(now);
     function add(kind: Kind, id: string, reason: DeliveryIssue["reason"]) {
       report.count++;
       if (report.issues.length < 20) report.issues.push({ kind, id, reason });
@@ -89,7 +90,8 @@ export function createStoryboardInspector() {
         for await (const row of read(kind, now)) {
           const id = String(kind === "image" ? row.record_id : row.id);
           if (id === "undefined" || id === "null" || !/^[a-zA-Z0-9_-]{1,128}$/u.test(id)) { report.partial = true; continue; }
-          if (kind === "image") report.images++; else report.videos++;
+          if (kind === "image") report.images++;
+          else { report.videos++; channels.observe(row); }
           const reason = deliveryIssue(kind, row, now);
           if (reason === "imageHeld" && row.archive === "original.v1") held.push(id);
           else if (reason) add(kind, id, reason);
@@ -100,6 +102,8 @@ export function createStoryboardInspector() {
             files.push({ kind, id, key: storyboardArchiveObjectKey(row.storage_url)! });
           }
         }
+        // Never report a streak from a partial page if a newer success might be missing.
+        if (kind === "video") for (const id of channels.alerts()) add("video", id, "channelReject");
       } catch { report.partial = true; }
     }
     const batch = <T,>(list: T[], start: number, limit: number) => Array.from({ length: Math.min(limit, list.length) }, (_, i) => list[(i + start) % list.length]);

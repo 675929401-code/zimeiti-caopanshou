@@ -62,7 +62,13 @@ import {
 import { useShortDramaPaidReadiness } from "@/features/youcai-film-studio/use-short-drama-paid-readiness";
 import { FilmStudioEntityPanel } from "./film-studio-entity-panel";
 import { FilmStudioProductionPanel } from "./film-studio-production-panel";
+import type { FilmTimelineDraft, FilmTimelineReceipt } from "./film-timeline";
 import { FilmStudioShotPanel } from "./film-studio-shot-panel";
+import {
+  downloadScriptText, matchesOutsideTimeline, matchesScriptReceipt, planScriptRecovery,
+  sameProjectValue, SUMMARY_FIELDS,
+} from "./film-script-recovery";
+import { FilmScriptRecoveryDialog } from "./film-script-recovery-dialog";
 import styles from "./film-studio-project-workbench.module.css";
 
 export type FilmStudioProjectStep =
@@ -87,17 +93,6 @@ const STEPS: readonly StepDefinition[] = [
   { key: "prop", label: "道具", note: "关键物件", icon: Box },
   { key: "storyboard", label: "分镜", note: "镜头生产", icon: Clapperboard },
   { key: "final", label: "成片", note: "剪辑与导出", icon: Film },
-] as const;
-
-const SUMMARY_FIELDS = [
-  { key: "title", label: "内容标题", multiline: false },
-  { key: "protagonist", label: "主角", multiline: false },
-  { key: "genre", label: "题材", multiline: false },
-  { key: "oneSentence", label: "一句话故事", multiline: true },
-  { key: "synopsis", label: "故事梗概", multiline: true },
-  { key: "background", label: "故事背景", multiline: true },
-  { key: "setting", label: "核心场域", multiline: true },
-  { key: "animationStyle", label: "视觉风格", multiline: false },
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -144,7 +139,7 @@ function parseProject(value: unknown): ShortDramaProject | null {
   if (
     typeof value.id !== "string"
     || typeof value.title !== "string"
-    || typeof value.revision !== "number"
+    || !Number.isSafeInteger(value.revision) || Number(value.revision) < 1
     || !isJsonRecord(value.sourcePayload)
   ) {
     return null;
@@ -342,6 +337,7 @@ interface ScriptPanelProps {
   payload: Record<string, JsonValue>;
   selectedEpisodeIndex: number;
   saving: boolean;
+  editingBlocked: boolean;
   dirty: boolean;
   onSelectEpisode: (index: number) => void;
   onSummaryChange: (key: string, value: string) => void;
@@ -378,6 +374,7 @@ function ScriptPanel({
   payload,
   selectedEpisodeIndex,
   saving,
+  editingBlocked,
   dirty,
   onSelectEpisode,
   onSummaryChange,
@@ -465,7 +462,7 @@ function ScriptPanel({
             <button
               className={styles.primaryButton}
               type="button"
-              disabled={!dirty || saving}
+              disabled={!dirty || editingBlocked}
               onClick={onSave}
             >
               {saving ? <LoaderCircle className={styles.spin} size={16} /> : <Save size={16} />}
@@ -480,7 +477,7 @@ function ScriptPanel({
               <span>{field.label} <small>39 种预设或自定义；修改后需保存，再重新规划未生产的镜头</small></span>
               <VideoStylePicker
                 value={fieldText(summary.animationStyle)}
-                disabled={saving}
+                disabled={editingBlocked}
                 onChange={(value) => onSummaryChange("animationStyle", value)}
                 ariaLabel="项目视觉风格"
               />
@@ -494,7 +491,7 @@ function ScriptPanel({
               {field.multiline ? (
                 <textarea
                   value={fieldText(summary[field.key])}
-                  disabled={saving}
+                  disabled={editingBlocked}
                   maxLength={100_000}
                   onChange={(event) => onSummaryChange(field.key, event.target.value)}
                   placeholder={`填写${field.label}`}
@@ -502,7 +499,7 @@ function ScriptPanel({
               ) : (
                 <input
                   value={fieldText(summary[field.key])}
-                  disabled={saving}
+                  disabled={editingBlocked}
                   maxLength={500}
                   onChange={(event) => onSummaryChange(field.key, event.target.value)}
                   placeholder={`填写${field.label}`}
@@ -518,7 +515,7 @@ function ScriptPanel({
         <button
           className={styles.secondaryButton}
           type="button"
-          disabled={saving || draftCount === 0}
+          disabled={editingBlocked || draftCount === 0}
           onClick={onConfirmAll}
           data-testid="film-confirm-all-episodes"
         >
@@ -535,7 +532,7 @@ function ScriptPanel({
             <p>AI 会读取当前完整项目；续写只在末尾追加，改写只替换所选连续分集。生成结果必须写回当前项目后才显示成功。</p>
           </div>
           {hasPendingAiSave && (
-            <button className={styles.primaryButton} type="button" disabled={aiBusy !== null} onClick={onRetryAiSave}>
+            <button className={styles.primaryButton} type="button" disabled={aiBusy !== null || saving} onClick={onRetryAiSave}>
               {aiBusy === "saving" ? <LoaderCircle className={styles.spin} size={16} /> : <Save size={16} />}
               重试保存已生成结果
             </button>
@@ -571,7 +568,7 @@ function ScriptPanel({
                 本次续写后剧终
               </label>
             </div>
-            <button className={styles.primaryButton} type="button" disabled={!aiCompatible || aiBusy !== null || hasPendingAiSave} onClick={onContinue}>
+            <button className={styles.primaryButton} type="button" disabled={editingBlocked || dirty || !aiCompatible || aiBusy !== null || hasPendingAiSave} onClick={onContinue}>
               {aiBusy === "continue" ? <LoaderCircle className={styles.spin} size={16} /> : <Forward size={16} />}
               {aiBusy === "continue" ? "续写中…" : "确认续写"}
             </button>
@@ -598,7 +595,7 @@ function ScriptPanel({
                 <textarea maxLength={10_000} value={rewriteInstruction} disabled={aiBusy !== null} onChange={(event) => onRewriteInstructionChange(event.target.value)} placeholder="说明要保留的事实、要修正的冲突和预期结尾" />
               </label>
             </div>
-            <button className={styles.primaryButton} type="button" disabled={!aiCompatible || hasDownstreamData || aiBusy !== null || hasPendingAiSave || !rewriteInstruction.trim()} onClick={onRewrite}>
+            <button className={styles.primaryButton} type="button" disabled={editingBlocked || dirty || !aiCompatible || hasDownstreamData || aiBusy !== null || hasPendingAiSave || !rewriteInstruction.trim()} onClick={onRewrite}>
               {aiBusy === "rewrite" ? <LoaderCircle className={styles.spin} size={16} /> : <FilePenLine size={16} />}
               {aiBusy === "rewrite" ? "改写中…" : "确认改写"}
             </button>
@@ -616,7 +613,7 @@ function ScriptPanel({
             <button
               className={styles.episodeIconButton}
               type="button"
-              disabled={saving}
+              disabled={editingBlocked}
               onClick={onAddEpisode}
               aria-label="新增分集"
               title="新增分集"
@@ -673,7 +670,7 @@ function ScriptPanel({
                   <button
                     className={selectedEpisodeConfirmed ? styles.secondaryButton : styles.primaryButton}
                     type="button"
-                    disabled={saving}
+                    disabled={editingBlocked}
                     onClick={() => onEpisodeStatusChange(selectedEpisodeIndex)}
                     data-testid="film-toggle-episode-status"
                     title={selectedEpisodeConfirmed && hasDownstreamData ? "已有分镜或成片，不能取消定稿" : undefined}
@@ -684,7 +681,7 @@ function ScriptPanel({
                   <button
                     className={styles.dangerButton}
                     type="button"
-                    disabled={saving || selectedEpisodeConfirmed || hasDownstreamData}
+                    disabled={editingBlocked || selectedEpisodeConfirmed || hasDownstreamData}
                     onClick={() => onRemoveEpisode(selectedEpisodeIndex)}
                     data-testid="film-remove-episode"
                     title={selectedEpisodeConfirmed ? "请先取消定稿" : hasDownstreamData ? "已有分镜或成片，不能删除分集" : "删除本集"}
@@ -704,7 +701,7 @@ function ScriptPanel({
                   <span>分集标题</span>
                   <input
                     value={fieldText(selectedEpisode.title)}
-                    disabled={saving || selectedEpisodeConfirmed}
+                    disabled={editingBlocked || selectedEpisodeConfirmed}
                     maxLength={500}
                     onChange={(event) => onEpisodeChange(selectedEpisodeIndex, "title", event.target.value)}
                   />
@@ -714,7 +711,7 @@ function ScriptPanel({
                   <textarea
                     className={styles.compactTextarea}
                     value={fieldText(selectedEpisode.logline)}
-                    disabled={saving || selectedEpisodeConfirmed}
+                    disabled={editingBlocked || selectedEpisodeConfirmed}
                     maxLength={10_000}
                     onChange={(event) => onEpisodeChange(selectedEpisodeIndex, "logline", event.target.value)}
                   />
@@ -724,7 +721,7 @@ function ScriptPanel({
                   <textarea
                     className={styles.scriptTextarea}
                     value={fieldText(selectedEpisode.content)}
-                    disabled={saving || selectedEpisodeConfirmed}
+                    disabled={editingBlocked || selectedEpisodeConfirmed}
                     maxLength={100_000}
                     onChange={(event) => onEpisodeChange(selectedEpisodeIndex, "content", event.target.value)}
                     placeholder="本集场景、旁白、动作与对白…"
@@ -735,7 +732,7 @@ function ScriptPanel({
                   <textarea
                     className={styles.compactTextarea}
                     value={fieldText(selectedEpisode.endingHook)}
-                    disabled={saving || selectedEpisodeConfirmed}
+                    disabled={editingBlocked || selectedEpisodeConfirmed}
                     maxLength={10_000}
                     onChange={(event) => onEpisodeChange(selectedEpisodeIndex, "endingHook", event.target.value)}
                   />
@@ -755,13 +752,18 @@ function ScriptPanel({
   );
 }
 
-export function FilmStudioProjectWorkbench({
+type ProjectScreenProps = { projectId: string; initialStep?: FilmStudioProjectStep };
+
+export function FilmStudioProjectWorkbench(props: ProjectScreenProps) {
+  const { state } = useApp();
+  // Remount all editor state across account and project boundaries.
+  return <FilmProjectSession key={JSON.stringify([state.auth.user?.id || "", props.projectId])} {...props} />;
+}
+
+function FilmProjectSession({
   projectId,
   initialStep = "script",
-}: {
-  projectId: string;
-  initialStep?: FilmStudioProjectStep;
-}) {
+}: ProjectScreenProps) {
   const { state } = useApp();
   const [storedToken, setStoredToken] = useState<string | null>(null);
   const [authResolved, setAuthResolved] = useState(false);
@@ -800,6 +802,53 @@ export function FilmStudioProjectWorkbench({
   } | null>(null);
   const scriptSubmissionKey = `film-project-script-operation:${projectId}`;
   const currentUserId = state.auth.user?.id || "";
+  const scope = currentUserId + "/" + projectId;
+  const [edits, setEdits] = useState<{ scope: string; draft: FilmTimelineDraft } | null>(null);
+  const [timelineSaving, setTimelineSaving] = useState(false);
+  const timelineDraft = edits?.scope === scope ? edits.draft : null;
+  const hasTimelineDraft = Boolean(timelineDraft);
+  const [timelineKey, setTimelineKey] = useState(0);
+  const [review, setReview] = useState<{
+    project: ShortDramaProject;
+    plan: ReturnType<typeof planScriptRecovery>;
+    storageMode: "native" | "compat" | null;
+  } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const requestLock = useRef(false);
+  const alive = useRef(true);
+  const liveRead = useRef<AbortController | null>(null);
+  const hasProject = useRef(false);
+  const writing = saving || timelineSaving || aiBusy !== null;
+  const busy = writing || loading || checking || !!review;
+  const editingBlocked = busy || !!pendingGenerated;
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      liveRead.current?.abort();
+    };
+  }, []);
+
+  function saveTimelineReceipt(receipt: FilmTimelineReceipt, priorRevision: number) {
+    // Never promote unrelated stale script data to a newer project revision.
+    if (!project || project.id !== projectId || project.revision !== priorRevision) return;
+    const patch = {
+      productionTimeline: receipt.timeline as unknown as JsonValue,
+      productionTimelineUpdatedAt: receipt.timelineUpdatedAt,
+    };
+    setProject({ ...project, revision: receipt.projectRevision, updatedAt: receipt.updatedAt,
+      sourcePayload: { ...project.sourcePayload, ...patch } });
+    setDraftPayload((payload) => ({ ...payload, ...patch }));
+  }
+
+  function advanceOwnDraftRevision(priorRevision: number, next: ShortDramaProject) {
+    setEdits((current) => {
+      if (!current || current.scope !== scope || current.draft.revision !== priorRevision
+        || !sameProjectValue(next.sourcePayload.productionTimeline, project?.sourcePayload.productionTimeline)) return current;
+      return { ...current, draft: { ...current.draft, revision: next.revision } };
+    });
+  }
 
   useEffect(() => {
     setStoredToken(state.auth.token || safeGetItem(STORAGE_KEYS.AUTH_TOKEN));
@@ -814,77 +863,92 @@ export function FilmStudioProjectWorkbench({
 
   const token = state.auth.token || storedToken;
 
-  const serverPayloadSignature = useMemo(
-    () => project ? JSON.stringify(project.sourcePayload) : "",
-    [project],
-  );
-  const draftPayloadSignature = useMemo(
-    () => JSON.stringify(draftPayload),
-    [draftPayload],
-  );
-  const dirty = Boolean(project) && serverPayloadSignature !== draftPayloadSignature;
+  const dirty = useMemo(() => !!project && !sameProjectValue(project.sourcePayload, draftPayload), [project, draftPayload]);
 
-  const loadProject = useCallback(async (signal?: AbortSignal) => {
+  const readProject = useCallback(async (signal: AbortSignal) => {
+    const response = await fetch(`/api/short-drama/projects/${encodeURIComponent(projectId)}`, {
+      headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal,
+    });
+    const payload = parseResponseText(await response.text());
+    signal.throwIfAborted();
+    if (response.status === 401 || response.status === 403) {
+      setRequiresLogin(true);
+      throw new Error("登录已失效，请保留本页草稿并重新登录。");
+    }
+    if (!response.ok) throw new Error(responseMessage(payload, "项目加载失败"));
+    const next = isRecord(payload) ? parseProject(payload.project) : null;
+    if (!next || next.id !== projectId) throw new Error("项目数据不完整或项目编号不符，请重新读取。");
+    const storageMode: "native" | "compat" | null = isRecord(payload) && (payload.storageMode === "native" || payload.storageMode === "compat")
+      ? payload.storageMode : null;
+    return { next, storageMode };
+  }, [projectId, token]);
+
+  const loadProject = useCallback(async (minimumRevision = 0) => {
     if (!token) return;
+    liveRead.current?.abort();
+    const controller = new AbortController();
+    liveRead.current = controller;
     setLoading(true);
     setLoadError("");
-    setSaveError("");
     try {
-      const response = await fetch(`/api/short-drama/projects/${encodeURIComponent(projectId)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-        signal,
-      });
-      const payload = parseResponseText(await response.text());
-      if (response.status === 401 || response.status === 403) {
-        setRequiresLogin(true);
-        setProject(null);
-        return;
-      }
-      if (!response.ok) {
-        throw new Error(responseMessage(payload, "项目加载失败"));
-      }
-      const nextProject = isRecord(payload) ? parseProject(payload.project) : null;
-      if (!nextProject) {
-        throw new Error("项目数据读取不完整，请刷新后重试。");
-      }
-      setProject(nextProject);
-      if (isRecord(payload) && (payload.storageMode === "native" || payload.storageMode === "compat")) {
-        setProjectStorageMode(payload.storageMode);
-      }
-      setDraftPayload({ ...nextProject.sourcePayload });
+      const { next, storageMode } = await readProject(controller.signal);
+      if (controller.signal.aborted) return;
+      if (next.revision < minimumRevision) throw new Error("读取到了旧版本，已保留本页内容。");
+      // Do not discard either editor until the new version has actually arrived.
+      hasProject.current = true;
+      setProject(next);
+      setProjectStorageMode(storageMode);
+      setDraftPayload({ ...next.sourcePayload });
       setSelectedEpisodeIndex(0);
+      setEdits(null);
+      setTimelineKey((value) => value + 1);
       setRequiresLogin(false);
+      setSaveMessage("");
+      setSaveError("");
+      setAiMessage("");
+      setAiError("");
     } catch (error: unknown) {
-      if (signal?.aborted) return;
-      setLoadError(error instanceof Error ? error.message : "项目加载失败");
+      if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : "项目加载失败");
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, [projectId, token]);
+  }, [readProject, token]);
 
   useEffect(() => {
     if (!authResolved) return;
     if (!token) {
       setLoading(false);
       setRequiresLogin(true);
-      setProject(null);
       return;
     }
-    const controller = new AbortController();
-    void loadProject(controller.signal);
-    return () => controller.abort();
+    // A same-account token renewal must not reload over unsaved edits.
+    if (!hasProject.current) void loadProject();
   }, [authResolved, loadProject, token]);
 
   useEffect(() => {
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!dirty) return;
+    if (!dirty && !hasTimelineDraft && !pendingGenerated && !writing) return;
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = "";
-    };
+    }
+    function protectProject(event: MouseEvent) {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!(link instanceof HTMLAnchorElement) || link.target === "_blank" || link.hasAttribute("download")) return;
+      if (link.pathname === location.pathname && link.origin === location.origin && link.search === location.search) return;
+      const items = [dirty && "剧本", hasTimelineDraft && "时间线和字幕", pendingGenerated && "已生成的剧本"].filter(Boolean);
+      if (writing || !window.confirm(items.join("、") + "尚未保存，确定离开项目吗？")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
     window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [dirty]);
+    document.addEventListener("click", protectProject, true);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      document.removeEventListener("click", protectProject, true);
+    };
+  }, [dirty, hasTimelineDraft, pendingGenerated, writing]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -953,10 +1017,11 @@ export function FilmStudioProjectWorkbench({
     scene: String(scenes.length),
     prop: String(props.length),
     storyboard: productionCounts.loaded ? `${productionCounts.shots} 镜头` : "待读取",
-    final: productionCounts.loaded ? `${productionCounts.completedVideos} 可预览` : "待读取",
+    final: timelineDraft ? "未保存" : productionCounts.loaded ? `${productionCounts.completedVideos} 条视频记录` : "待读取",
   };
 
   function changeStep(step: FilmStudioProjectStep) {
+    if (timelineSaving || activeStep === step) return;
     setActiveStep(step);
     const url = new URL(window.location.href);
     url.searchParams.set("step", step);
@@ -1005,7 +1070,7 @@ export function FilmStudioProjectWorkbench({
         status: "draft",
         confirmedAt: null,
       });
-      return { ...current, episodes: nextEpisodes };
+      return { ...current, episodeCount: nextEpisodes.length, episodes: nextEpisodes };
     });
     setSelectedEpisodeIndex(nextIndex);
   }
@@ -1028,7 +1093,7 @@ export function FilmStudioProjectWorkbench({
       const nextEpisodes = jsonRecordArray(current.episodes)
         .filter((_, episodeIndex) => episodeIndex !== index)
         .map((item, episodeIndex) => ({ ...item, episodeNumber: episodeIndex + 1 }));
-      return { ...current, episodes: nextEpisodes };
+      return { ...current, episodeCount: nextEpisodes.length, episodes: nextEpisodes };
     });
     setSelectedEpisodeIndex((current) => Math.max(0, Math.min(current, episodes.length - 2)));
   }
@@ -1084,7 +1149,8 @@ export function FilmStudioProjectWorkbench({
   }
 
   async function saveProject() {
-    if (!project || !token || !dirty) return;
+    if (!project || !token || !dirty || editingBlocked || requestLock.current) return;
+    requestLock.current = true;
     setSaving(true);
     setSaveMessage("");
     setSaveError("");
@@ -1107,26 +1173,37 @@ export function FilmStudioProjectWorkbench({
       }
       if (!response.ok) {
         const fallback = response.status === 409
-          ? "项目已被其他请求更新，请刷新后重新编辑。"
+          ? "项目版本已变化，请核对版本后再保存。"
           : "剧本保存失败";
         throw new Error(responseMessage(payload, fallback));
       }
       const nextProject = isRecord(payload) ? parseProject(payload.project) : null;
-      if (!nextProject) {
-        throw new Error("项目保存结果不完整，请刷新后重试。");
+      if (!matchesScriptReceipt(nextProject, projectId, project.revision, draftPayload)) {
+        throw new Error("回执与提交的剧本不一致，已保留本页修改。请核对版本。");
       }
       const nextStorageMode = isRecord(payload) && payload.storageMode === "compat"
         ? "compat"
         : "native";
+      advanceOwnDraftRevision(project.revision, nextProject);
       setProject(nextProject);
       setProjectStorageMode(nextStorageMode);
+      setLoadError("");
       setDraftPayload({ ...nextProject.sourcePayload });
       setSaveMessage(`项目已保存 · 版本 ${nextProject.revision}`);
     } catch (error: unknown) {
       setSaveError(error instanceof Error ? error.message : "剧本保存失败");
     } finally {
+      requestLock.current = false;
       setSaving(false);
     }
+  }
+
+  function completeGeneratedRequest(requestId: string) {
+    setPendingGenerated(null);
+    scriptOperationIdentityRef.current = clearConfirmedClientSubmissionIdentity(
+      scriptOperationIdentityRef.current, requestId,
+    );
+    clearGeneralScriptSubmission(scriptSubmissionKey, currentUserId, requestId);
   }
 
   async function persistGeneratedScript(candidate: {
@@ -1135,7 +1212,7 @@ export function FilmStudioProjectWorkbench({
     operation: "continue" | "rewrite";
     rewriteEpisodeNumbers: number[];
   }) {
-    if (!project || !token || !currentUserId) return;
+    if (!project || !token || !currentUserId || !alive.current) return;
     setAiBusy("saving");
     setAiError("");
     try {
@@ -1166,18 +1243,17 @@ export function FilmStudioProjectWorkbench({
         ));
       }
       const nextProject = isRecord(payload) ? parseProject(payload.project) : null;
-      if (!nextProject) throw new Error("项目保存结果不完整，已保留本次生成内容。");
+      if (!alive.current) return;
+      if (!matchesScriptReceipt(nextProject, projectId, project.revision, nextSourcePayload)) {
+        throw new Error("写回回执与生成稿不一致。已保留生成稿，请先核对版本。");
+      }
+      advanceOwnDraftRevision(project.revision, nextProject);
       setProject(nextProject);
       setDraftPayload({ ...nextProject.sourcePayload });
       setSelectedEpisodeIndex(candidate.operation === "continue"
         ? Math.max(0, candidate.result.episodes.length - continueCount)
         : Math.max(0, candidate.result.episodes.findIndex((episode) => episode.episodeNumber === candidate.rewriteEpisodeNumbers[0])));
-      setPendingGenerated(null);
-      scriptOperationIdentityRef.current = clearConfirmedClientSubmissionIdentity(
-        scriptOperationIdentityRef.current,
-        candidate.requestId,
-      );
-      clearGeneralScriptSubmission(scriptSubmissionKey, currentUserId, candidate.requestId);
+      completeGeneratedRequest(candidate.requestId);
       setAiMessage(candidate.operation === "continue"
         ? `已续写并保存到当前项目，共 ${candidate.result.episodes.length} 集；新增分集为草稿。`
         : `已改写第 ${candidate.rewriteEpisodeNumbers[0]}–${candidate.rewriteEpisodeNumbers.at(-1)} 集并保存；改写分集为草稿。`);
@@ -1190,6 +1266,7 @@ export function FilmStudioProjectWorkbench({
   }
 
   async function runScriptOperation(operation: "continue" | "rewrite") {
+    if (busy || requestLock.current) return;
     setAiMessage("");
     setAiError("");
     if (!project || !token || !currentUserId || !generalScriptResult) {
@@ -1292,20 +1369,16 @@ export function FilmStudioProjectWorkbench({
     );
     if (!approved) return;
 
-    const submissionIdentity = resolveClientSubmissionIdentity(
-      scriptOperationIdentityRef.current,
-      await buildClientRequestFingerprint(requestBody),
-      () => scriptClientRequestId(operation),
-    );
-    scriptOperationIdentityRef.current = submissionIdentity;
-    try {
-      saveGeneralScriptSubmission(scriptSubmissionKey, currentUserId, submissionIdentity);
-    } catch (cause) {
-      setAiError(cause instanceof Error ? cause.message : "无法保留本次请求编号，本次尚未提交。");
-      return;
-    }
+    requestLock.current = true;
     setAiBusy(operation);
     try {
+      const fingerprint = await buildClientRequestFingerprint(requestBody);
+      if (!alive.current) return;
+      const submissionIdentity = resolveClientSubmissionIdentity(
+        scriptOperationIdentityRef.current, fingerprint, () => scriptClientRequestId(operation),
+      );
+      scriptOperationIdentityRef.current = submissionIdentity;
+      saveGeneralScriptSubmission(scriptSubmissionKey, currentUserId, submissionIdentity);
       const response = await fetch("/api/short-drama/script", {
         method: "POST",
         credentials: "include",
@@ -1318,9 +1391,24 @@ export function FilmStudioProjectWorkbench({
       });
       const payload = parseResponseText(await response.text());
       if (!response.ok || !isRecord(payload) || payload.ok !== true) {
+        // Only the explicit uncharged terminal response retires this request.
+        // Unknown outcomes keep the original ID. Never issue another POST here.
+        if (response.status === 409 && isRecord(payload) && payload.ok === false
+          && payload.code === "GENERAL_SCRIPT_NEW_REQUEST_ID_REQUIRED") {
+          completeGeneratedRequest(submissionIdentity.requestId);
+          throw new Error("原请求已确认失败且未扣费。再次点击并确认后，将使用新的请求编号。");
+        }
         throw new Error(responseMessage(payload, operation === "continue" ? "续写失败" : "改写失败"));
       }
+      if (!alive.current) return;
       const generated = parseGeneralScriptResult(payload.result);
+      const expectedNumbers = operation === "continue"
+        ? [...existingNumbers, ...Array.from({ length: count }, (_, i) => maxEpisode + i + 1)]
+        : existingNumbers;
+      if (generated.operation !== operation || generated.profileId !== generalScriptResult.profileId
+          || !sameProjectValue(expectedNumbers, generated.episodes.map((episode) => episode.episodeNumber))) {
+        throw new Error("生成结果与本次剧本范围不符，未改动原稿。请核对任务记录。");
+      }
       const candidate = {
         requestId: submissionIdentity.requestId,
         result: generated,
@@ -1332,11 +1420,92 @@ export function FilmStudioProjectWorkbench({
     } catch (cause) {
       setAiError(cause instanceof Error ? cause.message : operation === "continue" ? "续写失败" : "改写失败");
       setAiBusy(null);
+    } finally {
+      requestLock.current = false;
+    }
+  }
+
+  async function retryGeneratedSave() {
+    if (busy || requestLock.current || !pendingGenerated || dirty) return;
+    requestLock.current = true;
+    try { await persistGeneratedScript(pendingGenerated); }
+    finally { requestLock.current = false; }
+  }
+
+  function downloadDraft() {
+    if (!project) return;
+    const content = pendingGenerated
+      ? mergeGeneratedScriptPayload({ current: project.sourcePayload, ...pendingGenerated })
+      : draftPayload;
+    downloadScriptText(content, project.title.slice(0, 70) + (pendingGenerated ? "-生成稿" : "-剧本草稿") + "-v" + project.revision);
+  }
+
+  function discardGenerated() {
+    if (!pendingGenerated || busy || !window.confirm("放弃已生成但尚未确认写入的内容？建议先下载生成稿。此操作不会撤销已产生的费用。")) return;
+    completeGeneratedRequest(pendingGenerated.requestId);
+    setAiError("");
+    setAiMessage("");
+    setSaveError("");
+  }
+
+  function applyReview(next: ShortDramaProject, payload: Record<string, JsonValue>, mode: "native" | "compat" | null) {
+    if (!project) return;
+    advanceOwnDraftRevision(project.revision, next);
+    setProject(next);
+    setProjectStorageMode(mode || projectStorageMode);
+    setDraftPayload(payload);
+    setSaveMessage(sameProjectValue(payload, next.sourcePayload)
+      ? "已核对项目版本 " + next.revision + "，剧本与项目一致。"
+      : "已合并到本页，尚未写入项目。");
+    setLoadError("");
+    setSaveError("");
+    setReview(null);
+  }
+
+  async function compareProject() {
+    if (!project || busy || requestLock.current || (!dirty && !pendingGenerated)) return;
+    requestLock.current = true;
+    setChecking(true);
+    const controller = new AbortController();
+    liveRead.current = controller;
+    try {
+      const { next, storageMode } = await readProject(controller.signal);
+      if (controller.signal.aborted) return;
+      if (next.revision < project.revision ||
+          (next.revision === project.revision && !sameProjectValue(next.sourcePayload, project.sourcePayload))) {
+        throw new Error("新版内容与版本号不匹配。已保留本页草稿，请稍后重新核对。");
+      }
+      const expected = pendingGenerated
+        ? mergeGeneratedScriptPayload({ current: project.sourcePayload, ...pendingGenerated })
+        : draftPayload;
+      if (matchesOutsideTimeline(next.sourcePayload, expected)) {
+        applyReview(next, next.sourcePayload, storageMode);
+        if (pendingGenerated) {
+          completeGeneratedRequest(pendingGenerated.requestId);
+          setAiError("");
+          setAiMessage("已核对，生成稿已写入项目。");
+        }
+      } else if (pendingGenerated) {
+        if (!matchesOutsideTimeline(next.sourcePayload, project.sourcePayload)) {
+          throw new Error("项目已发生变化。请先下载生成稿，再放弃本页生成稿并刷新核对。");
+        }
+        applyReview(next, next.sourcePayload, storageMode);
+        setAiError("项目里还没有本次生成稿，可以重试保存，无需再次生成。");
+      } else {
+        setReview({ project: next, storageMode, plan: planScriptRecovery(
+          project.sourcePayload, draftPayload, next.sourcePayload, productionCounts.shots > 0 || productionCounts.completedVideos > 0,
+        ) });
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setSaveError(error instanceof Error ? error.message : "版本核对失败，草稿仍保留。");
+    } finally {
+      requestLock.current = false;
+      if (!controller.signal.aborted) setChecking(false);
     }
   }
 
   function discardChanges() {
-    if (!project || !dirty) return;
+    if (!project || !dirty || editingBlocked || !window.confirm("放弃本页尚未保存的剧本修改？时间线和字幕不受影响。")) return;
     setDraftPayload({ ...project.sourcePayload });
     setSelectedEpisodeIndex(0);
     setSaveMessage("");
@@ -1344,8 +1513,9 @@ export function FilmStudioProjectWorkbench({
   }
 
   function refreshProject() {
-    if (dirty && !window.confirm("刷新会放弃尚未保存的剧本修改，是否继续？")) return;
-    void loadProject();
+    if (!project || editingBlocked || requestLock.current) return;
+    if ((dirty || timelineDraft) && !window.confirm("刷新成功后将放弃尚未保存的剧本、时间线和字幕修改，是否继续？")) return;
+    void loadProject(project.revision);
   }
 
   if (!authResolved || (loading && !project)) {
@@ -1386,7 +1556,7 @@ export function FilmStudioProjectWorkbench({
           <button
             className={styles.secondaryButton}
             type="button"
-            disabled={loading || saving}
+            disabled={editingBlocked}
             onClick={refreshProject}
           >
             <RefreshCw className={loading ? styles.spin : undefined} size={16} />
@@ -1395,20 +1565,20 @@ export function FilmStudioProjectWorkbench({
           <button
             className={styles.secondaryButton}
             type="button"
-            disabled={!dirty || saving}
+            disabled={!dirty || editingBlocked}
             onClick={discardChanges}
           >
             <RotateCcw size={16} />
-            放弃修改
+            {activeStep === "final" ? "放弃剧本修改" : "放弃修改"}
           </button>
           <button
             className={styles.primaryButton}
             type="button"
-            disabled={!dirty || saving}
+            disabled={!dirty || editingBlocked}
             onClick={() => void saveProject()}
           >
             {saving ? <LoaderCircle className={styles.spin} size={16} /> : <Save size={16} />}
-            {saving ? "保存中…" : "保存"}
+            {saving ? "保存中…" : activeStep === "final" ? "保存剧本" : "保存"}
           </button>
         </div>
       </header>
@@ -1452,20 +1622,36 @@ export function FilmStudioProjectWorkbench({
           })}
         </nav>
 
-        {(dirty || saveMessage || saveError || loadError) && (
+        {review && <FilmScriptRecoveryDialog plan={review.plan} prior={project.revision} revision={review.project.revision}
+          onCancel={() => setReview(null)} onDownload={downloadDraft}
+          onUse={(payload) => applyReview(review.project, payload, review.storageMode)} />}
+
+        {(dirty || saveMessage || saveError || loadError || pendingGenerated || aiBusy) && (
           <div
             className={styles.statusBar}
-            data-tone={saveError || loadError ? "danger" : dirty ? "warning" : "success"}
+            data-tone={saveError || loadError ? "danger" : dirty || pendingGenerated || aiBusy ? "warning" : "success"}
             role={saveError || loadError ? "alert" : "status"}
           >
             {saveError || loadError ? (
               <AlertTriangle size={17} />
-            ) : dirty ? (
+            ) : dirty || pendingGenerated || aiBusy ? (
               <Save size={17} />
             ) : (
               <CheckCircle2 size={17} />
             )}
-            <span>{saveError || loadError || (dirty ? "剧本有尚未保存的修改" : saveMessage)}</span>
+            <span>{saveError || loadError || (aiBusy ? (aiBusy === "saving" ? "正在写回生成稿…" : "正在生成剧本，请保留本页…")
+              : pendingGenerated ? "生成稿尚未确认写入，请先核对版本或下载保留。" : dirty ? "剧本有尚未保存的修改" : saveMessage)}</span>
+            {(dirty || pendingGenerated) && !aiBusy && (
+              <div className={styles.draftActions}>
+                <button type="button" onClick={() => {
+                  try { downloadDraft(); } catch (error) {
+                    setSaveError(error instanceof Error ? error.message : "下载失败，请复制全本。");
+                  }
+                }}>{pendingGenerated ? "下载生成稿" : "下载剧本草稿"}</button>
+                <button type="button" disabled={busy} onClick={() => void compareProject()}>{checking ? "正在核对…" : "核对版本"}</button>
+                {pendingGenerated && <button type="button" disabled={busy} onClick={discardGenerated}>放弃生成稿</button>}
+              </div>
+            )}
           </div>
         )}
 
@@ -1475,6 +1661,7 @@ export function FilmStudioProjectWorkbench({
               payload={draftPayload}
               selectedEpisodeIndex={selectedEpisodeIndex}
               saving={saving}
+              editingBlocked={editingBlocked}
               dirty={dirty}
               onSelectEpisode={setSelectedEpisodeIndex}
               onSummaryChange={updateSummary}
@@ -1503,7 +1690,7 @@ export function FilmStudioProjectWorkbench({
               onRewriteInstructionChange={setRewriteInstruction}
               onContinue={() => void runScriptOperation("continue")}
               onRewrite={() => void runScriptOperation("rewrite")}
-              onRetryAiSave={() => pendingGenerated && void persistGeneratedScript(pendingGenerated)}
+              onRetryAiSave={() => void retryGeneratedSave()}
               hasPendingAiSave={Boolean(pendingGenerated)}
             />
           )}
@@ -1554,7 +1741,15 @@ export function FilmStudioProjectWorkbench({
           {activeStep === "final" && (
             projectStorageMode === "native" ? (
               <FilmStudioProductionPanel
+                key={scope + "/" + timelineKey}
                 stage="final"
+                projectTitle={project.title}
+                projectRevision={project.revision}
+                projectSaving={editingBlocked}
+                timelineDraft={timelineDraft}
+                onTimelineChange={(draft) => setEdits(draft ? { scope, draft } : null)}
+                onTimelineSaving={setTimelineSaving}
+                onTimelineSaved={saveTimelineReceipt}
                 projectId={projectId}
                 token={token || ""}
                 onCountsChange={updateProductionCounts}

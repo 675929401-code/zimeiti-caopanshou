@@ -13,6 +13,7 @@ import { clearStoryboardWorkspaceRecovery, inspectStoryboardRecoveryEdits, prese
   storyboardRecoveryStorageKey, writeStoryboardRecovery } from "../src/lib/storyboard-workspace-recovery";
 
 import { planShot, runShotBatch } from "../src/lib/storyboard-smart-continuity";
+import { StoryboardVideoBatch } from "../src/lib/storyboard-video-batch";
 import { removeUnsubmittedRun } from "../src/lib/storyboard-unsaved-runs";
 import { resolveStoryboardInitialVideoModelId, resolveStoryboardVideoSelection } from "../src/lib/storyboard-video-model-selection";
 
@@ -58,7 +59,7 @@ function workspace(projectId = "") {
   const c: Record<string, any> = { Date, Math, Set, Map, URLSearchParams, Promise, JSON,
     userId: "reset-owner", token: "reset-secret", view: "workbench", requestedProjectId: projectId,
     lastRecoveryWriteRef: ref(""),
-    planShot, runShotBatch, removeUnsubmittedRun, imageModelsRef: ref([]), videoModelsRef: ref([]), STRICT_GPT_IMAGE_PUBLIC_ID: "fixture-image",
+    planShot, runShotBatch, StoryboardVideoBatch, removeUnsubmittedRun, imageModelsRef: ref([]), videoModelsRef: ref([]), STRICT_GPT_IMAGE_PUBLIC_ID: "fixture-image",
     WORKBENCH_RATIOS: ["16:9", "9:16", "1:1"], storyboardImageModelSelectionIssue: () => "",
     effectiveImageResolution: (model: unknown, res: string) => res || (model ? "1K" : ""),
     resolveStoryboardInitialVideoModelId, resolveStoryboardVideoSelection,
@@ -121,6 +122,51 @@ function assertBlank(c: Record<string, any>, old?: any) {
   StoryboardProjectDocument.parse(createStoryboardPersistenceSnapshot(c.run));
 }
 async function main() {
+  await check("slow automatic handoff never exposes a writable draft during import or remount", async () => {
+    const deadline = callback("useEffect", "setSlowImport(true)");
+    const autoStart = callback("useEffect", "void confirmAgentHandoff().finally");
+    const gate = callback("waitingForHandoff");
+    for (const scenario of ["slow-catalog", "slow-lookup", "normal", "failure", "history", "fresh"]) {
+      const c = workspace(), result = deferred<void>();
+      let starts = 0, expire = () => {};
+      Object.assign(c, {
+        autoHandoff: scenario !== "history", freshWorkspace: scenario === "fresh",
+        cloudReady: true, importReleased: false, slowImport: false, manualImportOnly: ref(false),
+        imageModelCatalogState: scenario === "slow-catalog" ? "loading" : "ready", videoModelCatalogState: "ready",
+        agentHandoff: { status: "ready", handoff: { handoff_id: "one" } },
+        setSlowImport: (v: boolean) => { c.slowImport = v; },
+        setImportReleased: (v: boolean) => { c.importReleased = v; },
+        confirmAgentHandoff: async () => {
+          starts++; c.agentImportBusyRef.current = true;
+          await result.promise;
+          if (scenario !== "failure") c.agentHandoff.status = "imported";
+          c.agentImportBusyRef.current = false;
+        },
+      });
+      c.window.setTimeout = (fn: () => void, ms: number) => { assert.equal(ms, 15000); expire = fn; return 1; };
+      const evaluate = (s: string) => vm.runInContext(transpile(s), c);
+      const wait = () => evaluate("(" + gate + ")");
+      const start = () => evaluate("(" + autoStart + ")()");
+      evaluate("(" + deadline + ")()");
+      start(); start();
+      if (scenario === "history" || scenario === "fresh") {
+        assert.equal(starts, 0); assert.equal(wait(), false); continue;
+      }
+      assert.equal(wait(), true);
+      if (scenario === "slow-catalog") {
+        expire(); assert.equal(wait(), false);
+        c.imageModelCatalogState = "ready"; start();
+        assert.equal(starts, 0, "late catalog overwrote editor");
+        continue;
+      }
+      if (scenario === "slow-lookup") { expire(); assert.equal(c.slowImport, true); assert.equal(wait(), true); }
+      assert.equal(starts, 1);
+      result.resolve(); await flush();
+      assert.equal(wait(), scenario !== "failure", "success must not mount temporary editor");
+      expire(); start(); assert.equal(starts, 1);
+      c.autoHandoff = false; assert.equal(wait(), false);
+    }
+  });
   await check("fresh cards select loaded models and inherit only compatible image ratios", () => {
     const c = workspace();
     c.imageModelsRef.current = [{ id: "fixture-image", aspectRatios: ["16:9", "1:1"] }];

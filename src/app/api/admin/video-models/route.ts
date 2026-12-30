@@ -392,28 +392,8 @@ export async function POST(req: NextRequest) {
       .maybeSingle();
     if (existingError) return NextResponse.json({ error: existingError.message }, { status: 500 });
 
-    if (!String(record.api_key || "").trim() && body.copy_api_key_from_model_id) {
-      const sourceId = String(body.copy_api_key_from_model_id || "").trim();
-      const sourceResult = await supabase
-        .from("video_models")
-        .select("api_endpoint,api_key")
-        .eq("id", sourceId)
-        .maybeSingle();
-      if (sourceResult.error || !sourceResult.data?.api_key) {
-        return NextResponse.json({ error: "复用渠道密钥失败", code: "VIDEO_CHANNEL_KEY_SOURCE_NOT_FOUND" }, { status: 400 });
-      }
-      let targetHost = "";
-      let sourceHost = "";
-      try {
-        targetHost = new URL(String(record.api_endpoint || "")).hostname.toLowerCase();
-        sourceHost = new URL(String(sourceResult.data.api_endpoint || "")).hostname.toLowerCase();
-      } catch {
-        return NextResponse.json({ error: "渠道地址无效", code: "VIDEO_CHANNEL_ENDPOINT_INVALID" }, { status: 400 });
-      }
-      if (!targetHost || targetHost !== sourceHost) {
-        return NextResponse.json({ error: "只允许在同一渠道站点内复用密钥", code: "VIDEO_CHANNEL_KEY_HOST_MISMATCH" }, { status: 400 });
-      }
-      record.api_key = sourceResult.data.api_key;
+    if (body.copy_api_key_from_model_id) {
+      return NextResponse.json({ error: "请为视频型号填写独立密钥", code: "VIDEO_KEY_ALREADY_BOUND" }, { status: 400 });
     }
 
     const pricingChanged = !existing

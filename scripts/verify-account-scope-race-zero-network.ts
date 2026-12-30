@@ -5,6 +5,8 @@ import vm from "node:vm";
 import ts from "typescript";
 import { createClientAccountScope, type ClientAccountScope } from "../src/lib/client-account-scope";
 import { featurePermissionForPath, hasFeaturePermission } from "../src/lib/member-permissions";
+import { supportsMemberFeaturePreview, getPrimaryNavigationItem } from "../src/lib/marketplace-navigation";
+import { requiresMainSiteSignIn } from "../src/lib/auth-route-boundary";
 
 // Execute the production components and their lexical callbacks. Transport is
 // deferred entirely in RAM, intentionally ignoring AbortSignal. No app server,
@@ -18,7 +20,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 const response = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
-const permission = (userId: string) => ({ userId, role: "admin", integrityValid: true, featureNavigationKeys: [] });
+const permission = (userId: string) => ({ userId, role: "admin", integrityValid: true, featureNavigationKeys: [], agentNavigationKeys: [] });
 async function tick() { for (let i = 0; i < 6; i++) await Promise.resolve(); }
 
 class Hooks {
@@ -81,7 +83,7 @@ function runtime(file: string, profile = false) {
       ts.forEachChild(node, visit);
     }
     visit(content);
-    const insertion = content.body.statements.find(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(item => item.name.getText(ast) === "tabs"))!.getStart(ast);
+    const insertion = content.body.statements.find(node => ts.isIfStatement(node) && node.expression.getText(ast) === "loading")!.getStart(ast);
     code = code.slice(0, insertion) + `globalThis.profileCallbacks = {${callbacks.join(",")},${recharge.join(",")}}; globalThis.profileValues={${values.join(",")}}; globalThis.profileSetters={${setters.join(",")}};\n` + code.slice(insertion);
     code += "\nglobalThis.ProfilePageContent=ProfilePageContent;";
   }
@@ -91,7 +93,8 @@ function runtime(file: string, profile = false) {
   const effects: string[] = [];
   const context: Record<string, any> = {
     exports: {}, createClientAccountScope, featurePermissionForPath, hasFeaturePermission,
-    AbortController, URLSearchParams, Map, Promise, FormData, Date, Event,
+    supportsMemberFeaturePreview, getPrimaryNavigationItem, requiresMainSiteSignIn,
+    AbortController, AbortSignal, URLSearchParams, Map, Promise, FormData, Date, Event,
     crypto: { randomUUID: () => "ram-request-id" },
     console: { error: () => effects.push("console-error") },
     createContext: () => ({ Provider: "PermissionProvider" }),
@@ -107,6 +110,7 @@ function runtime(file: string, profile = false) {
     useSearchParams: () => new URLSearchParams(), usePathname: () => context.pathname,
     setInterval: () => 1, clearInterval() {}, setTimeout: () => 1,
     alert: () => effects.push("alert"),
+    notifyPaymentCredited: () => effects.push("wallet-notification"),
     window: { dispatchEvent: () => effects.push("event"), setTimeout: () => 1, clearTimeout() {}, location: { origin: "https://ram.invalid" } },
     navigator: { clipboard: { writeText: async () => {} } },
     normalizeDisplayText: (value: unknown, fallback: string) => String(value || fallback),
@@ -187,6 +191,16 @@ async function profileLateRead(name: string, mode: "success" | "failure" | "401"
 }
 
 async function main() {
+  for (const broken of [{ agentNavigationKeys: undefined }, { featureNavigationKeys: null }, { featureNavigationKeys: [false] }]) {
+    const r = runtime(files[1]), hooks = new Hooks(); r.context.auth = auth();
+    r.render("MemberPermissionProvider", hooks, { children: "safe" });
+    const request = r.context.permissionValue.refresh();
+    r.calls[0].pending.resolve(response({ permission: { ...permission("owner-A"), ...broken } })); await request;
+    r.render("MemberPermissionProvider", hooks, { children: "safe" });
+    assert.equal(r.context.permissionValue.status, "error");
+    assert.equal(r.context.permissionValue.snapshot, null);
+  }
+  checks.push("permission-rejects-incomplete-navigation-without-render-crash");
   for (const mode of ["success", "failure", "401", "json-late"] as const) await permissionRace(mode);
   for (const change of ["logout", "token"] as const) for (const mode of ["success", "failure", "401"] as const) await permissionRace(mode, change);
   {
@@ -211,8 +225,13 @@ async function main() {
     r.context.auth = auth("owner-B", "ram-B"); r.context.permissionValue = { status: "ready", snapshot: permission("owner-A"), error: "" }; r.context.pathname = "/cover";
     const denied = r.render("MemberFeatureBoundary", new Hooks(), { children: "private-content" });
     assert.notEqual(denied.props.children, "private-content"); checks.push("boundary-checks-current-auth-owner");
-    for (const pathname of ["/commerce", "/youcai"]) { r.context.pathname = pathname; const gate = r.render("MemberFeatureBoundary", new Hooks(), { children: "private-content" }); assert.equal(gate.type, "FeatureComingSoonOverlay"); }
-    checks.push("commerce-youcai-gates-preserved");
+    for (const pathname of ["/commerce", "/youcai", "/storyboard-workbench", "/video"]) {
+      r.context.pathname = pathname;
+      const gate = r.render("MemberFeatureBoundary", new Hooks(), { children: "private-content" });
+      assert.equal(gate.props["data-testid"], "member-feature-owner-changed");
+      assert.notEqual(gate.props.children, "private-content");
+    }
+    checks.push("workspace-owner-mismatch-blocks-preview-children");
   }
   for (const name of ["loadData", "refreshAssets", "loadTransactions", "loadInvitationData", "loadUserNotifications"]) {
     for (const mode of ["success", "failure", "401"] as const) await profileLateRead(name, mode);
@@ -221,16 +240,18 @@ async function main() {
   {
     const r = profileRuntime();
     for (const field of ["setOldPassword", "setNewPassword", "setConfirmPassword", "setPhoneInput", "setEmailInput", "setEmailCode", "setCamiCode"]) r.context.profileSetters[field]("A-private-value");
-    for (const field of ["setUser", "setAssets", "setTxData"]) r.context.profileSetters[field]({ id: "A-private-value" });
-    for (const field of ["setTransactions", "setInviteRecords", "setUserNotifications"]) r.context.profileSetters[field]([{ id: "A-private-value" }]);
+    for (const field of ["setUser", "setAssets"]) r.context.profileSetters[field]({ id: "A-private-value" });
+    r.context.profileSetters.setTxData({ transactions: [{ id: "A-private-value" }] });
+    r.context.profileSetters.setRechargeType("cash");
+    for (const field of ["setInviteRecords", "setUserNotifications"]) r.context.profileSetters[field]([{ id: "A-private-value" }]);
     r.context.profileSetters.setInviteCodes([{ id: "A" }]);
     const next = r.rotate(); assert.notEqual(next.key, r.element.key);
     assert.ok(!["ram-A", "ram-B"].some(value => String(next.key).includes(value)));
     r.render("ProfilePageContent", new Hooks(), { scope: next.props.scope });
     for (const field of ["user", "assets", "txData"]) assert.equal(r.context.profileValues[field], null);
-    for (const field of ["transactions", "inviteCodes", "inviteRecords", "userNotifications"]) assert.equal(r.context.profileValues[field].length, 0);
+    for (const field of ["inviteCodes", "inviteRecords", "userNotifications"]) assert.equal(r.context.profileValues[field].length, 0);
     for (const field of ["oldPassword", "newPassword", "confirmPassword", "phoneInput", "emailInput", "emailCode", "camiCode"]) assert.equal(r.context.profileValues[field], "");
-    assert.equal(r.context.profileValues.rechargeOpen, false);
+    assert.equal(r.context.profileValues.rechargeType, null);
     checks.push("profile-key-remount-clears-all-private-state-and-forms");
     const transition = r.rotate(auth("owner-B", "ram-B", false));
     assert.equal(transition.props.scope, undefined); assert.equal(transition.props.role, "status");
@@ -268,6 +289,7 @@ async function main() {
     r.context.checkAuthResult = deferred<void>();
     const pending = r.context.profileCallbacks.handleCamiRedeem();
     r.calls[0].pending.resolve(response({ success: true })); await tick();
+    assert.ok(r.effects.includes("wallet-notification"));
     assert.ok(r.effects.includes("checkAuth")); r.rotate(); r.effects.length = 0;
     r.context.checkAuthResult.resolve(); await pending;
     assert.equal(r.effects.includes("fetchAgents"), false); checks.push("scope-rechecked-after-checkAuth-before-agent-sync");

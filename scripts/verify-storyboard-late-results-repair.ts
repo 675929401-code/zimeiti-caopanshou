@@ -1,9 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- The VM runs extracted production callbacks with explicit in-memory test doubles. */
 import assert from "node:assert/strict";
+import { storyboardClipTiming } from "../src/lib/storyboard-clip-timing";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
 import { STORYBOARD_WORKSPACE_HEADER, STORYBOARD_WORKSPACE_SURFACE } from "../src/lib/storyboard-workspace-access";
+import { confirmedVideoCharge, hasVideoAcceptance } from "../src/lib/storyboard-video-batch";
+import { storyboardVideoErrorMessage } from "../src/lib/storyboard-video-model-selection";
 import { videoChargeInMinorUnits } from "../src/lib/video-model-capabilities";
 import ts from "typescript";
 
@@ -76,7 +79,7 @@ function imageFixture() {
     previousImage: undefined, sourceStillCurrent: () => true, continuityPrompt: (snapshot: typeof requestSnapshot) => snapshot.prompt,
     scopeMountedRef: { current: true }, contextReadyRef: { current: true }, navigationRef: { current: false },
     imageDownloadOwnerRef: { current: "user-a\0token-a" }, imageSubmissionsRef: { current: new Set(["card-a"]) },
-    imageOperation, imageSubmissionOperationsRef: { current: new Map([["card-a", imageOperation]]) },
+    imageOperation, releaseImageDispatch: undefined, imageSubmissionOperationsRef: { current: new Map([["card-a", imageOperation]]) },
     originalBoardBlobsRef: { current: new Map() }, ephemeralImageUrlsRef: { current: new Set() },
     assertPlannedDirectorReferencesCurrent() {}, storyboardImageSubmissionInput: () => "same-input",
     patchCard(id: string, patch: Record<string, any>) {
@@ -146,11 +149,12 @@ function videoFixture() {
     submissionOwner: "user-a\0token-a", scopeMountedRef: { current: true }, contextReadyRef: { current: true }, navigationRef: { current: false },
     imageDownloadOwnerRef: { current: "user-a\0token-a" }, model: { id: "model-a", supportsRemoteCancel: false }, modelName: "Synthetic model", duration: 10,
     stableVideoClientRequestId: "video-request-a", preparedClientRequestId: "video-request-a", videoClientRequestFingerprint: "video-fingerprint-a",
-    storyboardAutomaticVideoProductionFingerprint: () => "video-content-a", videoOperation, submissionController,
+    storyboardAutomaticVideoProductionFingerprint: () => "video-content-a", videoOperation, submissionController, releaseVideoDispatch: undefined,
     submissionAspectRatio: "16:9", quotedPrice: 1, submissionVideoInputIdentity: JSON.stringify({ image: card.imageUrl }),
     submissionVideoInputs: { usesStoryboardImage: true, requestFields: { image_url: card.imageUrl } },
     resolveStoryboardAutomaticVideoInputs: (_model: unknown, shot: typeof card) => ({ identity: { image: shot.imageUrl } }),
     localVideoInternalIdsRef: { current: new Set() }, rememberVideoConfirmation() {}, cacheCompletedStoryboardVideo() {},
+    channelPausesRef: { current: new Map() }, updateVideoChannel() {}, confirmedVideoCharge, hasVideoAcceptance, storyboardVideoErrorMessage,
     videoSubmissionOperationsRef: { current: new Map([["card-a", videoOperation]]) }, videoSubmissionsRef: { current: new Set(["card-a"]) },
     videoSubmissionControllersRef: { current: new Map([["card-a", submissionController]]) },
     setRun: (value: any) => log.updates.push(value),
@@ -164,7 +168,7 @@ function videoFixture() {
     startPolling: async (...args: any[]) => { log.polls.push(args); return null; },
     submittedRunIdsRef: { current: new Set() }, batchAuthorization: undefined, assertBatchSnapshotCurrent() {}, assertPlannedDirectorReferencesCurrent() {},
     createStoryboardPersistenceSnapshot: (value: any) => value, batchCardInput: () => "input-a", submissionInput: "input-a",
-    submissionSettings: JSON.stringify([undefined, undefined, undefined, undefined, undefined]), submissionConsent: "null", tokenChargeConsentRef: { current: null },
+    submissionSettings: JSON.stringify([runRef.current.videoModelId, runRef.current.ratio, runRef.current.videoDuration, runRef.current.videoDurationMode, runRef.current.videoResolution, runRef.current.videoContract]), submissionConsent: "null", tokenChargeConsentRef: { current: null },
   };
   const patches = compile(`${declaration(videoCallback, "pendingVideoPatch")}\n${declaration(videoCallback, "videoSubmissionPatch")}\n({pendingVideoPatch,videoSubmissionPatch});`, context);
   Object.assign(context, patches, { writtenPatch: { ...patches.pendingVideoPatch, ...patches.videoSubmissionPatch } });
@@ -345,7 +349,7 @@ async function main() {
     const originalPrompt = "十秒导演原始时间线";
     const card = { id: "card-a", order: 1, videoStatus: "idle", videoPrompt: edited ? "用户手动改为五秒时间线" : originalPrompt,
       imageUrl: "https://synthetic.invalid/board.png", directorExecution: { sourceVideoPrompt: originalPrompt, targetDurationSeconds: 10 } };
-    const model = { id: "model-a", supportsPrompt: true };
+    const model = { id: "model-a", supportsPrompt: true, durationMode: "fixed", durationSeconds: 5, nativeDurations: [5] };
     const context = { userId: "user-a", token: "token-a", view: "workbench", runRef: { current: { id: "project-a", videoModelId: "model-a", ratio: "16:9", videoDuration: 5, cards: [card] } },
       imageDownloadOwnerRef: { current: "user-a\0token-a" }, scopeMountedRef: { current: true }, contextReadyRef: { current: true }, navigationRef: { current: false },
       initialReferenceBlockedRef: { current: new Set() }, boardExportLocksRef: { current: new Set() }, videoSubmissionsRef: { current: new Set() },
@@ -353,7 +357,7 @@ async function main() {
       resolveStoryboardAutomaticVideoInputs: () => ({ usesStoryboardImage: true, requiresStoryboardImage: true }),
       batchAuthorizationRef: { current: null }, videoModels: [model], verifyPlannedDirectorReferences: async () => () => {},
       needsStoryboardBoardExport: () => false, isActiveVideoStatus: () => false, hasValidatedImage: () => true, assertBatchAuthorization() {},
-      storyboardImageRatioIssue: () => "", effectiveImageRatio: () => "16:9", storyboardVideoModelSelectionIssue: () => "", effectiveVideoDuration: () => 5,
+      storyboardImageRatioIssue: () => "", effectiveImageRatio: () => "16:9", storyboardVideoModelSelectionIssue: () => "", storyboardClipTiming, effectiveVideoDuration: () => 5,
       compileStoryboardDirectorVideoPrompt: (prompt: string) => { compiledPrompts++; return prompt; }, submittedVideoPrompt: (prompt: string) => prompt,
       storyboardVideoPromptViolation: () => "SYNTHETIC_LATER_VALIDATION_REACHED", setNotice: (message: string) => notices.push(message),
       fetch: () => { fetches++; throw new Error("DIRECTOR_DURATION_FETCH_FORBIDDEN"); } };

@@ -81,11 +81,14 @@ assert.equal(buildPayload({ id: 'a' }, { config_revision: '9007199254740992' }, 
 const facetCtx = {
   agents, selectedDisplayCategory: 'display:visual', selectedCategoryId: null,
   categories: [{ id: 'raw-one', name: 'one' }],
-  displayCategory: agent => agent.id === 'c' ? 'display:visual' : 'display:other',
+  squareFilter: {key:'display:visual',label:'动态分组',ids:['c']},
 };
 facetCtx.useMemo = (compute) => compute();
 const filter = () => run('categoryAgentRows', facetCtx);
 assert.deepEqual(Array.from(filter(), agent => agent.id), ['c']);
+facetCtx.squareFilter = {key:'sq-custom',label:'自定义栏目',ids:['a','b']};
+facetCtx.selectedDisplayCategory = 'sq-custom';
+assert.deepEqual(Array.from(filter(),agent=>agent.id),['a','b']);
 facetCtx.selectedDisplayCategory = null;
 facetCtx.selectedCategoryId = 'raw-one';
 assert.deepEqual(Array.from(filter(), agent => agent.id), ['a', 'b', 'c']);

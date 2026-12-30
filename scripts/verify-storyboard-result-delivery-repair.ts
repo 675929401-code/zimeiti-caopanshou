@@ -97,7 +97,7 @@ async function main() {
   const deliveryOutputContract = compile(`(${contract});`, {
     outputPolicy: null, outputPixelSize: options.expectedPixelSize, resumeSnapshot: null, IMAGE_OUTPUT_POLICY_V1,
   });
-  const context = { deliveryOutputContract, legacyAcceptedAnnotation: false, candidates: [candidate], effectiveMode: "local", resumeSnapshot: null, AUTODL_H3_SELFHOST_PROVIDER: "selfhost",
+  const context = { historySurface: "cover", STORYBOARD_WORKSPACE_SURFACE: "storyboard-workbench", deliveryOutputContract, legacyAcceptedAnnotation: false, candidates: [candidate], effectiveMode: "local", resumeSnapshot: null, AUTODL_H3_SELFHOST_PROVIDER: "selfhost",
     providerMediaUrl: (url: string) => url, readPublicImageResult: async () => ({ buffer: background, contentType: "image/png", url: "https://fixture.invalid/image.png" }),
     AUTODL_H3_IMAGE_MAX_BYTES: 30_000_000, AUTODL_H3_IMAGE_RESULT_TIMEOUT_MS: 30_000, AUTODL_H3_IMAGE_CONTENT_TYPES: ["image/png"],
     validateUploadBuffer, ratio: "16:9", effectiveResolution: "2K", expectedImagePixelSize: () => "2048x1152",

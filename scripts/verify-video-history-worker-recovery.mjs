@@ -211,7 +211,60 @@ const supplementFailureWorker = load('src/lib/video-history-worker.ts', {
 await supplementFailureWorker.reconcileVideoHistoryBatch();
 assert.equal(primaryRefreshesAfterSupplementFailure, 1);
 
+function fixtureWorker(db, refresh) {
+  return load('src/lib/video-history-worker.ts', {
+    'server-only': {},
+    '@/storage/database/supabase-client': { getSupabaseAdminClient: () => db },
+    '@/lib/video-task-status': { refreshOwnedVideoTaskStatus: refresh },
+    '@/lib/video-submission-reconciliation': { reconcileStaleVideoSubmissionBatch: async () => ({}) },
+    '@/lib/durable-queue-loop': { DurableQueueLoop: class {} },
+  });
+}
+const stale = {...billingCandidate, id:'stale', task_id_external:'old-auth',
+  provider_last_polled_at:new Date(Date.now()-600_000).toISOString(), provider_poll_failures:51022, provider_status_message:'原任务状态查询权限异常'};
+const legacyRows = [...Array.from({length:64}, (_,i) => ({...billingCandidate,id:'skip-'+i,task_id_external:'h3q_'+i})),stale,billingCandidate];
+const fallbackReads = [];
+const fallbackWorker = fixtureWorker({
+  from(table) {
+    if (table === 'users') return workerDb.from(table);
+    const q = videoTaskQuery();
+    q.range = async (a,b) => ({data:legacyRows.slice(a,b+1)});
+    return q;
+  },
+}, async (_,p) => { fallbackReads.push(p.get('taskId')); return Response.json({status:'queued'}); });
+await fallbackWorker.reconcileVideoHistoryBatch();
+await fallbackWorker.reconcileVideoHistoryBatch();
+assert.deepEqual(fallbackReads, ['provider-billing'], 'legacy pagination must scan past H3, respect durable failure count and defer second tick');
+const saturated = [];
+const fullQueue = fixtureWorker({
+  ...workerDb,
+  async rpc(name, args) {
+    if (name === 'claim_video_history_poll_batch') return {data:Array.from({length:16},(_,i)=>({...claimedRows[0],task_id:'p'+i,provider_task_id:'p'+i}))};
+    return workerDb.rpc(name,args);
+  },
+}, async (_,p)=>{saturated.push(p.get('taskId')); return Response.json({status:'processing'});});
+await fullQueue.reconcileVideoHistoryBatch();
+assert.equal(new Set(saturated).size,17);
+assert.ok(saturated.includes('provider-billing'));
+let lostWrites = 0, duplicatePolls = 0, prematureReleases = 0;
+const delayFailure = fixtureWorker({
+  async rpc(name) {
+    if (name === 'claim_video_history_poll_batch') return {data:[claimedRows[0]]};
+    prematureReleases++; return {};
+  },
+  from(table) {
+    if (table === 'users') return workerDb.from(table);
+    const query = videoTaskQuery();
+    query.range = async () => ({data:[]});
+    query.update = () => {lostWrites++; throw new Error('write unavailable');};
+    return query;
+  },
+},async ()=>{duplicatePolls++; return Response.json({errorCode:'CHANNEL_AUTH_INVALID',providerPollFailures:51022},{status:500});});
+await delayFailure.reconcileVideoHistoryBatch();
+await delayFailure.reconcileVideoHistoryBatch();
+assert.deepEqual([duplicatePolls,prematureReleases,lostWrites],[1,0,2]);
 console.log(JSON.stringify({
+  legacyReads: fallbackReads.length, fullQueueWithBilling: saturated.length, prematureReleases,
   passed: true,
   unknownOwnersScanned: reconciled.scannedUserCount,
   unknownTasksExpiredWithoutReplay: reconciled.expiredCount,

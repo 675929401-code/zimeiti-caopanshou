@@ -956,6 +956,12 @@ async function handleModelExchange(req: NextRequest, actorId: string) {
   let rows: unknown[];
   try { rows = readModelExchangeManifest(body.manifest); }
   catch (error) { return NextResponse.json({ error: (error as Error).message }, { status: 400, headers: EXCHANGE_RESPONSE_HEADERS }); }
+  const videoKeys = exchangeRecord(body.videoKeys);
+  delete body.videoKeys;
+  // The idempotency receipt must detect a different key under a reused
+  // request ID. Never place the submitted plaintext in the request record.
+  if (Object.keys(videoKeys).length) body.videoCredentialDigest = createHash("sha256").update(JSON.stringify(videoKeys)).digest("hex");
+  else delete body.videoCredentialDigest;
   const request = action === "stage" ? modelPoolMutationRequest(req, body) : null;
   if (request) {
     const resumed = await resumeModelPoolMutationResponse(actorId, request);
@@ -986,7 +992,17 @@ async function handleModelExchange(req: NextRequest, actorId: string) {
       }
       if (seen.has(identity)) throw new Error("本批存在重复部署");
       seen.add(identity);
-      const newModel = prepareModelCreate(input.type, { ...fields, api_key: credential.apiKey });
+      let apiKey = credential.apiKey;
+      if (input.type === "video") {
+        const own = videoKeys[String(rowNo)];
+        if (typeof own !== "string" || own.length < 8 || own.length > 4096 || /\s|\p{Cc}|^(?:secret|env):\/\//iu.test(own)) {
+          preview.push({ ...short, status: "invalid", message: "请填写该视频型号的独立密钥后重新预检" });
+          continue;
+        }
+        apiKey = own;
+        signatures.push(createHash("sha256").update(own).digest("hex"));
+      }
+      const newModel = prepareModelCreate(input.type, { ...fields, api_key: apiKey });
       if (newModel instanceof NextResponse) {
         const err = await newModel.json();
         throw new Error(typeof err.error === "string" ? err.error : "模型配置校验失败");
@@ -1005,6 +1021,16 @@ async function handleModelExchange(req: NextRequest, actorId: string) {
     }
   }
 
+  const videoTargets = prepared.filter(item => item.type === "video")
+    .map(item => ({ id: "import-row-" + item.row, key: String(item.values.api_key) }));
+  if (videoTargets.length) {
+    const { assertDedicatedVideoCredentials, PlatformConfigurationError } = await import("@/lib/server/platform-configuration-admin");
+    try { await assertDedicatedVideoCredentials(videoTargets); }
+    catch (error) {
+      if (!(error instanceof PlatformConfigurationError) || error.code !== "VIDEO_KEY_ALREADY_BOUND") throw error;
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 409, headers: EXCHANGE_RESPONSE_HEADERS });
+    }
+  }
   // Bind the preview to the exact input and release. Credential hashes stay
   // server-side and contribute only to an opaque digest.
   const digest = createHash("sha256").update(JSON.stringify([current.release.id, current.release.snapshot_sha256, rows, signatures])).digest("hex");
@@ -1041,6 +1067,7 @@ export async function POST(req: NextRequest) {
     const { model_type, ...fields } = body;
 
     if (typeof fields.credential_source === "string" && fields.credential_source) {
+      if (model_type === "video") return NextResponse.json({ error: "请为视频型号填写独立密钥", code: "VIDEO_KEY_ALREADY_BOUND" }, { status: 400 });
       if (!isExchangeType(model_type) || fields.api_key) return NextResponse.json({ error: "复用渠道凭据时无需填写密钥" }, { status: 400 });
       try {
         const source = await readModelExchangeCredential(model_type, fields.credential_source);

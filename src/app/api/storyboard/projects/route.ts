@@ -1,5 +1,6 @@
+import { projectImageOutcomes } from "@/lib/server/storyboard-image-history-status";
 import { inferStoryboardNarration } from "@/lib/storyboard-single-frame-video-prompt";
-import { hasHistoryContent } from "@/lib/storyboard-history-export";
+import { hasHistoryContent, pairedPromptIds } from "@/lib/storyboard-history-export";
 import { isStoryboardOriginal } from "@/lib/server/storyboard-image-archive";
 import { resolveOwnedStoryboardImageUrl } from "@/lib/storyboard-image-read";
 import { resolveStoryboardChainSavedOriginal } from "@/lib/server/storyboard-chain-reference";
@@ -11,6 +12,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { StoryboardProjectDocument, StoryboardProjectId, deriveStoryboardSubmittedAt, sortStoryboardProjectsBySubmission } from "@/lib/storyboard-project-contract";
 import {
   collectStoryboardVideoTaskIds,
+  collectMissingStoryboardReceipts,
   findStoryboardVideoTask,
   normalizeStoryboardVideoTaskStatus,
   reconcileStoryboardProjectVideoTasks,
@@ -31,7 +33,7 @@ const MAX_BYTES = 2 * 1024 * 1024;
 const PROJECT_LIST_BATCH_SIZE = 100;
 const MAX_PROJECT_LIST_ROWS = 500;
 const VIDEO_TASK_BATCH_SIZE = 100;
-const VIDEO_TASK_FIELDS = "id,task_id_external,client_request_id,task_label,storage_url,video_url,storyboard_archive_expires_at,model_id,status,error_message,submission_error_code,billing_state,price_charged,provider_result_url,completed_at,source_expired_at,history_hidden_at";
+const VIDEO_TASK_FIELDS = "id,created_at,provider_poll_failures,task_id_external,client_request_id,task_label,batch_id,card_index,storage_url,video_url,storyboard_archive_expires_at,model_id,status,error_message,submission_error_code,billing_state,price_charged,provider_result_url,completed_at,source_expired_at,history_hidden_at";
 type Database = SupabaseClient;
 type Document = z.infer<typeof StoryboardProjectDocument>;
 type Asset = { id: string; storage_key: string; storage_provider: StorageProviderType };
@@ -177,8 +179,13 @@ async function stabilize(db: Database, owner: string, input: Document): Promise<
   return document;
 }
 
-async function loadOwnedVideoTasks(db: Database, owner: string, taskIds: readonly string[]) {
+async function loadOwnedVideoTasks(db: Database, owner: string, taskIds: readonly string[], receipts: readonly string[] = []) {
   const tasks: OwnedStoryboardVideoTask[] = [];
+  for (let offset = 0; offset < receipts.length; offset += VIDEO_TASK_BATCH_SIZE) {
+    const batch = receipts.slice(offset, offset + VIDEO_TASK_BATCH_SIZE);
+    const result = await db.from("video_tasks").select(VIDEO_TASK_FIELDS).eq("user_id", owner).in("client_request_id", batch);
+    if (!result.error) tasks.push(...(result.data || []) as OwnedStoryboardVideoTask[]);
+  }
   for (let offset = 0; offset < taskIds.length; offset += VIDEO_TASK_BATCH_SIZE) {
     const batch = taskIds.slice(offset, offset + VIDEO_TASK_BATCH_SIZE);
     const results = await Promise.allSettled([
@@ -299,12 +306,15 @@ async function hydrate(db: Database, owner: string, ownerRole: string, input: Do
   const imageRequestKeys = document.cards.filter(card => !verifiedChainOriginals.has(card.id) && !unavailableChainOriginals.has(card.id))
     .map(card => String(card.imageClientRequestId || "").trim()).filter(Boolean);
   let legacyImageAccess: Promise<boolean> | undefined;
-  for (let offset = 0; offset < imageRequestKeys.length; offset += 100) {
-    const attempts = await db.from("image_generation_requests").select("record_id,client_idempotency_key,client_trace_id,request_surface:request_snapshot->>surface,delivery_asset_id,response")
-      .eq("user_id", owner).eq("state", "completed").eq("delivery_state", "delivered")
-      .in("client_idempotency_key", imageRequestKeys.slice(offset, offset + 100));
+  for (let offset = 0; offset < imageRequestKeys.length; offset += 32) {
+    const attempts = await db.from("image_generation_requests").select("record_id,client_idempotency_key,client_trace_id,request_surface:request_snapshot->>surface,delivery_asset_id,response,state,delivery_state,payload_fingerprint")
+      .eq("user_id", owner)
+      .in("client_idempotency_key", imageRequestKeys.slice(offset, offset + 32));
     if (attempts.error) continue; // Unknown read failures must not erase media.
+    if (attempts.data) await projectImageOutcomes(db, owner, document.id, document.cards,
+      imageRequestKeys.slice(offset, offset + 32), attempts.data);
     for (const row of attempts.data || []) {
+      if (row.state !== "completed" || row.delivery_state !== "delivered") continue;
       const matchingCards = document.cards.filter(card => storyboardImageReceiptMatchesCard(card, row));
       if (matchingCards.length !== 1) continue;
       const [card] = matchingCards;
@@ -375,9 +385,10 @@ async function hydrate(db: Database, owner: string, ownerRole: string, input: Do
     }
   }
   const taskIds = collectStoryboardVideoTaskIds([document]);
-  if (taskIds.length) {
+  const receipts = collectMissingStoryboardReceipts([document]);
+  if (taskIds.length || receipts.length) {
     // Resolve the exact owned task, including older projects outside recent-history pagination.
-    const tasks = await loadOwnedVideoTasks(db, owner, taskIds);
+    const tasks = await loadOwnedVideoTasks(db, owner, taskIds, receipts);
     document = reconcileStoryboardProjectVideoTasks(document, tasks);
     const playableCards = document.cards.map(async (card) => {
       if (!card.videoTaskId) return;
@@ -418,6 +429,7 @@ async function hydrate(db: Database, owner: string, ownerRole: string, input: Do
 }
 
 function summaryWithDocument(row: Record<string, unknown>, hydrated?: HydratedDocument) {
+  const pairedIds = pairedPromptIds(hydrated?.document.cards || []);
   const createdAt = String(row.created_at || row.updated_at || "");
   const updatedAt = String(row.updated_at || row.created_at || "");
   return {
@@ -436,13 +448,20 @@ function summaryWithDocument(row: Record<string, unknown>, hydrated?: HydratedDo
           id: card.id,
           order: card.order,
           hasContent: hasHistoryContent(card),
+          samePromptCardId: pairedIds.get(card.id),
           narration: String(card.narration || "").trim() || inferStoryboardNarration(String(card.label || "")),
           hasImagePrompt: Boolean(String(card.imagePrompt || "").trim()),
           hasVideoPrompt: Boolean(String(card.videoPrompt || "").trim()),
           imageRecoveryReady: card.imageRecoveryReady === true,
           imageRecordId: typeof card.imageRecordId === "string" ? card.imageRecordId : undefined,
           imageRetryBlocked: card.imageRetryBlocked === true,
+          imageWaitStopped: typeof card.imageWaitStopped === "boolean" ? card.imageWaitStopped : undefined,
+          imageBillingState: typeof card.imageBillingState === "string" ? card.imageBillingState : undefined,
+          imagePriceCharged: typeof card.imagePriceCharged === "number" && card.imagePriceCharged >= 0 ? card.imagePriceCharged : undefined,
           imageStatus: card.imageStatus,
+          imageSubmittedAt: card.imageSubmittedAt,
+          imageError: String(card.imageError || ""),
+          videoStartedAt: card.videoStartedAt,
           imageMediaState: card.imageMediaState,
           imageAssetId: typeof card.imageAssetId === "string" ? card.imageAssetId : undefined,
           videoExpiresAt: hydrated.videoDeadlines.get(card.id),
@@ -454,6 +473,10 @@ function summaryWithDocument(row: Record<string, unknown>, hydrated?: HydratedDo
           videoError: String(card.videoError || ""),
           videoStatusDetail: String(card.videoStatusDetail || ""),
           videoRetryable: card.videoRetryable === true,
+          videoMonitoringPaused: card.videoMonitoringPaused === true,
+          videoSameRequestKeyRequired: card.videoSameRequestKeyRequired === true,
+          videoPriceCharged: typeof card.videoPriceCharged === "number" && card.videoPriceCharged >= 0 ? card.videoPriceCharged : undefined,
+          videoBillingState: typeof card.videoBillingState === "string" ? card.videoBillingState : undefined,
         }))
         .map((card) => hydrated.playbackUnavailableCardIds.has(card.id)
           ? { ...card, videoTaskId: "", videoUrl: "", videoThumbnailUrl: "" }
@@ -484,7 +507,7 @@ async function listOwnedProjectRows(db: Database, ownerId: string) {
     rows.push(...batch);
     if (!hasMore) {
       const taskIds = collectStoryboardVideoTaskIds(rows.map((row) => row.document), { onlyActive: true });
-      const tasks = await loadOwnedVideoTasks(db, ownerId, taskIds);
+      const tasks = await loadOwnedVideoTasks(db, ownerId, taskIds, collectMissingStoryboardReceipts(rows.map(row => row.document)));
       rows = rows.map((row): Record<string, unknown> => ({
         ...row,
         document: reconcileStoryboardProjectVideoTasks(row.document, tasks),
@@ -514,6 +537,7 @@ export async function GET(request: Request) {
         if (result.error) throw result.error;
         if (!result.data) return json({ code: "PROJECT_NOT_FOUND", error: "任务不存在或无权访问" }, 404);
         const hydrated = await hydrate(db, user.id, user.role, result.data.document as Document);
+        if (url.searchParams.get("summary") === "1") return json({ project: summaryWithDocument(result.data, hydrated) });
         return json({ project: { ...summary(result.data), document: hydrated.document } });
       }
       const offset = z.coerce.number().int().nonnegative().max(100000).parse(url.searchParams.get("offset") || 0);

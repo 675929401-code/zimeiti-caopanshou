@@ -1,5 +1,6 @@
 "use client";
 
+import { observeWorkspaceUpdates } from "@/lib/workspace-updates";
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CircleUserRound } from "lucide-react";
@@ -55,6 +56,7 @@ function PublishingFrame(props: Frame) {
   const [retry, setRetry] = useState(0);
   useEffect(() => observeWorkspaceMenu({
     surface: "rail",
+    watch: read => observeWorkspaceUpdates("menu", read),
     credential: () => localStorage.getItem("auth_token"),
     reset: () => setMenu(undefined),
     publish: data => {

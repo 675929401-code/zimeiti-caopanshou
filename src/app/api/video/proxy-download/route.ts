@@ -17,6 +17,7 @@ import { resolveProviderSecret } from "@/lib/provider-secret";
 import { isAutodlComfyuiHostedProtocol } from "@/lib/video-autodl-comfyui-workflow";
 import { markVideoUpstreamSourceExpired } from "@/lib/video-source-expiry";
 import { resolveVideoStreamContentType } from "@/lib/video-stream-prefix";
+import { ARCHIVE_BYTES_HEADER, downloadIdentity, resumeRequest, verifiedTail } from "@/lib/storyboard-download-range";
 import { isStoryboardArchiveExpired, isStoryboardVideoTask, usableStoryboardArchive } from "@/lib/storyboard-video-archive-policy";
 import { isOwnedVideoPageTask } from "@/lib/server/video-workspace-source";
 import { STORYBOARD_WORKSPACE_SURFACE } from "@/lib/storyboard-workspace-access";
@@ -72,6 +73,7 @@ export async function GET(request: NextRequest) {
   // 如果没有 url，尝试通过 taskId 从数据库查找
   let effectiveUrl: string | null = null;
   let selectedFromStorage = false;
+  let ownedArchive = false;
   let trustedPersistentStorageHostname = "";
   let trustedProviderResultHostname = "";
   let taskInternalId = "";
@@ -157,6 +159,7 @@ export async function GET(request: NextRequest) {
           if (isPersistentVideoUri(storageUrl)) {
             effectiveUrl = await resolvePersistentVideoUri(storageUrl);
             selectedFromStorage = true;
+            ownedArchive = storyboardOnly && usableStoryboardArchive(task);
             trustedPersistentStorageHostname = new URL(effectiveUrl).hostname;
           } else if (storageUrl.startsWith("/api/video/storage/")) {
             // Server-local video files are no longer a delivery source. Old
@@ -381,24 +384,38 @@ export async function GET(request: NextRequest) {
         "Accept": "video/*,*/*;q=0.8",
         "User-Agent": "Mozilla/5.0 (compatible; CanvasVideoProxy/1.0)",
       };
+      const resume = ownedArchive ? resumeRequest(request.headers) : null;
+      if (ownedArchive) quickHeaders["Accept-Encoding"] = "identity";
+      if (resume) {
+        quickHeaders.Range = `bytes=${resume.start}-`;
+        quickHeaders["If-Range"] = resume.tag;
+      }
       const { response: cdnResponse, finalUrl } = await safeMediaFetch(effectiveUrl, {
         headers: quickHeaders,
         authorization: providerAuthorization,
-        timeoutMs: 30_000,
+        timeoutMs: ownedArchive ? 150_000 : 30_000,
         trustedHostnames: trustedMediaHostnames,
       });
 
-      if (cdnResponse.ok) {
+      const tail = resume && verifiedTail(cdnResponse, resume.start, resume.tag);
+      if ((resume && !tail) || (!resume && cdnResponse.status === 206)) {
+        await cdnResponse.body?.cancel().catch(() => undefined);
+        return NextResponse.json({ error: "视频版本或下载范围已变化，请重新下载这一段" }, { status: 409 });
+      }
+      if (cdnResponse.status === 200 || tail) {
+        const identity = ownedArchive && downloadIdentity(cdnResponse.headers);
         const declaredType = cdnResponse.headers.get("content-type") || "";
         if (!isUpstreamErrorDocument(declaredType)) {
           const { body, contentType } = await resolveVideoStreamContentType({ response: cdnResponse, sourceUrl: finalUrl || effectiveUrl });
           if (body && contentType) {
             return new NextResponse(body, {
-              status: 200,
+              status: tail ? 206 : 200,
               headers: {
                 "Content-Type": contentType,
                 "Content-Disposition": videoDownloadDisposition(name, contentType),
-                "Cache-Control": "private, max-age=300",
+                "Cache-Control": ownedArchive ? "private, no-store" : "private, max-age=300",
+                ...(identity ? { ETag: identity.tag, "Accept-Ranges": "bytes", "Content-Length": String(identity.length), [ARCHIVE_BYTES_HEADER]: String(identity.length) } : {}),
+                ...(tail ? { "Content-Range": cdnResponse.headers.get("content-range")! } : {}),
                 "Referrer-Policy": "no-referrer",
               },
             });

@@ -1,5 +1,6 @@
 "use client";
 
+import { notifyWorkspaceUpdate } from "@/lib/workspace-updates";
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import type { CoverStyleDraftInput, CoverWorkflowDraftInput } from "@/lib/server/cover-style-config";
@@ -118,6 +119,7 @@ export function CoverStylesAdminTab({ token, canEdit, unlocked, onDirtyChange }:
       if (access !== accessSequence.current) return;
       if (!response.ok || !data?.ok) { if (data?.outcome === "unknown" || !data || response.status >= 500) setUncertain(true); throw new Error(data?.error || "保存结果待核对，请先读取最新状态，不要重复提交"); }
       const workflowAction = String(payload.action).startsWith("workflow-");
+      if (!workflowAction && payload.action !== "draft") notifyWorkspaceUpdate("cover-styles");
       setCatalog(workflowAction ? { ...data, selected: catalog.selected }
         : { ...data, workflow: catalog.workflow, ...(!data.selected ? { selected: catalog.selected } : {}) });
       if (workflowAction) { setWorkflowDraft(workflowEditor(data)); setWorkflowDirty(false); }

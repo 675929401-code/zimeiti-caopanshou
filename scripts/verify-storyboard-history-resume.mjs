@@ -48,6 +48,7 @@ function effectContaining(marker) {
 }
 
 const helperNames = [
+  'pendingShotImageNotice', 'clearResolvedShotNotice',
   'isWorkbenchRatio',
   'storyboardImageFingerprintPayload',
   'isStoryboardImageRequestSnapshot',
@@ -212,6 +213,7 @@ async function runMonitorCase(status) {
     storageReady: true,
     run: runRef.current,
     runRef,
+    setNotice(update) { if (typeof update === 'function') update(''); },
     imageStatusChecksRef: { current: new Map() },
     imageSubmissionsRef: { current: new Set() },
     imageInspectionVersionsRef: { current: new Map() },

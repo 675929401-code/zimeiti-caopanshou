@@ -1,3 +1,4 @@
+import { squareCardName } from "./square-agent-catalog";
 import { BIP_CATEGORY, BIP_CATEGORY_LABEL, displayCategory, TASK_CATEGORIES, taskCategory } from "./business-ip/catalog";
 
 export interface SearchableAdminAgent {
@@ -26,6 +27,7 @@ export function filterAdminAgents<T extends SearchableAdminAgent>(
   agents: readonly T[],
   query: string,
   models: readonly AdminAgentSearchModel[] = [],
+  squareLabels?: ReadonlyMap<string,string>,
 ): T[] {
   const terms = normalizeAdminAgentSearchQuery(query).split(/\s+/u).filter(Boolean);
   if (terms.length === 0) return [...agents];
@@ -38,7 +40,8 @@ export function filterAdminAgents<T extends SearchableAdminAgent>(
       : TASK_CATEGORIES.find((category) => category.key === categoryKey)?.label;
     const values: Array<string | null | undefined> = [
       agent.id, agent.name, agent.description, agent.category, agent.source,
-      taskCategory(agent), categoryKey, categoryLabel,
+      squareCardName(agent.id,agent.name), squareCardName(agent.id,agent.name).replace(/\s/g,""),
+      ...(squareLabels ? [squareLabels.get(agent.id)] : [taskCategory(agent), categoryKey, categoryLabel]),
     ];
     // A locked view must not reveal protected model metadata through matches.
     if (agent.configuration_access === "visible") {

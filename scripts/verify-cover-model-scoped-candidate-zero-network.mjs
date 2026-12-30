@@ -10,6 +10,11 @@ import ts from 'typescript';
 // are fixtures or fail closed; this is not PostgreSQL CAS/publication proof.
 const sourceFiles = new Set([
   'src/lib/platform-configuration-contract.ts',
+  'src/lib/workspace-surface-contract.ts',
+  'src/lib/model-retirement.ts',
+  'src/lib/model-activation-gate.ts',
+  'src/lib/text-model-eligibility.ts',
+  'src/lib/text-model-pricing.ts',
   'src/lib/server/platform-configuration-admin.ts',
   'src/lib/server/platform-configuration-compatibility.ts',
   'src/lib/server/platform-configuration-pending-credentials.ts',
@@ -120,6 +125,7 @@ function load(relative) {
   const localRequire = name => {
     if (name === 'node:crypto') return { createHash, randomUUID };
     if (name === '@/storage/database/supabase-client') return { getSupabaseAdminClient: () => db };
+    if (name === '@/lib/server/admin-governance-authority') return { appendAdminGovernanceAudit: forbidden('governance write') };
     if (name === '@/lib/provider-secret') return { resolveProviderSecret: forbidden('provider secret') };
     if (name === '@/lib/llm-model-validation-gate') return { LlmModelValidationError: class extends Error {}, llmModelValidationConfigurationHash: forbidden('LLM validation') };
     if (name === '@/lib/server/llm-vision-validation') return Object.fromEntries(['assertFreshVisionEvidence', 'visionCandidateBinding', 'visionCapabilityTransitions', 'visionConfigurationHash'].map(key => [key, forbidden(key)]));
@@ -463,24 +469,26 @@ await check('video keeps its explicit operation marker, exact published base, un
   assert.equal(byId(out.release.snapshot, 'video-other').credentialRef, byId(before, 'video-other').credentialRef);
   reset({ noCurrent: true }); await rejectCode(() => stage(input), 'MODEL_POOL_CURRENT_RELEASE_REQUIRED'); assert.equal(stages().length, 0);
 });
-await check('text upsert retains existing live overlay without expanding release membership', async () => {
+await check('text upsert keeps the published base without importing unrelated physical drift', async () => {
   const before = reset(), input = imageRequest({ id: llmId, values: { name: 'Text edit' } });
   input.table = 'llm_models'; input.requestPayload.modelType = 'text';
   const out = await stage(input), unrelated = byId(out.release.snapshot, 'image-other');
-  assert.equal(unrelated.endpoint, state.physical.cover_models[1].api_endpoint); assert.equal(unrelated.pricing.cost, 4);
-  assert.equal(unrelated.configuration.userAccess, 'live-access'); assert.equal(unrelated.credentialRef, byId(before, 'image-other').credentialRef);
+  assertOnlyTarget(before, out.release.snapshot, "llm:" + llmId);
+  assert.deepEqual(clone(unrelated), clone(byId(before, 'image-other')));
   assert.equal(unrelated.sortOrder, 7); assert.equal(out.release.snapshot.models.length, before.models.length);
   assert.equal(stages()[0].input.p_validation_result.operation, undefined);
   reset({ noCurrent: true }); await stage(input); assert.equal(stages().length, 1);
 });
-await check('catalog and order consumers keep existing live overlay and release-owned membership and order semantics', async () => {
+await check('catalog changes keep the published base, order changes retain the live overlay', async () => {
   for (const mode of ['catalog', 'order']) {
     const before = reset();
     const out = mode === 'catalog'
       ? await compatibility.stageLegacyModelPoolCatalogState({ actorId: actor, table: 'cover_models', id: 'image-edit', catalogState: 'retired', changeNote: 'catalog fixture' })
       : await compatibility.stageLegacyModelPoolOrder({ actorId: actor, table: 'cover_models', orders: [{ id: 'image-edit', sortOrder: 20 }], changeNote: 'order fixture' });
     const other = byId(out.release.snapshot, 'image-other');
-    assert.equal(other.endpoint, state.physical.cover_models[1].api_endpoint); assert.equal(other.credentialRef, byId(before, 'image-other').credentialRef);
+    if (mode === 'catalog') assert.deepEqual(clone(other), clone(byId(before, 'image-other')));
+    else assert.equal(other.endpoint, state.physical.cover_models[1].api_endpoint);
+    assert.equal(other.credentialRef, byId(before, 'image-other').credentialRef);
     assert.equal(other.catalogState, 'enabled'); assert.equal(other.sortOrder, 7); assert.equal(out.release.snapshot.models.length, before.models.length);
     assert.equal(byId(out.release.snapshot, 'image-edit')[mode === 'catalog' ? 'catalogState' : 'sortOrder'], mode === 'catalog' ? 'retired' : 20);
   }

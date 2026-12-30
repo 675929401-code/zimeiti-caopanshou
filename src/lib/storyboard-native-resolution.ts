@@ -7,9 +7,25 @@ type Model = { model_name?: unknown; provider?: unknown; api_protocol_config?: u
 
 export function storyboardNativeSize(model: Model, resolution: string, aspect: string): string | undefined {
   const config = model.api_protocol_config as Record<string, unknown> | null;
-  if (aspect !== "16:9" || model.provider !== "openai_compat" || model.model_name !== "gpt-image-2.6-sunburst"
+  if (aspect !== "16:9" || model.provider !== "openai_compat"
     || config?.provider_contract !== SECURE_SKILL_GPT25_SYNC_V2_CONTRACT || config.protocol !== "images_generations"
-    || config.provider_channel !== "secure-skill:44" || config.output_pixel_size_by_resolution != null) return;
+    || config.output_pixel_size_by_resolution != null) return;
+  // G76 2.5 has two matching UHD receipts. Do not infer other tiers from 2.6.
+  if (model.model_name === "gpt-image-2.5-sunburst") {
+    const group = config.provider_group_id;
+    if ((group === "76" || group === 76) && config.submit_path === "/v1/images/generations"
+      && (config.provider_channel == null || config.provider_channel === "secure-skill:76")
+      && resolution === "4K") return LANDSCAPE["4K"];
+    return;
+  }
+  if (model.model_name !== "gpt-image-2.6-sunburst") return;
+  // The active G76 record retained the original G44 channel label. A later
+  // move to an unverified group must not inherit a target from that label.
+  const group = config.provider_group_id;
+  const original = (group == null || group === "44" || group === 44) && config.provider_channel === "secure-skill:44";
+  const current = (group === "76" || group === 76) && config.submit_path === "/v1/images/generations"
+    && (config.provider_channel == null || config.provider_channel === "secure-skill:44" || config.provider_channel === "secure-skill:76");
+  if (!original && !current) return;
   if (Object.hasOwn(LANDSCAPE, resolution)) return LANDSCAPE[resolution as keyof typeof LANDSCAPE];
 }
 

@@ -1,4 +1,7 @@
 "use client";
+
+import { observeModelDirectory, observeWorkspaceUpdates } from "@/lib/workspace-updates";
+import { orderVideoOffers } from "@/lib/video-offer-order";
 import { parseVideoImport } from "@/lib/video-smart-import";
 import { ModelEmpty, ModelFavoriteFilter, ModelSearch, ModelStar, useModelFavorites } from "@/components/model-favorites";
 import { usePathname } from "next/navigation";
@@ -8,10 +11,12 @@ import { resolveAiVideoInputAspectRatio } from "@/lib/ai-video-page-capabilities
 import { readVideoDurationBehavior, type VideoDurationBehavior } from "@/lib/video-duration-behavior";
 import { VideoDurationBehaviorNotice } from "@/components/video-duration-behavior-notice";
 import { VideoModelCapabilityPhrases } from "@/components/video-model-capability-phrases";
-import { videoTaskPercent, videoProgressLabel, videoProgressStatus, videoSubmissionConfirmationSignal } from '@/lib/video-task-progress';
+import { videoTaskPercent, videoProgressLabel, videoProgressStatus, videoSubmissionConfirmationSignal, videoWaitNotice } from '@/lib/video-task-progress';
 import { getVideoMediaUnavailable, videoCompletedDeliveryPatch } from "@/lib/video-media-availability";
 
 import { requiresVideoTaskTracking } from "@/lib/video-task-checkpoint";
+import { useVideoStop } from "./use-video-stop";
+import { openVideoReadWindow, pausedVideoWatch, VIDEO_BACKGROUND_READ_MS, VIDEO_FAST_WAIT_MS } from "@/lib/video-watch-window";
 import { clearRetiredPageDrafts } from "@/lib/retired-page-drafts";
 import { VideoHistoryPanel, type VideoHistoryItem } from "@/components/video-history-panel";
 import { VideoTaskReceipt } from "@/components/video-task-receipt";
@@ -56,7 +61,10 @@ import {
   resolveVideoDuration,
   resolveVideoResolution,
   videoChargeInMinorUnits,
+  videoTokenRateLabel,
+  videoSupportedDurationLabel,
 } from "@/lib/video-model-capabilities";
+import { catalogSearchKey, missingVideoMaterials, videoCatalogIssue, videoChannelLabel, videoPickerDurations, videoPickerSeconds } from "@/lib/video-page-catalog";
 import { extractPromptDurationSeconds } from "@/lib/video-prompt-timing";
 import {
   restoreVideoGenerateAudio,
@@ -402,6 +410,8 @@ interface TaskCard {
   followsSourceDuration?: boolean;
   status: "idle" | "pending" | "queued" | "processing" | "generating" | "finalizing" | "completed" | "failed" | "cancelled";
   processingStage?: string;
+  waitStopped?: boolean;
+  manualStatusRead?: boolean;
   clientRequestId?: string; // 所有付费视频通道的幂等键；网络/5xx 重试必须复用
   clientRequestFingerprint?: string;
   taskId: string;
@@ -573,6 +583,7 @@ function isActiveVideoTaskStatus(status: TaskCard["status"]) {
 }
 
 type VideoPageModel = VideoModel & {
+  variablePerUseDuration?: boolean;
   durationBehavior?: VideoDurationBehavior;
   explicitlyFree?: boolean;
   available: boolean;
@@ -595,6 +606,7 @@ function normalizePublicVideoModel(value: unknown): VideoPageModel | null {
   if (!id) return null;
   const name = String(record.displayName || record.name || "视频模型").trim();
   const durationSource = { ...record, ...capabilities };
+  const issue = videoCatalogIssue(capabilities);
   const durationCapabilities = getVideoDurationCapabilities(durationSource);
   const resolutionCapabilities = getVideoResolutionCapabilities(record);
   const defaultResolution = getAiVideoPageDefaultResolution(record);
@@ -602,7 +614,7 @@ function normalizePublicVideoModel(value: unknown): VideoPageModel | null {
     id,
     name,
     displayName: name,
-    variantLabel: String(record.variantLabel || ""),
+    variantLabel: videoChannelLabel(record.variantLabel),
     avatarUrl: String(record.avatarUrl || ""),
     provider: String(record.provider || ""),
     protocolType: String(record.protocolType || ""),
@@ -613,6 +625,7 @@ function normalizePublicVideoModel(value: unknown): VideoPageModel | null {
     maxDuration: durationCapabilities.maxDuration,
     durationMode: durationCapabilities.mode,
     nativeDurations: durationCapabilities.nativeDurations,
+    variablePerUseDuration: capabilities.variablePerUseDuration === true,
     durationBehavior: readVideoDurationBehavior(capabilities.durationBehavior),
     durationStep: Number(capabilities.durationStep) || 0.5,
     supportsImageInput: Boolean(capabilities.supportsImageInput ?? record.supportsImageInput),
@@ -645,7 +658,7 @@ function normalizePublicVideoModel(value: unknown): VideoPageModel | null {
     minReferenceAudios: Math.max(0, Number(capabilities.minReferenceAudios) || 0),
     billingUnit: getVideoBillingUnit(record),
     explicitlyFree: capabilities.explicitlyFree === true,
-    tokenPricing: readVideoTokenPublicPricing(record.tokenPricing),
+    tokenPricing: readVideoTokenPublicPricing(record.tokenPricing ?? capabilities.tokenPricing),
     workspaceSurfaces: Array.isArray(capabilities.workspaceSurfaces)
       ? capabilities.workspaceSurfaces.map(String)
       : ["ai-video"],
@@ -659,8 +672,8 @@ function normalizePublicVideoModel(value: unknown): VideoPageModel | null {
     compatibilityCode: publicVideoModelCompatibilityCode(capabilities.compatibilityCode),
     available: capabilities.available !== false,
     priceReady: capabilities.priceReady !== false,
-    generationReady: capabilities.generationReady !== false,
-    readinessMessage: String(capabilities.readinessMessage || ""),
+    generationReady: !issue,
+    readinessMessage: issue || String(capabilities.readinessMessage || ""),
     availabilityMessage: String(capabilities.availabilityMessage || ""),
     isActive: true,
     sortOrder: 0,
@@ -676,7 +689,7 @@ function videoListRateLabel(model: VideoPageModel, requested?: string): string {
   const quote = resolveVideoCharge(model, requested, 1);
   const tier = quote.resolution && !model.name.toLowerCase().includes(quote.resolution.toLowerCase())
     ? quote.resolution.toUpperCase() + " · " : "";
-  if (quote.billingUnit === "token") return tier + "按 Token 计费";
+  if (quote.billingUnit === "token") return tier + videoTokenRateLabel(model, quote.resolution || "720p").split(" · ")[0];
   if (!Number.isFinite(quote.publicPrice) || quote.publicPrice <= 0) return "价格待确认";
   return tier + "¥" + rateFormatter.format(quote.publicPrice)
     + (quote.billingUnit === "output_second" ? "/秒" : "/次");
@@ -738,6 +751,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
   const [cashRechargeOpen, setCashRechargeOpen] = useState(false);
   const [aspectRatio, setAspectRatio] = useState<ReturnType<typeof getAiVideoPageAspectRatios>[number]>(AI_VIDEO_PAGE_ASPECT_RATIOS[0]);
   const [duration, setDuration] = useState(8);
+  const [preferredDuration, setPreferredDuration] = useState<number | null>(null);
   const [resolution, setResolution] = useState("");
   const [referenceUploadSession] = useState(createVideoReferenceUploadSession);
   const initialBatchSeed = useId().replace(/[^a-zA-Z0-9_-]/g, "") || "initial";
@@ -871,14 +885,52 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
   const videoInputPreview = (url: string | undefined) => parseGeneratedImageReferenceUri(url) ? generatedPreviews[url!] || undefined : url;
   const [showHistory, setShowHistory] = useState(false);
   const [modelListOpen, setModelListOpen] = useState(false);
-  const videoStars = useModelFavorites("video", identity.userId, models);
+  const selectableModels = useMemo(() => models.filter(model => model.available && model.generationReady), [models]);
+  const otherModels = useMemo(() => models.filter(model => !model.available || !model.generationReady), [models]);
+  const videoStars = useModelFavorites("video", identity.userId, selectableModels);
+  const [catalogStatusOpen, setCatalogStatusOpen] = useState(false);
+  const [lengthFilter, setLengthFilter] = useState(0);
+  const catalogDurations = useMemo(() => Array.from(new Set(selectableModels.flatMap(videoPickerDurations))).sort((a, b) => a - b), [selectableModels]);
   const [modelSearch, setModelSearch] = useState("");
-  const matchModel = modelSearch.trim().toLocaleLowerCase();
-  const visibleModels = useMemo(() => models.filter(model => (!videoStars.filter || videoStars.filter.has(model.id))
-    && (!matchModel || [model.name, model.displayName, videoModelInputLabel(model), ...(model.resolutionOptions ?? [])]
-      .join(" ").toLocaleLowerCase().includes(matchModel))), [models, videoStars.filter, matchModel]);
+  // A link from the storyboard may reveal an option in this account's catalog.
+  // No automatic selection, import, draft update or generation.
+  const [locatedId, setLocatedId] = useState("");
+  useEffect(() => {
+    if (!mainVideoWorkspace) return;
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("locateModel");
+    if (!id || !/^pm_[A-Za-z0-9_-]{1,96}$/u.test(id)
+      || url.searchParams.has("retryTask") || url.searchParams.has("storyboardHandoff")) return;
+    setLocatedId(id);
+    setModelListOpen(true);
+  }, [mainVideoWorkspace]);
+  const locatedModel = locatedId ? models.find(model => model.id === locatedId) : undefined;
+  const dismissLocation = useCallback(() => {
+    if (!locatedId) return;
+    setLocatedId("");
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("locateModel") === locatedId) {
+      url.searchParams.delete("locateModel");
+      window.history.replaceState(window.history.state, "", url.href);
+    }
+  }, [locatedId]);
+  const matchModel = catalogSearchKey(modelSearch);
+  const matchingOtherModels = useMemo(() => otherModels.filter(model => !matchModel ||
+    catalogSearchKey([model.name, model.variantLabel, videoModelInputLabel(model), ...(model.resolutionOptions ?? [])].join(" ")).includes(matchModel)),
+    [otherModels, matchModel]);
+  const visibleModels = useMemo(() => locatedModel?.generationReady ? [locatedModel] : selectableModels.filter(model =>
+    (!videoStars.filter || videoStars.filter.has(model.id))
+    && (!lengthFilter || videoPickerDurations(model).includes(lengthFilter))
+    && (!matchModel || catalogSearchKey([model.name, model.variantLabel, videoModelInputLabel(model), videoModelInputHint(model),
+      ...(model.resolutionOptions ?? [])].join(" ")).includes(matchModel))),
+    [selectableModels, videoStars.filter, matchModel, locatedModel, lengthFilter]);
+  const showingOtherModels = matchingOtherModels.length > 0 &&
+    (catalogStatusOpen || !selectableModels.length || (!!matchModel && !visibleModels.length && !lengthFilter));
   const resetModelFilter = () => {
+    dismissLocation();
     setModelSearch("");
+    setLengthFilter(0);
+    setCatalogStatusOpen(false);
     videoStars.setOnly(false);
     requestAnimationFrame(revealActiveModel);
   };
@@ -925,7 +977,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
   }, [handleHistoryRecoveryToggle]);
   const nextLocalId = useRef(Math.max(4, ...tasks.map(task => task.localId + 1)));
   const sseRefs = useRef<Map<string, { abortController: AbortController }>>(new Map());
-  const reconnectRef = useRef(0); // SSE 重连计数器
+  const stop = useVideoStop(identity.userId);
   /* ── Track cancelled task IDs to stop polling immediately ── */
   const cancelledRef = useRef<Set<number>>(new Set());
   // 上游明确要求重试时，每张卡片最多自动补偿一次；避免瞬时故障让用户手动逐个重提。
@@ -1005,7 +1057,8 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
 
   /* ── Real-time elapsed timer — 每秒刷新等待时间显示 ── */
   const [nowTick, setNowTick] = useState(0);
-  const hasActiveTask = tasks.some((task) => isActiveVideoTaskStatus(task.status));
+  const hasActiveTask = tasks.some((task) => isActiveVideoTaskStatus(task.status) && !task.waitStopped
+    && (!task.submittedAt || nowTick - task.submittedAt < VIDEO_FAST_WAIT_MS));
   useEffect(() => {
     if (!hasActiveTask) return;
     setNowTick(Date.now());
@@ -1122,6 +1175,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
       if (adoptSource && storyboardSource && originModel && originRatio && originResolution) {
         prevModelIdRef.current = originModel.id;
         setSelectedModelId(originModel.id);
+        setPreferredDuration(storyboardSource.duration);
         setDuration(storyboardSource.duration);
         setAspectRatio(originRatio);
         setResolution(originResolution.resolution);
@@ -1311,52 +1365,57 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
   const [playingTaskId, setPlayingTaskId] = useState<string | null>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void fetch("/api/settings/video-page", { cache: "no-store", signal: controller.signal })
-      .then(response => response.ok ? response.json() : null)
-      .then(data => { if (data && !controller.signal.aborted) setPageConfig(readVideoPageAppearance(data.config)); })
-      .catch(() => {});
-    return () => controller.abort();
+    let pending: AbortController | undefined;
+    let tag = "";
+    const read = async () => {
+      pending?.abort();
+      const owner = new AbortController();
+      pending = owner;
+      try {
+        const response = await fetch("/api/settings/video-page", {
+          cache: "no-store", signal: AbortSignal.any([owner.signal, AbortSignal.timeout(10_000)]),
+          headers: tag ? { "If-None-Match": tag } : {},
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!owner.signal.aborted && data?.config) {
+          setPageConfig(readVideoPageAppearance(data.config));
+          tag = response.headers.get("etag") ?? "";
+        }
+      } catch { /* Keep the last confirmed appearance through a transient failure. */ }
+    };
+    const stop = observeWorkspaceUpdates("video-appearance", () => void read());
+    void read();
+    return () => { stop(); pending?.abort(); };
   }, []);
 
   /* ── Load the catalog without refreshing the workspace or discarding its draft ── */
   useEffect(() => {
-    const controller = new AbortController();
-    let active = true;
-    const timeout = window.setTimeout(() => controller.abort(), 12_000);
     setModelsLoading(true);
     setModelsLoadError("");
-    fetch("/api/video/models?surface=video-page", { signal: controller.signal, cache: "no-store",
-      ...(auth?.token ? { headers: { Authorization: `Bearer ${auth.token}` } } : {}) })
-      .then((response) => {
-        if (!response.ok) throw new Error("视频模型目录暂时无法读取");
-        return response.json();
-      })
-      .then((data) => {
-        if (!active) return;
-        if (!Array.isArray(data?.models)) throw new Error("视频模型目录响应无效");
-        const rawModels: unknown[] = data.models;
-        const list = rawModels
-          .map(normalizePublicVideoModel)
+    return observeModelDirectory({
+      topic: "video", url: "/api/video/models?surface=video-page", token: auth?.token,
+      apply(data, initial) {
+        const rawModels = data.models;
+        const offers = rawModels.map(normalizePublicVideoModel)
           .filter((model): model is VideoPageModel => Boolean(model));
+        const list = data.workspaceOrdered === true ? offers : orderVideoOffers(offers);
         if (rawModels.length && !list.length) throw new Error("视频模型目录响应无效");
         setModels(list);
-        setSelectedModelId((currentId) => reconcileVideoModelSelection(currentId, list));
-      })
-      .catch(() => {
-        if (!active) return;
-        setModels([]);
-        setModelsLoadError("视频模型目录加载失败，当前编辑内容已保留。");
-      })
-      .finally(() => {
-        window.clearTimeout(timeout);
-        if (active) setModelsLoading(false);
-      });
-    return () => {
-      active = false;
-      window.clearTimeout(timeout);
-      controller.abort();
-    };
+        if (initial) setCatalogStatusOpen(false);
+        setLengthFilter(seconds => seconds && list.some(model => model.generationReady && videoPickerDurations(model).includes(seconds)) ? seconds : 0);
+        setSelectedModelId(currentId => reconcileVideoModelSelection(currentId, list));
+        setModelsLoading(false);
+        setModelsLoadError("");
+      },
+      fail(status, initial) {
+        if (initial || status === 401 || status === 403) setModels([]);
+        const reason = status === 401 ? "登录已过期，请重新登录。" : status === 403 ? "当前账号无视频模型访问权限。"
+          : status === 408 ? "视频模型目录读取超时。" : "视频模型目录加载失败。";
+        setModelsLoadError(reason + "当前编辑内容已保留。");
+        setModelsLoading(false);
+      },
+    });
   }, [modelsReadAttempt, auth?.token]);
 
   useEffect(() => {
@@ -1438,6 +1497,9 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
             supportsRemoteCancel: model?.supportsRemoteCancel === true,
             taskLabel: String(row.taskLabel || ""),
             submittedAt: Number.isFinite(createdAt) ? createdAt : undefined,
+            waitStopped: pausedVideoWatch(identity.userId, taskId),
+            processingStage: typeof row.processingStage === "string" ? row.processingStage : undefined,
+            billingState: typeof row.billingState === "string" ? row.billingState : undefined,
             progress: providerProgress ?? undefined,
             statusDetail: savedStatus === "completed" ? "正在核对原成片" : String(row.providerStatusMessage || "") || undefined,
             lastSyncedAt: Number.isFinite(providerLastPolledAt) ? providerLastPolledAt : undefined,
@@ -1471,7 +1533,11 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
               modelId: server.modelId, status: restored?.status || "finalizing", errorMessage: "" };
           });
           const knownTaskIds = new Set(reconciled.flatMap(task => [task.taskId, task.businessTaskId]).filter(Boolean));
-          const missing = recovered.filter(task => !knownTaskIds.has(task.taskId));
+          const missing = recovered.filter(task => {
+            if (knownTaskIds.has(task.taskId)) return false;
+            knownTaskIds.add(task.taskId);
+            return true;
+          });
           if (!missing.length) return reconciled;
           const tracked = reconciled.filter(task => Boolean(task.taskId));
           const editors = reconciled.filter(task => !task.taskId);
@@ -1550,9 +1616,24 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
       setHistoryNextOffset(cursor);
       setHistory(previous => offset ? Array.from(new Map([...previous, ...collected].map(item => [item.id, item])).values()) : collected);
       setTasks((current) => current.map((task) => {
-        const saved = collected.find((entry) => entry.taskIdExternal === task.taskId || entry.id === task.taskId);
+        // Prefer our durable ID. Never join two providers by a recycled external ID.
+        const saved = collected.find(entry => entry.id === (task.businessTaskId || task.taskId))
+          ?? (!task.businessTaskId ? collected.find(entry => entry.taskIdExternal === task.taskId
+            && entry.modelId === task.modelId && !!entry.clientRequestId && entry.clientRequestId === task.clientRequestId) : undefined);
         if (!task.taskId || !saved) return task;
         const modelId = saved.publicModelId || task.modelId;
+        if (isActiveVideoTaskStatus(task.status) && (!saved.clientRequestId || !task.clientRequestId || saved.clientRequestId === task.clientRequestId)) {
+          const receipt = { modelId, modelName: saved.modelName, supportsRemoteCancel: saved.supportsRemoteCancel,
+            waitStopped: false, billingState: saved.billingState, priceCharged: saved.priceCharged };
+          if (saved.status === "completed") {
+            return { ...task, ...receipt, ...videoCompletedDeliveryPatch(saved) };
+          }
+          if (saved.status === "failed" || saved.status === "cancelled") {
+            return { ...task, ...receipt, status: saved.status, progress: undefined, processingStage: undefined,
+              errorMessage: saved.errorMessage || (saved.status === "failed" ? "视频生成失败" : "已取消"),
+              clientRequestId: "", clientRequestFingerprint: "" };
+          }
+        }
         if (task.modelId === modelId && task.modelName === saved.modelName && task.supportsRemoteCancel === saved.supportsRemoteCancel) return task;
         return { ...task, modelId, modelName: saved.modelName, supportsRemoteCancel: saved.supportsRemoteCancel };
       }));
@@ -1607,10 +1688,14 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
       seed: snapshot?.seed ?? undefined,
       generateAudio: restoreVideoGenerateAudio(snapshot?.generateAudio),
       ...(snapshot ? { requestSnapshot: snapshot } : {}) };
+    prevModelIdRef.current = model?.id || null;
+    setPreferredDuration(model?.requiresSourceVideo ? null : card.durationSeconds);
     setSelectedModelId(model?.id || '');
     setTasks(previous => previous.some(hasExistingVideoWork) ? [...previous, card] : [card]);
-    if (card.durationSeconds) setDuration(card.durationSeconds);
-    if (card.resolution) setResolution(card.resolution);
+    if (model) {
+      setDuration(videoPickerSeconds(model, card.durationSeconds ?? getVideoDurationCapabilities(model).defaultDuration));
+      setResolution(resolveVideoResolution(model, card.resolution || getAiVideoPageDefaultResolution(model)).resolution);
+    }
     const ratio = getAiVideoPageAspectRatios(model?.aspectRatios).find(item => item.value === card.aspectRatio);
     if (ratio) setAspectRatio(ratio);
     closeUnifiedHistory();
@@ -1716,6 +1801,18 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
 
   // Submitted jobs remain in history; entering this editor always starts blank.
 
+  const interruptVideoWatch = (id: string) => {
+    clearTimeout(reconnectTimersRef.current.get(id));
+    reconnectTimersRef.current.delete(id);
+    sseRefs.current.get(id)?.abortController.abort();
+    sseRefs.current.delete(id);
+  };
+
+  // An old identity must not own the next user's timers or status reads.
+  useEffect(() => () => {
+    for (const id of sseRefs.current.keys()) interruptVideoWatch(id);
+  }, [auth?.token]);
+
   /* ── SSE 实时状态推送 ── */
   // 独立媒体 worker 轮询上游并写入账号任务；SSE 只推送持久化快照。
   // 浏览器断线、刷新或多标签页都不会重复提交，也不会放大供应商请求。
@@ -1723,7 +1820,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
   useEffect(() => {
     const currentTasks = tasksRef.current;
     const activeTasks = currentTasks.filter(
-      (t) => isActiveVideoTaskStatus(t.status) && t.taskId
+      (t) => auth?.token && isActiveVideoTaskStatus(t.status) && t.taskId && (!t.waitStopped || t.manualStatusRead)
     );
 
     // 为新增的活跃任务建立 SSE 连接
@@ -1733,158 +1830,176 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
 
       // 用 fetch + ReadableStream 替代 EventSource，token 走 Header（安全）
       const ac = new AbortController();
+      const fastUntil = (task.submittedAt || Date.now()) + VIDEO_FAST_WAIT_MS;
+      let manualRead = Boolean(task.manualStatusRead);
       let sseRetryCount = 0;
-      const SSE_MAX_RETRY = 10;
+      const SSE_MAX_RETRY = 4;
       const fetchSSE = async () => {
-        if (sseRetryCount >= SSE_MAX_RETRY) {
-          setTasks((prev) => prev.map((t) => t.taskId === task.taskId ? {
+        if (ac.signal.aborted) return;
+        const slow = Date.now() >= fastUntil;
+        if (!slow && !manualRead && sseRetryCount >= SSE_MAX_RETRY) {
+          setTasks((prev) => prev.map((t) => t.taskId === task.taskId && isActiveVideoTaskStatus(t.status) ? {
             ...t,
             statusDetail: "实时连接暂时中断，后台仍在跟踪原任务；不会重复提交或重复计费",
           } : t));
           sseRetryCount = 0;
           reconnectTimersRef.current.set(task.taskId!, setTimeout(() => {
             reconnectTimersRef.current.delete(task.taskId!);
-            if (sseRefs.current.has(task.taskId!)) void fetchSSE();
+            if (sseRefs.current.get(task.taskId!)?.abortController === ac) void fetchSSE();
           }, 15_000));
           return;
         }
-        sseRetryCount++;
-        const sseParams = new URLSearchParams({
-          taskId: task.taskId!,
-          modelId: task.modelId || "",
-          surface: "video-page",
-        });
-
-        try {
-          const resp = await fetch(`/api/video/stream?${sseParams.toString()}`, {
-            headers: { Authorization: `Bearer ${auth?.token || ""}` },
-            signal: ac.signal,
+        if (!slow && !manualRead) {
+          sseRetryCount++;
+          const stream = openVideoReadWindow(ac.signal, fastUntil);
+          const sseParams = new URLSearchParams({
+            taskId: task.taskId!,
+            modelId: task.modelId || "",
+            surface: "video-page",
           });
-          if (!resp.ok || !resp.body) throw new Error(`SSE ${resp.status}`);
 
-          const reader = resp.body.getReader();
-          const decoder = new SseEventStreamDecoder();
-          let receivedTerminal = false; // 是否收到终态事件（completed/failed/cancelled）
-          sseRetryCount = 0; // 连接成功后重置重试计数
+          try {
+            const resp = await fetch(`/api/video/stream?${sseParams.toString()}`, {
+              headers: { Authorization: `Bearer ${auth?.token || ""}` },
+              signal: stream.signal, cache: "no-store",
+            });
+            if (!resp.ok || !resp.body) throw new Error(`SSE ${resp.status}`);
 
-          while (true) {
-            const { done, value } = await reader.read();
-            const events = done ? decoder.finish() : decoder.push(value);
-            for (const event of events) {
-              const data = JSON.parse(event.data);
-              if (data.taskId && data.taskId !== task.taskId) continue;
+            const reader = resp.body.getReader();
+            const decoder = new SseEventStreamDecoder();
+            let receivedTerminal = false; // 是否收到终态事件（completed/failed/cancelled）
 
-              switch (event.event) {
-                case "heartbeat": break; // 心跳，无需处理
-                case "progress":
-                  setTasks((prev) => prev.map((t) =>
-                    t.taskId === data.taskId ? {
-                      ...t,
-                      status: videoProgressStatus(data),
-                      processingStage: typeof data.processingStage === 'string' ? data.processingStage : undefined,
-                      progress: videoTaskPercent(videoProgressStatus(data), data.progress) ?? undefined,
-                      statusDetail: String(data.message || data.errorMessage || "") || t.statusDetail,
-                      lastSyncedAt: Number.isFinite(Date.parse(String(data.lastSyncedAt || "")))
-                        ? Date.parse(String(data.lastSyncedAt)) : t.lastSyncedAt,
-                      providerPollFailures: Math.max(0, Number(data.providerPollFailures) || 0),
-                    } : t
-                  ));
-                  break;
-                case "completed":
-                  receivedTerminal = true;
-                  setTasks((prev) => prev.map((t) =>
-                    t.taskId === data.taskId ? { ...t, ...videoCompletedDeliveryPatch(data) } : t
-                  ));
-                  refreshHistoryFirstPage();
-                  if (data.cashBalance !== undefined) setCashBalance(data.cashBalance);
-                  syncTaskToConversation(undefined, data.taskId, "", videoCompletedDeliveryPatch(data));
-                  sseRefs.current.delete(task.taskId!);
-                  break;
-                case "failed":
-                  receivedTerminal = true;
-                  {
-                    const errorMessage = data.errorMessage || data.message || "生成失败";
+            while (true) {
+              const { done, value } = await reader.read();
+              if (stream.signal.aborted) break;
+              const events = done ? decoder.finish() : decoder.push(value);
+              for (const event of events) {
+                const data = JSON.parse(event.data);
+                if (ac.signal.aborted || receivedTerminal) return;
+                if (event.event !== "heartbeat" && data.taskId !== task.taskId) continue;
+                stream.received();
+                if (event.event === "progress") sseRetryCount = 0;
+
+                switch (event.event) {
+                  case "heartbeat": break; // 心跳，无需处理
+                  case "progress":
                     setTasks((prev) => prev.map((t) =>
-                      t.taskId === data.taskId ? { ...t, status: "failed", errorMessage, clientRequestId: "", clientRequestFingerprint: "" } : t
+                      t.taskId === data.taskId && !t.waitStopped && isActiveVideoTaskStatus(t.status) ? {
+                        ...t,
+                        billingState: data.billingState || t.billingState,
+                        status: videoProgressStatus(data),
+                        processingStage: typeof data.processingStage === 'string' ? data.processingStage : undefined,
+                        progress: videoTaskPercent(videoProgressStatus(data), data.progress) ?? undefined,
+                        statusDetail: String(data.message || data.errorMessage || "") || t.statusDetail,
+                        lastSyncedAt: Number.isFinite(Date.parse(String(data.lastSyncedAt || "")))
+                          ? Date.parse(String(data.lastSyncedAt)) : t.lastSyncedAt,
+                        providerPollFailures: Math.max(0, Number(data.providerPollFailures) || 0),
+                      } : t
+                    ));
+                    break;
+                  case "completed":
+                    receivedTerminal = true;
+                    setTasks((prev) => prev.map((t) =>
+                      t.taskId === data.taskId && isActiveVideoTaskStatus(t.status) ? { ...t, ...videoCompletedDeliveryPatch(data) } : t
                     ));
                     refreshHistoryFirstPage();
-                    syncTaskToConversation(undefined, data.taskId, "", { status: "failed", errorMessage });
-                  }
-                  sseRefs.current.delete(task.taskId!);
-                  break;
-                case "cancelled":
-                  receivedTerminal = true;
-                  setTasks((prev) => prev.map((t) =>
-                    t.taskId === data.taskId
-                      ? { ...t, status: "cancelled", errorMessage: "已取消", clientRequestId: "", clientRequestFingerprint: "" }
-                      : t
-                  ));
-                  refreshHistoryFirstPage();
-                  syncTaskToConversation(undefined, data.taskId, "", { status: "failed", errorMessage: "已取消" });
-                  sseRefs.current.delete(task.taskId!);
-                  break;
-                case "error":
-                  console.warn("[SSE] 轮询异常，后端自动重试:", data.message);
-                  setTasks((prev) => prev.map((t) => t.taskId === task.taskId
-                    ? { ...t, statusDetail: String(data.message || "状态连接暂时异常，后台仍在跟踪原任务") }
-                    : t));
-                  break;
+                    if (data.cashBalance !== undefined) setCashBalance(data.cashBalance);
+                    syncTaskToConversation(task, data.taskId, task.modelName || "", videoCompletedDeliveryPatch(data));
+                    sseRefs.current.delete(task.taskId!);
+                    break;
+                  case "failed":
+                    receivedTerminal = true;
+                    {
+                      const errorMessage = data.errorMessage || data.message || "生成失败";
+                      setTasks((prev) => prev.map((t) =>
+                        t.taskId === data.taskId && isActiveVideoTaskStatus(t.status) ? { ...t, status: "failed", errorMessage, clientRequestId: "", clientRequestFingerprint: "" } : t
+                      ));
+                      refreshHistoryFirstPage();
+                      syncTaskToConversation(task, data.taskId, task.modelName || "", { status: "failed", errorMessage });
+                    }
+                    sseRefs.current.delete(task.taskId!);
+                    break;
+                  case "cancelled":
+                    receivedTerminal = true;
+                    setTasks((prev) => prev.map((t) =>
+                      t.taskId === data.taskId && isActiveVideoTaskStatus(t.status)
+                        ? { ...t, status: "cancelled", errorMessage: "已取消", clientRequestId: "", clientRequestFingerprint: "" }
+                        : t
+                    ));
+                    refreshHistoryFirstPage();
+                    syncTaskToConversation(task, data.taskId, task.modelName || "", { status: "cancelled", errorMessage: "已取消" });
+                    sseRefs.current.delete(task.taskId!);
+                    break;
+                  case "error":
+                    console.warn("[SSE] 轮询异常，后端自动重试:", data.message);
+                    setTasks((prev) => prev.map((t) => t.taskId === task.taskId
+                      ? { ...t, statusDetail: String(data.message || "状态连接暂时异常，后台仍在跟踪原任务") }
+                      : t));
+                    break;
+                }
               }
+              if (done || receivedTerminal) break;
             }
-            if (done) break;
-          }
 
-          // ── while 正常退出（done:true）但未收到终态 → 代理/CDN 静默断连 ──
-          // 这是"上游已生成，本地卡进度"的根因：SSE 被 Nginx/CDN 超时关闭，
-          // 流走 done:true 而非 catch，之前无重连逻辑导致任务永远卡住
-          if (!receivedTerminal && sseRefs.current.has(task.taskId!)) {
-            console.warn(`[SSE] 流结束未收到终态，降级查询+重连: taskId=${task.taskId}`);
-            try {
-              const sr = await fetch(`/api/video/status?${new URLSearchParams({ taskId: task.taskId!, modelId: task.modelId || "", surface: "video-page" })}`, {
-                headers: { Authorization: `Bearer ${auth?.token || ""}` },
-              });
-              const sd = await sr.json();
-              if (sd.status === "completed") {
-                setTasks((prev) => prev.map((t) => t.taskId === task.taskId ? { ...t, ...videoCompletedDeliveryPatch(sd) } : t));
-                refreshHistoryFirstPage();
-                if (sd.cashBalance !== undefined) setCashBalance(sd.cashBalance);
-                syncTaskToConversation(undefined, task.taskId!, "", videoCompletedDeliveryPatch(sd));
-                sseRefs.current.delete(task.taskId!);
-                return;
-              }
-              if (sd.status === "failed") {
-                setTasks((prev) => prev.map((t) => t.taskId === task.taskId ? { ...t, status: "failed", errorMessage: sd.errorMessage || "生成失败", clientRequestId: "", clientRequestFingerprint: "" } : t));
-                refreshHistoryFirstPage();
-                syncTaskToConversation(undefined, task.taskId!, "", { status: "failed", errorMessage: sd.errorMessage || "生成失败" });
-                sseRefs.current.delete(task.taskId!);
-                return;
-              }
-              if (sd.status === "cancelled") {
-                setTasks((prev) => prev.map((t) => t.taskId === task.taskId ? { ...t, status: "cancelled", errorMessage: "已取消", clientRequestId: "", clientRequestFingerprint: "" } : t));
-                refreshHistoryFirstPage();
-                syncTaskToConversation(undefined, task.taskId!, "", { status: "failed", errorMessage: "已取消" });
-                sseRefs.current.delete(task.taskId!);
-                return;
-              }
-            } catch { /* fallback 查询失败，走重连 */ }
-            // 3秒后重连 SSE，继续监听
-            reconnectTimersRef.current.set(task.taskId!, setTimeout(() => { reconnectTimersRef.current.delete(task.taskId!); if (sseRefs.current.has(task.taskId!)) fetchSSE(); }, 3000));
-          }
-        } catch (err) {
-          // SSE 断开：降级查一次 status API，3秒后重连
-          if (sseRefs.current.has(task.taskId!)) {
-            try {
-              const sr = await fetch(`/api/video/status?${new URLSearchParams({ taskId: task.taskId!, modelId: task.modelId || "", surface: "video-page" })}`, {
-                headers: { Authorization: `Bearer ${auth?.token || ""}` },
-              });
-              const sd = await sr.json();
-                if (sd.status === "completed") { setTasks((prev) => prev.map((t) => t.taskId === task.taskId ? { ...t, ...videoCompletedDeliveryPatch(sd) } : t)); refreshHistoryFirstPage(); if (sd.cashBalance !== undefined) setCashBalance(sd.cashBalance); sseRefs.current.delete(task.taskId!); return; }
-              if (sd.status === "failed") { setTasks((prev) => prev.map((t) => t.taskId === task.taskId ? { ...t, status: "failed", errorMessage: sd.errorMessage || "生成失败", clientRequestId: "", clientRequestFingerprint: "" } : t)); refreshHistoryFirstPage(); sseRefs.current.delete(task.taskId!); return; }
-              if (sd.status === "cancelled") { setTasks((prev) => prev.map((t) => t.taskId === task.taskId ? { ...t, status: "cancelled", errorMessage: "已取消", clientRequestId: "", clientRequestFingerprint: "" } : t)); refreshHistoryFirstPage(); sseRefs.current.delete(task.taskId!); return; }
-            } catch { /* ignore */ }
-            reconnectTimersRef.current.set(task.taskId!, setTimeout(() => { reconnectTimersRef.current.delete(task.taskId!); if (sseRefs.current.has(task.taskId!)) fetchSSE(); }, 3000));
+            if (receivedTerminal) return;
+          } catch {
+            // An interrupted stream and a clean EOF without a final receipt both
+            // require the same original-order lookup before reconnecting.
+          } finally {
+            stream.close();
           }
         }
+        const id = task.taskId!;
+        const watching = () => !ac.signal.aborted && sseRefs.current.get(id)?.abortController === ac;
+        if (!watching()) return;
+        try {
+          const params = new URLSearchParams({ taskId: id, modelId: task.modelId || "", surface: "video-page" });
+          const response = await fetch("/api/video/status?" + params.toString(), {
+            headers: { Authorization: "Bearer " + (auth?.token || "") },
+            signal: AbortSignal.any([ac.signal, AbortSignal.timeout(12_000)]), cache: "no-store",
+          });
+          const result = response.ok ? await response.json() : null;
+          if (!watching()) return;
+          if (result && (!result.taskId || result.taskId === id || result.taskId === task.businessTaskId)
+            && ["completed", "failed", "cancelled"].includes(result.status)) {
+            const delivery = result.status === "completed" ? videoCompletedDeliveryPatch(result) : {
+              status: result.status === "cancelled" ? "cancelled" as const : "failed" as const,
+              errorMessage: result.status === "cancelled" ? "已取消" : result.errorMessage || result.error || "生成失败",
+              clientRequestId: "", clientRequestFingerprint: "", processingStage: undefined,
+            };
+            setTasks(prev => prev.map(t => t.taskId === id && isActiveVideoTaskStatus(t.status)
+              ? { ...t, ...delivery, waitStopped: false, manualStatusRead: false } : t));
+            refreshHistoryFirstPage();
+            if (result.status === "completed" && result.cashBalance !== undefined) setCashBalance(result.cashBalance);
+            syncTaskToConversation(task, id, task.modelName || "", delivery);
+            sseRefs.current.delete(id);
+            return;
+          }
+          if (!result || (result.taskId && result.taskId !== id && result.taskId !== task.businessTaskId)) throw new Error("status unavailable");
+          if (!["pending", "queued", "processing", "running", "generating", "finalizing", "billing_pending"].includes(result.status)) throw new Error("status unconfirmed");
+          if (manualRead) toast.info("原任务尚未结束，未重复提交。");
+          setTasks(prev => prev.map(t => t.taskId === id && isActiveVideoTaskStatus(t.status) ? {
+            ...t, manualStatusRead: false, status: videoProgressStatus(result),
+            progress: videoTaskPercent(videoProgressStatus(result), result.progress) ?? t.progress,
+            processingStage: result.processingStage ?? t.processingStage,
+            providerPollFailures: result.providerPollFailures ?? t.providerPollFailures,
+            billingState: result.billingState || t.billingState,
+          } : t));
+        } catch {
+          if (manualRead && watching()) {
+            toast.info("暂时无法查询，已保留原任务，请稍后再试。");
+            setTasks(prev => prev.map(t => t.taskId === id ? { ...t, manualStatusRead: false } : t));
+          }
+        }
+        manualRead = false;
+        if (task.waitStopped) {
+          if (watching()) sseRefs.current.delete(id);
+          return;
+        }
+        if (watching()) reconnectTimersRef.current.set(id, setTimeout(() => {
+          reconnectTimersRef.current.delete(id);
+          if (watching()) void fetchSSE();
+        }, Date.now() >= fastUntil ? VIDEO_BACKGROUND_READ_MS : Math.min(15_000, 3000 * Math.max(1, sseRetryCount))));
       };
 
       sseRefs.current.set(task.taskId!, { abortController: ac });
@@ -1894,9 +2009,12 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
     // 清理已结束任务的 SSE 连接
     for (const [taskId, ref] of sseRefs.current.entries()) {
       const stillActive = currentTasks.find(
-        (t) => t.taskId === taskId && isActiveVideoTaskStatus(t.status)
+        (t) => t.taskId === taskId && isActiveVideoTaskStatus(t.status) && (!t.waitStopped || t.manualStatusRead)
       );
       if (!stillActive) {
+        if (currentTasks.some(t => t.taskId === taskId && !isActiveVideoTaskStatus(t.status))) pausedVideoWatch(identity.userId, taskId, false);
+        clearTimeout(reconnectTimersRef.current.get(taskId));
+        reconnectTimersRef.current.delete(taskId);
         try { ref.abortController.abort(); } catch {}
         sseRefs.current.delete(taskId);
       }
@@ -1904,20 +2022,22 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
 
     // 汇总通知：所有任务都已终态
     const activeTasksAll = currentTasks.filter(t => t.status !== "idle");
-    const hasPending = activeTasksAll.some((t) => isActiveVideoTaskStatus(t.status));
+    const hasPending = activeTasksAll.some(requiresVideoTaskTracking);
     if (hasPending) summaryToastKeyRef.current = "";
     if (!hasPending && activeTasksAll.length > 1) {
       const toastKey = activeTasksAll.map(t => `${t.localId}:${t.taskId || ""}:${t.status}`).join("|");
       if (summaryToastKeyRef.current === toastKey) return;
       summaryToastKeyRef.current = toastKey;
       const completed = activeTasksAll.filter(t => t.status === "completed").length;
-      const failed = activeTasksAll.filter(t => t.status === "failed" || t.status === "cancelled").length;
-      if (failed === 0) {
+      const failed = activeTasksAll.filter(t => t.status === "failed").length;
+      const cancelled = activeTasksAll.filter(t => t.status === "cancelled").length;
+      if (completed === activeTasksAll.length) {
         toast.success(`全部完成！共${completed}个视频已生成`);
-      } else if (completed === 0) {
+      } else if (failed === activeTasksAll.length) {
         toast.error(`全部失败，共${failed}个任务未成功`);
       } else {
-        toast(`批次结束：${completed}个成功，${failed}个失败`, { description: "可点击失败任务查看原因并重新生成" });
+        const totals = [completed && completed + " 个成功", failed && failed + " 个失败", cancelled && cancelled + " 个已取消"];
+        toast("批次结束，" + totals.filter(Boolean).join("，"), failed ? { description: "可点击失败任务查看原因并重新生成" } : undefined);
       }
     }
 
@@ -1969,6 +2089,8 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
   /* ── Get selected model ── */
   const selectedModel = models.find((m) => m.id === selectedModelId);
   const selectedModelSubmissionUnavailable = selectedModel?.generationReady === false;
+  const selectionIssue = selectedModelSubmissionUnavailable ? selectedModel.readinessMessage
+    : selectedModelId && !selectedModel && !modelsLoading && !modelsLoadError ? "原型号已不在当前目录，请重新选择。" : "";
   const selectedDurationDisplay = videoDurationDisplay(selectedModel);
   const publishedAspectRatios = selectedModel?.aspectRatios;
   const supportedAspectRatios = useMemo(() => getAiVideoPageAspectRatios(publishedAspectRatios), [publishedAspectRatios]);
@@ -1985,6 +2107,9 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
       const selected = model.id === selectedModelId;
       const selectable = model.available && model.generationReady;
       const inputLabel = videoModelInputLabel(model);
+      const seconds = videoPickerSeconds(model, lengthFilter || preferredDuration || duration);
+      const nextResolution = selected ? selectedResolution : model.defaultResolution;
+      const supportedLength = videoSupportedDurationLabel(model);
       return (
         <div key={model.id} className="video-star-row">
           <button
@@ -1995,6 +2120,12 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
             aria-pressed={selected}
             onClick={() => {
               if (!selectable) return;
+              dismissLocation();
+              prevModelIdRef.current = model.id;
+              setPreferredDuration(lengthFilter || preferredDuration || duration);
+              setDuration(seconds);
+              if (!selected) setResolution(getAiVideoPageDefaultResolution(model));
+              setLengthFilter(0);
               setSelectedModelId(model.id);
               if (modelListOpen && modelTrigger.current?.offsetWidth) foldModels();
             }}
@@ -2002,7 +2133,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
               ? pairedLayout.modelRow
               : `border transition-[border-color,background-color,box-shadow] ${selected ? "brand-action" : "border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]/35 hover:bg-[var(--muted)]/45"}`
             } ${selectable ? "" : "cursor-not-allowed opacity-70"}`}
-            title={model.name}
+            title={[model.name, model.variantLabel, videoModelInputHint(model), supportedLength, videoListRateLabel(model, nextResolution)].filter(Boolean).join(" · ")}
           >
             <span className="grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2">
               <ModelBadge
@@ -2016,11 +2147,12 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
               <span className="min-w-0 max-w-full">
                 <span className="line-clamp-2 block text-[14px] font-semibold leading-5 text-[var(--foreground)] group-aria-pressed:text-[var(--brand-action-fg)]">{model.name}</span>
                 <span className="block text-[12px] font-medium leading-4 tabular-nums text-[var(--primary)] group-aria-pressed:text-[var(--brand-action-fg)]">
-                  {videoListRateLabel(model, selected ? selectedResolution : model.defaultResolution)}
+                  {model.variantLabel && model.variantLabel + " · "}{videoListRateLabel(model, nextResolution)}
                 </span>
-                {inputLabel && (
+                {supportedLength && (
                   <span className={`mt-0.5 block whitespace-normal break-words text-[12px] leading-4 text-[var(--text-secondary)] group-aria-pressed:text-[var(--brand-action-fg)]${publicWorkspace ? ` ${pairedLayout.modelCapabilities}` : ""}`} title={videoModelInputHint(model)}>
-                    {publicWorkspace ? <VideoModelCapabilityPhrases label={inputLabel} /> : inputLabel}
+                    <span className="whitespace-nowrap">{supportedLength}</span>
+                    {inputLabel && <> · {publicWorkspace ? <VideoModelCapabilityPhrases label={inputLabel} /> : inputLabel}</>}
                   </span>
                 )}
               </span>
@@ -2031,22 +2163,23 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
       );
     });
   }, [showHistory, modelsLoading, modelsLoadError, visibleModels, selectedModelId, selectedResolution,
-    mainVideoWorkspace, publicWorkspace, modelListOpen, foldModels, videoStars]);
+    mainVideoWorkspace, publicWorkspace, modelListOpen, foldModels, videoStars, dismissLocation, duration, preferredDuration, lengthFilter]);
 
   /* ── 切换模型时自动同步时长 ── */
   const prevModelIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!selectedModel || selectedModel.generationReady === false) return;
-    if (selectedModel.id === prevModelIdRef.current) return;
-    const initialSelection = prevModelIdRef.current === null;
-    prevModelIdRef.current = selectedModel.id;
-    setDuration(getVideoDurationCapabilities(selectedModel).defaultDuration);
-    setResolution(getAiVideoPageDefaultResolution(selectedModel));
+    if (selectedModel.id !== prevModelIdRef.current) {
+      prevModelIdRef.current = selectedModel.id;
+      setDuration(getVideoDurationCapabilities(selectedModel).defaultDuration);
+      setResolution(getAiVideoPageDefaultResolution(selectedModel));
+    } else if (!selectedModel.requiresSourceVideo && !getVideoTargetDurationOptions(selectedModel).includes(duration)) {
+      setDuration(getVideoDurationCapabilities(selectedModel).defaultDuration);
+    }
     if (!supportedAspectRatios.some((ratio) => ratio.value === aspectRatio.value)) {
       setAspectRatio(supportedAspectRatios[0] || AI_VIDEO_PAGE_ASPECT_RATIOS[0]);
     }
-    if (!initialSelection) setTasks((current) => current.map((task) => requiresVideoTaskTracking(task) || task.taskId ? task : { ...task, durationSeconds: null }));
-  }, [selectedModel, setDuration, setResolution, supportedAspectRatios, aspectRatio.value, setAspectRatio]);
+  }, [selectedModel, duration, setDuration, setResolution, supportedAspectRatios, aspectRatio.value, setAspectRatio]);
 
     /* ── Add task ── */
   const addTask = () => {
@@ -2106,6 +2239,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
     releaseReferenceAssets(removed.uploadedReferenceAssets || []);
     setTasks((prev) => {
       const remaining = prev.filter((t) => t.localId !== localId);
+      if (!remaining.length) return [emptyCard(nextLocalId.current++, 1, currentBatchId, batchTopic)];
       // 重新编号：始终从任务1开始依次排列
       return remaining.map((t, i) => {
         const label = t.taskLabel || "";
@@ -2151,9 +2285,18 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
   };
 
   /* ── Cancel task (with upstream status check — avoid wasting money) ── */
-  const cancelTask = async (localId: number) => {
+  // Batch card numbers can repeat after recovery. Use the current position for
+  // visible labels only, never for task identity or reconciliation.
+  const taskHeading = (task: TaskCard) => {
+    const position = tasksRef.current.findIndex(item => item.localId === task.localId);
+    return "任务" + (position < 0 ? task.cardIndex : position + 1);
+  };
+  const cancelTask = async (localId: number, signal: AbortSignal) => {
     const task = tasksRef.current.find(t => t.localId === localId);
-    if (!task) return;
+    if (!task || !isActiveVideoTaskStatus(task.status)) return;
+    const stillCurrent = () => !signal.aborted && tasksRef.current.some(t =>
+      t.localId === localId && isActiveVideoTaskStatus(t.status)
+      && (task.clientRequestId ? t.clientRequestId === task.clientRequestId : t.taskId === task.taskId));
     if (!task.taskId && !task.clientRequestId) {
       toast.info("原任务缺少可核验的请求编号，暂不能安全终止；系统会继续追踪。");
       return;
@@ -2174,22 +2317,31 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
         });
         const res = await fetch(
           `/api/video/status?${params.toString()}`,
-          { headers: { Authorization: `Bearer ${auth.token}` } }
+          { headers: { Authorization: `Bearer ${auth.token}` }, cache: "no-store",
+            signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) }
         );
         const data = await res.json();
+        if (!stillCurrent()) return;
+        if (data.taskId && data.taskId !== task.taskId && data.taskId !== task.businessTaskId) {
+          toast.info("返回的任务编号不一致，已保留原任务。");
+          return;
+        }
+        if (!res.ok) throw new Error("status unavailable");
 
+        const original = tasksRef.current.find(item => item.localId === localId);
+        if (!original || original.taskId !== task.taskId || !isActiveVideoTaskStatus(original.status)) return;
         // 上游已经成功 → 不终止，保留结果！
         if (data.status === "completed") {
           setTasks((prev) =>
             prev.map((t) =>
-              t.localId === localId
+              t.localId === localId && t.taskId === task.taskId && isActiveVideoTaskStatus(t.status)
                 ? { ...t, ...videoCompletedDeliveryPatch(data), pollStuckCount: 0 }
                 : t
             )
           );
           const unavailable = getVideoMediaUnavailable(data);
           if (unavailable) toast.info(unavailable.message);
-          else toast.success(`任务${task.cardIndex}视频已生成完成！终止前检测到任务成功，结果已保留`);
+          else toast.success(`${taskHeading(task)}视频已生成完成！终止前检测到任务成功，结果已保留`);
           // 刷新余额和历史
           fetch("/api/cash/balance", { headers: { Authorization: `Bearer ${auth.token}` } })
             .then((r) => r.json()).then((bal) => setCashBalance(bal.balance ?? 0)).catch(() => {});
@@ -2197,17 +2349,19 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
           return; // 不终止！
         }
 
-        // 上游已经失败 → 直接标记失败
-        if (data.status === "failed") {
+        // 终态优先，旧卡片的取消请求不能改写已经重新提交的新任务。
+        if (data.status === "failed" || data.status === "cancelled") {
           cancelledRef.current.add(localId);
           setTasks((prev) =>
             prev.map((t) =>
-              t.localId === localId
-                ? { ...t, status: "failed" as const, errorMessage: classifyVideoError(data.errorMessage || data.error || "生成失败"), pollStuckCount: 0 }
+              t.localId === localId && t.taskId === task.taskId && isActiveVideoTaskStatus(t.status)
+                ? { ...t, status: data.status === "cancelled" ? "cancelled" as const : "failed" as const,
+                  errorMessage: data.status === "cancelled" ? "已取消" : classifyVideoError(data.errorMessage || data.error || "生成失败"),
+                  clientRequestId: "", clientRequestFingerprint: "", processingStage: undefined, waitStopped: false, pollStuckCount: 0 }
                 : t
             )
           );
-          toast.info(`任务${task.cardIndex}生成失败，状态已同步`);
+          toast.info(`${taskHeading(task)}已结束，状态已同步`);
           refreshHistoryFirstPage();
           return;
         }
@@ -2216,9 +2370,11 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
       }
     }
 
+    if (!stillCurrent()) return;
     // Only a confirmed provider cancellation may terminate local tracking.
     try {
       const response = await fetch("/api/video/cancel", {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth.token}` },
         body: JSON.stringify({
@@ -2228,6 +2384,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
         }),
       });
       const data = await response.json().catch(() => ({}));
+      if (!stillCurrent()) return;
       if (!response.ok || data.success !== true || data.status !== "cancelled") {
         // The cancellation route already returns a user-safe, action-specific
         // explanation. Do not collapse it into a generic provider error: the
@@ -2237,7 +2394,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
         return;
       }
     } catch {
-      toast.info("取消结果暂时无法确认，已保留任务追踪和原请求编号。");
+      if (stillCurrent()) toast.info("取消结果暂时无法确认，已保留任务追踪和原请求编号。");
       return;
     }
     const latest = tasksRef.current.find((item) => item.localId === localId);
@@ -2249,9 +2406,9 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
 
     // 关闭 SSE 连接
     const trackedTaskId = latest.taskId || task.taskId;
-    if (trackedTaskId && sseRefs.current.has(trackedTaskId)) {
-      try { sseRefs.current.get(trackedTaskId)!.abortController.abort(); } catch {}
-      sseRefs.current.delete(trackedTaskId);
+    if (trackedTaskId) {
+      interruptVideoWatch(trackedTaskId);
+      pausedVideoWatch(identity.userId, trackedTaskId, false);
     }
 
     if (task.clientRequestId) {
@@ -2261,6 +2418,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
     setTasks((prev) =>
       prev.map((t) =>
         t.localId === localId && isActiveVideoTaskStatus(t.status)
+          && (task.clientRequestId ? t.clientRequestId === task.clientRequestId : t.taskId === task.taskId)
           ? {
               ...t,
               status: "cancelled" as const,
@@ -2276,7 +2434,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
     );
     refreshHistoryFirstPage();
     if (task.status !== "idle" && task.status !== "failed" && task.status !== "cancelled") {
-      toast.info(`任务${task.cardIndex}已终止`);
+      toast.info(`${taskHeading(task)}已终止`);
     }
   };
 
@@ -2500,6 +2658,8 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
       content += `\n✅ 生成完成`;
     } else if (result?.status === "completed") {
       content += `\n⚠️ 视频已生成，当前不可播放：${result.errorMessage || "视频源不可用，请使用此前下载的文件"}`;
+    } else if (result?.status === "cancelled") {
+      content += "\n已取消生成";
     } else if (result?.status === "failed") {
       content += `\n❌ 生成失败：${result.errorMessage || "未知错误"}`;
     } else {
@@ -2575,7 +2735,11 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
     const currentModel = models.find((m) => m.id === selectedModelId);
     if (!auth?.token) { toast.error("请先登录后再生成视频"); return; }
     if (!currentModel) { toast.error("视频模型尚未加载，请刷新模型列表后重试"); return; }
-    if (currentModel.generationReady === false) { toast.info("请选择其他视频模型"); return; }
+    if (modelsLoading || currentModel.generationReady === false) { toast.info(currentModel.readinessMessage || "请等目录更新后再选择型号"); return; }
+    if (!currentModel.requiresSourceVideo && !videoPickerDurations(currentModel).includes(task.durationSeconds ?? duration)) {
+      toast.info("当前型号不支持原时长，请先确认新的时长和费用。");
+      return;
+    }
     const tokenBilling = resolveVideoTokenBillingConsent(currentModel, tokenChargeConsent);
     if (getVideoBillingUnit(currentModel) === "token" && !tokenBilling) { toast.info("请明确填写本次每条视频最多自动扣款金额（正数，最多两位小数）"); return; }
     if (tokenBilling && tokenBilling.maxChargeYuan > cashBalance) { toast.info("现金余额不足以预留本次额度；预留不是扣费，请调整额度或充值"); return; }
@@ -2707,7 +2871,10 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
     });
     const clientRequestId = clientAttempt.clientRequestId;
 
-    const checkpoint: TaskCard = { ...task, businessTaskId: undefined, clientRequestId, clientRequestFingerprint, modelId: currentModel.id, modelName: currentModel.name,
+    cancelledRef.current.delete(localId);
+    const checkpoint: TaskCard = { ...task, waitStopped: false, manualStatusRead: false, processingStage: undefined,
+      lastSyncedAt: undefined, providerPollFailures: 0, statusDetail: undefined, billingState: undefined, priceCharged: undefined, storageUrl: "",
+      businessTaskId: undefined, clientRequestId, clientRequestFingerprint, modelId: currentModel.id, modelName: currentModel.name,
       modelSnapshot: currentModel, aspectRatio: submittedAspectRatio, resolution: selectedResolution, followsSourceDuration: inputCapabilities.requiresSourceVideo, supportsRemoteCancel: currentModel.supportsRemoteCancel === true,
       generateAudio: submittedGenerateAudio, status: 'pending', durationSeconds: targetDuration, errorMessage: '', submittedAt: Date.now(), videoUrl: '', taskId: '', progress: undefined, thumbnailUrl: '', contentUrl: '' };
 
@@ -2717,10 +2884,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
     } catch { /* The server also records the original request before dispatch. */ }
 
     // 关闭旧任务的 SSE 连接（防止旧回调覆盖新状态）
-    if (task.taskId && sseRefs.current.has(task.taskId)) {
-      try { sseRefs.current.get(task.taskId)!.abortController.abort(); } catch {}
-      sseRefs.current.delete(task.taskId);
-    }
+    if (task.taskId && sseRefs.current.has(task.taskId)) interruptVideoWatch(task.taskId);
 
     setTasks((prev) =>
       prev.map((t) =>
@@ -2845,18 +3009,20 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
           setTasks(previous => previous.map(item => item.localId === localId ? { ...item, taskId, status: "failed", errorMessage: failureMessage, clientRequestId: "", clientRequestFingerprint: "" } : item));
           toast.error(failureMessage);
           refreshHistoryFirstPage();
-        } else if (data.status === "completed" && data.video_url) {
+        } else if (data.status === "completed" && (data.video_url || data.videoUrl || data.storageUrl || data.storage_url || getVideoMediaUnavailable(data))) {
           clearBrowserClientAttempt(videoClientAttemptScope(identity.userId, task), clientRequestId);
+          const delivery = { ...videoCompletedDeliveryPatch(data), waitStopped: false };
           setTasks((prev) =>
             prev.map((t) =>
-              t.localId === localId
-                ? { ...t, taskId, businessTaskId: videoCacheSubmissionBinding(t, clientRequestId, data.business_task_id), status: "completed", videoUrl: data.video_url }
+              t.localId === localId && t.clientRequestId === clientRequestId && isActiveVideoTaskStatus(t.status)
+                ? { ...t, taskId, businessTaskId: videoCacheSubmissionBinding(t, clientRequestId, data.business_task_id), ...delivery }
                 : t
             )
           );
-          toast.success(`任务${task.cardIndex}生成完成！`);
+          if (!delivery.mediaAvailable) toast.info(delivery.errorMessage);
+          else toast.success(`${taskHeading(task)}生成完成！`);
           // 同步到历史对话记录（刷新不丢失）
-          syncTaskToConversation(task, taskId, selectedModel?.modelName || selectedModelId, { status: "completed", videoUrl: data.video_url });
+          syncTaskToConversation(task, taskId, selectedModel?.modelName || selectedModelId, delivery);
           // 刷新余额
           if (auth?.token) {
             fetch("/api/cash/balance", {
@@ -2886,7 +3052,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                 progress: undefined,
               }
             : item));
-          toast.info(`任务${task.cardIndex}已终止`);
+          toast.info(`${taskHeading(task)}已终止`);
           refreshHistoryFirstPage();
         } else {
           // 异步模式：已提交成功，等待上游排队/渲染
@@ -2898,7 +3064,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                 : t
             )
           );
-          toast.info(confirmationPending ? "正在确认结果" : `任务${task.cardIndex}已提交，正在排队生成...`);
+          toast.info(confirmationPending ? "正在确认结果" : `${taskHeading(task)}已提交，正在排队生成...`);
           // 同步到历史对话记录（刷新不丢失）
           syncTaskToConversation(task, taskId, selectedModel?.modelName || selectedModelId, { status: "processing" });
           refreshHistoryFirstPage();
@@ -2924,8 +3090,8 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
               : t
           )
         );
-        if (preserveAmbiguousAttempt) toast.info(`任务${task.cardIndex}结果待确认，请查询原任务`);
-        else toast.error(`任务${task.cardIndex}提交失败：${classifyVideoError(errMsg)}`);
+        if (preserveAmbiguousAttempt) toast.info(`${taskHeading(task)}结果待确认，请查询原任务`);
+        else toast.error(`${taskHeading(task)}提交失败：${classifyVideoError(errMsg)}`);
         reportVideoSubmitFailed(selectedModelId || "unknown", errMsg);
       }
     } catch (err) {
@@ -2942,7 +3108,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
             : t
         )
       );
-      toast.info(`任务${task.cardIndex}结果待确认：${msg}`);
+      toast.info(`${taskHeading(task)}结果待确认：${msg}`);
       reportVideoSubmitFailed(selectedModelId || "unknown", msg);
     }
   };
@@ -3019,6 +3185,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
     billingState: task.billingState,
     priceCharged: task.priceCharged,
     errorMessage: task.errorMessage,
+    attentionLabel: task.attentionLabel,
     canRetry: task.canRetry === true,
   }));
 
@@ -3284,18 +3451,43 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                     <span>视频模型</span>
                     <strong>{selectedModel?.name || (modelsLoading ? "正在加载" : "选择模型")}</strong>
                     {selectedModel && <small>{videoListRateLabel(selectedModel, selectedResolution)}</small>}
-                    <span>{modelListOpen ? "收起" : "切换"} · {models.length}</span>
+                    <span>{modelListOpen ? "收起" : "切换"} · {selectableModels.length} 可选</span>
                     <ChevronDown size={16} aria-hidden="true"/>
                   </button>}
                   <div className="video-model-filters">
                     <div className="video-model-heading">
                       <h2 className="text-sm font-semibold">视频模型</h2>
-                      <span className="text-xs text-[var(--text-secondary)]">{models.length} 个</span>
-                      {!!models.length && <ModelFavoriteFilter favorites={videoStars}/>}
+                      <span className="text-xs text-[var(--text-secondary)]">{selectableModels.length} 可选</span>
+                      {!!models.length && !locatedModel && !showingOtherModels && <ModelFavoriteFilter favorites={videoStars}/>}
                     </div>
-                    {!!models.length && <ModelSearch label="搜索视频模型" value={modelSearch} placeholder="搜索型号或画质"
-                      onChange={setModelSearch}/>}
-                    {selectedModel && !!visibleModels.length && !visibleModels.includes(selectedModel) &&
+                    {!!models.length && <ModelSearch label="搜索视频模型" value={modelSearch} placeholder="搜索型号、渠道或画质"
+                      onChange={value => { dismissLocation(); setCatalogStatusOpen(false); setModelSearch(value); }}/>}
+                    {!!models.length && <div className={pairedLayout.catalogTools}>
+                      <select aria-label="按视频时长筛选型号" title="筛选支持该时长的型号，选中型号后应用" value={lengthFilter}
+                        onChange={event => { dismissLocation(); setCatalogStatusOpen(false); setLengthFilter(Number(event.currentTarget.value)); }}>
+                        <option value="0">全部时长</option>
+                        {catalogDurations.map(value => <option key={value} value={value}>{value} 秒</option>)}
+                      </select>
+                      {!!matchingOtherModels.length && !!selectableModels.length && <button type="button" aria-expanded={showingOtherModels} aria-controls={modelListId}
+                        onClick={() => {
+                          if (showingOtherModels && !visibleModels.length) { resetModelFilter(); return; }
+                          dismissLocation();
+                          setCatalogStatusOpen(!showingOtherModels);
+                        }}>
+                        {showingOtherModels ? "返回可选型号" : "其他型号 " + matchingOtherModels.length}
+                      </button>}
+                      <button type="button" aria-label="刷新视频模型目录" title="刷新视频模型目录" disabled={modelsLoading}
+                        onClick={() => setModelsReadAttempt(attempt => attempt + 1)}><RefreshCw size={14} /></button>
+                    </div>}
+                    {!!lengthFilter && !catalogStatusOpen && <p role="status" className={pairedLayout.catalogNote}>
+                      {visibleModels.length} 个匹配，点选型号后应用 {lengthFilter} 秒
+                    </p>}
+                    {locatedId && !modelsLoading && !modelsLoadError && <div className="text-xs leading-5" role="status">
+                      {locatedModel ? (locatedModel.generationReady ? "已定位，请点选型号。" + videoModelInputHint(locatedModel) : locatedModel.name + " · " + locatedModel.readinessMessage)
+                        : "当前账号的目录中没有该型号，原设置已保留。"}
+                      <button type="button" className="model-show-selection" onClick={dismissLocation}>退出定位</button>
+                    </div>}
+                    {!locatedId && !catalogStatusOpen && selectedModel?.generationReady && !!visibleModels.length && !visibleModels.includes(selectedModel) &&
                       <button className="model-show-selection" type="button" onClick={resetModelFilter}>
                         仍选用 {selectedModel.name} · 查看
                       </button>}
@@ -3310,7 +3502,18 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                         <p>当前暂无可用视频模型</p>
                         <Button data-workbench-action="secondary" variant="outline" size="sm" onClick={() => setModelsReadAttempt((attempt) => attempt + 1)}>重新读取模型</Button>
                       </div>
+                    ) : showingOtherModels ? (
+                      <div className={pairedLayout.catalogIssues}>
+                        <p>以下型号暂不可提交。刷新目录后可重新查看，原任务仍可查询。</p>
+                        {matchingOtherModels.map(model => <div key={model.id}>
+                          <strong>{model.name} · {model.variantLabel}</strong>
+                          <p>{model.readinessMessage || model.availabilityMessage}</p>
+                          {videoStars.saved.has(model.id) && <button type="button" onClick={() => videoStars.toggle(model.id)}>取消收藏</button>}
+                        </div>)}
+                      </div>
                     ) : !visibleModels.length ? (
+                      videoStars.only && otherModels.some(model => videoStars.saved.has(model.id)) && !videoStars.count
+                        ? <button type="button" className={pairedLayout.catalogNote} onClick={() => setCatalogStatusOpen(true)}>收藏的型号暂不可提交，查看原因</button> :
                       <ModelEmpty favorites={videoStars} reset={resetModelFilter}/>
                     ) : modelOptions}
                   </div>
@@ -3349,12 +3552,15 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                     </Popover>
                   )}
                 </div>
+                {selectionIssue && <p role="status" className="mb-3 text-sm text-[var(--foreground)]">{selectedModel?.name} {selectionIssue} 已保留素材，未自动切换型号。</p>}
                 {selectedModel && !selectedModelSubmissionUnavailable && getVideoBillingUnit(selectedModel) === "token" && <div className="mb-3 text-xs text-[var(--foreground)]">
                   <label htmlFor="video-token-max-charge">每条任务本次最多自动扣款 ¥</label>
                   <Input id="video-token-max-charge" aria-label="每条视频本次最多自动扣款金额" type="text" inputMode="decimal" autoComplete="off" placeholder="请填写金额（最多两位小数）" className="mt-1 max-w-xs"
                     value={tokenChargeConsent?.modelId === selectedModel.id && tokenChargeConsent.priceVersion === selectedModel.tokenPricing?.priceVersion ? tokenChargeConsent.amount : ""}
                     onChange={event => setTokenChargeConsent({ modelId: selectedModel.id, priceVersion: selectedModel.tokenPricing?.priceVersion || "", amount: event.target.value })} />
-                  <p className="mt-1 text-[var(--muted-foreground)]">按实际 Token 用量结算；预留不是扣费，超额待确认。每次点击生成均使用当前额度。</p>
+                  <p className="mt-1 text-[var(--muted-foreground)]">按实际 Token 用量结算。先预留额度，超过额度需确认。每次点击生成均使用当前额度。</p>
+                  <p className="mt-1">无视频参考 {videoTokenRateLabel(selectedModel, selectedResolution).split(" · ")[0]}
+                    {selectedInputCapabilities.supportsSourceVideoInput && <> · 有视频参考 {videoTokenRateLabel(selectedModel, selectedResolution, true).split(" · ")[0]}</>}</p>
 
                 </div>}
                 {selectedModelSubmissionUnavailable ? null : <div className={`flex flex-wrap items-start gap-4 ${pairedLayout.videoParameters}`}>
@@ -3449,7 +3655,12 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                     {selectedModel?.requiresSourceVideo ? (
                       <div className="flex h-10 items-center rounded-md border border-[var(--input)] bg-[var(--muted)]/45 px-3 text-sm">随源视频时长</div>
                     ) : durationOptions.length > 1 ? (
-                      <Select value={String(duration)} onValueChange={(v) => setDuration(Number(v))}>
+                      <Select value={String(duration)} onValueChange={(v) => {
+                        if (!durationOptions.includes(Number(v))) return;
+                        setPreferredDuration(Number(v));
+                        setDuration(Number(v));
+                        setLengthFilter(0);
+                      }}>
                         <SelectTrigger aria-label="默认视频时长" className="h-10 w-full border-[var(--input)] bg-[var(--card)] text-[var(--foreground)]">
                           <SelectValue />
                         </SelectTrigger>
@@ -3600,12 +3811,23 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
               <div className="flex min-w-0 items-start gap-4">
                 {/* Task Cards */}
                 <div className={`grid min-w-0 flex-1 ${pairedLayout.taskGrid}`}>
-                {tasks.map((task) => {
-                  const confirmingVideoSubmission = isActiveVideoTaskStatus(task.status) && videoSubmissionConfirmationSignal(task) === true;
+                {tasks.map((task, index) => {
+                  const displayNumber = index + 1;
+                  const stopKey = task.clientRequestId || task.taskId;
+                  const stopping = stop.busy.has(stopKey);
+                  const attention = isActiveVideoTaskStatus(task.status)
+                    ? task.waitStopped ? { label: "已停止等待", detail: "仅暂停本页查询，原任务可能继续处理并计费。" }
+                      : videoWaitNotice({ ...task, startedAt: task.submittedAt }, nowTick || Date.now())
+                    : undefined;
                   const cardModel = requiresVideoTaskTracking(task) || task.taskId ? task.modelSnapshot || models.find((model) => model.id === task.modelId) : selectedModel;
                   const cardCapabilitiesUnverified = !requiresVideoTaskTracking(task) && !task.taskId && selectedModelSubmissionUnavailable;
                   const cardInputCapabilities = getAiVideoPageInputCapabilities(cardModel);
                   const missingSourceVideo = cardInputCapabilities.requiresSourceVideo && !task.sourceVideoUrl.trim();
+                  const missingInputs = cardModel && !cardCapabilitiesUnverified ? missingVideoMaterials(cardInputCapabilities, task,
+                    taskImageInputs(task, cardInputCapabilities).filter(url => url?.trim()).length,
+                    [task.audioUrl, ...(cardInputCapabilities.showAudioInputs ? task.referenceAudioUrls || [] : [])].filter(url => url?.trim()).length) : "";
+                  const durationMismatch = !!selectedModel?.generationReady && !task.taskId && !requiresVideoTaskTracking(task)
+                    && !selectedModel.requiresSourceVideo && task.durationSeconds !== null && !durationOptions.includes(task.durationSeconds);
                   const originalReference = feedbackReference(task.businessTaskId) || feedbackReference(task.clientRequestId);
                   const cardDurationDisplay = videoDurationDisplay(cardModel);
                   const cardQuoteFen = videoPageQuotedChargeFen(selectedModel, selectedResolution,
@@ -3626,7 +3848,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                     {/* Card header */}
                     <div className={`${pairedLayout.cardHeader} flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5`}>
                       <div className="min-w-[72px] flex-1">
-                        <span className={pairedLayout.cardTitle}>任务{task.cardIndex}</span>
+                        <span className={pairedLayout.cardTitle}>任务{displayNumber}</span>
                         {task.storyboardSource && !task.taskId && <small className="block text-[11px] text-[var(--text-secondary)]">
                           {task.taskLabel}原设置 · {describeStoryboardSource(task.storyboardSource)}
                         </small>}
@@ -3635,11 +3857,11 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                       <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
                         {cardCapabilitiesUnverified ? null : ((requiresVideoTaskTracking(task) || task.taskId) ? task.followsSourceDuration : cardInputCapabilities.requiresSourceVideo) ? (
                           <span className="inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border)] px-1.5 text-[11px]"><Clock className="h-3 w-3 shrink-0" />随源视频时长</span>
-                        ) : (isActiveVideoTaskStatus(task.status) || task.status === "completed") && task.durationSeconds ? (
+                        ) : (requiresVideoTaskTracking(task) || task.taskId || task.status === "completed") && task.durationSeconds ? (
                           <span className="inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border)] px-1.5 text-[11px]"><Clock className="h-3 w-3 shrink-0" />{cardDurationDisplay.label} {task.durationSeconds} 秒</span>
                         ) : durationOptions.length > 1 ? (
                           <Select
-                            value={task.durationSeconds === null ? "default" : String(task.durationSeconds)}
+                            value={durationMismatch ? "" : task.durationSeconds === null ? "default" : String(task.durationSeconds)}
                             onValueChange={(value) => updateTask(
                               task.localId,
                               "durationSeconds",
@@ -3647,9 +3869,9 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                             )}
                             disabled={requiresVideoTaskTracking(task)}
                           >
-                            <SelectTrigger className={`${pairedLayout.cardDuration} shrink-0 whitespace-nowrap`} aria-label={`任务${task.cardIndex}${cardDurationDisplay.label}`}>
+                            <SelectTrigger className={`${pairedLayout.cardDuration} shrink-0 whitespace-nowrap`} aria-label={`任务${displayNumber}${cardDurationDisplay.label}`}>
                               <Clock className="h-3 w-3 shrink-0" />
-                              <SelectValue />
+                              <SelectValue placeholder="重新选时长" />
                             </SelectTrigger>
                             <SelectContent className="bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] shadow-xl">
                               <SelectItem value="default">默认 {duration}秒</SelectItem>
@@ -3663,14 +3885,14 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                             <Clock className="h-3 w-3 shrink-0" />{cardDurationDisplay.label} {durationOptions[0] || duration} 秒
                           </span>
                         )}
-                        {confirmingVideoSubmission
-                          ? <span role="status" className="video-task-status-label inline-flex h-5 shrink-0 items-center whitespace-nowrap text-[11px] font-medium leading-none text-amber-600 dark:text-amber-400">正在确认结果</span>
+                        {attention
+                          ? <span role="status" className="video-task-status-label inline-flex h-5 shrink-0 items-center whitespace-nowrap text-[11px] font-medium leading-none text-amber-600 dark:text-amber-400">{attention.label}</span>
                           : statusBadge(task.status, task.status === "failed" && requiresVideoTaskTracking(task))}
-                        {tasks.length > 1 && task.status === "idle" && (
+                        {!requiresVideoTaskTracking(task) && (tasks.length > 1 || task.status !== "idle") && (
                           <button
                             type="button"
-                            aria-label={`移除卡片 ${task.cardIndex}`}
-                            title={`移除卡片 ${task.cardIndex} 及其输入内容`}
+                            aria-label={`移除卡片 ${displayNumber}`}
+                            title={`移除卡片 ${displayNumber} 及其输入内容`}
                             onClick={() => setCardAction({ kind: "remove-one", localId: task.localId })}
                             className="text-[var(--text-secondary)] hover:text-red-400 transition-colors p-0.5"
                           >
@@ -3696,7 +3918,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                         </label>
                         <VideoPromptField
                           id={`${initialBatchSeed}-video-prompt-${task.localId}`}
-                          aria-label={`任务${task.cardIndex}提示词`}
+                          aria-label={`任务${displayNumber}提示词`}
                           value={task.prompt}
                           onChange={(e) =>
                             updateTask(task.localId, "prompt", e.target.value)
@@ -3729,7 +3951,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                           <span className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">声音</span>
                           <div
                             role="radiogroup"
-                            aria-label={`任务${task.cardIndex}声音设置`}
+                            aria-label={`任务${displayNumber}声音设置`}
                             className="inline-flex h-8 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--background)]"
                           >
                             <button data-workbench-control="choice"
@@ -3770,15 +3992,15 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                                   <button
                                     type="button"
                                     className="block h-full w-full cursor-zoom-in border-0 bg-transparent p-0"
-                                    aria-label={`放大查看任务${task.cardIndex}首帧`}
+                                    aria-label={`放大查看任务${displayNumber}首帧`}
                                     disabled={!videoInputPreview(task.firstFrameUrl)}
-                                    onClick={() => setInputImagePreview({ src: videoInputPreview(task.firstFrameUrl) || "", alt: `任务${task.cardIndex}首帧` })}
+                                    onClick={() => setInputImagePreview({ src: videoInputPreview(task.firstFrameUrl) || "", alt: `任务${displayNumber}首帧` })}
                                   >
                                     <img src={videoInputPreview(task.firstFrameUrl)} alt="首帧" className="h-full w-full object-contain" />
                                   </button>
                                   <button
                                     type="button"
-                                    aria-label={`移除任务${task.cardIndex}首帧`}
+                                    aria-label={`移除任务${displayNumber}首帧`}
                                     onClick={() => replaceTaskReferenceUrl(task.localId, "firstFrameUrl", "")}
                                     className="absolute top-1.5 right-1.5 z-10 w-5 h-5 bg-black/50 hover:bg-black/70 rounded-full flex items-center justify-center text-white opacity-0 group-hover/img:opacity-100 focus:opacity-100 transition-opacity"
                                   >
@@ -3839,15 +4061,15 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                                   <button
                                     type="button"
                                     className="block h-full w-full cursor-zoom-in border-0 bg-transparent p-0"
-                                    aria-label={`放大查看任务${task.cardIndex}尾帧`}
+                                    aria-label={`放大查看任务${displayNumber}尾帧`}
                                     disabled={!videoInputPreview(task.lastFrameUrl)}
-                                    onClick={() => setInputImagePreview({ src: videoInputPreview(task.lastFrameUrl) || "", alt: `任务${task.cardIndex}尾帧` })}
+                                    onClick={() => setInputImagePreview({ src: videoInputPreview(task.lastFrameUrl) || "", alt: `任务${displayNumber}尾帧` })}
                                   >
                                     <img src={videoInputPreview(task.lastFrameUrl)} alt="尾帧" className="h-full w-full object-contain" />
                                   </button>
                                   <button
                                     type="button"
-                                    aria-label={`移除任务${task.cardIndex}尾帧`}
+                                    aria-label={`移除任务${displayNumber}尾帧`}
                                     onClick={() => replaceTaskReferenceUrl(task.localId, "lastFrameUrl", "")}
                                     className="absolute top-1.5 right-1.5 z-10 w-5 h-5 bg-black/50 hover:bg-black/70 rounded-full flex items-center justify-center text-white opacity-0 group-hover/img:opacity-100 focus:opacity-100 transition-opacity"
                                   >
@@ -3909,9 +4131,9 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                                   <button
                                     type="button"
                                     className="block h-10 w-10 cursor-zoom-in overflow-hidden rounded-md border border-[var(--border)] bg-transparent p-0 shadow-sm"
-                                    aria-label={`放大查看任务${task.cardIndex}参考图`}
+                                    aria-label={`放大查看任务${displayNumber}参考图`}
                                     disabled={!videoInputPreview(task.referenceImageUrl)}
-                                    onClick={() => setInputImagePreview({ src: videoInputPreview(task.referenceImageUrl) || "", alt: `任务${task.cardIndex}参考图` })}
+                                    onClick={() => setInputImagePreview({ src: videoInputPreview(task.referenceImageUrl) || "", alt: `任务${displayNumber}参考图` })}
                                   >
                                     <img
                                       src={videoInputPreview(task.referenceImageUrl)}
@@ -3921,7 +4143,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                                   </button>
                                   <button
                                     type="button"
-                                    aria-label={`移除任务${task.cardIndex}参考图`}
+                                    aria-label={`移除任务${displayNumber}参考图`}
                                     onClick={() => replaceTaskReferenceUrl(task.localId, "referenceImageUrl", "")}
                                     className="absolute -top-1 -right-1 z-10 w-4 h-4 bg-black/50 hover:bg-black/70 rounded-full flex items-center justify-center text-white opacity-0 group-hover/ref:opacity-100 focus:opacity-100 transition-opacity"
                                   >
@@ -3967,7 +4189,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                                   上传图片
                                 </button>
                                 <Input
-                                  aria-label={`任务${task.cardIndex}参考图 URL`}
+                                  aria-label={`任务${displayNumber}参考图 URL`}
                                   value={parseGeneratedImageReferenceUri(task.referenceImageUrl) ? "" : task.referenceImageUrl || ""}
                                   onChange={(e) => replaceTaskReferenceUrl(task.localId, "referenceImageUrl", e.target.value)}
                                   placeholder="或粘贴图片链接"
@@ -3994,9 +4216,9 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                                   {url && <button
                                     type="button"
                                     className="h-8 w-8 shrink-0 cursor-zoom-in overflow-hidden rounded border border-[var(--border)] bg-transparent p-0"
-                                    aria-label={`放大查看任务${task.cardIndex}参考图${imageIndex + 1}`}
+                                    aria-label={`放大查看任务${displayNumber}参考图${imageIndex + 1}`}
                                     disabled={!videoInputPreview(url)}
-                                    onClick={() => setInputImagePreview({ src: videoInputPreview(url) || "", alt: `任务${task.cardIndex}参考图${imageIndex + 1}` })}
+                                    onClick={() => setInputImagePreview({ src: videoInputPreview(url) || "", alt: `任务${displayNumber}参考图${imageIndex + 1}` })}
                                   ><img src={videoInputPreview(url)} alt={`参考图${imageIndex + 1}`} className="h-full w-full object-contain" /></button>}
                                   <Input
                                     value={parseGeneratedImageReferenceUri(url) ? "" : url}
@@ -4102,7 +4324,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                               <Input
                                 value={task.sourceVideoUrl || ""}
                                 onChange={(e) => updateTask(task.localId, "sourceVideoUrl", e.target.value)}
-                                aria-label={`任务${task.cardIndex}源视频链接`}
+                                aria-label={`任务${displayNumber}源视频链接`}
                                 placeholder="粘贴可直接播放的视频链接"
                                 disabled={requiresVideoTaskTracking(task)}
                                 className="bg-[var(--background)] border-[var(--border)] text-[11px] h-8 focus:border-[var(--primary)]/50"
@@ -4144,9 +4366,7 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                             </Button>
                             <Button data-workbench-action="secondary"
                               onClick={async () => {
-                                const fileName = task.cardIndex
-                                  ? `任务${task.cardIndex}.mp4`
-                                  : `video-${task.taskId}.mp4`;
+                                const fileName = `任务${displayNumber}.mp4`;
                                 await downloadVideo(task.videoUrl, fileName, task.taskId, task.storageUrl);
                               }}
                               className="flex-1 gap-1.5 bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90"
@@ -4179,22 +4399,38 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                           {(task.taskId || task.clientRequestId) && (
                             <button
                               data-video-stop=""
-                              onClick={() => cancelTask(task.localId)}
+                              type="button" disabled={stopping} aria-busy={stopping}
+                              onClick={() => void stop.once(stopKey, signal => cancelTask(task.localId, signal))}
                               title={boundVideoTaskModel(task, models).supportsRemoteCancel === true
                                 ? "终止本次任务并同步上游"
                                 : "先核对是否已投递；已投递任务须获上游终止确认"}
                               className="flex w-full items-center justify-center gap-2 rounded-lg bg-red-500 px-3 py-2 text-sm font-medium text-white hover:bg-red-600 active:bg-red-700 transition-colors"
                             >
                               <Square className="w-3.5 h-3.5 fill-white" />
-                              终止生成
+                              {stopping ? "正在确认终止…" : "终止生成"}
                             </button>
                           )}
                           {/* 状态文本 — 按上游真实状态显示 */}
                           <span className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                            <Loader2 className="w-3 h-3 animate-spin text-[var(--primary)]" />
-                            {videoProgressLabel(task)}
+                            {!attention && <Loader2 className="w-3 h-3 animate-spin text-[var(--primary)]" />}
+                            {attention?.detail || videoProgressLabel(task)}
                           </span>
-                          {!confirmingVideoSubmission && <>
+                          {task.taskId && <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+                            <button type="button" onClick={() => {
+                              interruptVideoWatch(task.taskId);
+                              pausedVideoWatch(identity.userId, task.taskId, !task.waitStopped);
+                              setTasks(all => all.map(t => t.localId === task.localId && t.taskId === task.taskId && isActiveVideoTaskStatus(t.status)
+                                ? { ...t, waitStopped: !t.waitStopped, manualStatusRead: false } : t));
+                              if (task.waitStopped) refreshHistoryFirstPage();
+                              else toast.info("已停止本页等待，上游任务仍可能继续处理和计费。");
+                            }}>{task.waitStopped ? "恢复查询" : "停止等待"}</button>
+                            {attention && <button type="button" disabled={task.manualStatusRead || stopping} onClick={() => {
+                              interruptVideoWatch(task.taskId);
+                              setTasks(all => all.map(t => t.taskId === task.taskId && isActiveVideoTaskStatus(t.status)
+                                ? { ...t, manualStatusRead: true } : t));
+                            }}>{task.manualStatusRead ? "正在查询…" : "刷新原单"}</button>}
+                          </div>}
+                          {!attention && <>
                           <div className="flex items-center gap-2.5" role="progressbar" aria-label="视频生成进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={typeof task.progress === "number" ? Math.min(100, Math.max(0, task.progress)) : undefined}>
                             <div className="relative h-2 flex-1 overflow-hidden rounded-full bg-[var(--muted)]/60">
                               <div className={"h-full rounded-full bg-[var(--primary)] transition-all " + (task.progress == null ? "animate-pulse" : "")} style={{ width: task.progress == null ? "35%" : Math.min(100, Math.max(0, task.progress)) + "%" }} />
@@ -4222,7 +4458,16 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                         </div>
                       ) : (
                         <div className={pairedLayout.cardFooter}>
-                          {selectedModel?.generationReady && cardQuoteFen !== null && (
+                          {durationMismatch && <div role="status" className="text-xs text-[var(--text-secondary)]">
+                            原时长 {task.durationSeconds} 秒不适用于当前型号。
+                            <button type="button" className="text-[var(--primary)]" onClick={() => updateTask(task.localId, "durationSeconds", null)}>改用 {duration} 秒</button>
+                          </div>}
+                          {selectedModel?.generationReady && !durationMismatch && getVideoBillingUnit(selectedModel) === "token" && (
+                            <p className="text-xs text-[var(--text-secondary)]" aria-live="polite">
+                              {videoTokenRateLabel(selectedModel, selectedResolution, cardInputCapabilities.supportsSourceVideoInput && !!task.sourceVideoUrl.trim())}
+                            </p>
+                          )}
+                          {selectedModel?.generationReady && !durationMismatch && cardQuoteFen !== null && (
                             <p className="text-xs text-[var(--text-secondary)]" aria-live="polite">
                               {selectedModel.explicitlyFree ? "本次生成免费" : `本次生成 ¥${(cardQuoteFen / 100).toFixed(2)}，成功后扣费`}
                               {cashBalance < cardQuoteFen / 100 && <span className="ml-2 text-red-500">余额不足</span>}
@@ -4230,14 +4475,14 @@ function UserVideoPage({ identity }: { identity: WorkbenchIdentity }) {
                           )}
                           <Button data-workbench-action={videoGenerationAction}
                             onClick={() => generate(task.localId)}
-                            disabled={!selectedModel?.available || !selectedModel.generationReady || missingSourceVideo || (cardInputCapabilities.supportsPrompt && !task.prompt.trim())}
-                            aria-describedby={missingSourceVideo ? `video-missing-source-${task.localId}` : undefined}
+                            disabled={modelsLoading || !selectedModel?.available || !selectedModel.generationReady || durationMismatch || !!missingInputs || missingSourceVideo || (cardInputCapabilities.supportsPrompt && !task.prompt.trim())}
+                            aria-describedby={missingSourceVideo || missingInputs ? `video-missing-source-${task.localId}` : undefined}
                             className="w-full gap-1.5 bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90"
                           >
                             <Zap className="w-4 h-4" /> {selectedModel ? "生成视频" : "请先选择可用模型"}
                           </Button>
-                          {missingSourceVideo && <p id={`video-missing-source-${task.localId}`} className="text-xs text-[var(--text-secondary)]">
-                            添加源视频链接后即可生成。
+                          {(missingSourceVideo || missingInputs) && <p id={`video-missing-source-${task.localId}`} className="text-xs text-[var(--text-secondary)]">
+                            请添加{[missingSourceVideo && "源视频链接", missingInputs].filter(Boolean).join("、")}。
                           </p>}
                         </div>
                       )}

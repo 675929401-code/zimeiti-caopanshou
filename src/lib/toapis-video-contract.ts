@@ -1,6 +1,20 @@
 import type { VideoGenerateParams, VideoModelConfig } from './video-adapter';
 
 export const TOAPIS_VIDEO_ENDPOINT = 'https://toapis.com/v1/videos/generations';
+export const TOAPIS_MAINLAND_VIDEO_ENDPOINT = 'https://api.toapis.cn/v1/videos/generations';
+
+export function isToApisVideoEndpoint(value: unknown): value is string {
+  return value === TOAPIS_VIDEO_ENDPOINT || value === TOAPIS_MAINLAND_VIDEO_ENDPOINT;
+}
+
+// Mainland workspace orders select the official regional origin before pricing,
+// reservation and dispatch. A prior attempt never switches in response to an error.
+export function toApisWorkspaceRoute<T extends Channel>(model: T, existing: boolean, savedEndpoint: unknown): T {
+  if (model.protocol_type !== 'toapis_video' || !isToApisVideoEndpoint(model.api_endpoint)) return model;
+  if (existing && !isToApisVideoEndpoint(savedEndpoint)) return model;
+  const endpoint = existing ? savedEndpoint : TOAPIS_MAINLAND_VIDEO_ENDPOINT;
+  return endpoint === model.api_endpoint ? model : { ...model, api_endpoint: endpoint };
+}
 
 const seedance = new Set(['seedance-2-5', 'seedance-2-5-flash', 'seedance-2', 'seedance-2-fast', 'seedance-2-mini']);
 const wan = new Set(['wan3.0-video', 'wan3.0-video-prime']);
@@ -20,7 +34,7 @@ type Channel = {
 export function isToApisHappyWan(config: Channel): boolean {
   const p = config.api_protocol_config as Record<string, unknown> | undefined;
   return config.provider === 'toapis' && config.protocol_type === 'toapis_video'
-    && config.api_endpoint === TOAPIS_VIDEO_ENDPOINT && isHappyWanName(config.model_name)
+    && isToApisVideoEndpoint(config.api_endpoint) && isHappyWanName(config.model_name)
     && p?.adapter_contract === TOAPIS_HAPPYWAN_CONTRACT && p.billing_unit === 'output_second'
     && (p.provider_billing_unit === undefined || p.provider_billing_unit === 'output_second')
     && p.bills_input_video_seconds === true && p.supports_source_video_input === true
@@ -57,7 +71,7 @@ export function toApisVideoBody(config: VideoModelConfig, input: VideoGeneratePa
   const isSeedance = seedance.has(model), isWan = wan.has(model), isKling = model === 'kling-4.0';
   const happy = isToApisHappyWan(config);
   if (config.api_protocol_config?.adapter_contract === TOAPIS_HAPPYWAN_CONTRACT && !happy) throw Error('HappyWan 渠道合同不匹配');
-  if (config.api_endpoint !== TOAPIS_VIDEO_ENDPOINT || !(isSeedance || isWan || isKling || happy)) throw Error('ToAPIs 视频渠道或型号不匹配');
+  if (!isToApisVideoEndpoint(config.api_endpoint) || !(isSeedance || isWan || isKling || happy)) throw Error('ToAPIs 视频渠道或型号不匹配');
   const resolution = (input.resolutionTier || input.resolution || '720p').toLowerCase();
   const duration = Number(input.duration ?? config.duration_seconds);
   const cfg = config.api_protocol_config || {};

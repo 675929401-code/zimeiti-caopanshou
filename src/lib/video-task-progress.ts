@@ -70,6 +70,7 @@ export function videoProgressStatus(input: ProgressInput): ActiveStatus {
 export function videoProgressLabel(input: ProgressInput): string {
   if (videoSubmissionConfirmationSignal(input) === true) return '正在确认结果';
   const stageLabels: Record<string, string> = {
+    billing_review: '视频已生成，账单待核对', usage_pending: '视频已生成，等待用量回执',
     waiting_power: '正在准备生成资源', waiting_ready: '正在等待服务就绪',
     retry_wait: '等待恢复原任务', dispatching: '正在提交任务', recovery_required: '正在恢复任务状态',
     result_staging: '正在接收视频', persisting: '正在保存视频', billing: '正在完成结算',
@@ -78,4 +79,27 @@ export function videoProgressLabel(input: ProgressInput): string {
   return stageLabels[String(input.processingStage || '')] || {
     pending: '提交中', queued: '排队中', processing: '生成中', generating: '生成中', finalizing: '正在保存视频',
   }[videoProgressStatus(input)];
+}
+
+// Keep stale/ambiguous receipts separate from terminal outcomes. This is a
+// display and monitoring policy only. It never cancels, charges or retries.
+export function videoWaitNotice(input: ProgressInput & {
+  billingState?: unknown; providerPollFailures?: unknown; startedAt?: unknown;
+}, now = Date.now()) {
+  const status = String(input.status || "").toLowerCase();
+  if (!["pending", "queued", "processing", "generating", "running", "in_progress", "finalizing", "billing_pending", "submitting"].includes(status)) return;
+  if (["quote_exceeded", "billing_review"].includes(String(input.billingState)) || input.processingStage === "billing_review") {
+    return { label: "账单待确认", detail: "视频已生成，费用待核对。保留原单，请勿重复提交。" };
+  }
+  if (input.billingState === "usage_pending") return { label: "用量待确认", detail: "视频已生成，正在核对原单用量。" };
+  if (videoSubmissionConfirmationSignal(input) === true) {
+    return { label: "提交待确认", detail: "上游尚未确认是否受理，原单已保留。请查原单，勿重复提交。" };
+  }
+  if (Number(input.providerPollFailures) >= 5) {
+    return { label: "查询中断", detail: "连续多次未能获取上游状态。请刷新原单，勿重复提交。" };
+  }
+  const start = typeof input.startedAt === "number" ? input.startedAt : Date.parse(String(input.startedAt || ""));
+  if (start > 0 && now - start >= 30 * 60_000) {
+    return { label: "等待超时", detail: "已等待超过 30 分钟，上游尚未返回最终结果。原单已保留，可以查询或申请终止。" };
+  }
 }

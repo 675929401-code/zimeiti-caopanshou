@@ -54,6 +54,9 @@ import { appendImageWorkbenchPromptTransfer } from "@/lib/image-workbench-transf
 import { FREE_CHAT_AGENT_ID } from "@/lib/virtual-agent-policy";
 import { FREE_CHAT_DEEP_THINKING_TYPE, shouldAutoEnableWebSearch } from "@/lib/free-chat-runtime-policy";
 import { bipStep } from "@/lib/business-ip/catalog";
+import { CreatorArchive, type SaveChoice } from "./chat/creator-archive";
+import { CreatorReply, RelayDialog, type RelayChoice } from "./chat/creator-relay";
+import { creatorCard, PUBLISH_AGENT, PUBLISH_TASK, readyAnswer, sourceTurn, usableCreator, SOURCE_TAG } from "@/lib/business-ip/creator";
 import { BusinessIpFlow } from "@/components/chat/business-ip-flow";
 import { chatContinuationText } from "@/lib/chat-regeneration-policy";
 
@@ -159,7 +162,13 @@ export function ChatView() {
   }, [activeReplyId, locallyStreaming, recoveredReplyStatus, checkConversationReply]);
   const router = useRouter();
   const isAdmin = state.auth.user?.role === "admin";
-  const canSwitchAssistant = isAdmin;
+  const [archive,setArchive]=useState<SaveChoice|null>(null);
+  useEffect(()=>{setArchive(null)},[activeReplyId,state.auth.user?.id]);
+  const [relay,setRelay]=useState<RelayChoice|null>(null);
+  const seoTarget=state.agents.find(a=>a.id===PUBLISH_AGENT && usableCreator(a));
+  const canSwitchAssistant = isAdmin || !!seoTarget;
+  const relayAgent=relay&&relay.scope===activeReplyId?state.agents.find(a=>a.id===relay.target&&usableCreator(a)):undefined;
+  useEffect(()=>{setRelay(null)},[activeReplyId]);
   const { inputValue, setInputValue, pendingImages, setPendingImages, editingMessageId, setEditingMessageId } =
     useComposerDraft(composerDraftsRef, activeReplyId);
   const composingRef = useRef(false);
@@ -585,6 +594,7 @@ export function ChatView() {
     () =>
       state.agents.filter((a) => {
         if (a.id === state.activeAgentId) return false;
+        if(state.auth.user?.role!=="admin" && (a.id!==PUBLISH_AGENT||!usableCreator(a)))return false;
         // 非管理员过滤不可用/已下架的智能体
         const isAdmin = state.auth.user?.role === "admin";
         if (!isAdmin && a.user_access === "hidden") return false;
@@ -613,7 +623,7 @@ export function ChatView() {
   const handleInputChange = (value: string) => {
     setInputValue(value);
 
-    // @ 切换助手仅管理员。普通用户输入里的 @ 保持原文，不打开选择器。
+    // 会员仅可明确选择发布卡，不扩大其他卡的权限。
     if (!canSwitchAssistant) {
       setShowMentionDropdown(false);
       return;
@@ -643,7 +653,7 @@ export function ChatView() {
       return;
     }
     const agent = state.agents.find((a) => a.id === agentId);
-    if (!agent || mentionStartIndex < 0) return;
+    if (!agent || mentionStartIndex < 0 || (!isAdmin && agent.id!==seoTarget?.id)) return;
 
     const before = inputValue.slice(0, mentionStartIndex);
     const after = inputValue.slice(mentionStartIndex + 1 + mentionSearch.length);
@@ -659,6 +669,7 @@ export function ChatView() {
   const sendDebounceRef = useRef(new Set<string>());
   const SEND_DEBOUNCE_MS = 500;
 
+  const draftBeforeRelay = activeConv ? composerDraftsRef.get(activeConv.id) : undefined;
   const handleSend = async () => {
     const trimmed = inputValue.trim();
     if (!trimmed && pendingImages.length === 0) return;
@@ -682,12 +693,24 @@ export function ChatView() {
     let messageContent = trimmed;
     let apiContent: string | undefined; // 实际发送给API的内容（协同时与展示内容不同）
 
-    // Check if there's a @mention. 非管理员不把 @ 解析成助手切换。
+    // 目标卡由稳定 ID 校验，常规 @ 与邮件地址保持原样。
     let mentionedAgentId: string | undefined = bipAgentId;
     // 仅匹配独立的@提及（@位于开头或前面是空格），避免匹配邮箱地址
     const mentionMatch = canSwitchAssistant ? trimmed.match(/(?:^|\s)@(\S+)(?:\s|$)/) : null;
     if (canSwitchAssistant && mentionMatch) {
-      const mentionedAgent = state.agents.find((a) => a.name === mentionMatch[1]);
+      const mentionedAgent = seoTarget && mentionMatch[1]===seoTarget.name ? seoTarget :
+        isAdmin ? state.agents.find((a) => a.name === mentionMatch[1]) : undefined;
+      if(mentionedAgent?.id===PUBLISH_AGENT && mentionedAgent.id!==activeAgent?.id && !editingMessageId){
+        if(!usableCreator(mentionedAgent)){ toast.warning('这张卡暂不可用');return }
+        const request=trimmed.replace(mentionMatch[0],' ').trim();
+        const answers=activeConv.messages.filter(m=>m.agentId!==PUBLISH_AGENT && readyAnswer(m)).reverse();
+        if(answers.length && !pendingImages.length && !/文案[：:]|原稿[：:]|正文[：:]|定稿[：:]|\n/.test(request) && (request.length<80 || /上[面一]|这[条版篇]|第.{1,3}版/.test(request))){
+          setShowMentionDropdown(false);
+          setRelay({target:PUBLISH_AGENT,scope:activeConv.id,request:request||PUBLISH_TASK,choices:answers,fromInput:true});
+          return;
+        }
+        if(!request){toast.info('请先粘贴文案，或在已完成的回答下选用这一版。');return}
+      }
       if (mentionedAgent) {
         mentionedAgentId = mentionedAgent.id;
 
@@ -711,7 +734,7 @@ export function ChatView() {
           if (lastAssistantMsg && lastAssistantMsg.content) {
             // 用户指令：去掉@提及部分，若为空则根据智能体名称自动推断
             const rawInstruction = trimmed.replace(/@\S+\s*/, '').trim();
-            const autoInstruction = inferAgentInstruction(mentionedAgent.name);
+            const autoInstruction = mentionedAgent.id===PUBLISH_AGENT ? PUBLISH_TASK : inferAgentInstruction(mentionedAgent.name);
             const userInstruction = rawInstruction || autoInstruction;
 
             // 直接发送用户指令或自动推断指令，对话历史已包含上下文无需重复
@@ -970,6 +993,7 @@ export function ChatView() {
           </div>
         </div>
         <div className="flex items-center gap-1.5">
+          {activeConv && creatorCard(activeConv.agentId) && state.auth.token && <button type="button" className="shrink-0 rounded-lg border border-[var(--border)] px-2 py-1 text-xs text-[var(--primary)] hover:bg-[var(--muted)]" onClick={()=>setArchive({scope:activeConv.id})}>作品档案</button>}
           {/* Quick nav: back to marketplace */}
           <NavButton icon={Home} label="主页" variant="ghost" onClick={() => dispatch({ type: "SET_ACTIVE_VIEW", payload: "marketplace" })} title="返回应用广场" />
           {/* Credits badge */}
@@ -1003,15 +1027,15 @@ export function ChatView() {
                       </AvatarFallback>
                     </Avatar>
                     <span className="text-sm text-[var(--foreground)] leading-relaxed whitespace-pre-line max-w-xl">
-                      {isBipProject ? (activeAgent.guideMessage || activeAgent.guide_message) : (activeAgent.guideMessage || activeAgent.guide_message || '').split('\n')[0]}
+                      {activeAgent.id===PUBLISH_AGENT ? '贴上定稿，我来写发布标题、作品描述和搜索词，再选封面画面、写封面大字和绘图提示词。' : isBipProject ? (activeAgent.guideMessage || activeAgent.guide_message) : (activeAgent.guideMessage || activeAgent.guide_message || '').split('\n')[0]}
                     </span>
                   </div>
-                  <p className="text-xs mt-3 text-[var(--text-secondary)]">{isBipProject ? '直接说你的情况，不清楚的内容由我协助判断。' : (canSwitchAssistant ? '输入问题，使用 @ 可以切换其他智能体' : '输入问题开始对话')}</p>
+                  <p className="text-xs mt-3 text-[var(--text-secondary)]">{isBipProject ? '直接说你的情况，不清楚的内容由我协助判断。' : (canSwitchAssistant ? '可以用 @ 邀请已开通的智能体回答' : '输入问题开始对话')}</p>
                 </>
               ) : (
                 <>
                   <p className="text-sm text-[var(--foreground)]">开始与 {activeConv?.agentName} 对话吧</p>
-                  <p className="text-xs mt-1.5 text-[var(--text-secondary)]">{canSwitchAssistant ? "输入问题，使用 @ 可以切换其他智能体" : "输入问题开始对话"}</p>
+                  <p className="text-xs mt-1.5 text-[var(--text-secondary)]">{canSwitchAssistant ? "可以用 @ 邀请已开通的智能体回答" : "输入问题开始对话"}</p>
                 </>
               )}
             </div>
@@ -1021,7 +1045,7 @@ export function ChatView() {
             <MessageBubble
               key={msg.id}
               message={msg.role === "user" && msg.error && activeConv.messages[idx + 1]?.role === "assistant" && activeConv.messages[idx + 1]?.error
-                ? { ...msg, error: undefined } : msg}
+                ? { ...msg, error: undefined } : msg.role==="user"&&SOURCE_TAG.test(msg.content)&&!msg.displayContent ? {...msg,displayContent:msg.content.replace(SOURCE_TAG,'已选用本条作品 · ')} : msg}
               processingInBackground={backgroundRunning && idx === activeConv.messages.length - 1}
               allMessages={activeConv?.messages}
               outputStyle={agentOutputStyle}
@@ -1162,6 +1186,9 @@ export function ChatView() {
               conversationId={activeConv.id}
               ownerUserId={state.auth.user?.id}
             />
+            {msg.role==='assistant' && creatorCard(msg.agentId||activeConv.agentId) && <CreatorReply msg={msg.agentId?msg:{...msg,agentId:activeConv.agentId}} agents={state.agents} disabled={locallyStreaming||backgroundRunning}
+              onArchive={()=>setArchive({scope:activeConv.id,text:msg.content,agent:msg.agentId||activeConv.agentId})}
+              onPick={(target,request)=>setRelay({scope:activeConv.id,target,request,choices:[msg]})}/>}
             </ChatErrorBoundary>
           ))}
 
@@ -1193,6 +1220,17 @@ export function ChatView() {
           {recoveredReplyStatus === "needs_confirmation" && !locallyStreaming && activeConv.messages.at(-1)?.role === "user" && (
             <div role="alert" className="mb-2 text-sm text-[var(--muted-foreground)]">上一次请求未收到完整回复。</div>
           )}
+          {archive && state.auth.token && activeConv && archive.scope===activeConv.id && <CreatorArchive key={state.auth.user?.id+activeConv.id} start={archive} token={state.auth.token} close={()=>setArchive(null)} useText={text=>{setInputValue(current=>[current,text].filter(Boolean).join("\n\n"));toast.success("已加入输入框，请补充要求后发送")}}/>}
+          {relay && relayAgent && activeConv && <RelayDialog choice={relay} agent={relayAgent} close={()=>setRelay(null)} send={(source,request)=>{
+            setRelay(null);
+            if (isConvStreaming(activeConv.id)||backgroundRunning||!activeConv.messages.some(m=>m.id===source.id&&m.content===source.content&&readyAnswer(m))){
+              toast.info('请等回复完成，再重新选择要用的版本');return;
+            }
+            const target=relayAgent.id, scope=activeConv.id;
+            if(relay.fromInput)setInputValue('');
+            void sendMessage('交给'+relayAgent.name+' · '+request,target,undefined,modelOverrideForTarget(target),sourceTurn(source,request),deepThinkingForTarget(target))
+             .then(accepted=>{if(!accepted&&relay.fromInput&&draftBeforeRelay&&!composerDraftsRef.getIndex().has(scope))composerDraftsRef.put(scope,draftBeforeRelay)});
+          }}/>}
           {/* Mention Dropdown */}
           {showMentionDropdown && (
             <div className="absolute bottom-full left-0 mb-2 w-80 max-h-72 overflow-hidden bg-[var(--card)]/90 backdrop-blur-md rounded-xl shadow-2xl border border-[var(--border)]/60 z-50 flex flex-col animate-fade-scale" role="dialog" aria-label="选择智能体">

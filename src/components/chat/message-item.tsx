@@ -11,6 +11,8 @@ import { ReasoningBlock } from "@/components/chat/reasoning-block";
 import { storyboardPromptVisibleText } from "@/lib/storyboard-prompt-draft";
 import { officialStoryboardDirectorIdentity } from "@/lib/storyboard-director-identity";
 import { StreamingContentWrapper } from "@/components/chat/message-content";
+import { isPetDirector } from "@/lib/pet-director-delivery";
+import { PetDirectorReply } from "@/components/chat/pet-director-reply";
 import { VideoPromptHandoff, type VideoPromptHandoffHandle } from "@/components/chat/video-prompt-handoff";
 import { ImageGallery, type GeneratedImage } from "@/components/chat/image-gallery";
 import type { OutputStyle } from "@/types/coze";
@@ -151,7 +153,7 @@ function MessageImage({ value, index }: { value: string; index: number }) {
 
 // ======================== MessageBubble ========================
 
-const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onContinue, onDelete, onEdit, fontSize, outputStyle, onStyleChange, onSaveStyleAsTemplate, responseFormat, primaryAgentId, conversationId, ownerUserId, processingInBackground }: { message: ChatMessage; processingInBackground?: boolean; allMessages?: ChatMessage[]; onRetry?: () => void; onContinue?: () => void; onDelete?: () => void; onEdit?: (content: string) => void; fontSize?: number; outputStyle?: OutputStyle; onStyleChange?: (style: OutputStyle) => void; onSaveStyleAsTemplate?: () => void; responseFormat?: string; primaryAgentId?: string; conversationId?: string; ownerUserId?: string }) {
+const MessageBubble = React.memo(function MessageBubble({ message, allMessages, onRetry, onContinue, onDelete, onEdit, fontSize, outputStyle, onStyleChange, onSaveStyleAsTemplate, responseFormat, primaryAgentId, conversationId, ownerUserId, processingInBackground }: { message: ChatMessage; processingInBackground?: boolean; allMessages?: ChatMessage[]; onRetry?: () => void; onContinue?: () => void; onDelete?: () => void; onEdit?: (content: string) => void; fontSize?: number; outputStyle?: OutputStyle; onStyleChange?: (style: OutputStyle) => void; onSaveStyleAsTemplate?: () => void; responseFormat?: string; primaryAgentId?: string; conversationId?: string; ownerUserId?: string }) {
   const isUser = message.role === "user";
   const agentId = message.agentId || primaryAgentId;
   const promptPushTarget = resolveAgentPromptPushTarget(agentId, outputStyle);
@@ -190,6 +192,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
     ? visibleText.slice(0, errorOffset).replace(/(?:\s*---\s*)?[*⚠\s]+$/u, "").trimEnd()
     : visibleText;
   const hasVisibleText = Boolean(replyText.trim());
+  const petDirector = !isUser && hasStoryboardPromptPush && isPetDirector(agentId) ? agentId : undefined;
   const hasVisibleOutput = Boolean(hasVisibleText || message.images?.length || message.generatedImages?.length);
   const hasSummary = !isUser && Boolean(message.reasoningContent?.trim());
   const status = !isUser && !failure ? (
@@ -305,6 +308,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
     onStyleChange?.(next);
   };
 
+  const body = <StreamingContentWrapper text={replyText} messageId={message.id} isUser={isUser} outputStyle={!hasStoryboardPromptPush && showFormatBar ? localStyle : outputStyle} fontSize={fontSize} isStreaming={message.isStreaming} hasReasoning={hasSummary} responseFormat={responseFormat} agentId={agentId} />;
   return (
     <article
       onClickCapture={event => {
@@ -362,7 +366,12 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
             interrupted={isFailed || isOutcomeUnknown || /\[(?:已终止|已停止接收)/u.test(visibleText)} />
         ) : status}
 
-        {(hasVisibleText || (!failure && !hasSummary)) && <StreamingContentWrapper text={replyText} messageId={message.id} isUser={isUser} outputStyle={!hasStoryboardPromptPush && showFormatBar ? localStyle : outputStyle} fontSize={fontSize} isStreaming={message.isStreaming} hasReasoning={hasSummary} responseFormat={responseFormat} agentId={agentId} />}
+        {(hasVisibleText || (!failure && !hasSummary)) && (
+          petDirector && !message.isStreaming && !failure && !processingInBackground
+            ? <PetDirectorReply message={message} messages={allMessages} agentId={petDirector}
+                conversationId={conversationId} ownerUserId={ownerUserId} fontSize={fontSize}>{body}</PetDirectorReply>
+            : body
+        )}
 
         {message.images && message.images.length > 0 && (
           <div className="flex flex-wrap gap-2 mt-2">
@@ -419,7 +428,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onRetry, onCo
           {!hasStoryboardPromptPush && <button onClick={() => setShowFormatBar(!showFormatBar)} className={cn("chat-message-action p-1 rounded-md transition-colors", showFormatBar ? "text-[var(--primary)] bg-[var(--primary)]/10" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)]")} title="格式调节" aria-label="调节回复格式">
             <Palette className="w-3.5 h-3.5" />
           </button>}
-          {promptPushTarget ? (
+          {petDirector ? null : promptPushTarget ? (
             <VideoPromptHandoff ref={videoHandoffRef} message={message} conversationId={conversationId} ownerUserId={ownerUserId}
               preferredTarget={promptPushTarget} agentId={agentId} />
           ) : <span role="status" className="text-[11px] text-[var(--muted-foreground)]">推送目标无效，请管理员重新选择</span>}

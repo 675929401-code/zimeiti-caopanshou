@@ -147,6 +147,9 @@ async function main() {
   const many = loadStream(async () => { reads++; return Response.json({ status: reads === 13 ? "completed" : "running" }); }, fastTimers);
   const request = new TrackedAbortController();
   const response = await many.GET({ url: "http://local/api/video/stream?taskId=owned&modelId=model", signal: request.signal });
+  assert.equal(response.headers.get("x-accel-buffering"), "no");
+  assert.match(response.headers.get("cache-control") || "", /private.*no-store.*no-transform/);
+  assert.match(response.headers.get("vary") || "", /Authorization.*Cookie/);
   assert.match(await response.text(), /event: completed/); assert.equal(reads, 13);
   assert.equal(tracked.get(request.signal)?.size, 0);
   for (const listeners of tracked.values()) assert.equal(listeners.size, 0);
@@ -177,11 +180,13 @@ async function main() {
   checks.push("Cancellation during an in-flight owner read discards its result and prevents repeat reads; pre-aborted requests read no DB");
 
   const directory = ".codex-evidence/storyboard-delivery-audit-20261023/repair/production-stability/backend";
-  mkdirSync(directory, { recursive: true });
   const report = { passed: true, checkedAt: new Date().toISOString(), checks,
     bindings: [imageFile, streamFile, "src/lib/image-failure-history.ts", "src/lib/image-output-contract.ts"].map(file => ({ file,
       sha256: createHash("sha256").update(readFileSync(file)).digest("hex") })), networkCalls: 0, databaseWrites: 0, paidCalls: 0 };
-  writeFileSync(`${directory}/targeted-tests.json`, JSON.stringify(report, null, 2));
+  if (process.env.WRITE_TEST_EVIDENCE === "1") {
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(`${directory}/targeted-tests.json`, JSON.stringify(report, null, 2));
+  }
   console.log(JSON.stringify(report, null, 2));
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

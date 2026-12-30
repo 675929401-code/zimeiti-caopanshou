@@ -36,14 +36,23 @@ for (const status of ["completed", "failed", "cancelled"]) {
   assert.match(branch, /refreshHistoryFirstPage\(\)/u, `SSE ${status} must refresh history page 0`);
 }
 
-const reconnectStart = page.indexOf("流结束未收到终态");
-const reconnectEnd = page.indexOf("const activeTasksAll", reconnectStart);
+const reconnectStart = page.indexOf("const watching = () =>", sseSwitchEnd);
+const reconnectEnd = page.indexOf("}, [tasks, auth?.token, refreshHistoryFirstPage]);", reconnectStart);
 assert.ok(reconnectStart >= 0 && reconnectEnd > reconnectStart, "missing SSE status fallback block");
 const reconnectBlock = page.slice(reconnectStart, reconnectEnd);
-for (const status of ["completed", "failed", "cancelled"]) {
-  assert.match(reconnectBlock, new RegExp(`sd\\.status === ["']${status}["'][\\s\\S]{0,700}?refreshHistoryFirstPage\\(\\)`, "u"),
-    `status fallback ${status} must refresh history page 0`);
+for (const marker of [
+  "!ac.signal.aborted", "sseRefs.current.get(id)?.abortController === ac",
+  'fetch("/api/video/status?"', "signal: AbortSignal.any([ac.signal, AbortSignal.timeout(12_000)])", "response.ok", "result.taskId === id",
+  '["completed", "failed", "cancelled"].includes(result.status)',
+  "t.taskId === id && isActiveVideoTaskStatus(t.status)",
+  "refreshHistoryFirstPage()", "sseRefs.current.delete(id)",
+]) {
+  assert.ok(reconnectBlock.includes(marker), "missing safe original-order fallback: " + marker);
 }
+assert.match(reconnectBlock, /includes\(result\.status\)[\s\S]*?refreshHistoryFirstPage\(\)[\s\S]*?sseRefs\.current\.delete\(id\)/u);
+assert.doesNotMatch(reconnectBlock, /\/api\/video\/(?:generate|cancel)/u);
+assert.match(reconnectBlock, /activeTasksAll\.some\(requiresVideoTaskTracking\)/u);
+assert.match(reconnectBlock, /cancelled = activeTasksAll\.filter\(t => t\.status === "cancelled"\)/u);
 
 const submitTerminalStart = page.indexOf("if (data.task_id || data.taskId");
 const submitTerminalEnd = page.indexOf("} else {", page.indexOf('data.status === "cancelled"', submitTerminalStart));

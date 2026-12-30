@@ -225,6 +225,25 @@ const temporaryHistory = historyDto.records.find(item => item.imageDeliveryRecei
 assert.ok(temporaryHistory); assert.equal(temporaryHistory.cloudStored, false); assert.equal(temporaryHistory.billing.chargedAmount, .2);
 assert.ok(queries.includes("wallet_operations"));
 checks.push("actual history GET covers completed, failure, active and temporary receipt branches without disclosing prompt or hidden plan fields");
+const scenarios = load("src/lib/cover-creation-scenario.ts");
+assert.equal(scenarios.coverMaterialScenario({ assets: [] }), "script");
+assert.equal(scenarios.coverMaterialScenario({ contentKind: "product", assets: [] }), "product");
+assert.equal(scenarios.coverMaterialScenario({ imageMode: "compose", assets: [{ role: "identity_subject" }] }), "reference");
+assert.equal(scenarios.coverMaterialScenario({ assets: [{ role: "background_canvas" }] }), "background");
+const linkedId = "01234567-1234-4567-8123-123456789012";
+tables.cover_generation_attempts.push({ ...attempt, state: "completed", result_asset_id: assetId, history_record_id: "fixture-history",
+  client_trace_id: "coverwb_" + linkedId, client_idempotency_key: "coverwb_" + linkedId });
+tables.cover_prepare_operations = [{ id: linkedId, materials: { assets: [], contentKind: "product", text: secret } }];
+for (const scenario of scenarios.coverCreationModes) {
+  const scoped = await history.GET({ nextUrl: new URL("http://fixture.invalid/api/cover/history?scenario=" + scenario) });
+  assert.equal(scoped.status, 200);
+  const data = await scoped.json();
+  noPrivate(data);
+  assert.equal(data.records.some(item => item.assetId === assetId), scenario === "product");
+  assert.ok(data.records.every(item => item.creationScenario === scenario));
+}
+assert.equal((await history.GET({ nextUrl: new URL("http://fixture.invalid/api/cover/history?scenario=invalid") })).status, 400);
+checks.push("a text-only product receipt appears exclusively in product history and never leaks its material snapshot");
 assert.equal(forbiddenCalls, 0);
 for (const [filename, source] of sources) assert.equal(readFileSync(filename, "utf8"), source, `Source changed during test: ${filename}`);
 console.log(JSON.stringify({ passed: true, checks: checks.length, networkCalls: 0, providerCalls: 0, liveDatabaseCalls: 0,

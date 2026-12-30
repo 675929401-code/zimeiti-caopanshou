@@ -104,7 +104,11 @@ function fixture(options = {}) {
       videoPrompt: '', referenceImageUrls: [], imageStatus: 'idle', videoStatus: 'idle' }],
   } };
   const imageSubmissionsRef = { current: new Set() };
-  const browser = { localStorage: storage };
+  const browser = { localStorage: storage, confirm: text => {
+    assert.match(text, /重新生成分段.*分镜图[\s\S]*本次报价/u);
+    probe.confirmations = (probe.confirmations || 0) + 1;
+    return Boolean(probe.approveNewImage);
+  } };
   const attempts = actualModule('src/lib/browser-client-attempt.ts', { window: browser });
   const globals = {
     exports: {}, crypto: webcrypto, TextEncoder, URL, Error, window: browser,
@@ -299,9 +303,16 @@ assert.equal(reloaded.card().imageStatus, 'done');
 assert.equal(reloaded.card().imageAssetId, 'fixture-generated-asset');
 assert.equal(reloaded.card().imageStorageKey, 'images/generated/fixture.png');
 assert.equal(reloaded.card().imagePriceCharged, 0.25);
+assert.equal(reloaded.probe.confirmations, undefined, 'delivery recovery must not prompt for another purchase');
 groups++;
 
+assert.equal(await reloaded.send(), null);
+assert.equal(reloaded.probe.confirmations, 1);
+assert.equal(reloaded.probe.requests.length, 1, 'cancelling a remake must keep the original delivery');
+assert.equal(reloaded.card().imageAssetId, 'fixture-generated-asset');
+reloaded.probe.approveNewImage = true;
 assert.ok(await reloaded.send(), JSON.stringify(reloaded.probe.notices));
+assert.equal(reloaded.probe.confirmations, 2);
 assert.notEqual(reloaded.probe.requests[1].clientIdempotencyKey, first.clientIdempotencyKey);
 assert.equal(reloaded.probe.requests[1].resumeDeliveryOnly, false);
 assert.equal(reloaded.card().imageAttemptOrdinal, 2);

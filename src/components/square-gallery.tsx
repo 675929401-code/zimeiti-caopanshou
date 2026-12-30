@@ -3,12 +3,14 @@
 import { useWorkspaceIntent } from "./workspace-route";
 import Image from "next/image";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { ArrowRight, Clock3, Heart, LayoutGrid, MessageCircle, Search } from "lucide-react";
+import { ArrowRight, Heart, LayoutGrid, MessageCircle, PawPrint, Search } from "lucide-react";
+import { PET, isBusinessTab,
+  type SquareCatalog, type SquareSelection } from "@/lib/square-agent-catalog";
+import "./square-category-bar.css";
 import { useApp } from "@/contexts/app-context";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { conversationTitle, searchAliases, defaultPosters, isHistoryRow, type AppLink, type Square } from "./square-navigation";
 
-export const RECENT_CATEGORY = "__recent_agents__";
 const posterOptions: Record<string, [string, string, string?]> = {
   storyboard_workbench: ["把文案拆成镜头", "开始编排"],
   clone: ["用参考视频做带货短片", "开始复刻"],
@@ -42,12 +44,19 @@ function Poster({ item, onClick }: { item: AppLink; onClick: () => void }) {
   </button>;
 }
 
-export function SquareHeading({ square, search, categories, active, select, favorites }: {
+export function SquareHeading({ square, search, categories, active, select, favorites, catalog, selection }: {
   square: Square; search: ReactNode; categories: { key: string; label: string }[];
   active: string; select: (id: string) => void; favorites?: number;
+  catalog?: SquareCatalog; selection: SquareSelection;
 }) {
   const selected = defaultPosters.flatMap(key => square.directory.filter(item => item.key === key));
-  const tabs = categories.flatMap(c => c.key === "favorites" ? [c, { key: RECENT_CATEGORY, label: "最近使用" }] : [c]);
+  const personal = (key: string) => key === "all" || key === "favorites";
+  const tabs = catalog ? [
+    ...categories.filter(c => personal(c.key)),
+    ...catalog.categories,
+    ...categories.filter(c => !personal(c.key) && !isBusinessTab(c.key)),
+  ] : categories;
+  const current = selection?.tab.key ?? active;
   const row = useRef<HTMLDivElement>(null);
   const previous = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -60,7 +69,7 @@ export function SquareHeading({ square, search, categories, active, select, favo
     const rect = next.getBoundingClientRect();
     const bounds = bar.getBoundingClientRect();
     const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (old?.isConnected && motion && rect.width) {
+    if (old?.isConnected && motion && rect.width && Math.abs(old.getBoundingClientRect().top - rect.top) < 5) {
       const from = old.getBoundingClientRect();
       next.querySelector(".sq-line")?.animate([
         { transform: "translateX(" + (from.left - rect.left) + "px) scaleX(" + from.width / rect.width + ")" },
@@ -77,14 +86,19 @@ export function SquareHeading({ square, search, categories, active, select, favo
       </div>}
     <div className="sq-toolbar">
     <div className="sq-heading">
-      <h1>智能体广场</h1>{search}
+      <div className="sq-title-group">
+        <h1>智能体广场</h1>
+        {catalog?.tracks.map(t => <button key={t.key} type="button" className="sq-pet" aria-pressed={current === t.key}
+          onClick={() => select(t.key)}>{t.key===PET ? <PawPrint size={16} aria-hidden="true"/> : <LayoutGrid size={15} aria-hidden="true"/>}{t.label}</button>)}
+      </div>{search}
     </div>
     <div className="sq-categories" role="group" aria-label="智能体分类" ref={row}>
-      {tabs.map(c => <button key={c.key} data-agent-category={c.key} aria-pressed={c.key === active}
-        onClick={() => select(c.key)}>{c.key === "favorites" && <Heart size={16}/>}{c.key === RECENT_CATEGORY && <Clock3 size={16}/>}{c.label}
+      {tabs.map(c => <button key={c.key} type="button" data-agent-category={c.key} aria-pressed={c.key === current}
+        onClick={() => select(c.key)}>{c.key === "favorites" && <Heart size={16}/>}{c.label}
         {c.key === "favorites" && favorites != null && <small>{favorites}</small>}
-        {c.key === active && <span className="sq-line" aria-hidden="true"/>}</button>)}
+        {c.key === current && <span className="sq-line" aria-hidden="true"/>}</button>)}
     </div>
+
     </div>
   </>;
 }

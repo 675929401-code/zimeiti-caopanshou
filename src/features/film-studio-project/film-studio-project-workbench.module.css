@@ -1173,3 +1173,240 @@
     transition: none;
   }
 }
+
+.statusBar {
+  flex-wrap: wrap;
+}
+
+.statusBar > span {
+  min-width: 12rem;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.draftActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.draftActions button {
+  border: 1px solid currentColor;
+  background: rgba(255, 255, 255, .75);
+  color: inherit;
+  padding: 6px 12px;
+  min-height: 32px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.draftActions button:hover:not(:disabled) {
+  background: white;
+}
+
+.draftActions button:disabled {
+  opacity: .6;
+}
+
+.review {
+  width: min(920px, 94vw);
+  max-width: none;
+  max-height: min(820px, 90dvh);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--fsp-line);
+  border-radius: 18px;
+  background: white;
+  color: var(--fsp-text);
+  box-shadow: 0 22px 74px rgba(15, 23, 42, .16);
+}
+
+.review[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.review::backdrop {
+  background: rgba(15, 23, 42, .4);
+}
+
+.reviewHeader,
+.reviewFooter {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  align-items: center;
+  padding: 19px 24px;
+  justify-content: space-between;
+}
+
+.reviewHeader {
+  border-bottom: 1px solid var(--fsp-line);
+}
+
+.reviewHeader h2,
+.reviewRow h3,
+.reviewHeader p {
+  margin: 0;
+}
+
+.reviewHeader h2 {
+  font-size: 19px;
+  line-height: 1.45;
+}
+
+.reviewHeader p {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--fsp-muted);
+  margin-top: 4px;
+}
+
+.closeReview {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--fsp-soft);
+  border: 1px solid var(--fsp-line);
+  color: #475569;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.reviewBody {
+  overflow: auto;
+  min-height: 0;
+  padding: 20px 24px;
+  overscroll-behavior: contain;
+}
+
+.reviewRow + .reviewRow {
+  margin-top: 22px;
+}
+
+.reviewRow h3 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+  margin-bottom: 9px;
+}
+
+.reviewRow h3 span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fsp-muted);
+}
+
+.reviewRow h3 span[data-kind="conflict"] {
+  color: #92400e;
+}
+
+.reviewRow h3 span[data-kind="locked"] {
+  color: #b91c1c;
+}
+
+.reviewPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.reviewPair > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid var(--fsp-line);
+  background: var(--fsp-soft);
+  padding: 10px 15px 13px;
+  font-size: 13px;
+}
+
+.reviewPair > div[data-chosen="true"] {
+  border-color: #9f86ff;
+  background: #f6f4ff;
+}
+
+.reviewPair strong,
+.reviewPair label {
+  display: flex;
+  align-items: center;
+  font-weight: 650;
+  min-height: 28px;
+  gap: 8px;
+  color: #475569;
+}
+
+.reviewPair label {
+  cursor: pointer;
+}
+
+.reviewPair [data-chosen="true"] :is(strong, label) {
+  color: var(--fsp-primary-dark);
+}
+
+.reviewPair input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--fsp-primary);
+}
+
+.reviewPair pre {
+  position: relative;
+  max-height: 12.25em;
+  overflow: auto;
+  margin: 4px 0 0;
+  padding-right: 6px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.reviewPair mark {
+  background: #ffedb6;
+  color: #713f12;
+  border-radius: 3px;
+}
+
+.reviewRow .jumpEdit {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  padding: 4px;
+  font-size: 13px;
+  color: var(--fsp-primary-dark);
+  cursor: pointer;
+}
+
+.reviewFooter {
+  border-top: 1px solid var(--fsp-line);
+  flex-wrap: wrap;
+  font-size: 13px;
+  padding-block: 15px;
+}
+
+.reviewFooter > span {
+  flex: 1;
+  min-width: 155px;
+  color: #475569;
+}
+
+.review :is(button, pre, input):focus-visible,
+.draftActions button:focus-visible {
+  outline: 3px solid #9176ff;
+  outline-offset: 3px;
+}
+
+@media (max-width: 660px) {
+  .reviewPair { grid-template-columns: minmax(0, 1fr); }
+  .reviewHeader, .reviewFooter, .reviewBody { padding: 14px; }
+  .reviewFooter > span { flex-basis: 100%; }
+}

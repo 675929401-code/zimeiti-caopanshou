@@ -952,7 +952,10 @@ export default function UnifiedModelDialog({
           </header>
 
           <div className={editor.body}>
-          {!isEdit && credentialSources.length > 0 && (
+          {!isEdit && form.model_type === "video" && (
+            <p className="text-sm text-[var(--muted-foreground)]">每个视频型号使用独立密钥，请确认密钥所属分组与型号一致。</p>
+          )}
+          {!isEdit && form.model_type !== "video" && credentialSources.length > 0 && (
             <label className="grid gap-1.5 text-sm font-medium">
               渠道凭据
               <select value={reuseSourceId} aria-label="渠道凭据来源" className={inputCls} onChange={event => {

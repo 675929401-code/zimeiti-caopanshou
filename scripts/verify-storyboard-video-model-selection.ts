@@ -10,6 +10,9 @@ import {
   resolveStoryboardVideoResolution,
   resolveStoryboardVideoSelection,
   storyboardVideoModelSelectionIssue,
+  storyboardDurationChoices,
+  storyboardSelectionLabel,
+  storyboardVideoFitsFilter,
   resolveStoryboardInitialVideoModelId,
   type StoryboardVideoSelectionModel,
 } from "../src/lib/storyboard-video-model-selection";
@@ -39,11 +42,50 @@ async function main() {
   const normalFlash = model({ ...directBoard, id: "normal-flash", name: "Omni Flash · 10秒 · 图生视频" });
   const perSecond = model({ ...directBoard, id: "per-second", billingUnit: "output_second" });
   assert.equal(resolveStoryboardInitialVideoModelId("", [normalFlash, perSecond]), perSecond.id);
+  const a = { ...perSecond, id: "a-default", variantLabel: "A" };
+  const c = { ...perSecond, id: "c-explicit", variantLabel: "C" };
+  assert.equal(resolveStoryboardInitialVideoModelId("", [c, a]), a.id);
+  assert.equal(resolveStoryboardInitialVideoModelId("", [c, {...a, generationReady:false}]), c.id);
+  assert.equal(resolveStoryboardInitialVideoModelId(c.id, [c, a]), c.id);
   assert.equal(resolveStoryboardInitialVideoModelId("normal-flash", [normalFlash, perSecond]), normalFlash.id);
   assert.equal(resolveStoryboardInitialVideoModelId("", [normalFlash, {...perSecond,priceReady:false}]), normalFlash.id);
   const requiredAudio = model({ id: "requires-audio", name: "Omni Flash 10", minReferenceAudios: 1, maxReferenceAudios: 1 });
   const requiredTail = model({ id: "requires-tail", name: "Omni Flash 10", requiresLastFrame: true, requiresFirstFrame: true, maxReferenceImages: 2 });
   const pureText = model({ id: "text-fallback", supportsImageInput: false, workflowInputMode: "text", maxReferenceImages: 0 });
+  const imageVideo = (id: string, max: number) => ({
+    ...directBoard, id, billingUnit: "output_second" as const, durationMode: "range" as const, minDuration: 4, maxDuration: max,
+    durationStep: 1, nativeDurations: [],
+  });
+  const short = imageVideo("short",15), long = imageVideo("long",30);
+  const unavailable = { ...long, id: "missing", generationReady: false, readinessMessage: "原分组未列出" };
+  const edit = { ...sourceEdit, id: "source-edit" };
+  const tail = { ...requiredTail, id: "tail" };
+  const choices = storyboardDurationChoices([short, long, unavailable, edit, tail]);
+  assert.deepEqual(choices.seconds, Array.from({length:27}, (_, index)=>index+4));
+  assert.deepEqual(choices.bySeconds.get(30)?.map(m=>m.id), ["long"]);
+  assert.equal(choices.bySeconds.get(15)?.length, 2);
+  assert.equal(choices.unavailable.length, 3);
+  for (const flags of [{directoryUnconfirmed:true},{directoryWarning:"本组未列出"}]) {
+    const pending = {...long, ...flags};
+    assert.equal(storyboardVideoFitsFilter(pending,"all","","label"),false);
+    const unknown = storyboardDurationChoices([short,pending]);
+    assert.equal(unknown.unavailable[0].model, pending);
+    assert.match(unknown.unavailable[0].reason,/刷新/u);
+    assert.equal(unknown.bySeconds.has(30),false);
+    assert.equal(storyboardDurationChoices([short,long]).bySeconds.has(30),true);
+  }
+  assert.deepEqual(choices.selectable.map(m => m.id), [short.id, long.id]);
+  const favorites = new Set([short.id, unavailable.id]);
+  assert.equal(choices.selectable.filter(m => favorites.has(m.id)).length, 1);
+  assert.equal(choices.unavailable.filter(item => favorites.has(item.model.id)).length, 1);
+  for (const m of [unavailable,edit,tail]) assert.equal(storyboardVideoFitsFilter(m,"all","","label"),false);
+  assert.equal(storyboardVideoFitsFilter(pureText,"all","","label"),true);
+  assert.equal(storyboardVideoFitsFilter(short,"all","g72","Grok · G72"),true);
+  assert.deepEqual(storyboardDurationChoices([short,long], {modelId:"long",duration:10}).seconds.at(-1),15);
+  assert.equal(storyboardSelectionLabel(true,long),"分镜图 · 4–30 秒");
+  assert.equal(storyboardSelectionLabel(false,{durationSeconds:8,durationMode:"fixed"}),"仅文字 · 固定 8 秒");
+  assert.equal(storyboardSelectionLabel(true,{...long,durationMode:"discrete",nativeDurations:[5,10,15]}),"分镜图 · 5 / 10 / 15 秒");
+  assert.equal(storyboardSelectionLabel(true,edit),"分镜图 · 随源视频时长");
   assert.equal(resolveStoryboardInitialVideoModelId(undefined, [sourceEdit, directBoard]), directBoard.id);
   assert.equal(resolveStoryboardInitialVideoModelId(undefined, [sourceEdit, requiredAudio, requiredTail, normalFlash, directBoard]), normalFlash.id);
   assert.equal(resolveStoryboardInitialVideoModelId(undefined, [pureText, directBoard]), directBoard.id, "fresh workspaces prefer the ordinary storyboard-image workflow");
@@ -150,28 +192,12 @@ async function main() {
   });
 
   const root = process.cwd();
-  const review = JSON.parse(await readFile(path.join(
-    root,
-    "public/storyboard-reviews/dog-rejection-signals-14shot-20260821.json",
-  ), "utf8")) as {
-  run: {
-    videoModelId: string;
-    videoResolution: string;
-    videoDuration: number;
-    ratio: string;
-    videoContract: { modelId: string; resolution: string; duration: number; ratio: string };
-  };
-  };
-  assert.equal(review.run.videoModelId, "pm_tabUjazl2a7DJ2POEriC-Ogo");
-  assert.deepEqual(review.run.videoContract, {
-    modelId: "pm_tabUjazl2a7DJ2POEriC-Ogo",
-    resolution: "2K",
-    duration: 10,
-    ratio: "16:9",
-  });
-  assert.equal(review.run.videoResolution, "2K");
-  assert.equal(review.run.videoDuration, 10);
-  assert.equal(review.run.ratio, "16:9");
+  // Historical media may be retired. Restoring a project still must not
+  // change its selected model, price tier or duration without confirmation.
+  const saved = { modelId: "pm_tabUjazl2a7DJ2POEriC-Ogo", resolution: "2K", duration: 10, ratio: "16:9" };
+  assert.equal(resolveStoryboardInitialVideoModelId(saved.modelId, [normalFlash, perSecond]), saved.modelId);
+  const restored = model({ id: saved.modelId, resolutionOptions: ["720p", "2K"], defaultResolution: "720p" });
+  assert.deepEqual(resolveStoryboardVideoSelection(restored, saved), { resolution: "2K", duration: 10, ratio: "16:9" });
 
   const workbench = await readFile(path.join(root, "src/components/storyboard-workbench.tsx"), "utf8");
   assert.doesNotMatch(workbench, /lockedToAnotherModel/u, "review contract must not disable every alternative model");
@@ -181,11 +207,13 @@ async function main() {
   assert.match(workbench, /preferredContract\?\.resolution \|\| run\.videoResolution/u, "self-host selection must restore the review's 2K contract");
   assert.doesNotMatch(workbench, /验收推荐模型；可手动选择其他兼容模型/u, "internal acceptance labels are not product UI");
   assert.match(workbench, /resolveStoryboardInitialVideoModelId\(requestedVideoModelId, nextVideos\)/u, "missing saved selections must not silently pick another channel");
-  assert.match(workbench, /aria-disabled=\{Boolean\(selectionIssue\)\}/u, "unavailable models must remain visible with a public status explanation");
+  assert.match(workbench, /aria-disabled=\{Boolean\(selectionIssue\) \|\| imageSettingsLocked\}/u, "model issues and active image operations must both be announced as disabled");
   assert.match(workbench, /const batchVideoBlockedReason = activeVideoSelectionIssue\s*\? publicModelSelectionNotice\(activeVideoSelectionIssue, "视频模型"\)/u, "generation guidance must use the public notice boundary");
   assert.doesNotMatch(workbench, /publicVideoModelCompatibilityMessage\(/u, "internal compatibility diagnostics must not bypass the public notice boundary");
-  assert.match(workbench, /videoModels\.map\(\(model\) =>/u, "unavailable models must remain in the visible catalog");
-  assert.match(workbench, /disabled=\{Boolean\(selectionIssue\)\}/u, "unpublished or unavailable visible models must not change the selection");
+  assert.doesNotMatch(workbench, /其他视频型号|换型号可选|durationChoices\.unavailable\.map/u, "keep alternate workflows out of the storyboard menu");
+  assert.match(workbench, /if \(!displayedVideoIds\.has\(model.id\)\) return null/u);
+  assert.match(workbench, /useModelFavorites\("video", userId, durationChoices\.selectable\)/u, "count only favorites in the primary picker");
+  assert.match(workbench, /\sdisabled=\{Boolean\(selectionIssue\) \|\| imageSettingsLocked\}/u, "unpublished or unavailable visible models must not change the selection");
   assert.match(workbench, /const MAX_REFERENCES = 9/u, "storyboard references must match the live image gateway limit");
 
   // Run the real product formatter, including its label dependency, rather

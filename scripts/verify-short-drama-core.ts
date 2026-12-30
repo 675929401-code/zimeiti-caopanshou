@@ -469,13 +469,27 @@ function verifyPaidModelGuardOrdering(): void {
   for (const routePath of [generalScriptRoutePath, uploadStandardizeRoutePath]) {
     const source = readFileSync(routePath, "utf8");
     const guard = source.indexOf("await assertShortDramaReadyForPaidModelCall();");
-    const requestIdentity = source.indexOf("requireShortDramaPaidRequestId(request)", guard);
-    const modelSelection = source.indexOf("selectShortDramaTextModel", requestIdentity);
-    const paidFetch = source.indexOf("const upstream = await fetch", guard);
-    assert.ok(guard >= 0);
-    assert.ok(requestIdentity > guard);
-    assert.ok(modelSelection > requestIdentity);
-    assert.ok(paidFetch > requestIdentity);
+    const requestIdentity = source.indexOf("requireShortDramaPaidRequestId(request)");
+    const modelSelection = source.indexOf("await selectShortDramaTextModel(");
+    const paidFetch = source.indexOf("const upstream = await fetch");
+    assert.ok(guard >= 0 && requestIdentity >= 0, routePath);
+    if (routePath === generalScriptRoutePath) {
+      // Fetching an already-settled script requires ownership and an idempotency
+      // key, but must not require an available provider or start a new charge.
+      const auth = source.indexOf("await authorizeShortDramaRequest(request)", source.indexOf("export async function POST"));
+      const claim = source.indexOf("await repository.claim(");
+      const replay = source.indexOf('if (claim.action === "replay")');
+      const receipt = source.indexOf('claim.record.billingSnapshot.state !== "settled"', replay);
+      const returned = source.indexOf("result: replayedResult", receipt);
+      assert.ok(auth >= 0 && auth < requestIdentity && requestIdentity < claim);
+      assert.ok(claim < replay && replay < receipt && receipt < returned && returned < guard);
+      assert.ok(source.includes('if (claim.action === "reconciliation_required")'));
+      assert.ok(source.includes('if (claim.action === "resume")'));
+    } else {
+      assert.ok(guard < requestIdentity);
+    }
+    assert.ok(modelSelection > Math.max(guard, requestIdentity), routePath);
+    assert.ok(paidFetch > modelSelection, routePath);
     assert.match(source, /"Idempotency-Key":\s*clientRequestId/);
     assert.match(source, /client_request_id:\s*clientRequestId/);
     assert.doesNotMatch(source, /clientRequestId \? \{ "Idempotency-Key"/);

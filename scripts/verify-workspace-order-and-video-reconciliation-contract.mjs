@@ -47,21 +47,24 @@ function evaluate(source, scope) {
   } }).outputText;
   return vm.runInContext(code, scope, { timeout: 5000 });
 }
-const pureStoryboardSource = ['isActiveVideoStatus', 'videoNeedsRequestReconciliation', 'normalizeRemoteVideoStatus']
-  .map(name => productionFunction(storyboardAst, name)).join('\n');
+const pureStoryboardSource = [
+  productionFunction(parse(read('src/lib/video-charge-evidence.ts'), 'charge.ts'), 'confirmedVideoCharge'),
+  ...['isActiveVideoStatus', 'videoNeedsRequestReconciliation', 'normalizeRemoteVideoStatus']
+    .map(name => productionFunction(storyboardAst, name)),
+].join('\n');
 const reconciliationCallback = callback(storyboardAst, 'reconcileVideoRequest');
 const videoButton = nodes(storyboardAst, ts.isJsxElement).find(node => {
   if (node.openingElement.tagName.getText(storyboardAst) !== 'button') return false;
   return node.openingElement.attributes.properties.some(attribute => ts.isJsxAttribute(attribute)
-    && attribute.name.getText(storyboardAst) === 'title'
-    && attribute.initializer?.getText(storyboardAst).includes('videoNeedsRequestReconciliation(card)'));
+    && attribute.name.getText(storyboardAst) === 'onClick'
+    && attribute.initializer?.getText(storyboardAst).includes('reconcileVideoRequest(card.id,'));
 });
 assert.ok(videoButton, 'PRODUCTION_VIDEO_ACTION_BUTTON_REQUIRED');
 const clickAttribute = videoButton.openingElement.attributes.properties.find(attribute => ts.isJsxAttribute(attribute)
   && attribute.name.getText(storyboardAst) === 'onClick');
 assert.ok(clickAttribute && ts.isJsxExpression(clickAttribute.initializer) && clickAttribute.initializer.expression);
 const videoButtonLabel = videoButton.children.find(node => ts.isJsxExpression(node) && node.expression
-  && ts.isConditionalExpression(node.expression) && node.expression.getText(storyboardAst).startsWith('preparingVideoIds.has(card.id)'));
+  && ts.isConditionalExpression(node.expression) && node.expression.getText(storyboardAst).includes('重试视频'));
 assert.ok(videoButtonLabel?.expression, 'PRODUCTION_VIDEO_ACTION_LABEL_REQUIRED');
 
 const behaviorChecks = [];
@@ -123,19 +126,23 @@ for (const [name, data, ok, expectedStatus, retryable, polls] of [
   behaviorChecks.push(name);
 }
 for (const [name, patch, label, expectedCalls] of [
-  ['manual original-request refresh', {}, '刷新视频', [['reconcile', 'fixture-card', 'manual']]],
+  ['manual original-request refresh', {}, '查原单', [['reconcile', 'fixture-card', 'manual']]],
   ['explicit confirmed-no-task retry', { videoStatus: 'failed', videoRetryable: true, videoSameRequestKeyRequired: true },
     '重试视频', [['generate', 'fixture-card']]],
 ]) {
   const calls = [];
   const card = { ...originalCard(), ...patch };
-  const scope = context({ card, preparingVideoIds: new Set(), videoViewOnly: false, videoRequiresBoardSave: false,
+  const scope = context({ card, videoSubmissionsRef: { current: new Set() }, cancellingVideo: false,
+    preparingVideoIds: new Set(), videoViewOnly: false, videoRequiresBoardSave: false,
     switchExistingCardMedia: () => false, showVideoMedia: false, cardVideoInputs: { usesStoryboardImage: false },
     reconcileVideoRequest: (...args) => calls.push(['reconcile', ...args]),
     prepareAndGenerateVideo: (...args) => calls.push(['generate', ...args]),
     needsStoryboardBoardExport: () => false, canRequestVideoTermination: () => false,
   });
   evaluate(pureStoryboardSource, scope);
+  for (const key of ['activeTask', 'needsReceipt', 'postingVideo', 'resumeOnly', 'preparingSubmission']) {
+    scope[key] = evaluate(productionInitializer(storyboardAst, key).getText(storyboardAst), scope);
+  }
   assert.equal(evaluate(`(${videoButtonLabel.expression.getText(storyboardAst)});`, scope), label, name);
   const click = evaluate(`(${clickAttribute.initializer.expression.getText(storyboardAst)});`, scope);
   assert.deepEqual(calls, [], `${name}: render itself must not submit`);
@@ -167,30 +174,42 @@ attemptScope.videoClientRequestFingerprint = 'changed';
 assert.throws(() => evaluate(actualAttemptSource, attemptScope), /VIDEO_RETRY_FINGERPRINT_MISMATCH_NOT_DISPATCHED/u);
 behaviorChecks.push('manual retry reuses original identity and rejects changed payload or missing identity');
 
-function workspaceEditor({ ids, lost = false, mode = 'manage' }) {
+function workspaceEditor({ ids, lost = false, mode = 'manage', publicIds = ids }) {
+  const catalogRows = values => values.map((id,order)=>({id, publicId:id, name:id, assigned:true, visibleNow:true, order}));
+  const original = { id: 'storyboard-video', kind: 'video', models: catalogRows(['card-a','card-b']) };
   const requests = [];
   const errors = [];
   const notices = [];
   const update = name => value => { scope[name] = typeof value === 'function' ? value(scope[name]) : value; };
+  const published = [];
   const scope = context({ canManage: true, token: 'fixture-session', currentOrderSaveState: 'dirty',
-    surfaceId: 'storyboard-video', currentSurface: { id: 'storyboard-video', kind: 'video' },
+    published, notifyWorkspaceUpdate: topic => published.push(topic),
+    surfaceId: 'storyboard-video', currentSurface: original, orderBases: { current: {} }, AbortSignal,
+    workspaceCatalogReadbackSource: surface => surface === 'storyboard-video',
     loading: false, mutating: false, saving: { current: false }, catalogRead: { current: 0 },
-    catalog: { publication: { status: 'published', version: 117 } },
+    catalog: { surfaces:[original], publication: { status: 'published', version: 117 } },
     draftOrders: { 'video-page': ['other-b', 'other-a'] }, orderSaveStates: { 'video-page': 'dirty' },
     setDraftOrders: update('draftOrders'), setOrderSaveStates: update('orderSaveStates'),
     setPending: update('pending'), setPickerOpen: update('pickerOpen'), pickerOpen: true,
     setNotice: message => notices.push(message), setError: message => errors.push(message),
     messageOf: cause => cause.message, responseJson: response => response.json(),
     async fetch(url, options) {
+      if(url === '/api/admin/workspace-models?readback=storyboard-video'){
+        requests.push({url, method:'GET', cache:options.cache});
+        if(!publicIds) throw new Error('directory unavailable');
+        return {json:async()=>({models:publicIds.map(id=>({id,displayName:id,selectable:true}))})};
+      }
       requests.push({ url, method: options.method, body: JSON.parse(options.body), cache: options.cache });
       if (lost) throw new Error('lost acknowledgement');
       return { json: async () => ({ published: true }) };
     },
     async load(silent) {
       requests.push({ silent });
-      return ids && { access: { mode }, surfaces: [{ id: 'storyboard-video', models: ids.map(id => ({ id, assigned: true })) }] };
+      return ids && { access: { mode }, surfaces: [{ id: 'storyboard-video', models: catalogRows(ids) }] };
     },
   });
+  const readbackAst=parse(read('src/lib/workspace-catalog-readback.ts'),'workspace-catalog-readback.ts');
+  scope.compareWorkspaceDirectory = evaluate('(' + productionFunction(readbackAst, 'compareWorkspaceDirectory') + ')',scope);
   scope.editMatchesCatalog = evaluate('(' + productionFunction(workspaceAst, 'editMatchesCatalog') + ')', scope);
   for (const name of ['saveEdit', 'stageOrder', 'saveCurrentOrder', 'toggleAssignment']) {
     scope[name] = evaluate('(' + callback(workspaceAst, name) + ')', scope);
@@ -198,11 +217,12 @@ function workspaceEditor({ ids, lost = false, mode = 'manage' }) {
   return { scope, requests, errors, notices };
 }
 
-function assertSingleSave(requests, edit) {
+function assertSingleSave(requests, edit, verified) {
   assert.deepEqual(requests, [
     { url: '/api/admin/workspace-models', method: 'POST', cache: 'no-store',
       body: { ...edit, kind: 'video', surface: 'storyboard-video', applyImmediately: true, expectedVersion: 117 } },
     { silent: true },
+    ...(verified?[{url:'/api/admin/workspace-models?readback=storyboard-video',method:'GET',cache:'no-store'}]:[]),
   ]);
 }
 
@@ -211,10 +231,11 @@ for (const mismatch of [false, true]) {
   scope.stageOrder([{ id: 'card-b' }, { id: 'card-a' }]);
   assert.equal(requests.length, 0);
   await scope.saveCurrentOrder();
-  assertSingleSave(requests, { action: 'reorder', modelIds: ['card-b', 'card-a'] });
+  assertSingleSave(requests, { action: 'reorder', modelIds: ['card-b', 'card-a'] }, !mismatch);
   assert.deepEqual(Array.from(scope.draftOrders['video-page']), ['other-b', 'other-a']);
   assert.equal(scope.orderSaveStates['video-page'], 'dirty');
   assert.equal(scope.orderSaveStates['storyboard-video'], mismatch ? 'failed' : 'saved');
+  assert.deepEqual(scope.published, mismatch ? [] : ['video']);
   assert.equal(Boolean(scope.draftOrders['storyboard-video']), mismatch);
   if (mismatch) assert.ok(errors.some(message => message.includes('模型列表已变化')));
 }
@@ -232,16 +253,36 @@ for (const enabled of [true, false]) {
     const first = scope.toggleAssignment(model, enabled);
     assert.equal(scope.pending.enabled, enabled);
     await Promise.all([first, scope.toggleAssignment(model, enabled)]);
-    assertSingleSave(requests, { action: 'assign', modelId: 'card-b', enabled });
+    assertSingleSave(requests, { action: 'assign', modelId: 'card-b', enabled },fixture.success);
     assert.equal(scope.pending, null);
     assert.equal(scope.saving.current, false);
     assert.equal(scope.pickerOpen, !(enabled && fixture.success));
     assert.equal(notices.some(Boolean), fixture.success);
+    assert.deepEqual(scope.published, fixture.success ? ['video'] : []);
     assert.equal(errors.some(Boolean), !fixture.success);
   }
 }
 behaviorChecks.push('add and remove coalesce double clicks, reconcile lost replies and reject incomplete reads');
 
+for(const publicIds of [['card-a','card-b'], null]){
+  const {scope,requests,errors,notices}=workspaceEditor({ids:['card-b','card-a'],publicIds});
+  scope.stageOrder([{id:'card-b'},{id:'card-a'}]);
+  await scope.saveCurrentOrder();
+  assertSingleSave(requests,{action:'reorder',modelIds:['card-b','card-a']},true);
+  assert.equal(scope.orderSaveStates['storyboard-video'],'saved');
+  assert.ok(errors.some(m=>m.includes('后台已保存')));
+  assert.equal(notices.some(Boolean),false);
+}
+{
+  const {scope,requests,errors}=workspaceEditor({ids:['card-b','card-a']});
+  scope.stageOrder([{id:'card-b'},{id:'card-a'}]);
+  scope.catalog.surfaces[0].models.push({id:'new',assigned:true});
+  await scope.saveCurrentOrder();
+  assert.equal(requests.length,0);
+  assert.ok(errors.some(m=>m.includes('原模型列表或顺序已变化')));
+  assert.ok(scope.draftOrders['storyboard-video']);
+}
+behaviorChecks.push('saved but divergent or unreadable public catalog, stale draft blocked without a write');
 const stageStart = workspace.indexOf("const stageOrder");
 const stageEnd = workspace.indexOf("const moveToIndex", stageStart);
 assert.ok(stageStart >= 0 && stageEnd > stageStart, "WORKSPACE_LOCAL_ORDER_STAGE_REQUIRED");
@@ -302,7 +343,7 @@ assert.ok(reconcileStart >= 0 && reconcileEnd > reconcileStart, "VIDEO_CLIENT_RE
 const reconcileBody = storyboard.slice(reconcileStart, reconcileEnd);
 assert.match(reconcileBody, /\/api\/video\/request-status/u, "VIDEO_REQUEST_STATUS_LOOKUP_REQUIRED");
 assert.match(reconcileBody, /data\.found/u, "VIDEO_EXISTING_TASK_BIND_REQUIRED");
-assert.match(reconcileBody, /data\.canResubmit && data\.sameRequestKeyRequired/u, "VIDEO_CONFIRMED_NO_TASK_GATE_REQUIRED");
+assert.match(reconcileBody, /data\.found === false && data\.canResubmit === true && data\.sameRequestKeyRequired === true/u, "VIDEO_CONFIRMED_NO_TASK_GATE_REQUIRED");
 assert.doesNotMatch(reconcileBody, /generateVideo\(/u, "VIDEO_RECONCILIATION_MUST_NOT_AUTO_RESUBMIT");
 assert.ok(behaviorChecks.includes('manual original-request refresh') && behaviorChecks.includes('explicit confirmed-no-task retry'),
   "VIDEO_MANUAL_REFRESH_AND_EXPLICIT_RETRY_BRANCHES_REQUIRED");

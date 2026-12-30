@@ -258,7 +258,7 @@ const compiledUi = ts.transpileModule(uiCode, { compilerOptions: { target: ts.Sc
 function editor(overrides = {}) {
   const legacy = plain(planFor()); delete legacy.generatedOverlayLayout; legacy.titleStyle = { x: .08, y: .07, width: .84, scale: 1, color: "#FFFFFF", colorMode: "single" };
   const state = { selected: { id: "saved-one", imageOrigin: "generated", status: "done", cloudStored: true, assetId: "asset", historyRecordId: "history", backgroundAssetId: "raw", renderPlan: legacy },
-    title: legacy.title, titleStyle: legacy.titleStyle, ratio: "4:3", styleKey: "custom-composition", materials: [], automaticLayoutTaskId: "", originalOrderDisplay: null, originalLayout: false,
+    title: legacy.title, titleStyle: legacy.titleStyle, ratio: "4:3", styleKey: "custom-composition", materials: [], automaticLayoutTaskId: "", historyPreview: null, originalOrderDisplay: null, originalLayout: false,
     busy: null, uncertain: false, ...overrides };
   const refs = { requestGate: { current: false }, titleStyleTouched: { current: false }, editorRevision: { current: 0 } };
   function render() {

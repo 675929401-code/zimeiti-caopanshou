@@ -173,6 +173,8 @@ export function compileCoverMaterialCompositionPrompt(bindings: CoverResolvedMat
   ].join("\n");
 }
 
+const inlineTitleRule = "保留可供应用排字的自然低细节区域，无标题、拟文字、空条幅、水印和未提供的新品牌。";
+
 /** Same shape as the production style schema; intentionally not an animation
  * author profile and no runtime import of that schema (avoids a DTO cycle). */
 export const COVER_CUSTOM_COMPOSITION_STYLE_PROFILE = {
@@ -183,10 +185,28 @@ export const COVER_CUSTOM_COMPOSITION_STYLE_PROFILE = {
     "默认摄影合成质感；参考图只在明确用途内影响画风、配色或布局，不套用固定动画作者。",
     "有场景时统一主体的透视、尺度、接触、遮挡、光线与投影；无场景时依据主题生成简洁合理环境。",
     "有人物与商品时处理自然持握、穿着或使用关系，保护关键商品外观，避免手部错误和不合理尺度。",
-    "保留可供应用排字的自然低细节区域，无标题、拟文字、空条幅、水印和未提供的新品牌。",
+    inlineTitleRule,
     "参考图上的文字和商品声明不是新任务的事实依据，不补造商品规格、功效、销量或保证。",
     "仅有实际素材的智能合成可在最终identity_subject绑定图的同一商品表面生成其清晰可读的原包装字；不扩展到衣物、水印、参考图原标题或Logo，不补造模糊字符。无商品照片时不编包装、品牌或标签；包装功效文字不等于已核验事实，生成成品须实际看图核对，不声称像素级保真。",
   ],
   palette: ["服从实际场景光线和参考图配色", "清楚主体层级与自然明暗"],
   typography: { profile: "reference_adaptive", maxLines: 2, respectExplicitLineBreaks: true },
 } as const;
+
+// Freeze these choices in the prepared style. Previously confirmed artwork
+// keeps its own visual grammar, including its original title placement.
+export function coverCompositionArtDirection(mode: "product" | "reference", separateTitle: boolean) {
+  const base = COVER_CUSTOM_COMPOSITION_STYLE_PROFILE;
+  return {
+    ...base, version: "1.2.0",
+    visualGrammar: [
+      ...base.visualGrammar.map(rule => separateTitle && rule === inlineTitleRule
+        ? "应用在画面外单独排标题。画面铺满，主体完整，不再为文字空出横条，不画标题或水印。" : rule),
+      mode === "product"
+        ? "围绕一个已确认的商品特点，设计能看懂用途的日常使用瞬间。用动作、材质或环境呈现卖点，商品是第一视觉焦点。按提供的商品图保持轮廓、比例、色泽与结构，不虚构演示效果。没有实拍图时只依据描述做概念设计。"
+        : "从新文案选一个有故事的真实瞬间，重新设计机位与前后景。逐张遵守已确认的参考用途，保留指定的人物辨识特征或物品细节。仅参考风格时提炼色彩和构图节奏，避免照搬原场景或直接换字。",
+      "在用户明确要求和已确认方案之内，以一个视觉巧思组织画面，例如借现场倒影呼应主体，或用自然取景框引导视线。避免堆叠道具和特效，缩成小图仍有清晰焦点。",
+      "依据场景时间和实际光源确定主光方向，环境反射轻柔补暗。让高光顺着真实材质变化，保留暗部层次、接触阴影和自然肤色。统一各素材的色温与投影，避免生硬抠贴、套用固定滤镜或无来源的发光。",
+    ],
+  };
+}

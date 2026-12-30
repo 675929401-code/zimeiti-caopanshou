@@ -256,6 +256,29 @@ const checks = ["summary, key points, source-content logic and cover focus persi
   checks.push("only verified image-reference offsets are excluded from numeric checking; unknown/bare references, new ages/specs and automatic title labels reject while exact locked titles retain binding validation");
 }
 
+{
+  const analysis = clone(baseline);
+  const summary = { text: "每天先做十分钟", evidenceRefs: ["e1"] };
+  const point = { text: "先做十分钟", evidenceRefs: ["e2"] };
+  analysis.contentBreakdown = { summary, keyPoints: [point], logic: point, coverFocus: summary };
+  analysis.layoutIntent = { structure: "single", focus: "action", evidenceRefs: ["e1"] };
+  analysis.evidence[0].fields.push("contentBreakdown.summary", "contentBreakdown.coverFocus");
+  analysis.evidence.push({ id: "e2", source: "text", quote: materials.text, fields: ["contentBreakdown.keyPoints", "contentBreakdown.logic"] });
+  const parsed = contract.parseCoverContentAnalysis(analysis, materials);
+  assert.deepEqual(clone(parsed.evidence), analysis.evidence);
+  for (const field of ["contentBreakdown.summary", "contentBreakdown.other", "contentBreakdown.keyPoints.0"]) {
+    const bad = clone(analysis);
+    bad.evidence[1].fields.push(field);
+    assert.throws(() => contract.parseCoverContentAnalysis(bad, materials), error => error.code === "ANALYSIS_SCHEMA_INVALID");
+  }
+  const missing = clone(analysis);
+  missing.evidence[0].fields = missing.evidence[0].fields.filter(field => field !== "primaryTitle");
+  assert.throws(() => contract.parseCoverContentAnalysis(missing, materials), error => error.code === "ANALYSIS_EVIDENCE_INVALID");
+  const unsupported = clone(analysis);
+  unsupported.contentBreakdown.keyPoints[0].text = "每天做二十分钟";
+  assert.throws(() => contract.parseCoverContentAnalysis(unsupported, materials), error => error.code === "ANALYSIS_UNGROUNDED_CLAIM");
+  checks.push("only mutually linked breakdown fields are accepted and never replace title grounding or numeric checks");
+}
 const samplePath = path.join(root, ".codex-evidence/cover-paid-20261106-3fd15654/analysis-failure/owned-reparse-input.json");
 const localSample = existsSync(samplePath) ? JSON.parse(readFileSync(samplePath, "utf8")) : null;
 const funnyPath = path.join(root, ".codex-evidence/cover-paid-20261106-3fd15654/four-modes/funny_action/analysis-diagnostic.json");
@@ -327,6 +350,26 @@ function fixture({ parentState = "failed", corrupt, badQuote = false, ownedSampl
     body: JSON.stringify({ action: "analyze", operationId: parent.id, consent: { analysis: true, image: true } }) }));
     return { status: response.status, body: await response.json() }; }
   return { state, get, post, load, originalRaw: raw, originalBilling: clone(billing) };
+}
+{
+  const analysis = clone(baseline);
+  const conclusion = { text: "每天先做十分钟", evidenceRefs: ["e1"] };
+  analysis.contentBreakdown = { summary: conclusion, keyPoints: [conclusion], logic: conclusion, coverFocus: conclusion };
+  analysis.layoutIntent = { structure: "single", focus: "action", evidenceRefs: ["e1"] };
+  analysis.evidence[0].fields.push("contentBreakdown.summary");
+  const test = fixture({ ownedSample: { operationId: id, materials, workflowVersion: 3, code: "ANALYSIS_SCHEMA_INVALID",
+    parsed: { analysis, visualObservations: [] } } });
+  const parent = test.state.parent;
+  parent.result = { analysisIssue: { fieldPath: "titleCandidates.0" }, analysisRecovery: {
+    schemaVersion: "cover-analysis-recovery/4", outcome: "not_recoverable", childRecordId: parent.analysis_attempt_id } };
+  await test.get(); assert.equal(test.state.successfulRecoveries, 0);
+  parent.result.analysisIssue.fieldPath = "evidence.0.fields.6";
+  await test.get(); await test.get();
+  assert.equal(test.state.successfulRecoveries, 1);
+  assert.equal(parent.result.analysisRecovery.newAnalysisCalls, 0);
+  assert.deepEqual(parent.billing, test.originalBilling);
+  assert.equal(test.state.child.response_body, test.originalRaw);
+  checks.push("only matching v4 evidence-field failures reread their authenticated billed reply once without new analysis");
 }
 {
   const test = fixture();

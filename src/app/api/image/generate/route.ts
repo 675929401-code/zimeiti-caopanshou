@@ -1,4 +1,5 @@
 import { storeStoryboardOriginal } from "@/lib/server/storyboard-image-archive";
+import { storyboardStorageRefusal } from "@/lib/server/storyboard-storage-admission";
 import { resolveNativeAiImageInput } from "@/lib/server/native-main-media";
 import type { NativeAiInvocation } from "@/lib/server/native-ai-admission";
 import { resolveNativeAiConsumer, admitNativeAiConsumer, buildNativeAiPriceHash, toNativeAiReservationAmount, NativeAiAdmissionError, nativeAiAdmissionFailure } from "@/lib/server/native-ai-admission";
@@ -2020,6 +2021,14 @@ export async function POST(request: NextRequest) {
     if (previousImageRequest && !resumingImageDelivery) {
       throw new ImageExactlyOnceError("IMAGE_IDEMPOTENCY_FAIL_CLOSED", "图片结果待确认，原请求已保留。请稍后刷新状态。", 409);
     }
+    const storageRefusal = await storyboardStorageRefusal({
+      storyboard: historySurface === STORYBOARD_WORKSPACE_SURFACE,
+      existing: Boolean(previousImageRequest) || resumingImageDelivery,
+      validation: Boolean(validationControl), admin: userRole === "admin",
+    });
+    if (storageRefusal) return NextResponse.json({
+      ...storageRefusal, requestAccepted: false, upstreamCalled: false, taskSubmitted: false, billed: false,
+    }, { status: 503, headers: { "Cache-Control": "private, no-store", "Retry-After": "10" } });
     if (nativeInvocation && !resumingImageDelivery) await admitNativeAiConsumer({
       db: dbClient, userId, invocation: nativeInvocation, modelPublicId: selectedBillingPublicModelId,
       surface: "publish-center-image", unit: "CNY", reservationAmount: toNativeAiReservationAmount(sellingPrice),

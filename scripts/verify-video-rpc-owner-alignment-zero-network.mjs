@@ -76,9 +76,15 @@ assert.match(readiness, /writes: 0/u);
 assert.match(readiness, /providerCalls: 0/u);
 assert.match(readiness, /billingOperations: 0/u);
 
-assert.equal(contract.contractVersion, "20261010132000");
-const required1320 = contract.liveCatalogChecks.migrationLedger.requiredMigrations
-  .find(entry => entry.version === "20261010132000");
+// New migrations may follow alignment. Keep the ledger head consistent and
+// verify this exact migration and its prerequisites independently of the head.
+const required = contract.liveCatalogChecks.migrationLedger.requiredMigrations;
+assert.equal(contract.contractVersion, required.at(-1)?.version);
+assert.match(contract.contractVersion, /^\d{14}$/u);
+assert.ok(contract.contractVersion >= "20261010132000");
+const alignmentEntries = required.filter(entry => entry.version === "20261010132000");
+assert.equal(alignmentEntries.length, 1);
+const required1320 = alignmentEntries[0];
 assert.equal(required1320?.file, migrationPath);
 assert.equal(required1320?.sha256, migrationHash);
 const videoGroup = contract.liveCatalogChecks.functionSecurityGroups
@@ -91,10 +97,13 @@ assert.equal(videoGroup?.superuserInherentPrivilegeExcluded, true);
 assert.ok(contract.rollbackArtifacts.some(entry => entry.forwardMigration === migrationPath
   && entry.rollback === rollbackPath && entry.mode === "forward-repair-only"));
 
-assert.ok(policy.database.criticalMigrationOrder.includes("20261010023000_video_generation_request_snapshot_v1.sql"));
-assert.equal(policy.database.criticalMigrationOrder.at(-1), "20261010132000_video_snapshot_function_owner_alignment.sql");
+const order = policy.database.criticalMigrationOrder;
+const snapshot = order.indexOf("20261010023000_video_generation_request_snapshot_v1.sql");
+const alignment = order.indexOf("20261010132000_video_snapshot_function_owner_alignment.sql");
+assert.ok(snapshot >= 0 && alignment > snapshot);
+assert.equal(order.lastIndexOf("20261010132000_video_snapshot_function_owner_alignment.sql"), alignment);
 assert.equal(policy.database.rollbackStrategies.videoSnapshotSecurity.mode, "forward-repair-only-after-activation");
-assert.match(policy.database.liveCatalogVerification.requires.join("\n"), /three video request snapshot RPC owners/u);
+assert.match(policy.database.liveCatalogVerification.requires.join("\n"), /video request snapshot and provider receipt RPC owners equal to video_tasks owner/u);
 assert.match(policy.database.liveCatalogVerification.requires.join("\n"), /no ordinary role other than owner\/service_role has effective EXECUTE/u);
 assert.match(releaseGate, /FUNCTION_UNEXPECTED_EFFECTIVE_EXECUTE/u);
 assert.match(releaseGate, /video-generation-request-snapshot/u);
@@ -102,7 +111,7 @@ assert.equal(networkCalls, 0);
 
 console.log(JSON.stringify({
   passed: true,
-  assertions: 58,
+  contractVersion: contract.contractVersion,
   migration: migrationPath,
   migrationSha256: migrationHash,
   authoritativeOwnerRelation: "public.video_tasks",
