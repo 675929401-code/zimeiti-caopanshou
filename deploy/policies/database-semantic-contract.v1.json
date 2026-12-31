@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "kind": "database-semantic-contract",
   "profile": "public-runtime-contract.v1",
-  "generatedAt": "2026-12-05T01:27:58.770Z",
-  "sourceLabel": "reviewed:production-baseline:local-formal-card-trigger-rollback:20261205070000",
+  "generatedAt": "2026-12-31T03:02:36.668Z",
+  "sourceLabel": "reviewed:isolated-restore:video-fault-link:20261231110000",
   "sourceDatabase": "zimeiti_prod",
-  "migrationManifestSha256": "b027637089e0aa873ccba3c5e98064826a86d942292cf81b54324058317a30b6",
+  "migrationManifestSha256": "d9acc4c343c0b27b1ff1f903da37269c759ec32bc01633b41b8dc7c46e178ca7",
   "extraObjectPolicy": "structural extras warn; privilege extras block",
   "snapshot": {
     "profile": "public-runtime-contract.v1",
@@ -29856,7 +29856,7 @@
       },
       "functions": {
         "rows": 593,
-        "sha256": "74f7d02682dcedf943ec37b108e2cc01f6ddef7e496512613de3a58156d94bcc",
+        "sha256": "ce2d67a045dd3d751143f37cb979e7b021ddbd26ba476c5a71df6a5362cbd498",
         "exactExtras": false,
         "objects": [
           {
@@ -30945,7 +30945,7 @@
           },
           {
             "key": "public|normalize_operation_fault_event|",
-            "sha256": "9fdc05d190dbacded047d31d6f80ef038c8e7509d2ad9d8b96eb524a9f08fd4a"
+            "sha256": "390849d7c065fa2417fcf980bad9556d19a9e1eb51d833bd9cfd64cad5c00bf6"
           },
           {
             "key": "public|operating_dashboard_source_members|p_source text",
@@ -40819,7 +40819,7 @@
         ]
       }
     },
-    "sha256": "6b4b6ed3db46c6cf24aa269bd020798df61eebdd8a03c7fce7fad9d4d6971e45"
+    "sha256": "029a8fcb7a3097aa17278be33b9c67f9e7b6989fc197d71fe54d45eb2c3e5eec"
   },
-  "contractSha256": "ae315ef3128ffe09bd08dba44e8f0a48a5078d18d4b0846a5a0ac5f36800fcad"
+  "contractSha256": "ae044780eda7c2cab5a0f766a748b2a26ce18c4e68116113be08696dd6d2ef2c"
 }

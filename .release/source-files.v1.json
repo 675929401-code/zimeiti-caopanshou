@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "fc3f8517c979e41a9ea7688a7c9d2248c4806141e9d773f76667d6704408a716",
-  "sourceFingerprint": "6827de27dacc4e2043facd74bceed0acd825ece2e2fb208f37c203a6bc09c4f6",
+  "sourceFingerprint": "44d548f10bd604729908d6128732e927a85e6281832d04cd242214dc02e77b0a",
   "assetManifestSha256": "d06a13964babe8b1d480014182742e4967964d68f36b30166fea349640f33b49",
   "assetDigest": "c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
   "assetVersion": "sha256-c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
-  "fileCount": 5420,
-  "totalBytes": 126366050,
+  "fileCount": 5421,
+  "totalBytes": 126370236,
   "files": [
     {
       "path": ".cnb.yml",
@@ -198,8 +198,8 @@
     },
     {
       "path": "deploy/policies/database-semantic-contract.v1.json",
-      "bytes": 1983227,
-      "sha256": "dba9d1427211cab9f1ed8562efc160467e47586cf05887e64ba299626751c4ee"
+      "bytes": 1983206,
+      "sha256": "025cc3b42f559a1a4a9169089095fa61ab9e9a724cebc37a75c253d813152821"
     },
     {
       "path": "deploy/policies/deployment-control-plane.v1.json",
@@ -2699,7 +2699,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "cd599f428c12f48c46ec0bf845991a7fa86956f5a75fedecca156c0092ba40a0"
+      "sha256": "8d35bbd86b6d49a134362923894d6ba0a3bc2dec9c73d39e938de0629252dba4"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -25605,6 +25605,11 @@
       "path": "supabase/migrations/20261229090000_business_ip_creator_works.sql",
       "bytes": 1051,
       "sha256": "c4befb28ff3d327f89f6149c0f839ae7da0022c230faca8dbc89cf713fb06351"
+    },
+    {
+      "path": "supabase/migrations/20261231110000_video_fault_anonymous_task_link.sql",
+      "bytes": 4207,
+      "sha256": "19349a56e1f7ae23e83e34a0750e9d96f5689519dc5103417304f61604f6310f"
     },
     {
       "path": "supabase/rollbacks/20260822032000_aid_integration_bridge.rollback.sql",
