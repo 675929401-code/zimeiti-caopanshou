@@ -286,10 +286,21 @@ async function main() {
     });
     await check("actual public/admin routes enforce read failures, DTO isolation and stepped-up prompt permissions", async () => {
       const next = { NextRequest: Request, NextResponse: { json: (body: unknown, init?: ResponseInit) => Response.json(body, init) } };
-      const publicRoute = load("src/app/api/cover-styles/route.ts", { "next/server": next, "@/lib/server/cover-style-store": { readPublicCoverStyles: () => store.readPublicCoverStyles(new MemoryDb().client()) } }) as { GET(): Promise<Response> };
-      const publicResponse = await publicRoute.GET(); assert.equal(publicResponse.status, 200); assert.ok(!JSON.stringify(await publicResponse.json()).includes("analysisPrompt"));
-      const failing = load("src/app/api/cover-styles/route.ts", { "next/server": next, "@/lib/server/cover-style-store": { readPublicCoverStyles: async () => { throw new Error("private prompt text"); } } }) as { GET(): Promise<Response> };
-      const failure = await failing.GET(); assert.equal(failure.status, 503); assert.ok(!JSON.stringify(await failure.json()).includes("private prompt"));
+      const directory = load("src/lib/server/member-directory-response.ts", { "node:crypto": crypto });
+      const routeImports = { "next/server": next, "@/lib/server/member-directory-response": directory };
+      const publicRoute = load("src/app/api/cover-styles/route.ts", { ...routeImports, "@/lib/server/cover-style-store": { readPublicCoverStyles: () => store.readPublicCoverStyles(new MemoryDb().client()) } }) as { GET(request: Request): Promise<Response> };
+      const url = "https://fixture.invalid/api/cover-styles";
+      const publicResponse = await publicRoute.GET(new Request(url));
+      assert.equal(publicResponse.status, 200);
+      assert.match(publicResponse.headers.get("cache-control") || "", /private.*no-store/);
+      const etag = publicResponse.headers.get("etag");
+      assert.ok(etag);
+      const cached = await publicRoute.GET(new Request(url, { headers: { "If-None-Match": etag } }));
+      assert.equal(cached.status, 304);
+      assert.equal(await cached.text(), "");
+      assert.ok(!JSON.stringify(await publicResponse.json()).includes("analysisPrompt"));
+      const failing = load("src/app/api/cover-styles/route.ts", { ...routeImports, "@/lib/server/cover-style-store": { readPublicCoverStyles: async () => { throw new Error("private prompt text"); } } }) as { GET(request: Request): Promise<Response> };
+      const failure = await failing.GET(new Request(url)); assert.equal(failure.status, 503); assert.ok(!JSON.stringify(await failure.json()).includes("private prompt"));
       const scopes: unknown[] = []; let allowed = false, touched = 0;
       const adminRoute = load("src/app/api/admin/cover-styles/route.ts", { "next/server": next, "@/lib/server/admin-governance-authority": {
         authorizeAdminCapability: async (_request: unknown, permission: string, options: unknown) => { scopes.push([permission, options]); return allowed ? { ok: true, actor: { userId: "admin" } } : { ok: false, response: Response.json({}, { status: 403 }) }; } },

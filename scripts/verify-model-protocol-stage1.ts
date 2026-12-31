@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import { normalizeDisplayText } from "../src/lib/display-normalization";
 import { SseEventStreamDecoder, type DecodedSseEvent } from "../src/lib/sse-stream-decoder";
 import { buildMangaAgentModelCatalog } from "../src/lib/manga-agent-model-policy";
 import { PENDING_TEXT_USER_ACCESS } from "../src/lib/model-activation-gate";
@@ -31,7 +32,7 @@ function videoAdminDtoMapper(): (row: Record<string, unknown>) => Record<string,
   };
   visit(tree);
   assert.equal(candidates.length, 1, "expected one video model GET mapping");
-  return runInNewContext(`(m) => (${candidates[0].getText(tree)})`, Object.create(null));
+  return runInNewContext(`(m) => (${candidates[0].getText(tree)})`, { normalizeDisplayText });
 }
 
 function decode(chunks: Uint8Array[]): DecodedSseEvent[] {
