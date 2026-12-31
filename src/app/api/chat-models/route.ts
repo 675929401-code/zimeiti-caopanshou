@@ -7,7 +7,7 @@ import { withoutCatalogRates } from "@/lib/server/member-model-catalog";
 import { getSupabaseClient } from "@/storage/database/supabase-client";
 import { NextResponse } from "next/server";
 import { toPublicModelDto, type PublicModelDto } from "@/lib/public-model-dto";
-import { isPublishedTextModelEligible } from "@/lib/text-model-eligibility";
+import { compareTextModelOrder, isPublishedTextModelEligible } from "@/lib/text-model-eligibility";
 import { publicTextModelBillingCapabilities } from "@/lib/text-model-pricing";
 
 const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" } as const;
@@ -37,7 +37,7 @@ export async function GET() {
       return NextResponse.json({ error: "Realtime model data unavailable" }, { status: 503, headers: NO_STORE_HEADERS });
     }
 
-    const textModels = (models || []).filter(isPublishedTextModelEligible).map((model: Record<string, unknown>, index: number) => toPublicModelDto("chat", model, index, {
+    const textModels = (models || []).filter(isPublishedTextModelEligible).sort(compareTextModelOrder).map((model: Record<string, unknown>, index: number) => toPublicModelDto("chat", model, index, {
       type: "text",
       deepThinking: Number(model.deep_thinking_type) > 0,
       webSearch: isChatCapabilityEnabled(model.enable_web_search),

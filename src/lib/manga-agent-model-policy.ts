@@ -1,6 +1,6 @@
 import { isActivationGatedTextUserAccess } from "@/lib/model-activation-gate";
 import { toPublicModelDto, type PublicModelDto } from "@/lib/public-model-dto";
-import { isTextModelEligible } from "@/lib/text-model-eligibility";
+import { compareTextModelOrder, isTextModelEligible } from "@/lib/text-model-eligibility";
 import { publicTextModelBillingCapabilities } from "@/lib/text-model-pricing";
 
 export const MANGA_AGENT_MODEL_POLICY_VERSION = "manga-agent-text-models-v2";
@@ -57,11 +57,6 @@ function isPublishedTextModel(row: ModelRow): boolean {
   return !MEDIA_ONLY_MODEL_PATTERN.test(searchable);
 }
 
-function sortOrder(value: unknown): number {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : Number.MAX_SAFE_INTEGER;
-}
-
 function isCapabilityEnabled(value: unknown): boolean {
   if (typeof value === "boolean") return value;
   if (typeof value === "number") return value > 0;
@@ -76,13 +71,8 @@ function isCapabilityEnabled(value: unknown): boolean {
 export function buildMangaAgentModelCatalog(input: unknown): MangaAgentModelCatalog {
   const rows = Array.isArray(input)
     ? input.filter(isRecord)
-      .map((row, sourceIndex) => ({ row, sourceIndex }))
-      .filter(({ row }) => isPublishedTextModel(row))
-      .sort((left, right) => (
-        sortOrder(left.row.sort_order) - sortOrder(right.row.sort_order)
-        || left.sourceIndex - right.sourceIndex
-      ))
-      .map(({ row }) => row)
+      .filter(isPublishedTextModel)
+      .sort(compareTextModelOrder)
     : [];
 
   const catalogModels = rows.map((row, index) => {

@@ -112,6 +112,8 @@ const nextConfig: NextConfig = {
     '0fb80e6a-09a8-42a8-b7bb-aadbfdeef5e5-5000.dev.coze.site',
   ],
   images: {
+    // 运行时写入 .next/cache/images 会改变已签发的只读发布目录。保留图片优化和 HTTP 缓存。
+    maximumDiskCacheSize: 0,
     remotePatterns: [
       {
         protocol: 'https',

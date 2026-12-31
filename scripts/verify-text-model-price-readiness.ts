@@ -161,6 +161,13 @@ assert.equal(
 
 const unavailableModel: Record<string, unknown> = { ...readyModel, id: "unpriced-text-model" };
 delete unavailableModel.profit_margin;
+const first = { ...readyModel, id: "a-stable", sort_order: 2 };
+const second = { ...readyModel, id: "b-stable", sort_order: 2 };
+const tied = buildMangaAgentModelCatalog([second, first]);
+assert.deepEqual(tied, buildMangaAgentModelCatalog([first, second]));
+assert.equal(tied.policy.defaultModelId, buildMangaAgentModelCatalog([first]).policy.defaultModelId);
+assert.equal(buildMangaAgentModelCatalog([first, { ...second, sort_order: 1 }]).policy.defaultModelId,
+  buildMangaAgentModelCatalog([second]).policy.defaultModelId);
 const catalog = buildMangaAgentModelCatalog([readyModel, unavailableModel]);
 assert.equal(catalog.models.length, 1);
 assert.equal(catalog.unavailableModels.length, 1);

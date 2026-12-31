@@ -4,12 +4,12 @@
   "kind": "clean-source-snapshot",
   "canonicalTextEol": "lf",
   "policySha256": "fc3f8517c979e41a9ea7688a7c9d2248c4806141e9d773f76667d6704408a716",
-  "sourceFingerprint": "c3dc576f16eca764656d5a89a950e3492ab5001a6682054434b999c3262d7179",
+  "sourceFingerprint": "6827de27dacc4e2043facd74bceed0acd825ece2e2fb208f37c203a6bc09c4f6",
   "assetManifestSha256": "d06a13964babe8b1d480014182742e4967964d68f36b30166fea349640f33b49",
   "assetDigest": "c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
   "assetVersion": "sha256-c93b01357da70425ce140d178f52f5b62aa71b9c76c050c592178e848c816e4d",
-  "fileCount": 5417,
-  "totalBytes": 126310906,
+  "fileCount": 5420,
+  "totalBytes": 126366050,
   "files": [
     {
       "path": ".cnb.yml",
@@ -898,8 +898,8 @@
     },
     {
       "path": "next.config.ts",
-      "bytes": 15328,
-      "sha256": "84057ca984e9458adb8577766d17e75e085244490a064365e2e8e5dd20eec769"
+      "bytes": 15478,
+      "sha256": "33e08cd6833c210c6f9385c803095eae3190673dfa6d7cb18d35212f977118a4"
     },
     {
       "path": "package.json",
@@ -2699,7 +2699,7 @@
     {
       "path": "public/version.json",
       "bytes": 303,
-      "sha256": "7c40d18258265d20401f7d778027b93577e73b74f5e69264267781f7af15f2cc"
+      "sha256": "cd599f428c12f48c46ec0bf845991a7fa86956f5a75fedecca156c0092ba40a0"
     },
     {
       "path": "public/youcai-media/v1/source-manifest.json",
@@ -7027,6 +7027,11 @@
       "sha256": "395089f3f165ba49359bb6db4d018b7763ca4575b389db28dca879df1165d188"
     },
     {
+      "path": "scripts/verify-cover-style-catalog-zero-network.ts",
+      "bytes": 31313,
+      "sha256": "0c84e37aa4af6d1f6d19a72fc9bce7f614a3682332641a2bb829ce71a0b7f602"
+    },
+    {
       "path": "scripts/verify-cover-workflow-runtime-zero-network.ts",
       "bytes": 14480,
       "sha256": "f5e507939b4233383870412e1352115b781ce542f16fed1ee84e42a7f217ee4a"
@@ -7490,6 +7495,11 @@
       "path": "scripts/verify-model-activation-gate.ts",
       "bytes": 14427,
       "sha256": "49d32b2db33b3dab0743bf04a919ffa1ec4d18d5490d7d122e7222180fcaf78a"
+    },
+    {
+      "path": "scripts/verify-model-protocol-stage1.ts",
+      "bytes": 11385,
+      "sha256": "e00e87bcc56531997fd87fb39e6ac4583caacf39e3afda704cb3f62fbe38edca"
     },
     {
       "path": "scripts/verify-new-page-handoff-test.mjs",
@@ -8270,6 +8280,11 @@
       "path": "scripts/verify-storyboard-workspace-reset.ts",
       "bytes": 30043,
       "sha256": "b89bbeba4c1cfe74e4376f0bf4f34223e79bd6a53fa76e84b8fe4b93f7ed0607"
+    },
+    {
+      "path": "scripts/verify-text-model-price-readiness.ts",
+      "bytes": 12068,
+      "sha256": "7be6321fb10063af738cb82cb607d25372f69bd45e36c2b13d16528c6a271910"
     },
     {
       "path": "scripts/verify-toolbox-ui.ts",
@@ -9808,8 +9823,8 @@
     },
     {
       "path": "src/app/api/chat-models/route.ts",
-      "bytes": 2980,
-      "sha256": "b73d99aae50adc449d94b8d72cb11acfce3b633f8a03d5bf4ef81903419af384"
+      "bytes": 3031,
+      "sha256": "3e807eb81cc472c70bbb9735753425509aed9310b44537030c3373486957eb5f"
     },
     {
       "path": "src/app/api/chat/coding/route.ts",
@@ -20353,8 +20368,8 @@
     },
     {
       "path": "src/lib/manga-agent-model-policy.ts",
-      "bytes": 5305,
-      "sha256": "63cf6fe91b2c077ce8035cdeb94b193d66129f472de045d4ff9bd05b0944cb2a"
+      "bytes": 4949,
+      "sha256": "558370fef56bdb027a3eb111e7f026850ce0bfaf71c64348baa43a0cc37758f5"
     },
     {
       "path": "src/lib/manga-creative-agent-prompt.ts",
@@ -22878,8 +22893,8 @@
     },
     {
       "path": "src/lib/text-model-eligibility.ts",
-      "bytes": 3470,
-      "sha256": "6a3c411790230dd22fe97f1ec86bc00d823c33968fc37194df79ad83f593c491"
+      "bytes": 4003,
+      "sha256": "cfd91a56f42b6ea012e293c82c6cf15438f9f4cf67bf4002a1dcf3e4590b7e1f"
     },
     {
       "path": "src/lib/text-model-pricing.ts",

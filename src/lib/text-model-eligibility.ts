@@ -29,6 +29,14 @@ const TEXT_MEDIA_CATEGORIES = new Set([
 ]);
 const TEXT_MEDIA_ONLY_MODEL_PATTERN = /(?:seedream|dall[\s-]?e|midjourney|stable[\s-]?diffusion|\bflux\b|\bimagen\b|\bsora\b|\bkling\b|\bsuno\b|\btts\b|生图|绘图|图片生成|视频生成|音乐生成|语音合成)/iu;
 
+// 输入顺序随数据库执行计划而变。同一排序值按原始模型 ID 排列，公开 ID 随环境变化。
+export function compareTextModelOrder(a: { id?: unknown; sort_order?: unknown }, b: { id?: unknown; sort_order?: unknown }): number {
+  const rank = (value: unknown) => Number.isFinite(Number(value)) ? Number(value) : Number.MAX_SAFE_INTEGER;
+  const left = String(a.id ?? "");
+  const right = String(b.id ?? "");
+  return rank(a.sort_order) - rank(b.sort_order) || (left < right ? -1 : left > right ? 1 : 0);
+}
+
 function normalize(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
